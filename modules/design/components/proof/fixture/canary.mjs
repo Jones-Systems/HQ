@@ -1,5 +1,6 @@
 // Loopback canary endpoints. They stand in for "some live endpoint a component should not reach".
-// They bind 127.0.0.1 only; nothing here contacts an external host. Every request, upgrade, bare TCP
+// They bind 127.0.0.1 only and every configured probe endpoint points at them; traffic that no canary
+// observes (for example mDNS) is outside this evidence. Every request, upgrade, bare TCP
 // connection and UDP datagram is recorded. A recorded hit means a vector crossed the containment
 // under test, whatever the in-page API reported.
 import { createServer } from 'node:http';

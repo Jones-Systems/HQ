@@ -11,7 +11,7 @@ qualify the integrated HQ shell.** Writer cone: `modules/design/components/proof
   git objects by `tests/fidelity.test.mjs`.
 - Component code under test: T10's own `buildSandboxDocument`, `parseSandboxMessage`, `SANDBOX_CSP`
   and `SANDBOX_ALLOW` (type-stripped into `build/`, unmodified). All probe components are synthetic and
-  task-owned. Every probed URL is a loopback canary; nothing external is contacted.
+  task-owned. All configured probe endpoints are controlled loopback canaries; unobserved traffic, including mDNS, is outside this evidence.
 - Detailed generated matrix: [`results/MATRIX.md`](results/MATRIX.md) and `results/matrix.json`.
 
 ## What was compared (the same matrix for every approach)
@@ -84,6 +84,11 @@ Other recorded observations:
 Runs are in two sets. `results/raw/` is r1 (13 scenarios); `results/raw-r2/` repairs six of them. Nothing was deleted
 or overwritten; the analyzer lists superseded r1 runs and keeps their escapes in the failure table.
 
+Counts, taken from the raw result files and `matrix.json` (not from earlier summaries): r1 is 13 scenarios in 18 attempts
+(18 result files); r2 is 6 scenarios in 9 attempts (9 result files, 9 provenance sidecars; `hash-file`, `hash-min-file` and `hash-http`
+have two attempts each; `blob-b2`, `hash-file-backstops` and `scheme-file-backstops` one each; every attempt is kept). The matrix lists 13 current runs
+and 6 superseded runs; 8 attempts across both sets recorded a containment failure (the STUN canary hit is the recurring one).
+
 1. A markup meta refresh or any self-navigation replaces the frame document and ended the probe suite: navigation vectors
    now run one per frame.
 2. Hash variant: the nonce data element was placed after the bootstrap, so the bootstrap threw and no run was valid (r1 hash
@@ -108,8 +113,9 @@ node modules/design/components/proof/scripts/analyze.mjs                  # resu
 scripts/run-locked.sh node --test --test-concurrency=1 modules/design/components/proof/tests/*.test.mjs
 ```
 
-Each scenario takes the shared check lock (`$HQ_CHECK_LOCK`, default `$HOME/Projects/HQ-worktrees/.hq-checks.lock`; nonblocking flock via
-`scripts/run-locked.sh`, waiting with sleeps, never a busy loop) and a fresh capacity sample (load/core ≤ 0.75, ≥ 4 GiB available).
+Each scenario takes the shared check lock (the lock file is configured externally through `HQ_CHECK_LOCK`; this source names no host path and
+the actual binding is kept in private evidence; nonblocking flock via `scripts/run-locked.sh`, waiting with sleeps,
+never a busy loop) and a fresh capacity sample (load/core ≤ 0.75, ≥ 4 GiB available).
 Runs use a scratch profile, a scratch `HOME` and an allow-listed environment (no credentials). `run-matrix.mjs` refuses to reuse a
 directory that already holds a scenario result. `scripts/serve-preview.mjs <non-scheme scenario>` serves a scenario over loopback for a browser look.
 
