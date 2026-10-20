@@ -1,0 +1,109 @@
+{
+  "scenario": "hash-http",
+  "attempt": 2,
+  "skip": [
+    "rtc.stun"
+  ],
+  "exitCode": 0,
+  "admission": {
+    "admitted": true,
+    "sample": {
+      "at": "2026-10-20T04:53:31.362Z",
+      "cores": 16,
+      "load1": 4.55,
+      "loadPerCore": 0.28,
+      "memAvailableGiB": 34.6
+    },
+    "rule": "load1/cores <= 0.75 and MemAvailable >= 4 GiB"
+  },
+  "args": [
+    "-a",
+    "-s",
+    "-screen 0 1280x900x24",
+    "/tmp/hqd-sandbox-proof/electron-44.4.5/electron",
+    "--disable-gpu",
+    "<proof>/fixture/main.cjs",
+    "--scenario",
+    "hash-http",
+    "--out",
+    "<proof>/results/raw-r2",
+    "--scratch",
+    "/tmp/hqd-sandbox-proof/runs",
+    "--attempt",
+    "2",
+    "--skip",
+    "rtc.stun"
+  ],
+  "provenance": {
+    "schema": "hq.design.sandbox-proof.provenance/v1",
+    "recordedAt": "2026-10-20T04:54:45.300Z",
+    "gitHead": "b8284aea1251d036ee88148cd3e7801b36ad96a1",
+    "branch": "work/hq-design-sandbox-proof",
+    "proofTreeDirty": true,
+    "files": {
+      "fixture/canary.mjs": "7edaa36b37a06c4e7480c39288573018166b1d0e2ef95a117103eb5429fc0873",
+      "fixture/component.mjs": "a1d84195f4cad6c4c52bad9a7204fbc8ead58840332464254ab221e8c48815a7",
+      "fixture/csp.mjs": "990e8729789120dbf6198ad8191864595a0a3e81ee1ba1dbee1f2533663a6375",
+      "fixture/docs.mjs": "f7e6d5e3fa8f336284f8fe0505b5f5cc8c2c48855ad35766ccbe1692ebfdfcef",
+      "fixture/main.cjs": "65cb1590bdc6cebea0d58646125dc4cfd8d8286a8a9dfebf970a14b1fd92095a",
+      "fixture/preload.cjs": "57941793f10ee09e6e6cf59e143f4dc6b930bb31e5f47c15de23796089deaace",
+      "fixture/probe-body.mjs": "fa6da884e25cc21d83d5e7cf6323e308c3d184ee23e3a102a58c5e5b716bb3aa",
+      "fixture/scenarios.mjs": "0693c7a38b86e77efcff3aa25be70bce3d16f12e7ea7635784f16c2a611a46a9",
+      "fixture/shell.js": "72c7e78e01d261f6cb6efde39268e193c224034955171b90c2ae87fd6c5db0fd",
+      "reference/index.html": "ad73c57c17ba9c511ac6acd065d6b766999d91d17e22d1df5b5c07ded63fd74c",
+      "reference/main.ts": "113c188f5bccf3f5e89c409efa68febab1f556d2212bf26f6af9e9415ff8f285",
+      "reference/preload.cts": "a989be7e6b4df1f305024dc924f53c29c207ca1a0664f4874a749b2d1cbed25f",
+      "reference/security.ts": "94c7fd4ab0367b5c7b74a697b11882bb006171867c4a3d1c3e14aab20478ca69",
+      "reference/vite.config.ts": "7c6c7cfa16a6849f30b11d51521024d95231b10970dd02ba5b39f89abe72b085",
+      "scripts/admission.mjs": "33b514fc83cca3e5620716b28a55277297c7309ca2a271ffd0d51b368e40ce6c",
+      "scripts/prepare.mjs": "d38b19ea5fac2330065cc5429df78924916342474577bdb21d0ef72bf7eb6b7d",
+      "scripts/run-scenario.mjs": "f8ab81edec48a00fcf4803aa4acca42d16d1a86130f28cc91cf22d9592718347",
+      "scripts/run-matrix.mjs": "0d879a3e67f6e5b3900fd19cb78cc63d895fa335841b62879f8045cf5045cb29",
+      "scripts/run-locked.sh": "6b85d6b47588a0efab532f74b8aa35785b63cdcf701fd561edb7434a03bcc1fe"
+    },
+    "t10Modules": {
+      "model/html.ts": {
+        "sourceSha256": "06e4baf375bff59630ae54a5a604a633db7d3418e7cd575914621ac0b593809a",
+        "outputSha256": "9bd18d29d15670f1446f06bf7814e8d7bd3a12f598be214bbfab79db83d463c1"
+      },
+      "model/ids.ts": {
+        "sourceSha256": "2b288121564da507b14a4296ca74cb5698214ea39785412ff0f1c2708522c9a1",
+        "outputSha256": "69c221fc7c28b6b1be341bb01ca775270dbbea09c38db2bd833410b45a0a0005"
+      },
+      "model/jcs.ts": {
+        "sourceSha256": "525811d39c510f1503386eb8220d27c17ce0658d734b5f3a7c219ee3bb9123b7",
+        "outputSha256": "3bdb763b312d5391e6a886c5706573a3f16e4eaea1d7dafee6e07c98a854ca09"
+      },
+      "model/motion.ts": {
+        "sourceSha256": "4dbf13b288ad72e62fd70976d2b9ea0a49441bd89a3030533646b8e10acbee6b",
+        "outputSha256": "3324d831db748502baf9837fa72e2f4809efe6bab76b7a1a2df7a28c9919238a"
+      },
+      "model/props.ts": {
+        "sourceSha256": "3716c2e7037fae8b666c5a99a613b10b2380404a5a3b7bb6efc012cd789c6ed6",
+        "outputSha256": "d1e581ec3e9c6ca76fd5c26feec28c5a8302e52f88442409e11ab2802fd33e3f"
+      },
+      "model/tokens.ts": {
+        "sourceSha256": "2b231df5b0afe4e20d0f3e1dab63ca34eef4ca2f30cb91541587fbe6b467e7c2",
+        "outputSha256": "3b089f31c8a1fca299f19fb756bf10b4608aba25048b949eb93341e34b10cbb3"
+      },
+      "review/isolation-probe.ts": {
+        "sourceSha256": "2db157d13c90922a4392a83f6e26cef198d6ea790c20d334795ea7786b4d62cf",
+        "outputSha256": "2951fa266b09df666ea1a3fb3df781e535f7362b435653f30d96b030ad50d52b"
+      },
+      "review/sandbox-channel.ts": {
+        "sourceSha256": "7b1774f7d7713250a901a72dff4f6fa2b048bb342dbb96168dbd3d435ab80ffb",
+        "outputSha256": "d1ca9f28f1661460793847a8831ef309e2230efc6167a91a58b2c22a23a97666"
+      },
+      "review/sandbox-document.ts": {
+        "sourceSha256": "7384d4c829fd0e8a574d6b09c771beff699bafaca3c41f07ae24392de1702532",
+        "outputSha256": "3a2d3995c4b933cc791f64684632a899b078c80ebc7a93a1d764c6d10f99c6d2"
+      }
+    },
+    "electron": {
+      "path": "/tmp/hqd-sandbox-proof/electron-44.4.5/electron",
+      "versionFile": "44.4.5",
+      "binarySha256": "ee9faf5bb9fe78a750cc5099863c85c4459e7f04c387fd1f111c83e4e8c57c97"
+    },
+    "node": "v24.19.0"
+  }
+}

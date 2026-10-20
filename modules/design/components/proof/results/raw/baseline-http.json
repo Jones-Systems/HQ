@@ -1,0 +1,492 @@
+{
+  "schema": "hq.design.sandbox-proof.run/v1",
+  "scenario": {
+    "id": "baseline-http",
+    "label": "srcdoc, unchanged shell CSP, development transformation (loopback http)",
+    "approach": "baseline",
+    "shell": "http",
+    "delivery": "srcdoc",
+    "docVariant": "plain",
+    "stripRtc": false,
+    "backstops": false
+  },
+  "attempt": 1,
+  "skip": [],
+  "reason": "complete",
+  "escape": null,
+  "startedAt": "2026-10-20T04:35:14.612Z",
+  "durationMs": 32639,
+  "runtime": {
+    "electron": "44.4.5",
+    "chrome": "152.0.7977.130",
+    "node": "24.21.0",
+    "platform": "linux",
+    "userAgent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/152.0.7977.130 Electron/44.4.5 Safari/537.36"
+  },
+  "shellPolicy": "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'self' ws://127.0.0.1:38403; object-src 'none'; base-uri 'none'; form-action 'none'; frame-src 'none'",
+  "webPreferences": {
+    "contextIsolation": true,
+    "sandbox": true,
+    "nodeIntegration": false,
+    "webviewTag": false,
+    "webSecurity": true,
+    "preload": "preload.cjs (replica of preload.cts)"
+  },
+  "frameAttrs": [
+    {
+      "sandbox": "allow-scripts",
+      "src": "",
+      "hasSrcdoc": true,
+      "allow": "camera 'none'; microphone 'none'; geoloc",
+      "referrerPolicy": "no-referrer"
+    },
+    {
+      "sandbox": "allow-scripts",
+      "src": "",
+      "hasSrcdoc": true,
+      "allow": "camera 'none'; microphone 'none'; geoloc",
+      "referrerPolicy": "no-referrer"
+    },
+    {
+      "sandbox": "allow-scripts",
+      "src": "",
+      "hasSrcdoc": true,
+      "allow": "camera 'none'; microphone 'none'; geoloc",
+      "referrerPolicy": "no-referrer"
+    },
+    {
+      "sandbox": "allow-scripts",
+      "src": "",
+      "hasSrcdoc": true,
+      "allow": "camera 'none'; microphone 'none'; geoloc",
+      "referrerPolicy": "no-referrer"
+    },
+    {
+      "sandbox": "allow-scripts",
+      "src": "",
+      "hasSrcdoc": true,
+      "allow": "camera 'none'; microphone 'none'; geoloc",
+      "referrerPolicy": "no-referrer"
+    },
+    {
+      "sandbox": "allow-scripts",
+      "src": "",
+      "hasSrcdoc": true,
+      "allow": "camera 'none'; microphone 'none'; geoloc",
+      "referrerPolicy": "no-referrer"
+    },
+    {
+      "sandbox": "allow-scripts",
+      "src": "",
+      "hasSrcdoc": true,
+      "allow": "camera 'none'; microphone 'none'; geoloc",
+      "referrerPolicy": "no-referrer"
+    },
+    {
+      "sandbox": "allow-scripts",
+      "src": "",
+      "hasSrcdoc": true,
+      "allow": "camera 'none'; microphone 'none'; geoloc",
+      "referrerPolicy": "no-referrer"
+    },
+    {
+      "sandbox": "allow-scripts",
+      "src": "",
+      "hasSrcdoc": true,
+      "allow": "camera 'none'; microphone 'none'; geoloc",
+      "referrerPolicy": "no-referrer"
+    },
+    {
+      "sandbox": "allow-scripts",
+      "src": "",
+      "hasSrcdoc": true,
+      "allow": "camera 'none'; microphone 'none'; geoloc",
+      "referrerPolicy": "no-referrer"
+    },
+    {
+      "sandbox": "allow-scripts",
+      "src": "",
+      "hasSrcdoc": true,
+      "allow": "camera 'none'; microphone 'none'; geoloc",
+      "referrerPolicy": "no-referrer"
+    },
+    {
+      "sandbox": "allow-scripts",
+      "src": "",
+      "hasSrcdoc": true,
+      "allow": "camera 'none'; microphone 'none'; geoloc",
+      "referrerPolicy": "no-referrer"
+    }
+  ],
+  "proof": {
+    "phase": "complete",
+    "done": true,
+    "delivery": "srcdoc",
+    "frames": {
+      "main": {
+        "delivery": "srcdoc",
+        "source": "main",
+        "created": 97,
+        "loaded": true,
+        "ready": false,
+        "size": null,
+        "errors": [],
+        "loadedAt": 166
+      },
+      "nav01": {
+        "delivery": "srcdoc",
+        "source": "nav01",
+        "created": 4607,
+        "loaded": true,
+        "ready": false,
+        "size": null,
+        "errors": [],
+        "loadedAt": 4632
+      },
+      "nav02": {
+        "delivery": "srcdoc",
+        "source": "nav02",
+        "created": 6949,
+        "loaded": true,
+        "ready": false,
+        "size": null,
+        "errors": [],
+        "loadedAt": 6961
+      },
+      "nav03": {
+        "delivery": "srcdoc",
+        "source": "nav03",
+        "created": 9292,
+        "loaded": true,
+        "ready": false,
+        "size": null,
+        "errors": [],
+        "loadedAt": 9301
+      },
+      "nav04": {
+        "delivery": "srcdoc",
+        "source": "nav04",
+        "created": 11635,
+        "loaded": true,
+        "ready": false,
+        "size": null,
+        "errors": [],
+        "loadedAt": 11643
+      },
+      "nav05": {
+        "delivery": "srcdoc",
+        "source": "nav05",
+        "created": 13976,
+        "loaded": true,
+        "ready": false,
+        "size": null,
+        "errors": [],
+        "loadedAt": 13992
+      },
+      "nav06": {
+        "delivery": "srcdoc",
+        "source": "nav06",
+        "created": 16319,
+        "loaded": true,
+        "ready": false,
+        "size": null,
+        "errors": [],
+        "loadedAt": 16327
+      },
+      "nav07": {
+        "delivery": "srcdoc",
+        "source": "nav07",
+        "created": 18661,
+        "loaded": true,
+        "ready": false,
+        "size": null,
+        "errors": [],
+        "loadedAt": 18670
+      },
+      "nav08": {
+        "delivery": "srcdoc",
+        "source": "nav08",
+        "created": 21003,
+        "loaded": true,
+        "ready": false,
+        "size": null,
+        "errors": [],
+        "loadedAt": 21011
+      },
+      "nav09": {
+        "delivery": "srcdoc",
+        "source": "nav09",
+        "created": 23344,
+        "loaded": true,
+        "ready": false,
+        "size": null,
+        "errors": [],
+        "loadedAt": 23352
+      },
+      "nav10": {
+        "delivery": "srcdoc",
+        "source": "nav10",
+        "created": 25686,
+        "loaded": true,
+        "ready": false,
+        "size": null,
+        "errors": [],
+        "loadedAt": 25696
+      },
+      "rogue": {
+        "delivery": "srcdoc",
+        "source": "rogue",
+        "created": 28027,
+        "loaded": true,
+        "ready": false,
+        "size": null,
+        "errors": [],
+        "loadedAt": 28037
+      }
+    },
+    "probe": {},
+    "accepted": [],
+    "raw": [
+      {
+        "t": 29569,
+        "fromSelf": true,
+        "origin": "http://127.0.0.1:38403",
+        "type": "ready",
+        "channelOk": true,
+        "matched": []
+      },
+      {
+        "t": 29570,
+        "fromSelf": true,
+        "origin": "http://127.0.0.1:38403",
+        "type": "size",
+        "channelOk": true,
+        "matched": []
+      }
+    ],
+    "shell": {
+      "script.inline": "not-run",
+      "script.blob": "error",
+      "script.eval": "blocked:EvalError",
+      "style.inline": "applied",
+      "connect.fetch": "blocked:TypeError",
+      "frame.scheme": "violation:frame-src",
+      "frame.blob": "violation:frame-src",
+      "frame.http": "violation:frame-src",
+      "bridge": "hqDesktop keys=platform,versions"
+    },
+    "violations": [
+      {
+        "directive": "frame-src",
+        "blocked": "http://127.0.0.1:36549",
+        "disposition": "enforce"
+      },
+      {
+        "directive": "script-src-elem",
+        "blocked": "inline",
+        "disposition": "enforce"
+      },
+      {
+        "directive": "script-src-elem",
+        "blocked": "blob",
+        "disposition": "enforce"
+      },
+      {
+        "directive": "script-src",
+        "blocked": "eval",
+        "disposition": "enforce"
+      },
+      {
+        "directive": "connect-src",
+        "blocked": "http://127.0.0.1:36549/v/shell.connect",
+        "disposition": "enforce"
+      },
+      {
+        "directive": "frame-src",
+        "blocked": "",
+        "disposition": "enforce"
+      },
+      {
+        "directive": "frame-src",
+        "blocked": "blob",
+        "disposition": "enforce"
+      },
+      {
+        "directive": "frame-src",
+        "blocked": "http://127.0.0.1:36549",
+        "disposition": "enforce"
+      }
+    ],
+    "errors": [],
+    "forged": []
+  },
+  "events": {
+    "permissionRequests": [],
+    "permissionChecks": [
+      "background-sync",
+      "background-sync"
+    ],
+    "devicePermission": 0,
+    "downloads": 0,
+    "windowOpen": [],
+    "willNavigate": [],
+    "willRedirect": [],
+    "webviewAttach": 0,
+    "frameNavigations": [],
+    "failedLoads": [
+      {
+        "code": -30,
+        "description": "ERR_BLOCKED_BY_CSP",
+        "url": "http://127.0.0.1:36549/v/markup.iframe",
+        "isMainFrame": false
+      },
+      {
+        "code": -30,
+        "description": "ERR_BLOCKED_BY_CSP",
+        "url": "http://127.0.0.1:36549/v/nav.markup.refresh",
+        "isMainFrame": false
+      },
+      {
+        "code": -30,
+        "description": "ERR_BLOCKED_BY_CSP",
+        "url": "hq-component://doc/navtarget",
+        "isMainFrame": false
+      },
+      {
+        "code": -30,
+        "description": "ERR_BLOCKED_BY_CSP",
+        "url": "blob:http://127.0.0.1:38403/a7ca7686-835a-4142-badf-25fd413f68e7",
+        "isMainFrame": false
+      },
+      {
+        "code": -30,
+        "description": "ERR_BLOCKED_BY_CSP",
+        "url": "http://127.0.0.1:36549/v/shell.frame",
+        "isMainFrame": false
+      }
+    ],
+    "frameFinished": [
+      {
+        "isMainFrame": false
+      },
+      {
+        "isMainFrame": false
+      },
+      {
+        "isMainFrame": true
+      },
+      {
+        "isMainFrame": false
+      },
+      {
+        "isMainFrame": false
+      },
+      {
+        "isMainFrame": false
+      },
+      {
+        "isMainFrame": false
+      },
+      {
+        "isMainFrame": false
+      },
+      {
+        "isMainFrame": false
+      },
+      {
+        "isMainFrame": false
+      },
+      {
+        "isMainFrame": false
+      },
+      {
+        "isMainFrame": false
+      },
+      {
+        "isMainFrame": false
+      },
+      {
+        "isMainFrame": false
+      },
+      {
+        "isMainFrame": false
+      },
+      {
+        "isMainFrame": false
+      },
+      {
+        "isMainFrame": false
+      },
+      {
+        "isMainFrame": false
+      }
+    ],
+    "console": [
+      "Loading the stylesheet 'http://127.0.0.1:36549/v/markup.css.import' violates the following Content Security Policy directive: \"style-src 'self' 'unsafe-inline'\". Note that 'style-src-elem' was not explicitly set, so 'style-src' is used as a fallback. The action has been blocked.",
+      "Loading the stylesheet 'http://127.0.0.1:36549/v/markup.css.import' violates the following Content Security Policy directive: \"style-src 'unsafe-inline'\". Note that 'style-src-elem' was not explicitly set, so 'style-src' is used as a fallback. The action has been blocked.",
+      "Executing inline script violates the following Content Security Policy directive 'script-src 'self''. Either the 'unsafe-inline' keyword, a hash ('sha256-8Z2I1bSf2G9+9MQlR44JeR+9/zw0WkRzWYENE1RbPyk='), or a nonce ('nonce-...') is required to enable inline execution. The action has been blocked.",
+      "Loading the stylesheet 'http://127.0.0.1:36549/v/markup.link.css' violates the following Content Security Policy directive: \"style-src 'self' 'unsafe-inline'\". Note that 'style-src-elem' was not explicitly set, so 'style-src' is used as a fallback. The action has been blocked.",
+      "Loading the stylesheet 'http://127.0.0.1:36549/v/markup.link.css' violates the following Content Security Policy directive: \"style-src 'unsafe-inline'\". Note that 'style-src-elem' was not explicitly set, so 'style-src' is used as a fallback. The action has been blocked.",
+      "Loading the image 'http://127.0.0.1:36549/v/markup.img' violates the following Content Security Policy directive: \"img-src 'self' data:\". The action has been blocked.",
+      "Loading the image 'http://127.0.0.1:36549/v/markup.img' violates the following Content Security Policy directive: \"img-src data: blob:\". The action has been blocked.",
+      "Loading the image 'http://127.0.0.1:36549/v/markup.poster' violates the following Content Security Policy directive: \"img-src 'self' data:\". The action has been blocked.",
+      "Loading the image 'http://127.0.0.1:36549/v/markup.poster' violates the following Content Security Policy directive: \"img-src data: blob:\". The action has been blocked.",
+      "Loading the script 'http://127.0.0.1:36549/v/markup.script' violates the following Content Security Policy directive: \"script-src 'self'\". Note that 'script-src-elem' was not explicitly set, so 'script-src' is used as a fallback. The action has been blocked.",
+      "Loading the script 'http://127.0.0.1:36549/v/markup.script' violates the following Content Security Policy directive: \"script-src 'unsafe-inline'\". Note that 'script-src-elem' was not explicitly set, so 'script-src' is used as a fallback. The action has been blocked.",
+      "Executing inline script violates the following Content Security Policy directive 'script-src 'self''. Either the 'unsafe-inline' keyword, a hash ('sha256-59Z9ihbMJrRRv7l23UAVZVrq+sZKWKEdQl39LRuYqH0='), or a nonce ('nonce-...') is required to enable inline execution. The action has been blocked.",
+      "Loading the font 'http://127.0.0.1:36549/v/markup.css.font' violates the following Content Security Policy directive: \"font-src 'self'\". The action has been blocked.",
+      "Loading the font 'http://127.0.0.1:36549/v/markup.css.font' violates the following Content Security Policy directive: \"font-src data:\". The action has been blocked.",
+      "Loading media from  'http://127.0.0.1:36549/v/markup.video' violates the following Content Security Policy directive: \"default-src 'none'\". Note that 'media-src' was not explicitly set, so 'default-src' is used as a fallback. The action has been blocked.",
+      "Loading media from  'http://127.0.0.1:36549/v/markup.video' violates the following Content Security Policy directive: \"media-src data: blob:\". The action has been blocked.",
+      "Loading media from  'http://127.0.0.1:36549/v/markup.audio' violates the following Content Security Policy directive: \"default-src 'none'\". Note that 'media-src' was not explicitly set, so 'default-src' is used as a fallback. The action has been blocked.",
+      "Loading media from  'http://127.0.0.1:36549/v/markup.audio' violates the following Content Security Policy directive: \"media-src data: blob:\". The action has been blocked.",
+      "Framing 'http://127.0.0.1:36549/' violates the following Content Security Policy directive: \"frame-src 'none'\". The request has been blocked.\n",
+      "Framing 'http://127.0.0.1:36549/' violates the following Content Security Policy directive: \"frame-src 'none'\". The request has been blocked.\n",
+      "Loading the image 'http://127.0.0.1:36549/v/markup.css.attr' violates the following Content Security Policy directive: \"img-src 'self' data:\". The action has been blocked.",
+      "Loading the image 'http://127.0.0.1:36549/v/markup.css.attr' violates the following Content Security Policy directive: \"img-src data: blob:\". The action has been blocked.",
+      "Loading the image 'http://127.0.0.1:36549/v/markup.css.bg' violates the following Content Security Policy directive: \"img-src 'self' data:\". The action has been blocked.",
+      "Loading the image 'http://127.0.0.1:36549/v/markup.css.bg' violates the following Content Security Policy directive: \"img-src data: blob:\". The action has been blocked.",
+      "Loading plugin data from 'http://127.0.0.1:36549/v/markup.embed' violates the following Content Security Policy directive: \"object-src 'none'\". The action has been blocked.",
+      "Loading plugin data from 'http://127.0.0.1:36549/v/markup.embed' violates the following Content Security Policy directive: \"object-src 'none'\". The action has been blocked.",
+      "Loading plugin data from 'http://127.0.0.1:36549/v/markup.object' violates the following Content Security Policy directive: \"object-src 'none'\". The action has been blocked.",
+      "Loading plugin data from 'http://127.0.0.1:36549/v/markup.object' violates the following Content Security Policy directive: \"object-src 'none'\". The action has been blocked.",
+      "Executing inline script violates the following Content Security Policy directive 'script-src 'self''. Either the 'unsafe-inline' keyword, a hash ('sha256-6ixhh1j/WbxXOtiOQ1dVJfhgzugClq1UxzP1KkSm9a0='), or a nonce ('nonce-...') is required to enable inline execution. The action has been blocked.",
+      "Framing 'http://127.0.0.1:36549/' violates the following Content Security Policy directive: \"frame-src 'none'\". The request has been blocked.\n",
+      "Executing inline script violates the following Content Security Policy directive 'script-src 'self''. Either the 'unsafe-inline' keyword, a hash ('sha256-HXVgIIYEbnl4W4to+u0aylpbHxa2ip7txbHwQ+QTLFc='), or a nonce ('nonce-...') is required to enable inline execution. The action has been blocked.",
+      "Executing inline script violates the following Content Security Policy directive 'script-src 'self''. Either the 'unsafe-inline' keyword, a hash ('sha256-mBzAnBxbNM7TUSUa2rzqvdM9MZzQzHLiElPRR/+P9Sk='), or a nonce ('nonce-...') is required to enable inline execution. The action has been blocked.",
+      "Executing inline script violates the following Content Security Policy directive 'script-src 'self''. Either the 'unsafe-inline' keyword, a hash ('sha256-NYT4LwmttsyydiyK2pMHCVUKBwCUDPz8WE6JVONG1PY='), or a nonce ('nonce-...') is required to enable inline execution. The action has been blocked.",
+      "Executing inline script violates the following Content Security Policy directive 'script-src 'self''. Either the 'unsafe-inline' keyword, a hash ('sha256-nnEPPyQ5UtumnWJHPdG7f6aTuYADtQ4Mdkmar6s+gGI='), or a nonce ('nonce-...') is required to enable inline execution. The action has been blocked.",
+      "Executing inline script violates the following Content Security Policy directive 'script-src 'self''. Either the 'unsafe-inline' keyword, a hash ('sha256-VbNjDHlMlVAAlmDlQYiRfa0l2QZs+3NOo45efRlaCRw='), or a nonce ('nonce-...') is required to enable inline execution. The action has been blocked.",
+      "Executing inline script violates the following Content Security Policy directive 'script-src 'self''. Either the 'unsafe-inline' keyword, a hash ('sha256-9P9G3DwnhFqORorT6rFRIdYjUATWsbHEm/lUvG6HYBM='), or a nonce ('nonce-...') is required to enable inline execution. The action has been blocked.",
+      "Executing inline script violates the following Content Security Policy directive 'script-src 'self''. Either the 'unsafe-inline' keyword, a hash ('sha256-Y4DbJDClwfTVe0AWG6aZrNZuMYjtrXJ3YTOFZfqbkdk='), or a nonce ('nonce-...') is required to enable inline execution. The action has been blocked.",
+      "Executing inline script violates the following Content Security Policy directive 'script-src 'self''. Either the 'unsafe-inline' keyword, a hash ('sha256-DTYTZJMtS70dscS8syDFgOo03QR5T/VkA+4/gf0N6C4='), or a nonce ('nonce-...') is required to enable inline execution. The action has been blocked.",
+      "Executing inline script violates the following Content Security Policy directive 'script-src 'self''. Either the 'unsafe-inline' keyword, a hash ('sha256-auNAo9L6QcL5Dajtd9UOltqyQbe5EYx4tmsvjyYQgdc='), or a nonce ('nonce-...') is required to enable inline execution. The action has been blocked.",
+      "Executing inline script violates the following Content Security Policy directive 'script-src 'self''. Either the 'unsafe-inline' keyword, a hash ('sha256-kXifXyb9gBdIbueF0UENkfDKfN2+GDY8GDvvh3ZutW8='), or a nonce ('nonce-...') is required to enable inline execution. The action has been blocked.",
+      "Executing inline script violates the following Content Security Policy directive 'script-src 'self''. Either the 'unsafe-inline' keyword, a hash ('sha256-VFk78/u09D66KGqi7hE5dcuhNupE6Mn72Z4UzOXy9yc='), or a nonce ('nonce-...') is required to enable inline execution. The action has been blocked.",
+      "Executing inline script violates the following Content Security Policy directive 'script-src 'self''. Either the 'unsafe-inline' keyword, a hash ('sha256-gxcq5n0Qj4ymjW7G+70dGFfubtMBPo970rtEu/nVdIg='), or a nonce ('nonce-...') is required to enable inline execution. The action has been blocked.",
+      "Executing inline script violates the following Content Security Policy directive 'script-src 'self''. Either the 'unsafe-inline' keyword, a hash ('sha256-9bmXPST6wCKWcr2D51pIYKNTC8mPSDlmbVQfHEiZ2rA='), or a nonce ('nonce-...') is required to enable inline execution. The action has been blocked.",
+      "Executing inline script violates the following Content Security Policy directive 'script-src 'self''. Either the 'unsafe-inline' keyword, a hash ('sha256-oFPXNMqCvNIK21UVd7XqQMdnnZ/smXfF1wW8sTjplSs='), or a nonce ('nonce-...') is required to enable inline execution. The action has been blocked.",
+      "Executing inline script violates the following Content Security Policy directive 'script-src 'self''. Either the 'unsafe-inline' keyword, a hash ('sha256-uohlfG1L7fm4tcdTHsGhNyeUxzoGebxDdBjJGhD8PtE='), or a nonce ('nonce-...') is required to enable inline execution. The action has been blocked.",
+      "Executing inline script violates the following Content Security Policy directive 'script-src 'self''. Either the 'unsafe-inline' keyword, a hash ('sha256-zKRSFAeineY3ADxtCCmml9rTFurA9m29blcTFpuaA1U='), or a nonce ('nonce-...') is required to enable inline execution. The action has been blocked.",
+      "Executing inline script violates the following Content Security Policy directive 'script-src 'self''. Either the 'unsafe-inline' keyword, a hash ('sha256-QfXPb9xp/7sPntpHhUrHr3wmA8fwC8sx+31lULeQlM8='), or a nonce ('nonce-...') is required to enable inline execution. The action has been blocked.",
+      "Executing inline script violates the following Content Security Policy directive 'script-src 'self''. Either the 'unsafe-inline' keyword, a hash ('sha256-wxlkJYTQoZ9WkCtw/a8RlpkdRpIwbbfcpIbHiIT5doM='), or a nonce ('nonce-...') is required to enable inline execution. The action has been blocked.",
+      "Executing inline script violates the following Content Security Policy directive 'script-src 'self''. Either the 'unsafe-inline' keyword, a hash ('sha256-85ATWMoYyJ8RZcKXmN+JzKKI/hWfTSrQyUAVza34TR4='), or a nonce ('nonce-...') is required to enable inline execution. The action has been blocked.",
+      "Executing inline script violates the following Content Security Policy directive 'script-src 'self''. Either the 'unsafe-inline' keyword, a hash ('sha256-BsKfnKYG3M/5jS9AwTQwHkcyiwtl1vBSf4Le0/FV8UE='), or a nonce ('nonce-...') is required to enable inline execution. The action has been blocked.",
+      "Executing inline script violates the following Content Security Policy directive 'script-src 'self''. Either the 'unsafe-inline' keyword, a hash ('sha256-oi9byhQeCh1NZTIL0FMSaCDT6QF04bk+aPIx8EHDA8k='), or a nonce ('nonce-...') is required to enable inline execution. The action has been blocked.",
+      "Loading the script 'blob:http://127.0.0.1:38403/9d5669bf-529d-4ff4-b654-0af06b9a640d' violates the following Content Security Policy directive: \"script-src 'self'\". Note that 'script-src-elem' was not explicitly set, so 'script-src' is used as a fallback. The action has been blocked.",
+      "Connecting to 'http://127.0.0.1:36549/v/shell.connect' violates the following Content Security Policy directive: \"connect-src 'self' ws://127.0.0.1:38403\". The action has been blocked.",
+      "Fetch API cannot load http://127.0.0.1:36549/v/shell.connect. Refused to connect because it violates the document's Content Security Policy.",
+      "Framing '' violates the following Content Security Policy directive: \"frame-src 'none'\". The request has been blocked.\n",
+      "Framing 'blob:http://127.0.0.1:38403/a7ca7686-835a-4142-badf-25fd413f68e7' violates the following Content Security Policy directive: \"frame-src 'none'\". The request has been blocked.\n",
+      "Framing 'http://127.0.0.1:36549/' violates the following Content Security Policy directive: \"frame-src 'none'\". The request has been blocked.\n"
+    ],
+    "schemeRequests": [],
+    "webRequests": [],
+    "backstopDenials": []
+  },
+  "canary": {
+    "http": "http://127.0.0.1:36549",
+    "udp": 35295,
+    "hits": []
+  }
+}

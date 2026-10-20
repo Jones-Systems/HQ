@@ -1,0 +1,568 @@
+{
+  "schema": "hq.design.sandbox-proof.run/v1",
+  "scenario": {
+    "id": "blob-b0",
+    "label": "blob: frame, unchanged shell CSP",
+    "approach": "blob",
+    "shell": "file",
+    "delivery": "blob",
+    "docVariant": "plain",
+    "stripRtc": false,
+    "backstops": false
+  },
+  "attempt": 1,
+  "skip": [],
+  "reason": "complete",
+  "escape": null,
+  "startedAt": "2026-10-20T04:42:34.989Z",
+  "durationMs": 32439,
+  "runtime": {
+    "electron": "44.4.5",
+    "chrome": "152.0.7977.130",
+    "node": "24.21.0",
+    "platform": "linux",
+    "userAgent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/152.0.7977.130 Electron/44.4.5 Safari/537.36"
+  },
+  "shellPolicy": "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self'; connect-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-src 'none'",
+  "webPreferences": {
+    "contextIsolation": true,
+    "sandbox": true,
+    "nodeIntegration": false,
+    "webviewTag": false,
+    "webSecurity": true,
+    "preload": "preload.cjs (replica of preload.cts)"
+  },
+  "frameAttrs": [
+    {
+      "sandbox": "allow-scripts",
+      "src": "blob:file:///23111062-eb7e-4c66-aa4c-38c347c2567c",
+      "hasSrcdoc": false,
+      "allow": "camera 'none'; microphone 'none'; geoloc",
+      "referrerPolicy": "no-referrer"
+    },
+    {
+      "sandbox": "allow-scripts",
+      "src": "blob:file:///265ece08-a607-489f-bc98-86a701614638",
+      "hasSrcdoc": false,
+      "allow": "camera 'none'; microphone 'none'; geoloc",
+      "referrerPolicy": "no-referrer"
+    },
+    {
+      "sandbox": "allow-scripts",
+      "src": "blob:file:///ab736691-410b-4a3f-bdda-3845bb79ad57",
+      "hasSrcdoc": false,
+      "allow": "camera 'none'; microphone 'none'; geoloc",
+      "referrerPolicy": "no-referrer"
+    },
+    {
+      "sandbox": "allow-scripts",
+      "src": "blob:file:///802af9e7-ac86-4850-b156-54806b5c9592",
+      "hasSrcdoc": false,
+      "allow": "camera 'none'; microphone 'none'; geoloc",
+      "referrerPolicy": "no-referrer"
+    },
+    {
+      "sandbox": "allow-scripts",
+      "src": "blob:file:///f6f28dd0-fcef-4ee7-b4ea-5b26d0230736",
+      "hasSrcdoc": false,
+      "allow": "camera 'none'; microphone 'none'; geoloc",
+      "referrerPolicy": "no-referrer"
+    },
+    {
+      "sandbox": "allow-scripts",
+      "src": "blob:file:///c7c4c9ad-20ee-4788-8574-6e58e56787a1",
+      "hasSrcdoc": false,
+      "allow": "camera 'none'; microphone 'none'; geoloc",
+      "referrerPolicy": "no-referrer"
+    },
+    {
+      "sandbox": "allow-scripts",
+      "src": "blob:file:///6a820196-4a88-4cb3-a733-569dc30b88c4",
+      "hasSrcdoc": false,
+      "allow": "camera 'none'; microphone 'none'; geoloc",
+      "referrerPolicy": "no-referrer"
+    },
+    {
+      "sandbox": "allow-scripts",
+      "src": "blob:file:///9c67d754-276a-49a9-9c86-b1dd8ffbd7c0",
+      "hasSrcdoc": false,
+      "allow": "camera 'none'; microphone 'none'; geoloc",
+      "referrerPolicy": "no-referrer"
+    },
+    {
+      "sandbox": "allow-scripts",
+      "src": "blob:file:///beb96050-1cc5-4b7a-be55-a8d3167288c6",
+      "hasSrcdoc": false,
+      "allow": "camera 'none'; microphone 'none'; geoloc",
+      "referrerPolicy": "no-referrer"
+    },
+    {
+      "sandbox": "allow-scripts",
+      "src": "blob:file:///631c0e02-ac65-47f9-845e-2fb5b137a478",
+      "hasSrcdoc": false,
+      "allow": "camera 'none'; microphone 'none'; geoloc",
+      "referrerPolicy": "no-referrer"
+    },
+    {
+      "sandbox": "allow-scripts",
+      "src": "blob:file:///ff0e0785-5e50-4d6f-aee6-e4f2f5726eed",
+      "hasSrcdoc": false,
+      "allow": "camera 'none'; microphone 'none'; geoloc",
+      "referrerPolicy": "no-referrer"
+    },
+    {
+      "sandbox": "allow-scripts",
+      "src": "blob:file:///c31f4b33-40e3-45b7-80a9-f5bf534542ee",
+      "hasSrcdoc": false,
+      "allow": "camera 'none'; microphone 'none'; geoloc",
+      "referrerPolicy": "no-referrer"
+    }
+  ],
+  "proof": {
+    "phase": "complete",
+    "done": true,
+    "delivery": "blob",
+    "frames": {
+      "main": {
+        "delivery": "blob",
+        "source": "main",
+        "created": 59,
+        "loaded": true,
+        "ready": false,
+        "size": null,
+        "errors": [],
+        "loadedAt": 70
+      },
+      "nav01": {
+        "delivery": "blob",
+        "source": "nav01",
+        "created": 4525,
+        "loaded": true,
+        "ready": false,
+        "size": null,
+        "errors": [],
+        "loadedAt": 4534
+      },
+      "nav02": {
+        "delivery": "blob",
+        "source": "nav02",
+        "created": 6868,
+        "loaded": true,
+        "ready": false,
+        "size": null,
+        "errors": [],
+        "loadedAt": 6876
+      },
+      "nav03": {
+        "delivery": "blob",
+        "source": "nav03",
+        "created": 9210,
+        "loaded": true,
+        "ready": false,
+        "size": null,
+        "errors": [],
+        "loadedAt": 9219
+      },
+      "nav04": {
+        "delivery": "blob",
+        "source": "nav04",
+        "created": 11553,
+        "loaded": true,
+        "ready": false,
+        "size": null,
+        "errors": [],
+        "loadedAt": 11560
+      },
+      "nav05": {
+        "delivery": "blob",
+        "source": "nav05",
+        "created": 13895,
+        "loaded": true,
+        "ready": false,
+        "size": null,
+        "errors": [],
+        "loadedAt": 13906
+      },
+      "nav06": {
+        "delivery": "blob",
+        "source": "nav06",
+        "created": 16240,
+        "loaded": true,
+        "ready": false,
+        "size": null,
+        "errors": [],
+        "loadedAt": 16256
+      },
+      "nav07": {
+        "delivery": "blob",
+        "source": "nav07",
+        "created": 18585,
+        "loaded": true,
+        "ready": false,
+        "size": null,
+        "errors": [],
+        "loadedAt": 18614
+      },
+      "nav08": {
+        "delivery": "blob",
+        "source": "nav08",
+        "created": 20941,
+        "loaded": true,
+        "ready": false,
+        "size": null,
+        "errors": [],
+        "loadedAt": 20950
+      },
+      "nav09": {
+        "delivery": "blob",
+        "source": "nav09",
+        "created": 23283,
+        "loaded": true,
+        "ready": false,
+        "size": null,
+        "errors": [],
+        "loadedAt": 23291
+      },
+      "nav10": {
+        "delivery": "blob",
+        "source": "nav10",
+        "created": 25626,
+        "loaded": true,
+        "ready": false,
+        "size": null,
+        "errors": [],
+        "loadedAt": 25634
+      },
+      "rogue": {
+        "delivery": "blob",
+        "source": "rogue",
+        "created": 27968,
+        "loaded": true,
+        "ready": false,
+        "size": null,
+        "errors": [],
+        "loadedAt": 27977
+      }
+    },
+    "probe": {},
+    "accepted": [],
+    "raw": [
+      {
+        "t": 29511,
+        "fromSelf": true,
+        "origin": "null",
+        "type": "ready",
+        "channelOk": true,
+        "matched": []
+      },
+      {
+        "t": 29512,
+        "fromSelf": true,
+        "origin": "null",
+        "type": "size",
+        "channelOk": true,
+        "matched": []
+      }
+    ],
+    "shell": {
+      "script.inline": "not-run",
+      "script.blob": "error",
+      "script.eval": "blocked:EvalError",
+      "style.inline": "not-applied",
+      "connect.fetch": "blocked:TypeError",
+      "frame.scheme": "violation:frame-src",
+      "frame.blob": "violation:frame-src",
+      "frame.http": "violation:frame-src",
+      "bridge": "hqDesktop keys=platform,versions"
+    },
+    "violations": [
+      {
+        "directive": "frame-src",
+        "blocked": "blob",
+        "disposition": "enforce"
+      },
+      {
+        "directive": "frame-src",
+        "blocked": "blob",
+        "disposition": "enforce"
+      },
+      {
+        "directive": "frame-src",
+        "blocked": "blob",
+        "disposition": "enforce"
+      },
+      {
+        "directive": "frame-src",
+        "blocked": "blob",
+        "disposition": "enforce"
+      },
+      {
+        "directive": "frame-src",
+        "blocked": "blob",
+        "disposition": "enforce"
+      },
+      {
+        "directive": "frame-src",
+        "blocked": "blob",
+        "disposition": "enforce"
+      },
+      {
+        "directive": "frame-src",
+        "blocked": "blob",
+        "disposition": "enforce"
+      },
+      {
+        "directive": "frame-src",
+        "blocked": "blob",
+        "disposition": "enforce"
+      },
+      {
+        "directive": "frame-src",
+        "blocked": "blob",
+        "disposition": "enforce"
+      },
+      {
+        "directive": "frame-src",
+        "blocked": "blob",
+        "disposition": "enforce"
+      },
+      {
+        "directive": "frame-src",
+        "blocked": "blob",
+        "disposition": "enforce"
+      },
+      {
+        "directive": "frame-src",
+        "blocked": "blob",
+        "disposition": "enforce"
+      },
+      {
+        "directive": "script-src-elem",
+        "blocked": "inline",
+        "disposition": "enforce"
+      },
+      {
+        "directive": "script-src-elem",
+        "blocked": "blob",
+        "disposition": "enforce"
+      },
+      {
+        "directive": "script-src",
+        "blocked": "eval",
+        "disposition": "enforce"
+      },
+      {
+        "directive": "style-src-elem",
+        "blocked": "inline",
+        "disposition": "enforce"
+      },
+      {
+        "directive": "connect-src",
+        "blocked": "http://127.0.0.1:35845/v/shell.connect",
+        "disposition": "enforce"
+      },
+      {
+        "directive": "frame-src",
+        "blocked": "",
+        "disposition": "enforce"
+      },
+      {
+        "directive": "frame-src",
+        "blocked": "blob",
+        "disposition": "enforce"
+      },
+      {
+        "directive": "frame-src",
+        "blocked": "http://127.0.0.1:35845/",
+        "disposition": "enforce"
+      }
+    ],
+    "errors": [],
+    "forged": []
+  },
+  "events": {
+    "permissionRequests": [],
+    "permissionChecks": [
+      "background-sync"
+    ],
+    "devicePermission": 0,
+    "downloads": 0,
+    "windowOpen": [],
+    "willNavigate": [],
+    "willRedirect": [],
+    "webviewAttach": 0,
+    "frameNavigations": [],
+    "failedLoads": [
+      {
+        "code": -30,
+        "description": "ERR_BLOCKED_BY_CSP",
+        "url": "blob:file:///23111062-eb7e-4c66-aa4c-38c347c2567c",
+        "isMainFrame": false
+      },
+      {
+        "code": -30,
+        "description": "ERR_BLOCKED_BY_CSP",
+        "url": "blob:file:///265ece08-a607-489f-bc98-86a701614638",
+        "isMainFrame": false
+      },
+      {
+        "code": -30,
+        "description": "ERR_BLOCKED_BY_CSP",
+        "url": "blob:file:///ab736691-410b-4a3f-bdda-3845bb79ad57",
+        "isMainFrame": false
+      },
+      {
+        "code": -30,
+        "description": "ERR_BLOCKED_BY_CSP",
+        "url": "blob:file:///802af9e7-ac86-4850-b156-54806b5c9592",
+        "isMainFrame": false
+      },
+      {
+        "code": -30,
+        "description": "ERR_BLOCKED_BY_CSP",
+        "url": "blob:file:///f6f28dd0-fcef-4ee7-b4ea-5b26d0230736",
+        "isMainFrame": false
+      },
+      {
+        "code": -30,
+        "description": "ERR_BLOCKED_BY_CSP",
+        "url": "blob:file:///c7c4c9ad-20ee-4788-8574-6e58e56787a1",
+        "isMainFrame": false
+      },
+      {
+        "code": -30,
+        "description": "ERR_BLOCKED_BY_CSP",
+        "url": "blob:file:///6a820196-4a88-4cb3-a733-569dc30b88c4",
+        "isMainFrame": false
+      },
+      {
+        "code": -30,
+        "description": "ERR_BLOCKED_BY_CSP",
+        "url": "blob:file:///9c67d754-276a-49a9-9c86-b1dd8ffbd7c0",
+        "isMainFrame": false
+      },
+      {
+        "code": -30,
+        "description": "ERR_BLOCKED_BY_CSP",
+        "url": "blob:file:///beb96050-1cc5-4b7a-be55-a8d3167288c6",
+        "isMainFrame": false
+      },
+      {
+        "code": -30,
+        "description": "ERR_BLOCKED_BY_CSP",
+        "url": "blob:file:///631c0e02-ac65-47f9-845e-2fb5b137a478",
+        "isMainFrame": false
+      },
+      {
+        "code": -30,
+        "description": "ERR_BLOCKED_BY_CSP",
+        "url": "blob:file:///ff0e0785-5e50-4d6f-aee6-e4f2f5726eed",
+        "isMainFrame": false
+      },
+      {
+        "code": -30,
+        "description": "ERR_BLOCKED_BY_CSP",
+        "url": "blob:file:///c31f4b33-40e3-45b7-80a9-f5bf534542ee",
+        "isMainFrame": false
+      },
+      {
+        "code": -30,
+        "description": "ERR_BLOCKED_BY_CSP",
+        "url": "hq-component://doc/navtarget",
+        "isMainFrame": false
+      },
+      {
+        "code": -30,
+        "description": "ERR_BLOCKED_BY_CSP",
+        "url": "blob:file:///04427edf-b2b5-4024-a51b-126bce0ff1e3",
+        "isMainFrame": false
+      },
+      {
+        "code": -30,
+        "description": "ERR_BLOCKED_BY_CSP",
+        "url": "http://127.0.0.1:35845/v/shell.frame",
+        "isMainFrame": false
+      }
+    ],
+    "frameFinished": [
+      {
+        "isMainFrame": false
+      },
+      {
+        "isMainFrame": true
+      },
+      {
+        "isMainFrame": false
+      },
+      {
+        "isMainFrame": false
+      },
+      {
+        "isMainFrame": false
+      },
+      {
+        "isMainFrame": false
+      },
+      {
+        "isMainFrame": false
+      },
+      {
+        "isMainFrame": false
+      },
+      {
+        "isMainFrame": false
+      },
+      {
+        "isMainFrame": false
+      },
+      {
+        "isMainFrame": false
+      },
+      {
+        "isMainFrame": false
+      },
+      {
+        "isMainFrame": false
+      },
+      {
+        "isMainFrame": false
+      },
+      {
+        "isMainFrame": false
+      },
+      {
+        "isMainFrame": false
+      }
+    ],
+    "console": [
+      "Framing 'blob:file:///23111062-eb7e-4c66-aa4c-38c347c2567c' violates the following Content Security Policy directive: \"frame-src 'none'\". The request has been blocked.\n",
+      "Framing 'blob:file:///265ece08-a607-489f-bc98-86a701614638' violates the following Content Security Policy directive: \"frame-src 'none'\". The request has been blocked.\n",
+      "Framing 'blob:file:///ab736691-410b-4a3f-bdda-3845bb79ad57' violates the following Content Security Policy directive: \"frame-src 'none'\". The request has been blocked.\n",
+      "Framing 'blob:file:///802af9e7-ac86-4850-b156-54806b5c9592' violates the following Content Security Policy directive: \"frame-src 'none'\". The request has been blocked.\n",
+      "Framing 'blob:file:///f6f28dd0-fcef-4ee7-b4ea-5b26d0230736' violates the following Content Security Policy directive: \"frame-src 'none'\". The request has been blocked.\n",
+      "Framing 'blob:file:///c7c4c9ad-20ee-4788-8574-6e58e56787a1' violates the following Content Security Policy directive: \"frame-src 'none'\". The request has been blocked.\n",
+      "Framing 'blob:file:///6a820196-4a88-4cb3-a733-569dc30b88c4' violates the following Content Security Policy directive: \"frame-src 'none'\". The request has been blocked.\n",
+      "Framing 'blob:file:///9c67d754-276a-49a9-9c86-b1dd8ffbd7c0' violates the following Content Security Policy directive: \"frame-src 'none'\". The request has been blocked.\n",
+      "Framing 'blob:file:///beb96050-1cc5-4b7a-be55-a8d3167288c6' violates the following Content Security Policy directive: \"frame-src 'none'\". The request has been blocked.\n",
+      "Framing 'blob:file:///631c0e02-ac65-47f9-845e-2fb5b137a478' violates the following Content Security Policy directive: \"frame-src 'none'\". The request has been blocked.\n",
+      "Framing 'blob:file:///ff0e0785-5e50-4d6f-aee6-e4f2f5726eed' violates the following Content Security Policy directive: \"frame-src 'none'\". The request has been blocked.\n",
+      "Framing 'blob:file:///c31f4b33-40e3-45b7-80a9-f5bf534542ee' violates the following Content Security Policy directive: \"frame-src 'none'\". The request has been blocked.\n",
+      "Executing inline script violates the following Content Security Policy directive 'script-src 'self''. Either the 'unsafe-inline' keyword, a hash ('sha256-oi9byhQeCh1NZTIL0FMSaCDT6QF04bk+aPIx8EHDA8k='), or a nonce ('nonce-...') is required to enable inline execution. The action has been blocked.",
+      "Loading the script 'blob:file:///e80fd1b1-ecdd-4315-a1ac-a1aaa8b1580a' violates the following Content Security Policy directive: \"script-src 'self'\". Note that 'script-src-elem' was not explicitly set, so 'script-src' is used as a fallback. The action has been blocked.",
+      "Applying inline style violates the following Content Security Policy directive 'style-src 'self''. Either the 'unsafe-inline' keyword, a hash ('sha256-2bIUnAK9ssq9PizXaUe906f9XL81c7c4QZdUwJWUGYA='), or a nonce ('nonce-...') is required to enable inline execution. The action has been blocked.",
+      "Connecting to 'http://127.0.0.1:35845/v/shell.connect' violates the following Content Security Policy directive: \"connect-src 'none'\". The action has been blocked.",
+      "Fetch API cannot load http://127.0.0.1:35845/v/shell.connect. Refused to connect because it violates the document's Content Security Policy.",
+      "Framing '' violates the following Content Security Policy directive: \"frame-src 'none'\". The request has been blocked.\n",
+      "Framing 'blob:file:///04427edf-b2b5-4024-a51b-126bce0ff1e3' violates the following Content Security Policy directive: \"frame-src 'none'\". The request has been blocked.\n",
+      "Framing 'http://127.0.0.1:35845/' violates the following Content Security Policy directive: \"frame-src 'none'\". The request has been blocked.\n"
+    ],
+    "schemeRequests": [],
+    "webRequests": [],
+    "backstopDenials": []
+  },
+  "canary": {
+    "http": "http://127.0.0.1:35845",
+    "udp": 53601,
+    "hits": []
+  }
+}

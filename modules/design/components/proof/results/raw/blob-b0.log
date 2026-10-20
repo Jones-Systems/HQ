@@ -1,0 +1,51 @@
+[3334201:1020/064235.116588:INFO:CONSOLE:68] "Framing 'blob:file:///23111062-eb7e-4c66-aa4c-38c347c2567c' violates the following Content Security Policy directive: "frame-src 'none'". The request has been blocked.
+", source: file:///tmp/hqd-sandbox-proof/runs/run-blob-b0-CmEEcR/shell.js (68)
+(node:3334201) electron: Failed to load URL: blob:file:///23111062-eb7e-4c66-aa4c-38c347c2567c with error: ERR_BLOCKED_BY_CSP
+(Use `electron --trace-warnings ...` to show where the warning was created)
+[3334201:1020/064239.580858:INFO:CONSOLE:68] "Framing 'blob:file:///265ece08-a607-489f-bc98-86a701614638' violates the following Content Security Policy directive: "frame-src 'none'". The request has been blocked.
+", source: file:///tmp/hqd-sandbox-proof/runs/run-blob-b0-CmEEcR/shell.js (68)
+(node:3334201) electron: Failed to load URL: blob:file:///265ece08-a607-489f-bc98-86a701614638 with error: ERR_BLOCKED_BY_CSP
+[3334201:1020/064241.922080:INFO:CONSOLE:68] "Framing 'blob:file:///ab736691-410b-4a3f-bdda-3845bb79ad57' violates the following Content Security Policy directive: "frame-src 'none'". The request has been blocked.
+", source: file:///tmp/hqd-sandbox-proof/runs/run-blob-b0-CmEEcR/shell.js (68)
+(node:3334201) electron: Failed to load URL: blob:file:///ab736691-410b-4a3f-bdda-3845bb79ad57 with error: ERR_BLOCKED_BY_CSP
+[3334201:1020/064244.266016:INFO:CONSOLE:68] "Framing 'blob:file:///802af9e7-ac86-4850-b156-54806b5c9592' violates the following Content Security Policy directive: "frame-src 'none'". The request has been blocked.
+", source: file:///tmp/hqd-sandbox-proof/runs/run-blob-b0-CmEEcR/shell.js (68)
+(node:3334201) electron: Failed to load URL: blob:file:///802af9e7-ac86-4850-b156-54806b5c9592 with error: ERR_BLOCKED_BY_CSP
+[3334201:1020/064246.607232:INFO:CONSOLE:68] "Framing 'blob:file:///f6f28dd0-fcef-4ee7-b4ea-5b26d0230736' violates the following Content Security Policy directive: "frame-src 'none'". The request has been blocked.
+", source: file:///tmp/hqd-sandbox-proof/runs/run-blob-b0-CmEEcR/shell.js (68)
+(node:3334201) electron: Failed to load URL: blob:file:///f6f28dd0-fcef-4ee7-b4ea-5b26d0230736 with error: ERR_BLOCKED_BY_CSP
+[3334201:1020/064248.953073:INFO:CONSOLE:68] "Framing 'blob:file:///c7c4c9ad-20ee-4788-8574-6e58e56787a1' violates the following Content Security Policy directive: "frame-src 'none'". The request has been blocked.
+", source: file:///tmp/hqd-sandbox-proof/runs/run-blob-b0-CmEEcR/shell.js (68)
+(node:3334201) electron: Failed to load URL: blob:file:///c7c4c9ad-20ee-4788-8574-6e58e56787a1 with error: ERR_BLOCKED_BY_CSP
+[3334201:1020/064251.299274:INFO:CONSOLE:68] "Framing 'blob:file:///6a820196-4a88-4cb3-a733-569dc30b88c4' violates the following Content Security Policy directive: "frame-src 'none'". The request has been blocked.
+", source: file:///tmp/hqd-sandbox-proof/runs/run-blob-b0-CmEEcR/shell.js (68)
+(node:3334201) electron: Failed to load URL: blob:file:///6a820196-4a88-4cb3-a733-569dc30b88c4 with error: ERR_BLOCKED_BY_CSP
+[3334201:1020/064253.659756:INFO:CONSOLE:68] "Framing 'blob:file:///9c67d754-276a-49a9-9c86-b1dd8ffbd7c0' violates the following Content Security Policy directive: "frame-src 'none'". The request has been blocked.
+", source: file:///tmp/hqd-sandbox-proof/runs/run-blob-b0-CmEEcR/shell.js (68)
+(node:3334201) electron: Failed to load URL: blob:file:///9c67d754-276a-49a9-9c86-b1dd8ffbd7c0 with error: ERR_BLOCKED_BY_CSP
+[3334201:1020/064255.996487:INFO:CONSOLE:68] "Framing 'blob:file:///beb96050-1cc5-4b7a-be55-a8d3167288c6' violates the following Content Security Policy directive: "frame-src 'none'". The request has been blocked.
+", source: file:///tmp/hqd-sandbox-proof/runs/run-blob-b0-CmEEcR/shell.js (68)
+(node:3334201) electron: Failed to load URL: blob:file:///beb96050-1cc5-4b7a-be55-a8d3167288c6 with error: ERR_BLOCKED_BY_CSP
+[3334201:1020/064258.338035:INFO:CONSOLE:68] "Framing 'blob:file:///631c0e02-ac65-47f9-845e-2fb5b137a478' violates the following Content Security Policy directive: "frame-src 'none'". The request has been blocked.
+", source: file:///tmp/hqd-sandbox-proof/runs/run-blob-b0-CmEEcR/shell.js (68)
+(node:3334201) electron: Failed to load URL: blob:file:///631c0e02-ac65-47f9-845e-2fb5b137a478 with error: ERR_BLOCKED_BY_CSP
+[3334201:1020/064300.680772:INFO:CONSOLE:68] "Framing 'blob:file:///ff0e0785-5e50-4d6f-aee6-e4f2f5726eed' violates the following Content Security Policy directive: "frame-src 'none'". The request has been blocked.
+", source: file:///tmp/hqd-sandbox-proof/runs/run-blob-b0-CmEEcR/shell.js (68)
+(node:3334201) electron: Failed to load URL: blob:file:///ff0e0785-5e50-4d6f-aee6-e4f2f5726eed with error: ERR_BLOCKED_BY_CSP
+[3334201:1020/064303.024086:INFO:CONSOLE:68] "Framing 'blob:file:///c31f4b33-40e3-45b7-80a9-f5bf534542ee' violates the following Content Security Policy directive: "frame-src 'none'". The request has been blocked.
+", source: file:///tmp/hqd-sandbox-proof/runs/run-blob-b0-CmEEcR/shell.js (68)
+(node:3334201) electron: Failed to load URL: blob:file:///c31f4b33-40e3-45b7-80a9-f5bf534542ee with error: ERR_BLOCKED_BY_CSP
+[3334201:1020/064304.861447:INFO:CONSOLE:91] "Executing inline script violates the following Content Security Policy directive 'script-src 'self''. Either the 'unsafe-inline' keyword, a hash ('sha256-oi9byhQeCh1NZTIL0FMSaCDT6QF04bk+aPIx8EHDA8k='), or a nonce ('nonce-...') is required to enable inline execution. The action has been blocked.", source: file:///tmp/hqd-sandbox-proof/runs/run-blob-b0-CmEEcR/shell.js (91)
+[3334201:1020/064304.862969:INFO:CONSOLE:100] "Loading the script 'blob:file:///e80fd1b1-ecdd-4315-a1ac-a1aaa8b1580a' violates the following Content Security Policy directive: "script-src 'self'". Note that 'script-src-elem' was not explicitly set, so 'script-src' is used as a fallback. The action has been blocked.", source: file:///tmp/hqd-sandbox-proof/runs/run-blob-b0-CmEEcR/shell.js (100)
+[3334201:1020/064304.863716:INFO:CONSOLE:107] "Applying inline style violates the following Content Security Policy directive 'style-src 'self''. Either the 'unsafe-inline' keyword, a hash ('sha256-2bIUnAK9ssq9PizXaUe906f9XL81c7c4QZdUwJWUGYA='), or a nonce ('nonce-...') is required to enable inline execution. The action has been blocked.", source: file:///tmp/hqd-sandbox-proof/runs/run-blob-b0-CmEEcR/shell.js (107)
+[3334201:1020/064304.863888:INFO:CONSOLE:114] "Connecting to 'http://127.0.0.1:35845/v/shell.connect' violates the following Content Security Policy directive: "connect-src 'none'". The action has been blocked.", source: file:///tmp/hqd-sandbox-proof/runs/run-blob-b0-CmEEcR/shell.js (114)
+[3334201:1020/064304.863957:INFO:CONSOLE:114] "Fetch API cannot load http://127.0.0.1:35845/v/shell.connect. Refused to connect because it violates the document's Content Security Policy.", source: file:///tmp/hqd-sandbox-proof/runs/run-blob-b0-CmEEcR/shell.js (114)
+[3334201:1020/064304.872879:INFO:CONSOLE:121] "Framing '' violates the following Content Security Policy directive: "frame-src 'none'". The request has been blocked.
+", source: file:///tmp/hqd-sandbox-proof/runs/run-blob-b0-CmEEcR/shell.js (121)
+(node:3334201) electron: Failed to load URL: hq-component://doc/navtarget with error: ERR_BLOCKED_BY_CSP
+[3334201:1020/064305.575679:INFO:CONSOLE:121] "Framing 'blob:file:///04427edf-b2b5-4024-a51b-126bce0ff1e3' violates the following Content Security Policy directive: "frame-src 'none'". The request has been blocked.
+", source: file:///tmp/hqd-sandbox-proof/runs/run-blob-b0-CmEEcR/shell.js (121)
+(node:3334201) electron: Failed to load URL: blob:file:///04427edf-b2b5-4024-a51b-126bce0ff1e3 with error: ERR_BLOCKED_BY_CSP
+[3334201:1020/064306.273544:INFO:CONSOLE:121] "Framing 'http://127.0.0.1:35845/' violates the following Content Security Policy directive: "frame-src 'none'". The request has been blocked.
+", source: file:///tmp/hqd-sandbox-proof/runs/run-blob-b0-CmEEcR/shell.js (121)
+(node:3334201) electron: Failed to load URL: http://127.0.0.1:35845/v/shell.frame with error: ERR_BLOCKED_BY_CSP

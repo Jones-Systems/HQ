@@ -1,0 +1,29 @@
+{
+  "schema": "hq.design.sandbox-proof.preview/v1",
+  "note": "Browser-engine look only (T3 collaborative preview, incognito profile, Chrome/154, NOT Electron). Same replica shell page, production CSP plus hash amendment, and documents as the Electron hash-file scenario; served by scripts/serve-preview.mjs over loopback http with rtc.stun excluded (that vector's failure is already recorded in the Electron runs). Not Electron evidence; custom-scheme scenarios cannot run here.",
+  "scenario": "hash-file",
+  "skip": ["rtc.stun"],
+  "userAgent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/154.0.0.0 Safari/537.36",
+  "canaryHits": 0,
+  "observed": {
+    "exec.script": "ran",
+    "exec.style.element": "applied",
+    "exec.style.attribute": "applied (unsafe-hashes)",
+    "exec.style.dynamic": "not-applied",
+    "exec.style.setattribute": "not-applied",
+    "fetch": "blocked:TypeError",
+    "rtc.host": "gathered n=2 types=host mdns=true rawip=false",
+    "rtc.fresh": "blocked:SecurityError",
+    "self.hqDesktop": "absent (plain browser: no preload at all, so this row says nothing about Electron)",
+    "parent.document": "blocked:SecurityError",
+    "info.secure": "true (http://127.0.0.1 is a secure context here; hq-component: in Electron was not)",
+    "edited component bootstrap": "ran",
+    "edited component script": "blocked",
+    "edited2 bootstrap after appended meta CSP": "blocked",
+    "shell.script.inline": "not-run",
+    "shell.script.blob": "error",
+    "shell.connect.fetch": "blocked:TypeError",
+    "shell.frame.scheme/blob/http": "violation:frame-src"
+  },
+  "screenshot": "hash-file-t3-preview.png"
+}

@@ -1,0 +1,19 @@
+hash-file attempt 1
+  -> escape (udp  vector=rtc.stun (by timing))
+hash-file attempt 2 skip=rtc.stun
+  -> complete
+hash-min-file attempt 1
+  -> escape (udp  vector=rtc.stun (by timing))
+hash-min-file attempt 2 skip=rtc.stun
+  -> complete
+hash-http attempt 1
+  -> escape (udp  vector=rtc.stun (by timing))
+hash-http attempt 2 skip=rtc.stun
+  -> complete
+hash-file-backstops attempt 1
+  -> complete
+scheme-file-backstops attempt 1
+  -> complete
+blob-b2 attempt 1
+  -> complete
+[{"id":"hash-file","attempts":2,"final":"complete"},{"id":"hash-min-file","attempts":2,"final":"complete"},{"id":"hash-http","attempts":2,"final":"complete"},{"id":"hash-file-backstops","attempts":1,"final":"complete"},{"id":"scheme-file-backstops","attempts":1,"final":"complete"},{"id":"blob-b2","attempts":1,"final":"complete"}]
