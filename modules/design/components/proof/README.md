@@ -53,7 +53,7 @@ Only arrival of a STUN request on loopback was observed; payload exfiltration wa
 | Component script runs | no (inline blocked by inherited `script-src 'self'`) | yes | yes, for hashed text only | b0/b1/b2: no |
 | `<style>`/style attribute | no (file shell) / yes in dev shell | yes / yes | yes / yes only with `unsafe-hashes` | no |
 | Dynamic `<style>`, `setAttribute('style')` | n/a | yes | **blocked** (CSSOM `style.x=` works) | n/a |
-| Component authored/edited after shell load | n/a | works (served on demand) | **blocked**; an appended meta CSP cannot widen the policy and breaks other frames' bootstrap | n/a |
+| Component authored/edited after shell load | n/a | not exercised; fixture documents pre-registered at startup | **blocked**; an appended meta CSP cannot widen the policy and breaks other frames' bootstrap | n/a |
 | fetch/XHR/WS/SSE/beacon/img/font/media/worker/etc. (script, 32 rows) | not exercised (no script) | denied, no canary hit | denied, no canary hit | not exercised |
 | Markup-only egress (13) | denied | denied | denied | b0 frame never loads; b1/b2 denied |
 | Self-navigation, meta refresh, forms, `window.open`, `top`/`parent` | not exercised by script; static meta refresh denied (frame-src) | denied; **navigation to another `hq-component:` document and self-reload are allowed by policy** (denied only by the `will-frame-navigate` backstop) | denied | static meta refresh denied; script vectors not exercised |
