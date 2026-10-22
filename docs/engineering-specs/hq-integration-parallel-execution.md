@@ -9007,17 +9007,17 @@ Workbench geometry tests cover host fit, zoom conversion, `dontSetVisibleSize` o
     "spec.hq-integration-parallel-execution#ctx.test-plan.001"
   ],
   "read_scope": [
-    "docs/",
-    "modules/",
-    "apps/",
-    "packages/",
-    "tests/"
+    "docs",
+    "modules",
+    "apps",
+    "packages",
+    "tests"
   ],
   "write_scope": [
     "modules/design/app/compose/bridged-workspace.ts",
     "modules/design/app/compose/thumbnail-port.ts",
     "modules/design/app/compose/compare-catalog.ts",
-    "modules/design/app/compose/test/"
+    "modules/design/app/compose/test"
   ],
   "requires": [
     "spec.hq-integration-parallel-execution#req.design-closure.001",
@@ -9089,7 +9089,7 @@ Workbench geometry tests cover host fit, zoom conversion, `dontSetVisibleSize` o
     "modules/design/app/compose/bridged-workspace.ts",
     "modules/design/app/compose/thumbnail-port.ts",
     "modules/design/app/compose/compare-catalog.ts",
-    "modules/design/app/compose/test/"
+    "modules/design/app/compose/test"
   ],
   "affected_check_groups": [
     "design-projects",
@@ -9115,15 +9115,15 @@ Workbench geometry tests cover host fit, zoom conversion, `dontSetVisibleSize` o
     "spec.hq-integration-parallel-execution#ctx.test-plan.001"
   ],
   "read_scope": [
-    "docs/",
-    "modules/",
-    "apps/",
-    "packages/",
-    "tests/"
+    "docs",
+    "modules",
+    "apps",
+    "packages",
+    "tests"
   ],
   "write_scope": [
-    "modules/design/taste/src/",
-    "modules/design/taste/test/",
+    "modules/design/taste/src",
+    "modules/design/taste/test",
     "modules/design/taste/design-module.ts",
     "modules/design/taste/README.md",
     "modules/design/taste/tsconfig.json",
@@ -9194,8 +9194,8 @@ Workbench geometry tests cover host fit, zoom conversion, `dontSetVisibleSize` o
     "after_accepted": []
   },
   "target_hints": [
-    "modules/design/taste/src/",
-    "modules/design/taste/test/",
+    "modules/design/taste/src",
+    "modules/design/taste/test",
     "modules/design/taste/design-module.ts",
     "modules/design/taste/README.md",
     "modules/design/taste/tsconfig.json",
@@ -9223,11 +9223,11 @@ Workbench geometry tests cover host fit, zoom conversion, `dontSetVisibleSize` o
     "spec.hq-integration-parallel-execution#ctx.test-plan.001"
   ],
   "read_scope": [
-    "docs/",
-    "modules/",
-    "apps/",
-    "packages/",
-    "tests/"
+    "docs",
+    "modules",
+    "apps",
+    "packages",
+    "tests"
   ],
   "write_scope": [],
   "requires": [
@@ -9317,11 +9317,11 @@ Workbench geometry tests cover host fit, zoom conversion, `dontSetVisibleSize` o
     "spec.hq-integration-parallel-execution#ctx.test-plan.001"
   ],
   "read_scope": [
-    "docs/",
-    "modules/",
-    "apps/",
-    "packages/",
-    "tests/"
+    "docs",
+    "modules",
+    "apps",
+    "packages",
+    "tests"
   ],
   "write_scope": [],
   "requires": [
@@ -9419,11 +9419,11 @@ Workbench geometry tests cover host fit, zoom conversion, `dontSetVisibleSize` o
     "spec.hq-integration-parallel-execution#ctx.test-plan.001"
   ],
   "read_scope": [
-    "docs/",
-    "modules/",
-    "apps/",
-    "packages/",
-    "tests/"
+    "docs",
+    "modules",
+    "apps",
+    "packages",
+    "tests"
   ],
   "write_scope": [],
   "requires": [
@@ -9520,11 +9520,11 @@ Workbench geometry tests cover host fit, zoom conversion, `dontSetVisibleSize` o
     "spec.hq-integration-parallel-execution#ctx.test-plan.001"
   ],
   "read_scope": [
-    "docs/",
-    "modules/",
-    "apps/",
-    "packages/",
-    "tests/"
+    "docs",
+    "modules",
+    "apps",
+    "packages",
+    "tests"
   ],
   "write_scope": [],
   "requires": [
@@ -9625,11 +9625,11 @@ Workbench geometry tests cover host fit, zoom conversion, `dontSetVisibleSize` o
     "spec.hq-integration-parallel-execution#ctx.test-plan.001"
   ],
   "read_scope": [
-    "docs/",
-    "modules/",
-    "apps/",
-    "packages/",
-    "tests/"
+    "docs",
+    "modules",
+    "apps",
+    "packages",
+    "tests"
   ],
   "write_scope": [],
   "requires": [
@@ -9724,11 +9724,11 @@ Workbench geometry tests cover host fit, zoom conversion, `dontSetVisibleSize` o
     "spec.hq-integration-parallel-execution#ctx.test-plan.001"
   ],
   "read_scope": [
-    "docs/",
-    "modules/",
-    "apps/",
-    "packages/",
-    "tests/"
+    "docs",
+    "modules",
+    "apps",
+    "packages",
+    "tests"
   ],
   "write_scope": [],
   "requires": [
@@ -9819,11 +9819,11 @@ Workbench geometry tests cover host fit, zoom conversion, `dontSetVisibleSize` o
     "spec.hq-integration-parallel-execution#ctx.test-plan.001"
   ],
   "read_scope": [
-    "docs/",
-    "modules/",
-    "apps/",
-    "packages/",
-    "tests/"
+    "docs",
+    "modules",
+    "apps",
+    "packages",
+    "tests"
   ],
   "write_scope": [],
   "requires": [
