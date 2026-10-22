@@ -46,6 +46,10 @@ Authority effect: none
 **No goal reduction:** every requirement and protected gate in the existing specs remains a completion obligation. Six capabilities stay held behind their own native, privacy or authority gates, encoded as explicit-activation qualification tasks: live S1 receiver qualification (native OAuth consent), new-thread launch U1 (the Jones Code contract planned in `spec.jones-client-launch`, then an installed build and native consent), the S2 preview surface, component-execution containment, Wiki private validation, and service enablement (Planner revision, Social `hq-references-v1`, live conformance). Laptop installation is a seventh gate. The existing-thread receiver is planned, required source work: its contract framing is complete, and `receiver-adapter` builds it and qualifies it against fixtures without native OAuth. Only live S1 qualification waits for the owner's consent. The S2 preview host and the component runner are likewise planned source work; only their native qualification and production enabling wait. The new-thread transport and the Resolve unknown action are planned source work too, qualified only against the Q-N wire stub; only live U1 qualification waits for the merged and installed Jones Code build and the owner's consent. Signing, notarization, release and deployment were never authorized.
 
 While any required capability is held, final reports say exactly that. They never call the app "working" or "complete", and fakes, fixtures or previews never count as production qualification.
+
+**Completion amendment (2026-10-22):** continue production wiring and retained-design consolidation in parallel, against foundation `3b5b636a672627f103334b2b7a0ea588e4bbf384` (canonical main `bc8202a9731d51922c7cddde91f6ada0074adc1d`). The finish line includes real project experiences, durable editing/references, explicit execution and returned results, connected services, installation/update behavior, and accessible retained designs. A plan, source candidate, gallery, PR or fixture is only partial evidence. Historical lane tables and readiness statements below describe their original revisions; they do not release current writers or establish accepted task results.
+
+Three source-only implementation assignments have been accepted: HQ-C1 and HQ-D1 on separate foundation-based HQ worktrees, and HQ-G1 on its separately owned private presentation worktree. Accepted launch is not an implementation pass. Native fidelity, T7 acceptance and fleet synchronization retain custody. All new lanes have zero descendants. The completion root owns continuity, plan amendment, fan-in and later CI publication; this encoding capsule ends at a local coherent commit.
 <!-- codex-section:end id="spec.hq-integration-parallel-execution#ctx.project-summary.001" -->
 
 <!-- codex-section:begin id="spec.hq-integration-parallel-execution#req.source-integration.001" -->
@@ -167,6 +171,8 @@ For each landing, readback shows the target ref at the expected merge commit, th
 ## Module Candidate Acceptance
 
 A module or C candidate is a published non-draft PR against `work/hq-foundation`. Its diff stays inside the lane's literal write scope, its named tests pass, its exact-head hosted checks are green, and its evidence labels synthetic data as synthetic.
+
+**Current release predicate:** exact source, sole owner and literal non-overlapping partition must be reconciled before a completion follow-on is activated. HQ-S1 requires fleet/fidelity partition; HQ-D2 requires domain-owner release and supported service encoding; HQ-U1 requires existing updater-owner/reuse-boundary/literal-path agreement; production mounts require accepted adapter inputs. This is readiness, not approval for protected/native operations or proof of implementation. HQ-Q-001 remains an input where shared project identity is consumed.
 <!-- codex-section:end id="spec.hq-integration-parallel-execution#ac.module-candidates.001" -->
 
 <!-- codex-section:begin id="spec.hq-integration-parallel-execution#ac.shared-runtime.001" -->
@@ -186,6 +192,8 @@ Every requested Design, Social, Work and Wiki function in the existing specs is 
 - the closure suites in `ac.capability-closure.001`.
 
 The final candidate is installed and launched on the laptop through the proved route, or the exact gap is recorded. A gap is never reported as a pass.
+
+**Completion acceptance:** UI enrollment and automatic last-good refresh across enrolled devices; full interactive documents, views/versions, comparison, coherent flows, explicit Open/Resume and restart recovery; annotation/proposal → frozen packet → explicit destination/model → send → durable receipt/lookup → returned candidate → compare → accept/revise/reject. Restoration/navigation/refresh never dispatch. RL-1–RL-11 require source-owned persistence, explicit snapshot updates and provenance/freshness; unsupported Social `links` cannot be closed by fixtures. Wiki keeps original committed Markdown canonical with search/topics/graph and project inspiration with rights/provenance. Real private-corpus and service usability require their separately scoped validation. Native update/profile/recovery and retained-design accessibility remain part of full completion. HQ-R01–HQ-R18 are recovery crosswalks, not replacement requirement IDs; XR1–XR8, issue #118 and the original governing specifications retain their obligations.
 <!-- codex-section:end id="spec.hq-integration-parallel-execution#ac.working-app.001" -->
 
 <!-- codex-section:begin id="spec.hq-integration-parallel-execution#ac.main-delivery.001" -->
@@ -211,6 +219,10 @@ The final candidate is installed and launched on the laptop through the proved r
 - **K3:** the guards in `ctx.lane-t8.001` pass under the existing discovery row, with `qualificationRef: hq.design.local-directory-adapter/v1`.
 - **K4:** read-only find and resolve for `project | version | request | reference`, with T14-valid destinations and zero writes.
 - **CL1b:** Requests, Runs and References appear in production, bound to K2 environments over K1 adapters. Labelled fakes are used only when unbridged, and the renderer-safe walk covers the sections.
+
+**Retained-design candidate:** preserve the sealed HQ 69-flow/23-surface release `eab7e951eb5e14af226476a9fe5e511db14a749f` and its 408-file inventory; older HQ component/context collection `b6c3c03…` with nine pending entries; broad Form generation `b09ab342…` (33 presentations, six groups, 11 comparisons) and later decision dashboard (11 groups, 28 comparisons) as distinct generations. Seal Prescription V3, Community V7, Coaching V3 and Body V2 individually as partial; retain Coaching's missing runnable HTML/freshness uncertainty. Preserve the allowlisted Form/Lift bundle `c2dac21355facadf70d6fe5fe11c5b0bc120bbdb` (47 presentation/license files; V1/V2, A's 13 and B/C's 12 steps, no winner), Form 2/Open Mat–Club Circuit–Margin, original prototype/Figma/wireframes, rejected ten-system batch, earlier landing/later website, and lawful reference-resource metadata as distinct origins/consumers.
+
+Resolve existing project/direction IDs before allocation; deduplication retains every origin. Uncommitted selected files need hashes/modes/sizes/inventory/contextual HEAD and qualification: HEAD does not identify untracked bytes. Preserve originals and explicit normalization maps. Respect manifest limits; incomplete candidates may remain source-only and launch links remain labelled. Preserve old URLs/origins/generations, 54 historical native pixel failures, Body's 11/240 accepted-seen coverage and missing-media records. No invented captures or browser-local notes. Later publication must bind existing site/release/predecessor/service/state/policy digest, committed runtime/input allowlists, candidate/producer receipts, nine existing home entries, old URLs, readback and rollback. Current policy excludes HQ; exact policy-extension approval remains necessary. Manual gallery review does not satisfy HQ request dispatch/returned results.
 <!-- codex-section:end id="spec.hq-integration-parallel-execution#ac.design-closure.001" -->
 
 <!-- codex-section:begin id="spec.hq-integration-parallel-execution#ac.reference-closure.001" -->
@@ -427,6 +439,18 @@ No new broad research. This amendment encodes accepted, already-settled sources:
 - Wiki privacy scope.
 - Service enablement envelopes.
 - A shared project registry: open owner decision; the single fixed context stays, with project mismatch read-only.
+
+**Current evidence and architectural impact.** Accepted planning and bounded source research identify a throwing Projects thumbnail adapter; an empty production Compare catalog and missing capture connection; placeholder returned-candidate comparison; synthetic mounted Taste/Imports; incomplete source-registry composition/automatic refresh; unsupported Social link persistence; and held Jones, import/export, component and updater qualification. This is partial impact coverage of inspected composition at the foundation above. Indirect updater consumers, external Social implementation and installed cross-machine behavior remain unknown; uncertain affected checks require full discovery by the checker.
+
+The architecture/hidden-impact screen applies across durable stores, renderer/main, services, source registry, gallery and execution. HQ main owns local documents, enrollment, capability enforcement and bounded transport; Design owns versions/captures/comparisons/annotations/references/requests/outbox/evidence; Planner owns canonical Work records/revisions/replay; Social owns its service records; Wiki repositories own committed Markdown. Maintained presentation tooling owns registration, while original sources, immutable bundles, review state and deployed releases remain distinct. A shell project switch creates neither a Planner database nor a shadow Social store. Configured service failures remain unavailable, never apparently live examples.
+
+**HQ-Q-001 remains unresolved:** how should shared durable project identity preserve Design records, the global Planner model, external Social identities and host-specific sources? Two independent recommendations are in progress; no direction is accepted here. Keep `ProjectId`, `SourceProjectId`, host/root, `VersionId`, service IDs and gallery direction IDs distinct; names/remotes do not establish association. HQ-C1/HQ-D1 first slices do not depend on this decision. The initial ranking remains outside this public spec.
+
+**Recovery disposition.** Message-level recovery of the eight older Design histories is complete; activity/tool-event coverage and current installed parity are not established. Preserve reopened multiselect, resizing, nested/rich group layouts, alignment, text/element editing, copy/replace/snap, drawings, screen/flow navigation, compact panels and request packages. Frontend PRs #6/#8/#9/#10/#15/#18 historically delivered the expanded editor, including save/reload proof: reuse and parity-check before duplicating it. Native patch application, automatic dispatch and full Figma parity were not delivered by that history. Separate Pick and Cite is the controlling reversal. Retain the removable review layer, intact product pages, stable references, complete-export Copy, Back to Gallery, independent comparison sizing and reusable system/design presentations. Motion, genuine code components and playable prototypes retain their selected-source duties. Resources and the old parent Hub remain paused and unfinished; gallery ownership did not transfer all corpus/motion/component obligations. Taste retains general/project preferences, grid/detail/sequential review, separate overall/aspect 1–5 liking, descriptive classification, notes and retained judgments. Taste PR16 remains held for visual acceptance; capture acquisition is not preference approval. Migration's later PR7/PR19 dispositions supersede earlier missing-metadata claims without importing private feedback or stores.
+
+**Reuse and old evidence.** Preserve completed shell/theme/phone/flow/navigation work (#114/#116/#117/#119/#127/#128/#130/#131/#133), Planner/CLI persistence/export and the newer #45 activation closure. Reconcile exact heads and combined behavior rather than repeat extraction. Keep service-backed calendars, 30-minute defaults, timed move/Week-Day resize, 12-hour times, cycling Month/Week/Day plus separate Agenda, compact titles, header double-click navigation and bounded notifications. D-3 multi-board/editable-weekly/multi-label additions, SOC-6 and deferred publishing remain excluded absent superseding scope. Old checkboxes never close unfinished current duties.
+
+**Updater correction.** Jones has implemented candidate/preparation/fixed acceptance/drain/stopped-state snapshot/activation/health/reconciliation semantics, but no accepted HQ-compatible reusable package/interface exists. HQ #115 is requirements-only. Await agreed reuse boundary, selected literal paths/dependencies/notices and native qualification, not completion of Jones research. Jones's database/settings snapshot does not preserve the full Chromium profile required by UPD-R6. UPD-R1–R12 and UPD-T1–T9 remain unchanged; no release transport, installer, signing strategy, platform format or background cadence is selected here.
 <!-- codex-section:end id="spec.hq-integration-parallel-execution#ctx.research-decision-basis.001" -->
 
 <!-- codex-section:begin id="spec.hq-integration-parallel-execution#ctx.change-surface.001" -->
@@ -461,6 +485,20 @@ Only one writer owns a path at a time. Each task block's `write_scope` gives its
 - **T1:** shared refs and PR bases, this spec, and `tests/check-groups.toml`.
 
 A needed edit outside a lane's scope goes to T1 as a rebind request. Module lanes do not edit `packages/contracts`. They declare structurally identical module-local types, and T2 proves those types are assignable to the canonical ones. No module imports another domain.
+**Current completion partitions override broad prospective cones for the first slices:**
+
+| Assignment | Released source ownership | Dependencies and exclusions |
+| --- | --- | --- |
+| HQ-C1 | `modules/design/app/compose/bridged-workspace.ts`, new `thumbnail-port.ts` and `compare-catalog.ts` beside it, matching `compose/test/` tests; renderer-safe expected-list append only | Retained Design owner accepted this partition after checking no competing writer. First slice wires thumbnails and real Compare catalog/capture reads. No `closure-workspace.ts`, root/main/preload/contracts or mounts. Old child/frozen lanes retain custody. |
+| HQ-D1 | `modules/design/taste/**`, excluding preview | Existing project-bound journal/service adapter only; no composition mount. Imports are unreleased until #97 reconciliation. |
+| HQ-G1 | `docs/presentation-imports/hq-completion/**` in the separately assigned private Frontend repository only | Seal a maintained-producer-compatible candidate. No HQ writes, runtime, provenance registry, shared state, activation or publication. Literal private binding stays in its private capsule. |
+| Fidelity owner | `App.tsx`, optional preview injection in `services/domains.tsx`, starting at #134 head `76308323c91dad51052c09261cf6d817e1d52d04` | Preserve Work export and `MODULES.work`. Additive `preview_bundle.py`, `target_evidence.py` and iOS native canary only in its owned repository; no gallery runtime edits or T7 transfer. |
+
+Later HQ-C1 composition/storage/sections/main/preload/contracts/root changes require literal release from T1/T2 and the retained Design owner; the first slice grants none. Accepted adapters precede mounts and restart qualification. HQ-S1 waits for a source/fleet/fidelity partition before source-refresh writes; HQ-C1/T2 retain shared contracts, Settings and composition. Use one app-owned coalesced refresh lifecycle, bounded enrolled capabilities and last-good retention, not a new daemon/scanner/fleet replacement. HQ-D2 first reconciles Work/Social/Wiki behavior and service contracts; an external Social mutation requires repository, revision, owner and migration binding. Private Wiki validation stays separate.
+
+HQ-U1 already has the separate `work/app-updates-hq-20261022` worktree/owner. Do not assign a competing updater. Source work waits for reuse agreement and literal custody; T2 retains packaging/manifests/lockfile, identity/profile, main/preload and contracts. No source-availability claim releases an installation or profile operation.
+
+For every later capsule bind repository/base, exact branch/worktree, sole Git owner, literal paths, accepted inputs, test obligations, fan-in, stops and delivery. These public task blocks cannot encode an external repository/worktree/native identity: HQ-G1 has an empty HQ write scope deliberately, and its actual private binding is mandatory before any mutation. Zero descendants; producers author tests but execute no tests/builds/browser/server.
 <!-- codex-section:end id="spec.hq-integration-parallel-execution#ctx.change-surface.001" -->
 
 <!-- codex-section:begin id="spec.hq-integration-parallel-execution#iface.contracts.001" -->
@@ -479,6 +517,7 @@ Ten shared contracts govern concurrent lanes:
 - The Work session-injection seam, `setWorkSessionPort(port, {example, recovery})` and `examplePlanner` from the `modules/work` public entry: owned by T4 with its signature and algorithm unchanged; consumed by T2's live wiring. `resetWorkSessions` stays test-only and unexported.
 
 Changing any of them needs a T1 rebind of every consumer.
+**Completion seams:** thumbnails use existing bounded catalog-preview/capture-blob capabilities, preserving digest/media type/size/cancellation/stale-result checks; no renderer filesystem port. Compare resolves exact project/view/version and verified capture bytes; missing captures stay explicit and static comparison does not wait for live/native preview. Returned comparison binds request, packet digest, candidate revision, source generation and capture evidence; accept/revise/reject preserves history. Taste uses selected-project journal semantics without automatic global taste promotion. Imports use a bounded real picker and existing transaction engine with CAS/replay/privacy/all-or-nothing visibility/torn-tail repair. Refresh has one lifecycle owner, cached startup, no implicit relink/preview/send and generation fencing on removal/re-enrollment. Fidelity's additive interfaces are `jones-preview-bundle/v1` and `jones-target-evidence/v1`; presentation sealing consumes only accepted compatible fields, without gallery-runtime ownership.
 <!-- codex-section:end id="spec.hq-integration-parallel-execution#iface.contracts.001" -->
 
 <!-- codex-section:begin id="spec.hq-integration-parallel-execution#iface.service-response.001" -->
@@ -827,6 +866,9 @@ Rules:
 - Take a fresh CPU admission sample before each test run, under the host's admission policy, and never chain it with the test command.
 - Hosted checks attach through `foundation.yml` and `design-sections.yml`, and through `cli-planner.yml` after it lands. Report absent checks as absent, never as green.
 - Native preview and component rows need a display and run only under their unpackaged qualification switches. A row without a positive control is `unmeasured`, never passed.
+**Current centralized-check override:** producers write focused tests but run no test, build, browser or server process, including old task instructions to check while editing. One qualified VPS checker runs serially after fresh CPU below 85% and valid available-memory/disk evidence; missing evidence means zero starts. No laptop Chrome/tests. Named groups and the final deduplicated union stay required; inspect membership, including Taste TSX omissions, and use full discovery for unknown indirect impact. Root owns catalog amendments and later CI publication, not this encoding capsule.
+
+Qualify production boundary chains: thumbnail catalog/transport/digest/image (missing/cancel/mismatch/switch/restart); exact Compare versions/captures and returned-request history; Taste project isolation and real Imports crash/CAS/replay/privacy/corruption/all-or-nothing behavior; source cached startup/automatic refresh/offline retention/removal races; Work/CLI, Social unknown-save/links and committed synthetic Wiki; actual Jones S1/U1 replay/lookup/fencing/lineage/session/refusal/unknown receipts; updater fake-feed/provenance, ordinary relaunch without acceptance, draining, full-profile preservation, every interrupted transition and recovery independent of new UI. Existing root scripts do not automatically cover Wiki/CLI/Planner/section/native suites. Reconcile the twelve historical native-debt scenarios with newer evidence first; #135 selected passes and old full receipts do not qualify the final combined head. Linux production preview remains disabled pending its own predicate; fixtures do not establish platform qualification.
 <!-- codex-section:end id="spec.hq-integration-parallel-execution#ctx.test-plan.001" -->
 
 <!-- codex-section:begin id="spec.hq-integration-parallel-execution#ctx.preview-qualification.001" -->
@@ -889,6 +931,7 @@ The final report says "integrated with held capabilities" while Tier X or OS-MAC
 | Service enablement | Approve Red envelopes; enter endpoints | Service owners | Agents never read live data |
 | Laptop install and launch | Identify the target; authorize the route | Proved owner route | Unsigned local build only; any elevation, signing or credential need stops with a disclosed gap |
 | Recovery | None | Forward revert on a feature branch | No force, rewind, cleanup or deletion; unknown effects are reconciled first |
+**Current authority clarification:** ordinary scoped source development/diagnostics and centralized checks need no new owner action. This plan-encoding assignment authorizes only a local commit; publication is later root-owned. HQ merges still require integration-owner agreement; the table's older merge wording is not a bypass. Normal enrolled refresh requires no recurring command/TTY/password; source selection/consent occurs at enrollment/scope change. Import/export may use existing exact-head qualification/T1 acceptance coverage; do not invent duplicate approval. Tier S and Tier X predicates and positive controls remain distinct. S1/U1 require installed capabilities, native consent and exact synthetic-target qualification. Social migration/activation and private Wiki validation need exact scope; no live records are read to manufacture evidence. Gallery publication requires its prepared policy/candidate envelope. Updater adoption binds one immutable accepted candidate; signing, release, installation and owner-profile access stay separate. Sudo, forced termination, destructive cleanup or a new privileged route are outside this assignment; stop and prepare exact coverage if needed.
 <!-- codex-section:end id="spec.hq-integration-parallel-execution#ctx.operator-interaction-inventory.001" -->
 
 <!-- codex-section:begin id="spec.hq-integration-parallel-execution#ctx.lane-t1.001" -->
@@ -1178,6 +1221,11 @@ The new task depends only on `harness-landing`, `wiring-landing` and `wiki-mount
 - rebind requests.
 
 No lane relays status through the owner.
+**Current completion graph (authoritative amendment):** `completion-c1`, `completion-d1` and the externally bound `completion-g1` are the first source-only set; their accepted launches are not accepted results. C1 thumbnail bytes precede real Compare catalog/captures, then returned comparison; accepted durable adapters precede production mounts. `completion-compose` consumes C1/D1 and waits for shared-writer release. `completion-sources` waits for fleet/fidelity partition; `completion-domains` waits for old-fix/service reconciliation; `completion-updater` stays with its existing owner behind the reuse boundary; `completion-design-parity` reuses historical editor work before any duplicate source. `completion-checks` joins these candidates and G1 for centralized source qualification, feeding existing final acceptance without replacing T7/native/protected gates. No hypothetical task result may release successors.
+
+The existing graph is retained for requirement/landing continuity. Its old automatic-ready roots need exact-head acceptance reconciliation before redispatch; compiler drafts alone are not custody or launch authority. The current compiler receipt must state supplied results (none unless actually normalized and accepted), explicit activation omissions and unresolved repository/model/native inputs. The v1 closed schema has no worktree/base/service-tier/descendant or multi-repository field: those bindings stay in exact capsules, not invented JSON fields. New projection model requests are planning-only and never prove effective backend identity. Current workstream is explicit Frontier; the initial Astra planning judgment is complete and is not replayed. Historical model hints above remain provenance for their original assignments.
+
+**Original-PR reconciliation:** retain exact-head releases #90/#91/#95/#96/#97/#98/#104 and qualify the combined adaptation; #92 retains coherent-checkpoint/T2 rebind; #99 retains Requests/export digest `157e13a7728c199cf50b3d9093083ba001f0b20aea7cb0fde455b6b1e2e1214b`. #101's `710376c…` is not released by acceptance of `a26bfa9…`; #105/#106 have preparation custody only (raw Work `item[field]` bases, omit #105 competing Area conversion; preserve Social unknown-save/unsupported links). #85 retains explicit acceptance/Work-live byte re-pin. #134 and #135 (`21be4e175156ead2c9f6e2f2ff2284d7298bac17`) remain with fidelity/integration and T7 respectively. Audit #80/#81/#82/#83/#84/#86/#89/#93/#94/#102 by ancestry, semantic diff, current checks and original dispositions; no mass merge or inference from settlement. #113 integrated as `d2864acd651d646e37706cb8246298df1cd83c6f`; its unknown native release-message effect remains unknown, with no blind resend.
 <!-- codex-section:end id="spec.hq-integration-parallel-execution#ctx.task-plan.001" -->
 
 <!-- codex-section:begin id="spec.hq-integration-parallel-execution#ctx.stop-recovery-delivery.001" -->
@@ -1197,6 +1245,7 @@ No lane relays status through the owner.
 **Review:** zero independent reviewers by default. One focused lens is allowed only where it is materially useful, and never a bot. Record P2–P4 findings with their original severity and report them after delivery.
 
 **Delivery:** lanes publish non-draft PRs against `work/hq-foundation` and own repairs through green exact-head checks. T1 lands them and merges #2 last. A lane's finish line is the readback of its landed PR, not "source written".
+**Completion delivery:** continue independent source work while only affected protected/input/custody effects are held. Preserve existing approval only within its exact scope; never borrow another repository's merge policy. Continue owning PRs where custody permits; otherwise use bounded attributed foundation candidates and record original disposition. T1 updates #2's stale description for the actual combined candidate, qualifies the non-draft exact head/checks/reviews/threads, secures integration-owner agreement, uses the accepted merge-commit method containing that head, audits original PRs and reads back ancestry. Older foundation acceptance with held capabilities permits only an authorized checkpoint, not this full working-HQ finish line. Source completion, checked behavior, integration and installed operation remain separate. No push/PR/merge, release, install, operational choice or protected-data access is authorized by this encoding capsule.
 <!-- codex-section:end id="spec.hq-integration-parallel-execution#ctx.stop-recovery-delivery.001" -->
 
 <!-- codex-section:begin id="spec.hq-integration-parallel-execution#plan.implementation.001" -->
@@ -1206,7 +1255,9 @@ No lane relays status through the owner.
   "default_context_refs": [
     "spec.hq-integration-parallel-execution#ctx.project-summary.001",
     "spec.hq-integration-parallel-execution#ctx.change-surface.001",
-    "spec.hq-integration-parallel-execution#ctx.stop-recovery-delivery.001"
+    "spec.hq-integration-parallel-execution#ctx.stop-recovery-delivery.001",
+    "spec.hq-integration-parallel-execution#ctx.task-plan.001",
+    "spec.hq-integration-parallel-execution#ctx.test-plan.001"
   ],
   "deferred_findings_sink_ref": null,
   "artifact_path_hints": {
@@ -2289,7 +2340,8 @@ No lane relays status through the owner.
     "spec.hq-integration-parallel-execution#task.laptop-route-binding.001",
     "spec.hq-integration-parallel-execution#task.preview-enablement-landing.001",
     "spec.hq-integration-parallel-execution#task.component-static-landing.001",
-    "spec.hq-integration-parallel-execution#task.component-scripted-landing.001"
+    "spec.hq-integration-parallel-execution#task.component-scripted-landing.001",
+    "spec.hq-integration-parallel-execution#task.completion-checks.001"
   ],
   "dependency_inputs": [
     {
@@ -8940,3 +8992,925 @@ Workbench geometry tests cover host fit, zoom conversion, `dontSetVisibleSize` o
 }
 ```
 <!-- codex-section:end id="spec.hq-integration-parallel-execution#task.source-registry-host-landing.001" -->
+
+<!-- codex-section:begin id="spec.hq-integration-parallel-execution#task.completion-c1.001" -->
+```json
+{
+  "schema_version": 1,
+  "kind": "implementation",
+  "profile_role": "builder",
+  "accountable_owner": "completion-c1",
+  "objective": "HQ-C1 first slice: bounded thumbnail reads and real exact-version Compare catalog/capture reads; cancellation/digest/missing/switch/restart coverage. No returned-candidate placeholder replacement or closure-workspace edit yet.",
+  "context_refs": [
+    "spec.hq-integration-parallel-execution#ctx.task-plan.001",
+    "spec.hq-integration-parallel-execution#iface.contracts.001",
+    "spec.hq-integration-parallel-execution#ctx.test-plan.001"
+  ],
+  "read_scope": [
+    "docs/",
+    "modules/",
+    "apps/",
+    "packages/",
+    "tests/"
+  ],
+  "write_scope": [
+    "modules/design/app/compose/bridged-workspace.ts",
+    "modules/design/app/compose/thumbnail-port.ts",
+    "modules/design/app/compose/compare-catalog.ts",
+    "modules/design/app/compose/test/"
+  ],
+  "requires": [
+    "spec.hq-integration-parallel-execution#req.design-closure.001",
+    "spec.hq-integration-parallel-execution#req.acceptance.001"
+  ],
+  "produces": [],
+  "dependencies": [],
+  "dependency_inputs": [],
+  "activation": {
+    "mode": "automatic"
+  },
+  "acceptance_refs": [
+    "spec.hq-integration-parallel-execution#ac.working-app.001",
+    "spec.hq-integration-parallel-execution#ac.module-candidates.001"
+  ],
+  "test_refs": [
+    "spec.hq-integration-parallel-execution#test.completion-c1.001"
+  ],
+  "affected_check_groups": [
+    "design-projects",
+    "design-compare",
+    "hq-design-compose"
+  ],
+  "result_fields": [
+    "summary",
+    "changed_paths",
+    "evidence_refs",
+    "produced_refs",
+    "deferred_findings"
+  ],
+  "preserved_boundaries": [
+    "Literal capsule repository/base/worktree and sole Git owner required; zero descendants.",
+    "Producers author tests but run no test/build/browser/server; one qualified serial VPS checker owns execution.",
+    "First-slice release grants no shared-writer, private-data, native activation, publication, merge or install authority."
+  ],
+  "stop_conditions": [
+    "Stale source, overlapping/unreleased writer, HQ-Q-001 dependency, missing accepted input or unknown prior effect.",
+    "Protected/native operation or out-of-cone change: stop affected action and return exact boundary to root."
+  ]
+}
+```
+<!-- codex-section:end id="spec.hq-integration-parallel-execution#task.completion-c1.001" -->
+
+<!-- codex-section:begin id="spec.hq-integration-parallel-execution#test.completion-c1.001" -->
+```json
+{
+  "schema_version": 1,
+  "kind": "integration",
+  "validates": [
+    "spec.hq-integration-parallel-execution#req.design-closure.001",
+    "spec.hq-integration-parallel-execution#req.acceptance.001"
+  ],
+  "scenario": "HQ-C1 first slice: bounded thumbnail reads and real exact-version Compare catalog/capture reads; cancellation/digest/missing/switch/restart coverage. No returned-candidate placeholder replacement or closure-workspace edit yet.",
+  "evidence": {
+    "predicate": "Exact candidate and centralized receipts satisfy the stated acceptance; source, runtime and native evidence remain distinct.",
+    "invalid": "Synthetic/stale/other-head evidence represented as live acceptance, cross-project leakage or implicit dispatch.",
+    "unknown": "Unreleased input/custody, unavailable native/service/private qualification or incomplete coverage."
+  },
+  "environment": [
+    "One qualified VPS checker; fresh CPU <85%, valid memory/disk; serial process; synthetic stores; no laptop Chrome/tests."
+  ],
+  "obligation_owner_task": "spec.hq-integration-parallel-execution#task.completion-c1.001",
+  "evidence_executor_task": "spec.hq-integration-parallel-execution#task.completion-checks.001",
+  "acceptance_owner": "completion-root",
+  "activation": {
+    "after_accepted": []
+  },
+  "target_hints": [
+    "modules/design/app/compose/bridged-workspace.ts",
+    "modules/design/app/compose/thumbnail-port.ts",
+    "modules/design/app/compose/compare-catalog.ts",
+    "modules/design/app/compose/test/"
+  ],
+  "affected_check_groups": [
+    "design-projects",
+    "design-compare",
+    "hq-design-compose"
+  ],
+  "required_at": "candidate"
+}
+```
+<!-- codex-section:end id="spec.hq-integration-parallel-execution#test.completion-c1.001" -->
+
+<!-- codex-section:begin id="spec.hq-integration-parallel-execution#task.completion-d1.001" -->
+```json
+{
+  "schema_version": 1,
+  "kind": "implementation",
+  "profile_role": "builder",
+  "accountable_owner": "completion-d1",
+  "objective": "HQ-D1 first slice: selected-project Taste journal/service adapter with durable writes, empty-state honesty and isolation. Exclude preview; no production mount or Imports before #97 reconciliation.",
+  "context_refs": [
+    "spec.hq-integration-parallel-execution#ctx.task-plan.001",
+    "spec.hq-integration-parallel-execution#iface.contracts.001",
+    "spec.hq-integration-parallel-execution#ctx.test-plan.001"
+  ],
+  "read_scope": [
+    "docs/",
+    "modules/",
+    "apps/",
+    "packages/",
+    "tests/"
+  ],
+  "write_scope": [
+    "modules/design/taste/src/",
+    "modules/design/taste/test/",
+    "modules/design/taste/design-module.ts",
+    "modules/design/taste/README.md",
+    "modules/design/taste/tsconfig.json",
+    "modules/design/taste/vitest.config.ts"
+  ],
+  "requires": [
+    "spec.hq-integration-parallel-execution#req.design-closure.001",
+    "spec.hq-integration-parallel-execution#req.acceptance.001"
+  ],
+  "produces": [],
+  "dependencies": [],
+  "dependency_inputs": [],
+  "activation": {
+    "mode": "automatic"
+  },
+  "acceptance_refs": [
+    "spec.hq-integration-parallel-execution#ac.working-app.001",
+    "spec.hq-integration-parallel-execution#ac.module-candidates.001"
+  ],
+  "test_refs": [
+    "spec.hq-integration-parallel-execution#test.completion-d1.001"
+  ],
+  "affected_check_groups": [
+    "design-taste"
+  ],
+  "result_fields": [
+    "summary",
+    "changed_paths",
+    "evidence_refs",
+    "produced_refs",
+    "deferred_findings"
+  ],
+  "preserved_boundaries": [
+    "Literal capsule repository/base/worktree and sole Git owner required; zero descendants.",
+    "Producers author tests but run no test/build/browser/server; one qualified serial VPS checker owns execution.",
+    "First-slice release grants no shared-writer, private-data, native activation, publication, merge or install authority."
+  ],
+  "stop_conditions": [
+    "Stale source, overlapping/unreleased writer, HQ-Q-001 dependency, missing accepted input or unknown prior effect.",
+    "Protected/native operation or out-of-cone change: stop affected action and return exact boundary to root."
+  ]
+}
+```
+<!-- codex-section:end id="spec.hq-integration-parallel-execution#task.completion-d1.001" -->
+
+<!-- codex-section:begin id="spec.hq-integration-parallel-execution#test.completion-d1.001" -->
+```json
+{
+  "schema_version": 1,
+  "kind": "integration",
+  "validates": [
+    "spec.hq-integration-parallel-execution#req.design-closure.001",
+    "spec.hq-integration-parallel-execution#req.acceptance.001"
+  ],
+  "scenario": "HQ-D1 first slice: selected-project Taste journal/service adapter with durable writes, empty-state honesty and isolation. Exclude preview; no production mount or Imports before #97 reconciliation.",
+  "evidence": {
+    "predicate": "Exact candidate and centralized receipts satisfy the stated acceptance; source, runtime and native evidence remain distinct.",
+    "invalid": "Synthetic/stale/other-head evidence represented as live acceptance, cross-project leakage or implicit dispatch.",
+    "unknown": "Unreleased input/custody, unavailable native/service/private qualification or incomplete coverage."
+  },
+  "environment": [
+    "One qualified VPS checker; fresh CPU <85%, valid memory/disk; serial process; synthetic stores; no laptop Chrome/tests."
+  ],
+  "obligation_owner_task": "spec.hq-integration-parallel-execution#task.completion-d1.001",
+  "evidence_executor_task": "spec.hq-integration-parallel-execution#task.completion-checks.001",
+  "acceptance_owner": "completion-root",
+  "activation": {
+    "after_accepted": []
+  },
+  "target_hints": [
+    "modules/design/taste/src/",
+    "modules/design/taste/test/",
+    "modules/design/taste/design-module.ts",
+    "modules/design/taste/README.md",
+    "modules/design/taste/tsconfig.json",
+    "modules/design/taste/vitest.config.ts"
+  ],
+  "affected_check_groups": [
+    "design-taste"
+  ],
+  "required_at": "candidate"
+}
+```
+<!-- codex-section:end id="spec.hq-integration-parallel-execution#test.completion-d1.001" -->
+
+<!-- codex-section:begin id="spec.hq-integration-parallel-execution#task.completion-g1.001" -->
+```json
+{
+  "schema_version": 1,
+  "kind": "implementation",
+  "profile_role": "builder",
+  "accountable_owner": "completion-g1",
+  "objective": "HQ-G1 external private presentation assignment only: seal retained collections and producer-compatible candidate with selected inventories, qualification and provenance relationships. This HQ projection grants no HQ writes; bind private repository and literal presentation-import cone in the private capsule. No runtime/provenance-registry/shared-state/activation.",
+  "context_refs": [
+    "spec.hq-integration-parallel-execution#ctx.task-plan.001",
+    "spec.hq-integration-parallel-execution#iface.contracts.001",
+    "spec.hq-integration-parallel-execution#ctx.test-plan.001"
+  ],
+  "read_scope": [
+    "docs/",
+    "modules/",
+    "apps/",
+    "packages/",
+    "tests/"
+  ],
+  "write_scope": [],
+  "requires": [
+    "spec.hq-integration-parallel-execution#req.design-closure.001",
+    "spec.hq-integration-parallel-execution#req.acceptance.001"
+  ],
+  "produces": [],
+  "dependencies": [],
+  "dependency_inputs": [],
+  "activation": {
+    "mode": "automatic"
+  },
+  "acceptance_refs": [
+    "spec.hq-integration-parallel-execution#ac.working-app.001",
+    "spec.hq-integration-parallel-execution#ac.module-candidates.001"
+  ],
+  "test_refs": [
+    "spec.hq-integration-parallel-execution#test.completion-g1.001"
+  ],
+  "affected_check_groups": [
+    "hq-source-readback"
+  ],
+  "result_fields": [
+    "summary",
+    "changed_paths",
+    "evidence_refs",
+    "produced_refs",
+    "deferred_findings"
+  ],
+  "preserved_boundaries": [
+    "Literal capsule repository/base/worktree and sole Git owner required; zero descendants.",
+    "Producers author tests but run no test/build/browser/server; one qualified serial VPS checker owns execution.",
+    "First-slice release grants no shared-writer, private-data, native activation, publication, merge or install authority."
+  ],
+  "stop_conditions": [
+    "Stale source, overlapping/unreleased writer, HQ-Q-001 dependency, missing accepted input or unknown prior effect.",
+    "Protected/native operation or out-of-cone change: stop affected action and return exact boundary to root."
+  ]
+}
+```
+<!-- codex-section:end id="spec.hq-integration-parallel-execution#task.completion-g1.001" -->
+
+<!-- codex-section:begin id="spec.hq-integration-parallel-execution#test.completion-g1.001" -->
+```json
+{
+  "schema_version": 1,
+  "kind": "integration",
+  "validates": [
+    "spec.hq-integration-parallel-execution#req.design-closure.001",
+    "spec.hq-integration-parallel-execution#req.acceptance.001"
+  ],
+  "scenario": "HQ-G1 external private presentation assignment only: seal retained collections and producer-compatible candidate with selected inventories, qualification and provenance relationships. This HQ projection grants no HQ writes; bind private repository and literal presentation-import cone in the private capsule. No runtime/provenance-registry/shared-state/activation.",
+  "evidence": {
+    "predicate": "Exact candidate and centralized receipts satisfy the stated acceptance; source, runtime and native evidence remain distinct.",
+    "invalid": "Synthetic/stale/other-head evidence represented as live acceptance, cross-project leakage or implicit dispatch.",
+    "unknown": "Unreleased input/custody, unavailable native/service/private qualification or incomplete coverage."
+  },
+  "environment": [
+    "One qualified VPS checker; fresh CPU <85%, valid memory/disk; serial process; synthetic stores; no laptop Chrome/tests."
+  ],
+  "obligation_owner_task": "spec.hq-integration-parallel-execution#task.completion-g1.001",
+  "evidence_executor_task": "spec.hq-integration-parallel-execution#task.completion-checks.001",
+  "acceptance_owner": "completion-root",
+  "activation": {
+    "after_accepted": []
+  },
+  "target_hints": [],
+  "affected_check_groups": [
+    "hq-source-readback"
+  ],
+  "required_at": "candidate"
+}
+```
+<!-- codex-section:end id="spec.hq-integration-parallel-execution#test.completion-g1.001" -->
+
+<!-- codex-section:begin id="spec.hq-integration-parallel-execution#task.completion-compose.001" -->
+```json
+{
+  "schema_version": 1,
+  "kind": "implementation",
+  "profile_role": "builder",
+  "accountable_owner": "completion-compose",
+  "objective": "After literal shared-writer release and accepted adapters, integrate returned-candidate comparison and durable Taste/Imports mounts; preserve request/candidate history, project fencing and truthful unavailable capabilities. HQ-Q-001 must be resolved only where consumed.",
+  "context_refs": [
+    "spec.hq-integration-parallel-execution#ctx.task-plan.001",
+    "spec.hq-integration-parallel-execution#iface.contracts.001",
+    "spec.hq-integration-parallel-execution#ctx.test-plan.001"
+  ],
+  "read_scope": [
+    "docs/",
+    "modules/",
+    "apps/",
+    "packages/",
+    "tests/"
+  ],
+  "write_scope": [],
+  "requires": [
+    "spec.hq-integration-parallel-execution#req.design-closure.001",
+    "spec.hq-integration-parallel-execution#req.acceptance.001"
+  ],
+  "produces": [],
+  "dependencies": [
+    "spec.hq-integration-parallel-execution#task.completion-c1.001",
+    "spec.hq-integration-parallel-execution#task.completion-d1.001"
+  ],
+  "dependency_inputs": [],
+  "activation": {
+    "mode": "explicit",
+    "predicate_ref": "spec.hq-integration-parallel-execution#ac.module-candidates.001"
+  },
+  "acceptance_refs": [
+    "spec.hq-integration-parallel-execution#ac.working-app.001",
+    "spec.hq-integration-parallel-execution#ac.module-candidates.001"
+  ],
+  "test_refs": [
+    "spec.hq-integration-parallel-execution#test.completion-compose.001"
+  ],
+  "affected_check_groups": [
+    "hq-design-compose",
+    "hq-shared-bridge",
+    "hq-root-build"
+  ],
+  "result_fields": [
+    "summary",
+    "changed_paths",
+    "evidence_refs",
+    "produced_refs",
+    "deferred_findings"
+  ],
+  "preserved_boundaries": [
+    "Literal capsule repository/base/worktree and sole Git owner required; zero descendants.",
+    "Producers author tests but run no test/build/browser/server; one qualified serial VPS checker owns execution.",
+    "First-slice release grants no shared-writer, private-data, native activation, publication, merge or install authority."
+  ],
+  "stop_conditions": [
+    "Stale source, overlapping/unreleased writer, HQ-Q-001 dependency, missing accepted input or unknown prior effect.",
+    "Protected/native operation or out-of-cone change: stop affected action and return exact boundary to root."
+  ]
+}
+```
+<!-- codex-section:end id="spec.hq-integration-parallel-execution#task.completion-compose.001" -->
+
+<!-- codex-section:begin id="spec.hq-integration-parallel-execution#test.completion-compose.001" -->
+```json
+{
+  "schema_version": 1,
+  "kind": "integration",
+  "validates": [
+    "spec.hq-integration-parallel-execution#req.design-closure.001",
+    "spec.hq-integration-parallel-execution#req.acceptance.001"
+  ],
+  "scenario": "After literal shared-writer release and accepted adapters, integrate returned-candidate comparison and durable Taste/Imports mounts; preserve request/candidate history, project fencing and truthful unavailable capabilities. HQ-Q-001 must be resolved only where consumed.",
+  "evidence": {
+    "predicate": "Exact candidate and centralized receipts satisfy the stated acceptance; source, runtime and native evidence remain distinct.",
+    "invalid": "Synthetic/stale/other-head evidence represented as live acceptance, cross-project leakage or implicit dispatch.",
+    "unknown": "Unreleased input/custody, unavailable native/service/private qualification or incomplete coverage."
+  },
+  "environment": [
+    "One qualified VPS checker; fresh CPU <85%, valid memory/disk; serial process; synthetic stores; no laptop Chrome/tests."
+  ],
+  "obligation_owner_task": "spec.hq-integration-parallel-execution#task.completion-compose.001",
+  "evidence_executor_task": "spec.hq-integration-parallel-execution#task.completion-checks.001",
+  "acceptance_owner": "completion-root",
+  "activation": {
+    "after_accepted": []
+  },
+  "target_hints": [],
+  "affected_check_groups": [
+    "hq-design-compose",
+    "hq-shared-bridge",
+    "hq-root-build"
+  ],
+  "required_at": "candidate"
+}
+```
+<!-- codex-section:end id="spec.hq-integration-parallel-execution#test.completion-compose.001" -->
+
+<!-- codex-section:begin id="spec.hq-integration-parallel-execution#task.completion-sources.001" -->
+```json
+{
+  "schema_version": 1,
+  "kind": "implementation",
+  "profile_role": "builder",
+  "accountable_owner": "completion-sources",
+  "objective": "After fleet/fidelity partition, implement bounded automatic enrolled-source refresh, environment selection, cached startup, last-good/offline retention and removal/generation fencing; no implicit preview/send or identity relink.",
+  "context_refs": [
+    "spec.hq-integration-parallel-execution#ctx.task-plan.001",
+    "spec.hq-integration-parallel-execution#iface.contracts.001",
+    "spec.hq-integration-parallel-execution#ctx.test-plan.001"
+  ],
+  "read_scope": [
+    "docs/",
+    "modules/",
+    "apps/",
+    "packages/",
+    "tests/"
+  ],
+  "write_scope": [],
+  "requires": [
+    "spec.hq-integration-parallel-execution#req.design-closure.001",
+    "spec.hq-integration-parallel-execution#req.acceptance.001"
+  ],
+  "produces": [],
+  "dependencies": [],
+  "dependency_inputs": [],
+  "activation": {
+    "mode": "explicit",
+    "predicate_ref": "spec.hq-integration-parallel-execution#ac.module-candidates.001"
+  },
+  "acceptance_refs": [
+    "spec.hq-integration-parallel-execution#ac.working-app.001",
+    "spec.hq-integration-parallel-execution#ac.module-candidates.001"
+  ],
+  "test_refs": [
+    "spec.hq-integration-parallel-execution#test.completion-sources.001"
+  ],
+  "affected_check_groups": [
+    "hq-source-registry",
+    "design-discovery",
+    "hq-design-local-catalog",
+    "hq-shared-bridge"
+  ],
+  "result_fields": [
+    "summary",
+    "changed_paths",
+    "evidence_refs",
+    "produced_refs",
+    "deferred_findings"
+  ],
+  "preserved_boundaries": [
+    "Literal capsule repository/base/worktree and sole Git owner required; zero descendants.",
+    "Producers author tests but run no test/build/browser/server; one qualified serial VPS checker owns execution.",
+    "First-slice release grants no shared-writer, private-data, native activation, publication, merge or install authority."
+  ],
+  "stop_conditions": [
+    "Stale source, overlapping/unreleased writer, HQ-Q-001 dependency, missing accepted input or unknown prior effect.",
+    "Protected/native operation or out-of-cone change: stop affected action and return exact boundary to root."
+  ]
+}
+```
+<!-- codex-section:end id="spec.hq-integration-parallel-execution#task.completion-sources.001" -->
+
+<!-- codex-section:begin id="spec.hq-integration-parallel-execution#test.completion-sources.001" -->
+```json
+{
+  "schema_version": 1,
+  "kind": "integration",
+  "validates": [
+    "spec.hq-integration-parallel-execution#req.design-closure.001",
+    "spec.hq-integration-parallel-execution#req.acceptance.001"
+  ],
+  "scenario": "After fleet/fidelity partition, implement bounded automatic enrolled-source refresh, environment selection, cached startup, last-good/offline retention and removal/generation fencing; no implicit preview/send or identity relink.",
+  "evidence": {
+    "predicate": "Exact candidate and centralized receipts satisfy the stated acceptance; source, runtime and native evidence remain distinct.",
+    "invalid": "Synthetic/stale/other-head evidence represented as live acceptance, cross-project leakage or implicit dispatch.",
+    "unknown": "Unreleased input/custody, unavailable native/service/private qualification or incomplete coverage."
+  },
+  "environment": [
+    "One qualified VPS checker; fresh CPU <85%, valid memory/disk; serial process; synthetic stores; no laptop Chrome/tests."
+  ],
+  "obligation_owner_task": "spec.hq-integration-parallel-execution#task.completion-sources.001",
+  "evidence_executor_task": "spec.hq-integration-parallel-execution#task.completion-checks.001",
+  "acceptance_owner": "completion-root",
+  "activation": {
+    "after_accepted": []
+  },
+  "target_hints": [],
+  "affected_check_groups": [
+    "hq-source-registry",
+    "design-discovery",
+    "hq-design-local-catalog",
+    "hq-shared-bridge"
+  ],
+  "required_at": "candidate"
+}
+```
+<!-- codex-section:end id="spec.hq-integration-parallel-execution#test.completion-sources.001" -->
+
+<!-- codex-section:begin id="spec.hq-integration-parallel-execution#task.completion-domains.001" -->
+```json
+{
+  "schema_version": 1,
+  "kind": "implementation",
+  "profile_role": "builder",
+  "accountable_owner": "completion-domains",
+  "objective": "Reconcile old Work/Social/Wiki fixes and current service contract, then implement only released persistent links/connections/calendar failures. Bind external Social source/owner/migration before mutation; preserve Planner global model and private Wiki gate.",
+  "context_refs": [
+    "spec.hq-integration-parallel-execution#ctx.task-plan.001",
+    "spec.hq-integration-parallel-execution#iface.contracts.001",
+    "spec.hq-integration-parallel-execution#ctx.test-plan.001"
+  ],
+  "read_scope": [
+    "docs/",
+    "modules/",
+    "apps/",
+    "packages/",
+    "tests/"
+  ],
+  "write_scope": [],
+  "requires": [
+    "spec.hq-integration-parallel-execution#req.design-closure.001",
+    "spec.hq-integration-parallel-execution#req.acceptance.001"
+  ],
+  "produces": [],
+  "dependencies": [],
+  "dependency_inputs": [],
+  "activation": {
+    "mode": "explicit",
+    "predicate_ref": "spec.hq-integration-parallel-execution#ac.module-candidates.001"
+  },
+  "acceptance_refs": [
+    "spec.hq-integration-parallel-execution#ac.working-app.001",
+    "spec.hq-integration-parallel-execution#ac.module-candidates.001"
+  ],
+  "test_refs": [
+    "spec.hq-integration-parallel-execution#test.completion-domains.001"
+  ],
+  "affected_check_groups": [
+    "hq-work-runtime",
+    "hq-social-live",
+    "hq-work-references",
+    "hq-social-references",
+    "hq-reference-round-trip",
+    "hq-wiki-module"
+  ],
+  "result_fields": [
+    "summary",
+    "changed_paths",
+    "evidence_refs",
+    "produced_refs",
+    "deferred_findings"
+  ],
+  "preserved_boundaries": [
+    "Literal capsule repository/base/worktree and sole Git owner required; zero descendants.",
+    "Producers author tests but run no test/build/browser/server; one qualified serial VPS checker owns execution.",
+    "First-slice release grants no shared-writer, private-data, native activation, publication, merge or install authority."
+  ],
+  "stop_conditions": [
+    "Stale source, overlapping/unreleased writer, HQ-Q-001 dependency, missing accepted input or unknown prior effect.",
+    "Protected/native operation or out-of-cone change: stop affected action and return exact boundary to root."
+  ]
+}
+```
+<!-- codex-section:end id="spec.hq-integration-parallel-execution#task.completion-domains.001" -->
+
+<!-- codex-section:begin id="spec.hq-integration-parallel-execution#test.completion-domains.001" -->
+```json
+{
+  "schema_version": 1,
+  "kind": "integration",
+  "validates": [
+    "spec.hq-integration-parallel-execution#req.design-closure.001",
+    "spec.hq-integration-parallel-execution#req.acceptance.001"
+  ],
+  "scenario": "Reconcile old Work/Social/Wiki fixes and current service contract, then implement only released persistent links/connections/calendar failures. Bind external Social source/owner/migration before mutation; preserve Planner global model and private Wiki gate.",
+  "evidence": {
+    "predicate": "Exact candidate and centralized receipts satisfy the stated acceptance; source, runtime and native evidence remain distinct.",
+    "invalid": "Synthetic/stale/other-head evidence represented as live acceptance, cross-project leakage or implicit dispatch.",
+    "unknown": "Unreleased input/custody, unavailable native/service/private qualification or incomplete coverage."
+  },
+  "environment": [
+    "One qualified VPS checker; fresh CPU <85%, valid memory/disk; serial process; synthetic stores; no laptop Chrome/tests."
+  ],
+  "obligation_owner_task": "spec.hq-integration-parallel-execution#task.completion-domains.001",
+  "evidence_executor_task": "spec.hq-integration-parallel-execution#task.completion-checks.001",
+  "acceptance_owner": "completion-root",
+  "activation": {
+    "after_accepted": []
+  },
+  "target_hints": [],
+  "affected_check_groups": [
+    "hq-work-runtime",
+    "hq-social-live",
+    "hq-work-references",
+    "hq-social-references",
+    "hq-reference-round-trip",
+    "hq-wiki-module"
+  ],
+  "required_at": "candidate"
+}
+```
+<!-- codex-section:end id="spec.hq-integration-parallel-execution#test.completion-domains.001" -->
+
+<!-- codex-section:begin id="spec.hq-integration-parallel-execution#task.completion-updater.001" -->
+```json
+{
+  "schema_version": 1,
+  "kind": "implementation",
+  "profile_role": "builder",
+  "accountable_owner": "completion-updater",
+  "objective": "Continue the existing updater owner only after HQ reuse/interface/literal-path agreement. Satisfy UPD-R1–R12 and UPD-T1–T9 including fixed acceptance, drain, full Chromium profile and independent post-commit recovery. No release/installer/operational choice here.",
+  "context_refs": [
+    "spec.hq-integration-parallel-execution#ctx.task-plan.001",
+    "spec.hq-integration-parallel-execution#iface.contracts.001",
+    "spec.hq-integration-parallel-execution#ctx.test-plan.001"
+  ],
+  "read_scope": [
+    "docs/",
+    "modules/",
+    "apps/",
+    "packages/",
+    "tests/"
+  ],
+  "write_scope": [],
+  "requires": [
+    "spec.hq-integration-parallel-execution#req.design-closure.001",
+    "spec.hq-integration-parallel-execution#req.acceptance.001"
+  ],
+  "produces": [],
+  "dependencies": [],
+  "dependency_inputs": [],
+  "activation": {
+    "mode": "explicit",
+    "predicate_ref": "spec.hq-integration-parallel-execution#ac.module-candidates.001"
+  },
+  "acceptance_refs": [
+    "spec.hq-integration-parallel-execution#ac.working-app.001",
+    "spec.hq-integration-parallel-execution#ac.module-candidates.001"
+  ],
+  "test_refs": [
+    "spec.hq-integration-parallel-execution#test.completion-updater.001"
+  ],
+  "affected_check_groups": [
+    "hq-shared-bridge",
+    "hq-root-build",
+    "hq-source-readback"
+  ],
+  "result_fields": [
+    "summary",
+    "changed_paths",
+    "evidence_refs",
+    "produced_refs",
+    "deferred_findings"
+  ],
+  "preserved_boundaries": [
+    "Literal capsule repository/base/worktree and sole Git owner required; zero descendants.",
+    "Producers author tests but run no test/build/browser/server; one qualified serial VPS checker owns execution.",
+    "First-slice release grants no shared-writer, private-data, native activation, publication, merge or install authority."
+  ],
+  "stop_conditions": [
+    "Stale source, overlapping/unreleased writer, HQ-Q-001 dependency, missing accepted input or unknown prior effect.",
+    "Protected/native operation or out-of-cone change: stop affected action and return exact boundary to root."
+  ]
+}
+```
+<!-- codex-section:end id="spec.hq-integration-parallel-execution#task.completion-updater.001" -->
+
+<!-- codex-section:begin id="spec.hq-integration-parallel-execution#test.completion-updater.001" -->
+```json
+{
+  "schema_version": 1,
+  "kind": "integration",
+  "validates": [
+    "spec.hq-integration-parallel-execution#req.design-closure.001",
+    "spec.hq-integration-parallel-execution#req.acceptance.001"
+  ],
+  "scenario": "Continue the existing updater owner only after HQ reuse/interface/literal-path agreement. Satisfy UPD-R1–R12 and UPD-T1–T9 including fixed acceptance, drain, full Chromium profile and independent post-commit recovery. No release/installer/operational choice here.",
+  "evidence": {
+    "predicate": "Exact candidate and centralized receipts satisfy the stated acceptance; source, runtime and native evidence remain distinct.",
+    "invalid": "Synthetic/stale/other-head evidence represented as live acceptance, cross-project leakage or implicit dispatch.",
+    "unknown": "Unreleased input/custody, unavailable native/service/private qualification or incomplete coverage."
+  },
+  "environment": [
+    "One qualified VPS checker; fresh CPU <85%, valid memory/disk; serial process; synthetic stores; no laptop Chrome/tests."
+  ],
+  "obligation_owner_task": "spec.hq-integration-parallel-execution#task.completion-updater.001",
+  "evidence_executor_task": "spec.hq-integration-parallel-execution#task.completion-checks.001",
+  "acceptance_owner": "completion-root",
+  "activation": {
+    "after_accepted": []
+  },
+  "target_hints": [],
+  "affected_check_groups": [
+    "hq-shared-bridge",
+    "hq-root-build",
+    "hq-source-readback"
+  ],
+  "required_at": "candidate"
+}
+```
+<!-- codex-section:end id="spec.hq-integration-parallel-execution#test.completion-updater.001" -->
+
+<!-- codex-section:begin id="spec.hq-integration-parallel-execution#task.completion-design-parity.001" -->
+```json
+{
+  "schema_version": 1,
+  "kind": "verification",
+  "profile_role": "verifier",
+  "accountable_owner": "completion-root",
+  "objective": "Reconcile selected-source expanded editor and retained Design requirements against historical Frontend deliveries before duplicate implementation. Preserve separate Pick/Cite, removable review layer, motion/component/playable-prototype duties, paused Hub/Resources and Taste visual hold.",
+  "context_refs": [
+    "spec.hq-integration-parallel-execution#ctx.task-plan.001",
+    "spec.hq-integration-parallel-execution#iface.contracts.001",
+    "spec.hq-integration-parallel-execution#ctx.test-plan.001"
+  ],
+  "read_scope": [
+    "docs/",
+    "modules/",
+    "apps/",
+    "packages/",
+    "tests/"
+  ],
+  "write_scope": [],
+  "requires": [
+    "spec.hq-integration-parallel-execution#req.design-closure.001",
+    "spec.hq-integration-parallel-execution#req.acceptance.001"
+  ],
+  "produces": [],
+  "dependencies": [],
+  "dependency_inputs": [],
+  "activation": {
+    "mode": "explicit",
+    "predicate_ref": "spec.hq-integration-parallel-execution#ac.module-candidates.001"
+  },
+  "acceptance_refs": [
+    "spec.hq-integration-parallel-execution#ac.working-app.001",
+    "spec.hq-integration-parallel-execution#ac.module-candidates.001"
+  ],
+  "test_refs": [
+    "spec.hq-integration-parallel-execution#test.completion-design-parity.001"
+  ],
+  "affected_check_groups": [
+    "hq-source-readback"
+  ],
+  "result_fields": [
+    "summary",
+    "changed_paths",
+    "evidence_refs",
+    "produced_refs",
+    "deferred_findings"
+  ],
+  "preserved_boundaries": [
+    "Literal capsule repository/base/worktree and sole Git owner required; zero descendants.",
+    "Producers author tests but run no test/build/browser/server; one qualified serial VPS checker owns execution.",
+    "First-slice release grants no shared-writer, private-data, native activation, publication, merge or install authority."
+  ],
+  "stop_conditions": [
+    "Stale source, overlapping/unreleased writer, HQ-Q-001 dependency, missing accepted input or unknown prior effect.",
+    "Protected/native operation or out-of-cone change: stop affected action and return exact boundary to root."
+  ]
+}
+```
+<!-- codex-section:end id="spec.hq-integration-parallel-execution#task.completion-design-parity.001" -->
+
+<!-- codex-section:begin id="spec.hq-integration-parallel-execution#test.completion-design-parity.001" -->
+```json
+{
+  "schema_version": 1,
+  "kind": "integration",
+  "validates": [
+    "spec.hq-integration-parallel-execution#req.design-closure.001",
+    "spec.hq-integration-parallel-execution#req.acceptance.001"
+  ],
+  "scenario": "Reconcile selected-source expanded editor and retained Design requirements against historical Frontend deliveries before duplicate implementation. Preserve separate Pick/Cite, removable review layer, motion/component/playable-prototype duties, paused Hub/Resources and Taste visual hold.",
+  "evidence": {
+    "predicate": "Exact candidate and centralized receipts satisfy the stated acceptance; source, runtime and native evidence remain distinct.",
+    "invalid": "Synthetic/stale/other-head evidence represented as live acceptance, cross-project leakage or implicit dispatch.",
+    "unknown": "Unreleased input/custody, unavailable native/service/private qualification or incomplete coverage."
+  },
+  "environment": [
+    "One qualified VPS checker; fresh CPU <85%, valid memory/disk; serial process; synthetic stores; no laptop Chrome/tests."
+  ],
+  "obligation_owner_task": "spec.hq-integration-parallel-execution#task.completion-design-parity.001",
+  "evidence_executor_task": "spec.hq-integration-parallel-execution#task.completion-checks.001",
+  "acceptance_owner": "completion-root",
+  "activation": {
+    "after_accepted": []
+  },
+  "target_hints": [],
+  "affected_check_groups": [
+    "hq-source-readback"
+  ],
+  "required_at": "candidate"
+}
+```
+<!-- codex-section:end id="spec.hq-integration-parallel-execution#test.completion-design-parity.001" -->
+
+<!-- codex-section:begin id="spec.hq-integration-parallel-execution#task.completion-checks.001" -->
+```json
+{
+  "schema_version": 1,
+  "kind": "verification",
+  "profile_role": "verifier",
+  "accountable_owner": "completion-root",
+  "objective": "Centralized checker qualifies exact combined completion candidates through focused tests, affected groups and final union/full discovery as warranted; root records external presentation receipt separately. T7/native/private/service/update adoption gates remain held until their own predicates; no fixture closes live acceptance.",
+  "context_refs": [
+    "spec.hq-integration-parallel-execution#ctx.task-plan.001",
+    "spec.hq-integration-parallel-execution#iface.contracts.001",
+    "spec.hq-integration-parallel-execution#ctx.test-plan.001"
+  ],
+  "read_scope": [
+    "docs/",
+    "modules/",
+    "apps/",
+    "packages/",
+    "tests/"
+  ],
+  "write_scope": [],
+  "requires": [
+    "spec.hq-integration-parallel-execution#req.design-closure.001",
+    "spec.hq-integration-parallel-execution#req.acceptance.001"
+  ],
+  "produces": [],
+  "dependencies": [
+    "spec.hq-integration-parallel-execution#task.completion-c1.001",
+    "spec.hq-integration-parallel-execution#task.completion-d1.001",
+    "spec.hq-integration-parallel-execution#task.completion-g1.001",
+    "spec.hq-integration-parallel-execution#task.completion-compose.001",
+    "spec.hq-integration-parallel-execution#task.completion-sources.001",
+    "spec.hq-integration-parallel-execution#task.completion-domains.001",
+    "spec.hq-integration-parallel-execution#task.completion-updater.001",
+    "spec.hq-integration-parallel-execution#task.completion-design-parity.001"
+  ],
+  "dependency_inputs": [],
+  "activation": {
+    "mode": "explicit",
+    "predicate_ref": "spec.hq-integration-parallel-execution#ac.module-candidates.001"
+  },
+  "acceptance_refs": [
+    "spec.hq-integration-parallel-execution#ac.working-app.001",
+    "spec.hq-integration-parallel-execution#ac.module-candidates.001"
+  ],
+  "test_refs": [
+    "spec.hq-integration-parallel-execution#test.completion-checks.001"
+  ],
+  "affected_check_groups": [
+    "hq-root-build",
+    "hq-design-compose",
+    "hq-capability-closure",
+    "hq-electron-acceptance"
+  ],
+  "result_fields": [
+    "summary",
+    "changed_paths",
+    "evidence_refs",
+    "produced_refs",
+    "deferred_findings"
+  ],
+  "preserved_boundaries": [
+    "Literal capsule repository/base/worktree and sole Git owner required; zero descendants.",
+    "Producers author tests but run no test/build/browser/server; one qualified serial VPS checker owns execution.",
+    "First-slice release grants no shared-writer, private-data, native activation, publication, merge or install authority."
+  ],
+  "stop_conditions": [
+    "Stale source, overlapping/unreleased writer, HQ-Q-001 dependency, missing accepted input or unknown prior effect.",
+    "Protected/native operation or out-of-cone change: stop affected action and return exact boundary to root."
+  ]
+}
+```
+<!-- codex-section:end id="spec.hq-integration-parallel-execution#task.completion-checks.001" -->
+
+<!-- codex-section:begin id="spec.hq-integration-parallel-execution#test.completion-checks.001" -->
+```json
+{
+  "schema_version": 1,
+  "kind": "integration",
+  "validates": [
+    "spec.hq-integration-parallel-execution#req.design-closure.001",
+    "spec.hq-integration-parallel-execution#req.acceptance.001"
+  ],
+  "scenario": "Centralized checker qualifies exact combined completion candidates through focused tests, affected groups and final union/full discovery as warranted; root records external presentation receipt separately. T7/native/private/service/update adoption gates remain held until their own predicates; no fixture closes live acceptance.",
+  "evidence": {
+    "predicate": "Exact candidate and centralized receipts satisfy the stated acceptance; source, runtime and native evidence remain distinct.",
+    "invalid": "Synthetic/stale/other-head evidence represented as live acceptance, cross-project leakage or implicit dispatch.",
+    "unknown": "Unreleased input/custody, unavailable native/service/private qualification or incomplete coverage."
+  },
+  "environment": [
+    "One qualified VPS checker; fresh CPU <85%, valid memory/disk; serial process; synthetic stores; no laptop Chrome/tests."
+  ],
+  "obligation_owner_task": "spec.hq-integration-parallel-execution#task.completion-checks.001",
+  "evidence_executor_task": "spec.hq-integration-parallel-execution#task.completion-checks.001",
+  "acceptance_owner": "completion-root",
+  "activation": {
+    "after_accepted": []
+  },
+  "target_hints": [],
+  "affected_check_groups": [
+    "hq-root-build",
+    "hq-design-compose",
+    "hq-capability-closure",
+    "hq-electron-acceptance"
+  ],
+  "required_at": "candidate"
+}
+```
+<!-- codex-section:end id="spec.hq-integration-parallel-execution#test.completion-checks.001" -->
