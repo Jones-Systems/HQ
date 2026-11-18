@@ -10,6 +10,11 @@ on:
         type: boolean
         required: false
         default: false
+      bwrap_userns_profile_probe:
+        description: 'One baseline and temporary bwrap-profile capability comparison; no app execution'
+        type: boolean
+        required: false
+        default: false
   pull_request:
     types: [labeled, synchronize, reopened, ready_for_review]
 
@@ -45,6 +50,36 @@ jobs:
         uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: '24.19.0'
+      - name: Admit explicit local-candidate policy comparison mode
+        if: inputs.bwrap_userns_profile_probe
+        shell: bash
+        env:
+          PROBE_EVENT: ${{ github.event_name }}
+          PROBE_ONLY: ${{ inputs.namespace_probe_only }}
+          PROBE_ATTEMPT: ${{ github.run_attempt }}
+          PROBE_REPOSITORY: ${{ github.repository }}
+          PROBE_REPOSITORY_ID: ${{ github.repository_id }}
+          PROBE_RUNNER_ENVIRONMENT: ${{ runner.environment }}
+          PROBE_RUNNER_OS: ${{ runner.os }}
+          PROBE_REF: ${{ github.ref }}
+          PROBE_SHA: ${{ github.sha }}
+          PROBE_WORKFLOW_REF: ${{ github.workflow_ref }}
+        run: |
+          set -euo pipefail
+          test "$PROBE_EVENT" = workflow_dispatch
+          test "$PROBE_ONLY" = true
+          test "$PROBE_ATTEMPT" = 1
+          test "$PROBE_REPOSITORY" = Jones-Systems/HQ
+          test "$PROBE_REPOSITORY_ID" = 1426280211
+          test "$PROBE_RUNNER_ENVIRONMENT" = github-hosted
+          test "$PROBE_RUNNER_OS" = Linux
+          test "$PROBE_REF" = refs/heads/work/hq-linux-bwrap-setup-20261118
+          test "$PROBE_WORKFLOW_REF" = Jones-Systems/HQ/.github/workflows/hq-native-journeys.yml@refs/heads/work/hq-linux-bwrap-setup-20261118
+          [[ "$PROBE_SHA" =~ ^[0-9a-f]{40}$ ]]
+          test "$(git rev-parse HEAD)" = "$PROBE_SHA"
+          test "$(uname -s)" = Linux
+          grep -qx 'ID=ubuntu' /etc/os-release
+          grep -qx 'VERSION_ID="24.04"' /etc/os-release
       - name: Provide bubblewrap on a disposable hosted runner
         if: github.repository == 'Jones-Systems/HQ' && runner.environment == 'github-hosted' && (github.event_name == 'workflow_dispatch' || github.event_name == 'schedule')
         shell: bash
@@ -68,7 +103,467 @@ jobs:
           [[ "$available" =~ ^[0-9]+$ ]]
           echo "Workspace available=$available peak=$HQ_NATIVE_PEAK_BYTES reserve=$HQ_NATIVE_RESERVE_BYTES bytes"
           (( available >= HQ_NATIVE_PEAK_BYTES + HQ_NATIVE_RESERVE_BYTES ))
+      - name: Compare baseline and temporary bwrap profile (capability only)
+        if: inputs.bwrap_userns_profile_probe
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'HQ_USERNS_COMPARISON'
+          import errno, hashlib, json, os, re, selectors, signal, stat, subprocess, sys, tempfile, time
+          from pathlib import Path
+
+          # This source is an owner-local proposal. Publication and every privileged run
+          # require separate exact allocation/approval. A baseline NONPASS stays primary.
+          PROFILE = b"abi <abi/4.0>,\nprofile hq-ci-bwrap-userns-probe /usr/bin/bwrap flags=(unconfined) {\n  userns,\n}\n"
+          PROFILE_HASH = hashlib.sha256(PROFILE).hexdigest()
+          NAME = 'hq-ci-bwrap-userns-probe'
+          LIMIT = 65536
+          DEADLINE = time.monotonic() + 120
+          root = None
+          root_identity = None
+          profile_file = None
+          profile_identity = None
+          loaded = False
+          uncertain = False
+          cancelled = 0
+          primary = 0
+          before = None
+          active = None
+          registry = {}
+
+          class Stop(Exception):
+              pass
+
+          def fact(code, **data):
+              print(json.dumps({'code': code, **data}, separators=(',', ':')), flush=True)
+
+          def stop(code):
+              raise Stop(code)
+
+          def cancelled_signal(number, frame):
+              global cancelled
+              cancelled = 128 + number
+              raise Stop('cancelled')
+
+          signal.signal(signal.SIGINT, cancelled_signal)
+          signal.signal(signal.SIGTERM, cancelled_signal)
+
+          def read(path, cap=4096):
+              fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+              try:
+                  data = bytearray()
+                  while True:
+                      chunk = os.read(fd, min(65536, cap + 1 - len(data)))
+                      if not chunk:
+                          return bytes(data)
+                      data.extend(chunk)
+                      if len(data) > cap:
+                          stop('read-bound')
+              finally:
+                  os.close(fd)
+
+          def identity(path):
+              s = os.lstat(path)
+              return (s.st_dev, s.st_ino, s.st_uid, stat.S_IMODE(s.st_mode))
+
+          def proc(pid):
+              try:
+                  raw = read('/proc/%s/stat' % pid).decode()
+                  fields = raw[raw.rfind(')') + 2:].split()
+                  return (int(pid), fields[0], int(fields[1]), int(fields[2]), int(fields[3]), fields[19])
+              except FileNotFoundError:
+                  return None
+
+          def group_members(pgid):
+              entries = list(Path('/proc').iterdir())
+              if len(entries) > 8192:
+                  stop('process-inventory-bound')
+              found = []
+              for p in entries:
+                  if p.name.isdecimal():
+                      item = proc(p.name)
+                      if item and item[3] == pgid:
+                          if item[4] != pgid:
+                              stop('process-session-mismatch')
+                          registry[item[0]] = item[5]
+                          found.append(item)
+              return found
+
+          def absent(pgid):
+              # A zombie is still present: it is never a successful absence observation.
+              members = group_members(pgid)
+              try:
+                  os.killpg(pgid, 0)
+              except ProcessLookupError:
+                  return not members
+              except PermissionError:
+                  return False
+              return False
+
+          def run(argv, seconds=5, cap=LIMIT, cleanup=False):
+              global active, uncertain
+              if not cleanup and (cancelled or time.monotonic() + seconds + 4 > DEADLINE):
+                  stop('operation-budget-or-cancel')
+              p = subprocess.Popen(argv, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                                   stderr=subprocess.PIPE, shell=False, start_new_session=True,
+                                   env={'PATH': '/usr/bin:/bin', 'LANG': 'C', 'LC_ALL': 'C'})
+              active = p
+              pgid = p.pid
+              item = proc(pgid)
+              if item:
+                  if item[3:5] != (pgid, pgid):
+                      uncertain = True
+                      stop('producer-identity')
+                  registry[pgid] = item[5]
+              sel = selectors.DefaultSelector()
+              for stream in (p.stdout, p.stderr):
+                  os.set_blocking(stream.fileno(), False)
+                  sel.register(stream, selectors.EVENT_READ)
+              out, err = bytearray(), bytearray()
+              end = time.monotonic() + seconds
+              failure = None
+              try:
+                  while sel.get_map() or p.poll() is None:
+                      group_members(pgid)
+                      if argv[0] == '/usr/bin/bwrap':
+                          no_bwrap(allowed_group=pgid)
+                      if time.monotonic() >= end:
+                          failure = 'command-timeout'
+                          break
+                      for key, _ in sel.select(0.05):
+                          chunk = os.read(key.fileobj.fileno(), 65536)
+                          if not chunk:
+                              sel.unregister(key.fileobj)
+                          else:
+                              sink = out if key.fileobj is p.stdout else err
+                              if len(out) + len(err) + len(chunk) >= cap:
+                                  failure = 'command-output-bound'
+                                  break
+                              sink.extend(chunk)
+                      if failure:
+                          break
+              except BaseException:
+                  failure = 'command-interrupted'
+                  raise
+              finally:
+                  if failure or p.poll() is None:
+                      # Only this start_new_session producer's captured session is signalled.
+                      members = group_members(pgid)
+                      if members:
+                          os.killpg(pgid, signal.SIGTERM)
+                          until = time.monotonic() + 2
+                          while time.monotonic() < until and not absent(pgid):
+                              p.poll()
+                              time.sleep(0.05)
+                          if not absent(pgid):
+                              os.killpg(pgid, signal.SIGKILL)
+                  try:
+                      p.wait(timeout=2)
+                  except subprocess.TimeoutExpired:
+                      uncertain = True
+                  sel.close()
+                  p.stdout.close()
+                  p.stderr.close()
+                  until = time.monotonic() + 2
+                  while time.monotonic() < until and not absent(pgid):
+                      time.sleep(0.05)
+                  if not absent(pgid):
+                      uncertain = True
+                  active = None
+              if not absent(pgid):
+                  stop('producer-cessation-unknown')
+              if failure:
+                  stop(failure)
+              return p.returncode, bytes(out), bytes(err), pgid
+
+          def checked(argv, seconds=5, cap=LIMIT, cleanup=False):
+              rc, out, err, pid = run(argv, seconds, cap, cleanup)
+              if rc or err:
+                  stop('command-refused')
+              return out
+
+          def profiles(cleanup=False):
+              data = checked(['sudo', '-n', '/usr/bin/cat', '/sys/kernel/security/apparmor/profiles'], cleanup=cleanup)
+              lines = data.decode().splitlines()
+              if len(lines) >= 256 or any(not re.fullmatch(r'.{1,512} \([a-z_]+\)', x) for x in lines):
+                  stop('profile-inventory-format')
+              if len(lines) != len(set(lines)):
+                  stop('profile-inventory-duplicate')
+              return sorted(lines)
+
+          def attachments():
+              # Do not substitute /etc text or a privileged reader for loaded attachment facts.
+              base = Path('/sys/kernel/security/apparmor/policy/profiles')
+              todo = [base]
+              values = []
+              while todo:
+                  directory = todo.pop()
+                  if directory.is_symlink() or not directory.is_dir():
+                      stop('attachments-uninspectable')
+                  entries = list(directory.iterdir())
+                  if len(entries) + len(values) >= 256:
+                      stop('attachments-bound')
+                  for entry in entries:
+                      if entry.is_symlink() or not entry.is_dir():
+                          stop('attachments-uninspectable')
+                      name = read(entry / 'name').decode().strip()
+                      mode = read(entry / 'mode').decode().strip()
+                      attach = read(entry / 'attach').decode().strip()
+                      # Nonliteral or extended attachment syntax is intentionally not guessed.
+                      if attach != name and not attach.startswith('/'):
+                          stop('attachment-not-literal')
+                      if not attach.startswith('/') or re.search(r'[\s*?\[\]{}\\]', attach):
+                          stop('attachment-not-literal')
+                      if name == NAME or attach in targets:
+                          stop('competing-attachment')
+                      values.append((name, mode, attach))
+                      nested = entry / 'profiles'
+                      if nested.exists():
+                          todo.append(nested)
+              expected = sorted('%s (%s)' % (n, m) for n, m, a in values)
+              if expected != before:
+                  stop('loaded-policy-inventory-mismatch')
+              return sorted(values)
+
+          def trusted(path):
+              actual = Path(path).resolve(strict=True)
+              for parent in (actual, *actual.parents):
+                  s = os.lstat(parent)
+                  if s.st_uid != 0 or s.st_mode & 0o022:
+                      stop('executable-ownership')
+              s = actual.stat()
+              if not stat.S_ISREG(s.st_mode) or not s.st_mode & 0o111 or s.st_mode & 0o6000:
+                  stop('executable-type')
+              try:
+                  if os.getxattr(actual, 'security.capability'):
+                      stop('executable-capability')
+              except OSError as e:
+                  if e.errno != errno.ENODATA:
+                      raise
+              data = read(actual, 16 * 1024 * 1024)
+              return str(actual), hashlib.sha256(data).hexdigest()
+
+          def no_bwrap(allowed_group=None):
+              entries = list(Path('/proc').iterdir())
+              if len(entries) > 8192:
+                  stop('process-inventory-bound')
+              for entry in entries:
+                  if entry.name.isdecimal():
+                      try:
+                          if read(entry / 'comm', 128).strip() == b'bwrap':
+                              item = proc(entry.name)
+                              if item and (allowed_group is None or item[3:5] != (allowed_group, allowed_group)):
+                                  stop('competing-bwrap')
+                      except FileNotFoundError:
+                          pass
+
+          def verify_file():
+              if identity(root) != root_identity or identity(profile_file) != profile_identity:
+                  stop('profile-file-identity')
+              st = os.lstat(profile_file)
+              if not stat.S_ISREG(st.st_mode) or st.st_nlink != 1 or st.st_uid != os.getuid() or stat.S_IMODE(st.st_mode) != 0o600:
+                  stop('profile-file-type')
+              if read(profile_file) != PROFILE or hashlib.sha256(read(profile_file)).hexdigest() != PROFILE_HASH:
+                  stop('profile-file-hash')
+
+          def journal(start, finish):
+              if not (str(start).isdecimal() and str(finish).isdecimal() and 0 <= finish - start <= 15):
+                  stop('audit-window')
+              data = checked(['sudo', '-n', '/usr/bin/journalctl', '--kernel', '--boot',
+                              '--since', '@' + str(start), '--until', '@' + str(finish),
+                              '--lines=128', '--grep=apparmor', '--output=json', '--no-pager'])
+              lines = data.splitlines()
+              if not lines or len(lines) >= 128:
+                  stop('audit-empty-or-line-bound')
+              rows = []
+              for line in lines:
+                  row = json.loads(line)
+                  if not isinstance(row, dict) or not isinstance(row.get('MESSAGE'), str):
+                      stop('audit-shape')
+                  rows.append(row)
+              return rows
+
+          def attributable(rows, pid, start, finish):
+              found = []
+              for row in rows:
+                  message = row['MESSAGE']
+                  pairs = re.findall(r'(?<!\S)([A-Za-z_]+)=("[^"\n]*"|[^\s]+)', message)
+                  fields = {}
+                  for key, value in pairs:
+                      fields.setdefault(key, []).append(value.strip('"'))
+                  if fields.get('apparmor') != ['DENIED']:
+                      continue
+                  def one(key):
+                      vals = fields.get(key, [])
+                      if len(vals) != 1:
+                          stop('audit-ambiguous-fields')
+                      return vals[0]
+                  record_pid, comm = one('pid'), one('comm')
+                  if not record_pid.isdecimal():
+                      stop('audit-pid')
+                  if int(record_pid) != pid and comm != 'bwrap':
+                      continue
+                  if 'exe' in fields and one('exe') != '/usr/bin/bwrap':
+                      stop('audit-executable')
+                  stamp = row.get('__REALTIME_TIMESTAMP', '')
+                  if not isinstance(stamp, str) or not stamp.isdecimal() or not start <= int(stamp) / 1000000 <= finish:
+                      stop('audit-time')
+                  label, operation = one('profile'), one('operation')
+                  if not label or len(label) > 256 or label == NAME or operation not in ('userns_create', 'capable'):
+                      stop('audit-profile-or-operation')
+                  found.append({'pid': int(record_pid), 'comm': comm, 'profile': label, 'operation': operation})
+              if not found or len({x['profile'] for x in found}) != 1:
+                  stop('audit-no-single-attributable-profile')
+              return found
+
+          def screen(case, expected_label):
+              no_bwrap()
+              scratch = root / case
+              scratch.mkdir(mode=0o700)
+              (scratch / 'tmp').mkdir(mode=0o700)
+              # Only fixed sh/unshare/true commands execute. No event text becomes code.
+              child = 'label=$(cat /proc/self/attr/current); printf "NESTED_LABEL=%s\\n" "$label"; printf "NESTED_UID_MAP\\n"; cat /proc/self/uid_map; printf "NESTED_GID_MAP\\n"; cat /proc/self/gid_map; printf "NESTED_NS\\n"; readlink /proc/self/ns/user /proc/self/ns/pid /proc/self/ns/net; exec /usr/bin/true'
+              command = ('label=$(cat /proc/self/attr/current); printf "OUTER_LABEL=%s\\n" "$label"; '
+                         'printf "OUTER_ENTERED\\nOUTER_UID_MAP\\n"; cat /proc/self/uid_map; printf "OUTER_GID_MAP\\n"; cat /proc/self/gid_map; printf "OUTER_NS\\n"; readlink /proc/self/ns/user /proc/self/ns/pid /proc/self/ns/net; exec /usr/bin/unshare --user --map-root-user --pid --net '
+                         '--fork --kill-child=KILL /bin/sh -ec ' + "'" + child + "'")
+              argv = ['/usr/bin/bwrap', '--die-with-parent', '--unshare-user', '--unshare-pid', '--bind', '/', '/',
+                      '--bind', str(scratch / 'tmp'), '/tmp', '--bind', str(workspace), str(workspace),
+                      '--proc', '/proc', '--dev', '/dev', '/bin/sh', '-ec', command]
+              start = int(time.time())
+              rc, out, err, pid = run(argv, 10)
+              finish = int(time.time()) + 1
+              no_bwrap()
+              fact('screen', case=case, status=rc, outer=b'OUTER_ENTERED\n' in out,
+                   nested=b'NESTED_LABEL=' in out, stdout_sha256=hashlib.sha256(out).hexdigest(),
+                   stderr_sha256=hashlib.sha256(err).hexdigest(), pid=pid)
+              if rc == 0:
+                  fact('observed-namespace-facts', case=case, lines=out.decode().splitlines())
+                  labels = [line.split(b'=', 1)[1].decode() for line in out.splitlines()
+                            if line.startswith((b'OUTER_LABEL=', b'NESTED_LABEL='))]
+                  if labels != [expected_label, expected_label]:
+                      stop('unexpected-observed-label')
+              return rc, pid, start, finish, out
+
+          try:
+              if os.geteuid() == 0 or read('/proc/self/attr/current').strip() != b'unconfined':
+                  stop('launcher-not-unprivileged-unconfined')
+              if read('/sys/module/apparmor/parameters/enabled').strip() != b'Y':
+                  stop('apparmor-inactive')
+              if read('/proc/sys/kernel/apparmor_restrict_unprivileged_userns').strip() != b'1':
+                  stop('global-userns-restriction-not-enabled')
+              if int(read('/proc/sys/user/max_user_namespaces').strip()) <= 0:
+                  stop('userns-limit')
+              workspace = Path(os.environ['GITHUB_WORKSPACE']).resolve(strict=True)
+              if Path(os.environ['GITHUB_WORKSPACE']) != workspace or workspace.is_symlink():
+                  stop('workspace-path')
+              targets = set()
+              executable_facts = {}
+              for executable in ('/usr/bin/bwrap', '/bin/sh', '/usr/bin/unshare', '/usr/bin/true', '/usr/bin/cat', '/usr/bin/readlink', '/usr/sbin/apparmor_parser'):
+                  real, digest = trusted(executable)
+                  targets.update((executable, real))
+                  executable_facts[executable] = digest
+              if checked(['/usr/bin/dpkg-query', '-S', '/usr/bin/bwrap']).strip() != b'bubblewrap: /usr/bin/bwrap':
+                  stop('bwrap-package-owner')
+              if checked(['/usr/bin/dpkg', '--verify', 'bubblewrap']):
+                  stop('bwrap-package-modified')
+              fact('executable-identities', sha256=executable_facts)
+              before = profiles()
+              if any(line.startswith(NAME + ' ') for line in before):
+                  stop('profile-name-exists')
+              attached = attachments()
+              no_bwrap()
+              os.umask(0o077)
+              root = Path(tempfile.mkdtemp(prefix='.hq-namespace-probe.', dir=workspace))
+              root_identity = identity(root)
+              if root_identity[2:] != (os.getuid(), 0o700):
+                  stop('scratch-identity')
+              baseline, pid, start, finish, out = screen('baseline', 'unconfined')
+              if baseline < 0:
+                  primary = 128 - baseline
+                  stop('baseline-signal')
+              if baseline == 0:
+                  fact('PROFILE_NOT_NEEDED')
+              else:
+                  primary = baseline
+                  if b'OUTER_ENTERED\n' in out:
+                      stop('baseline-not-outer-failure')
+                  matches = attributable(journal(start, finish), pid, start, finish)
+                  fact('attributed-baseline-denial', records=matches)
+                  if profiles() != before or attachments() != attached:
+                      stop('policy-drift-before-add')
+                  no_bwrap()
+                  profile_file = root / 'bwrap.profile'
+                  fd = os.open(profile_file, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
+                  try:
+                      if os.write(fd, PROFILE) != len(PROFILE):
+                          stop('profile-short-write')
+                      os.fsync(fd)
+                  finally:
+                      os.close(fd)
+                  profile_identity = identity(profile_file)
+                  verify_file()
+                  # Mark uncertain before issuing the sole add. Never retry an unknown effect.
+                  uncertain = True
+                  rc, out, err, pid = run(['sudo', '-n', '/usr/sbin/apparmor_parser', '--skip-cache', '--add', str(profile_file)])
+                  if rc:
+                      stop('profile-add-unknown')
+                  loaded = True
+                  uncertain = False
+                  after = profiles()
+                  if sorted(before + [NAME + ' (unconfined)']) != after:
+                      uncertain = True
+                      stop('profile-add-readback')
+                  treated, pid, start, finish, out = screen('treated', NAME + ' (unconfined)')
+                  if treated:
+                      fact('TREATED_NONPASS', status=treated)
+                  else:
+                      fact('TREATED_CAPABILITY_ONLY', chromium=False, journeys=False, original_nonpass=primary)
+          except (Stop, OSError, ValueError, KeyError, UnicodeError) as exc:
+              if not primary:
+                  primary = cancelled or 1
+              fact('UNKNOWN' if uncertain else 'INCONCLUSIVE', reason=str(exc)[:160])
+          finally:
+              # Repeated cancellation cannot start a second cleanup or replace the primary signal.
+              signal.signal(signal.SIGINT, signal.SIG_IGN)
+              signal.signal(signal.SIGTERM, signal.SIG_IGN)
+              primary = cancelled or primary
+              try:
+                  if active is not None or uncertain:
+                      stop('cleanup-custody-unknown')
+                  for pid, birth in registry.items():
+                      now = proc(pid)
+                      if now is not None:
+                          stop('captured-pid-present-or-reused')
+                  if loaded:
+                      verify_file()
+                      checked(['sudo', '-n', '/usr/sbin/apparmor_parser', '--skip-cache', '--remove', str(profile_file)], cleanup=True)
+                      if profiles(cleanup=True) != before:
+                          stop('profile-remove-readback')
+                      loaded = False
+                  if root is not None:
+                      if identity(root) != root_identity or root.parent != workspace:
+                          stop('scratch-cleanup-identity')
+                      # No recursive discovery or prefix deletion: exactly the two owned cases.
+                      for case in ('baseline', 'treated'):
+                          directory = root / case
+                          if directory.exists():
+                              (directory / 'tmp').rmdir()
+                              directory.rmdir()
+                      if profile_file is not None:
+                          verify_file()
+                          profile_file.unlink()
+                      root.rmdir()
+                      if root.exists() or root.is_symlink():
+                          stop('scratch-removal-readback')
+                  fact('CLEANUP_OBSERVED', original_status=primary)
+              except (Stop, OSError, ValueError) as exc:
+                  primary = primary or 1
+                  fact('UNKNOWN', reason=str(exc)[:160], retained_until='hosted-job-disposal')
+              # A treated measurement never erases the original baseline NONPASS.
+              sys.exit(primary)
+          HQ_USERNS_COMPARISON
       - name: Screen outer and nested namespace capabilities (not Chromium proof)
+        if: ${{ !inputs.bwrap_userns_profile_probe }}
         shell: bash
         run: |
           set -euo pipefail
