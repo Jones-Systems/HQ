@@ -144,6 +144,11 @@ function fixtureName(role, buildSequence, stage) {
   selected(role, Object.keys(STAGES)); sequence(buildSequence); selected(stage, STAGES[role]);
   return 'diagnostic-' + role + '-' + buildSequence + '-' + stage + '.json';
 }
+function projectPrepareOperation(role, stage, operation) {
+  return role === 'installer' && stage === 'prepare-error' && ['identity', 'process-table'].includes(operation)
+    ? { prepareOperation: operation }
+    : {};
+}
 function fixtureReporter(directory, role) {
   const binding = readKnown(directory, path.join(directory, 'diagnostic-binding.json'), value => {
     sequence(value.buildSequence);
@@ -151,10 +156,13 @@ function fixtureReporter(directory, role) {
     directories(value.runRoot, path.join(value.stateRoot, 'probe'));
     return { runRoot: value.runRoot, stateRoot: value.stateRoot, buildSequence: value.buildSequence };
   });
-  return (stage, error) => {
+  return (stage, error, prepareOperation) => {
     try {
       if (binding.status !== 'available') return false;
-      exclusiveJson(binding.runRoot, path.join(binding.stateRoot, fixtureName(role, binding.buildSequence, stage)), { stage, category: error ? category(error) : null, refusal: projectRefusal(error?.refusal) });
+      exclusiveJson(binding.runRoot, path.join(binding.stateRoot, fixtureName(role, binding.buildSequence, stage)), {
+        stage, category: error ? category(error) : null, refusal: projectRefusal(error?.refusal),
+        ...projectPrepareOperation(role, stage, prepareOperation),
+      });
       return true;
     } catch { return false; }
   };
@@ -189,6 +197,7 @@ function captureFailure({ output, root, production, archive, active, handoff, er
       snapshot.milestones[role + ':' + stage] = readKnown(root, path.join(stateRoot, name), value => ({
         stage: selected(value.stage, [stage]), category: value.category === null ? null : selected(value.category, CATEGORIES),
         refusal: projectRefusal(value.refusal),
+        ...projectPrepareOperation(role, stage, value.prepareOperation),
       }), budget);
     }
     if (snapshot.runtimeBuildSequence !== snapshot.buildSequence) for (const stage of STAGES.bootstrap) {
