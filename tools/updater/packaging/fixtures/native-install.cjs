@@ -7,7 +7,7 @@ async function main() {
   let prepareFailure;
   try {
     report('entered');
-    const { readJson, validateInstallation, ensure } = require('../tools/updater/contract.cjs');
+    const { readJson, validateInstallation, ensure, UpdateError } = require('../tools/updater/contract.cjs');
     const { prepareInstallation, activatePrepared } = require('../tools/updater/installer.cjs');
     const { createNativeAdapter } = require('../tools/updater/native.cjs');
 
@@ -26,7 +26,7 @@ async function main() {
       try {
         return await native[method](...args);
       } catch (error) {
-        prepareFailure = { error, operation };
+        prepareFailure = { error, operation, UpdateError };
         throw error;
       }
     };
@@ -40,8 +40,8 @@ async function main() {
     await activatePrepared(prepared.record);
     report('activated');
   } catch (error) {
-    const operation = prepareFailure && Object.is(prepareFailure.error, error) ? prepareFailure.operation : undefined;
-    report(failureStage, error, operation);
+    const failure = prepareFailure && Object.is(prepareFailure.error, error) ? prepareFailure : undefined;
+    report(failureStage, error, failure?.operation, failure?.UpdateError);
     throw error;
   }
 }
