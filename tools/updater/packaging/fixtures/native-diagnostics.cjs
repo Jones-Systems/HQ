@@ -14,6 +14,13 @@ const STAGES = Object.freeze({
     'activation-started', 'activated', 'setup-error', 'input-error', 'prepare-error', 'activation-error'],
 });
 const CATEGORIES = ['wait-timeout', 'subprocess-exit', 'assertion', 'invalid', 'unavailable', 'incompatible', 'recovery-required', 'busy', 'stale-candidate', 'other-error'];
+const IDENTITY_FAILURES = ['inventory-execution-failed', 'inventory-output-rejected', 'installer-row-missing'];
+const INVENTORY_STAGES = [
+  'allocation', 'boot', 'enumeration', 'output', 'process-before', 'kernel', 'process-identity',
+  'zombie-before', 'path-before', 'process-middle', 'zombie-middle', 'path-after', 'process-after',
+  'zombie-after', 'observer', 'boot-after', 'unavailable',
+];
+const INVENTORY_RECHECKS = ['not-run', 'same-live', 'reused', 'unavailable'];
 const GUARDS = ['gate-reconciliation-present', 'installation-gate-owner', 'gate-reconciliation-contended', 'gate-owner-changed', 'gate-owner-liveness', 'gate-acquisition-race', 'profile-singleton', 'session-claim', 'writer-inventory', 'writer-process', 'writer-session'];
 const EXECUTABLE_CLASSES = ['inventory', 'bundle-main', 'framework-child', 'other', 'unknown'];
 const ROOT_CLASSES = ['target-bundle', 'state-root', 'transaction-bundle', 'retained-bundle', 'other', 'unknown'];
@@ -144,10 +151,30 @@ function fixtureName(role, buildSequence, stage) {
   selected(role, Object.keys(STAGES)); sequence(buildSequence); selected(stage, STAGES[role]);
   return 'diagnostic-' + role + '-' + buildSequence + '-' + stage + '.json';
 }
-function projectPrepareOperation(role, stage, operation) {
-  return role === 'installer' && stage === 'prepare-error' && ['identity', 'process-table'].includes(operation)
-    ? { prepareOperation: operation }
-    : {};
+function describeIdentityFailure(error, UpdateError) {
+  if (typeof UpdateError !== 'function' || !(error instanceof UpdateError) || error.code !== 'recovery-required' || error.refusal != null) return;
+  if (Object.hasOwn(error, 'inventoryFailure')) return { reason: 'inventory-execution-failed', inventory: error.inventoryFailure };
+  // Within native.identity, the missing row is the only bare recovery-required UpdateError.
+  if (!Object.hasOwn(error, 'cause')) return { reason: 'installer-row-missing' };
+  if (error.cause instanceof SyntaxError || (error.cause instanceof UpdateError && error.cause.code === 'invalid')) {
+    return { reason: 'inventory-output-rejected' };
+  }
+}
+function projectPreparation(role, stage, operation, failure) {
+  if (role !== 'installer' || stage !== 'prepare-error' || !['identity', 'process-table'].includes(operation)) return {};
+  const result = { prepareOperation: operation };
+  if (operation !== 'identity' || !IDENTITY_FAILURES.includes(failure?.reason)) return result;
+
+  const { reason, inventory } = failure;
+  result.prepareIdentityFailure = { reason };
+  if (reason === 'inventory-execution-failed' && inventory) {
+    const { stage, errno, recheck } = inventory;
+    if (INVENTORY_STAGES.includes(stage) && INVENTORY_RECHECKS.includes(recheck) &&
+        (errno === null || (Number.isInteger(errno) && errno >= 0 && errno <= 4095))) {
+      result.prepareIdentityFailure.inventory = { stage, errno, recheck };
+    }
+  }
+  return result;
 }
 function fixtureReporter(directory, role) {
   const binding = readKnown(directory, path.join(directory, 'diagnostic-binding.json'), value => {
@@ -156,12 +183,14 @@ function fixtureReporter(directory, role) {
     directories(value.runRoot, path.join(value.stateRoot, 'probe'));
     return { runRoot: value.runRoot, stateRoot: value.stateRoot, buildSequence: value.buildSequence };
   });
-  return (stage, error, prepareOperation) => {
+  return (stage, error, prepareOperation, UpdateError) => {
     try {
       if (binding.status !== 'available') return false;
+      const identityFailure = role === 'installer' && stage === 'prepare-error' && prepareOperation === 'identity'
+        ? describeIdentityFailure(error, UpdateError) : undefined;
       exclusiveJson(binding.runRoot, path.join(binding.stateRoot, fixtureName(role, binding.buildSequence, stage)), {
         stage, category: error ? category(error) : null, refusal: projectRefusal(error?.refusal),
-        ...projectPrepareOperation(role, stage, prepareOperation),
+        ...projectPreparation(role, stage, prepareOperation, identityFailure),
       });
       return true;
     } catch { return false; }
@@ -197,7 +226,7 @@ function captureFailure({ output, root, production, archive, active, handoff, er
       snapshot.milestones[role + ':' + stage] = readKnown(root, path.join(stateRoot, name), value => ({
         stage: selected(value.stage, [stage]), category: value.category === null ? null : selected(value.category, CATEGORIES),
         refusal: projectRefusal(value.refusal),
-        ...projectPrepareOperation(role, stage, value.prepareOperation),
+        ...projectPreparation(role, stage, value.prepareOperation, value.category === 'recovery-required' ? value.prepareIdentityFailure : undefined),
       }), budget);
     }
     if (snapshot.runtimeBuildSequence !== snapshot.buildSequence) for (const stage of STAGES.bootstrap) {
