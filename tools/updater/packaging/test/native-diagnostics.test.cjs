@@ -21,7 +21,11 @@ test('snapshot projects only bounded known records and finite fixture categories
     const directory = path.join(root, 'fixture');
     write(path.join(directory, 'diagnostic-binding.json'), { runRoot, stateRoot, buildSequence: 1 });
     const report = diagnostics.fixtureReporter(directory, 'helper');
-    assert.equal(report('entered'), true);
+    assert.equal(report('entered', undefined, 'identity'), true);
+    assert.equal(diagnostics.fixtureReporter(directory, 'installer')('prepared', undefined, 'process-table'), true);
+    write(path.join(stateRoot, 'diagnostic-installer-1-prepare-error.json'), {
+      stage: 'prepare-error', category: 'recovery-required', refusal: null, prepareOperation: sentinel,
+    });
     assert.equal(report('error', Object.assign(new Error(sentinel), { code: 'busy', refusal: { guard: 'writer-session', liveness: 'unknown', arbitrary: sentinel } })), true);
     assert.equal(report('error', new Error('foreign retry')), false, 'milestone cannot overwrite an existing producer record');
     assert.equal(diagnostics.fixtureReporter(directory, 'main')('renderer-error', Object.assign(new Error(sentinel), { code: 'ERR_ASSERTION', refusal: { guard: sentinel } })), true);
@@ -36,6 +40,11 @@ test('snapshot projects only bounded known records and finite fixture categories
     assert.equal(snapshot.journal.resumeState, 'awaiting-health'); assert.equal(snapshot.journal.reason, 'live-process');
     assert.equal(snapshot.health.renderer, true); assert.equal(snapshot.fixtureHealth.healthy, true);
     assert.equal(snapshot.milestones['helper:error'].category, 'busy');
+    assert.equal(Object.hasOwn(snapshot.milestones['helper:entered'], 'prepareOperation'), false);
+    assert.equal(Object.hasOwn(snapshot.milestones['installer:prepared'], 'prepareOperation'), false);
+    assert.deepEqual(snapshot.milestones['installer:prepare-error'], {
+      status: 'available', stage: 'prepare-error', category: 'recovery-required', refusal: null,
+    });
     assert.equal(snapshot.milestones['helper:error'].refusal.guard, 'writer-session');
     assert.equal(snapshot.milestones['helper:error'].refusal.liveness, 'unknown');
     assert.equal(snapshot.milestones['helper:error'].refusal.ownerRelation, 'unknown');
@@ -333,13 +342,16 @@ test('real fresh helper gate, singleton and writer refusals remain distinct befo
 test('installer fixtures retain exact stage ordering and preserve original failures', async t => {
   const source = fs.readFileSync(path.resolve(__dirname, '../fixtures/native-install.cjs'), 'utf8');
   const stages = ['entered', 'setup', 'read', 'input-read', 'validate', 'input-validated',
-    'prepare-started', 'prepare', 'prepared', 'activation-started', 'activate', 'activated'];
+    'prepare-started', 'prepare', 'identity', 'process-table', 'verify', 'prepared', 'activation-started', 'activate', 'activated'];
   const cases = [
     { name: 'success' },
     { name: 'setup refusal', stopsAt: 'setup', errorStage: 'setup-error' },
     { name: 'input read refusal', stopsAt: 'read', errorStage: 'input-error' },
     { name: 'non-synthetic input refusal', stopsAt: 'validate', errorStage: 'input-error' },
     { name: 'preparation refusal', stopsAt: 'prepare', errorStage: 'prepare-error' },
+    { name: 'installer identity failure', stopsAt: 'identity', errorStage: 'prepare-error', operation: 'identity' },
+    { name: 'writer process table failure', stopsAt: 'process-table', errorStage: 'prepare-error', operation: 'process-table' },
+    { name: 'unrelated failure after both inventory calls', stopsAt: 'verify', errorStage: 'prepare-error' },
     { name: 'activation refusal', stopsAt: 'activate', errorStage: 'activation-error' },
     { name: 'report collision preserves original failure', stopsAt: 'prepare', errorStage: 'prepare-error', collision: true },
   ];
@@ -354,10 +366,12 @@ test('installer fixtures retain exact stage ordering and preserve original failu
 
       const trace = [], written = [];
       const original = Object.assign(new Error(sentinel), {
-        code: 'busy', refusal: { guard: 'writer-inventory', arbitrary: sentinel },
+        code: testCase.operation ? 'recovery-required' : 'busy',
+        refusal: testCase.operation ? undefined : { guard: 'writer-inventory', arbitrary: sentinel },
+        prepareOperation: sentinel,
       });
       const incoming = { synthetic: testCase.stopsAt !== 'validate' };
-      const candidate = {}, preparedRecord = {};
+      const candidate = {}, preparedRecord = {}, identity = {}, table = {};
       const reach = name => {
         trace.push(name);
         if (testCase.stopsAt === name && name !== 'validate') throw original;
@@ -376,9 +390,10 @@ test('installer fixtures retain exact stage ordering and preserve original failu
             if (name === './native-diagnostics.cjs') return { fixtureReporter: (dir, role) => {
               assert.equal(dir, directory);
               assert.equal(role, 'installer');
-              return (stage, error) => {
+              return (stage, error, operation) => {
                 trace.push(stage);
-                return persist(stage, error);
+                if (stage === testCase.errorStage) assert.equal(error, original);
+                return persist(stage, error, operation);
               };
             } };
             if (name === '../tools/updater/contract.cjs') return {
@@ -386,17 +401,30 @@ test('installer fixtures retain exact stage ordering and preserve original failu
               async readJson(file) { assert.equal(file, inputFile); reach('read'); return { record: incoming, candidate }; },
               validateInstallation(record) { assert.equal(record, incoming); reach('validate'); return incoming; },
             };
+            if (name === '../tools/updater/native.cjs') return {
+              createNativeAdapter: () => ({
+                identity() { reach('identity'); return identity; },
+                async processTable() { reach('process-table'); return table; },
+              }),
+            };
             assert.equal(name, '../tools/updater/installer.cjs');
             reach('setup');
             return {
-              async prepareInstallation(options) {
+              async prepareInstallation(options, { native }) {
                 assert.equal(options.record, incoming);
                 assert.equal(options.candidate, candidate);
                 assert.equal(options.mode, 'fresh');
                 reach('prepare');
+                assert.equal(await native.identity(), identity);
+                assert.equal(await native.processTable(), table);
+                reach('verify');
                 return { record: preparedRecord };
               },
-              async activatePrepared(record) { assert.equal(record, preparedRecord); reach('activate'); },
+              async activatePrepared(record, adapters) {
+                assert.equal(record, preparedRecord);
+                assert.equal(adapters, undefined);
+                reach('activate');
+              },
             };
           },
         });
@@ -414,8 +442,10 @@ test('installer fixtures retain exact stage ordering and preserve original failu
           assert.deepEqual(milestone, { status: 'unavailable', reason: 'missing' });
         } else {
           assert.equal(milestone.stage, stage);
-          assert.equal(milestone.category, stage === testCase.errorStage ? (testCase.collision ? 'incompatible' : 'busy') : null);
-          assert.equal(milestone.refusal?.guard, stage === testCase.errorStage && !testCase.collision ? 'writer-inventory' : undefined);
+          const failure = stage === testCase.errorStage && !testCase.collision;
+          assert.equal(milestone.category, failure ? original.code : stage === testCase.errorStage ? 'incompatible' : null);
+          assert.equal(milestone.refusal?.guard, failure ? original.refusal?.guard : undefined);
+          assert.equal(milestone.prepareOperation, failure ? testCase.operation : undefined);
         }
       }
       const raw = fs.readFileSync(path.join(output, 'native-smoke-primary-failure.json'), 'utf8');
