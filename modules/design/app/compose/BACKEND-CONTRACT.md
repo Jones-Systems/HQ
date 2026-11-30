@@ -505,12 +505,13 @@ Importing a PNG makes it a project version, so Projects, Gallery, Compare and An
   - `png-thumbnail.ts` downsamples it in the renderer with no dependency and no native call: at most 512 px on the
     long side, exact integer box averaging in premultiplied alpha, written as 8-bit RGBA with zlib *stored* blocks
     so the bytes and digest are identical on every platform. It reads 8-bit grey, RGB, palette, grey+alpha and
-    RGBA, not interlaced, up to 50 million source pixels, streaming the inflate so memory does not grow with image
-    height. Compressed data reaches the inflater in 16 KiB slices, only on demand, and decoding stops and cancels
-    the stream once output exceeds what the header promises, so a decompression bomb costs at most one slice's
-    expansion (about 17 MB), never its full size. Checksums and decoding yield to the event loop about every 1 MiB
-    of work, so the renderer stays responsive; yielding changes no output byte. A 512 x 512 thumbnail is
-    1,049,236 bytes.
+    RGBA, not interlaced, up to 50 million source pixels. Compressed data reaches the inflater on demand in
+    16 KiB slices. Scanlines are processed as they arrive, and decoding cancels the stream when output exceeds
+    the header's scanline byte count. A single slice can produce about 17 MB of buffered output in an inflater
+    that processes it in one step. Total memory also includes the source bytes, chunk views, inflater state,
+    scanline and resampling state, and thumbnail buffers. The decoder yields to the event loop on a work budget
+    that counts bytes, parsing each chunk, and feeding each inflate slice. Yielding preserves the output bytes.
+    A 512 x 512 thumbnail is 1,049,236 bytes.
   - The thumbnail is a `put-blob` (`image/png`) in the same `import.commit`, placed before the project content
     document that points at it. The version's `capture.captureDigest` stays the digest of the full image; marks
     bind to the real pixels, never to the thumbnail. The thumbnail digest is a pure function of the image bytes.

@@ -441,6 +441,28 @@ describe('pngThumbnail: the platform inflater is fed in bounded slices', () => {
 });
 
 describe('pngThumbnail: yields to the event loop', () => {
+  it('paces fragmented IDAT parsing and input without changing the thumbnail', async () => {
+    const options = { width: 32, height: 32, colorType: 6 as const, samples: noiseSamples(32 * 32 * 4, 34) };
+    const whole = expectThumbnail(await pngThumbnail(buildPng(options)));
+    const split = buildPng({ ...options, idatChunks: 512 });
+    const idatStart = 8 + 25; // PNG signature and IHDR.
+    const source = Buffer.concat([
+      split.subarray(0, idatStart),
+      pngChunkBytes('IDAT', new Uint8Array()),
+      split.subarray(idatStart),
+    ]);
+    await withObservedPlatformInflate(async (writes) => {
+      const writesAtYield: number[] = [];
+      const fragmented = expectThumbnail(await pngThumbnail(source, {
+        yieldControl: async () => { writesAtYield.push(writes.length); },
+      }));
+      assert.deepEqual(fragmented.bytes, whole.bytes);
+      assert.ok(writesAtYield.includes(0), 'parsing yielded before any inflater writes');
+      assert.ok(writesAtYield.some((count) => count > 0 && count < writes.length), 'feeding the inflater yielded');
+      assert.ok(writes.every((length) => length > 0), 'empty IDAT chunks are never fed');
+    });
+  });
+
   it('yields while checking and decoding a large image, and the bytes do not change', async () => {
     const source = buildPng({ width: 2048, height: 1024, colorType: 6, samples: noiseSamples(2048 * 1024 * 4, 31) });
     let yields = 0;

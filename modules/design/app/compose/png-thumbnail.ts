@@ -7,12 +7,11 @@
  *  - Decode: the PNG subset real captures use (8-bit grey, RGB, palette, grey+alpha and RGBA; no interlace), streamed
  *    through the platform `DecompressionStream`. Every chunk CRC is verified. The compressed data is handed to the
  *    inflater in 16 KiB slices, only when it asks for more, and decoding stops (and cancels the stream) as soon as the
- *    inflated output exceeds what the header promises. Deflate expands at most about 1032 times, so one slice can put
- *    at most about 17 MB of output in the inflater's queue before that check sees it: a decompression bomb costs one
- *    such burst, never its full expansion. Beyond that queue, the decoder holds two scanlines and the bin accumulators
- *    (at most 2048 x 2048 bins), whatever the source height.
- *  - Responsiveness: CRC checks and decoding yield to the event loop after about every 1 MiB of work, so a large image
- *    never blocks the renderer for long. Yielding changes no byte of the result.
+ *    inflated output exceeds what the header promises. A platform that inflates each slice in one step can buffer
+ *    about 17 MB of output from that slice. Total memory also includes the compressed source, chunk views, inflater
+ *    state, two scanlines, the bin accumulators (at most 2048 x 2048 bins), and the thumbnail buffers.
+ *  - Responsiveness: chunk parsing, inflate input, and row work yield to the event loop on a shared work budget.
+ *    Yielding changes no byte of the result.
  *  - Resample: exact integer box averaging in premultiplied alpha, so a transparent pixel never tints its neighbours.
  *  - Encode: 8-bit RGBA with filter 0 and zlib *stored* blocks written by hand. No compressor is involved, so the bytes
  *    (and their digest) are identical on every platform and engine version. A 512 x 512 result is 1,049,236 bytes.
@@ -59,8 +58,10 @@ const SIGNATURE = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a] as const;
 const STORED_BLOCK = 65_535;
 /** Compressed bytes handed to the inflater per request. */
 export const INFLATE_SLICE_BYTES = 16 * 1024;
-/** Bytes of CRC checking or decoding between two yields to the event loop (a few milliseconds of work). */
+/** Byte-based pacing threshold for checksum and row work. */
 const YIELD_EVERY_BYTES = 1 << 20;
+/** Also charge fixed work per parsed chunk and inflate write, even for little or no payload. */
+const CHUNK_WORK_COST = YIELD_EVERY_BYTES / 256;
 
 // ------------------------------------------------------------------------------ pacing
 
@@ -78,13 +79,13 @@ function yieldToEventLoop(): Promise<void> {
   return new Promise((resolve) => { setTimeout(resolve, 0); });
 }
 
-/** Counts work in bytes and yields to the event loop after every `YIELD_EVERY_BYTES` of it. */
-type Pace = (bytes: number) => Promise<void> | undefined;
+/** Counts byte work and fixed per-chunk costs toward the next event-loop yield. */
+type Pace = (work: number) => Promise<void> | undefined;
 
 function pacer(yieldControl: () => Promise<void>): Pace {
   let pending = 0;
-  return (bytes) => {
-    pending += bytes;
+  return (work) => {
+    pending += work;
     if (pending < YIELD_EVERY_BYTES) return undefined;
     pending = 0;
     return yieldControl();
@@ -166,6 +167,7 @@ async function parsePng(source: Uint8Array, maxSourcePixels: number, pace: Pace)
   let paletteRgb: Uint8Array | null = null;
   let trns: Uint8Array | null = null;
   const idat: Uint8Array[] = [];
+  let sawIdat = false;
   let idatDone = false;
   let ended = false;
   let at = 8;
@@ -175,6 +177,8 @@ async function parsePng(source: Uint8Array, maxSourcePixels: number, pace: Pace)
     const length = view.getUint32(at);
     const end = at + 12 + length;
     if (length > 0x7fffffff || end > source.length) return null;
+    const pause = pace(CHUNK_WORK_COST);
+    if (pause) await pause;
     const type = chunkType(source, at + 4);
     const data = source.subarray(at + 8, at + 8 + length);
     if (await chunkCrc(source.subarray(at + 4, at + 8), data, pace) !== view.getUint32(at + 8 + length)) return null;
@@ -191,17 +195,18 @@ async function parsePng(source: Uint8Array, maxSourcePixels: number, pace: Pace)
     } else if (header === null) {
       return null;
     } else if (type === 'PLTE') {
-      if (paletteRgb !== null || idat.length > 0 || length === 0 || length % 3 !== 0 || length > 768) return null;
+      if (paletteRgb !== null || sawIdat || length === 0 || length % 3 !== 0 || length > 768) return null;
       // A palette is never allowed with grey colour types.
       if (header.colorType === 0 || header.colorType === 4) return null;
       paletteRgb = data;
     } else if (type === 'tRNS') {
       // Colour keys on grey and RGB are not supported; alpha colour types may not carry one.
-      if (header.colorType !== 3 || trns !== null || idat.length > 0 || paletteRgb === null || length > paletteRgb.length / 3) return null;
+      if (header.colorType !== 3 || trns !== null || sawIdat || paletteRgb === null || length > paletteRgb.length / 3) return null;
       trns = data;
     } else if (type === 'IDAT') {
       if (idatDone) return null;
-      idat.push(data);
+      sawIdat = true;
+      if (length > 0) idat.push(data);
     } else if (type === 'IEND') {
       if (length !== 0) return null;
       ended = true;
@@ -210,7 +215,7 @@ async function parsePng(source: Uint8Array, maxSourcePixels: number, pace: Pace)
       return null;
     }
     // IDAT chunks must be contiguous: any other chunk after the first one closes the run.
-    if (type !== 'IDAT' && idat.length > 0) idatDone = true;
+    if (type !== 'IDAT' && sawIdat) idatDone = true;
     at = end;
   }
   if (header === null || idat.length === 0) return null;
@@ -237,17 +242,26 @@ async function parsePng(source: Uint8Array, maxSourcePixels: number, pace: Pace)
  * it does only once its output has been read. An engine that inflates a whole input chunk at once (Chromium does)
  * therefore queues at most one slice's expansion before the reader can stop it.
  */
-async function* inflateWithPlatform(parts: readonly Uint8Array[]): AsyncGenerator<Uint8Array, void, undefined> {
+async function* inflateWithPlatform(parts: readonly Uint8Array[], pace: Pace): AsyncGenerator<Uint8Array, void, undefined> {
   let part = 0;
   let offset = 0;
   const input = new ReadableStream<Uint8Array<ArrayBuffer>>({
-    pull(controller) {
-      while (part < parts.length && offset >= parts[part]!.length) { part += 1; offset = 0; }
+    async pull(controller) {
       if (part >= parts.length) { controller.close(); return; }
+      const pause = pace(CHUNK_WORK_COST);
+      if (pause) {
+        await pause;
+        if (part >= parts.length) return; // Cancelled while waiting for the next task turn.
+      }
       const current = parts[part]!;
       const end = Math.min(offset + INFLATE_SLICE_BYTES, current.length);
       controller.enqueue(current.subarray(offset, end) as Uint8Array<ArrayBuffer>);
-      offset = end;
+      if (end === current.length) {
+        part += 1;
+        offset = 0;
+      } else {
+        offset = end;
+      }
     },
     cancel() { part = parts.length; },
   }, { highWaterMark: 0 });
@@ -484,7 +498,8 @@ export async function pngThumbnail(source: Uint8Array, options: PngThumbnailOpti
     const { tw, th } = targetSize(parsed.width, parsed.height, maxSide);
     // The stored encoding has a known size: refuse before decoding when it cannot fit.
     if (encodedSize(tw, th) > maxBytes) return null;
-    const raw = await downsample(parsed, tw, th, options.inflate ?? inflateWithPlatform, pace);
+    const inflate = options.inflate ?? ((parts) => inflateWithPlatform(parts, pace));
+    const raw = await downsample(parsed, tw, th, inflate, pace);
     if (raw === null) return null;
     const bytes = encodeRgba(raw, tw, th);
     return bytes.length <= maxBytes ? { bytes, w: tw, h: th } : null;
