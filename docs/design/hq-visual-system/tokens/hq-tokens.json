@@ -19,11 +19,14 @@
     "surface-raised":  { "light": "#FFFFFF", "dark": "#222A37", "use": "Panels, cards, menus (foundation: raised surface)" },
     "surface-overlay": { "light": "#FFFFFF", "dark": "#283242", "use": "Popovers, dialogs, toasts" },
     "surface-sunken":  { "light": "#F0F3F8", "dark": "#151A23", "use": "Inputs, wells, code" },
+    "field":          { "light": "#FFFFFF", "dark": "#151A23", "use": "Text field, select trigger and checkbox fill" },
     "surface-hover":   { "light": "rgba(24, 35, 54, 0.055)", "dark": "rgba(235, 241, 252, 0.06)", "use": "Hover overlay on any surface" },
     "surface-pressed": { "light": "rgba(24, 35, 54, 0.10)", "dark": "rgba(235, 241, 252, 0.11)", "use": "Pressed overlay" },
     "surface-selected":{ "light": "#D7E2F5", "dark": "#2B3A55", "use": "Filled selection for rail, nav, tabs and segmented controls; no side stripe" },
+    "selected-hover": { "light": "#CCD9F0", "dark": "#394761", "use": "Hover on a selected row, tab or segment" },
 
     "border":          { "light": "#DFE4ED", "dark": "#343E4E", "use": "Hairline dividers (foundation: border)" },
+    "border-subtle":  { "light": "#E9EDF3", "dark": "#2C3544", "use": "Dividers inside cards, menus and panels. Decorative, never a control boundary" },
     "border-strong":   { "light": "#C9D1DE", "dark": "#465268", "use": "Panel and card outlines" },
     "border-control":  { "light": "#8290A5", "dark": "#7D8AA1", "use": "Input and control boundaries (3:1 non-text)" },
     "border-control-hover": { "light": "#6B7A91", "dark": "#97A3B8", "use": "Control boundary on hover" },
@@ -31,6 +34,11 @@
     "control-hover":   { "light": "#E3E8F0", "dark": "#333E50", "use": "Secondary button hover fill; nav and ghost hover" },
     "control-pressed": { "light": "#D6DDE8", "dark": "#3C495D", "use": "Secondary button pressed fill" },
     "control-disabled":{ "light": "#EEF0F3", "dark": "#1F2632", "use": "Flat disabled control fill (paired with text-disabled)" },
+    "key":            { "light": "#FFFFFF", "dark": "#2A3444", "use": "Secondary button and chip fill at rest" },
+    "key-hover":      { "light": "#F6F8FB", "dark": "#333E50", "use": "Secondary button and chip hover fill" },
+    "key-pressed":    { "light": "#ECF0F5", "dark": "#3C495D", "use": "Secondary button pressed fill" },
+    "key-edge":       { "light": "#C3CBD8", "dark": "rgba(125, 138, 161, 0.65)", "use": "Edge of a labelled secondary button. Below 3:1 on purpose: a labelled text button needs no boundary under WCAG 1.4.11; restored under more contrast" },
+    "key-edge-hover": { "light": "#A9B3C3", "dark": "#7D8AA1", "use": "Secondary button edge on hover" },
 
     "text":            { "light": "#202A3A", "dark": "#EDF2FA", "use": "Primary text (foundation: primary text)" },
     "text-muted":      { "light": "#526078", "dark": "#BBC5D5", "use": "Secondary text (foundation: muted text)" },
@@ -46,23 +54,39 @@
     "accent-text":     { "light": "#285BB5", "dark": "#A6C7FF", "use": "Accent as foreground on surfaces (foundation: accent text)" },
     "accent-strong":   { "light": "#285BB5", "dark": "#A6C7FF", "use": "Selection indicator bars and active marks" },
     "accent-soft":     { "light": "rgba(40, 91, 181, 0.09)", "dark": "rgba(166, 199, 255, 0.10)", "use": "Accent tint backgrounds" },
+    "accent-on-soft":  { "light": "#285BB5", "dark": "#CBDFFF", "use": "Text on accent-soft: accent text mixed 42% toward white in dark" },
+    "accent-soft-hover": { "light": "rgba(40, 91, 181, 0.14)", "dark": "rgba(166, 199, 255, 0.18)", "use": "Hover on an accent-soft fill" },
     "focus":           { "light": "#285BB5", "dark": "#A6C7FF", "use": "Keyboard focus ring (foundation: focus)" },
     "selection":       { "light": "rgba(40, 91, 181, 0.20)", "dark": "rgba(166, 199, 255, 0.24)", "use": "Text selection highlight" },
 
     "success":         { "light": "#16754B", "dark": "#5DD39E", "use": "Success text/icon (foundation: success)" },
     "success-soft":    { "light": "rgba(22, 117, 75, 0.11)", "dark": "rgba(93, 211, 158, 0.13)", "use": "Success tint" },
+    "success-on-soft": { "light": "#16754B", "dark": "#A1E5C7", "use": "Text on success-soft: success mixed 42% toward white in dark, so it holds 4.5:1 on its own tint in every palette" },
+    "success-edge":   { "light": "rgba(22, 117, 75, 0.34)", "dark": "rgba(93, 211, 158, 0.34)", "use": "1px edge on a success chip or notice" },
     "warning":         { "light": "#8A5500", "dark": "#F0B54F", "use": "Warning text/icon (foundation: warning)" },
     "warning-soft":    { "light": "rgba(176, 112, 0, 0.12)", "dark": "rgba(240, 181, 79, 0.13)", "use": "Warning tint" },
+    "warning-on-soft": { "light": "#8A5500", "dark": "#F6D499", "use": "Text on warning-soft" },
+    "warning-edge":   { "light": "rgba(138, 85, 0, 0.38)", "dark": "rgba(240, 181, 79, 0.38)", "use": "1px edge on a warning chip or notice" },
     "danger":          { "light": "#BB2E1D", "dark": "#FF7D6E", "use": "Danger text/icon (foundation: danger)" },
     "danger-soft":     { "light": "rgba(187, 46, 29, 0.10)", "dark": "rgba(255, 125, 110, 0.13)", "use": "Danger tint" },
+    "danger-on-soft":  { "light": "#BB2E1D", "dark": "#FFB4AB", "use": "Text on danger-soft" },
+    "danger-edge":    { "light": "rgba(187, 46, 29, 0.36)", "dark": "rgba(255, 125, 110, 0.36)", "use": "1px edge on a danger chip or notice" },
     "danger-fill":     { "light": "#BB2E1D", "dark": "#C43C2C", "use": "Destructive button fill" },
     "on-danger":       { "light": "#FFFFFF", "dark": "#FFFFFF", "use": "Text on danger fill" },
     "info":            { "light": "#2156B5", "dark": "#8DBBFF", "use": "Informational text/icon" },
     "info-soft":       { "light": "rgba(33, 86, 181, 0.10)", "dark": "rgba(141, 187, 255, 0.13)", "use": "Informational tint" },
+    "info-on-soft":    { "light": "#2156B5", "dark": "#BDD8FF", "use": "Text on info-soft" },
+    "info-edge":      { "light": "rgba(33, 86, 181, 0.34)", "dark": "rgba(141, 187, 255, 0.34)", "use": "1px edge on an info chip or notice" },
 
     "skeleton":        { "light": "rgba(24, 35, 54, 0.07)", "dark": "rgba(235, 241, 252, 0.07)", "use": "Loading placeholder blocks" },
     "skeleton-sheen":  { "light": "rgba(24, 35, 54, 0.12)", "dark": "rgba(235, 241, 252, 0.12)", "use": "Loading placeholder highlight" },
-    "scrim":           { "light": "rgba(24, 35, 54, 0.34)", "dark": "rgba(0, 0, 0, 0.58)", "use": "Behind drawers and dialogs" }
+    "scrim":           { "light": "rgba(24, 35, 54, 0.34)", "dark": "rgba(4, 5, 8, 0.62)", "use": "Behind drawers and dialogs: shadow ink at 62% in dark" },
+    "tooltip-bg":      { "light": "#1D2532", "dark": "#3C4554", "use": "Tooltip fill: inverse in light, lifted in dark" },
+    "tooltip-fg":      { "light": "#F3F6FA", "dark": "#EDF2FA", "use": "Tooltip text" },
+    "tooltip-muted":  { "light": "#AEB8C8", "dark": "#D4DCE8", "use": "Shortcut hint inside a tooltip" },
+    "shadow-ink":     { "light": "#182336", "dark": "#040508", "use": "Colour of every dark shadow; palette-tinted so a preview subtree casts its own" },
+    "rim":            { "light": "rgba(255, 255, 255, 0)", "dark": "rgba(237, 242, 250, 0.07)", "use": "1px top inner highlight on raised surfaces in dark; absent in light" },
+    "ring-float":     { "light": "rgba(24, 35, 54, 0.07)", "dark": "rgba(237, 242, 250, 0.18)", "use": "The 1px ring on floats (elevation 2 to 4); decorative, the fill and the shadow separate a float" }
   },
   "invariant": {
     "artwork-matte":     { "value": "#8C8C8C", "use": "Neutral matte around preserved artwork; identical in every chrome theme" },
@@ -73,9 +97,16 @@
     "delay-tooltip": { "value": "400ms", "use": "Hover intent before a tooltip opens; focus opens it at once and a tooltip opened just after another skips the delay. Not collapsed by motion-reduced." }
   },
   "shadow": {
-    "raised":  { "light": "0 1px 2px rgba(25, 26, 22, 0.06)", "dark": "none", "use": "Cards; dark mode relies on borders" },
-    "overlay": { "light": "0 12px 32px rgba(25, 26, 22, 0.16), 0 0 0 1px rgba(25, 26, 22, 0.06)", "dark": "0 14px 36px rgba(0, 0, 0, 0.55), 0 0 0 1px rgba(237, 236, 229, 0.07)", "use": "Popovers, dialogs, toasts" },
-    "drag":    { "light": "0 14px 28px rgba(25, 26, 22, 0.20)", "dark": "0 16px 32px rgba(0, 0, 0, 0.60)", "use": "Item being dragged" }
+    "raised":  { "light": "var(--hq-elev-1)", "dark": "var(--hq-elev-1)", "use": "Alias of elev-1 (cards, secondary buttons). Kept so existing callers resolve; new code uses --hq-elev-N" },
+    "overlay": { "light": "var(--hq-elev-2)", "dark": "var(--hq-elev-2)", "use": "Alias of elev-2 (menus, popovers, tooltips)" },
+    "drag":    { "light": "var(--hq-elev-4)", "dark": "var(--hq-elev-4)", "use": "Alias of elev-4 (item being dragged)" }
+  },
+  "elevation": {
+    "elev-0": { "value": "none", "use": "Canvas, nav, surface, sunken, rows and chips: flat" },
+    "elev-1": { "value": "0 1px 1px light-dark(rgb(24 35 54 / 0.05), color-mix(in srgb, var(--hq-shadow-ink) 45%, transparent)), 0 1px 3px light-dark(rgb(24 35 54 / 0.06), color-mix(in srgb, var(--hq-shadow-ink) 30%, transparent)), inset 0 1px 0 var(--hq-rim)", "use": "Cards and secondary buttons: hairline shadow plus the dark-mode rim" },
+    "elev-2": { "value": "0 0 0 1px var(--hq-float-ring), 0 2px 4px light-dark(rgb(24 35 54 / 0.05), color-mix(in srgb, var(--hq-shadow-ink) 35%, transparent)), 0 10px 24px light-dark(rgb(24 35 54 / 0.10), color-mix(in srgb, var(--hq-shadow-ink) 50%, transparent)), inset 0 1px 0 var(--hq-rim)", "use": "Menus, popovers, the select listbox and tooltips: float ring, two shadows, rim" },
+    "elev-3": { "value": "0 0 0 1px var(--hq-float-ring), 0 4px 10px light-dark(rgb(24 35 54 / 0.06), color-mix(in srgb, var(--hq-shadow-ink) 40%, transparent)), 0 24px 56px light-dark(rgb(24 35 54 / 0.18), color-mix(in srgb, var(--hq-shadow-ink) 62%, transparent)), inset 0 1px 0 var(--hq-rim)", "use": "Dialogs, sheets and toasts" },
+    "elev-4": { "value": "0 0 0 1px var(--hq-float-ring), 0 6px 12px light-dark(rgb(24 35 54 / 0.08), color-mix(in srgb, var(--hq-shadow-ink) 45%, transparent)), 0 28px 60px light-dark(rgb(24 35 54 / 0.22), color-mix(in srgb, var(--hq-shadow-ink) 70%, transparent)), inset 0 1px 0 var(--hq-rim)", "use": "The item being dragged; applied discretely, never animated" }
   },
   "font": {
     "family-sans": { "value": "\"IBM Plex Sans\", -apple-system, BlinkMacSystemFont, \"Segoe UI Variable Text\", \"Segoe UI\", Roboto, \"Helvetica Neue\", Arial, \"Liberation Sans\", \"Noto Sans\", system-ui, sans-serif", "use": "Interface text. Concrete faces come before the generics because some Linux fontconfig setups resolve system-ui and sans-serif to a monospace face. Bundle OFL woff2 under font-src 'self'; system fallback is acceptable." },
@@ -113,8 +144,10 @@
     "lg": "16px", "xl": "20px", "2xl": "24px", "3xl": "32px", "4xl": "48px"
   },
   "radius": {
-    "xs": "3px", "sm": "5px", "md": "7px", "lg": "10px", "sheet": "12px", "pill": "999px", "control": "8px",
-    "none": "0px", "field": "8px", "tooltip": "5px", "popover": "7px", "card": "10px"
+    "hairline": "2px", "xs": "4px", "sm": "6px", "md": "8px", "lg": "10px", "sheet": "12px", "dialog": "14px", "pill": "999px", "control": "8px",
+    "none": "0px", "field": "8px",
+    "item": "var(--hq-radius-sm)", "chip": "var(--hq-radius-sm)", "thumb": "var(--hq-radius-sm)", "tooltip": "var(--hq-radius-sm)",
+    "popover": "var(--hq-radius-lg)", "card": "var(--hq-radius-lg)", "panel": "var(--hq-radius-lg)"
   },
   "size": {
     "titlebar-height": "40px",
@@ -139,7 +172,50 @@
     "focus-offset": "2px",
     "content-max": "1120px",
     "window-min-width": "760px",
-    "window-min-height": "560px"
+    "window-min-height": "560px",
+    "row": "32px",
+    "row-menu": "28px",
+    "calendar-hour": "48px",
+    "check": "16px",
+    "switch-width": "30px",
+    "switch-height": "18px",
+    "switch-thumb": "12px",
+    "dot": "8px",
+    "chip": "24px",
+    "tooltip-max": "240px",
+    "sheet": "380px",
+    "dialog": "440px",
+    "dialog-wide": "560px",
+    "toast": "360px",
+    "focus-offset-field": "1px",
+    "focus-offset-inset": "-2px"
+  },
+  "layout": {
+    "pad-control-x": { "value": "12px", "use": "Horizontal padding inside a button, field or chip" },
+    "pad-card": { "value": "12px", "use": "Card padding" },
+    "pad-panel": { "value": "16px", "use": "Panel and dialog padding" },
+    "gap-section": { "value": "24px", "use": "Space between page sections" },
+    "gutter-page": { "value": "32px", "use": "Page gutter" },
+    "border-width": { "value": "1px", "use": "Hairline border" },
+    "border-width-strong": { "value": "2px", "use": "Focus and drop targets only; never a selection stripe" }
+  },
+  "delay": {
+    "delay-tooltip-skip": { "value": "300ms", "use": "A tooltip opened within this window of another one shows at once. The first-tooltip delay, delay-tooltip, stays in the invariant group" },
+    "delay-skeleton": { "value": "200ms", "use": "A load faster than this shows nothing" },
+    "delay-busy": { "value": "300ms", "use": "A busy spinner or Saving appears only after this" },
+    "delay-busy-hold": { "value": "600ms", "use": "Once shown, a busy state stays at least this long" },
+    "delay-saved-settle": { "value": "2400ms", "use": "Saved shows in text colour, then settles to subtle" },
+    "delay-long-load": { "value": "10000ms", "use": "Loading adds Still loading and Cancel" }
+  },
+  "density-compact": {
+    "size-control-sm": "24px",
+    "size-control-md": "26px",
+    "size-control-lg": "32px",
+    "size-row": "28px",
+    "size-row-menu": "24px",
+    "pad-card": "10px",
+    "pad-panel": "12px",
+    "gap-section": "16px"
   },
   "breakpoint": {
     "compact-max": { "value": "959px", "use": "Below 960px the secondary nav becomes a drawer opened from the titlebar" },
@@ -245,8 +321,6 @@
     "chip-bg-hover":           "{control-hover}",
     "chip-fg":                 "{text}",
     "chip-edge":               "{border-strong}",
-    "tooltip-bg":              "{text}",
-    "tooltip-fg":              "{surface-raised}",
     "kbd-bg":                  "{surface-sunken}",
     "kbd-fg":                  "{text-muted}",
     "kbd-edge":                "{border-strong}",
@@ -254,7 +328,22 @@
     "card-bg":                 "{surface-raised}",
     "card-edge":               "{border-strong}",
     "card-edge-selected":      "{accent-strong}",
-    "toast-bg":                "{surface-overlay}"
+    "toast-bg":                "{surface-overlay}",
+    "divider":                 "{border-subtle}",
+    "float-bg":                "{surface-overlay}",
+    "float-ring":              "{ring-float}",
+    "card-bg-selected":        "{accent-soft}",
+    "check-bg":                "{field}",
+    "danger-ghost-fg":         "{danger}",
+    "danger-ghost-bg-hover":   "{danger-soft}"
+  },
+  "component-more-contrast": {
+    "button-secondary-edge": "{border-control}",
+    "button-secondary-edge-hover": "{border-control-hover}",
+    "chip-edge": "{border-control}",
+    "float-ring": "{border-control}",
+    "divider": "{border}",
+    "card-edge": "{border-control}"
   },
   "contrast": [
     { "fg": "text",         "on": ["canvas", "nav", "surface", "surface-raised", "surface-overlay", "surface-sunken"], "min": 4.5 },
@@ -268,11 +357,30 @@
     { "fg": "warning",      "on": ["surface", "surface-raised", "warning-soft@surface-raised"], "min": 4.5 },
     { "fg": "danger",       "on": ["surface", "surface-raised", "danger-soft@surface-raised"], "min": 4.5 },
     { "fg": "info",         "on": ["surface", "surface-raised", "info-soft@surface-raised"], "min": 4.5 },
+    { "fg": "success-on-soft", "on": ["success-soft@surface-raised"], "min": 4.5 },
+    { "fg": "warning-on-soft", "on": ["warning-soft@surface-raised"], "min": 4.5 },
+    { "fg": "danger-on-soft",  "on": ["danger-soft@surface-raised"], "min": 4.5 },
+    { "fg": "info-on-soft",    "on": ["info-soft@surface-raised"], "min": 4.5 },
+    { "fg": "accent-on-soft",  "on": ["accent-soft@surface-raised", "accent-soft-hover@surface-raised"], "min": 4.5 },
+    { "fg": "tooltip-fg",     "on": ["tooltip-bg"], "min": 4.5 },
+    { "fg": "tooltip-muted",  "on": ["tooltip-bg"], "min": 4.5 },
+    { "fg": "text",           "on": ["field", "key", "key-hover", "key-pressed"], "min": 4.5 },
+    { "fg": "text-subtle",    "on": ["field"], "min": 4.5 },
+    { "fg": "text-selected",  "on": ["selected-hover"], "min": 4.5 },
     { "fg": "focus",        "on": ["canvas", "nav", "surface", "surface-raised", "surface-overlay"], "min": 3.0 },
     { "fg": "accent-strong","on": ["canvas", "nav", "surface", "surface-selected@nav"], "min": 3.0 },
-    { "fg": "border-control","on": ["surface", "surface-raised", "nav"], "min": 3.0 },
+    { "fg": "border-control","on": ["surface", "surface-raised", "nav", "field"], "min": 3.0 },
     { "fg": "text-muted",   "on": ["surface-selected@canvas"], "min": 4.5 },
     { "fg": "text-selected","on": ["surface-selected"], "min": 4.5 },
     { "fg": "text",         "on": ["control", "control-hover", "control-pressed"], "min": 4.5 }
-  ]
+  ],
+  "contrast-policy": {
+    "note": "Roles deliberately exempt from the pairs above. They are decorative, or the edge of a labelled control; do not tighten them to pass a contrast check. Fields, checkboxes, radios, switch tracks and icon-only buttons keep 3:1 through border-control.",
+    "exempt": [
+      { "role": "key-edge", "why": "Edge of a labelled secondary button; the label carries the control (WCAG 1.4.11). Restored to a 3:1 boundary under more contrast." },
+      { "role": "border-subtle", "why": "Decorative divider inside a card, menu or panel." },
+      { "role": "ring-float", "why": "Decorative 1px ring on a float; the fill and the shadow separate it." },
+      { "role": "rim", "why": "Decorative 1px inner highlight on a raised surface." }
+    ]
+  }
 }

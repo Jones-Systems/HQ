@@ -26,6 +26,15 @@ export type MotionEasing = keyof typeof MOTION_EASINGS;
  */
 export const MOTION_INVARIANTS = { reducedFade: 90, tooltipDelay: 400 } as const;
 
+/**
+ * Waiting thresholds in milliseconds, keyed so `delay-${kebab(name)}` matches the `delay` group in the token JSON
+ * (`test/kit-tokens.test.ts` proves it). They are not motion, so reduced motion never changes them. The first-tooltip
+ * delay is `MOTION_INVARIANTS.tooltipDelay`.
+ */
+export const HQ_DELAYS = {
+  tooltipSkip: 300, skeleton: 200, busy: 300, busyHold: 600, savedSettle: 2400, longLoad: 10000,
+} as const;
+
 /** Shell override for the OS preference: `<html data-hq-motion="reduce">` turns every movement off. */
 export const REDUCED_MOTION_ATTRIBUTE = 'data-hq-motion';
 const REDUCED_QUERY = '(prefers-reduced-motion: reduce)';

@@ -32,7 +32,7 @@ export interface MenuProps {
 /**
  * Menu button (WAI-ARIA APG pattern) with roving focus: Enter/Space/ArrowDown open on the first item, ArrowUp on
  * the last; Arrow keys wrap, Home/End jump, a printable key jumps to the next matching label; Escape closes and
- * returns focus to the trigger; Tab closes and lets focus move on. The list drops in from the trigger; on close it
+ * returns focus to the trigger; Tab closes and lets focus move on. The list scales in from the trigger and only its exit drops; on close it
  * stays mounted (inert and hidden from assistive technology) until its exit animation ends, and unmounts at once
  * under reduced motion or when nothing animates.
  */

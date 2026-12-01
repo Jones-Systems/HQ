@@ -1557,13 +1557,13 @@
     }
    ],
    "states": [
-    "Tooltip: opens after 400 ms of hover intent (at once on keyboard focus, and at once when another tooltip closed within 500 ms), stays open while the pointer is over the trigger or the tooltip, Escape or a press dismisses it, one open at a time, `aria-describedby` on the trigger only while open, ignores touch hover, `disabled` never opens",
+    "Tooltip: opens after 400 ms of hover intent (at once on keyboard focus, and at once when another tooltip closed within 500 ms), stays open while the pointer is over the trigger or the tooltip, a press dismisses it, and Escape dismisses it only while the trigger has keyboard focus, one open at a time, `aria-describedby` on the trigger only while open, ignores touch hover, `disabled` never opens",
     "Popover: controlled or uncontrolled, render-prop `close`, `role=\"dialog\"` named by `label`, flips and slides to stay on screen (`data-placement` sets its transform origin), outside press closes without taking focus from what was pressed",
     "Sheet: modal side overlay (`side` start or end, mirrored in right-to-left), title, description, body, actions and a built-in Close button unless `hideClose`, `dismissOnScrim`",
-    "all three render through Portal, scale or slide in with the shared tokens, stay mounted (inert, `aria-hidden`) until their exit animation ends, and skip the exit under reduced motion; Popover and Sheet carry `data-hq-overlay=\"open\"` until they unmount, Tooltip carries `data-hq-overlay=\"tooltip\"`"
+    "Tooltip and Popover render through Portal while Sheet renders in place (a fixed layer where it is declared); all three scale or slide in with the shared tokens, stay mounted (inert, `aria-hidden`) until their exit animation ends, and skip the exit under reduced motion; Popover and Sheet carry `data-hq-overlay=\"open\"` until they unmount, Tooltip carries `data-hq-overlay=\"tooltip\"`"
    ],
    "keyboard": [
-    "Popover: focus moves in on open; Escape closes and returns focus to the trigger; Tab off either end closes and returns focus to the trigger; Sheet: Tab is trapped, Escape closes, focus returns to the opener; Tooltip: Escape dismisses without closing a dialog around it"
+    "Popover: focus moves in on open; Escape closes and returns focus to the trigger; Tab off either end closes and returns focus to the trigger; Sheet: Tab is trapped, Escape closes, focus returns to the opener; Tooltip: Escape dismisses it only while its trigger has focus, and does not close a dialog around it"
    ],
    "shared": [
     "Tooltip",
@@ -1618,7 +1618,8 @@
    ],
    "states": [
     "a view registers commands while it is mounted; changing them updates the registry in place, unmounting or changing the scope removes them",
-    "scopes keep their registration order; the last registration of an id wins and keeps the earlier place",
+    "scopes keep the order in which they were first registered, and updating a scope does not move it",
+    "when two scopes register the same id, the scope that was first registered later wins (not the one updated most recently) and the id keeps the place it first held",
     "`run` always calls the registering view's latest closure, does nothing once its registration is gone, and does nothing while `disabledReason` is set (the command is still listed so a palette can show why)",
     "the registry republishes only when what a palette shows changes; a nested provider is a separate registry; outside a provider the hooks do nothing"
    ],

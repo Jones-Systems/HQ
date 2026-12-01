@@ -3,18 +3,21 @@
  * Values live only in that CSS; `test/tokens.test.ts` proves this list equals its declarations.
  */
 
-/** 45 colour roles, each a `light-dark()` pair resolved by the `[data-theme]` / OS colour scheme. */
+/** 69 colour roles, each a `light-dark()` pair resolved by the `[data-theme]` / OS colour scheme. */
 export const HQ_COLOR_ROLES = [
   '--hq-canvas', '--hq-nav', '--hq-surface', '--hq-surface-raised', '--hq-surface-overlay', '--hq-surface-sunken',
-  '--hq-surface-hover', '--hq-surface-pressed', '--hq-surface-selected',
-  '--hq-border', '--hq-border-strong', '--hq-border-control', '--hq-border-control-hover',
-  '--hq-control', '--hq-control-hover', '--hq-control-pressed', '--hq-control-disabled',
-  '--hq-text', '--hq-text-muted', '--hq-text-subtle', '--hq-text-disabled', '--hq-text-selected',
-  '--hq-accent', '--hq-accent-hover', '--hq-accent-pressed', '--hq-accent-edge', '--hq-on-accent', '--hq-accent-text',
-  '--hq-accent-strong', '--hq-accent-soft', '--hq-focus', '--hq-selection',
-  '--hq-success', '--hq-success-soft', '--hq-warning', '--hq-warning-soft',
-  '--hq-danger', '--hq-danger-soft', '--hq-danger-fill', '--hq-on-danger', '--hq-info', '--hq-info-soft',
-  '--hq-skeleton', '--hq-skeleton-sheen', '--hq-scrim',
+  '--hq-field', '--hq-surface-hover', '--hq-surface-pressed', '--hq-surface-selected', '--hq-selected-hover',
+  '--hq-border', '--hq-border-subtle', '--hq-border-strong', '--hq-border-control', '--hq-border-control-hover',
+  '--hq-control', '--hq-control-hover', '--hq-control-pressed', '--hq-control-disabled', '--hq-key', '--hq-key-hover',
+  '--hq-key-pressed', '--hq-key-edge', '--hq-key-edge-hover', '--hq-text', '--hq-text-muted', '--hq-text-subtle',
+  '--hq-text-disabled', '--hq-text-selected', '--hq-accent', '--hq-accent-hover', '--hq-accent-pressed',
+  '--hq-accent-edge', '--hq-on-accent', '--hq-accent-text', '--hq-accent-strong', '--hq-accent-soft',
+  '--hq-accent-on-soft', '--hq-accent-soft-hover', '--hq-focus', '--hq-selection', '--hq-success', '--hq-success-soft',
+  '--hq-success-on-soft', '--hq-success-edge', '--hq-warning', '--hq-warning-soft', '--hq-warning-on-soft',
+  '--hq-warning-edge', '--hq-danger', '--hq-danger-soft', '--hq-danger-on-soft', '--hq-danger-edge', '--hq-danger-fill',
+  '--hq-on-danger', '--hq-info', '--hq-info-soft', '--hq-info-on-soft', '--hq-info-edge', '--hq-skeleton',
+  '--hq-skeleton-sheen', '--hq-scrim', '--hq-tooltip-bg', '--hq-tooltip-fg', '--hq-tooltip-muted', '--hq-shadow-ink',
+  '--hq-rim', '--hq-ring-float',
 ] as const;
 
 /** Theme-invariant artwork tokens: identical in every chrome theme, never `light-dark()`. */
@@ -48,8 +51,10 @@ export const HQ_SPACE_TOKENS = [
 ] as const;
 
 export const HQ_RADIUS_TOKENS = [
-  '--hq-radius-xs', '--hq-radius-sm', '--hq-radius-md', '--hq-radius-lg', '--hq-radius-sheet', '--hq-radius-pill', '--hq-radius-control',
-  '--hq-radius-none', '--hq-radius-field', '--hq-radius-tooltip', '--hq-radius-popover', '--hq-radius-card',
+  '--hq-radius-hairline', '--hq-radius-xs', '--hq-radius-sm', '--hq-radius-md', '--hq-radius-lg', '--hq-radius-sheet',
+  '--hq-radius-dialog', '--hq-radius-pill', '--hq-radius-control', '--hq-radius-none', '--hq-radius-field',
+  '--hq-radius-item', '--hq-radius-chip', '--hq-radius-thumb', '--hq-radius-tooltip', '--hq-radius-popover', '--hq-radius-card',
+  '--hq-radius-panel',
 ] as const;
 
 export const HQ_SIZE_TOKENS = [
@@ -60,6 +65,25 @@ export const HQ_SIZE_TOKENS = [
   '--hq-size-icon-sm', '--hq-size-icon-md', '--hq-size-icon-lg', '--hq-size-hit-min',
   '--hq-size-focus-width', '--hq-size-focus-offset', '--hq-size-content-max',
   '--hq-size-window-min-width', '--hq-size-window-min-height',
+  '--hq-size-row', '--hq-size-row-menu', '--hq-size-calendar-hour', '--hq-size-check', '--hq-size-switch-width',
+  '--hq-size-switch-height', '--hq-size-switch-thumb', '--hq-size-dot', '--hq-size-chip', '--hq-size-tooltip-max',
+  '--hq-size-sheet', '--hq-size-dialog', '--hq-size-dialog-wide', '--hq-size-toast',
+  '--hq-size-focus-offset-field', '--hq-size-focus-offset-inset',
+] as const;
+
+/** Spacing and border widths that are not part of the space scale. `compact` density rewrites some of them. */
+export const HQ_LAYOUT_TOKENS = [
+  '--hq-pad-control-x', '--hq-pad-card', '--hq-pad-panel', '--hq-gap-section', '--hq-gutter-page',
+  '--hq-border-width', '--hq-border-width-strong',
+] as const;
+
+/**
+ * Waiting thresholds. They are never reduced, because waiting is not motion. The first-tooltip delay,
+ * `--hq-delay-tooltip`, is an invariant motion token (see `HQ_INVARIANT_MOTION_TOKENS`).
+ */
+export const HQ_DELAY_TOKENS = [
+  '--hq-delay-tooltip-skip', '--hq-delay-skeleton', '--hq-delay-busy', '--hq-delay-busy-hold', '--hq-delay-saved-settle',
+  '--hq-delay-long-load',
 ] as const;
 
 /**
@@ -94,11 +118,41 @@ export const HQ_COMPONENT_TOKENS = [
   '--hq-switch-track-off', '--hq-switch-track-on', '--hq-switch-thumb', '--hq-switch-thumb-on',
   '--hq-segmented-track', '--hq-segmented-fg', '--hq-segmented-fg-hover', '--hq-segmented-thumb', '--hq-segmented-thumb-fg',
   '--hq-chip-bg', '--hq-chip-bg-hover', '--hq-chip-fg', '--hq-chip-edge',
-  '--hq-tooltip-bg', '--hq-tooltip-fg', '--hq-kbd-bg', '--hq-kbd-fg', '--hq-kbd-edge', '--hq-popover-bg',
+  '--hq-kbd-bg', '--hq-kbd-fg', '--hq-kbd-edge', '--hq-popover-bg',
   '--hq-card-bg', '--hq-card-edge', '--hq-card-edge-selected', '--hq-toast-bg',
+  '--hq-divider', '--hq-float-bg', '--hq-float-ring', '--hq-card-bg-selected', '--hq-check-bg',
+  '--hq-danger-ghost-fg', '--hq-danger-ghost-bg-hover',
 ] as const;
 
-/** Shadows switch through explicit scheme blocks because `light-dark()` accepts only colours. */
+/**
+ * Tokens that `<html data-hq-density="compact">` (or any subtree carrying it) rewrites. The shell owns the attribute
+ * and its setting; the kit only honours it. Type does not change, and every interactive size stays at least
+ * `--hq-size-hit-min`.
+ */
+export const HQ_COMPACT_DENSITY_TOKENS = [
+  '--hq-size-control-sm', '--hq-size-control-md', '--hq-size-control-lg', '--hq-size-row', '--hq-size-row-menu',
+  '--hq-pad-card', '--hq-pad-panel', '--hq-gap-section',
+] as const;
+
+/**
+ * Component roles re-pointed at stronger colour roles under `prefers-contrast: more` or
+ * `<html data-hq-contrast="more">`. Roles cannot be overridden by a stylesheet because a palette writes them inline.
+ */
+export const HQ_MORE_CONTRAST_TOKENS = [
+  '--hq-button-secondary-edge', '--hq-button-secondary-edge-hover', '--hq-chip-edge', '--hq-float-ring', '--hq-divider', '--hq-card-edge',
+] as const;
+
+/**
+ * Elevation, e0 to e4: flat, cards and keys, menus and popovers, dialogs and sheets, drag. Each value is a shadow list
+ * with `light-dark()` inside its colours, declared in `:root` and again in `[data-hq-token-scope]` so a palette
+ * preview casts its own shadow ink, rim and float ring.
+ */
+export const HQ_ELEVATION_TOKENS = ['--hq-elev-0', '--hq-elev-1', '--hq-elev-2', '--hq-elev-3', '--hq-elev-4'] as const;
+
+/**
+ * The older shadow names are aliases of `--hq-elev-1`, `--hq-elev-2` and `--hq-elev-4`. They are still emitted in the
+ * three scheme blocks, so existing callers resolve unchanged.
+ */
 export const HQ_SHADOW_TOKENS = ['--hq-shadow-raised', '--hq-shadow-overlay', '--hq-shadow-drag'] as const;
 
 /** Set by a preserved-content owner through CSSOM to the content's recorded scheme; see `PreservedContent`. */
@@ -106,7 +160,7 @@ export const HQ_CONTENT_SCHEME_PROPERTY = '--hq-content-scheme';
 
 export const HQ_TOKEN_NAMES = [
   ...HQ_COLOR_ROLES, ...HQ_ARTWORK_TOKENS, ...HQ_INVARIANT_MOTION_TOKENS, ...HQ_TYPE_TOKENS, ...HQ_SPACE_TOKENS, ...HQ_RADIUS_TOKENS,
-  ...HQ_SIZE_TOKENS, ...HQ_MOTION_TOKENS, ...HQ_LAYER_TOKENS, ...HQ_COMPONENT_TOKENS, ...HQ_SHADOW_TOKENS,
+  ...HQ_SIZE_TOKENS, ...HQ_LAYOUT_TOKENS, ...HQ_DELAY_TOKENS, ...HQ_MOTION_TOKENS, ...HQ_LAYER_TOKENS, ...HQ_COMPONENT_TOKENS, ...HQ_ELEVATION_TOKENS, ...HQ_SHADOW_TOKENS,
 ] as const;
 
 export type HqColorRole = (typeof HQ_COLOR_ROLES)[number];

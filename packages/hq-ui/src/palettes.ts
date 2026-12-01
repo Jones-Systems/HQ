@@ -4,7 +4,7 @@
  * opaque `#RRGGBB` values. `paletteTokens` maps those roles, plus deterministic derived tints, onto the
  * `--hq-*` colour roles so they can be applied through CSSOM. Artwork invariants are never touched.
  */
-import { contrastRatio, parseColor } from './contrast';
+import { composite, contrastRatio, parseColor, type Rgba } from './contrast';
 import type { HqColorRole } from './tokens';
 
 export const PALETTE_IDS = ['slate', 'graphite', 'harbor', 'sage'] as const;
@@ -164,34 +164,63 @@ function alpha(hex: string, a: number): string {
   return `rgba(${r}, ${g}, ${b}, ${a})`;
 }
 
+/** sRGB interpolation from `from` toward `to` by `amount` (0–1), rounded to canonical `#RRGGBB`. */
+function mix(from: string, to: string, amount: number): string {
+  const a = parseColor(from);
+  const b = parseColor(to);
+  const channel = (i: 0 | 1 | 2) => Math.round(a[i] + (b[i] - a[i]) * amount).toString(16).padStart(2, '0');
+  return `#${channel(0)}${channel(1)}${channel(2)}`.toUpperCase();
+}
+
+/** Share of white mixed into a status or accent colour to make the text that sits on its own tint (`*-on-soft`). */
+const ON_SOFT_WHITE = 0.42;
+
 /**
  * Every `--hq-*` colour role a palette sets in dark mode. Values are canonical hex or `rgba()` built here from
- * canonical hex, never user text. Derived roles: hover/pressed overlays and skeletons from text, soft tints and
- * text selection from their base colour, and the fixed scrim and danger label.
+ * canonical hex, never user text. Derived roles: hover/pressed overlays and skeletons from text, soft tints, status
+ * edges and text selection from their base colour, the text that sits on a soft tint (`*-on-soft`, the base colour
+ * mixed 42% toward white), the secondary-button key roles from the control colours, a tooltip that lifts the card
+ * colour 10% toward the text, the shadow ink (the canvas pulled 74% toward black) with its rim and float ring, the
+ * scrim (shadow ink at 62%) and the fixed danger label. Menus and popovers keep the card fill (`surface-overlay`
+ * equals `raised`): lifting it fails 4.5:1 in every preset, so a float separates by ring, rim and shadow.
  */
 export function paletteTokens(colors: PaletteColors): Readonly<Partial<Record<HqColorRole, string>>> {
+  const shadowInk = mix(colors.canvas, '#000000', 0.74);
   return {
     '--hq-canvas': colors.canvas, '--hq-nav': colors.nav, '--hq-surface': colors.surface,
     '--hq-surface-raised': colors.raised, '--hq-surface-overlay': colors.raised, '--hq-surface-sunken': colors.sunken,
     '--hq-surface-hover': alpha(colors.text, 0.07), '--hq-surface-pressed': alpha(colors.text, 0.12),
-    '--hq-surface-selected': colors.selected,
-    '--hq-border': colors.border, '--hq-border-strong': colors.border, '--hq-border-control': colors.controlBorder,
+    '--hq-surface-selected': colors.selected, '--hq-selected-hover': mix(colors.selected, colors.text, 0.07),
+    '--hq-field': colors.sunken,
+    '--hq-border': colors.border, '--hq-border-subtle': mix(colors.border, colors.raised, 0.45),
+    '--hq-border-strong': mix(colors.border, colors.text, 0.14), '--hq-border-control': colors.controlBorder,
     '--hq-border-control-hover': colors.controlBorderHover,
     '--hq-control': colors.control, '--hq-control-hover': colors.controlHover, '--hq-control-pressed': colors.controlPressed,
     '--hq-control-disabled': colors.disabledFill,
+    '--hq-key': colors.control, '--hq-key-hover': colors.controlHover, '--hq-key-pressed': colors.controlPressed,
+    '--hq-key-edge': alpha(colors.controlBorder, 0.65), '--hq-key-edge-hover': colors.controlBorder,
     '--hq-text': colors.text, '--hq-text-muted': colors.muted, '--hq-text-subtle': colors.subtle,
     '--hq-text-disabled': colors.disabled, '--hq-text-selected': colors.selectedText,
     '--hq-accent': colors.accent, '--hq-accent-hover': colors.accentHover, '--hq-accent-pressed': colors.accentPressed,
     '--hq-accent-edge': alpha(colors.accent, 0), '--hq-on-accent': colors.onAccent, '--hq-accent-text': colors.accentText,
-    '--hq-accent-strong': colors.accent, '--hq-accent-soft': alpha(colors.accent, 0.14), '--hq-focus': colors.focus,
+    '--hq-accent-strong': colors.accent, '--hq-accent-soft': alpha(colors.accent, 0.14),
+    '--hq-accent-soft-hover': alpha(colors.accent, 0.18),
+    '--hq-accent-on-soft': mix(colors.accentText, '#FFFFFF', ON_SOFT_WHITE), '--hq-focus': colors.focus,
     '--hq-selection': alpha(colors.accent, 0.3),
     '--hq-success': colors.success, '--hq-success-soft': alpha(colors.success, 0.14),
+    '--hq-success-on-soft': mix(colors.success, '#FFFFFF', ON_SOFT_WHITE), '--hq-success-edge': alpha(colors.success, 0.34),
     '--hq-warning': colors.warning, '--hq-warning-soft': alpha(colors.warning, 0.14),
+    '--hq-warning-on-soft': mix(colors.warning, '#FFFFFF', ON_SOFT_WHITE), '--hq-warning-edge': alpha(colors.warning, 0.38),
     '--hq-danger': colors.danger, '--hq-danger-soft': alpha(colors.danger, 0.14),
+    '--hq-danger-on-soft': mix(colors.danger, '#FFFFFF', ON_SOFT_WHITE), '--hq-danger-edge': alpha(colors.danger, 0.36),
     '--hq-danger-fill': colors.dangerFill, '--hq-on-danger': '#FFFFFF',
     '--hq-info': colors.info, '--hq-info-soft': alpha(colors.info, 0.14),
+    '--hq-info-on-soft': mix(colors.info, '#FFFFFF', ON_SOFT_WHITE), '--hq-info-edge': alpha(colors.info, 0.34),
     '--hq-skeleton': alpha(colors.text, 0.07), '--hq-skeleton-sheen': alpha(colors.text, 0.12),
-    '--hq-scrim': 'rgba(0, 0, 0, 0.5)',
+    '--hq-scrim': alpha(shadowInk, 0.62),
+    '--hq-tooltip-bg': mix(colors.raised, colors.text, 0.1), '--hq-tooltip-fg': colors.text,
+    '--hq-tooltip-muted': mix(colors.muted, colors.text, 0.5),
+    '--hq-shadow-ink': shadowInk, '--hq-rim': alpha(colors.text, 0.07), '--hq-ring-float': alpha(colors.text, 0.18),
   };
 }
 
@@ -240,4 +269,53 @@ export function weakestContrast(colors: PaletteColors, role: PaletteRole): Palet
   const rows = paletteContrast(colors).filter((row) => row.fg === role || row.on === role);
   if (rows.length === 0) return null;
   return rows.reduce((worst, row) => (row.ratio / row.min < worst.ratio / worst.min ? row : worst));
+}
+
+/**
+ * Pairs between roles that `paletteTokens` derives, named without the `--hq-` prefix. `role@base` composites a
+ * translucent role over an opaque base, as in the token JSON's `contrast` list. They are measured on
+ * `paletteTokens()` output, so a derived role cannot drift out of contrast without a test noticing.
+ */
+export interface PaletteDerivedContrastPair {
+  readonly fg: string;
+  readonly on: readonly string[];
+  readonly min: 4.5 | 3;
+}
+
+export const PALETTE_DERIVED_CONTRAST_PAIRS: readonly PaletteDerivedContrastPair[] = [
+  { fg: 'success-on-soft', on: ['success-soft@surface-raised'], min: 4.5 },
+  { fg: 'warning-on-soft', on: ['warning-soft@surface-raised'], min: 4.5 },
+  { fg: 'danger-on-soft', on: ['danger-soft@surface-raised'], min: 4.5 },
+  { fg: 'info-on-soft', on: ['info-soft@surface-raised'], min: 4.5 },
+  { fg: 'accent-on-soft', on: ['accent-soft@surface-raised', 'accent-soft-hover@surface-raised'], min: 4.5 },
+  { fg: 'tooltip-fg', on: ['tooltip-bg'], min: 4.5 },
+  { fg: 'tooltip-muted', on: ['tooltip-bg'], min: 4.5 },
+  { fg: 'text-selected', on: ['selected-hover'], min: 4.5 },
+  { fg: 'text-subtle', on: ['field'], min: 4.5 },
+  { fg: 'border-control', on: ['field'], min: 3 },
+];
+
+export interface PaletteDerivedContrastResult {
+  readonly fg: string;
+  readonly on: string;
+  readonly ratio: number;
+  readonly min: number;
+  readonly pass: boolean;
+}
+
+/** Contrast of every derived pair for one palette, measured on the colours `paletteTokens` emits. */
+export function paletteDerivedContrast(colors: PaletteColors): PaletteDerivedContrastResult[] {
+  const tokens = paletteTokens(colors) as Readonly<Record<string, string>>;
+  const resolve = (expr: string): Rgba => {
+    const [top, base] = expr.split('@') as [string, string | undefined];
+    const value = tokens[`--hq-${top}`];
+    if (value === undefined) throw new Error(`unknown palette colour role ${top}`);
+    const colour = parseColor(value);
+    return base === undefined ? colour : composite(colour, resolve(base));
+  };
+  return PALETTE_DERIVED_CONTRAST_PAIRS.flatMap(({ fg, on, min }) => on.map((bg) => {
+    const background = resolve(bg);
+    const ratio = contrastRatio(composite(resolve(fg), background), background);
+    return { fg, on: bg, ratio, min, pass: ratio + 1e-9 >= min };
+  }));
 }
