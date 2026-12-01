@@ -29,7 +29,7 @@ describe('additive scale tokens', () => {
     const lines = new Set(Object.values(tokens.type).map((role) => role.line));
     const fontSizes = Object.entries(tokens.font).filter(([name]) => name.startsWith('size-')).map(([, token]) => token.value);
     const leadings = Object.entries(tokens.font).filter(([name]) => name.startsWith('leading-')).map(([, token]) => token.value);
-    expect(fontSizes).toEqual(['10.5px', '11px', '12px', '13px', '14px', '17px', '24px']);
+    expect(fontSizes).toEqual(['11px', '12px', '13px', '14px', '17px', '24px']);
     expect(leadings).toEqual(['12px', '14px', '16px', '20px', '24px', '30px']);
     for (const size of fontSizes) expect(sizes.has(size), size).toBe(true);
     for (const line of leadings) expect(lines.has(line), line).toBe(true);
@@ -73,7 +73,8 @@ describe('additive scale tokens', () => {
       '--hq-radius-hairline', '--hq-radius-dialog', '--hq-radius-item', '--hq-radius-chip', '--hq-radius-thumb', '--hq-radius-panel']));
     expect(HQ_LAYOUT_TOKENS).toHaveLength(Object.keys(tokens.layout).length);
     expect(HQ_DELAY_TOKENS).toHaveLength(Object.keys(tokens.delay).length);
-    expect(HQ_TYPE_TOKENS).toEqual(expect.arrayContaining(['--hq-font-size-2xs', '--hq-font-size-2xl', '--hq-font-leading-2xs', '--hq-font-leading-xl']));
+    expect(HQ_TYPE_TOKENS).toEqual(expect.arrayContaining(['--hq-font-size-xs', '--hq-font-size-2xl', '--hq-font-leading-2xs', '--hq-font-leading-xl',
+      '--hq-type-body-strong', '--hq-type-mono', '--hq-font-numeric']));
     expect(HQ_MOTION_TOKENS).toEqual(expect.arrayContaining(['--hq-ease-spring-soft', '--hq-ease-spring-snappy', '--hq-motion-scale-lift']));
     expect(HQ_COMPONENT_TOKENS.length).toBeGreaterThanOrEqual(Object.keys(tokens.component).length);
     for (const name of Object.keys(tokens.component)) expect(HQ_COMPONENT_TOKENS as readonly string[], name).toContain(`--hq-${name}`);

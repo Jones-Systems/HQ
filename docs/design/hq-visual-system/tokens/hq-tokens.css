@@ -92,7 +92,7 @@
   --hq-font-weight-regular: 400;
   --hq-font-weight-medium: 500;
   --hq-font-weight-semibold: 600;
-  --hq-font-size-2xs: 10.5px;
+  --hq-font-numeric: tabular-nums lining-nums;
   --hq-font-size-xs: 11px;
   --hq-font-size-sm: 12px;
   --hq-font-size-md: 13px;
@@ -113,16 +113,20 @@
   --hq-type-heading-tracking: -0.005em;
   --hq-type-body: 400 13px/20px var(--hq-font-family-sans);
   --hq-type-body-tracking: 0;
+  --hq-type-body-strong: 600 13px/20px var(--hq-font-family-sans);
+  --hq-type-body-strong-tracking: 0;
   --hq-type-small: 400 12px/16px var(--hq-font-family-sans);
   --hq-type-small-tracking: 0;
   --hq-type-label: 500 12px/16px var(--hq-font-family-sans);
   --hq-type-label-tracking: 0;
-  --hq-type-rail: 500 10.5px/12px var(--hq-font-family-sans);
+  --hq-type-rail: 500 11px/12px var(--hq-font-family-sans);
   --hq-type-rail-tracking: 0.01em;
-  --hq-type-eyebrow: 500 10.5px/14px var(--hq-font-family-sans);
-  --hq-type-eyebrow-tracking: 0.08em;
+  --hq-type-eyebrow: 600 11px/14px var(--hq-font-family-sans);
+  --hq-type-eyebrow-tracking: 0.07em;
   --hq-type-meta: 400 11px/16px var(--hq-font-family-sans);
   --hq-type-meta-tracking: 0;
+  --hq-type-mono: 400 11px/16px var(--hq-font-family-mono);
+  --hq-type-mono-tracking: 0;
 
   /* Space, radius, size */
   --hq-space-none: 0px;
