@@ -1833,7 +1833,7 @@
     }
    ],
    "states": [
-    "presets Slate, Warm Graphite (initial), Harbor, Sage with swatches; `Edited` label; light notice when the resolved theme is light",
+    "presets Slate, Warm Graphite (initial), Harbor, Sage with swatches; `Edited` label; a note says whether HQ is light or dark right now (both sentences share one cell, so the page keeps its height when the theme changes)",
     "Customize colors disclosure closed by default; opens when the preset has edits",
     "invalid hex: field marked invalid and the colour still in use named",
     "reset palette: inline confirmation",
@@ -1904,8 +1904,8 @@
    ],
    "states": [
     "loading; never checked; checking; available; downloading; verifying; ready (Install on next launch); scheduled (Cancel scheduled installation); stale consent; error / recovery hold; unconfirmed result; unsupported installation; missing bridge",
-    "unavailable actions are `aria-disabled` with a reason",
-    "every action ends in a toast; only a failed check offers Retry"
+    "unavailable actions and the two preference checkboxes are `aria-disabled` with a reason",
+    "a success ends in a toast; a failure is one inline notice (no toast beside it), and only a failed check offers Retry"
    ],
    "keyboard": [
     "unavailable buttons stay focusable and ignore activation"

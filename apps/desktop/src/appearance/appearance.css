@@ -1,6 +1,9 @@
 /* Settings › Appearance › Dark palette. Colours come only from --hq-* roles; the preview sets its own roles inline
    from validated palette values (data-hq-token-scope). Selection uses the shared filled treatment, never a stripe. */
-.settings-page .palette-note { margin-top: 0; }
+.settings-page .palette-note { margin-top: 0; display: grid; }
+/* Light and dark sentences share one grid cell: the taller one sets the height, the inactive one is invisible and out of the accessibility tree. */
+.palette-note-line { grid-area: 1 / 1; }
+.palette-note-line[aria-hidden="true"] { visibility: hidden; }
 .palette-body { display: grid; gap: 16px; padding: 0 18px 18px; min-width: 0; }
 .settings-group > .palette-body { border-top: 0; }
 .palette-settings .settings-disclosure { padding: 0 18px 18px; }

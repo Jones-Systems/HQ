@@ -1,6 +1,6 @@
 import {
   forwardRef, useEffect, useId, useLayoutEffect, useRef, useState,
-  type HTMLAttributes, type ReactNode, type Ref,
+  type HTMLAttributes, type InputHTMLAttributes, type ReactNode, type Ref,
 } from 'react';
 import { Button, FieldError, InlineNotice, Presence, StatusChip, StatusIndicator, fieldErrorProps, type ButtonProps } from '@hq/ui';
 import type { Failure } from './actions';
@@ -174,6 +174,31 @@ export const ActionButton = forwardRef<HTMLButtonElement, ActionButtonProps>(fun
     {reason && <span id={reasonId} role="tooltip" className="settings-reason">{reason}</span>}
   </span>;
 });
+
+export interface ReasonCheckboxProps extends Omit<InputHTMLAttributes<HTMLInputElement>, 'type' | 'checked' | 'disabled' | 'onChange'> {
+  readonly checked: boolean;
+  /** Why the setting cannot change right now. Present means unavailable: the box stays focusable and says why. */
+  readonly reason?: string | null;
+  readonly onCheckedChange: (checked: boolean) => void;
+}
+
+/**
+ * A checkbox that is never natively `disabled`: a disabled box cannot take focus and says nothing about why it is
+ * locked, which reads as a setting that is on and stuck. While unavailable it keeps focus, is `aria-disabled`, ignores
+ * the click and states its reason on hover and keyboard focus (`aria-describedby`), like `ActionButton`.
+ */
+export function ReasonCheckbox({ checked, reason, onCheckedChange, onClick, 'aria-describedby': describedBy, className, ...rest }: ReasonCheckboxProps) {
+  const reasonId = useId();
+  const unavailable = Boolean(reason);
+  const described = [describedBy, unavailable ? reasonId : null].filter(Boolean).join(' ');
+  return <span className="settings-guarded">
+    <input {...rest} type="checkbox" checked={checked} className={cx(className, unavailable && 'is-unavailable')}
+      aria-disabled={unavailable || undefined} {...(described ? { 'aria-describedby': described } : {})}
+      onClick={event => { if (unavailable) { event.preventDefault(); return; } onClick?.(event); }}
+      onChange={event => { if (!unavailable) onCheckedChange(event.target.checked); }} />
+    {reason && <span id={reasonId} role="tooltip" className="settings-reason">{reason}</span>}
+  </span>;
+}
 
 /** The shared recheck/reindex glyph: it spins while `busy` and slows under reduced motion. */
 export function RotateLabel({ busy, label, busyLabel }: { busy: boolean; label: string; busyLabel: string }) {
