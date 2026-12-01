@@ -3,7 +3,7 @@
  * Values live only in that CSS; `test/tokens.test.ts` proves this list equals its declarations.
  */
 
-/** 69 colour roles, each a `light-dark()` pair resolved by the `[data-theme]` / OS colour scheme. */
+/** 89 colour roles, each a `light-dark()` pair resolved by the `[data-theme]` / OS colour scheme. */
 export const HQ_COLOR_ROLES = [
   '--hq-canvas', '--hq-nav', '--hq-surface', '--hq-surface-raised', '--hq-surface-overlay', '--hq-surface-sunken',
   '--hq-field', '--hq-surface-hover', '--hq-surface-pressed', '--hq-surface-selected', '--hq-selected-hover',
@@ -17,8 +17,19 @@ export const HQ_COLOR_ROLES = [
   '--hq-warning-edge', '--hq-danger', '--hq-danger-soft', '--hq-danger-on-soft', '--hq-danger-edge', '--hq-danger-fill',
   '--hq-on-danger', '--hq-info', '--hq-info-soft', '--hq-info-on-soft', '--hq-info-edge', '--hq-skeleton',
   '--hq-skeleton-sheen', '--hq-scrim', '--hq-tooltip-bg', '--hq-tooltip-fg', '--hq-tooltip-muted', '--hq-shadow-ink',
-  '--hq-rim', '--hq-ring-float',
+  '--hq-rim', '--hq-ring-float', '--hq-hue-coral', '--hq-hue-coral-soft', '--hq-hue-amber', '--hq-hue-amber-soft',
+  '--hq-hue-lime', '--hq-hue-lime-soft', '--hq-hue-green', '--hq-hue-green-soft', '--hq-hue-teal', '--hq-hue-teal-soft',
+  '--hq-hue-cyan', '--hq-hue-cyan-soft', '--hq-hue-blue', '--hq-hue-blue-soft', '--hq-hue-violet',
+  '--hq-hue-violet-soft', '--hq-hue-pink', '--hq-hue-pink-soft', '--hq-hue-grey', '--hq-hue-grey-soft',
 ] as const;
+
+/**
+ * Category hues. A hue colours a graphic only (an 8px dot, an icon, a hairline, a calendar block edge, a chart mark),
+ * and the label beside it keeps the text colour; a hue never carries meaning alone. Each has a `hue-{name}` colour and a
+ * `hue-{name}-soft` tint. Modules map their own categories onto these ten.
+ */
+export const HQ_HUES = ['coral', 'amber', 'lime', 'green', 'teal', 'cyan', 'blue', 'violet', 'pink', 'grey'] as const;
+export type HqHue = (typeof HQ_HUES)[number];
 
 /** Theme-invariant artwork tokens: identical in every chrome theme, never `light-dark()`. */
 export const HQ_ARTWORK_TOKENS = [
@@ -34,15 +45,17 @@ export const HQ_INVARIANT_MOTION_TOKENS = ['--hq-duration-reduced-fade', '--hq-d
 export const HQ_TYPE_TOKENS = [
   '--hq-font-family-sans', '--hq-font-family-mono',
   '--hq-font-weight-regular', '--hq-font-weight-medium', '--hq-font-weight-semibold',
-  '--hq-type-display', '--hq-type-display-tracking', '--hq-type-title', '--hq-type-title-tracking',
+  '--hq-type-display', '--hq-type-display-tracking', '--hq-type-title-lg', '--hq-type-title-lg-tracking',
+  '--hq-type-title', '--hq-type-title-tracking',
   '--hq-type-heading', '--hq-type-heading-tracking', '--hq-type-body', '--hq-type-body-tracking',
+  '--hq-type-body-strong', '--hq-type-body-strong-tracking',
   '--hq-type-small', '--hq-type-small-tracking', '--hq-type-label', '--hq-type-label-tracking',
   '--hq-type-rail', '--hq-type-rail-tracking', '--hq-type-eyebrow', '--hq-type-eyebrow-tracking',
-  '--hq-type-meta', '--hq-type-meta-tracking',
-  '--hq-font-size-2xs', '--hq-font-size-xs', '--hq-font-size-sm', '--hq-font-size-md', '--hq-font-size-lg',
-  '--hq-font-size-xl', '--hq-font-size-2xl',
+  '--hq-type-meta', '--hq-type-meta-tracking', '--hq-type-mono', '--hq-type-mono-tracking', '--hq-font-numeric',
+  '--hq-font-size-xs', '--hq-font-size-sm', '--hq-font-size-md', '--hq-font-size-lg',
+  '--hq-font-size-xl', '--hq-font-size-2xl', '--hq-font-size-3xl',
   '--hq-font-leading-2xs', '--hq-font-leading-xs', '--hq-font-leading-sm', '--hq-font-leading-md',
-  '--hq-font-leading-lg', '--hq-font-leading-xl',
+  '--hq-font-leading-lg', '--hq-font-leading-xl', '--hq-font-leading-2xl',
 ] as const;
 
 export const HQ_SPACE_TOKENS = [
@@ -88,13 +101,17 @@ export const HQ_DELAY_TOKENS = [
 
 /**
  * Durations collapse to 0ms, distances to 0px and scales to 1 under `prefers-reduced-motion: reduce` or
- * `<html data-hq-motion="reduce">`. See `motion/` for the primitives that consume them.
+ * `<html data-hq-motion="reduce">`. The one exception is `--hq-duration-fade-floor`, 0ms normally and 90ms under
+ * reduced motion, which a fade opts into with `max(var(--hq-duration-X), var(--hq-duration-fade-floor))`; opacity only.
+ * See `motion/` for the primitives that consume them.
  */
 export const HQ_MOTION_TOKENS = [
   '--hq-duration-instant', '--hq-duration-fast', '--hq-duration-base', '--hq-duration-slow', '--hq-duration-slower',
+  '--hq-duration-spring-snappy', '--hq-duration-spring-gentle', '--hq-duration-fade-floor',
   '--hq-ease-standard', '--hq-ease-exit', '--hq-ease-enter', '--hq-ease-spring', '--hq-ease-spring-soft', '--hq-ease-spring-snappy',
-  '--hq-motion-distance-sm', '--hq-motion-distance-md', '--hq-motion-distance-lg',
-  '--hq-motion-scale-press', '--hq-motion-scale-enter', '--hq-motion-scale-lift', '--hq-motion-stagger',
+  '--hq-ease-spring-gentle', '--hq-ease-emphasized',
+  '--hq-motion-distance-xs', '--hq-motion-distance-sm', '--hq-motion-distance-md', '--hq-motion-distance-lg',
+  '--hq-motion-scale-press', '--hq-motion-scale-popover', '--hq-motion-scale-enter', '--hq-motion-scale-lift', '--hq-motion-stagger',
 ] as const;
 
 export const HQ_LAYER_TOKENS = [
@@ -116,7 +133,7 @@ export const HQ_COMPONENT_TOKENS = [
   '--hq-input-fg', '--hq-input-placeholder', '--hq-input-bg-disabled', '--hq-input-fg-disabled', '--hq-input-edge-disabled',
   '--hq-check-bg-on', '--hq-check-fg-on', '--hq-check-edge', '--hq-check-edge-hover',
   '--hq-switch-track-off', '--hq-switch-track-on', '--hq-switch-thumb', '--hq-switch-thumb-on',
-  '--hq-segmented-track', '--hq-segmented-fg', '--hq-segmented-fg-hover', '--hq-segmented-thumb', '--hq-segmented-thumb-fg',
+  '--hq-segmented-track', '--hq-segmented-fg', '--hq-segmented-fg-hover', '--hq-segmented-thumb', '--hq-segmented-thumb-fg', '--hq-segmented-thumb-hover', '--hq-segmented-bg-hover',
   '--hq-chip-bg', '--hq-chip-bg-hover', '--hq-chip-fg', '--hq-chip-edge',
   '--hq-kbd-bg', '--hq-kbd-fg', '--hq-kbd-edge', '--hq-popover-bg',
   '--hq-card-bg', '--hq-card-edge', '--hq-card-edge-selected', '--hq-toast-bg',

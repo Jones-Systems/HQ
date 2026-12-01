@@ -463,6 +463,23 @@ describe('Chip', () => {
     expect(screen.queryByRole('button')).toBeNull();
   });
 
+  it('a hue chip adds a decorative dot and leaves the label as the only name', () => {
+    const { container } = render(<><Chip hue="violet">Design</Chip><Chip hue="teal" tinted variant="removable" onRemove={() => {}}>Ops</Chip></>);
+    const chips = [...container.querySelectorAll('.hq-chip')] as HTMLElement[];
+    expect(chips.map((chip) => chip.getAttribute('data-hue'))).toEqual(['violet', 'teal']);
+    expect(chips[0]!.hasAttribute('data-hue-tint')).toBe(false);
+    expect(chips[1]!.hasAttribute('data-hue-tint')).toBe(true);
+    for (const chip of chips) expect(chip.querySelector('.hq-chip-dot')?.getAttribute('aria-hidden')).toBe('true');
+    expect(chips[0]!.textContent).toBe('Design');
+    expect(screen.getByRole('button', { name: 'Remove Ops' })).toBeTruthy();
+  });
+
+  it('a chip without a hue has no dot and no hue attribute', () => {
+    const { container } = render(<Chip>Plain</Chip>);
+    expect(container.querySelector('.hq-chip-dot')).toBeNull();
+    expect(container.querySelector('.hq-chip')?.hasAttribute('data-hue')).toBe(false);
+  });
+
   it('filter chips are toggle buttons reporting aria-pressed', async () => {
     const user = userEvent.setup();
     const onSelectedChange = vi.fn();

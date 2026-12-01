@@ -29,8 +29,8 @@ describe('additive scale tokens', () => {
     const lines = new Set(Object.values(tokens.type).map((role) => role.line));
     const fontSizes = Object.entries(tokens.font).filter(([name]) => name.startsWith('size-')).map(([, token]) => token.value);
     const leadings = Object.entries(tokens.font).filter(([name]) => name.startsWith('leading-')).map(([, token]) => token.value);
-    expect(fontSizes).toEqual(['10.5px', '11px', '12px', '13px', '14px', '17px', '24px']);
-    expect(leadings).toEqual(['12px', '14px', '16px', '20px', '24px', '30px']);
+    expect(fontSizes).toEqual(['11px', '12px', '13px', '14px', '17px', '20px', '24px']);
+    expect(leadings).toEqual(['12px', '14px', '16px', '20px', '24px', '28px', '30px']);
     for (const size of fontSizes) expect(sizes.has(size), size).toBe(true);
     for (const line of leadings) expect(lines.has(line), line).toBe(true);
     expect(sizes.size).toBe(fontSizes.length);
@@ -73,7 +73,8 @@ describe('additive scale tokens', () => {
       '--hq-radius-hairline', '--hq-radius-dialog', '--hq-radius-item', '--hq-radius-chip', '--hq-radius-thumb', '--hq-radius-panel']));
     expect(HQ_LAYOUT_TOKENS).toHaveLength(Object.keys(tokens.layout).length);
     expect(HQ_DELAY_TOKENS).toHaveLength(Object.keys(tokens.delay).length);
-    expect(HQ_TYPE_TOKENS).toEqual(expect.arrayContaining(['--hq-font-size-2xs', '--hq-font-size-2xl', '--hq-font-leading-2xs', '--hq-font-leading-xl']));
+    expect(HQ_TYPE_TOKENS).toEqual(expect.arrayContaining(['--hq-font-size-xs', '--hq-font-size-2xl', '--hq-font-leading-2xs', '--hq-font-leading-xl',
+      '--hq-type-body-strong', '--hq-type-mono', '--hq-font-numeric', '--hq-type-title-lg', '--hq-font-size-3xl', '--hq-font-leading-2xl']));
     expect(HQ_MOTION_TOKENS).toEqual(expect.arrayContaining(['--hq-ease-spring-soft', '--hq-ease-spring-snappy', '--hq-motion-scale-lift']));
     expect(HQ_COMPONENT_TOKENS.length).toBeGreaterThanOrEqual(Object.keys(tokens.component).length);
     for (const name of Object.keys(tokens.component)) expect(HQ_COMPONENT_TOKENS as readonly string[], name).toContain(`--hq-${name}`);
@@ -134,8 +135,11 @@ interface Pair { readonly fg: string; readonly on: string; readonly min: number;
 const PAIRS: readonly Pair[] = [
   { fg: 'input-fg', on: 'input-bg', min: 4.5, why: 'typed text on the field' },
   { fg: 'input-placeholder', on: 'input-bg', min: 4.5, why: 'placeholder on the field' },
-  // A boundary is measured against the surface around the control (WCAG 1.4.11 asks for a visible edge against its
-  // surroundings). The light field edge on its own sunken fill is 2.91:1; that existing pair is not part of this check.
+  // A boundary is measured against the surface around the control and against its own fill (WCAG 1.4.11 asks for a
+  // visible edge against its surroundings). The field fill is its own role, white in light, so the edge keeps 3:1 on it.
+  { fg: 'input-edge', on: 'input-bg', min: 3, why: 'field boundary on its own fill' },
+  { fg: 'input-edge-hover', on: 'input-bg', min: 3, why: 'hovered field boundary on its own fill' },
+  { fg: 'check-edge', on: 'check-bg', min: 3, why: 'checkbox boundary on its own fill' },
   { fg: 'input-edge', on: 'surface', min: 3, why: 'field boundary on the page' },
   { fg: 'input-edge', on: 'surface-raised', min: 3, why: 'field boundary on a card' },
   { fg: 'input-edge-hover', on: 'surface', min: 3, why: 'hovered field boundary on the page' },
@@ -156,6 +160,8 @@ const PAIRS: readonly Pair[] = [
   { fg: 'segmented-fg', on: 'segmented-track', min: 4.5, why: 'unselected segment label' },
   { fg: 'segmented-fg-hover', on: 'segmented-track', min: 4.5, why: 'hovered segment label' },
   { fg: 'segmented-thumb-fg', on: 'segmented-thumb', min: 4.5, why: 'selected segment label' },
+  { fg: 'segmented-thumb-fg', on: 'segmented-thumb-hover', min: 4.5, why: 'selected segment label while hovered' },
+  { fg: 'segmented-fg-hover', on: 'segmented-bg-hover', min: 4.5, why: 'hovered unselected segment label' },
   { fg: 'chip-fg', on: 'chip-bg', min: 4.5, why: 'chip label' },
   { fg: 'chip-fg', on: 'chip-bg-hover', min: 4.5, why: 'hovered chip label' },
   { fg: 'tooltip-fg', on: 'tooltip-bg', min: 4.5, why: 'tooltip text' },

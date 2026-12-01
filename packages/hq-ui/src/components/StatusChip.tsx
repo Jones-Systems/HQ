@@ -4,10 +4,10 @@ import { cx } from './cx';
 /**
  * Each tone has its own shape, so status never depends on colour: success a filled dot, warning a half dot,
  * danger a filled square, info a ringed dot, unknown a dashed ring, unavailable a slashed ring, neutral an open
- * ring. The first four T2 freshness shapes (fresh, stale, unknown, unavailable) map to success, warning, unknown
- * and unavailable.
+ * ring, running a turning 270 degree arc and queued a dotted ring. The first four T2 freshness shapes (fresh, stale,
+ * unknown, unavailable) map to success, warning, unknown and unavailable.
  */
-export const STATUS_TONES = ['neutral', 'success', 'warning', 'danger', 'info', 'unknown', 'unavailable'] as const;
+export const STATUS_TONES = ['neutral', 'success', 'warning', 'danger', 'info', 'unknown', 'unavailable', 'running', 'queued'] as const;
 export type StatusTone = (typeof STATUS_TONES)[number];
 
 export interface StatusChipProps {

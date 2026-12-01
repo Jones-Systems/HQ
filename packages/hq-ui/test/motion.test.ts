@@ -35,13 +35,33 @@ describe('motion tokens', () => {
   it('collapse every duration, distance, scale and stagger under reduced motion and the shell override', () => {
     const reduced = json['motion-reduced'].values;
     for (const name of Object.keys(json.motion).filter((key) => !key.startsWith('ease-'))) expect(reduced).toHaveProperty(name);
-    expect(Object.entries(reduced).every(([name, value]) => (name.includes('scale') ? value === '1' : /^0(ms|px)$/.test(value)))).toBe(true);
+    // The one allow-listed exception: the fade floor is 0ms normally and 90ms when motion is reduced (see below).
+    const FADE_FLOOR = 'duration-fade-floor';
+    expect(json.motion[FADE_FLOOR]).toBe('0ms');
+    expect(reduced[FADE_FLOOR]).toBe('90ms');
+    expect(Object.entries(reduced).filter(([name]) => name !== FADE_FLOOR).every(([name, value]) => (name.includes('scale') ? value === '1' : /^0(ms|px)$/.test(value)))).toBe(true);
     const media = /@media \(prefers-reduced-motion: reduce\) \{\s*:root \{([^}]*)\}/.exec(tokensCss)?.[1] ?? '';
     const override = /:root\[data-hq-motion="reduce"\] \{([^}]*)\}/.exec(tokensCss)?.[1] ?? '';
     for (const [name, value] of Object.entries(reduced)) {
       expect(media).toContain(`--hq-${name}: ${value};`);
       expect(override).toContain(`--hq-${name}: ${value};`);
     }
+  });
+});
+
+describe('fade floor', () => {
+  it('appears in kit CSS only as the second argument of max(var(--hq-duration-X), var(--hq-duration-fade-floor))', () => {
+    for (const [name, css] of Object.entries(sheets)) {
+      const uses = css.match(/[^\s(,]*\(?[^;{}]*var\(--hq-duration-fade-floor\)[^;{}]*/g) ?? [];
+      for (const use of uses) expect(use, `${name}: ${use}`).toMatch(/max\(var\(--hq-duration-[a-z-]+\), var\(--hq-duration-fade-floor\)\)/);
+    }
+    expect(sheets.motion).toMatch(/max\(var\(--hq-duration-base\), var\(--hq-duration-fade-floor\)\)/);
+  });
+
+  it('is read only for opacity-led enters whose transforms come from collapsing tokens, never by a movement of its own', () => {
+    const using = rules(sheets.motion).filter(({ body }) => body.includes('--hq-duration-fade-floor'));
+    expect(using.length).toBeGreaterThan(0);
+    for (const { body } of using) expect(body).not.toMatch(/transform|translate|width|height/);
   });
 });
 
