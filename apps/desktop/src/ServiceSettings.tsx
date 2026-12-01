@@ -1,5 +1,4 @@
 import { Fragment, useEffect, useId, useRef, useState, type KeyboardEvent } from 'react';
-import { Button } from '@hq/ui';
 import type { Appearance } from '@hq/contracts';
 import type { ServiceConfigTransport } from '@hq/contracts/services';
 import { type DataSource } from './services/data-source-status';
@@ -25,10 +24,15 @@ const categoryFor = (target: DataSource | 'appearance' | null): SettingsCategory
 const highlightFor = (target: DataSource | 'appearance' | null): DataSource | null => target && target !== 'appearance' ? target : null;
 
 /** Existing endpoint values stay in native configuration and are never read into this page. */
-export function ServiceSettings({ config, onClose, returnLabel = 'Design', target = null, appearance = 'system', onAppearanceChange, palette, dark = false, storage }: {
+export function ServiceSettings({ config, onClose, onCategory, target = null, appearance = 'system', onAppearanceChange, palette, dark = false, storage }: {
   /** Where the shell keeps its small stored preferences; Overview reads the Getting started state from it. */
   storage?: StoragePort;
-  config?: ServiceConfigTransport; onClose: () => void; returnLabel?: string; target?: DataSource | 'appearance' | null;
+  config?: ServiceConfigTransport;
+  /** Leaves Settings (Escape does this from anywhere outside a field). The visible Back is in the shell's title bar. */
+  onClose: () => void;
+  /** Tells the shell which category is open, for the "Settings › Category" crumb. */
+  onCategory?: (label: string) => void;
+  target?: DataSource | 'appearance' | null;
   appearance?: Appearance; onAppearanceChange?: (value: Appearance) => void;
   /** Dark palette presets and colour edits; `dark` is the resolved theme the palette applies to. */
   palette?: PaletteController; dark?: boolean;
@@ -74,6 +78,8 @@ export function ServiceSettings({ config, onClose, returnLabel = 'Design', targe
     ...(project.sources && ['warning', 'unavailable'].includes(projectsSummary(project.sources).chip.tone) ? { projects: 'Needs attention' } : {}),
   };
   const label = CATEGORIES.find(item => item.id === category)!.label;
+  const tell = useRef(onCategory); tell.current = onCategory;
+  useEffect(() => { tell.current?.(label); }, [label]);
 
   return <section className="settings-page" role="region" aria-label="Settings page" onKeyDown={event => {
     const element = event.target;
@@ -82,8 +88,7 @@ export function ServiceSettings({ config, onClose, returnLabel = 'Design', targe
     }
   }}>
     <header className="settings-header">
-      <div><h1 ref={title} tabIndex={-1}>Settings</h1><span aria-hidden="true" className="settings-crumb"> / {label}</span></div>
-      <Button size="sm" variant="ghost" onClick={onClose}>← Back to {returnLabel}</Button>
+      <div><h1 ref={title} tabIndex={-1}>Settings</h1></div>
     </header>
     <div className="settings-layout">
       <nav className="settings-categories" aria-label="Settings categories" ref={nav} onKeyDown={onNavKey}>

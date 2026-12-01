@@ -37,7 +37,9 @@ it('shows sanitized status; saves explicit input and clears it without URL readb
   expect(saved).toMatchObject({ tone: 'success', title: 'Social address saved', meta: 'Reload HQ to use it' });
   expect(document.activeElement).toBe(toggle);
   expect(screen.getByRole('region', { name: 'Social data source' }).classList.contains('hq-flash')).toBe(true);
-  fireEvent.click(screen.getByRole('button', { name: '← Back to Design' })); expect(onClose).toHaveBeenCalledOnce();
+  // Updated deliberately (was a Back button in the page): the page has none; Escape from outside a field leaves Settings, and the title bar's Back does the same.
+  expect(screen.queryByRole('button', { name: /Back to/ })).toBeNull();
+  fireEvent.keyDown(screen.getByRole('region', { name: 'Settings page' }), { key: 'Escape' }); expect(onClose).toHaveBeenCalledOnce();
 });
 
 it('explains rejected policy without returning an endpoint', async () => {
@@ -112,7 +114,7 @@ it('opens Updates from Settings and releases its subscription when another categ
   const original = Object.getOwnPropertyDescriptor(window, 'hqUpdates');
   Object.defineProperty(window, 'hqUpdates', { configurable: true, value: updates });
   try {
-    const { onClose } = renderSettings({ returnLabel: 'Work' });
+    const { onClose } = renderSettings();
     expect(updates.status).not.toHaveBeenCalled();
     const category = screen.getByRole('button', { name: 'Updates' });
     fireEvent.click(category);
@@ -124,7 +126,7 @@ it('opens Updates from Settings and releases its subscription when another categ
     fireEvent.click(screen.getByRole('button', { name: 'Appearance' }));
     expect(screen.getByRole('heading', { name: 'Appearance' })).toBeTruthy();
     expect(unsubscribe).toHaveBeenCalledOnce();
-    fireEvent.click(screen.getByRole('button', { name: '← Back to Work' }));
+    fireEvent.keyDown(screen.getByRole('region', { name: 'Settings page' }), { key: 'Escape' });
     expect(onClose).toHaveBeenCalledOnce();
   } finally {
     cleanup();

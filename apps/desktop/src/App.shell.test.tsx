@@ -68,7 +68,9 @@ it('names the location and what the project means in each domain', () => {
   expect(banner.getByText('Status board').getAttribute('aria-current')).toBe('location');
   expect(banner.getByText('Work isn’t project-scoped')).toBeTruthy();
   fireEvent.click(screen.getByRole('button', { name: 'Settings' }));
-  expect(banner.getByText('Settings').getAttribute('aria-current')).toBe('location');
+  // Updated deliberately (was: "Settings" is the location): the crumb is now "Settings › <Category>", so the category is the leaf.
+  expect(banner.getByText('Settings')).toBeTruthy();
+  expect(banner.getByText('Overview').getAttribute('aria-current')).toBe('location');
   expect(banner.queryByText('Status board')).toBeNull();
 });
 

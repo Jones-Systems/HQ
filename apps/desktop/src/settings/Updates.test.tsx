@@ -298,8 +298,14 @@ it('shows unsupported installed status while keeping update controls disabled', 
     expect(box.checked).toBe(false);
   }
   expect(fixture.port.setPreferences).not.toHaveBeenCalled();
-  expect(screen.getAllByText(/This setting is off and can’t be changed here\. Use an HQ build that supports updates\./)).toHaveLength(2);
-  expect(document.getElementById(boxes[0]!.getAttribute('aria-describedby')!.split(' ').at(-1)!)?.textContent).toBe('Updates aren’t available for this installation.');
+  // Updated deliberately (was: the long reason repeated under each setting, plus a hover tooltip): a category that is locked as
+  // a whole says why once, in a notice at the top, and each row says only "Not available" in text you can read without hovering.
+  expect(screen.getAllByText('Updates aren’t available for this installation.').some(element => element.closest('.hq-notice'))).toBe(true);
+  expect(screen.getAllByText('Not available')).toHaveLength(2);
+  // Neither row draws a reason of its own or a tooltip for the checkbox: both point at the line that is already on the row.
+  expect(document.querySelector('.settings-reason-inline')).toBeNull();
+  for (const box of boxes) expect(box.closest('.settings-guarded')?.querySelector('[role="tooltip"]')).toBeNull();
+  for (const box of boxes) expect(document.getElementById(box.getAttribute('aria-describedby')!.split(' ').at(-1)!)?.textContent).toBe('Not available');
 });
 
 function renderWithToasts(port: UpdatesPort) {

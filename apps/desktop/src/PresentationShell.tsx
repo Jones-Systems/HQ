@@ -71,6 +71,7 @@ function WorkspaceApp({ modules, presentation, referenceProviders }: Presentatio
   const workspaceRef = useRef<HTMLDivElement>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [settingsTarget, setSettingsTarget] = useState<DataSource | 'appearance' | null>(null);
+  const [settingsCategory, setSettingsCategory] = useState<string | null>(null);
   const settingsOpener = useRef<HTMLElement | null>(null);
   const wasSettingsOpen = useRef(false);
   const openSettings = (target: DataSource | 'appearance' | null, opener?: HTMLElement) => {
@@ -169,6 +170,7 @@ function WorkspaceApp({ modules, presentation, referenceProviders }: Presentatio
     <TopBar project={context} recentProjects={recentProjects} fallbackProject={CONTEXT} domain={state.domain}
       destination={state.destinations[state.domain]} settingsOpen={settingsOpen}
       returnLabel={returnFrame?.context.label ?? null} onBack={goBack}
+      settingsCategory={settingsCategory} onCloseSettings={closeSettings}
       appearance={appearance} onAppearance={changeAppearance} storageAvailable={storageAvailable && palette.saved}
       onSelectProject={(project: RecentProject) => selectDesktopProject({ id: project.id, label: project.name })}
       search={<button type="button" className="shell-search" aria-label="Search HQ and commands"
@@ -195,8 +197,8 @@ function WorkspaceApp({ modules, presentation, referenceProviders }: Presentatio
         </ErrorBoundary>
       </main>
       <GettingStarted storage={storage} domain={state.domain} settingsOpen={settingsOpen} onNavigate={go} fill={fill} />
-      {settingsOpen && <ServiceSettings config={window.hqServices?.config} onClose={closeSettings} storage={storage}
-        returnLabel={DOMAIN_LABELS[state.domain]} target={settingsTarget} appearance={appearance} onAppearanceChange={setAppearance} palette={palette} dark={theme === 'dark'} />}
+      {settingsOpen && <ServiceSettings config={window.hqServices?.config} onClose={closeSettings} onCategory={setSettingsCategory} storage={storage}
+        target={settingsTarget} appearance={appearance} onAppearanceChange={setAppearance} palette={palette} dark={theme === 'dark'} />}
     </div>
     <CommandPalette domain={state.domain} destinations={state.destinations} settingsOpen={settingsOpen}
       projectId={context.id} appearance={appearance} references={references} storage={storage} hostCommands={hostCommands}

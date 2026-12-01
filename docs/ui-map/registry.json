@@ -1719,10 +1719,6 @@
      "value": "Settings"
     },
     {
-     "kind": "text",
-     "value": "← Back to"
-    },
-    {
      "kind": "class",
      "value": "settings-page"
     },

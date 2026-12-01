@@ -30,6 +30,10 @@ export interface TopBarProps {
   readonly settingsOpen: boolean;
   /** Where Back returns to after following a reference; null hides it. Back lives here, in the title bar, never over a module. */
   readonly returnLabel: string | null;
+  /** The open Settings category, for the crumb "Settings › Category". */
+  readonly settingsCategory?: string | null;
+  /** Leaves Settings. The pill slot carries it while Settings is open: one back, in one place. */
+  readonly onCloseSettings?: () => void;
   readonly appearance: Appearance;
   readonly storageAvailable: boolean;
   /** Slot for the command palette trigger. */
@@ -44,13 +48,14 @@ export interface TopBarProps {
 export function TopBar(props: TopBarProps) {
   const { domain, settingsOpen, returnLabel } = props;
   const section = settingsOpen ? 'Settings' : DOMAIN_LABELS[domain];
-  const leaf = settingsOpen ? null : destinationLabel(domain, props.destination);
+  const leaf = settingsOpen ? props.settingsCategory ?? null : destinationLabel(domain, props.destination);
   return (
     <header className="shell-topbar" aria-label="HQ workspace">
       <span className="shell-brand"><span className="shell-mark">HQ</span></span>
       <ProjectSwitcher current={props.project} recent={props.recentProjects} fallback={props.fallbackProject} domain={domain}
         onSelect={props.onSelectProject} onBrowse={props.onBrowseProjects} />
-      <ReturnPill label={returnLabel} onBack={props.onBack} hidden={settingsOpen} />
+      {/* While Settings is open the slot is Settings' own Back, to the domain under it; otherwise the reference trail's. */}
+      <ReturnPill label={settingsOpen ? DOMAIN_LABELS[domain] : returnLabel} onBack={settingsOpen && props.onCloseSettings ? props.onCloseSettings : props.onBack} />
       <span className="shell-crumbs">
         <span className="shell-crumb-section" aria-current={leaf ? undefined : 'location'}>{section}</span>
         {leaf && <><ShellIcon name="separator" className="shell-crumb-separator" /><span className="shell-crumb-leaf" aria-current="location">{leaf}</span></>}

@@ -38,7 +38,8 @@ const ERROR_MESSAGES: Record<UpdateErrorCode, string> = {
 
 const UNSUPPORTED = 'Updates aren’t available for this installation.';
 /** Said in words under each preference while it cannot change for a lasting reason; the hover/focus reason covers short waits. */
-const UNSUPPORTED_SETTING = UNSUPPORTED + ' This setting is off and can’t be changed here. Use an HQ build that supports updates.';
+/** Said once by the notice at the top of a category that is locked as a whole; each row then says only this. */
+const NOT_AVAILABLE = 'Not available';
 const UNKNOWN_SETTING = 'The update status is not confirmed. Use “Refresh update status” above, then change this.';
 const DONE_TOASTS: Partial<Record<UpdateAction, { title: string; description?: string }>> = {
   check: { title: 'Update check finished' },
@@ -201,7 +202,7 @@ export function Updates({ port = window.hqUpdates, headingId }: { port?: Updates
   const reasonFor = (own: UpdateAction) => unavailable ?? (pending.some(action => action !== own) ? BUSY_REASON : null);
   // Preferences: unavailable like the buttons, plus the wait for their own save. A lasting reason is also written under the setting.
   const preferenceReason = unavailable ?? (pending.includes('preferences') ? 'Saving…' : busy ? BUSY_REASON : null);
-  const preferenceNote = !supported ? UNSUPPORTED_SETTING : statusUnknown ? UNKNOWN_SETTING : null;
+  const preferenceNote = !supported ? NOT_AVAILABLE : statusUnknown ? UNKNOWN_SETTING : null;
   const cancelReason =!supported ? UNSUPPORTED : statusUnknown ? 'Refresh the update status first.' : pending.some(action => action !== 'download' && action !== 'cancel-download') ? BUSY_REASON : null;
   const candidate = status?.candidate;
   const progress = status?.progress;
@@ -220,6 +221,10 @@ export function Updates({ port = window.hqUpdates, headingId }: { port?: Updates
       {(message || statusUnknown) && <InlineNotice tone={statusUnknown ? 'unknown' : 'danger'} title={statusUnknown ? 'Update result not confirmed' : 'Update action failed'}
         actions={statusUnknown ? [{ label: 'Refresh update status', onAction: () => refresh.current(), busy: loading, busyLabel: 'Refreshing…' }]
           : retryCheck && port ? [{ label: 'Retry', onAction: () => void run('check', () => port.check()), busy: checking, busyLabel: 'Checking…' }] : []}>{message ?? 'Refresh the status before taking another action.'}</InlineNotice>}
+
+      {status && !supported && <InlineNotice tone="info" title={UNSUPPORTED}>
+        The settings below are off and can’t be changed here. Release builds that support updates can check for them. The version, source revision and channel of this installation are shown as they are.
+      </InlineNotice>}
 
       {status && <>
         <Panel>
@@ -258,11 +263,11 @@ export function Updates({ port = window.hqUpdates, headingId }: { port?: Updates
         <Panel role="group" aria-label="Update preferences">
           <Row title={<label htmlFor={`${id}-automatic`}>Check for updates automatically</label>}
             description={<><span id={`${id}-automatic-note`}>Check periodically while HQ is open. You can also check manually.</span>{supported && status.preferences.automaticChecks && status.nextCheckAt && <> Next check: <Timestamp value={status.nextCheckAt} empty="Not scheduled" /></>}{preferenceNote && <span id={`${id}-automatic-why`} className="settings-row-reason">{preferenceNote}</span>}</>}
-            control={<ReasonCheckbox id={`${id}-automatic`} aria-describedby={`${id}-automatic-note${preferenceNote ? ` ${id}-automatic-why` : ''}`} checked={supported && status.preferences.automaticChecks} reason={preferenceReason}
+            control={<ReasonCheckbox id={`${id}-automatic`} aria-describedby={`${id}-automatic-note`} {...(preferenceNote ? { reasonId: `${id}-automatic-why` } : {})} checked={supported && status.preferences.automaticChecks} reason={preferenceReason}
               onCheckedChange={automaticChecks => void run('preferences', () => port.setPreferences({ ...status.preferences, automaticChecks }))} />} />
           <Row title={<label htmlFor={`${id}-background`}>Download updates in the background</label>}
             description={<><span id={`${id}-background-note`}>Download available updates automatically. Installation still requires your choice of an exact update.</span>{preferenceNote && <span id={`${id}-background-why`} className="settings-row-reason">{preferenceNote}</span>}</>}
-            control={<ReasonCheckbox id={`${id}-background`} aria-describedby={`${id}-background-note${preferenceNote ? ` ${id}-background-why` : ''}`} checked={supported && status.preferences.backgroundDownload} reason={preferenceReason}
+            control={<ReasonCheckbox id={`${id}-background`} aria-describedby={`${id}-background-note`} {...(preferenceNote ? { reasonId: `${id}-background-why` } : {})} checked={supported && status.preferences.backgroundDownload} reason={preferenceReason}
               onCheckedChange={backgroundDownload => void run('preferences', () => port.setPreferences({ ...status.preferences, backgroundDownload }))} />} />
         </Panel>
       </>}
