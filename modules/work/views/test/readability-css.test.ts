@@ -53,6 +53,10 @@ describe('navigation, List and Timeline', () => {
     expect(nav).toMatch(/\.wd-status \{[^}]*min-inline-size: [1-9][^}]*min-block-size/u);
   });
 
+  it('keeps the filters level with the capture field while the capture panel is open', () => {
+    expect(nav).toMatch(/\.wd-topbar:has\(\.wd-capture:focus-within, \.wd-capture\[data-alert="true"\]\) \{ align-items: flex-start; \}/u);
+  });
+
   it('keeps List titles on one line at 1440 px: columns drop before the title shrinks', () => {
     expect(list).toMatch(/@container[^{]*\(max-width: 1260px\)/u);
   });

@@ -68,6 +68,8 @@
 .wd-nav-item:hover .wd-nav-key, .wd-nav-item:focus-visible .wd-nav-key { opacity: 1; }
 .wd-topbar { display: flex; align-items: center; flex-wrap: wrap; gap: var(--hq-space-sm); min-width: 0; }
 .wd-topbar-end { display: flex; flex-wrap: wrap; align-items: center; gap: var(--hq-space-xs); margin-inline-start: auto; }
+/* While the capture panel is open (focus, or a failure to read) the filters stay level with the capture field instead of floating to the middle of the taller panel. */
+.wd-topbar:has(.wd-capture:focus-within, .wd-capture[data-alert="true"]) { align-items: flex-start; }
 /* The indicator is empty on a calm board and shows "Saved 10:42" after the first edit. Its slot is reserved from the start
    so the filters and capture field do not move when that first edit lands (flow walk #11); only the longer Offline text,
    which is rare and worth noticing, may grow it. */
