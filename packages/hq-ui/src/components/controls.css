@@ -74,7 +74,7 @@
 .hq-check-mark, .hq-check-dash {
   position: absolute; inset: 0; width: 100%; height: 100%; padding: 2px; box-sizing: border-box; pointer-events: none;
   fill: none; stroke: var(--hq-check-fg-on); stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round;
-  visibility: hidden; transform: scale(0.6); transition: transform var(--hq-duration-base) var(--hq-ease-spring-snappy);
+  visibility: hidden; transform: scale(0.6); transition: transform var(--hq-duration-spring-snappy) var(--hq-ease-spring-snappy);
 }
 .hq-check-input:checked ~ .hq-check-mark { visibility: visible; transform: scale(1); }
 .hq-check-input:indeterminate ~ .hq-check-dash { visibility: visible; transform: scale(1); }
@@ -82,7 +82,7 @@
 .hq-radio-input:checked { box-shadow: inset 0 0 0 1.5px var(--hq-check-bg-on); }
 .hq-radio-dot {
   position: absolute; inset: 4px; border-radius: 50%; background: var(--hq-check-bg-on); pointer-events: none;
-  visibility: hidden; transform: scale(0.4); transition: transform var(--hq-duration-base) var(--hq-ease-spring-snappy);
+  visibility: hidden; transform: scale(0.4); transition: transform var(--hq-duration-spring-snappy) var(--hq-ease-spring-snappy);
 }
 .hq-radio-input:checked ~ .hq-radio-dot { visibility: visible; transform: scale(1); }
 .hq-switch-input:checked { background: var(--hq-switch-track-on); }
@@ -90,7 +90,7 @@
   position: absolute; top: calc((var(--hq-size-switch-height) - var(--hq-size-switch-thumb)) / 2); inset-inline-start: calc((var(--hq-size-switch-height) - var(--hq-size-switch-thumb)) / 2);
   display: grid; place-items: center; width: var(--hq-size-switch-thumb); height: var(--hq-size-switch-thumb);
   border-radius: 50%; background: var(--hq-switch-thumb); pointer-events: none;
-  transition: transform var(--hq-duration-base) var(--hq-ease-spring-snappy), background var(--hq-duration-fast) var(--hq-ease-standard);
+  transition: transform var(--hq-duration-spring-snappy) var(--hq-ease-spring-snappy), background var(--hq-duration-fast) var(--hq-ease-standard);
 }
 /* Travel is the track width less the track height: the thumb, plus an equal inset on each side, fills the height. */
 .hq-switch-input:checked ~ .hq-switch-thumb { transform: translateX(calc(var(--hq-size-switch-width) - var(--hq-size-switch-height))); background: var(--hq-switch-thumb-on); }
@@ -121,7 +121,7 @@
   position: absolute; inset-block: var(--hq-space-3xs); inset-inline-start: var(--hq-space-3xs); pointer-events: none;
   width: calc((100% - 2 * var(--hq-space-3xs)) / var(--hq-seg-count, 1)); border-radius: var(--hq-radius-thumb);
   background: var(--hq-segmented-thumb); transform: translateX(calc(var(--hq-seg-index, 0) * 100%));
-  transition: transform var(--hq-duration-base) var(--hq-ease-standard), background var(--hq-duration-fast) var(--hq-ease-standard);
+  transition: transform var(--hq-duration-spring-snappy) var(--hq-ease-spring-snappy), background var(--hq-duration-fast) var(--hq-ease-standard);
 }
 .hq-segmented:dir(rtl) > .hq-segmented-thumb { transform: translateX(calc(var(--hq-seg-index, 0) * -100%)); }
 .hq-segmented[data-empty] > .hq-segmented-thumb { visibility: hidden; }

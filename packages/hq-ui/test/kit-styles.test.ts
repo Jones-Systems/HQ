@@ -319,3 +319,15 @@ describe('hue chip', () => {
     expect(rulesFor('.hq-chip[data-hue').map((rule) => rule.body).join(';')).not.toMatch(/(^|[;\s])color:/);
   });
 });
+
+describe('spring timing for indicators and marks', () => {
+  const rules = cssRules(readCss('components/controls.css'));
+  const body = (selector: string) => rules.filter(({ selectors }) => selectors.includes(selector)).map((rule) => rule.body).join(';');
+
+  it('glides the segmented thumb and moves the switch thumb, check mark and radio dot on spring-snappy', () => {
+    for (const selector of ['.hq-segmented-thumb', '.hq-switch-thumb', '.hq-check-mark', '.hq-radio-dot']) {
+      expect(body(selector), selector).toMatch(/transition: transform var\(--hq-duration-spring-snappy\) var\(--hq-ease-spring-snappy\)/);
+    }
+    expect(body('.hq-segmented-thumb')).not.toMatch(/--hq-duration-base/);
+  });
+});
