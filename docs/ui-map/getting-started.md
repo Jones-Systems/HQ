@@ -12,7 +12,7 @@ the command palette.
 | Reads | `useDataSources()` (Social, Work and Wiki status) and the shell's `StoragePort`; stores `hq.onboarding.v1` |
 | Events in | `hq-show-welcome` reopens; `hq-open-command-palette` (and Ctrl/⌘K) marks the palette step used |
 | Events out | `hq-open-settings` with `detail.source` of `work`, `social` or `wiki`; `hq-open-command-palette` |
-| Placement | A row of the workspace column below the module: in the layout, never over content, so the module shrinks by its height and a hidden tray takes no room; `className` reaches the row |
+| Placement | A row of the workspace column below the module: in the layout, never over content, so the module shrinks by its height and a hidden tray takes no room beyond the 1 px line at the top of its row; `className` reaches the row |
 | Narrow | Below 900 px of workspace width it rests folded; opening it there is session-only and the stored state is kept |
 
 Checks: `npx vitest run apps/desktop/src/onboarding` covers state parsing and checklist derivation (unit) and the panel

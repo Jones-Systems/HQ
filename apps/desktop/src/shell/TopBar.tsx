@@ -12,7 +12,8 @@ import type { RecentProject } from './recent-projects';
 
 /**
  * The location crumb's leaf: the name the owning module gives the section (`Status board`, `Library`), never the route
- * text it navigates by. The home destination, and one the module does not recognise, have no crumb.
+ * text it navigates by. The home destination has no crumb. A destination Social or Work does not recognise has none either,
+ * and Wiki reads it as home; Design names its default section instead.
  */
 export function destinationLabel(domain: DomainId, destination: string): string | null {
   const route = (destination.split(/[?#]/u)[0] ?? '').trim();

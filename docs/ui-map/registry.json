@@ -190,7 +190,7 @@
     }
    ],
    "states": [
-    "crumb: domain label, or \"Settings\" while Settings is open, plus a leaf label the owning module gives the section (home, and a destination the module does not recognise, have none; never route text)",
+    "crumb: domain label, or \"Settings\" while Settings is open, plus a leaf label the owning module gives the section (home has none; a destination Social or Work does not recognise has none, Wiki reads it as home, and Design names its default section; never route text)",
     "storage unavailable: \"Preferences not saved\" warning indicator",
     "Back: the Return pill sits in the bar after the project switcher while a reference trail exists and Settings is closed; it never floats over a module header"
    ],
@@ -330,8 +330,8 @@
    "states": [
     "one chip summarising Social, Work and Local Wiki status in words (never colour alone)",
     "opening the popover runs no check; only an explicit recheck does",
-    "rows: ready / unreachable / set up · not checked, and \"Last reachable · HH:MM\" once an answer is older than five minutes or a later request got no clear answer (never an old \"Reachable\" or \"Synced\" as if current); the same wording, from one derivation, shows in the domain status line, Settings and Getting started",
-    "a checking source shows \"Checking…\"; an aged answer offers Check"
+    "rows: ready / unreachable / set up · not checked, and \"Last reachable · HH:MM · not rechecked since\" once an answer is older than five minutes, or \"Last reachable · HH:MM · a later request got no clear answer\" when a later request was unclear (never an old \"Reachable\" or \"Synced\" as if current); the same wording, from one derivation (`describe()`), shows in the top-bar chip, popover rows, the domain status line and Settings chips; Getting started summarises that derivation in its own words and does not repeat them (an aged answer reads \"Set up · not checked yet\" there)",
+    "\"Checking…\" shows only during an explicit check or the first configuration load; an aged answer offers Check"
    ],
    "keyboard": [
     "Escape closes the popover and returns focus to the chip",
@@ -857,7 +857,7 @@
    "states": [
     "open: a header with step progress (\"N of 5\", five still segments, no ring or spinner) and a one-row checklist of the five steps, each with its data-source status",
     "folded: one slim bar, \"Getting started · N/5\" with the same steps; hidden with Undo; reopen from the palette",
-    "a row of the workspace column: the module above shrinks by its height, a hidden tray takes no room",
+    "a row of the workspace column: the module above shrinks by its height, a hidden tray takes no room beyond the 1 px line at the top of its row",
     "below 900 px of workspace width it rests folded (opening is session-only)",
     "all done: \"You're all set\"",
     "unreachable source shown in words"

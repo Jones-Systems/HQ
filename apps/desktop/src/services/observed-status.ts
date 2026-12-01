@@ -35,7 +35,8 @@ export type Outcome = Reachability | 'unknown';
 /**
  * `ok: true` means only that an HTTP response arrived (any status), so the service answered. `unavailable` means no
  * request was sent or no connection was made. `unknown` (a request may have been delivered) and any malformed answer
- * prove nothing either way and change nothing.
+ * prove nothing either way: they never change reachability. After an answer they do mark it doubted (`doubtAt`), so
+ * surfaces stop calling it current and read "Last reachable" until a clear answer arrives.
  */
 export function outcomeOf(answer: unknown): Outcome {
   if (!isServiceResponse(answer)) return 'unknown';

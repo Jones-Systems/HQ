@@ -6,9 +6,12 @@ import { CHECKING, plannerHealthStatus, NOT_CHECKED, UNAVAILABLE, WIKI_NOT_CHECK
 import { describe, observedStatus, useObservedSnapshot, useStatusNow, type ObservedStatusStore, type SourceWording } from '../services/observed-status';
 const initial: Record<DataSource, SourceStatus> = { social: CHECKING, work: CHECKING, wiki: WIKI_NOT_CHECKED };
 const SOURCES = ['social', 'work', 'wiki'] as const;
-/** While the Wiki reports an index being built, its status is read again this often, so it never sits on "Indexing". */
+/** While the Wiki reports an index being built, its status is read again this often, so a finished build is noticed. */
 export const WIKI_REREAD_MS = 8_000;
-/** Bound on those re-reads for one build, about five minutes; a later recheck, domain visit or connection change starts again. */
+/**
+ * Bound on those re-reads, about five minutes. After it the polling stops and "Indexing" can stay on screen; it starts again
+ * only when the index state leaves and re-enters Indexing. A recheck or a Wiki visit still reads once, but does not restart it.
+ */
 const WIKI_REREAD_LIMIT = 40;
 /** The Wiki domain asks for a fresh read of its index state when it opens. */
 export const WIKI_VISIT_EVENT = 'hq-wiki-status-stale';
