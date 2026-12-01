@@ -3,6 +3,7 @@ import {
   Button, Dialog, FieldError, InlineNotice, SegmentedControl, Splitter, StatusIndicator, TimeGrid, animateElement, calendarGridSnap, calendarInitialMinute,
   fieldErrorProps, useToast, CALENDAR_HOUR_HEIGHT, type CalendarGridEvent,
 } from '@hq/ui';
+import { calendarPosition, slideIn } from './calendar-motion';
 import { checkSlot, FEATURE_HQ_EDITORIAL_TIMEBOX, SLOT_MESSAGES, zonedSlotParts, type Draft, type PlanningSlot, type SocialSession, type SocialWorkspacePort, type WorkspaceSnapshot } from '../core';
 import { EmptyState, SocialIcon, useSocialFrame } from '../ui';
 import { changeDraft, errorText } from './actions';
@@ -356,6 +357,20 @@ export function Calendar({ session, port, snapshot, month, brand, onBrandChange,
     else goTo(shiftCalendarDay(anchor, delta * (view === 'week' ? 7 : 1)));
   }
   const monthly = view === 'month' || agenda;
+  // Switching view or stepping the date slides the content in from the direction of travel (transform and opacity only,
+  // none under reduced motion). The order is the order of the view control; within a view the dates decide.
+  const mainRef = useRef<HTMLDivElement>(null);
+  const travelled = useRef<{ mode: string; at: number } | null>(null);
+  const mode = agenda ? 'agenda' : view;
+  const at = calendarPosition(monthly, month, anchor);
+  useLayoutEffect(() => {
+    const before = travelled.current;
+    travelled.current = { mode, at };
+    if (!before) return;
+    const order = VIEWS.map((item) => item.id as string);
+    const direction = before.mode === mode ? at - before.at : order.indexOf(mode) - order.indexOf(before.mode);
+    if (direction !== 0) slideIn(mainRef.current, direction);
+  }, [mode, at]);
   const days = calendarRange(anchor, view === 'day' ? 'day' : 'week', weekStart);
   const weeks = monthGrid(month, today, weekStart);
   const gridDays = weeks.flat().map((day) => day.date);
@@ -410,7 +425,7 @@ export function Calendar({ session, port, snapshot, month, brand, onBrandChange,
     <div className="cal-body" ref={body} data-tray-collapsed={trayWidth === 0 || undefined}
       onDragOver={(event) => { if (event.dataTransfer?.types.includes(DRAG_TYPE)) setOverKey(dropKeyOf(event.target as Element)); }}
       onDragLeave={(event) => { if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setOverKey(null); }}>
-      <div className="cal-main">
+      <div className="cal-main" ref={mainRef}>
         {agenda ? <section className="cal-agenda" aria-label="Planned drafts agenda">
           {rangeDrafts.map(([day, drafts]) => <section key={day} className="cal-agenda-day">
             <h3>{dateLabel(day)}{day === today && <span className="cal-today-tag">Today</span>}</h3><ul className="cal-chips">{drafts.map(chip)}</ul>

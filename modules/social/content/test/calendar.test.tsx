@@ -644,6 +644,45 @@ describe('Social calendar: now, chips and drag feedback', () => {
     });
   });
 
+  describe('moving between views and dates', () => {
+    afterEach(() => { delete document.documentElement.dataset.hqMotion; delete (HTMLElement.prototype as { animate?: unknown }).animate; });
+    const frames = (animate: { mock: { calls: unknown[][] } }, call: number) => animate.mock.calls[call]![0] as Keyframe[];
+
+    it('slides the content in from the direction of travel, and plays nothing on the first paint', async () => {
+      const animate = vi.fn((..._args: unknown[]) => ({}) as Animation);
+      (HTMLElement.prototype as { animate?: unknown }).animate = animate;
+      const { user } = setup('calendar/2026-10');
+      await screen.findByRole('heading', { name: 'October 2026' });
+      expect(animate).not.toHaveBeenCalled();
+      await user.click(screen.getByRole('button', { name: 'Next month' }));
+      await screen.findByRole('heading', { name: 'November 2026' });
+      expect(animate).toHaveBeenCalledTimes(1);
+      expect(frames(animate, 0)[0]).toEqual({ transform: 'translateX(16px)', opacity: 0 });
+      await user.click(screen.getByRole('button', { name: 'Previous month' }));
+      await screen.findByRole('heading', { name: 'October 2026' });
+      expect(animate).toHaveBeenCalledTimes(2);
+      expect(frames(animate, 1)[0]).toEqual({ transform: 'translateX(-16px)', opacity: 0 });
+      // Switching to a deeper view arrives from the end side, to an earlier one from the start.
+      await user.click(within(screen.getByRole('radiogroup', { name: 'Calendar view' })).getByRole('radio', { name: 'Week' }));
+      expect(animate).toHaveBeenCalledTimes(3);
+      expect(frames(animate, 2)[0]).toEqual({ transform: 'translateX(16px)', opacity: 0 });
+      await user.click(within(screen.getByRole('radiogroup', { name: 'Calendar view' })).getByRole('radio', { name: 'Month' }));
+      expect(frames(animate, 3)[0]).toEqual({ transform: 'translateX(-16px)', opacity: 0 });
+    });
+
+    it('moves nothing under reduced motion', async () => {
+      document.documentElement.dataset.hqMotion = 'reduce';
+      const animate = vi.fn((..._args: unknown[]) => ({}) as Animation);
+      (HTMLElement.prototype as { animate?: unknown }).animate = animate;
+      const { user } = setup('calendar/2026-10');
+      await screen.findByRole('heading', { name: 'October 2026' });
+      await user.click(screen.getByRole('button', { name: 'Next month' }));
+      await screen.findByRole('heading', { name: 'November 2026' });
+      await user.click(within(screen.getByRole('radiogroup', { name: 'Calendar view' })).getByRole('radio', { name: 'Day' }));
+      expect(animate).not.toHaveBeenCalled();
+    });
+  });
+
   it('keeps an unknown save visible on its chip, pauses its moves and never saves a second time', async () => {
     const { controls, recorded, user } = setup('calendar/2026-10');
     await screen.findByRole('heading', { name: 'October 2026' });

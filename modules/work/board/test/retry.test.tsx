@@ -30,6 +30,18 @@ describe('syncIndicator offline', () => {
   });
 });
 
+describe('syncIndicator copy matches what the store does offline', () => {
+  const offline = (durable: WorkState['durable']) => syncIndicator(partial({
+    load: 'ready', durable, confirmed: { settings: { default_tz: 'UTC' } } as unknown as WorkState['confirmed'],
+    save: { kind: 'offline', queued: 1 } as WorkState['save'], lastSyncedAt: '2026-10-21T10:42:00.000Z',
+  }), 'UTC');
+
+  it('says changes are kept on this device when a durable copy is saving them, and paused when none is', () => {
+    expect(offline('ok')?.detail).toMatch(/· changes kept on this device$/u);
+    expect(offline('off')?.detail).toMatch(/· changes paused$/u);
+  });
+});
+
 describe('Try again shows that it is checking', () => {
   it('the full-page state reads once, says Checking… meanwhile and ignores a second press', async () => {
     const pending = deferred();

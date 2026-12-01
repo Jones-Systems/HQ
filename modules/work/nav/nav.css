@@ -80,7 +80,8 @@
 .wd-capture:focus-within .wd-capture-pop, .wd-capture[data-alert="true"] .wd-capture-pop { display: grid; }
 .wd-capture-line { display: flex; flex-wrap: wrap; align-items: center; gap: var(--hq-space-xs); margin: 0; font: var(--hq-type-small); }
 .wd-capture-note { margin: 0; }
-.wd-filters { display: flex; flex: 1 1 440px; min-width: 0; }
+/* The four filters need about 600px side by side; asking for less made them wrap inside themselves while capture took the slack. */
+.wd-filters { display: flex; flex: 1 1 600px; min-width: 0; }
 .wd-filter-set { display: flex; flex-wrap: wrap; align-items: center; gap: var(--hq-space-xs); min-width: 0; }
 .wd-filter-toggle { display: none; }
 .wd-fchip { display: inline-flex; align-items: center; min-width: 0; max-width: 100%; gap: var(--hq-space-2xs); border: 1px solid var(--hq-border); border-radius: var(--hq-radius-sm); background: var(--hq-surface); padding: var(--hq-space-2xs) var(--hq-space-xs); font: var(--hq-type-small); }

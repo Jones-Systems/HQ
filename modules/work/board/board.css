@@ -45,7 +45,9 @@
 .work-tab-count { font: var(--wk-type-num); color: var(--hq-text-muted); }
 
 /* ---------- Columns scroller ---------- */
-.work-columns-wrap { position: relative; display: flex; flex: 1 0 auto; min-width: 0; }
+/* The scroller's -4px side margins give edge cards room for their focus ring; clipping the wrap keeps those 4px from reading as
+   4px of sideways scroll on the page around the board (flow walk #5, after a reconnect repaint). */
+.work-columns-wrap { position: relative; display: flex; flex: 1 0 auto; min-width: 0; overflow-x: clip; }
 .work-columns {
   flex: 1 1 auto; min-width: 0; display: flex; align-items: flex-start; gap: var(--hq-space-md); overflow-x: auto;
   margin-inline: -4px; padding: 4px 4px var(--hq-space-md); overscroll-behavior-x: contain; scrollbar-width: thin;

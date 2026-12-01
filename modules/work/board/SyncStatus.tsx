@@ -79,9 +79,12 @@ export function syncIndicator(state: WorkState, zone: string | undefined = zoneO
   if (save.kind === 'offline' || (state.load === 'unavailable' && state.confirmed !== null)) {
     // With no snapshot the page's own state carries the one Try again, so the bar only says what is true.
     const snapshot = state.confirmed !== null;
+    // With a durable copy on this device edits are still taken and kept; say so rather than "paused".
+    const kept = state.durable === 'ok';
+    const tail = kept ? 'changes kept on this device' : 'changes paused';
     return {
       tone: 'danger', label: 'Offline',
-      detail: snapshot ? `${synced ? `last synced ${synced}` : 'not synced yet'} · changes paused` : 'changes paused',
+      detail: snapshot ? `${synced ? `last synced ${synced}` : 'not synced yet'} · ${tail}` : tail,
       ...(snapshot ? { action: { kind: 'retry' as const, label: 'Try again' } } : {}),
     };
   }

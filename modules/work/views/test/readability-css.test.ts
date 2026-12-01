@@ -33,6 +33,10 @@ describe('Status board layout', () => {
     expect(board).toMatch(/\.work-col--rail \{ flex: 0 0 44px;/u);
   });
 
+  it('clips the columns wrap so the scroller\'s side margins never add a sideways scroll to the page', () => {
+    expect(board).toMatch(/\.work-columns-wrap \{[^}]*overflow-x: clip/u);
+  });
+
   it('lets a narrow column keep its title room: hover tools float over the corner, but only where there is a pointer', () => {
     expect(board).toMatch(/\.work-col \{[^}]*container: work-col \/ inline-size/u);
     expect(board).toMatch(/@media \(hover: hover\) \{\s*@container work-col \(max-width: 230px\) \{[\s\S]*?\.work-card-tools \{ position: absolute;/u);
