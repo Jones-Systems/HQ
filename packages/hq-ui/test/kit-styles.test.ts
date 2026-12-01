@@ -259,3 +259,16 @@ describe('danger-ghost button', () => {
     expect(body('.hq-btn--danger-ghost:disabled')).toMatch(/background: transparent/);
   });
 });
+
+describe('notice edges', () => {
+  const css = readCss('feedback/feedback.css');
+  const rules = cssRules(css);
+
+  it('draws each tone\'s edge from its *-edge role, with no colour mixing in the stylesheet', () => {
+    expect(css).not.toMatch(/color-mix\(/);
+    for (const tone of ['info', 'success', 'warning', 'danger']) {
+      const body = rules.filter(({ selectors }) => selectors.includes(`.hq-notice--${tone}`)).map((rule) => rule.body).join(';');
+      expect(body, tone).toMatch(new RegExp(`border-color: var\\(--hq-${tone}-edge\\)`));
+    }
+  });
+});
