@@ -96,7 +96,7 @@ export function mountReferences(Section: typeof ReferencesSection): ComponentTyp
     const workspace = useDesignWorkspace();
     const env = use(workspace.closure.references());
     const toast = useToast();
-    const queue = useHandoffQueue();
+    const queue = useHandoffQueue(workspace.tasteQueue);
     // Cards already waiting in Taste say so. Only references count; other kinds share the queue.
     const queued = useMemo(() => queue.filter((item) => item.kind === 'reference').map((item) => item.id), [queue]);
     return <SectionFrame lane="References" entry="app/sections/references/View.tsx" tags={[workspace.storageTag]}>
@@ -106,7 +106,7 @@ export function mountReferences(Section: typeof ReferencesSection): ComponentTyp
           id: reference.id, kind: 'reference', label: reference.title, detail: reference.detail, from: 'references',
           // Only an image the view already shows as a data: URL goes along; a blob: or other URL would not render in Taste.
           ...(reference.imageUrl?.startsWith('data:') ? { imageUrl: reference.imageUrl } : {}),
-        }, navigate, toast)}
+        }, navigate, toast, workspace.tasteQueue)}
         onOpenImports={() => navigate({ nav: importsModule.nav, section: importsModule.id })} />
     </SectionFrame>;
   });

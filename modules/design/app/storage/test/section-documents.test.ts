@@ -63,7 +63,7 @@ const lanes = [
   { name: 'flows', root: FLOWS_KEY_ROOT, absent: undefined, members: ['label', 'getDocument', 'putDocument', 'listKeys'],
     make: createFlowsStorage,
     harness: (w: WorkspaceDocuments): Harness => { const p = createFlowsStorage(w); return {
-      surface: p, read: (k) => p.getDocument('workspace', k), write: (k, v) => p.putDocument('workspace', k, v), list: (s) => p.listKeys('workspace', s),
+      surface: p, read: async (k) => (await p.getDocument('workspace', k))?.value, write: (k, v) => p.putDocument('workspace', k, v), list: (s) => p.listKeys('workspace', s),
     }; } },
   { name: 'compare', root: COMPARE_KEY_ROOT, absent: null, members: ['read', 'write'], make: createCompareStorage,
     harness: (w: WorkspaceDocuments): Harness => { const p = createCompareStorage(w); return { surface: p, read: p.read, write: (k, v) => p.write(k, v as string) }; } },

@@ -158,7 +158,7 @@ export function SwipeStage({
       label={`the ${ROLE_LABELS[waiting.panel.role].toLowerCase()}`} />;
   }
 
-  return <div className="cmp-swipe hq-enter-fade" role="group" aria-label={`Swipe ${baselineLabel} against ${candidateLabel}`}>
+  return <div className="cmp-swipe" role="group" aria-label={`Swipe ${baselineLabel} against ${candidateLabel}`}>
     <div className="cmp-swipe-head" style={{ minWidth: Math.max(frameWidth, 320), maxWidth: Math.max(frameWidth, 320) }}>
       <div className="cmp-swipe-side">
         <span className="cmp-role cmp-role-baseline">Baseline</span>

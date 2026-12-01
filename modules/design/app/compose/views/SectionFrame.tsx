@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react';
-import { StatusChip } from '@hq/ui';
+import { Button, StatusChip } from '@hq/ui';
+import { useDesignSession } from '../design-session.tsx';
 import type { EvidenceTag } from '../labels.ts';
 
 export interface SectionFrameProps {
@@ -20,13 +21,18 @@ export interface SectionFrameProps {
 
 /** Non-real data always has a visible badge; details retain capability and durability limits. */
 export function SectionFrame({ lane, tags, notes = [], fill = false, scope, children }: SectionFrameProps) {
+  const session = useDesignSession();
   const nonReal = tags.filter((tag) => tag.status !== 'workspace');
   const details = [...new Set([...tags.map((tag) => tag.text), ...notes])];
-  return <div className="hqd-compose-frame hq-enter-fade" data-compose-lane={lane}>
+  return <div className="hqd-compose-frame" data-compose-lane={lane} {...(session.mode === 'sample' ? { 'data-hqd-sample': '' } : {})}>
     {(scope !== undefined || nonReal.length > 0 || details.length > 0) && <div className="hqd-compose-provenance" role="note">
       {scope}
       {nonReal.map((tag) => <StatusChip key={`${tag.status}:${tag.text}`} tone={tag.status === 'cached' ? 'warning' : 'info'}
-        label={tag.status === 'fake' ? 'Example' : tag.status === 'cached' ? 'Cached' : 'Synthetic'} />)}
+        label={tag.status === 'fake' ? 'Example' : tag.status === 'cached' ? 'Cached' : tag.status === 'sample' ? 'Sample workspace' : 'Synthetic'} />)}
+      {session.mode === 'sample' && <>
+        <span className="hqd-sample-note" data-hqd-sample-note>Fictional · session only · nothing is saved or sent</span>
+        <Button variant="ghost" onClick={session.leaveSample}>Leave sample</Button>
+      </>}
       <details className="hqd-about-data">
         <summary>About data</summary>
         <ul>{details.map((detail) => <li key={detail}>{detail}</li>)}</ul>

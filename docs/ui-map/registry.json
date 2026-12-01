@@ -3052,6 +3052,7 @@
    "states": [
     "production renders the standalone chrome (area bar, sidebar, workspace, inspector); the module-navigation host is off in production, so `data-hqd-hosted` is absent",
     "chrome state (nav, section, panel sizes) persists per project via `hq.design.ui-session/v1`; when stored state cannot be used the inspector says \"Stored state is held (<reason>)\" with a Start fresh button",
+    "Design's commands register with the shell's one command palette (group Design); once the shell lists them Design's own palette, its Commands button and its Mod+K handler step aside, and without a shell registry Design keeps its own palette",
     "an area with no sections shows \"No <Area> sections are installed yet.\"",
     "chrome colours follow the shell appearance tokens; captures and previews keep their own colours"
    ],
@@ -3256,7 +3257,8 @@
     "modules/design/ui/src/view/DesignChrome.tsx",
     "modules/design/ui/src/focus.ts",
     "modules/design/ui/src/session.ts",
-    "modules/design/ui/src/view/design-ui.css"
+    "modules/design/ui/src/view/design-ui.css",
+    "modules/design/ui/src/inspector-slot.tsx"
    ],
    "selectors": [
     {
@@ -3299,10 +3301,24 @@
     {
      "kind": "text",
      "value": "Saved locally"
+    },
+    {
+     "kind": "class",
+     "value": "hqd-inspector-facts",
+     "in": [
+      "modules/design/ui/src/view/design-ui.css"
+     ]
+    },
+    {
+     "kind": "text",
+     "value": "About this workspace",
+     "in": [
+      "modules/design/ui/src/view/DesignChrome.tsx"
+     ]
     }
    ],
    "states": [
-    "facts: Location, Appearance, Chrome state (Saved locally / held in memory / unavailable)",
+    "facts under \"About this workspace\": Location, Appearance, Chrome state (Saved locally / held in memory / unavailable); they fold away while a section is using the column for its own selection",
     "Sections not loaded: registry rejections are listed in a status region",
     "Keyboard: shortcut hints (Mod+K, F6, Alt+1…5, Mod+\\, Mod+Shift+\\, Escape)"
    ],
@@ -3604,10 +3620,14 @@
     {
      "kind": "attr",
      "value": "data-reflow"
+    },
+    {
+     "kind": "text",
+     "value": "Explore the sample workspace"
     }
    ],
    "states": [
-    "loading, empty (\"No projects yet\"), filtered-empty (\"No projects match\" with Clear filters), cached refresh failure and ready",
+    "loading, empty (\"No projects yet\" with \"Explore the sample workspace\"), filtered-empty (\"No projects match\" with Clear filters), cached refresh failure and ready; the \"Cached\" label shows only when a source catalog exists",
     "virtualised tile grid (`data-total-tiles` / `data-rendered-tiles`)",
     "selecting a tile opens the detail pane; Open canvas and Compare navigate explicitly",
     "Interactive preview stays after the project content"
@@ -3936,6 +3956,63 @@
    "states": [
     "names the composition-scoped active project; Change returns to Projects",
     "the shell project context stays independently owned; switching asks for explicit confirmation"
+   ],
+   "keyboard": [],
+   "shared": [
+    "Button"
+   ],
+   "covers": [],
+   "evidence": [
+    {
+     "journey": "entry points, states and selectors derived from source (no check run)",
+     "state": "unverified"
+    }
+   ]
+  },
+  {
+   "id": "design.sample-workspace",
+   "title": "Design sample workspace",
+   "domain": "design",
+   "status": "built",
+   "doc": "surfaces-design.md#design-sample-workspace",
+   "entry": [
+    "Projects → Explore the sample workspace (offered when there are no projects)",
+    "opens by itself when the project registry is readable and empty"
+   ],
+   "destinations": [],
+   "sources": [
+    "modules/design/app/compose/sample/index.ts",
+    "modules/design/app/compose/sample/larkspur.ts",
+    "modules/design/app/compose/design-session.tsx",
+    "modules/design/app/compose/labels.ts",
+    "modules/design/app/compose/views/ProjectsView.tsx"
+   ],
+   "selectors": [
+    {
+     "kind": "text",
+     "value": "Larkspur Tea Co.",
+     "in": [
+      "modules/design/app/compose/sample/larkspur.ts"
+     ]
+    },
+    {
+     "kind": "text",
+     "value": "Sample workspace — fictional, kept in memory for this session only",
+     "in": [
+      "modules/design/app/compose/labels.ts"
+     ]
+    },
+    {
+     "kind": "text",
+     "value": "Explore the sample workspace",
+     "in": [
+      "modules/design/app/compose/views/ProjectsView.tsx"
+     ]
+    }
+   ],
+   "states": [
+    "a fictional small-batch tea shop with pages, two saved flows, a populated board, two comparable versions, components and references; it runs the production code over an in-memory store, so nothing is read from or written to a real workspace",
+    "labelled as a sample wherever the workspace is tagged; it lives in this session only and leaving it returns to the real (empty) registry"
    ],
    "keyboard": [],
    "shared": [
@@ -4516,7 +4593,8 @@
     "modules/design/components/ui/SandboxFrame.tsx",
     "modules/design/components/ui/SegmentedControl.tsx",
     "modules/design/components/ui/components.css",
-    "modules/design/components/design-module.ts"
+    "modules/design/components/design-module.ts",
+    "modules/design/app/compose/components-route.ts"
    ],
    "selectors": [
     {
@@ -4576,12 +4654,21 @@
     {
      "kind": "attr",
      "value": "data-run"
+    },
+    {
+     "kind": "text",
+     "value": "This project has no components yet"
+    },
+    {
+     "kind": "text",
+     "value": "That component isn’t in this library"
     }
    ],
    "states": [
-    "three internal tabs: Components, Tokens, Motion (roving tabindex); the tab is local state and independent of the route",
-    "Components tab: component list, variant strip, props panel (Controls, Reset, Overridden), sandboxed runner with Width and Backdrop controls",
+    "three views: Components, Tokens, Motion (roving tabindex); the route decides which is open (`resources/components`, `…/tokens`, `…/motion`, `…/item/<id>`) and choosing a tab or a library entry navigates; with no route (the isolated preview) the tabs keep their own state",
+    "Components view: component list, variant strip, props panel (Controls, Reset, Overridden), sandboxed runner with Width and Backdrop controls",
     "held preview and runner-problem notices; loading and \"Could not load components\" failure; study unavailable",
+    "empty: \"This project has no components yet\" with See tokens and See motion studies; a route naming a component this library lacks says so (\"That component isn’t in this library\") and shows the first",
     "queues a component and variant for a Taste rating"
    ],
    "keyboard": [
@@ -4608,11 +4695,10 @@
    "id": "design.components-tokens",
    "title": "Design Components Tokens view",
    "domain": "design",
-   "status": "partial",
+   "status": "built",
    "doc": "surfaces-design.md#design-components-tokens-view",
    "entry": [
-    "Components → Tokens tab",
-    "destination `resources/components/tokens` (parses; does not select the tab)"
+    "Components → Tokens tab; destination `resources/components/tokens` opens it"
    ],
    "destinations": [
     "resources/components/tokens"
@@ -4622,7 +4708,8 @@
     "modules/design/components/ui/TokenBoard.tsx",
     "modules/design/components/ui/HeldBlueprint.tsx",
     "modules/design/components/design-module.ts",
-    "modules/design/components/ui/components.css"
+    "modules/design/components/ui/components.css",
+    "modules/design/components/ui/ComponentsWorkspace.tsx"
    ],
    "selectors": [
     {
@@ -4653,12 +4740,15 @@
     {
      "kind": "attr",
      "value": "aria-label={`Copy ${token.id}"
+    },
+    {
+     "kind": "text",
+     "value": "This project has no design system yet"
     }
    ],
    "states": [
-    "token board with colour swatches and a copy-id control (copy only when the host supplied a copy callback; the isolated preview omits it)",
-    "held blueprint lists tokens that are not colours (\"Tokens that are not colours\")",
-    "token problems are listed"
+    "token board with colour swatches and a copy-id control (copy only when the host supplied a copy callback; the isolated preview omits it); held blueprint lists tokens that are not colours (\"Tokens that are not colours\"); token problems are listed",
+    "empty: \"This project has no design system yet, so there are no tokens to show\" with Back to components"
    ],
    "keyboard": [
     "tab arrows"
@@ -4680,11 +4770,10 @@
    "id": "design.components-motion",
    "title": "Design Components Motion view",
    "domain": "design",
-   "status": "partial",
+   "status": "built",
    "doc": "surfaces-design.md#design-components-motion-view",
    "entry": [
-    "Components → Motion tab",
-    "destination `resources/components/motion` (parses; does not select the tab)"
+    "Components → Motion tab; destination `resources/components/motion` opens it"
    ],
    "destinations": [
     "resources/components/motion"
@@ -4694,7 +4783,8 @@
     "modules/design/components/ui/MotionPlayer.tsx",
     "modules/design/components/ui/MotionProxy.tsx",
     "modules/design/components/design-module.ts",
-    "modules/design/components/ui/components.css"
+    "modules/design/components/ui/components.css",
+    "modules/design/components/ui/ComponentsWorkspace.tsx"
    ],
    "selectors": [
     {
@@ -4736,11 +4826,15 @@
     {
      "kind": "attr",
      "value": "data-backdrop"
+    },
+    {
+     "kind": "text",
+     "value": "This project has no motion studies yet"
     }
    ],
    "states": [
-    "motion study player: playback, timeline, presets, per-segment easing and spring controls (stiffness, mass, damping)",
-    "easing curve preview as an image role with its CSS easing"
+    "motion study player: playback, timeline, presets, per-segment easing and spring controls (stiffness, mass, damping); easing curve preview as an image role with its CSS easing",
+    "empty: \"This project has no motion studies yet\" with Back to components"
    ],
    "keyboard": [
     "tab arrows; player controls are buttons and inputs"
@@ -4762,10 +4856,10 @@
    "id": "design.components-item",
    "title": "Design Components item view",
    "domain": "design",
-   "status": "not-built",
+   "status": "built",
    "doc": "surfaces-design.md#design-components-item-view",
    "entry": [
-    "Destination `resources/components/item/<encoded id>` (valid: the descriptor declares `itemPrefix: \"item\"`)"
+    "Components → a library entry; destination `resources/components/item/<encoded id>` (valid: the descriptor declares `itemPrefix: \"item\"`)"
    ],
    "destinations": [
     "resources/components/item/<id>"
@@ -4773,7 +4867,9 @@
    "sources": [
     "modules/design/components/design-module.ts",
     "modules/design/ui/src/navigation.ts",
-    "modules/design/app/compose/views/ComponentsView.tsx"
+    "modules/design/app/compose/views/ComponentsView.tsx",
+    "modules/design/components/ui/ComponentsWorkspace.tsx",
+    "modules/design/app/compose/components-route.ts"
    ],
    "selectors": [
     {
@@ -4790,10 +4886,15 @@
      "in": [
       "modules/design/ui/src/navigation.ts"
      ]
+    },
+    {
+     "kind": "text",
+     "value": "That component isn’t in this library"
     }
    ],
    "states": [
-    "the destination parses, formats and appears in palette/navigation, but opens the same section view"
+    "a library entry opens on the stage with its variants and props; the entry is in the address, so it can be restored and linked",
+    "an id this library does not have says so (\"That component isn’t in this library\") and the first component is shown"
    ],
    "keyboard": [],
    "shared": [],
@@ -4816,11 +4917,13 @@
    "entry": [
     "Design → Resources → Flows",
     "palette Flows",
-    "Projects interactive panel: saved flows"
+    "Projects interactive panel: saved flows",
+    "Canvas → Open in Flows for a saved flow"
    ],
    "destinations": [
     "resources/flows",
-    "resources/flows/<view>"
+    "resources/flows/<view>",
+    "resources/flows/item/<id>"
    ],
    "sources": [
     "modules/design/app/compose/views/FlowsView.tsx",
@@ -4830,7 +4933,9 @@
     "modules/design/flows/src/presentation.ts",
     "modules/design/flows/src/flows.css",
     "modules/design/app/compose/flow-captures.ts",
-    "modules/design/flows/design-module.ts"
+    "modules/design/flows/design-module.ts",
+    "modules/design/flows/src/modes.ts",
+    "modules/design/app/compose/views/FlowModeSwitch.tsx"
    ],
    "selectors": [
     {
@@ -4885,11 +4990,25 @@
     {
      "kind": "text",
      "value": "Next screen in the list"
+    },
+    {
+     "kind": "name",
+     "value": "Flow view",
+     "role": "group"
+    },
+    {
+     "kind": "attr",
+     "value": "data-flow-modes"
+    },
+    {
+     "kind": "attr",
+     "value": "data-flow-mode"
     }
    ],
    "states": [
-    "one page per flow: header (title, platform chip, counts, Rate this flow), screen filmstrip, flow map beside the prototype player, version pins row, issues disclosure (problems open)",
-    "player states: started, traversed edge, back history, hotspot miss, unlinked screen, restart; \"Open live\" hands a screen to the interactive preview",
+    "one page per flow: header (title, platform chip, counts, Rate this flow), a visible Flow view switcher (Player, Storyboards, Outline, Board; the route decides it and no view reloads or rewrites the flow), version pins row, issues disclosure (problems open)",
+    "Player view: screen filmstrip, flow map beside the prototype player; states: started, traversed edge, back history, hotspot miss, unlinked screen, restart; \"Open live\" hands a screen to the interactive preview",
+    "Storyboards and Outline views list every screen with the links leaving it; the Board view is the connected map with a \"Not reachable from start\" band; opening a screen from any of them plays the flow from it",
     "example workspace is labelled fake/synthetic; bridged workspace reads saved flows and verified captures"
    ],
    "keyboard": [
@@ -4902,7 +5021,8 @@
     "Menu"
    ],
    "covers": [
-    "design-section:flows"
+    "design-section:flows",
+    "design-view:flows:item"
    ],
    "evidence": [
     {
@@ -4923,10 +5043,10 @@
    "id": "design.flows-player",
    "title": "Design Flows Player view",
    "domain": "design",
-   "status": "partial",
+   "status": "built",
    "doc": "surfaces-design.md#design-flows-player-view",
    "entry": [
-    "destination `resources/flows/player` (parses; selects nothing)"
+    "Flows → Player (the default view); destination `resources/flows/player`"
    ],
    "destinations": [
     "resources/flows/player"
@@ -4975,7 +5095,7 @@
     }
    ],
    "states": [
-    "the prototype player exists inside the single Flows page next to the map"
+    "the prototype player beside the flow map; no view, or one the Flows view does not know, opens here"
    ],
    "keyboard": [],
    "shared": [],
@@ -4993,10 +5113,10 @@
    "id": "design.flows-storyboards",
    "title": "Design Flows Storyboards view",
    "domain": "design",
-   "status": "not-built",
+   "status": "built",
    "doc": "surfaces-design.md#design-flows-storyboards-view",
    "entry": [
-    "destination `resources/flows/storyboards` (parses and appears in palette/navigation; selects nothing)"
+    "Flows → Storyboards; destination `resources/flows/storyboards`"
    ],
    "destinations": [
     "resources/flows/storyboards"
@@ -5004,7 +5124,8 @@
    "sources": [
     "modules/design/app/compose/views/FlowsView.tsx",
     "modules/design/flows/design-module.ts",
-    "modules/design/ui/src/navigation.ts"
+    "modules/design/ui/src/navigation.ts",
+    "modules/design/flows/src/modes.ts"
    ],
    "selectors": [
     {
@@ -5027,10 +5148,24 @@
      "in": [
       "modules/design/flows/design-module.ts"
      ]
+    },
+    {
+     "kind": "name",
+     "value": "Storyboards",
+     "in": [
+      "modules/design/flows/src/modes.ts"
+     ]
+    },
+    {
+     "kind": "name",
+     "value": "Links from this screen",
+     "in": [
+      "modules/design/flows/src/modes.ts"
+     ]
     }
    ],
    "states": [
-    "opening it shows the default Flows page"
+    "every screen as a card with its capture and the links leaving it (forward, back, exit or broken, each with a drawn mark); a broken link keeps its reason; opening a card plays the flow from that screen"
    ],
    "keyboard": [],
    "shared": [],
@@ -5048,10 +5183,10 @@
    "id": "design.flows-outline",
    "title": "Design Flows Outline view",
    "domain": "design",
-   "status": "not-built",
+   "status": "built",
    "doc": "surfaces-design.md#design-flows-outline-view",
    "entry": [
-    "destination `resources/flows/outline` (parses and appears in palette/navigation; selects nothing)"
+    "Flows → Outline; destination `resources/flows/outline`"
    ],
    "destinations": [
     "resources/flows/outline"
@@ -5059,7 +5194,8 @@
    "sources": [
     "modules/design/app/compose/views/FlowsView.tsx",
     "modules/design/flows/design-module.ts",
-    "modules/design/ui/src/navigation.ts"
+    "modules/design/ui/src/navigation.ts",
+    "modules/design/flows/src/modes.ts"
    ],
    "selectors": [
     {
@@ -5082,10 +5218,24 @@
      "in": [
       "modules/design/flows/design-module.ts"
      ]
+    },
+    {
+     "kind": "name",
+     "value": "Outline",
+     "in": [
+      "modules/design/flows/src/modes.ts"
+     ]
+    },
+    {
+     "kind": "name",
+     "value": "Links from this screen",
+     "in": [
+      "modules/design/flows/src/modes.ts"
+     ]
     }
    ],
    "states": [
-    "opening it shows the default Flows page"
+    "the same flow as a list of steps and the links leaving each; opening a step plays the flow from that screen"
    ],
    "keyboard": [],
    "shared": [],
@@ -5103,10 +5253,10 @@
    "id": "design.flows-board",
    "title": "Design Flows Board view",
    "domain": "design",
-   "status": "not-built",
+   "status": "built",
    "doc": "surfaces-design.md#design-flows-board-view",
    "entry": [
-    "destination `resources/flows/board` (parses and appears in palette/navigation; selects nothing)"
+    "Flows → Board; destination `resources/flows/board`"
    ],
    "destinations": [
     "resources/flows/board"
@@ -5114,7 +5264,8 @@
    "sources": [
     "modules/design/app/compose/views/FlowsView.tsx",
     "modules/design/flows/design-module.ts",
-    "modules/design/ui/src/navigation.ts"
+    "modules/design/ui/src/navigation.ts",
+    "modules/design/flows/src/modes.ts"
    ],
    "selectors": [
     {
@@ -5137,10 +5288,24 @@
      "in": [
       "modules/design/flows/design-module.ts"
      ]
+    },
+    {
+     "kind": "attr",
+     "value": "data-flow-board",
+     "in": [
+      "modules/design/flows/src/views.ts"
+     ]
+    },
+    {
+     "kind": "name",
+     "value": "Not reachable from start",
+     "in": [
+      "modules/design/flows/src/modes.ts"
+     ]
     }
    ],
    "states": [
-    "opening it shows the default Flows page"
+    "screens and links as one connected map; screens no link reaches from the start are listed in a \"Not reachable from start\" band, never dropped; opening a screen plays the flow from it"
    ],
    "keyboard": [],
    "shared": [],
@@ -5178,7 +5343,9 @@
     "modules/design/canvas/src/input.ts",
     "modules/design/canvas/src/view/canvas.css",
     "modules/design/app/compose/canvas-adapter.ts",
-    "modules/design/canvas/design-module.ts"
+    "modules/design/canvas/design-module.ts",
+    "modules/design/canvas/src/links.ts",
+    "modules/design/app/compose/board-links.ts"
    ],
    "selectors": [
     {
@@ -5244,13 +5411,26 @@
     {
      "kind": "text",
      "value": "Couldn't save"
+    },
+    {
+     "kind": "attr",
+     "value": "data-link-id"
+    },
+    {
+     "kind": "class",
+     "value": "hq-canvas-link-label",
+     "in": [
+      "modules/design/canvas/src/view/CanvasView.tsx",
+      "modules/design/canvas/src/view/canvas.css"
+     ]
     }
    ],
    "states": [
-    "project version thumbnails and flow frames on a pannable, zoomable world with eased camera",
+    "project version thumbnails and flow frames on a pannable, zoomable world with eased camera and zoom controls",
+    "links between screens are derived from the project's saved flow and drawn between the placed frames (forward links solid and numbered, loops dashed); they are selectable, follow their frames, are never stored with the layout, and one whose end is not on the board is left out; labels hide when zoomed far out and links between the same two frames run in separate lanes",
     "save indicator: Opening / Saving / Saved / Read-only / Couldn't save; source failure with Retry",
     "the root announces \"(read-only)\" when the document cannot be edited",
-    "camera persistence is limited to the shell project’s existing session slot"
+    "camera persistence is limited to the shell project's existing session slot"
    ],
    "keyboard": [
     "Tab/Shift+Tab step focus; arrows move; Enter/Space activates (Shift toggles); Escape; Delete/Backspace removes; +/- zoom; Mod+Z undo, Mod+Shift+Z redo (Ctrl+Y off macOS), Mod+A select all"
@@ -5377,7 +5557,8 @@
     "modules/design/canvas/src/view/Inspector.tsx",
     "modules/design/canvas/src/inspector.ts",
     "modules/design/canvas/src/view/CanvasWorkspace.tsx",
-    "modules/design/canvas/src/view/canvas.css"
+    "modules/design/canvas/src/view/canvas.css",
+    "modules/design/ui/src/inspector-slot.tsx"
    ],
    "selectors": [
     {
@@ -5417,10 +5598,26 @@
     {
      "kind": "text",
      "value": "Contains"
+    },
+    {
+     "kind": "text",
+     "value": "Links out",
+     "in": [
+      "modules/design/canvas/src/view/Inspector.tsx"
+     ]
+    },
+    {
+     "kind": "text",
+     "value": "Open in Flows",
+     "in": [
+      "modules/design/canvas/src/view/Inspector.tsx"
+     ]
     }
    ],
    "states": [
     "three modes: Canvas (items, artboards), Artboard (viewport, scale, bounds, contains) and item (kind, provider, entity, pinned revision, provenance)",
+    "one inspector: inside the Design chrome it is the chrome's inspector column (Selection) and the chrome's own facts fold away while something is selected; on its own it is a panel beside the board",
+    "a selected link shows its kind, step, flow, both ends and Open in Flows; a selected item lists its Links out and Links in",
     "layer order controls for the selection"
    ],
    "keyboard": [],
@@ -5458,7 +5655,8 @@
     "modules/design/compare/src/view/parts.tsx",
     "modules/design/compare/src/controller.ts",
     "modules/design/compare/src/view/compare.css",
-    "modules/design/compare/design-module.ts"
+    "modules/design/compare/design-module.ts",
+    "modules/design/compare/src/view/modes.tsx"
    ],
    "selectors": [
     {
@@ -5523,12 +5721,30 @@
     {
      "kind": "text",
      "value": "Couldn’t save"
+    },
+    {
+     "kind": "text",
+     "value": "Before / after"
+    },
+    {
+     "kind": "text",
+     "value": "Matrix",
+     "in": [
+      "modules/design/compare/src/view/modes.tsx"
+     ]
+    },
+    {
+     "kind": "attr",
+     "value": "data-mode-fallback",
+     "in": [
+      "modules/design/compare/src/view/CompareWorkspace.tsx"
+     ]
     }
    ],
    "states": [
     "up to MAX_PANELS exact-version panels with independent widths (keyboard-operable separators), synced scroll by ratio, device/viewport presets and Match viewports",
-    "modes: Side by side and Swipe (Swipe needs exactly a baseline and a candidate; otherwise it is unavailable with a reason)",
-    "empty (\"Nothing to compare yet\" / \"Add versions in Projects to compare them.\"); save feedback Unsaved changes / Saving… / Saved / Couldn’t save",
+    "four layouts behind a visible switcher: Side by side, Before / after, Swipe and Matrix; the route (`review/compare/<strip|before-after|swipe|matrix>`) decides the layout, and one that cannot be shown says why and shows the strip instead; no layout fades, blends or filters a capture",
+    "empty (\"Nothing to compare yet\" / \"Add versions in Projects to compare them.\") with Open Projects; save feedback Unsaved changes / Saving… / Saved / Couldn’t save",
     "synthetic previews are labelled; annotation tools can attach to compare panels"
    ],
    "keyboard": [
@@ -5556,10 +5772,10 @@
    "id": "design.compare-strip",
    "title": "Design Compare Strip view",
    "domain": "design",
-   "status": "partial",
+   "status": "built",
    "doc": "surfaces-design.md#design-compare-strip-view",
    "entry": [
-    "destination `review/compare/strip` (parses; selects nothing)"
+    "Compare → Side by side; destination `review/compare/strip` (also what any unknown view opens)"
    ],
    "destinations": [
     "review/compare/strip"
@@ -5587,7 +5803,7 @@
     }
    ],
    "states": [
-    "the Side by side panel strip exists as the default Compare mode"
+    "the side-by-side panel strip, the default layout"
    ],
    "keyboard": [],
    "shared": [],
@@ -5605,10 +5821,10 @@
    "id": "design.compare-before-after",
    "title": "Design Compare Before / after view",
    "domain": "design",
-   "status": "not-built",
+   "status": "built",
    "doc": "surfaces-design.md#design-compare-before--after-view",
    "entry": [
-    "destination `review/compare/before-after` (parses and appears in navigation; selects nothing)"
+    "Compare → Before / after; destination `review/compare/before-after`"
    ],
    "destinations": [
     "review/compare/before-after"
@@ -5616,7 +5832,8 @@
    "sources": [
     "modules/design/app/compose/views/CompareView.tsx",
     "modules/design/compare/src/view/CompareWorkspace.tsx",
-    "modules/design/compare/design-module.ts"
+    "modules/design/compare/design-module.ts",
+    "modules/design/compare/src/view/modes.tsx"
    ],
    "selectors": [
     {
@@ -5632,10 +5849,25 @@
      "in": [
       "modules/design/compare/design-module.ts"
      ]
+    },
+    {
+     "kind": "attr",
+     "value": "data-before-after",
+     "in": [
+      "modules/design/compare/src/view/modes.tsx"
+     ]
+    },
+    {
+     "kind": "name",
+     "value": "Which side to show",
+     "role": "group",
+     "in": [
+      "modules/design/compare/src/view/modes.tsx"
+     ]
     }
    ],
    "states": [
-    "opening it shows the default Compare page"
+    "the baseline or the candidate, one at a time, swapped with a Before / After control and never blended; needs exactly one baseline and one candidate, otherwise the strip is shown with the reason"
    ],
    "keyboard": [],
    "shared": [],
@@ -5653,11 +5885,10 @@
    "id": "design.compare-swipe",
    "title": "Design Compare Swipe stage view",
    "domain": "design",
-   "status": "partial",
+   "status": "built",
    "doc": "surfaces-design.md#design-compare-swipe-stage-view",
    "entry": [
-    "Compare → Swipe mode button",
-    "destination `review/compare/swipe` (parses; does not select the mode)"
+    "Compare → Swipe; destination `review/compare/swipe`"
    ],
    "destinations": [
     "review/compare/swipe"
@@ -5717,10 +5948,10 @@
    "id": "design.compare-matrix",
    "title": "Design Compare Matrix view",
    "domain": "design",
-   "status": "not-built",
+   "status": "built",
    "doc": "surfaces-design.md#design-compare-matrix-view",
    "entry": [
-    "destination `review/compare/matrix` (parses and appears in navigation; selects nothing)"
+    "Compare → Matrix; destination `review/compare/matrix`"
    ],
    "destinations": [
     "review/compare/matrix"
@@ -5728,7 +5959,8 @@
    "sources": [
     "modules/design/app/compose/views/CompareView.tsx",
     "modules/design/compare/src/view/CompareWorkspace.tsx",
-    "modules/design/compare/design-module.ts"
+    "modules/design/compare/design-module.ts",
+    "modules/design/compare/src/view/modes.tsx"
    ],
    "selectors": [
     {
@@ -5744,10 +5976,31 @@
      "in": [
       "modules/design/compare/design-module.ts"
      ]
+    },
+    {
+     "kind": "attr",
+     "value": "data-matrix",
+     "in": [
+      "modules/design/compare/src/view/modes.tsx"
+     ]
+    },
+    {
+     "kind": "class",
+     "value": "cmp-matrix-cell",
+     "in": [
+      "modules/design/compare/src/view/modes.tsx"
+     ]
+    },
+    {
+     "kind": "text",
+     "value": "In the comparison",
+     "in": [
+      "modules/design/compare/src/view/modes.tsx"
+     ]
     }
    ],
    "states": [
-    "opening it shows the default Compare page"
+    "each view with its versions as a grid; versions in the comparison are marked \"In the comparison\", one without a capture says so; choosing a cell adds or removes it, and the last panel stays with its reason; draws no captures"
    ],
    "keyboard": [],
    "shared": [],
@@ -5842,7 +6095,8 @@
     "version choices come from the existing annotation session; each controller and capture stays pinned to the exact version",
     "tools: Pick element, Cite text, Ink, Box, Arrow, Label, Eraser (Pick/Cite need a live preview agent and say so when unavailable)",
     "stable reference letters, per-annotation Revisit toggle and filter, undo/redo, Copy export (plain text)",
-    "no saved version: \"No saved project version is available to annotate\"; static capture mode does not acquire Pick/Cite capabilities"
+    "no saved version: \"No saved project version is available to annotate\"; static capture mode does not acquire Pick/Cite capabilities",
+    "no saved version with a capture: says what Annotations needs and offers Open Projects; an empty list says how to add the first annotation"
    ],
    "keyboard": [
     "tool shortcuts P, C, I, B, A, L, E; Mod+Z / Mod+Shift+Z"
@@ -5980,7 +6234,8 @@
     "taste profile with Liking, Description and Notes; rating rows saved per item",
     "refresh failure (\"Couldn't refresh taste\") keeps earlier data",
     "queue handoff from References, Components and Flows feeds the quick-rate deck",
-    "ratings are stored locally; nothing is sent"
+    "ratings are stored locally; nothing is sent",
+    "no saved version: says a rating is about one saved version and offers Open Projects; with versions, asks for one to be chosen"
    ],
    "keyboard": [],
    "shared": [
@@ -6526,11 +6781,10 @@
    "status": "built",
    "doc": "surfaces-design.md#design-imports",
    "entry": [
-    "Design → Requests → Imports",
-    "palette Imports"
+    "Design → Resources → Imports; palette Imports"
    ],
    "destinations": [
-    "requests/imports"
+    "resources/imports"
    ],
    "sources": [
     "modules/design/app/compose/views/ImportsView.tsx",
@@ -6581,7 +6835,7 @@
     }
    ],
    "states": [
-    "choose files → check → import with progress; conflicts need a decision per item before importing",
+    "the rights statement is one titled card under the page title and above the steps; choose files → check → import with progress; conflicts need a decision per item before importing",
     "importing, imported (Import more), undone and failed states; Undo import reverts the last import",
     "status region announces progress"
    ],

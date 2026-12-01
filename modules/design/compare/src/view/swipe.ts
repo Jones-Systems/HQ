@@ -8,7 +8,12 @@ import type { PanelId } from '../ids.ts';
 import type { Panel } from '../model.ts';
 import { describeViewport, presetFor, sameViewport } from '../presets.ts';
 
-export type CompareMode = 'side-by-side' | 'swipe';
+/**
+ * How the comparison is laid out. `side-by-side` is the strip of every pinned panel; `before-after` shows the baseline or the
+ * candidate one at a time; `swipe` layers one over the other behind a divider; `matrix` picks panels from a grid of the
+ * project's views and versions. None of them filters or blends a capture.
+ */
+export type CompareMode = 'side-by-side' | 'before-after' | 'swipe' | 'matrix';
 
 /** The divider's value is the share of the width, from the left, that still shows the baseline. */
 export const SWIPE_MIN = 0;

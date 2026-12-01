@@ -32,8 +32,8 @@ function scheduler(): SchedulerPort {
 }
 
 /** Each composition owns its closure environment. A qualified connection is used only with durable workspace records. */
-export function createClosureWorkspace(records: WorkspaceRecords | null, connection?: RunsConnection) {
-  const label = records === null ? FAKE_TAG.text : DEVICE_STORAGE_LABEL;
+export function createClosureWorkspace(records: WorkspaceRecords | null, connection?: RunsConnection, storageLabel: string = DEVICE_STORAGE_LABEL) {
+  const label = records === null ? FAKE_TAG.text : storageLabel;
   const clock = { label: 'Device clock', now: () => new Date().toISOString() };
   const ids: SectionIds = { label: 'Device random IDs', next: (kind) => `${kind}_${globalThis.crypto.randomUUID()}` };
   const baseRequests = createRequestsEnvironment({ storage: records === null ? new CrashingStorageFake()

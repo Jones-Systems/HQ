@@ -5,6 +5,9 @@ import type { CatalogEntry } from '@hq/contracts/catalog';
 import { findPreview, openPreviewSource, previewGroups, previewIdentity, previewKey, previewUnavailableReason, type PreviewBookmarkStore } from '../preview-navigation.ts';
 import type { InteractiveCatalogItem } from '../runtime-ports.ts';
 import { interactiveTarget } from '../runtime-ports.ts';
+import { createBoardConnectPort } from '../board-connect-port.ts';
+import { PROJECT_VERSIONS_PROVIDER_ID } from '../project-versions.ts';
+import type { Placement } from '../../../canvas/src/contract.ts';
 import { createDesignWorkspace } from '../workspace.ts';
 import { createBridgeWorkspaceDocuments } from '../bridge-documents.ts';
 import { createTransportDouble } from './bridge-double.ts';
@@ -378,4 +381,39 @@ test('missing or unavailable Resume retains the opaque bookmark and never select
     assert.equal(selected, 0); assert.equal(writes, 0); assert.equal(ui.snapshot().session, null);
     assert.match(previewUnavailableReason(findPreview(ui.snapshot().items, saved)), /not in|offline/);
   }
+});
+
+test('adding a third captured screen preserves a board link after reloading the saved flow', async () => {
+  const f = fixture();
+  await open(f);
+  assert.ok(f.workspace.bridged);
+  const project = { id: String(entry.sourceProjectId), name: entry.displayName };
+  await f.ui.capture(); await f.ui.addScreen();
+  const first = f.ui.snapshot().version!;
+  await f.ui.navigate('/workout#details');
+  await f.ui.capture(); await f.ui.addScreen();
+  const second = f.ui.snapshot().version!;
+  const env = await f.workspace.flowsFor(project, { revision: f.workspace.contentEvents.revision(project.id) });
+  const board = createBoardConnectPort({
+    isScreen: () => true,
+    readContent: () => f.workspace.readContent(project),
+    flows: async () => ({ repository: env.repository, list: async () => env.flows }),
+    changed: () => f.workspace.contentEvents.notify(project.id),
+    open: () => {},
+    newId: () => 'hotspot-board-link',
+  });
+  const placed = (revision: string) => ({ ref: { providerId: PROJECT_VERSIONS_PROVIDER_ID, revision } }) as Placement;
+  const linked = await board.link(placed(first), placed(second));
+  assert.equal(linked.status, 'linked');
+  const refreshed = await f.workspace.flowsFor(project, { revision: f.workspace.contentEvents.revision(project.id) });
+  assert.equal(refreshed.flows[0]?.hotspots[0]?.id, 'hotspot-board-link');
+  await f.ui.navigate('/checkout');
+  await f.ui.capture(); await f.ui.addScreen();
+  const third = f.ui.snapshot().version!;
+  assert.equal(f.ui.snapshot().error, null);
+  const reopened = createDesignWorkspace(f.records);
+  assert.ok(reopened.bridged);
+  const saved = (await reopened.flowsFor(project)).flows[0]!;
+  assert.deepEqual(saved.screens.map((screen) => screen.versionId), [first, second, third]);
+  assert.deepEqual(saved.hotspots.map((hotspot) => hotspot.id), ['hotspot-board-link']);
 });

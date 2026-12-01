@@ -10,14 +10,15 @@ import type { DesignFeedback } from '../errors.ts';
 import { FAKE_TAG, SYNTHETIC_TAG } from '../labels.ts';
 import { reportTasteFailures, type TasteOperation } from '../taste-failures.ts';
 import type { DesignWorkspace } from '../workspace.ts';
-import { useDesignWorkspace } from '../workspace-context.tsx';
+import { useDesignProject, useDesignWorkspace } from '../workspace-context.tsx';
 import { useProjectContentRevision } from '../content-revision.ts';
 import { SectionFrame } from './SectionFrame.tsx';
 import { withSectionErrorBoundary } from './SectionErrorBoundary.tsx';
 
-function TasteViewContent({ context }: DesignSectionProps) {
+function TasteViewContent({ context: shell, navigate }: DesignSectionProps) {
   const workspace = useDesignWorkspace();
-  if (workspace.bridged) return <BridgedTaste context={context} workspace={workspace} />;
+  const context = useDesignProject(shell);
+  if (workspace.bridged) return <BridgedTaste context={context} workspace={workspace} navigate={navigate} />;
   return <PreviewTaste workspace={workspace} />;
 }
 
@@ -30,21 +31,21 @@ function PreviewTaste({ workspace }: { workspace: Extract<DesignWorkspace, { bri
   </SectionFrame>;
 }
 
-function BridgedTaste({ context, workspace }: {
-  context: DesignSectionProps['context']; workspace: Extract<DesignWorkspace, { bridged: true }>;
+function BridgedTaste({ context, workspace, navigate }: {
+  context: DesignSectionProps['context']; workspace: Extract<DesignWorkspace, { bridged: true }>; navigate: DesignSectionProps['navigate'];
 }) {
   const revision = useProjectContentRevision(workspace, context.id);
   const { content } = use(workspace.contentFor(context, { revision }));
   const { client } = use(workspace.tasteFor(context));
   return <SectionFrame lane="T7 taste" entry="taste/src/ui › TastePanel" tags={[workspace.storageTag]}>
-    <TasteSelection key={context.id} context={context} content={content} client={client} />
+    <TasteSelection key={context.id} context={context} content={content} client={client} navigate={navigate} />
   </SectionFrame>;
 }
 
 type TasteNotices = Readonly<Partial<Record<TasteOperation, DesignFeedback>>>;
 
-function TasteSelection({ context, content, client }: {
-  context: DesignSectionProps['context']; content: ProjectContent; client: TasteClientPort;
+function TasteSelection({ context, content, client, navigate }: {
+  context: DesignSectionProps['context']; content: ProjectContent; client: TasteClientPort; navigate: DesignSectionProps['navigate'];
 }) {
   const [selection, setSelection] = useState<{ client: TasteClientPort; versionId: string | null }>({ client, versionId: null });
   const [notices, setNotices] = useState<TasteNotices>({});
@@ -57,7 +58,7 @@ function TasteSelection({ context, content, client }: {
     return feedback === null ? rest : { ...rest, [operation]: feedback };
   })), [client]);
   // Items queued from Sources or References are rateable without choosing a saved version, even in a project that has
-  // none. The queue itself stays volatile module memory; this only decides when the queue-only panel is on screen.
+  // none. The queue itself stays in workspace memory; this only decides when the queue-only panel is on screen.
   const queued = (useTasteQueue()?.items.length ?? 0) > 0;
   // Rating the last card must not unmount the deck while it still shows "Just rated" or "Everything waiting is rated".
   const [deckOpen, setDeckOpen] = useState(false);
@@ -78,7 +79,11 @@ function TasteSelection({ context, content, client }: {
     else setReads((count) => count + 1);
   };
   return <>
-    {empty ? <p role="status">No saved versions for this project yet.</p> : <label>Version to rate
+    {empty ? <div className="hqd-empty-guide">
+      <p role="status">No saved versions for this project yet.</p>
+      <p>A rating is about one saved version, so there is nothing to rate until this project has one. Save a version in Projects, then rate it here.</p>
+      <Button variant="primary" onClick={() => navigate({ nav: 'projects', section: 'projects' })}>Open Projects</Button>
+    </div> : <label>Version to rate
       <select value={version?.id ?? ''} onChange={(event) => setSelection({ client, versionId: event.target.value || null })}>
         <option value="">Choose a saved version</option>
         {content.versions.map((item) => <option key={item.id} value={item.id}>
@@ -93,7 +98,10 @@ function TasteSelection({ context, content, client }: {
         subject={projectVersionSubject(projectId(context.id), version.id, version.label)} />
     </Fragment>
       : <>
-        {!empty && <p role="status">Choose a saved version to rate.</p>}
+        {!empty && <>
+          <p role="status">Choose a saved version to rate.</p>
+          <p className="hqd-empty-hint">A rating belongs to the version you pick, not to the project as a whole.</p>
+        </>}
         {(queued || deckOpen) && <Fragment key={reads}>
           {/* Only the waiting-to-rate deck: the queued subjects, with no version chosen. */}
           <TastePanel client={reported} projectId={projectId(context.id)} projectName={context.name} subject={null} />

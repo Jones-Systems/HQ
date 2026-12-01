@@ -2,12 +2,13 @@ import {
   isValidElement, useCallback, useEffect, useLayoutEffect, useRef, useState,
   type CSSProperties, type Dispatch, type ReactNode, type PointerEvent as ReactPointerEvent,
 } from 'react';
-import { MOTION_DURATIONS, useReducedMotion } from '@hq/ui';
-import type { CanvasItemDescriptor, NodeId, Placement, Rect } from '../contract.ts';
+import type { CanvasItemDescriptor, NodeId, Placement, Point, Rect } from '../contract.ts';
 import { handlesKey, visibleArrangement, type CanvasAction, type CanvasState } from '../controller.ts';
-import { worldToScreen } from '../geometry.ts';
+import { edgeAnchor, type ConnectView } from '../connect.ts';
+import { screenToWorld, worldToScreen } from '../geometry.ts';
 import { keyCommand, type Platform } from '../input.ts';
 import { fallbackTitle, PROVENANCE_LABELS } from '../inspector.ts';
+import type { ResolvedBead, ResolvedLink, ResolvedStub } from '../links.ts';
 import type { ProviderRegistry } from '../providers.ts';
 import { cameraStyle, useCameraMotion } from './camera-motion.ts';
 
@@ -37,6 +38,91 @@ export interface CanvasViewProps {
    * loads appear without moving. Default true.
    */
   readonly settled?: boolean;
+  /** Links between placed items, drawn behind the frames and selectable. Derived elsewhere; the canvas never stores them. */
+  readonly links?: readonly ResolvedLink[];
+  /** Step numbers for the flows a card is in, drawn above its top-left corner, outside the capture. */
+  readonly beads?: readonly ResolvedBead[];
+  /** Short marked ends for links that do not reach another placed card. */
+  readonly stubs?: readonly ResolvedStub[];
+  /** A flow in focus: its threads stay, the others fade, and every card outside it is drawn as a dashed outline with its caption. Session-only. */
+  readonly focus?: { readonly flow: string; readonly inside: ReadonlySet<string> };
+  /** A link being made from one card to another, and the keys and pointer events that drive it. Absent when the board can't link. */
+  readonly connect?: ConnectView;
+  readonly selectedLinkId?: string | null;
+  readonly onSelectLink?: (id: string | null) => void;
+}
+
+/** Link labels stay out of the way once the board is zoomed out far enough that they would cover the frames. */
+const LINK_LABEL_MIN_ZOOM = 0.2;
+
+/** The words on a stub's pill, so it is told apart by more than its line. */
+const STUB_GLYPH: Readonly<Record<ResolvedStub['kind'], string>> = { back: '', exit: '', broken: '⚠', unplaced: '+' };
+/** A zoomed-out board keeps just the mark on a stub (the words stay in its name and tooltip), so pills do not pile onto the next card. */
+const STUB_COMPACT_BELOW = 0.6;
+const STUB_MARK: Readonly<Record<ResolvedStub['kind'], string>> = { back: '↶', exit: '↗', broken: '⚠', unplaced: '+' };
+
+/** What a bead says to someone who can't see it. */
+const beadName = (bead: ResolvedBead['beads'][number]) => `${bead.group}, step ${bead.step} of ${bead.total}`;
+
+/** Beads sit above a card's top-left corner. Several flows on a wide card show names; otherwise numbers, with the names in the tooltip. */
+function BeadRow({ item, zoom }: { readonly item: ResolvedBead; readonly zoom: number }) {
+  const named = item.beads.length > 1 && item.placement.frame.width * zoom >= 200;
+  const rest = item.beads.slice(item.shown.length);
+  return <div className="hq-canvas-beads" data-for={item.placement.id} style={{ left: item.placement.frame.x, top: item.placement.frame.y }}>
+    {item.shown.map((bead) => <span key={`${bead.group}:${bead.step}`} className="hq-canvas-bead" role="img" aria-label={beadName(bead)} title={beadName(bead)}
+      data-named={named || undefined} onPointerDown={(event) => event.stopPropagation()}>{named ? `${bead.group} ${bead.step}` : bead.step}</span>)}
+    {item.more > 0 && <span className="hq-canvas-bead" role="img" aria-label={`Also in ${rest.map(beadName).join('; ')}`} title={rest.map(beadName).join('\n')}
+      onPointerDown={(event) => event.stopPropagation()}>+{item.more}</span>}
+  </div>;
+}
+
+/** The pill at the end of a stub. It opens the flow it came from when there is one. */
+function StubPill({ stub, compact }: { readonly stub: ResolvedStub; readonly compact: boolean }) {
+  const text = compact
+    ? <i aria-hidden="true">{STUB_MARK[stub.kind]}</i>
+    : <>{STUB_GLYPH[stub.kind] && <i aria-hidden="true">{STUB_GLYPH[stub.kind]}</i>}<span>{stub.label}</span></>;
+  const title = stub.group ? `${stub.group}: ${stub.detail ?? stub.label}` : stub.detail ?? stub.label;
+  const style = { left: stub.end.x, top: stub.end.y } as CSSProperties;
+  return stub.open
+    ? <button type="button" className="hq-canvas-stub-pill" data-kind={stub.kind} data-compact={compact || undefined} data-stub-id={stub.id} title={`${title} · ${stub.action ?? 'Open the flow'}`} aria-label={compact ? stub.label : undefined} style={style}
+      onPointerDown={(event) => event.stopPropagation()}
+      onKeyDown={(event) => { if (event.key === 'Enter' || event.key === ' ') event.stopPropagation(); }}
+      onClick={stub.open}>{text}</button>
+    : <span className="hq-canvas-stub-pill" data-kind={stub.kind} data-compact={compact || undefined} data-stub-id={stub.id} title={title} role={compact ? 'img' : undefined} aria-label={compact ? stub.label : undefined} style={style}>{text}</span>;
+}
+
+/**
+ * A link being made: a halo on every card it could land on, the nearest or hovered one marked, and a dashed line from the
+ * source to the pointer (or to the marked card). Outlines and a line only; a capture is never covered or tinted.
+ */
+function ConnectLayer({ view, items }: { readonly view: ConnectView; readonly items: readonly Placement[] }) {
+  const from = items.find((item) => item.id === view.from);
+  if (from === undefined) return null;
+  const valid = new Set<string>(view.valid);
+  const target = items.find((item) => item.id === view.target);
+  const toward: Point | null = view.pointer ?? (target ? { x: target.frame.x + target.frame.width / 2, y: target.frame.y + target.frame.height / 2 } : null);
+  const start = toward ? edgeAnchor(from.frame, toward) : null;
+  const end = view.pointer ?? (target && start ? edgeAnchor(target.frame, start) : null);
+  return <>
+    {items.filter((item) => valid.has(item.id)).map((item) => <div key={item.id} className="hq-canvas-connect-halo" aria-hidden="true" data-target={item.id === view.target || undefined} style={px(item.frame)} />)}
+    <div className="hq-canvas-connect-halo" aria-hidden="true" data-source style={px(from.frame)} />
+    {start && end && <svg className="hq-canvas-links hq-canvas-connect-line" aria-hidden="true" focusable="false"><path d={`M ${start.x} ${start.y} L ${end.x} ${end.y}`} /></svg>}
+  </>;
+}
+
+/** The links of a board: a curve and an arrowhead each, behind the frames, plus a label chip above them. */
+function LinkLayer({ links, stubs, selectedId, focus }: { readonly links: readonly ResolvedLink[]; readonly stubs: readonly ResolvedStub[]; readonly selectedId: string | null; readonly focus: string | null }) {
+  return <svg className="hq-canvas-links" aria-hidden="true" focusable="false" data-links={links.length}>
+    {stubs.map((stub) => <g key={stub.id} className="hq-canvas-stub" data-kind={stub.kind} data-stub-id={stub.id}>
+      <path className="hq-canvas-stub-line" d={`M ${stub.start.x} ${stub.start.y} L ${stub.end.x} ${stub.end.y}`} />
+    </g>)}
+    {links.map(({ link, path, end, angle }) => <g key={link.id} className="hq-canvas-link hq-enter-fade" data-link-id={link.id} data-kind={link.kind} data-selected={link.id === selectedId || undefined}
+      data-dim={focus !== null && link.flow !== focus ? true : undefined} data-focused={focus !== null && link.flow === focus ? true : undefined}>
+      <path className="hq-canvas-link-hit" d={path} />
+      <path className="hq-canvas-link-line" d={path} />
+      <g transform={`translate(${end.x} ${end.y}) rotate(${Math.round(angle * 100) / 100})`}><path className="hq-canvas-link-head" d="M0 0 L-9 -5 L-9 5 Z" /></g>
+    </g>)}
+  </svg>;
 }
 
 export function detectPlatform(): Platform {
@@ -107,23 +193,14 @@ function nodeLabel(registry: ProviderRegistry, placement: Placement): string {
   return description.status === 'ready' ? description.descriptor.title : fallbackTitle(placement.ref);
 }
 
-/** Removed items stay on screen until their exit animation ends. Never created under reduced motion. */
-function Ghost({ item, onDone, children }: { item: Placement; onDone: (id: string) => void; children: ReactNode }) {
-  useEffect(() => {
-    const timer = setTimeout(() => onDone(item.id), MOTION_DURATIONS.slow + 80);
-    return () => clearTimeout(timer);
-  }, [item.id, onDone]);
-  return <div className="hq-canvas-item" aria-hidden="true" data-hq-presence="exit" data-hq-motion="scale" style={px(item.frame)}
-    onAnimationEnd={(event) => { if (event.target === event.currentTarget) onDone(item.id); }}>{children}</div>;
-}
-
 /**
  * The infinite canvas surface. All behavior lives in the pure reducer; this
  * component translates DOM input into actions and renders the camera.
  */
-export function CanvasView({ state, dispatch, registry, platform, renderers = {}, label = 'Design canvas', settled = true }: CanvasViewProps) {
+export function CanvasView({ state, dispatch, registry, platform, renderers = {}, label = 'Design canvas', settled = true, links = [], beads = [], stubs = [], connect, focus, selectedLinkId = null, onSelectLink }: CanvasViewProps) {
   const root = useRef<HTMLDivElement>(null);
   const spaceHeld = useRef(false);
+  const linkingPointer = useRef(false);
   const noSnap = useRef(false);
   const stateRef = useRef(state);
   stateRef.current = state;
@@ -174,24 +251,10 @@ export function CanvasView({ state, dispatch, registry, platform, renderers = {}
   }, [state.focusId]);
 
   // Items added after the document loaded scale in, and removed ones scale out. Items already there never move on load.
-  const reducedMotion = useReducedMotion();
   const animateRef = useRef(false);
   const animate = animateRef.current;
   useEffect(() => { animateRef.current = settled; });
   const visibleItems = arrangement.items.filter((item) => !item.hidden);
-  const previousItems = useRef<readonly Placement[]>(visibleItems);
-  const [ghosts, setGhosts] = useState<readonly Placement[]>([]);
-  useLayoutEffect(() => {
-    const now = new Set<string>(visibleItems.map((item) => item.id));
-    const gone = animate && !reducedMotion ? previousItems.current.filter((item) => !now.has(item.id)) : [];
-    previousItems.current = visibleItems;
-    setGhosts((current) => {
-      const kept = current.filter((ghost) => !now.has(ghost.id));
-      const added = gone.filter((item) => !kept.some((ghost) => ghost.id === item.id));
-      return added.length === 0 && kept.length === current.length ? current : [...kept, ...added];
-    });
-  });
-  const dropGhost = useCallback((id: string) => setGhosts((current) => current.filter((ghost) => ghost.id !== id)), []);
 
   // After a real drag ends, the frames of what moved settle once more so the move reads as finished.
   const moving = state.gesture?.kind === 'move';
@@ -217,6 +280,22 @@ export function CanvasView({ state, dispatch, registry, platform, renderers = {}
     const hit = (event.target as HTMLElement).closest<HTMLElement>('[data-node-id]');
     const target = (hit?.dataset.nodeId ?? null) as NodeId | null;
     const pan = event.button === 1 || spaceHeld.current;
+    // With the connect tool on (or Alt held), pressing a card that can link starts a link rather than a drag.
+    if (connect !== undefined && !pan && event.button === 0 && target !== null && connect.onPointerStart(target, event.altKey)) {
+      event.currentTarget.setPointerCapture(event.pointerId);
+      linkingPointer.current = true;
+      root.current?.focus({ preventScroll: true });
+      return;
+    }
+    // A link is selected on its own: nothing else is, so the one inspector shows one thing.
+    const linkHit = target === null && !pan && event.button === 0 ? (event.target as Element).closest?.('[data-link-id]') ?? null : null;
+    if (linkHit) {
+      onSelectLink?.(linkHit.getAttribute('data-link-id'));
+      dispatch({ type: 'select', ids: [] });
+      root.current?.focus({ preventScroll: true });
+      return;
+    }
+    if (!pan) onSelectLink?.(null);
     event.currentTarget.setPointerCapture(event.pointerId);
     if (event.button === 1) event.preventDefault();
     if (!pan && target === null) root.current?.focus({ preventScroll: true });
@@ -239,16 +318,24 @@ export function CanvasView({ state, dispatch, registry, platform, renderers = {}
     aria-roledescription="canvas"
     aria-label={`${label}${state.readOnly ? ' (read-only)' : ''}`}
     data-gesture={state.gesture?.kind ?? undefined}
+    data-connect={connect === undefined ? undefined : connect.from !== null ? 'linking' : connect.armed ? 'armed' : undefined}
     data-grid={showGrid ? 'on' : 'off'}
     data-snap={snapping || undefined}
     style={cameraStyle(camera, { '--hq-canvas-grid': String(arrangement.grid.size) })}
     onPointerDown={onPointerDown}
     onPointerMove={(event) => {
+      if (linkingPointer.current) { connect?.onPointerMove(screenToWorld(stateRef.current.camera, point(event))); return; }
       noSnap.current = platform === 'mac' ? event.metaKey : event.ctrlKey;
       if (stateRef.current.gesture) dispatch({ type: 'pointer-move', point: point(event), noSnap: noSnap.current });
     }}
-    onPointerUp={() => dispatch({ type: 'pointer-up' })}
-    onPointerCancel={() => dispatch({ type: 'pointer-cancel' })}
+    onPointerUp={(event) => {
+      if (linkingPointer.current) { linkingPointer.current = false; connect?.onPointerEnd(screenToWorld(stateRef.current.camera, point(event))); return; }
+      dispatch({ type: 'pointer-up' });
+    }}
+    onPointerCancel={() => {
+      if (linkingPointer.current) { linkingPointer.current = false; connect?.onCancel(); return; }
+      dispatch({ type: 'pointer-cancel' });
+    }}
     onLostPointerCapture={() => { if (stateRef.current.gesture) dispatch({ type: 'pointer-up' }); }}
     onFocus={(event) => {
       if (event.target === root.current) { if (stateRef.current.focusId !== null) dispatch({ type: 'focus', id: null }); return; }
@@ -256,7 +343,10 @@ export function CanvasView({ state, dispatch, registry, platform, renderers = {}
       if (id && id !== stateRef.current.focusId) dispatch({ type: 'focus', id });
     }}
     onKeyDown={(event) => {
+      if (event.target instanceof HTMLInputElement || event.target instanceof HTMLTextAreaElement) { /* typing is never a command */ }
+      else if (connect?.onKey({ key: event.key, shiftKey: event.shiftKey, altKey: event.altKey, ctrlKey: event.ctrlKey, metaKey: event.metaKey })) { event.preventDefault(); return; }
       if (event.key === ' ' && !event.repeat) spaceHeld.current = true;
+      if (event.key === 'Escape' && selectedLinkId !== null) { event.preventDefault(); onSelectLink?.(null); return; }
       if (event.target instanceof HTMLInputElement || event.target instanceof HTMLTextAreaElement) return;
       const input = { key: event.key, code: event.code, shiftKey: event.shiftKey, altKey: event.altKey, ctrlKey: event.ctrlKey, metaKey: event.metaKey };
       if (!handlesKey(stateRef.current, input, platform)) {
@@ -273,17 +363,25 @@ export function CanvasView({ state, dispatch, registry, platform, renderers = {}
     onBlur={() => { spaceHeld.current = false; }}
   >
     <div className="hq-canvas-world">
+      {links.length + stubs.length > 0 && <LinkLayer links={links} stubs={stubs} selectedId={selectedLinkId} focus={focus?.flow ?? null} />}
       {arrangement.artboards.map((board) => <div
         key={board.id} className="hq-canvas-artboard" data-node-id={board.id} data-selected={selected.has(board.id) || undefined}
         role="group" aria-label={`Artboard ${board.name}`} tabIndex={state.focusId === board.id ? 0 : -1}
         style={px(board.frame)} />)}
       {visibleItems.map((item) => <ItemShell key={item.id} enter={animate} item={item} selected={selected.has(item.id)} dragging={draggingIds.has(item.id)}
-        label={nodeLabel(registry, item)} tabIndex={state.focusId === item.id ? 0 : -1}>
-        <ItemContent placement={item} registry={registry} renderers={renderers} zoom={camera.zoom} />
+        label={nodeLabel(registry, item)} tabIndex={state.focusId === item.id ? 0 : -1} outside={focus !== undefined && !focus.inside.has(item.id)}>
+        {focus !== undefined && !focus.inside.has(item.id)
+          ? <div className="hq-canvas-outline-card"><span>{nodeLabel(registry, item)}</span></div>
+          : <ItemContent placement={item} registry={registry} renderers={renderers} zoom={camera.zoom} />}
       </ItemShell>)}
-      {ghosts.map((item) => <Ghost key={`gone:${item.id}`} item={item} onDone={dropGhost}>
-        <ItemContent placement={item} registry={registry} renderers={renderers} zoom={camera.zoom} />
-      </Ghost>)}
+      {connect !== undefined && connect.from !== null && <ConnectLayer view={connect} items={visibleItems} />}
+      {camera.zoom >= LINK_LABEL_MIN_ZOOM && beads.map((item) => <BeadRow key={item.placement.id} item={item} zoom={camera.zoom} />)}
+      {camera.zoom >= LINK_LABEL_MIN_ZOOM && stubs.map((stub) => <StubPill key={stub.id} stub={stub} compact={camera.zoom < STUB_COMPACT_BELOW} />)}
+      {camera.zoom >= LINK_LABEL_MIN_ZOOM && links.map(({ link, mid, room }) => <span key={link.id} className="hq-canvas-link-label hq-enter-fade" data-link-id={link.id}
+        data-kind={link.kind} data-selected={link.id === selectedLinkId || undefined} data-dim={focus !== undefined && link.flow !== focus.flow ? true : undefined} title={link.label}
+        style={{ left: mid.x, top: mid.y, '--hq-link-room': String(Math.round(room)) } as CSSProperties}>
+        {link.step !== undefined && <b>{link.step}</b>}<span>{link.label}</span>
+      </span>)}
     </div>
     <div className="hq-canvas-overlay" aria-hidden="true">
       {arrangement.artboards.map((board) => <span key={board.id} className="hq-canvas-artboard-name" style={frameVars(board.frame)}>{board.name}</span>)}
@@ -308,12 +406,12 @@ export function CanvasView({ state, dispatch, registry, platform, renderers = {}
 }
 
 /** One placed item. `enter` is read once, when the item first mounts, so it never replays on later renders. */
-function ItemShell({ item, selected, dragging, label, tabIndex, enter, children }: {
-  item: Placement; selected: boolean; dragging: boolean; label: string; tabIndex: 0 | -1; enter: boolean; children: ReactNode;
+function ItemShell({ item, selected, dragging, label, tabIndex, enter, outside, children }: {
+  item: Placement; selected: boolean; dragging: boolean; label: string; tabIndex: 0 | -1; enter: boolean; outside: boolean; children: ReactNode;
 }) {
   const [entering] = useState(enter);
-  return <div className={entering ? 'hq-canvas-item hq-enter-scale' : 'hq-canvas-item'} data-node-id={item.id} data-selected={selected || undefined}
-    data-locked={item.locked || undefined} data-dragging={dragging || undefined} role="button" aria-pressed={selected}
+  return <div className={entering ? 'hq-canvas-item hq-canvas-land' : 'hq-canvas-item'} data-node-id={item.id} data-selected={selected || undefined}
+    data-locked={item.locked || undefined} data-dragging={dragging || undefined} data-outside={outside || undefined} role="button" aria-pressed={selected}
     aria-label={label} tabIndex={tabIndex} style={px(item.frame)}>
     {children}
   </div>;

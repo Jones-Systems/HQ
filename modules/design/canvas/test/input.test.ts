@@ -33,6 +33,12 @@ test('key commands respect platform modifiers and leave unowned keys to the brow
   assert.deepEqual(keyCommand(key(']', { ctrlKey: true, code: 'BracketRight' }), 'other', true), { kind: 'reorder', order: 'forward' });
   assert.deepEqual(keyCommand(key('}', { ctrlKey: true, shiftKey: true, code: 'BracketRight' }), 'other', true), { kind: 'reorder', order: 'front' });
   assert.deepEqual(keyCommand(key('@', { shiftKey: true, code: 'Digit2' }), 'other', true), { kind: 'fit', target: 'selection' });
+  // Ctrl (Cmd on a Mac) with arrows resizes a selection; Alt+arrows stay as pan; with nothing selected they are not ours.
+  assert.deepEqual(keyCommand(key('ArrowRight', { ctrlKey: true }), 'other', true), { kind: 'resize', dw: 1, dh: 0 });
+  assert.deepEqual(keyCommand(key('ArrowUp', { ctrlKey: true, shiftKey: true }), 'other', true), { kind: 'resize', dw: 0, dh: -10 });
+  assert.deepEqual(keyCommand(key('ArrowDown', { metaKey: true }), 'mac', true), { kind: 'resize', dw: 0, dh: 1 });
+  assert.deepEqual(keyCommand(key('ArrowDown', { ctrlKey: true }), 'mac', true), { kind: 'nudge', dx: 0, dy: 1 }, 'Ctrl is not the modifier on a Mac, so it is a plain nudge');
+  assert.equal(keyCommand(key('ArrowRight', { ctrlKey: true }), 'other', false), null);
   for (const unowned of ['a', 'F5', 'c']) assert.equal(keyCommand(key(unowned), 'other', true), null);
   assert.equal(keyCommand(key('c', { ctrlKey: true }), 'other', true), null, 'copy is left to the platform');
 });

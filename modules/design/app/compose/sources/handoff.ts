@@ -64,6 +64,3 @@ export function createHandoffQueue(limit = HANDOFF_LIMIT): HandoffQueue {
     },
   };
 }
-
-/** Items waiting for a Taste rating. */
-export const tasteQueue: HandoffQueue = createHandoffQueue();

@@ -23,6 +23,9 @@ import {
   type PlayerNoticeView, type StripJoin, type TraversedEdge, type VersionPin,
 } from './presentation.ts';
 import type { FlowItemKind } from './canvas.ts';
+import { FlowModeSwitcher, FlowOutline, FlowStoryboards, UnreachableBand, type FlowMode } from './modes.ts';
+
+export { FLOW_MODES, parseFlowMode, type FlowMode } from './modes.ts';
 
 export type { PlayerNoticeView, TraversedEdge, VersionPin } from './presentation.ts';
 
@@ -61,6 +64,22 @@ const panel: CSSProperties = { border: '1px solid var(--line)', borderRadius: 8,
 const PLATFORM_LABELS: Readonly<Record<FlowDocument['platform'], string>> = { web: 'Website', ios: 'iOS', android: 'Android', desktop: 'Desktop' };
 /** How far a new screen travels while it slides in; matches `--hq-motion-distance-lg`. */
 const SLIDE_DISTANCE = 16;
+
+/**
+ * Where a new screen starts from, by the transition its link declares: push and pop slide sideways, modal rises, dismiss
+ * drops in from above, and fade or instant cut. A step with no link (Next, Back) slides by its direction. Always a
+ * translation: the wrapper holds the capture, so it never gets an opacity. Null means cut.
+ */
+export function stepMotion(declared: string | null, direction: 'forward' | 'back' | 'none'): string | null {
+  switch (declared) {
+    case 'push': return `translate(${SLIDE_DISTANCE}px, 0)`;
+    case 'pop': return `translate(${-SLIDE_DISTANCE}px, 0)`;
+    case 'modal': return `translate(0, ${SLIDE_DISTANCE}px)`;
+    case 'dismiss': return `translate(0, ${-SLIDE_DISTANCE}px)`;
+    case 'fade': case 'instant': return null;
+    default: return direction === 'none' ? null : `translate(${direction === 'forward' ? SLIDE_DISTANCE : -SLIDE_DISTANCE}px, 0)`;
+  }
+}
 /** The map never shrinks below this share of its natural size; a narrower column scrolls instead. */
 const MAP_MIN_SCALE = 0.62;
 const ARROWS = [{ variant: '', className: 'hqd-flows__arrow' }, { variant: '-active', className: 'hqd-flows__arrow is-active' }, { variant: '-broken', className: 'hqd-flows__arrow is-broken' }] as const;
@@ -271,6 +290,12 @@ function stepKeys(order: readonly ScreenId[], current: ScreenId | null, show: (s
   };
 }
 
+/** A, B, C … for the nth hotspot on a screen, then AA, AB … so a screen with many still has a distinct mark for each. */
+export function hotspotLetter(at: number): string {
+  const base = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ';
+  return at < 26 ? base.charAt(at) : `${base.charAt(Math.floor(at / 26) - 1)}${base.charAt(at % 26)}`;
+}
+
 export interface PrototypePlayerViewProps {
   readonly player: Player;
   readonly state: PlayerState;
@@ -295,23 +320,22 @@ export function PrototypePlayerView({ player, state, dispatch, previews = FAKE_P
   const phone = screen ? phoneSized(screen.viewport, player.flow.platform) : false;
   const hotspots = screen ? player.hotspotsOn(screen.id) : [];
   const [showHotspots, setShowHotspots] = useState(false);
-  const [probe, setProbe] = useState<{ readonly screenId: ScreenId; readonly n: number } | null>(null);
+  // The link whose row or outline is being pointed at, so the two highlight together.
+  const [hot, setHot] = useState<HotspotId | null>(null);
   const slide = useRef<HTMLDivElement>(null);
   const stage = useRef<HTMLDivElement>(null);
   const handled = useRef<number | null>(null);
   const refocus = useRef(false);
   const move = useMemo(() => lastMove(state.steps), [state.steps]);
-  const probing = probe !== null && screen !== undefined && probe.screenId === screen.id ? probe.n : 0;
 
-  // A new screen slides in from the side it came from while its frame wrapper fades up. The capture itself is never
-  // faded, filtered or recoloured, and nothing runs for the first screen or under reduced motion.
+  // A new screen slides in from the side it came from, translating only. The wrapper holds the capture, so it is never
+  // given an opacity: the capture is never faded, filtered or recoloured, and nothing runs for the first screen or under reduced motion.
   useLayoutEffect(() => {
     if (handled.current !== null && move !== null && handled.current !== move.index) {
       const direction = moveDirection(order, move);
-      if (direction !== 'none' && slide.current) {
-        const dx = direction === 'forward' ? SLIDE_DISTANCE : -SLIDE_DISTANCE;
-        motion.animate(slide.current, [{ opacity: 0, transform: `translateX(${dx}px)` }, { opacity: 1, transform: 'translateX(0)' }], { duration: 'slow', easing: 'enter' });
-      }
+      const declared = move.edgeId === null ? null : player.flow.hotspots.find((hotspot) => hotspot.id === move.edgeId)?.transition.animation ?? null;
+      const from = stepMotion(declared, direction);
+      if (from !== null && slide.current) motion.animate(slide.current, [{ transform: from }, { transform: 'translate(0, 0)' }], { duration: 'slow', easing: 'enter' });
     }
     handled.current = move?.index ?? null;
     // A hotspot that was just used has left the page with the old screen; keep keyboard focus on the stage.
@@ -329,10 +353,20 @@ export function PrototypePlayerView({ player, state, dispatch, previews = FAKE_P
     const x = (event.clientX - box.left - frame.clientLeft) / frame.clientWidth * screen.viewport.w;
     const y = (event.clientY - box.top - frame.clientTop) / frame.clientHeight * screen.viewport.h;
     // Like Figma: a click that misses every hotspot briefly shows where the links are.
-    if (hotspots.length > 0 && !player.hitTest(screen.id, { x, y })) setProbe({ screenId: screen.id, n: probing + 1 });
+    if (hotspots.length > 0 && !player.hitTest(screen.id, { x, y })) setShowHotspots(true);
     dispatch({ type: 'click', point: { x, y } });
   };
-  const onKeyDown = stepKeys(order, state.current, (target) => { refocus.current = true; dispatch({ type: 'start', screenId: target }); });
+  const stepOnKey = stepKeys(order, state.current, (target) => { refocus.current = true; dispatch({ type: 'start', screenId: target }); });
+  // H shows or hides the hotspot outlines, from anywhere in the player except a field that is taking text.
+  const onKeyDown = (event: KeyboardEvent<HTMLElement>): void => {
+    const typing = event.target instanceof HTMLElement && /^(INPUT|TEXTAREA|SELECT)$/.test(event.target.tagName);
+    if (!typing && !event.defaultPrevented && !event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey && (event.key === 'h' || event.key === 'H') && hotspots.length > 0) {
+      event.preventDefault();
+      setShowHotspots((on) => !on);
+      return;
+    }
+    stepOnKey(event);
+  };
 
   const noticeView = notice === null ? null : h('div', { key: state.steps.length, className: 'hqd-flows__notice', 'data-player-alert': true, 'data-hq-presence': 'enter', 'data-hq-motion': 'collapse' },
     ui?.notice ? ui.notice(notice)
@@ -349,7 +383,7 @@ export function PrototypePlayerView({ player, state, dispatch, previews = FAKE_P
       h('span', { className: 'hqd-flows__spacer' }),
       linked ? h('button', {
         type: 'button', className: 'hq-btn hq-btn--ghost hq-btn--sm hqd-flows__tool hqd-flows__hotspot-toggle', 'data-hotspot-toggle': true, 'aria-pressed': showHotspots, disabled: hotspots.length === 0,
-        title: hotspots.length === 0 ? 'No hotspots on this screen' : 'Outline the clickable areas on this screen', onClick: () => setShowHotspots((on) => !on),
+        title: hotspots.length === 0 ? 'No hotspots on this screen' : 'Outline the clickable areas on this screen (H)', onClick: () => setShowHotspots((on) => !on),
       }, 'Show hotspots') : null),
     screen ? h('p', { className: 'hqd-flows__position', 'aria-live': 'polite', 'data-player-position': position + 1 },
       h('strong', null, name), h('span', { className: 'hqd-flows__muted' }, ` · screen ${position + 1} of ${sequence.length}`)) : null,
@@ -367,29 +401,32 @@ export function PrototypePlayerView({ player, state, dispatch, previews = FAKE_P
           preview ? h('img', { src: preview, alt: `Saved capture of ${name}`, draggable: false, style: { position: 'absolute', inset: 0, width: '100%', height: '100%', objectFit: 'cover', objectPosition: 'top', pointerEvents: 'none' } })
             : h('span', { 'data-capture-missing': true, style: { position: 'absolute', inset: 0, display: 'grid', placeContent: 'center', gap: 4, padding: 16, textAlign: 'center', fontSize: 13, pointerEvents: 'none' } },
               h('strong', null, name), h('span', null, previews.unavailableReason?.(screen) ?? 'No capture image is available for this screen.')),
-          hotspots.map((hotspot) => {
+          // Over a capture the player draws lines and a letter chip only: no fill, no destination text, no motion.
+          hotspots.map((hotspot, at) => {
             const edge = player.edgeFor(hotspot.id)!;
             const target = targetText(edge.resolution, player.index, names);
-            const centre = (hotspot.rect.x + hotspot.rect.width / 2) / screen.viewport.w;
+            const letter = hotspotLetter(at);
             return h('button', {
-              key: `${hotspot.id}:${probing}`, type: 'button', className: 'hqd-flows__hotspot', 'data-edge-id': edge.id, 'data-from': edge.from, 'data-to': edgeTargetAttribute(edge.resolution),
-              'data-resolution': edge.resolution.status, 'data-side': centre > 0.5 ? 'end' : 'start', 'data-near-top': hotspot.rect.y / screen.viewport.h < 0.12 ? 'true' : undefined,
-              'data-probe': probing > 0 ? 'true' : undefined,
+              key: hotspot.id, type: 'button', className: 'hqd-flows__hotspot', 'data-edge-id': edge.id, 'data-from': edge.from, 'data-to': edgeTargetAttribute(edge.resolution),
+              'data-resolution': edge.resolution.status, 'data-near-top': hotspot.rect.y / screen.viewport.h < 0.12 ? 'true' : undefined, 'data-hot': hot === hotspot.id ? 'true' : undefined,
               'aria-label': `${hotspot.label} → ${target}`, onClick: () => activate(hotspot.id),
+              onMouseEnter: () => setHot(hotspot.id), onMouseLeave: () => setHot(null), onFocus: () => setHot(hotspot.id), onBlur: () => setHot(null),
               style: {
                 position: 'absolute', left: `${hotspot.rect.x / screen.viewport.w * 100}%`, top: `${hotspot.rect.y / screen.viewport.h * 100}%`,
                 width: `${hotspot.rect.width / screen.viewport.w * 100}%`, height: `${hotspot.rect.height / screen.viewport.h * 100}%`,
                 cursor: 'pointer', padding: 0, minHeight: 0, border: 0, background: 'transparent',
               },
-            }, h('span', { className: 'hqd-flows__hotspot-label', 'aria-hidden': true }, `${hotspot.label} → ${target}`));
+            }, h('span', { className: 'hqd-flows__hotspot-chip', 'aria-hidden': true }, letter));
           })))) : null,
     h('p', { className: 'hqd-flows__muted hqd-flows__playback', 'data-playback': 'recorded' }, 'Saved captures are still images recorded from the live preview, not the live page.'),
     screen && hotspots.length > 0 ? h('div', { className: 'hqd-flows__link-row', role: 'group', 'aria-label': `Links on ${name}` },
       h('span', { className: 'hqd-flows__label' }, 'Links'),
-      hotspots.map((hotspot) => {
+      hotspots.map((hotspot, at) => {
         const edge = player.edgeFor(hotspot.id)!;
-        const text = `${hotspot.label} → ${targetText(edge.resolution, player.index, names)}`;
-        return h('button', { key: hotspot.id, type: 'button', className: 'hqd-flows__link-chip', 'data-link-edge': edge.id, 'data-resolution': edge.resolution.status, title: text, onClick: () => activate(hotspot.id) },
+        const how = hotspot.transition.animation === 'instant' ? '' : ` · ${hotspot.transition.animation} ${hotspot.transition.durationMs}`;
+        const text = `${hotspotLetter(at)} · ${hotspot.label} → ${targetText(edge.resolution, player.index, names)}${how}`;
+        return h('button', { key: hotspot.id, type: 'button', className: 'hqd-flows__link-chip', 'data-link-edge': edge.id, 'data-resolution': edge.resolution.status, 'data-hot': hot === hotspot.id ? 'true' : undefined, title: text,
+          onClick: () => activate(hotspot.id), onMouseEnter: () => setHot(hotspot.id), onMouseLeave: () => setHot(null), onFocus: () => setHot(hotspot.id), onBlur: () => setHot(null) },
           h('span', { className: 'hqd-flows__link-chip-text' }, text));
       })) : null,
     state.notice?.kind === 'miss' ? h('p', { className: 'hqd-flows__muted', 'data-player-miss': true }, `No hotspot at ${Math.round(state.notice.point.x)}, ${Math.round(state.notice.point.y)}.`) : null,
@@ -529,10 +566,16 @@ export interface FlowsWorkspaceProps {
   /** The flow is already waiting to be rated. */
   readonly rated?: boolean;
   readonly ui?: FlowsUi;
+  /** Which view of the flow to show. Omit it for the player alone, without the view switcher. */
+  readonly mode?: FlowMode;
+  /** Called when the owner picks another view, or opens a screen from Storyboards, Outline or Board (which shows the player). */
+  readonly onModeChange?: (mode: FlowMode) => void;
+  /** The caller's own view switch (for example the kit's segmented control). It replaces the built-in one; the caller owns `mode`. */
+  readonly modeSwitcher?: ReactNode;
 }
 
 /** Screens, player, map and issues for one flow. `key` the component by flow id to reset playback. */
-export function FlowsWorkspace({ flow, previews = FAKE_PREVIEWS, onOpenLive, pins, switcher, onRate, rated = false, ui }: FlowsWorkspaceProps): ReactElement {
+export function FlowsWorkspace({ flow, previews = FAKE_PREVIEWS, onOpenLive, pins, switcher, onRate, rated = false, ui, mode = 'player', onModeChange, modeSwitcher }: FlowsWorkspaceProps): ReactElement {
   const motion = ui?.motion ?? NO_MOTION;
   const { player, state, dispatch } = usePrototypePlayer(flow);
   const issues = useMemo(() => validateFlow(flow), [flow]);
@@ -542,7 +585,24 @@ export function FlowsWorkspace({ flow, previews = FAKE_PREVIEWS, onOpenLive, pin
   const errors = issues.filter((issue) => issue.severity === 'error').length;
   const notes = issues.length - errors;
   const show = (screenId: ScreenId) => dispatch({ type: 'start', screenId });
-  return h('div', { className: 'hqd-flows', 'data-flows-workspace': flow.id },
+  // Opening a screen from another view lands in the player on that screen, so the three views and the player agree on where you are.
+  const open = (screenId: ScreenId) => { show(screenId); onModeChange?.('player'); };
+  const body = mode === 'storyboards' ? h(FlowStoryboards, { flow, previews, onShow: open, current: state.current })
+    : mode === 'outline' ? h(FlowOutline, { flow, onShow: open, current: state.current })
+      : mode === 'board' ? h('div', { className: 'hqd-flows__board', 'data-flow-board': true },
+        h(UnreachableBand, { flow, onShow: open }),
+        h(FlowMapView, { flow, onPlayFrom: open, currentScreenId: state.current, previousScreenId: move?.from ?? null, traversed, motion }))
+        : [
+          h(Filmstrip, { key: 'strip', flow, current: state.current, previews, onShow: show, motion }),
+          h('div', { key: 'body', className: 'hqd-flows__body' },
+            h('details', { className: 'hqd-flows__map-panel', 'data-map-panel': true },
+              h('summary', null, h('span', null, 'Map'), h('span', { className: 'hqd-flows__muted' }, plural(flow.hotspots.length, 'link'))),
+              // Beside the player the panel is always open and its summary is hidden; this heading takes the summary's place.
+              h('p', { className: 'hqd-flows__map-heading', 'aria-hidden': true }, h('span', null, 'Map'), h('span', { className: 'hqd-flows__muted' }, plural(flow.hotspots.length, 'link'))),
+              h(FlowMapView, { flow, onPlayFrom: show, currentScreenId: state.current, previousScreenId: move?.from ?? null, traversed, motion, embedded: true })),
+            h(PrototypePlayerView, { player, state, dispatch, previews, ...(onOpenLive ? { onOpenLive } : {}), ...(ui ? { ui } : {}) })),
+        ];
+  return h('div', { className: 'hqd-flows', 'data-flows-workspace': flow.id, 'data-flow-mode': mode },
     h('header', { className: 'hqd-flows__header' },
       h('div', { className: 'hqd-flows__title-row' },
         h('h2', { className: 'hqd-flows__title' }, flow.title),
@@ -552,15 +612,9 @@ export function FlowsWorkspace({ flow, previews = FAKE_PREVIEWS, onOpenLive, pin
           title: rated ? 'This flow is waiting in Taste. Open Taste from the notification, or send it again to check.' : 'Send this flow to Taste for a rating' },
         icon(rated ? 'check' : 'star'), rated ? 'Waiting in Taste' : 'Rate this flow') : null),
       switcher ?? null,
+      modeSwitcher ?? (onModeChange ? h(FlowModeSwitcher, { mode, onChange: onModeChange }) : null),
       pins ? h(PinsRow, { pins, names }) : null),
-    h(Filmstrip, { flow, current: state.current, previews, onShow: show, motion }),
-    h('div', { className: 'hqd-flows__body' },
-      h('details', { className: 'hqd-flows__map-panel', 'data-map-panel': true },
-        h('summary', null, h('span', null, 'Map'), h('span', { className: 'hqd-flows__muted' }, plural(flow.hotspots.length, 'link'))),
-        // Beside the player the panel is always open and its summary is hidden; this heading takes the summary's place.
-        h('p', { className: 'hqd-flows__map-heading', 'aria-hidden': true }, h('span', null, 'Map'), h('span', { className: 'hqd-flows__muted' }, plural(flow.hotspots.length, 'link'))),
-        h(FlowMapView, { flow, onPlayFrom: show, currentScreenId: state.current, previousScreenId: move?.from ?? null, traversed, motion, embedded: true })),
-      h(PrototypePlayerView, { player, state, dispatch, previews, ...(onOpenLive ? { onOpenLive } : {}), ...(ui ? { ui } : {}) })),
+    body,
     issues.length === 0 ? null : h('section', { 'aria-label': 'Flow issues', className: 'hqd-flows__issues' },
       h('details', { className: 'hqd-flows__disclosure', open: errors > 0 },
         h('summary', null,

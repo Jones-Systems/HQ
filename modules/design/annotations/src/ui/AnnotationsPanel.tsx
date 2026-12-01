@@ -56,7 +56,9 @@ export function AnnotationList(props: AnnotationListProps) {
       <input type="checkbox" checked={props.revisitOnly} onChange={(event) => props.onRevisitOnly(event.target.checked)} />
       Show Revisit only
     </label>
-    {visible.length === 0 ? <p style={{ padding: 10, margin: 0 }}>No annotations yet.</p> : null}
+    {visible.length === 0 ? <p style={{ padding: 10, margin: 0 }}>{props.revisitOnly && props.annotations.length > 0
+      ? 'None of the annotations is marked Revisit. Mark one Revisit, or turn the filter off to see them all.'
+      : 'No annotations yet. Choose a tool in the toolbar, then mark the capture to add the first one.'}</p> : null}
     <ol style={{ listStyle: 'none', margin: 0, padding: 0 }}>
       {visible.map((annotation) => {
         const marked = props.revisit.has(annotation.id);

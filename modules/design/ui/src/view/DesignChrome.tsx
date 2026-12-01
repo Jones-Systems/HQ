@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useLayoutEffect, useReducer, useRef, useState, useSyncExternalStore, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState, useSyncExternalStore, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent } from 'react';
+import { useRegisteredCommands, useRegisterCommands, type HostCommand } from '@hq/ui';
 import type { ModulePort } from '@hq/contracts';
 import { DESIGN_NAV_IDS, type DesignLocation, type ShellContextPort } from '../../contract.ts';
 import type { DesignCore } from '../domain-core.ts';
@@ -11,10 +12,14 @@ import { cancelSwitch, confirmSwitch, INITIAL_GUARD, proposeSwitch, type GuardSt
 import type { DesignRegistry } from '../registry.ts';
 import { sectionPayloadsFor } from '../section-payload.ts';
 import { chromeTheme } from '../theme.ts';
+import { InspectorSlotContext, type InspectorSlot } from '../inspector-slot.tsx';
 import { CommandPalette } from './CommandPalette.tsx';
 import { ProjectSwitchPrompt } from './ProjectSwitchPrompt.tsx';
 import { SectionOutlet, type SectionView } from './SectionOutlet.tsx';
 import './design-ui.css';
+
+/** Ids of Design's commands in the host's registry. The chrome treats any of them being listed as the host palette being live. */
+const HOST_COMMAND_PREFIX = 'design.';
 
 export interface DesignChromeProps {
   readonly port: ModulePort;
@@ -105,7 +110,10 @@ export function DesignChrome({ port, shell, core, registry, projects, mac, useKi
   // a bare, restored, Back or reference destination is shown with that view but never rewritten to carry it.
   const route = resolveDesignRoute({ requested, registry, lastSection: session.lastSection, remembered: (sectionId) => payloads.view(projectId, sectionId) });
   const location: DesignLocation = route.location;
-  const view: ChromeView = { location, sectionsByNav, visible, squeezed: resolved.squeezed, lastSection: session.lastSection, hosted };
+  // One palette: when a shell hosts a command registry, Design's commands are listed in the shell's palette and Design shows none.
+  const registered = useRegisteredCommands();
+  const hostPalette = registered.some((command) => command.id.startsWith(HOST_COMMAND_PREFIX));
+  const view: ChromeView = { location, sectionsByNav, visible, squeezed: resolved.squeezed, lastSection: session.lastSection, hosted, hostPalette };
   const stops = tabStops(view);
   const activeSection = location.section === null ? undefined : registry.get(location.section);
 
@@ -130,7 +138,9 @@ export function DesignChrome({ port, shell, core, registry, projects, mac, useKi
     if (!sameLocation(next, requested)) port.navigate(formatDestination(next));
   };
   const navigateSub = (sub: string | null) => {
-    if (activeSection !== undefined) go({ nav: location.nav, section: activeSection.id, sub });
+    if (activeSection === undefined) return;
+    if (sub === null) payloads.setView(projectId, activeSection.id, null);
+    go({ nav: location.nav, section: activeSection.id, sub });
   };
   const setPanels = (next: typeof session.panels) => {
     for (const panel of ['sidebar', 'inspector'] as const) {
@@ -216,13 +226,24 @@ export function DesignChrome({ port, shell, core, registry, projects, mac, useKi
       case 'propose-project': propose(action.projectId, action.label, 'palette'); break; // the prompt takes focus
     }
   };
-  const commands = palette.open ? buildCommands({
+  const commandList = buildCommands({
     ...view, currentProjectId: projectId, ...(projects ? { projects } : {}),
     sections: registry.sections.map((section) => ({
       id: section.id, title: section.title, nav: section.nav, commands: section.commands,
       ...(section.subRoutes === undefined ? {} : { subRoutes: section.subRoutes }),
     })),
-  }) : [];
+  });
+  const commands = palette.open ? commandList : [];
+  // Registering starts nothing and does nothing without a host registry; the commands exist while Design is mounted.
+  useRegisterCommands('design', commandList.map((command): HostCommand => ({
+    id: `${HOST_COMMAND_PREFIX}${command.id}`, title: command.title, group: 'Design', keywords: [...command.keywords], run: () => runAction(command.action),
+  })));
+
+  // The inspector's slot: a section with something to inspect draws it here, so there is one inspector, not two.
+  const [slotElement, setSlotElement] = useState<HTMLElement | null>(null);
+  const [claims, setClaims] = useState(0);
+  const claim = useCallback(() => { setClaims((count) => count + 1); return () => setClaims((count) => count - 1); }, []);
+  const slot = useMemo<InspectorSlot>(() => ({ element: slotElement, claim }), [slotElement, claim]);
 
   const confirmProject = (token: number) => {
     const result = confirmSwitch(guard, token);
@@ -240,7 +261,7 @@ export function DesignChrome({ port, shell, core, registry, projects, mac, useKi
     if (shortcut === null || shortcut.type === 'dismiss') return; // nothing open to dismiss
     // Hosted, the shell owns Mod+\ and any Mod+K that did not start inside Design: leave those events untouched.
     if (shortcut.type === 'host-nav-toggle') return;
-    if (shortcut.type === 'palette' && !ownsPalette(hosted, insideChrome)) return;
+    if (shortcut.type === 'palette' && !ownsPalette(hosted, insideChrome, hostPalette)) return;
     event.preventDefault();
     switch (shortcut.type) {
       case 'palette': openPalette(); break;
@@ -332,10 +353,10 @@ export function DesignChrome({ port, shell, core, registry, projects, mac, useKi
   // Commands and the panel toggles. Hosted, the sidebar toggle is gone with the sidebar.
   const toolPanels: readonly PanelId[] = hosted ? ['inspector'] : ['sidebar', 'inspector'];
   const tools = <div className="hqd-bar-tools">
-    <button type="button" {...stopProps('palette')} className="hqd-palette-button"
+    {!hostPalette && <button type="button" {...stopProps('palette')} className="hqd-palette-button"
       aria-haspopup="dialog" aria-keyshortcuts={mac ? 'Meta+K' : 'Control+K'} onClick={openPalette}>
       <span>Commands</span><kbd>{mac ? '⌘K' : 'Ctrl K'}</kbd>
-    </button>
+    </button>}
     {toolPanels.map((panel) => <button key={panel} type="button"
       {...stopProps(`toggle:${panel}`)} className="hqd-icon-button"
       aria-pressed={visible[panel]} aria-controls={`hqd-${panel}`} aria-label={panel === 'sidebar' ? 'Sidebar' : 'Inspector'}
@@ -349,7 +370,7 @@ export function DesignChrome({ port, shell, core, registry, projects, mac, useKi
     </button>)}
   </div>;
   const crumb = hosted ? crumbFor(route, registry) : [];
-  return <div className="hqd-chrome" data-hqd-chrome="" data-hqd-hosted={hosted ? '' : undefined} data-appearance={snapshot.appearance} style={style} ref={rootRef}>
+  return <InspectorSlotContext.Provider value={slot}><div className="hqd-chrome" data-hqd-chrome="" data-hqd-hosted={hosted ? '' : undefined} data-hqd-host-palette={hostPalette ? '' : undefined} data-appearance={snapshot.appearance} style={style} ref={rootRef}>
     {hosted
       ? <header className="hqd-bar hqd-pagehead">
         <nav className="hqd-crumb" aria-label="Breadcrumb">
@@ -401,6 +422,9 @@ export function DesignChrome({ port, shell, core, registry, projects, mac, useKi
         <aside id="hqd-inspector" {...stopProps('inspector')} className="hqd-inspector"
           style={{ width: resolved.inspector }} tabIndex={0} aria-label="Inspector">
           <h2 className="hqd-heading" title="Inspector">Inspector</h2>
+          <div className="hqd-inspector-slot" ref={setSlotElement} />
+          <details className="hqd-inspector-facts" open={claims === 0}>
+          <summary>About this workspace</summary>
           <dl className="hqd-facts">
             <dt>Location</dt><dd>{NAV_LABELS[location.nav]}{activeSection ? ` / ${activeSection.title}` : ''}</dd>
             <dt>Appearance</dt><dd>{snapshot.appearance === 'dark' ? 'Dark' : 'Light'} chrome; captures keep their own colours</dd>
@@ -417,11 +441,12 @@ export function DesignChrome({ port, shell, core, registry, projects, mac, useKi
           <dl className="hqd-shortcuts">{shortcutHints(hosted).map((hint) => <div key={hint.keys}>
             <dt><kbd>{mac ? hint.keys.replaceAll('Mod', '⌘') : hint.keys.replaceAll('Mod', 'Ctrl')}</kbd></dt><dd>{hint.action}</dd>
           </div>)}</dl>
+          </details>
         </aside>}
     </div>
-    {palette.open && <CommandPalette commands={commands} state={palette} dispatch={paletteDispatch} run={runAction} close={closePalette} />}
+    {palette.open && !hostPalette && <CommandPalette commands={commands} state={palette} dispatch={paletteDispatch} run={runAction} close={closePalette} />}
     {guard.pending !== null && <ProjectSwitchPrompt proposal={guard.pending} currentName={snapshot.context.name}
       available={shell.requestProjectContext !== null} confirm={confirmProject}
       cancel={() => { guardDispatch({ type: 'cancel' }); afterCommit(() => focusStop('workspace')); }} />}
-  </div>;
+  </div></InspectorSlotContext.Provider>;
 }

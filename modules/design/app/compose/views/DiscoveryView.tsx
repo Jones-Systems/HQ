@@ -23,8 +23,8 @@ export function DiscoveryView({ navigate }: DesignSectionProps) {
   const onSendToTaste = useCallback((row: CatalogRow, { imageUrl }: { readonly imageUrl: string | null }) => {
     sendToTaste({
       id: row.key, kind: 'other', label: row.displayName, detail: row.hostLabel, ...(imageUrl ? { imageUrl } : {}), from: 'discovery',
-    }, navigate, toast);
-  }, [navigate, toast]);
+    }, navigate, toast, workspace.tasteQueue);
+  }, [navigate, toast, workspace.tasteQueue]);
   return <SectionFrame lane="T15 discovery" entry="discovery/src/CatalogView.ts › DiscoveryCatalog" tags={[tag]} fill
     notes={['Saved catalog snapshot; opening this page does not refresh sources. Enrolled folders are re-read in the background, and the freshness shown is the last successful read.']}>
     <DiscoveryCatalog service={service} now={() => clock.now()} adapterLabels={adapterLabels} kit={KIT} onSendToTaste={onSendToTaste} />

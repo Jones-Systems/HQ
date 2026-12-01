@@ -117,13 +117,12 @@ function GroupHeader({ controller, block }: { controller: ProjectsController; bl
       group.label, h('span', { className: 'hqp-count' }, String(group.total))));
 }
 
-function Cell({ block, reflowing, visible, children }: { block: GridBlock; reflowing: boolean; visible: boolean; children?: ReactNode }) {
-  // Only a cell that appears while the list reflows fades in; scrolling cells and the first layout appear at once.
-  const [entering] = useState(reflowing);
+function Cell({ block, visible, children }: { block: GridBlock; visible: boolean; children?: ReactNode }) {
+  // A cell holds a capture, so it appears as it is: no fade, whether it scrolls in or the list reflows.
   const tile = block.type === 'tile';
   return h('div', {
     role: tile ? 'listitem' : 'presentation',
-    className: `hqp-cell${tile ? '' : ' hqp-cell-header'}${entering ? ' hq-enter-fade' : ''}`,
+    className: `hqp-cell${tile ? '' : ' hqp-cell-header'}`,
     'data-visible': tile ? visible : undefined,
     style: tile
       ? { transform: `translate(${block.x}px, ${block.y}px)`, width: `${block.width}px`, height: `${block.height}px` }
@@ -257,7 +256,7 @@ export function GalleryView({ controller, snapshot, options = {}, focusTitle = f
       },
     }, h('div', { ref: canvas, className: 'hqp-canvas', role: 'list', 'data-reflow': reflowing, style: { height: `${layout.totalHeight}px` } },
       blocks.filter((block) => !(single && block.type === 'header')).map((block) => h(Cell, {
-        key: block.key, block, reflowing, visible: block.type === 'tile' && visibleKeys.has(block.key),
+        key: block.key, block, visible: block.type === 'tile' && visibleKeys.has(block.key),
       }, block.type === 'tile'
         ? h(Tile, { controller, item: block.item, position: tileIndex.get(block.key) ?? 0, total: tileIndex.size,
           priority: visibleKeys.has(block.key) ? 'visible' : 'prefetch', live: measured, onOpenSource: options.onOpenSource })

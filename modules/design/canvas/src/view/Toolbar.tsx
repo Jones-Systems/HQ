@@ -1,14 +1,16 @@
 import { useEffect, useRef, useState, type Dispatch, type ReactNode } from 'react';
 import { Presence } from '@hq/ui';
 import {
-  artboardId, canvasItemId, type CanvasItemDescriptor, type IdPort, type Point, type ProjectId, type Rect, type Size,
+  artboardId, canvasItemId, type CanvasItemDescriptor, type IdPort, type NodeId, type Point, type ProjectId, type Rect, type Size,
 } from '../contract.ts';
-import { ARTBOARD_PRESETS, allBounds } from '../arrangement.ts';
+import { ARTBOARD_PRESETS, allBounds, type Alignment } from '../arrangement.ts';
+import type { CanvasArrangement } from '../contract.ts';
 import { redoAvailable, undoAvailable, visibleArrangement, type CanvasAction, type CanvasState } from '../controller.ts';
 import { MAX_ZOOM, MIN_ZOOM, screenToWorld } from '../geometry.ts';
 import { ZOOM_STEP, type Platform } from '../input.ts';
+import { planPlacement } from '../placement.ts';
 import type { ProviderRegistry } from '../providers.ts';
-import { AddArtboardIcon, AddItemIcon, FitAllIcon, FitSelectionIcon, RedoIcon, UndoIcon, ZoomInIcon, ZoomOutIcon } from './icons.tsx';
+import { AddArtboardIcon, AddItemIcon, AlignIcon, DeleteIcon, DuplicateIcon, FitAllIcon, FitSelectionIcon, LinkIcon, RedoIcon, UndoIcon, ZoomInIcon, ZoomOutIcon } from './icons.tsx';
 import { ToolButton } from './ToolButton.tsx';
 
 /** A newly added item is scaled down to fit this box, keeping its shape, so a full-page capture does not fill the view. */
@@ -21,6 +23,23 @@ export function placementFrame(size: Size, center: Point): Rect {
   const height = Math.max(1, Math.round(size.height * scale));
   return { x: Math.round(center.x - width / 2), y: Math.round(center.y - height / 2), width, height };
 }
+
+/** How far each further item added or duplicated at the same spot is moved, so they read as separate frames, not one. */
+export const PLACEMENT_STEP = 32;
+
+/**
+ * `frame`, moved down and right by `PLACEMENT_STEP` for each visible item already at that spot. A second item
+ * added in the same view lands beside the first instead of exactly over it.
+ */
+export function offsetFrame(arrangement: CanvasArrangement, frame: Rect, step = PLACEMENT_STEP): Rect {
+  const near = (candidate: Rect) => arrangement.items.some((item) => !item.hidden
+    && Math.abs(item.frame.x - candidate.x) < step / 2 && Math.abs(item.frame.y - candidate.y) < step / 2);
+  let next = frame;
+  for (let tries = 0; tries < 200 && near(next); tries += 1) next = { ...next, x: next.x + step, y: next.y + step };
+  return next;
+}
+
+const ALIGNMENTS: readonly [Alignment, string][] = [['left', 'Left edges'], ['center', 'Centres'], ['right', 'Right edges'], ['top', 'Top edges'], ['middle', 'Middles'], ['bottom', 'Bottom edges']];
 
 const READ_ONLY = 'This canvas is read-only';
 
@@ -73,10 +92,22 @@ export interface ToolbarProps {
   readonly projectId: ProjectId;
   readonly ids: IdPort;
   readonly platform: Platform;
+  /** Called after an item is added, so the surface can say where it went and offer Undo. */
+  /** Undo and Redo also reach edits the board keeps outside its arrangement, so they stay available when only those remain. */
+  readonly extraUndo?: boolean;
+  readonly extraRedo?: boolean;
+  /** The saved flows on this board, as chips: a click focuses one. Absent when there are none. */
+  readonly flows?: {
+    readonly chips: readonly { readonly id: string; readonly title: string; readonly placed: number; readonly total: number; readonly issues: number; readonly focused: boolean; readonly open?: () => void }[];
+    readonly onFocus: (id: string) => void;
+  };
+  /** The connect tool: absent when the board can't write links. */
+  readonly linkTool?: { readonly armed: boolean; readonly onToggle: () => void };
+  readonly onPlaced?: (placed: { readonly title: string; readonly count: number; /** The artboard that had no room, so the item went beside it. */ readonly beside?: string }) => void;
 }
 
 /** Canvas tools: history, insert and view. Every button is an icon with an accessible name and a tooltip. */
-export function Toolbar({ state, dispatch, registry, projectId, ids, platform }: ToolbarProps) {
+export function Toolbar({ state, dispatch, registry, projectId, ids, platform, onPlaced, extraUndo = false, extraRedo = false, linkTool, flows }: ToolbarProps) {
   const mod = platform === 'mac' ? '⌘' : 'Ctrl+';
   const arrangement = visibleArrangement(state);
   const viewCentre = { x: state.viewport.width / 2, y: state.viewport.height / 2 };
@@ -84,10 +115,36 @@ export function Toolbar({ state, dispatch, registry, projectId, ids, platform }:
   const zoomPercent = Math.round(state.camera.zoom * 100);
   const hasSelection = state.selection.length > 0;
 
+  const selected = arrangement.items.filter((item) => state.selection.includes(item.id));
+  const selectedBoards = arrangement.artboards.filter((board) => state.selection.includes(board.id));
+  const selectedCount = selected.length + selectedBoards.length;
   const place = (descriptor: CanvasItemDescriptor) => {
     const id = canvasItemId(ids.next('item'));
-    dispatch({ type: 'edit', edit: { kind: 'add-placement', id, ref: descriptor.ref, frame: placementFrame(descriptor.intrinsicSize, centre) } });
+    // New items take the next free slot (in the target artboard, else in view), never on top of anything, then are selected and scrolled to.
+    const size = placementFrame(descriptor.intrinsicSize, { x: 0, y: 0 });
+    const plan = planPlacement(arrangement, state.selection, state.camera, state.viewport, [{ width: size.width, height: size.height }]);
+    dispatch({ type: 'edit', edit: { kind: 'add-placement', id, ref: descriptor.ref, frame: plan.frames[0] ?? size } });
     dispatch({ type: 'select', ids: [id] });
+    dispatch({ type: 'focus', id });
+    onPlaced?.({ title: descriptor.title, count: 1, ...(plan.where === 'beside' && plan.artboard !== null ? { beside: plan.artboard.name } : {}) });
+  };
+  const duplicate = () => {
+    const copies: NodeId[] = [];
+    let working = arrangement;
+    for (const item of selected) {
+      const id = canvasItemId(ids.next('item'));
+      const frame = offsetFrame(working, { ...item.frame, x: item.frame.x + PLACEMENT_STEP, y: item.frame.y + PLACEMENT_STEP });
+      working = { ...working, items: [...working.items, { ...item, id, frame, locked: false }] };
+      dispatch({ type: 'edit', edit: { kind: 'add-placement', id, ref: item.ref, frame } });
+      copies.push(id);
+    }
+    for (const board of selectedBoards) {
+      const id = artboardId(ids.next('artboard'));
+      dispatch({ type: 'edit', edit: { kind: 'add-artboard', id, name: `${board.name} copy`, frame: { ...board.frame, x: board.frame.x + PLACEMENT_STEP, y: board.frame.y + PLACEMENT_STEP } } });
+      copies.push(id);
+    }
+    dispatch({ type: 'select', ids: copies });
+    onPlaced?.({ title: selectedCount === 1 ? 'Copy' : `${selectedCount} copies`, count: copies.length });
   };
   const placeArtboard = (name: string, size: Size) => {
     const id = artboardId(ids.next('artboard'));
@@ -98,10 +155,10 @@ export function Toolbar({ state, dispatch, registry, projectId, ids, platform }:
 
   return <div className="hq-canvas-toolbar" role="toolbar" aria-label="Canvas tools">
     <Group label="History">
-      <ToolButton label="Undo" shortcut={`${mod}Z`} icon={<UndoIcon />} unavailable={editReason(state, undoAvailable(state), 'Nothing to undo')}
+      <ToolButton label="Undo" shortcut={`${mod}Z`} icon={<UndoIcon />} unavailable={editReason(state, undoAvailable(state) || extraUndo, 'Nothing to undo')}
         onClick={() => dispatch({ type: 'undo' })} />
       <ToolButton label="Redo" shortcut={platform === 'mac' ? '⇧⌘Z' : 'Ctrl+Shift+Z'} icon={<RedoIcon />}
-        unavailable={editReason(state, redoAvailable(state), 'Nothing to redo')} onClick={() => dispatch({ type: 'redo' })} />
+        unavailable={editReason(state, redoAvailable(state) || extraRedo, 'Nothing to redo')} onClick={() => dispatch({ type: 'redo' })} />
     </Group>
     <Group label="Insert">
       <ToolPopover label="Add item" icon={<AddItemIcon />} unavailable={state.readOnly ? READ_ONLY : null}>
@@ -113,6 +170,34 @@ export function Toolbar({ state, dispatch, registry, projectId, ids, platform }:
             <span>{preset.name}</span><small>{preset.size.width}×{preset.size.height}</small>
           </button>
         </li>)}</ul>}
+      </ToolPopover>
+    </Group>
+    {flows !== undefined && flows.chips.length > 0 && <Group label="Flows">
+      {flows.chips.map((chip) => <button key={chip.id} type="button" className="hq-canvas-flow-chip" aria-pressed={chip.focused}
+        aria-label={`${chip.title}, ${chip.placed} of ${chip.total} screens placed${chip.issues > 0 ? `, ${chip.issues} broken ${chip.issues === 1 ? 'link' : 'links'}` : ''}. ${chip.focused ? 'Leave focus' : 'Focus this flow'}`}
+        title={chip.focused ? 'Leave focus (Esc)' : 'Focus this flow'} onClick={() => flows.onFocus(chip.id)}>
+        <span className="hq-canvas-flow-chip-title">{chip.title}</span>
+        <small>{chip.placed} of {chip.total} placed</small>
+        {chip.issues > 0 && <small className="hq-canvas-flow-chip-issues" aria-hidden="true">⚠ {chip.issues}</small>}
+      </button>)}
+    </Group>}
+    {linkTool !== undefined && <Group label="Link">
+      <ToolButton label="Link screens" shortcut="C" icon={<LinkIcon />} pressed={linkTool.armed} unavailable={state.readOnly ? READ_ONLY : null} onClick={linkTool.onToggle} />
+    </Group>}
+    <Group label="Selection">
+      <ToolButton label="Duplicate" icon={<DuplicateIcon />} unavailable={editReason(state, hasSelection, 'Select something to duplicate')} onClick={duplicate} />
+      <ToolButton label="Delete" shortcut="Delete" icon={<DeleteIcon />} unavailable={editReason(state, hasSelection, 'Select something to delete')}
+        onClick={() => dispatch({ type: 'edit', edit: { kind: 'remove', ids: state.selection } })} />
+      <ToolPopover label="Align and distribute" icon={<AlignIcon />} unavailable={editReason(state, selectedCount > 1, 'Select two or more items to align them')}>
+        {(close) => <div className="hq-canvas-choices">
+          <ul aria-label="Align">{ALIGNMENTS.map(([alignment, text]) => <li key={alignment}>
+            <button type="button" onClick={() => { dispatch({ type: 'edit', edit: { kind: 'align', ids: state.selection, alignment } }); close(); }}><span>Align {text.toLowerCase()}</span></button>
+          </li>)}</ul>
+          <ul aria-label="Distribute">{(['horizontal', 'vertical'] as const).map((axis) => <li key={axis}>
+            <button type="button" disabled={selectedCount < 3} title={selectedCount < 3 ? 'Select three or more to distribute' : undefined}
+              onClick={() => { dispatch({ type: 'edit', edit: { kind: 'distribute', ids: state.selection, axis } }); close(); }}><span>Distribute {axis}ly</span></button>
+          </li>)}</ul>
+        </div>}
       </ToolPopover>
     </Group>
     <Group label="View">

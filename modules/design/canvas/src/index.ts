@@ -12,4 +12,8 @@ export * from './input.ts';
 export * from './codec.ts';
 export * from './providers.ts';
 export * from './inspector.ts';
+export * from './links.ts';
+export * from './connect.ts';
+export * from './action-log.ts';
+export * from './placement.ts';
 export * from './controller.ts';

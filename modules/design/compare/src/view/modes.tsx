@@ -1,0 +1,136 @@
+/**
+ * Two more ways to read a comparison: Before / after and Matrix.
+ *
+ * Neither draws a derived image. Before / after shows the baseline or the candidate, one at a time, as the stored
+ * capture itself; Matrix is a grid of the project's views and versions that adds or removes panels. Captures are never
+ * filtered, blended or faded here: the toggle swaps which panel is shown, instantly.
+ */
+import { useEffect, useMemo, useState, type ReactNode } from 'react';
+import type { VersionSummary } from '../contract.ts';
+import type { CompareController, CompareSnapshot } from '../controller.ts';
+import { MAX_PANELS, type Panel } from '../model.ts';
+import { Button } from '@hq/ui';
+import { chain, versionOptionLabels } from './parts.tsx';
+import type { CompareMode } from './swipe.ts';
+
+/** The route views the section declares, and the mode each one is. */
+export const COMPARE_ROUTE_MODES: Readonly<Record<string, CompareMode>> = Object.freeze({
+  strip: 'side-by-side', 'before-after': 'before-after', swipe: 'swipe', matrix: 'matrix',
+});
+
+/** The mode a route's `sub` names; anything else is the strip. */
+export function compareModeFor(sub: string | null | undefined): CompareMode {
+  return sub !== null && sub !== undefined && Object.hasOwn(COMPARE_ROUTE_MODES, sub) ? COMPARE_ROUTE_MODES[sub]! : 'side-by-side';
+}
+
+/** The route view that shows a mode. */
+export function compareSubFor(mode: CompareMode): string {
+  return mode === 'side-by-side' ? 'strip' : mode;
+}
+
+export type BeforeAfterSide = 'before' | 'after';
+
+export type PairAvailability =
+  | { readonly ok: true; readonly pair: { readonly baseline: Panel; readonly candidate: Panel } }
+  | { readonly ok: false; readonly reason: string };
+
+/**
+ * Before / after needs one baseline and one candidate, like Swipe, but never layers them, so a live preview is fine.
+ * Anything else leaves the control in place with the reason it can't run.
+ */
+export function pairAvailability(panels: readonly Panel[]): PairAvailability {
+  const baselines = panels.filter((panel) => panel.role === 'baseline');
+  const candidates = panels.filter((panel) => panel.role === 'candidate');
+  if (baselines.length !== 1) return { ok: false, reason: 'Before / after needs a baseline panel. Set one panel’s role to Baseline in its details.' };
+  if (candidates.length === 0) return { ok: false, reason: 'Before / after needs a candidate panel. Set one panel’s role to Candidate in its details.' };
+  if (candidates.length > 1) return { ok: false, reason: `Before / after shows one baseline and one candidate, and ${candidates.length} panels are candidates. Set the others to Reference.` };
+  return { ok: true, pair: { baseline: baselines[0]!, candidate: candidates[0]! } };
+}
+
+const INTERACTIVE = 'input, textarea, select, button, a, [role="slider"], [role="button"], [contenteditable="true"]';
+const other = (side: BeforeAfterSide): BeforeAfterSide => (side === 'before' ? 'after' : 'before');
+
+/**
+ * Baseline or candidate, one at a time. The panel is the same one the strip shows, so its details and marks stay available.
+ * `B` swaps which one is shown and holding Space shows the other while held: a cut, never a blend and never an automatic blink.
+ */
+export function BeforeAfter({ pair, side, onSide, renderPanel }: {
+  readonly pair: { readonly baseline: Panel; readonly candidate: Panel };
+  readonly side: BeforeAfterSide;
+  readonly onSide: (side: BeforeAfterSide) => void;
+  readonly renderPanel: (panel: Panel) => ReactNode;
+}) {
+  const [peek, setPeek] = useState(false);
+  useEffect(() => {
+    const onControl = (target: EventTarget | null) => target instanceof Element && target.closest(INTERACTIVE) !== null;
+    const down = (event: KeyboardEvent) => {
+      if (event.altKey || event.ctrlKey || event.metaKey || event.defaultPrevented || onControl(event.target)) return;
+      if (event.key === 'b' || event.key === 'B') { event.preventDefault(); if (!event.repeat) onSide(other(side)); }
+      else if (event.key === ' ') { event.preventDefault(); setPeek(true); }
+    };
+    const up = (event: KeyboardEvent) => { if (event.key === ' ') setPeek(false); };
+    const release = () => setPeek(false);
+    document.addEventListener('keydown', down);
+    document.addEventListener('keyup', up);
+    window.addEventListener('blur', release);
+    return () => { document.removeEventListener('keydown', down); document.removeEventListener('keyup', up); window.removeEventListener('blur', release); };
+  }, [side, onSide]);
+  const showing = peek ? other(side) : side;
+  const shown = showing === 'before' ? pair.baseline : pair.candidate;
+  return <div className="cmp-before-after" data-before-after={showing} data-peek={peek || undefined}>
+    <div className="cmp-segmented" role="group" aria-label="Which side to show">
+      <Button size="sm" variant="ghost" aria-pressed={side === 'before'} onClick={() => onSide('before')}>Before <small>baseline</small></Button>
+      <Button size="sm" variant="ghost" aria-pressed={side === 'after'} onClick={() => onSide('after')}>After <small>candidate</small></Button>
+    </div>
+    <p className="cmp-hint">Press B to swap, or hold Space to look at the other one. The captures are shown as they are saved.</p>
+    <div className="cmp-strip" key={shown.id}>{renderPanel(shown)}</div>
+  </div>;
+}
+
+/** What a version offers to a matrix cell: whether it can be shown as a capture. Versions with none say so. */
+const captureNote = (version: VersionSummary): string => (version.captures.length > 0 ? 'Capture saved' : 'No capture');
+
+/**
+ * The project's views as rows and their versions as cells. A cell is in the comparison or not; choosing it adds or
+ * removes that exact version's panel. Nothing is compared or saved until you do.
+ */
+export function CompareMatrix({ controller, snapshot }: { readonly controller: CompareController; readonly snapshot: CompareSnapshot }) {
+  const { panels } = snapshot.comparison;
+  const pinned = useMemo(() => new Set(panels.map((panel) => panel.source.versionId)), [panels]);
+  const rows = snapshot.catalog.views.map((view) => ({ view, versions: snapshot.versions.get(view.viewId) ?? [] })).filter((row) => row.versions.length > 0);
+  if (rows.length === 0) {
+    const loading = snapshot.catalog.status === 'idle' || snapshot.catalog.status === 'loading';
+    return <div className="cmp-empty-state hq-enter-fade" aria-busy={loading || undefined}>
+      <h2>{loading ? 'Loading versions…' : 'No versions to lay out yet'}</h2>
+      {!loading && <p>Add versions in Projects, then choose any of them here to compare.</p>}
+    </div>;
+  }
+  const full = panels.length >= MAX_PANELS;
+  return <div className="cmp-matrix hq-enter-fade" data-matrix role="table" aria-label="Views and versions">
+    {rows.map(({ view, versions }) => {
+      const labels = versionOptionLabels(versions);
+      return <div className="cmp-matrix-row" role="row" key={view.viewId}>
+        <div className="cmp-matrix-view" role="rowheader">{view.name}</div>
+        <ul className="cmp-matrix-cells" role="cell">
+          {versions.map((version) => {
+            const inComparison = pinned.has(version.versionId);
+            const reason = inComparison && panels.length === 1 ? 'A comparison keeps at least one panel.'
+              : !inComparison && full ? `A comparison holds up to ${MAX_PANELS} panels.` : null;
+            return <li key={version.versionId}>
+              <button type="button" className={chain('cmp-matrix-cell', inComparison && 'is-in')} aria-pressed={inComparison} aria-disabled={reason !== null || undefined}
+                title={reason ?? (inComparison ? 'Remove from the comparison' : 'Add to the comparison')} data-version={version.versionId}
+                onClick={() => {
+                  if (reason !== null) return;
+                  if (inComparison) { const panel = panels.find((item) => item.source.versionId === version.versionId); if (panel) controller.removePanel(panel.id); }
+                  else void controller.addVersionPanel(version.versionId);
+                }}>
+                <strong>{labels.get(version.versionId) ?? version.label}</strong>
+                <small>{inComparison ? 'In the comparison' : captureNote(version)}</small>
+              </button>
+            </li>;
+          })}
+        </ul>
+      </div>;
+    })}
+  </div>;
+}

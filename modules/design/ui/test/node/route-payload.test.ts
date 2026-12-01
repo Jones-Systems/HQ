@@ -379,3 +379,10 @@ test('a section without views keeps its raw slot: the owner is only used for sec
   assert.deepEqual(canvas.read(), { viewport: { x: 1 } });
   assert.equal(registry.get('canvas')?.subRoutes, undefined);
 });
+
+
+test('restores the old Imports address to the moved section', () => {
+  const location = { nav: 'resources', section: 'imports' };
+  assert.deepEqual(parseDestination('requests/imports', lookup), location);
+  assert.deepEqual(parseDestination('resources/imports', lookup), location);
+});

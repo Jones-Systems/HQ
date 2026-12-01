@@ -252,7 +252,7 @@ function ProfileSummary({ profile, title, aspects }: {
     {profile.scope.kind === 'general' && <p className="taste-muted">{profile.scope.includedProjects.length === 0
       ? 'No projects included.'
       : `Includes ${profile.scope.includedProjects.length} project${profile.scope.includedProjects.length === 1 ? '' : 's'} you chose.`}</p>}
-    {profile.summaries.length === 0 ? <p className="taste-muted">No ratings yet.</p> : <dl>
+    {profile.summaries.length === 0 ? <p className="taste-muted">No ratings yet. <span>Rate this version above and its summary appears here.</span></p> : <dl>
       {profile.summaries.map((summary) => <div key={`${summary.judgment}:${name(summary)}`} className="taste-summary-row">
         <dt>{summary.judgment === 'liking' ? 'Liking' : 'Description'} · {name(summary)}</dt>
         <dd>

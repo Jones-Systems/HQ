@@ -27,6 +27,10 @@
 .hqc-hint { color: var(--hq-text-muted); font-size: 11px; line-height: 15px; overflow-wrap: anywhere; }
 .hqc-eyebrow { margin: 0; font: var(--hq-type-eyebrow); letter-spacing: var(--hq-type-eyebrow-tracking); text-transform: uppercase; color: var(--hq-text-muted); }
 .hqc-note { color: var(--hq-text-muted); font-size: 12px; margin: 6px 0; }
+/* An empty view says why and offers the next step, in the same place its content would be. */
+.hqc-empty { grid-column: 1 / -1; display: grid; justify-items: start; gap: var(--hq-space-sm, 8px); padding: var(--hq-space-lg, 16px); border: 1px dashed var(--hq-border); border-radius: var(--hq-radius-md, 8px); }
+.hqc-empty .hqc-note { margin: 0; max-width: 60ch; }
+.hqc-empty-actions { display: flex; flex-wrap: wrap; gap: var(--hq-space-sm, 8px); }
 .hqc-visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 .hqc-loading { display: grid; gap: 10px; }
 

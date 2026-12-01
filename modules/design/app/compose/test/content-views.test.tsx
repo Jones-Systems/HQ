@@ -174,6 +174,9 @@ describe('Annotations show the stored capture of the selected version', () => {
     await save(alpha, { id: 'v1' });
     await ready(() => mount(workspace, <AnnotationsView {...props} sectionId="annotations" context={alpha} />));
     await screen.findByText('No saved project version is available to annotate.');
+    // It says why and offers the one next step.
+    expect(screen.getByText(/mark up the capture of one saved version/)).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Open Projects' })).toBeTruthy();
   });
 
   it('keeps the labelled synthetic thumbnail in the fake workspace', async () => {
