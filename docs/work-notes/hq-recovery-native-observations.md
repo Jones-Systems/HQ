@@ -130,6 +130,62 @@ reserved row. Execute them before the terminal unavailable-service scenario.
 No new production repair or retained save-failure, wording, cleanup or final
 PATCH-ledger finding is selected by this coverage work.
 
+### Recorded harness corrections (2026-12-01)
+
+Selected Linux/Xvfb runs at `64327500` and `00658eda` kept these first
+failures. Each one is a harness defect. Product source is unchanged, and no
+assertion was removed.
+
+- **N02**: `ui.fill('Card title')` compared the label's whole `textContent`.
+  The title is now a `<textarea>` inside that label, and the textarea's value
+  counts as label text in the DOM, so the label never matched. `fill` now
+  matches the label's own text, excluding descendant controls, and also
+  resolves a textarea. N02 now also waits for the edited card to load in the
+  current Electron process before stopping Planner. An earlier scenario's
+  relaunch otherwise leaves Work with no snapshot to edit.
+- **N01**: `possiblySavedIds` is recomputed from every confirmed read
+  (`flagPossiblySaved` in [the Work store](../../modules/work/core/store.ts)).
+  The restart read can therefore legitimately add the applied item. N01 still
+  compares every other persisted field exactly. It also requires both records
+  to name only the applied item in that derived hint.
+- **N03** had two shared-state causes. The scenario's own assertions were
+  sound.
+  - The `offline` helper accepted any `Offline` text in `main`. N02's edited
+    title (`Offline edit …`) satisfied it immediately, so N03's capture was
+    sent before the store had seen Planner go down. The ledger shows
+    `POST /api/items` followed by a refused upstream connection, and the
+    capture became Unconfirmed instead of offering Keep as HQ draft. The
+    helper now reads the store-driven `.wd-status` indicator, or the
+    full-page `Planner service unreachable` state.
+  - When N01 failed, HQ-02 stopped before its explicit Check. Its Unconfirmed
+    entry stayed in the shared profile, and N03's
+    `unconfirmed.length === 0` wait could not settle.
+
+The Planner recording proxy now attaches a forwarding error to its own
+request entry, as the Social proxy already does. Before this, a refused `GET`
+was logged as a separate entry with no method, and the unavailable-service
+guard counted it as a mutation. Failures before an entry is recorded are
+still logged with no method.
+
+The following redesign drift is corrected in the harness only:
+
+- Settings opens on Overview, so the harness now selects **Projects & Jones**.
+- Source rows are now settings rows, with `Ready` and `Stale` chips.
+- The gallery form and removal confirmation are disclosures.
+- The Wiki search combobox has no Search button and submits on Enter.
+- Home is now in the Wiki sidebar.
+- `click` also treats `aria-disabled="true"` as disabled.
+
+`wiki-committed-corpus` still fails, and the cause is product behavior.
+Right after launch, `indexStatus` reports every namespace unavailable with no
+source, and `listSources` returns `[]`. About 150 ms later appdev is ready.
+The Wiki UI caches that first read for `RESOURCE_MAX_AGE_MS` (60 s) and shows
+"Connect the Local Wiki" instead of the per-repository cards, so the
+scenario's unavailable-card observation times out. This is left failing for
+the Wiki owner. The `nativeRestartOutcome` aggregate is `failed` whenever any
+row fails, so it stays `failed` until this is resolved, even when every
+restart row passes.
+
 ## Index rebuild and final reconciliation
 
 Section ID: work.hq-recovery-native-observations#reconcile
