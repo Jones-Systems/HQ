@@ -17,6 +17,7 @@ in [navigation.ts](../../modules/design/ui/src/navigation.ts). A location is
 | --- | --- | --- |
 | Review / Compare | `review/compare/<view>` | `strip`, `before-after`, `swipe`, `matrix` |
 | Resources / Flows | `resources/flows/<view>` | `player`, `storyboards`, `outline`, `board` |
+| Resources / Flows | `resources/flows/item/<encodeURIComponent(id)>` | the saved flow opened from Canvas |
 | Resources / Components | `resources/components/<view>` | `tokens`, `motion` |
 | Resources / Components | `resources/components/item/<encodeURIComponent(id)>` | one library entry |
 

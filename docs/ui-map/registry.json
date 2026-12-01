@@ -4921,11 +4921,13 @@
    "entry": [
     "Design → Resources → Flows",
     "palette Flows",
-    "Projects interactive panel: saved flows"
+    "Projects interactive panel: saved flows",
+    "Canvas → Open in Flows for a saved flow"
    ],
    "destinations": [
     "resources/flows",
-    "resources/flows/<view>"
+    "resources/flows/<view>",
+    "resources/flows/item/<id>"
    ],
    "sources": [
     "modules/design/app/compose/views/FlowsView.tsx",
@@ -5023,7 +5025,8 @@
     "Menu"
    ],
    "covers": [
-    "design-section:flows"
+    "design-section:flows",
+    "design-view:flows:item"
    ],
    "evidence": [
     {
