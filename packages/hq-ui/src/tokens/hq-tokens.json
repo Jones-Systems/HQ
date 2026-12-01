@@ -120,17 +120,20 @@
     "size-md": { "value": "13px", "use": "Default interface text (equals type body and body-strong)" },
     "size-lg": { "value": "14px", "use": "Section headings (equals type heading)" },
     "size-xl": { "value": "17px", "use": "Page and panel titles (equals type title)" },
-    "size-2xl": { "value": "24px", "use": "Domain landing title (equals type display)" },
+    "size-2xl": { "value": "20px", "use": "Page titles, one per page (equals type title-lg)" },
+    "size-3xl": { "value": "24px", "use": "Domain landing title (equals type display)" },
     "leading-2xs": { "value": "12px", "use": "Line height of type rail" },
     "leading-xs": { "value": "14px", "use": "Line height of type eyebrow" },
     "leading-sm": { "value": "16px", "use": "Line height of type label, small, meta and mono" },
     "leading-md": { "value": "20px", "use": "Line height of type body, body-strong and heading" },
     "leading-lg": { "value": "24px", "use": "Line height of type title" },
-    "leading-xl": { "value": "30px", "use": "Line height of type display" }
+    "leading-xl": { "value": "28px", "use": "Line height of type title-lg" },
+    "leading-2xl": { "value": "30px", "use": "Line height of type display" }
   },
   "type": {
     "display": { "family": "sans", "size": "24px", "line": "30px", "weight": "600", "tracking": "-0.015em", "use": "Domain landing title" },
-    "title":   { "family": "sans", "size": "17px", "line": "24px", "weight": "600", "tracking": "-0.01em", "use": "Page and panel titles" },
+    "title-lg": { "family": "sans", "size": "20px", "line": "28px", "weight": "600", "tracking": "-0.012em", "use": "Page titles, one per page" },
+    "title":   { "family": "sans", "size": "17px", "line": "24px", "weight": "600", "tracking": "-0.01em", "use": "Panel and dialog titles" },
     "heading": { "family": "sans", "size": "14px", "line": "20px", "weight": "600", "tracking": "-0.005em", "use": "Section headings, card titles" },
     "body":    { "family": "sans", "size": "13px", "line": "20px", "weight": "400", "tracking": "0", "use": "Default interface text" },
     "body-strong": { "family": "sans", "size": "13px", "line": "20px", "weight": "600", "tracking": "0", "use": "Card titles in dense lists; emphasis inside body text" },

@@ -34,16 +34,17 @@ export const HQ_INVARIANT_MOTION_TOKENS = ['--hq-duration-reduced-fade', '--hq-d
 export const HQ_TYPE_TOKENS = [
   '--hq-font-family-sans', '--hq-font-family-mono',
   '--hq-font-weight-regular', '--hq-font-weight-medium', '--hq-font-weight-semibold',
-  '--hq-type-display', '--hq-type-display-tracking', '--hq-type-title', '--hq-type-title-tracking',
+  '--hq-type-display', '--hq-type-display-tracking', '--hq-type-title-lg', '--hq-type-title-lg-tracking',
+  '--hq-type-title', '--hq-type-title-tracking',
   '--hq-type-heading', '--hq-type-heading-tracking', '--hq-type-body', '--hq-type-body-tracking',
   '--hq-type-body-strong', '--hq-type-body-strong-tracking',
   '--hq-type-small', '--hq-type-small-tracking', '--hq-type-label', '--hq-type-label-tracking',
   '--hq-type-rail', '--hq-type-rail-tracking', '--hq-type-eyebrow', '--hq-type-eyebrow-tracking',
   '--hq-type-meta', '--hq-type-meta-tracking', '--hq-type-mono', '--hq-type-mono-tracking', '--hq-font-numeric',
   '--hq-font-size-xs', '--hq-font-size-sm', '--hq-font-size-md', '--hq-font-size-lg',
-  '--hq-font-size-xl', '--hq-font-size-2xl',
+  '--hq-font-size-xl', '--hq-font-size-2xl', '--hq-font-size-3xl',
   '--hq-font-leading-2xs', '--hq-font-leading-xs', '--hq-font-leading-sm', '--hq-font-leading-md',
-  '--hq-font-leading-lg', '--hq-font-leading-xl',
+  '--hq-font-leading-lg', '--hq-font-leading-xl', '--hq-font-leading-2xl',
 ] as const;
 
 export const HQ_SPACE_TOKENS = [
