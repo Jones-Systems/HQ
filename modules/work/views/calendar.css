@@ -1,6 +1,6 @@
 /* Calendar (month, week, day, agenda). Chips, hues and chrome come from the Work theme (.wk-*, --work-dk-*); motion
    timing comes from the shared --hq-duration-* / --hq-ease-* tokens, so reduced motion makes every transition instant. */
-.wv-cal { display: grid; gap: var(--hq-space-md); min-width: 0; }
+.wv-cal { display: grid; gap: var(--hq-space-md); min-width: 0; container: wv-cal / inline-size; }
 
 /* Date kinds: the soft fill that goes with --dk (text hue, set by .wv-dk--* in views-base.css). */
 .wv-cal .wv-dk--target, .wv-time-grid [data-dk="target"] { --dk: var(--work-dk-target); --dk-bg: var(--work-dk-target-bg); }
@@ -12,6 +12,8 @@
 .wv-cal-title { border-radius: var(--hq-radius-xs); }
 .wv-cal-year { color: var(--hq-text-subtle); font-weight: var(--hq-font-weight-medium); }
 .wv-cal-range .wk-seg-item { padding: 0 var(--hq-space-sm); }
+/* The Undo slot keeps its width so the toolbar does not shift when the first change makes Undo appear. */
+.wv-cal-undo-slot { display: inline-flex; align-items: center; justify-content: flex-end; min-inline-size: 4.5rem; }
 .wv-cal-step { min-width: 28px; justify-content: center; padding: 0 var(--hq-space-2xs); }
 .wv-cal-filters { flex: 1 1 100%; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--hq-space-xs) var(--hq-space-md); }
 .wv-cal-kinds { display: flex; flex-wrap: wrap; align-items: center; gap: var(--hq-space-xs); }
@@ -99,8 +101,16 @@
 .wv-chip-period { font: var(--wk-type-meta); color: var(--hq-text-muted); flex: none; }
 .wv-chip-flag { margin-left: auto; flex: none; font: var(--wk-type-meta); font-weight: var(--hq-font-weight-semibold); color: var(--hq-danger); }
 /* Month cells are narrow: the word is kept for assistive tech and the title attribute, the cell shows "!". */
-.wv-day .wv-chip-flag { font-size: 0; }
-.wv-day .wv-chip-flag::before { content: "!"; font: var(--wk-type-chip); }
+.wv-day .wv-chip-flag, .wv-time-grid .wv-chip-flag { font-size: 0; }
+.wv-day .wv-chip-flag::before, .wv-time-grid .wv-chip-flag::before { content: "!"; font: var(--wk-type-chip); }
+/* In a month cell or a week's all-day row a title wraps onto up to three lines before it is cut (flow walk #2). */
+.wv-day .wv-cal-chip .hq-btn, .wv-time-grid .hq-calendar-all-day .wv-cal-chip .hq-btn { align-items: flex-start; padding-block: 3px; white-space: normal; text-align: start; }
+/* A timed chip puts its time beside the icon and gives the title the full width beneath, so a month cell shows
+   "Renew the library card" instead of cutting it after "library…". */
+.wv-day .wv-cal-chip .hq-btn { flex-wrap: wrap; }
+.wv-day .wv-chip-title { flex: 1 1 0; min-width: 4ch; }
+.wv-day .wv-chip-time + .wv-chip-title { flex: 1 1 100%; }
+.wv-day .wv-chip-title, .wv-time-grid .hq-calendar-all-day .wv-chip-title { white-space: normal; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; line-clamp: 3; }
 @media (forced-colors: active) {
   .wv-cal-chip .hq-btn { forced-color-adjust: none; background: ButtonFace; color: ButtonText; box-shadow: none; outline: 1px solid ButtonText; outline-offset: -1px; }
   .wv-cal-chip.is-coarse .hq-btn { outline-style: dashed; }
@@ -186,4 +196,14 @@
   .wv-cal-layout { grid-template-columns: minmax(0, 1fr) 10px min(var(--wv-cal-sidebar-width, 280px), 40vw); }
   .wv-day { min-height: 84px; padding-inline: var(--hq-space-2xs); }
   .wv-month-head > div { padding-inline: var(--hq-space-xs); }
+}
+/* The side tray measures the calendar, not the window: with the Work navigation and card detail open a 1000px window can
+   leave the calendar 500px wide, and a beside-the-grid tray then squeezed the month to ~220px (flow walk #19). Under 640px
+   the tray stacks beneath the grid and the sideways splitter is not needed; "Show calendar sidebar" still appears when
+   the tray is collapsed. */
+@container wv-cal (max-width: 640px) {
+  .wv-cal-layout { grid-template-columns: minmax(0, 1fr); gap: var(--hq-space-md); }
+  .wv-cal-divider { display: none; }
+  .wv-cal-main, .wv-cal-side { grid-column: 1; }
+  .wv-cal-side { grid-row: 2; }
 }

@@ -165,7 +165,7 @@ export function QuickCapture({ open, onClose, store, state, feedback, drafts, in
             <span className="work-field-label">Date</span>
             {date ? (
               <span className="work-capture-date">
-                <span>{DATE_KIND_LABEL[date.kind]} · {date.value}</span>
+                <span>{DATE_KIND_LABEL[date.kind]} · {date.value}{date.time ? ` · ${date.time}–${date.end_time ?? ''}` : ''}</span>
                 <Button size="sm" variant="ghost" onClick={() => setDate(null)}>Remove date</Button>
               </span>
             ) : addingDate ? (

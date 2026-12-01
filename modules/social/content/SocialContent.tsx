@@ -4,7 +4,7 @@ import { useSocialSession, portErrorNotice, workspaceSnapshot, type SocialWorksp
 import { useSocialFrame } from '../ui';
 import { Calendar } from './Calendar';
 import { Library } from './Library';
-import { localToday, parseContentDestination } from './model';
+import { localToday, parseContentDestination, type WeekStart } from './model';
 import './content.css';
 
 export interface SocialContentProps {
@@ -16,6 +16,8 @@ export interface SocialContentProps {
   readonly destination: string;
   readonly navigate: (destination: string) => void;
   readonly now?: () => Date;
+  /** First day of the calendar week; the shell can pass Work's Planner `week_start` so both calendars agree. Defaults to Sunday. */
+  readonly weekStart?: WeekStart;
 }
 
 function clock(iso: string): string {
@@ -27,7 +29,7 @@ function clock(iso: string): string {
  * Social content pages: the library with its draft editor, and the editorial calendar.
  * Only content-class calls are made; nothing here can start a run.
  */
-export function SocialContent({ port, projectId, destination, navigate, references, now = () => new Date() }: SocialContentProps) {
+export function SocialContent({ port, projectId, destination, navigate, references, now = () => new Date(), weekStart }: SocialContentProps) {
   const { state, session } = useSocialSession(projectId);
   const framed = useSocialFrame() !== null;
   const location = parseContentDestination(destination) ?? { page: 'library' as const };
@@ -73,6 +75,7 @@ export function SocialContent({ port, projectId, destination, navigate, referenc
         <Calendar
           session={session} port={port} snapshot={snapshot} month={location.month ?? localToday(now()).slice(0, 7)}
           brand={brand} onBrandChange={(value) => session.setView('calendarBrand', value)} navigate={navigate} paused={paused} now={now}
+          {...(weekStart ? { weekStart } : {})}
         />
       ) : (
         <Library projectId={projectId} references={references} session={session} state={state} port={port} snapshot={snapshot} draftId={location.draftId} navigate={navigate} paused={paused} />

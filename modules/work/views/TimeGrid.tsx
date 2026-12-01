@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState, type DragEvent, type ReactNode } from 'react';
-import { TimeGrid as SharedTimeGrid, type CalendarGridEvent } from '@hq/ui';
+import { calendarInitialMinute, TimeGrid as SharedTimeGrid, type CalendarGridEvent } from '@hq/ui';
 import { DATE_KIND_LABEL, dateState, isOpen, type Item, type PlanningDate } from '../core';
 import { isPending, useEnv } from './env';
 import { displayedInterval, type GridEntry } from './time-grid';
@@ -11,6 +11,10 @@ interface Props {
   entries: readonly GridEntry[];
   chip: (entry: GridEntry & { bounds: [string, string] }, movable: boolean) => ReactNode;
   onCommit: (item: Item, entry: PlanningDate, day: string, minute: number, resize: boolean) => void;
+  /** A top-edge resize: the new start on `day`; the end stays. */
+  onCommitStart: (item: Item, entry: PlanningDate, day: string, minute: number) => void;
+  /** Dragging on empty time proposes a new timed block (a double-click, a 30-minute one). Omitted when nothing can create. */
+  onCreate?: (day: string, start: number, durationMinutes: number) => void;
   onAllDay: (item: Item, entry: PlanningDate, day: string) => void;
   onRemove: (itemId: string, dateId: string) => void;
   onDrop: (event: DragEvent, day: string, minute?: number) => void;
@@ -21,7 +25,7 @@ interface Props {
  * The timed Week and Day grid: the shared hour rail, now-line, all-day row and time-sized events, with each event
  * named by its date kind and tagged so the stylesheet can give it the kind's hue (the shared grid has no kind slot).
  */
-export function TimeGrid({ days, onOpenDay, entries, chip, onCommit, onAllDay, onRemove, onDrop, acceptDrop }: Props) {
+export function TimeGrid({ days, onOpenDay, entries, chip, onCommit, onCommitStart, onCreate, onAllDay, onRemove, onDrop, acceptDrop }: Props) {
   const env = useEnv();
   const frame = useRef<HTMLDivElement>(null);
   const [clock, setClock] = useState(() => env.now());
@@ -52,7 +56,10 @@ export function TimeGrid({ days, onOpenDay, entries, chip, onCommit, onAllDay, o
   return (
     <div ref={frame} className="wv-time-grid">
       <SharedTimeGrid days={days} onOpenDay={onOpenDay} events={events} zone={env.settings.default_tz} now={clock} onAnnounce={env.announce}
+        zoneLabel={`Planner time zone: ${env.settings.default_tz}`} initialMinute={calendarInitialMinute(events, days, clock, env.settings.default_tz)}
         onChange={(event, day, minute, resize) => { const x = current(event); if (x) onCommit(x.item, x.entry, day, minute, resize); }}
+        onResizeStart={(event, day, minute) => { const x = current(event); if (x) onCommitStart(x.item, x.entry, day, minute); }}
+        {...(onCreate ? { onCreate } : {})}
         onAllDay={(event, day) => { const x = current(event); if (x) onAllDay(x.item, x.entry, day); }}
         onRemove={(event) => { const x = current(event); if (x) onRemove(x.item.id, x.entry.id); }}
         onOpen={(event) => { const x = entries.find((entry) => eventId(entry) === event.id); if (x) env.openItem?.(x.item.id); }}

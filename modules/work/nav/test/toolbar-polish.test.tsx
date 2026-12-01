@@ -47,6 +47,18 @@ describe('Work toolbar grouping', () => {
   });
 });
 
+describe('Work toolbar capture seeded from the calendar', () => {
+  it('names the day and the time range, and nothing is saved until the item is captured', async () => {
+    const { session } = await mount();
+    act(() => { session.ui.setCapture({ date: { kind: 'target', precision: 'day', value: '2026-10-22', time: '14:00', end_time: '15:30', tz: 'America/New_York' } }); });
+    const form = screen.getByRole('form', { name: 'Quick capture' });
+    expect(within(form).getByText('Target · Thu, Oct 22 · 2–3:30 PM')).toBeTruthy();
+    expect(session.store.getState().undo).toHaveLength(0);
+    fireEvent.click(within(form).getByRole('button', { name: 'Remove date' }));
+    expect(within(form).queryByText(/^Target · /u)).toBeNull();
+  });
+});
+
 describe.each(['board', 'list'])('Work feedback on %s', (destination) => {
   it.each(['ctrlKey', 'metaKey'] as const)('expires success after eight seconds while %s Undo survives exactly once', async (modifier) => {
     const { session, container } = await mount(destination);

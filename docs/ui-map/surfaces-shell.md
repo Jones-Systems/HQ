@@ -56,7 +56,7 @@ Settings pages are in [surfaces-settings.md](surfaces-settings.md); dialogs and 
 
 - **Entry points:** Top bar "Sources" chip (worst status shape + label); Popover rows open Settings at that source or recheck it
 - **Source:** [`SourcesStatus.tsx`](../../apps/desktop/src/shell/SourcesStatus.tsx), [`Connections.tsx`](../../apps/desktop/src/Connections.tsx), [`connections.css`](../../apps/desktop/src/connections/connections.css), [`data-source-status.ts`](../../apps/desktop/src/services/data-source-status.ts), [`DataSources.tsx`](../../apps/desktop/src/settings/DataSources.tsx)
-- **Selectors:** text `Data sources: `; class `shell-chip`; class `shell-popover`; text `Manage in Settings`; name `Data sources`; attr `data-source-status`; class `shell-popover-foot`
+- **Selectors:** text `Data sources: `; class `shell-chip`; class `shell-popover`; text `Manage in Settings`; name `Data sources`; attr `data-hq-overlay`; class `shell-popover-foot`
 - **States:** one chip summarising Social, Work and Local Wiki status in words (never colour alone); opening the popover runs no check; only an explicit recheck does; rows: ready / stale / unreachable / set up · not checked (from `data-source-status.ts`)
 - **Keyboard:** Escape closes the popover and returns focus to the chip; opening focuses the first button inside the popover
 - **Shared components:** usePresence, StatusIndicator
@@ -147,7 +147,7 @@ Settings pages are in [surfaces-settings.md](surfaces-settings.md); dialogs and 
 
 - **Entry points:** First launch in any domain; window event `hq-show-welcome` / palette "Show getting started"; bottom-left corner of the workspace
 - **Source:** [`GettingStarted.tsx`](../../apps/desktop/src/onboarding/GettingStarted.tsx), [`onboarding-state.ts`](../../apps/desktop/src/onboarding/onboarding-state.ts), [`onboarding.css`](../../apps/desktop/src/onboarding/onboarding.css), [`index.ts`](../../apps/desktop/src/onboarding/index.ts)
-- **Selectors:** text `Welcome to HQ`; text `Show getting started`; text `Collapse getting started`; class `gs-card`; class `gs-bar`; attr `data-done`; attr `data-source`; key `hq.onboarding.v1`; text `hq-show-welcome`
+- **Selectors:** text `Welcome to HQ`; text `Show getting started`; text `Collapse getting started`; class `gs-card`; class `gs-bar`; attr `data-done`; attr `role="progressbar"`; key `hq.onboarding.v1`; text `hq-show-welcome`
 - **States:** open card with five-step checklist and live data-source status per domain; folded pill; hidden with Undo; reopen from the palette; below 900 px of workspace width it rests as the pill (opening is session-only); all done: "You're all set"; unreachable source shown in words
 - **Keyboard:** Escape folds the card; Ctrl/⌘K marks the palette step used
 - **Shared components:** Presence, toast

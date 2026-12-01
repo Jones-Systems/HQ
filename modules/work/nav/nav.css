@@ -61,9 +61,19 @@
 .wd-nav-label { min-width: 0; overflow-wrap: anywhere; }
 .wd-nav-trail { margin-inline-start: auto; display: inline-flex; align-items: center; gap: var(--hq-space-xs); }
 .wd-nav-group + .wd-nav-group { margin-top: var(--hq-space-md); }
+/* The key hint and the count shared one trailing slot and read as one number ("g1" + "2" -> "12"). While a count is
+   shown the hint stays out of the way and returns on hover or keyboard focus, so a digit never sits against a count. */
+.wd-nav-key { transition: opacity var(--hq-duration-fast) var(--hq-ease-standard); }
+.wd-nav-trail:has(.wd-nav-count) .wd-nav-key { opacity: 0; }
+.wd-nav-item:hover .wd-nav-key, .wd-nav-item:focus-visible .wd-nav-key { opacity: 1; }
 .wd-topbar { display: flex; align-items: center; flex-wrap: wrap; gap: var(--hq-space-sm); min-width: 0; }
 .wd-topbar-end { display: flex; flex-wrap: wrap; align-items: center; gap: var(--hq-space-xs); margin-inline-start: auto; }
-.wd-status { font: var(--hq-type-small); }
+/* While the capture panel is open (focus, or a failure to read) the filters stay level with the capture field instead of floating to the middle of the taller panel. */
+.wd-topbar:has(.wd-capture:focus-within, .wd-capture[data-alert="true"]) { align-items: flex-start; }
+/* The indicator is empty on a calm board and shows "Saved 10:42" after the first edit. Its slot is reserved from the start
+   so the filters and capture field do not move when that first edit lands (flow walk #11); only the longer Offline text,
+   which is rare and worth noticing, may grow it. */
+.wd-status { font: var(--hq-type-small); display: flex; align-items: center; justify-content: flex-end; min-inline-size: 7.75rem; min-block-size: var(--hq-size-control-md, 32px); }
 .wd-capture { position: relative; flex: 1 1 260px; min-width: 0; max-width: 640px; }
 .wd-capture-field { display: flex; align-items: center; gap: var(--hq-space-xs); padding: var(--hq-space-2xs) var(--hq-space-xs); border: 1px solid var(--hq-border); border-radius: var(--hq-radius-md); background: var(--hq-surface); }
 .wd-capture-field:focus-within { border-color: var(--hq-accent-text); }
@@ -72,7 +82,8 @@
 .wd-capture:focus-within .wd-capture-pop, .wd-capture[data-alert="true"] .wd-capture-pop { display: grid; }
 .wd-capture-line { display: flex; flex-wrap: wrap; align-items: center; gap: var(--hq-space-xs); margin: 0; font: var(--hq-type-small); }
 .wd-capture-note { margin: 0; }
-.wd-filters { display: flex; flex: 1 1 440px; min-width: 0; }
+/* The four filters need about 600px side by side; asking for less made them wrap inside themselves while capture took the slack. */
+.wd-filters { display: flex; flex: 1 1 600px; min-width: 0; }
 .wd-filter-set { display: flex; flex-wrap: wrap; align-items: center; gap: var(--hq-space-xs); min-width: 0; }
 .wd-filter-toggle { display: none; }
 .wd-fchip { display: inline-flex; align-items: center; min-width: 0; max-width: 100%; gap: var(--hq-space-2xs); border: 1px solid var(--hq-border); border-radius: var(--hq-radius-sm); background: var(--hq-surface); padding: var(--hq-space-2xs) var(--hq-space-xs); font: var(--hq-type-small); }

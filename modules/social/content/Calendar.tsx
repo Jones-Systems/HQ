@@ -1,14 +1,15 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState, type DragEvent as ReactDragEvent, type PointerEvent as ReactPointerEvent } from 'react';
 import {
-  Button, Dialog, FieldError, InlineNotice, Splitter, StatusIndicator, TimeGrid, animateElement, calendarGridSnap, calendarZonedParts,
+  Button, Dialog, FieldError, InlineNotice, SegmentedControl, Splitter, StatusIndicator, TimeGrid, animateElement, calendarGridSnap, calendarInitialMinute,
   fieldErrorProps, useToast, CALENDAR_HOUR_HEIGHT, type CalendarGridEvent,
 } from '@hq/ui';
+import { calendarPosition, slideIn } from './calendar-motion';
 import { checkSlot, FEATURE_HQ_EDITORIAL_TIMEBOX, SLOT_MESSAGES, zonedSlotParts, type Draft, type PlanningSlot, type SocialSession, type SocialWorkspacePort, type WorkspaceSnapshot } from '../core';
 import { EmptyState, SocialIcon, useSocialFrame } from '../ui';
 import { changeDraft, errorText } from './actions';
 import { CalendarChip, type CalendarChipHandlers } from './CalendarChip';
-import { calendarRange, clockLabel, draftGridEvent, durationLabel, gridPlanning, shiftCalendarDay } from './calendar-time';
-import { calendarPlan, contentDestination, dateLabel, monthGrid, monthLabel, nearestPlanned, shiftMonth, shortDateLabel } from './model';
+import { calendarRange, clockLabel, draftGridEvent, durationLabel, gridPlanning, gridResizeStart, shiftCalendarDay } from './calendar-time';
+import { calendarPlan, contentDestination, dateLabel, monthGrid, monthLabel, nearestPlanned, shiftMonth, shortDateLabel, type WeekStart } from './model';
 import './calendar.css';
 
 export interface CalendarProps {
@@ -21,10 +22,17 @@ export interface CalendarProps {
   readonly navigate: (destination: string) => void;
   readonly paused?: string;
   readonly now?: () => Date;
+  /**
+   * The first day of the week. Work follows the Planner's `week_start` setting (Sunday by default), so the shell can pass
+   * that value here and the two calendars agree; with none given Social uses the same default.
+   */
+  readonly weekStart?: WeekStart;
 }
 interface CalendarUndo { readonly draft: Draft; readonly plannedDate: string; readonly slot: PlanningSlot | null }
 interface Landed { readonly id: string; readonly drag: boolean }
-const WEEKDAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+const WEEKDAYS_SUNDAY_FIRST = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'] as const;
+/** The same four views, in the same order and wording, as Work's calendar. */
+const VIEWS = [{ id: 'month', label: 'Month' }, { id: 'week', label: 'Week' }, { id: 'day', label: 'Day' }, { id: 'agenda', label: 'Agenda' }] as const;
 const DRAG_THRESHOLD = 4;
 const DRAG_TYPE = 'application/x-hq-social-draft';
 /** The top-left padding of `.cal-ghost` in calendar.css: room for the lifted chip's shadow inside the drag image. */
@@ -54,7 +62,8 @@ function slotMessage(slot: PlanningSlot): string {
   return `${clockLabel(hours * 60 + minutes)} (${slot.timezone}), ${durationLabel(slot.duration_minutes)}`;
 }
 
-export function Calendar({ session, port, snapshot, month, brand, onBrandChange, navigate, paused, now = systemNow }: CalendarProps) {
+export function Calendar({ session, port, snapshot, month, brand, onBrandChange, navigate, paused, now = systemNow, weekStart = 'sun' }: CalendarProps) {
+  const weekdays = weekStart === 'mon' ? [...WEEKDAYS_SUNDAY_FIRST.slice(1), WEEKDAYS_SUNDAY_FIRST[0]] : WEEKDAYS_SUNDAY_FIRST;
   const id = useId();
   /** The month grid is one Tab stop; this is the day that holds it, once a day number has had focus. */
   const [dayStop, setDayStop] = useState<string | null>(null);
@@ -66,8 +75,6 @@ export function Calendar({ session, port, snapshot, month, brand, onBrandChange,
   const today = zonedSlotParts(clock.getTime(), zone).date;
   const [view, setView] = useState<'month' | 'week' | 'day'>('month');
   const [agenda, setAgenda] = useState(false);
-  const nextView = view === 'month' ? 'week' : view === 'week' ? 'day' : 'month';
-  const labelView = (value: string) => value[0]!.toUpperCase() + value.slice(1);
   const [anchor, setAnchor] = useState(today.startsWith(month) ? today : `${month}-01`);
   const [selected, setSelected] = useState<Draft | null>(null);
   const [pickedDate, setPickedDate] = useState('');
@@ -134,18 +141,6 @@ export function Calendar({ session, port, snapshot, month, brand, onBrandChange,
     target?.setAttribute('data-drop-active', '');
     return () => target?.removeAttribute('data-drop-active');
   }, [overKey]);
-
-  // Opening a week or day that holds today puts the now line in view rather than at the grid's 7 a.m. default,
-  // starting early enough that the day's first timed entry is not cut off at the top.
-  useLayoutEffect(() => {
-    if (agenda || view === 'month') return;
-    const rows = body.current?.querySelector<HTMLElement>('.hq-calendar-time-rows');
-    const days = calendarRange(anchor, view);
-    if (rows && days.includes(today)) {
-      const first = Math.min(...active.flatMap((draft) => { const event = draftGridEvent(draft, zone); return event && days.includes(event.day) ? [event.start] : []; }), Infinity);
-      rows.scrollTop = Math.max(0, Math.min(calendarZonedParts(clock, zone).minute - 150, first - 30)) * CALENDAR_HOUR_HEIGHT / 60;
-    }
-  }, [view, agenda, anchor]);
 
   // The shared grid knows nothing of channels: each timed entry takes its channel's colour bar from the draft it shows.
   useLayoutEffect(() => {
@@ -229,11 +224,19 @@ export function Calendar({ session, port, snapshot, month, brand, onBrandChange,
     if (!change.ok) toast.error(errorText(change.error), { id: PROBLEM_TOAST });
     else void move(draft, change.value.planned_date, change.value.planning_slot);
   }
+  /** A top-edge drag or key: the start moves and the end stays, as one versioned save like every other move. */
+  function gridChangeStart(draft: Draft, day: string, minute: number) {
+    if (!supported || disabled(draft)) return;
+    const change = gridResizeStart(draft, day, minute, zone);
+    if (!change.ok) toast.error(errorText(change.error), { id: PROBLEM_TOAST });
+    else void move(draft, change.value.planned_date, change.value.planning_slot);
+  }
   function moveMonth(draft: Draft, day: string) {
     const event = day && draft.planning_slot ? draftGridEvent(draft, zone) : null;
     if (event) gridChange(draft, day, event.start);
     else void move(draft, day);
   }
+  const gridEvents = active.flatMap((draft) => { const event = draftGridEvent(draft, zone, disabled(draft) || !supported); return event ? [event] : []; });
   const eventDraft = (event: CalendarGridEvent): Draft | undefined => snapshot.content.find((draft) => draft.id === event.id && draft.version === event.revision);
 
   function onPointerDown(event: ReactPointerEvent<HTMLButtonElement>, draft: Draft) {
@@ -343,20 +346,42 @@ export function Calendar({ session, port, snapshot, month, brand, onBrandChange,
   function openDay(day: string, next: 'week' | 'day') {
     focusTitle.current = true; goTo(day); setView(next);
   }
+  /** Selecting a segment of the view control: Agenda keeps the grid and date it was opened from, so leaving it returns there. */
+  function selectMode(next: (typeof VIEWS)[number]['id']) {
+    if (next === 'agenda') { setAgenda(true); return; }
+    setAgenda(false);
+    selectView(next);
+  }
   function rangeNavigate(delta: number) {
-    if (view === 'month') navigate(contentDestination({ page: 'calendar', month: shiftMonth(month, delta) }));
+    if (monthly) navigate(contentDestination({ page: 'calendar', month: shiftMonth(month, delta) }));
     else goTo(shiftCalendarDay(anchor, delta * (view === 'week' ? 7 : 1)));
   }
-  const days = calendarRange(anchor, view === 'day' ? 'day' : 'week');
-  const weeks = monthGrid(month, today);
+  const monthly = view === 'month' || agenda;
+  // Switching view or stepping the date slides the content in from the direction of travel (transform and opacity only,
+  // none under reduced motion). The order is the order of the view control; within a view the dates decide.
+  const mainRef = useRef<HTMLDivElement>(null);
+  const travelled = useRef<{ mode: string; at: number } | null>(null);
+  const mode = agenda ? 'agenda' : view;
+  const at = calendarPosition(monthly, month, anchor);
+  useLayoutEffect(() => {
+    const before = travelled.current;
+    travelled.current = { mode, at };
+    if (!before) return;
+    const order = VIEWS.map((item) => item.id as string);
+    const direction = before.mode === mode ? at - before.at : order.indexOf(mode) - order.indexOf(before.mode);
+    if (direction !== 0) slideIn(mainRef.current, direction);
+  }, [mode, at]);
+  const days = calendarRange(anchor, view === 'day' ? 'day' : 'week', weekStart);
+  const weeks = monthGrid(month, today, weekStart);
   const gridDays = weeks.flat().map((day) => day.date);
   const stop = dayStop && gridDays.includes(dayStop) ? dayStop : gridDays.includes(today) ? today : `${month}-01`;
-  const first = view === 'month' ? `${month}-01` : days[0]!;
-  const last = view === 'month' ? `${month}-31` : days[days.length - 1]!;
+  // Agenda lists the month in view, as Work's does, so its empty state can never contradict the tray beside it.
+  const first = monthly ? `${month}-01` : days[0]!;
+  const last = monthly ? `${month}-31` : days[days.length - 1]!;
   const inRange = (day: string) => first <= day && day <= last;
   const rangeDrafts = [...monthDates].filter(([day]) => inRange(day)).sort(([a], [b]) => a.localeCompare(b));
   const nearest = nearestPlanned(monthDates.keys(), first, last);
-  const rangeWord = view === 'month' ? 'this month' : view === 'week' ? 'this week' : 'on this day';
+  const rangeWord = monthly ? 'this month' : view === 'week' ? 'this week' : 'on this day';
   const nudge = nearest && (
     <p className="cal-next hq-enter-fade">
       <span>Nothing planned {rangeWord}.</span>
@@ -370,28 +395,25 @@ export function Calendar({ session, port, snapshot, month, brand, onBrandChange,
   return <section className="cal" aria-labelledby={`${id}-heading`}>
     <header className="cal-bar">
       <div className="cal-nav">
-        <Button size="sm" variant="secondary" onClick={() => rangeNavigate(-1)} aria-label={`Previous ${view}`}><SocialIcon name="chevron-left" /></Button>
+        <Button size="sm" variant="secondary" onClick={() => rangeNavigate(-1)} aria-label={`Previous ${monthly ? 'month' : view}`}><SocialIcon name="chevron-left" /></Button>
         <Button size="sm" variant="secondary" onClick={() => goTo(today)} title="Go to today">Today</Button>
-        <Button size="sm" variant="secondary" onClick={() => rangeNavigate(1)} aria-label={`Next ${view}`}><SocialIcon name="chevron-right" /></Button>
+        <Button size="sm" variant="secondary" onClick={() => rangeNavigate(1)} aria-label={`Next ${monthly ? 'month' : view}`}><SocialIcon name="chevron-right" /></Button>
       </div>
-      <h2 ref={title} tabIndex={-1} id={`${id}-heading`}>{view === 'month' ? monthLabel(month) : view === 'day' ? dateLabel(anchor) : `${dateLabel(days[0]!)} – ${dateLabel(days[6]!)}`}</h2>
+      <h2 ref={title} tabIndex={-1} id={`${id}-heading`}>{monthly ? monthLabel(month) : view === 'day' ? dateLabel(anchor) : `${dateLabel(days[0]!)} – ${dateLabel(days[6]!)}`}</h2>
       <div className="cal-bar-end">
         {moving && <StatusIndicator tone="info" busy label="Saving" live={false} />}
-        {undoOffer && <Button size="sm" variant="ghost" disabled={disabled(undoOffer.draft)} onClick={undoLastChange} aria-label="Undo last calendar change"
-          title="Undo the last calendar change"><SocialIcon name="undo" />Undo</Button>}
+        <span className="cal-undo-slot">{undoOffer && <Button size="sm" variant="ghost" disabled={disabled(undoOffer.draft)} onClick={undoLastChange} aria-label="Undo last calendar change"
+          title="Undo the last calendar change"><SocialIcon name="undo" />Undo</Button>}</span>
         <label className="cal-brand"><span>Brand</span><select value={brand} onChange={(event) => onBrandChange(event.target.value)}>
           <option value="all">All brands</option>{snapshot.brands.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
         </select></label>
-        <div className="cal-views" role="group" aria-label="Calendar view">
-          <Button size="sm" aria-pressed={agenda} onClick={() => setAgenda(!agenda)}>Agenda</Button>
-          <Button size="sm" aria-pressed={!agenda}
-            aria-label={`Calendar view: ${labelView(view)}. ${agenda ? 'Return to' : 'Switch to'} ${labelView(agenda ? view : nextView)}`}
-            onClick={() => { if (agenda) setAgenda(false); else selectView(nextView); }}>{labelView(view)}</Button>
-        </div>
+        <SegmentedControl label="Calendar view" size="sm" value={agenda ? 'agenda' : view}
+          options={VIEWS.map((item) => ({ value: item.id, label: item.label }))}
+          onValueChange={(next) => selectMode(next as (typeof VIEWS)[number]['id'])} />
       </div>
     </header>
-    <p className="cal-note" role="note">{CALENDAR_NOTE}</p>
-    {nudge}
+    {/* One row that never changes height: the standing note, and, when the range is empty, the way to the nearest planned day. */}
+    <div className="cal-status"><p className="cal-note" role="note">{CALENDAR_NOTE}</p>{nudge}</div>
     {!supported && <InlineNotice tone="info" variant="bar" live="off" title="Time grid is read-only">{SLOT_MESSAGES.unsupported}. Date-only planning remains available.</InlineNotice>}
     {/* Inside the frame its own bar already says changes are paused; the chips say why in their description. */}
     {paused && !framed && <InlineNotice tone="warning" variant="bar" live="off" title="Moves are paused">{paused}</InlineNotice>}
@@ -403,14 +425,16 @@ export function Calendar({ session, port, snapshot, month, brand, onBrandChange,
     <div className="cal-body" ref={body} data-tray-collapsed={trayWidth === 0 || undefined}
       onDragOver={(event) => { if (event.dataTransfer?.types.includes(DRAG_TYPE)) setOverKey(dropKeyOf(event.target as Element)); }}
       onDragLeave={(event) => { if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setOverKey(null); }}>
-      <div className="cal-main">
+      <div className="cal-main" ref={mainRef}>
         {agenda ? <section className="cal-agenda" aria-label="Planned drafts agenda">
           {rangeDrafts.map(([day, drafts]) => <section key={day} className="cal-agenda-day">
             <h3>{dateLabel(day)}{day === today && <span className="cal-today-tag">Today</span>}</h3><ul className="cal-chips">{drafts.map(chip)}</ul>
           </section>)}
-          {rangeDrafts.length === 0 && <EmptyState icon="calendar" title="No planned drafts in this range.">Plan a draft by dragging it from No date yet onto a day.</EmptyState>}
+          {rangeDrafts.length === 0 && <EmptyState icon="calendar" title={`Nothing planned in ${monthLabel(month)}.`}>{plan.undated.length
+            ? 'Plan a draft by dragging it from No date yet onto a day.'
+            : 'Every dated draft is planned in another month. Use the button above to jump to it.'}</EmptyState>}
         </section> : view === 'month' ? <table ref={monthTable} className="cal-month" aria-label={`Planned drafts, ${monthLabel(month)}`} aria-describedby={`${id}-days`}>
-          <thead><tr>{WEEKDAYS.map((day) => <th key={day} scope="col">{day}</th>)}</tr></thead>
+          <thead><tr>{weekdays.map((day) => <th key={day} scope="col">{day}</th>)}</tr></thead>
           <tbody>{weeks.map((week) => <tr key={week[0]!.date}>{week.map((day) => {
             const items = monthDates.get(day.date) ?? [];
             return <td key={day.date} className="cal-cell" data-drop-date={day.date} data-outside={!day.inMonth || undefined} aria-current={day.isToday ? 'date' : undefined}
@@ -430,8 +454,10 @@ export function Calendar({ session, port, snapshot, month, brand, onBrandChange,
               {items.length > 0 && <ul className="cal-chips" aria-label={dateLabel(day.date)}>{items.map(chip)}</ul>}
             </td>;
           })}</tr>)}</tbody>
-        </table> : <TimeGrid days={days} onOpenDay={view === 'week' ? (day) => openDay(day, 'day') : undefined} events={active.flatMap((draft) => { const event = draftGridEvent(draft, zone, disabled(draft) || !supported); return event ? [event] : []; })} zone={zone} now={clock}
+        </table> : <TimeGrid days={days} onOpenDay={view === 'week' ? (day) => openDay(day, 'day') : undefined} events={gridEvents} zone={zone} now={clock}
+          zoneLabel={`Your computer's time zone: ${zone}`} initialMinute={calendarInitialMinute(gridEvents, days, clock, zone)}
           onChange={(event, day, minute, resize) => { const draft = eventDraft(event); if (draft) gridChange(draft, day, minute, resize); }}
+          onResizeStart={(event, day, minute) => { const draft = eventDraft(event); if (draft) gridChangeStart(draft, day, minute); }}
           onAllDay={(event, day) => { const draft = eventDraft(event); if (draft) void move(draft, day, null); }}
           onRemove={(event) => { const draft = eventDraft(event); if (draft) void move(draft, '', null); }}
           onOpen={(event) => { const draft = eventDraft(event); if (draft) openDialog(draft); }} onAnnounce={announce}

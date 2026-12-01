@@ -24,7 +24,7 @@ export { REFERENCE_STATUSES, referenceKey, type ReferenceStatus, type ReferenceR
   type ReturnContext, type ReferenceEntry, type ReferenceUndo, type ReferenceSnapshotUpdate } from './references/types';
 export { REFERENCE_MAX_AGE_MS } from './references/freshness';
 
-export { TimeGrid, type TimeGridProps } from './calendar/TimeGrid';
-export { calendarGridSnap, calendarZonedParts, CALENDAR_HOUR_HEIGHT, layoutCalendarEvents, type CalendarGridEvent, type CalendarGridPosition } from './calendar/geometry';
+export { TimeGrid, CALENDAR_DEFAULT_BLOCK_MINUTES, type TimeGridProps } from './calendar/TimeGrid';
+export { calendarGridSnap, calendarInitialMinute, calendarOverlaps, calendarZonedParts, CALENDAR_HOUR_HEIGHT, layoutCalendarEvents, type CalendarGridEvent, type CalendarGridPosition } from './calendar/geometry';
 export * from './panel';
 export * from './nav';

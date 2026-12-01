@@ -6,7 +6,7 @@ import {
 } from '../core';
 import { reportWrite, undoLatest } from '../board/actions';
 import { createFeedback, PLANNING_ONLY_META, type Feedback } from '../board/feedback';
-import { SyncBanners, SyncIndicator } from '../board/SyncStatus';
+import { SyncBanners, SyncIndicator, UnavailableState } from '../board/SyncStatus';
 import { WorkToasts } from '../board/WorkToasts';
 import { ArchiveView } from './Archive';
 import { ByDateView } from './ByDate';
@@ -113,12 +113,7 @@ export function PlanningViews({ store, view, filters = EMPTY_FILTERS, now = defa
   const body = state.confirmed === null
     ? state.load === 'unavailable'
       ? (
-        <StateView
-          state="unavailable"
-          title="Planner service unreachable"
-          description="Nothing can be shown until the Planner answers. No changes were made."
-          action={{ label: 'Try again', onAction: () => void store.load() }}
-        />
+        <UnavailableState store={store} description="Nothing can be shown until the Planner answers. No changes were made." />
       )
       : <PageSkeleton shape={SKELETONS[view]} label="Loading planning…" />
     : <ViewBoundary key={view}><ViewEnvProvider value={env}>{VIEWS[view]()}</ViewEnvProvider></ViewBoundary>;

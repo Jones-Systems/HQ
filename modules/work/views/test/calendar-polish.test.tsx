@@ -7,14 +7,14 @@ import { setup } from './harness';
 
 afterEach(cleanup);
 
-const viewNav = () => within(screen.getByRole('navigation', { name: 'Calendar view' }));
+const viewNav = () => within(screen.getByRole('radiogroup', { name: 'Calendar view' }));
 async function selectView(user: ReturnType<typeof userEvent.setup>, name: 'Month' | 'Week' | 'Day' | 'Agenda') {
-  await user.click(viewNav().getByRole('button', { name }));
+  await user.click(viewNav().getByRole('radio', { name }));
 }
-/** The layout the segmented nav marks as current. */
-const currentView = () => viewNav().getAllByRole('button').find((b) => b.getAttribute('aria-current') === 'page')?.textContent;
+/** The layout the segmented control marks as chosen. */
+const currentView = () => viewNav().getAllByRole('radio').find((b) => b.getAttribute('aria-checked') === 'true')?.textContent;
 
-describe('Calendar view navigation', () => {
+describe('Calendar view control', () => {
   it('drills the full month header into the clicked week, then its day, without writes', async () => {
     const { container, rec } = await setup({ view: 'calendar' });
     const head = container.querySelector('[data-day="2026-10-30"] .wv-day-head')!;
