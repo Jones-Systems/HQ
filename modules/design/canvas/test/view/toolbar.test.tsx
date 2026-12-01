@@ -201,7 +201,7 @@ describe('view actions ease the camera', () => {
 });
 
 describe('adding things', () => {
-  it('opens the item list, adds the item at its own size at the centre of the view, and selects it', async () => {
+  it('opens the item list, adds the item at its own size in the next free slot, and selects it', async () => {
     const { dispatch } = setup();
     fireEvent.click(button('Add item'));
     expect(button('Add item').getAttribute('aria-expanded')).toBe('true');
@@ -209,7 +209,8 @@ describe('adding things', () => {
     expect(within(panel).getByText('Synthetic views (fake)')).toBeTruthy();
     fireEvent.click(within(panel).getByRole('button', { name: /Home v1/u }));
     expect(dispatch.mock.calls.map(([action]) => action)).toEqual([
-      { type: 'edit', edit: { kind: 'add-placement', id: 'item-new-1', ref: ref('view-home', 'version-1'), frame: { x: 340, y: 250, width: 320, height: 200 } } },
+      // Deliberate change: new items take the next free slot (here, the first spot in the Desktop artboard clear of Home v1 by the 40 gap) rather than the centre of the view.
+      { type: 'edit', edit: { kind: 'add-placement', id: 'item-new-1', ref: ref('view-home', 'version-1'), frame: { x: 400, y: 40, width: 320, height: 200 } } },
       { type: 'select', ids: ['item-new-1'] },
       // Deliberately part of the sequence now: the new item is scrolled into view, so adding one is visible.
       { type: 'focus', id: 'item-new-1' },
@@ -217,7 +218,7 @@ describe('adding things', () => {
     await noDialog('Add item');
   });
 
-  it('lands a second item beside the first, not exactly over it, and says where it went', () => {
+  it('takes a free slot clear of what is already there, never over it, and says where it went', () => {
     const initial = fresh();
     const spot = placementFrame({ width: 320, height: 200 }, { x: 500, y: 350 });
     const taken = reduceCanvas(initial, { type: 'edit', edit: { kind: 'add-placement', id: 'item-existing' as never, ref: ref('view-home', 'version-1'), frame: spot } });
@@ -226,7 +227,8 @@ describe('adding things', () => {
     fireEvent.click(button('Add item'));
     fireEvent.click(within(screen.getByRole('dialog', { name: 'Add item' })).getByRole('button', { name: /Home v1/u }));
     const add = dispatch.mock.calls.map(([action]) => action).find((action) => action.type === 'edit');
-    expect(add).toMatchObject({ edit: { frame: { x: spot.x + PLACEMENT_STEP, y: spot.y + PLACEMENT_STEP } } });
+    // First clear spot, keeping a 40 gap from Home v1 and from the item already at the old centre: below them, at the artboard's left, on the 8-unit grid (the item at the old centre ends at 450, so 450 + 40 gap rounds up to 496).
+    expect(add).toMatchObject({ edit: { frame: { x: 40, y: 496, width: 320, height: 200 } } });
     expect(placed).toHaveBeenCalledWith({ title: expect.stringContaining('Home v1'), count: 1 });
   });
 
@@ -238,12 +240,25 @@ describe('adding things', () => {
     expect(offsetFrame(crowded, frame)).toEqual(rect(100 + 3 * PLACEMENT_STEP, 100 + 3 * PLACEMENT_STEP, 40, 40));
   });
 
-  it('places new things at the centre of what the user is looking at, not at the origin', () => {
-    // The camera is the world point at the top-left of the view: the centre is (1000 + 500 / 2, 200 + 350 / 2).
-    const { dispatch } = setup(reduceCanvas(fresh(), { type: 'camera', camera: { x: 1000, y: 200, zoom: 2 } }));
+  it('places new things in what the user is looking at, not at the origin', () => {
+    // The camera is the world point at the top-left of the view. Nothing is there, so the first free slot is its top-left corner.
+    const { dispatch } = setup(reduceCanvas(fresh(), { type: 'camera', camera: { x: 3000, y: 3000, zoom: 1 } }));
     fireEvent.click(button('Add item'));
     fireEvent.click(within(screen.getByRole('dialog', { name: 'Add item' })).getByRole('button', { name: /Home v1/u }));
-    expect(dispatch.mock.calls[0]![0]).toMatchObject({ edit: { frame: { x: 1090, y: 275, width: 320, height: 200 } } });
+    expect(dispatch.mock.calls[0]![0]).toMatchObject({ edit: { frame: { x: 3000, y: 3000, width: 320, height: 200 } } });
+  });
+
+  it('puts the item beside the artboard and says so when the artboard has no room', () => {
+    const placed = vi.fn();
+    // Select the Desktop artboard after filling it, so it is the target but full. The column beside it starts 80 right of its edge
+    // and moves down past Home v2, which sits there (it ends at 240, so 240 + 40 gap rounds up to 280).
+    const arrangement = { ...sampleArrangement(), items: sampleArrangement().items.map((item) => (item.id === B ? item : { ...item, frame: rect(40, 40, 920, 720) })) };
+    const state = reduceCanvas(createCanvasState(arrangement, { viewport }), { type: 'select', ids: [arrangement.artboards[0]!.id] });
+    const { dispatch } = setup(state, 'other', placed);
+    fireEvent.click(button('Add item'));
+    fireEvent.click(within(screen.getByRole('dialog', { name: 'Add item' })).getByRole('button', { name: /Home v1/u }));
+    expect(dispatch.mock.calls[0]![0]).toMatchObject({ edit: { frame: { x: 1080, y: 280 } } });
+    expect(placed).toHaveBeenCalledWith({ title: expect.stringContaining('Home v1'), count: 1, beside: 'Desktop' });
   });
 
   it('closes the list with Escape and gives focus back to its button', async () => {

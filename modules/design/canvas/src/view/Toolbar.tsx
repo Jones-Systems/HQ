@@ -8,6 +8,7 @@ import type { CanvasArrangement } from '../contract.ts';
 import { redoAvailable, undoAvailable, visibleArrangement, type CanvasAction, type CanvasState } from '../controller.ts';
 import { MAX_ZOOM, MIN_ZOOM, screenToWorld } from '../geometry.ts';
 import { ZOOM_STEP, type Platform } from '../input.ts';
+import { planPlacement } from '../placement.ts';
 import type { ProviderRegistry } from '../providers.ts';
 import { AddArtboardIcon, AddItemIcon, AlignIcon, DeleteIcon, DuplicateIcon, FitAllIcon, FitSelectionIcon, RedoIcon, UndoIcon, ZoomInIcon, ZoomOutIcon } from './icons.tsx';
 import { ToolButton } from './ToolButton.tsx';
@@ -92,7 +93,7 @@ export interface ToolbarProps {
   readonly ids: IdPort;
   readonly platform: Platform;
   /** Called after an item is added, so the surface can say where it went and offer Undo. */
-  readonly onPlaced?: (placed: { readonly title: string; readonly count: number }) => void;
+  readonly onPlaced?: (placed: { readonly title: string; readonly count: number; /** The artboard that had no room, so the item went beside it. */ readonly beside?: string }) => void;
 }
 
 /** Canvas tools: history, insert and view. Every button is an icon with an accessible name and a tooltip. */
@@ -109,11 +110,13 @@ export function Toolbar({ state, dispatch, registry, projectId, ids, platform, o
   const selectedCount = selected.length + selectedBoards.length;
   const place = (descriptor: CanvasItemDescriptor) => {
     const id = canvasItemId(ids.next('item'));
-    // New items land at the centre of what is in view, offset past anything already there, then are selected and scrolled to.
-    dispatch({ type: 'edit', edit: { kind: 'add-placement', id, ref: descriptor.ref, frame: offsetFrame(arrangement, placementFrame(descriptor.intrinsicSize, centre)) } });
+    // New items take the next free slot (in the target artboard, else in view), never on top of anything, then are selected and scrolled to.
+    const size = placementFrame(descriptor.intrinsicSize, { x: 0, y: 0 });
+    const plan = planPlacement(arrangement, state.selection, state.camera, state.viewport, [{ width: size.width, height: size.height }]);
+    dispatch({ type: 'edit', edit: { kind: 'add-placement', id, ref: descriptor.ref, frame: plan.frames[0] ?? size } });
     dispatch({ type: 'select', ids: [id] });
     dispatch({ type: 'focus', id });
-    onPlaced?.({ title: descriptor.title, count: 1 });
+    onPlaced?.({ title: descriptor.title, count: 1, ...(plan.where === 'beside' && plan.artboard !== null ? { beside: plan.artboard.name } : {}) });
   };
   const duplicate = () => {
     const copies: NodeId[] = [];

@@ -110,8 +110,9 @@ export function CanvasWorkspace({ projectId, canvasId, storage, registry, ids, r
   }, [status.kind, toast, retry]);
 
   // Adding or duplicating says what happened and where; Undo takes it back in one press.
-  const placed = ({ title, count }: { readonly title: string; readonly count: number }) => {
-    toast.show({ tone: 'success', title: count === 1 ? `Added “${title}” to the board` : `Added ${title}`, description: 'Selected and in view. Drag to place it.',
+  const placed = ({ title, count, beside }: { readonly title: string; readonly count: number; readonly beside?: string }) => {
+    toast.show({ tone: 'success', title: beside !== undefined ? `Added “${title}” beside ${beside} (no room inside)` : count === 1 ? `Added “${title}” to the board` : `Added ${title}`,
+      description: 'Selected and in view. Drag to place it.',
       action: { label: 'Undo', onAction: () => { for (let step = 0; step < count; step += 1) dispatch({ type: 'undo' }); } } });
   };
 

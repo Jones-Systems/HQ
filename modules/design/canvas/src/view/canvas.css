@@ -173,7 +173,9 @@
 .hq-canvas-artboard-name {
   transform: translateY(-100%); padding-bottom: 4px; font: var(--hq-type-meta); color: var(--hq-text-muted); white-space: nowrap;
 }
-.hq-canvas-guide { position: absolute; background: var(--hq-danger); }
+/* Snap guides are the measure hue: never the selection accent and never danger red. */
+.hq-canvas { --hqd-canvas-guide: light-dark(#D3267F, #FF6FB5); }
+.hq-canvas-guide { position: absolute; background: var(--hqd-canvas-guide); }
 .hq-canvas-guide[data-axis="x"] { width: 1px; }
 .hq-canvas-guide[data-axis="y"] { height: 1px; }
 .hq-canvas-marquee { position: absolute; border: 1px solid var(--hq-accent); background: var(--hq-accent-soft); }
