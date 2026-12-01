@@ -1,0 +1,163 @@
+/**
+ * Linking two screens from the board. The board never stores a link: connecting writes a real hotspot into one of the
+ * project's saved flows through the flows module's own operations (`addScreen`, `addHotspot`) and `repository.save`, so
+ * the player, Outline and Storyboard see it at once and a link can't disagree with the flow it lives in.
+ *
+ * `planConnect` is pure: it decides which flow to write to and returns the revised document, or says why it can't.
+ * `commitConnect` saves it and returns a log entry; `reverseEntry` and `reapplyEntry` undo and redo it, but only while the
+ * flow is still exactly as that edit left it (compared by digest), so an undo can never discard someone else's change.
+ */
+import type { FlowDocument, FlowId, Hotspot, Screen, ScreenId, Viewport } from '../../flows/src/contract.ts';
+import { hotspotId, screenId } from '../../flows/src/contract.ts';
+import { addHotspot, addScreen, declareRoute } from '../../flows/src/editor.ts';
+import { jcsDigest } from '../../flows/src/jcs.ts';
+import type { FlowRepository } from '../../flows/src/repository.ts';
+
+/** What the board knows about one end: the version a card pins, and the capture record that version came from. */
+export interface ConnectEnd {
+  readonly versionId: string;
+  readonly title: string;
+  readonly route: string;
+  readonly viewport: Viewport;
+  readonly captureDigest?: string;
+}
+
+export interface ConnectRequest {
+  readonly flows: readonly FlowDocument[];
+  readonly from: ConnectEnd;
+  readonly to: ConnectEnd;
+  /** Set once the owner has picked a flow, when the source screen is in several. */
+  readonly flowId?: string;
+  readonly newId: (prefix: 'screen' | 'hotspot') => string;
+}
+
+export type ConnectPlan =
+  | {
+    readonly status: 'ready';
+    readonly before: FlowDocument;
+    readonly after: FlowDocument;
+    readonly flowTitle: string;
+    readonly label: string;
+    readonly hotspotId: string;
+    /** True when the target had no step in the flow yet and one was added for it. */
+    readonly addedScreen: boolean;
+  }
+  | { readonly status: 'choose-flow'; readonly flows: readonly { readonly id: string; readonly title: string }[] }
+  | { readonly status: 'not-in-a-flow' }
+  | { readonly status: 'refused'; readonly reason: string };
+
+export const CONNECT_ANIMATION = 'push';
+export const CONNECT_DURATION_MS = 240;
+const MAX_LABEL = 160;
+
+/** The label a new link starts with: "To Payment", cut to the label limit on a word. */
+export function linkLabel(title: string): string {
+  const full = `To ${title.trim()}`;
+  return full.length <= MAX_LABEL ? full : `${full.slice(0, MAX_LABEL - 1).trimEnd()}…`;
+}
+
+/** The flows that have a step for this version, in the order given. */
+export function flowsHolding(flows: readonly FlowDocument[], versionId: string): readonly FlowDocument[] {
+  return flows.filter((flow) => flow.screens.some((screen) => screen.versionId === versionId));
+}
+
+/** Declares the target's route, and state if it needs one, so the screen added for it validates. Returns the state to use. */
+function withRoute(flow: FlowDocument, end: ConnectEnd): { readonly flow: FlowDocument; readonly state: string } | { readonly error: string } {
+  const taken = (state: string) => flow.screens.some((screen) => screen.route === end.route && screen.state === state);
+  const declared = flow.routes.find((route) => route.route === end.route);
+  const state = !taken('default') ? 'default' : end.versionId;
+  if (declared?.states.includes(state)) return { flow, state };
+  const result = declareRoute(flow, { route: end.route, states: [...(declared?.states ?? []), state] });
+  return result.ok ? { flow: result.flow, state } : { error: result.errors.join('; ') };
+}
+
+export function planConnect(request: ConnectRequest): ConnectPlan {
+  const { from, to } = request;
+  if (from.versionId === to.versionId) return { status: 'refused', reason: 'A screen can’t link to itself here. Choose another screen.' };
+  const holding = flowsHolding(request.flows, from.versionId);
+  if (holding.length === 0) return { status: 'not-in-a-flow' };
+  const chosen = request.flowId === undefined ? (holding.length === 1 ? holding[0] : undefined) : holding.find((flow) => flow.id === request.flowId);
+  if (chosen === undefined) {
+    return request.flowId === undefined
+      ? { status: 'choose-flow', flows: holding.map((flow) => ({ id: flow.id, title: flow.title })) }
+      : { status: 'refused', reason: `${from.title} isn’t in that flow.` };
+  }
+
+  const source = chosen.screens.find((screen) => screen.versionId === from.versionId)!;
+  let flow = chosen;
+  let target = flow.screens.find((screen) => screen.versionId === to.versionId);
+  const addedScreen = target === undefined;
+  if (target === undefined) {
+    const routed = withRoute(flow, to);
+    if ('error' in routed) return { status: 'refused', reason: routed.error };
+    const id: ScreenId = screenId(request.newId('screen'));
+    const screen: Screen = { id, title: to.title, versionId: to.versionId as Screen['versionId'], route: to.route, state: routed.state, viewport: to.viewport, ...(to.captureDigest ? { captureDigest: to.captureDigest } : {}) };
+    const added = addScreen(routed.flow, screen);
+    if (!added.ok) return { status: 'refused', reason: added.errors.join('; ') };
+    flow = added.flow;
+    target = screen;
+  }
+  if (flow.hotspots.some((hotspot) => hotspot.screenId === source.id && hotspot.transition.target.kind === 'screen' && hotspot.transition.target.screenId === target!.id)) {
+    return { status: 'refused', reason: `${from.title} already links to ${to.title} in ${chosen.title}.` };
+  }
+
+  const label = linkLabel(to.title);
+  const link: Hotspot = {
+    id: hotspotId(request.newId('hotspot')), screenId: source.id, label,
+    // Whole screen until an area is drawn: the link works from anywhere on the source.
+    rect: { x: 0, y: 0, width: source.viewport.w, height: source.viewport.h },
+    transition: { target: { kind: 'screen', screenId: target.id }, animation: CONNECT_ANIMATION, durationMs: CONNECT_DURATION_MS },
+  };
+  const written = addHotspot(flow, link);
+  if (!written.ok) return { status: 'refused', reason: written.errors.join('; ') };
+  return { status: 'ready', before: chosen, after: written.flow, flowTitle: chosen.title, label, hotspotId: link.id, addedScreen };
+}
+
+/** One flow edit on the board's action log. Undo and redo apply only while the flow is exactly as the last of them left it. */
+export interface FlowEntry {
+  readonly flowId: string;
+  readonly flowTitle: string;
+  /** What the owner sees in the toast and the live region, for example "linked Cart to Payment". */
+  readonly summary: string;
+  readonly before: FlowDocument;
+  readonly after: FlowDocument;
+  readonly beforeDigest: string;
+  readonly afterDigest: string;
+}
+
+export type EntryOutcome =
+  | { readonly status: 'done'; readonly entry: FlowEntry }
+  | { readonly status: 'changed'; readonly flowTitle: string }
+  | { readonly status: 'failed'; readonly reason: string };
+
+type Store = Pick<FlowRepository, 'load' | 'save'>;
+
+export async function commitConnect(store: Store, plan: Extract<ConnectPlan, { status: 'ready' }>, summary: string): Promise<EntryOutcome> {
+  try {
+    // Never write over a flow that moved on since it was read.
+    const [now, expected] = await Promise.all([store.load(plan.before.id as FlowId), jcsDigest(plan.before)]);
+    if (now.status !== 'ok' || await jcsDigest(now.flow) !== expected) return { status: 'changed', flowTitle: plan.before.title };
+    await store.save(plan.after);
+    const [beforeDigest, afterDigest] = [expected, await jcsDigest(plan.after)];
+    return { status: 'done', entry: { flowId: plan.before.id, flowTitle: plan.before.title, summary, before: plan.before, after: plan.after, beforeDigest, afterDigest } };
+  } catch (error) {
+    return { status: 'failed', reason: error instanceof Error ? error.message : 'The flow could not be saved.' };
+  }
+}
+
+async function swap(store: Store, entry: FlowEntry, from: 'after' | 'before'): Promise<EntryOutcome> {
+  const to = from === 'after' ? 'before' : 'after';
+  try {
+    const now = await store.load(entry.flowId as FlowId);
+    if (now.status !== 'ok' || await jcsDigest(now.flow) !== (from === 'after' ? entry.afterDigest : entry.beforeDigest)) return { status: 'changed', flowTitle: entry.flowTitle };
+    await store.save(entry[to]);
+    return { status: 'done', entry };
+  } catch (error) {
+    return { status: 'failed', reason: error instanceof Error ? error.message : 'The flow could not be saved.' };
+  }
+}
+
+/** Puts the flow back as it was before the entry, if nothing has changed it since. */
+export const reverseEntry = (store: Store, entry: FlowEntry): Promise<EntryOutcome> => swap(store, entry, 'after');
+/** Applies the entry again, if the flow is still as it was before it. */
+export const reapplyEntry = (store: Store, entry: FlowEntry): Promise<EntryOutcome> => swap(store, entry, 'before');
