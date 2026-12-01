@@ -133,7 +133,7 @@ export const HQ_COMPONENT_TOKENS = [
   '--hq-input-fg', '--hq-input-placeholder', '--hq-input-bg-disabled', '--hq-input-fg-disabled', '--hq-input-edge-disabled',
   '--hq-check-bg-on', '--hq-check-fg-on', '--hq-check-edge', '--hq-check-edge-hover',
   '--hq-switch-track-off', '--hq-switch-track-on', '--hq-switch-thumb', '--hq-switch-thumb-on',
-  '--hq-segmented-track', '--hq-segmented-fg', '--hq-segmented-fg-hover', '--hq-segmented-thumb', '--hq-segmented-thumb-fg', '--hq-segmented-thumb-hover', '--hq-segmented-bg-hover',
+  '--hq-segmented-track', '--hq-segmented-fg', '--hq-segmented-fg-hover', '--hq-segmented-thumb', '--hq-segmented-thumb-fg', '--hq-segmented-thumb-hover', '--hq-segmented-bg-hover', '--hq-segment-track', '--hq-segment-thumb',
   '--hq-chip-bg', '--hq-chip-bg-hover', '--hq-chip-fg', '--hq-chip-edge',
   '--hq-kbd-bg', '--hq-kbd-fg', '--hq-kbd-edge', '--hq-popover-bg',
   '--hq-card-bg', '--hq-card-edge', '--hq-card-edge-selected', '--hq-toast-bg',

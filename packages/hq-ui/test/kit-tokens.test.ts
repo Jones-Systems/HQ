@@ -195,3 +195,13 @@ describe('component role contrast', () => {
     }
   });
 });
+
+describe('spec token names for the segmented control', () => {
+  // The kit's stylesheet and Phase 1 tests use the segmented-* names; the build spec names the track and thumb
+  // segment-track and segment-thumb. The two spec names are aliases that must always point at the same roles.
+  it('keeps segment-track and segment-thumb on the same roles as segmented-track and segmented-thumb', () => {
+    expect(tokens.component['segment-track']).toBe(tokens.component['segmented-track']);
+    expect(tokens.component['segment-thumb']).toBe(tokens.component['segmented-thumb']);
+    expect(HQ_COMPONENT_TOKENS).toEqual(expect.arrayContaining(['--hq-segment-track', '--hq-segment-thumb']));
+  });
+});

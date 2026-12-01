@@ -356,6 +356,8 @@
     "segmented-thumb-fg":      "{text-selected}",
     "segmented-thumb-hover":   "{selected-hover}",
     "segmented-bg-hover":      "{control-hover}",
+    "segment-track":           "{control}",
+    "segment-thumb":           "{surface-selected}",
     "chip-bg":                 "{key}",
     "chip-bg-hover":           "{key-hover}",
     "chip-fg":                 "{text}",
