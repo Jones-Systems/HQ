@@ -5,7 +5,7 @@ import { useCallback, useEffect, useMemo, useReducer, useRef, useState, type Rea
 import { Button, StatusIndicator, useToast } from '@hq/ui';
 import type { ConnectPort, RetargetChoices } from '../connect.ts';
 import type { CanvasId, CanvasStoragePort, IdPort, ProjectId } from '../contract.ts';
-import { serializeSession, visibleArrangement, type CanvasSession } from '../controller.ts';
+import { serializeSession, visibleArrangement, type CanvasSession, type CanvasState } from '../controller.ts';
 import { fallbackTitle, inspect } from '../inspector.ts';
 import { flowChipStates, resolveBeads, resolveLinks, resolveStubs, type CanvasBead, type CanvasFlowChip, type CanvasLink, type CanvasStub } from '../links.ts';
 import type { ProviderRegistry } from '../providers.ts';
@@ -206,12 +206,24 @@ export function CanvasWorkspace({ projectId, canvasId, storage, registry, ids, r
     }
   }, [status.kind, toast, retry]);
 
-  // Adding or duplicating says what happened and where; Undo takes it back in one press.
-  const placed = ({ title, count, beside }: { readonly title: string; readonly count: number; readonly beside?: string }) => {
+  // The toast binds to the committed arrangement history for this placement or batch of copies.
+  const pendingPlacement = useRef<{ title: string; count: number; beside?: string; before: CanvasState['history'] } | null>(null);
+  const placed = (notice: { readonly title: string; readonly count: number; readonly beside?: string }) => {
+    pendingPlacement.current = { ...notice, before: state.history };
+  };
+  useEffect(() => {
+    const notice = pendingPlacement.current;
+    if (notice === null) return;
+    pendingPlacement.current = null;
+    const { title, count, beside, before } = notice;
+    const history = state.history;
+    if (count < 1 || history === before || history.past.at(-count) !== before.present) return;
     toast.show({ tone: 'success', title: beside !== undefined ? `Added “${title}” beside ${beside} (no room inside)` : count === 1 ? `Added “${title}” to the board` : `Added ${title}`,
       description: 'Selected and in view. Drag to place it.',
-      action: { label: 'Undo', onAction: () => { for (let step = 0; step < count; step += 1) dispatch({ type: 'undo' }); } } });
-  };
+      action: { label: 'Undo', onAction: () => {
+        if (!linking.undoPlacement(history, count)) toast.show({ tone: 'info', title: 'This placement’s Undo has expired.' });
+      } } });
+  }, [state.history, linking.undoPlacement, toast]);
 
   // The selected item's capture, drawn small by the same renderer as its frame.
   const preview = useMemo(() => {

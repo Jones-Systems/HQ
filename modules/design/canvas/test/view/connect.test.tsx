@@ -47,8 +47,9 @@ const ready = () => waitFor(() => expect(document.querySelector('[data-node-id="
 const press = (key: string, extra: Partial<KeyboardEventInit> = {}) => fireEvent.keyDown(surface(), { key, ...extra });
 const live = () => document.querySelector('[data-hq-canvas-live]')!.textContent?.replace(/ /g, '') ?? '';
 /** A click on a card: press and release, so no move gesture is left open. */
-const select = (id: string) => {
-  fireEvent.pointerDown(document.querySelector(`[data-node-id="${id}"]`)!, { button: 0, pointerId: 1, clientX: 5, clientY: 5 });
+const placedNode = (id: string) => document.querySelector<HTMLElement>(`[data-node-id="${id}"]`);
+const select = (id: string, shiftKey = false) => {
+  fireEvent.pointerDown(placedNode(id)!, { button: 0, pointerId: 1, clientX: 5, clientY: 5, shiftKey });
   fireEvent.pointerUp(surface(), { pointerId: 1, clientX: 5, clientY: 5 });
 };
 const toasts = () => toastStore.getSnapshot().map((toast) => toast.title);
@@ -214,14 +215,25 @@ describe('one Undo across the board and the flows', () => {
     await waitFor(() => expect(live()).toBe('Redid: linked Home v1 to Home v2'));
   });
 
-  it('an arrangement edit made after the link is undone first, then the link', async () => {
+  it('undoes a link and a later arrangement edit newest first and redoes them oldest first', async () => {
     const { calls } = await linkOnce();
     select(B);
+    const original = placedNode(B)!.style.left;
     press('ArrowRight');
+    const moved = placedNode(B)!.style.left;
+    expect(moved).not.toBe(original);
     press('z', { ctrlKey: true });
     expect(calls.undo, 'the nudge came last, so it goes first').toEqual([]);
+    expect(placedNode(B)!.style.left).toBe(original);
     press('z', { ctrlKey: true });
     await waitFor(() => expect(calls.undo).toEqual([1]));
+    await waitFor(() => expect(live()).toBe('Undid: linked Home v1 to Home v2'));
+    press('z', { ctrlKey: true, shiftKey: true });
+    await waitFor(() => expect(live()).toBe('Redid: linked Home v1 to Home v2'));
+    expect(calls.redo).toEqual([1]);
+    expect(placedNode(B)!.style.left).toBe(original);
+    press('z', { ctrlKey: true, shiftKey: true });
+    expect(placedNode(B)!.style.left).toBe(moved);
   });
 
   it('the toast’s Undo undoes its own link', async () => {
@@ -247,6 +259,41 @@ describe('one Undo across the board and the flows', () => {
     toast.action!.onAction();
     expect(open).toHaveBeenCalledTimes(1);
     expect(live()).toBe('Checkout changed since this link was made. Nothing was undone.');
+  });
+});
+
+describe('placement toast Undo', () => {
+  it('expires when a newer arrangement edit is present', async () => {
+    setup();
+    await ready();
+    select(A);
+    fireEvent.click(screen.getByRole('button', { name: 'Duplicate' }));
+    const toast = toastStore.getSnapshot().find((item) => item.title === 'Added “Copy” to the board')!;
+    const original = placedNode('item-1')!.style.left;
+    press('ArrowRight');
+    const moved = placedNode('item-1')!.style.left;
+    expect(moved).not.toBe(original);
+
+    act(() => toast.action!.onAction());
+    expect(placedNode('item-1')!.style.left).toBe(moved);
+    expect(toasts()).toContain('This placement’s Undo has expired.');
+  });
+
+  it('undoes all copies from a single action', async () => {
+    setup();
+    await ready();
+    select(A);
+    select(B, true);
+    fireEvent.click(screen.getByRole('button', { name: 'Duplicate' }));
+    const toast = toastStore.getSnapshot().find((item) => item.title === 'Added 2 copies')!;
+    expect(placedNode('item-1')).not.toBeNull();
+    expect(placedNode('item-2')).not.toBeNull();
+
+    act(() => toast.action!.onAction());
+    expect(placedNode('item-1')).toBeNull();
+    expect(placedNode('item-2')).toBeNull();
+    expect(placedNode(A)).not.toBeNull();
+    expect(placedNode(B)).not.toBeNull();
   });
 });
 

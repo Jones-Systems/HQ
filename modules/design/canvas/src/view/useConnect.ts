@@ -220,6 +220,13 @@ export function useConnect({ port, state, stateRef, dispatch, placements, titleO
     dispatch(action);
   }, [dispatch, log, runRedo, runUndo, stateRef]);
 
+  const undoPlacement = useCallback((history: CanvasState['history'], count: number): boolean => {
+    const current = stateRef.current;
+    if (current.history !== history || current.readOnly || current.gesture !== null || log.canUndo(history.past.length)) return false;
+    for (let step = 0; step < count; step += 1) dispatch({ type: 'undo' });
+    return true;
+  }, [dispatch, log, stateRef]);
+
   const edits = state.history.past.length;
   return {
     view,
@@ -234,6 +241,7 @@ export function useConnect({ port, state, stateRef, dispatch, placements, titleO
     cancelRetarget: () => { setOffer(null); announce('Nothing was changed.'); },
     canRetarget: enabled && port?.retarget !== undefined,
     dispatch: guardedDispatch,
+    undoPlacement,
     canUndo: log.canUndo(edits),
     canRedo: log.canRedo(edits),
     linking: linking !== null,

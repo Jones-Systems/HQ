@@ -397,7 +397,9 @@ describe('search across HQ', () => {
     await screen.findByRole('option', { name: /Order sample packs/u });
     keys('Enter');
     await waitFor(() => expect(location()).toBe('work:item/bb01'));
-    fireEvent.keyDown(document.body, { key: 'ArrowLeft', altKey: true });
+    await screen.findByRole('button', { name: 'Back to Social · Overview' });
+    await waitFor(() => expect(document.querySelector('[aria-modal="true"]')).toBeNull());
+    expect(fireEvent.keyDown(document.body, { key: 'ArrowLeft', altKey: true })).toBe(false);
     expect(location()).toBe('social:home');
   });
 
