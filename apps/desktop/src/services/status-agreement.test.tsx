@@ -60,7 +60,8 @@ describe('one status per source, the same on every surface', () => {
     vi.useFakeTimers({ toFake: ['Date'] });
     const start = Date.now();
     act(() => { observedStatus.record('work', 'reachable'); });
-    expect(stripText()).toContain('Reachable');
+    // Updated deliberately (was: the line says Reachable): a ready, fresh source draws no line at all, so the popover is where it reads.
+    expect(document.querySelector('.service-status')).toBeNull();
     expect(popoverText('Work')).toMatch(/^Reachable · observed \d\d:\d\d$/);
     expect(screen.getByLabelText('Getting started').textContent).toBe('connected|ready');
 
@@ -93,6 +94,7 @@ describe('one status per source, the same on every surface', () => {
     expect(within(document.querySelector<HTMLElement>('.service-status')!).queryByRole('button', { name: 'Check' })).toBeNull();
     await act(async () => { finish({ ok: true, status: 200, body: { api: 2, state_version: 7, features: ['replay', 'hq_references', 'batch'] }, replayed: false }); });
     await waitFor(() => expect(popoverText('Work')).toMatch(/^Reachable/u));
+    // This Planner answers with fewer features than the full set, so it is "Reachable · limited": still a line, and the same words in both.
     expect(stripText()).toContain('Reachable');
   });
 

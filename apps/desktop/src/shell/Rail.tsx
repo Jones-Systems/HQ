@@ -1,6 +1,7 @@
-import { useLayoutEffect, useRef, type KeyboardEvent } from 'react';
+import { useId, useLayoutEffect, useRef, type KeyboardEvent } from 'react';
 import { DOMAIN_IDS, type DomainId } from '@hq/contracts';
 import { DOMAIN_LABELS } from '../domain-metadata';
+import type { Attention } from '../services/attention';
 import { ShellIcon } from './icons';
 
 export interface RailProps {
@@ -12,6 +13,8 @@ export interface RailProps {
   readonly onOpenSettings: (opener: HTMLElement) => void;
   /** Fold or unfold the rail. Omit it where the rail is fixed (a narrow window keeps it compact), and no control shows. */
   readonly onToggle?: () => void;
+  /** Domains whose source needs a look, from the same derived status as the Sources chip. Absent or empty draws nothing. */
+  readonly attention?: Readonly<Partial<Record<DomainId, Attention>>>;
 }
 
 const MOVES: Readonly<Record<string, (index: number, count: number) => number>> = {
@@ -26,8 +29,9 @@ const MOVES: Readonly<Record<string, (index: number, count: number) => number>> 
  * opens one), Settings sits at the foot. One selection pill slides to the selected item; the selected label is
  * also bolder, so selection never depends on colour alone.
  */
-export function Rail({ current, settingsOpen, compact, onNavigate, onOpenSettings, onToggle }: RailProps) {
+export function Rail({ current, settingsOpen, compact, onNavigate, onOpenSettings, onToggle, attention }: RailProps) {
   const root = useRef<HTMLElement>(null);
+  const noteId = useId();
   const selected = settingsOpen ? 'settings' : current;
 
   useLayoutEffect(() => {
@@ -63,15 +67,23 @@ export function Rail({ current, settingsOpen, compact, onNavigate, onOpenSetting
     <aside ref={root} className={compact ? 'shell-rail is-compact' : 'shell-rail'} aria-label="HQ navigation">
       <span className="shell-rail-pill" aria-hidden="true" />
       <nav aria-label="Domains" onKeyDown={onKeyDown}>
-        {DOMAIN_IDS.map((domain) => (
-          <button key={domain} type="button" className="shell-rail-item" data-rail-item={domain} title={DOMAIN_LABELS[domain]}
-            aria-current={selected === domain ? 'page' : undefined} tabIndex={domain === current ? 0 : -1}
-            onClick={() => onNavigate(domain)}>
-            <ShellIcon name={domain} />
-            <span className="shell-rail-label">{DOMAIN_LABELS[domain]}</span>
-          </button>
-        ))}
+        {DOMAIN_IDS.map((domain) => {
+          const note = attention?.[domain];
+          return (
+            <button key={domain} type="button" className={note ? `shell-rail-item is-${note.tone}` : 'shell-rail-item'} data-rail-item={domain} title={DOMAIN_LABELS[domain]}
+              aria-current={selected === domain ? 'page' : undefined} tabIndex={domain === current ? 0 : -1}
+              aria-describedby={note ? `${noteId}-${domain}` : undefined} data-rail-status={note?.word} onClick={() => onNavigate(domain)}>
+              <span className="shell-rail-glyph">
+                <ShellIcon name={domain} />
+                {/* The shape is drawn by the kit's status styles; the word travels in the description below, so nothing relies on shape or colour. */}
+                {note && <span className={`hq-status hq-status--${note.tone} shell-rail-pip`} data-rail-pip={note.tone} aria-hidden="true"><span className="hq-status-shape" /></span>}
+              </span>
+              <span className="shell-rail-label">{DOMAIN_LABELS[domain]}</span>
+            </button>
+          );
+        })}
       </nav>
+      {DOMAIN_IDS.map((domain) => { const note = attention?.[domain]; return note && <span key={domain} id={`${noteId}-${domain}`} hidden>{DOMAIN_LABELS[domain]}: {note.word}</span>; })}
       <button type="button" className="shell-rail-item shell-rail-settings" data-rail-item="settings" title="Settings"
         aria-label="Settings" aria-current={settingsOpen ? 'page' : undefined} onClick={(event) => onOpenSettings(event.currentTarget)}>
         <ShellIcon name="settings" />

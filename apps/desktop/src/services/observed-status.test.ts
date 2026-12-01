@@ -55,7 +55,8 @@ describe('observed status store', () => {
     expect(toast.warning).toHaveBeenCalledTimes(1);
     store.recordResponse('work', ok);
     expect(toast.success).toHaveBeenCalledTimes(1);
-    expect(toast.success).toHaveBeenCalledWith('Work service reconnected', { id: 'hq-service-work' });
+    // Updated deliberately (was: "Work service reconnected"): the outcome and when it was seen.
+    expect(toast.success).toHaveBeenCalledWith(expect.stringMatching(/^Work is reachable again · checked \d\d:\d\d$/u), { id: 'hq-service-work' });
     expect(store.getSnapshot().work?.state).toBe('reachable');
   });
 
@@ -129,7 +130,7 @@ describe('observed status store', () => {
     expect(records[0]).toMatchObject({ id: 'hq-service-work', tone: 'warning', title: 'Work service unreachable' });
     store.recordResponse('work', ok);
     expect(toasts.getSnapshot()).toHaveLength(1);
-    expect(toasts.getSnapshot()[0]).toMatchObject({ id: 'hq-service-work', tone: 'success', title: 'Work service reconnected' });
+    expect(toasts.getSnapshot()[0]).toMatchObject({ id: 'hq-service-work', tone: 'success', title: expect.stringMatching(/^Work is reachable again · checked \d\d:\d\d$/u) });
   });
 });
 
@@ -137,7 +138,7 @@ describe('wording', () => {
   it('formats local HH:MM and the two observed phrases', () => {
     expect(formatClock(at(9, 7))).toBe('09:07'); expect(formatClock(at(0, 0))).toBe('00:00'); expect(formatClock(at(23, 59, 59))).toBe('23:59');
     expect(describeObservation({ state: 'reachable', at: at(14, 2) })).toEqual({ tone: 'success', label: 'Reachable', detail: 'observed 14:02' });
-    expect(describeObservation({ state: 'unreachable', at: at(9, 40) })).toEqual({ tone: 'danger', label: 'Unreachable', detail: 'last tried 09:40' });
+    expect(describeObservation({ state: 'unreachable', at: at(9, 40) })).toEqual({ tone: 'warning', label: 'Unreachable', detail: 'last tried 09:40' });
   });
 });
 
@@ -185,8 +186,8 @@ describe('describe: one status for every surface', () => {
   it('uses an observation only while the configuration is a valid saved address', () => {
     const reachable = { state: 'reachable' as const, at };
     expect(describeSource('work', { config: NOT_CHECKED, observed: null })).toMatchObject({ text: 'Set up · not checked', label: 'Set up', detail: 'not checked', indicator: 'neutral', tone: 'neutral' });
-    expect(describeSource('work', { config: NOT_CHECKED, observed: reachable, now: at })).toEqual({ text: 'Reachable · observed 14:02', label: 'Reachable', detail: 'observed 14:02', indicator: 'success', tone: 'good' });
-    expect(describeSource('social', { config: NOT_CHECKED, observed: { state: 'unreachable', at }, now: at })).toMatchObject({ text: 'Unreachable · last tried 14:02', indicator: 'danger', tone: 'bad' });
+    expect(describeSource('work', { config: NOT_CHECKED, observed: reachable, now: at })).toEqual({ text: 'Reachable · observed 14:02', label: 'Reachable', detail: 'observed 14:02', indicator: 'success', tone: 'good', level: 'ready' });
+    expect(describeSource('social', { config: NOT_CHECKED, observed: { state: 'unreachable', at }, now: at })).toMatchObject({ text: 'Unreachable · last tried 14:02', indicator: 'warning', tone: 'bad', level: 'unreachable' });
     const sample = serviceStatus({ configured: false, policy: 'ok', transport: null });
     expect(describeSource('work', { config: sample, observed: reachable, now: at })).toMatchObject({ text: 'Sample data · not set up', label: 'Sample data', indicator: 'info' });
     const rejected = serviceStatus({ configured: true, policy: 'rejected', transport: null });
@@ -238,7 +239,7 @@ describe('an old or doubted answer is history, not the current state', () => {
   });
 
   it('keeps an old Unreachable as what it was: the last try', () => {
-    expect(wording(seenAt + 3 * OBSERVATION_STALE_MS, { state: 'unreachable', at: seenAt })).toMatchObject({ label: 'Unreachable', detail: 'last tried 14:02', indicator: 'danger' });
+    expect(wording(seenAt + 3 * OBSERVATION_STALE_MS, { state: 'unreachable', at: seenAt })).toMatchObject({ label: 'Unreachable', detail: 'last tried 14:02', indicator: 'warning' });
   });
 
   it('a later request with no clear answer ends the claim at once, and a clear answer restores it', () => {

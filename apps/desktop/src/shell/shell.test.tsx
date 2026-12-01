@@ -25,7 +25,9 @@ it('summarises every source on one top-bar button, shows the worst shape and ope
   const value = services(); const manage = vi.fn();
   render(<DataSourcesProvider><SourcesStatus onManage={manage} /></DataSourcesProvider>);
   const trigger = await screen.findByRole('button', { name: 'Data sources: Social: Set up · not checked; Work: Set up · not checked; Local Wiki: Index unavailable' });
-  expect(trigger.querySelector('.hq-status--warning')).toBeTruthy();
+  // Updated deliberately (was the warning half dot): an unreadable index is "unavailable", its own slashed ring, and the chip says which source.
+  expect(trigger.querySelector('.hq-status--unavailable')).toBeTruthy();
+  expect(trigger.querySelector('.shell-chip-label')?.textContent).toBe('Wiki unavailable');
   expect(trigger.getAttribute('aria-expanded')).toBe('false');
   fireEvent.click(trigger);
   expect(trigger.getAttribute('aria-expanded')).toBe('true');
@@ -137,4 +139,20 @@ it('offers no fold control where the rail is fixed, and keeps it out of the doma
   view.rerender(<Rail current="design" settingsOpen={false} compact onNavigate={vi.fn()} onOpenSettings={vi.fn()} onToggle={vi.fn()} />);
   const nav = screen.getByRole('navigation', { name: 'Domains' });
   expect(within(nav).queryByRole('button', { name: /navigation$/ })).toBeNull();
+});
+
+it('puts a shape on a domain whose source needs a look, names it for assistive technology, and leaves the label text alone', () => {
+  const view = render(<Rail current="design" settingsOpen={false} compact onNavigate={vi.fn()} onOpenSettings={vi.fn()}
+    attention={{ work: { tone: 'warning', word: 'Unreachable' }, wiki: { tone: 'info', word: 'Indexing' } }} />);
+  const nav = within(screen.getByRole('navigation', { name: 'Domains' }));
+  const work = nav.getByRole('button', { name: 'Work' });
+  expect(work.querySelector('.hq-status--warning')?.getAttribute('aria-hidden')).toBe('true');
+  expect(nav.getByRole('button', { name: 'Wiki' }).querySelector('.hq-status--info')).toBeTruthy();
+  // The word is the button's description, not part of its name or its text, and Design (no remote source) has no pip.
+  expect(work.textContent).toBe('Work');
+  expect(document.getElementById(work.getAttribute('aria-describedby')!)?.textContent).toBe('Work: Unreachable');
+  expect(nav.getByRole('button', { name: 'Design' }).querySelector('.shell-rail-pip')).toBeNull();
+  expect(nav.getByRole('button', { name: 'Social' }).hasAttribute('aria-describedby')).toBe(false);
+  view.rerender(<Rail current="design" settingsOpen={false} compact onNavigate={vi.fn()} onOpenSettings={vi.fn()} />);
+  expect(document.querySelector('.shell-rail-pip')).toBeNull();
 });

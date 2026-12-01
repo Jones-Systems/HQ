@@ -11,7 +11,7 @@ import { createLiveSocialPort } from '../../../../modules/social/live';
 import { registerWorkDurability } from '../../../../modules/work/core';
 import { WORKSPACE_SCOPE } from '../references';
 import { bridgeTransport, createPlannerLive, isWorkLocalBridge, workLocalPersistence } from '../../../../modules/work/live';
-import { CHECKING, serviceStatus, UNAVAILABLE, type SourceStatus } from './data-source-status';
+import { CHECKING, LEVEL_TONE, serviceStatus, UNAVAILABLE, type SourceStatus } from './data-source-status';
 import { describe, observeSocial, observeWork, useObservedStatus, useStatusNow } from './observed-status';
 import { useOptionalDataSources } from '../settings/DataSources';
 import './service-domain.css';
@@ -43,7 +43,7 @@ export async function selectService(services: Services | undefined, domain: Serv
 
 type DomainName = 'Work' | 'Social';
 const openSettings = (domain: DomainName) => window.dispatchEvent(new CustomEvent('hq-open-settings', { detail: { source: domain.toLowerCase() } }));
-/** The same `describe` the Sources popover and Settings read, over the configuration this domain was chosen from. */
+/** The same `describe` the Sources popover and Settings read, over the configuration this domain was chosen from. Draws nothing while the source is fine. */
 function StatusStrip({ domain, choice }: { domain: DomainName; choice: ServiceChoice }) {
   const source = domain === 'Work' ? 'work' : 'social';
   const observed = useObservedStatus(source);
@@ -57,9 +57,11 @@ function StatusStrip({ domain, choice }: { domain: DomainName; choice: ServiceCh
   // An old answer offers the one thing that settles it: check now. Everything else keeps the way into Settings.
   const action = wording.stale && !checking && sources ? { label: 'Check', onAction: () => { void sources.check(source); } }
     : { label: selection === 'example' ? 'Set up' : 'Settings', onAction: () => openSettings(domain) };
+  // A domain that is ready has nothing to say: no row, so the module gets the room. Everything else, including an address
+  // nothing has answered yet, is one 28 px line: shape and word, what is known, one action.
+  if (wording.level === 'ready') return null;
   return <div className="service-status" title={RELOAD_NOTE}>
-    <span className="service-status-name">{domain}</span>
-    <StatusIndicator tone={wording.indicator} label={wording.label} detail={wording.detail || undefined} busy={checking} action={action} />
+    <StatusIndicator tone={LEVEL_TONE[wording.level]} label={wording.label} detail={wording.detail || undefined} busy={checking} action={action} />
   </div>;
 }
 function Surface({ domain, choice, children }: { domain: DomainName; choice: ServiceChoice; children?: ReactNode }) {

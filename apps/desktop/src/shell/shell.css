@@ -61,6 +61,10 @@
   box-shadow: inset 0 0 0 1px var(--hq-border); font: var(--hq-type-label); cursor: pointer;
   transition: background var(--hq-duration-fast) var(--hq-ease-standard), color var(--hq-duration-fast) var(--hq-ease-standard);
 }
+/* The chip says the worst state in a short sentence; below 1000 px it keeps only the shape and how many sources share it. */
+.shell-chip-label { min-width: 0; max-width: 220px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.shell-chip-count { display: none; font: var(--hq-type-label); }
+@media (max-width: 999px) { .shell-chip-label { display: none; } .shell-chip-count { display: inline; } }
 .shell-chip:hover, .shell-chip[aria-expanded="true"] { background: var(--hq-surface-hover); color: var(--hq-text); }
 .shell-popover {
   position: absolute; z-index: var(--hq-z-popover); top: calc(100% + var(--hq-space-xs)); left: 0;
@@ -115,6 +119,13 @@
 .shell-rail-settings { margin-top: auto; flex: none; }
 .shell-rail.is-compact .shell-rail-settings, .shell-rail.is-compact .shell-rail-toggle { height: 40px; }
 .shell-rail.is-compact .shell-rail-settings .shell-rail-label, .shell-rail.is-compact .shell-rail-toggle .shell-rail-label { display: none; }
+/* A source that needs a look puts one small shape on its domain's icon, ringed in the canvas so it separates from the pill.
+   The word follows when the rail is wide; it is also in the item's description. Nothing animates: a change swaps at once. */
+.shell-rail-glyph { position: relative; display: inline-flex; flex: none; }
+.shell-rail-pip { position: absolute; top: -3px; right: -5px; padding: 0; border-radius: 50%; box-shadow: 0 0 0 2px var(--hq-canvas); background: var(--hq-canvas); }
+.shell-rail:not(.is-compact) .shell-rail-item[data-rail-status]::after { content: attr(data-rail-status); margin-left: auto; font: var(--hq-type-meta); color: var(--hq-text-muted); }
+.shell-rail:not(.is-compact) .shell-rail-item.is-warning::after { color: var(--hq-warning); }
+.shell-rail:not(.is-compact) .shell-rail-item.is-danger::after { color: var(--hq-danger); }
 /* The fold control sits under Settings, styled as a rail item (same colours, hover and focus ring) but with no selection pill. */
 .shell-rail-toggle { flex: none; }
 /* One selection pill slides between items (Rail measures the selected item). Shared filled selection: never a side stripe. */

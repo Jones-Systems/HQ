@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState, type ComponentType, type MouseEvent } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentType, type MouseEvent } from 'react';
 import { WORKSPACE_DOMAINS, WORKSPACE_SCOPE, createReferencePort, type ReferenceNotice } from './references';
 import type { ReferenceProvider, ReturnContext } from '@hq/contracts/references';
 import type { ShellState } from './state';
@@ -6,7 +6,8 @@ import { CommandRegistryProvider, ErrorBoundary, InlineNotice, PAGE_TRANSITION_C
 import { deactivateDesktopPreview, overlayDesktopPreview, selectDesktopProject, subscribeDesktopProject } from './interactive-runtime';
 import { ServiceSettings } from './ServiceSettings';
 import { usePalette } from './appearance/usePalette';
-import { DataSourcesProvider, WIKI_VISIT_EVENT } from './settings/DataSources';
+import { DataSourcesProvider, WIKI_VISIT_EVENT, useDataSources } from './settings/DataSources';
+import { DOMAIN_SOURCE, attentionOf, type Attention } from './services/attention';
 import { registerStatusInView } from './services/observed-status';
 import type { DataSource } from './services/data-source-status';
 import { parseProjectContext, type Appearance, type DesktopPort, type DomainId, type ModulePort } from '@hq/contracts';
@@ -39,6 +40,13 @@ export interface PresentationShellProps {
 
 function WorkspaceApp({ modules, presentation, referenceProviders }: PresentationShellProps) {
   const [storage] = useState(storagePort);
+  // The rail shows what the Sources chip and the status line show: one derived status per source.
+  const { statuses } = useDataSources();
+  const attention = useMemo(() => {
+    const out: Partial<Record<DomainId, Attention>> = {};
+    for (const [domain, source] of Object.entries(DOMAIN_SOURCE) as [DomainId, DataSource][]) { const note = attentionOf(statuses[source]); if (note) out[domain] = note; }
+    return out;
+  }, [statuses]);
   // One palette for the whole app: whatever a mounted module registers is listed in it, under the module's own heading.
   const hostCommands = useRegisteredCommands();
   const [context, setContext] = useState(CONTEXT);
@@ -167,7 +175,7 @@ function WorkspaceApp({ modules, presentation, referenceProviders }: Presentatio
         onClick={() => window.dispatchEvent(new CustomEvent(OPEN_PALETTE_EVENT))}>Search HQ <kbd>{chordText(PALETTE_CHORD, currentPlatformIsMac())}</kbd></button>}
       onBrowseProjects={() => go('design', 'projects')} onManageSources={(source, opener) => openSettings(source, opener)} />
     <Rail current={state.domain} settingsOpen={settingsOpen} compact={compact} onNavigate={domain => go(domain)}
-      onOpenSettings={opener => openSettings(null, opener)} {...(narrow ? {} : { onToggle: () => setRail(toggleRail) })} />
+      onOpenSettings={opener => openSettings(null, opener)} attention={attention} {...(narrow ? {} : { onToggle: () => setRail(toggleRail) })} />
     {!narrow && <Splitter label="Primary navigation width" value={rail.width} min={RAIL_MIN} max={RAIL_MAX}
       onResize={width => setRail(previous => resizeRail(previous, width))} onToggle={() => setRail(toggleRail)} />}
     <div ref={workspaceRef} id="hq-content" tabIndex={-1} className={fill ? 'workspace is-fill' : 'workspace'} data-hq-overlay={settingsOpen ? 'open' : undefined}>

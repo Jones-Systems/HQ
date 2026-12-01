@@ -2,7 +2,7 @@ import { useSyncExternalStore } from 'react';
 import { toast as appToast, type StatusTone, type ToastApi } from '@hq/ui';
 import type { ServiceDomain, SocialServiceTransport, WorkServiceTransport } from '@hq/contracts/services';
 import { isServiceResponse } from '../../../../modules/work/live';
-import { NOT_CHECKED, wikiStatus, type DataSource, type SourceStatus } from './data-source-status';
+import { NOT_CHECKED, levelOfStatus, wikiStatus, type DataSource, type SourceLevel, type SourceStatus } from './data-source-status';
 
 /**
  * What real traffic last showed, per data source. Configuration alone ("Set up · not checked") says nothing about
@@ -55,12 +55,14 @@ export function describeObservation(observation: Observation): ObservedWording {
   const time = formatClock(observation.at);
   return observation.state === 'reachable'
     ? { tone: 'success', label: 'Reachable', detail: `observed ${time}` }
-    : { tone: 'danger', label: 'Unreachable', detail: `last tried ${time}` };
+    : { tone: 'warning', label: 'Unreachable', detail: `last tried ${time}` };
 }
 
 /** One data source's status as every surface shows it: `text` is `label` and `detail` joined by " · ". */
 export interface SourceWording extends SourceStatus {
   readonly indicator: StatusTone; readonly label: string; readonly detail: string;
+  /** How much the state needs attention; every surface draws its shape from this (`LEVEL_TONE`). */
+  readonly level: SourceLevel;
   /** True when the words describe an old answer ("Last reachable"), so a check would tell the user more. */
   readonly stale?: boolean;
 }
@@ -76,7 +78,7 @@ export const LAST_REACHABLE = 'Last reachable';
 const isWikiObservation = (value: Observation | WikiObservation): value is WikiObservation => 'states' in value;
 function wording(status: SourceStatus, indicator: StatusTone, label?: string, detail?: string): SourceWording {
   const [first = status.text, ...rest] = status.text.split(' · ');
-  return { ...status, indicator, label: label ?? first, detail: detail ?? rest.join(' · ') };
+  return { ...status, indicator, label: label ?? first, detail: detail ?? rest.join(' · '), level: levelOfStatus(status) };
 }
 /**
  * The one status description for a data source. The domain strip, the top-bar Sources summary and popover, and
@@ -98,16 +100,16 @@ export function describe(source: DataSource, { config, observed, now = Date.now(
     const doubted = observed.doubtAt !== undefined;
     if (observed.state === 'reachable' && (now - observed.at >= OBSERVATION_STALE_MS || doubted)) {
       const detail = `${formatClock(observed.at)} · ${doubted ? 'a later request got no clear answer' : 'not rechecked since'}`;
-      return { text: `${LAST_REACHABLE} · ${detail}`, tone: 'neutral', indicator: 'unknown', label: LAST_REACHABLE, detail, stale: true };
+      return { text: `${LAST_REACHABLE} · ${detail}`, tone: 'neutral', indicator: 'unknown', label: LAST_REACHABLE, detail, stale: true, level: 'stale' };
     }
     const seen = describeObservation(observed);
     if (observed.status) {
       const status = observed.status;
       const [label = status.text, ...details] = status.text.split(' · ');
       const detail = [...details, seen.detail].join(' · ');
-      return { ...status, text: `${label} · ${detail}`, indicator: status.indicator ?? seen.tone, label, detail };
+      return { ...status, text: `${label} · ${detail}`, indicator: status.indicator ?? seen.tone, label, detail, level: levelOfStatus(status) };
     }
-    return { text: `${seen.label} · ${seen.detail}`, tone: observed.state === 'reachable' ? 'good' : 'bad', indicator: seen.tone, label: seen.label, detail: seen.detail };
+    return { text: `${seen.label} · ${seen.detail}`, tone: observed.state === 'reachable' ? 'good' : 'bad', indicator: seen.tone, label: seen.label, detail: seen.detail, level: observed.state === 'reachable' ? 'ready' : 'unreachable' };
   }
   return wording(config, config.indicator ?? 'neutral');
 }
@@ -165,7 +167,7 @@ export function createObservedStatusStore({ now = () => Date.now(), toast = appT
     if (!flipped || visible(domain)) return;
     const name = DOMAIN_NAMES[domain];
     if (outcome === 'unreachable') toast.warning(`${name} service unreachable`, { id: toastId(domain), description: 'The last request could not reach it. What is on screen is kept.' });
-    else toast.success(`${name} service reconnected`, { id: toastId(domain) });
+    else toast.success(`${name} is reachable again · checked ${formatClock(at)}`, { id: toastId(domain) });
   }
 
   return {

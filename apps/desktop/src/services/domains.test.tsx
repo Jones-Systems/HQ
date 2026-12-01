@@ -124,7 +124,8 @@ describe('the status strip', () => {
     const example = createServiceDomains(() => services(unconfigured));
     render(<example.Social {...props()} />);
     expect(await findServiceStatus('Social', 'Sample data')).toBeTruthy();
-    expect(detail('Social')).toBe('not set up'); expect(tone('Social')).toBe('info');
+    // Updated deliberately (was an "info" ringed dot): sample data is the open ring everywhere it is shown.
+    expect(detail('Social')).toBe('not set up'); expect(tone('Social')).toBe('neutral');
     expect(within(strip('Social')).getByRole('button', { name: 'Set up' })).toBeTruthy();
   });
 
@@ -133,12 +134,11 @@ describe('the status strip', () => {
     render(<domains.Work {...props()} />);
     expect(await findServiceStatus('Work', 'Set up')).toBeTruthy();
     act(() => { observedStatus.record('work', 'reachable'); });
-    expect(await findServiceStatus('Work', 'Reachable')).toBeTruthy();
-    expect(detail('Work')).toMatch(/^observed \d\d:\d\d$/); expect(tone('Work')).toBe('success');
-    expect(within(strip('Work')).getByRole('button', { name: 'Settings' })).toBeTruthy();
+    // Updated deliberately (was: the line says Reachable): a ready, fresh domain draws no line, so the module keeps the room.
+    await waitFor(() => expect(region('Work').querySelector('.service-status')).toBeNull());
     act(() => { observedStatus.record('work', 'unreachable'); });
     expect(await findServiceStatus('Work', 'Unreachable')).toBeTruthy();
-    expect(detail('Work')).toMatch(/^last tried \d\d:\d\d$/); expect(tone('Work')).toBe('danger');
+    expect(detail('Work')).toMatch(/^last tried \d\d:\d\d$/); expect(tone('Work')).toBe('warning');
     expect(strip('Work').getAttribute('title')).toBe(RELOAD_NOTE);
   });
 
@@ -166,8 +166,8 @@ describe('observing live traffic', () => {
     expect(toastStore.getSnapshot()).toEqual([]);
     const port = bind.mock.calls[0]![0]!;
     answer.current = ok; await port.snapshot().catch(() => undefined);
-    expect(await findServiceStatus('Work', 'Reachable')).toBeTruthy();
-    expect(toastStore.getSnapshot()).toMatchObject([{ id: 'hq-service-work', tone: 'success', title: 'Work service reconnected' }]);
+    await waitFor(() => expect(region('Work').querySelector('.service-status')).toBeNull());
+    expect(toastStore.getSnapshot()).toMatchObject([{ id: 'hq-service-work', tone: 'success', title: expect.stringMatching(/^Work is reachable again · checked \d\d:\d\d$/u) }]);
     answer.current = unavailable; await port.snapshot().catch(() => undefined);
     expect(await findServiceStatus('Work', 'Unreachable')).toBeTruthy();
     expect(toastStore.getSnapshot()).toMatchObject([{ id: 'hq-service-work', tone: 'warning', title: 'Work service unreachable' }]);
@@ -181,8 +181,8 @@ describe('observing live traffic', () => {
     const answer = { current: ok as ServiceResponse | null };
     const domains = createServiceDomains(() => services(configured, answer));
     render(<domains.Social {...props()} />);
-    expect(await findServiceStatus('Social', 'Reachable')).toBeTruthy();
-    expect(detail('Social')).toMatch(/^observed \d\d:\d\d$/);
+    await waitFor(() => expect(observedStatus.getSnapshot().social).toMatchObject({ state: 'reachable' }));
+    expect(region('Social').querySelector('.service-status')).toBeNull();
     expect(observedStatus.getSnapshot().work).toBeNull();
     await waitFor(() => expect(toastStore.getSnapshot()).toEqual([]));
   });
