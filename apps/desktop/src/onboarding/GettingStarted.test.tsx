@@ -45,7 +45,8 @@ const findCard = () => screen.findByRole('region', { name: 'Welcome to HQ' });
 const pill = () => screen.queryByRole('button', { name: /^Getting started · \d\/5$/ });
 const item = (name: string) => screen.getByRole('button', { name }).closest('li') as HTMLLIElement;
 const live = () => document.querySelector('.gs-anchor > [role="status"]')!.textContent;
-const settled = () => screen.findByText('Not set up');
+/** The sources have been read: the Wiki step now says what to do instead of "Checking…". */
+const settled = () => screen.findByText('Point HQ at a local repository');
 const event = (name: string, detail?: unknown) => act(() => { window.dispatchEvent(new CustomEvent(name, { detail })); });
 
 beforeEach(() => {
@@ -71,27 +72,28 @@ afterEach(() => {
 });
 
 describe('first run', () => {
-  it('opens a calm, non-modal welcome card with the four domains and the checklist', async () => {
+  it('opens a calm, non-modal welcome tray with the checklist and progress drawn as steps', async () => {
     const view = mount();
     const panel = await findCard();
     await settled();
     expect(within(panel).getByRole('heading', { level: 2, name: 'Welcome to HQ' })).toBeTruthy();
     expect(panel.textContent).toContain("Design, Social, Work and Wiki in one place. Here's how to get set up.");
-    expect(within(panel).getAllByRole('heading').map(heading => heading.textContent)).toEqual(['Welcome to HQ', "What's in HQ", 'Get set up']);
+    expect(within(panel).getAllByRole('heading').map(heading => heading.textContent)).toEqual(['Welcome to HQ', 'Get set up']);
 
-    const [domains, checklist] = within(panel).getAllByRole('list');
-    expect(within(domains!).getAllByRole('listitem').map(row => row.querySelector('strong')!.textContent)).toEqual(['Design', 'Social', 'Work', 'Wiki']);
-    expect(within(domains!).getAllByText('Sample data · set up to use your own')).toHaveLength(2);
-    expect(within(domains!).getByText('Local, on this device')).toBeTruthy();
-    expect(within(domains!).getByText('Not set up')).toBeTruthy();
-    expect(within(domains!).getByText('Projects, references and live design work')).toBeTruthy();
-
+    // Updated deliberately: the card used to list the four domains and their status; the rail and the Sources
+    // popover already do, so the docked tray keeps only the steps.
+    const [checklist] = within(panel).getAllByRole('list');
     expect(within(checklist!).getAllByRole('button').map(button => button.textContent)).toEqual([
       'Take a look around with sample data', 'Connect Work (Planner)', 'Connect Social', 'Add a Wiki repository', expect.stringMatching(/^Jump anywhere with (⌘K|Ctrl K)$/),
     ]);
     expect(within(panel).getByText('0 of 5')).toBeTruthy();
-    const bar = within(panel).getByRole('progressbar');
-    expect([bar.getAttribute('aria-valuenow'), bar.getAttribute('aria-valuemax'), bar.getAttribute('aria-valuetext')]).toEqual(['0', '5', '0 of 5 done']);
+    // Progress is five still segments, not a ring or a bar: nothing here can be mistaken for a loading indicator.
+    expect(within(panel).queryByRole('progressbar')).toBeNull();
+    expect(panel.querySelector('.gs-ring, .gs-bar, .hq-spinner, [role="progressbar"]')).toBeNull();
+    const steps = panel.querySelectorAll('.gs-steps .gs-step');
+    expect(steps).toHaveLength(5);
+    expect(panel.querySelector('.gs-steps')!.getAttribute('aria-hidden')).toBe('true');
+    expect(panel.querySelectorAll('.gs-step[data-done]')).toHaveLength(0);
 
     // Non-modal: it takes no focus, traps none and claims no dialog semantics.
     expect(document.querySelector('[aria-modal]')).toBeNull();
@@ -109,7 +111,7 @@ describe('first run', () => {
       expect.stringMatching(/^Jump anywhere/), 'Hide',
     ]);
     expect(panel.tagName).toBe('SECTION');
-    expect(within(panel).getAllByRole('list').map(list => list.tagName)).toEqual(['UL', 'OL']);
+    expect(within(panel).getAllByRole('list').map(list => list.tagName)).toEqual(['OL']);
   });
 
   it('treats unreadable or malformed storage as a first launch', async () => {
@@ -299,9 +301,10 @@ describe('checklist', () => {
     mount();
     const panel = await findCard();
     await waitFor(() => expect(item('Connect Work (Planner)').dataset.done).toBe('true'));
-    expect(within(panel).getByText('Set up · not checked')).toBeTruthy();
+    expect(within(panel).getByText('Set up · not checked yet')).toBeTruthy();
     expect(item('Connect Social').dataset.done).toBeUndefined();
     expect(within(panel).getByText('1 of 5')).toBeTruthy();
+    expect(panel.querySelectorAll('.gs-step[data-done]')).toHaveLength(1);
     expect(live()).toBe('');
   });
 
@@ -433,5 +436,46 @@ describe('finishing', () => {
     expect(finished.className).toContain('hq-flash');
     expect(card()).toBeNull();
     expect(storage.state().celebrated).toBe(true);
+  });
+});
+
+describe('docked in the layout', () => {
+  it('is a row of the workspace column after the page, never positioned over it, open or folded', async () => {
+    const { container } = render(<>
+      <ToastViewport hotkey={null} />
+      <div className="workspace"><main>Page</main>
+        <DataSourcesProvider config={config}><GettingStarted storage={memory()} domain="design" settingsOpen={false} onNavigate={vi.fn()} /></DataSourcesProvider>
+      </div>
+    </>);
+    await findCard();
+    const column = container.querySelector('.workspace')!;
+    const dock = container.querySelector('.gs-anchor')!;
+    expect(dock.parentElement).toBe(column);
+    expect(Array.from(column.children).map(child => child.tagName === 'MAIN' ? 'main' : child.className)).toEqual(['main', 'gs-anchor']);
+    fireEvent.click(screen.getByRole('button', { name: 'Collapse getting started' }));
+    await screen.findByRole('button', { name: /^Getting started · \d\/5$/ });
+    expect(container.querySelector('.gs-anchor')).toBe(dock);
+    expect(dock.parentElement).toBe(column);
+  });
+
+  it.each([[1376, 'open'], [696, 'collapsed']] as const)('in a %ipx workspace it rests %s and still takes its own room', async (width, rests) => {
+    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue({ width, height: 400, x: 0, y: 0, top: 0, left: 0, right: width, bottom: 400, toJSON: () => ({}) });
+    mount({ storage: memory({ state: 'open' }) });
+    await act(async () => {});
+    if (rests === 'open') expect(card()).not.toBeNull(); else expect(card()).toBeNull();
+    expect(document.querySelector('.gs-anchor')).not.toBeNull();
+    expect(document.querySelector('.gs-anchor')!.hasAttribute('hidden')).toBe(false);
+  });
+
+  it('is reopenable from the palette command after it was hidden, and Hide leaves no room taken', async () => {
+    const view = mount({ storage: memory({ state: 'open' }) });
+    await findCard();
+    fireEvent.click(screen.getByRole('button', { name: 'Hide' }));
+    await waitFor(() => expect(card()).toBeNull());
+    expect(pill()).toBeNull();
+    expect(document.querySelector('.gs-card, .gs-pill')).toBeNull();
+    event('hq-show-welcome');
+    expect(await findCard()).toBeTruthy();
+    expect(view.storage.state().state).toBe('open');
   });
 });

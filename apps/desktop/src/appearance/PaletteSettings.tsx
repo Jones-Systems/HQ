@@ -100,7 +100,11 @@ export function PaletteSettings({ palette, dark }: { palette: PaletteController;
   };
   return <Panel className="palette-settings">
     <Row title="Dark palette" description="Used whenever HQ is dark. Every palette has the same buttons and selection; only the colors change. Light mode keeps the standard light colors.">
-      {!dark && <p className="palette-note settings-row-note">HQ is light right now. Choose Dark, or System on a dark device, to see this palette across HQ.</p>}
+      {/* Both sentences always occupy the same cell, so the page keeps its height when the theme flips between light and dark. */}
+      <p className="palette-note settings-row-note">
+        <span className="palette-note-line" {...(dark ? { 'aria-hidden': true } : {})}>HQ is light right now. Choose Dark, or System on a dark device, to see this palette across HQ.</span>
+        <span className="palette-note-line" {...(dark ? {} : { 'aria-hidden': true })}>HQ is dark right now, so this palette is showing across HQ.</span>
+      </p>
     </Row>
     <div className="palette-body">
       <div className="palette-presets" role="radiogroup" aria-label="Dark palette" onKeyDown={onKeyDown}>
@@ -130,7 +134,7 @@ export function PaletteSettings({ palette, dark }: { palette: PaletteController;
         <section className="palette-editor" aria-label={`${preset.name} colors`}>
           <div className="palette-editor-head">
             <h4>{preset.name} colors</h4>
-            <Button size="sm" disabled={!edited} onClick={() => setConfirmReset(true)}>Reset {preset.name}</Button>
+            <ActionButton size="sm" reason={edited ? null : preset.name + ' has no edits to reset. Change a color below first.'} onClick={() => setConfirmReset(true)}>Reset {preset.name}</ActionButton>
           </div>
           {confirmReset && <div className="palette-confirm" role="group" aria-label={`Confirm reset of ${preset.name}`}>
             <p>Restore {preset.name} to its original colors? Edits to other palettes stay.</p>

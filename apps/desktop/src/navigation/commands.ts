@@ -3,6 +3,7 @@ import { DOMAIN_LABELS } from '../domain-metadata';
 import { SOURCE_NAMES, type DataSource } from '../services/data-source-status';
 import { backChord, domainChord, SETTINGS_CHORD, type Chord } from './platform';
 import { sectionDestinations } from './destinations';
+import { HOST_GROUP_FALLBACK, hostGroupId, parseShortcut, type HostCommandLike } from './host-commands';
 
 /** `window` events other lanes use to talk to the palette and the welcome screen. */
 export const OPEN_PALETTE_EVENT = 'hq-open-command-palette';
@@ -16,7 +17,9 @@ export type CommandAction =
   | { readonly type: 'appearance'; readonly value: Appearance }
   | { readonly type: 'welcome' }
   | { readonly type: 'back' }
-  | { readonly type: 'open-reference'; readonly envelope: ReferenceEnvelope };
+  | { readonly type: 'open-reference'; readonly envelope: ReferenceEnvelope }
+  /** A command a module registered with the shell; `id` is looked up among the registered commands when it runs. */
+  | { readonly type: 'host'; readonly id: string };
 
 /** What running a command may do. The shell supplies these; the palette never touches shell state directly. */
 export interface PaletteEffects {
@@ -26,6 +29,7 @@ export interface PaletteEffects {
   showWelcome(): void;
   back(): void;
   openReference(envelope: ReferenceEnvelope): void;
+  runHost(id: string): void;
 }
 
 export function runAction(action: CommandAction, effects: PaletteEffects): void {
@@ -36,6 +40,7 @@ export function runAction(action: CommandAction, effects: PaletteEffects): void 
     case 'welcome': effects.showWelcome(); break;
     case 'back': effects.back(); break;
     case 'open-reference': effects.openReference(action.envelope); break;
+    case 'host': effects.runHost(action.id); break;
   }
 }
 
@@ -49,6 +54,10 @@ export interface PaletteCommand {
   readonly detail?: string;
   readonly keywords: readonly string[];
   readonly shortcut?: Chord;
+  /** Text to show for a shortcut that does not parse as a chord. */
+  readonly shortcutText?: string;
+  /** Listed but not runnable; this says why and how to enable it. */
+  readonly disabledReason?: string;
   /** False hides the command until the user types, so the empty palette stays short. */
   readonly browse: boolean;
   readonly action: CommandAction;
@@ -60,6 +69,8 @@ export interface CommandContext {
   readonly appearance: Appearance;
   readonly back: { readonly label: string } | null;
   readonly mac: boolean;
+  /** What modules have registered with the shell, in registration order. */
+  readonly host?: readonly HostCommandLike[];
 }
 
 const APPEARANCE_CHOICES: readonly { value: Appearance; title: string; keywords: readonly string[] }[] = [
@@ -97,6 +108,21 @@ export function buildCommands(context: CommandContext): PaletteCommand[] {
       ...(here ? { detail: 'Current' } : {}),
     });
   });
+  // Commands the on-screen module registered with the shell. They are the page's own verbs, so they stay in the browse set.
+  const seen = new Set(commands.map(command => command.id));
+  for (const host of context.host ?? []) {
+    const id = `host:${host.id}`;
+    if (seen.has(id)) continue;
+    seen.add(id);
+    const chord = host.shortcut === undefined ? null : parseShortcut(host.shortcut);
+    const group = host.group?.trim() || HOST_GROUP_FALLBACK;
+    commands.push({
+      id, title: host.title, group: hostGroupId(host.group), groupLabel: group, keywords: [...(host.keywords ?? []), group],
+      browse: true, action: { type: 'host', id: host.id },
+      ...(chord ? { shortcut: chord } : typeof host.shortcut === 'string' && host.shortcut ? { shortcutText: host.shortcut } : {}),
+      ...(host.disabledReason ? { disabledReason: host.disabledReason } : {}),
+    });
+  }
   // The current domain's sections come first, so an ambiguous name ("Calendar", "Review") means the one the user is in.
   for (const domain of [context.domain, ...DOMAIN_IDS.filter(other => other !== context.domain)]) {
     for (const section of sectionDestinations(domain)) {

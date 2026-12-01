@@ -26,6 +26,10 @@ export interface PaletteRow {
   readonly title: string;
   readonly detail?: string;
   readonly shortcut?: Chord;
+  /** Shown as a single key cap when the shortcut text is not a chord this palette can break into keys. */
+  readonly shortcutText?: string;
+  /** Present when the row cannot run; it is shown on the row and read out when the row is chosen. */
+  readonly disabledReason?: string;
   readonly action: CommandAction;
 }
 export interface PaletteGroup {
@@ -41,24 +45,35 @@ export interface BuildGroupsInput {
   readonly commands: readonly PaletteCommand[];
   readonly results: readonly ReferenceEnvelope[];
   readonly currentDomain: DomainId;
+  /** Ids of the commands run most recently, newest first. Listed first on an empty query, and not repeated below. */
+  readonly recents?: readonly string[];
 }
+
+export const RECENT_GROUP_ID = 'recent';
+const toRow = (command: PaletteCommand, id: string = command.id): PaletteRow => ({
+  id, title: command.title, action: command.action,
+  ...(command.detail ? { detail: command.detail } : {}), ...(command.shortcut ? { shortcut: command.shortcut } : {}),
+  ...(command.shortcutText ? { shortcutText: command.shortcutText } : {}), ...(command.disabledReason ? { disabledReason: command.disabledReason } : {}),
+});
 
 /**
  * Palette content for a query. Matching commands come first, best match leading; then search results grouped by domain
- * (the current domain first); then a Wiki search fallback. An empty query lists the short browse set in a fixed order.
+ * (the current domain first); then a Wiki search fallback. An empty query lists recents first, then the short browse set
+ * in a fixed order.
  */
-export function buildGroups({ query, commands, results, currentDomain }: BuildGroupsInput): PaletteGroup[] {
+export function buildGroups({ query, commands, results, currentDomain, recents = [] }: BuildGroupsInput): PaletteGroup[] {
   const text = query.trim();
   const groups: { id: string; label: string; rows: PaletteRow[] }[] = [];
   const push = (id: string, label: string, row: PaletteRow) => {
     const group = groups.find(entry => entry.id === id) ?? (groups[groups.push({ id, label, rows: [] }) - 1]!);
     group.rows.push(row);
   };
-  for (const command of rank(text ? commands : commands.filter(entry => entry.browse), text)) {
-    push(command.group, command.groupLabel, {
-      id: command.id, title: command.title, action: command.action,
-      ...(command.detail ? { detail: command.detail } : {}), ...(command.shortcut ? { shortcut: command.shortcut } : {}),
-    });
+  // With nothing typed, the commands used last come first (only those still available) and are not listed twice.
+  const recent = text ? [] : recents.flatMap(id => commands.find(command => command.id === id) ?? []);
+  for (const command of recent) push(RECENT_GROUP_ID, 'Recent', toRow(command, `recent:${command.id}`));
+  const shown = new Set(recent.map(command => command.id));
+  for (const command of rank(text ? commands : commands.filter(entry => entry.browse && !shown.has(entry.id)), text)) {
+    push(command.group, command.groupLabel, toRow(command));
   }
   if (text.length >= SEARCH_MIN_LENGTH) {
     const matching = results.filter(envelope => matchScore(text, envelope.title) !== null);

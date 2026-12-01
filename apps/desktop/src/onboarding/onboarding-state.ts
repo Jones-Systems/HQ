@@ -1,6 +1,6 @@
 import { isDomainId, type DomainId } from '@hq/contracts';
 import { serviceStatus, wikiStatus, CHECKING, type DataSource, type SourceStatus } from '../services/data-source-status';
-import { describeObservation } from '../services/observed-status';
+import { describeObservation, LAST_REACHABLE } from '../services/observed-status';
 import { persist, type StoragePort } from '../state';
 
 /** Versioned so a later redesign can ignore, or migrate, what this version wrote. */
@@ -113,6 +113,8 @@ export function summarizeSource(source: DataSource, status: SourceStatus): Sourc
     if (text === SAMPLE_TEXT) return { kind: 'sample', text: 'Sample data · set up to use your own', tone: 'neutral', configured: false };
     if (text === REACHABLE_TEXT || text.startsWith(`${REACHABLE_TEXT} · `)) return { kind: 'connected', text, tone: 'good', configured: true };
     if (text === SET_UP_TEXT) return { kind: 'configured', text, tone: 'neutral', configured: true };
+    // An answer that has aged is history: the address is set up, and the service is not currently confirmed.
+    if (text.startsWith(`${LAST_REACHABLE} · `)) return { kind: 'configured', text: SET_UP_TEXT, tone: 'neutral', configured: true };
     if (text === UNREACHABLE_TEXT || text.startsWith(`${UNREACHABLE_TEXT} · `)) return { kind: 'unreachable', text, tone: 'warning', configured: true };
   }
   // Anything else that the shell marks as a problem ("Address rejected", "Index unavailable") is shown as it says.

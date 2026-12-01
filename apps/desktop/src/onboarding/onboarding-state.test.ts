@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { CHECKING, UNAVAILABLE, serviceStatus, wikiStatus, type DataSource, type SourceStatus } from '../services/data-source-status';
-import { describe as describeStatus } from '../services/observed-status';
+import { OBSERVATION_STALE_MS, describe as describeStatus } from '../services/observed-status';
 import type { StoragePort } from '../state';
 import {
   DEFAULT_ONBOARDING, ONBOARDING_KEY, checklistAction, checklistProgress, evaluateChecklist, isFirstRun, markCelebrated, markUsed, markVisited,
@@ -16,7 +16,7 @@ const refusing: StoragePort = { getItem: () => { throw new Error('denied'); }, s
 
 const SAMPLE = serviceStatus({ configured: false, policy: 'ok', transport: null });
 const SET_UP = serviceStatus({ configured: true, policy: 'ok', transport: 'https' });
-const observedService = (reachable: boolean) => describeStatus('work', { config: SET_UP, observed: { state: reachable ? 'reachable' : 'unreachable', at: 0 } });
+const observedService = (reachable: boolean) => describeStatus('work', { config: SET_UP, observed: { state: reachable ? 'reachable' : 'unreachable', at: 0 }, now: 0 });
 const statuses = (social: SourceStatus, work: SourceStatus, wiki: SourceStatus): Record<DataSource, SourceStatus> => ({ social, work, wiki });
 const fresh = summarizeSources(statuses(SAMPLE, SAMPLE, wikiStatus(['not-configured'])));
 
@@ -85,6 +85,10 @@ describe('source summaries', () => {
     expect(summarizeSource('work', SET_UP)).toEqual({ kind: 'configured', text: 'Set up · not checked', tone: 'neutral', configured: true });
     expect(summarizeSource('social', observedService(true))).toEqual({ kind: 'connected', text: observedService(true).text, tone: 'good', configured: true });
     expect(summarizeSource('social', observedService(false))).toEqual({ kind: 'unreachable', text: observedService(false).text, tone: 'warning', configured: true });
+    // An answer that has aged is not shown as connected: the address is set up, the service is not confirmed now.
+    const aged = describeStatus('work', { config: SET_UP, observed: { state: 'reachable', at: 0 }, now: OBSERVATION_STALE_MS });
+    expect(aged.label).toBe('Last reachable');
+    expect(summarizeSource('work', aged)).toEqual({ kind: 'configured', text: 'Set up · not checked', tone: 'neutral', configured: true });
     expect(summarizeSource('social', CHECKING)).toMatchObject({ kind: 'checking', configured: undefined });
     expect(summarizeSource('work', UNAVAILABLE)).toMatchObject({ kind: 'problem', text: 'Unavailable', configured: false });
     expect(summarizeSource('work', serviceStatus({ configured: true, policy: 'rejected', transport: null }))).toMatchObject({ kind: 'problem', text: 'Address rejected' });
