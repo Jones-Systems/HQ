@@ -144,8 +144,10 @@
     "lg": "16px", "xl": "20px", "2xl": "24px", "3xl": "32px", "4xl": "48px"
   },
   "radius": {
-    "xs": "3px", "sm": "5px", "md": "7px", "lg": "10px", "sheet": "12px", "pill": "999px", "control": "8px",
-    "none": "0px", "field": "8px", "tooltip": "5px", "popover": "7px", "card": "10px"
+    "hairline": "2px", "xs": "4px", "sm": "6px", "md": "8px", "lg": "10px", "sheet": "12px", "dialog": "14px", "pill": "999px", "control": "8px",
+    "none": "0px", "field": "8px",
+    "item": "var(--hq-radius-sm)", "chip": "var(--hq-radius-sm)", "thumb": "var(--hq-radius-sm)", "tooltip": "var(--hq-radius-sm)",
+    "popover": "var(--hq-radius-lg)", "card": "var(--hq-radius-lg)", "panel": "var(--hq-radius-lg)"
   },
   "size": {
     "titlebar-height": "40px",
@@ -170,7 +172,40 @@
     "focus-offset": "2px",
     "content-max": "1120px",
     "window-min-width": "760px",
-    "window-min-height": "560px"
+    "window-min-height": "560px",
+    "row": "32px",
+    "row-menu": "28px",
+    "calendar-hour": "48px",
+    "check": "16px",
+    "switch-width": "30px",
+    "switch-height": "18px",
+    "switch-thumb": "12px",
+    "dot": "8px",
+    "chip": "24px",
+    "tooltip-max": "240px",
+    "sheet": "380px",
+    "dialog": "440px",
+    "dialog-wide": "560px",
+    "toast": "360px",
+    "focus-offset-field": "1px",
+    "focus-offset-inset": "-2px"
+  },
+  "layout": {
+    "pad-control-x": { "value": "12px", "use": "Horizontal padding inside a button, field or chip" },
+    "pad-card": { "value": "12px", "use": "Card padding" },
+    "pad-panel": { "value": "16px", "use": "Panel and dialog padding" },
+    "gap-section": { "value": "24px", "use": "Space between page sections" },
+    "gutter-page": { "value": "32px", "use": "Page gutter" },
+    "border-width": { "value": "1px", "use": "Hairline border" },
+    "border-width-strong": { "value": "2px", "use": "Focus and drop targets only; never a selection stripe" }
+  },
+  "delay": {
+    "delay-tooltip-skip": { "value": "300ms", "use": "A tooltip opened within this window of another one shows at once. The first-tooltip delay, delay-tooltip, stays in the invariant group" },
+    "delay-skeleton": { "value": "200ms", "use": "A load faster than this shows nothing" },
+    "delay-busy": { "value": "300ms", "use": "A busy spinner or Saving appears only after this" },
+    "delay-busy-hold": { "value": "600ms", "use": "Once shown, a busy state stays at least this long" },
+    "delay-saved-settle": { "value": "2400ms", "use": "Saved shows in text colour, then settles to subtle" },
+    "delay-long-load": { "value": "10000ms", "use": "Loading adds Still loading and Cancel" }
   },
   "breakpoint": {
     "compact-max": { "value": "959px", "use": "Below 960px the secondary nav becomes a drawer opened from the titlebar" },

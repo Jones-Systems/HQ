@@ -51,8 +51,10 @@ export const HQ_SPACE_TOKENS = [
 ] as const;
 
 export const HQ_RADIUS_TOKENS = [
-  '--hq-radius-xs', '--hq-radius-sm', '--hq-radius-md', '--hq-radius-lg', '--hq-radius-sheet', '--hq-radius-pill', '--hq-radius-control',
-  '--hq-radius-none', '--hq-radius-field', '--hq-radius-tooltip', '--hq-radius-popover', '--hq-radius-card',
+  '--hq-radius-hairline', '--hq-radius-xs', '--hq-radius-sm', '--hq-radius-md', '--hq-radius-lg', '--hq-radius-sheet',
+  '--hq-radius-dialog', '--hq-radius-pill', '--hq-radius-control', '--hq-radius-none', '--hq-radius-field',
+  '--hq-radius-item', '--hq-radius-chip', '--hq-radius-thumb', '--hq-radius-tooltip', '--hq-radius-popover', '--hq-radius-card',
+  '--hq-radius-panel',
 ] as const;
 
 export const HQ_SIZE_TOKENS = [
@@ -63,6 +65,25 @@ export const HQ_SIZE_TOKENS = [
   '--hq-size-icon-sm', '--hq-size-icon-md', '--hq-size-icon-lg', '--hq-size-hit-min',
   '--hq-size-focus-width', '--hq-size-focus-offset', '--hq-size-content-max',
   '--hq-size-window-min-width', '--hq-size-window-min-height',
+  '--hq-size-row', '--hq-size-row-menu', '--hq-size-calendar-hour', '--hq-size-check', '--hq-size-switch-width',
+  '--hq-size-switch-height', '--hq-size-switch-thumb', '--hq-size-dot', '--hq-size-chip', '--hq-size-tooltip-max',
+  '--hq-size-sheet', '--hq-size-dialog', '--hq-size-dialog-wide', '--hq-size-toast',
+  '--hq-size-focus-offset-field', '--hq-size-focus-offset-inset',
+] as const;
+
+/** Spacing and border widths that are not part of the space scale. `compact` density rewrites some of them. */
+export const HQ_LAYOUT_TOKENS = [
+  '--hq-pad-control-x', '--hq-pad-card', '--hq-pad-panel', '--hq-gap-section', '--hq-gutter-page',
+  '--hq-border-width', '--hq-border-width-strong',
+] as const;
+
+/**
+ * Waiting thresholds. They are never reduced, because waiting is not motion. The first-tooltip delay,
+ * `--hq-delay-tooltip`, is an invariant motion token (see `HQ_INVARIANT_MOTION_TOKENS`).
+ */
+export const HQ_DELAY_TOKENS = [
+  '--hq-delay-tooltip-skip', '--hq-delay-skeleton', '--hq-delay-busy', '--hq-delay-busy-hold', '--hq-delay-saved-settle',
+  '--hq-delay-long-load',
 ] as const;
 
 /**
@@ -119,7 +140,7 @@ export const HQ_CONTENT_SCHEME_PROPERTY = '--hq-content-scheme';
 
 export const HQ_TOKEN_NAMES = [
   ...HQ_COLOR_ROLES, ...HQ_ARTWORK_TOKENS, ...HQ_INVARIANT_MOTION_TOKENS, ...HQ_TYPE_TOKENS, ...HQ_SPACE_TOKENS, ...HQ_RADIUS_TOKENS,
-  ...HQ_SIZE_TOKENS, ...HQ_MOTION_TOKENS, ...HQ_LAYER_TOKENS, ...HQ_COMPONENT_TOKENS, ...HQ_ELEVATION_TOKENS, ...HQ_SHADOW_TOKENS,
+  ...HQ_SIZE_TOKENS, ...HQ_LAYOUT_TOKENS, ...HQ_DELAY_TOKENS, ...HQ_MOTION_TOKENS, ...HQ_LAYER_TOKENS, ...HQ_COMPONENT_TOKENS, ...HQ_ELEVATION_TOKENS, ...HQ_SHADOW_TOKENS,
 ] as const;
 
 export type HqColorRole = (typeof HQ_COLOR_ROLES)[number];

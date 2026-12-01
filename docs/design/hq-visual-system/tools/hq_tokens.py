@@ -96,6 +96,13 @@ def load() -> dict:
             ref = ELEV_REF.match(token[m])
             if ref and ref.group(1) not in data.get("elevation", {}):
                 raise TokenError(f"shadow.{name} points at unknown elevation {ref.group(1)}")
+    for group, unit in (("layout", "px"), ("delay", "ms")):
+        for name, token in data.get(group, {}).items():
+            value = token.get("value", "") if isinstance(token, dict) else ""
+            if not re.fullmatch(rf"-?[0-9]+(\.[0-9]+)?{unit}", value):
+                raise TokenError(f"{group}.{name} must be a number ending in {unit}, got {value!r}")
+            if group == "delay" and not name.startswith("delay-"):
+                raise TokenError(f"delay.{name} must be named delay-*")
     for name, token in data["invariant"].items():
         if set(token) - {"value", "use"} or "value" not in token:
             raise TokenError(f"invariant.{name} must have exactly one value for every mode")
@@ -181,10 +188,14 @@ def css(data: dict) -> str:
         out.append(f"  --{p}-radius-{name}: {v};")
     for name, v in data["size"].items():
         out.append(f"  --{p}-size-{name}: {v};")
+    for name, t in data.get("layout", {}).items():
+        out.append(f"  --{p}-{name}: {t['value']};")
     out.append("")
     out.append("  /* Motion and layering */")
     for name, v in data["motion"].items():
         out.append(f"  --{p}-{name}: {v};")
+    for name, t in data.get("delay", {}).items():
+        out.append(f"  --{p}-{name}: {t['value']};")
     for name, v in data["z"].items():
         out.append(f"  --{p}-z-{name}: {v};")
     out.append("")

@@ -1,9 +1,10 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { COLOR_MODES, composite, contrastRatio, parseColor, type ColorMode, type ContrastTokenSource } from '../src/contrast';
-import { MOTION_DURATIONS, MOTION_EASINGS, MOTION_INVARIANTS } from '../src/motion/motion';
+import { CALENDAR_HOUR_HEIGHT } from '../src/calendar/geometry';
+import { HQ_DELAYS, MOTION_DURATIONS, MOTION_EASINGS, MOTION_INVARIANTS } from '../src/motion/motion';
 import { PALETTE_IDS, paletteTokens, resolvePalette } from '../src/palettes';
-import { HQ_COMPONENT_TOKENS, HQ_INVARIANT_MOTION_TOKENS, HQ_MOTION_TOKENS, HQ_RADIUS_TOKENS, HQ_SPACE_TOKENS, HQ_TOKEN_NAMES, HQ_TYPE_TOKENS } from '../src/tokens';
+import { HQ_COMPONENT_TOKENS, HQ_DELAY_TOKENS, HQ_INVARIANT_MOTION_TOKENS, HQ_LAYOUT_TOKENS, HQ_MOTION_TOKENS, HQ_RADIUS_TOKENS, HQ_SPACE_TOKENS, HQ_TOKEN_NAMES, HQ_TYPE_TOKENS } from '../src/tokens';
 
 interface Source extends ContrastTokenSource {
   invariant: Record<string, { value: string }>;
@@ -11,6 +12,9 @@ interface Source extends ContrastTokenSource {
   type: Record<string, { size: string; line: string }>;
   space: Record<string, string>;
   radius: Record<string, string>;
+  size: Record<string, string>;
+  layout: Record<string, { value: string }>;
+  delay: Record<string, { value: string }>;
   motion: Record<string, string>;
   component: Record<string, string>;
   'motion-reduced': { values: Record<string, string> };
@@ -33,14 +37,26 @@ describe('additive scale tokens', () => {
     expect(lines.size).toBe(leadings.length);
   });
 
-  it('space and radius additions are zero, hairline and aliases of existing radii', () => {
+  it('space and radius additions are zero, hairline and aliases of the radius scale', () => {
     expect(tokens.space.none).toBe('0px');
     expect(tokens.space.hair).toBe('1px');
     expect(tokens.radius.none).toBe('0px');
     expect(tokens.radius.field).toBe(tokens.radius.control);
-    expect(tokens.radius.tooltip).toBe(tokens.radius.sm);
-    expect(tokens.radius.popover).toBe(tokens.radius.md);
-    expect(tokens.radius.card).toBe(tokens.radius.lg);
+    expect(tokens.radius.md).toBe(tokens.radius.control);
+    for (const name of ['item', 'chip', 'thumb', 'tooltip']) expect(tokens.radius[name], name).toBe('var(--hq-radius-sm)');
+    for (const name of ['popover', 'card', 'panel']) expect(tokens.radius[name], name).toBe('var(--hq-radius-lg)');
+    expect(['hairline', 'xs', 'sm', 'md', 'lg', 'sheet', 'dialog'].map((name) => tokens.radius[name])).toEqual(['2px', '4px', '6px', '8px', '10px', '12px', '14px']);
+  });
+
+  it('keeps the calendar hour row, the layout widths and the waiting thresholds in step with their sources', () => {
+    expect(tokens.size['calendar-hour']).toBe(`${CALENDAR_HOUR_HEIGHT}px`);
+    expect(Object.keys(tokens.layout)).toEqual(['pad-control-x', 'pad-card', 'pad-panel', 'gap-section', 'gutter-page', 'border-width', 'border-width-strong']);
+    for (const [name, value] of Object.entries(HQ_DELAYS)) {
+      const key = `delay-${name.replace(/[A-Z]/g, (letter) => `-${letter.toLowerCase()}`)}`;
+      expect(tokens.delay[key]?.value, key).toBe(`${value}ms`);
+    }
+    expect(Object.keys(tokens.delay)).toHaveLength(Object.keys(HQ_DELAYS).length);
+    expect(css).not.toMatch(/prefers-reduced-motion: reduce\)[^}]*--hq-delay-/);
   });
 
   it('keeps every token that existed before this layer', () => {
@@ -53,7 +69,10 @@ describe('additive scale tokens', () => {
 
   it('exports every new scale and component token in the token lists', () => {
     expect(HQ_SPACE_TOKENS).toEqual(expect.arrayContaining(['--hq-space-none', '--hq-space-hair']));
-    expect(HQ_RADIUS_TOKENS).toEqual(expect.arrayContaining(['--hq-radius-none', '--hq-radius-field', '--hq-radius-tooltip', '--hq-radius-popover', '--hq-radius-card']));
+    expect(HQ_RADIUS_TOKENS).toEqual(expect.arrayContaining(['--hq-radius-none', '--hq-radius-field', '--hq-radius-tooltip', '--hq-radius-popover', '--hq-radius-card',
+      '--hq-radius-hairline', '--hq-radius-dialog', '--hq-radius-item', '--hq-radius-chip', '--hq-radius-thumb', '--hq-radius-panel']));
+    expect(HQ_LAYOUT_TOKENS).toHaveLength(Object.keys(tokens.layout).length);
+    expect(HQ_DELAY_TOKENS).toHaveLength(Object.keys(tokens.delay).length);
     expect(HQ_TYPE_TOKENS).toEqual(expect.arrayContaining(['--hq-font-size-2xs', '--hq-font-size-2xl', '--hq-font-leading-2xs', '--hq-font-leading-xl']));
     expect(HQ_MOTION_TOKENS).toEqual(expect.arrayContaining(['--hq-ease-spring-soft', '--hq-ease-spring-snappy', '--hq-motion-scale-lift']));
     expect(HQ_COMPONENT_TOKENS.length).toBeGreaterThanOrEqual(Object.keys(tokens.component).length);
