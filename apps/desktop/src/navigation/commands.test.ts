@@ -68,7 +68,7 @@ describe('buildCommands', () => {
 });
 
 describe('runAction', () => {
-  const effects = (): PaletteEffects => ({ navigate: vi.fn(), openSettings: vi.fn(), setAppearance: vi.fn(), showWelcome: vi.fn(), back: vi.fn(), openReference: vi.fn() });
+  const effects = (): PaletteEffects => ({ navigate: vi.fn(), openSettings: vi.fn(), setAppearance: vi.fn(), showWelcome: vi.fn(), back: vi.fn(), openReference: vi.fn(), runHost: vi.fn() });
   it('routes each action to exactly one effect', () => {
     const e = effects();
     runAction({ type: 'navigate', domain: 'social', destination: 'calendar' }, e);
@@ -76,6 +76,8 @@ describe('runAction', () => {
     runAction({ type: 'appearance', value: 'dark' }, e);
     runAction({ type: 'welcome' }, e);
     runAction({ type: 'back' }, e);
+    runAction({ type: 'host', id: 'design.compare.strip' }, e);
+    expect(e.runHost).toHaveBeenCalledExactlyOnceWith('design.compare.strip');
     expect(e.navigate).toHaveBeenCalledExactlyOnceWith('social', 'calendar');
     expect(e.openSettings).toHaveBeenCalledExactlyOnceWith('appearance');
     expect(e.setAppearance).toHaveBeenCalledExactlyOnceWith('dark');

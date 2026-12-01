@@ -176,7 +176,7 @@ function WorkspaceApp({ modules, presentation, referenceProviders }: Presentatio
         returnLabel={DOMAIN_LABELS[state.domain]} target={settingsTarget} appearance={appearance} onAppearanceChange={setAppearance} palette={palette} dark={theme === 'dark'} />}
     </div>
     <CommandPalette domain={state.domain} destinations={state.destinations} settingsOpen={settingsOpen}
-      projectId={context.id} appearance={appearance} references={references}
+      projectId={context.id} appearance={appearance} references={references} storage={storage}
       returnFrame={returnFrame ? { label: returnFrame.context.label, onBack: goBack } : null}
       onNavigate={go} onOpenSettings={openSettings} onAppearance={next => changeAppearance(next, false)} />
     <ToastViewport />

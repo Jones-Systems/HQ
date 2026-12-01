@@ -39,6 +39,10 @@
   color: var(--hq-text-muted); font: var(--hq-type-small);
 }
 .hq-palette-option[aria-selected="true"] .hq-palette-detail { color: inherit; opacity: 0.8; }
+/* A command that is listed but cannot run: muted title, and the reason in place of the detail. */
+.hq-palette-option[aria-disabled="true"] .hq-palette-title { color: var(--hq-text-muted); }
+.hq-palette-option[aria-disabled="true"][aria-selected="true"] .hq-palette-title { color: inherit; opacity: 0.85; }
+.hq-palette-reason { flex: 1 1 auto; }
 .hq-palette-keys { display: inline-flex; flex: none; gap: 3px; margin-inline-start: auto; }
 .hq-palette-detail + .hq-palette-keys { margin-inline-start: var(--hq-space-sm); }
 .hq-palette-title:only-child { flex: 1 1 auto; }

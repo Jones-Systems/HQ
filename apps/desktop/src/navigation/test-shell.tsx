@@ -3,9 +3,10 @@ import { DOMAIN_IDS, type Appearance, type DomainId, type ReferenceEnvelope } fr
 import type { ReferenceProvider, ReturnContext } from '@hq/contracts/references';
 import { DOMAIN_LABELS } from '../domain-metadata';
 import { createReferencePort } from '../references';
-import { DEFAULT_STATE, navigate, type ShellState } from '../state';
+import { DEFAULT_STATE, navigate, type ShellState, type StoragePort } from '../state';
 import { CommandPalette, ReturnPill, useDocumentTitle, useShellShortcuts } from './index';
 import type { SettingsTarget } from './commands';
+import type { HostCommandLike } from './host-commands';
 
 /**
  * A small stand-in for the HQ shell, wired exactly the way the real shell mounts these components: the same
@@ -48,9 +49,12 @@ export interface TestShellProps {
   readonly providers?: readonly ReferenceProvider[];
   readonly initial?: Partial<ShellState>;
   readonly mac?: boolean;
+  /** Commands a module registered with the shell. */
+  readonly hostCommands?: readonly HostCommandLike[];
+  readonly storage?: StoragePort;
 }
 
-export function TestShell({ providers = [], initial, mac = false }: TestShellProps) {
+export function TestShell({ providers = [], initial, mac = false, hostCommands, storage }: TestShellProps) {
   const [state, setState] = useState<ShellState>({ ...DEFAULT_STATE, ...initial });
   const stateRef = useRef(state); stateRef.current = state;
   const [settingsOpen, setSettingsOpen] = useState(false);
@@ -93,6 +97,7 @@ export function TestShell({ providers = [], initial, mac = false }: TestShellPro
     </main>
     <CommandPalette domain={state.domain} destinations={state.destinations} settingsOpen={settingsOpen} projectId={projectId} appearance={appearance}
       references={references} returnFrame={returnFrame ? { label: returnFrame.context.label, onBack: goBack } : null} mac={mac}
+      {...(hostCommands ? { hostCommands } : {})} {...(storage ? { storage } : {})}
       onNavigate={switchDomain} onOpenSettings={openSettings} onAppearance={setAppearance} />
   </div>;
 }
