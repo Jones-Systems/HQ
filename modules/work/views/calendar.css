@@ -12,6 +12,8 @@
 .wv-cal-title { border-radius: var(--hq-radius-xs); }
 .wv-cal-year { color: var(--hq-text-subtle); font-weight: var(--hq-font-weight-medium); }
 .wv-cal-range .wk-seg-item { padding: 0 var(--hq-space-sm); }
+/* The Undo slot keeps its width so the toolbar does not shift when the first change makes Undo appear. */
+.wv-cal-undo-slot { display: inline-flex; align-items: center; justify-content: flex-end; min-inline-size: 4.5rem; }
 .wv-cal-step { min-width: 28px; justify-content: center; padding: 0 var(--hq-space-2xs); }
 .wv-cal-filters { flex: 1 1 100%; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--hq-space-xs) var(--hq-space-md); }
 .wv-cal-kinds { display: flex; flex-wrap: wrap; align-items: center; gap: var(--hq-space-xs); }
@@ -99,8 +101,11 @@
 .wv-chip-period { font: var(--wk-type-meta); color: var(--hq-text-muted); flex: none; }
 .wv-chip-flag { margin-left: auto; flex: none; font: var(--wk-type-meta); font-weight: var(--hq-font-weight-semibold); color: var(--hq-danger); }
 /* Month cells are narrow: the word is kept for assistive tech and the title attribute, the cell shows "!". */
-.wv-day .wv-chip-flag { font-size: 0; }
-.wv-day .wv-chip-flag::before { content: "!"; font: var(--wk-type-chip); }
+.wv-day .wv-chip-flag, .wv-time-grid .wv-chip-flag { font-size: 0; }
+.wv-day .wv-chip-flag::before, .wv-time-grid .wv-chip-flag::before { content: "!"; font: var(--wk-type-chip); }
+/* In a month cell or a week's all-day row a title wraps onto a second line before it is cut (flow walk #2). */
+.wv-day .wv-cal-chip .hq-btn, .wv-time-grid .hq-calendar-all-day .wv-cal-chip .hq-btn { align-items: flex-start; padding-block: 3px; white-space: normal; text-align: start; }
+.wv-day .wv-chip-title, .wv-time-grid .hq-calendar-all-day .wv-chip-title { white-space: normal; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; }
 @media (forced-colors: active) {
   .wv-cal-chip .hq-btn { forced-color-adjust: none; background: ButtonFace; color: ButtonText; box-shadow: none; outline: 1px solid ButtonText; outline-offset: -1px; }
   .wv-cal-chip.is-coarse .hq-btn { outline-style: dashed; }

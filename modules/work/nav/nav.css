@@ -61,6 +61,11 @@
 .wd-nav-label { min-width: 0; overflow-wrap: anywhere; }
 .wd-nav-trail { margin-inline-start: auto; display: inline-flex; align-items: center; gap: var(--hq-space-xs); }
 .wd-nav-group + .wd-nav-group { margin-top: var(--hq-space-md); }
+/* The key hint and the count shared one trailing slot and read as one number ("g1" + "2" -> "12"). While a count is
+   shown the hint stays out of the way and returns on hover or keyboard focus, so a digit never sits against a count. */
+.wd-nav-key { transition: opacity var(--hq-duration-fast) var(--hq-ease-standard); }
+.wd-nav-trail:has(.wd-nav-count) .wd-nav-key { opacity: 0; }
+.wd-nav-item:hover .wd-nav-key, .wd-nav-item:focus-visible .wd-nav-key { opacity: 1; }
 .wd-topbar { display: flex; align-items: center; flex-wrap: wrap; gap: var(--hq-space-sm); min-width: 0; }
 .wd-topbar-end { display: flex; flex-wrap: wrap; align-items: center; gap: var(--hq-space-xs); margin-inline-start: auto; }
 .wd-status { font: var(--hq-type-small); }

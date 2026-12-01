@@ -409,10 +409,10 @@ export function CalendarView() {
         meta="Coarse dates stay periods: they sit in the period band and are never pinned to a day."
         actions={(
           <>
-            {state.undo.length > 0 && (
+            <span className="wv-cal-undo-slot">{state.undo.length > 0 && (
               <Button size="sm" variant="ghost" aria-label="Undo last change" title="Undo the last change (Ctrl/⌘+Z)"
                 onClick={() => { void undoLatest(env.store, env.feedback); }}>Undo</Button>
-            )}
+            )}</span>
             <div className="wk-seg wv-cal-range" role="group" aria-label="Calendar range">
               <button type="button" className="wk-seg-item wv-cal-step" aria-label={`Previous ${unit}`} onClick={() => step(-1)}><ChevronIcon dir="prev" /></button>
               <button type="button" className="wk-seg-item" onClick={() => goTo(today)}>Today</button>

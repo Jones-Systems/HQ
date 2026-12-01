@@ -12,7 +12,7 @@
   overflow-x: auto; min-width: 0; overscroll-behavior-x: contain; border: 1px solid var(--hq-border); border-radius: var(--wk-radius-col);
   background: var(--hq-surface); box-shadow: var(--wk-shadow-card);
 }
-.wv-tl { --wv-tl-label: 248px; --wv-tl-dates: 176px; min-width: 920px; }
+.wv-tl { --wv-tl-label: 304px; --wv-tl-dates: 168px; min-width: 960px; }
 .wv-tl-row {
   display: grid; grid-template-columns: var(--wv-tl-label) minmax(480px, 1fr) var(--wv-tl-dates); align-items: stretch; min-height: 38px;
   border-bottom: 1px solid var(--hq-border); background: var(--hq-surface);
@@ -20,13 +20,13 @@
 .wv-tl-row:not(.wv-tl-header):hover { background: color-mix(in srgb, var(--hq-text) 4%, var(--hq-surface)); }
 .wv-tl-header { background: var(--hq-surface-raised); border-bottom-color: var(--hq-border-strong); }
 .wv-tl-label {
-  position: sticky; left: 0; z-index: 3; display: flex; align-items: center; gap: var(--hq-space-xs); min-width: 0; min-height: 38px; padding: 0 var(--hq-space-sm);
+  position: sticky; left: 0; z-index: 3; display: flex; align-items: center; gap: var(--hq-space-xs); min-width: 0; min-height: 38px; padding: 2px var(--hq-space-sm);
   background: inherit; border-inline-end: 1px solid var(--hq-border); cursor: grab;
 }
 .wv-tl-label:focus-visible { outline-offset: -2px; }
 .wv-tl-corner { flex-direction: column; align-items: flex-start; justify-content: center; gap: 0; cursor: default; font: var(--wk-type-section); }
 .wv-tl-corner .wv-muted { font: var(--wk-type-meta); }
-.wv-tl-title { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; font: var(--wk-type-card); font-weight: var(--hq-font-weight-medium); }
+.wv-tl-title { flex: 1; overflow: hidden; min-width: 0; font: var(--wk-type-card); font-weight: var(--hq-font-weight-medium); overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; }
 .wv-tl-menu { margin-left: auto; flex: none; }
 
 /* A track is a clipped window onto the plane, which carries the quarter lines, the today line and the marks. The plane
