@@ -36,7 +36,7 @@
         "modules/wiki/core/src",
         "modules/wiki/contract/src"
       ],
-      "sha256": "2488e0476a9f1d7df2236483ac0db377c7e7465beac0a3b4019702a6600dbdb7"
+      "sha256": "ea30a7c71efce416a3d09fca685eb2451e9f7f813695ea46be2be877ef04dbb7"
     },
     {
       "id": "sources-catalog",
@@ -45,7 +45,7 @@
         "apps/desktop/electron/sources",
         "packages/contracts/src/catalog.ts"
       ],
-      "sha256": "f63df77eab0e0c6c58247b966e2cfc59f3781711128971f028d7b73db0ac781b"
+      "sha256": "c771842f8f6ed3552a49f4bd6771d017e2ac1e6e54fdc082b69cfcf518081c38"
     },
     {
       "id": "design-store-compare",
@@ -55,7 +55,7 @@
         "modules/design/app/storage",
         "modules/design/compare/src"
       ],
-      "sha256": "db6327fc3adc68afb605919780f52486688dbc0739cc83dd9cea60754b25ea43"
+      "sha256": "e1a81bd78f8b86b989ffd307d6e247b8b15b0479a3c84a6731aa8d2b514ec800"
     },
     {
       "id": "jones-profiles-credentials",
@@ -71,7 +71,7 @@
         "apps/desktop/electron/service-config.ts",
         "packages/contracts/src/services.ts"
       ],
-      "sha256": "f74056a2c633f6b0a97397e1b652b3ce270db258ee90aac2565d17aae82d3784"
+      "sha256": "891f9e186c1039ab8d5b28f1ebe047af8b143e31bf3b6a90df96cb00384269e8"
     },
     {
       "id": "renderer-storage",
@@ -88,7 +88,30 @@
         "modules/social/workbench/ToolWorkbench.tsx",
         "modules/wiki/ui/src/view.ts"
       ],
-      "sha256": "5f49a0b85f6fc17a720ab2741845063c95022dc0fe03aeedf1f5cbad51ae672f"
+      "sha256": "bbdfc94b47715e20186796dc0f890885147fa2d34828033e02189a608001f0eb"
+    },
+    {
+      "id": "crash-log",
+      "roots": [
+        "apps/desktop/electron/crash-handling.ts"
+      ],
+      "sha256": "e279d644d4e37db4733c3ebce8fa63448c0118269d6c25f608d8257bf812e712"
+    },
+    {
+      "id": "work-local",
+      "roots": [
+        "apps/desktop/electron/work-local.ts",
+        "modules/work/capture/drafts.ts",
+        "modules/work/core/durability.ts",
+        "modules/work/core/store.ts",
+        "modules/work/core/types.ts",
+        "modules/work/core/validation.ts",
+        "modules/work/live/durable.ts",
+        "modules/work/live/intent.ts",
+        "modules/work/live/wire.ts",
+        "packages/contracts/src/index.ts"
+      ],
+      "sha256": "75c907e6fed84bfbc9fb9cf668d38afb021a574a83eb31e0065958b032c30ba8"
     }
   ],
   "nonProfileSources": [
@@ -108,7 +131,7 @@
         "modules/design/preview/vite.config.ts"
       ],
       "reason": "Synthetic preview and storage isolation fixtures, not installed profile writers.",
-      "sha256": "69c3a036f3b919eceeeb65b44e270642aae0aa7842f01bf7a6cec0d4a7e7f995"
+      "sha256": "87083ed9f07bd38e39968878592b432c4a55120aa7ab2fb1cbc6e2474e51de31"
     },
     {
       "id": "reference-producer",
