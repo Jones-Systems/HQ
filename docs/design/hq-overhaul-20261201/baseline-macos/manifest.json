@@ -1,0 +1,1057 @@
+{
+  "schema": "hq-overhaul-baseline-macos/v1",
+  "lane": "OV-B1",
+  "description": "Native macOS \"before\" screenshots of the built HQ desktop app in example mode (synthetic data only).",
+  "git": {
+    "head": "9a317d3763335731e7a85b3e8e1a3e22b43b2bd8",
+    "branch": "design/hq-overhaul-mac-baseline-20261201",
+    "dirtyAtCapture": false
+  },
+  "platform": {
+    "os": "macOS 27.2.1 (26B131)",
+    "arch": "arm64",
+    "electron": "44.9.0",
+    "chromium": "152.0.7977.167",
+    "node": "v26.12.1 (CI pin is 24.19.0; not matched)",
+    "appearanceAtStart": "dark (system appearance; a capture with no media override resolves dark)",
+    "timeZoneEnv": "TZ=UTC",
+    "deviceScaleFactor": 1,
+    "bodyFontFallbackUsed": "-apple-system (San Francisco); IBM Plex Sans is not bundled or installed"
+  },
+  "buildStale": false,
+  "imageCount": 48,
+  "runs": [
+    {
+      "kind": "domains",
+      "schema": "hq-dev-preview-capture/v1",
+      "createdAt": "2026-12-01T10:09:20.822Z",
+      "mode": "example",
+      "reducedMotion": true,
+      "sizes": [
+        "1440x900",
+        "760x560"
+      ],
+      "themes": [
+        "light",
+        "dark"
+      ],
+      "customSteps": false,
+      "durationMs": 35475,
+      "summary": {
+        "shotsOk": 20,
+        "shotsFailed": 0,
+        "stepsFailed": 0,
+        "warnings": 8
+      },
+      "consoleEntries": 0,
+      "command": "TZ=UTC node tools/dev-preview/capture.mjs --sizes 1440x900,760x560 --reduced-motion --out <dir>",
+      "shots": [
+        {
+          "file": "domains/01-design-light-1440x900.png",
+          "domain": "Design",
+          "theme": "light",
+          "size": "1440x900",
+          "current": [
+            "Design",
+            "Projects",
+            "Projects"
+          ],
+          "status": "ok",
+          "warnings": [
+            "still showing loading indicators after settling: div.gs-bar"
+          ],
+          "bytes": 176562,
+          "width": 1440,
+          "height": 900,
+          "at": "2026-12-01T10:09:20.939Z",
+          "settleMs": 4103,
+          "pendingIndicators": [
+            "div.gs-bar"
+          ],
+          "newConsoleEntries": []
+        },
+        {
+          "file": "domains/02-social-light-1440x900.png",
+          "domain": "Social",
+          "theme": "light",
+          "size": "1440x900",
+          "current": [
+            "Social"
+          ],
+          "status": "ok",
+          "warnings": [
+            "still showing loading indicators after settling: div.gs-bar"
+          ],
+          "bytes": 229568,
+          "width": 1440,
+          "height": 900,
+          "at": "2026-12-01T10:09:25.132Z",
+          "settleMs": 4028,
+          "pendingIndicators": [
+            "div.gs-bar"
+          ],
+          "newConsoleEntries": []
+        },
+        {
+          "file": "domains/03-work-light-1440x900.png",
+          "domain": "Work",
+          "theme": "light",
+          "size": "1440x900",
+          "current": [
+            "Work",
+            "Status board 2 2"
+          ],
+          "status": "ok",
+          "warnings": [
+            "still showing loading indicators after settling: div.gs-bar"
+          ],
+          "bytes": 204262,
+          "width": 1440,
+          "height": 900,
+          "at": "2026-12-01T10:09:29.258Z",
+          "settleMs": 4052,
+          "pendingIndicators": [
+            "div.gs-bar"
+          ],
+          "newConsoleEntries": []
+        },
+        {
+          "file": "domains/04-wiki-light-1440x900.png",
+          "domain": "Wiki",
+          "theme": "light",
+          "size": "1440x900",
+          "current": [
+            "Wiki",
+            "Home",
+            "Wiki"
+          ],
+          "status": "ok",
+          "warnings": [
+            "still showing loading indicators after settling: div.gs-bar"
+          ],
+          "bytes": 131217,
+          "width": 1440,
+          "height": 900,
+          "at": "2026-12-01T10:09:33.430Z",
+          "settleMs": 4079,
+          "pendingIndicators": [
+            "div.gs-bar"
+          ],
+          "newConsoleEntries": []
+        },
+        {
+          "file": "domains/05-settings-light-1440x900.png",
+          "domain": "Settings",
+          "theme": "light",
+          "size": "1440x900",
+          "current": [
+            "Settings",
+            "Home",
+            "Wiki",
+            "Overview"
+          ],
+          "status": "ok",
+          "warnings": [],
+          "bytes": 101510,
+          "width": 1440,
+          "height": 900,
+          "at": "2026-12-01T10:09:37.603Z",
+          "settleMs": 108,
+          "pendingIndicators": [],
+          "newConsoleEntries": []
+        },
+        {
+          "file": "domains/06-design-dark-1440x900.png",
+          "domain": "Design",
+          "theme": "dark",
+          "size": "1440x900",
+          "current": [
+            "Design",
+            "Projects",
+            "Projects"
+          ],
+          "status": "ok",
+          "warnings": [
+            "still showing loading indicators after settling: div.gs-bar"
+          ],
+          "bytes": 179080,
+          "width": 1440,
+          "height": 900,
+          "at": "2026-12-01T10:09:37.881Z",
+          "settleMs": 4065,
+          "pendingIndicators": [
+            "div.gs-bar"
+          ],
+          "newConsoleEntries": []
+        },
+        {
+          "file": "domains/07-social-dark-1440x900.png",
+          "domain": "Social",
+          "theme": "dark",
+          "size": "1440x900",
+          "current": [
+            "Social",
+            "Overview"
+          ],
+          "status": "ok",
+          "warnings": [
+            "still showing loading indicators after settling: div.gs-bar"
+          ],
+          "bytes": 227927,
+          "width": 1440,
+          "height": 900,
+          "at": "2026-12-01T10:09:42.029Z",
+          "settleMs": 4083,
+          "pendingIndicators": [
+            "div.gs-bar"
+          ],
+          "newConsoleEntries": []
+        },
+        {
+          "file": "domains/08-work-dark-1440x900.png",
+          "domain": "Work",
+          "theme": "dark",
+          "size": "1440x900",
+          "current": [
+            "Work",
+            "Status board 2 2"
+          ],
+          "status": "ok",
+          "warnings": [
+            "still showing loading indicators after settling: div.gs-bar"
+          ],
+          "bytes": 204030,
+          "width": 1440,
+          "height": 900,
+          "at": "2026-12-01T10:09:46.218Z",
+          "settleMs": 4054,
+          "pendingIndicators": [
+            "div.gs-bar"
+          ],
+          "newConsoleEntries": []
+        },
+        {
+          "file": "domains/09-wiki-dark-1440x900.png",
+          "domain": "Wiki",
+          "theme": "dark",
+          "size": "1440x900",
+          "current": [
+            "Wiki"
+          ],
+          "status": "ok",
+          "warnings": [
+            "still showing loading indicators after settling: div.gs-bar"
+          ],
+          "bytes": 133313,
+          "width": 1440,
+          "height": 900,
+          "at": "2026-12-01T10:09:50.351Z",
+          "settleMs": 4046,
+          "pendingIndicators": [
+            "div.gs-bar"
+          ],
+          "newConsoleEntries": []
+        },
+        {
+          "file": "domains/10-settings-dark-1440x900.png",
+          "domain": "Settings",
+          "theme": "dark",
+          "size": "1440x900",
+          "current": [
+            "Settings",
+            "Home",
+            "Wiki",
+            "Overview"
+          ],
+          "status": "ok",
+          "warnings": [],
+          "bytes": 100003,
+          "width": 1440,
+          "height": 900,
+          "at": "2026-12-01T10:09:54.488Z",
+          "settleMs": 109,
+          "pendingIndicators": [],
+          "newConsoleEntries": []
+        },
+        {
+          "file": "domains/11-design-light-760x560.png",
+          "domain": "Design",
+          "theme": "light",
+          "size": "760x560",
+          "current": [
+            "Design",
+            "Projects",
+            "Projects"
+          ],
+          "status": "ok",
+          "warnings": [],
+          "bytes": 98466,
+          "width": 760,
+          "height": 560,
+          "at": "2026-12-01T10:09:54.770Z",
+          "settleMs": 126,
+          "pendingIndicators": [],
+          "newConsoleEntries": []
+        },
+        {
+          "file": "domains/12-social-light-760x560.png",
+          "domain": "Social",
+          "theme": "light",
+          "size": "760x560",
+          "current": [
+            "Social",
+            "Overview"
+          ],
+          "status": "ok",
+          "warnings": [],
+          "bytes": 80252,
+          "width": 760,
+          "height": 560,
+          "at": "2026-12-01T10:09:54.962Z",
+          "settleMs": 25,
+          "pendingIndicators": [],
+          "newConsoleEntries": []
+        },
+        {
+          "file": "domains/13-work-light-760x560.png",
+          "domain": "Work",
+          "theme": "light",
+          "size": "760x560",
+          "current": [
+            "Work",
+            "Status board 2 2"
+          ],
+          "status": "ok",
+          "warnings": [],
+          "bytes": 76837,
+          "width": 760,
+          "height": 560,
+          "at": "2026-12-01T10:09:55.058Z",
+          "settleMs": 22,
+          "pendingIndicators": [],
+          "newConsoleEntries": []
+        },
+        {
+          "file": "domains/14-wiki-light-760x560.png",
+          "domain": "Wiki",
+          "theme": "light",
+          "size": "760x560",
+          "current": [
+            "Wiki"
+          ],
+          "status": "ok",
+          "warnings": [],
+          "bytes": 54715,
+          "width": 760,
+          "height": 560,
+          "at": "2026-12-01T10:09:55.155Z",
+          "settleMs": 130,
+          "pendingIndicators": [],
+          "newConsoleEntries": []
+        },
+        {
+          "file": "domains/15-settings-light-760x560.png",
+          "domain": "Settings",
+          "theme": "light",
+          "size": "760x560",
+          "current": [
+            "Settings",
+            "Home",
+            "Wiki",
+            "Overview"
+          ],
+          "status": "ok",
+          "warnings": [],
+          "bytes": 70626,
+          "width": 760,
+          "height": 560,
+          "at": "2026-12-01T10:09:55.360Z",
+          "settleMs": 105,
+          "pendingIndicators": [],
+          "newConsoleEntries": []
+        },
+        {
+          "file": "domains/16-design-dark-760x560.png",
+          "domain": "Design",
+          "theme": "dark",
+          "size": "760x560",
+          "current": [
+            "Design",
+            "Projects",
+            "Projects"
+          ],
+          "status": "ok",
+          "warnings": [],
+          "bytes": 98966,
+          "width": 760,
+          "height": 560,
+          "at": "2026-12-01T10:09:55.648Z",
+          "settleMs": 32,
+          "pendingIndicators": [],
+          "newConsoleEntries": []
+        },
+        {
+          "file": "domains/17-social-dark-760x560.png",
+          "domain": "Social",
+          "theme": "dark",
+          "size": "760x560",
+          "current": [
+            "Social",
+            "Overview"
+          ],
+          "status": "ok",
+          "warnings": [],
+          "bytes": 79246,
+          "width": 760,
+          "height": 560,
+          "at": "2026-12-01T10:09:55.741Z",
+          "settleMs": 25,
+          "pendingIndicators": [],
+          "newConsoleEntries": []
+        },
+        {
+          "file": "domains/18-work-dark-760x560.png",
+          "domain": "Work",
+          "theme": "dark",
+          "size": "760x560",
+          "current": [
+            "Work",
+            "Status board 2 2"
+          ],
+          "status": "ok",
+          "warnings": [],
+          "bytes": 76776,
+          "width": 760,
+          "height": 560,
+          "at": "2026-12-01T10:09:55.835Z",
+          "settleMs": 28,
+          "pendingIndicators": [],
+          "newConsoleEntries": []
+        },
+        {
+          "file": "domains/19-wiki-dark-760x560.png",
+          "domain": "Wiki",
+          "theme": "dark",
+          "size": "760x560",
+          "current": [
+            "Wiki"
+          ],
+          "status": "ok",
+          "warnings": [],
+          "bytes": 54463,
+          "width": 760,
+          "height": 560,
+          "at": "2026-12-01T10:09:55.919Z",
+          "settleMs": 132,
+          "pendingIndicators": [],
+          "newConsoleEntries": []
+        },
+        {
+          "file": "domains/20-settings-dark-760x560.png",
+          "domain": "Settings",
+          "theme": "dark",
+          "size": "760x560",
+          "current": [
+            "Settings",
+            "Home",
+            "Wiki",
+            "Overview"
+          ],
+          "status": "ok",
+          "warnings": [],
+          "bytes": 69558,
+          "width": 760,
+          "height": 560,
+          "at": "2026-12-01T10:09:56.108Z",
+          "settleMs": 109,
+          "pendingIndicators": [],
+          "newConsoleEntries": []
+        }
+      ]
+    },
+    {
+      "kind": "tour",
+      "schema": "hq-dev-preview-capture/v1",
+      "createdAt": "2026-12-01T10:08:15.443Z",
+      "mode": "example",
+      "reducedMotion": true,
+      "sizes": [
+        "1440x900"
+      ],
+      "themes": [
+        "light",
+        "dark"
+      ],
+      "customSteps": true,
+      "durationMs": 16019,
+      "summary": {
+        "shotsOk": 28,
+        "shotsFailed": 0,
+        "stepsFailed": 0,
+        "warnings": 1
+      },
+      "consoleEntries": 0,
+      "command": "TZ=UTC node tools/dev-preview/capture.mjs --steps tour-steps.json --reduced-motion --out <dir>",
+      "stepsFile": "tour-steps.json",
+      "stepCount": 98,
+      "shots": [
+        {
+          "file": "tour/01-tour-appearance-cold-start-system-dark.png",
+          "domain": "Settings",
+          "theme": "dark",
+          "size": "1440x900",
+          "current": [
+            "Settings",
+            "Projects",
+            "Appearance"
+          ],
+          "status": "ok",
+          "warnings": [],
+          "bytes": 113888,
+          "width": 1440,
+          "height": 900,
+          "at": "2026-12-01T10:08:15.480Z",
+          "settleMs": 25,
+          "pendingIndicators": [],
+          "newConsoleEntries": []
+        },
+        {
+          "file": "tour/02-tour-design-projects.png",
+          "domain": "Design",
+          "theme": "light",
+          "size": "1440x900",
+          "current": [
+            "Design",
+            "Projects",
+            "Projects"
+          ],
+          "status": "ok",
+          "warnings": [],
+          "bytes": 102932,
+          "width": 1440,
+          "height": 900,
+          "at": "2026-12-01T10:08:18.257Z",
+          "settleMs": 30,
+          "pendingIndicators": [],
+          "newConsoleEntries": []
+        },
+        {
+          "file": "tour/03-tour-design-resources-references.png",
+          "domain": "Design",
+          "theme": "light",
+          "size": "1440x900",
+          "current": [
+            "Design",
+            "Resources",
+            "References"
+          ],
+          "status": "ok",
+          "warnings": [],
+          "bytes": 105274,
+          "width": 1440,
+          "height": 900,
+          "at": "2026-12-01T10:08:18.391Z",
+          "settleMs": 330,
+          "pendingIndicators": [],
+          "newConsoleEntries": []
+        },
+        {
+          "file": "tour/04-tour-design-resources-components.png",
+          "domain": "Design",
+          "theme": "light",
+          "size": "1440x900",
+          "current": [
+            "Design",
+            "Resources",
+            "Components"
+          ],
+          "status": "ok",
+          "warnings": [],
+          "bytes": 70403,
+          "width": 1440,
+          "height": 900,
+          "at": "2026-12-01T10:08:18.798Z",
+          "settleMs": 423,
+          "pendingIndicators": [],
+          "newConsoleEntries": []
+        },
+        {
+          "file": "tour/05-tour-design-resources-flows.png",
+          "domain": "Design",
+          "theme": "light",
+          "size": "1440x900",
+          "current": [
+            "Design",
+            "Resources",
+            "Flows"
+          ],
+          "status": "ok",
+          "warnings": [],
+          "bytes": 128923,
+          "width": 1440,
+          "height": 900,
+          "at": "2026-12-01T10:08:19.300Z",
+          "settleMs": 339,
+          "pendingIndicators": [],
+          "newConsoleEntries": []
+        },
+        {
+          "file": "tour/06-tour-design-review-canvas.png",
+          "domain": "Design",
+          "theme": "light",
+          "size": "1440x900",
+          "current": [
+            "Design",
+            "Review",
+            "Canvas"
+          ],
+          "status": "ok",
+          "warnings": [],
+          "bytes": 87944,
+          "width": 1440,
+          "height": 900,
+          "at": "2026-12-01T10:08:19.723Z",
+          "settleMs": 430,
+          "pendingIndicators": [],
+          "newConsoleEntries": []
+        },
+        {
+          "file": "tour/07-tour-design-review-compare.png",
+          "domain": "Design",
+          "theme": "light",
+          "size": "1440x900",
+          "current": [
+            "Design",
+            "Review",
+            "Compare"
+          ],
+          "status": "ok",
+          "warnings": [],
+          "bytes": 88867,
+          "width": 1440,
+          "height": 900,
+          "at": "2026-12-01T10:08:20.226Z",
+          "settleMs": 430,
+          "pendingIndicators": [],
+          "newConsoleEntries": []
+        },
+        {
+          "file": "tour/08-tour-design-review-annotations.png",
+          "domain": "Design",
+          "theme": "light",
+          "size": "1440x900",
+          "current": [
+            "Design",
+            "Review",
+            "Annotations"
+          ],
+          "status": "ok",
+          "warnings": [],
+          "bytes": 72700,
+          "width": 1440,
+          "height": 900,
+          "at": "2026-12-01T10:08:20.728Z",
+          "settleMs": 350,
+          "pendingIndicators": [],
+          "newConsoleEntries": []
+        },
+        {
+          "file": "tour/09-tour-design-review-taste.png",
+          "domain": "Design",
+          "theme": "light",
+          "size": "1440x900",
+          "current": [
+            "Design",
+            "Review",
+            "Taste"
+          ],
+          "status": "ok",
+          "warnings": [],
+          "bytes": 67887,
+          "width": 1440,
+          "height": 900,
+          "at": "2026-12-01T10:08:21.148Z",
+          "settleMs": 341,
+          "pendingIndicators": [],
+          "newConsoleEntries": []
+        },
+        {
+          "file": "tour/10-tour-design-requests.png",
+          "domain": "Design",
+          "theme": "light",
+          "size": "1440x900",
+          "current": [
+            "Design",
+            "Requests",
+            "Requests"
+          ],
+          "status": "ok",
+          "warnings": [],
+          "bytes": 126974,
+          "width": 1440,
+          "height": 900,
+          "at": "2026-12-01T10:08:21.560Z",
+          "settleMs": 328,
+          "pendingIndicators": [],
+          "newConsoleEntries": []
+        },
+        {
+          "file": "tour/11-tour-design-requests-imports.png",
+          "domain": "Design",
+          "theme": "light",
+          "size": "1440x900",
+          "current": [
+            "Design",
+            "Requests",
+            "Imports"
+          ],
+          "status": "ok",
+          "warnings": [
+            "still showing loading indicators after settling: text \"Saving to disk is unavailable in this build.\""
+          ],
+          "bytes": 121107,
+          "width": 1440,
+          "height": 900,
+          "at": "2026-12-01T10:08:21.958Z",
+          "settleMs": 4062,
+          "pendingIndicators": [
+            "text \"Saving to disk is unavailable in this build.\""
+          ],
+          "newConsoleEntries": []
+        },
+        {
+          "file": "tour/12-tour-design-runs.png",
+          "domain": "Design",
+          "theme": "light",
+          "size": "1440x900",
+          "current": [
+            "Design",
+            "Runs",
+            "Runs"
+          ],
+          "status": "ok",
+          "warnings": [],
+          "bytes": 94655,
+          "width": 1440,
+          "height": 900,
+          "at": "2026-12-01T10:08:26.091Z",
+          "settleMs": 348,
+          "pendingIndicators": [],
+          "newConsoleEntries": []
+        },
+        {
+          "file": "tour/13-tour-social-calendar-month.png",
+          "domain": "Social",
+          "theme": "light",
+          "size": "1440x900",
+          "current": [
+            "Social",
+            "Calendar"
+          ],
+          "status": "ok",
+          "warnings": [],
+          "bytes": 116530,
+          "width": 1440,
+          "height": 900,
+          "at": "2026-12-01T10:08:27.177Z",
+          "settleMs": 26,
+          "pendingIndicators": [],
+          "newConsoleEntries": []
+        },
+        {
+          "file": "tour/14-tour-social-calendar-week.png",
+          "domain": "Social",
+          "theme": "light",
+          "size": "1440x900",
+          "current": [
+            "Social",
+            "Calendar"
+          ],
+          "status": "ok",
+          "warnings": [],
+          "bytes": 126056,
+          "width": 1440,
+          "height": 900,
+          "at": "2026-12-01T10:08:27.277Z",
+          "settleMs": 28,
+          "pendingIndicators": [],
+          "newConsoleEntries": []
+        },
+        {
+          "file": "tour/15-tour-social-calendar-agenda.png",
+          "domain": "Social",
+          "theme": "light",
+          "size": "1440x900",
+          "current": [
+            "Social",
+            "Calendar"
+          ],
+          "status": "ok",
+          "warnings": [],
+          "bytes": 101649,
+          "width": 1440,
+          "height": 900,
+          "at": "2026-12-01T10:08:27.375Z",
+          "settleMs": 30,
+          "pendingIndicators": [],
+          "newConsoleEntries": []
+        },
+        {
+          "file": "tour/16-tour-work-board.png",
+          "domain": "Work",
+          "theme": "light",
+          "size": "1440x900",
+          "current": [
+            "Work",
+            "Status board 2 2"
+          ],
+          "status": "ok",
+          "warnings": [],
+          "bytes": 155562,
+          "width": 1440,
+          "height": 900,
+          "at": "2026-12-01T10:08:28.130Z",
+          "settleMs": 24,
+          "pendingIndicators": [],
+          "newConsoleEntries": []
+        },
+        {
+          "file": "tour/17-tour-work-calendar-month.png",
+          "domain": "Work",
+          "theme": "light",
+          "size": "1440x900",
+          "current": [
+            "Work",
+            "Calendar 4",
+            "Month"
+          ],
+          "status": "ok",
+          "warnings": [],
+          "bytes": 153061,
+          "width": 1440,
+          "height": 900,
+          "at": "2026-12-01T10:08:28.232Z",
+          "settleMs": 23,
+          "pendingIndicators": [],
+          "newConsoleEntries": []
+        },
+        {
+          "file": "tour/18-tour-work-calendar-week.png",
+          "domain": "Work",
+          "theme": "light",
+          "size": "1440x900",
+          "current": [
+            "Work",
+            "Calendar 4",
+            "Week"
+          ],
+          "status": "ok",
+          "warnings": [],
+          "bytes": 159726,
+          "width": 1440,
+          "height": 900,
+          "at": "2026-12-01T10:08:28.328Z",
+          "settleMs": 26,
+          "pendingIndicators": [],
+          "newConsoleEntries": []
+        },
+        {
+          "file": "tour/19-tour-work-planner-plan-week.png",
+          "domain": "Work",
+          "theme": "light",
+          "size": "1440x900",
+          "current": [
+            "Work",
+            "Plan week"
+          ],
+          "status": "ok",
+          "warnings": [],
+          "bytes": 125832,
+          "width": 1440,
+          "height": 900,
+          "at": "2026-12-01T10:08:28.429Z",
+          "settleMs": 26,
+          "pendingIndicators": [],
+          "newConsoleEntries": []
+        },
+        {
+          "file": "tour/20-tour-work-planner-settings.png",
+          "domain": "Work",
+          "theme": "light",
+          "size": "1440x900",
+          "current": [
+            "Work",
+            "Planner settings"
+          ],
+          "status": "ok",
+          "warnings": [],
+          "bytes": 93740,
+          "width": 1440,
+          "height": 900,
+          "at": "2026-12-01T10:08:28.526Z",
+          "settleMs": 29,
+          "pendingIndicators": [],
+          "newConsoleEntries": []
+        },
+        {
+          "file": "tour/21-tour-command-palette-open.png",
+          "domain": "Work",
+          "theme": "light",
+          "size": "1440x900",
+          "current": [
+            "Work",
+            "Planner settings"
+          ],
+          "status": "ok",
+          "warnings": [],
+          "bytes": 96288,
+          "width": 1440,
+          "height": 900,
+          "at": "2026-12-01T10:08:29.113Z",
+          "settleMs": 24,
+          "pendingIndicators": [],
+          "newConsoleEntries": []
+        },
+        {
+          "file": "tour/22-tour-command-palette-search.png",
+          "domain": "Work",
+          "theme": "light",
+          "size": "1440x900",
+          "current": [
+            "Work",
+            "Planner settings"
+          ],
+          "status": "ok",
+          "warnings": [],
+          "bytes": 100230,
+          "width": 1440,
+          "height": 900,
+          "at": "2026-12-01T10:08:29.608Z",
+          "settleMs": 12,
+          "pendingIndicators": [],
+          "newConsoleEntries": []
+        },
+        {
+          "file": "tour/23-tour-appearance-light.png",
+          "domain": "Settings",
+          "theme": "light",
+          "size": "1440x900",
+          "current": [
+            "Settings",
+            "Planner settings",
+            "Appearance"
+          ],
+          "status": "ok",
+          "warnings": [],
+          "bytes": 123899,
+          "width": 1440,
+          "height": 900,
+          "at": "2026-12-01T10:08:30.746Z",
+          "settleMs": 26,
+          "pendingIndicators": [],
+          "newConsoleEntries": []
+        },
+        {
+          "file": "tour/24-tour-appearance-dark-warm-graphite.png",
+          "domain": "Settings",
+          "theme": "dark",
+          "size": "1440x900",
+          "current": [
+            "Settings",
+            "Planner settings",
+            "Appearance"
+          ],
+          "status": "ok",
+          "warnings": [],
+          "bytes": 116047,
+          "width": 1440,
+          "height": 900,
+          "at": "2026-12-01T10:08:30.937Z",
+          "settleMs": 17,
+          "pendingIndicators": [],
+          "newConsoleEntries": []
+        },
+        {
+          "file": "tour/25-tour-appearance-dark-customize-colors.png",
+          "domain": "Settings",
+          "theme": "dark",
+          "size": "1440x900",
+          "current": [
+            "Settings",
+            "Planner settings",
+            "Appearance"
+          ],
+          "status": "ok",
+          "warnings": [],
+          "bytes": 101994,
+          "width": 1440,
+          "height": 900,
+          "at": "2026-12-01T10:08:31.057Z",
+          "settleMs": 32,
+          "pendingIndicators": [],
+          "newConsoleEntries": []
+        },
+        {
+          "file": "tour/26-tour-appearance-dark-slate.png",
+          "domain": "Settings",
+          "theme": "dark",
+          "size": "1440x900",
+          "current": [
+            "Settings",
+            "Planner settings",
+            "Appearance"
+          ],
+          "status": "ok",
+          "warnings": [],
+          "bytes": 114262,
+          "width": 1440,
+          "height": 900,
+          "at": "2026-12-01T10:08:31.178Z",
+          "settleMs": 28,
+          "pendingIndicators": [],
+          "newConsoleEntries": []
+        },
+        {
+          "file": "tour/27-tour-appearance-dark-harbor.png",
+          "domain": "Settings",
+          "theme": "dark",
+          "size": "1440x900",
+          "current": [
+            "Settings",
+            "Planner settings",
+            "Appearance"
+          ],
+          "status": "ok",
+          "warnings": [],
+          "bytes": 114952,
+          "width": 1440,
+          "height": 900,
+          "at": "2026-12-01T10:08:31.277Z",
+          "settleMs": 28,
+          "pendingIndicators": [],
+          "newConsoleEntries": []
+        },
+        {
+          "file": "tour/28-tour-appearance-dark-sage.png",
+          "domain": "Settings",
+          "theme": "dark",
+          "size": "1440x900",
+          "current": [
+            "Settings",
+            "Planner settings",
+            "Appearance"
+          ],
+          "status": "ok",
+          "warnings": [],
+          "bytes": 115283,
+          "width": 1440,
+          "height": 900,
+          "at": "2026-12-01T10:08:31.375Z",
+          "settleMs": 30,
+          "pendingIndicators": [],
+          "newConsoleEntries": []
+        }
+      ]
+    }
+  ]
+}
