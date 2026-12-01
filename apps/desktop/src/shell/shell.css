@@ -46,17 +46,6 @@
 .shell [aria-expanded="true"] > .shell-chevron { rotate: 180deg; }
 .shell-scope-note { flex: 0 10 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: var(--hq-type-meta); color: var(--hq-text-subtle); }
 
-/* Back after following a reference: a pill that pops in where the user landed. */
-.shell-back {
-  display: inline-flex; align-items: center; gap: var(--hq-space-3xs); flex: 0 1 auto; min-width: 0; max-width: 280px;
-  height: var(--hq-size-control-sm); min-height: 0; padding: 0 var(--hq-space-sm) 0 var(--hq-space-2xs);
-  border: 0; border-radius: var(--hq-radius-pill); background: var(--hq-accent-soft); color: var(--hq-accent-text);
-  font: var(--hq-type-label); cursor: pointer;
-  transition: background var(--hq-duration-fast) var(--hq-ease-standard);
-}
-.shell-back:hover { background: color-mix(in srgb, var(--hq-accent-soft), var(--hq-accent) 14%); }
-.shell-back-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-
 .shell-crumbs { display: flex; align-items: center; gap: var(--hq-space-2xs); flex: 0 1 auto; min-width: 0; overflow: hidden; padding-left: var(--hq-space-xs); font: var(--hq-type-label); color: var(--hq-text-muted); white-space: nowrap; }
 .shell-crumbs > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .shell-crumbs [aria-current] { color: var(--hq-text); }
@@ -72,6 +61,10 @@
   box-shadow: inset 0 0 0 1px var(--hq-border); font: var(--hq-type-label); cursor: pointer;
   transition: background var(--hq-duration-fast) var(--hq-ease-standard), color var(--hq-duration-fast) var(--hq-ease-standard);
 }
+/* The chip says the worst state in a short sentence; below 1000 px it keeps only the shape and how many sources share it. */
+.shell-chip-label { min-width: 0; max-width: 220px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.shell-chip-count { display: none; font: var(--hq-type-label); }
+@media (max-width: 999px) { .shell-chip-label { display: none; } .shell-chip-count { display: inline; } }
 .shell-chip:hover, .shell-chip[aria-expanded="true"] { background: var(--hq-surface-hover); color: var(--hq-text); }
 .shell-popover {
   position: absolute; z-index: var(--hq-z-popover); top: calc(100% + var(--hq-space-xs)); left: 0;
@@ -124,8 +117,17 @@
 .shell-rail-item[aria-current="page"] { color: var(--hq-selected-fg); font-weight: 600; }
 .shell-rail-label { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .shell-rail-settings { margin-top: auto; flex: none; }
-.shell-rail.is-compact .shell-rail-settings { height: 40px; }
-.shell-rail.is-compact .shell-rail-settings .shell-rail-label { display: none; }
+.shell-rail.is-compact .shell-rail-settings, .shell-rail.is-compact .shell-rail-toggle { height: 40px; }
+.shell-rail.is-compact .shell-rail-settings .shell-rail-label, .shell-rail.is-compact .shell-rail-toggle .shell-rail-label { display: none; }
+/* A source that needs a look puts one small shape on its domain's icon, ringed in the canvas so it separates from the pill.
+   The word follows when the rail is wide; it is also in the item's description. Nothing animates: a change swaps at once. */
+.shell-rail-glyph { position: relative; display: inline-flex; flex: none; }
+.shell-rail-pip { position: absolute; top: -3px; right: -5px; padding: 0; border-radius: 50%; box-shadow: 0 0 0 2px var(--hq-canvas); background: var(--hq-canvas); }
+.shell-rail:not(.is-compact) .shell-rail-item[data-rail-status]::after { content: attr(data-rail-status); margin-left: auto; font: var(--hq-type-meta); color: var(--hq-text-muted); }
+.shell-rail:not(.is-compact) .shell-rail-item.is-warning::after { color: var(--hq-warning); }
+.shell-rail:not(.is-compact) .shell-rail-item.is-danger::after { color: var(--hq-danger); }
+/* The fold control sits under Settings, styled as a rail item (same colours, hover and focus ring) but with no selection pill. */
+.shell-rail-toggle { flex: none; }
 /* One selection pill slides between items (Rail measures the selected item). Shared filled selection: never a side stripe. */
 .shell-rail-pill {
   position: absolute; z-index: 0; top: 0; left: 0;
@@ -144,6 +146,10 @@
 /* The splitter sits on the sheet's left edge instead of taking a column. */
 .shell > .hq-splitter { grid-column: 2; grid-row: 2; justify-self: start; z-index: 3; width: 8px; height: 100%; margin-left: -4px; }
 .shell > .hq-splitter::after { left: 3px; }
+/* Focus is one calm bar, not a ring around a full-height hit area plus a bar. The bar is --hq-focus, which is at least
+   3:1 against the canvas on its left and the sheet on its right in both themes (shell-css.test.ts measures it). */
+.shell > .hq-splitter:focus-visible { outline: none; }
+.shell > .hq-splitter:focus-visible::after { left: 2px; width: 4px; background: var(--hq-focus); }
 
 /* ---------- Sheet ---------- */
 .workspace {
@@ -173,16 +179,23 @@
   .shell-appearance-cycle { display: inline-flex; }
   .shell-crumb-section:not([aria-current]), .shell .shell-crumb-separator { display: none; }
   .shell-project-menu > .hq-btn strong { max-width: 150px; }
-  .shell-back { max-width: 180px; }
 }
 @media (max-height: 460px) {
   .shell-rail-item { height: 40px; }
   .shell-rail-label { display: none; }
 }
 @media (forced-colors: active) {
+  .shell > .hq-splitter:focus-visible { outline: 2px solid Highlight; outline-offset: -2px; }
+  .shell > .hq-splitter:focus-visible::after { background: Highlight; }
   .shell-rail-pill { display: none; }
   .shell-rail-item[aria-current="page"], .shell-segmented button[aria-checked="true"] { outline: 2px solid Highlight; outline-offset: -2px; }
   .workspace { border: 1px solid CanvasText; }
+  /* Shadows are removed in forced colours, so a float with only a shadow has no edge. Every float and control that is
+     drawn by shadow or fill alone gets a real border, and the title bar keeps its bottom edge. */
+  .shell-topbar { border-bottom: 1px solid CanvasText; }
+  .shell-popover, .shell-project-menu .hq-menu-list { border: 1px solid CanvasText; }
+  .shell-chip, .shell-search { border: 1px solid ButtonText; box-shadow: none; }
+  .shell-reference-notice { border: 1px solid CanvasText; }
 }
 
 .shell-search { display: inline-flex; align-items: center; gap: var(--hq-space-sm); flex: none;

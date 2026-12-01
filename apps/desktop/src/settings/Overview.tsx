@@ -1,5 +1,10 @@
+import { useEffect, useMemo, useState } from 'react';
 import { Skeleton } from '@hq/ui';
 import type { DataSource } from '../services/data-source-status';
+import {
+  HIDE_WELCOME_EVENT, ONBOARDING_CHANGED_EVENT, SHOW_WELCOME_EVENT, checklistProgress, evaluateChecklist, platformShortcut, readOnboarding, summarizeSources,
+} from '../onboarding';
+import type { StoragePort } from '../state';
 import { useDataSources } from './DataSources';
 import { useSourceCheck } from './use-source-check';
 import { useSettingsActions } from './actions';
@@ -13,8 +18,29 @@ const NEEDS_ATTENTION = new Set<Chip['tone']>(['danger', 'warning', 'unavailable
 
 interface Summary { key: string; icon: IconName; name: string; chip?: Chip; detail?: string; loading?: boolean; category: SettingsCategory; row?: DataSource }
 
+/**
+ * The Getting started tray's state, in Settings: how many steps are done, or that it is hidden, with Show or Hide. It owns no
+ * state: it reads what the tray stored (`hq.onboarding.v1`) and asks the tray, by event, to show or hide, so the two never differ.
+ */
+export function GettingStartedRow({ storage }: { storage: StoragePort }) {
+  const { statuses } = useDataSources();
+  const [stored, setStored] = useState(() => readOnboarding(storage));
+  useEffect(() => {
+    const sync = () => setStored(readOnboarding(storage));
+    window.addEventListener(ONBOARDING_CHANGED_EVENT, sync);
+    return () => window.removeEventListener(ONBOARDING_CHANGED_EVENT, sync);
+  }, [storage]);
+  const progress = useMemo(() => checklistProgress(evaluateChecklist(stored, summarizeSources(statuses), platformShortcut(typeof navigator === 'undefined' ? '' : navigator.platform))), [stored, statuses]);
+  const hidden = stored.state === 'hidden';
+  return <Row icon="overview" title="Getting started" statusInline
+    description={hidden ? 'Hidden. Show it to see the steps again; it docks below the page you are on.'
+      : progress.complete ? 'All steps done.' : `${progress.done} of ${progress.total} steps done. The tray docks below the page you are on.`}
+    status={<ChipBadge chip={hidden ? { tone: 'neutral', label: 'Hidden' } : progress.complete ? { tone: 'success', label: 'Done' } : { tone: 'info', label: `${progress.done} of ${progress.total}` }} />}
+    control={<ActionButton size="sm" onClick={() => window.dispatchEvent(new Event(hidden ? SHOW_WELCOME_EVENT : HIDE_WELCOME_EVENT))}>{hidden ? 'Show' : 'Hide'}</ActionButton>} />;
+}
+
 /** One status row per data source, with the control that fixes it one click away. */
-export function Overview({ headingId, project, onManage }: { headingId: string; project: ProjectStatus; onManage: (category: SettingsCategory, row?: DataSource) => void }) {
+export function Overview({ headingId, project, onManage, storage }: { headingId: string; project: ProjectStatus; onManage: (category: SettingsCategory, row?: DataSource) => void; storage?: StoragePort }) {
   const { statuses, busy: checkingAny } = useDataSources();
   const runCheck = useSourceCheck();
   const actions = useSettingsActions();
@@ -49,5 +75,9 @@ export function Overview({ headingId, project, onManage }: { headingId: string; 
         description={row.loading ? <Skeleton width="55%" /> : row.detail}
         control={<ActionButton size="sm" aria-label={`Manage ${row.name}`} onClick={() => onManage(row.category, row.row)}>Manage</ActionButton>} />)}
     </Panel>
+    {storage && <>
+      <h3 className="settings-subheading">App</h3>
+      <Panel role="group" aria-label="App"><GettingStartedRow storage={storage} /></Panel>
+    </>}
   </>;
 }

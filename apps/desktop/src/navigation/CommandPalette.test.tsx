@@ -136,7 +136,9 @@ describe('accessibility', () => {
     expect(labels).toEqual(['Go to', 'Work', 'Settings', 'Appearance', 'Help']);
     const goWork = within(list).getByRole('option', { name: /^Work/u });
     expect(goWork.textContent).toContain('Current');
-    expect(goWork.textContent).toContain('Ctrl');
+    // Updated deliberately (was: Work, the domain in view, also showed Ctrl+3): the current domain is tagged and has no shortcut.
+    expect(goWork.textContent).not.toContain('Ctrl');
+    expect(within(list).getByRole('option', { name: /^Social/u }).textContent).toContain('Ctrl');
     expect(within(list).getByRole('option', { name: /Open Settings.*Ctrl/u })).toBeTruthy();
     expect(within(list).queryByRole('option', { name: /Library/u })).toBeNull();
   });
@@ -261,16 +263,20 @@ describe('keyboard and mouse', () => {
   });
 
   it('shows “No results” for a query nothing answers, and still offers the Wiki search', async () => {
-    render(<TestShell initial={{ domain: 'work' }} providers={[workProvider(cards)]} />);
+    render(<TestShell initial={{ domain: 'work' }} providers={[workProvider(cards)]} searchedDomains={['work']} />);
     ctrlK(); type('zzqx');
-    await screen.findByText('No results for “zzqx”');
+    // Updated deliberately (was a footer line "No results for …"): the empty state names what was searched, in a status region.
+    await screen.findByText('Nothing in HQ matches “zzqx”');
+    expect(screen.getByRole('status').textContent).toContain('Searched places, commands, Settings and Work cards.');
     expect(screen.getAllByRole('option').map(option => option.textContent)).toEqual(['Search Wiki for “zzqx”']);
   });
 
-  it('says “No results” for a single character nothing matches, and Enter then does nothing', () => {
-    render(<TestShell initial={{ domain: 'work' }} />);
+  it('says “Nothing in HQ matches” for a single character nothing matches, and Enter then does nothing', () => {
+    render(<TestShell initial={{ domain: 'work' }} searchedDomains={['work', 'wiki']} />);
     ctrlK(); type('ø');
-    expect(screen.getByText('No results for “ø”')).toBeTruthy();
+    expect(screen.getByText('Nothing in HQ matches “ø”')).toBeTruthy();
+    // Records are not searched for one character; the text says so rather than implying they were.
+    expect(screen.getByRole('status').textContent).toContain('Type two or more characters to search Work cards and Wiki pages too.');
     expect(screen.queryAllByRole('option')).toHaveLength(0);
     keys('Enter');
     expect(dialog()).not.toBeNull();
@@ -426,7 +432,7 @@ describe('search across HQ', () => {
     const failing = workProvider([], find);
     render(<TestShell initial={{ domain: 'social' }} providers={[failing]} />);
     ctrlK(); type('zzqx');
-    await screen.findByText('No results for “zzqx”');
+    await screen.findByText('Nothing in HQ matches “zzqx”');
     expect(find).toHaveBeenCalledExactlyOnceWith('zzqx', { projectId: 'hq-local', limit: 20 });
     expect(screen.getAllByRole('option').map(option => option.textContent)).toEqual(['Search Wiki for “zzqx”']);
   });

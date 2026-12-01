@@ -24,11 +24,11 @@ describe('ReturnPill', () => {
     expect(pill.textContent).toContain('⌘');
   });
 
-  it('takes no layout space: the pill sits in a zero-height anchor and is not a full-width bar', () => {
+  it('is an in-flow control, never a floating overlay: it renders the button itself, with no anchor that lifts it over the page', () => {
     const { container } = render(<ReturnPill label="Social" onBack={vi.fn()} mac={false} />);
-    const anchor = container.querySelector('.hq-return-anchor')!;
-    expect(anchor.querySelector('button.hq-return-pill')).not.toBeNull();
-    expect(anchor.parentElement).toBe(container);
+    const pill = container.querySelector('button.hq-return-pill')!;
+    expect(pill.parentElement).toBe(container);
+    expect(container.querySelector('.hq-return-anchor, .hq-return-row')).toBeNull();
   });
 
   it('goes back on click', () => {

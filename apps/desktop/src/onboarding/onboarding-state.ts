@@ -1,6 +1,6 @@
 import { isDomainId, type DomainId } from '@hq/contracts';
 import { serviceStatus, wikiStatus, CHECKING, type DataSource, type SourceStatus } from '../services/data-source-status';
-import { describeObservation } from '../services/observed-status';
+import { describeObservation, LAST_REACHABLE } from '../services/observed-status';
 import { persist, type StoragePort } from '../state';
 
 /** Versioned so a later redesign can ignore, or migrate, what this version wrote. */
@@ -89,6 +89,8 @@ export interface SourceSummary {
   readonly tone: 'neutral' | 'good' | 'warning';
   /** Whether the user has set this source up. `undefined` while the shell is still checking. */
   readonly configured: boolean | undefined;
+  /** What the last real answer from the service said, when there has been one (an aged answer still says what it said). */
+  readonly answered?: 'reachable' | 'unreachable';
 }
 
 const SAMPLE_TEXT = serviceStatus({ configured: false, policy: 'ok', transport: null }).text;
@@ -111,9 +113,11 @@ export function summarizeSource(source: DataSource, status: SourceStatus): Sourc
     if (text === WIKI_STALE_TEXT) return { kind: 'stale', text, tone: 'warning', configured: true };
   } else {
     if (text === SAMPLE_TEXT) return { kind: 'sample', text: 'Sample data · set up to use your own', tone: 'neutral', configured: false };
-    if (text === REACHABLE_TEXT || text.startsWith(`${REACHABLE_TEXT} · `)) return { kind: 'connected', text, tone: 'good', configured: true };
+    if (text === REACHABLE_TEXT || text.startsWith(`${REACHABLE_TEXT} · `)) return { kind: 'connected', text, tone: 'good', configured: true, answered: 'reachable' };
     if (text === SET_UP_TEXT) return { kind: 'configured', text, tone: 'neutral', configured: true };
-    if (text === UNREACHABLE_TEXT || text.startsWith(`${UNREACHABLE_TEXT} · `)) return { kind: 'unreachable', text, tone: 'warning', configured: true };
+    // An answer that has aged is history: the address is set up, and the service is not currently confirmed.
+    if (text.startsWith(`${LAST_REACHABLE} · `)) return { kind: 'configured', text: SET_UP_TEXT, tone: 'neutral', configured: true, answered: 'reachable' };
+    if (text === UNREACHABLE_TEXT || text.startsWith(`${UNREACHABLE_TEXT} · `)) return { kind: 'unreachable', text, tone: 'warning', configured: true, answered: 'unreachable' };
   }
   // Anything else that the shell marks as a problem ("Address rejected", "Index unavailable") is shown as it says.
   return status.tone === 'bad' ? { kind: 'problem', text, tone: 'warning', configured: false } : CHECKING_SUMMARY;
@@ -137,6 +141,12 @@ export interface ChecklistItem {
   readonly hint: string;
   /** `undefined` while it depends on a source the shell is still checking. */
   readonly done: boolean | undefined;
+  /** Under way but not finished (the Wiki is indexing): drawn with a still open ring, never a tick. */
+  readonly progress?: boolean;
+  /** One sentence on what the step is for, shown while it is the active step. */
+  readonly blurb: string;
+  /** The label of the one main button the active step shows. */
+  readonly action: string;
 }
 
 /** What each checklist button does. The component turns it into a navigation or a window event. */
@@ -148,6 +158,10 @@ export type ChecklistAction =
 export const OPEN_SETTINGS_EVENT = 'hq-open-settings';
 export const OPEN_COMMAND_PALETTE_EVENT = 'hq-open-command-palette';
 export const SHOW_WELCOME_EVENT = 'hq-show-welcome';
+/** Settings › Overview asks the tray to hide, the same way its own Hide button does (with Undo). */
+export const HIDE_WELCOME_EVENT = 'hq-hide-welcome';
+/** Sent after the tray's state is stored, so Settings can show the same count and state without owning a copy. */
+export const ONBOARDING_CHANGED_EVENT = 'hq-onboarding-changed';
 
 /** The two places the "look around" step visits: Social's overview, then Work's status board. */
 const LOOK_AROUND = { social: 'overview', work: 'board' } as const;
@@ -167,7 +181,7 @@ function connectHint(name: string, summary: SourceSummary): string {
     case 'sample': return `${name} shows sample data until you do`;
     case 'configured': return 'Set up · not checked yet';
     case 'connected': return summary.text;
-    case 'unreachable': return 'Unreachable · check the address in Data sources';
+    case 'unreachable': return 'Set up · unreachable';
     case 'problem': return `${summary.text} · check Data sources`;
     default: return 'Checking…';
   }
@@ -175,20 +189,40 @@ function connectHint(name: string, summary: SourceSummary): string {
 
 export function platformShortcut(platform: string): string { return /mac|iphone|ipad/i.test(platform) ? '⌘K' : 'Ctrl K'; }
 
+/**
+ * A step is done only when its outcome holds. A source is connected when its address is saved and its last answer was
+ * reachable; a saved address nothing has answered, or one that did not answer, is not. The Wiki step is done when a
+ * repository is Ready, and shows "In progress" while it indexes. "Look around" and "palette" are done by doing them.
+ */
 export function evaluateChecklist(state: OnboardingState, sources: SourceSummaries, shortcut: string): readonly ChecklistItem[] {
   const sample = sources.social.kind === 'sample' && sources.work.kind === 'sample';
   const wikiHint = sources.wiki.kind === 'unset' ? 'Point HQ at a local repository'
     : sources.wiki.kind === 'problem' ? `${sources.wiki.text} · check Data sources`
+    : sources.wiki.kind === 'indexing' ? 'In progress · Indexing'
     : sources.wiki.kind === 'checking' ? 'Checking…' : sources.wiki.text;
+  const connected = (summary: SourceSummary): boolean | undefined => summary.configured === undefined ? undefined : summary.configured && summary.answered === 'reachable';
   return [
     { id: 'look-around', label: sample ? 'Take a look around with sample data' : 'Take a look around Social and Work',
       hint: sample ? 'Fictional examples, kept only for this session' : 'Open each to see how it works',
+      blurb: 'Social and Work open with examples, so you can see how they work before connecting anything.',
+      action: state.visited.social ? 'Open Work' : 'Open Social',
       done: !!state.visited.social && !!state.visited.work },
-    { id: 'connect-work', label: 'Connect Work (Planner)', hint: connectHint('Work', sources.work), done: sources.work.configured },
-    { id: 'connect-social', label: 'Connect Social', hint: connectHint('Social', sources.social), done: sources.social.configured },
-    { id: 'add-wiki', label: 'Add a Wiki repository', hint: wikiHint, done: sources.wiki.configured },
-    { id: 'command-palette', label: `Jump anywhere with ${shortcut}`, hint: 'Search and go to anything', done: !!state.used.palette },
+    { id: 'connect-work', label: 'Connect Work (Planner)', hint: connectHint('Work', sources.work),
+      blurb: 'Add the Planner address so Work shows your own tasks and plans.', action: 'Connect Work…', done: connected(sources.work) },
+    { id: 'connect-social', label: 'Connect Social', hint: connectHint('Social', sources.social),
+      blurb: 'Add the Social service address so drafts and the calendar are yours.', action: 'Connect Social…', done: connected(sources.social) },
+    { id: 'add-wiki', label: 'Add a Wiki repository', hint: wikiHint,
+      blurb: 'Point HQ at a local repository so Wiki can search and read it.', action: 'Add a repository…',
+      done: sources.wiki.configured === undefined ? undefined : sources.wiki.kind === 'ready',
+      ...(sources.wiki.kind === 'indexing' ? { progress: true } : {}) },
+    { id: 'command-palette', label: `Jump anywhere with ${shortcut}`, hint: 'Search and go to anything',
+      blurb: 'Search every domain, run commands and change appearance from one place.', action: `Try ${shortcut}`, done: !!state.used.palette },
   ];
+}
+
+/** The first step that is not done: the one the tray expands. `undefined` when all are done. */
+export function activeStep(items: readonly ChecklistItem[], known: Readonly<Partial<Record<ChecklistId, boolean>>> = {}): ChecklistId | undefined {
+  return items.find(item => !(item.done ?? known[item.id] ?? false))?.id;
 }
 
 export interface Progress { readonly done: number; readonly total: number; readonly complete: boolean }

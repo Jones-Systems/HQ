@@ -2,6 +2,7 @@ import type { ReactNode } from 'react';
 import { StatusIndicator } from '@hq/ui';
 import type { Appearance, DomainId, ProjectContext } from '@hq/contracts';
 import { DOMAIN_LABELS } from '../domain-metadata';
+import { ReturnPill, describeSection } from '../navigation';
 import type { DataSource } from '../services/data-source-status';
 import { AppearanceControl } from './AppearanceControl';
 import { ProjectSwitcher } from './ProjectSwitcher';
@@ -9,11 +10,15 @@ import { SourcesStatus } from './SourcesStatus';
 import { ShellIcon } from './icons';
 import type { RecentProject } from './recent-projects';
 
-/** "status-board/42" → "Status board"; the home destination has no crumb. */
-export function destinationLabel(destination: string): string | null {
-  const words = (destination.split(/[/?#]/u)[0] ?? '').replace(/[-_.]+/gu, ' ').trim();
-  if (!words || words === 'home') return null;
-  return words[0]!.toUpperCase() + words.slice(1);
+/**
+ * The location crumb's leaf: the name the owning module gives the section (`Status board`, `Library`), never the route
+ * text it navigates by. The home destination has no crumb. A destination Social or Work does not recognise has none either,
+ * and Wiki reads it as home; Design names its default section instead.
+ */
+export function destinationLabel(domain: DomainId, destination: string): string | null {
+  const route = (destination.split(/[?#]/u)[0] ?? '').trim();
+  if (!route || route === 'home') return null;
+  return describeSection(domain, route);
 }
 
 export interface TopBarProps {
@@ -23,8 +28,12 @@ export interface TopBarProps {
   readonly domain: DomainId;
   readonly destination: string;
   readonly settingsOpen: boolean;
-  /** Where Back returns to after following a reference; null hides the pill. */
+  /** Where Back returns to after following a reference; null hides it. Back lives here, in the title bar, never over a module. */
   readonly returnLabel: string | null;
+  /** The open Settings category, for the crumb "Settings › Category". */
+  readonly settingsCategory?: string | null;
+  /** Leaves Settings. The pill slot carries it while Settings is open: one back, in one place. */
+  readonly onCloseSettings?: () => void;
   readonly appearance: Appearance;
   readonly storageAvailable: boolean;
   /** Slot for the command palette trigger. */
@@ -39,17 +48,14 @@ export interface TopBarProps {
 export function TopBar(props: TopBarProps) {
   const { domain, settingsOpen, returnLabel } = props;
   const section = settingsOpen ? 'Settings' : DOMAIN_LABELS[domain];
-  const leaf = settingsOpen ? null : destinationLabel(props.destination);
+  const leaf = settingsOpen ? props.settingsCategory ?? null : destinationLabel(domain, props.destination);
   return (
     <header className="shell-topbar" aria-label="HQ workspace">
       <span className="shell-brand"><span className="shell-mark">HQ</span></span>
       <ProjectSwitcher current={props.project} recent={props.recentProjects} fallback={props.fallbackProject} domain={domain}
         onSelect={props.onSelectProject} onBrowse={props.onBrowseProjects} />
-      {returnLabel && (
-        <button type="button" className="shell-back hq-enter-scale" title={`Back to ${returnLabel}`} onClick={props.onBack}>
-          <ShellIcon name="back" /><span className="shell-back-label">Back to {returnLabel}</span>
-        </button>
-      )}
+      {/* While Settings is open the slot is Settings' own Back, to the domain under it; otherwise the reference trail's. */}
+      <ReturnPill label={settingsOpen ? DOMAIN_LABELS[domain] : returnLabel} onBack={settingsOpen && props.onCloseSettings ? props.onCloseSettings : props.onBack} />
       <span className="shell-crumbs">
         <span className="shell-crumb-section" aria-current={leaf ? undefined : 'location'}>{section}</span>
         {leaf && <><ShellIcon name="separator" className="shell-crumb-separator" /><span className="shell-crumb-leaf" aria-current="location">{leaf}</span></>}

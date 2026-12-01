@@ -1,8 +1,9 @@
 # Getting started panel
 
-Product entry: first launch of HQ, any domain. A non-modal card at the bottom-left of the workspace welcomes the user,
-names the four domains with their live data-source status, and offers a five-step checklist. It folds into a pill, can
-be hidden with Undo, and reopens from the command palette.
+Product entry: first launch of HQ, any domain. A non-modal tray docked at the bottom of the workspace column welcomes the
+user and offers a five-step checklist whose steps carry their live data-source status. Progress reads as steps ("N of 5"
+and five still segments), never as a ring or spinner. It folds into a slim bar, can be hidden with Undo, and reopens from
+the command palette.
 
 | Item | Detail |
 | --- | --- |
@@ -11,8 +12,8 @@ be hidden with Undo, and reopens from the command palette.
 | Reads | `useDataSources()` (Social, Work and Wiki status) and the shell's `StoragePort`; stores `hq.onboarding.v1` |
 | Events in | `hq-show-welcome` reopens; `hq-open-command-palette` (and Ctrl/⌘K) marks the palette step used |
 | Events out | `hq-open-settings` with `detail.source` of `work`, `social` or `wiki`; `hq-open-command-palette` |
-| Placement | Zero-height row; `--gs-inset-inline`, `--gs-inset-block` and `--gs-max` move or size the card; `className` reaches the row |
-| Narrow | Below 900 px of workspace width it rests as the pill; opening it there is session-only and the stored state is kept |
+| Placement | A row of the workspace column below the module: in the layout, never over content, so the module shrinks by its height and a hidden tray takes no room beyond the 1 px line at the top of its row; `className` reaches the row |
+| Narrow | Below 900 px of workspace width it rests folded; opening it there is session-only and the stored state is kept |
 
 Checks: `npx vitest run apps/desktop/src/onboarding` covers state parsing and checklist derivation (unit) and the panel
 (render, persistence, Hide with Undo, reopen, Escape, narrow, completion, unreachable source). Real-app captures for the

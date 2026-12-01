@@ -2,10 +2,10 @@ import type { StatusTone } from '@hq/ui';
 import type { WikiAdminNamespace, WikiSourceState } from '@hq/contracts/wiki-admin';
 import type { SourceStatus as CatalogSourceStatus } from '@hq/contracts/catalog';
 import type { JonesStatus } from '@hq/contracts/jones-code';
-import type { DataSource, SourceStatus } from '../services/data-source-status';
-import type { SourceWording } from '../services/observed-status';
+import { LEVEL_TONE, type DataSource, type SourceStatus } from '../services/data-source-status';
+import { LAST_REACHABLE, type SourceWording } from '../services/observed-status';
 
-type SettingsStatus = SourceStatus & Partial<Pick<SourceWording, 'label' | 'detail' | 'indicator'>>;
+type SettingsStatus = SourceStatus & Partial<Pick<SourceWording, 'label' | 'detail' | 'indicator' | 'level'>>;
 
 /** Plain words for a status: a shape comes from the tone, the word is always shown, raw enums never are. */
 export interface Chip { readonly tone: StatusTone; readonly label: string; readonly detail?: string; readonly busy?: boolean }
@@ -15,8 +15,13 @@ export const WIKI_NAMESPACES = ['bl', 'appdev'] as const satisfies readonly Wiki
 
 /** Maps the observed status text the shell store reports to a chip. Unknown text falls back to its own words. */
 export function chipFor(status: SettingsStatus): Chip {
-  if (status.label === 'Reachable' || status.label === 'Unreachable') {
-    return { tone: status.indicator ?? (status.label === 'Reachable' ? 'success' : 'danger'), label: status.label, ...(status.detail ? { detail: status.detail } : {}) };
+  const chip = chipWords(status);
+  // A described source wears the one shape its level has everywhere else (chip, popover, status line, rail pip).
+  return status.level ? { ...chip, tone: LEVEL_TONE[status.level] } : chip;
+}
+function chipWords(status: SettingsStatus): Chip {
+  if (status.label === 'Reachable' || status.label === 'Unreachable' || status.label === LAST_REACHABLE) {
+    return { tone: status.indicator ?? (status.label === 'Reachable' ? 'success' : status.label === LAST_REACHABLE ? 'unknown' : 'danger'), label: status.label, ...(status.detail ? { detail: status.detail } : {}) };
   }
   switch (status.text) {
     case 'Checking…': return { tone: 'neutral', label: 'Checking…', busy: true };
@@ -42,6 +47,7 @@ export const SERVICE_BLURB: Record<'social' | 'work', string> = {
 
 /** One line for the Overview row: what the status means for this source and what to do about it. */
 export function detailFor(source: DataSource, status: SettingsStatus): string {
+  if (status.label === LAST_REACHABLE) return `Answered at the last check, but nothing since confirms it now. Check the connection to find out.`;
   if (status.label === 'Reachable' || status.label === 'Unreachable') return status.text;
   switch (status.text) {
     case 'Checking…': return 'Checking now.';

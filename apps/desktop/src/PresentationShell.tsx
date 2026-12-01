@@ -1,12 +1,14 @@
-import { useEffect, useLayoutEffect, useRef, useState, type ComponentType, type MouseEvent } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentType, type MouseEvent } from 'react';
 import { WORKSPACE_DOMAINS, WORKSPACE_SCOPE, createReferencePort, type ReferenceNotice } from './references';
 import type { ReferenceProvider, ReturnContext } from '@hq/contracts/references';
 import type { ShellState } from './state';
-import { ErrorBoundary, InlineNotice, PAGE_TRANSITION_CLASS, Splitter, ToastViewport, navigateWithTransition, toast } from '@hq/ui';
+import { CommandRegistryProvider, ErrorBoundary, InlineNotice, PAGE_TRANSITION_CLASS, PALETTE_PRESETS, Splitter, ToastViewport, navigateWithTransition, toast, useRegisteredCommands, type PaletteId } from '@hq/ui';
 import { deactivateDesktopPreview, overlayDesktopPreview, selectDesktopProject, subscribeDesktopProject } from './interactive-runtime';
 import { ServiceSettings } from './ServiceSettings';
 import { usePalette } from './appearance/usePalette';
-import { DataSourcesProvider } from './settings/DataSources';
+import { DataSourcesProvider, WIKI_VISIT_EVENT, useDataSources } from './settings/DataSources';
+import { DOMAIN_SOURCE, attentionOf, searchCoverageGaps, type Attention } from './services/attention';
+import { registerStatusInView } from './services/observed-status';
 import type { DataSource } from './services/data-source-status';
 import { parseProjectContext, type Appearance, type DesktopPort, type DomainId, type ModulePort } from '@hq/contracts';
 import { DOMAIN_LABELS, type ModulePresentation } from './domain-metadata';
@@ -15,8 +17,9 @@ import { APPEARANCE_LABELS } from './shell/AppearanceControl';
 import { Rail } from './shell/Rail';
 import { TopBar } from './shell/TopBar';
 import { useMediaQuery } from './shell/media';
+import { useToastScope } from './shell/toast-scope';
 import { RECENT_PROJECTS_KEY, readRecentProjects, rememberProject, type RecentProject } from './shell/recent-projects';
-import { CommandPalette, ReturnPill, useShellShortcuts, useDocumentTitle, OPEN_PALETTE_EVENT, PALETTE_CHORD, chordText, currentPlatformIsMac } from './navigation';
+import { CommandPalette, type SettingsTarget, isSectionSwitch, useShellShortcuts, useDocumentTitle, OPEN_PALETTE_EVENT, PALETTE_CHORD, chordText, currentPlatformIsMac } from './navigation';
 import { GettingStarted } from './onboarding';
 import './shell/shell.css';
 
@@ -37,6 +40,15 @@ export interface PresentationShellProps {
 
 function WorkspaceApp({ modules, presentation, referenceProviders }: PresentationShellProps) {
   const [storage] = useState(storagePort);
+  // The rail shows what the Sources chip and the status line show: one derived status per source.
+  const { statuses } = useDataSources();
+  const attention = useMemo(() => {
+    const out: Partial<Record<DomainId, Attention>> = {};
+    for (const [domain, source] of Object.entries(DOMAIN_SOURCE) as [DomainId, DataSource][]) { const note = attentionOf(statuses[source]); if (note) out[domain] = note; }
+    return out;
+  }, [statuses]);
+  // One palette for the whole app: whatever a mounted module registers is listed in it, under the module's own heading.
+  const hostCommands = useRegisteredCommands();
   const [context, setContext] = useState(CONTEXT);
   const contextRef = useRef(context); contextRef.current = context;
   const [projectMountId, setProjectMountId] = useState(CONTEXT.id);
@@ -58,10 +70,11 @@ function WorkspaceApp({ modules, presentation, referenceProviders }: Presentatio
   useLayoutEffect(() => { shellRef.current?.style.setProperty('--shell-rail-w', `${railWidth}px`); }, [railWidth]);
   const workspaceRef = useRef<HTMLDivElement>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
-  const [settingsTarget, setSettingsTarget] = useState<DataSource | 'appearance' | null>(null);
+  const [settingsTarget, setSettingsTarget] = useState<SettingsTarget>(null);
+  const [settingsCategory, setSettingsCategory] = useState<string | null>(null);
   const settingsOpener = useRef<HTMLElement | null>(null);
   const wasSettingsOpen = useRef(false);
-  const openSettings = (target: DataSource | 'appearance' | null, opener?: HTMLElement) => {
+  const openSettings = (target: SettingsTarget, opener?: HTMLElement) => {
     settingsOpener.current = opener ?? (document.activeElement instanceof HTMLElement ? document.activeElement : null);
     navigateWithTransition(() => { setSettingsTarget(target); setSettingsOpen(true); }, 'forward');
   };
@@ -83,10 +96,18 @@ function WorkspaceApp({ modules, presentation, referenceProviders }: Presentatio
   const [appearance, setAppearance] = useState<Appearance>(() => readAppearance(storage));
   const [systemDark, setSystemDark] = useState(() => window.matchMedia('(prefers-color-scheme: dark)').matches);
   const [storageAvailable, setStorageAvailable] = useState(true);
-  const theme = resolveAppearance(appearance, systemDark);
-  const palette = usePalette(storage, theme === 'dark');
+  // A dark palette being tried in the command palette. It is not stored: nothing is written until one is kept, and while HQ is
+  // light the trial shows dark so the colours can be seen. Closing the palette or pressing Escape ends it.
+  const [trial, setTrial] = useState<PaletteId | null>(null);
+  const systemTheme = resolveAppearance(appearance, systemDark);
+  const theme = trial ? 'dark' : systemTheme;
+  const palette = usePalette(storage, theme === 'dark', trial);
   const stateRef = useRef(state);
   stateRef.current = state;
+  const settingsOpenRef = useRef(settingsOpen);
+  settingsOpenRef.current = settingsOpen;
+  // A domain's own status line is on screen whenever that domain is, unless Settings covers it.
+  useEffect(() => registerStatusInView(domain => !settingsOpenRef.current && stateRef.current.domain === domain), []);
   const Module = modules[state.domain];
   const [returnFrame, setReturnFrame] = useState<{ context: ReturnContext; state: ShellState } | null>(null);
   const [referenceNotice, setReferenceNotice] = useState<ReferenceNotice | null>(null);
@@ -117,6 +138,7 @@ function WorkspaceApp({ modules, presentation, referenceProviders }: Presentatio
   };
   useShellShortcuts({ switchDomain: domain => go(domain), openSettings: () => openSettings(null) });
   useDocumentTitle({ domain: state.domain, settingsOpen });
+  useToastScope(state.domain, settingsOpen);
   const changeAppearance = (next: Appearance, cycled: boolean) => {
     // The compact button steps through all three choices; say so when a step leaves the screen as it was.
     if (cycled && resolveAppearance(next, systemDark) === theme) {
@@ -125,8 +147,20 @@ function WorkspaceApp({ modules, presentation, referenceProviders }: Presentatio
     }
     setAppearance(next);
   };
+  const palettePicker = {
+    current: palette.state.preset, dark: systemTheme === 'dark', preview: setTrial,
+    select: (preset: PaletteId) => {
+      palette.select(preset);
+      toast.show({ id: 'hq-palette', tone: 'success', title: `Dark palette: ${PALETTE_PRESETS[preset].name}`,
+        ...(systemTheme === 'dark' ? {} : { description: 'It applies when HQ is dark.' }) });
+    },
+  };
+  const searchedDomains = useMemo(() => [...new Set(referenceProviders.map(provider => provider.domain))], [referenceProviders]);
+  const searchGaps = useMemo(() => searchCoverageGaps(statuses), [statuses]);
   const skipToContent = (event: MouseEvent<HTMLAnchorElement>) => { event.preventDefault(); workspaceRef.current?.focus(); };
   useEffect(() => { if (state.domain !== 'design') void deactivateDesktopPreview(); }, [state.domain]);
+  // The Wiki shows its own index state; reading the shell's copy again as it opens keeps the two from disagreeing.
+  useEffect(() => { if (state.domain === 'wiki') window.dispatchEvent(new Event(WIKI_VISIT_EVENT)); }, [state.domain]);
   const fill = presentation[state.domain] === 'fill';
 
   useEffect(() => {
@@ -149,18 +183,18 @@ function WorkspaceApp({ modules, presentation, referenceProviders }: Presentatio
     <a className="shell-skip" href="#hq-content" onClick={skipToContent}>Skip to content</a>
     <TopBar project={context} recentProjects={recentProjects} fallbackProject={CONTEXT} domain={state.domain}
       destination={state.destinations[state.domain]} settingsOpen={settingsOpen}
-      returnLabel={null} onBack={goBack}
+      returnLabel={returnFrame?.context.label ?? null} onBack={goBack}
+      settingsCategory={settingsCategory} onCloseSettings={closeSettings}
       appearance={appearance} onAppearance={changeAppearance} storageAvailable={storageAvailable && palette.saved}
       onSelectProject={(project: RecentProject) => selectDesktopProject({ id: project.id, label: project.name })}
       search={<button type="button" className="shell-search" aria-label="Search HQ and commands"
         onClick={() => window.dispatchEvent(new CustomEvent(OPEN_PALETTE_EVENT))}>Search HQ <kbd>{chordText(PALETTE_CHORD, currentPlatformIsMac())}</kbd></button>}
       onBrowseProjects={() => go('design', 'projects')} onManageSources={(source, opener) => openSettings(source, opener)} />
     <Rail current={state.domain} settingsOpen={settingsOpen} compact={compact} onNavigate={domain => go(domain)}
-      onOpenSettings={opener => openSettings(null, opener)} />
+      onOpenSettings={opener => openSettings(null, opener)} attention={attention} {...(narrow ? {} : { onToggle: () => setRail(toggleRail) })} />
     {!narrow && <Splitter label="Primary navigation width" value={rail.width} min={RAIL_MIN} max={RAIL_MAX}
       onResize={width => setRail(previous => resizeRail(previous, width))} onToggle={() => setRail(toggleRail)} />}
     <div ref={workspaceRef} id="hq-content" tabIndex={-1} className={fill ? 'workspace is-fill' : 'workspace'} data-hq-overlay={settingsOpen ? 'open' : undefined}>
-      <ReturnPill label={returnFrame?.context.label ?? null} onBack={goBack} hidden={settingsOpen} />
       {referenceNotice && !settingsOpen && <InlineNotice className="shell-reference-notice" variant="bar" tone="info"
         title={referenceNotice.title} label="Read-only reference" dismissLabel="Dismiss reference"
         onDismiss={() => setReferenceNotice(null)}>{referenceNotice.message}</InlineNotice>}
@@ -168,19 +202,27 @@ function WorkspaceApp({ modules, presentation, referenceProviders }: Presentatio
         <ErrorBoundary resetKeys={[projectMountId, state.domain, state.destinations[state.domain]]} title={`${DOMAIN_LABELS[state.domain]} stopped working`}>
         <Module context={(WORKSPACE_DOMAINS as readonly string[]).includes(state.domain) ? WORKSPACE_CONTEXT : context} destination={state.destinations[state.domain]} appearance={theme} desktop={window.hqDesktop ?? BROWSER_PORT}
           references={references} {...(returnFrame ? { returnContext: returnFrame.context } : {})}
-          navigate={destination => { references.cancelOpen(); setState(previous => navigate(previous, state.domain, destination)); }} />
+          navigate={destination => {
+            references.cancelOpen();
+            const apply = () => setState(previous => navigate(previous, state.domain, destination));
+            // A move to another main section of this domain plays the page transition, like a domain switch does.
+            if (isSectionSwitch(state.domain, state.destinations[state.domain], destination)) navigateWithTransition(apply); else apply();
+          }} />
         </ErrorBoundary>
       </main>
-      <GettingStarted storage={storage} domain={state.domain} settingsOpen={settingsOpen} onNavigate={go} />
-      {settingsOpen && <ServiceSettings config={window.hqServices?.config} onClose={closeSettings}
-        returnLabel={DOMAIN_LABELS[state.domain]} target={settingsTarget} appearance={appearance} onAppearanceChange={setAppearance} palette={palette} dark={theme === 'dark'} />}
+      <GettingStarted storage={storage} domain={state.domain} settingsOpen={settingsOpen} onNavigate={go} fill={fill} />
+      {settingsOpen && <ServiceSettings config={window.hqServices?.config} onClose={closeSettings} onCategory={setSettingsCategory} storage={storage}
+        target={settingsTarget} appearance={appearance} onAppearanceChange={setAppearance} palette={palette} dark={theme === 'dark'} />}
     </div>
     <CommandPalette domain={state.domain} destinations={state.destinations} settingsOpen={settingsOpen}
-      projectId={context.id} appearance={appearance} references={references}
+      projectId={context.id} appearance={appearance} references={references} storage={storage} hostCommands={hostCommands}
       returnFrame={returnFrame ? { label: returnFrame.context.label, onBack: goBack } : null}
-      onNavigate={go} onOpenSettings={openSettings} onAppearance={next => changeAppearance(next, false)} />
+      onNavigate={go} onOpenSettings={openSettings} onAppearance={next => changeAppearance(next, false)}
+      palettePicker={palettePicker} searchedDomains={searchedDomains} searchGaps={searchGaps} />
     <ToastViewport />
   </div>;
 }
 
-export function PresentationShell(props: PresentationShellProps) { return <DataSourcesProvider><WorkspaceApp {...props} /></DataSourcesProvider>; }
+export function PresentationShell(props: PresentationShellProps) {
+  return <DataSourcesProvider><CommandRegistryProvider><WorkspaceApp {...props} /></CommandRegistryProvider></DataSourcesProvider>;
+}

@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { CHECKING, UNAVAILABLE, serviceStatus, wikiStatus, type DataSource, type SourceStatus } from '../services/data-source-status';
-import { describe as describeStatus } from '../services/observed-status';
+import { OBSERVATION_STALE_MS, describe as describeStatus } from '../services/observed-status';
 import type { StoragePort } from '../state';
 import {
-  DEFAULT_ONBOARDING, ONBOARDING_KEY, checklistAction, checklistProgress, evaluateChecklist, isFirstRun, markCelebrated, markUsed, markVisited,
+  DEFAULT_ONBOARDING, ONBOARDING_KEY, activeStep, checklistAction, checklistProgress, evaluateChecklist, isFirstRun, markCelebrated, markUsed, markVisited,
   parseOnboarding, platformShortcut, readOnboarding, serializeOnboarding, setPanelState, summarizeSource, summarizeSources, writeOnboarding,
   type OnboardingState, type SourceSummaries,
 } from './onboarding-state';
@@ -16,7 +16,7 @@ const refusing: StoragePort = { getItem: () => { throw new Error('denied'); }, s
 
 const SAMPLE = serviceStatus({ configured: false, policy: 'ok', transport: null });
 const SET_UP = serviceStatus({ configured: true, policy: 'ok', transport: 'https' });
-const observedService = (reachable: boolean) => describeStatus('work', { config: SET_UP, observed: { state: reachable ? 'reachable' : 'unreachable', at: 0 } });
+const observedService = (reachable: boolean) => describeStatus('work', { config: SET_UP, observed: { state: reachable ? 'reachable' : 'unreachable', at: 0 }, now: 0 });
 const statuses = (social: SourceStatus, work: SourceStatus, wiki: SourceStatus): Record<DataSource, SourceStatus> => ({ social, work, wiki });
 const fresh = summarizeSources(statuses(SAMPLE, SAMPLE, wikiStatus(['not-configured'])));
 
@@ -83,8 +83,12 @@ describe('source summaries', () => {
   it('describes Social and Work in the panel words', () => {
     expect(summarizeSource('work', SAMPLE)).toEqual({ kind: 'sample', text: 'Sample data · set up to use your own', tone: 'neutral', configured: false });
     expect(summarizeSource('work', SET_UP)).toEqual({ kind: 'configured', text: 'Set up · not checked', tone: 'neutral', configured: true });
-    expect(summarizeSource('social', observedService(true))).toEqual({ kind: 'connected', text: observedService(true).text, tone: 'good', configured: true });
-    expect(summarizeSource('social', observedService(false))).toEqual({ kind: 'unreachable', text: observedService(false).text, tone: 'warning', configured: true });
+    expect(summarizeSource('social', observedService(true))).toEqual({ kind: 'connected', text: observedService(true).text, tone: 'good', configured: true, answered: 'reachable' });
+    expect(summarizeSource('social', observedService(false))).toEqual({ kind: 'unreachable', text: observedService(false).text, tone: 'warning', configured: true, answered: 'unreachable' });
+    // An answer that has aged is not shown as connected: the address is set up, the service is not confirmed now.
+    const aged = describeStatus('work', { config: SET_UP, observed: { state: 'reachable', at: 0 }, now: OBSERVATION_STALE_MS });
+    expect(aged.label).toBe('Last reachable');
+    expect(summarizeSource('work', aged)).toEqual({ kind: 'configured', text: 'Set up · not checked', tone: 'neutral', configured: true, answered: 'reachable' });
     expect(summarizeSource('social', CHECKING)).toMatchObject({ kind: 'checking', configured: undefined });
     expect(summarizeSource('work', UNAVAILABLE)).toMatchObject({ kind: 'problem', text: 'Unavailable', configured: false });
     expect(summarizeSource('work', serviceStatus({ configured: true, policy: 'rejected', transport: null }))).toMatchObject({ kind: 'problem', text: 'Address rejected' });
@@ -127,12 +131,14 @@ describe('checklist', () => {
   });
 
   it('derives the connect steps from the shell\'s data-source state', () => {
+    // Updated deliberately (was: a saved address ticks the step): a step is done only when its outcome holds, so a source
+    // is connected when its address is saved AND its last answer was reachable, and the Wiki when a repository is Ready.
     const live = summarizeSources(statuses(observedService(true), SET_UP, wikiStatus(['ready'])));
-    expect(done(evaluateChecklist(DEFAULT_ONBOARDING, live, 'Ctrl K'))).toMatchObject({ 'connect-work': true, 'connect-social': true, 'add-wiki': true, 'look-around': false });
+    expect(done(evaluateChecklist(DEFAULT_ONBOARDING, live, 'Ctrl K'))).toMatchObject({ 'connect-work': false, 'connect-social': true, 'add-wiki': true, 'look-around': false });
     const dead = summarizeSources(statuses(observedService(false), observedService(false), wikiStatus(undefined)));
     const items = evaluateChecklist(DEFAULT_ONBOARDING, dead, 'Ctrl K');
-    expect(done(items)).toMatchObject({ 'connect-work': true, 'connect-social': true, 'add-wiki': false });
-    expect(items.find(item => item.id === 'connect-work')!.hint).toBe('Unreachable · check the address in Data sources');
+    expect(done(items)).toMatchObject({ 'connect-work': false, 'connect-social': false, 'add-wiki': false });
+    expect(items.find(item => item.id === 'connect-work')!.hint).toBe('Set up · unreachable');
     expect(items.find(item => item.id === 'add-wiki')!.hint).toBe('Index unavailable · check Data sources');
   });
 
@@ -173,5 +179,51 @@ describe('checklist', () => {
     expect(platformShortcut('Linux x86_64')).toBe('Ctrl K');
     expect(platformShortcut('Win32')).toBe('Ctrl K');
     expect(platformShortcut('')).toBe('Ctrl K');
+  });
+});
+
+describe('the done rule and the active step', () => {
+  const items = (sources: SourceSummaries, state = DEFAULT_ONBOARDING) => evaluateChecklist(state, sources, 'Ctrl K');
+  const byId = (list: ReturnType<typeof evaluateChecklist>, id: string) => list.find(item => item.id === id)!;
+
+  it('does not tick the Wiki step while it indexes, and says it is in progress; it ticks once a repository is Ready', () => {
+    const indexing = items(summarizeSources(statuses(SET_UP, SET_UP, wikiStatus(['indexing']))));
+    expect(byId(indexing, 'add-wiki')).toMatchObject({ done: false, progress: true, hint: 'In progress · Indexing' });
+    const ready = items(summarizeSources(statuses(SET_UP, SET_UP, wikiStatus(['ready']))));
+    expect(byId(ready, 'add-wiki')).toMatchObject({ done: true });
+    expect(byId(ready, 'add-wiki').progress).toBeUndefined();
+  });
+
+  it('does not tick a connect step for a saved address that nothing has answered, or one that did not answer', () => {
+    const list = items(summarizeSources(statuses(observedService(false), SET_UP, wikiStatus([]))));
+    expect(byId(list, 'connect-work')).toMatchObject({ done: false, hint: 'Set up · not checked yet' });
+    expect(byId(list, 'connect-social')).toMatchObject({ done: false, hint: 'Set up · unreachable' });
+  });
+
+  it('ticks a connect step when the last answer was reachable, even once that answer has aged', () => {
+    const aged = describeStatus('work', { config: SET_UP, observed: { state: 'reachable', at: 0 }, now: OBSERVATION_STALE_MS });
+    expect(byId(items(summarizeSources(statuses(SET_UP, aged, wikiStatus([])))), 'connect-work').done).toBe(true);
+  });
+
+  it('expands the first step that is not done, with its own sentence and one main button', () => {
+    const all = items(summarizeSources(statuses(SAMPLE, SAMPLE, wikiStatus([]))));
+    expect(activeStep(all)).toBe('look-around');
+    expect(byId(all, 'look-around').action).toBe('Open Social');
+    expect(byId(items(summarizeSources(statuses(SAMPLE, SAMPLE, wikiStatus([]))), markVisited(DEFAULT_ONBOARDING, 'social')), 'look-around').action).toBe('Open Work');
+    const visited = markVisited(markVisited(DEFAULT_ONBOARDING, 'social'), 'work');
+    const next = items(summarizeSources(statuses(SAMPLE, SAMPLE, wikiStatus([]))), visited);
+    expect(activeStep(next)).toBe('connect-work');
+    expect(byId(next, 'connect-work')).toMatchObject({ action: 'Connect Work…', blurb: expect.stringContaining('Planner address') });
+    expect(byId(next, 'add-wiki').action).toBe('Add a repository…');
+    expect(byId(next, 'command-palette').action).toBe('Try Ctrl K');
+    // A step still waiting on a check keeps its place: `known` fills in for it, so a recheck never moves the active step.
+    const checking = items(summarizeSources(statuses(CHECKING, CHECKING, { text: 'Index not checked', tone: 'neutral' })), visited);
+    expect(activeStep(checking, { 'connect-work': true })).toBe('connect-social');
+  });
+
+  it('has no active step once everything is done', () => {
+    const all = summarizeSources(statuses(observedService(true), observedService(true), wikiStatus(['ready'])));
+    const state = markUsed(markVisited(markVisited(DEFAULT_ONBOARDING, 'social'), 'work'), 'palette');
+    expect(activeStep(items(all, state))).toBeUndefined();
   });
 });

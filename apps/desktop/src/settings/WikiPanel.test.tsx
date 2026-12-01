@@ -102,17 +102,19 @@ it('starts one reindex per activation, marks the row busy and explains why the o
   expect(reindex.getAttribute('aria-busy')).toBeNull();
 });
 
-it('keeps a refused reindex visible: a persistent toast and an inline notice that say nothing changed', async () => {
+it('keeps a refused reindex visible on its row, once: the notice stays and no toast repeats it', async () => {
   const call = vi.fn(async (route: string) => route === 'reindex' ? { ok: false, kind: 'source-unavailable' } : ok(status('ready')));
   const { store } = mount(call);
   await settle();
   fireEvent.click(screen.getByRole('button', { name: 'Reindex BusinessLessons' }));
   await settle();
-  expect(store.getSnapshot()).toEqual([expect.objectContaining({ tone: 'danger', title: "Couldn't reindex BusinessLessons", description: expect.stringContaining('Nothing was changed') })]);
   const row = document.getElementById('wiki-bl')!;
   expect(within(row).getByText("Couldn't reindex BusinessLessons")).toBeTruthy();
+  expect(within(row).getByText(/Nothing was changed/)).toBeTruthy();
+  expect(store.getSnapshot()).toEqual([]);
   await settle(60_000);
-  expect(store.getSnapshot()).toHaveLength(1);
+  expect(within(row).getByText("Couldn't reindex BusinessLessons")).toBeTruthy();
+  expect(store.getSnapshot()).toEqual([]);
 });
 
 it('shows skeleton rows while the first status loads', async () => {
