@@ -25,6 +25,7 @@ const SECOND = 'durable-version-2';
 const NOW = '2026-01-01T00:00:00Z';
 const props: Omit<DesignSectionProps, 'context'> = {
   appearance: 'light', sectionId: 'taste', state: { read: () => undefined, write: () => true },
+  sub: null, subExplicit: false, navigateSub: () => undefined,
   navigate: () => undefined, proposeProjectSwitch: () => undefined, onCommand: () => () => undefined,
   surface: (kind) => ({ 'data-hqd-surface': kind, style: { colorScheme: 'normal', filter: 'none', mixBlendMode: 'normal',
     opacity: 1, isolation: 'isolate', forcedColorAdjust: 'none', backgroundColor: 'transparent' } }),
