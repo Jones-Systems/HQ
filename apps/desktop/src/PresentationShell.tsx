@@ -165,7 +165,7 @@ function WorkspaceApp({ modules, presentation, referenceProviders }: Presentatio
         onClick={() => window.dispatchEvent(new CustomEvent(OPEN_PALETTE_EVENT))}>Search HQ <kbd>{chordText(PALETTE_CHORD, currentPlatformIsMac())}</kbd></button>}
       onBrowseProjects={() => go('design', 'projects')} onManageSources={(source, opener) => openSettings(source, opener)} />
     <Rail current={state.domain} settingsOpen={settingsOpen} compact={compact} onNavigate={domain => go(domain)}
-      onOpenSettings={opener => openSettings(null, opener)} />
+      onOpenSettings={opener => openSettings(null, opener)} {...(narrow ? {} : { onToggle: () => setRail(toggleRail) })} />
     {!narrow && <Splitter label="Primary navigation width" value={rail.width} min={RAIL_MIN} max={RAIL_MAX}
       onResize={width => setRail(previous => resizeRail(previous, width))} onToggle={() => setRail(toggleRail)} />}
     <div ref={workspaceRef} id="hq-content" tabIndex={-1} className={fill ? 'workspace is-fill' : 'workspace'} data-hq-overlay={settingsOpen ? 'open' : undefined}>

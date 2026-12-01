@@ -477,17 +477,31 @@
     {
      "kind": "attr",
      "value": "data-pill-ready"
+    },
+    {
+     "kind": "class",
+     "value": "shell-rail-toggle"
+    },
+    {
+     "kind": "text",
+     "value": "Collapse navigation"
+    },
+    {
+     "kind": "text",
+     "value": "Expand navigation"
     }
    ],
    "states": [
     "compact (rail width ≤ 95 px): icon over label, accessible names and titles kept; expanded: icon beside label",
     "selected item has `aria-current=\"page\"`; Settings is selected while the Settings page is open",
     "the selection pill slides to the selected item; selected labels are also bolder (not colour alone)",
-    "below 1000 px of window width the rail is forced compact"
+    "below 1000 px of window width the rail is forced compact",
+    "a visible fold control under Settings: \"Collapse navigation\" when the rail is wide, \"Expand navigation\" when compact; it follows the same saved width as the splitter and is absent below 1000 px, where the rail cannot change"
    ],
    "keyboard": [
     "Up/Down/Home/End move between the domain buttons (one tab stop); Enter/Space opens",
-    "Ctrl/⌘+1–4 switch domain; Ctrl/⌘+, opens Settings"
+    "Ctrl/⌘+1–4 switch domain; Ctrl/⌘+, opens Settings",
+    "Tab reaches the fold control after Settings (it is not part of the domain arrow-key group); Enter/Space folds or unfolds"
    ],
    "shared": [],
    "covers": [],
@@ -539,7 +553,8 @@
    "states": [
     "width 64–280 px, default 64 (compact); compact threshold ≤ 95 px; saved width and restore width persist in `hq.rail.v1`",
     "narrow window: no splitter, rail pinned to 64 px regardless of the saved width",
-    "storage failure: width applies for the session only"
+    "storage failure: width applies for the session only",
+    "keyboard focus shows one calm bar (--hq-focus, at least 3:1 against canvas and sheet in both themes) instead of a ring around the whole grip; forced colours keep a Highlight ring"
    ],
    "keyboard": [
     "Splitter: Arrow keys resize, Home/End, Enter toggles, double-click restores (see shared splitter)"

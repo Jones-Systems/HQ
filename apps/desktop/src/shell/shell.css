@@ -113,8 +113,10 @@
 .shell-rail-item[aria-current="page"] { color: var(--hq-selected-fg); font-weight: 600; }
 .shell-rail-label { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .shell-rail-settings { margin-top: auto; flex: none; }
-.shell-rail.is-compact .shell-rail-settings { height: 40px; }
-.shell-rail.is-compact .shell-rail-settings .shell-rail-label { display: none; }
+.shell-rail.is-compact .shell-rail-settings, .shell-rail.is-compact .shell-rail-toggle { height: 40px; }
+.shell-rail.is-compact .shell-rail-settings .shell-rail-label, .shell-rail.is-compact .shell-rail-toggle .shell-rail-label { display: none; }
+/* The fold control sits under Settings, styled as a rail item (same colours, hover and focus ring) but with no selection pill. */
+.shell-rail-toggle { flex: none; }
 /* One selection pill slides between items (Rail measures the selected item). Shared filled selection: never a side stripe. */
 .shell-rail-pill {
   position: absolute; z-index: 0; top: 0; left: 0;
@@ -133,6 +135,10 @@
 /* The splitter sits on the sheet's left edge instead of taking a column. */
 .shell > .hq-splitter { grid-column: 2; grid-row: 2; justify-self: start; z-index: 3; width: 8px; height: 100%; margin-left: -4px; }
 .shell > .hq-splitter::after { left: 3px; }
+/* Focus is one calm bar, not a ring around a full-height hit area plus a bar. The bar is --hq-focus, which is at least
+   3:1 against the canvas on its left and the sheet on its right in both themes (shell-css.test.ts measures it). */
+.shell > .hq-splitter:focus-visible { outline: none; }
+.shell > .hq-splitter:focus-visible::after { left: 2px; width: 4px; background: var(--hq-focus); }
 
 /* ---------- Sheet ---------- */
 .workspace {
@@ -168,6 +174,8 @@
   .shell-rail-label { display: none; }
 }
 @media (forced-colors: active) {
+  .shell > .hq-splitter:focus-visible { outline: 2px solid Highlight; outline-offset: -2px; }
+  .shell > .hq-splitter:focus-visible::after { background: Highlight; }
   .shell-rail-pill { display: none; }
   .shell-rail-item[aria-current="page"], .shell-segmented button[aria-checked="true"] { outline: 2px solid Highlight; outline-offset: -2px; }
   .workspace { border: 1px solid CanvasText; }

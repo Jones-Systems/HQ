@@ -10,6 +10,8 @@ export interface RailProps {
   readonly compact: boolean;
   readonly onNavigate: (domain: DomainId) => void;
   readonly onOpenSettings: (opener: HTMLElement) => void;
+  /** Fold or unfold the rail. Omit it where the rail is fixed (a narrow window keeps it compact), and no control shows. */
+  readonly onToggle?: () => void;
 }
 
 const MOVES: Readonly<Record<string, (index: number, count: number) => number>> = {
@@ -24,7 +26,7 @@ const MOVES: Readonly<Record<string, (index: number, count: number) => number>> 
  * opens one), Settings sits at the foot. One selection pill slides to the selected item; the selected label is
  * also bolder, so selection never depends on colour alone.
  */
-export function Rail({ current, settingsOpen, compact, onNavigate, onOpenSettings }: RailProps) {
+export function Rail({ current, settingsOpen, compact, onNavigate, onOpenSettings, onToggle }: RailProps) {
   const root = useRef<HTMLElement>(null);
   const selected = settingsOpen ? 'settings' : current;
 
@@ -75,6 +77,14 @@ export function Rail({ current, settingsOpen, compact, onNavigate, onOpenSetting
         <ShellIcon name="settings" />
         <span className="shell-rail-label">Settings</span>
       </button>
+      {onToggle && (
+        // The splitter's double-click and Enter do the same, but nothing about them is visible; this is the control you can see.
+        <button type="button" className="shell-rail-item shell-rail-toggle" title={compact ? 'Expand navigation' : 'Collapse navigation'}
+          aria-label={compact ? 'Expand navigation' : 'Collapse navigation'} onClick={onToggle}>
+          <ShellIcon name={compact ? 'expand' : 'collapse'} />
+          <span className="shell-rail-label">Collapse</span>
+        </button>
+      )}
     </aside>
   );
 }

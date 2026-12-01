@@ -120,3 +120,21 @@ it('names the location crumb with the module’s own section name and never show
   // A destination the module does not recognise has no crumb, rather than its slug dressed up as a title.
   for (const domain of ['work', 'social', 'wiki'] as const) expect(destinationLabel(domain, 'some-unknown-slug/42')).toBeNull();
 });
+
+it('shows a visible control that folds and unfolds the rail, with a name that says what it will do', () => {
+  const onToggle = vi.fn();
+  const view = render(<Rail current="design" settingsOpen={false} compact={false} onNavigate={vi.fn()} onOpenSettings={vi.fn()} onToggle={onToggle} />);
+  fireEvent.click(screen.getByRole('button', { name: 'Collapse navigation' }));
+  expect(onToggle).toHaveBeenCalledOnce();
+  view.rerender(<Rail current="design" settingsOpen={false} compact onNavigate={vi.fn()} onOpenSettings={vi.fn()} onToggle={onToggle} />);
+  expect(screen.getByRole('button', { name: 'Expand navigation' })).toBeTruthy();
+  expect(screen.queryByRole('button', { name: 'Collapse navigation' })).toBeNull();
+});
+
+it('offers no fold control where the rail is fixed, and keeps it out of the domain arrow-key group', () => {
+  const view = render(<Rail current="design" settingsOpen={false} compact onNavigate={vi.fn()} onOpenSettings={vi.fn()} />);
+  expect(screen.queryByRole('button', { name: /navigation$/ })).toBeNull();
+  view.rerender(<Rail current="design" settingsOpen={false} compact onNavigate={vi.fn()} onOpenSettings={vi.fn()} onToggle={vi.fn()} />);
+  const nav = screen.getByRole('navigation', { name: 'Domains' });
+  expect(within(nav).queryByRole('button', { name: /navigation$/ })).toBeNull();
+});
