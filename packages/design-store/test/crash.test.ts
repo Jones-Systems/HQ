@@ -8,7 +8,7 @@ import { nodeFs, type StoreFs } from '../src/fs.ts';
 import { documentKey, streamId } from '../src/ids.ts';
 import { canonicalize, digestOfBytes } from '../src/jcs.ts';
 import type { OpenFileStoreOptions } from '../src/open.ts';
-import { bytes, CACHE, namespaces, open, scratch, WORKSPACE } from './helpers.ts';
+import { bytes, CACHE, copyClosedStore, namespaces, open, scratch, WORKSPACE } from './helpers.ts';
 
 const key = (value: string): DocumentKey => documentKey(value);
 const STREAM: StreamId = streamId('decisions');
@@ -28,8 +28,8 @@ interface SweepResult {
   readonly new: number;
 }
 
-async function prepare(t: TestContext, scenario: Scenario, label: string): Promise<string> {
-  const root = join(scratch(t), label);
+async function seedScenario(t: TestContext, scenario: Scenario): Promise<string> {
+  const root = join(scratch(t), 'seed');
   const { store } = await open(root, scenario.options);
   await scenario.setup(store);
   await store.close();
@@ -66,15 +66,16 @@ async function runCrashing(root: string, fs: StoreFs, run: (store: StoragePort) 
  * reopens with the real filesystem, and requires exactly the old or the new observable state.
  */
 async function sweep(t: TestContext, scenario: Scenario, tear: boolean): Promise<SweepResult> {
-  const oldState = canonicalize(await observeWith(await prepare(t, scenario, 'old'), scenario));
-  const newRoot = await prepare(t, scenario, 'new');
+  const seed = await seedScenario(t, scenario);
+  const oldState = canonicalize(await observeWith(copyClosedStore(t, seed, 'old'), scenario));
+  const newRoot = copyClosedStore(t, seed, 'new');
   await runCrashing(newRoot, nodeFs, scenario.act, scenario.options);
   const newState = canonicalize(await observeWith(newRoot, scenario));
   assert.notEqual(oldState, newState);
   let old = 0;
   let fresh = 0;
   for (let crashAt = 0; ; crashAt += 1) {
-    const root = await prepare(t, scenario, `crash-${tear ? 'torn' : 'clean'}-${crashAt}`);
+    const root = copyClosedStore(t, seed, `crash-${tear ? 'torn' : 'clean'}-${crashAt}`);
     const fs = createFaultInjectingFs(nodeFs, { crashAt, tear });
     await runCrashing(root, fs, scenario.act, scenario.options);
     const state = canonicalize(await observeWith(root, scenario));
@@ -183,18 +184,19 @@ describe('kill during commit leaves the old or the new state, never a mix (fault
 
   it('a crash during recovery of a committed transaction still yields old or new', async (t) => {
     const scenario = scenarios['multi-document transaction (put, put, delete, create)'] as Scenario;
-    const oldState = canonicalize(await observeWith(await prepare(t, scenario, 'old'), scenario));
-    const newRoot = await prepare(t, scenario, 'new');
+    const seed = await seedScenario(t, scenario);
+    const oldState = canonicalize(await observeWith(copyClosedStore(t, seed, 'old'), scenario));
+    const newRoot = copyClosedStore(t, seed, 'new');
     await runCrashing(newRoot, nodeFs, scenario.act);
     const newState = canonicalize(await observeWith(newRoot, scenario));
     let doubleCrashes = 0;
     for (let first = 0; ; first += 1) {
-      const probeRoot = await prepare(t, scenario, `probe-${first}`);
+      const probeRoot = copyClosedStore(t, seed, `probe-${first}`);
       const firstFs = createFaultInjectingFs(nodeFs, { crashAt: first });
       await runCrashing(probeRoot, firstFs, scenario.act);
       if (!firstFs.crashed) break;
       for (let second = 0; ; second += 1) {
-        const root = await prepare(t, scenario, `double-${first}-${second}`);
+        const root = copyClosedStore(t, seed, `double-${first}-${second}`);
         await runCrashing(root, createFaultInjectingFs(nodeFs, { crashAt: first }), scenario.act);
         const recoveryFs = createFaultInjectingFs(nodeFs, { crashAt: second });
         await runCrashing(root, recoveryFs, async () => undefined);

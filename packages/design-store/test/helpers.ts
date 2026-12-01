@@ -1,4 +1,4 @@
-import { mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from 'node:fs';
+import { cpSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { TestContext } from 'node:test';
@@ -21,6 +21,13 @@ export function scratch(t: TestContext): string {
     created.delete(dir);
   });
   return dir;
+}
+
+/** Copy a closed fixture into private, writable scratch. Cache eviction uses file mtimes. */
+export function copyClosedStore(t: TestContext, seed: string, label: string): string {
+  const root = join(scratch(t), label);
+  cpSync(seed, root, { recursive: true, preserveTimestamps: true });
+  return root;
 }
 
 /** LABELLED FAKE clock: deterministic, one second per call. */
