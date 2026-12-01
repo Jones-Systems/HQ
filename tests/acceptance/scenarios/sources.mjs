@@ -2,9 +2,8 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { GALLERY_TITLE, sha256 } from '../fixtures/remote-gallery.mjs';
-import { uiDriver } from './ui.mjs';
+import { uiDriver, SOURCE_PANEL as SOURCE_SECTION, SOURCE_ROW } from './ui.mjs';
 
-const SOURCE_SECTION = 'section[aria-label="Project sources"]';
 export async function localFolderScenario(context) {
   context.begin('local-folder-source');
   const ui = uiDriver(context), fixture = context.fixtures.local;
@@ -55,10 +54,14 @@ export async function galleryScenario(context, gallery = context.fixtures.galler
   const ledger = () => gallery.readLedger ? gallery.readLedger() : gallery.ledger;
   async function captureSettings(name) {
     await ui.evaluate(`new Promise(resolve => { document.querySelector(${JSON.stringify(SOURCE_SECTION)}).scrollIntoView({block:'start'}); requestAnimationFrame(() => requestAnimationFrame(() => resolve(true))); })`);
-    await context.until(() => ui.evaluate(`document.querySelector(${JSON.stringify(SOURCE_SECTION)}).getBoundingClientRect().top < 100`), 'Project sources section visible for evidence');
+    // Settings scrolls inside its own pane and stops at the content end: accept a fully visible panel.
+    await context.until(() => ui.evaluate(`(() => { const r = document.querySelector(${JSON.stringify(SOURCE_SECTION)}).getBoundingClientRect(); return r.top >= 0 && (r.top < 100 || r.bottom <= innerHeight); })()`), 'Project sources section visible for evidence');
     await capture(name);
   }
   await ui.sources();
+  if (await ui.evaluate(`[...document.querySelectorAll(${JSON.stringify(SOURCE_SECTION + ' button[aria-controls="gallery-form"]')})].some(b => b.getAttribute('aria-expanded') !== 'true')`)) {
+    await ui.click('Enroll a gallery…', SOURCE_SECTION);
+  }
   await ui.fill('Gallery label', label);
   await ui.fill('Gallery base URL', gallery.origin);
   await ui.click('Enroll gallery', SOURCE_SECTION);
@@ -108,13 +111,13 @@ export async function galleryScenario(context, gallery = context.fixtures.galler
   await ui.click('Refresh sources', 'section[aria-label="Interactive project"]');
   await context.until(() => ui.evaluate(`document.querySelector('select[aria-label="Interactive source project"]')?.textContent.includes(${JSON.stringify(GALLERY_TITLE)})`), 'last good gallery still visible');
   await ui.sources();
-  const selector = `${SOURCE_SECTION} .wiki-manager-source`;
-  assert.equal(await ui.evaluate(`(() => { const r = [...document.querySelectorAll(${JSON.stringify(selector)})].find(r => r.querySelector('strong')?.textContent === ${JSON.stringify(label)}); const b = [...(r?.querySelectorAll('button') ?? [])].find(b => b.textContent.trim() === 'Remove enrollment'); if (!b || b.disabled) return false; b.click(); return true; })()`), true);
+  await ui.click(`Remove enrollment for ${label}`, SOURCE_SECTION);
+  await ui.click('Remove enrollment', `${SOURCE_SECTION} [role="group"][aria-label=${JSON.stringify(`Confirm removal of ${label}`)}]`);
   await context.until(async () => !(await ui.readSources('status')).some(source => source.sourceId === ready.sourceId), 'gallery enrollment removed');
   assert.equal((await ui.readSources('list')).some(item => item.entry.hostId === ready.hostId), false);
   assert.deepEqual(await gallery.diskDigests(), gallery.digests);
   assert.equal(JSON.parse(await readFile(registryPath, 'utf8')).sources.find(source => source.sourceId === ready.sourceId)?.active, false);
-  await context.until(() => ui.evaluate(`![...document.querySelectorAll(${JSON.stringify(selector)} + ' strong')].some(node => node.textContent === ${JSON.stringify(label)})`), 'removed gallery absent from settings');
+  await context.until(() => ui.evaluate(`!(${SOURCE_ROW})(${JSON.stringify(label)})`), 'removed gallery absent from settings');
   await captureSettings('removed');
   if (distinct) await gallery.restore();
   const removedLedger = await ledger();
