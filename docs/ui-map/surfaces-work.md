@@ -82,7 +82,7 @@ Existing detailed note: [work.md](work.md).
 - **Entry points:** Work → Glance (key 1)
 - **Destinations:** `glance`
 - **Source:** [`Glance.tsx`](../../modules/work/views/Glance.tsx), [`glance.css`](../../modules/work/views/glance.css), [`PlanningViews.tsx`](../../modules/work/views/PlanningViews.tsx), [`parts.tsx`](../../modules/work/views/parts.tsx)
-- **Selectors:** text `Now`; text `Worth a look`; text `Recently changed`; text `Inbox`; name `Items by status` (region); name `Worth a look` (region); name `Recently changed` (region); text `Your planning hub is empty`; text `Nothing needs a look.`; text `Nothing marked Active or Now.`; text `No dates coming up.`; text `Inbox is clear.`
+- **Selectors:** text `Now`; text `Worth a look`; text `Recently changed`; text `Inbox`; name `Items by status` (navigation); name `Worth a look` (region); name `Recently changed` (region); text `Your planning hub is empty`; text `Nothing needs a look.`; text `Nothing marked Active or Now.`; text `No dates coming up.`; text `Inbox is clear.`
 - **States:** sections Now, upcoming dates, Inbox, Worth a look, Recently changed and an items-by-status strip; each section has an empty sentence; the whole hub has "Your planning hub is empty"; Now offers Done with Undo
 - **Shared components:** StateView, PageHeader
 - **Evidence:** entry points, states and selectors derived from source (no check run): `unverified`
