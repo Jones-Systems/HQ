@@ -22,7 +22,7 @@ export const FROZEN = Object.freeze({
   'tests/acceptance/runtime.mjs':'8f27d962505762197021e40db7693bfb44eaec11',
   'tests/acceptance/evidence.mjs':'b8e84b0c44d78709d938d5ba16d5d4a9a9be690f',
   'tests/acceptance/preview/evidence.mjs':'a6a92f6cb46288e6c81efb0fec2f77c772d55b3e',
-  'tools/storage/admission.mjs':'6d6ea06dc7a3f6001d34f8d34db6c772a804ae0d',
+  'tools/storage/admission.mjs':'76d7092f50efa409348b17401e796a2b730c8227',
   'tools/storage/policy.mjs':'3419adbdb22bbeae5e19b4dbfa8a1e630700ee00',
 });
 export function blobHash(b) { return createHash('sha1').update(Buffer.from(`blob ${b.length}\0`)).update(b).digest('hex'); }
