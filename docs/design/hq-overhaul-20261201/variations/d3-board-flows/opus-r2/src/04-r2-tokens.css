@@ -1,0 +1,41 @@
+/* opus-r2 · token layer
+   1. D1 foundation names (critique/r1-d1-build-spec.md) that are not in this base yet. Values follow that spec.
+      They are declared here only so the mock can use the real names; the builder gets them from @hq/ui once layer B1 lands.
+   2. Design-module-local roles (--hqd-*), derived from existing roles with color-mix(). The one fixed hue is the measure guide.
+   No new --hq-duration-* or --hq-ease-* values: motion uses only the existing scale. */
+:root, [data-hq-token-scope] {
+  /* D1 §1.2 / §2 / §4 names */
+  --hq-shadow-ink: light-dark(#182336, #040508);
+  --hq-rim: light-dark(rgba(255, 255, 255, 0), rgba(237, 242, 250, 0.07));
+  --hq-float-ring: light-dark(rgba(24, 35, 54, 0.07), rgba(237, 242, 250, 0.18));
+  --hq-border-subtle: light-dark(#E9EDF3, #2C3544);
+  --hq-selected-bg: var(--hq-surface-selected);
+  --hq-selected-fg: var(--hq-text-selected);
+  --hq-selected-hover: light-dark(#CCD9F0, #394761);
+  --hq-tooltip-bg: light-dark(#1D2532, #3C4554);
+  --hq-tooltip-fg: light-dark(#F3F6FA, #EDF2FA);
+  --hq-tooltip-muted: light-dark(#AEB8C8, #D4DCE8);
+  --hq-danger-on-soft: light-dark(#BB2E1D, #FFB4AB);
+  --hq-warning-on-soft: light-dark(#8A5500, #F6D499);
+  --hq-accent-on-soft: light-dark(#285BB5, #CBDFFF);
+  --hq-danger-edge: light-dark(rgba(187, 46, 29, 0.36), rgba(255, 125, 110, 0.36));
+  --hq-size-focus-width: 2px;
+  --hq-size-focus-offset: 2px;
+  --hq-elev-1: 0 1px 1px light-dark(rgb(24 35 54 / 0.05), color-mix(in srgb, var(--hq-shadow-ink) 45%, transparent)), 0 1px 3px light-dark(rgb(24 35 54 / 0.06), color-mix(in srgb, var(--hq-shadow-ink) 30%, transparent)), inset 0 1px 0 var(--hq-rim);
+  --hq-elev-2: 0 0 0 1px var(--hq-float-ring), 0 2px 4px light-dark(rgb(24 35 54 / 0.05), color-mix(in srgb, var(--hq-shadow-ink) 35%, transparent)), 0 10px 24px light-dark(rgb(24 35 54 / 0.10), color-mix(in srgb, var(--hq-shadow-ink) 50%, transparent)), inset 0 1px 0 var(--hq-rim);
+  --hq-elev-3: 0 0 0 1px var(--hq-float-ring), 0 4px 10px light-dark(rgb(24 35 54 / 0.06), color-mix(in srgb, var(--hq-shadow-ink) 40%, transparent)), 0 24px 56px light-dark(rgb(24 35 54 / 0.18), color-mix(in srgb, var(--hq-shadow-ink) 62%, transparent)), inset 0 1px 0 var(--hq-rim);
+  --hq-elev-4: 0 0 0 1px var(--hq-float-ring), 0 6px 12px light-dark(rgb(24 35 54 / 0.08), color-mix(in srgb, var(--hq-shadow-ink) 45%, transparent)), 0 28px 60px light-dark(rgb(24 35 54 / 0.22), color-mix(in srgb, var(--hq-shadow-ink) 70%, transparent)), inset 0 1px 0 var(--hq-rim);
+
+  /* Design-local (--hqd-*) */
+  --hqd-board: var(--hq-surface-sunken);
+  --hqd-dot: color-mix(in srgb, var(--hq-text) 13%, transparent);
+  --hqd-dot-major: color-mix(in srgb, var(--hq-text) 24%, transparent);
+  --hqd-thread: color-mix(in srgb, var(--hq-text) 62%, transparent);
+  --hqd-thread-casing: var(--hqd-board);
+  --hqd-thread-dim: 0.28;
+  --hqd-canvas-guide: light-dark(#D3267F, #FF6FB5);
+  --hqd-canvas-guide-fg: light-dark(#FFFFFF, #2A0716);
+  --hqd-ring: var(--hq-accent-strong);
+  --hqd-hatch: color-mix(in srgb, var(--hq-text) 9%, transparent);
+}
+[data-palette="graphite"][data-theme="dark"] { --hqd-canvas-guide: #FF6FB5; }
