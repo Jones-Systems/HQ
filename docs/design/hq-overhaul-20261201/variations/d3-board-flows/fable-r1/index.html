@@ -1,0 +1,1175 @@
+<!doctype html>
+<html lang="en" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Threadline — HQ Design board and flows (fable-r1, round 1)</title>
+<link rel="stylesheet" href="hq-tokens.css">
+<link rel="stylesheet" href="threadline.css">
+</head>
+<body>
+<!-- Synthetic captures. Fixed colours on purpose: they stand in for captured product pixels and never follow the HQ theme. -->
+<svg class="defs" aria-hidden="true" focusable="false">
+<defs>
+  <polygon id="cap-star" points="3,0 3.735,1.989 5.853,2.073 4.189,3.386 4.763,5.427 3,4.25 1.237,5.427 1.811,3.386 0.147,2.073 2.265,1.989"/>
+  <g id="cap-nav"font-family="Arial, 'Liberation Sans', 'Helvetica Neue', Helvetica, sans-serif">
+    <rect width="288" height="180" fill="#FBF6EC"/>
+    <text x="12" y="14.5" font-size="7" font-weight="700" fill="#2F5D50">Larkspur Tea Co.</text>
+    <text x="128" y="14" font-size="5" fill="#26332E">Teas</text><text x="150" y="14" font-size="5" fill="#26332E">Gifts</text><text x="173" y="14" font-size="5" fill="#26332E">Subscribe</text><text x="208" y="14" font-size="5" fill="#26332E">Journal</text>
+    <circle cx="268" cy="11.5" r="5" fill="none" stroke="#26332E"/><rect y="22" width="288" height="0.6" fill="#DCD0B8"/>
+  </g>
+  <g id="cap-tin">
+    <rect x="12" y="42" width="132" height="126" rx="6" fill="#E9DFCB"/>
+    <rect x="52" y="74" width="52" height="78" rx="7" fill="#2F5D50"/><rect x="49" y="68" width="58" height="11" rx="4" fill="#254A40"/>
+    <rect x="58" y="98" width="40" height="26" rx="2" fill="#FBF6EC"/><rect x="63" y="105" width="30" height="3" rx="1.5" fill="#2F5D50"/><rect x="68" y="112" width="20" height="2.5" rx="1.2" fill="#C8643C"/>
+  </g>
+  <g id="cap-field"><rect width="150" height="14" rx="3" fill="#FFFFFF" stroke="#B9B2A3"/></g>
+  <g id="cap-half"><rect width="72" height="14" rx="3" fill="#FFFFFF" stroke="#B9B2A3"/></g>
+</defs>
+<symbol id="cap-home" viewBox="0 0 288 180"><use href="#cap-nav"/><g font-family="Arial, 'Liberation Sans', 'Helvetica Neue', Helvetica, sans-serif">
+  <rect y="22.6" width="288" height="92" fill="#2F5D50"/><circle cx="228" cy="68" r="36" fill="#3E7566"/><circle cx="228" cy="68" r="23" fill="#D9A441"/><circle cx="228" cy="68" r="11" fill="#C8643C"/>
+  <text x="20" y="56" font-size="15" font-weight="700" fill="#FBF6EC">Autumn blends</text><text x="20" y="72" font-size="15" font-weight="700" fill="#FBF6EC">are here</text>
+  <text x="20" y="84" font-size="5.5" fill="#CFE0D8">Small-batch teas, packed the week you order.</text>
+  <rect x="20" y="92" width="56" height="14" rx="7" fill="#C8643C"/><text x="48" y="101" font-size="5.5" font-weight="700" fill="#FFFFFF" text-anchor="middle">Shop teas</text>
+  <rect x="12" y="124" width="82" height="44" rx="4" fill="#E9DFCB"/><rect x="103" y="124" width="82" height="44" rx="4" fill="#DDE6D5"/><rect x="194" y="124" width="82" height="44" rx="4" fill="#F0D9C4"/>
+  <rect x="18" y="157" width="40" height="3" rx="1.5" fill="#26332E"/><rect x="109" y="157" width="46" height="3" rx="1.5" fill="#26332E"/><rect x="200" y="157" width="34" height="3" rx="1.5" fill="#26332E"/>
+</g></symbol>
+<symbol id="cap-collection" viewBox="0 0 288 180"><use href="#cap-nav"/><g font-family="Arial, 'Liberation Sans', 'Helvetica Neue', Helvetica, sans-serif">
+  <text x="12" y="40" font-size="11" font-weight="700" fill="#26332E">All teas</text>
+  <rect x="12" y="46" width="24" height="10" rx="5" fill="#2F5D50"/><rect x="40" y="46" width="30" height="10" rx="5" fill="none" stroke="#B9B2A3"/><rect x="74" y="46" width="34" height="10" rx="5" fill="none" stroke="#B9B2A3"/><rect x="112" y="46" width="26" height="10" rx="5" fill="none" stroke="#B9B2A3"/>
+  <rect x="12" y="63" width="60" height="36" rx="3" fill="#E9DFCB"/><rect x="80" y="63" width="60" height="36" rx="3" fill="#DDE6D5"/><rect x="148" y="63" width="60" height="36" rx="3" fill="#F0D9C4"/><rect x="216" y="63" width="60" height="36" rx="3" fill="#E3DDCF"/>
+  <rect x="12" y="103" width="36" height="3" rx="1.5" fill="#26332E"/><rect x="80" y="103" width="42" height="3" rx="1.5" fill="#26332E"/><rect x="148" y="103" width="30" height="3" rx="1.5" fill="#26332E"/><rect x="216" y="103" width="38" height="3" rx="1.5" fill="#26332E"/>
+  <rect x="12" y="109" width="18" height="2.5" rx="1.2" fill="#C8643C"/><rect x="80" y="109" width="18" height="2.5" rx="1.2" fill="#C8643C"/><rect x="148" y="109" width="18" height="2.5" rx="1.2" fill="#C8643C"/><rect x="216" y="109" width="18" height="2.5" rx="1.2" fill="#C8643C"/>
+  <rect x="12" y="121" width="60" height="36" rx="3" fill="#F0D9C4"/><rect x="80" y="121" width="60" height="36" rx="3" fill="#E3DDCF"/><rect x="148" y="121" width="60" height="36" rx="3" fill="#E9DFCB"/><rect x="216" y="121" width="60" height="36" rx="3" fill="#DDE6D5"/>
+  <rect x="12" y="161" width="40" height="3" rx="1.5" fill="#26332E"/><rect x="80" y="161" width="32" height="3" rx="1.5" fill="#26332E"/><rect x="148" y="161" width="44" height="3" rx="1.5" fill="#26332E"/><rect x="216" y="161" width="30" height="3" rx="1.5" fill="#26332E"/>
+</g></symbol>
+<symbol id="cap-product" viewBox="0 0 288 180"><use href="#cap-nav"/><use href="#cap-tin"/><g font-family="Arial, 'Liberation Sans', 'Helvetica Neue', Helvetica, sans-serif">
+  <rect y="22.6" width="288" height="12" fill="#D9A441"/><text x="144" y="30.6" font-size="5" font-weight="600" fill="#3B2A06" text-anchor="middle">Free shipping over $40 this week</text>
+  <text x="158" y="56" font-size="12" font-weight="700" fill="#26332E">Breakfast Blend</text>
+  <g fill="#D9A441" transform="translate(158 60.6)"><use href="#cap-star" x="0"/><use href="#cap-star" x="6.3"/><use href="#cap-star" x="12.6"/><use href="#cap-star" x="18.9"/><use href="#cap-star" x="25.2" fill="none" stroke="#D9A441" stroke-width=".55"/></g><text x="191" y="66" font-size="4.5" fill="#8A8273">128 reviews</text>
+  <text x="158" y="85" font-size="15" font-weight="700" fill="#C8643C">$14.00</text>
+  <rect x="158" y="90" width="26" height="11" rx="5.5" fill="none" stroke="#B9B2A3"/><text x="171" y="97.3" font-size="4.5" fill="#26332E" text-anchor="middle">50 g</text>
+  <rect x="188" y="90" width="28" height="11" rx="5.5" fill="#2F5D50"/><text x="202" y="97.3" font-size="4.5" font-weight="700" fill="#FFFFFF" text-anchor="middle">100 g</text>
+  <rect x="220" y="90" width="28" height="11" rx="5.5" fill="none" stroke="#B9B2A3"/><text x="234" y="97.3" font-size="4.5" fill="#26332E" text-anchor="middle">250 g</text>
+  <rect x="158" y="106" width="110" height="18" rx="9" fill="#C8643C"/><text x="213" y="117.4" font-size="6.5" font-weight="700" fill="#FFFFFF" text-anchor="middle">Add to cart</text>
+  <rect x="158" y="134" width="112" height="2.5" rx="1.2" fill="#A79F8E"/><rect x="158" y="141" width="104" height="2.5" rx="1.2" fill="#A79F8E"/><rect x="158" y="148" width="80" height="2.5" rx="1.2" fill="#A79F8E"/>
+</g></symbol>
+<symbol id="cap-product-v3" viewBox="0 0 288 180"><use href="#cap-nav"/><use href="#cap-tin"/><g font-family="Arial, 'Liberation Sans', 'Helvetica Neue', Helvetica, sans-serif">
+  <text x="158" y="56" font-size="12" font-weight="700" fill="#26332E">Breakfast Blend</text>
+  <g fill="#D9A441" transform="translate(158 60.6)"><use href="#cap-star" x="0"/><use href="#cap-star" x="6.3"/><use href="#cap-star" x="12.6"/><use href="#cap-star" x="18.9"/><use href="#cap-star" x="25.2" fill="none" stroke="#D9A441" stroke-width=".55"/></g><text x="191" y="66" font-size="4.5" fill="#8A8273">128 reviews</text>
+  <text x="158" y="82" font-size="9" font-weight="600" fill="#26332E">$14.00</text>
+  <rect x="158" y="92" width="112" height="2.5" rx="1.2" fill="#A79F8E"/><rect x="158" y="99" width="104" height="2.5" rx="1.2" fill="#A79F8E"/><rect x="158" y="106" width="80" height="2.5" rx="1.2" fill="#A79F8E"/>
+  <rect x="158" y="128" width="84" height="16" rx="3" fill="#2F5D50"/><text x="200" y="138.4" font-size="6" font-weight="700" fill="#FFFFFF" text-anchor="middle">Add to cart</text>
+</g></symbol>
+<symbol id="cap-cart" viewBox="0 0 288 180"><use href="#cap-nav"/><g font-family="Arial, 'Liberation Sans', 'Helvetica Neue', Helvetica, sans-serif">
+  <text x="12" y="40" font-size="11" font-weight="700" fill="#26332E">Your cart</text>
+  <rect x="12" y="50" width="30" height="30" rx="3" fill="#E9DFCB"/><text x="50" y="60" font-size="6" font-weight="700" fill="#26332E">Breakfast Blend</text><text x="50" y="68" font-size="4.5" fill="#8A8273">100 g tin</text>
+  <rect x="50" y="71.5" width="30" height="9" rx="4.5" fill="none" stroke="#B9B2A3"/><text x="65" y="78" font-size="4.5" fill="#26332E" text-anchor="middle">−  1  +</text><text x="172" y="62" font-size="6" font-weight="700" fill="#26332E" text-anchor="end">$14.00</text>
+  <rect x="12" y="86" width="160" height="0.6" fill="#DCD0B8"/>
+  <rect x="12" y="92" width="30" height="30" rx="3" fill="#DDE6D5"/><text x="50" y="102" font-size="6" font-weight="700" fill="#26332E">Smoky Lapsang</text><text x="50" y="110" font-size="4.5" fill="#8A8273">50 g tin</text>
+  <rect x="50" y="113.5" width="30" height="9" rx="4.5" fill="none" stroke="#B9B2A3"/><text x="65" y="120" font-size="4.5" fill="#26332E" text-anchor="middle">−  1  +</text><text x="172" y="104" font-size="6" font-weight="700" fill="#26332E" text-anchor="end">$18.00</text>
+  <rect x="188" y="44" width="88" height="96" rx="5" fill="#FFFFFF" stroke="#DCD0B8"/><text x="196" y="58" font-size="6" font-weight="700" fill="#26332E">Summary</text>
+  <text x="196" y="71" font-size="4.5" fill="#8A8273">Subtotal</text><text x="268" y="71" font-size="4.5" fill="#26332E" text-anchor="end">$32.00</text>
+  <text x="196" y="80" font-size="4.5" fill="#8A8273">Shipping</text><text x="268" y="80" font-size="4.5" fill="#26332E" text-anchor="end">Free</text>
+  <rect x="196" y="86" width="72" height="0.6" fill="#DCD0B8"/><text x="196" y="99" font-size="6" font-weight="700" fill="#26332E">Total</text><text x="268" y="99" font-size="6" font-weight="700" fill="#26332E" text-anchor="end">$32.00</text>
+  <rect x="200" y="112" width="60" height="16" rx="8" fill="#C8643C"/><text x="230" y="122.3" font-size="6" font-weight="700" fill="#FFFFFF" text-anchor="middle">Checkout</text>
+</g></symbol>
+<symbol id="cap-payment" viewBox="0 0 288 180"><use href="#cap-nav"/><g font-family="Arial, 'Liberation Sans', 'Helvetica Neue', Helvetica, sans-serif">
+  <text x="12" y="35" font-size="4.5" fill="#8A8273">Cart  ›</text><text x="29" y="35" font-size="4.5" font-weight="700" fill="#26332E">Payment</text><text x="50" y="35" font-size="4.5" fill="#8A8273">›  Done</text>
+  <text x="12" y="52" font-size="11" font-weight="700" fill="#26332E">Payment</text>
+  <use href="#cap-field" x="12" y="60"/><text x="17" y="69" font-size="4.5" fill="#8A8273">Card number</text>
+  <use href="#cap-half" x="12" y="79"/><text x="17" y="88" font-size="4.5" fill="#8A8273">MM / YY</text><use href="#cap-half" x="90" y="79"/><text x="95" y="88" font-size="4.5" fill="#8A8273">CVC</text>
+  <use href="#cap-field" x="12" y="98"/><text x="17" y="107" font-size="4.5" fill="#8A8273">Name on card</text>
+  <text x="12" y="124" font-size="5" fill="#C8643C" text-decoration="underline">Have a gift card?</text>
+  <rect x="12" y="132" width="150" height="18" rx="9" fill="#C8643C"/><text x="87" y="143.4" font-size="6.5" font-weight="700" fill="#FFFFFF" text-anchor="middle">Pay $32.00</text>
+  <rect x="184" y="44" width="92" height="84" rx="5" fill="#FFFFFF" stroke="#DCD0B8"/><text x="192" y="58" font-size="6" font-weight="700" fill="#26332E">Your order</text>
+  <rect x="192" y="66" width="16" height="16" rx="2" fill="#E9DFCB"/><rect x="214" y="69" width="40" height="3" rx="1.5" fill="#26332E"/><rect x="214" y="76" width="22" height="2.5" rx="1.2" fill="#A79F8E"/>
+  <rect x="192" y="88" width="16" height="16" rx="2" fill="#DDE6D5"/><rect x="214" y="91" width="34" height="3" rx="1.5" fill="#26332E"/><rect x="214" y="98" width="22" height="2.5" rx="1.2" fill="#A79F8E"/>
+  <text x="192" y="120" font-size="5.5" font-weight="700" fill="#26332E">Total</text><text x="268" y="120" font-size="5.5" font-weight="700" fill="#26332E" text-anchor="end">$32.00</text>
+</g></symbol>
+<symbol id="cap-confirm" viewBox="0 0 288 180"><use href="#cap-nav"/><g font-family="Arial, 'Liberation Sans', 'Helvetica Neue', Helvetica, sans-serif">
+  <circle cx="144" cy="62" r="17" fill="#2F5D50"/><path d="M135.5 62.5l6 6 11.5-12.5" fill="none" stroke="#FBF6EC" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+  <text x="144" y="98" font-size="11" font-weight="700" fill="#26332E" text-anchor="middle">Thank you — order #2048</text>
+  <text x="144" y="109" font-size="5.5" fill="#8A8273" text-anchor="middle">A confirmation is on its way.</text>
+  <rect x="114" y="118" width="60" height="14" rx="7" fill="none" stroke="#26332E"/><text x="144" y="127" font-size="5.5" font-weight="700" fill="#26332E" text-anchor="middle">Track order</text>
+  <rect x="84" y="144" width="120" height="22" rx="4" fill="#E9DFCB"/><rect x="92" y="151" width="50" height="3" rx="1.5" fill="#26332E"/><rect x="92" y="158" width="34" height="2.5" rx="1.2" fill="#A79F8E"/>
+</g></symbol>
+<symbol id="cap-gift" viewBox="0 0 288 180"><use href="#cap-nav"/><g font-family="Arial, 'Liberation Sans', 'Helvetica Neue', Helvetica, sans-serif">
+  <rect y="22.6" width="288" height="84" fill="#C8643C"/>
+  <rect x="196" y="50" width="56" height="42" rx="3" fill="#FBF6EC"/><rect x="220" y="50" width="8" height="42" fill="#D9A441"/><rect x="196" y="64" width="56" height="7" fill="#D9A441"/><circle cx="217" cy="47" r="6" fill="#D9A441"/><circle cx="231" cy="47" r="6" fill="#D9A441"/>
+  <text x="20" y="60" font-size="16" font-weight="700" fill="#FBF6EC">Gift a tin</text><text x="20" y="72" font-size="5.5" fill="#FBE3D6">Pick a blend, add a note, we wrap it.</text>
+  <rect x="20" y="80" width="62" height="14" rx="7" fill="#FBF6EC"/><text x="51" y="89" font-size="5.5" font-weight="700" fill="#C8643C" text-anchor="middle">Start a gift</text>
+  <circle cx="56" cy="134" r="10" fill="#E9DFCB"/><circle cx="144" cy="134" r="10" fill="#E9DFCB"/><circle cx="232" cy="134" r="10" fill="#E9DFCB"/>
+  <text x="56" y="136.5" font-size="7" font-weight="700" fill="#2F5D50" text-anchor="middle">1</text><text x="144" y="136.5" font-size="7" font-weight="700" fill="#2F5D50" text-anchor="middle">2</text><text x="232" y="136.5" font-size="7" font-weight="700" fill="#2F5D50" text-anchor="middle">3</text>
+  <text x="56" y="156" font-size="5" fill="#26332E" text-anchor="middle">Choose</text><text x="144" y="156" font-size="5" fill="#26332E" text-anchor="middle">Write</text><text x="232" y="156" font-size="5" fill="#26332E" text-anchor="middle">Send</text>
+</g></symbol>
+<symbol id="cap-message" viewBox="0 0 288 180"><use href="#cap-nav"/><g font-family="Arial, 'Liberation Sans', 'Helvetica Neue', Helvetica, sans-serif">
+  <text x="12" y="40" font-size="11" font-weight="700" fill="#26332E">Add a message</text>
+  <rect x="12" y="50" width="124" height="96" rx="5" fill="#E9DFCB"/><rect x="24" y="62" width="100" height="72" rx="3" fill="#FBF6EC"/>
+  <rect x="34" y="78" width="60" height="3" rx="1.5" fill="#A79F8E"/><rect x="34" y="88" width="80" height="3" rx="1.5" fill="#A79F8E"/><rect x="34" y="98" width="50" height="3" rx="1.5" fill="#A79F8E"/><text x="34" y="122" font-size="6" font-style="italic" fill="#2F5D50">With love,</text>
+  <rect x="150" y="50" width="126" height="62" rx="3" fill="#FFFFFF" stroke="#B9B2A3"/><text x="156" y="62" font-size="5" fill="#26332E">Happy birthday, Mara!</text><text x="270" y="107" font-size="4" fill="#8A8273" text-anchor="end">118 / 200</text>
+  <rect x="150" y="122" width="84" height="16" rx="8" fill="#C8643C"/><text x="192" y="132.3" font-size="6" font-weight="700" fill="#FFFFFF" text-anchor="middle">Add recipient</text>
+</g></symbol>
+<symbol id="cap-recipient" viewBox="0 0 288 180"><use href="#cap-nav"/><g font-family="Arial, 'Liberation Sans', 'Helvetica Neue', Helvetica, sans-serif">
+  <text x="12" y="40" font-size="11" font-weight="700" fill="#26332E">Who is it for?</text>
+  <use href="#cap-field" x="12" y="50"/><text x="17" y="59" font-size="4.5" fill="#8A8273">Full name</text>
+  <use href="#cap-field" x="12" y="69"/><text x="17" y="78" font-size="4.5" fill="#8A8273">Address</text>
+  <use href="#cap-half" x="12" y="88"/><text x="17" y="97" font-size="4.5" fill="#8A8273">City</text><use href="#cap-half" x="90" y="88"/><text x="95" y="97" font-size="4.5" fill="#8A8273">Postcode</text>
+  <use href="#cap-field" x="12" y="107"/><text x="17" y="116" font-size="4.5" fill="#26332E">Deliver on · 14 Dec</text>
+  <rect x="12" y="130" width="120" height="18" rx="9" fill="#C8643C"/><text x="72" y="141.4" font-size="6.5" font-weight="700" fill="#FFFFFF" text-anchor="middle">Continue to payment</text>
+  <rect x="184" y="44" width="92" height="70" rx="5" fill="#FFFFFF" stroke="#DCD0B8"/><rect x="192" y="52" width="26" height="26" rx="3" fill="#E9DFCB"/><rect x="224" y="57" width="40" height="3" rx="1.5" fill="#26332E"/><rect x="224" y="65" width="26" height="2.5" rx="1.2" fill="#A79F8E"/><rect x="192" y="90" width="72" height="3" rx="1.5" fill="#A79F8E"/><rect x="192" y="98" width="50" height="3" rx="1.5" fill="#A79F8E"/>
+</g></symbol>
+<symbol id="ph-plan" viewBox="0 0 90 195"><g font-family="Arial, 'Liberation Sans', 'Helvetica Neue', Helvetica, sans-serif">
+  <rect width="90" height="195" fill="#FBF6EC"/><text x="8" y="20" font-size="7" font-weight="700" fill="#2F5D50">Subscribe &amp; save</text><text x="8" y="30" font-size="4.5" fill="#8A8273">Pick a plan</text>
+  <rect x="8" y="38" width="74" height="34" rx="5" fill="#FFFFFF" stroke="#DCD0B8"/><text x="14" y="52" font-size="6" font-weight="700" fill="#26332E">Taster</text><text x="14" y="62" font-size="4.5" fill="#8A8273">2 teas · $18</text><circle cx="72" cy="55" r="4" fill="none" stroke="#B9B2A3"/>
+  <rect x="8" y="78" width="74" height="34" rx="5" fill="#FFFFFF" stroke="#2F5D50" stroke-width="1.5"/><text x="14" y="92" font-size="6" font-weight="700" fill="#26332E">Regular</text><text x="14" y="102" font-size="4.5" fill="#8A8273">4 teas · $32</text><circle cx="72" cy="95" r="4" fill="#2F5D50"/>
+  <rect x="8" y="118" width="74" height="34" rx="5" fill="#FFFFFF" stroke="#DCD0B8"/><text x="14" y="132" font-size="6" font-weight="700" fill="#26332E">Cupboard</text><text x="14" y="142" font-size="4.5" fill="#8A8273">6 teas · $44</text><circle cx="72" cy="135" r="4" fill="none" stroke="#B9B2A3"/>
+  <rect x="8" y="166" width="74" height="18" rx="9" fill="#C8643C"/><text x="45" y="177.4" font-size="6.5" font-weight="700" fill="#FFFFFF" text-anchor="middle">Choose</text>
+</g></symbol>
+<symbol id="ph-freq" viewBox="0 0 90 195"><g font-family="Arial, 'Liberation Sans', 'Helvetica Neue', Helvetica, sans-serif">
+  <rect width="90" height="195" fill="#FBF6EC"/><text x="8" y="20" font-size="7" font-weight="700" fill="#2F5D50">How often?</text><text x="8" y="30" font-size="4.5" fill="#8A8273">Regular · 4 teas</text>
+  <rect x="8" y="40" width="74" height="20" rx="10" fill="none" stroke="#B9B2A3"/><text x="45" y="52.5" font-size="5.5" fill="#26332E" text-anchor="middle">Every 2 weeks</text>
+  <rect x="8" y="66" width="74" height="20" rx="10" fill="#2F5D50"/><text x="45" y="78.5" font-size="5.5" font-weight="700" fill="#FFFFFF" text-anchor="middle">Monthly</text>
+  <rect x="8" y="92" width="74" height="20" rx="10" fill="none" stroke="#B9B2A3"/><text x="45" y="104.5" font-size="5.5" fill="#26332E" text-anchor="middle">Every 6 weeks</text>
+  <rect x="8" y="124" width="74" height="28" rx="5" fill="#E9DFCB"/><text x="14" y="136" font-size="4.5" fill="#8A8273">First box ships</text><text x="14" y="146" font-size="6" font-weight="700" fill="#26332E">9 December</text>
+  <rect x="8" y="166" width="74" height="18" rx="9" fill="#C8643C"/><text x="45" y="177.4" font-size="6.5" font-weight="700" fill="#FFFFFF" text-anchor="middle">Confirm</text>
+</g></symbol>
+<symbol id="ph-done" viewBox="0 0 90 195"><g font-family="Arial, 'Liberation Sans', 'Helvetica Neue', Helvetica, sans-serif">
+  <rect width="90" height="195" fill="#FBF6EC"/><circle cx="45" cy="58" r="18" fill="#2F5D50"/><path d="M36.5 58.5l6 6 11.5-12.5" fill="none" stroke="#FBF6EC" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+  <text x="45" y="96" font-size="7" font-weight="700" fill="#26332E" text-anchor="middle">You're subscribed</text><text x="45" y="106" font-size="4.5" fill="#8A8273" text-anchor="middle">Monthly · 4 teas · $32</text>
+  <rect x="8" y="118" width="74" height="34" rx="5" fill="#E9DFCB"/><text x="14" y="131" font-size="4.5" fill="#8A8273">Next delivery</text><text x="14" y="142" font-size="6" font-weight="700" fill="#26332E">9 December</text>
+  <rect x="8" y="166" width="74" height="18" rx="9" fill="none" stroke="#26332E"/><text x="45" y="177.4" font-size="6.5" font-weight="700" fill="#26332E" text-anchor="middle">Manage</text>
+</g></symbol>
+<!-- Fictional third-party references (invented brands; drawn here, not copied from anything). -->
+<symbol id="ref-pricing" viewBox="0 0 288 180"><g font-family="Arial, 'Liberation Sans', 'Helvetica Neue', Helvetica, sans-serif">
+  <rect width="288" height="180" fill="#F5F1FA"/><text x="12" y="15" font-size="7" font-weight="700" fill="#4B3B7A">Fennel &amp; Fig</text><text x="236" y="15" font-size="5" fill="#4B3B7A">Menu   Pricing</text>
+  <text x="144" y="40" font-size="12" font-weight="700" fill="#2A2145" text-anchor="middle">Simple supper-club pricing</text>
+  <rect x="22" y="58" width="76" height="104" rx="6" fill="#FFFFFF"/><rect x="106" y="50" width="76" height="118" rx="6" fill="#4B3B7A"/><rect x="190" y="58" width="76" height="104" rx="6" fill="#FFFFFF"/>
+  <text x="32" y="74" font-size="6" font-weight="700" fill="#2A2145">Solo</text><text x="32" y="92" font-size="14" font-weight="700" fill="#2A2145">$9</text><rect x="32" y="102" width="50" height="2.5" rx="1.2" fill="#B8B0CC"/><rect x="32" y="110" width="42" height="2.5" rx="1.2" fill="#B8B0CC"/><rect x="32" y="140" width="56" height="13" rx="6.5" fill="none" stroke="#4B3B7A"/>
+  <text x="116" y="68" font-size="6" font-weight="700" fill="#FFFFFF">Table</text><text x="116" y="88" font-size="16" font-weight="700" fill="#FFFFFF">$19</text><rect x="116" y="98" width="52" height="2.5" rx="1.2" fill="#9D90C7"/><rect x="116" y="106" width="44" height="2.5" rx="1.2" fill="#9D90C7"/><rect x="116" y="114" width="48" height="2.5" rx="1.2" fill="#9D90C7"/><rect x="116" y="144" width="56" height="14" rx="7" fill="#F2B84B"/>
+  <text x="200" y="74" font-size="6" font-weight="700" fill="#2A2145">Banquet</text><text x="200" y="92" font-size="14" font-weight="700" fill="#2A2145">$39</text><rect x="200" y="102" width="50" height="2.5" rx="1.2" fill="#B8B0CC"/><rect x="200" y="110" width="42" height="2.5" rx="1.2" fill="#B8B0CC"/><rect x="200" y="140" width="56" height="13" rx="6.5" fill="none" stroke="#4B3B7A"/>
+</g></symbol>
+<symbol id="ref-menu" viewBox="0 0 288 180"><g font-family="Arial, 'Liberation Sans', 'Helvetica Neue', Helvetica, sans-serif">
+  <rect width="288" height="180" fill="#FFF8F0"/><text x="12" y="15" font-size="7" font-weight="700" fill="#4B3B7A">Fennel &amp; Fig</text><text x="236" y="15" font-size="5" fill="#4B3B7A">Menu   Pricing</text>
+  <rect x="12" y="26" width="264" height="62" rx="6" fill="#4B3B7A"/><circle cx="230" cy="57" r="22" fill="#F2B84B"/><circle cx="230" cy="57" r="12" fill="#E07A5F"/>
+  <text x="24" y="52" font-size="13" font-weight="700" fill="#FFFFFF">Supper, shared.</text><text x="24" y="64" font-size="5.5" fill="#D6CEEE">Long tables, short menus, Thursdays to Sundays.</text>
+  <text x="12" y="106" font-size="7" font-weight="700" fill="#2A2145">This week</text>
+  <rect x="12" y="116" width="150" height="2.5" rx="1.2" fill="#B8B0CC"/><rect x="250" y="116" width="26" height="2.5" rx="1.2" fill="#2A2145"/><rect x="12" y="128" width="120" height="2.5" rx="1.2" fill="#B8B0CC"/><rect x="250" y="128" width="26" height="2.5" rx="1.2" fill="#2A2145"/>
+  <rect x="12" y="140" width="164" height="2.5" rx="1.2" fill="#B8B0CC"/><rect x="250" y="140" width="26" height="2.5" rx="1.2" fill="#2A2145"/><rect x="12" y="152" width="100" height="2.5" rx="1.2" fill="#B8B0CC"/><rect x="250" y="152" width="26" height="2.5" rx="1.2" fill="#2A2145"/>
+</g></symbol>
+<symbol id="rf-search" viewBox="0 0 90 195"><g font-family="Arial, 'Liberation Sans', 'Helvetica Neue', Helvetica, sans-serif">
+  <rect width="90" height="195" fill="#F2F6FA"/><rect width="90" height="54" fill="#12355B"/><text x="8" y="20" font-size="7" font-weight="700" fill="#FFFFFF">Harbourline</text><text x="8" y="31" font-size="4.5" fill="#BFD3EA">Where to today?</text>
+  <rect x="8" y="40" width="74" height="60" rx="6" fill="#FFFFFF"/><text x="14" y="53" font-size="4" fill="#7C8CA0">From</text><text x="14" y="62" font-size="6" font-weight="700" fill="#12355B">Marlow Quay</text><rect x="14" y="68" width="62" height="0.6" fill="#D5DFEA"/><text x="14" y="79" font-size="4" fill="#7C8CA0">To</text><text x="14" y="88" font-size="6" font-weight="700" fill="#12355B">Pine Island</text>
+  <rect x="8" y="108" width="74" height="18" rx="9" fill="#2A9D8F"/><text x="45" y="119.4" font-size="6.5" font-weight="700" fill="#FFFFFF" text-anchor="middle">Search</text>
+  <text x="8" y="142" font-size="5" font-weight="700" fill="#12355B">Recent</text><rect x="8" y="148" width="74" height="16" rx="4" fill="#FFFFFF"/><rect x="8" y="168" width="74" height="16" rx="4" fill="#FFFFFF"/><rect x="14" y="155" width="40" height="2.5" rx="1.2" fill="#7C8CA0"/><rect x="14" y="175" width="32" height="2.5" rx="1.2" fill="#7C8CA0"/>
+</g></symbol>
+<symbol id="rf-fares" viewBox="0 0 90 195"><g font-family="Arial, 'Liberation Sans', 'Helvetica Neue', Helvetica, sans-serif">
+  <rect width="90" height="195" fill="#F2F6FA"/><rect width="90" height="30" fill="#12355B"/><text x="8" y="19" font-size="6" font-weight="700" fill="#FFFFFF">Marlow Quay → Pine Island</text>
+  <rect x="8" y="38" width="74" height="40" rx="6" fill="#FFFFFF" stroke="#2A9D8F" stroke-width="1.5"/><text x="14" y="53" font-size="7" font-weight="700" fill="#12355B">08:10</text><text x="14" y="64" font-size="4.5" fill="#7C8CA0">45 min · deck</text><text x="76" y="56" font-size="7" font-weight="700" fill="#2A9D8F" text-anchor="end">$12</text>
+  <rect x="8" y="84" width="74" height="40" rx="6" fill="#FFFFFF"/><text x="14" y="99" font-size="7" font-weight="700" fill="#12355B">09:40</text><text x="14" y="110" font-size="4.5" fill="#7C8CA0">45 min · deck</text><text x="76" y="102" font-size="7" font-weight="700" fill="#12355B" text-anchor="end">$12</text>
+  <rect x="8" y="130" width="74" height="40" rx="6" fill="#FFFFFF"/><text x="14" y="145" font-size="7" font-weight="700" fill="#12355B">11:10</text><text x="14" y="156" font-size="4.5" fill="#7C8CA0">40 min · cabin</text><text x="76" y="148" font-size="7" font-weight="700" fill="#12355B" text-anchor="end">$16</text>
+</g></symbol>
+<symbol id="rf-pay" viewBox="0 0 90 195"><g font-family="Arial, 'Liberation Sans', 'Helvetica Neue', Helvetica, sans-serif">
+  <rect width="90" height="195" fill="#F2F6FA"/><rect width="90" height="30" fill="#12355B"/><text x="8" y="19" font-size="6" font-weight="700" fill="#FFFFFF">Pay for your ticket</text>
+  <rect x="8" y="38" width="74" height="44" rx="6" fill="#FFFFFF"/><text x="14" y="52" font-size="4.5" fill="#7C8CA0">1 adult · 08:10</text><text x="14" y="66" font-size="9" font-weight="700" fill="#12355B">$12.00</text>
+  <rect x="8" y="90" width="74" height="18" rx="4" fill="#FFFFFF" stroke="#C3CEDB"/><text x="14" y="101.5" font-size="4.5" fill="#7C8CA0">Card number</text><rect x="8" y="114" width="35" height="18" rx="4" fill="#FFFFFF" stroke="#C3CEDB"/><rect x="47" y="114" width="35" height="18" rx="4" fill="#FFFFFF" stroke="#C3CEDB"/>
+  <rect x="8" y="166" width="74" height="18" rx="9" fill="#2A9D8F"/><text x="45" y="177.4" font-size="6.5" font-weight="700" fill="#FFFFFF" text-anchor="middle">Pay $12</text>
+</g></symbol>
+<symbol id="rf-ticket" viewBox="0 0 90 195"><g font-family="Arial, 'Liberation Sans', 'Helvetica Neue', Helvetica, sans-serif">
+  <rect width="90" height="195" fill="#12355B"/><text x="45" y="22" font-size="6" font-weight="700" fill="#FFFFFF" text-anchor="middle">Your ticket</text>
+  <rect x="10" y="34" width="70" height="130" rx="8" fill="#FFFFFF"/><text x="45" y="52" font-size="7" font-weight="700" fill="#12355B" text-anchor="middle">Pine Island</text><text x="45" y="62" font-size="4.5" fill="#7C8CA0" text-anchor="middle">08:10 · Pier 2 · deck</text>
+  <rect x="27" y="74" width="36" height="36" fill="#12355B"/><rect x="31" y="78" width="10" height="10" fill="#FFFFFF"/><rect x="49" y="78" width="10" height="10" fill="#FFFFFF"/><rect x="31" y="96" width="10" height="10" fill="#FFFFFF"/><rect x="45" y="92" width="6" height="6" fill="#FFFFFF"/><rect x="53" y="100" width="6" height="6" fill="#2A9D8F"/>
+  <rect x="10" y="122" width="70" height="0.8" fill="#C3CEDB"/><text x="45" y="138" font-size="4.5" fill="#7C8CA0" text-anchor="middle">Show this at boarding</text><rect x="24" y="146" width="42" height="10" rx="5" fill="#E6F4F2"/>
+</g></symbol>
+<symbol id="rm-map" viewBox="0 0 90 195"><g font-family="Arial, 'Liberation Sans', 'Helvetica Neue', Helvetica, sans-serif">
+  <rect width="90" height="195" fill="#FFF4E6"/><text x="8" y="19" font-size="6.5" font-weight="700" fill="#B5472B">Atlas Weekend Market</text>
+  <rect x="8" y="28" width="74" height="104" rx="6" fill="#F6E3C8"/><path d="M8 66h74M8 98h74M34 28v104M60 28v104" stroke="#FFF4E6" stroke-width="5"/>
+  <circle cx="22" cy="48" r="5" fill="#E76F51"/><circle cx="47" cy="82" r="6.5" fill="#2A6F6B"/><circle cx="71" cy="50" r="5" fill="#E76F51"/><circle cx="72" cy="116" r="5" fill="#E76F51"/><circle cx="21" cy="114" r="5" fill="#F2B84B"/>
+  <rect x="8" y="140" width="74" height="44" rx="6" fill="#FFFFFF"/><text x="14" y="154" font-size="6" font-weight="700" fill="#3A2A20">Cedar &amp; Salt Bakery</text><text x="14" y="164" font-size="4.5" fill="#8C7A6B">Row C · open until 3</text><rect x="14" y="170" width="30" height="9" rx="4.5" fill="#E76F51"/>
+</g></symbol>
+<symbol id="rm-stall" viewBox="0 0 90 195"><g font-family="Arial, 'Liberation Sans', 'Helvetica Neue', Helvetica, sans-serif">
+  <rect width="90" height="195" fill="#FFF4E6"/><rect width="90" height="72" fill="#E76F51"/><circle cx="62" cy="40" r="20" fill="#F2B84B"/><rect x="14" y="30" width="34" height="26" rx="4" fill="#FFF4E6"/>
+  <text x="8" y="90" font-size="7" font-weight="700" fill="#3A2A20">Cedar &amp; Salt Bakery</text><g fill="#B5472B" transform="translate(8 95.6) scale(.8)"><use href="#cap-star" x="0"/><use href="#cap-star" x="6.4"/><use href="#cap-star" x="12.8"/><use href="#cap-star" x="19.2"/><use href="#cap-star" x="25.6"/></g><text x="38" y="100" font-size="4.5" fill="#8C7A6B">Row C</text>
+  <rect x="8" y="108" width="22" height="10" rx="5" fill="#F6E3C8"/><rect x="33" y="108" width="26" height="10" rx="5" fill="#F6E3C8"/><rect x="62" y="108" width="20" height="10" rx="5" fill="#F6E3C8"/>
+  <rect x="8" y="128" width="74" height="2.5" rx="1.2" fill="#C9B8A6"/><rect x="8" y="136" width="64" height="2.5" rx="1.2" fill="#C9B8A6"/><rect x="8" y="144" width="70" height="2.5" rx="1.2" fill="#C9B8A6"/>
+  <rect x="8" y="166" width="74" height="18" rx="9" fill="#2A6F6B"/><text x="45" y="177.4" font-size="6.5" font-weight="700" fill="#FFFFFF" text-anchor="middle">Get directions</text>
+</g></symbol>
+</svg>
+
+<!-- Repeated floating chrome -->
+<template id="tpl-bhead">
+  <button class="name" type="button"><i data-ic="grid"></i>Autumn launch board<i data-ic="chev" class="ic--sm"></i></button><span class="vsep"></span>
+  <button class="flowchip" type="button" data-key="f1" data-flow="1"><i class="dot"></i>Checkout <small>6</small><span class="warnn"><i data-ic="warn" class="ic--sm"></i>1</span></button>
+  <button class="flowchip" type="button" data-key="f3" data-flow="3"><i class="dot"></i>Gift a tin <small>5</small></button>
+  <button class="flowchip" type="button" data-key="f2" data-flow="2"><i class="dot"></i>Subscribe &amp; save <small>3</small></button>
+  <button class="ib" type="button" aria-label="New flow"><i data-ic="plus"></i></button>
+</template>
+<template id="tpl-fhead">
+  <button class="name" type="button" data-flow="1"><i class="dot"></i>Checkout<i data-ic="chev" class="ic--sm"></i></button><span class="vsep"></span>
+  <span class="seg" role="group" aria-label="Lens">
+    <button type="button" data-key="board"><i data-ic="grid" class="ic--sm"></i>Board <span class="kbd">1</span></button>
+    <button type="button" data-key="map"><i data-ic="map" class="ic--sm"></i>Map <span class="kbd">2</span></button>
+    <button type="button" data-key="play"><i data-ic="play" class="ic--sm"></i>Play <span class="kbd">3</span></button>
+  </span><span class="vsep"></span>
+  <span class="chip">Web · 1440</span><span class="chip">6 screens · 7 links</span><span class="status status--bad">1 broken link</span><span class="vsep"></span>
+  <button class="ib" type="button" aria-label="Flow settings"><i data-ic="sliders"></i></button><button class="ib" type="button" aria-label="More"><i data-ic="more"></i></button>
+</template>
+<template id="tpl-dock">
+  <button class="ib" type="button" data-key="select" aria-label="Select (V)"><i data-ic="select"></i></button>
+  <button class="ib" type="button" data-key="hand" aria-label="Pan (H, or hold Space)"><i data-ic="hand"></i></button><span class="vsep"></span>
+  <button class="ib" type="button" data-key="frame" aria-label="Artboard (F)"><i data-ic="frame"></i></button>
+  <button class="ib" type="button" data-key="connect" aria-label="Connect (C)"><i data-ic="connect"></i></button>
+  <button class="ib" type="button" data-key="note" aria-label="Note (N)"><i data-ic="note"></i></button>
+  <button class="ib" type="button" data-key="comment" aria-label="Comment (M)"><i data-ic="comment"></i></button><span class="vsep"></span>
+  <button class="ib ib--add" type="button" aria-label="Add item (A)"><i data-ic="plus"></i></button><span class="vsep"></span>
+  <button class="ib" type="button" aria-label="Undo (Ctrl Z)"><i data-ic="undo"></i></button>
+  <button class="ib" type="button" aria-label="Redo (Ctrl Shift Z)" aria-disabled="true"><i data-ic="redo"></i></button><span class="vsep"></span>
+  <button class="ib" type="button" data-key="layers" aria-label="Layers (L)"><i data-ic="layers"></i></button>
+  <button class="ib" type="button" data-key="keys" aria-label="Keyboard shortcuts (?)"><i data-ic="help"></i></button>
+</template>
+<template id="tpl-zoomc">
+  <div class="minimap" data-minimap data-hide="minimap" role="img" aria-label="Minimap. Flow threads are drawn in their colours; the outlined rectangle is the current view."></div>
+  <div class="zoomrow">
+    <button class="ib ib--sm" type="button" data-cam="out" aria-label="Zoom out (-)"><i data-ic="zoomout"></i></button>
+    <span class="pct" data-bind="zoom" data-cam="100">42%</span>
+    <button class="ib ib--sm" type="button" data-cam="in" aria-label="Zoom in (+)"><i data-ic="zoomin"></i></button><span class="vsep"></span>
+    <button class="ib ib--sm" type="button" data-cam="fit" aria-label="Fit everything (Shift 1)"><i data-ic="fit"></i></button>
+    <button class="ib ib--sm" type="button" data-cam="sel" aria-label="Fit selection (Shift 2)"><i data-ic="fitsel"></i></button>
+    <button class="ib ib--sm" type="button" data-key="mm" aria-label="Minimap"><i data-ic="minimap"></i></button>
+  </div>
+  <div class="seg seg--sm alt" role="group" aria-label="Altitude"><button type="button" data-key="overview">Overview</button><button type="button" data-key="board">Board</button><button type="button" data-key="screen">Screen</button></div>
+</template>
+<template id="tpl-ctx-item">
+  <button class="ib" type="button" aria-label="Duplicate (Ctrl D)"><i data-ic="dup"></i></button><button class="ib" type="button" aria-label="Lock"><i data-ic="lock"></i></button><button class="ib" type="button" aria-label="Hide"><i data-ic="eye"></i></button><span class="vsep"></span>
+  <button class="ib" type="button" aria-label="Bring forward (Ctrl ])"><i data-ic="front"></i></button><button class="ib" type="button" aria-label="Send backward (Ctrl [)"><i data-ic="back2"></i></button><span class="vsep"></span>
+  <button class="ib" type="button" aria-label="Link to another screen"><i data-ic="connect"></i></button><button class="ib" type="button" aria-label="Comment"><i data-ic="comment"></i></button><span class="vsep"></span>
+  <button class="ib" type="button" aria-label="More"><i data-ic="more"></i></button>
+</template>
+<template id="tpl-ctx-multi">
+  <b>3</b><span class="vsep"></span>
+  <button class="ib" type="button" aria-label="Align left"><i data-ic="alignl"></i></button><button class="ib" type="button" aria-label="Align centre"><i data-ic="alignc"></i></button><button class="ib" type="button" aria-label="Align right"><i data-ic="alignr"></i></button>
+  <button class="ib" type="button" aria-label="Align top" aria-pressed="true"><i data-ic="alignt"></i></button><button class="ib" type="button" aria-label="Align middle"><i data-ic="alignm"></i></button><button class="ib" type="button" aria-label="Align bottom"><i data-ic="alignb"></i></button><span class="vsep"></span>
+  <button class="ib" type="button" aria-label="Distribute horizontally"><i data-ic="disth"></i></button><button class="ib" type="button" aria-label="Distribute vertically"><i data-ic="distv"></i></button><button class="ib" type="button" aria-label="Tidy up"><i data-ic="tidy"></i></button><span class="vsep"></span>
+  <button class="ib" type="button" aria-label="Group (Ctrl G)"><i data-ic="group"></i></button><button class="ib" type="button" aria-label="Lock"><i data-ic="lock"></i></button><button class="ib" type="button" aria-label="More"><i data-ic="more"></i></button>
+</template>
+<template id="tpl-ctx-thread">
+  <span class="bead" data-flow="1">3</span><b>Add to cart</b><span class="vsep"></span>
+  <button class="ib" type="button" aria-label="Rename"><i data-ic="pencil"></i></button><button class="ib ib--txt" type="button">Push · 240 ms<i data-ic="chev" class="ic--sm"></i></button><button class="ib" type="button" aria-label="Retarget"><i data-ic="route"></i></button><span class="vsep"></span>
+  <button class="ib" type="button" aria-label="Play from here"><i data-ic="play"></i></button><button class="ib" type="button" aria-label="Remove link"><i data-ic="trash"></i></button>
+</template>
+
+<header class="g-head gallery-only">
+  <span class="eyebrow">HQ design overhaul · round 1 · D3 Design board &amp; flows · producer fable-r1 · bolder evolution</span>
+  <h1>Threadline</h1>
+  <p class="lede">Today the Design canvas is a framed widget under five rows of chrome and between three side columns, and a flow lives on a different tab. Threadline makes the board the whole stage and makes a flow a physical thing: a coloured <b>thread</b> with numbered <b>beads</b> that runs through the screens it uses. The thread is drawn on the board wherever a placed version belongs to a saved flow, it is the line on a transit-style <b>Map</b>, it is the track the camera walks in <b>Play</b>, and it reappears in the minimap, the layers list, the inspector and Compare. Board, Map and Play are three lenses on one model rather than three screens. Chrome floats and stays out of the way; captured pixels are never dimmed, blended or animated, so focus is shown by outlining what is out of scope and comparison is done by swipe, hard blink and outlined change regions. It is still HQ: cool neutral surfaces, one accent, compact 13px text, filled selection, 8px controls, and every dark palette.</p>
+  <div class="g-bar">
+    <span class="seg" role="group" aria-label="Theme and palette">
+      <button type="button" data-set-theme="light">Light</button><button type="button" data-set-theme="graphite">Warm Graphite</button><button type="button" data-set-theme="slate">Slate</button><button type="button" data-set-theme="harbor">Harbor</button><button type="button" data-set-theme="sage">Sage</button>
+    </span>
+    <button class="btn" type="button" data-set-motion aria-pressed="false">Reduce motion</button>
+    <span class="muted">Also: <code class="code">?theme=light|dark</code>, <code class="code">?palette=graphite|slate|harbor|sage</code>, <code class="code">?screen=&lt;id&gt;</code>, <code class="code">?motion=reduce</code>. The first board is live: scroll to pan, Ctrl-scroll to zoom, use the zoom buttons.</span>
+  </div>
+  <nav class="g-nav" aria-label="Screens">
+    <a href="#board">Board</a><a href="#board-multi">Multi-select</a><a href="#board-drag">Drag and snap</a><a href="#board-connect">Connect</a><a href="#board-shortcuts">Shortcuts</a>
+    <a href="#flow-board">Flow on board</a><a href="#flow-map">Flow map</a><a href="#flow-player">Flow player</a>
+    <a href="#compare-side">Compare side by side</a><a href="#compare-swipe">Swipe</a><a href="#compare-diff">Difference</a><a href="#compare-overlay">Overlay</a>
+    <a href="#components">Components</a><a href="#component-detail">Component detail</a><a href="#references">References</a><a href="#reference-graph">Reference graph</a>
+    <a href="#states-1">States 1</a><a href="#states-2">States 2</a><a href="#sheet-nodes">Nodes</a><a href="#sheet-connectors">Connectors</a><a href="#sheet-controls">Controls</a><a href="#sheet-inspector">Inspector</a><a href="#motion">Motion</a><a href="#spec">Specs</a>
+  </nav>
+</header>
+<main class="g-main">
+<h2 class="g-sec gallery-only">1 · The board</h2>
+<p class="gallery-only">One full-bleed surface with floating chrome. Threads appear on their own wherever placed versions belong to a saved flow; nothing is drawn by hand until you want to change a flow.</p>
+
+<section class="screen" id="board" data-shell data-panels="r" data-tab="review" data-view="Board" data-title="Board — one item selected" data-note="Full-bleed board, floating header with the flows on this board, tool dock, contextual toolbar on the selection, inspector, minimap with threads. Live in this gallery: scroll to pan, Ctrl-scroll to zoom.">
+  <div class="board" data-board="board">
+    <div class="float bar bhead at-tl" data-use="bhead"></div>
+    <div class="float ctx" data-pin="node|product|top" data-use="ctx-item" role="toolbar" aria-label="Selection"></div>
+    <aside class="float insp at-tr" aria-label="Inspector">
+      <div class="insp__head"><span class="bead" data-flow="1">3</span><h3 class="grow">Product</h3><span class="chip chip--line">v4</span><button class="ib ib--sm" type="button" aria-label="Collapse inspector (Ctrl .)"><i data-ic="next"></i></button></div>
+      <div class="insp__sub"><span class="status status--idle">Static capture</span><span>Web · 1440 × 900</span><span>from Project views</span></div>
+      <div class="insp__sec"><h4>Frame</h4>
+        <div class="grid2"><div class="field"><span>X</span><b>1220</b></div><div class="field"><span>Y</span><b>110</b></div><div class="field"><span>W</span><b>440</b></div><div class="field"><span>H</span><b>275</b></div></div>
+        <div class="rowx"><span class="grow muted">Artboard</span><span class="vpick"><i class="dot" data-flow="1"></i>Checkout<i data-ic="chev" class="ic--sm"></i></span></div>
+      </div>
+      <div class="insp__sec"><h4>Arrange <span class="grow"></span><span>in artboard</span></h4>
+        <div class="rowx"><button class="ib ib--sm" type="button" aria-label="Align left"><i data-ic="alignl"></i></button><button class="ib ib--sm" type="button" aria-label="Align centre"><i data-ic="alignc"></i></button><button class="ib ib--sm" type="button" aria-label="Align right"><i data-ic="alignr"></i></button><button class="ib ib--sm" type="button" aria-label="Align top"><i data-ic="alignt"></i></button><button class="ib ib--sm" type="button" aria-label="Align middle"><i data-ic="alignm"></i></button><button class="ib ib--sm" type="button" aria-label="Align bottom"><i data-ic="alignb"></i></button><span class="grow"></span><button class="ib ib--sm" type="button" aria-label="Bring forward"><i data-ic="front"></i></button><button class="ib ib--sm" type="button" aria-label="Send backward"><i data-ic="back2"></i></button></div>
+      </div>
+      <div class="insp__sec" data-flow="1"><h4>In flows</h4>
+        <div class="hsrow"><span class="bead">3</span><b>Checkout</b><span>step 3 of 6</span></div>
+        <div class="hsrow"><span class="tag">A</span><span><b>Add to cart</b> → Cart</span><span>Push · 240 ms</span></div>
+        <div class="hsrow"><span class="tag">B</span><span><b>Size guide</b> → not linked</span><button class="btn btn--sm" type="button">Link</button></div>
+        <div class="rowx"><button class="btn btn--sm" type="button"><i data-ic="play" class="ic--sm"></i>Play from here</button><button class="btn btn--sm btn--ghost" type="button">Focus this flow</button></div>
+      </div>
+      <div class="insp__sec"><h4>Version</h4>
+        <dl class="kv"><dt>Showing</dt><dd><span class="vpick">v4 · 12 Nov<i data-ic="chev" class="ic--sm"></i></span></dd><dt>Source</dt><dd class="mono">storefront @ 4f2a91c</dd><dt>Capture</dt><dd class="mono">sha256 9f2c…e41a</dd></dl>
+        <div class="rowx"><button class="btn btn--sm" type="button"><i data-ic="side" class="ic--sm"></i>Compare with v3</button><button class="btn btn--sm btn--ghost" type="button"><i data-ic="live" class="ic--sm"></i>Live preview</button></div>
+      </div>
+    </aside>
+    <div class="float zoomc at-br" data-use="zoomc" data-active="board,mm"></div>
+    <div class="float dock" data-pos="295," data-rb=",12" data-use="dock" data-active="select" role="toolbar" aria-label="Tools"></div>
+  </div>
+</section>
+
+<section class="screen" id="board-multi" data-shell data-panels="l" data-tab="review" data-view="Board" data-title="Board — multi-select with layers" data-note="Three screens selected: one union box at their exact bounds, align and distribute on the contextual toolbar, Layers panel open with flow order, lock and hide. Inspector collapsed, minimap folded away.">
+  <div class="board" data-board="board-multi">
+    <div class="float bar bhead at-tl" data-use="bhead"></div>
+    <aside class="float layers" data-pos="12,64" data-rb=",12" aria-label="Layers">
+      <div class="layers__head"><h3>Layers</h3><button class="ib ib--sm" type="button" aria-label="Filter layers"><i data-ic="search"></i></button><button class="ib ib--sm" type="button" aria-label="Close layers"><i data-ic="close"></i></button></div>
+      <div class="lrow"><i data-ic="chev"></i><i class="dot" data-flow="1"></i><span class="grow"><b>Checkout</b></span><span class="n">6</span></div>
+      <div class="lrow" data-d="1"><span class="n">1</span><span class="grow">Home</span></div>
+      <div class="lrow" data-d="1"><span class="n">2</span><span class="grow">Collection</span></div>
+      <div class="lrow" data-d="1"><span class="n">3</span><span class="grow">Product</span></div>
+      <div class="lrow" data-d="1" aria-selected="true"><span class="n">4</span><span class="grow">Cart</span></div>
+      <div class="lrow" data-d="1" aria-selected="true"><span class="n">5</span><span class="grow">Payment</span></div>
+      <div class="lrow" data-d="1" aria-selected="true"><span class="n">6</span><span class="grow">Confirmation</span></div>
+      <div class="lrow"><i data-ic="chev"></i><i class="dot" data-flow="3"></i><span class="grow"><b>Gift a tin</b></span><span class="n">3</span></div>
+      <div class="lrow" data-d="1"><span class="n">1</span><span class="grow">Gift landing</span></div>
+      <div class="lrow" data-d="1"><span class="n">2</span><span class="grow">Gift message</span><i data-ic="lock"></i></div>
+      <div class="lrow" data-d="1"><span class="n">3</span><span class="grow">Recipient</span></div>
+      <div class="lrow"><i data-ic="chev"></i><i class="dot" data-flow="2"></i><span class="grow"><b>Subscribe &amp; save</b></span><span class="n">3</span></div>
+      <div class="lrow" data-d="1"><span class="n">1</span><span class="grow">Plan</span></div>
+      <div class="lrow" data-d="1"><span class="n">2</span><span class="grow">Frequency</span></div>
+      <div class="lrow" data-d="1"><span class="n">3</span><span class="grow">Subscribed</span></div>
+      <div class="lsec eyebrow">Not in an artboard</div>
+      <div class="lrow"><i data-ic="image"></i><span class="grow">Fennel &amp; Fig — pricing</span></div>
+      <div class="lrow"><i data-ic="note"></i><span class="grow">Note · Try a one-column…</span></div>
+      <div class="lrow"><i data-ic="comp"></i><span class="grow">Button / Primary</span></div>
+      <div class="lrow is-hidden"><i data-ic="image"></i><span class="grow">Old hero v1</span><i data-ic="eyeoff"></i></div>
+      <span class="grow"></span>
+      <div class="lsec muted">Drag to reorder. Order here is stacking order; the numbers are flow steps.</div>
+    </aside>
+    <div class="float ctx" data-pin="sel||top" data-use="ctx-multi" role="toolbar" aria-label="Selection"></div>
+    <div class="float toast at-bc" data-pos="822," data-rb=",68" role="status"><i data-ic="check"></i>Aligned 3 items to top<button class="btn btn--sm" type="button">Undo <span class="kbd">Ctrl Z</span></button></div>
+    <div class="float zoomc at-br" data-use="zoomc" data-omit="minimap" data-active="board"></div>
+    <div class="float dock" data-pos="591," data-rb=",12" data-use="dock" data-active="select,layers" role="toolbar" aria-label="Tools"></div>
+  </div>
+</section>
+
+<section class="screen" id="board-drag" data-shell data-tab="review" data-view="Board" data-title="Board — drag, snap and equal gaps" data-note="A reference is being dragged: the card lifts, its origin stays as a dashed ghost, an orange guide shows the top edge matching the note, and gap pills show equal 80-unit spacing on both sides.">
+  <div class="board" data-board="board-drag">
+    <div class="float bar bhead at-tl" data-use="bhead"></div>
+    <div class="float hintbar at-bc" data-rb=",68">Hold <span class="kbd">Ctrl</span> to place freely<span class="vsep"></span><span class="kbd">Alt</span>-drag to duplicate<span class="vsep"></span><span class="kbd">Esc</span> to cancel</div>
+    <div class="float zoomc at-br" data-use="zoomc" data-omit="minimap" data-active="screen"></div>
+    <div class="float dock at-bc" data-use="dock" data-active="select" role="toolbar" aria-label="Tools"></div>
+  </div>
+</section>
+
+<section class="screen" id="board-connect" data-shell data-tab="review" data-view="Board" data-title="Board — connect" data-note="Connect tool: a link was just dragged from the Checkout hotspot on Cart to Payment. The thread draws itself, then a small popover sets the transition. Hovering another screen shows its four anchors.">
+  <div class="board" data-board="board-connect">
+    <div class="float bar bhead at-tl" data-use="bhead"></div>
+    <div class="float pop" data-pin="node|cart|below" data-size="300," role="dialog" aria-label="New link">
+      <h4><span class="tag" data-flow="1">A</span>New link in Checkout<span class="grow"></span><span class="chip chip--line">step 4 → 5</span></h4>
+      <dl class="kv"><dt>From</dt><dd>Cart · hotspot “Checkout”</dd><dt>To</dt><dd><span class="vpick">Payment · v5<i data-ic="chev" class="ic--sm"></i></span></dd>
+        <dt>Transition</dt><dd><span class="seg seg--sm"><button type="button">Instant</button><button type="button" aria-pressed="true">Push</button><button type="button">Fade</button><button type="button">Modal</button></span></dd>
+        <dt>Duration</dt><dd><span class="field"><b>240</b><span class="muted">ms</span></span></dd></dl>
+      <div class="rowx"><span class="grow muted">Saved to the flow.</span><button class="btn btn--sm btn--ghost" type="button">Undo</button><button class="btn btn--sm btn--primary" type="button">Done</button></div>
+    </div>
+    <span class="tip" data-pin="node|message|left" data-dx="-10" data-dy="-26">Drag to link</span>
+    <div class="float hintbar at-bc" data-rb=",68"><i data-ic="connect"></i>Connect: drag from a hotspot or a screen edge to another screen<span class="vsep"></span><span class="kbd">Esc</span> to finish</div>
+    <div class="float zoomc at-br" data-use="zoomc" data-omit="minimap" data-active="screen"></div>
+    <div class="float dock at-bc" data-use="dock" data-active="connect" role="toolbar" aria-label="Tools"></div>
+  </div>
+</section>
+
+<section class="screen" id="board-shortcuts" data-shell data-tab="review" data-view="Board" data-title="Board — keyboard shortcuts sheet" data-note="Opened with ? or from the dock. It is not modal and has no scrim, so the board stays live underneath and a key can be tried while the sheet is open. Every binding that already exists in the canvas input map is listed as it works today; proposed ones carry a NEW chip.">
+  <div class="board" data-board="board-shortcuts">
+    <div class="float bar bhead at-tl" data-use="bhead"></div>
+    <div class="float zoomc at-br" data-use="zoomc" data-active="board,mm"></div>
+    <div class="float dock at-bc" data-use="dock" data-active="keys" role="toolbar" aria-label="Tools"></div>
+  </div>
+  <div class="dialog" data-window role="dialog" aria-label="Keyboard shortcuts">
+    <div class="dialog__head"><h3>Keyboard shortcuts</h3><span class="grow muted">stays open while you try them · <span class="kbd">Esc</span> closes</span><span class="field field--search" data-size="220,"><i data-ic="search" class="ic--sm"></i>Filter shortcuts</span><button class="ib" type="button" aria-label="Close"><i data-ic="close"></i></button></div>
+    <div class="keys">
+      <div><h4>Select and move</h4>
+        <div class="key"><span>Select everything</span><span class="kbd">Ctrl</span><span class="kbd">A</span></div>
+        <div class="key"><span>Next / previous item</span><span class="kbd">Tab</span><span class="kbd">Shift Tab</span></div>
+        <div class="key"><span>Select the focused item</span><span class="kbd">Enter</span></div>
+        <div class="key"><span>Add or remove from selection</span><span class="kbd">Shift Enter</span></div>
+        <div class="key"><span>Nudge</span><span class="kbd">←</span><span class="kbd">↑</span><span class="kbd">→</span><span class="kbd">↓</span></div>
+        <div class="key"><span>Nudge further</span><span class="kbd">Shift</span><span class="kbd">arrows</span></div>
+        <div class="key"><span>Place freely while dragging</span><span class="kbd">hold Ctrl</span></div>
+        <div class="key"><span>Remove</span><span class="kbd">Delete</span></div>
+        <div class="key"><span>Clear selection, cancel a gesture</span><span class="kbd">Esc</span></div>
+        <div class="key"><span>Duplicate</span><span class="chip chip--new">New</span><span class="kbd">Ctrl</span><span class="kbd">D</span></div>
+        <div class="key"><span>Copy / paste</span><span class="chip chip--new">New</span><span class="kbd">Ctrl C</span><span class="kbd">Ctrl V</span></div>
+        <div class="key"><span>Group</span><span class="chip chip--new">New</span><span class="kbd">Ctrl</span><span class="kbd">G</span></div>
+        <div class="key"><span>Ungroup</span><span class="chip chip--new">New</span><span class="kbd">Ctrl Shift G</span></div>
+      </div>
+      <div><h4>View and order</h4>
+        <div class="key"><span>Zoom in / out</span><span class="kbd">+</span><span class="kbd">−</span></div>
+        <div class="key"><span>Zoom to 100%</span><span class="kbd">Shift</span><span class="kbd">0</span></div>
+        <div class="key"><span>Fit everything</span><span class="kbd">Shift</span><span class="kbd">1</span></div>
+        <div class="key"><span>Fit selection</span><span class="kbd">Shift</span><span class="kbd">2</span></div>
+        <div class="key"><span>Pan</span><span class="kbd">Alt</span><span class="kbd">arrows</span></div>
+        <div class="key"><span>Forward / backward</span><span class="kbd">Ctrl ]</span><span class="kbd">Ctrl [</span></div>
+        <div class="key"><span>Front / back</span><span class="kbd">Ctrl Shift ]</span><span class="kbd">Ctrl Shift [</span></div>
+        <div class="key"><span>Undo</span><span class="kbd">Ctrl</span><span class="kbd">Z</span></div>
+        <div class="key"><span>Redo</span><span class="kbd">Ctrl Shift Z</span><span class="kbd">Ctrl Y</span></div>
+        <div class="key"><span>Pan by hand</span><span class="chip chip--new">New</span><span class="kbd">hold Space</span></div>
+        <div class="key"><span>Show or hide the inspector</span><span class="kbd">Ctrl Shift \</span></div>
+        <div class="key"><span>Show or hide the minimap</span><span class="chip chip--new">New</span><span class="kbd">Shift</span><span class="kbd">M</span></div>
+      </div>
+      <div><h4>Tools and flows</h4>
+        <div class="key"><span>Select</span><span class="chip chip--new">New</span><span class="kbd">V</span></div>
+        <div class="key"><span>Hand</span><span class="chip chip--new">New</span><span class="kbd">H</span></div>
+        <div class="key"><span>Artboard</span><span class="chip chip--new">New</span><span class="kbd">F</span></div>
+        <div class="key"><span>Connect</span><span class="chip chip--new">New</span><span class="kbd">C</span></div>
+        <div class="key"><span>Note</span><span class="chip chip--new">New</span><span class="kbd">N</span></div>
+        <div class="key"><span>Comment</span><span class="chip chip--new">New</span><span class="kbd">M</span></div>
+        <div class="key"><span>Add an item</span><span class="chip chip--new">New</span><span class="kbd">A</span></div>
+        <div class="key"><span>Show or hide Layers</span><span class="kbd">Ctrl \</span></div>
+        <div class="key"><span>Board, Map, Play lens</span><span class="chip chip--new">New</span><span class="kbd">1</span><span class="kbd">2</span><span class="kbd">3</span></div>
+        <div class="key"><span>Play the flow from the selection</span><span class="chip chip--new">New</span><span class="kbd">P</span></div>
+        <div class="key"><span>Next / previous step in Play</span><span class="chip chip--new">New</span><span class="kbd">→</span><span class="kbd">←</span></div>
+        <div class="key"><span>This sheet</span><span class="chip chip--new">New</span><span class="kbd">?</span></div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<h2 class="g-sec gallery-only">2 · Flows: one model, three lenses</h2>
+<p class="gallery-only">A saved flow is the same object everywhere. <b>Board</b> shows it where you arranged the screens, <b>Map</b> redraws every flow as a schematic so structure and problems are obvious, <b>Play</b> walks the thread one bead at a time.</p>
+
+<section class="screen" id="flow-board" data-shell data-panels="r" data-tab="resources" data-view="Flows" data-title="Flow on the board — Checkout in focus" data-note="Board lens. The Checkout thread is in focus; everything outside it becomes an outline so no captured pixels are dimmed. The panel lists the steps in thread order and the one problem to fix.">
+  <div class="board" data-board="flow-board">
+    <div class="float bar bhead at-tl" data-use="fhead" data-active="board"></div>
+    <aside class="float side" data-rb="12,212" aria-label="Flow">
+      <div class="side__head" data-flow="1"><i class="dot"></i><h3>Checkout</h3><button class="btn btn--sm btn--primary" type="button"><i data-ic="play" class="ic--sm"></i>Play</button><button class="ib ib--sm" type="button" aria-label="Close"><i data-ic="close"></i></button></div>
+      <div class="insp__sub"><span>Starts at Home</span><span>·</span><span>Web 1440</span><span>·</span><span>6 screens, 7 links</span></div>
+      <div class="insp__sec"><h4>Needs attention</h4>
+        <div class="issue"><i data-ic="warn"></i><span><b>“Gift card” has no target</b>The hotspot on Payment points to a screen that left this flow.</span><button class="btn btn--sm" type="button">Retarget</button></div>
+      </div>
+      <div class="insp__sec"><h4>Steps <span class="grow"></span><span>drag to reorder</span></h4>
+        <ol class="steplist" data-flow="1">
+          <li class="step"><span class="bead">1</span><span class="th" data-hq-content="captured"><svg viewBox="0 0 288 180" preserveAspectRatio="xMidYMid slice"><use href="#cap-home"/></svg></span><span><b>Home</b><small>Shop teas → Collection</small></span></li>
+          <li class="step"><span class="bead">2</span><span class="th" data-hq-content="captured"><svg viewBox="0 0 288 180" preserveAspectRatio="xMidYMid slice"><use href="#cap-collection"/></svg></span><span><b>Collection</b><small>Breakfast blend → Product</small></span></li>
+          <li class="step" aria-current="step"><span class="bead">3</span><span class="th" data-hq-content="captured"><svg viewBox="0 0 288 180" preserveAspectRatio="xMidYMid slice"><use href="#cap-product"/></svg></span><span><b>Product</b><small>Add to cart → Cart</small></span></li>
+          <li class="step"><span class="bead">4</span><span class="th" data-hq-content="captured"><svg viewBox="0 0 288 180" preserveAspectRatio="xMidYMid slice"><use href="#cap-cart"/></svg></span><span><b>Cart</b><small>Checkout → Payment · Back</small></span></li>
+          <li class="step"><span class="bead">5</span><span class="th" data-hq-content="captured"><svg viewBox="0 0 288 180" preserveAspectRatio="xMidYMid slice"><use href="#cap-payment"/></svg></span><span><b>Payment</b><small>Pay → Confirmation · 1 broken</small></span></li>
+          <li class="step"><span class="bead">6</span><span class="th" data-hq-content="captured"><svg viewBox="0 0 288 180" preserveAspectRatio="xMidYMid slice"><use href="#cap-confirm"/></svg></span><span><b>Confirmation</b><small>Exit → order tracking</small></span></li>
+        </ol>
+      </div>
+      <div class="insp__sec"><div class="rowx"><span class="grow muted">9 other items are shown as outlines.</span><button class="btn btn--sm btn--ghost" type="button">Show all</button></div></div>
+    </aside>
+    <div class="float zoomc at-br" data-use="zoomc" data-active="board,mm"></div>
+    <div class="float dock" data-pos="295," data-rb=",12" data-use="dock" data-active="select" role="toolbar" aria-label="Tools"></div>
+  </div>
+</section>
+
+<section class="screen" id="flow-map" data-shell data-panels="r" data-tab="resources" data-view="Flows" data-title="Flow map — every flow as a line" data-note="Map lens. Positions come from the existing map layout (depth columns), not from the board. Each flow is a line; Payment and Confirmation are interchanges where Checkout and Gift a tin share screens. Back, exit and broken links are stubs; the unreachable screen is outlined.">
+  <div class="board" data-board="flow-map">
+    <div class="float bar bhead at-tl" data-use="fhead" data-active="map"></div>
+    <aside class="float side" aria-label="Flows and issues">
+      <div class="side__head"><h3>Flows in Autumn launch</h3><button class="btn btn--sm" type="button"><i data-ic="plus" class="ic--sm"></i>New flow</button></div>
+      <div class="insp__sec">
+        <div class="flowrow" data-flow="1" aria-current="true"><i class="dot"></i><span>Checkout</span><small>6 screens · 1 issue</small></div>
+        <div class="flowrow" data-flow="3"><i class="dot"></i><span>Gift a tin</span><small>5 screens</small></div>
+        <div class="flowrow" data-flow="2"><i class="dot"></i><span>Subscribe &amp; save</span><small>3 screens · phone</small></div>
+      </div>
+      <div class="insp__sec"><h4>Needs attention · 2</h4>
+        <div class="issue"><i data-ic="warn"></i><span><b>“Gift card” has no target</b>Payment · the screen it pointed to left this flow.</span><button class="btn btn--sm" type="button">Retarget</button></div>
+        <div class="issue issue--warn"><i data-ic="info"></i><span><b>Order history cannot be reached</b>No link leads to it from the start screen.</span><button class="btn btn--sm" type="button">Connect</button></div>
+      </div>
+      <div class="insp__sec" data-flow="1"><h4>Outline · Checkout</h4>
+        <div class="hsrow"><span class="bead">1</span><b>Home</b><span>/</span></div>
+        <div class="hsrow"><span class="bead">2</span><b>Collection</b><span>/teas</span></div>
+        <div class="hsrow"><span class="bead">3</span><b>Product</b><span>/teas/breakfast-blend</span></div>
+        <div class="hsrow"><span class="bead">4</span><b>Cart</b><span>/cart</span></div>
+        <div class="hsrow"><span class="bead">5</span><b>Payment</b><span>/checkout/payment</span></div>
+        <div class="hsrow"><span class="bead">6</span><b>Confirmation</b><span>/checkout/done</span></div>
+      </div>
+      <div class="insp__sec"><h4>Shared screens</h4>
+        <div class="hsrow"><i data-ic="route" class="ic--sm"></i><span><b>Payment</b>, <b>Confirmation</b></span><span>Checkout + Gift a tin</span></div>
+        <p class="muted">Changing either version updates both flows.</p>
+      </div>
+      <span class="grow"></span>
+      <div class="insp__sec"><div class="rowx"><button class="btn btn--sm btn--primary" type="button"><i data-ic="play" class="ic--sm"></i>Play Checkout</button><button class="btn btn--sm" type="button">Arrange board like this</button></div></div>
+    </aside>
+    <div class="float legend" data-pos="12," data-rb=",12" aria-label="Legend">
+      <svg viewBox="0 0 44 10"><path class="thread" data-flow="1" d="M2 5h40"/></svg><span>Link</span>
+      <svg viewBox="0 0 44 10"><path class="thread thread--back" data-flow="1" d="M2 5h40"/></svg><span>Back</span>
+      <svg viewBox="0 0 44 10"><path class="thread thread--exit" data-flow="1" d="M2 5h40"/></svg><span>Leaves the flow</span>
+      <svg viewBox="0 0 44 10"><path class="thread thread--broken" d="M2 5h40"/></svg><span>Target missing</span>
+    </div>
+    <div class="float zoomc" data-rb="324,12" data-use="zoomc" data-omit="minimap" data-active="overview"></div>
+  </div>
+</section>
+
+<section class="screen" id="flow-player" data-shell data-panels="lr" data-tab="resources" data-view="Flows" data-title="Flow player — walking the thread" data-note="Play lens. The current screen is centred with its hotspots; the neighbours peek in on the thread. Start, previous, next and the bead line are the transport; the filmstrip is the same step list as everywhere else. Next and previous work here.">
+  <div class="player" data-step="2" data-flow="1" tabindex="0" aria-label="Flow player">
+    <div class="float bar bhead at-tl" data-use="fhead" data-active="play"></div>
+    <aside class="float film" aria-label="Steps">
+      <div class="film__head"><h3>Steps</h3><span class="muted">3 of 6</span></div>
+      <ol class="steplist" data-flow="1">
+        <li class="step"><span class="bead">1</span><span class="th" data-hq-content="captured"><svg viewBox="0 0 288 180" preserveAspectRatio="xMidYMid slice"><use href="#cap-home"/></svg></span><span><b>Home</b><small>v2</small></span></li>
+        <li class="step"><span class="bead">2</span><span class="th" data-hq-content="captured"><svg viewBox="0 0 288 180" preserveAspectRatio="xMidYMid slice"><use href="#cap-collection"/></svg></span><span><b>Collection</b><small>v3</small></span></li>
+        <li class="step"><span class="bead">3</span><span class="th" data-hq-content="captured"><svg viewBox="0 0 288 180" preserveAspectRatio="xMidYMid slice"><use href="#cap-product"/></svg></span><span><b>Product</b><small>v4</small></span></li>
+        <li class="step"><span class="bead">4</span><span class="th" data-hq-content="captured"><svg viewBox="0 0 288 180" preserveAspectRatio="xMidYMid slice"><use href="#cap-cart"/></svg></span><span><b>Cart</b><small>v2</small></span></li>
+        <li class="step"><span class="bead">5</span><span class="th" data-hq-content="captured"><svg viewBox="0 0 288 180" preserveAspectRatio="xMidYMid slice"><use href="#cap-payment"/></svg></span><span><b>Payment</b><small>v5</small></span></li>
+        <li class="step"><span class="bead">6</span><span class="th" data-hq-content="captured"><svg viewBox="0 0 288 180" preserveAspectRatio="xMidYMid slice"><use href="#cap-confirm"/></svg></span><span><b>Confirmation</b><small>v1</small></span></li>
+      </ol>
+    </aside>
+    <div class="pstage">
+      <div class="pstage__top"><span class="evidence"><i data-ic="info" class="ic--sm"></i>Web approximation — prototype playback, not native evidence</span><span class="grow"></span><span class="chip">Static captures · 1440 × 900 · shown at 47%</span></div>
+      <div class="pstrip">
+        <figure class="pshot"><figcaption class="pshot__label"><span class="bead">1</span><b>Home</b><span class="muted">/ · v2</span></figcaption><div class="cap" data-hq-content="captured"><svg viewBox="0 0 288 180"><use href="#cap-home"/></svg></div><i class="plink" data-from="180,229"></i></figure>
+        <figure class="pshot"><figcaption class="pshot__label"><span class="bead">2</span><b>Collection</b><span class="muted">/teas · v3</span></figcaption><div class="cap" data-hq-content="captured"><svg viewBox="0 0 288 180"><use href="#cap-collection"/></svg></div><i class="plink" data-from="652,271"></i></figure>
+        <figure class="pshot"><figcaption class="pshot__label"><span class="bead">3</span><b>Product</b><span class="muted">/teas/breakfast-blend · v4</span></figcaption><div class="cap" data-hq-content="captured"><svg viewBox="0 0 288 180"><use href="#cap-product"/></svg></div>
+          <div class="hotspot" data-flowpos="54.9,58.9,38.2,10"><span>A</span></div>
+          <div class="hotspot" data-flow="0" data-flowpos="54.9,49.4,31.6,6.8"><span>B</span></div>
+          <i class="plink" data-from="635,271"></i></figure>
+        <figure class="pshot"><figcaption class="pshot__label"><span class="bead">4</span><b>Cart</b><span class="muted">/cart · v2</span></figcaption><div class="cap" data-hq-content="captured"><svg viewBox="0 0 288 180"><use href="#cap-cart"/></svg></div><i class="plink" data-from="614,283"></i></figure>
+        <figure class="pshot"><figcaption class="pshot__label"><span class="bead">5</span><b>Payment</b><span class="muted">/checkout/payment · v5</span></figcaption><div class="cap" data-hq-content="captured"><svg viewBox="0 0 288 180"><use href="#cap-payment"/></svg></div><i class="plink" data-from="382,333"></i></figure>
+        <figure class="pshot"><figcaption class="pshot__label"><span class="bead">6</span><b>Confirmation</b><span class="muted">/checkout/done · v1</span></figcaption><div class="cap" data-hq-content="captured"><svg viewBox="0 0 288 180"><use href="#cap-confirm"/></svg></div></figure>
+      </div>
+    </div>
+    <div class="float transport at-bc" data-pos="642," role="toolbar" aria-label="Playback">
+      <button class="ib" type="button" data-go="start" aria-label="Back to the start (Home)"><i data-ic="start"></i></button>
+      <button class="ib" type="button" data-go="prev" aria-label="Previous step (←)"><i data-ic="prev"></i></button>
+      <button class="btn btn--primary" type="button"><i data-ic="play" class="ic--sm"></i>Play</button>
+      <button class="ib" type="button" data-go="next" aria-label="Next step (→)"><i data-ic="next"></i></button><span class="vsep"></span>
+      <div class="beadline"><span class="bead">1</span><span class="bead">2</span><span class="bead">3</span><span class="bead">4</span><span class="bead">5</span><span class="bead">6</span></div><span class="vsep"></span>
+      <button class="ib ib--txt" type="button" aria-pressed="true"><i data-ic="box"></i>Hotspots</button>
+      <button class="btn" type="button" aria-disabled="true"><i data-ic="live" class="ic--sm"></i>Show in live preview</button>
+    </div>
+    <aside class="float side" aria-label="Step details">
+      <div class="side__head" data-flow="1"><span class="bead bead--lg">3</span><h3>Product</h3><span class="chip chip--line">v4</span></div>
+      <div class="insp__sec"><dl class="kv"><dt>Route</dt><dd class="mono">/teas/breakfast-blend</dd><dt>State</dt><dd>default</dd><dt>Viewport</dt><dd>1440 × 900</dd><dt>Capture</dt><dd class="mono">sha256 9f2c…e41a</dd></dl></div>
+      <div class="insp__sec" data-flow="1"><h4>Hotspots on this screen</h4>
+        <div class="hsrow"><span class="tag">A</span><span><b>Add to cart</b> → Cart</span><span>Push · 240 ms</span></div>
+        <div class="hsrow" data-flow="0"><span class="tag">B</span><span><b>Size guide</b> → not linked</span><button class="btn btn--sm" type="button">Link</button></div>
+        <div class="hsrow"><i data-ic="back" class="ic--sm"></i><span><b>Back</b> → Collection</span><span>Pop · 200 ms</span></div>
+      </div>
+      <div class="insp__sec"><h4>Live preview</h4>
+        <p class="muted">“Show in live preview” needs a preview of the source this flow was captured from: <span class="mono">storefront @ 4f2a91c</span>. None is open.</p>
+        <div class="rowx"><button class="btn btn--sm" type="button"><i data-ic="live" class="ic--sm"></i>Open that preview</button></div>
+      </div>
+      <div class="insp__sec"><h4>This run</h4>
+        <div class="logrow" data-flow="1"><span class="bead">1</span><span><b>Home</b> · started here</span></div>
+        <div class="logrow" data-flow="1"><span class="bead">2</span><span>clicked <b>Shop teas</b> · push</span></div>
+        <div class="logrow" data-flow="1"><span class="bead">3</span><span>clicked <b>Breakfast blend</b> · push</span></div>
+      </div>
+      <span class="grow"></span>
+      <div class="insp__sec"><div class="rowx"><button class="btn btn--sm" type="button"><i data-ic="grid" class="ic--sm"></i>Show on board</button><button class="btn btn--sm" type="button"><i data-ic="side" class="ic--sm"></i>Compare v3 ↔ v4</button></div></div>
+    </aside>
+  </div>
+</section>
+<h2 class="g-sec gallery-only">3 · Compare</h2>
+<p class="gallery-only">Versions are exact, never “latest”. The version rail under every mode shows where A and B sit in the history and lets you drag either pin. Swipe, blink and outlined change regions never alter a capture; the blended overlay is offered only as a clearly marked derived view.</p>
+
+<template id="tpl-cmptools">
+  <b>Product</b><span class="chip">Checkout · step 3 of 6</span><span class="vsep"></span>
+  <span class="seg" role="group" aria-label="Compare mode">
+    <button type="button" data-key="side"><i data-ic="side" class="ic--sm"></i>Side by side</button>
+    <button type="button" data-key="swipe"><i data-ic="swipe" class="ic--sm"></i>Swipe</button>
+    <button type="button" data-key="diff"><i data-ic="diff" class="ic--sm"></i>Difference</button>
+    <button type="button" data-key="overlay"><i data-ic="overlay" class="ic--sm"></i>Overlay</button>
+  </span><span class="vsep"></span>
+  <span class="swrow"><span class="switch" role="switch" aria-checked="true" aria-label="Sync scroll"></span>Sync scroll</span><span class="vsep"></span>
+  <span class="vpick">1440 × 900<i data-ic="chev" class="ic--sm"></i></span>
+  <span class="grow"></span>
+  <span class="muted">Same pair, next screen</span>
+  <button class="ib" type="button" aria-label="Previous screen in Checkout"><i data-ic="prev"></i></button><span class="bead" data-flow="1">3</span><button class="ib" type="button" aria-label="Next screen in Checkout"><i data-ic="next"></i></button><span class="vsep"></span>
+  <button class="ib" type="button" aria-label="Annotate"><i data-ic="pencil"></i></button>
+  <button class="btn btn--sm" type="button">Save layout</button>
+</template>
+<template id="tpl-vrail">
+  <div class="vrail__meta"><b>Product · 4 versions</b><span data-bind="hint">Drag A or B to another version</span></div>
+  <div class="vline">
+    <div class="vspan"></div>
+    <div class="vdot" data-at="6"><span class="lbl">v1</span><span class="when">21 Oct</span></div>
+    <div class="vdot is-missing" data-at="30"><span class="lbl">v2</span><span class="when">28 Oct · image not stored</span></div>
+    <div class="vdot is-a" data-at="58"><span class="lbl">v3</span><span class="role">A</span><span class="when">v3 · 4 Nov</span></div>
+    <div class="vdot is-b" data-at="84"><span class="lbl">v4</span><span class="role role--b">B</span><span class="when">v4 · 12 Nov</span></div>
+  </div>
+  <button class="btn btn--sm" type="button"><i data-ic="sync" class="ic--sm"></i>Swap A and B</button>
+</template>
+
+<section class="screen" id="compare-side" data-shell data-tab="review" data-view="Compare" data-title="Compare — side by side, version picker open" data-note="Panels keep their role (A baseline, B candidate), exact version, evidence kind and source. The picker lists every version with what is stored; the rail below shows the same choice as two pins on the history.">
+  <div class="cmp">
+    <div class="float bar cmp__tools" data-use="cmptools" data-active="side" role="toolbar" aria-label="Compare"></div>
+    <div class="cmp__body">
+      <article class="cpanel grow">
+        <header class="cpanel__head"><span class="role">A</span><span class="vpick" aria-expanded="true">v3 · 4 Nov<i data-ic="chevup" class="ic--sm"></i></span><span class="status status--idle">Static capture</span><span class="grow"></span><span class="chip">Baseline</span><button class="ib ib--sm" type="button" aria-label="Panel menu"><i data-ic="more"></i></button></header>
+        <div class="cpanel__well"><div class="capbox" data-size="598,374" data-hq-content="captured"><svg viewBox="0 0 288 180"><use href="#cap-product-v3"/></svg></div></div>
+        <footer class="cpanel__foot"><span class="mono">storefront @ 2be07aa</span><span class="mono">sha256 51d0…77c2</span><span class="grow"></span><span>Scroll 0%</span></footer>
+      </article>
+      <article class="cpanel grow">
+        <header class="cpanel__head"><span class="role role--b">B</span><span class="vpick">v4 · 12 Nov<i data-ic="chev" class="ic--sm"></i></span><span class="status status--idle">Static capture</span><span class="grow"></span><span class="chip chip--accent">Candidate</span><button class="ib ib--sm" type="button" aria-label="Panel menu"><i data-ic="more"></i></button></header>
+        <div class="cpanel__well"><div class="capbox" data-size="598,374" data-hq-content="captured"><svg viewBox="0 0 288 180"><use href="#cap-product"/></svg></div></div>
+        <footer class="cpanel__foot"><span class="mono">storefront @ 4f2a91c</span><span class="mono">sha256 9f2c…e41a</span><span class="grow"></span><span>Scroll 0%</span></footer>
+      </article>
+      <button class="addpanel" type="button"><i data-ic="plus"></i>Add panel</button>
+    </div>
+    <div class="float menu" data-pos="46,108" role="listbox" aria-label="Version for panel A">
+      <div class="mi"><i data-ic="live"></i><span>Live preview<small>Opens storefront @ 4f2a91c</small></span><span class="kbd">L</span></div>
+      <div class="mi"><span class="role role--b">B</span><span>v4 · 12 Nov<small>Static capture · in panel B</small></span><i data-ic="check"></i></div>
+      <div class="mi" aria-selected="true"><span class="role">A</span><span>v3 · 4 Nov<small>Static capture · baseline</small></span><i data-ic="check"></i></div>
+      <div class="mi" aria-disabled="true"><i data-ic="warn"></i><span>v2 · 28 Oct<small>Image not stored — recapture to compare</small></span><span></span></div>
+      <div class="mi"><i data-ic="image"></i><span>v1 · 21 Oct<small>Static capture</small></span><span></span></div>
+    </div>
+    <div class="float vrail" data-use="vrail"></div>
+  </div>
+</section>
+
+<section class="screen" id="compare-swipe" data-shell data-tab="review" data-view="Compare" data-title="Compare — swipe" data-note="One stage, a hard divider, no blending: left of the bar is A, right is B. Drag anywhere on the stage or use the arrow keys (Shift for 10%). Try it in this gallery.">
+  <div class="cmp">
+    <div class="float bar cmp__tools" data-use="cmptools" data-active="swipe" role="toolbar" aria-label="Compare"></div>
+    <div class="bigstage swipe" tabindex="0" role="group" aria-label="Swipe compare, A on the left, B on the right">
+      <div class="layer layer--b" data-hq-content="captured"><svg viewBox="0 0 288 180"><use href="#cap-product"/></svg></div>
+      <div class="layer layer--a" data-hq-content="captured"><svg viewBox="0 0 288 180"><use href="#cap-product-v3"/></svg></div>
+      <div class="swipe__bar" role="slider" tabindex="0" aria-label="Divider position" aria-valuemin="0" aria-valuemax="100" aria-valuenow="46"><span class="swipe__grip"><i data-ic="swipe"></i></span><span class="tip swipe__pct" data-bind="split">46%</span></div>
+      <span class="corner corner--a"><span class="role">A</span>v3 · 4 Nov</span><span class="corner corner--b"><span class="role role--b">B</span>v4 · 12 Nov</span>
+    </div>
+    <div class="float vrail" data-use="vrail" data-hint="← → move the divider · Shift for 10%"></div>
+  </div>
+</section>
+
+<section class="screen" id="compare-diff" data-shell data-panels="r" data-tab="review" data-view="Compare" data-title="Compare — difference regions" data-note="Changed regions are outlined and numbered over the untouched candidate; the list on the right names each change. A / B flips the pixels under the boxes with a hard cut (hold Space), which is the blink compare.">
+  <div class="cmp">
+    <div class="float bar cmp__tools" data-use="cmptools" data-active="diff" role="toolbar" aria-label="Compare"></div>
+    <div class="bigstage" data-pos="538,">
+      <div class="layer layer--b" data-hq-content="captured"><svg viewBox="0 0 288 180"><use href="#cap-product"/></svg></div>
+      <div class="dbox" data-flowpos="0.3,12.6,99.4,6.7"><span>1</span></div>
+      <div class="dbox" data-flowpos="54.3,40,20.8,8.3"><span>2</span></div>
+      <div class="dbox" data-flowpos="54.3,49.2,32.3,7.8"><span>3</span></div>
+      <div class="dbox" data-flowpos="54.3,58.1,39.2,11.7"><span>4</span></div>
+      <div class="dbox" data-flowpos="54.3,72.8,39.9,12.2"><span>5</span></div>
+      <span class="corner corner--b"><span class="role role--b">B</span>v4 · 12 Nov</span>
+    </div>
+    <aside class="float side" data-pos=",64" data-rb="12,96" aria-label="Changes">
+      <div class="side__head"><h3>5 changes</h3><span class="seg seg--sm" role="group" aria-label="Pixels shown"><button type="button">A</button><button type="button" aria-pressed="true">B</button></span></div>
+      <div class="insp__sub"><span>9.4% of pixels differ</span><span>·</span><span>hold <span class="kbd">Space</span> to blink A</span></div>
+      <div class="insp__sec">
+        <div class="drow" aria-current="true"><span class="tag">1</span><span><b>Promo banner</b>Added · full width, 60 px tall</span><span class="chip">Added</span></div>
+        <div class="drow"><span class="tag">2</span><span><b>Price</b>Larger and recoloured</span><span class="chip">Restyled</span></div>
+        <div class="drow"><span class="tag">3</span><span><b>Size chips</b>Added · three options</span><span class="chip">Added</span></div>
+        <div class="drow"><span class="tag">4</span><span><b>Add to cart</b>Moved up 110 px · restyled</span><span class="chip">Moved</span></div>
+        <div class="drow"><span class="tag">5</span><span><b>Description</b>Moved below the button</span><span class="chip">Moved</span></div>
+      </div>
+      <div class="insp__sec"><h4>Detection</h4>
+        <div class="swrow"><span class="muted">Sensitivity</span><span class="range" data-at="35"><i></i></span><span class="mono">2%</span></div>
+        <div class="swrow"><span class="switch" role="switch" aria-checked="true" aria-label="Ignore anti-aliasing"></span><span class="grow">Ignore anti-aliasing</span></div>
+        <div class="swrow"><span class="switch" role="switch" aria-checked="false" aria-label="Merge nearby regions"></span><span class="grow">Merge nearby regions</span></div>
+      </div>
+      <span class="grow"></span>
+      <div class="insp__sec"><p class="muted">Boxes are HQ chrome drawn over the capture. The capture is not recoloured or blended.</p>
+        <div class="rowx"><button class="btn btn--sm" type="button"><i data-ic="pencil" class="ic--sm"></i>Annotate change 1</button><button class="btn btn--sm btn--ghost" type="button">Copy summary</button></div></div>
+    </aside>
+    <div class="float vrail" data-use="vrail" data-hint="J / K step through the changes"></div>
+  </div>
+</section>
+
+<section class="screen" id="compare-overlay" data-shell data-tab="review" data-view="Compare" data-title="Compare — overlay (onion skin), marked as derived" data-note="The only mode that blends pixels, so it is fenced off: hatched frame, a permanent “derived” label, no annotation and no export from this view. It needs an owner decision before it ships; swipe, blink and difference do not.">
+  <div class="cmp">
+    <div class="float bar cmp__tools" data-use="cmptools" data-active="overlay" role="toolbar" aria-label="Compare"></div>
+    <div class="float pop" data-pos="12,76" data-size="160,">
+      <h4>Overlay</h4>
+      <div class="swrow"><span class="role">A</span><span class="range" data-mix="#onion-stage" data-at="50" role="slider" tabindex="0" aria-label="Mix between A and B" aria-valuemin="0" aria-valuemax="100" aria-valuenow="50"><i></i></span><span class="role role--b">B</span></div>
+      <p class="cap-t">B at <b data-bind="mix">50%</b> over A</p>
+      <div class="swrow"><span class="switch" role="switch" aria-checked="false" aria-label="Show change boxes"></span><span>Change boxes</span></div>
+      <p class="cap-t">Annotation and export are off in this view.</p>
+    </div>
+    <div class="bigstage onion" id="onion-stage">
+      <div class="derived"></div>
+      <div class="layer layer--a" data-hq-derived="overlay"><svg viewBox="0 0 288 180"><use href="#cap-product-v3"/></svg></div>
+      <div class="layer layer--b" data-hq-derived="overlay"><svg viewBox="0 0 288 180"><use href="#cap-product"/></svg></div>
+      <span class="corner corner--a"><i data-ic="warn"></i>Derived overlay — not a capture</span>
+    </div>
+    <div class="float pop" data-pos="1204,76" data-size="160,">
+      <h4>Why the fence</h4>
+      <p class="cap-t">Captures are evidence, so HQ never fades or blends them. This view builds a new picture from two captures; the hatched frame and label say so wherever it appears.</p>
+      <p class="cap-t"><b>Prefer</b> Swipe or Difference for review notes.</p>
+    </div>
+    <div class="float vrail" data-use="vrail"></div>
+  </div>
+</section>
+
+<h2 class="g-sec gallery-only">4 · Components</h2>
+<p class="gallery-only">The catalog shows real renders with variant pips; the detail view is a specimen sheet of variants against states, with the props that produce the selected cell and where the component is used.</p>
+
+<section class="screen" id="components" data-shell data-panels="l" data-tab="resources" data-view="Components" data-title="Components — catalog" data-note="Catalog grid with live sandbox renders, variant pips, revision and usage. The left rail filters by group and status; Tokens and Motion stay one click away.">
+  <div class="pagegrid" data-cols="220px 1fr">
+    <nav class="filters" aria-label="Filter components">
+      <span class="eyebrow lsec">Groups</span>
+      <span class="frow" aria-current="true"><i data-ic="comp"></i>All components<small>12</small></span><span class="frow">Buttons<small>3</small></span><span class="frow">Forms<small>3</small></span><span class="frow">Commerce<small>4</small></span><span class="frow">Feedback<small>2</small></span>
+      <span class="eyebrow lsec">Status</span>
+      <span class="frow">Changed since last export<small>2</small></span><span class="frow">Not rated yet<small>5</small></span><span class="frow">Has motion<small>3</small></span><span class="frow">Unused in flows<small>1</small></span>
+      <span class="eyebrow lsec">Tokens</span>
+      <span class="frow"><i data-ic="token"></i>Colour<small>14</small></span><span class="frow"><i data-ic="token"></i>Type<small>6</small></span><span class="frow"><i data-ic="token"></i>Space and radius<small>9</small></span>
+    </nav>
+    <div class="main">
+      <div class="phead"><h2>Components</h2><span class="count">12</span><span class="seg" role="group" aria-label="Library section"><button type="button" aria-pressed="true">Components</button><button type="button">Tokens</button><button type="button">Motion</button></span><span class="grow"></span><span class="field field--search" data-size="220,"><i data-ic="search" class="ic--sm"></i>Search components</span><button class="ib" type="button" aria-label="Sort"><i data-ic="sort"></i></button><button class="btn btn--primary" type="button"><i data-ic="plus" class="ic--sm"></i>New component</button></div>
+      <div class="cgrid cgrid--tall">
+        <article class="ccard" aria-current="true"><div class="cstage" data-hq-content="producer"><span class="x-btn">Add to cart</span><span class="vdots"><i class="on"></i><i></i><i></i><i></i></span></div><div class="cmeta"><b>Button</b><small><span>4 variants</span><span>r3</span><span>used in 9 screens</span></small></div></article>
+        <article class="ccard"><div class="cstage" data-hq-content="producer"><span class="x-chips"><i>50 g</i><i class="on">100 g</i><i>250 g</i></span><span class="vdots"><i class="on"></i><i></i></span></div><div class="cmeta"><b>Size chips</b><small><span>2 variants</span><span>r1</span><span>new in v4</span></small></div></article>
+        <article class="ccard is-hover"><div class="cstage" data-hq-content="producer"><span class="x-step">−<span>2</span>+</span><span class="vdots"><i class="on"></i><i></i><i></i></span></div><div class="cmeta"><b>Quantity stepper</b><small><span>3 variants</span><span>r2</span><span>used in 2 screens</span></small></div></article>
+        <article class="ccard"><div class="cstage" data-hq-content="producer"><span class="x-price">$14.00<s>$16.00</s></span><span class="vdots"><i class="on"></i><i></i></span></div><div class="cmeta"><b>Price</b><small><span>2 variants</span><span>r4</span><span>changed since export</span></small></div></article>
+        <article class="ccard"><div class="cstage" data-hq-content="producer"><span class="x-banner">Free shipping over $40 this week</span><span class="vdots"><i class="on"></i><i></i></span></div><div class="cmeta"><b>Promo banner</b><small><span>2 variants</span><span>r1</span><span>not rated yet</span></small></div></article>
+        <article class="ccard"><div class="cstage" data-hq-content="producer"><span class="x-card"><i></i><span>Breakfast Blend<small>100 g tin · $14.00</small></span></span><span class="vdots"><i class="on"></i><i></i><i></i></span></div><div class="cmeta"><b>Cart line</b><small><span>3 variants</span><span>r2</span><span>used in 2 screens</span></small></div></article>
+        <article class="ccard"><div class="cstage" data-hq-content="producer"><svg class="x-stars" viewBox="0 0 31.6 6" role="img" aria-label="4 of 5 stars"><use href="#cap-star" x="0"/><use href="#cap-star" x="6.4"/><use href="#cap-star" x="12.8"/><use href="#cap-star" x="19.2"/><use href="#cap-star" x="25.6" fill="none" stroke="#D9A441" stroke-width=".55"/></svg><span class="vdots"><i class="on"></i></span></div><div class="cmeta"><b>Rating</b><small><span>1 variant</span><span>r1</span><span>used in 3 screens</span></small></div></article>
+        <article class="ccard"><div class="cstage cstage--dark" data-hq-content="producer"><span class="x-toast">Added to cart · View cart</span><span class="vdots"><i class="on"></i><i></i></span></div><div class="cmeta"><b>Toast</b><small><span>2 variants</span><span>r2</span><span>has motion</span></small></div></article>
+        <article class="ccard"><div class="cstage" data-hq-content="producer"><span class="x-field">Card number</span><span class="vdots"><i class="on"></i><i></i><i></i><i></i></span></div><div class="cmeta"><b>Text field</b><small><span>4 variants</span><span>r3</span><span>used in 5 screens</span></small></div></article>
+        <article class="ccard"><div class="cstage" data-hq-content="producer"><span class="x-badge">New blend</span><span class="vdots"><i class="on"></i><i></i><i></i></span></div><div class="cmeta"><b>Badge</b><small><span>3 variants</span><span>r1</span><span>unused in flows</span></small></div></article>
+        <article class="ccard"><div class="cstage" data-hq-content="producer"><span class="x-tabs"><i class="on">Details</i><i>Brewing</i><i>Reviews</i></span><span class="vdots"><i class="on"></i><i></i></span></div><div class="cmeta"><b>Tabs</b><small><span>2 variants</span><span>r1</span><span>has motion</span></small></div></article>
+        <article class="ccard"><div class="cstage" data-hq-content="producer"><span class="x-btn x-btn--quiet">Have a gift card?</span><span class="vdots"><i class="on"></i><i></i></span></div><div class="cmeta"><b>Text link</b><small><span>2 variants</span><span>r1</span><span>used in 1 screen</span></small></div></article>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="screen" id="component-detail" data-shell data-panels="lr" data-tab="resources" data-view="Components" data-title="Component detail — specimen sheet" data-note="Variants down, states across, every cell a real sandbox render. Selecting a cell fills the props inspector; chips show what differs from the base variant. Usage lists the screens and flows that contain the component.">
+  <div class="pagegrid" data-cols="220px 1fr 300px">
+    <nav class="filters" aria-label="Components">
+      <span class="field field--search"><i data-ic="search" class="ic--sm"></i>Search</span>
+      <span class="eyebrow lsec">Buttons</span><span class="frow" aria-current="true">Button<small>r3</small></span><span class="frow">Text link<small>r1</small></span><span class="frow">Quantity stepper<small>r2</small></span>
+      <span class="eyebrow lsec">Forms</span><span class="frow">Text field<small>r3</small></span><span class="frow">Size chips<small>r1</small></span><span class="frow">Tabs<small>r1</small></span>
+      <span class="eyebrow lsec">Commerce</span><span class="frow">Price<small>r4</small></span><span class="frow">Cart line<small>r2</small></span><span class="frow">Promo banner<small>r1</small></span><span class="frow">Rating<small>r1</small></span>
+      <span class="eyebrow lsec">Feedback</span><span class="frow">Toast<small>r2</small></span><span class="frow">Badge<small>r1</small></span>
+    </nav>
+    <div class="main">
+      <div class="phead"><h2>Button</h2><span class="chip chip--line">r3 · immutable</span><span class="seg" role="group" aria-label="View"><button type="button" aria-pressed="true">Specimen</button><button type="button">Single</button><button type="button">Motion</button></span><span class="grow"></span><span class="seg seg--sm" role="group" aria-label="Backdrop"><button type="button" aria-pressed="true">Grid</button><button type="button">Light</button><button type="button">Dark</button></span><button class="btn" type="button"><i data-ic="star" class="ic--sm"></i>Rate taste</button></div>
+      <div class="pad">
+        <div class="matrix" role="grid" aria-label="Variants by state">
+          <span class="mh"></span><span class="mh">Default</span><span class="mh">Hover</span><span class="mh">Focus</span><span class="mh">Pressed</span><span class="mh">Disabled</span><span class="mh">Busy</span>
+          <span class="mv"><span>Primary<small>base</small></span></span><span class="mc" data-hq-content="producer"><span class="x-btn x-btn--sm">Add to cart</span></span><span class="mc is-current" data-hq-content="producer"><span class="x-btn x-btn--sm s-hover">Add to cart</span></span><span class="mc" data-hq-content="producer"><span class="x-btn x-btn--sm s-focus">Add to cart</span></span><span class="mc" data-hq-content="producer"><span class="x-btn x-btn--sm s-press">Add to cart</span></span><span class="mc" data-hq-content="producer"><span class="x-btn x-btn--sm s-off">Add to cart</span></span><span class="mc" data-hq-content="producer"><span class="x-btn x-btn--sm s-busy">Add to cart</span></span>
+          <span class="mv"><span>Secondary<small>2 props differ</small></span></span><span class="mc" data-hq-content="producer"><span class="x-btn x-btn--sm x-btn--secondary">View cart</span></span><span class="mc" data-hq-content="producer"><span class="x-btn x-btn--sm x-btn--secondary s-hover">View cart</span></span><span class="mc" data-hq-content="producer"><span class="x-btn x-btn--sm x-btn--secondary s-focus">View cart</span></span><span class="mc" data-hq-content="producer"><span class="x-btn x-btn--sm x-btn--secondary s-press">View cart</span></span><span class="mc" data-hq-content="producer"><span class="x-btn x-btn--sm x-btn--secondary s-off">View cart</span></span><span class="mc" data-hq-content="producer"><span class="x-btn x-btn--sm x-btn--secondary s-busy">View cart</span></span>
+          <span class="mv"><span>Quiet<small>3 props differ</small></span></span><span class="mc" data-hq-content="producer"><span class="x-btn x-btn--sm x-btn--quiet">Gift card?</span></span><span class="mc" data-hq-content="producer"><span class="x-btn x-btn--sm x-btn--quiet s-hover">Gift card?</span></span><span class="mc" data-hq-content="producer"><span class="x-btn x-btn--sm x-btn--quiet s-focus">Gift card?</span></span><span class="mc" data-hq-content="producer"><span class="x-btn x-btn--sm x-btn--quiet s-press">Gift card?</span></span><span class="mc" data-hq-content="producer"><span class="x-btn x-btn--sm x-btn--quiet s-off">Gift card?</span></span><span class="mc hatch">no busy state</span>
+          <span class="mv"><span>Danger<small>1 prop differs</small></span></span><span class="mc" data-hq-content="producer"><span class="x-btn x-btn--sm x-btn--danger">Remove</span></span><span class="mc" data-hq-content="producer"><span class="x-btn x-btn--sm x-btn--danger s-hover">Remove</span></span><span class="mc" data-hq-content="producer"><span class="x-btn x-btn--sm x-btn--danger s-focus">Remove</span></span><span class="mc" data-hq-content="producer"><span class="x-btn x-btn--sm x-btn--danger s-press">Remove</span></span><span class="mc" data-hq-content="producer"><span class="x-btn x-btn--sm x-btn--danger s-off">Remove</span></span><span class="mc" data-hq-content="producer"><span class="x-btn x-btn--sm x-btn--danger s-busy">Remove</span></span>
+        </div>
+        <p class="cap-t">States come from each variant’s own props where the component declares them (<span class="mono">disabled</span>, <span class="mono">busy</span>) and from forced pseudo-states in the sandbox for hover, focus and pressed. Arrow keys move between cells.</p>
+        <div class="g2" data-cols="1.15fr 1fr">
+          <div class="card"><h4 class="eyebrow">Used in · 9 screens, 2 flows</h4>
+            <div class="usage" data-flow="1"><span class="bead">3</span><span><b>Product v4</b> · Checkout</span><span>Primary</span></div>
+            <div class="usage" data-flow="1"><span class="bead">4</span><span><b>Cart v2</b> · Checkout</span><span>Primary, Danger</span></div>
+            <div class="usage" data-flow="1"><span class="bead">5</span><span><b>Payment v5</b> · Checkout, Gift a tin</span><span>Primary, Quiet</span></div>
+            <div class="usage" data-flow="3"><span class="bead">1</span><span><b>Gift landing v1</b> · Gift a tin</span><span>Secondary</span></div>
+            <div class="usage"><i data-ic="grid" class="ic--sm"></i><span><b>Autumn launch board</b> · 1 placement</span><span>Primary</span></div>
+            <div class="rowx"><button class="btn btn--sm" type="button">Show on board</button><button class="btn btn--sm btn--ghost" type="button">All 9 screens</button></div>
+          </div>
+          <div class="card"><h4 class="eyebrow">Revisions</h4>
+            <div class="usage"><i data-ic="check" class="ic--sm"></i><span><b>r3</b> · pill radius, clay fill</span><span>12 Nov</span></div>
+            <div class="usage"><span></span><span><b>r2</b> · busy state added</span><span>4 Nov</span></div>
+            <div class="usage"><span></span><span><b>r1</b> · first import</span><span>21 Oct</span></div>
+            <div class="rowx"><button class="btn btn--sm" type="button"><i data-ic="side" class="ic--sm"></i>Compare r2 ↔ r3</button></div>
+            <h4 class="eyebrow">Motion</h4>
+            <div class="usage"><i data-ic="motion" class="ic--sm"></i><span><b>Press</b> · scale 0.97</span><span>90 ms</span></div>
+          </div>
+        </div>
+      </div>
+    </div>
+    <aside class="drawer" aria-label="Props">
+      <div class="side__head"><h3>Primary · Hover</h3><button class="ib ib--sm" type="button" aria-label="Reset props"><i data-ic="undo"></i></button></div>
+      <div class="insp__sub"><span>Differs from Primary · Default by</span><span class="propchip">:hover</span></div>
+      <div class="insp__sec"><h4>Props</h4>
+        <dl class="kv"><dt>label</dt><dd><span class="field grow">Add to cart</span></dd>
+          <dt>tone</dt><dd><span class="vpick">primary<i data-ic="chev" class="ic--sm"></i></span></dd>
+          <dt>size</dt><dd><span class="seg seg--sm"><button type="button">sm</button><button type="button" aria-pressed="true">md</button><button type="button">lg</button></span></dd>
+          <dt>radius</dt><dd><span class="field"><b>999</b><span class="muted">px</span></span></dd>
+          <dt>fill</dt><dd><span class="swatch" data-fill="#C8643C"></span><span class="mono">color.clay.500</span></dd>
+          <dt>disabled</dt><dd><span class="switch" role="switch" aria-checked="false" aria-label="disabled"></span></dd>
+          <dt>busy</dt><dd><span class="switch" role="switch" aria-checked="false" aria-label="busy"></span></dd></dl>
+      </div>
+      <div class="insp__sec"><h4>Forced state</h4>
+        <span class="seg seg--sm"><button type="button">None</button><button type="button" aria-pressed="true">Hover</button><button type="button">Focus</button><button type="button">Pressed</button></span>
+      </div>
+      <div class="insp__sec"><h4>Tokens used</h4>
+        <div class="usage"><span class="swatch" data-fill="#C8643C"></span><span class="mono">color.clay.500</span><span>fill</span></div>
+        <div class="usage"><span class="swatch" data-fill="#B5552F"></span><span class="mono">color.clay.600</span><span>hover</span></div>
+        <div class="usage"><span class="swatch" data-fill="#FFFFFF"></span><span class="mono">color.paper.0</span><span>label</span></div>
+        <div class="usage"><i data-ic="token" class="ic--sm"></i><span class="mono">radius.pill → 999px</span><span>alias</span></div>
+      </div>
+      <span class="grow"></span>
+      <div class="insp__sec"><div class="rowx"><button class="btn btn--sm btn--primary" type="button">Save as variant</button><button class="btn btn--sm" type="button">Place on board</button></div></div>
+    </aside>
+  </div>
+</section>
+
+<h2 class="g-sec gallery-only">5 · References</h2>
+<p class="gallery-only">The library is for collecting and filing; the graph shows how sites, pages, apps, flows and screens relate, as real nodes and edges on the same kind of surface as the board.</p>
+
+<section class="screen" id="references" data-shell data-panels="lr" data-tab="resources" data-view="References" data-title="References — library" data-note="Collections on the left, a masonry of cards that keep their true shape, and a detail drawer for the selected reference with source, rights and where it is used in this project.">
+  <div class="pagegrid" data-cols="220px 1fr 320px">
+    <nav class="filters" aria-label="Collections">
+      <span class="eyebrow lsec">Collections</span>
+      <span class="frow" aria-current="true"><i data-ic="stack"></i>All references<small>14</small></span><span class="frow">Checkout patterns<small>6</small></span><span class="frow">Pricing pages<small>3</small></span><span class="frow">Ticketing<small>4</small></span><span class="frow">Unsorted<small>1</small></span>
+      <span class="frow muted"><i data-ic="plus"></i>New collection</span>
+      <span class="eyebrow lsec">Tags</span><span class="frow">pricing<small>3</small></span><span class="frow">forms<small>5</small></span><span class="frow">maps<small>2</small></span><span class="frow">confirmation<small>2</small></span>
+      <span class="eyebrow lsec">Rights</span><span class="frow">Reference only<small>11</small></span><span class="frow">Licensed<small>2</small></span><span class="frow">Not recorded<small>1</small></span>
+    </nav>
+    <div class="main">
+      <div class="phead"><h2>References</h2><span class="count">14</span><span class="seg" role="group" aria-label="View"><button type="button" aria-pressed="true"><i data-ic="grid" class="ic--sm"></i>Library</button><button type="button"><i data-ic="route" class="ic--sm"></i>Graph</button></span><span class="grow"></span><span class="field field--search" data-size="190,"><i data-ic="search" class="ic--sm"></i>Search</span><button class="btn btn--primary" type="button"><i data-ic="upload" class="ic--sm"></i>Import screenshots</button></div>
+      <div class="dropzone"><i data-ic="upload"></i><span class="grow">Drop screenshots here or paste with <span class="kbd">Ctrl V</span>. They land in Unsorted until you add a source and rights.</span></div>
+      <div class="rgrid">
+        <article class="rcard" aria-current="true"><div class="rthumb" data-hq-content="captured"><svg viewBox="0 0 288 180"><use href="#ref-pricing"/></svg></div><div class="rmeta"><b>Fennel &amp; Fig — pricing</b><small>fennelandfig.example/pricing · 3 Nov</small><div class="rowx"><span class="chip">pricing</span><span class="chip chip--line">Reference only</span><span class="chip chip--accent">On board</span></div></div></article>
+        <article class="rcard"><div class="rthumb rthumb--phone" data-hq-content="captured"><svg viewBox="0 0 90 195"><use href="#rf-fares"/></svg></div><div class="rmeta"><b>Harbourline — fares</b><small>Harbourline Ferries · iOS · 28 Oct</small><div class="rowx"><span class="chip">ticketing</span><span class="chip chip--line">Reference only</span></div></div></article>
+        <article class="rcard"><div class="rthumb rthumb--phone" data-hq-content="captured"><svg viewBox="0 0 90 195"><use href="#rf-ticket"/></svg></div><div class="rmeta"><b>Harbourline — ticket</b><small>Harbourline Ferries · iOS · 28 Oct</small><div class="rowx"><span class="chip">confirmation</span><span class="chip chip--accent">Pinned</span></div></div></article>
+        <article class="rcard"><div class="rthumb rthumb--phone" data-hq-content="captured"><svg viewBox="0 0 90 195"><use href="#rm-map"/></svg></div><div class="rmeta"><b>Atlas Weekend Market — map</b><small>Android · 19 Oct</small><div class="rowx"><span class="chip">maps</span><span class="chip chip--line">Licensed</span></div></div></article>
+        <article class="rcard"><div class="rthumb hatch" data-size=",120">Image not stored<br>source still recorded</div><div class="rmeta"><b>Fennel &amp; Fig — menu</b><small>fennelandfig.example/menu · 21 Oct</small><div class="rowx"><span class="status status--warn">No image</span><button class="btn btn--sm" type="button">Recapture</button></div></div></article>
+        <article class="rcard"><div class="rthumb rthumb--phone" data-hq-content="captured"><svg viewBox="0 0 90 195"><use href="#rm-stall"/></svg></div><div class="rmeta"><b>Atlas Weekend Market — stall</b><small>Android · 19 Oct</small><div class="rowx"><span class="chip">detail page</span><span class="chip chip--line">Licensed</span></div></div></article>
+      </div>
+    </div>
+    <aside class="drawer" aria-label="Reference details">
+      <div class="side__head"><h3>Fennel &amp; Fig — pricing</h3><button class="ib ib--sm" type="button" aria-label="Open full size"><i data-ic="ext"></i></button><button class="ib ib--sm" type="button" aria-label="Close"><i data-ic="close"></i></button></div>
+      <div class="insp__sec"><div class="capbox" data-hq-content="captured"><svg viewBox="0 0 288 180"><use href="#ref-pricing"/></svg></div></div>
+      <div class="insp__sec"><dl class="kv"><dt>Source</dt><dd class="mono">fennelandfig.example/pricing</dd><dt>Captured</dt><dd>3 Nov 2026 · 1440 × 900</dd><dt>Rights</dt><dd><span class="vpick">Reference only<i data-ic="chev" class="ic--sm"></i></span></dd><dt>Collection</dt><dd>Pricing pages</dd><dt>Tags</dt><dd><span class="chip">pricing</span><span class="chip">three tiers</span><button class="ib ib--sm" type="button" aria-label="Add tag"><i data-ic="plus"></i></button></dd><dt>Rating</dt><dd><span class="stars"><i data-ic="star" class="on"></i><i data-ic="star" class="on"></i><i data-ic="star" class="on"></i><i data-ic="star" class="on"></i><i data-ic="star" class="off"></i></span></dd></dl></div>
+      <div class="insp__sec"><h4>Used in this project</h4>
+        <div class="usage"><i data-ic="grid" class="ic--sm"></i><span><b>Autumn launch board</b></span><span>1 placement</span></div>
+        <div class="usage"><i data-ic="side" class="ic--sm"></i><span><b>Compare</b> · “Pricing ideas”</span><span>panel C</span></div>
+        <div class="usage"><i data-ic="route" class="ic--sm"></i><span><b>Graph</b> · /pricing</span><span>2 captures</span></div>
+      </div>
+      <span class="grow"></span>
+      <div class="insp__sec"><div class="rowx"><button class="btn btn--sm btn--primary" type="button">Place on board</button><button class="btn btn--sm" type="button">Open in graph</button></div></div>
+    </aside>
+  </div>
+</section>
+
+<section class="screen" id="reference-graph" data-shell data-panels="r" data-tab="resources" data-view="References" data-title="References — graph" data-note="Subjects are nodes: a site holds pages, an app holds flows and screens. A flow is the same thread as on the board. Stacked corners mean several captures of one subject; dashed lines are pins into this project. The panel shows the selected subject.">
+  <div class="board" data-board="ref-graph">
+    <div class="float bar at-tl"><span class="seg" role="group" aria-label="View"><button type="button"><i data-ic="grid" class="ic--sm"></i>Library</button><button type="button" aria-pressed="true"><i data-ic="route" class="ic--sm"></i>Graph</button></span><span class="vsep"></span><button class="ib" type="button" aria-label="Search subjects"><i data-ic="search"></i></button><button class="ib" type="button" aria-label="Filter"><i data-ic="filter"></i></button></div>
+    <aside class="float side" aria-label="Subject">
+      <div class="side__head"><i data-ic="globe"></i><h3>/pricing</h3><span class="chip chip--line">Page</span></div>
+      <div class="insp__sub"><span>fennelandfig.example</span><i data-ic="caret" class="ic--sm"></i><span>Pricing</span></div>
+      <div class="insp__sec"><dl class="kv"><dt>Rating</dt><dd><span class="stars"><i data-ic="star" class="on"></i><i data-ic="star" class="on"></i><i data-ic="star" class="on"></i><i data-ic="star" class="on"></i><i data-ic="star" class="off"></i></span><span class="muted">4 of 5</span></dd><dt>Parent</dt><dd>Site · fennelandfig.example</dd><dt>Pinned to</dt><dd><i data-ic="pin" class="ic--sm"></i>Autumn launch</dd></dl></div>
+      <div class="insp__sec"><h4>Captures · 2</h4>
+        <div class="caprow" aria-current="true"><span class="th" data-hq-content="captured"><svg viewBox="0 0 288 180"><use href="#ref-pricing"/></svg></span><span><b>3 Nov 2026</b><small>1440 × 900 · Reference only</small><span class="status status--ok">Present</span></span></div>
+        <div class="caprow"><span class="th hatch" data-size=",48">no file</span><span><b>21 Oct 2026</b><small>1440 × 900 · Reference only</small><span class="status status--bad">File missing from storage</span></span></div>
+        <div class="rowx"><button class="btn btn--sm" type="button"><i data-ic="side" class="ic--sm"></i>Compare captures</button><button class="btn btn--sm btn--ghost" type="button">Locate file</button></div>
+      </div>
+      <div class="insp__sec"><h4>What a missing image means</h4>
+        <div class="hsrow"><span class="status status--ok"></span><span><b>Present</b></span><span>image stored</span></div>
+        <div class="hsrow"><span class="status status--idle"></span><span><b>No image</b></span><span>record only</span></div>
+        <div class="hsrow"><span class="status status--bad"></span><span><b>File missing</b></span><span>was stored, now gone</span></div>
+        <div class="hsrow"><span class="status status--warn"></span><span><b>Source unavailable</b></span><span>cannot recapture now</span></div>
+        <div class="hsrow"><span class="status status--info"></span><span><b>Gone at source</b></span><span>page was removed</span></div>
+      </div>
+      <span class="grow"></span>
+      <div class="insp__sec"><div class="rowx"><button class="btn btn--sm btn--primary" type="button">Place on board</button><button class="btn btn--sm" type="button"><i data-ic="ext" class="ic--sm"></i>Open source</button></div></div>
+    </aside>
+    <div class="float legend" data-pos="560," data-rb=",12" aria-label="Legend">
+      <svg viewBox="0 0 44 10"><path class="thread thread--hier" data-flow="0" d="M2 5h40"/></svg><span>Contains</span>
+      <svg viewBox="0 0 44 10"><path class="thread" data-flow="2" d="M2 5h40"/></svg><span>Flow step</span>
+      <svg viewBox="0 0 44 10"><path class="thread thread--hier thread--exit" data-flow="0" d="M2 5h40"/></svg><span>Pinned to this project</span>
+    </div>
+    <div class="float zoomc" data-rb="324,12" data-use="zoomc" data-omit="minimap" data-active="board"></div>
+  </div>
+</section>
+<h2 class="g-sec gallery-only">6 · Empty, loading and error states</h2>
+<p class="gallery-only">Every surface gets all three. Empty states say what the surface is for and offer the first action; loading shows structure before pixels; errors say what is safe, what is lost and what to do.</p>
+
+<section class="screen sheet" id="states-1" data-title="States — board, flows, compare" data-note="Three states for each of the three working surfaces.">
+  <h2>Empty, loading and error — Board, Flows, Compare</h2><p>Skeletons shimmer only on HQ chrome placeholders. A capture is either absent (outline) or present; it never fades in.</p>
+  <div class="tiles">
+    <figure class="tile"><figcaption class="tile__cap"><b>Board · empty</b>new project</figcaption><div class="tile__body tile__body--board"><div class="empty">
+      <div class="empty__art"><span class="slot">1</span><span class="slotline"></span><span class="slot">2</span><span class="slotline"></span><span class="slot">3</span></div>
+      <h4>Nothing on this board yet</h4><p>Add versions, references or components. Screens that belong to a flow connect themselves.</p>
+      <div class="acts"><button class="btn btn--primary btn--sm" type="button"><i data-ic="plus" class="ic--sm"></i>Add item</button><button class="btn btn--sm" type="button">Import screenshots</button><button class="btn btn--sm btn--ghost" type="button">Paste <span class="kbd">Ctrl V</span></button></div></div></div></figure>
+    <figure class="tile"><figcaption class="tile__cap"><b>Board · loading</b>arrangement first, captures after</figcaption><div class="tile__body tile__body--board">
+      <span class="sk abs" data-pos="28,30,96,60"></span><span class="mini-thread" data-pos="124,58,28"></span><span class="sk abs" data-pos="152,30,96,60"></span><span class="mini-thread" data-pos="248,58,28"></span><span class="sk abs" data-pos="276,30,96,60"></span>
+      <span class="sk abs" data-pos="28,116,96,60"></span><span class="sk abs" data-pos="152,116,96,60"></span><span class="sk abs" data-pos="392,30,34,74"></span>
+      <span class="chip abs" data-pos="14,182"><span class="status status--info">Arrangement ready</span> · fetching 9 of 14 captures</span></div></figure>
+    <figure class="tile"><figcaption class="tile__cap"><b>Board · error</b>save failed, and one version is gone</figcaption><div class="tile__body tile__body--board">
+      <div class="notice notice--bad"><i data-ic="warn"></i><span><b>The board could not be saved.</b> Your last 3 edits are kept in this window.</span><button class="btn btn--sm" type="button">Retry</button></div>
+      <span class="hatch abs" data-pos="28,64,150,94">Version v4 is not in<br>Project views</span>
+      <div class="abs col" data-pos="196,66,224"><span><b>Product keeps its place.</b></span><span class="muted">The frame, the layer and step 3 of Checkout stay; only the picture is missing.</span><span class="rowx"><button class="btn btn--sm" type="button">Pick a version</button><button class="btn btn--sm btn--ghost" type="button">Remove</button></span></div></div></figure>
+
+    <figure class="tile"><figcaption class="tile__cap"><b>Flows · empty</b>no saved flow in this project</figcaption><div class="tile__body"><div class="empty">
+      <div class="stepguide" data-flow="1"><div><span class="bead bead--ring">1</span>Place two screens on the board</div><div><span class="bead bead--ring">2</span>Drag from a button to the next screen</div><div><span class="bead bead--ring">3</span>Press Play to walk it</div></div>
+      <h4>No flows yet</h4>
+      <div class="acts"><button class="btn btn--primary btn--sm" type="button"><i data-ic="plus" class="ic--sm"></i>New flow</button><button class="btn btn--sm" type="button">Start from the board selection</button></div></div></div></figure>
+    <figure class="tile"><figcaption class="tile__cap"><b>Flows · loading</b>map lens</figcaption><div class="tile__body tile__body--board">
+      <span class="sk abs" data-pos="26,60,70,44"></span><span class="mini-thread" data-pos="96,80,30"></span><span class="sk abs" data-pos="126,60,70,44"></span><span class="mini-thread" data-pos="196,80,30"></span><span class="sk abs" data-pos="226,60,70,44"></span><span class="mini-thread" data-pos="296,80,30"></span><span class="sk abs" data-pos="326,60,70,44"></span>
+      <span class="sk abs" data-pos="126,136,70,44"></span><span class="mini-thread" data-flow="3" data-pos="196,156,30"></span><span class="sk abs" data-pos="226,136,70,44"></span>
+      <span class="chip abs" data-pos="14,16"><span class="status status--info">Reading 3 flows</span></span></div></figure>
+    <figure class="tile"><figcaption class="tile__cap"><b>Flows · error</b>validation problems, flow still plays</figcaption><div class="tile__body"><div class="col pad-s">
+      <div class="issue"><i data-ic="warn"></i><span><b>“Gift card” has no target</b>Payment · the screen it pointed to left this flow.</span><button class="btn btn--sm" type="button">Retarget</button></div>
+      <div class="issue issue--warn"><i data-ic="info"></i><span><b>Order history cannot be reached</b>No link leads to it from the start screen.</span><button class="btn btn--sm" type="button">Connect</button></div>
+      <div class="issue issue--warn"><i data-ic="info"></i><span><b>Two hotspots overlap on Cart</b>“Checkout” and “Apply code” share 40% of their area.</span><button class="btn btn--sm" type="button">Show</button></div>
+      <span class="muted">Play skips broken links and lists them at the end.</span></div></div></figure>
+
+    <figure class="tile"><figcaption class="tile__cap"><b>Compare · empty</b>nothing chosen</figcaption><div class="tile__body"><div class="empty">
+      <div class="empty__art"><span class="slot" data-size="96,60">A</span><span class="slot" data-size="96,60">B</span></div>
+      <h4>Pick two versions to compare</h4><p>Choose them here, or drag versions in from the board.</p>
+      <div class="acts"><button class="btn btn--primary btn--sm" type="button">Choose versions</button><button class="btn btn--sm" type="button">Last two versions of Product</button></div></div></div></figure>
+    <figure class="tile"><figcaption class="tile__cap"><b>Compare · loading</b>one side still arriving</figcaption><div class="tile__body"><div class="g2 pad-s" data-cols="1fr 1fr">
+      <div class="col"><span class="rowx"><span class="role">A</span><b>v3 · 4 Nov</b></span><div class="capbox" data-hq-content="captured"><svg viewBox="0 0 288 180"><use href="#cap-product-v3"/></svg></div></div>
+      <div class="col"><span class="rowx"><span class="role role--b">B</span><b>v4 · 12 Nov</b></span><span class="sk" data-size=",126"></span><span class="muted">Fetching capture · 1.2 MB</span></div></div></div></figure>
+    <figure class="tile"><figcaption class="tile__cap"><b>Compare · error</b>a version has no stored image</figcaption><div class="tile__body"><div class="g2 pad-s" data-cols="1fr 1fr">
+      <div class="col"><span class="rowx"><span class="role">A</span><b>v2 · 28 Oct</b></span><span class="hatch" data-size=",126">Image not stored<br>for v2</span><span class="rowx"><button class="btn btn--sm" type="button">Pick another</button><button class="btn btn--sm btn--ghost" type="button">Recapture</button></span></div>
+      <div class="col"><span class="rowx"><span class="role role--b">B</span><b>v4 · 12 Nov</b></span><div class="capbox" data-hq-content="captured"><svg viewBox="0 0 288 180"><use href="#cap-product"/></svg></div></div></div></div></figure>
+  </div>
+</section>
+
+<section class="screen sheet" id="states-2" data-title="States — components, references, graph" data-note="Three states for each of the three library surfaces.">
+  <h2>Empty, loading and error — Components, References, Reference graph</h2><p>Errors name the object, keep what can be kept and put the fix next to the problem.</p>
+  <div class="tiles">
+    <figure class="tile"><figcaption class="tile__cap"><b>Components · empty</b></figcaption><div class="tile__body"><div class="empty">
+      <div class="empty__art"><i data-ic="comp"></i></div><h4>No components in this project</h4><p>Components are rendered in a sandbox, with named variants you can place on the board.</p>
+      <div class="acts"><button class="btn btn--primary btn--sm" type="button"><i data-ic="plus" class="ic--sm"></i>New component</button><button class="btn btn--sm" type="button">Import from a source</button></div></div></div></figure>
+    <figure class="tile"><figcaption class="tile__cap"><b>Components · loading</b>catalog</figcaption><div class="tile__body"><div class="g2 pad-s" data-cols="1fr 1fr 1fr">
+      <span class="sk" data-size=",74"></span><span class="sk" data-size=",74"></span><span class="sk" data-size=",74"></span><span class="sk" data-size=",74"></span><span class="sk" data-size=",74"></span><span class="sk" data-size=",74"></span></div></div></figure>
+    <figure class="tile"><figcaption class="tile__cap"><b>Components · error</b>sandbox render failed</figcaption><div class="tile__body">
+      <div class="notice notice--bad"><i data-ic="warn"></i><span><b>Button r3 did not render.</b> <span class="mono">size</span> must be one of sm, md, lg — got “xl”.</span><button class="btn btn--sm" type="button">Reset props</button></div>
+      <div class="g2 pad-s" data-cols="1fr 1fr"><span class="hatch" data-size=",104">No render</span><div class="col"><span class="muted">The last good render (r2) and every saved variant are untouched.</span><span class="rowx"><button class="btn btn--sm" type="button">Show log</button><button class="btn btn--sm btn--ghost" type="button">Open r2</button></span></div></div></div></figure>
+
+    <figure class="tile"><figcaption class="tile__cap"><b>References · empty</b></figcaption><div class="tile__body"><div class="empty">
+      <div class="empty__art"><i data-ic="upload"></i></div><h4>Drop screenshots anywhere on this page</h4><p>Each one keeps its source, capture date and usage rights, so you can tell later whether it may be reused.</p>
+      <div class="acts"><button class="btn btn--primary btn--sm" type="button">Import screenshots</button><button class="btn btn--sm" type="button">Add a site or app</button></div></div></div></figure>
+    <figure class="tile"><figcaption class="tile__cap"><b>References · loading</b>import in progress</figcaption><div class="tile__body"><div class="col pad-s">
+      <span class="rowx"><b class="grow">Importing 6 screenshots</b><span class="muted">4 of 6</span><button class="btn btn--sm btn--ghost" type="button">Cancel</button></span><span class="prog"><i></i></span>
+      <div class="g2" data-cols="1fr 1fr 1fr 1fr"><div class="capbox" data-hq-content="captured"><svg viewBox="0 0 288 180"><use href="#ref-pricing"/></svg></div><div class="capbox" data-hq-content="captured"><svg viewBox="0 0 288 180"><use href="#ref-menu"/></svg></div><span class="sk" data-size=",62"></span><span class="sk" data-size=",62"></span></div>
+      <span class="muted">Imported items are usable straight away; the rest keep arriving.</span></div></div></figure>
+    <figure class="tile"><figcaption class="tile__cap"><b>References · error</b>some files skipped</figcaption><div class="tile__body">
+      <div class="notice"><i data-ic="warn"></i><span><b>2 of 6 files were skipped.</b> The other 4 are in Unsorted.</span><button class="btn btn--sm" type="button">Review</button></div>
+      <div class="col pad-s"><div class="usage"><i data-ic="image" class="ic--sm"></i><span><b>harbour-fares.heic</b></span><span>type not supported</span></div><div class="usage"><i data-ic="image" class="ic--sm"></i><span><b>market-map-full.png</b></span><span>file is too large</span></div><div class="usage"><i data-ic="info" class="ic--sm"></i><span><b>1 item has no rights recorded</b></span><button class="btn btn--sm" type="button">Add</button></div></div></div></figure>
+
+    <figure class="tile"><figcaption class="tile__cap"><b>Graph · empty</b></figcaption><div class="tile__body tile__body--board"><div class="empty">
+      <div class="empty__art"><span class="slot" data-size="74,26">Site</span><span class="slotline"></span><span class="slot" data-size="46,30">Page</span></div><h4>No subjects yet</h4><p>Add a site or an app. Pages, flows and screens hang off it, each with its captures.</p>
+      <div class="acts"><button class="btn btn--primary btn--sm" type="button">Add a site</button><button class="btn btn--sm" type="button">Add an app</button><button class="btn btn--sm btn--ghost" type="button">Build from the library</button></div></div></div></figure>
+    <figure class="tile"><figcaption class="tile__cap"><b>Graph · loading</b></figcaption><div class="tile__body tile__body--board">
+      <span class="sk abs" data-pos="24,84,110,26"></span><span class="mini-thread" data-flow="0" data-pos="134,96,36"></span><span class="sk abs" data-pos="170,30,70,44"></span><span class="sk abs" data-pos="170,84,70,44"></span><span class="sk abs" data-pos="170,138,70,44"></span>
+      <span class="sk abs" data-pos="290,56,30,64"></span><span class="sk abs" data-pos="334,56,30,64"></span><span class="sk abs" data-pos="378,56,30,64"></span>
+      <span class="chip abs" data-pos="14,182"><span class="status status--info">Reading 11 subjects</span></span></div></figure>
+    <figure class="tile"><figcaption class="tile__cap"><b>Graph · error</b>source cannot be reached</figcaption><div class="tile__body tile__body--board">
+      <span class="hatch abs" data-pos="28,40,128,80">Source unavailable</span>
+      <div class="abs col" data-pos="176,36,246"><span><b>/menu could not be recaptured.</b></span><span class="muted">The page did not answer. The subject, its rating and its place in the graph are kept; the earlier capture has no stored image.</span><span class="rowx"><button class="btn btn--sm" type="button">Try again</button><button class="btn btn--sm btn--ghost" type="button">Keep as record only</button></span></div></div></figure>
+  </div>
+</section>
+
+<h2 class="g-sec gallery-only">7 · Component and state sheets</h2>
+<p class="gallery-only">Every board object and control in each of its states. These cells are drawn by the same renderer as the full screens.</p>
+
+<section class="screen sheet" id="sheet-nodes" data-title="Sheet — board objects and selection states" data-note="The five kinds of board object, then each state: hover, selected with handles, multi-selected, artboard, locked, missing, loading, out of focus, dragging, link target, marquee, and two zoom levels.">
+  <h2>Board objects and their states</h2><p>Labels and beads never scale with zoom. Below 64 px wide an item drops its title; below 30 px it drops the label row.</p>
+  <div class="spec spec--6">
+    <figure class="cell cell--h190"><div class="board" data-board="nd-screen"></div><figcaption><b>Screen</b>desktop version</figcaption></figure>
+    <figure class="cell cell--h190"><div class="board" data-board="nd-phone"></div><figcaption><b>Screen</b>phone version</figcaption></figure>
+    <figure class="cell cell--h190"><div class="board" data-board="nd-ref"></div><figcaption><b>Reference</b>matted, never in a flow</figcaption></figure>
+    <figure class="cell cell--h190"><div class="board" data-board="nd-note"></div><figcaption><b>Note</b>HQ chrome, themed <span class="chip chip--new">New</span></figcaption></figure>
+    <figure class="cell cell--h190"><div class="board" data-board="nd-comp"></div><figcaption><b>Component</b>sandbox render</figcaption></figure>
+    <figure class="cell cell--h190"><div class="board" data-board="nd-frame"></div><figcaption><b>Artboard</b>selected</figcaption></figure>
+    <figure class="cell cell--h190"><div class="board" data-board="nd-hover"></div><figcaption><b>Hover</b>edge darkens</figcaption></figure>
+    <figure class="cell cell--h190"><div class="board" data-board="nd-selected"></div><figcaption><b>Selected</b>ring, handles, size</figcaption></figure>
+    <figure class="cell cell--h190"><div class="board" data-board="nd-multi"></div><figcaption><b>Multi-select</b>union box</figcaption></figure>
+    <figure class="cell cell--h190"><div class="board" data-board="nd-marquee"></div><figcaption><b>Marquee</b>touch to select</figcaption></figure>
+    <figure class="cell cell--h190"><div class="board" data-board="nd-drag"></div><figcaption><b>Dragging</b>shadow lifts, ghost stays</figcaption></figure>
+    <figure class="cell cell--h190"><div class="board" data-board="nd-target"></div><figcaption><b>Link target</b>while connecting</figcaption></figure>
+    <figure class="cell cell--h190"><div class="board" data-board="nd-locked"></div><figcaption><b>Locked</b>lock mark, no handles</figcaption></figure>
+    <figure class="cell cell--h190"><div class="board" data-board="nd-missing"></div><figcaption><b>Missing</b>version not available</figcaption></figure>
+    <figure class="cell cell--h190"><div class="board" data-board="nd-loading"></div><figcaption><b>Loading</b>frame before pixels</figcaption></figure>
+    <figure class="cell cell--h190"><div class="board" data-board="nd-out"></div><figcaption><b>Out of focus</b>outline, pixels removed</figcaption></figure>
+    <figure class="cell cell--h190"><div class="board" data-board="nd-zoom-s"></div><figcaption><b>42% zoom</b>title dropped</figcaption></figure>
+    <figure class="cell cell--h190"><div class="board" data-board="nd-zoom-xs"></div><figcaption><b>20% zoom</b>label row dropped</figcaption></figure>
+  </div>
+  <div class="rules">
+    <span><b>Selection</b> is a 2 px accent ring outside the item with a 4 px gap, so it never covers a capture edge. Handles are 8 px squares with 24 px hit areas.</span>
+    <span><b>Focus</b> (keyboard) uses the standard HQ focus outline around the same ring; Tab follows flow order first, then reading order.</span>
+    <span><b>Out of focus</b> removes the pixels and leaves a dashed outline with the label. Captures are never dimmed, tinted or blurred.</span>
+  </div>
+</section>
+
+<section class="screen sheet" id="sheet-connectors" data-title="Sheet — connectors" data-note="Routing styles, the three stub kinds, parallel lanes, selection, the drag-to-connect gesture and its invalid case, hotspot origin, crossing artboards, and focus dimming.">
+  <h2>Connectors (threads)</h2><p>A thread is derived from the flow: it leaves the screen’s edge level with its hotspot and ends in an arrowhead at the target, so it never runs across a capture. It is 3 px in the flow’s colour with a board-coloured casing so crossings stay legible.</p>
+  <div class="spec spec--4">
+    <figure class="cell cell--h170"><div class="board" data-board="cx-ortho"></div><figcaption><b>Orthogonal</b>default, 10 px corners</figcaption></figure>
+    <figure class="cell cell--h170"><div class="board" data-board="cx-curve"></div><figcaption><b>Curved</b>per-board preference</figcaption></figure>
+    <figure class="cell cell--h170"><div class="board" data-board="cx-straight"></div><figcaption><b>Straight</b>when anchors line up</figcaption></figure>
+    <figure class="cell cell--h170"><div class="board" data-board="cx-kinds"></div><figcaption><b>Stubs</b>back, exit, missing target</figcaption></figure>
+    <figure class="cell cell--h170"><div class="board" data-board="cx-lanes"></div><figcaption><b>Shared path</b>two flows, parallel lanes</figcaption></figure>
+    <figure class="cell cell--h170"><div class="board" data-board="cx-selected"></div><figcaption><b>Selected</b>thicker, end handles to retarget</figcaption></figure>
+    <figure class="cell cell--h170"><div class="board" data-board="cx-hot"></div><figcaption><b>From a hotspot</b>port sits level with it</figcaption></figure>
+    <figure class="cell cell--h170"><div class="board" data-board="cx-anchors"></div><figcaption><b>Hover with Connect</b>four anchors appear</figcaption></figure>
+    <figure class="cell cell--h170"><div class="board" data-board="cx-rubber"></div><figcaption><b>Dragging</b>dashed line, target lights up</figcaption></figure>
+    <figure class="cell cell--h170"><div class="board" data-board="cx-invalid"></div><figcaption><b>Cannot link</b>locked target, neutral line</figcaption></figure>
+    <figure class="cell cell--h170"><div class="board" data-board="cx-cross"></div><figcaption><b>Across artboards</b>same thread</figcaption></figure>
+    <figure class="cell cell--h170"><div class="board" data-board="cx-dim"></div><figcaption><b>Another flow in focus</b>thread at 28%</figcaption></figure>
+  </div>
+  <div class="rules">
+    <span><b>Anchors.</b> Four per screen (edge midpoints). A link that starts from a hotspot slides its port along the edge to the hotspot’s row. The router picks the shortest pair; dragging an end handle overrides it.</span>
+    <span><b>Labels.</b> The hotspot label sits on the longest segment. It hides when the segment is shorter than the pill, and always shows for the selected thread.</span>
+    <span><b>Keyboard.</b> With a screen selected, <span class="kbd">C</span> starts a link, arrows or Tab choose the target, <span class="kbd">Enter</span> confirms, <span class="kbd">Esc</span> cancels.</span>
+  </div>
+</section>
+
+<section class="screen sheet" id="sheet-controls" data-title="Sheet — floating controls" data-note="Contextual toolbars for one item, several items and a thread; the tool dock and its button states; the zoom cluster with minimap at overview altitude; flow chips; layer rows; toasts and tooltips.">
+  <h2>Floating controls</h2><p>All chrome floats on the raised surface with one shadow role. Icon buttons are 30 px with 8 px radius; the selected tool is filled, never striped.</p>
+  <h3 class="sh">Contextual toolbar <small>appears 27 px above the selection, flips below when there is no room, follows the selection while panning</small></h3>
+  <div class="row row--c">
+    <div class="col"><div class="float ctx static" data-use="ctx-item"></div><span class="cap-t"><b>One item</b> duplicate, lock, hide, order, link, comment</span></div>
+    <div class="col"><div class="float ctx static" data-use="ctx-multi"></div><span class="cap-t"><b>Several items</b> align, distribute, tidy, group, lock</span></div>
+    <div class="col"><div class="float ctx static" data-use="ctx-thread"></div><span class="cap-t"><b>A thread</b> rename, transition, retarget, play from here, remove</span></div>
+  </div>
+  <h3 class="sh">Tool dock and button states</h3>
+  <div class="row row--c">
+    <div class="col"><div class="float dock static" data-use="dock" data-active="connect"></div><span class="cap-t"><b>Dock</b> tools, add, undo and redo, layers, shortcuts</span></div>
+    <div class="col"><div class="float bar static"><button class="ib" type="button" aria-label="Default"><i data-ic="note"></i></button><button class="ib is-hover" type="button" aria-label="Hover"><i data-ic="note"></i></button><button class="ib" type="button" aria-pressed="true" aria-label="Selected"><i data-ic="note"></i></button><button class="ib is-focus" type="button" aria-label="Focus"><i data-ic="note"></i></button><button class="ib" type="button" aria-disabled="true" aria-label="Disabled"><i data-ic="note"></i></button></div><span class="cap-t"><b>Default, hover, selected, focus, disabled</b></span></div>
+    <div class="col"><span class="tip static">Connect <span class="kbd">C</span></span><span class="cap-t"><b>Tooltip</b> name and shortcut, 400 ms delay</span></div>
+    <div class="col"><div class="float toast static"><i data-ic="check"></i>Link added to Checkout<button class="btn btn--sm" type="button">Undo</button></div><span class="cap-t"><b>Toast</b> every edit that a toast reports can be undone from it</span></div>
+    <div class="col"><div class="float toast static"><i data-ic="warn"></i>Could not save the board<button class="btn btn--sm" type="button">Retry</button></div><span class="cap-t"><b>Error toast</b> stays until dismissed</span></div>
+  </div>
+  <div class="row">
+    <div class="col"><h3 class="sh">Zoom cluster and minimap</h3>
+      <figure class="cell" data-size="470,236"><div class="board" data-board="sh-zoom"><div class="float zoomc at-br" data-use="zoomc" data-active="overview,mm"></div></div></figure>
+      <span class="cap-t"><b>Overview altitude (9%)</b> items shrink to beads and outlines; the minimap draws threads and the view rectangle.</span></div>
+    <div class="col"><h3 class="sh">Flows on the board header</h3>
+      <div class="float bar static"><button class="flowchip" type="button" data-flow="1"><i class="dot"></i>Checkout <small>6</small></button><button class="flowchip is-hover" type="button" data-flow="3"><i class="dot"></i>Gift a tin <small>5</small></button><button class="flowchip" type="button" data-flow="2" aria-pressed="true"><i class="dot"></i>Subscribe &amp; save <small>3</small></button></div>
+      <span class="cap-t"><b>Default, hover, in focus.</b> Click to focus a flow, click again to release.</span>
+      <div class="float bar static"><button class="flowchip" type="button" data-flow="1"><i class="dot"></i>Checkout <small>6</small><span class="warnn"><i data-ic="warn" class="ic--sm"></i>1</span></button><button class="flowchip is-off" type="button" data-flow="3"><i data-ic="eyeoff" class="ic--sm"></i>Gift a tin <small>hidden</small></button></div>
+      <span class="cap-t"><b>With a problem; hidden.</b> Alt-click hides a thread without touching the flow.</span>
+      <h3 class="sh">Zoom cluster, minimap folded</h3>
+      <div class="float zoomc static" data-use="zoomc" data-omit="minimap" data-active="board"></div></div>
+    <div class="col"><h3 class="sh">Layer rows</h3>
+      <div class="float layers static" data-size="250,">
+        <div class="lrow" data-d="1"><span class="n">1</span><span class="grow">Home</span></div>
+        <div class="lrow is-hover" data-d="1"><span class="n">2</span><span class="grow">Collection</span><i data-ic="unlock"></i><i data-ic="eye"></i></div>
+        <div class="lrow" data-d="1" aria-selected="true"><span class="n">3</span><span class="grow">Product</span></div>
+        <div class="lrow" data-d="1"><span class="n">4</span><span class="grow">Cart</span><i data-ic="lock"></i></div>
+        <div class="lrow is-hidden" data-d="1"><span class="n">5</span><span class="grow">Payment</span><i data-ic="eyeoff"></i></div>
+        <div class="lrow" data-d="1"><span class="n">6</span><span class="field field--focus grow">Confirmation</span></div>
+      </div>
+      <span class="cap-t"><b>Default, hover, selected, locked, hidden, renaming</b></span></div>
+  </div>
+</section>
+
+<section class="screen sheet" id="sheet-inspector" data-title="Sheet — inspector states" data-note="The inspector follows the selection: nothing selected (board settings), an artboard, several items, and a thread. The single-item state is on the first screen.">
+  <h2>Inspector states</h2><p>One 300 px panel, folded with the shell’s existing inspector toggle (Ctrl Shift \) — its sections are the canvas inspector model that exists today (empty, item, artboard, multiple) plus one new kind for a thread.</p>
+  <div class="row">
+    <div class="col"><aside class="float insp static">
+      <div class="insp__head"><i data-ic="grid"></i><h3 class="grow">Autumn launch board</h3></div>
+      <div class="insp__sub"><span>15 items</span><span>·</span><span>3 artboards</span><span>·</span><span>3 flows</span></div>
+      <div class="insp__sec"><h4>Grid</h4>
+        <div class="swrow"><span class="grow">Snap to items and grid</span><span class="switch" role="switch" aria-checked="true" aria-label="Snap"></span></div>
+        <div class="swrow"><span class="grow">Grid size</span><span class="field" data-size="64,"><b>8</b></span></div>
+        <div class="swrow"><span class="grow">Show dots</span><span class="switch" role="switch" aria-checked="true" aria-label="Dots"></span></div></div>
+      <div class="insp__sec"><h4>Threads</h4>
+        <div class="swrow" data-flow="1"><i class="dot"></i><span class="grow">Checkout</span><span class="switch" role="switch" aria-checked="true" aria-label="Show Checkout"></span></div>
+        <div class="swrow" data-flow="3"><i class="dot"></i><span class="grow">Gift a tin</span><span class="switch" role="switch" aria-checked="true" aria-label="Show Gift a tin"></span></div>
+        <div class="swrow" data-flow="2"><i class="dot"></i><span class="grow">Subscribe &amp; save</span><span class="switch" role="switch" aria-checked="false" aria-label="Show Subscribe and save"></span></div>
+        <div class="swrow"><span class="grow">Routing</span><span class="seg seg--sm"><button type="button" aria-pressed="true">Orthogonal</button><button type="button">Curved</button></span></div>
+        <div class="swrow"><span class="grow">Labels</span><span class="seg seg--sm"><button type="button" aria-pressed="true">Auto</button><button type="button">Always</button><button type="button">Never</button></span></div></div>
+    </aside><span class="cap-t"><b>Nothing selected</b> board settings</span></div>
+    <div class="col"><aside class="float insp static">
+      <div class="insp__head" data-flow="1"><i class="dot"></i><h3 class="grow">Checkout</h3><span class="chip chip--line">Artboard</span></div>
+      <div class="insp__sub"><span>Desktop 1440</span><span>·</span><span>6 items</span><span>·</span><span>frames the Checkout flow</span></div>
+      <div class="insp__sec"><h4>Name</h4><span class="field">Checkout</span></div>
+      <div class="insp__sec"><h4>Frame</h4>
+        <div class="grid2"><div class="field"><span>X</span><b>0</b></div><div class="field"><span>Y</span><b>0</b></div><div class="field"><span>W</span><b>1720</b></div><div class="field"><span>H</span><b>900</b></div></div>
+        <div class="swrow"><span class="grow">Locked</span><span class="switch" role="switch" aria-checked="false" aria-label="Locked"></span></div></div>
+      <div class="insp__sec"><h4>Contents</h4>
+        <div class="rowx"><button class="btn btn--sm" type="button"><i data-ic="tidy" class="ic--sm"></i>Tidy in flow order</button><button class="btn btn--sm" type="button">Fit to contents</button></div>
+        <div class="rowx"><button class="btn btn--sm btn--ghost" type="button">Select all 6</button></div></div>
+    </aside><span class="cap-t"><b>Artboard</b> rename, frame, lock; tidy and fit are new</span></div>
+    <div class="col"><aside class="float insp static">
+      <div class="insp__head"><h3 class="grow">3 items</h3><span class="chip chip--line">Screens</span></div>
+      <div class="insp__sub"><span>Cart, Payment, Confirmation</span><span>·</span><span>all in Checkout</span></div>
+      <div class="insp__sec"><h4>Frame</h4>
+        <div class="grid2"><div class="field"><span>X</span><b class="muted">Mixed</b></div><div class="field"><span>Y</span><b>540</b></div><div class="field"><span>W</span><b>440</b></div><div class="field"><span>H</span><b>275</b></div></div></div>
+      <div class="insp__sec"><h4>Align</h4>
+        <div class="rowx"><button class="ib ib--sm" type="button" aria-label="Align left"><i data-ic="alignl"></i></button><button class="ib ib--sm" type="button" aria-label="Align centre"><i data-ic="alignc"></i></button><button class="ib ib--sm" type="button" aria-label="Align right"><i data-ic="alignr"></i></button><button class="ib ib--sm" type="button" aria-pressed="true" aria-label="Align top"><i data-ic="alignt"></i></button><button class="ib ib--sm" type="button" aria-label="Align middle"><i data-ic="alignm"></i></button><button class="ib ib--sm" type="button" aria-label="Align bottom"><i data-ic="alignb"></i></button></div>
+        <h4>Distribute</h4>
+        <div class="rowx"><button class="ib ib--sm" type="button" aria-label="Distribute horizontally"><i data-ic="disth"></i></button><button class="ib ib--sm" type="button" aria-label="Distribute vertically"><i data-ic="distv"></i></button><span class="grow"></span><span class="field" data-size="96,"><span>Gap</span><b>140</b></span></div></div>
+      <div class="insp__sec"><div class="rowx"><button class="btn btn--sm" type="button"><i data-ic="group" class="ic--sm"></i>Group</button><button class="btn btn--sm" type="button"><i data-ic="lock" class="ic--sm"></i>Lock</button><button class="btn btn--sm" type="button"><i data-ic="eyeoff" class="ic--sm"></i>Hide</button></div></div>
+      <div class="insp__sec" data-flow="1"><h4>In flows</h4><div class="hsrow"><span class="bead">4</span><b>Checkout</b><span>steps 4 – 6</span></div><div class="rowx"><button class="btn btn--sm" type="button"><i data-ic="play" class="ic--sm"></i>Play from Cart</button></div></div>
+    </aside><span class="cap-t"><b>Several items</b> align and distribute exist today as text buttons</span></div>
+    <div class="col"><aside class="float insp static">
+      <div class="insp__head" data-flow="1"><span class="bead">3</span><h3 class="grow">Add to cart</h3><span class="chip chip--line">Link</span></div>
+      <div class="insp__sub"><span>Product → Cart</span><span>·</span><span>Checkout</span></div>
+      <div class="insp__sec"><h4>Label</h4><span class="field">Add to cart</span></div>
+      <div class="insp__sec" data-flow="1"><h4>From and to</h4>
+        <dl class="kv"><dt>Hotspot</dt><dd><span class="tag">A</span><span class="mono">790, 530 · 550 × 90</span></dd><dt>Target</dt><dd><span class="vpick">Cart · v2<i data-ic="chev" class="ic--sm"></i></span></dd></dl></div>
+      <div class="insp__sec"><h4>Transition</h4>
+        <span class="seg seg--sm"><button type="button">Instant</button><button type="button" aria-pressed="true">Push</button><button type="button">Fade</button><button type="button">Modal</button></span>
+        <div class="swrow"><span class="grow">Duration</span><span class="field" data-size="96,"><b>240</b><span class="muted">ms</span></span></div></div>
+      <div class="insp__sec"><div class="rowx"><button class="btn btn--sm" type="button"><i data-ic="play" class="ic--sm"></i>Play from here</button><span class="grow"></span><button class="btn btn--sm btn--ghost" type="button"><i data-ic="trash" class="ic--sm"></i>Remove link</button></div></div>
+    </aside><span class="cap-t"><b>A thread</b> edits the flow’s hotspot and transition <span class="chip chip--new">New</span></span></div>
+  </div>
+</section>
+
+<h2 class="g-sec gallery-only">8 · Motion</h2>
+<p class="gallery-only">The loops below run in this gallery. Use “Reduce motion” at the top (or the system setting) to see every one of them collapse to its end state.</p>
+
+<section class="screen sheet" id="motion" data-title="Motion — demonstrations and spec" data-note="Eight looping demonstrations and the full specification. In a still render the loops rest on their end state.">
+  <h2>Motion</h2><p>Motion explains where things went. It is applied to HQ chrome and to the camera; a capture is never faded, scaled for effect or blended. Direct manipulation (drag, wheel, divider) has no easing at all.</p>
+  <div class="mgrid">
+    <figure class="demo d-zoom"><div class="d-world"><span class="d-card" data-pos="40,26"></span><span class="d-card" data-pos="150,26"></span><span class="d-card" data-pos="150,96"></span></div><figcaption><b>Fit and zoom-to</b>camera eases, anchored</figcaption></figure>
+    <figure class="demo d-select"><span class="d-card" data-pos="90,40"></span><span class="d-ring"></span><span class="d-ctx"></span><figcaption><b>Select</b>ring, then toolbar rises 6 px</figcaption></figure>
+    <figure class="demo d-lift"><span class="d-card" data-pos="190,54"></span><span class="d-card mv" data-pos="40,20"></span><span class="guide guide--y" data-pos="120,54,170"></span><figcaption><b>Drag, snap, drop</b>shadow lifts; guide on alignment</figcaption></figure>
+    <figure class="demo d-thread"><span class="d-card" data-pos="30,24"></span><span class="d-card" data-pos="196,74"></span><svg class="threads"><path class="thread" data-flow="1" d="M104,48 H140 Q150,48 150,58 V88 Q150,98 160,98 H188"/><path class="thread-arrow" data-flow="1" d="M195,98 L186,93.4 L186,102.6 Z"/></svg><span class="tlabel d-pop" data-flow="1" data-pos="150,73">Checkout</span><figcaption><b>Connect</b>thread draws, label pops</figcaption></figure>
+    <figure class="demo d-play" data-flow="1"><div class="d-strip"><span class="d-card"></span><span class="d-card"></span><span class="d-card"></span><span class="d-card"></span></div><figcaption><b>Play</b>camera travels one bead</figcaption></figure>
+    <figure class="demo d-scrub"><span class="d-a"></span><span class="d-b"></span><span class="d-bar"></span><figcaption><b>Swipe</b>hard edge, no blending</figcaption></figure>
+    <figure class="demo d-panel"><span class="d-card"></span><span class="d-insp"></span><span class="d-zc"></span><figcaption><b>Panel open</b>slides 16 px; camera makes room</figcaption></figure>
+    <figure class="demo d-morph"><span class="d-card"></span><span class="d-card"></span><span class="d-card"></span><figcaption><b>Board to Map</b>outlines travel, pixels cut in</figcaption></figure>
+  </div>
+  <div class="doc"><table>
+    <thead><tr><th>Trigger</th><th>What changes</th><th>Duration</th><th>Easing</th><th>Distance</th><th>Reduced motion</th></tr></thead>
+    <tbody>
+      <tr><td>Hover item or control</td><td>edge colour, control fill</td><td>90 ms</td><td>standard</td><td>none</td><td>instant</td></tr>
+      <tr><td>Press a control</td><td>scale 0.97 (chrome only)</td><td>60 ms</td><td>standard</td><td>3%</td><td>none</td></tr>
+      <tr><td>Select</td><td>ring and handles appear; contextual toolbar fades and rises</td><td>160 ms</td><td>spring</td><td>6 px</td><td>appear in place</td></tr>
+      <tr><td>Drag lift / drop</td><td>shadow card → drag; on drop settles to the snapped position</td><td>90 ms each</td><td>standard</td><td>≤ 6 px snap</td><td>no settle</td></tr>
+      <tr><td>Snap guide, gap pill</td><td>appear on alignment, leave on release</td><td>0 in, 90 ms out</td><td>linear</td><td>none</td><td>same</td></tr>
+      <tr><td>Pan, wheel zoom</td><td>camera follows input directly</td><td>0 ms</td><td>none</td><td>input</td><td>same</td></tr>
+      <tr><td>Fit, zoom-to, altitude, bring into view</td><td>camera eases to the target, zoom anchored</td><td>240 – 360 ms</td><td>ease-out (existing cameraEase)</td><td>to target</td><td>jump</td></tr>
+      <tr><td>Connect</td><td>thread draws from origin; label pill pops at the end</td><td>420 ms + 160 ms</td><td>standard, spring-snappy</td><td>path length</td><td>appears complete</td></tr>
+      <tr><td>Focus a flow</td><td>other threads fade to 28%; other items swap to outlines</td><td>160 ms; swap is a cut</td><td>standard</td><td>none</td><td>instant</td></tr>
+      <tr><td>Lens change</td><td>outlines and labels travel to new positions; captures cut in at rest</td><td>360 ms</td><td>spring-soft</td><td>varies</td><td>cut</td></tr>
+      <tr><td>Play next / previous</td><td>camera travels along the thread; bead line fills</td><td>520 ms</td><td>standard</td><td>one screen pitch</td><td>cut; bead line jumps</td></tr>
+      <tr><td>Swipe / blink / difference</td><td>divider follows input; blink is a cut; change boxes fade in 30 ms apart</td><td>0 / 0 / 160 ms</td><td>none / steps / standard</td><td>none</td><td>same; boxes instant</td></tr>
+      <tr><td>Panel open (inspector, layers)</td><td>panel slides and fades; camera shifts if the selection would be covered</td><td>240 ms</td><td>spring-soft</td><td>16 px</td><td>instant, no shift</td></tr>
+      <tr><td>Toast</td><td>rises and fades in; fades out</td><td>240 in, 160 out</td><td>spring, exit</td><td>16 px</td><td>fade only</td></tr>
+    </tbody></table></div>
+</section>
+
+<section class="doc gallery-only" id="spec">
+  <h2 class="g-sec">9 · Proposed tokens</h2>
+  <p>Everything else in these mock-ups uses existing <code>--hq-*</code> roles. These are additive; values are in <code>threadline.css</code>.</p>
+  <div class="tokens">
+    <span class="tok"><i class="tk-board"></i><span><code>--hq-board</code><br>board surface</span></span>
+    <span class="tok"><i class="tk-frame"></i><span><code>--hq-board-frame</code><br>artboard fill</span></span>
+    <span class="tok"><i class="tk-f1"></i><span><code>--hq-flow-1</code><br>thread hue, violet</span></span>
+    <span class="tok"><i class="tk-f2"></i><span><code>--hq-flow-2</code><br>thread hue, teal</span></span>
+    <span class="tok"><i class="tk-f3"></i><span><code>--hq-flow-3</code><br>thread hue, rose</span></span>
+    <span class="tok"><i class="tk-f4"></i><span><code>--hq-flow-4</code><br>thread hue, ochre</span></span>
+    <span class="tok"><i class="tk-f5"></i><span><code>--hq-flow-5</code><br>thread hue, leaf</span></span>
+    <span class="tok"><i class="tk-guide"></i><span><code>--hq-guide</code><br>snap guides, change boxes</span></span>
+    <span class="tok"><i class="tk-note"></i><span><code>--hq-note</code><br>note fill (+ text, edge)</span></span>
+  </div>
+  <table>
+    <thead><tr><th>Token</th><th>Value</th><th>Used for</th></tr></thead>
+    <tbody>
+      <tr><td><code>--hq-board-dot</code></td><td>17% ink / 13% paper</td><td>dot grid</td></tr>
+      <tr><td><code>--hq-on-flow</code>, <code>--hq-on-guide</code></td><td>text on a bead / on a guide pill</td><td>bead numbers, gap values</td></tr>
+      <tr><td><code>--hq-size-dock</code> 44, <code>-handle</code> 8, <code>-anchor</code> 12, <code>-bead</code> 18, <code>-thread</code> 3, <code>-float-gap</code> 12</td><td>px</td><td>board control sizes</td></tr>
+      <tr><td><code>--hq-ease-spring-soft</code>, <code>--hq-ease-spring-snappy</code></td><td><code>linear()</code> curves, no overshoot / 7% overshoot</td><td>panels and lens change / label pop</td></tr>
+      <tr><td><code>--hq-duration-travel</code> 520 ms, <code>--hq-duration-thread</code> 420 ms</td><td>0 ms under reduced motion</td><td>Play travel, thread draw</td></tr>
+      <tr><td><code>--hq-shadow-card</code>, <code>--hq-shadow-float</code></td><td>per theme</td><td>board items; all floating chrome</td></tr>
+    </tbody></table>
+
+  <h2 class="g-sec">10 · Expected behaviours added, and what backs them</h2>
+  <table>
+    <thead><tr><th>Behaviour</th><th>Status in today’s code</th><th>What this design needs</th></tr></thead>
+    <tbody>
+      <tr><td>Undo and redo</td><td>Backed and already toolbar icons: canvas history, Ctrl Z / Ctrl Shift Z / Ctrl Y</td><td>they move into the dock; Undo is added to toasts</td></tr>
+      <tr><td>Align and distribute</td><td>Backed: <code>align</code>, <code>distribute</code> edits</td><td>icon buttons on the contextual toolbar and inspector</td></tr>
+      <tr><td>Lock, hide, reorder, rename artboard</td><td>Backed: <code>lock</code>, <code>hide</code>, <code>reorder</code>, <code>rename-artboard</code></td><td>Layers panel and toolbar buttons</td></tr>
+      <tr><td>Fit all, fit selection, zoom to 100%, zoom steps</td><td>Backed: camera commands and keys</td><td>zoom cluster buttons, altitude presets (new presets over <code>zoom-to</code>)</td></tr>
+      <tr><td>Snap guides</td><td>Backed: edge and centre guides, grid, 6 px threshold, Ctrl to disable</td><td>equal-gap detection and gap pills are new</td></tr>
+      <tr><td>Resize handles</td><td>Partly: <code>set-frame</code> edit exists, no drag gesture</td><td>handle gesture in the controller</td></tr>
+      <tr><td>Duplicate, copy, paste</td><td>Partly: <code>add-placement</code> exists</td><td>commands, keys, Alt-drag</td></tr>
+      <tr><td>Minimap</td><td>New view over existing arrangement and camera state</td><td>no model change</td></tr>
+      <tr><td>Contextual toolbar, shortcuts sheet, tool dock</td><td>New chrome over existing commands</td><td>no model change</td></tr>
+      <tr><td>Threads on the board</td><td>New read-only overlay: flow <code>deriveEdges</code> + match of screen <code>versionId</code> to placement revision</td><td>no arrangement change</td></tr>
+      <tr><td>Drag to connect</td><td>New gesture; writes through existing <code>addHotspot</code> / <code>retargetHotspot</code></td><td>a flows-owned port the board can call</td></tr>
+      <tr><td>Map and Play lenses</td><td>Backed: <code>layoutFlowMap</code>, <code>createPlayer</code>, declared flows routes</td><td>multi-flow map drawing, camera travel</td></tr>
+      <tr><td>Group, notes, comments</td><td>New: need arrangement or annotation model additions</td><td>owner decision; shown as proposals</td></tr>
+      <tr><td>Blink, difference regions</td><td>New compare modes; no capture is altered</td><td>region detection service</td></tr>
+      <tr><td>Overlay (onion skin)</td><td>New and outside the capture invariant</td><td>owner decision; fenced as “derived”</td></tr>
+      <tr><td>Variant by state specimen, usage</td><td>Partly: variant sets and prop specs exist</td><td>forced pseudo-states in the sandbox; usage query</td></tr>
+      <tr><td>Node and edge reference graph</td><td>Backed by the graph record (subjects, parents, captures, pins)</td><td>layout and drawing only</td></tr>
+    </tbody></table>
+</section>
+</main>
+<script src="threadline.js"></script>
+</body>
+</html>

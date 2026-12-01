@@ -1,0 +1,23 @@
+/* Daybook (D4, fable-r1): every token this direction adds. Loaded after hq-tokens.css, which is an unchanged copy of
+   packages/hq-ui/src/tokens/hq-tokens.css. Each token is listed with its reason in rationale.md. */
+
+:root {
+  --hq-plan-hour: 56px;                 /* hour height; today a JS const of 48px */
+  --hq-plan-gutter: 62px;               /* hour-label gutter; today 88px */
+  --hq-plan-spine: 3px;                 /* colour spine of every plan block */
+  --hq-plan-block-radius: 6px;
+  --hq-plan-now: var(--hq-danger);
+  --hq-plan-offhours: light-dark(rgba(24, 35, 54, 0.035), rgba(0, 0, 0, 0.16));
+  --hq-plan-slot: var(--hq-accent-soft);        /* landing slot under a drag */
+  --hq-plan-hatch: light-dark(rgba(138, 85, 0, 0.16), rgba(240, 181, 79, 0.20)); /* unconfirmed pattern ink */
+  --hq-shadow-lift: 0 6px 18px light-dark(rgba(16, 24, 40, 0.10), rgba(0, 0, 0, 0.42)), 0 1px 3px light-dark(rgba(16, 24, 40, 0.06), rgba(0, 0, 0, 0.30));
+  --hq-shadow-ghost: 0 22px 48px light-dark(rgba(16, 24, 40, 0.22), rgba(0, 0, 0, 0.62)), 0 4px 10px light-dark(rgba(16, 24, 40, 0.08), rgba(0, 0, 0, 0.36));
+  --hq-duration-settle: 420ms;
+  --hq-duration-snap: 70ms;
+  --hq-motion-scale-lift: 1.02;        /* pickup scale for every dragged object (synthesis 3.3) */
+  --hq-motion-tilt-max: 3deg;          /* cards only: tilt follows horizontal velocity up to this; time blocks never tilt */
+  /* A livelier spring than --hq-ease-spring (about 9% overshoot, one visible rebound) for things that were thrown. */
+  --hq-ease-settle: linear(0, 0.12 3%, 0.42 8%, 0.74 13%, 0.97 18%, 1.07 23%, 1.09 28%, 1.06 34%, 1.01 42%, 0.985 50%, 0.99 60%, 1 75%, 1);
+  /* A short magnetic pull used for each 15-minute snap step. */
+  --hq-ease-magnet: cubic-bezier(0.3, 1.5, 0.5, 1);
+}

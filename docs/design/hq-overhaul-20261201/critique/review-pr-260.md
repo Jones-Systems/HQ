@@ -6,10 +6,10 @@ The drift check is discovered by the required Foundation job (15 tests, 628 ms i
 
 | ID | Severity (original) | Finding | Disposition |
 | --- | --- | --- | --- |
-| P2-1 | P2, blocking | `design.interactive-workbench` credits Capture/Pick/Cite to the packaged native run of `e9d98e6`; they were verified later in an unpackaged run | Corrected as false text (truthfulness), same PR |
-| P2-2 | P2, blocking | `data-source-status` and `data-source` selectors match only import paths or comments, never rendered attributes | Corrected as false text, same PR |
-| P2-3 | P2, blocking | 13 of 170 role claims are wrong | Corrected as false text, same PR |
-| P3-1 | P3 | Three evidence entries cite records that do not support them; one wording mismatch | Corrected as false text, same PR |
+| P2-1 | P2, blocking | `design.interactive-workbench` credits Capture/Pick/Cite to the packaged native run of `e9d98e6`; they were verified later in an unpackaged run | Corrected in `dfcf194` (truthfulness repair) |
+| P2-2 | P2, blocking | `data-source-status` and `data-source` selectors match only import paths or comments, never rendered attributes | Corrected in `dfcf194` |
+| P2-3 | P2, blocking | 13 of 170 role claims are wrong | Corrected in `dfcf194` |
+| P3-1 | P3 | Three evidence entries cite records that do not support them; one wording mismatch | Corrected in `dfcf194` |
 | P3-2 | P3 | Selector rule is a plain substring match over whole files, including comments and imports; some prefixes and generic words can never fail | Recorded for the owner; not implemented |
 | P3-3 | P3 | Card anchor check accepts an anchor to the wrong section of the right file | Recorded for the owner; not implemented |
 | P3-4 | P3 | Nothing keeps registry fields and markdown cards in step beyond ids | Recorded for the owner; not implemented |

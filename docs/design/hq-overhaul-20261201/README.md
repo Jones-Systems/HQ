@@ -50,6 +50,9 @@ Every round is published to the owner's private design review hub (project `hq`;
 | Round | Hub link | Contents |
 | --- | --- | --- |
 | r00-baseline | `hq/r00-baseline` | Real app today: Linux Electron under Xvfb (foundation `495adfb`) and native macOS (`9a317d3`) |
+| r01-d1-foundation | `hq/r01-d1-foundation` | Tokens and core components: Opus "Tempered" vs Fable "Strata" |
+| r01-d4-scheduling | `hq/r01-d4-scheduling` | Social calendar, Planner, Work: Opus "Fine Grain" vs Fable "Daybook" |
+| r01-d3-board-flows | `hq/r01-d3-board-flows` | Design board, flows, compare, components, references: Opus "Drafting Table" vs Fable "Threadline" |
 
 ## Directory map
 

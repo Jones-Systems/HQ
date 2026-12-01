@@ -1,0 +1,131 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Daybook · HQ scheduling and planning (D4, fable-r1)</title>
+<link rel="stylesheet" href="hq-tokens.css">
+<link rel="stylesheet" href="proposed-tokens.css">
+<link rel="stylesheet" href="daybook.css">
+</head>
+<body>
+<div class="g-page">
+  <p class="g-eyebrow">HQ design overhaul · round 1 · D4 scheduling &amp; planning · producer fable-r1 · bolder evolution</p>
+  <h1 class="g-title">Daybook</h1>
+  <p class="g-lede"><strong>One block, one grid, one day.</strong> Today Social and Work each draw their own calendar: different chips, different view switches, a different Undo, and a time grid that shows a moving rectangle instead of the thing you picked up. Daybook gives both domains a single <strong>plan block</strong> (a colour spine and glyph for the channel or the date kind, a title, a time, and one honest save state) and uses it everywhere a plan appears: month cell, time grid, agenda row, shelf card and board card. Dragging is physical: the block lifts, its landing slot snaps by 15 minutes, the live time shows in the hour gutter, and it settles with a short spring. Every change is written once, on the drop, to the service that owns it, and lands in a visible Undo ledger. On top of that sits the bold part: the <strong>Day Desk</strong>, a four-step daily ritual that plans Social drafts and Work dates on one time grid against a personal day budget, without copying anything between them. Calendar actions still never post content or start work, and the page says so wherever a change is made.</p>
+  <div class="g-bar">
+    <a class="btn btn--sm" data-theme-link="light" href="?theme=light">Light</a>
+    <a class="btn btn--sm" data-theme-link="dark" data-palette="graphite" href="?theme=dark">Dark · Warm Graphite</a>
+    <a class="btn btn--sm" data-theme-link="dark" data-palette="slate" href="?theme=dark&palette=slate">Slate</a>
+    <a class="btn btn--sm" data-theme-link="dark" data-palette="harbor" href="?theme=dark&palette=harbor">Harbor</a>
+    <a class="btn btn--sm" data-theme-link="dark" data-palette="sage" href="?theme=dark&palette=sage">Sage</a>
+    <span class="muted" style="font:var(--hq-type-small)">Each screen is a 1440×900 frame: <code>?screen=&lt;id&gt;&amp;theme=light|dark</code>. One section alone: <code>?part=components|motion|missing|tokens</code>. All data is fictional.</span>
+  </div>
+  <nav class="g-toc" data-toc></nav>
+
+  <h2 class="g-h2">Key screens</h2>
+  <p class="g-cap">Nineteen frames. Each shows one moment of a flow, so drags are drawn mid-gesture with the pointer, the lifted block and the place it will land.</p>
+  <div data-screens></div>
+
+  <h2 class="g-h2" id="components">Component and state sheet</h2>
+  <p class="g-cap">The plan block and everything built from it. States are drawn with the real tokens of the current theme.</p>
+  <div data-sheets></div>
+
+  <h2 class="g-h2" id="motion">Motion</h2>
+  <p class="g-cap">Looping demonstrations, then the spec. Motion says where a thing came from and where it went; it never delays a save.</p>
+  <div data-lab></div>
+
+  <table class="g-table" style="margin-top:20px">
+    <thead><tr><th>Trigger</th><th>Property</th><th>Duration</th><th>Easing / spring</th><th>Distance</th><th>Reduced-motion fallback</th></tr></thead>
+    <tbody>
+      <tr><td>Block hover</td><td>box-shadow, edge colour; resize grips opacity</td><td>160ms <code>--hq-duration-base</code></td><td><code>--hq-ease-standard</code></td><td>none</td><td>Instant colour change</td></tr>
+      <tr><td>Press (block, button, card)</td><td>transform scale to 0.97</td><td>60ms in, 90ms out</td><td><code>--hq-ease-standard</code></td><td>3%</td><td>No scale</td></tr>
+      <tr><td>Drag lift (after 5px of travel or a 200ms hold)</td><td>scale 1 → 1.02, shadow → <code>--hq-shadow-ghost</code>; the origin becomes a dashed placeholder. Time blocks and month chips stay upright because their edges are their times; board and shelf cards also tilt</td><td>60ms <code>--hq-duration-instant</code></td><td><code>--hq-ease-standard</code></td><td>2px rise</td><td>No scale or tilt; outline and shadow only. The ghost still follows the pointer</td></tr>
+      <tr><td>Ghost follow</td><td>translate3d each frame; cards only: tilt follows horizontal velocity (low-pass 0.3, clamp ±3°, <code>--hq-motion-tilt-max</code>)</td><td>per frame</td><td>direct</td><td>pointer</td><td>Upright ghost, same position</td></tr>
+      <tr><td>Snap step (every 15 minutes)</td><td>landing slot top / height; gutter time label</td><td>70ms <code>--hq-duration-snap</code></td><td><code>--hq-ease-magnet</code></td><td>14px per step</td><td>Instant step</td></tr>
+      <tr><td>Day column or month cell entered</td><td>background to <code>--hq-plan-slot</code>, 2px accent inset</td><td>90ms</td><td><code>--hq-ease-standard</code></td><td>none</td><td>Unchanged (colour)</td></tr>
+      <tr><td>Drop (accepted)</td><td>ghost → slot: translate, scale 1.02 → 1 (cards: rotate → 0); then accent wash</td><td>420ms <code>--hq-duration-settle</code> (proposal; the synthesis default is 240ms), wash 1200ms</td><td><code>--hq-ease-settle</code> (about 9% overshoot)</td><td>≤ 24px typical</td><td>No movement; wash still plays</td></tr>
+      <tr><td>Cancel (Esc, pointercancel, blur)</td><td>ghost flies to origin; origin restores</td><td>240ms</td><td><code>--hq-ease-standard</code></td><td>back to origin</td><td>Instant return</td></tr>
+      <tr><td>Refused drop</td><td>slot and pill turn danger at once; on release one shake, then fly home</td><td>shake 240ms + return 240ms</td><td><code>--hq-ease-standard</code></td><td>±5, 4, 3, 2px</td><td>No shake; red slot and spoken reason</td></tr>
+      <tr><td>Resize (either edge)</td><td>height or top follows pointer in snap steps; label updates</td><td>70ms per step</td><td><code>--hq-ease-magnet</code></td><td>14px per step</td><td>Instant</td></tr>
+      <tr><td>Drag to create</td><td>hatched slot grows from the anchor; composer scales in on release</td><td>slot 70ms steps; popover 240ms</td><td><code>--hq-ease-magnet</code>; <code>--hq-ease-spring</code></td><td>scale 0.96 → 1</td><td>Instant slot; popover appears</td></tr>
+      <tr><td>Edge auto-scroll</td><td>scroll position near an edge during a drag</td><td>per frame</td><td>linear ramp inside 56px</td><td>2–16px per frame</td><td>Unchanged (functional)</td></tr>
+      <tr><td>Kanban gap opens</td><td>gap height 0 → card height; neighbours glide (list motion)</td><td>240ms</td><td><code>--hq-ease-settle</code></td><td>card height</td><td>Gap appears instantly</td></tr>
+      <tr><td>Spring-loaded collapsed column</td><td>dwell bar fills; then width 44px → column</td><td>600ms dwell, 360ms open</td><td>linear; <code>--hq-ease-spring</code></td><td>column width</td><td>Opens instantly after the dwell</td></tr>
+      <tr><td>View switch</td><td>thumb slides and resizes; chosen week or day morphs into the next grid, the rest cross-fades</td><td>thumb 240ms; morph 360ms; fade 160ms</td><td><code>--hq-ease-settle</code>; <code>--hq-ease-enter</code></td><td>row → panel</td><td>Instant swap, focus moves to the title</td></tr>
+      <tr><td>Date navigation (‹ ›, J K, Today)</td><td>content slides and fades in the direction of travel; title digits roll</td><td>out 90ms, in 240ms</td><td><code>--hq-ease-exit</code>, <code>--hq-ease-enter</code>; title <code>--hq-ease-settle</code></td><td>28px; title 20px</td><td>Instant swap</td></tr>
+      <tr><td>Shelf and Agenda lists, first appearance only</td><td>rows rise in, staggered (first 8). Blocks on a time grid and month chips never stagger; they cross-fade with the body</td><td>240ms, 28ms apart</td><td><code>--hq-ease-enter</code></td><td>8px</td><td>No stagger</td></tr>
+      <tr><td>Toast</td><td>rise in; countdown bar width; leave downward</td><td>240ms in, 8s count, 160ms out</td><td><code>--hq-ease-enter</code>; linear; <code>--hq-ease-exit</code></td><td>8px</td><td>No movement; bar steps once a second</td></tr>
+      <tr><td>Undo</td><td>block travels back to its previous slot (FLIP), then wash</td><td>360ms</td><td><code>--hq-ease-settle</code></td><td>old ↔ new slot</td><td>Wash only</td></tr>
+      <tr><td>Saving</td><td>sweep on the block’s lower edge</td><td>1.1s loop</td><td><code>--hq-ease-standard</code></td><td>block width</td><td>Static 2px line</td></tr>
+      <tr><td>Popover, day peek, ledger</td><td>scale and fade from the anchor</td><td>240ms in, 90ms out</td><td><code>--hq-ease-spring</code>; <code>--hq-ease-exit</code></td><td>0.96 → 1</td><td>Appears instantly</td></tr>
+      <tr><td>Detail panel or sheet</td><td>slides in from the end and fades. Over the board it is a sheet and the board does not move; beside Timeline, List and Agenda it docks and the view narrows with it</td><td>240ms in, 160ms out</td><td><code>--hq-ease-enter</code>; <code>--hq-ease-exit</code></td><td>16px</td><td>Instant</td></tr>
+      <tr><td>Capacity meter, ritual step</td><td>bar width; step pill fill</td><td>240ms</td><td><code>--hq-ease-settle</code></td><td>proportional</td><td>Instant</td></tr>
+    </tbody>
+  </table>
+
+  <h2 class="g-h2" id="missing">Expected behaviours this direction adds</h2>
+  <p class="g-cap">Each row is something people expect from a planning tool and HQ does not do today, with whether the existing stores already support it. “UI only” means no store or service change.</p>
+  <table class="g-table">
+    <thead><tr><th>#</th><th>Behaviour added</th><th>Today (source)</th><th>Store support</th></tr></thead>
+    <tbody>
+      <tr><td>1</td><td>Drag empty grid space to create a timed block</td><td>Not possible; Work has a “+” per month cell only</td><td><span class="yes">Yes.</span> Work: <code>store.create</code> accepts timed <code>dates</code>. Social: <code>saveDraft</code> with <code>planned_date</code> + <code>planning_slot</code> when the timebox capability is advertised.</td></tr>
+      <tr><td>2</td><td>Resize from the top edge as well as the bottom</td><td>Lower edge only (<code>TimeGrid</code>)</td><td><span class="yes">Yes.</span> Same single date/slot save; the grid helpers need a start-resize branch.</td></tr>
+      <tr><td>3</td><td>Lifted ghost of the real block in the time grid, with a snapped landing slot</td><td>A preview rectangle; the block itself does not move</td><td>UI only</td></tr>
+      <tr><td>4</td><td>Live time in the hour gutter and on a pill beside the ghost</td><td>Label inside the preview rectangle</td><td>UI only</td></tr>
+      <tr><td>5</td><td>Keyboard pick-up mode: move freely, one save on Enter</td><td>Every Alt+arrow press is its own save</td><td><span class="yes">Yes.</span> UI only; both stores take the final value.</td></tr>
+      <tr><td>6</td><td>One four-way view switch with M / W / D / A keys in both domains</td><td>Work: four segments. Social: Agenda button plus a Month → Week → Day cycle button</td><td>UI only. Reverses an earlier owner choice for Social; flagged for decision.</td></tr>
+      <tr><td>7</td><td>Day peek for “+N more” without leaving Month</td><td>Work jumps to Day; Social cells grow</td><td>UI only</td></tr>
+      <tr><td>8</td><td>Planned-time meter per day and month load strip</td><td>None</td><td><span class="yes">Yes.</span> Derived on the client from loaded items.</td></tr>
+      <tr><td>9</td><td>Month landing slot at the sorted position, and a label that says what is kept</td><td>Whole-cell highlight</td><td>UI only</td></tr>
+      <tr><td>10</td><td>Schedule popover with free-slot suggestions and a typed quick entry</td><td>Social: date / time / minutes dialog. Work: kind menu, then a date picker</td><td><span class="yes">Yes.</span> Slots and parsing are local; the save is unchanged.</td></tr>
+      <tr><td>11</td><td>Choose a length on the shelf card before dropping</td><td>Always 30 minutes</td><td><span class="yes">Yes.</span> Work <code>timeboxPatch</code> already takes a duration; Social’s grid helper needs the same parameter. It is a drop parameter, never a stored overlay.</td></tr>
+      <tr><td>12</td><td>Repeating plans with This / This and following / All</td><td>No recurrence in either data model</td><td><span class="no">No.</span> Social needs a new advertised capability (proposed <code>hq-editorial-recurrence-v1</code>); the Planner needs an equivalent. Fallback that works today: Copy to dates, as separate saves.</td></tr>
+      <tr><td>13</td><td>Overlap counter, a cascade layout when three or more blocks overlap in a narrow Week column, and an amber landing slot that states the overlap while a block is carried over occupied time</td><td>Side-by-side columns only, however narrow</td><td>UI only. Uses the column index <code>layoutCalendarEvents</code> already returns.</td></tr>
+      <tr><td>14</td><td>Refusal shown before release, with the rule in words</td><td>Announced after the drop</td><td><span class="yes">Yes.</span> <code>checkSlot</code> and the Work patch helpers already validate on the client.</td></tr>
+      <tr><td>15</td><td>Stale-version resolver on the block: theirs beside mine, explicit re-apply</td><td>Work: a notice in detail. Social: an error toast</td><td>Work <span class="yes">yes</span> (<code>Conflict.current</code>, <code>attempted</code>). Social <span class="part">partly</span>: the conflict carries only a message, so “theirs” needs one <code>snapshot()</code> read.</td></tr>
+      <tr><td>16</td><td>Undo ledger: a visible list of this session’s planning changes</td><td>Work keeps 40 entries but shows none; Social keeps one inverse</td><td>Work <span class="yes">yes</span>. Social <span class="part">partly</span>: needs a session stack of inverses in the content module (client only, each bound to its saved version).</td></tr>
+      <tr><td>17</td><td>Toolbar Undo that names what it reverses</td><td>Social: “Undo”. Work: Ctrl+Z only</td><td><span class="yes">Yes.</span> Work has <code>UndoEntry.label</code>; Social derives it from its message.</td></tr>
+      <tr><td>18</td><td>Unconfirmed block state, locked ledger row and a Check action</td><td>Dashed chip and a banner (Social); “Unconfirmed” badge (Work)</td><td><span class="yes">Yes.</span> Work <code>check</code> / <code>apply</code>; Social’s single read-only reconciliation. No resend is added.</td></tr>
+      <tr><td>19</td><td>Countdown on the Undo toast</td><td>Dismisses after 8s with no sign</td><td>UI only</td></tr>
+      <tr><td>20</td><td>Day Desk: both domains on one day, with a ritual</td><td>None. Work has Plan week; Social has its own calendar</td><td><span class="part">Partly.</span> Each write exists (<code>store.patch</code>, <code>saveDraft</code>). Missing: a shell-level reader that lists both and routes each save to its owner. Budget and working hours are a new device preference.</td></tr>
+      <tr><td>21</td><td>Carried-over group for yesterday’s unfinished plan</td><td>Work has overdue buckets in Glance and Review</td><td><span class="yes">Yes.</span> Derived in both.</td></tr>
+      <tr><td>22</td><td>Working-hours shading and past-day dimming</td><td>None</td><td>New device preference; no service change.</td></tr>
+      <tr><td>23</td><td>Spring-loaded collapsed board columns</td><td>Rails accept drops but never open</td><td>UI only</td></tr>
+      <tr><td>24</td><td>Board density: Comfortable, Compact, Titles</td><td>One density</td><td>UI only (existing remembered-preference hook).</td></tr>
+      <tr><td>25</td><td>Soft column limit (“4 / 3”)</td><td>None</td><td><span class="no">No field.</span> Device preference only; optional.</td></tr>
+      <tr><td>26</td><td>Named insertion gap (“Active · position 2 of 3”)</td><td>Unlabelled gap</td><td>UI only</td></tr>
+      <tr><td>27</td><td>Timeline zoom to months</td><td>Quarters only</td><td><span class="yes">Yes.</span> Derived.</td></tr>
+      <tr><td>28</td><td>Schedule strip inside the detail panel</td><td>A form with typed fields</td><td><span class="yes">Yes.</span> A <code>dates</code> patch.</td></tr>
+      <tr><td>29</td><td>Named free gaps in Agenda</td><td>None</td><td><span class="yes">Yes.</span> Derived.</td></tr>
+      <tr><td>30</td><td>The other domain’s blocks as read-only context in a calendar</td><td>None</td><td><span class="part">Partly.</span> Needs the same cross-domain reader as the Day Desk.</td></tr>
+      <tr><td>31</td><td>Edge auto-scroll while dragging in the time grid, Month and Timeline</td><td>The board auto-scrolls; the grids do not</td><td>UI only</td></tr>
+      <tr><td>32</td><td>Click a block for a quick popover (date, start, length, repeat, open) instead of leaving the calendar</td><td>A click opens the full editor or detail</td><td><span class="yes">Yes.</span> The same single save as a drag.</td></tr>
+      <tr><td>33</td><td>The calendar fills the window and remembers its view per domain; help moves to a one-line footer and a shortcut sheet</td><td>Grid capped at 64% of the window height under a permanent help paragraph; view is session-only in Social</td><td>UI only (existing remembered-preference hook).</td></tr>
+      <tr><td>34</td><td>Card detail as a sheet over the board, so opening a card never squeezes the columns</td><td>The panel overlays and clips the Next column</td><td>UI only</td></tr>
+    </tbody>
+  </table>
+
+  <h2 class="g-h2" id="tokens">Proposed tokens</h2>
+  <p class="g-cap">Everything else uses existing <code>--hq-*</code> roles. These are additions, declared in <code>proposed-tokens.css</code>, so the difference from today is one file.</p>
+  <table class="g-table">
+    <thead><tr><th>Token</th><th>Value</th><th>Why</th></tr></thead>
+    <tbody>
+      <tr><td><code>--hq-plan-hour</code></td><td>56px</td><td>Hour height. Today a 48px constant in <code>geometry.ts</code>; 56px lets a 30-minute block show title and start on one line.</td></tr>
+      <tr><td><code>--hq-plan-gutter</code></td><td>62px</td><td>Hour gutter. Today 88px; the saved width goes to day columns.</td></tr>
+      <tr><td><code>--hq-plan-spine</code>, <code>--hq-plan-block-radius</code></td><td>3px, 6px</td><td>The block’s colour spine and corner, shared by every surface.</td></tr>
+      <tr><td><code>--hq-plan-slot</code></td><td><code>var(--hq-accent-soft)</code></td><td>Landing slot and active drop target fill.</td></tr>
+      <tr><td><code>--hq-plan-now</code></td><td><code>var(--hq-danger)</code></td><td>Now line and Today line, one role.</td></tr>
+      <tr><td><code>--hq-plan-offhours</code></td><td>light <code>rgba(24,35,54,.035)</code>, dark <code>rgba(0,0,0,.16)</code></td><td>Outside working hours.</td></tr>
+      <tr><td><code>--hq-plan-hatch</code></td><td>warning ink at 16% / 20%</td><td>Hatch for unconfirmed blocks and notices: a pattern, not only a colour.</td></tr>
+      <tr><td><code>--hq-shadow-lift</code>, <code>--hq-shadow-ghost</code></td><td>see CSS</td><td>Promotes Work’s <code>--wk-shadow-lift</code> and <code>--wk-shadow-drag</code> to the kit so both domains lift alike.</td></tr>
+      <tr><td><code>--hq-duration-snap</code>, <code>--hq-duration-settle</code></td><td>70ms, 420ms</td><td>The snap step and the drop settle. Pickup uses the existing 60ms <code>--hq-duration-instant</code>.</td></tr>
+      <tr><td><code>--hq-ease-settle</code></td><td><code>linear()</code> spring, about 9% overshoot</td><td>For things that were thrown: drop, gap, thumb. The existing spring (3%) stays for popovers.</td></tr>
+      <tr><td><code>--hq-ease-magnet</code></td><td><code>cubic-bezier(0.3, 1.5, 0.5, 1)</code></td><td>The short pull of each snap step.</td></tr>
+      <tr><td><code>--hq-motion-scale-lift</code>, <code>--hq-motion-tilt-max</code></td><td>1.02, 3deg</td><td>Pickup scale for every dragged object; the tilt limit for cards only. Both collapse to 1 and 0 under reduced motion.</td></tr>
+    </tbody>
+  </table>
+</div>
+<script src="daybook.js"></script>
+</body>
+</html>
