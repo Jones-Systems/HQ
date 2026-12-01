@@ -21,17 +21,17 @@
 /* ---------- Tooltip ---------- */
 .hq-tooltip {
   position: fixed; z-index: var(--hq-z-tooltip); left: 0; top: 0; box-sizing: border-box;
-  max-width: min(280px, calc(100vw - 2 * var(--hq-space-sm))); padding: var(--hq-space-2xs) var(--hq-space-sm);
+  max-width: min(var(--hq-size-tooltip-max), calc(100vw - 2 * var(--hq-space-sm))); padding: var(--hq-space-2xs) var(--hq-space-sm);
   border-radius: var(--hq-radius-tooltip); background: var(--hq-tooltip-bg); color: var(--hq-tooltip-fg);
-  box-shadow: var(--hq-shadow-overlay); font: var(--hq-type-small); overflow-wrap: anywhere;
+  box-shadow: var(--hq-elev-2); font: var(--hq-type-small); overflow-wrap: anywhere;
 }
 
 /* ---------- Popover ---------- */
 .hq-popover {
   position: fixed; z-index: var(--hq-z-popover); left: 0; top: 0; box-sizing: border-box; overflow: auto;
   min-width: 160px; max-width: min(360px, calc(100vw - 2 * var(--hq-space-sm))); max-height: calc(100vh - 2 * var(--hq-space-sm));
-  padding: var(--hq-space-md); border-radius: var(--hq-radius-popover); background: var(--hq-popover-bg); color: var(--hq-text);
-  box-shadow: var(--hq-shadow-overlay); font: var(--hq-type-body);
+  padding: var(--hq-pad-card); border-radius: var(--hq-radius-popover); background: var(--hq-float-bg); color: var(--hq-text);
+  box-shadow: var(--hq-elev-2); font: var(--hq-type-body);
 }
 .hq-popover:focus-visible, .hq-sheet:focus-visible { outline: var(--hq-size-focus-width) solid var(--hq-focus); outline-offset: calc(-1 * var(--hq-size-focus-width)); }
 
@@ -40,8 +40,8 @@
 .hq-sheet-scrim { position: absolute; inset: 0; background: var(--hq-scrim); }
 .hq-sheet {
   position: absolute; inset-block: 0; display: flex; flex-direction: column; box-sizing: border-box;
-  width: min(420px, calc(100vw - var(--hq-space-2xl))); padding: var(--hq-space-xl); gap: var(--hq-space-md);
-  background: var(--hq-surface-overlay); color: var(--hq-text); box-shadow: var(--hq-shadow-overlay); font: var(--hq-type-body);
+  width: min(var(--hq-size-sheet), calc(100vw - var(--hq-space-2xl))); padding: var(--hq-pad-panel); gap: var(--hq-space-md);
+  background: var(--hq-float-bg); color: var(--hq-text); box-shadow: var(--hq-elev-3); font: var(--hq-type-body);
 }
 .hq-sheet--end { inset-inline-end: 0; border-start-start-radius: var(--hq-radius-sheet); border-end-start-radius: var(--hq-radius-sheet); }
 .hq-sheet--start { inset-inline-start: 0; border-start-end-radius: var(--hq-radius-sheet); border-end-end-radius: var(--hq-radius-sheet); }

@@ -170,3 +170,41 @@ describe('toast reduced motion', () => {
     expect(css).toMatch(/:root\[data-hq-motion="reduce"\]/);
   });
 });
+
+describe('float surfaces', () => {
+  const rulesOf = (file: string) => cssRules(readCss(file));
+  const bodyOf = (file: string, selector: string) => rulesOf(file).filter(({ selectors }) => selectors.includes(selector)).map((rule) => rule.body).join(';');
+  const FLOATS: readonly [file: string, selector: string, elevation: 2 | 3][] = [
+    ['components/overlays.css', '.hq-tooltip', 2], ['components/overlays.css', '.hq-popover', 2], ['components/hq-ui.css', '.hq-menu-list', 2],
+    ['components/overlays.css', '.hq-sheet', 3], ['components/hq-ui.css', '.hq-dialog', 3], ['components/hq-ui.css', '.hq-toast', 3],
+  ];
+
+  it('gives each float its elevation: menus, popovers and tooltips e2, dialogs, sheets and toasts e3', () => {
+    for (const [file, selector, level] of FLOATS) {
+      const body = bodyOf(file, selector);
+      expect(body, selector).toMatch(new RegExp(`box-shadow: var\\(--hq-elev-${level}\\)`));
+      expect(body, selector).not.toMatch(/--hq-shadow-overlay/);
+    }
+  });
+
+  it('fills menus, popovers, sheets and dialogs with the float fill, which palettes keep at the raised colour', () => {
+    for (const [file, selector] of FLOATS.filter(([, selector]) => selector !== '.hq-tooltip' && selector !== '.hq-toast')) {
+      expect(bodyOf(file, selector), selector).toMatch(/background: var\(--hq-float-bg\)/);
+    }
+  });
+
+  it('takes the popover, dialog and item radii and the sheet, dialog and toast widths from tokens', () => {
+    expect(bodyOf('components/hq-ui.css', '.hq-menu-list')).toMatch(/border-radius: var\(--hq-radius-popover\)/);
+    expect(bodyOf('components/hq-ui.css', '.hq-menu-item')).toMatch(/border-radius: var\(--hq-radius-item\)/);
+    expect(bodyOf('components/hq-ui.css', '.hq-menu-item')).toMatch(/min-height: var\(--hq-size-row-menu\)/);
+    expect(bodyOf('components/hq-ui.css', '.hq-dialog')).toMatch(/border-radius: var\(--hq-radius-dialog\)/);
+    expect(bodyOf('components/hq-ui.css', '.hq-dialog')).toMatch(/width: min\(var\(--hq-size-dialog\), 100%\)/);
+    expect(bodyOf('components/overlays.css', '.hq-sheet')).toMatch(/width: min\(var\(--hq-size-sheet\)/);
+    expect(bodyOf('components/overlays.css', '.hq-tooltip')).toMatch(/max-width: min\(var\(--hq-size-tooltip-max\)/);
+    expect(bodyOf('components/hq-ui.css', '.hq-toast')).toMatch(/width: min\(var\(--hq-size-toast\)/);
+  });
+
+  it('never animates a float shadow: elevation changes are discrete', () => {
+    for (const [file, selector] of FLOATS) expect(bodyOf(file, selector), selector).not.toMatch(/transition[^;]*box-shadow/);
+  });
+});

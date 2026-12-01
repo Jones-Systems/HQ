@@ -32,7 +32,7 @@
 .hq-field--multiline .hq-field-control { align-items: flex-start; padding-block: var(--hq-space-xs); }
 .hq-field--multiline .hq-field-input { min-height: calc(3 * var(--hq-font-leading-md)); resize: vertical; }
 .hq-select-input { appearance: none; padding-inline-end: calc(var(--hq-size-icon-md) + var(--hq-space-xs)); cursor: pointer; }
-.hq-select-input option { background: var(--hq-surface-overlay); color: var(--hq-text); }
+.hq-select-input option { background: var(--hq-float-bg); color: var(--hq-text); }
 .hq-field-chevron { position: absolute; inset-inline-end: var(--hq-space-sm); display: inline-flex; color: var(--hq-text-muted); pointer-events: none; }
 .hq-field-chevron svg { width: var(--hq-size-icon-md); height: var(--hq-size-icon-md); fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
 .hq-field--invalid .hq-field-control, .hq-field--invalid .hq-field-control:hover { box-shadow: inset 0 0 0 1px var(--hq-input-edge-invalid); }
