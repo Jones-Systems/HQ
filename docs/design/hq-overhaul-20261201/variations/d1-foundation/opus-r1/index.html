@@ -1,0 +1,905 @@
+<!doctype html>
+<html lang="en" data-theme="light" data-palette="base" data-hq-token-scope>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Tempered · HQ Foundation</title>
+<meta name="description" content="Tempered: a refined evolution of HQ's tokens and core components (D1 Foundation, producer opus-r1).">
+<link rel="stylesheet" href="tempered-tokens.css">
+<link rel="stylesheet" href="tempered-components.css">
+<link rel="stylesheet" href="gallery.css">
+<script>
+/* Theme attributes are set before first paint so components never transition from the wrong scheme. gallery.js repeats this. */
+(function () {
+  var q = new URLSearchParams(location.search), r = document.documentElement, t = q.get('theme') === 'dark' ? 'dark' : 'light';
+  var p = ['graphite', 'slate', 'harbor', 'sage'].indexOf(q.get('palette')) >= 0 ? q.get('palette') : 'graphite';
+  r.dataset.theme = t; r.dataset.palette = t === 'dark' ? p : 'base';
+  if (q.get('density') === 'compact') r.dataset.hqDensity = 'compact';
+  if (q.get('motion') === 'reduce') r.dataset.hqMotion = 'reduce';
+  if (q.get('still') === '1') r.dataset.still = '1';
+})();
+</script>
+</head>
+<body>
+<svg class="sprite" aria-hidden="true">
+  <symbol id="i-design" viewBox="0 0 24 24"><path d="M9 4v16M15 4v16M4 9h16M4 15h16"/></symbol>
+  <symbol id="i-social" viewBox="0 0 24 24"><circle cx="12" cy="12" r="2"/><path d="M8.5 15.5a5 5 0 0 1 0-7M15.5 8.5a5 5 0 0 1 0 7M5.6 18.4a9 9 0 0 1 0-12.8M18.4 5.6a9 9 0 0 1 0 12.8"/></symbol>
+  <symbol id="i-work" viewBox="0 0 24 24"><rect x="4" y="5" width="4.5" height="14" rx="1.2"/><rect x="10" y="5" width="4.5" height="9" rx="1.2"/><rect x="16" y="5" width="4" height="6" rx="1.2"/></symbol>
+  <symbol id="i-wiki" viewBox="0 0 24 24"><path d="M12 6.5C10 5 7 4.5 4 5v13c3-.5 6 0 8 1.5 2-1.5 5-2 8-1.5V5c-3-.5-6 0-8 1.5zM12 6.5V19"/></symbol>
+  <symbol id="i-gear" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></symbol>
+  <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4 4"/></symbol>
+  <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+  <symbol id="i-chev-down" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
+  <symbol id="i-chev-right" viewBox="0 0 24 24"><path d="m9 6 6 6-6 6"/></symbol>
+  <symbol id="i-chev-left" viewBox="0 0 24 24"><path d="m15 6-6 6 6 6"/></symbol>
+  <symbol id="i-x" viewBox="0 0 24 24"><path d="M6.5 6.5l11 11M17.5 6.5l-11 11"/></symbol>
+  <symbol id="i-check" viewBox="0 0 24 24"><path d="m5 12.5 4.5 4.5L19 7.5"/></symbol>
+  <symbol id="i-undo" viewBox="0 0 24 24"><path d="M9 14 4 9l5-5M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/></symbol>
+  <symbol id="i-redo" viewBox="0 0 24 24"><path d="m15 14 5-5-5-5M20 9H9.5a5.5 5.5 0 0 0 0 11H13"/></symbol>
+  <symbol id="i-zoom-in" viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4 4M8.5 11h5M11 8.5v5"/></symbol>
+  <symbol id="i-zoom-out" viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4 4M8.5 11h5"/></symbol>
+  <symbol id="i-fit" viewBox="0 0 24 24"><path d="M4 9V5a1 1 0 0 1 1-1h4M15 4h4a1 1 0 0 1 1 1v4M20 15v4a1 1 0 0 1-1 1h-4M9 20H5a1 1 0 0 1-1-1v-4"/></symbol>
+  <symbol id="i-dots" viewBox="0 0 24 24"><path d="M7 7h.01M12 7h.01M17 7h.01M7 12h.01M12 12h.01M17 12h.01M7 17h.01M12 17h.01M17 17h.01" stroke-width="2.6"/></symbol>
+  <symbol id="i-top" viewBox="0 0 24 24"><path d="M12 20V9M7 13.5l5-5 5 5M5 4.5h14"/></symbol>
+  <symbol id="i-up" viewBox="0 0 24 24"><path d="M12 19V6M6.5 11.5 12 6l5.5 5.5"/></symbol>
+  <symbol id="i-down" viewBox="0 0 24 24"><path d="M12 5v13M6.5 12.5 12 18l5.5-5.5"/></symbol>
+  <symbol id="i-bottom" viewBox="0 0 24 24"><path d="M12 4v11M7 10.5l5 5 5-5M5 19.5h14"/></symbol>
+  <symbol id="i-lock" viewBox="0 0 24 24"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></symbol>
+  <symbol id="i-eye" viewBox="0 0 24 24"><path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z"/><circle cx="12" cy="12" r="3"/></symbol>
+  <symbol id="i-more" viewBox="0 0 24 24"><path d="M6 12h.01M12 12h.01M18 12h.01" stroke-width="2.6"/></symbol>
+  <symbol id="i-cal" viewBox="0 0 24 24"><rect x="4" y="5.5" width="16" height="14.5" rx="2"/><path d="M8 3.5v4M16 3.5v4M4 10h16"/></symbol>
+  <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/></symbol>
+  <symbol id="i-flag" viewBox="0 0 24 24"><path d="M5.5 21V4.5M5.5 4.5h11l-2 4 2 4h-11"/></symbol>
+  <symbol id="i-folder" viewBox="0 0 24 24"><path d="M3.5 7a1.5 1.5 0 0 1 1.5-1.5h4l2 2h8a1.5 1.5 0 0 1 1.5 1.5v8.5A1.5 1.5 0 0 1 19 19H5a1.5 1.5 0 0 1-1.5-1.5z"/></symbol>
+  <symbol id="i-link" viewBox="0 0 24 24"><path d="M10 14a4 4 0 0 0 5.66 0l3-3a4 4 0 0 0-5.66-5.66l-1 1M14 10a4 4 0 0 0-5.66 0l-3 3a4 4 0 0 0 5.66 5.66l1-1"/></symbol>
+  <symbol id="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3.5"/><path d="M12 3v2M12 19v2M3 12h2M19 12h2M5.6 5.6 7 7M17 17l1.4 1.4M5.6 18.4 7 17M17 7l1.4-1.4"/></symbol>
+  <symbol id="i-moon" viewBox="0 0 24 24"><path d="M20 14.5A8 8 0 1 1 9.5 4a6.5 6.5 0 0 0 10.5 10.5z"/></symbol>
+  <symbol id="i-monitor" viewBox="0 0 24 24"><rect x="3" y="4.5" width="18" height="12" rx="2"/><path d="M8.5 20h7M12 16.5V20"/></symbol>
+  <symbol id="i-side-l" viewBox="0 0 24 24"><rect x="3.5" y="4.5" width="17" height="15" rx="2"/><path d="M9 4.5v15"/></symbol>
+  <symbol id="i-side-r" viewBox="0 0 24 24"><rect x="3.5" y="4.5" width="17" height="15" rx="2"/><path d="M15 4.5v15"/></symbol>
+  <symbol id="i-alert" viewBox="0 0 24 24"><path d="M12 4.5 3 19.5h18zM12 10v4.5M12 17h.01"/></symbol>
+  <symbol id="i-alert-c" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M12 8v5M12 16h.01"/></symbol>
+  <symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M12 11v5M12 8h.01"/></symbol>
+  <symbol id="i-offline" viewBox="0 0 24 24"><path d="M4 4l16 16M8 8a5 5 0 0 0-1 9.5h9M12 6.5a5 5 0 0 1 5.5 4 3.5 3.5 0 0 1 2 5.5"/></symbol>
+  <symbol id="i-slash" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="m6 6 12 12"/></symbol>
+  <symbol id="i-question" viewBox="0 0 24 24"><path d="M9.5 9a2.5 2.5 0 1 1 3.5 2.3c-.6.3-1 .9-1 1.6v.6M12 17h.01"/></symbol>
+  <symbol id="i-inbox" viewBox="0 0 24 24"><path d="M4 13h4l1.5 2.5h5L16 13h4M4 13l2.5-7h11L20 13v6H4z"/></symbol>
+  <symbol id="i-image" viewBox="0 0 24 24"><rect x="3.5" y="4.5" width="17" height="15" rx="2"/><circle cx="9" cy="10" r="1.5"/><path d="m20.5 16-5-5-9 8.5"/></symbol>
+  <symbol id="i-trash" viewBox="0 0 24 24"><path d="M4.5 7h15M9.5 7V4.5h5V7M6.5 7l1 12.5h9l1-12.5"/></symbol>
+  <symbol id="i-copy" viewBox="0 0 24 24"><rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V5.5A1.5 1.5 0 0 0 14.5 4h-9A1.5 1.5 0 0 0 4 5.5v9A1.5 1.5 0 0 0 5.5 16H8"/></symbol>
+  <symbol id="i-pencil" viewBox="0 0 24 24"><path d="M4 20h4L19 9l-4-4L4 16zM13.5 6.5l4 4"/></symbol>
+  <symbol id="i-arrow" viewBox="0 0 24 24"><path d="M5 12h14M13 6l6 6-6 6"/></symbol>
+  <symbol id="i-list" viewBox="0 0 24 24"><path d="M9 6.5h11M9 12h11M9 17.5h11M4.5 6.5h.01M4.5 12h.01M4.5 17.5h.01" /></symbol>
+  <symbol id="i-timeline" viewBox="0 0 24 24"><path d="M4 6.5h9M8 12h12M6 17.5h8"/></symbol>
+  <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M20 11a8 8 0 0 0-14.6-4.5L4 8M4 4v4h4M4 13a8 8 0 0 0 14.6 4.5L20 16M20 20v-4h-4"/></symbol>
+  <symbol id="i-upload" viewBox="0 0 24 24"><path d="M12 15V4M7 9l5-5 5 5M4.5 15v3.5A1.5 1.5 0 0 0 6 20h12a1.5 1.5 0 0 0 1.5-1.5V15"/></symbol>
+  <symbol id="i-target" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><circle cx="12" cy="12" r="4"/></symbol>
+  <symbol id="i-checklist" viewBox="0 0 24 24"><path d="m4 7 1.5 1.5L8 6M4 13l1.5 1.5L8 12M11 7h9M11 13h9M11 18.5h9"/></symbol>
+  <symbol id="i-db" viewBox="0 0 24 24"><path d="M4 6c0-1.4 3.6-2.5 8-2.5s8 1.1 8 2.5-3.6 2.5-8 2.5S4 7.4 4 6zM4 6v12c0 1.4 3.6 2.5 8 2.5s8-1.1 8-2.5V6M4 12c0 1.4 3.6 2.5 8 2.5s8-1.1 8-2.5"/></symbol>
+  <symbol id="i-home" viewBox="0 0 24 24"><path d="M4 10.5 12 4l8 6.5V19a1 1 0 0 1-1 1h-4.5v-6h-5v6H5a1 1 0 0 1-1-1z"/></symbol>
+  <symbol id="i-flask" viewBox="0 0 24 24"><path d="M9.5 3.5h5M10 3.5v6L4.8 18a1.5 1.5 0 0 0 1.3 2.3h11.8a1.5 1.5 0 0 0 1.3-2.3L14 9.5v-6"/></symbol>
+  <symbol id="i-draft" viewBox="0 0 24 24"><path d="M4 20h16M14.5 4.5l3 3L9 16H6v-3z"/></symbol>
+  <symbol id="i-columns" viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="16" rx="2.5"/><path d="M12 4v16"/></symbol>
+  <symbol id="i-msg" viewBox="0 0 24 24"><path d="M5 5h14a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1h-8l-4 3.5V17H5a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1z"/></symbol>
+  <symbol id="i-heart" viewBox="0 0 24 24"><path d="M12 19.5s-7.5-4.5-7.5-10A4.2 4.2 0 0 1 12 7a4.2 4.2 0 0 1 7.5 2.5c0 5.5-7.5 10-7.5 10z"/></symbol>
+  <symbol id="i-grid" viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="16" rx="2"/><path d="M4 10h16M4 15h16M10 4v16M15 4v16"/></symbol>
+  <symbol id="i-magnet" viewBox="0 0 24 24"><path d="M6 4v8a6 6 0 0 0 12 0V4h-4v8a2 2 0 0 1-4 0V4zM6 8h4M14 8h4"/></symbol>
+  <symbol id="i-bulb" viewBox="0 0 24 24"><path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-3.5 10.9c.6.5 1 1.2 1 2V16h5v-.1c0-.8.4-1.5 1-2A6 6 0 0 0 12 3z"/></symbol>
+  <symbol id="i-hammer" viewBox="0 0 24 24"><path d="m14 6 4 4M4 20l9-9M12.5 4.5l7 7-2.5 2.5-7-7z"/></symbol>
+  <symbol id="i-archive" viewBox="0 0 24 24"><rect x="3.5" y="4.5" width="17" height="4.5" rx="1"/><path d="M5 9v9.5a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V9M10 13h4"/></symbol>
+  <symbol id="i-grip" viewBox="0 0 24 24"><path d="M9 6h.01M15 6h.01M9 12h.01M15 12h.01M9 18h.01M15 18h.01" stroke-width="2.6"/></symbol>
+  <symbol id="i-play" viewBox="0 0 24 24"><path d="M8 5.5v13l10.5-6.5z"/></symbol>
+  <symbol id="i-external" viewBox="0 0 24 24"><path d="M14 4.5h5.5V10M19.5 4.5 11 13M18 14v4.5a1 1 0 0 1-1 1H5.5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1H10"/></symbol>
+</svg>
+
+<header class="gx-top">
+  <h1>Tempered · HQ D1 Foundation <span class="hq-meta">producer opus-r1 · round 1</span></h1>
+  <div class="gx-ctl">Theme
+    <div class="hq-seg hq-seg--sm" role="radiogroup" aria-label="Theme" style="--n:2" id="ctl-theme"><span class="hq-seg-thumb"></span><button class="hq-seg-item" role="radio" data-v="light">Light</button><button class="hq-seg-item" role="radio" data-v="dark">Dark</button></div>
+  </div>
+  <div class="gx-ctl">Dark palette
+    <div class="hq-seg hq-seg--sm" role="radiogroup" aria-label="Dark palette" style="--n:4" id="ctl-palette"><span class="hq-seg-thumb"></span><button class="hq-seg-item" role="radio" data-v="graphite">Graphite</button><button class="hq-seg-item" role="radio" data-v="slate">Slate</button><button class="hq-seg-item" role="radio" data-v="harbor">Harbor</button><button class="hq-seg-item" role="radio" data-v="sage">Sage</button></div>
+  </div>
+  <div class="gx-ctl">Density
+    <div class="hq-seg hq-seg--sm" role="radiogroup" aria-label="Density" style="--n:2" id="ctl-density"><span class="hq-seg-thumb"></span><button class="hq-seg-item" role="radio" data-v="comfortable">Comfortable</button><button class="hq-seg-item" role="radio" data-v="compact">Compact</button></div>
+  </div>
+  <div class="gx-ctl">Motion
+    <div class="hq-seg hq-seg--sm" role="radiogroup" aria-label="Motion" style="--n:2" id="ctl-motion"><span class="hq-seg-thumb"></span><button class="hq-seg-item" role="radio" data-v="full">Full</button><button class="hq-seg-item" role="radio" data-v="reduce">Reduced</button></div>
+  </div>
+  <button class="hq-btn hq-btn--secondary hq-btn--sm" id="replay"><svg class="hq-ico"><use href="#i-play"/></svg>Play motion</button>
+</header>
+
+<section class="gx-intro">
+  <div>
+    <span class="hq-eyebrow">Concept · refined evolution</span>
+    <h2>Tempered</h2>
+    <p><b>Same material, finer grain.</b> Tempered keeps everything that makes HQ recognisable: cool neutral surfaces, a restrained accent, 13px compact sans, filled selection, the 8px control radius, light/dark/system and the four dark palettes. It spends its effort on the finish: one five-step elevation ladder that reads the same in light and in every dark palette (palette-tinted shadows and a top-edge rim light instead of "no shadow in dark"); one concentric radius ladder that absorbs the fourteen radii the modules hard-code; one focus language; state layers built from overlays so hover and pressed work on any custom palette; tabular numerals wherever numbers change; and a small motion vocabulary (three springs, four eases, perceived-performance delays) applied the same way to every component. Under reduced motion nothing moves: changes become 90ms dissolves.</p>
+    <p>Every token below is a real <code class="tok">--hq-*</code> variable. New proposals are marked <span class="new">NEW</span>, changed values <span class="chg">CHANGED</span>; the full list is in <code class="tok">tempered-tokens.css</code> and <code class="tok">rationale.md</code>.</p>
+  </div>
+  <div>
+    <span class="hq-eyebrow">Screens</span>
+    <ol id="toc"></ol>
+  </div>
+</section>
+
+<main class="gx-list">
+
+<!-- ======================================================================= DESIGN -->
+<article class="gx-item" data-screen="design" data-title="Design · Review canvas (composed)">
+<h2></h2>
+<div class="gx-frame"><section class="stage">
+<div class="app" data-domain="design" data-crumbs="Design|Review|Canvas">
+  <div class="sheet ds">
+    <div class="topbar">
+      <div class="hq-tabs" role="tablist" aria-label="Design"><span class="hq-tabs-indicator"></span>
+        <button class="hq-tab" role="tab" aria-selected="false">Projects</button>
+        <button class="hq-tab" role="tab" aria-selected="false">Resources</button>
+        <button class="hq-tab" role="tab" aria-selected="true">Review</button>
+        <button class="hq-tab" role="tab" aria-selected="false">Requests <span class="hq-badge hq-badge--soft">2</span></button>
+        <button class="hq-tab" role="tab" aria-selected="false">Runs</button>
+      </div>
+      <span class="tb-sp"></span>
+      <span class="cap">Project</span>
+      <button class="hq-select hq-select--quiet" style="width:auto;height:26px"><span class="hq-select-value" style="font-weight:600">Autumn launch</span><svg class="hq-ico"><use href="#i-chev-down"/></svg></button>
+      <span class="hq-toolbar-sep"></span>
+      <button class="hq-btn hq-btn--ghost hq-btn--sm">Commands <span class="hq-kbd">Ctrl K</span></button>
+      <button class="hq-btn hq-btn--ghost hq-btn--sm hq-btn--icon" aria-label="Toggle sidebar" aria-pressed="true"><svg class="hq-ico"><use href="#i-side-l"/></svg></button>
+      <button class="hq-btn hq-btn--ghost hq-btn--sm hq-btn--icon" aria-label="Toggle inspector" aria-pressed="true"><svg class="hq-ico"><use href="#i-side-r"/></svg></button>
+    </div>
+    <nav class="sn" aria-label="Review">
+      <div class="hq-eyebrow">Review</div>
+      <a class="sn-i on"><svg class="hq-ico"><use href="#i-grid"/></svg>Canvas</a>
+      <a class="sn-i"><svg class="hq-ico"><use href="#i-columns"/></svg>Compare</a>
+      <a class="sn-i"><svg class="hq-ico"><use href="#i-msg"/></svg>Annotations<span class="hq-badge">3</span></a>
+      <a class="sn-i"><svg class="hq-ico"><use href="#i-heart"/></svg>Taste</a>
+      <div class="hq-eyebrow" style="margin-top:8px">Views · Autumn launch</div>
+      <a class="sn-i"><svg class="hq-ico"><use href="#i-image"/></svg>Home · Hero<span class="hq-meta">v2</span></a>
+      <a class="sn-i"><svg class="hq-ico"><use href="#i-image"/></svg>Checkout · Cart<span class="hq-meta">v1</span></a>
+      <a class="sn-i"><svg class="hq-ico"><use href="#i-image"/></svg>Pricing · Payment<span class="hq-meta">v3</span></a>
+      <a class="sn-i"><svg class="hq-ico"><use href="#i-image"/></svg>Signup · Welcome<span class="hq-meta">v1</span></a>
+      <button class="hq-btn hq-btn--ghost hq-btn--sm" style="justify-self:start;margin:4px 0 0 4px"><svg class="hq-ico"><use href="#i-plus"/></svg>Add view</button>
+    </nav>
+    <div class="cv">
+      <div class="cv-tools" role="toolbar" aria-label="Canvas">
+        <button class="hq-btn hq-btn--ghost hq-btn--sm hq-btn--icon" aria-label="Undo"><svg class="hq-ico"><use href="#i-undo"/></svg></button>
+        <button class="hq-btn hq-btn--ghost hq-btn--sm hq-btn--icon" aria-label="Redo" disabled><svg class="hq-ico"><use href="#i-redo"/></svg></button>
+        <span class="hq-toolbar-sep"></span>
+        <button class="hq-btn hq-btn--ghost hq-btn--sm" aria-expanded="true" aria-haspopup="menu"><svg class="hq-ico"><use href="#i-plus"/></svg>Add<svg class="hq-ico hq-ico--sm"><use href="#i-chev-down"/></svg></button>
+        <button class="hq-btn hq-btn--ghost hq-btn--sm hq-btn--icon" aria-label="Show grid" aria-pressed="true"><svg class="hq-ico"><use href="#i-dots"/></svg></button>
+        <button class="hq-btn hq-btn--ghost hq-btn--sm hq-btn--icon" aria-label="Snap to grid" aria-pressed="true"><svg class="hq-ico"><use href="#i-magnet"/></svg></button>
+        <span class="hq-toolbar-sep"></span>
+        <div class="hq-btn-group">
+          <button class="hq-btn hq-btn--ghost hq-btn--sm hq-btn--icon" aria-label="Zoom out"><svg class="hq-ico"><use href="#i-zoom-out"/></svg></button>
+          <button class="hq-btn hq-btn--ghost hq-btn--sm hq-num" style="min-width:52px">100%</button>
+          <button class="hq-btn hq-btn--ghost hq-btn--sm hq-btn--icon" aria-label="Zoom in"><svg class="hq-ico"><use href="#i-zoom-in"/></svg></button>
+          <button class="hq-btn hq-btn--ghost hq-btn--sm hq-btn--icon" aria-label="Fit all"><svg class="hq-ico"><use href="#i-fit"/></svg></button>
+        </div>
+        <span class="tb-sp"></span>
+        <div class="hq-seg hq-seg--sm" role="radiogroup" aria-label="Canvas mode" style="--n:2;--i:0"><span class="hq-seg-thumb"></span><button class="hq-seg-item" role="radio" aria-checked="true">Arrange</button><button class="hq-seg-item" role="radio" aria-checked="false">Annotate</button></div>
+      </div>
+      <div class="cv-field">
+        <div class="artboard" style="left:28px;top:30px;width:350px">
+          <div class="artboard-l"><span>Home · Hero second pass</span><span class="hq-meta">1280 × 800</span></div>
+          <div class="artboard-f" style="height:219px" data-hq-content="captured"><div class="cap-page"><div class="cap-nav"><b>Larkspur</b><span>TEAS</span><span>VISIT</span><span>JOURNAL</span></div><div class="cap-hero"><div><h4>The autumn blends are in.</h4><p>Roasted barley, pear and a little smoke. Small batches, picked in October.</p><span class="cap-btn">SHOP AUTUMN</span></div><div class="cap-img"></div></div><div class="cap-strip"><i></i><i></i><i></i></div></div></div>
+        </div>
+        <div class="artboard" style="left:410px;top:30px;width:134px">
+          <div class="artboard-l"><span>Checkout · Cart</span></div>
+          <div class="artboard-f" style="height:290px" data-hq-content="captured"><div class="cap-cart"><h4>Your basket</h4><div class="it"><i></i><span>Autumn Barley<br><small>100 g tin</small></span><b>£9</b></div><div class="it"><i></i><span>Garden Sencha<br><small>50 g pouch</small></span><b>£7</b></div><div class="it"><i></i><span>Pear &amp; Smoke<br><small>100 g tin</small></span><b>£11</b></div><div style="margin-top:8px;display:flex;justify-content:space-between;font-weight:700"><span>Total</span><span>£27</span></div><div style="margin-top:6px;height:18px;border-radius:3px;background:#5D7A4A;color:#fff;display:grid;place-items:center;font-weight:700">Checkout</div></div></div>
+        </div>
+        <div class="artboard is-sel" style="left:28px;top:300px;width:400px">
+          <div class="artboard-l"><span>Pricing · Payment step</span><span class="hq-meta">1280 × 800</span></div>
+          <div class="artboard-f" style="height:250px" data-hq-content="captured"><div class="cap-pay"><div class="l"><h4>Payment</h4><span>Card number</span><div class="f on"></div><div style="display:grid;grid-template-columns:1fr 1fr;gap:6px"><div class="f"></div><div class="f"></div></div><span>Name on card</span><div class="f"></div></div><div class="r"><b>Order summary</b><div class="ln"><span>Autumn Barley × 2</span><span>£18.00</span></div><div class="ln"><span>Pear &amp; Smoke</span><span>£11.00</span></div><div class="ln"><span>Delivery</span><span>£3.50</span></div><div class="ln tot"><span>Total</span><span>£32.50</span></div><div class="go">Pay £32.50</div></div></div></div>
+          <span class="handle" style="left:-8px;top:15px"></span><span class="handle" style="right:-8px;top:15px"></span><span class="handle" style="left:-8px;bottom:-8px"></span><span class="handle" style="right:-8px;bottom:-8px"></span>
+        </div>
+        <div class="artboard" style="left:470px;top:352px;width:250px">
+          <div class="artboard-l"><span>Signup · Welcome</span><span class="hq-meta">1280 × 800</span></div>
+          <div class="artboard-f" style="height:156px;display:grid;place-items:center;background:var(--hq-surface);box-shadow:inset 0 0 0 1px var(--hq-border-strong)"><div class="hq-state hq-state--inline" style="padding:0;justify-items:center;text-align:center"><span class="hq-spinner" style="color:var(--hq-text-subtle);margin-bottom:8px"></span><span class="cap">Capturing… 1280 × 800</span></div></div>
+        </div>
+      </div>
+      <div class="cv-status">
+        <span class="hq-save hq-save--saved is-fresh" data-state="saved"><svg class="hq-ico" viewBox="0 0 24 24"><path pathLength="1" d="m5 12.5 4.5 4.5L19 7.5"/></svg><span role="status">Saved 14:02</span></span>
+        <span class="hq-num">4 items · 1 selected</span>
+        <span class="tb-sp"></span>
+        <span>Snap 8 px</span><span class="hq-num">100%</span>
+      </div>
+      <ul class="hq-menu-list pop-abs hq-anim-pop" role="menu" aria-label="Add to canvas" style="left:66px;top:42px;width:280px">
+        <li class="hq-menu-search"><div class="hq-input-wrap is-focus" style="height:28px"><svg class="hq-ico hq-ico--sm"><use href="#i-search"/></svg><input placeholder="Search views and versions" value="" aria-label="Search views"></div></li>
+        <li class="hq-menu-group hq-eyebrow">Project views</li>
+        <li class="hq-menu-item" role="menuitemcheckbox" aria-checked="true"><svg class="hq-menu-check" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg><span class="hq-menu-label">Home · Hero second pass</span><span class="hq-menu-hint">On canvas</span></li>
+        <li class="hq-menu-item is-active" role="menuitemcheckbox" aria-checked="false"><svg class="hq-menu-check" viewBox="0 0 24 24"></svg><span class="hq-menu-label">Home · Hero first pass</span><span class="hq-menu-hint hq-num">1280×800</span></li>
+        <li class="hq-menu-item" role="menuitemcheckbox" aria-checked="false"><svg class="hq-menu-check" viewBox="0 0 24 24"></svg><span class="hq-menu-label">Signup flow · Welcome screen</span><span class="hq-menu-hint">Adding…</span></li>
+        <li class="hq-menu-item" role="menuitemcheckbox" aria-checked="false"><svg class="hq-menu-check" viewBox="0 0 24 24"></svg><span class="hq-menu-label">Pricing · Plans overview</span><span class="hq-menu-hint hq-num">390×844</span></li>
+        <li class="hq-menu-sep" role="separator"></li>
+        <li class="hq-menu-item" role="menuitem"><svg class="hq-ico"><use href="#i-upload"/></svg><span class="hq-menu-label">Upload image…</span></li>
+        <li class="hq-menu-item" role="menuitem" aria-disabled="true"><svg class="hq-ico"><use href="#i-copy"/></svg><span class="hq-menu-label">Paste from clipboard</span><span class="hq-menu-hint">Ctrl V</span></li>
+      </ul>
+    </div>
+    <aside class="ins" aria-label="Inspector">
+      <div class="ins-head"><h3>Pricing · Payment step</h3><span class="hq-status hq-status--boxed hq-status--info"><span class="hq-status-shape"></span><b class="hq-status-label">Pinned v3</b></span><button class="hq-btn hq-btn--ghost hq-btn--sm hq-btn--icon" aria-label="More"><svg class="hq-ico"><use href="#i-more"/></svg></button></div>
+      <div class="ins-body">
+        <div class="thumb" data-hq-content="captured"><div class="cap-pay" style="font-size:5px"><div class="l" style="gap:4px"><h4 style="font-size:8px">Payment</h4><div class="f on" style="height:10px"></div><div class="f" style="height:10px"></div><div class="f" style="height:10px"></div></div><div class="r" style="gap:3px"><b>Order summary</b><div class="ln"><span>Autumn Barley × 2</span><span>£18.00</span></div><div class="ln tot"><span>Total</span><span>£32.50</span></div><div class="go" style="height:12px">Pay £32.50</div></div></div></div>
+        <dl class="kv">
+          <dt>Provider</dt><dd>Project views</dd>
+          <dt>Viewport</dt><dd class="hq-num">1280 × 800 @1x</dd>
+          <dt>Revision</dt><dd><span class="hq-mono">v3 · f16231a1</span></dd>
+          <dt>Captured</dt><dd class="hq-num">28 Nov 2026, 14:02</dd>
+        </dl>
+        <div class="ins-sec">
+          <div class="hq-field-label">Frame<span class="hq-meta">canvas units</span></div>
+          <div class="xywh">
+            <label class="hq-input-wrap"><span class="hq-input-prefix">X</span><input class="hq-num" value="36" aria-label="X"></label>
+            <label class="hq-input-wrap is-focus"><span class="hq-input-prefix">Y</span><input class="hq-num" value="310" aria-label="Y"></label>
+            <label class="hq-input-wrap"><span class="hq-input-prefix">W</span><input class="hq-num" value="1280" aria-label="Width"></label>
+            <label class="hq-input-wrap"><span class="hq-input-prefix">H</span><input class="hq-num" value="800" aria-label="Height"></label>
+          </div>
+          <label class="hq-switch"><input type="checkbox" role="switch"><span class="hq-switch-track"><span class="hq-switch-thumb"></span></span><span class="hq-control-text">Locked<small>Prevents moving and resizing</small></span></label>
+          <label class="hq-switch"><input type="checkbox" role="switch" checked><span class="hq-switch-track"><span class="hq-switch-thumb"></span></span><span>Show label</span></label>
+        </div>
+        <div class="ins-sec">
+          <div class="hq-field-label">Arrange</div>
+          <div class="row" style="gap:6px;position:relative">
+            <button class="hq-btn hq-btn--secondary hq-btn--sm hq-btn--icon" aria-label="Send to back"><svg class="hq-ico"><use href="#i-bottom"/></svg></button>
+            <button class="hq-btn hq-btn--secondary hq-btn--sm hq-btn--icon" aria-label="Send backward"><svg class="hq-ico"><use href="#i-down"/></svg></button>
+            <button class="hq-btn hq-btn--secondary hq-btn--sm hq-btn--icon is-hover" aria-label="Bring forward"><svg class="hq-ico"><use href="#i-up"/></svg></button>
+            <button class="hq-btn hq-btn--secondary hq-btn--sm hq-btn--icon" aria-label="Bring to front"><svg class="hq-ico"><use href="#i-top"/></svg></button>
+            <span class="hq-tooltip hq-anim-tip" role="tooltip" style="position:absolute;left:130px;top:1px;white-space:nowrap">Bring forward <span class="hq-kbd">Ctrl ]</span></span>
+          </div>
+          <div class="row" style="gap:6px">
+            <button class="hq-btn hq-btn--secondary hq-btn--sm">Reset to intrinsic size</button>
+            <button class="hq-btn hq-btn--danger-ghost hq-btn--sm">Remove</button>
+          </div>
+        </div>
+        <div class="ins-sec">
+          <button class="hq-btn hq-btn--ghost hq-btn--sm" style="justify-self:start;margin-left:-8px"><svg class="hq-ico hq-ico--sm"><use href="#i-chev-right"/></svg>Source details</button>
+        </div>
+      </div>
+    </aside>
+  </div>
+</div>
+</section></div>
+</article>
+
+<!-- ======================================================================= SOCIAL -->
+<article class="gx-item" data-screen="social" data-title="Social · Draft composer (composed)">
+<h2></h2>
+<div class="gx-frame"><section class="stage">
+<div class="app" data-domain="social" data-crumbs="Social|Drafts|Autumn blend tasting notes" data-scope="Social is scoped by brand">
+  <div class="sheet so-s">
+    <nav class="sn" aria-label="Social">
+      <div class="hq-eyebrow">Brand</div>
+      <button class="hq-select" style="margin-bottom:6px"><span style="width:18px;height:18px;border-radius:5px;background:linear-gradient(140deg,#5D7A4A,#A3B88F);flex:none"></span><span class="hq-select-value" style="font-weight:600">Larkspur Tea Co.</span><svg class="hq-ico"><use href="#i-chev-down"/></svg></button>
+      <a class="sn-i"><svg class="hq-ico"><use href="#i-home"/></svg>Overview</a>
+      <a class="sn-i on"><svg class="hq-ico"><use href="#i-draft"/></svg>Drafts<span class="hq-badge">6</span></a>
+      <a class="sn-i"><svg class="hq-ico"><use href="#i-cal"/></svg>Calendar</a>
+      <a class="sn-i"><svg class="hq-ico"><use href="#i-db"/></svg>Sources</a>
+      <a class="sn-i"><svg class="hq-ico"><use href="#i-flask"/></svg>Workbenches</a>
+      <a class="sn-i"><svg class="hq-ico"><use href="#i-link"/></svg>Linked across HQ<span class="hq-meta">2</span></a>
+      <div style="margin:14px 6px 0" class="hq-notice hq-notice--info"><svg class="hq-ico"><use href="#i-info"/></svg><div><div class="hq-notice-title" style="font-weight:500">Editorial only</div><div class="hq-notice-desc" style="font:var(--hq-type-small)">Planned dates are notes. Nothing is posted.</div></div></div>
+    </nav>
+    <section class="dl" aria-label="Drafts">
+      <div class="dl-head">
+        <div class="dl-head-t"><h2>Drafts</h2><span class="hq-meta hq-num">6</span><span class="tb-sp"></span><button class="hq-btn hq-btn--primary hq-btn--sm"><svg class="hq-ico"><use href="#i-plus"/></svg>New draft</button></div>
+        <label class="hq-input-wrap" style="height:28px"><svg class="hq-ico hq-ico--sm"><use href="#i-search"/></svg><input placeholder="Search drafts" aria-label="Search drafts"><span class="hq-kbd">/</span></label>
+        <div class="row" style="gap:6px"><button class="hq-chip"><span class="hq-chip-key">Channel</span><span class="hq-chip-value">All</span><svg class="hq-ico"><use href="#i-chev-down"/></svg></button><button class="hq-chip" aria-pressed="true"><svg class="hq-ico"><use href="#i-check"/></svg>Has date</button></div>
+      </div>
+      <div></div>
+      <div class="dl-list" role="listbox" aria-label="Drafts">
+        <div class="dl-i on" role="option" aria-selected="true"><span class="dl-t">Autumn blend tasting notes</span><span class="dl-m"><span class="hq-tag">LinkedIn</span>Thu 10 Dec<span class="hq-status hq-status--neutral"><span class="hq-status-shape"></span><b class="hq-status-label">Unsaved</b></span></span></div>
+        <div class="dl-i is-hover" role="option"><span class="dl-t">Neighbourhood tea walk recap</span><span class="dl-m"><span class="hq-tag">Instagram</span>Mon 14 Dec<span class="hq-status hq-status--info"><span class="hq-status-shape"></span><b class="hq-status-label">Planned</b></span></span></div>
+        <div class="dl-i" role="option"><span class="dl-t">Cold-brew season teaser</span><span class="dl-m"><span class="hq-tag">X</span>No date yet<span class="hq-status hq-status--neutral"><span class="hq-status-shape"></span><b class="hq-status-label">Draft</b></span></span></div>
+        <div class="dl-i" role="option"><span class="dl-t">Open studio invitation</span><span class="dl-m"><span class="hq-tag">Facebook</span>Sat 19 Dec<span class="hq-status hq-status--info"><span class="hq-status-shape"></span><b class="hq-status-label">Planned</b></span></span></div>
+        <div class="dl-i" role="option"><span class="dl-t">Steeping times thread</span><span class="dl-m"><span class="hq-tag">Reddit</span>Tue 24 Nov<span class="hq-status hq-status--warning"><span class="hq-status-shape"></span><b class="hq-status-label">Date passed</b></span></span></div>
+        <div class="dl-i" role="option"><span class="dl-t">Winter menu, an essay</span><span class="dl-m"><span class="hq-tag">Article</span>Fri 8 Jan<span class="hq-status hq-status--info"><span class="hq-status-shape"></span><b class="hq-status-label">Planned</b></span></span></div>
+      </div>
+    </section>
+    <section class="ed" aria-label="Draft">
+      <div class="ed-head">
+        <div class="tb-crumbs"><span>Drafts</span><svg class="hq-ico"><use href="#i-chev-right"/></svg><span aria-current="page">Autumn blend tasting notes</span></div>
+        <span class="hq-save hq-save--unsaved" data-state="unsaved"><span role="status">Unsaved changes</span></span>
+        <span class="tb-sp"></span>
+        <button class="hq-btn hq-btn--ghost hq-btn--sm">Discard</button>
+        <button class="hq-btn hq-btn--primary hq-btn--sm"><span class="hq-btn-stack"><span class="hq-btn-label">Save draft</span><span class="hq-btn-busy" aria-hidden="true"><i class="hq-spinner"></i>Saving…</span></span></button>
+        <button class="hq-btn hq-btn--ghost hq-btn--sm hq-btn--icon" aria-label="More"><svg class="hq-ico"><use href="#i-more"/></svg></button>
+      </div>
+      <div style="padding:12px 24px 0;max-width:720px">
+        <div class="hq-notice hq-notice--warning hq-notice--bar"><svg class="hq-ico"><use href="#i-alert"/></svg><div><span class="hq-notice-title" style="font-weight:500">This draft changed in another window.</span></div><div class="hq-notice-actions"><button class="hq-btn hq-btn--ghost hq-btn--sm">Load their version</button><button class="hq-btn hq-btn--secondary hq-btn--sm">Keep editing</button></div></div>
+      </div>
+      <div class="ed-body" style="position:relative">
+        <div class="hq-field"><label class="hq-field-label" for="t1">Title</label><input id="t1" class="hq-input" value="Autumn blend tasting notes"></div>
+        <div class="ed-meta">
+          <div class="hq-field"><span class="hq-field-label">Channel</span><button class="hq-select"><span class="hq-select-value">LinkedIn</span><svg class="hq-ico"><use href="#i-chev-down"/></svg></button></div>
+          <div class="hq-field"><span class="hq-field-label">Brand</span><button class="hq-select"><span class="hq-select-value">Larkspur Tea Co.</span><svg class="hq-ico"><use href="#i-chev-down"/></svg></button></div>
+          <div class="hq-field"><span class="hq-field-label">Planned date<span class="hq-meta">optional</span></span><button class="hq-select is-focus is-open" aria-expanded="true"><svg class="hq-ico" style="rotate:0deg;color:var(--hq-text-subtle)"><use href="#i-cal"/></svg><span class="hq-select-value hq-num">Thu 10 Dec · 09:30</span><svg class="hq-ico"><use href="#i-chev-down"/></svg></button></div>
+        </div>
+        <div class="hq-field">
+          <label class="hq-field-label" for="b1">Body<span class="hq-meta">LinkedIn guide 3,000 · illustrative</span></label>
+          <textarea id="b1" class="hq-textarea" style="min-height:178px">Our autumn blends arrived this week, and we spent Saturday tasting them side by side.
+
+Autumn Barley is the cosy one: toasted grain, a little honey, nothing sharp. Pear &amp; Smoke surprised us most, bright first sip and a long, campfire finish. Garden Sencha is back too, picked late and softer than spring.
+
+Come and taste all three at the open studio on 19 December. Kettles on from ten.</textarea>
+          <div class="textarea-meta"><span class="row" style="gap:6px"><span class="limit-ring" style="--p:16"></span><span class="hq-meta hq-num">486 / 3,000</span></span><span class="hq-meta">Kept on this device until saved · never posted</span></div>
+        </div>
+        <div class="hq-field">
+          <span class="hq-field-label">Linked across HQ</span>
+          <div class="row" style="gap:6px"><span class="hq-tag hq-tag--outline"><svg class="hq-ico"><use href="#i-design"/></svg>Autumn launch · Design</span><span class="hq-tag hq-tag--outline"><svg class="hq-ico"><use href="#i-work"/></svg>Plan the cupping hour · Work</span><button class="hq-btn hq-btn--ghost hq-btn--sm"><svg class="hq-ico"><use href="#i-plus"/></svg>Add reference</button></div>
+        </div>
+        <div class="hq-popover pop-abs hq-anim-pop" role="dialog" aria-label="Planned date" style="right:24px;top:144px;width:252px;--origin:top right">
+          <div class="hq-popover-head"><button class="hq-btn hq-btn--ghost hq-btn--sm hq-btn--icon" aria-label="Previous month"><svg class="hq-ico"><use href="#i-chev-left"/></svg></button><span>December 2026</span><button class="hq-btn hq-btn--ghost hq-btn--sm hq-btn--icon" aria-label="Next month"><svg class="hq-ico"><use href="#i-chev-right"/></svg></button></div>
+          <div class="cal-mini" id="calmini"></div>
+          <div class="row" style="margin-top:10px;gap:8px"><label class="hq-input-wrap" style="height:28px;width:96px"><svg class="hq-ico hq-ico--sm"><use href="#i-clock"/></svg><input class="hq-num" value="09:30" aria-label="Time"></label><span class="tb-sp"></span><button class="hq-btn hq-btn--ghost hq-btn--sm">Clear</button><button class="hq-btn hq-btn--primary hq-btn--sm">Set date</button></div>
+        </div>
+      </div>
+    </section>
+    <aside class="chk" aria-label="Checks and preview">
+      <div class="chk-sec">
+        <h3>Checks<span class="hq-meta">3 of 4 pass</span></h3>
+        <div class="chk-li pass"><svg class="hq-ico"><use href="#i-check"/></svg><span>Title and body are filled</span></div>
+        <div class="chk-li pass"><svg class="hq-ico"><use href="#i-check"/></svg><span>Within the 3,000-character guide (illustrative limit)</span></div>
+        <div class="chk-li pass"><svg class="hq-ico"><use href="#i-check"/></svg><span>Planned date is in the future</span></div>
+        <div class="chk-li warn"><svg class="hq-ico"><use href="#i-alert"/></svg><span>1 reference couldn’t be checked. <button class="hq-save-action" style="padding:0">Check again</button></span></div>
+      </div>
+      <div class="chk-sec">
+        <h3>Channel preview<span class="hq-meta">illustrative</span></h3>
+        <div class="preview-card">
+          <div class="who"><span class="av"></span><span><b>Larkspur Tea Co.</b><small>Planned · Thu 10 Dec, 09:30</small></span></div>
+          <div style="color:var(--hq-text)">Our autumn blends arrived this week, and we spent Saturday tasting them side by side. Autumn Barley is the cosy one: toasted grain, a little honey… <span style="color:var(--hq-text-subtle)">more</span></div>
+          <div class="img cap-img" data-hq-content="producer"></div>
+        </div>
+        <p class="hq-meta" style="margin:0">Layout is approximate. HQ reads nothing from LinkedIn and posts nothing.</p>
+      </div>
+      <div class="chk-sec">
+        <h3>History</h3>
+        <div class="kv" style="grid-template-columns:76px 1fr"><dt>Created</dt><dd class="hq-num">27 Nov, 10:14</dd><dt>Last saved</dt><dd class="hq-num">Today, 13:48</dd><dt>Status</dt><dd><span class="hq-status hq-status--unavailable"><span class="hq-status-shape"></span><b class="hq-status-label">Not posted</b></span></dd></div>
+      </div>
+    </aside>
+  </div>
+</div>
+</section></div>
+</article>
+
+<!-- ======================================================================= WORK -->
+<article class="gx-item" data-screen="work" data-title="Work · Status board with drag and detail (composed)">
+<h2></h2>
+<div class="gx-frame"><section class="stage">
+<div class="app" data-domain="work" data-crumbs="Work|Board" data-scope="Work isn’t project-scoped">
+  <div class="sheet wk">
+    <nav class="sn" aria-label="Work views">
+      <div class="hq-eyebrow">Views</div>
+      <a class="sn-i"><svg class="hq-ico"><use href="#i-clock"/></svg>Glance<span class="hq-meta">1</span></a>
+      <a class="sn-i"><svg class="hq-ico"><use href="#i-list"/></svg>List<span class="hq-meta">14</span></a>
+      <a class="sn-i on"><svg class="hq-ico"><use href="#i-work"/></svg>Board<span class="hq-meta">14</span></a>
+      <a class="sn-i"><svg class="hq-ico"><use href="#i-cal"/></svg>Calendar<span class="hq-meta">6</span></a>
+      <a class="sn-i"><svg class="hq-ico"><use href="#i-timeline"/></svg>Timeline<span class="hq-meta">9</span></a>
+      <a class="sn-i"><svg class="hq-ico"><use href="#i-check"/></svg>Review<span class="hq-badge hq-badge--soft">4</span></a>
+      <div class="hq-eyebrow" style="margin-top:8px">Areas</div>
+      <a class="sn-i"><svg class="hq-ico"><use href="#i-home"/></svg>Home<span class="hq-meta">5</span></a>
+      <a class="sn-i"><svg class="hq-ico"><use href="#i-folder"/></svg>Garden<span class="hq-meta">4</span></a>
+      <a class="sn-i"><svg class="hq-ico"><use href="#i-folder"/></svg>Kitchen<span class="hq-meta">3</span></a>
+      <a class="sn-i"><svg class="hq-ico"><use href="#i-folder"/></svg>Market<span class="hq-meta">2</span></a>
+      <div style="margin:16px 6px 0;display:grid;gap:6px"><span class="hq-status hq-status--info"><span class="hq-status-shape"></span><b class="hq-status-label">Sample data</b><span class="hq-status-detail">not set up</span></span><button class="hq-btn hq-btn--secondary hq-btn--sm" style="justify-self:start">Connect Planner</button></div>
+    </nav>
+    <section class="bd" aria-label="Status board">
+      <div class="bd-head"><h2>Status board</h2><p class="hq-num">14 cards · Planner items aren’t project-scoped</p><span class="tb-sp"></span><span class="hq-save hq-save--saving" data-state="saving"><span class="hq-spinner"></span><span role="status">Saving…</span></span></div>
+      <div class="bd-tools">
+        <label class="hq-input-wrap" style="width:230px"><svg class="hq-ico hq-ico--sm"><use href="#i-plus"/></svg><input placeholder="Capture to Inbox…" aria-label="Capture to Inbox"><span class="hq-kbd">N</span></label>
+        <label class="hq-input-wrap" style="width:150px"><svg class="hq-ico hq-ico--sm"><use href="#i-search"/></svg><input placeholder="Search" aria-label="Search planning"></label>
+        <button class="hq-chip"><span class="hq-chip-key">Kind</span><span class="hq-chip-value">Any</span><svg class="hq-ico"><use href="#i-chev-down"/></svg></button>
+        <button class="hq-chip" aria-pressed="true">Now, Soon<span class="hq-chip-x" aria-label="Clear horizon"><svg class="hq-ico" style="width:11px;height:11px"><use href="#i-x"/></svg></span></button>
+        <span class="tb-sp"></span>
+        <div class="hq-seg" role="radiogroup" aria-label="View" style="--n:3;--i:0"><span class="hq-seg-thumb"></span><button class="hq-seg-item" role="radio" aria-checked="true"><svg class="hq-ico"><use href="#i-work"/></svg>Board</button><button class="hq-seg-item" role="radio" aria-checked="false"><svg class="hq-ico"><use href="#i-list"/></svg>List</button><button class="hq-seg-item" role="radio" aria-checked="false"><svg class="hq-ico"><use href="#i-cal"/></svg>Calendar</button></div>
+      </div>
+      <div class="bd-cols">
+        <div class="col"><div class="col-h"><span class="st-shape st-inbox"></span>Inbox<span class="hq-badge">2</span><button class="hq-btn hq-btn--ghost hq-btn--sm hq-btn--icon" aria-label="Add to Inbox"><svg class="hq-ico"><use href="#i-plus"/></svg></button></div>
+          <div class="col-b">
+            <div class="hq-card hq-card--interactive is-hover"><p class="hq-card-title"><svg class="hq-ico"><use href="#i-hammer"/></svg>Fix the porch light</p><div class="hq-card-foot"><span>Captured today</span></div></div>
+            <div class="hq-card hq-card--interactive"><p class="hq-card-title"><svg class="hq-ico"><use href="#i-bulb"/></svg>Try the new oolong supplier</p><div class="hq-card-foot"><span>Captured Mon</span></div></div>
+          </div></div>
+        <div class="col"><div class="col-h"><span class="st-shape st-cons"></span>Considering<span class="hq-badge">3</span><button class="hq-btn hq-btn--ghost hq-btn--sm hq-btn--icon" aria-label="Add to Considering"><svg class="hq-ico"><use href="#i-plus"/></svg></button></div>
+          <div class="col-b">
+            <div class="hq-card hq-card--interactive"><p class="hq-card-title"><svg class="hq-ico"><use href="#i-folder"/></svg>Draft the spring market stall list</p><div class="hq-card-row"><span class="hq-tag why-exp">Exploring</span><span class="hq-tag hq-tag--plain">Later</span><span class="hq-tag dk-target"><svg class="hq-ico"><use href="#i-target"/></svg>Q2 2027</span></div><div class="hq-card-foot"><span>Market</span></div></div>
+            <div class="hq-card hq-card--interactive"><p class="hq-card-title"><svg class="hq-ico"><use href="#i-folder"/></svg>Sketch next year’s vegetable beds</p><div class="hq-card-row"><span class="hq-tag hq-tag--plain">Later</span><span class="hq-tag hq-tag--warning"><svg class="hq-ico"><use href="#i-target"/></svg>Target passed · Nov 21</span></div><div class="hq-card-foot"><span>Garden</span></div></div>
+            <div class="hq-card hq-card--interactive"><p class="hq-card-title"><svg class="hq-ico"><use href="#i-bulb"/></svg>Plan a stargazing night</p><div class="hq-card-row"><span class="hq-tag why-exp">Exploring</span><span class="hq-tag hq-tag--plain">Someday</span><span class="hq-tag dk-event"><svg class="hq-ico"><use href="#i-cal"/></svg>Dec 21</span></div></div>
+          </div></div>
+        <div class="col"><div class="col-h"><span class="st-shape st-next"></span>Next<span class="hq-badge">3</span><button class="hq-btn hq-btn--ghost hq-btn--sm hq-btn--icon" aria-label="Add to Next"><svg class="hq-ico"><use href="#i-plus"/></svg></button></div>
+          <div class="col-b">
+            <div class="hq-card hq-card--interactive"><p class="hq-card-title"><svg class="hq-ico"><use href="#i-flag"/></svg>Learn three bread recipes</p><div class="hq-card-row"><span class="hq-tag why-want">Want</span><span class="hq-tag hq-tag--plain">Soon</span><span class="hq-tag dk-target"><svg class="hq-ico"><use href="#i-target"/></svg>Wk of Dec 14</span></div><div class="hq-card-foot"><span>Kitchen</span></div></div>
+            <div class="hq-card hq-card--interactive"><p class="hq-card-title"><svg class="hq-ico"><use href="#i-flag"/></svg>Sing at the winter fair</p><div class="hq-card-row"><span class="hq-tag why-want">Want</span><span class="hq-tag hq-tag--plain">Now</span><span class="hq-tag dk-event"><svg class="hq-ico"><use href="#i-cal"/></svg>Dec 3, 6 PM</span></div></div>
+            <div class="hq-card hq-card--interactive"><p class="hq-card-title"><svg class="hq-ico"><use href="#i-flag"/></svg>Walk the coastal path end to end</p><div class="hq-card-row"><span class="hq-tag why-want">Want</span><span class="hq-tag hq-tag--plain">Now</span><span class="hq-tag dk-target"><svg class="hq-ico"><use href="#i-target"/></svg>Jun 19 2027</span></div></div>
+          </div></div>
+        <div class="col is-over"><div class="col-h"><span class="st-shape st-active"></span>Active<span class="hq-badge">2</span><button class="hq-btn hq-btn--ghost hq-btn--sm hq-btn--icon" aria-label="Add to Active"><svg class="hq-ico"><use href="#i-plus"/></svg></button></div>
+          <div class="col-b">
+            <div class="hq-card is-selected" aria-selected="true"><p class="hq-card-title"><svg class="hq-ico"><use href="#i-pencil"/></svg>Repaint the garden shed</p><div class="hq-card-row"><span class="hq-tag why-need">Need</span><span class="hq-tag hq-tag--plain">Now</span><span class="hq-tag dk-deadline"><svg class="hq-ico"><use href="#i-flag"/></svg>Dec 4</span></div><div class="hq-card-foot"><span class="row" style="gap:4px"><svg class="hq-ico hq-ico--sm"><use href="#i-checklist"/></svg><b class="hq-num">1/2</b></span><span>Home</span></div></div>
+            <div class="hq-card is-placeholder" aria-hidden="true" style="height:122px"></div>
+            <div class="hq-card hq-card--interactive"><p class="hq-card-title"><svg class="hq-ico"><use href="#i-folder"/></svg>Finish the patchwork quilt</p><div class="hq-card-row"><span class="hq-tag why-want">Want</span><span class="hq-tag hq-tag--plain">Now</span><span class="hq-tag dk-target"><svg class="hq-ico"><use href="#i-target"/></svg>Feb 2027</span></div><div class="hq-card-foot"><span class="row" style="gap:4px"><svg class="hq-ico hq-ico--sm"><use href="#i-checklist"/></svg><b class="hq-num">0/1</b></span><span>Home</span></div></div>
+          </div></div>
+        <div class="hq-card is-dragging drag-ghost" style="left:636px;top:146px" aria-grabbed="true"><p class="hq-card-title"><svg class="hq-ico"><use href="#i-flag"/></svg>Return the seed-swap tray</p><div class="hq-card-row"><span class="hq-tag why-need">Need</span><span class="hq-tag hq-tag--plain">Soon</span><span class="hq-tag hq-tag--danger"><svg class="hq-ico"><use href="#i-flag"/></svg>Overdue · Nov 29</span></div><div class="hq-card-foot"><span>Garden</span></div></div>
+        <div class="toast-dock toast-dock--center" style="bottom:22px">
+          <div class="hq-toast hq-anim-toast" style="width:430px" role="status"><span class="hq-toast-glyph"><svg class="hq-ico"><use href="#i-archive"/></svg></span><span class="hq-toast-text"><span class="hq-toast-title">Archived “Pick up the bulb order”</span><span class="hq-toast-meta">Planning change only · no run started</span></span><button class="hq-btn hq-btn--accent-ghost hq-btn--sm">Undo <span class="hq-kbd">Ctrl Z</span></button><button class="hq-btn hq-btn--ghost hq-btn--sm hq-btn--icon" aria-label="Dismiss"><svg class="hq-ico"><use href="#i-x"/></svg></button><span class="hq-toast-drain"><i style="--left:.62;--life:5s"></i></span></div>
+        </div>
+      </div>
+    </section>
+    <aside class="ins" aria-label="Card detail">
+      <div class="ins-head"><svg class="hq-ico" style="color:var(--hq-text-subtle)"><use href="#i-pencil"/></svg><h3>Repaint the garden shed</h3><button class="hq-btn hq-btn--ghost hq-btn--sm hq-btn--icon" aria-label="Close"><svg class="hq-ico"><use href="#i-x"/></svg></button></div>
+      <div class="ins-body" style="gap:16px">
+        <div class="hq-field"><span class="hq-field-label">Status</span><button class="hq-select"><span class="st-shape st-active"></span><span class="hq-select-value">Active</span><svg class="hq-ico"><use href="#i-chev-down"/></svg></button></div>
+        <div class="hq-field"><span class="hq-field-label">Why</span><div class="hq-seg" role="radiogroup" aria-label="Why" style="--n:3;--i:0;width:100%"><span class="hq-seg-thumb"></span><button class="hq-seg-item" role="radio" aria-checked="true">Need</button><button class="hq-seg-item is-hover" role="radio" aria-checked="false">Want</button><button class="hq-seg-item" role="radio" aria-checked="false">Exploring</button></div></div>
+        <div class="hq-field"><span class="hq-field-label">Horizon</span><div class="hq-seg hq-seg--sm" role="radiogroup" aria-label="Horizon" style="--n:4;--i:0;width:100%"><span class="hq-seg-thumb"></span><button class="hq-seg-item" role="radio" aria-checked="true">Now</button><button class="hq-seg-item" role="radio">Soon</button><button class="hq-seg-item" role="radio">Later</button><button class="hq-seg-item" role="radio">Someday</button></div></div>
+        <div class="hq-field"><span class="hq-field-label">Dates</span><div class="row" style="gap:6px"><span class="hq-tag dk-deadline" style="height:24px;padding:0 8px"><svg class="hq-ico"><use href="#i-flag"/></svg>Deadline · Fri Dec 4</span><button class="hq-btn hq-btn--ghost hq-btn--sm"><svg class="hq-ico"><use href="#i-plus"/></svg>Add date</button></div></div>
+        <div class="hq-field"><span class="hq-field-label">Checklist<span class="hq-meta hq-num">1 of 2</span></span>
+          <div class="hq-progress" style="--p:50%"><i></i></div>
+          <div class="checklist">
+            <label class="hq-check"><input type="checkbox" checked><span class="hq-check-box"><svg viewBox="0 0 24 24"><path class="tick" pathLength="1" d="m5 12.5 4.5 4.5L19 7.5"/></svg></span><span style="color:var(--hq-text-subtle);text-decoration:line-through">Buy exterior paint</span></label>
+            <label class="hq-check is-focus"><input type="checkbox"><span class="hq-check-box"><svg viewBox="0 0 24 24"><path class="tick" pathLength="1" d="m5 12.5 4.5 4.5L19 7.5"/></svg></span><span>Sand the door frame</span></label>
+          </div>
+        </div>
+        <div class="hq-field"><span class="hq-field-label">Area</span><div class="row" style="gap:6px"><button class="hq-chip" aria-pressed="true"><svg class="hq-ico"><use href="#i-home"/></svg>Home</button><button class="hq-chip"><svg class="hq-ico"><use href="#i-plus"/></svg>Label</button></div></div>
+        <div class="hq-field"><label class="hq-field-label" for="n1">Notes</label><textarea id="n1" class="hq-textarea" style="min-height:72px">Two coats, sage green to match the gate. Borrow the long ladder from next door.</textarea></div>
+        <div class="row" style="justify-content:space-between;padding-top:12px;border-top:1px solid var(--hq-border-subtle)"><span class="hq-save hq-save--saved" data-state="saved"><svg class="hq-ico" viewBox="0 0 24 24"><path pathLength="1" d="m5 12.5 4.5 4.5L19 7.5"/></svg><span role="status">Saved 14:02</span></span><button class="hq-btn hq-btn--ghost hq-btn--sm">Open in Planner<svg class="hq-ico hq-ico--sm"><use href="#i-external"/></svg></button></div>
+      </div>
+    </aside>
+  </div>
+</div>
+</section></div>
+</article>
+
+<!-- ======================================================================= 1 SURFACES -->
+<article class="gx-item" data-screen="surfaces" data-title="1 · Surfaces and elevation (light + four dark palettes)">
+<h2></h2>
+<div class="gx-frame"><section class="stage sheet-stage">
+  <header class="st-head"><div class="st-head-t"><span class="hq-eyebrow">Tempered · D1 Foundation</span><h1>Surfaces and elevation</h1></div>
+    <p>Five layers, one ladder: canvas → nav → sheet (surface) → raised (cards) → overlay (menus, popovers), plus a sunken well for inputs and columns. Elevation <b>e0–e4</b> pairs each layer with a shadow. Dark palettes get palette-tinted shadow ink, a 1px top rim light and a hairline ring, so overlays separate from same-tone cards (today dark overlay = raised and raised has no shadow).</p></header>
+  <div class="st-body"><div class="pal-cols" id="palcols"></div></div>
+</section></div>
+</article>
+
+<!-- ======================================================================= 2 TYPE + COLOUR -->
+<article class="gx-item" data-screen="type-color" data-title="2 · Type, numerals and colour roles">
+<h2></h2>
+<div class="gx-frame"><section class="stage sheet-stage">
+  <header class="st-head"><div class="st-head-t"><span class="hq-eyebrow">Tempered · D1 Foundation</span><h1>Type, numerals and colour roles</h1></div>
+    <p>A 13 · 14 · 16 · 20 · 24 ladder with three weights (400/500/600). Tabular numerals wherever numbers change; mono only for IDs, hex, paths and keycaps. Accent marks action and focus, never decoration. Status always pairs a shape and a word with its colour.</p></header>
+  <div class="st-body tc">
+    <div class="grid" style="grid-template-rows:auto auto;align-content:start">
+      <div class="box"><h3>Type scale<span class="hq-meta">sample set in the token itself</span></h3>
+        <div class="type-table">
+          <div class="type-row"><span class="tok">display</span><span class="cap">600 24/30 −1.5%</span><span class="t-display">Autumn launch</span></div>
+          <div class="type-row"><span class="tok">title-lg <span class="new">NEW</span></span><span class="cap">600 20/28 −1.2%</span><span class="t-title-lg">Status board</span></div>
+          <div class="type-row"><span class="tok">title <span class="chg">17→16</span></span><span class="cap">600 16/22 −0.8%</span><span class="t-title">Delete “Pricing · Payment step”?</span></div>
+          <div class="type-row"><span class="tok">heading</span><span class="cap">600 14/20</span><span class="t-heading">Needs attention</span></div>
+          <div class="type-row"><span class="tok">body</span><span class="cap">400 13/20</span><span class="t-body">Workbenches analyse only the material you supply.</span></div>
+          <div class="type-row"><span class="tok">body-strong <span class="new">NEW</span></span><span class="cap">600 13/19</span><span class="t-body-strong">Repaint the garden shed</span></div>
+          <div class="type-row"><span class="tok">label</span><span class="cap">500 12/16</span><span class="t-label">Save draft · Add view · Commands</span></div>
+          <div class="type-row"><span class="tok">small</span><span class="cap">400 12/16</span><span class="t-small">Kept on this device until saved.</span></div>
+          <div class="type-row"><span class="tok">meta</span><span class="cap">400 11/16 tnum</span><span class="t-meta">Planned Thu 10 Dec · 486 / 3,000</span></div>
+          <div class="type-row"><span class="tok">eyebrow <span class="chg">500→600</span></span><span class="cap">600 10.5/14 +7%</span><span class="t-eyebrow">Views · Autumn launch</span></div>
+          <div class="type-row"><span class="tok">mono <span class="new">NEW</span></span><span class="cap">400 11/16</span><span class="t-mono">v3 · f16231a1 · #F2A27C</span></div>
+        </div>
+      </div>
+      <div class="box"><h3>Numerals<span class="hq-meta"><code class="tok">--hq-numeric: tabular-nums lining-nums</code> <span class="new">NEW</span></span></h3>
+        <div class="nums">
+          <div class="prop"><p class="cap" style="margin-bottom:4px">Proportional (today, most lists)</p><p><span>Saved</span><span>11:11</span></p><p><span>Saved</span><span>14:08</span></p><p><span>Items</span><span>1,180</span></p><p><span>Frame</span><span>1280 × 800</span></p></div>
+          <div class="tab"><p class="cap" style="margin-bottom:4px">Tabular (Tempered)</p><p><span>Saved</span><span>11:11</span></p><p><span>Saved</span><span>14:08</span></p><p><span>Items</span><span>1,180</span></p><p><span>Frame</span><span>1280 × 800</span></p></div>
+        </div>
+        <p class="cap" style="margin-top:10px">Weights: 400 reading · 500 labels and controls · 600 titles and selection. Module 550 / 650 / 700 collapse to 600. Renders here use the Liberation Sans fallback (400/700 only); on macOS the stack resolves to IBM Plex Sans or SF.</p>
+      </div>
+    </div>
+    <div class="grid" style="align-content:start">
+      <div class="box"><h3>Accent: where it goes<span class="hq-meta">one primary per view</span></h3>
+        <div class="accent-use">
+          <div><button class="hq-btn hq-btn--primary hq-btn--sm">Save draft</button>Primary action</div>
+          <div><button class="hq-btn hq-btn--secondary hq-btn--sm is-focus">Focus</button>Focus ring</div>
+          <div><span style="color:var(--hq-accent-text);font:var(--hq-type-label);text-decoration:underline;text-underline-offset:2px">Open draft</span>Links</div>
+          <div><span class="hq-progress" style="width:70px;--p:64%"><i></i></span>Progress</div>
+          <div class="no"><span style="color:var(--hq-accent-text);font:var(--hq-type-heading)">Overview</span>Not headings</div>
+          <div class="no"><span style="width:60px;height:24px;border-radius:6px;box-shadow:inset 3px 0 0 var(--hq-accent);background:var(--hq-selected-bg)"></span>Not stripes</div>
+        </div>
+      </div>
+      <div class="box"><h3>Semantic status set<span class="hq-meta">contrast measured live on raised surface</span></h3>
+        <div class="status-table" id="statustable">
+          <span class="th">Role</span><span class="th">Text</span><span class="th">Soft + edge <span class="new">NEW edge</span></span><span class="th">StatusChip (shape + word)</span><span class="th" style="text-align:right">text</span><span class="th" style="text-align:right">on soft</span>
+        </div>
+      </div>
+      <div class="box"><h3>One focus language<span class="hq-meta">2px <code class="tok">--hq-focus</code>; offset 2 · 1 · −2</span></h3>
+        <div class="focus-row">
+          <button class="hq-btn hq-btn--primary is-focus">Primary</button>
+          <button class="hq-btn hq-btn--secondary is-focus">Secondary</button>
+          <button class="hq-btn hq-btn--ghost hq-btn--icon is-focus" aria-label="More"><svg class="hq-ico"><use href="#i-more"/></svg></button>
+          <input class="hq-input is-focus" style="width:150px" value="Field · offset 1">
+          <label class="hq-switch is-focus"><input type="checkbox" role="switch" checked><span class="hq-switch-track"><span class="hq-switch-thumb"></span></span></label>
+          <span class="hq-chip is-focus">Chip</span>
+          <div class="hq-listbox" style="min-width:150px;padding:4px"><div class="hq-option is-active is-focus" style="outline:2px solid var(--hq-focus);outline-offset:-2px">Row · inset −2</div></div>
+        </div>
+      </div>
+      <div class="box"><h3>Selection and state layers<span class="hq-meta">overlays from text colour: palette-agnostic</span></h3>
+        <div class="row" style="align-items:stretch;gap:14px">
+          <div class="mini-list" style="width:250px"><div>Rest</div><div class="s-hover">Hover <small>surface-hover 5.5%</small></div><div class="s-press">Pressed <small>10%</small></div><div class="s-sel">Selected <small>filled</small></div><div class="s-selh">Selected + hover <small><span class="new">NEW</span></small></div></div>
+          <div class="stack" style="flex:1">
+            <div class="sel-text">Text selection uses <mark>--hq-selection, a 20% accent wash,</mark> so selected text never loses contrast.</div>
+            <p class="cap">Selection is always a fill plus weight (600), never a side stripe or colour alone. Module stripes (<code class="tok">inset 3px 0 0</code> in run-history, workbench rail, calendar agenda) move to the filled treatment.</p>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</section></div>
+</article>
+
+<!-- ======================================================================= 3 GEOMETRY -->
+<article class="gx-item" data-screen="geometry" data-title="3 · Radius, spacing, borders and density">
+<h2></h2>
+<div class="gx-frame"><section class="stage sheet-stage">
+  <header class="st-head"><div class="st-head-t"><span class="hq-eyebrow">Tempered · D1 Foundation</span><h1>Radius, spacing, borders, density</h1></div>
+    <p>One concentric radius ladder (2 · 4 · 6 · 8 · 10 · 12 · 14 · pill) replaces the fourteen literal radii in module CSS. A 4px grid with named paddings. 1px edges everywhere; 2px only for focus and drop targets. One attribute switches density without touching type size.</p></header>
+  <div class="st-body geo">
+    <div class="grid" style="align-content:start">
+      <div class="box"><h3>Radius ladder</h3>
+        <div class="radii">
+          <div><i style="border-radius:2px"></i><b>hairline · 2 <span class="new">NEW</span></b><span class="cap">bars, now-line, grips</span></div>
+          <div><i style="border-radius:4px"></i><b>xs · 4 <span class="chg">3→4</span></b><span class="cap">checkbox, keycap, tag</span></div>
+          <div><i style="border-radius:6px"></i><b>sm · 6 <span class="chg">5→6</span></b><span class="cap">menu item, tooltip</span></div>
+          <div><i style="border-radius:8px"></i><b>control · 8</b><span class="cap">buttons, fields, nav</span></div>
+          <div><i style="border-radius:10px"></i><b>lg · 10</b><span class="cap">cards, menus, toasts</span></div>
+          <div><i style="border-radius:12px"></i><b>sheet · 12</b><span class="cap">workspace, columns</span></div>
+          <div><i style="border-radius:14px"></i><b>dialog · 14 <span class="new">NEW</span></b><span class="cap">dialogs, palette</span></div>
+          <div><i style="border-radius:999px"></i><b>pill</b><span class="cap">chips, badges, switch</span></div>
+        </div>
+      </div>
+      <div class="box"><h3>Concentric rule<span class="hq-meta">inner = max(4, R − p)</span></h3>
+        <div class="concentric">
+          <div class="conc-dialog"><div class="conc-card"><i></i><i></i><i></i></div></div>
+          <div class="conc-note"><span>Dialog <code>R 14</code></span><span>Menu inside <code>R 10, p 4</code></span><span>Items <code>10 − 4 = 6</code></span><span>Seg thumb <code>8 − 2 = 6</code></span><span>Card tag <code>p 12 → 4</code></span></div>
+        </div>
+      </div>
+      <div class="box"><h3>Borders and selection</h3>
+        <div class="stripe-cmp">
+          <div><span class="cap"><b>Today</b> · 6 module stripes</span><div class="item old">Run · SEO workbench</div><div class="item">Run · Reddit opportunities</div></div>
+          <div><span class="cap"><b>Tempered</b> · filled, weight 600</span><div class="item tmp">Run · SEO workbench</div><div class="item">Run · Reddit opportunities</div></div>
+        </div>
+        <p class="cap" style="margin-top:10px"><code class="tok">--hq-border-width 1px</code> dividers and edges · <code class="tok">--hq-border-width-strong 2px</code> focus and drop target only · <code class="tok">--hq-border-subtle</code> <span class="new">NEW</span> for dividers inside cards and panels.</p>
+      </div>
+    </div>
+    <div class="grid" style="align-content:start">
+      <div class="box"><h3>Spacing<span class="hq-meta">4px grid · names unchanged</span></h3>
+        <div class="space-bars" id="spacebars"></div>
+        <p class="cap" style="margin-top:10px">Named paddings <span class="new">NEW</span>: <code class="tok">pad-control-x 12</code> · <code class="tok">pad-card 12</code> · <code class="tok">pad-panel 16</code> · <code class="tok">gap-section 24</code> · <code class="tok">gutter-page 32</code>. Rule: gaps inside a component ≤ its padding; padding ≤ the gap to its neighbours.</p>
+      </div>
+      <div class="box"><h3>Density<span class="hq-meta"><code class="tok">[data-hq-density="compact"]</code> <span class="new">NEW</span></span></h3>
+        <div class="density">
+          <div data-hq-density="comfortable"><span class="cap"><b>Comfortable</b> · control 30 · row 32 · hour 48</span>
+            <div class="dens-list"><div class="on">Board<span class="hq-badge">14</span></div><div>Calendar<span class="hq-badge">6</span></div><div>Timeline<span class="hq-badge">9</span></div></div>
+            <div class="row" style="gap:6px"><button class="hq-btn hq-btn--secondary">Cancel</button><button class="hq-btn hq-btn--primary">Save</button></div>
+            <div class="dens-cal"><div class="hrs"><div>9 AM</div><div>10</div><div>11</div></div><div class="col"><div class="ev">Cupping hour<small>9:30 – 10:45</small></div></div></div>
+          </div>
+          <div data-hq-density="compact"><span class="cap"><b>Compact</b> · control 26 · row 28 · hour 40</span>
+            <div class="dens-list"><div class="on">Board<span class="hq-badge">14</span></div><div>Calendar<span class="hq-badge">6</span></div><div>Timeline<span class="hq-badge">9</span></div></div>
+            <div class="row" style="gap:6px"><button class="hq-btn hq-btn--secondary">Cancel</button><button class="hq-btn hq-btn--primary">Save</button></div>
+            <div class="dens-cal"><div class="hrs"><div>9 AM</div><div>10</div><div>11</div></div><div class="col"><div class="ev">Cupping hour<small>9:30 – 10:45</small></div></div></div>
+          </div>
+        </div>
+      </div>
+    </div>
+    <div class="box"><h3>Absorbing module literals<span class="hq-meta">grep of modules/**/*.css, apps/**/*.css</span></h3>
+      <table class="absorb">
+        <thead><tr><th>Found</th><th>Count</th><th>Becomes</th></tr></thead>
+        <tbody>
+          <tr><td>border-radius: 6px</td><td>25</td><td>--hq-radius-sm</td></tr>
+          <tr><td>border-radius: 4px / 3px</td><td>18 / 12</td><td>--hq-radius-xs</td></tr>
+          <tr><td>border-radius: 2px / 1px</td><td>18 / 9</td><td>--hq-radius-hairline</td></tr>
+          <tr><td>border-radius: 8px / 7px</td><td>12 / 2</td><td>--hq-radius-control</td></tr>
+          <tr><td>border-radius: 10px / 9px</td><td>10 / 1</td><td>--hq-radius-lg</td></tr>
+          <tr><td>border-radius: 12px; --wk-radius-col 14px</td><td>6 / 2</td><td>--hq-radius-sheet</td></tr>
+          <tr><td>border-radius: 14px / 18px</td><td>1 / 1</td><td>--hq-radius-dialog</td></tr>
+          <tr><td>--wk-shadow-card / -lift / -pop / -drag</td><td>4</td><td>--hq-elev-1 / 2 / 2 / 4</td></tr>
+          <tr><td>box-shadow: 0 0 0 3px accent-soft</td><td>3</td><td>focus ring (outline 2px)</td></tr>
+          <tr><td>inset 3px 0 0 accent (selection)</td><td>6</td><td>--hq-selected-bg + 600</td></tr>
+          <tr><td>color-mix(status 30–38%)</td><td>9</td><td>--hq-*-edge</td></tr>
+          <tr><td>font-weight: 650 / 550 / 700</td><td>11 / 4 / 1</td><td>--hq-font-weight-semibold</td></tr>
+          <tr><td>font-size: 11.5px, 12.5px, 13.5px</td><td>9</td><td>meta 11 · label 12 · body-strong 13</td></tr>
+          <tr><td>font: 650 22px / 28px</td><td>3</td><td>--hq-type-title-lg / display</td></tr>
+          <tr><td>11px/16px mono for metadata</td><td>10</td><td>--hq-type-meta (sans, tnum)</td></tr>
+          <tr><td>transition: 120ms ease</td><td>1</td><td>--hq-motion-hover</td></tr>
+          <tr><td>height: 48px (calendar hour)</td><td>1</td><td>--hq-size-calendar-hour</td></tr>
+          <tr><td>#fff / #2156b5 / #bb2e1d (flows, compare)</td><td>9</td><td>chrome roles; artwork keeps data-hq-content</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+</section></div>
+</article>
+
+<!-- ======================================================================= 4 MOTION -->
+<article class="gx-item" data-screen="motion" data-title="4 · Motion tokens and filmstrips">
+<h2></h2>
+<div class="gx-frame"><section class="stage sheet-stage">
+  <header class="st-head"><div class="st-head-t"><span class="hq-eyebrow">Tempered · D1 Foundation</span><h1>Motion tokens</h1></div>
+    <p>Durations unchanged; added: one emphasized ease, three springs (snappy, gentle, lift) with the durations they need, semantic pairs per component, and perceived-performance delays. Each strip below is the real keyframes paused at 0, ¼, ½, ¾ and 1 of their duration (press <b>Play motion</b> in the gallery to run them).</p></header>
+  <div class="st-body mo">
+    <div class="grid" style="align-content:start">
+      <div class="box"><h3>Durations</h3>
+        <div class="dur-bars" id="durbars"></div>
+      </div>
+      <div class="box"><h3>Easings and springs</h3>
+        <div class="curves" id="curves"></div>
+      </div>
+      <div class="box"><h3>Perceived-performance timings <span class="new">NEW</span></h3>
+        <table class="absorb"><tbody>
+          <tr><td>--hq-delay-skeleton</td><td>200ms</td><td style="font-family:var(--hq-font-family-sans);color:var(--hq-text-muted)">no skeleton for faster loads</td></tr>
+          <tr><td>--hq-delay-busy</td><td>300ms</td><td style="font-family:var(--hq-font-family-sans);color:var(--hq-text-muted)">button spinner appears after</td></tr>
+          <tr><td>--hq-min-busy</td><td>600ms</td><td style="font-family:var(--hq-font-family-sans);color:var(--hq-text-muted)">once shown, holds at least</td></tr>
+          <tr><td>--hq-delay-tooltip</td><td>500ms</td><td style="font-family:var(--hq-font-family-sans);color:var(--hq-text-muted)">0 within a 300ms skip window</td></tr>
+          <tr><td>--hq-delay-saved-settle</td><td>2.4s</td><td style="font-family:var(--hq-font-family-sans);color:var(--hq-text-muted)">“Saved” fades to subtle</td></tr>
+        </tbody></table>
+      </div>
+    </div>
+    <div class="box" style="display:grid;grid-template-rows:auto 1fr"><h3>Filmstrips<span class="hq-meta">frames are the shipped keyframes, paused</span></h3>
+      <div class="films" id="films"></div>
+    </div>
+  </div>
+</section></div>
+</article>
+
+<!-- ======================================================================= 5 MOTION SPEC -->
+<article class="gx-item" data-screen="motion-spec" data-title="5 · Per-component motion spec">
+<h2></h2>
+<div class="gx-frame"><section class="stage sheet-stage">
+  <header class="st-head"><div class="st-head-t"><span class="hq-eyebrow">Tempered · D1 Foundation</span><h1>Motion spec</h1></div>
+    <p>Enter decelerates, exit accelerates and takes about two thirds of the enter time. Things grow from where they came from (menus from their trigger, sheets from their edge). Preserved content (<code class="tok">data-hq-content</code>) never scales, fades or springs: artboards follow the pointer 1:1 and only their chrome animates.</p></header>
+  <div class="st-body"><div class="box" style="height:100%;padding:14px 18px"><table class="motion-spec" id="motionspec"></table></div></div>
+</section></div>
+</article>
+
+<!-- ======================================================================= 6 BUTTONS + INPUTS -->
+<article class="gx-item" data-screen="buttons-inputs" data-title="6 · Buttons and fields: full state sheet">
+<h2></h2>
+<div class="gx-frame"><section class="stage sheet-stage">
+  <header class="st-head"><div class="st-head-t"><span class="hq-eyebrow">Tempered · D1 Foundation</span><h1>Buttons and fields</h1></div>
+    <p>Primary gets a faint top sheen and e1; light-theme secondary becomes a white push button with a soft edge (its label identifies it, WCAG 1.4.11), while fields keep the 3:1 control edge because the edge is what identifies a field. Busy keeps the button’s width.</p></header>
+  <div class="st-body bi">
+    <div class="grid" style="align-content:start">
+      <div class="box"><h3>Button matrix<span class="hq-meta">forced states for review; live states work in the gallery</span></h3><div class="mx" id="btnmatrix"></div></div>
+      <div class="grid" style="grid-template-columns:1fr 1fr">
+        <div class="box"><h3>Sizes<span class="hq-meta">24 · 30 · 36</span></h3>
+          <div class="row"><button class="hq-btn hq-btn--primary hq-btn--sm">Small</button><button class="hq-btn hq-btn--primary">Medium</button><button class="hq-btn hq-btn--primary hq-btn--lg">Large</button></div>
+          <div class="row" style="margin-top:10px"><button class="hq-btn hq-btn--secondary hq-btn--sm">Small</button><button class="hq-btn hq-btn--secondary">Medium</button><button class="hq-btn hq-btn--secondary hq-btn--lg">Large</button></div>
+        </div>
+        <div class="box"><h3>Busy keeps its width<span class="hq-meta">no layout shift</span></h3>
+          <div class="row" style="gap:14px;align-items:flex-start">
+            <div class="stack" style="justify-items:center"><button class="hq-btn hq-btn--primary"><span class="hq-btn-stack"><span class="hq-btn-label">Save draft</span><span class="hq-btn-busy" aria-hidden="true"><i class="hq-spinner"></i>Saving…</span></span></button><span class="cap">rest</span></div>
+            <div class="stack" style="justify-items:center"><button class="hq-btn hq-btn--primary" aria-busy="true"><span class="hq-btn-stack"><span class="hq-btn-label">Save draft</span><span class="hq-btn-busy" aria-hidden="true"><i class="hq-spinner"></i>Saving…</span></span></button><span class="cap">busy · same width</span></div>
+            <button class="hq-btn hq-btn--secondary hq-btn--sm" id="busydemo" style="margin-top:3px">Try it</button>
+          </div>
+          <p class="cap" style="margin-top:8px">Spinner after 300ms; holds ≥ 600ms; focus stays; activation ignored; <code class="tok">aria-busy</code>.</p>
+        </div>
+      </div>
+    </div>
+    <div class="box"><h3>Fields<span class="hq-meta">input · textarea · select · combobox</span></h3>
+      <div class="field-grid">
+        <div class="hq-field"><span class="state-lbl">Rest</span><input class="hq-input" placeholder="Project name"></div>
+        <div class="hq-field"><span class="state-lbl">Hover</span><input class="hq-input is-hover" placeholder="Project name"></div>
+        <div class="hq-field"><span class="state-lbl">Focus</span><input class="hq-input is-focus" value="Autumn lau"></div>
+        <div class="hq-field"><span class="state-lbl">Filled</span><input class="hq-input" value="Autumn launch"></div>
+        <div class="hq-field"><span class="state-lbl">Invalid</span><input class="hq-input" aria-invalid="true" value="https//larkspur.example"><p class="hq-field-error"><svg class="hq-ico"><use href="#i-alert-c"/></svg>Enter a full address, starting with https://</p></div>
+        <div class="hq-field"><span class="state-lbl">Disabled · Read-only</span><input class="hq-input" disabled value="Local projects"><input class="hq-input is-readonly" readonly value="f16231a1-86c6-4eb4" style="font:var(--hq-type-mono)"></div>
+        <div class="hq-field"><span class="state-lbl">Affixes</span><label class="hq-input-wrap"><svg class="hq-ico hq-ico--sm"><use href="#i-search"/></svg><input placeholder="Search HQ" aria-label="Search HQ"><span class="hq-kbd">Ctrl K</span></label><label class="hq-input-wrap"><span class="hq-input-prefix">W</span><input class="hq-num" value="1280" aria-label="Width"><span class="hq-affix">px</span></label></div>
+        <div class="hq-field"><span class="state-lbl">Select · closed / quiet</span><button class="hq-select"><span class="hq-select-key">Viewport</span><span class="hq-select-value">Source default</span><svg class="hq-ico"><use href="#i-chev-down"/></svg></button><button class="hq-select hq-select--quiet"><span class="hq-select-key">Horizon</span><span class="hq-select-value">Any</span><svg class="hq-ico"><use href="#i-chev-down"/></svg></button></div>
+        <div class="hq-field span2"><span class="state-lbl">Textarea · with guide</span><textarea class="hq-textarea" style="min-height:64px">Roasted barley, pear and a little smoke. Small batches, picked in October.</textarea><div class="textarea-meta"><span class="row" style="gap:6px"><span class="limit-ring" style="--p:26"></span><span class="hq-meta hq-num">74 / 280</span></span><span class="hq-meta">Illustrative limit</span></div></div>
+        <div class="hq-field"><span class="state-lbl">Select · open</span><div class="combo-wrap"><button class="hq-select is-focus is-open" aria-expanded="true"><span class="hq-select-key">Status</span><span class="hq-select-value">Active</span><svg class="hq-ico"><use href="#i-chev-down"/></svg></button>
+          <div class="hq-listbox hq-anim-pop" role="listbox"><div class="hq-option" role="option"><svg class="hq-option-check" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg>Considering</div><div class="hq-option is-active" role="option"><svg class="hq-option-check" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg>Next</div><div class="hq-option" role="option" aria-selected="true"><svg class="hq-option-check" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg>Active</div><div class="hq-option" role="option"><svg class="hq-option-check" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg>On hold</div></div></div></div>
+        <div class="hq-field"><span class="state-lbl">Combobox · typing</span><div class="combo-wrap"><label class="hq-input-wrap is-focus"><svg class="hq-ico hq-ico--sm"><use href="#i-search"/></svg><input value="lark" aria-label="Brand" role="combobox" aria-expanded="true"><button class="hq-chip-x" aria-label="Clear" style="margin:0"><svg class="hq-ico" style="width:12px;height:12px"><use href="#i-x"/></svg></button></label>
+          <div class="hq-listbox hq-anim-pop" role="listbox"><div class="hq-listbox-label hq-eyebrow">Brands</div><div class="hq-option is-active" role="option"><span><mark>Lark</mark>spur Tea Co.</span><span class="hq-meta">6 drafts</span></div><div class="hq-option" role="option"><span><mark>Lark</mark>spur Studio</span><span class="hq-meta">0</span></div><div class="hq-menu-sep"></div><div class="hq-option" role="option"><svg class="hq-ico hq-ico--sm"><use href="#i-plus"/></svg>Create brand “lark”</div></div></div></div>
+      </div>
+    </div>
+  </div>
+</section></div>
+</article>
+
+<!-- ======================================================================= 7 SELECTION CONTROLS -->
+<article class="gx-item" data-screen="selection" data-title="7 · Segmented, tabs, toggles, chips and status">
+<h2></h2>
+<div class="gx-frame"><section class="stage sheet-stage">
+  <header class="st-head"><div class="st-head-t"><span class="hq-eyebrow">Tempered · D1 Foundation</span><h1>Choice, toggles, chips and status</h1></div>
+    <p>Segmented thumbs and tab indicators are one filled shape that slides on the snappy spring. Checkboxes draw their tick; switches stretch while pressed; the slider shows its value while dragging. Chips filter, tags describe, badges count, StatusChips report — four jobs, four looks.</p></header>
+  <div class="st-body sc">
+    <div class="grid" style="align-content:start">
+      <div class="box"><h3>Segmented control</h3>
+        <div class="stack" style="gap:12px">
+          <div class="row"><div class="hq-seg" role="radiogroup" aria-label="View" style="--n:3;--i:0"><span class="hq-seg-thumb"></span><button class="hq-seg-item" role="radio" aria-checked="true">Board</button><button class="hq-seg-item is-hover" role="radio" aria-checked="false">List</button><button class="hq-seg-item" role="radio" aria-checked="false">Calendar</button></div><span class="cap">rest · hover on “List”</span></div>
+          <div class="row"><div class="hq-seg" role="radiogroup" aria-label="Why" style="--n:3;--i:1"><span class="hq-seg-thumb"></span><button class="hq-seg-item" role="radio" aria-checked="false">Need</button><button class="hq-seg-item is-focus" role="radio" aria-checked="true">Want</button><button class="hq-seg-item" role="radio" aria-checked="false">Exploring</button></div><span class="cap">keyboard focus</span></div>
+          <div class="row"><div class="hq-seg hq-seg--icons" role="radiogroup" aria-label="Align" style="--n:4;--i:2"><span class="hq-seg-thumb"></span><button class="hq-seg-item" role="radio" aria-label="To back"><svg class="hq-ico"><use href="#i-bottom"/></svg></button><button class="hq-seg-item" role="radio" aria-label="Backward"><svg class="hq-ico"><use href="#i-down"/></svg></button><button class="hq-seg-item" role="radio" aria-checked="true" aria-label="Forward"><svg class="hq-ico"><use href="#i-up"/></svg></button><button class="hq-seg-item" role="radio" aria-label="To front"><svg class="hq-ico"><use href="#i-top"/></svg></button></div>
+            <div class="hq-seg hq-seg--sm" role="radiogroup" aria-label="Range" style="--n:3;--i:2"><span class="hq-seg-thumb"></span><button class="hq-seg-item" role="radio">Day</button><button class="hq-seg-item" role="radio" disabled>Week</button><button class="hq-seg-item" role="radio" aria-checked="true">Month</button></div><span class="cap">icons · small + disabled</span></div>
+        </div>
+      </div>
+      <div class="box"><h3>Tabs<span class="hq-meta">one sliding filled indicator</span></h3>
+        <div class="stack" style="gap:14px">
+          <div class="hq-tabs" role="tablist" aria-label="Design"><span class="hq-tabs-indicator"></span><button class="hq-tab" role="tab" aria-selected="false">Projects</button><button class="hq-tab is-hover" role="tab" aria-selected="false">Resources</button><button class="hq-tab" role="tab" aria-selected="true">Review</button><button class="hq-tab" role="tab" aria-selected="false">Requests <span class="hq-badge hq-badge--soft">2</span></button></div>
+          <div class="hq-tabs hq-tabs--line" role="tablist" aria-label="Detail"><span class="hq-tabs-indicator"></span><button class="hq-tab" role="tab" aria-selected="true">Details</button><button class="hq-tab" role="tab" aria-selected="false">Activity</button><button class="hq-tab" role="tab" aria-selected="false">Links <span class="hq-badge">3</span></button></div>
+          <p class="cap">Pill tabs for page-level navigation; line tabs inside panels. Both: selected text 600 + a filled shape, arrow keys move, Home/End jump, the indicator slides on <code class="tok">--hq-motion-toggle</code>.</p>
+        </div>
+      </div>
+      <div class="box"><h3>Slider</h3>
+        <div class="stack" style="gap:18px">
+          <div class="row" style="gap:18px;align-items:flex-end">
+            <div class="hq-slider" style="--v:40%;width:150px"><div class="hq-slider-rail"><span class="hq-slider-track"></span><span class="hq-slider-fill"></span><span class="hq-slider-thumb"></span></div><span class="cap">rest</span></div>
+            <div class="hq-slider is-hover" style="--v:55%;width:150px"><div class="hq-slider-rail"><span class="hq-slider-track"></span><span class="hq-slider-fill"></span><span class="hq-slider-thumb"></span></div><span class="cap">hover</span></div>
+          </div>
+          <div class="row" style="gap:18px;align-items:flex-end;padding-top:14px">
+            <div class="hq-slider is-active" style="--v:62%;width:150px"><div class="hq-slider-rail"><span class="hq-slider-bubble">Grid 12 px</span><span class="hq-slider-track"></span><span class="hq-slider-fill"></span><span class="hq-slider-thumb"></span></div><div class="hq-slider-ticks"><span>4</span><span>8</span><span>12</span><span>16</span></div></div>
+            <div class="hq-slider is-disabled" style="--v:30%;width:150px"><div class="hq-slider-rail"><span class="hq-slider-track"></span><span class="hq-slider-fill"></span><span class="hq-slider-thumb"></span></div><span class="cap">disabled</span></div>
+          </div>
+        </div>
+      </div>
+    </div>
+    <div class="grid" style="align-content:start">
+      <div class="box"><h3>Checkbox</h3>
+        <div class="ctl-grid" id="checks"></div>
+      </div>
+      <div class="box"><h3>Radio</h3>
+        <div class="stack" role="radiogroup" aria-label="Capture viewport">
+          <label class="hq-radio"><input type="radio" name="vp" checked><span class="hq-radio-dot"></span><span class="hq-control-text">Source default<small>Uses the project’s recorded viewport</small></span></label>
+          <label class="hq-radio is-hover"><input type="radio" name="vp"><span class="hq-radio-dot"></span><span>Desktop · 1280 × 800</span></label>
+          <label class="hq-radio is-focus"><input type="radio" name="vp"><span class="hq-radio-dot"></span><span>Mobile · 390 × 844</span></label>
+          <label class="hq-radio is-disabled"><input type="radio" name="vp" disabled><span class="hq-radio-dot"></span><span>Custom (needs a live source)</span></label>
+        </div>
+      </div>
+      <div class="box"><h3>Switch<span class="hq-meta">stretches while pressed</span></h3>
+        <div class="ctl-grid" id="switches"></div>
+      </div>
+    </div>
+    <div class="grid" style="align-content:start">
+      <div class="box"><h3>Chips <span class="hq-meta">filter and choose</span></h3>
+        <div class="row" style="gap:6px">
+          <button class="hq-chip">Not posted</button>
+          <button class="hq-chip is-hover">Has date</button>
+          <button class="hq-chip" aria-pressed="true"><svg class="hq-ico"><use href="#i-check"/></svg>LinkedIn</button>
+          <button class="hq-chip"><span class="hq-chip-key">Kind</span><span class="hq-chip-value">Any</span><svg class="hq-ico"><use href="#i-chev-down"/></svg></button>
+          <button class="hq-chip" aria-pressed="true">Now, Soon<span class="hq-chip-x"><svg class="hq-ico" style="width:11px;height:11px"><use href="#i-x"/></svg></span></button>
+          <button class="hq-chip is-focus">Garden</button>
+          <button class="hq-chip" disabled>Archived</button>
+        </div>
+      </div>
+      <div class="box"><h3>Tags <span class="hq-meta">describe · domain hues stay module-owned</span></h3>
+        <div class="stack">
+          <div class="row" style="gap:6px"><span class="hq-tag why-need">Need</span><span class="hq-tag why-want">Want</span><span class="hq-tag why-exp">Exploring</span><span class="hq-tag hq-tag--plain">Soon</span><span class="hq-tag dk-deadline"><svg class="hq-ico"><use href="#i-flag"/></svg>Dec 4</span><span class="hq-tag dk-target"><svg class="hq-ico"><use href="#i-target"/></svg>Q2 2027</span><span class="hq-tag dk-event"><svg class="hq-ico"><use href="#i-cal"/></svg>Dec 21</span></div>
+          <div class="row" style="gap:6px"><span class="hq-tag">LinkedIn</span><span class="hq-tag">Instagram</span><span class="hq-tag hq-tag--outline"><svg class="hq-ico"><use href="#i-design"/></svg>Autumn launch</span><span class="hq-tag hq-tag--accent">Example data</span><span class="hq-tag hq-tag--danger">Overdue · Nov 29</span></div>
+        </div>
+      </div>
+      <div class="box"><h3>Badges and keycaps</h3>
+        <div class="row" style="gap:10px"><span class="hq-badge">3</span><span class="hq-badge">128</span><span class="hq-badge hq-badge--soft">2</span><span class="hq-badge hq-badge--accent">New</span><span class="hq-badge hq-badge--danger">4</span><span class="row" style="gap:4px"><span class="cap">unread</span><span class="hq-badge hq-badge--dot"></span></span><span class="hq-kbd">Ctrl K</span><span class="hq-kbd">N</span><span class="hq-kbd">Esc</span></div>
+      </div>
+      <div class="box"><h3>StatusChip<span class="hq-meta">shape + word, always</span></h3>
+        <div class="ctl-grid" style="grid-template-columns:1fr 1fr;gap:8px 12px" id="statuses"></div>
+        <div class="row" style="gap:6px;margin-top:12px" id="statusboxed"></div>
+      </div>
+    </div>
+  </div>
+</section></div>
+</article>
+
+<!-- ======================================================================= 8 OVERLAYS -->
+<article class="gx-item" data-screen="overlays" data-title="8 · Cards, panels, sheets, dialogs, menus, popovers and tooltips">
+<h2></h2>
+<div class="gx-frame"><section class="stage sheet-stage">
+  <header class="st-head"><div class="st-head-t"><span class="hq-eyebrow">Tempered · D1 Foundation</span><h1>Cards, panels and overlays</h1></div>
+    <p>Cards sit at e1 with a soft edge and lift to e2 on hover; selection is an accent ring, drag is e4 at 1.02. Menus and popovers are e2 on the overlay surface, dialogs e3 at radius 14. Highlighted menu rows use the shared filled selection.</p></header>
+  <div class="st-body so">
+    <div class="box" style="grid-row:1 / 3;display:grid;grid-template-rows:auto auto auto 1fr;gap:12px"><h3 style="margin:0">Card states</h3>
+      <div class="cards4" id="cards"></div>
+      <h3 style="margin:4px 0 0">Panel with rows</h3>
+      <div class="hq-panel" style="align-self:start">
+        <div class="hq-panel-head"><h3>Recent runs<span class="hq-badge">5</span></h3><button class="hq-btn hq-btn--ghost hq-btn--sm">All runs<svg class="hq-ico hq-ico--sm"><use href="#i-arrow"/></svg></button></div>
+        <div class="hq-row"><span style="flex:1">SEO workbench · Packet 1</span><span class="hq-status hq-status--boxed hq-status--danger"><span class="hq-status-shape"></span><b class="hq-status-label">Failed</b></span></div>
+        <div class="hq-row is-hover"><span style="flex:1">Reddit opportunities</span><span class="hq-status hq-status--boxed hq-status--warning"><span class="hq-status-shape"></span><b class="hq-status-label">Interrupted</b></span></div>
+        <div class="hq-row is-selected" aria-current="true"><span style="flex:1;font-weight:600">Signal inbox · Neighbourhood tea</span><span class="hq-status hq-status--boxed hq-status--running"><span class="hq-status-shape"></span><b class="hq-status-label">Running</b></span></div>
+        <div class="hq-row"><span style="flex:1">Steeping times preview</span><span class="hq-status hq-status--boxed hq-status--success"><span class="hq-status-shape"></span><b class="hq-status-label">Succeeded</b></span></div>
+      </div>
+    </div>
+    <div class="box" style="grid-row:1 / 3;display:grid;grid-template-rows:auto 1fr auto;gap:10px"><h3 style="margin:0">Dialog · destructive confirm<span class="hq-meta">e3 · R14 · scrim tinted by palette</span></h3>
+      <div class="dialog-demo">
+        <div class="ghost-ui"><i style="width:40%"></i><i></i><i style="width:80%"></i><i style="width:60%"></i><i></i><i style="width:70%"></i></div>
+        <div class="hq-scrim hq-anim-scrim"></div>
+        <div class="hq-dialog hq-anim-dialog" role="alertdialog" aria-labelledby="dlg-t">
+          <div class="hq-dialog-head"><span class="hq-dialog-glyph"><svg class="hq-ico"><use href="#i-trash"/></svg></span><div><h2 class="hq-dialog-title" id="dlg-t">Remove “Pricing · Payment step”?</h2><p class="hq-dialog-desc">It leaves this canvas only. The view, its 3 versions and their captures stay in Autumn launch.</p></div><button class="hq-btn hq-btn--ghost hq-btn--sm hq-btn--icon" aria-label="Close"><svg class="hq-ico"><use href="#i-x"/></svg></button></div>
+          <label class="hq-check"><input type="checkbox"><span class="hq-check-box"><svg viewBox="0 0 24 24"><path class="tick" pathLength="1" d="m5 12.5 4.5 4.5L19 7.5"/></svg></span><span>Don’t ask again for canvas removals</span></label>
+          <div class="hq-dialog-foot"><span class="hq-meta">Undo for 8 s after</span><button class="hq-btn hq-btn--secondary">Cancel</button><button class="hq-btn hq-btn--danger is-focus">Remove</button></div>
+        </div>
+      </div>
+      <p class="cap">Focus lands on the safe action for irreversible deletes and on the destructive action for undoable ones (this one is undoable, so <b>Remove</b> takes focus). Escape and the scrim cancel. The canvas behind does not move.</p>
+    </div>
+    <div class="overlay-col" style="grid-row:1 / 3">
+      <div class="box"><h3>Menu</h3>
+        <ul class="hq-menu-list" role="menu" aria-label="Card actions" style="box-shadow:var(--hq-elev-2)">
+          <li class="hq-menu-group hq-eyebrow">Repaint the garden shed</li>
+          <li class="hq-menu-item" role="menuitem"><svg class="hq-ico"><use href="#i-pencil"/></svg><span class="hq-menu-label">Rename</span><span class="hq-menu-hint">F2</span></li>
+          <li class="hq-menu-item is-active" role="menuitem"><svg class="hq-ico"><use href="#i-arrow"/></svg><span class="hq-menu-label">Move to</span><svg class="hq-ico hq-ico--sm" style="width:13px;height:13px"><use href="#i-chev-right"/></svg></li>
+          <li class="hq-menu-item" role="menuitemcheckbox" aria-checked="true"><svg class="hq-menu-check" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg><span class="hq-menu-label">Show on Glance</span></li>
+          <li class="hq-menu-item" role="menuitem"><svg class="hq-ico"><use href="#i-copy"/></svg><span class="hq-menu-label">Copy link</span><span class="hq-menu-hint">Ctrl Shift C</span></li>
+          <li class="hq-menu-item" role="menuitem" aria-disabled="true"><svg class="hq-ico"><use href="#i-external"/></svg><span class="hq-menu-label">Open in Planner</span><span class="hq-menu-hint">not set up</span></li>
+          <li class="hq-menu-sep" role="separator"></li>
+          <li class="hq-menu-item hq-menu-item--danger" role="menuitem"><svg class="hq-ico"><use href="#i-archive"/></svg><span class="hq-menu-label">Archive</span><span class="hq-menu-hint">Del</span></li>
+        </ul>
+      </div>
+      <div class="box"><h3>Popover<span class="hq-meta">date picker</span></h3>
+        <div class="hq-popover" style="width:236px">
+          <div class="hq-popover-head"><button class="hq-btn hq-btn--ghost hq-btn--sm hq-btn--icon" aria-label="Previous month"><svg class="hq-ico"><use href="#i-chev-left"/></svg></button><span>December 2026</span><button class="hq-btn hq-btn--ghost hq-btn--sm hq-btn--icon" aria-label="Next month"><svg class="hq-ico"><use href="#i-chev-right"/></svg></button></div>
+          <div class="cal-mini" id="calmini2"></div>
+        </div>
+      </div>
+      <div class="box"><h3>Tooltip<span class="hq-meta">500ms · skip window 300ms</span></h3>
+        <div class="tip-demo">
+          <div class="tip-anchor"><span class="hq-tooltip">Undo <span class="hq-kbd">Ctrl Z</span></span><button class="hq-btn hq-btn--ghost hq-btn--icon is-hover" aria-label="Undo"><svg class="hq-ico"><use href="#i-undo"/></svg></button></div>
+          <div class="tip-anchor"><span class="hq-tooltip">Captured 28 Nov · <small>stale after 14 days</small></span><span class="hq-status hq-status--warning"><span class="hq-status-shape"></span><b class="hq-status-label">Stale</b></span></div>
+        </div>
+      </div>
+    </div>
+  </div>
+</section></div>
+</article>
+
+<!-- ======================================================================= 9 FEEDBACK -->
+<article class="gx-item" data-screen="feedback" data-title="9 · Toasts, SaveIndicator and StateView">
+<h2></h2>
+<div class="gx-frame"><section class="stage sheet-stage">
+  <header class="st-head"><div class="st-head-t"><span class="hq-eyebrow">Tempered · D1 Foundation</span><h1>Toasts, saving and states</h1></div>
+    <p>A toast that will expire shows a draining hairline that pauses on hover, focus and hidden windows; failures and unknown results never drain or expire. Undo is always the first action. Saving is choreographed so the user sees progress only when it helps. Every panel has six honest states.</p></header>
+  <div class="st-body fb">
+    <div class="box" style="display:grid;grid-template-rows:auto 1fr auto;gap:10px"><h3 style="margin:0">Toasts<span class="hq-meta">bottom-right stack · newest last</span></h3>
+      <div class="hq-toast-stack" style="width:100%;align-content:start">
+        <button class="hq-toast-more">+2 earlier</button>
+        <div class="hq-toast hq-toast--success is-static" role="status"><span class="hq-toast-glyph"><svg class="hq-ico"><use href="#i-check"/></svg></span><span class="hq-toast-text"><span class="hq-toast-title">Draft saved</span><span class="hq-toast-desc">Autumn blend tasting notes</span></span><span></span><button class="hq-btn hq-btn--ghost hq-btn--sm hq-btn--icon" aria-label="Dismiss"><svg class="hq-ico"><use href="#i-x"/></svg></button><span class="hq-toast-drain"><i style="--left:.3"></i></span></div>
+        <div class="hq-toast is-static" role="status"><span class="hq-toast-glyph"><svg class="hq-ico"><use href="#i-arrow"/></svg></span><span class="hq-toast-text"><span class="hq-toast-title">Moved “Return the seed-swap tray” to Active</span><span class="hq-toast-meta">Planning change only · no run started</span></span><button class="hq-btn hq-btn--accent-ghost hq-btn--sm">Undo</button><button class="hq-btn hq-btn--ghost hq-btn--sm hq-btn--icon" aria-label="Dismiss"><svg class="hq-ico"><use href="#i-x"/></svg></button><span class="hq-toast-drain"><i style="--left:.72"></i></span></div>
+        <div class="hq-toast hq-toast--warning is-static" role="status"><span class="hq-toast-glyph"><svg class="hq-ico"><use href="#i-alert"/></svg></span><span class="hq-toast-text"><span class="hq-toast-title">Capture is 3 weeks old<span class="hq-toast-repeat">×2</span></span><span class="hq-toast-desc">Pricing · Payment step was captured on 9 Nov.</span></span><button class="hq-btn hq-btn--ghost hq-btn--sm">Recapture</button><button class="hq-btn hq-btn--ghost hq-btn--sm hq-btn--icon" aria-label="Dismiss"><svg class="hq-ico"><use href="#i-x"/></svg></button><span class="hq-toast-drain"><i style="--left:.5"></i></span></div>
+        <div class="hq-toast hq-toast--loading" role="status"><span class="hq-toast-glyph"><span class="hq-spinner"></span></span><span class="hq-toast-text"><span class="hq-toast-title">Importing captures</span><span class="hq-toast-desc hq-num">7 of 12 · Autumn launch</span></span><button class="hq-btn hq-btn--ghost hq-btn--sm">Cancel</button><span></span><span class="hq-toast-progress"><span class="hq-progress" style="--p:58%"><i></i></span></span></div>
+        <div class="hq-toast hq-toast--danger" role="alert"><span class="hq-toast-glyph"><svg class="hq-ico"><use href="#i-alert-c"/></svg></span><span class="hq-toast-text"><span class="hq-toast-title">Couldn’t save the view order</span><span class="hq-toast-desc">The file is read-only. Your order is kept in this window.</span></span><button class="hq-btn hq-btn--secondary hq-btn--sm">Retry</button><button class="hq-btn hq-btn--ghost hq-btn--sm hq-btn--icon" aria-label="Dismiss"><svg class="hq-ico"><use href="#i-x"/></svg></button></div>
+        <div class="hq-toast" role="status"><span class="hq-toast-glyph"><svg class="hq-ico"><use href="#i-question"/></svg></span><span class="hq-toast-text"><span class="hq-toast-title">Save result unknown</span><span class="hq-toast-desc">The connection closed before Planner answered.</span></span><button class="hq-btn hq-btn--secondary hq-btn--sm">Check</button><button class="hq-btn hq-btn--ghost hq-btn--sm hq-btn--icon" aria-label="Dismiss"><svg class="hq-ico"><use href="#i-x"/></svg></button></div>
+      </div>
+      <p class="cap">Lifetimes: success 4s · neutral 5s · with Undo ≥ 8s · warning 8s · danger, unknown, loading never. Repeats fold into “×2”. Escape dismisses the focused toast; F6 reaches the region.</p>
+    </div>
+    <div class="fb-right">
+      <div class="box"><h3>SaveIndicator<span class="hq-meta">six states · words are a polite live region</span></h3>
+        <div class="save-bar">
+          <span class="hq-save hq-save--saved is-fresh"><svg class="hq-ico" viewBox="0 0 24 24"><path pathLength="1" d="m5 12.5 4.5 4.5L19 7.5"/></svg><span>Saved 14:02</span></span>
+          <span class="hq-save hq-save--saving"><span class="hq-spinner"></span><span>Saving…</span></span>
+          <span class="hq-save hq-save--unsaved"><span>Unsaved changes</span></span>
+          <span class="hq-save hq-save--failed"><span>Not saved</span><span aria-hidden="true">·</span><button class="hq-save-action" style="color:inherit">Retry</button></span>
+          <span class="hq-save hq-save--offline"><svg class="hq-ico"><use href="#i-offline"/></svg><span>Offline · kept on this device</span></span>
+          <span class="hq-save hq-save--unknown"><span>Save result unknown</span><span aria-hidden="true">·</span><button class="hq-save-action">Check</button></span>
+        </div>
+        <div class="save-flow">
+          <div class="on"><span class="hq-save hq-save--unsaved"><span>Unsaved changes</span></span><small>on first edit</small></div>
+          <div class="on"><span class="hq-save hq-save--saving"><span class="hq-spinner"></span><span>Saving…</span></span><small>only if saving takes &gt; 300ms</small></div>
+          <div class="on"><span class="hq-save hq-save--saved is-fresh"><svg class="hq-ico" viewBox="0 0 24 24"><path pathLength="1" d="m5 12.5 4.5 4.5L19 7.5"/></svg><span>Saved 14:02</span></span><small>tick draws in 240ms, success colour</small></div>
+          <div><span class="hq-save hq-save--saved"><svg class="hq-ico" viewBox="0 0 24 24"><path pathLength="1" d="m5 12.5 4.5 4.5L19 7.5"/></svg><span>Saved 14:02</span></span><small>settles to subtle after 2.4s</small></div>
+        </div>
+      </div>
+      <div class="states6">
+        <div class="hq-panel"><div class="hq-panel-head"><h3>Empty</h3></div><div class="hq-state hq-state--empty"><span class="hq-state-glyph"><svg class="hq-ico"><use href="#i-image"/></svg></span><p class="hq-state-title">No captures yet</p><p class="hq-state-desc">Add a view to collect captures of your pages and compare versions.</p><div class="hq-state-actions"><button class="hq-btn hq-btn--primary hq-btn--sm"><svg class="hq-ico"><use href="#i-plus"/></svg>Add view</button><button class="hq-btn hq-btn--ghost hq-btn--sm">Import images</button></div></div></div>
+        <div class="hq-panel"><div class="hq-panel-head"><h3>Loading · layout-shaped skeleton</h3></div><div class="skel-rows" aria-busy="true"><span class="hq-sr-only" role="status">Loading runs</span>
+          <div class="skel-row"><span class="hq-skel hq-skel--circle"></span><div><span class="hq-skel hq-skel--title" style="--w:70%"></span><span class="hq-skel" style="--w:45%;--d:80ms"></span></div><span class="hq-skel" style="--w:56px;height:18px;border-radius:999px;--d:120ms"></span></div>
+          <div class="skel-row"><span class="hq-skel hq-skel--circle" style="--d:60ms"></span><div><span class="hq-skel hq-skel--title" style="--w:58%;--d:100ms"></span><span class="hq-skel" style="--w:38%;--d:160ms"></span></div><span class="hq-skel" style="--w:56px;height:18px;border-radius:999px;--d:200ms"></span></div>
+          <div class="skel-row"><span class="hq-skel hq-skel--circle" style="--d:120ms"></span><div><span class="hq-skel hq-skel--title" style="--w:64%;--d:180ms"></span><span class="hq-skel" style="--w:50%;--d:240ms"></span></div><span class="hq-skel" style="--w:56px;height:18px;border-radius:999px;--d:280ms"></span></div>
+          <p class="cap" style="margin-top:2px">Appears after 200ms · rows match the final layout</p>
+        </div></div>
+        <div class="hq-panel"><div class="hq-panel-head"><h3>Error</h3></div><div class="hq-state hq-state--error" role="alert"><span class="hq-state-glyph"><svg class="hq-ico"><use href="#i-alert-c"/></svg></span><p class="hq-state-title">Couldn’t load runs</p><p class="hq-state-desc">The Social service answered with an error. Nothing was changed.</p><div class="hq-state-actions"><button class="hq-btn hq-btn--secondary hq-btn--sm"><svg class="hq-ico"><use href="#i-refresh"/></svg>Retry</button><button class="hq-btn hq-btn--ghost hq-btn--sm">Copy details</button></div></div></div>
+        <div class="hq-panel"><div class="hq-panel-head"><h3>Offline</h3></div><div class="hq-state hq-state--offline"><span class="hq-state-glyph"><svg class="hq-ico"><use href="#i-offline"/></svg></span><p class="hq-state-title">You’re offline</p><p class="hq-state-desc">Changes are kept on this device and save when you reconnect.</p><div class="hq-state-actions"><button class="hq-btn hq-btn--secondary hq-btn--sm">Try again</button></div></div></div>
+        <div class="hq-panel"><div class="hq-panel-head"><h3>Unavailable</h3></div><div class="hq-state hq-state--unavailable"><span class="hq-state-glyph"><svg class="hq-ico"><use href="#i-slash"/></svg></span><p class="hq-state-title">Live collection isn’t available</p><p class="hq-state-desc">HQ collects nothing. Workbenches analyse only the material you supply.</p><div class="hq-state-actions"><button class="hq-btn hq-btn--ghost hq-btn--sm">What is supported?</button></div></div></div>
+        <div class="hq-panel"><div class="hq-panel-head"><h3>Unknown</h3></div><div class="hq-state hq-state--unknown"><span class="hq-state-glyph"><svg class="hq-ico"><use href="#i-question"/></svg></span><p class="hq-state-title">Result not confirmed</p><p class="hq-state-desc">The request may or may not have landed. Check before trying again.</p><div class="hq-state-actions"><button class="hq-btn hq-btn--secondary hq-btn--sm">Check status</button></div></div></div>
+      </div>
+    </div>
+  </div>
+</section></div>
+</article>
+
+</main>
+<section class="gx-tokens" aria-label="Token proposals">
+  <details>
+    <summary>Token proposals: 56 new, 26 changed (generated from tempered-tokens.css)</summary>
+    <div class="gx-tok-cols">
+      <table><caption><span class="new">NEW</span></caption><tbody><tr><td><code class="tok">--hq-selected-hover</code></td><td></td></tr><tr><td><code class="tok">--hq-border-subtle</code></td><td>dividers inside cards</td></tr><tr><td><code class="tok">--hq-accent-soft-hover</code></td><td></td></tr><tr><td><code class="tok">--hq-success-edge</code></td><td>replaces per-module color-mix()</td></tr><tr><td><code class="tok">--hq-warning-edge</code></td><td></td></tr><tr><td><code class="tok">--hq-danger-edge</code></td><td></td></tr><tr><td><code class="tok">--hq-info-edge</code></td><td></td></tr><tr><td><code class="tok">--hq-success-on-soft</code></td><td>text on a soft fill: 4.5:1 in every palette (dark lifts the hue 42% toward white)</td></tr><tr><td><code class="tok">--hq-warning-on-soft</code></td><td></td></tr><tr><td><code class="tok">--hq-danger-on-soft</code></td><td></td></tr><tr><td><code class="tok">--hq-info-on-soft</code></td><td></td></tr><tr><td><code class="tok">--hq-accent-on-soft</code></td><td></td></tr><tr><td><code class="tok">--hq-neutral-soft</code></td><td></td></tr><tr><td><code class="tok">--hq-shadow-ink</code></td><td>palette-tinted: warm shadows on Warm Graphite</td></tr><tr><td><code class="tok">--hq-rim</code></td><td>dark top-edge light</td></tr><tr><td><code class="tok">--hq-tooltip-bg</code></td><td></td></tr><tr><td><code class="tok">--hq-tooltip-fg</code></td><td></td></tr><tr><td><code class="tok">--hq-tooltip-muted</code></td><td></td></tr><tr><td><code class="tok">--hq-kbd-bg</code></td><td></td></tr><tr><td><code class="tok">--hq-kbd-edge</code></td><td></td></tr><tr><td><code class="tok">--hq-button-primary-sheen</code></td><td>top-down sheen colour, light only</td></tr><tr><td><code class="tok">--hq-input-bg-hover</code></td><td></td></tr><tr><td><code class="tok">--hq-input-edge-hover</code></td><td></td></tr><tr><td><code class="tok">--hq-card-edge-hover</code></td><td></td></tr><tr><td><code class="tok">--hq-type-title-lg</code></td><td>page titles (absorbs Work 20px, 22px, Social 24px headers)</td></tr><tr><td><code class="tok">--hq-type-title-lg-tracking</code></td><td></td></tr><tr><td><code class="tok">--hq-type-body-strong</code></td><td>card titles (absorbs Work 13.5px)</td></tr><tr><td><code class="tok">--hq-type-mono</code></td><td>IDs, hex, paths, keycaps only</td></tr><tr><td><code class="tok">--hq-numeric</code></td><td>counts, times, dates, sizes, coordinates</td></tr><tr><td><code class="tok">--hq-font-features-ui</code></td><td></td></tr><tr><td><code class="tok">--hq-pad-control-x</code></td><td></td></tr><tr><td><code class="tok">--hq-pad-card</code></td><td>density-aware</td></tr><tr><td><code class="tok">--hq-pad-panel</code></td><td></td></tr><tr><td><code class="tok">--hq-gap-section</code></td><td></td></tr><tr><td><code class="tok">--hq-gutter-page</code></td><td></td></tr><tr><td><code class="tok">--hq-radius-hairline</code></td><td>bars, indicators, now-line, splitter grip (absorbs 1px, 2px)</td></tr><tr><td><code class="tok">--hq-radius-dialog</code></td><td>dialogs, command palette (absorbs 14px, 18px)</td></tr><tr><td><code class="tok">--hq-border-width</code></td><td>every divider and edge</td></tr><tr><td><code class="tok">--hq-border-width-strong</code></td><td>focus and drop targets only; never a selection stripe</td></tr><tr><td><code class="tok">--hq-size-row</code></td><td>list and nav rows</td></tr><tr><td><code class="tok">--hq-size-calendar-hour</code></td><td>TimeGrid hour (calendar.css hard-codes 48px)</td></tr><tr><td><code class="tok">--hq-size-icon-stroke</code></td><td>one stroke weight for every 16px icon</td></tr><tr><td><code class="tok">--hq-ease-emphasized</code></td><td>layout moves: columns, panels resizing, reorder</td></tr><tr><td><code class="tok">--hq-ease-linear</code></td><td>progress and toast drain only</td></tr><tr><td><code class="tok">--hq-duration-spring-snappy</code></td><td></td></tr><tr><td><code class="tok">--hq-duration-spring-gentle</code></td><td></td></tr><tr><td><code class="tok">--hq-duration-spring-lift</code></td><td></td></tr><tr><td><code class="tok">--hq-motion-distance-xs</code></td><td></td></tr><tr><td><code class="tok">--hq-motion-scale-popover</code></td><td>menus and popovers grow from their trigger</td></tr><tr><td><code class="tok">--hq-motion-scale-lift</code></td><td>dragged card</td></tr><tr><td><code class="tok">--hq-motion-stagger-max</code></td><td>items after the 8th share the last delay</td></tr><tr><td colspan="2"><code class="tok">--hq-elev-0 … --hq-elev-4</code></td></tr><tr><td colspan="2"><code class="tok">--hq-spring-snappy · --hq-spring-gentle · --hq-spring-lift</code></td></tr><tr><td colspan="2"><code class="tok">--hq-delay-tooltip · --hq-delay-tooltip-skip · --hq-delay-skeleton · --hq-delay-busy · --hq-min-busy · --hq-delay-saved-settle</code></td></tr><tr><td colspan="2"><code class="tok">--hq-motion-hover · -press · -toggle · -popover-in/out · -dialog-in/out · -sheet-in/out · -toast-in/out · -layout · -lift · -drop</code></td></tr><tr><td colspan="2"><code class="tok">[data-hq-density=&quot;compact&quot;] block</code></td></tr></tbody></table>
+      <table><caption><span class="chg">CHANGED</span></caption><tbody><tr><td><code class="tok">--hq-surface-overlay</code></td><td>dark: floats above cards (was = raised)</td></tr><tr><td><code class="tok">--hq-border-strong</code></td><td>dark: was = border</td></tr><tr><td><code class="tok">--hq-scrim</code></td><td>palette-tinted</td></tr><tr><td><code class="tok">--hq-shadow-raised</code></td><td>alias</td></tr><tr><td><code class="tok">--hq-shadow-overlay</code></td><td>alias</td></tr><tr><td><code class="tok">--hq-shadow-drag</code></td><td>alias</td></tr><tr><td><code class="tok">--hq-rail-item-bg-hover</code></td><td>overlay, palette-agnostic</td></tr><tr><td><code class="tok">--hq-button-secondary-bg</code></td><td>light: raised push button</td></tr><tr><td><code class="tok">--hq-button-secondary-bg-hover</code></td><td></td></tr><tr><td><code class="tok">--hq-button-secondary-bg-pressed</code></td><td></td></tr><tr><td><code class="tok">--hq-button-secondary-edge</code></td><td>text buttons: label identifies (WCAG 1.4.11)</td></tr><tr><td><code class="tok">--hq-button-secondary-edge-hover</code></td><td></td></tr><tr><td><code class="tok">--hq-button-ghost-bg-hover</code></td><td>overlay</td></tr><tr><td><code class="tok">--hq-button-ghost-bg-pressed</code></td><td>overlay</td></tr><tr><td><code class="tok">--hq-input-bg</code></td><td>light: white field, 3:1 edge kept</td></tr><tr><td><code class="tok">--hq-card-edge</code></td><td>was border-strong: depth comes from elev-1</td></tr><tr><td><code class="tok">--hq-type-title</code></td><td>was 17/24: lands on the 13·14·16·20·24 ladder</td></tr><tr><td><code class="tok">--hq-type-title-tracking</code></td><td></td></tr><tr><td><code class="tok">--hq-type-eyebrow</code></td><td>500→600: uppercase needs weight</td></tr><tr><td><code class="tok">--hq-type-eyebrow-tracking</code></td><td></td></tr><tr><td><code class="tok">--hq-type-meta-tracking</code></td><td></td></tr><tr><td><code class="tok">--hq-radius-xs</code></td><td>3→4: keycaps, skeleton text, checkbox (absorbs 3px, 4px)</td></tr><tr><td><code class="tok">--hq-radius-sm</code></td><td>5→6: chips, badges, menu items, tooltips (absorbs 5px, 6px)</td></tr><tr><td><code class="tok">--hq-radius-md</code></td><td>7→8: = control (absorbs 7px, 8px)</td></tr><tr><td><code class="tok">--hq-ease-spring</code></td><td>alias: same 3% overshoot as today&#x27;s curve, peak ~40ms later</td></tr><tr><td colspan="2"><code class="tok">@media (prefers-reduced-motion) / [data-hq-motion="reduce"]</code> 90ms dissolves instead of 0ms</td></tr></tbody></table>
+    </div>
+  </details>
+</section>
+<script src="gallery.js"></script>
+</body>
+</html>

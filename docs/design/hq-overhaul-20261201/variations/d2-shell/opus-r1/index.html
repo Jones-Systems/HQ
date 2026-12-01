@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Quiet Frame · D2 shell</title>
+<link rel="stylesheet" href="tokens/hq-tokens.css">
+<link rel="stylesheet" href="tokens/palettes.css">
+<link rel="stylesheet" href="tokens/motion.css">
+<link rel="stylesheet" href="tokens/proposed.css">
+<link rel="stylesheet" href="quiet-frame.css">
+<link rel="stylesheet" href="gallery.css">
+<script src="quiet-frame.js"></script>
+<script src="quiet-frame-sheets.js"></script>
+<script src="gallery.js"></script>
+</head>
+<body>
+<div id="app"></div>
+<main id="gallery" class="g">
+  <header class="g-hero">
+    <div class="g-hero-top">
+      <span class="g-eyebrow">HQ design overhaul · round 1 · D2 shell chrome · producer opus-r1 · refined evolution</span>
+      <div class="g-theme" role="radiogroup" aria-label="Gallery theme">
+        <a href="?theme=light" data-theme-link="light">Light</a><a href="?theme=dark" data-theme-link="dark">Dark</a>
+      </div>
+    </div>
+    <h1>Quiet Frame</h1>
+    <p class="g-lede">One frame, the same everywhere. Quiet Frame keeps everything that already makes HQ feel like HQ (cool neutral canvas, a rounded working sheet, restrained blue, filled selection, the 8&nbsp;px control radius and the four dark palettes) and makes every domain use <em>the same anatomy</em>: a 40&nbsp;px title bar that says where you are and holds the one search field; a domain rail whose footer carries setup progress, source health, appearance and Settings; a shell-owned secondary sidebar with the same header, groups, counts and sliding selection in Design, Social, Work, Wiki and Settings; and a 44&nbsp;px page head for views, filters and actions. Design's tab row, its second command palette, the per-domain banners and the floating welcome card are folded into that frame. Motion is small, consistent and explains direction: places are <b>filled</b> and slide, values are <b>raised</b> and slide, going deeper moves in from the right, coming back moves in from the left, and nothing moves under reduced motion.</p>
+    <ul class="g-points">
+      <li><b>One palette</b> for the whole app: recents, contextual actions, places and search results across Wiki, Work, Social and Design, with filters on <kbd>Tab</kbd>.</li>
+      <li><b>One sidebar</b> component for every domain, fed by each module's existing <code>DomainNavSource</code>; Design runs in its existing <em>hosted</em> mode.</li>
+      <li><b>Onboarding lives in the rail</b> as a progress ring; its sheet is anchored and transient, never a card parked over content.</li>
+      <li><b>Hold <kbd>Ctrl</kbd> (<kbd>Cmd</kbd> on macOS)</b> to reveal every shortcut in place; counts never look like shortcut keys again.</li>
+    </ul>
+    <nav class="g-toc" aria-label="Sections"><a href="#screens">Key screens</a><a href="#prototype">Live prototype</a><a href="#states">Components and states</a><a href="#motion">Motion</a><a href="#tokens">Proposed tokens</a><a href="rationale.md">Rationale</a></nav>
+  </header>
+  <section id="screens" class="g-sec"><h2>Key screens</h2><p class="g-note">Every frame is the live prototype at 1440×900 (or 760×560), light and dark (Warm Graphite, HQ's default dark palette). Click inside a frame to use it.</p><div id="g-screens"></div></section>
+  <section id="prototype" class="g-sec"><h2>Live prototype</h2><p class="g-note">Try: click rail items (domain switch), sidebar rows and Compare's view tabs (section and view switch), the gear (Settings enter and return), <kbd>Ctrl/Cmd K</kbd> (palette: type, <kbd>↑</kbd><kbd>↓</kbd>, <kbd>Tab</kbd>), <kbd>Ctrl/Cmd \</kbd> (collapse, then hover the left edge to peek), hold <kbd>Ctrl/Cmd</kbd> (shortcut reveal), the ring, Sources and Appearance in the rail footer. Double-click the rail's right edge to expand it.</p><div class="g-frame g-frame--live" data-src="?screen=design&amp;theme=light" data-w="1440" data-h="900"></div></section>
+  <section id="states" class="g-sec"><h2>Components and states</h2><div class="g-frame" data-src="?screen=sheets&amp;theme=light" data-w="1440" data-h="900"></div><div class="g-frame" data-src="?screen=sheets&amp;theme=dark" data-w="1440" data-h="900"></div></section>
+  <section id="motion" class="g-sec"><h2>Motion</h2><p class="g-note">Each tile loops one transition using the real duration and easing tokens. With reduced motion they hold their end state.</p><div class="g-frame" data-src="?screen=motion&amp;theme=light" data-w="1440" data-h="900"></div><div id="g-motion-table"></div></section>
+  <section id="tokens" class="g-sec"><h2>Proposed tokens</h2><div id="g-tokens"></div></section>
+</main>
+</body>
+</html>

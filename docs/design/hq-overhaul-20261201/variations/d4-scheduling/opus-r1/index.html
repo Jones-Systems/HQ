@@ -1,0 +1,799 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Fine Grain · D4 scheduling (opus-r1)</title>
+<link rel="stylesheet" href="tokens/hq-tokens.css">
+<link rel="stylesheet" href="tokens/motion.css">
+<link rel="stylesheet" href="fine-grain.css">
+</head>
+<body>
+<div id="root"></div>
+<script>
+'use strict';
+/* Fine Grain gallery. ?screen=<id>&theme=light|dark[&palette=graphite|slate|harbor|sage][&motion=1]
+   Without ?screen the page is the gallery. All data is fictional. */
+const P = new URLSearchParams(location.search);
+const THEME = P.get('theme') === 'dark' ? 'dark' : 'light';
+const SCREEN = P.get('screen');
+const PALETTE = P.get('palette') || 'graphite';
+const html = document.documentElement;
+html.dataset.theme = THEME;
+if (SCREEN && P.get('motion') !== '1') html.dataset.capture = '';
+if (P.get('reduce') === '1') html.dataset.hqMotion = 'reduce';
+
+/* ---------- Dark palettes (packages/hq-ui/src/palettes.ts, mapped as paletteTokens does) ---------- */
+const PALETTES = {
+  slate: { canvas: '#2C3038', nav: '#30353E', surface: '#363C46', raised: '#414854', accent: '#86B6FF', onAccent: '#0D1D36', control: '#454D5A', controlBorder: '#8D97A6', selected: '#3D4C64', selectedText: '#FFFFFF', text: '#F3F5F8', muted: '#C9D0DA', accentText: '#A6C9FF', sunken: '#282C33', border: '#4E5664', controlHover: '#505968', controlPressed: '#5A6474', controlBorderHover: '#A3ACBA', disabledFill: '#3A404A', disabled: '#7F8794', subtle: '#B3BBC7', accentHover: '#A3C7FF', accentPressed: '#6FA3F2', focus: '#A6C9FF', success: '#7CD9A8', warning: '#F2C063', danger: '#FF9E92', dangerFill: '#C43C2C', info: '#8DBBFF' },
+  graphite: { canvas: '#33302D', nav: '#383431', surface: '#3E3A36', raised: '#4A4540', accent: '#F2A27C', onAccent: '#2E1408', control: '#4E4843', controlBorder: '#9C9389', selected: '#614A3D', selectedText: '#FFF6EC', text: '#F7F2EC', muted: '#D6CCC1', accentText: '#F5B494', sunken: '#2E2B28', border: '#59524B', controlHover: '#5A534D', controlPressed: '#665E57', controlBorderHover: '#B3AA9F', disabledFill: '#433F3B', disabled: '#8A8075', subtle: '#C3B8AC', accentHover: '#F6B697', accentPressed: '#E48D65', focus: '#F5B494', success: '#9AD6A0', warning: '#EBCB6B', danger: '#FF9A8E', dangerFill: '#C43C2C', info: '#8DBBFF' },
+  harbor: { canvas: '#273241', nav: '#2B3747', surface: '#313E4F', raised: '#3A495C', accent: '#5ED3C6', onAccent: '#062B27', control: '#3E4E63', controlBorder: '#8396AE', selected: '#2F5458', selectedText: '#F2FFFD', text: '#EEF4FB', muted: '#C4D2E2', accentText: '#73DDD1', sunken: '#232D3A', border: '#495A70', controlHover: '#485A71', controlPressed: '#53667F', controlBorderHover: '#9AACC2', disabledFill: '#344253', disabled: '#75859D', subtle: '#ABBBCE', accentHover: '#7FE0D5', accentPressed: '#47BFB2', focus: '#73DDD1', success: '#8FE0B0', warning: '#F0C46A', danger: '#FF9E92', dangerFill: '#C43C2C', info: '#8DBBFF' },
+  sage: { canvas: '#363C35', nav: '#3B4139', surface: '#41483F', raised: '#4B5348', accent: '#BFDB86', onAccent: '#1F2A0B', control: '#4F584C', controlBorder: '#9AA593', selected: '#515E3B', selectedText: '#FAFFF0', text: '#F3F6EE', muted: '#D1D9C8', accentText: '#C8E295', sunken: '#30352F', border: '#5A6356', controlHover: '#5A6456', controlPressed: '#667162', controlBorderHover: '#B0BAA8', disabledFill: '#454C43', disabled: '#858F7D', subtle: '#BEC8B3', accentHover: '#D0E8A0', accentPressed: '#AACB6D', focus: '#C8E295', success: '#A8DDB0', warning: '#F2C46B', danger: '#FFB1A8', dangerFill: '#C43C2C', info: '#A0C7FF' },
+};
+const alpha = (hex, a) => `rgba(${parseInt(hex.slice(1, 3), 16)}, ${parseInt(hex.slice(3, 5), 16)}, ${parseInt(hex.slice(5, 7), 16)}, ${a})`;
+function paletteVars(c) {
+  return { '--hq-canvas': c.canvas, '--hq-nav': c.nav, '--hq-surface': c.surface, '--hq-surface-raised': c.raised, '--hq-surface-overlay': c.raised, '--hq-surface-sunken': c.sunken,
+    '--hq-surface-hover': alpha(c.text, 0.07), '--hq-surface-pressed': alpha(c.text, 0.12), '--hq-surface-selected': c.selected, '--hq-border': c.border, '--hq-border-strong': c.border,
+    '--hq-border-control': c.controlBorder, '--hq-border-control-hover': c.controlBorderHover, '--hq-control': c.control, '--hq-control-hover': c.controlHover, '--hq-control-pressed': c.controlPressed,
+    '--hq-control-disabled': c.disabledFill, '--hq-text': c.text, '--hq-text-muted': c.muted, '--hq-text-subtle': c.subtle, '--hq-text-disabled': c.disabled, '--hq-text-selected': c.selectedText,
+    '--hq-accent': c.accent, '--hq-accent-hover': c.accentHover, '--hq-accent-pressed': c.accentPressed, '--hq-accent-edge': alpha(c.accent, 0), '--hq-on-accent': c.onAccent, '--hq-accent-text': c.accentText, '--hq-button-primary-bg': c.accent, '--hq-button-primary-bg-hover': c.accentHover, '--hq-button-primary-fg': c.onAccent, '--hq-button-primary-edge': alpha(c.accent, 0),
+    '--hq-accent-strong': c.accent, '--hq-accent-soft': alpha(c.accent, 0.14), '--hq-focus': c.focus, '--hq-selection': alpha(c.accent, 0.3), '--hq-success': c.success, '--hq-success-soft': alpha(c.success, 0.14),
+    '--hq-warning': c.warning, '--hq-warning-soft': alpha(c.warning, 0.14), '--hq-danger': c.danger, '--hq-danger-soft': alpha(c.danger, 0.14), '--hq-danger-fill': c.dangerFill, '--hq-on-danger': '#FFFFFF',
+    '--hq-info': c.info, '--hq-info-soft': alpha(c.info, 0.14), '--hq-skeleton': alpha(c.text, 0.07), '--hq-skeleton-sheen': alpha(c.text, 0.12), '--hq-scrim': 'rgba(0, 0, 0, 0.5)',
+    '--hq-cal-quarter-line': alpha(c.accent, 0.16), '--hq-cal-drop-wash': alpha(c.accent, 0.08), '--hq-cal-today-wash': alpha(c.accent, 0.045) };
+}
+const styleOf = (vars) => Object.entries(vars).map(([k, v]) => `${k}:${v}`).join(';');
+if (THEME === 'dark' && PALETTES[PALETTE]) for (const [k, v] of Object.entries(paletteVars(PALETTES[PALETTE]))) html.style.setProperty(k, v);
+
+/* ---------- Icons (inline, 24-unit stroke) ---------- */
+const ICONS = {
+  chevL: '<path d="M14.5 6l-6 6 6 6"/>', chevR: '<path d="M9.5 6l6 6-6 6"/>', chevD: '<path d="M6 9.5l6 6 6-6"/>', chevU: '<path d="M6 14.5l6-6 6 6"/>',
+  undo: '<path d="M9 14L4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 010 11H11"/>',
+  cal: '<rect x="4" y="5" width="16" height="15" rx="2.5"/><path d="M4 10h16M8.5 3v4M15.5 3v4"/>',
+  search: '<circle cx="11" cy="11" r="6"/><path d="M20 20l-4.5-4.5"/>', plus: '<path d="M12 5v14M5 12h14"/>',
+  repeat: '<path d="M17 3l3 3-3 3"/><path d="M4 11V9.5A3.5 3.5 0 017.5 6H20"/><path d="M7 21l-3-3 3-3"/><path d="M20 13v1.5a3.5 3.5 0 01-3.5 3.5H4"/>',
+  warn: '<path d="M12 4.5l8.5 15h-17z"/><path d="M12 10v4M12 17v.3"/>', check: '<path d="M5 12.5l4.5 4.5L19 7.5"/>',
+  checkc: '<circle cx="12" cy="12" r="8.5"/><path d="M8 12.3l2.8 2.8L16.2 9.5"/>', x: '<path d="M6.5 6.5l11 11M17.5 6.5l-11 11"/>',
+  clock: '<circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/>', grip: '<path d="M9 6h.01M15 6h.01M9 12h.01M15 12h.01M9 18h.01M15 18h.01" stroke-width="3"/>',
+  inbox: '<path d="M4 13l2.5-7h11L20 13v5a1.5 1.5 0 01-1.5 1.5h-13A1.5 1.5 0 014 18z"/><path d="M4 13h4.5l1 2h5l1-2H20"/>',
+  sun: '<circle cx="12" cy="12" r="3.5"/><path d="M12 3v2M12 19v2M3 12h2M19 12h2M5.6 5.6L7 7M17 17l1.4 1.4M5.6 18.4L7 17M17 7l1.4-1.4"/>',
+  moon: '<path d="M19 14.5A7.5 7.5 0 019.5 5a7.5 7.5 0 109.5 9.5z"/>', monitor: '<rect x="3.5" y="5" width="17" height="11" rx="2"/><path d="M9 20h6M12 16v4"/>',
+  gear: '<circle cx="12" cy="12" r="3"/><path d="M12 3.5v2.2M12 18.3v2.2M3.5 12h2.2M18.3 12h2.2M6 6l1.6 1.6M16.4 16.4L18 18M6 18l1.6-1.6M16.4 7.6L18 6"/>',
+  design: '<path d="M9 4v16M15 4v16M4 9h16M4 15h16"/>', social: '<circle cx="12" cy="12" r="1.8"/><path d="M8.6 8.6a4.8 4.8 0 000 6.8M15.4 8.6a4.8 4.8 0 010 6.8M5.8 5.8a8.8 8.8 0 000 12.4M18.2 5.8a8.8 8.8 0 010 12.4"/>',
+  work: '<rect x="4.5" y="4.5" width="4" height="12" rx="1"/><rect x="10" y="4.5" width="4" height="8" rx="1"/><rect x="15.5" y="4.5" width="4" height="15" rx="1"/>',
+  wiki: '<path d="M4 5.5h5.5A2.5 2.5 0 0112 8v11a2 2 0 00-2-2H4z"/><path d="M20 5.5h-5.5A2.5 2.5 0 0012 8v11a2 2 0 012-2h6z"/>',
+  list: '<path d="M9 6.5h11M9 12h11M9 17.5h11M4.5 6.5h.01M4.5 12h.01M4.5 17.5h.01" />', timeline: '<path d="M4 6.5h9M8 12h12M4 17.5h7"/>',
+  glance: '<circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/>', review: '<path d="M5 12.5l4.5 4.5L19 7.5"/>',
+  archive: '<rect x="4" y="5" width="16" height="4" rx="1"/><path d="M5.5 9v9.5A1.5 1.5 0 007 20h10a1.5 1.5 0 001.5-1.5V9M10 13h4"/>',
+  flag: '<path d="M6 21V4"/><path d="M6 4.5h11l-2 4 2 4H6"/>', folder: '<path d="M3.5 7.5A2 2 0 015.5 5.5h4l2 2h7a2 2 0 012 2v7.5a2 2 0 01-2 2h-13a2 2 0 01-2-2z"/>',
+  bulb: '<path d="M9.5 18h5M10.5 21h3"/><path d="M12 3.5a5.5 5.5 0 00-3.2 10c.6.5 1 1.1 1 1.9V16h4.4v-.6c0-.8.4-1.4 1-1.9A5.5 5.5 0 0012 3.5z"/>',
+  chore: '<path d="M5 19l3.5-.8L18 8.7 15.3 6 5.8 15.5z"/><path d="M13.5 7.8l2.7 2.7"/>', target: '<circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="4"/>',
+  link: '<path d="M10 14a4 4 0 005.7 0l3-3a4 4 0 00-5.7-5.7l-1 1"/><path d="M14 10a4 4 0 00-5.7 0l-3 3a4 4 0 005.7 5.7l1-1"/>',
+  notes: '<path d="M6 7h12M6 12h12M6 17h7"/>', checklist: '<path d="M4 7.5l2 2 3-3M4 15.5l2 2 3-3M12 8.5h8M12 16.5h8"/>',
+  more: '<path d="M6 12h.01M12 12h.01M18 12h.01" stroke-width="3"/>', filter: '<path d="M4 6.5h16M7 12h10M10 17.5h4"/>',
+  info: '<circle cx="12" cy="12" r="8.5"/><path d="M12 11v5M12 8h.01"/>', sidebar: '<rect x="3.5" y="5" width="17" height="14" rx="2"/><path d="M15 5v14"/>',
+  arrowR: '<path d="M5 12h14M13 6l6 6-6 6"/>', density: '<path d="M4 7h16M4 12h16M4 17h16"/>', columns: '<rect x="4" y="5" width="16" height="14" rx="2"/><path d="M9.5 5v14M14.5 5v14"/>',
+  keyboard: '<rect x="3" y="6.5" width="18" height="11" rx="2"/><path d="M7 10.5h.01M10.5 10.5h.01M14 10.5h.01M17.5 10.5h.01M8 14h8"/>',
+  hand: '<path d="M8 13V7.5a1.5 1.5 0 013 0V12M11 11V6a1.5 1.5 0 013 0v5.5M14 11.5V8a1.5 1.5 0 013 0v6a6 6 0 01-6 6h-.5a5.5 5.5 0 01-4.6-2.5L4.6 15a1.5 1.5 0 012.4-1.8L8 14.5"/>',
+  day: '<rect x="5" y="4.5" width="14" height="15" rx="2"/><path d="M5 9h14"/>', week: '<rect x="3.5" y="5" width="17" height="14" rx="2"/><path d="M3.5 9h17M9 9v10M15 9v10"/>',
+  dash: '<path d="M6 12h12"/>', pen: '<path d="M5 19l3.5-.8L18 8.7 15.3 6 5.8 15.5z"/>', zone: '<circle cx="12" cy="12" r="8.5"/><path d="M3.5 12h17M12 3.5c2.5 2.6 2.5 14.4 0 17M12 3.5c-2.5 2.6-2.5 14.4 0 17"/>',
+};
+const I = (n, cls = '') => `<svg class="i ${cls}" viewBox="0 0 24 24" aria-hidden="true">${ICONS[n] || ''}</svg>`;
+
+/* ---------- Time helpers (HQ voice: 12-hour labels with a.m./p.m.) ---------- */
+const mer = (m) => (Math.floor((((m % 1440) + 1440) % 1440) / 60) < 12 ? 'a.m.' : 'p.m.');
+function clk(m) { const v = ((m % 1440) + 1440) % 1440; const h = Math.floor(v / 60); return `${h % 12 || 12}:${String(v % 60).padStart(2, '0')}`; }
+const clkA = (m) => `${clk(m)} ${mer(m)}`;
+const rng = (s, e) => (mer(s) === mer(e) && e < 1440 ? `${clk(s)} – ${clk(e)} ${mer(e)}` : `${clkA(s)} – ${clkA(e)}`);
+const rngShort = (s, e) => `${clk(s)}–${clk(e)}`;
+const hourLabel = (h) => (h === 12 ? 'Noon' : `${h % 12 || 12} ${h < 12 ? 'a.m.' : 'p.m.'}`);
+const dur = (d) => (d < 60 ? `${d}m` : d % 60 ? `${Math.floor(d / 60)}h ${d % 60}m` : `${d / 60}h`);
+const T = (h, m = 0) => h * 60 + m;
+
+/* ---------- Hues ---------- */
+const SX = (ch) => `var(--sx-${ch})`;
+const DK = { event: 'var(--work-dk-event)', target: 'var(--work-dk-target)', deadline: 'var(--work-dk-deadline)', start: 'var(--work-dk-start)' };
+const KIND = { project: 'folder', idea: 'bulb', goal: 'flag', chore: 'chore' };
+
+/* ---------- Shell ---------- */
+function titlebar(crumb) {
+  return `<header class="tb"><span class="tb-mark">HQ</span><span class="tb-crumb">${crumb}</span>
+    <div class="tb-end"><span class="tb-search">${I('search', 'sm')}Search HQ<span class="kbd">Ctrl K</span></span>
+    <span class="tb-seg"><span>${I('sun', 'sm')}</span><span>${I('moon', 'sm')}</span><span class="on">${I('monitor', 'sm')}</span></span></div></header>`;
+}
+function rail(domain) {
+  const it = (id, label, icon) => `<div class="rail-i ${domain === id ? 'on' : ''}">${I(icon)}<span>${label}</span></div>`;
+  return `<nav class="rail" aria-label="Domains">${it('design', 'Design', 'design')}${it('social', 'Social', 'social')}${it('work', 'Work', 'work')}${it('wiki', 'Wiki', 'wiki')}<div class="rail-i rail-end">${I('gear')}</div></nav>`;
+}
+function socialNav(active) {
+  const it = (id, label, icon, ct = '') => `<div class="sec-i ${active === id ? 'on' : ''}">${I(icon)}${label}${ct ? `<span class="ct">${ct}</span>` : ''}</div>`;
+  return `<aside class="sec"><div class="sec-eyebrow">Brand</div><div class="sec-brand">${I('columns', 'sm')}All brands${I('chevD', 'sm')}</div>
+    ${it('overview', 'Overview', 'glance')}${it('sources', 'Sources', 'archive')}${it('workbenches', 'Workbenches', 'bulb')}${it('library', 'Library', 'notes', '14')}${it('calendar', 'Calendar', 'cal')}${it('runs', 'Runs', 'timeline', '6')}
+    <div class="sec-foot">Example workspace · sample data</div></aside>`;
+}
+function workNav(active) {
+  const it = (id, label, icon, ct = '') => `<div class="sec-i ${active === id ? 'on' : ''}">${I(icon)}${label}${ct ? `<span class="ct">${ct}</span>` : ''}</div>`;
+  return `<aside class="sec"><div class="sec-eyebrow">Views</div>
+    ${it('glance', 'Glance', 'glance', '1')}${it('list', 'List', 'list', '2')}${it('board', 'Status board', 'work', '3')}${it('calendar', 'Calendar', 'cal', '4')}${it('timeline', 'Timeline', 'timeline', '5')}${it('plan', 'Plan', 'day', '6')}${it('review', 'Review', 'review', '7')}${it('archive', 'Archive', 'archive')}
+    <div class="sec-foot">Example Planner · sample data</div></aside>`;
+}
+function shell(domain, crumb, sec, main, overlays = '') {
+  return `<div class="app" id="app">${titlebar(crumb)}${rail(domain)}<div class="body ${sec ? '' : 'nosec'}">${sec}<main class="main">${main}</main></div>${overlays}</div>`;
+}
+const crumbOf = (d, page) => `<b>${d}</b>${I('chevR', 'xs')}${page}`;
+
+/* ---------- Calendar bar ---------- */
+function cbar({ title, view = 'Week', undo = 'off', save = 'Saved · 10:41', saveWarn = false, extra = '', tray = true, truth = 'Planning only · nothing posts', unit = 'week', views = true, lead = '' }) {
+  const undoBtn = undo === 'off' ? `<button class="btn ghost dis" title="Nothing to undo">${I('undo', 'sm')}Undo</button>`
+    : undo === 'social' ? `<button class="btn ghost" title="Undo: move of “Winter oolong first look”">${I('undo', 'sm')}Undo<span class="kbd">Ctrl Z</span></button>`
+    : undo === 'work-open' ? `<span class="split" id="undo-split"><button class="btn">${I('undo', 'sm')}Undo<span class="kbd">Ctrl Z</span></button><button class="btn open" aria-label="Undo history">${I('chevD', 'sm')}</button></span>`
+    : `<span class="split"><button class="btn">${I('undo', 'sm')}Undo<span class="kbd">Ctrl Z</span></button><button class="btn" aria-label="Undo history">${I('chevD', 'sm')}</button></span>`;
+  return `<div class="cbar">${lead || `<span class="seg icon"><button class="ic" aria-label="Previous ${unit}">${I('chevL', 'sm')}</button><button>Today</button><button class="ic" aria-label="Next ${unit}">${I('chevR', 'sm')}</button></span>`}
+    <h2 class="ctitle" tabindex="-1">${title}</h2>
+    <div class="cbar-end"><span class="truth">${I('checkc', 'xs')}${truth}</span><span class="save ${saveWarn ? 'warn' : ''}"><span class="dot"></span>${save}</span>${undoBtn}${extra}
+    ${views ? `<button class="btn" id="viewbtn" aria-haspopup="menu">${I(view === 'Month' ? 'cal' : view === 'Day' ? 'day' : view === 'Agenda' ? 'list' : 'week', 'sm')}${view}${I('chevD', 'sm')}</button>` : ''}
+    ${tray ? `<button class="btn ghost" aria-pressed="true" title="Show or hide the tray (\\)">${I('sidebar', 'sm')}</button>` : ''}</div></div>`;
+}
+
+/* ---------- Event block & chips ---------- */
+function ev(e) {
+  const density = e.d <= 15 ? 'tiny' : e.d < 45 ? 'compact' : '';
+  const narrow = (e.n || 1) >= 2 && (e.daysShown || 7) >= 5;
+  let lines = e.d >= 120 ? 4 : e.d >= 90 ? 3 : e.d >= 60 ? 2 : 1;
+  if (narrow && e.d >= 45) lines = Math.max(2, Math.floor((e.d * 0.8 - 6) / 15));
+  const wk = density === 'compact' && (e.daysShown || 7) >= 5 && !e.keepTime;
+  const cls = ['ev', density, narrow && 'narrow', wk && 'wk', ...(e.cls || [])].filter(Boolean).join(' ');
+  const time = e.time ?? (density ? clk(e.s) : rngShort(e.s, e.s + e.d));
+  const meta = `${e.pre || ''}<span class="num">${time}</span>${e.after || ''}`;
+  const glyph = e.glyph ? `<span class="ev-glyphs">${e.glyph}</span>` : '';
+  return `<div class="${cls}" ${e.id ? `id="${e.id}"` : ''} style="--s:${e.s};--d:${e.d};--c:${e.c || 0};--n:${e.n || 1};--lines:${lines};--hue:${e.hue}" title="${e.t}, ${rng(e.s, e.s + e.d)}">
+    <span class="rz top"></span><div class="ev-t">${e.t}</div><div class="ev-m">${meta}</div>${glyph}<span class="rz bot"></span></div>`;
+}
+const chip = (t, hue, { tm = '', cls = '', id = '' } = {}) => `<div class="chip ${cls}" ${id ? `id="${id}"` : ''} style="--hue:${hue}">${tm ? `<span class="tm">${tm}</span>` : ''}<span class="ct">${t}</span></div>`;
+const tlabel = (e, html, extra = '') => `<div class="tlabel ${extra}" style="top:calc(${e.s} * var(--hq-cal-hour-height) / 60);left:calc(${e.c || 0} * (100% / ${e.n || 1}))">${html}</div>`;
+const gmark = (m, text, cls = '') => `<span class="gmark ${cls}" style="top:calc(${m} * var(--hq-cal-hour-height) / 60)">${text}</span>`;
+
+/* ---------- Time grid ---------- */
+function timeGrid(o) {
+  const n = o.days.length;
+  const head = `<div class="tg-head" style="--days:${n}"><div class="tz" title="Times in America/New_York">EST</div>${o.days.map((d) => `<div class="${[d.today && 'is-today', d.past && 'is-past', d.target && 'is-target'].filter(Boolean).join(' ')}"><span class="wd">${d.wd}</span><span class="dn">${d.n}</span>${d.sub ? `<span class="sub">${d.sub}</span>` : ''}</div>`).join('')}</div>`;
+  const allday = `<div class="tg-allday" style="--days:${n}"><div>all-day</div>${o.days.map((d) => `<div class="${d.adTarget ? 'is-target' : ''}">${(o.allday?.[d.k] || []).join('')}</div>`).join('')}</div>`;
+  const nowShown = o.now && o.days.some((d) => d.k === o.now.day);
+  const skip = [...(o.skip || []), ...(nowShown ? [o.now.min] : [])];
+  let hours = '';
+  for (let h = 1; h < 24; h++) if (h > o.from && !skip.some((m) => Math.abs(m - h * 60) < 20)) hours += `<span class="hl" style="top:${h * 48}px">${hourLabel(h)}</span>`;
+  const cols = o.days.map((d) => {
+    const evs = (o.events || []).filter((e) => e.day === d.k).map((e) => ev({ ...e, daysShown: n })).join('');
+    const now = o.now ? (o.now.day === d.k ? `<div class="nowline" style="top:calc(${o.now.min} * var(--hq-cal-hour-height) / 60)"></div>` : (o.faintNow ? `<div class="nowline faint" style="top:calc(${o.now.min} * var(--hq-cal-hour-height) / 60)"></div>` : '')) : '';
+    const past = o.now && o.now.day === d.k ? `<div class="pastfill" style="height:calc(${o.now.min} * var(--hq-cal-hour-height) / 60)"></div>` : '';
+    return `<div class="tg-col ${[d.weekend && 'is-weekend', d.today && 'is-today', d.target && 'is-target'].filter(Boolean).join(' ')}" data-day="${d.k}">${past}${evs}${(o.extras?.[d.k]) || ''}${now}</div>`;
+  }).join('');
+  const nowTag = nowShown ? `<span class="nowtag" style="top:calc(${o.now.min} * var(--hq-cal-hour-height) / 60)">${clk(o.now.min)}</span>` : '';
+  return `<div class="tg ${o.noAllday ? 'noad' : ''}">${head}${o.noAllday ? '' : allday}<div class="tg-body"><div class="tg-body-in" style="--days:${n};--from:${o.from}"><div class="tg-hours">${hours}${nowTag}${o.gutter || ''}</div>${cols}</div></div></div>`;
+}
+
+/* ---------- Days ---------- */
+const SOCIAL_WEEK = [['2026-11-30', 'Mon', 30], ['2026-12-01', 'Tue', 1], ['2026-12-02', 'Wed', 2], ['2026-12-03', 'Thu', 3], ['2026-12-04', 'Fri', 4], ['2026-12-05', 'Sat', 5], ['2026-12-06', 'Sun', 6]]
+  .map(([k, wd, n]) => ({ k, wd, n, today: k === '2026-12-01', past: k < '2026-12-01', weekend: wd === 'Sat' || wd === 'Sun' }));
+const WORK_WEEK = [['2026-11-29', 'Sun', 29], ['2026-11-30', 'Mon', 30], ['2026-12-01', 'Tue', 1], ['2026-12-02', 'Wed', 2], ['2026-12-03', 'Thu', 3], ['2026-12-04', 'Fri', 4], ['2026-12-05', 'Sat', 5]]
+  .map(([k, wd, n]) => ({ k, wd, n, today: k === '2026-12-01', past: k < '2026-12-01', weekend: wd === 'Sat' || wd === 'Sun' }));
+const NOW = { day: '2026-12-01', min: T(10, 42) };
+const withFlags = (days, flags) => days.map((d) => ({ ...d, ...(flags[d.k] || {}) }));
+
+/* ---------- Social data ---------- */
+const SOCIAL_EVENTS = [
+  { day: '2026-11-30', s: T(9), d: 30, t: 'Advent tea calendar teaser', hue: SX('Instagram'), cls: ['past'] },
+  { day: '2026-11-30', s: T(13), d: 60, t: 'Cupping hour: what to bring', hue: SX('LinkedIn'), cls: ['past'] },
+  { day: '2026-12-01', s: T(9), d: 30, t: 'Cupping hour invite', hue: SX('General'), cls: ['past'] },
+  { day: '2026-12-01', s: T(15), d: 30, t: 'Ask us about steeping', hue: SX('Reddit') },
+  { day: '2026-12-02', s: T(10), d: 30, t: 'Rye loaf bake-along', hue: SX('TikTok'), c: 0, n: 2 },
+  { day: '2026-12-02', s: T(10, 15), d: 45, t: 'Behind the ovens at 5 a.m.', hue: SX('Instagram'), c: 1, n: 2 },
+  { day: '2026-12-02', s: T(17), d: 15, t: 'Gift tins are back', hue: SX('Instagram') },
+  { day: '2026-12-03', s: T(12), d: 60, t: 'Why we cold-brew in winter', hue: SX('Article') },
+  { day: '2026-12-04', s: T(9, 30), d: 30, t: 'Holiday stollen preorders', hue: SX('Facebook') },
+  { day: '2026-12-04', s: T(17), d: 30, t: 'Cupping hour: last call', hue: SX('X') },
+  { day: '2026-12-05', s: T(10), d: 120, t: 'Sourdough starter open day', hue: SX('General') },
+  { day: '2026-12-06', s: T(19), d: 30, t: 'Saturday cupping recap', hue: SX('LinkedIn') },
+];
+const SOCIAL_ALLDAY = { '2026-11-30': [chip('Advent calendar day 1', SX('Instagram'), { cls: 'past' })], '2026-12-03': [chip('Gift guide roundup', SX('Article'))] };
+const ch = (c) => `<span class="ch" style="--hue:${SX(c)}">${c}</span>`;
+function socialTray({ sel = '', origin = '', target = false, hover = '' } = {}) {
+  const items = [
+    ['steep', 'Steeping times thread', 'X', 'Larkspur', 'From Signal inbox', true],
+    ['slow', 'Notes on a slower posting rhythm', 'Article', 'Default'],
+    ['rye', 'Rye vs. wheat starter FAQ', 'Reddit', 'Harbor Lane'],
+    ['picks', 'Staff picks: winter teas', 'Instagram', 'Larkspur'],
+    ['thanks', 'Thank-you note to market regulars', 'General', 'Harbor Lane'],
+    ['kettle', 'Kettle temperature cheat sheet', 'TikTok', 'Larkspur'],
+  ];
+  return `<aside class="tray" aria-labelledby="tray-h"><div class="tray-head"><h3 id="tray-h">No date yet</h3><span class="count">6</span><button class="btn ghost sm" aria-label="Collapse tray">${I('chevR', 'sm')}</button></div>
+    <div class="tray-search">${I('search', 'sm')}Filter drafts<span class="kbd" style="margin-left:auto">/</span></div>
+    <div class="tray-list">${items.map(([id, t, c, b, from, isNew]) => `<div class="titem ${sel === id ? 'sel' : ''} ${origin === id ? 'origin' : ''} ${hover === id ? 'hover' : ''}" id="t-${id}" style="--hue:${SX(c)}"><div class="tt">${t}</div>
+      <div class="mt">${ch(c)}<span>${b}</span>${from ? `<span>· ${from}</span>` : ''}${isNew ? '<span class="new">New</span>' : ''}</div>
+      <button class="btn ghost sm act" aria-label="Schedule ${t}" title="Schedule (S)">${I('cal', 'sm')}</button></div>`).join('')}</div>
+    <div class="tray-drop ${target ? 'is-target' : ''}">Drop a draft here to clear its date</div></aside>`;
+}
+
+/* ================= SCREENS ================= */
+const S = {};
+
+/* 1. Social Week: drag to move, cross-day, live label, snap */
+S['social-week'] = () => {
+  const events = SOCIAL_EVENTS.map((e) => ({ ...e }));
+  const origin = { day: '2026-12-01', s: T(11), d: 45, t: 'Winter oolong first look', hue: SX('Instagram'), cls: ['origin'] };
+  const lifted = { day: '2026-12-02', s: T(14, 15), d: 45, t: 'Winter oolong first look', hue: SX('Instagram'), cls: ['lifted'], id: 'lifted' };
+  events.push(origin, lifted);
+  const main = cbar({ title: '30 Nov – 6 Dec <span class="yr">2026</span>', view: 'Week', undo: 'off' })
+    + `<div class="cal"><section class="pane" aria-label="Week">${timeGrid({ days: withFlags(SOCIAL_WEEK, { '2026-12-02': { target: true } }), from: 8, events, allday: SOCIAL_ALLDAY, now: NOW, faintNow: true,
+      extras: { '2026-12-02': `<div class="snapline" style="top:calc(${T(14, 15)} * var(--hq-cal-hour-height) / 60)"></div>` + tlabel(lifted, `<span class="d">Wed 2</span> 2:15 – 3:00 p.m. <span class="chg">45m</span>`) },
+      gutter: gmark(T(14, 15), '2:15') + gmark(T(15), '3:00', 'end'), skip: [T(14, 15), T(15)] })}
+      <div class="pane-foot live">${I('hand', 'xs')}<b>Moving “Winter oolong first look”</b><span>Release to plan it · <span class="kbd">Esc</span> cancels · drop on <b>No date yet</b> to clear its date</span><span style="margin-left:auto">Snaps to 15 minutes · America/New_York</span></div></section>
+      <div class="cal-split" aria-hidden="true"></div>${socialTray()}</div>`;
+  return shell('social', crumbOf('Social', 'Calendar'), socialNav('calendar'), main);
+};
+
+/* 2. Social Month: chip grammar, overflow peek, keyboard focus, unconfirmed */
+S['social-month'] = () => {
+  const start = new Date(Date.UTC(2026, 10, 30));
+  const items = {
+    '2026-11-30': [chip('Advent calendar day 1', SX('Instagram'), { cls: 'past' }), chip('Cupping hour: what to bring', SX('LinkedIn'), { tm: '1:00', cls: 'dot past' })],
+    '2026-12-01': [chip('Cupping hour invite', SX('General'), { tm: '9:00', cls: 'dot past' }), chip('Winter oolong first look', SX('Instagram'), { tm: '11:00', cls: 'dot' }), chip('Ask us about steeping', SX('Reddit'), { tm: '3:00', cls: 'dot' })],
+    '2026-12-02': [chip('Rye loaf bake-along', SX('TikTok'), { tm: '10:00', cls: 'dot' }), chip('Behind the ovens at 5 a.m.', SX('Instagram'), { tm: '10:15', cls: 'dot' })],
+    '2026-12-03': [chip('Gift guide roundup', SX('Article')), chip('Why we cold-brew in winter', SX('Article'), { tm: '12:00', cls: 'dot' })],
+    '2026-12-04': [chip('Holiday stollen preorders', SX('Facebook'), { tm: '9:30', cls: 'dot unconfirmed', id: 'unc' }), chip('Cupping hour: last call', SX('X'), { tm: '5:00', cls: 'dot' })],
+    '2026-12-05': [chip('Sourdough starter open day', SX('General'), { tm: '10:00', cls: 'dot' })],
+    '2026-12-06': [chip('Saturday cupping recap', SX('LinkedIn'), { tm: '7:00', cls: 'dot' })],
+    '2026-12-08': [chip('Tasting flight: three oolongs', SX('Instagram'), { tm: '11:30', cls: 'dot' })],
+    '2026-12-10': [chip('Stollen: last bake date', SX('Facebook'))],
+    '2026-12-11': [chip('Steeping science, part 2', SX('Article'), { tm: '9:00', cls: 'dot' })],
+    '2026-12-12': [chip('Market day: what’s on', SX('General')), chip('Live tasting', SX('TikTok'), { tm: '10:00', cls: 'dot' }), chip('Stollen pickup reminder', SX('Facebook'), { tm: '11:00', cls: 'dot' })],
+    '2026-12-15': [chip('Gift tins restock', SX('Instagram'), { tm: '9:00', cls: 'dot' })],
+    '2026-12-17': [chip('Ask us anything: brewing', SX('Reddit'), { tm: '4:00', cls: 'dot' })],
+    '2026-12-18': [chip('Holiday hours', SX('General')), chip('Year in leaves', SX('LinkedIn'), { tm: '10:00', cls: 'dot' })],
+    '2026-12-21': [chip('Solstice tea ritual', SX('Instagram'), { tm: '4:30', cls: 'dot' })],
+    '2026-12-23': [chip('Closed for the holidays', SX('General'))],
+    '2026-12-29': [chip('New year, new blends', SX('Article'), { tm: '10:00', cls: 'dot' })],
+  };
+  let rows = '';
+  for (let w = 0; w < 5; w++) {
+    let cells = '';
+    for (let i = 0; i < 7; i++) {
+      const d = new Date(start.getTime() + (w * 7 + i) * 86400000); const k = d.toISOString().slice(0, 10); const day = d.getUTCDate();
+      const outside = d.getUTCMonth() !== 11; const today = k === '2026-12-01'; const past = k < '2026-12-01';
+      const list = items[k] || [];
+      const shown = k === '2026-12-12' ? list.slice(0, 2) : list.slice(0, 3);
+      const more = k === '2026-12-12' ? `<span class="mg-more open" id="more12">+3 more</span>` : list.length > 3 ? `<span class="mg-more">+${list.length - 3} more</span>` : '';
+      const label = day === 1 ? `<b>${day}</b> ${d.toLocaleString('en-US', { month: 'short', timeZone: 'UTC' })}` : `<b>${day}</b>`;
+      cells += `<div class="mg-cell ${outside ? 'outside' : ''} ${today ? 'today' : ''} ${past ? 'past' : ''} ${i >= 5 ? 'weekend' : ''} ${k === '2026-12-16' ? 'focus' : ''}" ${k === '2026-12-12' ? 'id="c12"' : ''}><div class="mg-dn">${label}${i === 0 ? `<span class="wk">Wk ${49 + w}</span>` : ''}</div>${shown.join('')}${more}</div>`;
+    }
+    rows += `<div class="mg-row">${cells}</div>`;
+  }
+  const main = cbar({ title: 'December <span class="yr">2026</span>', view: 'Month', undo: 'social', unit: 'month', save: '1 unconfirmed', saveWarn: true })
+    + `<div class="cal"><section class="pane" aria-label="December 2026"><div class="mg"><div class="mg-head">${['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].map((x) => `<div>${x}</div>`).join('')}</div><div class="mg-rows">${rows}</div></div>
+      <div class="pane-foot">${I('keyboard', 'xs')}<span><span class="kbd">← → ↑ ↓</span> move between days · <span class="kbd">Enter</span> opens the week · <span class="kbd">S</span> schedules the focused draft · <span class="kbd">N</span> new draft on this day</span><span style="margin-left:auto">● timed · ▬ date only</span></div></section>
+      <div class="cal-split" aria-hidden="true"></div>${socialTray({ hover: 'steep' })}</div>`;
+  const peek = `<div class="pop" data-anchor="#c12" data-place="below" data-gap="-26" data-dx="-6" style="width:260px;--origin:top left" role="dialog" aria-label="Saturday 12 December">
+      <div class="row" style="margin-bottom:8px"><h4>Sat 12 Dec</h4><span class="sub" style="margin-left:auto">5 drafts</span></div>
+      <div style="display:grid;gap:3px">${[chip('Market day: what’s on', SX('General')), chip('Live tasting', SX('TikTok'), { tm: '10:00', cls: 'dot' }), chip('Stollen pickup reminder', SX('Facebook'), { tm: '11:00', cls: 'dot' }), chip('Tea and toast hour', SX('Instagram'), { tm: '2:00', cls: 'dot' }), chip('Weekend reading list', SX('Article'), { tm: '6:30', cls: 'dot' })].join('')}</div>
+      <div class="foot"><span class="meta">Drag any row onto another day</span><button class="btn sm">Open day</button></div></div>
+    <div class="pop" data-anchor="#unc" data-place="below" data-gap="6" style="width:300px;padding:10px 12px" role="status">
+      <div class="row" style="gap:8px;align-items:flex-start">${I('warn')}<div><b style="font:500 12.5px/18px var(--hq-font-family-sans)">Move not confirmed</b><div class="sub">The service didn’t answer. Nothing was resent, and this draft is locked until you check.</div></div></div>
+      <div class="foot"><span class="meta">Holiday stollen preorders</span><button class="btn sm primary">Check</button></div></div>`;
+  return shell('social', crumbOf('Social', 'Calendar'), socialNav('calendar'), main, peek);
+};
+
+/* ---------- Work data ---------- */
+const WORK_EVENTS = [
+  { day: '2026-11-29', s: T(10), d: 120, t: 'Quilt binding', hue: DK.event, cls: ['past'], pre: '' },
+  { day: '2026-11-30', s: T(10), d: 60, t: 'Market stall planning', hue: DK.target, cls: ['past'] },
+  { day: '2026-12-01', s: T(9), d: 30, t: 'Seed catalogue call', hue: DK.event, cls: ['past'] },
+  { day: '2026-12-01', s: T(19), d: 90, t: 'Choir rehearsal', hue: DK.event },
+  { day: '2026-12-02', s: T(12), d: 30, t: 'Order flour in bulk', hue: DK.deadline, glyph: I('flag', 'xs') },
+  { day: '2026-12-03', s: T(18), d: 60, t: 'Sing at the winter fair', hue: DK.event },
+  { day: '2026-12-04', s: T(9), d: 45, t: 'Library book return', hue: DK.deadline, glyph: I('flag', 'xs') },
+  { day: '2026-12-05', s: T(9), d: 180, t: 'Sand shed walls', hue: DK.start, pre: '' },
+];
+const WORK_ALLDAY = { '2026-11-29': [chip('Return the seed-swap tray · overdue', DK.deadline, { cls: 'danger' })], '2026-12-04': [chip('Repaint the garden shed', DK.deadline)] };
+const workBand = `<div class="band"><span class="band-label">This week, no set day</span>${chip('Sort the old postcards', DK.target, { tm: 'Wk 49' })}<span style="margin-left:auto">Month, quarter and year dates stay periods; they are never pinned to a day.</span></div>`;
+const kindIcon = (k) => I(KIND[k] || 'folder', 'sm');
+function workTray({ sel = '', origin = '' } = {}) {
+  const row = (id, t, k, meta) => `<div class="titem ${sel === id ? 'sel' : ''} ${origin === id ? 'origin' : ''}" id="t-${id}" style="--hue:var(--work-st-next)"><div class="tt">${t}</div><div class="mt">${kindIcon(k)}${meta}</div><button class="btn ghost sm act" aria-label="Schedule ${t}" title="Schedule (S)">${I('cal', 'sm')}</button></div>`;
+  return `<aside class="tray" aria-labelledby="wtray-h"><div class="tray-head"><h3 id="wtray-h">Unscheduled</h3><span class="count">9</span><button class="btn ghost sm" aria-label="Collapse tray">${I('chevR', 'sm')}</button></div>
+    <div class="tray-search">${I('search', 'sm')}Filter cards<span class="kbd" style="margin-left:auto">/</span></div>
+    <div class="tray-list">
+      <div class="tray-group">This week’s focus<span class="count">2</span></div>
+      ${row('bread', 'Learn three bread recipes', 'goal', '<span class="kchip want">Want</span><span>Soon</span>')}
+      ${row('coast', 'Walk the coastal path end to end', 'goal', '<span class="kchip want">Want</span><span>Now</span>')}
+      <div class="tray-group">Next<span class="count">3</span></div>
+      ${row('recipes', 'Copy out the old recipe cards', 'chore', '<span class="kchip need">Need</span><span>Now · Kitchen</span>')}
+      ${row('beds', 'Sketch next year’s vegetable beds', 'project', '<span>Later · Garden</span>')}
+      ${row('stall', 'Draft the spring market stall list', 'project', '<span class="kchip exploring">Exploring</span><span>Later</span>')}
+      <div class="tray-group">${I('chevR', 'xs')}Inbox<span class="count">2</span><button class="btn ghost sm" style="margin-left:auto;text-transform:none;letter-spacing:0">Sort in Review</button></div>
+    </div><div class="tray-drop">Drop a date here to remove it</div></aside>`;
+}
+
+/* 3. Work Week: drag to create, quick create, resize handles */
+S['work-week-create'] = () => {
+  const events = WORK_EVENTS.map((e) => ({ ...e }));
+  events.find((e) => e.t === 'Sand shed walls').cls = ['hover'];
+  const create = { day: '2026-12-03', s: T(14), d: 90, t: 'New card', hue: 'var(--hq-accent)', cls: ['create'], id: 'create', time: rngShort(T(14), T(15, 30)), after: ' · 1h 30m' };
+  events.push(create);
+  const main = cbar({ title: '29 Nov – 5 Dec <span class="yr">2026</span>', view: 'Week', undo: 'work', truth: 'Planning only · nothing starts', extra: `<button class="btn">${I('plus', 'sm')}Capture<span class="kbd">N</span></button>` })
+    + `<div class="cal"><section class="pane" aria-label="Week">${workBand}${timeGrid({ days: withFlags(WORK_WEEK, { '2026-12-03': { target: true } }), from: 8, events, allday: WORK_ALLDAY, now: NOW, faintNow: true,
+      gutter: gmark(T(14), '2:00') + gmark(T(15, 30), '3:30', 'end'), skip: [T(14), T(15, 30)] })}
+      <div class="pane-foot">${I('keyboard', 'xs')}<span>Drag on empty time to create · click for a <b>30-minute</b> block · <span class="kbd">Enter</span> on a focused slot · drag either edge to resize</span><span style="margin-left:auto">Times in America/New_York</span></div></section>
+      <div class="cal-split" aria-hidden="true"></div>${workTray()}</div>`;
+  const pop = `<div class="pop" data-anchor="#create" data-place="left" data-gap="10" data-dy="-8" style="width:388px" role="dialog" aria-label="New card">
+    <div class="input big focus"><span>Bake test loaves</span><span class="caret"></span></div>
+    <div class="row" style="margin-top:10px;gap:6px;font:500 12px/16px var(--hq-font-family-sans)">${I('cal', 'sm')}<span class="num">Thu 3 Dec · 2:00 – 3:30 p.m.</span><span style="color:var(--hq-text-subtle)">· 1h 30m</span><button class="btn ghost sm" style="margin-left:auto">${I('pen', 'xs')}Edit</button></div>
+    <div class="hr"></div>
+    <div class="lbl-row"><span class="lbl">Date kind</span><div class="chips"><span class="pill on">Event</span><span class="pill">Target</span><span class="pill">Deadline</span><span class="pill">Start</span></div></div>
+    <div class="lbl-row"><span class="lbl">Kind</span><div class="chips"><span class="pill">${I('folder', 'xs')}Project</span><span class="pill">${I('bulb', 'xs')}Idea</span><span class="pill">${I('flag', 'xs')}Goal</span><span class="pill on">${I('chore', 'xs')}Chore</span></div></div>
+    <div class="lbl-row"><span class="lbl">Lands in</span><span style="font:var(--hq-type-small)">Inbox <span style="color:var(--hq-text-subtle)">· new cards always start there</span></span></div>
+    <div class="foot"><span class="meta">Planning change only · nothing starts</span><button class="btn ghost">Cancel</button><button class="btn primary">Create card<span class="kbd">Enter</span></button></div></div>`;
+  return shell('work', crumbOf('Work', 'Calendar'), workNav('calendar'), main, pop);
+};
+
+/* 4. Work Agenda + Unscheduled tray + Schedule popover (assigning a time) */
+S['tray-assign'] = () => {
+  const r = (s, d, t, hue, sub, end = '', cls = '') => `<div class="ag-row ${cls}" style="--hue:${hue}"><span class="tm">${d ? rng(s, s + d) : 'All day'}</span><span class="bar"></span><span class="tt">${t}${sub ? `<small>${sub}</small>` : ''}</span><span>${end}</span></div>`;
+  const day = (n, w, rows, cls = '') => `<div class="ag-day ${cls}"><div class="ag-date"><span class="n">${n}</span><span class="w">${w}</span></div><div class="ag-rows">${rows}</div></div>`;
+  const agenda = `<div class="ag">
+    ${day(29, 'Sun', r(0, 0, 'Return the seed-swap tray', DK.deadline, 'Deadline · overdue since Sun 29 Nov', '<span class="kchip overdue">Overdue</span>') + r(T(10), 120, 'Quilt binding', DK.event, 'Event · Home'))}
+    ${day(30, 'Mon', r(T(10), 60, 'Market stall planning', DK.target, 'Target · Market'))}
+    ${day(1, 'Tue · Today', r(T(9), 30, 'Seed catalogue call', DK.event, 'Event · Garden', '<span class="kchip">Done</span>') + `<div class="ag-nowrow"><span>Now · 10:42</span><i></i></div>` + r(T(19), 90, 'Choir rehearsal', DK.event, 'Event · Choir'), 'today')}
+    ${day(2, 'Wed', r(T(12), 30, 'Order flour in bulk', DK.deadline, 'Deadline · Kitchen'))}
+    ${day(3, 'Thu', r(T(18), 60, 'Sing at the winter fair', DK.event, 'Event · Choir'))}
+    ${day(4, 'Fri', r(0, 0, 'Repaint the garden shed', DK.deadline, 'Deadline · Home') + r(T(9), 45, 'Library book return', DK.deadline, 'Deadline'))}
+    ${day(5, 'Sat', r(T(9), 180, 'Sand shed walls', DK.start, 'Start · Home'))}
+    <div class="ag-gap">Nothing planned Sun 6 – Mon 7 Dec</div>
+    ${day(8, 'Tue', r(T(19), 90, 'Choir rehearsal', DK.event, 'Event · Choir'))}
+  </div>`;
+  const main = cbar({ title: '29 Nov – 12 Dec <span class="yr">2026</span>', view: 'Agenda', undo: 'work', truth: 'Planning only · nothing starts', unit: 'range', extra: `<button class="btn">${I('plus', 'sm')}Capture<span class="kbd">N</span></button>` })
+    + `<div class="cal"><section class="pane" aria-label="Agenda">${agenda}<div class="pane-foot">${I('keyboard', 'xs')}<span><span class="kbd">J</span> <span class="kbd">K</span> move between rows · <span class="kbd">S</span> schedule · <span class="kbd">Enter</span> opens the card</span><span style="margin-left:auto">Empty days fold into one line</span></div></section>
+      <div class="cal-split" aria-hidden="true"></div>${workTray({ sel: 'recipes' })}</div>`;
+  const tl = [[T(8, 30), ''], [T(8, 45), ''], [T(9), 'Library book return', 'busy'], [T(9, 15), '', 'on'], [T(9, 30), ''], [T(9, 45), ''], [T(10), ''], [T(10, 15), '']];
+  const mini = () => { let h = ['M', 'T', 'W', 'T', 'F', 'S', 'S'].map((x) => `<span class="h">${x}</span>`).join(''); const days = [30, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 1, 2, 3];
+    days.forEach((d, i) => { const out = i === 0 || i > 31; const cls = out ? 'o' : d === 1 ? 't' : (d === 4 && i < 31) ? 's' : [2, 3, 5, 8].includes(d) && !out ? 'dot' : ''; h += `<span class="${cls}">${d}</span>`; }); return h; };
+  const pop = `<div class="pop" data-anchor="#t-recipes" data-place="left" data-gap="12" data-dy="-120" style="width:420px" role="dialog" aria-label="Schedule Copy out the old recipe cards">
+    <div class="row" style="margin-bottom:8px"><h4>Schedule “Copy out the old recipe cards”</h4><span class="kbd" style="margin-left:auto">S</span></div>
+    <div class="input focus"><span>fri 9:15am 45m</span><span class="caret"></span><span style="margin-left:auto;font:var(--hq-type-meta);color:var(--hq-text-subtle)">Type a day, time, length</span></div>
+    <div class="parsed" style="margin-top:8px">${I('cal', 'sm')}Fri 4 Dec · 9:15 – 10:00 a.m.<span style="margin-left:auto;opacity:.8">45m · Event</span></div>
+    <div style="display:grid;grid-template-columns:auto minmax(0,1fr);gap:14px;margin-top:12px">
+      <div><div class="row" style="justify-content:space-between;margin-bottom:4px;font:var(--hq-type-label)"><span>December 2026</span><span class="row" style="gap:2px;color:var(--hq-text-muted)">${I('chevL', 'xs')}${I('chevR', 'xs')}</span></div><div class="mini-month">${mini()}</div></div>
+      <div><div class="lbl" style="margin-bottom:4px">Start</div><div class="timelist">${tl.map(([m, note, cls]) => `<span class="${cls || ''}">${clkA(m)}<em>${note}</em></span>`).join('')}</div></div>
+    </div>
+    <div class="lbl-row" style="margin-top:10px"><span class="lbl">Length</span><div class="chips"><span class="pill">15m</span><span class="pill">30m</span><span class="pill on">45m</span><span class="pill">1h</span><span class="pill">1h 30m</span><span class="pill">2h</span></div></div>
+    <div class="lbl-row"><span class="lbl">Date kind</span><div class="chips"><span class="pill on">Event</span><span class="pill">Target</span><span class="pill">Deadline</span><span class="pill">Start</span></div></div>
+    <div class="lbl-row"><span class="lbl">Repeat</span><div class="row"><span class="pill dis">Doesn’t repeat ${I('chevD', 'xs')}</span><span class="tag-proposed">Needs Planner support</span></div></div>
+    <div class="note warn" style="margin-top:6px">${I('warn', 'sm')}<span>Ends while <b>Library book return</b> (9:00 – 9:45 a.m.) is planned. Overlaps are allowed; both stay planned.</span></div>
+    <div class="row" style="margin-top:10px;gap:6px;flex-wrap:wrap"><span class="lbl">Free for 45m:</span><span class="pill plain">Fri 10:00 a.m.</span><span class="pill plain">Fri 1:30 p.m.</span><span class="pill plain">Sat 2:00 p.m.</span></div>
+    <div class="foot"><span class="meta">Planning change only · nothing starts</span><button class="btn ghost">Cancel</button><button class="btn primary">Schedule<span class="kbd">Enter</span></button></div></div>`;
+  return shell('work', crumbOf('Work', 'Calendar'), workNav('calendar'), main, pop);
+};
+
+/* 5. Recurrence: series display, scope choice, degraded state */
+S['recurrence'] = () => {
+  const events = WORK_EVENTS.filter((e) => !['Sand shed walls'].includes(e.t)).map((e) => ({ ...e }));
+  const choir = events.find((e) => e.t === 'Choir rehearsal'); choir.glyph = I('repeat', 'xs');
+  WORK_WEEK.forEach((d) => {
+    if (d.k === '2026-12-02') return;
+    const moved = d.k === '2026-12-03';
+    events.push({ day: d.k, s: moved ? T(9, 15) : T(8, 30), d: 15, t: 'Feed the sourdough starter', hue: DK.event, cls: [d.past ? 'past' : '', 'serieshl', d.k === '2026-12-01' ? 'hover' : ''].filter(Boolean), glyph: moved ? '<span class="mod" title="Moved from the series time"></span>' : I('repeat', 'xs') });
+  });
+  events.push({ day: '2026-12-02', s: T(8, 30), d: 15, t: 'Feed the sourdough starter', hue: DK.event, cls: ['origin'] });
+  const att = { day: '2026-12-02', s: T(11, 30), d: 15, t: 'Feed the sourdough starter', hue: DK.event, cls: ['lifted'], id: 'att', glyph: I('repeat', 'xs') };
+  events.push(att);
+  const series = `<aside class="tray" style="overflow:hidden"><div class="tray-head"><h3>Series</h3><span class="tag-proposed" style="margin-left:auto">Proposed</span></div>
+    <div style="padding:2px 12px 12px;display:grid;gap:10px">
+      <div style="display:flex;gap:8px;align-items:flex-start"><span style="width:3px;align-self:stretch;border-radius:2px;background:${DK.event}"></span><div><b style="font:600 13px/18px var(--hq-font-family-sans)">Feed the sourdough starter</b><div style="font:var(--hq-type-meta);color:var(--hq-text-muted)">Chore · Kitchen · Event date</div></div></div>
+      <div class="props"><span>Repeats</span><span>Every day at 8:30 a.m. · 15m</span><span>From</span><span>Sun 29 Nov · never ends</span><span>Changed</span><span>Thu 3 Dec → 9:15 a.m. <span class="mod" style="display:inline-block;width:6px;height:6px;border-radius:50%;background:var(--hq-accent)"></span></span></div>
+      <div class="note"><span>${I('info', 'sm')}</span><span>Hovering any repeat outlines the whole series. A moved repeat keeps its own time when the series changes, unless you pick <b>All in series</b> and reset it.</span></div>
+      <div style="display:flex;gap:6px;flex-wrap:wrap"><span class="cap">hq-planning-series-v1</span><span class="cap">Planner · not advertised</span></div>
+      <div style="height:1px;background:var(--hq-border);margin:2px -12px"></div>
+      <div class="tray-group" style="padding:0">When the service can’t repeat</div>
+      <div class="spec" style="padding:10px;background:var(--hq-surface-raised)">
+        <div style="font:500 12px/16px var(--hq-font-family-sans);margin-bottom:6px">Social › Schedule “Gift tins are back”</div>
+        <div class="lbl-row"><span class="lbl">Repeat</span><div class="row"><span class="pill dis">Doesn’t repeat ${I('chevD', 'xs')}</span></div></div>
+        <div class="note" style="margin-top:4px">${I('info', 'sm')}<span>Repeating plans need a newer Social service. Plan each date on its own for now; HQ never keeps a series on this device.</span></div>
+        <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:8px"><span class="cap">hq-editorial-series-v1</span><span class="cap">not advertised</span></div>
+      </div>
+      <div style="font:var(--hq-type-meta);color:var(--hq-text-subtle)">Without the capability: no repeat marks, no scope choice, the Repeat row stays disabled with this reason, and drags move one dated plan as they do today.</div>
+    </div></aside>`;
+  const main = cbar({ title: '29 Nov – 5 Dec <span class="yr">2026</span>', view: 'Week', undo: 'work', truth: 'Planning only · nothing starts' })
+    + `<div class="cal"><section class="pane" aria-label="Week">${timeGrid({ days: withFlags(WORK_WEEK, { '2026-12-02': { target: true } }), from: 8, events, allday: WORK_ALLDAY, now: NOW, faintNow: true,
+      gutter: gmark(T(11, 30), '11:30'), skip: [T(11, 30)] })}
+      <div class="pane-foot live">${I('repeat', 'xs')}<b>Repeating card · choose what moves</b><span>Nothing is saved until you choose · <span class="kbd">Esc</span> puts it back</span></div></section>
+      <div class="cal-split" aria-hidden="true"></div>${series}</div>`;
+  const pop = `<div class="pop" data-anchor="#att" data-place="right" data-gap="10" data-dy="-12" style="width:330px" role="dialog" aria-label="Move a repeating card">
+    <h4>Move a repeating card</h4><div class="sub" style="margin-bottom:8px">Wed 2 Dec · 8:30 a.m. → <b style="color:var(--hq-text)">11:30 a.m.</b></div>
+    <div class="radio on"><i></i><b>Only this one</b><small>Wed 2 Dec moves; every other day stays at 8:30 a.m.</small></div>
+    <div class="radio"><i></i><b>This and following</b><small>From Wed 2 Dec, every day at 11:30 a.m. Earlier days keep 8:30.</small></div>
+    <div class="radio"><i></i><b>All in series</b><small>Every day at 11:30 a.m. Thu 3 Dec keeps its own 9:15.</small></div>
+    <div class="foot"><span class="meta">One save · Undo restores it</span><button class="btn ghost">Cancel</button><button class="btn primary">Move<span class="kbd">Enter</span></button></div></div>`;
+  return shell('work', crumbOf('Work', 'Calendar'), workNav('calendar'), main, pop);
+};
+
+/* 6. Conflicts & overlaps (Social Day): overlap layout, warning, refusal, stale-version resolution */
+S['conflicts'] = () => {
+  const day = [{ k: '2026-12-02', wd: 'Wed', n: 2, sub: '5 drafts · 3h 45m planned' }];
+  const events = [
+    { day: '2026-12-02', s: T(10), d: 30, t: 'Rye loaf bake-along', hue: SX('TikTok'), c: 0, n: 3, after: ' · TikTok · Harbor Lane' },
+    { day: '2026-12-02', s: T(10, 15), d: 45, t: 'Behind the ovens at 5 a.m.', hue: SX('Instagram'), c: 1, n: 3, after: ' · Instagram', glyph: `<span class="warn">${I('warn', 'xs')}</span>` },
+    { day: '2026-12-02', s: T(10, 30), d: 30, t: 'Gift tins are back', hue: SX('Instagram'), c: 2, n: 3, after: ' · Instagram', glyph: `<span class="warn">${I('warn', 'xs')}</span>` },
+    { day: '2026-12-02', s: T(13), d: 60, t: 'Why we cold-brew in winter', hue: SX('Article'), id: 'saved', after: ' · Article · saved version 5', glyph: `<span class="badge-q" title="Changed elsewhere">!</span>` },
+    { day: '2026-12-02', s: T(15, 30), d: 60, t: 'Why we cold-brew in winter', hue: SX('Article'), cls: ['attempt'], id: 'mine', time: 'Your move · 3:30 – 4:30 p.m.' },
+    { day: '2026-12-02', s: T(17), d: 30, t: 'Cupping hour: last call', hue: SX('X'), after: ' · X · Larkspur' },
+    { day: '2026-12-02', s: T(19), d: 30, t: 'Weekend reading list', hue: SX('Article'), after: ' · Article' },
+    { day: '2026-12-02', s: T(23), d: 90, t: 'Late-night steeping Q&A', hue: SX('Reddit'), cls: ['refused'], id: 'refused', time: '11:00 p.m. – 12:30 a.m.' },
+  ];
+  const ref = events.find((e) => e.id === 'refused');
+  const extras = { '2026-12-02': `<div class="connector" style="left:calc(50% + 40px);top:calc(${T(14)} * var(--hq-cal-hour-height) / 60);height:calc(90 * var(--hq-cal-hour-height) / 60)"></div>`
+    + tlabel(ref, `${I('x', 'xs')} Can’t end after midnight · this would end 12:30 a.m.`, 'bad') };
+  const gutter = `<span class="overlap-rail" style="top:calc(${T(10, 15)} * var(--hq-cal-hour-height) / 60);height:calc(45 * var(--hq-cal-hour-height) / 60)" title="Same-channel overlap"></span>` + gmark(T(23), '11:00', 'bad');
+  const right = `<div style="display:flex;flex-direction:column;gap:10px;min-height:0">
+    <section class="card" style="box-shadow:inset 0 0 0 1.5px var(--hq-accent);background:var(--hq-surface-raised)" aria-labelledby="dec-h">
+      <h4 style="color:var(--hq-accent-text)">${I('info', 'xs')}Needs your decision</h4>
+      <div id="dec-h" style="font:600 13.5px/19px var(--hq-font-family-sans);margin-bottom:4px">“Why we cold-brew in winter” changed while you were moving it</div>
+      <div style="font:var(--hq-type-small);color:var(--hq-text-muted);margin-bottom:10px">Another window saved version 5 a minute ago. Nothing from your move was saved.</div>
+      <div style="display:grid;gap:6px;margin-bottom:10px">
+        <div class="date-row" style="grid-template-columns:auto minmax(0,1fr)"><span style="width:14px;height:14px;border-radius:4px;outline:1.5px dashed var(--hq-accent);outline-offset:-1.5px"></span><span class="v">Your move <small>· Wed 2 Dec, 3:30 – 4:30 p.m.</small></span></div>
+        <div class="date-row" style="grid-template-columns:auto minmax(0,1fr)"><span style="width:14px;height:14px;border-radius:4px;background:color-mix(in srgb, ${SX('Article')} 24%, var(--hq-surface-raised));box-shadow:inset 3px 0 0 ${SX('Article')}"></span><span class="v">Saved now <small>· Wed 2 Dec, 1:00 – 2:00 p.m. · title edited</small></span></div>
+      </div>
+      <div class="row" style="gap:6px"><button class="btn" style="outline:2px solid var(--hq-focus);outline-offset:2px">Keep saved</button><button class="btn primary">Apply my move</button><button class="btn ghost" style="margin-left:auto">Open draft</button></div>
+      <div style="font:var(--hq-type-meta);color:var(--hq-text-subtle);margin-top:8px">Apply sends one new save against version 5. It never overwrites silently.</div>
+    </section>
+    <section class="card"><h4>${I('warn', 'xs')}Heads-up</h4><div style="font:var(--hq-type-small)"><b style="font-weight:600">Two Instagram drafts overlap</b> 10:30 – 11:00 a.m.</div><div style="font:var(--hq-type-meta);color:var(--hq-text-subtle);margin-top:4px">Overlaps are allowed. The amber rail in the time gutter marks the span.</div></section>
+    <section class="card"><h4>${I('x', 'xs')}Refused while dragging</h4><div style="font:var(--hq-type-small)">Times end by midnight, never land on a skipped or repeated daylight-saving time, and need a planning date.</div><div style="font:var(--hq-type-meta);color:var(--hq-text-subtle);margin-top:4px">The block turns red and dashed before you let go; dropping there puts it back where it was.</div></section>
+    <div class="tray" style="flex:none;flex-direction:row;align-items:center;gap:8px;padding:8px 10px"><b style="font:var(--hq-type-heading)">No date yet</b><span class="count">6</span><button class="btn ghost sm" style="margin-left:auto">${I('chevL', 'sm')}Show</button></div>
+  </div>`;
+  const main = cbar({ title: 'Wednesday, 2 December <span class="yr">2026</span>', view: 'Day', undo: 'social', unit: 'day', save: 'Conflict · 1', saveWarn: true })
+    + `<div class="cal" style="--tray-w:330px"><section class="pane" aria-label="Day">${timeGrid({ days: day, from: 9.75, events, extras, gutter, skip: [T(23)], now: { day: '2026-12-01', min: 0 } })}
+      <div class="pane-foot">${I('info', 'xs')}<span>Overlapping drafts share the width; each keeps a 1px gap so edges stay readable</span><span style="margin-left:auto">States shown together for review</span></div></section>
+      <div class="cal-split" aria-hidden="true"></div>${right}</div>`;
+  return shell('social', crumbOf('Social', 'Calendar'), socialNav('calendar'), main);
+};
+
+/* 7. Undo: toast + persistent toolbar Undo (Work history) + uncertain save */
+S['undo'] = () => {
+  const events = WORK_EVENTS.filter((e) => e.t !== 'Seed catalogue call').map((e) => ({ ...e }));
+  events.push({ day: '2026-12-02', s: T(11), d: 30, t: 'Seed catalogue call', hue: DK.event, cls: ['landed', 'flash'] });
+  const shed = events.find((e) => e.t === 'Choir rehearsal'); shed.cls = ['unconfirmed']; shed.glyph = '<span class="badge-q" title="Unconfirmed">?</span>';
+  const quilt = events.find((e) => e.t === 'Quilt binding');
+  const main = cbar({ title: '29 Nov – 5 Dec <span class="yr">2026</span>', view: 'Week', undo: 'work-open', truth: 'Planning only · nothing starts', save: '1 unconfirmed', saveWarn: true })
+    + `<div class="cal"><section class="pane" aria-label="Week">${workBand}${timeGrid({ days: WORK_WEEK, from: 8, events, allday: WORK_ALLDAY, now: NOW, faintNow: true })}
+      <div class="pane-foot">${I('undo', 'xs')}<span><span class="kbd">Ctrl Z</span> undoes the newest change, even after its notice has gone · each Undo is checked against the saved version</span></div></section>
+      <div class="cal-split" aria-hidden="true"></div>${workTray()}</div>`;
+  const hist = (t, when, act = true, why = '') => `<div class="menu-i" style="height:auto;padding:7px 8px;align-items:flex-start;gap:10px">${I(act ? 'undo' : 'warn', 'sm')}<div style="flex:1;min-width:0"><div style="font:500 12.5px/17px var(--hq-font-family-sans);white-space:normal">${t}</div><div style="font:var(--hq-type-meta);color:var(--hq-text-subtle)">${when}</div></div>${act ? `<button class="btn sm">Undo</button>` : `<button class="btn sm dis" title="${why}">Undo</button>`}</div>`;
+  const overlays = `<div class="pop menu" data-anchor="#undo-split" data-place="below-end" data-gap="6" style="width:400px;--origin:top right" role="menu" aria-label="Undo history">
+      <div class="menu-h">Undo history · newest first</div>
+      ${hist('Moved “Seed catalogue call” to Wed 2 Dec, 11:00 a.m.', 'Just now · Ctrl Z')}
+      ${hist('Moved “Choir rehearsal” to Tue 1 Dec, 7:00 p.m.', 'Unconfirmed · check it before undoing', false, 'Check the unconfirmed move first')}
+      ${hist('Resized “Quilt binding” to 2h', '3 min ago')}
+      ${hist('Scheduled “Order flour in bulk” for Wed 2 Dec, noon', '6 min ago')}
+      ${hist('Marked “Sort the old postcards” done', '12 min ago')}
+      <div class="menu-sep"></div><div style="padding:6px 8px 4px;font:var(--hq-type-meta);color:var(--hq-text-subtle)">If something newer changed the same field, Undo keeps the newer value and says so.</div></div>
+    <div class="toasts">
+      <div class="toast unk" role="status">${I('warn')}<div class="tt">Couldn’t confirm the move of “Choir rehearsal”</div><div class="mt">Nothing was resent · the card is locked until you check</div><div class="acts"><button class="btn sm primary">Check</button><button class="btn ghost sm x" aria-label="Dismiss">${I('x', 'sm')}</button></div></div>
+      <div class="toast ok" role="status">${I('checkc')}<div class="tt">Moved “Seed catalogue call” to Wed 2 Dec, 11:00 – 11:30 a.m.</div><div class="mt">Planning change only · nothing starts</div><div class="acts"><button class="btn sm">Undo<span class="kbd">Ctrl Z</span></button></div><span class="prog" style="--p:58%"></span></div>
+    </div>`;
+  return shell('work', crumbOf('Work', 'Calendar'), workNav('calendar'), main, overlays);
+};
+
+/* 8. Planner: Plan day */
+S['planner'] = () => {
+  const d = [{ k: '2026-12-01', wd: 'Tue', n: 1, today: true, target: true, sub: '3h 30m planned' }];
+  const events = [
+    { day: '2026-12-01', s: T(9), d: 30, t: 'Seed catalogue call', hue: DK.event, cls: ['past'], after: ' · done ' + I('check', 'xs') },
+    { day: '2026-12-01', s: T(11), d: 30, t: 'Plan the cupping hour', hue: DK.target, after: ' · Target · linked from Social' },
+    { day: '2026-12-01', s: T(15), d: 120, t: 'Walk the coastal path: test leg', hue: DK.start, after: ' · Start · 2h' },
+    { day: '2026-12-01', s: T(19), d: 90, t: 'Choir rehearsal', hue: DK.event, after: ' · Event · 1h 30m', glyph: I('repeat', 'xs') },
+    { day: '2026-12-01', s: T(13), d: 30, t: 'Learn three bread recipes', hue: DK.event, cls: ['lifted'], id: 'pl-l' },
+  ];
+  const lifted = events[4];
+  const prow = (id, t, k, meta, cls = '') => `<div class="prow ${cls}" id="p-${id}"><span class="grip">${I('grip', 'xs')}</span><span class="tt">${t}</span><span class="mt">${meta}</span><button class="btn ghost sm act">${I('plus', 'xs')}Plan</button></div>`;
+  const list = `<section class="pl-list"><div class="tray-head"><h3>To plan</h3><span class="count">9</span></div><div class="tray-search">${I('search', 'sm')}Filter<span class="kbd" style="margin-left:auto">/</span></div>
+    <div class="tray-list" style="gap:1px">
+      <div class="tray-group">Overdue<span class="count">1</span></div>
+      ${prow('tray', 'Return the seed-swap tray', 'chore', '<span class="kchip overdue">Deadline · Sun 29 Nov</span>')}
+      <div class="tray-group">Next, no time today<span class="count">3</span></div>
+      ${prow('bread', 'Learn three bread recipes', 'goal', '<span class="kchip want">Want</span><span class="kchip">Soon</span>', 'origin')}
+      ${prow('recipes', 'Copy out the old recipe cards', 'chore', '<span class="kchip need">Need</span><span class="kchip">Now</span>', 'hover')}
+      ${prow('beds', 'Sketch next year’s vegetable beds', 'project', '<span class="kchip">Later</span>')}
+      <div class="tray-group">This week, no day<span class="count">2</span></div>
+      ${prow('postcards', 'Sort the old postcards', 'chore', '<span class="kchip date" style="--hue:var(--work-dk-target)">Target · Wk 49</span>')}
+      ${prow('stall', 'Draft the spring market stall list', 'project', '<span class="kchip exploring">Exploring</span>')}
+      <div class="tray-group">${I('chevR', 'xs')}Inbox<span class="count">2</span></div>
+    </div><div class="tray-foot">Drag onto the day, or press <span class="kbd">Enter</span> to place in the next free slot.</div></section>`;
+  const free = (a, b, l) => `<div class="free"><span class="num"><b>${rng(a, b)}</b></span><span style="color:var(--hq-text-subtle)">${l}</span><button class="btn sm">Fill</button></div>`;
+  const sum = `<div class="pl-sum">
+    <section class="card"><h4>Today</h4><div class="big">3h 30m <span style="font:var(--hq-type-small);color:var(--hq-text-muted)">planned of 13h shown</span></div>
+      <div class="meter" style="margin:10px 0 6px"><i style="--hue:${DK.event};width:4%"></i><i style="--hue:${DK.target};width:4%"></i><i style="--hue:${DK.start};width:15%"></i><i style="--hue:${DK.event};width:11%"></i></div>
+      <div style="font:var(--hq-type-meta);color:var(--hq-text-subtle)">8 a.m. – 9 p.m. · free time is counted inside this window</div></section>
+    <section class="card"><h4>Free time</h4>${free(T(11, 30), T(13), '1h 30m')}${free(T(13, 30), T(15), '1h 30m')}${free(T(17), T(19), '2h')}</section>
+    <section class="card"><h4>Due soon</h4><div class="free" style="padding-left:0"><span style="width:8px;height:8px;transform:rotate(45deg);background:${DK.deadline};border-radius:1px"></span><span>Order flour in bulk</span><span style="margin-left:auto;color:var(--hq-text-subtle)" class="num">Wed, noon</span></div><div class="free" style="padding-left:0"><span style="width:8px;height:8px;transform:rotate(45deg);background:${DK.deadline};border-radius:1px"></span><span>Repaint the garden shed</span><span style="margin-left:auto;color:var(--hq-text-subtle)">Fri</span></div></section>
+    <section class="card"><h4>Done today</h4><div class="free" style="padding-left:0">${I('checkc', 'sm')}<span>Seed catalogue call</span><button class="btn ghost sm">Undo</button></div></section>
+  </div>`;
+  const lead = `<span class="seg icon"><button class="ic" aria-label="Previous day">${I('chevL', 'sm')}</button><button>Today</button><button class="ic" aria-label="Next day">${I('chevR', 'sm')}</button></span>`;
+  const main = cbar({ title: 'Plan · Tuesday, 1 December <span class="yr">2026</span>', views: false, tray: false, undo: 'work', truth: 'Planning only · nothing starts', lead,
+      extra: `<span class="seg"><button class="on">${I('day', 'sm')}Day</button><button>${I('week', 'sm')}Week</button></span>` })
+    + `<div class="pl">${list}<section class="pane" aria-label="Tuesday">${timeGrid({ days: d, from: 8, events, now: NOW, noAllday: true,
+      extras: { '2026-12-01': tlabel(lifted, `1:00 – 1:30 p.m. <span class="chg">30m</span>`) + `<div class="snapline" style="top:calc(${T(13)} * var(--hq-cal-hour-height) / 60)"></div>` },
+      gutter: gmark(T(13), '1:00') + gmark(T(13, 30), '1:30', 'end'), skip: [T(13), T(13, 30)] })}
+      <div class="pane-foot live">${I('hand', 'xs')}<b>Planning “Learn three bread recipes”</b><span>30-minute block · drag an edge to change · <span class="kbd">Esc</span> cancels</span></div></section>${sum}</div>`;
+  return shell('work', crumbOf('Work', 'Plan'), workNav('plan'), main);
+};
+
+/* ---------- Work board pieces ---------- */
+function kcard(o) {
+  return `<div class="kcard ${o.why ? 'why-' + o.why : ''} ${o.cls || ''}" ${o.id ? `id="${o.id}"` : ''}><div class="kcard-h">${I(KIND[o.k], 'sm')}<span class="kcard-t">${o.t}</span></div>
+    <div class="kcard-c">${o.why ? `<span class="kchip ${o.why}">${o.why[0].toUpperCase() + o.why.slice(1)}</span>` : ''}${o.h ? `<span class="kchip">${o.h}</span>` : ''}${o.date || ''}</div>
+    ${o.foot ? `<div class="kcard-f">${o.foot}</div>` : ''}</div>`;
+}
+const dchip = (t, kind) => `<span class="kchip date" style="--hue:${DK[kind]}">${I(kind === 'deadline' ? 'flag' : kind === 'event' ? 'cal' : 'target', 'xs')}${t}</span>`;
+function kcol(id, name, n, cards, { cls = '', preview = '', add = true } = {}) {
+  return `<section class="kcol ${cls}" style="--st:var(--work-st-${id})" ${cls.includes('is-target') ? 'id="col-target"' : ''}><div class="kcol-h"><span class="st"></span>${name}<span class="count">${n}</span>${preview ? `<span class="preview">${preview}</span>` : ''}<span class="end"><span title="Collapse column">${I('chevL', 'sm')}</span><span>${I('more', 'sm')}</span></span></div>
+    ${add ? `<div class="kadd">${I('plus', 'sm')}Add a card</div>` : ''}${cards}</section>`;
+}
+const collapsed = (id, name, n, cls = '') => `<section class="kcol collapsed ${cls}" style="--st:var(--work-st-${id})" title="${name}: ${n} cards. Expand"><span>${I('chevR', 'sm')}</span><span class="count">${n}</span><span class="vt"><span class="st"></span>${name}</span></section>`;
+const BOARD = {
+  inbox: [kcard({ t: 'Try the new library card', k: 'idea' }), kcard({ t: 'Sort the old postcards', k: 'chore' })],
+  considering: (originFirst) => [kcard({ t: 'Draft the spring market stall list', k: 'project', why: 'exploring', h: 'Later', date: dchip('Q2 2027', 'target'), foot: `${I('notes', 'xs')} ${I('link', 'xs')} 1 <span class="area">Market</span>` }),
+    kcard({ t: 'Sketch next year’s vegetable beds', k: 'project', h: 'Later', date: dchip('Target passed · Nov 21', 'target'), foot: '<span class="area">Garden</span>' }),
+    originFirst ? kcard({ t: 'Plan a stargazing night', k: 'idea', cls: 'origin' }) : kcard({ t: 'Plan a stargazing night', k: 'idea', why: 'exploring', h: 'Someday', date: dchip('Dec 21', 'deadline') })],
+  next: [kcard({ t: 'Learn three bread recipes', k: 'goal', why: 'want', h: 'Soon', date: dchip('Wk of Dec 14', 'target'), foot: '<span class="area">Kitchen</span>' }),
+    kcard({ t: 'Sing at the winter fair', k: 'goal', why: 'want', h: 'Now', date: dchip('Thu 3 Dec · 6 p.m.', 'event'), id: 'k-fair' }),
+    kcard({ t: 'Walk the coastal path end to end', k: 'goal', why: 'want', h: 'Now', date: dchip('Jun 19 2027', 'target') }),
+    kcard({ t: 'Return the seed-swap tray', k: 'chore', why: 'need', h: 'Soon', date: '<span class="kchip overdue">' + I('flag', 'xs') + 'Overdue · Nov 29</span>', foot: '<span class="area">Garden</span>' })],
+  active: [kcard({ t: 'Repaint the garden shed', k: 'chore', why: 'need', h: 'Now', date: dchip('Fri 4 Dec', 'deadline') + '<span class="kchip overdue">↑ High</span>', foot: `${I('checklist', 'xs')} 1/2 <span class="area">Home</span>` }),
+    kcard({ t: 'Finish the patchwork quilt', k: 'project', why: 'want', h: 'Now', date: dchip('Feb 2027', 'target'), foot: `${I('checklist', 'xs')} 0/1 <span class="area">Home</span>` })],
+};
+
+/* 9. Kanban: drag physics, drop indicator, collapse, density */
+S['kanban'] = () => {
+  const next = BOARD.next.slice(); next.splice(1, 0, '<div class="kgap" id="kgap" aria-hidden="true"></div>');
+  const board = `<div class="kb">${kcol('inbox', 'Inbox', 2, BOARD.inbox.join(''))}${kcol('considering', 'Considering', 3, BOARD.considering(true).join(''))}${kcol('next', 'Next', 4, next.join(''), { cls: 'is-target', preview: '→ 5' })}${kcol('active', 'Active', 2, BOARD.active.join(''))}${collapsed('on_hold', 'On hold', 1)}${collapsed('done', 'Done', 12)}</div>`;
+  const lead = `<span style="display:flex;align-items:baseline;gap:10px"><h2 class="ctitle" style="margin:0">Status board</h2><span style="font:var(--hq-type-small);color:var(--hq-text-muted)">14 cards · showing all planning</span></span>`;
+  const main = `<div class="cbar">${lead}<div class="cbar-end"><span class="truth">${I('checkc', 'xs')}Moving cards never starts work</span><span class="save"><span class="dot"></span>Saved · 10:41</span>
+      <span class="split"><button class="btn">${I('undo', 'sm')}Undo<span class="kbd">Ctrl Z</span></button><button class="btn" aria-label="Undo history">${I('chevD', 'sm')}</button></span>
+      <span class="seg" role="group" aria-label="Card density"><button class="on">Comfortable</button><button>Compact</button></span><button class="btn">${I('columns', 'sm')}Columns${I('chevD', 'sm')}</button><button class="btn ghost">${I('keyboard', 'sm')}</button></div></div>${board}`;
+  const lifted = `<div class="kcard why-exploring lifted" data-anchor="#kgap" data-place="below" data-gap="-58" data-dx="22">${'<div class="kcard-h">' + I('bulb', 'sm') + '<span class="kcard-t">Plan a stargazing night</span></div><div class="kcard-c"><span class="kchip exploring">Exploring</span><span class="kchip">Someday</span>' + dchip('Dec 21', 'deadline') + '</div>'}</div>
+    <div class="pop hud" style="left:50%;bottom:18px;transform:translateX(-50%);padding:8px 12px;display:flex;gap:10px;align-items:center;font:var(--hq-type-small);animation:none" role="status">${I('hand', 'sm')}<b style="font-weight:600">Moving “Plan a stargazing night” → Next, 2 of 5</b><span style="color:var(--hq-text-muted)">release to move · <span class="kbd">Esc</span> cancels · keyboard: <span class="kbd">Space</span> then arrows</span></div>`;
+  return shell('work', crumbOf('Work', 'Status board'), workNav('board'), main, lifted);
+};
+
+/* 10. Timeline */
+S['timeline'] = () => {
+  const Q = ['Q4 2026', 'Q1 2027', 'Q2 2027', 'Q3 2027', 'Q4 2027', 'Q1 2028', 'Q2 2028', 'Q3 2028'];
+  const sub = ['Oct – Dec', 'Jan – Mar', 'Apr – Jun', 'Jul – Sep', 'Oct – Dec', 'Jan – Mar', 'Apr – Jun', 'Jul – Sep'];
+  const pos = (q, f) => ((q + f) / 8 * 100).toFixed(2) + '%';
+  const today = pos(0, 61 / 92);
+  const grid = Array.from({ length: 7 }, (_, i) => `linear-gradient(var(--hq-border), var(--hq-border)) ${((i + 1) / 8 * 100).toFixed(3)}% 0 / 1px 100% no-repeat`).join(', ');
+  const row = (t, k, marks, cls = '') => `<div class="tl-name ${cls}">${I(KIND[k], 'sm')}${t}</div><div class="tl-track" style="--grid:${grid};--today:${today}">${marks}</div>`;
+  const pt = (kind, at, label, hue) => `<span class="tl-pt ${kind}" style="left:${at};--hue:${hue || DK[kind]}"></span>${label ? `<span class="tl-lbl" style="left:calc(${at} + 10px)">${label}</span>` : ''}`;
+  const bar = (a, b, hue, fuzzy = false, label = '') => `<span class="tl-bar ${fuzzy ? 'fuzzy' : ''}" style="left:${a};width:calc(${b} - ${a});--hue:${hue}"></span>${label ? `<span class="tl-lbl" style="left:calc(${b} + 6px)">${label}</span>` : ''}`;
+  const lane = (name, n, hint, rows, cls = '') => `<div class="tl-lane-h ${cls}">${name}<span class="count">${n}</span><small>${hint}</small></div>${rows}`;
+  const body = lane('Now', 3, 'this season', row('Repaint the garden shed', 'chore', bar(pos(0, 50 / 92), pos(0, 64 / 92), DK.start) + pt('deadline', pos(0, 64 / 92), 'Deadline · Fri 4 Dec'))
+      + row('Finish the patchwork quilt', 'project', bar(pos(1, 31 / 90), pos(1, 59 / 90), DK.target, true, 'Target · Feb 2027'))
+      + row('Sing at the winter fair', 'goal', pt('event', pos(0, 63 / 92), 'Event · Thu 3 Dec, 6 p.m.')) + `<div class="tl-insert"></div>`, 'is-target')
+    + lane('Soon', 2, 'next few months', row('Learn three bread recipes', 'goal', bar(pos(0, 74 / 92), pos(0, 81 / 92), DK.target, false, 'Target · Wk of 14 Dec'))
+      + row('Walk the coastal path end to end', 'goal', pt('target', pos(2, 80 / 91), 'Target · 19 Jun 2027'), 'origin')
+      + row('Return the seed-swap tray', 'chore', pt('deadline', pos(0, 59 / 92), '<span style="color:var(--hq-danger)">Overdue · 29 Nov</span>')))
+    + lane('Later', 2, 'this year or next', row('Draft the spring market stall list', 'project', bar(pos(2, 0), pos(3, 0), DK.target, true, 'Target · Q2 2027'))
+      + row('Sketch next year’s vegetable beds', 'project', pt('target', pos(0, 51 / 92), 'Target passed · 21 Nov')))
+    + lane('Someday', 1, 'no rush', row('Plan a stargazing night', 'idea', pt('deadline', pos(0, 81 / 92), 'Deadline · 21 Dec')))
+    + lane('No horizon', 1, 'not yet sorted', row('Copy out the old recipe cards', 'chore', `<span class="tl-lbl" style="left:84px">No dates · add one from the card</span>`));
+  const tl = `<section class="tl" aria-label="Timeline"><div class="tl-corner">Horizon · card</div><div class="tl-qh">${Q.map((q, i) => `<div class="${i === 0 ? 'cur' : ''}">${q}<small>${sub[i]}</small></div>`).join('')}</div>
+    <div class="tl-today-band"><span style="left:${today}">Today · 1 Dec</span></div><div class="tl-body">${body}</div></section>`;
+  const lead = `<span class="seg"><button>${I('chevL', 'sm')}Earlier</button><button>Today</button><button>Later${I('chevR', 'sm')}</button></span>`;
+  const main = cbar({ title: 'Timeline <span class="yr">Q4 2026 – Q3 2028</span>', views: false, tray: false, undo: 'work', truth: 'Planning only · nothing starts', lead,
+    extra: `<span class="field-sel"><span class="lbl">Show</span>All kinds${I('chevD', 'sm')}</span>` }) + tl;
+  const lifted = `<div class="tl-name lifted" data-anchor=".tl-insert" data-place="below" data-gap="-12" data-dx="70" style="position:absolute;width:330px;box-shadow:var(--hq-shadow-drag);border-radius:8px;border:0;background:var(--hq-surface-raised)">${I('flag', 'sm')}Walk the coastal path end to end<span class="kchip" style="margin-left:auto">Soon → Now</span></div>`;
+  return shell('work', crumbOf('Work', 'Timeline'), workNav('timeline'), main, lifted);
+};
+
+/* 11. Detail panel */
+S['detail'] = () => {
+  const next = BOARD.next.map((c, i) => (i === 1 ? c.replace('class="kcard why-want ', 'class="kcard why-want sel ').replace('kcard why-want  "', 'kcard why-want sel"') : c));
+  const board = `<div class="kb compact">${kcol('inbox', 'Inbox', 2, BOARD.inbox.join(''))}${kcol('considering', 'Considering', 3, BOARD.considering(false).join(''))}${kcol('next', 'Next', 4, next.join(''))}${collapsed('active', 'Active', 2)}</div>`;
+  const lead = `<span style="display:flex;align-items:baseline;gap:10px"><h2 class="ctitle" style="margin:0">Status board</h2><span style="font:var(--hq-type-small);color:var(--hq-text-muted)">Compact cards</span></span>`;
+  const main = `<div class="cbar">${lead}<div class="cbar-end" style="margin-right:396px"><span class="seg" role="group" aria-label="Card density"><button>Comfortable</button><button class="on">Compact</button></span></div></div>${board}`;
+  const sp = (id, name, on) => `<span class="pill ${on ? 'on' : ''}" style="--st:var(--work-st-${id})"><span class="st"></span>${name}</span>`;
+  const panel = `<aside class="dp" aria-labelledby="dp-h"><div class="dp-h">${I('flag', 'sm')}<span id="dp-h">Card · Next</span><span class="save"><span class="dot"></span>Saved · 10:41</span><button class="btn ghost sm" aria-label="Close">${I('x', 'sm')}</button></div>
+    <div class="dp-b"><div class="dp-title">Sing at the winter fair</div>
+      <div class="statuspills">${sp('inbox', 'Inbox')}${sp('considering', 'Considering')}${sp('next', 'Next', true)}${sp('active', 'Active')}${sp('on_hold', 'On hold')}${sp('done', 'Done')}</div>
+      <div class="props"><span>Kind</span><span>${I('flag', 'xs')} Goal</span><span>Why</span><span><span class="kchip want">Want</span></span><span>Horizon</span><span>Now</span><span>Area</span><span>Choir</span></div>
+      <div class="dp-sec"><h5>Dates<button class="btn ghost sm">${I('plus', 'xs')}Add date</button></h5>
+        <div style="display:grid;gap:6px">
+          <div class="date-row open"><span class="kchip date" style="--hue:${DK.event}">Event</span><span class="v">Thu 3 Dec · 6:00 – 7:00 p.m. <small>EST</small></span><span>${I('chevU', 'sm')}</span>
+            <div class="date-edit">
+              <div class="lbl-row"><span class="lbl">Day</span><div class="input sm">Thu 3 Dec 2026${I('cal', 'sm')}</div></div>
+              <div class="lbl-row"><span class="lbl">Time</span><div class="row"><div class="input sm num" style="flex:1">6:00 p.m.</div><span style="color:var(--hq-text-subtle)">–</span><div class="input sm num" style="flex:1">7:00 p.m.</div></div></div>
+              <div class="lbl-row"><span class="lbl">Length</span><div class="chips"><span class="pill">30m</span><span class="pill">45m</span><span class="pill on">1h</span><span class="pill">1h 30m</span><span class="pill">2h</span></div></div>
+              <div class="lbl-row"><span class="lbl">All day</span><div class="row"><span class="toggle"></span><span style="font:var(--hq-type-meta);color:var(--hq-text-subtle)">Clears the time; keeps the day</span></div></div>
+              <div class="lbl-row"><span class="lbl">Zone</span><span class="row" style="font:var(--hq-type-small)">${I('zone', 'xs')}America/New_York</span></div>
+              <div class="lbl-row"><span class="lbl">Repeat</span><div class="row"><span class="pill dis">Doesn’t repeat ${I('chevD', 'xs')}</span><span class="tag-proposed">Needs Planner support</span></div></div>
+              <div class="row" style="justify-content:space-between"><span style="font:var(--hq-type-meta);color:var(--hq-text-subtle)">Saves when you leave the row · 15-minute steps</span><button class="btn ghost sm">Show in Calendar${I('arrowR', 'xs')}</button></div>
+            </div></div>
+          <div class="date-row"><span class="kchip date" style="--hue:${DK.start}">Start</span><span class="v">Mon 30 Nov <small>· day</small></span><span>${I('more', 'sm')}</span></div>
+        </div></div>
+      <div class="dp-sec"><h5>Next steps <span style="font:var(--hq-type-meta);text-transform:none;letter-spacing:0">1/3</span></h5>
+        <div style="display:grid;gap:4px;font:var(--hq-type-small)"><span class="row">${I('checkc', 'sm')}<s style="color:var(--hq-text-subtle)">Pick two songs</s></span><span class="row">${I('dash', 'sm')}Rehearse with the choir on Tuesday</span><span class="row">${I('dash', 'sm')}Check the fair’s running order</span></div></div>
+      <div class="dp-sec"><h5>Notes</h5><div class="input" style="height:54px;align-items:flex-start;padding-top:7px;font:var(--hq-type-small);color:var(--hq-text-muted)">Warm drinks stall is next to the stage.</div></div>
+    </div><div class="tray-foot">Editing a card is a planning change only. Nothing starts.</div></aside>`;
+  return shell('work', crumbOf('Work', 'Status board'), workNav('board'), `<div style="position:relative;flex:1;min-height:0;display:flex;flex-direction:column;gap:10px">${main}${panel}</div>`);
+};
+
+/* 12. Sheet: event & chip states */
+S['sheet-events'] = () => {
+  const mini = (e, extra = '', h = 96, cap = '') => `<div><div class="mini-col" style="height:${h}px">${ev({ day: 'x', ...e })}${extra}</div>${cap ? `<div class="cap-l">${cap}</div>` : ''}</div>`;
+  const base = { s: 24, d: 45, t: 'Winter oolong first look', hue: SX('Instagram'), time: '10:15–11:00' };
+  const states = [
+    mini(base, '', 96, 'Default'), mini({ ...base, cls: ['hover'] }, '', 96, 'Hover · edge handles'), mini({ ...base, cls: ['sel'] }, '', 96, 'Selected (filled)'),
+    mini({ ...base, cls: ['focus'] }, '', 96, 'Keyboard focus'), mini({ ...base, s: 36, cls: ['lifted'], time: '10:30–11:15' }, tlabel({ s: 36 }, '<span class="d">Wed 2</span> 10:30 – 11:15'), 96, 'Lifted + live label'), mini({ ...base, cls: ['origin'] }, '', 96, 'Origin while dragging'),
+    mini({ ...base, cls: ['saving'] }, '', 96, 'Saving (locked)'), mini({ ...base, cls: ['unconfirmed'], glyph: '<span class="badge-q">?</span>' }, '', 96, 'Unconfirmed'), mini({ ...base, cls: ['refused'], t: 'Can’t end after midnight' }, '', 96, 'Refused drop target'),
+    mini({ ...base, glyph: `<span class="warn">${I('warn', 'xs')}</span>` }, '', 96, 'Same-channel overlap'), mini({ ...base, hue: DK.event, t: 'Feed the starter', d: 30, glyph: I('repeat', 'xs') }, '', 96, 'Series repeat (proposed)'), mini({ ...base, hue: DK.event, t: 'Feed the starter', d: 30, glyph: '<span class="mod"></span>' }, '', 96, 'Moved repeat'),
+  ];
+  const dens = [[15, 'Tiny · 15m: title only'], [30, 'Compact · 30m: title + start'], [45, 'Full · 45m: stacked'], [90, 'Full · 90m: 2-line title']]
+    .map(([d, c]) => mini({ s: 6, d, t: d === 90 ? 'Sourdough starter open day: bring a jar' : 'Rye loaf bake-along', hue: SX('TikTok'), keepTime: true, time: d === 30 ? '10:00' : d === 45 ? '10:00–10:45' : '10:00–11:30' }, '', 108, c)).join('');
+  const pal = ['light', 'graphite', 'slate', 'harbor', 'sage'].map((p) => {
+    const vars = p === 'light' ? '' : styleOf(paletteVars(PALETTES[p]));
+    return `<div data-theme="${p === 'light' ? 'light' : 'dark'}" style="${vars};--hq-event-tint:${p === 'light' ? '13%' : '18%'};background:var(--hq-surface);border-radius:10px;padding:10px;box-shadow:inset 0 0 0 1px var(--hq-border);color:var(--hq-text)">
+      <div style="font:var(--hq-type-meta);color:var(--hq-text-subtle);margin-bottom:6px">${({ light: 'Light', graphite: 'Warm Graphite ·  default', slate: 'Slate', harbor: 'Harbor', sage: 'Sage' })[p]}</div>
+      <div class="mini-col" style="height:72px">${ev({ s: 6, d: 45, t: 'Cold-brew', hue: SX('Article'), c: 0, n: 2, daysShown: 7 })}${ev({ s: 6, d: 30, t: 'Choir', hue: DK.event, c: 1, n: 2, daysShown: 7 })}</div>
+      <div style="display:grid;gap:6px;margin-top:8px">${chip('Gift guide roundup', SX('Article'))}<button class="btn sm primary" style="justify-content:center">Schedule</button></div></div>`;
+  }).join('');
+  const titem = (cls, label) => `<div><div class="titem ${cls}" style="--hue:${SX('X')}"><div class="tt">Steeping times thread</div><div class="mt">${ch('X')}<span>Larkspur</span>${cls === 'new' ? '<span class="new">New</span>' : ''}</div><button class="btn ghost sm act">${I('cal', 'sm')}</button></div><div class="cap-l">${label}</div></div>`;
+  return `<div class="sheet"><div style="display:flex;align-items:baseline;gap:14px"><h2>Fine Grain · event and chip states</h2><span style="color:var(--hq-text-muted)">One block anatomy for Social drafts and Work dates. Hue = channel (Social) or date kind (Work); state = edge style + words.</span></div>
+    <div style="display:grid;grid-template-columns:1.05fr 1fr;gap:14px">
+      <div class="spec"><h3>Block states (Week column width)</h3><div class="state-grid">${states.join('')}</div></div>
+      <div style="display:grid;gap:14px">
+        <div class="spec"><h3>Density by duration (48px per hour)</h3><div style="display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px">${dens}</div></div>
+        <div class="spec"><h3>Chips: month, all-day, agenda share one grammar</h3><div style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px 12px">
+          <div>${chip('Live tasting', SX('TikTok'), { tm: '10:00', cls: 'dot' })}<div class="cap-l">Timed · dot</div></div><div>${chip('Gift guide roundup', SX('Article'))}<div class="cap-l">Date only · bar</div></div><div>${chip('Cupping invite', SX('General'), { tm: '9:00', cls: 'dot past' })}<div class="cap-l">Past</div></div>
+          <div>${chip('Seed-swap tray · overdue', DK.deadline, { cls: 'danger' })}<div class="cap-l">Overdue (word + colour)</div></div><div>${chip('Stollen preorders', SX('Facebook'), { tm: '9:30', cls: 'dot unconfirmed' })}<div class="cap-l">Unconfirmed</div></div><div style="padding-top:4px">${chip('Rye vs. wheat FAQ', SX('Reddit'), { cls: 'lifted' })}<div class="cap-l">Lifted from tray</div></div></div></div>
+      </div></div>
+    <div style="display:grid;grid-template-columns:1.05fr 1fr;gap:14px">
+      <div class="spec"><h3>Tray item</h3><div style="display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px">${titem('', 'Rest')}${titem('hover', 'Hover · Schedule appears')}${titem('sel', 'Selected')}${titem('new', 'New from a workbench')}</div>
+        <h3 style="margin-top:14px">Drop targets</h3><div style="display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px">
+          <div><div class="mini-col tg-col is-target" style="height:72px;border-left:0"></div><div class="cap-l">Column: wash + 15-min lines</div></div>
+          <div><div class="mg-cell is-target" style="height:72px;border-radius:8px;border-left:0"><div class="mg-dn"><b>9</b></div></div><div class="cap-l">Month day</div></div>
+          <div><div class="tg-allday" style="--days:1;grid-template-columns:1fr;border:0"><div class="is-target" style="border-radius:6px;height:72px;border-left:0"></div></div><div class="cap-l">All-day lane</div></div>
+          <div><div class="tray-drop is-target" style="margin:0;height:72px;display:grid;place-items:center">Drop to clear date</div><div class="cap-l">Tray: clears the date</div></div></div></div>
+      <div class="spec"><h3>Four dark palettes + light (domain hues stay; chrome follows the palette)</h3><div style="display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:8px">${pal}</div></div>
+    </div></div>`;
+};
+
+/* 13. Sheet: controls, toasts, keyboard, motion */
+S['sheet-controls'] = () => {
+  const menu = `<div class="pop menu" style="position:relative;animation:none;width:236px"><div class="menu-h">View</div>
+    <div class="menu-i on"><span class="ck">${I('check', 'sm')}</span>Week<span class="kbd">W</span></div><div class="menu-i"><span class="ck"></span>Month<span class="kbd">M</span></div><div class="menu-i"><span class="ck"></span>Day<span class="kbd">D</span></div><div class="menu-i"><span class="ck"></span>Agenda<span class="kbd">A</span></div>
+    <div class="menu-sep"></div><div class="menu-i"><span class="ck">${I('check', 'sm')}</span>Show weekends</div><div class="menu-i"><span class="ck"></span>Show declined/archived</div></div>`;
+  const toast = (cls, icon, t, m, acts, prog = '') => `<div class="toast ${cls}" style="animation:none">${I(icon)}<div class="tt">${t}</div><div class="mt">${m}</div><div class="acts">${acts}</div>${prog}</div>`;
+  const K = (...k) => k.map((x) => `<span class="kbd">${x}</span>`).join(' ');
+  const keys = [['Move focus between plans', K('←', '→', '↑', '↓')], ['Pick up, then drop (one save)', `${K('Space')} … ${K('Enter')}`], ['While picked up: 15 min · 1 h · a day', `${K('↑', '↓')} · ${K('Shift')}+${K('↑')} · ${K('←', '→')}`],
+    ['Nudge now (existing; saves each step)', `${K('Alt')} + arrows`], ['Resize the end (existing)', `${K('Alt')}+${K('Shift')}+${K('↑', '↓')}`], ['Schedule the focused or tray item', K('S')],
+    ['New 30-minute block at the focused slot', `${K('Enter')} or ${K('N')}`], ['Today · previous · next', `${K('T')} ${K('[')} ${K(']')}`], ['Views', K('M', 'W', 'D', 'A')], ['Undo · toggle tray · cancel', `${K('Ctrl', 'Z')} ${K('\\')} ${K('Esc')}`]];
+  return `<div class="sheet"><div style="display:flex;align-items:baseline;gap:14px"><h2>Fine Grain · controls, feedback and keys</h2><span style="color:var(--hq-text-muted)">Shared by Social and Work; differences are marked.</span></div>
+    <div style="display:grid;grid-template-columns:260px 1fr 1fr;gap:14px">
+      <div class="spec"><h3>One checked view menu</h3>${menu}<div class="note" style="margin-top:10px">${I('info', 'sm')}<span>Work: Month, Week, Day, Agenda. Social today: Month, Week, Day plus an Agenda toggle; this proposes Agenda in the same menu for both (owner call).</span></div></div>
+      <div class="spec"><h3>Undo, always one place</h3><div style="display:grid;gap:10px">
+        <div class="row"><button class="btn ghost">${I('undo', 'sm')}Undo<span class="kbd">Ctrl Z</span></button><span style="font:var(--hq-type-small);color:var(--hq-text-muted)">Social: the latest inverse only (no core stack). Tooltip names it: “Undo move of ‘Winter oolong first look’”.</span></div>
+        <div class="row"><span class="split"><button class="btn">${I('undo', 'sm')}Undo<span class="kbd">Ctrl Z</span></button><button class="btn">${I('chevD', 'sm')}</button></span><span style="font:var(--hq-type-small);color:var(--hq-text-muted)">Work: split button opens the store’s undo history (40 kept).</span></div>
+        <div class="row"><button class="btn ghost dis" title="Check the unconfirmed move first">${I('undo', 'sm')}Undo</button><span style="font:var(--hq-type-small);color:var(--hq-text-muted)">Disabled with a reason while the change it would invert is unconfirmed or saving.</span></div></div>
+        <h3 style="margin-top:14px">Save state (left of Undo)</h3><div class="row" style="flex-wrap:wrap;gap:12px"><span class="save"><span class="dot"></span>Saved · 10:41</span><span class="save"><span class="dot" style="background:var(--hq-info)"></span>Saving…</span><span class="save warn"><span class="dot"></span>1 unconfirmed</span><span class="save warn"><span class="dot"></span>Offline · 2 queued</span><span class="save warn"><span class="dot" style="background:var(--hq-danger)"></span>Conflict · 1</span></div></div>
+      <div class="spec"><h3>Notices</h3><div style="display:grid;gap:8px">
+        ${toast('ok', 'checkc', 'Moved “Winter oolong first look” to Wed 2 Dec, 2:15 – 3:00 p.m.', 'Planning change only · nothing posted', `<button class="btn sm">Undo<span class="kbd">Ctrl Z</span></button>`, '<span class="prog" style="--p:40%"></span>')}
+        ${toast('unk', 'warn', 'Couldn’t confirm the move', 'Nothing was resent · Check reads the saved state once', `<button class="btn sm primary">Check</button>`)}
+        ${toast('err', 'x', 'Not moved: that time is skipped by a daylight-saving change', 'Pick another time; nothing was saved', `<button class="btn ghost sm">${I('x', 'sm')}</button>`)}
+        ${toast('unk', 'info', 'Not moved: it changed elsewhere', 'Review the saved version before trying again', `<button class="btn sm">Review</button>`)}
+        <div style="font:var(--hq-type-meta);color:var(--hq-text-subtle)">Success dismisses after 8 s (paused on hover, focus or a hidden window); the hairline shows time left. Refusals, unknowns and conflicts stay until handled.</div></div></div>
+    </div>
+    <div style="display:grid;grid-template-columns:1.1fr 1fr 1fr;gap:14px">
+      <div class="spec"><h3>Keyboard scheduling</h3><table class="mt" style="margin-top:0">${keys.map(([a, b]) => `<tr><td style="padding:5px 6px">${a}</td><td style="text-align:right;padding:5px 6px;white-space:nowrap">${b}</td></tr>`).join('')}</table></div>
+      <div class="spec"><h3>Board: density and collapse</h3><div class="kb compact" style="gap:8px">
+        <section class="kcol" style="flex-basis:212px;--st:var(--work-st-next)"><div class="kcol-h"><span class="st"></span>Next<span class="count">4</span></div>${BOARD.next.slice(0, 2).join('')}<div class="kgap" style="height:40px"></div>${BOARD.next.slice(2, 3).join('')}</section>
+        ${collapsed('on_hold', 'On hold', 1)}${collapsed('done', 'Done', 12, 'is-target')}</div>
+        <div style="font:var(--hq-type-meta);color:var(--hq-text-subtle);margin-top:8px">Compact hides the footer row and tightens padding. A collapsed column is still a drop target (adds to its top) and keeps its count.</div></div>
+      <div class="spec"><h3>Series scope (only with the capability)</h3>
+        <div class="radio on"><i></i><b>Only this one</b><small>Default every time; never remembered</small></div><div class="radio"><i></i><b>This and following</b><small>Splits the series at this date</small></div><div class="radio"><i></i><b>All in series</b><small>Moved repeats keep their own time</small></div>
+        <div class="note" style="margin-top:8px">${I('info', 'sm')}<span>Unsupported service: Repeat row disabled with its reason; no repeat marks; no scope step. Nothing is simulated on this device.</span></div></div>
+    </div></div>`;
+};
+
+/* ================= Gallery ================= */
+const SHOTS = [
+  ['social-week', 'Social · Week · drag to move', 'A draft lifts from Tuesday, its origin stays as a dashed outline, the target day washes and shows 15-minute lines, and an inverted label rides the block with the new day and time. The gutter pins the start and end. The footer turns into the instruction line for the gesture.'],
+  ['social-month', 'Social · Month · chips, overflow, focus, unknown', 'Timed drafts read as dot + time, date-only drafts as a filled bar. “+3 more” opens a day peek you can drag from. A keyboard-focused day is outlined. An unconfirmed move stays dashed amber and explains itself.'],
+  ['work-week-create', 'Work · Week · drag to create, resize', 'Dragging on empty time draws a dashed block that snaps to 15 minutes (a click makes 30). Releasing opens a quick-create card that only makes an Inbox card with a planning date. Hovering a block reveals top and bottom resize handles.'],
+  ['tray-assign', 'Work · Agenda · tray and Schedule', 'Agenda folds empty days. The Unscheduled tray keeps its groups. Schedule takes typed input (“fri 9:15am 45m”), shows the parsed result, a mini month, a start list that marks busy times, length chips, overlap heads-up and free-slot suggestions.'],
+  ['recurrence', 'Work · Week · repeats (proposed)', 'Repeats carry a two-arrow repeat mark; hovering one outlines the series; a moved repeat shows a dot. Dropping a repeat asks Only this one / This and following / All, with the effect spelled out. The side panel shows the degraded Social state when the service lacks the capability.'],
+  ['conflicts', 'Social · Day · overlaps, refusal, stale version', 'Overlaps share the width with a 1px gap; a same-channel overlap gets an amber mark and gutter rail. A drag past midnight turns red and dashed before release. A stale-version conflict keeps both positions visible and asks Keep saved / Apply my move.'],
+  ['undo', 'Work · Week · Undo and an uncertain save', 'The newest move flashes where it landed; the toast offers Undo with a time-left hairline; the toolbar Undo stays after the toast goes and opens the history. An unconfirmed save locks its block and disables its Undo until Check.'],
+  ['planner', 'Work · Plan day', 'Plan a day by dragging from “To plan” (overdue, next, this week) onto the day. New blocks are 30 minutes. The right rail sums planned time, lists free time with Fill, deadlines and today’s Done with Undo.'],
+  ['kanban', 'Work · Status board · drag physics', 'The lifted card tilts slightly and casts the drag shadow; the origin keeps a dashed placeholder; cards in Next part to open a landing gap with an insertion line; the header previews the new count. On hold and Done are collapsed strips that still accept drops.'],
+  ['timeline', 'Work · Timeline', 'Horizon lanes across eight quarters with separate quarter and Today bands. Coarse dates draw as soft-ended periods, exact ones as shaped marks (◆ deadline, ◎ target, ● event, ▸ start). Dragging a row to another lane lights the lane and shows the insertion line.'],
+  ['detail', 'Work · Detail panel · date editor', 'The detail panel edits a timed date in place: day, start and end in 15-minute steps, length chips, All day, zone, Repeat (disabled with its reason) and Show in Calendar. Compact board density beside it.'],
+  ['sheet-events', 'Sheet · event and chip states', 'Every block state, density by duration, chip grammar, tray item and drop targets, and the same block under the four dark palettes.'],
+  ['sheet-controls', 'Sheet · controls, notices, keys', 'View menu, Undo variants and save states, notices, the keyboard scheduling map, board density/collapse and the series scope control.'],
+];
+const MOTION = [
+  ['Drag lift (block, chip, card)', 'transform, box-shadow', '160ms (base)', 'spring', 'scale 1.02; card also tilts −1.25°', 'Shadow only; no scale or tilt'],
+  ['Drag follow', 'transform', '0ms (1:1 with pointer)', '—', 'pointer delta', 'Same'],
+  ['Snap to 15 min', 'top', '70ms', 'cubic-bezier(.3,0,0,1)', '12px per step (48px/h)', 'Instant'],
+  ['Live time label update', 'text only', '0ms', '—', '—', 'Same'],
+  ['Drop settle', 'transform, box-shadow + hq-flash wash', '280ms + 1200ms wash', 'spring', 'scale 1.02 → 1', 'Wash only (colour, not movement)'],
+  ['Cancel (Esc) / refused drop return', 'transform', '160ms', 'standard', 'back to origin', 'Instant + danger outline 600ms'],
+  ['Refused drop shake', 'translateX', '240ms', 'linear keyframes', '−5 / +4 / −2px', 'None; outline flash'],
+  ['Tray item → time block morph', 'width, height, radius', '160ms', 'spring', 'chip → 30-min block', 'Instant shape change'],
+  ['Create rubber band', 'height', '70ms per snap', 'snap', '12px steps', 'Instant'],
+  ['Resize edge', 'height / top', '70ms per snap', 'snap', '12px steps; stops at limits', 'Instant'],
+  ['Resize handle reveal', 'opacity', '90ms (fast)', 'standard', '—', 'Instant'],
+  ['Board gap open/close', 'height (neighbours glide via list motion)', '160ms', 'standard', 'card height', 'Instant'],
+  ['Column collapse/expand', 'width, label opacity', '240ms', 'standard', '248px ↔ 44px', 'Instant'],
+  ['View switch (Month → Week → Day)', 'scale + opacity from the chosen day', '240ms in / 90ms out', 'standard / exit', 'zoom from cell origin, 0.94 → 1', 'Cross-fade 0ms (instant swap)'],
+  ['Date navigation (prev/next)', 'translateX + opacity', '240ms in / 90ms out', 'enter / exit', '16px in travel direction', 'Instant'],
+  ['Popover / quick create', 'scale + opacity', '240ms', 'spring', '0.96 → 1 from anchor', 'Instant'],
+  ['Toast enter / exit', 'translateY + opacity', '240ms / 160ms', 'enter / exit', '8px', 'Fade only (0ms under tokens)'],
+  ['Toast time-left hairline', 'width', '8000ms, pauses', 'linear', '100% → 0', 'Static bar, still pauses'],
+  ['Undo revert', 'top/left glide + hq-flash', '240ms', 'standard', 'back to previous slot', 'Wash only'],
+  ['Series hover highlight', 'box-shadow', '90ms', 'standard', '—', 'Same (no movement)'],
+  ['Detail panel open', 'translateX + opacity', '240ms', 'enter', '16px from end', 'Instant'],
+];
+function gallery() {
+  const t2 = THEME === 'light' ? 'dark' : 'light';
+  const frames = SHOTS.map(([id, name, desc]) => `<section class="g-shot" id="${id}"><h2>${name}</h2><p>${desc}</p><div class="g-pair">
+      <div class="g-frame"><span>Light</span><iframe loading="lazy" src="index.html?screen=${id}&theme=light" title="${name}, light"></iframe></div>
+      <div class="g-frame"><span>Dark · Warm Graphite</span><iframe loading="lazy" src="index.html?screen=${id}&theme=dark" title="${name}, dark"></iframe></div></div></section>`).join('');
+  return `<div class="g-wrap"><div class="g-bar"><b>Fine Grain</b><span style="color:var(--hq-text-muted)">D4 scheduling · opus-r1 · refined evolution</span><span style="margin-left:auto" class="row">
+      <a class="btn" href="?theme=${t2}">${I(t2 === 'dark' ? 'moon' : 'sun', 'sm')}Gallery in ${t2}</a><a class="btn" href="?theme=${THEME}&reduce=1">Reduced motion</a><a class="btn ghost" href="rationale.md">rationale.md</a></span></div>
+    <h1>Fine Grain</h1>
+    <p class="lede">One calendar grammar for Social and Work, tuned to a 15-minute grain. HQ keeps its look: cool surfaces, a restrained accent, filled selection and compact type. The time grid becomes a precise instrument. Every plan uses one block anatomy, coloured by channel (Social) or date kind (Work). Every gesture shows exactly what will be saved before you let go: a lifted block, a dashed origin, 15-minute lines on the target day, and an inverted live time label. Every drop is one versioned save with a receipt: a toast, a toolbar Undo that outlasts the toast, and an honest “nothing posted / nothing starts” line. Conflicts, refusals and uncertain saves keep both truths visible instead of guessing. Repeats, natural-language scheduling, free-slot hints, top-edge resize and the Plan day view are the expected behaviours it adds. Repeats need new advertised service capabilities and degrade cleanly without them.</p>
+    ${frames}
+    <section class="g-shot"><h2>Motion lab</h2><p>Looping demonstrations. They stop under prefers-reduced-motion or the shell’s reduce setting.</p>
+      <div class="lab">
+        <div class="spec"><h4>Lift → follow → snap → settle</h4><div class="mini-col" style="height:150px"><div class="lab-ev" style="--hue:${SX('Instagram')}">Draft</div></div></div>
+        <div class="spec"><h4>Board lift with tilt, gap opens</h4><div style="position:relative;height:150px"><div class="lab-gap"></div><div class="lab-card"></div></div></div>
+        <div class="spec"><h4>Toast with time-left hairline</h4><div style="position:relative;height:150px"><div class="lab-toast">Moved to Wed 2 Dec · Undo</div></div></div>
+        <div class="spec"><h4>Tray chip → 30-minute block</h4><div style="position:relative;height:150px" class="mini-col"><div class="lab-morph" style="--hue:${SX('X')}"></div></div></div>
+        <div class="spec"><h4>Date navigation (slide in travel)</h4><div class="lab-nav" style="font:var(--hq-type-title);padding-top:40px;text-align:center">30 Nov – 6 Dec</div></div>
+        <div class="spec"><h4>Month → Week zoom from the day</h4><div class="lab-zoom" style="display:grid;grid-template-columns:repeat(7,1fr);gap:2px;padding-top:14px">${Array.from({ length: 28 }, (_, i) => `<span style="height:24px;border-radius:4px;background:${i === 9 ? 'var(--hq-accent-soft)' : 'var(--hq-surface-sunken)'}"></span>`).join('')}</div></div>
+        <div class="spec"><h4>Refused drop</h4><div style="padding-top:44px"><div class="chip lab-shake" style="--hue:var(--hq-danger);width:160px;background:var(--hq-danger-soft);outline:1.5px dashed var(--hq-danger)">Can’t end after midnight</div></div></div>
+        <div class="spec"><h4>Column collapse</h4><div style="position:relative;height:150px"><div class="lab-col"></div></div></div>
+      </div>
+      <table class="mt"><tr><th>Trigger</th><th>Property</th><th>Duration</th><th>Easing</th><th>Distance</th><th>Reduced motion</th></tr>${MOTION.map((r) => `<tr>${r.map((c) => `<td>${c}</td>`).join('')}</tr>`).join('')}</table></section>
+  </div>`;
+}
+
+/* ---------- Mount ---------- */
+const root = document.getElementById('root');
+if (SCREEN && S[SCREEN]) {
+  root.innerHTML = S[SCREEN]();
+  document.body.style.overflow = 'hidden';
+  document.body.style.width = '1440px';
+  /* Review aid: &zoom=2&at=x,y magnifies a region for close inspection. */
+  if (P.get('zoom')) { const [x, y] = (P.get('at') || '0,0').split(',').map(Number); root.style.transformOrigin = '0 0'; root.style.transform = `scale(${P.get('zoom')}) translate(${-x}px, ${-y}px)`; }
+} else {
+  root.innerHTML = gallery();
+  const fit = () => document.querySelectorAll('.g-frame').forEach((f) => { const ifr = f.querySelector('iframe'); if (ifr) ifr.style.transform = `scale(${f.clientWidth / 1440})`; });
+  addEventListener('resize', fit); fit();
+}
+function placeAnchored() {
+  document.querySelectorAll('[data-anchor]').forEach((p) => {
+    const a = document.querySelector(p.dataset.anchor); const host = p.offsetParent; if (!a || !host) return;
+    const ar = a.getBoundingClientRect(); const hr = host.getBoundingClientRect(); const gap = Number(p.dataset.gap || 10); const dx = Number(p.dataset.dx || 0); const dy = Number(p.dataset.dy || 0);
+    let x = 0; let y = 0;
+    switch (p.dataset.place) {
+      case 'left': x = ar.left - hr.left - p.offsetWidth - gap; y = ar.top - hr.top + dy; break;
+      case 'below': x = ar.left - hr.left + dx; y = ar.bottom - hr.top + gap; break;
+      case 'below-end': x = ar.right - hr.left - p.offsetWidth + dx; y = ar.bottom - hr.top + gap; break;
+      default: x = ar.right - hr.left + gap; y = ar.top - hr.top + dy;
+    }
+    x = Math.max(8, Math.min(x, hr.width - p.offsetWidth - 8)); y = Math.max(8, Math.min(y, hr.height - p.offsetHeight - 8));
+    p.style.position = 'absolute'; p.style.left = `${x}px`; p.style.top = `${y}px`;
+  });
+}
+placeAnchored();
+</script>
+</body>
+</html>

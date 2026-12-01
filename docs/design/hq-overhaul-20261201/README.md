@@ -18,16 +18,17 @@ four dark palettes) unless evidence shows it should evolve.
 
 ## Base and stack
 
-All implementation is based on `work/hq-foundation` (the desktop app lives
+Stack shape: A → B1 → B2 → C, and B1 → D. Builders start in parallel from A and merge their parent branch as it lands (ordinary merges, no rebase). All implementation is based on `work/hq-foundation` (the desktop app lives
 there, not on `main`). Starting tip: `87acfb0`.
 
 | Layer | Scope | Branch | PR |
 | --- | --- | --- | --- |
 | A | UI surface map complete (135 surfaces, `registry.json`) + drift check in root Vitest | `design/hq-overhaul-a-ui-map-20261201` | [#260](https://github.com/Jones-Systems/HQ/pull/260) |
-| B | Tokens, motion, core components, shell chrome | pending | pending |
-| C | Design board, flows, compare, components, reference graph | pending | pending |
-| D | Social and Work scheduling and planning flows | pending | pending |
-| Docs | This index, variation galleries, critiques, decisions | coordinator branch | pending |
+| B1 | Kit: component coverage, motion, command registry port (`packages/hq-ui`, not `calendar/`) | `design/hq-overhaul-b1-kit-20261201` (VPS builder OV-K1) | pending |
+| B2 | Shell: one palette, truthful status, docked getting started, Settings, rail (`apps/desktop/src`) | `design/hq-overhaul-b2-shell-20261201` (Mini builder OV-K2) | pending |
+| C | Design: sample workspace, board, flows, compare/components sub-views, review loop (`modules/design`) | `design/hq-overhaul-c-design-20261201` (Mini builder OV-K3) | pending |
+| D | Social + Work scheduling, conflicts, readability, stability (`modules/social`, `modules/work`, `packages/hq-ui/src/calendar`) | `design/hq-overhaul-d-schedule-20261201` (VPS builder OV-K4) | pending |
+| Docs | This index, synthesis, research, baseline, variations, critiques, decisions | `design/hq-ui-overhaul-coord-20261201` | pending |
 
 ## Lanes
 

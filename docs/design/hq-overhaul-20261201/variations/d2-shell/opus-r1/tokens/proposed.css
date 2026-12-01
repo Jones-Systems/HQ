@@ -1,0 +1,37 @@
+/* Quiet Frame (D2 shell, opus-r1): proposed tokens. Loaded after tokens/hq-tokens.css, tokens/palettes.css and
+   tokens/motion.css, so this file is the whole difference from today's token set. Each token is listed with its
+   reason in rationale.md. */
+:root {
+  --hq-size-rail-width-expanded: 208px;
+  --hq-size-pagehead-height: 44px;
+  --hq-size-nav-row: 30px;
+  --hq-size-nav-row-child: 28px;
+  --hq-size-sidebar-min: 184px;
+  --hq-size-sidebar-max: 360px;
+  --hq-size-sidebar-snap: 152px;           /* dragging narrower than this collapses on release */
+  --hq-size-palette-width: 680px;
+  --hq-size-titlebar-caption-win: 138px;   /* Windows caption buttons (titleBarOverlay) */
+  --hq-size-search-width: clamp(220px, 26vw, 360px);
+  --hq-type-group: 500 11.5px/16px var(--hq-font-family-sans);
+  --hq-type-kbd: 500 10.5px/1 var(--hq-font-family-sans);
+  --hq-delay-intent: 300ms;                /* splitter highlight, collapsed-sidebar edge peek */
+  --hq-delay-tooltip: 500ms;
+  --hq-delay-chord-reveal: 450ms;          /* hold Mod to reveal shortcut badges */
+  --hq-scrim-soft: light-dark(rgba(24, 35, 54, 0.16), rgba(0, 0, 0, 0.42));
+  --hq-kbd-bg: var(--hq-surface-raised);
+  --hq-kbd-edge: var(--hq-border-strong);
+  --hq-kbd-fg: var(--hq-text-muted);
+  --hq-nav-row-bg-hover: var(--hq-surface-hover);
+  --hq-pill-bg: var(--hq-surface-selected);
+}
+:root, [data-theme="light"] {
+  --hq-shadow-palette: 0 24px 64px rgba(24, 35, 54, 0.20), 0 4px 12px rgba(24, 35, 54, 0.08), 0 0 0 1px rgba(24, 35, 54, 0.08);
+  --hq-shadow-peek: 12px 0 32px rgba(24, 35, 54, 0.14), 1px 0 0 rgba(24, 35, 54, 0.06);
+  --hq-shadow-thumb: 0 1px 2px rgba(24, 35, 54, 0.10), 0 0 0 1px rgba(24, 35, 54, 0.08);
+}
+[data-theme="dark"] {
+  --hq-shadow-palette: 0 28px 72px rgba(0, 0, 0, 0.60), 0 0 0 1px rgba(255, 255, 255, 0.07);
+  --hq-shadow-peek: 14px 0 36px rgba(0, 0, 0, 0.50), 1px 0 0 rgba(255, 255, 255, 0.05);
+  --hq-shadow-thumb: 0 1px 2px rgba(0, 0, 0, 0.35), 0 0 0 1px rgba(255, 255, 255, 0.06);
+}
+
