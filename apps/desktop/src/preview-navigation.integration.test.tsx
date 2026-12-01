@@ -55,7 +55,7 @@ function fixture(bookmark: PreviewBookmarkStore = { read: () => null, write() {}
     const [context, setContext] = useState({ id: 'original-project', name: 'Original project' });
     selected.mockImplementation((project: { id: string; label: string }) => setContext({ id: project.id, name: project.label }));
     return <DesignWorkspaceContext.Provider value={workspace}><Suspense fallback={<p>Loading fixture</p>}>
-      {cardsVisible ? <ProjectsView context={context} navigate={() => {}} appearance="light" sectionId="projects" state={{ read: () => undefined, write: () => true }} proposeProjectSwitch={() => {}} surface={surfaceProps} onCommand={() => () => {}} /> : <InteractivePanel context={context} navigate={() => {}} />}
+      {cardsVisible ? <ProjectsView context={context} navigate={() => {}} appearance="light" sectionId="projects" state={{ read: () => undefined, write: () => true }} sub={null} subExplicit={false} navigateSub={() => {}} proposeProjectSwitch={() => {}} surface={surfaceProps} onCommand={() => () => {}} /> : <InteractivePanel context={context} navigate={() => {}} />}
     </Suspense></DesignWorkspaceContext.Provider>;
   }
   return { workspace, item, calls, selected, View, deactivate, scroll };
