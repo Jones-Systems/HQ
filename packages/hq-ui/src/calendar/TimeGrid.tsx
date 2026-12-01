@@ -321,11 +321,9 @@ function TimeEvent({ x, day, carrying, canResizeStart, onPointerDown, onKeyDown,
   onPointerDown(event: PointerEvent, edge: 'move' | 'end' | 'start'): void; onKeyDown(event: KeyboardEvent, handle?: 'start' | 'end'): void; onClick(): void;
 }) {
   const ref = useRef<HTMLDivElement>(null);
-  const ghost = useRef<HTMLDivElement>(null);
   const vars = { '--hq-calendar-event-top': `${x.start * CALENDAR_HOUR_HEIGHT / 60}px`, '--hq-calendar-event-height': `${Math.max(12, (x.end - x.start) * CALENDAR_HOUR_HEIGHT / 60)}px`,
     '--hq-calendar-event-left': `${x.column / x.columns * 100}%`, '--hq-calendar-event-width': `${100 / x.columns}%` };
   useCssVars(ref, vars);
-  useCssVars(ghost, vars);
   const duration = x.end - x.start;
   const density = duration <= 15 ? 'tiny' : duration < 45 ? 'compact' : 'full';
   // Compact title and metadata need two 12px lines plus 4px of padding and borders.
@@ -334,7 +332,7 @@ function TimeEvent({ x, day, carrying, canResizeStart, onPointerDown, onKeyDown,
   const label = [`${x.event.title}, ${range}, ${dayLabel(day, 'long')}`, x.event.subtitle, x.event.estimated ? '30 minute display estimate' : '', x.conflict ? 'overlaps another event' : ''].filter(Boolean).join(', ');
   const tooltip = `${x.event.title}, ${x.event.day} ${calendarClock(x.event.start)}–${x.event.endDay} ${calendarClock(x.event.end)}${x.event.subtitle ? `, ${x.event.subtitle}` : ''}`;
   return <>
-    {carrying && <div ref={ghost} className="hq-calendar-time-ghost" aria-hidden="true" />}
+    {carrying && <Ghost vars={vars} />}
     <div ref={ref} className={`hq-calendar-time-event hq-calendar-time-event--${density}`} data-event-id={x.event.id} data-conflict={x.conflict ? '' : undefined} data-columns={x.columns > 1 ? x.columns : undefined}>
       <button className="hq-calendar-time-event-body" type="button" disabled={x.event.disabled}
         aria-label={label} title={tooltip}
@@ -347,6 +345,13 @@ function TimeEvent({ x, day, carrying, canResizeStart, onPointerDown, onKeyDown,
         onPointerDown={(event) => onPointerDown(event, 'end')} onKeyDown={(event) => onKeyDown(event, 'end')} onClick={(event) => event.stopPropagation()} />}
     </div>
   </>;
+}
+
+/** The quiet placeholder an event leaves at its origin while it is carried, so nothing reflows under the pointer. */
+function Ghost({ vars }: { vars: Readonly<Record<string, string>> }) {
+  const ref = useRef<HTMLDivElement>(null);
+  useCssVars(ref, vars);
+  return <div ref={ref} className="hq-calendar-time-ghost" aria-hidden="true" />;
 }
 
 function TimeMarker({ start, end, className, label, conflict }: { start: number; end: number; className: string; label: string; conflict?: boolean }) {

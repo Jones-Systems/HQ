@@ -70,8 +70,9 @@ export function calendarOverlaps(events: readonly CalendarGridEvent[], day: stri
 export function calendarInitialMinute(events: readonly CalendarGridEvent[], days: readonly string[], now: Date, zone: string): number {
   const first = Math.min(...days.flatMap((day) => layoutCalendarEvents(events, day).map((x) => x.start)), Infinity);
   const today = calendarZonedParts(now, zone);
-  const anchor = days.includes(today.day) ? today.minute - 150 : 420;
-  return Math.max(0, Math.min(anchor, first - 30, 1440 - 360));
+  const anchor = days.includes(today.day) ? Math.max(420, today.minute - 150) : 420;
+  // Whole hours only, so the first hour label is never cut by the top edge.
+  return Math.floor(Math.max(0, Math.min(anchor, first - 30, 1440 - 360)) / 60) * 60;
 }
 
 export function calendarZonedParts(instant: number | Date, zone: string): { day: string; minute: number } {

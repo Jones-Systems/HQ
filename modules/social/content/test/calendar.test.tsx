@@ -777,6 +777,7 @@ describe('calendar stylesheet', () => {
     expect(css).not.toMatch(/\.cal-views/u);
   });
   it('keeps the note-and-next-planned row at a fixed minimum height so the grid does not jump when the hint disappears', () => {
-    expect(css).toMatch(/\.cal-status \{[^}]*min-height: calc\(var\(--hq-size-control-sm\)/u);
+    expect(css).toMatch(/\.cal-status \{[^}]*min-height: calc\(var\(--hq-size-control-md\)/u);
+    expect(css).toMatch(/\.cal-undo-slot \{[^}]*min-inline-size/u);
   });
 });

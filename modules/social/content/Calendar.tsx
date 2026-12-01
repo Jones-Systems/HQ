@@ -387,8 +387,8 @@ export function Calendar({ session, port, snapshot, month, brand, onBrandChange,
       <h2 ref={title} tabIndex={-1} id={`${id}-heading`}>{monthly ? monthLabel(month) : view === 'day' ? dateLabel(anchor) : `${dateLabel(days[0]!)} – ${dateLabel(days[6]!)}`}</h2>
       <div className="cal-bar-end">
         {moving && <StatusIndicator tone="info" busy label="Saving" live={false} />}
-        {undoOffer && <Button size="sm" variant="ghost" disabled={disabled(undoOffer.draft)} onClick={undoLastChange} aria-label="Undo last calendar change"
-          title="Undo the last calendar change"><SocialIcon name="undo" />Undo</Button>}
+        <span className="cal-undo-slot">{undoOffer && <Button size="sm" variant="ghost" disabled={disabled(undoOffer.draft)} onClick={undoLastChange} aria-label="Undo last calendar change"
+          title="Undo the last calendar change"><SocialIcon name="undo" />Undo</Button>}</span>
         <label className="cal-brand"><span>Brand</span><select value={brand} onChange={(event) => onBrandChange(event.target.value)}>
           <option value="all">All brands</option>{snapshot.brands.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
         </select></label>

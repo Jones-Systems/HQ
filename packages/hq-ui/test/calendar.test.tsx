@@ -286,8 +286,8 @@ describe('scheduling gestures: create, carry, edges, conflicts and cancel', () =
   it('opens at the supplied minute, and calendarInitialMinute shows the now-line or the first event', async () => {
     const { calendarInitialMinute } = await import('../src/calendar/geometry');
     expect(calendarInitialMinute([], [next], now, 'UTC')).toBe(420);
-    expect(calendarInitialMinute([], [day], now, 'UTC')).toBe(570);
-    expect(calendarInitialMinute([{ ...meeting, start: 360, end: 400 }], [next, day], now, 'UTC')).toBe(330);
+    expect(calendarInitialMinute([], [day], now, 'UTC')).toBe(540);
+    expect(calendarInitialMinute([{ ...meeting, start: 360, end: 400 }], [next, day], now, 'UTC')).toBe(300);
     render(<TimeGrid days={[day]} events={[]} zone="UTC" now={now} onChange={vi.fn()} onAnnounce={vi.fn()} initialMinute={600} />);
     expect(screen.getByRole('region', { name: 'Calendar hours' }).scrollTop).toBe(480);
   });

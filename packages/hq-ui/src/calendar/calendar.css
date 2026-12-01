@@ -37,7 +37,7 @@
 .hq-calendar-time-event[data-dragging] { z-index: 7; will-change: transform; pointer-events: none; }
 .hq-calendar-time-event[data-dragging] .hq-calendar-time-event-body { cursor: grabbing; box-shadow: var(--hq-shadow-drag); background: var(--hq-accent-soft); }
 .hq-calendar-time-ghost { position: absolute; z-index: 0; top: var(--hq-calendar-event-top); height: var(--hq-calendar-event-height); left: var(--hq-calendar-event-left); width: var(--hq-calendar-event-width); box-sizing: border-box; border: 1px dashed var(--hq-border-strong); border-radius: 5px; opacity: .7; pointer-events: none; }
-.hq-calendar-time-preview { display: flex; align-items: flex-start; padding: 2px 4px; box-sizing: border-box; font-weight: var(--hq-font-weight-semibold); font-variant-numeric: tabular-nums; }
+.hq-calendar-time-preview { display: block; padding: 2px 4px; box-sizing: border-box; overflow: hidden; white-space: nowrap; font-size: 11px; line-height: 14px; font-weight: var(--hq-font-weight-semibold); font-variant-numeric: tabular-nums; }
 .hq-calendar-time-preview--move, .hq-calendar-time-preview--start, .hq-calendar-time-preview--end { background: transparent; border-style: dashed; }
 .hq-calendar-time-preview--create { border-style: dashed; background: var(--hq-accent-soft); }
 .hq-calendar-time-preview[data-conflict] { border-color: var(--hq-warning); color: var(--hq-warning); background: var(--hq-warning-soft); }

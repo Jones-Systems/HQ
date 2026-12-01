@@ -26,7 +26,8 @@
   min-height: var(--hq-size-control-sm); max-width: 12rem; padding: 0 var(--hq-space-sm); color-scheme: inherit;
   font: var(--hq-type-label); color: var(--hq-text); background: var(--hq-input-bg); border: 1px solid var(--hq-input-edge); border-radius: var(--hq-radius-sm);
 }
-.cal-status { display: flex; flex-wrap: wrap; align-items: center; gap: var(--hq-space-xs) var(--hq-space-md); min-height: calc(var(--hq-size-control-sm) + 2 * var(--hq-space-xs)); }
+.cal-status { display: flex; flex-wrap: wrap; align-items: center; gap: var(--hq-space-xs) var(--hq-space-md); min-height: calc(var(--hq-size-control-md) + var(--hq-space-sm)); }
+.cal-undo-slot { display: inline-flex; align-items: center; justify-content: flex-end; min-inline-size: 5.25rem; }
 .cal-note { margin: 0; max-width: 80ch; flex: 1 1 24ch; font: var(--hq-type-small); color: var(--hq-text-muted); }
 .cal-next {
   display: flex; flex-wrap: wrap; align-items: center; gap: var(--hq-space-sm); margin: 0; padding: var(--hq-space-2xs) var(--hq-space-sm);
