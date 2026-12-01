@@ -13,7 +13,7 @@
     ]
   },
   "color": {
-    "canvas":          { "light": "#F3F5F9", "dark": "#11151D", "use": "Window backdrop: titlebar and rail bezel" },
+    "canvas":          { "light": "#ECEFF4", "dark": "#11151D", "use": "Window backdrop: titlebar and rail bezel. Light is a step darker than the surface so panels read as raised" },
     "nav":             { "light": "#F6F8FB", "dark": "#161B24", "use": "Secondary navigation column" },
     "surface":         { "light": "#FAFBFD", "dark": "#1B212C", "use": "Base working surface (foundation: base surface)" },
     "surface-raised":  { "light": "#FFFFFF", "dark": "#222A37", "use": "Panels, cards, menus (foundation: raised surface)" },
@@ -28,7 +28,7 @@
     "border":          { "light": "#DFE4ED", "dark": "#343E4E", "use": "Hairline dividers (foundation: border)" },
     "border-subtle":  { "light": "#E9EDF3", "dark": "#2C3544", "use": "Dividers inside cards, menus and panels. Decorative, never a control boundary" },
     "border-strong":   { "light": "#C9D1DE", "dark": "#465268", "use": "Panel and card outlines" },
-    "border-control":  { "light": "#8290A5", "dark": "#7D8AA1", "use": "Input and control boundaries (3:1 non-text)" },
+    "border-control":  { "light": "#7A889E", "dark": "#7D8AA1", "use": "Input and control boundaries (3:1 non-text)" },
     "border-control-hover": { "light": "#6B7A91", "dark": "#97A3B8", "use": "Control boundary on hover" },
     "control":         { "light": "#EEF1F6", "dark": "#2A3444", "use": "Secondary button and control fill" },
     "control-hover":   { "light": "#E3E8F0", "dark": "#333E50", "use": "Secondary button hover fill; nav and ghost hover" },
@@ -386,7 +386,7 @@
     { "fg": "text-selected",  "on": ["selected-hover"], "min": 4.5 },
     { "fg": "focus",        "on": ["canvas", "nav", "surface", "surface-raised", "surface-overlay"], "min": 3.0 },
     { "fg": "accent-strong","on": ["canvas", "nav", "surface", "surface-selected@nav"], "min": 3.0 },
-    { "fg": "border-control","on": ["surface", "surface-raised", "nav", "field"], "min": 3.0 },
+    { "fg": "border-control","on": ["surface", "surface-raised", "nav", "field", "canvas"], "min": 3.0 },
     { "fg": "text-muted",   "on": ["surface-selected@canvas"], "min": 4.5 },
     { "fg": "text-selected","on": ["surface-selected"], "min": 4.5 },
     { "fg": "text",         "on": ["control", "control-hover", "control-pressed"], "min": 4.5 }

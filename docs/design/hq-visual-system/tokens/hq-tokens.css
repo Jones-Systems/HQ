@@ -8,7 +8,7 @@
 
 :root {
   /* Colour roles: light-dark(light, dark) */
-  --hq-canvas: light-dark(#F3F5F9, #11151D);
+  --hq-canvas: light-dark(#ECEFF4, #11151D);
   --hq-nav: light-dark(#F6F8FB, #161B24);
   --hq-surface: light-dark(#FAFBFD, #1B212C);
   --hq-surface-raised: light-dark(#FFFFFF, #222A37);
@@ -22,7 +22,7 @@
   --hq-border: light-dark(#DFE4ED, #343E4E);
   --hq-border-subtle: light-dark(#E9EDF3, #2C3544);
   --hq-border-strong: light-dark(#C9D1DE, #465268);
-  --hq-border-control: light-dark(#8290A5, #7D8AA1);
+  --hq-border-control: light-dark(#7A889E, #7D8AA1);
   --hq-border-control-hover: light-dark(#6B7A91, #97A3B8);
   --hq-control: light-dark(#EEF1F6, #2A3444);
   --hq-control-hover: light-dark(#E3E8F0, #333E50);

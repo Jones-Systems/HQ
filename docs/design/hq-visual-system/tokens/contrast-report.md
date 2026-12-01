@@ -6,7 +6,7 @@ focus rings, indicators and control boundaries 3:1. `text-disabled` is intention
 
 | Foreground | Background | Mode | Ratio | Minimum | Result |
 | --- | --- | --- | ---: | ---: | --- |
-| `text` | `canvas` | light | 13.24 | 4.5 | pass |
+| `text` | `canvas` | light | 12.53 | 4.5 | pass |
 | `text` | `canvas` | dark | 16.26 | 4.5 | pass |
 | `text` | `nav` | light | 13.58 | 4.5 | pass |
 | `text` | `nav` | dark | 15.36 | 4.5 | pass |
@@ -18,7 +18,7 @@ focus rings, indicators and control boundaries 3:1. `text-disabled` is intention
 | `text` | `surface-overlay` | dark | 11.50 | 4.5 | pass |
 | `text` | `surface-sunken` | light | 12.99 | 4.5 | pass |
 | `text` | `surface-sunken` | dark | 15.52 | 4.5 | pass |
-| `text-muted` | `canvas` | light | 5.82 | 4.5 | pass |
+| `text-muted` | `canvas` | light | 5.52 | 4.5 | pass |
 | `text-muted` | `canvas` | dark | 10.50 | 4.5 | pass |
 | `text-muted` | `nav` | light | 5.98 | 4.5 | pass |
 | `text-muted` | `nav` | dark | 9.92 | 4.5 | pass |
@@ -112,7 +112,7 @@ focus rings, indicators and control boundaries 3:1. `text-disabled` is intention
 | `text-subtle` | `field` | dark | 8.41 | 4.5 | pass |
 | `text-selected` | `selected-hover` | light | 11.22 | 4.5 | pass |
 | `text-selected` | `selected-hover` | dark | 9.34 | 4.5 | pass |
-| `focus` | `canvas` | light | 5.91 | 3.0 | pass |
+| `focus` | `canvas` | light | 5.60 | 3.0 | pass |
 | `focus` | `canvas` | dark | 10.65 | 3.0 | pass |
 | `focus` | `nav` | light | 6.07 | 3.0 | pass |
 | `focus` | `nav` | dark | 10.06 | 3.0 | pass |
@@ -122,7 +122,7 @@ focus rings, indicators and control boundaries 3:1. `text-disabled` is intention
 | `focus` | `surface-raised` | dark | 8.41 | 3.0 | pass |
 | `focus` | `surface-overlay` | light | 6.45 | 3.0 | pass |
 | `focus` | `surface-overlay` | dark | 7.53 | 3.0 | pass |
-| `accent-strong` | `canvas` | light | 5.91 | 3.0 | pass |
+| `accent-strong` | `canvas` | light | 5.60 | 3.0 | pass |
 | `accent-strong` | `canvas` | dark | 10.65 | 3.0 | pass |
 | `accent-strong` | `nav` | light | 6.07 | 3.0 | pass |
 | `accent-strong` | `nav` | dark | 10.06 | 3.0 | pass |
@@ -130,14 +130,16 @@ focus rings, indicators and control boundaries 3:1. `text-disabled` is intention
 | `accent-strong` | `surface` | dark | 9.41 | 3.0 | pass |
 | `accent-strong` | `surface-selected@nav` | light | 4.94 | 3.0 | pass |
 | `accent-strong` | `surface-selected@nav` | dark | 6.65 | 3.0 | pass |
-| `border-control` | `surface` | light | 3.13 | 3.0 | pass |
+| `border-control` | `surface` | light | 3.47 | 3.0 | pass |
 | `border-control` | `surface` | dark | 4.63 | 3.0 | pass |
-| `border-control` | `surface-raised` | light | 3.24 | 3.0 | pass |
+| `border-control` | `surface-raised` | light | 3.59 | 3.0 | pass |
 | `border-control` | `surface-raised` | dark | 4.14 | 3.0 | pass |
-| `border-control` | `nav` | light | 3.05 | 3.0 | pass |
+| `border-control` | `nav` | light | 3.38 | 3.0 | pass |
 | `border-control` | `nav` | dark | 4.95 | 3.0 | pass |
-| `border-control` | `field` | light | 3.24 | 3.0 | pass |
+| `border-control` | `field` | light | 3.59 | 3.0 | pass |
 | `border-control` | `field` | dark | 5.00 | 3.0 | pass |
+| `border-control` | `canvas` | light | 3.12 | 3.0 | pass |
+| `border-control` | `canvas` | dark | 5.24 | 3.0 | pass |
 | `text-muted` | `surface-selected@canvas` | light | 4.87 | 4.5 | pass |
 | `text-muted` | `surface-selected@canvas` | dark | 6.56 | 4.5 | pass |
 | `text-selected` | `surface-selected` | light | 12.23 | 4.5 | pass |
@@ -149,4 +151,4 @@ focus rings, indicators and control boundaries 3:1. `text-disabled` is intention
 | `text` | `control-pressed` | light | 10.57 | 4.5 | pass |
 | `text` | `control-pressed` | dark | 8.11 | 4.5 | pass |
 
-142 pairs checked, 0 below minimum.
+144 pairs checked, 0 below minimum.
