@@ -1,0 +1,7 @@
+[
+  {
+    "author": "Opus 5.5 xhigh",
+    "variant": "opus",
+    "text": "Fine Grain r2: ready for build with a small delta. All nine Daybook items are in, it is drawn on today's shell, and it renders 760x560 and forced colours. Of O1-O17, 13 are fixed and 4 partly fixed. Still open: the block you carry hides the block it overlaps; the Schedule overlap sentence is wrong (spec text); side-by-side titles break mid-word; forced colours leaves refused solid and the carried block see-through; narrow sheets hide save state and Undo; Social loses New draft at 760. Plan · Day goes to round 3."
+  }
+]
