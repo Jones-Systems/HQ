@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react';
+import type { HqHue } from '../tokens';
 import { cx } from './cx';
 
 interface ChipBase {
@@ -6,6 +7,10 @@ interface ChipBase {
   /** Decorative glyph before the label. */
   readonly icon?: ReactNode;
   readonly size?: 'sm' | 'md';
+  /** A category hue: an 8px dot before the label. The dot is decorative; the label stays in the text colour and names the category. */
+  readonly hue?: HqHue;
+  /** With `hue`, fills the chip with that hue's soft tint instead of the chip fill. */
+  readonly tinted?: boolean;
   readonly disabled?: boolean;
   readonly className?: string;
 }
@@ -37,20 +42,21 @@ const REMOVE_ICON = <svg viewBox="0 0 24 24"><path d="m7.5 7.5 9 9M16.5 7.5l-9 9
  * and a separate remove button, which also answers Delete and Backspace while it has focus.
  */
 export function Chip(props: ChipProps) {
-  const { children, icon, size = 'md', disabled, className } = props;
+  const { children, icon, size = 'md', hue, tinted, disabled, className } = props;
   const base = cx('hq-chip', `hq-chip--${size}`, className);
-  const body = <>{icon && <span className="hq-chip-icon" aria-hidden="true">{icon}</span>}<span className="hq-chip-label">{children}</span></>;
+  const body = <>{hue && <span className="hq-chip-dot" aria-hidden="true" />}{icon && <span className="hq-chip-icon" aria-hidden="true">{icon}</span>}<span className="hq-chip-label">{children}</span></>;
+  const hueProps = hue ? { 'data-hue': hue, 'data-hue-tint': tinted || undefined } : {};
 
   if (props.variant === 'filter') {
     return (
-      <button type="button" className={cx(base, 'hq-chip--filter')} aria-pressed={props.selected} disabled={disabled}
+      <button type="button" className={cx(base, 'hq-chip--filter')} aria-pressed={props.selected} disabled={disabled} {...hueProps}
         onClick={() => props.onSelectedChange(!props.selected)}>{body}</button>
     );
   }
   if (props.variant === 'removable') {
     const name = props.removeLabel ?? (typeof children === 'string' ? `Remove ${children}` : 'Remove');
     return (
-      <span className={cx(base, 'hq-chip--removable')} data-disabled={disabled || undefined}>
+      <span className={cx(base, 'hq-chip--removable')} data-disabled={disabled || undefined} {...hueProps}>
         {body}
         <button type="button" className="hq-chip-remove" aria-label={name} disabled={disabled} onClick={props.onRemove}
           onKeyDown={(event) => { if (event.key === 'Delete' || event.key === 'Backspace') { event.preventDefault(); props.onRemove(); } }}>
@@ -59,5 +65,5 @@ export function Chip(props: ChipProps) {
       </span>
     );
   }
-  return <span className={cx(base, 'hq-chip--static')} data-disabled={disabled || undefined}>{body}</span>;
+  return <span className={cx(base, 'hq-chip--static')} data-disabled={disabled || undefined} {...hueProps}>{body}</span>;
 }

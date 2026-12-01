@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { STATUS_TONES } from '../src/components/StatusChip';
-import { HQ_TOKEN_NAMES } from '../src/tokens';
+import { HQ_HUES, HQ_TOKEN_NAMES } from '../src/tokens';
 import { cssKeyframes, cssRules, readCss } from './support/css';
 
 // Custom properties a component sets itself (through CSSOM) and reads in its own stylesheet; they are not design tokens.
@@ -298,5 +298,24 @@ describe('status chip', () => {
 
   it('holds the running arc still under reduced motion', () => {
     expect(readCss('components/hq-ui.css')).toMatch(/@media \(prefers-reduced-motion: reduce\) \{ \.hq-status--running \.hq-status-shape \{ animation: none; \} \}/);
+  });
+});
+
+describe('hue chip', () => {
+  const rules = cssRules(readCss('components/controls.css'));
+  const rulesFor = (prefix: string) => rules.filter(({ selectors }) => selectors.some((selector) => selector.startsWith(prefix)));
+
+  it('colours the dot with the hue and the tinted fill with the hue\'s soft tint, for each of the ten hues', () => {
+    for (const hue of HQ_HUES) {
+      const dot = rulesFor(`.hq-chip[data-hue="${hue}"] .hq-chip-dot`);
+      expect(dot.map((rule) => rule.body).join(';'), hue).toMatch(new RegExp(`background: var\\(--hq-hue-${hue}\\)`));
+      const tint = rulesFor(`.hq-chip[data-hue="${hue}"][data-hue-tint]`);
+      expect(tint.map((rule) => rule.body).join(';'), hue).toMatch(new RegExp(`background: var\\(--hq-hue-${hue}-soft\\)`));
+    }
+  });
+
+  it('sizes the dot from the dot token and never recolours the label', () => {
+    expect(rules.filter(({ selectors }) => selectors.includes('.hq-chip-dot')).map((rule) => rule.body).join(';')).toMatch(/width: var\(--hq-size-dot\); height: var\(--hq-size-dot\)/);
+    expect(rulesFor('.hq-chip[data-hue').map((rule) => rule.body).join(';')).not.toMatch(/(^|[;\s])color:/);
   });
 });
