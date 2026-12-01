@@ -393,6 +393,75 @@ describe('calendar pointer commits', () => {
 });
 
 
+describe('calendar scheduling gestures', () => {
+  const geometry = () => vi.spyOn(Element.prototype, 'getBoundingClientRect').mockReturnValue({
+    x: 0, y: 0, left: 0, top: 0, right: 700, bottom: 1152, width: 700, height: 1152, toJSON: () => ({}),
+  });
+
+  it('resizes from the top edge: one patch moves the start and keeps the end, with Undo and no write on Escape', async () => {
+    const user = userEvent.setup();
+    const { rec } = await setup({ view: 'calendar' });
+    await showCalendarView(user, 'Day');
+    const rect = geometry();
+    try {
+      const handle = screen.getByRole('button', { name: 'Resize start of Renew the library card' });
+      fireEvent.pointerDown(handle, { pointerId: 1, button: 0, clientX: 100, clientY: 504 });
+      fireEvent.pointerMove(window, { pointerId: 1, clientX: 100, clientY: 480 });
+      fireEvent.keyDown(window, { key: 'Escape' });
+      fireEvent.pointerUp(window, { pointerId: 1, clientX: 100, clientY: 480 });
+      expect(rec.writes()).toHaveLength(0);
+      fireEvent.pointerDown(handle, { pointerId: 2, button: 0, clientX: 100, clientY: 504 });
+      fireEvent.pointerMove(window, { pointerId: 2, clientX: 100, clientY: 480 });
+      expect(rec.writes()).toHaveLength(0);
+      fireEvent.pointerUp(window, { pointerId: 2, clientX: 100, clientY: 480 });
+      await waitFor(() => expect(rec.writes()).toHaveLength(1));
+      expect((lastWrite(rec)!.args[2] as { dates: unknown[] }).dates[0]).toMatchObject({ time: '10:00', end_time: '11:00' });
+      await user.click(await screen.findByRole('button', { name: 'Undo' }));
+      await waitFor(() => expect(rec.writes()).toHaveLength(2));
+      expect((lastWrite(rec)!.args[2] as { dates: unknown[] }).dates[0]).toMatchObject({ time: '10:30', end_time: null });
+    } finally { rect.mockRestore(); }
+  });
+
+  it('turns a drag on empty time into a seeded quick capture and writes nothing itself', async () => {
+    const user = userEvent.setup();
+    const capture = vi.fn();
+    const { rec, container } = await setup({ view: 'calendar', capture });
+    await showCalendarView(user, 'Day');
+    const rect = geometry();
+    try {
+      const column = container.querySelector<HTMLElement>('[data-time-day]')!;
+      fireEvent.pointerDown(column, { pointerId: 1, button: 0, clientX: 100, clientY: 600 });
+      fireEvent.pointerMove(window, { pointerId: 1, clientX: 100, clientY: 660 });
+      expect(container.querySelector('.hq-calendar-time-preview--create')).toBeTruthy();
+      fireEvent.pointerUp(window, { pointerId: 1, clientX: 100, clientY: 660 });
+      expect(capture).toHaveBeenCalledExactlyOnceWith({ date: expect.objectContaining({ kind: 'target', precision: 'day', value: '2026-10-21', time: '12:30', end_time: '13:45' }) });
+      fireEvent.doubleClick(column, { clientX: 100, clientY: 600 });
+      expect(capture).toHaveBeenLastCalledWith({ date: expect.objectContaining({ time: '12:30', end_time: '13:00' }) });
+      expect(rec.writes()).toHaveLength(0);
+    } finally { rect.mockRestore(); }
+  });
+
+  it('keeps a toolbar Undo beside the toast, so both calendars offer one after each change', async () => {
+    const user = userEvent.setup();
+    const { rec } = await setup({ view: 'calendar' });
+    expect(screen.queryByRole('button', { name: 'Undo last change' })).toBeNull();
+    await pick(user, chip('Repaint the garden shed'), 'One day later · Alt+→');
+    await waitFor(() => expect(rec.writes()).toHaveLength(1));
+    await user.click(await screen.findByRole('button', { name: 'Undo last change' }));
+    await waitFor(() => expect(rec.writes()).toHaveLength(2));
+    expect(lastWrite(rec)!.args.slice(0, 3)).toEqual(['ex-shed-paint', 2, { dates: [{ ...SHED_DEADLINE, value: '2026-10-24' }] }]);
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'Undo last change' })).toBeNull());
+  });
+
+  it('names the Planner time zone and leaves the hint about the grid in one place', async () => {
+    const user = userEvent.setup();
+    const { container } = await setup({ view: 'calendar' });
+    await showCalendarView(user, 'Week');
+    expect(container.querySelector('.hq-calendar-time-help')?.textContent).toMatch(/^Planner time zone: [A-Za-z_/]+\. Drag to move/);
+  });
+});
+
+
 describe('calendar sidebar', () => {
   it('remembers its resized width, keeps content mounted when collapsed, and still accepts a remove-date drop', async () => {
     const { rec } = await setup({ view: 'calendar' });

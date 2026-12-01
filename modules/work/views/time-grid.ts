@@ -79,3 +79,18 @@ export function gridDatePatch(item: Item, entry: PlanningDate, day: string, minu
   if (local.day !== end.day) return null;
   return timeboxPatch(item, entry.id, local.day, local.minute, zone, entry.kind, end.minute - local.minute);
 }
+
+/**
+ * A top-edge resize: the start moves to `minute` on `day` (display-zone wall time) and the end stays. The block must stay
+ * on the same day in its own zone and keep at least one 15-minute step; anything else is refused like other grid moves.
+ */
+export function gridStartPatch(item: Item, entry: PlanningDate, day: string, minute: number, displayZone: string): ItemPatch | null {
+  if (!entry.time || minute < 0 || minute >= 1440) return null;
+  const target = wallTimeToInstant(day, minuteClock(minute), displayZone);
+  if (target === null) return null;
+  const zone = entry.tz || displayZone;
+  const local = zonedParts(target, zone);
+  if (local.day !== entry.value) return null;
+  const end = entry.end_time ? clockMinutes(entry.end_time) : clockMinutes(entry.time) + DEFAULT_TIMEBOX_MINUTES;
+  return timeboxPatch(item, entry.id, entry.value, local.minute, zone, entry.kind, end - local.minute);
+}

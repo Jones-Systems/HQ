@@ -5,15 +5,16 @@ import {
   matchesFilters, periodBounds, plannerMonthGrid, relativeDays, sortByPosition, viewerLocalTime,
   type DateKind, type Item, type ItemPatch, type PlanningDate,
 } from '../core';
+import { undoLatest } from '../board/actions';
 import { DateKindIcon, PageHeader, SegmentedNav } from '../theme';
 import { settleInto, shake, slideIn } from './calendar-motion';
 import { isPending, isTyping, useCssVars, useEnv, useRemembered } from './env';
 import {
-  addDatePatch, clearTimePatch, timeboxPatch, CHIP_KEY_DAYS, outsideEntries, removeDatePatch, rescheduleDatePatch, scheduleDay, shiftDatePatch,
+  addDatePatch, clearTimePatch, GRID_SNAP_MINUTES, minuteClock, timeboxPatch, CHIP_KEY_DAYS, outsideEntries, removeDatePatch, rescheduleDatePatch, scheduleDay, shiftDatePatch,
   trayGroups, type TrayGroupId,
 } from './moves';
 import { TimeGrid } from './TimeGrid';
-import { calendarDays, gridDatePatch, periodTitle } from './time-grid';
+import { calendarDays, gridDatePatch, gridStartPatch, periodTitle } from './time-grid';
 import { cx, DateChip, MotivationPill, KindMark, SectionHead } from './parts';
 import './calendar.css';
 
@@ -267,6 +268,20 @@ export function CalendarView() {
       dateId: entry.id, day, refusal: 'No change saved. Choose a valid time on the same day; clock-change gaps and midnight crossings are unavailable.',
     });
   };
+  const commitStart = (item: Item, entry: PlanningDate, day: string, minute: number) => {
+    if (isPending(state, item.id)) return;
+    const patch = gridStartPatch(item, entry, day, minute, settings.default_tz);
+    void commit(item, patch, `Moved the start of “${item.title}”.`, {
+      dateId: entry.id, day: entry.value, refusal: 'No change saved. Keep the start earlier than the end, on the same day; clock-change gaps are unavailable.',
+    });
+  };
+  /** Dragging on empty time hands the block to quick capture, seeded with its day and time; nothing is saved until the item is named and captured. */
+  const createBlock = (day: string, start: number, duration: number) => {
+    const length = Math.min(duration, 1439 - start);
+    if (length < GRID_SNAP_MINUTES || !env.capture) { env.announce('No block started. Choose a time that ends before midnight.'); return; }
+    env.capture({ date: { kind: 'target', precision: 'day', value: day, time: minuteClock(start), end_time: minuteClock(start + length), tz: settings.default_tz } });
+    env.announce(`Capture is ready for ${dayText(day)}, ${minuteClock(start)} to ${minuteClock(start + length)}. Name the item and capture it; nothing is saved yet.`);
+  };
   const allDay = (item: Item, entry: PlanningDate, day: string) => {
     if (!isPending(state, item.id)) void commit(item, clearTimePatch(item, entry.id, day), `Moved “${item.title}” to all day.`, { dateId: entry.id, day });
   };
@@ -394,6 +409,10 @@ export function CalendarView() {
         meta="Coarse dates stay periods: they sit in the period band and are never pinned to a day."
         actions={(
           <>
+            {state.undo.length > 0 && (
+              <Button size="sm" variant="ghost" aria-label="Undo last change" title="Undo the last change (Ctrl/⌘+Z)"
+                onClick={() => { void undoLatest(env.store, env.feedback); }}>Undo</Button>
+            )}
             <div className="wk-seg wv-cal-range" role="group" aria-label="Calendar range">
               <button type="button" className="wk-seg-item wv-cal-step" aria-label={`Previous ${unit}`} onClick={() => step(-1)}><ChevronIcon dir="prev" /></button>
               <button type="button" className="wk-seg-item" onClick={() => goTo(today)}>Today</button>
@@ -443,7 +462,7 @@ export function CalendarView() {
               {coarse.length ? coarse.map((x) => chip(x, false, true)) : <span className="wv-muted">Month, quarter and year dates appear here.</span>}
             </div>
           </section>
-          {timed ? <TimeGrid days={days} onOpenDay={mode === 'week' ? (day) => openDay(day, 'day') : undefined} entries={entries} chip={chip} onCommit={commitTime} onAllDay={allDay} onRemove={remove} onDrop={onGridDrop} acceptDrop={acceptDrop(['date', 'undated'])} /> : mode === 'month'
+          {timed ? <TimeGrid days={days} onOpenDay={mode === 'week' ? (day) => openDay(day, 'day') : undefined} entries={entries} chip={chip} onCommit={commitTime} onCommitStart={commitStart} {...(env.capture ? { onCreate: createBlock } : {})} onAllDay={allDay} onRemove={remove} onDrop={onGridDrop} acceptDrop={acceptDrop(['date', 'undated'])} /> : mode === 'month'
             ? (
               <div className="wv-month" role="group" aria-label={`${MONTHS[month - 1]} ${year}`}>
                 <div className="wv-month-head" aria-hidden="true">
