@@ -32,9 +32,10 @@ describe('production descriptors through T14\'s buildRegistry', () => {
   it('carry the provisional placement T14 suggested', () => {
     const placement = (nav: 'projects' | 'resources' | 'review' | 'requests' | 'runs') => registry.byNav[nav].map((section) => section.id);
     assert.deepEqual(placement('projects'), ['projects', 'discovery']);
-    assert.deepEqual(placement('resources'), ['references', 'components', 'flows']);
+    // Imports sits with the other things a project is made of, not with the requests made about it.
+    assert.deepEqual(placement('resources'), ['references', 'components', 'flows', 'imports']);
     assert.deepEqual(placement('review'), ['canvas', 'compare', 'annotations', 'taste']);
-    assert.deepEqual(placement('requests'), ['requests', 'imports']);
+    assert.deepEqual(placement('requests'), ['requests']);
     assert.deepEqual(placement('runs'), ['connector']);
   });
 

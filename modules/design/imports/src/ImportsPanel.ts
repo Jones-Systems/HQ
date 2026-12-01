@@ -1,5 +1,5 @@
 import {
-  createElement as h, Fragment, useEffect, useMemo, useRef, useState, useSyncExternalStore,
+  createElement as h, useEffect, useMemo, useRef, useState, useSyncExternalStore,
   type ComponentType, type ReactElement, type ReactNode, type RefObject,
 } from 'react';
 import type { ProjectId } from './contract.ts';
@@ -115,7 +115,7 @@ export interface ImportsActions {
 export interface ImportsCrossLink {
   /** The question or lead-in, for example "Adding single screenshots?". */
   readonly lead: string;
-  /** The destination, for example "Use References → Import screenshots". */
+  /** The destination, for example "Use References, then Import screenshots". */
   readonly label: string;
   readonly onOpen: () => void;
 }
@@ -291,10 +291,12 @@ export interface ImportsViewProps {
   /** Wall clock (ms) for relative times; tests pin it. */
   readonly now?: number;
   readonly crossLink?: ImportsCrossLink;
+  /** The caller's rights statement, shown under the title and above the steps. */
+  readonly rights?: ReactNode;
 }
 
 /** Stateless over the controller's state; rendered in tests with react-dom/server. */
-export function ImportsView({ state, actions, kit = PLAIN_KIT, now = Date.now(), crossLink }: ImportsViewProps): ReactElement {
+export function ImportsView({ state, actions, kit = PLAIN_KIT, now = Date.now(), crossLink, rights }: ImportsViewProps): ReactElement {
   const busy = state.status === 'busy';
   const busyAction = busy ? state.busyAction : null;
   const step = deriveStep(state);
@@ -444,6 +446,7 @@ export function ImportsView({ state, actions, kit = PLAIN_KIT, now = Date.now(),
         h('button', { type: 'button', className: 'hqd-imports__link', onClick: crossLink.onOpen }, crossLink.label))),
     h('div', { className: 'hqd-imports__layout' },
       h('div', { className: 'hqd-imports__flow' },
+        rights ?? null,
         h(Stepper, { step }),
         h('div', { className: 'hqd-imports__stage' }, choosePanel, reviewPanel, donePanel),
         conflicts),
@@ -502,7 +505,6 @@ export function ImportsPanel({ deps, projectId, capabilities, options, kit = PLA
     check: () => void controller.check(),
     dismiss: controller.dismissOutcome,
   }), [controller]);
-  return h(Fragment, null,
-    renderRights?.(state.status === 'busy' || state.status === 'error' || state.outcome?.tone === 'unknown'),
-    h(ImportsView, { state, actions, kit, now, ...(crossLink === undefined ? {} : { crossLink }) }));
+  const rights = renderRights?.(state.status === 'busy' || state.status === 'error' || state.outcome?.tone === 'unknown');
+  return h(ImportsView, { state, actions, kit, now, ...(crossLink === undefined ? {} : { crossLink }), ...(rights === undefined ? {} : { rights }) });
 }

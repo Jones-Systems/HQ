@@ -45,7 +45,7 @@ export function ImportsView({ context, navigate }: DesignSectionProps) {
   // Where References lives follows its descriptor, so a placement change needs no edit here.
   const crossLink = useMemo<ImportsCrossLink>(() => ({
     lead: 'Adding single screenshots?',
-    label: 'Use References → Import screenshots',
+    label: 'Use References, then Import screenshots',
     onOpen: () => navigate({ nav: referencesModule.nav, section: referencesModule.id }),
   }), [navigate]);
   return <SectionFrame lane="T13 imports" entry="imports/src/ImportsPanel.ts › ImportsPanel" tags={workspace.bridged ? [workspace.storageTag] : [FAKE_TAG, SYNTHETIC_TAG]}

@@ -54,3 +54,6 @@
 
 /* The Requests and Runs page (`.hqd-request-*`, `.hqd-page-heading`, `.hqd-empty-state`, `.hqd-section-notice` and the
  * return chips) is styled by sections/requests/request-page.css, which loads with those sections. */
+
+/* The interactive panel under Projects stands apart from the gallery above it. */
+.hqd-compose-body > .hqw-panel { margin-top: 28px; }

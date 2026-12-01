@@ -96,3 +96,8 @@
 
 .hqp-folders, .hqp-source-details { --hqp-surface: var(--surface); --hqp-text: var(--text); --hqp-line: var(--line); }
 .hqp-action button[aria-disabled="true"] { border-style: dashed; color: var(--muted); cursor: default; }
+
+/* The empty state is one card: the folder controls sit under a rule inside it, not in a second box. */
+.hqp-folders.hqp-folders-empty { margin-top: 16px; padding: 16px 0 0; border: 0; border-top: 1px solid var(--line); border-radius: 0; }
+.hqp-sample-offer { display: grid; justify-items: start; gap: 6px; margin-top: 12px; }
+.hqp-sample-offer > span { color: var(--muted); font-size: 12px; line-height: 1.5; max-width: 52ch; }

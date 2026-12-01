@@ -55,14 +55,22 @@ export function unreachableScreens(flow: FlowDocument, index: FlowIndex, edges: 
   return screenSequence(flow).filter((screen) => !reached.has(screen.id));
 }
 
-const LINK_MARK: Readonly<Record<LinkRow['kind'], string>> = { ok: '→', back: '↩', exit: '↗', broken: '⚠' };
+/** Drawn rather than typed: arrow glyphs are missing from some hosts' fonts and render as empty boxes. */
+const LINK_MARK: Readonly<Record<LinkRow['kind'], string>> = {
+  ok: 'M3 8h10M9 4l4 4-4 4',
+  back: 'M13 4v4a2 2 0 0 1-2 2H4M7 6.5 3.5 10 7 13.5',
+  exit: 'M5.5 10.5l5-5M6 5.5h4.5V10',
+  broken: 'M8 2.5 14 13H2zM8 7v3M8 11.6v.2',
+};
+const markIcon = (kind: LinkRow['kind']): ReactElement => h('svg', { width: 12, height: 12, viewBox: '0 0 16 16', fill: 'none', stroke: 'currentColor', strokeWidth: 1.5,
+  strokeLinecap: 'round', strokeLinejoin: 'round', 'aria-hidden': true, focusable: false }, h('path', { d: LINK_MARK[kind] }));
 const LINK_KIND_LABEL: Readonly<Record<LinkRow['kind'], string>> = { ok: 'Goes to', back: 'Goes back to', exit: 'Leaves the prototype', broken: 'Does not lead anywhere' };
 
 function LinkList({ links, onShow }: { readonly links: readonly LinkRow[]; readonly onShow: (screenId: ScreenId) => void }): ReactElement {
   if (links.length === 0) return h('p', { className: 'hqd-flows__muted', 'data-links': 0 }, 'No links leave this screen.');
   return h('ul', { className: 'hqd-flows__links', 'aria-label': 'Links from this screen' },
     links.map((link) => h('li', { key: link.id, 'data-link-kind': link.kind },
-      h('span', { className: 'hqd-flows__link-mark', 'aria-hidden': true }, LINK_MARK[link.kind]),
+      h('span', { className: 'hqd-flows__link-mark', 'aria-hidden': true }, markIcon(link.kind)),
       h('span', { className: 'hqd-flows__link-label' }, link.label),
       link.to === null
         ? h('span', { className: 'hqd-flows__link-target', title: LINK_KIND_LABEL[link.kind] }, link.target)

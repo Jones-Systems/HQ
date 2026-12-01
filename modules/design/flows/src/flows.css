@@ -285,7 +285,7 @@
 
 .hqd-flows__links { display: grid; gap: 2px; margin: 0; padding: 0; list-style: none; min-width: 0; font: var(--hq-type-small); }
 .hqd-flows__links li { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--hq-space-xs); min-width: 0; }
-.hqd-flows__link-mark { width: 1.2em; color: var(--hq-text-subtle); text-align: center; }
+.hqd-flows__link-mark { display: inline-flex; align-self: center; width: 1.2em; justify-content: center; color: var(--hq-text-subtle); }
 .hqd-flows__links li[data-link-kind="broken"] .hqd-flows__link-mark, .hqd-flows__links li[data-link-kind="broken"] .hqd-flows__link-target { color: var(--hq-danger); }
 .hqd-flows__links li[data-link-kind="back"] .hqd-flows__link-mark, .hqd-flows__links li[data-link-kind="exit"] .hqd-flows__link-mark { color: var(--hq-warning); }
 .hqd-flows__link-label { color: var(--hq-text-muted); }
