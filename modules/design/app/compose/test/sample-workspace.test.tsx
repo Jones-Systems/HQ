@@ -168,6 +168,8 @@ describe('sample label in the section frame', () => {
     const Frame = () => <SectionFrame lane="test" entry="test" tags={[useDesignWorkspace().storageTag]}><p>Body</p></SectionFrame>;
     await act(async () => {
       render(<DesignSessionProvider session={session} durable={createDesignWorkspace(null)}><Frame /></DesignSessionProvider>);
+      assert.equal(await session.decided, 'sample');
+      await session.sample();
     });
     await screen.findByText('Body');
     assert.ok(screen.getByText('Sample workspace'));
@@ -176,7 +178,7 @@ describe('sample label in the section frame', () => {
     await waitFor(() => assert.ok(screen.queryByText('Sample workspace') === null, 'the sample chip is gone'));
     assert.ok(document.querySelector('[data-hqd-sample-note]') === null, 'the sample note is gone');
     assert.ok(screen.getByText('Example'), 'the owner\'s workspace shows its own label');
-    await act(async () => { session.enterSample(); });
+    await act(async () => { session.enterSample(); await session.sample(); });
     await screen.findByRole('button', { name: 'Leave sample' });
   });
 });
@@ -230,20 +232,26 @@ it('preserves the owner Taste queue while sample Taste uses its own project and 
     const queued = useHandoffQueue(tasteQueue);
     return <output aria-label="Current workspace queue">{queued.map((item) => item.label).join(', ')}</output>;
   };
-  render(<DesignSessionProvider session={session} durable={durable}>
-    <QueueContents />
-    <Suspense fallback={null}>{session.mode() === 'sample' && <TasteSourcesView {...sectionProps} />}</Suspense>
-  </DesignSessionProvider>);
+  await act(async () => {
+    render(<DesignSessionProvider session={session} durable={durable}>
+      <QueueContents />
+      <Suspense fallback={null}>{session.mode() === 'sample' && <TasteSourcesView {...sectionProps} />}</Suspense>
+    </DesignSessionProvider>);
+    await session.decided;
+    await workspace.contentFor(SAMPLE_PROJECT);
+  });
   const versions = await screen.findByRole('combobox', { name: 'Version to rate' }) as HTMLSelectElement;
   assert.equal(versions.options.length, 9, 'the sample’s eight versions should be usable under another shell project');
   assert.equal(screen.getByLabelText('Current workspace queue').textContent, 'Sample component reference');
   assert.equal(screen.queryByText('Owner reference'), null);
-  workspace.tasteQueue.remove('same', 'reference');
-  workspace.tasteQueue.add({ id: 'sample-only', kind: 'component', label: 'Sample component', from: 'components' });
-  await act(async () => { session.leaveSample(); });
+  await act(async () => {
+    workspace.tasteQueue.remove('same', 'reference');
+    workspace.tasteQueue.add({ id: 'sample-only', kind: 'component', label: 'Sample component', from: 'components' });
+    session.leaveSample();
+  });
   assert.equal(screen.getByLabelText('Current workspace queue').textContent, 'Owner reference');
   assert.deepEqual(durable.tasteQueue.snapshot().map((item) => item.label), ['Owner reference']);
-  await act(async () => { session.enterSample(); });
+  await act(async () => { session.enterSample(); await session.sample(); });
   assert.deepEqual((await session.sample()).workspace.tasteQueue.snapshot(), []);
 });
 
