@@ -5,9 +5,13 @@
 // `tokens/t0-bridge.css` is deliberately not loaded here: it redefines T0 shell names and is the shell owner's.
 import './tokens/hq-tokens.css';
 import './components/hq-ui.css';
+import './motion/motion.css';
+import './feedback/feedback.css';
 import './references/references.css';
 
 export * from './components';
+export * from './motion';
+export * from './feedback';
 export * from './contrast';
 export * from './palettes';
 export * from './tokens';
@@ -20,3 +24,5 @@ export { REFERENCE_MAX_AGE_MS } from './references/freshness';
 
 export { TimeGrid, type TimeGridProps } from './calendar/TimeGrid';
 export { calendarGridSnap, calendarZonedParts, CALENDAR_HOUR_HEIGHT, layoutCalendarEvents, type CalendarGridEvent, type CalendarGridPosition } from './calendar/geometry';
+export * from './panel';
+export * from './nav';

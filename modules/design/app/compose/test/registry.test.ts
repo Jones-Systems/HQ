@@ -43,7 +43,11 @@ describe('production descriptors through T14\'s buildRegistry', () => {
     for (const descriptor of Object.values(DESCRIPTORS)) {
       assert.equal(descriptor.schema, 'hq.design.section/v1');
       assert.equal(typeof descriptor.view, 'function');
-      assert.deepEqual(Object.keys(descriptor).sort(), ['id', 'nav', 'order', 'schema', 'title', 'view']);
+      // Lane D sub-routes are the only optional key, and only sections that own views declare them.
+      const withViews = ['compare', 'components', 'flows'].includes(descriptor.id);
+      const keys = ['id', 'nav', 'order', 'schema', 'title', 'view', ...(withViews ? ['subRoutes'] : [])].sort();
+      assert.deepEqual(Object.keys(descriptor).sort(), keys, descriptor.id);
+      if (withViews) assert.equal(typeof (descriptor as { subRoutes?: unknown }).subRoutes, 'object', descriptor.id);
     }
   });
 

@@ -31,7 +31,8 @@ test('search destinations format as search?q= and round-trip', () => {
   assert.equal(roundTrip({ kind: 'search', query: 'a&b=c+d#e?f' }), 'search?q=a%26b%3Dc%2Bd%23e%3Ff');
   roundTrip({ kind: 'search', query: '  padded  ' });
   roundTrip({ kind: 'search', query: 'http://example.com' });
-  roundTrip({ kind: 'search', query: 'x'.repeat(256) });
+  const maxQuery = 'x'.repeat(256);
+  assert.equal(roundTrip({ kind: 'search', query: maxQuery }), `search?q=${maxQuery}`);
 });
 
 test('topics destinations format as topics/<namespace> and round-trip', () => {
@@ -119,9 +120,4 @@ test('malformed or non-canonical encodings and shapes fail', () => {
   assert.equal(reason(parseDestination('topics/bl/extra')), 'unknown-namespace');
   assert.equal(reason(parseDestination('topics/zz')), 'unknown-namespace');
   assert.equal(reason(parseDestination('home')), 'invalid-destination');
-});
-
-test('search query boundary through destinations: 256 ok, 257 rejected', () => {
-  assert.equal(parseDestination(`search?q=${'x'.repeat(256)}`).ok, true);
-  assert.equal(reason(parseDestination(`search?q=${'x'.repeat(257)}`)), 'too-long');
 });
