@@ -311,7 +311,7 @@
     "button-danger-fg":        "{on-danger}",
     "selected-bg":             "{surface-selected}",
     "selected-fg":             "{text-selected}",
-    "input-bg":                "{surface-sunken}",
+    "input-bg":                "{field}",
     "input-edge":              "{border-control}",
     "input-edge-invalid":      "{danger}",
     "input-edge-hover":        "{border-control-hover}",

@@ -135,8 +135,11 @@ interface Pair { readonly fg: string; readonly on: string; readonly min: number;
 const PAIRS: readonly Pair[] = [
   { fg: 'input-fg', on: 'input-bg', min: 4.5, why: 'typed text on the field' },
   { fg: 'input-placeholder', on: 'input-bg', min: 4.5, why: 'placeholder on the field' },
-  // A boundary is measured against the surface around the control (WCAG 1.4.11 asks for a visible edge against its
-  // surroundings). The light field edge on its own sunken fill is 2.91:1; that existing pair is not part of this check.
+  // A boundary is measured against the surface around the control and against its own fill (WCAG 1.4.11 asks for a
+  // visible edge against its surroundings). The field fill is its own role, white in light, so the edge keeps 3:1 on it.
+  { fg: 'input-edge', on: 'input-bg', min: 3, why: 'field boundary on its own fill' },
+  { fg: 'input-edge-hover', on: 'input-bg', min: 3, why: 'hovered field boundary on its own fill' },
+  { fg: 'check-edge', on: 'check-bg', min: 3, why: 'checkbox boundary on its own fill' },
   { fg: 'input-edge', on: 'surface', min: 3, why: 'field boundary on the page' },
   { fg: 'input-edge', on: 'surface-raised', min: 3, why: 'field boundary on a card' },
   { fg: 'input-edge-hover', on: 'surface', min: 3, why: 'hovered field boundary on the page' },

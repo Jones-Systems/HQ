@@ -305,7 +305,7 @@
   --hq-button-danger-fg: var(--hq-on-danger);
   --hq-selected-bg: var(--hq-surface-selected);
   --hq-selected-fg: var(--hq-text-selected);
-  --hq-input-bg: var(--hq-surface-sunken);
+  --hq-input-bg: var(--hq-field);
   --hq-input-edge: var(--hq-border-control);
   --hq-input-edge-invalid: var(--hq-danger);
   --hq-input-edge-hover: var(--hq-border-control-hover);
@@ -384,7 +384,7 @@
   --hq-button-danger-fg: var(--hq-on-danger);
   --hq-selected-bg: var(--hq-surface-selected);
   --hq-selected-fg: var(--hq-text-selected);
-  --hq-input-bg: var(--hq-surface-sunken);
+  --hq-input-bg: var(--hq-field);
   --hq-input-edge: var(--hq-border-control);
   --hq-input-edge-invalid: var(--hq-danger);
   --hq-input-edge-hover: var(--hq-border-control-hover);
