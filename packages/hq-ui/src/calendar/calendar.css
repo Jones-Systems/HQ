@@ -30,6 +30,9 @@
 .hq-calendar-time-event--tiny .hq-calendar-time-resize { height: 3px; }
 .hq-calendar-time-event--compact .hq-calendar-time-resize { height: 5px; }
 .hq-calendar-time-event--tiny .hq-calendar-time-resize::after { display: none; }
+/* On a short block the grip would sit in the title line, so it appears with the pointer or focus instead of always. */
+.hq-calendar-time-event--compact .hq-calendar-time-resize::after { opacity: 0; transition: opacity var(--hq-duration-fast) var(--hq-ease-standard); }
+.hq-calendar-time-event--compact:hover .hq-calendar-time-resize::after, .hq-calendar-time-event--compact:focus-within .hq-calendar-time-resize::after { opacity: 1; }
 .hq-calendar-time-event-body:disabled { cursor: wait; opacity: .65; }
 .hq-calendar-time-resize { min-height: 0; padding: 0; position: absolute; bottom: 0; left: 0; width: calc(100% - 2px); height: 7px; border: 0; background: transparent; cursor: ns-resize; touch-action: none; border-radius: 0 0 5px 5px; }
 .hq-calendar-time-resize::after { content: ''; display: block; width: 16px; height: 2px; margin: auto; border-radius: 2px; background: var(--hq-accent-edge); }
@@ -57,7 +60,10 @@
 .hq-calendar-time-event[data-columns] .hq-calendar-time-event-body strong { white-space: normal; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; }
 .hq-calendar-time-event--tiny[data-columns] .hq-calendar-time-event-body strong { white-space: nowrap; display: block; }
 .hq-calendar-time-event[data-columns]:hover, .hq-calendar-time-event[data-columns]:focus-within { z-index: 5; left: 0; width: 100%; }
-.hq-calendar-time-event[data-columns]:hover .hq-calendar-time-event-body, .hq-calendar-time-event[data-columns]:focus-within .hq-calendar-time-event-body { box-shadow: var(--hq-shadow-raised); background: var(--hq-surface); }
-.hq-calendar-time-event[data-columns]:hover .hq-calendar-time-event-body strong, .hq-calendar-time-event[data-columns]:focus-within .hq-calendar-time-event-body strong { white-space: normal; display: block; overflow: visible; }
+/* The event under the pointer or focus opens to show its whole title and details, even a 30-minute block in a narrow column. */
+.hq-calendar-time-event:not([data-dragging]):hover, .hq-calendar-time-event:not([data-dragging]):focus-within { z-index: 5; }
+.hq-calendar-time-event:not([data-dragging]):hover .hq-calendar-time-event-body, .hq-calendar-time-event:not([data-dragging]):focus-within .hq-calendar-time-event-body { height: auto; min-height: 100%; overflow: visible; box-shadow: var(--hq-shadow-raised); }
+.hq-calendar-time-event:not([data-dragging]):hover .hq-calendar-time-event-body strong, .hq-calendar-time-event:not([data-dragging]):focus-within .hq-calendar-time-event-body strong { white-space: normal; overflow-wrap: anywhere; display: block; overflow: visible; width: auto; }
+.hq-calendar-time-event:not([data-dragging]):hover .hq-calendar-time-event-body span, .hq-calendar-time-event:not([data-dragging]):focus-within .hq-calendar-time-event-body span { white-space: normal; overflow: visible; }
 
 @media (prefers-reduced-motion: reduce) { .hq-calendar-time-event[data-dragging] { will-change: auto; } }

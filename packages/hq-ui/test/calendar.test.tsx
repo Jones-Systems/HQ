@@ -307,6 +307,11 @@ describe('time grid stylesheet', () => {
     // The narrow rule has to come after the base rules it overrides.
     expect(css.indexOf('@container hq-time-grid')).toBeGreaterThan(css.indexOf('.hq-calendar-time-rows {'));
   });
+  it('opens the event under the pointer or focus to its whole title, and keeps the resize grip off short blocks until then', () => {
+    expect(css).toMatch(/\.hq-calendar-time-event:not\(\[data-dragging\]\):hover \.hq-calendar-time-event-body[^{]*\{[^}]*height: auto; min-height: 100%; overflow: visible/u);
+    expect(css).toMatch(/\.hq-calendar-time-event--compact \.hq-calendar-time-resize::after \{ opacity: 0;/u);
+    expect(css).toMatch(/\.hq-calendar-time-event--compact:hover \.hq-calendar-time-resize::after, \.hq-calendar-time-event--compact:focus-within \.hq-calendar-time-resize::after \{ opacity: 1; \}/u);
+  });
   it('uses tokens, not raw colours, and no inline styles', () => {
     expect(css).not.toMatch(/#[0-9a-f]{3,8}\b|rgba?\(|hsla?\(/iu);
     expect(css).not.toMatch(/style=/u);
