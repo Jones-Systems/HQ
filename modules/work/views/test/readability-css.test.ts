@@ -45,6 +45,10 @@ describe('navigation, List and Timeline', () => {
     expect(nav).toMatch(/\.wd-nav-item:hover \.wd-nav-key, \.wd-nav-item:focus-visible \.wd-nav-key \{ opacity: 1; \}/u);
   });
 
+  it('reserves the save indicator\'s slot so the first edit does not move the bar', () => {
+    expect(nav).toMatch(/\.wd-status \{[^}]*min-inline-size: [1-9][^}]*min-block-size/u);
+  });
+
   it('keeps List titles on one line at 1440 px: columns drop before the title shrinks', () => {
     expect(list).toMatch(/@container[^{]*\(max-width: 1260px\)/u);
   });

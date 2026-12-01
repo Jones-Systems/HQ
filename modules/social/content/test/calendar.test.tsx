@@ -74,7 +74,7 @@ describe('Social calendar week start and time-zone label', () => {
 
   it('says whose time zone the grid is in, without implying the user chose it', async () => {
     const { user } = setup('calendar/2026-10', { features: [FEATURE_HQ_EDITORIAL_TIMEBOX] });
-    await user.click(within(await screen.findByRole('group', { name: 'Calendar view' })).getByRole('button', { name: 'Week' }));
+    await user.click(within(await screen.findByRole('radiogroup', { name: 'Calendar view' })).getByRole('radio', { name: 'Week' }));
     const zone = Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
     expect(screen.getByText(new RegExp(`^Your computer's time zone: ${zone.replace('/', '\\/')}\\.`))).toBeTruthy();
   });
@@ -168,9 +168,9 @@ describe('Social content: calendar', () => {
 
 describe('Social calendar navigation and notification lifetime', () => {
   async function selectView(user: ReturnType<typeof userEvent.setup>, name: 'Month' | 'Week' | 'Day') {
-    await user.click(within(screen.getByRole('group', { name: 'Calendar view' })).getByRole('button', { name }));
+    await user.click(within(screen.getByRole('radiogroup', { name: 'Calendar view' })).getByRole('radio', { name }));
   }
-  const viewIs = (name: 'Month' | 'Week' | 'Day' | 'Agenda') => within(screen.getByRole('group', { name: 'Calendar view' })).getByRole('button', { name, pressed: true });
+  const viewIs = (name: 'Month' | 'Week' | 'Day' | 'Agenda') => within(screen.getByRole('radiogroup', { name: 'Calendar view' })).getByRole('radio', { name, checked: true });
   async function moveTo(title: string, day: string) {
     fireEvent.click(screen.getByRole('button', { name: new RegExp(`^${title}`) }));
     fireEvent.change(screen.getByLabelText('Planned date'), { target: { value: day } });
@@ -317,8 +317,8 @@ describe('Social calendar navigation and notification lifetime', () => {
 
 describe('Social calendar service-backed timeboxes', () => {
   async function showView(user: ReturnType<typeof userEvent.setup>, name: 'Month' | 'Week' | 'Day') {
-    const group = await screen.findByRole('group', { name: 'Calendar view' });
-    await user.click(within(group).getByRole('button', { name }));
+    const group = await screen.findByRole('radiogroup', { name: 'Calendar view' });
+    await user.click(within(group).getByRole('radio', { name }));
   }
   const timedSeed = () => {
     const seed = fictionalSeed();
@@ -335,19 +335,19 @@ describe('Social calendar service-backed timeboxes', () => {
 
   it('switches between Month, Week, Day and Agenda with one control, returning from Agenda to the same grid, with no saves', async () => {
     const { recorded, user } = setup('calendar/2026-10');
-    const group = await screen.findByRole('group', { name: 'Calendar view' });
-    expect(within(group).getAllByRole('button').map((button) => button.textContent)).toEqual(['Month', 'Week', 'Day', 'Agenda']);
+    const group = await screen.findByRole('radiogroup', { name: 'Calendar view' });
+    expect(within(group).getAllByRole('radio').map((button) => button.textContent)).toEqual(['Month', 'Week', 'Day', 'Agenda']);
     for (const [name, columns] of [['Week', 7], ['Day', 1], ['Month', 0]] as const) {
-      await user.click(within(group).getByRole('button', { name }));
-      expect(within(group).getByRole('button', { name, pressed: true })).toBeTruthy();
+      await user.click(within(group).getByRole('radio', { name }));
+      expect(within(group).getByRole('radio', { name, checked: true })).toBeTruthy();
       expect(document.querySelectorAll('[data-time-day]')).toHaveLength(columns);
-      await user.click(within(group).getByRole('button', { name: 'Agenda' }));
+      await user.click(within(group).getByRole('radio', { name: 'Agenda' }));
       expect(screen.getByRole('region', { name: 'Planned drafts agenda' })).toBeTruthy();
-      expect(within(group).getByRole('button', { name: 'Agenda', pressed: true })).toBeTruthy();
-      expect(within(group).getByRole('button', { name, pressed: false })).toBeTruthy();
+      expect(within(group).getByRole('radio', { name: 'Agenda', checked: true })).toBeTruthy();
+      expect(within(group).getByRole('radio', { name, checked: false })).toBeTruthy();
       expect(document.querySelectorAll('[data-time-day]')).toHaveLength(0);
-      await user.click(within(group).getByRole('button', { name }));
-      expect(within(group).getByRole('button', { name, pressed: true })).toBeTruthy();
+      await user.click(within(group).getByRole('radio', { name }));
+      expect(within(group).getByRole('radio', { name, checked: true })).toBeTruthy();
       expect(document.querySelectorAll('[data-time-day]')).toHaveLength(columns);
       expect(screen.queryByRole('menu')).toBeNull();
     }
@@ -357,9 +357,9 @@ describe('Social calendar service-backed timeboxes', () => {
 
   it('lists the month in Agenda and never says "nothing planned" beside a tray that says everything is planned without a way on', async () => {
     const { user } = setup('calendar/2026-10');
-    const group = await screen.findByRole('group', { name: 'Calendar view' });
-    await user.click(within(group).getByRole('button', { name: 'Day' }));
-    await user.click(within(group).getByRole('button', { name: 'Agenda' }));
+    const group = await screen.findByRole('radiogroup', { name: 'Calendar view' });
+    await user.click(within(group).getByRole('radio', { name: 'Day' }));
+    await user.click(within(group).getByRole('radio', { name: 'Agenda' }));
     expect(screen.getByRole('heading', { level: 2, name: 'October 2026' })).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Previous month' })).toBeTruthy();
     expect(screen.queryByText('No planned drafts in this range.')).toBeNull();
@@ -771,10 +771,9 @@ describe('calendar stylesheet', () => {
     expect(css).toMatch(/\.cal-tray \.cal-chips \{ gap: var\(--hq-space-xs\); \}/u);
     expect(css).toMatch(/\.cal-tray \.cal-chip \{ padding: var\(--hq-space-xs\) var\(--hq-space-sm\)/u);
   });
-  it('draws the view control like Work: one segmented group with a raised pressed segment', () => {
-    expect(css).toMatch(/\.cal-seg \{[^}]*background: var\(--hq-control\)/u);
-    expect(css).toMatch(/\.cal-seg-item\[aria-pressed="true"\] \{[^}]*background: var\(--hq-surface-raised\)/u);
-    expect(css).not.toMatch(/\.cal-views/u);
+  it('uses the kit segmented control for the view choice, not a local copy', () => {
+    expect(css).not.toMatch(/\.cal-seg|\.cal-views/u);
+    expect(readFileSync('modules/social/content/Calendar.tsx', 'utf8')).toMatch(/<SegmentedControl label="Calendar view"/u);
   });
   it('keeps the note-and-next-planned row at a fixed minimum height so the grid does not jump when the hint disappears', () => {
     expect(css).toMatch(/\.cal-status \{[^}]*min-height: calc\(var\(--hq-size-control-md\)/u);

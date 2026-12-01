@@ -1,12 +1,12 @@
 import { useEffect, useLayoutEffect, useRef, useState, type DragEvent, type KeyboardEvent, type ReactNode } from 'react';
-import { Button, Dialog, Menu, Splitter, type MenuItem } from '@hq/ui';
+import { Button, Dialog, Menu, SegmentedControl, Splitter, type MenuItem } from '@hq/ui';
 import {
   addDays, DATE_KIND_IDS, DATE_KIND_LABEL, dateState, datedEntries, dayNum, formatDay, formatValue, isLive, isOpen,
   matchesFilters, periodBounds, plannerMonthGrid, relativeDays, sortByPosition, viewerLocalTime,
   type DateKind, type Item, type ItemPatch, type PlanningDate,
 } from '../core';
 import { undoLatest } from '../board/actions';
-import { DateKindIcon, PageHeader, SegmentedNav } from '../theme';
+import { DateKindIcon, PageHeader } from '../theme';
 import { settleInto, shake, slideIn } from './calendar-motion';
 import { isPending, isTyping, useCssVars, useEnv, useRemembered } from './env';
 import {
@@ -418,9 +418,10 @@ export function CalendarView() {
               <button type="button" className="wk-seg-item" onClick={() => goTo(today)}>Today</button>
               <button type="button" className="wk-seg-item wv-cal-step" aria-label={`Next ${unit}`} onClick={() => step(1)}><ChevronIcon dir="next" /></button>
             </div>
-            <SegmentedNav
-              label="Calendar view"
-              items={MODES.map((m) => ({ id: m.id, label: m.label, current: mode === m.id, onSelect: () => selectMode(m.id) }))}
+            <SegmentedControl
+              label="Calendar view" size="sm" value={mode}
+              options={MODES.map((m) => ({ value: m.id, label: m.label }))}
+              onValueChange={(next) => selectMode(next as Mode)}
             />
           </>
         )}

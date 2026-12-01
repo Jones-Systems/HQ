@@ -8008,7 +8008,7 @@
     {
      "kind": "name",
      "value": "Calendar view",
-     "role": "group"
+     "role": "radiogroup"
     },
     {
      "kind": "text",
@@ -8050,10 +8050,6 @@
     },
     {
      "kind": "class",
-     "value": "cal-seg"
-    },
-    {
-     "kind": "class",
      "value": "cal-note"
     },
     {
@@ -8078,7 +8074,7 @@
     }
    ],
    "states": [
-    "view control: one Month / Week / Day / Agenda group (`aria-pressed`, same four choices and order as Work); Agenda keeps the grid and date and lists the month it shows, so leaving Agenda returns to them",
+    "view control: the kit's SegmentedControl, one Month / Week / Day / Agenda radio group (same four choices, order and control as Work); Agenda keeps the grid and date and lists the month it shows, so leaving Agenda returns to them",
     "week starts on Sunday by default and on Monday when the `weekStart` prop says so (the shell passes the Planner's week start; Work uses the same setting)",
     "status row keeps a fixed height whether or not the \"Moves are paused\" note or the planned-draft nudge is shown, so the grid does not jump after the first edit; the Undo button's slot is reserved",
     "nothing planned in the month (\"Nothing planned in <Month>.\"); everything planned",
@@ -8091,6 +8087,7 @@
    ],
    "shared": [
     "TimeGrid",
+    "SegmentedControl",
     "Button",
     "Dialog",
     "SaveIndicator"
@@ -9141,7 +9138,7 @@
     {
      "kind": "name",
      "value": "Calendar view",
-     "role": "button"
+     "role": "radiogroup"
     },
     {
      "kind": "name",
@@ -9221,7 +9218,7 @@
     }
    ],
    "states": [
-    "a \"Calendar view\" Menu offers Month, Week, Day and Agenda; period controls; month grid with Month/quarter/year dates grouped aside",
+    "a \"Calendar view\" SegmentedControl (radio group) offers Month, Week, Day and Agenda; period controls; month grid with Month/quarter/year dates grouped aside",
     "grouped unscheduled work in the sidebar tray; drop on a day opens the date-kind choice dialog; timed and all-day drops in Week/Day",
     "sidebar splitter 0–420 px with a restore control",
     "moves keep to the date patch path shared with the board and Plan week",
@@ -9233,6 +9230,7 @@
     "Enter/Space on a day number opens the week"
    ],
    "shared": [
+    "SegmentedControl",
     "Menu",
     "Splitter",
     "Dialog",

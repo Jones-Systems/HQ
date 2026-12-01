@@ -1,6 +1,6 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState, type DragEvent as ReactDragEvent, type PointerEvent as ReactPointerEvent } from 'react';
 import {
-  Button, Dialog, FieldError, InlineNotice, Splitter, StatusIndicator, TimeGrid, animateElement, calendarGridSnap, calendarInitialMinute,
+  Button, Dialog, FieldError, InlineNotice, SegmentedControl, Splitter, StatusIndicator, TimeGrid, animateElement, calendarGridSnap, calendarInitialMinute,
   fieldErrorProps, useToast, CALENDAR_HOUR_HEIGHT, type CalendarGridEvent,
 } from '@hq/ui';
 import { checkSlot, FEATURE_HQ_EDITORIAL_TIMEBOX, SLOT_MESSAGES, zonedSlotParts, type Draft, type PlanningSlot, type SocialSession, type SocialWorkspacePort, type WorkspaceSnapshot } from '../core';
@@ -392,10 +392,9 @@ export function Calendar({ session, port, snapshot, month, brand, onBrandChange,
         <label className="cal-brand"><span>Brand</span><select value={brand} onChange={(event) => onBrandChange(event.target.value)}>
           <option value="all">All brands</option>{snapshot.brands.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
         </select></label>
-        <div className="cal-seg" role="group" aria-label="Calendar view">
-          {VIEWS.map((item) => <button key={item.id} type="button" className="cal-seg-item" aria-pressed={(agenda ? 'agenda' : view) === item.id}
-            onClick={() => selectMode(item.id)}>{item.label}</button>)}
-        </div>
+        <SegmentedControl label="Calendar view" size="sm" value={agenda ? 'agenda' : view}
+          options={VIEWS.map((item) => ({ value: item.id, label: item.label }))}
+          onValueChange={(next) => selectMode(next as (typeof VIEWS)[number]['id'])} />
       </div>
     </header>
     {/* One row that never changes height: the standing note, and, when the range is empty, the way to the nearest planned day. */}

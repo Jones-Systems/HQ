@@ -2,7 +2,7 @@
 
 Product entries: Social → Calendar and Social → Library. Calendar owns its
 in-session grid and Agenda display; no new persisted key or service contract is
-introduced. One Month / Week / Day / Agenda group mirrors Work's four choices,
+introduced. One Month / Week / Day / Agenda control (the kit SegmentedControl) mirrors Work's four choices,
 preserving the grid and date on the return from Agenda. The week starts on
 Sunday unless the `weekStart` prop says Monday, and the grid names the zone its
 times are shown in. The time grid is shared with Work (carried drag, top and

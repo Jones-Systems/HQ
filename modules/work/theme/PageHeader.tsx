@@ -27,29 +27,3 @@ export function PageHeader({ title, titleId, eyebrow, meta, actions, children }:
     </header>
   );
 }
-
-export interface SegmentedNavItem {
-  readonly id: string;
-  readonly label: ReactNode;
-  readonly current: boolean;
-  readonly onSelect: () => void;
-  /** Extra trailing content, such as a "Proposed" tag or a count. */
-  readonly trailing?: ReactNode;
-}
-
-/** A compact segmented switcher between sibling pages (navigation only: selecting never writes). */
-export function SegmentedNav({ label, items }: { readonly label: string; readonly items: readonly SegmentedNavItem[] }) {
-  return (
-    <nav className="wk-seg" aria-label={label}>
-      {items.map((item) => (
-        <button
-          key={item.id} type="button" className="wk-seg-item"
-          aria-current={item.current ? 'page' : undefined}
-          onClick={item.onSelect}
-        >
-          {item.label}{item.trailing}
-        </button>
-      ))}
-    </nav>
-  );
-}

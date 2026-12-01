@@ -24,7 +24,7 @@ async function pick(user: ReturnType<typeof userEvent.setup>, trigger: HTMLEleme
 }
 
 async function showCalendarView(user: ReturnType<typeof userEvent.setup>, name: 'Month' | 'Week' | 'Day' | 'Agenda') {
-  await user.click(within(screen.getByRole('navigation', { name: 'Calendar view' })).getByRole('button', { name }));
+  await user.click(within(screen.getByRole('radiogroup', { name: 'Calendar view' })).getByRole('radio', { name }));
 }
 
 describe('Calendar moves', () => {
@@ -190,7 +190,7 @@ describe('Calendar moves', () => {
     const { container } = await setup({ view: 'calendar', settings: { default_tz: 'America/New_York', week_start: 'mon', stale_days: 21 } });
     expect(container.querySelector('.wv-month-head')!.textContent).toBe('MonTueWedThuFriSatSun');
     await showCalendarView(user, 'Agenda');
-    expect(within(screen.getByRole('navigation', { name: 'Calendar view' })).getByRole('button', { name: 'Agenda' }).getAttribute('aria-current')).toBe('page');
+    expect(within(screen.getByRole('radiogroup', { name: 'Calendar view' })).getByRole('radio', { name: 'Agenda' }).getAttribute('aria-checked')).toBe('true');
     expect(container.querySelector('.wv-agenda')!.textContent).toContain('Sat, Oct 24 · in 3 days');
     expect(container.querySelector('.wv-month')).toBeNull();
   });
@@ -285,10 +285,10 @@ describe('timed calendar interaction', () => {
     expect(container.querySelectorAll('[data-time-day]')).toHaveLength(1);
     await user.click(screen.getByRole('button', { name: 'Today' }));
     expect(container.querySelector('[data-time-day="2026-10-21"]')).toBeTruthy();
-    const layout = screen.getByRole('navigation', { name: 'Calendar view' });
-    expect(within(layout).getAllByRole('button').map((b) => b.textContent)).toEqual(['Month', 'Week', 'Day', 'Agenda']);
+    const layout = screen.getByRole('radiogroup', { name: 'Calendar view' });
+    expect(within(layout).getAllByRole('radio').map((b) => b.textContent)).toEqual(['Month', 'Week', 'Day', 'Agenda']);
     await showCalendarView(user, 'Month');
-    expect(within(layout).getByRole('button', { name: 'Month' }).getAttribute('aria-current')).toBe('page');
+    expect(within(layout).getByRole('radio', { name: 'Month' }).getAttribute('aria-checked')).toBe('true');
     expect(container.querySelectorAll('[data-time-day]')).toHaveLength(0);
     await showCalendarView(user, 'Agenda');
     expect(container.querySelector('.wv-agenda')).toBeTruthy();
