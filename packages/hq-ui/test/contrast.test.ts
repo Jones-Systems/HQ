@@ -25,26 +25,28 @@ describe('contrast helper', () => {
 describe('visual-system contrast pairs, recomputed', () => {
   const rows = contrastRows(tokens);
 
-  it('recomputes all 144 pairs and every one meets its text or control threshold', () => {
-    expect(rows).toHaveLength(144);
+  it('recomputes all 224 pairs and every one meets its text or control threshold', () => {
+    expect(rows).toHaveLength(224);
     expect(rows.filter((row) => !row.pass)).toEqual([]);
-    expect(rows.filter((row) => row.mode === 'light')).toHaveLength(72);
+    expect(rows.filter((row) => row.mode === 'light')).toHaveLength(112);
   });
 
   it('holds text to 4.5:1 and focus rings, indicators and control edges to 3:1', () => {
     const nonText = new Set(['focus', 'accent-strong', 'border-control']);
-    for (const row of rows) expect(row.min).toBe(nonText.has(row.fg) ? 3 : 4.5);
+    // A category hue colours a graphic (dot, icon, hairline, chart mark); its label is `text`, held to 4.5:1 above.
+    const graphic = (fg: string) => nonText.has(fg) || /^hue-[a-z]+$/.test(fg);
+    for (const row of rows) expect(row.min).toBe(graphic(row.fg) ? 3 : 4.5);
     expect(rows.filter((row) => row.fg === 'focus')).toHaveLength(10);
   });
 
   it("agrees with the generated report, pair by pair", () => {
-    expect(reported).toHaveLength(144);
+    expect(reported).toHaveLength(224);
     rows.forEach((row, index) => {
       const theirs = reported[index]!;
       expect({ fg: row.fg, on: row.on, mode: row.mode, min: row.min }).toEqual({ fg: theirs.fg, on: theirs.on, mode: theirs.mode, min: theirs.min });
       expect(Math.abs(row.ratio - theirs.ratio)).toBeLessThanOrEqual(0.005 + 1e-9);
       expect(theirs.result).toBe('pass');
     });
-    expect(report).toContain('144 pairs checked, 0 below minimum.');
+    expect(report).toContain('224 pairs checked, 0 below minimum.');
   });
 });

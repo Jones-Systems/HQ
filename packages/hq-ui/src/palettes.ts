@@ -5,7 +5,7 @@
  * `--hq-*` colour roles so they can be applied through CSSOM. Artwork invariants are never touched.
  */
 import { composite, contrastRatio, parseColor, type Rgba } from './contrast';
-import type { HqColorRole } from './tokens';
+import { HQ_HUES, type HqColorRole, type HqHue } from './tokens';
 
 export const PALETTE_IDS = ['slate', 'graphite', 'harbor', 'sage'] as const;
 export type PaletteId = (typeof PALETTE_IDS)[number];
@@ -172,6 +172,82 @@ function mix(from: string, to: string, amount: number): string {
   return `#${channel(0)}${channel(1)}${channel(2)}`.toUpperCase();
 }
 
+// ---- Category hues -------------------------------------------------------------------------------------------------
+// A palette cannot hand-pick ten hues, so each is derived from its base-dark colour in OKLCH: chroma is raised to at
+// least 0.12 (grey keeps its own), lightness is raised in steps of 0.005 until the hue holds 3:1 against the card, the
+// working surface and its own 18% tint over the card, and chroma is clamped into sRGB at every step.
+
+/** Base dark values: the `dark` entries of the `hue-*` roles in the token JSON. */
+const HUE_BASE_DARK: Readonly<Record<HqHue, string>> = {
+  coral: '#C96340', amber: '#B8732D', lime: '#648E39', green: '#39945E', teal: '#089387',
+  cyan: '#088EB2', blue: '#4B80EB', violet: '#8F69F1', pink: '#D54E87', grey: '#7B8491',
+};
+const HUE_MIN_CHROMA = 0.12;
+const HUE_TINT = 0.18;
+const HUE_LIGHTNESS_STEP = 0.005;
+const HUE_GRAPHIC_CONTRAST = 3;
+
+const srgbToLinear = (channel: number) => { const c = channel / 255; return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4; };
+const linearToSrgb = (c: number) => (c <= 0.0031308 ? 12.92 * c : 1.055 * c ** (1 / 2.4) - 0.055);
+
+function rgbToOklch(rgb: readonly number[]): [number, number, number] {
+  const [r, g, b] = [srgbToLinear(rgb[0]!), srgbToLinear(rgb[1]!), srgbToLinear(rgb[2]!)];
+  const l = Math.cbrt(0.4122214708 * r + 0.5363325363 * g + 0.0514459929 * b);
+  const m = Math.cbrt(0.2119034982 * r + 0.6806995451 * g + 0.1073969566 * b);
+  const s = Math.cbrt(0.0883024619 * r + 0.2817188376 * g + 0.6299787005 * b);
+  const L = 0.2104542553 * l + 0.793617785 * m - 0.0040720468 * s;
+  const a = 1.9779984951 * l - 2.428592205 * m + 0.4505937099 * s;
+  const bb = 0.0259040371 * l + 0.7827717662 * m - 0.808675766 * s;
+  return [L, Math.hypot(a, bb), Math.atan2(bb, a)];
+}
+
+function oklchToLinear(L: number, C: number, h: number): [number, number, number] {
+  const a = C * Math.cos(h);
+  const b = C * Math.sin(h);
+  const l = (L + 0.3963377774 * a + 0.2158037573 * b) ** 3;
+  const m = (L - 0.1055613458 * a - 0.0638541728 * b) ** 3;
+  const s = (L - 0.0894841775 * a - 1.291485548 * b) ** 3;
+  return [
+    4.0767416621 * l - 3.3077115913 * m + 0.2309699292 * s,
+    -1.2684380046 * l + 2.6097574011 * m - 0.3413193965 * s,
+    -0.0041960863 * l - 0.7034186147 * m + 1.7076147010 * s,
+  ];
+}
+
+/** An OKLCH colour as 8-bit sRGB, with chroma reduced (bisection) until it is inside the gamut. */
+function oklchToRgb(L: number, C: number, h: number): [number, number, number] {
+  const inside = (v: readonly number[]) => v.every((x) => x >= -1e-6 && x <= 1 + 1e-6);
+  let chroma = C;
+  if (!inside(oklchToLinear(L, chroma, h))) {
+    let lo = 0;
+    let hi = chroma;
+    for (let i = 0; i < 40; i += 1) {
+      const mid = (lo + hi) / 2;
+      if (inside(oklchToLinear(L, mid, h))) lo = mid; else hi = mid;
+    }
+    chroma = lo;
+  }
+  const channel = (x: number) => Math.round(Math.min(1, Math.max(0, linearToSrgb(Math.min(1, Math.max(0, x))))) * 255);
+  const [r, g, b] = oklchToLinear(L, chroma, h);
+  return [channel(r), channel(g), channel(b)];
+}
+
+const toHex = (rgb: readonly number[]) => `#${rgb.map((c) => c.toString(16).padStart(2, '0')).join('')}`.toUpperCase();
+
+/** One category hue for a palette: the base-dark colour, lightened until it holds 3:1 on the card, surface and its own tint. */
+export function deriveHue(hue: HqHue, raised: string, surface: string): string {
+  const [card, ground] = [parseColor(raised), parseColor(surface)];
+  const [lightness, chroma0, angle] = rgbToOklch(parseColor(HUE_BASE_DARK[hue]));
+  const chroma = hue === 'grey' ? chroma0 : Math.max(chroma0, HUE_MIN_CHROMA);
+  for (let L = lightness; ; L += HUE_LIGHTNESS_STEP) {
+    const rgb = oklchToRgb(Math.min(L, 1), chroma, angle);
+    const colour: Rgba = [rgb[0], rgb[1], rgb[2], 1];
+    const tint = composite([rgb[0], rgb[1], rgb[2], HUE_TINT], card);
+    const weakest = Math.min(contrastRatio(colour, card), contrastRatio(colour, ground), contrastRatio(colour, tint));
+    if (weakest + 1e-9 >= HUE_GRAPHIC_CONTRAST || L >= 1) return toHex(rgb);
+  }
+}
+
 /** Share of white mixed into a status or accent colour to make the text that sits on its own tint (`*-on-soft`). */
 const ON_SOFT_WHITE = 0.42;
 
@@ -186,7 +262,12 @@ const ON_SOFT_WHITE = 0.42;
  */
 export function paletteTokens(colors: PaletteColors): Readonly<Partial<Record<HqColorRole, string>>> {
   const shadowInk = mix(colors.canvas, '#000000', 0.74);
+  const hues = Object.fromEntries(HQ_HUES.flatMap((hue) => {
+    const colour = deriveHue(hue, colors.raised, colors.surface);
+    return [[`--hq-hue-${hue}`, colour], [`--hq-hue-${hue}-soft`, alpha(colour, HUE_TINT)]];
+  })) as Partial<Record<HqColorRole, string>>;
   return {
+    ...hues,
     '--hq-canvas': colors.canvas, '--hq-nav': colors.nav, '--hq-surface': colors.surface,
     '--hq-surface-raised': colors.raised, '--hq-surface-overlay': colors.raised, '--hq-surface-sunken': colors.sunken,
     '--hq-surface-hover': alpha(colors.text, 0.07), '--hq-surface-pressed': alpha(colors.text, 0.12),
@@ -283,6 +364,10 @@ export interface PaletteDerivedContrastPair {
 }
 
 export const PALETTE_DERIVED_CONTRAST_PAIRS: readonly PaletteDerivedContrastPair[] = [
+  { fg: 'text', on: HQ_HUES.map((hue) => `hue-${hue}-soft@surface-raised`), min: 4.5 },
+  ...HQ_HUES.map((hue): PaletteDerivedContrastPair => ({
+    fg: `hue-${hue}`, on: ['surface-raised', 'surface', `hue-${hue}-soft@surface-raised`], min: 3,
+  })),
   { fg: 'success-on-soft', on: ['success-soft@surface-raised'], min: 4.5 },
   { fg: 'warning-on-soft', on: ['warning-soft@surface-raised'], min: 4.5 },
   { fg: 'danger-on-soft', on: ['danger-soft@surface-raised'], min: 4.5 },

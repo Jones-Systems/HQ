@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import {
   DEFAULT_PALETTE_ID, PALETTE_IDS, PALETTE_PRESETS, PALETTE_ROLES, PALETTE_ROLE_INFO, isPaletteHex, normalizeHex,
-  PALETTE_DERIVED_CONTRAST_PAIRS, paletteContrast, paletteDerivedContrast, paletteTokens, resolvePalette, weakestContrast,
+  PALETTE_DERIVED_CONTRAST_PAIRS, deriveHue, paletteContrast, paletteDerivedContrast, paletteTokens, resolvePalette, weakestContrast,
 } from '../src/palettes';
-import { HQ_ARTWORK_TOKENS, HQ_COLOR_ROLES } from '../src/tokens';
+import { HQ_ARTWORK_TOKENS, HQ_COLOR_ROLES, HQ_HUES } from '../src/tokens';
 
 describe('palette presets', () => {
   it('offers the four owner-selected palettes with Warm Graphite as the initial dark palette', () => {
@@ -79,6 +79,43 @@ describe('derived palette roles', () => {
     const failing = paletteDerivedContrast(colors).filter((row) => !row.pass);
     expect(failing.map((row) => row.fg)).toEqual(['success-on-soft']);
     expect(paletteTokens(colors)['--hq-success-on-soft']).toBe('#7A847D');
+  });
+});
+
+describe('category hues', () => {
+  const channels = (hex: string) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
+
+  // The spec's Warm Graphite example. The derivation reproduces it to within two levels per channel; the remaining
+  // difference is gamut mapping (the example clamps slightly differently).
+  const EXAMPLE = {
+    coral: '#F48A66', amber: '#E09855', lime: '#87B45F', green: '#61BA81', teal: '#1DB8A9',
+    cyan: '#34B1D9', blue: '#7AA7FF', violet: '#B09AFE', pink: '#FE79AD', grey: '#9FA9B6',
+  } as const;
+
+  it('derives the ten hues for Warm Graphite to within two levels of the specified example', () => {
+    const { raised, surface } = PALETTE_PRESETS.graphite.colors;
+    for (const hue of HQ_HUES) {
+      const derived = channels(deriveHue(hue, raised, surface));
+      const expected = channels(EXAMPLE[hue]);
+      derived.forEach((value, index) => expect(Math.abs(value - expected[index]!), `${hue} channel ${index}`).toBeLessThanOrEqual(2));
+    }
+  });
+
+  it('emits a hue and a soft tint for every name, in every preset, as canonical hex and an 18% rgba', () => {
+    for (const id of PALETTE_IDS) {
+      const tokens = paletteTokens(PALETTE_PRESETS[id].colors) as Record<string, string>;
+      for (const hue of HQ_HUES) {
+        expect(tokens[`--hq-hue-${hue}`], `${id} ${hue}`).toMatch(/^#[0-9A-F]{6}$/);
+        expect(tokens[`--hq-hue-${hue}-soft`], `${id} ${hue}-soft`).toMatch(/^rgba\(\d{1,3}, \d{1,3}, \d{1,3}, 0\.18\)$/);
+      }
+    }
+  });
+
+  it('keeps the ten hues apart: no two share a colour in any preset', () => {
+    for (const id of PALETTE_IDS) {
+      const tokens = paletteTokens(PALETTE_PRESETS[id].colors) as Record<string, string>;
+      expect(new Set(HQ_HUES.map((hue) => tokens[`--hq-hue-${hue}`])).size, id).toBe(HQ_HUES.length);
+    }
   });
 });
 

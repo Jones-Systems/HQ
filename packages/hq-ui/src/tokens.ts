@@ -3,7 +3,7 @@
  * Values live only in that CSS; `test/tokens.test.ts` proves this list equals its declarations.
  */
 
-/** 69 colour roles, each a `light-dark()` pair resolved by the `[data-theme]` / OS colour scheme. */
+/** 89 colour roles, each a `light-dark()` pair resolved by the `[data-theme]` / OS colour scheme. */
 export const HQ_COLOR_ROLES = [
   '--hq-canvas', '--hq-nav', '--hq-surface', '--hq-surface-raised', '--hq-surface-overlay', '--hq-surface-sunken',
   '--hq-field', '--hq-surface-hover', '--hq-surface-pressed', '--hq-surface-selected', '--hq-selected-hover',
@@ -17,8 +17,19 @@ export const HQ_COLOR_ROLES = [
   '--hq-warning-edge', '--hq-danger', '--hq-danger-soft', '--hq-danger-on-soft', '--hq-danger-edge', '--hq-danger-fill',
   '--hq-on-danger', '--hq-info', '--hq-info-soft', '--hq-info-on-soft', '--hq-info-edge', '--hq-skeleton',
   '--hq-skeleton-sheen', '--hq-scrim', '--hq-tooltip-bg', '--hq-tooltip-fg', '--hq-tooltip-muted', '--hq-shadow-ink',
-  '--hq-rim', '--hq-ring-float',
+  '--hq-rim', '--hq-ring-float', '--hq-hue-coral', '--hq-hue-coral-soft', '--hq-hue-amber', '--hq-hue-amber-soft',
+  '--hq-hue-lime', '--hq-hue-lime-soft', '--hq-hue-green', '--hq-hue-green-soft', '--hq-hue-teal', '--hq-hue-teal-soft',
+  '--hq-hue-cyan', '--hq-hue-cyan-soft', '--hq-hue-blue', '--hq-hue-blue-soft', '--hq-hue-violet',
+  '--hq-hue-violet-soft', '--hq-hue-pink', '--hq-hue-pink-soft', '--hq-hue-grey', '--hq-hue-grey-soft',
 ] as const;
+
+/**
+ * Category hues. A hue colours a graphic only (an 8px dot, an icon, a hairline, a calendar block edge, a chart mark),
+ * and the label beside it keeps the text colour; a hue never carries meaning alone. Each has a `hue-{name}` colour and a
+ * `hue-{name}-soft` tint. Modules map their own categories onto these ten.
+ */
+export const HQ_HUES = ['coral', 'amber', 'lime', 'green', 'teal', 'cyan', 'blue', 'violet', 'pink', 'grey'] as const;
+export type HqHue = (typeof HQ_HUES)[number];
 
 /** Theme-invariant artwork tokens: identical in every chrome theme, never `light-dark()`. */
 export const HQ_ARTWORK_TOKENS = [
