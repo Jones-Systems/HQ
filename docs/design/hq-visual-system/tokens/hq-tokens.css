@@ -348,6 +348,8 @@
   --hq-segmented-fg-hover: var(--hq-text);
   --hq-segmented-thumb: var(--hq-surface-selected);
   --hq-segmented-thumb-fg: var(--hq-text-selected);
+  --hq-segmented-thumb-hover: var(--hq-selected-hover);
+  --hq-segmented-bg-hover: var(--hq-control-hover);
   --hq-chip-bg: var(--hq-key);
   --hq-chip-bg-hover: var(--hq-key-hover);
   --hq-chip-fg: var(--hq-text);
@@ -427,6 +429,8 @@
   --hq-segmented-fg-hover: var(--hq-text);
   --hq-segmented-thumb: var(--hq-surface-selected);
   --hq-segmented-thumb-fg: var(--hq-text-selected);
+  --hq-segmented-thumb-hover: var(--hq-selected-hover);
+  --hq-segmented-bg-hover: var(--hq-control-hover);
   --hq-chip-bg: var(--hq-key);
   --hq-chip-bg-hover: var(--hq-key-hover);
   --hq-chip-fg: var(--hq-text);

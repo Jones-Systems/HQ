@@ -86,6 +86,15 @@ describe('form control styles', () => {
     expect(css).not.toMatch(/inset\s+-?[1-9]\d*px\s+0/);
     expect(css).not.toMatch(/aria-checked="true"\]::after/);
   });
+
+  it('seats a radius-thumb thumb inside the control radius, with the hover fills and the 600 selected weight the filled selection calls for', () => {
+    expect(body('.hq-segmented')).toMatch(/border-radius: var\(--hq-radius-control\)/);
+    expect(body('.hq-segmented-thumb')).toMatch(/border-radius: var\(--hq-radius-thumb\)/);
+    expect(body('.hq-segmented-item[aria-checked="true"]')).toMatch(/font-weight: var\(--hq-font-weight-semibold\)/);
+    expect(body('.hq-segmented-item:hover:not([aria-checked="true"]):not(:disabled)')).toMatch(/background: var\(--hq-segmented-bg-hover\)/);
+    const hoverThumb = rules.find(({ selectors }) => selectors.some((selector) => selector.startsWith('.hq-segmented:has(')));
+    expect(hoverThumb?.body).toMatch(/background: var\(--hq-segmented-thumb-hover\)/);
+  });
 });
 
 describe('overlay styles', () => {

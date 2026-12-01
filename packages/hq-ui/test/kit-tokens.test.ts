@@ -160,6 +160,8 @@ const PAIRS: readonly Pair[] = [
   { fg: 'segmented-fg', on: 'segmented-track', min: 4.5, why: 'unselected segment label' },
   { fg: 'segmented-fg-hover', on: 'segmented-track', min: 4.5, why: 'hovered segment label' },
   { fg: 'segmented-thumb-fg', on: 'segmented-thumb', min: 4.5, why: 'selected segment label' },
+  { fg: 'segmented-thumb-fg', on: 'segmented-thumb-hover', min: 4.5, why: 'selected segment label while hovered' },
+  { fg: 'segmented-fg-hover', on: 'segmented-bg-hover', min: 4.5, why: 'hovered unselected segment label' },
   { fg: 'chip-fg', on: 'chip-bg', min: 4.5, why: 'chip label' },
   { fg: 'chip-fg', on: 'chip-bg-hover', min: 4.5, why: 'hovered chip label' },
   { fg: 'tooltip-fg', on: 'tooltip-bg', min: 4.5, why: 'tooltip text' },
