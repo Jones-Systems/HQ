@@ -5,7 +5,7 @@
  * capture itself; Matrix is a grid of the project's views and versions that adds or removes panels. Captures are never
  * filtered, blended or faded here: the toggle swaps which panel is shown, instantly.
  */
-import { useMemo, type ReactNode } from 'react';
+import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import type { VersionSummary } from '../contract.ts';
 import type { CompareController, CompareSnapshot } from '../controller.ts';
 import { MAX_PANELS, type Panel } from '../model.ts';
@@ -47,19 +47,42 @@ export function pairAvailability(panels: readonly Panel[]): PairAvailability {
   return { ok: true, pair: { baseline: baselines[0]!, candidate: candidates[0]! } };
 }
 
-/** Baseline or candidate, one at a time. The panel is the same one the strip shows, so its details and marks stay available. */
+const INTERACTIVE = 'input, textarea, select, button, a, [role="slider"], [role="button"], [contenteditable="true"]';
+const other = (side: BeforeAfterSide): BeforeAfterSide => (side === 'before' ? 'after' : 'before');
+
+/**
+ * Baseline or candidate, one at a time. The panel is the same one the strip shows, so its details and marks stay available.
+ * `B` swaps which one is shown and holding Space shows the other while held: a cut, never a blend and never an automatic blink.
+ */
 export function BeforeAfter({ pair, side, onSide, renderPanel }: {
   readonly pair: { readonly baseline: Panel; readonly candidate: Panel };
   readonly side: BeforeAfterSide;
   readonly onSide: (side: BeforeAfterSide) => void;
   readonly renderPanel: (panel: Panel) => ReactNode;
 }) {
-  const shown = side === 'before' ? pair.baseline : pair.candidate;
-  return <div className="cmp-before-after hq-enter-fade" data-before-after={side}>
+  const [peek, setPeek] = useState(false);
+  useEffect(() => {
+    const onControl = (target: EventTarget | null) => target instanceof Element && target.closest(INTERACTIVE) !== null;
+    const down = (event: KeyboardEvent) => {
+      if (event.altKey || event.ctrlKey || event.metaKey || event.defaultPrevented || onControl(event.target)) return;
+      if (event.key === 'b' || event.key === 'B') { event.preventDefault(); if (!event.repeat) onSide(other(side)); }
+      else if (event.key === ' ') { event.preventDefault(); setPeek(true); }
+    };
+    const up = (event: KeyboardEvent) => { if (event.key === ' ') setPeek(false); };
+    const release = () => setPeek(false);
+    document.addEventListener('keydown', down);
+    document.addEventListener('keyup', up);
+    window.addEventListener('blur', release);
+    return () => { document.removeEventListener('keydown', down); document.removeEventListener('keyup', up); window.removeEventListener('blur', release); };
+  }, [side, onSide]);
+  const showing = peek ? other(side) : side;
+  const shown = showing === 'before' ? pair.baseline : pair.candidate;
+  return <div className="cmp-before-after" data-before-after={showing} data-peek={peek || undefined}>
     <div className="cmp-segmented" role="group" aria-label="Which side to show">
       <Button size="sm" variant="ghost" aria-pressed={side === 'before'} onClick={() => onSide('before')}>Before <small>baseline</small></Button>
       <Button size="sm" variant="ghost" aria-pressed={side === 'after'} onClick={() => onSide('after')}>After <small>candidate</small></Button>
     </div>
+    <p className="cmp-hint">Press B to swap, or hold Space to look at the other one. The captures are shown as they are saved.</p>
     <div className="cmp-strip" key={shown.id}>{renderPanel(shown)}</div>
   </div>;
 }

@@ -107,6 +107,39 @@ describe('Before / after', () => {
     expect(shown()).toEqual(['a']);
   });
 
+  it('B swaps the side, and holding Space shows the other one only while it is held', async () => {
+    await show(sample(), { mode: 'before-after' });
+    const shown = () => [...document.querySelectorAll('[data-panel-id]')].map((element) => element.getAttribute('data-panel-id'));
+    expect(shown()).toEqual(['a']);
+    fireEvent.keyDown(document.body, { key: 'b' });
+    expect(shown()).toEqual(['b']);
+    expect(side(/^After/).getAttribute('aria-pressed')).toBe('true');
+    // Holding Space looks at the other one without changing the choice; releasing goes back. It is a cut, with no timer.
+    fireEvent.keyDown(document.body, { key: ' ' });
+    expect(shown()).toEqual(['a']);
+    expect(document.querySelector('[data-before-after]')?.getAttribute('data-peek')).toBe('true');
+    expect(side(/^After/).getAttribute('aria-pressed')).toBe('true');
+    fireEvent.keyUp(document.body, { key: ' ' });
+    expect(shown()).toEqual(['b']);
+    expect(document.querySelector('[data-before-after]')?.hasAttribute('data-peek')).toBe(false);
+    // A held B does not flip back and forth.
+    fireEvent.keyDown(document.body, { key: 'B', repeat: true });
+    expect(shown()).toEqual(['b']);
+  });
+
+  it('leaves B and Space to a focused control, and lets go of a held Space when the window loses focus', async () => {
+    await show(sample(), { mode: 'before-after' });
+    const shown = () => [...document.querySelectorAll('[data-panel-id]')].map((element) => element.getAttribute('data-panel-id'));
+    fireEvent.keyDown(side(/^After/), { key: 'b' });
+    fireEvent.keyDown(side(/^After/), { key: ' ' });
+    expect(shown()).toEqual(['a']);
+    expect(document.querySelector('[data-before-after]')?.hasAttribute('data-peek')).toBe(false);
+    fireEvent.keyDown(document.body, { key: ' ' });
+    expect(shown()).toEqual(['b']);
+    fireEvent.blur(window);
+    expect(shown()).toEqual(['a']);
+  });
+
   it('falls back to side by side and says why when the pair is incomplete', async () => {
     const controller = sample();
     await act(async () => { controller.setRole(b, 'reference'); });

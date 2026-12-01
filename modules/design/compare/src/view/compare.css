@@ -132,6 +132,7 @@
 .cmp-mode-note { margin: 0; padding: 6px 10px; border-radius: var(--hq-radius-md); background: var(--hq-surface-sunken); box-shadow: inset 0 0 0 1px var(--hq-border); color: var(--hq-text-muted); font: var(--hq-type-small); }
 .cmp-before-after { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
 .cmp-before-after .cmp-segmented { align-self: flex-start; }
+.cmp-hint { margin: 0; color: var(--hq-text-muted); font: var(--hq-type-small); }
 .cmp-before-after .cmp-segmented small { margin-left: 4px; color: var(--hq-text-muted); font: var(--hq-type-meta); }
 .cmp-matrix { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
 .cmp-matrix-row { display: grid; grid-template-columns: minmax(120px, 200px) minmax(0, 1fr); gap: 12px; align-items: start; padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); }
