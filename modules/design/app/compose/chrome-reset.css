@@ -57,3 +57,9 @@
 
 /* The interactive panel under Projects stands apart from the gallery above it. */
 .hqd-compose-body > .hqw-panel { margin-top: 28px; }
+
+/* An empty view says why and offers the one next step, left-aligned in the place its content will be. */
+.hqd-chrome .hqd-empty-guide { display: grid; justify-items: start; gap: var(--hq-space-sm, 8px); max-width: 60ch; padding: var(--hq-space-lg, 16px); border: 1px dashed var(--hqd-line); border-radius: var(--hq-radius-md, 8px); }
+.hqd-chrome .hqd-empty-guide p { margin: 0; }
+.hqd-chrome .hqd-empty-guide p + p { color: var(--hqd-muted); }
+.hqd-chrome .hqd-empty-hint { color: var(--hqd-muted); }

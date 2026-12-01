@@ -4,6 +4,8 @@ import { useToast } from '@hq/ui';
 import type { DesignSectionProps } from '../../../ui/contract.ts';
 import { performanceClock } from '../../../components/src/workspace/fakes.ts';
 import { ComponentsWorkspace } from '../../../components/ui/index.ts';
+import { itemSub } from '../../../ui/src/navigation.ts';
+import { componentsRoute } from '../components-route.ts';
 import '../../../components/ui/components.css';
 import { FAKE_TAG, SYNTHETIC_TAG } from '../labels.ts';
 
@@ -19,7 +21,7 @@ async function copyTokenId(id: string): Promise<void> {
 }
 
 /** Component execution is held: sandbox frames inherit the shell CSP (script-src 'self'). */
-function ComponentsViewContent({ context: shell, appearance, navigate }: DesignSectionProps) {
+function ComponentsViewContent({ context: shell, appearance, navigate, sub, navigateSub }: DesignSectionProps) {
   const context = useDesignProject(shell);
   const workspace = useDesignWorkspace();
   const toast = useToast();
@@ -28,7 +30,8 @@ function ComponentsViewContent({ context: shell, appearance, navigate }: DesignS
   return <SectionFrame lane="T10 components" entry="components/ui › ComponentsWorkspace" tags={workspace.bridged ? [workspace.storageTag] : [FAKE_TAG, SYNTHETIC_TAG]}
     scope={<ProjectScope project={context} navigate={navigate} />}
     notes={['component scripts HELD by the shell CSP (sandbox direction pending)', workspace.storageTag.text]}>
-    <ComponentsWorkspace library={library} clock={performanceClock} appearance={appearance} copyTokenId={copyTokenId}
+    <ComponentsWorkspace library={library} clock={performanceClock} appearance={appearance} copyTokenId={copyTokenId} {...componentsRoute(sub)}
+      onNavigate={(next) => navigateSub(next.view === 'components' ? (next.itemId === undefined ? null : itemSub(next.itemId)) : next.view)}
       onSendToTaste={({ componentId, name, revision, variantId, variantName }) => sendToTaste({
         id: `${componentId}-r${revision}-${variantId ?? 'base'}`,
         kind: 'component',

@@ -39,9 +39,18 @@ export interface ComponentsWorkspaceProps {
   readonly appearance: 'light' | 'dark';
   /** Queues the shown component and variant for a Taste rating. Omit it and the action is not offered. */
   readonly onSendToTaste?: (subject: ComponentTasteSubject) => void;
+  /**
+   * Which view is showing, when the host's route decides it. Without it the tabs keep their own state (isolated previews).
+   * With it, choosing a tab or a library entry asks the host to navigate through `onNavigate` instead of changing it here.
+   */
+  readonly view?: ComponentsView;
+  /** The library entry the route names. Unknown to this library, it is said so and the first entry is shown instead. */
+  readonly itemId?: string | null;
+  readonly onNavigate?: (next: { readonly view: ComponentsView; readonly itemId?: ComponentId }) => void;
 }
 
-type Tab = 'components' | 'tokens' | 'motion';
+export type ComponentsView = 'components' | 'tokens' | 'motion';
+type Tab = ComponentsView;
 const TABS: readonly { readonly id: Tab; readonly label: string }[] = [
   { id: 'components', label: 'Components' },
   { id: 'tokens', label: 'Tokens' },
@@ -134,9 +143,11 @@ function Stage({ selection, input, systems, tokens, runner, backdrop, width, onB
   </div>;
 }
 
-export function ComponentsWorkspace({ library, clock, appearance, runner, onSendToTaste, copyTokenId }: ComponentsWorkspaceProps) {
+export function ComponentsWorkspace({ library, clock, appearance, runner, onSendToTaste, copyTokenId, view, itemId = null, onNavigate }: ComponentsWorkspaceProps) {
   const toast = useToast();
-  const [tab, setTab] = useState<Tab>('components');
+  const [ownTab, setOwnTab] = useState<Tab>('components');
+  const tab = view ?? ownTab;
+  const setTab = (next: Tab) => { if (onNavigate !== undefined && view !== undefined) onNavigate({ view: next }); else setOwnTab(next); };
   const [catalog, setCatalog] = useState<readonly CatalogEntry[]>([]);
   const [systems, setSystems] = useState<readonly DesignSystem[]>([]);
   const [studies, setStudies] = useState<readonly MotionStudy[]>([]);
@@ -197,9 +208,14 @@ export function ComponentsWorkspace({ library, clock, appearance, runner, onSend
     }
   }, [library, toast]);
 
+  // The route's entry when this library has it; otherwise the first, so the stage is never empty while there are components.
+  const routed = itemId !== null && catalog.some((entry) => entry.id === itemId) ? itemId : null;
   useEffect(() => {
-    if (selection === null && catalog[0] !== undefined) void open(catalog[0].id);
-  }, [catalog, selection, open]);
+    if (routed !== null) { if (selection?.source.componentId !== routed) void open(routed as ComponentId); }
+    else if (selection === null && catalog[0] !== undefined) void open(catalog[0].id);
+  }, [catalog, selection, open, routed]);
+  const unknownItem = loaded && itemId !== null && routed === null ? itemId : null;
+  const openEntry = (id: ComponentId) => { if (onNavigate !== undefined && view !== undefined) onNavigate({ view: 'components', itemId: id }); else void open(id); };
 
   const study = studies[studyIndex];
   useEffect(() => {
@@ -265,9 +281,18 @@ export function ComponentsWorkspace({ library, clock, appearance, runner, onSend
       <Skeleton shape="block" height="220px" />
     </div> : null}
 
+    {loaded && tab === 'components' && unknownItem !== null ? <InlineNotice tone="warning" title="That component isn’t in this library">
+      “{unknownItem}” isn’t one of this project’s components, so the first one is shown. Pick another from the library.
+    </InlineNotice> : null}
     {loaded && tab === 'components' ? <div role="tabpanel" id="hqc-panel-components" aria-labelledby="hqc-tab-components" className="hqc-bench">
-      {catalog.length === 0 ? <p className="hqc-note">No components yet.</p> : <>
-        <LibraryNav catalog={catalog} current={selection?.source.componentId ?? null} onOpen={(id) => void open(id)} />
+      {catalog.length === 0 ? <div className="hqc-empty">
+        <p className="hqc-note">This project has no components yet. Components are listed here once the project has them.</p>
+        <div className="hqc-empty-actions">
+          <Button size="sm" onClick={() => setTab('tokens')}>See tokens</Button>
+          <Button size="sm" onClick={() => setTab('motion')}>See motion studies</Button>
+        </div>
+      </div> : <>
+        <LibraryNav catalog={catalog} current={selection?.source.componentId ?? null} onOpen={openEntry} />
         {selection === null || input === null ? <div className="hqc-loading hqc-bench-loading" aria-busy="true">
           <Skeleton shape="block" height="96px" />
           <Skeleton shape="block" height="220px" />
@@ -289,7 +314,10 @@ export function ComponentsWorkspace({ library, clock, appearance, runner, onSend
     </div> : null}
 
     {loaded && tab === 'tokens' ? <div role="tabpanel" id="hqc-panel-tokens" aria-labelledby="hqc-tab-tokens">
-      {systems.length === 0 ? <p className="hqc-note">No design systems yet.</p> : systems.map((system) => <TokenBoard key={system.id} system={system} copyTokenId={copyTokenId} />)}
+      {systems.length === 0 ? <div className="hqc-empty">
+        <p className="hqc-note">This project has no design system yet, so there are no tokens to show. Tokens appear here when it has one.</p>
+        <div className="hqc-empty-actions"><Button size="sm" onClick={() => setTab('components')}>Back to components</Button></div>
+      </div> : systems.map((system) => <TokenBoard key={system.id} system={system} copyTokenId={copyTokenId} />)}
     </div> : null}
 
     {loaded && tab === 'motion' ? <div role="tabpanel" id="hqc-panel-motion" aria-labelledby="hqc-tab-motion">
@@ -299,7 +327,10 @@ export function ComponentsWorkspace({ library, clock, appearance, runner, onSend
           {studies.map((item, index) => <option key={item.id} value={index}>{item.title}</option>)}
         </select>
       </label> : null}
-      {study === undefined ? <p className="hqc-note">No motion studies yet.</p> : <MotionPlayer
+      {study === undefined ? <div className="hqc-empty">
+        <p className="hqc-note">This project has no motion studies yet. A study replays how one component moves; it needs a component to study.</p>
+        <div className="hqc-empty-actions"><Button size="sm" onClick={() => setTab('components')}>Back to components</Button></div>
+      </div> : <MotionPlayer
         study={study}
         target={motionTarget === null || motionInput === null ? null : { source: motionTarget, input: motionInput }}
         clock={clock}
