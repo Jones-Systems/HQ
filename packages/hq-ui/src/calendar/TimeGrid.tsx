@@ -247,7 +247,8 @@ export function TimeGrid({ days, events, zone, now: clock, onChange, onResizeSta
     gesture.current = { edge, x: event.clientX, y: event.clientY, scroll: hours.current?.scrollTop ?? 0, pointerId: event.pointerId, event: x.event, moved: false, preview: null, lane: null,
       holder: edge === 'move' ? event.currentTarget.closest<HTMLElement>('.hq-calendar-time-event') : null, anchorDay: x.event.day, last: { x: event.clientX, y: event.clientY },
       offset: (event.clientY - rect.top) * 60 / CALENDAR_HOUR_HEIGHT - x.start };
-    event.currentTarget.setPointerCapture?.(event.pointerId);
+    // The window listeners carry the gesture; capture only keeps the cursor steady, and a pointer that has already ended refuses it.
+    try { event.currentTarget.setPointerCapture?.(event.pointerId); } catch { /* nothing to capture */ }
   };
   const beginCreate = (event: PointerEvent, day: string) => {
     if (!onCreate || event.button !== 0 || event.target !== event.currentTarget || event.pointerType === 'touch') return;
@@ -357,5 +358,9 @@ function Ghost({ vars }: { vars: Readonly<Record<string, string>> }) {
 function TimeMarker({ start, end, className, label, conflict }: { start: number; end: number; className: string; label: string; conflict?: boolean }) {
   const ref = useRef<HTMLDivElement>(null);
   useCssVars(ref, { '--hq-calendar-event-top': `${Math.max(0, start) * CALENDAR_HOUR_HEIGHT / 60}px`, '--hq-calendar-event-height': `${Math.max(0, Math.min(1440, end) - Math.max(0, start)) * CALENDAR_HOUR_HEIGHT / 60}px` });
-  return <div ref={ref} className={className} aria-label={label} data-conflict={conflict ? '' : undefined}>{className.includes('hq-calendar-time-preview') ? label : null}</div>;
+  // What is drawn is the short range ("10:15–11:15 a.m."), which fits a narrow column; the spoken label keeps the whole sentence.
+  const first = calendarClock(start);
+  const last = calendarClock(end);
+  const range = first.slice(-4) === last.slice(-4) ? `${first.slice(0, -5)}–${last}` : `${first}–${last}`;
+  return <div ref={ref} className={className} aria-label={label} data-conflict={conflict ? '' : undefined}>{className.includes('hq-calendar-time-preview') ? `${conflict ? '! ' : ''}${range}` : null}</div>;
 }

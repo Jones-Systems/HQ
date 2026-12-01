@@ -142,6 +142,8 @@ describe('scheduling gestures: create, carry, edges, conflicts and cancel', () =
     fireEvent.pointerMove(window, { pointerId: 1, clientX: 300, clientY: y(675) });
     const preview = container.querySelector('.hq-calendar-time-preview--create')!;
     expect(preview.getAttribute('aria-label')).toContain('New block 10:00 a.m.–11:15 a.m.');
+    // What is drawn is the short range so it fits a narrow column; the spoken label keeps the whole sentence.
+    expect(preview.textContent).toBe('10:00–11:15 a.m.');
     expect(onCreate).not.toHaveBeenCalled();
     fireEvent.pointerUp(window, { pointerId: 1, clientX: 300, clientY: y(675) });
     expect(onCreate).toHaveBeenCalledExactlyOnceWith(day, 600, 75);
