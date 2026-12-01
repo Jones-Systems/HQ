@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState, type ComponentType, type 
 import { WORKSPACE_DOMAINS, WORKSPACE_SCOPE, createReferencePort, type ReferenceNotice } from './references';
 import type { ReferenceProvider, ReturnContext } from '@hq/contracts/references';
 import type { ShellState } from './state';
-import { ErrorBoundary, InlineNotice, PAGE_TRANSITION_CLASS, Splitter, ToastViewport, navigateWithTransition, toast } from '@hq/ui';
+import { CommandRegistryProvider, ErrorBoundary, InlineNotice, PAGE_TRANSITION_CLASS, Splitter, ToastViewport, navigateWithTransition, toast, useRegisteredCommands } from '@hq/ui';
 import { deactivateDesktopPreview, overlayDesktopPreview, selectDesktopProject, subscribeDesktopProject } from './interactive-runtime';
 import { ServiceSettings } from './ServiceSettings';
 import { usePalette } from './appearance/usePalette';
@@ -39,6 +39,8 @@ export interface PresentationShellProps {
 
 function WorkspaceApp({ modules, presentation, referenceProviders }: PresentationShellProps) {
   const [storage] = useState(storagePort);
+  // One palette for the whole app: whatever a mounted module registers is listed in it, under the module's own heading.
+  const hostCommands = useRegisteredCommands();
   const [context, setContext] = useState(CONTEXT);
   const contextRef = useRef(context); contextRef.current = context;
   const [projectMountId, setProjectMountId] = useState(CONTEXT.id);
@@ -189,11 +191,13 @@ function WorkspaceApp({ modules, presentation, referenceProviders }: Presentatio
         returnLabel={DOMAIN_LABELS[state.domain]} target={settingsTarget} appearance={appearance} onAppearanceChange={setAppearance} palette={palette} dark={theme === 'dark'} />}
     </div>
     <CommandPalette domain={state.domain} destinations={state.destinations} settingsOpen={settingsOpen}
-      projectId={context.id} appearance={appearance} references={references} storage={storage}
+      projectId={context.id} appearance={appearance} references={references} storage={storage} hostCommands={hostCommands}
       returnFrame={returnFrame ? { label: returnFrame.context.label, onBack: goBack } : null}
       onNavigate={go} onOpenSettings={openSettings} onAppearance={next => changeAppearance(next, false)} />
     <ToastViewport />
   </div>;
 }
 
-export function PresentationShell(props: PresentationShellProps) { return <DataSourcesProvider><WorkspaceApp {...props} /></DataSourcesProvider>; }
+export function PresentationShell(props: PresentationShellProps) {
+  return <DataSourcesProvider><CommandRegistryProvider><WorkspaceApp {...props} /></CommandRegistryProvider></DataSourcesProvider>;
+}

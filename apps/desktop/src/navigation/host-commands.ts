@@ -1,9 +1,10 @@
+import type { HostCommand } from '@hq/ui';
 import type { Chord } from './platform';
 
 /**
- * A command a module hands to the shell's one palette. The shape mirrors `HostCommand` in `@hq/ui`'s command registry
- * (`useRegisterCommands(scope, commands)`), so the shell lists whatever is registered without knowing which module
- * registered it. A module never mounts a palette of its own.
+ * A command a module hands to the shell's one palette: `HostCommand` from `@hq/ui`'s command registry
+ * (`useRegisterCommands(scope, commands)`), widened so the palette also takes a ready key chord. The shell lists
+ * whatever is registered without knowing which module registered it. A module never mounts a palette of its own.
  */
 export interface HostCommandLike {
   readonly id: string;
@@ -18,6 +19,9 @@ export interface HostCommandLike {
   readonly disabledReason?: string;
   run(): void;
 }
+
+/** Compile-time check that every registered `HostCommand` is something the palette accepts. */
+export const asPaletteCommand = (command: HostCommand): HostCommandLike => command;
 
 export const HOST_GROUP_FALLBACK = 'Commands';
 export const hostGroupId = (group: string | undefined): string => `host:${(group ?? HOST_GROUP_FALLBACK).trim().toLowerCase()}`;

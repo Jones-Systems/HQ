@@ -596,7 +596,8 @@
     "apps/desktop/src/navigation/shortcuts.ts",
     "apps/desktop/src/navigation/navigation.css",
     "apps/desktop/src/navigation/host-commands.ts",
-    "apps/desktop/src/navigation/recents.ts"
+    "apps/desktop/src/navigation/recents.ts",
+    "apps/desktop/src/PresentationShell.tsx"
    ],
    "selectors": [
     {
@@ -668,6 +669,11 @@
     {
      "journey": "entry points, states and selectors derived from source (no check run)",
      "state": "unverified"
+    },
+    {
+     "journey": "commands a module registers through the kit listed in the one palette (apps/desktop/src/App.palette.test.tsx)",
+     "state": "verified",
+     "note": "2026-12-01, branch design/hq-overhaul-b2-shell-20261201; happy-dom stand-in module, not the real Design module"
     }
    ]
   },
@@ -1665,8 +1671,9 @@
      "note": "2026-12-01, branch design/hq-overhaul-b1-kit-20261201; happy-dom has no layout, pixels, animation engine or assistive technology"
     },
     {
-     "journey": "the shell palette consuming it",
-     "state": "unverified"
+     "journey": "the shell palette consuming it, through the real provider (apps/desktop/src/App.palette.test.tsx)",
+     "state": "verified",
+     "note": "2026-12-01, branch design/hq-overhaul-b2-shell-20261201; happy-dom with a stand-in module that registers commands: grouping, shortcut keys, disabled reason, recents and removal on unmount; no pixels, animation or assistive technology"
     }
    ]
   },
