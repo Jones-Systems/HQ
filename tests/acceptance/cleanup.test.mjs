@@ -81,7 +81,8 @@ test('a ready child that ignores SIGTERM is closed by SIGKILL after the TERM gra
   child.once('close', (code, signal) => {
     closed = { code, signal, at: performance.now() };
   });
-  assert.deepEqual(await once(child, 'message', { signal: AbortSignal.timeout(10_000) }), ['ready']);
+  const [message] = await once(child, 'message', { signal: AbortSignal.timeout(10_000) });
+  assert.equal(message, 'ready');
 
   const started = performance.now();
   const cleanup = await runtime.close();
