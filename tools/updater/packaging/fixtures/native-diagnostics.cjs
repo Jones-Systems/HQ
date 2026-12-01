@@ -21,6 +21,18 @@ const INVENTORY_STAGES = [
   'zombie-after', 'observer', 'boot-after', 'unavailable',
 ];
 const INVENTORY_RECHECKS = ['not-run', 'same-live', 'reused', 'unavailable'];
+const INVENTORY_PATH_RESULTS = ['zero', 'negative', 'invalid-positive'];
+const INVENTORY_UID_CLASSES = ['root', 'caller', 'other'];
+const INVENTORY_PROCESS_CLASSES = {
+  pid: ['pid1', 'other'],
+  parent: ['zero', 'nonzero'],
+  system: ['yes', 'no'],
+  exiting: ['yes', 'no'],
+  state: ['idle', 'run', 'sleep', 'stop', 'other'],
+  effectiveUid: INVENTORY_UID_CLASSES,
+  realUid: INVENTORY_UID_CLASSES,
+  savedUid: INVENTORY_UID_CLASSES,
+};
 const GUARDS = ['gate-reconciliation-present', 'installation-gate-owner', 'gate-reconciliation-contended', 'gate-owner-changed', 'gate-owner-liveness', 'gate-acquisition-race', 'profile-singleton', 'session-claim', 'writer-inventory', 'writer-process', 'writer-session'];
 const EXECUTABLE_CLASSES = ['inventory', 'bundle-main', 'framework-child', 'other', 'unknown'];
 const ROOT_CLASSES = ['target-bundle', 'state-root', 'transaction-bundle', 'retained-bundle', 'other', 'unknown'];
@@ -160,6 +172,20 @@ function describeIdentityFailure(error, UpdateError) {
     return { reason: 'inventory-output-rejected' };
   }
 }
+function projectInventoryProcessClass(value) {
+  closed(value, Object.keys(INVENTORY_PROCESS_CLASSES));
+  return Object.fromEntries(Object.entries(INVENTORY_PROCESS_CLASSES).map(([key, values]) => [key, selected(value[key], values)]));
+}
+function projectLivePathFailure(inventory) {
+  if (inventory.recheck !== 'same-live' || !['path-before', 'path-after'].includes(inventory.stage)) return {};
+  if (!INVENTORY_PATH_RESULTS.includes(inventory.pathResult)) return {};
+  try {
+    const before = projectInventoryProcessClass(inventory.before);
+    const recheckClass = projectInventoryProcessClass(inventory.recheckClass);
+    if (before.pid === recheckClass.pid) return { pathResult: inventory.pathResult, before, recheckClass };
+  } catch { /* Optional classifications can be absent or malformed in saved records. */ }
+  return {};
+}
 function projectPreparation(role, stage, operation, failure) {
   if (role !== 'installer' || stage !== 'prepare-error' || !['identity', 'process-table'].includes(operation)) return {};
   const result = { prepareOperation: operation };
@@ -171,7 +197,7 @@ function projectPreparation(role, stage, operation, failure) {
     const { stage, errno, recheck } = inventory;
     if (INVENTORY_STAGES.includes(stage) && INVENTORY_RECHECKS.includes(recheck) &&
         (errno === null || (Number.isInteger(errno) && errno >= 0 && errno <= 4095))) {
-      result.prepareIdentityFailure.inventory = { stage, errno, recheck };
+      result.prepareIdentityFailure.inventory = { stage, errno, recheck, ...projectLivePathFailure(inventory) };
     }
   }
   return result;

@@ -347,6 +347,43 @@ test('real fresh helper gate, singleton and writer refusals remain distinct befo
   });
 });
 
+const livePathClass = {
+  pid: 'other', parent: 'nonzero', system: 'no', exiting: 'no', state: 'sleep',
+  effectiveUid: 'root', realUid: 'root', savedUid: 'root',
+};
+const livePathRecheckClass = { ...livePathClass, exiting: 'yes', state: 'run' };
+
+test('saved installer milestones omit incomplete or invalid live path classes', async () => {
+  await withOwnedDirectory(scratch, 'installer-path-projection-', async root => {
+    const stateRoot = path.join(root, 'lifecycle/state');
+    const validDetail = { pathResult: 'zero', before: livePathClass, recheckClass: livePathRecheckClass };
+    const cases = [
+      { detail: { ...validDetail, before: { ...livePathClass, executable: sentinel } } },
+      { detail: { ...validDetail, recheckClass: { ...livePathRecheckClass, pid: 2147000001 } } },
+      { detail: { ...validDetail, recheckClass: { ...livePathRecheckClass, pid: 'pid1' } } },
+      { detail: { ...validDetail, recheckClass: { ...livePathRecheckClass, state: 'zombie' } } },
+      { detail: { pathResult: 'zero', before: livePathClass } },
+      { detail: { ...validDetail, pathResult: sentinel } },
+      { detail: validDetail, recheck: 'reused' },
+      { detail: validDetail, stage: 'process-before' },
+    ];
+    for (const [index, item] of cases.entries()) {
+      const buildSequence = index + 1;
+      const output = path.join(root, 'output-' + buildSequence);
+      fs.mkdirSync(output);
+      const inventory = { stage: item.stage ?? 'path-before', errno: 2, recheck: item.recheck ?? 'same-live' };
+      write(path.join(stateRoot, 'diagnostic-installer-' + buildSequence + '-prepare-error.json'), {
+        stage: 'prepare-error', category: 'recovery-required', refusal: null, prepareOperation: 'identity',
+        prepareIdentityFailure: { reason: 'inventory-execution-failed', inventory: { ...inventory, ...item.detail } },
+      });
+      const snapshot = diagnostics.captureFailure({ output, root, production, archive,
+        active: { scenario: 'lifecycle', journey: 'fresh', buildSequence, stateRoot } });
+      assert.deepEqual(snapshot.milestones['installer:prepare-error'].prepareIdentityFailure,
+        { reason: 'inventory-execution-failed', inventory });
+    }
+  });
+});
+
 test('installer fixtures retain exact stage ordering and preserve original failures', async t => {
   const source = fs.readFileSync(path.resolve(__dirname, '../fixtures/native-install.cjs'), 'utf8');
   const stages = ['entered', 'setup', 'read', 'input-read', 'validate', 'input-validated',
@@ -360,6 +397,10 @@ test('installer fixtures retain exact stage ordering and preserve original failu
     { name: 'unclassified installer identity failure', stopsAt: 'identity', errorStage: 'prepare-error', operation: 'identity' },
     { name: 'inventory executable refusal', stopsAt: 'identity', errorStage: 'prepare-error', operation: 'identity', inventory: 'rejection',
       expectedIdentityFailure: { reason: 'inventory-execution-failed', inventory: { stage: 'path-before', errno: 2, recheck: 'same-live' } } },
+    { name: 'live executable-path failure retains closed process classes', stopsAt: 'identity', errorStage: 'prepare-error',
+      operation: 'identity', inventory: 'live-path-failure',
+      expectedIdentityFailure: { reason: 'inventory-execution-failed', inventory: { stage: 'path-before', errno: 2, recheck: 'same-live',
+        pathResult: 'zero', before: livePathClass, recheckClass: livePathRecheckClass } } },
     { name: 'malformed inventory output', stopsAt: 'identity', errorStage: 'prepare-error', operation: 'identity', inventory: 'malformed',
       expectedIdentityFailure: { reason: 'inventory-output-rejected' } },
     { name: 'inventory output fails validation', stopsAt: 'identity', errorStage: 'prepare-error', operation: 'identity', inventory: 'incomplete',
@@ -394,9 +435,11 @@ test('installer fixtures retain exact stage ordering and preserve original failu
           const executable = path.resolve(__dirname, '../../process-inventory');
           assert.equal(file, executable);
           assert.deepEqual(args, []);
-          if (testCase.inventory === 'rejection') {
+          if (['rejection', 'live-path-failure'].includes(testCase.inventory)) {
+            const detail = testCase.inventory === 'live-path-failure'
+              ? ' path-result=zero before=other,nonzero,no,no,sleep,root,root,root recheck-class=other,nonzero,no,yes,run,root,root,root' : '';
             return Promise.reject(Object.assign(new Error(sentinel), {
-              code: 2, stderr: 'HQ inventory failure: stage=path-before errno=2 recheck=same-live\n', stdout: sentinel,
+              code: 2, stderr: 'HQ inventory failure: stage=path-before errno=2 recheck=same-live' + detail + '\n', stdout: sentinel,
             }));
           }
           const pid = process.pid === 0x7ffffffe ? 0x7ffffffd : 0x7ffffffe;
