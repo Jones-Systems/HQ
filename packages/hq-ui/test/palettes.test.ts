@@ -54,6 +54,26 @@ describe('derived palette roles', () => {
     }
   });
 
+  it('derives the structural roles from the palette: key, tooltip, shadow ink, rim, float ring and scrim', () => {
+    const colors = PALETTE_PRESETS.graphite.colors;
+    const tokens = paletteTokens(colors);
+    expect(tokens['--hq-shadow-ink']).toBe('#0D0C0C');
+    expect(tokens['--hq-scrim']).toBe('rgba(13, 12, 12, 0.62)');
+    expect(tokens['--hq-border-strong']).toBe('#6F6862');
+    expect(tokens['--hq-ring-float']).toBe('rgba(247, 242, 236, 0.18)');
+    expect(tokens['--hq-rim']).toBe('rgba(247, 242, 236, 0.07)');
+    expect(tokens['--hq-key']).toBe(colors.control);
+    expect(tokens['--hq-key-edge']).toBe('rgba(156, 147, 137, 0.65)');
+    expect(tokens['--hq-key-edge-hover']).toBe(colors.controlBorder);
+    expect(tokens['--hq-field']).toBe(colors.sunken);
+    expect(tokens['--hq-tooltip-fg']).toBe(colors.text);
+    // Menus and popovers keep the card fill in every palette: lifting it fails 4.5:1 (owner decision D7).
+    for (const id of PALETTE_IDS) {
+      const preset = paletteTokens(PALETTE_PRESETS[id].colors);
+      expect(preset['--hq-surface-overlay'], id).toBe(preset['--hq-surface-raised']);
+    }
+  });
+
   it('measures the derived pairs on the colours paletteTokens emits, so a failing pair is reported', () => {
     const colors = resolvePalette('graphite', { success: '#1A2B1F' });
     const failing = paletteDerivedContrast(colors).filter((row) => !row.pass);
