@@ -139,7 +139,8 @@ function mutations(work, boundary) {
 
 async function offline(context, ui) {
   await context.domain('Design'); await context.domain('Work');
-  await context.until(() => ui.evaluate(`document.querySelector('main').textContent.includes('Offline') || document.querySelector('main').textContent.includes('Planner service unreachable')`),
+  // Read the store-driven indicator: card titles (N02's "Offline edit …") are also page text.
+  await context.until(() => ui.evaluate(`document.querySelector('.wd-status')?.textContent.includes('Offline') || document.querySelector('main').textContent.includes('Planner service unreachable')`),
     'owned Planner unavailable in Work UI', 45000);
 }
 
@@ -159,6 +160,9 @@ export async function workQueuedNativeRestart(context) {
   const origin = work.origin, database = work.database;
   let down = false, failure;
   try {
+    // Earlier scenarios may relaunch Electron; the edited card must be loaded in this process before Planner stops.
+    await context.domain('Work');
+    await context.until(() => ui.evaluate(`!!document.querySelector('[data-card-id="${item.id}"]')`), 'N02 existing item loaded before Planner stops');
     await work.stop(); down = true;
     await offline(context, ui);
     assert.equal(await ui.evaluate(`(() => { const card = document.querySelector('[data-card-id="${item.id}"]'); if (!card) return false; card.click(); return true; })()`), true);

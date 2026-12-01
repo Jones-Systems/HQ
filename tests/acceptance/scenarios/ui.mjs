@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 export function uiDriver(context) {
   const evaluate = expression => context.cdp().evaluate(expression);
   async function click(text, scope = 'body') {
-    const candidates = `const root = document.querySelector(${JSON.stringify(scope)}); const buttons = [...(root?.querySelectorAll('button') ?? [])].filter(b => (b.getAttribute('aria-label') ?? b.textContent.trim()) === ${JSON.stringify(text)} && !b.disabled);`;
+    const candidates = `const root = document.querySelector(${JSON.stringify(scope)}); const buttons = [...(root?.querySelectorAll('button') ?? [])].filter(b => (b.getAttribute('aria-label') ?? b.textContent.trim()) === ${JSON.stringify(text)} && !b.disabled && b.getAttribute('aria-disabled') !== 'true');`;
     await context.until(() => evaluate(`(() => { ${candidates} return buttons.length === 1; })()`), `unique enabled ${text}`);
     assert.equal(await evaluate(`(() => { ${candidates} if (buttons.length !== 1) return false; buttons[0].scrollIntoView({block:'center'}); buttons[0].click(); return true; })()`), true);
   }
@@ -16,7 +16,9 @@ export function uiDriver(context) {
   }
   async function sources() {
     await click('Settings', 'aside[aria-label="HQ navigation"]');
-    await context.until(() => evaluate(`!!document.querySelector('section[aria-label="Project sources"]')`), 'Project sources settings');
+    // Settings opens on Overview; project sources live under the Projects & Jones category.
+    await click('Projects & Jones', 'nav[aria-label="Settings categories"]');
+    await context.until(() => evaluate(`!!document.querySelector(${JSON.stringify(SOURCE_PANEL)})`), 'Project sources settings');
   }
   async function readSources(route) {
     assert.ok(['status', 'list'].includes(route));
@@ -28,9 +30,14 @@ export function uiDriver(context) {
     return context.until(async () => {
       const statuses = await readSources('status');
       const source = statuses.find(item => item.label === label);
-      const shown = await evaluate(`(() => { const rows = [...document.querySelectorAll('section[aria-label="Project sources"] .wiki-manager-source')]; const r = rows.find(r => r.querySelector('strong')?.textContent === ${JSON.stringify(label)}); return !!r && r.textContent.includes(${JSON.stringify(`· ${state} ·`)}) && [...r.querySelectorAll('button')].every(b => !b.disabled); })()`);
+      const shown = await evaluate(`(() => { const r = (${SOURCE_ROW})(${JSON.stringify(label)}); return !!r && r.querySelector('.settings-row-status')?.textContent.includes(${JSON.stringify(SOURCE_STATE[state])}) && [...r.querySelectorAll('.settings-row-control button')].every(b => !b.disabled && b.getAttribute('aria-disabled') !== 'true' && b.getAttribute('aria-busy') !== 'true'); })()`);
       return source?.state === state && shown && source;
     }, `${label} ${state} in UI and main`);
   }
   return { evaluate, click, fill, sources, readSources, sourceRow };
 }
+
+export const SOURCE_PANEL = '[aria-label="Project sources"]';
+// Enrolled source rows; the title is the label followed by a kind tag.
+export const SOURCE_ROW = `label => [...document.querySelectorAll('${SOURCE_PANEL} .settings-list .settings-source')].find(r => r.querySelector('.settings-row-copy h3')?.firstChild?.textContent.trim() === label)`;
+const SOURCE_STATE = { ready: 'Ready', partial: 'Partly read', stale: 'Stale', unavailable: 'Unavailable' };
