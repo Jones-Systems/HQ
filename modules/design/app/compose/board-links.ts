@@ -63,7 +63,7 @@ export function deriveBoardStubs(flows: readonly FlowDocument[], open?: (flow: F
     for (const edge of deriveEdges(flow, index)) {
       const from = edge.fromExists ? index.screensById.get(edge.from) : undefined;
       if (from === undefined) continue;
-      const base = { id: `${flow.id}:${edge.id}`, from: ref(from.versionId), detail: edge.label, group: flow.title, ...(open ? { open: () => open(flow) } : {}) };
+      const base = { id: `${flow.id}:${edge.id}`, from: ref(from.versionId), detail: edge.label, group: flow.title, flow: flow.id, hotspot: edge.hotspotId, ...(open ? { open: () => open(flow) } : {}) };
       switch (edge.resolution.status) {
         case 'back': stubs.push({ ...base, kind: 'back', label: '↶ Back' }); break;
         case 'exit': stubs.push({ ...base, kind: 'exit', label: `Leaves the flow · ${exitTarget(edge.resolution.url)}` }); break;

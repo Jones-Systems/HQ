@@ -133,6 +133,11 @@ export interface CanvasStub {
   /** The hotspot's own label, for the tooltip. */
   readonly detail?: string;
   readonly group?: string;
+  /** The saved flow's id and the hotspot this stub stands for, so a broken one can be given a new target. */
+  readonly flow?: string;
+  readonly hotspot?: string;
+  /** What pressing the pill does, for its tooltip; "Open the flow" when not given. */
+  readonly action?: string;
   readonly open?: () => void;
 }
 
@@ -155,6 +160,10 @@ export interface ResolvedStub {
   readonly label: string;
   readonly detail?: string;
   readonly group?: string;
+  readonly flow?: string;
+  readonly hotspot?: string;
+  /** What pressing the pill does, for its tooltip; "Open the flow" when not given. */
+  readonly action?: string;
   readonly open?: () => void;
   readonly at: Placement;
   readonly start: Point;
@@ -191,7 +200,7 @@ export function resolveStubs(arrangement: Pick<CanvasArrangement, 'items'>, stub
   for (const stub of stubs) {
     const at = visible.find((item) => matches(item, stub.from));
     if (at === undefined) continue;
-    wanted.push({ id: stub.id, kind: stub.kind, label: stub.label, at, ...(stub.detail ? { detail: stub.detail } : {}), ...(stub.group ? { group: stub.group } : {}), ...(stub.open ? { open: stub.open } : {}) });
+    wanted.push({ id: stub.id, kind: stub.kind, label: stub.label, at, ...(stub.detail ? { detail: stub.detail } : {}), ...(stub.group ? { group: stub.group } : {}), ...(stub.flow ? { flow: stub.flow } : {}), ...(stub.hotspot ? { hotspot: stub.hotspot } : {}), ...(stub.action ? { action: stub.action } : {}), ...(stub.open ? { open: stub.open } : {}) });
   }
   for (const link of links) {
     const at = visible.find((item) => matches(item, link.from));

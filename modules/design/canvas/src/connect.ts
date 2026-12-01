@@ -6,15 +6,33 @@
 import type { NodeId, Placement, Point, Rect } from './contract.ts';
 
 /** What the host gives the board so a drag or a key press can write a link. The board stores nothing itself. */
+/** The places a link could be pointed at: the flow's own screens, back, or out of the flow. */
+export interface RetargetChoices {
+  /** The link's own label, for the question "Where should 'Promo' go?". */
+  readonly label: string;
+  readonly flowTitle: string;
+  readonly screens: readonly { readonly id: string; readonly title: string; readonly detail: string; readonly current: boolean }[];
+}
+
+export type RetargetChoice =
+  | { readonly kind: 'screen'; readonly screenId: string }
+  | { readonly kind: 'back' }
+  | { readonly kind: 'external'; readonly url: string };
+
 export interface ConnectPort {
   /** Whether this card can start or end a link: a screen with a capture. References and components can't. */
   readonly canConnect: (placement: Placement) => boolean;
   /** Writes the link. Resolves with what happened; a refusal or a choice is a result, not an error. */
   readonly link: (from: Placement, to: Placement, flowId?: string) => Promise<ConnectResult>;
+  /** Pointing an existing link somewhere else (fixing a broken one). Absent when the host can't. */
+  readonly retarget?: {
+    readonly options: (flowId: string, hotspotId: string) => Promise<RetargetChoices | null>;
+    readonly apply: (flowId: string, hotspotId: string, choice: RetargetChoice) => Promise<ConnectResult>;
+  };
 }
 
 export type ConnectResult =
-  | { readonly status: 'linked'; readonly flowTitle: string; readonly summary: string; readonly spoken: string; readonly undo: () => Promise<import('./action-log.ts').ActionResult>; readonly redo: () => Promise<import('./action-log.ts').ActionResult> }
+  | { readonly status: 'linked'; readonly flowTitle: string; readonly summary: string; readonly spoken: string; /** The toast's words, when they are not "Linked A → B in Flow". */ readonly message?: string; readonly undo: () => Promise<import('./action-log.ts').ActionResult>; readonly redo: () => Promise<import('./action-log.ts').ActionResult> }
   | { readonly status: 'choose-flow'; readonly flows: readonly { readonly id: string; readonly title: string }[] }
   | { readonly status: 'not-in-a-flow'; readonly message: string }
   | { readonly status: 'refused' | 'changed' | 'failed'; readonly message: string };

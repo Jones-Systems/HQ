@@ -1,7 +1,7 @@
 import { useCallback, useMemo, useRef, useState, type Dispatch, type MutableRefObject } from 'react';
 import { useToast } from '@hq/ui';
 import { createActionLog, type LoggedAction, type LogOutcome } from '../action-log.ts';
-import { itemAt, orderTargets, stepTarget, type ConnectPort, type ConnectView } from '../connect.ts';
+import { itemAt, orderTargets, stepTarget, type ConnectPort, type ConnectResult, type ConnectView, type RetargetChoice, type RetargetChoices } from '../connect.ts';
 import type { NodeId, Placement, Point } from '../contract.ts';
 import { redoAvailable, type CanvasAction, type CanvasState } from '../controller.ts';
 import { keyCommand } from '../input.ts';
@@ -17,6 +17,13 @@ export interface FlowChoice {
   readonly from: Placement;
   readonly to: Placement;
   readonly flows: readonly { readonly id: string; readonly title: string }[];
+}
+
+/** A broken link being given a new target: which one, and the places it could go. */
+export interface RetargetOffer {
+  readonly flow: string;
+  readonly hotspot: string;
+  readonly choices: RetargetChoices;
 }
 
 export interface UseConnectArgs {
@@ -47,6 +54,7 @@ export function useConnect({ port, state, stateRef, dispatch, placements, titleO
   const [linking, setLinkingState] = useState<Linking | null>(null);
   const setLinking = useCallback((next: Linking | null) => { linkingRef.current = next; setLinkingState(next); }, []);
   const [choice, setChoice] = useState<FlowChoice | null>(null);
+  const [offer, setOffer] = useState<RetargetOffer | null>(null);
 
   const byId = useCallback((id: string) => placements.find((placement) => placement.id === id) ?? null, [placements]);
   const connectable = useMemo(() => (port ? placements.filter((placement) => port.canConnect(placement)) : []), [port, placements]);
@@ -67,31 +75,53 @@ export function useConnect({ port, state, stateRef, dispatch, placements, titleO
 
   const undoEntry = useCallback(async (entry: LoggedAction) => showOutcome(await log.undoEntry(entry)), [log, showOutcome]);
 
+  /** A write that landed goes on the log and gets a toast with Undo; anything else says why nothing was written. */
+  const settle = useCallback((result: Exclude<ConnectResult, { status: 'choose-flow' }>, said: string) => {
+    if (result.status === 'linked') {
+      const entry: LoggedAction = { summary: result.summary, marker: stateRef.current.history.past.length, undo: result.undo, redo: result.redo };
+      log.push(entry);
+      bump();
+      toast.show({ tone: 'success', title: result.message ?? said, action: { label: 'Undo', onAction: () => { void undoEntry(entry); } } });
+      announce(result.spoken);
+      return;
+    }
+    toast.show({ tone: result.status === 'failed' ? 'danger' : result.status === 'not-in-a-flow' ? 'info' : 'warning', title: result.message });
+    announce(result.message);
+  }, [announce, bump, log, stateRef, toast, undoEntry]);
+
   const report = useCallback(async (from: Placement, to: Placement, flowId?: string) => {
     if (port === undefined) return;
     const result = await port.link(from, to, flowId);
-    switch (result.status) {
-      case 'linked': {
-        const entry: LoggedAction = { summary: result.summary, marker: stateRef.current.history.past.length, undo: result.undo, redo: result.redo };
-        log.push(entry);
-        bump();
-        toast.show({ tone: 'success', title: `Linked ${titleOf(from.id)} → ${titleOf(to.id)} in ${result.flowTitle}`, action: { label: 'Undo', onAction: () => { void undoEntry(entry); } } });
-        announce(result.spoken);
-        return;
-      }
-      case 'choose-flow':
-        setChoice({ from, to, flows: result.flows });
-        announce('Choose which flow gets this link.');
-        return;
-      case 'not-in-a-flow':
-        toast.show({ tone: 'info', title: result.message });
-        announce(result.message);
-        return;
-      default:
-        toast.show({ tone: result.status === 'failed' ? 'danger' : 'warning', title: result.message });
-        announce(result.message);
+    if (result.status === 'choose-flow') {
+      setChoice({ from, to, flows: result.flows });
+      announce('Choose which flow gets this link.');
+      return;
     }
-  }, [announce, bump, log, port, stateRef, titleOf, toast, undoEntry]);
+    settle(result, `Linked ${titleOf(from.id)} → ${titleOf(to.id)} in ${result.status === 'linked' ? result.flowTitle : ''}`);
+  }, [announce, port, settle, titleOf]);
+
+  const startRetarget = useCallback(async (flow: string, hotspot: string) => {
+    const retarget = port?.retarget;
+    if (retarget === undefined || state.readOnly) return;
+    const choices = await retarget.options(flow, hotspot);
+    if (choices === null) {
+      const message = 'That link is no longer in the flow, so there is nothing to change.';
+      toast.show({ tone: 'warning', title: message });
+      announce(message);
+      return;
+    }
+    setOffer({ flow, hotspot, choices });
+    announce(`Where should ${choices.label} go? Choose a screen, Back, or leaving the flow. Escape cancels.`);
+  }, [announce, port, state.readOnly, toast]);
+
+  const applyRetarget = useCallback(async (picked: RetargetChoice) => {
+    const pending = offer, retarget = port?.retarget;
+    setOffer(null);
+    if (pending === null || retarget === undefined) return;
+    const result = await retarget.apply(pending.flow, pending.hotspot, picked);
+    if (result.status === 'choose-flow') return;
+    settle(result, `${pending.choices.label} now goes somewhere new`);
+  }, [offer, port, settle]);
 
   const cancel = useCallback((spoken = 'Nothing was linked.') => { setLinking(null); announce(spoken); }, [announce, setLinking]);
 
@@ -198,6 +228,11 @@ export function useConnect({ port, state, stateRef, dispatch, placements, titleO
     choice,
     choose: (flowId: string) => { const pending = choice; setChoice(null); if (pending !== null) void report(pending.from, pending.to, flowId); },
     cancelChoice: () => { setChoice(null); announce('Nothing was linked.'); },
+    offer,
+    startRetarget: (flow: string, hotspot: string) => { void startRetarget(flow, hotspot); },
+    applyRetarget: (picked: RetargetChoice) => { void applyRetarget(picked); },
+    cancelRetarget: () => { setOffer(null); announce('Nothing was changed.'); },
+    canRetarget: enabled && port?.retarget !== undefined,
     dispatch: guardedDispatch,
     canUndo: log.canUndo(edits),
     canRedo: log.canRedo(edits, redoAvailable(state)),

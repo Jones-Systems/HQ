@@ -3,7 +3,7 @@ import { useClaimInspector, useInspectorSlot } from '../../../ui/src/inspector-s
 import { SecondaryBar, SecondaryPanel } from '../../../ui/src/secondary-panels.tsx';
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState, type ReactNode } from 'react';
 import { Button, StatusIndicator, useToast } from '@hq/ui';
-import type { ConnectPort } from '../connect.ts';
+import type { ConnectPort, RetargetChoices } from '../connect.ts';
 import type { CanvasId, CanvasStoragePort, IdPort, ProjectId } from '../contract.ts';
 import { serializeSession, visibleArrangement, type CanvasSession } from '../controller.ts';
 import { fallbackTitle, inspect } from '../inspector.ts';
@@ -13,7 +13,8 @@ import { CanvasView, detectPlatform, faceBody, type CanvasItemRenderer } from '.
 import { Inspector, type LinkInspection } from './Inspector.tsx';
 import { Toolbar } from './Toolbar.tsx';
 import { useCanvasDocument, type SaveStatus } from './useCanvasDocument.ts';
-import { useConnect } from './useConnect.ts';
+import { useConnect, type RetargetOffer } from './useConnect.ts';
+import type { RetargetChoice } from '../connect.ts';
 
 export interface CanvasWorkspaceProps {
   readonly projectId: ProjectId;
@@ -57,6 +58,44 @@ function FlowChooser({ choice, titleOf, onChoose, onCancel }: {
   return <div className="hq-canvas-chooser" role="dialog" aria-label="Add this link to which flow?" onKeyDown={(event) => { if (event.key === 'Escape') { event.stopPropagation(); onCancel(); } }}>
     <p>Add the link from {titleOf(choice.from.id)} to {titleOf(choice.to.id)} to which flow?</p>
     <ul>{choice.flows.map((flow, at) => <li key={flow.id}><button type="button" ref={at === 0 ? first : undefined} className="hq-canvas-chooser-row" onClick={() => onChoose(flow.id)}>{flow.title}</button></li>)}</ul>
+    <Button size="sm" variant="ghost" onClick={onCancel}>Cancel</Button>
+  </div>;
+}
+
+/**
+ * Where a broken link should go: one of the flow's own screens, back, or out of the flow. Nothing is written until a row
+ * is chosen (or a URL is confirmed), and Escape leaves everything as it was.
+ */
+function RetargetPanel({ offer, onApply, onCancel }: {
+  readonly offer: RetargetOffer;
+  readonly onApply: (choice: RetargetChoice) => void;
+  readonly onCancel: () => void;
+}) {
+  const first = useRef<HTMLButtonElement>(null);
+  const [url, setUrl] = useState('');
+  const [leaving, setLeaving] = useState(false);
+  useEffect(() => { first.current?.focus(); }, []);
+  const choices: RetargetChoices = offer.choices;
+  const valid = /^https?:\/\/\S+$/u.test(url.trim());
+  return <div className="hq-canvas-chooser hq-canvas-retarget" role="dialog" aria-label={`Where should ${choices.label} go?`}
+    onKeyDown={(event) => { if (event.key === 'Escape') { event.stopPropagation(); onCancel(); } }}>
+    <p>Where should “{choices.label}” go?</p>
+    <ul>
+      {choices.screens.map((screen, at) => <li key={screen.id}>
+        <button type="button" ref={at === 0 ? first : undefined} className="hq-canvas-chooser-row" data-current={screen.current || undefined}
+          aria-label={`${screen.title}, ${screen.detail}${screen.current ? ', current target' : ''}`} onClick={() => onApply({ kind: 'screen', screenId: screen.id })}>
+          <span>{screen.current ? '✓ ' : ''}{screen.title}</span><small>{screen.detail}</small>
+        </button>
+      </li>)}
+      <li><button type="button" className="hq-canvas-chooser-row" onClick={() => onApply({ kind: 'back' })}><span>↶ Back</span><small>the previous screen</small></button></li>
+      <li>{leaving
+        ? <form className="hq-canvas-retarget-url" onSubmit={(event) => { event.preventDefault(); if (valid) onApply({ kind: 'external', url: url.trim() }); }}>
+          <label>Address to leave to<input autoFocus type="url" inputMode="url" value={url} placeholder="https://" onChange={(event) => setUrl(event.target.value)} /></label>
+          <Button size="sm" type="submit" disabled={!valid}>Use this address</Button>
+          <small>Recorded with the link and never opened.</small>
+        </form>
+        : <button type="button" className="hq-canvas-chooser-row" onClick={() => setLeaving(true)}><span>↗ Leave the flow…</span><small>a web address, recorded and never opened</small></button>}</li>
+    </ul>
     <Button size="sm" variant="ghost" onClick={onCancel}>Cancel</Button>
   </div>;
 }
@@ -122,7 +161,12 @@ export function CanvasWorkspace({ projectId, canvasId, storage, registry, ids, r
   // Links follow their frames, so a drag moves them. One thing is selected at a time: a link, or items.
   const resolved = useMemo(() => resolveLinks(arrangement, sourceLinks ?? []), [arrangement, sourceLinks]);
   const beads = useMemo(() => resolveBeads(arrangement, sourceBeads ?? []), [arrangement, sourceBeads]);
-  const stubs = useMemo(() => resolveStubs(arrangement, sourceStubs ?? [], sourceLinks ?? []), [arrangement, sourceStubs, sourceLinks]);
+  // A broken link's pill asks where it should go (when the host can rewrite links); the others open their flow.
+  const retargetRef = useRef(linking.startRetarget);
+  retargetRef.current = linking.startRetarget;
+  const canRetarget = linking.canRetarget;
+  const stubs = useMemo(() => resolveStubs(arrangement, (sourceStubs ?? []).map((stub) => stub.kind === 'broken' && canRetarget && stub.flow !== undefined && stub.hotspot !== undefined
+    ? { ...stub, action: 'Choose where it goes', open: () => retargetRef.current(stub.flow!, stub.hotspot!) } : stub), sourceLinks ?? []), [arrangement, sourceStubs, sourceLinks, canRetarget]);
   // Focus is for this session only: it changes what is drawn, never the arrangement or the flow.
   const chipStates = useMemo(() => flowChipStates(arrangement, sourceFlows ?? []), [arrangement, sourceFlows]);
   const [focusedFlow, setFocusedFlow] = useState<string | null>(null);
@@ -194,6 +238,7 @@ export function CanvasWorkspace({ projectId, canvasId, storage, registry, ids, r
     <div className="hq-canvas-body">
       <CanvasView state={state} dispatch={dispatch} registry={registry} platform={platform} renderers={renderers} settled={status.kind !== 'loading'}
         links={resolved} beads={beads} stubs={stubs} {...(linking.view ? { connect: linking.view } : {})} {...(focus ? { focus } : {})} selectedLinkId={selectedLink?.link.id ?? null} onSelectLink={setLinkId} />
+      {linking.offer !== null && <RetargetPanel offer={linking.offer} onApply={linking.applyRetarget} onCancel={linking.cancelRetarget} />}
       {linking.choice !== null && <FlowChooser choice={linking.choice} titleOf={nameOf} onChoose={linking.choose} onCancel={linking.cancelChoice} />}
       {slot === undefined ? <SecondaryPanel name="canvas-inspector" label="Canvas inspector" initial={256}>{inspector}</SecondaryPanel>
         : slot.element === null ? null : createPortal(inspector, slot.element)}

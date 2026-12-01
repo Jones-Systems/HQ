@@ -9,7 +9,7 @@
  */
 import type { FlowDocument, FlowId, Hotspot, Screen, ScreenId, Viewport } from '../../flows/src/contract.ts';
 import { hotspotId, screenId } from '../../flows/src/contract.ts';
-import { addHotspot, addScreen, declareRoute } from '../../flows/src/editor.ts';
+import { addHotspot, addScreen, declareRoute, retargetHotspot } from '../../flows/src/editor.ts';
 import { deriveEdges, indexFlow } from '../../flows/src/edges.ts';
 import { jcsDigest } from '../../flows/src/jcs.ts';
 import type { FlowRepository } from '../../flows/src/repository.ts';
@@ -116,6 +116,65 @@ export function planConnect(request: ConnectRequest): ConnectPlan {
   return { status: 'ready', before: chosen, after: written.flow, flowTitle: chosen.title, label, hotspotId: link.id, addedScreen };
 }
 
+/** Where a link's target can be pointed: one of the flow's screens (not the one it leaves), back, or a web address. */
+export type RetargetTo =
+  | { readonly kind: 'screen'; readonly screenId: string }
+  | { readonly kind: 'back' }
+  | { readonly kind: 'external'; readonly url: string };
+
+export type RetargetPlan =
+  | {
+    readonly status: 'ready';
+    readonly before: FlowDocument;
+    readonly after: FlowDocument;
+    readonly flowTitle: string;
+    readonly label: string;
+    readonly hotspotId: string;
+    /** What the link goes to now, in words: a screen's title, "Back", or the address's host. */
+    readonly targetName: string;
+  }
+  | { readonly status: 'refused'; readonly reason: string };
+
+/** The words for an address in a toast: its host, since a whole address is long and the full one is in the flow. */
+export function hostOf(url: string): string {
+  try { return new URL(url).host || url; } catch { return url; }
+}
+
+/** The screens a link can be pointed at, with which one it reaches now. Null when the link isn't in the flow. */
+export function retargetChoices(flow: FlowDocument, hotspot: string): { readonly label: string; readonly screens: readonly { readonly id: string; readonly title: string; readonly detail: string; readonly current: boolean }[] } | null {
+  const found = flow.hotspots.find((candidate) => candidate.id === hotspot);
+  if (found === undefined) return null;
+  const edge = deriveEdges(flow, indexFlow(flow)).find((candidate) => candidate.hotspotId === hotspot);
+  const reaching = edge?.resolution.status === 'ok' ? edge.resolution.to : null;
+  return {
+    label: found.label,
+    screens: flow.screens.filter((screen) => screen.id !== found.screenId)
+      .map((screen) => ({ id: screen.id, title: screen.title, detail: screen.state === 'default' ? screen.route : `${screen.route} \u00b7 ${screen.state}`, current: screen.id === reaching })),
+  };
+}
+
+/** Points an existing link somewhere else, keeping its transition's animation and duration. */
+export function planRetarget(flow: FlowDocument, hotspot: string, to: RetargetTo): RetargetPlan {
+  const found = flow.hotspots.find((candidate) => candidate.id === hotspot);
+  if (found === undefined) return { status: 'refused', reason: 'That link is no longer in the flow.' };
+  let target: Hotspot['transition']['target'];
+  let targetName: string;
+  switch (to.kind) {
+    case 'screen': {
+      const screen = flow.screens.find((candidate) => candidate.id === to.screenId);
+      if (screen === undefined) return { status: 'refused', reason: 'That screen isn\u2019t in the flow.' };
+      if (screen.id === found.screenId) return { status: 'refused', reason: 'A link can\u2019t go back to the screen it is on. Choose another.' };
+      target = { kind: 'screen', screenId: screen.id }; targetName = screen.title;
+      break;
+    }
+    case 'back': target = { kind: 'back' }; targetName = 'Back'; break;
+    case 'external': target = { kind: 'external', url: to.url }; targetName = hostOf(to.url); break;
+  }
+  const written = retargetHotspot(flow, found.id, { ...found.transition, target });
+  if (!written.ok) return { status: 'refused', reason: written.errors.join('; ') };
+  return { status: 'ready', before: flow, after: written.flow, flowTitle: flow.title, label: found.label, hotspotId: found.id, targetName };
+}
+
 /** One flow edit on the board's action log. Undo and redo apply only while the flow is exactly as the last of them left it. */
 export interface FlowEntry {
   readonly flowId: string;
@@ -135,7 +194,7 @@ export type EntryOutcome =
 
 type Store = Pick<FlowRepository, 'load' | 'save'>;
 
-export async function commitConnect(store: Store, plan: Extract<ConnectPlan, { status: 'ready' }>, summary: string): Promise<EntryOutcome> {
+export async function commitConnect(store: Store, plan: { readonly before: FlowDocument; readonly after: FlowDocument }, summary: string): Promise<EntryOutcome> {
   try {
     // Never write over a flow that moved on since it was read.
     const [now, expected] = await Promise.all([store.load(plan.before.id as FlowId), jcsDigest(plan.before)]);
