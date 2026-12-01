@@ -586,6 +586,11 @@ The label-only `hq-qpv4-trace-probe.yml` workflow implements the accepted staged
 G0/G1/G2 and verified-upload conditions. Source publication carries no label and
 does not run that diagnostic workflow. The core and static workflow assertions
 use existing portable test discovery; no dependency or lockfile edit is needed.
+
+After a diagnostic pull request merges, a later attempt requires a dedicated,
+open, non-draft diagnostic pull request and an operational envelope bound to
+its exact head and base. Publish it unlabeled for source checks.
+
 Do not invoke the native diagnostic from a laptop or VPS. Any future invocation
 requires the separate exact operational envelope, a proved Apple Silicon hosted
 macOS runner, pinned Node 24.19.0, the locked app build, an existing private owned
