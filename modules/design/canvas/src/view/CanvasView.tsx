@@ -7,7 +7,7 @@ import { handlesKey, visibleArrangement, type CanvasAction, type CanvasState } f
 import { worldToScreen } from '../geometry.ts';
 import { keyCommand, type Platform } from '../input.ts';
 import { fallbackTitle, PROVENANCE_LABELS } from '../inspector.ts';
-import type { ResolvedLink } from '../links.ts';
+import type { ResolvedBead, ResolvedLink, ResolvedStub } from '../links.ts';
 import type { ProviderRegistry } from '../providers.ts';
 import { cameraStyle, useCameraMotion } from './camera-motion.ts';
 
@@ -39,6 +39,10 @@ export interface CanvasViewProps {
   readonly settled?: boolean;
   /** Links between placed items, drawn behind the frames and selectable. Derived elsewhere; the canvas never stores them. */
   readonly links?: readonly ResolvedLink[];
+  /** Step numbers for the flows a card is in, drawn above its top-left corner, outside the capture. */
+  readonly beads?: readonly ResolvedBead[];
+  /** Short marked ends for links that do not reach another placed card. */
+  readonly stubs?: readonly ResolvedStub[];
   readonly selectedLinkId?: string | null;
   readonly onSelectLink?: (id: string | null) => void;
 }
@@ -46,9 +50,41 @@ export interface CanvasViewProps {
 /** Link labels stay out of the way once the board is zoomed out far enough that they would cover the frames. */
 const LINK_LABEL_MIN_ZOOM = 0.2;
 
+/** The words on a stub's pill, so it is told apart by more than its line. */
+const STUB_GLYPH: Readonly<Record<ResolvedStub['kind'], string>> = { back: '', exit: '', broken: '⚠', unplaced: '+' };
+
+/** What a bead says to someone who can't see it. */
+const beadName = (bead: ResolvedBead['beads'][number]) => `${bead.group}, step ${bead.step} of ${bead.total}`;
+
+/** Beads sit above a card's top-left corner. Several flows on a wide card show names; otherwise numbers, with the names in the tooltip. */
+function BeadRow({ item, zoom }: { readonly item: ResolvedBead; readonly zoom: number }) {
+  const named = item.beads.length > 1 && item.placement.frame.width * zoom >= 200;
+  const rest = item.beads.slice(item.shown.length);
+  return <div className="hq-canvas-beads" data-for={item.placement.id} style={{ left: item.placement.frame.x, top: item.placement.frame.y }}>
+    {item.shown.map((bead) => <span key={`${bead.group}:${bead.step}`} className="hq-canvas-bead" role="img" aria-label={beadName(bead)} title={beadName(bead)}
+      data-named={named || undefined} onPointerDown={(event) => event.stopPropagation()}>{named ? `${bead.group} ${bead.step}` : bead.step}</span>)}
+    {item.more > 0 && <span className="hq-canvas-bead" role="img" aria-label={`Also in ${rest.map(beadName).join('; ')}`} title={rest.map(beadName).join('\n')}
+      onPointerDown={(event) => event.stopPropagation()}>+{item.more}</span>}
+  </div>;
+}
+
+/** The pill at the end of a stub. It opens the flow it came from when there is one. */
+function StubPill({ stub }: { readonly stub: ResolvedStub }) {
+  const text = <>{STUB_GLYPH[stub.kind] && <i aria-hidden="true">{STUB_GLYPH[stub.kind]}</i>}<span>{stub.label}</span></>;
+  const title = stub.group ? `${stub.group}: ${stub.detail ?? stub.label}` : stub.detail ?? stub.label;
+  const style = { left: stub.end.x, top: stub.end.y } as CSSProperties;
+  return stub.open
+    ? <button type="button" className="hq-canvas-stub-pill" data-kind={stub.kind} data-stub-id={stub.id} title={`${title} · Open the flow`} style={style}
+      onPointerDown={(event) => event.stopPropagation()} onClick={stub.open}>{text}</button>
+    : <span className="hq-canvas-stub-pill" data-kind={stub.kind} data-stub-id={stub.id} title={title} style={style}>{text}</span>;
+}
+
 /** The links of a board: a curve and an arrowhead each, behind the frames, plus a label chip above them. */
-function LinkLayer({ links, selectedId }: { readonly links: readonly ResolvedLink[]; readonly selectedId: string | null }) {
+function LinkLayer({ links, stubs, selectedId }: { readonly links: readonly ResolvedLink[]; readonly stubs: readonly ResolvedStub[]; readonly selectedId: string | null }) {
   return <svg className="hq-canvas-links" aria-hidden="true" focusable="false" data-links={links.length}>
+    {stubs.map((stub) => <g key={stub.id} className="hq-canvas-stub" data-kind={stub.kind} data-stub-id={stub.id}>
+      <path className="hq-canvas-stub-line" d={`M ${stub.start.x} ${stub.start.y} L ${stub.end.x} ${stub.end.y}`} />
+    </g>)}
     {links.map(({ link, path, end, angle }) => <g key={link.id} className="hq-canvas-link hq-enter-fade" data-link-id={link.id} data-kind={link.kind} data-selected={link.id === selectedId || undefined}>
       <path className="hq-canvas-link-hit" d={path} />
       <path className="hq-canvas-link-line" d={path} />
@@ -129,7 +165,7 @@ function nodeLabel(registry: ProviderRegistry, placement: Placement): string {
  * The infinite canvas surface. All behavior lives in the pure reducer; this
  * component translates DOM input into actions and renders the camera.
  */
-export function CanvasView({ state, dispatch, registry, platform, renderers = {}, label = 'Design canvas', settled = true, links = [], selectedLinkId = null, onSelectLink }: CanvasViewProps) {
+export function CanvasView({ state, dispatch, registry, platform, renderers = {}, label = 'Design canvas', settled = true, links = [], beads = [], stubs = [], selectedLinkId = null, onSelectLink }: CanvasViewProps) {
   const root = useRef<HTMLDivElement>(null);
   const spaceHeld = useRef(false);
   const noSnap = useRef(false);
@@ -277,7 +313,7 @@ export function CanvasView({ state, dispatch, registry, platform, renderers = {}
     onBlur={() => { spaceHeld.current = false; }}
   >
     <div className="hq-canvas-world">
-      {links.length > 0 && <LinkLayer links={links} selectedId={selectedLinkId} />}
+      {links.length + stubs.length > 0 && <LinkLayer links={links} stubs={stubs} selectedId={selectedLinkId} />}
       {arrangement.artboards.map((board) => <div
         key={board.id} className="hq-canvas-artboard" data-node-id={board.id} data-selected={selected.has(board.id) || undefined}
         role="group" aria-label={`Artboard ${board.name}`} tabIndex={state.focusId === board.id ? 0 : -1}
@@ -286,6 +322,8 @@ export function CanvasView({ state, dispatch, registry, platform, renderers = {}
         label={nodeLabel(registry, item)} tabIndex={state.focusId === item.id ? 0 : -1}>
         <ItemContent placement={item} registry={registry} renderers={renderers} zoom={camera.zoom} />
       </ItemShell>)}
+      {camera.zoom >= LINK_LABEL_MIN_ZOOM && beads.map((item) => <BeadRow key={item.placement.id} item={item} zoom={camera.zoom} />)}
+      {camera.zoom >= LINK_LABEL_MIN_ZOOM && stubs.map((stub) => <StubPill key={stub.id} stub={stub} />)}
       {camera.zoom >= LINK_LABEL_MIN_ZOOM && links.map(({ link, mid, room }) => <span key={link.id} className="hq-canvas-link-label hq-enter-fade" data-link-id={link.id}
         data-kind={link.kind} data-selected={link.id === selectedLinkId || undefined} title={link.label}
         style={{ left: mid.x, top: mid.y, '--hq-link-room': String(Math.round(room)) } as CSSProperties}>

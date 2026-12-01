@@ -6,7 +6,7 @@ import { StatusIndicator, useToast } from '@hq/ui';
 import type { CanvasId, CanvasStoragePort, IdPort, ProjectId } from '../contract.ts';
 import { serializeSession, visibleArrangement, type CanvasSession } from '../controller.ts';
 import { fallbackTitle, inspect } from '../inspector.ts';
-import { resolveLinks, type CanvasLink } from '../links.ts';
+import { resolveBeads, resolveLinks, resolveStubs, type CanvasBead, type CanvasLink, type CanvasStub } from '../links.ts';
 import type { ProviderRegistry } from '../providers.ts';
 import { CanvasView, detectPlatform, faceBody, type CanvasItemRenderer } from './CanvasView.tsx';
 import { Inspector, type LinkInspection } from './Inspector.tsx';
@@ -30,6 +30,10 @@ export interface CanvasWorkspaceProps {
    * in the inspector. They are never stored with the arrangement, and one whose end isn't on the board is left out.
    */
   readonly links?: readonly CanvasLink[];
+  /** Each saved flow's step number for a version, drawn as a bead on the card that pins it. Never stored. */
+  readonly beads?: readonly CanvasBead[];
+  /** Links that leave a card without reaching another placed card: back, out of the flow, broken. Never stored. */
+  readonly stubs?: readonly CanvasStub[];
 }
 
 /** Re-render when providers register, unregister or report changes. */
@@ -58,7 +62,7 @@ function SaveState({ status, retry }: { status: SaveStatus; retry: () => void })
  * Canvas workspace: toolbar, surface, inspector and save status. Root mounts
  * this with injected storage, providers and ids; it imports no other section.
  */
-export function CanvasWorkspace({ projectId, canvasId, storage, registry, ids, renderers, banner, session, onSessionChange, links: sourceLinks }: CanvasWorkspaceProps) {
+export function CanvasWorkspace({ projectId, canvasId, storage, registry, ids, renderers, banner, session, onSessionChange, links: sourceLinks, beads: sourceBeads, stubs: sourceStubs }: CanvasWorkspaceProps) {
   const { state, dispatch, status, retry } = useCanvasDocument(storage, canvasId, projectId, session);
   const registryVersion = useRegistryVersion(registry);
   const platform = useMemo(detectPlatform, []);
@@ -76,6 +80,8 @@ export function CanvasWorkspace({ projectId, canvasId, storage, registry, ids, r
 
   // Links follow their frames, so a drag moves them. One thing is selected at a time: a link, or items.
   const resolved = useMemo(() => resolveLinks(arrangement, sourceLinks ?? []), [arrangement, sourceLinks]);
+  const beads = useMemo(() => resolveBeads(arrangement, sourceBeads ?? []), [arrangement, sourceBeads]);
+  const stubs = useMemo(() => resolveStubs(arrangement, sourceStubs ?? [], sourceLinks ?? []), [arrangement, sourceStubs, sourceLinks]);
   const [linkId, setLinkId] = useState<string | null>(null);
   const selectedLink = resolved.find((item) => item.link.id === linkId) ?? null;
   useEffect(() => { if (state.selection.length > 0) setLinkId(null); }, [state.selection]);
@@ -134,7 +140,7 @@ export function CanvasWorkspace({ projectId, canvasId, storage, registry, ids, r
     {banner && <div className="hq-canvas-banner">{banner}</div>}
     <div className="hq-canvas-body">
       <CanvasView state={state} dispatch={dispatch} registry={registry} platform={platform} renderers={renderers} settled={status.kind !== 'loading'}
-        links={resolved} selectedLinkId={selectedLink?.link.id ?? null} onSelectLink={setLinkId} />
+        links={resolved} beads={beads} stubs={stubs} selectedLinkId={selectedLink?.link.id ?? null} onSelectLink={setLinkId} />
       {slot === undefined ? <SecondaryPanel name="canvas-inspector" label="Canvas inspector" initial={256}>{inspector}</SecondaryPanel>
         : slot.element === null ? null : createPortal(inspector, slot.element)}
     </div>

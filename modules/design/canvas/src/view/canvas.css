@@ -155,6 +155,38 @@
 .hq-canvas-link-label[data-kind="loop"] { border-style: dashed; }
 .hq-canvas-link-label:hover, .hq-canvas-link-label[data-selected] { box-shadow: 0 0 0 calc(1.5px / var(--hq-canvas-zoom)) var(--hq-accent); }
 
+/* ---------- Beads and stubs: what a flow says about a card. Line, chip and pill only; never over the capture. ---------- */
+/* A bead is the step number the card has in a saved flow. The row sits above the card's top-left corner. */
+.hq-canvas-beads {
+  position: absolute; display: flex; align-items: center; gap: calc(3px / var(--hq-canvas-zoom));
+  transform: translateY(-100%); padding-bottom: calc(4px / var(--hq-canvas-zoom)); pointer-events: none; max-width: 100%;
+}
+.hq-canvas-bead {
+  pointer-events: auto; display: inline-grid; place-items: center; box-sizing: border-box; min-width: calc(18px / var(--hq-canvas-zoom)); height: calc(18px / var(--hq-canvas-zoom));
+  padding: 0 calc(5px / var(--hq-canvas-zoom)); border-radius: calc(9px / var(--hq-canvas-zoom)); background: var(--hq-surface-raised); color: var(--hq-text);
+  box-shadow: 0 0 0 calc(1px / var(--hq-canvas-zoom)) var(--hq-border-strong);
+  font: var(--hq-type-meta); font-size: calc(11px / var(--hq-canvas-zoom)); font-weight: var(--hq-font-weight-semibold); font-variant-numeric: tabular-nums; white-space: nowrap; user-select: none;
+}
+/* A stub is a short line off a card's right edge with a pill that names it: dotted for back, dashed for out of the flow,
+   dashed and red for a missing screen, fine-dashed for a screen that is not on the board. Kinds differ by pattern and words. */
+.hq-canvas-stub-line { fill: none; stroke: var(--hq-text-muted); stroke-width: 1.5; stroke-linecap: round; vector-effect: non-scaling-stroke; }
+.hq-canvas-stub[data-kind="back"] .hq-canvas-stub-line { stroke-dasharray: 1 3; }
+.hq-canvas-stub[data-kind="exit"] .hq-canvas-stub-line { stroke-dasharray: 4 3; }
+.hq-canvas-stub[data-kind="unplaced"] .hq-canvas-stub-line { stroke-dasharray: 2 2; }
+.hq-canvas-stub[data-kind="broken"] .hq-canvas-stub-line { stroke: var(--hq-danger); stroke-width: 2; stroke-dasharray: 6 3; }
+.hq-canvas-stub-pill {
+  position: absolute; display: inline-flex; align-items: center; gap: calc(4px / var(--hq-canvas-zoom)); transform: translate(0, -50%); box-sizing: border-box; max-width: calc(220px / var(--hq-canvas-zoom));
+  margin: 0; padding: calc(2px / var(--hq-canvas-zoom)) calc(7px / var(--hq-canvas-zoom)); border: 0; border-radius: calc(10px / var(--hq-canvas-zoom)); background: var(--hq-surface-raised); color: var(--hq-text);
+  box-shadow: 0 0 0 calc(1px / var(--hq-canvas-zoom)) var(--hq-border); font: var(--hq-type-meta); font-size: calc(11px / var(--hq-canvas-zoom)); white-space: nowrap; user-select: none; pointer-events: auto;
+}
+.hq-canvas-stub-pill > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.hq-canvas-stub-pill > i { font-style: normal; font-weight: var(--hq-font-weight-semibold); }
+button.hq-canvas-stub-pill { cursor: pointer; }
+button.hq-canvas-stub-pill:hover, button.hq-canvas-stub-pill:focus-visible { box-shadow: 0 0 0 calc(1.5px / var(--hq-canvas-zoom)) var(--hq-accent); outline: none; }
+.hq-canvas-stub-pill[data-kind="broken"] { background: var(--hq-danger-soft); box-shadow: 0 0 0 calc(1px / var(--hq-canvas-zoom)) var(--hq-danger); }
+.hq-canvas-stub-pill[data-kind="broken"] > i { color: var(--hq-danger); }
+.hq-canvas-stub-pill[data-kind="unplaced"] { box-shadow: 0 0 0 calc(1px / var(--hq-canvas-zoom)) var(--hq-border-strong); }
+
 /* ---------- Overlay: selection, names, guides and the marquee, in screen space ---------- */
 .hq-canvas-overlay { position: absolute; inset: 0; pointer-events: none; }
 .hq-canvas-selection, .hq-canvas-artboard-name {

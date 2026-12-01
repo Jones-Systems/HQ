@@ -108,3 +108,100 @@ export function resolveLinks(arrangement: Pick<CanvasArrangement, 'items'>, link
 export function linksAt(resolved: readonly ResolvedLink[], id: string): { readonly out: readonly ResolvedLink[]; readonly in: readonly ResolvedLink[] } {
   return { out: resolved.filter((item) => item.from.id === id), in: resolved.filter((item) => item.to.id === id) };
 }
+
+// ---------- Beads and stubs: what a flow says about a card, drawn on the card and never stored ----------
+
+/** A saved flow's step number for the version a placement pins. */
+export interface CanvasBead {
+  readonly end: LinkEnd;
+  /** The flow's title. */
+  readonly group: string;
+  /** Position in the flow's saved screen order, counted from 1. */
+  readonly step: number;
+  readonly total: number;
+}
+
+/** A link that does not lead to another placed card: back, out of the flow, or to a screen that does not exist. */
+export interface CanvasStub {
+  readonly id: string;
+  readonly from: LinkEnd;
+  readonly kind: 'back' | 'exit' | 'broken';
+  /** The pill's words, for example "↶ Back" or "Leaves the flow · shop.example". */
+  readonly label: string;
+  /** The hotspot's own label, for the tooltip. */
+  readonly detail?: string;
+  readonly group?: string;
+  readonly open?: () => void;
+}
+
+/** `unplaced` is a forward link whose target is a screen that is not on this board. */
+export type StubKind = CanvasStub['kind'] | 'unplaced';
+
+export interface ResolvedBead {
+  readonly placement: Placement;
+  /** Every flow the card is in, in flow order. */
+  readonly beads: readonly CanvasBead[];
+  /** The ones drawn: at most `MAX_BEADS`. */
+  readonly shown: readonly CanvasBead[];
+  /** How many more there are, shown as "+N". */
+  readonly more: number;
+}
+
+export interface ResolvedStub {
+  readonly id: string;
+  readonly kind: StubKind;
+  readonly label: string;
+  readonly detail?: string;
+  readonly group?: string;
+  readonly open?: () => void;
+  readonly at: Placement;
+  readonly start: Point;
+  readonly end: Point;
+}
+
+export const MAX_BEADS = 3;
+/** A stub is this long from the card's edge, in world units. */
+export const STUB_LENGTH = 40;
+/** Stubs on one card are stacked down its right edge, this far apart, starting this far from the top. */
+export const STUB_SPACING = 30;
+export const STUB_INSET = 22;
+
+/** The beads of each visible placement that pins a version a flow has a step for. Cards no flow mentions are left out. */
+export function resolveBeads(arrangement: Pick<CanvasArrangement, 'items'>, beads: readonly CanvasBead[]): readonly ResolvedBead[] {
+  const out: ResolvedBead[] = [];
+  for (const placement of arrangement.items) {
+    if (placement.hidden) continue;
+    const mine = beads.filter((bead) => matches(placement, bead.end));
+    if (mine.length === 0) continue;
+    out.push({ placement, beads: mine, shown: mine.slice(0, MAX_BEADS), more: Math.max(0, mine.length - MAX_BEADS) });
+  }
+  return out;
+}
+
+/**
+ * Stubs on the visible placement each one leaves from, stacked down the card's right edge in the order given. Forward
+ * links whose target is not placed become `unplaced` stubs, so a card never ends in silence. A link with no placed
+ * source draws nothing.
+ */
+export function resolveStubs(arrangement: Pick<CanvasArrangement, 'items'>, stubs: readonly CanvasStub[], links: readonly CanvasLink[]): readonly ResolvedStub[] {
+  const visible = arrangement.items.filter((item) => !item.hidden);
+  const wanted: Omit<ResolvedStub, 'start' | 'end'>[] = [];
+  for (const stub of stubs) {
+    const at = visible.find((item) => matches(item, stub.from));
+    if (at === undefined) continue;
+    wanted.push({ id: stub.id, kind: stub.kind, label: stub.label, at, ...(stub.detail ? { detail: stub.detail } : {}), ...(stub.group ? { group: stub.group } : {}), ...(stub.open ? { open: stub.open } : {}) });
+  }
+  for (const link of links) {
+    const at = visible.find((item) => matches(item, link.from));
+    if (at === undefined || visible.some((item) => matches(item, link.to))) continue;
+    wanted.push({ id: `${link.id}:unplaced`, kind: 'unplaced', label: `${link.label} · not on board`, detail: link.label, at, ...(link.group ? { group: link.group } : {}), ...(link.open ? { open: link.open } : {}) });
+  }
+  const used = new Map<string, number>();
+  return wanted.map((stub) => {
+    const index = used.get(stub.at.id) ?? 0;
+    used.set(stub.at.id, index + 1);
+    const { frame } = stub.at;
+    const y = Math.min(frame.y + frame.height - 12, frame.y + STUB_INSET + index * STUB_SPACING);
+    return { ...stub, start: { x: frame.x + frame.width, y }, end: { x: frame.x + frame.width + STUB_LENGTH, y } };
+  });
+}

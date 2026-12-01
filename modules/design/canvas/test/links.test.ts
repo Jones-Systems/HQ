@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { addPlacement } from '../src/arrangement.ts';
 import { canvasItemId } from '../src/contract.ts';
-import { LANE_GAP, connect, linksAt, resolveLinks, type CanvasLink } from '../src/links.ts';
+import { LANE_GAP, MAX_BEADS, STUB_INSET, STUB_LENGTH, STUB_SPACING, connect, linksAt, resolveBeads, resolveLinks, resolveStubs, type CanvasBead, type CanvasLink, type CanvasStub } from '../src/links.ts';
 import { A, B, C, VIEWS, rect, ref, sampleArrangement } from './fixtures.ts';
 
 const end = (revision: string) => ({ providerId: String(VIEWS), revision });
@@ -91,4 +91,61 @@ test('a label gets the space between the frames it joins, and no more', () => {
   const down = connect(rect(0, 0, 100, 100), rect(0, 300, 160, 100));
   assert.equal(down.room, 160);
   assert.equal(connect(rect(0, 0, 100, 100), rect(105, 0, 100, 100)).room, 0);
+});
+
+const bead = (revision: string, group: string, step: number, total = 6): CanvasBead => ({ end: end(revision), group, step, total });
+const stub = (id: string, from: string, kind: CanvasStub['kind'], label = id): CanvasStub => ({ id, from: end(from), kind, label });
+
+test('a card gets a bead for every flow that has a step for the version it pins, and at most three are drawn', () => {
+  const arrangement = sampleArrangement();
+  assert.deepEqual(resolveBeads(arrangement, []), []);
+  const [only] = resolveBeads(arrangement, [bead('version-1', 'Checkout', 6)]);
+  assert.equal(only!.placement.id, A);
+  assert.equal(only!.shown.length, 1);
+  assert.equal(only!.more, 0);
+  const many = resolveBeads(arrangement, ['Checkout', 'Gift a tin', 'Welcome', 'Returns', 'Help'].map((group, at) => bead('version-1', group, at + 1)));
+  assert.equal(many[0]!.beads.length, 5);
+  assert.equal(many[0]!.shown.length, MAX_BEADS);
+  assert.deepEqual(many[0]!.shown.map((item) => item.group), ['Checkout', 'Gift a tin', 'Welcome'], 'in flow order');
+  assert.equal(many[0]!.more, 2);
+});
+
+test('beads follow the placements: a version that is not placed, or is hidden, draws none', () => {
+  let arrangement = sampleArrangement();
+  assert.deepEqual(resolveBeads(arrangement, [bead('version-99', 'Checkout', 1)]), []);
+  arrangement = { ...arrangement, items: arrangement.items.map((item) => item.id === A ? { ...item, hidden: true } : item) };
+  assert.deepEqual(resolveBeads(arrangement, [bead('version-1', 'Checkout', 1)]), []);
+});
+
+test('stubs leave the right edge of the card they come from, 40 long, stacked down the edge in order', () => {
+  const arrangement = sampleArrangement();
+  const card = arrangement.items.find((item) => item.id === A)!.frame;
+  const stubs = resolveStubs(arrangement, [stub('s1', 'version-1', 'back'), stub('s2', 'version-1', 'exit'), stub('s3', 'version-1', 'broken')], []);
+  assert.deepEqual(stubs.map((item) => item.kind), ['back', 'exit', 'broken']);
+  stubs.forEach((item, at) => {
+    assert.deepEqual(item.start, { x: card.x + card.width, y: card.y + STUB_INSET + at * STUB_SPACING });
+    assert.deepEqual(item.end, { x: card.x + card.width + STUB_LENGTH, y: item.start.y });
+  });
+});
+
+test('a stub stays on its card however many there are, and one whose card is not placed draws nothing', () => {
+  const arrangement = sampleArrangement();
+  const card = arrangement.items.find((item) => item.id === A)!.frame;
+  const crowd = resolveStubs(arrangement, Array.from({ length: 20 }, (_, at) => stub(`s${at}`, 'version-1', 'back')), []);
+  assert.ok(crowd.every((item) => item.start.y <= card.y + card.height));
+  assert.deepEqual(resolveStubs(arrangement, [stub('lost', 'version-99', 'exit')], []), []);
+});
+
+test('a forward link whose target is not on the board becomes a "not on board" stub, and a placed target does not', () => {
+  const arrangement = sampleArrangement();
+  const open = () => undefined;
+  const placed = link('to-placed', 'version-1', 'version-2');
+  const missing = link('to-missing', 'version-1', 'version-99', { label: 'Confirmation', group: 'Checkout', open });
+  const stubs = resolveStubs(arrangement, [], [placed, missing]);
+  assert.equal(stubs.length, 1);
+  assert.equal(stubs[0]!.kind, 'unplaced');
+  assert.equal(stubs[0]!.label, 'Confirmation · not on board');
+  assert.equal(stubs[0]!.id, 'to-missing:unplaced');
+  assert.equal(stubs[0]!.open, open);
+  assert.deepEqual(resolveStubs(arrangement, [], [link('from-nowhere', 'version-99', 'version-98')]), [], 'no placed source, nothing to hang a stub on');
 });

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { checkout } from '../../../flows/test/fixtures.ts';
-import { deriveBoardLinks } from '../board-links.ts';
+import { deriveBoardBeads, deriveBoardLinks, deriveBoardStubs } from '../board-links.ts';
 import { PROJECT_VERSIONS_PROVIDER_ID } from '../project-versions.ts';
 
 describe('links on the board', () => {
@@ -40,6 +40,41 @@ describe('links on the board', () => {
     assert.deepEqual(deriveBoardLinks([]), []);
     const before = JSON.stringify(flow);
     deriveBoardLinks([flow]);
+    assert.equal(JSON.stringify(flow), before);
+  });
+});
+
+describe('beads and stubs on the board', () => {
+  const flow = checkout();
+
+  it('gives each screen its step in the saved order, out of the flow’s length, pinned to its exact version', () => {
+    const beads = deriveBoardBeads([flow]);
+    assert.deepEqual(beads.map((bead) => [bead.end.revision, bead.step, bead.total, bead.group]), [
+      ['v-cart-3', 1, 5, 'Checkout'], ['v-cart-empty-1', 2, 5, 'Checkout'], ['v-checkout-2', 3, 5, 'Checkout'], ['v-checkout-error-1', 4, 5, 'Checkout'], ['v-done-1', 5, 5, 'Checkout'],
+    ]);
+    for (const bead of beads) assert.equal(bead.end.providerId, PROJECT_VERSIONS_PROVIDER_ID);
+    assert.deepEqual(deriveBoardBeads([]), []);
+  });
+
+  it('draws back, exit and broken links as stubs on the card they leave, and says which in words', () => {
+    const stubs = deriveBoardStubs([flow]);
+    assert.deepEqual(stubs.map((stub) => [stub.from.revision, stub.kind, stub.label]), [
+      ['v-cart-3', 'exit', 'Leaves the flow · example.com'],
+      ['v-checkout-2', 'back', '↶ Back'],
+      ['v-done-1', 'broken', 'No screen'],
+      ['v-done-1', 'broken', 'No screen'],
+    ]);
+    assert.deepEqual(stubs.map((stub) => stub.detail), ['Help', 'Back', 'View receipt', 'Promo'], 'the hotspot’s own label is kept for the tooltip');
+    assert.ok(stubs.every((stub) => stub.group === 'Checkout' && stub.id.startsWith('flow-checkout:')));
+  });
+
+  it('opens the flow from a stub only when asked to, and reads without changing the flow', () => {
+    assert.equal(deriveBoardStubs([flow])[0]!.open, undefined);
+    const opened: string[] = [];
+    deriveBoardStubs([flow], (item) => opened.push(item.id))[0]!.open!();
+    assert.deepEqual(opened, ['flow-checkout']);
+    const before = JSON.stringify(flow);
+    deriveBoardBeads([flow]); deriveBoardStubs([flow]);
     assert.equal(JSON.stringify(flow), before);
   });
 });
