@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { STATUS_TONES } from '../src/components/StatusChip';
 import { HQ_TOKEN_NAMES } from '../src/tokens';
 import { cssKeyframes, cssRules, readCss } from './support/css';
 
@@ -270,5 +271,32 @@ describe('notice edges', () => {
       const body = rules.filter(({ selectors }) => selectors.includes(`.hq-notice--${tone}`)).map((rule) => rule.body).join(';');
       expect(body, tone).toMatch(new RegExp(`border-color: var\\(--hq-${tone}-edge\\)`));
     }
+  });
+});
+
+describe('status chip', () => {
+  const rules = cssRules(readCss('components/hq-ui.css'));
+  const body = (selector: string) => rules.filter(({ selectors }) => selectors.includes(selector)).map((rule) => rule.body).join(';');
+
+  it('fills success, warning, danger and info with the soft fill, on-soft text and edge role', () => {
+    for (const tone of ['success', 'warning', 'danger', 'info']) {
+      const chip = body(`.hq-status--${tone}`);
+      expect(chip, tone).toMatch(new RegExp(`background: var\\(--hq-${tone}-soft\\)`));
+      expect(chip, tone).toMatch(new RegExp(`color: var\\(--hq-${tone}-on-soft\\)`));
+      expect(chip, tone).toMatch(new RegExp(`inset 0 0 0 1px var\\(--hq-${tone}-edge\\)`));
+    }
+    expect(body('.hq-status')).toMatch(/background: var\(--hq-control\); color: var\(--hq-text-muted\)/);
+    expect(body('.hq-status')).toMatch(/border-radius: var\(--hq-radius-chip\)/);
+  });
+
+  it('gives every tone, including running and queued, its own shape so colour never carries the state alone', () => {
+    expect(STATUS_TONES).toEqual(expect.arrayContaining(['running', 'queued']));
+    const shapes = STATUS_TONES.map((tone) => body(`.hq-status--${tone} .hq-status-shape`));
+    for (const [index, shape] of shapes.entries()) expect(shape, STATUS_TONES[index]).not.toBe('');
+    expect(new Set(shapes).size).toBe(STATUS_TONES.length);
+  });
+
+  it('holds the running arc still under reduced motion', () => {
+    expect(readCss('components/hq-ui.css')).toMatch(/@media \(prefers-reduced-motion: reduce\) \{ \.hq-status--running \.hq-status-shape \{ animation: none; \} \}/);
   });
 });
