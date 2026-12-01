@@ -9,7 +9,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { SectionFrame } from '../../../app/compose/views/SectionFrame.tsx';
 import { CACHED_TAG, FAKE_TAG, SYNTHETIC_TAG, WORKSPACE_TAG } from '../../../app/compose/labels.ts';
 import type { ModulePort, ResolvedAppearance } from '@hq/contracts';
-import { ModuleNavHostProvider } from '@hq/ui';
+import { CommandRegistryProvider, ModuleNavHostProvider, useRegisteredCommands, type HostCommand } from '@hq/ui';
 import type { DesignSectionProps } from '../../contract.ts';
 import { createDesignCore } from '../../src/domain-core.ts';
 import { createDesignDomain } from '../../src/domain.tsx';
@@ -212,18 +212,27 @@ interface MountOptions {
   /** null mounts without any module-nav provider, which is how every existing caller renders. */
   readonly hosted: boolean | null;
   readonly storage?: FakeStorage;
+  /** Mount inside a shell command registry, as the shell's palette would host it. `seen` receives what is registered. */
+  readonly commandHost?: { readonly seen: { current: readonly HostCommand[] } };
 }
 
-function mountDesign({ destination, hosted, storage = createFakeStorage() }: MountOptions) {
+function RegistryProbe({ seen }: { readonly seen: { current: readonly HostCommand[] } }) {
+  seen.current = useRegisteredCommands();
+  return null;
+}
+
+function mountDesign({ destination, hosted, storage = createFakeStorage(), commandHost }: MountOptions) {
   const shell = createFakeShell({ id: 'alpha', name: 'Alpha site' });
   const domain = createDesignDomain({ registry: fixtureRegistry, storage, shell, mac: false });
   const navigated: string[] = [];
   const portFor = (next: string): ModulePort => ({
     context: shell.getSnapshot().context, destination: next, appearance: 'light', desktop: FAKE_DESKTOP, navigate: (target) => { navigated.push(target); },
   });
-  const tree = (next: string) => hosted === null
+  const bare = (next: string) => hosted === null
     ? createElement(domain.Component, portFor(next))
     : createElement(ModuleNavHostProvider, { enabled: hosted }, createElement(domain.Component, portFor(next)));
+  const tree = (next: string) => commandHost === undefined ? bare(next)
+    : createElement(CommandRegistryProvider, null, createElement(RegistryProbe, { seen: commandHost.seen }), bare(next));
   const screen = renderDom(tree(destination));
   return { screen, domain, navigated, storage, to: (next: string) => screen.rerender(tree(next)) };
 }
@@ -417,5 +426,73 @@ describe('hosted chrome', () => {
     saved = JSON.parse(storage.data.get(sessionKey('alpha'))!).panels;
     expect(saved.sidebar).toEqual(stored);
     expect(saved.inspector.collapsed).toBe(false);
+  });
+});
+
+describe('one palette', () => {
+  beforeEach(() => { mountedSections.length = 0; receivedProps.length = 0; });
+
+  it('with no shell registry, Design keeps its own palette and Commands button', async () => {
+    const { screen } = mountDesign({ destination: 'review/compare', hosted: true });
+    await screen.findByRole('button', { name: 'Choose swipe' });
+    expect(stopOf('palette')).not.toBeNull();
+    expect(document.querySelector('[data-hqd-host-palette]')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: /Commands/u }));
+    expect(screen.getByRole('dialog', { name: 'Command palette' })).toBeTruthy();
+  });
+
+  it('registers Design\'s navigation, views and toggles with the shell registry, grouped under Design', async () => {
+    const seen = { current: [] as readonly HostCommand[] };
+    const { screen } = mountDesign({ destination: 'review/compare', hosted: true, commandHost: { seen } });
+    await screen.findByRole('button', { name: 'Choose swipe' });
+    await waitFor(() => expect(seen.current.length).toBeGreaterThan(0));
+    const ids = seen.current.map((command) => command.id);
+    expect(new Set(ids).size, 'every id is unique').toBe(ids.length);
+    for (const id of ids) expect(id.startsWith('design.'), id).toBe(true);
+    expect(seen.current.every((command) => command.group === 'Design')).toBe(true);
+    const titles = seen.current.map((command) => command.title);
+    expect(titles).toContain('Go to Review');
+    expect(titles).toContain('Open Compare · Swipe stage');
+    expect(titles).toContain('Hide inspector');
+  });
+
+  it('with the shell\'s palette hosting them, Design shows no Commands button, no palette stop, and leaves Mod+K to the shell', async () => {
+    const seen = { current: [] as readonly HostCommand[] };
+    const { screen } = mountDesign({ destination: 'review/compare', hosted: true, commandHost: { seen } });
+    await screen.findByRole('button', { name: 'Choose swipe' });
+    await waitFor(() => expect(document.querySelector('[data-hqd-host-palette]')).not.toBeNull());
+    expect(screen.queryByRole('button', { name: /Commands/u })).toBeNull();
+    expect(stopOf('palette')).toBeNull();
+    expect(fireEvent.keyDown(stopOf('workspace')!, { key: 'k', ctrlKey: true }), 'the key is not taken even from inside Design').toBe(true);
+    expect(screen.queryByRole('dialog', { name: 'Command palette' })).toBeNull();
+  });
+
+  it('choosing a registered command does what Design\'s own palette does', async () => {
+    const seen = { current: [] as readonly HostCommand[] };
+    const { screen, navigated } = mountDesign({ destination: 'review/canvas', hosted: true, commandHost: { seen } });
+    await screen.findByRole('button', { name: 'Choose swipe' });
+    await waitFor(() => expect(seen.current.some((command) => command.title === 'Open Compare · Swipe stage')).toBe(true));
+    seen.current.find((command) => command.title === 'Open Compare · Swipe stage')!.run();
+    expect(navigated).toEqual(['review/compare/swipe']);
+  });
+
+  it('removes its commands when Design unmounts, so the shell never lists something that cannot run', async () => {
+    const seen = { current: [] as readonly HostCommand[] };
+    const { screen } = mountDesign({ destination: 'review/compare', hosted: true, commandHost: { seen } });
+    await screen.findByRole('button', { name: 'Choose swipe' });
+    await waitFor(() => expect(seen.current.length).toBeGreaterThan(0));
+    // The shell stays; Design leaves.
+    screen.rerender(createElement(CommandRegistryProvider, null, createElement(RegistryProbe, { seen }), null));
+    expect(seen.current.filter((command) => command.id.startsWith('design.'))).toHaveLength(0);
+  });
+});
+
+describe('one inspector', () => {
+  it('without a section drawing into it, the chrome\'s own facts are open', async () => {
+    const { screen } = mountDesign({ destination: 'review/compare', hosted: true });
+    await screen.findByRole('button', { name: 'Choose swipe' });
+    const facts = document.querySelector<HTMLDetailsElement>('.hqd-inspector-facts')!;
+    expect(facts.open).toBe(true);
+    expect(document.querySelectorAll('aside[aria-label="Inspector"]')).toHaveLength(1);
   });
 });

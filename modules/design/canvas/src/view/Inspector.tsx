@@ -18,6 +18,8 @@ interface InspectorProps {
   readonly dispatch: Dispatch<CanvasAction>;
   /** Links drawn on the board, and what to do with them. Without `links` the inspector has no link sections. */
   readonly links?: LinkInspection;
+  /** The region's name. Inside the chrome's inspector panel it is "Selection", so the panel's own name isn't repeated. */
+  readonly label?: string;
 }
 
 export interface LinkInspection {
@@ -54,9 +56,9 @@ function ItemLinks({ id, inspection }: { id: string; inspection: LinkInspection 
 }
 
 /** A selected link on its own: what it is, where it goes, and where it is edited. It has no frame to change here. */
-function LinkPanel({ item, inspection }: { item: ResolvedLink; inspection: LinkInspection }) {
+function LinkPanel({ item, inspection, label }: { item: ResolvedLink; inspection: LinkInspection; label: string }) {
   const { link } = item;
-  return <section className="hq-inspector" aria-label="Inspector" data-inspecting="link">
+  return <section className="hq-inspector" aria-label={label} data-inspecting="link">
     <h2>{link.label}</h2>
     <dl>
       <Row label="Kind" value={KIND_TEXT[link.kind]} />
@@ -116,14 +118,14 @@ function Row({ label, value }: { label: string; value: string }) {
 }
 
 /** Inspector of useful canvas properties. Source identity is read-only; only arrangement fields edit. */
-export function Inspector({ model, selection, gridSize, gridSnap, readOnly, hiddenIds, preview, dispatch, links }: InspectorProps) {
+export function Inspector({ model, selection, gridSize, gridSnap, readOnly, hiddenIds, preview, dispatch, links, label = 'Inspector' }: InspectorProps) {
   const edit = (change: ArrangementEdit) => dispatch({ type: 'edit', edit: change });
   const ids = [...selection];
 
-  if (model.kind === 'empty' && links?.selected) return <LinkPanel item={links.selected} inspection={links} />;
+  if (model.kind === 'empty' && links?.selected) return <LinkPanel item={links.selected} inspection={links} label={label} />;
 
   if (model.kind === 'empty') {
-    return <section className="hq-inspector" aria-label="Inspector">
+    return <section className="hq-inspector" aria-label={label}>
       <h2>Canvas</h2>
       <dl><Row label="Items" value={String(model.itemCount)} /><Row label="Artboards" value={String(model.artboardCount)} />
         {links && links.all.length > 0 && <Row label="Links" value={String(links.all.length)} />}</dl>
@@ -153,7 +155,7 @@ export function Inspector({ model, selection, gridSize, gridSnap, readOnly, hidd
   </fieldset>;
 
   if (model.kind === 'multiple') {
-    return <section className="hq-inspector" aria-label="Inspector">
+    return <section className="hq-inspector" aria-label={label}>
       <h2>{model.count} selected</h2>
       <dl>
         <Row label="Bounds" value={`${round(model.bounds.x)}, ${round(model.bounds.y)} · ${round(model.bounds.width)} × ${round(model.bounds.height)}`} />
@@ -168,7 +170,7 @@ export function Inspector({ model, selection, gridSize, gridSnap, readOnly, hidd
   }
 
   if (model.kind === 'artboard') {
-    return <section className="hq-inspector" aria-label="Inspector">
+    return <section className="hq-inspector" aria-label={label}>
       <h2>Artboard</h2>
       <label className="hq-inspector-field is-wide"><span>Name</span>
         <input key={`${model.id}:${model.name}`} defaultValue={model.name} disabled={readOnly} aria-label="Artboard name"
@@ -186,7 +188,7 @@ export function Inspector({ model, selection, gridSize, gridSnap, readOnly, hidd
 
   const viewport = model.details.find((detail) => detail.label === 'Viewport');
   const more = model.details.filter((detail) => detail !== viewport);
-  return <section className="hq-inspector" aria-label="Inspector">
+  return <section className="hq-inspector" aria-label={label}>
     {preview && <div className="hq-inspector-preview">{preview}</div>}
     <h2>{model.title}</h2>
     {model.sourceMessage && <p className="hq-inspector-warning" role="status">{model.sourceMessage}. The placement is kept.</p>}

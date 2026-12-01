@@ -1,3 +1,5 @@
+import { createPortal } from 'react-dom';
+import { useClaimInspector, useInspectorSlot } from '../../../ui/src/inspector-slot.tsx';
 import { SecondaryBar, SecondaryPanel } from '../../../ui/src/secondary-panels.tsx';
 import { useEffect, useMemo, useReducer, useRef, useState, type ReactNode } from 'react';
 import { StatusIndicator, useToast } from '@hq/ui';
@@ -60,6 +62,10 @@ export function CanvasWorkspace({ projectId, canvasId, storage, registry, ids, r
   const { state, dispatch, status, retry } = useCanvasDocument(storage, canvasId, projectId, session);
   const registryVersion = useRegistryVersion(registry);
   const platform = useMemo(detectPlatform, []);
+  // Hosted in the Design chrome, the inspector is the chrome's one panel (and it is simply absent while that is hidden);
+  // on its own, the canvas keeps a panel beside the surface.
+  const slot = useInspectorSlot();
+  useClaimInspector(slot, true);
   const toast = useToast();
   const arrangement = visibleArrangement(state);
   const model = useMemo(() => inspect(arrangement, state.selection, registry), [arrangement, state.selection, registry, registryVersion]);
@@ -118,15 +124,18 @@ export function CanvasWorkspace({ projectId, canvasId, storage, registry, ids, r
     return placement && description?.status === 'ready' && renderer ? faceBody(renderer(description.descriptor, placement)) : null;
   }, [model, arrangement, registry, renderers, registryVersion]);
 
+  const inspector = <Inspector model={model} selection={state.selection} gridSize={arrangement.grid.size} gridSnap={arrangement.grid.snap}
+    readOnly={state.readOnly} hiddenIds={arrangement.items.filter((item) => item.hidden).map((item) => item.id)} preview={preview} dispatch={dispatch}
+    {...(inspection ? { links: inspection } : {})} {...(slot !== undefined ? { label: 'Selection' } : {})} />;
+
   return <div className="hq-canvas-workspace">
     <SecondaryBar name="canvas-tools" label="Canvas tools"><Toolbar state={state} dispatch={dispatch} registry={registry} projectId={projectId} ids={ids} platform={platform} onPlaced={placed} /></SecondaryBar>
     {banner && <div className="hq-canvas-banner">{banner}</div>}
     <div className="hq-canvas-body">
       <CanvasView state={state} dispatch={dispatch} registry={registry} platform={platform} renderers={renderers} settled={status.kind !== 'loading'}
         links={resolved} selectedLinkId={selectedLink?.link.id ?? null} onSelectLink={setLinkId} />
-      <SecondaryPanel name="canvas-inspector" label="Canvas inspector" initial={256}><Inspector model={model} selection={state.selection} gridSize={arrangement.grid.size} gridSnap={arrangement.grid.snap}
-        readOnly={state.readOnly} hiddenIds={arrangement.items.filter((item) => item.hidden).map((item) => item.id)} preview={preview} dispatch={dispatch}
-        {...(inspection ? { links: inspection } : {})} /></SecondaryPanel>
+      {slot === undefined ? <SecondaryPanel name="canvas-inspector" label="Canvas inspector" initial={256}>{inspector}</SecondaryPanel>
+        : slot.element === null ? null : createPortal(inspector, slot.element)}
     </div>
     <div className="hq-canvas-status" data-status={status.kind}><SaveState status={status} retry={retry} /></div>
   </div>;

@@ -536,10 +536,12 @@ export interface FlowsWorkspaceProps {
   readonly mode?: FlowMode;
   /** Called when the owner picks another view, or opens a screen from Storyboards, Outline or Board (which shows the player). */
   readonly onModeChange?: (mode: FlowMode) => void;
+  /** The caller's own view switch (for example the kit's segmented control). It replaces the built-in one; the caller owns `mode`. */
+  readonly modeSwitcher?: ReactNode;
 }
 
 /** Screens, player, map and issues for one flow. `key` the component by flow id to reset playback. */
-export function FlowsWorkspace({ flow, previews = FAKE_PREVIEWS, onOpenLive, pins, switcher, onRate, rated = false, ui, mode = 'player', onModeChange }: FlowsWorkspaceProps): ReactElement {
+export function FlowsWorkspace({ flow, previews = FAKE_PREVIEWS, onOpenLive, pins, switcher, onRate, rated = false, ui, mode = 'player', onModeChange, modeSwitcher }: FlowsWorkspaceProps): ReactElement {
   const motion = ui?.motion ?? NO_MOTION;
   const { player, state, dispatch } = usePrototypePlayer(flow);
   const issues = useMemo(() => validateFlow(flow), [flow]);
@@ -576,7 +578,7 @@ export function FlowsWorkspace({ flow, previews = FAKE_PREVIEWS, onOpenLive, pin
           title: rated ? 'This flow is waiting in Taste. Open Taste from the notification, or send it again to check.' : 'Send this flow to Taste for a rating' },
         icon(rated ? 'check' : 'star'), rated ? 'Waiting in Taste' : 'Rate this flow') : null),
       switcher ?? null,
-      onModeChange ? h(FlowModeSwitcher, { mode, onChange: onModeChange }) : null,
+      modeSwitcher ?? (onModeChange ? h(FlowModeSwitcher, { mode, onChange: onModeChange }) : null),
       pins ? h(PinsRow, { pins, names }) : null),
     body,
     issues.length === 0 ? null : h('section', { 'aria-label': 'Flow issues', className: 'hqd-flows__issues' },

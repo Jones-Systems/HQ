@@ -43,6 +43,13 @@ describe('flow view modes', () => {
     assert.match(render(h(FlowsWorkspace, { flow: checkout(), mode: 'player', onModeChange: () => {} })), /data-flow-modes="true"/);
   });
 
+  it('lets the caller supply its own switch, which replaces the built-in one', () => {
+    const markup = render(h(FlowsWorkspace, { flow: checkout(), mode: 'outline', onModeChange: () => {}, modeSwitcher: h('div', { 'data-kit-switch': true }) }));
+    assert.match(markup, /data-kit-switch="true"/);
+    assert.doesNotMatch(markup, /data-flow-modes/);
+    assert.match(markup, /data-outline="true"/, 'the view still follows mode');
+  });
+
   it('shows the player by default: filmstrip, map and player, none of the other views', () => {
     const markup = render(h(FlowsWorkspace, { flow: checkout(), mode: 'player', onModeChange: () => {} }));
     assert.match(markup, /data-flow-mode="player"/);

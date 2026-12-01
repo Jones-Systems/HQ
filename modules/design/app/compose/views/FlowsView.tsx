@@ -14,6 +14,7 @@ import { sendToTaste, useHandoffQueue } from '../sources/taste-handoff.ts';
 import { useDesignProject, useDesignWorkspace } from '../workspace-context.tsx';
 import { useProjectContentRevision } from '../content-revision.ts';
 import { InteractivePanel } from './InteractivePanel.tsx';
+import { FlowModeSwitch } from './FlowModeSwitch.tsx';
 import { ProjectScope } from './ProjectScope.tsx';
 import { SectionFrame } from './SectionFrame.tsx';
 
@@ -57,7 +58,7 @@ function ExampleFlows({ context, navigate, workspace, mode, onModeChange }: { mo
   const rate = useRateFlow(flow, navigate);
   return <SectionFrame lane="T11 flows" entry="flows/src/views.ts › FlowsWorkspace" tags={[FAKE_TAG, SYNTHETIC_TAG]}
     notes={[previews.label, `${warm.loaded} thumbnails verified, ${warm.failed.length} failed`]}>
-    <FlowsWorkspace key={flow.id} flow={flow} previews={previews} ui={ui} {...rate} mode={mode} onModeChange={onModeChange}
+    <FlowsWorkspace key={flow.id} flow={flow} previews={previews} ui={ui} {...rate} mode={mode} onModeChange={onModeChange} modeSwitcher={<FlowModeSwitch mode={mode} onChange={onModeChange} />}
       pins={{ scope: `project ${flow.projectId}`, sameProject: binding.sameProject, items: binding.screens }} />
   </SectionFrame>;
 }
@@ -161,7 +162,7 @@ function BridgedFlows({ context, navigate, workspace, mode, onModeChange }: { mo
   return <SectionFrame lane="T11 flows" entry="flows/src/views.ts › FlowsWorkspace" tags={[workspace.storageTag]} scope={<ProjectScope project={context} navigate={navigate} />}>
     <>
       {flow
-        ? <FlowsWorkspace key={flow.id} flow={flow} previews={previews} ui={ui} {...rate} mode={mode} onModeChange={onModeChange} {...(switcher ? { switcher } : {})} {...(openLive ? { onOpenLive: openLive } : {})} />
+        ? <FlowsWorkspace key={flow.id} flow={flow} previews={previews} ui={ui} {...rate} mode={mode} onModeChange={onModeChange} modeSwitcher={<FlowModeSwitch mode={mode} onChange={onModeChange} />} {...(switcher ? { switcher } : {})} {...(openLive ? { onOpenLive: openLive } : {})} />
         : <div className="hqd-flows">{switcher}<NoFlowsYet onShowPreview={() => panel.current?.scrollIntoView({ block: 'start' })} /></div>}
     </>
     <div ref={panel} style={{ marginTop: 24, scrollMarginTop: 16 }}>
