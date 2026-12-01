@@ -7,6 +7,7 @@ import { createShellHealthGate, registerUpdateBridge, UPDATE_STATUS } from './up
 import { validateDevelopmentUrl } from './security.js';
 import { createMainWindow } from './contents-factory.js';
 import { createPreviewHost } from './preview/host.js';
+import { CAPTURE_RECEIPTS_ENABLED, createCaptureReceiptPersister } from './capture-receipts.js';
 import { createJonesHost } from './jones-code/host.js';
 import { createSourceHost } from './sources/host.js';
 import { createGenerationSourcesHost } from './sources/generation-host.js';
@@ -18,8 +19,10 @@ import { createWikiBridge, openEmittedWiki, wikiIpcHandler } from './wiki-host.j
 import { catalogPersistence, createCatalogHost } from './catalog-host.js';
 import { createSaveDialog } from './save-dialog.js';
 import { createWorkExport } from './work-export.js';
+import { createWorkLocal } from './work-local.js';
 import { createProductionDesignHost } from './design-host-production.js';
 import { createImportPickWiring } from './import-pick-wiring.js';
+import { attachRendererRecovery, createCrashLog, registerCrashLogging } from './crash-handling.js';
 
 interface BootstrapContext {
   readonly record: InstallationRecord;
@@ -65,6 +68,8 @@ let updateBridge: ReturnType<typeof registerUpdateBridge> | undefined;
 
 // Explicit temporary userData is supported only in unpackaged qualification runs.
 if (!app.isPackaged && process.env.HQ_USER_DATA_DIR) app.setPath('userData', process.env.HQ_USER_DATA_DIR);
+const crashLog = createCrashLog(app.getPath('userData'));
+registerCrashLogging(process, app, crashLog);
 const ownsInstance = app.requestSingleInstanceLock();
 if (!ownsInstance) app.quit();
 const save = createSaveDialog(async request => {
@@ -96,7 +101,7 @@ app.on('before-quit', (event) => {
 });
 const builtUrl = new URL('../dist/index.html', import.meta.url).href;
 let mainWindow: BrowserWindow | undefined;
-const preview = createPreviewHost({ window: () => mainWindow, putBlob: async (bytes, expectedDigest) => (await design.call('blob.put', { bytes, expectedDigest })).ok });
+const preview = createPreviewHost({ window: () => mainWindow, putBlob: async (bytes, expectedDigest) => (await design.call('blob.put', { bytes, expectedDigest })).ok, ...(CAPTURE_RECEIPTS_ENABLED ? { persistReceipt: createCaptureReceiptPersister(design.receiptBacking()) } : {}) });
 const developmentUrl = validateDevelopmentUrl(process.env.HQ_DEV_SERVER_URL, app.isPackaged);
 
 async function createWindow(): Promise<void> {
@@ -104,6 +109,7 @@ async function createWindow(): Promise<void> {
   mainWindow = window;
   window.webContents.on('did-start-loading', () => { void preview.closeAll(); });
   window.webContents.on('render-process-gone', () => { void preview.closeAll(); });
+  attachRendererRecovery(window, crashLog, dialog);
   window.on('close', () => { void preview.closeAll(); });
   window.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
   window.webContents.on('will-navigate', (event) => event.preventDefault());
@@ -116,6 +122,7 @@ async function createWindow(): Promise<void> {
 if (ownsInstance) app.whenReady().then(async () => {
   const config = await openServiceConfig(app.getPath('userData'));
   const services = createServices(config);
+  const workLocal = createWorkLocal({ root: app.getPath('userData'), endpoint: () => config.get('work') });
   const catalog = createCatalogHost(catalogPersistence(app.getPath('userData')), async replacing => {
     const result = await dialog.showOpenDialog({ title: replacing ? 'Replace selected catalog directory' : 'Choose catalog directory', buttonLabel: replacing ? 'Replace directory' : 'Choose directory', properties: ['openDirectory'] });
     return result.canceled ? null : result.filePaths[0] ?? null;
@@ -146,6 +153,7 @@ if (ownsInstance) app.whenReady().then(async () => {
   handleDomain(CHANNELS.wiki, wikiIpcHandler(authorized, wiki));
   handleDomain(CHANNELS.social, (event, route: unknown, params: unknown) => authorized(event) ? services.social(route, params) : { ok: false, kind: 'unavailable' });
   handleDomain(CHANNELS.work, (event, route: unknown, params: unknown) => authorized(event) ? (route === 'export' ? exportWork(params) : services.work(route, params)) : { ok: false, kind: 'unavailable' });
+  handleDomain(CHANNELS.workLocal, (event, route: unknown, params: unknown) => authorized(event) ? workLocal.call(route, params) : { ok: false, kind: 'unavailable' });
   handleDomain(CHANNELS.design, async (event, route: unknown, params: unknown) => authorized(event) ? (typeof route === 'string' && route.startsWith('jonesCode.') ? jones.call(route, params) : typeof route === 'string' && route.startsWith('catalog.') ? (await design.ready() ? catalog.call(route, params) : { ok: false, kind: 'unavailable' }) : design.call(route, params)) : { ok: false, kind: 'unavailable' });
   handleDomain(CHANNELS.config, (event, route: unknown, params: unknown) => {
     if (!authorized(event)) return { configured: false, policy: 'rejected', transport: null };
