@@ -242,17 +242,17 @@
     0 1px 3px light-dark(rgb(24 35 54 / 0.06), color-mix(in srgb, var(--hq-shadow-ink) 30%, transparent)),
     inset 0 1px 0 var(--hq-rim);
   --hq-elev-2:
-    0 0 0 1px var(--hq-ring-float),
+    0 0 0 1px var(--hq-float-ring),
     0 2px 4px light-dark(rgb(24 35 54 / 0.05), color-mix(in srgb, var(--hq-shadow-ink) 35%, transparent)),
     0 10px 24px light-dark(rgb(24 35 54 / 0.10), color-mix(in srgb, var(--hq-shadow-ink) 50%, transparent)),
     inset 0 1px 0 var(--hq-rim);
   --hq-elev-3:
-    0 0 0 1px var(--hq-ring-float),
+    0 0 0 1px var(--hq-float-ring),
     0 4px 10px light-dark(rgb(24 35 54 / 0.06), color-mix(in srgb, var(--hq-shadow-ink) 40%, transparent)),
     0 24px 56px light-dark(rgb(24 35 54 / 0.18), color-mix(in srgb, var(--hq-shadow-ink) 62%, transparent)),
     inset 0 1px 0 var(--hq-rim);
   --hq-elev-4:
-    0 0 0 1px var(--hq-ring-float),
+    0 0 0 1px var(--hq-float-ring),
     0 6px 12px light-dark(rgb(24 35 54 / 0.08), color-mix(in srgb, var(--hq-shadow-ink) 45%, transparent)),
     0 28px 60px light-dark(rgb(24 35 54 / 0.22), color-mix(in srgb, var(--hq-shadow-ink) 70%, transparent)),
     inset 0 1px 0 var(--hq-rim);
@@ -325,6 +325,13 @@
   --hq-card-edge: var(--hq-border-strong);
   --hq-card-edge-selected: var(--hq-accent-strong);
   --hq-toast-bg: var(--hq-surface-overlay);
+  --hq-divider: var(--hq-border-subtle);
+  --hq-float-bg: var(--hq-surface-overlay);
+  --hq-float-ring: var(--hq-ring-float);
+  --hq-card-bg-selected: var(--hq-accent-soft);
+  --hq-check-bg: var(--hq-field);
+  --hq-danger-ghost-fg: var(--hq-danger);
+  --hq-danger-ghost-bg-hover: var(--hq-danger-soft);
 }
 
 /* Component roles resolve where they are declared. A [data-hq-token-scope] subtree that sets its own colour roles,
@@ -397,6 +404,13 @@
   --hq-card-edge: var(--hq-border-strong);
   --hq-card-edge-selected: var(--hq-accent-strong);
   --hq-toast-bg: var(--hq-surface-overlay);
+  --hq-divider: var(--hq-border-subtle);
+  --hq-float-bg: var(--hq-surface-overlay);
+  --hq-float-ring: var(--hq-ring-float);
+  --hq-card-bg-selected: var(--hq-accent-soft);
+  --hq-check-bg: var(--hq-field);
+  --hq-danger-ghost-fg: var(--hq-danger);
+  --hq-danger-ghost-bg-hover: var(--hq-danger-soft);
   /* Elevation reads the subtree's own shadow ink, rim and float ring. */
   --hq-elev-0: none;
   --hq-elev-1:
@@ -404,17 +418,17 @@
     0 1px 3px light-dark(rgb(24 35 54 / 0.06), color-mix(in srgb, var(--hq-shadow-ink) 30%, transparent)),
     inset 0 1px 0 var(--hq-rim);
   --hq-elev-2:
-    0 0 0 1px var(--hq-ring-float),
+    0 0 0 1px var(--hq-float-ring),
     0 2px 4px light-dark(rgb(24 35 54 / 0.05), color-mix(in srgb, var(--hq-shadow-ink) 35%, transparent)),
     0 10px 24px light-dark(rgb(24 35 54 / 0.10), color-mix(in srgb, var(--hq-shadow-ink) 50%, transparent)),
     inset 0 1px 0 var(--hq-rim);
   --hq-elev-3:
-    0 0 0 1px var(--hq-ring-float),
+    0 0 0 1px var(--hq-float-ring),
     0 4px 10px light-dark(rgb(24 35 54 / 0.06), color-mix(in srgb, var(--hq-shadow-ink) 40%, transparent)),
     0 24px 56px light-dark(rgb(24 35 54 / 0.18), color-mix(in srgb, var(--hq-shadow-ink) 62%, transparent)),
     inset 0 1px 0 var(--hq-rim);
   --hq-elev-4:
-    0 0 0 1px var(--hq-ring-float),
+    0 0 0 1px var(--hq-float-ring),
     0 6px 12px light-dark(rgb(24 35 54 / 0.08), color-mix(in srgb, var(--hq-shadow-ink) 45%, transparent)),
     0 28px 60px light-dark(rgb(24 35 54 / 0.22), color-mix(in srgb, var(--hq-shadow-ink) 70%, transparent)),
     inset 0 1px 0 var(--hq-rim);
@@ -437,6 +451,40 @@
   --hq-shadow-raised: var(--hq-elev-1);
   --hq-shadow-overlay: var(--hq-elev-2);
   --hq-shadow-drag: var(--hq-elev-4);
+}
+
+/* Compact density. The shell sets data-hq-density="compact" on <html> or a subtree; the kit only honours it. Type does not change. */
+[data-hq-density="compact"] {
+  --hq-size-control-sm: 24px;
+  --hq-size-control-md: 26px;
+  --hq-size-control-lg: 32px;
+  --hq-size-row: 28px;
+  --hq-size-row-menu: 24px;
+  --hq-pad-card: 10px;
+  --hq-pad-panel: 12px;
+  --hq-gap-section: 16px;
+}
+
+/* More contrast: component roles are re-pointed at the stronger colour roles, because a palette writes colour roles inline on
+   <html> and an inline value outranks any stylesheet override of a role. The OS preference and the shell's
+   <html data-hq-contrast="more"> override behave the same. */
+@media (prefers-contrast: more) {
+  :root, [data-hq-token-scope] {
+    --hq-button-secondary-edge: var(--hq-border-control);
+    --hq-button-secondary-edge-hover: var(--hq-border-control-hover);
+    --hq-chip-edge: var(--hq-border-control);
+    --hq-float-ring: var(--hq-border-control);
+    --hq-divider: var(--hq-border);
+    --hq-card-edge: var(--hq-border-control);
+  }
+}
+:root[data-hq-contrast="more"], :root[data-hq-contrast="more"] [data-hq-token-scope] {
+  --hq-button-secondary-edge: var(--hq-border-control);
+  --hq-button-secondary-edge-hover: var(--hq-border-control-hover);
+  --hq-chip-edge: var(--hq-border-control);
+  --hq-float-ring: var(--hq-border-control);
+  --hq-divider: var(--hq-border);
+  --hq-card-edge: var(--hq-border-control);
 }
 
 /* Reduced motion: the OS preference, or the shell's explicit <html data-hq-motion="reduce"> override. */

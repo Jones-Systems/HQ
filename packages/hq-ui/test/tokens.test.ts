@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { HQ_ARTWORK_TOKENS, HQ_COLOR_ROLES, HQ_ELEVATION_TOKENS, HQ_SHADOW_TOKENS, HQ_TOKEN_NAMES } from '../src/tokens';
+import { HQ_ARTWORK_TOKENS, HQ_COLOR_ROLES, HQ_COMPACT_DENSITY_TOKENS, HQ_ELEVATION_TOKENS, HQ_MORE_CONTRAST_TOKENS, HQ_SHADOW_TOKENS, HQ_TOKEN_NAMES } from '../src/tokens';
 
 /** Published package artifacts stay synchronized with the canonical visual-system source and generated report. */
 const COPIES = [
@@ -15,6 +15,9 @@ const tokensJson = JSON.parse(read('../src/tokens/hq-tokens.json').toString('utf
   color: Record<string, { light: string; dark: string }>;
   invariant: Record<string, { value: string }>;
   elevation: Record<string, { value: string }>;
+  'density-compact': Record<string, string>;
+  'component-more-contrast': Record<string, string>;
+  component: Record<string, string>;
   shadow: Record<string, { light: string; dark: string }>;
 };
 describe('canonical token copies', () => {
@@ -65,6 +68,29 @@ describe('token names', () => {
     expect(tokensJson.shadow.raised).toMatchObject({ light: 'var(--hq-elev-1)', dark: 'var(--hq-elev-1)' });
     expect(tokensJson.shadow.overlay).toMatchObject({ light: 'var(--hq-elev-2)', dark: 'var(--hq-elev-2)' });
     expect(tokensJson.shadow.drag).toMatchObject({ light: 'var(--hq-elev-4)', dark: 'var(--hq-elev-4)' });
+  });
+
+  it('rewrites only listed size and layout tokens under compact density, never below the hit target', () => {
+    expect(HQ_COMPACT_DENSITY_TOKENS.map((name) => name.slice('--hq-'.length))).toEqual(Object.keys(tokensJson['density-compact']));
+    const block = /\[data-hq-density="compact"\] \{([^}]*)\}/.exec(tokensCss)?.[1] ?? '';
+    for (const [name, value] of Object.entries(tokensJson['density-compact'])) {
+      expect(block, name).toContain(`--hq-${name}: ${value};`);
+      expect(tokensCss.split(`--hq-${name}:`).length, name).toBeGreaterThan(2);
+      if (name.startsWith('size-')) expect(parseFloat(value), name).toBeGreaterThanOrEqual(24);
+    }
+    expect(block).not.toMatch(/type|font|radius/);
+  });
+
+  it('restores stronger edges under more contrast in both the OS media query and the explicit attribute', () => {
+    expect(HQ_MORE_CONTRAST_TOKENS.map((name) => name.slice('--hq-'.length))).toEqual(Object.keys(tokensJson['component-more-contrast']));
+    const media = /@media \(prefers-contrast: more\) \{\s*:root, \[data-hq-token-scope\] \{([^}]*)\}/.exec(tokensCss)?.[1] ?? '';
+    const attribute = /:root\[data-hq-contrast="more"\], :root\[data-hq-contrast="more"\] \[data-hq-token-scope\] \{([^}]*)\}/.exec(tokensCss)?.[1] ?? '';
+    expect(media.length).toBeGreaterThan(0);
+    expect(media.replace(/\s+/g, ' ').trim()).toBe(attribute.replace(/\s+/g, ' ').trim());
+    for (const [name, ref] of Object.entries(tokensJson['component-more-contrast'])) {
+      expect(attribute, name).toContain(`--hq-${name}: var(--hq-${ref.slice(1, -1)});`);
+      expect(tokensJson.component[name], name).toBeDefined();
+    }
   });
 
   it('keeps shadows in colour-safe light-dark() pairs: no raw dark-only literals leak into the elevation values', () => {

@@ -120,6 +120,26 @@ export const HQ_COMPONENT_TOKENS = [
   '--hq-chip-bg', '--hq-chip-bg-hover', '--hq-chip-fg', '--hq-chip-edge',
   '--hq-kbd-bg', '--hq-kbd-fg', '--hq-kbd-edge', '--hq-popover-bg',
   '--hq-card-bg', '--hq-card-edge', '--hq-card-edge-selected', '--hq-toast-bg',
+  '--hq-divider', '--hq-float-bg', '--hq-float-ring', '--hq-card-bg-selected', '--hq-check-bg',
+  '--hq-danger-ghost-fg', '--hq-danger-ghost-bg-hover',
+] as const;
+
+/**
+ * Tokens that `<html data-hq-density="compact">` (or any subtree carrying it) rewrites. The shell owns the attribute
+ * and its setting; the kit only honours it. Type does not change, and every interactive size stays at least
+ * `--hq-size-hit-min`.
+ */
+export const HQ_COMPACT_DENSITY_TOKENS = [
+  '--hq-size-control-sm', '--hq-size-control-md', '--hq-size-control-lg', '--hq-size-row', '--hq-size-row-menu',
+  '--hq-pad-card', '--hq-pad-panel', '--hq-gap-section',
+] as const;
+
+/**
+ * Component roles re-pointed at stronger colour roles under `prefers-contrast: more` or
+ * `<html data-hq-contrast="more">`. Roles cannot be overridden by a stylesheet because a palette writes them inline.
+ */
+export const HQ_MORE_CONTRAST_TOKENS = [
+  '--hq-button-secondary-edge', '--hq-button-secondary-edge-hover', '--hq-chip-edge', '--hq-float-ring', '--hq-divider', '--hq-card-edge',
 ] as const;
 
 /**

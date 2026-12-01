@@ -104,9 +104,9 @@
   "elevation": {
     "elev-0": { "value": "none", "use": "Canvas, nav, surface, sunken, rows and chips: flat" },
     "elev-1": { "value": "0 1px 1px light-dark(rgb(24 35 54 / 0.05), color-mix(in srgb, var(--hq-shadow-ink) 45%, transparent)), 0 1px 3px light-dark(rgb(24 35 54 / 0.06), color-mix(in srgb, var(--hq-shadow-ink) 30%, transparent)), inset 0 1px 0 var(--hq-rim)", "use": "Cards and secondary buttons: hairline shadow plus the dark-mode rim" },
-    "elev-2": { "value": "0 0 0 1px var(--hq-ring-float), 0 2px 4px light-dark(rgb(24 35 54 / 0.05), color-mix(in srgb, var(--hq-shadow-ink) 35%, transparent)), 0 10px 24px light-dark(rgb(24 35 54 / 0.10), color-mix(in srgb, var(--hq-shadow-ink) 50%, transparent)), inset 0 1px 0 var(--hq-rim)", "use": "Menus, popovers, the select listbox and tooltips: float ring, two shadows, rim" },
-    "elev-3": { "value": "0 0 0 1px var(--hq-ring-float), 0 4px 10px light-dark(rgb(24 35 54 / 0.06), color-mix(in srgb, var(--hq-shadow-ink) 40%, transparent)), 0 24px 56px light-dark(rgb(24 35 54 / 0.18), color-mix(in srgb, var(--hq-shadow-ink) 62%, transparent)), inset 0 1px 0 var(--hq-rim)", "use": "Dialogs, sheets and toasts" },
-    "elev-4": { "value": "0 0 0 1px var(--hq-ring-float), 0 6px 12px light-dark(rgb(24 35 54 / 0.08), color-mix(in srgb, var(--hq-shadow-ink) 45%, transparent)), 0 28px 60px light-dark(rgb(24 35 54 / 0.22), color-mix(in srgb, var(--hq-shadow-ink) 70%, transparent)), inset 0 1px 0 var(--hq-rim)", "use": "The item being dragged; applied discretely, never animated" }
+    "elev-2": { "value": "0 0 0 1px var(--hq-float-ring), 0 2px 4px light-dark(rgb(24 35 54 / 0.05), color-mix(in srgb, var(--hq-shadow-ink) 35%, transparent)), 0 10px 24px light-dark(rgb(24 35 54 / 0.10), color-mix(in srgb, var(--hq-shadow-ink) 50%, transparent)), inset 0 1px 0 var(--hq-rim)", "use": "Menus, popovers, the select listbox and tooltips: float ring, two shadows, rim" },
+    "elev-3": { "value": "0 0 0 1px var(--hq-float-ring), 0 4px 10px light-dark(rgb(24 35 54 / 0.06), color-mix(in srgb, var(--hq-shadow-ink) 40%, transparent)), 0 24px 56px light-dark(rgb(24 35 54 / 0.18), color-mix(in srgb, var(--hq-shadow-ink) 62%, transparent)), inset 0 1px 0 var(--hq-rim)", "use": "Dialogs, sheets and toasts" },
+    "elev-4": { "value": "0 0 0 1px var(--hq-float-ring), 0 6px 12px light-dark(rgb(24 35 54 / 0.08), color-mix(in srgb, var(--hq-shadow-ink) 45%, transparent)), 0 28px 60px light-dark(rgb(24 35 54 / 0.22), color-mix(in srgb, var(--hq-shadow-ink) 70%, transparent)), inset 0 1px 0 var(--hq-rim)", "use": "The item being dragged; applied discretely, never animated" }
   },
   "font": {
     "family-sans": { "value": "\"IBM Plex Sans\", -apple-system, BlinkMacSystemFont, \"Segoe UI Variable Text\", \"Segoe UI\", Roboto, \"Helvetica Neue\", Arial, \"Liberation Sans\", \"Noto Sans\", system-ui, sans-serif", "use": "Interface text. Concrete faces come before the generics because some Linux fontconfig setups resolve system-ui and sans-serif to a monospace face. Bundle OFL woff2 under font-src 'self'; system fallback is acceptable." },
@@ -206,6 +206,16 @@
     "delay-busy-hold": { "value": "600ms", "use": "Once shown, a busy state stays at least this long" },
     "delay-saved-settle": { "value": "2400ms", "use": "Saved shows in text colour, then settles to subtle" },
     "delay-long-load": { "value": "10000ms", "use": "Loading adds Still loading and Cancel" }
+  },
+  "density-compact": {
+    "size-control-sm": "24px",
+    "size-control-md": "26px",
+    "size-control-lg": "32px",
+    "size-row": "28px",
+    "size-row-menu": "24px",
+    "pad-card": "10px",
+    "pad-panel": "12px",
+    "gap-section": "16px"
   },
   "breakpoint": {
     "compact-max": { "value": "959px", "use": "Below 960px the secondary nav becomes a drawer opened from the titlebar" },
@@ -318,7 +328,22 @@
     "card-bg":                 "{surface-raised}",
     "card-edge":               "{border-strong}",
     "card-edge-selected":      "{accent-strong}",
-    "toast-bg":                "{surface-overlay}"
+    "toast-bg":                "{surface-overlay}",
+    "divider":                 "{border-subtle}",
+    "float-bg":                "{surface-overlay}",
+    "float-ring":              "{ring-float}",
+    "card-bg-selected":        "{accent-soft}",
+    "check-bg":                "{field}",
+    "danger-ghost-fg":         "{danger}",
+    "danger-ghost-bg-hover":   "{danger-soft}"
+  },
+  "component-more-contrast": {
+    "button-secondary-edge": "{border-control}",
+    "button-secondary-edge-hover": "{border-control-hover}",
+    "chip-edge": "{border-control}",
+    "float-ring": "{border-control}",
+    "divider": "{border}",
+    "card-edge": "{border-control}"
   },
   "contrast": [
     { "fg": "text",         "on": ["canvas", "nav", "surface", "surface-raised", "surface-overlay", "surface-sunken"], "min": 4.5 },

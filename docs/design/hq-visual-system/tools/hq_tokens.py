@@ -110,6 +110,18 @@ def load() -> dict:
         m = REF.match(ref)
         if not m or m.group(1) not in data["color"]:
             raise TokenError(f"component.{name} references unknown colour role {ref}")
+    layout_and_size = {f"size-{n}" for n in data["size"]} | set(data.get("layout", {}))
+    for name, value in data.get("density-compact", {}).items():
+        if name not in layout_and_size:
+            raise TokenError(f"density-compact.{name} overrides no size or layout token")
+        if not re.fullmatch(r"[0-9]+(\.[0-9]+)?px", value):
+            raise TokenError(f"density-compact.{name} must be a px value, got {value!r}")
+    for name, ref in data.get("component-more-contrast", {}).items():
+        if name not in data["component"]:
+            raise TokenError(f"component-more-contrast.{name} overrides no component role")
+        m = REF.match(ref)
+        if not m or m.group(1) not in data["color"]:
+            raise TokenError(f"component-more-contrast.{name} references unknown colour role {ref}")
     for name in data["motion-reduced"]["values"]:
         if name not in data["motion"]:
             raise TokenError(f"motion-reduced.{name} overrides no motion token")
@@ -226,6 +238,17 @@ def css(data: dict) -> str:
     out += ["@media (prefers-color-scheme: dark) {", "  :root:not([data-theme=\"light\"]) {",
             *("  " + line for line in shadows("dark")), "  }", "}"]
     out += ["[data-theme=\"dark\"] {", *shadows("dark"), "}"]
+    if data.get("density-compact"):
+        out += ["", "/* Compact density. The shell sets data-hq-density=\"compact\" on <html> or a subtree; the kit only honours it. Type does not change. */",
+                "[data-hq-density=\"compact\"] {",
+                *(f"  --{p}-{name}: {v};" for name, v in data["density-compact"].items()), "}"]
+    if data.get("component-more-contrast"):
+        decls = [f"--{p}-{name}: var(--{p}-{REF.match(ref).group(1)});" for name, ref in data["component-more-contrast"].items()]
+        out += ["", "/* More contrast: component roles are re-pointed at the stronger colour roles, because a palette writes colour roles inline on",
+                "   <html> and an inline value outranks any stylesheet override of a role. The OS preference and the shell's",
+                "   <html data-hq-contrast=\"more\"> override behave the same. */",
+                "@media (prefers-contrast: more) {", "  :root, [data-hq-token-scope] {", *(f"    {d}" for d in decls), "  }", "}",
+                ":root[data-hq-contrast=\"more\"], :root[data-hq-contrast=\"more\"] [data-hq-token-scope] {", *(f"  {d}" for d in decls), "}"]
     out += [
         "",
         "/* Reduced motion: the OS preference, or the shell's explicit <html data-hq-motion=\"reduce\"> override. */",
