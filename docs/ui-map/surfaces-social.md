@@ -190,22 +190,22 @@ Existing detailed note: [social-calendar.md](social-calendar.md) and the [Social
 - **Entry points:** Social → Calendar; destination `calendar` or `calendar/<YYYY-MM>`
 - **Destinations:** `calendar`, `calendar/<YYYY-MM>`
 - **Source:** [`Calendar.tsx`](../../modules/social/content/Calendar.tsx), [`CalendarChip.tsx`](../../modules/social/content/CalendarChip.tsx), [`calendar-time.ts`](../../modules/social/content/calendar-time.ts), [`calendar.css`](../../modules/social/content/calendar.css), [`model.ts`](../../modules/social/content/model.ts), [`SocialContent.tsx`](../../modules/social/content/SocialContent.tsx)
-- **Selectors:** name `Calendar view` (group); text `Agenda`; text `Go to today`; name `Undo last calendar change` (button); name `Planned drafts, ` (table); attr `data-chip-id`; attr `data-drop-date`; attr `data-drop-active`; attr `data-outside`; attr `data-dragging`; class `cal-views`; class `cal-note`; class `cal-month`; class `cal-cell`
-- **States:** views: Month → Week → Day by one cycle button, plus a separate Agenda toggle (aria-pressed); leaving Agenda returns to the previous grid and date; no planned drafts in this range ("No planned drafts in this range."); everything planned; moves pause while saving or unreachable ("Moves are paused", "Some moves are paused"); Undo offered after a move; brand filter select; drag a chip to a day; keyboard move through a dialog
+- **Selectors:** name `Calendar view` (group); text `Agenda`; text `Go to today`; name `Undo last calendar change` (button); name `Planned drafts, ` (table); attr `data-chip-id`; attr `data-drop-date`; attr `data-drop-active`; attr `data-outside`; attr `data-dragging`; class `cal-seg`; class `cal-note`; class `cal-month`; class `cal-cell`; class `cal-status`; class `cal-undo-slot`; text `Your computer's time zone`
+- **States:** view control: one Month / Week / Day / Agenda group (`aria-pressed`, same four choices and order as Work); Agenda keeps the grid and date and lists the month it shows, so leaving Agenda returns to them; week starts on Sunday by default and on Monday when the `weekStart` prop says so (the shell passes the Planner's week start; Work uses the same setting); status row keeps a fixed height whether or not the "Moves are paused" note or the planned-draft nudge is shown, so the grid does not jump after the first edit; the Undo button's slot is reserved; nothing planned in the month ("Nothing planned in <Month>."); everything planned; moves pause while saving or unreachable ("Moves are paused", "Some moves are paused"); Undo offered after a move; brand filter select; drag a chip to a day; keyboard move through a dialog
 - **Keyboard:** month cell arrows move a day (±1, ±7), Home/End week bounds; Enter/Space on a day number opens the week; chips: Enter opens the draft dialog
 - **Shared components:** TimeGrid, Button, Dialog, SaveIndicator
-- **Evidence:** separate Agenda and Month→Week→Day buttons, pressed state, keyboard cycling, Agenda return to Day (synthetic fixture): `verified` (historical) — 2026-10-21; drag, keyboard move, native, light/dark, narrow at this head: `unverified`
+- **Evidence:** separate Agenda toggle plus Month→Week→Day cycle button, pressed state, keyboard cycling, Agenda return to Day (synthetic fixture); superseded by the Month/Week/Day/Agenda group in this layer: `verified` (historical) — 2026-10-21; Month/Week/Day/Agenda group, Sunday-first week, zone label, tray drop, carried drag and Escape cancel (synthetic fixture, dev-preview example data, Electron/Xvfb): `verified` — 2026-12-01, layer D branch head; native pointer feel, light/dark, narrow at this head: `unverified`
 - **See also:** [Social calendar and recovery notes](social-calendar.md), [Social calendar draft dialog](surfaces-overlays.md#social-calendar-draft-dialog)
 
 ### Social Calendar Month view
 
 `social.calendar-month` · status **built** · evidence unverified
 
-- **Entry points:** Calendar default view; cycle button returns to it from Day; destination `calendar/<YYYY-MM>`
+- **Entry points:** Calendar default view; the Month choice in the view group returns to it; destination `calendar/<YYYY-MM>`
 - **Destinations:** `calendar/<YYYY-MM>`
 - **Source:** [`Calendar.tsx`](../../modules/social/content/Calendar.tsx), [`CalendarChip.tsx`](../../modules/social/content/CalendarChip.tsx), [`calendar-time.ts`](../../modules/social/content/calendar-time.ts), [`calendar.css`](../../modules/social/content/calendar.css), [`model.ts`](../../modules/social/content/model.ts)
-- **Selectors:** name `Planned drafts, ` (table); class `cal-month`; class `cal-cell`; class `cal-day-head`; class `cal-chips`; attr `data-drop-date`; attr `data-outside`; text `Double-click to open this week`; name `Previous ${view}` (button); name `Next ${view}` (button)
-- **States:** month table of whole weeks (`monthGrid`); outside-month days dimmed; today marked with `aria-current="date"`; compact chips per day; double-click or Enter on a day number opens that week; previous/next change the month destination (accessible names "Previous month" / "Next month")
+- **Selectors:** name `Planned drafts, ` (table); class `cal-month`; class `cal-cell`; class `cal-day-head`; class `cal-chips`; attr `data-drop-date`; attr `data-outside`; text `Double-click to open this week`; name `Previous ${monthly ? 'month' : view}` (button); name `Next ${monthly ? 'month' : view}` (button)
+- **States:** month table of whole weeks (`monthGrid`); outside-month days dimmed; today marked with `aria-current="date"`; compact chips per day; double-click or Enter on a day number opens that week; previous/next change the month destination (accessible names "Previous month" / "Next month"); the same two buttons page the Agenda by month
 - **Keyboard:** arrow keys move the focused day; Enter/Space opens the week
 - **Shared components:** Button
 - **Evidence:** entry points, states and selectors derived from source (no check run): `unverified`
@@ -214,11 +214,11 @@ Existing detailed note: [social-calendar.md](social-calendar.md) and the [Social
 
 `social.calendar-week` · status **built** · evidence unverified
 
-- **Entry points:** Month → cycle button, or a day opened from Month
+- **Entry points:** Month → the Week choice in the view group, or a day opened from Month
 - **Source:** [`Calendar.tsx`](../../modules/social/content/Calendar.tsx), [`CalendarChip.tsx`](../../modules/social/content/CalendarChip.tsx), [`calendar-time.ts`](../../modules/social/content/calendar-time.ts), [`calendar.css`](../../modules/social/content/calendar.css), [`model.ts`](../../modules/social/content/model.ts), [`TimeGrid.tsx`](../../packages/hq-ui/src/calendar/TimeGrid.tsx)
-- **Selectors:** name `Timed calendar` (region); attr `data-time-day`; attr `data-grid-all-day`; attr `data-event-id`; text `Time grid is read-only`; text `Double-click to open this week`; name `Previous ${view}` (button)
-- **States:** seven-day shared TimeGrid with an all-day row; events snap to 15 minutes and commit on drop; disabled with the reason "Time grid is read-only" when moves are paused
-- **Keyboard:** TimeGrid event move/resize per shared grid
+- **Selectors:** name `Timed calendar` (region); attr `data-time-day`; attr `data-grid-all-day`; attr `data-event-id`; text `Time grid is read-only`; text `Double-click to open this week`; name `Previous ${monthly ? 'month' : view}` (button); name `Resize start of` (button); text `drag empty time to create`; text `overlaps another event`; attr `data-conflict`; class `hq-calendar-time-ghost`
+- **States:** seven-day shared TimeGrid with an all-day row, starting on the configured week start; times are labelled with the zone they are shown in ("Your computer's time zone: <zone>"); carried drag: the event follows the pointer with a live time label, a dashed landing preview shows the snapped slot, the page edge auto-scrolls; Escape or losing the pointer cancels and writes nothing; one drop is one save; drag the top or bottom edge to resize (15-minute snap, cannot cross the opposite edge); overlapping events carry a warning edge and an "overlaps another event" name; drag empty time or double-click is NOT wired in Social (the composer cannot take a slot); only Work creates from the grid; snapped events commit on drop; disabled with the reason "Time grid is read-only" when moves are paused
+- **Keyboard:** TimeGrid: Alt+arrows move, Alt+Shift+↑/↓ resize the end, ↑/↓ on a focused resize handle nudge that edge by 15 minutes, Escape cancels
 - **Shared components:** TimeGrid
 - **Evidence:** entry points, states and selectors derived from source (no check run): `unverified`
 
@@ -226,10 +226,10 @@ Existing detailed note: [social-calendar.md](social-calendar.md) and the [Social
 
 `social.calendar-day` · status **built** · evidence unverified
 
-- **Entry points:** Week → open a day, or cycle button from Week
+- **Entry points:** Week → open a day, or the Day choice in the view group
 - **Source:** [`Calendar.tsx`](../../modules/social/content/Calendar.tsx), [`CalendarChip.tsx`](../../modules/social/content/CalendarChip.tsx), [`calendar-time.ts`](../../modules/social/content/calendar-time.ts), [`calendar.css`](../../modules/social/content/calendar.css), [`model.ts`](../../modules/social/content/model.ts), [`TimeGrid.tsx`](../../packages/hq-ui/src/calendar/TimeGrid.tsx)
-- **Selectors:** name `Timed calendar` (region); attr `data-time-day`; attr `data-grid-all-day`; attr `data-event-id`; name `Next ${view}` (button)
-- **States:** single-day shared TimeGrid; cycle button returns to Month
+- **Selectors:** name `Timed calendar` (region); attr `data-time-day`; attr `data-grid-all-day`; attr `data-event-id`; name `Next ${monthly ? 'month' : view}` (button)
+- **States:** single-day shared TimeGrid with the same gestures, labels and conflict cues as Week; the Month choice returns to Month
 - **Keyboard:** TimeGrid keys per shared grid
 - **Shared components:** TimeGrid
 - **Evidence:** entry points, states and selectors derived from source (no check run): `unverified`
@@ -238,10 +238,10 @@ Existing detailed note: [social-calendar.md](social-calendar.md) and the [Social
 
 `social.calendar-agenda` · status **built** · evidence unverified
 
-- **Entry points:** Calendar → Agenda toggle
+- **Entry points:** Calendar → the Agenda choice in the view group
 - **Source:** [`Calendar.tsx`](../../modules/social/content/Calendar.tsx), [`CalendarChip.tsx`](../../modules/social/content/CalendarChip.tsx), [`calendar-time.ts`](../../modules/social/content/calendar-time.ts), [`calendar.css`](../../modules/social/content/calendar.css), [`model.ts`](../../modules/social/content/model.ts)
-- **Selectors:** text `Agenda`; class `cal-chips`; class `cal-today-tag`; attr `data-chip-id`
-- **States:** dated list by day for the range; leaving Agenda restores the grid and date; empty range states as the grid
+- **Selectors:** text `Agenda`; class `cal-chips`; class `cal-today-tag`; attr `data-chip-id`; text `Nothing planned in`
+- **States:** dated list by day for the month shown; the Previous/Next buttons and the heading are month-based; leaving Agenda restores the grid and date; empty month: "Nothing planned in <Month>." with a hint that names the undated tray or the Library when relevant
 - **Shared components:** Button
 - **Evidence:** entry points, states and selectors derived from source (no check run): `unverified`
 

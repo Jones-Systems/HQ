@@ -7719,7 +7719,7 @@
     },
     {
      "kind": "class",
-     "value": "cal-views"
+     "value": "cal-seg"
     },
     {
      "kind": "class",
@@ -7732,11 +7732,25 @@
     {
      "kind": "class",
      "value": "cal-cell"
+    },
+    {
+     "kind": "class",
+     "value": "cal-status"
+    },
+    {
+     "kind": "class",
+     "value": "cal-undo-slot"
+    },
+    {
+     "kind": "text",
+     "value": "Your computer's time zone"
     }
    ],
    "states": [
-    "views: Month → Week → Day by one cycle button, plus a separate Agenda toggle (aria-pressed); leaving Agenda returns to the previous grid and date",
-    "no planned drafts in this range (\"No planned drafts in this range.\"); everything planned",
+    "view control: one Month / Week / Day / Agenda group (`aria-pressed`, same four choices and order as Work); Agenda keeps the grid and date and lists the month it shows, so leaving Agenda returns to them",
+    "week starts on Sunday by default and on Monday when the `weekStart` prop says so (the shell passes the Planner's week start; Work uses the same setting)",
+    "status row keeps a fixed height whether or not the \"Moves are paused\" note or the planned-draft nudge is shown, so the grid does not jump after the first edit; the Undo button's slot is reserved",
+    "nothing planned in the month (\"Nothing planned in <Month>.\"); everything planned",
     "moves pause while saving or unreachable (\"Moves are paused\", \"Some moves are paused\"); Undo offered after a move",
     "brand filter select; drag a chip to a day; keyboard move through a dialog"
    ],
@@ -7755,14 +7769,19 @@
    ],
    "evidence": [
     {
-     "journey": "separate Agenda and Month→Week→Day buttons, pressed state, keyboard cycling, Agenda return to Day (synthetic fixture)",
+     "journey": "separate Agenda toggle plus Month→Week→Day cycle button, pressed state, keyboard cycling, Agenda return to Day (synthetic fixture); superseded by the Month/Week/Day/Agenda group in this layer",
      "state": "verified",
      "historical": true,
      "note": "2026-10-21",
      "ref": "social-calendar.md"
     },
     {
-     "journey": "drag, keyboard move, native, light/dark, narrow at this head",
+     "journey": "Month/Week/Day/Agenda group, Sunday-first week, zone label, tray drop, carried drag and Escape cancel (synthetic fixture, dev-preview example data, Electron/Xvfb)",
+     "state": "verified",
+     "note": "2026-12-01, layer D branch head"
+    },
+    {
+     "journey": "native pointer feel, light/dark, narrow at this head",
      "state": "unverified"
     }
    ]
@@ -7774,7 +7793,7 @@
    "status": "built",
    "doc": "surfaces-social.md#social-calendar-month-view",
    "entry": [
-    "Calendar default view; cycle button returns to it from Day",
+    "Calendar default view; the Month choice in the view group returns to it",
     "destination `calendar/<YYYY-MM>`"
    ],
    "destinations": [
@@ -7823,19 +7842,19 @@
     },
     {
      "kind": "name",
-     "value": "Previous ${view}",
+     "value": "Previous ${monthly ? 'month' : view}",
      "role": "button"
     },
     {
      "kind": "name",
-     "value": "Next ${view}",
+     "value": "Next ${monthly ? 'month' : view}",
      "role": "button"
     }
    ],
    "states": [
     "month table of whole weeks (`monthGrid`); outside-month days dimmed; today marked with `aria-current=\"date\"`; compact chips per day",
     "double-click or Enter on a day number opens that week",
-    "previous/next change the month destination (accessible names \"Previous month\" / \"Next month\")"
+    "previous/next change the month destination (accessible names \"Previous month\" / \"Next month\"); the same two buttons page the Agenda by month"
    ],
    "keyboard": [
     "arrow keys move the focused day; Enter/Space opens the week"
@@ -7858,7 +7877,7 @@
    "status": "built",
    "doc": "surfaces-social.md#social-calendar-week-view",
    "entry": [
-    "Month → cycle button, or a day opened from Month"
+    "Month → the Week choice in the view group, or a day opened from Month"
    ],
    "destinations": [],
    "sources": [
@@ -7897,16 +7916,40 @@
     },
     {
      "kind": "name",
-     "value": "Previous ${view}",
+     "value": "Previous ${monthly ? 'month' : view}",
      "role": "button"
+    },
+    {
+     "kind": "name",
+     "value": "Resize start of",
+     "role": "button"
+    },
+    {
+     "kind": "text",
+     "value": "drag empty time to create"
+    },
+    {
+     "kind": "text",
+     "value": "overlaps another event"
+    },
+    {
+     "kind": "attr",
+     "value": "data-conflict"
+    },
+    {
+     "kind": "class",
+     "value": "hq-calendar-time-ghost"
     }
    ],
    "states": [
-    "seven-day shared TimeGrid with an all-day row; events snap to 15 minutes and commit on drop",
-    "disabled with the reason \"Time grid is read-only\" when moves are paused"
+    "seven-day shared TimeGrid with an all-day row, starting on the configured week start; times are labelled with the zone they are shown in (\"Your computer's time zone: <zone>\")",
+    "carried drag: the event follows the pointer with a live time label, a dashed landing preview shows the snapped slot, the page edge auto-scrolls; Escape or losing the pointer cancels and writes nothing; one drop is one save",
+    "drag the top or bottom edge to resize (15-minute snap, cannot cross the opposite edge); overlapping events carry a warning edge and an \"overlaps another event\" name",
+    "drag empty time or double-click is NOT wired in Social (the composer cannot take a slot); only Work creates from the grid",
+    "snapped events commit on drop; disabled with the reason \"Time grid is read-only\" when moves are paused"
    ],
    "keyboard": [
-    "TimeGrid event move/resize per shared grid"
+    "TimeGrid: Alt+arrows move, Alt+Shift+↑/↓ resize the end, ↑/↓ on a focused resize handle nudge that edge by 15 minutes, Escape cancels"
    ],
    "shared": [
     "TimeGrid"
@@ -7926,7 +7969,7 @@
    "status": "built",
    "doc": "surfaces-social.md#social-calendar-day-view",
    "entry": [
-    "Week → open a day, or cycle button from Week"
+    "Week → open a day, or the Day choice in the view group"
    ],
    "destinations": [],
    "sources": [
@@ -7957,12 +8000,12 @@
     },
     {
      "kind": "name",
-     "value": "Next ${view}",
+     "value": "Next ${monthly ? 'month' : view}",
      "role": "button"
     }
    ],
    "states": [
-    "single-day shared TimeGrid; cycle button returns to Month"
+    "single-day shared TimeGrid with the same gestures, labels and conflict cues as Week; the Month choice returns to Month"
    ],
    "keyboard": [
     "TimeGrid keys per shared grid"
@@ -7985,7 +8028,7 @@
    "status": "built",
    "doc": "surfaces-social.md#social-calendar-agenda",
    "entry": [
-    "Calendar → Agenda toggle"
+    "Calendar → the Agenda choice in the view group"
    ],
    "destinations": [],
    "sources": [
@@ -8011,11 +8054,15 @@
     {
      "kind": "attr",
      "value": "data-chip-id"
+    },
+    {
+     "kind": "text",
+     "value": "Nothing planned in"
     }
    ],
    "states": [
-    "dated list by day for the range; leaving Agenda restores the grid and date",
-    "empty range states as the grid"
+    "dated list by day for the month shown; the Previous/Next buttons and the heading are month-based; leaving Agenda restores the grid and date",
+    "empty month: \"Nothing planned in <Month>.\" with a hint that names the undated tray or the Library when relevant"
    ],
    "keyboard": [],
    "shared": [
@@ -8335,12 +8382,21 @@
     {
      "kind": "text",
      "value": "Planner"
+    },
+    {
+     "kind": "class",
+     "value": "wd-nav-key"
+    },
+    {
+     "kind": "class",
+     "value": "wd-nav-count"
     }
    ],
    "states": [
     "groups Views (Glance, List, Calendar, Timeline, Review, Archive), Boards (Status board, By date, Plan week) and Planner (Planner settings)",
     "counts where they help (Inbox on the Status board) with their words for assistive technology",
-    "selected item `aria-current=\"page\"`; a capture lands on the visible Inbox list or the Status board item"
+    "selected item `aria-current=\"page\"`; a capture lands on the visible Inbox list or the Status board item",
+    "a count hides the key hint beside it (no digit-against-count collision); the hint returns on hover and keyboard focus"
    ],
    "keyboard": [
     "number keys 1–7: Glance 1, Board 2, List 3, Calendar 4, Timeline 5, Review 6, Archive 7"
@@ -8810,13 +8866,36 @@
     {
      "kind": "attr",
      "value": "data-grid-all-day"
+    },
+    {
+     "kind": "name",
+     "value": "Undo last change",
+     "role": "button"
+    },
+    {
+     "kind": "text",
+     "value": "Planner time zone"
+    },
+    {
+     "kind": "text",
+     "value": "nothing is saved yet"
+    },
+    {
+     "kind": "name",
+     "value": "Resize start of",
+     "role": "button",
+     "in": [
+      "packages/hq-ui/src/calendar/TimeGrid.tsx"
+     ]
     }
    ],
    "states": [
     "a \"Calendar view\" Menu offers Month, Week, Day and Agenda; period controls; month grid with Month/quarter/year dates grouped aside",
     "grouped unscheduled work in the sidebar tray; drop on a day opens the date-kind choice dialog; timed and all-day drops in Week/Day",
     "sidebar splitter 0–420 px with a restore control",
-    "moves keep to the date patch path shared with the board and Plan week"
+    "moves keep to the date patch path shared with the board and Plan week",
+    "Week/Day gestures: carried drag, top and bottom edge resize, conflict cue and the zone label (\"Planner time zone: <zone>\") come from the shared TimeGrid; each drop is one version-guarded patch and the toolbar Undo button (`Undo last change`, also Ctrl/⌘+Z and the toast) reverses it",
+    "drag empty time or double-click a Week/Day column opens quick capture seeded with that day, start and end (30-minute default, 15-minute snap); nothing is saved until the item is captured"
    ],
    "keyboard": [
     "Alt+arrow keys move a focused chip by day (±1) or week (±7)",
@@ -8843,6 +8922,11 @@
     {
      "journey": "Week/Day/Agenda modes, timed and all-day drops, drop dialogs at this head",
      "state": "unverified"
+    },
+    {
+     "journey": "Week resize, create-to-capture, toolbar Undo, zone label (rendered tests); Planner zone label in dev-preview example data",
+     "state": "verified",
+     "note": "2026-12-01, layer D branch head"
     }
    ]
   },
@@ -9156,7 +9240,7 @@
     }
    ],
    "states": [
-    "seven columns Inbox, Considering, Next, Active, On hold, Done, Dropped; the board owns its horizontal scroller",
+    "seven columns Inbox, Considering, Next, Active, On hold, Done, Dropped share the width (168–320 px each) so all of them fit at 1440 px without a nested scroller; the board keeps its own horizontal scroller when the area is narrower, and collapsed columns are 44 px rails",
     "narrow: status tabs replace columns (drop onto a tab moves)",
     "loading skeleton; empty board (\"No planning items yet\"); Planner unreachable",
     "card badges: Has notes, Checklist, Links; selected / pending / closing card states"
@@ -9624,7 +9708,8 @@
    "states": [
     "title required; status and date-kind choices; confirmed Inbox captures land on the visible Inbox list",
     "Planner unreachable alert; an unknown save offers Check and never replays",
-    "HQ drafts panel lists captured drafts held for the Planner"
+    "HQ drafts panel lists captured drafts held for the Planner",
+    "a calendar-seeded capture shows the day and the time range in its date chip (\"Day · 2026-10-20 · 09:00–09:30\")"
    ],
    "keyboard": [
     "N opens; Escape closes; Enter submits from the title"
