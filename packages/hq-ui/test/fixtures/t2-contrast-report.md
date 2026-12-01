@@ -84,6 +84,16 @@ focus rings, indicators and control boundaries 3:1. `text-disabled` is intention
 | `info` | `surface-raised` | dark | 7.35 | 4.5 | pass |
 | `info` | `info-soft@surface-raised` | light | 5.89 | 4.5 | pass |
 | `info` | `info-soft@surface-raised` | dark | 5.60 | 4.5 | pass |
+| `success-on-soft` | `success-soft@surface-raised` | light | 4.89 | 4.5 | pass |
+| `success-on-soft` | `success-soft@surface-raised` | dark | 7.60 | 4.5 | pass |
+| `warning-on-soft` | `warning-soft@surface-raised` | light | 5.38 | 4.5 | pass |
+| `warning-on-soft` | `warning-soft@surface-raised` | dark | 7.76 | 4.5 | pass |
+| `danger-on-soft` | `danger-soft@surface-raised` | light | 5.10 | 4.5 | pass |
+| `danger-on-soft` | `danger-soft@surface-raised` | dark | 6.93 | 4.5 | pass |
+| `info-on-soft` | `info-soft@surface-raised` | light | 5.89 | 4.5 | pass |
+| `info-on-soft` | `info-soft@surface-raised` | dark | 7.56 | 4.5 | pass |
+| `accent-on-soft` | `accent-soft@surface-raised` | light | 5.66 | 4.5 | pass |
+| `accent-on-soft` | `accent-soft@surface-raised` | dark | 8.53 | 4.5 | pass |
 | `focus` | `canvas` | light | 5.91 | 3.0 | pass |
 | `focus` | `canvas` | dark | 10.65 | 3.0 | pass |
 | `focus` | `nav` | light | 6.07 | 3.0 | pass |
@@ -119,4 +129,4 @@ focus rings, indicators and control boundaries 3:1. `text-disabled` is intention
 | `text` | `control-pressed` | light | 10.57 | 4.5 | pass |
 | `text` | `control-pressed` | dark | 8.11 | 4.5 | pass |
 
-112 pairs checked, 0 below minimum.
+122 pairs checked, 0 below minimum.

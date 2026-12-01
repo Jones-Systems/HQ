@@ -3,7 +3,7 @@
  * Values live only in that CSS; `test/tokens.test.ts` proves this list equals its declarations.
  */
 
-/** 45 colour roles, each a `light-dark()` pair resolved by the `[data-theme]` / OS colour scheme. */
+/** 50 colour roles, each a `light-dark()` pair resolved by the `[data-theme]` / OS colour scheme. */
 export const HQ_COLOR_ROLES = [
   '--hq-canvas', '--hq-nav', '--hq-surface', '--hq-surface-raised', '--hq-surface-overlay', '--hq-surface-sunken',
   '--hq-surface-hover', '--hq-surface-pressed', '--hq-surface-selected',
@@ -11,9 +11,10 @@ export const HQ_COLOR_ROLES = [
   '--hq-control', '--hq-control-hover', '--hq-control-pressed', '--hq-control-disabled',
   '--hq-text', '--hq-text-muted', '--hq-text-subtle', '--hq-text-disabled', '--hq-text-selected',
   '--hq-accent', '--hq-accent-hover', '--hq-accent-pressed', '--hq-accent-edge', '--hq-on-accent', '--hq-accent-text',
-  '--hq-accent-strong', '--hq-accent-soft', '--hq-focus', '--hq-selection',
-  '--hq-success', '--hq-success-soft', '--hq-warning', '--hq-warning-soft',
-  '--hq-danger', '--hq-danger-soft', '--hq-danger-fill', '--hq-on-danger', '--hq-info', '--hq-info-soft',
+  '--hq-accent-strong', '--hq-accent-soft', '--hq-accent-on-soft', '--hq-focus', '--hq-selection',
+  '--hq-success', '--hq-success-soft', '--hq-success-on-soft', '--hq-warning', '--hq-warning-soft', '--hq-warning-on-soft',
+  '--hq-danger', '--hq-danger-soft', '--hq-danger-on-soft', '--hq-danger-fill', '--hq-on-danger',
+  '--hq-info', '--hq-info-soft', '--hq-info-on-soft',
   '--hq-skeleton', '--hq-skeleton-sheen', '--hq-scrim',
 ] as const;
 
