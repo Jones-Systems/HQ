@@ -75,6 +75,39 @@ describe('Design motion in CSS', () => {
     }
   });
 
+  it('never animates box-shadow on the board', () => {
+    const canvas = files.find((file) => file.name === 'canvas/src/view/canvas.css')!.css;
+    const offenders = rules(canvas).filter(({ body }) => /transition[^;]*box-shadow/.test(body)).map(({ selector }) => selector);
+    assert.deepEqual(offenders, []);
+  });
+
+  it('lands a new board item with a translation and no opacity', () => {
+    const canvas = files.find((file) => file.name === 'canvas/src/view/canvas.css')!.css;
+    const landing = keyframes(canvas).find((frame) => frame.name === 'hq-canvas-land');
+    assert.ok(landing, 'the landing keyframes exist');
+    assert.deepEqual(landing.properties, ['transform']);
+  });
+
+  it('keeps fades off every wrapper that holds a capture', () => {
+    // Class names that fade or scale their element in; none may sit on a surface that renders a capture.
+    const enter = /hq-enter-(fade|scale|rise)/;
+    const read = (path: string) => readFileSync(join(root, path), 'utf8');
+    const wrappers: Record<string, RegExp> = {
+      'compare/src/view/modes.tsx': /className="cmp-before-after/,
+      'compare/src/view/CompareWorkspace.tsx': /className="cmp-strip/,
+      'compare/src/view/SwipeStage.tsx': /className="cmp-swipe/,
+      'app/compose/views/SectionFrame.tsx': /className="hqd-compose-frame/,
+      'canvas/src/view/CanvasView.tsx': /hq-canvas-item/,
+      'projects/src/views/frame.ts': /hqp-reveal/,
+      'projects/src/views/gallery.ts': /hqp-cell/,
+    };
+    for (const [path, anchor] of Object.entries(wrappers)) {
+      const lines = read(path).split('\n').filter((line) => anchor.test(line));
+      assert.ok(lines.length > 0, `${path} still has its wrapper`);
+      for (const line of lines) assert.doesNotMatch(line, enter, `${path}: ${line.trim().slice(0, 100)}`);
+    }
+  });
+
   it('never gives preserved captured content a transition or an animation', () => {
     const captured = /data-hq-content|hq-canvas-capture|hqd-flows__frame|cmp-source|data-hqd-surface/;
     const offenders: string[] = [];

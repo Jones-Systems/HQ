@@ -86,14 +86,16 @@
 }
 .hq-canvas-item {
   position: absolute; border-radius: calc(6px / var(--hq-canvas-zoom)); outline: none;
-  transition: box-shadow var(--hq-duration-base) var(--hq-ease-standard);
 }
+/* A new item rises into place: the wrapper translates and never changes opacity, so the capture is shown as it is throughout. */
+.hq-canvas-land { animation: hq-canvas-land var(--hq-duration-slow) var(--hq-ease-enter) both; }
+@keyframes hq-canvas-land { from { transform: translateY(var(--hq-motion-distance-md)); } }
 .hq-canvas-item[data-locked] { cursor: not-allowed; }
 .hq-canvas-item:hover:not([data-selected]):not([aria-hidden]) { outline: calc(1.5px / var(--hq-canvas-zoom)) solid color-mix(in srgb, var(--hq-accent) 55%, transparent); }
 .hq-canvas-item:focus-visible, .hq-canvas-artboard:focus-visible { outline: calc(2px / var(--hq-canvas-zoom)) dashed var(--hq-focus); outline-offset: calc(2px / var(--hq-canvas-zoom)); }
 .hq-canvas-item[data-dragging] { box-shadow: var(--hq-shadow-drag); }
 /* Snapping to the grid: dragged frames glide the short way to each snap point. Without snapping they track the pointer exactly. */
-.hq-canvas[data-snap] .hq-canvas-item[data-dragging] { transition: box-shadow var(--hq-duration-base) var(--hq-ease-standard), left var(--hq-duration-instant) var(--hq-ease-standard), top var(--hq-duration-instant) var(--hq-ease-standard); }
+.hq-canvas[data-snap] .hq-canvas-item[data-dragging] { transition: left var(--hq-duration-instant) var(--hq-ease-standard), top var(--hq-duration-instant) var(--hq-ease-standard); }
 
 /* The frame of an item: the capture or summary on top, a caption strip underneath. The caption never sits over the capture. */
 .hq-canvas-card {

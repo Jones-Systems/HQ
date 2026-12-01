@@ -1,4 +1,4 @@
-import { createElement as h, useRef } from 'react';
+import { createElement as h } from 'react';
 import type { PreviewRef } from '../contract.ts';
 import type { Priority, ThumbnailLoader } from '../loader.ts';
 import { useThumbnail } from './hooks.ts';
@@ -16,18 +16,16 @@ export interface CaptureFrameProps {
 }
 
 /**
- * A capture's frame. While the image loads the frame shows a placeholder; when it arrives, a wrapper around the
- * image fades in once. The image itself never gets a filter, blend mode or lasting opacity, and a thumbnail that was
- * already on hand appears with no animation at all.
+ * A capture's frame. While the image loads the frame shows a placeholder; when it arrives it replaces the placeholder
+ * as a cut. Neither the image nor anything around it gets a filter, blend mode, opacity or animation.
  */
 export function CaptureFrame({ loader, preview, priority, live = true, fit = 'cover', empty = 'No preview' }: CaptureFrameProps) {
   const ui = useProjectsUi();
   const state = useThumbnail(loader, live ? preview : undefined, priority);
-  const arrivedWith = useRef(state.status);
   if (!preview) return h('span', { className: 'hqp-frame hqp-frame-empty', 'aria-hidden': true }, h('span', { className: 'hqp-frame-note' }, empty));
   if (state.status === 'ready') {
     return h('span', { className: `hqp-frame hqp-frame-${fit}`, 'data-digest': preview.digest },
-      h('span', { className: `hqp-reveal${arrivedWith.current === 'ready' ? '' : ' hq-enter-fade'}`, 'data-hq-content': 'captured' },
+      h('span', { className: 'hqp-reveal', 'data-hq-content': 'captured' },
         h('img', { className: 'hqp-thumb', src: state.value, alt: '', decoding: 'async', draggable: false,
           ...(preview.w && preview.h ? { width: preview.w, height: preview.h } : {}) })));
   }

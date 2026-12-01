@@ -7,7 +7,7 @@ import { readFileSync } from 'node:fs';
 import { describe, it } from 'node:test';
 import { createElement as h } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { hotspotLetter, FlowsWorkspace } from '../src/views.ts';
+import { hotspotLetter, stepMotion, FlowsWorkspace } from '../src/views.ts';
 import { checkout } from './fixtures.ts';
 
 const player = () => renderToStaticMarkup(h(FlowsWorkspace, { flow: checkout(), mode: 'player' }));
@@ -43,7 +43,24 @@ describe('player motion', () => {
     const call = source.match(/motion\.animate\(slide\.current[^;]*;/u)?.[0] ?? '';
     assert.ok(call.length > 0, 'found the step animation');
     assert.doesNotMatch(call, /opacity/);
-    assert.match(call, /translateX/);
+    assert.match(call, /transform: from/, 'the starting transform comes from stepMotion');
+    const mapping = source.slice(source.indexOf('export function stepMotion'), source.indexOf('export function stepMotion') + 900);
+    assert.doesNotMatch(mapping, /opacity/);
+  });
+
+  it('maps each declared transition to a translation, or a cut, from the link that was followed', () => {
+    assert.equal(stepMotion('push', 'forward'), 'translate(16px, 0)');
+    assert.equal(stepMotion('pop', 'back'), 'translate(-16px, 0)');
+    assert.equal(stepMotion('modal', 'forward'), 'translate(0, 16px)');
+    assert.equal(stepMotion('dismiss', 'back'), 'translate(0, -16px)');
+    assert.equal(stepMotion('fade', 'forward'), null, 'a fade is a cut: the capture is never blended');
+    assert.equal(stepMotion('instant', 'forward'), null);
+  });
+
+  it('slides a step with no link by its direction, and cuts when the screen did not change', () => {
+    assert.equal(stepMotion(null, 'forward'), 'translate(16px, 0)');
+    assert.equal(stepMotion(null, 'back'), 'translate(-16px, 0)');
+    assert.equal(stepMotion(null, 'none'), null);
   });
 
   it('keeps no probe or pulse animation on hotspots', () => {

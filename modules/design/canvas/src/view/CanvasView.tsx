@@ -2,7 +2,6 @@ import {
   isValidElement, useCallback, useEffect, useLayoutEffect, useRef, useState,
   type CSSProperties, type Dispatch, type ReactNode, type PointerEvent as ReactPointerEvent,
 } from 'react';
-import { MOTION_DURATIONS, useReducedMotion } from '@hq/ui';
 import type { CanvasItemDescriptor, NodeId, Placement, Rect } from '../contract.ts';
 import { handlesKey, visibleArrangement, type CanvasAction, type CanvasState } from '../controller.ts';
 import { worldToScreen } from '../geometry.ts';
@@ -126,16 +125,6 @@ function nodeLabel(registry: ProviderRegistry, placement: Placement): string {
   return description.status === 'ready' ? description.descriptor.title : fallbackTitle(placement.ref);
 }
 
-/** Removed items stay on screen until their exit animation ends. Never created under reduced motion. */
-function Ghost({ item, onDone, children }: { item: Placement; onDone: (id: string) => void; children: ReactNode }) {
-  useEffect(() => {
-    const timer = setTimeout(() => onDone(item.id), MOTION_DURATIONS.slow + 80);
-    return () => clearTimeout(timer);
-  }, [item.id, onDone]);
-  return <div className="hq-canvas-item" aria-hidden="true" data-hq-presence="exit" data-hq-motion="scale" style={px(item.frame)}
-    onAnimationEnd={(event) => { if (event.target === event.currentTarget) onDone(item.id); }}>{children}</div>;
-}
-
 /**
  * The infinite canvas surface. All behavior lives in the pure reducer; this
  * component translates DOM input into actions and renders the camera.
@@ -193,24 +182,10 @@ export function CanvasView({ state, dispatch, registry, platform, renderers = {}
   }, [state.focusId]);
 
   // Items added after the document loaded scale in, and removed ones scale out. Items already there never move on load.
-  const reducedMotion = useReducedMotion();
   const animateRef = useRef(false);
   const animate = animateRef.current;
   useEffect(() => { animateRef.current = settled; });
   const visibleItems = arrangement.items.filter((item) => !item.hidden);
-  const previousItems = useRef<readonly Placement[]>(visibleItems);
-  const [ghosts, setGhosts] = useState<readonly Placement[]>([]);
-  useLayoutEffect(() => {
-    const now = new Set<string>(visibleItems.map((item) => item.id));
-    const gone = animate && !reducedMotion ? previousItems.current.filter((item) => !now.has(item.id)) : [];
-    previousItems.current = visibleItems;
-    setGhosts((current) => {
-      const kept = current.filter((ghost) => !now.has(ghost.id));
-      const added = gone.filter((item) => !kept.some((ghost) => ghost.id === item.id));
-      return added.length === 0 && kept.length === current.length ? current : [...kept, ...added];
-    });
-  });
-  const dropGhost = useCallback((id: string) => setGhosts((current) => current.filter((ghost) => ghost.id !== id)), []);
 
   // After a real drag ends, the frames of what moved settle once more so the move reads as finished.
   const moving = state.gesture?.kind === 'move';
@@ -311,9 +286,6 @@ export function CanvasView({ state, dispatch, registry, platform, renderers = {}
         label={nodeLabel(registry, item)} tabIndex={state.focusId === item.id ? 0 : -1}>
         <ItemContent placement={item} registry={registry} renderers={renderers} zoom={camera.zoom} />
       </ItemShell>)}
-      {ghosts.map((item) => <Ghost key={`gone:${item.id}`} item={item} onDone={dropGhost}>
-        <ItemContent placement={item} registry={registry} renderers={renderers} zoom={camera.zoom} />
-      </Ghost>)}
       {camera.zoom >= LINK_LABEL_MIN_ZOOM && links.map(({ link, mid, room }) => <span key={link.id} className="hq-canvas-link-label hq-enter-fade" data-link-id={link.id}
         data-kind={link.kind} data-selected={link.id === selectedLinkId || undefined} title={link.label}
         style={{ left: mid.x, top: mid.y, '--hq-link-room': String(Math.round(room)) } as CSSProperties}>
@@ -347,7 +319,7 @@ function ItemShell({ item, selected, dragging, label, tabIndex, enter, children 
   item: Placement; selected: boolean; dragging: boolean; label: string; tabIndex: 0 | -1; enter: boolean; children: ReactNode;
 }) {
   const [entering] = useState(enter);
-  return <div className={entering ? 'hq-canvas-item hq-enter-scale' : 'hq-canvas-item'} data-node-id={item.id} data-selected={selected || undefined}
+  return <div className={entering ? 'hq-canvas-item hq-canvas-land' : 'hq-canvas-item'} data-node-id={item.id} data-selected={selected || undefined}
     data-locked={item.locked || undefined} data-dragging={dragging || undefined} role="button" aria-pressed={selected}
     aria-label={label} tabIndex={tabIndex} style={px(item.frame)}>
     {children}

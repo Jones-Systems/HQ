@@ -225,7 +225,7 @@ export function CompareWorkspace({ controller, title = 'Compare', renderTools, o
       value={swipe} onChange={setSwipe} matchPlan={matchPlan} onMatch={() => { if (matchPlan !== null) applyViewportMatch(controller, matchPlan); }}
       availableWidth={width === null ? null : width - 8} />;
   } else {
-    content = <div className="cmp-strip hq-enter-fade" ref={strip}>
+    content = <div className="cmp-strip" ref={strip}>
       {panels.map((panel, index) => <PanelSlot key={panel.id} controller={controller} panel={panel} index={index}
         runtime={snapshot.runtime.get(panel.id)} versions={choicesFor(panel)}
         preview={snapshot.preview} canRemove={panels.length > 1} canAdd={panels.length < MAX_PANELS}

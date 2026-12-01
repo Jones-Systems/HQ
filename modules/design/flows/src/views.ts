@@ -64,6 +64,22 @@ const panel: CSSProperties = { border: '1px solid var(--line)', borderRadius: 8,
 const PLATFORM_LABELS: Readonly<Record<FlowDocument['platform'], string>> = { web: 'Website', ios: 'iOS', android: 'Android', desktop: 'Desktop' };
 /** How far a new screen travels while it slides in; matches `--hq-motion-distance-lg`. */
 const SLIDE_DISTANCE = 16;
+
+/**
+ * Where a new screen starts from, by the transition its link declares: push and pop slide sideways, modal rises, dismiss
+ * drops in from above, and fade or instant cut. A step with no link (Next, Back) slides by its direction. Always a
+ * translation: the wrapper holds the capture, so it never gets an opacity. Null means cut.
+ */
+export function stepMotion(declared: string | null, direction: 'forward' | 'back' | 'none'): string | null {
+  switch (declared) {
+    case 'push': return `translate(${SLIDE_DISTANCE}px, 0)`;
+    case 'pop': return `translate(${-SLIDE_DISTANCE}px, 0)`;
+    case 'modal': return `translate(0, ${SLIDE_DISTANCE}px)`;
+    case 'dismiss': return `translate(0, ${-SLIDE_DISTANCE}px)`;
+    case 'fade': case 'instant': return null;
+    default: return direction === 'none' ? null : `translate(${direction === 'forward' ? SLIDE_DISTANCE : -SLIDE_DISTANCE}px, 0)`;
+  }
+}
 /** The map never shrinks below this share of its natural size; a narrower column scrolls instead. */
 const MAP_MIN_SCALE = 0.62;
 const ARROWS = [{ variant: '', className: 'hqd-flows__arrow' }, { variant: '-active', className: 'hqd-flows__arrow is-active' }, { variant: '-broken', className: 'hqd-flows__arrow is-broken' }] as const;
@@ -317,10 +333,9 @@ export function PrototypePlayerView({ player, state, dispatch, previews = FAKE_P
   useLayoutEffect(() => {
     if (handled.current !== null && move !== null && handled.current !== move.index) {
       const direction = moveDirection(order, move);
-      if (direction !== 'none' && slide.current) {
-        const dx = direction === 'forward' ? SLIDE_DISTANCE : -SLIDE_DISTANCE;
-        motion.animate(slide.current, [{ transform: `translateX(${dx}px)` }, { transform: 'translateX(0)' }], { duration: 'slow', easing: 'enter' });
-      }
+      const declared = move.edgeId === null ? null : player.flow.hotspots.find((hotspot) => hotspot.id === move.edgeId)?.transition.animation ?? null;
+      const from = stepMotion(declared, direction);
+      if (from !== null && slide.current) motion.animate(slide.current, [{ transform: from }, { transform: 'translate(0, 0)' }], { duration: 'slow', easing: 'enter' });
     }
     handled.current = move?.index ?? null;
     // A hotspot that was just used has left the page with the old screen; keep keyboard focus on the stage.
