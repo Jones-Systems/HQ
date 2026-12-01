@@ -9,6 +9,7 @@ import { sameViewport } from '../presets.ts';
 import { ComparePanel, type PanelActions, type PanelSlots } from './ComparePanel.tsx';
 import { ActionButton, chain, flattenVersions, versionOptionLabels } from './parts.tsx';
 import { SwipeStage } from './SwipeStage.tsx';
+import { BeforeAfter, CompareMatrix, pairAvailability, type BeforeAfterSide } from './modes.tsx';
 import { applyViewportMatch, planViewportMatch, SWIPE_DEFAULT, swipeAvailability, type CompareMode } from './swipe.ts';
 
 /** What the toolbar tells the composition's slot, so tools it adds can step aside (and say why) in swipe mode. */
@@ -27,6 +28,10 @@ export interface CompareWorkspaceProps extends PanelSlots {
   readonly renderTools?: (context: CompareToolsContext) => ReactNode;
   /** Opens Projects, where versions are added. Without it the empty state still says where to go, but can't take you there. */
   readonly onOpenProjects?: () => void;
+  /** The layout, when a route owns it. Without it the workspace keeps the choice itself, starting side by side. */
+  readonly mode?: CompareMode;
+  /** Called when a layout is chosen. With `mode`, the caller stores the choice (for example in the route). */
+  readonly onModeChange?: (mode: CompareMode) => void;
 }
 
 const ERROR_TEXT: Readonly<Record<ControllerError, string>> = {
@@ -97,14 +102,17 @@ function useElementWidth(ref: RefObject<HTMLElement | null>): number | null {
 const PLUS = <svg width="12" height="12" viewBox="0 0 16 16" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round"><path d="M8 3v10M3 8h10" /></svg>;
 
 /** Side-by-side comparison of N pinned versions, or one baseline swiped against one candidate. All effects go through the injected controller. */
-export function CompareWorkspace({ controller, title = 'Compare', renderTools, onOpenProjects, renderOverlay, renderHostSurface, overlaysOpen, rendererZoomFactor, onHostSurfacePlacement }: CompareWorkspaceProps) {
+export function CompareWorkspace({ controller, title = 'Compare', renderTools, onOpenProjects, mode: modeProp, onModeChange, renderOverlay, renderHostSurface, overlaysOpen, rendererZoomFactor, onHostSurfacePlacement }: CompareWorkspaceProps) {
   const snapshot = useSyncExternalStore(controller.subscribe, controller.getSnapshot, controller.getSnapshot);
   const toast = useToast();
   const reduced = useReducedMotion();
   const root = useRef<HTMLDivElement>(null);
   const width = useElementWidth(root);
-  const [mode, setMode] = useState<CompareMode>('side-by-side');
+  const [ownMode, setOwnMode] = useState<CompareMode>('side-by-side');
+  const mode = modeProp ?? ownMode;
+  const setMode = (next: CompareMode) => { setOwnMode(next); onModeChange?.(next); };
   const [swipe, setSwipe] = useState(SWIPE_DEFAULT);
+  const [side, setSide] = useState<BeforeAfterSide>('before');
   const { comparison } = snapshot;
   const { panels } = comparison;
   const baseline = baselineOf(comparison);
@@ -115,7 +123,11 @@ export function CompareWorkspace({ controller, title = 'Compare', renderTools, o
 
   const catalogVersions = useMemo(() => flattenVersions(snapshot.versions), [snapshot.versions]);
   const availability = useMemo(() => swipeAvailability(panels, snapshot.runtime), [panels, snapshot.runtime]);
-  const effective: CompareMode = mode === 'swipe' && availability.ok ? 'swipe' : 'side-by-side';
+  const beforeAfter = useMemo(() => pairAvailability(panels), [panels]);
+  // A layout that can't be shown yet (a route can ask for any) falls back to the strip, and the page says why.
+  const unavailable = mode === 'swipe' && !availability.ok ? availability.reason
+    : mode === 'before-after' && !beforeAfter.ok ? beforeAfter.reason : null;
+  const effective: CompareMode = unavailable !== null || panels.length === 0 ? 'side-by-side' : mode;
   const choicesFor = (panel: Panel) => {
     if (catalogVersions.length > 0) return catalogVersions;
     const own = snapshot.runtime.get(panel.id)?.version;
@@ -200,6 +212,13 @@ export function CompareWorkspace({ controller, title = 'Compare', renderTools, o
         </div>
       </>}
     </div>;
+  } else if (effective === 'matrix') {
+    content = <CompareMatrix controller={controller} snapshot={snapshot} />;
+  } else if (effective === 'before-after' && beforeAfter.ok) {
+    content = <BeforeAfter pair={beforeAfter.pair} side={side} onSide={setSide} renderPanel={(panel) => <PanelSlot controller={controller} panel={panel}
+      index={panels.indexOf(panel)} runtime={snapshot.runtime.get(panel.id)} versions={choicesFor(panel)} preview={snapshot.preview}
+      canRemove={panels.length > 1} canAdd={panels.length < MAX_PANELS} renderOverlay={renderOverlay} renderHostSurface={renderHostSurface}
+      overlaysOpen={overlaysOpen} rendererZoomFactor={rendererZoomFactor} onHostSurfacePlacement={onHostSurfacePlacement} />} />;
   } else if (effective === 'swipe' && pair !== null) {
     content = <SwipeSlot controller={controller} pair={pair} baselineRuntime={snapshot.runtime.get(pair.baseline.id)}
       candidateRuntime={snapshot.runtime.get(pair.candidate.id)} baselineChoices={choicesFor(pair.baseline) ?? []} candidateChoices={choicesFor(pair.candidate) ?? []}
@@ -221,11 +240,14 @@ export function CompareWorkspace({ controller, title = 'Compare', renderTools, o
       <h1 className="hq-sr-only">{title}</h1>
       <div className="cmp-segmented" role="group" aria-label="Comparison mode">
         <Button size="sm" variant="ghost" aria-pressed={effective === 'side-by-side'} onClick={() => setMode('side-by-side')}>Side by side</Button>
+        <ActionButton size="sm" variant="ghost" aria-pressed={effective === 'before-after'} reason={beforeAfter.ok ? null : beforeAfter.reason}
+          onAction={() => setMode('before-after')}>Before / after</ActionButton>
         <ActionButton size="sm" variant="ghost" aria-pressed={effective === 'swipe'} reason={availability.ok ? null : availability.reason}
           onAction={() => setMode('swipe')}>Swipe</ActionButton>
+        <Button size="sm" variant="ghost" aria-pressed={effective === 'matrix'} onClick={() => setMode('matrix')}>Matrix</Button>
       </div>
       <ActionButton size="sm" aria-pressed={comparison.syncScroll} className="cmp-sync"
-        reason={effective === 'swipe' ? 'Both layers share one scroll while you swipe.' : null}
+        reason={effective === 'swipe' ? 'Both layers share one scroll while you swipe.' : effective === 'matrix' ? 'The matrix shows no panels to scroll.' : null}
         onAction={() => controller.setSyncScroll(!comparison.syncScroll, leader?.id ?? null)}>
         Synced scroll <span className="cmp-toggle-state">{comparison.syncScroll ? 'On' : 'Off'}</span>
       </ActionButton>
@@ -252,6 +274,9 @@ export function CompareWorkspace({ controller, title = 'Compare', renderTools, o
         </InlineNotice>
       </div>
     </Presence>
+    {unavailable !== null && panels.length > 0 && <p className="cmp-mode-note hq-enter-fade" role="status" data-mode-fallback={mode}>
+      Showing side by side instead. {unavailable}
+    </p>}
     {content}
   </div>;
 }
