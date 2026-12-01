@@ -38,6 +38,7 @@ export function Tabs({ label, tabs, selectedId, defaultSelectedId, onSelectedCha
   const listRef = useRef<HTMLDivElement>(null);
   const indicatorRef = useRef<HTMLSpanElement>(null);
   const placed = useRef<Place | null>(null);
+  const order = JSON.stringify(tabs.map((tab) => tab.id));
 
   // Place the indicator under the selected tab; glide there when the selection or the set of tabs changed (a resize only re-places it).
   useLayoutEffect(() => {
@@ -65,8 +66,9 @@ export function Tabs({ label, tabs, selectedId, defaultSelectedId, onSelectedCha
     place(true);
     const observer = typeof ResizeObserver === 'function' ? new ResizeObserver(() => place(false)) : null;
     observer?.observe(list);
+    for (const tab of tabRefs.current.values()) observer?.observe(tab);
     return () => observer?.disconnect();
-  }, [selected, tabs.length]);
+  }, [selected, order]);
 
   const select = (tabId: string) => {
     if (selectedId === undefined) setOwnSelection(tabId);

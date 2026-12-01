@@ -35,7 +35,7 @@ export function Dialog({
   const onCloseRef = useRef(onClose);
   onCloseRef.current = onClose;
   const presence = usePresence<HTMLDivElement>(open, { motion: 'dialog', exitWhenIdle: true });
-  useModalFocus(open, panelRef, initialFocusRef);
+  const opening = useModalFocus(open, panelRef, initialFocusRef);
 
   if (!presence.mounted) return null;
 
@@ -52,6 +52,7 @@ export function Dialog({
         onClick={dismissOnScrim ? () => onCloseRef.current() : undefined}
       />
       <div
+        key={opening}
         ref={panelRef}
         role={role}
         aria-modal="true"

@@ -77,7 +77,7 @@ export function usePresence<T extends HTMLElement = HTMLElement>(show: boolean, 
   const exited = useRef(onExited);
   exited.current = onExited;
   /** Set by the exit effect; the layout effect below calls it once the exit phase is in the DOM and nothing animates. */
-  const settle = useRef<{ finish: () => void; node: T } | null>(null);
+  const settle = useRef<{ finish: () => void; node: T; observing: boolean } | null>(null);
 
   useEffect(() => {
     if (show) {
@@ -102,15 +102,17 @@ export function usePresence<T extends HTMLElement = HTMLElement>(show: boolean, 
       setAnimateEnter(true);
       exited.current?.();
     };
-    settle.current = exitWhenIdle ? { finish, node } : null;
-    const onEnd = (event: AnimationEvent) => { if (event.target === node) finish(); };
+    settle.current = exitWhenIdle ? { finish, node, observing: false } : null;
+    // Replacing the entrance can emit animationcancel as the exit begins. A tracked exit settles through
+    // its own finished promise, and the fallback only accepts completion events or its timeout.
+    const onEnd = (event: AnimationEvent) => {
+      if (event.target === node && !settle.current?.observing && !event.animationName?.endsWith('-in')) finish();
+    };
     node.addEventListener('animationend', onEnd);
-    node.addEventListener('animationcancel', onEnd);
     const timer = setTimeout(finish, EXIT_FALLBACK_MS);
     return () => {
       settle.current = null;
       node.removeEventListener('animationend', onEnd);
-      node.removeEventListener('animationcancel', onEnd);
       clearTimeout(timer);
     };
   }, [show, mounted, exitWhenIdle, reducedFade]);
@@ -122,6 +124,7 @@ export function usePresence<T extends HTMLElement = HTMLElement>(show: boolean, 
     const animations = runningAnimations(pending.node);
     if (animations === null) return; // cannot tell: keep the animationend and timer path
     if (animations.length === 0) { pending.finish(); return; }
+    pending.observing = true;
     let cancelled = false;
     void Promise.allSettled(animations.map((animation) => animation.finished)).then(() => { if (!cancelled) pending.finish(); });
     return () => { cancelled = true; };

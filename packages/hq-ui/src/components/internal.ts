@@ -3,10 +3,18 @@ import { useCallback, useRef, useState, type MutableRefObject, type Ref, type Re
 /** Assigns one node to several refs (callback or object). */
 export function mergeRefs<T>(...refs: readonly (Ref<T> | undefined)[]): RefCallback<T> {
   return (node) => {
+    const detach: (() => void)[] = [];
     for (const ref of refs) {
-      if (typeof ref === 'function') ref(node);
-      else if (ref) (ref as MutableRefObject<T | null>).current = node;
+      if (typeof ref === 'function') {
+        const cleanup = ref(node);
+        if (node !== null) detach.push(typeof cleanup === 'function' ? cleanup : () => { ref(null); });
+      } else if (ref) {
+        const objectRef = ref as MutableRefObject<T | null>;
+        objectRef.current = node;
+        if (node !== null) detach.push(() => { objectRef.current = null; });
+      }
     }
+    if (node !== null) return () => { for (const cleanup of detach) cleanup(); };
   };
 }
 

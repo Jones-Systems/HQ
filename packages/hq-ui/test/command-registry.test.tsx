@@ -24,6 +24,29 @@ const titles = () => screen.queryAllByRole('listitem').map((item) => item.textCo
 const cmd = (id: string, run: () => void = () => {}, extra: Partial<HostCommand> = {}): HostCommand => ({ id, title: id.toUpperCase(), run, ...extra });
 
 describe('command registry', () => {
+  it('invalidates cached command handles when a registration moves scopes', () => {
+    let current: HostCommand | undefined;
+    const runA = vi.fn(), runB = vi.fn(), runAgain = vi.fn();
+    const tree = (scope: string, run: () => void) => <CommandRegistryProvider>
+      <Palette onRender={(commands) => { current = commands[0]; }} />
+      <Registers scope={scope} commands={[{ id: 'go', title: 'Go', run }]} />
+    </CommandRegistryProvider>;
+    const { rerender } = render(tree('A', runA));
+    const first = current!;
+    rerender(tree('B', runB));
+    const second = current!;
+    first.run();
+    expect(runB).not.toHaveBeenCalled();
+    second.run();
+    expect(runB).toHaveBeenCalledOnce();
+    rerender(tree('A', runAgain));
+    first.run();
+    second.run();
+    expect(runA).not.toHaveBeenCalled();
+    expect(runAgain).not.toHaveBeenCalled();
+    current!.run();
+    expect(runAgain).toHaveBeenCalledOnce();
+  });
   it('has the documented shape: HostCommand fields, provider and both hooks', () => {
     const command: HostCommand = { id: 'a', title: 'A', group: 'G', keywords: ['k'], shortcut: 'Ctrl+A', disabledReason: 'why', run() {} };
     expect(Object.keys(command).sort()).toEqual(['disabledReason', 'group', 'id', 'keywords', 'run', 'shortcut', 'title']);

@@ -37,7 +37,7 @@ export function installExitAnimations(): FakeAnimationEngine {
 }
 
 /** Records Web Animations started through `element.animate` (what `animateElement` uses). */
-export interface RecordedAnimation { readonly element: Element; readonly keyframes: Keyframe[]; readonly options: KeyframeAnimationOptions }
+export interface RecordedAnimation { readonly element: Element; readonly keyframes: Keyframe[]; readonly options: KeyframeAnimationOptions; readonly cancelled: boolean }
 
 export function recordAnimate(): { readonly calls: RecordedAnimation[]; restore(): void } {
   const proto = HTMLElement.prototype as unknown as { animate?: unknown };
@@ -48,8 +48,9 @@ export function recordAnimate(): { readonly calls: RecordedAnimation[]; restore(
     configurable: true,
     writable: true,
     value(this: HTMLElement, keyframes: Keyframe[], options: KeyframeAnimationOptions) {
-      calls.push({ element: this, keyframes, options });
-      return { cancel() {}, finished: new Promise(() => {}) };
+      const call = { element: this, keyframes, options, cancelled: false };
+      calls.push(call);
+      return { cancel() { call.cancelled = true; }, finished: new Promise(() => {}) };
     },
   });
   return { calls, restore() { if (hadOwn) proto.animate = original; else delete proto.animate; } };

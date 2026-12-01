@@ -27,6 +27,8 @@ const GLIDE_MIN_DELTA = 64;
 export function Splitter({ label, value, min, max, onResize, onToggle, side = 'start', panelRef }: SplitterProps) {
   const drag = useRef<{ id: number; x: number; value: number; element: HTMLDivElement } | null>(null);
   const previous = useRef(value);
+  const glide = useRef<Animation | null>(null);
+  const cancelGlide = () => { glide.current?.cancel(); glide.current = null; };
   const direction = side === 'start' ? 1 : -1;
   const resize = (next: number) => onResize(Math.min(max, Math.max(min, next)));
   const release = () => {
@@ -40,14 +42,16 @@ export function Splitter({ label, value, min, max, onResize, onToggle, side = 's
     previous.current = value;
     const panel = panelRef?.current;
     if (!panel || drag.current || Math.abs(value - before) < GLIDE_MIN_DELTA) return;
-    animateElement(
+    glide.current = animateElement(
       panel,
       [{ width: `${before}px`, overflow: 'clip' }, { width: `${value}px`, overflow: 'clip' }],
       { duration: 'slower', easing: 'spring-soft' },
     );
+    return cancelGlide;
   }, [value, panelRef]);
   const start = (event: PointerEvent<HTMLDivElement>) => {
     if (event.button !== 0 || drag.current) return;
+    cancelGlide();
     event.preventDefault();
     event.currentTarget.focus();
     event.currentTarget.setPointerCapture(event.pointerId);
@@ -65,8 +69,10 @@ export function Splitter({ label, value, min, max, onResize, onToggle, side = 's
     onLostPointerCapture={() => { drag.current = null; }} onDoubleClick={onToggle}
     onKeyDown={event => {
       const step = event.shiftKey ? 32 : 8;
-      if (event.key === 'ArrowLeft') resize(value - step * direction);
-      else if (event.key === 'ArrowRight') resize(value + step * direction);
+      if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
+        cancelGlide();
+        resize(value + (event.key === 'ArrowLeft' ? -step : step) * direction);
+      }
       else if (event.key === 'Home') resize(min);
       else if (event.key === 'End') resize(max);
       else if (event.key === 'Enter' && onToggle) onToggle();

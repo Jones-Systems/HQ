@@ -175,7 +175,8 @@ function mix(from: string, to: string, amount: number): string {
 // ---- Category hues -------------------------------------------------------------------------------------------------
 // A palette cannot hand-pick ten hues, so each is derived from its base-dark colour in OKLCH: chroma is raised to at
 // least 0.12 (grey keeps its own), lightness is raised in steps of 0.005 until the hue holds 3:1 against the card, the
-// working surface and its own 18% tint over the card, and chroma is clamped into sRGB at every step.
+// working surface and its own 18% tint over the card. If the lighter range fails, the search tries darker values.
+// Chroma is clamped into sRGB at every step.
 
 /** Base dark values: the `dark` entries of the `hue-*` roles in the token JSON. */
 const HUE_BASE_DARK: Readonly<Record<HqHue, string>> = {
@@ -234,17 +235,29 @@ function oklchToRgb(L: number, C: number, h: number): [number, number, number] {
 
 const toHex = (rgb: readonly number[]) => `#${rgb.map((c) => c.toString(16).padStart(2, '0')).join('')}`.toUpperCase();
 
-/** One category hue for a palette: the base-dark colour, lightened until it holds 3:1 on the card, surface and its own tint. */
+/** Derive the category hue against the card, working surface and its own tint. */
 export function deriveHue(hue: HqHue, raised: string, surface: string): string {
   const [card, ground] = [parseColor(raised), parseColor(surface)];
   const [lightness, chroma0, angle] = rgbToOklch(parseColor(HUE_BASE_DARK[hue]));
   const chroma = hue === 'grey' ? chroma0 : Math.max(chroma0, HUE_MIN_CHROMA);
-  for (let L = lightness; ; L += HUE_LIGHTNESS_STEP) {
-    const rgb = oklchToRgb(Math.min(L, 1), chroma, angle);
+  let best = { rgb: oklchToRgb(lightness, chroma, angle), contrast: 0 };
+  const measure = (L: number): string | null => {
+    const rgb = oklchToRgb(L, chroma, angle);
     const colour: Rgba = [rgb[0], rgb[1], rgb[2], 1];
     const tint = composite([rgb[0], rgb[1], rgb[2], HUE_TINT], card);
     const weakest = Math.min(contrastRatio(colour, card), contrastRatio(colour, ground), contrastRatio(colour, tint));
-    if (weakest + 1e-9 >= HUE_GRAPHIC_CONTRAST || L >= 1) return toHex(rgb);
+    if (weakest > best.contrast) best = { rgb, contrast: weakest };
+    return weakest + 1e-9 >= HUE_GRAPHIC_CONTRAST ? toHex(rgb) : null;
+  };
+  for (let L = lightness; ; L += HUE_LIGHTNESS_STEP) {
+    const passing = measure(Math.min(L, 1));
+    if (passing !== null) return passing;
+    if (L >= 1) break;
+  }
+  for (let L = lightness - HUE_LIGHTNESS_STEP; ; L -= HUE_LIGHTNESS_STEP) {
+    const passing = measure(Math.max(L, 0));
+    if (passing !== null) return passing;
+    if (L <= 0) return toHex(best.rgb);
   }
 }
 

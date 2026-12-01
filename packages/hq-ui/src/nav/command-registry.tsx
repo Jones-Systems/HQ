@@ -1,4 +1,4 @@
-import { createContext, useContext, useEffect, useLayoutEffect, useMemo, useRef, useSyncExternalStore, type ReactNode } from 'react';
+import { createContext, useContext, useLayoutEffect, useMemo, useRef, useSyncExternalStore, type ReactNode } from 'react';
 
 /**
  * A command a view contributes to the shell's command palette. The shell owns the palette; views own their commands
@@ -93,27 +93,29 @@ function signature(commands: readonly HostCommand[]): string {
 export function useRegisterCommands(scope: string, commands: HostCommand[]): void {
   const store = useContext(CommandRegistryContext);
   const latest = useRef(commands);
-  const alive = useRef(false);
+  const registration = useRef<{ active: boolean } | null>(null);
   useLayoutEffect(() => { latest.current = commands; });
   const shown = signature(commands);
 
   // One effect owns the lifetime (unmount or a new scope removes the scope) and one owns the content, so a content
   // change updates the scope in place instead of moving it to the end of the order. A `run` handed out earlier (an
   // open palette still showing the item) does nothing once its registration is gone.
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!store) return;
-    alive.current = true;
-    return () => { alive.current = false; store.remove(scope); };
+    const lifetime = { active: true };
+    registration.current = lifetime;
+    return () => { lifetime.active = false; store.remove(scope); };
   }, [store, scope]);
 
-  useEffect(() => {
-    if (!store) return;
+  useLayoutEffect(() => {
+    const lifetime = registration.current;
+    if (!store || !lifetime) return;
     const stable: HostCommand[] = latest.current.map((command) => {
       const { id } = command;
       return {
         ...command,
         run() {
-          const live = alive.current ? latest.current.find((candidate) => candidate.id === id) : undefined;
+          const live = lifetime.active ? latest.current.find((candidate) => candidate.id === id) : undefined;
           if (live && !live.disabledReason) live.run();
         },
       };

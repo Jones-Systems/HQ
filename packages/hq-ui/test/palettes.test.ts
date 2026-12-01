@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { composite, contrastRatio, parseColor } from '../src/contrast';
 import {
   DEFAULT_PALETTE_ID, PALETTE_IDS, PALETTE_PRESETS, PALETTE_ROLES, PALETTE_ROLE_INFO, isPaletteHex, normalizeHex,
   PALETTE_DERIVED_CONTRAST_PAIRS, deriveHue, paletteContrast, paletteDerivedContrast, paletteTokens, resolvePalette, weakestContrast,
@@ -108,6 +109,21 @@ describe('category hues', () => {
         expect(tokens[`--hq-hue-${hue}`], `${id} ${hue}`).toMatch(/^#[0-9A-F]{6}$/);
         expect(tokens[`--hq-hue-${hue}-soft`], `${id} ${hue}-soft`).toMatch(/^rgba\(\d{1,3}, \d{1,3}, \d{1,3}, 0\.18\)$/);
       }
+    }
+  });
+
+  it('derives distinct hues that meet contrast on medium grey surfaces and their own tints', () => {
+    const palette = resolvePalette('graphite', { raised: '#999999', surface: '#999999' });
+    const tokens = paletteTokens(palette) as Record<string, string>;
+    const colours = HQ_HUES.map((hue) => tokens[`--hq-hue-${hue}`]!);
+    expect(new Set(colours).size).toBe(HQ_HUES.length);
+    for (const hue of HQ_HUES) {
+      const colour = parseColor(tokens[`--hq-hue-${hue}`]!);
+      const raised = parseColor(palette.raised);
+      const tint = composite(parseColor(tokens[`--hq-hue-${hue}-soft`]!), raised);
+      expect(contrastRatio(colour, raised), hue).toBeGreaterThanOrEqual(3);
+      expect(contrastRatio(colour, parseColor(palette.surface)), hue).toBeGreaterThanOrEqual(3);
+      expect(contrastRatio(colour, tint), hue).toBeGreaterThanOrEqual(3);
     }
   });
 

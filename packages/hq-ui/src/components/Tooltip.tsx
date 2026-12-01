@@ -1,5 +1,5 @@
 import {
-  Children, cloneElement, useCallback, useEffect, useId, useRef, useState,
+  Children, cloneElement, useCallback, useEffect, useId, useLayoutEffect, useRef, useState,
   type FocusEvent, type KeyboardEvent, type PointerEvent, type ReactElement, type ReactNode, type Ref,
 } from 'react';
 import { MOTION_INVARIANTS } from '../motion/motion';
@@ -50,7 +50,8 @@ function focusVisible(element: Element): boolean {
  */
 export function Tooltip({ content, children, placement = 'top', delay = MOTION_INVARIANTS.tooltipDelay, disabled }: TooltipProps) {
   const id = useId();
-  const [open, setOpen] = useState(false);
+  const [shown, setOpen] = useState(false);
+  const open = !disabled && shown;
   const anchor = useRef<HTMLElement | null>(null);
   const tip = useRef<HTMLDivElement | null>(null);
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
@@ -81,6 +82,11 @@ export function Tooltip({ content, children, placement = 'top', delay = MOTION_I
     return () => { closers.delete(close); };
   }, [open, close]);
   useEffect(() => () => clearTimeout(timer.current), []);
+  useLayoutEffect(() => {
+    if (!disabled) return;
+    wanted.current = { hover: false, focus: false, tip: false, dismissed: false };
+    close();
+  }, [disabled, close]);
 
   const isWanted = () => { const w = wanted.current; return (w.hover || w.focus || w.tip) && !w.dismissed; };
   const scheduleOpen = (ms: number) => {

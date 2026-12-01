@@ -1,8 +1,9 @@
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { useState } from 'react';
+import { createRef, useState, type RefCallback } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Button, Dialog, Menu, Popover, Sheet, Tooltip, computeFloatingPosition } from '../src';
+import { mergeRefs } from '../src/components/internal';
 import { installExitAnimations, type FakeAnimationEngine } from './support/animations';
 
 let engine: FakeAnimationEngine;
@@ -60,7 +61,7 @@ describe('Dialog presence', () => {
     const [open, setOpen] = useState(false);
     return <>
       <Button onClick={() => setOpen(true)}>Rename</Button>
-      <Dialog open={open} onClose={() => { onClose(); setOpen(false); }} title="Rename card"><input aria-label="Name" /></Dialog>
+      <Dialog open={open} onClose={() => { onClose(); setOpen(false); }} title="Rename card"><input aria-label="Name" defaultValue="Original" /></Dialog>
     </>;
   }
 
@@ -91,12 +92,41 @@ describe('Dialog presence', () => {
     const user = userEvent.setup();
     render(<Harness />);
     await user.click(screen.getByRole('button', { name: 'Rename' }));
+    const original = screen.getByRole<HTMLInputElement>('textbox', { name: 'Name' });
+    await user.clear(original);
+    await user.type(original, 'Cancelled edit');
     await user.keyboard('{Escape}');
     expect(document.querySelector('.hq-dialog-layer')?.getAttribute('data-hq-presence')).toBe('exit');
     fireEvent.click(screen.getByRole('button', { name: 'Rename' }));
     expect(document.querySelector('.hq-dialog-layer')?.getAttribute('data-hq-presence')).toBe('enter');
     await settle();
-    expect(screen.getByRole('dialog', { name: 'Rename card' })).toBeTruthy();
+    const reopened = screen.getByRole<HTMLInputElement>('textbox', { name: 'Name' });
+    expect(reopened).not.toBe(original);
+    expect(reopened.value).toBe('Original');
+  });
+
+  it('restores focus to the opener of each opening while a previous exit is pending', async () => {
+    const user = userEvent.setup();
+    function TwoOpeners() {
+      const [open, setOpen] = useState(false);
+      return <>
+        <Button onClick={() => setOpen(true)}>Rename from A</Button>
+        <Button onClick={() => setOpen(true)}>Rename from B</Button>
+        <Dialog open={open} onClose={() => setOpen(false)} title="Rename"><input autoFocus aria-label="Name" /></Dialog>
+      </>;
+    }
+    render(<TwoOpeners />);
+    const a = screen.getByRole('button', { name: 'Rename from A' });
+    const b = screen.getByRole('button', { name: 'Rename from B' });
+    await user.click(a);
+    await user.keyboard('{Escape}');
+    expect(document.activeElement).toBe(a);
+    expect(engine.pending()).toBeGreaterThan(0);
+    await user.click(b);
+    await user.keyboard('{Escape}');
+    expect(document.activeElement).toBe(b);
+    await settle();
+    expect(document.activeElement).toBe(b);
   });
 
   it('skips the exit under reduced motion', async () => {
@@ -154,6 +184,62 @@ describe('Menu presence', () => {
 });
 
 describe('Popover', () => {
+  it('keeps an exiting popover until its exit finishes after an entrance cancellation', async () => {
+    const user = userEvent.setup();
+    render(<Popover label="Choices" trigger={<Button>Choices</Button>}><Button>Option</Button></Popover>);
+    await user.click(screen.getByRole('button', { name: 'Choices' }));
+    const panel = screen.getByRole('dialog', { name: 'Choices' });
+    await user.keyboard('{Escape}');
+    expect(engine.pending()).toBeGreaterThan(0);
+    const cancelledEntrance = Object.assign(new Event('animationcancel', { bubbles: true }), { animationName: 'hq-popover-in' });
+    fireEvent(panel, cancelledEntrance);
+    expect(panel.isConnected).toBe(true);
+    await settle();
+    expect(panel.isConnected).toBe(false);
+  });
+
+  it('allows focus in an owned popover and traps focus away from a background popover', async () => {
+    const user = userEvent.setup();
+    function TwoPopovers() {
+      const [open, setOpen] = useState(false);
+      return <>
+        <Popover defaultOpen label="Background" trigger={<Button>Background trigger</Button>}><Button>Background action</Button></Popover>
+        <Button onClick={() => setOpen(true)}>Open dialog</Button>
+        <Dialog open={open} onClose={() => setOpen(false)} title="Modal">
+          <Popover label="Owned" trigger={<Button>Owned trigger</Button>}><Button>Owned action</Button></Popover>
+        </Dialog>
+      </>;
+    }
+    render(<TwoPopovers />);
+    const background = screen.getByRole('button', { name: 'Background action' });
+    // Use the keyboard to leave the background popover open for the focus check.
+    screen.getByRole('button', { name: 'Open dialog' }).focus();
+    await user.keyboard('{Enter}');
+    const trigger = screen.getByRole('button', { name: 'Owned trigger' });
+    act(() => background.focus());
+    expect(document.activeElement).toBe(trigger);
+    await user.keyboard('{Enter}');
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Owned action' }));
+    expect(background.isConnected).toBe(true);
+    act(() => background.focus());
+    expect(document.activeElement).toBe(trigger);
+  });
+
+  it('keeps the parent open when a portaled child receives a pointer press and click', async () => {
+    const user = userEvent.setup();
+    const action = vi.fn();
+    render(<Popover label="Parent" trigger={<Button>Parent trigger</Button>}>
+      <Popover label="Child" trigger={<Button>Child trigger</Button>}><Button onClick={action}>Child action</Button></Popover>
+    </Popover>);
+    await user.click(screen.getByRole('button', { name: 'Parent trigger' }));
+    await user.click(screen.getByRole('button', { name: 'Child trigger' }));
+    await user.click(screen.getByRole('button', { name: 'Child action' }));
+    expect(action).toHaveBeenCalledOnce();
+    expect(screen.getByRole('dialog', { name: 'Parent' })).toBeTruthy();
+    expect(screen.getByRole('dialog', { name: 'Child' })).toBeTruthy();
+  });
+
+
   function Harness({ onOpenChange }: { onOpenChange?: (open: boolean) => void }) {
     return <>
       <button type="button">Before</button>
@@ -294,6 +380,7 @@ describe('Popover', () => {
 });
 
 describe('Tooltip', () => {
+
   it('opens after hover intent, describes its trigger while open, and closes when the pointer leaves', () => {
     vi.useFakeTimers();
     render(<Tooltip content="Archive card"><Button>Archive</Button></Tooltip>);
@@ -473,5 +560,68 @@ describe('Sheet', () => {
     document.documentElement.setAttribute('data-hq-motion', 'reduce');
     rerender(<Sheet open={false} onClose={onClose} title="Pinned" dismissOnScrim={false} hideClose><Button>Keep</Button></Sheet>);
     expect(document.querySelector('.hq-sheet-layer')).toBeNull();
+  });
+});
+
+it('runs callback-ref cleanups and legacy detach callbacks on replacement and unmount', () => {
+  const cleanedA = vi.fn(), cleanedB = vi.fn();
+  const a: RefCallback<HTMLButtonElement> = (node) => node ? cleanedA : undefined;
+  const b: RefCallback<HTMLButtonElement> = (node) => node ? cleanedB : undefined;
+  const legacy = vi.fn((_node: HTMLButtonElement | null) => {});
+  const object = createRef<HTMLButtonElement>();
+  const { rerender, unmount } = render(<button ref={mergeRefs(a, legacy, object)}>Reference</button>);
+  const button = screen.getByRole('button', { name: 'Reference' });
+  expect(legacy.mock.calls).toEqual([[button]]);
+  expect(object.current).toBe(button);
+  rerender(<button ref={mergeRefs(b, legacy, object)}>Reference</button>);
+  expect(cleanedA).toHaveBeenCalledOnce();
+  expect(legacy.mock.calls).toEqual([[button], [null], [button]]);
+  unmount();
+  expect(cleanedB).toHaveBeenCalledOnce();
+  expect(legacy.mock.calls.at(-1)).toEqual([null]);
+  expect(object.current).toBeNull();
+});
+
+
+describe('overlay interaction regressions', () => {
+  it('lets a tooltip consume Escape before closing its popover', async () => {
+    const user = userEvent.setup();
+    render(<Popover label="Actions" trigger={<Button>Actions</Button>}>
+      <Tooltip content="Rename this card"><Button>Rename</Button></Tooltip>
+    </Popover>);
+    await user.tab();
+    await user.keyboard('{Enter}');
+    const rename = screen.getByRole('button', { name: 'Rename' });
+    expect(document.activeElement).toBe(rename);
+    vi.spyOn(rename, 'matches').mockReturnValue(true);
+    fireEvent.focus(rename);
+    expect(screen.getByRole('tooltip')).toBeTruthy();
+    await user.keyboard('{Escape}');
+    expect(screen.queryByRole('tooltip')).toBeNull();
+    expect(screen.getByRole('dialog', { name: 'Actions' })).toBeTruthy();
+    await user.keyboard('{Escape}');
+    expect(screen.queryByRole('dialog', { name: 'Actions' })).toBeNull();
+  });
+
+  it('cancels delayed opens and hides an already visible tooltip when disabled', () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(Date.now() + 5000);
+    const tree = (disabled: boolean) => <Tooltip content="Hint" disabled={disabled}><Button aria-describedby="existing">Control</Button></Tooltip>;
+    const { rerender } = render(tree(false));
+    const button = screen.getByRole('button', { name: 'Control' });
+    fireEvent.pointerEnter(button, { pointerType: 'mouse' });
+    rerender(tree(true));
+    act(() => vi.advanceTimersByTime(1000));
+    expect(screen.queryByRole('tooltip')).toBeNull();
+    expect(button.getAttribute('aria-describedby')).toBe('existing');
+    rerender(tree(false));
+    fireEvent.pointerLeave(button, { pointerType: 'mouse' });
+    fireEvent.pointerEnter(button, { pointerType: 'mouse' });
+    act(() => vi.advanceTimersByTime(1000));
+    const tip = screen.getByRole('tooltip');
+    expect(button.getAttribute('aria-describedby')).toBe(`existing ${tip.id}`);
+    rerender(tree(true));
+    expect(screen.queryByRole('tooltip')).toBeNull();
+    expect(button.getAttribute('aria-describedby')).toBe('existing');
   });
 });

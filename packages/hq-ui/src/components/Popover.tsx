@@ -6,7 +6,7 @@ import { usePresence } from '../motion/Presence';
 import { cx } from './cx';
 import { useFloatingPosition, type Placement } from './floating';
 import { composeHandlers, mergeRefs, useControllableState } from './internal';
-import { focusableWithin } from './modal';
+import { containsWithPopovers, focusableWithin, recordPopoverAnchor } from './modal';
 import { Portal } from './Portal';
 
 interface TriggerProps {
@@ -52,7 +52,11 @@ export function Popover({ trigger, label, children, open: openProp, defaultOpen 
   const skipRefocus = useRef(false);
   const presence = usePresence<HTMLDivElement>(open, { motion: 'popover', exitWhenIdle: true });
   const presenceRef = presence.ref;
-  const setPanel = useCallback((node: HTMLDivElement | null) => { panel.current = node; presenceRef(node); }, [presenceRef]);
+  const setPanel = useCallback((node: HTMLDivElement | null) => {
+    panel.current = node;
+    presenceRef(node);
+    if (node) recordPopoverAnchor(node, anchor);
+  }, [presenceRef]);
   useFloatingPosition(presence.mounted, anchor, panel, { placement, offset: 6 });
 
   // Focus in on open; back to the trigger on close, unless the user pressed somewhere else on purpose.
@@ -71,7 +75,7 @@ export function Popover({ trigger, label, children, open: openProp, defaultOpen 
     if (!open) return;
     const outside = (event: PointerEvent) => {
       const target = event.target as Node | null;
-      if (!target || panel.current?.contains(target) || anchor.current?.contains(target)) return;
+      if (!target || containsWithPopovers(panel.current, target) || anchor.current?.contains(target)) return;
       skipRefocus.current = true;
       setOpen(false);
     };
@@ -80,6 +84,7 @@ export function Popover({ trigger, label, children, open: openProp, defaultOpen 
   }, [open, setOpen]);
 
   const onPanelKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
+    if (event.defaultPrevented) return;
     if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); setOpen(false); return; }
     if (event.key !== 'Tab' || !panel.current) return;
     const items = focusableWithin(panel.current);

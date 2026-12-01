@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { createRef, useRef, useState } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -112,6 +112,35 @@ describe('Tabs selected indicator', () => {
       expect(animations.calls).toHaveLength(0);
     });
 
+    it('remeasures the selected tab after reorder and sibling width changes without changing selection', () => {
+      const observers: { callback: ResizeObserverCallback; nodes: Set<Element> }[] = [];
+      class ObservedResize {
+        readonly nodes = new Set<Element>();
+        constructor(callback: ResizeObserverCallback) { observers.push({ callback, nodes: this.nodes }); }
+        observe(element: Element) { this.nodes.add(element); }
+        disconnect() { this.nodes.clear(); }
+      }
+      vi.stubGlobal('ResizeObserver', ObservedResize);
+      try {
+        const { container, rerender } = render(<Tabs label="Sections" tabs={items} selectedId="two" />);
+        expect(place(container)[0]).toBe('84px');
+        const reordered = [items[2]!, items[0]!, items[1]!];
+        rerender(<Tabs label="Sections" tabs={reordered} selectedId="two" />);
+        expect(place(container)[0]).toBe('248px');
+        rerender(<Tabs label="Sections" tabs={[reordered[0]!, { ...reordered[1]!, label: 'Wide label' }, reordered[2]!]} selectedId="two" />);
+        WIDTHS['Wide label'] = 200;
+        const wider = screen.getByRole('tab', { name: 'Wide label' });
+        const latest = observers.at(-1)!;
+        expect(latest.nodes.has(wider)).toBe(true);
+        act(() => latest.callback([], {} as ResizeObserver));
+        expect(place(container)[0]).toBe('368px');
+        expect(screen.getByRole('tab', { name: 'two' }).getAttribute('aria-selected')).toBe('true');
+      } finally {
+        delete WIDTHS['Wide label'];
+        vi.unstubAllGlobals();
+      }
+    });
+
     it('keeps working when a controlled selection changes from outside', () => {
       function Controlled() {
         const [selected, setSelected] = useState('one');
@@ -180,6 +209,27 @@ describe('Splitter glide', () => {
     expect(separator.getAttribute('aria-valuenow')).toBe('60');
     expect(animations.calls).toHaveLength(0);
     fireEvent.pointerUp(separator, { pointerId: 1, clientX: 60 });
+  });
+
+  it.each(['arrow', 'pointer'])('cancels the active glide before direct %s resizing', (input) => {
+    render(<Harness />);
+    const separator = screen.getByRole('separator', { name: 'Panel width' });
+    fireEvent.doubleClick(separator);
+    const glide = animations.calls[0]!;
+    expect(glide.cancelled).toBe(false);
+    if (input === 'arrow') {
+      fireEvent.keyDown(separator, { key: 'ArrowRight' });
+      expect(separator.getAttribute('aria-valuenow')).toBe('56');
+    } else {
+      separator.setPointerCapture = vi.fn();
+      fireEvent.pointerDown(separator, { pointerId: 1, button: 0, clientX: 48 });
+      expect(glide.cancelled).toBe(true);
+      fireEvent.pointerMove(separator, { pointerId: 1, clientX: 150 });
+      expect(separator.getAttribute('aria-valuenow')).toBe('150');
+      fireEvent.pointerUp(separator, { pointerId: 1, clientX: 150 });
+    }
+    expect(glide.cancelled).toBe(true);
+    expect(animations.calls).toHaveLength(1);
   });
 
   it('does not animate without a panelRef (the Design preview panel keeps its box) or under reduced motion', () => {
