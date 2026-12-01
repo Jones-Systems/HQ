@@ -159,6 +159,6 @@ Each card is a surface. Fields: **Entry points** (how a user or another surface 
 - **Entry points:** Any DOM overlay appearing over the Design interactive preview
 - **Source:** [`InteractivePanel.tsx`](../../modules/design/app/compose/views/InteractivePanel.tsx), [`preview-frame.ts`](../../modules/design/app/compose/preview-frame.ts), [`PresentationShell.tsx`](../../apps/desktop/src/PresentationShell.tsx), [`interactive-runtime.ts`](../../apps/desktop/src/interactive-runtime.ts)
 - **Selectors:** text `[role="dialog"], [aria-modal="true"], dialog[open], [data-hq-overlay="open"]`; attr `data-hq-overlay`
-- **States:** the native preview view hides while one of these markers is present and returns when it is gone; Settings open also hides it (`overlayDesktopPreview`)
+- **States:** the native preview view hides while one of these markers is present and returns when it is gone; Settings open also hides it (`overlayDesktopPreview`); kit overlays hold the fence until they leave the DOM, exits included: `Menu`, `Popover` and `Sheet` carry `data-hq-overlay="open"` while mounted (a leaving dialog, popover or sheet also still has `role="dialog"`); `Tooltip` uses `data-hq-overlay="tooltip"`, which does not hide the native view
 - **Evidence:** Settings hiding and restoring one preview session (packaged app, candidate e9d98e6): `verified` (historical); other overlays over a live preview: `unverified`
 - **Missing / limits:** New overlays must use one of the four markers or the native preview will paint over them; browser fixtures cannot verify the native view.

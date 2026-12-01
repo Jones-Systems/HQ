@@ -59,6 +59,8 @@
   --hq-artwork-checker-a: #D6D6D6;
   --hq-artwork-checker-b: #BDBDBD;
   --hq-artwork-checker-size: 8px;
+  --hq-duration-reduced-fade: 90ms;
+  --hq-delay-tooltip: 400ms;
 
   /* Typography */
   --hq-font-family-sans: "IBM Plex Sans", -apple-system, BlinkMacSystemFont, "Segoe UI Variable Text", "Segoe UI", Roboto, "Helvetica Neue", Arial, "Liberation Sans", "Noto Sans", system-ui, sans-serif;
@@ -66,6 +68,19 @@
   --hq-font-weight-regular: 400;
   --hq-font-weight-medium: 500;
   --hq-font-weight-semibold: 600;
+  --hq-font-size-2xs: 10.5px;
+  --hq-font-size-xs: 11px;
+  --hq-font-size-sm: 12px;
+  --hq-font-size-md: 13px;
+  --hq-font-size-lg: 14px;
+  --hq-font-size-xl: 17px;
+  --hq-font-size-2xl: 24px;
+  --hq-font-leading-2xs: 12px;
+  --hq-font-leading-xs: 14px;
+  --hq-font-leading-sm: 16px;
+  --hq-font-leading-md: 20px;
+  --hq-font-leading-lg: 24px;
+  --hq-font-leading-xl: 30px;
   --hq-type-display: 600 24px/30px var(--hq-font-family-sans);
   --hq-type-display-tracking: -0.015em;
   --hq-type-title: 600 17px/24px var(--hq-font-family-sans);
@@ -86,6 +101,8 @@
   --hq-type-meta-tracking: 0;
 
   /* Space, radius, size */
+  --hq-space-none: 0px;
+  --hq-space-hair: 1px;
   --hq-space-3xs: 2px;
   --hq-space-2xs: 4px;
   --hq-space-xs: 6px;
@@ -103,6 +120,11 @@
   --hq-radius-sheet: 12px;
   --hq-radius-pill: 999px;
   --hq-radius-control: 8px;
+  --hq-radius-none: 0px;
+  --hq-radius-field: 8px;
+  --hq-radius-tooltip: 5px;
+  --hq-radius-popover: 7px;
+  --hq-radius-card: 10px;
   --hq-size-titlebar-height: 40px;
   --hq-size-titlebar-inset-mac: 78px;
   --hq-size-titlebar-inset-other: 12px;
@@ -137,11 +159,14 @@
   --hq-ease-exit: cubic-bezier(0.4, 0, 1, 1);
   --hq-ease-enter: cubic-bezier(0.05, 0.7, 0.1, 1);
   --hq-ease-spring: linear(0, 0.059 4%, 0.193 8%, 0.357 12%, 0.519 16%, 0.664 20%, 0.808 25%, 0.910 30%, 0.975 35%, 1.011 40%, 1.030 47%, 1.028 55%, 1.016 65%, 1.003 80%, 1);
+  --hq-ease-spring-soft: linear(0, 0.116 5%, 0.346 12%, 0.564 20%, 0.739 28%, 0.857 36%, 0.931 45%, 0.971 55%, 0.990 67%, 0.998 80%, 1);
+  --hq-ease-spring-snappy: linear(0, 0.200 4%, 0.550 9%, 0.860 15%, 1.030 22%, 1.075 29%, 1.070 36%, 1.045 44%, 1.020 54%, 1.006 66%, 1);
   --hq-motion-distance-sm: 4px;
   --hq-motion-distance-md: 8px;
   --hq-motion-distance-lg: 16px;
   --hq-motion-scale-press: 0.97;
   --hq-motion-scale-enter: 0.96;
+  --hq-motion-scale-lift: 1.02;
   --hq-motion-stagger: 28ms;
   --hq-z-sticky: 10;
   --hq-z-drawer: 30;
@@ -186,6 +211,36 @@
   --hq-input-bg: var(--hq-surface-sunken);
   --hq-input-edge: var(--hq-border-control);
   --hq-input-edge-invalid: var(--hq-danger);
+  --hq-input-edge-hover: var(--hq-border-control-hover);
+  --hq-input-edge-focus: var(--hq-focus);
+  --hq-input-fg: var(--hq-text);
+  --hq-input-placeholder: var(--hq-text-subtle);
+  --hq-input-bg-disabled: var(--hq-control-disabled);
+  --hq-input-fg-disabled: var(--hq-text-disabled);
+  --hq-input-edge-disabled: var(--hq-border);
+  --hq-check-bg-on: var(--hq-accent);
+  --hq-check-fg-on: var(--hq-on-accent);
+  --hq-check-edge: var(--hq-border-control);
+  --hq-check-edge-hover: var(--hq-border-control-hover);
+  --hq-switch-track-off: var(--hq-border-control);
+  --hq-switch-track-on: var(--hq-accent);
+  --hq-switch-thumb: var(--hq-surface-raised);
+  --hq-switch-thumb-on: var(--hq-on-accent);
+  --hq-segmented-track: var(--hq-control);
+  --hq-segmented-fg: var(--hq-text-muted);
+  --hq-segmented-fg-hover: var(--hq-text);
+  --hq-segmented-thumb: var(--hq-surface-selected);
+  --hq-segmented-thumb-fg: var(--hq-text-selected);
+  --hq-chip-bg: var(--hq-control);
+  --hq-chip-bg-hover: var(--hq-control-hover);
+  --hq-chip-fg: var(--hq-text);
+  --hq-chip-edge: var(--hq-border-strong);
+  --hq-tooltip-bg: var(--hq-text);
+  --hq-tooltip-fg: var(--hq-surface-raised);
+  --hq-kbd-bg: var(--hq-surface-sunken);
+  --hq-kbd-fg: var(--hq-text-muted);
+  --hq-kbd-edge: var(--hq-border-strong);
+  --hq-popover-bg: var(--hq-surface-overlay);
   --hq-card-bg: var(--hq-surface-raised);
   --hq-card-edge: var(--hq-border-strong);
   --hq-card-edge-selected: var(--hq-accent-strong);
@@ -230,6 +285,36 @@
   --hq-input-bg: var(--hq-surface-sunken);
   --hq-input-edge: var(--hq-border-control);
   --hq-input-edge-invalid: var(--hq-danger);
+  --hq-input-edge-hover: var(--hq-border-control-hover);
+  --hq-input-edge-focus: var(--hq-focus);
+  --hq-input-fg: var(--hq-text);
+  --hq-input-placeholder: var(--hq-text-subtle);
+  --hq-input-bg-disabled: var(--hq-control-disabled);
+  --hq-input-fg-disabled: var(--hq-text-disabled);
+  --hq-input-edge-disabled: var(--hq-border);
+  --hq-check-bg-on: var(--hq-accent);
+  --hq-check-fg-on: var(--hq-on-accent);
+  --hq-check-edge: var(--hq-border-control);
+  --hq-check-edge-hover: var(--hq-border-control-hover);
+  --hq-switch-track-off: var(--hq-border-control);
+  --hq-switch-track-on: var(--hq-accent);
+  --hq-switch-thumb: var(--hq-surface-raised);
+  --hq-switch-thumb-on: var(--hq-on-accent);
+  --hq-segmented-track: var(--hq-control);
+  --hq-segmented-fg: var(--hq-text-muted);
+  --hq-segmented-fg-hover: var(--hq-text);
+  --hq-segmented-thumb: var(--hq-surface-selected);
+  --hq-segmented-thumb-fg: var(--hq-text-selected);
+  --hq-chip-bg: var(--hq-control);
+  --hq-chip-bg-hover: var(--hq-control-hover);
+  --hq-chip-fg: var(--hq-text);
+  --hq-chip-edge: var(--hq-border-strong);
+  --hq-tooltip-bg: var(--hq-text);
+  --hq-tooltip-fg: var(--hq-surface-raised);
+  --hq-kbd-bg: var(--hq-surface-sunken);
+  --hq-kbd-fg: var(--hq-text-muted);
+  --hq-kbd-edge: var(--hq-border-strong);
+  --hq-popover-bg: var(--hq-surface-overlay);
   --hq-card-bg: var(--hq-surface-raised);
   --hq-card-edge: var(--hq-border-strong);
   --hq-card-edge-selected: var(--hq-accent-strong);
@@ -268,6 +353,7 @@
     --hq-motion-distance-lg: 0px;
     --hq-motion-scale-press: 1;
     --hq-motion-scale-enter: 1;
+    --hq-motion-scale-lift: 1;
     --hq-motion-stagger: 0ms;
   }
 }
@@ -282,6 +368,7 @@
   --hq-motion-distance-lg: 0px;
   --hq-motion-scale-press: 1;
   --hq-motion-scale-enter: 1;
+  --hq-motion-scale-lift: 1;
   --hq-motion-stagger: 0ms;
 }
 
