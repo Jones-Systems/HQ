@@ -1,0 +1,12 @@
+[
+  {
+    "author": "Opus 5.5 xhigh",
+    "variant": "opus",
+    "text": "Recommended base. Closest to PR #263's flat frame, with the clearest status language (seven shapes, each with a word, and pips only on attention), the best palette (scope counts, best match, snippets, honest no-results that admits indexing gaps) and a full keyboard map. Fix before build: the prototype uses inline styles that break CSP, it promises an offline write queue Work lacks, Getting started still covers content behind a spinner-like ring, a step is ticked while indexing, the Sources capsule is cryptic, and it draws a working updater HQ doesn't have."
+  },
+  {
+    "author": "Opus 5.5 xhigh",
+    "variant": "fable",
+    "text": "Strongest single ideas, CSP-clean, but no rationale. Keep: Design's tab row as title + views + tools with no navigation, palette nested pages (live dark-palette preview, ? shortcuts), search-unavailable and loading states, the Appearance preview and contrast warnings, and float borders in forced colours. Defer to round 2: the desk-and-sheets frame, ±24px directional deck, omnibar and rail peek. Defects: View Transitions block input up to 360ms, three back controls plus a → arrow, pips always on, a meter reading 0 of 5 beside filled segments, and a step ticked while indexing."
+  }
+]
