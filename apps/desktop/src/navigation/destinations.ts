@@ -71,6 +71,9 @@ export function describeLocation(domain: DomainId, destination: string): string 
   return section ? `${name} · ${section}` : name;
 }
 
+/** The owning module's name for the section `destination` opens, or null when it has none (home, or text it cannot parse). */
+export function describeSection(domain: DomainId, destination: string): string | null { return sectionName(domain, destination); }
+
 function sectionName(domain: DomainId, destination: string): string | null {
   switch (domain) {
     case 'design': return DESIGN_NAV_LABELS[parseDesignDestination(destination).nav];

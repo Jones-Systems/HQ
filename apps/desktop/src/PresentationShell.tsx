@@ -7,6 +7,7 @@ import { deactivateDesktopPreview, overlayDesktopPreview, selectDesktopProject, 
 import { ServiceSettings } from './ServiceSettings';
 import { usePalette } from './appearance/usePalette';
 import { DataSourcesProvider, WIKI_VISIT_EVENT } from './settings/DataSources';
+import { registerStatusInView } from './services/observed-status';
 import type { DataSource } from './services/data-source-status';
 import { parseProjectContext, type Appearance, type DesktopPort, type DomainId, type ModulePort } from '@hq/contracts';
 import { DOMAIN_LABELS, type ModulePresentation } from './domain-metadata';
@@ -15,8 +16,9 @@ import { APPEARANCE_LABELS } from './shell/AppearanceControl';
 import { Rail } from './shell/Rail';
 import { TopBar } from './shell/TopBar';
 import { useMediaQuery } from './shell/media';
+import { useToastScope } from './shell/toast-scope';
 import { RECENT_PROJECTS_KEY, readRecentProjects, rememberProject, type RecentProject } from './shell/recent-projects';
-import { CommandPalette, ReturnPill, useShellShortcuts, useDocumentTitle, OPEN_PALETTE_EVENT, PALETTE_CHORD, chordText, currentPlatformIsMac } from './navigation';
+import { CommandPalette, useShellShortcuts, useDocumentTitle, OPEN_PALETTE_EVENT, PALETTE_CHORD, chordText, currentPlatformIsMac } from './navigation';
 import { GettingStarted } from './onboarding';
 import './shell/shell.css';
 
@@ -87,6 +89,10 @@ function WorkspaceApp({ modules, presentation, referenceProviders }: Presentatio
   const palette = usePalette(storage, theme === 'dark');
   const stateRef = useRef(state);
   stateRef.current = state;
+  const settingsOpenRef = useRef(settingsOpen);
+  settingsOpenRef.current = settingsOpen;
+  // A domain's own status line is on screen whenever that domain is, unless Settings covers it.
+  useEffect(() => registerStatusInView(domain => !settingsOpenRef.current && stateRef.current.domain === domain), []);
   const Module = modules[state.domain];
   const [returnFrame, setReturnFrame] = useState<{ context: ReturnContext; state: ShellState } | null>(null);
   const [referenceNotice, setReferenceNotice] = useState<ReferenceNotice | null>(null);
@@ -117,6 +123,7 @@ function WorkspaceApp({ modules, presentation, referenceProviders }: Presentatio
   };
   useShellShortcuts({ switchDomain: domain => go(domain), openSettings: () => openSettings(null) });
   useDocumentTitle({ domain: state.domain, settingsOpen });
+  useToastScope(state.domain, settingsOpen);
   const changeAppearance = (next: Appearance, cycled: boolean) => {
     // The compact button steps through all three choices; say so when a step leaves the screen as it was.
     if (cycled && resolveAppearance(next, systemDark) === theme) {
@@ -151,7 +158,7 @@ function WorkspaceApp({ modules, presentation, referenceProviders }: Presentatio
     <a className="shell-skip" href="#hq-content" onClick={skipToContent}>Skip to content</a>
     <TopBar project={context} recentProjects={recentProjects} fallbackProject={CONTEXT} domain={state.domain}
       destination={state.destinations[state.domain]} settingsOpen={settingsOpen}
-      returnLabel={null} onBack={goBack}
+      returnLabel={returnFrame?.context.label ?? null} onBack={goBack}
       appearance={appearance} onAppearance={changeAppearance} storageAvailable={storageAvailable && palette.saved}
       onSelectProject={(project: RecentProject) => selectDesktopProject({ id: project.id, label: project.name })}
       search={<button type="button" className="shell-search" aria-label="Search HQ and commands"
@@ -162,7 +169,6 @@ function WorkspaceApp({ modules, presentation, referenceProviders }: Presentatio
     {!narrow && <Splitter label="Primary navigation width" value={rail.width} min={RAIL_MIN} max={RAIL_MAX}
       onResize={width => setRail(previous => resizeRail(previous, width))} onToggle={() => setRail(toggleRail)} />}
     <div ref={workspaceRef} id="hq-content" tabIndex={-1} className={fill ? 'workspace is-fill' : 'workspace'} data-hq-overlay={settingsOpen ? 'open' : undefined}>
-      <ReturnPill label={returnFrame?.context.label ?? null} onBack={goBack} hidden={settingsOpen} />
       {referenceNotice && !settingsOpen && <InlineNotice className="shell-reference-notice" variant="bar" tone="info"
         title={referenceNotice.title} label="Read-only reference" dismissLabel="Dismiss reference"
         onDismiss={() => setReferenceNotice(null)}>{referenceNotice.message}</InlineNotice>}

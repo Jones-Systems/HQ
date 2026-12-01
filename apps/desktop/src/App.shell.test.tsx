@@ -38,7 +38,7 @@ it('keeps the rail compact in narrow windows without touching the saved width', 
 
 it('names the location and what the project means in each domain', () => {
   media();
-  window.localStorage.setItem(navigationKey('hq-local'), JSON.stringify({ ...DEFAULT_STATE, domain: 'work', destinations: { ...DEFAULT_STATE.destinations, work: 'status-board' } }));
+  window.localStorage.setItem(navigationKey('hq-local'), JSON.stringify({ ...DEFAULT_STATE, domain: 'work', destinations: { ...DEFAULT_STATE.destinations, work: 'board' } }));
   render(<App />);
   const banner = within(screen.getByRole('banner', { name: 'HQ workspace' }));
   expect(banner.getByText('Status board').getAttribute('aria-current')).toBe('location');

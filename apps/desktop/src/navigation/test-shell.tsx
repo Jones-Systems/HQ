@@ -85,10 +85,12 @@ export function TestShell({ providers = [], initial, mac = false, hostCommands, 
   useDocumentTitle({ domain: state.domain, settingsOpen });
 
   return <div>
+    <header aria-label="Workspace">
+      <ReturnPill label={returnFrame ? returnFrame.context.label : null} onBack={goBack} hidden={settingsOpen} mac={mac} />
+    </header>
     <nav aria-label="Domains">{DOMAIN_IDS.map(domain => <button key={domain} aria-current={!settingsOpen && state.domain === domain ? 'page' : undefined} onClick={() => switchDomain(domain)}>{DOMAIN_LABELS[domain]}</button>)}</nav>
     <button onClick={() => openSettings(null)}>Settings</button>
     <main>
-      <ReturnPill label={returnFrame ? returnFrame.context.label : null} onBack={goBack} hidden={settingsOpen} mac={mac} />
       {notice && <p role="status">{notice}</p>}
       <p data-testid="location">{state.domain}:{state.destinations[state.domain]}</p>
       <p data-testid="appearance">{appearance}</p>

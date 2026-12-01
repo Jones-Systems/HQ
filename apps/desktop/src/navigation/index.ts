@@ -8,4 +8,4 @@ export { useShellShortcuts, resolveShellShortcut, type ShellShortcut, type Shell
 export { useDocumentTitle, documentTitle, type DocumentTitleState } from './useDocumentTitle';
 export { OPEN_PALETTE_EVENT, SHOW_WELCOME_EVENT, type SettingsTarget } from './commands';
 export { chordKeys, chordText, currentPlatformIsMac, PALETTE_CHORD, SETTINGS_CHORD, type Chord } from './platform';
-export { describeLocation } from './destinations';
+export { describeLocation, describeSection } from './destinations';

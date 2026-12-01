@@ -109,9 +109,14 @@ it('offers every appearance as a radio with arrow keys, and a stepping button fo
   expect(change).toHaveBeenLastCalledWith('dark', true);
 });
 
-it('names a destination for the location crumb and hides home', () => {
-  expect(destinationLabel('home')).toBeNull();
-  expect(destinationLabel('status-board')).toBe('Status board');
-  expect(destinationLabel('cards/42?view=detail')).toBe('Cards');
-  expect(destinationLabel('')).toBeNull();
+it('names the location crumb with the module’s own section name and never shows route text', () => {
+  expect(destinationLabel('work', 'home')).toBeNull();
+  expect(destinationLabel('work', '')).toBeNull();
+  expect(destinationLabel('work', 'board')).toBe('Status board');
+  expect(destinationLabel('work', 'board/by-date')).toBe('By date');
+  expect(destinationLabel('work', 'item/cc02')).toBe('Card');
+  expect(destinationLabel('work', 'board?view=detail')).toBe('Status board');
+  expect(destinationLabel('social', 'channels')).toBe('Channels & accounts');
+  // A destination the module does not recognise has no crumb, rather than its slug dressed up as a title.
+  for (const domain of ['work', 'social', 'wiki'] as const) expect(destinationLabel(domain, 'some-unknown-slug/42')).toBeNull();
 });

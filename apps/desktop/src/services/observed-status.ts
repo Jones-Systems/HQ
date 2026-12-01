@@ -130,10 +130,18 @@ export interface ObservedStatusStore {
   /** The time this store stamps observations with; surfaces describe at the same time so ages are measured on one clock. */
   now(): number;
 }
-export interface ObservedStatusOptions { readonly now?: () => number; readonly toast?: Pick<ToastApi, 'warning' | 'success'> }
+export interface ObservedStatusOptions {
+  readonly now?: () => number;
+  readonly toast?: Pick<ToastApi, 'warning' | 'success'>;
+  /**
+   * True while the user is looking at the domain's own status line. A change is then already in front of them, so a
+   * toast would be a second surface saying the same thing; it is for a change they are not looking at.
+   */
+  readonly visible?: (domain: ServiceDomain) => boolean;
+}
 
 // `now` reads the clock when asked, never a copy taken at load, so a test that moves the clock moves the store with it.
-export function createObservedStatusStore({ now = () => Date.now(), toast = appToast }: ObservedStatusOptions = {}): ObservedStatusStore {
+export function createObservedStatusStore({ now = () => Date.now(), toast = appToast, visible = () => false }: ObservedStatusOptions = {}): ObservedStatusStore {
   let snapshot: ObservedSnapshot = EMPTY;
   const listeners = new Set<() => void>();
   const emit = () => { for (const listener of [...listeners]) listener(); };
@@ -154,7 +162,7 @@ export function createObservedStatusStore({ now = () => Date.now(), toast = appT
     snapshot = { ...snapshot, [domain]: { state: outcome, at, ...(status ? { status } : {}) } };
     emit();
     // First observation after load is silent; only a real change between reachable and unreachable is news.
-    if (!flipped) return;
+    if (!flipped || visible(domain)) return;
     const name = DOMAIN_NAMES[domain];
     if (outcome === 'unreachable') toast.warning(`${name} service unreachable`, { id: toastId(domain), description: 'The last request could not reach it. What is on screen is kept.' });
     else toast.success(`${name} service reconnected`, { id: toastId(domain) });
@@ -177,8 +185,15 @@ export function createObservedStatusStore({ now = () => Date.now(), toast = appT
   };
 }
 
+let statusInView: (domain: ServiceDomain) => boolean = () => false;
+/** The shell says which domain's status line is on screen, so a change there is not announced a second time as a toast. */
+export function registerStatusInView(inView: (domain: ServiceDomain) => boolean): () => void {
+  statusInView = inView;
+  return () => { if (statusInView === inView) statusInView = () => false; };
+}
+
 /** The renderer's store. Live transports, explicit checks and Wiki status reads write to it; surfaces read `describe`. */
-export const observedStatus = createObservedStatusStore();
+export const observedStatus = createObservedStatusStore({ visible: domain => statusInView(domain) });
 
 export function useObservedStatus(domain: ServiceDomain, store: ObservedStatusStore = observedStatus): Observation | null {
   return useSyncExternalStore(store.subscribe, () => store.getSnapshot()[domain], () => null);

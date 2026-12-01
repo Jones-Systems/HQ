@@ -30,8 +30,8 @@ Settings pages are in [surfaces-settings.md](surfaces-settings.md); dialogs and 
 
 - **Entry points:** Always visible above the rail and workspace
 - **Source:** [`TopBar.tsx`](../../apps/desktop/src/shell/TopBar.tsx), [`icons.tsx`](../../apps/desktop/src/shell/icons.tsx), [`PresentationShell.tsx`](../../apps/desktop/src/PresentationShell.tsx), [`shell.css`](../../apps/desktop/src/shell/shell.css)
-- **Selectors:** name `HQ workspace` (banner); class `shell-topbar`; class `shell-brand`; class `shell-mark`; class `shell-crumbs`; class `shell-crumb-section`; class `shell-crumb-leaf`; class `shell-search`; name `Search HQ and commands` (button); class `shell-storage`; text `Preferences not saved`; class `shell-back`
-- **States:** crumb: domain label, or "Settings" while Settings is open, plus a leaf label from the destination (home has none); storage unavailable: "Preferences not saved" warning indicator; the Back button in the bar renders only when `returnLabel` is set; the shell passes `null`, so reference return uses the Return pill instead
+- **Selectors:** name `HQ workspace` (banner); class `shell-topbar`; class `shell-brand`; class `shell-mark`; class `shell-crumbs`; class `shell-crumb-section`; class `shell-crumb-leaf`; class `shell-search`; name `Search HQ and commands` (button); class `shell-storage`; text `Preferences not saved`
+- **States:** crumb: domain label, or "Settings" while Settings is open, plus a leaf label the owning module gives the section (home, and a destination the module does not recognise, have none; never route text); storage unavailable: "Preferences not saved" warning indicator; Back: the Return pill sits in the bar after the project switcher while a reference trail exists and Settings is closed, and never floats over a module header
 - **Keyboard:** Search button opens the command palette (Ctrl/⌘K)
 - **Shared components:** StatusIndicator, Menu
 - **Evidence:** entry points, states and selectors derived from source (no check run): `unverified`
@@ -119,10 +119,10 @@ Settings pages are in [surfaces-settings.md](surfaces-settings.md); dialogs and 
 
 `shell.return-pill` · status **built** · evidence unverified
 
-- **Entry points:** Opening a reference (palette result, link chip, module reference navigation) shows "Back to <place>" at the workspace top
-- **Source:** [`ReturnPill.tsx`](../../apps/desktop/src/navigation/ReturnPill.tsx), [`references.ts`](../../apps/desktop/src/references.ts), [`reference-providers.ts`](../../apps/desktop/src/reference-providers.ts), [`PresentationShell.tsx`](../../apps/desktop/src/PresentationShell.tsx), [`navigation.css`](../../apps/desktop/src/navigation/navigation.css)
-- **Selectors:** class `hq-return-pill`; class `hq-return-anchor`; text `Back to `; text `Meta+[`; text `Alt+ArrowLeft`
-- **States:** shown only while a reference trail exists and Settings is closed; unavailable target: the read-only reference notice explains and keeps the envelope; leaving plays an exit motion; unmounting skips it
+- **Entry points:** Opening a reference (palette result, link chip, module reference navigation) shows "Back to <place>" in the top bar
+- **Source:** [`ReturnPill.tsx`](../../apps/desktop/src/navigation/ReturnPill.tsx), [`references.ts`](../../apps/desktop/src/references.ts), [`reference-providers.ts`](../../apps/desktop/src/reference-providers.ts), [`PresentationShell.tsx`](../../apps/desktop/src/PresentationShell.tsx), [`TopBar.tsx`](../../apps/desktop/src/shell/TopBar.tsx), [`navigation.css`](../../apps/desktop/src/navigation/navigation.css)
+- **Selectors:** class `hq-return-pill`; text `Back to `; text `Meta+[`; text `Alt+ArrowLeft`
+- **States:** shown only while a reference trail exists and Settings is closed; an in-flow control in the top bar after the project switcher, shrinking before the crumbs do; unavailable target: the read-only reference notice explains and keeps the envelope; leaving plays an exit motion; unmounting skips it
 - **Keyboard:** Alt+← (⌘[ on macOS) while shown; ignored inside text fields, open modal dialogs and when a module already handled the key
 - **Shared components:** usePresence
 - **Evidence:** entry points, states and selectors derived from source (no check run): `unverified`
@@ -133,9 +133,9 @@ Settings pages are in [surfaces-settings.md](surfaces-settings.md); dialogs and 
 `shell.toasts` · status **built** · evidence unverified
 
 - **Entry points:** Any module or the shell calling `toast.show` / `useToast`
-- **Source:** [`ToastViewport.tsx`](../../packages/hq-ui/src/feedback/ToastViewport.tsx), [`toast-store.ts`](../../packages/hq-ui/src/feedback/toast-store.ts), [`Toast.tsx`](../../packages/hq-ui/src/components/Toast.tsx), [`PresentationShell.tsx`](../../apps/desktop/src/PresentationShell.tsx)
+- **Source:** [`ToastViewport.tsx`](../../packages/hq-ui/src/feedback/ToastViewport.tsx), [`toast-store.ts`](../../packages/hq-ui/src/feedback/toast-store.ts), [`Toast.tsx`](../../packages/hq-ui/src/components/Toast.tsx), [`PresentationShell.tsx`](../../apps/desktop/src/PresentationShell.tsx), [`toast-scope.ts`](../../apps/desktop/src/shell/toast-scope.ts)
 - **Selectors:** name `Notifications`; attr `data-toast-id`; attr `data-tone`; text `Dismiss notification`; text `F8`
-- **States:** tones: neutral, success, info, warning, danger; success auto-dismisses (about 4 s), failures persist until dismissed; at most three visible; repeats show a count; exiting toasts hide from assistive technology and reject stale actions
+- **States:** tones: neutral, success, info, warning, danger; success auto-dismisses (about 4 s), failures persist until dismissed; at most three visible; repeats show a count; exiting toasts hide from assistive technology and reject stale actions; switching domain clears the previous domain's transient toasts (kept: unknown and loading results, toasts with an action such as Undo, Retry or Check, toasts raised in Settings and the shell's own); a service-status change is not toasted for the domain whose own status line is on screen
 - **Keyboard:** F8 moves focus into the newest active toast and back out
 - **Shared components:** ToastViewport, toast store, Presence
 - **Evidence:** entry points, states and selectors derived from source (no check run): `unverified`
@@ -145,10 +145,10 @@ Settings pages are in [surfaces-settings.md](surfaces-settings.md); dialogs and 
 
 `shell.getting-started` · status **built** · evidence unverified, verified
 
-- **Entry points:** First launch in any domain; window event `hq-show-welcome` / palette "Show getting started"; bottom-left corner of the workspace
+- **Entry points:** First launch in any domain; window event `hq-show-welcome` / palette "Show getting started"; bottom of the workspace column, docked in the layout below the module (never over it)
 - **Source:** [`GettingStarted.tsx`](../../apps/desktop/src/onboarding/GettingStarted.tsx), [`onboarding-state.ts`](../../apps/desktop/src/onboarding/onboarding-state.ts), [`onboarding.css`](../../apps/desktop/src/onboarding/onboarding.css), [`index.ts`](../../apps/desktop/src/onboarding/index.ts)
-- **Selectors:** text `Welcome to HQ`; text `Show getting started`; text `Collapse getting started`; class `gs-card`; class `gs-bar`; attr `data-done`; attr `data-source`; key `hq.onboarding.v1`; text `hq-show-welcome`
-- **States:** open card with five-step checklist and live data-source status per domain; folded pill; hidden with Undo; reopen from the palette; below 900 px of workspace width it rests as the pill (opening is session-only); all done: "You're all set"; unreachable source shown in words
+- **Selectors:** text `Welcome to HQ`; text `Show getting started`; text `Collapse getting started`; class `gs-anchor`; class `gs-card`; class `gs-pill`; class `gs-steps`; attr `data-done`; key `hq.onboarding.v1`; text `hq-show-welcome`
+- **States:** open: a header with step progress ("N of 5", five still segments, no ring or spinner) and a one-row checklist of the five steps, each with its data-source status; folded: one slim bar, "Getting started · N/5" with the same steps; hidden with Undo; reopen from the palette; a row of the workspace column, so the module above shrinks by its height and a hidden tray takes no room; below 900 px of workspace width it rests folded (opening is session-only); all done: "You're all set"; unreachable source shown in words
 - **Keyboard:** Escape folds the card; Ctrl/⌘K marks the palette step used
 - **Shared components:** Presence, toast
 - **Evidence:** unit and component tests; real-app captures (first launch, both themes, pill, Hide, restart, reopen, reduced motion, 760×560, unreachable service): `verified` (historical) — captures under docs/design/hq-cross-app-flow-assessment-20261103/b2; native macOS, screen reader, forced colors, real Wiki repository: `unverified`

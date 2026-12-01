@@ -46,17 +46,6 @@
 .shell [aria-expanded="true"] > .shell-chevron { rotate: 180deg; }
 .shell-scope-note { flex: 0 10 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: var(--hq-type-meta); color: var(--hq-text-subtle); }
 
-/* Back after following a reference: a pill that pops in where the user landed. */
-.shell-back {
-  display: inline-flex; align-items: center; gap: var(--hq-space-3xs); flex: 0 1 auto; min-width: 0; max-width: 280px;
-  height: var(--hq-size-control-sm); min-height: 0; padding: 0 var(--hq-space-sm) 0 var(--hq-space-2xs);
-  border: 0; border-radius: var(--hq-radius-pill); background: var(--hq-accent-soft); color: var(--hq-accent-text);
-  font: var(--hq-type-label); cursor: pointer;
-  transition: background var(--hq-duration-fast) var(--hq-ease-standard);
-}
-.shell-back:hover { background: color-mix(in srgb, var(--hq-accent-soft), var(--hq-accent) 14%); }
-.shell-back-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-
 .shell-crumbs { display: flex; align-items: center; gap: var(--hq-space-2xs); flex: 0 1 auto; min-width: 0; overflow: hidden; padding-left: var(--hq-space-xs); font: var(--hq-type-label); color: var(--hq-text-muted); white-space: nowrap; }
 .shell-crumbs > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .shell-crumbs [aria-current] { color: var(--hq-text); }
@@ -173,7 +162,6 @@
   .shell-appearance-cycle { display: inline-flex; }
   .shell-crumb-section:not([aria-current]), .shell .shell-crumb-separator { display: none; }
   .shell-project-menu > .hq-btn strong { max-width: 150px; }
-  .shell-back { max-width: 180px; }
 }
 @media (max-height: 460px) {
   .shell-rail-item { height: 40px; }

@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { createToastApi, createToastStore, type ToastApi } from '@hq/ui';
-import type { ServiceResponse, SocialServiceTransport, WorkServiceTransport } from '@hq/contracts/services';
+import type { ServiceDomain, ServiceResponse, SocialServiceTransport, WorkServiceTransport } from '@hq/contracts/services';
 import { OBSERVATION_STALE_MS, createObservedStatusStore, describe as describeSource, describeObservation, formatClock, observeSocial, observeWork, outcomeOf } from './observed-status';
 import { CHECKING, NOT_CHECKED, WIKI_NOT_CHECKED, serviceStatus } from './data-source-status';
 
@@ -100,6 +100,22 @@ describe('observed status store', () => {
     expect(listener).toHaveBeenCalledTimes(1);
     store.reset();
     expect(store.getSnapshot()).toEqual({ social: null, work: null, wiki: null }); expect(toast.success).not.toHaveBeenCalled();
+  });
+
+  it('raises no toast for a domain whose own status line is on screen: the change is already in front of the user', () => {
+    const toasts = createToastStore();
+    let inView: ServiceDomain | null = 'work';
+    const store = createObservedStatusStore({ now: () => at(9, 0), toast: createToastApi(toasts), visible: domain => domain === inView });
+    store.recordResponse('work', ok);
+    store.recordResponse('work', unavailable);
+    store.recordResponse('social', ok);
+    store.recordResponse('social', unavailable);
+    // The state still changed everywhere; only the second surface is withheld, and only for the domain in view.
+    expect(store.getSnapshot().work?.state).toBe('unreachable');
+    expect(toasts.getSnapshot().map(record => record.id)).toEqual(['hq-service-social']);
+    inView = null;
+    store.recordResponse('work', ok);
+    expect(toasts.getSnapshot().map(record => record.id)).toEqual(['hq-service-social', 'hq-service-work']);
   });
 
   it('shows at most one toast per domain as the service flaps, updated in place', () => {

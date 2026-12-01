@@ -69,24 +69,24 @@
 :root[data-hq-motion="reduce"] .hq-palette-searching::before { animation: none; }
 
 /* ---------- Back pill ---------- */
-/* A zero-height anchor: the pill overlays the top of the workspace and never pushes the page down. */
-.hq-return-anchor { position: relative; flex: none; height: 0; z-index: var(--hq-z-sticky); }
-.hq-return-anchor[hidden] { display: none; }
-.hq-return-row { position: absolute; inset-inline: 0; top: var(--hq-space-sm); display: flex; justify-content: center; pointer-events: none; padding-inline: var(--hq-space-lg); }
+/* An in-flow control in the title bar. It shares the row with the project and the crumbs and shrinks before they do,
+   so it never sits over a module's header. */
 .hq-return-pill {
-  pointer-events: auto; display: inline-flex; align-items: center; gap: var(--hq-space-xs); max-width: min(420px, 100%); box-sizing: border-box; height: 28px; padding: 0 6px 0 10px;
-  border: 1px solid var(--hq-border-strong); border-radius: var(--hq-radius-pill);
-  background: var(--hq-surface-overlay); color: var(--hq-text); box-shadow: var(--hq-shadow-overlay);
+  display: inline-flex; align-items: center; gap: var(--hq-space-xs); flex: 0 1 auto; min-width: 0; max-width: 280px; box-sizing: border-box;
+  height: var(--hq-size-control-sm); min-height: 0; padding: 0 var(--hq-space-xs) 0 var(--hq-space-sm);
+  border: 0; border-radius: var(--hq-radius-pill); background: var(--hq-accent-soft); color: var(--hq-accent-text);
   font: var(--hq-type-label); cursor: pointer;
   transition: background-color var(--hq-duration-fast) var(--hq-ease-standard), transform var(--hq-duration-fast) var(--hq-ease-standard);
 }
-.hq-return-pill:hover { background: var(--hq-control-hover); }
+.hq-return-pill[hidden] { display: none; }
+.hq-return-pill:hover { background: color-mix(in srgb, var(--hq-accent-soft), var(--hq-accent) 14%); }
 .hq-return-pill:active { transform: scale(var(--hq-motion-scale-press)); transition-duration: var(--hq-duration-instant); }
 .hq-return-pill:focus-visible { outline: var(--hq-size-focus-width) solid var(--hq-focus); outline-offset: var(--hq-size-focus-offset); }
 .hq-return-arrow { flex: none; width: 14px; height: 14px; }
 .hq-return-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .hq-return-keys { display: inline-flex; flex: none; gap: 2px; margin-inline-start: 2px; }
-@media (max-width: 640px) { .hq-return-keys { display: none; } }
+@media (max-width: 959px) { .hq-return-keys { display: none; } .hq-return-pill { max-width: 180px; } }
+@media (forced-colors: active) { .hq-return-pill { background: ButtonFace; color: ButtonText; border: 1px solid ButtonText; } }
 
 /* Palette hands focus to the workspace after a command. It is a focus target, not a control: no ring over the whole page. */
 main[tabindex="-1"]:focus, [role="main"][tabindex="-1"]:focus { outline: none; }
