@@ -15,6 +15,11 @@
   background: var(--hq-surface-overlay); color: var(--hq-text); box-shadow: var(--hq-shadow-overlay);
   font: var(--hq-type-body);
 }
+/* Opening scales the card in (hq-enter-scale on the card). Closing now mirrors it: the scrim fades with the layer
+   (Presence "fade") while the card drops back and shrinks a little, transform only. Distances, scales and durations are
+   tokens, so the exit collapses to nothing under reduced motion. */
+@keyframes hq-palette-out { to { transform: translateY(calc(-1 * var(--hq-motion-distance-sm))) scale(var(--hq-motion-scale-enter)); } }
+.hq-palette-layer[data-hq-presence="exit"] > .hq-palette { animation: hq-palette-out var(--hq-duration-base) var(--hq-ease-exit) both; }
 .hq-palette-input {
   box-sizing: border-box; flex: none; width: 100%; padding: 14px 16px 13px;
   border: 0; border-bottom: 1px solid var(--hq-border); border-radius: 0; outline: 0;

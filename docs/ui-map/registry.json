@@ -102,7 +102,9 @@
     "Settings open: `<main hidden>` and the module stays mounted behind the Settings page",
     "reference navigation notice (info bar, dismissible) above the module",
     "storage unavailable: session-only preferences, \"Preferences not saved\" indicator in the top bar",
-    "Design and Wiki use the `fill` presentation (module owns scrolling); Social and Work are padded by their own frames"
+    "Design and Wiki use the `fill` presentation (module owns scrolling); Social and Work are padded by their own frames",
+    "moving to another main section of the current domain plays the page transition, like a domain switch; opening a card or paging within a section does not",
+    "toasts stay with the domain that raised them (see Toast viewport); a service-status change is not toasted for the domain whose own status line is on screen"
    ],
    "keyboard": [
     "skip link (\"Skip to content\") moves focus to `#hq-content`"
@@ -292,7 +294,8 @@
     "apps/desktop/src/Connections.tsx",
     "apps/desktop/src/connections/connections.css",
     "apps/desktop/src/services/data-source-status.ts",
-    "apps/desktop/src/settings/DataSources.tsx"
+    "apps/desktop/src/settings/DataSources.tsx",
+    "apps/desktop/src/services/observed-status.ts"
    ],
    "selectors": [
     {
@@ -327,7 +330,8 @@
    "states": [
     "one chip summarising Social, Work and Local Wiki status in words (never colour alone)",
     "opening the popover runs no check; only an explicit recheck does",
-    "rows: ready / stale / unreachable / set up · not checked (from `data-source-status.ts`)"
+    "rows: ready / unreachable / set up · not checked, and \"Last reachable · HH:MM\" once an answer is older than five minutes or a later request got no clear answer (never an old \"Reachable\" or \"Synced\" as if current); the same wording, from one derivation, shows in the domain status line, Settings and Getting started",
+    "a checking source shows \"Checking…\"; an aged answer offers Check"
    ],
    "keyboard": [
     "Escape closes the popover and returns focus to the chip",
@@ -590,7 +594,9 @@
     "apps/desktop/src/navigation/search.ts",
     "apps/desktop/src/navigation/match.ts",
     "apps/desktop/src/navigation/shortcuts.ts",
-    "apps/desktop/src/navigation/navigation.css"
+    "apps/desktop/src/navigation/navigation.css",
+    "apps/desktop/src/navigation/host-commands.ts",
+    "apps/desktop/src/navigation/recents.ts"
    ],
    "selectors": [
     {
@@ -635,13 +641,20 @@
     {
      "kind": "text",
      "value": "hq-show-welcome"
+    },
+    {
+     "kind": "storage",
+     "value": "hq.palette.recents.v1"
     }
    ],
    "states": [
     "browse list: Go to (domains), the current domain’s sections, Settings, Appearance, Help; typing reveals every domain’s sections and cross-HQ reference search",
     "searching (\"Searching…\"), no results (\"No results for …\"), search failed (warning bar \"Search is unavailable\"; commands still work)",
     "a result count is announced in a polite status region",
-    "Back to <place> appears when a reference trail is open"
+    "Back to <place> appears when a reference trail is open",
+    "empty query: a \"Recent\" group first (the last four commands run, by id only, kept in `hq.palette.recents.v1`), then the other groups",
+    "commands a module hands to the shell are listed under their own heading with their shortcut; one that cannot run is listed `aria-disabled` with its reason, and Enter or click states the reason instead of closing",
+    "closing mirrors opening: the scrim fades while the card drops back and shrinks a little, transform only"
    ],
    "keyboard": [
     "Up/Down, PageUp/PageDown, Home/End move; Enter runs; Escape closes; Tab is trapped on the input; Ctrl/⌘K closes"

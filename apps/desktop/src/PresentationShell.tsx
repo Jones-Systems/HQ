@@ -18,7 +18,7 @@ import { TopBar } from './shell/TopBar';
 import { useMediaQuery } from './shell/media';
 import { useToastScope } from './shell/toast-scope';
 import { RECENT_PROJECTS_KEY, readRecentProjects, rememberProject, type RecentProject } from './shell/recent-projects';
-import { CommandPalette, useShellShortcuts, useDocumentTitle, OPEN_PALETTE_EVENT, PALETTE_CHORD, chordText, currentPlatformIsMac } from './navigation';
+import { CommandPalette, isSectionSwitch, useShellShortcuts, useDocumentTitle, OPEN_PALETTE_EVENT, PALETTE_CHORD, chordText, currentPlatformIsMac } from './navigation';
 import { GettingStarted } from './onboarding';
 import './shell/shell.css';
 
@@ -176,7 +176,12 @@ function WorkspaceApp({ modules, presentation, referenceProviders }: Presentatio
         <ErrorBoundary resetKeys={[projectMountId, state.domain, state.destinations[state.domain]]} title={`${DOMAIN_LABELS[state.domain]} stopped working`}>
         <Module context={(WORKSPACE_DOMAINS as readonly string[]).includes(state.domain) ? WORKSPACE_CONTEXT : context} destination={state.destinations[state.domain]} appearance={theme} desktop={window.hqDesktop ?? BROWSER_PORT}
           references={references} {...(returnFrame ? { returnContext: returnFrame.context } : {})}
-          navigate={destination => { references.cancelOpen(); setState(previous => navigate(previous, state.domain, destination)); }} />
+          navigate={destination => {
+            references.cancelOpen();
+            const apply = () => setState(previous => navigate(previous, state.domain, destination));
+            // A move to another main section of this domain plays the page transition, like a domain switch does.
+            if (isSectionSwitch(state.domain, state.destinations[state.domain], destination)) navigateWithTransition(apply); else apply();
+          }} />
         </ErrorBoundary>
       </main>
       <GettingStarted storage={storage} domain={state.domain} settingsOpen={settingsOpen} onNavigate={go} />

@@ -24,3 +24,17 @@ describe('the Back control’s stylesheet', () => {
     expect(pill).toMatch(/height:\s*var\(--hq-size-control-sm\)/u);
   });
 });
+
+describe('the command palette’s motion', () => {
+  it('mirrors the opening scale when it closes, with transform only and tokens for every distance and duration', () => {
+    const exit = block('.hq-palette-layer[data-hq-presence="exit"] > .hq-palette');
+    expect(exit).toMatch(/animation:\s*hq-palette-out var\(--hq-duration-base\) var\(--hq-ease-exit\)/u);
+    const start = css.indexOf('@keyframes hq-palette-out');
+    const keyframes = css.slice(start, css.indexOf('\n', start));
+    expect(keyframes).toMatch(/transform:/u);
+    expect(keyframes).not.toMatch(/\b(top|left|width|height|margin|padding)\s*:/u);
+    expect(keyframes).toMatch(/var\(--hq-motion-distance-sm\)/u);
+    expect(keyframes).toMatch(/var\(--hq-motion-scale-enter\)/u);
+    expect(keyframes).not.toMatch(/\d+(ms|s)\b/u);
+  });
+});
