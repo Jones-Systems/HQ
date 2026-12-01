@@ -34,7 +34,7 @@ Paused at about 16:30 UTC after the owner's stop watcher fired. Nothing is merge
 | B2 shell, remaining Phase 2 items and the r2 NOW delta | Stopped mid-item (N1 palette copy tests) | Mini worktree; uncommitted edits there are unverified |
 | C Design, the r1 build spec NOW items | Stopped mid-item (broken-link pill tests) | Mini worktree; uncommitted edits there are unverified |
 | D scheduling, the r1 build spec and r2 delta | Not applied: both messages reached the builder after its 13:30 cutoff | `critique/r1-d4-build-spec.md`, `critique/r2-d4-build-delta.md` |
-| Round 3 for D2 and D4 | Stopped at start | briefs in `critique/r2-d2-round3-brief.md` and `critique/r2-d4-round3-brief.md` |
+| Round 3 for D2 and D4 | Stopped part-way; unfinished sources committed as work in progress (no renders, not reviewed) | `variations/d2-shell/opus-r3/`, `variations/d4-scheduling/opus-r3/`; briefs in `critique/r2-d2-round3-brief.md` and `critique/r2-d4-round3-brief.md` |
 | After screenshots for B2, C and D | Not taken | — |
 
 The two VPS builder worktrees (B1, D) are clean, and their branches match their PR heads. The two Mac mini builder worktrees (B2, C) could not be inspected from here, so any uncommitted edits in them remain local to the Mini and are not on GitHub.
