@@ -130,6 +130,28 @@ reserved row. Execute them before the terminal unavailable-service scenario.
 No new production repair or retained save-failure, wording, cleanup or final
 PATCH-ledger finding is selected by this coverage work.
 
+### Recorded harness corrections (2026-12-01)
+
+Selected Linux/Xvfb runs at `64327500` retained these first failures. Each is a
+harness defect; product source is unchanged and no assertion was removed.
+
+- **N02**: `ui.fill('Card title')` compared the whole label `textContent`.
+  The title is now a `<textarea>` inside that label, and its value is label
+  text in the DOM, so the label never matched. `fill` now matches the label's
+  own text, excluding descendant controls, and also resolves a textarea.
+- **N01**: `possiblySavedIds` is recomputed from every confirmed read
+  (`flagPossiblySaved` in [the Work store](../../modules/work/core/store.ts)),
+  so the restart read can legitimately add the applied item. N01 still
+  compares every other persisted field exactly. It now also requires that both
+  records name only the applied item in that derived hint.
+- **N03**: no separate defect was found. Its two failures followed an N01
+  failure, which aborted HQ-02 before the explicit Check. The Unconfirmed entry
+  stayed in the shared profile, and N03's `unconfirmed.length === 0` wait
+  could not settle. N03 depends on HQ-02 completing first.
+
+The Wiki, Sources and unavailable-service drift is outside these rows and is
+not corrected here.
+
 ## Index rebuild and final reconciliation
 
 Section ID: work.hq-recovery-native-observations#reconcile

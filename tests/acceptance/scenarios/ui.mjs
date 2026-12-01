@@ -8,7 +8,8 @@ export function uiDriver(context) {
     assert.equal(await evaluate(`(() => { ${candidates} if (buttons.length !== 1) return false; buttons[0].scrollIntoView({block:'center'}); buttons[0].click(); return true; })()`), true);
   }
   async function fill(label, value) {
-    const found = await evaluate(`(() => { const labels = [...document.querySelectorAll('label')].filter(l => l.textContent.trim() === ${JSON.stringify(label)}); if (labels.length !== 1) return false; const input = labels[0].control ?? labels[0].querySelector('input'); if (!input || input.disabled) return false; input.scrollIntoView({block:'center'}); input.focus(); input.select(); return true; })()`);
+    // Match a label by its own text: a descendant textarea's value is DOM text, not label text.
+    const found = await evaluate(`(() => { const ownText = l => { const copy = l.cloneNode(true); copy.querySelectorAll('input, textarea, select').forEach(c => c.remove()); return copy.textContent.trim(); }; const labels = [...document.querySelectorAll('label')].filter(l => ownText(l) === ${JSON.stringify(label)}); if (labels.length !== 1) return false; const input = labels[0].control ?? labels[0].querySelector('input, textarea'); if (!input || input.disabled) return false; input.scrollIntoView({block:'center'}); input.focus(); input.select(); return true; })()`);
     assert.equal(found, true, `input ${label}`);
     await context.cdp().send('Input.insertText', { text: value });
     assert.equal(await evaluate('document.activeElement.value'), value);
