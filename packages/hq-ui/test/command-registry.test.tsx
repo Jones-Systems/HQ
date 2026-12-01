@@ -83,6 +83,20 @@ describe('command registry', () => {
     expect(titles()).toEqual(['New', 'Y']);
   });
 
+  it('gives a duplicate id to the scope first registered later, not to the one updated most recently', () => {
+    const tree = (first: string) => (
+      <CommandRegistryProvider>
+        <Palette />
+        <Registers scope="a" commands={[{ id: 'x', title: first, run() {} }]} />
+        <Registers scope="b" commands={[{ id: 'x', title: 'B', run() {} }]} />
+      </CommandRegistryProvider>
+    );
+    const { rerender } = render(tree('A1'));
+    expect(titles()).toEqual(['B']);
+    rerender(tree('A2'));
+    expect(titles()).toEqual(['B']);
+  });
+
   it('moves the commands when the scope changes, without leaving the old scope behind', () => {
     const tree = (scope: string) => <CommandRegistryProvider><Palette /><Registers scope={scope} commands={[cmd('a')]} /></CommandRegistryProvider>;
     const { rerender } = render(tree('one'));

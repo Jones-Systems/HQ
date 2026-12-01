@@ -6,7 +6,7 @@ import { createContext, useContext, useEffect, useLayoutEffect, useMemo, useRef,
  * called only when the user chooses the command.
  */
 export interface HostCommand {
-  /** Stable, unique id across every scope, for example `design.canvas.fit`. A later registration of the same id replaces an earlier one. */
+  /** Stable, unique id across every scope, for example `design.canvas.fit`. When two scopes register the same id, the command from the scope that was first registered later wins (scopes keep the order of their first registration, and updating a scope does not move it), and it takes the place the id first held. */
   id: string;
   /** What the palette shows and matches. */
   title: string;
@@ -35,7 +35,7 @@ interface CommandStore {
 
 const EMPTY: HostCommand[] = [];
 
-/** Flattens scopes in registration order; the last registration of an id wins but keeps the first one's place. */
+/** Flattens scopes in the order they were first registered; for a duplicate id the later scope's command wins and takes the first one's place. */
 function flatten(registrations: ReadonlyMap<string, Registration>): HostCommand[] {
   const byId = new Map<string, HostCommand>();
   for (const { commands } of registrations.values()) for (const command of commands) byId.set(command.id, command);

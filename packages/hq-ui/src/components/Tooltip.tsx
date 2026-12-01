@@ -44,8 +44,8 @@ function focusVisible(element: Element): boolean {
 
 /**
  * Descriptive tooltip in the Portal layer. It opens after hover intent (at once when another tooltip closed a moment
- * ago) and on keyboard focus, stays open while the pointer is over the trigger or the tooltip, and Escape or a
- * press dismisses it. It sets `aria-describedby` on the trigger while open, uses `role="tooltip"`, scales in from
+ * ago) and on keyboard focus, stays open while the pointer is over the trigger or the tooltip, and a press dismisses it. Escape dismisses it
+ * only while the trigger has focus (the key handler is on the trigger). It sets `aria-describedby` on the trigger while open, uses `role="tooltip"`, scales in from
  * the trigger and stays mounted until its exit ends. Only one tooltip is open at a time.
  */
 export function Tooltip({ content, children, placement = 'top', delay = MOTION_INVARIANTS.tooltipDelay, disabled }: TooltipProps) {
