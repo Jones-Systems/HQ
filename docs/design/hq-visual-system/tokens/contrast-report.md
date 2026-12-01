@@ -140,6 +140,8 @@ focus rings, indicators and control boundaries 3:1. `text-disabled` is intention
 | `border-control` | `field` | dark | 5.00 | 3.0 | pass |
 | `border-control` | `canvas` | light | 3.12 | 3.0 | pass |
 | `border-control` | `canvas` | dark | 5.24 | 3.0 | pass |
+| `on-accent` | `border-control` | light | 3.59 | 3.0 | pass |
+| `on-accent` | `border-control` | dark | 4.39 | 3.0 | pass |
 | `text-muted` | `surface-selected@canvas` | light | 4.87 | 4.5 | pass |
 | `text-muted` | `surface-selected@canvas` | dark | 6.56 | 4.5 | pass |
 | `text-selected` | `surface-selected` | light | 12.23 | 4.5 | pass |
@@ -231,4 +233,4 @@ focus rings, indicators and control boundaries 3:1. `text-disabled` is intention
 | `hue-grey` | `hue-grey-soft@surface-raised` | light | 5.09 | 3.0 | pass |
 | `hue-grey` | `hue-grey-soft@surface-raised` | dark | 3.02 | 3.0 | pass |
 
-224 pairs checked, 0 below minimum.
+226 pairs checked, 0 below minimum.

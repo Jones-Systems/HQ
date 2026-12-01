@@ -230,3 +230,21 @@ describe('focus offsets', () => {
     }
   });
 });
+
+describe('control geometry from tokens', () => {
+  const rules = cssRules(readCss('components/controls.css'));
+  const body = (selector: string) => rules.filter(({ selectors }) => selectors.includes(selector)).map((rule) => rule.body).join(';');
+
+  it('sizes the checkbox, radio, switch and chip from the size tokens', () => {
+    expect(body('.hq-check-control')).toMatch(/width: var\(--hq-size-check\); height: var\(--hq-size-check\)/);
+    expect(body('.hq-switch-control')).toMatch(/width: var\(--hq-size-switch-width\); height: var\(--hq-size-switch-height\)/);
+    expect(body('.hq-switch-thumb')).toMatch(/width: var\(--hq-size-switch-thumb\); height: var\(--hq-size-switch-thumb\)/);
+    expect(body('.hq-switch-input:checked ~ .hq-switch-thumb')).toMatch(/translateX\(calc\(var\(--hq-size-switch-width\) - var\(--hq-size-switch-height\)\)\)/);
+    expect(body('.hq-chip')).toMatch(/height: var\(--hq-size-chip\)/);
+    expect(body('.hq-chip')).toMatch(/border-radius: var\(--hq-radius-chip\)/);
+  });
+
+  it('sets keycaps in the mono type role', () => {
+    expect(body('.hq-kbd')).toMatch(/font: var\(--hq-type-mono\)/);
+  });
+});

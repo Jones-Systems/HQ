@@ -341,7 +341,7 @@
   --hq-check-edge-hover: var(--hq-border-control-hover);
   --hq-switch-track-off: var(--hq-border-control);
   --hq-switch-track-on: var(--hq-accent);
-  --hq-switch-thumb: var(--hq-surface-raised);
+  --hq-switch-thumb: var(--hq-on-accent);
   --hq-switch-thumb-on: var(--hq-on-accent);
   --hq-segmented-track: var(--hq-control);
   --hq-segmented-fg: var(--hq-text-muted);
@@ -422,7 +422,7 @@
   --hq-check-edge-hover: var(--hq-border-control-hover);
   --hq-switch-track-off: var(--hq-border-control);
   --hq-switch-track-on: var(--hq-accent);
-  --hq-switch-thumb: var(--hq-surface-raised);
+  --hq-switch-thumb: var(--hq-on-accent);
   --hq-switch-thumb-on: var(--hq-on-accent);
   --hq-segmented-track: var(--hq-control);
   --hq-segmented-fg: var(--hq-text-muted);
