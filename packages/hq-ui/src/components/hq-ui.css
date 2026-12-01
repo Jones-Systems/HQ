@@ -37,9 +37,12 @@
 .hq-btn--primary { background: var(--hq-button-primary-bg); color: var(--hq-button-primary-fg); box-shadow: inset 0 0 0 1px var(--hq-button-primary-edge); }
 .hq-btn--primary:hover { background: var(--hq-button-primary-bg-hover); }
 .hq-btn--primary:active { background: var(--hq-button-primary-bg-pressed); }
-.hq-btn--secondary { background: var(--hq-button-secondary-bg); color: var(--hq-button-secondary-fg); box-shadow: inset 0 0 0 1px var(--hq-button-secondary-edge); }
-.hq-btn--secondary:hover { background: var(--hq-button-secondary-bg-hover); box-shadow: inset 0 0 0 1px var(--hq-button-secondary-edge-hover); }
+.hq-btn--secondary { background: var(--hq-button-secondary-bg); color: var(--hq-button-secondary-fg); box-shadow: inset 0 0 0 1px var(--hq-button-secondary-edge), var(--hq-elev-1); }
+.hq-btn--secondary:hover { background: var(--hq-button-secondary-bg-hover); box-shadow: inset 0 0 0 1px var(--hq-button-secondary-edge-hover), var(--hq-elev-1); }
 .hq-btn--secondary:active { background: var(--hq-button-secondary-bg-pressed); }
+/* An icon-only button has no label to carry the control, so its boundary keeps 3:1 (WCAG 1.4.11). A labelled one may use the quieter key edge. */
+.hq-btn--secondary.hq-btn--icon { box-shadow: inset 0 0 0 1px var(--hq-border-control), var(--hq-elev-1); }
+.hq-btn--secondary.hq-btn--icon:hover { box-shadow: inset 0 0 0 1px var(--hq-border-control-hover), var(--hq-elev-1); }
 .hq-btn--ghost { background: transparent; color: var(--hq-button-ghost-fg); }
 .hq-btn--ghost:hover { background: var(--hq-button-ghost-bg-hover); color: var(--hq-text); }
 .hq-btn--ghost:active, .hq-btn--ghost[aria-expanded="true"] { background: var(--hq-button-ghost-bg-pressed); color: var(--hq-text); }
