@@ -1,0 +1,233 @@
+/* Round-2 D1 tokens: the build spec (critique/r1-d1-build-spec.md) applied on top of today's hq-tokens.css.
+   Load order: hq-tokens.css, r2-tokens.css, palettes.css. Each value is the spec value; numbered deviations are
+   marked "DEV-n" and listed in rationale.md. Owner-decision values are marked [D1]..[D7] (recommended default). */
+
+:root {
+  /* 1.1 Value changes */
+  --hq-canvas: light-dark(#ECEFF4, #11151D);              /* [D4] */
+  --hq-border-control: light-dark(#7A889E, #7D8AA1);      /* [D4] */
+  --hq-scrim: light-dark(rgba(24, 35, 54, 0.34), rgba(4, 5, 8, 0.62));
+
+  /* 1.2 Neutral and structural roles */
+  --hq-border-subtle: light-dark(#E9EDF3, #2C3544);
+  --hq-selected-hover: light-dark(#CCD9F0, #394761);
+  --hq-shadow-ink: light-dark(#182336, #040508);
+  --hq-rim: light-dark(rgba(255, 255, 255, 0), rgba(237, 242, 250, 0.07));
+  --hq-ring-float: light-dark(rgba(24, 35, 54, 0.07), rgba(237, 242, 250, 0.18));
+  --hq-field: light-dark(#FFFFFF, #151A23);
+  --hq-key: light-dark(#FFFFFF, #2A3444);                 /* [D1] */
+  --hq-key-hover: light-dark(#F6F8FB, #333E50);
+  --hq-key-pressed: light-dark(#ECF0F5, #3C495D);
+  --hq-key-edge: light-dark(#C3CBD8, #7D8AA1);           /* N2 (R2): exempt in light only; dark = border-control */
+  --hq-key-edge-hover: light-dark(#A9B3C3, #97A3B8);     /* N2: dark = border-control-hover */
+  --hq-tooltip-bg: light-dark(#1D2532, #3C4554);
+  --hq-tooltip-fg: light-dark(#F3F6FA, #EDF2FA);
+  --hq-tooltip-muted: light-dark(#AEB8C8, #D4DCE8);
+
+  /* 1.3 Status and accent roles */
+  --hq-success-on-soft: light-dark(#16754B, #A1E5C7);
+  --hq-warning-on-soft: light-dark(#8A5500, #F6D499);
+  --hq-danger-on-soft: light-dark(#BB2E1D, #FFB4AB);
+  --hq-info-on-soft: light-dark(#2156B5, #BDD8FF);
+  --hq-accent-on-soft: light-dark(#285BB5, #CBDFFF);
+  --hq-success-edge: light-dark(rgba(22, 117, 75, 0.34), rgba(93, 211, 158, 0.34));
+  --hq-warning-edge: light-dark(rgba(138, 85, 0, 0.38), rgba(240, 181, 79, 0.38));
+  --hq-danger-edge: light-dark(rgba(187, 46, 29, 0.36), rgba(255, 125, 110, 0.36));
+  --hq-info-edge: light-dark(rgba(33, 86, 181, 0.34), rgba(141, 187, 255, 0.34));
+  --hq-accent-soft-hover: light-dark(rgba(40, 91, 181, 0.14), rgba(166, 199, 255, 0.18));
+
+  /* 1.4 Domain hues [D6]: graphic only (dot, icon, hairline); the label stays in --hq-text */
+  --hq-hue-coral: light-dark(#A4421D, #C96340);   --hq-hue-coral-soft: light-dark(rgba(164, 66, 29, 0.12), rgba(201, 99, 64, 0.18));
+  --hq-hue-amber: light-dark(#8D520F, #B8732D);   --hq-hue-amber-soft: light-dark(rgba(141, 82, 15, 0.12), rgba(184, 115, 45, 0.18));
+  --hq-hue-lime: light-dark(#456D13, #648E39);    --hq-hue-lime-soft: light-dark(rgba(69, 109, 19, 0.12), rgba(100, 142, 57, 0.18));
+  --hq-hue-green: light-dark(#187040, #39945E);   --hq-hue-green-soft: light-dark(rgba(24, 112, 64, 0.12), rgba(57, 148, 94, 0.18));
+  --hq-hue-teal: light-dark(#0B6B62, #089387);    --hq-hue-teal-soft: light-dark(rgba(11, 107, 98, 0.12), rgba(8, 147, 135, 0.18));
+  --hq-hue-cyan: light-dark(#0F6984, #088EB2);    --hq-hue-cyan-soft: light-dark(rgba(15, 105, 132, 0.12), rgba(8, 142, 178, 0.18));
+  --hq-hue-blue: light-dark(#2B5CC4, #4A7EE9);    --hq-hue-blue-soft: light-dark(rgba(43, 92, 196, 0.12), rgba(74, 126, 233, 0.18));
+  --hq-hue-violet: light-dark(#6A3FC4, #8F69F1);  --hq-hue-violet-soft: light-dark(rgba(106, 63, 196, 0.12), rgba(143, 105, 241, 0.18));
+  --hq-hue-pink: light-dark(#B02A68, #D54E87);    --hq-hue-pink-soft: light-dark(rgba(176, 42, 104, 0.12), rgba(213, 78, 135, 0.18));
+  --hq-hue-grey: light-dark(#5B6470, #7B8491);    --hq-hue-grey-soft: light-dark(rgba(91, 100, 112, 0.12), rgba(123, 132, 145, 0.18));
+
+  /* 3.1 Radius */
+  --hq-radius-hairline: 2px;
+  --hq-radius-xs: 4px;
+  --hq-radius-sm: 6px;
+  --hq-radius-md: 8px;
+  --hq-radius-dialog: 14px;
+  --hq-radius-item: var(--hq-radius-sm);
+  --hq-radius-chip: var(--hq-radius-sm);
+  --hq-radius-thumb: var(--hq-radius-sm);
+  --hq-radius-popover: var(--hq-radius-lg);
+  --hq-radius-card: var(--hq-radius-lg);
+  --hq-radius-panel: var(--hq-radius-lg);
+
+  /* 3.2 Type */
+  --hq-type-title-lg: 600 20px/28px var(--hq-font-family-sans);   /* [D3] alt 22px/28px */
+  --hq-type-title-lg-tracking: -0.012em;
+  --hq-type-body-strong: 600 13px/20px var(--hq-font-family-sans);
+  --hq-type-body-strong-tracking: 0;
+  --hq-type-mono: 400 11px/16px var(--hq-font-family-mono);
+  --hq-type-mono-tracking: 0;
+  --hq-type-rail: 500 11px/12px var(--hq-font-family-sans);
+  --hq-type-eyebrow: 600 11px/14px var(--hq-font-family-sans);
+  --hq-type-eyebrow-tracking: 0.07em;
+  --hq-font-numeric: tabular-nums lining-nums;
+
+  /* 3.3 Layout and sizes */
+  --hq-pad-control-x: 12px;
+  --hq-pad-card: 12px;
+  --hq-pad-panel: 16px;
+  --hq-gap-section: 24px;
+  --hq-gutter-page: 32px;
+  --hq-border-width: 1px;
+  --hq-border-width-strong: 2px;
+  --hq-size-row: 32px;
+  --hq-size-row-menu: 28px;
+  --hq-size-calendar-hour: 48px;
+  --hq-size-check: 16px;
+  --hq-size-switch-width: 30px;
+  --hq-size-switch-height: 18px;
+  --hq-size-switch-thumb: 12px;
+  --hq-size-dot: 8px;
+  --hq-size-chip: 24px;
+  --hq-size-tooltip-max: 240px;
+  --hq-size-sheet: 380px;
+  --hq-size-dialog: 440px;
+  --hq-size-dialog-wide: 560px;
+  --hq-size-toast: 360px;
+  --hq-size-focus-offset-field: 1px;
+  --hq-size-focus-offset-inset: -2px;
+
+  /* 5.1 Motion (new) */
+  --hq-duration-spring-snappy: 220ms;
+  --hq-duration-spring-gentle: 320ms;
+  --hq-duration-fade-floor: 0ms;                                        /* [D2] 90ms when reduced */
+  --hq-ease-emphasized: cubic-bezier(0.3, 0, 0, 1);
+  --hq-ease-spring-snappy: linear(0, 0.072, 0.218, 0.375, 0.519, 0.638, 0.733, 0.806, 0.86, 0.9, 0.93, 0.95, 0.965, 0.976, 0.983, 0.989, 0.992, 0.995, 0.996, 0.997, 0.998, 0.999, 1);
+  --hq-ease-spring-gentle: linear(0, 0.052, 0.17, 0.316, 0.463, 0.598, 0.712, 0.804, 0.875, 0.927, 0.963, 0.988, 1.002, 1.011, 1.014, 1.015, 1.014, 1.012, 1.01, 1.008, 1.006, 1.004, 1);
+  --hq-motion-distance-xs: 2px;
+  --hq-motion-scale-popover: 0.98;
+  --hq-motion-scale-lift: 1.02;
+
+  /* 5.2 Waiting thresholds (never reduced) */
+  --hq-delay-tooltip: 500ms;
+  --hq-delay-tooltip-skip: 300ms;
+  --hq-delay-skeleton: 200ms;
+  --hq-delay-busy: 300ms;
+  --hq-delay-busy-hold: 600ms;
+  --hq-delay-saved-settle: 2400ms;
+  --hq-delay-long-load: 10000ms;
+
+  /* 2. Elevation aliases (value change) */
+  --hq-shadow-raised: var(--hq-elev-1);
+  --hq-shadow-overlay: var(--hq-elev-2);
+  --hq-shadow-drag: var(--hq-elev-4);
+}
+
+/* Elevation and component roles: declared in :root and again in [data-hq-token-scope], so a palette subtree resolves
+   its own shadow ink, float ring and roles. */
+:root, [data-hq-token-scope] {
+  --hq-elev-0: none;
+  --hq-elev-1:
+    0 1px 1px light-dark(rgb(24 35 54 / 0.05), color-mix(in srgb, var(--hq-shadow-ink) 45%, transparent)),
+    0 1px 3px light-dark(rgb(24 35 54 / 0.06), color-mix(in srgb, var(--hq-shadow-ink) 30%, transparent)),
+    inset 0 1px 0 var(--hq-rim);
+  --hq-elev-2:
+    0 0 0 1px var(--hq-float-ring),
+    0 2px 4px light-dark(rgb(24 35 54 / 0.05), color-mix(in srgb, var(--hq-shadow-ink) 35%, transparent)),
+    0 10px 24px light-dark(rgb(24 35 54 / 0.10), color-mix(in srgb, var(--hq-shadow-ink) 50%, transparent)),
+    inset 0 1px 0 var(--hq-rim);
+  --hq-elev-3:
+    0 0 0 1px var(--hq-float-ring),
+    0 4px 10px light-dark(rgb(24 35 54 / 0.06), color-mix(in srgb, var(--hq-shadow-ink) 40%, transparent)),
+    0 24px 56px light-dark(rgb(24 35 54 / 0.18), color-mix(in srgb, var(--hq-shadow-ink) 62%, transparent)),
+    inset 0 1px 0 var(--hq-rim);
+  --hq-elev-4:
+    0 0 0 1px var(--hq-float-ring),
+    0 6px 12px light-dark(rgb(24 35 54 / 0.08), color-mix(in srgb, var(--hq-shadow-ink) 45%, transparent)),
+    0 28px 60px light-dark(rgb(24 35 54 / 0.22), color-mix(in srgb, var(--hq-shadow-ink) 70%, transparent)),
+    inset 0 1px 0 var(--hq-rim);
+
+  /* 1.5 Changed component references */
+  --hq-input-bg: var(--hq-field);
+  --hq-button-secondary-bg: var(--hq-key);              /* [D1] */
+  --hq-button-secondary-bg-hover: var(--hq-key-hover);
+  --hq-button-secondary-bg-pressed: var(--hq-key-pressed);
+  --hq-button-secondary-edge: var(--hq-key-edge);
+  --hq-button-secondary-edge-hover: var(--hq-key-edge-hover);
+  /* 1.5 New component tokens */
+  --hq-divider: var(--hq-border-subtle);
+  --hq-float-bg: var(--hq-surface-overlay);
+  --hq-float-ring: var(--hq-ring-float);
+  --hq-card-bg-selected: var(--hq-accent-soft);
+  --hq-check-bg: var(--hq-field);
+  --hq-check-edge: var(--hq-border-control);
+  --hq-check-bg-checked: var(--hq-accent);
+  --hq-check-fg: var(--hq-on-accent);
+  --hq-danger-ghost-fg: var(--hq-danger);
+  --hq-danger-ghost-bg-hover: var(--hq-danger-soft);
+  --hq-chip-bg: var(--hq-key);
+  --hq-chip-bg-hover: var(--hq-key-hover);
+  --hq-chip-edge: var(--hq-key-edge);
+  --hq-kbd-bg: var(--hq-key);
+  --hq-kbd-edge: var(--hq-border-strong);
+  --hq-segmented-track: var(--hq-surface-sunken);         /* DEV-1: spec {control}; thumb separation 1.02-1.10 in dark */
+  --hq-segmented-thumb: var(--hq-surface-selected);       /* [D5] alt {key} + elev-1 */
+  --hq-switch-track-off: var(--hq-border-control);
+  --hq-switch-track-on: var(--hq-accent);
+  --hq-switch-thumb: var(--hq-on-accent);
+}
+
+/* 3.4 Compact density (type unchanged) */
+[data-hq-density="compact"] {
+  --hq-size-control-sm: 24px;
+  --hq-size-control-md: 26px;
+  --hq-size-control-lg: 32px;
+  --hq-size-row: 28px;
+  --hq-size-row-menu: 24px;
+  --hq-pad-card: 10px;
+  --hq-pad-panel: 12px;
+  --hq-gap-section: 16px;
+}
+
+/* 5.4 Reduced motion [D2]: both triggers set identical values. Every new duration, distance and scale collapses;
+   the one non-zero value is the opt-in fade floor. */
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --hq-duration-spring-snappy: 0ms;
+    --hq-duration-spring-gentle: 0ms;
+    --hq-duration-fade-floor: 90ms;
+    --hq-motion-distance-xs: 0px;
+    --hq-motion-scale-popover: 1;
+    --hq-motion-scale-lift: 1;
+  }
+}
+:root[data-hq-motion="reduce"] {
+  --hq-duration-spring-snappy: 0ms;
+  --hq-duration-spring-gentle: 0ms;
+  --hq-duration-fade-floor: 90ms;
+  --hq-motion-distance-xs: 0px;
+  --hq-motion-scale-popover: 1;
+  --hq-motion-scale-lift: 1;
+}
+
+/* 7.2 More contrast: re-point component tokens (palettes write roles inline, which a role override cannot beat). */
+@media (prefers-contrast: more) {
+  :root, [data-hq-token-scope] {
+    --hq-button-secondary-edge: var(--hq-border-control);
+    --hq-button-secondary-edge-hover: var(--hq-border-control-hover);
+    --hq-chip-edge: var(--hq-border-control);
+    --hq-float-ring: var(--hq-border-control);
+    --hq-divider: var(--hq-border);
+    --hq-card-edge: var(--hq-border-control);
+  }
+}
+:root[data-hq-contrast="more"], :root[data-hq-contrast="more"] [data-hq-token-scope],
+[data-hq-contrast="more"][data-hq-token-scope] {
+  --hq-button-secondary-edge: var(--hq-border-control);
+  --hq-button-secondary-edge-hover: var(--hq-border-control-hover);
+  --hq-chip-edge: var(--hq-border-control);
+  --hq-float-ring: var(--hq-border-control);
+  --hq-divider: var(--hq-border);
+  --hq-card-edge: var(--hq-border-control);
+}

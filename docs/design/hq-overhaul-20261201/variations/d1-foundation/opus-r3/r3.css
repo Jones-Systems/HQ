@@ -1,0 +1,63 @@
+/* Round-3 D1 changes, loaded after kit.css and the gallery CSS. Each rule names the delta item (N…) or
+   critique finding (R…) it closes; new deviations are DEV-4 onward (rationale.md §3). Token proposals:
+   --hq-button-toggle-edge-on (N1), --hq-mark-disabled (R13, values in gen/r3-hues.css),
+   --hq-float-keyline (DEV-4, D7), --hq-hue-*-text (D6 alt only, gen/r3-hues.css). */
+
+:root, [data-hq-token-scope] {
+  --hq-button-toggle-edge-on: var(--hq-border-control);                       /* N1 (R1) */
+  --hq-segmented-bg-hover: transparent;                                      /* N3 (R5) */
+  /* DEV-4 (D7): a 1px shadow-ink keyline outside the 18% ring, dark only. Light floats are unchanged. */
+  --hq-float-keyline: light-dark(transparent, color-mix(in srgb, var(--hq-shadow-ink) 60%, transparent));
+  --hq-elev-2:
+    0 0 0 1px var(--hq-float-ring),
+    0 0 0 2px var(--hq-float-keyline),
+    0 2px 4px light-dark(rgb(24 35 54 / 0.05), color-mix(in srgb, var(--hq-shadow-ink) 35%, transparent)),
+    0 10px 24px light-dark(rgb(24 35 54 / 0.10), color-mix(in srgb, var(--hq-shadow-ink) 50%, transparent)),
+    inset 0 1px 0 var(--hq-rim);
+  --hq-elev-3:
+    0 0 0 1px var(--hq-float-ring),
+    0 0 0 2px var(--hq-float-keyline),
+    0 4px 10px light-dark(rgb(24 35 54 / 0.06), color-mix(in srgb, var(--hq-shadow-ink) 40%, transparent)),
+    0 24px 56px light-dark(rgb(24 35 54 / 0.18), color-mix(in srgb, var(--hq-shadow-ink) 62%, transparent)),
+    inset 0 1px 0 var(--hq-rim);
+}
+.hq-pal-graphite, .hq-pal-slate, .hq-pal-harbor, .hq-pal-sage { --hq-float-keyline: color-mix(in srgb, var(--hq-shadow-ink) 60%, transparent); }
+
+/* ---------------------------------------------------------------- N1 (R1): pressed toggles draw a 3:1 edge */
+.hq-btn[aria-pressed="true"], .hq-btn[aria-pressed="true"]:hover, .hq-btn[aria-pressed="true"].is-hover {
+  box-shadow: inset 0 0 0 var(--hq-border-width) var(--hq-button-toggle-edge-on);
+}
+.hq-btn[aria-pressed="true"]:disabled { box-shadow: inset 0 0 0 var(--hq-border-width) var(--hq-border); }
+
+/* ---------------------------------------------------------------- N3 (R5): segment hover = text colour only */
+.hq-segment:hover:not([aria-checked="true"])::before, .hq-segment.is-hover:not([aria-checked="true"])::before { background-color: var(--hq-segmented-bg-hover); }
+/* N4: focus ring hugs the 2px-inset thumb */
+.hq-segment:focus-visible, .hq-segment.is-focus { outline-offset: var(--hq-size-focus-offset-inset, -2px); }
+/* R5 light-thumb candidates (board only) */
+.hq-seg--candA .hq-seg-thumb { box-shadow: inset 0 0 0 var(--hq-border-width) var(--hq-accent); }
+.hq-seg--candB { --hq-segmented-thumb: #C2D3EF; }
+.hq-seg--candB .hq-seg-thumb { box-shadow: inset 0 0 0 var(--hq-border-width) var(--hq-border-control); }
+.hq-seg--candB .hq-segment[aria-checked="true"].is-hover::before { background-color: #B6CAEB; }
+
+/* ---------------------------------------------------------------- R13: disabled states keep their reading */
+.hq-field.is-disabled { background-color: var(--hq-field); box-shadow: inset 0 0 0 var(--hq-border-width) var(--hq-border-subtle); }
+:is(.hq-check-row, .hq-radio-row)[aria-disabled="true"] .hq-check-box { background-color: var(--hq-control-disabled); box-shadow: inset 0 0 0 var(--hq-border-width) var(--hq-border); color: var(--hq-mark-disabled); }
+:is(.hq-check-row, .hq-radio-row)[aria-disabled="true"][aria-checked="true"] .hq-check-box,
+.hq-check-row[aria-disabled="true"][aria-checked="mixed"] .hq-check-box { background-color: var(--hq-control-disabled); color: var(--hq-mark-disabled); }
+:is(.hq-check-row, .hq-radio-row)[aria-disabled="true"] .hq-check-box .dot { background-color: var(--hq-mark-disabled); }
+.hq-switch[aria-disabled="true"] { background-color: var(--hq-control-disabled); box-shadow: inset 0 0 0 var(--hq-border-width) var(--hq-border); }
+.hq-switch[aria-disabled="true"]::after { background-color: var(--hq-mark-disabled); }
+.hq-switch[aria-disabled="true"][aria-checked="true"] { background-color: var(--hq-mark-disabled); box-shadow: none; }
+.hq-switch[aria-disabled="true"][aria-checked="true"]::after { background-color: var(--hq-control-disabled); }
+
+/* ---------------------------------------------------------------- R14 / L6: toast tone glyph in forced colours */
+.tglyph .hq-status-shape { width: 10px; height: 10px; }
+@media (forced-colors: active) {
+  .hq-status.tglyph { border: 0; }
+  .hq-switch[aria-disabled="true"]::after { background-color: GrayText; forced-color-adjust: none; }
+}
+
+/* ---------------------------------------------------------------- R11: shadows are never clipped to rectangles */
+.elev { overflow: visible; }
+.elev .slot > div { position: relative; z-index: 1; }
+.app.narrow .fill.center { overflow: visible; }
