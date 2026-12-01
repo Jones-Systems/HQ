@@ -195,3 +195,33 @@ describe('component role contrast', () => {
     }
   });
 });
+
+describe('spec token names for the segmented control', () => {
+  // The kit's stylesheet and Phase 1 tests use the segmented-* names; the build spec names the track and thumb
+  // segment-track and segment-thumb. The two spec names are aliases that must always point at the same roles.
+  it('keeps segment-track and segment-thumb on the same roles as segmented-track and segmented-thumb', () => {
+    expect(tokens.component['segment-track']).toBe(tokens.component['segmented-track']);
+    expect(tokens.component['segment-thumb']).toBe(tokens.component['segmented-thumb']);
+    expect(HQ_COMPONENT_TOKENS).toEqual(expect.arrayContaining(['--hq-segment-track', '--hq-segment-thumb']));
+  });
+});
+
+describe('segmented track separation', () => {
+  // DEV-1: the spec's track is `control`, where a filled thumb sits only 1.02 to 1.15:1 from it and its edge cannot be
+  // seen. The track is surface-sunken instead; the thumb must stand clear of it in every theme and palette.
+  const themes = [
+    ...COLOR_MODES.map((mode) => ({ name: mode, resolve: resolver(mode) })),
+    ...PALETTE_IDS.map((id) => ({ name: `dark ${id}`, resolve: resolver('dark', id) })),
+  ];
+
+  it('uses the sunken surface for the track', () => {
+    expect(tokens.component['segmented-track']).toBe('{surface-sunken}');
+    expect(tokens.component['segment-track']).toBe('{surface-sunken}');
+  });
+
+  it.each(themes)('keeps the selected thumb at least 1.15:1 from the track in $name', ({ resolve }) => {
+    const thumb = resolve(alias('segmented-thumb'));
+    const track = resolve(alias('segmented-track'));
+    expect(contrastRatio(composite(thumb, track), track)).toBeGreaterThanOrEqual(1.15);
+  });
+});

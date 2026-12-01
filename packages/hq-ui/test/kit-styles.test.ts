@@ -92,7 +92,7 @@ describe('form control styles', () => {
     expect(body('.hq-segmented')).toMatch(/border-radius: var\(--hq-radius-control\)/);
     expect(body('.hq-segmented-thumb')).toMatch(/border-radius: var\(--hq-radius-thumb\)/);
     expect(body('.hq-segmented-item[aria-checked="true"]')).toMatch(/font-weight: var\(--hq-font-weight-semibold\)/);
-    expect(body('.hq-segmented-item:hover:not([aria-checked="true"]):not(:disabled)')).toMatch(/background: var\(--hq-segmented-bg-hover\)/);
+    expect(body('.hq-segmented-item:hover:not([aria-checked="true"]):not(:disabled)::before')).toMatch(/background: var\(--hq-segmented-bg-hover\)/);
     const hoverThumb = rules.find(({ selectors }) => selectors.some((selector) => selector.startsWith('.hq-segmented:has(')));
     expect(hoverThumb?.body).toMatch(/background: var\(--hq-segmented-thumb-hover\)/);
   });
@@ -317,5 +317,39 @@ describe('hue chip', () => {
   it('sizes the dot from the dot token and never recolours the label', () => {
     expect(rules.filter(({ selectors }) => selectors.includes('.hq-chip-dot')).map((rule) => rule.body).join(';')).toMatch(/width: var\(--hq-size-dot\); height: var\(--hq-size-dot\)/);
     expect(rulesFor('.hq-chip[data-hue').map((rule) => rule.body).join(';')).not.toMatch(/(^|[;\s])color:/);
+  });
+});
+
+describe('spring timing for indicators and marks', () => {
+  const rules = cssRules(readCss('components/controls.css'));
+  const body = (selector: string) => rules.filter(({ selectors }) => selectors.includes(selector)).map((rule) => rule.body).join(';');
+
+  it('glides the segmented thumb and moves the switch thumb, check mark and radio dot on spring-snappy', () => {
+    for (const selector of ['.hq-segmented-thumb', '.hq-switch-thumb', '.hq-check-mark', '.hq-radio-dot']) {
+      expect(body(selector), selector).toMatch(/transition: transform var\(--hq-duration-spring-snappy\) var\(--hq-ease-spring-snappy\)/);
+    }
+    expect(body('.hq-segmented-thumb')).not.toMatch(/--hq-duration-base/);
+  });
+});
+
+describe('segmented hit area', () => {
+  const rules = cssRules(readCss('components/controls.css'));
+  const body = (selector: string) => rules.filter(({ selectors }) => selectors.includes(selector)).map((rule) => rule.body).join(';');
+
+  it('lets each segment fill the track, so it is as tall as the control and never below the 24px target', () => {
+    expect(body('.hq-segmented')).toMatch(/padding: 0;/);
+    expect(body('.hq-segmented-item')).toMatch(/height: var\(--hq-size-control-md\)/);
+    expect(body('.hq-segmented--sm .hq-segmented-item')).toMatch(/height: var\(--hq-size-control-sm\)/);
+    for (const rule of rules.filter(({ selectors }) => selectors.some((selector) => selector.includes('.hq-segmented-item')))) {
+      expect(rule.body).not.toMatch(/height: calc\(/);
+    }
+  });
+
+  it('insets the thumb and the hover fill by two pixels inside the segment, moving the thumb by whole segments', () => {
+    expect(body('.hq-segmented-thumb')).toMatch(/inset-block: var\(--hq-space-3xs\); inset-inline-start: var\(--hq-space-3xs\)/);
+    expect(body('.hq-segmented-thumb')).toMatch(/width: calc\(100% \/ var\(--hq-seg-count, 1\) - 2 \* var\(--hq-space-3xs\)\)/);
+    expect(body('.hq-segmented-thumb')).toMatch(/translateX\(calc\(var\(--hq-seg-index, 0\) \* \(100% \+ 2 \* var\(--hq-space-3xs\)\)\)\)/);
+    expect(body('.hq-segmented-item::before')).toMatch(/inset: var\(--hq-space-3xs\)/);
+    expect(body('.hq-segmented')).toMatch(/isolation: isolate/);
   });
 });

@@ -74,7 +74,7 @@
 .hq-check-mark, .hq-check-dash {
   position: absolute; inset: 0; width: 100%; height: 100%; padding: 2px; box-sizing: border-box; pointer-events: none;
   fill: none; stroke: var(--hq-check-fg-on); stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round;
-  visibility: hidden; transform: scale(0.6); transition: transform var(--hq-duration-base) var(--hq-ease-spring-snappy);
+  visibility: hidden; transform: scale(0.6); transition: transform var(--hq-duration-spring-snappy) var(--hq-ease-spring-snappy);
 }
 .hq-check-input:checked ~ .hq-check-mark { visibility: visible; transform: scale(1); }
 .hq-check-input:indeterminate ~ .hq-check-dash { visibility: visible; transform: scale(1); }
@@ -82,7 +82,7 @@
 .hq-radio-input:checked { box-shadow: inset 0 0 0 1.5px var(--hq-check-bg-on); }
 .hq-radio-dot {
   position: absolute; inset: 4px; border-radius: 50%; background: var(--hq-check-bg-on); pointer-events: none;
-  visibility: hidden; transform: scale(0.4); transition: transform var(--hq-duration-base) var(--hq-ease-spring-snappy);
+  visibility: hidden; transform: scale(0.4); transition: transform var(--hq-duration-spring-snappy) var(--hq-ease-spring-snappy);
 }
 .hq-radio-input:checked ~ .hq-radio-dot { visibility: visible; transform: scale(1); }
 .hq-switch-input:checked { background: var(--hq-switch-track-on); }
@@ -90,7 +90,7 @@
   position: absolute; top: calc((var(--hq-size-switch-height) - var(--hq-size-switch-thumb)) / 2); inset-inline-start: calc((var(--hq-size-switch-height) - var(--hq-size-switch-thumb)) / 2);
   display: grid; place-items: center; width: var(--hq-size-switch-thumb); height: var(--hq-size-switch-thumb);
   border-radius: 50%; background: var(--hq-switch-thumb); pointer-events: none;
-  transition: transform var(--hq-duration-base) var(--hq-ease-spring-snappy), background var(--hq-duration-fast) var(--hq-ease-standard);
+  transition: transform var(--hq-duration-spring-snappy) var(--hq-ease-spring-snappy), background var(--hq-duration-fast) var(--hq-ease-standard);
 }
 /* Travel is the track width less the track height: the thumb, plus an equal inset on each side, fills the height. */
 .hq-switch-input:checked ~ .hq-switch-thumb { transform: translateX(calc(var(--hq-size-switch-width) - var(--hq-size-switch-height))); background: var(--hq-switch-thumb-on); }
@@ -111,29 +111,35 @@
 .hq-radiogroup[data-disabled] .hq-field-label { color: var(--hq-text-muted); }
 
 /* ---------- SegmentedControl ---------- */
+/* The segments fill the track, so each is as tall as the track and keeps the 24px minimum target in both densities; the thumb and the
+   hover fill sit 2px inside the segment. `isolation` keeps the hover fill (z-index -1) above the track fill. */
 .hq-segmented {
-  position: relative; display: inline-grid; grid-auto-flow: column; grid-auto-columns: 1fr; box-sizing: border-box;
-  padding: var(--hq-space-3xs); border-radius: var(--hq-radius-control);
+  position: relative; display: inline-grid; grid-auto-flow: column; grid-auto-columns: 1fr; box-sizing: border-box; isolation: isolate;
+  padding: 0; border-radius: var(--hq-radius-control);
   background: var(--hq-segmented-track); box-shadow: inset 0 0 0 1px var(--hq-border);
 }
-/* The selected fill is one element: its width is one segment and its place is the segment index, so only transform moves. */
+/* The selected fill is one element: its width is one segment less the inset, and its place is the segment index times the segment pitch, so only transform moves. */
 .hq-segmented-thumb {
   position: absolute; inset-block: var(--hq-space-3xs); inset-inline-start: var(--hq-space-3xs); pointer-events: none;
-  width: calc((100% - 2 * var(--hq-space-3xs)) / var(--hq-seg-count, 1)); border-radius: var(--hq-radius-thumb);
-  background: var(--hq-segmented-thumb); transform: translateX(calc(var(--hq-seg-index, 0) * 100%));
-  transition: transform var(--hq-duration-base) var(--hq-ease-standard), background var(--hq-duration-fast) var(--hq-ease-standard);
+  width: calc(100% / var(--hq-seg-count, 1) - 2 * var(--hq-space-3xs)); border-radius: var(--hq-radius-thumb);
+  background: var(--hq-segmented-thumb); transform: translateX(calc(var(--hq-seg-index, 0) * (100% + 2 * var(--hq-space-3xs))));
+  transition: transform var(--hq-duration-spring-snappy) var(--hq-ease-spring-snappy), background var(--hq-duration-fast) var(--hq-ease-standard);
 }
-.hq-segmented:dir(rtl) > .hq-segmented-thumb { transform: translateX(calc(var(--hq-seg-index, 0) * -100%)); }
+.hq-segmented:dir(rtl) > .hq-segmented-thumb { transform: translateX(calc(var(--hq-seg-index, 0) * -1 * (100% + 2 * var(--hq-space-3xs)))); }
 .hq-segmented[data-empty] > .hq-segmented-thumb { visibility: hidden; }
 .hq-segmented-item {
   position: relative; display: inline-flex; align-items: center; justify-content: center; gap: var(--hq-space-xs); box-sizing: border-box;
-  height: calc(var(--hq-size-control-md) - 2 * var(--hq-space-3xs)); padding: 0 var(--hq-space-md); border: 0; border-radius: var(--hq-radius-thumb);
+  height: var(--hq-size-control-md); padding: 0 var(--hq-space-md); border: 0; border-radius: var(--hq-radius-thumb);
   background: transparent; color: var(--hq-segmented-fg); font: var(--hq-type-label); white-space: nowrap; cursor: pointer;
-  transition: color var(--hq-duration-fast) var(--hq-ease-standard), background var(--hq-duration-fast) var(--hq-ease-standard);
+  transition: color var(--hq-duration-fast) var(--hq-ease-standard);
 }
-.hq-segmented--sm .hq-segmented-item { height: calc(var(--hq-size-control-sm) - 2 * var(--hq-space-3xs)); padding: 0 var(--hq-space-sm); }
+.hq-segmented-item::before {
+  content: ""; position: absolute; z-index: -1; inset: var(--hq-space-3xs); border-radius: var(--hq-radius-thumb); background: transparent;
+  transition: background var(--hq-duration-fast) var(--hq-ease-standard);
+}
+.hq-segmented--sm .hq-segmented-item { height: var(--hq-size-control-sm); padding: 0 var(--hq-space-sm); }
 .hq-segmented-item:hover { color: var(--hq-segmented-fg-hover); }
-.hq-segmented-item:hover:not([aria-checked="true"]):not(:disabled) { background: var(--hq-segmented-bg-hover); }
+.hq-segmented-item:hover:not([aria-checked="true"]):not(:disabled)::before { background: var(--hq-segmented-bg-hover); }
 .hq-segmented-item[aria-checked="true"] { color: var(--hq-segmented-thumb-fg); font-weight: var(--hq-font-weight-semibold); }
 /* The thumb sits behind the item, so hovering the chosen segment recolours the thumb. */
 .hq-segmented:has(.hq-segmented-item[aria-checked="true"]:hover:not(:disabled)) > .hq-segmented-thumb { background: var(--hq-segmented-thumb-hover); }
