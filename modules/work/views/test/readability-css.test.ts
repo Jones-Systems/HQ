@@ -61,8 +61,24 @@ describe('navigation, List and Timeline', () => {
     expect(nav).toMatch(/\.wd-topbar:has\(\.wd-capture:focus-within, \.wd-capture\[data-alert="true"\]\) \{ align-items: flex-start; \}/u);
   });
 
+  it('lets a List date chip wrap onto a second line rather than cut its date off', () => {
+    expect(list).toMatch(/\.wl-table \.wv-date \{[^}]*white-space: normal/u);
+  });
+
   it('keeps List titles on one line at 1440 px: columns drop before the title shrinks', () => {
     expect(list).toMatch(/@container[^{]*\(max-width: 1260px\)/u);
+  });
+
+  it('keeps the Timeline label column wide enough at 760 px for two lines of title, and the table at least as wide as its columns', () => {
+    const m = /@media \(max-width: 960px\) \{[\s\S]*?\.wv-tl \{ --wv-tl-label: (\d+)px; --wv-tl-dates: (\d+)px; min-width: (\d+)px; \}/u.exec(timeline);
+    expect(m).not.toBeNull();
+    const [label, dates, min] = [Number(m![1]), Number(m![2]), Number(m![3])];
+    expect(label).toBeGreaterThanOrEqual(240);
+    expect(min).toBeGreaterThanOrEqual(label + 480 + dates);
+  });
+
+  it('wraps the Timeline date text at the narrow breakpoint instead of ending it with an ellipsis', () => {
+    expect(timeline).toMatch(/@media \(max-width: 960px\) \{[\s\S]*?\.wv-tl-date-text \{ white-space: normal;/u);
   });
 
   it('wraps Timeline titles onto two lines before cutting them', () => {

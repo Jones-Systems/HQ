@@ -18,7 +18,9 @@
 .wl-table .wv-col-horizon { width: 116px; }
 .wl-table .wv-col-priority { width: 108px; }
 .wl-table .wv-col-area { width: 120px; }
-.wl-table .wv-col-date { width: 168px; }
+.wl-table .wv-col-date { width: 184px; }
+/* "Target passed · Nov 21" needs about 156 px plus the cell's padding, so the column is 184. Where it is narrower (below 860 px) the chip wraps rather than cut the date off. */
+.wl-table .wv-date { white-space: normal; padding-block: 2px; line-height: 1.25; }
 .wl-table .wv-col-steps { width: 72px; }
 .wl-table .wv-col-updated { width: 104px; }
 

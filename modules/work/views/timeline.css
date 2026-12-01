@@ -102,5 +102,7 @@
 
 /* The window is narrower than the table: keep every column, let the frame scroll, and tighten the label columns. */
 @media (max-width: 960px) {
-  .wv-tl { --wv-tl-label: 188px; --wv-tl-dates: 140px; min-width: 820px; }
+  .wv-tl { --wv-tl-label: 252px; --wv-tl-dates: 140px; min-width: 880px; }
+  /* "Start Nov 1 · Target Feb 2027" is wider than the 140 px column: two lines rather than an ellipsis. */
+  .wv-tl-date-text { white-space: normal; line-height: 1.25; }
 }
