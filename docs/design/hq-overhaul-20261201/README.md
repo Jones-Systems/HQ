@@ -77,8 +77,8 @@ Owner scope update (09:46 UTC): iterate continuously (variations → critique �
 
 | Round | Areas | Started | Status |
 | --- | --- | --- | --- |
-| R1 | D1 foundation, D2 shell, D3 board & flows, D4 scheduling (Opus + Fable each) | 09:50 UTC | All four published. D4 critiqued (Opus base + nine Fable ideas); D1 critiqued (Opus Tempered base + three Strata rules); D2 (Fable incomplete, see below) and D3 critiques running |
-| R2 | D4 scheduling and D1 foundation: converge on the merged direction; both answers to open decisions; 760×560; forced colours | 11:20 UTC | Opus producers running; Fable slots empty (usage limit) |
+| R1 | D1 foundation, D2 shell, D3 board & flows, D4 scheduling (Opus + Fable each) | 09:50 UTC | Done. All four published with critiques; each recommends the Opus direction as base with named Fable ideas merged (D1 Tempered + 3 Strata rules; D2 Quiet Frame + Meridian ideas; D3 Drafting Table + 11 Threadline ideas; D4 Fine Grain + 9 Daybook ideas). Build specs sent to builders |
+| R2 | D1, D2, D3, D4: converge on the merged direction; both answers to open decisions side by side; 760×560; forced colours | 11:20–11:45 UTC | Opus producers running; bolder slots empty (Fable usage limit; owner asked about an Opus stand-in) |
 
 ## Assumptions
 
