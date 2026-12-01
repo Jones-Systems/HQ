@@ -2,6 +2,7 @@ import { withSectionErrorBoundary } from './SectionErrorBoundary.tsx';
 import { use, useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
 import type { ProjectContext } from '@hq/contracts';
 import { InlineNotice, Presence, StateView } from '@hq/ui';
+import { itemSub } from '../../../ui/src/navigation.ts';
 import type { DesignSectionProps, JsonValue } from '../../../ui/contract.ts';
 import { CanvasWorkspace } from '../../../canvas/src/view/index.ts';
 import type { CanvasItemProvider, ProjectId as CanvasProjectId } from '../../../canvas/src/contract.ts';
@@ -101,7 +102,7 @@ function useBoardLinks(workspace: DesignWorkspace, project: ProjectContext, open
   const [flows, setFlows] = useState<readonly FlowDocument[]>([]);
   useEffect(() => {
     let live = true;
-    const request = workspace.bridged ? workspace.flowsFor(project, { revision }) : workspace.flowsFor(project);
+    const request = workspace.flowsFor(project, { revision });
     Promise.resolve(request).then(
       (found) => { if (live) setFlows('flows' in found ? found.flows : [found.flow]); },
       () => { if (live) setFlows([]); },
@@ -140,7 +141,8 @@ function LoadedCanvas({ env, project, own, state, surface, scope, navigate }: {
   const renderers = useMemo(() => createCanvasRenderers({ captures, flows, surface }), [captures, flows, surface]);
 
   const openFlows = useCallback(() => navigate({ nav: 'resources', section: 'flows' }), [navigate]);
-  const marks = useBoardLinks(workspace, project, openFlows);
+  const openFlow = useCallback((flow: FlowDocument) => navigate({ nav: 'resources', section: 'flows', sub: itemSub(flow.id) }), [navigate]);
+  const marks = useBoardLinks(workspace, project, openFlow);
   // Linking on the board writes a real hotspot into one of this project's saved flows; the board stores nothing itself.
   const connect = useMemo(() => createBoardConnectPort({
     isScreen: (placement) => env.registry.describe(placement.ref).status === 'ready',

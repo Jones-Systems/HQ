@@ -5,6 +5,7 @@
  * leave it. It takes no preview, source or Runs ports, so it cannot launch, send or dispatch anything, and its
  * records never reach a durable store.
  */
+import { createSampleDiscovery } from '../bridged-discovery.ts';
 import { createBridgeWorkspaceDocuments } from '../bridge-documents.ts';
 import { SAMPLE_TAG } from '../labels.ts';
 import { createDesignWorkspace, type DesignWorkspace } from '../workspace.ts';
@@ -27,7 +28,8 @@ export async function createSampleWorkspace(): Promise<SampleWorkspace> {
   const memory = createMemoryTransport();
   const documents = createBridgeWorkspaceDocuments(memory.transport);
   const report = await seedSampleWorkspace(documents);
-  const workspace = createDesignWorkspace(documents, {}, { storageTag: SAMPLE_TAG });
+  const workspace = createDesignWorkspace(documents, { previewBookmark: { read: () => null, write() {} } },
+    { storageTag: SAMPLE_TAG, createDiscovery: createSampleDiscovery });
   if (!workspace.bridged) throw new Error('The sample workspace must run the bridged composition');
   workspace.activeProject.set(SAMPLE_PROJECT);
   return { workspace, memory, report };

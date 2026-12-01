@@ -1,9 +1,10 @@
 import { withSectionErrorBoundary } from './SectionErrorBoundary.tsx';
 import { use, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { animateElement, Button, InlineNotice, useReducedMotion, useToast } from '@hq/ui';
+import { itemIdOf } from '../../../ui/src/navigation.ts';
 import type { DesignSectionProps } from '../../../ui/contract.ts';
 import type { FlowDocument, Screen } from '../../../flows/src/contract.ts';
-import { flowId, projectId as flowProjectId } from '../../../flows/src/contract.ts';
+import { flowId } from '../../../flows/src/contract.ts';
 import { FlowsWorkspace, parseFlowMode, type FlowMode, type FlowsUi } from '../../../flows/src/views.ts';
 import '../../../flows/src/flows.css';
 import { FAKE_TAG, SYNTHETIC_TAG } from '../labels.ts';
@@ -34,11 +35,12 @@ function useFlowsUi(): FlowsUi {
 /** "Rate this flow": queues the flow for Taste and confirms with one toast that can open Taste. Nothing is rated here. */
 function useRateFlow(flow: FlowDocument | null, navigate: DesignSectionProps['navigate']): { readonly onRate?: () => void; readonly rated?: boolean } {
   const toast = useToast();
-  const queue = useHandoffQueue();
+  const { tasteQueue } = useDesignWorkspace();
+  const queue = useHandoffQueue(tasteQueue);
   if (flow === null) return {};
   return {
     rated: queue.some((item) => item.kind === 'flow' && item.id === flow.id),
-    onRate: () => { sendToTaste({ id: flow.id, kind: 'flow', label: flow.title, detail: screensText(flow.screens.length), from: 'flows' }, navigate, toast); },
+    onRate: () => { sendToTaste({ id: flow.id, kind: 'flow', label: flow.title, detail: screensText(flow.screens.length), from: 'flows' }, navigate, toast, tasteQueue); },
   };
 }
 
@@ -48,12 +50,13 @@ function FlowsViewContent({ context: shell, navigate, sub, navigateSub }: Design
   // The project opened in Projects (or the sample), not only the shell's: Flows works on the same project as Review.
   const context = useDesignProject(shell);
   const modes = { mode: parseFlowMode(sub), onModeChange: navigateSub } as const;
-  if (workspace.bridged) return <BridgedFlows context={context} navigate={navigate} workspace={workspace} {...modes} />;
+  if (workspace.bridged) return <BridgedFlows requestedFlow={sub === null ? null : itemIdOf(sub)} context={context} navigate={navigate} workspace={workspace} {...modes} />;
   return <ExampleFlows context={context} navigate={navigate} workspace={workspace} {...modes} />;
 }
 
 function ExampleFlows({ context, navigate, workspace, mode, onModeChange }: { mode: FlowMode; onModeChange: (mode: FlowMode) => void; navigate: DesignSectionProps['navigate']; context: DesignSectionProps['context']; workspace: Extract<DesignWorkspace, { bridged: false }> }) {
-  const { flow, binding, previews, warm } = use(workspace.flowsFor(context));
+  const revision = useProjectContentRevision(workspace, context.id);
+  const { flow, binding, previews, warm } = use(workspace.flowsFor(context, { revision }));
   const ui = useFlowsUi();
   const rate = useRateFlow(flow, navigate);
   return <SectionFrame lane="T11 flows" entry="flows/src/views.ts › FlowsWorkspace" tags={[FAKE_TAG, SYNTHETIC_TAG]}
@@ -103,9 +106,9 @@ function NoFlowsYet({ onShowPreview }: { onShowPreview: () => void }) {
   </section>;
 }
 
-function BridgedFlows({ context, navigate, workspace, mode, onModeChange }: { mode: FlowMode; onModeChange: (mode: FlowMode) => void; navigate: DesignSectionProps['navigate']; context: DesignSectionProps['context']; workspace: Extract<DesignWorkspace, { bridged: true }> }) {
+function BridgedFlows({ requestedFlow, context, navigate, workspace, mode, onModeChange }: { requestedFlow: string | null; mode: FlowMode; onModeChange: (mode: FlowMode) => void; navigate: DesignSectionProps['navigate']; context: DesignSectionProps['context']; workspace: Extract<DesignWorkspace, { bridged: true }> }) {
   const revision = useProjectContentRevision(workspace, context.id);
-  const { flows: stored, readCapture, repository } = use(workspace.flowsFor(context, { revision }));
+  const { flows, readCapture, repository } = use(workspace.flowsFor(context, { revision }));
 
   const { interactive } = workspace;
   const toast = useToast();
@@ -124,13 +127,14 @@ function BridgedFlows({ context, navigate, workspace, mode, onModeChange }: { mo
       } catch { return null; }
     })).then((found) => { if (current) setElsewhere(found.filter((entry) => entry !== null)); });
     return () => { current = false; };
-  }, [live.items, context.id, repository]);
+  }, [live.items, context.id, repository, revision]);
   const panel = useRef<HTMLDivElement>(null);
-  // Screens added in this session are saved before the listing is read again, so the live copy is newer.
-  const fresh = live.flow !== null && live.flow.projectId === flowProjectId(context.id) ? live.flow : null;
-  const flows: readonly FlowDocument[] = fresh === null ? stored
-    : stored.some((flow) => flow.id === fresh.id) ? stored.map((flow) => flow.id === fresh.id ? fresh : flow) : [...stored, fresh];
-  const [chosen, setChosen] = useState<string | null>(null);
+  const [selection, setSelection] = useState({ requestedFlow, chosen: requestedFlow });
+  let chosen = selection.chosen;
+  if (selection.requestedFlow !== requestedFlow) {
+    chosen = requestedFlow ?? chosen;
+    setSelection({ requestedFlow, chosen });
+  }
   const flow = flows.find((item) => item.id === chosen) ?? flows.find((item) => live.selected !== null && String(item.projectId) === String(live.selected.entry.sourceProjectId)) ?? flows[0] ?? null;
   const previews = useFlowCapturePreviews(flow?.screens ?? [], readCapture);
   const rate = useRateFlow(flow, navigate);
@@ -149,7 +153,7 @@ function BridgedFlows({ context, navigate, workspace, mode, onModeChange }: { mo
     ? <div className="hqd-flows__switcher" role="group" aria-label="Saved flows">
       <span className="hqd-flows__label">Saved flows</span>
       <div className="hqd-flows__segmented">
-        {flows.map((item) => <button key={item.id} type="button" className="hqd-flows__seg" aria-pressed={item.id === flow?.id} onClick={() => setChosen(item.id)}>
+        {flows.map((item) => <button key={item.id} type="button" className="hqd-flows__seg" aria-pressed={item.id === flow?.id} onClick={() => setSelection({ requestedFlow, chosen: item.id })}>
           {item.title} <small>{screensText(item.screens.length)}</small>
         </button>)}
         {elsewhere.map(({ item, flow: other }) => <button key={other.id} type="button" className="hqd-flows__seg" aria-pressed={false} disabled={live.busy || live.held}

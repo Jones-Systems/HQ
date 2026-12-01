@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { Suspense } from 'react';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, it } from 'vitest';
 import { loadArrangement } from '../../../canvas/src/codec.ts';
@@ -7,6 +8,12 @@ import { createBridgeWorkspaceDocuments } from '../bridge-documents.ts';
 import { createWorkspaceCaptureImages } from '../compare-catalog.ts';
 import { createDesignSession, workspaceHasNoProjects } from '../design-session.tsx';
 import { SAMPLE_TAG } from '../labels.ts';
+import { createMemoryTransport } from '../sample/memory-transport.ts';
+import { DiscoveryView } from '../views/DiscoveryView.tsx';
+import { ProjectsView } from '../views/ProjectsView.tsx';
+import { TasteSourcesView } from '../views/TasteSourcesView.tsx';
+import { useHandoffQueue } from '../sources/taste-handoff.ts';
+import type { DesignSectionProps } from '../../../ui/contract.ts';
 import { createSampleWorkspace, SAMPLE_PROJECT } from '../sample/index.ts';
 import { renderScene, renderThumbnail, SCENES } from '../sample/larkspur.ts';
 import { createTransportDouble } from './bridge-double.ts';
@@ -28,7 +35,9 @@ describe('sample workspace', () => {
     assert.match(SAMPLE_TAG.text, /session only/i);
     assert.match(SAMPLE_PROJECT.name, /sample/i);
     assert.equal(workspace.activeProject.current()?.id, SAMPLE_PROJECT.id);
-    const env = await workspace.contentFor(SAMPLE_PROJECT);
+    const firstRead = workspace.contentFor(SAMPLE_PROJECT);
+    assert.equal(workspace.contentFor(SAMPLE_PROJECT), firstRead);
+    const env = await firstRead;
     assert.equal(env.tag, SAMPLE_TAG, 'Projects shows the sample label, not "Saved on this device"');
     assert.ok(env.content.versions.length >= 8);
     assert.equal(env.content.versions.length, report.versions);
@@ -170,4 +179,103 @@ describe('sample label in the section frame', () => {
     await act(async () => { session.enterSample(); });
     await screen.findByRole('button', { name: 'Leave sample' });
   });
+});
+
+const sectionProps: DesignSectionProps = {
+  context: { id: 'owner-project', name: 'Owner project' }, appearance: 'light', sectionId: 'projects',
+  state: { read: () => undefined, write: () => true }, sub: null, subExplicit: false,
+  navigate() {}, navigateSub() {}, proposeProjectSwitch() {}, onCommand: () => () => {},
+  surface: (kind) => ({ 'data-hqd-surface': kind, style: { colorScheme: 'normal', filter: 'none', mixBlendMode: 'normal',
+    opacity: 1, isolation: 'isolate', forcedColorAdjust: 'none', backgroundColor: 'transparent' } }),
+};
+
+it('opens sample Projects and Discovery without calling the desktop catalog through exit', async () => {
+  const owner = createTransportDouble();
+  const descriptor = Object.getOwnPropertyDescriptor(window, 'hqServices');
+  Object.defineProperty(window, 'hqServices', { configurable: true, value: { design: owner.transport } });
+  try {
+    const session = createDesignSession({ documents: null });
+    const durable = createDesignWorkspace(null);
+    session.enterSample();
+    const pane = (which: 'projects' | 'discovery') => <DesignSessionProvider session={session} durable={durable}>
+      <Suspense fallback={null}>{session.mode() === 'sample' &&
+        (which === 'projects' ? <ProjectsView {...sectionProps} /> : <DiscoveryView {...sectionProps} />)}</Suspense>
+    </DesignSessionProvider>;
+    await session.decided;
+    await session.sample();
+    let view!: ReturnType<typeof render>;
+    await act(async () => { view = render(pane('projects')); });
+    await screen.findByText(SAMPLE_PROJECT.name);
+    assert.equal(screen.queryByRole('button', { name: 'Choose projects folder' }), null);
+    await act(async () => { view.rerender(pane('discovery')); });
+    await screen.findByText(/Saved catalog snapshot/u);
+    assert.equal(screen.queryByText(SAMPLE_PROJECT.name), null);
+    await act(async () => { session.leaveSample(); view.rerender(pane('discovery')); });
+    assert.deepEqual(owner.calls, []);
+  } finally {
+    if (descriptor) Object.defineProperty(window, 'hqServices', descriptor);
+    else Reflect.deleteProperty(window, 'hqServices');
+  }
+});
+
+it('preserves the owner Taste queue while sample Taste uses its own project and discards its queue on exit', async () => {
+  const session = createDesignSession({ documents: null });
+  const durable = createDesignWorkspace(null);
+  durable.tasteQueue.add({ id: 'same', kind: 'reference', label: 'Owner reference', from: 'references' });
+  session.enterSample();
+  const { workspace } = await session.sample();
+  workspace.tasteQueue.add({ id: 'same', kind: 'reference', label: 'Sample component reference', from: 'components' });
+  const QueueContents = () => {
+    const { tasteQueue } = useDesignWorkspace();
+    const queued = useHandoffQueue(tasteQueue);
+    return <output aria-label="Current workspace queue">{queued.map((item) => item.label).join(', ')}</output>;
+  };
+  render(<DesignSessionProvider session={session} durable={durable}>
+    <QueueContents />
+    <Suspense fallback={null}>{session.mode() === 'sample' && <TasteSourcesView {...sectionProps} />}</Suspense>
+  </DesignSessionProvider>);
+  const versions = await screen.findByRole('combobox', { name: 'Version to rate' }) as HTMLSelectElement;
+  assert.equal(versions.options.length, 9, 'the sample’s eight versions should be usable under another shell project');
+  assert.equal(screen.getByLabelText('Current workspace queue').textContent, 'Sample component reference');
+  assert.equal(screen.queryByText('Owner reference'), null);
+  workspace.tasteQueue.remove('same', 'reference');
+  workspace.tasteQueue.add({ id: 'sample-only', kind: 'component', label: 'Sample component', from: 'components' });
+  await act(async () => { session.leaveSample(); });
+  assert.equal(screen.getByLabelText('Current workspace queue').textContent, 'Owner reference');
+  assert.deepEqual(durable.tasteQueue.snapshot().map((item) => item.label), ['Owner reference']);
+  await act(async () => { session.enterSample(); });
+  assert.deepEqual((await session.sample()).workspace.tasteQueue.snapshot(), []);
+});
+
+it('rejects competing sample creates and updates at the same revision', async () => {
+  const { transport, writes } = createMemoryTransport();
+  const put = (expectedRevision: number | null, value: string) => transport.call('doc.put', { key: 'flow', value, expectedRevision });
+  for (const observed of [null, 1]) {
+    const outcomes = await Promise.all([put(observed, 'left'), put(observed, 'right')]);
+    const accepted = outcomes.find((result) => result.ok);
+    assert.ok(accepted?.ok);
+    assert.equal(outcomes.filter((result) => !result.ok && result.kind === 'conflict').length, 1);
+    const stored = await transport.call('doc.get', { key: 'flow' });
+    assert.ok(stored.ok);
+    assert.deepEqual(stored.value, accepted.value);
+    assert.equal(stored.value?.revision, (observed ?? 0) + 1);
+  }
+  assert.equal(writes(), 2);
+});
+
+
+it('defers the empty-registry read and builds the sample once on Design entry', async () => {
+  const owner = createTransportDouble();
+  let builds = 0;
+  const session = createDesignSession({ documents: createBridgeWorkspaceDocuments(owner.transport), build: () => {
+    builds += 1;
+    return createSampleWorkspace();
+  } });
+  await Promise.resolve();
+  assert.equal(owner.calls.length, 0);
+  assert.equal(builds, 0);
+  assert.equal(await session.decided, 'sample');
+  assert.equal(await session.decided, 'sample');
+  assert.equal((await session.sample()).workspace.activeProject.current()?.id, SAMPLE_PROJECT.id);
+  assert.equal(builds, 1);
 });

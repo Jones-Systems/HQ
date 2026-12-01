@@ -39,11 +39,13 @@ export function createMemoryTransport(): MemoryTransport {
           return ok(documents.get((params as DesignServiceParams['doc.get']).key) ?? null);
         case 'doc.put': {
           const input = params as DesignServiceParams['doc.put'];
+          const value = clone(input.value);
+          const valueDigest = await authoringDigest(value);
           const old = documents.get(input.key);
           if (input.expectedRevision !== undefined && input.expectedRevision !== (old?.revision ?? null)) return { ok: false, kind: 'conflict' };
           const stored: StoredDocument = {
             namespace: 'workspace', key: input.key, revision: (old?.revision ?? 0) + 1,
-            valueDigest: await authoringDigest(input.value), updatedAt: new Date().toISOString(), value: clone(input.value),
+            valueDigest, updatedAt: new Date().toISOString(), value,
           } as StoredDocument;
           documents.set(input.key, stored);
           writes += 1;

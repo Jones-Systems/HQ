@@ -13,6 +13,7 @@ import { addHotspot, addScreen, declareRoute, retargetHotspot } from '../../flow
 import { deriveEdges, indexFlow } from '../../flows/src/edges.ts';
 import { jcsDigest } from '../../flows/src/jcs.ts';
 import type { FlowRepository } from '../../flows/src/repository.ts';
+import { writeFlowRevision } from './flow-write.ts';
 
 /** What the board knows about one end: the version a card pins, and the capture record that version came from. */
 export interface ConnectEnd {
@@ -190,18 +191,16 @@ export interface FlowEntry {
 export type EntryOutcome =
   | { readonly status: 'done'; readonly entry: FlowEntry }
   | { readonly status: 'changed'; readonly flowTitle: string }
+  | { readonly status: 'uncertain'; readonly flowTitle: string }
   | { readonly status: 'failed'; readonly reason: string };
 
 type Store = Pick<FlowRepository, 'load' | 'save'>;
 
 export async function commitConnect(store: Store, plan: { readonly before: FlowDocument; readonly after: FlowDocument }, summary: string): Promise<EntryOutcome> {
   try {
-    // Never write over a flow that moved on since it was read.
-    const [now, expected] = await Promise.all([store.load(plan.before.id as FlowId), jcsDigest(plan.before)]);
-    if (now.status !== 'ok' || await jcsDigest(now.flow) !== expected) return { status: 'changed', flowTitle: plan.before.title };
-    await store.save(plan.after);
-    const [beforeDigest, afterDigest] = [expected, await jcsDigest(plan.after)];
-    return { status: 'done', entry: { flowId: plan.before.id, flowTitle: plan.before.title, summary, before: plan.before, after: plan.after, beforeDigest, afterDigest } };
+    const [beforeDigest, afterDigest] = await Promise.all([jcsDigest(plan.before), jcsDigest(plan.after)]);
+    const entry = { flowId: plan.before.id, flowTitle: plan.before.title, summary, before: plan.before, after: plan.after, beforeDigest, afterDigest };
+    return await swap(store, entry, 'before');
   } catch (error) {
     return { status: 'failed', reason: error instanceof Error ? error.message : 'The flow could not be saved.' };
   }
@@ -211,9 +210,15 @@ async function swap(store: Store, entry: FlowEntry, from: 'after' | 'before'): P
   const to = from === 'after' ? 'before' : 'after';
   try {
     const now = await store.load(entry.flowId as FlowId);
-    if (now.status !== 'ok' || await jcsDigest(now.flow) !== (from === 'after' ? entry.afterDigest : entry.beforeDigest)) return { status: 'changed', flowTitle: entry.flowTitle };
-    await store.save(entry[to]);
-    return { status: 'done', entry };
+    const expectedDigest = from === 'after' ? entry.afterDigest : entry.beforeDigest;
+    if (now.status !== 'ok' || await jcsDigest(now.flow) !== expectedDigest) return { status: 'changed', flowTitle: entry.flowTitle };
+    const result = await writeFlowRevision(store, entry[to], now.revision, to === 'after' ? entry.afterDigest : entry.beforeDigest);
+    switch (result.status) {
+      case 'saved': return { status: 'done', entry };
+      case 'conflict': return { status: 'changed', flowTitle: entry.flowTitle };
+      case 'uncertain': return { status: 'uncertain', flowTitle: entry.flowTitle };
+      case 'failed': return result;
+    }
   } catch (error) {
     return { status: 'failed', reason: error instanceof Error ? error.message : 'The flow could not be saved.' };
   }

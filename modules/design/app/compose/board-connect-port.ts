@@ -37,11 +37,14 @@ export function endFor(content: ProjectContent, placement: Placement): ConnectEn
 
 type Store = Awaited<ReturnType<BoardConnectDeps['flows']>>;
 
+const uncertainMessage = (title: string) => `Couldn’t confirm the save to ${title}. Check the current flow before trying again.`;
+
 /** An undo or redo for one flow entry: applies only while the flow is as the edit left it, and tells the board either way. */
 function entryRunner(deps: BoardConnectDeps, store: Store, entry: FlowEntry) {
   return (apply: typeof reverseEntry, stale: string) => async (): Promise<ActionResult> => {
     const outcome = await apply(store.repository, entry);
     if (outcome.status === 'done') { deps.changed(); return { ok: true }; }
+    if (outcome.status === 'uncertain') { deps.changed(); return { ok: false, message: uncertainMessage(outcome.flowTitle), open: deps.open }; }
     if (outcome.status === 'changed') return { ok: false, message: stale.replace('{flow}', outcome.flowTitle), open: deps.open };
     return { ok: false, message: `Couldn\u2019t save the flow: ${outcome.reason}` };
   };
@@ -73,6 +76,7 @@ export function createBoardConnectPort(deps: BoardConnectDeps): ConnectPort {
         if (plan.status === 'refused') return { status: 'refused', message: plan.reason };
         const summary = `pointed ${plan.label} at ${plan.targetName}`;
         const saved = await commitConnect(store.repository, plan, summary);
+        if (saved.status === 'uncertain') { deps.changed(); return { status: 'uncertain', message: uncertainMessage(saved.flowTitle) }; }
         if (saved.status === 'changed') return { status: 'changed', message: `${saved.flowTitle} changed while you were choosing. Nothing was written. Try again.` };
         if (saved.status === 'failed') return { status: 'failed', message: `Couldn\u2019t save ${plan.flowTitle}: ${saved.reason}. Nothing was changed.` };
         deps.changed();
@@ -107,6 +111,7 @@ export function createBoardConnectPort(deps: BoardConnectDeps): ConnectPort {
       }
       const summary = `linked ${source.title} to ${target.title}`;
       const saved = await commitConnect(store.repository, plan, summary);
+      if (saved.status === 'uncertain') { deps.changed(); return { status: 'uncertain', message: uncertainMessage(saved.flowTitle) }; }
       if (saved.status === 'changed') return { status: 'changed', message: `${saved.flowTitle} changed while you were linking. Nothing was written. Try again.` };
       if (saved.status === 'failed') return { status: 'failed', message: `Couldn’t save ${plan.flowTitle}: ${saved.reason}. Nothing was linked.` };
       deps.changed();

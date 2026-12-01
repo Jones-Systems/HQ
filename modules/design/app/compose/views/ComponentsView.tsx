@@ -38,7 +38,7 @@ function ComponentsViewContent({ context: shell, appearance, navigate, sub, navi
         label: `${name} · ${variantName}`,
         detail: `r${revision}`,
         from: 'components',
-      }, navigate, toast)} />
+      }, navigate, toast, workspace.tasteQueue)} />
   </SectionFrame>;
 }
 

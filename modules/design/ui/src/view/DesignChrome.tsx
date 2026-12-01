@@ -138,7 +138,9 @@ export function DesignChrome({ port, shell, core, registry, projects, mac, useKi
     if (!sameLocation(next, requested)) port.navigate(formatDestination(next));
   };
   const navigateSub = (sub: string | null) => {
-    if (activeSection !== undefined) go({ nav: location.nav, section: activeSection.id, sub });
+    if (activeSection === undefined) return;
+    if (sub === null) payloads.setView(projectId, activeSection.id, null);
+    go({ nav: location.nav, section: activeSection.id, sub });
   };
   const setPanels = (next: typeof session.panels) => {
     for (const panel of ['sidebar', 'inspector'] as const) {

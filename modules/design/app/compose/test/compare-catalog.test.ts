@@ -220,3 +220,14 @@ describe('production Compare composition', () => {
     assert.equal(double.calls.length - start, 1);
   });
 });
+
+it('keeps the path and hash state separate in the version summary and static capture', async () => {
+  const { catalog, repository } = await fixture();
+  await repository.update(projectId(alpha.id), (content, now) => addVersion(content, {
+    id: second, viewId: view, label: 'Details', origin: 'owner-created',
+    capture: { route: '/p?q=1#details', viewport, captureDigest: digest },
+  }, now));
+  const version = await catalog.getVersion(compareVersionId(second));
+  assert.deepEqual([version?.route, version?.state], ['/p?q=1', '#details']);
+  assert.deepEqual([version?.captures[0]?.route, version?.captures[0]?.state], ['/p?q=1', '#details']);
+});

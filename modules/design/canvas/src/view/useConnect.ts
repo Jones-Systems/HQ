@@ -3,7 +3,7 @@ import { useToast } from '@hq/ui';
 import { createActionLog, type LoggedAction, type LogOutcome } from '../action-log.ts';
 import { itemAt, orderTargets, stepTarget, type ConnectPort, type ConnectResult, type ConnectView, type RetargetChoice, type RetargetChoices } from '../connect.ts';
 import type { NodeId, Placement, Point } from '../contract.ts';
-import { redoAvailable, type CanvasAction, type CanvasState } from '../controller.ts';
+import { type CanvasAction, type CanvasState } from '../controller.ts';
 import { keyCommand } from '../input.ts';
 
 interface Linking {
@@ -75,7 +75,7 @@ export function useConnect({ port, state, stateRef, dispatch, placements, titleO
 
   const undoEntry = useCallback(async (entry: LoggedAction) => showOutcome(await log.undoEntry(entry)), [log, showOutcome]);
 
-  /** A write that landed goes on the log and gets a toast with Undo; anything else says why nothing was written. */
+  /** A write that landed goes on the log and gets a toast with Undo; other outcomes explain whether the write was refused or uncertain. */
   const settle = useCallback((result: Exclude<ConnectResult, { status: 'choose-flow' }>, said: string) => {
     if (result.status === 'linked') {
       const entry: LoggedAction = { summary: result.summary, marker: stateRef.current.history.past.length, undo: result.undo, redo: result.redo };
@@ -206,7 +206,7 @@ export function useConnect({ port, state, stateRef, dispatch, placements, titleO
   };
 
   const runUndo = useCallback(async (edits: number) => showOutcome(await log.undo(edits)), [log, showOutcome]);
-  const runRedo = useCallback(async (edits: number, canvasCanRedo: boolean) => showOutcome(await log.redo(edits, canvasCanRedo)), [log, showOutcome]);
+  const runRedo = useCallback(async (edits: number) => showOutcome(await log.redo(edits)), [log, showOutcome]);
 
   /** Undo and Redo from any source reach the newest entry across the arrangement and the flow log. */
   const guardedDispatch = useCallback((action: CanvasAction) => {
@@ -216,7 +216,7 @@ export function useConnect({ port, state, stateRef, dispatch, placements, titleO
     const undo = action.type === 'undo' || command?.kind === 'undo';
     const redo = action.type === 'redo' || command?.kind === 'redo';
     if (undo && log.canUndo(edits)) { void runUndo(edits); return; }
-    if (redo && log.canRedo(edits, redoAvailable(current))) { void runRedo(edits, redoAvailable(current)); return; }
+    if (redo && log.canRedo(edits)) { void runRedo(edits); return; }
     dispatch(action);
   }, [dispatch, log, runRedo, runUndo, stateRef]);
 
@@ -235,7 +235,7 @@ export function useConnect({ port, state, stateRef, dispatch, placements, titleO
     canRetarget: enabled && port?.retarget !== undefined,
     dispatch: guardedDispatch,
     canUndo: log.canUndo(edits),
-    canRedo: log.canRedo(edits, redoAvailable(state)),
+    canRedo: log.canRedo(edits),
     linking: linking !== null,
     enabled,
   };

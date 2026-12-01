@@ -6,6 +6,7 @@
  */
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { toastStore } from '@hq/ui';
 import { arrangementKey, encodeArrangement } from '../../src/codec.ts';
 import type { ConnectPort, RetargetChoice, RetargetChoices } from '../../src/connect.ts';
@@ -155,4 +156,14 @@ describe('the broken stub’s pill', () => {
     expect(broken.open).toHaveBeenCalledTimes(1);
     expect(screen.queryByRole('dialog')).toBeNull();
   });
+});
+
+
+it.each(['{Enter}', ' '])('activates a focused broken-link pill with %s', async (key) => {
+  const { calls } = setup();
+  await ready();
+  pill().focus();
+  await userEvent.setup().keyboard(key);
+  await waitFor(() => expect(panel()).toBeTruthy());
+  expect(calls.options).toEqual([['f-checkout', 'h-promo']]);
 });

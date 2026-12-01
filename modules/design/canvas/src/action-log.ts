@@ -27,9 +27,9 @@ export interface ActionLog {
   /** Whether the newest thing that happened was a log entry rather than an arrangement edit. */
   canUndo(arrangementEdits: number): boolean;
   /** Whether the entry just undone is the next thing to redo, with no arrangement redo ahead of it. */
-  canRedo(arrangementEdits: number, arrangementCanRedo: boolean): boolean;
+  canRedo(arrangementEdits: number): boolean;
   undo(arrangementEdits: number): Promise<LogOutcome | null>;
-  redo(arrangementEdits: number, arrangementCanRedo: boolean): Promise<LogOutcome | null>;
+  redo(arrangementEdits: number): Promise<LogOutcome | null>;
   /** Undoes one particular entry (a toast's Undo), which may not be the newest. */
   undoEntry(action: LoggedAction): Promise<LogOutcome | null>;
   readonly size: () => number;
@@ -42,7 +42,8 @@ export function createActionLog(): ActionLog {
   let undone: LoggedAction[] = [];
 
   const newest = (edits: number) => { const top = done.at(-1); return top !== undefined && top.marker >= edits ? top : null; };
-  const nextBack = (edits: number, canvasRedo: boolean) => { const top = undone.at(-1); return top !== undefined && top.marker === edits && !canvasRedo ? top : null; };
+  // At the same marker, the flow edit was made before the next undone arrangement edit.
+  const nextBack = (edits: number) => { const top = undone.at(-1); return top !== undefined && top.marker === edits ? top : null; };
 
   async function run(action: LoggedAction, kind: 'undid' | 'redid'): Promise<LogOutcome> {
     const result = await (kind === 'undid' ? action.undo() : action.redo());
@@ -57,7 +58,7 @@ export function createActionLog(): ActionLog {
       undone = [];
     },
     canUndo: (edits) => newest(edits) !== null,
-    canRedo: (edits, canvasRedo) => nextBack(edits, canvasRedo) !== null,
+    canRedo: (edits) => nextBack(edits) !== null,
     async undo(edits) {
       const top = newest(edits);
       if (top === null) return null;
@@ -65,8 +66,8 @@ export function createActionLog(): ActionLog {
       if (outcome.kind === 'undid') { done = done.filter((entry) => entry !== top); undone = [...undone, top]; }
       return outcome;
     },
-    async redo(edits, canvasRedo) {
-      const top = nextBack(edits, canvasRedo);
+    async redo(edits) {
+      const top = nextBack(edits);
       if (top === null) return null;
       const outcome = await run(top, 'redid');
       if (outcome.kind === 'redid') { undone = undone.filter((entry) => entry !== top); done = [...done, top]; }

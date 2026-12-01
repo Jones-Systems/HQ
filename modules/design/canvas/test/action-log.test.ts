@@ -32,15 +32,15 @@ test('after undoing an arrangement edit back past it, the entry is not the newes
   assert.equal(log.canUndo(2), true);
 });
 
-test('Undo then Redo go back and forth, and Redo waits for any arrangement redo ahead of it', async () => {
+test('Redo applies the flow before the next arrangement edit at the same marker', async () => {
   const log = createActionLog();
   const link = entry('linked', 1);
   log.push(link);
   await log.undo(1);
-  assert.equal(log.canRedo(1, false), true);
-  assert.equal(log.canRedo(1, true), false, 'the arrangement has a redo of its own to apply first');
-  assert.equal(log.canRedo(2, false), false, 'a new arrangement edit ended the redo line');
-  assert.deepEqual(await log.redo(1, false), { kind: 'redid', action: link });
+  assert.equal(log.canRedo(1), true);
+  assert.equal(log.canRedo(0), false, 'the earlier arrangement edit still needs to be restored');
+  assert.equal(log.canRedo(2), false, 'a new arrangement edit ended the redo line');
+  assert.deepEqual(await log.redo(1), { kind: 'redid', action: link });
   assert.deepEqual(link.calls, ['undo', 'redo']);
   assert.equal(log.canUndo(1), true);
 });
@@ -49,9 +49,9 @@ test('a new entry ends the redo line, as a new edit does in the arrangement', as
   const log = createActionLog();
   log.push(entry('first', 0));
   await log.undo(0);
-  assert.equal(log.canRedo(0, false), true);
+  assert.equal(log.canRedo(0), true);
   log.push(entry('second', 0));
-  assert.equal(log.canRedo(0, false), false);
+  assert.equal(log.canRedo(0), false);
 });
 
 test('an entry that can not apply says why, with its way out, and stays where it is', async () => {
@@ -62,7 +62,7 @@ test('an entry that can not apply says why, with its way out, and stays where it
   const outcome = await log.undo(0);
   assert.deepEqual(outcome, { kind: 'refused', action: stuck, message: 'Checkout changed since this link was made. Nothing was undone.', open });
   assert.equal(log.canUndo(0), true, 'still there to try again');
-  assert.equal(log.canRedo(0, false), false);
+  assert.equal(log.canRedo(0), false);
 });
 
 test('a toast can undo its own entry after a newer one, leaving the newer one in place', async () => {
@@ -71,7 +71,7 @@ test('a toast can undo its own entry after a newer one, leaving the newer one in
   log.push(older); log.push(newer);
   assert.deepEqual(await log.undoEntry(older), { kind: 'undid', action: older });
   assert.equal(log.size(), 1);
-  assert.equal(log.canRedo(0, false), false, 'an out-of-order undo is not on the redo line');
+  assert.equal(log.canRedo(0), false, 'an out-of-order undo is not on the redo line');
   assert.deepEqual(await log.undo(0), { kind: 'undid', action: newer });
   assert.equal(await log.undoEntry(older), null, 'an entry that is no longer on the log is ignored');
 });
@@ -81,7 +81,7 @@ test('the newest entry undone from its own toast can be redone', async () => {
   const only = entry('only', 0);
   log.push(only);
   await log.undoEntry(only);
-  assert.equal(log.canRedo(0, false), true);
+  assert.equal(log.canRedo(0), true);
 });
 
 test('the log keeps the latest 200 entries', () => {

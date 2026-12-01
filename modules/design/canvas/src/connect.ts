@@ -35,7 +35,7 @@ export type ConnectResult =
   | { readonly status: 'linked'; readonly flowTitle: string; readonly summary: string; readonly spoken: string; /** The toast's words, when they are not "Linked A → B in Flow". */ readonly message?: string; readonly undo: () => Promise<import('./action-log.ts').ActionResult>; readonly redo: () => Promise<import('./action-log.ts').ActionResult> }
   | { readonly status: 'choose-flow'; readonly flows: readonly { readonly id: string; readonly title: string }[] }
   | { readonly status: 'not-in-a-flow'; readonly message: string }
-  | { readonly status: 'refused' | 'changed' | 'failed'; readonly message: string };
+  | { readonly status: 'refused' | 'changed' | 'failed' | 'uncertain'; readonly message: string };
 
 const centre = (frame: Rect): Point => ({ x: frame.x + frame.width / 2, y: frame.y + frame.height / 2 });
 

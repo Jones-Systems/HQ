@@ -85,7 +85,9 @@ function StubPill({ stub, compact }: { readonly stub: ResolvedStub; readonly com
   const style = { left: stub.end.x, top: stub.end.y } as CSSProperties;
   return stub.open
     ? <button type="button" className="hq-canvas-stub-pill" data-kind={stub.kind} data-compact={compact || undefined} data-stub-id={stub.id} title={`${title} · ${stub.action ?? 'Open the flow'}`} aria-label={compact ? stub.label : undefined} style={style}
-      onPointerDown={(event) => event.stopPropagation()} onClick={stub.open}>{text}</button>
+      onPointerDown={(event) => event.stopPropagation()}
+      onKeyDown={(event) => { if (event.key === 'Enter' || event.key === ' ') event.stopPropagation(); }}
+      onClick={stub.open}>{text}</button>
     : <span className="hq-canvas-stub-pill" data-kind={stub.kind} data-compact={compact || undefined} data-stub-id={stub.id} title={title} role={compact ? 'img' : undefined} aria-label={compact ? stub.label : undefined} style={style}>{text}</span>;
 }
 

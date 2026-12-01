@@ -1,3 +1,4 @@
+import { splitCaptureLocation } from './capture-location.ts';
 import type { CaptureImagePort, StaticCapture, VersionCatalogPort, VersionSummary } from '../../compare/src/contract.ts';
 import { captureId, parseVersionId, parseViewId, projectId, versionId, viewId } from '../../compare/src/ids.ts';
 import type { VersionRecord } from '../../projects/src/content.ts';
@@ -19,7 +20,7 @@ export function staticCaptureOf(version: VersionRecord, project: string): Static
   const { viewport } = version.capture;
   return {
     kind: 'static-capture', captureId: captureId(`${project}-${version.id}`.slice(0, 120)), versionId: versionId(version.id),
-    route: version.capture.route, state: '', viewport: { w: viewport.w, h: viewport.h, dpr: viewport.dpr },
+    ...splitCaptureLocation(version.capture.route), viewport: { w: viewport.w, h: viewport.h, dpr: viewport.dpr },
     contentSize: { width: viewport.w, height: viewport.h }, captureDigest: digest, mediaType: 'image/png', capturedAt: version.createdAt,
     origin: 'browser', fixture: version.origin === 'synthetic-fixture',
   };
@@ -39,10 +40,9 @@ export function createProjectCompareCatalog(repository: ProjectContentRepository
     const capture = staticCaptureOf(version, boundProject);
     return {
       projectId: boundProject, viewId: viewId(version.viewId), versionId: versionId(version.id),
-      label: version.label, createdAt: version.createdAt, route: version.capture.route,
+      label: version.label, createdAt: version.createdAt, ...splitCaptureLocation(version.capture.route),
       ...(version.capture.sourceRevision === undefined ? {} : { sourceRevision: version.capture.sourceRevision }),
-      // Project content does not retain a separate state. Only versions with provenance get a capture (see above).
-      state: '', captures: capture === null ? [] : [capture],
+      captures: capture === null ? [] : [capture],
     };
   };
   return {

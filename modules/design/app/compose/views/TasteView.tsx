@@ -10,13 +10,14 @@ import type { DesignFeedback } from '../errors.ts';
 import { FAKE_TAG, SYNTHETIC_TAG } from '../labels.ts';
 import { reportTasteFailures, type TasteOperation } from '../taste-failures.ts';
 import type { DesignWorkspace } from '../workspace.ts';
-import { useDesignWorkspace } from '../workspace-context.tsx';
+import { useDesignProject, useDesignWorkspace } from '../workspace-context.tsx';
 import { useProjectContentRevision } from '../content-revision.ts';
 import { SectionFrame } from './SectionFrame.tsx';
 import { withSectionErrorBoundary } from './SectionErrorBoundary.tsx';
 
-function TasteViewContent({ context, navigate }: DesignSectionProps) {
+function TasteViewContent({ context: shell, navigate }: DesignSectionProps) {
   const workspace = useDesignWorkspace();
+  const context = useDesignProject(shell);
   if (workspace.bridged) return <BridgedTaste context={context} workspace={workspace} navigate={navigate} />;
   return <PreviewTaste workspace={workspace} />;
 }
@@ -57,7 +58,7 @@ function TasteSelection({ context, content, client, navigate }: {
     return feedback === null ? rest : { ...rest, [operation]: feedback };
   })), [client]);
   // Items queued from Sources or References are rateable without choosing a saved version, even in a project that has
-  // none. The queue itself stays volatile module memory; this only decides when the queue-only panel is on screen.
+  // none. The queue itself stays in workspace memory; this only decides when the queue-only panel is on screen.
   const queued = (useTasteQueue()?.items.length ?? 0) > 0;
   // Rating the last card must not unmount the deck while it still shows "Just rated" or "Everything waiting is rated".
   const [deckOpen, setDeckOpen] = useState(false);

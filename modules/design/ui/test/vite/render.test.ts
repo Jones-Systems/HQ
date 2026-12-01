@@ -195,7 +195,8 @@ function FixtureView(props: DesignSectionProps) {
   receivedProps.push({ sectionId: props.sectionId, sub: props.sub, subExplicit: props.subExplicit });
   useEffect(() => { mountedSections.push(props.sectionId); }, [props.sectionId]);
   return createElement('div', { 'data-fixture': props.sectionId },
-    createElement('button', { type: 'button', onClick: () => props.navigateSub('swipe') }, 'Choose swipe'));
+    createElement('button', { type: 'button', onClick: () => props.navigateSub('swipe') }, 'Choose swipe'),
+    createElement('button', { type: 'button', onClick: () => props.navigateSub(null) }, 'Choose library'));
 }
 
 const fixtureEntry = (id: string, nav: string, extra: Record<string, unknown> = {}) => ({
@@ -495,4 +496,14 @@ describe('one inspector', () => {
     expect(facts.open).toBe(true);
     expect(document.querySelectorAll('aside[aria-label="Inspector"]')).toHaveLength(1);
   });
+});
+
+
+it.each(['tokens', 'motion'])('clears the remembered Components %s view on explicit library selection', async (sub) => {
+  const { screen, domain, to } = mountDesign({ destination: `resources/components/${sub}`, hosted: true });
+  await screen.findByRole('button', { name: 'Choose library' });
+  sectionPayloadsFor(domain.core.sessions).setView('alpha', 'components', sub);
+  fireEvent.click(screen.getByRole('button', { name: 'Choose library' }));
+  to('resources/components');
+  expect(lastProps()).toEqual({ sectionId: 'components', sub: null, subExplicit: false });
 });

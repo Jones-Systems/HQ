@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import type { Placement } from '../../../canvas/src/contract.ts';
 import { createFakeFlowStorage } from '../../../flows/src/fakes.ts';
-import { createFlowRepository } from '../../../flows/src/repository.ts';
+import { createFlowRepository, type FlowRepository } from '../../../flows/src/repository.ts';
 import { checkout } from '../../../flows/test/fixtures.ts';
 import type { ProjectContent } from '../../../projects/src/content.ts';
 import { createBoardConnectPort, endFor } from '../board-connect-port.ts';
@@ -18,14 +18,14 @@ const content = {
 const placement = (id: string, revision: string, providerId = PROJECT_VERSIONS_PROVIDER_ID): Placement =>
   ({ id, ref: { providerId, entityId: `view/${revision}`, revision }, frame: { x: 0, y: 0, width: 10, height: 10 }, artboardId: null, locked: false, hidden: false }) as unknown as Placement;
 
-async function world(extra: { flows?: boolean } = {}) {
+async function world(extra: { flows?: boolean; wrap?: (repo: FlowRepository) => FlowRepository } = {}) {
   const repository = createFlowRepository(createFakeFlowStorage());
   if (extra.flows !== false) await repository.save(checkout());
   const events = { changed: 0, opened: 0 };
   let n = 0;
   const port = createBoardConnectPort({
     isScreen: () => true, readContent: async () => content,
-    flows: async () => ({ repository, list: () => repository.listForProject('project-synthetic' as never) }),
+    flows: async () => ({ repository: extra.wrap?.(repository) ?? repository, list: () => repository.listForProject('project-synthetic' as never) }),
     changed: () => { events.changed += 1; }, open: () => { events.opened += 1; }, newId: (prefix) => `${prefix}-t${(n += 1)}`,
   });
   return { port, repository, events };
@@ -94,4 +94,46 @@ describe('the board link tool on this project', () => {
     // Cart already links to Checkout (the Checkout hotspot), so the same link is not made twice.
     assert.equal((await port.link(placement('a', 'v-cart-3'), placement('b', 'v-checkout-2'))).status, 'refused');
   });
+});
+
+it('reconciles link and retarget replies lost after commit and retains their Undo entries', async () => {
+  let loseReply = true;
+  const { port, repository, events } = await world({ wrap: (stored) => ({
+    ...stored,
+    async save(...args) {
+      await stored.save(...args);
+      if (loseReply) throw new Error('Lost acknowledgement');
+    },
+  }) });
+  const link = await port.link(placement('a', 'v-cart-3'), placement('b', 'v-gift-1'));
+  assert.ok(link.status === 'linked');
+  const saved = await repository.load(checkout().id);
+  assert.ok(saved.status === 'ok');
+  const hotspot = saved.flow.hotspots.at(-1)!;
+  const retarget = await port.retarget!.apply(checkout().id, hotspot.id, { kind: 'back' });
+  assert.ok(retarget.status === 'linked');
+  loseReply = false;
+  assert.deepEqual(await retarget.undo(), { ok: true });
+  assert.deepEqual(await link.undo(), { ok: true });
+  const restored = await repository.load(checkout().id);
+  assert.ok(restored.status === 'ok');
+  assert.deepEqual(restored.flow, checkout());
+  assert.equal(events.changed, 4);
+});
+
+it('reports an unresolved save and refreshes the board without retrying the write', async () => {
+  let attempted = 0;
+  const { port, events } = await world({ wrap: (stored) => ({
+    ...stored,
+    async load(...args) {
+      if (attempted > 0) throw new Error('Read-back unavailable');
+      return stored.load(...args);
+    },
+    async save() { attempted += 1; throw new Error('Lost acknowledgement'); },
+  }) });
+  const result = await port.link(placement('a', 'v-cart-3'), placement('b', 'v-gift-1'));
+  assert.ok(result.status === 'uncertain');
+  assert.match(result.message, /couldn’t confirm/i);
+  assert.equal(attempted, 1);
+  assert.equal(events.changed, 1);
 });

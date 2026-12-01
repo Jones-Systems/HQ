@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { createFakeFlowStorage } from '../../../flows/src/fakes.ts';
 import { createFlowRepository } from '../../../flows/src/repository.ts';
+import { DesignBridgeError } from '../bridge-documents.ts';
 import { jcsDigest } from '../../../flows/src/jcs.ts';
 import { checkout } from '../../../flows/test/fixtures.ts';
 import {
@@ -152,9 +153,52 @@ describe('commit, undo and redo under the digest guard', () => {
     assert.equal((await current(repo)).title, 'Someone else was here');
   });
 
-  it('reports a failed save rather than throwing', async () => {
+  it('reports a definite save refusal rather than throwing', async () => {
     const plan = ready(planConnect({ flows: [checkout()], from: cart, to: end('v-gift-1', 'Gift a tin', '/gift'), newId: ids() }));
-    const broken = { load: async () => ({ status: 'ok' as const, flow: checkout() }), save: async () => { throw new Error('disk full'); } };
-    assert.deepEqual(await commitConnect(broken, plan, 'linked'), { status: 'failed', reason: 'disk full' });
+    const broken = { load: async () => ({ status: 'ok' as const, flow: checkout(), revision: 1 }), save: async () => { throw new DesignBridgeError('read-only'); } };
+    assert.deepEqual(await commitConnect(broken, plan, 'linked'), { status: 'failed', reason: 'Design storage bridge: read-only' });
   });
+});
+
+function gateCompetingWrites(store: Awaited<ReturnType<typeof repository>>) {
+  const gate = Promise.withResolvers<void>();
+  let arrived = 0;
+  return {
+    load: store.load,
+    async save(...args: Parameters<typeof store.save>) {
+      arrived += 1;
+      if (arrived === 2) gate.resolve();
+      await gate.promise;
+      return store.save(...args);
+    },
+  };
+}
+
+it('allows exactly one competing link to write the observed flow revision', async () => {
+  const repo = await repository();
+  const first = ready(planConnect({ flows: [checkout()], from: cart, to: end('v-gift-1', 'Gift', '/gift'), newId: ids() }));
+  const second = ready(planConnect({ flows: [checkout()], from: cart, to: end('v-tea-1', 'Tea', '/tea'), newId: ids() }));
+  const gate = gateCompetingWrites(repo);
+  const outcomes = await Promise.all([commitConnect(gate, first, 'first'), commitConnect(gate, second, 'second')]);
+  assert.deepEqual(outcomes.map((result) => result.status).sort(), ['changed', 'done']);
+  const winner = outcomes.find((outcome) => outcome.status === 'done')!;
+  const stored = await repo.load(checkout().id);
+  assert.ok(stored.status === 'ok');
+  assert.deepEqual(stored.flow, winner.entry.after);
+  assert.equal(stored.revision, 2);
+});
+
+it('allows exactly one board commit or Undo to write their shared observed revision', async () => {
+  const repo = await repository();
+  const first = ready(planConnect({ flows: [checkout()], from: cart, to: end('v-gift-1', 'Gift', '/gift'), newId: ids() }));
+  const initial = await commitConnect(repo, first, 'first');
+  assert.ok(initial.status === 'done');
+  const second = ready(planConnect({ flows: [first.after], from: cart, to: donePage, newId: (prefix) => `${prefix}-second` }));
+  const gate = gateCompetingWrites(repo);
+  const [commit, undo] = await Promise.all([commitConnect(gate, second, 'next link'), reverseEntry(gate, initial.entry)]);
+  assert.deepEqual([commit.status, undo.status].sort(), ['changed', 'done']);
+  const stored = await repo.load(checkout().id);
+  assert.ok(stored.status === 'ok');
+  assert.deepEqual(stored.flow, commit.status === 'done' ? second.after : first.before);
+  assert.equal(stored.revision, 3);
 });

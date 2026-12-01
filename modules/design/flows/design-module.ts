@@ -13,7 +13,7 @@ export const designModule: DesignSectionDescriptor<ComponentType<DesignSectionPr
       { id: 'player', title: 'Player' }, { id: 'storyboards', title: 'Storyboards' },
       { id: 'outline', title: 'Outline' }, { id: 'board', title: 'Board' },
     ],
-    navChildren: false,
+    navChildren: false, itemPrefix: 'item',
   },
   view: async () => (await import('../app/compose/views/FlowsView.tsx')).FlowsView,
 };

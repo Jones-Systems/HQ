@@ -127,7 +127,7 @@ export function CompareWorkspace({ controller, title = 'Compare', renderTools, o
   // A layout that can't be shown yet (a route can ask for any) falls back to the strip, and the page says why.
   const unavailable = mode === 'swipe' && !availability.ok ? availability.reason
     : mode === 'before-after' && !beforeAfter.ok ? beforeAfter.reason : null;
-  const effective: CompareMode = unavailable !== null || panels.length === 0 ? 'side-by-side' : mode;
+  const effective: CompareMode = unavailable !== null || (mode === 'matrix' && panels.length === 0 && catalogVersions.length === 0) ? 'side-by-side' : mode;
   const choicesFor = (panel: Panel) => {
     if (catalogVersions.length > 0) return catalogVersions;
     const own = snapshot.runtime.get(panel.id)?.version;
@@ -196,7 +196,9 @@ export function CompareWorkspace({ controller, title = 'Compare', renderTools, o
   const hasCapture = panels.some((panel) => panel.source.kind === 'static-capture');
 
   let content: ReactNode;
-  if (panels.length === 0) {
+  if (effective === 'matrix') {
+    content = <CompareMatrix controller={controller} snapshot={snapshot} />;
+  } else if (panels.length === 0) {
     const loading = snapshot.catalog.status === 'idle' || snapshot.catalog.status === 'loading';
     content = <div className="cmp-empty-state hq-enter-fade" aria-busy={loading || undefined}>
       {loading ? <>
@@ -212,8 +214,6 @@ export function CompareWorkspace({ controller, title = 'Compare', renderTools, o
         </div>
       </>}
     </div>;
-  } else if (effective === 'matrix') {
-    content = <CompareMatrix controller={controller} snapshot={snapshot} />;
   } else if (effective === 'before-after' && beforeAfter.ok) {
     content = <BeforeAfter pair={beforeAfter.pair} side={side} onSide={setSide} renderPanel={(panel) => <PanelSlot controller={controller} panel={panel}
       index={panels.indexOf(panel)} runtime={snapshot.runtime.get(panel.id)} versions={choicesFor(panel)} preview={snapshot.preview}

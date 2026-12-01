@@ -53,7 +53,8 @@ export function createDesignSession(options: { readonly documents: WorkspaceReco
     mode = 'sample';
     emit();
   };
-  const decided = workspaceHasNoProjects(options.documents).then((empty) => {
+  let decided: Promise<DesignSessionMode> | undefined;
+  const decide = () => decided ??= workspaceHasNoProjects(options.documents).then((empty) => {
     if (empty && !left && mode === 'durable') enter();
     return mode;
   });
@@ -68,7 +69,7 @@ export function createDesignSession(options: { readonly documents: WorkspaceReco
       sample = null;
       emit();
     },
-    decided,
+    get decided() { return decide(); },
     sample() { sample ??= build(); return sample; },
   };
 }
