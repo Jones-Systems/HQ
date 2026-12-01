@@ -1,0 +1,7 @@
+[
+  {
+    "author": "Opus 5.5 xhigh",
+    "variant": "opus",
+    "text": "Quiet Frame r2: ready for build with a small delta. Q1-Q10 fixed, 0 inline styles, real 760 and forced-colour sets. Not avoided by design: P2-1 (its own Settings pairs Unreachable with Last reachable) and P2-2 (view transition still moves captures). Also open: palette says Work cards were and were not searched; Retry vs Check; return pill truncates at 1440; hidden Getting started steps; D1 desk undersold; D2 default ghosts at 45 ms."
+  }
+]
