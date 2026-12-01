@@ -11,6 +11,7 @@ import { AnnotationsView } from '../views/AnnotationsView.tsx';
 const props: DesignSectionProps = {
   context: { id: 'core-recovery-fixture', name: 'Recovery example' }, appearance: 'light', sectionId: 'annotations',
   state: { read: () => undefined, write: () => true }, navigate: () => undefined,
+  sub: null, subExplicit: false, navigateSub: () => undefined,
   proposeProjectSwitch: () => undefined, onCommand: () => () => undefined,
   surface: (kind) => ({ 'data-hqd-surface': kind, style: { colorScheme: 'normal', filter: 'none', mixBlendMode: 'normal',
     opacity: 1, isolation: 'isolate', forcedColorAdjust: 'none', backgroundColor: 'transparent' } }),
