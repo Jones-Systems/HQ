@@ -1,46 +1,34 @@
-/* Getting started: a calm, non-modal card anchored at the bottom-left of the workspace, above the footer and clear of
-   the rail. Tokens only. Durations, distances and scales come from the motion tokens, so every transition and
-   animation here is instant under prefers-reduced-motion and <html data-hq-motion="reduce">. */
+/* Getting started: a calm, non-modal tray docked at the bottom of the workspace, in the layout and never over content.
+   It is a row of the workspace column, so the module above it shrinks by its height while it shows, and a hidden tray
+   takes no room. Open it is a header and one row of steps; folded it is a single slim bar. Tokens only. Durations,
+   distances and scales come from the motion tokens, so every transition and animation here is instant under
+   prefers-reduced-motion and <html data-hq-motion="reduce">. */
 
-/* The anchor is a zero-height row between the module and the footer: the card and the pill hang above its edge, so
-   they never cover the footer or the rail and never take part in layout. The toast stack owns the bottom-right. */
-.gs-anchor { position: relative; flex: 0 0 0; width: 100%; height: 0; z-index: var(--hq-z-sticky); }
-.gs-card, .gs-pill-slot { position: absolute; inset-inline-start: var(--gs-inset-inline, var(--hq-space-md)); inset-block-end: var(--gs-inset-block, var(--hq-space-md)); }
+.gs-anchor { position: relative; flex: none; width: 100%; background: var(--hq-surface); border-top: 1px solid var(--hq-border); }
+.gs-anchor[hidden] { display: none; }
 
-.gs-card {
-  width: min(340px, calc(100% - 2 * var(--gs-inset-inline, var(--hq-space-md)))); max-height: var(--gs-max, calc(100dvh - 96px));
-  border: 1px solid var(--hq-border); border-radius: var(--hq-radius-lg);
-  background: var(--hq-surface-overlay); color: var(--hq-text); box-shadow: var(--hq-shadow-overlay); font: var(--hq-type-body);
-}
-.gs-inner { display: flex; flex-direction: column; max-height: calc(var(--gs-max, calc(100dvh - 96px)) - 2px); min-height: 0; }
+.gs-card { color: var(--hq-text); font: var(--hq-type-body); }
+.gs-inner { display: flex; flex-direction: column; max-height: min(264px, 42dvh); min-height: 0; padding-block: var(--hq-space-sm) var(--hq-space-xs); }
 
-.gs-header { display: flex; align-items: flex-start; gap: var(--hq-space-sm); padding: var(--hq-space-md) var(--hq-space-sm) 0 var(--hq-space-lg); flex: none; }
-.gs-heading { flex: 1; min-width: 0; }
-.gs-title { margin: 0; font: var(--hq-type-title); letter-spacing: var(--hq-type-title-tracking); }
+.gs-header { display: flex; align-items: center; gap: var(--hq-space-lg); padding-inline: var(--hq-space-lg) var(--hq-space-sm); flex: none; }
+.gs-heading { flex: 1; display: flex; align-items: baseline; gap: var(--hq-space-md); min-width: 0; }
+.gs-title { flex: none; margin: 0; font: var(--hq-type-heading); letter-spacing: var(--hq-type-title-tracking); }
 .gs-title:focus { outline: none; }
-.gs-lede { margin: var(--hq-space-3xs) 0 0; color: var(--hq-text-muted); font: var(--hq-type-small); }
+.gs-lede { margin: 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--hq-text-muted); font: var(--hq-type-small); }
 
-.gs-progress { display: flex; align-items: center; gap: var(--hq-space-sm); padding: var(--hq-space-sm) var(--hq-space-lg) 0; flex: none; }
+/* Progress as steps: one segment per step. Discrete and still, so it can never be mistaken for something loading. */
+.gs-progress { display: inline-flex; align-items: center; gap: var(--hq-space-sm); flex: none; }
 .gs-count { color: var(--hq-text-muted); font: var(--hq-type-meta); font-variant-numeric: tabular-nums; white-space: nowrap; }
-.gs-bar { flex: 1; height: 4px; border-radius: var(--hq-radius-pill); background: var(--hq-border); overflow: hidden; }
-.gs-bar-fill { display: block; height: 100%; width: calc(var(--gs-progress, 0) * 1%); border-radius: inherit; background: var(--hq-accent); transition: width var(--hq-duration-slow) var(--hq-ease-standard); }
+.gs-steps { display: inline-flex; gap: 3px; flex: none; }
+.gs-step { width: 14px; height: 6px; border-radius: var(--hq-radius-xs); background: var(--hq-border-strong); transition: background-color var(--hq-duration-base) var(--hq-ease-standard); }
+.gs-step[data-done] { background: var(--hq-accent); }
 
 .gs-body-slot { display: flex; flex-direction: column; flex: 0 1 auto; min-height: 0; }
-.gs-body { flex: 0 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 0 var(--hq-space-lg) var(--hq-space-xs); }
-.gs-notice { padding-top: var(--hq-space-sm); }
-.gs-subhead { margin: var(--hq-space-md) 0 var(--hq-space-2xs); color: var(--hq-text-muted); font: var(--hq-type-eyebrow); letter-spacing: var(--hq-type-eyebrow-tracking); text-transform: uppercase; }
-.gs-domains, .gs-checklist { margin: 0; padding: 0; list-style: none; }
+.gs-body { flex: 0 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: var(--hq-space-xs) var(--hq-space-lg) 0; }
+.gs-notice { padding-bottom: var(--hq-space-xs); }
+.gs-checklist { margin: 0; padding: 0; list-style: none; display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 2px var(--hq-space-md); }
 
-/* Domains: icon, name, live status, one-line purpose. The status drops under the name when it is too long to sit beside it. */
-.gs-domain { display: grid; grid-template-columns: 18px minmax(0, 1fr); gap: 0 10px; padding: 5px 0; }
-.gs-domain-icon { width: 18px; height: 18px; margin-top: 1px; color: var(--hq-text-muted); }
-.gs-domain-text { display: grid; gap: var(--hq-space-3xs); min-width: 0; }
-.gs-domain-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 0 var(--hq-space-sm); }
-.gs-domain-head > strong { font: var(--hq-type-label); font-weight: var(--hq-font-weight-semibold); }
-.gs-purpose { color: var(--hq-text-muted); font: var(--hq-type-small); }
-.gs-status .hq-status-label { font-weight: var(--hq-font-weight-regular); }
-
-/* Checklist: the whole row is the button's hit area; the check sits in the first column. */
+/* Checklist: the whole step is the button's hit area; the check sits in the first column. */
 .gs-item {
   position: relative; display: grid; grid-template-columns: 18px minmax(0, 1fr); column-gap: 10px; align-items: start;
   margin-inline: calc(-1 * var(--hq-space-xs)); padding: 5px var(--hq-space-xs); border-radius: var(--hq-radius-md);
@@ -54,7 +42,7 @@
 .gs-check-mark { stroke-dasharray: 1; stroke-dashoffset: 0; visibility: hidden; }
 .gs-check[data-done] { color: var(--hq-success); }
 .gs-check[data-done] .gs-check-ring { fill: var(--hq-success); }
-.gs-check[data-done] .gs-check-mark { stroke: var(--hq-surface-overlay); visibility: visible; }
+.gs-check[data-done] .gs-check-mark { stroke: var(--hq-surface); visibility: visible; }
 .gs-item-button {
   grid-column: 2; justify-self: start; min-height: 0; min-width: 0; padding: 0; border: 0; border-radius: 0; background: transparent;
   color: var(--hq-text); font: var(--hq-type-body); font-weight: var(--hq-font-weight-medium); text-align: start; cursor: pointer;
@@ -71,32 +59,36 @@
 .gs-item.is-fresh .gs-check-mark { animation: gs-check-draw var(--hq-duration-slow) var(--hq-ease-standard) both; }
 .gs-item.is-fresh .gs-check svg { animation: gs-check-pop var(--hq-duration-slow) var(--hq-ease-spring) both; }
 
-.gs-allset { display: flex; align-items: center; gap: var(--hq-space-md); padding: var(--hq-space-lg); }
+.gs-allset { display: flex; align-items: center; gap: var(--hq-space-md); padding: var(--hq-space-sm) var(--hq-space-lg); }
 .gs-allset .gs-check, .gs-allset .gs-check svg { width: 28px; height: 28px; margin: 0; }
 .gs-allset strong { display: block; font: var(--hq-type-heading); }
 .gs-allset span { color: var(--hq-text-muted); font: var(--hq-type-small); }
 .gs-allset .gs-check-mark { animation: gs-check-draw var(--hq-duration-slow) var(--hq-ease-standard) both; }
 
-.gs-footer { display: flex; align-items: center; justify-content: space-between; gap: var(--hq-space-sm); flex: none; margin-top: var(--hq-space-xs); padding: var(--hq-space-xs) var(--hq-space-sm) var(--hq-space-sm) var(--hq-space-lg); border-top: 1px solid var(--hq-border); }
+.gs-footer { display: flex; align-items: center; justify-content: space-between; gap: var(--hq-space-sm); flex: none; padding: 0 var(--hq-space-sm) 0 var(--hq-space-lg); }
 .gs-reopen { min-width: 0; color: var(--hq-text-subtle); font: var(--hq-type-meta); }
 
-/* The pill: the same panel at rest, one control high. */
+/* The folded tray: one bar, one control high, the same progress steps. */
 .gs-pill {
-  display: inline-flex; align-items: center; gap: var(--hq-space-sm); height: var(--hq-size-control-md); min-height: 0; padding: 0 var(--hq-space-md) 0 10px;
-  border: 1px solid var(--hq-border); border-radius: var(--hq-radius-pill); background: var(--hq-surface-overlay); color: var(--hq-text);
-  box-shadow: var(--hq-shadow-overlay); font: var(--hq-type-label); white-space: nowrap; cursor: pointer;
-  transition: background-color var(--hq-duration-fast) var(--hq-ease-standard), transform var(--hq-duration-fast) var(--hq-ease-standard);
+  display: flex; align-items: center; gap: var(--hq-space-sm); width: 100%; height: var(--hq-size-control-md); min-height: 0; padding: 0 var(--hq-space-lg);
+  border: 0; border-radius: 0; background: transparent; color: var(--hq-text);
+  font: var(--hq-type-label); white-space: nowrap; text-align: start; cursor: pointer;
+  transition: background-color var(--hq-duration-fast) var(--hq-ease-standard);
 }
-.gs-pill:hover { background: var(--hq-control-hover); }
-.gs-pill:active { background: var(--hq-control-pressed); transform: scale(var(--hq-motion-scale-press)); transition-duration: var(--hq-duration-instant); }
-.gs-ring { width: 16px; height: 16px; flex: none; }
-.gs-ring-track { stroke: var(--hq-border-strong); }
-.gs-ring-value { stroke: var(--hq-accent); transition: stroke-dasharray var(--hq-duration-slow) var(--hq-ease-standard); }
-.gs-pill.is-complete .gs-ring-value { stroke: var(--hq-success); }
+.gs-pill:hover { background: var(--hq-surface-hover); }
+.gs-pill:active { background: var(--hq-surface-pressed); }
+.gs-pill:focus-visible { outline: var(--hq-size-focus-width) solid var(--hq-focus); outline-offset: -2px; }
+.gs-pill-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.gs-pill-action { margin-inline-start: auto; color: var(--hq-text-muted); font: var(--hq-type-meta); }
+.gs-pill.is-complete .gs-step[data-done] { background: var(--hq-success); }
+
+/* A narrow tray keeps its header on one line: the welcome sentence goes, the title and the steps stay. */
+@media (max-width: 760px) { .gs-lede { display: none; } .gs-header { gap: var(--hq-space-md); } }
 
 @media (forced-colors: active) {
-  .gs-card, .gs-pill { border-color: CanvasText; }
-  .gs-bar-fill { background: Highlight; }
+  .gs-anchor { border-top-color: CanvasText; }
+  .gs-step { background: GrayText; }
+  .gs-step[data-done] { background: Highlight; }
   .gs-check-ring { stroke: CanvasText; }
   .gs-check[data-done] .gs-check-ring { fill: Highlight; stroke: Highlight; }
   .gs-check[data-done] .gs-check-mark { stroke: HighlightText; }
