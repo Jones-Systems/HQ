@@ -810,6 +810,89 @@ No new state or basis literal is added.
 - compatibility exports unchanged.
 <!-- codex-section:end id="spec.hq-integration-parallel-execution#iface.resolve-unknown.001" -->
 
+<!-- codex-section:begin id="spec.hq-integration-parallel-execution#iface.qpv4-trace-probe.001" -->
+## Q-PV4 Diagnostic Trace Probe Contract
+
+**Owner and authority.** T1 is the sole writer of the seven probe paths; the workflow and `tests/acceptance/preview/trace-probe-reference.json` stay under T2 shared-CI/manifest custody. This contract is diagnostic only: it decides no Q-PV4 result and authorizes no execution, acquisition, label, upload or production adapter. `refuseRawTrace()` and the Q-PV4 hold are unchanged. A probe outcome is never a Q-PV4 pass. Running the probe requires a separate exact owner envelope.
+
+**Frozen inputs.** `heldCaptureContainment`, all product assertions, `run.mjs`, `containment.mjs`, `images.mjs`, `runtime.mjs`, both evidence writers, Stage A, `package.json`, the lockfile, existing workflows and check groups. The driver reproduces the `run.mjs` Q-PV4 port object key for key; only `traceStart`, `traceStop` and `browserPid` (the PID captured at `traceStart`) differ.
+
+**Producer.** One dedicated browser-target CDP connection sends only `Tracing.start` with `tracingBackend: "chrome"`, `transferMode: "ReturnAsStream"` and a base64 closed config. It never sends `Tracing.end` or `IO.*`; any tracing or stream event on it is nonpassing. Electron launches with the preview argv plus `--enable-features=TracingServiceInProcess`. The closed config has:
+- one 4096 KiB DISCARD buffer;
+- one `track_event` source with `"*"` disabled, only `disabled-by-default-viz.quads` enabled, and producer filter `org.chromium-<browserPid>`;
+- `duration_ms` 40000;
+- `write_into_file`, `file_write_period_ms` 1000, `flush_timeout_ms` 5000, `data_source_stop_timeout_ms` 5000;
+- an absent absolute `output_path` inside the owned runtime root;
+- `max_file_size_bytes` 16777216 (normal) or 4096 (tiny).
+No other field is set. The two cases run serially, one launch each, and differ only in the cap.
+
+**Lifecycle.** The start acknowledgement must arrive within 5 s, and the workload must end within 38 s of the request. `traceStop` never throws. Its steps, in order:
+1. wait until acknowledgement + 52 s;
+2. hash the raw file and run the terminal query while Electron is alive;
+3. close the connection;
+4. run frozen `stop`, then prove the group and descendants have ceased;
+5. re-verify identity and hash, then set mode 0600;
+6. check for secondary files;
+7. rename on the same filesystem into the retained run;
+8. convert.
+Uncertain cessation keeps the scratch, skips frozen `close`, and stops the probe. The first original failure is primary.
+
+**Storage.** An independent owner precharges 114 MiB + 4096 ordinary bytes (raw 16 MiB + 4096, JSON 2×32 MiB, tools 24 MiB, logs 8 MiB, facts 2 MiB) and writes 8 MiB of real closure: at most 256 artifacts, each at most 32 MiB. The raw file is charged before start and moved, never copied. The producer's 0644 mode is accepted only inside the 0700 runtime root. Frozen Stage A admission (30 GiB + 10 GiB) and an owned setup scratch apply before install.
+
+**Publication ownership and recovery.** The same process-local owner reserves publication before the lock's first write and keeps that exact lock through sealing, staging, receipt, atomic directory rename and direct durable readback. The existing 2 MiB facts allowance is split into 2,060,288 ordinary-fact bytes, 16,384 public bytes (four files of at most 4,096 bytes), one 16,384-byte private receipt and 4,096 lock bytes. Seven reserved artifact positions leave 249 ordinary positions. Aggregate ordinary and closure budgets remain unchanged; failed reservations and partial files are not reclaimed.
+
+A closed canonical invocation binding fixes repository identity, PR, run, attempt 1, labeled event, exact label, same-repository head/base IDs, non-draft state, actor, event head/base and matching verified source HEAD. The required publication directory selector is an absent controlled `public-<binding SHA-256>` under the already existing admitted private evidence parent on the same filesystem. It is not authority or provisioning. The private run, staging and receipt stay outside the public allowlist.
+
+Closing synchronously bars ordinary operations and never restarts after failure or late sink completion. The owner validates and seals the retained report/closure before projecting the exact four sanitized schemas from immutable bytes. All capacities precede the first public file. One exclusive private staging directory is atomically renamed without copying; a single bounded private receipt binds identities, sizes, hashes and reservations. The immutable closure records prospective reservations, not future public hashes. Only successful readback permits closing the lock descriptor and final validated unlink. Unknown operations retain custody and evidence without replay, overwrite, eviction or a replacement writer.
+
+The separate verification entrypoint performs reads only, requires no outstanding lock and revalidates the expected binding, private identities, immutable report/closure inventory, exact four files and recomputed projection bytes. A complete post-crash publication can verify; incomplete or ambiguous states cannot be repaired or promoted. Verification grants no diagnostic success or operational authority. Upload requires the separately allocated custodian-owned positive verification guard; file presence alone is insufficient. These publication interfaces remain subject to T7 source custody and T2's workflow/directory custody under the change control below.
+
+**Workflow parent and verified destination.** On an ephemeral hosted runner, exactly one workflow step may exclusively create `${RUNNER_TEMP}/hq-qpv4-evidence` mode 0700 after G1 and fresh actual-filesystem Stage A admission, before the driver. Any existing entry, uncertain custody or different filesystem refuses. This source-defined mkdir requires the separate exact execution envelope. Its one-minute maximum is admitted only when `now + 60 + 180 <= END`; the job ceiling, tail and case limits are unchanged.
+
+The read-only verifier additionally requires exactly one `public-*` parent entry of any type, equal to the expected helper-derived canonical binding destination. No extra or unsafe matching entry is repaired. The closure wrapper passes event fields as env data, never script interpolation, and emits only fixed `publication_verified=true` after verifier exit zero. Upload requires successful closure and that positive output; four explicit nonrecursive filename globs select only the verified directory. No path output or transferred writer authority is involved.
+
+**Hosted retention.** Private evidence, raw/decoded traces, run, receipt and owned scratch persist only for the hosted job lifetime. Only the four-file sanitized artifact is durable if verified and separately execution-authorized. Failed publication has no durable uploaded bundle; source checks and ordinary job logs do not substitute for the private closed evidence. Verification never means diagnostic success.
+
+**Reference.** Upstream v57.2 mac-arm64 `traceconv` and `trace_processor_shell`, at the manifest's URLs, sizes, hashes and provenance nonclaim. Each is hash-verified and confirmed thin arm64 Mach-O before it runs. They run serially on absolute local paths, with private empty HOME/TMPDIR and bounded pipes: JSON ≤ 32 MiB, query output ≤ 64 MiB, stderr ≤ 1 MiB. There is no custom decoder and no new dependency. The manifest fixes the exact queries, the four schema pins and all budgets.
+
+**Predicates.** Normal terminal completeness requires all of:
+- ordered lifecycle metadata;
+- disabled − started ≥ 39.5 s;
+- exactly one successful final flush;
+- zero flush, loss, discard, overwrite and ABI stats, and no nonzero `data_loss` or `error` stat;
+- raw size below the cap;
+- the closed config lines;
+- a clean CDP ledger;
+- proven cessation and identity.
+
+Snapshot results are reported separately:
+- `SUBSET_EXPORT_CONSISTENT`: browser-PID `LayerTreeHostImpl:snapshot` multisets per integer-µs bucket, and exact `active_tree.layers` leaf multisets, between trace_processor and the converted JSON, under the exporter's integer-µs timestamps and 16-significant-digit reals;
+- `REAL_EXACTNESS`;
+- `TS_PRECISION`;
+- `FULL_FIDELITY`, which is `FAILED` or `UNPROVED` and never PASS here: empty containers, nulls, nanosecond timestamps and 17-digit reals are not observable or not preserved through these references.
+
+Tiny `TRUNCATION` is `INCONCLUSIVE_TRUNCATION_UNPROVEN`, `NOT_ADMITTED`, `UNEXPECTED_COMPLETE` or `NONPASSING`, never PASS, because the file cannot carry positive cap evidence. The best overall result is `MEASURED_PARTIAL`. `DIAGNOSTIC_SUCCESS` is not attainable under this contract.
+
+**Gates.**
+- G0, before setup: hosted arm64 runner, image and macOS facts; a GUI display; the capacity floor.
+- G1, after setup-node: Node 24.19.0, arm64, Stage A.
+- G2, inside each launch: Electron 44.9.0 / Chromium 152.0.7977.167, unpackaged arm64, PID binding, frozen drawable sentinel, window focus.
+A missing fact stops at its gate as inconclusive. The upload is all-or-none of four closed-schema files.
+
+**Budget.** The job anchors on its `Runner.Worker` start minus 30 s and reserves 180 s for closure and upload inside the 15-minute limit. Each setup step, the driver and each case are refused when their maximum duration would breach that reserve. A refusal is an inconclusive stop, never an extension.
+
+**Nonclaims.** No result claims complete faithful capture, positive cap truncation, Q-PV4, a production route, or native or merge authority. Results reflect in-process tracing-service placement. Open residuals:
+- an out-of-band early-close observation for truncation;
+- a producer-encoding-preserving reference for full fidelity.
+Each needs its own allocation.
+
+**Change control.** T1 may propose changes to this section. A change takes effect only through the custody that allocated the affected item:
+- root's T7 allocation for probe source and contract values;
+- T2 custody for the workflow and manifest;
+- a new exact C envelope for any operational effect.
+This section grants no standing authority to change any bound, deadline, native argv or launch flag, accepted predicate or result class, held source, or approval envelope.
+<!-- codex-section:end id="spec.hq-integration-parallel-execution#iface.qpv4-trace-probe.001" -->
+
 <!-- codex-section:begin id="spec.hq-integration-parallel-execution#ctx.test-plan.001" -->
 ## Test Plan
 
@@ -8940,3 +9023,153 @@ Workbench geometry tests cover host fit, zoom conversion, `dontSetVisibleSize` o
 }
 ```
 <!-- codex-section:end id="spec.hq-integration-parallel-execution#task.source-registry-host-landing.001" -->
+
+
+<!-- codex-section:begin id="spec.hq-integration-parallel-execution#ctx.recovery-outcome.001" -->
+## User flows and backend recovery amendment
+
+Complete the twelve retained frontend/backend lanes as source, then verify one assembled head on the Apple Silicon Mini. This amendment encodes the reconciled planning result and its independent review; the current checkpoint ledger, branches, commits and pending effects live in `docs/work-notes/hq-userflows-resume-20261112.md`. It amends this shared plan rather than introducing another shared plan. Its authority effect is none.
+
+Existing private Wiki, real-posting, export-enablement, generation-source, component-runner, live-send, native qualification, signing, installation, deployment, held Planner/browser PR and foundation-to-main gates remain. Original PR branches stay untouched. Successors use new isolated branches, merge retained refs and preserve ancestry; they never rebase them. The integration-owner binding is a merge gate, not a source implementation gate.
+
+Product defaults remain Plan week at `board/week` in the existing navigation order; Social and Work links remain workspace-scoped; Wiki revision history remains excluded. Flow-assessment findings are original design input, not newly selected review repairs.
+<!-- codex-section:end id="spec.hq-integration-parallel-execution#ctx.recovery-outcome.001" -->
+
+<!-- codex-section:begin id="spec.hq-integration-parallel-execution#arch.recovery-writers.001" -->
+## Recovery writers and shared grants
+
+Each capsule has one isolated worktree and one Git owner. Module builders report needed desktop hunks to the single shell writer; they never restore shared primitives by copying files from retained lanes.
+
+| Writer | Exclusive source ownership |
+| --- | --- |
+| SHL | `packages/hq-ui/**`; desktop renderer `shell`, `navigation`, `onboarding`, `services`, `connections`; `PresentationShell.tsx`, `modules.tsx`, `references*.ts`, `reference-providers.ts`, `state.ts`, `styles.css`; `preview/composition*.tsx`; `social-work.integration.test.tsx`; `settings/DataSources.tsx` |
+| WSP | Desktop Electron `services*`, `work-local*`, `preload*`, `r3-preload.test.ts`; `modules/work/live/**`, `modules/work/core/port.ts`, `services/README.md` |
+| INT | `packages/contracts/**`, Electron `main.ts`, root manifests/lockfile, workflows, acceptance runner registration and acceptance README, except the SHL inherited dependency hunk below |
+| External owners | Main-process crash handling, updater packaging registry, and the existing storage/evidence stack retain their own custody |
+
+Exact grants and order:
+
+- INT reconciles the existing Work-local contract hunk first, then the Design capabilities route and capability record types. WSP's already-published contracts hunk is consumed once, not duplicated.
+- INT adds Work-local channel construction/registration in Electron `main.ts`, reconciling the current crash-handling successor whichever lands second.
+- SHL alone carries the inherited `react-dom` hunk in the UI package manifest and root lockfile, without unrelated dependency changes.
+- SHL applies the Social example-seed project hunk, then Work `registerWorkDurability` before `setWorkSessionPort`, after the respective module checkpoints.
+- SET-V owns `ServiceSettings.tsx` and `App.settings.test.tsx` plus its Settings cone. SHL applies Planner-health wording to `DataSources.tsx` and `services/data-source-status.ts` after SET-V.
+- Design shared composition files `workspace`, `fake-workspace`, `bridged-workspace` and `closure-views` have sequential writers DSN-B → DSN-S → DSN-C. `TasteView.tsx` takes typed notices before restyling; DSN-C owns the Annotations version picker over existing `session.choices`.
+- WIK-VAL may edit `modules/wiki/core/scripts/**`, its core README, matching tests, the package test glob and core tsconfig include. The older `modules/wiki/scripts` spelling is invalid. No core runtime edit is needed: the landed Git source already exposes injectable `spawn` and `exec` seams.
+- INT owns workflow hooks for local-checks, dev-preview discovery and newly reported Design inventory rows. Module writers supply the requested exact hunk and owning inventory row.
+<!-- codex-section:end id="spec.hq-integration-parallel-execution#arch.recovery-writers.001" -->
+
+<!-- codex-section:begin id="spec.hq-integration-parallel-execution#task.recovery-capsules.001" -->
+## Recovery source capsules
+
+Each finish line is a pushed source checkpoint, distinct from tested behavior or source delivery. Reuse refs are recorded in the Work Note. Capsule owners read the original lane handoff and merge retained source into a successor rather than replacing current contracts.
+
+| Capsule | Cone and source finish line |
+| --- | --- |
+| SHL | Shared shell cone: retained status/scope spine, kit using `navigateWithTransition`, mounted palette, Back pill, onboarding and shortcuts; settle Alt+Left ownership; example-mode reference providers; publish a checkpoint consumed by module capsules. |
+| WSP | Work persistence spine: reconcile Electron service encoding; retain the live persistence port; hand the contracts and main construction/channel hunks to INT. Renderer wiring and offline queue are later capsules. |
+| SOC-R | Social listener backlog and two affected test files: retain 20 clients, eight accepts and twelve refusals, explicit worker-exception propagation and no retries; verification establishes before/after behavior. |
+| PLN-W | Planner validation/contract vectors/reference tests, CLI schema/reference tests/docs and Work contract pins: accept Wiki target and return destinations without restoring old composite validation or modifying held projection/captures. Verify the existing generator-derived copies and digests under the serial verifier. |
+| WIK-VAL | Actual core validation scripts and granted discovery/configuration hunks: count both Git execution seams, derive counts from Git listing/batch starts, preserve the closed report schema and landed batch allowlist; synthetic corpora only. |
+| WIK-CTR | Wiki contract, nine retained runtime files and retained core/app tests: additive `via`, `excerpt`, `pageTitles`; truthful README. Preserve the index-rules version bump and resulting one-time stored snapshot rebuild. |
+| B4-T | `tools/ci/local-checks*`, `tools/dev-preview/**`, `docs/dev-preview.md`: complete the local mirror and add a Darwin preview route reusing the existing native runner route. Request a helper extraction from INT only if needed; no acceptance-stack edits by this writer. |
+| DSN-B | Design Taste failures/capabilities/export-port source, non-UI Taste backend, `modules/design/app/storage/design-export.ts` and desktop Design host: typed failures and scope, labelled fake capabilities answer, export status/error mapping and port, picker rights basis. Export enablement stays excluded. Author contract hunks for INT. |
+| DSN-M | Two Design host E2E files and desktop test support: adapt all 42 retained cases to the landed typed-failure contract and add the typechecked test configuration. |
+| DSN-S | Design References, Imports, Flows, Discovery, Components, composition sources and Taste Sources: integrate six retained views, fix the in-lane Flows typecheck, Imports rights choice and `ImportsState.cause`, Taste subjects through `projectVersionSubject`, labelled example-only Discovery adapter and its guard test. Runs after DSN-B for shared composition. |
+| DSN-C | Design Projects, Canvas, Compare, Requests and UI, `active-project.ts` and core views: preserve `contentEvents`, `retry`, `importsFor`, restore `activeProject`, make Try again call `workspace.retry`, add Annotations choice picker and fix the two retained fake-workspace defects. Runs after DSN-S for shared composition. |
+| SOC-V | `modules/social/**`: integrate retained screens with `portErrorNotice`; report four desktop integration hunks to SHL. |
+| SOC-X | Social service and additive gated core/live methods: the merged Social spec's planned brand-to-project, sources registry and publishing simulator extensions, off by default. This is planned extension source, not repair of unselected review findings. |
+| SET-V | Desktop Settings/appearance except `DataSources.tsx`, plus its two granted integration files: compose the redesign on the shell checkpoint, preserving existing Updates behavior and tests. |
+| WIK-V | Wiki UI and app `domain.ts`, `index.ts`, `wiki-domain.css`: resolve retained conflicts preserving the current gate and export, finish remaining Wiki screens and behavior-test source. |
+| WRK-Q | Work store/durability/index and queue tests, live adapter/health/wire, desktop Planner fixture and two integration tests: finish queue/health/E2E source, prove the structural persistence-port match, receive focused correctness review before integration and provide SHL's wiring hunk. |
+| WRK-V1 | Work views/board/nav/capture/detail/theme/motion: integrate frame, board and list/detail while keeping pinned shell-test names. |
+| WRK-V2 | Remaining Work view files: finish calendar, Plan week and review, with queue-state wording from WRK-Q. |
+| VAL-S | New Social/Wiki/references/services acceptance scenarios and synthetic results/Wiki/Social fixtures with tests: implement `social-save-and-unknown`, `reference-round-trips`, `wiki-committed-corpus`, `unavailable-service-ui`; request runner registration from INT. Other held/gap rows keep their dispositions. |
+
+Before merging retained source, confirm the exact base with ancestry and calculate textual conflicts. Expected sets: Design core's four composition files; Wiki/Settings desktop modules, Wiki domain and UI index; Work persistence's Electron services. Additional conflicts stop that affected merge for reconciliation. Module capsules consume the published shell checkpoint and check shared-file diffs against it. Design composition writers are serial in the stated order; WRK-Q consumes WSP. B4-T and DSN-B, then WIK-CTR, are independently eligible while shell is prepared. SOC-V, SET-V, WIK-V and WRK-V1 consume SHL. WRK-V1 and WRK-V2 never concurrently write the same module paths.
+
+Re-read external main/crash, updater and storage/evidence PR heads before touching overlapping contracts or acceptance source. The evidence stack overlaps the acceptance README and host-gallery/preview fixtures, not the new scenario files, results fixture or runner. Every new Design test file needs one required-CI execution owner. Files under `modules/design/**` and `packages/design-*` retain exactly one Design inventory owner, using existing rows where their globs cover them. The two DSN-M desktop host matrix files are the explicit placement exception: Foundation owns their execution through full root Vitest discovery and their semantic checking through the desktop test-support tsconfig. Do not duplicate their execution in Design sections. DSN-B checks the possible Taste duplicate-write finding by reading the existing panel and records its disposition without automatically repairing it.
+<!-- codex-section:end id="spec.hq-integration-parallel-execution#task.recovery-capsules.001" -->
+
+<!-- codex-section:begin id="spec.hq-integration-parallel-execution#arch.recovery-execution.001" -->
+## Recovery execution and verification
+
+Source work proceeds before heavy verification. Each fresh Mini admission permits at most two new source agents, then a new sample for another batch; no starts on a hold. No laptop builds. An unresolved delegation must be reconciled under its exact original request binding before replacement. An immutable rejected reservation receipt, together with matching origin records and inspected installed behavior that prevents remote launch and ordinary replay, can establish a bounded never-remotely-launched disposition; it is not a newly invoked native fence or terminal journal repair. Preserve that evidence and use a distinct stable key for an authorized successor. Slot custody requires the prior campaign's actual process/group/EOF closure, lock readback and explicit return. Both launch reconciliation and resource custody precede verification; current dispositions belong in the Work Note.
+
+One serial verifier and one test process total run on the Mini. Queue: foundation baseline → Social repair → Planner/Wiki → Work spine with INT wiring → shell → dependency-ordered modules → assembled head. Prepare exact CI Node/Python versions task-locally; report differences rather than silently substituting host versions. Use the qualified participating compiler controller/lock, fresh long/final-short CPU samples, storage floor, bounded descendants and proved process/EOF closure. An updater-specific controller is not generic build coverage.
+
+Darwin execution already exists in `tests/acceptance/run.mjs`; the dev-preview prerequisite wrapper needs its Darwin port. Reuse the sandboxed runner; never disable the Electron sandbox. Synthetic checks do not prove private corpus or live-provider qualification. Keep export port source without enablement, publishing simulation behind its disabled flag, Discovery example-only, and Wiki validation without private runs.
+
+Hidden impacts remain explicit: the Wiki index rebuild; already-enabled Imports making repair/diagnostic routes reachable; both Design import scans for new UI package imports; packaging-registry drift after host/main edits; validation test cost and Work E2E Planner starts under existing job timeouts. Decide the Wiki worker-host follow-on from measured main-thread stalls on the first Mini build rather than inventing an unmeasured architecture.
+
+Merge waits for the accepted integration-owner binding, required current-head CI, freshness, review/thread readiness and direct readback. Foundation-to-main and operational/activation holds remain. No source checkpoint, passing fixture or native checkpoint closes the broader outcome.
+
+### Trusted-prelude and controller reconciliation
+
+The original planning session reconciled this bounded execution delta after the independent boundary judgments. It inspected none of the private Mini inputs: its acceptance uses supplied evidence, not independent artifact qualification. The ordinary installed-OS trust premise and the supplied runtime provenance, startup closure and full-artifact correspondence are accepted for source authoring only, including the seven frozen-array matches and mapped identities of the nineteen system load names. No further provenance research is selected. Capsules, grants, product acceptance and existing holds remain unchanged; the Work Note owns current source-writer assignments.
+
+After the remaining source checkpoints, the already-planned final code review must produce one binding table. Each row records evidence, its source/artifact/installed identity and whether it is bound or explicitly UNQUALIFIED and fail-closed:
+
+| Binding | Required source evidence |
+| --- | --- |
+| Launch envelope | Absolute prepared interpreter with exactly `-I -S -B`; installed members matched to the archive inventory by hash. |
+| Environment | Constructed from empty with an enumerated allowlist; isolation flags alone do not exclude loader, allocator or Objective-C overrides. |
+| Pre-limit imports | Every import appears in the accepted closure; non-frozen source or bytecode identity is bound. Disabling bytecode writes does not exclude stale cache reads. |
+| Loader paths | Binary load commands and run paths resolve only to bound archive members or mapped system images. |
+| Ordering | Hard/soft zero process limit and readback precede READY; the sticky fork veto is registered before GO. |
+| Own-process identity query | Documented APIs and declared signatures only; any new native binding remains within the reviewed closure. No guessed ABI. |
+
+This binding review uses the completed candidate, closure manifest, binding requirements, system-image map and archive inventory. It starts no runtime, probe, lock or live-builder inspection. Actual loader/cache selection remains a later abort-on-drift runtime readback. Source acceptance requires every row bound or explicitly unqualified and fail-closed, the eleven serial commands unchanged in argv/environment/directory/plugins/outputs/thread floors, and `canStartProducer=false`. Confirm that each command is child-free as actually invoked, including launcher shims, citing an existing proof where applicable. This is a verification question, not an established defect.
+
+Separate admitted qualification must demonstrate zero-limit acceptance/readback, fork refusal with native threads still working, the escaped-descendant veto, lock retention despite receipt-write failure, and matching loaded-image readback. All eight executable gates and full Vitest qualification remain outstanding. Source acceptance supplies no execution authority.
+
+A broader revision requires affirmative reviewed source/artifact or authorized runtime evidence of an irremovable early process/service dispatch, unexplained selected pre-limit code that cannot be excluded, failure of the process-limit/fork-veto primitive, or a pre-main loader override that the envelope cannot exclude. A required child in one of the eleven commands reopens custody design rather than the bootstrap. Missing headers/compiler hashes, unbound pre-run cache selection, unresolved seal/path observations, unsupported query APIs, research limits or missing receipt fields alone are not architecture triggers. Repair removable stops within the existing source assignment; return an evidenced irremovable trigger to the original planner. The before-Python bootstrap remains unselected.
+<!-- codex-section:end id="spec.hq-integration-parallel-execution#arch.recovery-execution.001" -->
+
+<!-- codex-section:begin id="spec.hq-integration-parallel-execution#ac.recovery-assembled-head.001" -->
+## Recovery acceptance at one assembled head
+
+Bind evidence to the assembled source head and its fresh Mini build:
+
+- Real local Planner Wiki reference save, open and return.
+- Offline queue persistence/restart and unknown outcome without duplicate intent.
+- Social save, failure and unknown states against the real local service.
+- Committed synthetic Wiki indexing, recovery, backlinks and reference status.
+- First-run and reopened onboarding, remembered domain destinations and readable references with a return route.
+- Keyboard ownership, reduced motion, light/dark/system appearance and narrow-window layouts.
+- Toasts alongside the native Design preview, and Work/Social comparisons with established mockups.
+- Complete required fast CI, Design inventory ownership, explicit skips/gaps/holds, and execution time separated from queue time.
+
+Browser captures supplement native preload/persistence/restart/overlay evidence. Private or held scenarios remain unqualified until their exact gates are satisfied.
+<!-- codex-section:end id="spec.hq-integration-parallel-execution#ac.recovery-assembled-head.001" -->
+
+<!-- codex-section:begin id="spec.hq-integration-parallel-execution#ctx.recovery-findings.001" -->
+## Retained review dispositions
+
+The separately selected Social burst repair is in scope, retaining its original P3 severity and unchanged admission assertions. Original flow-assessment findings remain design inputs. Other recorded review findings retain their severity and are not automatic repair assignments: Social non-finite-number handling and other service P2/P3 findings; Taste's possible duplicate write and P3/P4 findings; Imports and matrix findings; tooling/storage follow-ups and load-sensitive assertions; Wiki assessment, reference-provider, excerpt-window, contract and validation-tool findings; Work baseline/older-state/quit-drain/hash findings; shell tone and project-link comparisons. Existing landed findings remain landed; no new repair is inferred from this summary. The original lane handoffs/reviews remain the detailed finding sources. Private assessment aggregates stay unpublished.
+
+Durable-capture correctness review adds two P2 findings, recorded and unselected: a failed marker save or overlapping save generation can leave a conclusively pre-dispatch draft held indefinitely; held-copy and saved-scope wording can falsely assert that a possible create is absent from Planner. Preserve their resend suppression and original severity. Source review found no new P0/P1 and permits conditional composition; it does not certify fresh core/adapter restart recovery. The explicit toolbar caller adaptation remains required. Native-scenario review cleared its four selected P1 repairs and found a further P1: counted Social Library navigation defeats exact whole-button matching. That P1 is selected for a label-based selector and zero/nonzero-count regression source. The separate P2 final Planner PATCH-ledger gap remains recorded and unselected.
+
+Controller findings preserve their original labels and dispositions: **BC-R1 P1**, escaped-descendant false closure, is selected and addressed by the zero-child design, with its source candidate still unqualified; **BC-R2 P1**, receipt-write failure releasing unknown custody, is selected with a source-only repair, still unqualified; **BC-R3 P2**, transient admission consuming an attempt, remains recorded and unselected. Both P1 execution blocks require final combined-source review and actual fault qualification before release. No controller preparation or passing hosted CI waives them.
+
+The owner selected fixture-only **HQ-CFR-01–03**: preserve a positive single
+virtual deadline through GO; make held-pipe readiness agree with bytes/EOF;
+restore all seven native environment negatives and exact one-shot KILL/EPERM
+oracles. Independent re-review finds these source-corrected without weakened
+timing assertions. Executable qualification remains separate. New
+**HQ-CFR-RR-01 P2** assigns a successor digest to five preserved historical
+case-map paths and blocks production build binding; **HQ-CFR-RR-02 P3** records
+stale derivation diff edges. Both are unselected, unrepaired and unwaived.
+Their exact source/report bindings are retained privately; the affected
+model/data entry paths remain separately eligible for finite admitted checks.
+
+Accepted AC2 observations now additionally name unresolved intent across an
+Electron restart before Check, queued existing-item editing across offline
+restart/reconnect, and explicitly kept drafts across restart with no automatic
+send. They supplement the original confirmed-item restart and existing real
+Planner/disk/fresh-object tests. The parent owns registration and source/build
+binding; source authoring, model results and hosted checks cannot certify
+native execution. The finite manual matrix in
+`docs/work-notes/hq-recovery-native-observations.md` covers the remaining named
+UI families and shared-consumer/layout boundaries without a new framework.
+<!-- codex-section:end id="spec.hq-integration-parallel-execution#ctx.recovery-findings.001" -->
