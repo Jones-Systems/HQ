@@ -1,0 +1,624 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>HQ · Work › Planner settings — four layout options (browser design mock)</title>
+<!-- Design mock only. Synthetic data; nothing here reads or writes a Planner, starts work or saves anything.
+     Skin: current @hq/ui tokens + kit CSS + Warm Graphite palette, inlined by build.py and held constant. -->
+<style id="hq-tokens">/*@@HQ_TOKENS@@*/</style>
+<style id="hq-ui">/*@@HQ_UI@@*/</style>
+<style id="hq-graphite">/*@@GRAPHITE@@*/</style>
+<style>
+/* ───────── Comparison chrome (follows the host thread's theme, not HQ's) ───────── */
+:root { --c-fg: var(--foreground, #1d2330); --c-muted: var(--muted-foreground, #5d6575); --c-border: var(--border, #d9dde5);
+  --c-card: var(--card, rgba(127,127,127,.06)); --c-accent: var(--primary, #285BB5); --c-on-accent: var(--primary-foreground, #fff);
+  --c-radius: var(--radius, 8px); --c-font: var(--font-sans, system-ui, -apple-system, "Segoe UI", sans-serif); }
+html, body { margin: 0; }
+body { font: 13px/1.45 var(--c-font); color: var(--c-fg); }
+.cmp { display: grid; gap: 12px; }
+.cmp-bar { display: flex; flex-wrap: wrap; gap: 8px 14px; align-items: center; }
+.cmp-field { display: inline-flex; align-items: center; gap: 6px; }
+.cmp-field > span { color: var(--c-muted); font-size: 12px; }
+.seg { display: inline-flex; border: 1px solid var(--c-border); border-radius: var(--c-radius); overflow: hidden; }
+.seg button { font: 12px/1 var(--c-font); color: var(--c-fg); background: transparent; border: 0; padding: 7px 9px; cursor: pointer; }
+.seg button + button { border-left: 1px solid var(--c-border); }
+.seg button[aria-pressed="true"] { background: var(--c-accent); color: var(--c-on-accent); }
+.seg button:focus-visible, .cmp select:focus-visible { outline: 2px solid var(--c-accent); outline-offset: 1px; }
+.cmp select { font: 12px var(--c-font); color: var(--c-fg); background: transparent; border: 1px solid var(--c-border); border-radius: var(--c-radius); padding: 5px 6px; }
+.cmp select option { color: #111; }
+.cmp-label { margin: 0; font-size: 12px; color: var(--c-muted); }
+.cmp-label b { color: var(--c-fg); font-weight: 600; }
+.cmp-notes { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 8px; }
+.note { border: 1px solid var(--c-border); border-radius: var(--c-radius); padding: 10px 12px; background: var(--c-card); cursor: pointer; text-align: left; font: inherit; color: inherit; }
+.note[aria-current="true"] { border-color: var(--c-accent); box-shadow: inset 0 0 0 1px var(--c-accent); }
+.note h3 { margin: 0 0 4px; font-size: 13px; }
+.note p { margin: 0 0 4px; color: var(--c-muted); font-size: 12px; }
+.note p b { color: var(--c-fg); font-weight: 600; }
+.stage { display: grid; gap: 14px; }
+.stage--all { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.slot { display: grid; gap: 6px; min-width: 0; }
+.slot-cap { display: flex; justify-content: space-between; gap: 8px; font-size: 12px; color: var(--c-muted); }
+.slot-cap b { color: var(--c-fg); }
+.frame-wrap { position: relative; overflow: hidden; border-radius: 10px; box-shadow: 0 0 0 1px var(--c-border); }
+
+/* ───────── Simulated HQ window (HQ tokens from here down) ───────── */
+.frame { position: absolute; top: 0; left: 0; transform-origin: 0 0; overflow: hidden;
+  background: var(--hq-canvas); color: var(--hq-text); font: var(--hq-type-body); -webkit-font-smoothing: antialiased; }
+.frame *, .frame *::before, .frame *::after { box-sizing: border-box; }
+.frame[data-text="200"] {
+  --hq-type-display: 600 48px/60px var(--hq-font-family-sans); --hq-type-title: 600 34px/48px var(--hq-font-family-sans);
+  --hq-type-heading: 600 28px/40px var(--hq-font-family-sans); --hq-type-body: 400 26px/40px var(--hq-font-family-sans);
+  --hq-type-small: 400 24px/32px var(--hq-font-family-sans); --hq-type-label: 500 24px/32px var(--hq-font-family-sans);
+  --hq-type-meta: 400 22px/32px var(--hq-font-family-sans); --hq-type-rail: 500 21px/24px var(--hq-font-family-sans);
+}
+.win { display: grid; grid-template-columns: auto auto auto minmax(0, 1fr); height: 100%; }
+.rail { display: flex; flex-direction: column; align-items: center; gap: 4px; width: var(--hq-size-rail-width); padding: 12px 6px; background: var(--hq-canvas); }
+.frame[data-rail="icons"] .rail { width: 48px; }
+.rail-item { display: grid; justify-items: center; gap: 2px; width: 100%; padding: 6px 2px; border: 0; border-radius: var(--hq-radius-control); background: none; color: var(--hq-rail-item-fg); font: var(--hq-type-rail); cursor: default; }
+.rail-item svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+.rail-item[aria-current="page"] { background: var(--hq-rail-item-bg-selected); color: var(--hq-rail-item-fg-selected); }
+.frame[data-rail="icons"] .rail-item span { display: none; }
+.rail-foot { margin-top: auto; display: grid; gap: 4px; width: 100%; }
+.rail-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--hq-success); margin: 0 auto 4px; }
+.rail-dot[data-tone="warning"] { background: var(--hq-warning); } .rail-dot[data-tone="danger"] { background: var(--hq-danger); }
+.rail-dot[data-tone="neutral"] { background: none; box-shadow: inset 0 0 0 1.5px var(--hq-text-muted); }
+
+.sheet-l { border-radius: var(--hq-radius-sheet) 0 0 0; }
+.wnav { width: 184px; display: flex; flex-direction: column; min-height: 0; padding: var(--hq-space-sm); background: var(--hq-nav); border-top-left-radius: var(--hq-radius-sheet); border-right: 1px solid var(--hq-border); overflow: auto; }
+.frame[data-nav="closed"] .wnav { display: none; }
+.wnav-group { margin: var(--hq-space-md) 0 var(--hq-space-2xs); padding: 0 var(--hq-space-sm); font: var(--hq-type-small); font-weight: 600; color: var(--hq-text-subtle); }
+.wnav-group:first-child { margin-top: 0; }
+.wnav ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; }
+.wnav-item { width: 100%; min-height: var(--hq-size-control-md); display: flex; align-items: center; padding: 4px var(--hq-space-sm); text-align: start; font: var(--hq-type-body); color: var(--hq-nav-item-fg); background: none; border: 0; border-radius: var(--hq-radius-control); cursor: pointer; overflow-wrap: anywhere; }
+.wnav-item:hover { background: var(--hq-surface-hover); }
+.wnav-item[aria-current="page"] { background: var(--hq-nav-item-bg-selected); color: var(--hq-nav-item-fg-selected); font-weight: 600; }
+.wnav-item[data-under="true"] { color: var(--hq-text); }
+.wnav-foot { margin-top: auto; padding-top: var(--hq-space-md); display: grid; gap: 4px; }
+.wnav-foot .hq-btn { width: 100%; justify-content: space-between; }
+kbd { font: var(--hq-type-meta); color: var(--hq-text-subtle); padding: 0 4px; border-radius: var(--hq-radius-xs); box-shadow: inset 0 0 0 1px var(--hq-border-strong); }
+.divider { position: relative; width: 10px; background: var(--hq-surface); }
+.frame[data-nav="closed"] .divider { border-top-left-radius: var(--hq-radius-sheet); }
+.divider::after { content: ""; position: absolute; top: 50%; left: 4px; width: 2px; height: 28px; margin-top: -14px; border-radius: 2px; background: var(--hq-border-strong); }
+.restore { position: absolute; top: 10px; left: 0; z-index: 2; width: 20px; height: 32px; padding: 0; border: 1px solid var(--hq-border); border-radius: var(--hq-radius-sm); background: var(--hq-surface); color: var(--hq-accent-text); cursor: pointer; }
+.frame[data-nav="open"] .restore { display: none; }
+.main { position: relative; display: flex; flex-direction: column; min-width: 0; min-height: 0; background: var(--hq-surface); }
+.content { flex: 1; min-height: 0; overflow: auto; container-type: inline-size; container-name: content; scrollbar-width: none; }
+.content::-webkit-scrollbar { display: none; }
+.footer { flex: none; display: flex; gap: 8px; align-items: center; padding: 4px var(--hq-space-md); border-top: 1px solid var(--hq-border); font: var(--hq-type-meta); color: var(--hq-text-subtle); background: var(--hq-surface); }
+
+/* One owning layer for the Work content gutter: .page, medium on all four edges (spec impl.insets-stability.001). */
+.page { padding: var(--hq-space-md); min-width: 0; }
+.page > * + * { margin-top: var(--hq-space-xl); }
+
+/* ───────── Shared page parts (held constant across A–D) ───────── */
+.head { display: flex; flex-wrap: wrap; align-items: flex-start; gap: var(--hq-space-sm) var(--hq-space-md); }
+.head-titles { flex: 1 1 260px; min-width: 0; display: grid; gap: 2px; }
+.head-titles h1 { margin: 0; font: var(--hq-type-title); letter-spacing: var(--hq-type-title-tracking); display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; }
+.head-titles p { margin: 0; font: var(--hq-type-small); color: var(--hq-text-muted); max-width: 64ch; }
+.head-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--hq-space-xs); }
+.tag { display: inline-block; padding: 0 var(--hq-space-xs); border-radius: var(--hq-radius-pill); box-shadow: inset 0 0 0 1px var(--hq-border-strong); font: var(--hq-type-small); font-weight: 600; color: var(--hq-text-muted); white-space: nowrap; }
+.sec-title { margin: 0 0 var(--hq-space-sm); font: var(--hq-type-heading); letter-spacing: var(--hq-type-heading-tracking); }
+.help { margin: 0; font: var(--hq-type-small); color: var(--hq-text-muted); }
+.meta { margin: 0; font: var(--hq-type-meta); color: var(--hq-text-subtle); font-variant-numeric: tabular-nums; }
+.label { margin: 0; font: var(--hq-type-body); font-weight: 600; color: var(--hq-text); }
+.value { font: var(--hq-type-body); color: var(--hq-text); overflow-wrap: anywhere; }
+.link { padding: 0; border: 0; background: none; font: var(--hq-type-small); color: var(--hq-accent-text); cursor: pointer; text-decoration: underline; text-underline-offset: 2px; text-align: start; }
+.work-input { min-height: var(--hq-size-control-md); padding: 0 var(--hq-space-sm); border: 0; border-radius: var(--hq-radius-sm); background: var(--hq-input-bg); color: var(--hq-text); box-shadow: inset 0 0 0 1px var(--hq-input-edge); font: var(--hq-type-body); min-width: 0; }
+.work-input:focus-visible { outline: var(--hq-size-focus-width) solid var(--hq-focus); outline-offset: 0; }
+.qty { display: inline-flex; align-items: center; gap: 6px; }
+.qty .work-input { width: 72px; }
+.seg-hq { display: inline-flex; gap: var(--hq-space-2xs); flex-wrap: wrap; }
+.skel { display: inline-block; width: 120px; max-width: 100%; height: 12px; border-radius: 4px; background: var(--hq-skeleton); vertical-align: middle; }
+.unknown { color: var(--hq-text-subtle); font-style: normal; }
+.saved { font: var(--hq-type-meta); color: var(--hq-text-subtle); }
+.banner { display: flex; flex-wrap: wrap; align-items: center; gap: var(--hq-space-sm) var(--hq-space-md); padding: var(--hq-space-sm) var(--hq-space-md); border-radius: var(--hq-radius-md); font: var(--hq-type-small); }
+.banner > p { margin: 0; flex: 1 1 220px; min-width: 0; }
+.banner--danger { background: var(--hq-danger-soft); box-shadow: inset 0 0 0 1px var(--hq-danger); }
+.banner--warning { background: var(--hq-warning-soft); box-shadow: inset 0 0 0 1px var(--hq-warning); }
+.banner--info { background: var(--hq-surface-sunken); box-shadow: inset 0 0 0 1px var(--hq-border-strong); }
+.drafts { display: grid; gap: var(--hq-space-xs); padding: var(--hq-space-sm) var(--hq-space-md); border-radius: var(--hq-radius-md); background: var(--hq-warning-soft); box-shadow: inset 0 0 0 1px var(--hq-warning); }
+.drafts-head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--hq-space-sm); }
+.drafts-head .hq-btn { margin-left: auto; }
+.drafts ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; }
+.drafts li { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: var(--hq-space-sm); }
+.drafts li span { font: var(--hq-type-label); font-weight: 600; overflow-wrap: anywhere; }
+.export-actions { display: flex; flex-wrap: wrap; gap: var(--hq-space-xs); }
+.export-status { margin: 0; font: var(--hq-type-small); color: var(--hq-text-muted); }
+.export-status[data-tone="danger"] { color: var(--hq-danger); }
+.export-status[data-tone="success"] { color: var(--hq-success); }
+
+/* ───────── A · Settings sheet ───────── */
+.va { max-width: 760px; }
+.va-group { border: 1px solid var(--hq-border); border-radius: var(--hq-radius-lg); background: var(--hq-surface-raised); }
+.va-row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, max-content); align-items: center; gap: var(--hq-space-sm) var(--hq-space-xl); padding: var(--hq-space-md) var(--hq-space-lg); }
+.va-row + .va-row { border-top: 1px solid var(--hq-border); }
+.va-copy { display: grid; gap: 2px; min-width: 0; }
+.va-ctl { display: grid; justify-items: end; gap: 4px; min-width: 0; text-align: end; }
+.va-foot { margin: var(--hq-space-xs) 0 0; padding: 0 var(--hq-space-lg); }
+@container content (max-width: 560px) {
+  .va-row { grid-template-columns: minmax(0, 1fr); }
+  .va-ctl { justify-items: start; text-align: start; }
+}
+
+/* ───────── B · Effect preview ───────── */
+.vb { max-width: 1080px; }
+.vb-pair { display: grid; grid-template-columns: minmax(220px, 340px) minmax(0, 1fr); gap: var(--hq-space-md) var(--hq-space-2xl); padding: var(--hq-space-lg) 0; border-top: 1px solid var(--hq-border); }
+.vb-pair:last-child { padding-bottom: 0; }
+.vb-set { display: grid; align-content: start; gap: var(--hq-space-xs); min-width: 0; }
+.vb-set .value { font: var(--hq-type-heading); }
+.vb-effect { display: grid; align-content: start; gap: var(--hq-space-sm); min-width: 0; padding: var(--hq-space-md) var(--hq-space-lg); border-radius: var(--hq-radius-lg); background: var(--hq-surface-sunken); }
+.vb-eyebrow { margin: 0; font: var(--hq-type-eyebrow); letter-spacing: var(--hq-type-eyebrow-tracking); text-transform: uppercase; color: var(--hq-text-subtle); }
+.week { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 4px; }
+.day { display: grid; gap: 0; justify-items: center; padding: 6px 2px; border-radius: var(--hq-radius-sm); font: var(--hq-type-small); color: var(--hq-text-muted); background: var(--hq-surface); min-width: 0; }
+.day b { font: var(--hq-type-heading); color: var(--hq-text); }
+.day[data-first="true"] { background: var(--hq-selected-bg); color: var(--hq-selected-fg); }
+.day[data-today="true"] { box-shadow: inset 0 0 0 1.5px var(--hq-accent-strong); }
+.big { margin: 0; font: var(--hq-type-title); }
+.quiet-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; }
+.quiet-list li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--hq-space-sm); font: var(--hq-type-small); }
+.quiet-list li span:first-child { overflow-wrap: anywhere; color: var(--hq-text); }
+@container content (max-width: 720px) { .vb-pair { grid-template-columns: minmax(0, 1fr); } }
+
+/* ───────── C · Overview tiles ───────── */
+.vc-capture { flex: 0 1 440px; min-width: min(100%, 280px); display: grid; gap: 4px; }
+.vc-capture-row { display: flex; gap: var(--hq-space-xs); }
+.vc-capture-row .work-input { flex: 1 1 auto; }
+.vc-capture .meta { display: none; }
+.vc-capture:focus-within .meta { display: block; }
+.vc-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: var(--hq-space-md); }
+.tile { display: flex; flex-direction: column; gap: var(--hq-space-sm); min-width: 0; padding: var(--hq-space-lg); border: 1px solid var(--hq-border); border-radius: var(--hq-radius-lg); background: var(--hq-surface-raised); }
+.tile--warning { border-color: var(--hq-warning); background: linear-gradient(var(--hq-warning-soft), var(--hq-warning-soft)), var(--hq-surface-raised); }
+.tile--danger { border-color: var(--hq-danger); }
+.tile-kicker { margin: 0; font: var(--hq-type-label); color: var(--hq-text-muted); }
+.tile-kv { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 4px var(--hq-space-md); margin: 0; }
+.tile-kv dt { color: var(--hq-text-muted); } .tile-kv dd { margin: 0; overflow-wrap: anywhere; }
+.tile-actions { margin-top: auto; padding-top: var(--hq-space-xs); display: flex; flex-wrap: wrap; align-items: center; gap: var(--hq-space-xs); }
+@container content (max-width: 600px) { .vc-capture { flex-basis: 100%; } .tile-kv { grid-template-columns: minmax(0, 1fr); } }
+
+/* ───────── D · Inspector over the current view ───────── */
+.vd { display: grid; grid-template-columns: minmax(0, 1fr) 10px var(--vd-panel, 340px); height: 100%; min-height: 0; }
+.vd[data-panel="closed"] { grid-template-columns: minmax(0, 1fr); }
+.vd[data-panel="closed"] .vd-split, .vd[data-panel="closed"] .vd-panel { display: none; }
+.vd-view { display: flex; flex-direction: column; min-width: 0; min-height: 0; padding: var(--hq-space-md); gap: var(--hq-space-md); }
+.vd-split { position: relative; background: var(--hq-surface); border-left: 1px solid var(--hq-border); }
+.vd-split::after { content: ""; position: absolute; top: 50%; left: 3px; width: 2px; height: 28px; margin-top: -14px; border-radius: 2px; background: var(--hq-border-strong); }
+.vd-panel { min-width: 0; min-height: 0; overflow: auto; padding: var(--hq-space-md); background: var(--hq-surface-raised); scrollbar-width: none; }
+.vd-panel > * + * { margin-top: var(--hq-space-lg); }
+.vd-panel-head { display: flex; align-items: flex-start; gap: var(--hq-space-sm); }
+.vd-panel-head h2 { margin: 0; flex: 1; min-width: 0; font: var(--hq-type-title); }
+.vd-back { display: none; }
+.vd-rows { display: grid; gap: 0; }
+.vd-row { display: grid; gap: 4px; padding: var(--hq-space-sm) 0; border-top: 1px solid var(--hq-border); }
+.vd-row:first-child { border-top: 0; padding-top: 0; }
+.vd-row-top { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: 4px var(--hq-space-md); }
+.vd-row-top .value { text-align: end; }
+@container content (max-width: 700px) {
+  .vd, .vd[data-panel="open"] { grid-template-columns: minmax(0, 1fr); }
+  .vd[data-panel="open"] .vd-view, .vd[data-panel="open"] .vd-split { display: none; }
+  .vd-back { display: inline-flex; }
+  .vd-close { display: none; }
+}
+.view-head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--hq-space-sm) var(--hq-space-md); }
+.view-head h1 { margin: 0; font: var(--hq-type-title); flex: 1 1 auto; min-width: 0; }
+.cal-modes { display: inline-flex; gap: var(--hq-space-xs); }
+.cal { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); grid-auto-rows: minmax(64px, 1fr); flex: 1; min-height: 0; border: 1px solid var(--hq-border); border-radius: var(--hq-radius-md); overflow: hidden; }
+.cal-h { padding: 4px 6px; font: var(--hq-type-meta); font-weight: 600; color: var(--hq-text-muted); background: var(--hq-surface-sunken); border-bottom: 1px solid var(--hq-border); }
+.cal-d { padding: 4px 6px; border-right: 1px solid var(--hq-border); border-bottom: 1px solid var(--hq-border); font: var(--hq-type-meta); min-width: 0; overflow: hidden; }
+.cal-d:nth-child(7n) { border-right: 0; }
+.cal-d[data-out="true"] { color: var(--hq-text-disabled); background: var(--hq-surface-sunken); }
+.cal-d[data-today="true"] .cal-n { background: var(--hq-accent); color: var(--hq-on-accent); border-radius: 999px; padding: 0 5px; }
+.cal-ev { display: block; margin-top: 3px; padding: 1px 4px; border-radius: 4px; background: var(--hq-accent-soft); color: var(--hq-text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.cal.cal--week { grid-auto-rows: auto 1fr; }
+.agenda { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--hq-space-sm); overflow: auto; }
+.agenda li { display: grid; grid-template-columns: 9ch minmax(0, 1fr); gap: var(--hq-space-md); padding: var(--hq-space-sm) 0; border-top: 1px solid var(--hq-border); }
+/* The board surface itself is the horizontal scroller and owns the remaining height, so blank space below short lanes
+   still scrolls sideways (wheel, shift-wheel, trackpad, keyboard). Lanes keep their natural height. */
+.board { flex: 1; min-height: 0; display: flex; align-items: flex-start; gap: var(--hq-space-md); overflow-x: auto; overflow-y: hidden; padding-bottom: var(--hq-space-md); outline-offset: 2px; scrollbar-width: none; }
+.board:focus-visible { outline: 2px solid var(--hq-focus); }
+.lane { flex: 0 0 228px; display: grid; gap: var(--hq-space-xs); padding: var(--hq-space-sm); border-radius: var(--hq-radius-md); background: var(--hq-surface-sunken); }
+.lane h2 { margin: 0 0 2px; font: var(--hq-type-label); color: var(--hq-text-muted); display: flex; justify-content: space-between; }
+.card { padding: var(--hq-space-sm); border-radius: var(--hq-radius-sm); background: var(--hq-surface-raised); box-shadow: inset 0 0 0 1px var(--hq-border); font: var(--hq-type-small); overflow-wrap: anywhere; }
+
+/* ───────── Dialog and toasts inside the frame ───────── */
+.dlg-layer { position: absolute; inset: 0; z-index: 50; display: grid; place-items: center; padding: var(--hq-space-2xl); }
+.dlg-scrim { position: absolute; inset: 0; background: var(--hq-scrim); }
+.dlg { position: relative; width: min(440px, 100%); display: grid; gap: var(--hq-space-md); padding: var(--hq-space-xl); border-radius: var(--hq-radius-lg); background: var(--hq-surface-overlay); box-shadow: 0 12px 40px rgba(0,0,0,.25); }
+.dlg h2 { margin: 0; font: var(--hq-type-title); }
+.dlg label { display: grid; gap: 4px; font: var(--hq-type-meta); font-weight: 500; color: var(--hq-text-muted); }
+.dlg-actions { display: flex; justify-content: flex-end; gap: var(--hq-space-sm); }
+.toasts { position: absolute; right: var(--hq-space-xl); bottom: 36px; z-index: 60; display: grid; gap: 8px; justify-items: end; }
+.toast { display: flex; align-items: center; gap: var(--hq-space-md); max-width: 360px; padding: var(--hq-space-sm) var(--hq-space-md); border-radius: var(--hq-radius-md); background: var(--hq-surface-overlay); box-shadow: 0 0 0 1px var(--hq-border-strong), 0 8px 24px rgba(0,0,0,.18); font: var(--hq-type-small); }
+</style>
+</head>
+<body>
+<div class="cmp" id="cmp">
+  <p class="cmp-label"><b>Browser design mock</b> of HQ Work › Planner settings · synthetic data · nothing reads or writes a Planner, captures for real or starts work · skin is the current <code>@hq/ui</code> tokens and kit, held constant so only layout differs.</p>
+  <div class="cmp-bar" id="bar"></div>
+  <div class="cmp-notes" id="notes"></div>
+  <div class="stage" id="stage"></div>
+</div>
+
+<script>
+'use strict';
+/* ───────── Synthetic data ───────── */
+const VARIANTS = {
+  A: { name: 'A · Settings sheet', short: 'Settings sheet',
+       what: 'One column of labelled rows in three groups (Planning, Export, Source), the same row idiom as HQ Settings.',
+       when: 'Occasional visits to check or change a preference; fastest to scan; least new UI.',
+       cost: 'Wide windows keep empty space to the right; help lines explain effects only in words.',
+       capture: 'Header action after the title (button + N), opens the existing capture dialog.' },
+  B: { name: 'B · Effect preview', short: 'Effect preview',
+       what: 'Each preference sits beside a live, read-only preview of what it changes in Work.',
+       when: 'Understanding why weeks, “today” or Review’s quiet list look the way they do.',
+       cost: 'Taller page; previews are extra computed views that must stay truthful.',
+       capture: 'Pinned once in the Work navigation footer for every Work page; header fallback when navigation is closed.' },
+  C: { name: 'C · Overview tiles', short: 'Overview tiles',
+       what: 'Status-first tiles: connection, week and time, Review, export (drafts first when waiting).',
+       when: 'Checking health at a glance: connected? drafts waiting? when was export?',
+       cost: 'Splits preferences across tiles; needs strict flat anatomy to avoid dashboard clutter.',
+       capture: 'Inline field to the right of the title (closest to today’s always-visible field, order fixed).' },
+  D: { name: 'D · Inspector over the view', short: 'Inspector',
+       what: 'Settings open as a closable panel beside the Calendar or board they affect, like card detail.',
+       when: 'Changing week start or time zone while seeing the result.',
+       cost: 'Changes what the settings destination shows; narrow panel; full-width sheet on narrow windows.',
+       capture: 'Stays in the underlying view’s header; the panel itself has none.' },
+};
+const WIDTHS = { wide: [1440, 860], intermediate: [1024, 780], narrow: [760, 640] };
+const STATES = {
+  ready: 'Connected Planner',
+  example: 'Example data (no Planner)',
+  loading: 'Loading',
+  unreachable: 'Planner unreachable (nothing loaded)',
+  stale: 'Planner unreachable (last read values)',
+  drafts: 'HQ drafts waiting',
+  empty: 'Empty Planner (no items)',
+  long: 'Long content',
+};
+const EXPORTS = {
+  ready: 'Ready', pending: 'In progress', saved: 'Saved', cancelled: 'Cancelled', error: 'Failed', unknown: 'Outcome unknown', unavailable: 'No export connection',
+};
+const ZONES = ['America/New_York', 'America/Chicago', 'America/Los_Angeles', 'Europe/London', 'Europe/Berlin', 'Asia/Tokyo', 'America/Argentina/ComodRivadavia'];
+const QUIET = [
+  ['Rewrite onboarding checklist for the autumn cohort', '34 days'],
+  ['Garden shed roof', '27 days'],
+  ['Collect quotes for the studio lighting refresh', '22 days'],
+];
+const LONG_QUIET = [['Draft the long-form essay about why seasonal tea blends need their own launch rhythm, including the supplier interviews and tasting notes from the open day', '361 days']];
+const DRAFTS = ['Book the photographer for the November shoot', 'Order sample tins'];
+const LONG_DRAFTS = ['Ask the accountant whether the new storage unit lease counts as a business expense this financial year or next, and whether the deposit is treated differently', 'Order sample tins'];
+
+const S = {
+  variant: 'A', width: 'wide', state: 'ready', exp: 'ready', theme: 'light', edit: 'current', text: '100',
+  rail: 'labels', nav: 'open', bg: 'calendar', panel: 'open', calMode: 'month', calGrid: 'month',
+  settings: { week_start: 'sun', default_tz: 'America/New_York', stale_days: 21 },
+  savedKey: null, dialog: false, toasts: [], drafts: null,
+};
+// Optional initial state (for static review links): #variant=B&width=narrow&state=long …
+for (const [k, v] of new URLSearchParams(location.hash.slice(1))) if (k in S && typeof S[k] === 'string') S[k] = v;
+if (window.__INIT) Object.assign(S, window.__INIT);
+
+/* ───────── Helpers ───────── */
+const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const ico = {
+  design: '<svg viewBox="0 0 24 24"><path d="M4 20l4-1 11-11-3-3L5 16z"/><path d="M14 6l3 3"/></svg>',
+  social: '<svg viewBox="0 0 24 24"><path d="M4 5h16v11H9l-5 4z"/></svg>',
+  work: '<svg viewBox="0 0 24 24"><rect x="4" y="5" width="16" height="15" rx="2"/><path d="M4 10h16M9 3v4M15 3v4"/></svg>',
+  gear: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.1 2.1M16.3 16.3l2.1 2.1M5.6 18.4l2.1-2.1M16.3 7.7l2.1-2.1"/></svg>',
+  sun: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M2 12h2M20 12h2"/></svg>',
+  plus: '<svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>',
+  x: '<svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg>',
+};
+const btn = (label, act, { variant = 'secondary', size = 'sm', disabled = false, pressed, icon, extra = '', aria = '', cls = '' } = {}) =>
+  `<button type="button" class="${cls ? `${cls} ` : ''}hq-btn hq-btn--${variant}${size === 'sm' ? ' hq-btn--sm' : ''}" data-act="${act}"${disabled ? ' disabled' : ''}${pressed === undefined ? '' : ` aria-pressed="${pressed}"`}${aria}>${icon ? `<span class="hq-icon">${ico[icon]}</span>` : ''}${label}${extra}</button>`;
+const chip = (tone, label, detail) => `<span class="hq-status hq-status--${tone}"><span class="hq-status-shape"></span><span class="hq-status-label">${esc(label)}</span>${detail ? `<span>· ${esc(detail)}</span>` : ''}</span>`;
+
+function derive() {
+  const st = S.state;
+  const known = !(st === 'loading' || st === 'unreachable');
+  const settings = st === 'long' ? { ...S.settings, default_tz: 'America/Argentina/ComodRivadavia', stale_days: 365 } : S.settings;
+  const source = {
+    ready: ['success', 'Planner connected', 'read 4:01 PM'], drafts: ['success', 'Planner connected', 'read 4:01 PM'],
+    empty: ['success', 'Planner connected', 'read 4:01 PM'], long: ['success', 'Planner connected', 'read 4:01 PM'],
+    example: ['neutral', 'Example data', 'this window only'], loading: ['info', 'Reading the Planner…', ''],
+    unreachable: ['danger', 'Planner unreachable', 'nothing loaded'], stale: ['warning', 'Planner unreachable', 'last read 3:42 PM'],
+  }[st];
+  const drafts = S.drafts ?? (st === 'drafts' ? DRAFTS : st === 'long' ? LONG_DRAFTS : []);
+  const quiet = st === 'empty' ? [] : st === 'long' ? LONG_QUIET : QUIET;
+  const items = st === 'empty' ? 0 : 48;
+  return { st, known, settings, source, drafts, quiet, items, example: st === 'example', editable: S.edit === 'proposed' && known && st !== 'stale' };
+}
+const wsLabel = (ws) => (ws === 'mon' ? 'Monday' : 'Sunday');
+const weekDays = (ws) => {
+  const sun = [['Sun', 18], ['Mon', 19], ['Tue', 20], ['Wed', 21], ['Thu', 22], ['Fri', 23], ['Sat', 24]];
+  return ws === 'mon' ? [...sun.slice(1), ['Sun', 25]] : sun;
+};
+const weekRange = (ws) => (ws === 'mon' ? 'Mon 19 – Sun 25 Oct' : 'Sun 18 – Sat 24 Oct');
+const zoneAbbr = (tz) => ({ 'America/New_York': 'EDT', 'America/Chicago': 'CDT', 'America/Los_Angeles': 'PDT', 'Europe/London': 'BST', 'Europe/Berlin': 'CEST', 'Asia/Tokyo': 'JST', 'America/Argentina/ComodRivadavia': 'ART' }[tz] || '');
+const zoneNow = (tz) => ({ 'America/New_York': ['Wednesday 21 October', '4:01 PM'], 'America/Chicago': ['Wednesday 21 October', '3:01 PM'], 'America/Los_Angeles': ['Wednesday 21 October', '1:01 PM'], 'Europe/London': ['Wednesday 21 October', '9:01 PM'], 'Europe/Berlin': ['Wednesday 21 October', '10:01 PM'], 'Asia/Tokyo': ['Thursday 22 October', '5:01 AM'], 'America/Argentina/ComodRivadavia': ['Wednesday 21 October', '5:01 PM'] }[tz]);
+
+/* Values: skeleton while loading, explicit unknown when nothing loaded, text when read-only, controls when editable. */
+function val(key, D) {
+  if (D.st === 'loading') return '<span class="skel" aria-label="Loading"></span>';
+  if (D.st === 'unreachable') return '<span class="value unknown">Unknown</span>';
+  const s = D.settings;
+  if (!D.editable) {
+    return `<span class="value">${esc(key === 'week' ? wsLabel(s.week_start) : key === 'tz' ? s.default_tz : `${s.stale_days} days`)}</span>`;
+  }
+  const saved = S.savedKey === key ? '<span class="saved" role="status">Saved</span>' : '';
+  if (key === 'week') return `<span class="seg-hq" role="group" aria-label="Week starts on">${btn('Sunday', 'ws:sun', { pressed: s.week_start === 'sun' })}${btn('Monday', 'ws:mon', { pressed: s.week_start === 'mon' })}</span>${saved}`;
+  if (key === 'tz') return `<select class="work-input" data-act="tz" aria-label="Display time zone">${ZONES.map((z) => `<option${z === s.default_tz ? ' selected' : ''}>${z}</option>`).join('')}</select>${saved}`;
+  return `<span class="qty"><input class="work-input" type="number" min="1" max="365" value="${s.stale_days}" data-act="quiet" aria-label="Days before an active item counts as quiet"> days</span>${saved}`;
+}
+const PREFS = {
+  week: { label: 'Week starts on', help: 'By date’s “This week”, Calendar rows and Glance weeks start here.' },
+  tz: { label: 'Display time zone', help: 'Decides “today”, overdue and the times shown across Work.' },
+  quiet: { label: 'Quiet after', help: 'Review lists active items unchanged for this long.' },
+};
+const editNote = (D) => D.editable
+  ? 'Proposal: edits use the Planner’s existing settings write, as Review’s Quiet after already does. This mock saves nothing.'
+  : 'Read from the Planner. Change week start and time zone in the Planner; Quiet after can be changed in Review.';
+
+function exportBlock(D, compact) {
+  const e = S.exp;
+  const msg = {
+    ready: ['', 'Ready to export. Choose a format to open the save dialog.'],
+    pending: ['', 'Export in progress. Complete or cancel the save dialog.'],
+    saved: ['success', 'Planner status 200 · Saved.'],
+    cancelled: ['', 'Planner status 200 · Cancelled. Nothing saved.'],
+    error: ['danger', 'Planner status 500 · Export failed. Nothing saved.'],
+    unknown: ['', 'Export outcome unknown. Check your destination before exporting again.'],
+    unavailable: ['', 'Export unavailable. No Planner export connection is available.'],
+  }[e];
+  const off = e === 'pending' || e === 'unavailable';
+  return `<div class="export-actions">${btn('Export JSON', 'export', { disabled: off })}${btn('Export Markdown', 'export', { disabled: off })}</div>
+    <p class="export-status" role="status" data-tone="${msg[0]}">${esc(msg[1])}</p>${compact ? '' : '<p class="meta">Import and replace-restore stay in the Planner’s own tools.</p>'}`;
+}
+function draftsBlock(D) {
+  if (!D.drafts.length) return '';
+  const n = D.drafts.length;
+  return `<section class="drafts" aria-label="HQ drafts"><div class="drafts-head">${chip('warning', `${n} HQ ${n === 1 ? 'draft' : 'drafts'}`, 'not in the Planner')}${btn('Send drafts', 'send', { variant: 'primary' })}</div>
+    <p class="meta">Kept in HQ on this device for this session only, and sent only when you choose Send drafts.</p>
+    <ul>${D.drafts.map((t, i) => `<li><span>${esc(t)}</span>${btn('Discard', `discard:${i}`, { variant: 'ghost' })}</li>`).join('')}</ul></section>`;
+}
+function statusBanner(D) {
+  if (D.st === 'unreachable') return `<div class="banner banner--danger" role="alert"><p><b>Can’t reach the Planner.</b> No preferences loaded. Work views use Sunday weeks and America/New_York until it responds.</p>${btn('Try again', 'retry')}${btn('Data sources…', 'sources', { variant: 'ghost' })}</div>`;
+  if (D.st === 'stale') return `<div class="banner banner--warning" role="status"><p><b>Planner unreachable.</b> Showing values last read at 3:42 PM. Nothing can be changed until it responds.</p>${btn('Try again', 'retry')}</div>`;
+  return '';
+}
+const exampleTag = (D) => (D.example ? ' <span class="tag" title="Fictional example planning, kept in memory for this session only. No Planner is connected, nothing is saved beyond this session, and nothing starts.">Example data</span>' : '');
+const sourceLine = (D) => `${chip(...D.source)}`;
+const captureBtn = () => btn('Capture', 'capture', { icon: 'plus', extra: ' <kbd>N</kbd>' });
+
+/* ───────── A · Settings sheet ───────── */
+function variantA(D) {
+  const row = (k) => `<div class="va-row"><div class="va-copy"><p class="label">${PREFS[k].label}</p><p class="help">${PREFS[k].help}</p></div><div class="va-ctl">${val(k, D)}${k === 'quiet' && !D.editable && D.known ? '<button class="link" data-act="review">Change in Review</button>' : ''}</div></div>`;
+  return `<div class="page va">
+    <header class="head"><div class="head-titles"><h1>Planner settings${exampleTag(D)}</h1><p>Preferences every Work view follows. Planner items aren’t project-scoped, so these apply to all planning.</p></div>
+      <div class="head-actions">${captureBtn()}</div></header>
+    ${statusBanner(D)}${draftsBlock(D)}
+    <section aria-labelledby="a-plan"><h2 class="sec-title" id="a-plan">Planning</h2><div class="va-group">${row('week')}${row('tz')}${row('quiet')}</div><p class="meta va-foot">${editNote(D)}</p></section>
+    <section aria-labelledby="a-exp"><h2 class="sec-title" id="a-exp">Export</h2><div class="va-group">
+      <div class="va-row"><div class="va-copy"><p class="label">Export planning</p><p class="help">Save a copy of ${D.items} items, their history and these settings.</p></div><div class="va-ctl">${exportBlock(D, true)}</div></div>
+      <div class="va-row"><div class="va-copy"><p class="label">Import or restore</p><p class="help">Use the Planner’s own tools; HQ never replaces planning.</p></div><div class="va-ctl"></div></div></div></section>
+    <section aria-labelledby="a-src"><h2 class="sec-title" id="a-src">Source</h2><div class="va-group">
+      <div class="va-row"><div class="va-copy"><p class="label">Planner</p><p class="help">${D.example ? 'No Planner is connected. Example planning lives in this window only and nothing is saved.' : 'Work reads and saves planning through this service.'}</p></div><div class="va-ctl">${sourceLine(D)}<button class="link" data-act="sources">Data sources…</button></div></div></div></section>
+  </div>`;
+}
+
+/* ───────── B · Effect preview ───────── */
+function variantB(D) {
+  const s = D.settings;
+  const set = (k, extra = '') => `<div class="vb-set"><p class="label">${PREFS[k].label}</p><div>${val(k, D)}</div><p class="help">${PREFS[k].help}</p>${extra}</div>`;
+  const pending = !D.known ? `<p class="help">${D.st === 'loading' ? 'Preview appears once the Planner responds.' : 'No preview: the Planner’s preferences are unknown.'}</p>` : '';
+  const [day, time] = zoneNow(s.default_tz);
+  const weekFx = pending || `<p class="vb-eyebrow">This week · ${weekRange(s.week_start)}</p><div class="week">${weekDays(s.week_start).map(([d, n], i) => `<span class="day" data-first="${i === 0}" data-today="${n === 21}">${d}<b>${n}</b></span>`).join('')}</div><p class="meta">Outlined: today. Filled: first day of the week.</p>`;
+  const tzFx = pending || `<p class="vb-eyebrow">Today in Work</p><p class="big">${day} · ${time} ${zoneAbbr(s.default_tz)}</p><p class="meta">Due today, overdue and capture date suggestions use this day${s.default_tz === 'America/New_York' ? '; it matches this device.' : '; this device is in America/New_York.'}</p>`;
+  const quietFx = pending || (D.quiet.length
+    ? `<p class="vb-eyebrow">Quiet now · ${D.quiet.length} active ${D.quiet.length === 1 ? 'item' : 'items'}</p><ul class="quiet-list">${D.quiet.map(([t, a]) => `<li><span>${esc(t)}</span><span class="meta">${a}</span></li>`).join('')}</ul><div><button class="link" data-act="review">Open Review</button></div>`
+    : `<p class="vb-eyebrow">Quiet now</p><p class="help">No active items have gone quiet.</p>`);
+  const capHead = S.nav === 'closed' ? `<div class="head-actions">${captureBtn()}</div>` : '';
+  return `<div class="page vb">
+    <header class="head"><div class="head-titles"><h1>Planner settings${exampleTag(D)}</h1><p>What each preference changes in Work, shown with your current planning. Previews only read; nothing changes until you edit a value.</p></div>${capHead}</header>
+    ${statusBanner(D)}${draftsBlock(D)}
+    <div>
+      <section class="vb-pair" aria-label="Week starts on">${set('week')}<div class="vb-effect">${weekFx}</div></section>
+      <section class="vb-pair" aria-label="Display time zone">${set('tz')}<div class="vb-effect">${tzFx}</div></section>
+      <section class="vb-pair" aria-label="Quiet after">${set('quiet', !D.editable && D.known ? '<div><button class="link" data-act="review">Change in Review</button></div>' : '')}<div class="vb-effect">${quietFx}</div></section>
+      <section class="vb-pair" aria-label="Export planning"><div class="vb-set"><p class="label">Export planning</p>${exportBlock(D, true)}</div><div class="vb-effect"><p class="vb-eyebrow">A copy includes</p><p class="help">${D.items} items, their history and these preferences. JSON for backups, Markdown for reading. Import and restore stay in the Planner.</p></div></section>
+    </div>
+    <p class="meta">${sourceLine(D)} <button class="link" data-act="sources">Data sources…</button> · ${editNote(D)}</p>
+  </div>`;
+}
+
+/* ───────── C · Overview tiles ───────── */
+function variantC(D) {
+  const s = D.settings;
+  const prefKV = (k) => `<dt>${PREFS[k].label}</dt><dd>${val(k, D)}</dd>`;
+  const tiles = [];
+  if (D.drafts.length) tiles.push(`<section class="tile tile--warning" aria-label="HQ drafts"><p class="tile-kicker">HQ drafts</p><p class="big">${D.drafts.length} waiting</p><ul class="quiet-list">${D.drafts.map((t, i) => `<li><span>${esc(t)}</span>${btn('Discard', `discard:${i}`, { variant: 'ghost' })}</li>`).join('')}</ul><p class="meta">Kept on this device for this session; sent only when you choose.</p><div class="tile-actions">${btn('Send drafts', 'send', { variant: 'primary' })}</div></section>`);
+  const tone = D.source[0] === 'danger' ? ' tile--danger' : '';
+  tiles.push(`<section class="tile${tone}" aria-label="Planner connection"><p class="tile-kicker">Planner</p>${sourceLine(D)}<p class="help">${D.example ? 'Example planning in this window only; nothing is saved.' : D.st === 'unreachable' ? 'No preferences loaded. Views use Sunday weeks and America/New_York meanwhile.' : D.st === 'stale' ? 'Showing the values last read. Nothing can change until it responds.' : `${D.items} items · Work reads and saves through this service.`}</p><div class="tile-actions">${D.st === 'unreachable' || D.st === 'stale' ? btn('Try again', 'retry') : ''}${btn('Data sources…', 'sources', { variant: 'ghost' })}</div></section>`);
+  tiles.push(`<section class="tile" aria-label="Week and time"><p class="tile-kicker">Week and time</p><dl class="tile-kv">${prefKV('week')}${prefKV('tz')}</dl><p class="help">Used for “today”, overdue, This week and Calendar rows.</p><div class="tile-actions"><span class="meta">${D.editable ? 'Proposal: editable here; mock saves nothing.' : 'Change these in the Planner.'}</span></div></section>`);
+  tiles.push(`<section class="tile" aria-label="Review"><p class="tile-kicker">Review</p><dl class="tile-kv">${prefKV('quiet')}</dl><p class="help">${D.known ? (D.quiet.length ? `${D.quiet.length} active ${D.quiet.length === 1 ? 'item is' : 'items are'} quiet now.` : 'No active items are quiet.') : 'Quiet items appear once the Planner responds.'}</p><div class="tile-actions">${btn('Open Review', 'review', { variant: 'ghost' })}</div></section>`);
+  tiles.push(`<section class="tile" aria-label="Export"><p class="tile-kicker">Export</p><p class="help">A copy of ${D.items} items, history and preferences.</p>${exportBlock(D, true)}<div class="tile-actions"><span class="meta">Import and restore stay in the Planner.</span></div></section>`);
+  return `<div class="page vc">
+    <header class="head"><div class="head-titles"><h1>Planner settings${exampleTag(D)}</h1><p>Connection, preferences and export for all planning.</p></div>
+      <form class="vc-capture" data-act="capture-inline" aria-label="Quick capture"><div class="vc-capture-row"><input class="work-input" placeholder="Capture to Inbox…" aria-label="Capture to Inbox" aria-describedby="c-note">${btn('Capture', 'capture-inline', { variant: 'primary' })}${btn('Status or date…', 'capture', { variant: 'ghost' })}</div><p class="meta" id="c-note">Adds a planning record to Inbox. Nothing starts.</p></form></header>
+    ${D.st === 'unreachable' ? '' : statusBanner(D)}
+    <div class="vc-grid">${tiles.join('')}</div>
+  </div>`;
+}
+
+/* ───────── D · Inspector over the current view ───────── */
+function calendarView(D) {
+  const ws = D.known ? D.settings.week_start : 'sun';
+  const names = ws === 'mon' ? ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'] : ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+  const events = { 6: 'Quarterly taxes', 14: 'Shed roof quote', 21: 'Studio lighting', 23: 'Open day prep', 29: 'Sample tins', 2: 'Newsletter' };
+  const label = { month: 'Month', week: 'Week', day: 'Day' };
+  const next = { month: 'week', week: 'day', day: 'month' };
+  const agenda = S.calMode === 'agenda';
+  const modes = `<span class="cal-modes">${btn('Agenda', 'cal-agenda', { pressed: agenda })}${btn(label[S.calGrid], 'cal-cycle', { pressed: !agenda, aria: ` aria-label="Calendar view: ${label[S.calGrid]}. ${agenda ? 'Return to' : 'Switch to'} ${label[agenda ? S.calGrid : next[S.calGrid]]}"` })}</span>`;
+  let body;
+  if (agenda) {
+    body = `<ul class="agenda">${[[21, 'Wed 21 Oct', 'Studio lighting'], [23, 'Fri 23 Oct', 'Open day prep'], [29, 'Thu 29 Oct', 'Sample tins'], [2, 'Mon 2 Nov', 'Newsletter']].map(([, d, t]) => `<li><span class="meta">${d}</span><span>${t}</span></li>`).join('')}</ul>`;
+  } else if (S.calGrid === 'month') {
+    // October 2026 starts on a Thursday.
+    const lead = ws === 'mon' ? 3 : 4;
+    const cells = [];
+    for (let i = 0; i < 42; i++) {
+      const n = i - lead + 1;
+      const out = n < 1 || n > 31;
+      const num = out ? (n < 1 ? 30 + n : n - 31) : n;
+      cells.push(`<div class="cal-d" data-out="${out}" data-today="${!out && n === 21}"><span class="cal-n">${num}</span>${!out && events[n] ? `<span class="cal-ev">${events[n]}</span>` : out && n > 31 && events[num] ? `<span class="cal-ev">${events[num]}</span>` : ''}</div>`);
+    }
+    body = `<div class="cal" role="grid" aria-label="October 2026">${names.map((d) => `<div class="cal-h">${d}</div>`).join('')}${cells.join('')}</div>`;
+  } else if (S.calGrid === 'week') {
+    const days = weekDays(ws);
+    body = `<div class="cal cal--week">${days.map(([d, n]) => `<div class="cal-h">${d} ${n}</div>`).join('')}${days.map(([, n]) => `<div class="cal-d" data-today="${n === 21}">${events[n] ? `<span class="cal-ev">${events[n]}</span>` : ''}</div>`).join('')}</div>`;
+  } else {
+    body = `<div class="cal cal--week" style="grid-template-columns:1fr"><div class="cal-h">Wednesday 21 October</div><div class="cal-d" data-today="true"><span class="cal-ev">10:00 AM · Studio lighting</span></div></div>`;
+  }
+  return `<div class="view-head"><h1>October 2026</h1>${btn('‹', 'noop', { variant: 'ghost', aria: ' aria-label="Previous month"' })}${btn('Today', 'noop', { variant: 'ghost' })}${btn('›', 'noop', { variant: 'ghost', aria: ' aria-label="Next month"' })}${modes}${captureBtn()}</div>${body}`;
+}
+function boardView() {
+  const lanes = [['Inbox', ['Order sample tins', 'Reply to the market organiser']], ['Considering', ['Second stall for spring fairs']], ['Next', ['Shed roof quote', 'Quarterly taxes', 'Collect lighting quotes']], ['Active', ['Rewrite onboarding checklist', 'Open day prep']], ['On hold', ['Website photography']], ['Done', ['Autumn blend labels', 'Insurance renewal']], ['Dropped', ['Pop-up in August']]];
+  return `<div class="view-head"><h1>Status board</h1>${captureBtn()}</div>
+    <div class="board" tabindex="0" aria-label="Status columns, scroll sideways">${lanes.map(([n, cards]) => `<section class="lane"><h2>${n}<span>${cards.length}</span></h2>${cards.map((c) => `<div class="card">${c}</div>`).join('')}</section>`).join('')}</div>`;
+}
+function variantD(D) {
+  const row = (k) => `<div class="vd-row"><div class="vd-row-top"><p class="label">${PREFS[k].label}</p><div>${val(k, D)}</div></div><p class="help">${PREFS[k].help}${k === 'quiet' && !D.editable && D.known ? ' <button class="link" data-act="review">Change in Review</button>' : ''}</p></div>`;
+  const under = S.bg === 'board' ? 'Status board' : 'Calendar';
+  const panel = `<aside class="vd-panel" aria-labelledby="d-title">
+      <div class="vd-panel-head">${btn(`‹ ${under}`, 'panel-close', { variant: 'ghost', cls: 'vd-back' })}<h2 id="d-title">Planner settings${exampleTag(D)}</h2>${btn('', 'panel-close', { variant: 'ghost', icon: 'x', cls: 'vd-close hq-btn--icon', aria: ' aria-label="Close Planner settings"' })}</div>
+      ${statusBanner(D)}${draftsBlock(D)}
+      <section aria-label="Planning preferences"><div class="vd-rows">${row('week')}${row('tz')}${row('quiet')}</div><p class="meta">${editNote(D)}</p></section>
+      <section aria-labelledby="d-exp"><h3 class="sec-title" id="d-exp">Export planning</h3>${exportBlock(D, false)}</section>
+      <section aria-labelledby="d-src"><h3 class="sec-title" id="d-src">Source</h3><p class="meta">${sourceLine(D)}</p><p><button class="link" data-act="sources">Data sources…</button></p></section>
+    </aside>`;
+  return `<div class="vd" data-panel="${S.panel}"><div class="vd-view">${S.bg === 'board' ? boardView() : calendarView(D)}</div><div class="vd-split" role="separator" aria-label="Planner settings width"></div>${panel}</div>`;
+}
+
+/* ───────── Frame ───────── */
+const NAV = [['Boards', ['Status board', 'By date']], ['Views', ['Glance', 'List', 'Calendar', 'Timeline', 'Review', 'Archive']], ['Planner', ['Planner settings']]];
+function frame(v, D) {
+  const current = v === 'D' && S.panel === 'closed' ? (S.bg === 'board' ? 'Status board' : 'Calendar') : 'Planner settings';
+  const underPage = v === 'D' && S.panel === 'open' ? (S.bg === 'board' ? 'Status board' : 'Calendar') : '';
+  const nav = `<aside class="wnav" aria-label="Work">${NAV.map(([g, items]) => `<p class="wnav-group">${g}</p><ul>${items.map((i) => `<li><button class="wnav-item" data-act="nav:${i}"${i === current ? ' aria-current="page"' : ''}${i === underPage ? ' data-under="true"' : ''}>${i}</button></li>`).join('')}</ul>`).join('')}
+    ${v === 'B' ? `<div class="wnav-foot">${btn('<span>Capture</span>', 'capture', { icon: 'plus', extra: '<kbd>N</kbd>' })}</div>` : ''}</aside>`;
+  const body = { A: variantA, B: variantB, C: variantC, D: variantD }[v](D);
+  const dot = { success: '', warning: 'warning', danger: 'danger', neutral: 'neutral', info: 'neutral' }[D.source[0]];
+  const dlg = S.dialog ? `<div class="dlg-layer"><div class="dlg-scrim" data-act="dlg-cancel"></div><form class="dlg" role="dialog" aria-modal="true" aria-labelledby="dlg-t" data-act="dlg-submit">
+      <h2 id="dlg-t">Capture</h2><label>Title<input class="work-input" name="t" maxlength="200" placeholder="What needs planning?"></label>
+      <label>Status<select class="work-input"><option>Inbox</option><option>Considering</option><option>Next</option><option>Active</option><option>On hold</option></select></label>
+      <label>Date (optional)<input class="work-input" placeholder="e.g. Fri 30 Oct, or a month"></label>
+      <p class="meta">Saves one planning record in the Planner. Nothing starts.</p>
+      <div class="dlg-actions">${btn('Cancel', 'dlg-cancel', { variant: 'ghost', size: 'md' })}<button class="hq-btn hq-btn--primary" type="submit">Capture</button></div></form></div>` : '';
+  const toasts = `<div class="toasts" role="region" aria-label="Work notifications">${S.toasts.map((t) => `<div class="toast" role="status"><span>${esc(t)}</span>${btn('Dismiss', 'toast-x', { variant: 'ghost' })}</div>`).join('')}</div>`;
+  return `<div class="win">
+      <nav class="rail" aria-label="Domains"><span class="rail-item">${ico.design}<span>Design</span></span><span class="rail-item">${ico.social}<span>Social</span></span><span class="rail-item" aria-current="page">${ico.work}<span>Work</span></span>
+        <div class="rail-foot"><span class="rail-dot" data-tone="${dot}" title="Work: ${esc(D.source[1])}"></span><span class="rail-item">${ico.gear}<span>Settings</span></span><span class="rail-item">${ico.sun}<span>${S.theme === 'dark' ? 'Dark' : 'Light'}</span></span></div></nav>
+      ${nav}
+      <div class="divider"><button class="restore" data-act="nav-open" aria-label="Show Work navigation">›</button></div>
+      <div class="main"><div class="content">${body}</div><div class="footer"><span>Example workspace · Work</span></div>${dlg}${toasts}</div>
+    </div>`;
+}
+
+/* ───────── Comparison controls and layout ───────── */
+function seg(key, opts, label) {
+  return `<span class="cmp-field"><span>${label}</span><span class="seg" role="group" aria-label="${label}">${Object.entries(opts).map(([k, l]) => `<button type="button" data-set="${key}:${k}" aria-pressed="${S[key] === k}">${l}</button>`).join('')}</span></span>`;
+}
+function sel(key, opts, label) {
+  return `<label class="cmp-field"><span>${label}</span><select data-sel="${key}">${Object.entries(opts).map(([k, l]) => `<option value="${k}"${S[key] === k ? ' selected' : ''}>${l}</option>`).join('')}</select></label>`;
+}
+function renderBar() {
+  document.getElementById('bar').innerHTML = [
+    seg('variant', { A: 'A', B: 'B', C: 'C', D: 'D', all: 'All four' }, 'Option'),
+    seg('width', { wide: 'Wide 1440', intermediate: '1024', narrow: 'Narrow 760' }, 'Window'),
+    sel('state', STATES, 'State'), sel('exp', EXPORTS, 'Export'),
+    seg('edit', { current: 'Read-only (current)', proposed: 'Editable (proposal)' }, 'Preferences'),
+    seg('theme', { light: 'Light', dark: 'Warm Graphite' }, 'Theme'),
+    seg('text', { 100: '100%', 200: '200% text' }, 'Text'),
+    seg('nav', { open: 'Open', closed: 'Closed' }, 'Work nav'),
+    seg('rail', { labels: 'Labels', icons: 'Icons' }, 'Rail'),
+    ...(S.variant === 'D' || S.variant === 'all' ? [seg('bg', { calendar: 'Calendar', board: 'Status board' }, 'D behind')] : []),
+  ].join('');
+  document.getElementById('notes').innerHTML = Object.entries(VARIANTS).map(([k, v]) => `<button type="button" class="note" data-set="variant:${k}" aria-current="${S.variant === k}"><h3>${v.name}</h3><p>${v.what}</p><p><b>Best for</b> ${v.when}</p><p><b>Cost</b> ${v.cost}</p><p><b>Capture</b> ${v.capture}</p></button>`).join('');
+}
+function renderStage() {
+  const D = derive();
+  const stage = document.getElementById('stage');
+  const list = S.variant === 'all' ? ['A', 'B', 'C', 'D'] : [S.variant];
+  stage.className = `stage${S.variant === 'all' ? ' stage--all' : ''}`;
+  const [W, H] = WIDTHS[S.width];
+  stage.innerHTML = list.map((v) => `<div class="slot"><div class="slot-cap"><b>${VARIANTS[v].name}</b><span>${W}px window · ${STATES[S.state]}</span></div><div class="frame-wrap"><div class="frame" data-v="${v}" data-hq-token-scope data-theme="${S.theme}" data-palette="graphite" data-text="${S.text}" data-rail="${S.rail}" data-nav="${S.nav}"></div></div></div>`).join('');
+  stage.querySelectorAll('.frame').forEach((f) => {
+    f.innerHTML = frame(f.dataset.v, D);
+    const wrap = f.parentElement;
+    const scale = Math.min(1, wrap.clientWidth / W);
+    f.style.width = `${W}px`; f.style.height = `${H}px`; f.style.transform = `scale(${scale})`;
+    wrap.style.height = `${Math.round(H * scale)}px`;
+  });
+}
+function render() { renderBar(); renderStage(); }
+function toast(msg) { S.toasts = [msg]; renderStage(); clearTimeout(toast.t); toast.t = setTimeout(() => { S.toasts = []; renderStage(); }, 4000); }
+
+/* ───────── Interaction (all synthetic) ───────── */
+document.addEventListener('click', (ev) => {
+  const set = ev.target.closest('[data-set]');
+  if (set) { const [k, v] = set.dataset.set.split(':'); S[k] = v; if (k === 'state') S.drafts = null; render(); return; }
+  const el = ev.target.closest('[data-act]');
+  if (!el || el.tagName === 'FORM' || el.tagName === 'SELECT' || el.tagName === 'INPUT') return;
+  const act = el.dataset.act;
+  if (act === 'capture') { S.dialog = true; renderStage(); document.querySelector('.dlg input')?.focus(); }
+  else if (act === 'dlg-cancel') { S.dialog = false; renderStage(); }
+  else if (act === 'capture-inline') { ev.preventDefault(); const inp = el.closest('form').querySelector('input'); const t = inp.value.trim(); toast(t ? `Captured “${t}” to Inbox · mock, nothing saved` : 'A title is required.'); }
+  else if (act === 'export') {
+    if (S.exp !== 'ready' && S.exp !== 'saved' && S.exp !== 'cancelled' && S.exp !== 'error' && S.exp !== 'unknown') return;
+    S.exp = 'pending'; render(); setTimeout(() => { S.exp = 'saved'; render(); }, 1200);
+  }
+  else if (act.startsWith('ws:')) { S.settings.week_start = act.slice(3); S.savedKey = 'week'; render(); }
+  else if (act === 'send') { S.drafts = []; toast('Drafts: 2 sent · mock, nothing saved'); }
+  else if (act.startsWith('discard:')) { const d = derive().drafts.slice(); d.splice(Number(act.slice(8)), 1); S.drafts = d; renderStage(); }
+  else if (act === 'review') toast('Would open Review › Active but quiet (navigation only).');
+  else if (act === 'sources') toast('Would open Settings › Data sources › Work (navigation only).');
+  else if (act === 'retry') toast('Would re-read the Planner. Nothing is written.');
+  else if (act === 'panel-close') { S.panel = 'closed'; renderStage(); }
+  else if (act === 'nav-open') { S.nav = 'open'; render(); }
+  else if (act.startsWith('nav:')) {
+    const page = act.slice(4);
+    if (page === 'Planner settings') { S.panel = 'open'; renderStage(); }
+    else if (page === 'Calendar' || page === 'Status board') { S.bg = page === 'Calendar' ? 'calendar' : 'board'; S.panel = 'closed'; render(); }
+    else toast(`Would open ${page} (outside this mock).`);
+  }
+  else if (act === 'cal-agenda') { S.calMode = S.calMode === 'agenda' ? S.calGrid : 'agenda'; renderStage(); }
+  else if (act === 'cal-cycle') {
+    if (S.calMode === 'agenda') S.calMode = S.calGrid; // returns to the last grid without advancing
+    else { S.calGrid = { month: 'week', week: 'day', day: 'month' }[S.calGrid]; S.calMode = S.calGrid; }
+    renderStage();
+  }
+  else if (act === 'toast-x') { S.toasts = []; renderStage(); }
+});
+document.addEventListener('change', (ev) => {
+  const s = ev.target.closest('[data-sel]');
+  if (s) { S[s.dataset.sel] = s.value; if (s.dataset.sel === 'state') S.drafts = null; render(); return; }
+  const act = ev.target.dataset.act;
+  if (act === 'tz') { S.settings.default_tz = ev.target.value; S.savedKey = 'tz'; render(); }
+  if (act === 'quiet') { const n = Number(ev.target.value); if (Number.isInteger(n) && n >= 1 && n <= 365) { S.settings.stale_days = n; S.savedKey = 'quiet'; render(); } }
+});
+document.addEventListener('submit', (ev) => {
+  ev.preventDefault();
+  const f = ev.target;
+  if (f.dataset.act === 'dlg-submit') { const t = f.querySelector('input').value.trim(); S.dialog = false; toast(t ? `Captured “${t}” to Inbox · mock, nothing saved` : 'Nothing captured: a title is required.'); }
+  if (f.dataset.act === 'capture-inline') { const inp = f.querySelector('input'); const t = inp.value.trim(); toast(t ? `Captured “${t}” to Inbox · mock, nothing saved` : 'A title is required.'); }
+});
+document.addEventListener('keydown', (ev) => {
+  if (ev.key === 'Escape' && S.dialog) { S.dialog = false; renderStage(); }
+  const typing = /^(INPUT|SELECT|TEXTAREA)$/.test(ev.target.tagName);
+  if ((ev.key === 'n' || ev.key === 'N') && !typing && !ev.metaKey && !ev.ctrlKey && !ev.altKey && !S.dialog) { S.dialog = true; renderStage(); document.querySelector('.dlg input')?.focus(); }
+});
+let rz; addEventListener('resize', () => { clearTimeout(rz); rz = setTimeout(renderStage, 80); });
+render();
+</script>
+</body>
+</html>
