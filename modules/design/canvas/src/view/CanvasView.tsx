@@ -44,6 +44,8 @@ export interface CanvasViewProps {
   readonly beads?: readonly ResolvedBead[];
   /** Short marked ends for links that do not reach another placed card. */
   readonly stubs?: readonly ResolvedStub[];
+  /** A flow in focus: its threads stay, the others fade, and every card outside it is drawn as a dashed outline with its caption. Session-only. */
+  readonly focus?: { readonly flow: string; readonly inside: ReadonlySet<string> };
   /** A link being made from one card to another, and the keys and pointer events that drive it. Absent when the board can't link. */
   readonly connect?: ConnectView;
   readonly selectedLinkId?: string | null;
@@ -102,12 +104,13 @@ function ConnectLayer({ view, items }: { readonly view: ConnectView; readonly it
 }
 
 /** The links of a board: a curve and an arrowhead each, behind the frames, plus a label chip above them. */
-function LinkLayer({ links, stubs, selectedId }: { readonly links: readonly ResolvedLink[]; readonly stubs: readonly ResolvedStub[]; readonly selectedId: string | null }) {
+function LinkLayer({ links, stubs, selectedId, focus }: { readonly links: readonly ResolvedLink[]; readonly stubs: readonly ResolvedStub[]; readonly selectedId: string | null; readonly focus: string | null }) {
   return <svg className="hq-canvas-links" aria-hidden="true" focusable="false" data-links={links.length}>
     {stubs.map((stub) => <g key={stub.id} className="hq-canvas-stub" data-kind={stub.kind} data-stub-id={stub.id}>
       <path className="hq-canvas-stub-line" d={`M ${stub.start.x} ${stub.start.y} L ${stub.end.x} ${stub.end.y}`} />
     </g>)}
-    {links.map(({ link, path, end, angle }) => <g key={link.id} className="hq-canvas-link hq-enter-fade" data-link-id={link.id} data-kind={link.kind} data-selected={link.id === selectedId || undefined}>
+    {links.map(({ link, path, end, angle }) => <g key={link.id} className="hq-canvas-link hq-enter-fade" data-link-id={link.id} data-kind={link.kind} data-selected={link.id === selectedId || undefined}
+      data-dim={focus !== null && link.flow !== focus ? true : undefined} data-focused={focus !== null && link.flow === focus ? true : undefined}>
       <path className="hq-canvas-link-hit" d={path} />
       <path className="hq-canvas-link-line" d={path} />
       <g transform={`translate(${end.x} ${end.y}) rotate(${Math.round(angle * 100) / 100})`}><path className="hq-canvas-link-head" d="M0 0 L-9 -5 L-9 5 Z" /></g>
@@ -187,7 +190,7 @@ function nodeLabel(registry: ProviderRegistry, placement: Placement): string {
  * The infinite canvas surface. All behavior lives in the pure reducer; this
  * component translates DOM input into actions and renders the camera.
  */
-export function CanvasView({ state, dispatch, registry, platform, renderers = {}, label = 'Design canvas', settled = true, links = [], beads = [], stubs = [], connect, selectedLinkId = null, onSelectLink }: CanvasViewProps) {
+export function CanvasView({ state, dispatch, registry, platform, renderers = {}, label = 'Design canvas', settled = true, links = [], beads = [], stubs = [], connect, focus, selectedLinkId = null, onSelectLink }: CanvasViewProps) {
   const root = useRef<HTMLDivElement>(null);
   const spaceHeld = useRef(false);
   const linkingPointer = useRef(false);
@@ -353,20 +356,22 @@ export function CanvasView({ state, dispatch, registry, platform, renderers = {}
     onBlur={() => { spaceHeld.current = false; }}
   >
     <div className="hq-canvas-world">
-      {links.length + stubs.length > 0 && <LinkLayer links={links} stubs={stubs} selectedId={selectedLinkId} />}
+      {links.length + stubs.length > 0 && <LinkLayer links={links} stubs={stubs} selectedId={selectedLinkId} focus={focus?.flow ?? null} />}
       {arrangement.artboards.map((board) => <div
         key={board.id} className="hq-canvas-artboard" data-node-id={board.id} data-selected={selected.has(board.id) || undefined}
         role="group" aria-label={`Artboard ${board.name}`} tabIndex={state.focusId === board.id ? 0 : -1}
         style={px(board.frame)} />)}
       {visibleItems.map((item) => <ItemShell key={item.id} enter={animate} item={item} selected={selected.has(item.id)} dragging={draggingIds.has(item.id)}
-        label={nodeLabel(registry, item)} tabIndex={state.focusId === item.id ? 0 : -1}>
-        <ItemContent placement={item} registry={registry} renderers={renderers} zoom={camera.zoom} />
+        label={nodeLabel(registry, item)} tabIndex={state.focusId === item.id ? 0 : -1} outside={focus !== undefined && !focus.inside.has(item.id)}>
+        {focus !== undefined && !focus.inside.has(item.id)
+          ? <div className="hq-canvas-outline-card"><span>{nodeLabel(registry, item)}</span></div>
+          : <ItemContent placement={item} registry={registry} renderers={renderers} zoom={camera.zoom} />}
       </ItemShell>)}
       {connect !== undefined && connect.from !== null && <ConnectLayer view={connect} items={visibleItems} />}
       {camera.zoom >= LINK_LABEL_MIN_ZOOM && beads.map((item) => <BeadRow key={item.placement.id} item={item} zoom={camera.zoom} />)}
       {camera.zoom >= LINK_LABEL_MIN_ZOOM && stubs.map((stub) => <StubPill key={stub.id} stub={stub} />)}
       {camera.zoom >= LINK_LABEL_MIN_ZOOM && links.map(({ link, mid, room }) => <span key={link.id} className="hq-canvas-link-label hq-enter-fade" data-link-id={link.id}
-        data-kind={link.kind} data-selected={link.id === selectedLinkId || undefined} title={link.label}
+        data-kind={link.kind} data-selected={link.id === selectedLinkId || undefined} data-dim={focus !== undefined && link.flow !== focus.flow ? true : undefined} title={link.label}
         style={{ left: mid.x, top: mid.y, '--hq-link-room': String(Math.round(room)) } as CSSProperties}>
         {link.step !== undefined && <b>{link.step}</b>}<span>{link.label}</span>
       </span>)}
@@ -394,12 +399,12 @@ export function CanvasView({ state, dispatch, registry, platform, renderers = {}
 }
 
 /** One placed item. `enter` is read once, when the item first mounts, so it never replays on later renders. */
-function ItemShell({ item, selected, dragging, label, tabIndex, enter, children }: {
-  item: Placement; selected: boolean; dragging: boolean; label: string; tabIndex: 0 | -1; enter: boolean; children: ReactNode;
+function ItemShell({ item, selected, dragging, label, tabIndex, enter, outside, children }: {
+  item: Placement; selected: boolean; dragging: boolean; label: string; tabIndex: 0 | -1; enter: boolean; outside: boolean; children: ReactNode;
 }) {
   const [entering] = useState(enter);
   return <div className={entering ? 'hq-canvas-item hq-canvas-land' : 'hq-canvas-item'} data-node-id={item.id} data-selected={selected || undefined}
-    data-locked={item.locked || undefined} data-dragging={dragging || undefined} role="button" aria-pressed={selected}
+    data-locked={item.locked || undefined} data-dragging={dragging || undefined} data-outside={outside || undefined} role="button" aria-pressed={selected}
     aria-label={label} tabIndex={tabIndex} style={px(item.frame)}>
     {children}
   </div>;

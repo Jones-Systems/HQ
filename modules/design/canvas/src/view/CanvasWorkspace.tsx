@@ -7,7 +7,7 @@ import type { ConnectPort } from '../connect.ts';
 import type { CanvasId, CanvasStoragePort, IdPort, ProjectId } from '../contract.ts';
 import { serializeSession, visibleArrangement, type CanvasSession } from '../controller.ts';
 import { fallbackTitle, inspect } from '../inspector.ts';
-import { resolveBeads, resolveLinks, resolveStubs, type CanvasBead, type CanvasLink, type CanvasStub } from '../links.ts';
+import { flowChipStates, resolveBeads, resolveLinks, resolveStubs, type CanvasBead, type CanvasFlowChip, type CanvasLink, type CanvasStub } from '../links.ts';
 import type { ProviderRegistry } from '../providers.ts';
 import { CanvasView, detectPlatform, faceBody, type CanvasItemRenderer } from './CanvasView.tsx';
 import { Inspector, type LinkInspection } from './Inspector.tsx';
@@ -36,6 +36,8 @@ export interface CanvasWorkspaceProps {
   readonly beads?: readonly CanvasBead[];
   /** Links that leave a card without reaching another placed card: back, out of the flow, broken. Never stored. */
   readonly stubs?: readonly CanvasStub[];
+  /** The project's saved flows as toolbar chips; a click focuses one (session-only, never stored). */
+  readonly flows?: readonly CanvasFlowChip[];
   /**
    * How a link made on the board is written (into a saved flow, by the host). Absent when the board can't link, and the
    * board then shows no link tool. The board stores nothing of a link itself.
@@ -85,7 +87,7 @@ function SaveState({ status, retry }: { status: SaveStatus; retry: () => void })
  * Canvas workspace: toolbar, surface, inspector and save status. Root mounts
  * this with injected storage, providers and ids; it imports no other section.
  */
-export function CanvasWorkspace({ projectId, canvasId, storage, registry, ids, renderers, banner, session, onSessionChange, links: sourceLinks, beads: sourceBeads, stubs: sourceStubs, connect: connectPort }: CanvasWorkspaceProps) {
+export function CanvasWorkspace({ projectId, canvasId, storage, registry, ids, renderers, banner, session, onSessionChange, links: sourceLinks, beads: sourceBeads, stubs: sourceStubs, flows: sourceFlows, connect: connectPort }: CanvasWorkspaceProps) {
   const { state, dispatch: rawDispatch, status, retry } = useCanvasDocument(storage, canvasId, projectId, session);
   const registryVersion = useRegistryVersion(registry);
   const platform = useMemo(detectPlatform, []);
@@ -119,6 +121,12 @@ export function CanvasWorkspace({ projectId, canvasId, storage, registry, ids, r
   const resolved = useMemo(() => resolveLinks(arrangement, sourceLinks ?? []), [arrangement, sourceLinks]);
   const beads = useMemo(() => resolveBeads(arrangement, sourceBeads ?? []), [arrangement, sourceBeads]);
   const stubs = useMemo(() => resolveStubs(arrangement, sourceStubs ?? [], sourceLinks ?? []), [arrangement, sourceStubs, sourceLinks]);
+  // Focus is for this session only: it changes what is drawn, never the arrangement or the flow.
+  const chipStates = useMemo(() => flowChipStates(arrangement, sourceFlows ?? []), [arrangement, sourceFlows]);
+  const [focusedFlow, setFocusedFlow] = useState<string | null>(null);
+  const focused = chipStates.find((item) => item.chip.id === focusedFlow) ?? null;
+  const focus = useMemo(() => (focused === null ? undefined : { flow: focused.chip.id, inside: new Set(focused.cards) }), [focused]);
+  useEffect(() => { if (focusedFlow !== null && focused === null) setFocusedFlow(null); }, [focusedFlow, focused]);
   const [linkId, setLinkId] = useState<string | null>(null);
   const selectedLink = resolved.find((item) => item.link.id === linkId) ?? null;
   useEffect(() => { if (state.selection.length > 0) setLinkId(null); }, [state.selection]);
@@ -172,13 +180,18 @@ export function CanvasWorkspace({ projectId, canvasId, storage, registry, ids, r
     readOnly={state.readOnly} hiddenIds={arrangement.items.filter((item) => item.hidden).map((item) => item.id)} preview={preview} dispatch={dispatch}
     {...(inspection ? { links: inspection } : {})} {...(slot !== undefined ? { label: 'Selection' } : {})} />;
 
-  return <div className="hq-canvas-workspace">
+  return <div className="hq-canvas-workspace" onKeyDownCapture={(event) => {
+    // Escape leaves focus first, unless a link is being made (that Escape cancels the link).
+    if (event.key === 'Escape' && focusedFlow !== null && !linking.linking && !linking.armed && !linking.choice) { event.stopPropagation(); event.preventDefault(); setFocusedFlow(null); announce('Left focus.'); }
+  }}>
     <SecondaryBar name="canvas-tools" label="Canvas tools"><Toolbar state={state} dispatch={dispatch} registry={registry} projectId={projectId} ids={ids} platform={platform} onPlaced={placed}
-      extraUndo={linking.canUndo} extraRedo={linking.canRedo} {...(linking.enabled ? { linkTool: { armed: linking.armed, onToggle: linking.toggleArmed } } : {})} /></SecondaryBar>
+      extraUndo={linking.canUndo} extraRedo={linking.canRedo}
+      {...(chipStates.length > 0 ? { flows: { chips: chipStates.map((item) => ({ id: item.chip.id, title: item.chip.title, placed: item.placed, total: item.total, issues: item.chip.issues, focused: item.chip.id === focusedFlow, ...(item.chip.open ? { open: item.chip.open } : {}) })), onFocus: (id: string) => { setFocusedFlow(id === focusedFlow ? null : id); announce(id === focusedFlow ? 'Left focus.' : `Focused on ${chipStates.find((item) => item.chip.id === id)?.chip.title ?? 'the flow'}. Escape leaves focus.`); } } } : {})} {...(linking.enabled ? { linkTool: { armed: linking.armed, onToggle: linking.toggleArmed } } : {})} /></SecondaryBar>
+    {focused !== null && <div className="hq-canvas-focus-banner" role="status"><strong>Focused on {focused.chip.title}</strong><span> · {focused.total} {focused.total === 1 ? 'screen' : 'screens'} · Esc to leave</span></div>}
     {banner && <div className="hq-canvas-banner">{banner}</div>}
     <div className="hq-canvas-body">
       <CanvasView state={state} dispatch={dispatch} registry={registry} platform={platform} renderers={renderers} settled={status.kind !== 'loading'}
-        links={resolved} beads={beads} stubs={stubs} {...(linking.view ? { connect: linking.view } : {})} selectedLinkId={selectedLink?.link.id ?? null} onSelectLink={setLinkId} />
+        links={resolved} beads={beads} stubs={stubs} {...(linking.view ? { connect: linking.view } : {})} {...(focus ? { focus } : {})} selectedLinkId={selectedLink?.link.id ?? null} onSelectLink={setLinkId} />
       {linking.choice !== null && <FlowChooser choice={linking.choice} titleOf={nameOf} onChoose={linking.choose} onCancel={linking.cancelChoice} />}
       {slot === undefined ? <SecondaryPanel name="canvas-inspector" label="Canvas inspector" initial={256}>{inspector}</SecondaryPanel>
         : slot.element === null ? null : createPortal(inspector, slot.element)}

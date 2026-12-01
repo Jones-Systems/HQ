@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { checkout } from '../../../flows/test/fixtures.ts';
-import { deriveBoardBeads, deriveBoardLinks, deriveBoardStubs } from '../board-links.ts';
+import { deriveBoardBeads, deriveBoardFlows, deriveBoardLinks, deriveBoardStubs } from '../board-links.ts';
 import { PROJECT_VERSIONS_PROVIDER_ID } from '../project-versions.ts';
 
 describe('links on the board', () => {
@@ -76,5 +76,26 @@ describe('beads and stubs on the board', () => {
     const before = JSON.stringify(flow);
     deriveBoardBeads([flow]); deriveBoardStubs([flow]);
     assert.equal(JSON.stringify(flow), before);
+  });
+});
+
+describe('flow chips and thread ownership', () => {
+  const flow = checkout();
+
+  it('marks each link with the flow it came from, so focusing one flow can tell its threads from the rest', () => {
+    assert.ok(deriveBoardLinks([flow]).every((link) => link.flow === 'flow-checkout'));
+  });
+
+  it('describes each flow for the toolbar: its screens in saved order and how many links are broken', () => {
+    const [chip] = deriveBoardFlows([flow]);
+    assert.equal(chip!.id, 'flow-checkout');
+    assert.equal(chip!.title, 'Checkout');
+    assert.deepEqual(chip!.screens.map((end) => end.revision), ['v-cart-3', 'v-cart-empty-1', 'v-checkout-2', 'v-checkout-error-1', 'v-done-1']);
+    assert.equal(chip!.issues, 2, 'View receipt and Promo lead nowhere');
+    assert.equal(chip!.open, undefined);
+    const opened: string[] = [];
+    deriveBoardFlows([flow], (item) => opened.push(item.id))[0]!.open!();
+    assert.deepEqual(opened, ['flow-checkout']);
+    assert.deepEqual(deriveBoardFlows([]), []);
   });
 });

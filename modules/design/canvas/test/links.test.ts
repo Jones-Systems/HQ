@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { addPlacement } from '../src/arrangement.ts';
 import { canvasItemId } from '../src/contract.ts';
-import { LANE_GAP, MAX_BEADS, STUB_INSET, STUB_LENGTH, STUB_SPACING, connect, linksAt, resolveBeads, resolveLinks, resolveStubs, type CanvasBead, type CanvasLink, type CanvasStub } from '../src/links.ts';
+import { LANE_GAP, MAX_BEADS, STUB_INSET, STUB_LENGTH, STUB_SPACING, connect, linksAt, resolveBeads, resolveLinks, resolveStubs, flowChipStates, type CanvasBead, type CanvasFlowChip, type CanvasLink, type CanvasStub } from '../src/links.ts';
 import { A, B, C, VIEWS, rect, ref, sampleArrangement } from './fixtures.ts';
 
 const end = (revision: string) => ({ providerId: String(VIEWS), revision });
@@ -148,4 +148,25 @@ test('a forward link whose target is not on the board becomes a "not on board" s
   assert.equal(stubs[0]!.id, 'to-missing:unplaced');
   assert.equal(stubs[0]!.open, open);
   assert.deepEqual(resolveStubs(arrangement, [], [link('from-nowhere', 'version-99', 'version-98')]), [], 'no placed source, nothing to hang a stub on');
+});
+
+test('a flow chip counts the screens of the flow that have a visible card, and lists those cards', () => {
+  const arrangement = sampleArrangement();
+  const chip: CanvasFlowChip = { id: 'f1', title: 'Checkout', screens: ['version-1', 'version-2', 'version-404'].map(end), issues: 1 };
+  const [state] = flowChipStates(arrangement, [chip]);
+  assert.equal(state!.placed, 2);
+  assert.equal(state!.total, 3);
+  assert.deepEqual([...state!.cards].sort(), [A, B].sort());
+  const hidden = { ...arrangement, items: arrangement.items.map((item) => item.id === B ? { ...item, hidden: true } : item) };
+  assert.equal(flowChipStates(hidden, [chip])[0]!.placed, 1, 'a hidden card is not on the board');
+  assert.deepEqual(flowChipStates(arrangement, []), []);
+});
+
+test('a version placed twice counts once for the flow and both cards are in it', () => {
+  let arrangement = sampleArrangement();
+  arrangement = addPlacement(arrangement, { id: canvasItemId('item-dup'), ref: ref('view-home', 'version-1'), frame: rect(2000, 40, 320, 200) });
+  const [state] = flowChipStates(arrangement, [{ id: 'f', title: 'F', screens: [end('version-1')], issues: 0 }]);
+  assert.equal(state!.placed, 1);
+  assert.equal(state!.total, 1);
+  assert.equal(state!.cards.length, 2);
 });

@@ -264,3 +264,24 @@ button.hq-canvas-stub-pill:hover, button.hq-canvas-stub-pill:focus-visible { box
 .hq-inspector-links { display: grid; gap: var(--hq-space-2xs); margin: 0 0 var(--hq-space-sm); padding: 0; list-style: none; }
 .hq-inspector-links button { display: grid; width: 100%; gap: 1px; text-align: left; }
 .hq-inspector-links button small { color: var(--hq-text-muted); overflow-wrap: anywhere; }
+
+/* ---------- Flow chips and focus ---------- */
+.hq-canvas-flow-chip {
+  display: inline-flex; align-items: baseline; gap: 6px; max-width: 260px; padding: 3px 10px; border: 0; border-radius: var(--hq-radius-control); background: var(--hq-surface-sunken);
+  box-shadow: inset 0 0 0 1px var(--hq-border); color: var(--hq-text); font: var(--hq-type-small); cursor: pointer; white-space: nowrap;
+}
+.hq-canvas-flow-chip:hover { box-shadow: inset 0 0 0 1px var(--hq-border-strong); }
+.hq-canvas-flow-chip:focus-visible { outline: 2px solid var(--hq-focus); outline-offset: 1px; }
+.hq-canvas-flow-chip[aria-pressed="true"] { background: var(--hq-accent); color: var(--hq-on-accent); box-shadow: none; }
+.hq-canvas-flow-chip-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; font-weight: var(--hq-font-weight-semibold); }
+.hq-canvas-flow-chip small { color: inherit; opacity: 0.8; font: var(--hq-type-meta); }
+.hq-canvas-flow-chip-issues { font-weight: var(--hq-font-weight-semibold); }
+.hq-canvas-focus-banner { padding: 6px 12px; background: var(--hq-surface-sunken); box-shadow: inset 0 -1px 0 var(--hq-border); color: var(--hq-text); font: var(--hq-type-small); }
+.hq-canvas-focus-banner span { color: var(--hq-text-muted); }
+/* Other flows' threads fade to a quarter of their stroke. That is chrome, never a capture. */
+.hq-canvas-link[data-dim] .hq-canvas-link-line, .hq-canvas-link[data-dim] .hq-canvas-link-head { stroke-opacity: 0.28; fill-opacity: 0.28; }
+.hq-canvas-link-label[data-dim] { opacity: 0.28; }
+.hq-canvas-link[data-focused] .hq-canvas-link-line { stroke: var(--hq-accent-strong, var(--hq-accent)); }
+/* A card outside the focused flow keeps its place as a dashed outline with its name; its capture is not drawn at all. */
+.hq-canvas-item[data-outside] { outline: calc(1.5px / var(--hq-canvas-zoom)) dashed var(--hq-border-strong); outline-offset: calc(-1px / var(--hq-canvas-zoom)); background: transparent; }
+.hq-canvas-outline-card { display: grid; place-items: center; width: 100%; height: 100%; padding: calc(8px / var(--hq-canvas-zoom)); box-sizing: border-box; color: var(--hq-text-muted); font: var(--hq-type-meta); font-size: calc(12px / var(--hq-canvas-zoom)); text-align: center; overflow: hidden; }

@@ -21,6 +21,8 @@ export interface CanvasLink {
   readonly kind: 'forward' | 'loop';
   /** Where the link comes from, for example the saved flow's title. */
   readonly group?: string;
+  /** The saved flow's id, so focusing a flow can tell its links from the rest. */
+  readonly flow?: string;
   /** Position along the primary path, shown as a number on forward links. */
   readonly step?: number;
   /** Opens the link's own editor elsewhere (for example the flow). Absent when there is none. */
@@ -203,5 +205,43 @@ export function resolveStubs(arrangement: Pick<CanvasArrangement, 'items'>, stub
     const { frame } = stub.at;
     const y = Math.min(frame.y + frame.height - 12, frame.y + STUB_INSET + index * STUB_SPACING);
     return { ...stub, start: { x: frame.x + frame.width, y }, end: { x: frame.x + frame.width + STUB_LENGTH, y } };
+  });
+}
+
+// ---------- Flow chips and focus: which cards belong to a saved flow, for the toolbar and for dimming the rest ----------
+
+/** One saved flow, as the board's toolbar shows it. Derived from the flow and never stored. */
+export interface CanvasFlowChip {
+  readonly id: string;
+  readonly title: string;
+  /** The version each of the flow's screens pins, in the flow's saved order. */
+  readonly screens: readonly LinkEnd[];
+  /** How many of its links are broken, so the chip can say so with a number and a mark. */
+  readonly issues: number;
+  /** Opens the flow in Flows; absent when there is nowhere to open it. */
+  readonly open?: () => void;
+}
+
+export interface FlowChipState {
+  readonly chip: CanvasFlowChip;
+  /** Screens of the flow that have a visible card on this board. */
+  readonly placed: number;
+  readonly total: number;
+  /** The ids of the cards that are in the flow. */
+  readonly cards: readonly string[];
+}
+
+/** For each flow, how many of its screens are on the board and which cards they are. */
+export function flowChipStates(arrangement: Pick<CanvasArrangement, 'items'>, chips: readonly CanvasFlowChip[]): readonly FlowChipState[] {
+  const visible = arrangement.items.filter((item) => !item.hidden);
+  return chips.map((chip) => {
+    const cards = new Set<string>();
+    let placed = 0;
+    for (const end of chip.screens) {
+      const found = visible.filter((item) => matches(item, end));
+      if (found.length > 0) placed += 1;
+      for (const item of found) cards.add(item.id);
+    }
+    return { chip, placed, total: chip.screens.length, cards: [...cards] };
   });
 }

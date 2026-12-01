@@ -96,13 +96,18 @@ export interface ToolbarProps {
   /** Undo and Redo also reach edits the board keeps outside its arrangement, so they stay available when only those remain. */
   readonly extraUndo?: boolean;
   readonly extraRedo?: boolean;
+  /** The saved flows on this board, as chips: a click focuses one. Absent when there are none. */
+  readonly flows?: {
+    readonly chips: readonly { readonly id: string; readonly title: string; readonly placed: number; readonly total: number; readonly issues: number; readonly focused: boolean; readonly open?: () => void }[];
+    readonly onFocus: (id: string) => void;
+  };
   /** The connect tool: absent when the board can't write links. */
   readonly linkTool?: { readonly armed: boolean; readonly onToggle: () => void };
   readonly onPlaced?: (placed: { readonly title: string; readonly count: number; /** The artboard that had no room, so the item went beside it. */ readonly beside?: string }) => void;
 }
 
 /** Canvas tools: history, insert and view. Every button is an icon with an accessible name and a tooltip. */
-export function Toolbar({ state, dispatch, registry, projectId, ids, platform, onPlaced, extraUndo = false, extraRedo = false, linkTool }: ToolbarProps) {
+export function Toolbar({ state, dispatch, registry, projectId, ids, platform, onPlaced, extraUndo = false, extraRedo = false, linkTool, flows }: ToolbarProps) {
   const mod = platform === 'mac' ? '⌘' : 'Ctrl+';
   const arrangement = visibleArrangement(state);
   const viewCentre = { x: state.viewport.width / 2, y: state.viewport.height / 2 };
@@ -167,6 +172,15 @@ export function Toolbar({ state, dispatch, registry, projectId, ids, platform, o
         </li>)}</ul>}
       </ToolPopover>
     </Group>
+    {flows !== undefined && flows.chips.length > 0 && <Group label="Flows">
+      {flows.chips.map((chip) => <button key={chip.id} type="button" className="hq-canvas-flow-chip" aria-pressed={chip.focused}
+        aria-label={`${chip.title}, ${chip.placed} of ${chip.total} screens placed${chip.issues > 0 ? `, ${chip.issues} broken ${chip.issues === 1 ? 'link' : 'links'}` : ''}. ${chip.focused ? 'Leave focus' : 'Focus this flow'}`}
+        title={chip.focused ? 'Leave focus (Esc)' : 'Focus this flow'} onClick={() => flows.onFocus(chip.id)}>
+        <span className="hq-canvas-flow-chip-title">{chip.title}</span>
+        <small>{chip.placed} of {chip.total} placed</small>
+        {chip.issues > 0 && <small className="hq-canvas-flow-chip-issues" aria-hidden="true">⚠ {chip.issues}</small>}
+      </button>)}
+    </Group>}
     {linkTool !== undefined && <Group label="Link">
       <ToolButton label="Link screens" shortcut="C" icon={<LinkIcon />} pressed={linkTool.armed} unavailable={state.readOnly ? READ_ONLY : null} onClick={linkTool.onToggle} />
     </Group>}

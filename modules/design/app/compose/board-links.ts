@@ -3,7 +3,7 @@
  * screens; the board draws it between the placed versions those screens pin, and only when both are placed. Nothing is
  * created, stored or edited here, so a link can't disagree with the flow it came from.
  */
-import type { CanvasBead, CanvasLink, CanvasStub } from '../../canvas/src/links.ts';
+import type { CanvasBead, CanvasFlowChip, CanvasLink, CanvasStub } from '../../canvas/src/links.ts';
 import type { FlowDocument } from '../../flows/src/contract.ts';
 import { deriveEdges, indexFlow, screenDepths } from '../../flows/src/edges.ts';
 import { PROJECT_VERSIONS_PROVIDER_ID } from './project-versions.ts';
@@ -28,7 +28,7 @@ export function deriveBoardLinks(flows: readonly FlowDocument[], open?: (flow: F
         id: `${flow.id}:${edge.id}`,
         from: { providerId: PROJECT_VERSIONS_PROVIDER_ID, revision: from.versionId },
         to: { providerId: PROJECT_VERSIONS_PROVIDER_ID, revision: to.versionId },
-        label: edge.label, kind: loop ? 'loop' : 'forward', group: flow.title,
+        label: edge.label, kind: loop ? 'loop' : 'forward', group: flow.title, flow: flow.id,
         ...(loop ? {} : { step: (step += 1) }),
         ...(open ? { open: () => open(flow) } : {}),
       });
@@ -73,4 +73,14 @@ export function deriveBoardStubs(flows: readonly FlowDocument[], open?: (flow: F
     }
   }
   return stubs;
+}
+
+/** Each saved flow as a toolbar chip: its screens' versions in saved order, and how many of its links are broken. */
+export function deriveBoardFlows(flows: readonly FlowDocument[], open?: (flow: FlowDocument) => void): readonly CanvasFlowChip[] {
+  return flows.map((flow) => ({
+    id: flow.id, title: flow.title,
+    screens: flow.screens.map((screen) => ref(screen.versionId)),
+    issues: deriveEdges(flow, indexFlow(flow)).filter((edge) => edge.fromExists && edge.resolution.status === 'broken').length,
+    ...(open ? { open: () => open(flow) } : {}),
+  }));
 }
