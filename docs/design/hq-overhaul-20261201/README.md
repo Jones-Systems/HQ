@@ -52,6 +52,7 @@ Every round is published to the owner's private design review hub (project `hq`;
 | r00-baseline | `hq/r00-baseline` | Real app today: Linux Electron under Xvfb (foundation `495adfb`) and native macOS (`9a317d3`) |
 | r01-d1-foundation | `hq/r01-d1-foundation` | Tokens and core components: Opus "Tempered" vs Fable "Strata" |
 | r01-d4-scheduling | `hq/r01-d4-scheduling` | Social calendar, Planner, Work: Opus "Fine Grain" vs Fable "Daybook" |
+| r01-d2-shell | `hq/r01-d2-shell` | Shell, rail, palette, Settings: Opus "Quiet Frame" vs Fable "Meridian" (Fable incomplete: renders and gallery, no rationale) |
 | r01-d3-board-flows | `hq/r01-d3-board-flows` | Design board, flows, compare, components, references: Opus "Drafting Table" vs Fable "Threadline" |
 
 ## Directory map
@@ -76,10 +77,12 @@ Owner scope update (09:46 UTC): iterate continuously (variations → critique �
 
 | Round | Areas | Started | Status |
 | --- | --- | --- | --- |
-| R1 | D1 foundation, D2 shell, D3 board & flows, D4 scheduling (Opus + Fable each) | 09:50 UTC | D4 critiqued (Opus base + nine Fable ideas); D1, D3 critiques running; D2 Fable producing |
-| R2 | D4 scheduling (Opus + Fable converge on the merged direction; both answers to open decisions; 760×560; forced colours) | 11:30 UTC | running |
+| R1 | D1 foundation, D2 shell, D3 board & flows, D4 scheduling (Opus + Fable each) | 09:50 UTC | All four published. D4 critiqued (Opus base + nine Fable ideas); D1 critiqued (Opus Tempered base + three Strata rules); D2 (Fable incomplete, see below) and D3 critiques running |
+| R2 | D4 scheduling and D1 foundation: converge on the merged direction; both answers to open decisions; 760×560; forced colours | 11:20 UTC | Opus producers running; Fable slots empty (usage limit) |
 
 ## Assumptions
+
+- Fable 5.2 reached its usage limit at about 11:20 UTC, resetting at 14:00 UTC (the stop time). The D2 Fable producer stopped after rendering and before writing its rationale; the D4 Fable round 2 producer failed at start. Substituting Opus for the Fable slots was put to the owner; until answered, rounds continue with Opus producers and Opus critics only.
 
 - Running and screenshots use the real Electron app on the VPS under Xvfb via `tools/dev-preview` (synthetic example data). The VPS↔Mini link was restored at 09:44 UTC (valid to 2026-12-31), so native macOS captures and builders can also run on the Mini.
 - `CUSTODY.md`, `VERIFICATION.md` and `.agents/shared-guidance.md` are absent in HQ; required checks come from `AGENTS.md` "Required checks and test placement".
