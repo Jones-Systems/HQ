@@ -144,7 +144,10 @@
   padding: calc(2px / var(--hq-canvas-zoom)) calc(7px / var(--hq-canvas-zoom)); border-radius: calc(10px / var(--hq-canvas-zoom));
   background: var(--hq-surface); color: var(--hq-text); box-shadow: 0 0 0 calc(1px / var(--hq-canvas-zoom)) var(--hq-border-strong);
   font: var(--hq-type-meta); font-size: calc(11px / var(--hq-canvas-zoom)); white-space: nowrap; cursor: pointer; user-select: none;
+  /* A label never runs wider than the space between the two frames it joins; the rest is cut with an ellipsis. */
+  box-sizing: border-box; max-width: max(calc(40px / var(--hq-canvas-zoom)), var(--hq-link-room, 400) * 1px);
 }
+.hq-canvas-link-label > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .hq-canvas-link-label b { display: inline-grid; place-items: center; min-width: calc(14px / var(--hq-canvas-zoom)); height: calc(14px / var(--hq-canvas-zoom)); border-radius: 50%;
   background: var(--hq-accent); color: var(--hq-on-accent); font-size: calc(9.5px / var(--hq-canvas-zoom)); font-weight: var(--hq-font-weight-semibold); }
 .hq-canvas-link-label[data-kind="loop"] { border-style: dashed; }

@@ -208,18 +208,18 @@ export async function seedSampleWorkspace(documents: WorkspaceRecords): Promise<
     return found;
   };
   let arrangement = emptyArrangement(canvasId(`${cid}-canvas`), cid);
-  arrangement = addArtboard(arrangement, { id: artboardId('board-desktop'), name: 'Desktop pages', frame: { x: 40, y: 40, width: 2080, height: 400 } });
-  arrangement = addArtboard(arrangement, { id: artboardId('board-flow'), name: 'Buy a tin: mobile flow', frame: { x: 40, y: 500, width: 2080, height: 560 } });
+  arrangement = addArtboard(arrangement, { id: artboardId('board-desktop'), name: 'Desktop pages', frame: { x: 40, y: 40, width: 2320, height: 400 } });
+  arrangement = addArtboard(arrangement, { id: artboardId('board-flow'), name: 'Buy a tin: mobile flow', frame: { x: 40, y: 500, width: 2320, height: 560 } });
   const place = (n: number, descriptor: CanvasItemDescriptor, frame: Rect) => {
     arrangement = addPlacement(arrangement, { id: canvasItemId(`item-${n}`), ref: descriptor.ref, frame });
   };
   place(1, itemFor(VERSIONS[0]!), { x: 80, y: 80, width: 480, height: 300 });
-  place(2, itemFor(VERSIONS[1]!), { x: 640, y: 80, width: 480, height: 300 });
-  place(3, itemFor(VERSIONS[2]!), { x: 1200, y: 80, width: 480, height: 300 });
+  place(2, itemFor(VERSIONS[1]!), { x: 680, y: 80, width: 480, height: 300 });
+  place(3, itemFor(VERSIONS[2]!), { x: 1280, y: 80, width: 480, height: 300 });
   const mobile = VERSIONS.filter((plan) => plan.scene.endsWith('-mobile'));
-  mobile.forEach((plan, index) => place(4 + index, itemFor(plan), { x: 80 + index * 400, y: 560, width: 240, height: 480 }));
+  mobile.forEach((plan, index) => place(4 + index, itemFor(plan), { x: 80 + index * 480, y: 560, width: 240, height: 480 }));
   const component = componentsProvider.list(cid)[0];
-  if (component) place(4 + mobile.length, component, { x: 1760, y: 80, width: 320, height: 240 });
+  if (component) place(4 + mobile.length, component, { x: 1920, y: 80, width: 320, height: 240 });
   const canvasStorage = createCanvasStorage(documents);
   await canvasStorage.readDocument('workspace', arrangementKey(arrangement.canvasId)); // the storage requires a read before a write
   await canvasStorage.writeDocument('workspace', arrangementKey(arrangement.canvasId), encodeArrangement(arrangement));

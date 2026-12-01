@@ -90,7 +90,7 @@ describe('links on the board', () => {
   });
 
   it('hides the labels, not the links, when the board is zoomed far out', () => {
-    const zoomed = reduceCanvas(createCanvasState(sampleArrangement()), { type: 'camera', camera: { x: 0, y: 0, zoom: 0.2 } });
+    const zoomed = reduceCanvas(createCanvasState(sampleArrangement()), { type: 'camera', camera: { x: 0, y: 0, zoom: 0.15 } });
     const { container } = setup(zoomed);
     expect(container.querySelectorAll('.hq-canvas-link')).toHaveLength(2);
     expect(screen.queryByText('Continue')).toBeNull();

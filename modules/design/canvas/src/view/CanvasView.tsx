@@ -45,7 +45,7 @@ export interface CanvasViewProps {
 }
 
 /** Link labels stay out of the way once the board is zoomed out far enough that they would cover the frames. */
-const LINK_LABEL_MIN_ZOOM = 0.3;
+const LINK_LABEL_MIN_ZOOM = 0.2;
 
 /** The links of a board: a curve and an arrowhead each, behind the frames, plus a label chip above them. */
 function LinkLayer({ links, selectedId }: { readonly links: readonly ResolvedLink[]; readonly selectedId: string | null }) {
@@ -314,9 +314,10 @@ export function CanvasView({ state, dispatch, registry, platform, renderers = {}
       {ghosts.map((item) => <Ghost key={`gone:${item.id}`} item={item} onDone={dropGhost}>
         <ItemContent placement={item} registry={registry} renderers={renderers} zoom={camera.zoom} />
       </Ghost>)}
-      {camera.zoom >= LINK_LABEL_MIN_ZOOM && links.map(({ link, mid }) => <span key={link.id} className="hq-canvas-link-label hq-enter-fade" data-link-id={link.id}
-        data-kind={link.kind} data-selected={link.id === selectedLinkId || undefined} style={{ left: mid.x, top: mid.y }}>
-        {link.step !== undefined && <b>{link.step}</b>}{link.label}
+      {camera.zoom >= LINK_LABEL_MIN_ZOOM && links.map(({ link, mid, room }) => <span key={link.id} className="hq-canvas-link-label hq-enter-fade" data-link-id={link.id}
+        data-kind={link.kind} data-selected={link.id === selectedLinkId || undefined} title={link.label}
+        style={{ left: mid.x, top: mid.y, '--hq-link-room': String(Math.round(room)) } as CSSProperties}>
+        {link.step !== undefined && <b>{link.step}</b>}<span>{link.label}</span>
       </span>)}
     </div>
     <div className="hq-canvas-overlay" aria-hidden="true">

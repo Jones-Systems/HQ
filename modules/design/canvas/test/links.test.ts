@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { addPlacement } from '../src/arrangement.ts';
 import { canvasItemId } from '../src/contract.ts';
-import { connect, linksAt, resolveLinks, type CanvasLink } from '../src/links.ts';
+import { LANE_GAP, connect, linksAt, resolveLinks, type CanvasLink } from '../src/links.ts';
 import { A, B, C, VIEWS, rect, ref, sampleArrangement } from './fixtures.ts';
 
 const end = (revision: string) => ({ providerId: String(VIEWS), revision });
@@ -71,4 +71,24 @@ test('links at a placement are split into those leaving and those arriving', () 
   const at = linksAt(resolved, B);
   assert.deepEqual(at.out.map((item) => item.link.id), ['b-c']);
   assert.deepEqual(at.in.map((item) => item.link.id), ['a-b']);
+});
+
+test('a link and its return between the same two frames run in separate lanes, so their labels do not stack', () => {
+  const resolved = resolveLinks(sampleArrangement(), [link('there', 'version-1', 'version-2'), link('back', 'version-2', 'version-1', { kind: 'loop' })]);
+  assert.equal(resolved.length, 2);
+  const [there, back] = resolved;
+  assert.notEqual(there!.start.y, back!.start.y);
+  assert.equal(Math.abs(there!.start.y - back!.start.y), LANE_GAP);
+  assert.notEqual(there!.mid.y, back!.mid.y);
+  // A single link stays on the middle of the facing sides.
+  const [alone] = resolveLinks(sampleArrangement(), [link('only', 'version-1', 'version-2')]);
+  assert.equal(alone!.start.y, 140);
+});
+
+test('a label gets the space between the frames it joins, and no more', () => {
+  const across = connect(rect(0, 0, 100, 100), rect(300, 0, 100, 100));
+  assert.equal(across.room, 188);
+  const down = connect(rect(0, 0, 100, 100), rect(0, 300, 160, 100));
+  assert.equal(down.room, 160);
+  assert.equal(connect(rect(0, 0, 100, 100), rect(105, 0, 100, 100)).room, 0);
 });

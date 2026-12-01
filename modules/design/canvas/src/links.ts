@@ -39,21 +39,29 @@ export interface ResolvedLink {
   readonly mid: Point;
   /** Direction of travel at `end`, in degrees, for the arrowhead. */
   readonly angle: number;
+  /** World units the label may take along the link before it would sit over a frame. */
+  readonly room: number;
 }
+
+/** Links between the same two frames run side by side this far apart (world units), so their labels do not stack. */
+export const LANE_GAP = 44;
 
 const matches = (placement: Placement, end: LinkEnd): boolean => placement.ref.providerId === end.providerId && placement.ref.revision === end.revision;
 
 const middleX = (frame: Rect) => frame.x + frame.width / 2;
 const middleY = (frame: Rect) => frame.y + frame.height / 2;
 
-/** Leaves from the side of `a` that faces `b` and arrives at the facing side of `b`, curving gently between them. */
-export function connect(a: Rect, b: Rect): Pick<ResolvedLink, 'path' | 'start' | 'end' | 'mid' | 'angle'> {
+/**
+ * Leaves from the side of `a` that faces `b` and arrives at the facing side of `b`, curving gently between them.
+ * `lane` moves the whole link sideways, in world units, to make room for another link between the same frames.
+ */
+export function connect(a: Rect, b: Rect, lane = 0): Pick<ResolvedLink, 'path' | 'start' | 'end' | 'mid' | 'angle' | 'room'> {
   const dx = middleX(b) - middleX(a);
   const dy = middleY(b) - middleY(a);
   const horizontal = Math.abs(dx) >= Math.abs(dy);
   const sign = (horizontal ? dx : dy) >= 0 ? 1 : -1;
-  const start: Point = horizontal ? { x: sign > 0 ? a.x + a.width : a.x, y: middleY(a) } : { x: middleX(a), y: sign > 0 ? a.y + a.height : a.y };
-  const end: Point = horizontal ? { x: sign > 0 ? b.x : b.x + b.width, y: middleY(b) } : { x: middleX(b), y: sign > 0 ? b.y : b.y + b.height };
+  const start: Point = horizontal ? { x: sign > 0 ? a.x + a.width : a.x, y: middleY(a) + lane } : { x: middleX(a) + lane, y: sign > 0 ? a.y + a.height : a.y };
+  const end: Point = horizontal ? { x: sign > 0 ? b.x : b.x + b.width, y: middleY(b) + lane } : { x: middleX(b) + lane, y: sign > 0 ? b.y : b.y + b.height };
   const reach = Math.max(40, Math.abs(horizontal ? end.x - start.x : end.y - start.y) / 2);
   const c1: Point = horizontal ? { x: start.x + sign * reach, y: start.y } : { x: start.x, y: start.y + sign * reach };
   const c2: Point = horizontal ? { x: end.x - sign * reach, y: end.y } : { x: end.x, y: end.y - sign * reach };
@@ -64,6 +72,7 @@ export function connect(a: Rect, b: Rect): Pick<ResolvedLink, 'path' | 'start' |
     // The curve's midpoint (t = 0.5).
     mid: { x: (start.x + 3 * c1.x + 3 * c2.x + end.x) / 8, y: (start.y + 3 * c1.y + 3 * c2.y + end.y) / 8 },
     angle: (Math.atan2(end.y - c2.y, end.x - c2.x) * 180) / Math.PI,
+    room: Math.max(0, horizontal ? Math.abs(end.x - start.x) - 12 : Math.max(a.width, b.width)),
   };
 }
 
@@ -73,14 +82,26 @@ export function connect(a: Rect, b: Rect): Pick<ResolvedLink, 'path' | 'start' |
  */
 export function resolveLinks(arrangement: Pick<CanvasArrangement, 'items'>, links: readonly CanvasLink[]): readonly ResolvedLink[] {
   const visible = arrangement.items.filter((item) => !item.hidden);
-  const out: ResolvedLink[] = [];
+  const ends: { readonly link: CanvasLink; readonly from: Placement; readonly to: Placement }[] = [];
   for (const link of links) {
     const from = visible.find((item) => matches(item, link.from));
     const to = visible.find((item) => matches(item, link.to));
     if (from === undefined || to === undefined || from.id === to.id) continue;
-    out.push({ link, from, to, ...connect(from.frame, to.frame) });
+    ends.push({ link, from, to });
   }
-  return out;
+  // Links between the same two frames, in either direction, are spread into lanes, in the order they were given.
+  const pairKey = (item: { readonly from: Placement; readonly to: Placement }) => [item.from.id, item.to.id].sort().join('\u0000');
+  const sharing = new Map<string, number>();
+  for (const item of ends) sharing.set(pairKey(item), (sharing.get(pairKey(item)) ?? 0) + 1);
+  const seen = new Map<string, number>();
+  return ends.map((item) => {
+    const key = pairKey(item);
+    const count = sharing.get(key) ?? 1;
+    const index = seen.get(key) ?? 0;
+    seen.set(key, index + 1);
+    // Lanes are offsets on the board's own axes, so a link there and a link back keep to their own side.
+    return { ...item, ...connect(item.from.frame, item.to.frame, (index - (count - 1) / 2) * LANE_GAP) };
+  });
 }
 
 /** The links a placement is an end of, split by direction. */
