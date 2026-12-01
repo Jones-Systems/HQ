@@ -12,6 +12,7 @@ import { ServicesPanel } from './settings/ServicesPanel';
 import { WikiPanel } from './settings/WikiPanel';
 import { ProjectSources } from './settings/ProjectSources';
 import { Updates } from './settings/Updates';
+import type { StoragePort } from './state';
 import { useProjectStatus } from './settings/project-status';
 import { Icon } from './settings/parts';
 import { projectsSummary } from './settings/status';
@@ -24,7 +25,9 @@ const categoryFor = (target: DataSource | 'appearance' | null): SettingsCategory
 const highlightFor = (target: DataSource | 'appearance' | null): DataSource | null => target && target !== 'appearance' ? target : null;
 
 /** Existing endpoint values stay in native configuration and are never read into this page. */
-export function ServiceSettings({ config, onClose, returnLabel = 'Design', target = null, appearance = 'system', onAppearanceChange, palette, dark = false }: {
+export function ServiceSettings({ config, onClose, returnLabel = 'Design', target = null, appearance = 'system', onAppearanceChange, palette, dark = false, storage }: {
+  /** Where the shell keeps its small stored preferences; Overview reads the Getting started state from it. */
+  storage?: StoragePort;
   config?: ServiceConfigTransport; onClose: () => void; returnLabel?: string; target?: DataSource | 'appearance' | null;
   appearance?: Appearance; onAppearanceChange?: (value: Appearance) => void;
   /** Dark palette presets and colour edits; `dark` is the resolved theme the palette applies to. */
@@ -97,7 +100,7 @@ export function ServiceSettings({ config, onClose, returnLabel = 'Design', targe
       </nav>
       <div className="settings-scroll" ref={scroller}>
         <div className="settings-content hq-enter-rise" key={category} role="region" aria-labelledby={headingId}>
-          {category === 'overview' ? <Overview headingId={headingId} project={project} onManage={open} />
+          {category === 'overview' ? <Overview headingId={headingId} project={project} onManage={open} {...(storage ? { storage } : {})} />
             : category === 'services' ? <ServicesPanel headingId={headingId} config={config} selected={highlight === 'social' || highlight === 'work' ? highlight : null} />
             : category === 'wiki' ? <WikiPanel headingId={headingId} admin={window.hqServices?.wikiAdmin} selected={highlight === 'wiki'} />
             : category === 'projects' ? <ProjectSources headingId={headingId} />

@@ -5,8 +5,8 @@ import { DOMAIN_LABELS } from '../domain-metadata';
 import { useDataSources } from '../settings/DataSources';
 import type { StoragePort } from '../state';
 import {
-  checklistAction, checklistProgress, evaluateChecklist, isFirstRun, markCelebrated, markUsed, markVisited, ONBOARDING_NARROW_PX,
-  OPEN_COMMAND_PALETTE_EVENT, OPEN_SETTINGS_EVENT, platformShortcut, readOnboarding, setPanelState, SHOW_WELCOME_EVENT, summarizeSources,
+  activeStep, checklistAction, checklistProgress, evaluateChecklist, isFirstRun, markCelebrated, markUsed, markVisited, ONBOARDING_NARROW_PX,
+  HIDE_WELCOME_EVENT, ONBOARDING_CHANGED_EVENT, OPEN_COMMAND_PALETTE_EVENT, OPEN_SETTINGS_EVENT, platformShortcut, readOnboarding, setPanelState, SHOW_WELCOME_EVENT, summarizeSources,
   writeOnboarding, type ChecklistId, type ChecklistItem,
 } from './onboarding-state';
 import './onboarding.css';
@@ -19,6 +19,11 @@ export interface GettingStartedProps {
   readonly settingsOpen: boolean;
   /** Go to a domain's destination, the same navigation the rail uses. Opening Settings uses the `hq-open-settings` event instead. */
   readonly onNavigate: (domain: DomainId, destination: string) => void;
+  /**
+   * A domain that fills the workspace (Design, Wiki) keeps the tray folded unless it was opened this session, the same
+   * rule as a narrow workspace, so the tray never takes room from a canvas or a reader.
+   */
+  readonly fill?: boolean;
   /** Added to the placement anchor. Override `--gs-inset-inline`, `--gs-inset-block` or `--gs-max` here to move or size the panel. */
   readonly className?: string;
 }
@@ -29,8 +34,8 @@ const TOAST_ID = 'hq-onboarding-hidden';
 
 const openSettings = (source: 'social' | 'work' | 'wiki') => window.dispatchEvent(new CustomEvent(OPEN_SETTINGS_EVENT, { detail: { source } }));
 
-function Check({ done }: { done: boolean }) {
-  return <span className="gs-check" aria-hidden="true" data-done={done || undefined}>
+function Check({ done, progress = false }: { done: boolean; progress?: boolean }) {
+  return <span className="gs-check" aria-hidden="true" data-done={done || undefined} data-progress={progress && !done || undefined}>
     <svg viewBox="0 0 16 16" fill="none" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
       <circle className="gs-check-ring" cx="8" cy="8" r="6.6" />
       <path className="gs-check-mark" d="m4.9 8.2 2.2 2.2 4-4.4" pathLength="1" />
@@ -59,7 +64,7 @@ function Steps({ done, total }: { done: number; total: number }) {
  * - Listens on `window` for `hq-show-welcome` (reopen) and `hq-open-command-palette` (marks the palette step used), and
  *   dispatches `hq-open-settings` (`detail: { source }`) and `hq-open-command-palette` from its checklist.
  */
-export function GettingStarted({ storage, domain, settingsOpen, onNavigate, className }: GettingStartedProps) {
+export function GettingStarted({ storage, domain, settingsOpen, onNavigate, fill = false, className }: GettingStartedProps) {
   const { statuses } = useDataSources();
   const toast = useToast();
   const [onboarding, setOnboarding] = useState(() => readOnboarding(storage));
@@ -70,7 +75,11 @@ export function GettingStarted({ storage, domain, settingsOpen, onNavigate, clas
 
   // Persist every change. A refused write leaves the panel working for this session.
   const written = useRef(onboarding);
-  useEffect(() => { if (written.current !== onboarding) { written.current = onboarding; writeOnboarding(storage, onboarding); } }, [storage, onboarding]);
+  useEffect(() => {
+    if (written.current === onboarding) return;
+    written.current = onboarding; writeOnboarding(storage, onboarding);
+    window.dispatchEvent(new Event(ONBOARDING_CHANGED_EVENT));
+  }, [storage, onboarding]);
 
   // Count what the user opens and tries, whether or not the panel is showing.
   useEffect(() => { if (!settingsOpen) setOnboarding(previous => markVisited(previous, domain)); }, [domain, settingsOpen]);
@@ -95,10 +104,12 @@ export function GettingStarted({ storage, domain, settingsOpen, onNavigate, clas
     return () => observer?.disconnect();
   }, []);
   const narrow = width !== null && width > 0 && width < ONBOARDING_NARROW_PX;
+  // A narrow workspace, and a domain that fills it, rest as the pill. Opening is session-only.
+  const resting = narrow || fill;
   const [peek, setPeek] = useState(false);
-  // Crossing the narrow threshold in either direction forgets an earlier request to open the card.
-  useEffect(() => { setPeek(false); }, [narrow]);
-  const shown = onboarding.state === 'hidden' ? 'hidden' : narrow && !peek ? 'collapsed' : onboarding.state;
+  // Crossing that threshold in either direction (or changing to another kind of domain) forgets an earlier request to open the card.
+  useEffect(() => { setPeek(false); }, [resting]);
+  const shown = onboarding.state === 'hidden' ? 'hidden' : resting && !peek ? 'collapsed' : onboarding.state;
   const shownRef = useRef(shown); shownRef.current = shown;
 
   // Focus: collapsing lands on the pill, expanding on the card, and Hide returns to wherever the user came from.
@@ -122,6 +133,7 @@ export function GettingStarted({ storage, domain, settingsOpen, onNavigate, clas
   const [announcement, setAnnouncement] = useState('');
   const [celebrating, setCelebrating] = useState(false);
   const progress = checklistProgress(items, known.current);
+  const active = activeStep(items, known.current);
   const wasComplete = useRef<boolean | null>(null);
   useEffect(() => {
     const flipped: ChecklistItem[] = [];
@@ -170,10 +182,13 @@ export function GettingStarted({ storage, domain, settingsOpen, onNavigate, clas
     toast.show({ id: TOAST_ID, tone: 'info', title: `Getting started hidden — reopen it from ${shortcut} › Show getting started`, action: { label: 'Undo', onAction: expand } });
     back?.focus();
   };
+  const hideRef = useRef(hide); hideRef.current = hide;
   useEffect(() => {
     const show = () => { cameFrom.current = document.activeElement instanceof HTMLElement ? document.activeElement : null; expand(); };
+    const hideFromSettings = () => hideRef.current();
     window.addEventListener(SHOW_WELCOME_EVENT, show);
-    return () => window.removeEventListener(SHOW_WELCOME_EVENT, show);
+    window.addEventListener(HIDE_WELCOME_EVENT, hideFromSettings);
+    return () => { window.removeEventListener(SHOW_WELCOME_EVENT, show); window.removeEventListener(HIDE_WELCOME_EVENT, hideFromSettings); };
   }, [expand]);
 
   const run = (id: ChecklistId) => {
@@ -230,11 +245,18 @@ export function GettingStarted({ storage, domain, settingsOpen, onNavigate, clas
               <ol className="gs-checklist">
                 {items.map(item => {
                   const done = item.done ?? known.current[item.id] ?? false;
-                  return <li key={item.id} className={`gs-item${fresh.has(item.id) ? ' is-fresh hq-flash' : ''}`} data-done={done || undefined}
+                  const isActive = item.id === active;
+                  return <li key={item.id} className={`gs-item${fresh.has(item.id) ? ' is-fresh hq-flash' : ''}${isActive ? ' is-active' : ''}`}
+                    data-done={done || undefined} data-active={isActive || undefined} data-progress={item.progress || undefined}
                     onAnimationEnd={event => { if (event.target === event.currentTarget) setFresh(previous => { const next = new Set(previous); next.delete(item.id); return next; }); }}>
-                    <Check done={done} />
+                    <Check done={done} progress={item.progress} />
                     <button type="button" className="gs-item-button" onClick={() => run(item.id)} aria-describedby={`${progressId}-${item.id}`}>{item.label}</button>
-                    <span className="gs-item-hint" id={`${progressId}-${item.id}`}><span className="hq-sr-only">{done ? 'Done. ' : 'Not done. '}</span>{item.hint}</span>
+                    <span className="gs-item-hint" id={`${progressId}-${item.id}`}><span className="hq-sr-only">{done ? 'Done. ' : item.progress ? 'In progress. ' : 'Not done. '}</span>{item.hint}</span>
+                    {isActive && <p className="gs-item-blurb">{item.blurb}</p>}
+                    {isActive
+                      ? <Button size="sm" variant="primary" className="gs-item-action" onClick={() => run(item.id)}>{item.action}</Button>
+                      // Another unfinished step: the whole row is its button; this is only the quiet "Set up" the eye looks for.
+                      : !done && <span className="gs-item-go" aria-hidden="true">Set up</span>}
                   </li>;
                 })}
               </ol>

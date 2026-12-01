@@ -117,3 +117,6 @@
   .settings-categories button[aria-current="page"] { outline: 2px solid Highlight; outline-offset: -2px; }
   .settings-reason { border-color: CanvasText; }
 }
+
+/* A small heading between Overview's groups ("Data sources", then "App"). */
+.settings-subheading { margin: var(--hq-space-xl) 0 var(--hq-space-sm); color: var(--hq-text-subtle); font: var(--hq-type-eyebrow); letter-spacing: var(--hq-type-eyebrow-tracking); text-transform: uppercase; }

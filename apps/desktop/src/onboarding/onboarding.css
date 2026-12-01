@@ -4,11 +4,11 @@
    distances and scales come from the motion tokens, so every transition and animation here is instant under
    prefers-reduced-motion and <html data-hq-motion="reduce">. */
 
-.gs-anchor { position: relative; flex: none; width: 100%; background: var(--hq-surface); border-top: 1px solid var(--hq-border); }
+.gs-anchor { position: relative; flex: none; width: 100%; container-type: inline-size; background: var(--hq-surface); border-top: 1px solid var(--hq-border); }
 .gs-anchor[hidden] { display: none; }
 
 .gs-card { color: var(--hq-text); font: var(--hq-type-body); }
-.gs-inner { display: flex; flex-direction: column; max-height: min(264px, 42dvh); min-height: 0; padding-block: var(--hq-space-sm) var(--hq-space-xs); }
+.gs-inner { display: flex; flex-direction: column; max-height: min(220px, 42dvh); min-height: 0; padding-block: var(--hq-space-sm) var(--hq-space-xs); }
 
 .gs-header { display: flex; align-items: center; gap: var(--hq-space-lg); padding-inline: var(--hq-space-lg) var(--hq-space-sm); flex: none; }
 .gs-heading { flex: 1; display: flex; align-items: baseline; gap: var(--hq-space-md); min-width: 0; }
@@ -26,7 +26,9 @@
 .gs-body-slot { display: flex; flex-direction: column; flex: 0 1 auto; min-height: 0; }
 .gs-body { flex: 0 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: var(--hq-space-xs) var(--hq-space-lg) 0; }
 .gs-notice { padding-bottom: var(--hq-space-xs); }
-.gs-checklist { margin: 0; padding: 0; list-style: none; display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 2px var(--hq-space-md); }
+/* One column below 1200 px of workspace width, two above; a long list scrolls inside the row. */
+.gs-checklist { margin: 0; padding: 0; list-style: none; display: grid; grid-template-columns: minmax(0, 1fr); gap: 2px var(--hq-space-md); }
+@container (min-width: 1200px) { .gs-checklist { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 
 /* Checklist: the whole step is the button's hit area; the check sits in the first column. */
 .gs-item {
@@ -52,6 +54,19 @@
 .gs-item-button:focus-visible::after { outline: var(--hq-size-focus-width) solid var(--hq-focus); outline-offset: -2px; }
 .gs-item[data-done] .gs-item-button { color: var(--hq-text-muted); }
 .gs-item-hint { grid-column: 2; color: var(--hq-text-subtle); font: var(--hq-type-small); }
+/* A finished step is one line with its tick; its hint stays in the description for assistive technology. */
+.gs-item[data-done] .gs-item-hint:not(.hq-sr-only) { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+/* The step to do next opens: what it is for, where it stands, and one main button. */
+.gs-item.is-active { padding-block: var(--hq-space-sm); background: var(--hq-surface-hover); }
+.gs-item.is-active .gs-item-button { font-weight: var(--hq-font-weight-semibold, 600); }
+.gs-item-blurb { grid-column: 2; margin: 2px 0 var(--hq-space-xs); color: var(--hq-text-muted); font: var(--hq-type-small); }
+.gs-item-action { grid-column: 2; justify-self: start; position: relative; }
+.gs-item-go { position: absolute; inset-block: 0; inset-inline-end: var(--hq-space-sm); display: inline-flex; align-items: center; color: var(--hq-accent-text); font: var(--hq-type-label); }
+.gs-item-button::after { inset-inline-end: 0; }
+.gs-item:not(.is-active):not([data-done]) .gs-item-button { padding-inline-end: 64px; }
+/* In progress is a still open ring in the info colour: not a tick, and nothing spins. */
+.gs-check[data-progress] { color: var(--hq-info); }
+.gs-check[data-progress] .gs-check-ring { stroke-dasharray: 3 2.4; }
 
 /* A step that just completed draws its check, pops once and washes with the accent (hq-flash, from the motion kit). */
 @keyframes gs-check-draw { from { stroke-dashoffset: 1; } }
@@ -92,4 +107,6 @@
   .gs-check-ring { stroke: CanvasText; }
   .gs-check[data-done] .gs-check-ring { fill: Highlight; stroke: Highlight; }
   .gs-check[data-done] .gs-check-mark { stroke: HighlightText; }
+  .gs-item.is-active { outline: 2px solid Highlight; outline-offset: -2px; }
+  .gs-item-go { color: LinkText; }
 }

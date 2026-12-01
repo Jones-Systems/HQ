@@ -194,8 +194,8 @@ function WorkspaceApp({ modules, presentation, referenceProviders }: Presentatio
           }} />
         </ErrorBoundary>
       </main>
-      <GettingStarted storage={storage} domain={state.domain} settingsOpen={settingsOpen} onNavigate={go} />
-      {settingsOpen && <ServiceSettings config={window.hqServices?.config} onClose={closeSettings}
+      <GettingStarted storage={storage} domain={state.domain} settingsOpen={settingsOpen} onNavigate={go} fill={fill} />
+      {settingsOpen && <ServiceSettings config={window.hqServices?.config} onClose={closeSettings} storage={storage}
         returnLabel={DOMAIN_LABELS[state.domain]} target={settingsTarget} appearance={appearance} onAppearanceChange={setAppearance} palette={palette} dark={theme === 'dark'} />}
     </div>
     <CommandPalette domain={state.domain} destinations={state.destinations} settingsOpen={settingsOpen}
