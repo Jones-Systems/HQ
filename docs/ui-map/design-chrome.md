@@ -111,10 +111,9 @@ layout. CI runs both through the existing Design sections and inventory jobs.
 
 - Shell registration and adoption: nothing mounts the navigation source or turns the
   host context on in production (lane S).
-- Alternate layouts for Compare, Flows and Components (lanes F, C and L). The fixed
-  views are routing metadata only: those sections receive `sub` and `navigateSub`
-  but do not consume them yet, so choosing a view changes the route, the crumb and
-  the remembered choice but not the section's layout.
+- (Done in layer C of the overhaul.) Compare, Flows and Components now read `sub` and
+  `navigateSub`: choosing a view changes the route, the crumb, the remembered choice
+  and the section's layout. Other sections still receive `sub` and ignore it.
 - Dynamic Components catalog children (per-entry nodes) and any lazy `activate`.
 - The other 18 unselected comparisons.
 

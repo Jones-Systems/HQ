@@ -168,7 +168,8 @@
 .hq-canvas-selection[data-appear="settle"] { animation: hq-canvas-settle var(--hq-duration-slow) var(--hq-ease-standard) both; }
 .hq-canvas[data-snap] .hq-canvas-selection[data-dragging] { transition: left var(--hq-duration-instant) var(--hq-ease-standard), top var(--hq-duration-instant) var(--hq-ease-standard); }
 @keyframes hq-canvas-select { from { opacity: 0; transform: scale(var(--hq-motion-scale-enter)); } }
-@keyframes hq-canvas-settle { from { box-shadow: 0 0 0 1.5px var(--hq-accent), 0 0 0 calc(var(--hq-motion-distance-sm) * 1.5) var(--hq-accent-soft); } }
+/* The ring lands from a hair larger: transform and opacity only, and only on the selection overlay, never on the capture. */
+@keyframes hq-canvas-settle { from { opacity: 0.55; transform: scale(1.02); } }
 .hq-canvas-artboard-name {
   transform: translateY(-100%); padding-bottom: 4px; font: var(--hq-type-meta); color: var(--hq-text-muted); white-space: nowrap;
 }
