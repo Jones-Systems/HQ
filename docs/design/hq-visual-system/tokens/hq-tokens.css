@@ -199,6 +199,29 @@
   --hq-z-toast: 60;
   --hq-z-tooltip: 70;
 
+  /* Elevation: e0 flat, e1 cards and keys, e2 menus, popovers and tooltips, e3 dialogs, sheets and toasts, e4 drag.
+     light-dark() sits inside the shadow colours, so one declaration serves both schemes. */
+  --hq-elev-0: none;
+  --hq-elev-1:
+    0 1px 1px light-dark(rgb(24 35 54 / 0.05), color-mix(in srgb, var(--hq-shadow-ink) 45%, transparent)),
+    0 1px 3px light-dark(rgb(24 35 54 / 0.06), color-mix(in srgb, var(--hq-shadow-ink) 30%, transparent)),
+    inset 0 1px 0 var(--hq-rim);
+  --hq-elev-2:
+    0 0 0 1px var(--hq-ring-float),
+    0 2px 4px light-dark(rgb(24 35 54 / 0.05), color-mix(in srgb, var(--hq-shadow-ink) 35%, transparent)),
+    0 10px 24px light-dark(rgb(24 35 54 / 0.10), color-mix(in srgb, var(--hq-shadow-ink) 50%, transparent)),
+    inset 0 1px 0 var(--hq-rim);
+  --hq-elev-3:
+    0 0 0 1px var(--hq-ring-float),
+    0 4px 10px light-dark(rgb(24 35 54 / 0.06), color-mix(in srgb, var(--hq-shadow-ink) 40%, transparent)),
+    0 24px 56px light-dark(rgb(24 35 54 / 0.18), color-mix(in srgb, var(--hq-shadow-ink) 62%, transparent)),
+    inset 0 1px 0 var(--hq-rim);
+  --hq-elev-4:
+    0 0 0 1px var(--hq-ring-float),
+    0 6px 12px light-dark(rgb(24 35 54 / 0.08), color-mix(in srgb, var(--hq-shadow-ink) 45%, transparent)),
+    0 28px 60px light-dark(rgb(24 35 54 / 0.22), color-mix(in srgb, var(--hq-shadow-ink) 70%, transparent)),
+    inset 0 1px 0 var(--hq-rim);
+
   /* Component roles */
   --hq-rail-item-fg: var(--hq-text-muted);
   --hq-rail-item-fg-hover: var(--hq-text);
@@ -339,25 +362,46 @@
   --hq-card-edge: var(--hq-border-strong);
   --hq-card-edge-selected: var(--hq-accent-strong);
   --hq-toast-bg: var(--hq-surface-overlay);
+  /* Elevation reads the subtree's own shadow ink, rim and float ring. */
+  --hq-elev-0: none;
+  --hq-elev-1:
+    0 1px 1px light-dark(rgb(24 35 54 / 0.05), color-mix(in srgb, var(--hq-shadow-ink) 45%, transparent)),
+    0 1px 3px light-dark(rgb(24 35 54 / 0.06), color-mix(in srgb, var(--hq-shadow-ink) 30%, transparent)),
+    inset 0 1px 0 var(--hq-rim);
+  --hq-elev-2:
+    0 0 0 1px var(--hq-ring-float),
+    0 2px 4px light-dark(rgb(24 35 54 / 0.05), color-mix(in srgb, var(--hq-shadow-ink) 35%, transparent)),
+    0 10px 24px light-dark(rgb(24 35 54 / 0.10), color-mix(in srgb, var(--hq-shadow-ink) 50%, transparent)),
+    inset 0 1px 0 var(--hq-rim);
+  --hq-elev-3:
+    0 0 0 1px var(--hq-ring-float),
+    0 4px 10px light-dark(rgb(24 35 54 / 0.06), color-mix(in srgb, var(--hq-shadow-ink) 40%, transparent)),
+    0 24px 56px light-dark(rgb(24 35 54 / 0.18), color-mix(in srgb, var(--hq-shadow-ink) 62%, transparent)),
+    inset 0 1px 0 var(--hq-rim);
+  --hq-elev-4:
+    0 0 0 1px var(--hq-ring-float),
+    0 6px 12px light-dark(rgb(24 35 54 / 0.08), color-mix(in srgb, var(--hq-shadow-ink) 45%, transparent)),
+    0 28px 60px light-dark(rgb(24 35 54 / 0.22), color-mix(in srgb, var(--hq-shadow-ink) 70%, transparent)),
+    inset 0 1px 0 var(--hq-rim);
 }
 
 /* Shadows cannot use light-dark(); they follow the same scheme selection explicitly. */
 :root, [data-theme="light"] {
-  --hq-shadow-raised: 0 1px 2px rgba(25, 26, 22, 0.06);
-  --hq-shadow-overlay: 0 12px 32px rgba(25, 26, 22, 0.16), 0 0 0 1px rgba(25, 26, 22, 0.06);
-  --hq-shadow-drag: 0 14px 28px rgba(25, 26, 22, 0.20);
+  --hq-shadow-raised: var(--hq-elev-1);
+  --hq-shadow-overlay: var(--hq-elev-2);
+  --hq-shadow-drag: var(--hq-elev-4);
 }
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
-    --hq-shadow-raised: none;
-    --hq-shadow-overlay: 0 14px 36px rgba(0, 0, 0, 0.55), 0 0 0 1px rgba(237, 236, 229, 0.07);
-    --hq-shadow-drag: 0 16px 32px rgba(0, 0, 0, 0.60);
+    --hq-shadow-raised: var(--hq-elev-1);
+    --hq-shadow-overlay: var(--hq-elev-2);
+    --hq-shadow-drag: var(--hq-elev-4);
   }
 }
 [data-theme="dark"] {
-  --hq-shadow-raised: none;
-  --hq-shadow-overlay: 0 14px 36px rgba(0, 0, 0, 0.55), 0 0 0 1px rgba(237, 236, 229, 0.07);
-  --hq-shadow-drag: 0 16px 32px rgba(0, 0, 0, 0.60);
+  --hq-shadow-raised: var(--hq-elev-1);
+  --hq-shadow-overlay: var(--hq-elev-2);
+  --hq-shadow-drag: var(--hq-elev-4);
 }
 
 /* Reduced motion: the OS preference, or the shell's explicit <html data-hq-motion="reduce"> override. */

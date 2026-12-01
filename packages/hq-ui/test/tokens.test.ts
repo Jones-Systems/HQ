@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { HQ_ARTWORK_TOKENS, HQ_COLOR_ROLES, HQ_SHADOW_TOKENS, HQ_TOKEN_NAMES } from '../src/tokens';
+import { HQ_ARTWORK_TOKENS, HQ_COLOR_ROLES, HQ_ELEVATION_TOKENS, HQ_SHADOW_TOKENS, HQ_TOKEN_NAMES } from '../src/tokens';
 
 /** Published package artifacts stay synchronized with the canonical visual-system source and generated report. */
 const COPIES = [
@@ -14,6 +14,8 @@ const tokensCss = read('../src/tokens/hq-tokens.css').toString('utf8');
 const tokensJson = JSON.parse(read('../src/tokens/hq-tokens.json').toString('utf8')) as {
   color: Record<string, { light: string; dark: string }>;
   invariant: Record<string, { value: string }>;
+  elevation: Record<string, { value: string }>;
+  shadow: Record<string, { light: string; dark: string }>;
 };
 describe('canonical token copies', () => {
   it.each(COPIES)('$local matches the current canonical $upstream', ({ local, upstream }) => {
@@ -52,6 +54,24 @@ describe('token names', () => {
     expect(tokensCss).toContain(':root { color-scheme: light dark; }');
     expect(tokensCss).toContain('[data-theme="light"] { color-scheme: light; }');
     expect(tokensCss).toContain('[data-theme="dark"] { color-scheme: dark; }');
+  });
+
+  it('declares elevation e0 to e4 twice, in :root and in [data-hq-token-scope], and aliases the older shadow names', () => {
+    expect(HQ_ELEVATION_TOKENS).toEqual(['--hq-elev-0', '--hq-elev-1', '--hq-elev-2', '--hq-elev-3', '--hq-elev-4']);
+    expect(HQ_ELEVATION_TOKENS.map((name) => name.slice('--hq-'.length))).toEqual(Object.keys(tokensJson.elevation));
+    for (const elevation of HQ_ELEVATION_TOKENS) expect(tokensCss.split(`${elevation}:`), elevation).toHaveLength(3);
+    const scope = /\[data-hq-token-scope\] \{([^}]*(?:\([^)]*\)[^}]*)*)\n\}/.exec(tokensCss)?.[1] ?? '';
+    for (const elevation of HQ_ELEVATION_TOKENS) expect(scope, elevation).toContain(`${elevation}:`);
+    expect(tokensJson.shadow.raised).toMatchObject({ light: 'var(--hq-elev-1)', dark: 'var(--hq-elev-1)' });
+    expect(tokensJson.shadow.overlay).toMatchObject({ light: 'var(--hq-elev-2)', dark: 'var(--hq-elev-2)' });
+    expect(tokensJson.shadow.drag).toMatchObject({ light: 'var(--hq-elev-4)', dark: 'var(--hq-elev-4)' });
+  });
+
+  it('keeps shadows in colour-safe light-dark() pairs: no raw dark-only literals leak into the elevation values', () => {
+    for (const { value } of Object.values(tokensJson.elevation)) {
+      expect(value).not.toMatch(/(^|[^-a-z])rgba?\((?!24 35 54)/);
+    }
+    expect(tokensJson.elevation['elev-0']!.value).toBe('none');
   });
 
   it('pins preserved wells through --hq-content-scheme with no filter, blend or opacity', () => {

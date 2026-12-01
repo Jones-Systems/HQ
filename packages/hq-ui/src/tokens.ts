@@ -101,7 +101,17 @@ export const HQ_COMPONENT_TOKENS = [
   '--hq-card-bg', '--hq-card-edge', '--hq-card-edge-selected', '--hq-toast-bg',
 ] as const;
 
-/** Shadows switch through explicit scheme blocks because `light-dark()` accepts only colours. */
+/**
+ * Elevation, e0 to e4: flat, cards and keys, menus and popovers, dialogs and sheets, drag. Each value is a shadow list
+ * with `light-dark()` inside its colours, declared in `:root` and again in `[data-hq-token-scope]` so a palette
+ * preview casts its own shadow ink, rim and float ring.
+ */
+export const HQ_ELEVATION_TOKENS = ['--hq-elev-0', '--hq-elev-1', '--hq-elev-2', '--hq-elev-3', '--hq-elev-4'] as const;
+
+/**
+ * The older shadow names are aliases of `--hq-elev-1`, `--hq-elev-2` and `--hq-elev-4`. They are still emitted in the
+ * three scheme blocks, so existing callers resolve unchanged.
+ */
 export const HQ_SHADOW_TOKENS = ['--hq-shadow-raised', '--hq-shadow-overlay', '--hq-shadow-drag'] as const;
 
 /** Set by a preserved-content owner through CSSOM to the content's recorded scheme; see `PreservedContent`. */
@@ -109,7 +119,7 @@ export const HQ_CONTENT_SCHEME_PROPERTY = '--hq-content-scheme';
 
 export const HQ_TOKEN_NAMES = [
   ...HQ_COLOR_ROLES, ...HQ_ARTWORK_TOKENS, ...HQ_INVARIANT_MOTION_TOKENS, ...HQ_TYPE_TOKENS, ...HQ_SPACE_TOKENS, ...HQ_RADIUS_TOKENS,
-  ...HQ_SIZE_TOKENS, ...HQ_MOTION_TOKENS, ...HQ_LAYER_TOKENS, ...HQ_COMPONENT_TOKENS, ...HQ_SHADOW_TOKENS,
+  ...HQ_SIZE_TOKENS, ...HQ_MOTION_TOKENS, ...HQ_LAYER_TOKENS, ...HQ_COMPONENT_TOKENS, ...HQ_ELEVATION_TOKENS, ...HQ_SHADOW_TOKENS,
 ] as const;
 
 export type HqColorRole = (typeof HQ_COLOR_ROLES)[number];
