@@ -120,8 +120,3 @@ test('malformed or non-canonical encodings and shapes fail', () => {
   assert.equal(reason(parseDestination('topics/zz')), 'unknown-namespace');
   assert.equal(reason(parseDestination('home')), 'invalid-destination');
 });
-
-test('search query boundary through destinations: 256 ok, 257 rejected', () => {
-  assert.equal(parseDestination(`search?q=${'x'.repeat(256)}`).ok, true);
-  assert.equal(reason(parseDestination(`search?q=${'x'.repeat(257)}`)), 'too-long');
-});

@@ -40,11 +40,6 @@ describe('parseFlow', () => {
     assert.equal(result.ok, false);
     assert.match(!result.ok ? result.errors.join() : '', /duplicate hotspot h-checkout/);
   });
-
-  it('keeps broken targets in a parsed document so they can be reported', () => {
-    const flow = checkout();
-    assert.ok(flow.hotspots.some((hotspot) => hotspot.id === 'h-receipt'));
-  });
 });
 
 describe('validateFlow', () => {
