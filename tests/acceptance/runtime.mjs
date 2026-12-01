@@ -20,7 +20,13 @@ export async function createRuntime(parent) {
     };
     if (!child.pid) { await child.done; children.delete(child); return; }
     signal('SIGTERM');
-    await Promise.race([child.done, delay(2000)]);
+    let timer;
+    const grace = new Promise(resolve => { timer = setTimeout(resolve, 2000); });
+    try {
+      await Promise.race([child.done, grace]);
+    } finally {
+      clearTimeout(timer);
+    }
     signal('SIGKILL');
     await child.done;
     children.delete(child);

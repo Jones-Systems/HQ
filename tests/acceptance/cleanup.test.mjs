@@ -6,6 +6,7 @@ import { fileURLToPath } from 'node:url';
 import { connect } from 'node:net';
 import { once } from 'node:events';
 import { test } from 'node:test';
+import { createRuntime } from './runtime.mjs';
 
 const directory = dirname(fileURLToPath(import.meta.url));
 test('owned profiles and child processes disappear on success, failure and signals; peers survive', async () => {
@@ -63,4 +64,34 @@ test('owned profiles and child processes disappear on success, failure and signa
     await Promise.all([...active].map(child => child.exitCode !== null ? undefined : new Promise(resolve => child.once('exit', resolve))));
     await rm(root, { recursive: true, force: true });
   }
+});
+
+test('a ready child that ignores SIGTERM is closed by SIGKILL after the TERM grace', async t => {
+  const parent = resolve(directory, '../../.t3/acceptance-self-test');
+  const runtime = await createRuntime(parent);
+  t.after(() => runtime.close());
+
+  const child = runtime.spawn(process.execPath, ['-e', `
+    process.on('SIGTERM', () => {});
+    process.on('disconnect', () => process.exit(1));
+    setTimeout(() => process.exit(1), 30_000);
+    process.send('ready');
+  `], { stdio: ['ignore', 'ignore', 'ignore', 'ipc'] });
+  let closed;
+  child.once('close', (code, signal) => {
+    closed = { code, signal, at: performance.now() };
+  });
+  assert.deepEqual(await once(child, 'message', { signal: AbortSignal.timeout(10_000) }), ['ready']);
+
+  const started = performance.now();
+  const cleanup = await runtime.close();
+  assert.equal(closed?.signal, 'SIGKILL');
+  assert.equal(closed.code, null);
+  const graceMs = closed.at - started;
+  // Allow timer rounding when checking the two-second lower bound.
+  assert.ok(graceMs >= 1990, `expected a two-second TERM grace, got ${graceMs.toFixed(1)} ms`);
+  assert.equal(cleanup.capturedChildrenClosed, true);
+  assert.equal(cleanup.remainingChildren, 0);
+  assert.throws(() => process.kill(child.pid, 0), { code: 'ESRCH' });
+  await assert.rejects(access(runtime.root), { code: 'ENOENT' });
 });
