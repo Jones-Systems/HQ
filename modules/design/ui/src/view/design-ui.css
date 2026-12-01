@@ -29,6 +29,15 @@
 .hqd-chrome .hqd-icon-button[aria-pressed="true"] { color: var(--hq-text-selected, var(--hqd-text)); background: var(--hqd-selected); }
 .hqd-chrome .hqd-icon-button[aria-disabled="true"] { opacity: 0.45; cursor: default; }
 
+/* Hosted by a shell (module-nav context on): the shell owns navigation, so the bar is a page head. */
+.hqd-chrome .hqd-pagehead { gap: 16px; }
+.hqd-chrome .hqd-crumb { flex: 1; min-width: 0; }
+.hqd-chrome .hqd-crumb ol { display: flex; align-items: center; min-width: 0; margin: 0; padding: 0; list-style: none; }
+.hqd-chrome .hqd-crumb li { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--hqd-muted); }
+.hqd-chrome .hqd-crumb li:not(:last-child) { flex-shrink: 4; }
+.hqd-chrome .hqd-crumb li + li::before { content: "/"; padding: 0 8px; color: var(--hqd-muted); }
+.hqd-chrome .hqd-crumb li:last-child { color: var(--hqd-text); font-weight: 600; }
+
 /* Panels */
 .hqd-chrome .hqd-body { display: flex; flex: 1; min-height: 0; overflow: hidden; }
 .hqd-chrome .hqd-sidebar, .hqd-chrome .hqd-inspector { flex: none; overflow: auto; padding: 16px 12px; background: var(--hqd-surface); }
@@ -56,6 +65,11 @@
 .hqd-chrome .hqd-placeholder { max-width: 520px; padding: 48px 40px; }
 .hqd-chrome .hqd-placeholder h2 { margin: 0 0 10px; font-size: 20px; font-weight: 600; letter-spacing: -0.3px; }
 .hqd-chrome .hqd-placeholder p { margin: 0; color: var(--hqd-muted); line-height: 1.7; }
+/* Section loading appears after a short delay so quick loads never flash a skeleton. */
+.hqd-chrome .hqd-section-loading { display: grid; align-content: start; gap: 24px; padding: 24px; animation-delay: var(--hq-duration-fast); }
+.hqd-chrome .hqd-section-loading-head { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
+.hqd-chrome .hqd-section-loading-body { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 16px; }
+.hqd-chrome .hqd-section-failed { max-width: 640px; padding: 24px; }
 
 .hqd-chrome .hqd-facts, .hqd-chrome .hqd-shortcuts { display: grid; gap: 8px; margin: 0; padding: 0; border: 0; font-size: 12px; }
 .hqd-chrome .hqd-facts { grid-template-columns: 92px 1fr; }
