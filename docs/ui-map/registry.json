@@ -321,7 +321,7 @@
     },
     {
      "kind": "attr",
-     "value": "data-source-status"
+     "value": "data-hq-overlay"
     },
     {
      "kind": "class",
@@ -809,7 +809,7 @@
     },
     {
      "kind": "attr",
-     "value": "data-source"
+     "value": "role=\"progressbar\""
     },
     {
      "kind": "storage",
@@ -1411,10 +1411,9 @@
    "covers": [],
    "evidence": [
     {
-     "journey": "unit and App journeys; headless synthetic-harness captures (760–1440 px)",
-     "state": "verified",
-     "historical": true,
-     "note": "recorded 2026-11-03; SET-V recovery 2026-11-12 states every journey unverified at the recovery head",
+     "journey": "Settings page: unit and App journeys named in settings-data-sources.md; no pass is recorded there for this page, and the 760–1440 px captures in the notes belong to Appearance",
+     "state": "unverified",
+     "note": "the SET-V recovery (2026-11-12) states every journey unverified at the recovery head",
      "ref": "settings-data-sources.md"
     },
     {
@@ -1445,11 +1444,8 @@
    "selectors": [
     {
      "kind": "name",
-     "value": "Data source status"
-    },
-    {
-     "kind": "attr",
-     "value": "data-source-status"
+     "value": "Data source status",
+     "role": "group"
     },
     {
      "kind": "text",
@@ -1473,10 +1469,9 @@
    ],
    "evidence": [
     {
-     "journey": "categories and routing (unit and App journeys)",
-     "state": "verified",
-     "historical": true,
-     "note": "earlier candidate",
+     "journey": "categories and routing: unit and App journeys are named in settings-data-sources.md, but no pass is recorded there",
+     "state": "unverified",
+     "note": "the SET-V recovery (2026-11-12) states every journey unverified at the recovery head",
      "ref": "settings-data-sources.md"
     },
     {
@@ -1524,10 +1519,6 @@
     {
      "kind": "text",
      "value": "Address rejected"
-    },
-    {
-     "kind": "attr",
-     "value": "data-source-status"
     },
     {
      "kind": "class",
@@ -2148,10 +2139,9 @@
    "covers": [],
    "evidence": [
     {
-     "journey": "details selection, no card movement across open details (container widths 1099/1100/1440)",
-     "state": "verified",
-     "historical": true,
-     "note": "2026-10-21, synthetic combined harness",
+     "journey": "lightbox open, Previous/Next, Escape and body scroll (no check recorded for this component)",
+     "state": "unverified",
+     "note": "the 2026-10-21 checks in references.md predate this lightbox, which was added on 2026-11-03",
      "ref": "references.md"
     },
     {
@@ -3189,12 +3179,12 @@
     {
      "kind": "name",
      "value": "Search projects",
-     "role": "search"
+     "role": "searchbox"
     },
     {
      "kind": "name",
      "value": "Filter projects",
-     "role": "group"
+     "role": "search"
     },
     {
      "kind": "name",
@@ -3204,7 +3194,7 @@
     {
      "kind": "name",
      "value": "Switch project",
-     "role": "button"
+     "role": "combobox"
     },
     {
      "kind": "text",
@@ -3626,7 +3616,8 @@
     },
     {
      "kind": "name",
-     "value": "Filter source projects"
+     "value": "Filter source projects",
+     "role": "searchbox"
     },
     {
      "kind": "text",
@@ -4003,7 +3994,7 @@
     {
      "kind": "name",
      "value": "Sites, apps and their screens",
-     "role": "tree"
+     "role": "list"
     },
     {
      "kind": "name",
@@ -4078,7 +4069,7 @@
     {
      "kind": "name",
      "value": "Import queue",
-     "role": "list"
+     "role": "region"
     },
     {
      "kind": "name",
@@ -4269,7 +4260,7 @@
     {
      "kind": "name",
      "value": "Token problems",
-     "role": "region"
+     "role": "list"
     },
     {
      "kind": "text",
@@ -4345,8 +4336,7 @@
     },
     {
      "kind": "name",
-     "value": "Timeline",
-     "role": "group"
+     "value": "Timeline"
     },
     {
      "kind": "name",
@@ -4355,8 +4345,7 @@
     },
     {
      "kind": "name",
-     "value": "Segment easing",
-     "role": "group"
+     "value": "Segment easing"
     },
     {
      "kind": "text",
@@ -4543,7 +4532,7 @@
    ],
    "evidence": [
     {
-     "journey": "saved flow previews in the browser fallback (web, phone, linked and missing-image flows)",
+     "journey": "saved flow previews: synthetic harness checks of web, phone, linked and missing-image flows",
      "state": "verified",
      "historical": true,
      "note": "recorded with the interactive controls",
@@ -6054,7 +6043,7 @@
     {
      "kind": "name",
      "value": "Return provenance",
-     "role": "group"
+     "role": "list"
     },
     {
      "kind": "text",
@@ -6276,7 +6265,7 @@
     {
      "kind": "name",
      "value": "Resolve unknown",
-     "role": "group"
+     "role": "region"
     },
     {
      "kind": "text",
@@ -6370,12 +6359,13 @@
     },
     {
      "kind": "name",
-     "value": "Preview navigation and tools"
+     "value": "Preview navigation and tools",
+     "role": "form"
     },
     {
      "kind": "name",
      "value": "Preview route",
-     "role": "form"
+     "role": "textbox"
     },
     {
      "kind": "name",
@@ -6396,9 +6386,8 @@
      "value": "Host live preview surface"
     },
     {
-     "kind": "name",
-     "value": "Resume preview",
-     "role": "button"
+     "kind": "attr",
+     "value": "aria-label=\"Resume preview\""
     },
     {
      "kind": "name",
@@ -6466,10 +6455,17 @@
    "covers": [],
    "evidence": [
     {
-     "journey": "native acceptance of candidate e9d98e6 on the staged packaged app (Electron 44.9.0, 1x): Capture, Pick, Cite, Settings hiding and restoring one session",
+     "journey": "native acceptance of candidate e9d98e6 on the staged packaged app (Electron 44.9.0, 1x display), against a real loopback gallery site and phone prototype: native bounds within 1 DIP of the DOM frame at five panel widths and two window heights, in-site link navigation, phone centring, HQ zoom 125%, scroll-to-pause and Show preview, Settings hiding and restoring one session, 200% text, keyboard order and aria-pressed",
      "state": "verified",
      "historical": true,
-     "note": "defects found afterwards were corrected in source and recorded unverified; later repair run verified Capture/Pick/Cite at 92/68/100% frames",
+     "note": "Pick at a scaled (92%) frame failed twice in that run, and it found defects that were corrected in source afterwards and are unverified natively until rerun; it did not verify Capture, Pick or Cite at scaled frames",
+     "ref": "design-chrome-interactive.md"
+    },
+    {
+     "journey": "later UNPACKAGED builder qualification run on the repaired source, on the real site and a synthetic image-heavy page: Capture, Pick and Cite at 92%, 68% and 100% frames with repeated captures byte-identical, stable Pick context row, Show preview returning focus, review beside the frame at panel width 1006 and stacked at 760, a closed phone preview resuming at its frame",
+     "state": "verified",
+     "historical": true,
+     "note": "unpackaged build and not the native acceptance run; the packaged app and a high-density display were not part of it",
      "ref": "design-chrome-interactive.md"
     },
     {
@@ -8609,7 +8605,7 @@
     {
      "kind": "name",
      "value": "Items by status",
-     "role": "region"
+     "role": "navigation"
     },
     {
      "kind": "name",

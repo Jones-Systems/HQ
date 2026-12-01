@@ -10,7 +10,7 @@ Existing detailed notes (kept as the evidence record): [settings-data-sources.md
 
 ### Settings page host
 
-`settings.page` · status **built** · evidence unverified, verified
+`settings.page` · status **built** · evidence unverified
 
 - **Entry points:** Rail → Settings; Ctrl/⌘+,; palette "Open Settings"; Sources popover rows; window event `hq-open-settings` with `detail.source` of `social`, `work`, `wiki` or `appearance`; set-up links in Social and Work status banners
 - **Destinations:** `categories: overview, services, wiki, projects, appearance, updates`
@@ -19,19 +19,19 @@ Existing detailed notes (kept as the evidence record): [settings-data-sources.md
 - **States:** target mapping: social/work → Social & Work (row highlighted and scrolled), wiki → Local Wiki, appearance → Appearance, none → Overview; category change resets scroll to the top and focuses the category heading; a category needing attention carries a shape marker plus an `sr-only` "Needs attention" description; Updates has no deep link or event target; first render keeps focus on the "Settings" h1; closing returns focus to the opener
 - **Keyboard:** category nav: Arrow keys (wrapping), Home/End; Escape closes unless the key came from a text field or select
 - **Shared components:** Button, InlineNotice, Skeleton, toast
-- **Evidence:** unit and App journeys; headless synthetic-harness captures (760–1440 px): `verified` (historical) — recorded 2026-11-03; SET-V recovery 2026-11-12 states every journey unverified at the recovery head; layout, keyboard, accessibility, native at this head: `unverified`
+- **Evidence:** Settings page: unit and App journeys named in settings-data-sources.md; no pass is recorded there for this page, and the 760–1440 px captures in the notes belong to Appearance: `unverified` — the SET-V recovery (2026-11-12) states every journey unverified at the recovery head; layout, keyboard, accessibility, native at this head: `unverified`
 - **Note:** Settings keeps the previously open domain mounted and hidden; Back returns to it.
 - **See also:** [Settings shell and data-source categories](settings-data-sources.md)
 
 ### Settings Overview
 
-`settings.overview` · status **built** · evidence unverified, verified
+`settings.overview` · status **built** · evidence unverified
 
 - **Entry points:** Settings opens here by default; Manage on a source row opens the category that fixes it
 - **Source:** [`Overview.tsx`](../../apps/desktop/src/settings/Overview.tsx), [`status.ts`](../../apps/desktop/src/settings/status.ts), [`project-status.ts`](../../apps/desktop/src/settings/project-status.ts), [`DataSources.tsx`](../../apps/desktop/src/settings/DataSources.tsx), [`use-source-check.ts`](../../apps/desktop/src/settings/use-source-check.ts), [`parts.tsx`](../../apps/desktop/src/settings/parts.tsx)
-- **Selectors:** name `Data source status`; attr `data-source-status`; text `Recheck all`; text `Manage `
+- **Selectors:** name `Data source status` (group); text `Recheck all`; text `Manage `
 - **States:** one row per source: Social, Work, Local Wiki, Project sources, Jones requests; skeleton chips while project status loads; toast "Rechecked all data sources" (and "N of 3 need attention"); unavailable actions stay visible with a reason
-- **Evidence:** categories and routing (unit and App journeys): `verified` (historical) — earlier candidate; current head: `unverified`
+- **Evidence:** categories and routing: unit and App journeys are named in settings-data-sources.md, but no pass is recorded there: `unverified` — the SET-V recovery (2026-11-12) states every journey unverified at the recovery head; current head: `unverified`
 - **See also:** [Settings data sources](settings-data-sources.md#categories)
 
 ### Settings Social and Work
@@ -40,7 +40,7 @@ Existing detailed notes (kept as the evidence record): [settings-data-sources.md
 
 - **Entry points:** Settings → Social & Work; Manage on the rail Social or Work rows; palette "Social data source", "Work data source"; `hq-open-settings` source `social` or `work` (row outlined)
 - **Source:** [`ServicesPanel.tsx`](../../apps/desktop/src/settings/ServicesPanel.tsx), [`use-source-check.ts`](../../apps/desktop/src/settings/use-source-check.ts), [`parts.tsx`](../../apps/desktop/src/settings/parts.tsx), [`settings.css`](../../apps/desktop/src/settings/settings.css), [`data-source-status.ts`](../../apps/desktop/src/services/data-source-status.ts)
-- **Selectors:** text `Social & Work`; text `Check connection`; text `Check connection for `; text `Address rejected`; attr `data-source-status`; class `settings-row`; class `settings-field`
+- **Selectors:** text `Social & Work`; text `Check connection`; text `Check connection for `; text `Address rejected`; class `settings-row`; class `settings-field`
 - **States:** no address: "Sample data · not set up"; rejected saved address: warning bar; a rejected save keeps the typed value and says HQ cleared the previous address; without the native bridge: panel notice and every action unavailable with the reason; Check connection = one read-only request; Change address is a disclosure in the row; ids `settings-social` and `settings-work` kept for targets
 - **Keyboard:** disclosure: Escape closes and returns focus to its button
 - **Evidence:** entry points, states and selectors derived from source (no check run): `unverified`

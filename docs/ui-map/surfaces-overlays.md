@@ -43,14 +43,14 @@ Each card is a surface. Fields: **Entry points** (how a user or another surface 
 
 ### Reference details lightbox
 
-`overlay.reference-lightbox` · status **built** · evidence unverified, verified
+`overlay.reference-lightbox` · status **built** · evidence unverified
 
 - **Entry points:** Design → Resources → References: select a card (title and source), Previous/Next reference
 - **Source:** [`ReferenceLightbox.tsx`](../../modules/design/references/ui/ReferenceLightbox.tsx), [`ReferenceGrid.tsx`](../../modules/design/references/ui/ReferenceGrid.tsx), [`references.css`](../../modules/design/references/ui/references.css)
 - **Selectors:** class `hq-refs-lightbox`; text `Close reference details`; name `Previous reference` (button); name `Next reference` (button); name `Reference details`; attr `data-presentation`
 - **States:** modal `Dialog` with the full title, source, provenance and rights; image keeps its own colours; details body scrolls at 40vh when narrow
 - **Keyboard:** Escape closes; Previous/Next buttons
-- **Evidence:** details selection, no card movement across open details (container widths 1099/1100/1440): `verified` (historical) — 2026-10-21, synthetic combined harness; native, current head: `unverified`
+- **Evidence:** lightbox open, Previous/Next, Escape and body scroll (no check recorded for this component): `unverified` — the 2026-10-21 checks in references.md predate this lightbox, which was added on 2026-11-03; native, current head: `unverified`
 - **See also:** [References library](references.md)
 
 ### Link picker dialog
