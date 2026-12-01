@@ -1,0 +1,1166 @@
+[
+  {
+    "file": "001-design-landing-first-launch-light-1440x900.png",
+    "area": "design",
+    "step": "landing-first-launch",
+    "theme": "light",
+    "size": "1440x900",
+    "head": "495adfb1b77014918523d1348380387fdb17cd24",
+    "mode": "example",
+    "note": "tools/dev-preview/capture.mjs batch, reduced motion on; getting-started panel still open (first launch)"
+  },
+  {
+    "file": "002-social-landing-first-launch-light-1440x900.png",
+    "area": "social",
+    "step": "landing-first-launch",
+    "theme": "light",
+    "size": "1440x900",
+    "head": "495adfb1b77014918523d1348380387fdb17cd24",
+    "mode": "example",
+    "note": "tools/dev-preview/capture.mjs batch, reduced motion on; getting-started panel still open (first launch)"
+  },
+  {
+    "file": "003-work-landing-first-launch-light-1440x900.png",
+    "area": "work",
+    "step": "landing-first-launch",
+    "theme": "light",
+    "size": "1440x900",
+    "head": "495adfb1b77014918523d1348380387fdb17cd24",
+    "mode": "example",
+    "note": "tools/dev-preview/capture.mjs batch, reduced motion on; getting-started panel still open (first launch)"
+  },
+  {
+    "file": "004-wiki-landing-first-launch-light-1440x900.png",
+    "area": "wiki",
+    "step": "landing-first-launch",
+    "theme": "light",
+    "size": "1440x900",
+    "head": "495adfb1b77014918523d1348380387fdb17cd24",
+    "mode": "example",
+    "note": "tools/dev-preview/capture.mjs batch, reduced motion on; getting-started panel still open (first launch)"
+  },
+  {
+    "file": "005-settings-default-category-light-1440x900.png",
+    "area": "settings",
+    "step": "default-category",
+    "theme": "light",
+    "size": "1440x900",
+    "head": "495adfb1b77014918523d1348380387fdb17cd24",
+    "mode": "example",
+    "note": "tools/dev-preview/capture.mjs batch, reduced motion on; getting-started panel still open (first launch)"
+  },
+  {
+    "file": "006-design-landing-first-launch-dark-1440x900.png",
+    "area": "design",
+    "step": "landing-first-launch",
+    "theme": "dark",
+    "size": "1440x900",
+    "head": "495adfb1b77014918523d1348380387fdb17cd24",
+    "mode": "example",
+    "note": "tools/dev-preview/capture.mjs batch, reduced motion on; getting-started panel still open (first launch)"
+  },
+  {
+    "file": "007-social-landing-first-launch-dark-1440x900.png",
+    "area": "social",
+    "step": "landing-first-launch",
+    "theme": "dark",
+    "size": "1440x900",
+    "head": "495adfb1b77014918523d1348380387fdb17cd24",
+    "mode": "example",
+    "note": "tools/dev-preview/capture.mjs batch, reduced motion on; getting-started panel still open (first launch)"
+  },
+  {
+    "file": "008-work-landing-first-launch-dark-1440x900.png",
+    "area": "work",
+    "step": "landing-first-launch",
+    "theme": "dark",
+    "size": "1440x900",
+    "head": "495adfb1b77014918523d1348380387fdb17cd24",
+    "mode": "example",
+    "note": "tools/dev-preview/capture.mjs batch, reduced motion on; getting-started panel still open (first launch)"
+  },
+  {
+    "file": "009-wiki-landing-first-launch-dark-1440x900.png",
+    "area": "wiki",
+    "step": "landing-first-launch",
+    "theme": "dark",
+    "size": "1440x900",
+    "head": "495adfb1b77014918523d1348380387fdb17cd24",
+    "mode": "example",
+    "note": "tools/dev-preview/capture.mjs batch, reduced motion on; getting-started panel still open (first launch)"
+  },
+  {
+    "file": "010-settings-default-category-dark-1440x900.png",
+    "area": "settings",
+    "step": "default-category",
+    "theme": "dark",
+    "size": "1440x900",
+    "head": "495adfb1b77014918523d1348380387fdb17cd24",
+    "mode": "example",
+    "note": "tools/dev-preview/capture.mjs batch, reduced motion on; getting-started panel still open (first launch)"
+  },
+  {
+    "file": "011-design-landing-first-launch-light-760x560.png",
+    "area": "design",
+    "step": "landing-first-launch",
+    "theme": "light",
+    "size": "760x560",
+    "head": "495adfb1b77014918523d1348380387fdb17cd24",
+    "mode": "example",
+    "note": "tools/dev-preview/capture.mjs batch, reduced motion on; getting-started panel still open (first launch)"
+  },
+  {
+    "file": "012-social-landing-first-launch-light-760x560.png",
+    "area": "social",
+    "step": "landing-first-launch",
+    "theme": "light",
+    "size": "760x560",
+    "head": "495adfb1b77014918523d1348380387fdb17cd24",
+    "mode": "example",
+    "note": "tools/dev-preview/capture.mjs batch, reduced motion on; getting-started panel still open (first launch)"
+  },
+  {
+    "file": "013-work-landing-first-launch-light-760x560.png",
+    "area": "work",
+    "step": "landing-first-launch",
+    "theme": "light",
+    "size": "760x560",
+    "head": "495adfb1b77014918523d1348380387fdb17cd24",
+    "mode": "example",
+    "note": "tools/dev-preview/capture.mjs batch, reduced motion on; getting-started panel still open (first launch)"
+  },
+  {
+    "file": "014-wiki-landing-first-launch-light-760x560.png",
+    "area": "wiki",
+    "step": "landing-first-launch",
+    "theme": "light",
+    "size": "760x560",
+    "head": "495adfb1b77014918523d1348380387fdb17cd24",
+    "mode": "example",
+    "note": "tools/dev-preview/capture.mjs batch, reduced motion on; getting-started panel still open (first launch)"
+  },
+  {
+    "file": "016-design-landing-first-launch-dark-760x560.png",
+    "area": "design",
+    "step": "landing-first-launch",
+    "theme": "dark",
+    "size": "760x560",
+    "head": "495adfb1b77014918523d1348380387fdb17cd24",
+    "mode": "example",
+    "note": "tools/dev-preview/capture.mjs batch, reduced motion on; getting-started panel still open (first launch)"
+  },
+  {
+    "file": "017-social-landing-first-launch-dark-760x560.png",
+    "area": "social",
+    "step": "landing-first-launch",
+    "theme": "dark",
+    "size": "760x560",
+    "head": "495adfb1b77014918523d1348380387fdb17cd24",
+    "mode": "example",
+    "note": "tools/dev-preview/capture.mjs batch, reduced motion on; getting-started panel still open (first launch)"
+  },
+  {
+    "file": "018-work-landing-first-launch-dark-760x560.png",
+    "area": "work",
+    "step": "landing-first-launch",
+    "theme": "dark",
+    "size": "760x560",
+    "head": "495adfb1b77014918523d1348380387fdb17cd24",
+    "mode": "example",
+    "note": "tools/dev-preview/capture.mjs batch, reduced motion on; getting-started panel still open (first launch)"
+  },
+  {
+    "file": "019-wiki-landing-first-launch-dark-760x560.png",
+    "area": "wiki",
+    "step": "landing-first-launch",
+    "theme": "dark",
+    "size": "760x560",
+    "head": "495adfb1b77014918523d1348380387fdb17cd24",
+    "mode": "example",
+    "note": "tools/dev-preview/capture.mjs batch, reduced motion on; getting-started panel still open (first launch)"
+  },
+  {
+    "file": "021-onboarding-welcome-panel-open-light-1440x900.png",
+    "area": "onboarding",
+    "step": "welcome-panel-open",
+    "theme": "light",
+    "size": "1440x900",
+    "head": "495adfb1b77014918523d1348380387fdb17cd24",
+    "mode": "example"
+  },
+  {
+    "file": "022-onboarding-welcome-panel-collapsed-light-1440x900.png",
+    "area": "onboarding",
+    "step": "welcome-panel-collapsed",
+    "theme": "light",
+    "size": "1440x900",
+    "head": "495adfb1b77014918523d1348380387fdb17cd24",
+    "mode": "example"
+  },
+  {
+    "file": "024-design-project-created-light-1440x900.png",
+    "area": "design",
+    "step": "project-created",
+    "theme": "light",
+    "size": "1440x900",
+    "head": "495adfb1b77014918523d1348380387fdb17cd24",
+    "mode": "example"
+  },
+  {
+    "file": "026-design-view-added-light-1440x900.png",
+    "area": "design",
+    "step": "view-added",
+    "theme": "light",
+    "size": "1440x900",
+    "head": "495adfb1b77014918523d1348380387fdb17cd24",
+    "mode": "example"
+  },
+  {
+    "file": "027-design-add-version-form-light-1440x900.png",
+    "area": "design",
+    "step": "add-version-form",
+    "theme": "light",
+    "size": "1440x900",
+    "head": "495adfb1b77014918523d1348380387fdb17cd24",
+    "mode": "example"
+  },
+  {
+    "file": "028-design-add-version-result-light-1440x900.png",
+    "area": "design",
+    "step": "add-version-result",
+    "theme": "light",
+    "size": "1440x900",
+    "head": "495adfb1b77014918523d1348380387fdb17cd24",
+    "mode": "example"
+  },
+  {
+    "file": "031-design-projects-with-views-light-1440x900.png",
+    "area": "design",
+    "step": "projects-with-views",
+    "theme": "light",
+    "size": "1440x900",
+    "head": "495adfb1b77014918523d1348380387fdb17cd24",
+    "mode": "example"
+  },
+  {
+    "file": "032-design-canvas-opened-light-1440x900.png",
+    "area": "design",
+    "step": "canvas-opened",
+    "theme": "light",
+    "size": "1440x900",
+    "head": "495adfb1b77014918523d1348380387fdb17cd24",
+    "mode": "example"
+  },
+  {
+    "file": "033-design-canvas-add-item-menu-light-1440x900.png",
+    "area": "design",
+    "step": "canvas-add-item-menu",
+    "theme": "light",
+    "size": "1440x900",
+    "head": "495adfb1b77014918523d1348380387fdb17cd24",
+    "mode": "example"
+  },
+  {
+    "file": "034-design-canvas-one-item-light-1440x900.png",
+    "area": "design",
+    "step": "canvas-one-item",
+    "theme": "light",
+    "size": "1440x900",
+    "head": "495adfb1b77014918523d1348380387fdb17cd24",
+    "mode": "example"
+  },
+  {
+    "file": "035-design-canvas-four-items-light-1440x900.png",
+    "area": "design",
+    "step": "canvas-four-items",
+    "theme": "light",
+    "size": "1440x900",
+    "head": "495adfb1b77014918523d1348380387fdb17cd24",
+    "mode": "example"
+  },
+  {
+    "file": "036-design-canvas-spread-fit-all-light-1440x900.png",
+    "area": "design",
+    "step": "canvas-spread-fit-all",
+    "theme": "light",
+    "size": "1440x900",
+    "head": "495adfb1b77014918523d1348380387fdb17cd24",
+    "mode": "example"
+  },
+  {
+    "file": "038-design-compare-landing-light-1440x900.png",
+    "area": "design",
+    "step": "compare-landing",
+    "theme": "light",
+    "size": "1440x900",
+    "head": "495adfb1b77014918523d1348380387fdb17cd24",
+    "mode": "example"
+  },
+  {
+    "file": "039-design-compare-add-panel-menu-light-1440x900.png",
+    "area": "design",
+    "step": "compare-add-panel-menu",
+    "theme": "light",
+    "size": "1440x900",
+    "head": "495adfb1b77014918523d1348380387fdb17cd24",
+    "mode": "example"
+  },
+  {
+    "file": "040-design-compare-two-panels-light-1440x900.png",
+    "area": "design",
+    "step": "compare-two-panels",
+    "theme": "light",
+    "size": "1440x900",
+    "head": "495adfb1b77014918523d1348380387fdb17cd24",
+    "mode": "example"
+  },
+  {
+    "file": "041-design-annotations-landing-light-1440x900.png",
+    "area": "design",
+    "step": "annotations-landing",
+    "theme": "light",
+    "size": "1440x900",
+    "head": "495adfb1b77014918523d1348380387fdb17cd24",
+    "mode": "example"
+  },
+  {
+    "file": "042-design-taste-landing-light-1440x900.png",
+    "area": "design",
+    "step": "taste-landing",
+    "theme": "light",
+    "size": "1440x900",
+    "head": "495adfb1b77014918523d1348380387fdb17cd24",
+    "mode": "example"
+  },
+  {
+    "file": "043-design-requests-landing-light-1440x900.png",
+    "area": "design",
+    "step": "requests-landing",
+    "theme": "light",
+    "size": "1440x900",
+    "head": "495adfb1b77014918523d1348380387fdb17cd24",
+    "mode": "example"
+  },
+  {
+    "file": "044-design-runs-landing-light-1440x900.png",
+    "area": "design",
+    "step": "runs-landing",
+    "theme": "light",
+    "size": "1440x900",
+    "head": "495adfb1b77014918523d1348380387fdb17cd24",
+    "mode": "example"
+  },
+  {
+    "file": "047-design-requests-returned-tab-light-1440x900.png",
+    "area": "design",
+    "step": "requests-returned-tab",
+    "theme": "light",
+    "size": "1440x900",
+    "head": "495adfb1b77014918523d1348380387fdb17cd24",
+    "mode": "example"
+  },
+  {
+    "file": "048-design-imports-landing-light-1440x900.png",
+    "area": "design",
+    "step": "imports-landing",
+    "theme": "light",
+    "size": "1440x900",
+    "head": "495adfb1b77014918523d1348380387fdb17cd24",
+    "mode": "example"
+  },
+  {
+    "file": "049-design-resources-landing-light-1440x900.png",
+    "area": "design",
+    "step": "resources-landing",
+    "theme": "light",
+    "size": "1440x900",
+    "head": "495adfb1b77014918523d1348380387fdb17cd24",
+    "mode": "example"
+  },
+  {
+    "file": "050-design-components-landing-light-1440x900.png",
+    "area": "design",
+    "step": "components-landing",
+    "theme": "light",
+    "size": "1440x900",
+    "head": "495adfb1b77014918523d1348380387fdb17cd24",
+    "mode": "example"
+  },
+  {
+    "file": "051-design-components-tokens-light-1440x900.png",
+    "area": "design",
+    "step": "components-tokens",
+    "theme": "light",
+    "size": "1440x900",
+    "head": "495adfb1b77014918523d1348380387fdb17cd24",
+    "mode": "example"
+  },
+  {
+    "file": "052-design-components-motion-light-1440x900.png",
+    "area": "design",
+    "step": "components-motion",
+    "theme": "light",
+    "size": "1440x900",
+    "head": "495adfb1b77014918523d1348380387fdb17cd24",
+    "mode": "example"
+  },
+  {
+    "file": "053-design-flows-landing-light-1440x900.png",
+    "area": "design",
+    "step": "flows-landing",
+    "theme": "light",
+    "size": "1440x900",
+    "head": "495adfb1b77014918523d1348380387fdb17cd24",
+    "mode": "example"
+  },
+  {
+    "file": "054-design-discovery-landing-light-1440x900.png",
+    "area": "design",
+    "step": "discovery-landing",
+    "theme": "light",
+    "size": "1440x900",
+    "head": "495adfb1b77014918523d1348380387fdb17cd24",
+    "mode": "example"
+  },
+  {
+    "file": "055-design-discovery-explore-mode-light-1440x900.png",
+    "area": "design",
+    "step": "discovery-explore-mode",
+    "theme": "light",
+    "size": "1440x900",
+    "head": "495adfb1b77014918523d1348380387fdb17cd24",
+    "mode": "example"
+  },
+  {
+    "file": "056-design-discovery-after-refresh-light-1440x900.png",
+    "area": "design",
+    "step": "discovery-after-refresh",
+    "theme": "light",
+    "size": "1440x900",
+    "head": "495adfb1b77014918523d1348380387fdb17cd24",
+    "mode": "example"
+  },
+  {
+    "file": "057-shell-palette-open-light-1440x900.png",
+    "area": "shell",
+    "step": "palette-open",
+    "theme": "light",
+    "size": "1440x900",
+    "head": "495adfb1b77014918523d1348380387fdb17cd24",
+    "mode": "example"
+  },
+  {
+    "file": "058-shell-palette-query-work-light-1440x900.png",
+    "area": "shell",
+    "step": "palette-query-work",
+    "theme": "light",
+    "size": "1440x900",
+    "head": "495adfb1b77014918523d1348380387fdb17cd24",
+    "mode": "example"
+  },
+  {
+    "file": "060-shell-palette-search-bread-light-1440x900.png",
+    "area": "shell",
+    "step": "palette-search-bread",
+    "theme": "light",
+    "size": "1440x900",
+    "head": "495adfb1b77014918523d1348380387fdb17cd24",
+    "mode": "example"
+  },
+  {
+    "file": "062-shell-palette-result-opens-work-card-light-1440x900.png",
+    "area": "shell",
+    "step": "palette-result-opens-work-card",
+    "theme": "light",
+    "size": "1440x900",
+    "head": "495adfb1b77014918523d1348380387fdb17cd24",
+    "mode": "example"
+  },
+  {
+    "file": "063-social-overview-light-1440x900.png",
+    "area": "social",
+    "step": "overview",
+    "theme": "light",
+    "size": "1440x900",
+    "head": "495adfb1b77014918523d1348380387fdb17cd24",
+    "mode": "example"
+  },
+  {
+    "file": "064-social-calendar-month-light-1440x900.png",
+    "area": "social",
+    "step": "calendar-month",
+    "theme": "light",
+    "size": "1440x900",
+    "head": "495adfb1b77014918523d1348380387fdb17cd24",
+    "mode": "example"
+  },
+  {
+    "file": "065-social-calendar-drag-undated-to-day-light-1440x900.png",
+    "area": "social",
+    "step": "calendar-drag-undated-to-day",
+    "theme": "light",
+    "size": "1440x900",
+    "head": "495adfb1b77014918523d1348380387fdb17cd24",
+    "mode": "example"
+  },
+  {
+    "file": "066-social-calendar-after-undo-light-1440x900.png",
+    "area": "social",
+    "step": "calendar-after-undo",
+    "theme": "light",
+    "size": "1440x900",
+    "head": "495adfb1b77014918523d1348380387fdb17cd24",
+    "mode": "example"
+  },
+  {
+    "file": "067-social-calendar-week-light-1440x900.png",
+    "area": "social",
+    "step": "calendar-week",
+    "theme": "light",
+    "size": "1440x900",
+    "head": "495adfb1b77014918523d1348380387fdb17cd24",
+    "mode": "example"
+  },
+  {
+    "file": "068-social-calendar-week-drop-onto-time-slot-light-1440x900.png",
+    "area": "social",
+    "step": "calendar-week-drop-onto-time-slot",
+    "theme": "light",
+    "size": "1440x900",
+    "head": "495adfb1b77014918523d1348380387fdb17cd24",
+    "mode": "example"
+  },
+  {
+    "file": "069-social-calendar-week-after-keyboard-move-resize-light-1440x900.png",
+    "area": "social",
+    "step": "calendar-week-after-keyboard-move-resize",
+    "theme": "light",
+    "size": "1440x900",
+    "head": "495adfb1b77014918523d1348380387fdb17cd24",
+    "mode": "example"
+  },
+  {
+    "file": "070-social-calendar-week-two-events-overlap-light-1440x900.png",
+    "area": "social",
+    "step": "calendar-week-two-events-overlap",
+    "theme": "light",
+    "size": "1440x900",
+    "head": "495adfb1b77014918523d1348380387fdb17cd24",
+    "mode": "example"
+  },
+  {
+    "file": "071-social-calendar-day-light-1440x900.png",
+    "area": "social",
+    "step": "calendar-day",
+    "theme": "light",
+    "size": "1440x900",
+    "head": "495adfb1b77014918523d1348380387fdb17cd24",
+    "mode": "example"
+  },
+  {
+    "file": "072-social-calendar-agenda-light-1440x900.png",
+    "area": "social",
+    "step": "calendar-agenda",
+    "theme": "light",
+    "size": "1440x900",
+    "head": "495adfb1b77014918523d1348380387fdb17cd24",
+    "mode": "example"
+  },
+  {
+    "file": "073-social-library-light-1440x900.png",
+    "area": "social",
+    "step": "library",
+    "theme": "light",
+    "size": "1440x900",
+    "head": "495adfb1b77014918523d1348380387fdb17cd24",
+    "mode": "example"
+  },
+  {
+    "file": "074-social-library-draft-editor-light-1440x900.png",
+    "area": "social",
+    "step": "library-draft-editor",
+    "theme": "light",
+    "size": "1440x900",
+    "head": "495adfb1b77014918523d1348380387fdb17cd24",
+    "mode": "example"
+  },
+  {
+    "file": "075-social-workbenches-light-1440x900.png",
+    "area": "social",
+    "step": "workbenches",
+    "theme": "light",
+    "size": "1440x900",
+    "head": "495adfb1b77014918523d1348380387fdb17cd24",
+    "mode": "example"
+  },
+  {
+    "file": "076-social-sources-light-1440x900.png",
+    "area": "social",
+    "step": "sources",
+    "theme": "light",
+    "size": "1440x900",
+    "head": "495adfb1b77014918523d1348380387fdb17cd24",
+    "mode": "example"
+  },
+  {
+    "file": "077-social-run-history-light-1440x900.png",
+    "area": "social",
+    "step": "run-history",
+    "theme": "light",
+    "size": "1440x900",
+    "head": "495adfb1b77014918523d1348380387fdb17cd24",
+    "mode": "example"
+  },
+  {
+    "file": "078-social-channels-light-1440x900.png",
+    "area": "social",
+    "step": "channels",
+    "theme": "light",
+    "size": "1440x900",
+    "head": "495adfb1b77014918523d1348380387fdb17cd24",
+    "mode": "example"
+  },
+  {
+    "file": "079-social-workbench-writing-studio-light-1440x900.png",
+    "area": "social",
+    "step": "workbench-writing-studio",
+    "theme": "light",
+    "size": "1440x900",
+    "head": "495adfb1b77014918523d1348380387fdb17cd24",
+    "mode": "example"
+  },
+  {
+    "file": "080-social-workbench-writing-studio-run-result-light-1440x900.png",
+    "area": "social",
+    "step": "workbench-writing-studio-run-result",
+    "theme": "light",
+    "size": "1440x900",
+    "head": "495adfb1b77014918523d1348380387fdb17cd24",
+    "mode": "example"
+  },
+  {
+    "file": "081-work-board-status-default-light-1440x900.png",
+    "area": "work",
+    "step": "board-status-default",
+    "theme": "light",
+    "size": "1440x900",
+    "head": "495adfb1b77014918523d1348380387fdb17cd24",
+    "mode": "example"
+  },
+  {
+    "file": "082-work-glance-light-1440x900.png",
+    "area": "work",
+    "step": "glance",
+    "theme": "light",
+    "size": "1440x900",
+    "head": "495adfb1b77014918523d1348380387fdb17cd24",
+    "mode": "example"
+  },
+  {
+    "file": "083-work-calendar-default-light-1440x900.png",
+    "area": "work",
+    "step": "calendar-default",
+    "theme": "light",
+    "size": "1440x900",
+    "head": "495adfb1b77014918523d1348380387fdb17cd24",
+    "mode": "example"
+  },
+  {
+    "file": "084-work-calendar-drag-deadline-fri-to-mon-light-1440x900.png",
+    "area": "work",
+    "step": "calendar-drag-deadline-fri-to-mon",
+    "theme": "light",
+    "size": "1440x900",
+    "head": "495adfb1b77014918523d1348380387fdb17cd24",
+    "mode": "example"
+  },
+  {
+    "file": "085-work-calendar-week-light-1440x900.png",
+    "area": "work",
+    "step": "calendar-week",
+    "theme": "light",
+    "size": "1440x900",
+    "head": "495adfb1b77014918523d1348380387fdb17cd24",
+    "mode": "example"
+  },
+  {
+    "file": "086-work-calendar-agenda-light-1440x900.png",
+    "area": "work",
+    "step": "calendar-agenda",
+    "theme": "light",
+    "size": "1440x900",
+    "head": "495adfb1b77014918523d1348380387fdb17cd24",
+    "mode": "example"
+  },
+  {
+    "file": "087-work-timeline-light-1440x900.png",
+    "area": "work",
+    "step": "timeline",
+    "theme": "light",
+    "size": "1440x900",
+    "head": "495adfb1b77014918523d1348380387fdb17cd24",
+    "mode": "example"
+  },
+  {
+    "file": "088-work-board-mid-drag-light-1440x900.png",
+    "area": "work",
+    "step": "board-mid-drag",
+    "theme": "light",
+    "size": "1440x900",
+    "head": "495adfb1b77014918523d1348380387fdb17cd24",
+    "mode": "example"
+  },
+  {
+    "file": "089-work-board-after-drop-light-1440x900.png",
+    "area": "work",
+    "step": "board-after-drop",
+    "theme": "light",
+    "size": "1440x900",
+    "head": "495adfb1b77014918523d1348380387fdb17cd24",
+    "mode": "example"
+  },
+  {
+    "file": "090-work-list-light-1440x900.png",
+    "area": "work",
+    "step": "list",
+    "theme": "light",
+    "size": "1440x900",
+    "head": "495adfb1b77014918523d1348380387fdb17cd24",
+    "mode": "example"
+  },
+  {
+    "file": "091-work-review-light-1440x900.png",
+    "area": "work",
+    "step": "review",
+    "theme": "light",
+    "size": "1440x900",
+    "head": "495adfb1b77014918523d1348380387fdb17cd24",
+    "mode": "example"
+  },
+  {
+    "file": "092-work-archive-light-1440x900.png",
+    "area": "work",
+    "step": "archive",
+    "theme": "light",
+    "size": "1440x900",
+    "head": "495adfb1b77014918523d1348380387fdb17cd24",
+    "mode": "example"
+  },
+  {
+    "file": "093-work-by-date-light-1440x900.png",
+    "area": "work",
+    "step": "by-date",
+    "theme": "light",
+    "size": "1440x900",
+    "head": "495adfb1b77014918523d1348380387fdb17cd24",
+    "mode": "example"
+  },
+  {
+    "file": "094-work-plan-week-light-1440x900.png",
+    "area": "work",
+    "step": "plan-week",
+    "theme": "light",
+    "size": "1440x900",
+    "head": "495adfb1b77014918523d1348380387fdb17cd24",
+    "mode": "example"
+  },
+  {
+    "file": "095-work-planner-settings-light-1440x900.png",
+    "area": "work",
+    "step": "planner-settings",
+    "theme": "light",
+    "size": "1440x900",
+    "head": "495adfb1b77014918523d1348380387fdb17cd24",
+    "mode": "example"
+  },
+  {
+    "file": "096-work-capture-inbox-added-light-1440x900.png",
+    "area": "work",
+    "step": "capture-inbox-added",
+    "theme": "light",
+    "size": "1440x900",
+    "head": "495adfb1b77014918523d1348380387fdb17cd24",
+    "mode": "example"
+  },
+  {
+    "file": "097-wiki-home-light-1440x900.png",
+    "area": "wiki",
+    "step": "home",
+    "theme": "light",
+    "size": "1440x900",
+    "head": "495adfb1b77014918523d1348380387fdb17cd24",
+    "mode": "example"
+  },
+  {
+    "file": "098-wiki-repository-app-development-light-1440x900.png",
+    "area": "wiki",
+    "step": "repository-app-development",
+    "theme": "light",
+    "size": "1440x900",
+    "head": "495adfb1b77014918523d1348380387fdb17cd24",
+    "mode": "example"
+  },
+  {
+    "file": "099-wiki-page-reader-light-1440x900.png",
+    "area": "wiki",
+    "step": "page-reader",
+    "theme": "light",
+    "size": "1440x900",
+    "head": "495adfb1b77014918523d1348380387fdb17cd24",
+    "mode": "example"
+  },
+  {
+    "file": "100-wiki-search-typeahead-light-1440x900.png",
+    "area": "wiki",
+    "step": "search-typeahead",
+    "theme": "light",
+    "size": "1440x900",
+    "head": "495adfb1b77014918523d1348380387fdb17cd24",
+    "mode": "example"
+  },
+  {
+    "file": "101-wiki-search-results-light-1440x900.png",
+    "area": "wiki",
+    "step": "search-results",
+    "theme": "light",
+    "size": "1440x900",
+    "head": "495adfb1b77014918523d1348380387fdb17cd24",
+    "mode": "example"
+  },
+  {
+    "file": "102-settings-landing-light-1440x900.png",
+    "area": "settings",
+    "step": "landing",
+    "theme": "light",
+    "size": "1440x900",
+    "head": "495adfb1b77014918523d1348380387fdb17cd24",
+    "mode": "example"
+  },
+  {
+    "file": "103-settings-social-work-light-1440x900.png",
+    "area": "settings",
+    "step": "social-work",
+    "theme": "light",
+    "size": "1440x900",
+    "head": "495adfb1b77014918523d1348380387fdb17cd24",
+    "mode": "example"
+  },
+  {
+    "file": "104-settings-local-wiki-light-1440x900.png",
+    "area": "settings",
+    "step": "local-wiki",
+    "theme": "light",
+    "size": "1440x900",
+    "head": "495adfb1b77014918523d1348380387fdb17cd24",
+    "mode": "example"
+  },
+  {
+    "file": "105-settings-projects-jones-light-1440x900.png",
+    "area": "settings",
+    "step": "projects-jones",
+    "theme": "light",
+    "size": "1440x900",
+    "head": "495adfb1b77014918523d1348380387fdb17cd24",
+    "mode": "example"
+  },
+  {
+    "file": "106-settings-appearance-light-1440x900.png",
+    "area": "settings",
+    "step": "appearance",
+    "theme": "light",
+    "size": "1440x900",
+    "head": "495adfb1b77014918523d1348380387fdb17cd24",
+    "mode": "example"
+  },
+  {
+    "file": "107-settings-updates-light-1440x900.png",
+    "area": "settings",
+    "step": "updates",
+    "theme": "light",
+    "size": "1440x900",
+    "head": "495adfb1b77014918523d1348380387fdb17cd24",
+    "mode": "example"
+  },
+  {
+    "file": "108-settings-appearance-dark-warm-graphite-dark-1440x900.png",
+    "area": "settings",
+    "step": "appearance-dark-warm-graphite",
+    "theme": "dark",
+    "size": "1440x900",
+    "head": "495adfb1b77014918523d1348380387fdb17cd24",
+    "mode": "example"
+  },
+  {
+    "file": "109-settings-dark-palette-slate-dark-1440x900.png",
+    "area": "settings",
+    "step": "dark-palette-slate",
+    "theme": "dark",
+    "size": "1440x900",
+    "head": "495adfb1b77014918523d1348380387fdb17cd24",
+    "mode": "example"
+  },
+  {
+    "file": "110-settings-dark-palette-harbor-dark-1440x900.png",
+    "area": "settings",
+    "step": "dark-palette-harbor",
+    "theme": "dark",
+    "size": "1440x900",
+    "head": "495adfb1b77014918523d1348380387fdb17cd24",
+    "mode": "example"
+  },
+  {
+    "file": "111-settings-dark-palette-sage-dark-1440x900.png",
+    "area": "settings",
+    "step": "dark-palette-sage",
+    "theme": "dark",
+    "size": "1440x900",
+    "head": "495adfb1b77014918523d1348380387fdb17cd24",
+    "mode": "example"
+  },
+  {
+    "file": "112-design-canvas-dark-slate-dark-1440x900.png",
+    "area": "design",
+    "step": "canvas-dark-slate",
+    "theme": "dark",
+    "size": "1440x900",
+    "head": "495adfb1b77014918523d1348380387fdb17cd24",
+    "mode": "example"
+  },
+  {
+    "file": "113-social-calendar-month-dark-harbor-dark-1440x900.png",
+    "area": "social",
+    "step": "calendar-month-dark-harbor",
+    "theme": "dark",
+    "size": "1440x900",
+    "head": "495adfb1b77014918523d1348380387fdb17cd24",
+    "mode": "example"
+  },
+  {
+    "file": "114-work-board-dark-sage-dark-1440x900.png",
+    "area": "work",
+    "step": "board-dark-sage",
+    "theme": "dark",
+    "size": "1440x900",
+    "head": "495adfb1b77014918523d1348380387fdb17cd24",
+    "mode": "example"
+  },
+  {
+    "file": "115-shell-rail-expanded-keyboard-dark-1440x900.png",
+    "area": "shell",
+    "step": "rail-expanded-keyboard",
+    "theme": "dark",
+    "size": "1440x900",
+    "head": "495adfb1b77014918523d1348380387fdb17cd24",
+    "mode": "example"
+  },
+  {
+    "file": "117-shell-design-sidebar-collapsed-dark-1440x900.png",
+    "area": "shell",
+    "step": "design-sidebar-collapsed",
+    "theme": "dark",
+    "size": "1440x900",
+    "head": "495adfb1b77014918523d1348380387fdb17cd24",
+    "mode": "example"
+  },
+  {
+    "file": "118-shell-design-both-panels-collapsed-dark-1440x900.png",
+    "area": "shell",
+    "step": "design-both-panels-collapsed",
+    "theme": "dark",
+    "size": "1440x900",
+    "head": "495adfb1b77014918523d1348380387fdb17cd24",
+    "mode": "example"
+  },
+  {
+    "file": "120-onboarding-panel-reopened-in-social-light-1440x900.png",
+    "area": "onboarding",
+    "step": "panel-reopened-in-social",
+    "theme": "light",
+    "size": "1440x900",
+    "head": "495adfb1b77014918523d1348380387fdb17cd24",
+    "mode": "example"
+  },
+  {
+    "file": "121-onboarding-connect-work-item-click-light-1440x900.png",
+    "area": "onboarding",
+    "step": "connect-work-item-click",
+    "theme": "light",
+    "size": "1440x900",
+    "head": "495adfb1b77014918523d1348380387fdb17cd24",
+    "mode": "example"
+  },
+  {
+    "file": "122-work-calendar-narrow-light-760x560.png",
+    "area": "work",
+    "step": "calendar-narrow",
+    "theme": "light",
+    "size": "760x560",
+    "head": "495adfb1b77014918523d1348380387fdb17cd24",
+    "mode": "example"
+  },
+  {
+    "file": "123-social-library-draft-narrow-light-760x560.png",
+    "area": "social",
+    "step": "library-draft-narrow",
+    "theme": "light",
+    "size": "760x560",
+    "head": "495adfb1b77014918523d1348380387fdb17cd24",
+    "mode": "example"
+  },
+  {
+    "file": "124-work-board-live-first-light-1440x900.png",
+    "area": "work",
+    "step": "board-live-first",
+    "theme": "light",
+    "size": "1440x900",
+    "head": "495adfb1b77014918523d1348380387fdb17cd24",
+    "mode": "live"
+  },
+  {
+    "file": "125-work-glance-live-light-1440x900.png",
+    "area": "work",
+    "step": "glance-live",
+    "theme": "light",
+    "size": "1440x900",
+    "head": "495adfb1b77014918523d1348380387fdb17cd24",
+    "mode": "live"
+  },
+  {
+    "file": "126-work-live-capture-added-light-1440x900.png",
+    "area": "work",
+    "step": "live-capture-added",
+    "theme": "light",
+    "size": "1440x900",
+    "head": "495adfb1b77014918523d1348380387fdb17cd24",
+    "mode": "live"
+  },
+  {
+    "file": "127-work-live-offline-capture-light-1440x900.png",
+    "area": "work",
+    "step": "live-offline-capture",
+    "theme": "light",
+    "size": "1440x900",
+    "head": "495adfb1b77014918523d1348380387fdb17cd24",
+    "mode": "live"
+  },
+  {
+    "file": "128-work-live-after-service-restored-light-1440x900.png",
+    "area": "work",
+    "step": "live-after-service-restored",
+    "theme": "light",
+    "size": "1440x900",
+    "head": "495adfb1b77014918523d1348380387fdb17cd24",
+    "mode": "live"
+  },
+  {
+    "file": "129-work-live-unconfirmed-applied-light-1440x900.png",
+    "area": "work",
+    "step": "live-unconfirmed-applied",
+    "theme": "light",
+    "size": "1440x900",
+    "head": "495adfb1b77014918523d1348380387fdb17cd24",
+    "mode": "live"
+  },
+  {
+    "file": "130-social-live-empty-workspace-light-1440x900.png",
+    "area": "social",
+    "step": "live-empty-workspace",
+    "theme": "light",
+    "size": "1440x900",
+    "head": "495adfb1b77014918523d1348380387fdb17cd24",
+    "mode": "live"
+  },
+  {
+    "file": "131-social-live-calendar-empty-light-1440x900.png",
+    "area": "social",
+    "step": "live-calendar-empty",
+    "theme": "light",
+    "size": "1440x900",
+    "head": "495adfb1b77014918523d1348380387fdb17cd24",
+    "mode": "live"
+  },
+  {
+    "file": "132-social-live-service-down-light-1440x900.png",
+    "area": "social",
+    "step": "live-service-down",
+    "theme": "light",
+    "size": "1440x900",
+    "head": "495adfb1b77014918523d1348380387fdb17cd24",
+    "mode": "live"
+  },
+  {
+    "file": "133-work-offline-unreachable-light-1440x900.png",
+    "area": "work",
+    "step": "offline-unreachable",
+    "theme": "light",
+    "size": "1440x900",
+    "head": "495adfb1b77014918523d1348380387fdb17cd24",
+    "mode": "offline"
+  },
+  {
+    "file": "134-social-offline-unreachable-light-1440x900.png",
+    "area": "social",
+    "step": "offline-unreachable",
+    "theme": "light",
+    "size": "1440x900",
+    "head": "495adfb1b77014918523d1348380387fdb17cd24",
+    "mode": "offline"
+  },
+  {
+    "file": "135-wiki-offline-corpus-ok-light-1440x900.png",
+    "area": "wiki",
+    "step": "offline-corpus-ok",
+    "theme": "light",
+    "size": "1440x900",
+    "head": "495adfb1b77014918523d1348380387fdb17cd24",
+    "mode": "offline"
+  },
+  {
+    "file": "136-design-offline-projects-light-1440x900.png",
+    "area": "design",
+    "step": "offline-projects",
+    "theme": "light",
+    "size": "1440x900",
+    "head": "495adfb1b77014918523d1348380387fdb17cd24",
+    "mode": "offline"
+  },
+  {
+    "file": "137-chrome-sources-popover-offline-light-1440x900.png",
+    "area": "chrome",
+    "step": "sources-popover-offline",
+    "theme": "light",
+    "size": "1440x900",
+    "head": "495adfb1b77014918523d1348380387fdb17cd24",
+    "mode": "offline"
+  },
+  {
+    "file": "138-design-references-harness-library-light-1440x900.png",
+    "area": "design",
+    "step": "references-harness-library",
+    "theme": "light",
+    "size": "1440x900",
+    "head": "495adfb1b77014918523d1348380387fdb17cd24",
+    "mode": "synthetic-harness",
+    "note": "modules/design/references/harness combined fixture (port 5191) in a plain Electron window, not the HQ shell; fake in-memory storage"
+  },
+  {
+    "file": "139-design-references-harness-detail-lightbox-light-1440x900.png",
+    "area": "design",
+    "step": "references-harness-detail-lightbox",
+    "theme": "light",
+    "size": "1440x900",
+    "head": "495adfb1b77014918523d1348380387fdb17cd24",
+    "mode": "synthetic-harness",
+    "note": "modules/design/references/harness combined fixture (port 5191) in a plain Electron window, not the HQ shell; fake in-memory storage"
+  },
+  {
+    "file": "140-design-references-harness-graph-selected-light-1440x900.png",
+    "area": "design",
+    "step": "references-harness-graph-selected",
+    "theme": "light",
+    "size": "1440x900",
+    "head": "495adfb1b77014918523d1348380387fdb17cd24",
+    "mode": "synthetic-harness",
+    "note": "modules/design/references/harness combined fixture (port 5191) in a plain Electron window, not the HQ shell; fake in-memory storage"
+  }
+]
