@@ -7,7 +7,7 @@ Governing artifact: spec.hq-ui-modernization
 Owner: HQ design overhaul coordinator (Jones Code, VPS)
 Authority effect: none
 
-Status: stopped at the 14:00 UTC stop time (2026-12-01). Nothing here is merged; M Jones reviews before any merge. See "Status at stop" below.
+Status: paused at the owner's PAUSE (2026-12-01, about 16:30 UTC). Nothing here is merged; M Jones reviews before any merge. Handoff and resume steps: [HANDOFF.md](HANDOFF.md).
 
 ## Outcome
 
@@ -53,6 +53,8 @@ Every round is published to the owner's private design review hub (project `hq`;
 | r01-d1-foundation | `hq/r01-d1-foundation` | Tokens and core components: Opus "Tempered" vs Fable "Strata" |
 | r01-d4-scheduling | `hq/r01-d4-scheduling` | Social calendar, Planner, Work: Opus "Fine Grain" vs Fable "Daybook" |
 | r01-d2-shell | `hq/r01-d2-shell` | Shell, rail, palette, Settings: Opus "Quiet Frame" vs Fable "Meridian" (Fable incomplete: renders and gallery, no rationale) |
+| r02-* (four areas), r03-d1-foundation | `hq/r02-d1-foundation` … `hq/r03-d1-foundation` | Rounds 2 and 3, Opus, with critiques (round 3 not critiqued) |
+| r10-after-b1 | `hq/r10-after-b1` | Before and after for the kit layer (landings, reference) |
 | r01-d3-board-flows | `hq/r01-d3-board-flows` | Design board, flows, compare, components, references: Opus "Drafting Table" vs Fable "Threadline" |
 
 ## Directory map
