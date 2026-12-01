@@ -18,7 +18,7 @@ import { Button, PreservedContent, SaveIndicator, StatusChip } from '@hq/ui';
 
 Importing `@hq/ui` loads stylesheets as side effects:
 
-- `src/tokens/hq-tokens.css`: `--hq-*` custom properties, `color-scheme` on `:root` and `[data-theme]`, and the preserved-content rules for `[data-hq-content]`. Reduced motion (the OS preference or `<html data-hq-motion="reduce">`) collapses every duration, distance and scale; two invariant tokens, `--hq-duration-reduced-fade` (90 ms, opacity only) and `--hq-delay-tooltip` (400 ms), are deliberately not collapsed.
+- `src/tokens/hq-tokens.css`: `--hq-*` custom properties, `color-scheme` on `:root` and `[data-theme]`, and the preserved-content rules for `[data-hq-content]`. Reduced motion (the OS preference or `<html data-hq-motion="reduce">`) collapses every duration, distance and scale, except `--hq-duration-fade-floor` (0 ms, 90 ms when reduced) which an opacity fade opts into with `max(var(--hq-duration-X), var(--hq-duration-fade-floor))`; two invariant tokens, `--hq-duration-reduced-fade` (90 ms, opacity only) and `--hq-delay-tooltip` (400 ms), are deliberately not collapsed.
 - `src/components/hq-ui.css`: shared primitives plus a modern baseline for ordinary native controls. Preserved content and Design capture surfaces are excluded.
 - `src/components/controls.css`: form controls, segmented control, chip and key cap.
 - `src/components/overlays.css`: tooltip, popover and sheet.

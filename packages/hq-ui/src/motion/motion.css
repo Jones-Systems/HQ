@@ -77,6 +77,15 @@
 :root[data-hq-motion="reduce"] [data-hq-presence="enter"][data-hq-motion="dialog"] > .hq-dialog-scrim,
 :root[data-hq-motion="reduce"] [data-hq-presence="enter"][data-hq-motion^="sheet-"] > .hq-sheet-scrim { animation-duration: var(--hq-duration-reduced-fade); }
 
+/* Fade-floor opt-in. Under reduced motion every duration is 0ms, but --hq-duration-fade-floor is 90ms, so an overlay that
+   takes max(var(--hq-duration-X), var(--hq-duration-fade-floor)) keeps a short fade in. Its transform keyframes already
+   read the distance and scale tokens, which collapse to nothing, so only opacity is left. Outside reduced motion the
+   floor is 0ms and these durations equal the rules above. Opted in: Menu and Popover, Tooltip, and the Dialog panel.
+   Not opted in: nav, list moves, collapse, page transitions, loops, and the Sheet panel (it slides by 100%, not by a token). */
+[data-hq-presence="enter"][data-hq-motion="popover"] { animation-duration: max(var(--hq-duration-base), var(--hq-duration-fade-floor)); }
+[data-hq-presence="enter"][data-hq-motion="tooltip"] { animation-duration: max(var(--hq-duration-fast), var(--hq-duration-fade-floor)); }
+[data-hq-presence="enter"][data-hq-motion="dialog"] > .hq-dialog { animation-duration: max(var(--hq-duration-slow), var(--hq-duration-fade-floor)); }
+
 /* ---------- Mount-only enter utilities ---------- */
 .hq-enter-fade { animation: hq-fade-in var(--hq-duration-base) var(--hq-ease-standard) both; }
 .hq-enter-rise { animation: hq-rise-in var(--hq-duration-slow) var(--hq-ease-enter) both; }

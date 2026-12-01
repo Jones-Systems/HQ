@@ -26,6 +26,12 @@ export interface PresenceOptions {
    * on the element, with a timer fallback.
    */
   readonly exitWhenIdle?: boolean;
+  /**
+   * Keep the exit phase under reduced motion instead of unmounting at once. The exit CSS then decides what is left: an
+   * opacity fade timed `max(var(--hq-duration-X), var(--hq-duration-fade-floor))` (90 ms under reduced motion), with
+   * transform keyframes already collapsed to nothing by the distance and scale tokens. Default false: unmount at once.
+   */
+  readonly reducedFade?: boolean;
 }
 
 export interface PresenceState<T extends HTMLElement> {
@@ -63,7 +69,7 @@ function runningAnimations(node: HTMLElement): Animation[] | null {
  * animation, immediately under reduced motion. Works with any element that spreads `props` and takes `ref`.
  */
 export function usePresence<T extends HTMLElement = HTMLElement>(show: boolean, options: PresenceOptions = {}): PresenceState<T> {
-  const { motion = 'fade', initial = true, onExited, exitWhenIdle = false } = options;
+  const { motion = 'fade', initial = true, onExited, exitWhenIdle = false, reducedFade = false } = options;
   const [mounted, setMounted] = useState(show);
   const [phase, setPhase] = useState<PresencePhase>('enter');
   const [animateEnter, setAnimateEnter] = useState(show ? initial : true);
@@ -80,7 +86,7 @@ export function usePresence<T extends HTMLElement = HTMLElement>(show: boolean, 
       return;
     }
     if (!mounted) return;
-    if (prefersReducedMotion() || !element.current) {
+    if ((prefersReducedMotion() && !reducedFade) || !element.current) {
       setMounted(false);
       setAnimateEnter(true);
       exited.current?.();
@@ -107,7 +113,7 @@ export function usePresence<T extends HTMLElement = HTMLElement>(show: boolean, 
       node.removeEventListener('animationcancel', onEnd);
       clearTimeout(timer);
     };
-  }, [show, mounted, exitWhenIdle]);
+  }, [show, mounted, exitWhenIdle, reducedFade]);
 
   // Runs once the exit phase is rendered, so the exit animations exist and can be read.
   useLayoutEffect(() => {
@@ -132,14 +138,15 @@ export interface PresenceProps extends Omit<HTMLAttributes<HTMLElement>, 'childr
   readonly initial?: boolean;
   readonly onExited?: () => void;
   readonly exitWhenIdle?: boolean;
+  readonly reducedFade?: boolean;
   /** Wrapper element. Default `div`. */
   readonly as?: 'div' | 'section' | 'li' | 'span' | 'aside';
   readonly children?: ReactNode;
 }
 
 /** Mounts children with an enter animation and keeps them until their exit animation ends. */
-export function Presence({ show, motion, initial, onExited, exitWhenIdle, as = 'div', children, ...rest }: PresenceProps) {
-  const presence = usePresence<HTMLElement>(show, { motion, initial, onExited, exitWhenIdle });
+export function Presence({ show, motion, initial, onExited, exitWhenIdle, reducedFade, as = 'div', children, ...rest }: PresenceProps) {
+  const presence = usePresence<HTMLElement>(show, { motion, initial, onExited, exitWhenIdle, reducedFade });
   if (!presence.mounted) return null;
   return createElement(as, { ...rest, ...presence.props, ref: presence.ref }, children);
 }

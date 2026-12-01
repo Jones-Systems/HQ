@@ -88,13 +88,17 @@ export const HQ_DELAY_TOKENS = [
 
 /**
  * Durations collapse to 0ms, distances to 0px and scales to 1 under `prefers-reduced-motion: reduce` or
- * `<html data-hq-motion="reduce">`. See `motion/` for the primitives that consume them.
+ * `<html data-hq-motion="reduce">`. The one exception is `--hq-duration-fade-floor`, 0ms normally and 90ms under
+ * reduced motion, which a fade opts into with `max(var(--hq-duration-X), var(--hq-duration-fade-floor))`; opacity only.
+ * See `motion/` for the primitives that consume them.
  */
 export const HQ_MOTION_TOKENS = [
   '--hq-duration-instant', '--hq-duration-fast', '--hq-duration-base', '--hq-duration-slow', '--hq-duration-slower',
+  '--hq-duration-spring-snappy', '--hq-duration-spring-gentle', '--hq-duration-fade-floor',
   '--hq-ease-standard', '--hq-ease-exit', '--hq-ease-enter', '--hq-ease-spring', '--hq-ease-spring-soft', '--hq-ease-spring-snappy',
-  '--hq-motion-distance-sm', '--hq-motion-distance-md', '--hq-motion-distance-lg',
-  '--hq-motion-scale-press', '--hq-motion-scale-enter', '--hq-motion-scale-lift', '--hq-motion-stagger',
+  '--hq-ease-spring-gentle', '--hq-ease-emphasized',
+  '--hq-motion-distance-xs', '--hq-motion-distance-sm', '--hq-motion-distance-md', '--hq-motion-distance-lg',
+  '--hq-motion-scale-press', '--hq-motion-scale-popover', '--hq-motion-scale-enter', '--hq-motion-scale-lift', '--hq-motion-stagger',
 ] as const;
 
 export const HQ_LAYER_TOKENS = [
