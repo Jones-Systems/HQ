@@ -47,6 +47,12 @@
 /* min-height: 0 lets the slot shrink while the stack closes up: a flex item's automatic minimum height would hold it open. */
 .hq-toast-slot[data-hq-presence="exit"][data-hq-motion="toast"] { min-height: 0; overflow: clip; animation: hq-toast-out var(--hq-duration-base) var(--hq-ease-exit) both; }
 
+/* Reduced motion: the toast does not rise, but it still fades in briefly so it does not pop over the content behind it. */
+@media (prefers-reduced-motion: reduce) {
+  .hq-toast-slot[data-hq-presence="enter"][data-hq-motion="toast"] { animation: hq-fade-in var(--hq-duration-reduced-fade) linear both; }
+}
+:root[data-hq-motion="reduce"] .hq-toast-slot[data-hq-presence="enter"][data-hq-motion="toast"] { animation: hq-fade-in var(--hq-duration-reduced-fade) linear both; }
+
 /* ---------- Inline notice (banner and bar) ---------- */
 .hq-notice {
   display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: start; gap: var(--hq-space-sm) 10px;
