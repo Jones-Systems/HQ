@@ -11,7 +11,8 @@
  *
  * Each composition keeps chrome state across mounts. Desktop supplies enrolled source catalogs,
  * host-owned preview surfaces and an optional qualified Runs connection. Missing capabilities stay
- * unavailable. The unbridged workspace keeps its explicit in-memory example labels.
+ * unavailable. The unbridged workspace keeps its explicit in-memory example labels. A workspace with no project
+ * opens the labelled, session-only sample instead of a blank board; leaving it is remembered for the session.
  * Chrome storage uses guarded localStorage; navigation and deactivation never dispatch work.
  */
 import { createElement, type ComponentType } from 'react';
@@ -23,7 +24,7 @@ import './compose/chrome-reset.css';
 import { createBridgeWorkspaceDocuments } from './compose/bridge-documents.ts';
 import { createDesignReferenceReads } from './compose/reference-reads.ts';
 import { createDesignWorkspace } from './compose/workspace.ts';
-import { DesignWorkspaceContext } from './compose/workspace-context.tsx';
+import { createDesignSession, DesignSessionProvider } from './compose/design-session.tsx';
 import type { DesignRuntimePorts } from './compose/runtime-ports.ts';
 
 /** Desktop creates one composition with its enrolled capabilities; construction performs no launch or dispatch. */
@@ -35,7 +36,9 @@ export function createDesignComposition(ports: DesignRuntimePorts = {}) {
   const workspace = createDesignWorkspace(documents, ports);
   const referenceReads = createDesignReferenceReads(documents);
   const domain = createProductionDesignDomain({ storage: guardedLocalStorage() });
-  const Component: ComponentType<ModulePort> = (props) => createElement(DesignWorkspaceContext.Provider, { value: workspace }, createElement(domain.Component, props));
+  // The owner's workspace, or the labelled session-only sample (opened by choice, or when there is no project yet).
+  const session = createDesignSession({ documents });
+  const Component: ComponentType<ModulePort> = (props) => createElement(DesignSessionProvider, { session, durable: workspace }, createElement(domain.Component, props));
   const composed: DesignDomain<ComponentType<ModulePort>> = { ...domain, Component };
   const flush = createDeactivate(composed);
   return {
