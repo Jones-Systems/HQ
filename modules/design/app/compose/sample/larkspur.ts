@@ -180,8 +180,8 @@ const drawHomeMobile = (p: Pen) => {
   wordmark(p, 20, 50, 13); p.round(310, 44, 62, 28, 14, LAVENDER_LIGHT); p.text('CART', 341, 52, 10, INK, { align: 'center', weight: 1.2 });
   p.grad(0, 96, 390, 330, LAVENDER_LIGHT, hex('#cfc4ea'), 0.2);
   p.text('SMALL BATCH', 24, 128, 10, LAVENDER, { weight: 1.3, tracking: 0.4 });
-  p.text('TEA FOR', 24, 154, 36, INK, { weight: 1.2 }); p.text('QUIET', 24, 200, 36, INK, { weight: 1.2 }); p.text('MORNINGS', 24, 246, 36, INK, { weight: 1.2 });
-  p.bars(24, 298, 220, 1, 18, INK_SOFT, 0.35, 4);
+  p.text('TEA FOR', 24, 152, 26, INK, { weight: 1.2 }); p.text('QUIET', 24, 190, 26, INK, { weight: 1.2 }); p.text('MORNINGS', 24, 228, 26, INK, { weight: 1.2 });
+  p.bars(24, 282, 190, 1, 18, INK_SOFT, 0.35, 4);
   p.button(HOTSPOTS.homeMobileShop, 'SHOP TEAS', INK, WHITE, 12);
   tin(p, 300, 150, 100, 180, LAVENDER, 'EARL GREY'); tin(p, 232, 206, 80, 140, LEAF, 'JASMINE');
   p.text('NEW THIS SEASON', 24, 456, 10, INK_SOFT, { weight: 1.2, tracking: 0.38 });

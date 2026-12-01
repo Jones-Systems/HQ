@@ -15,3 +15,6 @@ export const ZoomInIcon = () => <Icon><circle cx="7" cy="7" r="4.5" /><path d="M
 const corners = <path d="M2.5 5.5v-2a1 1 0 0 1 1-1h2M10.5 2.5h2a1 1 0 0 1 1 1v2M13.5 10.5v2a1 1 0 0 1-1 1h-2M5.5 13.5h-2a1 1 0 0 1-1-1v-2" />;
 export const FitAllIcon = () => <Icon>{corners}</Icon>;
 export const FitSelectionIcon = () => <Icon>{corners}<rect x="5.5" y="5.5" width="5" height="5" rx="1" /></Icon>;
+export const DuplicateIcon = () => <Icon><rect x="5.5" y="5.5" width="8" height="8" rx="1.8" /><path d="M10.5 3.2V3.5a1 1 0 0 0-1-1h-5a1 1 0 0 0-1 1v5a1 1 0 0 0 1 1h.3" /></Icon>;
+export const DeleteIcon = () => <Icon><path d="M3 4.5h10M6.5 4.5V3h3v1.5M4.5 4.5l.6 8a1 1 0 0 0 1 .9h3.8a1 1 0 0 0 1-.9l.6-8M7 7v4M9 7v4" /></Icon>;
+export const AlignIcon = () => <Icon><path d="M2.5 2.5v11" /><rect x="5" y="4" width="8" height="3" rx="1" /><rect x="5" y="9" width="5" height="3" rx="1" /></Icon>;

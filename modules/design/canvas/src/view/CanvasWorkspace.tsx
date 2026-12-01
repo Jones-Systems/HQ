@@ -80,6 +80,12 @@ export function CanvasWorkspace({ projectId, canvasId, storage, registry, ids, r
     }
   }, [status.kind, toast, retry]);
 
+  // Adding or duplicating says what happened and where; Undo takes it back in one press.
+  const placed = ({ title, count }: { readonly title: string; readonly count: number }) => {
+    toast.show({ tone: 'success', title: count === 1 ? `Added “${title}” to the board` : `Added ${title}`, description: 'Selected and in view. Drag to place it.',
+      action: { label: 'Undo', onAction: () => { for (let step = 0; step < count; step += 1) dispatch({ type: 'undo' }); } } });
+  };
+
   // The selected item's capture, drawn small by the same renderer as its frame.
   const preview = useMemo(() => {
     if (model.kind !== 'item') return null;
@@ -90,7 +96,7 @@ export function CanvasWorkspace({ projectId, canvasId, storage, registry, ids, r
   }, [model, arrangement, registry, renderers, registryVersion]);
 
   return <div className="hq-canvas-workspace">
-    <SecondaryBar name="canvas-tools" label="Canvas tools"><Toolbar state={state} dispatch={dispatch} registry={registry} projectId={projectId} ids={ids} platform={platform} /></SecondaryBar>
+    <SecondaryBar name="canvas-tools" label="Canvas tools"><Toolbar state={state} dispatch={dispatch} registry={registry} projectId={projectId} ids={ids} platform={platform} onPlaced={placed} /></SecondaryBar>
     {banner && <div className="hq-canvas-banner">{banner}</div>}
     <div className="hq-canvas-body">
       <CanvasView state={state} dispatch={dispatch} registry={registry} platform={platform} renderers={renderers} settled={status.kind !== 'loading'} />

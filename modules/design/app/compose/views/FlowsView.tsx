@@ -4,16 +4,17 @@ import { animateElement, Button, InlineNotice, useReducedMotion, useToast } from
 import type { DesignSectionProps } from '../../../ui/contract.ts';
 import type { FlowDocument, Screen } from '../../../flows/src/contract.ts';
 import { flowId, projectId as flowProjectId } from '../../../flows/src/contract.ts';
-import { FlowsWorkspace, type FlowsUi } from '../../../flows/src/views.ts';
+import { FlowsWorkspace, parseFlowMode, type FlowMode, type FlowsUi } from '../../../flows/src/views.ts';
 import '../../../flows/src/flows.css';
 import { FAKE_TAG, SYNTHETIC_TAG } from '../labels.ts';
 import { useFlowCapturePreviews } from '../flow-captures.ts';
 import { interactiveTarget, type InteractiveCatalogItem } from '../runtime-ports.ts';
 import { sendToTaste, useHandoffQueue } from '../sources/taste-handoff.ts';
 
-import { useDesignWorkspace } from '../workspace-context.tsx';
+import { useDesignProject, useDesignWorkspace } from '../workspace-context.tsx';
 import { useProjectContentRevision } from '../content-revision.ts';
 import { InteractivePanel } from './InteractivePanel.tsx';
+import { ProjectScope } from './ProjectScope.tsx';
 import { SectionFrame } from './SectionFrame.tsx';
 
 type DesignWorkspace = import('../workspace.ts').DesignWorkspace;
@@ -41,19 +42,22 @@ function useRateFlow(flow: FlowDocument | null, navigate: DesignSectionProps['na
 }
 
 /** Flows whose screens pin exact project versions; the binding of each screen is shown, never assumed. */
-function FlowsViewContent({ context, navigate }: DesignSectionProps) {
+function FlowsViewContent({ context: shell, navigate, sub, navigateSub }: DesignSectionProps) {
   const workspace = useDesignWorkspace();
-  if (workspace.bridged) return <BridgedFlows context={context} navigate={navigate} workspace={workspace} />;
-  return <ExampleFlows context={context} navigate={navigate} workspace={workspace} />;
+  // The project opened in Projects (or the sample), not only the shell's: Flows works on the same project as Review.
+  const context = useDesignProject(shell);
+  const modes = { mode: parseFlowMode(sub), onModeChange: navigateSub } as const;
+  if (workspace.bridged) return <BridgedFlows context={context} navigate={navigate} workspace={workspace} {...modes} />;
+  return <ExampleFlows context={context} navigate={navigate} workspace={workspace} {...modes} />;
 }
 
-function ExampleFlows({ context, navigate, workspace }: { navigate: DesignSectionProps['navigate']; context: DesignSectionProps['context']; workspace: Extract<DesignWorkspace, { bridged: false }> }) {
+function ExampleFlows({ context, navigate, workspace, mode, onModeChange }: { mode: FlowMode; onModeChange: (mode: FlowMode) => void; navigate: DesignSectionProps['navigate']; context: DesignSectionProps['context']; workspace: Extract<DesignWorkspace, { bridged: false }> }) {
   const { flow, binding, previews, warm } = use(workspace.flowsFor(context));
   const ui = useFlowsUi();
   const rate = useRateFlow(flow, navigate);
   return <SectionFrame lane="T11 flows" entry="flows/src/views.ts › FlowsWorkspace" tags={[FAKE_TAG, SYNTHETIC_TAG]}
     notes={[previews.label, `${warm.loaded} thumbnails verified, ${warm.failed.length} failed`]}>
-    <FlowsWorkspace key={flow.id} flow={flow} previews={previews} ui={ui} {...rate}
+    <FlowsWorkspace key={flow.id} flow={flow} previews={previews} ui={ui} {...rate} mode={mode} onModeChange={onModeChange}
       pins={{ scope: `project ${flow.projectId}`, sameProject: binding.sameProject, items: binding.screens }} />
   </SectionFrame>;
 }
@@ -98,7 +102,7 @@ function NoFlowsYet({ onShowPreview }: { onShowPreview: () => void }) {
   </section>;
 }
 
-function BridgedFlows({ context, navigate, workspace }: { navigate: DesignSectionProps['navigate']; context: DesignSectionProps['context']; workspace: Extract<DesignWorkspace, { bridged: true }> }) {
+function BridgedFlows({ context, navigate, workspace, mode, onModeChange }: { mode: FlowMode; onModeChange: (mode: FlowMode) => void; navigate: DesignSectionProps['navigate']; context: DesignSectionProps['context']; workspace: Extract<DesignWorkspace, { bridged: true }> }) {
   const revision = useProjectContentRevision(workspace, context.id);
   const { flows: stored, readCapture, repository } = use(workspace.flowsFor(context, { revision }));
 
@@ -154,10 +158,10 @@ function BridgedFlows({ context, navigate, workspace }: { navigate: DesignSectio
       </div>
     </div>
     : null;
-  return <SectionFrame lane="T11 flows" entry="flows/src/views.ts › FlowsWorkspace" tags={[workspace.storageTag]}>
+  return <SectionFrame lane="T11 flows" entry="flows/src/views.ts › FlowsWorkspace" tags={[workspace.storageTag]} scope={<ProjectScope project={context} navigate={navigate} />}>
     <>
       {flow
-        ? <FlowsWorkspace key={flow.id} flow={flow} previews={previews} ui={ui} {...rate} {...(switcher ? { switcher } : {})} {...(openLive ? { onOpenLive: openLive } : {})} />
+        ? <FlowsWorkspace key={flow.id} flow={flow} previews={previews} ui={ui} {...rate} mode={mode} onModeChange={onModeChange} {...(switcher ? { switcher } : {})} {...(openLive ? { onOpenLive: openLive } : {})} />
         : <div className="hqd-flows">{switcher}<NoFlowsYet onShowPreview={() => panel.current?.scrollIntoView({ block: 'start' })} /></div>}
     </>
     <div ref={panel} style={{ marginTop: 24, scrollMarginTop: 16 }}>

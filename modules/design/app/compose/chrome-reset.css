@@ -25,14 +25,14 @@
 /* Provenance stays visible without exposing source paths or implementation lanes. */
 .hqd-compose-frame { position: absolute; inset: 0; display: flex; flex-direction: column; }
 .hqd-compose-provenance {
-  flex: none; display: flex; gap: 8px; align-items: flex-start; padding: 8px 20px;
+  flex: none; display: flex; flex-wrap: wrap; gap: 4px 8px; align-items: center; padding: 8px 20px;
   color: var(--hqd-muted); border-bottom: 1px solid var(--hqd-line); background: var(--hqd-surface); font-size: 12px;
 }
 .hqd-about-data { min-width: 0; margin-left: auto; }
 .hqd-sample-note { color: var(--hqd-muted); }
 .hqd-session-wait { margin: 24px; color: var(--hqd-muted); }
 /* The project a Review or Requests section works on; it leads the provenance row. */
-.hqd-project-scope { display: inline-flex; align-items: center; gap: 8px; min-width: 0; max-width: min(360px, 60%); padding: 1px 0; }
+.hqd-project-scope { display: inline-flex; align-items: center; gap: 8px; min-width: 0; max-width: min(520px, 100%); padding: 1px 0; }
 .hqd-project-scope-label { font: 500 11px/16px var(--hq-font-family-mono, ui-monospace, monospace); letter-spacing: .06em; text-transform: uppercase; }
 .hqd-project-scope-name { min-width: 0; overflow: hidden; color: var(--hqd-text); font-weight: 600; white-space: nowrap; text-overflow: ellipsis; }
 .hqd-project-scope-change {

@@ -23,6 +23,9 @@ import {
   type PlayerNoticeView, type StripJoin, type TraversedEdge, type VersionPin,
 } from './presentation.ts';
 import type { FlowItemKind } from './canvas.ts';
+import { FlowModeSwitcher, FlowOutline, FlowStoryboards, UnreachableBand, type FlowMode } from './modes.ts';
+
+export { FLOW_MODES, parseFlowMode, type FlowMode } from './modes.ts';
 
 export type { PlayerNoticeView, TraversedEdge, VersionPin } from './presentation.ts';
 
@@ -529,10 +532,14 @@ export interface FlowsWorkspaceProps {
   /** The flow is already waiting to be rated. */
   readonly rated?: boolean;
   readonly ui?: FlowsUi;
+  /** Which view of the flow to show. Omit it for the player alone, without the view switcher. */
+  readonly mode?: FlowMode;
+  /** Called when the owner picks another view, or opens a screen from Storyboards, Outline or Board (which shows the player). */
+  readonly onModeChange?: (mode: FlowMode) => void;
 }
 
 /** Screens, player, map and issues for one flow. `key` the component by flow id to reset playback. */
-export function FlowsWorkspace({ flow, previews = FAKE_PREVIEWS, onOpenLive, pins, switcher, onRate, rated = false, ui }: FlowsWorkspaceProps): ReactElement {
+export function FlowsWorkspace({ flow, previews = FAKE_PREVIEWS, onOpenLive, pins, switcher, onRate, rated = false, ui, mode = 'player', onModeChange }: FlowsWorkspaceProps): ReactElement {
   const motion = ui?.motion ?? NO_MOTION;
   const { player, state, dispatch } = usePrototypePlayer(flow);
   const issues = useMemo(() => validateFlow(flow), [flow]);
@@ -542,7 +549,24 @@ export function FlowsWorkspace({ flow, previews = FAKE_PREVIEWS, onOpenLive, pin
   const errors = issues.filter((issue) => issue.severity === 'error').length;
   const notes = issues.length - errors;
   const show = (screenId: ScreenId) => dispatch({ type: 'start', screenId });
-  return h('div', { className: 'hqd-flows', 'data-flows-workspace': flow.id },
+  // Opening a screen from another view lands in the player on that screen, so the three views and the player agree on where you are.
+  const open = (screenId: ScreenId) => { show(screenId); onModeChange?.('player'); };
+  const body = mode === 'storyboards' ? h(FlowStoryboards, { flow, previews, onShow: open, current: state.current })
+    : mode === 'outline' ? h(FlowOutline, { flow, onShow: open, current: state.current })
+      : mode === 'board' ? h('div', { className: 'hqd-flows__board', 'data-flow-board': true },
+        h(UnreachableBand, { flow, onShow: open }),
+        h(FlowMapView, { flow, onPlayFrom: open, currentScreenId: state.current, previousScreenId: move?.from ?? null, traversed, motion }))
+        : [
+          h(Filmstrip, { key: 'strip', flow, current: state.current, previews, onShow: show, motion }),
+          h('div', { key: 'body', className: 'hqd-flows__body' },
+            h('details', { className: 'hqd-flows__map-panel', 'data-map-panel': true },
+              h('summary', null, h('span', null, 'Map'), h('span', { className: 'hqd-flows__muted' }, plural(flow.hotspots.length, 'link'))),
+              // Beside the player the panel is always open and its summary is hidden; this heading takes the summary's place.
+              h('p', { className: 'hqd-flows__map-heading', 'aria-hidden': true }, h('span', null, 'Map'), h('span', { className: 'hqd-flows__muted' }, plural(flow.hotspots.length, 'link'))),
+              h(FlowMapView, { flow, onPlayFrom: show, currentScreenId: state.current, previousScreenId: move?.from ?? null, traversed, motion, embedded: true })),
+            h(PrototypePlayerView, { player, state, dispatch, previews, ...(onOpenLive ? { onOpenLive } : {}), ...(ui ? { ui } : {}) })),
+        ];
+  return h('div', { className: 'hqd-flows', 'data-flows-workspace': flow.id, 'data-flow-mode': mode },
     h('header', { className: 'hqd-flows__header' },
       h('div', { className: 'hqd-flows__title-row' },
         h('h2', { className: 'hqd-flows__title' }, flow.title),
@@ -552,15 +576,9 @@ export function FlowsWorkspace({ flow, previews = FAKE_PREVIEWS, onOpenLive, pin
           title: rated ? 'This flow is waiting in Taste. Open Taste from the notification, or send it again to check.' : 'Send this flow to Taste for a rating' },
         icon(rated ? 'check' : 'star'), rated ? 'Waiting in Taste' : 'Rate this flow') : null),
       switcher ?? null,
+      onModeChange ? h(FlowModeSwitcher, { mode, onChange: onModeChange }) : null,
       pins ? h(PinsRow, { pins, names }) : null),
-    h(Filmstrip, { flow, current: state.current, previews, onShow: show, motion }),
-    h('div', { className: 'hqd-flows__body' },
-      h('details', { className: 'hqd-flows__map-panel', 'data-map-panel': true },
-        h('summary', null, h('span', null, 'Map'), h('span', { className: 'hqd-flows__muted' }, plural(flow.hotspots.length, 'link'))),
-        // Beside the player the panel is always open and its summary is hidden; this heading takes the summary's place.
-        h('p', { className: 'hqd-flows__map-heading', 'aria-hidden': true }, h('span', null, 'Map'), h('span', { className: 'hqd-flows__muted' }, plural(flow.hotspots.length, 'link'))),
-        h(FlowMapView, { flow, onPlayFrom: show, currentScreenId: state.current, previousScreenId: move?.from ?? null, traversed, motion, embedded: true })),
-      h(PrototypePlayerView, { player, state, dispatch, previews, ...(onOpenLive ? { onOpenLive } : {}), ...(ui ? { ui } : {}) })),
+    body,
     issues.length === 0 ? null : h('section', { 'aria-label': 'Flow issues', className: 'hqd-flows__issues' },
       h('details', { className: 'hqd-flows__disclosure', open: errors > 0 },
         h('summary', null,
