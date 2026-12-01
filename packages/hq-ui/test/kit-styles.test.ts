@@ -248,3 +248,14 @@ describe('control geometry from tokens', () => {
     expect(body('.hq-kbd')).toMatch(/font: var\(--hq-type-mono\)/);
   });
 });
+
+describe('danger-ghost button', () => {
+  const rules = cssRules(readCss('components/hq-ui.css'));
+  const body = (selector: string) => rules.filter(({ selectors }) => selectors.includes(selector)).map((rule) => rule.body).join(';');
+
+  it('is transparent with danger text, and fills danger-soft with danger-on-soft text on hover', () => {
+    expect(body('.hq-btn--danger-ghost')).toMatch(/background: transparent; color: var\(--hq-danger-ghost-fg\)/);
+    expect(body('.hq-btn--danger-ghost:hover')).toMatch(/background: var\(--hq-danger-ghost-bg-hover\); color: var\(--hq-danger-on-soft\)/);
+    expect(body('.hq-btn--danger-ghost:disabled')).toMatch(/background: transparent/);
+  });
+});

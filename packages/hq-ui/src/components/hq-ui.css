@@ -50,6 +50,8 @@
 .hq-btn--secondary[aria-pressed="true"], .hq-btn--ghost[aria-pressed="true"] {
   background: var(--hq-selected-bg); color: var(--hq-selected-fg); font-weight: var(--hq-font-weight-semibold);
 }
+.hq-btn--danger-ghost { background: transparent; color: var(--hq-danger-ghost-fg); }
+.hq-btn--danger-ghost:hover, .hq-btn--danger-ghost:active, .hq-btn--danger-ghost[aria-expanded="true"] { background: var(--hq-danger-ghost-bg-hover); color: var(--hq-danger-on-soft); }
 .hq-btn--danger { background: var(--hq-button-danger-bg); color: var(--hq-button-danger-fg); }
 /* T2 brightens danger on hover with a filter; HQ uses a pressed overlay instead so no control relies on filter. */
 .hq-btn--danger:hover { background: linear-gradient(var(--hq-surface-hover), var(--hq-surface-hover)), var(--hq-button-danger-bg); }
@@ -60,7 +62,7 @@
   background: var(--hq-button-disabled-bg); color: var(--hq-button-disabled-fg);
   box-shadow: inset 0 0 0 1px var(--hq-button-disabled-edge); cursor: not-allowed;
 }
-.hq-btn--ghost:disabled, .hq-btn--ghost[aria-disabled="true"] { background: transparent; box-shadow: none; }
+.hq-btn--ghost:disabled, .hq-btn--ghost[aria-disabled="true"], .hq-btn--danger-ghost:disabled, .hq-btn--danger-ghost[aria-disabled="true"] { background: transparent; box-shadow: none; }
 .hq-btn[aria-busy="true"] { cursor: progress; }
 
 /* ---------- Menu ---------- */
