@@ -68,7 +68,10 @@
 .wd-nav-item:hover .wd-nav-key, .wd-nav-item:focus-visible .wd-nav-key { opacity: 1; }
 .wd-topbar { display: flex; align-items: center; flex-wrap: wrap; gap: var(--hq-space-sm); min-width: 0; }
 .wd-topbar-end { display: flex; flex-wrap: wrap; align-items: center; gap: var(--hq-space-xs); margin-inline-start: auto; }
-.wd-status { font: var(--hq-type-small); }
+/* The indicator is empty on a calm board and shows "Saved 10:42" after the first edit. Its slot is reserved from the start
+   so the filters and capture field do not move when that first edit lands (flow walk #11); only the longer Offline text,
+   which is rare and worth noticing, may grow it. */
+.wd-status { font: var(--hq-type-small); display: flex; align-items: center; justify-content: flex-end; min-inline-size: 7.75rem; min-block-size: var(--hq-size-control-md, 32px); }
 .wd-capture { position: relative; flex: 1 1 260px; min-width: 0; max-width: 640px; }
 .wd-capture-field { display: flex; align-items: center; gap: var(--hq-space-xs); padding: var(--hq-space-2xs) var(--hq-space-xs); border: 1px solid var(--hq-border); border-radius: var(--hq-radius-md); background: var(--hq-surface); }
 .wd-capture-field:focus-within { border-color: var(--hq-accent-text); }
