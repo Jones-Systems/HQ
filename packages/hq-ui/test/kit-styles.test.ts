@@ -208,3 +208,25 @@ describe('float surfaces', () => {
     for (const [file, selector] of FLOATS) expect(bodyOf(file, selector), selector).not.toMatch(/transition[^;]*box-shadow/);
   });
 });
+
+describe('focus offsets', () => {
+  const offsetOf = (file: string, selector: string) => {
+    // The last matching rule is the one that wins the cascade.
+    const rule = cssRules(readCss(file)).filter(({ selectors, body }) => selectors.includes(selector) && /outline-offset:/.test(body)).at(-1);
+    return /outline-offset: ([^;]+)/.exec(rule?.body ?? '')?.[1]?.trim();
+  };
+
+  it('rings a text field one pixel out, a segment, switch, checkbox and chip two pixels out, and rows and panes inside', () => {
+    expect(offsetOf('components/controls.css', '.hq-field-control:focus-within')).toBe('var(--hq-size-focus-offset-field)');
+    for (const selector of ['.hq-segmented-item:focus-visible', '.hq-chip--filter:focus-visible']) expect(offsetOf('components/controls.css', selector), selector).toBe('var(--hq-size-focus-offset)');
+    expect(offsetOf('components/hq-ui.css', '.hq-menu-item:focus-visible')).toBe('var(--hq-size-focus-offset-inset)');
+    expect(offsetOf('components/hq-ui.css', '.hq-splitter:focus-visible')).toBe('var(--hq-size-focus-offset-inset)');
+    expect(offsetOf('components/overlays.css', '.hq-popover:focus-visible')).toBe('var(--hq-size-focus-offset-inset)');
+  });
+
+  it('never transitions the ring', () => {
+    for (const file of ['components/controls.css', 'components/hq-ui.css', 'components/overlays.css']) {
+      for (const { body } of cssRules(readCss(file))) if (/outline:/.test(body)) expect(body, file).not.toMatch(/transition[^;]*outline/);
+    }
+  });
+});

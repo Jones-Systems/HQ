@@ -33,7 +33,7 @@
   padding: var(--hq-pad-card); border-radius: var(--hq-radius-popover); background: var(--hq-float-bg); color: var(--hq-text);
   box-shadow: var(--hq-elev-2); font: var(--hq-type-body);
 }
-.hq-popover:focus-visible, .hq-sheet:focus-visible { outline: var(--hq-size-focus-width) solid var(--hq-focus); outline-offset: calc(-1 * var(--hq-size-focus-width)); }
+.hq-popover:focus-visible, .hq-sheet:focus-visible { outline: var(--hq-size-focus-width) solid var(--hq-focus); outline-offset: var(--hq-size-focus-offset-inset); }
 
 /* ---------- Sheet (side overlay) ---------- */
 .hq-sheet-layer { position: fixed; inset: 0; z-index: var(--hq-z-drawer); }

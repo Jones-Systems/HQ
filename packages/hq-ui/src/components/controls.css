@@ -19,7 +19,7 @@
 .hq-field-control:hover { box-shadow: inset 0 0 0 1px var(--hq-input-edge-hover); }
 .hq-field-control:focus-within {
   box-shadow: inset 0 0 0 1px var(--hq-input-edge-focus);
-  outline: var(--hq-size-focus-width) solid var(--hq-focus); outline-offset: var(--hq-size-focus-offset);
+  outline: var(--hq-size-focus-width) solid var(--hq-focus); outline-offset: var(--hq-size-focus-offset-field);
 }
 .hq-field-input {
   flex: 1 1 auto; min-width: 0; margin: 0; padding: 0; border: 0; border-radius: 0; background: transparent; color: inherit;
@@ -136,7 +136,7 @@
 .hq-segmented-item[aria-checked="true"] { color: var(--hq-segmented-thumb-fg); font-weight: var(--hq-font-weight-semibold); }
 /* The thumb sits behind the item, so hovering the chosen segment recolours the thumb. */
 .hq-segmented:has(.hq-segmented-item[aria-checked="true"]:hover:not(:disabled)) > .hq-segmented-thumb { background: var(--hq-segmented-thumb-hover); }
-.hq-segmented-item:focus-visible { outline: var(--hq-size-focus-width) solid var(--hq-focus); outline-offset: calc(-1 * var(--hq-size-focus-width)); }
+.hq-segmented-item:focus-visible { outline: var(--hq-size-focus-width) solid var(--hq-focus); outline-offset: var(--hq-size-focus-offset); }
 .hq-segmented-item:disabled { color: var(--hq-text-disabled); cursor: not-allowed; }
 .hq-segmented-icon { display: inline-flex; }
 .hq-segmented-icon svg { width: var(--hq-size-icon-md); height: var(--hq-size-icon-md); fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
