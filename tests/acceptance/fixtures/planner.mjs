@@ -35,6 +35,8 @@ export async function startPlanner(runtime, repo, observe = () => {}) {
   }
   await launch();
   const server = createServer((req, res) => {
+    // A forwarding error belongs to its recorded request; only pre-record failures stay unclassified.
+    let entry;
     void (async () => {
       const chunks = []; let size = 0;
       for await (const chunk of req) {
@@ -44,7 +46,7 @@ export async function startPlanner(runtime, repo, observe = () => {}) {
       }
       const bytes = Buffer.concat(chunks);
       const body = bytes.length ? JSON.parse(bytes.toString('utf8')) : null;
-      const entry = { count: ledger.length + 1, method: req.method, path: req.url,
+      entry = { count: ledger.length + 1, method: req.method, path: req.url,
         body: JSON.stringify(body), bodyUtf8: bytes.toString('utf8'), requestId: req.headers['x-request-id'] ?? body?.request_id ?? null };
       ledger.push(entry);
       if (!(req.method === 'GET' && (['/api/state', '/api/version'].includes(req.url) || /^\/api\/items\/[A-Za-z0-9_-]{6,40}(?:\/history)?$/.test(req.url))) &&
@@ -76,7 +78,7 @@ export async function startPlanner(runtime, repo, observe = () => {}) {
         dropCreate = false; entry.responseLost = true; res.destroy(); return;
       }
       res.writeHead(response.status, response.headers); res.end(response.bytes);
-    })().catch(error => { ledger.push({ error: error.message }); res.destroy(); });
+    })().catch(error => { if (entry) entry.error = error.message; else ledger.push({ error: error.message }); res.destroy(); });
   });
   const origin = await runtime.listen(server);
   return {
@@ -89,6 +91,11 @@ export async function startPlanner(runtime, repo, observe = () => {}) {
     async stop() {
       await until(() => pending.size === 0, 'Planner proxy idle before stop');
       await runtime.stop(child);
+    },
+    async start() {
+      assert.ok(child.exitCode !== null || child.signalCode !== null, 'only start our stopped Planner');
+      await until(() => pending.size === 0, 'Planner proxy idle before start');
+      await launch();
     },
     async restart() {
       await until(() => pending.size === 0, 'Planner proxy idle before restart');
