@@ -181,17 +181,29 @@ describe('QuickRateDeck keyboard', () => {
     const taste = await service();
     const submit = vi.spyOn(taste, 'submit');
     const { rated, skipped, toasts } = mount(taste, [PRICING, BUTTON, CHECKOUT]);
-    await screen.findByText('Project profile');
+    const waitForSkipButton = (item: TasteQueueItem) => waitFor(() => {
+      const surface = deck();
+      const front = surface.querySelector('[data-position="front"][data-state="idle"]:not([data-leaving])');
+      expect(front?.textContent).toContain(item.label);
+      const skipButton = within(surface).getByRole<HTMLButtonElement>('button', { name: 'Skip' });
+      expect(skipButton.disabled).toBe(false);
+      expect(skipButton.getAttribute('aria-disabled')).not.toBe('true');
+      return skipButton;
+    });
+
+    await waitForSkipButton(PRICING);
     fireKey('ArrowDown');
     await waitFor(() => expect(skipped).toEqual([PRICING]));
+    await waitForSkipButton(BUTTON);
     fireKey('s');
     await waitFor(() => expect(skipped).toEqual([PRICING, BUTTON]));
+    const skipButton = await waitForSkipButton(CHECKOUT);
+    expect(screen.getByText('1 waiting')).toBeTruthy();
+    fireEvent.click(skipButton);
+    await waitFor(() => expect(skipped).toEqual([PRICING, BUTTON, CHECKOUT]));
     expect(rated).toEqual([]);
     expect(submit).not.toHaveBeenCalled();
     expect(toasts.getSnapshot()).toEqual([]);
-    expect(screen.getByText('1 waiting')).toBeTruthy();
-    fireEvent.click(screen.getByRole('button', { name: 'Skip' }));
-    await waitFor(() => expect(skipped.length).toBe(3));
   });
 
   it('acts once on a card the owner has not removed yet, and never on a held key', async () => {

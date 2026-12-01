@@ -22,7 +22,7 @@ if(process.env.FAKE_WAIT_TOOL===tool){
  record({ready:true});
 }
 `;
-async function fixture(t) {
+async function fixture(t, lockPolicy = {}) {
   const parent = await fs.realpath(os.tmpdir());
   const capacity = await fs.statfs(parent, { bigint: true });
   assert.ok(capacity.bsize > 0n && capacity.bavail * capacity.bsize >= 16n * 1024n * 1024n,
@@ -44,8 +44,8 @@ async function fixture(t) {
   for (const tool of ['tsc', 'vite', 'vitest', 'npm-driver.mjs']) await fs.writeFile(path.join(bin, tool), fakeCli, { mode: 0o700 });
   const marker = path.join(worktree, '.t3/cache/command-log.jsonl');
   const state = { available: 16 * 1024 * 1024 };
-  const testContext = createTestContext({ policy: { reserveBytes: 1024, peakBytes: 1024 * 1024,
-    compiledBytes: 32768, generatedBytes: 65536, lockTimeoutMs: 100 },
+  const testContext = createTestContext({ policy: { ...lockPolicy, reserveBytes: 1024, peakBytes: 1024 * 1024,
+    compiledBytes: 32768, generatedBytes: 65536 },
     measureFilesystem: async root => ({ id: root.dev, type: 'fixture', blockBytes: 4096, availableBytes: state.available }) });
   const env = { ...process.env, TEST_COMMAND_LOG: marker, npm_execpath: path.join(bin, 'npm-driver.mjs'), HQ_CLI_E2E: '1' };
   const observations = [];
@@ -171,7 +171,7 @@ test('live-leaf cancellation forwards the signal before exact scratch and lock c
 });
 
 test('foreign/stale lock refuses without a leaf, eviction or invocation scratch', async t => {
-  const f = await fixture(t);
+  const f = await fixture(t, { lockTimeoutMs: 100 });
   const lock = path.join(f.worktree, LOCK_NAME);
   await fs.writeFile(lock, 'synthetic retained owner', { mode: 0o600 });
   await assert.rejects(f.run('test').running, /Lock deadline/);

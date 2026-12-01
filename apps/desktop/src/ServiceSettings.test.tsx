@@ -36,7 +36,7 @@ it('shows sanitized status; saves explicit input and clears it without URL readb
   const [saved] = store.getSnapshot();
   expect(saved).toMatchObject({ tone: 'success', title: 'Social address saved', meta: 'Reload HQ to use it' });
   expect(document.activeElement).toBe(toggle);
-  expect(screen.getByRole('region', { name: 'Social data source' }).classList.contains('hq-flash')).toBe(true);
+  await waitFor(() => expect(screen.getByRole('region', { name: 'Social data source' }).classList.contains('hq-flash')).toBe(true));
   fireEvent.click(screen.getByRole('button', { name: '← Back to Design' })); expect(onClose).toHaveBeenCalledOnce();
 });
 

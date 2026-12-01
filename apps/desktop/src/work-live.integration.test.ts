@@ -8,6 +8,7 @@ import { createServices, sendHttp, type HttpCall, type Transport } from '../elec
 import { openServiceConfig } from '../electron/service-config';
 import { bridgeTransport, createPlannerLive, type PlannerLive } from '../../../modules/work/live';
 import { createWorkStore, REPLAY_FEATURE, type Item, type Settings, type WorkStore, type WriteOutcome, type WorkPersistence } from '../../../modules/work/core';
+import { attachDurability } from '../../../modules/work/core/durability';
 import { createWorkLocal } from '../electron/work-local';
 import type { WorkLocalTransport } from '../../../modules/work/live/transport';
 import { workLocalPersistence } from '../../../modules/work/live/durable';
@@ -72,6 +73,8 @@ async function connect(target: TestPlanner, persistence?: WorkPersistence, http:
   };
   const live = createPlannerLive(bridgeTransport({ call: createServices(config, transport).work }));
   const store = createWorkStore(live.port, { recovery: live.recovery, persistence });
+  // Drain the store's coalesced saves before the device cleanup closes its adapters.
+  if (persistence) cleanups.push(() => attachDurability(persistence, () => new Date()).settle());
   return {
     store, live, exchanges,
     lose: (where, match) => { faults.push({ where, match }); },
@@ -438,8 +441,27 @@ describe('a write whose answer or request is lost', () => {
 /** Fresh main/renderer adapters over the same device directory model a renderer restart. */
 async function devicePersistence(target: TestPlanner) {
   const root = await mkdtemp(join(tmpdir(), 'hq-work-device-'));
-  cleanups.push(() => rm(root, { recursive: true, force: true }));
-  return () => workLocalPersistence(createWorkLocal({ root, endpoint: () => target.url }) as WorkLocalTransport);
+  let closed = false;
+  const inFlight = new Set<Promise<unknown>>();
+  async function run<T>(operation: () => Promise<T>): Promise<T> {
+    if (closed) throw new Error('Work test device is closed');
+    const pending = operation();
+    inFlight.add(pending);
+    try { return await pending; } finally { inFlight.delete(pending); }
+  }
+  cleanups.push(async () => {
+    // A background refresh can queue another save after a store has settled.
+    closed = true;
+    await Promise.allSettled(inFlight);
+    await rm(root, { recursive: true, force: true });
+  });
+  return (): WorkPersistence => {
+    const adapter = workLocalPersistence(createWorkLocal({ root, endpoint: () => target.url }) as WorkLocalTransport);
+    return {
+      load: () => run(() => adapter.load()),
+      save: value => run(() => adapter.save(value)),
+    };
+  };
 }
 
 describe('durable queue against the real Planner', () => {
