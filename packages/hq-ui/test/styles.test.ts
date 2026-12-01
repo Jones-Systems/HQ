@@ -78,6 +78,6 @@ describe('shared Warm Graphite control styling', () => {
   });
 
   it('re-resolves component roles inside a palette preview scope', () => {
-    expect(tokens).toMatch(/\[data-hq-token-scope\] \{[^}]*--hq-button-secondary-bg: var\(--hq-control\);[^}]*\}/);
+    expect(tokens).toMatch(/\[data-hq-token-scope\] \{[^}]*--hq-button-secondary-bg: var\(--hq-key\);[^}]*\}/);
   });
 });

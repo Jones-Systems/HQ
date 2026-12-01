@@ -37,9 +37,12 @@
 .hq-btn--primary { background: var(--hq-button-primary-bg); color: var(--hq-button-primary-fg); box-shadow: inset 0 0 0 1px var(--hq-button-primary-edge); }
 .hq-btn--primary:hover { background: var(--hq-button-primary-bg-hover); }
 .hq-btn--primary:active { background: var(--hq-button-primary-bg-pressed); }
-.hq-btn--secondary { background: var(--hq-button-secondary-bg); color: var(--hq-button-secondary-fg); box-shadow: inset 0 0 0 1px var(--hq-button-secondary-edge); }
-.hq-btn--secondary:hover { background: var(--hq-button-secondary-bg-hover); box-shadow: inset 0 0 0 1px var(--hq-button-secondary-edge-hover); }
+.hq-btn--secondary { background: var(--hq-button-secondary-bg); color: var(--hq-button-secondary-fg); box-shadow: inset 0 0 0 1px var(--hq-button-secondary-edge), var(--hq-elev-1); }
+.hq-btn--secondary:hover { background: var(--hq-button-secondary-bg-hover); box-shadow: inset 0 0 0 1px var(--hq-button-secondary-edge-hover), var(--hq-elev-1); }
 .hq-btn--secondary:active { background: var(--hq-button-secondary-bg-pressed); }
+/* An icon-only button has no label to carry the control, so its boundary keeps 3:1 (WCAG 1.4.11). A labelled one may use the quieter key edge. */
+.hq-btn--secondary.hq-btn--icon { box-shadow: inset 0 0 0 1px var(--hq-border-control), var(--hq-elev-1); }
+.hq-btn--secondary.hq-btn--icon:hover { box-shadow: inset 0 0 0 1px var(--hq-border-control-hover), var(--hq-elev-1); }
 .hq-btn--ghost { background: transparent; color: var(--hq-button-ghost-fg); }
 .hq-btn--ghost:hover { background: var(--hq-button-ghost-bg-hover); color: var(--hq-text); }
 .hq-btn--ghost:active, .hq-btn--ghost[aria-expanded="true"] { background: var(--hq-button-ghost-bg-pressed); color: var(--hq-text); }
@@ -47,6 +50,8 @@
 .hq-btn--secondary[aria-pressed="true"], .hq-btn--ghost[aria-pressed="true"] {
   background: var(--hq-selected-bg); color: var(--hq-selected-fg); font-weight: var(--hq-font-weight-semibold);
 }
+.hq-btn--danger-ghost { background: transparent; color: var(--hq-danger-ghost-fg); }
+.hq-btn--danger-ghost:hover, .hq-btn--danger-ghost:active, .hq-btn--danger-ghost[aria-expanded="true"] { background: var(--hq-danger-ghost-bg-hover); color: var(--hq-danger-on-soft); }
 .hq-btn--danger { background: var(--hq-button-danger-bg); color: var(--hq-button-danger-fg); }
 /* T2 brightens danger on hover with a filter; HQ uses a pressed overlay instead so no control relies on filter. */
 .hq-btn--danger:hover { background: linear-gradient(var(--hq-surface-hover), var(--hq-surface-hover)), var(--hq-button-danger-bg); }
@@ -57,7 +62,7 @@
   background: var(--hq-button-disabled-bg); color: var(--hq-button-disabled-fg);
   box-shadow: inset 0 0 0 1px var(--hq-button-disabled-edge); cursor: not-allowed;
 }
-.hq-btn--ghost:disabled, .hq-btn--ghost[aria-disabled="true"] { background: transparent; box-shadow: none; }
+.hq-btn--ghost:disabled, .hq-btn--ghost[aria-disabled="true"], .hq-btn--danger-ghost:disabled, .hq-btn--danger-ghost[aria-disabled="true"] { background: transparent; box-shadow: none; }
 .hq-btn[aria-busy="true"] { cursor: progress; }
 
 /* ---------- Menu ---------- */
@@ -65,19 +70,19 @@
 .hq-menu-list {
   position: absolute; z-index: var(--hq-z-popover); top: calc(100% + var(--hq-space-2xs)); left: 0;
   min-width: 180px; margin: 0; padding: var(--hq-space-2xs); list-style: none;
-  border-radius: var(--hq-radius-md); background: var(--hq-surface-overlay); color: var(--hq-text);
-  box-shadow: var(--hq-shadow-overlay);
-  transform-origin: top left; animation: hq-drop-in var(--hq-duration-base) var(--hq-ease-enter) both;
+  border-radius: var(--hq-radius-popover); background: var(--hq-float-bg); color: var(--hq-text);
+  box-shadow: var(--hq-elev-2);
+  transform-origin: top left;
 }
 .hq-menu-list--end { left: auto; right: 0; transform-origin: top right; }
 .hq-menu-item {
-  display: flex; align-items: center; min-height: 28px; padding: 0 var(--hq-space-sm);
-  border-radius: var(--hq-radius-sm); font: var(--hq-type-label); color: var(--hq-text); cursor: default;
+  display: flex; align-items: center; min-height: var(--hq-size-row-menu); padding: 0 var(--hq-space-sm);
+  border-radius: var(--hq-radius-item); font: var(--hq-type-label); color: var(--hq-text); cursor: default;
 }
 .hq-menu-check { display: inline-flex; width: 14px; height: 14px; margin-right: var(--hq-space-sm); flex: 0 0 auto; color: var(--hq-accent-text); }
 .hq-menu-check svg { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 .hq-menu-item:focus { background: var(--hq-selected-bg); color: var(--hq-selected-fg); }
-.hq-menu-item:focus-visible { outline-offset: calc(-1 * var(--hq-size-focus-width)); }
+.hq-menu-item:focus-visible { outline-offset: var(--hq-size-focus-offset-inset); }
 .hq-menu-item--danger { color: var(--hq-danger); }
 .hq-menu-item[aria-disabled="true"] { color: var(--hq-text-disabled); }
 
@@ -86,9 +91,9 @@
 .hq-dialog-scrim { position: absolute; inset: 0; background: var(--hq-scrim); }
 .hq-dialog {
   position: relative; display: grid; gap: var(--hq-space-md);
-  width: min(440px, 100%); max-height: calc(100vh - 2 * var(--hq-space-2xl)); overflow: auto;
-  padding: var(--hq-space-xl); border-radius: var(--hq-radius-lg);
-  background: var(--hq-surface-overlay); color: var(--hq-text); box-shadow: var(--hq-shadow-overlay);
+  width: min(var(--hq-size-dialog), 100%); max-height: calc(100vh - 2 * var(--hq-space-2xl)); overflow: auto;
+  padding: var(--hq-space-xl); border-radius: var(--hq-radius-dialog);
+  background: var(--hq-float-bg); color: var(--hq-text); box-shadow: var(--hq-elev-3);
   font: var(--hq-type-body);
 }
 .hq-dialog-title { margin: 0; font: var(--hq-type-title); letter-spacing: var(--hq-type-title-tracking); }
@@ -101,13 +106,14 @@
 .hq-toast {
   display: flex; align-items: center; gap: var(--hq-space-md);
   padding: var(--hq-space-sm) var(--hq-space-sm) var(--hq-space-sm) var(--hq-space-md);
+  width: min(var(--hq-size-toast), calc(100vw - 2 * var(--hq-space-xl))); box-sizing: border-box;
   border-radius: var(--hq-radius-lg); background: var(--hq-toast-bg); color: var(--hq-text);
-  box-shadow: var(--hq-shadow-overlay); font: var(--hq-type-body);
+  box-shadow: var(--hq-elev-3); font: var(--hq-type-body);
 }
 .hq-toast-text { display: grid; }
 
 /* ---------- Tabs ---------- */
-.hq-tablist { display: flex; gap: var(--hq-space-2xs); border-bottom: 1px solid var(--hq-border); }
+.hq-tablist { position: relative; display: flex; gap: var(--hq-space-2xs); border-bottom: 1px solid var(--hq-border); }
 .hq-tab {
   position: relative; height: var(--hq-size-control-md); padding: 0 var(--hq-space-md);
   border: 0; background: transparent; color: var(--hq-text-muted); font: var(--hq-type-label); cursor: pointer;
@@ -116,24 +122,45 @@
 .hq-tab:hover { color: var(--hq-text); background: var(--hq-control); }
 /* Selected: the shared filled selection plus text weight, so selection is never colour alone and has no stripe. */
 .hq-tab[aria-selected="true"] { color: var(--hq-selected-fg); background: var(--hq-selected-bg); font-weight: var(--hq-font-weight-semibold); }
+/* The selected fill as one element that glides between tabs (the script sets --hq-tab-* and data-hq-indicator once it can measure).
+   Until then, and where nothing can be measured, the selected tab draws its own fill above. Transform only: no reflow. */
+.hq-tab-indicator {
+  position: absolute; left: 0; top: 0; width: var(--hq-tab-w, 0px); height: var(--hq-tab-h, 0px);
+  transform: translate(var(--hq-tab-x, 0px), var(--hq-tab-y, 0px)); transform-origin: 0 50%;
+  background: var(--hq-selected-bg); border-radius: var(--hq-radius-control) var(--hq-radius-control) 0 0;
+  pointer-events: none; display: none;
+}
+.hq-tablist[data-hq-indicator] .hq-tab-indicator { display: block; }
+.hq-tablist[data-hq-indicator] .hq-tab[aria-selected="true"],
+.hq-tablist[data-hq-indicator] .hq-tab[aria-selected="true"]:hover { background: transparent; }
 .hq-tabpanel { padding: var(--hq-space-lg) 0; border-radius: var(--hq-radius-sm); }
 
 /* ---------- StatusChip (T2 .hq-fresh shapes plus HQ tones) ---------- */
-.hq-status { display: inline-flex; align-items: center; gap: var(--hq-space-xs); font: var(--hq-type-meta); color: var(--hq-text-muted); white-space: nowrap; }
-.hq-status-label { font-weight: var(--hq-font-weight-medium); color: var(--hq-text); }
+.hq-status {
+  display: inline-flex; align-items: center; gap: var(--hq-space-xs); box-sizing: border-box; height: 20px; padding: 0 var(--hq-space-sm);
+  border-radius: var(--hq-radius-chip); background: var(--hq-control); color: var(--hq-text-muted); font: var(--hq-type-meta);
+  box-shadow: inset 0 0 0 1px var(--hq-border); white-space: nowrap;
+}
+.hq-status-label { font-weight: var(--hq-font-weight-medium); color: inherit; }
+/* The detail takes the chip's own measured text colour: text-subtle is not a measured pair on the tinted fills. */
+.hq-status-detail { color: inherit; }
 .hq-status-shape { box-sizing: border-box; width: 8px; height: 8px; flex: none; border-radius: 50%; }
+/* Success, warning, danger and info: soft fill, on-soft text, hairline edge. Every other tone keeps the neutral chip above. */
+.hq-status--success { background: var(--hq-success-soft); color: var(--hq-success-on-soft); box-shadow: inset 0 0 0 1px var(--hq-success-edge); }
+.hq-status--warning { background: var(--hq-warning-soft); color: var(--hq-warning-on-soft); box-shadow: inset 0 0 0 1px var(--hq-warning-edge); }
+.hq-status--danger { background: var(--hq-danger-soft); color: var(--hq-danger-on-soft); box-shadow: inset 0 0 0 1px var(--hq-danger-edge); }
+.hq-status--info { background: var(--hq-info-soft); color: var(--hq-info-on-soft); box-shadow: inset 0 0 0 1px var(--hq-info-edge); }
 .hq-status--success .hq-status-shape { background: var(--hq-success); }
-.hq-status--success .hq-status-label { color: var(--hq-success); }
 .hq-status--warning .hq-status-shape { background: linear-gradient(90deg, var(--hq-warning) 50%, transparent 50%); box-shadow: inset 0 0 0 1.5px var(--hq-warning); }
-.hq-status--warning .hq-status-label { color: var(--hq-warning); }
 .hq-status--danger .hq-status-shape { border-radius: 1px; background: var(--hq-danger); }
-.hq-status--danger .hq-status-label { color: var(--hq-danger); }
 .hq-status--info .hq-status-shape { border: 1.5px solid var(--hq-info); background: radial-gradient(circle, var(--hq-info) 0 1.5px, transparent 1.6px); }
-.hq-status--info .hq-status-label { color: var(--hq-info); }
 .hq-status--unknown .hq-status-shape { border: 1.5px dashed var(--hq-text-muted); }
 .hq-status--unavailable .hq-status-shape { border: 1.5px solid var(--hq-text-subtle); background: linear-gradient(135deg, transparent 43%, var(--hq-text-subtle) 43% 57%, transparent 57%); }
-.hq-status--unavailable .hq-status-label { color: var(--hq-text-muted); }
 .hq-status--neutral .hq-status-shape { border: 1.5px solid var(--hq-text-muted); }
+/* Running is a 270 degree arc that turns; queued is a dotted ring (a glyph, so the no-dashed-chip rule does not apply). */
+.hq-status--running .hq-status-shape { border: 1.5px solid var(--hq-accent-text); border-top-color: transparent; animation: hq-spin 2.4s linear infinite; }
+.hq-status--queued .hq-status-shape { border: 1.5px dotted var(--hq-text-muted); }
+@media (prefers-reduced-motion: reduce) { .hq-status--running .hq-status-shape { animation: none; } }
 
 /* ---------- SaveIndicator (T2 .hq-save) ---------- */
 .hq-save { display: inline-flex; align-items: center; gap: var(--hq-space-xs); font: var(--hq-type-meta); color: var(--hq-text-subtle); white-space: nowrap; }
@@ -182,9 +209,13 @@
   .hq-btn:focus-visible, .hq-menu-item:focus-visible, .hq-tab:focus-visible { outline-color: Highlight; }
   .hq-status-shape { border: 1.5px solid CanvasText; }
   .hq-tab[aria-selected="true"], .hq-btn[aria-pressed="true"] { outline: 2px solid Highlight; outline-offset: -2px; }
+  .hq-tab-indicator { display: none !important; }
 }
 
 .hq-splitter { position: relative; flex: 0 0 6px; width: 6px; min-height: 24px; align-self: stretch; cursor: col-resize; touch-action: none; user-select: none; background: transparent; z-index: 2; }
-.hq-splitter::after { content: ''; position: absolute; top: 0; bottom: 0; left: 2px; width: 2px; border-radius: var(--hq-radius-pill); background: transparent; }
+.hq-splitter::after {
+  content: ''; position: absolute; top: 0; bottom: 0; left: 2px; width: 2px; border-radius: var(--hq-radius-pill); background: transparent;
+  transition: background var(--hq-duration-base) var(--hq-ease-standard);
+}
 .hq-splitter:hover::after, .hq-splitter:focus-visible::after { background: var(--hq-accent-strong); }
-.hq-splitter:focus-visible { outline: var(--hq-size-focus-width) solid var(--hq-focus); outline-offset: -2px; }
+.hq-splitter:focus-visible { outline: var(--hq-size-focus-width) solid var(--hq-focus); outline-offset: var(--hq-size-focus-offset-inset); }
