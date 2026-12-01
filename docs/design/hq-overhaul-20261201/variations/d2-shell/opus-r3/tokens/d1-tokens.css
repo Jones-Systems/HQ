@@ -1,0 +1,75 @@
+/* D1 foundation names (critique/r1-d1-build-spec.md), used by this prototype as if D1 has landed in the kit.
+   Loaded after hq-tokens.css, palettes.css and motion.css. Palette-derived values follow D1's paletteTokens()
+   formulas with color-mix() so the four dark palettes stay correct. Nothing here is a D2 invention: D2's own
+   shell locals are --shell-* in shell.css, and the only proposed --hq-* names are listed at the end. */
+:root {
+  /* 1.2 neutral and structural roles */
+  --hq-border-subtle: light-dark(#E9EDF3, color-mix(in srgb, var(--hq-border) 55%, var(--hq-surface-raised)));
+  --hq-selected-hover: light-dark(#CCD9F0, color-mix(in srgb, var(--hq-surface-selected) 93%, var(--hq-text)));
+  --hq-shadow-ink: light-dark(#182336, color-mix(in srgb, var(--hq-canvas) 26%, #000000));
+  --hq-rim: light-dark(rgba(255, 255, 255, 0), color-mix(in srgb, var(--hq-text) 7%, transparent));
+  --hq-ring-float: light-dark(rgba(24, 35, 54, 0.07), color-mix(in srgb, var(--hq-text) 18%, transparent));
+  --hq-field: light-dark(#FFFFFF, var(--hq-surface-sunken));
+  --hq-key: light-dark(#FFFFFF, var(--hq-control));
+  --hq-key-hover: light-dark(#F6F8FB, var(--hq-control-hover));
+  --hq-key-pressed: light-dark(#ECF0F5, var(--hq-control-pressed));
+  --hq-key-edge: light-dark(#C3CBD8, color-mix(in srgb, var(--hq-border-control) 65%, transparent));
+  --hq-tooltip-bg: light-dark(#1D2532, color-mix(in srgb, var(--hq-surface-raised) 90%, var(--hq-text)));
+  --hq-tooltip-fg: light-dark(#F3F6FA, var(--hq-text));
+  /* 1.3 status text on its own soft tint */
+  --hq-success-on-soft: light-dark(#16754B, color-mix(in srgb, var(--hq-success) 58%, #FFFFFF));
+  --hq-warning-on-soft: light-dark(#8A5500, color-mix(in srgb, var(--hq-warning) 58%, #FFFFFF));
+  --hq-danger-on-soft: light-dark(#BB2E1D, color-mix(in srgb, var(--hq-danger) 58%, #FFFFFF));
+  --hq-info-on-soft: light-dark(#2156B5, color-mix(in srgb, var(--hq-info) 58%, #FFFFFF));
+  --hq-accent-on-soft: light-dark(#285BB5, color-mix(in srgb, var(--hq-accent-text) 58%, #FFFFFF));
+  --hq-warning-edge: light-dark(rgba(138, 85, 0, 0.38), color-mix(in srgb, var(--hq-warning) 38%, transparent));
+  --hq-info-edge: light-dark(rgba(33, 86, 181, 0.34), color-mix(in srgb, var(--hq-info) 34%, transparent));
+  --hq-danger-edge: light-dark(rgba(187, 46, 29, 0.36), color-mix(in srgb, var(--hq-danger) 36%, transparent));
+  /* 1.5 component tokens */
+  --hq-divider: var(--hq-border-subtle);
+  --hq-float-bg: var(--hq-surface-overlay);
+  --hq-float-ring: var(--hq-ring-float);
+  --hq-chip-bg: var(--hq-key);
+  --hq-chip-edge: var(--hq-key-edge);
+  --hq-kbd-bg: var(--hq-key);
+  --hq-kbd-edge: var(--hq-border-strong);
+  --hq-segment-track: var(--hq-control);
+  --hq-segment-thumb: var(--hq-surface-selected);
+  /* 2 elevation */
+  --hq-elev-1: 0 1px 1px light-dark(rgb(24 35 54 / 0.05), color-mix(in srgb, var(--hq-shadow-ink) 45%, transparent)),
+    0 1px 3px light-dark(rgb(24 35 54 / 0.06), color-mix(in srgb, var(--hq-shadow-ink) 30%, transparent)), inset 0 1px 0 var(--hq-rim);
+  --hq-elev-2: 0 0 0 1px var(--hq-float-ring),
+    0 2px 4px light-dark(rgb(24 35 54 / 0.05), color-mix(in srgb, var(--hq-shadow-ink) 35%, transparent)),
+    0 10px 24px light-dark(rgb(24 35 54 / 0.10), color-mix(in srgb, var(--hq-shadow-ink) 50%, transparent)), inset 0 1px 0 var(--hq-rim);
+  --hq-elev-3: 0 0 0 1px var(--hq-float-ring),
+    0 4px 10px light-dark(rgb(24 35 54 / 0.06), color-mix(in srgb, var(--hq-shadow-ink) 40%, transparent)),
+    0 24px 56px light-dark(rgb(24 35 54 / 0.18), color-mix(in srgb, var(--hq-shadow-ink) 62%, transparent)), inset 0 1px 0 var(--hq-rim);
+  /* 3.1 radius */
+  --hq-radius-hairline: 2px;
+  --hq-radius-xs: 4px;
+  --hq-radius-sm: 6px;
+  --hq-radius-md: 8px;
+  --hq-radius-dialog: 14px;
+  --hq-radius-item: var(--hq-radius-sm);
+  --hq-radius-chip: var(--hq-radius-sm);
+  --hq-radius-thumb: var(--hq-radius-sm);
+  --hq-radius-popover: var(--hq-radius-lg);
+  --hq-radius-card: var(--hq-radius-lg);
+  /* 3.3 sizes */
+  --hq-size-row: 32px;
+  --hq-size-toast: 360px;
+  --hq-size-dot: 8px;
+  /* 5 motion */
+  --hq-duration-fade-floor: 90ms;
+  --hq-duration-spring-snappy: 220ms;
+  --hq-motion-distance-xs: 2px;
+  --hq-motion-scale-popover: 0.98;
+  --hq-ease-spring-snappy: linear(0, 0.22 7%, 0.58 17%, 0.88 28%, 1.03 39%, 1.05 47%, 1.02 60%, 0.997 75%, 1);
+  --hq-ease-spring-gentle: linear(0, 0.18 9%, 0.5 22%, 0.8 36%, 0.96 52%, 1.005 68%, 1);
+  --hq-ease-emphasized: cubic-bezier(0.2, 0, 0, 1);
+  --hq-delay-tooltip: 500ms;
+}
+@media (prefers-reduced-motion: reduce) {
+  :root { --hq-duration-spring-snappy: 0ms; --hq-motion-distance-xs: 0px; --hq-motion-scale-popover: 1; }
+}
+:root[data-hq-motion="reduce"] { --hq-duration-spring-snappy: 0ms; --hq-motion-distance-xs: 0px; --hq-motion-scale-popover: 1; }
