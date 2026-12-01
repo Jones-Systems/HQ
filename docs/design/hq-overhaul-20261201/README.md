@@ -24,8 +24,8 @@ there, not on `main`). Starting tip: `87acfb0`.
 | Layer | Scope | Branch | PR |
 | --- | --- | --- | --- |
 | A | UI surface map complete (135 surfaces, `registry.json`) + drift check in root Vitest | `design/hq-overhaul-a-ui-map-20261201` | [#260](https://github.com/Jones-Systems/HQ/pull/260) |
-| B1 | Kit: component coverage, motion, command registry port (`packages/hq-ui`, not `calendar/`) | `design/hq-overhaul-b1-kit-20261201` (VPS builder OV-K1) | pending |
-| B2 | Shell: one palette, truthful status, docked getting started, Settings, rail (`apps/desktop/src`) | `design/hq-overhaul-b2-shell-20261201` (Mini builder OV-K2) | pending |
+| B1 | Kit: component coverage, motion, command registry port (`packages/hq-ui`, not `calendar/`) | `design/hq-overhaul-b1-kit-20261201` (VPS builder OV-K1) | [#262](https://github.com/Jones-Systems/HQ/pull/262) |
+| B2 | Shell: one palette, truthful status, docked getting started, Settings, rail (`apps/desktop/src`) | `design/hq-overhaul-b2-shell-20261201` (Mini builder OV-K2) | [#263](https://github.com/Jones-Systems/HQ/pull/263) |
 | C | Design: sample workspace, board, flows, compare/components sub-views, review loop (`modules/design`) | `design/hq-overhaul-c-design-20261201` (Mini builder OV-K3) | pending |
 | D | Social + Work scheduling, conflicts, readability, stability (`modules/social`, `modules/work`, `packages/hq-ui/src/calendar`) | `design/hq-overhaul-d-schedule-20261201` (VPS builder OV-K4) | pending |
 | Docs | This index, synthesis, research, baseline, variations, critiques, decisions | `design/hq-ui-overhaul-coord-20261201` | pending |
@@ -76,7 +76,8 @@ Owner scope update (09:46 UTC): iterate continuously (variations → critique �
 
 | Round | Areas | Started | Status |
 | --- | --- | --- | --- |
-| R1 | D1 foundation, D2 shell, D3 board & flows, D4 scheduling (Opus + Fable each) | 09:50 UTC | running |
+| R1 | D1 foundation, D2 shell, D3 board & flows, D4 scheduling (Opus + Fable each) | 09:50 UTC | D4 critiqued (Opus base + nine Fable ideas); D1, D3 critiques running; D2 Fable producing |
+| R2 | D4 scheduling (Opus + Fable converge on the merged direction; both answers to open decisions; 760×560; forced colours) | 11:30 UTC | running |
 
 ## Assumptions
 

@@ -1,0 +1,12 @@
+[
+  {
+    "author": "Opus 5.5 xhigh",
+    "variant": "opus",
+    "text": "Recommended base. Fits HQ's identity (one fill selection, 8px control, cool neutral) and today's token pipeline and tests with the fewest value changes, and found a live failure: palette status text on its soft tint is 3.6-4.4:1; on-soft roles fix it. Must fix: the dark overlay lift fails 4.5:1 and 3:1 in all four palettes; the global 90ms reduced cap revives token-timed module loops; line tabs break the no-underline rule; semantic motion pairs fail the duration tests; dashed pending and read-only states; raw colours in kit CSS."
+  },
+  {
+    "author": "Opus 5.5 xhigh",
+    "variant": "fable",
+    "text": "Bolder, and right on three measured points the merge adopts: dark floats must keep the raised fill and separate by an 18% ring, a kit hue set, and a more-contrast restore of 3:1 edges. But dark hue text collapses into pastels (blue vs violet 1.003:1 in Warm Graphite), light text-subtle merges with muted, the raised-key segmented thumb adds a second selection model, the focus ring animates with a halo, it uses dashed chips and ghosts, its reduced fade ignores the OS query, and it changes more existing values."
+  }
+]

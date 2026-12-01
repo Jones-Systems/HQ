@@ -1,0 +1,56 @@
+/* Meridian (D2 shell, fable-r1): token PROPOSALS, loaded after hq-tokens.css.
+   hq-tokens.css and hq-tokens.json in this directory are unmodified copies of packages/hq-ui/src/tokens/.
+   Every proposal keeps the --hq-* prefix so it can move into hq-tokens.json unchanged if accepted.
+   Each one is listed with its value and reason in rationale.md, section "Proposed tokens". */
+
+:root {
+  /* Layout: the desk, the sheets and the bar */
+  --hq-size-sheet-gap: 8px;                 /* gutter between desk furniture, sheets and the window edge */
+  --hq-size-sheet-head: 44px;               /* the one head row on a sheet; in Design it is the tab row */
+  --hq-size-rail-width-expanded: 208px;     /* expanded rail: label plus one live status line */
+  --hq-size-omnibar-width: 440px;
+  --hq-size-omnibar-height: 28px;
+  --hq-size-palette-width: 640px;
+  --hq-size-titlebar-inset-controls: 138px; /* Windows caption-button overlay */
+  --hq-size-pip: 10px;                      /* status pip: a shape, always paired with words nearby */
+  --hq-size-grip: 4px;                      /* splitter handle thickness */
+  --hq-size-companion-width: 304px;         /* inspector as a companion sheet (304 + 8 gap replaces the 320 column) */
+
+  /* Depth: one rim highlight, one recessed well, one soft scrim */
+  --hq-edge-light: light-dark(rgba(255, 255, 255, 0.9), rgba(255, 255, 255, 0.07));
+  --hq-desk-well: light-dark(rgba(24, 35, 54, 0.045), rgba(0, 0, 0, 0.2));
+  --hq-scrim-soft: light-dark(rgba(24, 35, 54, 0.16), rgba(0, 0, 0, 0.36));
+
+  /* Motion. The two springs complete the shared grammar next to --hq-ease-spring (3 % overshoot):
+     soft has no overshoot and is for layout moves (panel width, drawer, sheet);
+     snappy overshoots about 8 % and is for pick-up and tiny confirmations only. */
+  --hq-ease-spring-soft: linear(0, 0.053 4%, 0.168 8%, 0.302 12%, 0.433 16%, 0.549 20%, 0.669 25%, 0.762 30%, 0.831 35%, 0.882 40%, 0.929 47%, 0.962 55%, 0.982 65%, 0.995 80%, 1);
+  --hq-ease-spring-snappy: linear(0, 0.031 3%, 0.11 6%, 0.218 9%, 0.342 12%, 0.47 15%, 0.592 18%, 0.704 21%, 0.801 24%, 0.883 27%, 0.949 30%, 1.012 34%, 1.052 38%, 1.072 42%, 1.078 47%, 1.07 52%, 1.052 58%, 1.029 65%, 1.009 73%, 0.997 82%, 0.994 91%, 1);
+  --hq-motion-distance-xl: 24px;            /* deck shift: a sheet arriving from the next place on the rail */
+  --hq-z-peek: 35;                          /* peek flyout, between drawer (30) and popover (40) */
+
+  /* Type: mono for system metadata only (chords, counts, versions, times). The HQ mark already uses it. */
+  --hq-type-mono-meta: 500 10.5px/14px var(--hq-font-family-mono);
+  --hq-type-nav: 500 13px/20px var(--hq-font-family-sans);
+}
+
+/* Shadows follow the scheme explicitly, like the existing --hq-shadow-* roles. They are never animated. */
+:root, [data-theme="light"] {
+  --hq-shadow-sheet: 0 0 0 1px rgba(24, 35, 54, 0.02), 0 1px 2px rgba(24, 35, 54, 0.05), 0 10px 28px -14px rgba(24, 35, 54, 0.18);
+  --hq-shadow-float: 0 6px 20px -4px rgba(24, 35, 54, 0.18), 0 0 0 1px rgba(24, 35, 54, 0.07);
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --hq-shadow-sheet: inset 0 1px 0 rgba(255, 255, 255, 0.05), 0 12px 32px -14px rgba(0, 0, 0, 0.55);
+    --hq-shadow-float: 0 10px 28px -6px rgba(0, 0, 0, 0.6), 0 0 0 1px rgba(255, 255, 255, 0.08);
+  }
+}
+[data-theme="dark"] {
+  --hq-shadow-sheet: inset 0 1px 0 rgba(255, 255, 255, 0.05), 0 12px 32px -14px rgba(0, 0, 0, 0.55);
+  --hq-shadow-float: 0 10px 28px -6px rgba(0, 0, 0, 0.6), 0 0 0 1px rgba(255, 255, 255, 0.08);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root { --hq-motion-distance-xl: 0px; }
+}
+:root[data-hq-motion="reduce"] { --hq-motion-distance-xl: 0px; }

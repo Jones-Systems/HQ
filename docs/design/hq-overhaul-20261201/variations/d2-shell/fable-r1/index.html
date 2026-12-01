@@ -1,0 +1,194 @@
+<!doctype html>
+<html lang="en" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Meridian · HQ shell (D2, fable-r1)</title>
+<!-- No build step and no network: three token files, two stylesheets and three plain scripts, all in this directory.
+     Query parameters: ?theme=light|dark  &palette=graphite|slate|harbor|sage  &screen=<name>  &motion=reduce -->
+<link rel="stylesheet" href="tokens/hq-tokens.css">
+<link rel="stylesheet" href="tokens/proposed.css">
+<link rel="stylesheet" href="tokens/palettes.css">
+<link rel="stylesheet" href="meridian.css">
+<link rel="stylesheet" href="meridian-gallery.css">
+</head>
+<body>
+<div id="app"></div>
+
+<main id="gallery">
+  <header class="g-bar">
+    <span class="m-mark">HQ</span><b>Meridian</b><span class="who">D2 shell · producer fable-r1 · round 1</span>
+    <nav aria-label="Sections"><a href="#live">Live</a><a href="#screens">Screens</a><a href="#narrow">Narrow</a><a href="#states">States</a><a href="#motion">Motion</a><a href="#tokens">Tokens</a></nav>
+    <span class="m-spacer"></span>
+    <span class="m-seg" role="group" aria-label="Theme"><button type="button" data-g-theme="light">Light</button><button type="button" data-g-theme="dark">Dark</button></span>
+    <span class="m-seg" role="group" aria-label="Dark palette"><button type="button" data-g-palette="slate">Slate</button><button type="button" data-g-palette="graphite">Warm Graphite</button><button type="button" data-g-palette="harbor">Harbor</button><button type="button" data-g-palette="sage">Sage</button></span>
+    <button type="button" class="m-btn m-btn--sm" data-g-motion aria-pressed="false">Reduce motion</button>
+  </header>
+
+  <div class="g-wrap">
+    <section class="g-hero">
+      <h1><small>HQ shell · bolder evolution</small>Meridian</h1>
+      <p>Meridian gives HQ one spatial rule and builds the whole shell from it. The window is a desk. The rail and the navigator sit directly on it, and the work lives on rounded sheets that float 8&nbsp;px above. The rail is a vertical map of five places (Design, Social, Work, Wiki, and Settings at the foot), and moving along it moves the sheet the same way: down the rail brings the next sheet up from below, up the rail brings it down from above, and Back only fades. The shell owns all navigation: every domain’s sections live in the navigator, and one bar in the title strip says where you are and unfolds in place into the only command palette. Design keeps its compact, fixed tab row as the head of its sheet, but the row now holds the current section’s views and tools and never navigation. Status sits in the navigator’s foot in plain words, and getting started docks on the desk, so nothing covers the page. Two chrome rows, 84&nbsp;px, sit above every page.</p>
+    </section>
+    <div class="g-moves">
+      <div class="g-move"><i>01</i><b>Desk and sheets</b><span>Rail and navigator sit on the window. Content floats on sheets with a lit top edge. The inspector is a second sheet beside the first.</span></div>
+      <div class="g-move"><i>02</i><b>The rail is a map</b><span>Five places on one axis. Each carries a status pip and, expanded, one live line. Rest on a place to peek its sections. Sheets travel the way you moved.</span></div>
+      <div class="g-move"><i>03</i><b>One bar</b><span>Location at rest, palette when opened. Recents, this page’s commands, navigation and search across all four domains share one list and one shortcut.</span></div>
+      <div class="g-move"><i>04</i><b>One job per row</b><span>The navigator navigates. The tab row switches views and holds tools. The navigator’s foot tells the truth about the data. Getting started lives on the desk.</span></div>
+    </div>
+
+    <section class="g-sec" id="live">
+      <h2>Live prototype</h2>
+      <p>Everything in this frame works. Structural changes run through the View Transitions API, the same mechanism as <code>navigateWithTransition</code> in <code>packages/hq-ui/src/motion/page-transition.ts</code>. Click inside the frame first so it receives keys.</p>
+      <div class="g-try">
+        <span>Click Work, then Design: the sheet follows the rail</span><span>Rest on another place to peek its sections</span><span><kbd class="m-kbd">Ctrl</kbd><kbd class="m-kbd">K</kbd> or click the bar</span><span>Type <code>cal</code>, then <kbd class="m-kbd">Tab</kbd> to change scope</span><span>Run “Dark palette…” and arrow through it</span><span>Compare, then the view tabs</span><span>Social, “Open” on the work item, then the return pill</span><span>Drag either grip, or focus it and use the arrow keys</span><span>Gear or <kbd class="m-kbd">Ctrl</kbd><kbd class="m-kbd">,</kbd> then <kbd class="m-kbd">Esc</kbd></span><span>Finish or collapse getting started</span><span>Drag the rail’s right edge to expand it</span><span><kbd class="m-kbd">?</kbd> for every shortcut</span>
+      </div>
+      <div class="g-shot wide"><div class="g-frame" data-screen="live" data-title="Live prototype"></div>
+        <div class="g-cap"><b>Live</b><span>1440 × 900. Resize the full-window version under 1000 px wide to get the narrow layout. Add <code>&amp;offline=work</code> to see an unreachable domain.</span><a class="g-open" target="_blank" rel="noopener">Open full window</a></div></div>
+    </section>
+
+    <section class="g-sec" id="screens">
+      <h2>Key screens</h2>
+      <p>Static states of the same markup, 1440 × 900. The theme and palette switches above apply to every frame. Renders of each, light and dark, are in <code>renders/</code>.</p>
+      <div class="g-grid">
+        <div class="g-shot"><div class="g-frame" data-screen="shell-design"></div><div class="g-cap"><b>shell-design</b><span>macOS strip. Flat navigator, tab row with tools only on Canvas, inspector as a companion sheet. The canvas starts at y = 84.</span><a class="g-open" target="_blank" rel="noopener">Open</a></div></div>
+        <div class="g-shot"><div class="g-frame" data-screen="shell-design-compare"></div><div class="g-cap"><b>shell-design-compare</b><span>The tab row holding the views of Compare: Strip, Before / after, Swipe stage, Matrix.</span><a class="g-open" target="_blank" rel="noopener">Open</a></div></div>
+        <div class="g-shot"><div class="g-frame" data-screen="shell-social"></div><div class="g-cap"><b>shell-social</b><span>Brand scope instead of project scope; “Sample data · not set up” in the navigator’s foot.</span><a class="g-open" target="_blank" rel="noopener">Open</a></div></div>
+        <div class="g-shot"><div class="g-frame" data-screen="shell-work"></div><div class="g-cap"><b>shell-work</b><span>Windows strip. Rail expanded to 208 px with one live line per place; a hovered row shows its key.</span><a class="g-open" target="_blank" rel="noopener">Open</a></div></div>
+        <div class="g-shot"><div class="g-frame" data-screen="palette-open"></div><div class="g-cap"><b>palette-open</b><span>The bar, opened in place. Continue, On this page, Go to. Design’s commands are rows here, not a second palette.</span><a class="g-open" target="_blank" rel="noopener">Open</a></div></div>
+        <div class="g-shot"><div class="g-frame" data-screen="peek"></div><div class="g-cap"><b>peek</b><span>Navigator closed. Resting on Work shows its sections; one click lands on any of them.</span><a class="g-open" target="_blank" rel="noopener">Open</a></div></div>
+        <div class="g-shot"><div class="g-frame" data-screen="first-run"></div><div class="g-cap"><b>first-run</b><span>Getting started docks in the navigator and never covers the sheet or its primary action.</span><a class="g-open" target="_blank" rel="noopener">Open</a></div></div>
+        <div class="g-shot"><div class="g-frame" data-screen="settings-overview"></div><div class="g-cap"><b>settings-overview</b><span>Settings is a place on the rail. One meter, one row per source, one fix each.</span><a class="g-open" target="_blank" rel="noopener">Open</a></div></div>
+        <div class="g-shot"><div class="g-frame" data-screen="settings-appearance"></div><div class="g-cap"><b>settings-appearance</b><span>Theme tiles, motion, the four dark palettes, and a role editor with a preview that stays in view.</span><a class="g-open" target="_blank" rel="noopener">Open</a></div></div>
+        <div class="g-shot"><div class="g-frame" data-screen="settings-updates"></div><div class="g-cap"><b>settings-updates</b><span>The update as five named steps, so “downloaded but not installed” is visible.</span><a class="g-open" target="_blank" rel="noopener">Open</a></div></div>
+      </div>
+    </section>
+
+    <section class="g-sec" id="narrow">
+      <h2>Narrow window, 760 × 560</h2>
+      <p>Under 1000 px the rail stays compact, the navigator becomes a drawer over the content and the sheet docks to the window edges. The bar, the tab row, the status words and every shortcut stay.</p>
+      <div class="g-grid">
+        <div class="g-shot wide"><div class="g-frame" data-screen="shell-narrow"></div><div class="g-cap"><b>shell-narrow</b><span>Four 760 × 560 windows on one sheet: navigator closed, navigator opened over the content, Design with its views folded into a menu, and Settings.</span><a class="g-open" target="_blank" rel="noopener">Open</a></div></div>
+      </div>
+      <div class="g-grid g-grid--3 x-gap">
+        <div class="g-shot"><div class="g-frame" data-screen="narrow" data-w="760" data-h="560"></div><div class="g-cap"><b>narrow</b><span>The sheet gets the full width.</span><a class="g-open" target="_blank" rel="noopener">Open</a></div></div>
+        <div class="g-shot"><div class="g-frame" data-screen="narrow-nav" data-w="760" data-h="560"></div><div class="g-cap"><b>narrow-nav</b><span>Same navigator, over a soft scrim.</span><a class="g-open" target="_blank" rel="noopener">Open</a></div></div>
+        <div class="g-shot"><div class="g-frame" data-screen="narrow-settings" data-w="760" data-h="560"></div><div class="g-cap"><b>narrow-settings</b><span>Categories become a strip.</span><a class="g-open" target="_blank" rel="noopener">Open</a></div></div>
+      </div>
+    </section>
+
+    <section class="g-sec" id="states">
+      <h2>Component and state sheets</h2>
+      <p>Each sheet is drawn with the same markup and stylesheet as the screens above, at rest in every state.</p>
+      <div class="g-grid">
+        <div class="g-shot wide"><div class="g-frame" data-screen="palette"></div><div class="g-cap"><b>palette</b><span>No query, mixed results, no results, searching, a module’s commands, and the shortcut sheet.</span><a class="g-open" target="_blank" rel="noopener">Open</a></div></div>
+        <div class="g-shot wide"><div class="g-frame" data-screen="getting-started"></div><div class="g-cap"><b>getting-started</b><span>First launch, collapsed to a counted ring in the rail, and complete.</span><a class="g-open" target="_blank" rel="noopener">Open</a></div></div>
+        <div class="g-shot wide"><div class="g-frame" data-screen="panels"></div><div class="g-cap"><b>panels</b><span>Navigator and inspector open, both closed, mid-drag; every splitter state.</span><a class="g-open" target="_blank" rel="noopener">Open</a></div></div>
+        <div class="g-shot wide"><div class="g-frame" data-screen="states"></div><div class="g-cap"><b>states</b><span>Sources menu, project switcher, return pill after following a reference, and an offline domain.</span><a class="g-open" target="_blank" rel="noopener">Open</a></div></div>
+        <div class="g-shot wide"><div class="g-frame" data-screen="sidebars"></div><div class="g-cap"><b>sidebars</b><span>One navigator anatomy for Design, Social, Work, Wiki and Settings.</span><a class="g-open" target="_blank" rel="noopener">Open</a></div></div>
+        <div class="g-shot wide"><div class="g-frame" data-screen="states-nav"></div><div class="g-cap"><b>states-nav</b><span>Rail, rows, view tab and title strip: rest, hover, pressed, selected, focus, loading and stale; macOS, Windows and Linux.</span><a class="g-open" target="_blank" rel="noopener">Open</a></div></div>
+        <div class="g-shot wide"><div class="g-frame" data-screen="states-tabrow"></div><div class="g-cap"><b>states-tabrow</b><span>Design’s tab row in every section, with the navigator closed, offline and narrow, and who owns what.</span><a class="g-open" target="_blank" rel="noopener">Open</a></div></div>
+        <div class="g-shot wide"><div class="g-frame" data-screen="states-command"></div><div class="g-cap"><b>states-command</b><span>The bar at rest, toasts, the project switcher and getting started as components.</span><a class="g-open" target="_blank" rel="noopener">Open</a></div></div>
+        <div class="g-shot wide"><div class="g-frame" data-screen="motion"></div><div class="g-cap"><b>motion</b><span>Static storyboard: three or four key frames for each of the eight required transitions.</span><a class="g-open" target="_blank" rel="noopener">Open</a></div></div>
+      </div>
+    </section>
+
+    <section class="g-sec" id="motion">
+      <h2>Motion</h2>
+      <p>Twelve loops in CSS only, on the same tokens as the prototype and moving nothing but <code>transform</code> and <code>opacity</code>. The first eight are the required demonstrations; “Hover and press” is interactive. With reduced motion every loop rests on its settled frame and the live prototype changes state with no movement.</p>
+      <div class="lab">
+        <div class="lab-card"><div class="lab-stage lab-deck"><div class="lab-rail"><span class="pill"></span><i></i><i></i><i></i><i></i></div><div class="lab-sheet a"></div><div class="lab-sheet b"></div></div><b>Domain switch</b><span>Down the rail: the old sheet fades in 90 ms, the next rises 24 px. Up the rail: it arrives from above. The pill is one object that travels.</span><code>240 ms · --hq-ease-enter</code></div>
+        <div class="lab-card"><div class="lab-stage lab-side"><div class="lab-rail"><i></i><i></i><i></i><i></i></div><div class="lab-nav"><i class="on"></i><i></i><i></i><i></i></div><div class="lab-sheet"><span class="edge"></span></div></div><b>Sidebar collapse and restore</b><span>The navigator’s rows fade out first; the sheet’s edge then travels to the rail with no overshoot and comes back to the stored width.</span><code>360 ms · --hq-ease-spring-soft</code></div>
+        <div class="lab-card"><div class="lab-stage lab-wide"><div class="lab-rail"><span class="pill"></span><i></i><i></i><i></i><i></i></div><div class="labels"><b></b><b></b><b></b><b></b></div><div class="lab-sheet"></div></div><b>Rail compact and expand</b><span>Icons hold their place. The selection stretches, labels fade in beside the icons, and the sheet gives way by 144 px.</span><code>360 ms · --hq-ease-spring-soft</code></div>
+        <div class="lab-card"><div class="lab-stage lab-bar"><div class="lab-sheet"></div><div class="scrim"></div><div class="bar"></div><div class="panel"><div class="rows a"><i></i><i></i><i></i><i></i></div><div class="rows b"><i></i><i></i><i></i><i></i></div></div></div><b>Palette open and result change</b><span>The palette grows out of the bar and folds back into it. New results replace old ones with a 90 ms dip in opacity and no movement.</span><code>240 ms open · 160 ms close</code></div>
+        <div class="lab-card"><div class="lab-stage lab-cat"><div class="lab-nav"><span class="pill"></span><i></i><i></i><i></i><i></i></div><div class="lab-sheet a"></div><div class="lab-sheet b"></div></div><b>Settings category change</b><span>The row pill slides to the new category, the page head cross-fades and the form rises 8 px. Same rule as any section switch.</span><code>160 ms pill · 240 ms body</code></div>
+        <div class="lab-card"><div class="lab-stage lab-theme"><div class="scene" data-hq-token-scope data-theme="light"><div class="lab-rail"><span class="pill"></span><i></i><i></i><i></i><i></i></div><div class="lab-sheet"></div></div><div class="scene over" data-hq-token-scope data-theme="dark" data-palette="graphite"><div class="lab-rail"><span class="pill"></span><i></i><i></i><i></i><i></i></div><div class="lab-sheet"></div></div></div><b>Theme change</b><span>One cross-fade of the whole window. Nothing moves, and captured artwork is identical in both frames.</span><code>160 ms · --hq-ease-standard</code></div>
+        <div class="lab-card"><div class="lab-stage lab-setup"><div class="lab-rail"><i></i><i></i><i></i><i></i></div><div class="card"></div><div class="dot"></div><div class="lab-sheet"></div></div><b>Getting-started collapse</b><span>The card folds toward the rail’s foot and a counted ring pops there. Unfolding plays it back on a small spring.</span><code>160 ms fold · 240 ms unfold</code></div>
+        <div class="lab-card"><div class="lab-stage lab-ret"><span class="hist"></span><span class="ret"></span><div class="lab-sheet a"></div><div class="lab-sheet b"></div></div><b>Return pill</b><span>After a reference is followed, the pill pops beside Back once the new page has landed, so it reads as a consequence.</span><code>160 ms · delay 160 ms · --hq-ease-spring</code></div>
+        <div class="lab-card"><div class="lab-stage lab-hover"><button class="m-rail-item" type="button"><span class="m-rail-ico"><svg class="i lg" viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="5" width="16" height="14" rx="2.5"/><path d="M4 10h16M9 10v9"/></svg></span><span class="m-rail-label">Work</span></button><span class="hint">Hover, then press</span></div><b>Hover and press</b><span>The icon lifts 1 px on the snappy spring and compresses on press. Colour changes in 90 ms.</span><code>160 ms · --hq-ease-spring-snappy</code></div>
+        <div class="lab-card"><div class="lab-stage lab-grip"><div class="lab-nav"><i class="on"></i><i></i><i></i><i></i></div><div class="lab-sheet"></div><span class="grip"></span><span class="read">264 px</span></div><b>Splitter: lift, follow, drop</b><span>The handle grows under the pointer, the edge follows 1:1 with no easing, then settles onto the nearest snap.</span><code>1:1 drag · 360 ms settle</code></div>
+        <div class="lab-card"><div class="lab-stage lab-toast"><div class="lab-sheet"></div><div class="toast"></div></div><b>Toast</b><span>Rises 16 px from the sheet’s foot, drains a hairline for 4 s, leaves quickly. Errors do not drain.</span><code>240 ms in · 90 ms out</code></div>
+        <div class="lab-card"><div class="lab-stage lab-peek"><div class="lab-rail"><span class="pill"></span><i></i><i></i><i></i><i></i></div><div class="lab-sheet"></div><div class="fly"></div></div><b>Peek</b><span>After a 400 ms rest the flyout pops from the rail item. Moving to the next item swaps it in 70 ms.</span><code>160 ms · --hq-ease-spring</code></div>
+      </div>
+
+      <h2 class="g-sub">Motion spec</h2>
+      <p>Durations: <code>--hq-duration-instant</code> 60 ms, <code>-fast</code> 90, <code>-base</code> 160, <code>-slow</code> 240, <code>-slower</code> 360. Existing curves: <code>--hq-ease-standard</code>, <code>-enter</code>, <code>-exit</code>, <code>-spring</code>. Proposed: <code>--hq-ease-spring-soft</code>, <code>--hq-ease-spring-snappy</code> and <code>--hq-motion-distance-xl</code>. Fast out, slow in. Back never rises.</p>
+      <table class="g-table">
+        <thead><tr><th>Trigger</th><th>Element</th><th>Property</th><th>Duration token</th><th>Curve</th><th>Distance or scale</th><th>Reduced motion</th></tr></thead>
+        <tbody>
+          <tr><td>Domain switch</td><td>Rail pill</td><td><code>transform</code> (one shared element)</td><td><code>slow</code>; <code>slower</code> to or from Settings</td><td><code>spring</code>; <code>standard</code> for the long run</td><td>52 px per place</td><td class="dim">Jumps to the new place</td></tr>
+          <tr><td></td><td>Outgoing sheet and navigator</td><td><code>opacity</code></td><td><code>fast</code></td><td><code>exit</code></td><td>none</td><td class="dim">Instant swap</td></tr>
+          <tr><td></td><td>Incoming sheet and navigator</td><td><code>opacity</code>, <code>translateY</code></td><td><code>slow</code></td><td><code>enter</code></td><td><code>distance-xl</code> 24 px, from below going down the rail, from above going up</td><td class="dim">Appears in place</td></tr>
+          <tr><td>Back, return pill, Esc from Settings</td><td>Sheet and navigator</td><td><code>opacity</code> only</td><td>out <code>fast</code>, in <code>slow</code></td><td><code>exit</code>, <code>standard</code></td><td>none</td><td class="dim">Instant swap</td></tr>
+          <tr><td>Section or Settings category change</td><td>Navigator row pill</td><td><code>transform</code> (shared element)</td><td><code>base</code></td><td><code>standard</code></td><td>32 px per row</td><td class="dim">Jumps</td></tr>
+          <tr><td></td><td>Sheet head</td><td><code>opacity</code></td><td>out <code>fast</code>, in <code>base</code></td><td><code>exit</code>, <code>standard</code></td><td>none</td><td class="dim">Instant swap</td></tr>
+          <tr><td></td><td>Sheet body</td><td><code>opacity</code>, <code>translateY</code></td><td>out <code>fast</code>, in <code>slow</code></td><td><code>exit</code>, <code>enter</code></td><td><code>distance-md</code> 8 px</td><td class="dim">Instant swap</td></tr>
+          <tr><td>View switch in the tab row</td><td>Tab thumb; sheet body</td><td><code>transform</code>; <code>opacity</code></td><td><code>base</code></td><td><code>standard</code></td><td>thumb travels to the tab; the row itself does not move</td><td class="dim">Instant swap</td></tr>
+          <tr><td>Sidebar collapse and restore</td><td>Sheet edge, splitter</td><td><code>transform</code> of the snapshot group</td><td><code>slower</code></td><td><code>spring-soft</code></td><td>stored width + 8 px (240 px by default)</td><td class="dim">Instant</td></tr>
+          <tr><td></td><td>Navigator</td><td><code>opacity</code></td><td>out <code>fast</code>; in <code>slow</code> after <code>fast</code></td><td><code>exit</code>; <code>standard</code></td><td>none</td><td class="dim">Instant</td></tr>
+          <tr><td>Rail compact and expand</td><td>Rail items, rail foot, navigator, sheet</td><td><code>transform</code> of the snapshot groups; labels <code>opacity</code></td><td><code>slower</code>; labels <code>base</code></td><td><code>spring-soft</code>; <code>standard</code></td><td>144 px (64 to 208)</td><td class="dim">Instant</td></tr>
+          <tr><td>Palette open</td><td>Bar becoming the palette</td><td><code>transform</code> (one shared element); contents <code>opacity</code></td><td><code>slow</code>; contents <code>base</code></td><td><code>enter</code>; <code>standard</code></td><td>440 × 28 to 640 × up to 560, anchored at the top</td><td class="dim">Appears in place</td></tr>
+          <tr><td></td><td>Scrim</td><td><code>opacity</code></td><td><code>base</code></td><td><code>standard</code></td><td>none</td><td class="dim">Instant</td></tr>
+          <tr><td>Palette close</td><td>Palette becoming the bar; scrim</td><td>same, reversed; <code>opacity</code></td><td><code>base</code>; <code>fast</code></td><td><code>exit</code></td><td>none</td><td class="dim">Disappears</td></tr>
+          <tr><td>Palette result change</td><td>Result list</td><td><code>opacity</code> 0.4 to 1</td><td><code>fast</code></td><td><code>standard</code></td><td>no movement, so rows never slide under the pointer</td><td class="dim">Instant</td></tr>
+          <tr><td>Palette active row</td><td>Row background</td><td>colour</td><td><code>instant</code></td><td><code>standard</code></td><td>none</td><td class="dim">Instant</td></tr>
+          <tr><td>Palette nested page</td><td>Result list</td><td><code>opacity</code>, <code>translateX</code></td><td><code>slow</code></td><td><code>enter</code></td><td><code>distance-lg</code> 16 px from the end side</td><td class="dim">Instant swap</td></tr>
+          <tr><td>Theme or palette change</td><td>Whole window</td><td><code>opacity</code> cross-fade; artwork is identical in both frames</td><td><code>base</code></td><td><code>standard</code></td><td>none</td><td class="dim">Instant</td></tr>
+          <tr><td>Getting started collapses</td><td>Card</td><td><code>opacity</code>, <code>scale</code> toward its bottom-left corner</td><td><code>base</code></td><td><code>exit</code></td><td>to 0.6</td><td class="dim">Disappears</td></tr>
+          <tr><td></td><td>Ring in the rail foot</td><td><code>opacity</code>, <code>scale</code></td><td><code>slow</code></td><td><code>spring-snappy</code></td><td>from 0.96</td><td class="dim">Appears</td></tr>
+          <tr><td>Getting started reopens</td><td>Card</td><td><code>opacity</code>, <code>scale</code></td><td><code>slow</code></td><td><code>spring</code></td><td>from 0.6</td><td class="dim">Appears</td></tr>
+          <tr><td>A step is completed</td><td>Tick; ring around it; row</td><td><code>scale</code>; <code>scale</code> + <code>opacity</code>; background colour</td><td><code>slow</code>; <code>slower</code>; 3 × <code>slower</code></td><td><code>spring-snappy</code>; <code>standard</code></td><td>tick from 0.96; ring 1 to 2.2</td><td class="dim">State change only</td></tr>
+          <tr><td>Return pill appears</td><td>Pill beside Back</td><td><code>opacity</code>, <code>scale</code></td><td><code>base</code>, after a <code>base</code> delay</td><td><code>spring</code></td><td>from 0.96</td><td class="dim">Appears</td></tr>
+          <tr><td>Return pill leaves</td><td>Pill</td><td><code>opacity</code></td><td><code>fast</code></td><td><code>exit</code></td><td>none</td><td class="dim">Disappears</td></tr>
+          <tr><td>Inspector opens or closes</td><td>Companion sheet; main sheet</td><td><code>opacity</code> + <code>translateX</code>; <code>transform</code> of the snapshot group</td><td>in <code>slow</code>, out <code>fast</code>; <code>slower</code></td><td><code>enter</code>, <code>exit</code>; <code>spring-soft</code></td><td><code>distance-lg</code> 16 px; 312 px of width</td><td class="dim">Instant</td></tr>
+          <tr><td>Splitter: hover or focus</td><td>Handle</td><td><code>scaleY</code>; colour</td><td><code>base</code>; <code>fast</code></td><td><code>spring-snappy</code>; <code>standard</code></td><td>32 to 64 px tall</td><td class="dim">Colour only</td></tr>
+          <tr><td>Splitter: drag</td><td>Panel width, width read-out</td><td>direct manipulation, not an animation</td><td>none</td><td>none (1:1)</td><td>snaps within 7 px at 208, 232, 264 (navigator) and 304, 360 (inspector)</td><td class="dim">Same</td></tr>
+          <tr><td>Splitter: drop</td><td>Sheet edge</td><td><code>transform</code> of the snapshot group</td><td><code>slower</code></td><td><code>spring-soft</code></td><td>to the snap, or closed under the floor</td><td class="dim">Instant</td></tr>
+          <tr><td>Rest 400 ms on a rail item, or →</td><td>Peek flyout</td><td><code>opacity</code>, <code>scale</code></td><td><code>base</code>; swap 70 ms; leaves with no animation after a 240 ms grace</td><td><code>spring</code></td><td>from 0.96</td><td class="dim">Appears</td></tr>
+          <tr><td>Sources, project switcher, tooltip</td><td>Popover</td><td><code>opacity</code>, <code>scale</code> from its anchor corner</td><td><code>base</code></td><td><code>spring</code></td><td>from 0.96</td><td class="dim">Appears</td></tr>
+          <tr><td>Narrow: navigator opens</td><td>Drawer; scrim</td><td><code>translateX</code>; <code>opacity</code></td><td><code>slow</code>; <code>base</code></td><td><code>spring-soft</code>; <code>standard</code></td><td>its full width</td><td class="dim">Instant</td></tr>
+          <tr><td>A command reports its result</td><td>Toast; drain hairline</td><td><code>opacity</code> + <code>translateY</code>; <code>scaleX</code></td><td>in <code>slow</code>, out <code>fast</code>; 4 s</td><td><code>spring</code>, <code>exit</code>; linear</td><td><code>distance-lg</code> 16 px</td><td class="dim">Appears; hairline static; same 4 s life</td></tr>
+          <tr><td>Hover and press</td><td>Rail icon; buttons</td><td><code>translateY</code>, <code>scale</code>; colour</td><td><code>base</code>; <code>fast</code></td><td><code>spring-snappy</code>; <code>standard</code></td><td>1 px lift; press to 0.97</td><td class="dim">Colour only</td></tr>
+          <tr><td>Keyboard focus</td><td>Focus ring</td><td>none</td><td>none</td><td>none</td><td>2 px ring, 2 px offset</td><td class="dim">Same</td></tr>
+        </tbody>
+      </table>
+    </section>
+
+    <section class="g-sec" id="tokens">
+      <h2>Proposed tokens</h2>
+      <p><code>tokens/hq-tokens.css</code> and <code>tokens/hq-tokens.json</code> are unmodified copies. <code>tokens/palettes.css</code> is generated from <code>PALETTE_PRESETS</code> and <code>paletteTokens</code>. These are the only additions, defined in <code>tokens/proposed.css</code>. Light and dark values are given where they differ.</p>
+      <table class="g-table">
+        <thead><tr><th>Token</th><th>Value</th><th>Used for</th></tr></thead>
+        <tbody>
+          <tr><td><code>--hq-size-sheet-gap</code></td><td>8px</td><td class="dim">Gutter between sheets and to the window edge</td></tr>
+          <tr><td><code>--hq-size-sheet-head</code></td><td>44px</td><td class="dim">The one head row on every sheet; in Design it is the tab row</td></tr>
+          <tr><td><code>--hq-size-rail-width-expanded</code></td><td>208px</td><td class="dim">Expanded rail: label plus one live status line</td></tr>
+          <tr><td><code>--hq-size-omnibar-width</code>, <code>-height</code></td><td>440px, 28px</td><td class="dim">The bar at rest</td></tr>
+          <tr><td><code>--hq-size-palette-width</code></td><td>640px</td><td class="dim">The bar, opened</td></tr>
+          <tr><td><code>--hq-size-titlebar-inset-controls</code></td><td>138px</td><td class="dim">Space kept for the Windows caption-button overlay</td></tr>
+          <tr><td><code>--hq-size-pip</code></td><td>10px</td><td class="dim">Status pip on rail items and rows</td></tr>
+          <tr><td><code>--hq-size-grip</code></td><td>4px</td><td class="dim">Splitter handle thickness</td></tr>
+          <tr><td><code>--hq-size-companion-width</code></td><td>304px</td><td class="dim">Inspector as a companion sheet (304 + 8 gap replaces the 320 column)</td></tr>
+          <tr><td><code>--hq-edge-light</code></td><td>white 90 % / white 7 %</td><td class="dim">Top rim on sheets, filled selection and raised controls</td></tr>
+          <tr><td><code>--hq-desk-well</code></td><td>ink 4.5 % / black 20 %</td><td class="dim">Recessed fields on the desk: the bar at rest, segmented tracks</td></tr>
+          <tr><td><code>--hq-scrim-soft</code></td><td>ink 16 % / black 36 %</td><td class="dim">Scrim behind the palette and the narrow drawer</td></tr>
+          <tr><td><code>--hq-shadow-sheet</code></td><td>1 px ring + soft 28 px drop / inset rim + 32 px drop</td><td class="dim">Resting elevation of a sheet; never animated</td></tr>
+          <tr><td><code>--hq-shadow-float</code></td><td>20 px drop + ring / 28 px drop + ring</td><td class="dim">Small floating parts: tooltip, width read-out</td></tr>
+          <tr><td><code>--hq-ease-spring-soft</code></td><td><code>linear()</code> spring, no overshoot</td><td class="dim">Layout moves: navigator, inspector, rail width, drawer</td></tr>
+          <tr><td><code>--hq-ease-spring-snappy</code></td><td><code>linear()</code> spring, about 8 % overshoot</td><td class="dim">Pick-up and tiny confirmations: icon lift, handle, tick</td></tr>
+          <tr><td><code>--hq-motion-distance-xl</code></td><td>24px (0 when reduced)</td><td class="dim">Deck shift: a sheet arriving from the next place on the rail</td></tr>
+          <tr><td><code>--hq-z-peek</code></td><td>35</td><td class="dim">Peek flyout, between drawer (30) and popover (40)</td></tr>
+          <tr><td><code>--hq-type-mono-meta</code></td><td>500 10.5px/14px mono</td><td class="dim">System metadata only: chords, counts, versions, times</td></tr>
+          <tr><td><code>--hq-type-nav</code></td><td>500 13px/20px sans</td><td class="dim">Navigator and palette rows</td></tr>
+        </tbody>
+      </table>
+      <p class="g-foot">Fictional sample data throughout. No network requests, no web fonts, inline SVG only. The rationale, flows, accessibility notes and self-critique are in <code>rationale.md</code> next to this file.</p>
+    </section>
+  </div>
+</main>
+
+<script src="meridian-data.js"></script>
+<script src="meridian.js"></script>
+<script src="meridian-app.js"></script>
+</body>
+</html>
