@@ -1024,11 +1024,19 @@
      "in": [
       "modules/design/ui/src/view/DesignChrome.tsx"
      ]
+    },
+    {
+     "kind": "attr",
+     "value": "data-collapsed",
+     "in": [
+      "packages/hq-ui/src/components/Splitter.tsx"
+     ]
     }
    ],
    "states": [
     "value, min, max, `side: start|end`; collapsed grips stay focusable; pointer cancellation emits no resize",
-    "consumers persist their own width and remembered restore width"
+    "consumers persist their own width and remembered restore width",
+    "optional `panelRef`: a collapse or restore of 64 px or more glides the panel width (slower duration, soft spring; never during a drag or an arrow step, and not at all under reduced motion); `data-collapsed` is set while the value is at its minimum"
    ],
    "keyboard": [
     "Arrow keys resize, Home/End, Enter toggles, double-click restores"
@@ -1253,7 +1261,8 @@
     "StateView: empty / error / unavailable / loading glyph + text + action grouped",
     "InlineNotice: bar and block variants, tones, optional actions with busy labels",
     "Skeleton placeholders for first load",
-    "ErrorBoundary resets on route/project change"
+    "ErrorBoundary resets on route/project change",
+    "motion follows the shared tokens: under reduced motion every duration collapses to 0 ms and nothing slides or scales; the Skeleton sheen turns off, the spinner slows, and where an element would otherwise pop over content (dialog and sheet scrim, toast) an opacity-only fade of `--hq-duration-reduced-fade` (90 ms) remains"
    ],
    "keyboard": [],
    "shared": [
@@ -1295,7 +1304,9 @@
     "packages/hq-ui/src/components/Tabs.tsx",
     "packages/hq-ui/src/components/Button.tsx",
     "packages/hq-ui/src/components/Portal.tsx",
-    "packages/hq-ui/src/components/PreservedContent.tsx"
+    "packages/hq-ui/src/components/PreservedContent.tsx",
+    "packages/hq-ui/src/components/modal.ts",
+    "packages/hq-ui/src/motion/Presence.tsx"
    ],
    "selectors": [
     {
@@ -1316,11 +1327,26 @@
     {
      "kind": "class",
      "value": "hq-tabs"
+    },
+    {
+     "kind": "class",
+     "value": "hq-tab-indicator",
+     "in": [
+      "packages/hq-ui/src/components/Tabs.tsx"
+     ]
+    },
+    {
+     "kind": "attr",
+     "value": "data-hq-overlay",
+     "in": [
+      "packages/hq-ui/src/components/Menu.tsx"
+     ]
     }
    ],
    "states": [
     "Dialog: open/closed, `role` dialog or alertdialog, initial focus ref, actions slot; Menu: checked and disabled items, radio semantics; Tabs: controlled selected id",
-    "Portal-mounted content (drag ghosts, toasts) lives outside module scroll containers"
+    "Portal-mounted content (drag ghosts, toasts) lives outside module scroll containers",
+    "Dialog and Menu stay mounted, inert and hidden from assistive technology until their exit animation ends (focus returns when they close, and a menu keeps `data-hq-overlay=\"open\"` until it leaves the DOM); Tabs draw the selected fill as one indicator (`hq-tab-indicator`) that glides between tabs where the browser can measure them, and fall back to the selected tab's own fill otherwise"
    ],
    "keyboard": [
     "Dialog traps focus and closes on Escape; Menu: Arrow keys, Enter, Escape; Tabs: Arrow keys, Home/End"
@@ -1336,6 +1362,310 @@
    "evidence": [
     {
      "journey": "entry points, states and selectors derived from source (no check run)",
+     "state": "unverified"
+    }
+   ]
+  },
+  {
+   "id": "shared.form-controls",
+   "title": "Shared form controls",
+   "domain": "shared",
+   "status": "partial",
+   "doc": "surfaces-shell.md#shared-form-controls",
+   "entry": [
+    "Package exports only: `TextField` (and `multiline`), `TextArea`, `Select`, `Checkbox`, `RadioGroup`, `Switch`, `SegmentedControl`, `Chip`, `Kbd`"
+   ],
+   "destinations": [],
+   "sources": [
+    "packages/hq-ui/src/components/fields.tsx",
+    "packages/hq-ui/src/components/choice.tsx",
+    "packages/hq-ui/src/components/SegmentedControl.tsx",
+    "packages/hq-ui/src/components/Chip.tsx",
+    "packages/hq-ui/src/components/Kbd.tsx",
+    "packages/hq-ui/src/components/controls.css",
+    "packages/hq-ui/src/components/internal.ts"
+   ],
+   "selectors": [
+    {
+     "kind": "class",
+     "value": "hq-field"
+    },
+    {
+     "kind": "class",
+     "value": "hq-field-input"
+    },
+    {
+     "kind": "class",
+     "value": "hq-select-input"
+    },
+    {
+     "kind": "class",
+     "value": "hq-check"
+    },
+    {
+     "kind": "class",
+     "value": "hq-radiogroup"
+    },
+    {
+     "kind": "class",
+     "value": "hq-switch"
+    },
+    {
+     "kind": "class",
+     "value": "hq-segmented"
+    },
+    {
+     "kind": "class",
+     "value": "hq-chip"
+    },
+    {
+     "kind": "class",
+     "value": "hq-kbd"
+    },
+    {
+     "kind": "attr",
+     "value": "role=\"switch\"",
+     "in": [
+      "packages/hq-ui/src/components/choice.tsx"
+     ]
+    },
+    {
+     "kind": "attr",
+     "value": "role=\"radiogroup\"",
+     "in": [
+      "packages/hq-ui/src/components/choice.tsx",
+      "packages/hq-ui/src/components/SegmentedControl.tsx"
+     ]
+    },
+    {
+     "kind": "attr",
+     "value": "aria-checked",
+     "in": [
+      "packages/hq-ui/src/components/SegmentedControl.tsx"
+     ]
+    },
+    {
+     "kind": "attr",
+     "value": "aria-pressed",
+     "in": [
+      "packages/hq-ui/src/components/Chip.tsx"
+     ]
+    },
+    {
+     "kind": "attr",
+     "value": "aria-busy",
+     "in": [
+      "packages/hq-ui/src/components/fields.tsx",
+      "packages/hq-ui/src/components/choice.tsx"
+     ]
+    },
+    {
+     "kind": "attr",
+     "value": "data-disabled",
+     "in": [
+      "packages/hq-ui/src/components/fields.tsx",
+      "packages/hq-ui/src/components/choice.tsx"
+     ]
+    },
+    {
+     "kind": "attr",
+     "value": "data-readonly",
+     "in": [
+      "packages/hq-ui/src/components/fields.tsx",
+      "packages/hq-ui/src/components/choice.tsx"
+     ]
+    }
+   ],
+   "states": [
+    "TextField, TextArea, Select: label always present (`hideLabel` keeps it for assistive technology), description and error tied with `aria-describedby`, `error` or `invalid` set `aria-invalid`, `busy` sets `aria-busy` with a spinner and stays editable, disabled and read-only through the native attributes, sizes sm 24 px / md 30 px / lg 36 px, start and end adornments",
+    "Checkbox: checked, indeterminate, read-only (focusable, cannot change), disabled, invalid; Switch: on/off, busy (ignores input, spinner in the thumb), read-only, disabled; RadioGroup: controlled or uncontrolled, horizontal or vertical, read-only, disabled, required, error",
+    "SegmentedControl: radio semantics, one tab stop, one sliding selected fill (transform only, still under reduced motion), empty state when nothing is chosen, icon-only segments take an `ariaLabel`",
+    "Chip: static, filter (`aria-pressed`) and removable (named remove button); Kbd: one cap or a `keys` list read as \"plus\"",
+    "native inputs back every control, so form participation, `disabled` and `required` work natively; every control has a forced-colours rule and no state relies on colour alone"
+   ],
+   "keyboard": [
+    "Checkbox and Switch: Space toggles; RadioGroup and SegmentedControl: one tab stop, Arrow keys move choice and focus together (wrapping, skipping disabled), Home/End jump; Chip filter: Enter or Space toggles; removable Chip: Delete or Backspace on the remove button"
+   ],
+   "shared": [
+    "TextField",
+    "TextArea",
+    "Select",
+    "Checkbox",
+    "RadioGroup",
+    "Switch",
+    "SegmentedControl",
+    "Chip",
+    "Kbd"
+   ],
+   "covers": [],
+   "evidence": [
+    {
+     "journey": "roles, names, keyboard paths and states in happy-dom unit tests (packages/hq-ui/test/controls.test.tsx)",
+     "state": "verified",
+     "note": "2026-12-01, branch design/hq-overhaul-b1-kit-20261201; happy-dom has no layout, pixels, animation engine or assistive technology"
+    },
+    {
+     "journey": "rendering, motion and forced-colours in a browser, and every consumer",
+     "state": "unverified"
+    }
+   ]
+  },
+  {
+   "id": "shared.floating-overlays",
+   "title": "Shared tooltip, popover and sheet",
+   "domain": "shared",
+   "status": "partial",
+   "doc": "surfaces-shell.md#shared-tooltip-popover-and-sheet",
+   "entry": [
+    "Package exports only: `Tooltip`, `Popover`, `Sheet` (plus `computeFloatingPosition`)"
+   ],
+   "destinations": [],
+   "sources": [
+    "packages/hq-ui/src/components/Tooltip.tsx",
+    "packages/hq-ui/src/components/Popover.tsx",
+    "packages/hq-ui/src/components/Sheet.tsx",
+    "packages/hq-ui/src/components/floating.ts",
+    "packages/hq-ui/src/components/overlays.css",
+    "packages/hq-ui/src/components/modal.ts",
+    "packages/hq-ui/src/motion/Presence.tsx"
+   ],
+   "selectors": [
+    {
+     "kind": "class",
+     "value": "hq-tooltip"
+    },
+    {
+     "kind": "class",
+     "value": "hq-popover"
+    },
+    {
+     "kind": "class",
+     "value": "hq-sheet"
+    },
+    {
+     "kind": "class",
+     "value": "hq-floating"
+    },
+    {
+     "kind": "attr",
+     "value": "role=\"tooltip\"",
+     "in": [
+      "packages/hq-ui/src/components/Tooltip.tsx"
+     ]
+    },
+    {
+     "kind": "attr",
+     "value": "aria-modal=\"true\"",
+     "in": [
+      "packages/hq-ui/src/components/Sheet.tsx"
+     ]
+    },
+    {
+     "kind": "attr",
+     "value": "data-hq-overlay",
+     "in": [
+      "packages/hq-ui/src/components/Popover.tsx",
+      "packages/hq-ui/src/components/Sheet.tsx",
+      "packages/hq-ui/src/components/Tooltip.tsx"
+     ]
+    },
+    {
+     "kind": "attr",
+     "value": "data-hq-layer",
+     "in": [
+      "packages/hq-ui/src/components/Popover.tsx",
+      "packages/hq-ui/src/components/modal.ts"
+     ]
+    },
+    {
+     "kind": "attr",
+     "value": "data-placement",
+     "in": [
+      "packages/hq-ui/src/components/overlays.css"
+     ]
+    }
+   ],
+   "states": [
+    "Tooltip: opens after 400 ms of hover intent (at once on keyboard focus, and at once when another tooltip closed within 500 ms), stays open while the pointer is over the trigger or the tooltip, Escape or a press dismisses it, one open at a time, `aria-describedby` on the trigger only while open, ignores touch hover, `disabled` never opens",
+    "Popover: controlled or uncontrolled, render-prop `close`, `role=\"dialog\"` named by `label`, flips and slides to stay on screen (`data-placement` sets its transform origin), outside press closes without taking focus from what was pressed",
+    "Sheet: modal side overlay (`side` start or end, mirrored in right-to-left), title, description, body, actions and a built-in Close button unless `hideClose`, `dismissOnScrim`",
+    "all three render through Portal, scale or slide in with the shared tokens, stay mounted (inert, `aria-hidden`) until their exit animation ends, and skip the exit under reduced motion; Popover and Sheet carry `data-hq-overlay=\"open\"` until they unmount, Tooltip carries `data-hq-overlay=\"tooltip\"`"
+   ],
+   "keyboard": [
+    "Popover: focus moves in on open; Escape closes and returns focus to the trigger; Tab off either end closes and returns focus to the trigger; Sheet: Tab is trapped, Escape closes, focus returns to the opener; Tooltip: Escape dismisses without closing a dialog around it"
+   ],
+   "shared": [
+    "Tooltip",
+    "Popover",
+    "Sheet",
+    "Portal"
+   ],
+   "covers": [],
+   "evidence": [
+    {
+     "journey": "roles, names, keyboard paths and states in happy-dom unit tests (packages/hq-ui/test/overlays.test.tsx)",
+     "state": "verified",
+     "note": "2026-12-01, branch design/hq-overhaul-b1-kit-20261201; happy-dom has no layout, pixels, animation engine or assistive technology"
+    },
+    {
+     "journey": "rendering, motion and forced-colours in a browser, and every consumer",
+     "state": "unverified"
+    }
+   ]
+  },
+  {
+   "id": "shared.command-registry",
+   "title": "Shared command registry",
+   "domain": "shared",
+   "status": "partial",
+   "doc": "surfaces-shell.md#shared-command-registry",
+   "entry": [
+    "Package exports only: `CommandRegistryProvider`, `useRegisterCommands(scope, commands)`, `useRegisteredCommands()` and the `HostCommand` type"
+   ],
+   "destinations": [],
+   "sources": [
+    "packages/hq-ui/src/nav/command-registry.tsx",
+    "packages/hq-ui/src/nav/index.ts"
+   ],
+   "selectors": [
+    {
+     "kind": "text",
+     "value": "CommandRegistryProvider"
+    },
+    {
+     "kind": "text",
+     "value": "useRegisterCommands"
+    },
+    {
+     "kind": "text",
+     "value": "useRegisteredCommands"
+    },
+    {
+     "kind": "text",
+     "value": "disabledReason"
+    }
+   ],
+   "states": [
+    "a view registers commands while it is mounted; changing them updates the registry in place, unmounting or changing the scope removes them",
+    "scopes keep their registration order; the last registration of an id wins and keeps the earlier place",
+    "`run` always calls the registering view's latest closure, does nothing once its registration is gone, and does nothing while `disabledReason` is set (the command is still listed so a palette can show why)",
+    "the registry republishes only when what a palette shows changes; a nested provider is a separate registry; outside a provider the hooks do nothing"
+   ],
+   "keyboard": [],
+   "shared": [
+    "CommandRegistryProvider",
+    "useRegisterCommands",
+    "useRegisteredCommands"
+   ],
+   "covers": [],
+   "evidence": [
+    {
+     "journey": "roles, names, keyboard paths and states in happy-dom unit tests (packages/hq-ui/test/command-registry.test.tsx)",
+     "state": "verified",
+     "note": "2026-12-01, branch design/hq-overhaul-b1-kit-20261201; happy-dom has no layout, pixels, animation engine or assistive technology"
+    },
+    {
+     "journey": "the shell palette consuming it",
      "state": "unverified"
     }
    ]
@@ -2626,7 +2956,8 @@
    ],
    "states": [
     "the native preview view hides while one of these markers is present and returns when it is gone",
-    "Settings open also hides it (`overlayDesktopPreview`)"
+    "Settings open also hides it (`overlayDesktopPreview`)",
+    "kit overlays hold the fence until they leave the DOM, exits included: `Menu`, `Popover` and `Sheet` carry `data-hq-overlay=\"open\"` while mounted (a leaving dialog, popover or sheet also still has `role=\"dialog\"`); `Tooltip` uses `data-hq-overlay=\"tooltip\"`, which does not hide the native view"
    ],
    "keyboard": [],
    "shared": [],

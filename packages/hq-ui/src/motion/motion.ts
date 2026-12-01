@@ -13,8 +13,18 @@ export const MOTION_EASINGS = {
   exit: 'cubic-bezier(0.4, 0, 1, 1)',
   enter: 'cubic-bezier(0.05, 0.7, 0.1, 1)',
   spring: 'linear(0, 0.059 4%, 0.193 8%, 0.357 12%, 0.519 16%, 0.664 20%, 0.808 25%, 0.910 30%, 0.975 35%, 1.011 40%, 1.030 47%, 1.028 55%, 1.016 65%, 1.003 80%, 1)',
+  /** No overshoot: layout moves that must not bounce (panel width, sidebar, sheet). */
+  'spring-soft': 'linear(0, 0.116 5%, 0.346 12%, 0.564 20%, 0.739 28%, 0.857 36%, 0.931 45%, 0.971 55%, 0.990 67%, 0.998 80%, 1)',
+  /** 6 to 8% overshoot, shorter: pickups and tiny confirmations (checkbox tick, switch thumb). */
+  'spring-snappy': 'linear(0, 0.200 4%, 0.550 9%, 0.860 15%, 1.030 22%, 1.075 29%, 1.070 36%, 1.045 44%, 1.020 54%, 1.006 66%, 1)',
 } as const;
 export type MotionEasing = keyof typeof MOTION_EASINGS;
+
+/**
+ * Timings that are not movement and therefore do not collapse under reduced motion (`--hq-duration-reduced-fade` and
+ * `--hq-delay-tooltip` in the token CSS; `test/motion.test.ts` keeps both in step).
+ */
+export const MOTION_INVARIANTS = { reducedFade: 90, tooltipDelay: 400 } as const;
 
 /** Shell override for the OS preference: `<html data-hq-motion="reduce">` turns every movement off. */
 export const REDUCED_MOTION_ATTRIBUTE = 'data-hq-motion';
