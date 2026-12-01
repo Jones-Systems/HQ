@@ -9,6 +9,8 @@ import { wikiSearchDestination } from './destinations';
 export const SEARCH_MIN_LENGTH = 2;
 export const SEARCH_DEBOUNCE_MS = 150;
 export const SEARCH_LIMIT = 20;
+/** A search that takes longer than this says so in the list; a quicker one never flashes a loading line. */
+export const BUSY_DELAY_MS = 300;
 
 const KIND_WORDS: Readonly<Record<string, string>> = {
   item: 'card', draft: 'draft', run: 'run', brand: 'brand', project: 'project', version: 'version', request: 'request', reference: 'reference', page: 'page',
@@ -30,6 +32,10 @@ export interface PaletteRow {
   readonly shortcutText?: string;
   /** Present when the row cannot run; it is shown on the row and read out when the row is chosen. */
   readonly disabledReason?: string;
+  /** Five colours a palette row draws as a strip. */
+  readonly swatches?: readonly string[];
+  /** A short word at the end of the row ("Current", "Default"). */
+  readonly tag?: string;
   readonly action: CommandAction;
 }
 export interface PaletteGroup {
@@ -69,7 +75,7 @@ export function buildGroups({ query, commands, results, currentDomain, recents =
     group.rows.push(row);
   };
   // With nothing typed, the commands used last come first (only those still available) and are not listed twice.
-  const recent = text ? [] : recents.flatMap(id => commands.find(command => command.id === id) ?? []);
+  const recent = text ? [] : recents.flatMap(id => commands.find(command => command.id === id) ?? []).filter(command => !(command.action.type === 'navigate' && command.detail === 'Current'));
   for (const command of recent) push(RECENT_GROUP_ID, 'Recent', toRow(command, `recent:${command.id}`));
   const shown = new Set(recent.map(command => command.id));
   for (const command of rank(text ? commands : commands.filter(entry => entry.browse && !shown.has(entry.id)), text)) {

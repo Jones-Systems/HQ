@@ -4,6 +4,7 @@ import type { ReferenceProvider, ReturnContext } from '@hq/contracts/references'
 import { DOMAIN_LABELS } from '../domain-metadata';
 import { createReferencePort } from '../references';
 import { DEFAULT_STATE, navigate, type ShellState, type StoragePort } from '../state';
+import type { PaletteId } from '@hq/ui';
 import { CommandPalette, ReturnPill, useDocumentTitle, useShellShortcuts } from './index';
 import type { SettingsTarget } from './commands';
 import type { HostCommandLike } from './host-commands';
@@ -52,9 +53,15 @@ export interface TestShellProps {
   /** Commands a module registered with the shell. */
   readonly hostCommands?: readonly HostCommandLike[];
   readonly storage?: StoragePort;
+  /** Offers the Dark palette page. `dark` says whether HQ is dark before any preview. */
+  readonly palettes?: { readonly dark: boolean };
+  readonly searchedDomains?: readonly DomainId[];
+  readonly searchGaps?: readonly string[];
 }
 
-export function TestShell({ providers = [], initial, mac = false, hostCommands, storage }: TestShellProps) {
+export function TestShell({ providers = [], initial, mac = false, hostCommands, storage, palettes, searchedDomains, searchGaps }: TestShellProps) {
+  const [keptPalette, setKeptPalette] = useState<PaletteId>('graphite');
+  const [trialPalette, setTrialPalette] = useState<PaletteId | null>(null);
   const [state, setState] = useState<ShellState>({ ...DEFAULT_STATE, ...initial });
   const stateRef = useRef(state); stateRef.current = state;
   const [settingsOpen, setSettingsOpen] = useState(false);
@@ -94,12 +101,15 @@ export function TestShell({ providers = [], initial, mac = false, hostCommands, 
       {notice && <p role="status">{notice}</p>}
       <p data-testid="location">{state.domain}:{state.destinations[state.domain]}</p>
       <p data-testid="appearance">{appearance}</p>
+      <p data-testid="palette">{trialPalette ? `trying ${trialPalette}` : `kept ${keptPalette}`}</p>
       {state.domain === 'design' ? <DesignStub destination={state.destinations.design} /> : <section aria-label={`${DOMAIN_LABELS[state.domain]} module`}><input aria-label={`${DOMAIN_LABELS[state.domain]} draft`} />At {state.destinations[state.domain]}</section>}
       {settingsOpen && <section role="region" aria-label="Settings page" data-target={String(settingsTarget)}>Settings target {String(settingsTarget)}</section>}
     </main>
     <CommandPalette domain={state.domain} destinations={state.destinations} settingsOpen={settingsOpen} projectId={projectId} appearance={appearance}
       references={references} returnFrame={returnFrame ? { label: returnFrame.context.label, onBack: goBack } : null} mac={mac}
       {...(hostCommands ? { hostCommands } : {})} {...(storage ? { storage } : {})}
+      {...(palettes ? { palettePicker: { current: keptPalette, dark: palettes.dark, preview: setTrialPalette, select: setKeptPalette } } : {})}
+      {...(searchedDomains ? { searchedDomains } : {})} {...(searchGaps ? { searchGaps } : {})}
       onNavigate={switchDomain} onOpenSettings={openSettings} onAppearance={setAppearance} />
   </div>;
 }

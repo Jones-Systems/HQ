@@ -48,3 +48,31 @@ export function summarizeSources(statuses: Readonly<Record<DataSource, SourceWor
   }
   return { level, tone: LEVEL_TONE[level], count, sentence };
 }
+
+/**
+ * What a palette search could not cover, one sentence per searched source that is not ready, from the same derived wording
+ * as every other surface. The palette searches Work cards and Wiki pages; Social and Design have no search entry point yet,
+ * so they never appear here. A source that has not been checked yet, or that is plainly ready, adds nothing.
+ */
+export function searchCoverageGaps(statuses: Readonly<Record<DataSource, SourceWording>>): string[] {
+  const gaps: string[] = [];
+  const work = statuses.work;
+  switch (work.level) {
+    case 'failed': case 'unreachable': case 'unavailable': gaps.push('Work is unreachable, so its cards were not searched.'); break;
+    case 'stale': gaps.push(`Work was last reachable ${clockOf(work) || 'a while ago'}, so some cards may be missing.`); break;
+    case 'limited': gaps.push('Work is reachable but limited, so some cards may be missing.'); break;
+    case 'checking': gaps.push('Work is still being checked, so some cards may be missing.'); break;
+    case 'sample': gaps.push('Work is on sample data, so only sample cards were searched.'); break;
+    default: break;
+  }
+  const wiki = statuses.wiki;
+  switch (wiki.level) {
+    case 'failed': case 'unreachable': case 'unavailable': gaps.push('Local Wiki is unavailable, so its pages were not searched.'); break;
+    case 'stale': gaps.push('Local Wiki’s index is out of date, so some pages may be missing.'); break;
+    case 'limited': gaps.push('Local Wiki is limited, so some pages may be missing.'); break;
+    case 'checking': gaps.push(/^Indexing/u.test(wiki.label) ? 'Local Wiki is still indexing, so some pages may be missing.' : 'Local Wiki is still being checked, so some pages may be missing.'); break;
+    case 'sample': gaps.push('Local Wiki is on sample data, so only sample pages were searched.'); break;
+    default: break;
+  }
+  return gaps;
+}

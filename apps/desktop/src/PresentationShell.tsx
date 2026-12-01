@@ -2,12 +2,12 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentTy
 import { WORKSPACE_DOMAINS, WORKSPACE_SCOPE, createReferencePort, type ReferenceNotice } from './references';
 import type { ReferenceProvider, ReturnContext } from '@hq/contracts/references';
 import type { ShellState } from './state';
-import { CommandRegistryProvider, ErrorBoundary, InlineNotice, PAGE_TRANSITION_CLASS, Splitter, ToastViewport, navigateWithTransition, toast, useRegisteredCommands } from '@hq/ui';
+import { CommandRegistryProvider, ErrorBoundary, InlineNotice, PAGE_TRANSITION_CLASS, PALETTE_PRESETS, Splitter, ToastViewport, navigateWithTransition, toast, useRegisteredCommands, type PaletteId } from '@hq/ui';
 import { deactivateDesktopPreview, overlayDesktopPreview, selectDesktopProject, subscribeDesktopProject } from './interactive-runtime';
 import { ServiceSettings } from './ServiceSettings';
 import { usePalette } from './appearance/usePalette';
 import { DataSourcesProvider, WIKI_VISIT_EVENT, useDataSources } from './settings/DataSources';
-import { DOMAIN_SOURCE, attentionOf, type Attention } from './services/attention';
+import { DOMAIN_SOURCE, attentionOf, searchCoverageGaps, type Attention } from './services/attention';
 import { registerStatusInView } from './services/observed-status';
 import type { DataSource } from './services/data-source-status';
 import { parseProjectContext, type Appearance, type DesktopPort, type DomainId, type ModulePort } from '@hq/contracts';
@@ -96,8 +96,12 @@ function WorkspaceApp({ modules, presentation, referenceProviders }: Presentatio
   const [appearance, setAppearance] = useState<Appearance>(() => readAppearance(storage));
   const [systemDark, setSystemDark] = useState(() => window.matchMedia('(prefers-color-scheme: dark)').matches);
   const [storageAvailable, setStorageAvailable] = useState(true);
-  const theme = resolveAppearance(appearance, systemDark);
-  const palette = usePalette(storage, theme === 'dark');
+  // A dark palette being tried in the command palette. It is not stored: nothing is written until one is kept, and while HQ is
+  // light the trial shows dark so the colours can be seen. Closing the palette or pressing Escape ends it.
+  const [trial, setTrial] = useState<PaletteId | null>(null);
+  const systemTheme = resolveAppearance(appearance, systemDark);
+  const theme = trial ? 'dark' : systemTheme;
+  const palette = usePalette(storage, theme === 'dark', trial);
   const stateRef = useRef(state);
   stateRef.current = state;
   const settingsOpenRef = useRef(settingsOpen);
@@ -143,6 +147,16 @@ function WorkspaceApp({ modules, presentation, referenceProviders }: Presentatio
     }
     setAppearance(next);
   };
+  const palettePicker = {
+    current: palette.state.preset, dark: systemTheme === 'dark', preview: setTrial,
+    select: (preset: PaletteId) => {
+      palette.select(preset);
+      toast.show({ id: 'hq-palette', tone: 'success', title: `Dark palette: ${PALETTE_PRESETS[preset].name}`,
+        ...(systemTheme === 'dark' ? {} : { description: 'It applies when HQ is dark.' }) });
+    },
+  };
+  const searchedDomains = useMemo(() => [...new Set(referenceProviders.map(provider => provider.domain))], [referenceProviders]);
+  const searchGaps = useMemo(() => searchCoverageGaps(statuses), [statuses]);
   const skipToContent = (event: MouseEvent<HTMLAnchorElement>) => { event.preventDefault(); workspaceRef.current?.focus(); };
   useEffect(() => { if (state.domain !== 'design') void deactivateDesktopPreview(); }, [state.domain]);
   // The Wiki shows its own index state; reading the shell's copy again as it opens keeps the two from disagreeing.
@@ -203,7 +217,8 @@ function WorkspaceApp({ modules, presentation, referenceProviders }: Presentatio
     <CommandPalette domain={state.domain} destinations={state.destinations} settingsOpen={settingsOpen}
       projectId={context.id} appearance={appearance} references={references} storage={storage} hostCommands={hostCommands}
       returnFrame={returnFrame ? { label: returnFrame.context.label, onBack: goBack } : null}
-      onNavigate={go} onOpenSettings={openSettings} onAppearance={next => changeAppearance(next, false)} />
+      onNavigate={go} onOpenSettings={openSettings} onAppearance={next => changeAppearance(next, false)}
+      palettePicker={palettePicker} searchedDomains={searchedDomains} searchGaps={searchGaps} />
     <ToastViewport />
   </div>;
 }

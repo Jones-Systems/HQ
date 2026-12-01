@@ -22,11 +22,13 @@ export interface PaletteController {
  * Reads the stored palette once, applies it to `<html>` while the resolved theme is dark, and writes only after
  * an explicit change, so reading an old or malformed preference never overwrites it.
  */
-export function usePalette(storage: StoragePort, dark: boolean): PaletteController {
+export function usePalette(storage: StoragePort, dark: boolean, preview: PaletteId | null = null): PaletteController {
   const [state, setState] = useState(() => readPaletteState(storage));
   const [saved, setSaved] = useState(true);
   const changed = useRef(false);
-  const colors = useMemo(() => activeColors(state), [state]);
+  // A preview shows another preset's colours (with that preset's own edits) without touching the stored state, so nothing
+  // is written until the user keeps one. `controller.colors` therefore follows what is on screen.
+  const colors = useMemo(() => activeColors(preview ? selectPreset(state, preview) : state), [state, preview]);
 
   useLayoutEffect(() => {
     const root = document.documentElement;

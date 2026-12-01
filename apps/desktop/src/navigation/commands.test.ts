@@ -10,7 +10,10 @@ describe('buildCommands', () => {
   it('goes to every domain, with the platform shortcut as a hint', () => {
     const commands = buildCommands(context());
     const keys = (id: string) => chordKeys(byId(commands, id)!.shortcut!, false).join('+');
-    expect(['design', 'social', 'work', 'wiki'].map(domain => keys(`go:${domain}`))).toEqual(['Ctrl+1', 'Ctrl+2', 'Ctrl+3', 'Ctrl+4']);
+    // Updated deliberately (was: all four domains carried their shortcut): the domain you are in is tagged "Current" and has none,
+    // because pressing it would change nothing.
+    expect(['design', 'social', 'wiki'].map(domain => keys(`go:${domain}`))).toEqual(['Ctrl+1', 'Ctrl+2', 'Ctrl+4']);
+    expect(byId(commands, 'go:work')!.shortcut).toBeUndefined();
     expect(byId(commands, 'go:wiki')!.action).toEqual({ type: 'navigate', domain: 'wiki' });
     expect(byId(commands, 'go:work')!.detail).toBe('Current');
     expect(byId(commands, 'go:social')!.detail).toBeUndefined();
@@ -68,7 +71,7 @@ describe('buildCommands', () => {
 });
 
 describe('runAction', () => {
-  const effects = (): PaletteEffects => ({ navigate: vi.fn(), openSettings: vi.fn(), setAppearance: vi.fn(), showWelcome: vi.fn(), back: vi.fn(), openReference: vi.fn(), runHost: vi.fn() });
+  const effects = (): PaletteEffects => ({ navigate: vi.fn(), openSettings: vi.fn(), setAppearance: vi.fn(), showWelcome: vi.fn(), back: vi.fn(), selectPalette: vi.fn(), openReference: vi.fn(), runHost: vi.fn() });
   it('routes each action to exactly one effect', () => {
     const e = effects();
     runAction({ type: 'navigate', domain: 'social', destination: 'calendar' }, e);
@@ -77,6 +80,11 @@ describe('runAction', () => {
     runAction({ type: 'welcome' }, e);
     runAction({ type: 'back' }, e);
     runAction({ type: 'host', id: 'design.compare.strip' }, e);
+    // Pages and informing rows are handled by the palette itself; they reach no effect.
+    runAction({ type: 'page', page: 'palettes' }, e);
+    runAction({ type: 'none' }, e);
+    runAction({ type: 'palette', preset: 'harbor' }, e);
+    expect(e.selectPalette).toHaveBeenCalledExactlyOnceWith('harbor');
     expect(e.runHost).toHaveBeenCalledExactlyOnceWith('design.compare.strip');
     expect(e.navigate).toHaveBeenCalledExactlyOnceWith('social', 'calendar');
     expect(e.openSettings).toHaveBeenCalledExactlyOnceWith('appearance');
