@@ -58,7 +58,12 @@ export async function workScenarios(context) {
   await context.until(() => ui.evaluate(`!!document.querySelector('section[aria-label="Unconfirmed changes"]')`),
     'N01 fresh Electron core restores Unconfirmed');
   const restored = await persisted(context, value => value.unconfirmed.length === 1, 'N01 persisted intent restored');
-  assert.deepEqual(restored.unconfirmed[0], original);
+  // possiblySavedIds is derived from each confirmed read, so a restart read may flag the applied item.
+  // Every recorded field must survive exactly; the derived hint may only name the applied item.
+  assert.deepEqual(intentRecord(restored.unconfirmed[0]), intentRecord(original));
+  for (const record of [original, restored.unconfirmed[0]]) {
+    assert.ok(record.possiblySavedIds.every(id => id === applied.items[0].id), 'possiblySavedIds names only the applied item');
+  }
   await context.domain('Design'); await context.domain('Work');
   assert.equal((await ui.evaluate(`window.hqServices.work.call('state', {})`)).ok, true);
   assert.equal(mutations(work, restartBoundary).length, 0, 'N01 launch/navigation/read sends nothing');
@@ -123,13 +128,19 @@ async function persisted(context, predicate, label) {
   }, label);
 }
 
+function intentRecord({ possiblySavedIds, ...record }) {
+  assert.ok(Array.isArray(possiblySavedIds));
+  return record;
+}
+
 function mutations(work, boundary) {
   return work.ledger.slice(boundary).filter(entry => entry.method && entry.method !== 'GET');
 }
 
 async function offline(context, ui) {
   await context.domain('Design'); await context.domain('Work');
-  await context.until(() => ui.evaluate(`document.querySelector('main').textContent.includes('Offline') || document.querySelector('main').textContent.includes('Planner service unreachable')`),
+  // Read the store-driven indicator: card titles (N02's "Offline edit …") are also page text.
+  await context.until(() => ui.evaluate(`document.querySelector('.wd-status')?.textContent.includes('Offline') || document.querySelector('main').textContent.includes('Planner service unreachable')`),
     'owned Planner unavailable in Work UI', 45000);
 }
 
@@ -149,6 +160,9 @@ export async function workQueuedNativeRestart(context) {
   const origin = work.origin, database = work.database;
   let down = false, failure;
   try {
+    // Earlier scenarios may relaunch Electron; the edited card must be loaded in this process before Planner stops.
+    await context.domain('Work');
+    await context.until(() => ui.evaluate(`!!document.querySelector('[data-card-id="${item.id}"]')`), 'N02 existing item loaded before Planner stops');
     await work.stop(); down = true;
     await offline(context, ui);
     assert.equal(await ui.evaluate(`(() => { const card = document.querySelector('[data-card-id="${item.id}"]'); if (!card) return false; card.click(); return true; })()`), true);
