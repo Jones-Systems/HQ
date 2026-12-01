@@ -2,6 +2,8 @@ import { Fragment, useEffect, useId, useRef, useState, type KeyboardEvent } from
 import type { Appearance } from '@hq/contracts';
 import type { ServiceConfigTransport } from '@hq/contracts/services';
 import { type DataSource } from './services/data-source-status';
+import type { SettingsTarget } from './navigation';
+import { placeOf } from './settings/places';
 import { useDataSources } from './settings/DataSources';
 import { AppearancePanel } from './appearance/AppearancePanel';
 import type { PaletteController } from './appearance/usePalette';
@@ -13,15 +15,15 @@ import { ProjectSources } from './settings/ProjectSources';
 import { Updates } from './settings/Updates';
 import type { StoragePort } from './state';
 import { useProjectStatus } from './settings/project-status';
-import { Icon } from './settings/parts';
+import { Icon, restartFlash } from './settings/parts';
 import { projectsSummary } from './settings/status';
 import './connections/connections.css';
 import './settings/settings.css';
 
 /** Social and Work targets land on the shared services panel; the row is highlighted and scrolled into view. */
-const categoryFor = (target: DataSource | 'appearance' | null): SettingsCategory =>
-  target === 'social' || target === 'work' ? 'services' : target === 'wiki' ? 'wiki' : target === 'appearance' ? 'appearance' : 'overview';
-const highlightFor = (target: DataSource | 'appearance' | null): DataSource | null => target && target !== 'appearance' ? target : null;
+const categoryFor = (target: SettingsTarget): SettingsCategory =>
+  placeOf(target)?.category ?? (target === 'social' || target === 'work' ? 'services' : target === 'wiki' ? 'wiki' : target === 'appearance' ? 'appearance' : 'overview');
+const highlightFor = (target: SettingsTarget): DataSource | null => (target === 'social' || target === 'work' || target === 'wiki' ? target : null);
 
 /** Existing endpoint values stay in native configuration and are never read into this page. */
 export function ServiceSettings({ config, onClose, onCategory, target = null, appearance = 'system', onAppearanceChange, palette, dark = false, storage }: {
@@ -32,13 +34,15 @@ export function ServiceSettings({ config, onClose, onCategory, target = null, ap
   onClose: () => void;
   /** Tells the shell which category is open, for the "Settings › Category" crumb. */
   onCategory?: (label: string) => void;
-  target?: DataSource | 'appearance' | null;
+  target?: SettingsTarget;
   appearance?: Appearance; onAppearanceChange?: (value: Appearance) => void;
   /** Dark palette presets and colour edits; `dark` is the resolved theme the palette applies to. */
   palette?: PaletteController; dark?: boolean;
 }) {
   const [category, setCategory] = useState<SettingsCategory>(categoryFor(target));
   const [highlight, setHighlight] = useState<DataSource | null>(highlightFor(target));
+  // A row the palette named: scrolled to, its heading focused, flashed once, then forgotten.
+  const [anchor, setAnchor] = useState<string | null>(placeOf(target)?.anchor ?? null);
   const title = useRef<HTMLHeadingElement>(null);
   const scroller = useRef<HTMLDivElement>(null);
   const nav = useRef<HTMLElement>(null);
@@ -49,7 +53,7 @@ export function ServiceSettings({ config, onClose, onCategory, target = null, ap
   const descriptions = useId();
 
   useEffect(() => { title.current?.focus(); }, []);
-  useEffect(() => { setCategory(categoryFor(target)); setHighlight(highlightFor(target)); }, [target]);
+  useEffect(() => { setCategory(categoryFor(target)); setHighlight(highlightFor(target)); setAnchor(placeOf(target)?.anchor ?? null); }, [target]);
   // A new category starts at the top and puts focus on its heading; the first render keeps focus on the page title.
   useEffect(() => {
     if (firstRender.current) { firstRender.current = false; return; }
@@ -59,6 +63,25 @@ export function ServiceSettings({ config, onClose, onCategory, target = null, ap
   useEffect(() => {
     if (highlight && category !== 'overview') document.getElementById(`settings-${highlight}`)?.scrollIntoView?.({ block: 'nearest' });
   }, [highlight, category]);
+
+  // The row may mount a moment after its category (Updates and the Wiki read their state first), so look for it a few times.
+  useEffect(() => {
+    if (!anchor) return;
+    let tries = 0; let timer = 0;
+    const arrive = () => {
+      const element = document.getElementById(anchor);
+      if (!element) { if (++tries < 30) timer = window.setTimeout(arrive, 100); return; }
+      element.scrollIntoView?.({ block: 'start' });
+      const heading = element.querySelector<HTMLElement>('h2, h3');
+      const focusTarget = heading ?? element;
+      if (!focusTarget.hasAttribute('tabindex')) focusTarget.setAttribute('tabindex', '-1');
+      focusTarget.focus({ preventScroll: true });
+      restartFlash(element);
+      setAnchor(null);
+    };
+    arrive();
+    return () => window.clearTimeout(timer);
+  }, [anchor, category]);
 
   const open = (next: SettingsCategory, row: DataSource | null = null) => { setHighlight(row); setCategory(next); };
   const onNavKey = (event: KeyboardEvent<HTMLElement>) => {

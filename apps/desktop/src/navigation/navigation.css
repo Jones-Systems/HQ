@@ -75,6 +75,9 @@
   .hq-palette-option[aria-selected="true"] { background: Highlight; color: HighlightText; outline: 2px solid Highlight; outline-offset: -2px; }
   .hq-palette-option[aria-selected="true"] .hq-palette-detail, .hq-palette-option[aria-selected="true"] .hq-palette-title { color: HighlightText; opacity: 1; }
   .hq-palette-scope { border: 1px solid CanvasText; background: Canvas; color: CanvasText; }
+  .hq-palette-option[aria-disabled="true"]:not([aria-selected="true"]) .hq-palette-title { color: GrayText; }
+  .hq-palette-option[aria-disabled="true"] .hq-palette-reason { color: CanvasText; }
+  .hq-palette-option[aria-disabled="true"][aria-selected="true"] .hq-palette-reason { color: HighlightText; }
   .hq-palette kbd { border-color: CanvasText; color: CanvasText; background: Canvas; }
 }
 .hq-palette-title { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

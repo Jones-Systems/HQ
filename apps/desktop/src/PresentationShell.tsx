@@ -19,7 +19,7 @@ import { TopBar } from './shell/TopBar';
 import { useMediaQuery } from './shell/media';
 import { useToastScope } from './shell/toast-scope';
 import { RECENT_PROJECTS_KEY, readRecentProjects, rememberProject, type RecentProject } from './shell/recent-projects';
-import { CommandPalette, isSectionSwitch, useShellShortcuts, useDocumentTitle, OPEN_PALETTE_EVENT, PALETTE_CHORD, chordText, currentPlatformIsMac } from './navigation';
+import { CommandPalette, type SettingsTarget, isSectionSwitch, useShellShortcuts, useDocumentTitle, OPEN_PALETTE_EVENT, PALETTE_CHORD, chordText, currentPlatformIsMac } from './navigation';
 import { GettingStarted } from './onboarding';
 import './shell/shell.css';
 
@@ -70,11 +70,11 @@ function WorkspaceApp({ modules, presentation, referenceProviders }: Presentatio
   useLayoutEffect(() => { shellRef.current?.style.setProperty('--shell-rail-w', `${railWidth}px`); }, [railWidth]);
   const workspaceRef = useRef<HTMLDivElement>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
-  const [settingsTarget, setSettingsTarget] = useState<DataSource | 'appearance' | null>(null);
+  const [settingsTarget, setSettingsTarget] = useState<SettingsTarget>(null);
   const [settingsCategory, setSettingsCategory] = useState<string | null>(null);
   const settingsOpener = useRef<HTMLElement | null>(null);
   const wasSettingsOpen = useRef(false);
-  const openSettings = (target: DataSource | 'appearance' | null, opener?: HTMLElement) => {
+  const openSettings = (target: SettingsTarget, opener?: HTMLElement) => {
     settingsOpener.current = opener ?? (document.activeElement instanceof HTMLElement ? document.activeElement : null);
     navigateWithTransition(() => { setSettingsTarget(target); setSettingsOpen(true); }, 'forward');
   };

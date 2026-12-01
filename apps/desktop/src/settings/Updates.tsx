@@ -260,7 +260,7 @@ export function Updates({ port = window.hqUpdates, headingId }: { port?: Updates
           {status.recovery && <div className="updates-recovery" role="status"><h4>Recovery</h4><p>{status.recovery.message}</p><p className="updates-recovery-state">State: {status.recovery.state}</p></div>}
         </Panel>
 
-        <Panel role="group" aria-label="Update preferences">
+        <Panel id="settings-anchor-update-preferences" role="group" aria-label="Update preferences">
           <Row title={<label htmlFor={`${id}-automatic`}>Check for updates automatically</label>}
             description={<><span id={`${id}-automatic-note`}>Check periodically while HQ is open. You can also check manually.</span>{supported && status.preferences.automaticChecks && status.nextCheckAt && <> Next check: <Timestamp value={status.nextCheckAt} empty="Not scheduled" /></>}{preferenceNote && <span id={`${id}-automatic-why`} className="settings-row-reason">{preferenceNote}</span>}</>}
             control={<ReasonCheckbox id={`${id}-automatic`} aria-describedby={`${id}-automatic-note`} {...(preferenceNote ? { reasonId: `${id}-automatic-why` } : {})} checked={supported && status.preferences.automaticChecks} reason={preferenceReason}

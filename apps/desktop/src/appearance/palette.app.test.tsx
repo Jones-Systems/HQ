@@ -131,6 +131,22 @@ it('shows low contrast beside a valid custom colour without rewriting it', () =>
   expect(within(within(settings).getByRole('group', { name: /^Text · Edited/ })).getByText(/Low contrast 1\.0:1, needs 4\.5:1/)).toBeTruthy();
 });
 
+it('says how well each colour reads, in a word: AAA or AA, or a warning with a shape and what it needs', () => {
+  systemDark(true); window.localStorage.clear();
+  render(<App />);
+  const settings = openColors(openAppearance());
+  const notes = Array.from(settings.querySelectorAll('.palette-contrast:not(.is-low)')).map(node => node.textContent ?? '');
+  expect(notes.length).toBeGreaterThan(5);
+  // Every passing pair carries its ratio and a word; text pairs read AAA or AA, edges and indicators read "Meets 3:1".
+  for (const note of notes) expect(note).toMatch(/^\d+\.\d:1 · (AAA|AA|Meets 3:1)/);
+  expect(notes.some(note => / · AAA/.test(note) || / · AA/.test(note))).toBe(true);
+  const hex = within(settings).getByRole('textbox', { name: 'Text hex value' });
+  fireEvent.change(hex, { target: { value: '#4A4540' } });
+  const low = within(within(settings).getByRole('group', { name: /^Text · Edited/ })).getByText(/Low contrast/).closest('.palette-contrast')!;
+  expect(low.classList.contains('is-low')).toBe(true);
+  expect(low.textContent).toMatch(/^Low contrast 1\.0:1, needs 4\.5:1/);
+});
+
 it('restores per-preset edits after restart and keeps other presets untouched', () => {
   systemDark(true); window.localStorage.clear();
   const first = render(<App />);
@@ -144,7 +160,8 @@ it('restores per-preset edits after restart and keeps other presets untouched', 
   render(<App />);
   expect(token('--hq-nav')).toBe('#202020');
   settings = openAppearance();
-  expect(within(settings).getByRole('radio', { name: /Warm Graphite/ }).textContent).toContain('Edited');
+  // Updated deliberately (was the bare word "Edited"): the card now says how many colors were changed, and which palette is the default.
+  expect(within(settings).getByRole('radio', { name: /Warm Graphite/ }).textContent).toMatch(/Default · .*\d+ colors? edited/);
   fireEvent.click(within(settings).getByRole('radio', { name: /Warm Graphite/ }));
   expect(token('--hq-nav')).toBe('#101010');
   fireEvent.click(within(settings).getByRole('radio', { name: /Harbor/ }));

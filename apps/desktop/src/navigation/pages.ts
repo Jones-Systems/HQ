@@ -26,8 +26,8 @@ export interface PalettePicker {
 export const PAGE_TITLES: Readonly<Record<PalettePageId, string>> = { palettes: 'Dark palette', shortcuts: 'Keyboard shortcuts' };
 export const PAGE_PLACEHOLDERS: Readonly<Record<PalettePageId, string>> = { palettes: 'Filter palettes…', shortcuts: 'Filter shortcuts…' };
 
-/** The five colours each palette card shows, in the order Settings › Appearance draws them. */
-const SWATCH_ROLES = ['canvas', 'surface', 'selected', 'accent', 'text'] as const satisfies readonly PaletteRole[];
+/** The five colours each palette card shows, (the same ones Settings › Appearance draws). */
+const SWATCH_ROLES = ['canvas', 'surface', 'raised', 'accent', 'text'] as const satisfies readonly PaletteRole[];
 
 /** One row per dark palette. Moving over a row previews it; choosing keeps it. */
 export function paletteRows(current: PaletteId): PaletteRow[] {

@@ -190,6 +190,12 @@
   .shell-rail-pill { display: none; }
   .shell-rail-item[aria-current="page"], .shell-segmented button[aria-checked="true"] { outline: 2px solid Highlight; outline-offset: -2px; }
   .workspace { border: 1px solid CanvasText; }
+  /* Shadows are removed in forced colours, so a float with only a shadow has no edge. Every float and control that is
+     drawn by shadow or fill alone gets a real border, and the title bar keeps its bottom edge. */
+  .shell-topbar { border-bottom: 1px solid CanvasText; }
+  .shell-popover, .shell-project-menu .hq-menu-list { border: 1px solid CanvasText; }
+  .shell-chip, .shell-search { border: 1px solid ButtonText; box-shadow: none; }
+  .shell-reference-notice { border: 1px solid CanvasText; }
 }
 
 .shell-search { display: inline-flex; align-items: center; gap: var(--hq-space-sm); flex: none;

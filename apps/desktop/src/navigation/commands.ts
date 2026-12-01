@@ -6,12 +6,14 @@ import { backChord, domainChord, SETTINGS_CHORD, type Chord } from './platform';
 import { sectionDestinations } from './destinations';
 import { HOST_GROUP_FALLBACK, hostGroupId, parseShortcut, type HostCommandLike } from './host-commands';
 import type { PalettePageId } from './pages';
+import { CATEGORIES } from '../settings/categories';
+import { SETTINGS_PLACES, type SettingsPlaceId } from '../settings/places';
 
 /** `window` events other lanes use to talk to the palette and the welcome screen. */
 export const OPEN_PALETTE_EVENT = 'hq-open-command-palette';
 export const SHOW_WELCOME_EVENT = 'hq-show-welcome';
 
-export type SettingsTarget = DataSource | 'appearance' | null;
+export type SettingsTarget = DataSource | 'appearance' | SettingsPlaceId | null;
 
 export type CommandAction =
   | { readonly type: 'navigate'; readonly domain: DomainId; readonly destination?: string }
@@ -166,6 +168,14 @@ export function buildCommands(context: CommandContext): PaletteCommand[] {
       id: 'appearance:palette', title: 'Dark palette…', group: 'appearance', groupLabel: 'Appearance',
       keywords: ['appearance', 'theme', 'colors', 'colours', 'palette', 'slate', 'graphite', 'harbor', 'sage', 'dark'],
       browse: true, action: { type: 'page', page: 'palettes' }, detail: context.paletteName,
+    });
+  }
+  // Places inside Settings. Last in the list, so on a tie the older commands win. Each is found by name, says where it lives ("Settings › Appearance"), and opens its row.
+  for (const place of SETTINGS_PLACES) {
+    const category = CATEGORIES.find(item => item.id === place.category)!.label;
+    commands.push({
+      id: `settings:${place.id}`, title: place.title, group: 'settings', groupLabel: 'Settings', detail: `Settings › ${category}`,
+      keywords: ['settings', ...place.keywords], browse: false, action: { type: 'settings', target: place.id },
     });
   }
   commands.push({

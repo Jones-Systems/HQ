@@ -34,12 +34,16 @@ describe('buildCommands', () => {
     expect(byId(commands, 'section:wiki:home')).toBeDefined();
   });
 
-  it('opens Settings categories with the shell’s existing targets, leaving Updates out', () => {
+  it('opens Settings categories with the shell’s existing targets, and Updates only as a place found by name', () => {
     const commands = buildCommands(context());
     expect(byId(commands, 'settings:sources')!.action).toEqual({ type: 'settings', target: null });
     expect(byId(commands, 'settings:appearance')!.action).toEqual({ type: 'settings', target: 'appearance' });
     expect(byId(commands, 'settings:work')!.action).toEqual({ type: 'settings', target: 'work' });
-    expect(commands.some(command => /update/iu.test(command.title))).toBe(false);
+    // Updated deliberately (was: no command mentions updates): Updates and its preferences are Settings places, found by typing
+    // and never listed in the empty palette.
+    const updates = commands.filter(command => /update/iu.test(command.title));
+    expect(updates.map(command => command.id)).toEqual(['settings:updates', 'settings:update-preferences']);
+    expect(updates.every(command => !command.browse)).toBe(true);
     expect(chordKeys(byId(commands, 'settings:open')!.shortcut!, true)).toEqual(['⌘', ',']);
   });
 
