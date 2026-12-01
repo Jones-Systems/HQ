@@ -6,7 +6,10 @@ import type { DesignSectionProps, JsonValue } from '../../../ui/contract.ts';
 import { CanvasWorkspace } from '../../../canvas/src/view/index.ts';
 import type { CanvasItemProvider, ProjectId as CanvasProjectId } from '../../../canvas/src/contract.ts';
 import '../../../canvas/src/view/canvas.css';
-import type { FlowId } from '../../../flows/src/contract.ts';
+import type { FlowDocument, FlowId } from '../../../flows/src/contract.ts';
+import type { CanvasLink } from '../../../canvas/src/links.ts';
+import { deriveBoardLinks } from '../board-links.ts';
+import { useProjectContentRevision } from '../content-revision.ts';
 import { FAKE_TAG, SYNTHETIC_TAG } from '../labels.ts';
 import { canvasSessionToJson, parseCanvasSession } from '../session.ts';
 import { createCaptureCache, createFlowCache, summarizeFlow } from '../canvas-load-cache.ts';
@@ -83,10 +86,30 @@ function CanvasViewContent({ context, state, navigate, surface }: DesignSectionP
         description="Its identifier can't be used for a canvas. Nothing was changed." />
     </SectionFrame>;
   }
-  return <LoadedCanvas env={env} project={project} own={project.id === context.id} state={state} surface={surface} scope={scope} />;
+  return <LoadedCanvas env={env} project={project} own={project.id === context.id} state={state} surface={surface} scope={scope} navigate={navigate} />;
 }
 
-function LoadedCanvas({ env, project, own, state, surface, scope }: {
+/**
+ * The links between screens on this project's board, from its saved flows. Reading them never blocks or fails the board:
+ * if the flows can't be read, the board simply has no links drawn.
+ */
+function useBoardLinks(workspace: DesignWorkspace, project: ProjectContext, open: (flow: FlowDocument) => void): readonly CanvasLink[] {
+  const revision = useProjectContentRevision(workspace, project.id);
+  const [flows, setFlows] = useState<readonly FlowDocument[]>([]);
+  useEffect(() => {
+    let live = true;
+    const request = workspace.bridged ? workspace.flowsFor(project, { revision }) : workspace.flowsFor(project);
+    Promise.resolve(request).then(
+      (found) => { if (live) setFlows('flows' in found ? found.flows : [found.flow]); },
+      () => { if (live) setFlows([]); },
+    );
+    return () => { live = false; };
+  }, [workspace, project.id, revision]);
+  return useMemo(() => deriveBoardLinks(flows, open), [flows, open]);
+}
+
+function LoadedCanvas({ env, project, own, state, surface, scope, navigate }: {
+  navigate: DesignSectionProps['navigate'];
   env: NonNullable<Awaited<ReturnType<DesignWorkspace['canvasFor']>>>;
   project: ProjectContext;
   /** The stored camera belongs to the shell project's canvas; another project's canvas opens at its default view. */
@@ -111,6 +134,8 @@ function LoadedCanvas({ env, project, own, state, surface, scope }: {
   useEffect(() => () => { flows.dispose(); }, [flows]);
   const renderers = useMemo(() => createCanvasRenderers({ captures, flows, surface }), [captures, flows, surface]);
 
+  const openFlows = useCallback(() => navigate({ nav: 'resources', section: 'flows' }), [navigate]);
+  const links = useBoardLinks(workspace, project, openFlows);
   const providers = useMemo(() => env.registry.providers(), [env]);
   const sources = useFreshSources(providers, env.projectId, 'sourceErrors' in env ? env.sourceErrors : []);
   const retrySources = useCallback(() => { captures.retryFailed(); sources.retry(); }, [captures, sources.retry]);
@@ -119,7 +144,7 @@ function LoadedCanvas({ env, project, own, state, surface, scope }: {
     notes={[`providers: project views, ${env.adapters.map((adapter) => adapter.label).join(', ')}`, 'camera/selection kept in Design session state']}>
     <CanvasWorkspace key={env.canvasId} projectId={env.projectId} canvasId={env.canvasId} storage={env.storage} registry={env.registry} ids={env.ids}
       renderers={renderers} banner={<SourceNotice problems={sources.problems} refreshing={sources.refreshing} retry={retrySources} retried={sources.retried} />}
-      {...(session ? { session } : {})}
+      links={links} {...(session ? { session } : {})}
       onSessionChange={(next) => { if (own) state.write(canvasSessionToJson(next) as JsonValue); }} />
   </SectionFrame>;
 }

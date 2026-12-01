@@ -3,6 +3,7 @@ import type { NodeId, Rect } from '../contract.ts';
 import type { Alignment, ZOrder } from '../arrangement.ts';
 import type { ArrangementEdit, CanvasAction } from '../controller.ts';
 import type { InspectorModel } from '../inspector.ts';
+import type { ResolvedLink } from '../links.ts';
 
 interface InspectorProps {
   readonly model: InspectorModel;
@@ -15,6 +16,64 @@ interface InspectorProps {
   /** The selected item's capture or summary, drawn small above its facts. Optional: root supplies it. */
   readonly preview?: ReactNode;
   readonly dispatch: Dispatch<CanvasAction>;
+  /** Links drawn on the board, and what to do with them. Without `links` the inspector has no link sections. */
+  readonly links?: LinkInspection;
+}
+
+export interface LinkInspection {
+  /** Every link drawn on the board. */
+  readonly all: readonly ResolvedLink[];
+  /** The selected link, shown on its own when nothing else is selected. */
+  readonly selected: ResolvedLink | null;
+  readonly titleOf: (id: string) => string;
+  readonly onSelectLink: (id: string | null) => void;
+  readonly onSelectNode: (id: NodeId) => void;
+}
+
+const KIND_TEXT = { forward: 'Goes on to a later step', loop: 'Returns to an earlier step' } as const;
+
+/** The links leaving and arriving at one item, each a button that selects the link. */
+function ItemLinks({ id, inspection }: { id: string; inspection: LinkInspection }) {
+  const out = inspection.all.filter((item) => item.from.id === id);
+  const into = inspection.all.filter((item) => item.to.id === id);
+  if (out.length === 0 && into.length === 0) return null;
+  const list = (title: string, items: readonly ResolvedLink[], other: 'to' | 'from') => items.length === 0 ? null : <>
+    <h3>{title}</h3>
+    <ul className="hq-inspector-links" aria-label={title}>
+      {items.map((item) => <li key={item.link.id}>
+        <button type="button" onClick={() => inspection.onSelectLink(item.link.id)} data-link-kind={item.link.kind}>
+          <span>{item.link.label}</span><small>{other === 'from' ? 'from' : item.link.kind === 'loop' ? 'returns to' : 'to'} {inspection.titleOf(item[other].id)}</small>
+        </button>
+      </li>)}
+    </ul>
+  </>;
+  return <section className="hq-inspector-section" aria-label="Links">
+    {list(`Links out (${out.length})`, out, 'to')}
+    {list(`Links in (${into.length})`, into, 'from')}
+  </section>;
+}
+
+/** A selected link on its own: what it is, where it goes, and where it is edited. It has no frame to change here. */
+function LinkPanel({ item, inspection }: { item: ResolvedLink; inspection: LinkInspection }) {
+  const { link } = item;
+  return <section className="hq-inspector" aria-label="Inspector" data-inspecting="link">
+    <h2>{link.label}</h2>
+    <dl>
+      <Row label="Kind" value={KIND_TEXT[link.kind]} />
+      {link.step !== undefined && <Row label="Step" value={String(link.step)} />}
+      {link.group && <Row label="Flow" value={link.group} />}
+    </dl>
+    <h3>Between</h3>
+    <ul className="hq-inspector-links" aria-label="Link ends">
+      <li><button type="button" onClick={() => inspection.onSelectNode(item.from.id)}><span>{inspection.titleOf(item.from.id)}</span><small>from</small></button></li>
+      <li><button type="button" onClick={() => inspection.onSelectNode(item.to.id)}><span>{inspection.titleOf(item.to.id)}</span><small>to</small></button></li>
+    </ul>
+    <p className="hq-inspector-hint">This link comes from the saved flow, so it can’t be edited on the board. Moving either screen moves the link with it.</p>
+    <div className="hq-inspector-actions"><div>
+      {link.open && <button type="button" onClick={link.open}>Open in Flows</button>}
+      <button type="button" onClick={() => inspection.onSelectLink(null)}>Deselect</button>
+    </div></div>
+  </section>;
 }
 
 const round = (value: number) => Math.round(value * 100) / 100;
@@ -57,15 +116,18 @@ function Row({ label, value }: { label: string; value: string }) {
 }
 
 /** Inspector of useful canvas properties. Source identity is read-only; only arrangement fields edit. */
-export function Inspector({ model, selection, gridSize, gridSnap, readOnly, hiddenIds, preview, dispatch }: InspectorProps) {
+export function Inspector({ model, selection, gridSize, gridSnap, readOnly, hiddenIds, preview, dispatch, links }: InspectorProps) {
   const edit = (change: ArrangementEdit) => dispatch({ type: 'edit', edit: change });
   const ids = [...selection];
+
+  if (model.kind === 'empty' && links?.selected) return <LinkPanel item={links.selected} inspection={links} />;
 
   if (model.kind === 'empty') {
     return <section className="hq-inspector" aria-label="Inspector">
       <h2>Canvas</h2>
-      <dl><Row label="Items" value={String(model.itemCount)} /><Row label="Artboards" value={String(model.artboardCount)} /></dl>
-      <p className="hq-inspector-hint">Select an item to see its capture, source and frame.</p>
+      <dl><Row label="Items" value={String(model.itemCount)} /><Row label="Artboards" value={String(model.artboardCount)} />
+        {links && links.all.length > 0 && <Row label="Links" value={String(links.all.length)} />}</dl>
+      <p className="hq-inspector-hint">{links && links.all.length > 0 ? 'Select an item or a link to see its source and where it leads.' : 'Select an item to see its capture, source and frame.'}</p>
       <fieldset disabled={readOnly}>
         <legend>Grid</legend>
         <label className="hq-inspector-check"><input type="checkbox" checked={gridSnap} onChange={(event) => edit({ kind: 'grid', grid: { snap: event.target.checked } })} /> Snap to grid</label>
@@ -135,6 +197,7 @@ export function Inspector({ model, selection, gridSize, gridSnap, readOnly, hidd
       <Row label="Provenance" value={model.provenance ?? 'Unknown'} />
       {model.artboardName && <Row label="Artboard" value={model.artboardName} />}
     </dl>
+    {links && <ItemLinks id={model.id} inspection={links} />}
     <FrameFields id={model.id} frame={model.frame} disabled={readOnly || model.locked} edit={edit} />
     <fieldset disabled={readOnly}>
       <label className="hq-inspector-check"><input type="checkbox" checked={model.locked} onChange={(event) => edit({ kind: 'lock', ids, locked: event.target.checked })} /> Locked</label>

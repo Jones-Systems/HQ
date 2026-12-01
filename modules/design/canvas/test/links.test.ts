@@ -1,0 +1,74 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { addPlacement } from '../src/arrangement.ts';
+import { canvasItemId } from '../src/contract.ts';
+import { connect, linksAt, resolveLinks, type CanvasLink } from '../src/links.ts';
+import { A, B, C, VIEWS, rect, ref, sampleArrangement } from './fixtures.ts';
+
+const end = (revision: string) => ({ providerId: String(VIEWS), revision });
+const link = (id: string, from: string, to: string, extra: Partial<CanvasLink> = {}): CanvasLink =>
+  ({ id, from: end(from), to: end(to), label: id, kind: 'forward', ...extra });
+
+test('a link leaves the facing side of one frame and arrives at the facing side of the other', () => {
+  const right = connect(rect(0, 0, 100, 100), rect(300, 0, 100, 100));
+  assert.deepEqual(right.start, { x: 100, y: 50 });
+  assert.deepEqual(right.end, { x: 300, y: 50 });
+  const left = connect(rect(300, 0, 100, 100), rect(0, 0, 100, 100));
+  assert.deepEqual(left.start, { x: 300, y: 50 });
+  assert.deepEqual(left.end, { x: 100, y: 50 });
+  const down = connect(rect(0, 0, 100, 100), rect(0, 300, 100, 100));
+  assert.deepEqual(down.start, { x: 50, y: 100 });
+  assert.deepEqual(down.end, { x: 50, y: 300 });
+  const up = connect(rect(0, 300, 100, 100), rect(0, 0, 100, 100));
+  assert.deepEqual(up.end, { x: 50, y: 100 });
+});
+
+test('the label sits on the curve between the two sides and the arrowhead points the way it travels', () => {
+  const across = connect(rect(0, 0, 100, 100), rect(300, 0, 100, 100));
+  assert.equal(across.mid.x, 200);
+  assert.equal(across.mid.y, 50);
+  assert.equal(across.angle, 0);
+  assert.equal(connect(rect(300, 0, 100, 100), rect(0, 0, 100, 100)).angle, 180);
+  assert.equal(connect(rect(0, 0, 100, 100), rect(0, 300, 100, 100)).angle, 90);
+  assert.match(across.path, /^M 100 50 C [\d. -]+ 300 50$/u);
+});
+
+test('links join the exact pinned revisions that are placed, and follow their frames', () => {
+  const arrangement = sampleArrangement();
+  const [home] = resolveLinks(arrangement, [link('home-flow', 'version-1', 'version-2', { label: 'Continue' })]);
+  assert.ok(home);
+  assert.equal(home.from.id, A);
+  assert.equal(home.to.id, B);
+  assert.equal(home.link.label, 'Continue');
+  // Move the target and the same link is drawn to its new place.
+  const moved = { ...arrangement, items: arrangement.items.map((item) => item.id === B ? { ...item, frame: rect(40, 600, 320, 200) } : item) };
+  const [after] = resolveLinks(moved, [link('home-flow', 'version-1', 'version-2')]);
+  assert.deepEqual(after!.end, { x: 200, y: 600 });
+});
+
+test('a link is left out when an end is not on the board, is hidden, or would join an item to itself', () => {
+  const arrangement = sampleArrangement();
+  assert.equal(resolveLinks(arrangement, [link('x', 'version-1', 'version-99')]).length, 0);
+  assert.equal(resolveLinks(arrangement, [link('x', 'version-99', 'version-1')]).length, 0);
+  assert.equal(resolveLinks(arrangement, [link('x', 'version-1', 'version-1')]).length, 0);
+  const hidden = { ...arrangement, items: arrangement.items.map((item) => item.id === B ? { ...item, hidden: true } : item) };
+  assert.equal(resolveLinks(hidden, [link('x', 'version-1', 'version-2')]).length, 0);
+  // Another provider's item with the same revision is not the same thing.
+  assert.equal(resolveLinks(arrangement, [{ ...link('x', 'version-1', 'version-2'), to: { providerId: 'other', revision: 'version-2' } }]).length, 0);
+});
+
+test('a version placed twice is linked from its first placement, and nothing is added to the arrangement', () => {
+  const arrangement = addPlacement(sampleArrangement(), { id: canvasItemId('copy'), ref: ref('view-home', 'version-1'), frame: rect(40, 900, 320, 200) });
+  const before = JSON.stringify(arrangement);
+  const [resolved] = resolveLinks(arrangement, [link('x', 'version-1', 'version-7')]);
+  assert.equal(resolved!.from.id, A);
+  assert.equal(resolved!.to.id, C);
+  assert.equal(JSON.stringify(arrangement), before);
+});
+
+test('links at a placement are split into those leaving and those arriving', () => {
+  const resolved = resolveLinks(sampleArrangement(), [link('a-b', 'version-1', 'version-2'), link('b-c', 'version-2', 'version-7'), link('c-a', 'version-7', 'version-1', { kind: 'loop' })]);
+  const at = linksAt(resolved, B);
+  assert.deepEqual(at.out.map((item) => item.link.id), ['b-c']);
+  assert.deepEqual(at.in.map((item) => item.link.id), ['a-b']);
+});

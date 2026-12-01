@@ -128,6 +128,28 @@
 .hq-canvas-card[data-compact] .hq-canvas-placeholder span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .hq-canvas-card[data-compact="tiny"] .hq-canvas-placeholder, .hq-canvas-card[data-compact="tiny"] .hq-canvas-summary { display: none; }
 
+/* ---------- Links between frames: a curve and arrowhead behind the frames, a label chip above them ----------
+   Everything is in world units, so it follows every camera move; widths and sizes divide the zoom back out. */
+.hq-canvas-links { position: absolute; left: 0; top: 0; width: 1px; height: 1px; overflow: visible; pointer-events: none; }
+.hq-canvas-link-line { fill: none; stroke: var(--hq-text-muted); stroke-width: 1.5; stroke-linecap: round; vector-effect: non-scaling-stroke;
+  transition: stroke var(--hq-duration-fast) var(--hq-ease-standard); }
+.hq-canvas-link[data-kind="loop"] .hq-canvas-link-line { stroke-dasharray: 6 5; }
+.hq-canvas-link-hit { fill: none; stroke: transparent; stroke-width: 14; vector-effect: non-scaling-stroke; pointer-events: stroke; cursor: pointer; }
+.hq-canvas-link-head { fill: var(--hq-text-muted); transform: scale(calc(1 / var(--hq-canvas-zoom))); transition: fill var(--hq-duration-fast) var(--hq-ease-standard); }
+.hq-canvas-link:hover .hq-canvas-link-line, .hq-canvas-link[data-selected] .hq-canvas-link-line { stroke: var(--hq-accent); }
+.hq-canvas-link:hover .hq-canvas-link-head, .hq-canvas-link[data-selected] .hq-canvas-link-head { fill: var(--hq-accent); }
+.hq-canvas-link[data-selected] .hq-canvas-link-line { stroke-width: 2.5; }
+.hq-canvas-link-label {
+  position: absolute; display: inline-flex; align-items: center; gap: calc(4px / var(--hq-canvas-zoom)); transform: translate(-50%, -50%);
+  padding: calc(2px / var(--hq-canvas-zoom)) calc(7px / var(--hq-canvas-zoom)); border-radius: calc(10px / var(--hq-canvas-zoom));
+  background: var(--hq-surface); color: var(--hq-text); box-shadow: 0 0 0 calc(1px / var(--hq-canvas-zoom)) var(--hq-border-strong);
+  font: var(--hq-type-meta); font-size: calc(11px / var(--hq-canvas-zoom)); white-space: nowrap; cursor: pointer; user-select: none;
+}
+.hq-canvas-link-label b { display: inline-grid; place-items: center; min-width: calc(14px / var(--hq-canvas-zoom)); height: calc(14px / var(--hq-canvas-zoom)); border-radius: 50%;
+  background: var(--hq-accent); color: var(--hq-on-accent); font-size: calc(9.5px / var(--hq-canvas-zoom)); font-weight: var(--hq-font-weight-semibold); }
+.hq-canvas-link-label[data-kind="loop"] { border-style: dashed; }
+.hq-canvas-link-label:hover, .hq-canvas-link-label[data-selected] { box-shadow: 0 0 0 calc(1.5px / var(--hq-canvas-zoom)) var(--hq-accent); }
+
 /* ---------- Overlay: selection, names, guides and the marquee, in screen space ---------- */
 .hq-canvas-overlay { position: absolute; inset: 0; pointer-events: none; }
 .hq-canvas-selection, .hq-canvas-artboard-name {
@@ -177,3 +199,10 @@
 .hq-inspector-more summary { margin-bottom: var(--hq-space-sm); color: var(--hq-text-muted); cursor: pointer; }
 .hq-inspector-more dd { font-family: var(--hq-font-family-mono); font-size: 11px; }
 .hq-inspector-warning { margin: 0 0 var(--hq-space-sm); padding: var(--hq-space-xs) var(--hq-space-sm); border-radius: var(--hq-radius-xs); background: var(--hq-warning-soft); }
+
+/* Links in the inspector: each is a button that selects the link or the screen it names. */
+.hq-inspector h3 { margin: 0 0 var(--hq-space-xs); color: var(--hq-text-muted); font: var(--hq-type-meta); font-weight: var(--hq-font-weight-semibold); }
+.hq-inspector-section { margin: 0 0 var(--hq-space-md); }
+.hq-inspector-links { display: grid; gap: var(--hq-space-2xs); margin: 0 0 var(--hq-space-sm); padding: 0; list-style: none; }
+.hq-inspector-links button { display: grid; width: 100%; gap: 1px; text-align: left; }
+.hq-inspector-links button small { color: var(--hq-text-muted); overflow-wrap: anywhere; }

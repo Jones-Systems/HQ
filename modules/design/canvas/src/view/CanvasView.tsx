@@ -8,6 +8,7 @@ import { handlesKey, visibleArrangement, type CanvasAction, type CanvasState } f
 import { worldToScreen } from '../geometry.ts';
 import { keyCommand, type Platform } from '../input.ts';
 import { fallbackTitle, PROVENANCE_LABELS } from '../inspector.ts';
+import type { ResolvedLink } from '../links.ts';
 import type { ProviderRegistry } from '../providers.ts';
 import { cameraStyle, useCameraMotion } from './camera-motion.ts';
 
@@ -37,6 +38,24 @@ export interface CanvasViewProps {
    * loads appear without moving. Default true.
    */
   readonly settled?: boolean;
+  /** Links between placed items, drawn behind the frames and selectable. Derived elsewhere; the canvas never stores them. */
+  readonly links?: readonly ResolvedLink[];
+  readonly selectedLinkId?: string | null;
+  readonly onSelectLink?: (id: string | null) => void;
+}
+
+/** Link labels stay out of the way once the board is zoomed out far enough that they would cover the frames. */
+const LINK_LABEL_MIN_ZOOM = 0.3;
+
+/** The links of a board: a curve and an arrowhead each, behind the frames, plus a label chip above them. */
+function LinkLayer({ links, selectedId }: { readonly links: readonly ResolvedLink[]; readonly selectedId: string | null }) {
+  return <svg className="hq-canvas-links" aria-hidden="true" focusable="false" data-links={links.length}>
+    {links.map(({ link, path, end, angle }) => <g key={link.id} className="hq-canvas-link hq-enter-fade" data-link-id={link.id} data-kind={link.kind} data-selected={link.id === selectedId || undefined}>
+      <path className="hq-canvas-link-hit" d={path} />
+      <path className="hq-canvas-link-line" d={path} />
+      <g transform={`translate(${end.x} ${end.y}) rotate(${Math.round(angle * 100) / 100})`}><path className="hq-canvas-link-head" d="M0 0 L-9 -5 L-9 5 Z" /></g>
+    </g>)}
+  </svg>;
 }
 
 export function detectPlatform(): Platform {
@@ -121,7 +140,7 @@ function Ghost({ item, onDone, children }: { item: Placement; onDone: (id: strin
  * The infinite canvas surface. All behavior lives in the pure reducer; this
  * component translates DOM input into actions and renders the camera.
  */
-export function CanvasView({ state, dispatch, registry, platform, renderers = {}, label = 'Design canvas', settled = true }: CanvasViewProps) {
+export function CanvasView({ state, dispatch, registry, platform, renderers = {}, label = 'Design canvas', settled = true, links = [], selectedLinkId = null, onSelectLink }: CanvasViewProps) {
   const root = useRef<HTMLDivElement>(null);
   const spaceHeld = useRef(false);
   const noSnap = useRef(false);
@@ -217,6 +236,15 @@ export function CanvasView({ state, dispatch, registry, platform, renderers = {}
     const hit = (event.target as HTMLElement).closest<HTMLElement>('[data-node-id]');
     const target = (hit?.dataset.nodeId ?? null) as NodeId | null;
     const pan = event.button === 1 || spaceHeld.current;
+    // A link is selected on its own: nothing else is, so the one inspector shows one thing.
+    const linkHit = target === null && !pan && event.button === 0 ? (event.target as Element).closest?.('[data-link-id]') ?? null : null;
+    if (linkHit) {
+      onSelectLink?.(linkHit.getAttribute('data-link-id'));
+      dispatch({ type: 'select', ids: [] });
+      root.current?.focus({ preventScroll: true });
+      return;
+    }
+    if (!pan) onSelectLink?.(null);
     event.currentTarget.setPointerCapture(event.pointerId);
     if (event.button === 1) event.preventDefault();
     if (!pan && target === null) root.current?.focus({ preventScroll: true });
@@ -257,6 +285,7 @@ export function CanvasView({ state, dispatch, registry, platform, renderers = {}
     }}
     onKeyDown={(event) => {
       if (event.key === ' ' && !event.repeat) spaceHeld.current = true;
+      if (event.key === 'Escape' && selectedLinkId !== null) { event.preventDefault(); onSelectLink?.(null); return; }
       if (event.target instanceof HTMLInputElement || event.target instanceof HTMLTextAreaElement) return;
       const input = { key: event.key, code: event.code, shiftKey: event.shiftKey, altKey: event.altKey, ctrlKey: event.ctrlKey, metaKey: event.metaKey };
       if (!handlesKey(stateRef.current, input, platform)) {
@@ -273,6 +302,7 @@ export function CanvasView({ state, dispatch, registry, platform, renderers = {}
     onBlur={() => { spaceHeld.current = false; }}
   >
     <div className="hq-canvas-world">
+      {links.length > 0 && <LinkLayer links={links} selectedId={selectedLinkId} />}
       {arrangement.artboards.map((board) => <div
         key={board.id} className="hq-canvas-artboard" data-node-id={board.id} data-selected={selected.has(board.id) || undefined}
         role="group" aria-label={`Artboard ${board.name}`} tabIndex={state.focusId === board.id ? 0 : -1}
@@ -284,6 +314,10 @@ export function CanvasView({ state, dispatch, registry, platform, renderers = {}
       {ghosts.map((item) => <Ghost key={`gone:${item.id}`} item={item} onDone={dropGhost}>
         <ItemContent placement={item} registry={registry} renderers={renderers} zoom={camera.zoom} />
       </Ghost>)}
+      {camera.zoom >= LINK_LABEL_MIN_ZOOM && links.map(({ link, mid }) => <span key={link.id} className="hq-canvas-link-label hq-enter-fade" data-link-id={link.id}
+        data-kind={link.kind} data-selected={link.id === selectedLinkId || undefined} style={{ left: mid.x, top: mid.y }}>
+        {link.step !== undefined && <b>{link.step}</b>}{link.label}
+      </span>)}
     </div>
     <div className="hq-canvas-overlay" aria-hidden="true">
       {arrangement.artboards.map((board) => <span key={board.id} className="hq-canvas-artboard-name" style={frameVars(board.frame)}>{board.name}</span>)}

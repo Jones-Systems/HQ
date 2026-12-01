@@ -1,12 +1,13 @@
 import { SecondaryBar, SecondaryPanel } from '../../../ui/src/secondary-panels.tsx';
-import { useEffect, useMemo, useReducer, useRef, type ReactNode } from 'react';
+import { useEffect, useMemo, useReducer, useRef, useState, type ReactNode } from 'react';
 import { StatusIndicator, useToast } from '@hq/ui';
 import type { CanvasId, CanvasStoragePort, IdPort, ProjectId } from '../contract.ts';
 import { serializeSession, visibleArrangement, type CanvasSession } from '../controller.ts';
-import { inspect } from '../inspector.ts';
+import { fallbackTitle, inspect } from '../inspector.ts';
+import { resolveLinks, type CanvasLink } from '../links.ts';
 import type { ProviderRegistry } from '../providers.ts';
 import { CanvasView, detectPlatform, faceBody, type CanvasItemRenderer } from './CanvasView.tsx';
-import { Inspector } from './Inspector.tsx';
+import { Inspector, type LinkInspection } from './Inspector.tsx';
 import { Toolbar } from './Toolbar.tsx';
 import { useCanvasDocument, type SaveStatus } from './useCanvasDocument.ts';
 
@@ -22,6 +23,11 @@ export interface CanvasWorkspaceProps {
   /** Restored camera/selection after a domain switch (keep-alive). */
   readonly session?: CanvasSession;
   readonly onSessionChange?: (session: CanvasSession) => void;
+  /**
+   * Links between screens, derived from a saved flow. Drawn between the placed items they join, selectable, and listed
+   * in the inspector. They are never stored with the arrangement, and one whose end isn't on the board is left out.
+   */
+  readonly links?: readonly CanvasLink[];
 }
 
 /** Re-render when providers register, unregister or report changes. */
@@ -50,7 +56,7 @@ function SaveState({ status, retry }: { status: SaveStatus; retry: () => void })
  * Canvas workspace: toolbar, surface, inspector and save status. Root mounts
  * this with injected storage, providers and ids; it imports no other section.
  */
-export function CanvasWorkspace({ projectId, canvasId, storage, registry, ids, renderers, banner, session, onSessionChange }: CanvasWorkspaceProps) {
+export function CanvasWorkspace({ projectId, canvasId, storage, registry, ids, renderers, banner, session, onSessionChange, links: sourceLinks }: CanvasWorkspaceProps) {
   const { state, dispatch, status, retry } = useCanvasDocument(storage, canvasId, projectId, session);
   const registryVersion = useRegistryVersion(registry);
   const platform = useMemo(detectPlatform, []);
@@ -61,6 +67,23 @@ export function CanvasWorkspace({ projectId, canvasId, storage, registry, ids, r
   useEffect(() => {
     if (status.kind !== 'loading') onSessionChange?.(serializeSession(state));
   }, [state.camera, state.selection, state.focusId, status.kind]);
+
+  // Links follow their frames, so a drag moves them. One thing is selected at a time: a link, or items.
+  const resolved = useMemo(() => resolveLinks(arrangement, sourceLinks ?? []), [arrangement, sourceLinks]);
+  const [linkId, setLinkId] = useState<string | null>(null);
+  const selectedLink = resolved.find((item) => item.link.id === linkId) ?? null;
+  useEffect(() => { if (state.selection.length > 0) setLinkId(null); }, [state.selection]);
+  const titleOf = (id: string) => {
+    const placement = arrangement.items.find((item) => item.id === id);
+    if (!placement) return id;
+    const description = registry.describe(placement.ref);
+    return description.status === 'ready' ? description.descriptor.title : fallbackTitle(placement.ref);
+  };
+  const inspection: LinkInspection | undefined = sourceLinks === undefined ? undefined : {
+    all: resolved, selected: selectedLink, titleOf,
+    onSelectLink: (id) => { setLinkId(id); if (id !== null) dispatch({ type: 'select', ids: [] }); },
+    onSelectNode: (id) => { setLinkId(null); dispatch({ type: 'select', ids: [id] }); dispatch({ type: 'focus', id }); },
+  };
 
   // A failed write is a one-off event as well as a state: say what was kept, and clear the toast once it saves.
   const failed = useRef(false);
@@ -99,9 +122,11 @@ export function CanvasWorkspace({ projectId, canvasId, storage, registry, ids, r
     <SecondaryBar name="canvas-tools" label="Canvas tools"><Toolbar state={state} dispatch={dispatch} registry={registry} projectId={projectId} ids={ids} platform={platform} onPlaced={placed} /></SecondaryBar>
     {banner && <div className="hq-canvas-banner">{banner}</div>}
     <div className="hq-canvas-body">
-      <CanvasView state={state} dispatch={dispatch} registry={registry} platform={platform} renderers={renderers} settled={status.kind !== 'loading'} />
+      <CanvasView state={state} dispatch={dispatch} registry={registry} platform={platform} renderers={renderers} settled={status.kind !== 'loading'}
+        links={resolved} selectedLinkId={selectedLink?.link.id ?? null} onSelectLink={setLinkId} />
       <SecondaryPanel name="canvas-inspector" label="Canvas inspector" initial={256}><Inspector model={model} selection={state.selection} gridSize={arrangement.grid.size} gridSnap={arrangement.grid.snap}
-        readOnly={state.readOnly} hiddenIds={arrangement.items.filter((item) => item.hidden).map((item) => item.id)} preview={preview} dispatch={dispatch} /></SecondaryPanel>
+        readOnly={state.readOnly} hiddenIds={arrangement.items.filter((item) => item.hidden).map((item) => item.id)} preview={preview} dispatch={dispatch}
+        {...(inspection ? { links: inspection } : {})} /></SecondaryPanel>
     </div>
     <div className="hq-canvas-status" data-status={status.kind}><SaveState status={status} retry={retry} /></div>
   </div>;
