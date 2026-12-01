@@ -172,6 +172,8 @@ button.work-col-toggle:hover { background: var(--hq-surface-hover); }
 .work-card-menu { display: inline-flex; }
 .work-card-menu .hq-btn { width: 24px; height: 24px; min-width: 24px; min-height: 24px; padding: 0; color: var(--hq-text-muted); }
 .work-chips { display: flex; flex-wrap: wrap; gap: 5px; min-width: 0; }
+/* A chip's label is a flex item, so the theme's ellipsis never applies and a long one ("Target passed · Nov 21") was cut off silently at the card edge in a narrow column. Let it wrap to a second line instead. */
+.work-chips .wk-chip { white-space: normal; padding-block: 2px; line-height: 1.25; }
 .work-card-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; min-width: 0; }
 .work-badge { display: inline-flex; align-items: center; gap: 4px; font: var(--wk-type-meta); color: var(--hq-text-muted); font-variant-numeric: tabular-nums; }
 .work-badge--area { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; color: var(--hq-text); }

@@ -28,6 +28,10 @@ describe('Work calendar layout', () => {
 });
 
 describe('Status board layout', () => {
+  it('lets a card chip wrap onto a second line rather than clip its label at the card edge', () => {
+    expect(board).toMatch(/\.work-chips \.wk-chip \{[^}]*white-space: normal/u);
+  });
+
   it('shares the width between columns so all of them fit at 1440 px without a nested scroller', () => {
     expect(board).toMatch(/\.work-col \{[^}]*flex: 1 1 0; min-width: 168px; max-width: 320px/u);
     expect(board).toMatch(/\.work-col--rail \{ flex: 0 0 44px;/u);
