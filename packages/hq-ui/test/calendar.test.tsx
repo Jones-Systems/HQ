@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -295,5 +296,19 @@ describe('scheduling gestures: create, carry, edges, conflicts and cancel', () =
   it('says whose zone the times are in', () => {
     grid({ zoneLabel: "Your computer's time zone: UTC" });
     expect(screen.getByText(/^Your computer's time zone: UTC\./)).toBeTruthy();
+  });
+});
+
+describe('time grid stylesheet', () => {
+  const css = readFileSync('packages/hq-ui/src/calendar/calendar.css', 'utf8');
+  it('measures its own width and shrinks the hour gutter and day columns so a week fits a 760px window', () => {
+    expect(css).toMatch(/\.hq-calendar-time-grid \{[^}]*container: hq-time-grid \/ inline-size/u);
+    expect(css).toMatch(/@container hq-time-grid \(max-width: 660px\) \{[^}]*\.hq-calendar-time-head \{ grid-template-columns: 72px repeat\(var\(--hq-calendar-grid-days\), minmax\(68px, 1fr\)\)/u);
+    // The narrow rule has to come after the base rules it overrides.
+    expect(css.indexOf('@container hq-time-grid')).toBeGreaterThan(css.indexOf('.hq-calendar-time-rows {'));
+  });
+  it('uses tokens, not raw colours, and no inline styles', () => {
+    expect(css).not.toMatch(/#[0-9a-f]{3,8}\b|rgba?\(|hsla?\(/iu);
+    expect(css).not.toMatch(/style=/u);
   });
 });
