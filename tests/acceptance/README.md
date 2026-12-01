@@ -392,37 +392,119 @@ child must not exist:
 node tests/acceptance/fixtures/remote-gallery.mjs --write-corpus "$owned_run_root/gallery"
 ```
 
-This exporter creates files only. `fixtures/host-gallery.mjs --serve
-<owned-scratch-parent> <new-report-file>` reuses that corpus on a separate Linux
-host, listens only on loopback, and reports its hostname, PID/PGID, random run ID,
-HTTP origin and control origin. Its separate synthetic control listener exposes
-remote disk digests, a request ledger and fault modes. The caller must own both
-listeners and keep them on loopback behind its forwards. Closing the controller's
-stdin or sending SIGINT/SIGTERM preserves the remote report and removes the exact
-new scratch tree. A 120-second lifetime bound fails closed.
+This exporter creates files only. The host fixture now uses
+`fixtures/host-gallery.mjs --serve <owned-scratch-parent>
+<existing-evidence-parent>`. Before `createRuntime`, its evidence adapter inspects
+the actual receiving filesystem and custody through Stage A, requires capacity,
+and opens one standalone unique retained run with a real preallocated closure.
+The evidence parent must already exist and be disjoint from scratch. The fixture
+keeps its loopback-only gallery/control listeners, ledger/digest assertions,
+120-second lifetime and signal/EOF cleanup. After cleanup and writer close it
+announces `hq-gallery-closed/v1` facts naming the actual immutable `report.json`
+and `.closure.json`, their byte lengths and SHA-256 hashes. Consumers validate
+those facts and identities; there is no fallback to a caller-selected report.
+A closed fact is data, never write authority. The Node closure retains the
+unchanged Stage A reservation; the separate Python closure described below is
+64 KiB.
 
-After the two hosts, SSH route and task scratch are explicitly authorized, the
-following command runs only SSH orchestration on its invoking machine. The app,
-telemetry and all native checks run on the app host. It transfers only the three
-fixture modules into new external scratch, without touching the app checkout:
+The cross-host qualifier requires **already-present, pinned non-main checkouts**
+on both receivers and the invoking machine. A bounded external startup document
+on stdin supplies `qualification`, `manifest`, `fixtureRepo`,
+`fixtureEvidenceParent`, `relayEvidenceParent`, `localRepo`, `localNode`, and
+`localScratchParent`. The manifest has schema `hq-gallery-source/v1`, exact
+candidate `head`, and `files`, mapping every `.mjs`/`.py` beneath
+`tests/acceptance` and `tools/storage` to its exact SHA-256. It is immutable input
+outside that source closure, not a tracked generated file or a permission token.
+Each receiver validates the complete repository-relative graph and source HEAD
+before allocation and again for each attempt. Missing/stale layouts, an
+incomplete graph, unsafe paths or unknown capacity refuse before parent creation
+or runtime startup. This slice performs **no source staging, copy, bootstrap,
+provisioning or checkout repair**.
+
+The two existing evidence parents, the existing explicitly owned **local witness
+parent**, and new exact scratch must be disjoint. No evidence parent is created.
+After those prerequisites and actual local admission, the outer qualifier
+exclusively preallocates a 64 KiB terminal slot under `--witness-parent` before
+any native execution. That slot precharges one ordinary file and 64 KiB of the
+same qualification's limits, with no refund. The Python receiver independently
+owns its own parent lock/run/closure in its own process; it never borrows or
+serializes the Node writer's lock. All observations remain subject to unchanged
+Stage A per-host policy. A remote admission observation does not reserve local
+capacity.
+
+Only after the host routes, native run and exact scratch are separately
+authorized may the existing qualifier execute:
 
 ```sh
 python3 tests/acceptance/qualify-host-gallery.py \
   --app-host <ssh-app-alias> --fixture-host <ssh-fixture-alias> \
-  --app-repo <bound-non-main-worktree> --node <pinned-node-executable> \
-  --owned-root <new-absolute-directory-with-existing-parent-on-both-hosts> \
-  --telemetry <app-host-collect_work_capacity.py> --runs 4
+  --app-repo <pinned-non-main-checkout> --node <pinned-node-executable> \
+  --owned-root <new-absolute-scratch-with-existing-owned-parent-on-both-hosts> \
+  --witness-parent <existing-owned-local-parent> \
+  --telemetry <app-host-collect_work_capacity.py> --runs 4 \
+  < qualified-startup.json
 ```
 
-This relay route is useful when the app host cannot authenticate directly to the
-fixture host. No credentials are copied. The relay owns local SSH children and
-remote control processes, captures PID/PGID, uses ephemeral loopback ports,
-compares all acceptance `.mjs` hashes and HEAD before each native invocation,
-and takes fresh same-host admission before starting one serial app process.
-An occupied forward port or first failure ends that attempt; no retry or timeout
-extension hides it. `--runs 1` selects a single initial qualification. Evidence is
-saved under `<owned-root>/evidence` on both hosts; only its exact `work` child is
-removed. Host loss/SIGKILL still require explicit recovery, as above.
+The native command, per-attempt deadline, first-failure stop and build-consistency
+checks remain the same. `--runs 1` selects one attempt; at most four execute.
+The existing app receiver is launched once, without forwarding options, through
+the existing SSH `start` route. It retains evidence ownership through the finite
+attempt loop and report finalization. The separate fixture, tunnel and relay
+remain captured cleanup subjects. Continuing stdin carries only predetermined
+sequenced/hash-bound evidence slots and a finalization manifest, with bounded
+acknowledgements; it cannot select commands, signal targets, remove paths,
+launch attempts or transport lock authority.
+
+The actual native `Popen` starts with `stdout=PIPE` and merged stderr before any
+disk sink. The sink reads and writes incrementally: 8 MiB combined native output
+per attempt, 64 KiB chunks/control-line buffers, 1 MiB JSON documents, and one
+synchronous pending sink write. There is no spill-then-truncate/compress or final
+whole-log read. Segmented protocol frames are at most 64 KiB and each assembled
+document remains at most 1 MiB. Relay ordinary files total at most 64 files and
+64 MiB including the prepaid witness, leaving the receiver at most 63 files and
+64 MiB minus 64 KiB. Its additional 64 KiB closure is physically preallocated
+before artifacts. Every relay ordinary log/fact/report write counts, with any
+stricter Stage A bound prevailing. Limits are provisional, unmeasured,
+cooperating-producer limits, not external free-space reservations or quotas.
+
+Cleanup evidence has three ordered phases:
+
+1. **A:** finish/stop/drain the captured native producer, close fixture/forwards,
+   and independently check their PID **and group** absence and closed listeners
+   while the receiver owner is explicitly alive. PID reuse, a surviving group or
+   unknown cessation holds removal.
+2. **B:** deliver bounded A facts; the receiver drains writes, publishes
+   `relay-report.json` once, finalizes its reserved closure, releases ownership
+   and exits. `relay-report-before-cleanup.json` is separate immutable preliminary
+   evidence. The closed report explicitly leaves owner exit and terminal success
+   unobserved; it cannot assert its own future absence.
+3. **C:** the already-running outer qualifier reaps the transport, independently
+   checks receiver PID/group absence and closed bundle hashes/paths, then removes
+   eligible exact-owned scratch and checks absence/source again. It fills and
+   closes the prepaid terminal witness once and validates readback. The witness
+   binds the source/run, immutable report/closure hashes and sizes, captured owner
+   identities, exit/absence observations, cleanup and every failure. The binding
+   is one-way: witness to closed bundle. It asserts receiver cleanup, never the
+   witness author's future exit. A valid bundle alone is not terminal success.
+
+Refusal, cancellation, EOF, malformed/truncated transport, writer/close/unlock or
+witness failure cannot pass. An original first producer nonzero or observed
+signal remains primary; later evidence/cleanup failures additionally prevent
+success. Accepted writes drain and existing cleanup/readbacks are attempted;
+unknown cessation retains scratch. No reopen, replacement run/report, stale-lock
+eviction, historical overwrite, deletion or eviction is provided. Host loss or
+SIGKILL requires separate recovery; it is not a passed cleanup observation.
+
+`fixtures/host-gallery-evidence.test.mjs` and `host-gallery-evidence.test.mjs`
+cover the actual adapters, Python owner/sink/protocol and qualifier seams using
+fake producer/transport/cleanup ports and tiny exact-owned synthetic fixtures.
+They do not execute an app, Electron, SSH or native attempt. The existing fixture
+test retains all three success/failure/SIGTERM outcome and peer-survival oracles.
+This new cross-host behavior is runtime-unqualified. CDP memory, unrelated
+stdout, fixture-internal corpus writes, scratch occupancy after admission, raw
+trace/Q-PV4 and other producers remain outside these cooperating-write bounds.
+There is no sandbox, global disk/memory quota, full Stage B or native/installed
+acceptance claim.
 
 For an already owned fixture/forward, pass an explicit binding to the existing
 runner. It includes `schema: "hq-gallery-forward/v1"`, the fixture's `host`,
@@ -491,3 +573,131 @@ fixtures or captures, nor prove source-to-build provenance. Build the exact
 clean candidate immediately before native acceptance, retain its compiled
 files, and keep them quiescent during both execution and verification.
 A matching subset of T7 rows never upgrades overall T7 acceptance or HQ-07.
+
+### Diagnostic Q-PV4 source checkpoint
+
+`preview/trace-probe.mjs` is a standalone diagnostic core. It leaves the production
+runner's `refuseRawTrace()` and the complete containment oracle unchanged. Its
+best result is `MEASURED_PARTIAL`; it exits nonzero even then. `FULL_FIDELITY` is
+`FAILED` or `UNPROVED`, and tiny-case `TRUNCATION` never passes. No diagnostic
+success, production route, Q-PV4 pass or native acceptance follows from source CI.
+
+The label-only `hq-qpv4-trace-probe.yml` workflow implements the accepted staged
+G0/G1/G2 and verified-upload conditions. Source publication carries no label and
+does not run that diagnostic workflow. The core and static workflow assertions
+use existing portable test discovery; no dependency or lockfile edit is needed.
+Do not invoke the native diagnostic from a laptop or VPS. Any future invocation
+requires the separate exact operational envelope, a proved Apple Silicon hosted
+macOS runner, pinned Node 24.19.0, the locked app build, an existing private owned
+evidence parent, and the workflow's approved event head/base and budget anchor.
+Its source CLI shape is:
+
+```text
+node tests/acceptance/preview/trace-probe.mjs run --evidence EXISTING_PRIVATE_PARENT --publication PUBLIC_DIRECTORY --binding-json EXPECTED_BINDING_JSON --job-end EPOCH_SECONDS --head APPROVED_HEAD
+```
+
+This command is not a setup or permission mechanism. `--job-end` must come from
+the allocated Runner.Worker anchor, not an invented extension. The 30 s
+service/worker gap and 15 s transition allowances are unproved native feasibility
+conditions. The hard job limit is 15 minutes, reserving 180 s for closure/upload.
+The driver needs at least six integer timeout minutes; each serial case needs
+260 s remaining. A refusal never extends a bound or triggers another case.
+
+The process-local storage owner admits actual receiving filesystems before any
+new run or scratch parent. It precharges 114 MiB + 4096 ordinary bytes and
+preallocates a real 8 MiB closure, under the unchanged Stage A reserve/peak and
+per-artifact limits. Raw slots, decoded JSON, both pinned tools, logs, and facts
+share that accounting. Evidence and runtime scratch are disjoint on the same
+filesystem. Raw files are charged before start, accepted at 0644 only in the
+owned 0700 runtime root, then made 0600 after cessation and moved without copying.
+No retained file is overwritten or deleted, and an existing parent lock refuses
+without eviction. Pipe chunks are at most 64 KiB with one pending sink write;
+JSON is at most 32 MiB, query memory 64 MiB, text/stderr 1 MiB each, and Electron
+output 1 MiB in memory. These provisional limits are unmeasured; they are not a
+global quota, memory sandbox, or reservation of external free space.
+
+Sanitized publication uses that same process-local owner and lock. Admission
+validates a closed immutable repository/PR/run/attempt/event/actor/head/base/source
+binding and hashes its canonical encoding. The required publication selector is
+`EXISTING_PRIVATE_PARENT/public-<binding SHA-256>`; it grants no authority and
+must be absent, private, disjoint from scratch and on the admitted filesystem.
+The selector itself provisions nothing. After G1 and fresh Stage A admission,
+one workflow step exclusively creates `${RUNNER_TEMP}/hq-qpv4-evidence` at mode
+0700, failing on any existing entry. Before allocation it checks actual receiving
+filesystem/custody and the same filesystem as runtime scratch. Its one-minute
+maximum must fit `now + 60 + 180 <= END`; no time allowance is added.
+
+Before the first lock write, the existing 2 MiB facts allowance is split into
+2,060,288 bytes for ordinary facts, 16,384 bytes for the four public files
+(4,096 each), 16,384 bytes for one private receipt and 4,096 bytes for the lock.
+Seven artifact positions are reserved, leaving 249 ordinary positions. There is
+no extra allowance, reclaimed failed reservation or second writer. Failed partial
+files retain their charges. The aggregate 114 MiB + 4096 ordinary and 8 MiB
+closure limits are unchanged.
+
+`close(outcome, {projectClosed, signal})` bars ordinary writes synchronously and
+memoizes its first terminal promise. It validates the actual retained report,
+seals and hashes the immutable closure while retaining ownership, then projects
+exactly four closed-schema files from those validated bytes. It checks every
+public capacity before any public file, writes one exclusive private staging
+directory and one flat private receipt, then atomically renames that same inode.
+There is no copy, overwrite, second receipt or completion marker. The receipt
+binds report/closure/file identities and hashes, not future outcome upgrades.
+Only verified durable publication permits lock release. Unknown rename, late
+close or unlock retains evidence/custody and never triggers a retry. A parent
+lock or ambiguous state always refuses recovery.
+
+The later closure step can invoke only this read-only command:
+
+```text
+node tests/acceptance/preview/trace-probe.mjs verify-publication --evidence EXISTING_PRIVATE_PARENT --publication PUBLIC_DIRECTORY --binding-json EXPECTED_BINDING_JSON
+```
+
+It verifies expected binding, no outstanding lock, private ownership, identities,
+exact hashes/inventory, four exact public filenames and projection-byte equality.
+It neither opens an owner nor writes, repairs, evicts, finalizes or emits workflow
+outputs. Exit zero means publication verified, never diagnostic success. Complete
+post-crash publication may verify; incomplete or unknown publication cannot.
+The verifier additionally requires exactly one parent entry beginning `public-`,
+of any type, and that it is the expected directory. Extra, malformed, mismatched
+or unsafe matching entries refuse without repair. The closure wrapper derives
+that directory with the helper's canonical digest, passes the expected event
+binding through env data and the read-only CLI, and emits only fixed
+`publication_verified=true` after exit zero. Upload requires that positive output
+and successful closure; a present directory alone is insufficient. Exactly four
+nonrecursive `public-*` filename globs select the verified directory. Event fields
+are never interpolated as code in `run` bodies. Private
+receipt, run, staging, raw/decoded trace and full closure remain outside the four
+sanitized upload files. Native/public-upload authority remains separate.
+
+The closed reference manifest pins exactly two v57.2 mac-arm64 Perfetto tools by
+the 9c7 prebuilt manifests, not by a proved 9c7 build, reproducible build or
+independent build attestation. Acquisition, tool execution and uploads remain
+unapproved. There is no package-manager, source-build, signing or PATH fallback.
+The diagnostic uses `ReturnAsStream` only as the protobuf start-format flag;
+it sends no `Tracing.end` or `IO.*` request. The disclosed in-process tracing
+service flag is diagnostic-only and also needs the later operational envelope.
+
+The unchanged native oracle consumes the upstream JSON export. Subset comparison
+uses exact event multisets per integer-microsecond bucket and exact leaf values,
+with explicit 16-significant-digit rounding disclosure. Empty containers, nulls,
+nanosecond timestamps and 17-digit reals are unobservable or not preserved through
+these references. R-F requires a separately allocated producer-encoding-preserving
+reference. Tiny files and missing terminal markers are consistency facts only;
+positive cap evidence needs the separately allocated R-T early-close observation.
+Neither R-T's proposed lsof command nor an R-F decoder is implemented here.
+
+Cessation is independently checked before frozen runtime cleanup. Unknown group
+or descendant absence retains scratch, prevents the next case and blocks cleanup;
+writer/converter/cleanup failures prevent apparent success. Original producer
+failure or cancellation remains primary. Closure retains bounded refusal facts.
+Runtime/native capability, complete trace containment, public sanitized upload,
+production capture, other producers and full Stage B qualification remain open.
+
+On ephemeral hosted runners, the private parent, run, receipt, raw/decoded traces
+and owned setup/runtime scratch last only for the job lifetime and disappear
+with the runner. Only the VERIFIED four-file sanitized artifact can be durable
+under the separate C authorization. Failed publication leaves no durable uploaded
+evidence bundle; ordinary job logs and source CI do not substitute for it. No
+public upload, acquisition, native diagnostic build/run, label or merge follows
+from this source workflow. VERIFIED means publication verification only.
