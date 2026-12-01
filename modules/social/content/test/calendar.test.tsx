@@ -24,7 +24,8 @@ const NOW = () => new Date('2026-10-20T12:00:00Z');
 /** What the Social domain provides to its pages; a section mounted on its own has none. */
 const FRAME: SocialFrame = { load: { status: 'idle' } as WorkspaceLoad, example: true, onCheck: () => undefined, limits: 'Fixture limits.', exampleNote: 'Example workspace.' };
 
-function setup(destination = 'library', options: FixtureOptions = {}, frame: SocialFrame | null = null) {
+/** Most of these tests were written against a Monday-first grid, so they ask for it; the default and Sunday-first have their own tests. */
+function setup(destination = 'library', options: FixtureOptions = {}, frame: SocialFrame | null = null, weekStart: 'sun' | 'mon' = 'mon') {
   const fixture = createFixtureWorkspace(options);
   const recorded = recordCalls(fixture.port);
   const visited: string[] = [];
@@ -34,7 +35,7 @@ function setup(destination = 'library', options: FixtureOptions = {}, frame: Soc
     const [current, setCurrent] = useState(initial);
     go = (next) => act(() => setCurrent(next));
     return <SocialFrameContext.Provider value={frame}><ToastStoreProvider store={store}>
-      <SocialContent port={recorded.port} projectId="fixture-project" destination={current} now={NOW} navigate={(next) => { visited.push(next); setCurrent(next); }} />
+      <SocialContent port={recorded.port} projectId="fixture-project" destination={current} now={NOW} weekStart={weekStart} navigate={(next) => { visited.push(next); setCurrent(next); }} />
       <ToastViewport hotkey={null} />
     </ToastStoreProvider></SocialFrameContext.Provider>;
   }
@@ -57,6 +58,27 @@ const SUCCESS_EXPIRY = 8000 + TOAST_EXIT;
 const findToast = (name: string | RegExp) => screen.findByRole('group', { name });
 const getToast = (name: string | RegExp) => screen.getByRole('group', { name });
 const queryToast = (name: string | RegExp) => screen.queryByRole('group', { name });
+
+describe('Social calendar week start and time-zone label', () => {
+  it('starts the week on Sunday by default, like Work, and on Monday when the shell says so', async () => {
+    const sunday = render(<SocialContent port={createFixtureWorkspace().port} projectId="week-start-default" destination="calendar/2026-10" now={NOW} navigate={() => undefined} />);
+    await screen.findByRole('heading', { name: 'October 2026' });
+    expect([...document.querySelectorAll('.cal-month thead th')].map((cell) => cell.textContent)).toEqual(['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']);
+    expect(document.querySelector('.cal-month tbody tr td')?.getAttribute('data-drop-date')).toBe('2026-09-27');
+    sunday.unmount();
+    render(<SocialContent port={createFixtureWorkspace().port} projectId="week-start-monday" destination="calendar/2026-10" now={NOW} navigate={() => undefined} weekStart="mon" />);
+    await screen.findByRole('heading', { name: 'October 2026' });
+    expect([...document.querySelectorAll('.cal-month thead th')].map((cell) => cell.textContent)).toEqual(['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun']);
+    expect(document.querySelector('.cal-month tbody tr td')?.getAttribute('data-drop-date')).toBe('2026-09-28');
+  });
+
+  it('says whose time zone the grid is in, without implying the user chose it', async () => {
+    const { user } = setup('calendar/2026-10', { features: [FEATURE_HQ_EDITORIAL_TIMEBOX] });
+    await user.click(within(await screen.findByRole('group', { name: 'Calendar view' })).getByRole('button', { name: 'Week' }));
+    const zone = Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
+    expect(screen.getByText(new RegExp(`^Your computer's time zone: ${zone.replace('/', '\\/')}\\.`))).toBeTruthy();
+  });
+});
 
 describe('Social content: calendar', () => {
   it('states that planned dates are editorial intent and never says scheduled', async () => {
@@ -146,11 +168,9 @@ describe('Social content: calendar', () => {
 
 describe('Social calendar navigation and notification lifetime', () => {
   async function selectView(user: ReturnType<typeof userEvent.setup>, name: 'Month' | 'Week' | 'Day') {
-    if (screen.queryByRole('button', { name: 'Agenda', pressed: true })) await user.click(screen.getByRole('button', { name: 'Agenda' }));
-    for (let i = 0; i < 3 && !screen.getByRole('button', { name: /^Calendar view:/ }).textContent?.includes(name); i++) {
-      await user.click(screen.getByRole('button', { name: /^Calendar view:/ }));
-    }
+    await user.click(within(screen.getByRole('group', { name: 'Calendar view' })).getByRole('button', { name }));
   }
+  const viewIs = (name: 'Month' | 'Week' | 'Day' | 'Agenda') => within(screen.getByRole('group', { name: 'Calendar view' })).getByRole('button', { name, pressed: true });
   async function moveTo(title: string, day: string) {
     fireEvent.click(screen.getByRole('button', { name: new RegExp(`^${title}`) }));
     fireEvent.change(screen.getByLabelText('Planned date'), { target: { value: day } });
@@ -161,13 +181,13 @@ describe('Social calendar navigation and notification lifetime', () => {
     const { recorded, user } = setup('calendar/2026-10');
     await screen.findByRole('heading', { name: 'October 2026' });
     fireEvent.doubleClick(document.querySelector('[data-drop-date="2026-10-22"] .cal-day-head')!);
-    expect(screen.getByRole('button', { name: /^Calendar view: Week\./ })).toBeTruthy();
+    expect(viewIs('Week')).toBeTruthy();
     expect(document.querySelector('[data-time-day="2026-10-22"]')).toBeTruthy();
     const day = screen.getByRole('button', { name: 'Open day 2026-10-22' });
     await user.click(day);
-    expect(screen.getByRole('button', { name: /^Calendar view: Week\./ })).toBeTruthy();
+    expect(viewIs('Week')).toBeTruthy();
     await user.dblClick(day);
-    expect(screen.getByRole('button', { name: /^Calendar view: Day\./ })).toBeTruthy();
+    expect(viewIs('Day')).toBeTruthy();
     expect(document.querySelectorAll('[data-time-day]')).toHaveLength(1);
     expect(document.querySelector('[data-time-day="2026-10-22"]')).toBeTruthy();
     await selectView(user, 'Month');
@@ -194,7 +214,7 @@ describe('Social calendar navigation and notification lifetime', () => {
     // The stop follows focus, so Tab comes back to the last day used.
     expect(stops()).toEqual([monday]);
     await user.keyboard('{Enter}');
-    expect(screen.getByRole('button', { name: /^Calendar view: Week\./ })).toBeTruthy();
+    expect(viewIs('Week')).toBeTruthy();
     expect(methods(recorded)).toEqual(['snapshot']);
   });
 
@@ -202,7 +222,7 @@ describe('Social calendar navigation and notification lifetime', () => {
     const { recorded, visited, user } = setup('calendar/2026-10');
     const number = await screen.findByRole('button', { name: 'Open week of 1 Nov 2026' });
     await user.click(number);
-    expect(screen.getByRole('button', { name: /^Calendar view: Month\./ })).toBeTruthy();
+    expect(viewIs('Month')).toBeTruthy();
     if (key === 'assistive click') fireEvent.click(number, { detail: 0 });
     else fireEvent.keyDown(number, { key });
     expect(visited.at(-1)).toBe('calendar/2026-11');
@@ -297,11 +317,8 @@ describe('Social calendar navigation and notification lifetime', () => {
 
 describe('Social calendar service-backed timeboxes', () => {
   async function showView(user: ReturnType<typeof userEvent.setup>, name: 'Month' | 'Week' | 'Day') {
-    await screen.findByRole('button', { name: /^Calendar view:/ });
-    if (screen.queryByRole('button', { name: 'Agenda', pressed: true })) await user.click(screen.getByRole('button', { name: 'Agenda' }));
-    for (let i = 0; i < 3 && !screen.getByRole('button', { name: /^Calendar view:/ }).textContent?.includes(name); i++) {
-      await user.click(screen.getByRole('button', { name: /^Calendar view:/ }));
-    }
+    const group = await screen.findByRole('group', { name: 'Calendar view' });
+    await user.click(within(group).getByRole('button', { name }));
   }
   const timedSeed = () => {
     const seed = fictionalSeed();
@@ -316,25 +333,36 @@ describe('Social calendar service-backed timeboxes', () => {
     expect(holder.dataset.channel).toBe('LinkedIn');
   });
 
-  it('cycles grid modes with separate Agenda round trips and no saves', async () => {
+  it('switches between Month, Week, Day and Agenda with one control, returning from Agenda to the same grid, with no saves', async () => {
     const { recorded, user } = setup('calendar/2026-10');
     const group = await screen.findByRole('group', { name: 'Calendar view' });
+    expect(within(group).getAllByRole('button').map((button) => button.textContent)).toEqual(['Month', 'Week', 'Day', 'Agenda']);
     for (const [name, columns] of [['Week', 7], ['Day', 1], ['Month', 0]] as const) {
-      expect(within(group).getAllByRole('button')).toHaveLength(2);
-      await showView(user, name);
-      expect(within(group).getByRole('button', { name: new RegExp(`^Calendar view: ${name}\\.`) })).toBeTruthy();
+      await user.click(within(group).getByRole('button', { name }));
+      expect(within(group).getByRole('button', { name, pressed: true })).toBeTruthy();
       expect(document.querySelectorAll('[data-time-day]')).toHaveLength(columns);
-      const cycle = within(group).getByRole('button', { name: /^Calendar view:/ });
       await user.click(within(group).getByRole('button', { name: 'Agenda' }));
       expect(screen.getByRole('region', { name: 'Planned drafts agenda' })).toBeTruthy();
-      expect(cycle.getAttribute('aria-pressed')).toBe('false');
-      cycle.focus(); await user.keyboard('{Enter}');
-      expect(cycle.textContent).toBe(name);
+      expect(within(group).getByRole('button', { name: 'Agenda', pressed: true })).toBeTruthy();
+      expect(within(group).getByRole('button', { name, pressed: false })).toBeTruthy();
+      expect(document.querySelectorAll('[data-time-day]')).toHaveLength(0);
+      await user.click(within(group).getByRole('button', { name }));
+      expect(within(group).getByRole('button', { name, pressed: true })).toBeTruthy();
       expect(document.querySelectorAll('[data-time-day]')).toHaveLength(columns);
       expect(screen.queryByRole('menu')).toBeNull();
     }
     expect(methods(recorded)).toEqual(['snapshot']);
     expectNoExecution(recorded);
+  });
+
+  it('lists the month in Agenda and never says "nothing planned" beside a tray that says everything is planned without a way on', async () => {
+    const { user } = setup('calendar/2026-10');
+    const group = await screen.findByRole('group', { name: 'Calendar view' });
+    await user.click(within(group).getByRole('button', { name: 'Day' }));
+    await user.click(within(group).getByRole('button', { name: 'Agenda' }));
+    expect(screen.getByRole('heading', { level: 2, name: 'October 2026' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Previous month' })).toBeTruthy();
+    expect(screen.queryByText('No planned drafts in this range.')).toBeNull();
   });
 
   it('drags all-day into a scrolled time grid, then moves vertically with one save per release and Undo', async () => {
@@ -743,7 +771,12 @@ describe('calendar stylesheet', () => {
     expect(css).toMatch(/\.cal-tray \.cal-chips \{ gap: var\(--hq-space-xs\); \}/u);
     expect(css).toMatch(/\.cal-tray \.cal-chip \{ padding: var\(--hq-space-xs\) var\(--hq-space-sm\)/u);
   });
-  it('keeps Agenda and the view cycle apart with the small spacing token', () => {
-    expect(css).toMatch(/\.cal-views \{[^}]*gap: var\(--hq-space-sm\)/u);
+  it('draws the view control like Work: one segmented group with a raised pressed segment', () => {
+    expect(css).toMatch(/\.cal-seg \{[^}]*background: var\(--hq-control\)/u);
+    expect(css).toMatch(/\.cal-seg-item\[aria-pressed="true"\] \{[^}]*background: var\(--hq-surface-raised\)/u);
+    expect(css).not.toMatch(/\.cal-views/u);
+  });
+  it('keeps the note-and-next-planned row at a fixed minimum height so the grid does not jump when the hint disappears', () => {
+    expect(css).toMatch(/\.cal-status \{[^}]*min-height: calc\(var\(--hq-size-control-sm\)/u);
   });
 });

@@ -11,17 +11,25 @@
 .cal-bar h2 { font: var(--hq-type-title); letter-spacing: var(--hq-type-title-tracking); min-width: 0; overflow-wrap: anywhere; }
 .cal-bar h2:focus-visible { outline: var(--hq-size-focus-width) solid var(--hq-focus); outline-offset: var(--hq-size-focus-offset); border-radius: var(--hq-radius-sm); }
 .cal-bar-end { display: inline-flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: var(--hq-space-sm); margin-inline-start: auto; }
-/* Agenda (left) and the Month → Week → Day cycle (right): separate buttons, the small spacing token between them. */
-.cal-views { display: inline-flex; flex-wrap: wrap; gap: var(--hq-space-sm); }
-.cal-views .hq-btn { height: auto; min-height: max(var(--hq-size-control-sm), calc(1lh + 2 * var(--hq-space-2xs))); }
+/* The view control matches Work's Month · Week · Day · Agenda segmented control: same order, wording and look. */
+.cal-seg { display: inline-flex; align-items: center; gap: 2px; padding: 3px; min-width: 0; max-width: 100%; border-radius: calc(var(--hq-radius-control) + 2px); background: var(--hq-control); box-shadow: inset 0 0 0 1px var(--hq-border); }
+.cal-seg-item {
+  display: inline-flex; align-items: center; min-height: 26px; padding: 0 var(--hq-space-md); border: 0; border-radius: var(--hq-radius-control); background: transparent;
+  color: var(--hq-text-muted); font: var(--hq-type-label); font-weight: var(--hq-font-weight-semibold); white-space: nowrap; cursor: pointer;
+  transition: color var(--hq-duration-fast) var(--hq-ease-standard), background-color var(--hq-duration-fast) var(--hq-ease-standard), box-shadow var(--hq-duration-fast) var(--hq-ease-standard);
+}
+.cal-seg-item:hover { color: var(--hq-text); }
+.cal-seg-item[aria-pressed="true"] { color: var(--hq-text); background: var(--hq-surface-raised); box-shadow: var(--hq-shadow-raised), inset 0 0 0 1px var(--hq-border); }
+.cal-seg-item:focus-visible { outline: var(--hq-size-focus-width) solid var(--hq-focus); outline-offset: var(--hq-size-focus-offset); }
 .cal-brand { display: inline-flex; align-items: center; gap: var(--hq-space-xs); font: var(--hq-type-label); color: var(--hq-text-muted); }
 .cal-brand select {
   min-height: var(--hq-size-control-sm); max-width: 12rem; padding: 0 var(--hq-space-sm); color-scheme: inherit;
   font: var(--hq-type-label); color: var(--hq-text); background: var(--hq-input-bg); border: 1px solid var(--hq-input-edge); border-radius: var(--hq-radius-sm);
 }
-.cal-note { margin: 0; max-width: 80ch; font: var(--hq-type-small); color: var(--hq-text-muted); }
+.cal-status { display: flex; flex-wrap: wrap; align-items: center; gap: var(--hq-space-xs) var(--hq-space-md); min-height: calc(var(--hq-size-control-sm) + 2 * var(--hq-space-xs)); }
+.cal-note { margin: 0; max-width: 80ch; flex: 1 1 24ch; font: var(--hq-type-small); color: var(--hq-text-muted); }
 .cal-next {
-  display: flex; flex-wrap: wrap; align-items: center; gap: var(--hq-space-sm); margin: 0; padding: var(--hq-space-xs) var(--hq-space-sm);
+  display: flex; flex-wrap: wrap; align-items: center; gap: var(--hq-space-sm); margin: 0; padding: var(--hq-space-2xs) var(--hq-space-sm);
   border-radius: var(--hq-radius-md); background: var(--hq-accent-soft); color: var(--hq-text); font: var(--hq-type-small);
 }
 

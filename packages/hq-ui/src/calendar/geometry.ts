@@ -28,7 +28,11 @@ export interface CalendarGridPosition {
   end: number;
   column: number;
   columns: number;
+  /** False when the event began on an earlier day, so its top edge is not on this day's grid. */
+  firstSegment: boolean;
   lastSegment: boolean;
+  /** True when another event on this day shares any of this segment's minutes. */
+  conflict: boolean;
 }
 
 /** Connected overlap groups share their peak column count; a display-midnight crossing is clipped per day. */
@@ -37,7 +41,7 @@ export function layoutCalendarEvents(events: readonly CalendarGridEvent[], day: 
     const start = (calendarDayNumber(event.day) - calendarDayNumber(day)) * 1440 + event.start;
     const end = (calendarDayNumber(event.endDay) - calendarDayNumber(day)) * 1440 + event.end;
     if (end <= 0 || start >= 1440) return [];
-    return [{ event, start: Math.max(0, start), end: Math.min(1440, end), column: 0, columns: 1, lastSegment: end <= 1440 }];
+    return [{ event, start: Math.max(0, start), end: Math.min(1440, end), column: 0, columns: 1, firstSegment: start >= 0, lastSegment: end <= 1440, conflict: false }];
   }).sort((a, b) => a.start - b.start || b.end - a.end || a.event.id.localeCompare(b.event.id));
   let group: CalendarGridPosition[] = [];
   let ends: number[] = [];
@@ -53,7 +57,21 @@ export function layoutCalendarEvents(events: readonly CalendarGridEvent[], day: 
     groupEnd = Math.max(groupEnd, event.end);
   }
   finish();
+  for (const a of sorted) a.conflict = sorted.some((b) => b !== a && b.start < a.end && a.start < b.end);
   return sorted;
+}
+
+/** True when `start`–`end` (minutes on `day`) shares time with an event on that day other than `ignoreId`. */
+export function calendarOverlaps(events: readonly CalendarGridEvent[], day: string, start: number, end: number, ignoreId?: string): boolean {
+  return layoutCalendarEvents(events.filter((event) => event.id !== ignoreId), day).some((x) => x.start < end && start < x.end);
+}
+
+/** The first visible minute for a freshly opened grid: 7 a.m., earlier to include the first event, or the day's now-line. */
+export function calendarInitialMinute(events: readonly CalendarGridEvent[], days: readonly string[], now: Date, zone: string): number {
+  const first = Math.min(...days.flatMap((day) => layoutCalendarEvents(events, day).map((x) => x.start)), Infinity);
+  const today = calendarZonedParts(now, zone);
+  const anchor = days.includes(today.day) ? today.minute - 150 : 420;
+  return Math.max(0, Math.min(anchor, first - 30, 1440 - 360));
 }
 
 export function calendarZonedParts(instant: number | Date, zone: string): { day: string; minute: number } {

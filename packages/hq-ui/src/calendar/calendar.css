@@ -22,10 +22,36 @@
 .hq-calendar-time-event--tiny .hq-calendar-time-event-body { padding: 0 3px; border-top: 0; border-bottom: 0; }
 .hq-calendar-time-event--tiny .hq-calendar-time-event-body strong { font-size: 10px; line-height: 12px; }
 .hq-calendar-time-event--tiny .hq-calendar-time-resize { height: 3px; }
+.hq-calendar-time-event--compact .hq-calendar-time-resize { height: 5px; }
 .hq-calendar-time-event--tiny .hq-calendar-time-resize::after { display: none; }
 .hq-calendar-time-event-body:disabled { cursor: wait; opacity: .65; }
 .hq-calendar-time-resize { min-height: 0; padding: 0; position: absolute; bottom: 0; left: 0; width: calc(100% - 2px); height: 7px; border: 0; background: transparent; cursor: ns-resize; touch-action: none; border-radius: 0 0 5px 5px; }
 .hq-calendar-time-resize::after { content: ''; display: block; width: 16px; height: 2px; margin: auto; border-radius: 2px; background: var(--hq-accent-edge); }
+.hq-calendar-time-resize--start { top: 0; bottom: auto; border-radius: 5px 5px 0 0; }
+.hq-calendar-time-resize:focus-visible { outline: 2px solid var(--hq-focus); outline-offset: -1px; }
 .hq-calendar-time-preview { position: absolute; z-index: 3; top: var(--hq-calendar-event-top); height: var(--hq-calendar-event-height); left: 1px; right: 1px; border: 2px solid var(--hq-accent); border-radius: 5px; background: var(--hq-accent-soft); color: var(--hq-accent-text); pointer-events: none; font: var(--hq-type-small); }
 .hq-calendar-now-line { position: absolute; z-index: 4; top: var(--hq-calendar-event-top); left: 0; right: 0; border-top: 2px solid var(--hq-danger); pointer-events: none; }
 .hq-calendar-now-line::before { content: ''; position: absolute; left: -4px; top: -4px; width: 6px; height: 6px; border-radius: 50%; background: var(--hq-danger); }
+
+/* Dragging: the event itself follows the pointer (transform written through CSSOM); its slot stays as a quiet placeholder. */
+.hq-calendar-time-event[data-dragging] { z-index: 7; will-change: transform; pointer-events: none; }
+.hq-calendar-time-event[data-dragging] .hq-calendar-time-event-body { cursor: grabbing; box-shadow: var(--hq-shadow-drag); background: var(--hq-accent-soft); }
+.hq-calendar-time-ghost { position: absolute; z-index: 0; top: var(--hq-calendar-event-top); height: var(--hq-calendar-event-height); left: var(--hq-calendar-event-left); width: var(--hq-calendar-event-width); box-sizing: border-box; border: 1px dashed var(--hq-border-strong); border-radius: 5px; opacity: .7; pointer-events: none; }
+.hq-calendar-time-preview { display: flex; align-items: flex-start; padding: 2px 4px; box-sizing: border-box; font-weight: var(--hq-font-weight-semibold); font-variant-numeric: tabular-nums; }
+.hq-calendar-time-preview--move, .hq-calendar-time-preview--start, .hq-calendar-time-preview--end { background: transparent; border-style: dashed; }
+.hq-calendar-time-preview--create { border-style: dashed; background: var(--hq-accent-soft); }
+.hq-calendar-time-preview[data-conflict] { border-color: var(--hq-warning); color: var(--hq-warning); background: var(--hq-warning-soft); }
+.hq-calendar-time-day[data-creating] { cursor: ns-resize; }
+.hq-calendar-time-day { cursor: default; }
+
+/* Conflicts: any event that shares minutes with another gets a warning edge and mark; the cue is never colour alone. */
+.hq-calendar-time-event[data-conflict] .hq-calendar-time-event-body { border-color: var(--hq-warning); border-left-color: var(--hq-warning); background: linear-gradient(var(--hq-warning-soft), var(--hq-warning-soft)), var(--hq-surface); }
+.hq-calendar-conflict-mark { display: inline-grid; place-items: center; width: 12px; height: 12px; margin-right: 3px; border-radius: 50%; background: var(--hq-warning); color: var(--hq-surface); font-size: 9px; line-height: 1; font-weight: var(--hq-font-weight-semibold); vertical-align: 1px; }
+/* Side-by-side events are narrow: titles may wrap to two lines, and the event under the pointer or focus opens to the full column. */
+.hq-calendar-time-event[data-columns] .hq-calendar-time-event-body strong { white-space: normal; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; }
+.hq-calendar-time-event--tiny[data-columns] .hq-calendar-time-event-body strong { white-space: nowrap; display: block; }
+.hq-calendar-time-event[data-columns]:hover, .hq-calendar-time-event[data-columns]:focus-within { z-index: 5; left: 0; width: 100%; }
+.hq-calendar-time-event[data-columns]:hover .hq-calendar-time-event-body, .hq-calendar-time-event[data-columns]:focus-within .hq-calendar-time-event-body { box-shadow: var(--hq-shadow-raised); background: var(--hq-surface); }
+.hq-calendar-time-event[data-columns]:hover .hq-calendar-time-event-body strong, .hq-calendar-time-event[data-columns]:focus-within .hq-calendar-time-event-body strong { white-space: normal; display: block; overflow: visible; }
+
+@media (prefers-reduced-motion: reduce) { .hq-calendar-time-event[data-dragging] { will-change: auto; } }
