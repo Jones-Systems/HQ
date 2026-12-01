@@ -152,14 +152,17 @@ function FirstLoad({ load, onRetry, title, example }: { readonly load: Workspace
           </InlineNotice>
         )}
       </header>
-      <div className="sx-grid sd-first-load-grid" aria-hidden="true">
-        {[0, 1, 2, 3].map((index) => (
-          <div key={index} className="sx-panel">
-            <Skeleton shape="text" width="40%" />
-            <Skeleton shape="text" lines={3} />
-          </div>
-        ))}
-      </div>
+      {/* The page's shape is for waiting. Under a failure notice it would promise content that is not coming. */}
+      {!failed && (
+        <div className="sx-grid sd-first-load-grid" aria-hidden="true">
+          {[0, 1, 2, 3].map((index) => (
+            <div key={index} className="sx-panel">
+              <Skeleton shape="text" width="40%" />
+              <Skeleton shape="text" lines={3} />
+            </div>
+          ))}
+        </div>
+      )}
     </div>
   );
 }

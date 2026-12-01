@@ -6919,7 +6919,7 @@
     }
    ],
    "states": [
-    "first load: skeleton page with the section title and \"Loading the Social workspace…\"; failed first load: h1, \"Nothing has loaded yet.\" and a retry",
+    "first load: skeleton page with the section title and \"Loading the Social workspace…\"; failed first load: h1, \"Nothing has loaded yet.\", the failure notice with one Try again (\"Trying again…\" while it reads) and no placeholder panels beneath it",
     "unknown destination: StateView \"This Social page doesn't exist\" with Open overview (nothing changed)",
     "service unreachable: toast and paused saving, calendar moves and runs; text kept (\"Changes are paused; your text is kept.\")",
     "failed refresh: keeps working on the data shown with a stale notice; a toast \"Social workspace synced again\" when it recovers",
@@ -8843,7 +8843,8 @@
     "modules/work/board/SyncStatus.tsx",
     "modules/work/board/feedback.ts",
     "modules/work/board/feedback.css",
-    "modules/work/core/durability.ts"
+    "modules/work/core/durability.ts",
+    "modules/work/board/useRetry.ts"
    ],
    "selectors": [
     {
@@ -8886,11 +8887,26 @@
     {
      "kind": "text",
      "value": "Not connected"
+    },
+    {
+     "kind": "text",
+     "value": "Checking…",
+     "in": [
+      "modules/work/board/SyncStatus.tsx"
+     ]
+    },
+    {
+     "kind": "text",
+     "value": "changes paused",
+     "in": [
+      "modules/work/board/SyncStatus.tsx"
+     ]
     }
    ],
    "states": [
     "queued, sending, conflict, rejected, held and unconfirmed projections are labelled in words and block repeated edits",
     "unknown results stay Unconfirmed with the existing Check path; no replay action",
+    "Offline shows once, in the bar: with a snapshot on screen \"Offline · last synced <time> · changes paused\" with one Try again (it becomes \"Checking…\" while it reads); before any snapshot the page's own state carries the only Try again and the bar says \"Offline · changes paused\"",
     "the Example data tag explains the sample planner on activation (Escape closes)"
    ],
    "keyboard": [
@@ -9533,7 +9549,10 @@
     },
     {
      "kind": "text",
-     "value": "Planner service unreachable"
+     "value": "Planner service unreachable",
+     "in": [
+      "modules/work/board/SyncStatus.tsx"
+     ]
     },
     {
      "kind": "text",
@@ -9571,7 +9590,7 @@
    "states": [
     "seven columns Inbox, Considering, Next, Active, On hold, Done, Dropped share the width (168–320 px each) so all of them fit at 1440 px without a nested scroller; the board keeps its own horizontal scroller when the area is narrower, and collapsed columns are 44 px rails",
     "narrow: status tabs replace columns (drop onto a tab moves)",
-    "loading skeleton; empty board (\"No planning items yet\"); Planner unreachable",
+    "loading skeleton; empty board (\"No planning items yet\"); Planner unreachable before any snapshot: one full-page state with a single Try again that reads once and shows \"Checking…\" meanwhile (the top bar says \"Offline · changes paused\" without a second action)",
     "card badges: Has notes, Checklist, Links; selected / pending / closing card states"
    ],
    "keyboard": [

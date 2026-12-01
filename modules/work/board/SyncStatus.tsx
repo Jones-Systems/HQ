@@ -1,9 +1,10 @@
 import { createContext, useContext, type ReactNode } from 'react';
-import { Button, InlineNotice, StatusChip, StatusIndicator, type StatusTone } from '@hq/ui';
+import { Button, InlineNotice, StateView, StatusChip, StatusIndicator, type StatusTone } from '@hq/ui';
 import {
   formatClock, STATUS_LABEL, UNCONFIRMED_SCOPE_NOTE,
   type UnconfirmedWrite, type WorkState, type WorkStore, type WriteOp,
 } from '../core';
+import { useRetry } from './useRetry';
 import './feedback.css';
 
 // Save and freshness state for the Work surfaces (RW-5, RW-9, RX-5). An
@@ -76,10 +77,12 @@ export function syncIndicator(state: WorkState, zone: string | undefined = zoneO
   const synced = state.lastSyncedAt ? formatClock(state.lastSyncedAt, zone) : null;
   const { save } = state;
   if (save.kind === 'offline' || (state.load === 'unavailable' && state.confirmed !== null)) {
+    // With no snapshot the page's own state carries the one Try again, so the bar only says what is true.
+    const snapshot = state.confirmed !== null;
     return {
       tone: 'danger', label: 'Offline',
-      detail: `${synced ? `last synced ${synced}` : 'not synced yet'} · changes paused`,
-      action: { kind: 'retry', label: 'Try again' },
+      detail: snapshot ? `${synced ? `last synced ${synced}` : 'not synced yet'} · changes paused` : 'changes paused',
+      ...(snapshot ? { action: { kind: 'retry' as const, label: 'Try again' } } : {}),
     };
   }
   switch (save.kind) {
@@ -103,12 +106,26 @@ export function TopBarStatus({ children }: { children: ReactNode }) {
 /** The save and connection state as a StatusIndicator. */
 export function SyncIndicator({ store, state }: { store: WorkStore; state: WorkState }) {
   const model = syncIndicator(state);
+  const { checking, retry } = useRetry(() => (model?.action?.kind === 'check' ? store.reconcile() : store.poll()));
   if (!model) return null;
   const { action } = model;
+  // While a Check or Try again is running the one action becomes a busy "Checking…" and cannot be pressed twice.
+  if (checking && action) return <StatusIndicator tone="neutral" label="Checking…" busy />;
   return (
     <StatusIndicator
       tone={model.tone} label={model.label} detail={model.detail} busy={model.busy}
-      action={action ? { label: action.label, onAction: () => void (action.kind === 'check' ? store.reconcile() : store.poll()) } : undefined}
+      action={action ? { label: action.label, onAction: retry } : undefined}
+    />
+  );
+}
+
+/** The full-page state for a Planner that has never answered: one Try again, which reads once and says "Checking…". */
+export function UnavailableState({ store, description }: { store: WorkStore; description: string }) {
+  const { checking, retry } = useRetry(() => store.load());
+  return (
+    <StateView
+      state="unavailable" title="Planner service unreachable" description={description}
+      action={{ label: checking ? 'Checking…' : 'Try again', onAction: retry }}
     />
   );
 }
