@@ -57,6 +57,9 @@ const LINK_LABEL_MIN_ZOOM = 0.2;
 
 /** The words on a stub's pill, so it is told apart by more than its line. */
 const STUB_GLYPH: Readonly<Record<ResolvedStub['kind'], string>> = { back: '', exit: '', broken: '⚠', unplaced: '+' };
+/** A zoomed-out board keeps just the mark on a stub (the words stay in its name and tooltip), so pills do not pile onto the next card. */
+const STUB_COMPACT_BELOW = 0.6;
+const STUB_MARK: Readonly<Record<ResolvedStub['kind'], string>> = { back: '↶', exit: '↗', broken: '⚠', unplaced: '+' };
 
 /** What a bead says to someone who can't see it. */
 const beadName = (bead: ResolvedBead['beads'][number]) => `${bead.group}, step ${bead.step} of ${bead.total}`;
@@ -74,14 +77,16 @@ function BeadRow({ item, zoom }: { readonly item: ResolvedBead; readonly zoom: n
 }
 
 /** The pill at the end of a stub. It opens the flow it came from when there is one. */
-function StubPill({ stub }: { readonly stub: ResolvedStub }) {
-  const text = <>{STUB_GLYPH[stub.kind] && <i aria-hidden="true">{STUB_GLYPH[stub.kind]}</i>}<span>{stub.label}</span></>;
+function StubPill({ stub, compact }: { readonly stub: ResolvedStub; readonly compact: boolean }) {
+  const text = compact
+    ? <i aria-hidden="true">{STUB_MARK[stub.kind]}</i>
+    : <>{STUB_GLYPH[stub.kind] && <i aria-hidden="true">{STUB_GLYPH[stub.kind]}</i>}<span>{stub.label}</span></>;
   const title = stub.group ? `${stub.group}: ${stub.detail ?? stub.label}` : stub.detail ?? stub.label;
   const style = { left: stub.end.x, top: stub.end.y } as CSSProperties;
   return stub.open
-    ? <button type="button" className="hq-canvas-stub-pill" data-kind={stub.kind} data-stub-id={stub.id} title={`${title} · Open the flow`} style={style}
+    ? <button type="button" className="hq-canvas-stub-pill" data-kind={stub.kind} data-compact={compact || undefined} data-stub-id={stub.id} title={`${title} · Open the flow`} aria-label={compact ? stub.label : undefined} style={style}
       onPointerDown={(event) => event.stopPropagation()} onClick={stub.open}>{text}</button>
-    : <span className="hq-canvas-stub-pill" data-kind={stub.kind} data-stub-id={stub.id} title={title} style={style}>{text}</span>;
+    : <span className="hq-canvas-stub-pill" data-kind={stub.kind} data-compact={compact || undefined} data-stub-id={stub.id} title={title} role={compact ? 'img' : undefined} aria-label={compact ? stub.label : undefined} style={style}>{text}</span>;
 }
 
 /**
@@ -369,7 +374,7 @@ export function CanvasView({ state, dispatch, registry, platform, renderers = {}
       </ItemShell>)}
       {connect !== undefined && connect.from !== null && <ConnectLayer view={connect} items={visibleItems} />}
       {camera.zoom >= LINK_LABEL_MIN_ZOOM && beads.map((item) => <BeadRow key={item.placement.id} item={item} zoom={camera.zoom} />)}
-      {camera.zoom >= LINK_LABEL_MIN_ZOOM && stubs.map((stub) => <StubPill key={stub.id} stub={stub} />)}
+      {camera.zoom >= LINK_LABEL_MIN_ZOOM && stubs.map((stub) => <StubPill key={stub.id} stub={stub} compact={camera.zoom < STUB_COMPACT_BELOW} />)}
       {camera.zoom >= LINK_LABEL_MIN_ZOOM && links.map(({ link, mid, room }) => <span key={link.id} className="hq-canvas-link-label hq-enter-fade" data-link-id={link.id}
         data-kind={link.kind} data-selected={link.id === selectedLinkId || undefined} data-dim={focus !== undefined && link.flow !== focus.flow ? true : undefined} title={link.label}
         style={{ left: mid.x, top: mid.y, '--hq-link-room': String(Math.round(room)) } as CSSProperties}>

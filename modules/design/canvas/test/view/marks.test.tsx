@@ -16,10 +16,10 @@ afterEach(() => { cleanup(); vi.restoreAllMocks(); });
 const end = (revision: string) => ({ providerId: String(VIEWS), revision });
 const bead = (group: string, step: number, revision = 'version-1'): CanvasBead => ({ end: end(revision), group, step, total: 6 });
 
-function setup(options: { beads?: readonly CanvasBead[]; stubs?: readonly CanvasStub[]; links?: readonly CanvasLink[] }) {
+function setup(options: { beads?: readonly CanvasBead[]; stubs?: readonly CanvasStub[]; links?: readonly CanvasLink[]; zoom?: number }) {
   const registry = createProviderRegistry();
   registry.register(sampleProvider());
-  const state = createCanvasState(sampleArrangement());
+  const state = createCanvasState(sampleArrangement(), options.zoom === undefined ? {} : { camera: { x: 0, y: 0, zoom: options.zoom } });
   const arrangement = visibleArrangement(state);
   const links = options.links ?? [];
   const view = render(<CanvasView state={state} dispatch={vi.fn<(action: CanvasAction) => void>()} registry={registry} platform="other"
@@ -96,6 +96,16 @@ describe('stubs', () => {
     fireEvent.click(pill);
     expect(open).toHaveBeenCalledTimes(1);
     expect(pill.getAttribute('title')).toMatch(/Open the flow/u);
+  });
+
+  it('keeps only the mark on a zoomed-out board, with the words as its name, so pills do not pile onto the next card', () => {
+    const { container } = setup({ stubs, zoom: 0.3 });
+    expect(screen.queryByText('Leaves the flow · example.com')).toBeNull();
+    const broken = container.querySelector('.hq-canvas-stub-pill[data-stub-id="s-broken"]')!;
+    expect(broken.getAttribute('data-compact')).toBe('true');
+    expect(broken.textContent).toBe('⚠');
+    expect(screen.getByRole('img', { name: 'Leaves the flow · example.com' }).textContent).toBe('↗');
+    expect(screen.getByRole('img', { name: '↶ Back' }).textContent).toBe('↶');
   });
 
   it('keeps the lines in the layer behind the cards', () => {

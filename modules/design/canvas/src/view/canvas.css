@@ -284,4 +284,6 @@ button.hq-canvas-stub-pill:hover, button.hq-canvas-stub-pill:focus-visible { box
 .hq-canvas-link[data-focused] .hq-canvas-link-line { stroke: var(--hq-accent-strong, var(--hq-accent)); }
 /* A card outside the focused flow keeps its place as a dashed outline with its name; its capture is not drawn at all. */
 .hq-canvas-item[data-outside] { outline: calc(1.5px / var(--hq-canvas-zoom)) dashed var(--hq-border-strong); outline-offset: calc(-1px / var(--hq-canvas-zoom)); background: transparent; }
-.hq-canvas-outline-card { display: grid; place-items: center; width: 100%; height: 100%; padding: calc(8px / var(--hq-canvas-zoom)); box-sizing: border-box; color: var(--hq-text-muted); font: var(--hq-type-meta); font-size: calc(12px / var(--hq-canvas-zoom)); text-align: center; overflow: hidden; }
+.hq-canvas-outline-card { display: grid; place-items: center; width: 100%; height: 100%; padding: calc(8px / var(--hq-canvas-zoom)); box-sizing: border-box; color: var(--hq-text-muted); font: var(--hq-type-meta); font-size: calc(12px / var(--hq-canvas-zoom)); line-height: 1.3; text-align: center; overflow: hidden; }
+.hq-canvas-outline-card > span { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; line-clamp: 3; overflow: hidden; overflow-wrap: anywhere; }
+.hq-canvas-stub-pill[data-compact] { padding: calc(1px / var(--hq-canvas-zoom)) calc(5px / var(--hq-canvas-zoom)); }

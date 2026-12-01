@@ -108,7 +108,9 @@ export function CanvasWorkspace({ projectId, canvasId, storage, registry, ids, r
     const description = registry.describe(placement.ref);
     return description.status === 'ready' ? description.descriptor.title : fallbackTitle(placement.ref);
   };
-  const linking = useConnect({ port: connectPort, state, stateRef, dispatch: rawDispatch, placements: visible, titleOf: nameOf, announce });
+  // Toasts and announcements name a card by its view, not its full caption ("Cart (mobile)", not "Cart (mobile) · First pass (sample)").
+  const shortName = (id: string) => nameOf(id).split(' · ')[0] ?? nameOf(id);
+  const linking = useConnect({ port: connectPort, state, stateRef, dispatch: rawDispatch, placements: visible, titleOf: shortName, announce });
   // One Undo covers the arrangement and the links written into flows: every dispatch from the surface and toolbar goes through it.
   const dispatch = linking.dispatch;
   const model = useMemo(() => inspect(arrangement, state.selection, registry), [arrangement, state.selection, registry, registryVersion]);
