@@ -68,7 +68,9 @@
     "artwork-matte":     { "value": "#8C8C8C", "use": "Neutral matte around preserved artwork; identical in every chrome theme" },
     "artwork-checker-a": { "value": "#D6D6D6", "use": "Transparency checkerboard, light square" },
     "artwork-checker-b": { "value": "#BDBDBD", "use": "Transparency checkerboard, dark square" },
-    "artwork-checker-size": { "value": "8px", "use": "Checkerboard square size" }
+    "artwork-checker-size": { "value": "8px", "use": "Checkerboard square size" },
+    "duration-reduced-fade": { "value": "90ms", "use": "Opacity-only fade that stays under reduced motion where an element would otherwise pop over content (dialog scrim, toast). Not collapsed by motion-reduced." },
+    "delay-tooltip": { "value": "400ms", "use": "Hover intent before a tooltip opens; focus opens it at once and a tooltip opened just after another skips the delay. Not collapsed by motion-reduced." }
   },
   "shadow": {
     "raised":  { "light": "0 1px 2px rgba(25, 26, 22, 0.06)", "dark": "none", "use": "Cards; dark mode relies on borders" },
@@ -80,7 +82,20 @@
     "family-mono": { "value": "\"IBM Plex Mono\", ui-monospace, \"SF Mono\", Menlo, Consolas, \"Liberation Mono\", monospace", "use": "Code and identifiers" },
     "weight-regular": { "value": "400" },
     "weight-medium":  { "value": "500" },
-    "weight-semibold":{ "value": "600" }
+    "weight-semibold":{ "value": "600" },
+    "size-2xs": { "value": "10.5px", "use": "Rail labels and eyebrows (equals type rail and eyebrow)" },
+    "size-xs": { "value": "11px", "use": "Metadata (equals type meta)" },
+    "size-sm": { "value": "12px", "use": "Labels and secondary lines (equals type label and small)" },
+    "size-md": { "value": "13px", "use": "Default interface text (equals type body)" },
+    "size-lg": { "value": "14px", "use": "Section headings (equals type heading)" },
+    "size-xl": { "value": "17px", "use": "Page and panel titles (equals type title)" },
+    "size-2xl": { "value": "24px", "use": "Domain landing title (equals type display)" },
+    "leading-2xs": { "value": "12px", "use": "Line height of type rail" },
+    "leading-xs": { "value": "14px", "use": "Line height of type eyebrow" },
+    "leading-sm": { "value": "16px", "use": "Line height of type label, small and meta" },
+    "leading-md": { "value": "20px", "use": "Line height of type body and heading" },
+    "leading-lg": { "value": "24px", "use": "Line height of type title" },
+    "leading-xl": { "value": "30px", "use": "Line height of type display" }
   },
   "type": {
     "display": { "family": "sans", "size": "24px", "line": "30px", "weight": "600", "tracking": "-0.015em", "use": "Domain landing title" },
@@ -94,11 +109,12 @@
     "meta":    { "family": "sans", "size": "11px", "line": "16px", "weight": "400", "tracking": "0", "use": "Metadata, provenance labels and timestamps" }
   },
   "space": {
-    "3xs": "2px", "2xs": "4px", "xs": "6px", "sm": "8px", "md": "12px",
+    "none": "0px", "hair": "1px", "3xs": "2px", "2xs": "4px", "xs": "6px", "sm": "8px", "md": "12px",
     "lg": "16px", "xl": "20px", "2xl": "24px", "3xl": "32px", "4xl": "48px"
   },
   "radius": {
-    "xs": "3px", "sm": "5px", "md": "7px", "lg": "10px", "sheet": "12px", "pill": "999px", "control": "8px"
+    "xs": "3px", "sm": "5px", "md": "7px", "lg": "10px", "sheet": "12px", "pill": "999px", "control": "8px",
+    "none": "0px", "field": "8px", "tooltip": "5px", "popover": "7px", "card": "10px"
   },
   "size": {
     "titlebar-height": "40px",
@@ -139,11 +155,14 @@
     "ease-exit": "cubic-bezier(0.4, 0, 1, 1)",
     "ease-enter": "cubic-bezier(0.05, 0.7, 0.1, 1)",
     "ease-spring": "linear(0, 0.059 4%, 0.193 8%, 0.357 12%, 0.519 16%, 0.664 20%, 0.808 25%, 0.910 30%, 0.975 35%, 1.011 40%, 1.030 47%, 1.028 55%, 1.016 65%, 1.003 80%, 1)",
+    "ease-spring-soft": "linear(0, 0.116 5%, 0.346 12%, 0.564 20%, 0.739 28%, 0.857 36%, 0.931 45%, 0.971 55%, 0.990 67%, 0.998 80%, 1)",
+    "ease-spring-snappy": "linear(0, 0.200 4%, 0.550 9%, 0.860 15%, 1.030 22%, 1.075 29%, 1.070 36%, 1.045 44%, 1.020 54%, 1.006 66%, 1)",
     "motion-distance-sm": "4px",
     "motion-distance-md": "8px",
     "motion-distance-lg": "16px",
     "motion-scale-press": "0.97",
     "motion-scale-enter": "0.96",
+    "motion-scale-lift": "1.02",
     "motion-stagger": "28ms"
   },
   "motion-reduced": {
@@ -159,6 +178,7 @@
       "motion-distance-lg": "0px",
       "motion-scale-press": "1",
       "motion-scale-enter": "1",
+      "motion-scale-lift": "1",
       "motion-stagger": "0ms"
     }
   },
@@ -201,6 +221,36 @@
     "input-bg":                "{surface-sunken}",
     "input-edge":              "{border-control}",
     "input-edge-invalid":      "{danger}",
+    "input-edge-hover":        "{border-control-hover}",
+    "input-edge-focus":        "{focus}",
+    "input-fg":                "{text}",
+    "input-placeholder":       "{text-subtle}",
+    "input-bg-disabled":       "{control-disabled}",
+    "input-fg-disabled":       "{text-disabled}",
+    "input-edge-disabled":     "{border}",
+    "check-bg-on":             "{accent}",
+    "check-fg-on":             "{on-accent}",
+    "check-edge":              "{border-control}",
+    "check-edge-hover":        "{border-control-hover}",
+    "switch-track-off":        "{border-control}",
+    "switch-track-on":         "{accent}",
+    "switch-thumb":            "{surface-raised}",
+    "switch-thumb-on":         "{on-accent}",
+    "segmented-track":         "{control}",
+    "segmented-fg":            "{text-muted}",
+    "segmented-fg-hover":      "{text}",
+    "segmented-thumb":         "{surface-selected}",
+    "segmented-thumb-fg":      "{text-selected}",
+    "chip-bg":                 "{control}",
+    "chip-bg-hover":           "{control-hover}",
+    "chip-fg":                 "{text}",
+    "chip-edge":               "{border-strong}",
+    "tooltip-bg":              "{text}",
+    "tooltip-fg":              "{surface-raised}",
+    "kbd-bg":                  "{surface-sunken}",
+    "kbd-fg":                  "{text-muted}",
+    "kbd-edge":                "{border-strong}",
+    "popover-bg":              "{surface-overlay}",
     "card-bg":                 "{surface-raised}",
     "card-edge":               "{border-strong}",
     "card-edge-selected":      "{accent-strong}",

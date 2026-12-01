@@ -1,0 +1,163 @@
+import { describe, expect, it } from 'vitest';
+import { HQ_TOKEN_NAMES } from '../src/tokens';
+import { cssKeyframes, cssRules, readCss } from './support/css';
+
+// Custom properties a component sets itself (through CSSOM) and reads in its own stylesheet; they are not design tokens.
+const LOCAL_PROPERTIES = new Set(['--hq-seg-count', '--hq-seg-index', '--hq-tab-x', '--hq-tab-y', '--hq-tab-w', '--hq-tab-h']);
+const known = new Set<string>(HQ_TOKEN_NAMES);
+
+describe.each([['components/controls.css'], ['components/overlays.css']] as const)('%s', (file) => {
+  const css = readCss(file);
+  const rules = cssRules(css);
+
+  it('is non-trivial and scopes every selector to an .hq-* class', () => {
+    expect(rules.length).toBeGreaterThan(8);
+    for (const { selectors } of rules) for (const selector of selectors) expect(selector).toMatch(/^\.hq-/);
+  });
+
+  it('never targets preserved content and never rests on opacity, filter or blend modes', () => {
+    expect(css).not.toMatch(/data-hq-content/);
+    for (const { body } of rules) expect(body).not.toMatch(/(^|[;\s])(filter|backdrop-filter|mix-blend-mode|opacity)\s*:/);
+  });
+
+  it('references only declared tokens (plus the properties a component sets itself) and no raw colours', () => {
+    const used = [...css.matchAll(/var\((--hq-[a-z0-9-]+)/g)].map((m) => m[1]!);
+    expect(used.length).toBeGreaterThan(10);
+    expect(used.filter((name) => !known.has(name) && !LOCAL_PROPERTIES.has(name))).toEqual([]);
+    expect(css).not.toMatch(/#[0-9a-fA-F]{3,8}\b|rgba?\(|hsla?\(/);
+  });
+
+  it('drives every transition and animation from duration tokens, which collapse under reduced motion', () => {
+    for (const m of css.matchAll(/transition:([^;]+);/g)) expect(m[1]).toMatch(/var\(--hq-duration-/);
+    for (const m of css.matchAll(/animation:([^;]+);/g)) expect(m[1]).toMatch(/var\(--hq-duration-/);
+  });
+
+  it('keeps shapes visible in forced-colours mode', () => {
+    expect(css).toMatch(/@media \(forced-colors: active\)/);
+    const forced = css.slice(css.indexOf('@media (forced-colors: active)'));
+    expect(forced).toMatch(/CanvasText|Highlight|ButtonText/);
+  });
+
+  it('writes no inline-style hooks: nothing here needs a style attribute or an injected rule', () => {
+    expect(css).not.toMatch(/!important/);
+    expect(css).not.toMatch(/@import|url\(/);
+  });
+});
+
+describe('form control styles', () => {
+  const css = readCss('components/controls.css');
+  const rules = cssRules(css);
+  const has = (selector: string) => rules.some(({ selectors }) => selectors.includes(selector));
+  const body = (selector: string) => rules.filter(({ selectors }) => selectors.includes(selector)).map((rule) => rule.body).join(';');
+
+  it('styles the states each control documents', () => {
+    for (const selector of [
+      '.hq-field', '.hq-field-input', '.hq-field-input::placeholder', '.hq-field-control:focus-within',
+      '.hq-field[data-disabled] .hq-field-control', '.hq-field[data-readonly] .hq-field-control',
+      '.hq-field--invalid .hq-field-control', '.hq-field--busy .hq-field-control', '.hq-select-input',
+      '.hq-check-input:checked', '.hq-check-input:indeterminate', '.hq-check-input:disabled', '.hq-radio-input:checked',
+      '.hq-switch-input:checked', '.hq-switch-input:disabled', '.hq-segmented-item[aria-checked="true"]', '.hq-segmented-item:disabled',
+      '.hq-chip--filter[aria-pressed="true"]', '.hq-chip--filter:disabled', '.hq-kbd',
+    ]) expect(has(selector), selector).toBe(true);
+  });
+
+  it('draws the shared focus ring on every focusable control', () => {
+    const focus = rules.filter(({ body: text }) => /outline: var\(--hq-size-focus-width\) solid var\(--hq-focus\)/.test(text)).flatMap((rule) => rule.selectors);
+    // A field is a composite (input plus adornments), so its ring follows focus-within; the rest follow focus-visible.
+    // Every ring is the shared 2px --hq-focus outline.
+    const ringed: [string, string][] = [
+      ['hq-field-control', ':focus-within'], ['hq-check-input', ':focus-visible'], ['hq-radio-input', ':focus-visible'],
+      ['hq-switch-input', ':focus-visible'], ['hq-segmented-item', ':focus-visible'], ['hq-chip--filter', ':focus-visible'], ['hq-chip-remove', ':focus-visible'],
+    ];
+    for (const [control, state] of ringed) {
+      expect(focus.some((selector) => selector.includes(control) && selector.endsWith(state)), control).toBe(true);
+    }
+  });
+
+  it('moves the segmented thumb and the switch thumb on transform only', () => {
+    expect(body('.hq-segmented-thumb')).toMatch(/transform: translateX\(/);
+    expect(body('.hq-segmented-thumb')).toMatch(/transition: transform /);
+    expect(body('.hq-switch-thumb')).toMatch(/transition: transform /);
+    for (const selector of ['.hq-segmented-thumb', '.hq-switch-thumb']) expect(body(selector)).not.toMatch(/transition:[^;]*\b(left|right|width|margin|inset)\b/);
+  });
+
+  it('gives the segmented control one control radius and the shared filled selection with no stripe', () => {
+    expect(body('.hq-segmented-thumb')).toMatch(/background: var\(--hq-segmented-thumb\)/);
+    expect(css).not.toMatch(/inset\s+-?[1-9]\d*px\s+0/);
+    expect(css).not.toMatch(/aria-checked="true"\]::after/);
+  });
+});
+
+describe('overlay styles', () => {
+  const css = readCss('components/overlays.css');
+  const rules = cssRules(css);
+  const body = (selector: string) => rules.filter(({ selectors }) => selectors.includes(selector)).map((rule) => rule.body).join(';');
+
+  it('positions tooltip and popover as fixed layers on the shared layer tokens, leaving transform free for animation', () => {
+    expect(body('.hq-tooltip')).toMatch(/position: fixed/);
+    expect(body('.hq-tooltip')).toMatch(/z-index: var\(--hq-z-tooltip\)/);
+    expect(body('.hq-popover')).toMatch(/position: fixed/);
+    expect(body('.hq-popover')).toMatch(/z-index: var\(--hq-z-popover\)/);
+    expect(body('.hq-sheet-layer')).toMatch(/z-index: var\(--hq-z-drawer\)/);
+    for (const selector of ['.hq-tooltip', '.hq-popover', '.hq-sheet']) expect(body(selector)).not.toMatch(/(^|[;\s])transform:/);
+  });
+
+  it('sets a transform origin for each of the twelve placements', () => {
+    const origins = rules.flatMap(({ selectors }) => selectors).filter((selector) => /^\.hq-floating\[data-placement=/.test(selector));
+    expect(origins).toHaveLength(12);
+  });
+
+  it('anchors a sheet to the inline edge so it mirrors in right-to-left layouts', () => {
+    expect(body('.hq-sheet--end')).toMatch(/inset-inline-end: 0/);
+    expect(body('.hq-sheet--start')).toMatch(/inset-inline-start: 0/);
+  });
+});
+
+describe('overlay motion', () => {
+  const css = readCss('motion/motion.css');
+  const rules = cssRules(css);
+  const keyframes = cssKeyframes(css);
+
+  it('animates opacity and transform only', () => {
+    for (const name of ['hq-popover-in', 'hq-dialog-in', 'hq-sheet-end-in', 'hq-sheet-end-out', 'hq-sheet-start-in', 'hq-sheet-start-out']) {
+      const frames = keyframes.get(name);
+      expect(frames, name).toBeDefined();
+      const properties = [...frames!.matchAll(/([a-z-]+)\s*:/g)].map((m) => m[1]!);
+      for (const property of properties) expect(['opacity', 'transform']).toContain(property);
+    }
+  });
+
+  it('keys enter and exit on data-hq-presence for dialog, sheet, popover and tooltip', () => {
+    const selectors = rules.flatMap((rule) => rule.selectors).join('\n');
+    for (const motion of ['dialog', 'popover', 'tooltip', 'sheet-end', 'sheet-start']) {
+      expect(selectors, `${motion} enter`).toMatch(new RegExp(`data-hq-presence="enter"\\]\\[data-hq-motion="${motion}"`));
+      expect(selectors, `${motion} exit`).toMatch(new RegExp(`data-hq-presence="exit"\\]\\[data-hq-motion="${motion}"`));
+    }
+  });
+
+  it('mirrors the sheet slide for right-to-left layouts', () => {
+    expect(css).toMatch(/"enter"\]\[data-hq-motion="sheet-end"\] > \.hq-sheet:dir\(rtl\) \{ animation-name: hq-sheet-start-in; \}/);
+    expect(css).toMatch(/"exit"\]\[data-hq-motion="sheet-end"\] > \.hq-sheet:dir\(rtl\) \{ animation-name: hq-sheet-start-out; \}/);
+    expect(css).toMatch(/"enter"\]\[data-hq-motion="sheet-start"\] > \.hq-sheet:dir\(rtl\) \{ animation-name: hq-sheet-end-in; \}/);
+    expect(css).toMatch(/"exit"\]\[data-hq-motion="sheet-start"\] > \.hq-sheet:dir\(rtl\) \{ animation-name: hq-sheet-end-out; \}/);
+  });
+
+  it('keeps only a short opacity fade for the scrim under reduced motion, from the invariant duration token', () => {
+    const reduced = css.slice(css.indexOf('@media (prefers-reduced-motion: reduce)'));
+    expect(reduced).toMatch(/animation-duration: var\(--hq-duration-reduced-fade\)/);
+    expect(css).toMatch(/:root\[data-hq-motion="reduce"\] \[data-hq-presence="enter"\]\[data-hq-motion="dialog"\] > \.hq-dialog-scrim/);
+    expect(known.has('--hq-duration-reduced-fade')).toBe(true);
+  });
+
+  it('turns the skeleton sheen off under reduced motion', () => {
+    expect(readCss('components/hq-ui.css')).toMatch(/@media \(prefers-reduced-motion: reduce\) \{ \.hq-skeleton::after \{ animation: none; \} \}/);
+  });
+});
+
+describe('toast reduced motion', () => {
+  it('fades the toast in over the invariant duration instead of moving it', () => {
+    const css = readCss('feedback/feedback.css');
+    expect(css).toMatch(/hq-fade-in var\(--hq-duration-reduced-fade\) linear both/);
+    expect(css).toMatch(/:root\[data-hq-motion="reduce"\]/);
+  });
+});

@@ -150,7 +150,9 @@ function IndicatorsDemo() {
 
 /* ---------- 4. Presence ---------- */
 
-const PRESENCE_DEMO = PRESENCE_MOTIONS.filter((motion): motion is Exclude<PresenceMotion, 'toast'> => motion !== 'toast');
+// Toast, dialog and sheet motions animate their own structure (the toast's own layout, a dialog panel or sheet inside a scrim), not a bare chip.
+const STRUCTURAL_MOTIONS: readonly PresenceMotion[] = ['toast', 'dialog', 'sheet-end', 'sheet-start'];
+const PRESENCE_DEMO = PRESENCE_MOTIONS.filter((motion): motion is Exclude<PresenceMotion, 'toast' | 'dialog' | 'sheet-end' | 'sheet-start'> => !STRUCTURAL_MOTIONS.includes(motion));
 
 function PresenceDemo() {
   const [shown, setShown] = useState<Record<string, boolean>>(() => Object.fromEntries(PRESENCE_DEMO.map((motion) => [motion, true])));

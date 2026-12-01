@@ -5,6 +5,8 @@
 // `tokens/t0-bridge.css` is deliberately not loaded here: it redefines T0 shell names and is the shell owner's.
 import './tokens/hq-tokens.css';
 import './components/hq-ui.css';
+import './components/controls.css';
+import './components/overlays.css';
 import './motion/motion.css';
 import './feedback/feedback.css';
 import './references/references.css';

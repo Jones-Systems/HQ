@@ -13,7 +13,7 @@ Those links require access to that private repository; its content is not copied
 
 | File | Covers |
 | --- | --- |
-| [surfaces-shell.md](surfaces-shell.md) | The HQ shell (frame, top bar, project switcher, sources status, appearance control, rail and splitter, command palette, return pill, toasts, getting started, shortcuts) and shared `@hq/ui` components (splitter, panels, disclosure navigation, time grid, feedback primitives, dialog/menu/tabs) |
+| [surfaces-shell.md](surfaces-shell.md) | The HQ shell (frame, top bar, project switcher, sources status, appearance control, rail and splitter, command palette, return pill, toasts, getting started, shortcuts) and shared `@hq/ui` components (splitter, panels, disclosure navigation, time grid, feedback primitives, dialog/menu/tabs, form controls, tooltip/popover/sheet, command registry) |
 | [surfaces-settings.md](surfaces-settings.md) | The Settings page and its six categories: Overview, Social & Work, Local Wiki, Projects & Jones, Appearance (with the dark palette editor) and Updates |
 | [surfaces-overlays.md](surfaces-overlays.md) | Dialogs, popovers, lightboxes and the native preview overlay fence, with their triggers |
 | [surfaces-design.md](surfaces-design.md) | Design chrome, section registry and routes, and every section and sub-view: Projects, Discovery, References (library, collections, graph, screenshot import), Components, Flows, Canvas, Compare, Annotations, Taste, Requests (draft, returned, packets), Imports, Runs and the live preview workbench; partial and not-built layouts are listed with what is missing |

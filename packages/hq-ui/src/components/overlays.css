@@ -1,0 +1,58 @@
+/* @hq/ui floating overlays: Tooltip, Popover and Sheet. Tokens only; every selector is an .hq-* class; opacity never
+   appears in a resting rule (enter and exit live in motion.css, keyed on data-hq-presence). Floating elements are
+   `position: fixed` and placed through CSSOM (`left`, `top`), so transforms stay free for animation. Nothing here targets
+   [data-hq-content]. */
+
+/* ---------- Shared floating origin: the scale-in grows from the side that faces the trigger ---------- */
+.hq-floating { transform-origin: top left; }
+.hq-floating[data-placement="bottom-start"] { transform-origin: top left; }
+.hq-floating[data-placement="bottom-center"] { transform-origin: top center; }
+.hq-floating[data-placement="bottom-end"] { transform-origin: top right; }
+.hq-floating[data-placement="top-start"] { transform-origin: bottom left; }
+.hq-floating[data-placement="top-center"] { transform-origin: bottom center; }
+.hq-floating[data-placement="top-end"] { transform-origin: bottom right; }
+.hq-floating[data-placement="right-start"] { transform-origin: left top; }
+.hq-floating[data-placement="right-center"] { transform-origin: left center; }
+.hq-floating[data-placement="right-end"] { transform-origin: left bottom; }
+.hq-floating[data-placement="left-start"] { transform-origin: right top; }
+.hq-floating[data-placement="left-center"] { transform-origin: right center; }
+.hq-floating[data-placement="left-end"] { transform-origin: right bottom; }
+
+/* ---------- Tooltip ---------- */
+.hq-tooltip {
+  position: fixed; z-index: var(--hq-z-tooltip); left: 0; top: 0; box-sizing: border-box;
+  max-width: min(280px, calc(100vw - 2 * var(--hq-space-sm))); padding: var(--hq-space-2xs) var(--hq-space-sm);
+  border-radius: var(--hq-radius-tooltip); background: var(--hq-tooltip-bg); color: var(--hq-tooltip-fg);
+  box-shadow: var(--hq-shadow-overlay); font: var(--hq-type-small); overflow-wrap: anywhere;
+}
+
+/* ---------- Popover ---------- */
+.hq-popover {
+  position: fixed; z-index: var(--hq-z-popover); left: 0; top: 0; box-sizing: border-box; overflow: auto;
+  min-width: 160px; max-width: min(360px, calc(100vw - 2 * var(--hq-space-sm))); max-height: calc(100vh - 2 * var(--hq-space-sm));
+  padding: var(--hq-space-md); border-radius: var(--hq-radius-popover); background: var(--hq-popover-bg); color: var(--hq-text);
+  box-shadow: var(--hq-shadow-overlay); font: var(--hq-type-body);
+}
+.hq-popover:focus-visible, .hq-sheet:focus-visible { outline: var(--hq-size-focus-width) solid var(--hq-focus); outline-offset: calc(-1 * var(--hq-size-focus-width)); }
+
+/* ---------- Sheet (side overlay) ---------- */
+.hq-sheet-layer { position: fixed; inset: 0; z-index: var(--hq-z-drawer); }
+.hq-sheet-scrim { position: absolute; inset: 0; background: var(--hq-scrim); }
+.hq-sheet {
+  position: absolute; inset-block: 0; display: flex; flex-direction: column; box-sizing: border-box;
+  width: min(420px, calc(100vw - var(--hq-space-2xl))); padding: var(--hq-space-xl); gap: var(--hq-space-md);
+  background: var(--hq-surface-overlay); color: var(--hq-text); box-shadow: var(--hq-shadow-overlay); font: var(--hq-type-body);
+}
+.hq-sheet--end { inset-inline-end: 0; border-start-start-radius: var(--hq-radius-sheet); border-end-start-radius: var(--hq-radius-sheet); }
+.hq-sheet--start { inset-inline-start: 0; border-start-end-radius: var(--hq-radius-sheet); border-end-end-radius: var(--hq-radius-sheet); }
+.hq-sheet-header { display: flex; align-items: center; justify-content: space-between; gap: var(--hq-space-md); }
+.hq-sheet-title { margin: 0; font: var(--hq-type-title); letter-spacing: var(--hq-type-title-tracking); }
+.hq-sheet-description { margin: 0; color: var(--hq-text-muted); }
+.hq-sheet-body { flex: 1 1 auto; min-height: 0; overflow: auto; }
+.hq-sheet-actions { display: flex; justify-content: flex-end; gap: var(--hq-space-sm); }
+
+/* ---------- Forced colours: floating surfaces get an edge, since shadows are removed ---------- */
+@media (forced-colors: active) {
+  .hq-tooltip, .hq-popover, .hq-sheet { border: 1px solid CanvasText; }
+  .hq-popover:focus-visible, .hq-sheet:focus-visible { outline-color: Highlight; }
+}
