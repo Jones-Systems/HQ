@@ -10,6 +10,7 @@
 import type { FlowDocument, FlowId, Hotspot, Screen, ScreenId, Viewport } from '../../flows/src/contract.ts';
 import { hotspotId, screenId } from '../../flows/src/contract.ts';
 import { addHotspot, addScreen, declareRoute } from '../../flows/src/editor.ts';
+import { deriveEdges, indexFlow } from '../../flows/src/edges.ts';
 import { jcsDigest } from '../../flows/src/jcs.ts';
 import type { FlowRepository } from '../../flows/src/repository.ts';
 
@@ -97,7 +98,9 @@ export function planConnect(request: ConnectRequest): ConnectPlan {
     flow = added.flow;
     target = screen;
   }
-  if (flow.hotspots.some((hotspot) => hotspot.screenId === source.id && hotspot.transition.target.kind === 'screen' && hotspot.transition.target.screenId === target!.id)) {
+  // However an existing link names its target (a screen, or a route and state), it already goes there.
+  const reaching = deriveEdges(flow, indexFlow(flow));
+  if (reaching.some((edge) => edge.from === source.id && edge.resolution.status === 'ok' && edge.resolution.to === target!.id)) {
     return { status: 'refused', reason: `${from.title} already links to ${to.title} in ${chosen.title}.` };
   }
 

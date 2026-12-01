@@ -187,6 +187,24 @@ button.hq-canvas-stub-pill:hover, button.hq-canvas-stub-pill:focus-visible { box
 .hq-canvas-stub-pill[data-kind="broken"] > i { color: var(--hq-danger); }
 .hq-canvas-stub-pill[data-kind="unplaced"] { box-shadow: 0 0 0 calc(1px / var(--hq-canvas-zoom)) var(--hq-border-strong); }
 
+/* ---------- Linking: a halo on each card a link could land on, a dashed band from the source. Outlines and a line only. ---------- */
+.hq-canvas[data-connect="armed"], .hq-canvas[data-connect="linking"] { cursor: crosshair; }
+.hq-canvas-connect-halo { position: absolute; box-sizing: border-box; pointer-events: none; border-radius: calc(6px / var(--hq-canvas-zoom)); outline: calc(1.5px / var(--hq-canvas-zoom)) dashed var(--hq-text-muted); outline-offset: calc(3px / var(--hq-canvas-zoom)); }
+.hq-canvas-connect-halo[data-target] { outline: calc(3px / var(--hq-canvas-zoom)) solid var(--hq-accent); outline-offset: calc(3px / var(--hq-canvas-zoom)); }
+.hq-canvas-connect-halo[data-source] { outline: calc(2px / var(--hq-canvas-zoom)) solid var(--hq-text); outline-offset: calc(3px / var(--hq-canvas-zoom)); }
+.hq-canvas-connect-line path { fill: none; stroke: var(--hq-accent); stroke-width: 2; stroke-dasharray: 6 4; stroke-linecap: round; vector-effect: non-scaling-stroke; }
+/* Which flow gets the link, when the source is in several. Anchored over the foot of the board, never over a capture. */
+.hq-canvas-body { position: relative; }
+.hq-canvas-chooser {
+  position: absolute; left: 50%; bottom: 16px; transform: translateX(-50%); z-index: 3; display: grid; gap: 8px; min-width: 240px; max-width: min(420px, calc(100% - 32px)); padding: 12px;
+  border-radius: var(--hq-radius-lg); background: var(--hq-surface-raised); box-shadow: 0 0 0 1px var(--hq-border-strong), var(--hq-shadow-raised);
+}
+.hq-canvas-chooser p { margin: 0; color: var(--hq-text); font: var(--hq-type-small); }
+.hq-canvas-chooser ul { display: grid; gap: 4px; margin: 0; padding: 0; list-style: none; }
+.hq-canvas-chooser-row { width: 100%; padding: 6px 10px; border: 0; border-radius: var(--hq-radius-md); background: var(--hq-surface-sunken); box-shadow: inset 0 0 0 1px var(--hq-border); color: var(--hq-text); font: var(--hq-type-body); text-align: left; cursor: pointer; }
+.hq-canvas-chooser-row:hover { box-shadow: inset 0 0 0 1px var(--hq-accent); }
+.hq-canvas-chooser-row:focus-visible { outline: 2px solid var(--hq-focus); outline-offset: 1px; }
+
 /* ---------- Overlay: selection, names, guides and the marquee, in screen space ---------- */
 .hq-canvas-overlay { position: absolute; inset: 0; pointer-events: none; }
 .hq-canvas-selection, .hq-canvas-artboard-name {

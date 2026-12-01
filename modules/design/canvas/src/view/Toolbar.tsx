@@ -10,7 +10,7 @@ import { MAX_ZOOM, MIN_ZOOM, screenToWorld } from '../geometry.ts';
 import { ZOOM_STEP, type Platform } from '../input.ts';
 import { planPlacement } from '../placement.ts';
 import type { ProviderRegistry } from '../providers.ts';
-import { AddArtboardIcon, AddItemIcon, AlignIcon, DeleteIcon, DuplicateIcon, FitAllIcon, FitSelectionIcon, RedoIcon, UndoIcon, ZoomInIcon, ZoomOutIcon } from './icons.tsx';
+import { AddArtboardIcon, AddItemIcon, AlignIcon, DeleteIcon, DuplicateIcon, FitAllIcon, FitSelectionIcon, LinkIcon, RedoIcon, UndoIcon, ZoomInIcon, ZoomOutIcon } from './icons.tsx';
 import { ToolButton } from './ToolButton.tsx';
 
 /** A newly added item is scaled down to fit this box, keeping its shape, so a full-page capture does not fill the view. */
@@ -93,11 +93,16 @@ export interface ToolbarProps {
   readonly ids: IdPort;
   readonly platform: Platform;
   /** Called after an item is added, so the surface can say where it went and offer Undo. */
+  /** Undo and Redo also reach edits the board keeps outside its arrangement, so they stay available when only those remain. */
+  readonly extraUndo?: boolean;
+  readonly extraRedo?: boolean;
+  /** The connect tool: absent when the board can't write links. */
+  readonly linkTool?: { readonly armed: boolean; readonly onToggle: () => void };
   readonly onPlaced?: (placed: { readonly title: string; readonly count: number; /** The artboard that had no room, so the item went beside it. */ readonly beside?: string }) => void;
 }
 
 /** Canvas tools: history, insert and view. Every button is an icon with an accessible name and a tooltip. */
-export function Toolbar({ state, dispatch, registry, projectId, ids, platform, onPlaced }: ToolbarProps) {
+export function Toolbar({ state, dispatch, registry, projectId, ids, platform, onPlaced, extraUndo = false, extraRedo = false, linkTool }: ToolbarProps) {
   const mod = platform === 'mac' ? '⌘' : 'Ctrl+';
   const arrangement = visibleArrangement(state);
   const viewCentre = { x: state.viewport.width / 2, y: state.viewport.height / 2 };
@@ -145,10 +150,10 @@ export function Toolbar({ state, dispatch, registry, projectId, ids, platform, o
 
   return <div className="hq-canvas-toolbar" role="toolbar" aria-label="Canvas tools">
     <Group label="History">
-      <ToolButton label="Undo" shortcut={`${mod}Z`} icon={<UndoIcon />} unavailable={editReason(state, undoAvailable(state), 'Nothing to undo')}
+      <ToolButton label="Undo" shortcut={`${mod}Z`} icon={<UndoIcon />} unavailable={editReason(state, undoAvailable(state) || extraUndo, 'Nothing to undo')}
         onClick={() => dispatch({ type: 'undo' })} />
       <ToolButton label="Redo" shortcut={platform === 'mac' ? '⇧⌘Z' : 'Ctrl+Shift+Z'} icon={<RedoIcon />}
-        unavailable={editReason(state, redoAvailable(state), 'Nothing to redo')} onClick={() => dispatch({ type: 'redo' })} />
+        unavailable={editReason(state, redoAvailable(state) || extraRedo, 'Nothing to redo')} onClick={() => dispatch({ type: 'redo' })} />
     </Group>
     <Group label="Insert">
       <ToolPopover label="Add item" icon={<AddItemIcon />} unavailable={state.readOnly ? READ_ONLY : null}>
@@ -162,6 +167,9 @@ export function Toolbar({ state, dispatch, registry, projectId, ids, platform, o
         </li>)}</ul>}
       </ToolPopover>
     </Group>
+    {linkTool !== undefined && <Group label="Link">
+      <ToolButton label="Link screens" shortcut="C" icon={<LinkIcon />} pressed={linkTool.armed} unavailable={state.readOnly ? READ_ONLY : null} onClick={linkTool.onToggle} />
+    </Group>}
     <Group label="Selection">
       <ToolButton label="Duplicate" icon={<DuplicateIcon />} unavailable={editReason(state, hasSelection, 'Select something to duplicate')} onClick={duplicate} />
       <ToolButton label="Delete" shortcut="Delete" icon={<DeleteIcon />} unavailable={editReason(state, hasSelection, 'Select something to delete')}

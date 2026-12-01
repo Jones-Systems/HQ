@@ -80,6 +80,8 @@ describe('planConnect: which flow, and what is written', () => {
     const again = planConnect({ flows: [checkout()], from: checkoutEnd, to: donePage, newId: ids() });
     assert.equal(again.status, 'refused');
     assert.match((again as { reason: string }).reason, /already links to Order placed/);
+    // Cart reaches Checkout through a route target (the Checkout hotspot); that counts as already linked too.
+    assert.equal(planConnect({ flows: [checkout()], from: cart, to: checkoutEnd, newId: ids() }).status, 'refused');
     const first = ready(planConnect({ flows: [checkout()], from: checkoutEnd, to: emptyCart, newId: ids() }));
     assert.equal(planConnect({ flows: [first.after], from: checkoutEnd, to: emptyCart, newId: ids() }).status, 'refused', 'a link just made is not made twice');
   });
@@ -144,14 +146,14 @@ describe('commit, undo and redo under the digest guard', () => {
 
   it('writes nothing over a flow that changed between planning and saving', async () => {
     const repo = await repository();
-    const plan = ready(planConnect({ flows: [checkout()], from: cart, to: checkoutEnd, newId: ids() }));
+    const plan = ready(planConnect({ flows: [checkout()], from: cart, to: end('v-gift-1', 'Gift a tin', '/gift'), newId: ids() }));
     await repo.save({ ...checkout(), title: 'Someone else was here' });
     assert.deepEqual(await commitConnect(repo, plan, 'linked'), { status: 'changed', flowTitle: 'Checkout' });
     assert.equal((await current(repo)).title, 'Someone else was here');
   });
 
   it('reports a failed save rather than throwing', async () => {
-    const plan = ready(planConnect({ flows: [checkout()], from: cart, to: checkoutEnd, newId: ids() }));
+    const plan = ready(planConnect({ flows: [checkout()], from: cart, to: end('v-gift-1', 'Gift a tin', '/gift'), newId: ids() }));
     const broken = { load: async () => ({ status: 'ok' as const, flow: checkout() }), save: async () => { throw new Error('disk full'); } };
     assert.deepEqual(await commitConnect(broken, plan, 'linked'), { status: 'failed', reason: 'disk full' });
   });

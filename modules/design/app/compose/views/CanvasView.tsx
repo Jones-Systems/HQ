@@ -6,8 +6,9 @@ import type { DesignSectionProps, JsonValue } from '../../../ui/contract.ts';
 import { CanvasWorkspace } from '../../../canvas/src/view/index.ts';
 import type { CanvasItemProvider, ProjectId as CanvasProjectId } from '../../../canvas/src/contract.ts';
 import '../../../canvas/src/view/canvas.css';
-import type { FlowDocument, FlowId } from '../../../flows/src/contract.ts';
+import { projectId as flowProjectId, type FlowDocument, type FlowId } from '../../../flows/src/contract.ts';
 import type { CanvasBead, CanvasLink, CanvasStub } from '../../../canvas/src/links.ts';
+import { createBoardConnectPort } from '../board-connect-port.ts';
 import { deriveBoardBeads, deriveBoardLinks, deriveBoardStubs } from '../board-links.ts';
 import { useProjectContentRevision } from '../content-revision.ts';
 import { FAKE_TAG, SYNTHETIC_TAG } from '../labels.ts';
@@ -122,7 +123,9 @@ function LoadedCanvas({ env, project, own, state, surface, scope, navigate }: {
 }) {
   const workspace = useDesignWorkspace();
   const { contentFor, flowsFor, readContent } = workspace;
-  const content = use<Awaited<ReturnType<typeof contentFor>>>(contentFor(project));
+  // Follows the project's content without ever replacing the mounted board with its loading state.
+  const revision = useProjectContentRevision(workspace, project.id);
+  const content = use<Awaited<ReturnType<typeof contentFor>>>(contentFor(project, { revision }));
   const session = own ? parseCanvasSession(state.read()) : undefined;
 
   // One cache per project and store; each is thrown away with the view.
@@ -138,6 +141,18 @@ function LoadedCanvas({ env, project, own, state, surface, scope, navigate }: {
 
   const openFlows = useCallback(() => navigate({ nav: 'resources', section: 'flows' }), [navigate]);
   const marks = useBoardLinks(workspace, project, openFlows);
+  // Linking on the board writes a real hotspot into one of this project's saved flows; the board stores nothing itself.
+  const connect = useMemo(() => createBoardConnectPort({
+    isScreen: (placement) => env.registry.describe(placement.ref).status === 'ready',
+    readContent: () => readContent(project),
+    flows: async () => {
+      const found = await flowsFor(project);
+      return { repository: found.repository, list: () => found.repository.listForProject(flowProjectId(project.id)) };
+    },
+    changed: () => workspace.contentEvents.notify(project.id),
+    open: openFlows,
+    newId: (prefix) => `${prefix}-${crypto.randomUUID().slice(0, 8)}`,
+  }), [env.registry, workspace, project.id, readContent, flowsFor, openFlows]);
   const providers = useMemo(() => env.registry.providers(), [env]);
   const sources = useFreshSources(providers, env.projectId, 'sourceErrors' in env ? env.sourceErrors : []);
   const retrySources = useCallback(() => { captures.retryFailed(); sources.retry(); }, [captures, sources.retry]);
@@ -146,7 +161,7 @@ function LoadedCanvas({ env, project, own, state, surface, scope, navigate }: {
     notes={[`providers: project views, ${env.adapters.map((adapter) => adapter.label).join(', ')}`, 'camera/selection kept in Design session state']}>
     <CanvasWorkspace key={env.canvasId} projectId={env.projectId} canvasId={env.canvasId} storage={env.storage} registry={env.registry} ids={env.ids}
       renderers={renderers} banner={<SourceNotice problems={sources.problems} refreshing={sources.refreshing} retry={retrySources} retried={sources.retried} />}
-      links={marks.links} beads={marks.beads} stubs={marks.stubs} {...(session ? { session } : {})}
+      links={marks.links} beads={marks.beads} stubs={marks.stubs} connect={connect} {...(session ? { session } : {})}
       onSessionChange={(next) => { if (own) state.write(canvasSessionToJson(next) as JsonValue); }} />
   </SectionFrame>;
 }

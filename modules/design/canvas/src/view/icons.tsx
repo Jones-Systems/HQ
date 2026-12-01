@@ -8,6 +8,7 @@ function Icon({ children }: { children: ReactNode }) {
 
 export const UndoIcon = () => <Icon><path d="M6 3 3 5.8 6 8.6" /><path d="M3.4 5.8h5.3a3.6 3.6 0 0 1 0 7.2H6.5" /></Icon>;
 export const RedoIcon = () => <Icon><path d="m10 3 3 2.8-3 2.8" /><path d="M12.6 5.8H7.3a3.6 3.6 0 0 0 0 7.2h2.2" /></Icon>;
+export const LinkIcon = () => <Icon><rect x="1.8" y="2.5" width="4.8" height="4.8" rx="1.2" /><rect x="9.4" y="8.7" width="4.8" height="4.8" rx="1.2" /><path d="M6.6 4.9h2a1.6 1.6 0 0 1 1.6 1.6v2.2" /></Icon>;
 export const AddItemIcon = () => <Icon><rect x="2.5" y="2.5" width="11" height="11" rx="2" /><path d="M8 5.5v5M5.5 8h5" /></Icon>;
 export const AddArtboardIcon = () => <Icon><path d="M5.5 2v12M10.5 2v12M2 5.5h12M2 10.5h12" /></Icon>;
 export const ZoomOutIcon = () => <Icon><circle cx="7" cy="7" r="4.5" /><path d="M10.4 10.4 13.5 13.5M5 7h4" /></Icon>;

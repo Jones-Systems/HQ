@@ -1,8 +1,9 @@
 import { createPortal } from 'react-dom';
 import { useClaimInspector, useInspectorSlot } from '../../../ui/src/inspector-slot.tsx';
 import { SecondaryBar, SecondaryPanel } from '../../../ui/src/secondary-panels.tsx';
-import { useEffect, useMemo, useReducer, useRef, useState, type ReactNode } from 'react';
-import { StatusIndicator, useToast } from '@hq/ui';
+import { useCallback, useEffect, useMemo, useReducer, useRef, useState, type ReactNode } from 'react';
+import { Button, StatusIndicator, useToast } from '@hq/ui';
+import type { ConnectPort } from '../connect.ts';
 import type { CanvasId, CanvasStoragePort, IdPort, ProjectId } from '../contract.ts';
 import { serializeSession, visibleArrangement, type CanvasSession } from '../controller.ts';
 import { fallbackTitle, inspect } from '../inspector.ts';
@@ -12,6 +13,7 @@ import { CanvasView, detectPlatform, faceBody, type CanvasItemRenderer } from '.
 import { Inspector, type LinkInspection } from './Inspector.tsx';
 import { Toolbar } from './Toolbar.tsx';
 import { useCanvasDocument, type SaveStatus } from './useCanvasDocument.ts';
+import { useConnect } from './useConnect.ts';
 
 export interface CanvasWorkspaceProps {
   readonly projectId: ProjectId;
@@ -34,6 +36,27 @@ export interface CanvasWorkspaceProps {
   readonly beads?: readonly CanvasBead[];
   /** Links that leave a card without reaching another placed card: back, out of the flow, broken. Never stored. */
   readonly stubs?: readonly CanvasStub[];
+  /**
+   * How a link made on the board is written (into a saved flow, by the host). Absent when the board can't link, and the
+   * board then shows no link tool. The board stores nothing of a link itself.
+   */
+  readonly connect?: ConnectPort;
+}
+
+/** Asks which flow gets a link when the source screen is in several. Nothing is written until a row is chosen. */
+function FlowChooser({ choice, titleOf, onChoose, onCancel }: {
+  readonly choice: NonNullable<ReturnType<typeof useConnect>['choice']>;
+  readonly titleOf: (id: string) => string;
+  readonly onChoose: (flowId: string) => void;
+  readonly onCancel: () => void;
+}) {
+  const first = useRef<HTMLButtonElement>(null);
+  useEffect(() => { first.current?.focus(); }, []);
+  return <div className="hq-canvas-chooser" role="dialog" aria-label="Add this link to which flow?" onKeyDown={(event) => { if (event.key === 'Escape') { event.stopPropagation(); onCancel(); } }}>
+    <p>Add the link from {titleOf(choice.from.id)} to {titleOf(choice.to.id)} to which flow?</p>
+    <ul>{choice.flows.map((flow, at) => <li key={flow.id}><button type="button" ref={at === 0 ? first : undefined} className="hq-canvas-chooser-row" onClick={() => onChoose(flow.id)}>{flow.title}</button></li>)}</ul>
+    <Button size="sm" variant="ghost" onClick={onCancel}>Cancel</Button>
+  </div>;
 }
 
 /** Re-render when providers register, unregister or report changes. */
@@ -62,8 +85,8 @@ function SaveState({ status, retry }: { status: SaveStatus; retry: () => void })
  * Canvas workspace: toolbar, surface, inspector and save status. Root mounts
  * this with injected storage, providers and ids; it imports no other section.
  */
-export function CanvasWorkspace({ projectId, canvasId, storage, registry, ids, renderers, banner, session, onSessionChange, links: sourceLinks, beads: sourceBeads, stubs: sourceStubs }: CanvasWorkspaceProps) {
-  const { state, dispatch, status, retry } = useCanvasDocument(storage, canvasId, projectId, session);
+export function CanvasWorkspace({ projectId, canvasId, storage, registry, ids, renderers, banner, session, onSessionChange, links: sourceLinks, beads: sourceBeads, stubs: sourceStubs, connect: connectPort }: CanvasWorkspaceProps) {
+  const { state, dispatch: rawDispatch, status, retry } = useCanvasDocument(storage, canvasId, projectId, session);
   const registryVersion = useRegistryVersion(registry);
   const platform = useMemo(detectPlatform, []);
   // Hosted in the Design chrome, the inspector is the chrome's one panel (and it is simply absent while that is hidden);
@@ -72,6 +95,20 @@ export function CanvasWorkspace({ projectId, canvasId, storage, registry, ids, r
   useClaimInspector(slot, true);
   const toast = useToast();
   const arrangement = visibleArrangement(state);
+  const stateRef = useRef(state);
+  stateRef.current = state;
+  const [spoken, setSpoken] = useState('');
+  const announce = useCallback((text: string) => setSpoken((previous) => (previous === text ? `${text}\u00a0` : text)), []);
+  const visible = useMemo(() => arrangement.items.filter((item) => !item.hidden), [arrangement]);
+  const nameOf = (id: string) => {
+    const placement = arrangement.items.find((item) => item.id === id);
+    if (!placement) return id;
+    const description = registry.describe(placement.ref);
+    return description.status === 'ready' ? description.descriptor.title : fallbackTitle(placement.ref);
+  };
+  const linking = useConnect({ port: connectPort, state, stateRef, dispatch: rawDispatch, placements: visible, titleOf: nameOf, announce });
+  // One Undo covers the arrangement and the links written into flows: every dispatch from the surface and toolbar goes through it.
+  const dispatch = linking.dispatch;
   const model = useMemo(() => inspect(arrangement, state.selection, registry), [arrangement, state.selection, registry, registryVersion]);
 
   useEffect(() => {
@@ -136,14 +173,17 @@ export function CanvasWorkspace({ projectId, canvasId, storage, registry, ids, r
     {...(inspection ? { links: inspection } : {})} {...(slot !== undefined ? { label: 'Selection' } : {})} />;
 
   return <div className="hq-canvas-workspace">
-    <SecondaryBar name="canvas-tools" label="Canvas tools"><Toolbar state={state} dispatch={dispatch} registry={registry} projectId={projectId} ids={ids} platform={platform} onPlaced={placed} /></SecondaryBar>
+    <SecondaryBar name="canvas-tools" label="Canvas tools"><Toolbar state={state} dispatch={dispatch} registry={registry} projectId={projectId} ids={ids} platform={platform} onPlaced={placed}
+      extraUndo={linking.canUndo} extraRedo={linking.canRedo} {...(linking.enabled ? { linkTool: { armed: linking.armed, onToggle: linking.toggleArmed } } : {})} /></SecondaryBar>
     {banner && <div className="hq-canvas-banner">{banner}</div>}
     <div className="hq-canvas-body">
       <CanvasView state={state} dispatch={dispatch} registry={registry} platform={platform} renderers={renderers} settled={status.kind !== 'loading'}
-        links={resolved} beads={beads} stubs={stubs} selectedLinkId={selectedLink?.link.id ?? null} onSelectLink={setLinkId} />
+        links={resolved} beads={beads} stubs={stubs} {...(linking.view ? { connect: linking.view } : {})} selectedLinkId={selectedLink?.link.id ?? null} onSelectLink={setLinkId} />
+      {linking.choice !== null && <FlowChooser choice={linking.choice} titleOf={nameOf} onChoose={linking.choose} onCancel={linking.cancelChoice} />}
       {slot === undefined ? <SecondaryPanel name="canvas-inspector" label="Canvas inspector" initial={256}>{inspector}</SecondaryPanel>
         : slot.element === null ? null : createPortal(inspector, slot.element)}
     </div>
     <div className="hq-canvas-status" data-status={status.kind}><SaveState status={status} retry={retry} /></div>
+    <div className="hq-sr-only" role="status" aria-live="polite" data-hq-canvas-live>{spoken}</div>
   </div>;
 }

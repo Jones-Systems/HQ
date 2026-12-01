@@ -2,9 +2,10 @@ import {
   isValidElement, useCallback, useEffect, useLayoutEffect, useRef, useState,
   type CSSProperties, type Dispatch, type ReactNode, type PointerEvent as ReactPointerEvent,
 } from 'react';
-import type { CanvasItemDescriptor, NodeId, Placement, Rect } from '../contract.ts';
+import type { CanvasItemDescriptor, NodeId, Placement, Point, Rect } from '../contract.ts';
 import { handlesKey, visibleArrangement, type CanvasAction, type CanvasState } from '../controller.ts';
-import { worldToScreen } from '../geometry.ts';
+import { edgeAnchor, type ConnectView } from '../connect.ts';
+import { screenToWorld, worldToScreen } from '../geometry.ts';
 import { keyCommand, type Platform } from '../input.ts';
 import { fallbackTitle, PROVENANCE_LABELS } from '../inspector.ts';
 import type { ResolvedBead, ResolvedLink, ResolvedStub } from '../links.ts';
@@ -43,6 +44,8 @@ export interface CanvasViewProps {
   readonly beads?: readonly ResolvedBead[];
   /** Short marked ends for links that do not reach another placed card. */
   readonly stubs?: readonly ResolvedStub[];
+  /** A link being made from one card to another, and the keys and pointer events that drive it. Absent when the board can't link. */
+  readonly connect?: ConnectView;
   readonly selectedLinkId?: string | null;
   readonly onSelectLink?: (id: string | null) => void;
 }
@@ -77,6 +80,25 @@ function StubPill({ stub }: { readonly stub: ResolvedStub }) {
     ? <button type="button" className="hq-canvas-stub-pill" data-kind={stub.kind} data-stub-id={stub.id} title={`${title} · Open the flow`} style={style}
       onPointerDown={(event) => event.stopPropagation()} onClick={stub.open}>{text}</button>
     : <span className="hq-canvas-stub-pill" data-kind={stub.kind} data-stub-id={stub.id} title={title} style={style}>{text}</span>;
+}
+
+/**
+ * A link being made: a halo on every card it could land on, the nearest or hovered one marked, and a dashed line from the
+ * source to the pointer (or to the marked card). Outlines and a line only; a capture is never covered or tinted.
+ */
+function ConnectLayer({ view, items }: { readonly view: ConnectView; readonly items: readonly Placement[] }) {
+  const from = items.find((item) => item.id === view.from);
+  if (from === undefined) return null;
+  const valid = new Set<string>(view.valid);
+  const target = items.find((item) => item.id === view.target);
+  const toward: Point | null = view.pointer ?? (target ? { x: target.frame.x + target.frame.width / 2, y: target.frame.y + target.frame.height / 2 } : null);
+  const start = toward ? edgeAnchor(from.frame, toward) : null;
+  const end = view.pointer ?? (target && start ? edgeAnchor(target.frame, start) : null);
+  return <>
+    {items.filter((item) => valid.has(item.id)).map((item) => <div key={item.id} className="hq-canvas-connect-halo" aria-hidden="true" data-target={item.id === view.target || undefined} style={px(item.frame)} />)}
+    <div className="hq-canvas-connect-halo" aria-hidden="true" data-source style={px(from.frame)} />
+    {start && end && <svg className="hq-canvas-links hq-canvas-connect-line" aria-hidden="true" focusable="false"><path d={`M ${start.x} ${start.y} L ${end.x} ${end.y}`} /></svg>}
+  </>;
 }
 
 /** The links of a board: a curve and an arrowhead each, behind the frames, plus a label chip above them. */
@@ -165,9 +187,10 @@ function nodeLabel(registry: ProviderRegistry, placement: Placement): string {
  * The infinite canvas surface. All behavior lives in the pure reducer; this
  * component translates DOM input into actions and renders the camera.
  */
-export function CanvasView({ state, dispatch, registry, platform, renderers = {}, label = 'Design canvas', settled = true, links = [], beads = [], stubs = [], selectedLinkId = null, onSelectLink }: CanvasViewProps) {
+export function CanvasView({ state, dispatch, registry, platform, renderers = {}, label = 'Design canvas', settled = true, links = [], beads = [], stubs = [], connect, selectedLinkId = null, onSelectLink }: CanvasViewProps) {
   const root = useRef<HTMLDivElement>(null);
   const spaceHeld = useRef(false);
+  const linkingPointer = useRef(false);
   const noSnap = useRef(false);
   const stateRef = useRef(state);
   stateRef.current = state;
@@ -247,6 +270,13 @@ export function CanvasView({ state, dispatch, registry, platform, renderers = {}
     const hit = (event.target as HTMLElement).closest<HTMLElement>('[data-node-id]');
     const target = (hit?.dataset.nodeId ?? null) as NodeId | null;
     const pan = event.button === 1 || spaceHeld.current;
+    // With the connect tool on (or Alt held), pressing a card that can link starts a link rather than a drag.
+    if (connect !== undefined && !pan && event.button === 0 && target !== null && connect.onPointerStart(target, event.altKey)) {
+      event.currentTarget.setPointerCapture(event.pointerId);
+      linkingPointer.current = true;
+      root.current?.focus({ preventScroll: true });
+      return;
+    }
     // A link is selected on its own: nothing else is, so the one inspector shows one thing.
     const linkHit = target === null && !pan && event.button === 0 ? (event.target as Element).closest?.('[data-link-id]') ?? null : null;
     if (linkHit) {
@@ -278,16 +308,24 @@ export function CanvasView({ state, dispatch, registry, platform, renderers = {}
     aria-roledescription="canvas"
     aria-label={`${label}${state.readOnly ? ' (read-only)' : ''}`}
     data-gesture={state.gesture?.kind ?? undefined}
+    data-connect={connect === undefined ? undefined : connect.from !== null ? 'linking' : connect.armed ? 'armed' : undefined}
     data-grid={showGrid ? 'on' : 'off'}
     data-snap={snapping || undefined}
     style={cameraStyle(camera, { '--hq-canvas-grid': String(arrangement.grid.size) })}
     onPointerDown={onPointerDown}
     onPointerMove={(event) => {
+      if (linkingPointer.current) { connect?.onPointerMove(screenToWorld(stateRef.current.camera, point(event))); return; }
       noSnap.current = platform === 'mac' ? event.metaKey : event.ctrlKey;
       if (stateRef.current.gesture) dispatch({ type: 'pointer-move', point: point(event), noSnap: noSnap.current });
     }}
-    onPointerUp={() => dispatch({ type: 'pointer-up' })}
-    onPointerCancel={() => dispatch({ type: 'pointer-cancel' })}
+    onPointerUp={(event) => {
+      if (linkingPointer.current) { linkingPointer.current = false; connect?.onPointerEnd(screenToWorld(stateRef.current.camera, point(event))); return; }
+      dispatch({ type: 'pointer-up' });
+    }}
+    onPointerCancel={() => {
+      if (linkingPointer.current) { linkingPointer.current = false; connect?.onCancel(); return; }
+      dispatch({ type: 'pointer-cancel' });
+    }}
     onLostPointerCapture={() => { if (stateRef.current.gesture) dispatch({ type: 'pointer-up' }); }}
     onFocus={(event) => {
       if (event.target === root.current) { if (stateRef.current.focusId !== null) dispatch({ type: 'focus', id: null }); return; }
@@ -295,6 +333,8 @@ export function CanvasView({ state, dispatch, registry, platform, renderers = {}
       if (id && id !== stateRef.current.focusId) dispatch({ type: 'focus', id });
     }}
     onKeyDown={(event) => {
+      if (event.target instanceof HTMLInputElement || event.target instanceof HTMLTextAreaElement) { /* typing is never a command */ }
+      else if (connect?.onKey({ key: event.key, shiftKey: event.shiftKey, altKey: event.altKey, ctrlKey: event.ctrlKey, metaKey: event.metaKey })) { event.preventDefault(); return; }
       if (event.key === ' ' && !event.repeat) spaceHeld.current = true;
       if (event.key === 'Escape' && selectedLinkId !== null) { event.preventDefault(); onSelectLink?.(null); return; }
       if (event.target instanceof HTMLInputElement || event.target instanceof HTMLTextAreaElement) return;
@@ -322,6 +362,7 @@ export function CanvasView({ state, dispatch, registry, platform, renderers = {}
         label={nodeLabel(registry, item)} tabIndex={state.focusId === item.id ? 0 : -1}>
         <ItemContent placement={item} registry={registry} renderers={renderers} zoom={camera.zoom} />
       </ItemShell>)}
+      {connect !== undefined && connect.from !== null && <ConnectLayer view={connect} items={visibleItems} />}
       {camera.zoom >= LINK_LABEL_MIN_ZOOM && beads.map((item) => <BeadRow key={item.placement.id} item={item} zoom={camera.zoom} />)}
       {camera.zoom >= LINK_LABEL_MIN_ZOOM && stubs.map((stub) => <StubPill key={stub.id} stub={stub} />)}
       {camera.zoom >= LINK_LABEL_MIN_ZOOM && links.map(({ link, mid, room }) => <span key={link.id} className="hq-canvas-link-label hq-enter-fade" data-link-id={link.id}

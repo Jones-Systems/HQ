@@ -1,0 +1,207 @@
+import { useCallback, useMemo, useRef, useState, type Dispatch, type MutableRefObject } from 'react';
+import { useToast } from '@hq/ui';
+import { createActionLog, type LoggedAction, type LogOutcome } from '../action-log.ts';
+import { itemAt, orderTargets, stepTarget, type ConnectPort, type ConnectView } from '../connect.ts';
+import type { NodeId, Placement, Point } from '../contract.ts';
+import { redoAvailable, type CanvasAction, type CanvasState } from '../controller.ts';
+import { keyCommand } from '../input.ts';
+
+interface Linking {
+  readonly from: NodeId;
+  readonly target: NodeId | null;
+  readonly pointer: Point | null;
+  readonly via: 'keyboard' | 'pointer';
+}
+
+export interface FlowChoice {
+  readonly from: Placement;
+  readonly to: Placement;
+  readonly flows: readonly { readonly id: string; readonly title: string }[];
+}
+
+export interface UseConnectArgs {
+  readonly port: ConnectPort | undefined;
+  readonly state: CanvasState;
+  readonly stateRef: MutableRefObject<CanvasState>;
+  readonly dispatch: Dispatch<CanvasAction>;
+  /** The visible cards, in drawing order. */
+  readonly placements: readonly Placement[];
+  readonly titleOf: (id: string) => string;
+  readonly announce: (text: string) => void;
+}
+
+/**
+ * Linking two cards, and the one Undo that covers it. The board owns the gesture and the words; writing the link is the
+ * `ConnectPort`'s job. A link written through the port goes on an action log beside the arrangement's own history, and
+ * Undo and Redo (keys, toolbar, toast) pop whichever came last across both.
+ */
+export function useConnect({ port, state, stateRef, dispatch, placements, titleOf, announce }: UseConnectArgs) {
+  const toast = useToast();
+  const log = useRef(createActionLog()).current;
+  const [, setVersion] = useState(0);
+  const bump = useCallback(() => setVersion((version) => version + 1), []);
+  const enabled = port !== undefined && !state.readOnly;
+
+  const [armed, setArmed] = useState(false);
+  const linkingRef = useRef<Linking | null>(null);
+  const [linking, setLinkingState] = useState<Linking | null>(null);
+  const setLinking = useCallback((next: Linking | null) => { linkingRef.current = next; setLinkingState(next); }, []);
+  const [choice, setChoice] = useState<FlowChoice | null>(null);
+
+  const byId = useCallback((id: string) => placements.find((placement) => placement.id === id) ?? null, [placements]);
+  const connectable = useMemo(() => (port ? placements.filter((placement) => port.canConnect(placement)) : []), [port, placements]);
+  const orderFor = useCallback((from: Placement) => orderTargets(from, connectable), [connectable]);
+
+  const showOutcome = useCallback((outcome: LogOutcome | null) => {
+    if (outcome === null) return;
+    bump();
+    if (outcome.kind === 'refused') {
+      toast.show({ tone: 'warning', title: outcome.message, ...(outcome.open ? { action: { label: 'Open in Flows', onAction: outcome.open } } : {}) });
+      announce(outcome.message);
+      return;
+    }
+    const said = `${outcome.kind === 'undid' ? 'Undid' : 'Redid'}: ${outcome.action.summary}`;
+    toast.show({ tone: 'info', title: said });
+    announce(said);
+  }, [announce, bump, toast]);
+
+  const undoEntry = useCallback(async (entry: LoggedAction) => showOutcome(await log.undoEntry(entry)), [log, showOutcome]);
+
+  const report = useCallback(async (from: Placement, to: Placement, flowId?: string) => {
+    if (port === undefined) return;
+    const result = await port.link(from, to, flowId);
+    switch (result.status) {
+      case 'linked': {
+        const entry: LoggedAction = { summary: result.summary, marker: stateRef.current.history.past.length, undo: result.undo, redo: result.redo };
+        log.push(entry);
+        bump();
+        toast.show({ tone: 'success', title: `Linked ${titleOf(from.id)} → ${titleOf(to.id)} in ${result.flowTitle}`, action: { label: 'Undo', onAction: () => { void undoEntry(entry); } } });
+        announce(result.spoken);
+        return;
+      }
+      case 'choose-flow':
+        setChoice({ from, to, flows: result.flows });
+        announce('Choose which flow gets this link.');
+        return;
+      case 'not-in-a-flow':
+        toast.show({ tone: 'info', title: result.message });
+        announce(result.message);
+        return;
+      default:
+        toast.show({ tone: result.status === 'failed' ? 'danger' : 'warning', title: result.message });
+        announce(result.message);
+    }
+  }, [announce, bump, log, port, stateRef, titleOf, toast, undoEntry]);
+
+  const cancel = useCallback((spoken = 'Nothing was linked.') => { setLinking(null); announce(spoken); }, [announce, setLinking]);
+
+  const finish = useCallback((fromId: NodeId, toId: NodeId | null) => {
+    setLinking(null);
+    const from = byId(fromId), to = toId === null ? null : byId(toId);
+    if (from === null || to === null) { announce('Nothing was linked.'); return; }
+    void report(from, to);
+  }, [announce, byId, report, setLinking]);
+
+  const targetAt = useCallback((from: NodeId, world: Point): NodeId | null => {
+    const over = itemAt(placements, world);
+    const source = byId(from);
+    return over !== null && source !== null && over.id !== from && orderFor(source).includes(over.id as NodeId) ? over.id as NodeId : null;
+  }, [byId, orderFor, placements]);
+
+  const startKeyboard = useCallback((from: Placement) => {
+    const first = orderFor(from)[0] ?? null;
+    setLinking({ from: from.id as NodeId, target: first, pointer: null, via: 'keyboard' });
+    announce(first === null
+      ? `Connecting from ${titleOf(from.id)}. There is no other screen on the board to link to.`
+      : `Connecting from ${titleOf(from.id)}. Choose a target with Tab or the arrow keys. Target: ${titleOf(first)}.`);
+  }, [announce, orderFor, setLinking, titleOf]);
+
+  const view: ConnectView | undefined = !enabled ? undefined : {
+    armed,
+    from: linking?.from ?? null,
+    target: linking?.target ?? null,
+    pointer: linking?.pointer ?? null,
+    valid: linking === null ? [] : (byId(linking.from) ? orderFor(byId(linking.from)!) : []),
+    onKey: (event) => {
+      const current = linkingRef.current;
+      if (choice !== null) return false;
+      if (current?.via === 'keyboard') {
+        const order = byId(current.from) ? orderFor(byId(current.from)!) : [];
+        const step = (direction: 1 | -1) => {
+          const next = stepTarget(order, current.target, direction);
+          setLinking({ ...current, target: next });
+          if (next !== null) announce(`Target: ${titleOf(next)}.`);
+        };
+        switch (event.key) {
+          case 'Tab': step(event.shiftKey ? -1 : 1); return true;
+          case 'ArrowRight': case 'ArrowDown': step(1); return true;
+          case 'ArrowLeft': case 'ArrowUp': step(-1); return true;
+          case 'Enter': case ' ':
+            if (current.target === null) announce('There is no target to link to.'); else finish(current.from, current.target);
+            return true;
+          case 'Escape': cancel(); return true;
+          default: return false;
+        }
+      }
+      if (event.key === 'Escape' && (current !== null || armed)) {
+        if (current !== null) cancel(); else { setArmed(false); announce('Connect tool off.'); }
+        return true;
+      }
+      if (event.ctrlKey || event.metaKey || event.altKey || (event.key !== 'c' && event.key !== 'C')) return false;
+      const [only] = stateRef.current.selection;
+      const selected = stateRef.current.selection.length === 1 && only !== undefined ? byId(only) : null;
+      if (selected !== null && connectable.some((placement) => placement.id === selected.id)) { startKeyboard(selected); return true; }
+      setArmed(!armed);
+      announce(armed ? 'Connect tool off.' : 'Connect tool on. Drag from one screen to another to link them. Press Escape to stop.');
+      return true;
+    },
+    onPointerStart: (id, altKey) => {
+      if (!armed && !altKey) return false;
+      const placement = byId(id);
+      if (placement === null || !connectable.some((item) => item.id === placement.id)) return false;
+      setLinking({ from: id, target: null, pointer: null, via: 'pointer' });
+      return true;
+    },
+    onPointerMove: (world) => {
+      const current = linkingRef.current;
+      if (current === null || current.via !== 'pointer') return;
+      setLinking({ ...current, pointer: world, target: targetAt(current.from, world) });
+    },
+    onPointerEnd: (world) => {
+      const current = linkingRef.current;
+      if (current === null || current.via !== 'pointer') return;
+      finish(current.from, targetAt(current.from, world));
+    },
+    onCancel: () => { if (linkingRef.current !== null) cancel(); },
+  };
+
+  const runUndo = useCallback(async (edits: number) => showOutcome(await log.undo(edits)), [log, showOutcome]);
+  const runRedo = useCallback(async (edits: number, canvasCanRedo: boolean) => showOutcome(await log.redo(edits, canvasCanRedo)), [log, showOutcome]);
+
+  /** Undo and Redo from any source reach the newest entry across the arrangement and the flow log. */
+  const guardedDispatch = useCallback((action: CanvasAction) => {
+    const current = stateRef.current;
+    const edits = current.history.past.length;
+    const command = action.type === 'key' ? keyCommand(action.input, action.platform, current.selection.length > 0) : null;
+    const undo = action.type === 'undo' || command?.kind === 'undo';
+    const redo = action.type === 'redo' || command?.kind === 'redo';
+    if (undo && log.canUndo(edits)) { void runUndo(edits); return; }
+    if (redo && log.canRedo(edits, redoAvailable(current))) { void runRedo(edits, redoAvailable(current)); return; }
+    dispatch(action);
+  }, [dispatch, log, runRedo, runUndo, stateRef]);
+
+  const edits = state.history.past.length;
+  return {
+    view,
+    armed: enabled && armed,
+    toggleArmed: () => { setArmed(!armed); announce(armed ? 'Connect tool off.' : 'Connect tool on. Drag from one screen to another to link them. Press Escape to stop.'); },
+    choice,
+    choose: (flowId: string) => { const pending = choice; setChoice(null); if (pending !== null) void report(pending.from, pending.to, flowId); },
+    cancelChoice: () => { setChoice(null); announce('Nothing was linked.'); },
+    dispatch: guardedDispatch,
+    canUndo: log.canUndo(edits),
+    canRedo: log.canRedo(edits, redoAvailable(state)),
+    linking: linking !== null,
+    enabled,
+  };
+}
