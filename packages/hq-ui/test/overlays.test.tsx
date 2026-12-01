@@ -120,7 +120,7 @@ describe('Dialog presence', () => {
 });
 
 describe('Menu presence', () => {
-  it('stays mounted, hidden and not an overlay while it leaves, then unmounts', async () => {
+  it('stays mounted, hidden and still fencing native views while it leaves, then unmounts and releases them', async () => {
     const user = userEvent.setup();
     render(<Menu trigger="Actions" items={[{ id: 'a', label: 'Archive', onSelect: vi.fn() }]} />);
     const trigger = screen.getByRole('button', { name: 'Actions' });
@@ -133,7 +133,7 @@ describe('Menu presence', () => {
     const leaving = document.querySelector<HTMLElement>('.hq-menu-list')!;
     expect(leaving).toBe(list);
     expect(leaving.getAttribute('data-hq-presence')).toBe('exit');
-    expect(leaving.hasAttribute('data-hq-overlay')).toBe(false);
+    expect(leaving.getAttribute('data-hq-overlay')).toBe('open');
     expect(leaving.hasAttribute('inert')).toBe(true);
     expect(document.activeElement).toBe(trigger);
     await settle();
@@ -194,7 +194,7 @@ describe('Popover', () => {
     expect(screen.queryByRole('dialog')).toBeNull();
     expect(document.body.contains(popover)).toBe(true);
     expect(popover.getAttribute('data-hq-presence')).toBe('exit');
-    expect(popover.hasAttribute('data-hq-overlay')).toBe(false);
+    expect(popover.getAttribute('data-hq-overlay')).toBe('open');
     expect(trigger.getAttribute('aria-expanded')).toBe('false');
     expect(document.activeElement).toBe(trigger);
     await settle();
@@ -447,7 +447,7 @@ describe('Sheet', () => {
     expect(document.activeElement).toBe(opener);
   });
 
-  it('stays mounted, inert and out of the overlay set until its exit ends', async () => {
+  it('stays mounted, inert and still fencing native views until its exit ends', async () => {
     const user = userEvent.setup();
     render(<Harness side="start" />);
     await user.click(screen.getByRole('button', { name: 'Details' }));
@@ -458,7 +458,7 @@ describe('Sheet', () => {
     expect(document.querySelector('.hq-sheet-layer')).toBe(layer);
     expect(layer.getAttribute('data-hq-presence')).toBe('exit');
     expect(layer.hasAttribute('inert')).toBe(true);
-    expect(layer.hasAttribute('data-hq-overlay')).toBe(false);
+    expect(layer.getAttribute('data-hq-overlay')).toBe('open');
     await settle();
     expect(document.querySelector('.hq-sheet-layer')).toBeNull();
   });

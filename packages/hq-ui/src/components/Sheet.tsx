@@ -46,7 +46,7 @@ export function Sheet({
   const leaving = !open;
 
   return (
-    <div ref={presence.ref} {...presence.props} className="hq-sheet-layer" data-hq-overlay={open ? 'open' : undefined}
+    <div ref={presence.ref} {...presence.props} className="hq-sheet-layer" data-hq-overlay="open"
       inert={leaving || undefined} aria-hidden={leaving || undefined}>
       <div className="hq-sheet-scrim" aria-hidden="true" onMouseDown={(event) => event.preventDefault()}
         onClick={dismissOnScrim ? () => onCloseRef.current() : undefined} />

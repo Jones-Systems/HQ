@@ -124,10 +124,11 @@ export function Menu({ trigger, triggerLabel, items, variant = 'secondary', size
         {trigger}
       </Button>
       {presence.mounted && (
-        // data-hq-overlay: native views composited above the page (Design's live preview) hide while a menu is open.
+        // data-hq-overlay: native views composited above the page (Design's live preview) stay hidden while the menu is on screen,
+        // which includes its exit, so the preview never paints over a menu that is still fading.
         <ul id={menuId} ref={presence.ref} {...presence.props} role="menu" aria-labelledby={triggerId}
           className={cx('hq-menu-list', align === 'end' && 'hq-menu-list--end')} onKeyDown={onMenuKey}
-          data-hq-overlay={open ? 'open' : undefined} inert={!open || undefined} aria-hidden={!open || undefined}>
+          data-hq-overlay="open" inert={!open || undefined} aria-hidden={!open || undefined}>
           {items.map((item, index) => (
             <li
               key={item.id}

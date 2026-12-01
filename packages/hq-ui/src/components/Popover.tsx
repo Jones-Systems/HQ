@@ -40,8 +40,9 @@ export interface PopoverProps {
  * Non-modal popover in the Portal layer, positioned beside its trigger (flipping and sliding to stay on screen).
  * Focus moves in on open; Escape closes and returns focus to the trigger; an outside press closes without taking
  * focus from what was pressed; Tab off either end closes and returns focus to the trigger. The panel sets
- * `data-hq-overlay="open"` while open so native views composited above the page step aside, scales in from its
- * trigger, and stays mounted (inert and hidden from assistive technology) until its exit ends.
+ * `data-hq-overlay="open"` while it is on screen (its exit included) so native views composited above the page stay
+ * out of its way, scales in from its trigger, and stays mounted (inert and hidden from assistive technology) until
+ * its exit ends.
  */
 export function Popover({ trigger, label, children, open: openProp, defaultOpen = false, onOpenChange, placement = 'bottom-start', initialFocusRef, className }: PopoverProps) {
   const id = useId();
@@ -111,7 +112,7 @@ export function Popover({ trigger, label, children, open: openProp, defaultOpen 
       {presence.mounted && (
         <Portal>
           <div ref={setPanel} {...presence.props} id={id} role="dialog" aria-label={label} tabIndex={-1}
-            className={cx('hq-popover', 'hq-floating', className)} data-hq-overlay={open ? 'open' : undefined} data-hq-layer="popover"
+            className={cx('hq-popover', 'hq-floating', className)} data-hq-overlay="open" data-hq-layer="popover"
             inert={!open || undefined} aria-hidden={!open || undefined} onKeyDown={onPanelKeyDown}>
             {typeof children === 'function' ? children(api) : children}
           </div>
