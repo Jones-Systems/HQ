@@ -8000,6 +8000,7 @@
     "modules/social/content/Calendar.tsx",
     "modules/social/content/CalendarChip.tsx",
     "modules/social/content/calendar-time.ts",
+    "modules/social/content/calendar-motion.ts",
     "modules/social/content/calendar.css",
     "modules/social/content/model.ts",
     "modules/social/content/SocialContent.tsx"
@@ -8076,6 +8077,7 @@
    "states": [
     "view control: the kit's SegmentedControl, one Month / Week / Day / Agenda radio group (same four choices, order and control as Work); Agenda keeps the grid and date and lists the month it shows, so leaving Agenda returns to them",
     "week starts on Sunday by default and on Monday when the `weekStart` prop says so (the shell passes the Planner's week start; Work uses the same setting)",
+    "changing the view or the date slides the content in from the direction of travel (transform and opacity, `--hq-motion-distance-lg`, none under reduced motion); the first paint plays nothing",
     "status row keeps a fixed height whether or not the \"Moves are paused\" note or the planned-draft nudge is shown, so the grid does not jump after the first edit; the Undo button's slot is reserved",
     "nothing planned in the month (\"Nothing planned in <Month>.\"); everything planned",
     "moves pause while saving or unreachable (\"Moves are paused\", \"Some moves are paused\"); Undo offered after a move",
@@ -10057,7 +10059,7 @@
     "title required; status and date-kind choices; confirmed Inbox captures land on the visible Inbox list",
     "Planner unreachable alert; an unknown save offers Check and never replays",
     "HQ drafts panel lists captured drafts held for the Planner",
-    "a calendar-seeded capture shows the day and the time range in its date chip (\"Day · 2026-10-20 · 09:00–09:30\")"
+    "a calendar-seeded capture (drag empty time or double-click in Week/Day) shows the day and the time range in its date chip, in the toolbar (\"Target · Thu, Oct 22 · 2–3:30 PM\") and in the dialog (\"Target · 2026-10-22 · 14:00–15:30\"); nothing is saved until the item is captured"
    ],
    "keyboard": [
     "N opens; Escape closes; Enter submits from the title"

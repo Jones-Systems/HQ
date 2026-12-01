@@ -124,7 +124,7 @@ export const ToolbarCapture = forwardRef<HTMLInputElement, ToolbarCaptureProps>(
         )}
         {capture.date && (
           <p className="wd-capture-line">
-            <span>{DATE_KIND_LABEL[capture.date.kind]} · {formatValue({ kind: capture.date.kind, precision: capture.date.precision, value: capture.date.value }, today)}</span>
+            <span>{DATE_KIND_LABEL[capture.date.kind]} · {formatValue({ kind: capture.date.kind, precision: capture.date.precision, value: capture.date.value, ...(capture.date.time ? { time: capture.date.time, end_time: capture.date.end_time ?? null } : {}) }, today)}</span>
             <Button size="sm" variant="ghost" onClick={() => ui.setCapture({ date: null })}>Remove date</Button>
           </p>
         )}
