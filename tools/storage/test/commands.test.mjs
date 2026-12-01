@@ -190,12 +190,12 @@ test('worktree tool symlinks cannot select an executable outside the admitted wo
   await assert.rejects(fs.lstat(path.join(f.worktree, '.t3')), { code: 'ENOENT' });
 });
 
-// Frozen b737d7be non-wrapped scripts. The package graph deliberately duplicates
+// Frozen b737d7be non-wrapped scripts, plus #213's test-support typecheck. The package graph deliberately duplicates
 // the four authored chains; unrelated script drift must not hide in this slice.
 const golden = {
   "dev": "npm run build:electron && concurrently --kill-others --success first \"npm run dev:web\" \"wait-on tcp:127.0.0.1:5173 && cross-env HQ_DEV_SERVER_URL=http://127.0.0.1:5173 electron apps/desktop/dist-electron/main.js\"",
   "dev:web": "vite --config apps/desktop/vite.config.ts",
-  "typecheck": "tsc --noEmit && tsc -p apps/desktop/tsconfig.electron.json --noEmit && tsc -p apps/desktop/tsconfig.design-host.json --noEmit && tsc -p apps/desktop/tsconfig.wiki-host.json --noEmit && npm run typecheck --workspace @hq/wiki",
+  "typecheck": "tsc --noEmit && tsc -p apps/desktop/tsconfig.electron.json --noEmit && tsc -p apps/desktop/tsconfig.design-host.json --noEmit && tsc -p apps/desktop/tsconfig.wiki-host.json --noEmit && npm run typecheck --workspace @hq/wiki && tsc -p apps/desktop/test-support/tsconfig.json --noEmit",
   "start": "electron apps/desktop/dist-electron/main.js",
   "preview": "vite preview --config apps/desktop/vite.config.ts --host 127.0.0.1 --port 4173 --strictPort"
 };
