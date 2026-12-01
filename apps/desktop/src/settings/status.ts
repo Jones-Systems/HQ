@@ -3,7 +3,7 @@ import type { WikiAdminNamespace, WikiSourceState } from '@hq/contracts/wiki-adm
 import type { SourceStatus as CatalogSourceStatus } from '@hq/contracts/catalog';
 import type { JonesStatus } from '@hq/contracts/jones-code';
 import type { DataSource, SourceStatus } from '../services/data-source-status';
-import type { SourceWording } from '../services/observed-status';
+import { LAST_REACHABLE, type SourceWording } from '../services/observed-status';
 
 type SettingsStatus = SourceStatus & Partial<Pick<SourceWording, 'label' | 'detail' | 'indicator'>>;
 
@@ -15,8 +15,8 @@ export const WIKI_NAMESPACES = ['bl', 'appdev'] as const satisfies readonly Wiki
 
 /** Maps the observed status text the shell store reports to a chip. Unknown text falls back to its own words. */
 export function chipFor(status: SettingsStatus): Chip {
-  if (status.label === 'Reachable' || status.label === 'Unreachable') {
-    return { tone: status.indicator ?? (status.label === 'Reachable' ? 'success' : 'danger'), label: status.label, ...(status.detail ? { detail: status.detail } : {}) };
+  if (status.label === 'Reachable' || status.label === 'Unreachable' || status.label === LAST_REACHABLE) {
+    return { tone: status.indicator ?? (status.label === 'Reachable' ? 'success' : status.label === LAST_REACHABLE ? 'unknown' : 'danger'), label: status.label, ...(status.detail ? { detail: status.detail } : {}) };
   }
   switch (status.text) {
     case 'Checking…': return { tone: 'neutral', label: 'Checking…', busy: true };
@@ -42,6 +42,7 @@ export const SERVICE_BLURB: Record<'social' | 'work', string> = {
 
 /** One line for the Overview row: what the status means for this source and what to do about it. */
 export function detailFor(source: DataSource, status: SettingsStatus): string {
+  if (status.label === LAST_REACHABLE) return `Answered at the last check, but nothing since confirms it now. Check the connection to find out.`;
   if (status.label === 'Reachable' || status.label === 'Unreachable') return status.text;
   switch (status.text) {
     case 'Checking…': return 'Checking now.';

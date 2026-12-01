@@ -6,7 +6,7 @@ import { ErrorBoundary, InlineNotice, PAGE_TRANSITION_CLASS, Splitter, ToastView
 import { deactivateDesktopPreview, overlayDesktopPreview, selectDesktopProject, subscribeDesktopProject } from './interactive-runtime';
 import { ServiceSettings } from './ServiceSettings';
 import { usePalette } from './appearance/usePalette';
-import { DataSourcesProvider } from './settings/DataSources';
+import { DataSourcesProvider, WIKI_VISIT_EVENT } from './settings/DataSources';
 import type { DataSource } from './services/data-source-status';
 import { parseProjectContext, type Appearance, type DesktopPort, type DomainId, type ModulePort } from '@hq/contracts';
 import { DOMAIN_LABELS, type ModulePresentation } from './domain-metadata';
@@ -127,6 +127,8 @@ function WorkspaceApp({ modules, presentation, referenceProviders }: Presentatio
   };
   const skipToContent = (event: MouseEvent<HTMLAnchorElement>) => { event.preventDefault(); workspaceRef.current?.focus(); };
   useEffect(() => { if (state.domain !== 'design') void deactivateDesktopPreview(); }, [state.domain]);
+  // The Wiki shows its own index state; reading the shell's copy again as it opens keeps the two from disagreeing.
+  useEffect(() => { if (state.domain === 'wiki') window.dispatchEvent(new Event(WIKI_VISIT_EVENT)); }, [state.domain]);
   const fill = presentation[state.domain] === 'fill';
 
   useEffect(() => {

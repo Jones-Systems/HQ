@@ -11,8 +11,9 @@ import { createLiveSocialPort } from '../../../../modules/social/live';
 import { registerWorkDurability } from '../../../../modules/work/core';
 import { WORKSPACE_SCOPE } from '../references';
 import { bridgeTransport, createPlannerLive, isWorkLocalBridge, workLocalPersistence } from '../../../../modules/work/live';
-import { serviceStatus, UNAVAILABLE, type SourceStatus } from './data-source-status';
-import { describe, observeSocial, observeWork, useObservedStatus } from './observed-status';
+import { CHECKING, serviceStatus, UNAVAILABLE, type SourceStatus } from './data-source-status';
+import { describe, observeSocial, observeWork, useObservedStatus, useStatusNow } from './observed-status';
+import { useOptionalDataSources } from '../settings/DataSources';
 import './service-domain.css';
 
 type Services = Pick<HqServices, 'social' | 'work'> & Partial<Pick<HqServices, 'workLocal'>> & { config: Pick<HqServices['config'], 'status'> };
@@ -46,12 +47,19 @@ const openSettings = (domain: DomainName) => window.dispatchEvent(new CustomEven
 function StatusStrip({ domain, choice }: { domain: DomainName; choice: ServiceChoice }) {
   const source = domain === 'Work' ? 'work' : 'social';
   const observed = useObservedStatus(source);
-  const wording = describe(source, { config: choice.config, observed: choice.selection === 'live' ? observed : null });
+  const now = useStatusNow();
+  const sources = useOptionalDataSources();
   const selection = choice.selection;
+  // A check in progress reads the same everywhere: the strip joins the popover and Settings in saying so.
+  const checking = selection === 'live' && sources?.statuses[source].text === CHECKING.text;
+  const wording = checking ? describe(source, { config: CHECKING, observed: null, now })
+    : describe(source, { config: choice.config, observed: selection === 'live' ? observed : null, now });
+  // An old answer offers the one thing that settles it: check now. Everything else keeps the way into Settings.
+  const action = wording.stale && !checking && sources ? { label: 'Check', onAction: () => { void sources.check(source); } }
+    : { label: selection === 'example' ? 'Set up' : 'Settings', onAction: () => openSettings(domain) };
   return <div className="service-status" title={RELOAD_NOTE}>
     <span className="service-status-name">{domain}</span>
-    <StatusIndicator tone={wording.indicator} label={wording.label} detail={wording.detail || undefined}
-      action={{ label: selection === 'example' ? 'Set up' : 'Settings', onAction: () => openSettings(domain) }} />
+    <StatusIndicator tone={wording.indicator} label={wording.label} detail={wording.detail || undefined} busy={checking} action={action} />
   </div>;
 }
 function Surface({ domain, choice, children }: { domain: DomainName; choice: ServiceChoice; children?: ReactNode }) {

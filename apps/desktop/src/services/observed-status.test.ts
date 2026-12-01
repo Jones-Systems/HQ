@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { createToastApi, createToastStore, type ToastApi } from '@hq/ui';
 import type { ServiceResponse, SocialServiceTransport, WorkServiceTransport } from '@hq/contracts/services';
-import { createObservedStatusStore, describe as describeSource, describeObservation, formatClock, observeSocial, observeWork, outcomeOf } from './observed-status';
+import { OBSERVATION_STALE_MS, createObservedStatusStore, describe as describeSource, describeObservation, formatClock, observeSocial, observeWork, outcomeOf } from './observed-status';
 import { CHECKING, NOT_CHECKED, WIKI_NOT_CHECKED, serviceStatus } from './data-source-status';
 
 const ok: ServiceResponse = { ok: true, status: 200, body: {}, replayed: false };
@@ -59,15 +59,18 @@ describe('observed status store', () => {
     expect(store.getSnapshot().work?.state).toBe('reachable');
   });
 
-  it('an unknown outcome changes nothing: no state, no toast, no notification', () => {
+  it('an unknown outcome never changes reachability or raises a toast; after an answer it only marks that answer as doubted', () => {
     const { store, toast } = fixture();
     const listener = vi.fn(); store.subscribe(listener);
     store.recordResponse('work', unknown);
     expect(store.getSnapshot()).toEqual({ social: null, work: null, wiki: null }); expect(listener).not.toHaveBeenCalled();
     store.recordResponse('work', ok); listener.mockClear();
-    const before = store.getSnapshot();
+    store.recordResponse('work', unknown);
+    // Updated deliberately (was: nothing at all changes): the answer is kept, flagged as no longer the latest word, once.
+    expect(store.getSnapshot().work).toMatchObject({ state: 'reachable', doubtAt: at(14, 2) }); expect(listener).toHaveBeenCalledTimes(1);
+    const doubted = store.getSnapshot(); listener.mockClear();
     store.recordResponse('work', unknown); store.recordResponse('work', 'not a response');
-    expect(store.getSnapshot()).toBe(before); expect(listener).not.toHaveBeenCalled();
+    expect(store.getSnapshot()).toBe(doubted); expect(listener).not.toHaveBeenCalled();
     expect(toast.warning).not.toHaveBeenCalled(); expect(toast.success).not.toHaveBeenCalled();
   });
 
@@ -166,13 +169,13 @@ describe('describe: one status for every surface', () => {
   it('uses an observation only while the configuration is a valid saved address', () => {
     const reachable = { state: 'reachable' as const, at };
     expect(describeSource('work', { config: NOT_CHECKED, observed: null })).toMatchObject({ text: 'Set up · not checked', label: 'Set up', detail: 'not checked', indicator: 'neutral', tone: 'neutral' });
-    expect(describeSource('work', { config: NOT_CHECKED, observed: reachable })).toEqual({ text: 'Reachable · observed 14:02', label: 'Reachable', detail: 'observed 14:02', indicator: 'success', tone: 'good' });
-    expect(describeSource('social', { config: NOT_CHECKED, observed: { state: 'unreachable', at } })).toMatchObject({ text: 'Unreachable · last tried 14:02', indicator: 'danger', tone: 'bad' });
+    expect(describeSource('work', { config: NOT_CHECKED, observed: reachable, now: at })).toEqual({ text: 'Reachable · observed 14:02', label: 'Reachable', detail: 'observed 14:02', indicator: 'success', tone: 'good' });
+    expect(describeSource('social', { config: NOT_CHECKED, observed: { state: 'unreachable', at }, now: at })).toMatchObject({ text: 'Unreachable · last tried 14:02', indicator: 'danger', tone: 'bad' });
     const sample = serviceStatus({ configured: false, policy: 'ok', transport: null });
-    expect(describeSource('work', { config: sample, observed: reachable })).toMatchObject({ text: 'Sample data · not set up', label: 'Sample data', indicator: 'info' });
+    expect(describeSource('work', { config: sample, observed: reachable, now: at })).toMatchObject({ text: 'Sample data · not set up', label: 'Sample data', indicator: 'info' });
     const rejected = serviceStatus({ configured: true, policy: 'rejected', transport: null });
-    expect(describeSource('social', { config: rejected, observed: reachable })).toMatchObject({ text: 'Address rejected', label: 'Address rejected', detail: '', indicator: 'warning' });
-    expect(describeSource('social', { config: CHECKING, observed: reachable })).toMatchObject({ text: 'Checking…' });
+    expect(describeSource('social', { config: rejected, observed: reachable, now: at })).toMatchObject({ text: 'Address rejected', label: 'Address rejected', detail: '', indicator: 'warning' });
+    expect(describeSource('social', { config: CHECKING, observed: reachable, now: at })).toMatchObject({ text: 'Checking…' });
   });
   it('describes the Wiki from its observed index states, and its placeholder until then', () => {
     expect(describeSource('wiki', { config: WIKI_NOT_CHECKED, observed: null })).toMatchObject({ text: 'Index not checked', indicator: 'neutral' });
@@ -197,9 +200,58 @@ describe('describe: one status for every surface', () => {
 it('shares Planner health wording and timestamp, then clears it on later observed traffic', () => {
   const { store, toast } = fixture();
   store.record('work', 'reachable', { text: 'Refused · start the Planner with --allowed-host for this address', tone: 'bad', indicator: 'warning' });
-  const wording = () => describeSource('work', { config: NOT_CHECKED, observed: store.getSnapshot().work });
+  const wording = () => describeSource('work', { config: NOT_CHECKED, observed: store.getSnapshot().work, now: at(14, 2) });
   expect(wording()).toMatchObject({ label: 'Refused', tone: 'bad', indicator: 'warning', detail: 'start the Planner with --allowed-host for this address · observed 14:02' });
   store.recordResponse('work', ok);
   expect(wording()).toMatchObject({ label: 'Reachable', detail: 'observed 14:02' });
   expect(toast.success).not.toHaveBeenCalled(); expect(toast.warning).not.toHaveBeenCalled();
+});
+
+describe('an old or doubted answer is history, not the current state', () => {
+  const seenAt = at(14, 2);
+  const reachable = { state: 'reachable' as const, at: seenAt };
+  const wording = (now: number, observed: Parameters<typeof describeSource>[1]['observed'] = reachable) => describeSource('work', { config: NOT_CHECKED, observed, now });
+
+  it('says Reachable only while the answer is fresh, then "Last reachable" with the time and no claim about now', () => {
+    expect(wording(seenAt + 60_000)).toMatchObject({ label: 'Reachable', detail: 'observed 14:02', indicator: 'success' });
+    expect(wording(seenAt + OBSERVATION_STALE_MS - 1)).toMatchObject({ label: 'Reachable' });
+    const old = wording(seenAt + OBSERVATION_STALE_MS);
+    expect(old).toMatchObject({ label: 'Last reachable', detail: '14:02 · not rechecked since', indicator: 'unknown', tone: 'neutral', stale: true });
+    expect(old.text).toBe('Last reachable · 14:02 · not rechecked since');
+    expect(old.text).not.toMatch(/^Reachable/u);
+  });
+
+  it('keeps an old Unreachable as what it was: the last try', () => {
+    expect(wording(seenAt + 3 * OBSERVATION_STALE_MS, { state: 'unreachable', at: seenAt })).toMatchObject({ label: 'Unreachable', detail: 'last tried 14:02', indicator: 'danger' });
+  });
+
+  it('a later request with no clear answer ends the claim at once, and a clear answer restores it', () => {
+    const { store, setTime } = fixture(seenAt);
+    store.recordResponse('work', ok);
+    setTime(seenAt + 90_000);
+    store.recordResponse('work', unknown);
+    const doubted = store.getSnapshot().work!;
+    expect(doubted).toMatchObject({ state: 'reachable', at: seenAt, doubtAt: seenAt + 90_000 });
+    expect(wording(seenAt + 90_000, doubted)).toMatchObject({ label: 'Last reachable', detail: '14:02 · a later request got no clear answer', stale: true });
+    setTime(seenAt + 100_000);
+    store.recordResponse('work', ok);
+    const back = store.getSnapshot().work!;
+    expect(back.doubtAt).toBeUndefined();
+    expect(wording(seenAt + 100_000, back)).toMatchObject({ label: 'Reachable' });
+  });
+
+  it('a request with no clear answer before any answer proves nothing and records nothing', () => {
+    const { store, toast } = fixture();
+    const listener = vi.fn(); store.subscribe(listener);
+    store.recordResponse('work', unknown);
+    expect(store.getSnapshot().work).toBeNull(); expect(listener).not.toHaveBeenCalled();
+    expect(toast.warning).not.toHaveBeenCalled();
+  });
+
+  it('says nothing new about the state: no toast and the same reachability', () => {
+    const { store, toast } = fixture();
+    store.recordResponse('work', ok); store.recordResponse('work', unknown);
+    expect(store.getSnapshot().work?.state).toBe('reachable');
+    expect(toast.warning).not.toHaveBeenCalled(); expect(toast.success).not.toHaveBeenCalled();
+  });
 });

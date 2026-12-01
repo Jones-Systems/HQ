@@ -3,9 +3,29 @@ import type { ServiceConfigTransport } from '@hq/contracts/services';
 import { validateIndexStatus } from '../../../../modules/wiki/contract/src/index';
 import { probePlanner } from '../../../../modules/work/live/health';
 import { CHECKING, plannerHealthStatus, NOT_CHECKED, UNAVAILABLE, WIKI_NOT_CHECKED, serviceStatus, type DataSource, type SourceStatus } from '../services/data-source-status';
-import { describe, observedStatus, useObservedSnapshot, type ObservedStatusStore, type SourceWording } from '../services/observed-status';
+import { describe, observedStatus, useObservedSnapshot, useStatusNow, type ObservedStatusStore, type SourceWording } from '../services/observed-status';
 const initial: Record<DataSource, SourceStatus> = { social: CHECKING, work: CHECKING, wiki: WIKI_NOT_CHECKED };
 const SOURCES = ['social', 'work', 'wiki'] as const;
+/** While the Wiki reports an index being built, its status is read again this often, so it never sits on "Indexing". */
+export const WIKI_REREAD_MS = 8_000;
+/** Bound on those re-reads for one build, about five minutes; a later recheck, domain visit or connection change starts again. */
+const WIKI_REREAD_LIMIT = 40;
+/** The Wiki domain asks for a fresh read of its index state when it opens. */
+export const WIKI_VISIT_EVENT = 'hq-wiki-status-stale';
+
+/** The Wiki's per-namespace index states from the native host, or `undefined` when its status call failed. */
+async function readWikiStates(): Promise<readonly string[] | undefined> {
+  try {
+    const services = window.hqServices;
+    if (services?.wikiAdmin) {
+      const response = await services.wikiAdmin.call('status', {});
+      return response.ok ? response.value.sources.map(source => source.state) : undefined;
+    }
+    const response = await services?.wiki?.indexStatus();
+    const result = response?.ok ? validateIndexStatus(response.value) : undefined;
+    return result?.ok ? result.value.namespaces.map(source => source.state) : undefined;
+  } catch { return undefined; }
+}
 /** `statuses` are already described: configuration here, observations from the shared observed-status store. */
 type Sources = { statuses: Record<DataSource, SourceWording>; busy: boolean; check: (source: DataSource) => Promise<void>; reload: () => void };
 const Context = createContext<Sources | null>(null);
@@ -17,8 +37,10 @@ export function DataSourcesProvider({ children, config = window.hqServices?.conf
   const generation = useRef(0);
   const alive = useRef(true);
   const observed = useObservedSnapshot(store);
+  // Every surface describes at the same time, so an old answer turns into "Last reachable" everywhere at once.
+  const now = useStatusNow(store);
   const statuses = useMemo(() => Object.fromEntries(SOURCES.map(source =>
-    [source, describe(source, { config: configured[source], observed: observed[source] })])) as Record<DataSource, SourceWording>, [configured, observed]);
+    [source, describe(source, { config: configured[source], observed: observed[source], now })])) as Record<DataSource, SourceWording>, [configured, observed, now]);
   const reload = () => window.dispatchEvent(new Event('hq-connections-changed'));
   useEffect(() => {
     alive.current = true;
@@ -28,23 +50,24 @@ export function DataSourcesProvider({ children, config = window.hqServices?.conf
       for (const source of ['social', 'work'] as const) {
         try { next[source] = serviceStatus(await config?.status(source)); } catch { next[source] = UNAVAILABLE; }
       }
-      let wiki: readonly string[] | undefined;
-      try {
-        const services = window.hqServices;
-        if (services?.wikiAdmin) {
-          const response = await services.wikiAdmin.call('status', {});
-          wiki = response.ok ? response.value.sources.map(source => source.state) : undefined;
-        } else {
-          const response = await services?.wiki?.indexStatus();
-          const result = response?.ok ? validateIndexStatus(response.value) : undefined;
-          wiki = result?.ok ? result.value.namespaces.map(source => source.state) : undefined;
-        }
-      } catch { wiki = undefined; }
+      const wiki = await readWikiStates();
       if (alive.current && current === generation.current) { setConfigured(next); store.recordWiki(wiki); }
     };
     void load(); window.addEventListener('hq-connections-changed', load);
     return () => { alive.current = false; ++generation.current; window.removeEventListener('hq-connections-changed', load); };
   }, [config, store]);
+  // The Wiki builds its index in the background and nothing tells the shell when it finishes, so while it says "Indexing"
+  // the shell reads it again. Opening the Wiki asks for the same fresh read.
+  const indexing = observed.wiki?.states?.includes('indexing') ?? false;
+  useEffect(() => {
+    let cancelled = false;
+    const reread = async () => { const wiki = await readWikiStates(); if (!cancelled) store.recordWiki(wiki); };
+    const visit = () => { void reread(); };
+    window.addEventListener(WIKI_VISIT_EVENT, visit);
+    let attempts = 0;
+    const timer = indexing ? window.setInterval(() => { if (++attempts > WIKI_REREAD_LIMIT) { window.clearInterval(timer); return; } void reread(); }, WIKI_REREAD_MS) : undefined;
+    return () => { cancelled = true; window.removeEventListener(WIKI_VISIT_EVENT, visit); if (timer !== undefined) window.clearInterval(timer); };
+  }, [indexing, store]);
   const check = async (source: DataSource) => {
     if (activeCheck.current !== null) return;
     setBusy(true);
@@ -93,6 +116,8 @@ export function DataSourcesProvider({ children, config = window.hqServices?.conf
   };
   return <Context.Provider value={{ statuses, busy, check, reload }}>{children}</Context.Provider>;
 }
+/** The workspace's data sources, or `null` when none is mounted (a domain shown on its own). */
+export function useOptionalDataSources(): Sources | null { return useContext(Context); }
 export function useDataSources(): Sources {
   const value = useContext(Context);
   if (!value) throw new Error('Data sources need their workspace provider');
