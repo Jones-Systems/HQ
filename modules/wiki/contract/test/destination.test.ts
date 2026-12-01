@@ -31,7 +31,8 @@ test('search destinations format as search?q= and round-trip', () => {
   assert.equal(roundTrip({ kind: 'search', query: 'a&b=c+d#e?f' }), 'search?q=a%26b%3Dc%2Bd%23e%3Ff');
   roundTrip({ kind: 'search', query: '  padded  ' });
   roundTrip({ kind: 'search', query: 'http://example.com' });
-  roundTrip({ kind: 'search', query: 'x'.repeat(256) });
+  const maxQuery = 'x'.repeat(256);
+  assert.equal(roundTrip({ kind: 'search', query: maxQuery }), `search?q=${maxQuery}`);
 });
 
 test('topics destinations format as topics/<namespace> and round-trip', () => {
