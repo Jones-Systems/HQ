@@ -18,7 +18,7 @@ const IDENTITY_FAILURES = ['inventory-execution-failed', 'inventory-output-rejec
 const INVENTORY_STAGES = [
   'allocation', 'boot', 'enumeration', 'output', 'process-before', 'kernel', 'process-identity',
   'zombie-before', 'path-before', 'process-middle', 'zombie-middle', 'path-after', 'process-after',
-  'zombie-after', 'observer', 'boot-after', 'unavailable',
+  'zombie-after', 'observer', 'boot-after', 'attestation', 'unavailable',
 ];
 const INVENTORY_RECHECKS = ['not-run', 'same-live', 'reused', 'unavailable'];
 const INVENTORY_PATH_RESULTS = ['zero', 'negative', 'invalid-positive'];
@@ -33,10 +33,12 @@ const INVENTORY_PROCESS_CLASSES = {
   realUid: INVENTORY_UID_CLASSES,
   savedUid: INVENTORY_UID_CLASSES,
 };
-const GUARDS = ['gate-reconciliation-present', 'installation-gate-owner', 'gate-reconciliation-contended', 'gate-owner-changed', 'gate-owner-liveness', 'gate-acquisition-race', 'profile-singleton', 'session-claim', 'writer-inventory', 'writer-process', 'writer-session'];
+const GUARDS = ['gate-reconciliation-present', 'installation-gate-owner', 'gate-reconciliation-contended', 'gate-owner-changed', 'gate-owner-liveness', 'gate-acquisition-race', 'profile-singleton', 'session-claim', 'writer-inventory', 'writer-process', 'writer-session', 'writer-unresolved'];
 const EXECUTABLE_CLASSES = ['inventory', 'bundle-main', 'framework-child', 'other', 'unknown'];
 const ROOT_CLASSES = ['target-bundle', 'state-root', 'transaction-bundle', 'retained-bundle', 'other', 'unknown'];
 const WRITER_CLASSES = ['executableClass', 'rootClass', 'self', 'helper', 'initiating'];
+const UNRESOLVED_DECISIONS = { block: ['session', 'journal', 'lineage', 'signing-identity', 'code-hash'], hold: ['attestation', 'code-hash-unavailable', 'legacy'] };
+const SIGNATURE_CLASSES = ['unavailable', 'unsigned', 'invalid', 'platform', 'adhoc', 'unattributed', 'certificate'];
 function closed(value, keys) {
   if (!value || typeof value !== 'object' || Array.isArray(value) || Object.keys(value).length !== keys.length || !keys.every(key => Object.hasOwn(value, key))) throw new Error('Invalid diagnostic shape');
 }
@@ -62,6 +64,16 @@ function projectWriterEvidence(value) {
   if (parent.match === 'unknown' && (parent.executableClass !== 'unknown' || parent.rootClass !== 'unknown' || ['self', 'helper', 'initiating'].some(key => parent[key].pidEqual !== null || parent[key].identityEqual !== null))) throw new Error('Unproved diagnostic parent');
   return { status: selected(value.status, ['available']), ...projectWriterClasses(value), parent };
 }
+function projectUnresolved(value) {
+  closed(value, ['decision', 'basis', 'csClass', 'uidClass', 'errno']);
+  closed(value.uidClass, ['effective', 'real', 'saved']);
+  const decision = selected(value.decision, Object.keys(UNRESOLVED_DECISIONS));
+  if (value.errno !== 2) throw new Error('Invalid unresolved errno');
+  return {
+    decision, basis: selected(value.basis, UNRESOLVED_DECISIONS[decision]), csClass: selected(value.csClass, SIGNATURE_CLASSES),
+    uidClass: Object.fromEntries(['effective', 'real', 'saved'].map(key => [key, selected(value.uidClass[key], INVENTORY_UID_CLASSES)])), errno: 2,
+  };
+}
 function projectRefusal(value) {
   if (value === undefined || value === null) return null;
   try {
@@ -75,6 +87,7 @@ function projectRefusal(value) {
       liveness: selected(value.liveness ?? 'unknown', ['live', 'dead', 'stale', 'unknown']),
       writerRelation: selected(value.writerRelation ?? 'unknown', ['owned-root', 'session', 'descendant', 'unknown']),
       ...(Object.hasOwn(value, 'writerEvidence') ? { writerEvidence: projectWriterEvidence(value.writerEvidence) } : {}),
+      ...(Object.hasOwn(value, 'unresolved') ? { unresolved: projectUnresolved(value.unresolved) } : {}),
     };
   } catch { return unavailable('invalid-refusal'); }
 }
@@ -186,21 +199,27 @@ function projectLivePathFailure(inventory) {
   } catch { /* Optional classifications can be absent or malformed in saved records. */ }
   return {};
 }
+function projectInventory(inventory) {
+  if (!inventory || typeof inventory !== 'object') return {};
+  const { stage, errno, recheck } = inventory;
+  if (INVENTORY_STAGES.includes(stage) && INVENTORY_RECHECKS.includes(recheck) &&
+      (errno === null || (Number.isInteger(errno) && errno >= 0 && errno <= 4095))) {
+    return { inventory: { stage, errno, recheck, ...projectLivePathFailure(inventory) } };
+  }
+  return {};
+}
 function projectPreparation(role, stage, operation, failure) {
   if (role !== 'installer' || stage !== 'prepare-error' || !['identity', 'process-table'].includes(operation)) return {};
   const result = { prepareOperation: operation };
   if (operation !== 'identity' || !IDENTITY_FAILURES.includes(failure?.reason)) return result;
 
   const { reason, inventory } = failure;
-  result.prepareIdentityFailure = { reason };
-  if (reason === 'inventory-execution-failed' && inventory) {
-    const { stage, errno, recheck } = inventory;
-    if (INVENTORY_STAGES.includes(stage) && INVENTORY_RECHECKS.includes(recheck) &&
-        (errno === null || (Number.isInteger(errno) && errno >= 0 && errno <= 4095))) {
-      result.prepareIdentityFailure.inventory = { stage, errno, recheck, ...projectLivePathFailure(inventory) };
-    }
-  }
+  result.prepareIdentityFailure = { reason, ...projectInventory(inventory) };
   return result;
+}
+function projectBootstrapInventory(role, stage, inventory) {
+  if (role !== 'bootstrap' || stage !== 'error') return {};
+  return projectInventory(inventory);
 }
 function fixtureReporter(directory, role) {
   const binding = readKnown(directory, path.join(directory, 'diagnostic-binding.json'), value => {
@@ -217,6 +236,7 @@ function fixtureReporter(directory, role) {
       exclusiveJson(binding.runRoot, path.join(binding.stateRoot, fixtureName(role, binding.buildSequence, stage)), {
         stage, category: error ? category(error) : null, refusal: projectRefusal(error?.refusal),
         ...projectPreparation(role, stage, prepareOperation, identityFailure),
+        ...projectBootstrapInventory(role, stage, error?.inventoryFailure),
       });
       return true;
     } catch { return false; }
@@ -253,12 +273,14 @@ function captureFailure({ output, root, production, archive, active, handoff, er
         stage: selected(value.stage, [stage]), category: value.category === null ? null : selected(value.category, CATEGORIES),
         refusal: projectRefusal(value.refusal),
         ...projectPreparation(role, stage, value.prepareOperation, value.category === 'recovery-required' ? value.prepareIdentityFailure : undefined),
+        ...projectBootstrapInventory(role, stage, value.category === 'recovery-required' ? value.inventory : undefined),
       }), budget);
     }
     if (snapshot.runtimeBuildSequence !== snapshot.buildSequence) for (const stage of STAGES.bootstrap) {
       snapshot.milestones['launching-runtime:bootstrap:' + stage] = readKnown(root, path.join(stateRoot, fixtureName('bootstrap', snapshot.runtimeBuildSequence, stage)), value => ({
         stage: selected(value.stage, [stage]), category: value.category === null ? null : selected(value.category, CATEGORIES),
         refusal: projectRefusal(value.refusal),
+        ...projectBootstrapInventory('bootstrap', stage, value.category === 'recovery-required' ? value.inventory : undefined),
       }), budget);
     }
   }

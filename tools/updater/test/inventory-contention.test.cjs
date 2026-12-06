@@ -55,6 +55,12 @@ function observation(bundle, pid, rows) {
   return { stdout: JSON.stringify({ schemaVersion: 1, complete: true, boot, processes: [...rows, observer] }) };
 }
 
+function targetedObservation(bundle, pid, target) {
+  // Liveness observes one exact PID; the same completed-child provenance is required.
+  return { stdout: JSON.stringify({ schemaVersion: 2, mode: 'pid', boot,
+    observer: { pid, ppid: process.pid, executable: inventoryPath(bundle) }, target: { status: 'present', ...target } }) };
+}
+
 async function retainDiagnostic(f, error, name) {
   const directory = path.join(f.root, 'diagnostics', name, 'fixture');
   const output = path.join(f.root, 'diagnostics', name, 'output');
@@ -107,7 +113,8 @@ test('inventory contention: real helper observation overlaps bootstrap exclusion
   let contending = false, observerPending = false, helperObservationCount = 0;
   const helperNative = await packagedNative(f.candidate.bundlePath, (file, args) => {
     assert.equal(file, inventoryPath(f.candidate.bundlePath));
-    assert.deepEqual(Array.from(args), []);
+    // Scans before contention; the contended gate-owner liveness check observes only the owner's PID.
+    assert.deepEqual(Array.from(args), contending ? ['--pid', String(self.pid)] : []);
     let pending;
     if (contending) {
       assert.equal(++helperObservationCount, 1, 'one contended observation, no blind retry');
@@ -117,7 +124,7 @@ test('inventory contention: real helper observation overlaps bootstrap exclusion
       pending = completeObserver.promise.then(() => {
         observerPending = false;
         events.push('helper-observer-completed');
-        return observation(f.candidate.bundlePath, helperObserverPid, [row(helper), row(self)]);
+        return targetedObservation(f.candidate.bundlePath, helperObserverPid, row(self));
       });
     } else pending = Promise.resolve(observation(f.candidate.bundlePath, helperObserverPid, [row(helper)]));
     pending.child = { pid: helperObserverPid };

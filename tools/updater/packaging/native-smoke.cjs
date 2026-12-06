@@ -14,6 +14,8 @@ const { captureFailure, category } = require('./fixtures/native-diagnostics.cjs'
 const { createNativeAdapter } = require('../native.cjs');
 const { createTransaction } = require('../transaction.cjs');
 const { recordPath, validateInstallation, readBuildReceipt, atomicWrite } = require('../contract.cjs');
+const { evaluateUnresolvedProcesses } = require('../state.cjs');
+const { rootCodeHashes } = require('../code-hash.cjs');
 
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 const read = file => JSON.parse(fs.readFileSync(file, 'utf8'));
@@ -41,6 +43,13 @@ async function syntheticClone(source, destination, receipt, diagnosticBinding) {
   signAndVerify(destination, receipt.architecture);
 }
 
+// The shared exclusion policy: an unnamed executable stays owned unless that policy clears it.
+async function ownedProcesses(table, root, { codeHashes = () => rootCodeHashes([root]) } = {}) {
+  const owned = table.processes.filter(item => item.executable !== null && contained(root, item.executable));
+  const unresolved = await evaluateUnresolvedProcesses(table.processes, { seeds: new Set(owned.map(item => item.pid)), bundleIds: [SYNTHETIC.bundleId, PRODUCT.bundleId], legacy: false, codeHashes });
+  return [...owned, ...table.processes.filter(item => item.executable === null && unresolved.get(item.pid).decision !== 'clear')];
+}
+
 async function smoke({ output = process.env.HQ_PACKAGE_OUTPUT, scratchParent = process.env.HQ_NATIVE_SCRATCH } = {}) {
   if (process.platform !== 'darwin' || !output || !scratchParent) throw new Error('Native macOS output and task-owned scratch parent are required');
   output = fs.realpathSync(output);
@@ -63,11 +72,12 @@ async function smoke({ output = process.env.HQ_PACKAGE_OUTPUT, scratchParent = p
   async function ownProcesses(root) {
     const table = await native.processTable();
     assert.equal(table.complete, true);
-    return table.processes.filter(item => contained(root, item.executable));
+    return ownedProcesses(table, root);
   }
   async function drain(root, stop = false) {
     const processes = await ownProcesses(root);
-    if (stop) for (const item of processes) {
+    // Only exactly named synthetic executables are signalled; unnamed ones are awaited, never killed.
+    if (stop) for (const item of processes.filter(entry => entry.executable !== null)) {
       const identity = { pid: item.pid, start: item.start, boot: item.boot, executable: item.executable };
       if (await native.observe(identity) === 'live') process.kill(item.pid, 'SIGTERM');
     }
@@ -208,4 +218,4 @@ async function smoke({ output = process.env.HQ_PACKAGE_OUTPUT, scratchParent = p
 }
 
 if (require.main === module) smoke().catch(error => { process.stderr.write(`Native smoke failed (${category(error)}).\n`); process.exitCode = 1; });
-module.exports = { smoke, syntheticClone };
+module.exports = { smoke, syntheticClone, ownedProcesses };

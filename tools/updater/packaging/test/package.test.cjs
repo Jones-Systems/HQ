@@ -244,6 +244,10 @@ test('Developer ID signs nested code inside out with stable IDs, timestamp and h
     put(bundle, 'Contents/Frameworks/HQ Helper.app/Contents/MacOS/HQ Helper', 'fixture');
     const native = path.join(bundle, 'Contents/Resources/app/native.node');
     fs.writeFileSync(native, Buffer.from('cffaedfe00000000', 'hex'));
+    const inventory = path.join(bundle, 'Contents/Resources/app/tools/updater/process-inventory');
+    // A non-Mach-O inventory is never silently left unsigned.
+    assert.throws(() => signingTargets(bundle, () => PRODUCT_ID), /process inventory must be signed nested Mach-O/);
+    fs.writeFileSync(inventory, Buffer.from('cffaedfe00000000', 'hex'));
     const calls = [], ids = new Map();
     const run = (file, args) => {
       calls.push([file, args]);
@@ -257,7 +261,10 @@ test('Developer ID signs nested code inside out with stable IDs, timestamp and h
     const targets = signingTargets(bundle, run);
     assert.equal(targets.at(-1).filename, bundle);
     assert.ok(targets.some(target => target.filename === native));
+    assert.deepEqual(targets.find(target => target.filename === inventory), { filename: inventory, identifier: `${PRODUCT_ID}.process-inventory` });
+    assert.equal(targets.findIndex(target => target.filename === inventory) < targets.length - 1, true);
     signAndVerify(bundle, 'arm64', run, { mode: 'developer-id', identity: 'A'.repeat(40), keychain: '/fixture/isolated.keychain' });
+    assert.equal(ids.get(inventory), `${PRODUCT_ID}.process-inventory`);
     const signs = calls.filter(([, args]) => args.includes('--sign'));
     assert.equal(signs.length, targets.length);
     assert.equal(signs.at(-1)[1].at(-1), bundle);
@@ -265,6 +272,48 @@ test('Developer ID signs nested code inside out with stable IDs, timestamp and h
     assert.ok(targets.every(target => calls.some(([, args]) => args.includes('-R') && args.includes(`=${requirement(target.identifier)}`))));
     assert.throws(() => signAndVerify(bundle, 'arm64', run, { mode: 'developer-id' }), /identity and isolated keychain/);
     assert.throws(() => signAndVerify(bundle, 'arm64', run, { mode: 'automatic' }), /explicit signing mode/);
+  });
+});
+
+test('ad-hoc signing names the inventory in the bundle namespace and verifies it survives the deep bundle signature', async () => {
+  const { signAndVerify, inventoryIdentifier } = require('../package.cjs');
+  const { PRODUCT, SYNTHETIC } = require('../identity.cjs');
+  assert.equal(inventoryIdentifier(PRODUCT.bundleId), 'org.jones-systems.hq.local.process-inventory');
+  for (const value of [undefined, '', 'org.jones systems', 'org/jones']) assert.throws(() => inventoryIdentifier(value), /Invalid bundle identifier/);
+  await withOwnedDirectory(scratch, 'adhoc-', async root => {
+    const bundle = path.join(root, 'HQ.app');
+    const inventory = path.join(bundle, 'Contents/Resources/app/tools/updater/process-inventory');
+    put(bundle, 'Contents/MacOS/HQ', 'fixture');
+    put(bundle, 'Contents/Resources/app/tools/updater/process-inventory', 'fixture');
+    const exercise = (bundleId, { displayed, deepRenames = false } = {}) => {
+      const calls = [];
+      let signed;
+      const run = (file, args) => {
+        calls.push([file, args]);
+        if (file === '/usr/bin/lipo') return 'arm64';
+        if (file === '/usr/bin/plutil') return args.includes('CFBundleIdentifier') ? bundleId : 'HQ';
+        if (args.includes('--sign')) {
+          if (args.at(-1) === inventory) signed = args[args.indexOf('--identifier') + 1];
+          else if (deepRenames) signed = bundleId;
+        }
+        if (args.includes('--display')) return `Identifier=${args.at(-1) === inventory ? (displayed ?? signed) : bundleId}\nSignature=adhoc\n`;
+        return '';
+      };
+      signAndVerify(bundle, 'arm64', run, { mode: 'adhoc-development' });
+      return calls;
+    };
+    for (const { bundleId } of [PRODUCT, SYNTHETIC]) {
+      const calls = exercise(bundleId);
+      const sign = calls.find(([, args]) => args.includes('--sign') && args.at(-1) === inventory)[1];
+      assert.deepEqual(sign, ['--force', '--sign', '-', '--timestamp=none', '--identifier', `${bundleId}.process-inventory`, inventory]);
+      const displays = calls.filter(([, args]) => args.includes('--display') && args.at(-1) === inventory);
+      assert.equal(displays.length, 2, 'the inventory identity is checked before and after deep bundle signing');
+      const deep = calls.findIndex(([, args]) => args.includes('--deep') && args.includes('--sign'));
+      assert.ok(calls.indexOf(displays[0]) < deep && deep < calls.indexOf(displays[1]));
+    }
+    assert.throws(() => exercise('com.example.foreign'), /Unexpected ad-hoc bundle identity/);
+    assert.throws(() => exercise(PRODUCT.bundleId, { displayed: 'process-inventory' }), /Code signature identity differs/);
+    assert.throws(() => exercise(PRODUCT.bundleId, { deepRenames: true }), /Code signature identity differs/);
   });
 });
 

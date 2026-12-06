@@ -3,7 +3,8 @@
 const fs = require('node:fs/promises');
 const path = require('node:path');
 const crypto = require('node:crypto');
-const { UpdateError, ensure, object, validateProcess, sameProcess, digest, inside, readJson, optionalJson, atomicWrite, syncDirectory, assertNoSymlink, transactionPaths, MAX_RETAINED_OPERATIONS } = require('./contract.cjs');
+const { UpdateError, ensure, object, validateProcess, validateUnresolvedProcess, sameProcess, sameBirth, digest, inside, readJson, optionalJson, atomicWrite, syncDirectory, assertNoSymlink, transactionPaths, MAX_RETAINED_OPERATIONS, PRODUCTION_ID, SYNTHETIC_ID } = require('./contract.cjs');
+const { rootCodeHashes } = require('./code-hash.cjs');
 
 function annotateRefusal(error, project) {
   // Diagnostic failure must leave the original safety refusal authoritative.
@@ -28,7 +29,8 @@ function writerEvidence(subject, table, roots, record, journal, allowed) {
       identityEqual: row && identity ? sameProcess(row, identity) : null,
     });
     const classify = row => {
-      if (!row) return { executableClass: 'unknown', rootClass: 'unknown' };
+      // An unresolved row has no executable path to classify.
+      if (!row || row.executable === null) return { executableClass: 'unknown', rootClass: 'unknown' };
       const matches = [...new Set(roots.filter(root => inside(root, row.executable)))].sort((a, b) => b.length - a.length);
       const root = matches[0];
       if (!root) return { executableClass: 'other', rootClass: 'other' };
@@ -47,6 +49,80 @@ function writerEvidence(subject, table, roots, record, journal, allowed) {
     const parent = parents.length === 1 ? parents[0] : null;
     return { status: 'available', ...project(subject), parent: { match: parent ? 'unique' : 'unknown', ...project(parent) } };
   } catch { return { status: 'unavailable', reason: 'classification-failed' }; }
+}
+
+const GATE_ATTEMPTS = 50;
+const GATE_BACKOFF = 20;
+const HQ_SIGNING_NAMESPACE = 'org.jones-systems.hq';
+const HQ_BUNDLE_IDS = Object.freeze([PRODUCTION_ID, SYNTHETIC_ID]);
+function hqSigningIdentifier(identifier, bundleIds = []) {
+  if (typeof identifier !== 'string' || identifier.length === 0) return false;
+  return [HQ_SIGNING_NAMESPACE, ...HQ_BUNDLE_IDS, ...bundleIds].some(id => typeof id === 'string' && id.length > 0 && (identifier === id || identifier.startsWith(`${id}.`)));
+}
+// Closed signing classes; raw identifiers, team IDs and hashes never leave the policy.
+function signatureClass(attestation) {
+  if (!attestation?.ok) return 'unavailable';
+  if (!attestation.valid) return attestation.cdhash === null ? 'unsigned' : 'invalid';
+  if (attestation.platform) return 'platform';
+  if (attestation.adhoc) return 'adhoc';
+  if (!attestation.identifier || !attestation.teamId) return 'unattributed';
+  return 'certificate';
+}
+
+/*
+ * The one unresolved-process policy for writer exclusion and native smoke cleanup.
+ * An executable without a current name is never exempted by path. Direct or
+ * lineage evidence blocks; only an Apple platform binary or a validly
+ * certificate-signed non-HQ binary, with no legacy bundle in play, clears.
+ * Everything else holds for recovery with closed classes only.
+ */
+async function evaluateUnresolvedProcesses(processes, { seeds = new Set(), references = [], bundleIds = [], legacy = true, codeHashes = null } = {}) {
+  const decisions = new Map();
+  const unresolved = processes.filter(row => row.executable === null);
+  if (unresolved.length === 0) return decisions;
+  const parents = new Map(processes.map(row => [row.pid, row.ppid]));
+  const decide = (row, decision, basis) => decisions.set(row.pid, Object.freeze({ decision, basis, csClass: signatureClass(row.csops), uidClass: Object.freeze({ ...row.uidClass }), errno: 2 }));
+  const blocked = () => new Set([...seeds, ...[...decisions].filter(([, item]) => item.decision === 'block').map(([pid]) => pid)]);
+  const descends = (row, roots) => {
+    const visited = new Set([row.pid]);
+    for (let pid = row.ppid; pid > 0 && !visited.has(pid); pid = parents.get(pid) ?? 0) {
+      if (roots.has(pid)) return true;
+      visited.add(pid);
+    }
+    return false;
+  };
+  for (const row of unresolved) {
+    validateUnresolvedProcess(row);
+    const reference = references.find(item => sameBirth(row, item.identity));
+    if (reference) decide(row, 'block', reference.basis);
+    else if (row.csops.ok && hqSigningIdentifier(row.csops.identifier, bundleIds)) decide(row, 'block', 'signing-identity');
+  }
+  let hashes;
+  const knownHashes = async () => {
+    if (hashes === undefined) {
+      try { hashes = typeof codeHashes === 'function' ? await codeHashes() : null; } catch { hashes = null; }
+    }
+    return hashes;
+  };
+  for (const row of unresolved) {
+    if (decisions.has(row.pid)) continue;
+    if (descends(row, blocked())) { decide(row, 'block', 'lineage'); continue; }
+    const csClass = signatureClass(row.csops);
+    if (csClass === 'platform') { decide(row, 'clear', 'platform'); continue; }
+    if (csClass !== 'certificate') { decide(row, 'hold', 'attestation'); continue; }
+    const known = await knownHashes();
+    if (!(known instanceof Set)) decide(row, 'hold', 'code-hash-unavailable');
+    else if (known.has(row.csops.cdhash)) decide(row, 'block', 'code-hash');
+    else if (legacy) decide(row, 'hold', 'legacy');
+    else decide(row, 'clear', 'third-party');
+  }
+  // A later block (code hash) still makes every unresolved descendant a writer.
+  for (let changed = true; changed;) {
+    changed = false;
+    const roots = blocked();
+    for (const row of unresolved) if (decisions.get(row.pid).decision !== 'block' && descends(row, roots)) { decide(row, 'block', 'lineage'); changed = true; }
+  }
+  return decisions;
 }
 
 function createState({ fs: io = fs, native, checkpoint = async () => {}, sleep = milliseconds => new Promise(resolve => setTimeout(resolve, milliseconds)) }) {
@@ -77,8 +153,18 @@ function createState({ fs: io = fs, native, checkpoint = async () => {}, sleep =
       try { await io.lstat(reaper); throw annotateRefusal(new UpdateError('recovery-required', 'Gate reconciliation requires inspection.'), () => ({ guard: 'gate-reconciliation-present' })); } catch (error) { if (error.code !== 'ENOENT') throw error; }
       try { await io.mkdir(directory, { mode: 0o700 }); } catch (error) {
         if (error.code !== 'EEXIST') throw error;
-        await assertNoSymlink(directory, { fs: io });
-        const previous = validateLease(await json(ownerFile), record);
+        let previous;
+        try {
+          await assertNoSymlink(directory, { fs: io });
+          previous = validateLease(await json(ownerFile), record);
+        } catch (cause) {
+          if (cause.code === 'ENOENT') {
+            const missing = new UpdateError('recovery-required', 'Installation gate owner is missing; inspection is required.', { cause });
+            missing.gateOwnerMissing = true;
+            throw missing;
+          }
+          throw cause;
+        }
         const evidence = await native.observe(previous.process);
         ensureRefusal(evidence === 'dead' || evidence === 'stale', 'Another process owns the installation gate.', evidence === 'live' ? 'busy' : 'recovery-required', () => ({ guard: 'installation-gate-owner', ownerRelation: relation(previous.process, identity), helperRelation: 'unknown', liveness: observed(evidence) }));
         try { await io.mkdir(reaper, { mode: 0o700 }); } catch (failure) { if (failure.code === 'EEXIST') throw annotateRefusal(new UpdateError('busy', 'Gate reconciliation is already running.'), () => ({ guard: 'gate-reconciliation-contended' })); throw failure; }
@@ -114,14 +200,18 @@ function createState({ fs: io = fs, native, checkpoint = async () => {}, sleep =
       },
     };
   }
-  async function withGate(record, identity, action) {
-    let gate;
-    for (let attempt = 0; !gate; attempt++) {
-      try { gate = await acquireGate(record, identity); } catch (error) {
-        if (error.code !== 'busy' || attempt >= 49) throw error;
-        await sleep(20);
+  // Bounded busy backoff only; every attempt is a complete acquisition with all refusals intact.
+  // A missing owner file during release is retried within the same bound and still holds for recovery if it persists.
+  async function acquireGateRetrying(record, identity) {
+    for (let attempt = 1; ; attempt++) {
+      try { return await acquireGate(record, identity); } catch (error) {
+        if ((error.code !== 'busy' && !error.gateOwnerMissing) || attempt >= GATE_ATTEMPTS) throw error;
+        await sleep(GATE_BACKOFF);
       }
     }
+  }
+  async function withGate(record, identity, action) {
+    const gate = await acquireGateRetrying(record, identity);
     let failure;
     try { return await action(gate); } catch (error) { failure = error; throw error; } finally {
       try { await gate.release(); } catch (error) { if (failure) failure.releaseError = error; else throw error; }
@@ -148,45 +238,93 @@ function createState({ fs: io = fs, native, checkpoint = async () => {}, sleep =
     await io.unlink(path.join(record.stateRoot, 'session.json'));
     await syncDirectory(record.stateRoot, { fs: io });
   }
-  async function excludeWriters(record, journal, allowed = []) {
-    const table = await native.processTable();
+function electronFrameworkHelperPaths(record) {
+  const frameworks = path.join(record.targetPath, 'Contents/Frameworks');
+  return new Set([
+    ...['', ' (GPU)', ' (Plugin)', ' (Renderer)'].map(suffix => {
+      const name = `${record.appName} Helper${suffix}`;
+      return path.join(frameworks, `${name}.app`, 'Contents/MacOS', name);
+    }),
+    path.join(frameworks, 'Electron Framework.framework/Versions/A/Helpers/chrome_crashpad_handler'),
+  ]);
+}
+function isOwnElectronFrameworkChild(process, self, record, table, helperPaths) {
+  if (!self || process.executable === null) return false;
+  if (self.executable !== path.join(record.targetPath, 'Contents/MacOS', record.appName)) return false;
+  if (process.ppid !== self.pid || process.boot !== self.boot) return false;
+  if (!helperPaths.has(process.executable)) return false;
+  const parents = table.processes.filter(row => row.pid === self.pid);
+  return parents.length === 1 && sameProcess(parents[0], self);
+}
+
+  async function excludeWriters(record, journal, allowed = [], { allowSelfFrameworkChildren = null } = {}) {
+    let table;
+    try { table = await native.processTable(); } catch (error) {
+      throw annotateRefusal(error, () => ({ guard: 'writer-inventory', ownerRelation: allowed.length ? 'other' : 'unknown', helperRelation: 'unknown', liveness: 'unknown', writerRelation: 'unknown' }));
+    }
     ensureRefusal(table?.complete === true && typeof table.boot === 'string' && Array.isArray(table.processes), 'Process exclusion evidence is unavailable.', 'recovery-required', () => ({ guard: 'writer-inventory' }));
     const roots = [record.targetPath, record.stateRoot];
     const history = path.join(record.stateRoot, 'history');
     let names;
     try { await assertNoSymlink(history, { fs: io }); names = await io.readdir(history); } catch (error) { if (error.code !== 'ENOENT') throw error; names = []; }
     ensure(names.length <= MAX_RETAINED_OPERATIONS && names.every(name => /^[a-f0-9]{32}\.json$/.test(name)), 'Retained process paths need inspection.', 'recovery-required');
+    let legacy = record.installed?.kind === 'legacy' || journal?.prior?.kind === 'legacy';
     for (const name of names) {
       const prior = await json(path.join(history, name));
       ensure(prior?.schemaVersion === 1 && prior.installationId === record.installationId && prior.targetPath === record.targetPath && prior.operationId === name.slice(0, -5), 'Retained installation identity differs.', 'recovery-required');
       const retained = transactionPaths(record, prior.operationId);
       ensure(Object.keys(retained).every(key => prior[key] === retained[key]), 'Retained bundle path differs.', 'recovery-required');
       roots.push(...Object.values(retained));
+      if (prior.prior?.kind === 'legacy') legacy = true;
     }
     if (journal) roots.push(journal.stagePath, journal.priorPath, journal.failedPath, journal.candidate.bundlePath);
     const sessionLease = await session(record);
-    const descendants = new Set();
+    const seeds = new Set();
     for (const process of table.processes) {
+      if (process.executable === null) { validateUnresolvedProcess(process); continue; }
       validateProcess({ pid: process.pid, start: process.start, boot: process.boot, executable: process.executable });
-      if (roots.some(root => inside(root, process.executable)) || (sessionLease && sameProcess(sessionLease.process, process))) descendants.add(process.pid);
+      if (roots.some(root => inside(root, process.executable)) || (sessionLease && sameProcess(sessionLease.process, process))) seeds.add(process.pid);
     }
+    const references = [['session', sessionLease?.process], ['journal', journal?.helper], ['journal', journal?.initiating], ['journal', journal?.launch]]
+      .filter(([, identity]) => identity).map(([basis, identity]) => ({ basis, identity }));
+    const unresolved = await evaluateUnresolvedProcesses(table.processes, { seeds, references, bundleIds: [record.bundleId], legacy, codeHashes: () => rootCodeHashes(roots, { fs: io }) });
+    const descendants = new Set([...seeds, ...[...unresolved].filter(([, item]) => item.decision === 'block').map(([pid]) => pid)]);
     let changed = true;
     while (changed) {
       changed = false;
       for (const process of table.processes) if (descendants.has(process.ppid) && !descendants.has(process.pid)) { descendants.add(process.pid); changed = true; }
     }
-    for (const process of table.processes) if (descendants.has(process.pid)) ensureRefusal(allowed.some(identity => sameProcess(identity, process)), 'A live HQ app or helper blocks replacement.', 'busy', () => ({
-      guard: 'writer-process', ownerRelation: allowed.length ? 'other' : 'unknown',
-      helperRelation: journal?.helper ? (sameProcess(process, journal.helper) ? 'helper' : 'other') : 'unknown',
-      liveness: 'live', writerRelation: roots.some(root => inside(root, process.executable)) ? 'owned-root' : sessionLease && sameProcess(sessionLease.process, process) ? 'session' : 'descendant',
-      writerEvidence: writerEvidence(process, table, roots, record, journal, allowed),
-    }));
+    const helperRelation = process => journal?.helper ? (sameBirth(process, journal.helper) ? 'helper' : 'other') : 'unknown';
+    const unresolvedRefusal = (process, decision) => ({
+      guard: 'writer-unresolved', ownerRelation: allowed.length ? 'other' : 'unknown', helperRelation: helperRelation(process), liveness: 'live',
+      writerRelation: decision.basis === 'session' ? 'session' : decision.basis === 'lineage' ? 'descendant' : 'unknown',
+      unresolved: { decision: decision.decision, basis: decision.basis, csClass: decision.csClass, uidClass: { ...decision.uidClass }, errno: decision.errno },
+    });
+    const frameworkHelperPaths = allowSelfFrameworkChildren ? electronFrameworkHelperPaths(record) : null;
+    for (const process of table.processes) {
+      if (process.executable === null) {
+        const decision = unresolved.get(process.pid);
+        ensureRefusal(decision.decision !== 'block', 'A live HQ process without an executable name blocks replacement.', 'busy', () => unresolvedRefusal(process, decision));
+      } else if (descendants.has(process.pid)) ensureRefusal(
+        allowed.some(identity => sameProcess(identity, process))
+          || (frameworkHelperPaths !== null && isOwnElectronFrameworkChild(process, allowSelfFrameworkChildren, record, table, frameworkHelperPaths)),
+        'A live HQ app or helper blocks replacement.', 'busy', () => ({
+        guard: 'writer-process', ownerRelation: allowed.length ? 'other' : 'unknown',
+        helperRelation: journal?.helper ? (sameProcess(process, journal.helper) ? 'helper' : 'other') : 'unknown',
+        liveness: 'live', writerRelation: roots.some(root => inside(root, process.executable)) ? 'owned-root' : sessionLease && sameProcess(sessionLease.process, process) ? 'session' : 'descendant',
+        writerEvidence: writerEvidence(process, table, roots, record, journal, allowed),
+      }));
+    }
+    for (const process of table.processes) {
+      const decision = process.executable === null ? unresolved.get(process.pid) : null;
+      if (decision) ensureRefusal(decision.decision === 'clear', 'A live process without an executable name cannot be excluded; activation is held.', 'recovery-required', () => unresolvedRefusal(process, decision));
+    }
     if (sessionLease && !allowed.some(identity => sameProcess(identity, sessionLease.process))) {
       const evidence = await native.observe(sessionLease.process);
       ensureRefusal(evidence === 'dead' || evidence === 'stale', 'A session lease cannot be proved inactive.', evidence === 'live' ? 'busy' : 'recovery-required', () => ({ guard: 'writer-session', ownerRelation: allowed.length ? 'other' : 'unknown', helperRelation: journal?.helper ? (sameProcess(sessionLease.process, journal.helper) ? 'helper' : 'other') : 'unknown', liveness: observed(evidence), writerRelation: 'session' }));
     }
     return table;
   }
-  return { fs: io, initialize, json, optional, write, acquireGate, withGate, session, claimSession, releaseSession, excludeWriters };
+  return { fs: io, sleep, initialize, json, optional, write, acquireGate, acquireGateRetrying, withGate, session, claimSession, releaseSession, excludeWriters };
 }
-module.exports = { createState, annotateRefusal, ensureRefusal };
+module.exports = { createState, annotateRefusal, ensureRefusal, evaluateUnresolvedProcesses, hqSigningIdentifier, signatureClass, GATE_ATTEMPTS, GATE_BACKOFF };

@@ -9,6 +9,7 @@ const { runInNewContext } = require('node:vm');
 const { withOwnedDirectory } = require('../owned-directory.cjs');
 const diagnostics = require('../fixtures/native-diagnostics.cjs');
 const { createNativeAdapter } = require('../../native.cjs');
+const { GATE_ATTEMPTS, GATE_BACKOFF } = require('../../state.cjs');
 const { UpdateError } = require('../../contract.cjs');
 const scratch = path.resolve(__dirname, '../.scratch');
 const production = { sourceSha: 'a'.repeat(40), sourceTree: 'b'.repeat(40), architecture: 'arm64', bundleId: 'fixture.product' };
@@ -174,6 +175,7 @@ test('capture collision retains scratch after complete process closure without o
       './fixtures/native-diagnostics.cjs': diagnostics,
       '../native.cjs': { createNativeAdapter: () => ({ verifyBundle: async () => {}, processTable: async () => { completeReads++; return { complete: true, processes: [] }; } }) },
       '../transaction.cjs': {}, '../contract.cjs': { readBuildReceipt: async () => production },
+      '../state.cjs': require('../../state.cjs'), '../code-hash.cjs': require('../../code-hash.cjs'),
       'node:child_process': { spawn: () => { throw new Error('no OS process allowed'); } },
     };
     runInNewContext(fs.readFileSync(path.resolve(__dirname, '../native-smoke.cjs'), 'utf8'), { module, JSON, process: fakeProcess, require: name => dependencies[name] ?? require(name) });
@@ -254,6 +256,7 @@ test('real fresh helper gate, singleton and writer refusals remain distinct befo
         observe: async expected => { counts.observe++; return f.native.observe(expected); },
       };
       const app = fakeApp(f.record.appName);
+      const sleeps = [];
       if (kind === 'singleton') app.requestSingleInstanceLock = () => { app.calls.push(['singleton']); return false; };
       if (kind === 'writer') {
         const bundle = scenario.rootClass === 'transaction-bundle' ? f.candidate.bundlePath : f.record.targetPath;
@@ -292,12 +295,15 @@ test('real fresh helper gate, singleton and writer refusals remain distinct befo
       await assert.rejects(module.exports.run({ app, bundlePath: f.record.targetPath,
         importMain: async () => assert.fail('refusal imported main'), adapters: { ...f.adapters, native,
           environment: {}, argv: [`--hq-update-operation=${before.operationId}`, `--hq-update-sequence=${before.sequence}`],
+          sleep: async milliseconds => { sleeps.push(milliseconds); },
         },
       }), error => error === original && error.code === 'busy');
       assert.equal(invoked, 1);
       assert.equal(counts.identity, 1);
       assert.equal(counts.table, kind === 'writer' ? 1 : 0);
-      assert.equal(counts.observe, kind === 'gate' ? 1 : 0, 'annotation performs no identity, inventory or liveness enrichment');
+      // A helper that keeps the gate exhausts the shared bounded acquisition: one liveness observation per attempt.
+      assert.equal(counts.observe, kind === 'gate' ? GATE_ATTEMPTS : 0, 'annotation performs no identity, inventory or liveness enrichment');
+      assert.deepEqual(sleeps, kind === 'gate' ? Array(GATE_ATTEMPTS - 1).fill(GATE_BACKOFF) : []);
       assert.deepEqual(await f.engine.read(f.record), before);
       assert.equal(fs.readFileSync(path.join(f.record.stateRoot, 'transaction.json'), 'utf8'), journalBytes);
       assert.equal(await f.engine.state.session(f.record), null);
@@ -434,7 +440,7 @@ test('installer fixtures retain exact stage ordering and preserve original failu
           inventoryCalls++;
           const executable = path.resolve(__dirname, '../../process-inventory');
           assert.equal(file, executable);
-          assert.deepEqual(args, []);
+          assert.deepEqual(args, ['--pid', String(process.pid)]);
           if (['rejection', 'live-path-failure'].includes(testCase.inventory)) {
             const detail = testCase.inventory === 'live-path-failure'
               ? ' path-result=zero before=other,nonzero,no,no,sleep,root,root,root recheck-class=other,nonzero,no,yes,run,root,root,root' : '';
@@ -444,9 +450,10 @@ test('installer fixtures retain exact stage ordering and preserve original failu
           }
           const pid = process.pid === 0x7ffffffe ? 0x7ffffffd : 0x7ffffffe;
           const boot = '1792612800:000002';
+          // Installer identity observes only its own PID; the complete case reports that PID absent.
           const stdout = testCase.inventory === 'malformed' ? '{' + sentinel : JSON.stringify({
-            schemaVersion: 1, complete: testCase.inventory !== 'incomplete', boot,
-            processes: [{ pid, ppid: process.pid, start: '1792663201:000002', boot, executable }],
+            schemaVersion: 2, mode: 'pid', boot, observer: { pid, ppid: process.pid, executable },
+            target: { status: testCase.inventory === 'incomplete' ? 'partial' : 'absent', pid: process.pid },
           });
           return Object.assign(Promise.resolve({ stdout }), { child: { pid } });
         },

@@ -13,8 +13,10 @@ Before assembly, the native runner compiles `tools/updater/process-inventory.c`
 with its macOS SDK Clang into `tools/updater/process-inventory`, using C11,
 `-Wall -Wextra -Werror` and the exact target architecture. The generated
 executable is required beside `native.cjs`; no binary is tracked in Git.
-Packaging checks its architecture, signs it in the explicitly selected mode, and verifies it before
-the complete bundle's strict deep signature check. Portable layout tests
+Packaging checks its architecture, signs it in the explicitly selected mode
+with the explicit `<bundle id>.process-inventory` signing identifier, and
+verifies that identifier before and after the complete bundle's strict deep
+signature check. Portable layout tests
 inject fixture bytes with executable permissions and never run that fixture.
 
 The ZIP contains only `HQ.app`, with framework symlinks preserved. Metrics use
@@ -236,6 +238,10 @@ their exit and removes that root. Unknown/live process evidence retains the
 root and fails; the hosted runner's lifetime is a second containment boundary.
 Both process draining and the final cleanup gate use the native inventory's
 kernel-reported executable paths; neither reads process argument strings.
+A same-birth live process whose executable has no current name is reported as
+unresolved with closed code-signing attestation. The updater's shared
+unresolved-process policy decides whether cleanup still owns it; cleanup waits
+for such a process and never signals it.
 Package-output cleanup requires its exact invocation marker.
 
 ## Release workflow
