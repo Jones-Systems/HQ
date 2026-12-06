@@ -27,7 +27,7 @@ async function main() {
     app.exit(23);
     return;
   }
-  app.disableHardwareAcceleration();
+  if (!app.isReady()) app.disableHardwareAcceleration();
   await app.whenReady();
   assert.equal(await context.markMainReady(), false);
   report('main-ready');
