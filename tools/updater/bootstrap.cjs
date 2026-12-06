@@ -196,12 +196,21 @@ async function run({ app, importMain, bundlePath, adapters = {} }) {
     }).catch(error => { healthPromise = null; throw error; });
     return healthPromise;
   }
+  let disposePromise = null;
   async function dispose() {
-    if (disposed) return;
-    disposed = true;
-    if (healthPromise) await healthPromise.catch(() => {});
-    if (lease) await state.withGate(record, self, () => state.releaseSession(record, lease));
-    app.removeListener?.('will-quit', onQuit);
+    if (!disposePromise) {
+      disposed = true;
+      app.removeListener?.('will-quit', onQuit);
+      disposePromise = (async () => {
+        if (healthPromise) await healthPromise.catch(() => {});
+        if (lease) {
+          const activeLease = lease;
+          lease = null;
+          await state.withGate(record, self, () => state.releaseSession(record, activeLease));
+        }
+      })();
+    }
+    return disposePromise;
   }
   function onQuit() { void dispose().catch(() => {}); }
   context = Object.freeze({

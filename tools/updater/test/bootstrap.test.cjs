@@ -213,3 +213,15 @@ test('later bootstrap replays durable exact health before an existing singleton 
   assert.equal((await f.engine.read(f.record)).state, 'committed');
   assert.equal((await readJson(recordPath(f.record.targetPath))).compatibilityEpoch, f.candidate.manifest.compatibilityEpoch);
 });
+
+test('concurrent will-quit and dispose both await full gate and session release', async t => {
+  const f = await fixture(t);
+  await f.writeRecord();
+  useAppProcess(f);
+  const app = fakeApp(f.record.appName);
+  await run(options(f, app, async () => {}));
+  app.emit('will-quit');
+  await getContext().dispose();
+  assert.equal(await f.engine.state.session(f.record), null);
+  await assert.rejects(fs.stat(path.join(f.record.stateRoot, 'gate')), { code: 'ENOENT' });
+});
