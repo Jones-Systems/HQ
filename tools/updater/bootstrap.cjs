@@ -36,9 +36,9 @@ function transientHelperObservation(error) {
     && evidence.executableClass === 'inventory' && evidence.parent?.match === 'unique' && evidence.parent.helper?.identityEqual === true;
 }
 // Each attempt is a complete fail-closed exclusion; retry only waits out that observer.
-async function excludeLaunchWriters(state, record, journal, allowed) {
+async function excludeLaunchWriters(state, record, journal, allowed, options) {
   for (let attempt = 1; ; attempt++) {
-    try { return await state.excludeWriters(record, journal, allowed); } catch (error) {
+    try { return await state.excludeWriters(record, journal, allowed, options); } catch (error) {
       if (attempt >= LAUNCH_EXCLUSION_ATTEMPTS || !transientHelperObservation(error)) throw error;
       await state.sleep(LAUNCH_EXCLUSION_BACKOFF);
     }
@@ -123,12 +123,12 @@ async function run({ app, importMain, bundlePath, adapters = {} }) {
     ensureRefusal(ownsSingleton, 'An HQ session already owns this profile.', 'busy', () => ({ guard: 'profile-singleton' }));
     if (launch) {
       ensure(journal, 'No update owns this launch.', 'stale-candidate');
-      await excludeLaunchWriters(state, record, journal, [self, journal.helper].filter(Boolean));
+      await excludeLaunchWriters(state, record, journal, [self, journal.helper].filter(Boolean), { allowSelfFrameworkChildren: self });
       await consumeTransactionConsent(journal, await state.optional(consentFile));
       lease = await state.claimSession(record, self);
       journal = await engine.registerLaunch(record, self, launch.operationId, launch.expectedSequence);
     } else {
-      await state.excludeWriters(record, journal, [self]);
+      await state.excludeWriters(record, journal, [self], { allowSelfFrameworkChildren: self });
       let consent = await state.optional(consentFile);
       if (journal) consent = await consumeTransactionConsent(journal, consent);
       if (journal && !['committed', 'restored'].includes(journal.state)) {

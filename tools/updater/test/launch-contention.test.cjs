@@ -164,3 +164,36 @@ test('gate acquisition retries a transient release window with missing owner.jso
   assert.deepEqual(stuckSleeps, Array(GATE_ATTEMPTS - 1).fill(GATE_BACKOFF));
   assert.equal((await fs.lstat(stuckGate)).isDirectory(), true);
 });
+
+test('bootstrap allows only its own direct stamped Electron framework helpers while blocking orphans, grandchildren and replacement scans', async t => {
+  const { f, journal, helper, argv } = await launching(t);
+  const frameworks = path.join(f.record.targetPath, 'Contents/Frameworks');
+  const gpu = identity(path.join(frameworks, `${f.record.appName} Helper (GPU).app/Contents/MacOS/${f.record.appName} Helper (GPU)`), 501);
+  const crashpad = identity(path.join(frameworks, 'Electron Framework.framework/Versions/A/Helpers/chrome_crashpad_handler'), 502);
+  f.processes.set(gpu.pid, { ...gpu, ppid: f.self.pid });
+  f.processes.set(crashpad.pid, { ...crashpad, ppid: f.self.pid });
+  // Direct replacement exclusion (without opt-in) must still block target-bundle framework helpers.
+  await assert.rejects(f.engine.state.excludeWriters(f.record, journal, [f.self, helper]), { code: 'busy' });
+  await running(f, argv, async () => assert.fail('own Electron framework helpers must not trigger retry'));
+
+  // Any non-stamped framework child, orphan, helper-parented helper, or grandchild must still block bootstrap.
+  const badCases = [
+    f2 => ({ ...identity(path.join(f2.record.targetPath, 'Contents/Frameworks/Custom.app/Contents/MacOS/child'), 511), ppid: f2.self.pid }),
+    f2 => ({ ...identity(path.join(f2.record.targetPath, 'Contents/Frameworks', `${f2.record.appName} Helper.app/Contents/MacOS/${f2.record.appName} Helper`), 512), ppid: 1 }),
+    (f2, h2) => ({ ...identity(path.join(f2.record.targetPath, 'Contents/Frameworks', `${f2.record.appName} Helper.app/Contents/MacOS/${f2.record.appName} Helper`), 513), ppid: h2.pid }),
+  ];
+  for (const makeBad of badCases) {
+    const next = await launching(t);
+    const bad = makeBad(next.f, next.helper);
+    next.f.processes.set(bad.pid, bad);
+    const [importMain, extra] = refuse(next.argv);
+    await assert.rejects(run(options(next.f, fakeApp(next.f.record.appName), importMain, extra)), { code: 'busy' });
+  }
+  const grand = await launching(t);
+  const ownHelper = identity(path.join(grand.f.record.targetPath, 'Contents/Frameworks', `${grand.f.record.appName} Helper (Renderer).app/Contents/MacOS/${grand.f.record.appName} Helper (Renderer)`), 520);
+  const grandchild = identity(path.join(grand.f.root, 'spawned-by-renderer'), 521);
+  grand.f.processes.set(ownHelper.pid, { ...ownHelper, ppid: grand.f.self.pid });
+  grand.f.processes.set(grandchild.pid, { ...grandchild, ppid: ownHelper.pid });
+  const [importMain, extra] = refuse(grand.argv);
+  await assert.rejects(run(options(grand.f, fakeApp(grand.f.record.appName), importMain, extra)), { code: 'busy' });
+});

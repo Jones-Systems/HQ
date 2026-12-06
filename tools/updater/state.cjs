@@ -238,7 +238,26 @@ function createState({ fs: io = fs, native, checkpoint = async () => {}, sleep =
     await io.unlink(path.join(record.stateRoot, 'session.json'));
     await syncDirectory(record.stateRoot, { fs: io });
   }
-  async function excludeWriters(record, journal, allowed = []) {
+function electronFrameworkHelperPaths(record) {
+  const frameworks = path.join(record.targetPath, 'Contents/Frameworks');
+  return new Set([
+    ...['', ' (GPU)', ' (Plugin)', ' (Renderer)'].map(suffix => {
+      const name = `${record.appName} Helper${suffix}`;
+      return path.join(frameworks, `${name}.app`, 'Contents/MacOS', name);
+    }),
+    path.join(frameworks, 'Electron Framework.framework/Versions/A/Helpers/chrome_crashpad_handler'),
+  ]);
+}
+function isOwnElectronFrameworkChild(process, self, record, table, helperPaths) {
+  if (!self || process.executable === null) return false;
+  if (self.executable !== path.join(record.targetPath, 'Contents/MacOS', record.appName)) return false;
+  if (process.ppid !== self.pid || process.boot !== self.boot) return false;
+  if (!helperPaths.has(process.executable)) return false;
+  const parents = table.processes.filter(row => row.pid === self.pid);
+  return parents.length === 1 && sameProcess(parents[0], self);
+}
+
+  async function excludeWriters(record, journal, allowed = [], { allowSelfFrameworkChildren = null } = {}) {
     const table = await native.processTable();
     ensureRefusal(table?.complete === true && typeof table.boot === 'string' && Array.isArray(table.processes), 'Process exclusion evidence is unavailable.', 'recovery-required', () => ({ guard: 'writer-inventory' }));
     const roots = [record.targetPath, record.stateRoot];
@@ -278,11 +297,15 @@ function createState({ fs: io = fs, native, checkpoint = async () => {}, sleep =
       writerRelation: decision.basis === 'session' ? 'session' : decision.basis === 'lineage' ? 'descendant' : 'unknown',
       unresolved: { decision: decision.decision, basis: decision.basis, csClass: decision.csClass, uidClass: { ...decision.uidClass }, errno: decision.errno },
     });
+    const frameworkHelperPaths = allowSelfFrameworkChildren ? electronFrameworkHelperPaths(record) : null;
     for (const process of table.processes) {
       if (process.executable === null) {
         const decision = unresolved.get(process.pid);
         ensureRefusal(decision.decision !== 'block', 'A live HQ process without an executable name blocks replacement.', 'busy', () => unresolvedRefusal(process, decision));
-      } else if (descendants.has(process.pid)) ensureRefusal(allowed.some(identity => sameProcess(identity, process)), 'A live HQ app or helper blocks replacement.', 'busy', () => ({
+      } else if (descendants.has(process.pid)) ensureRefusal(
+        allowed.some(identity => sameProcess(identity, process))
+          || (frameworkHelperPaths !== null && isOwnElectronFrameworkChild(process, allowSelfFrameworkChildren, record, table, frameworkHelperPaths)),
+        'A live HQ app or helper blocks replacement.', 'busy', () => ({
         guard: 'writer-process', ownerRelation: allowed.length ? 'other' : 'unknown',
         helperRelation: journal?.helper ? (sameProcess(process, journal.helper) ? 'helper' : 'other') : 'unknown',
         liveness: 'live', writerRelation: roots.some(root => inside(root, process.executable)) ? 'owned-root' : sessionLease && sameProcess(sessionLease.process, process) ? 'session' : 'descendant',
