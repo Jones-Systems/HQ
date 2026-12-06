@@ -153,8 +153,18 @@ function createState({ fs: io = fs, native, checkpoint = async () => {}, sleep =
       try { await io.lstat(reaper); throw annotateRefusal(new UpdateError('recovery-required', 'Gate reconciliation requires inspection.'), () => ({ guard: 'gate-reconciliation-present' })); } catch (error) { if (error.code !== 'ENOENT') throw error; }
       try { await io.mkdir(directory, { mode: 0o700 }); } catch (error) {
         if (error.code !== 'EEXIST') throw error;
-        await assertNoSymlink(directory, { fs: io });
-        const previous = validateLease(await json(ownerFile), record);
+        let previous;
+        try {
+          await assertNoSymlink(directory, { fs: io });
+          previous = validateLease(await json(ownerFile), record);
+        } catch (cause) {
+          if (cause.code === 'ENOENT') {
+            const missing = new UpdateError('recovery-required', 'Installation gate owner is missing; inspection is required.', { cause });
+            missing.gateOwnerMissing = true;
+            throw missing;
+          }
+          throw cause;
+        }
         const evidence = await native.observe(previous.process);
         ensureRefusal(evidence === 'dead' || evidence === 'stale', 'Another process owns the installation gate.', evidence === 'live' ? 'busy' : 'recovery-required', () => ({ guard: 'installation-gate-owner', ownerRelation: relation(previous.process, identity), helperRelation: 'unknown', liveness: observed(evidence) }));
         try { await io.mkdir(reaper, { mode: 0o700 }); } catch (failure) { if (failure.code === 'EEXIST') throw annotateRefusal(new UpdateError('busy', 'Gate reconciliation is already running.'), () => ({ guard: 'gate-reconciliation-contended' })); throw failure; }
@@ -191,10 +201,11 @@ function createState({ fs: io = fs, native, checkpoint = async () => {}, sleep =
     };
   }
   // Bounded busy backoff only; every attempt is a complete acquisition with all refusals intact.
+  // A missing owner file during release is retried within the same bound and still holds for recovery if it persists.
   async function acquireGateRetrying(record, identity) {
     for (let attempt = 1; ; attempt++) {
       try { return await acquireGate(record, identity); } catch (error) {
-        if (error.code !== 'busy' || attempt >= GATE_ATTEMPTS) throw error;
+        if ((error.code !== 'busy' && !error.gateOwnerMissing) || attempt >= GATE_ATTEMPTS) throw error;
         await sleep(GATE_BACKOFF);
       }
     }

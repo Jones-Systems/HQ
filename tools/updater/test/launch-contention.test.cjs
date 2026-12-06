@@ -138,3 +138,29 @@ test('launch bootstrap never retries real writers, foreign observers or unnamed 
     assert.equal((await f.engine.read(f.record)).profileOpened, false);
   }
 });
+
+test('gate acquisition retries a transient release window with missing owner.json and holds if ownerless persists', async t => {
+  const { f, argv } = await launching(t);
+  const gateDir = path.join(f.record.stateRoot, 'gate');
+  await fs.mkdir(gateDir, { mode: 0o700 });
+  const sleeps = [];
+  await running(f, argv, async ms => {
+    sleeps.push(ms);
+    if (sleeps.length === 1) await fs.rmdir(gateDir);
+  });
+  assert.deepEqual(sleeps, [GATE_BACKOFF]);
+  await assert.rejects(fs.stat(gateDir), { code: 'ENOENT' });
+
+  // Persistent ownerless gate holds for recovery after bounded retries without reaping it.
+  const stuck = await launching(t);
+  const stuckGate = path.join(stuck.f.record.stateRoot, 'gate');
+  await fs.mkdir(stuckGate, { mode: 0o700 });
+  const stuckSleeps = [];
+  const [importMain, extra] = refuse(stuck.argv);
+  await assert.rejects(
+    run(options(stuck.f, fakeApp(stuck.f.record.appName), importMain, { ...extra, sleep: async ms => { stuckSleeps.push(ms); } })),
+    { code: 'recovery-required' },
+  );
+  assert.deepEqual(stuckSleeps, Array(GATE_ATTEMPTS - 1).fill(GATE_BACKOFF));
+  assert.equal((await fs.lstat(stuckGate)).isDirectory(), true);
+});

@@ -3,7 +3,7 @@
 const fs = require('node:fs/promises');
 const path = require('node:path');
 const crypto = require('node:crypto');
-const { UpdateError, MAX_FILE_COUNT, MAX_RETAINED_OPERATIONS } = require('./contract.cjs');
+const { UpdateError, assertNoSymlink, MAX_FILE_COUNT, MAX_RETAINED_OPERATIONS } = require('./contract.cjs');
 
 // XNU osfmk/kern/cs_blobs.h and EXTERNAL_HEADERS/mach-o/loader.h, fat.h.
 const MH_MAGIC = 0xfeedface;
@@ -24,6 +24,8 @@ const MAX_SIGNATURE_BYTES = 64 * 1024 * 1024;
 const MAX_BLOB_INDEX = 64;
 
 function malformed() { return new UpdateError('recovery-required', 'Mach-O code signature is malformed; process exclusion is held.'); }
+function changed() { return new UpdateError('recovery-required', 'Owned tree changed during code hash walk; process exclusion is held.'); }
+function sameNode(left, right) { return left.dev === right.dev && left.ino === right.ino; }
 
 async function readAt(handle, position, length) {
   const buffer = Buffer.alloc(length);
@@ -85,15 +87,26 @@ async function sliceHashes(handle, offset, size) {
   return [];
 }
 
-async function fileHashes(filename, io) {
+async function fileHashes(filename, io, expectedStat = null) {
   const constants = require('node:fs').constants;
   let handle;
   try { handle = await io.open(filename, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK); } catch (error) {
-    if (['ENOENT', 'ELOOP'].includes(error.code)) return [];
+    if (['ENOENT', 'ELOOP'].includes(error.code)) throw changed();
     throw error;
   }
   try {
     const stat = await handle.stat();
+    if (expectedStat && (!stat.isFile() || !sameNode(stat, expectedStat))) throw changed();
+    if (expectedStat) {
+      try {
+        await assertNoSymlink(filename, { fs: io });
+        const current = await io.lstat(filename);
+        if (!current.isFile() || !sameNode(current, stat)) throw changed();
+      } catch (error) {
+        if (error instanceof UpdateError) throw error;
+        throw changed();
+      }
+    }
     if (!stat.isFile() || stat.size < 8) return [];
     const head = await readAt(handle, 0, 8);
     const big = head.readUInt32BE(0);
@@ -119,22 +132,46 @@ async function fileHashes(filename, io) {
   } finally { await handle.close(); }
 }
 
-// Every CodeDirectory hash of every Mach-O slice below the roots; symbolic links are never followed.
+// Every CodeDirectory hash of every Mach-O slice below the roots; symbolic links are never followed
+// and any enumerated entry disappearing or changing identity invalidates the walk.
 async function rootCodeHashes(roots, { fs: io = fs, maxEntries = (6 + 4 * MAX_RETAINED_OPERATIONS) * MAX_FILE_COUNT } = {}) {
   const hashes = new Set();
   let entries = 0;
-  async function visit(filename) {
+  async function visit(filename, isRoot) {
     let stat;
-    try { stat = await io.lstat(filename); } catch (error) { if (error.code === 'ENOENT') return; throw error; }
+    try { stat = await io.lstat(filename); } catch (error) {
+      if (error.code === 'ENOENT') {
+        if (isRoot) return;
+        throw changed();
+      }
+      throw error;
+    }
     if (++entries > maxEntries) throw new UpdateError('recovery-required', 'Code hash inventory exceeds its bound; process exclusion is held.');
+    if (isRoot) {
+      try { await assertNoSymlink(filename, { fs: io }); } catch (error) {
+        if (error.code === 'ENOENT') return;
+        throw error;
+      }
+    }
     if (stat.isSymbolicLink()) return;
     if (stat.isDirectory()) {
       let names;
-      try { names = await io.readdir(filename); } catch (error) { if (error.code === 'ENOENT') return; throw error; }
-      for (const name of names.sort()) await visit(path.join(filename, name));
-    } else if (stat.isFile()) for (const hash of await fileHashes(filename, io)) hashes.add(hash);
+      try { names = await io.readdir(filename); } catch (error) {
+        if (error.code === 'ENOENT') throw changed();
+        throw error;
+      }
+      let during;
+      try { during = await io.lstat(filename); } catch { throw changed(); }
+      if (!during.isDirectory() || during.isSymbolicLink() || !sameNode(stat, during)) throw changed();
+      for (const name of names.sort()) await visit(path.join(filename, name), false);
+      let after;
+      try { after = await io.lstat(filename); } catch { throw changed(); }
+      if (!after.isDirectory() || after.isSymbolicLink() || !sameNode(stat, after)) throw changed();
+    } else if (stat.isFile()) {
+      for (const hash of await fileHashes(filename, io, stat)) hashes.add(hash);
+    }
   }
-  for (const root of [...new Set(roots)].sort()) await visit(root);
+  for (const root of [...new Set(roots)].sort()) await visit(root, true);
   return hashes;
 }
 

@@ -247,3 +247,43 @@ test('writer exclusion clears platform and third-party certificate code only wit
   const journal = { ...transactionPaths(priorLegacy.record, 'd'.repeat(32)), candidate: priorLegacy.candidate, helper: null, initiating: null, launch: null, prior: { kind: 'legacy' } };
   await assert.rejects(exclude(priorLegacy, journal), refused('recovery-required', 'hold', 'legacy', 'certificate'));
 });
+
+test('code hash walk fails closed when an enumerated file vanishes or a directory is swapped for a symlink', async t => {
+  const f = await fixture(t);
+  const root = path.join(f.root, 'walk-check');
+  await fs.mkdir(path.join(root, 'sub'), { recursive: true });
+  const bin = machO(77);
+  const target = path.join(root, 'sub', 'helper');
+  await fs.writeFile(target, bin.bytes);
+
+  const vanishingFs = {
+    ...fs,
+    async open(file, ...rest) {
+      if (file === target) {
+        await fs.unlink(target);
+        const error = new Error('ENOENT');
+        error.code = 'ENOENT';
+        throw error;
+      }
+      return fs.open(file, ...rest);
+    },
+  };
+  await assert.rejects(rootCodeHashes([root], { fs: vanishingFs }), { code: 'recovery-required' });
+
+  const outsideDir = path.join(f.root, 'outside-dir');
+  await fs.mkdir(outsideDir, { recursive: true });
+  await fs.writeFile(path.join(outsideDir, 'helper'), bin.bytes);
+  await fs.writeFile(target, bin.bytes);
+  const swappingFs = {
+    ...fs,
+    async readdir(dir, ...rest) {
+      const names = await fs.readdir(dir, ...rest);
+      if (dir === path.join(root, 'sub')) {
+        await fs.rm(dir, { recursive: true, force: true });
+        await fs.symlink(outsideDir, dir);
+      }
+      return names;
+    },
+  };
+  await assert.rejects(rootCodeHashes([root], { fs: swappingFs }), { code: 'recovery-required' });
+});
