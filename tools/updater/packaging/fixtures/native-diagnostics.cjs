@@ -18,7 +18,7 @@ const IDENTITY_FAILURES = ['inventory-execution-failed', 'inventory-output-rejec
 const INVENTORY_STAGES = [
   'allocation', 'boot', 'enumeration', 'output', 'process-before', 'kernel', 'process-identity',
   'zombie-before', 'path-before', 'process-middle', 'zombie-middle', 'path-after', 'process-after',
-  'zombie-after', 'observer', 'boot-after', 'unavailable',
+  'zombie-after', 'observer', 'boot-after', 'attestation', 'unavailable',
 ];
 const INVENTORY_RECHECKS = ['not-run', 'same-live', 'reused', 'unavailable'];
 const INVENTORY_PATH_RESULTS = ['zero', 'negative', 'invalid-positive'];
@@ -33,10 +33,12 @@ const INVENTORY_PROCESS_CLASSES = {
   realUid: INVENTORY_UID_CLASSES,
   savedUid: INVENTORY_UID_CLASSES,
 };
-const GUARDS = ['gate-reconciliation-present', 'installation-gate-owner', 'gate-reconciliation-contended', 'gate-owner-changed', 'gate-owner-liveness', 'gate-acquisition-race', 'profile-singleton', 'session-claim', 'writer-inventory', 'writer-process', 'writer-session'];
+const GUARDS = ['gate-reconciliation-present', 'installation-gate-owner', 'gate-reconciliation-contended', 'gate-owner-changed', 'gate-owner-liveness', 'gate-acquisition-race', 'profile-singleton', 'session-claim', 'writer-inventory', 'writer-process', 'writer-session', 'writer-unresolved'];
 const EXECUTABLE_CLASSES = ['inventory', 'bundle-main', 'framework-child', 'other', 'unknown'];
 const ROOT_CLASSES = ['target-bundle', 'state-root', 'transaction-bundle', 'retained-bundle', 'other', 'unknown'];
 const WRITER_CLASSES = ['executableClass', 'rootClass', 'self', 'helper', 'initiating'];
+const UNRESOLVED_DECISIONS = { block: ['session', 'journal', 'lineage', 'signing-identity', 'code-hash'], hold: ['attestation', 'code-hash-unavailable', 'legacy'] };
+const SIGNATURE_CLASSES = ['unavailable', 'unsigned', 'invalid', 'platform', 'adhoc', 'unattributed', 'certificate'];
 function closed(value, keys) {
   if (!value || typeof value !== 'object' || Array.isArray(value) || Object.keys(value).length !== keys.length || !keys.every(key => Object.hasOwn(value, key))) throw new Error('Invalid diagnostic shape');
 }
@@ -62,6 +64,16 @@ function projectWriterEvidence(value) {
   if (parent.match === 'unknown' && (parent.executableClass !== 'unknown' || parent.rootClass !== 'unknown' || ['self', 'helper', 'initiating'].some(key => parent[key].pidEqual !== null || parent[key].identityEqual !== null))) throw new Error('Unproved diagnostic parent');
   return { status: selected(value.status, ['available']), ...projectWriterClasses(value), parent };
 }
+function projectUnresolved(value) {
+  closed(value, ['decision', 'basis', 'csClass', 'uidClass', 'errno']);
+  closed(value.uidClass, ['effective', 'real', 'saved']);
+  const decision = selected(value.decision, Object.keys(UNRESOLVED_DECISIONS));
+  if (value.errno !== 2) throw new Error('Invalid unresolved errno');
+  return {
+    decision, basis: selected(value.basis, UNRESOLVED_DECISIONS[decision]), csClass: selected(value.csClass, SIGNATURE_CLASSES),
+    uidClass: Object.fromEntries(['effective', 'real', 'saved'].map(key => [key, selected(value.uidClass[key], INVENTORY_UID_CLASSES)])), errno: 2,
+  };
+}
 function projectRefusal(value) {
   if (value === undefined || value === null) return null;
   try {
@@ -75,6 +87,7 @@ function projectRefusal(value) {
       liveness: selected(value.liveness ?? 'unknown', ['live', 'dead', 'stale', 'unknown']),
       writerRelation: selected(value.writerRelation ?? 'unknown', ['owned-root', 'session', 'descendant', 'unknown']),
       ...(Object.hasOwn(value, 'writerEvidence') ? { writerEvidence: projectWriterEvidence(value.writerEvidence) } : {}),
+      ...(Object.hasOwn(value, 'unresolved') ? { unresolved: projectUnresolved(value.unresolved) } : {}),
     };
   } catch { return unavailable('invalid-refusal'); }
 }

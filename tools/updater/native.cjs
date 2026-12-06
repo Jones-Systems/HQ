@@ -5,14 +5,15 @@ const path = require('node:path');
 const crypto = require('node:crypto');
 const cp = require('node:child_process');
 const { promisify } = require('node:util');
-const { ensure, UpdateError, object, integer, text, inside, readJson, readBuildReceipt, canonical, validateProcess, sameProcess, assertNoSymlink, syncDirectory, MAX_EXPANDED_BYTES, MAX_FILE_COUNT, SYNTHETIC_ID } = require('./contract.cjs');
+const { ensure, UpdateError, object, integer, text, inside, readJson, readBuildReceipt, canonical, validateProcess, validateUnresolvedProcess, assertNoSymlink, syncDirectory, MAX_EXPANDED_BYTES, MAX_FILE_COUNT, SYNTHETIC_ID } = require('./contract.cjs');
 
 const { requirement, verifySignatureDetails, verifyDesignatedRequirement } = require('./signing.cjs');
 
 const INVENTORY_PATH = path.join(__dirname, 'process-inventory');
 const MAX_INVENTORY_BYTES = 4 * 1024 * 1024;
 const MAX_INVENTORY_PROCESSES = 32768;
-const INVENTORY_FAILURE_STAGES = new Set(['allocation', 'boot', 'enumeration', 'output', 'process-before', 'kernel', 'process-identity', 'zombie-before', 'path-before', 'process-middle', 'zombie-middle', 'path-after', 'process-after', 'zombie-after', 'observer', 'boot-after']);
+const MAX_TARGET_BYTES = 64 * 1024;
+const INVENTORY_FAILURE_STAGES = new Set(['allocation', 'boot', 'enumeration', 'output', 'process-before', 'kernel', 'process-identity', 'zombie-before', 'path-before', 'process-middle', 'zombie-middle', 'path-after', 'process-after', 'zombie-after', 'observer', 'boot-after', 'attestation']);
 const INVENTORY_FAILURE_RECHECKS = new Set(['not-run', 'same-live', 'reused', 'unavailable']);
 
 function inventoryProcessClass(value) {
@@ -46,34 +47,76 @@ function inventoryFailure(cause) {
   };
 }
 
+const timestamp = (value, label) => text(value, /^[1-9][0-9]{0,15}:[0-9]{6}$/, label, 23);
+function inventoryRow(row, boot, unresolvedAllowed) {
+  if (unresolvedAllowed && row !== null && typeof row === 'object' && row.executable === null) {
+    // Schema 2 names an unlinked live executable explicitly; policy, not parsing, decides its effect.
+    const unresolved = validateUnresolvedProcess(row);
+    timestamp(row.start, 'inventory process start');
+    ensure(row.boot === boot, 'Inconsistent process inventory.');
+    return { pid: unresolved.pid, start: unresolved.start, boot: unresolved.boot, executable: null, ppid: unresolved.ppid, pathError: unresolved.pathError, uidClass: unresolved.uidClass, csops: unresolved.csops };
+  }
+  object(row, ['pid', 'ppid', 'start', 'boot', 'executable'], 'inventory process');
+  const identity = validateProcess({ pid: row.pid, start: row.start, boot: row.boot, executable: row.executable });
+  integer(row.ppid, 0, 0x7fffffff, 'inventory parent PID');
+  timestamp(row.start, 'inventory process start');
+  ensure(row.boot === boot, 'Inconsistent process inventory.');
+  return { ...identity, ppid: row.ppid };
+}
+
 function parseProcessInventory(output, observerPid) {
   try {
     ensure(typeof output === 'string' && Buffer.byteLength(output, 'utf8') <= MAX_INVENTORY_BYTES, 'Invalid process inventory output.');
     const value = object(JSON.parse(output), ['schemaVersion', 'complete', 'boot', 'processes'], 'process inventory');
-    ensure(value.schemaVersion === 1 && value.complete === true && Array.isArray(value.processes) && value.processes.length > 0 && value.processes.length <= MAX_INVENTORY_PROCESSES, 'Incomplete process inventory.');
-    const timestamp = (value, label) => text(value, /^[1-9][0-9]{0,15}:[0-9]{6}$/, label, 23);
+    // Schema 1 helpers fail closed on every unnamed executable, so their rows remain a strict subset.
+    ensure([1, 2].includes(value.schemaVersion) && value.complete === true && Array.isArray(value.processes) && value.processes.length > 0 && value.processes.length <= MAX_INVENTORY_PROCESSES, 'Incomplete process inventory.');
     timestamp(value.boot, 'inventory boot identity');
     integer(observerPid, 1, 0x7fffffff, 'inventory observer PID');
     const seen = new Set();
     const processes = [];
     let observed = false;
     for (const row of value.processes) {
-      object(row, ['pid', 'ppid', 'start', 'boot', 'executable'], 'inventory process');
-      const identity = validateProcess({ pid: row.pid, start: row.start, boot: row.boot, executable: row.executable });
-      integer(row.ppid, 0, 0x7fffffff, 'inventory parent PID');
-      timestamp(row.start, 'inventory process start');
-      ensure(row.boot === value.boot && !seen.has(row.pid), 'Inconsistent process inventory.');
-      seen.add(row.pid);
-      if (row.pid === observerPid) {
+      const parsed = inventoryRow(row, value.boot, value.schemaVersion === 2);
+      ensure(!seen.has(parsed.pid), 'Inconsistent process inventory.');
+      seen.add(parsed.pid);
+      if (parsed.pid === observerPid) {
         // Only this completed observation child is exempt; names cannot exempt another live process.
-        ensure(row.ppid === process.pid && row.executable === INVENTORY_PATH, 'Inventory observer identity differs.');
+        ensure(parsed.ppid === process.pid && parsed.executable === INVENTORY_PATH, 'Inventory observer identity differs.');
         observed = true;
-      } else processes.push({ ...identity, ppid: row.ppid });
+      } else processes.push(parsed);
     }
     ensure(observed, 'Inventory observer identity is missing.');
     return { complete: true, boot: value.boot, processes };
   } catch (cause) {
     throw new UpdateError('recovery-required', 'Process inventory is incomplete; activation is held.', { cause });
+  }
+}
+
+function parseTargetedProcess(output, observerPid, expectedPid) {
+  try {
+    ensure(typeof output === 'string' && Buffer.byteLength(output, 'utf8') <= MAX_TARGET_BYTES, 'Invalid targeted process output.');
+    // A distinct closed shape: no caller can mistake one PID observation for a host scan.
+    const value = object(JSON.parse(output), ['schemaVersion', 'mode', 'boot', 'observer', 'target'], 'targeted process observation');
+    ensure(value.schemaVersion === 2 && value.mode === 'pid', 'Unsupported targeted process observation.');
+    timestamp(value.boot, 'inventory boot identity');
+    integer(observerPid, 1, 0x7fffffff, 'inventory observer PID');
+    integer(expectedPid, 1, 0x7fffffff, 'targeted process ID');
+    object(value.observer, ['pid', 'ppid', 'executable'], 'targeted observer');
+    ensure(value.observer.pid === observerPid && value.observer.ppid === process.pid && value.observer.executable === INVENTORY_PATH, 'Inventory observer identity differs.');
+    const target = value.target;
+    ensure(target !== null && typeof target === 'object' && !Array.isArray(target), 'Invalid targeted process.');
+    if (target.status === 'absent' || target.status === 'zombie') {
+      object(target, ['status', 'pid'], 'targeted process');
+      ensure(target.pid === expectedPid, 'Targeted process differs.');
+      return { boot: value.boot, target: { status: target.status, pid: target.pid, boot: value.boot } };
+    }
+    ensure(target.status === 'present' || target.status === 'unresolved', 'Invalid targeted process status.');
+    const { status, ...row } = target;
+    const parsed = inventoryRow(row, value.boot, status === 'unresolved');
+    ensure(parsed.pid === expectedPid && (status === 'unresolved') === (parsed.executable === null), 'Targeted process differs.');
+    return { boot: value.boot, target: { status, ...parsed } };
+  } catch (cause) {
+    throw new UpdateError('recovery-required', 'Targeted process observation is incomplete; activation is held.', { cause });
   }
 }
 
@@ -85,30 +128,42 @@ function createNativeAdapter({ fs: io = fs, execFile = promisify(cp.execFile), s
     const observerPid = pending.child?.pid;
     return { ...await pending, observerPid };
   }
-  async function processTable() {
-    supported();
-    let observation;
-    try { observation = await execute(INVENTORY_PATH, []); } catch (cause) {
+  async function observeNative(args) {
+    try { return await execute(INVENTORY_PATH, args); } catch (cause) {
       const diagnostic = inventoryFailure(cause);
       const error = new UpdateError('recovery-required', `Process inventory is unavailable; activation is held. ${JSON.stringify(diagnostic)}`, { cause });
       error.inventoryFailure = diagnostic;
       throw error;
     }
+  }
+  async function processTable() {
+    supported();
+    const observation = await observeNative([]);
     return parseProcessInventory(observation.stdout, observation.observerPid);
   }
+  // One exact PID, without a host scan: status is absent, zombie, present or unresolved.
+  async function processInfo(pid) {
+    supported();
+    integer(pid, 1, 0x7fffffff, 'targeted process ID');
+    const observation = await observeNative(['--pid', String(pid)]);
+    return parseTargetedProcess(observation.stdout, observation.observerPid, pid).target;
+  }
   async function identity(pid = process.pid) {
-    const table = await processTable();
-    const row = table.processes.find(item => item.pid === pid);
-    ensure(row, 'Process identity is unavailable.', 'recovery-required');
-    return validateProcess({ pid: row.pid, start: row.start, boot: row.boot, executable: row.executable });
+    const target = await processInfo(pid);
+    ensure(target.status === 'present', 'Process identity is unavailable.', 'recovery-required');
+    return validateProcess({ pid: target.pid, start: target.start, boot: target.boot, executable: target.executable });
   }
   async function observe(expected) {
-    let table;
-    try { table = await processTable(); } catch { return 'unknown'; }
-    if (table.boot !== expected.boot) return 'stale';
-    const found = table.processes.find(item => item.pid === expected.pid);
-    if (!found) return 'dead';
-    return sameProcess(expected, found) ? 'live' : 'stale';
+    if (!Number.isSafeInteger(expected?.pid) || expected.pid < 1 || expected.pid > 0x7fffffff) return 'unknown';
+    let target;
+    try { target = await processInfo(expected.pid); } catch { return 'unknown'; }
+    if (target.boot !== expected.boot) return 'stale';
+    if (target.status === 'absent' || target.status === 'zombie') return 'dead';
+    if (target.start !== expected.start) return 'stale';
+    // The same birth is provably alive even when its executable has no current name.
+    if (target.status === 'unresolved') return 'live';
+    // The same birth running another executable cannot prove a lease stale or live.
+    return target.executable === expected.executable ? 'live' : 'unknown';
   }
   function runtimePath(bundlePath, receipt) {
     return path.join(bundlePath, 'Contents/MacOS', receipt?.bundleId === SYNTHETIC_ID ? 'HQ Updater Test' : 'HQ');
@@ -258,6 +313,6 @@ function createNativeAdapter({ fs: io = fs, execFile = promisify(cp.execFile), s
   async function launch(record, journal) {
     return spawnDetached(runtimePath(record.targetPath, journal.candidate.manifest), [`--hq-update-operation=${journal.operationId}`, `--hq-update-sequence=${journal.sequence}`], environment());
   }
-  return { platform, architecture, supported, identity, observe, processTable, runtimePath, verifyBundle, verifyLegacy, legacyIdentity, checkTarget, copyBundle, inspectTree, spawnHelper, launch };
+  return { platform, architecture, supported, identity, observe, processInfo, processTable, runtimePath, verifyBundle, verifyLegacy, legacyIdentity, checkTarget, copyBundle, inspectTree, spawnHelper, launch };
 }
-module.exports = { createNativeAdapter };
+module.exports = { createNativeAdapter, parseProcessInventory, parseTargetedProcess, inventoryFailure, INVENTORY_PATH };

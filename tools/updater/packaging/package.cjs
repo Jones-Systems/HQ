@@ -130,6 +130,12 @@ function stampBundle(bundle, receipt, run = command) {
   }
 }
 
+const INVENTORY_RELATIVE = 'Contents/Resources/app/tools/updater/process-inventory';
+// The helper carries an explicit HQ-namespaced signing identity, so an unnamed live copy still attributes to HQ.
+function inventoryIdentifier(bundleId) {
+  if (!/^[A-Za-z0-9.-]+$/.test(bundleId ?? '')) throw new Error('Invalid bundle identifier');
+  return `${bundleId}.process-inventory`;
+}
 function signingTargets(bundle, run = command) {
   const targets = [];
   const visit = directory => {
@@ -148,10 +154,13 @@ function signingTargets(bundle, run = command) {
     }
   };
   visit(bundle);
+  const inventory = path.join(bundle, INVENTORY_RELATIVE);
+  if (!targets.includes(inventory)) throw new Error('Native process inventory must be signed nested Mach-O code');
   return [...targets, bundle].map(filename => {
     const identifier = filename.endsWith('.app')
       ? run('/usr/bin/plutil', ['-extract', 'CFBundleIdentifier', 'raw', '-o', '-', path.join(filename, 'Contents/Info.plist')]).trim()
-      : `${PRODUCT.bundleId}.code.${createHash('sha256').update(path.relative(bundle, filename).split(path.sep).join('/')).digest('hex').slice(0, 24)}`;
+      : filename === inventory ? inventoryIdentifier(PRODUCT.bundleId)
+        : `${PRODUCT.bundleId}.code.${createHash('sha256').update(path.relative(bundle, filename).split(path.sep).join('/')).digest('hex').slice(0, 24)}`;
     if (!(identifier === PRODUCT.bundleId || identifier.startsWith(`${PRODUCT.bundleId}.`))) throw new Error('Unexpected nested code identity');
     return { filename, identifier };
   });
@@ -165,10 +174,12 @@ function signAndVerify(bundle, architecture, run = command, signing = { mode: 'a
   const executable = run('/usr/bin/plutil', ['-extract', 'CFBundleExecutable', 'raw', '-o', '-', plist]).trim();
   const arches = run('/usr/bin/lipo', ['-archs', path.join(bundle, 'Contents/MacOS', executable)]).trim();
   if (arches !== (architecture === 'x64' ? 'x86_64' : architecture)) throw new Error('Electron architecture mismatch');
-  const inventory = path.join(bundle, 'Contents/Resources/app/tools/updater/process-inventory');
+  const inventory = path.join(bundle, INVENTORY_RELATIVE);
   if (run('/usr/bin/lipo', ['-archs', inventory]).trim() !== (architecture === 'x64' ? 'x86_64' : architecture)) throw new Error('Native process inventory architecture mismatch');
   if (production) {
-    for (const { filename, identifier } of signingTargets(bundle, run)) {
+    const targets = signingTargets(bundle, run);
+    if (!targets.some(target => target.filename === inventory && target.identifier === inventoryIdentifier(PRODUCT.bundleId))) throw new Error('Native process inventory signing identity differs');
+    for (const { filename, identifier } of targets) {
       const entitlements = filename.endsWith('.app') ? ['--entitlements', path.join(__dirname, 'entitlements.plist')] : [];
       run('/usr/bin/codesign', ['--force', '--sign', signing.identity, '--keychain', signing.keychain, '--timestamp', '--options', 'runtime', '--identifier', identifier, ...entitlements, filename]);
       run('/usr/bin/codesign', ['--verify', '--strict', '-R', `=${requirement(identifier)}`, filename]);
@@ -176,11 +187,15 @@ function signAndVerify(bundle, architecture, run = command, signing = { mode: 'a
     }
     verifyDesignatedRequirement(run('/usr/bin/codesign', ['--display', '-r-', bundle], { captureStderr: true }), PRODUCT.bundleId);
   } else {
-    run('/usr/bin/codesign', ['--force', '--sign', '-', '--timestamp=none', inventory]);
-    run('/usr/bin/codesign', ['--verify', '--strict', '--verbose=2', inventory]);
-    run('/usr/bin/codesign', ['--force', '--deep', '--sign', '-', '--timestamp=none', '--preserve-metadata=entitlements', bundle]);
     const identifier = run('/usr/bin/plutil', ['-extract', 'CFBundleIdentifier', 'raw', '-o', '-', plist]).trim();
+    if (![PRODUCT.bundleId, SYNTHETIC.bundleId].includes(identifier)) throw new Error('Unexpected ad-hoc bundle identity');
+    run('/usr/bin/codesign', ['--force', '--sign', '-', '--timestamp=none', '--identifier', inventoryIdentifier(identifier), inventory]);
+    run('/usr/bin/codesign', ['--verify', '--strict', '--verbose=2', inventory]);
+    verifySignatureDetails(run('/usr/bin/codesign', ['--display', '--verbose=4', inventory], { captureStderr: true }), inventoryIdentifier(identifier), false);
+    // Resources are sealed, not re-signed, by --deep: the inventory keeps its explicit identity.
+    run('/usr/bin/codesign', ['--force', '--deep', '--sign', '-', '--timestamp=none', '--preserve-metadata=entitlements', bundle]);
     verifySignatureDetails(run('/usr/bin/codesign', ['--display', '--verbose=4', bundle], { captureStderr: true }), identifier, false);
+    verifySignatureDetails(run('/usr/bin/codesign', ['--display', '--verbose=4', inventory], { captureStderr: true }), inventoryIdentifier(identifier), false);
   }
   run('/usr/bin/codesign', ['--verify', '--deep', '--strict', '--verbose=2', bundle]);
 }
@@ -285,4 +300,4 @@ if (require.main === module) {
   process.stdout.write(`${JSON.stringify({ receipt: result.receipt, archive: result.metrics })}\n`);
 }
 
-module.exports = { signingTargets, notarizeAndStaple, copySource, copyRuntimeDependencies, populateApplication, stampBundle, signAndVerify, archiveMetrics, manifestFor, packageApplication, command, contained };
+module.exports = { signingTargets, inventoryIdentifier, notarizeAndStaple, copySource, copyRuntimeDependencies, populateApplication, stampBundle, signAndVerify, archiveMetrics, manifestFor, packageApplication, command, contained };

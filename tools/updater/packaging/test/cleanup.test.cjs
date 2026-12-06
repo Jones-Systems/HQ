@@ -49,6 +49,7 @@ test('code-zero installer handoff still fails at 45s and snapshots before drain/
       } }, read: async () => journal }) },
       '../contract.cjs': { readBuildReceipt: async () => production, atomicWrite: async (file, value) => fs.writeFileSync(file, JSON.stringify(value)) },
       './owned-directory.cjs': { withOwnedDirectory },
+      '../state.cjs': require('../../state.cjs'), '../code-hash.cjs': require('../../code-hash.cjs'),
       './fixtures/native-diagnostics.cjs': require('../fixtures/native-diagnostics.cjs'),
       'node:child_process': { spawn: () => {
         const child = Object.assign(new EventEmitter(), { stderr: new EventEmitter() });
@@ -138,6 +139,7 @@ test('native smoke preserves its original failure when unknown inventory prevent
       '../transaction.cjs': {},
       '../contract.cjs': { readBuildReceipt: async () => production },
       './owned-directory.cjs': { withOwnedDirectory },
+      '../state.cjs': require('../../state.cjs'), '../code-hash.cjs': require('../../code-hash.cjs'),
       './fixtures/native-diagnostics.cjs': require('../fixtures/native-diagnostics.cjs'),
       'node:child_process': { spawn: () => { throw new Error('synthetic fixture must not launch a child'); } },
     };

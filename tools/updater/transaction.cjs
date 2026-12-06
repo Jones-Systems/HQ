@@ -363,14 +363,22 @@ function createTransaction({ native = createNativeAdapter(), clock = Date.now, c
     await checkpoint('after-launch', clone(journal));
     return journal;
   }
+  // The exact launched PID only; a host scan is needed only by adapters without targeted observation.
+  async function launchedRow(identity) {
+    if (typeof native.processInfo === 'function') {
+      const target = await native.processInfo(identity.pid);
+      return target?.status === 'present' ? target : null;
+    }
+    const table = await native.processTable();
+    return table.complete === true ? table.processes.find(item => sameProcess(item, identity)) ?? null : null;
+  }
   async function registerLaunch(record, identity, operationId, expectedSequence) {
     let journal = await read(record);
     ensure(journal && journal.operationId === operationId && journal.sequence === expectedSequence && journal.state === 'awaiting-health' && journal.launchAttempted && !journal.profileOpened && journal.launch === null, 'Launch binding or sequence differs.', 'stale-candidate');
     ensure(identity.executable === native.runtimePath(record.targetPath, journal.candidate.manifest), 'Launch executable differs.', 'recovery-required');
     await exact(record.targetPath, receiptOf(journal.candidate.manifest), record);
-    const table = await native.processTable();
-    const row = table.processes.find(item => sameProcess(item, identity));
-    ensure(table.complete && row && journal.helper && row.ppid === journal.helper.pid && await native.observe(journal.helper) === 'live', 'Launch parent identity differs.', 'recovery-required');
+    const row = await launchedRow(identity);
+    ensure(row && sameProcess(row, identity) && journal.helper && row.ppid === journal.helper.pid && await native.observe(journal.helper) === 'live', 'Launch parent identity differs.', 'recovery-required');
     journal = await save(record, journal, { launch: identity, profileOpened: true });
     await checkpoint('profile-opened', clone(journal));
     return journal;
