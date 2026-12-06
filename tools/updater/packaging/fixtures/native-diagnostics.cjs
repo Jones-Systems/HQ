@@ -199,21 +199,27 @@ function projectLivePathFailure(inventory) {
   } catch { /* Optional classifications can be absent or malformed in saved records. */ }
   return {};
 }
+function projectInventory(inventory) {
+  if (!inventory || typeof inventory !== 'object') return {};
+  const { stage, errno, recheck } = inventory;
+  if (INVENTORY_STAGES.includes(stage) && INVENTORY_RECHECKS.includes(recheck) &&
+      (errno === null || (Number.isInteger(errno) && errno >= 0 && errno <= 4095))) {
+    return { inventory: { stage, errno, recheck, ...projectLivePathFailure(inventory) } };
+  }
+  return {};
+}
 function projectPreparation(role, stage, operation, failure) {
   if (role !== 'installer' || stage !== 'prepare-error' || !['identity', 'process-table'].includes(operation)) return {};
   const result = { prepareOperation: operation };
   if (operation !== 'identity' || !IDENTITY_FAILURES.includes(failure?.reason)) return result;
 
   const { reason, inventory } = failure;
-  result.prepareIdentityFailure = { reason };
-  if (reason === 'inventory-execution-failed' && inventory) {
-    const { stage, errno, recheck } = inventory;
-    if (INVENTORY_STAGES.includes(stage) && INVENTORY_RECHECKS.includes(recheck) &&
-        (errno === null || (Number.isInteger(errno) && errno >= 0 && errno <= 4095))) {
-      result.prepareIdentityFailure.inventory = { stage, errno, recheck, ...projectLivePathFailure(inventory) };
-    }
-  }
+  result.prepareIdentityFailure = { reason, ...projectInventory(inventory) };
   return result;
+}
+function projectBootstrapInventory(role, stage, inventory) {
+  if (role !== 'bootstrap' || stage !== 'error') return {};
+  return projectInventory(inventory);
 }
 function fixtureReporter(directory, role) {
   const binding = readKnown(directory, path.join(directory, 'diagnostic-binding.json'), value => {
@@ -230,6 +236,7 @@ function fixtureReporter(directory, role) {
       exclusiveJson(binding.runRoot, path.join(binding.stateRoot, fixtureName(role, binding.buildSequence, stage)), {
         stage, category: error ? category(error) : null, refusal: projectRefusal(error?.refusal),
         ...projectPreparation(role, stage, prepareOperation, identityFailure),
+        ...projectBootstrapInventory(role, stage, error?.inventoryFailure),
       });
       return true;
     } catch { return false; }
@@ -266,12 +273,14 @@ function captureFailure({ output, root, production, archive, active, handoff, er
         stage: selected(value.stage, [stage]), category: value.category === null ? null : selected(value.category, CATEGORIES),
         refusal: projectRefusal(value.refusal),
         ...projectPreparation(role, stage, value.prepareOperation, value.category === 'recovery-required' ? value.prepareIdentityFailure : undefined),
+        ...projectBootstrapInventory(role, stage, value.category === 'recovery-required' ? value.inventory : undefined),
       }), budget);
     }
     if (snapshot.runtimeBuildSequence !== snapshot.buildSequence) for (const stage of STAGES.bootstrap) {
       snapshot.milestones['launching-runtime:bootstrap:' + stage] = readKnown(root, path.join(stateRoot, fixtureName('bootstrap', snapshot.runtimeBuildSequence, stage)), value => ({
         stage: selected(value.stage, [stage]), category: value.category === null ? null : selected(value.category, CATEGORIES),
         refusal: projectRefusal(value.refusal),
+        ...projectBootstrapInventory('bootstrap', stage, value.category === 'recovery-required' ? value.inventory : undefined),
       }), budget);
     }
   }

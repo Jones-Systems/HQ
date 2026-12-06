@@ -258,7 +258,10 @@ function isOwnElectronFrameworkChild(process, self, record, table, helperPaths) 
 }
 
   async function excludeWriters(record, journal, allowed = [], { allowSelfFrameworkChildren = null } = {}) {
-    const table = await native.processTable();
+    let table;
+    try { table = await native.processTable(); } catch (error) {
+      throw annotateRefusal(error, () => ({ guard: 'writer-inventory', ownerRelation: allowed.length ? 'other' : 'unknown', helperRelation: 'unknown', liveness: 'unknown', writerRelation: 'unknown' }));
+    }
     ensureRefusal(table?.complete === true && typeof table.boot === 'string' && Array.isArray(table.processes), 'Process exclusion evidence is unavailable.', 'recovery-required', () => ({ guard: 'writer-inventory' }));
     const roots = [record.targetPath, record.stateRoot];
     const history = path.join(record.stateRoot, 'history');

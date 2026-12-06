@@ -18,7 +18,7 @@
 #define MAX_PROCESSES 32768u
 #define MAX_OUTPUT (4u * 1024u * 1024u)
 #define ENUMERATION_ATTEMPTS 3
-#define SCAN_ATTEMPTS 3
+#define SCAN_ATTEMPTS 8
 
 /*
  * csops(2) is exported by libsystem_kernel but not declared by the public SDK.
@@ -339,6 +339,7 @@ static enum inspection path_or_unlinked(const struct kinfo_proc *expected, char 
     enum lifetime state = lifetime(expected);
     if (state != LIFETIME_LIVE) return settled(state);
     failure_errno = original_errno;
+    if (original_errno == ESRCH) failure_retryable = true;
     if (!unlinked_executable(original_errno)) return INSPECT_FAILED;
     stage("attestation");
     if (!attest(expected->kp_proc.p_pid, attestation)) {

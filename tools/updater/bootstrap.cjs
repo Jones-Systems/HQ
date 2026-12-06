@@ -164,7 +164,9 @@ async function run({ app, importMain, bundlePath, adapters = {} }) {
     await gate.release();
     gate = null;
   } catch (error) {
-    annotateRefusal(error, () => ({ ...error.refusal, launchBinding: launch ? 'present' : 'absent', singleton }));
+    if (error?.refusal && typeof error.refusal === 'object') {
+      annotateRefusal(error, () => ({ ...error.refusal, launchBinding: launch ? 'present' : 'absent', singleton }));
+    }
     if (gate) await gate.release().catch(() => {});
     if (ownsSingleton) app.releaseSingleInstanceLock();
     if (adapters.onHold) await adapters.onHold({ state: 'held', code: error.code ?? 'recovery-required' });
