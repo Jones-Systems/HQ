@@ -224,4 +224,20 @@ test('concurrent will-quit and dispose both await full gate and session release'
   await getContext().dispose();
   assert.equal(await f.engine.state.session(f.record), null);
   await assert.rejects(fs.stat(path.join(f.record.stateRoot, 'gate')), { code: 'ENOENT' });
+
+  // With a real Electron will-quit event, preventDefault holds quit until gate and session release finish.
+  const f2 = await fixture(t);
+  await f2.writeRecord();
+  useAppProcess(f2, 412);
+  const app2 = fakeApp(f2.record.appName);
+  let prevented = false;
+  let quitDone;
+  const quitRequested = new Promise(resolve => { quitDone = resolve; });
+  app2.quit = () => { quitDone(); };
+  await run(options(f2, app2, async () => {}));
+  app2.emit('will-quit', { preventDefault() { prevented = true; } });
+  assert.equal(prevented, true);
+  await quitRequested;
+  assert.equal(await f2.engine.state.session(f2.record), null);
+  await assert.rejects(fs.stat(path.join(f2.record.stateRoot, 'gate')), { code: 'ENOENT' });
 });

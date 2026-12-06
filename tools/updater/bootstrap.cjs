@@ -197,22 +197,35 @@ async function run({ app, importMain, bundlePath, adapters = {} }) {
     return healthPromise;
   }
   let disposePromise = null;
+  let disposeFinished = false;
   async function dispose() {
     if (!disposePromise) {
       disposed = true;
       app.removeListener?.('will-quit', onQuit);
       disposePromise = (async () => {
-        if (healthPromise) await healthPromise.catch(() => {});
-        if (lease) {
-          const activeLease = lease;
-          lease = null;
-          await state.withGate(record, self, () => state.releaseSession(record, activeLease));
+        try {
+          if (healthPromise) await healthPromise.catch(() => {});
+          if (lease) {
+            const activeLease = lease;
+            lease = null;
+            await state.withGate(record, self, () => state.releaseSession(record, activeLease));
+          }
+        } finally {
+          disposeFinished = true;
         }
       })();
     }
     return disposePromise;
   }
-  function onQuit() { void dispose().catch(() => {}); }
+  function onQuit(event) {
+    if (disposeFinished) return;
+    if (event && typeof event.preventDefault === 'function' && typeof app.quit === 'function') {
+      event.preventDefault();
+      void dispose().catch(() => {}).finally(() => { app.quit(); });
+      return;
+    }
+    void dispose().catch(() => {});
+  }
   context = Object.freeze({
     get record() { return record; },
     get installed() { return launch ? receiptOf(journal.candidate.manifest) : installed; },

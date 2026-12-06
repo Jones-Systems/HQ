@@ -52,8 +52,8 @@ async function main() {
   await fs.writeFile(path.join(context.record.stateRoot, `smoke-${context.installed.buildSequence}.json`), JSON.stringify({ installed: context.installed, appName: app.getName(), userData: app.getPath('userData'), sessionData: app.getPath('sessionData'), mode: control.mode, healthy: true }));
   await new Promise(resolve => setTimeout(resolve, 750));
   ipcMain.removeHandler('hq-synthetic-shell-mounted');
-  window.destroy();
   await context.dispose();
+  window.destroy();
   app.exit(0);
 }
 
