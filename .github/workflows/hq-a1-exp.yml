@@ -1,0 +1,108 @@
+name: HQ A1 experiment (temporary, not for merge)
+
+on:
+  push:
+    branches: [perf/hq-desktop-package-ci-r1-exp]
+
+permissions:
+  contents: read
+
+jobs:
+  vitest:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { label: serial, flags: '--maxWorkers=1 --no-file-parallelism' }
+          - { label: w2, flags: '--maxWorkers=2' }
+          - { label: w3, flags: '--maxWorkers=3' }
+          - { label: default, flags: '' }
+    runs-on: macos-15
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '24.19.0'
+      - run: sysctl -n hw.ncpu hw.memsize; node -e "console.log(require('os').availableParallelism())"
+      - name: Install
+        env:
+          ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
+        run: node tools/updater/packaging/ci-run.cjs npm ci --ignore-scripts --no-audit --no-fund
+      - name: Build
+        run: node tools/updater/packaging/ci-run.cjs npm run build
+      - name: Vitest ${{ matrix.label }}
+        run: |
+          start=$(date +%s)
+          node tools/updater/packaging/ci-run.cjs node node_modules/vitest/vitest.mjs run ${{ matrix.flags }} --reporter=default --reporter=json --outputFile.json=vitest-${{ matrix.label }}.json || echo "VITEST_EXIT=$?"
+          echo "WALL ${{ matrix.label }} $(( $(date +%s) - start ))s"
+      - name: Summarize per-file durations
+        if: always()
+        run: |
+          node -e "
+          const r=JSON.parse(require('fs').readFileSync('vitest-${{ matrix.label }}.json','utf8'));
+          const files=r.testResults.map(f=>({n:f.name.replace(process.cwd()+'/',''),ms:Math.round(f.endTime-f.startTime),t:f.assertionResults.length,failed:f.assertionResults.filter(a=>a.status==='failed').length})).sort((a,b)=>b.ms-a.ms);
+          console.log(JSON.stringify({total:r.numTotalTests,passed:r.numPassedTests,failed:r.numFailedTests,pending:r.numPendingTests,todo:r.numTodoTests,files:r.testResults.length}));
+          for(const f of files.slice(0,25)) console.log(f.ms+'ms',f.t,f.failed?'FAILED '+f.failed:'',f.n);
+          console.log('FAILED FILES',JSON.stringify(files.filter(f=>f.failed).map(f=>f.n)));
+          "
+      - name: Preserve JSON report
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: vitest-${{ matrix.label }}
+          path: vitest-${{ matrix.label }}.json
+          retention-days: 3
+
+  diag:
+    runs-on: macos-15
+    timeout-minutes: 25
+    env:
+      HQ_SIGNING_MODE: adhoc-development
+      HQ_PACKAGE_ARCH: arm64
+    steps:
+      - name: Bind output roots
+        run: |
+          printf 'HQ_PACKAGE_OUTPUT=%s/hq-package-%s-%s-%s\n' "$RUNNER_TEMP" "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" "$HQ_PACKAGE_ARCH" >> "$GITHUB_ENV"
+          printf 'HQ_NATIVE_SCRATCH=%s/hq-native-smoke\n' "$RUNNER_TEMP" >> "$GITHUB_ENV"
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '24.19.0'
+      - name: Install
+        env:
+          ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
+        run: npm ci --ignore-scripts --no-audit --no-fund
+      - name: Electron runtime
+        run: node node_modules/electron/install.js
+      - name: Compile process inventory
+        run: /usr/bin/xcrun --sdk macosx clang -std=c11 -Wall -Wextra -Werror -arch arm64 tools/updater/process-inventory.c -o tools/updater/process-inventory
+      - name: Build
+        run: npm run build
+      - name: Dump runner process table before packaging
+        run: |
+          echo '--- non-system root processes (ps) ---'
+          ps -axww -o pid=,ppid=,uid=,user=,etime=,comm= | awk '$3==0' | grep -v -E ' /(System|usr/libexec|usr/sbin|usr/bin|sbin|bin|Library/Apple)/' || true
+          echo '--- unresolved (executable null) rows from process-inventory ---'
+          ./tools/updater/process-inventory | node -e "const t=JSON.parse(require('fs').readFileSync(0,'utf8'));console.log('total',t.processes.length);for(const p of t.processes.filter(p=>p.executable===null))console.log(JSON.stringify(p))"
+          echo '--- whoami / id ---'; id
+      - name: Package
+        run: node tools/updater/packaging/package.cjs
+      - name: Dump again after packaging
+        run: |
+          ps -axww -o pid=,ppid=,uid=,user=,etime=,comm= | awk '$3==0' | grep -v -E ' /(System|usr/libexec|usr/sbin|usr/bin|sbin|bin|Library/Apple)/' || true
+          ./tools/updater/process-inventory | node -e "const t=JSON.parse(require('fs').readFileSync(0,'utf8'));for(const p of t.processes.filter(p=>p.executable===null))console.log(JSON.stringify(p))"
+      - name: Native smoke
+        id: smoke
+        run: node tools/updater/packaging/native-smoke.cjs
+      - name: Dump on failure
+        if: failure() && steps.smoke.outcome == 'failure'
+        run: |
+          ps -axww -o pid=,ppid=,uid=,user=,etime=,comm= | awk '$3==0' | grep -v -E ' /(System|usr/libexec|usr/sbin|usr/bin|sbin|bin|Library/Apple)/' || true
+          ./tools/updater/process-inventory | node -e "const t=JSON.parse(require('fs').readFileSync(0,'utf8'));for(const p of t.processes.filter(p=>p.executable===null))console.log(JSON.stringify(p))"
+          ls -la "$HQ_PACKAGE_OUTPUT"
