@@ -223,6 +223,10 @@ jobs:
     env:
       ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
       HQD_SECTIONS: ${{ toJSON(matrix.sections) }}
+      # Two whole sections at a time, longest first: the wait-bound storage sections overlap the rest.
+      # Each section keeps its serial commands and node --test --test-concurrency=1. A pool of three or
+      # more measurably destabilised real-time assertions (5 ms sleeps, sub-70 ms bounds) on 4 CPUs.
+      HQD_SECTION_CONCURRENCY: '2'
       HQD_PREVIEW_CANDIDATE: ${{ github.sha }}
     steps:
       - name: Check out candidate

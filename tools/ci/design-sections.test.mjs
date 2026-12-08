@@ -4,7 +4,10 @@ import { globSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
-import { commandsFor, main, planBatches, runSections } from './design-sections.mjs';
+import {
+  commandsFor, DEFAULT_SECTION_SECONDS, main, planBatches, runSections, runSectionsConcurrently, SECTION_SECONDS, sectionConcurrency,
+  spawnToFile, startOrder,
+} from './design-sections.mjs';
 
 const workflow = readFileSync(new URL('../../.github/workflows/design-sections.yml', import.meta.url), 'utf8');
 const inventory = workflow.split('  HQD_INVENTORY: |\n')[1].split('\njobs:')[0].trim().split('\n').map(line => line.trim().split('|'));
@@ -88,5 +91,101 @@ test('CLI planner writes usable batches and rejects bad input with nonzero exit'
     assert.deepEqual(JSON.parse(readFileSync(output, 'utf8').trim().slice('batches='.length)), planBatches(sections, 4));
     assert.equal(invoke(sections, '0').status, 1);
     assert.equal(invoke([], '1').status, 1);
+  } finally { rmSync(scratch, { recursive: true, force: true }); }
+});
+
+test('the hosted batch job runs sections in a bounded pool of two', () => {
+  const job = workflow.split('\n  section:\n')[1].split('\n  sections:\n')[0];
+  assert.match(job, /\n      HQD_SECTION_CONCURRENCY: '2'\n/);
+  assert.equal(sectionConcurrency({}), 1);
+  assert.equal(sectionConcurrency({ HQD_SECTION_CONCURRENCY: '2' }), 2);
+  for (const raw of ['0', '-1', '1.5', '2x', '', '9']) assert.throws(() => sectionConcurrency({ HQD_SECTION_CONCURRENCY: raw }));
+});
+
+test('start order is a deterministic longest-first permutation with a default for unknown sections', () => {
+  const order = startOrder(sections);
+  assert.deepEqual(order, startOrder(sections));
+  assert.deepEqual(order.map(section => section.id).sort(), sections.map(section => section.id).sort());
+  const weights = order.map(section => SECTION_SECONDS[section.id] ?? DEFAULT_SECTION_SECONDS);
+  assert.deepEqual(weights, [...weights].sort((a, b) => b - a));
+  assert.deepEqual(order.slice(0, 3).map(section => section.id), ['design-store', 'app-storage', 'app']);
+  const unknown = { ...sections.find(section => section.id === 'flows'), id: 'zz-new' };
+  const withUnknown = startOrder([...sections, unknown]).map(section => section.id);
+  assert.ok(withUnknown.includes('zz-new'));
+  assert.ok(Object.values(SECTION_SECONDS).some(seconds => seconds < DEFAULT_SECTION_SECONDS));
+});
+
+function fakePool(fail = () => false) {
+  let inFlight = 0;
+  const state = { maxInFlight: 0, calls: [] };
+  state.run = async (command, file) => {
+    inFlight += 1;
+    state.maxInFlight = Math.max(state.maxInFlight, inFlight);
+    const count = state.calls.push({ command, file });
+    await new Promise(resolve => setTimeout(resolve, 2));
+    inFlight -= 1;
+    return fail(command, count) || { status: 0 };
+  };
+  return state;
+}
+
+test('pooled sections keep each exact serial command sequence, the bound and complete coverage', async () => {
+  const scratch = mkdtempSync(join(tmpdir(), 'hqd-pool-test-'));
+  try {
+    for (const concurrency of [1, 2, 3]) {
+      const pool = fakePool();
+      const lines = [];
+      assert.equal(await runSectionsConcurrently(sections, concurrency, { run: pool.run, log: line => lines.push(line), scratch }), 0);
+      assert.ok(pool.maxInFlight <= concurrency);
+      if (concurrency > 1) assert.ok(pool.maxInFlight > 1);
+      for (const section of sections) {
+        const own = pool.calls.filter(call => call.file.endsWith(`/${section.id}.log`)).map(call => call.command);
+        assert.deepEqual(own, commandsFor(section));
+        assert.equal(lines.filter(line => line === `::group::Design section (${section.id})`).length, 1);
+      }
+      assert.equal(lines.filter(line => line === '::endgroup::').length, sections.length);
+    }
+    assert.deepEqual(globSync(join(scratch, '*')), [], 'per-run log directories are removed');
+  } finally { rmSync(scratch, { recursive: true, force: true }); }
+});
+
+test('a pooled section failure skips only its later commands and fails the batch; signals fail closed', async () => {
+  const scratch = mkdtempSync(join(tmpdir(), 'hqd-pool-test-'));
+  try {
+    const failing = sections.find(section => section.id === 'annotations');
+    const pool = fakePool(command => command.env?.NODE_GLOB === failing.nodeGlob && { status: 7 });
+    const lines = [];
+    assert.equal(await runSectionsConcurrently(sections, 2, { run: pool.run, log: line => lines.push(line), scratch }), 1);
+    for (const section of sections) {
+      const own = pool.calls.filter(call => call.file.endsWith(`/${section.id}.log`)).map(call => call.command);
+      assert.deepEqual(own, section === failing ? commandsFor(section).slice(0, 2) : commandsFor(section));
+    }
+    assert.ok(lines.includes('::error::annotations: bash failed (7)'));
+    const spawnError = fakePool(() => ({ error: new Error('spawn failed'), status: null }));
+    assert.equal(await runSectionsConcurrently(sections.slice(0, 2), 2, { run: spawnError.run, log: () => {}, scratch }), 1);
+    const signalled = fakePool((command, count) => count === 1 && { signal: 'SIGTERM', status: null });
+    await assert.rejects(runSectionsConcurrently(sections, 2, { run: signalled.run, log: () => {}, scratch }), /SIGTERM/);
+    assert.equal(new Set(signalled.calls.map(call => call.file)).size, 2, 'no new section starts after a signal');
+    await assert.rejects(runSectionsConcurrently(sections, 0, { run: pool.run, log: () => {}, scratch }));
+    assert.deepEqual(globSync(join(scratch, '*')), []);
+  } finally { rmSync(scratch, { recursive: true, force: true }); }
+});
+
+test('a pooled command shares one descriptor for stdout and stderr and replays it inside its group', async () => {
+  const scratch = mkdtempSync(join(tmpdir(), 'hqd-pool-test-'));
+  try {
+    const file = join(scratch, 'out.log');
+    const result = await spawnToFile({ command: 'bash', args: ['-c', 'echo one; echo two >&2; echo "$HQD_X"; exit 3'], env: { HQD_X: 'three' } }, file);
+    assert.deepEqual(result, { status: 3, signal: null });
+    assert.equal(readFileSync(file, 'utf8'), 'one\ntwo\nthree\n');
+    assert.equal((await spawnToFile({ command: join(scratch, 'missing'), args: [] }, file)).error?.code, 'ENOENT');
+    const lines = [];
+    const section = sections.find(candidate => candidate.id === 'flows');
+    const run = (command, out) => spawnToFile({ command: 'bash', args: ['-c', `echo ran ${command.command.split('/').pop()}`] }, out);
+    assert.equal(await runSectionsConcurrently([section], 2, { run, log: line => lines.push(line), scratch }), 0);
+    assert.equal(lines[0], '::group::Design section (flows)');
+    assert.equal(lines[1], 'ran tsc\nran bash');
+    assert.match(lines[2], /^Design section \(flows\) finished in \d+\.\ds$/);
+    assert.equal(lines.at(-1), '::endgroup::');
   } finally { rmSync(scratch, { recursive: true, force: true }); }
 });
