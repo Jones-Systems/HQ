@@ -71,6 +71,8 @@ jobs:
         uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: '24.19.0'
+          # Integrity-checked npm download cache only; node_modules is still installed by the locked `npm ci` below.
+          cache: npm
       - name: Require an exact integrated source for a release tag
         if: github.event_name == 'push'
         run: node tools/updater/packaging/release-guard.cjs
@@ -78,7 +80,15 @@ jobs:
         env:
           ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
         run: node tools/updater/packaging/ci-run.cjs npm ci --ignore-scripts --no-audit --no-fund
+      - name: Restore the locked Electron download cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/hq-electron-cache
+          key: hq-electron-${{ runner.os }}-${{ matrix.arch }}-${{ hashFiles('package-lock.json') }}
       - name: Download the locked native Electron runtime
+        env:
+          # Electron verifies the archive against its bundled checksums, whether it is downloaded or cached.
+          ELECTRON_CACHE: ${{ runner.temp }}/hq-electron-cache
         run: node tools/updater/packaging/ci-run.cjs node node_modules/electron/install.js
       - name: Compile the native process inventory for this architecture
         env:
@@ -92,9 +102,13 @@ jobs:
         run: node tools/updater/packaging/ci-run.cjs node --test --test-concurrency=1 tools/updater/test/*.test.cjs tools/updater/packaging/test/*.test.cjs
       - name: Typecheck and compile desktop, renderer and nested hosts
         run: node tools/updater/packaging/ci-run.cjs npm run build
-      - name: Run desktop tests serially
+      - name: Run desktop tests with bounded workers
         id: desktop-tests
-        run: node tools/updater/packaging/ci-run.cjs node node_modules/vitest/vitest.mjs run --maxWorkers=1 --no-file-parallelism
+        # Same full discovery as foundation. One core stays free for the runner, so a 3-core arm64 host runs 2 workers.
+        run: |
+          workers=$(( $(/usr/sbin/sysctl -n hw.logicalcpu) - 1 ))
+          (( workers >= 1 )) || workers=1
+          node tools/updater/packaging/ci-run.cjs node node_modules/vitest/vitest.mjs run --maxWorkers="$workers"
       - name: Diagnose loopback name lookup after a desktop test failure
         timeout-minutes: 1
         if: failure() && steps.desktop-tests.outcome == 'failure'
