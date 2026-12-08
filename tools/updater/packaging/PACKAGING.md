@@ -181,8 +181,9 @@ The group is `hq-updates-package` in `tests/check-groups.toml`:
 node --test --test-concurrency=1 tools/updater/packaging/test/*.test.cjs
 ```
 
-The workflow runs the transaction/installer tests, root build and desktop
-tests serially, then packaging and `native-smoke.cjs`. Each expensive command
+The workflow runs the transaction/installer tests, root build and the full
+desktop Vitest discovery with bounded workers (logical CPUs minus one, at least
+one), then packaging and `native-smoke.cjs`. Each expensive command
 gets a fresh CPU/core/free-memory-lower-bound sample through `ci-run.cjs`.
 CPU at or above 85% or missing evidence holds a new start. Compiler concurrency
 is at most six and never exceeds the observed logical CPU count.

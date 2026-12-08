@@ -23,9 +23,11 @@ const csops = {
   unattributed: { ok: true, valid: true, platform: false, adhoc: false, identifier: FOREIGN, teamId: null, cdhash: HASH },
   certificate: { ok: true, valid: true, platform: false, adhoc: false, identifier: FOREIGN, teamId: TEAM, cdhash: HASH },
 };
-const uidClass = { effective: 'root', real: 'root', saved: 'root' };
-const unresolved = (pid, attestation, { ppid = 1, start = `start-${pid}`, boot = 'synthetic-boot' } = {}) =>
-  ({ pid, ppid, start, boot, executable: null, pathError: 'ENOENT', uidClass: { ...uidClass }, csops: { ...attestation } });
+// An HQ writer runs as the installing user; only a process that is root in every credential slot is privileged.
+const classes = { caller: { effective: 'caller', real: 'caller', saved: 'caller' }, root: { effective: 'root', real: 'root', saved: 'root' } };
+const uidClass = classes.caller;
+const unresolved = (pid, attestation, { ppid = 1, start = `start-${pid}`, boot = 'synthetic-boot', uid = 'caller' } = {}) =>
+  ({ pid, ppid, start, boot, executable: null, pathError: 'ENOENT', uidClass: { ...classes[uid] }, csops: { ...attestation } });
 const named = (pid, executable, ppid = 1) => ({ ...identity(executable, pid), ppid });
 const decisionOf = async (rows, options) => Object.fromEntries([...await evaluateUnresolvedProcesses(rows, options)].map(([pid, item]) => [pid, `${item.decision}:${item.basis}`]));
 
@@ -119,6 +121,28 @@ test('unresolved policy holds missing, invalid, ad-hoc and unattributed attestat
   assert.equal((await evaluateUnresolvedProcesses([named(404, '/usr/bin/true')], { codeHashes: () => assert.fail('no unresolved row') })).size, 0);
 });
 
+test('unresolved policy clears an all-root ad-hoc foreign binary only without HQ identity, owned hash, lineage or legacy evidence', async () => {
+  const OWNED = 'c'.repeat(40);
+  const privileged = (pid, attestation, options) => unresolved(pid, attestation, { ...options, uid: 'root' });
+  const none = async () => new Set();
+  // The shape of a hosted runner's provisioning daemon: root, ad-hoc, no executable path, foreign identity.
+  assert.deepEqual(await decisionOf([privileged(1000, csops.adhoc)], { legacy: false, codeHashes: none }), { 1000: 'clear:privileged-foreign' });
+  assert.deepEqual(await decisionOf([privileged(1001, csops.adhoc)], { legacy: true, codeHashes: none }), { 1001: 'hold:legacy' });
+  assert.deepEqual(await decisionOf([privileged(1002, { ...csops.adhoc, cdhash: OWNED })], { legacy: false, codeHashes: async () => new Set([OWNED]) }), { 1002: 'block:code-hash' });
+  assert.deepEqual(await decisionOf([privileged(1003, csops.adhoc)], { legacy: false }), { 1003: 'hold:code-hash-unavailable' });
+  assert.deepEqual(await decisionOf([privileged(1004, csops.adhoc)], { legacy: false, codeHashes: async () => { throw new Error('unreadable'); } }), { 1004: 'hold:code-hash-unavailable' });
+  assert.deepEqual(await decisionOf([privileged(1005, { ...csops.adhoc, identifier: 'org.jones-systems.hq.updater-test.sleeper' })], { legacy: false, codeHashes: none }), { 1005: 'block:signing-identity' });
+  assert.deepEqual(await decisionOf([named(1006, '/Applications/HQ.app/Contents/MacOS/HQ'), privileged(1007, csops.adhoc, { ppid: 1006 })], { seeds: new Set([1006]), legacy: false, codeHashes: none }), { 1007: 'block:lineage' });
+  // Privilege never rescues another signing class, and a mixed credential never counts as privileged.
+  for (const kind of ['unavailable', 'unsigned', 'invalid', 'unattributed']) {
+    assert.deepEqual(await decisionOf([privileged(1010, csops[kind])], { legacy: false, codeHashes: none }), { 1010: 'hold:attestation' }, kind);
+  }
+  for (const mixed of [{ effective: 'root', real: 'caller', saved: 'root' }, { effective: 'root', real: 'root', saved: 'other' }, { effective: 'caller', real: 'caller', saved: 'caller' }]) {
+    const row = { ...unresolved(1020, csops.adhoc), uidClass: mixed };
+    assert.deepEqual(await decisionOf([row], { legacy: false, codeHashes: none }), { 1020: 'hold:attestation' });
+  }
+});
+
 test('unresolved decisions expose only closed classes and reject open process records', async () => {
   const decisions = await evaluateUnresolvedProcesses([unresolved(500, csops.certificate), unresolved(501, csops.adhoc)], { legacy: true, codeHashes: async () => new Set() });
   for (const item of decisions.values()) {
@@ -172,12 +196,12 @@ function assertClosed(error) {
   assert.doesNotMatch(text, /\/Applications|start-|synthetic-boot/);
   return true;
 }
-const refused = (code, decision, basis, csClass, writerRelation = 'unknown') => error => {
+const refused = (code, decision, basis, csClass, writerRelation = 'unknown', expectedClass = uidClass) => error => {
   assert.equal(error.code, code);
   assert.equal(error.refusal.guard, 'writer-unresolved');
   assert.equal(error.refusal.writerRelation, writerRelation);
   assert.equal(error.refusal.liveness, 'live');
-  assert.deepEqual(error.refusal.unresolved, { decision, basis, csClass, uidClass, errno: 2 });
+  assert.deepEqual(error.refusal.unresolved, { decision, basis, csClass, uidClass: expectedClass, errno: 2 });
   return assertClosed(error);
 };
 
@@ -218,6 +242,24 @@ test('writer exclusion holds unproved unnamed executables for recovery with clos
     f.processes.set(800, unresolved(800, csops[kind]));
     await assert.rejects(exclude(f), refused('recovery-required', 'hold', 'attestation', kind));
   }
+});
+
+test('writer exclusion clears a privileged ad-hoc foreign binary unless legacy bundles are in play or the code is owned', async t => {
+  const f = await fixture(t);
+  f.processes.set(850, unresolved(850, csops.adhoc, { uid: 'caller' }));
+  await assert.rejects(exclude(f), refused('recovery-required', 'hold', 'attestation', 'adhoc'));
+  f.processes.set(850, unresolved(850, csops.adhoc, { uid: 'root' }));
+  const table = await exclude(f);
+  assert.deepEqual(table.processes.filter(row => row.executable === null).map(row => row.pid), [850]);
+
+  const owned = machO(43);
+  await fs.writeFile(path.join(f.record.targetPath, 'Contents/MacOS/owned-root-tool'), owned.bytes);
+  f.processes.set(851, unresolved(851, { ...csops.adhoc, cdhash: owned.cdhash }, { uid: 'root' }));
+  await assert.rejects(exclude(f), refused('busy', 'block', 'code-hash', 'adhoc', 'unknown', classes.root));
+
+  const adopted = await fixture(t, { kind: 'adopt' });
+  adopted.processes.set(852, unresolved(852, csops.adhoc, { uid: 'root' }));
+  await assert.rejects(exclude(adopted), refused('recovery-required', 'hold', 'legacy', 'adhoc', 'unknown', classes.root));
 });
 
 test('writer exclusion clears platform and third-party certificate code only without legacy bundles in play', async t => {
