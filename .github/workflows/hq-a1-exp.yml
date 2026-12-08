@@ -13,11 +13,14 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { label: serial, flags: '--maxWorkers=1 --no-file-parallelism' }
-          - { label: w2, flags: '--maxWorkers=2' }
-          - { label: w3, flags: '--maxWorkers=3' }
-          - { label: default, flags: '' }
-    runs-on: macos-15
+          - { label: intel-serial, runner: macos-15-intel, flags: '--maxWorkers=1 --no-file-parallelism' }
+          - { label: intel-w2a, runner: macos-15-intel, flags: '--maxWorkers=2' }
+          - { label: intel-w2b, runner: macos-15-intel, flags: '--maxWorkers=2' }
+          - { label: intel-w3, runner: macos-15-intel, flags: '--maxWorkers=3' }
+          - { label: arm-w2a, runner: macos-15, flags: '--maxWorkers=2' }
+          - { label: arm-w2b, runner: macos-15, flags: '--maxWorkers=2' }
+          - { label: arm-w2c, runner: macos-15, flags: '--maxWorkers=2' }
+    runs-on: ${{ matrix.runner }}
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -93,6 +96,12 @@ jobs:
           echo '--- whoami / id ---'; id
       - name: Package
         run: node tools/updater/packaging/package.cjs
+      - name: Time the owned code-hash walk on this runner
+        run: |
+          node -e "
+          const {rootCodeHashes}=require('./tools/updater/code-hash.cjs');
+          (async()=>{for(let i=0;i<3;i++){const t=Date.now();const h=await rootCodeHashes([process.env.HQ_PACKAGE_OUTPUT+'/HQ.app']);console.log('hashwalk',h.size,Date.now()-t,'ms')}})();
+          "
       - name: Dump again after packaging
         run: |
           ps -axww -o pid=,ppid=,uid=,user=,etime=,comm= | awk '$3==0' | grep -v -E ' /(System|usr/libexec|usr/sbin|usr/bin|sbin|bin|Library/Apple)/' || true
