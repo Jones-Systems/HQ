@@ -20,6 +20,9 @@ jobs:
     timeout-minutes: 6
     env:
       ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
+      # The runner's tmpfs, root-owned and sticky like /tmp, so storage ancestor checks see the
+      # same permissions. The Wiki and acceptance fixtures no longer wait on disk fsync.
+      TMPDIR: /dev/shm
     steps:
       - name: Check out candidate
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
