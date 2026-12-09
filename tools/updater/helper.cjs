@@ -3,6 +3,7 @@
 const { createTransaction } = require('./transaction.cjs');
 const { ensure, validateInstallation, recordPath, sameProcess } = require('./contract.cjs');
 
+function gateOwnerBusy(error) { return error?.code === 'busy' && error.refusal?.guard === 'installation-gate-owner'; }
 async function runHelper({ record, operationId, adapters = {} }) {
   record = validateInstallation(record);
   const engine = createTransaction(adapters);
@@ -31,18 +32,24 @@ async function runHelper({ record, operationId, adapters = {} }) {
   });
   while (journal.state === 'awaiting-health') {
     await sleep(200);
-    journal = await state.withGate(record, self, async () => {
-      const current = await engine.read(record);
-      ensure(current.operationId === operationId && sameProcess(current.helper, self), 'Helper ownership changed.', 'recovery-required');
-      const healthy = await engine.reconcileHealth(record, current);
-      if (healthy) return healthy.journal;
-      if (current.launch) {
-        const evidence = await native.observe(current.launch);
-        if (evidence === 'dead' || evidence === 'stale') return engine.recover(record, self, { operationId, expectedSequence: current.sequence });
-      }
-      if (now() >= current.deadline) return engine.recover(record, self, { operationId, expectedSequence: current.sequence, timeout: true });
-      return current;
-    });
+    try {
+      journal = await state.withGate(record, self, async () => {
+        const current = await engine.read(record);
+        ensure(current.operationId === operationId && sameProcess(current.helper, self), 'Helper ownership changed.', 'recovery-required');
+        const healthy = await engine.reconcileHealth(record, current);
+        if (healthy) return healthy.journal;
+        if (current.launch) {
+          const evidence = await native.observe(current.launch);
+          if (evidence === 'dead' || evidence === 'stale') return engine.recover(record, self, { operationId, expectedSequence: current.sequence });
+        }
+        if (now() >= current.deadline) return engine.recover(record, self, { operationId, expectedSequence: current.sequence, timeout: true });
+        return current;
+      });
+    } catch (error) {
+      // The launched app holds the gate while it proves writer exclusion; that is expected contention, not a
+      // reason to abandon the operation. Wait it out only until the persisted health deadline, then surface it.
+      if (!gateOwnerBusy(error) || now() >= journal.deadline) throw error;
+    }
   }
   return journal;
 }

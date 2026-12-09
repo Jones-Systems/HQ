@@ -134,12 +134,29 @@ async function fileHashes(filename, io, expectedStat = null) {
 
 // Every CodeDirectory hash of every Mach-O slice below the roots; symbolic links are never followed
 // and any enumerated entry disappearing or changing identity invalidates the walk.
-async function rootCodeHashes(roots, { fs: io = fs, maxEntries = (6 + 4 * MAX_RETAINED_OPERATIONS) * MAX_FILE_COUNT } = {}) {
+// Siblings are checked concurrently under one bound; each entry keeps every identity and ancestor check, and a
+// directory's own after-walk identity check still waits for all of its children.
+const WALK_CONCURRENCY = 16;
+async function rootCodeHashes(roots, { fs: io = fs, maxEntries = (6 + 4 * MAX_RETAINED_OPERATIONS) * MAX_FILE_COUNT, concurrency = WALK_CONCURRENCY } = {}) {
   const hashes = new Set();
   let entries = 0;
+  let active = 0;
+  let failure = null;
+  const waiting = [];
+  // Slots are held only for single leaf operations, never while awaiting children, so nesting cannot deadlock.
+  async function bounded(operation) {
+    while (active >= concurrency) await new Promise(resolve => waiting.push(resolve));
+    if (failure) throw failure;
+    active++;
+    try { return await operation(); } finally {
+      active--;
+      waiting.shift()?.();
+    }
+  }
   async function visit(filename, isRoot) {
     let stat;
-    try { stat = await io.lstat(filename); } catch (error) {
+    try { stat = await bounded(() => io.lstat(filename)); } catch (error) {
+      if (error === failure) throw error;
       if (error.code === 'ENOENT') {
         if (isRoot) return;
         throw changed();
@@ -156,22 +173,29 @@ async function rootCodeHashes(roots, { fs: io = fs, maxEntries = (6 + 4 * MAX_RE
     if (stat.isSymbolicLink()) return;
     if (stat.isDirectory()) {
       let names;
-      try { names = await io.readdir(filename); } catch (error) {
+      try { names = await bounded(() => io.readdir(filename)); } catch (error) {
+        if (error === failure) throw error;
         if (error.code === 'ENOENT') throw changed();
         throw error;
       }
       let during;
-      try { during = await io.lstat(filename); } catch { throw changed(); }
+      try { during = await bounded(() => io.lstat(filename)); } catch (error) { if (error === failure) throw error; throw changed(); }
       if (!during.isDirectory() || during.isSymbolicLink() || !sameNode(stat, during)) throw changed();
-      for (const name of names.sort()) await visit(path.join(filename, name), false);
+      await Promise.all(names.sort().map(name => visit(path.join(filename, name), false)));
       let after;
-      try { after = await io.lstat(filename); } catch { throw changed(); }
+      try { after = await bounded(() => io.lstat(filename)); } catch (error) { if (error === failure) throw error; throw changed(); }
       if (!after.isDirectory() || after.isSymbolicLink() || !sameNode(stat, after)) throw changed();
     } else if (stat.isFile()) {
-      for (const hash of await fileHashes(filename, io, stat)) hashes.add(hash);
+      for (const hash of await bounded(() => fileHashes(filename, io, stat))) hashes.add(hash);
     }
   }
-  for (const root of [...new Set(roots)].sort()) await visit(root, true);
+  try {
+    for (const root of [...new Set(roots)].sort()) await visit(root, true);
+  } catch (error) {
+    // Stop scheduling further work; in-flight leaf operations settle on their own and close their handles.
+    failure ??= error;
+    throw error;
+  }
   return hashes;
 }
 

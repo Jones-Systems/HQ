@@ -178,6 +178,13 @@ test('code hashes match the kernel CodeDirectory digest for thin, fat and altern
   assert.deepEqual([...hashes].sort(), [thin, sha1, sha384, ...universal].map(item => item.cdhash).sort());
   assert.equal(hashes.has(outside.cdhash), false, 'symbolic links are never followed');
   await assert.rejects(rootCodeHashes([root], { maxEntries: 3 }), { code: 'recovery-required' });
+  // Concurrency changes only scheduling: the serial walk finds the same set, and the bound holds in flight.
+  assert.deepEqual([...await rootCodeHashes([root], { concurrency: 1 })].sort(), [...hashes].sort());
+  let inFlight = 0, peak = 0;
+  const counted = operation => async (...args) => { peak = Math.max(peak, ++inFlight); try { return await operation(...args); } finally { inFlight--; } };
+  const countingFs = { ...fs, lstat: counted(fs.lstat), readdir: counted(fs.readdir), open: counted(fs.open) };
+  assert.deepEqual([...await rootCodeHashes([root], { fs: countingFs, concurrency: 2 })].sort(), [...hashes].sort());
+  assert.equal(peak > 1 && peak <= 2, true, `bounded walk peaked at ${peak}`);
   const truncated = Buffer.from(thin.bytes.subarray(0, 60));
   await fs.writeFile(path.join(root, 'truncated'), truncated);
   await assert.rejects(fileHashes(path.join(root, 'truncated'), fs), { code: 'recovery-required' });

@@ -104,9 +104,12 @@ jobs:
         run: node tools/updater/packaging/ci-run.cjs npm run build
       - name: Run desktop tests with bounded workers
         id: desktop-tests
-        # Same full discovery as foundation. One core stays free for the runner, so a 3-core arm64 host runs 2 workers.
+        # Same full discovery as foundation. One core stays free for the runner and workers are capped at 2: the 3-core
+        # arm64 host runs 2, and the 4-core Intel host, about twice as slow per test, also runs 2 so heavy DOM tests keep
+        # their default timeout headroom (3 workers there timed out a cross-domain round trip at 5s).
         run: |
           workers=$(( $(/usr/sbin/sysctl -n hw.logicalcpu) - 1 ))
+          (( workers <= 2 )) || workers=2
           (( workers >= 1 )) || workers=1
           node tools/updater/packaging/ci-run.cjs node node_modules/vitest/vitest.mjs run --maxWorkers="$workers"
       - name: Diagnose loopback name lookup after a desktop test failure
