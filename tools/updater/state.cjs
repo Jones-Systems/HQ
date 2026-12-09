@@ -72,8 +72,9 @@ function signatureClass(attestation) {
 /*
  * The one unresolved-process policy for writer exclusion and native smoke cleanup.
  * An executable without a current name is never exempted by path. Direct or
- * lineage evidence blocks; only an Apple platform binary or a validly
- * certificate-signed non-HQ binary, with no legacy bundle in play, clears.
+ * lineage evidence blocks; only an Apple platform binary, a validly
+ * certificate-signed non-HQ binary or a privileged (all-root) ad-hoc or unsigned
+ * non-HQ binary, with no legacy bundle in play and no owned code hash, clears.
  * Everything else holds for recovery with closed classes only.
  */
 async function evaluateUnresolvedProcesses(processes, { seeds = new Set(), references = [], bundleIds = [], legacy = true, codeHashes = null } = {}) {
@@ -109,12 +110,17 @@ async function evaluateUnresolvedProcesses(processes, { seeds = new Set(), refer
     if (descends(row, blocked())) { decide(row, 'block', 'lineage'); continue; }
     const csClass = signatureClass(row.csops);
     if (csClass === 'platform') { decide(row, 'clear', 'platform'); continue; }
-    if (csClass !== 'certificate') { decide(row, 'hold', 'attestation'); continue; }
+    // An ad-hoc signature is self-asserted and an unsigned binary asserts nothing, so either clears only for a process
+    // that is root in every credential slot. HQ never runs privileged, and its signing identities, lineage and owned
+    // code hashes were blocked above or are checked below; this is the shape of a hosted runner's provisioning daemon,
+    // whose binary is unlinked after launch (ad-hoc on Apple Silicon, unsigned on Intel).
+    const privileged = ['adhoc', 'unsigned'].includes(csClass) && Object.values(row.uidClass).every(item => item === 'root');
+    if (csClass !== 'certificate' && !privileged) { decide(row, 'hold', 'attestation'); continue; }
     const known = await knownHashes();
     if (!(known instanceof Set)) decide(row, 'hold', 'code-hash-unavailable');
     else if (known.has(row.csops.cdhash)) decide(row, 'block', 'code-hash');
     else if (legacy) decide(row, 'hold', 'legacy');
-    else decide(row, 'clear', 'third-party');
+    else decide(row, 'clear', privileged ? 'privileged-foreign' : 'third-party');
   }
   // A later block (code hash) still makes every unresolved descendant a writer.
   for (let changed = true; changed;) {

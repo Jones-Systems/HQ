@@ -181,8 +181,10 @@ The group is `hq-updates-package` in `tests/check-groups.toml`:
 node --test --test-concurrency=1 tools/updater/packaging/test/*.test.cjs
 ```
 
-The workflow runs the transaction/installer tests, root build and desktop
-tests serially, then packaging and `native-smoke.cjs`. Each expensive command
+The workflow runs the transaction/installer tests, root build and the full
+desktop Vitest discovery with bounded workers (Apple Silicon: logical CPUs
+minus one, capped at two, at least one; Intel: one), then packaging and
+`native-smoke.cjs`. Each expensive command
 gets a fresh CPU/core/free-memory-lower-bound sample through `ci-run.cjs`.
 CPU at or above 85% or missing evidence holds a new start. Compiler concurrency
 is at most six and never exceeds the observed logical CPU count.
@@ -241,7 +243,16 @@ kernel-reported executable paths; neither reads process argument strings.
 A same-birth live process whose executable has no current name is reported as
 unresolved with closed code-signing attestation. The updater's shared
 unresolved-process policy decides whether cleanup still owns it; cleanup waits
-for such a process and never signals it.
+for such a process and never signals it. When the policy needs owned code
+hashes it walks the owned roots with at most 16 entries in flight; every entry
+keeps its identity and ancestor checks. A retained helper awaiting health treats
+a live launched app's hold on the installation gate as expected contention and
+keeps waiting, but only until the persisted health deadline. The synthetic app,
+which exits right after health, first lets its own launch's transaction commit
+and retries a busy installation gate within its watchdog, as a real caller would.
+The smoke observes each journey for up to four minutes and each process drain
+for up to 90 seconds. These are observation windows only; the helper's own
+initiating-exit and health deadlines still decide every outcome.
 Package-output cleanup requires its exact invocation marker.
 
 ## Release workflow
