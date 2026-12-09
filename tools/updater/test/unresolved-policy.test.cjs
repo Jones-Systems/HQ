@@ -133,8 +133,13 @@ test('unresolved policy clears an all-root ad-hoc foreign binary only without HQ
   assert.deepEqual(await decisionOf([privileged(1004, csops.adhoc)], { legacy: false, codeHashes: async () => { throw new Error('unreadable'); } }), { 1004: 'hold:code-hash-unavailable' });
   assert.deepEqual(await decisionOf([privileged(1005, { ...csops.adhoc, identifier: 'org.jones-systems.hq.updater-test.sleeper' })], { legacy: false, codeHashes: none }), { 1005: 'block:signing-identity' });
   assert.deepEqual(await decisionOf([named(1006, '/Applications/HQ.app/Contents/MacOS/HQ'), privileged(1007, csops.adhoc, { ppid: 1006 })], { seeds: new Set([1006]), legacy: false, codeHashes: none }), { 1007: 'block:lineage' });
-  // Privilege never rescues another signing class, and a mixed credential never counts as privileged.
-  for (const kind of ['unavailable', 'unsigned', 'invalid', 'unattributed']) {
+  // The Intel shape of the same daemon is unsigned: it clears under the same evidence, but has no code hash to own.
+  assert.deepEqual(await decisionOf([privileged(1008, csops.unsigned)], { legacy: false, codeHashes: none }), { 1008: 'clear:privileged-foreign' });
+  assert.deepEqual(await decisionOf([privileged(1009, csops.unsigned)], { legacy: true, codeHashes: none }), { 1009: 'hold:legacy' });
+  assert.deepEqual(await decisionOf([named(1006, '/Applications/HQ.app/Contents/MacOS/HQ'), privileged(1011, csops.unsigned, { ppid: 1006 })], { seeds: new Set([1006]), legacy: false, codeHashes: none }), { 1011: 'block:lineage' });
+  assert.deepEqual(await decisionOf([unresolved(1012, csops.unsigned)], { legacy: false, codeHashes: none }), { 1012: 'hold:attestation' });
+  // Privilege never rescues a missing, invalid or unattributed attestation, and a mixed credential never counts as privileged.
+  for (const kind of ['unavailable', 'invalid', 'unattributed']) {
     assert.deepEqual(await decisionOf([privileged(1010, csops[kind])], { legacy: false, codeHashes: none }), { 1010: 'hold:attestation' }, kind);
   }
   for (const mixed of [{ effective: 'root', real: 'caller', saved: 'root' }, { effective: 'root', real: 'root', saved: 'other' }, { effective: 'caller', real: 'caller', saved: 'caller' }]) {
