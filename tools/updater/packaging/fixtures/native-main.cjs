@@ -7,6 +7,28 @@ const assert = require('node:assert/strict');
 const { fixtureReporter } = require('./native-diagnostics.cjs');
 const report = fixtureReporter(__dirname, 'main');
 const context = require('../tools/updater/bootstrap.cjs').getContext();
+const { createTransaction } = require('../tools/updater/transaction.cjs');
+
+// A real HQ session keeps running after health; this fixture exits right after it. Like a real caller it first
+// lets its own launch's transaction commit (the retained helper holds the installation gate to do so), and it
+// treats a busy gate as retryable. Both stay bounded inside the watchdog; no updater gate is bypassed.
+async function settled(deadline) {
+  const engine = createTransaction();
+  for (;;) {
+    const journal = await engine.read(context.record);
+    if (!journal || ['committed', 'restored'].includes(journal.state)) return;
+    if (Date.now() >= deadline) throw new Error('Synthetic launch transaction did not settle');
+    await new Promise(resolve => setTimeout(resolve, 200));
+  }
+}
+async function retryingBusyGate(operation, deadline) {
+  for (;;) {
+    try { return await operation(); } catch (error) {
+      if (error?.code !== 'busy' || error.refusal?.guard !== 'installation-gate-owner' || Date.now() >= deadline) throw error;
+      await new Promise(resolve => setTimeout(resolve, 200));
+    }
+  }
+}
 
 async function main() {
   report('entered');
@@ -47,7 +69,9 @@ async function main() {
   });
   await window.loadFile(path.join(__dirname, 'native-shell.html'));
   await mounted;
-  if (control.mode === 'schedule') await context.schedule(control.candidate);
+  const deadline = Date.now() + 15000;
+  await settled(deadline);
+  if (control.mode === 'schedule') await retryingBusyGate(() => context.schedule(control.candidate), deadline);
   await fs.writeFile(path.join(context.record.userData, 'synthetic-preserved.txt'), 'same profile across updates');
   await fs.writeFile(path.join(context.record.stateRoot, `smoke-${context.installed.buildSequence}.json`), JSON.stringify({ installed: context.installed, appName: app.getName(), userData: app.getPath('userData'), sessionData: app.getPath('sessionData'), mode: control.mode, healthy: true }));
   await new Promise(resolve => setTimeout(resolve, 750));
