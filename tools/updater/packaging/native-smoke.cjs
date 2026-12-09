@@ -19,7 +19,12 @@ const { rootCodeHashes } = require('../code-hash.cjs');
 
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 const read = file => JSON.parse(fs.readFileSync(file, 'utf8'));
-async function until(label, condition, timeout = 45000) {
+// How long the smoke observes, not product deadlines: the helper's own initiating-exit (30s) and health (60s)
+// deadlines still decide every outcome. On hosted runners one journey's activation (bundle copy with per-file fsync,
+// deep signature checks, owned-code walks) alone outlasted the former 45s window while still progressing.
+const JOURNEY_WAIT = 240000;
+const DRAIN_WAIT = 90000;
+async function until(label, condition, timeout = JOURNEY_WAIT) {
   const deadline = Date.now() + timeout;
   while (Date.now() < deadline) { const result = await condition(); if (result) return result; await sleep(150); }
   throw Object.assign(new Error(`Native smoke timed out: ${label}`), { diagnosticCategory: 'wait-timeout' });
@@ -81,7 +86,7 @@ async function smoke({ output = process.env.HQ_PACKAGE_OUTPUT, scratchParent = p
       const identity = { pid: item.pid, start: item.start, boot: item.boot, executable: item.executable };
       if (await native.observe(identity) === 'live') process.kill(item.pid, 'SIGTERM');
     }
-    await until('synthetic processes exit', async () => (await ownProcesses(root)).length === 0, 30000);
+    await until('synthetic processes exit', async () => (await ownProcesses(root)).length === 0, DRAIN_WAIT);
   }
   try {
     await withOwnedDirectory(scratchParent, 'hq-native-', async scratch => {

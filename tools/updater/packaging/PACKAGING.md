@@ -247,6 +247,9 @@ hashes it walks the owned roots with at most 16 entries in flight; every entry
 keeps its identity and ancestor checks. A retained helper awaiting health treats
 a live launched app's hold on the installation gate as expected contention and
 keeps waiting, but only until the persisted health deadline.
+The smoke observes each journey for up to four minutes and each process drain
+for up to 90 seconds. These are observation windows only; the helper's own
+initiating-exit and health deadlines still decide every outcome.
 Package-output cleanup requires its exact invocation marker.
 
 ## Release workflow

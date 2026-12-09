@@ -9,7 +9,7 @@ const { withOwnedDirectory } = require('../owned-directory.cjs');
 
 const scratch = path.resolve(__dirname, '../.scratch');
 
-test('code-zero installer handoff still fails at 45s and snapshots before drain/removal', async () => {
+test('code-zero installer handoff still fails at the four-minute journey window and snapshots before drain/removal', async () => {
   const { runInNewContext } = require('node:vm');
   await withOwnedDirectory(scratch, 'handoff-timeout-', async root => {
     const output = path.join(root, 'output'), nativeScratch = path.join(root, 'native');
@@ -64,7 +64,7 @@ test('code-zero installer handoff still fails at 45s and snapshots before drain/
     });
     await assert.rejects(module.exports.smoke({ output, scratchParent: nativeScratch }), /Native smoke timed out: lifecycle fresh commits/);
     assert.equal(installed, true);
-    assert.equal(elapsed, 45000);
+    assert.equal(elapsed, 240000);
     assert.equal(drained, true);
     assert.equal(fs.existsSync(owned), false);
     const raw = fs.readFileSync(primary, 'utf8'), snapshot = JSON.parse(raw);
