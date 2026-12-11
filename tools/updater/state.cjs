@@ -77,7 +77,15 @@ function signatureClass(attestation) {
  * non-HQ binary, with no legacy bundle in play and no owned code hash, clears.
  * Everything else holds for recovery with closed classes only.
  */
+// Every row must be a record. Unresolved decisions and the lineage walk behind them are keyed by PID, so once a
+// row is unresolved no PID may appear twice; otherwise one row's evidence could stand for another's. Resolved rows
+// are checked one by one, where a repeated PID can only add refusals.
+function usableProcessRows(processes) {
+  return Array.isArray(processes) && processes.every(row => row !== null && typeof row === 'object' && !Array.isArray(row))
+    && (processes.every(row => row.executable !== null) || new Set(processes.map(row => row.pid)).size === processes.length);
+}
 async function evaluateUnresolvedProcesses(processes, { seeds = new Set(), references = [], bundleIds = [], legacy = true, codeHashes = null } = {}) {
+  ensure(usableProcessRows(processes), 'Process rows are malformed or ambiguous.');
   const decisions = new Map();
   const unresolved = processes.filter(row => row.executable === null);
   if (unresolved.length === 0) return decisions;
@@ -268,7 +276,7 @@ function isOwnElectronFrameworkChild(process, self, record, table, helperPaths) 
     try { table = await native.processTable(); } catch (error) {
       throw annotateRefusal(error, () => ({ guard: 'writer-inventory', ownerRelation: allowed.length ? 'other' : 'unknown', helperRelation: 'unknown', liveness: 'unknown', writerRelation: 'unknown' }));
     }
-    ensureRefusal(table?.complete === true && typeof table.boot === 'string' && Array.isArray(table.processes), 'Process exclusion evidence is unavailable.', 'recovery-required', () => ({ guard: 'writer-inventory' }));
+    ensureRefusal(table?.complete === true && typeof table.boot === 'string' && usableProcessRows(table.processes), 'Process exclusion evidence is unavailable.', 'recovery-required', () => ({ guard: 'writer-inventory' }));
     const roots = [record.targetPath, record.stateRoot];
     const history = path.join(record.stateRoot, 'history');
     let names;
