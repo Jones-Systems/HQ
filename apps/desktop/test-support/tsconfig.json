@@ -10,6 +10,9 @@
     "design-e2e/**/*.ts",
     "../electron/design-host.e2e.failures.test.ts",
     "../electron/design-host.e2e.sections.test.ts",
+    "../electron/ipc-channel-inventory.test.ts",
+    "../electron/design-transport-contract.test.ts",
+    "ipc-inventory.ts",
     "vitest.config.ts"
   ]
 }
