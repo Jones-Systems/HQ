@@ -7,7 +7,7 @@ const path = require('node:path');
 const crypto = require('node:crypto');
 const { evaluateUnresolvedProcesses, hqSigningIdentifier, signatureClass } = require('../state.cjs');
 const { rootCodeHashes, fileHashes, codeDirectoryHashes } = require('../code-hash.cjs');
-const { atomicWrite, transactionPaths } = require('../contract.cjs');
+const { atomicWrite, transactionPaths, receiptOf } = require('../contract.cjs');
 const { fixture, identity } = require('./fixtures.cjs');
 
 // Synthetic signing claims only; none of these names a real foreign program.
@@ -340,4 +340,37 @@ test('code hash walk fails closed when an enumerated file vanishes or a director
     },
   };
   await assert.rejects(rootCodeHashes([root], { fs: swappingFs }), { code: 'recovery-required' });
+});
+
+// W11 seeded-property finding. Before: unresolved decisions and lineage were keyed by PID without checking
+// uniqueness. A platform row cleared an unattested unnamed row sharing its PID, so excludeWriters cleared the table
+// and recover() rolled back (state restored) with that process live. A second row for an intermediate parent cut an
+// unnamed grandchild's lineage to an HQ seed, so the policy cleared it as platform instead of blocking it. A null
+// row threw an untyped TypeError and recover() recorded no hold. Tables without unnamed rows keep their per-row
+// handling, where a repeated resolved PID can only add refusals.
+test('regression W11-R1: duplicate PIDs and non-record rows are refused, never aliased into a clearance', async t => {
+  const twin = [unresolved(300, csops.platform), unresolved(300, csops.unavailable)];
+  await assert.rejects(evaluateUnresolvedProcesses(twin, { legacy: false, codeHashes: async () => new Set() }), { name: 'UpdateError', code: 'invalid' });
+  const parent = { pid: 310, ppid: 200, start: 'start-310', boot: 'synthetic-boot', executable: '/usr/bin/synthetic-parent' };
+  const lineage = [parent, unresolved(311, csops.platform, { ppid: 310 })];
+  assert.equal((await evaluateUnresolvedProcesses(lineage, { seeds: new Set([200]), legacy: false })).get(311).basis, 'lineage');
+  await assert.rejects(evaluateUnresolvedProcesses([...lineage, { ...parent, ppid: 1 }], { seeds: new Set([200]), legacy: false }), { name: 'UpdateError', code: 'invalid' });
+  assert.equal((await evaluateUnresolvedProcesses([parent, { ...parent, ppid: 1 }], { seeds: new Set([200]), legacy: false })).size, 0);
+  for (const row of [null, [], 'process', 7]) {
+    await assert.rejects(evaluateUnresolvedProcesses([unresolved(301, csops.platform), row], { legacy: false }), { name: 'UpdateError', code: 'invalid' });
+  }
+  const f = await fixture(t);
+  await f.prepare();
+  const journal = await f.activate();
+  for (const rows of [twin, [null]]) {
+    f.native.processTable = async () => ({ complete: true, boot: 'synthetic-boot', processes: [{ ...f.self, ppid: 0 }, ...rows] });
+    await assert.rejects(exclude(f), error => error.code === 'recovery-required' && error.refusal.guard === 'writer-inventory');
+    const current = await f.engine.read(f.record);
+    const held = await f.locked(() => f.engine.recover(f.record, f.self, { operationId: current.operationId, expectedSequence: current.sequence }));
+    assert.equal(held.state, 'held');
+    assert.equal(held.reason, 'unknown-process');
+    // Nothing moved: the candidate stays installed and the prior bundle stays retained for rollback.
+    assert.deepEqual(await f.native.verifyBundle(f.record.targetPath, receiptOf(f.candidate.manifest)), receiptOf(f.candidate.manifest));
+    assert.deepEqual(await f.native.verifyBundle(journal.priorPath, f.prior), f.prior);
+  }
 });
