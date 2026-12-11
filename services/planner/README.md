@@ -58,8 +58,29 @@ The `planner-service` group in `tests/check-groups.json` records these two
 commands plus `PYTHONDONTWRITEBYTECODE=1 python3 contract/generate.py --check`,
 and names `tests/test_contract.py` as the contract drift check. The
 `planner-cross` group runs the CLI's real-service E2E from `tools/hq-cli`
-(`HQ_CLI_E2E=1 node --test --test-concurrency=1 test/e2e/planner.test.mjs`);
+(`HQ_CLI_E2E=1 node --test --test-concurrency=1 test/e2e/planner.test.mjs test/e2e/exactly-once.test.mjs`);
 run it after any change under `planning/` or `contract/`.
+
+Three of the Python modules are seeded property suites. They use fixed seeds
+(1, 7, 42, 1337, 20261211), so every run sends the same requests, and a
+failure names the seed and step that reproduce it.
+
+- `tests/test_stateful_properties.py` sends generated request sequences
+  through the HTTP boundary and, after each one, compares the answer and
+  everything stored with an independent reference model
+  (`tests/planner_model.py`): revisions, board order, request-ID replay and
+  retention, history, settings, imports and backups. It also restarts the
+  store, continues on a copy taken mid-run, and rebuilds the store as a power
+  cut would leave it at every commit in the write-ahead log.
+- `tests/test_boundary_properties.py` plants one fault at each position of
+  every write body and sends malformed headers, request targets and HTTP
+  framing. Every request is answered, never with a 5xx, and a refusal leaves
+  every stored byte as it was.
+- `tests/test_property_regressions.py` holds one named test for each defect
+  those two found.
+
+Each suite fails if its fixed seeds stop reaching an operation class or a
+refusal it lists. `HQ_PLANNER_PROPERTY_SEEDS=3,99` adds seeds to a local run.
 
 The Python tests put their scratch under `tests/.scratch/`, one
 `TemporaryDirectory` per test. The context manager removes it whether a test
@@ -163,7 +184,8 @@ Any insertion failure rolls back the whole batch. `dry_run: true` returns
 history or a request record. The body limit remains 256 KiB; oversized bodies
 return 413.
 
-Mutation request IDs use `X-Request-Id` and match `[A-Za-z0-9-]{8,64}`.
+Mutation request IDs use `X-Request-Id` and match `[A-Za-z0-9-]{8,64}`. Any
+other value, an empty one included, is refused with 400 `bad_request_id`.
 While retained, the same ID and exact method/path/body bytes return the original
 response with `X-Replayed: 1`; changed bytes return 422 `request_id_reused`.
 Only the latest 2,000 request records are retained. **Never resend an unknown

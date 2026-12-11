@@ -27,7 +27,7 @@ from pathlib import Path
 
 from . import examples as _examples
 from .dates import describe as describe_date
-from .dates import new_id, with_derived
+from .dates import new_id, shown_key, with_derived
 from .validation import (
     DEFAULT_SETTINGS,
     EDITABLE_FIELDS,
@@ -67,6 +67,16 @@ class StoreError(Exception):
 
     def payload(self) -> dict:
         return {"error": self.code, "message": self.message, **self.extra}
+
+
+def _strict_json(value: object) -> bool:
+    """True if ``value`` can be served again as JSON: no NaN or Infinity, which a
+    browser refuses to parse, and no lone surrogate, which cannot be encoded."""
+    try:
+        json.dumps(value, ensure_ascii=False, allow_nan=False).encode("utf-8")
+    except (ValueError, RecursionError):
+        return False
+    return True
 
 
 def utc_now() -> str:
@@ -698,7 +708,7 @@ class Store:
                 continue
             unknown = set(raw) - meta_keys - set(EDITABLE_FIELDS)
             if unknown:
-                problems.append(f"{label}: unknown field(s) {', '.join(sorted(unknown))}.")
+                problems.append(f"{label}: unknown field(s) {', '.join(shown_key(k) for k in sorted(unknown))}.")
                 continue
             try:
                 values = normalize_fields({k: raw[k] for k in EDITABLE_FIELDS if k in raw}, creating=True)
@@ -739,7 +749,8 @@ class Store:
                 if (not isinstance(entry, dict) or not is_item_id(entry.get("item_id"))
                         or entry["item_id"] not in seen
                         or entry.get("action") not in HISTORY_ACTIONS
-                        or not is_timestamp(entry.get("at")) or not isinstance(entry.get("detail"), dict)):
+                        or not is_timestamp(entry.get("at")) or not isinstance(entry.get("detail"), dict)
+                        or not _strict_json(entry["detail"])):
                     problems.append(f"History entry {index + 1} is malformed.")
                     break
                 history.append({k: entry[k] for k in ("item_id", "at", "action", "detail")})

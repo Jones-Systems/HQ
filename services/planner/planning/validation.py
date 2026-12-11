@@ -323,6 +323,11 @@ def _references(value: object, errors: list) -> list | None:
             errors.append({"field": "references", "message": f"Reference {i + 1} has an unknown kind."})
             return None
         raw_label = raw.get("label")
+        if isinstance(raw_label, str) and isinstance(raw.get("url"), str) and raw_label.strip() == raw["url"].strip():
+            # A reference given by its link alone is stored labelled with that link,
+            # which may be longer than a label. Saves, imports and restores send that
+            # stored form back, so it is read as the link-only reference it is.
+            raw_label = None
         label = "" if raw_label is None else _single_line(raw_label, "references", MAX_REF_LABEL, errors)
         if label is None:
             return None
@@ -466,7 +471,7 @@ def normalize_settings(raw: object, current: dict) -> dict:
             else:
                 errors.append({"field": key, "message": "Use a whole number of days from 1 to 365."})
         else:
-            errors.append({"field": key, "message": "Unknown setting."})
+            errors.append({"field": shown_key(key), "message": "Unknown setting."})
     if errors:
         raise ValidationError(errors)
     return out
