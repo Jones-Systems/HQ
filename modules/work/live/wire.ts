@@ -276,6 +276,9 @@ export type ParamsCheck<T> = { ok: true; value: T } | { ok: false; error: Planne
  * so the service, the authority, still sees and rejects them.
  */
 export function canonicalFields<T extends NewItemFields | Record<string, unknown>>(fields: T, features: readonly string[]): ParamsCheck<T> {
+  // Not an object of fields: refused before anything is sent, as the service refuses it, never thrown as a TypeError
+  // that a caller would have to treat as a write of unknown outcome.
+  if (!isRecord(fields)) return { ok: false, error: { kind: 'invalid', errors: [{ field: 'body', message: 'Expected an object of fields.' }] } };
   const raw = present(fields as Json) as Json;
   const out: Json = {};
   const ordered = [...EDITABLE_FIELDS, ...Object.keys(raw).filter((k) => !(EDITABLE_FIELDS as readonly string[]).includes(k))];

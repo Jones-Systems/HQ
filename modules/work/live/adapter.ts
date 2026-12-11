@@ -312,6 +312,8 @@ export function createPlannerLive(transport: PlannerTransport): PlannerLive {
   /** The anchor as the flat move fields: exactly one of `after_id`, `before_id` or `place`. */
   const anchorOf = (anchor: Anchor): Pick<WorkServiceParams['move'], 'after_id' | 'before_id' | 'place'> => {
     const a = anchor as { after_id?: string; before_id?: string; place?: 'top' | 'bottom' };
+    // The service refuses both neighbours at once; dropping one here would apply a move it never accepts.
+    if (a.after_id != null && a.before_id != null) return fail({ kind: 'invalid', errors: [{ field: 'body', message: 'Give either after_id or before_id, not both.' }] });
     if (a.after_id !== undefined) return { after_id: a.after_id };
     if (a.before_id !== undefined) return { before_id: a.before_id };
     return a.place !== undefined ? { place: a.place } : {};

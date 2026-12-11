@@ -294,6 +294,13 @@ export function createWorkStore(port: PlannerPort, options: WorkStoreOptions = {
   let persistedUnconfirmed: UnconfirmedWrite[] = state.unconfirmed;
   let persistedText = JSON.stringify({ queued: [], unconfirmed: [] });
 
+  /**
+   * Rises each time the store learns item records from the Planner; `heardAt` keeps when each item was last learned.
+   * A conflict's current item carries no state version, so answers are ordered against it by when they were requested.
+   */
+  let heard = 0;
+  const heardAt = new Map<string, number>();
+
   const stamp = () => now().toISOString();
   const localId = (prefix: string) => `${prefix}-${(counter += 1)}`;
   const isOffline = () => connection.status === 'offline';
@@ -391,6 +398,23 @@ export function createWorkStore(port: PlannerPort, options: WorkStoreOptions = {
     return state.confirmed?.items.find((item) => item.id === id);
   }
 
+  /** Notes that these item records were just learned from the Planner. */
+  function learned(items: readonly Item[]) {
+    if (!items.length) return;
+    heard += 1;
+    for (const item of items) heardAt.set(item.id, heard);
+  }
+
+  /**
+   * The copy of an item to hold when the answer to a request sent at `sentAt` brings `incoming`. The answer is the
+   * Planner's newer word, unless the held copy was learned after the request was sent and has a higher revision: then
+   * the answer may predate it, and revisions only rise.
+   */
+  function newest(incoming: Item, sentAt: number): Item {
+    const held = confirmedItem(incoming.id);
+    return held && held.revision > incoming.revision && (heardAt.get(incoming.id) ?? 0) > sentAt ? held : incoming;
+  }
+
   /** Serializes writes per item so each is sent at the latest confirmed revision. */
   function serial<T>(key: string, task: () => Promise<T>): Promise<T> {
     const previous = chains.get(key) ?? Promise.resolve();
@@ -417,6 +441,8 @@ export function createWorkStore(port: PlannerPort, options: WorkStoreOptions = {
         const held = items.find((item) => item.id === update.id);
         if (!held) items = [...items, update];
         else if (update.revision > held.revision || (newer && update.revision === held.revision)) items = items.map((item) => item.id === update.id ? update : item);
+        else continue;
+        learned([update]);
       }
       if (newer || items !== confirmed.items) {
         set({ confirmed: { ...confirmed, items, stateVersion: Math.max(known, result.stateVersion), settings: newer && 'settings' in result ? result.settings : confirmed.settings } });
@@ -426,11 +452,16 @@ export function createWorkStore(port: PlannerPort, options: WorkStoreOptions = {
   }
 
   async function refresh(): Promise<boolean> {
+    const sentAt = heard;
     try {
       const snapshot = await port.snapshot();
       if (state.confirmed && snapshot.stateVersion < state.confirmed.stateVersion) return true;
       if (goOnline(snapshot.observedAt, snapshot.features) && queueEnabled) flushDue = true;
-      set({ confirmed: snapshot, load: 'ready', lastSyncedAt: snapshot.observedAt, refreshDue: false });
+      // A snapshot requested before a newer copy of an item was learned keeps that copy; the next poll reads again.
+      const items = snapshot.items.map((item) => newest(item, sentAt));
+      const kept = items.some((item, i) => item !== snapshot.items[i]);
+      learned(snapshot.items.filter((item, i) => item === items[i]));
+      set({ confirmed: kept ? { ...snapshot, items } : snapshot, load: 'ready', lastSyncedAt: snapshot.observedAt, refreshDue: kept });
       flagPossiblySaved();
       return true;
     } catch (reason) {
@@ -465,7 +496,7 @@ export function createWorkStore(port: PlannerPort, options: WorkStoreOptions = {
   const targetOf = (write: WriteOp) => ('id' in write ? write.id : null);
 
   /** Settles a failed send. Returns the outcome; `unknown` queues the exact request. */
-  function settleFailure(write: WriteOp, requestId: string, error: PlannerError, baseVersion: number, attemptedAt: string): Exclude<WriteOutcome, { status: 'saved' }> {
+  function settleFailure(write: WriteOp, requestId: string, error: PlannerError, baseVersion: number, attemptedAt: string, sentAt: number): Exclude<WriteOutcome, { status: 'saved' }> {
     const pending = state.pending.filter((p) => p.requestId !== requestId);
     if (error.kind === 'unknown') {
       if (isOffline()) answered(stamp());
@@ -474,7 +505,7 @@ export function createWorkStore(port: PlannerPort, options: WorkStoreOptions = {
     if (error.kind === 'unavailable') goOffline(error.reason);
     else answered(stamp());
     set({ pending });
-    applyError(write, requestId, error);
+    applyError(write, requestId, error, sentAt);
     return { status: 'failed', error };
   }
 
@@ -485,9 +516,11 @@ export function createWorkStore(port: PlannerPort, options: WorkStoreOptions = {
     return { status: 'unconfirmed', requestId: entry.requestId };
   }
 
-  function applyError(write: WriteOp, requestId: string, error: PlannerError) {
+  /** `sentAt`: `heard` when the refused request was sent. */
+  function applyError(write: WriteOp, requestId: string, error: PlannerError, sentAt: number) {
     if (error.kind === 'revision_conflict' && state.confirmed) {
-      const current = error.current;
+      const current = newest(error.current, sentAt);
+      if (current === error.current) learned([current]);
       const items = state.confirmed.items.map((item) => item.id === current.id ? current : item);
       set({ confirmed: { ...state.confirmed, items }, conflicts: [...state.conflicts.filter((c) => c.itemId !== current.id), { itemId: current.id, requestId, current, attempted: write }] });
     } else if (error.kind === 'order_conflict') {
@@ -512,6 +545,7 @@ export function createWorkStore(port: PlannerPort, options: WorkStoreOptions = {
     if (slot) pendingDurable.set(requestId, { requestId, write: clone(write), attemptedAt, baseVersion, state: 'unconfirmed', possiblySavedIds: [], intent: null });
     set({ pending: [...state.pending, { requestId, write }] });
     if (slot) await slot.settle();
+    const sentAt = heard;
     try {
       const result = await send(write, requestId) as R;
       savedAt = stamp();
@@ -530,7 +564,7 @@ export function createWorkStore(port: PlannerPort, options: WorkStoreOptions = {
         goOffline(error.reason);
         return enqueue<R>(write, keep, requestId);
       }
-      return settleFailure(write, requestId, error, baseVersion, attemptedAt);
+      return settleFailure(write, requestId, error, baseVersion, attemptedAt, sentAt);
     }
   }
 
@@ -577,7 +611,8 @@ export function createWorkStore(port: PlannerPort, options: WorkStoreOptions = {
 
   function patchItem(id: string, patch: ItemPatch): Promise<WriteOutcome> {
     return serial(id, async () => {
-      if ('status' in patch) return localInvalid([{ field: 'status', message: 'Status changes use move.' }]);
+      // A non-object patch falls through to the field validation, which refuses it; `in` would throw on it.
+      if (typeof patch === 'object' && patch !== null && 'status' in patch) return localInvalid([{ field: 'status', message: 'Status changes use move.' }]);
       const normalized = normalizeFields(patch, { creating: false, features: features() });
       if (!normalized.ok) return localInvalid(normalized.errors);
       const item = confirmedItem(id);
@@ -676,7 +711,7 @@ export function createWorkStore(port: PlannerPort, options: WorkStoreOptions = {
     return 'confirmed';
   }
 
-  function recoveryFailure(entry: UnconfirmedWrite, error: PlannerRecoveryError): RecoveryOutcome {
+  function recoveryFailure(entry: UnconfirmedWrite, error: PlannerRecoveryError, sentAt = heard): RecoveryOutcome {
     switch (error.kind) {
       case 'replay_indeterminate':
         answered(stamp());
@@ -704,7 +739,7 @@ export function createWorkStore(port: PlannerPort, options: WorkStoreOptions = {
       default:
         // An apply the service refused rolled back: it did not land, now or before.
         set({ unconfirmed: state.unconfirmed.filter((u) => u.requestId !== entry.requestId) });
-        applyError(entry.write, entry.requestId, error);
+        applyError(entry.write, entry.requestId, error, sentAt);
         if (error.kind === 'revision_conflict') notify('warning', 'An unconfirmed change was not applied: the item changed since. Its current version is shown.');
         else if (error.kind !== 'order_conflict') notify('danger', 'An unconfirmed change was rejected by the Planner.');
         return 'resolved';
@@ -728,11 +763,12 @@ export function createWorkStore(port: PlannerPort, options: WorkStoreOptions = {
   /** The explicit Apply: a replay resend, offered only after a Check proved the write never landed. */
   async function apply(entry: UnconfirmedWrite): Promise<RecoveryOutcome> {
     if (!recovery || entry.recovery?.kind !== 'not_applied') return 'refused';
+    const sentAt = heard;
     try {
       const answer = await recovery.apply(entry.requestId);
       return confirm(entry, answer.result, answer.outcome === 'applied_now' ? 'An unconfirmed change is now saved.' : 'An unconfirmed change was already saved; confirmed.');
     } catch (reason) {
-      return recoveryFailure(entry, recoveryErrorOf(reason, entry.requestId, 'apply'));
+      return recoveryFailure(entry, recoveryErrorOf(reason, entry.requestId, 'apply'), sentAt);
     }
   }
 
@@ -869,6 +905,7 @@ export function createWorkStore(port: PlannerPort, options: WorkStoreOptions = {
         return 'stop';
       }
       let result: WriteResult | SettingsResult;
+      const sentAt = heard;
       try {
         result = await send(write, requestId);
       } catch (reason) {
@@ -888,7 +925,8 @@ export function createWorkStore(port: PlannerPort, options: WorkStoreOptions = {
         answered(stamp());
         if (error.kind === 'revision_conflict' && state.confirmed) {
           // The item moved on since: its current version is the new confirmed one, and the swap is run once more.
-          const { current } = error;
+          const current = newest(error.current, sentAt);
+          if (current === error.current) learned([current]);
           set({ confirmed: { ...state.confirmed, items: state.confirmed.items.map((item) => item.id === current.id ? current : item) } });
           changeEntry(queueId, (q) => ({ ...q, state: 'queued' }));
           if (attempt === 0) continue;
