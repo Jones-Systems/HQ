@@ -86,7 +86,15 @@ def error(status: int, code: str, message: str, **extra) -> Response:
     return json_response(status, {"error": code, "message": message, **extra})
 
 
-def body_limit(path: str) -> int:
+def request_path(target: str) -> str | None:
+    """The path of a request target, or None when the target is not a URL at all."""
+    try:
+        return urlsplit(target).path
+    except ValueError:  # for example an unbalanced "[" in an absolute-form target
+        return None
+
+
+def body_limit(path: str | None) -> int:
     """Largest request body accepted for a parsed request path."""
     if path == "/api/requests/replay":
         return REPLAY_MAX_BODY
@@ -117,7 +125,9 @@ class PlanningApp:
         host = headers.get("host", "").lower()
         if host not in self.allowed_hosts:
             return error(421, "bad_host", "Unrecognized Host header.")
-        path = urlsplit(raw_path).path
+        path = request_path(raw_path)
+        if path is None:
+            return error(400, "bad_request", "Malformed request target.")
         try:
             if path.startswith("/api/"):
                 return self._api(method, path, headers, body)
@@ -167,7 +177,7 @@ class PlanningApp:
             return error(400, "bad_json", "Body must be a JSON object.")
         if path == "/api/requests/replay" and "x-request-id" in headers:
             return error(400, "bad_request_id", "Put the original request ID in the replay body.")
-        request_id = headers.get("x-request-id") or None
+        request_id = headers.get("x-request-id")  # an empty ID is malformed, not absent
         if request_id is not None and not _REQUEST_ID_RE.fullmatch(request_id):
             return error(400, "bad_request_id", "Malformed X-Request-Id.")
         fingerprint = hashlib.sha256(f"{method} {path}\n".encode() + body).hexdigest()
@@ -281,8 +291,12 @@ class PlanningApp:
             return error(403, "forbidden", "Missing X-Planning-Request header.")
         origin = headers.get("origin")
         if origin is not None:
-            parts = urlsplit(origin)
-            if parts.scheme not in ("http", "https") or parts.netloc.lower() != headers.get("host", "").lower():
+            try:
+                parts = urlsplit(origin)
+            except ValueError:  # not a URL at all, so not this origin
+                parts = None
+            if (parts is None or parts.scheme not in ("http", "https")
+                    or parts.netloc.lower() != headers.get("host", "").lower()):
                 return error(403, "forbidden", "Cross-origin changes are not accepted.")
         fetch_site = headers.get("sec-fetch-site")
         if fetch_site is not None and fetch_site not in ("same-origin", "none"):
@@ -311,14 +325,14 @@ def make_handler(app: PlanningApp):
                 self._send(error(400, "bad_request", "Malformed request headers."), method, close=True)
                 return
             length = int(lengths[0]) if lengths else 0
-            if length > body_limit(urlsplit(self.path).path):
+            if length > body_limit(request_path(self.path)):
                 self._send(error(413, "too_large", "Request body is too large."), method, close=True)
                 return
             try:
                 body = self.rfile.read(length) if length else b""
             except TimeoutError:
                 # Like a stalled request line in BaseHTTPRequestHandler: log and close, no response.
-                self.log_error("Request body timed out for %s %s", method, urlsplit(self.path).path)
+                self.log_error("Request body timed out for %s %s", method, request_path(self.path))
                 self.close_connection = True
                 return
             if len(body) != length:
@@ -330,7 +344,7 @@ def make_handler(app: PlanningApp):
                 # The traceback goes to the operator's stderr only, so a read-path
                 # failure (for example a date that no longer derives) can be traced.
                 # One line per call: log_message escapes embedded newlines.
-                self.log_error("Unhandled error for %s %s", method, urlsplit(self.path).path)
+                self.log_error("Unhandled error for %s %s", method, request_path(self.path))
                 for line in traceback.format_exc().rstrip().splitlines():
                     self.log_error("  %s", line)
                 response = error(500, "server_error", "The server hit an unexpected error.")

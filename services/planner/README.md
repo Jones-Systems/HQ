@@ -163,7 +163,8 @@ Any insertion failure rolls back the whole batch. `dry_run: true` returns
 history or a request record. The body limit remains 256 KiB; oversized bodies
 return 413.
 
-Mutation request IDs use `X-Request-Id` and match `[A-Za-z0-9-]{8,64}`.
+Mutation request IDs use `X-Request-Id` and match `[A-Za-z0-9-]{8,64}`. Any
+other value, an empty one included, is refused with 400 `bad_request_id`.
 While retained, the same ID and exact method/path/body bytes return the original
 response with `X-Replayed: 1`; changed bytes return 422 `request_id_reused`.
 Only the latest 2,000 request records are retained. **Never resend an unknown
