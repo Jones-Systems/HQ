@@ -31,12 +31,22 @@
       ],
       "environment": "Node >=22.18; injected fetch; task-owned caller-file fixtures cleaned by teardown"
     },
-    "hq-cli-e2e": {
-      "command": "HQ_CLI_E2E=1 node --test --test-concurrency=1 test/e2e/planner.test.mjs",
+    "hq-cli-properties": {
+      "command": "node --test --test-concurrency=1 test/argv-properties.test.mjs test/schema-properties.test.mjs test/exactly-once-properties.test.mjs",
       "modules": [
-        "test/e2e/planner.test.mjs"
+        "test/argv-properties.test.mjs",
+        "test/schema-properties.test.mjs",
+        "test/exactly-once-properties.test.mjs"
       ],
-      "environment": "Explicit opt-in; Node >=22.18 and python3 >=3.9; actual in-tree services/planner; synthetic loopback only; unique package scratch and child cleanup on success/failure/crash/SIGINT/SIGTERM; the HQR-A3 regressions run as ordinary cases"
+      "environment": "Node >=22.18; fixed seeds 1, 7, 42, 1337 and 20261211 (HQ_CLI_PROPERTY_SEEDS adds seeds to a local run); injected fetch and clock; no sockets; in-memory Planner stand-in; caller-file fixtures cleaned by test teardown"
+    },
+    "hq-cli-e2e": {
+      "command": "HQ_CLI_E2E=1 node --test --test-concurrency=1 test/e2e/planner.test.mjs test/e2e/exactly-once.test.mjs",
+      "modules": [
+        "test/e2e/planner.test.mjs",
+        "test/e2e/exactly-once.test.mjs"
+      ],
+      "environment": "Explicit opt-in; Node >=22.18 and python3 >=3.9; actual in-tree services/planner; synthetic loopback only; unique package scratch and child cleanup on success/failure/crash/SIGINT/SIGTERM; the HQR-A3 regressions run as ordinary cases; the lossy-transport properties run against the real service with seeds 1 and 7"
     },
     "hq-cli": {
       "command": "npm test",
@@ -49,7 +59,11 @@
         "test/replay.test.mjs",
         "test/batch.test.mjs",
         "test/references.test.mjs",
-        "test/e2e/planner.test.mjs"
+        "test/argv-properties.test.mjs",
+        "test/schema-properties.test.mjs",
+        "test/exactly-once-properties.test.mjs",
+        "test/e2e/planner.test.mjs",
+        "test/e2e/exactly-once.test.mjs"
       ],
       "environment": "All CLI cases; real-service E2E explicitly skips unless HQ_CLI_E2E=1"
     }

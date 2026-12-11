@@ -199,8 +199,8 @@ npm test
 HQ_CLI_E2E=1 npm test
 ```
 
-The `hq-cli` union and its read, write, reference and E2E groups are recorded in
-`test/manifest.json`.
+The `hq-cli` union and its read, write, reference, property and E2E groups are
+recorded in `test/manifest.json`.
 Unit tests inject fetch/time and open no sockets. File fixtures use unique trees
 below `test/` and creating-test teardown; intent-file tests cover atomic visibility
 and cleanup. These source checks do not prove installed behavior, live-service
@@ -214,10 +214,30 @@ SQLite store. It requires the reference-capable backend; no external source path
 or live endpoint is used. It exercises the five-item planning example with an
 injected fixed CLI clock and absolute dates, plus a real-clock relative-date
 echo, atomic/sequential creation, readback, replay and reference roundtrip.
+`test/e2e/exactly-once.test.mjs` runs the lossy-transport properties below
+against the same real service.
 Without opt-in, these checks explicitly skip. The E2E owns its unique ignored
 `test/e2e/.scratch-*` tree and terminates its child before removing that exact
 tree on completion, failure or handled SIGINT/SIGTERM. Cleanup checks cover
 success, deliberate failure and both signals.
+
+The property suites (`test/*-properties.test.mjs`) use fixed seeds (1, 7, 42,
+1337, 20261211), so every run makes the same calls, and a failure names the
+seed and step that reproduce it.
+
+- Arguments: any input a command schema allows parses back to itself however
+  it is written, and one fault in otherwise valid arguments is exit 2 before
+  any request.
+- Service answers: additive fields never reach the output, and an answer with
+  one fault, or about another item, is never printed as a success.
+- Writes over a lossy transport: each command meets one transport fault
+  (refused, lost before or after the service applied it, timed out, 5xx, an
+  unreadable answer). The reported effect must be what the service did, and an
+  unknown outcome must reconcile to exactly once through `planner replay` or
+  a batch resume.
+
+Each suite fails if its fixed seeds stop reaching a command, fault or outcome
+it lists. `HQ_CLI_PROPERTY_SEEDS=3,99 npm test` adds seeds to a local run.
 
 Agents can use the source-local [HQ CLI skill](skills/hq-cli/SKILL.md). Skill
 installation and global activation remain separate operations.
