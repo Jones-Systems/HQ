@@ -8,6 +8,7 @@ import { checkDraft, note, readWork } from './checks.mjs';
 import { projectName, sha256 } from './fixture.mjs';
 import { inspectSource } from './inspect-source.mjs';
 import { prepareDraft, unsentEditor } from './journey.mjs';
+import { checkScheduledCard } from './scheduled-card.mjs';
 
 const title = 'Review design request';
 const link = '.work-hqlinks [data-reference-status="available"] button[aria-label="Open Design request"]:not(:disabled)';
@@ -174,9 +175,11 @@ async function reviewJourney(context, work, initial, signal) {
     await ui.visible('[data-plan-zone="backlog"] ' + card + ' .wv-link', title);
     assert.deepEqual(await saved('backlog', 1), created);
   });
-  const { day, dateId, scheduled } = await scheduleBacklog(planning, step, created.id, initial, saved,
+  const { day, dateId } = await scheduleBacklog(planning, step, created.id, initial, saved,
     () => assert.equal(writes(work.ledger).length, 1, 'Opening the time picker must not write'));
+  const scheduled = `[data-plan-zone="${day}"] ${card}[data-plan-date="${dateId}"]`;
   const planned = await step('Verify the schedule and reopen the same linked card', async () => {
+    await checkScheduledCard(ui, report, scheduled, title);
     const item = await saved('planned', 2);
     const [post, patch] = writes(work.ledger);
     assert.ok(patch.requestId && patch.requestId !== post.requestId);
@@ -188,8 +191,8 @@ async function reviewJourney(context, work, initial, signal) {
     assert.deepEqual(patch.response.item, item);
     assert.deepEqual(item, { ...created, dates: [{ ...item.dates[0], ...date }], revision: 2, updated_at: item.updated_at });
     await checkWorkPrivacy(ui);
-    await ui.shot('scheduled-review', { reveal: scheduled });
-    await ui.click(`[data-plan-zone="${day}"] ${card}[data-plan-date="${dateId}"] .wv-link`, title);
+    await ui.shot('scheduled-review');
+    await ui.click(scheduled + ' .wv-link', title);
     await linkedCard();
     return item;
   });

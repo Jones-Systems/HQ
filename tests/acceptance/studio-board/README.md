@@ -153,7 +153,12 @@ stay unchanged. Inspection must make no Planner requests.
 **Plan review** then shows the request ID and **Review design request** with an
 empty Planner. **Create in Work** must create one Inbox card. In Weekly plan,
 **Set time** and **Schedule** put it on today's date from 09:00 to 09:30 in
-Planner's default zone.
+Planner's default zone. At both widths, the runner measures the saved card and
+its confirmation in one frame before taking the screenshot. The title, full
+time range, **Target** and **Plan for…** must fit inside the viewport and
+scrolling containers. The confirmation, **Undo** and earlier notifications
+button must stay visible and clear of the card. Check `observations.scheduledCard`
+for text bounds, clipping, hit tests and overlaps, including on failure.
 
 The runner opens the scheduled card, follows **Open Design request**, verifies
 the selected row and private editor, then repeats **Plan review**. Exactly one
