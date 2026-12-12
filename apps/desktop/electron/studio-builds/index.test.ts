@@ -111,6 +111,61 @@ it('groups projects, builds and logical views independently of titles, order and
   expect(directProject.projects[0]!.builds.map(b => b.kind)).toEqual(['folder', 'screens', 'build', 'build']);
 });
 
+it('keeps a child subscription across restarts but never transfers it to a same-name replacement', async () => {
+  const dir = await fixture(), shop = join(dir, 'Shop');
+  await put(shop, '.hq/builds/ci-1/Home.png');
+  const library = new StudioBuildLibrary([root(dir)]);
+  const before = await library.list();
+  const original = before.projects[0]!, saved = first(before);
+  expect(original.id).toMatch(/^studio-project-[a-f0-9]{64}$/u);
+  await put(shop, 'notes.txt', 'unrelated');
+  const reopen = () => new StudioBuildLibrary([root(dir)]);
+  expect(await reopen().list([original.id])).toEqual(before);
+
+  const retired = join(dir, '.retired');
+  await rename(shop, retired);
+  await mkdir(shop);
+  await rename(join(retired, '.hq'), join(shop, '.hq'));
+  await expect(library.read(saved.id, saved.digest)).rejects.toThrow('Studio screen unavailable');
+  await rename(join(shop, '.hq'), join(retired, '.hq'));
+  await put(shop, '.hq/builds/ci-2/Home.png', png(2));
+  const replacement = await library.list([original.id]);
+  expect(replacement.complete).toBe(true);
+  expect(replacement.projects.map(project => project.title)).toEqual(['Shop']);
+  expect(replacement.projects[0]!.id).not.toBe(original.id);
+  expect(first(replacement).viewId).not.toBe(saved.viewId);
+  expect(library.order(first(replacement).id, { id: saved.id, order: 'ci-1' })?.comparison).toBeNull();
+  expect(await reopen().list([original.id])).toEqual(replacement);
+
+  // Even the same build name, filename and bytes must not revive an old read handle.
+  await put(shop, '.hq/builds/ci-1/Home.png');
+  const refreshed = await library.list([original.id]);
+  expect(refreshed.projects[0]!.id).toBe(replacement.projects[0]!.id);
+  expect(first(refreshed).digest).toBe(saved.digest);
+  expect(first(refreshed).id).not.toBe(saved.id);
+  expect(library.order(saved.id)).toBeNull();
+  await expect(library.read(saved.id, saved.digest)).rejects.toThrow('Studio screen unavailable');
+  await expect(library.read(first(refreshed).id, saved.digest)).resolves.toEqual(png());
+});
+
+it('keeps direct project IDs and confines preferences to the selected build series or release', async () => {
+  const dir = await fixture(), builds = join(dir, '.hq/builds'), release = join(builds, 'ci-1');
+  await put(dir, '.hq/screens/Outside.png');
+  await put(builds, 'ci-2/Other.png');
+  await put(release, 'Home.png');
+  await put(release, 'Nested/.hq/screens/Hidden.png');
+  const directId = 'studio-project-' + createHash('sha256').update(JSON.stringify(['source-1', ''])).digest('hex');
+  for (const [path, expected] of [
+    [dir, ['Outside', 'Home', 'Other']], [builds, ['Home', 'Other']], [release, ['Home']],
+  ] as const) {
+    const result = await new StudioBuildLibrary([root(path)]).list([dir, '../', directId]);
+    expect(result.complete).toBe(true);
+    expect(result.projects.map(project => project.id)).toEqual([directId]);
+    const titles = result.projects[0]!.builds.flatMap(build => build.screens.map(screen => screen.title));
+    expect(titles).toEqual(expected);
+  }
+});
+
 it('admits release nine within 256 candidates and returns whole releases in append order', async () => {
   const dir = await fixture();
   const library = new StudioBuildLibrary([root(dir)]);
@@ -162,6 +217,47 @@ it('reserves turns for sibling project heads and skips history that cannot fit w
   expect(result.projects.map(project => [project.title, project.builds.map(build => build.title)])).toEqual([
     ['App2', ['ci-0', 'ci-2']], ['App10', ['ci-1']],
   ]);
+});
+
+it('serves subscribed B before a full-budget A, rotating competing subscriptions without partial releases', async () => {
+  const dir = await fixture(), a = join(dir, 'A/.hq/builds/ci-1'), b = join(dir, 'B/.hq/builds');
+  await put(a, '0.png');
+  await put(b, 'ci-2/Home.png', png(2));
+  const library = new StudioBuildLibrary([root(dir)]);
+  const initial = await library.list();
+  const idA = initial.projects[0]!.id, idB = initial.projects[1]!.id;
+  const oldA = first(initial), oldB = initial.projects[1]!.builds[0]!.screens[0]!;
+  expect(await library.list([idB])).toEqual(initial);
+  const bytes = png();
+  for (let i = 1; i < limits.files - 1; i++) await writeFile(join(a, i + '.png'), bytes);
+  await put(a, 'manifest.json', '{}');
+
+  const preferred = await library.list([idB, idB]);
+  expect(preferred.roots[0]).toMatchObject({ state: 'partial', issues: ['limit'] });
+  expect(preferred.projects).toEqual([initial.projects[1]]);
+  expect(library.order(oldA.id)).toBeNull();
+  await expect(library.read(oldA.id, oldA.digest)).rejects.toThrow('Studio screen unavailable');
+  await expect(library.read(oldB.id, oldB.digest)).resolves.toEqual(png(2));
+
+  const full = await library.list([idA, idB]);
+  expect(full.projects.map(project => project.id)).toEqual([idA]);
+  expect(full.projects[0]!.builds[0]!.screens).toHaveLength(limits.files - 1);
+  await expect(library.read(oldB.id, oldB.digest)).rejects.toThrow('Studio screen unavailable');
+  await put(b, 'ci-10/Home.png', png(10));
+  const rotated = await library.list([idA, idB]);
+  expect(rotated.projects.map(project => project.id)).toEqual([idB]);
+  const history = rotated.projects[0]!.builds;
+  expect(history.map(build => build.title)).toEqual(['ci-2', 'ci-10']);
+  expect(library.order(history[1]!.screens[0]!.id, { id: oldB.id, order: 'ci-2' })?.comparison).toBe(1);
+  expect(library.order(oldA.id)).toBeNull();
+
+  const other = root(await fixture(), 'other');
+  await put(other.path, 'Loose.png');
+  const loose = (await new StudioBuildLibrary([other]).list()).projects[0]!;
+  const multiple = new StudioBuildLibrary([root(dir), other]);
+  const result = await multiple.list([loose.id]);
+  expect(result.roots.map(item => item.state)).toEqual(['partial', 'ready']);
+  expect(result.projects).toEqual([rotated.projects[0], loose]);
 });
 
 it('reads only the selected .hq/builds series in natural ID order, even with tied IDs and identical titles', async () => {
