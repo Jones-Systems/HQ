@@ -15,7 +15,7 @@ function Version({ draft, label, field }: { draft: RequestDraft; label: string; 
     {draft.annotations.map(item => <p key={item.id}>Mark {item.letter} · {item.note}</p>)}
     {draft.attachments.map(item => <p key={item.attachmentId}>{item.selected ? 'Selected' : 'Unselected'} · {item.label}</p>)}
     {draft.evidence.map(item => <p key={item.evidenceId}>Evidence · {item.label}</p>)}
-    <label className="hqr-field">Full {field ? 'local' : 'saved'} draft
+    <label className="hqr-field">{field ? 'Full local draft' : 'Full saved draft'}
       <textarea ref={field} readOnly rows={4} value={canonicalize(draft)} spellCheck={false} />
     </label>
   </section>;
