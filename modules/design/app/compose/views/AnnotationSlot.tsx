@@ -9,6 +9,7 @@ import { AnnotationSaveState } from '../../../annotations/src/ui/AnnotationsPane
 import { Reason } from '../../../compare/src/view/index.tsx';
 import { adaptCompareFrame, type OverlayAdaptation } from '../review-slots.ts';
 
+import { useProtectComments } from '../ReviewCloseBoundary.tsx';
 import { useDesignWorkspace } from '../workspace-context.tsx';
 
 export type DrawTool = Extract<Tool, 'ink' | 'box' | 'arrow' | 'eraser'>;
@@ -49,6 +50,8 @@ function Layer({ controller, tool, adapted }: {
   readonly controller: AnnotationController; readonly tool: DrawTool | null;
   readonly adapted: Extract<OverlayAdaptation, { status: 'ready' }>;
 }) {
+  const workspace = useDesignWorkspace();
+  useProtectComments(workspace.storageTag.status === 'workspace' ? controller : null);
   const snapshot = useSyncExternalStore((listener) => controller.subscribe(listener), () => controller.snapshot, () => controller.snapshot);
   useEffect(() => controller.autosave(), [controller]);
   const { source, overlay, content } = adapted;

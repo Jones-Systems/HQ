@@ -12,6 +12,7 @@ import { annotationRequestReason, createAnnotationRequest, reviewDraftFor, selec
 import { FAKE_TAG, SYNTHETIC_TAG } from '../labels.ts';
 import { useDesignProject, useDesignWorkspace } from '../workspace-context.tsx';
 import { useProjectContentRevision } from '../content-revision.ts';
+import { useProtectComments } from '../ReviewCloseBoundary.tsx';
 import { ProjectScope } from './ProjectScope.tsx';
 import { withSectionErrorBoundary } from './SectionErrorBoundary.tsx';
 import { SectionFrame } from './SectionFrame.tsx';
@@ -90,6 +91,7 @@ async function copyNotes(text: string): Promise<void> {
 function ReviewSurface(props: ReviewContext & { picker?: ReactNode; onReviewStart?: () => void; checking?: boolean }) {
   const workspace = useDesignWorkspace();
   const { target, controller, source } = props.session;
+  useProtectComments(workspace.storageTag.status === 'workspace' ? controller : null);
   const { viewport } = target.frame;
   const startReview = () => {
     // Choosing a mark while the image loads supersedes the original Canvas gesture.

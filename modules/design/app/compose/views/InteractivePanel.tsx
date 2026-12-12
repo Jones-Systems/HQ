@@ -8,6 +8,7 @@ import { findPreview, openPreviewSource, PREVIEW_SIZES, previewCollection, previ
 import { catalogProject, interactiveTarget, type InteractiveCatalogItem } from '../runtime-ports.ts';
 import { matchesPreview, samePreviewSource } from '../source-binding.ts';
 import { useDesignProject, useDesignWorkspace } from '../workspace-context.tsx';
+import { useProtectLiveDrafts } from '../ReviewCloseBoundary.tsx';
 import { InteractiveAction } from './InteractiveAction.tsx';
 import { InteractiveCapture } from './InteractiveCapture.tsx';
 import { CapturedFlow, InteractiveReview } from './InteractiveReview.tsx';
@@ -74,6 +75,7 @@ export function InteractivePanel({ context: shell, navigate }: Pick<DesignSectio
   const [route, setRoute] = useState('');
   const [device, setDevice] = useState('auto');
   const store = session && selected && context.id === catalogProject(selected).id ? reviewDraftFor(workspace, selected) : null;
+  useProtectLiveDrafts(store);
   const local = useSyncExternalStore(store?.subscribe ?? noSubscription, store?.snapshot ?? noDraft, noDraft);
   const drafts = store && local ? { store, ...local } : null;
   const draftBusy = !drafts || !!draftHold(drafts);
