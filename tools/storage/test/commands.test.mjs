@@ -6,6 +6,7 @@ import os from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { createTestContext, LOCK_NAME } from '../admission.mjs';
 import { runStorageCommand } from '../commands.mjs';
+import { simulateSlowLockSync } from './lock-clock.mjs';
 
 const fakeCli = `import fs from 'node:fs';
 import path from 'node:path';
@@ -101,9 +102,16 @@ for (const key of Object.keys(expected)) test(`exact ${key} graph, single live l
   await f.cleaned(rows);
 });
 
-test('a trailing-separator worktree preserves tool custody and canonical launch paths', async t => {
+test('a trailing-separator worktree preserves tool custody and canonical launch paths', { concurrency: false }, async t => {
   const f = await fixture(t);
-  const result = await f.run('test', [], { worktree: f.worktree + path.sep }).running;
+  const lockSync = await simulateSlowLockSync(t);
+  const result = await f.run('test', [], {
+    worktree: f.worktree + path.sep,
+    observation({ phase }) {
+      if (phase === 'leaf') lockSync.restore();
+    },
+  }).running;
+  assert.equal(lockSync.count(), 1);
   assert.equal(result.code, 0); assert.equal(result.signal, null);
   const rows = await f.records();
   assert.deepEqual(rows.map(row => [row.tool, ...row.args]), expected.test);
