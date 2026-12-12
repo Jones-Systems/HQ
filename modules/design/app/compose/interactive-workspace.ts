@@ -20,6 +20,7 @@ import { createReviewAnnotationStore } from './annotation-session.ts';
 import { matchesPreview } from './source-binding.ts';
 import { catalogProject, interactiveTarget } from './runtime-ports.ts';
 import { createProjectContentEvents, type ProjectContentEvents } from './content-events.ts';
+import type { ProjectResume } from './project-resume.ts';
 import { designFailure, designFailureOf, DesignOperationError, isDesignFailure, toDesignOperationError, type DesignFailure } from './errors.ts';
 
 export interface InteractiveSnapshot {
@@ -65,7 +66,7 @@ export function previewSourceKey(item: InteractiveCatalogItem): string {
 
 /** One visible host session; all authoring reuses the existing durable section repositories. */
 export function createInteractiveWorkspace(records: WorkspaceRecords | null, requests: RequestsEnvironment, ports: DesignRuntimePorts,
-  contentEvents: ProjectContentEvents = createProjectContentEvents()) {
+  contentEvents: ProjectContentEvents = createProjectContentEvents(), prepareCapture?: ProjectResume['prepareCapture']) {
   const listeners = new Set<() => void>();
   const agentListeners = new Set<(event: AgentEvent) => void>();
   const flows = records ? createFlowRepository(createFlowsStorage(records)) : null;
@@ -185,6 +186,8 @@ export function createInteractiveWorkspace(records: WorkspaceRecords | null, req
     }
     await ports.sources?.validate?.(selected);
     if (epoch !== lifecycle || selected !== state.selected || state.session?.sessionId !== session.sessionId) return false;
+    const rememberCapture = prepareCapture?.(catalogProject(selected).id, selected.entry.sourceProjectId,
+      capture.captureDigest, selected.entry.revision);
     let savedVersion: string;
     try {
       savedVersion = await persistCapture(records, requests.clock, selected, capture);
@@ -194,6 +197,9 @@ export function createInteractiveWorkspace(records: WorkspaceRecords | null, req
       // Even an unconfirmed write or a duplicate frame can leave readers with stale project data.
       contentEvents.notify(catalogProject(selected).id);
     }
+    // The durable save can succeed even when the user has since left Design or the preview image fails.
+    // Preference failures must never turn that receipt into a failed capture or a retry.
+    if (rememberCapture) await rememberCapture(savedVersion).catch(() => undefined);
     if (epoch !== lifecycle) return false;
     if (!state.session || !captureMatches(capture, state.session)) throw new Error('The preview changed. Capture the page again.');
     const controller = await annotationsFor(savedVersion, { ...capture, versionId: annotationVersionId(savedVersion) });

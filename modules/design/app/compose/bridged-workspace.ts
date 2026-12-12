@@ -117,12 +117,9 @@ export function createBridgedWorkspace(documents: WorkspaceDocuments & Partial<P
       storage: projectStorage, thumbnails, catalog: readPort, clock, ids,
       // Edits made in Projects reach every other reader of the project (Annotations, Compare, Taste, Requests).
       onContentChange: (changed) => contentEvents.notify(changed) });
-    try {
-      await ready;
-      await options.resume?.attach(_project.id, controller, repository);
-    } catch (error) { controller.dispose(); throw error; }
-    // Listening starts once the build succeeded, so a failed build that is rebuilt never leaves a second subscription.
-    contentEvents.subscribeAll((changed) => {
+    // A folder sync can finish while Continue is loading its counts. Subscribe before that read,
+    // and detach a failed build so a retry cannot leave two listeners behind.
+    const unsubscribe = contentEvents.subscribeAll((changed) => {
       let id: ReturnType<typeof projectId>;
       try { id = projectId(changed); } catch { return; }
       if (!controller.getSnapshot().registry.projects.some(item => item.id === id)) {
@@ -130,6 +127,10 @@ export function createBridgedWorkspace(documents: WorkspaceDocuments & Partial<P
       }
       void controller.refreshContent(id).catch(() => undefined);
     });
+    try {
+      await ready;
+      if (storageTag.status === 'workspace') await options.resume?.attach(_project.id, controller, repository);
+    } catch (error) { unsubscribe(); controller.dispose(); throw error; }
     return controller;
   }, KEEP);
   const componentsFor = perProjectRevision(contentEvents, async () => new ComponentLibrary(createComponentsStorage(documents), webCryptoDigest), KEEP);

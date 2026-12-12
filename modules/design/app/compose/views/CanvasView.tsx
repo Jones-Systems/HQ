@@ -78,7 +78,8 @@ function SourceNotice({ problems, refreshing, retry, retried }: { problems: read
 
 /**
  * Canvas over project views, flows, components and the workspace's linked references.
- * Camera, selection and focus live in T14's session under this section id, so a domain switch restores them.
+ * The shell board retains its chrome session. Project-first workspaces also keep one position per board,
+ * so the same board can be reached through the shell or a saved project.
  */
 function CanvasViewContent({ context, state, navigate, surface }: DesignSectionProps) {
   const workspace = useDesignWorkspace();
@@ -147,8 +148,8 @@ function LoadedCanvas({ env, project, own, state, surface, scope, navigate }: {
   const revision = useProjectContentRevision(workspace, project.id);
   const content = use<Awaited<ReturnType<typeof contentFor>>>(contentFor(project, { revision }));
   const resume = workspace.resume;
-  const initialPosition = useMemo(() => own ? undefined : resume?.board(project.id), [own, resume, project.id]);
-  const session = own ? parseCanvasSession(state.read()) : projectSessions.get(env) ?? initialPosition;
+  const initialPosition = useMemo(() => resume?.board(project.id), [resume, project.id]);
+  const session = projectSessions.get(env) ?? initialPosition ?? (own ? parseCanvasSession(state.read()) : undefined);
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const flush = useCallback(() => {
     if (timer.current === undefined) return;
@@ -157,7 +158,11 @@ function LoadedCanvas({ env, project, own, state, surface, scope, navigate }: {
     const position = projectSessions.get(env);
     if (position) resume?.saveBoard(project.id, position);
   }, [resume, project.id, env]);
-  useEffect(() => flush, [flush]);
+  useEffect(() => {
+    if (!resume) return;
+    window.addEventListener('pagehide', flush);
+    return () => { window.removeEventListener('pagehide', flush); flush(); };
+  }, [resume, flush]);
 
   // One cache per project and store; each is thrown away with the view.
   const captures = useMemo(() => createCaptureCache({ readContent: () => readContent(project), thumbnails: content.thumbnails }), [workspace, project.id, content.thumbnails, revision]);
@@ -210,12 +215,10 @@ function LoadedCanvas({ env, project, own, state, surface, scope, navigate }: {
       onOpenProjects={() => navigate({ nav: 'projects', section: 'projects' })}
       onSessionChange={(next) => {
         if (own) state.write(canvasSessionToJson(next) as JsonValue);
-        else {
-          projectSessions.set(env, next);
-          if (resume) {
-            clearTimeout(timer.current);
-            timer.current = setTimeout(flush, 180);
-          }
+        if (!own || resume) projectSessions.set(env, next);
+        if (resume) {
+          clearTimeout(timer.current);
+          timer.current = setTimeout(flush, 180);
         }
       }} />
     {screens.dialog}
