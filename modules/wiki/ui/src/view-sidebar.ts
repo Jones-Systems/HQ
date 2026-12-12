@@ -35,13 +35,14 @@ export function Sidebar(props: {
   readonly status: WikiStatus;
   readonly shown: Shown;
   readonly open: boolean;
+  readonly hosted?: boolean;
   readonly onClose: () => void;
 }): ReactElement {
   const { ctx, shown, status } = props;
   const recent = ctx.session.recent().slice(0, SIDEBAR_RECENT);
   const choose = (action: () => void) => (): void => {
     // Restore the trigger even when choosing the current destination is a no-op.
-    if (props.open) props.onClose();
+    if (props.open || props.hosted) props.onClose();
     action();
   };
   const currentPage = shown.view === 'page' ? shown.key : null;
@@ -50,8 +51,17 @@ export function Sidebar(props: {
 
   return h(
     'nav',
-    { className: 'wiki-sidebar', id: props.id, 'aria-label': 'Wiki', 'data-open': String(props.open),
+    { className: props.hosted ? 'wiki-sections' : 'wiki-sidebar', id: props.id, 'aria-label': props.hosted ? 'Wiki sections' : 'Wiki', 'data-open': String(props.open),
       onKeyDown: (event) => {
+        if (props.hosted && !event.defaultPrevented && !event.ctrlKey && !event.metaKey && !event.shiftKey && !event.altKey) {
+          const items = Array.from(event.currentTarget.querySelectorAll<HTMLButtonElement>('button'));
+          const index = items.indexOf(event.target as HTMLButtonElement);
+          if (index < 0) return;
+          const next = event.key === 'Home' ? 0 : event.key === 'End' ? items.length - 1
+            : event.key === 'ArrowDown' ? Math.min(index + 1, items.length - 1) : event.key === 'ArrowUp' ? Math.max(0, index - 1) : null;
+          if (next !== null) { event.preventDefault(); items[next]?.focus(); }
+          return;
+        }
         if (!props.open || event.key !== 'Tab') return;
         const items = event.currentTarget.querySelectorAll<HTMLButtonElement>('button');
         const first = items[0];
@@ -61,13 +71,14 @@ export function Sidebar(props: {
         (event.shiftKey ? last : first)?.focus();
       },
     },
-    h('div', { className: 'wiki-sidebar-head' },
+    props.hosted ? null : h('div', { className: 'wiki-sidebar-head' },
       h('span', { className: 'wiki-sidebar-title' }, 'Wiki'),
       props.open ? h('button', { type: 'button', className: 'wiki-icon-button', 'aria-label': 'Close navigation', onClick: props.onClose }, h(Icon, { name: 'close' })) : null),
     h(
       'button',
-      { type: 'button', className: 'wiki-side-item', 'data-side': 'home', 'aria-current': shown.view === 'home' ? 'page' : undefined, onClick: choose(ctx.openHome) },
-      h(Icon, { name: 'home' }),
+      { type: 'button', className: 'wiki-side-item', 'data-side': 'home', 'data-hq-nav-id': props.hosted ? 'wiki:home' : undefined,
+        'aria-current': shown.view === 'home' ? 'page' : undefined, onClick: choose(ctx.openHome) },
+      props.hosted ? null : h(Icon, { name: 'home' }),
       h('span', { className: 'wiki-side-name' }, 'Home'),
     ),
     h(
@@ -87,6 +98,7 @@ export function Sidebar(props: {
                 type: 'button',
                 className: 'wiki-side-item wiki-side-repo',
                 'data-side': 'repository',
+                'data-hq-nav-id': props.hosted ? `wiki:${item.namespace}` : undefined,
                 'data-namespace': item.namespace,
                 'data-state': item.state,
                 'data-within': within === item.namespace || undefined,
@@ -95,8 +107,9 @@ export function Sidebar(props: {
                 title: summary,
                 onClick: choose(() => ctx.openTopics(item.namespace)),
               },
-              h(StatusShape, { tone: item.tone }),
+              props.hosted ? null : h(StatusShape, { tone: item.tone }),
               h('span', { className: 'wiki-side-name' }, item.label),
+              props.hosted ? h('span', { className: 'wiki-side-state' }, item.word) : null,
               item.pageCount === null ? null : h('span', { className: 'wiki-side-count' }, String(item.pageCount)),
             ),
           );
@@ -139,13 +152,16 @@ export function Sidebar(props: {
     h(
       'div',
       { className: 'wiki-sidebar-foot' },
-      h(StatusChip, { tone: status.overall.tone, label: status.overall.word, busy: status.overall.busy }),
+      props.hosted
+        ? h('span', { className: 'wiki-side-state', 'aria-busy': status.overall.busy || undefined }, `Index · ${status.overall.word}`)
+        : h(StatusChip, { tone: status.overall.tone, label: status.overall.word, busy: status.overall.busy }),
       ctx.openSettings === null
         ? null
         : h(
             'button',
-            { type: 'button', className: 'wiki-side-item wiki-side-settings', 'data-side': 'settings', onClick: choose(ctx.openSettings) },
-            h(Icon, { name: 'settings' }),
+            { type: 'button', className: 'wiki-side-item wiki-side-settings', 'data-side': 'settings',
+              onClick: props.hosted ? ctx.openSettings : choose(ctx.openSettings) },
+            props.hosted ? null : h(Icon, { name: 'settings' }),
             h('span', { className: 'wiki-side-name' }, 'Wiki settings'),
           ),
     ),

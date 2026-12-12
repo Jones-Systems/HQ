@@ -2,7 +2,7 @@
 // Pure of side effects and of `node:*`, so it loads under the Node test runner; the stylesheet import lives in index.ts.
 
 import { createElement as h, type ReactElement } from 'react';
-import { WikiSetupGate, createWikiView, type WikiToastPort, type WikiWorkLookup } from '../../ui/src/index.ts';
+import { WikiSetupGate, createWikiView, type WikiToastPort, type WikiViewProps, type WikiWorkLookup } from '../../ui/src/index.ts';
 import { createWikiClient } from './client.ts';
 import type { WikiHostPort, WikiModulePort } from './port.ts';
 
@@ -11,7 +11,7 @@ export interface WikiDomain {
   readonly label: 'Wiki';
   /** The view brings its own padding and fills the workspace below the context bar. */
   readonly presentation: 'fill';
-  readonly Component: (props: WikiModulePort) => ReactElement;
+  readonly Component: (props: WikiModulePort & Pick<WikiViewProps, 'presentNavigation'>) => ReactElement;
 }
 
 export interface WikiDomainOptions {
@@ -55,14 +55,15 @@ export function createWikiDomain(options: WikiDomainOptions): WikiDomain {
   const View = createWikiView(service, { toast: options.toast ?? null, openSettings: options.openSettings ?? null });
   const openSettings = options.openSettings ?? null;
 
-  function WikiModule(props: WikiModulePort): ReactElement {
+  function WikiModule(props: WikiModulePort & Pick<WikiViewProps, 'presentNavigation'>): ReactElement {
     return h(
       'div',
       { className: 'wiki-domain', 'data-domain': 'wiki' },
       h(
         WikiSetupGate,
         { service, appearance: props.appearance, openSettings },
-        h(View, { destination: props.destination, appearance: props.appearance, navigate: props.navigate, findWork: workLookup(props) }),
+        h(View, { destination: props.destination, appearance: props.appearance, navigate: props.navigate,
+          presentNavigation: props.presentNavigation, findWork: workLookup(props) }),
       ),
     );
   }

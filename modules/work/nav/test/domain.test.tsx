@@ -5,6 +5,7 @@ import { isDestination, parseProjectContext, type ModulePort } from '@hq/contrac
 import { EXAMPLE_SETTINGS, PLANNER_PORT_KEYS, type Item, type PlannerPort } from '../../core';
 import { VIEW_TODAY, viewItems } from '../../views/fixtures';
 import { EXAMPLE_NOTE, examplePlanner, NAV_ITEMS, resetWorkSessions, setWorkSessionPort, WorkDomain, workSession } from '..';
+import type { WorkNavigation } from '../WorkDomain';
 import { fixedNow, installPlanner, uninstallPlanner, type RecordedPlanner } from './support';
 
 /** ac.work-domain.001: one shared session, honest labels, Work destinations, scoped capture and zero writes on navigation. */
@@ -35,6 +36,29 @@ const workNav = () => within(screen.getByRole('navigation', { name: 'Work' }));
 const session = () => workSession(CONTEXT.id);
 
 describe('the Work session', () => {
+  it('gives the host the page behind a card and releases the live actions on unmount', async () => {
+    const host: { current?: WorkNavigation } = {};
+    const presentNavigation = (value: WorkNavigation) => {
+      host.current = value;
+      return () => { delete host.current; };
+    };
+    const props = { ...port('board/plan/weekly'), now: fixedNow, presentNavigation };
+    const view = render(<WorkDomain {...props} />);
+    await waitFor(() => expect(host.current?.counts.board).toEqual({ count: 2, words: '2 in Inbox' }));
+    expect(view.container.querySelector('.wd-side, .wd-nav-divider')).toBeNull();
+    expect(host.current?.page).toBe('week');
+    view.rerender(<WorkDomain {...props} destination="item/ex-library" />);
+    await screen.findByRole('textbox', { name: 'Card title' });
+    expect(host.current?.page).toBe('week');
+    view.rerender(<WorkDomain {...props} destination="board/plan/custom" />);
+    expect(host.current?.page).toBe('plan');
+    expect(screen.getByText('Custom list unavailable')).toBeTruthy();
+    view.unmount();
+    expect(host.current).toBeUndefined();
+    expect(recorded.writes()).toEqual([]);
+    expect(recorded.execution()).toEqual([]);
+  });
+
   it('is one module-level store shared by board, views, detail and capture, and a remount reuses it', async () => {
     const first = render(<WorkDomain {...port('home')} now={fixedNow} />);
     await screen.findByRole('heading', { level: 2, name: 'Status board' });

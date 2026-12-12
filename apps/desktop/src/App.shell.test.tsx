@@ -1,6 +1,9 @@
 import { afterEach, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { toastStore } from '@hq/ui';
+import { createWikiDomain } from '@hq/wiki';
+import { createSyntheticService } from '../../../modules/wiki/ui/fixtures/synthetic.ts';
+import { PresentationShell } from './PresentationShell';
 vi.mock('./modules', () => ({ designReferenceReads: { list: vi.fn(async () => { throw Error('Design unavailable in shell fixture'); }), read: vi.fn(async () => ({ status: 'unavailable' as const })) }, DOMAIN_LABELS: { design: 'Design', social: 'Social', work: 'Work', wiki: 'Wiki' }, MODULES: { design: ({ destination }: { destination: string }) => <div>Design stub<span data-testid="design-destination">{destination}</span></div>, wiki: () => <div>Wiki home stub</div>, work: () => <div>Work stub</div> }, MODULE_PRESENTATION: { design: 'fill' } }));
 import { App } from './App';
 import { selectDesktopProject } from './interactive-runtime';
@@ -13,6 +16,74 @@ function media(matching: readonly string[] = []) {
   window.matchMedia = vi.fn((query: string) => ({ matches: matching.includes(query), addEventListener() {}, removeEventListener() {} })) as never;
   window.localStorage.clear();
 }
+
+function mountWiki(narrow = false) {
+  media(narrow ? ['(max-width: 999px)'] : []);
+  window.localStorage.setItem(navigationKey('hq-local'), JSON.stringify({ ...DEFAULT_STATE, domain: 'wiki' }));
+  const service = createSyntheticService();
+  const wiki = createWikiDomain({
+    getPort: () => service,
+    openSettings: () => window.dispatchEvent(new CustomEvent('hq-open-settings', { detail: { source: 'wiki' } })),
+  });
+  const unused = () => null;
+  render(<PresentationShell modules={{ wiki: wiki.Component, design: unused, work: unused, social: unused }}
+    presentation={{ wiki: 'fill' }} referenceProviders={[]} />);
+}
+
+it('uses the Wiki’s own status, recent pages and history in the single keyboard-accessible tree', async () => {
+  mountWiki();
+  const ready = await screen.findByRole('button', { name: /^BusinessLessons, Ready, \d+ pages$/u });
+  const sections = within(screen.getByRole('navigation', { name: 'Wiki sections' }));
+  const home = sections.getByRole('button', { name: 'Home' });
+  expect(home.getAttribute('aria-current')).toBe('page');
+  expect(sections.getByRole('button', { name: /^App Development, Stale, \d+ pages$/u })).toBeTruthy();
+  expect(sections.getByText('Index · Stale')).toBeTruthy();
+  expect(document.querySelector('.wiki-sidebar, .wiki-scrim, button[aria-label="Browse"]')).toBeNull();
+  home.focus();
+  fireEvent.keyDown(home, { key: 'ArrowDown' });
+  expect(document.activeElement).toBe(ready);
+  fireEvent.keyDown(ready, { key: 'ArrowLeft' });
+  expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Wiki' }));
+  fireEvent.click(ready);
+  const topics = within(await screen.findByRole('region', { name: 'Topics' }));
+  expect(ready.getAttribute('aria-current')).toBe('page');
+  fireEvent.click((await topics.findAllByRole('button', { name: /^Pricing\s*lessons$/u }))[0]!);
+  const recent = await sections.findByRole('button', { name: 'Pricing, BusinessLessons · lessons/pricing.md' });
+  expect(recent.getAttribute('aria-current')).toBe('page');
+  expect(ready.getAttribute('data-within')).toBe('true');
+  expect(ready.hasAttribute('aria-current')).toBe(false);
+  fireEvent.click(home);
+  expect(home.getAttribute('aria-current')).toBe('page');
+  home.focus();
+  fireEvent.keyDown(home, { key: 'ArrowLeft', altKey: true });
+  expect(recent.getAttribute('aria-current')).toBe('page');
+  fireEvent.keyDown(home, { key: 'ArrowRight', altKey: true });
+  expect(home.getAttribute('aria-current')).toBe('page');
+  fireEvent.click(recent);
+  expect(JSON.parse(window.localStorage.getItem(navigationKey('hq-local'))!).destinations.wiki).toBe('page/bl/lessons/pricing.md');
+  expect(await screen.findByRole('article', { name: 'Reader' })).toBeTruthy();
+});
+
+it('opens Wiki topics and Local Wiki settings from the narrow navigation drawer, retaining the topic location', async () => {
+  mountWiki(true);
+  await screen.findByRole('region', { name: 'Home' });
+  const open = screen.getByRole('button', { name: 'Open navigation' });
+  fireEvent.click(open);
+  const drawer = () => within(screen.getByRole('dialog', { name: 'Navigation' }));
+  fireEvent.click(await drawer().findByRole('button', { name: /^BusinessLessons, Ready,/u }));
+  expect(screen.queryByRole('dialog', { name: 'Navigation' })).toBeNull();
+  const topics = await screen.findByRole('region', { name: 'Topics' });
+  expect(document.getElementById('hq-content')?.contains(document.activeElement)).toBe(true);
+  fireEvent.click(open);
+  const settings = drawer().getByRole('button', { name: 'Wiki settings' });
+  settings.focus();
+  fireEvent.click(settings);
+  expect(screen.queryByRole('dialog', { name: 'Navigation' })).toBeNull();
+  expect(await screen.findByRole('heading', { name: 'Local Wiki' })).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: 'Back to Wiki' }));
+  expect(screen.getByRole('region', { name: 'Topics' })).toBe(topics);
+  expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Settings' }));
+});
 
 it('starts on the expanded tree with the project, location and skip link in place', () => {
   media();

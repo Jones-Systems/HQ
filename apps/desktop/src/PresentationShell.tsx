@@ -20,6 +20,7 @@ import { DOMAIN_LABELS, type ModulePresentation } from './domain-metadata';
 import { APPEARANCE_KEY, RAIL_KEY, RAIL_MIN, RAIL_COMPACT_MAX, readRail, toggleRail, navigate, navigationKey, persist, readAppearance, readNavigation, resolveAppearance, type StoragePort } from './state';
 import { APPEARANCE_LABELS } from './shell/AppearanceControl';
 import { Rail } from './shell/Rail';
+import { createSectionHost } from './shell/section-navigation';
 import { NavigationDivider } from './shell/NavigationDivider';
 import { TopBar } from './shell/TopBar';
 import { useMediaQuery } from './shell/media';
@@ -104,13 +105,20 @@ function WorkspaceApp({ modules, presentation, referenceProviders }: Presentatio
   const wasSettingsOpen = useRef(false);
   const openSettings = (target: SettingsTarget, opener?: HTMLElement) => {
     setDrawer(false);
-    settingsOpener.current = opener ?? (document.activeElement instanceof HTMLElement ? document.activeElement : null);
+    const trigger = opener ?? (document.activeElement instanceof HTMLElement ? document.activeElement : null);
+    settingsOpener.current = trigger?.closest('.shell-tree-sheet')
+      ? shellRef.current?.querySelector<HTMLElement>('[data-rail-item="settings"]') ?? null : trigger;
     navigateWithTransition(() => { setSettingsTarget(target); setSettingsOpen(true); }, 'forward');
   };
   const closeSettings = () => navigateWithTransition(() => setSettingsOpen(false), 'back');
   useEffect(() => { void overlayDesktopPreview(settingsOpen); }, [settingsOpen]);
   useEffect(() => {
-    if (wasSettingsOpen.current && !settingsOpen) settingsOpener.current?.focus();
+    if (wasSettingsOpen.current && !settingsOpen && settingsOpener.current) {
+      // The active Wiki section is restored when Settings closes.
+      const opener = settingsOpener.current;
+      if (opener.isConnected) opener.focus();
+      else if (opener.matches('.wiki-side-settings')) shellRef.current?.querySelector<HTMLElement>('.wiki-side-settings')?.focus();
+    }
     wasSettingsOpen.current = settingsOpen;
   }, [settingsOpen]);
   useEffect(() => {
@@ -122,6 +130,8 @@ function WorkspaceApp({ modules, presentation, referenceProviders }: Presentatio
     return () => window.removeEventListener('hq-open-settings', open);
   }, []);
   const [state, setState] = useState(() => readNavigation(storage, CONTEXT.id));
+  const sections = useMemo(createSectionHost, [projectMountId, state.domain]);
+  const hosted = state.domain === 'work' || state.domain === 'social' || (state.domain === 'wiki' && presentation.wiki === 'fill');
   const lastWorkPage = useRef('board');
   useLayoutEffect(() => {
     if (state.domain === 'work' && parseWorkDestination(state.destinations.work)?.kind === 'page') lastWorkPage.current = state.destinations.work;
@@ -157,14 +167,24 @@ function WorkspaceApp({ modules, presentation, referenceProviders }: Presentatio
       }, 'forward');
     },
   }));
+  const leaveDrawer = () => {
+    if (drawerOpen) { focusAfterDrawer.current = true; setDrawer(false); }
+  };
   /** Explicit navigation to a domain (and destination): leaves Settings and any reference trail. */
   const go = (domain: DomainId, destination?: string) => {
-    if (drawerOpen) { focusAfterDrawer.current = true; setDrawer(false); }
+    leaveDrawer();
     settingsOpener.current = null; references.cancelOpen();
     navigateWithTransition(() => {
       setSettingsOpen(false); setReturnFrame(null); setReferenceNotice(null);
       setState(previous => navigate(previous, domain, destination));
     });
+  };
+  // The Wiki owns its in-session history and recent-page addresses, including long page keys.
+  const chooseWikiPage = () => {
+    leaveDrawer();
+    references.cancelOpen();
+    setReturnFrame(null);
+    setReferenceNotice(null);
   };
   // Explicit tree and palette choices share Design's session logic. Back and reference navigation
   // retain the exact addresses they were given. The sample never writes a route into owner preferences.
@@ -248,7 +268,7 @@ function WorkspaceApp({ modules, presentation, referenceProviders }: Presentatio
       onBrowseProjects={() => choose('design', design ? 'projects/projects' : 'projects')} onManageSources={(source, opener) => openSettings(source, opener)} />
     <Rail current={state.domain} settingsOpen={settingsOpen} compact={compact} onNavigate={domain => go(domain)}
       tree={{ projectId: context.id, destinations: state.destinations, design, designSource, designNodes, wiki: presentation.wiki === 'fill',
-        lastWorkPage: lastWorkPage.current, choose: chooseSection }}
+        lastWorkPage: lastWorkPage.current, choose: chooseSection, sections, chooseWikiPage }}
       onOpenSettings={opener => openSettings(null, opener)} attention={attention}
       {...(narrow ? { drawerOpen, onDrawerChange: setDrawer } : { onToggle: toggleNavigation })} />
     {!narrow && <NavigationDivider rail={rail} onChange={setRail} />}
@@ -262,6 +282,7 @@ function WorkspaceApp({ modules, presentation, referenceProviders }: Presentatio
         <ModuleNavHostProvider enabled={state.domain === 'design' && !!design}>
         <DesignHeaderContext.Provider value={designHeader}>
         <Module context={(WORKSPACE_DOMAINS as readonly string[]).includes(state.domain) ? WORKSPACE_CONTEXT : context} destination={state.destinations[state.domain]} appearance={theme} desktop={window.hqDesktop ?? BROWSER_PORT}
+          {...(hosted ? { presentNavigation: sections.present } : {})}
           references={references} {...(returnFrame ? { returnContext: returnFrame.context } : {})}
           navigate={destination => {
             references.cancelOpen();

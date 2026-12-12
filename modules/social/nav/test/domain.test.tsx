@@ -10,6 +10,7 @@ import {
 import { DELIVERED_LIMITS } from '../../workbench';
 import { createWorkbenchFixture, type WorkbenchFixture } from '../../workbench/fixtures/examples';
 import { ACCOUNT_CHANNELS, NAV_ITEMS, PUBLISHING_NEEDS, SOURCES_PROPOSED, SWITCH_PROJECT_REASON, SocialDomain, parseSocialDestination } from '..';
+import type { SocialNavigation } from '../SocialDomain';
 
 const NOW = () => new Date('2026-10-20T12:00:00Z');
 const CONTEXT = { id: FIXTURE_PROJECT_ID, name: 'Larkspur project' };
@@ -76,6 +77,32 @@ describe('destinations', () => {
 });
 
 describe('secondary navigation', () => {
+  it('keeps brand management and filtered counts available in a host with an old collapsed sidebar', async () => {
+    const saved = '{"width":0,"restored":256}';
+    localStorage.setItem('hq.social.sidebar.v1', saved);
+    const recorded = recordCalls(createWorkbenchFixture({ clock: NOW }).port);
+    const host: { current?: SocialNavigation } = {};
+    const view = render(<SocialDomain context={CONTEXT} destination="home" appearance="light" now={NOW}
+      desktop={{ platform: 'browser', versions: { electron: null } }} port={recorded.port} navigate={vi.fn()}
+      presentNavigation={value => {
+        host.current = value;
+        return () => { delete host.current; };
+      }} />);
+    await overview();
+    expect(view.container.querySelector('.sd-nav, .sd-divider')).toBeNull();
+    expect(host.current?.counts.library).toEqual({ count: 4, dirty: false });
+    expect(host.current?.counts.runs).toEqual({ count: 5, active: true });
+    const user = userEvent.setup();
+    await user.selectOptions(side().getByLabelText('Brand'), FIXTURE_IDS.harbor);
+    expect(host.current?.counts.library?.count).toBe(1);
+    await user.click(side().getByRole('button', { name: 'Manage brands' }));
+    expect(screen.getByRole('dialog', { name: 'Manage brands' })).toBeTruthy();
+    view.unmount();
+    expect(host.current).toBeUndefined();
+    expect(localStorage.getItem('hq.social.sidebar.v1')).toBe(saved);
+    expect(recorded.calls().map(call => call.method)).toEqual(['snapshot']);
+  });
+
   it('collapses fully, restores its last size, and retains the preference across remounts without content effects', async () => {
     const s = setup();
     await overview();

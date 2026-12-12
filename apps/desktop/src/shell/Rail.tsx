@@ -5,13 +5,11 @@ import type { DesignNavigationSnapshot } from '../../../../modules/design/ui/src
 import { DOMAIN_LABELS } from '../domain-metadata';
 import { INSPIRATION, workspaceNode, workspaceTrees } from '../navigation/primary';
 import { numberKeyTarget } from '../../../../modules/work/nav/keys';
-import { isUndoKey, workUndoHandler } from '../../../../modules/work/nav/undo';
-import { workSession } from '../../../../modules/work/nav/session';
-import { WORKSPACE_SCOPE } from '../references';
-import { modalDialogOpen } from '../navigation/shortcuts';
+import { isEditableTarget, modalDialogOpen } from '../navigation/shortcuts';
 import type { Attention } from '../services/attention';
 import type { ShellState } from '../state';
 import { ShellIcon } from './icons';
+import { sectionPresentation, useSectionNavigation, type createSectionHost, type SectionNavigation } from './section-navigation';
 
 export interface NavigationTree {
   readonly projectId: string;
@@ -20,6 +18,8 @@ export interface NavigationTree {
   readonly designSource: DomainNavSnapshot;
   readonly designNodes: readonly NavNode[];
   readonly wiki: boolean;
+  readonly sections: ReturnType<typeof createSectionHost>;
+  readonly chooseWikiPage: () => void;
   readonly lastWorkPage: string;
   readonly choose: (domain: DomainId, destination: string) => void;
 }
@@ -46,6 +46,7 @@ const MOVES: Readonly<Record<string, (index: number, count: number) => number>> 
 };
 
 interface DomainListProps extends RailProps {
+  readonly live: SectionNavigation | null;
   readonly open: (domain: DomainId) => boolean;
   readonly disclose: (domain: DomainId, open: boolean) => void;
   readonly reveal: (domain: DomainId) => void;
@@ -56,10 +57,11 @@ interface DomainListProps extends RailProps {
 }
 
 /** A roving set of four domain buttons. Each adjacent disclosure is independent of navigation. */
-function DomainList({ current, settingsOpen, compact, attention, tree, onNavigate, open, disclose, reveal, initialDomain, initialFocus,
+function DomainList({ current, settingsOpen, compact, attention, tree, live, onNavigate, open, disclose, reveal, drawerOpen, initialDomain, initialFocus,
   designExpansion, onDesignExpansion, onDrawerChange, onToggle }: DomainListProps) {
   const id = useId();
   const list = useRef<HTMLDivElement>(null);
+  const focusedPage = useRef<HTMLElement | null>(null);
   const source = tree?.design?.source ?? null;
   const projectId = tree?.projectId ?? '';
   const design = tree?.designSource;
@@ -67,17 +69,31 @@ function DomainList({ current, settingsOpen, compact, attention, tree, onNavigat
   const branch = (domain: DomainId) => `${id}-${domain}-pages`;
   const destination = tree?.destinations[current];
   const designDestination = tree?.design?.sampleDestination ?? tree?.destinations.design;
-  const active = !settingsOpen && tree && destination ? current === 'design'
-    ? design?.status === 'ready' && designDestination ? source?.currentId(projectId, designDestination) ?? null : null
-    : workspaceNode(current, destination, tree.lastWorkPage) : null;
+  let active: string | null = null;
+  if (!settingsOpen && tree && destination) {
+    if (current === 'design') {
+      if (design?.status === 'ready' && designDestination) active = source?.currentId(projectId, designDestination) ?? null;
+    } else if (live?.domain === 'work') {
+      if (live.page && live.page !== 'plan') active = `work:${live.page}`;
+    } else if (live?.domain === 'wiki') active = live.current;
+    else active = workspaceNode(current, destination, tree.lastWorkPage);
+  }
 
   useLayoutEffect(() => {
     const root = list.current;
     if (!root || settingsOpen) return;
-    const selected = root.querySelector<HTMLElement>('.hq-nav-destination[aria-current="page"]');
+    const selected = root.querySelector<HTMLElement>('.shell-pages [aria-current="page"]') ??
+      root.querySelector<HTMLElement>('.wiki-side-repo[data-within]');
+    // The Wiki replaces the static destinations after its setup check. Keep the focused row.
+    const previous = focusedPage.current;
+    if (previous && !previous.isConnected && document.activeElement === document.body && !compact) {
+      const match = Array.from(root.querySelectorAll<HTMLElement>('[data-hq-nav-id]')).find(item =>
+        item.dataset.hqNavId === previous.dataset.hqNavId);
+      (match ?? selected ?? root.querySelector<HTMLElement>('[data-rail-item][aria-current]'))?.focus();
+    }
     const target = selected && !selected.closest('[hidden]') ? selected : root.querySelector<HTMLElement>('[data-rail-item][aria-current]');
     target?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
-  }, [active, current, settingsOpen, compact]);
+  }, [active, current, settingsOpen, compact, live?.domain]);
 
   const onKeyDown = (event: KeyboardEvent<HTMLElement>) => {
     if (event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
@@ -102,15 +118,18 @@ function DomainList({ current, settingsOpen, compact, attention, tree, onNavigat
 
   const onPageKey = (event: KeyboardEvent<HTMLElement>, domain: DomainId) => {
     if (settingsOpen || !tree || current !== domain || event.defaultPrevented || event.nativeEvent.isComposing || modalDialogOpen()) return;
-    if (domain !== 'work') return;
-    const next = numberKeyTarget(event.nativeEvent);
-    if (next) { event.preventDefault(); tree.choose(domain, next); return; }
-    // Work selects and binds its Planner asynchronously. Never look up a session from an
-    // inactive branch, the connecting screen or an unavailable service.
-    if (isUndoKey(event) && !event.repeat && event.currentTarget.closest('.shell')?.querySelector('.workspace > main:not([hidden]) > .service-domain > .wd-domain')) {
-      const { store, feedback } = workSession(WORKSPACE_SCOPE);
-      workUndoHandler(store, feedback)(event);
+    if (domain === 'work') {
+      const next = numberKeyTarget(event.nativeEvent);
+      if (next) { event.preventDefault(); tree.choose(domain, next); return; }
     }
+    if (!live) return;
+    if (live.domain === 'wiki') return live.onHistoryKey(event);
+    if (!event.ctrlKey && !event.metaKey && !event.altKey && !event.repeat && event.key.toLowerCase() === 'n' && !isEditableTarget(event.target)) {
+      event.preventDefault();
+      if (live.domain === 'work') live.capture(); else live.newDraft();
+      return;
+    }
+    if (live.domain === 'work') live.undo(event);
   };
 
   return <div className="shell-domain-list" ref={list}>
@@ -121,6 +140,8 @@ function DomainList({ current, settingsOpen, compact, attention, tree, onNavigat
         return <button key={domain} type="button" className={note ? `shell-rail-item is-${note.tone}` : 'shell-rail-item'}
           ref={domain === (initialDomain ?? current) ? initialFocus : undefined} data-rail-item={domain} title={DOMAIN_LABELS[domain]}
           aria-label={DOMAIN_LABELS[domain]}
+          data-wk-capture-target={selected && live?.domain === 'work' && (compact ? !drawerOpen : !open(domain)) ? 'nav' : undefined}
+          onKeyDown={event => onPageKey(event, domain)}
           aria-current={selected ? 'page' : undefined} tabIndex={domain === current ? 0 : -1}
           aria-describedby={note ? `${id}-${domain}` : undefined} data-rail-status={note?.word}
           onClick={event => {
@@ -155,21 +176,26 @@ function DomainList({ current, settingsOpen, compact, attention, tree, onNavigat
           aria-expanded={expanded} aria-controls={branch(domain)} onClick={() => disclose(domain, !expanded)}>
           <ShellIcon name={expanded ? 'chevron' : 'separator'} />
         </button>
-        <div id={branch(domain)} hidden={!expanded} className="shell-pages" onKeyDown={event => onPageKey(event, domain)} onKeyDownCapture={event => {
-          if (event.key !== 'ArrowLeft' || event.altKey || event.ctrlKey || event.metaKey || event.defaultPrevented) return;
-          const button = event.target;
-          if (!(button instanceof HTMLButtonElement) || button.closest('.hq-nav-list .hq-nav-list') ||
-              button.closest('.hq-nav-row')?.querySelector('[aria-expanded="true"]')) return;
-          event.preventDefault();
-          list.current?.querySelector<HTMLElement>(`[data-rail-item="${domain}"]`)?.focus();
-        }}>
-          {expanded && <DisclosureNav label={domain === 'design' ? 'Design' : `${DOMAIN_LABELS[domain]} sections`}
-            projectId={projectId} nodes={nodes} destination={location} currentId={domain === current ? active : null}
-            {...(domain === 'design' && design ? {
-              status: design.status === 'idle' ? 'loading' as const : design.status, limited: design.model.limited,
-              ...(design.status === 'ready' ? { expansion: designExpansion, onExpansionChange: onDesignExpansion } : {}),
-            } : {})}
-            onNavigate={next => tree.choose(domain, next)} />}
+        <div id={branch(domain)} hidden={!expanded} className="shell-pages"
+          onFocusCapture={event => { focusedPage.current = event.target; }}
+          onBlurCapture={event => { if (event.relatedTarget) focusedPage.current = null; }}
+          onKeyDown={event => onPageKey(event, domain)} onKeyDownCapture={event => {
+            if (event.key !== 'ArrowLeft' || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey || event.defaultPrevented) return;
+            const button = event.target;
+            if (!(button instanceof HTMLButtonElement) || button.closest('.hq-nav-list .hq-nav-list') ||
+                button.closest('.hq-nav-row')?.querySelector('[aria-expanded="true"]')) return;
+            event.preventDefault();
+            list.current?.querySelector<HTMLElement>(`[data-rail-item="${domain}"]`)?.focus();
+          }}>
+          {expanded && (domain === 'wiki' && live?.domain === 'wiki' ? live.render(tree.chooseWikiPage) :
+            <DisclosureNav label={domain === 'design' ? 'Design' : `${DOMAIN_LABELS[domain]} sections`}
+              projectId={projectId} nodes={nodes} destination={location} currentId={domain === current ? active : null}
+              presentation={domain === current ? sectionPresentation(live, !!drawerOpen) : undefined}
+              {...(domain === 'design' && design ? {
+                status: design.status === 'idle' ? 'loading' as const : design.status, limited: design.model.limited,
+                ...(design.status === 'ready' ? { expansion: designExpansion, onExpansionChange: onDesignExpansion } : {}),
+              } : {})}
+              onNavigate={next => tree.choose(domain, next)} />)}
         </div>
       </div>;
     })}
@@ -178,6 +204,8 @@ function DomainList({ current, settingsOpen, compact, attention, tree, onNavigat
 
 export function Rail(props: RailProps) {
   const { current, settingsOpen, compact, onOpenSettings, onToggle, drawerOpen, onDrawerChange, tree } = props;
+  const navigation = useSectionNavigation(tree?.sections);
+  const live = !settingsOpen && navigation?.domain === current ? navigation : null;
   const [overrides, setOverrides] = useState<Partial<Record<DomainId, boolean>>>({});
   const [drawerDomain, setDrawerDomain] = useState<DomainId>();
   useLayoutEffect(() => { if (!drawerOpen) setDrawerDomain(undefined); }, [drawerOpen]);
@@ -212,7 +240,7 @@ export function Rail(props: RailProps) {
       onDrawerChange(true);
     } else onToggle?.();
   };
-  const list = { ...props, open, disclose, reveal, designExpansion, onDesignExpansion: setDesignExpansion };
+  const list = { ...props, live, open, disclose, reveal, designExpansion, onDesignExpansion: setDesignExpansion };
 
   const settings = (inSheet: boolean) => <button type="button" className="shell-rail-item shell-rail-settings"
     ref={inSheet ? undefined : permanentSettings} data-rail-item="settings" title="Settings" aria-label="Settings"
@@ -246,7 +274,7 @@ export function Rail(props: RailProps) {
     {onDrawerChange && <Sheet title="Navigation" className="shell-tree-sheet" open={!!drawerOpen}
       side="start" initialFocusRef={currentButton} onClose={() => onDrawerChange(false)}>
       <div className="shell-rail">
-        <DomainList {...list} compact={false} initialDomain={drawerDomain} initialFocus={currentButton} />
+        <DomainList {...list} live={drawerOpen ? live : null} compact={false} initialDomain={drawerDomain} initialFocus={currentButton} />
         {settings(true)}
       </div>
     </Sheet>}
