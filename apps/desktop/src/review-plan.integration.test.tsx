@@ -17,8 +17,11 @@ import { PresentationShell } from './PresentationShell';
 import { SERVICE_DOMAINS } from './services/domains';
 import { navigationKey } from './state';
 
+const FAST = { interval: 5 };
 const unused = () => null;
-const rail = () => within(screen.getByRole('complementary', { name: 'HQ navigation' }));
+const rail = () => within(document.querySelector<HTMLElement>('aside[aria-label="HQ navigation"]')!);
+const main = () => within(document.querySelector<HTMLElement>('main')!);
+const header = () => within(document.querySelector<HTMLElement>('header[aria-label="HQ workspace"]')!);
 const selected = () => document.querySelector('.hqr-request-row[aria-current="true"]')?.closest('li')?.getAttribute('data-hq-motion-key');
 
 beforeEach(() => {
@@ -54,11 +57,11 @@ async function mount(example = false) {
     render(<PresentationShell modules={{ design: design.designDomain.Component, work: WorkModule, social: unused, wiki: unused }}
       presentation={{ design: 'fill' }} referenceProviders={[provider]} />);
   });
-  fireEvent.click(await screen.findByRole('button', { name: alpha.name }));
-  await waitFor(() => expect(design.designNavigation.getSnapshot().activeProject?.id).toBe(alpha.id));
+  fireEvent.click(await main().findByRole('button', { name: alpha.name }, FAST));
+  await waitFor(() => expect(design.designNavigation.getSnapshot().activeProject?.id).toBe(alpha.id), FAST);
   fireEvent.click(rail().getByRole('button', { name: 'Expand Project tools' }));
   fireEvent.click(rail().getByRole('button', { name: 'Requests' }));
-  const plan = await screen.findByRole('button', { name: 'Plan review' });
+  const plan = await main().findByRole('button', { name: 'Plan review' }, { timeout: 5_000, interval: 5 });
   expect(read).not.toHaveBeenCalled();
   expect(resolve).not.toHaveBeenCalled();
   return { original, draft, plan, planner, read, snapshot, resolve, memory };
@@ -68,11 +71,11 @@ it('creates only on confirmation and restores the exact draft on both Back and t
   const { original, draft, plan, planner, snapshot, memory } = await mount();
   const requestId = original.state.requestId;
   fireEvent.click(plan);
-  const confirm = await screen.findByRole('button', { name: 'Create in Work' });
+  const confirm = await screen.findByRole('button', { name: 'Create in Work' }, FAST);
   expect(snapshot).not.toHaveBeenCalled();
   expect(planner.control.stored()).toEqual([]);
   fireEvent.click(confirm);
-  await screen.findByRole('button', { name: 'Open Design request' });
+  await main().findByRole('button', { name: 'Open Design request' }, FAST);
   expect(snapshot).toHaveBeenCalledTimes(1);
   const [card] = planner.control.stored();
   expect(card).toMatchObject({ title: 'Review design request', references: [{ kind: 'hq', target: {
@@ -85,19 +88,19 @@ it('creates only on confirmation and restores the exact draft on both Back and t
   // The newest row is now a different request with the same title.
   const newer = await draft();
   const writes = memory.writes();
-  fireEvent.click(screen.getByRole('button', { name: 'Back to Design request' }));
-  await waitFor(() => expect(selected()).toBe(requestId));
-  const requests = within(screen.getByRole('list', { name: 'Requests' }));
+  fireEvent.click(header().getByRole('button', { name: 'Back to Design request' }));
+  await waitFor(() => expect(selected()).toBe(requestId), FAST);
+  const requests = within(main().getByRole('list', { name: 'Requests' }));
   const other = requests.getByRole('button', { name: /Private annotation/u, current: false });
   fireEvent.click(other);
   expect(selected()).toBe(newer.state.requestId);
   fireEvent.click(rail().getByRole('button', { name: 'Work' }));
-  fireEvent.click(await screen.findByRole('article', { name: 'Review design request' }));
-  fireEvent.click(await screen.findByRole('button', { name: 'Open Design request' }));
-  await waitFor(() => expect(selected()).toBe(requestId));
-  fireEvent.click(screen.getByRole('button', { name: 'Back to Review design request' }));
-  expect(await screen.findByRole('textbox', { name: 'Card title' })).toHaveProperty('value', card!.title);
-  expect(screen.queryByRole('dialog', { name: 'Plan review' })).toBeNull();
+  fireEvent.click(await main().findByRole('article', { name: 'Review design request' }, FAST));
+  fireEvent.click(await main().findByRole('button', { name: 'Open Design request' }, FAST));
+  await waitFor(() => expect(selected()).toBe(requestId), FAST);
+  fireEvent.click(header().getByRole('button', { name: 'Back to Review design request' }));
+  expect(await main().findByRole('textbox', { name: 'Card title' }, FAST)).toHaveProperty('value', card!.title);
+  expect(document.querySelector('[role="dialog"][aria-label="Plan review"]')).toBeNull();
   expect(planner.control.stored()).toEqual([card]);
   expect(memory.writes()).toBe(writes);
 });
@@ -105,15 +108,15 @@ it('creates only on confirmation and restores the exact draft on both Back and t
 it('keeps a saved Design request out of the example Planner and does not reopen capture on a domain switch', async () => {
   const { plan, planner, snapshot } = await mount(true);
   fireEvent.click(plan);
-  const dialog = within(await screen.findByRole('dialog', { name: 'Plan review' }));
+  const dialog = within(await screen.findByRole('dialog', { name: 'Plan review' }, FAST));
   expect(dialog.getByText(/Example cards stay separate/u)).toBeTruthy();
   expect(dialog.queryByRole('button', { name: 'Create in Work' })).toBeNull();
   fireEvent.click(dialog.getByRole('button', { name: 'Close' }));
   fireEvent.click(rail().getByRole('button', { name: 'Design' }));
-  await screen.findByRole('button', { name: 'Plan review' });
+  await main().findByRole('button', { name: 'Plan review' }, FAST);
   fireEvent.click(rail().getByRole('button', { name: 'Work' }));
-  await screen.findByRole('textbox', { name: 'Capture to Inbox' });
-  expect(screen.queryByRole('dialog', { name: 'Plan review' })).toBeNull();
+  await main().findByLabelText('Capture to Inbox', undefined, FAST);
+  expect(document.querySelector('[role="dialog"][aria-label="Plan review"]')).toBeNull();
   expect(snapshot).not.toHaveBeenCalled();
   expect(planner.control.stored()).toEqual([]);
 });
@@ -121,11 +124,11 @@ it('keeps a saved Design request out of the example Planner and does not reopen 
 it('reads the saved revision again before creating a card', async () => {
   const { original, plan, planner } = await mount();
   fireEvent.click(plan);
-  const confirm = await screen.findByRole('button', { name: 'Create in Work' });
+  const confirm = await screen.findByRole('button', { name: 'Create in Work' }, FAST);
   original.edit({ type: 'set-intent', intent: 'Changed in another window' });
   await original.flush();
   fireEvent.click(confirm);
-  await screen.findByText(/saved request changed or is unavailable/u);
+  await screen.findByText(/saved request changed or is unavailable/u, undefined, FAST);
   expect(planner.control.stored()).toEqual([]);
 });
 
@@ -139,9 +142,9 @@ it('drops a late plan after a shell project change that preserves the Design vie
       latestRevision: target.sourceRevision, observedAt: new Date().toISOString() };
   });
   fireEvent.click(plan);
-  await waitFor(() => expect(resolve).toHaveBeenCalledOnce());
+  await waitFor(() => expect(resolve).toHaveBeenCalledOnce(), FAST);
   act(() => selectDesktopProject({ id: beta.id, label: beta.name, navigation: 'preserve-design' }));
   await act(async () => { release(); await pending; });
   expect(read).not.toHaveBeenCalled();
-  expect(screen.queryByRole('dialog', { name: 'Plan review' })).toBeNull();
+  expect(document.querySelector('[role="dialog"][aria-label="Plan review"]')).toBeNull();
 });

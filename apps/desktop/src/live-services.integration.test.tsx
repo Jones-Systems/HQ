@@ -109,7 +109,7 @@ describe('synthetic Social wire through the actual main HTTP layer', () => {
 });
 
 it('shell binds the real disposable Planner: live reads, lost write, stable replay and no duplicate mutation', async () => {
-  const planner = await startPlanner(); const url = planner.url;
+  const planner = await startPlanner({ tcpNoDelay: true }); const url = planner.url;
   try {
     const calls: HttpCall[] = []; let loseWrite = false; let loseRead = false;
     const transport: Transport = async (endpoint, call) => {

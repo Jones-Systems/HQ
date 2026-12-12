@@ -52,7 +52,7 @@ export async function enrollmentFixture() {
 
   const launches: string[] = [];
   const captures: PreviewParams['capture'][] = [];
-  const bytes = buildPng({ width: 1024, height: 720, colorType: 0, samples: new Uint8Array(1024 * 720).fill(91) });
+  const bytes = buildPng({ width: 16, height: 12, colorType: 0, samples: new Uint8Array(16 * 12).fill(91) });
   const image = dataUrl(bytes);
   const digest = digestOf(bytes);
   let session: PreviewSession | null = null;

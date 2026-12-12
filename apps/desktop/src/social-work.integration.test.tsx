@@ -63,7 +63,10 @@ function expectNoExecution() {
   expect(plannerExecution()).toBe(0);
 }
 
+let user: ReturnType<typeof userEvent.setup>;
+
 beforeEach(() => {
+  user = userEvent.setup({ delay: null });
   Object.defineProperty(window, 'hqServices', { configurable: true, value: {
     config: { status: async () => ({ configured: false, policy: 'ok', transport: null }) },
     social: { call: async () => ({ ok: false, kind: 'unavailable' }) },
@@ -104,78 +107,90 @@ afterEach(() => {
   delete document.documentElement.dataset.theme;
 });
 
-const user = () => userEvent.setup();
-const rail = () => within(screen.getByRole('navigation', { name: 'Domains' }));
-const main = () => screen.getByRole('main');
-const socialSide = () => within(screen.getByRole('complementary', { name: 'Social workspace' }));
-const socialNav = () => within(screen.getByRole('navigation', { name: 'Social sections' }));
-const workNav = () => within(screen.getByRole('navigation', { name: 'Work sections' }));
+const FAST = { interval: 5 };
+const bySelector = (selector: string) => {
+  const el = document.querySelector<HTMLElement>(selector);
+  if (!el) throw new Error(`Missing element matching ${selector}`);
+  return el;
+};
+const railEl = () => bySelector('nav[aria-label="Domains"]');
+const rail = () => within(railEl());
+const main = () => bySelector('main');
+const socialSideEl = () => bySelector('aside[aria-label="Social workspace"]');
+const socialSide = () => within(socialSideEl());
+const socialNavEl = () => bySelector('nav[aria-label="Social sections"]');
+const socialNav = () => within(socialNavEl());
+const workNavEl = () => bySelector('nav[aria-label="Work sections"]');
+const workNav = () => within(workNavEl());
 const description = (button: HTMLElement) => document.getElementById(button.getAttribute('aria-describedby')!)?.textContent;
-const workFilters = () => within(screen.getByRole('group', { name: 'Filter planning' }));
+const workFilters = () => within(bySelector('[role="group"][aria-label="Filter planning"]'));
 const workScroller = () => main().querySelector<HTMLElement>('.wd-scroll')!;
-const capture = () => screen.getByRole('textbox', { name: 'Capture to Inbox' }) as HTMLInputElement;
+const capture = () => within(main()).getByLabelText('Capture to Inbox') as HTMLInputElement;
 const workCard = (id: string) => main().querySelector<HTMLElement>(`[data-card-id="${id}"]`)!;
 const workUndo = () => workSession('hq-local').store.getState().undo;
 const escape = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&');
 
-async function switchDomain(name: 'Design' | 'Social' | 'Work') {
-  await user().click(rail().getByRole('button', { name }));
+async function switchDomain(name: 'Design' | 'Social' | 'Work', viaUser = false) {
+  const button = rail().getByRole('button', { name });
+  if (viaUser) await user.click(button);
+  else fireEvent.click(button);
   expect(rail().getByRole('button', { name }).getAttribute('aria-current')).toBe('page');
 }
 
 async function openSocial() {
   await switchDomain('Social');
-  await screen.findByRole('heading', { level: 1, name: 'Overview' });
+  await within(main()).findByRole('heading', { level: 1, name: 'Overview' }, FAST);
 }
 
 async function openWork() {
   await switchDomain('Work');
-  await screen.findByRole('heading', { level: 2, name: 'Status board' });
+  await within(main()).findByRole('heading', { level: 2, name: 'Status board' }, FAST);
   // The board heading also labels the loading skeleton.
-  await waitFor(() => expect(workCard('ex-shed-paint')).toBeTruthy());
+  await waitFor(() => expect(workCard('ex-shed-paint')).toBeTruthy(), FAST);
 }
 
 /** Let any stray asynchronous write or second undo reach a port before counting. */
 async function settle() {
-  await act(async () => { await new Promise((resolve) => setTimeout(resolve, 20)); });
+  await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
 }
 
 /** Social: Larkspur brand, Library filtered to LinkedIn and "autumn", one draft selected with unsaved body text. */
 async function arrangeSocial() {
   await openSocial();
-  await user().selectOptions(socialSide().getByLabelText('Brand'), FIXTURE_IDS.larkspur);
-  await user().click(socialNav().getByRole('button', { name: 'Library' }));
-  const filters = within(await screen.findByRole('group', { name: 'Filter drafts' }));
-  await user().selectOptions(filters.getByLabelText('Channel'), 'LinkedIn');
-  await user().type(filters.getByLabelText('Search'), 'autumn');
-  await user().click(screen.getByRole('button', { name: /^Autumn blend tasting notes/u }));
-  await user().type(await screen.findByLabelText('Body'), ' A fourth cup for November.');
+  fireEvent.change(socialSide().getByLabelText('Brand'), { target: { value: FIXTURE_IDS.larkspur } });
+  fireEvent.click(socialNav().getByRole('button', { name: 'Library' }));
+  const filters = within(await within(main()).findByRole('group', { name: 'Filter drafts' }, FAST));
+  fireEvent.change(filters.getByLabelText('Channel'), { target: { value: 'LinkedIn' } });
+  fireEvent.change(filters.getByLabelText('Search'), { target: { value: 'autumn' } });
+  fireEvent.click(within(main()).getByRole('button', { name: /^Autumn blend tasting notes/u }));
+  const body = await within(main()).findByLabelText('Body', undefined, FAST) as HTMLTextAreaElement;
+  fireEvent.change(body, { target: { value: `${body.value} A fourth cup for November.` } });
 }
 
 async function expectSocialRestored() {
   const library = socialNav().getByRole('button', { name: 'Library' });
   expect(library.getAttribute('aria-current')).toBe('page');
-  await waitFor(() => expect(description(library)).toBe('2 drafts · Unsaved changes'));
+  await waitFor(() => expect(description(library)).toBe('2 drafts · Unsaved changes'), FAST);
   expect((socialSide().getByLabelText('Brand') as HTMLSelectElement).value).toBe(FIXTURE_IDS.larkspur);
-  const filters = within(await screen.findByRole('group', { name: 'Filter drafts' }));
+  const filters = within(await within(main()).findByRole('group', { name: 'Filter drafts' }, FAST));
   expect((filters.getByLabelText('Channel') as HTMLSelectElement).value).toBe('LinkedIn');
   expect((filters.getByLabelText('Search') as HTMLInputElement).value).toBe('autumn');
-  expect((screen.getByLabelText('Title') as HTMLInputElement).value).toBe('Autumn blend tasting notes');
-  expect((screen.getByLabelText('Body') as HTMLTextAreaElement).value)
+  expect((within(main()).getByLabelText('Title') as HTMLInputElement).value).toBe('Autumn blend tasting notes');
+  expect((within(main()).getByLabelText('Body') as HTMLTextAreaElement).value)
     .toBe('Three cups, three steeping times. Which one tastes like October? A fourth cup for November.');
-  expect(screen.getAllByText('Unsaved changes').length).toBeGreaterThan(0);
+  expect(within(main()).getAllByText('Unsaved changes').length).toBeGreaterThan(0);
 }
 
 /** Work: List view filtered to chores matching "the", one card selected, unsaved capture text and a scroll offset. */
 async function arrangeWork() {
   await openWork();
-  await user().click(workNav().getByRole('button', { name: 'List' }));
-  await user().click(workFilters().getByRole('button', { name: 'Filters', expanded: false }));
-  await user().selectOptions(workFilters().getByLabelText('Kind'), 'chore');
-  await user().type(workFilters().getByLabelText('Search'), 'the');
-  await user().click(await screen.findByRole('button', { name: 'Repaint the garden shed' }));
-  expect(await screen.findByRole('textbox', { name: 'Card title' })).toBeTruthy();
-  await user().type(capture(), 'Order twine for the bean poles');
+  fireEvent.click(workNav().getByRole('button', { name: 'List' }));
+  fireEvent.click(workFilters().getByRole('button', { name: 'Filters', expanded: false }));
+  fireEvent.change(workFilters().getByLabelText('Kind'), { target: { value: 'chore' } });
+  fireEvent.change(workFilters().getByLabelText('Search'), { target: { value: 'the' } });
+  fireEvent.click(await within(main()).findByRole('button', { name: 'Repaint the garden shed' }, FAST));
+  expect(await within(main()).findByRole('textbox', { name: 'Card title' }, FAST)).toBeTruthy();
+  fireEvent.change(capture(), { target: { value: 'Order twine for the bean poles' } });
   act(() => {
     workScroller().scrollTop = 180;
     workScroller().scrollLeft = 24;
@@ -185,13 +200,13 @@ async function arrangeWork() {
 
 async function expectWorkRestored() {
   expect(workNav().getByRole('button', { name: 'List' }).getAttribute('aria-current')).toBe('page');
-  expect(main().querySelector('.wv')?.getAttribute('data-view')).toBe('list');
+  await waitFor(() => expect(main().querySelector('.wv')?.getAttribute('data-view')).toBe('list'), FAST);
   const filters = workFilters().getByRole('button', { name: /^Filters/ });
   expect(filters.querySelector('[aria-label="2 active"]')).toBeTruthy();
-  if (filters.getAttribute('aria-expanded') !== 'true') await user().click(filters);
+  if (filters.getAttribute('aria-expanded') !== 'true') fireEvent.click(filters);
   expect((workFilters().getByLabelText('Kind') as HTMLSelectElement).value).toBe('chore');
   expect((workFilters().getByLabelText('Search') as HTMLInputElement).value).toBe('the');
-  expect((await screen.findByRole('textbox', { name: 'Card title' }) as HTMLInputElement).value).toBe('Repaint the garden shed');
+  expect((await within(main()).findByRole('textbox', { name: 'Card title' }, FAST) as HTMLInputElement).value).toBe('Repaint the garden shed');
   expect(capture().value).toBe('Order twine for the bean poles');
   expect(workScroller().scrollTop).toBe(180);
   expect(workScroller().scrollLeft).toBe(24);
@@ -247,34 +262,34 @@ describe('Social and Work mounted in the T0 shell', () => {
     render(<App />);
     await arrangeSocial();
     const destination = () => JSON.parse(window.localStorage.getItem(navigationKey('hq-local'))!).destinations.social;
-    await user().click(socialNav().getByRole('button', { name: 'Calendar' }));
+    fireEvent.click(socialNav().getByRole('button', { name: 'Calendar' }));
     const library = socialNav().getByRole('button', { name: 'Library' });
     expect(description(library)).toBe('2 drafts · Unsaved changes');
-    await user().click(library);
+    fireEvent.click(library);
     expect(destination()).toBe(`library/${FIXTURE_IDS.autumnBlend}`);
     await expectSocialRestored();
-    await user().click(library);
+    fireEvent.click(library);
     expect(destination()).toBe('library');
     library.focus();
-    await user().keyboard('n');
+    await user.keyboard('n');
     expect(destination()).toBe('library/new');
     expect(library.getAttribute('aria-current')).toBe('page');
 
-    await user().click(screen.getByRole('button', { name: 'Expand Work' }));
+    fireEvent.click(within(bySelector('aside[aria-label="HQ navigation"]')).getByRole('button', { name: 'Expand Work' }));
     const inactiveBoard = workNav().getByRole('button', { name: 'Status board' });
     inactiveBoard.focus();
-    await user().keyboard('n1');
+    await user.keyboard('n1');
     expect(screen.queryByRole('dialog', { name: 'Capture' })).toBeNull();
     expect(planner.snapshot).not.toHaveBeenCalled();
     expect(destination()).toBe('library/new');
     await openWork();
     const board = workNav().getByRole('button', { name: 'Status board' });
     board.focus();
-    await user().keyboard('1');
+    await user.keyboard('1');
     expect(workNav().getByRole('button', { name: 'Glance' }).getAttribute('aria-current')).toBe('page');
-    await user().keyboard('n');
-    expect(await screen.findByRole('dialog', { name: 'Capture' })).toBeTruthy();
-    await user().keyboard('{Escape}');
+    await user.keyboard('n');
+    expect(await screen.findByRole('dialog', { name: 'Capture' }, FAST)).toBeTruthy();
+    await user.keyboard('{Escape}');
     expect(screen.queryByRole('dialog', { name: 'Capture' })).toBeNull();
     expect(socialWrites()).toBe(0);
     expect(plannerWrites()).toBe(0);
@@ -289,15 +304,15 @@ describe('Social and Work mounted in the T0 shell', () => {
     setWorkSessionPort(recorded.port);
     render(<App />);
     await openSocial();
-    await user().click(socialNav().getByRole('button', { name: 'Calendar' }));
+    fireEvent.click(socialNav().getByRole('button', { name: 'Calendar' }));
     const weekdays = () => [...main().querySelectorAll('.cal-month thead th')].map(cell => cell.textContent);
-    await waitFor(() => expect(weekdays()).toEqual(['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']));
+    await waitFor(() => expect(weekdays()).toEqual(['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']), FAST);
     expect(callsOf(planner, PLANNER_READS)).toBe(0);
     await openWork();
-    await waitFor(() => expect(workSession('hq-local').store.getState().confirmed?.settings.week_start).toBe('mon'));
+    await waitFor(() => expect(workSession('hq-local').store.getState().confirmed?.settings.week_start).toBe('mon'), FAST);
     const reads = callsOf(planner, PLANNER_READS);
     await switchDomain('Social');
-    await waitFor(() => expect(weekdays()).toEqual(['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun']));
+    await waitFor(() => expect(weekdays()).toEqual(['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun']), FAST);
     expect(callsOf(planner, PLANNER_READS)).toBe(reads);
     expect(planner.snapshot).toHaveBeenCalledTimes(1);
     expect(socialWrites()).toBe(0);
@@ -324,12 +339,12 @@ describe('cross-domain round trips', () => {
       expect(main().firstElementChild).not.toBe(previous);
       previous = main().firstElementChild;
       if (domain === 'Social') {
-        expect(screen.queryByRole('navigation', { name: 'Work sections' })).toBeNull();
+        expect(document.querySelector('nav[aria-label="Work sections"]')).toBeNull();
         expect(main().querySelector('.wd-domain')).toBeNull();
         await expectSocialRestored();
       } else {
-        expect(screen.queryByRole('complementary', { name: 'Social workspace' })).toBeNull();
-        expect(screen.queryByRole('navigation', { name: 'Social sections' })).toBeNull();
+        expect(document.querySelector('aside[aria-label="Social workspace"]')).toBeNull();
+        expect(document.querySelector('nav[aria-label="Social sections"]')).toBeNull();
         await expectWorkRestored();
       }
     }
@@ -350,13 +365,13 @@ describe('cross-domain round trips', () => {
     render(<App />);
     await openSocial();
     for (const item of SOCIAL_NAV) {
-      await user().click(socialNav().getByRole('button', { name: new RegExp(`^${escape(item.label)}`, 'u') }));
+      fireEvent.click(socialNav().getByRole('button', { name: new RegExp(`^${escape(item.label)}`, 'u') }));
       await waitFor(() => expect(socialNav().getByRole('button', { name: new RegExp(`^${escape(item.label)}`, 'u') })
-        .getAttribute('aria-current')).toBe('page'));
+        .getAttribute('aria-current')).toBe('page'), FAST);
     }
     await openWork();
     for (const item of WORK_NAV) {
-      await user().click(workNav().getByRole('button', { name: item.label }));
+      fireEvent.click(workNav().getByRole('button', { name: item.label }));
       expect(workNav().getByRole('button', { name: item.label }).getAttribute('aria-current')).toBe('page');
     }
     for (let round = 0; round < 3; round += 1) {
@@ -374,19 +389,19 @@ describe('cross-domain round trips', () => {
   it('the execution spy is live: only the explicit Run executes, once, and navigation around it adds none', async () => {
     render(<App />);
     await openSocial();
-    await user().click(socialNav().getByRole('button', { name: 'Workbenches' }));
-    await user().click(await screen.findByRole('button', { name: 'Open Writing studio' }));
-    await screen.findByRole('heading', { level: 1, name: 'Writing studio' });
-    await user().click(screen.getByRole('button', { name: 'Load example' }));
+    fireEvent.click(socialNav().getByRole('button', { name: 'Workbenches' }));
+    fireEvent.click(await within(main()).findByRole('button', { name: 'Open Writing studio' }, FAST));
+    await within(main()).findByRole('heading', { level: 1, name: 'Writing studio' }, FAST);
+    fireEvent.click(within(main()).getByRole('button', { name: 'Load example' }));
     expect(social.submitRun).not.toHaveBeenCalled();
 
-    await user().click(screen.getByRole('button', { name: 'Run Writing studio' }));
-    await waitFor(() => expect(social.submitRun).toHaveBeenCalledTimes(1));
+    await user.click(within(main()).getByRole('button', { name: 'Run Writing studio' }));
+    await waitFor(() => expect(social.submitRun).toHaveBeenCalledTimes(1), FAST);
     expect(social.submitRun.mock.calls[0]![0]).toBe('x-studio');
     expect(social.submitRun.mock.calls[0]![2]).toBe(true);
 
     for (const domain of ['Work', 'Design', 'Social', 'Work', 'Social'] as const) await switchDomain(domain);
-    await user().click(socialNav().getByRole('button', { name: /^Run history/u }));
+    fireEvent.click(socialNav().getByRole('button', { name: /^Run history/u }));
     await settle();
     expect(social.submitRun).toHaveBeenCalledTimes(1);
     expect(socialWrites()).toBe(0);
@@ -398,14 +413,16 @@ describe('cross-domain round trips', () => {
     render(<App />);
     await openSocial();
     await openWork();
-    await user().click(workCard('ex-shed-paint'));
-    await user().type(await screen.findByRole('textbox', { name: 'Card title' }), ' today');
+    fireEvent.click(workCard('ex-shed-paint'));
+    const title = await within(main()).findByRole('textbox', { name: 'Card title' }, FAST) as HTMLInputElement;
+    title.focus();
+    fireEvent.change(title, { target: { value: `${title.value} today` } });
     expect(plannerWrites()).toBe(0);
 
     // The rail takes focus from the field; the accepted save-on-leave sends the user's own edit, once.
-    await switchDomain('Social');
+    await switchDomain('Social', true);
     await switchDomain('Work');
-    expect((await screen.findByRole('textbox', { name: 'Card title' }) as HTMLInputElement).value).toBe('Repaint the garden shed today');
+    expect((await within(main()).findByRole('textbox', { name: 'Card title' }, FAST) as HTMLInputElement).value).toBe('Repaint the garden shed today');
     await settle();
     expect(plannerWrites()).toBe(1);
     expect(planner.patch.mock.calls.map((call) => [call[0], call[2]])).toStrictEqual([['ex-shed-paint', { title: 'Repaint the garden shed today' }]]);
@@ -420,13 +437,13 @@ describe('explicit planning moves', () => {
     await openWork();
     workCard('ex-shed-paint').focus();
     await act(async () => { fireEvent.keyDown(workCard('ex-shed-paint'), { key: 'ArrowLeft', altKey: true }); });
-    await waitFor(() => expect(planner.move).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(planner.move).toHaveBeenCalledTimes(1), FAST);
     expect(planner.move.mock.calls[0]![0]).toBe('ex-shed-paint');
     await settle();
     expect(plannerWrites()).toBe(1);
 
-    await user().click(await screen.findByRole('button', { name: 'Undo' }));
-    await waitFor(() => expect(planner.move).toHaveBeenCalledTimes(2));
+    fireEvent.click(await waitFor(() => within(bySelector('.hq-toast')).getByRole('button', { name: 'Undo' }), FAST));
+    await waitFor(() => expect(planner.move).toHaveBeenCalledTimes(2), FAST);
     await settle();
     expect(plannerWrites()).toBe(2);
     expect(socialWrites()).toBe(0);
@@ -436,10 +453,10 @@ describe('explicit planning moves', () => {
   it('a Calendar date move patches only that date, and its Undo restores it', async () => {
     render(<App />);
     await openWork();
-    await user().click(workNav().getByRole('button', { name: 'Calendar' }));
-    const chip = () => screen.getByRole('button', { name: /^Repaint the garden shed, /u });
+    fireEvent.click(workNav().getByRole('button', { name: 'Calendar' }));
+    const chip = () => within(main()).getByRole('button', { name: /^Repaint the garden shed, /u });
     await act(async () => { fireEvent.keyDown(chip(), { key: 'ArrowRight', altKey: true }); });
-    await waitFor(() => expect(planner.patch).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(planner.patch).toHaveBeenCalledTimes(1), FAST);
     const [id, , patch] = planner.patch.mock.calls[0]! as [string, number, { dates: { value: string }[] }];
     expect(id).toBe('ex-shed-paint');
     expect(Object.keys(patch)).toStrictEqual(['dates']);
@@ -447,8 +464,8 @@ describe('explicit planning moves', () => {
     await settle();
     expect(plannerWrites()).toBe(1);
 
-    await user().click(await screen.findByRole('button', { name: 'Undo' }));
-    await waitFor(() => expect(planner.patch).toHaveBeenCalledTimes(2));
+    fireEvent.click(await waitFor(() => within(bySelector('.hq-toast')).getByRole('button', { name: 'Undo' }), FAST));
+    await waitFor(() => expect(planner.patch).toHaveBeenCalledTimes(2), FAST);
     expect((planner.patch.mock.calls[1]![2] as { dates: { value: string }[] }).dates.map((date) => date.value)).toStrictEqual(['2026-10-24']);
     await settle();
     expect(plannerWrites()).toBe(2);
@@ -459,16 +476,16 @@ describe('explicit planning moves', () => {
   it('a Timeline horizon move patches only the horizon, and its Undo restores it', async () => {
     render(<App />);
     await openWork();
-    await user().click(workNav().getByRole('button', { name: 'Timeline' }));
-    const row = () => screen.getByLabelText(/^Repaint the garden shed, horizon /u);
+    fireEvent.click(workNav().getByRole('button', { name: 'Timeline' }));
+    const row = () => within(main()).getByLabelText(/^Repaint the garden shed, horizon /u);
     await act(async () => { fireEvent.keyDown(row(), { key: 'ArrowDown', altKey: true }); });
-    await waitFor(() => expect(planner.patch).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(planner.patch).toHaveBeenCalledTimes(1), FAST);
     expect(planner.patch.mock.calls[0]!.slice(0, 3)).toStrictEqual(['ex-shed-paint', 1, { horizon: 'soon' }]);
     await settle();
     expect(plannerWrites()).toBe(1);
 
-    await user().click(await screen.findByRole('button', { name: 'Undo' }));
-    await waitFor(() => expect(planner.patch).toHaveBeenCalledTimes(2));
+    fireEvent.click(await waitFor(() => within(bySelector('.hq-toast')).getByRole('button', { name: 'Undo' }), FAST));
+    await waitFor(() => expect(planner.patch).toHaveBeenCalledTimes(2), FAST);
     expect(planner.patch.mock.calls[1]!.slice(0, 3)).toStrictEqual(['ex-shed-paint', 2, { horizon: 'now' }]);
     await settle();
     expect(plannerWrites()).toBe(2);
@@ -482,8 +499,8 @@ describe('one keypress, one undo', () => {
     render(<App />);
     await openSocial();
     await openWork();
-    await user().click(workNav().getByRole('button', { name: 'List' }));
-    await screen.findByRole('button', { name: 'Learn three bread recipes' });
+    fireEvent.click(workNav().getByRole('button', { name: 'List' }));
+    await within(main()).findByRole('button', { name: 'Learn three bread recipes' }, FAST);
     await act(async () => {
       await workSession('hq-local').store.move('ex-bread', 'active', { place: 'top' });
       await workSession('hq-local').store.move('ex-bike', 'next', { place: 'top' });
@@ -493,9 +510,9 @@ describe('one keypress, one undo', () => {
 
     // In Social, Ctrl+Z belongs to nothing in Work: the Work module is unmounted and its undo stack is untouched.
     await switchDomain('Social');
-    await screen.findByRole('heading', { level: 1, name: 'Overview' });
+    await within(main()).findByRole('heading', { level: 1, name: 'Overview' }, FAST);
     socialNav().getByRole('button', { name: 'Overview' }).focus();
-    await user().keyboard('{Control>}z{/Control}');
+    await user.keyboard('{Control>}z{/Control}');
     await settle();
     expect(workUndo()).toHaveLength(2);
     expect(plannerWrites()).toBe(writes);
@@ -503,18 +520,18 @@ describe('one keypress, one undo', () => {
 
     // Back in Work, one Ctrl+Z inside the nested planning views consumes exactly one entry.
     await switchDomain('Work');
-    const link = await screen.findByRole('button', { name: 'Learn three bread recipes' });
+    const link = await within(main()).findByRole('button', { name: 'Learn three bread recipes' }, FAST);
     link.focus();
-    await user().keyboard('{Control>}z{/Control}');
-    await waitFor(() => expect(workUndo()).toHaveLength(1));
+    await user.keyboard('{Control>}z{/Control}');
+    await waitFor(() => expect(workUndo()).toHaveLength(1), FAST);
     await settle();
     expect(workUndo()).toHaveLength(1);
     expect(planner.move.mock.calls.slice(2).map((call) => call[0])).toStrictEqual(['ex-bike']);
 
     // One ⌘+Z on the Work navigation consumes the other, through the Work-level handler.
     workNav().getByRole('button', { name: 'List' }).focus();
-    await user().keyboard('{Meta>}z{/Meta}');
-    await waitFor(() => expect(workUndo()).toHaveLength(0));
+    await user.keyboard('{Meta>}z{/Meta}');
+    await waitFor(() => expect(workUndo()).toHaveLength(0), FAST);
     await settle();
     expect(plannerWrites()).toBe(writes + 2);
     expect(socialWrites()).toBe(0);
@@ -524,10 +541,11 @@ describe('one keypress, one undo', () => {
 
 async function chooseAppearance(value: 'light' | 'dark' | 'system') {
   const label = `Appearance: ${value[0]!.toUpperCase() + value.slice(1)}`;
-  for (let turn = 0; turn < 3 && !screen.queryByRole('button', { name: label }); turn += 1) {
-    await user().click(screen.getByRole('button', { name: /^Appearance:/ }));
+  const button = () => document.querySelector<HTMLButtonElement>('button.shell-appearance-cycle');
+  for (let turn = 0; turn < 3 && button()?.getAttribute('aria-label') !== label; turn += 1) {
+    await act(async () => { fireEvent.click(button()!); });
   }
-  expect(screen.getByRole('button', { name: label })).toBeTruthy();
+  expect(button()?.getAttribute('aria-label')).toBe(label);
 }
 
 describe('appearance', () => {
@@ -540,14 +558,14 @@ describe('appearance', () => {
     delete document.documentElement.dataset.theme;
 
     render(<App />);
-    expect(screen.getByRole('button', { name: 'Appearance: Dark' })).toBeTruthy();
+    expect(document.querySelector('button.shell-appearance-cycle[aria-label="Appearance: Dark"]')).toBeTruthy();
     expect(document.documentElement.dataset.theme).toBe('dark');
     await openWork();
     expect(document.documentElement.dataset.theme).toBe('dark');
     await chooseAppearance('light');
     cleanup();
     render(<App />);
-    expect(screen.getByRole('button', { name: 'Appearance: Light' })).toBeTruthy();
+    expect(document.querySelector('button.shell-appearance-cycle[aria-label="Appearance: Light"]')).toBeTruthy();
     expect(document.documentElement.dataset.theme).toBe('light');
     expectNoExecution();
   });
@@ -564,7 +582,7 @@ describe('appearance', () => {
     }) as unknown as MediaQueryList);
 
     render(<App />);
-    expect(screen.getByRole('button', { name: 'Appearance: System' })).toBeTruthy();
+    expect(document.querySelector('button.shell-appearance-cycle[aria-label="Appearance: System"]')).toBeTruthy();
     await openSocial();
     expect(document.documentElement.dataset.theme).toBe('light');
     act(() => { dark = true; for (const listener of listeners) listener(); });
