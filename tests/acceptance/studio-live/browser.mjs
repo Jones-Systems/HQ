@@ -111,7 +111,7 @@ export async function controls(session, report, evidence, check) {
 
 // WebContentsView is a separate target. Connect only to this session's loopback
 // debugger and this fixture, never to an arbitrary open tab or the main process.
-export async function attachSite(session, runtime, site, ui) {
+export async function attachSite(session, runtime, site, ui, observer) {
   let { address } = ui;
   if (!address) {
     const endpoint = await readFile(join(session.runtimeRoot, 'profile', 'DevToolsActivePort'), 'utf8');
@@ -146,12 +146,16 @@ export async function attachSite(session, runtime, site, ui) {
         await cdp.send('Input.dispatchMouseEvent', { type, x: link.x, y: link.y, button: 'left', clickCount: 1 });
       }
     },
-    async inspect(path) {
+    async inspect(path, box) {
       const url = site.origin + path;
       await ui.wait('HQ observed ' + path, () => ui.probe(path => {
         const route = document.querySelector('.hqw-route');
         return route?.title === 'Current page · ' + path && route.value === path && !route.readOnly;
       }, path));
+      const visibility = await ui.wait('Isolated fixture ' + path, () => cdp.evaluate(`document.readyState === 'complete' &&
+        location.href === ${JSON.stringify(url)} && !window.hqDesktop && !window.hqServices && !window.require && !window.process &&
+        innerWidth === ${viewport.w} && innerHeight === ${viewport.h} && devicePixelRatio === ${viewport.dpr} && document.visibilityState`));
+      await observer.frame(page.id, path, box, visibility);
       const native = await ui.wait('Loaded fixture ' + path, () => cdp.evaluate(`document.readyState === 'complete' &&
         location.href === ${JSON.stringify(url)} && document.visibilityState === 'visible' && ({
           title: document.title, timeOrigin: performance.timeOrigin, target: document.querySelector(':target')?.id ?? null,
@@ -167,6 +171,20 @@ export async function attachSite(session, runtime, site, ui) {
       if (path === route || path === route + fragment) {
         for (const [key, value] of Object.entries(region)) assert.equal(native.card?.[key], value, 'Wrong meeting card ' + key);
       }
+      native.frames = await cdp.evaluate(`new Promise(resolve => {
+        const sample = time => ({ time, visibility: document.visibilityState, timeOrigin: performance.timeOrigin });
+        requestAnimationFrame(t => {
+          const first = sample(t);
+          requestAnimationFrame(next => resolve([first, sample(next)]));
+        });
+      })`);
+      assert.equal(native.frames.length, 2);
+      for (const frame of native.frames) {
+        assert.equal(frame.visibility, 'visible');
+        assert.equal(frame.timeOrigin, native.timeOrigin);
+      }
+      const placement = await observer.frame(page.id, path, box);
+      native.placement = placement.guest;
       return native;
     },
     close: () => cdp.close(),
