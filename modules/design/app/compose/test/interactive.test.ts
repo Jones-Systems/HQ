@@ -669,23 +669,106 @@ test('leaving during source selection cancels resume before any host open', asyn
   assert.equal(f.calls.length, 0);
 });
 
-test('a lost comment save accepts only an identical readback and holds a different document', async () => {
+async function savedComment() {
   const f = fixture(); await open(f); await f.ui.capture();
   const version = f.ui.snapshot().version!;
   const mark = await f.ui.comment(version, 'label', [{ x: 10, y: 10 }], 'Saved note');
   assert.ok(mark);
-  let puts = 0, reads = 0;
-  f.d.failWith((route) => {
-    if (route === 'doc.put') { puts++; return { ok: false, kind: 'unavailable' }; }
-    if (route === 'doc.get') reads++;
-    return undefined;
-  });
-  await f.ui.saveAnnotations();
-  assert.equal(f.ui.snapshot().error, null, 'the identical saved version was read back');
-  assert.equal(await f.ui.editMark(version, (controller) => controller.setNote(mark.id, 'New note')), undefined);
-  assert.equal(f.ui.snapshot().held, true);
-  assert.match(f.ui.snapshot().error!, /unresolved/u);
-  await f.ui.saveAnnotations();
-  assert.deepEqual([puts, reads], [2, 2], 'one read per failed save, no replacement write');
-  await f.ui.close();
+  const controller = f.ui.snapshot().annotations!;
+  const call = f.d.transport.call;
+  const other = createAnnotationsStorage(createBridgeWorkspaceDocuments({ call }));
+  const operations: string[] = [];
+  const send: typeof call = (route, params) => {
+    operations.push(route);
+    return call(route, params);
+  };
+  f.d.transport.call = send;
+  return { ui: f.ui, d: f.d, version, mark, controller, other, operations, send };
+}
+
+const failedSave = ['doc.get', 'doc.put', 'doc.get'];
+
+test('a lost comment save accepts only an identical readback and holds a different document', async () => {
+  const { ui, d, version, mark, controller, other, operations, send } = await savedComment();
+  let puts = 0;
+  d.transport.call = async (route, params) => {
+    if (route !== 'doc.put') return send(route, params);
+    if (++puts === 2) await other.save({ ...controller.snapshot.editor.document, revisit: [mark.id] });
+    await send(route, params);
+    throw new Error('Lost comment save response');
+  };
+  await ui.saveAnnotations();
+  assert.equal(ui.snapshot().error, null);
+  assert.deepEqual(operations, [], 'a clean save needs no write or readback');
+  assert.equal(await ui.editMark(version, (editor) => editor.setNote(mark.id, 'Confirmed note')), true);
+  assert.equal(ui.snapshot().error, null);
+  assert.equal(ui.snapshot().held, false);
+  assert.equal(controller.snapshot.save, 'saved');
+  assert.deepEqual(await other.load(versionId(version)), controller.snapshot.editor.document);
+  await ui.saveAnnotations();
+  assert.equal(ui.snapshot().error, null);
+  assert.deepEqual(operations, failedSave, 'base check, failed write and one readback leave a clean controller');
+
+  assert.equal(await ui.editMark(version, (editor) => editor.setNote(mark.id, 'New note')), undefined);
+  assert.equal(ui.snapshot().held, true);
+  assert.match(ui.snapshot().error!, /unresolved/u);
+  assert.equal(ui.snapshot().notice, null);
+  await ui.saveAnnotations();
+  assert.equal(await ui.editMark(version, (editor) => editor.remove(mark.id)), undefined);
+  assert.deepEqual(operations, [...failedSave, ...failedSave], 'two real writes, one readback each and no fallback or replay');
+  assert.deepEqual(await other.load(versionId(version)), { ...controller.snapshot.editor.document, revisit: [mark.id] });
+  await ui.close();
 });
+
+test('a concurrent comment edit before the base check holds without a write or a fallback read', async () => {
+  const { ui, version, mark, controller, other, operations } = await savedComment();
+  await other.save({ ...controller.snapshot.editor.document, revisit: [mark.id] });
+  assert.equal(await ui.editMark(version, (editor) => editor.toggleRevisit(mark.id)), undefined);
+  assert.equal(controller.snapshot.save, 'conflict');
+  assert.equal(ui.snapshot().held, true);
+  await ui.saveAnnotations();
+  assert.deepEqual(operations, ['doc.get']);
+  await ui.close();
+});
+
+for (const refusal of ['conflict', 'unavailable']) {
+  test(`a concurrent writer's identical comment cannot confirm a refused save (${refusal})`, async () => {
+    const { ui, d, version, mark, controller, other, operations, send } = await savedComment();
+    d.transport.call = async (route, params) => {
+      if (route === 'doc.put') {
+        await other.save(controller.snapshot.editor.document);
+        if (refusal === 'unavailable') d.failWith((next) => next === 'doc.put' ? { ok: false, kind: refusal } : undefined);
+      }
+      return send(route, params);
+    };
+    assert.equal(await ui.editMark(version, (editor) => editor.toggleRevisit(mark.id)), undefined);
+    assert.equal(ui.snapshot().held, true);
+    await ui.saveAnnotations();
+    assert.deepEqual(operations, failedSave);
+    assert.equal(d.documents.get(`design/annotations/${version}`)?.revision, 2, 'the competing save was not overwritten');
+    await ui.close();
+  });
+}
+
+for (const cause of ['an unavailable readback', 'a later identical revision', 'a newer local edit']) {
+  test(`a lost comment reply with ${cause} holds without a second lookup or write`, async () => {
+    const { ui, d, version, mark, controller, other, operations, send } = await savedComment();
+    d.transport.call = async (route, params) => {
+      const result = await send(route, params);
+      if (route !== 'doc.put') return result;
+      if (cause === 'an unavailable readback') d.failWith((next) => next === 'doc.get' ? { ok: false, kind: 'unavailable' } : undefined);
+      if (cause === 'a later identical revision') await other.save(controller.snapshot.editor.document);
+      if (cause === 'a newer local edit') controller.toggleRevisit(mark.id);
+      throw new Error('Lost comment save response');
+    };
+    assert.equal(await ui.editMark(version, (editor) => editor.setNote(mark.id, 'Pending')), undefined);
+    assert.equal(ui.snapshot().held, true);
+    assert.equal(ui.snapshot().notice, null);
+    d.failWith(null);
+    await ui.saveAnnotations();
+    assert.deepEqual(operations, failedSave);
+    assert.deepEqual(controller.snapshot.editor.document.revisit, cause === 'a newer local edit' ? [mark.id] : []);
+    assert.deepEqual(await other.load(versionId(version)), { ...controller.snapshot.editor.document, revisit: [] });
+    await ui.close();
+  });
+}
