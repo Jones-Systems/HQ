@@ -102,6 +102,10 @@ async function sharedScreen() {
 }
 
 const play = () => screen.getByRole('button', { name: 'Play from here' });
+const openPlayback = async (source = play()) => {
+  await act(async () => { fireEvent.click(source); });
+  return within(await screen.findByRole('dialog', { name: alpha.name }));
+};
 const player = () => document.querySelector<HTMLElement>('[data-player]');
 const back = () => fireEvent.click(screen.getByRole('button', { name: 'Back to canvas' }));
 
@@ -113,7 +117,7 @@ it('plays the focused flow at B even when the first match remembers C and B has 
   expect(node('B-v1').getAttribute('aria-description')).toContain('Purchase, Hotspot order from Start 3 of 3 · Saved order 2 of 3');
   const opener = play();
   act(() => opener.focus());
-  fireEvent.click(opener);
+  await openPlayback(opener);
   await waitFor(() => expect(player()?.dataset.player).toBe('purchase'));
   expect(player()?.dataset.current).toBe('pay');
   expect(player()?.querySelector('[data-player-position]')?.getAttribute('data-player-position')).toBe('2');
@@ -124,14 +128,14 @@ it('plays the focused flow at B even when the first match remembers C and B has 
   await waitFor(() => expect(document.activeElement).toBe(opener));
   expect(chip.getAttribute('aria-pressed')).toBe('true');
   expect(node('B-v1').getAttribute('aria-pressed')).toBe('true');
-  fireEvent.click(play());
+  await openPlayback();
   const resume = await screen.findByRole('button', { name: 'Resume at step 3' });
   expect(player()?.dataset.current).toBe('pay');
   fireEvent.click(resume);
   expect(player()?.dataset.current).toBe('step-3');
   back();
   fireEvent.keyDown(node('B-v1'), { key: 'Escape' });
-  fireEvent.click(play());
+  await openPlayback();
   const picker = await screen.findByRole('combobox', { name: 'Play in flow' });
   expect(player()).toBeNull();
   const browse = screen.getByRole<HTMLOptionElement>('option', { name: 'Browse · 3 steps' });
@@ -146,14 +150,14 @@ it('refuses a different version and a flow edited outside the cached board, with
   const { chip, repository, purchase, navigate } = await sharedScreen();
   fireEvent.click(chip);
   select('B-v2');
-  fireEvent.click(play());
-  await screen.findByText('The focused flow can’t play this version');
+  const warning = await openPlayback();
+  await warning.findByText('The focused flow can’t play this version');
   expect(player()).toBeNull();
   expect(screen.queryByText('Save as flow')).toBeNull();
   back();
   select('B-v1');
   await repository.save({ ...purchase, title: 'Revised' }, 1);
-  fireEvent.click(play());
+  await openPlayback();
   await screen.findByText('This saved flow is no longer available as shown');
   expect(player()).toBeNull();
   expect(navigate).not.toHaveBeenCalled();
@@ -165,12 +169,12 @@ it('keeps a missing focus explicit across a project refresh until the user leave
   await repository.save({ ...purchase, projectId: projectId(beta.id) }, 1);
   await act(async () => { workspace.contentEvents.notify(alpha.id); });
   await screen.findByText('“Purchase” is unavailable.');
-  fireEvent.click(play());
-  await screen.findByText('The focused flow can’t play this version');
+  const warning = await openPlayback();
+  await warning.findByText('The focused flow can’t play this version');
   expect(player()).toBeNull();
   back();
   fireEvent.click(screen.getByRole('button', { name: 'Leave focus' }));
-  fireEvent.click(play());
+  await openPlayback();
   await waitFor(() => expect(player()?.dataset.player).toBe('browse'));
   expect(player()?.dataset.current).toBe('step-2');
 });

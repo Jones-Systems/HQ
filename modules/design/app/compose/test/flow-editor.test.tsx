@@ -72,7 +72,7 @@ describe('Flows workspace with stored project versions', () => {
   it('authors a named flow, keeps drawing and fields in source pixels, edits it, then undoes the exact saved change', async () => {
     const { mount, repository, project } = await library();
     await mount();
-    fireEvent.click(button('New flow'));
+    await act(async () => { fireEvent.click(button('New flow')); });
     const editor = await screen.findByRole('dialog', { name: 'New flow' });
     const action = (name: string) => fireEvent.click(within(editor).getByRole('button', { name }));
     expect(button('Create flow').getAttribute('aria-disabled')).toBe('true');
@@ -119,7 +119,7 @@ describe('Flows workspace with stored project versions', () => {
     expect(current()).toBe(ids[0]);
     fireEvent.click(button('Back'));
     expect(current()).toBe(ids[1]);
-    fireEvent.click(button('Edit flow'));
+    await act(async () => { fireEvent.click(button('Edit flow')); });
     const edit = await screen.findByRole('dialog', { name: 'Edit flow' });
     fireEvent.click(within(edit).getByRole('button', { name: 'Remove link' }));
     fireEvent.click(within(edit).getByRole('button', { name: 'Save changes' }));
@@ -152,7 +152,7 @@ describe('Flows workspace with stored project versions', () => {
     await saveVersion(f, alpha, { id: 'b3', view: 'second', route: '/second', digest: f.store(png(5, 16, 32)) });
     await saveVersion(f, alpha, { id: 'elsewhere', view: 'second', route: '/other', digest });
     await mount();
-    fireEvent.click(button('Edit flow'));
+    await act(async () => { fireEvent.click(button('Edit flow')); });
     const editor = await screen.findByRole('dialog', { name: 'Edit flow' });
     const step = editor.querySelector<HTMLElement>('[data-flow-step="checkout-second"]')!;
     expect(button('Replace version').getAttribute('aria-disabled')).toBe('true');
@@ -189,7 +189,7 @@ describe('Flows workspace with stored project versions', () => {
     await act(async () => { fireEvent.click(next); });
     await waitFor(() => expect(current()).toBe(b!.id));
     await waitFor(() => expect(stage().querySelector('img')?.getAttribute('src')).toBe(dataUrl(bytes)));
-    fireEvent.click(button('Comment'));
+    await act(async () => { fireEvent.click(button('Comment')); });
     const review = await screen.findByRole('dialog', { name: /^Review / });
     expect(await within(review).findByText('b2', { selector: 'dd' })).toBeTruthy();
     expect(review.textContent).not.toContain('Only on the original capture');
@@ -213,7 +213,7 @@ describe('Flows workspace with stored project versions', () => {
     key('ArrowRight');
     expect(current()).toBe('flow-b-second');
     await waitFor(() => expect(button('Comment').getAttribute('aria-disabled')).not.toBe('true'));
-    fireEvent.click(button('Comment'));
+    await act(async () => { fireEvent.click(button('Comment')); });
     const review = await screen.findByRole('dialog', { name: /^Review / });
     expect(await within(review).findByText('second', { selector: 'dd' })).toBeTruthy();
     fireEvent.click(within(review).getByRole('button', { name: 'Back to flow' }));
@@ -266,7 +266,7 @@ describe('Flows workspace with stored project versions', () => {
     const { insert, mount, repository } = await library();
     const flow = await insert('flow-a', 'Account');
     await mount();
-    fireEvent.click(button('Edit flow'));
+    await act(async () => { fireEvent.click(button('Edit flow')); });
     const editor = await screen.findByRole('dialog', { name: 'Edit flow' });
     const name = within(editor).getByLabelText('Flow name') as HTMLInputElement;
     fireEvent.change(name, { target: { value: 'My draft' } });
