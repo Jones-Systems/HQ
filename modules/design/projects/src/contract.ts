@@ -51,6 +51,7 @@ export interface ProjectRecord {
 
 /** Where project identity comes from. The provisional adapter must say so visibly. */
 export type RegistryProvenance =
+  | { readonly kind: 'session'; readonly label: string }
   | { readonly kind: 'provisional-local'; readonly label: string }
   | { readonly kind: 'hq-shared'; readonly label: string };
 

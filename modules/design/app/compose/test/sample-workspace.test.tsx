@@ -39,6 +39,8 @@ describe('sample workspace', () => {
     assert.equal(workspace.contentFor(SAMPLE_PROJECT), firstRead);
     const env = await firstRead;
     assert.equal(env.tag, SAMPLE_TAG, 'Projects shows the sample label, not "Saved on this device"');
+    const projects = await workspace.projectsFor(SAMPLE_PROJECT);
+    assert.deepEqual(projects.getSnapshot().registry.provenance, { kind: 'session', label: 'Session only' });
     assert.ok(env.content.versions.length >= 8);
     assert.equal(env.content.versions.length, report.versions);
     assert.ok(env.content.versions.every((version) => version.origin === 'synthetic-fixture'), 'every version says it is a synthetic fixture');

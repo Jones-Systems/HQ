@@ -17,7 +17,6 @@ import { createActiveProjectStore } from './active-project.ts';
 import { createScreenLibrary } from './screen-library.ts';
 import { createProjectPreviews } from './project-previews.ts';
 import { createCaptureAwareCompareFor } from './compare-workspace.ts';
-import { createTaggedCanvasFor } from './tagged-canvas.ts';
 import { createProjectsStorage, DEVICE_STORAGE_LABEL } from '../storage/index.ts';
 export * from './fake-workspace.ts';
 
@@ -67,7 +66,7 @@ export function createDesignWorkspace(documents: WorkspaceRecords | null, ports:
     const memory = fake.createFakeWorkspace(contentEvents);
     return { ...fake, ...memory, closure, interactive, contentEvents, activeProject, tasteQueue, screenLibrary, projectPreviews, retry: (_projectId: string): void => {}, readContent: freshContent(memory.contentFor), bridged: false as const, storageTag: fakeStorageTag };
   }
-  const bridged = createBridgedWorkspace(documents, { contentEvents, ...(options.createDiscovery ? { createDiscovery: options.createDiscovery } : {}) });
+  const bridged = createBridgedWorkspace(documents, { contentEvents, ...options });
   // Enrolled folders are re-read in the background; the example workspace above is never scheduled.
   const discoveryEnv = autoRefreshedDiscovery(bridged.discoveryEnv);
   // The repository holds no state of its own (storage and a clock), so this reads what the bridged workspace reads.
@@ -75,19 +74,6 @@ export function createDesignWorkspace(documents: WorkspaceRecords | null, ports:
   const repositoryFor = async (_project: ProjectContext) => repository;
   // Compare gets the stored capture bytes (the bridged controller has no image port), so versions with provenance can be shown.
   const compareFor = createCaptureAwareCompareFor({ documents, contentEvents, repositoryFor });
-  const tag = options.storageTag;
-  if (tag === undefined) return { ...bridged, discoveryEnv, compareFor, closure, interactive, activeProject, tasteQueue, screenLibrary, projectPreviews, readContent: freshContent(bridged.contentFor) };
-  const taggedContent = new WeakMap<ReturnType<typeof bridged.contentFor>, ReturnType<typeof bridged.contentFor>>();
-  const contentFor: typeof bridged.contentFor = (project, read) => {
-    const source = bridged.contentFor(project, read);
-    let tagged = taggedContent.get(source);
-    if (tagged === undefined) {
-      tagged = source.then((value) => ({ ...value, tag }));
-      taggedContent.set(source, tagged);
-    }
-    return tagged;
-  };
-  const canvasFor = createTaggedCanvasFor({ documents, contentEvents, tag, repositoryFor, componentsFor: bridged.componentsFor });
-  return { ...bridged, storageTag: tag, contentFor, canvasFor, discoveryEnv, compareFor, closure, interactive, activeProject, tasteQueue, screenLibrary, projectPreviews, readContent: freshContent(contentFor) };
+  return { ...bridged, discoveryEnv, compareFor, closure, interactive, activeProject, tasteQueue, screenLibrary, projectPreviews, readContent: freshContent(bridged.contentFor) };
 }
 export type DesignWorkspace = ReturnType<typeof createDesignWorkspace>;

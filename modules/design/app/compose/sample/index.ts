@@ -1,7 +1,7 @@
 /**
  * The sample workspace: the production composition over an in-memory store, seeded with "Larkspur Tea Co.".
  *
- * It is built only when the owner opens it (or when their workspace has no projects at all) and is dropped when they
+ * It is built only when the owner opens it and is dropped when they
  * leave it. It takes no preview, source or Runs ports, so it cannot launch, send or dispatch anything, and its
  * records never reach a durable store.
  */

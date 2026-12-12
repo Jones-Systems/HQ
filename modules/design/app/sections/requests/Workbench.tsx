@@ -14,6 +14,7 @@ import './request-page.css';
 
 /** What the workbench needs from its host. Every method is local reading or an explicit create; none sends. */
 export interface WorkbenchPorts {
+  readonly sessionOnly?: boolean;
   /** Opens every request of the active project. */
   loadRequests(): Promise<readonly RequestSession[]>;
   /** The project's saved versions, read fresh. */
@@ -170,7 +171,7 @@ export function RequestsWorkbench({ mode, ports, compareSlot, children, contentR
           </div>
           : <div className="hqd-empty-state">
             <h2>No requests yet</h2>
-            <p>Start with a saved version of this project. Creating a request saves a private draft on this device.</p>
+            <p>Start with a saved version of this project. {ports.sessionOnly ? 'Sample drafts last for this session.' : 'Creating a request saves a private draft on this device.'}</p>
             <Button variant="primary" onClick={() => { if (!open) toggleCreate(); }}>New request</Button>
             <p className="hqd-safety-note">Navigation sends nothing.</p>
           </div>}
@@ -180,7 +181,7 @@ export function RequestsWorkbench({ mode, ports, compareSlot, children, contentR
     <header className="hqd-page-heading">
       <div><h1>{mode === 'requests' ? 'Requests' : 'Runs'}</h1>
         <p>{mode === 'requests' ? 'Shape a request from a saved project version, freeze it, and review what comes back.' : 'Review frozen requests and their returned work.'}</p></div>
-      <StatusChip tone="neutral" label="On this device" />
+      <StatusChip tone="neutral" label={ports.sessionOnly ? 'Session only' : 'On this device'} />
     </header>
     {mode === 'requests'
       ? <Tabs label="Requests and returned work" selectedId={tab} className="hqd-request-tabs"

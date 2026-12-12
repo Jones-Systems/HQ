@@ -31,6 +31,7 @@ function RequestPicker({ props, mode, children }: {
   const revision = useProjectContentRevision(workspace, project.id);
   const { state, navigate } = props;
   const ports = useMemo<WorkbenchPorts>(() => ({
+    sessionOnly: workspace.storageTag.status === 'sample',
     loadRequests: () => projectRequests(env, project.id),
     // Versions are read again each time, so one added in Projects appears without a reload.
     async loadVersions() {

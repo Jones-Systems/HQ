@@ -64,6 +64,7 @@ function unusableContent(loaded: Exclude<LoadedContent, { status: 'ok' }>, conte
 }
 
 export interface BridgedWorkspaceOptions {
+  readonly storageTag?: EvidenceTag;
   /** Shared change feed; writers outside this workspace (captures, Imports) notify it. */
   readonly contentEvents?: ProjectContentEvents;
   readonly clipboard?: ClipboardPort;
@@ -73,7 +74,7 @@ export interface BridgedWorkspaceOptions {
 
 export function createBridgedWorkspace(documents: WorkspaceDocuments & Partial<Pick<WorkspaceRecords, 'getBlob'>>, options: BridgedWorkspaceOptions = {}) {
   const contentEvents = options.contentEvents ?? createProjectContentEvents();
-  const storageTag: EvidenceTag = Object.freeze({ status: 'workspace', text: DEVICE_STORAGE_LABEL });
+  const storageTag: EvidenceTag = options.storageTag ?? Object.freeze({ status: 'workspace', text: DEVICE_STORAGE_LABEL });
   const clock = { now: () => new Date().toISOString() };
   const ids = { next: (kind: 'project' | 'view' | 'version') => `${kind}-${globalThis.crypto.randomUUID()}` };
   let discovery: Promise<DiscoveryEnvironment> | undefined;
@@ -110,7 +111,9 @@ export function createBridgedWorkspace(documents: WorkspaceDocuments & Partial<P
   const projectsFor = perProjectRevision(contentEvents, async (_project) => {
     const { readPort } = await discoveryEnv();
     const registry = createProvisionalLocalRegistry({ storage: projectStorage, clock, ids });
-    const { controller, ready } = createProjectsSection({ registry: { ...registry, provenance: { kind: 'provisional-local', label: 'Projects saved on this device' } }, storage: projectStorage, thumbnails, catalog: readPort, clock, ids,
+    const { controller, ready } = createProjectsSection({ registry: storageTag.status === 'sample'
+      ? { ...registry, provenance: { kind: 'session', label: 'Session only' } } : registry,
+      storage: projectStorage, thumbnails, catalog: readPort, clock, ids,
       // Edits made in Projects reach every other reader of the project (Annotations, Compare, Taste, Requests).
       onContentChange: (changed) => contentEvents.notify(changed) });
     try { await ready; } catch (error) { controller.dispose(); throw error; }
