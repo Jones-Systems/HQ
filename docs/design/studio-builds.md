@@ -1,10 +1,103 @@
 # Studio build folders
 
-Studio reads local screenshots from folders selected in desktop main. It does
-no writes, launches, network requests, background scans or image caching.
+Studio reads local screenshots from folders selected in desktop main. Its
+reader does no writes, launches, network requests, background scans or image
+caching. A project can publish a build separately after capturing its screens.
 The chooser, selection storage, renderer port and projection into HQ versions
 belong to the host. The [Node entry point](../../apps/desktop/electron/studio-builds/index.ts)
 exports the complete TypeScript interface and limits.
+
+## Publish from an app's build script
+
+Use Node 24.19.0 and a local HQ source checkout on macOS or Linux. The
+[producer](../../tools/studio-builds/produce.mjs) uses the reader's source
+validators directly. Keep the checkout together. No install, Electron build,
+running HQ app, network access or Git command is needed.
+
+1. Have your existing capture step finish writing a dedicated directory of
+   PNGs you own. Keep names like `Home.png` identical across builds, including
+   case. Put the run number in the build ID so HQ can match views by filename.
+2. Set `HQ_ROOT` to the HQ checkout. In your app's project directory, run this
+   after a successful capture. Supply the run number and actual source revision
+   from the build job. Stop the job if the producer exits nonzero.
+
+~~~sh
+node "$HQ_ROOT/tools/studio-builds/produce.mjs" \
+  --project . --input ./out/review \
+  --build-id "ci-${RUN_NUMBER:?}" --revision "${SOURCE_REVISION:?}"
+~~~
+
+3. For run 42, the result is `.hq/builds/ci-42/` inside the designated project.
+   In HQ, choose **Add screen folder** and select the project once. Use
+   **Refresh screens** after subsequent builds. Keep using the same selection.
+
+Only immediate, visible PNGs and an optional `manifest.json` in the input
+directory are read. Use the [manifest format below](#folder-layout) for a
+build title and per-screen title, route, viewport or order. The producer
+requires `--revision` or a manifest `sourceRevision` so feedback can refer to
+the captured revision. If both are supplied, they must agree. Metadata can
+describe a subset of the PNGs. The output lists every PNG once in reader
+order with consecutive order numbers from zero. Extra fields are discarded.
+The original PNG bytes, including any embedded metadata, are copied unchanged.
+
+Paths can be absolute or relative to the caller. Use existing link-free
+directories without `..` components. The build ID must be a single visible
+folder name. Use a fresh ID for each run. The producer refuses existing
+destinations, unsafe links, PNGs that fail the reader's structural checks and
+invalid metadata. The CLI prints a JSON receipt such as
+`{"buildId":"ci-42","sourceRevision":"9b9c032","screens":2}` on success and
+a diagnostic to standard error on failure. The Node API returns the same
+receipt or rejects.
+
+Keep the input and project directories stable during publication. Files
+are created exclusively in a hidden sibling directory and the completed
+directory is renamed into place. If two producers choose the same ID, only
+one can publish. An interrupted job can leave a hidden `.pending-*` directory
+which Studio ignores. The [reader limits](#identity-and-read-guarantees) apply
+to each new build, including room for its manifest (at most 255 PNGs). The
+producer never scans previous build contents or prunes history. Other builds
+and selected folders can still exhaust the combined refresh budget.
+
+### Try two synthetic builds
+
+From the HQ checkout, this example calls the same API as the CLI. It creates
+a temporary demo, prints the project to select and leaves both builds for
+inspection. The two views use one-pixel PNGs. Replace the example input with
+your finished capture directory in a Node build script.
+
+~~~sh
+node --input-type=module <<'JS'
+import { mkdir, mkdtemp, realpath, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { produceBuild } from './tools/studio-builds/produce.mjs';
+
+const demo = await mkdtemp(join(await realpath(tmpdir()), 'studio-demo-'));
+const project = join(demo, 'Sample');
+const input = join(demo, 'captures');
+await mkdir(project);
+await mkdir(input);
+const pixel = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGP4z8DwHwAFAAH/iZk9HQAAAABJRU5ErkJggg==', 'base64');
+for (const name of ['Home.png', 'Cart.png']) {
+  await writeFile(join(input, name), pixel, { flag: 'wx' });
+}
+await writeFile(join(input, 'manifest.json'), JSON.stringify({
+  screens: [{ file: 'Home.png', title: 'Welcome', route: '/start' }]
+}), { flag: 'wx' });
+for (const n of [2, 10]) {
+  console.log(await produceBuild({ project, input, buildId: 'demo-' + n, sourceRevision: 'sample-' + n }));
+}
+console.log(project);
+JS
+~~~
+
+For an isolated check with automatic fixture cleanup, run the
+[producer and reader tests](../../tools/studio-builds/test/produce.test.mjs)
+from the HQ checkout.
+
+~~~sh
+node --test --test-concurrency=1 tools/studio-builds/test/produce.test.mjs
+~~~
 
 ## Main-process use
 
