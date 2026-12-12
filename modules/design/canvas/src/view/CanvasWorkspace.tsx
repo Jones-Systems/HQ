@@ -216,6 +216,7 @@ export function CanvasWorkspace({ projectId, canvasId, storage, registry, ids, r
   } : undefined;
   const inspection: LinkInspection = {
     all: resolved, selected: selectedLink, titleOf,
+    ...(editableHotspot ? { onEditLink: editableHotspot } : {}),
     onSelectLink: (id) => {
       setLinkId(id);
       if (id === null) return;

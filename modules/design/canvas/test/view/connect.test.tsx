@@ -253,7 +253,10 @@ describe('placing a saved-flow hotspot', () => {
     setup({ prepare, links: [link] });
     await ready();
     const edge = surface().querySelector<HTMLElement>('.hq-canvas-link-label[data-link-scope="flow"]')!;
-    fireEvent.pointerDown(edge, { button: 0, pointerId: 1 }); press('Enter');
+    fireEvent.pointerDown(edge, { button: 0, pointerId: 1 });
+    expect(screen.getByRole('button', { name: 'Edit hotspot' })).toBeTruthy();
+    expect(screen.queryByText(/can’t be edited on the board/)).toBeNull();
+    press('Enter');
     const editor = await screen.findByRole('dialog', { name: 'Edit hotspot' });
     expect(prepare.mock.calls[0]?.slice(2)).toEqual(['f', 'f:go']);
     expect((within(editor).getByRole('button', { name: 'Save hotspot' }) as HTMLButtonElement).disabled).toBe(true);

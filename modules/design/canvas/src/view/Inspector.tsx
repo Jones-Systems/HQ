@@ -30,6 +30,7 @@ export interface LinkInspection {
   readonly selected: ResolvedLink | null;
   readonly titleOf: (id: string) => string;
   readonly onSelectLink: (id: string | null) => void;
+  readonly onEditLink?: (item: ResolvedLink) => void;
   readonly onSelectNode: (id: NodeId) => void;
 }
 
@@ -61,6 +62,7 @@ function LinkPanel({ item, inspection, label, dispatch, readOnly }: {
   item: ResolvedLink; inspection: LinkInspection; label: string; dispatch: Dispatch<CanvasAction>; readOnly: boolean;
 }) {
   const { link, connection } = item;
+  const edit = !connection && link.flow ? inspection.onEditLink : undefined;
   const change = (name: string | null) => {
     if (connection) dispatch({ type: 'edit', edit: { kind: 'connection', from: connection.from, to: connection.to, label: name } });
   };
@@ -78,9 +80,12 @@ function LinkPanel({ item, inspection, label, dispatch, readOnly }: {
       <li><button type="button" onClick={() => inspection.onSelectNode(item.from.id)}><span>{inspection.titleOf(item.from.id)}</span><small>from</small></button></li>
       <li><button type="button" onClick={() => inspection.onSelectNode(item.to.id)}><span>{inspection.titleOf(item.to.id)}</span><small>to</small></button></li>
     </ul>
-    <p className="hq-inspector-hint">{connection ? 'Only on this board. Saved flows stay unchanged.' : 'This link comes from the saved flow, so it can’t be edited on the board. Moving either screen moves the link with it.'}</p>
+    <p className="hq-inspector-hint">{connection ? 'Only on this board. Saved flows stay unchanged.'
+      : edit ? 'Edit the clickable area on the starting screen. Saving changes updates the flow.'
+      : 'This link comes from the saved flow, so it can’t be edited on the board. Moving either screen moves the link with it.'}</p>
     <div className="hq-inspector-actions"><div>
       {connection && <button type="button" disabled={readOnly} onClick={() => { change(null); inspection.onSelectLink(null); }}>Remove link</button>}
+      {edit && <button type="button" onClick={() => edit(item)}>Edit hotspot</button>}
       {link.open && <button type="button" onClick={link.open}>Open in Flows</button>}
       <button type="button" onClick={() => inspection.onSelectLink(null)}>Deselect</button>
     </div></div>
