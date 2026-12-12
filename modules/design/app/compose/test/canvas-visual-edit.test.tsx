@@ -129,7 +129,7 @@ it('exposes one keyboard action for a single saved screen and returns through re
   expect(editDialogs()).toHaveLength(0);
   expect(document.activeElement).toBe(back());
   // A duplicate activation behind the modal must not create a second pending edit.
-  fireEvent.click(opener);
+  await act(async () => { fireEvent.click(opener); });
   await act(async () => { workspace.contentEvents.notify(alpha.id); });
   loaded(await reviewImage());
   expect(editDialogs()).toHaveLength(0);
@@ -148,7 +148,7 @@ it('exposes one keyboard action for a single saved screen and returns through re
 it('saves one new mark on the chosen version and lets a mark selected during the next load win', async () => {
   const { f, workspace, writes, digest, navigate } = await mountBoard();
   select('older');
-  fireEvent.click(visual());
+  await act(async () => { fireEvent.click(visual()); });
   const { modal, stage } = await editor();
   for (const key of ['Enter', 'ArrowRight', 'ArrowDown', 'Enter']) fireEvent.keyDown(stage, { key, shiftKey: true });
   fireEvent.change(modal.getByLabelText('Replacement text'), { target: { value: 'Checkout' } });
@@ -165,7 +165,7 @@ it('saves one new mark on the chosen version and lets a mark selected during the
   expect(await workspace.closure.requests.store.listRequests()).toEqual([]);
   expect(navigate).not.toHaveBeenCalled();
   fireEvent.click(back());
-  fireEvent.click(visual());
+  await act(async () => { fireEvent.click(visual()); });
   const image = await reviewImage();
   fireEvent.click(screen.getByRole('button', { name: 'Select annotation A' }));
   loaded(image);
@@ -184,13 +184,13 @@ it('drops a late session after Escape and keeps Comment separate from the cancel
   select('older');
   const opener = visual();
   opener.focus();
-  fireEvent.click(opener);
+  await act(async () => { fireEvent.click(opener); });
   await waitFor(() => expect(read).toHaveBeenCalledWith(alpha, expect.objectContaining({ selection: 'older' })));
   fireEvent.keyDown(back(), { key: 'Escape' });
   await act(async () => { pending.resolve(session); });
   expect(screen.queryByRole('dialog')).toBeNull();
   expect(document.activeElement).toBe(opener);
-  fireEvent.click(screen.getByRole('button', { name: 'Comment' }));
+  await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Comment' })); });
   loaded(await reviewImage());
   expect(editDialogs()).toHaveLength(0);
   expect(writes()).toEqual([]);
@@ -205,7 +205,7 @@ it('holds a changed capture, including during an open draft, without replaying t
     ...session, target: { ...session.target, frame: changed },
   }));
   select('older');
-  fireEvent.click(visual());
+  await act(async () => { fireEvent.click(visual()); });
   await screen.findByText(/does not match this screen/u);
   expect(editDialogs()).toHaveLength(0);
   read.mockRestore();
@@ -214,7 +214,7 @@ it('holds a changed capture, including during an open draft, without replaying t
   expect(editDialogs()).toHaveLength(0);
   fireEvent.click(back());
 
-  fireEvent.click(visual());
+  await act(async () => { fireEvent.click(visual()); });
   const { stage, modal } = await editor();
   for (const key of ['Enter', 'ArrowRight', 'ArrowDown', 'Enter']) fireEvent.keyDown(stage, { key, shiftKey: true });
   const save = modal.getByRole<HTMLButtonElement>('button', { name: 'Save visual edit' });
@@ -234,7 +234,7 @@ it('keeps unavailable pixels and read-only annotations in review even after the 
   await f.documents.putDocument('design/annotations/older', { schema: 'future' });
   const before = writes();
   select('older');
-  fireEvent.click(visual());
+  await act(async () => { fireEvent.click(visual()); });
   const retry = await screen.findByRole('button', { name: 'Retry capture' });
   expect(editDialogs()).toHaveLength(0);
   f.blobs.set(digest, png(1));
