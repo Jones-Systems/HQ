@@ -571,11 +571,13 @@ test('spawn errors, child signals and cancellation retain outcomes and clean scr
       const { plan, worktree } = await fixture(t);
       const missing = await withStorageInvocation(plan, context => context.launch({ ...producer(), command: path.join(worktree, 'missing') }), { testContext });
       assert.notEqual(missing.code, 0);
+      await assert.rejects(fs.lstat(path.join(worktree, LOCK_NAME)), { code: 'ENOENT' });
     })(),
     (async () => {
-      const { plan } = await fixture(t);
+      const { plan, worktree } = await fixture(t);
       const signalled = await withStorageInvocation(plan, context => context.launch(producer("process.kill(process.pid, 'SIGTERM')")), { testContext });
       assert.equal(signalled.signal, 'SIGTERM');
+      await assert.rejects(fs.lstat(path.join(worktree, LOCK_NAME)), { code: 'ENOENT' });
     })(),
     (async () => {
       const { plan, scratch, worktree } = await fixture(t);
@@ -589,7 +591,7 @@ test('spawn errors, child signals and cancellation retain outcomes and clean scr
       }, { testContext, signal: controller.signal });
       assert.equal(cancelled.signal, 'SIGTERM');
       await assert.rejects(fs.stat(owned), { code: 'ENOENT' });
-      await assert.rejects(fs.stat(path.join(worktree, LOCK_NAME)), { code: 'ENOENT' });
+      await assert.rejects(fs.lstat(path.join(worktree, LOCK_NAME)), { code: 'ENOENT' });
     })(),
   ]);
 });

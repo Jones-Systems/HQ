@@ -51,6 +51,7 @@ async function syncDirectory(filename) {
 }
 async function recordedBytes(filename, record, limit) {
   const fd = await fs.open(filename, constants.O_RDONLY | nofollow);
+  let bytes;
   try {
     const before = await fd.stat({ bigint: true });
     safeFile(before, { dev: record.dev });
@@ -60,7 +61,7 @@ async function recordedBytes(filename, record, limit) {
         size !== record.size || Number(before.mode & 0o777n) !== record.mode) {
       throw Error('publication-file-identity');
     }
-    const bytes = Buffer.allocUnsafe(size);
+    bytes = Buffer.allocUnsafe(size);
     let off = 0;
     while (off < size) {
       const { bytesRead } = await fd.read(bytes, off, Math.min(MiB, size - off), off);
@@ -72,16 +73,23 @@ async function recordedBytes(filename, record, limit) {
       if ((await fd.read(extra, 0, 1, off)).bytesRead) throw Error('publication-file-changed');
     }
     const after = await fd.stat({ bigint: true });
-    const linked = await fs.lstat(filename, { bigint: true });
+    safeFile(after, { dev: record.dev });
+    const pathStat = await fs.lstat(filename, { bigint: true });
+    safeFile(pathStat, { dev: record.dev });
     const digest = size === 0 ? EMPTY_SHA256 : sha256(bytes);
     if (identity(before) !== identity(after) || before.size !== after.size ||
-        identity(before) !== identity(linked) || before.size !== linked.size ||
-        Number(after.mode & 0o777n) !== record.mode || Number(linked.mode & 0o777n) !== record.mode ||
+        before.ctimeNs !== after.ctimeNs || before.mtimeNs !== after.mtimeNs ||
+        identity(before) !== identity(pathStat) || before.size !== pathStat.size ||
+        before.ctimeNs !== pathStat.ctimeNs || before.mtimeNs !== pathStat.mtimeNs ||
+        Number(after.mode & 0o777n) !== record.mode || Number(pathStat.mode & 0o777n) !== record.mode ||
         digest !== record.sha256) {
       throw Error('publication-file-changed');
     }
-    return bytes;
   } finally { await fd.close(); }
+  // Independent post-read digest re-verification catches same-length overwrites even within coarse timestamp ticks.
+  const rechecked = await snapshotFile(filename, { limit, dev: record.dev });
+  if (!sameRecord(record, rechecked)) throw Error('publication-file-changed');
+  return bytes;
 }
 async function encodePublic(report, closure, binding, projectClosed) {
   const event = { head: binding.head, base: binding.base, actor: binding.actor };
@@ -197,7 +205,10 @@ export async function snapshotFile(filename, { limit, dev, producer = false } = 
       digest = hash.digest('hex');
     }
     const after = await fd.stat({ bigint: true });
-    if (identity(s) !== identity(after) || s.size !== after.size || expectedSize !== offset) throw Error('file-changed');
+    safeFile(after, { dev, producer });
+    if (identity(s) !== identity(after) || s.size !== after.size ||
+        s.ctimeNs !== after.ctimeNs || s.mtimeNs !== after.mtimeNs ||
+        expectedSize !== offset) throw Error('file-changed');
     return { dev: String(s.dev), ino: String(s.ino), size: offset, mode: Number(s.mode & 0o777n), sha256: digest };
   } finally { await fd.close(); }
 }

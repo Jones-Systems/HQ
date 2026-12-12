@@ -347,6 +347,43 @@ test('read-only post-crash verification rejects byte, identity, link, source and
     assert.deepEqual(await treeFacts(f.parent),before);
   })));
 });
+test('read-only verification rejects concurrent mid-read hardlink creation and same-length overwrite',{concurrency:false},async t=>{
+  const probe=await fs.open(fileURLToPath(import.meta.url),'r');
+  const proto=Object.getPrototypeOf(probe);
+  await probe.close();
+  const realRead=proto.read;
+  for(const kind of ['hardlink','same-length-overwrite']){
+    const f=await publishing(t),w=await f.open();assert.equal((await finish(w,f.report)).state,'PUBLISHED');
+    const target=path.join(f.publicDirectory,'report.json');
+    const original=await fs.readFile(target);
+    const origStat=await fs.stat(target,{bigint:true});
+    const mutated=Buffer.from(original);
+    const idx=mutated.indexOf(Buffer.from('NONPASSING'));assert.ok(idx>=0);
+    mutated.write('XONPASSING',idx);
+    assert.equal(mutated.length,original.length);
+    let hits=0;
+    const readMock=t.mock.method(proto,'read',async function(...args){
+      const res=await realRead.apply(this,args);
+      if(!hits){
+        const st=await this.stat({bigint:true});
+        if(st.dev===origStat.dev&&st.ino===origStat.ino&&res.bytesRead>0){
+          hits++;
+          if(kind==='hardlink')await fs.link(target,path.join(f.root,'mid-read-alias'));
+          else{
+            const handle=await fs.open(target,'r+');
+            try{await handle.write(mutated,0,mutated.length,0);}finally{await handle.close();}
+            await fs.utimes(target,Number(origStat.atimeNs)/1e9,Number(origStat.mtimeNs)/1e9);
+          }
+        }
+      }
+      return res;
+    });
+    try{
+      await assert.rejects(f.verify(),/unsafe-file|publication-file-changed|file-changed/);
+      assert.equal(hits,1);
+    }finally{readMock.mock.restore();}
+  }
+});
 test('publication verifier CLI is a read-only entrypoint and emits no workflow capability',async()=>{
   const source=await fs.readFile(new URL('./trace-probe.mjs',import.meta.url),'utf8');
   const branch=source.slice(source.indexOf("if(mode==='verify-publication')"),source.indexOf('}else{',source.indexOf("if(mode==='verify-publication')")));
