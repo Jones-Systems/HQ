@@ -72,20 +72,20 @@ afterEach(() => {
 });
 
 describe('first run', () => {
-  it('opens a calm, non-modal welcome tray with the checklist and progress drawn as steps', async () => {
+  it('opens a non-modal inline tray with Projects separate from the five setup steps', async () => {
     const view = mount();
     const panel = await findCard();
     await settled();
     expect(within(panel).getByRole('heading', { level: 2, name: 'Welcome to HQ' })).toBeTruthy();
-    expect(panel.textContent).toContain("Design, Social, Work and Wiki in one place. Here's how to get set up.");
+    expect(panel.textContent).toContain('Choose a project in Design. No saved projects? Try the sample workspace.');
+    expect(within(panel).getByRole('button', { name: 'Open Projects' }).closest('li')).toBeNull();
     expect(within(panel).getAllByRole('heading').map(heading => heading.textContent)).toEqual(['Welcome to HQ', 'Get set up']);
 
-    // Updated deliberately: the card used to list the four domains and their status; the rail and the Sources
-    // popover already do, so the docked tray keeps only the steps.
     const [checklist] = within(panel).getAllByRole('list');
+    expect(within(checklist!).getAllByRole('listitem')).toHaveLength(5);
     expect(within(checklist!).getAllByRole('button').map(button => button.textContent)).toEqual([
       // The first unfinished step is the active one: it carries its one main button.
-      'Take a look around with sample data', 'Open Social', 'Connect Work (Planner)', 'Connect Social', 'Add a Wiki repository', expect.stringMatching(/^Jump anywhere with (⌘K|Ctrl K)$/),
+      'Try Social and Work examples', 'Open Social', 'Connect Work (Planner)', 'Connect Social', 'Add a Wiki repository', expect.stringMatching(/^Jump anywhere with (⌘K|Ctrl K)$/),
     ]);
     expect(within(panel).getByText('0 of 5')).toBeTruthy();
     // Progress is five still segments, not a ring or a bar: nothing here can be mistaken for a loading indicator.
@@ -104,12 +104,13 @@ describe('first run', () => {
     expect(view.storage.state()).toMatchObject({ state: 'open', visited: { design: true } });
   });
 
-  it('orders its controls for the keyboard: collapse, the checklist, then Hide', async () => {
+  it('keeps dismissal in the header and puts Projects before the checklist in keyboard order', async () => {
     mount();
     const panel = await findCard();
+    await settled();
     expect(within(panel).getAllByRole('button').map(button => button.getAttribute('aria-label') ?? button.textContent)).toEqual([
-      'Collapse getting started', 'Take a look around with sample data', 'Open Social', 'Connect Work (Planner)', 'Connect Social', 'Add a Wiki repository',
-      expect.stringMatching(/^Jump anywhere/), 'Hide',
+      'Collapse getting started', 'Hide', 'Open Projects', 'Try Social and Work examples', 'Open Social',
+      'Connect Work (Planner)', 'Connect Social', 'Add a Wiki repository', expect.stringMatching(/^Jump anywhere/),
     ]);
     expect(panel.tagName).toBe('SECTION');
     expect(within(panel).getAllByRole('list').map(list => list.tagName)).toEqual(['OL']);
@@ -289,19 +290,19 @@ describe('checklist', () => {
 
   it('walks through Social, then Work, and ticks the step once both were visited', async () => {
     const view = mount({ domain: 'design' });
-    await findCard();
-    fireEvent.click(screen.getByRole('button', { name: 'Take a look around with sample data' }));
+    const examples = 'Try Social and Work examples';
+    fireEvent.click(await screen.findByRole('button', { name: examples }));
     expect(view.onNavigate).toHaveBeenLastCalledWith('social', 'overview');
     view.update({ domain: 'social' });
-    expect(item('Take a look around with sample data').dataset.done).toBeUndefined();
-    fireEvent.click(screen.getByRole('button', { name: 'Take a look around with sample data' }));
+    expect(item(examples).dataset.done).toBeUndefined();
+    fireEvent.click(screen.getByRole('button', { name: examples }));
     expect(view.onNavigate).toHaveBeenLastCalledWith('work', 'board');
     view.update({ domain: 'work' });
-    expect(item('Take a look around with sample data').dataset.done).toBe('true');
+    expect(item(examples).dataset.done).toBe('true');
     expect(screen.getByText('1 of 5')).toBeTruthy();
     expect(view.storage.state().visited).toEqual({ design: true, social: true, work: true });
-    expect(live()).toBe('Take a look around with sample data: done. 1 of 5 complete.');
-    expect(item('Take a look around with sample data').className).toContain('hq-flash');
+    expect(live()).toBe('Try Social and Work examples: done. 1 of 5 complete.');
+    expect(item(examples).className).toContain('hq-flash');
   });
 
   it('does not count a domain opened while Settings covers it', async () => {
@@ -471,6 +472,88 @@ describe('finishing', () => {
 });
 
 describe('docked in the layout', () => {
+  it('keeps a wide Work calendar clear on first run, on navigation and after a restart', async () => {
+    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue({ width: 1208, height: 0, x: 0, y: 0, top: 0, left: 0, right: 1208, bottom: 0, toJSON: () => ({}) });
+    const dock = document.createElement('div');
+    document.body.appendChild(dock);
+    try {
+      const view = mount({ dock, domain: 'work', destination: 'calendar' });
+      const launcher = await within(dock).findByRole('button', { name: 'Getting started · 0/5' });
+      expect(document.querySelector('.gs-card, .gs-anchor .gs-pill')).toBeNull();
+      expect(document.querySelector('.gs-anchor')!.hasAttribute('data-docked')).toBe(true);
+      expect(view.storage.state()).toMatchObject({ state: 'open', visited: { work: true } });
+      expect(document.activeElement).toBe(document.body);
+
+      fireEvent.click(launcher);
+      const panel = await findCard();
+      const title = within(panel).getByRole('heading', { name: 'Welcome to HQ' });
+      expect(document.activeElement).toBe(title);
+      within(panel).getByRole('button', { name: 'Open Projects' }).focus();
+      event('hq-show-welcome');
+      expect(document.activeElement).toBe(title);
+      view.update({ destination: 'timeline' });
+      expect(card()).toBeNull();
+      expect(document.activeElement).toBe(pill());
+      view.update({ destination: 'calendar' });
+      expect(card()).toBeNull();
+
+      event('hq-show-welcome');
+      expect(await findCard()).toBeTruthy();
+      view.update({ domain: 'social' });
+      expect(card()).toBeNull();
+      expect(within(dock).getByRole('button', { name: 'Getting started · 1/5' })).toBeTruthy();
+      expect(view.storage.state()).toMatchObject({ state: 'open', visited: { work: true, social: true } });
+      view.unmount();
+      mount({ dock, domain: 'work', storage: view.storage });
+      expect(await within(dock).findByRole('button', { name: 'Getting started · 1/5' })).toBeTruthy();
+      expect(card()).toBeNull();
+    } finally { dock.remove(); }
+  });
+
+  it('opens Projects only on request, returns to the dock and leaves setup progress alone', async () => {
+    const dock = document.createElement('div');
+    document.body.appendChild(dock);
+    try {
+      const view = mount({ dock, domain: 'design', fill: true });
+      fireEvent.click(await within(dock).findByRole('button', { name: 'Getting started · 0/5' }));
+      const projects = within(await findCard()).getByRole('button', { name: 'Open Projects' });
+      expect(view.onNavigate).not.toHaveBeenCalled();
+      projects.focus();
+      fireEvent.click(projects);
+      expect(view.onNavigate).toHaveBeenCalledExactlyOnceWith('design', 'projects/projects');
+      expect(card()).toBeNull();
+      expect(document.activeElement).toBe(within(dock).getByRole('button', { name: 'Getting started · 0/5' }));
+      expect(view.storage.state()).toMatchObject({ state: 'open', visited: { design: true }, used: {} });
+    } finally { dock.remove(); }
+  });
+
+  it('honors hidden state, defers Show until leaving Settings and keeps examples available in restricted preview', async () => {
+    const dock = document.createElement('div');
+    document.body.appendChild(dock);
+    try {
+      const view = mount({ dock, domain: 'work', projectsDestination: null, storage: memory({ state: 'hidden' }) });
+      expect(card()).toBeNull();
+      expect(pill()).toBeNull();
+      view.update({ settingsOpen: true });
+      event('hq-show-welcome');
+      expect(card()).toBeNull();
+      expect(pill()).toBeNull();
+      view.update({ settingsOpen: false });
+      const panel = await findCard();
+      expect(document.activeElement).toBe(within(panel).getByRole('heading', { name: 'Welcome to HQ' }));
+      expect(within(panel).queryByRole('button', { name: 'Open Projects' })).toBeNull();
+      expect(within(panel).getByText(/Open HQ on desktop/)).toBeTruthy();
+      fireEvent.click(await within(panel).findByRole('button', { name: 'Open Social' }));
+      expect(view.onNavigate).toHaveBeenCalledExactlyOnceWith('social', 'overview');
+      expect(card()).toBeNull();
+      expect(dock.contains(pill())).toBe(true);
+      view.update({ settingsOpen: true });
+      expect(pill()).toBeNull();
+      view.update({ settingsOpen: false });
+      expect(dock.contains(pill())).toBe(true);
+    } finally { dock.remove(); }
+  });
+
   it('is a row of the workspace column after the page, never positioned over it, open or folded', async () => {
     const { container } = render(<>
       <ToastViewport hotkey={null} />

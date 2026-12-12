@@ -117,7 +117,7 @@ describe('checklist', () => {
     const items = evaluateChecklist(DEFAULT_ONBOARDING, fresh, 'Ctrl K');
     expect(ids(items)).toEqual(['look-around', 'connect-work', 'connect-social', 'add-wiki', 'command-palette']);
     expect(items.map(item => item.label)).toEqual([
-      'Take a look around with sample data', 'Connect Work (Planner)', 'Connect Social', 'Add a Wiki repository', 'Jump anywhere with Ctrl K',
+      'Try Social and Work examples', 'Connect Work (Planner)', 'Connect Social', 'Add a Wiki repository', 'Jump anywhere with Ctrl K',
     ]);
     expect(Object.values(done(items))).toEqual([false, false, false, false, false]);
     expect(checklistProgress(items)).toEqual({ done: 0, total: 5, complete: false });
@@ -160,9 +160,13 @@ describe('checklist', () => {
     expect(checklistProgress(evaluateChecklist(state, all, '⌘K'))).toEqual({ done: 5, total: 5, complete: true });
   });
 
-  it('drops "sample data" from the first step once Social or Work is really connected', () => {
+  it('only promises examples for the source that still uses them', () => {
     const mixed = summarizeSources(statuses(SAMPLE, observedService(true), wikiStatus([])));
-    expect(evaluateChecklist(DEFAULT_ONBOARDING, mixed, 'Ctrl K')[0]!.label).toBe('Take a look around Social and Work');
+    const items = evaluateChecklist(DEFAULT_ONBOARDING, mixed, 'Ctrl K');
+    expect(items[0]!.label).toBe('Explore Social and Work');
+    expect(items[0]!.blurb).not.toMatch(/example|sample/i);
+    expect(items.find(item => item.id === 'connect-social')!.hint).toBe('Using sample data');
+    expect(items.find(item => item.id === 'connect-work')!.hint).toBe(observedService(true).text);
   });
 
   it('chooses what each step does', () => {

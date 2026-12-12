@@ -23,7 +23,7 @@ export interface OnboardingState {
   readonly celebrated: boolean;
 }
 
-/** A new profile (no stored value) opens the panel. */
+/** A new profile enables the guide. The host decides whether it starts folded. */
 export const DEFAULT_ONBOARDING: OnboardingState = { state: 'open', visited: {}, used: {}, celebrated: false };
 
 function record(value: unknown): Record<string, unknown> | null {
@@ -143,7 +143,7 @@ export interface ChecklistItem {
   readonly done: boolean | undefined;
   /** Under way but not finished (the Wiki is indexing): drawn with a still open ring, never a tick. */
   readonly progress?: boolean;
-  /** One sentence on what the step is for, shown while it is the active step. */
+  /** A tip for the active action. */
   readonly blurb: string;
   /** The label of the one main button the active step shows. */
   readonly action: string;
@@ -176,9 +176,9 @@ export function checklistAction(id: ChecklistId, state: OnboardingState): Checkl
   }
 }
 
-function connectHint(name: string, summary: SourceSummary): string {
+function connectHint(summary: SourceSummary): string {
   switch (summary.kind) {
-    case 'sample': return `${name} shows sample data until you do`;
+    case 'sample': return 'Using sample data';
     case 'configured': return 'Set up · not checked yet';
     case 'connected': return summary.text;
     case 'unreachable': return 'Set up · unreachable';
@@ -202,21 +202,21 @@ export function evaluateChecklist(state: OnboardingState, sources: SourceSummari
     : sources.wiki.kind === 'checking' ? 'Checking…' : sources.wiki.text;
   const connected = (summary: SourceSummary): boolean | undefined => summary.configured === undefined ? undefined : summary.configured && summary.answered === 'reachable';
   return [
-    { id: 'look-around', label: sample ? 'Take a look around with sample data' : 'Take a look around Social and Work',
-      hint: sample ? 'Fictional examples, kept only for this session' : 'Open each to see how it works',
-      blurb: 'Social and Work open with examples, so you can see how they work before connecting anything.',
+    { id: 'look-around', label: sample ? 'Try Social and Work examples' : 'Explore Social and Work',
+      hint: sample ? 'Fictional data for this session' : 'Visit both to finish this step',
+      blurb: state.visited.social ? 'See tasks on the Work board.' : 'See the Social overview.',
       action: state.visited.social ? 'Open Work' : 'Open Social',
       done: !!state.visited.social && !!state.visited.work },
-    { id: 'connect-work', label: 'Connect Work (Planner)', hint: connectHint('Work', sources.work),
-      blurb: 'Add the Planner address so Work shows your own tasks and plans.', action: 'Connect Work…', done: connected(sources.work) },
-    { id: 'connect-social', label: 'Connect Social', hint: connectHint('Social', sources.social),
-      blurb: 'Add the Social service address so drafts and the calendar are yours.', action: 'Connect Social…', done: connected(sources.social) },
+    { id: 'connect-work', label: 'Connect Work (Planner)', hint: connectHint(sources.work),
+      blurb: 'Set the Planner address for your tasks.', action: 'Connect Work…', done: connected(sources.work) },
+    { id: 'connect-social', label: 'Connect Social', hint: connectHint(sources.social),
+      blurb: 'Set the Social address for your drafts.', action: 'Connect Social…', done: connected(sources.social) },
     { id: 'add-wiki', label: 'Add a Wiki repository', hint: wikiHint,
-      blurb: 'Point HQ at a local repository so Wiki can search and read it.', action: 'Add a repository…',
+      blurb: 'Choose a local repository to search.', action: 'Add a repository…',
       done: sources.wiki.configured === undefined ? undefined : sources.wiki.kind === 'ready',
       ...(sources.wiki.kind === 'indexing' ? { progress: true } : {}) },
-    { id: 'command-palette', label: `Jump anywhere with ${shortcut}`, hint: 'Search and go to anything',
-      blurb: 'Search every domain, run commands and change appearance from one place.', action: `Try ${shortcut}`, done: !!state.used.palette },
+    { id: 'command-palette', label: `Jump anywhere with ${shortcut}`, hint: 'Find screens and commands',
+      blurb: 'Search across HQ.', action: `Try ${shortcut}`, done: !!state.used.palette },
   ];
 }
 
