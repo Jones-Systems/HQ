@@ -10,6 +10,7 @@ import { DraftEditor, type DestinationOffer } from './DraftEditor.tsx';
 import { stepProgress } from './model.ts';
 import { PacketHistory } from './PacketHistory.tsx';
 import { RequestStepper } from './RequestStepper.tsx';
+import { versionName } from './ReturnPacket.tsx';
 import { ReturnsInbox } from './ReturnsInbox.tsx';
 import { ReviewScreen } from './ReviewScreen.tsx';
 import { RunsView } from './RunsView.tsx';
@@ -73,9 +74,10 @@ export function RequestsView({
         {state.error} Your changes are still on screen.
       </InlineNotice>}
       {state.recovered.length > 0 && <InlineNotice tone="info" live="off" title="Recovered after a restart">{state.recovered.join(' ')}</InlineNotice>}
-      {candidate && <ReviewScreen session={session} state={state} candidate={candidate} CompareSlot={CompareSlot} />}
+      {candidate && <ReviewScreen key={JSON.stringify([state.requestId, candidate.packet.authoringDigest, candidate.candidateId])}
+        session={session} state={state} candidate={candidate} CompareSlot={CompareSlot} sourceLabel={sourceLabel} />}
       {showReturns && (state.packets.length > 0 || state.candidates.length > 0) && <ReturnsInbox session={session} state={state} returnsPort={returnsPort}
-        navigation={navigation} selectedCandidateId={candidate?.candidateId ?? null} onSelect={setSelected} />}
+        navigation={navigation} selectedCandidateId={candidate?.candidateId ?? null} onSelect={setSelected} sourceLabel={sourceLabel} />}
       {!showReturns && onOpenReturned && state.candidates.length > 0 && <div className="hqr-returned-summary">
         <p><strong>Returned work</strong> <span className="hqr-muted">{state.candidates.length} in total · {waiting} awaiting review</span></p>
         <Button type="button" onClick={onOpenReturned}>Review returned work</Button>
@@ -94,8 +96,8 @@ export function RequestsView({
 /** Labelled placeholder until root wires the compare section's slot. */
 export function CompareSlotFake({ baselineVersionId, candidateVersionId, label }: CompareSlotProps) {
   return <figure className="hqr-compare-fake" data-fake="labelled-fake" aria-label={label}>
-    <div><span className="hqr-badge hqr-badge-quiet">Before</span> <code>{baselineVersionId}</code></div>
-    <div><span className="hqr-badge hqr-badge-quiet">After</span> <code>{candidateVersionId}</code></div>
+    <div><span className="hqr-badge hqr-badge-quiet">Before</span> {versionName(baselineVersionId)}</div>
+    <div><span className="hqr-badge hqr-badge-quiet">After</span> {versionName(candidateVersionId)}</div>
     <figcaption>Compare slot placeholder (labelled fake) — the compare section renders the real before/after.</figcaption>
   </figure>;
 }

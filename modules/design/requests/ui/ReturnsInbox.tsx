@@ -4,6 +4,7 @@ import { navigate } from '../src/intents.ts';
 import type { RequestSession, SessionState } from '../src/session.ts';
 import { unreviewedCount } from '../src/inbox.ts';
 import { ManualReturn } from './ManualReturn.tsx';
+import type { SourceLabel } from './ReturnPacket.tsx';
 import { ReturnedRow } from './ReturnedRow.tsx';
 
 export interface ReturnsInboxProps {
@@ -13,11 +14,12 @@ export interface ReturnsInboxProps {
   readonly returnsPort?: ReturnsPort | null;
   readonly navigation?: NavigationPort | null;
   readonly selectedCandidateId?: CandidateId | null;
+  readonly sourceLabel?: SourceLabel;
   readonly onSelect: (candidateId: CandidateId) => void;
 }
 
 /** Returned work for one request. The app shows the same items across a project in its Returned tab. */
-export function ReturnsInbox({ session, state, returnsPort = null, navigation = null, selectedCandidateId = null, onSelect }: ReturnsInboxProps) {
+export function ReturnsInbox({ session, state, returnsPort = null, navigation = null, selectedCandidateId = null, sourceLabel, onSelect }: ReturnsInboxProps) {
   const toast = useToast();
   const items = session.inbox;
   const checkForReturns = async () => {
@@ -36,8 +38,10 @@ export function ReturnsInbox({ session, state, returnsPort = null, navigation = 
       <p className="hqr-hint">Returned work stays here until you decide. Opening it never sends or runs anything.</p>
     </header>
     {items.length === 0 ? <p className="hqr-empty">Nothing has come back yet.</p> : <ul className="hqr-list hqr-returned-list">{items.map((item) => {
-      const sequence = state.packets.find((packet) => packet.packetId === item.candidate.packet.packetId)?.lineage.sequence ?? null;
-      return <ReturnedRow key={item.candidate.candidateId} item={item} sequence={sequence}
+      const packet = state.packets.find((entry) => entry.packetId === item.candidate.packet.packetId
+        && entry.authoringDigest === item.candidate.packet.authoringDigest);
+      return <ReturnedRow key={item.candidate.candidateId} item={item} sequence={packet?.lineage.sequence ?? null}
+        requestTitle={packet?.title} sourceLabel={sourceLabel}
         selected={selectedCandidateId === item.candidate.candidateId}
         onOpen={() => {
           onSelect(item.candidate.candidateId);
@@ -47,6 +51,6 @@ export function ReturnsInbox({ session, state, returnsPort = null, navigation = 
     {returnsPort && <div className="hqr-inline">
       <Button type="button" onClick={() => { void checkForReturns(); }}>Check for returned work</Button>
     </div>}
-    {state.packets.length > 0 && <ManualReturn targets={[{ id: state.requestId, session }]} />}
+    {state.packets.length > 0 && <ManualReturn targets={[{ id: state.requestId, session }]} sourceLabel={sourceLabel} />}
   </section>;
 }
