@@ -1,0 +1,298 @@
+import { createHash } from 'node:crypto';
+import { link, mkdir, mkdtemp, realpath, rename, rm, symlink, truncate, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
+import { crc32, deflateSync } from 'node:zlib';
+import { afterEach, expect, it } from 'vitest';
+import { StudioBuildLibrary, STUDIO_BUILD_LIMITS as limits, type StudioBuildList } from './index.js';
+
+const fixtures: string[] = [];
+afterEach(async () => {
+  for (const dir of fixtures.splice(0)) await rm(dir, { recursive: true });
+});
+async function fixture() {
+  const dir = await mkdtemp(join(await realpath(tmpdir()), 'hq-studio-'));
+  fixtures.push(dir);
+  return dir;
+}
+const root = (path: string, id = 'source-1') => ({ id, path, label: 'Mockups' });
+const first = (list: StudioBuildList) => list.projects[0]!.builds[0]!.screens[0]!;
+const hash = (bytes: Uint8Array) => 'sha256:' + createHash('sha256').update(bytes).digest('hex');
+
+function chunk(type: string, data: Uint8Array) {
+  const bytes = Buffer.alloc(data.length + 12);
+  bytes.writeUInt32BE(data.length);
+  bytes.write(type, 4);
+  bytes.set(data, 8);
+  bytes.writeUInt32BE(crc32(bytes.subarray(4, -4)), bytes.length - 4);
+  return bytes;
+}
+
+// Two RGB pixels. Oversize cases change the header only, before any decoding could be needed.
+function png(seed = 1, w = 2, h = 1) {
+  const header = Buffer.alloc(13);
+  header.writeUInt32BE(w);
+  header.writeUInt32BE(h, 4);
+  header.set([8, 2], 8);
+  return new Uint8Array(Buffer.concat([
+    Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), chunk('IHDR', header),
+    chunk('IDAT', deflateSync(Uint8Array.of(0, seed, 2, 3, 4, 5, 6))), chunk('IEND', new Uint8Array()),
+  ]));
+}
+
+async function put(dir: string, name: string, bytes: string | Uint8Array = png()) {
+  const path = join(dir, name);
+  await mkdir(dirname(path), { recursive: true });
+  await writeFile(path, bytes);
+  return path;
+}
+
+it('lists only direct PNGs in natural order, separates roots and returns verified, caller-owned bytes', async () => {
+  const dir = await fixture(), second = await fixture();
+  await put(dir, 'View10.png', png(10));
+  await put(dir, 'View2.PNG', png(2));
+  await put(dir, '.hidden.png');
+  await put(dir, 'nested/unrelated.png');
+  await put(dir, 'notes.txt', 'unrelated');
+  await put(second, 'View2.PNG', png(2));
+  const selection = root(dir);
+  const library = new StudioBuildLibrary([selection, root(second, 'source-2')]);
+  selection.path = second;
+  await expect(library.read('unknown', hash(png()))).rejects.toThrow('Studio screen unavailable');
+  const list = await library.list();
+  expect(list.complete).toBe(true);
+  expect(list.roots.map(r => r.state)).toEqual(['ready', 'ready']);
+  expect(list.projects).toHaveLength(2);
+  expect(list.projects[0]!.builds[0]!.screens.map(s => s.title)).toEqual(['View2', 'View10']);
+  const screen = first(list);
+  expect(screen).toMatchObject({ title: 'View2', route: '/', viewport: { w: 2, h: 1, dpr: 1 },
+    w: 2, h: 1, mediaType: 'image/png', bytes: png(2).length, digest: hash(png(2)) });
+  expect(list.projects[1]!.builds[0]!.screens[0]!.id).not.toBe(screen.id);
+  const serialized = JSON.stringify(list);
+  expect(JSON.parse(serialized)).toEqual(list);
+  for (const forbidden of [dir, second, 'View2.PNG', 'nested', 'hidden', 'notes.txt']) expect(serialized).not.toContain(forbidden);
+  expect(JSON.stringify(library)).toBe('{}');
+  const copy = await library.read(screen.id, screen.digest);
+  expect(copy).toEqual(png(2));
+  copy.fill(0);
+  await expect(library.read(screen.id, screen.digest)).resolves.toEqual(png(2));
+  await expect(library.read(dir, screen.digest)).rejects.toThrow(/^Studio screen unavailable\. Refresh the library\.$/);
+  Object.assign(screen, { digest: hash(png(10)) });
+  await expect(library.read(screen.id, screen.digest)).rejects.toThrow('Studio screen unavailable');
+  const renamed = new StudioBuildLibrary([{ ...root(dir), label: 'Renamed' }]);
+  expect(first(await renamed.list()).id).toBe(screen.id);
+});
+
+it('groups projects, builds and logical views independently of titles, order and content', async () => {
+  const dir = await fixture();
+  await put(dir, 'Project10/.hq/screens/Start.png');
+  await put(dir, 'Project2/.hq/screens/Start.png');
+  await put(dir, 'Project2/.hq/builds/r10/Start.png', png(10));
+  const build = 'Project2/.hq/builds/r2';
+  await put(dir, build + '/Start.png', png(2));
+  for (const name of ['a10', 'a2', 'End']) await put(dir, build + '/' + name + '.png');
+  await put(dir, build + '/manifest.json', JSON.stringify({ schema: 'hq.studio-build/v1', title: 'Preview', screens: [
+    { file: 'End.png', order: 2 }, { file: 'Start.png', title: 'Welcome', route: '/sign-in', viewport: { w: 1, h: 1, dpr: 2 }, order: 1 },
+  ] }));
+  await put(dir, 'Project2/ignored.png');
+  await put(dir, 'nested/Project3/.hq/screens/Other.png');
+  const result = await new StudioBuildLibrary([root(dir)]).list();
+  expect(result.complete).toBe(true);
+  expect(result.projects.map(p => p.title)).toEqual(['Project2', 'Project10']);
+  const builds = result.projects[0]!.builds;
+  expect(builds.map(b => [b.kind, b.title])).toEqual([['screens', 'Screens'], ['build', 'Preview'], ['build', 'r10']]);
+  expect(builds[1]!.screens.map(s => s.title)).toEqual(['Welcome', 'End', 'a2', 'a10']);
+  expect(builds[1]!.screens[0]).toMatchObject({ route: '/sign-in', viewport: { w: 1, h: 1, dpr: 2 }, w: 2, h: 1 });
+  expect(new Set(builds.map(b => b.screens[0]!.viewId)).size).toBe(1);
+  expect(new Set(builds.map(b => b.screens[0]!.id)).size).toBe(3);
+  expect(first(result).viewId).not.toBe(result.projects[1]!.builds[0]!.screens[0]!.viewId);
+  const directProject = await new StudioBuildLibrary([root(join(dir, 'Project2'))]).list();
+  expect(directProject.projects[0]!.builds.map(b => b.kind)).toEqual(['folder', 'screens', 'build', 'build']);
+});
+
+it('rejects modified bytes, same-content replacements and stale handles, then refreshes in call order', async () => {
+  const dir = await fixture(), path = await put(dir, 'screen.png');
+  const library = new StudioBuildLibrary([root(dir)]);
+  const initial = first(await library.list());
+  await writeFile(path, png(8));
+  await expect(library.read(initial.id, initial.digest)).rejects.toThrow('Studio screen unavailable');
+  const updated = first(await library.list());
+  expect(updated.id).toBe(initial.id);
+  expect(updated.digest).toBe(hash(png(8)));
+  await expect(library.read(updated.id, initial.digest)).rejects.toThrow('Studio screen unavailable');
+  const replacement = await put(dir, 'pending', png(8));
+  await rename(replacement, path);
+  await expect(library.read(updated.id, updated.digest)).rejects.toThrow('Studio screen unavailable');
+  const refresh = library.list();
+  await expect(library.read(updated.id, updated.digest)).resolves.toEqual(png(8));
+  expect(first(await refresh)).toEqual(updated);
+  await rename(path, join(dir, 'old'));
+  expect((await library.list()).roots[0]!.state).toBe('empty');
+  await rename(join(dir, 'old'), path);
+  await expect(library.read(updated.id, updated.digest)).rejects.toThrow('Studio screen unavailable');
+});
+
+it('reports absent, invalid and replaced roots safely without losing a readable sibling', async () => {
+  const dir = await fixture(), path = join(dir, 'selected');
+  await put(path, 'screen.png');
+  await symlink(path, join(dir, 'alias'), 'dir');
+  const library = new StudioBuildLibrary([
+    root(path), root(join(dir, 'missing'), 'missing'), root('relative', 'relative'), root(dir + '/selected/../selected', 'traversal'),
+    root(join(dir, 'alias'), 'link'), { ...root(await fixture(), 'empty'), label: path },
+  ]);
+  const result = await library.list();
+  expect(result.complete).toBe(false);
+  expect(result.roots.map(r => r.state)).toEqual(['ready', 'missing', 'unavailable', 'unavailable', 'unavailable', 'empty']);
+  expect(JSON.stringify(result)).not.toContain(dir);
+  const screen = first(result);
+  await rename(path, join(dir, 'original'));
+  await put(path, 'screen.png');
+  await expect(library.read(screen.id, screen.digest)).rejects.toThrow('Studio screen unavailable');
+  const changed = await library.list();
+  expect(changed.projects).toEqual([]);
+  expect(changed.roots[0]).toMatchObject({ state: 'unavailable', issues: ['changed'] });
+  expect(() => new StudioBuildLibrary([root(dir), root(path)])).toThrow('Invalid Studio root');
+  expect(() => new StudioBuildLibrary([root(path, path)])).toThrow('Invalid Studio root');
+  await expect(new StudioBuildLibrary([]).list()).resolves.toEqual({ complete: true, roots: [], projects: [] });
+});
+
+it('refuses symlinks at project, metadata, directory and leaf boundaries, hard links and parent swaps', async () => {
+  const dir = await fixture(), outside = await fixture();
+  const target = await put(outside, '.hq/screens/secret.png');
+  const folder = join(dir, 'Good/.hq/screens');
+  await put(folder, 'visible.png');
+  await symlink(outside, join(dir, 'Linked'), 'dir');
+  await mkdir(join(dir, 'Unsafe'));
+  await symlink(join(outside, '.hq'), join(dir, 'Unsafe/.hq'), 'dir');
+  await symlink(target, join(folder, 'linked.png'));
+  await link(target, join(folder, 'hard.png'));
+  await symlink(await put(outside, 'manifest.json', '{"title":"Secret"}'), join(folder, 'manifest.json'));
+  const library = new StudioBuildLibrary([root(dir)]);
+  const result = await library.list();
+  expect(result.roots[0]).toMatchObject({ state: 'partial', issues: ['unsafe-entry'] });
+  expect(result.projects).toHaveLength(1);
+  expect(result.projects[0]!.builds[0]!.screens.map(s => s.title)).toEqual(['visible']);
+  expect(JSON.stringify(result)).not.toMatch(/Secret|secret|hard|linked/);
+  const screen = first(result);
+  await rename(folder, folder + '-moved');
+  await symlink(folder + '-moved', folder, 'dir');
+  await expect(library.read(screen.id, screen.digest)).rejects.toThrow('Studio screen unavailable');
+  expect((await library.list()).projects).toEqual([]);
+});
+
+it('uses manifests only as annotations and falls back to safe names for invalid declarations', async () => {
+  const dir = await fixture();
+  await put(dir, 'one.png');
+  await put(dir, 'two.png');
+  const library = new StudioBuildLibrary([root(dir)]);
+  const original = first(await library.list());
+  await put(dir, 'manifest.json', JSON.stringify({ title: 'Revision', screens: [{ file: 'two.png', title: 'First' }] }));
+  const ordered = await library.list();
+  expect(first(ordered).title).toBe('First');
+  expect(ordered.projects[0]!.builds[0]!.screens[1]).toEqual(original);
+  for (const invalid of [
+    '{', { schema: 'unknown' }, { title: dir }, { screens: [{ file: '../private.png' }] },
+    { screens: [{ file: 'one.png', route: '/Users/private/Documents' }] },
+    { screens: [{ file: 'one.png', route: 'https://example.invalid/' }] },
+    { screens: [{ file: 'one.png', title: 'file:///private' }] },
+    { screens: [{ file: 'one.png', viewport: { w: 1, h: 2, dpr: 0 } }] },
+    { screens: [{ file: 'one.png' }, { file: 'one.png' }] },
+  ]) {
+    await put(dir, 'manifest.json', typeof invalid === 'string' ? invalid : JSON.stringify(invalid));
+    const result = await library.list();
+    expect(result.roots[0]).toMatchObject({ state: 'partial', issues: ['invalid-metadata'] });
+    expect(first(result)).toEqual(original);
+    expect(JSON.stringify(result)).not.toMatch(/private|example\.invalid/);
+  }
+  await put(dir, 'manifest.json', JSON.stringify({ screens: [{ file: 'gone.png' }] }));
+  expect((await library.list()).roots[0]!.issues).toEqual(['missing-file']);
+  await rename(join(dir, 'one.png'), join(dir, 'one.old'));
+  await rename(join(dir, 'two.png'), join(dir, 'two.old'));
+  const missing = await library.list();
+  expect(missing.projects).toEqual([]);
+  expect(missing.roots[0]).toMatchObject({ state: 'partial', issues: ['missing-file'] });
+});
+
+it('reads only local gallery image states and binds any declared digest to the PNG bytes', async () => {
+  const dir = await fixture();
+  const base = join(dir, 'Collection');
+  await put(base, 'images/phone/home.png', png(3));
+  await put(base, 'screenshots/bad.png', png(4));
+  await put(base, 'other/private.png');
+  const outside = await fixture();
+  await put(outside, 'private.png');
+  await symlink(outside, join(base, 'images/alias'), 'dir');
+  const states = [
+    { id: 'initial', source: 'image', src: 'images/phone/home.png', digest: hash(png(3)) },
+    { id: 'wrong', src: 'screenshots/bad.png', digest: hash(png(3)) },
+    { id: 'missing', src: 'images/missing.png' },
+    { id: 'link', src: 'images/alias/private.png' },
+    { id: 'web', source: 'web-prototype', url: 'https://example.invalid/', src: 'images/phone/home.png' },
+    ...['other/private.png', '../private.png', 'images/../other/private.png', 'images/%2e%2e/private.png',
+      'images/..\\other/private.png', 'https://example.invalid/private.png', join(outside, 'private.png')]
+      .map((src, i) => ({ id: 'unsafe' + i, src })),
+  ];
+  const presentation = { type: 'app', screens: [{ id: 'start', title: 'Welcome', route: '/welcome', states }] };
+  await put(base, 'data/collection.json', JSON.stringify({ variations: [
+    { id: 'release', title: 'Release', presentation },
+    { id: 'website', presentation: { type: 'website', url: 'https://example.invalid/' } },
+  ] }));
+  const library = new StudioBuildLibrary([root(dir)]);
+  const list = await library.list();
+  expect(list.roots[0]).toMatchObject({ state: 'partial',
+    issues: expect.arrayContaining(['invalid-metadata', 'unsafe-entry', 'missing-file', 'changed']) });
+  expect(list.projects).toHaveLength(1);
+  expect(list.projects[0]!.builds).toHaveLength(1);
+  expect(list.projects[0]!.builds[0]).toMatchObject({ kind: 'gallery', title: 'Release',
+    screens: [{ title: 'Welcome', route: '/welcome', digest: hash(png(3)) }] });
+  expect(JSON.stringify(list)).not.toMatch(/\.png|example\.invalid|private|sourceProjectId|launchUrl|inventoryIntegrity/);
+  await expect(library.read(first(list).id, first(list).digest)).resolves.toEqual(png(3));
+});
+
+it('charges missing gallery references against the same file budget as successful reads', async () => {
+  const dir = await fixture();
+  const states = Array.from({ length: limits.files - 1 }, (_, i) => ({ id: 'state' + i, src: 'images/missing.png' }));
+  states.push({ id: 'last', src: 'screenshots/last.png' });
+  await put(dir, 'screenshots/last.png');
+  await put(dir, 'data/collection.json', JSON.stringify({ variations: [{ id: 'app',
+    presentation: { type: 'screens', screens: [{ id: 'home', states }] } }] }));
+  const list = await new StudioBuildLibrary([root(dir)]).list();
+  expect(list.projects).toEqual([]);
+  expect(list.roots[0]).toMatchObject({ state: 'partial', issues: ['missing-file', 'limit'] });
+});
+
+it('rejects corrupt or truncated PNGs, pixel bombs and oversized files without hiding valid screens', async () => {
+  const dir = await fixture();
+  await put(dir, 'ok.png');
+  await put(dir, 'text.png', 'not a PNG');
+  const corrupt = png();
+  corrupt[42] ^= 1;
+  await put(dir, 'crc.png', corrupt);
+  await put(dir, 'truncated.png', png().slice(0, -1));
+  await put(dir, 'empty.png', png(1, 0, 1));
+  await put(dir, 'wide.png', png(1, limits.edge + 1, 1));
+  await put(dir, 'huge.png', png(1, 8192, 4097));
+  await truncate(await put(dir, 'large.png'), limits.pngBytes + 1);
+  await put(dir, 'manifest.json', '{"title":"Oversized"}'.padEnd(limits.metadataBytes + 1));
+  const result = await new StudioBuildLibrary([root(dir)]).list();
+  expect(result.complete).toBe(false);
+  expect(result.roots[0]).toMatchObject({ state: 'partial', issues: expect.arrayContaining(['invalid-png', 'limit']) });
+  expect(result.projects[0]!.builds[0]!.title).toBe('Screens');
+  expect(result.projects[0]!.builds[0]!.screens.map(s => s.title)).toEqual(['ok']);
+});
+
+it('bounds file reads across roots and resets the budget on refresh', async () => {
+  const dir = await fixture(), other = await fixture();
+  const bytes = png();
+  for (let i = 1; i <= limits.files; i++) await writeFile(join(dir, 'screen' + i + '.png'), bytes);
+  await put(other, 'later.png');
+  const library = new StudioBuildLibrary([root(dir), root(other, 'other')]);
+  const result = await library.list();
+  expect(result.projects).toHaveLength(1);
+  expect(result.projects[0]!.builds[0]!.screens).toHaveLength(limits.files);
+  expect(result.roots[1]).toMatchObject({ state: 'partial', issues: ['limit'] });
+  await rename(join(dir, 'screen1.png'), join(dir, '.hidden'));
+  const refreshed = await library.list();
+  expect(refreshed.complete).toBe(true);
+  expect(refreshed.projects[1]!.builds[0]!.screens[0]!.title).toBe('later');
+});
