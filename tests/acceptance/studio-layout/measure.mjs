@@ -64,11 +64,54 @@ export function bindPage({ renderer, textScale }) {
   return performance.timeOrigin;
 }
 
-export async function measure({ ready, subject, images, slots, minimum = 1, busy, absent, triggered }) {
+// Arm before dev-preview resolves the pointer target. Start sampling on the first
+// frame after capture, even if the mouse-release command hasn't returned yet.
+export function armClick(measure, { selector, content = [], label, ...options }) {
+  const binding = window[Symbol.for('hq.studio-layout')];
+  binding.guard();
+  const visible = el => {
+    const r = el.getBoundingClientRect();
+    return r.width > 0 && r.height > 0 && getComputedStyle(el).visibility === 'visible';
+  };
+  function usable(el) {
+    if (label && el.innerText.trim() !== label) return false;
+    if (!el.matches('button:enabled,input:enabled:not([readonly])')
+      || el.closest('[inert],[aria-disabled=true],[aria-hidden=true],[aria-busy=true]')) return false;
+    for (let p = el; p; p = p.parentElement) if (getComputedStyle(p).opacity === '0') return false;
+    const r = el.getBoundingClientRect();
+    return el.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2))
+      && content.every(s => [...document.querySelectorAll(s)].some(visible));
+  }
+  if ([...document.querySelectorAll(options.ready)].some(visible)) throw Error('Already at ' + options.ready);
+  const triggered = performance.now();
+  let result;
+  function dispatch(event) {
+    const dispatched = performance.now();
+    if (!event.isTrusted || !event.target.closest(selector)) return;
+    const invocationToDispatchMs = dispatched - triggered;
+    result = new Promise(resolve => requestAnimationFrame(resolve))
+      .then(() => measure({ ...options, triggered, usable }))
+      .then(sample => ({
+        ...sample, invocationToDispatchMs,
+        dispatchToUsableMs: sample.first && sample.firstMs - invocationToDispatchMs,
+        dispatchToStableMs: sample.stable && sample.stableMs - invocationToDispatchMs,
+      }));
+  }
+  binding.takeClick = () => {
+    window.removeEventListener('click', dispatch, true);
+    delete binding.takeClick;
+    if (!result) throw Error('Missing trusted click on ' + selector);
+    return result;
+  };
+  window.addEventListener('click', dispatch, { capture: true, once: true });
+}
+
+export async function measure({ ready, subject, images, slots, minimum = 1, busy, absent, triggered, usable }) {
   const start = performance.now();
   const binding = window[Symbol.for('hq.studio-layout')];
   const all = (selector, root = document) => [...root.querySelectorAll(selector)];
   const round = n => Math.round(n * 10) / 10;
+  const elapsed = now => usable ? now - triggered : Math.round(now - triggered);
   const rect = el => el.getBoundingClientRect();
   const box = r => [r.left, r.top, r.width, r.height].map(round);
   const present = el => el && rect(el).width > 0 && rect(el).height > 0 && getComputedStyle(el).visibility === 'visible';
@@ -182,7 +225,7 @@ export async function measure({ ready, subject, images, slots, minimum = 1, busy
   const nextFrame = () => new Promise(resolve => requestAnimationFrame(resolve));
   do {
     binding.guard();
-    const target = all(ready).find(present);
+    const target = all(ready).find(el => present(el) && (!usable || usable(el)));
     const now = performance.now();
     if (target && (!absent || !all(absent).some(present)) && document.querySelector('[data-hqd-sample]')) {
       const parts = all(landmarks + (subject ? ',' + subject : '')).filter(present);
@@ -200,14 +243,14 @@ export async function measure({ ready, subject, images, slots, minimum = 1, busy
       ];
       latest = () => snapshot(target, parts, pictures, buttons);
       if (!first) {
-        firstMs = Math.round(now - triggered);
-        first = latest();
+        firstMs = elapsed(now);
+        first = usable ? { target: box(rect(target)), control: inspectControl(target) } : latest();
       }
       const next = JSON.stringify([target, ...parts, ...buttons, ...pictures].map(el => [...box(rect(el)), el.scrollLeft, el.scrollTop]));
       if (signature !== next) since = now;
       signature = pending.length ? undefined : next;
       if (!pending.length && now - since >= 160) {
-        return { first, firstMs, stable: latest(), stableMs: Math.round(now - triggered), maxMotionMs };
+        return { first, firstMs, stable: latest(), stableMs: elapsed(now), maxMotionMs };
       }
     } else {
       signature = undefined;
