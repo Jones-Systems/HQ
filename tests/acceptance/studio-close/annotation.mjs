@@ -11,7 +11,7 @@ const original = 'Use pier A';
 const note = original + '2';
 const title = 'Screen comments saved';
 
-async function openReview(ui, project) {
+export async function openReview(ui, project) {
   await detail(ui, project);
   const version = project.versions[1];
   const card = '.hqp-project button[data-version="' + version.id + '"]';

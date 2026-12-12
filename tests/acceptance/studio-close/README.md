@@ -56,6 +56,40 @@ one revision and change only the note. The entire record must match in
 decoded image hashes against the same capture. Requests, outbox and
 receipts must remain empty with no configured services or destination.
 
+## Unsaved Visual edit (DRAFT42-01)
+
+~~~sh
+node tests/acceptance/studio-close/run.mjs --run "$HEAD_SHA" "$EVIDENCE_PARENT" --visual
+~~~
+
+Run this separately from `--annotation` against a build with the shared
+Visual edit quit guard. From the saved Crossings version in Tideline, the
+driver chooses **Annotate** → **Visual edit**, draws a region and types
+**Pier 4** as the replacement. It appends **2** to **Board at gate B** in
+**Comment (optional)** and immediately issues Electron `Browser.close`.
+
+In the `hq.studio-close-visual/v1` report, `close.input` and `close.event`
+must show trusted input and a prevented native unload with the comment
+focused and **Board at gate B2** intact. The 350 ms limit measures how
+quickly Quit followed input. Visual edits require explicit saving.
+A timeout alone cannot pass. A premature exit fails before any retry.
+After the close wait, the same renderer must still show both values in
+`close.retained`. Compare `before` and `afterVeto` for unchanged work and
+an empty annotation list.
+
+Check `close.saveClicks` for one trusted **Save visual edit** click. It
+must show **Saved on this device** and produce only mark A at revision 1
+in `saved.marks`. One more Quit must exit cleanly. After restart,
+`reopened` and `afterOpen` must match `saved`,
+including the exact version, region and comment. The driver reopens
+**Edit mockup** and checks both fields, source and stored image hashes,
+and decoded pixels. Requests, outbox and receipts must stay empty with
+no configured services or destination.
+
+This covers a dirty saved-screen dialog in the unpackaged app. It excludes
+quitting during an in-flight save, live preview, OS menu actions, force
+quit and crash recovery.
+
 ## Evidence and cleanup
 
 The three-minute journey deadline and interrupts stop further steps.
