@@ -12,6 +12,7 @@ import type { ComponentLibrary } from '../src/workspace/library.ts';
 import { ComponentSurface } from './ComponentSurface.tsx';
 import type { StageBackdrop } from './ComponentSurface.tsx';
 import { HeldBlueprint } from './HeldBlueprint.tsx';
+import { larkspurIllustration } from './LarkspurIllustration.tsx';
 import { MotionPlayer } from './MotionPlayer.tsx';
 import { PropsPanel } from './PropsPanel.tsx';
 import { SegmentedControl } from './SegmentedControl.tsx';
@@ -33,6 +34,8 @@ export interface ComponentsWorkspaceProps {
   /** Optional host capability. Capability-free previews omit it and show the token value instead. */
   readonly copyTokenId?: (id: string) => Promise<void>;
   readonly runner?: ComponentRunnerPort;
+  /** Set by the host only in the in-memory Larkspur project. Durable projects can use the same component IDs. */
+  readonly larkspurSample?: boolean;
   readonly library: ComponentLibrary;
   readonly clock: ClockPort;
   /** Resolved HQ chrome appearance; previews keep their own color scheme. */
@@ -161,6 +164,7 @@ function PanelToggle({ id, label, open, onToggle }: {
 
 interface StageProps {
   readonly selection: Selection;
+  readonly larkspurSample: boolean;
   readonly placementKey: string;
   readonly input: RenderInput;
   readonly systems: readonly DesignSystem[];
@@ -173,12 +177,17 @@ interface StageProps {
   readonly onSendToTaste: ComponentsWorkspaceProps['onSendToTaste'];
 }
 
-/** The stage block: meta row, backdrop and width presets, then the surface. Nothing in it is ever transformed. */
-function Stage({ selection, placementKey, input, systems, tokens, runner, backdrop, width, onBackdrop, onWidth, onSendToTaste }: StageProps) {
+/** Keep the surface host and its ancestors untransformed for overlay placement. */
+function Stage({ selection, larkspurSample, placementKey, input, systems, tokens, runner, backdrop, width, onBackdrop, onWidth, onSendToTaste }: StageProps) {
   const { source } = selection;
   const variantName = selection.variants?.variants.find((variant) => variant.id === input.variantId)?.name ?? 'Base';
   const changes = useChangeFlash(`${source.componentId}:${source.revision}`, input.props);
   const used = useMemo(() => tokensUsedBy(systems, source.componentId, tokens), [systems, source.componentId, tokens]);
+  const illustration = larkspurSample && runner === undefined ? larkspurIllustration(input) : null;
+  const tools = <div className="hqc-stage-tools">
+    <SegmentedControl label="Backdrop" options={BACKDROPS} value={backdrop} onChange={onBackdrop} />
+    <SegmentedControl label="Width" options={WIDTHS} value={width} onChange={onWidth} />
+  </div>;
   return <div className="hqc-stage-block">
     <div className="hqc-stage-head">
       <h2 className="hqc-stage-title"><strong>{source.name}</strong> <span>{variantName} · r{source.revision}</span></h2>
@@ -186,16 +195,15 @@ function Stage({ selection, placementKey, input, systems, tokens, runner, backdr
         componentId: source.componentId, name: source.name, revision: source.revision, variantId: input.variantId, variantName,
       })} title="Queue this component and variant for a Taste rating">Rate taste</Button>}
     </div>
-    <div className="hqc-stage-tools">
-      <SegmentedControl label="Backdrop" options={BACKDROPS} value={backdrop} onChange={onBackdrop} />
-      <SegmentedControl label="Width" options={WIDTHS} value={width} onChange={onWidth} />
-    </div>
+    {illustration === null && tools}
     <ComponentSurface source={source} input={input} runner={runner} backdrop={backdrop} placementKey={placementKey}
-      held={<HeldBlueprint source={source} variantName={variantName} variantKey={input.variantId ?? '~base'} props={input.props} width={width} tokens={used} changes={changes} />} />
+      afterFrame={illustration !== null && tools}
+      held={<HeldBlueprint source={source} variantName={variantName} variantKey={input.variantId ?? '~base'} props={input.props}
+        width={width} tokens={used} changes={changes} illustration={illustration} />} />
   </div>;
 }
 
-export function ComponentsWorkspace({ library, clock, appearance, runner, onSendToTaste, copyTokenId, view, itemId = null, onNavigate }: ComponentsWorkspaceProps) {
+export function ComponentsWorkspace({ library, clock, appearance, runner, larkspurSample = false, onSendToTaste, copyTokenId, view, itemId = null, onNavigate }: ComponentsWorkspaceProps) {
   const toast = useToast();
   const [ownTab, setOwnTab] = useState<Tab>('components');
   const tab = view ?? ownTab;
@@ -367,7 +375,7 @@ export function ComponentsWorkspace({ library, clock, appearance, runner, onSend
           <Skeleton shape="block" height="220px" />
         </div>) : <>
           <section className="hqc-preview" aria-label="Component preview" aria-busy={current !== target && openError === null}>
-            <Stage selection={selection} input={input} systems={systems} tokens={tokens} runner={runner}
+            <Stage selection={selection} input={input} systems={systems} tokens={tokens} runner={runner} larkspurSample={larkspurSample}
               placementKey={`${libraryOpen}-${inspectorOpen}`} backdrop={backdrop} width={width}
               onBackdrop={setBackdrop} onWidth={setWidth} onSendToTaste={onSendToTaste} />
             <VariantStrip source={selection.source} variants={selection.variants} variantId={input.variantId}

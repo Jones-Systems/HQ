@@ -6,6 +6,8 @@ import { performanceClock } from '../../../components/src/workspace/fakes.ts';
 import { ComponentsWorkspace } from '../../../components/ui/index.ts';
 import { itemSub } from '../../../ui/src/navigation.ts';
 import { componentsRoute } from '../components-route.ts';
+import { useDesignSession } from '../design-session.tsx';
+import { SAMPLE_PROJECT } from '../sample/index.ts';
 import '../../../components/ui/components.css';
 import { FAKE_TAG, SYNTHETIC_TAG } from '../labels.ts';
 
@@ -24,6 +26,8 @@ async function copyTokenId(id: string): Promise<void> {
 function ComponentsViewContent({ context: shell, appearance, navigate, sub, navigateSub }: DesignSectionProps) {
   const context = useDesignProject(shell);
   const workspace = useDesignWorkspace();
+  const larkspurSample = useDesignSession().mode === 'sample' && workspace.bridged
+    && workspace.storageTag.status === 'sample' && context.id === SAMPLE_PROJECT.id;
   const toast = useToast();
   const { componentsFor } = workspace;
   const library = use(componentsFor(context));
@@ -31,6 +35,7 @@ function ComponentsViewContent({ context: shell, appearance, navigate, sub, navi
     scope={<ProjectScope project={context} navigate={navigate} />}
     notes={['component scripts HELD by the shell CSP (sandbox direction pending)', workspace.storageTag.text]}>
     <ComponentsWorkspace key={context.id} library={library} clock={performanceClock} appearance={appearance} copyTokenId={copyTokenId} {...componentsRoute(sub)}
+      larkspurSample={larkspurSample}
       onNavigate={(next) => navigateSub(next.view === 'components' ? (next.itemId === undefined ? null : itemSub(next.itemId)) : next.view)}
       onSendToTaste={({ componentId, name, revision, variantId, variantName }) => sendToTaste({
         id: `${componentId}-r${revision}-${variantId ?? 'base'}`,

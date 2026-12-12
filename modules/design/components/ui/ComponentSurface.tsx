@@ -13,10 +13,11 @@ export interface ComponentSurfaceProps {
   readonly runner?: ComponentRunnerPort;
   readonly motion?: { readonly study: MotionStudy; readonly time: number };
   /**
-   * HQ-drawn content for the stage while no run owns it (the held blueprint, the motion proxy). It must be built
+   * HQ-drawn content for the stage while no run owns it (blueprint, sample illustration or motion proxy). It must be built
    * from metadata only. A qualified runner replaces it: the stage host is then left empty for the native overlay.
    */
   readonly held?: ReactNode;
+  readonly afterFrame?: ReactNode;
   readonly backdrop?: StageBackdrop;
   /** Side sections can move an unchanged host without resizing it. */
   readonly placementKey?: string;
@@ -40,7 +41,7 @@ function WhyHeld({ scripted, reason }: { readonly scripted: boolean; readonly re
     <div className="hqc-why-body">
       <p>Showing a component means running its markup, styles and scripts. HQ does that only inside a native, isolated runner, and no runner has passed qualification yet.</p>
       <p>Static components wait for <code className="hqc-mono">ac.component-static-enablement.001</code>. Scripted components also wait for <code className="hqc-mono">ac.component-scripted-enablement.001</code>.{scripted ? ' This component has a script, so it stays held until that second gate.' : ''}</p>
-      <p>Until then the stage is a blueprint drawn from the declared size, props and tokens. Nothing from the component runs or renders here.</p>
+      <p>HQ draws this stage from the declared values. The component’s own markup, styles and scripts stay inactive.</p>
       {reason === null ? null : <p>Runner said: <span className="hqc-mono">{reason}</span></p>}
     </div>
   </details>;
@@ -51,7 +52,7 @@ function WhyHeld({ scripted, reason }: { readonly scripted: boolean; readonly re
  * reports the stage rectangle so the native overlay can follow it. The host element is never transformed while a run
  * exists, because a transform moves the box without a resize event and the overlay would drift.
  */
-export function ComponentSurface({ source, input, runner, motion, held, placementKey, backdrop = 'grid' }: ComponentSurfaceProps) {
+export function ComponentSurface({ source, input, runner, motion, held, afterFrame, placementKey, backdrop = 'grid' }: ComponentSurfaceProps) {
   const host = useRef<HTMLDivElement>(null);
   const [binding, setBinding] = useState<{ run: ComponentRun; runner: ComponentRunnerPort; source: ComponentSource; input: RenderInput } | null>(null);
   const run = binding !== null && binding.runner === runner && binding.source === source && binding.input === input ? binding.run : null;
@@ -107,6 +108,7 @@ export function ComponentSurface({ source, input, runner, motion, held, placemen
       style={{ minHeight: source.size.height + STAGE_PADDING }}>
       {run === null ? held : null}
     </div>
+    {afterFrame}
     {phase.kind === 'held' ? <div className="hqc-held" data-held-notice="true">
       <InlineNotice tone="info" live="off" title="Preview held">
         Component code runs only in a qualified, isolated runner. Props, variants, tokens and motion stay editable.
