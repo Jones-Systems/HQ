@@ -3,7 +3,7 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-li
 import { renderToStaticMarkup } from 'react-dom/server';
 import { useState, type ReactNode } from 'react';
 import { ToastStoreProvider, createToastStore, type ToastStore } from '@hq/ui';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import {
   assessmentId, clientEventId, projectId, subjectId, type AppendResult, type TasteClientPort, type TasteCommand, type TasteSubject,
 } from '../../src/contract.ts';
@@ -65,6 +65,16 @@ function mount(client: TasteClientPort, initial: readonly TasteQueueItem[], with
   }
   const panel = <TastePanel client={client} subject={subject} projectId={PROJECT} projectName="Synthetic A" newId={(() => { let n = 0; return () => `id-${(n += 1)}`; })()} />;
   const view = render(<ToastStoreProvider store={toasts}>{withQueue ? <Owner>{panel}</Owner> : panel}</ToastStoreProvider>);
+  // Finish the real exit animation once it starts. Keep the slow-owner case on its natural timeline.
+  if (!keep) {
+    const exits = new MutationObserver(() => {
+      const card = view.container.querySelector('.taste-deck-card[data-leaving]');
+      const exit = card?.getAnimations().at(-1);
+      if (exit?.playState === 'running') exit.finish();
+    });
+    exits.observe(view.container, { subtree: true, attributeFilter: ['data-leaving'] });
+    onTestFinished(() => exits.disconnect());
+  }
   return { rated, skipped, toasts, view };
 }
 

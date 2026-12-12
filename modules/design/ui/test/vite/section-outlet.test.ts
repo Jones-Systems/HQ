@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
-import { act, createElement, useEffect } from 'react';
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { createElement, useEffect } from 'react';
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { DesignSectionProps, SectionStateHandle } from '../../contract.ts';
 import type { RegisteredSection } from '../../src/registry.ts';
@@ -20,6 +20,11 @@ function outlet(registered: RegisteredSection<SectionView>, route: RouteProps = 
     sub: null, subExplicit: false, navigateSub: () => undefined,
     navigate: () => undefined, propose: () => undefined, onCommand: () => () => undefined, ...route,
   });
+}
+
+// Flush the lazy view's promise and React's Suspense retry together for immediately settled loaders.
+function renderSettled(registered: RegisteredSection<SectionView>, route?: RouteProps) {
+  return act(async () => render(outlet(registered, route)));
 }
 
 afterEach(cleanup);
@@ -46,7 +51,7 @@ describe('section outlet', () => {
     const quiet = console.error;
     console.error = () => undefined;
     try {
-      render(outlet(section(view)));
+      await renderSettled(section(view));
       expect(await screen.findByText('Stub could not be shown')).toBeTruthy();
       expect(screen.getByText(/nothing you saved was changed/u)).toBeTruthy();
       await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Try again' })); });
@@ -64,7 +69,7 @@ describe('section outlet', () => {
       seen.push(props);
       return createElement('button', { type: 'button', onClick: () => props.navigateSub('swipe') }, `sub:${props.sub ?? 'none'}`);
     };
-    render(outlet(section(async () => view), { sub: 'matrix', subExplicit: true, navigateSub: (next) => { picked.push(next); } }));
+    await renderSettled(section(async () => view), { sub: 'matrix', subExplicit: true, navigateSub: (next) => { picked.push(next); } });
     fireEvent.click(await screen.findByText('sub:matrix'));
     expect(picked).toEqual(['swipe']);
     const last = seen[seen.length - 1]!;
@@ -82,7 +87,7 @@ describe('section outlet', () => {
       return createElement('p', null, `sub:${props.sub ?? 'none'}:${String(props.subExplicit)}`);
     };
     const registered = section(async () => { loads += 1; return view; });
-    const mounted = render(outlet(registered, { sub: 'strip' }));
+    const mounted = await renderSettled(registered, { sub: 'strip' });
     expect(await screen.findByText('sub:strip:false')).toBeTruthy();
     mounted.rerender(outlet(registered, { sub: 'swipe', subExplicit: true }));
     expect(screen.getByText('sub:swipe:true')).toBeTruthy();
@@ -94,7 +99,7 @@ describe('section outlet', () => {
 
   it('a section that does not use views is unaffected by them', async () => {
     const view: SectionView = () => createElement('p', null, 'Plain section');
-    render(outlet(section(async () => view), { sub: 'strip', subExplicit: true }));
+    await renderSettled(section(async () => view), { sub: 'strip', subExplicit: true });
     expect(await screen.findByText('Plain section')).toBeTruthy();
   });
 });

@@ -144,12 +144,16 @@ export function filterScanlines(samples: Uint8Array, width: number, height: numb
   const out = new Uint8Array(height * (1 + stride));
   for (let y = 0; y < height; y += 1) {
     out[y * (1 + stride)] = type;
+    if (type === 0) {
+      out.set(samples.subarray(y * stride, (y + 1) * stride), y * (1 + stride) + 1);
+      continue;
+    }
     for (let i = 0; i < stride; i += 1) {
       const x = samples[y * stride + i]!;
       const left = i >= channels ? samples[y * stride + i - channels]! : 0;
       const up = y > 0 ? samples[(y - 1) * stride + i]! : 0;
       const upLeft = y > 0 && i >= channels ? samples[(y - 1) * stride + i - channels]! : 0;
-      const predicted = type === 0 ? 0 : type === 1 ? left : type === 2 ? up : type === 3 ? (left + up) >> 1 : paethPredictor(left, up, upLeft);
+      const predicted = type === 1 ? left : type === 2 ? up : type === 3 ? (left + up) >> 1 : paethPredictor(left, up, upLeft);
       out[y * (1 + stride) + 1 + i] = (x - predicted) & 0xff;
     }
   }
@@ -199,7 +203,8 @@ export function buildPng(options: BuiltPngOptions): Uint8Array {
 
 /** A real RGBA noise PNG larger than the 2 MiB Projects thumbnail cap (about 2.16 MB). Synthetic only. */
 export function largeImportPng(seed = 1, width = 900, height = 600): Uint8Array {
-  const png = buildPng({ width, height, seed });
+  // Store the incompressible noise in DEFLATE blocks without searching for matches.
+  const png = buildPng({ width, height, seed, level: 0 });
   if (png.byteLength <= 2 * 1024 * 1024) throw new Error('the large test PNG must exceed the 2 MiB thumbnail cap');
   return png;
 }

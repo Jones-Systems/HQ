@@ -20,20 +20,34 @@ const props: DesignSectionProps = {
     opacity: 1, isolation: 'isolate', forcedColorAdjust: 'none', backgroundColor: 'transparent' } }),
 };
 
+const choose = () => screen.getByRole<HTMLButtonElement>('button', { name: 'Choose files…' });
+
+async function chooseFiles() {
+  const button = choose();
+  // Let the synthetic picker span the view's minimum busy period while the real planner runs.
+  vi.useFakeTimers({ toFake: ['Date'] });
+  try {
+    fireEvent.click(button);
+    expect(button.getAttribute('aria-busy')).toBe('true');
+    vi.setSystemTime(Date.now() + 450);
+    await screen.findByRole('heading', { name: 'Review the import' });
+  } finally {
+    vi.useRealTimers();
+  }
+}
+
 it('requires explicit rights and discards a prepared plan when the statement changes', async () => {
   const workspace = createDesignWorkspace(null);
   await act(async () => { render(<DesignWorkspaceContext.Provider value={workspace}>
     <Suspense fallback={<p>Loading</p>}><ImportsView {...props} /></Suspense>
   </DesignWorkspaceContext.Provider>); });
-  const choose = () => screen.getByRole('button', { name: 'Choose files…' }) as HTMLButtonElement;
   expect(choose().disabled).toBe(true);
   fireEvent.change(screen.getByLabelText('Rights basis'), { target: { value: 'licensed' } });
   fireEvent.change(screen.getByLabelText('Rights holder'), { target: { value: 'Example creator' } });
   expect(choose().disabled).toBe(true);
   fireEvent.change(screen.getByLabelText('License (required)'), { target: { value: 'Example license' } });
   expect(choose().disabled).toBe(false);
-  fireEvent.click(choose());
-  await screen.findByRole('heading', { name: 'Review the import' });
+  await chooseFiles();
   fireEvent.change(screen.getByLabelText('Rights holder'), { target: { value: 'Another example creator' } });
   await screen.findByRole('heading', { name: 'Choose files to import' });
   await waitFor(() => expect(screen.queryByRole('heading', { name: 'Review the import' })).toBeNull());
@@ -52,7 +66,6 @@ it.each(['licensed', 'permission', 'public-domain'] as const)('permits an explic
   await act(async () => { render(<DesignWorkspaceContext.Provider value={workspace}>
     <Suspense fallback={<p>Loading</p>}><ImportsView {...props} /></Suspense>
   </DesignWorkspaceContext.Provider>); });
-  const choose = () => screen.getByRole('button', { name: 'Choose files…' }) as HTMLButtonElement;
   expect(choose().disabled).toBe(true);
   expect((screen.getByRole('option', { name: basis === 'public-domain' ? 'Public domain' : basis === 'licensed' ? 'Licensed' : 'Permission' }) as HTMLOptionElement).disabled).toBe(false);
   fireEvent.change(screen.getByLabelText('Rights basis'), { target: { value: basis } });
@@ -62,6 +75,5 @@ it.each(['licensed', 'permission', 'public-domain'] as const)('permits an explic
     fireEvent.change(screen.getByLabelText('License (required)'), { target: { value: 'Synthetic license' } });
   }
   expect(choose().disabled).toBe(false);
-  fireEvent.click(choose());
-  await screen.findByRole('heading', { name: 'Review the import' });
+  await chooseFiles();
 });
