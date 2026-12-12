@@ -48,6 +48,20 @@ async function play({ ui, report }, scope, flow, harbor, crossings, phase) {
     expected.push('entered');
   }
   await current(ui, player, 'step-2', 1, crossings);
+  if (phase === 'pinned') {
+    observation.source = await ui.probe(sel => {
+      const note = document.querySelector(sel + ' [data-player-source] .hqd-flows__evidence');
+      const rect = note?.getBoundingClientRect();
+      if (!rect || !rect.width || !rect.height || rect.top < 0 || rect.left < 0
+        || rect.bottom > innerHeight || rect.right > innerWidth) throw Error('Capture explanation outside the player');
+      const notices = [...document.querySelectorAll('.hq-toast-viewport .hq-toast-slot:not([inert]) .hq-toast')]
+        .map(toast => toast.getBoundingClientRect().toJSON());
+      const overlap = notices.some(box => box.top < rect.bottom && rect.top < box.bottom
+        && box.left < rect.right && rect.left < box.right);
+      return { explanation: rect.toJSON(), notices, overlap };
+    }, player);
+    assert.equal(observation.source.overlap, false, 'A save notification covers the capture explanation');
+  }
   await ui.shot(phase === 'pinned' ? 'pinned-after-refresh' : phase + '-start', { reveal: player + ' [data-stage]' });
   for (const [link, position, version] of [[flow.hotspots[1], 2, harbor], [flow.hotspots[0], 1, crossings]]) {
     const from = link.screenId, to = link.transition.target.screenId;

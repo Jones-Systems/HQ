@@ -59,7 +59,9 @@ and `saved.flows[0]` in `report.json`. Only the Crossings version and
 capture digest may change in the flow value. Inspect `footer.afterCreate`
 and `footer.replacement` for the notification bounds and hit points. Check
 `decoded` against the source PNGs and `plays` for all four phases
-(`original`, `pinned`, `updated`, `reopened`). Each click records `outside`,
+(`original`, `pinned`, `updated`, `reopened`). In `pinned`, `source` records
+whether any active notification obscures the capture explanation. An empty
+`notices` list means the confirmation already expired. Each click records `outside`,
 `miss`, `afterMiss`, `inside`, the resulting `history` and milliseconds from
 the center tap through destination verification. Check `steps` and
 `launches` for elapsed milliseconds. After restarting the app, the two

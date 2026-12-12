@@ -276,6 +276,12 @@
     grid-template-areas: "strip stage tools" "strip stage notice" "strip stage links" "strip stage info";
     column-gap: var(--hq-space-md);
   }
+  /* Keep capture details beside the controls. Extra height belongs below
+     them, away from the corner used for save confirmations. */
+  .hqd-flow-library .hqd-flows__player[data-player-layout="portrait"] {
+    grid-template-rows: auto auto auto 1fr;
+  }
+  .hqd-flow-library [data-player-layout="portrait"] .hqd-flows__footer { align-self: start; }
   @media (max-height: 650px) {
     .hqd-flow-library .hqd-flows__player[data-player-layout="portrait"] { --hqd-flow-side: clamp(158px, 31%, 220px); }
   }
