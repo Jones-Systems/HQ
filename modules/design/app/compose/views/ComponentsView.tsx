@@ -30,7 +30,7 @@ function ComponentsViewContent({ context: shell, appearance, navigate, sub, navi
   return <SectionFrame lane="T10 components" entry="components/ui › ComponentsWorkspace" tags={workspace.bridged ? [workspace.storageTag] : [FAKE_TAG, SYNTHETIC_TAG]}
     scope={<ProjectScope project={context} navigate={navigate} />}
     notes={['component scripts HELD by the shell CSP (sandbox direction pending)', workspace.storageTag.text]}>
-    <ComponentsWorkspace library={library} clock={performanceClock} appearance={appearance} copyTokenId={copyTokenId} {...componentsRoute(sub)}
+    <ComponentsWorkspace key={context.id} library={library} clock={performanceClock} appearance={appearance} copyTokenId={copyTokenId} {...componentsRoute(sub)}
       onNavigate={(next) => navigateSub(next.view === 'components' ? (next.itemId === undefined ? null : itemSub(next.itemId)) : next.view)}
       onSendToTaste={({ componentId, name, revision, variantId, variantName }) => sendToTaste({
         id: `${componentId}-r${revision}-${variantId ?? 'base'}`,

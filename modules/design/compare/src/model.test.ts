@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { ContentSize, StaticCapture } from './contract.ts';
 import { sampleCatalogData } from './fakes.ts';
-import { mapScroll, scrollRange } from './geometry.ts';
+import { mapScroll, scrollRange, stageScale } from './geometry.ts';
 import { comparisonId, panelId, parseVersionId, projectId, versionId, type PanelId } from './ids.ts';
 import {
   addPanel, applyPreset, createBaselineCandidate, createComparison, liveSource, matchViewports, panelById,
@@ -29,6 +29,12 @@ function metricsOf(entries: Array<[PanelId, ContentSize]>): ContentMetrics {
 }
 
 describe('independent panel sizing', () => {
+  it('fits the entire portrait or landscape viewport to the stage without enlarging the source', () => {
+    expect(stageScale(phone, { width: 640, height: 422 })).toBe(0.5);
+    expect(stageScale(presetById('laptop')!.viewport, { width: 360, height: 580 })).toBe(0.25);
+    expect(stageScale(phone, { width: 1040, height: 900 })).toBe(1);
+  });
+
   it('resizing panel 1 leaves the widths (and objects) of panels 2..N unchanged', () => {
     const before = fourPanels();
     const outcome = resizePanel(before, ids[0], 640);
@@ -128,6 +134,13 @@ describe('version binding is exact', () => {
     });
     const live = selectVersion(state, ids[1], version('home-v1')).state;
     expect(panelById(live, ids[1])!.source).toEqual({ kind: 'live-preview', versionId: 'home-v1', route: '/', state: 'default' });
+  });
+
+  it('keeps the chosen version identity even when two versions share capture bytes and id', () => {
+    const other = version('home-v2');
+    const shared = { ...version('home-v1').captures[0], versionId: other.versionId };
+    const outcome = selectVersion(fourPanels(), ids[2], { ...other, captures: [shared] });
+    expect(outcome.state.panels[2].source).toEqual(staticSource(shared));
   });
 
   it('static mode with no capture fails without changing the panel', () => {

@@ -1,15 +1,15 @@
 // @vitest-environment happy-dom
 /**
  * Compare's four layouts and their visible switcher: Side by side, Before / after, Swipe and Matrix. The route chooses the
- * layout, a layout that can't be shown says why, and none of them filters or fades a capture.
+ * layout, a layout that can't be shown says why, and only an explicit Crossfade produces a blended preview.
  */
 import { toastStore } from '@hq/ui';
-import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { createElement } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createCompareController, type CompareController } from './controller.ts';
 import { createFakeCaptureImages, createFakeCatalog, createFakePreview, createFakeStorage, sampleCatalogData } from './fakes.ts';
-import { comparisonId, panelId, projectId } from './ids.ts';
+import { comparisonId, panelId, projectId, versionId } from './ids.ts';
 import { createComparison, liveSource, staticSource } from './model.ts';
 import { presetById } from './presets.ts';
 import { CompareWorkspace, compareModeFor, compareSubFor, COMPARE_ROUTE_MODES, pairAvailability, type CompareMode, type CompareWorkspaceProps } from './view/index.tsx';
@@ -194,5 +194,176 @@ describe('Matrix', () => {
     await show(sample(), { mode: 'matrix' });
     expect(screen.queryByText('Nothing to compare yet')).toBeNull();
     expect(button('Match viewports')).toBeTruthy();
+  });
+});
+
+describe('optional crossfade', () => {
+  const amount = () => screen.getByRole('slider', { name: 'Crossfade amount' }) as HTMLInputElement;
+  const sources = () => [...document.querySelectorAll<HTMLImageElement>('.cmp-capture')].map((image) => image.src);
+
+  it('keeps exact sources and annotation slots in the default view and supports manual blends with reduced motion', async () => {
+    const controller = sample();
+    const tools: boolean[] = [];
+    await show(controller, {
+      mode: 'before-after', renderOverlay: (frame) => frame.versionId,
+      renderTools: ({ crossfade }) => { tools.push(crossfade); return null; },
+    });
+    const snapshot = controller.getSnapshot();
+    const exact = [a, b].map((id) => snapshot.runtime.get(id)?.imageSrc);
+    expect(sources()).toEqual([exact[0]]);
+    expect(document.querySelector('.cmp-overlay')?.textContent).toBe('home-v1');
+    expect(button('Crossfade').getAttribute('aria-pressed')).toBe('false');
+    fireEvent.click(button('Crossfade'));
+    expect(sources()).toEqual(exact);
+    expect(tools.at(-1)).toBe(true);
+    expect(document.querySelector('.cmp-overlay')).toBeNull();
+    expect(button('Play crossfade').getAttribute('aria-disabled')).toBe('true');
+    fireEvent.click(button('Play crossfade'));
+    expect(screen.queryByRole('button', { name: 'Pause crossfade' })).toBeNull();
+    expect(amount().value).toBe('50');
+    fireEvent.input(amount(), { target: { value: '27' } });
+    expect(amount().getAttribute('aria-valuetext')).toBe('73% baseline, 27% candidate');
+    fireEvent.keyDown(amount(), { key: 'ArrowRight', shiftKey: true });
+    expect(amount().value).toBe('37');
+    expect(document.querySelector<HTMLElement>('.cmp-fade')?.style.getPropertyValue('--cmp-candidate')).toBe('0.37');
+    expect(document.querySelector('[data-layer="candidate"]')!.getAttribute('style')).not.toContain('clip-path');
+    fireEvent.keyDown(amount(), { key: 'End' });
+    expect(amount().value).toBe('100');
+    fireEvent.keyDown(amount(), { key: 'Home' });
+    expect(amount().value).toBe('0');
+    expect(sources()).toEqual(exact);
+    fireEvent.click(button('Crossfade'));
+    expect(tools.at(-1)).toBe(false);
+    expect(document.querySelector('.cmp-overlay')?.textContent).toBe('home-v1');
+    expect(controller.getSnapshot().comparison).toBe(snapshot.comparison);
+    expect(controller.getSnapshot().dirty).toBe(false);
+  });
+
+  it('starts only on Play and uses elapsed time and speed in both directions', async () => {
+    document.documentElement.removeAttribute('data-hq-motion');
+    const controller = sample();
+    await show(controller, { mode: 'swipe' });
+    fireEvent.click(button('Crossfade'));
+    const request = vi.spyOn(window, 'requestAnimationFrame').mockImplementation(() => 41);
+    const cancel = vi.spyOn(window, 'cancelAnimationFrame').mockImplementation(() => {});
+    const tick = (now: number) => act(() => { request.mock.calls.at(-1)![0](now); });
+    const speed = screen.getByLabelText('Crossfade speed');
+    fireEvent.change(speed, { target: { value: '2' } });
+    expect(request).not.toHaveBeenCalled();
+    fireEvent.click(button('Play crossfade'));
+    tick(100);
+    tick(600);
+    expect(amount().value).toBe('100');
+    tick(850);
+    expect(amount().value).toBe('75');
+    fireEvent.change(speed, { target: { value: '0.5' } });
+    tick(900);
+    tick(1300);
+    expect(amount().value).toBe('65');
+    fireEvent.keyDown(amount(), { key: 'ArrowLeft' });
+    expect(button('Play crossfade')).toBeTruthy();
+    expect(amount().value).toBe('64');
+    expect(cancel).toHaveBeenCalledWith(41);
+    fireEvent.click(button('Play crossfade'));
+    fireEvent.blur(window);
+    expect(button('Play crossfade')).toBeTruthy();
+    fireEvent.click(button('Play crossfade'));
+    fireEvent.keyDown(document, { key: 'Escape' });
+    expect(button('Play crossfade')).toBeTruthy();
+    fireEvent.click(button('Play crossfade'));
+    document.documentElement.setAttribute('data-hq-motion', 'reduce');
+    await waitFor(() => expect(button('Play crossfade').getAttribute('aria-disabled')).toBe('true'));
+    document.documentElement.removeAttribute('data-hq-motion');
+    await waitFor(() => expect(button('Play crossfade').hasAttribute('aria-disabled')).toBe(false));
+    expect(controller.getSnapshot().dirty).toBe(false);
+  });
+
+  it('discards playback on version, route and role changes and on unmount', async () => {
+    document.documentElement.removeAttribute('data-hq-motion');
+    const controller = sample();
+    const view = await show(controller, { mode: 'swipe' });
+    vi.spyOn(window, 'requestAnimationFrame').mockImplementation(() => 97);
+    const cancel = vi.spyOn(window, 'cancelAnimationFrame').mockImplementation(() => {});
+    const play = () => { fireEvent.click(button('Crossfade')); fireEvent.click(button('Play crossfade')); cancel.mockClear(); };
+    play();
+    fireEvent.change(screen.getByLabelText('Candidate version'), { target: { value: 'home-v3' } });
+    expect(cancel).toHaveBeenCalledWith(97);
+    await settle();
+    expect(controller.getSnapshot().comparison.panels[1].source.versionId).toBe('home-v3');
+    expect(button('Crossfade').getAttribute('aria-pressed')).toBe('false');
+    play();
+    view.rerender(createElement(CompareWorkspace, { controller, mode: 'before-after' }));
+    expect(cancel).toHaveBeenCalledWith(97);
+    expect(panelCount()).toBe(1);
+    play();
+    act(() => { controller.setRole(b, 'reference'); });
+    expect(cancel).toHaveBeenCalledWith(97);
+    act(() => { controller.setRole(b, 'candidate'); });
+    expect(button('Crossfade').getAttribute('aria-pressed')).toBe('false');
+    play();
+    view.unmount();
+    expect(cancel).toHaveBeenCalledWith(97);
+  });
+
+  it('explains why duplicate, mismatched or live sources cannot be blended', async () => {
+    const controller = sample();
+    await show(controller, { mode: 'before-after' });
+    const unavailable = (reason: RegExp) => {
+      const toggle = button('Crossfade');
+      expect(toggle.getAttribute('aria-disabled')).toBe('true');
+      expect(document.getElementById(toggle.getAttribute('aria-describedby')!)?.textContent).toMatch(reason);
+      fireEvent.click(toggle);
+      expect(screen.queryByRole('slider')).toBeNull();
+    };
+    await act(async () => { await controller.selectVersion(b, versionId('home-v1')); });
+    unavailable(/different versions/);
+    await act(async () => { await controller.selectVersion(b, versionId('home-v2')); });
+    act(() => { controller.applyPreset(b, 'laptop'); });
+    unavailable(/same viewport/);
+    await act(async () => { await controller.selectVersion(b, versionId('home-v2'), 'live-preview'); });
+    unavailable(/saved capture/);
+  });
+});
+
+describe('version choices and frame size', () => {
+  it('disambiguates same-day choices by view and exact id and prevents adding a missing capture without a preview', async () => {
+    const data = sampleCatalogData();
+    const versions = data.versions.map((v, i) => ({ ...v, label: 'First pass', createdAt: data.versions[0].createdAt,
+      captures: i === 2 ? [] : v.captures }));
+    const controller = createCompareController(createComparison(comparisonId('cmp-labels'), projectId('sample-project'), [
+      { id: a, role: 'baseline', source: staticSource(versions[0].captures[0]), viewport: phone },
+    ]), { catalog: createFakeCatalog({ ...data, versions }), captures: createFakeCaptureImages() });
+    await show(controller);
+    const select = screen.getByLabelText('Version') as HTMLSelectElement;
+    const labels = [...select.options].map((option) => option.textContent);
+    expect(new Set(labels).size).toBe(4);
+    expect(labels[0]).toContain('Home · First pass · home-v1');
+    expect(labels[3]).toBe('Pricing · First pass');
+    expect(select.options[2].disabled).toBe(true);
+    fireEvent.change(select, { target: { value: 'pricing-v1' } });
+    await settle();
+    expect(controller.getSnapshot().runtime.get(a)?.version?.versionId).toBe('pricing-v1');
+    fireEvent.click(button('Matrix'));
+    const missing = document.querySelector<HTMLButtonElement>('[data-version="home-v3"]')!;
+    expect(missing.getAttribute('aria-disabled')).toBe('true');
+    fireEvent.click(missing);
+    await settle();
+    expect(controller.getSnapshot().comparison.panels).toHaveLength(1);
+    expect(controller.getSnapshot().lastError).toBeNull();
+  });
+
+  it('uses the same scale for capture and annotations at 100% without changing independent layout widths', async () => {
+    const controller = sample();
+    await show(controller, { renderOverlay: ({ scale }) => String(scale) });
+    const original = controller.getSnapshot().comparison;
+    const first = document.querySelector<HTMLElement>('[data-panel-id="a"]')!;
+    const size = screen.getByLabelText('Capture size');
+    fireEvent.change(size, { target: { value: 'actual' } });
+    expect(first.querySelector<HTMLElement>('.cmp-source')?.style.transform).toBe('scale(1)');
+    expect(first.querySelector('.cmp-overlay')?.textContent).toBe('1');
+    expect(first.querySelector<HTMLElement>('.cmp-scroller')?.style.height).toBe('844px');
+    fireEvent.change(size, { target: { value: 'fit' } });
+    expect(first.querySelector('.cmp-overlay')?.textContent).toBe(String((380 - 24) / 390));
+    expect(controller.getSnapshot().comparison).toBe(original);
   });
 });

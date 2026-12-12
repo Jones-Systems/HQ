@@ -4,7 +4,7 @@
  * a tab or an entry asks the host to navigate instead of switching in place, and an address this library doesn't have
  * says so. Without a route the tabs keep their own state, as the isolated preview needs.
  */
-import { cleanup, fireEvent, render, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, waitFor, within } from '@testing-library/react';
 import type { RenderResult } from '@testing-library/react';
 import { createToastStore, ToastStoreProvider } from '@hq/ui';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -70,6 +70,43 @@ describe('Components follows the route', () => {
     await view.findByText(/That component isn’t in this library/);
     expect(view.getByText(/“no-such-thing” isn’t one of this project’s components/)).toBeTruthy();
     await vi.waitFor(() => expect(current(view)).toBeTruthy());
+  });
+
+  it('asks the host to open a single filter match and waits for the routed destination', async () => {
+    const library = await seed();
+    const onNavigate = vi.fn();
+    const view = mount(library, { view: 'components', itemId: 'synthetic-button', onNavigate });
+    await view.findByRole('heading', { name: /Synthetic Button/ });
+    const search = view.getByRole('searchbox');
+    fireEvent.change(search, { target: { value: 'card' } });
+    expect(onNavigate).not.toHaveBeenCalled();
+    fireEvent.keyDown(search, { key: 'Enter' });
+    expect(onNavigate).toHaveBeenCalledWith({ view: 'components', itemId: 'synthetic-card' });
+    expect(view.getByRole('heading', { name: /Synthetic Button/ })).toBeTruthy();
+  });
+
+  it('ignores a late open after returning to the shown item and falls back to the first for an unknown address', async () => {
+    const library = await seed();
+    const store = createToastStore();
+    const tree = (itemId: string) => <ToastStoreProvider store={store}>
+      <ComponentsWorkspace library={library} clock={createFakeClock()} appearance="light" view="components" itemId={itemId} />
+    </ToastStoreProvider>;
+    const view = render(tree('synthetic-button'));
+    await view.findByRole('heading', { name: /Synthetic Button/ });
+    let finish!: () => void;
+    const pending = vi.spyOn(library, 'getVariants').mockImplementationOnce(() => new Promise((resolve) => {
+      finish = () => resolve(null);
+    }));
+    view.rerender(tree('synthetic-card'));
+    await waitFor(() => expect(pending).toHaveBeenCalled());
+    view.rerender(tree('synthetic-button'));
+    await act(async () => { finish(); });
+    expect(current(view)).toMatch(/Synthetic Button/);
+    view.rerender(tree('synthetic-card'));
+    await view.findByRole('heading', { name: /Synthetic Card/ });
+    view.rerender(tree('missing-item'));
+    await view.findByRole('heading', { name: /Synthetic Button/ });
+    expect(view.getByText(/That component isn’t in this library/)).toBeTruthy();
   });
 
   it('keeps its own tabs when no route is given', async () => {

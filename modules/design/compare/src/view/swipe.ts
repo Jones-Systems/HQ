@@ -11,7 +11,7 @@ import { describeViewport, presetFor, sameViewport } from '../presets.ts';
 /**
  * How the comparison is laid out. `side-by-side` is the strip of every pinned panel; `before-after` shows the baseline or the
  * candidate one at a time; `swipe` layers one over the other behind a divider; `matrix` picks panels from a grid of the
- * project's views and versions. None of them filters or blends a capture.
+ * project's views and versions. The optional crossfade is local to a pair and never a fifth layout.
  */
 export type CompareMode = 'side-by-side' | 'before-after' | 'swipe' | 'matrix';
 
@@ -129,4 +129,20 @@ export function applyViewportMatch(controller: CompareController, plan: Viewport
     const preset = presetFor(plan.leader.viewport);
     if (preset !== null) controller.applyPreset(plan.follower.id, preset.id);
   }
+}
+
+/** Only two distinct, resolved captures can share the derived preview. Content can extend below the viewport. */
+export function crossfadeReason(pair: SwipePair | null, runtime: ReadonlyMap<PanelId, PanelRuntime>): string | null {
+  if (pair === null || pair.baseline.source.kind !== 'static-capture' || pair.candidate.source.kind !== 'static-capture') {
+    return 'Choose a saved capture for both the baseline and the candidate.';
+  }
+  if (pair.baseline.source.versionId === pair.candidate.source.versionId) return 'Choose two different versions to crossfade.';
+  if (viewportsDiffer(pair)) return 'Choose captures with the same viewport and pixel ratio.';
+  for (const panel of [pair.baseline, pair.candidate]) {
+    const source = runtime.get(panel.id);
+    if (source?.status !== 'ready' || !source.imageSrc || source.capture?.versionId !== panel.source.versionId) {
+      return 'Both saved captures must be available before you can crossfade.';
+    }
+  }
+  return null;
 }
