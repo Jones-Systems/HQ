@@ -34,6 +34,65 @@ async function selectScreenshot(title, color, { w, h }) {
   return { digest: await hash(await png.arrayBuffer()), rgba: await hash(ctx.getImageData(0, 0, w, h).data) };
 }
 
+// Read both notices in one renderer turn. Waiting for clearance could let a toast expire.
+function placementFrame(title) {
+  const failures = [];
+  function one(name, matches) {
+    if (matches.length !== 1) failures.push(`Expected one ${name}, found ${matches.length}`);
+    return matches[0];
+  }
+  function measure(name, element) {
+    if (!element) return null;
+    const box = element.getBoundingClientRect().toJSON();
+    const visible = element.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true })
+      && !element.closest('[hidden], [inert], [aria-hidden="true"], [aria-disabled="true"], :disabled')
+      && box.width > 0 && box.height > 0 && box.left >= 0 && box.top >= 0
+      && box.right <= innerWidth && box.bottom <= innerHeight;
+    if (!visible) failures.push('Hidden, disabled or clipped ' + name);
+    return { box, visible };
+  }
+  function action(notice, label) {
+    const button = one(label, [...(notice?.querySelectorAll('button') ?? [])]
+      .filter(el => el.innerText.trim() === label));
+    if (!button) return null;
+    const target = measure(label, button);
+    const { left, top, width, height } = target.box;
+    const inset = [0.2, 0.5, 0.8];
+    target.points = inset.flatMap(dx => inset.map(dy => {
+      const x = left + width * dx, y = top + height * dy;
+      return { x, y, hit: button.contains(document.elementFromPoint(x, y)) };
+    }));
+    if (target.points.some(point => !point.hit)) failures.push('Blocked ' + label);
+    return target;
+  }
+
+  const placement = one('placement', document.querySelectorAll('.hq-canvas-status .hq-canvas-placement'));
+  const active = '.hq-toast-viewport .hq-toast-slot:not([inert]):not([aria-hidden="true"])';
+  const saved = one('saved reference', [...document.querySelectorAll(active + ' .hq-toast[data-tone="success"]')]
+    .filter(el => el.getAttribute('aria-label') === `Saved “${title}”`));
+  function notice(name, element, selector) {
+    const target = measure(name, element);
+    if (!target) return null;
+    const message = element.querySelector(selector);
+    if (!message?.innerText.includes(title)) failures.push('Missing reference title in ' + name);
+    target.message = measure(name + ' message', message);
+    return target;
+  }
+  const canvas = notice('placement', placement, '.hq-toast-text');
+  const toast = notice('saved reference', saved, '.hq-toast-title');
+  // The painted toast body passes pointer events through to the board.
+  let overlapArea = null;
+  if (canvas && toast) {
+    const a = canvas.box, b = toast.box;
+    overlapArea = Math.max(0, Math.min(a.right, b.right) - Math.max(a.left, b.left))
+      * Math.max(0, Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top));
+    if (overlapArea > 0) failures.push('Saved reference overlaps Canvas placement');
+  }
+  return { width: innerWidth, height: innerHeight, theme: document.documentElement.dataset.theme,
+    toastId: saved?.closest('.hq-toast-slot').dataset.toastId, placement: canvas, savedReference: toast, overlapArea,
+    undo: action(placement, 'Undo'), rateTaste: action(saved, 'Rate taste'), failures };
+}
+
 export async function projectJourney(ui, report) {
   const { read, wait, see, click, field, key, card, screen, documentAt, restart, noRemoteResources, openSource } = ui;
   const result = report.project = { decoded: [] };
@@ -103,10 +162,21 @@ export async function projectJourney(ui, report) {
       graph: await documentAt('design/references/graph'), links: await documentAt('design/references/links') };
   }
 
+  // The sample ends in dark mode. Switch before the import starts the saved toast's timer.
+  await screen('before-import', 1440, 'light');
   const first = result.first = await importFor('Market', 'Review order', '#164d55');
   await click(await choices(first));
   await see('.hq-canvas-item[aria-pressed=true]', first.label);
   await see(saved);
+  const notices = result.placementNotices = [];
+  async function checkNotices(width, height, theme) {
+    const frame = await read(placementFrame, first.title);
+    notices.push(frame);
+    assert.deepEqual([frame.width, frame.height, frame.theme], [width, height, theme]);
+    assert.deepEqual(frame.failures, [], 'Placement and saved reference at ' + width);
+    assert.ok(frame.toastId && frame.toastId === notices[0].toastId, 'Expected the original saved reference');
+  }
+  await checkNotices(1440, 900, 'light');
   const canvasId = first.projectId + '-canvas';
   const board = await documentAt('design.canvas.arrangement.v1/' + canvasId);
   result.board = { revision: board.revision, digest: board.valueDigest };
@@ -116,6 +186,11 @@ export async function projectJourney(ui, report) {
   assert.deepEqual(placement.ref, { providerId: 'hq.design.references',
     entityId: first.projectId + '/' + first.id, revision: first.digest });
   result.placement = placement;
+  await screen('placement', 760, 'dark');
+  await checkNotices(760, 560, 'dark');
+  await screen('placement', 1440, 'light');
+  report.checks.push('Placement Undo and saved reference Rate taste stayed visible and separately reachable');
+
   async function verifyPlacement(label) {
     const node = '.hq-canvas-item[data-node-id="' + placement.id + '"][aria-label="' + first.label + '"]';
     await see(saved);
