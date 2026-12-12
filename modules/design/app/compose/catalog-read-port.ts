@@ -127,7 +127,7 @@ export function createCachedCatalogReadPort(options: CachedCatalogOptions): Cach
 
 /** Projects and Discovery observe the same in-memory snapshot, including changes before a local cache write settles. */
 export function createProjectedCatalogReadPort(reload: () => Promise<void>, loaded: () => Promise<void>,
-  adapter: Pick<SourceAdapter, 'readPreview'>) {
+  readFolderPreview: SourceAdapter['readPreview']) {
   // Only the current projection has access to the scan's canonical references.
   // A cache hit or another row with the same content digest cannot confer access.
   const previews = new Map<CatalogEntryView, PreviewRef>();
@@ -148,7 +148,7 @@ export function createProjectedCatalogReadPort(reload: () => Promise<void>, load
       signal.throwIfAborted();
       const ref = previews.get(entry);
       if (!ref) throw new Error('No current folder preview');
-      const bytes = await adapter.readPreview(ref, signal);
+      const bytes = await readFolderPreview(ref, signal);
       signal.throwIfAborted();
       if (previews.get(entry) !== ref) throw new Error('Folder preview expired');
       return { bytes, mediaType: ref.mediaType };

@@ -26,7 +26,10 @@ async function item(kind: 'gallery-index' | 'jones-project', root = 'root'): Pro
 }
 
 function desktop(preview?: Awaited<ReturnType<typeof fixturePreview>>) {
-  const state = { root: '', offline: false, scans: 0, failScan: false, reads: 0, cache: null as { text: string } | null };
+  const state = {
+    root: '', path: 'local', beforeReply: undefined as (() => void) | undefined, offline: false,
+    scans: 0, failScan: false, reads: 0, previewGate: undefined as (() => Promise<void>) | undefined, cache: null as { text: string } | null,
+  };
   const transport = { async call(route: string, input: { value?: { text: string } }) {
     if (state.offline) return { ok: false, kind: 'unavailable' };
     if (route === 'catalog.chooseRoot') state.root = 'chosen';
@@ -39,12 +42,14 @@ function desktop(preview?: Awaited<ReturnType<typeof fixturePreview>>) {
     if (route === 'catalog.preview' && preview) {
       state.reads++;
       assert.deepEqual(input, { ref: preview.ref });
+      await state.previewGate?.();
       return { ok: true, value: preview.bytes };
     }
     if (route === 'catalog.snapshot') {
       if (state.failScan) return { ok: false, kind: 'unavailable' };
-      const snapshot = await fixtureSnapshot(LOCAL_HOST_ID, ++state.scans, [{ root: state.root, path: 'local', name: 'Shared title',
+      const snapshot = await fixtureSnapshot(LOCAL_HOST_ID, ++state.scans, [{ root: state.root, path: state.path, name: 'Shared title',
         previews: preview ? [preview.ref] : [] }]);
+      state.beforeReply?.();
       return { ok: true, value: { ...snapshot, entries: snapshot.entries.map(entry => ({ ...entry, metadata: {} })) } };
     }
     throw new Error(`Unexpected catalog operation: ${route}`);
@@ -193,6 +198,66 @@ it('keeps the local cache independent through selection, reopening, external rep
   assert.equal(enrolled.listeners.size, 1);
 });
 
+it('keeps a canceled native preview in the shared transport budget until the reply arrives', async (t) => {
+  const { state, transport } = desktop(await fixturePreview('delayed image'));
+  const env = await createEnrolledDiscovery(sources(async () => []), transport);
+  t.after(() => env.service.dispose());
+  await env.readPort.load();
+  await env.chooseRoot();
+  const options = { storage: createSpyStorage(), clock: createFakeClock(), ids: sequentialIds('wait') };
+  const { controller, ready } = createProjectsSection({ ...options, registry: createProvisionalLocalRegistry(options),
+    thumbnails: createFakeThumbnailPort(), catalog: env.readPort, limits: { thumbnailConcurrency: 1 } });
+  t.after(() => controller.dispose());
+  await ready;
+  const ref = controller.getSnapshot().gallery.flatMap(group => group.items).find(tile => tile.kind === 'source')!.thumbnail!;
+  let entered!: () => void, resume!: () => void;
+  const started = new Promise<void>(resolve => { entered = resolve; });
+  const paused = new Promise<void>(resolve => { resume = resolve; });
+  state.previewGate = () => { entered(); return paused; };
+  const stop = controller.thumbnails.subscribe(ref, 'prefetch', () => assert.fail('stale preview returned'));
+  await started;
+  stop();
+  let release!: () => void;
+  const visible = new Promise<string>(resolve => {
+    release = controller.thumbnails.subscribe(ref, 'visible', result => {
+      if (result.status !== 'pending') resolve(result.status);
+    });
+  });
+  await new Promise<void>(resolve => setImmediate(resolve));
+  try {
+    assert.equal(state.reads, 1);
+    assert.equal(controller.thumbnails.stats().queued, 1);
+  } finally { resume(); }
+  assert.equal(await visible, 'ready');
+  release();
+  assert.equal(state.reads, 2);
+  assert.equal(controller.thumbnails.stats().running, 0);
+});
+
+it('does not reauthorize a late scan after Settings invalidates the reader, or an older generation on reload', async (t) => {
+  const preview = await fixturePreview('same bytes elsewhere');
+  const { state, transport } = desktop(preview);
+  let inventory: Item[] = [];
+  const registry = sources(async () => inventory);
+  const env = await createEnrolledDiscovery(registry, transport);
+  t.after(() => env.service.dispose());
+  await env.readPort.load();
+  state.beforeReply = () => registry.change();
+  await env.chooseRoot();
+  await env.readPort.load();
+  const read = () => env.readPort.readPreview!(env.readPort.current()[0]!, new AbortController().signal);
+  await assert.rejects(read(), /current folder preview/);
+  assert.equal(state.reads, 0);
+  state.beforeReply = undefined;
+  await env.refresh();
+  assert.deepEqual((await read()).bytes, preview.bytes);
+  const entry = await fixtureEntry(LOCAL_HOST_ID, { root: state.root, path: 'other', name: 'Other', previews: [preview.ref] });
+  inventory = [{ entry, hostLabel: 'Local', generation: state.scans + 1, freshness: 'ready' }];
+  await env.readPort.reload();
+  await assert.rejects(read(), /current folder preview/);
+  assert.equal(state.reads, 1);
+});
+
 it('loads only a current scanned tile through the folder reader and withdraws it without deleting cached names', async (t) => {
   const preview = await fixturePreview('local card');
   const { state, transport } = desktop(preview);
@@ -208,8 +273,7 @@ it('loads only a current scanned tile through the folder reader and withdraws it
   await ready;
   await env.chooseRoot();
   const row = () => controller.getSnapshot().gallery.flatMap(group => group.items).find(tile => tile.kind === 'source')!;
-  const read = async () => {
-    const ref = row().thumbnail!;
+  const read = async (ref = row().thumbnail!) => {
     let release: (() => void) | undefined;
     try {
       return await new Promise<string>(resolve => {
@@ -252,10 +316,29 @@ it('loads only a current scanned tile through the folder reader and withdraws it
   await env.service.setContext({ id: 'all', hostIds: [LOCAL_HOST_ID] });
   assert.equal(await read(), 'ready');
   const restored = row().thumbnail!;
+  const previous = env.readPort.current()[0]!;
+  const reading = env.readPort.readPreview!(previous, signal);
+  const scans = state.scans;
+  state.path = 'another-project';
+  registry.change();
+  assert.equal(controller.thumbnails.peek(restored), undefined);
+  await assert.rejects(reading, /expired/);
+  await env.readPort.load();
+  assert.equal(state.scans, scans);
+  assert.equal(await read(), 'error', 'same-root inventory changes withdraw even a cached identical image');
+  assert.equal(row().title, 'Shared title');
+  await env.refresh();
+  const current = env.readPort.current().find(item => item.freshness.status === 'fresh')!;
+  assert.notEqual(current.sourceProjectId, previous.sourceProjectId);
+  await assert.rejects(env.readPort.readPreview!(previous, signal), /current folder preview/);
+  assert.deepEqual((await env.readPort.readPreview!(current, signal)).bytes, preview.bytes);
+  const moved = controller.getSnapshot().gallery.flatMap(group => group.items)
+    .find(tile => tile.kind === 'source' && tile.sourceProjectId === current.sourceProjectId)!.thumbnail!;
+  assert.equal(await read(moved), 'ready');
   state.root = 'replacement';
   registry.change();
   await env.readPort.load();
-  assert.equal(controller.thumbnails.peek(restored), undefined);
+  assert.equal(controller.thumbnails.peek(moved), undefined);
   assert.equal(row(), undefined);
   await env.refresh();
   assert.equal(await read(), 'ready');

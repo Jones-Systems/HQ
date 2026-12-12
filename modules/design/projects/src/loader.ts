@@ -4,7 +4,8 @@
  *
  * - One transport call per key while it is wanted (coalesced by key/digest).
  * - Visible requests run before prefetch requests; concurrency is bounded.
- * - Cancelling aborts transport only after every subscriber has cancelled.
+ * - The last cancellation signals abort. Dispatched work counts until it settles,
+ *   even when the underlying transport cannot be interrupted.
  * - Ready values are kept in a small in-memory retention set; this is render
  *   memory, not the store's `cache` namespace.
  */
@@ -44,7 +45,6 @@ export class LazyLoader<V> {
   readonly #budget: RetentionBudget<V> | undefined;
   readonly #entries = new Map<string, Entry<V>>();
   readonly #queued = new Set<Entry<V>>();
-  #refillScheduled = false;
   /** Byte charges for ready entries without subscribers, oldest first. */
   readonly #retained = new Map<string, number>();
   #retainedBytes = 0;
@@ -126,16 +126,6 @@ export class LazyLoader<V> {
     this.#queued.delete(entry);
     if (entry.phase === 'running') {
       this.#aborted += 1;
-      this.#running -= 1;
-      // Scrolling or leaving a tab releases a whole window together. Starting the next
-      // queued read here can dispatch every obsolete read as its predecessor aborts.
-      if (this.#queued.size && !this.#refillScheduled) {
-        this.#refillScheduled = true;
-        queueMicrotask(() => {
-          this.#refillScheduled = false;
-          this.#pump();
-        });
-      }
       entry.controller?.abort();
     }
   }
@@ -174,7 +164,6 @@ export class LazyLoader<V> {
   }
 
   #pump(): void {
-    if (this.#refillScheduled) return;
     while (this.#running < this.#concurrency) {
       const entry = this.#next();
       if (!entry) return;
@@ -194,12 +183,15 @@ export class LazyLoader<V> {
   }
 
   #settle(entry: Entry<V>, signal: AbortSignal, state: LoadState<V>): void {
-    // An aborted or superseded entry was already released; its late result is discarded.
-    if (signal.aborted || this.#entries.get(entry.key) !== entry) return;
+    this.#running -= 1;
+    // The caller may have withdrawn the result long before the read finished.
+    if (signal.aborted || this.#entries.get(entry.key) !== entry) {
+      this.#pump();
+      return;
+    }
     entry.phase = 'settled';
     entry.state = state;
     entry.controller = null;
-    this.#running -= 1;
     if (state.status === 'ready') this.#completed += 1; else this.#failed += 1;
     for (const subscriber of [...entry.subscribers.values()]) subscriber.listener(state);
     this.#pump();

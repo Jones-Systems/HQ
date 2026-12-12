@@ -233,8 +233,13 @@ describe('lazy loader', { timeout: 10_000 }, () => {
     assert.equal(signals[0]!.aborted, true);
     assert.equal(loader.stats().queued, 0);
     const next = loader.sourceThumbnail(entry)!;
+    const nextRead = releasedRead(loader, next);
+    await Promise.resolve();
+    assert.equal(signals.length, 1, 'a canceled but unresolved read still occupies the one transport slot');
+    assert.equal(loader.stats().running, 1);
+    assert.equal(loader.stats().queued, 1);
     resume();
-    assert.equal((await releasedRead(loader, next)).status, 'ready');
+    assert.equal((await nextRead).status, 'ready');
     stop(); cancel();
     assert.equal(signals.length, 2);
     assert.deepEqual(observed, ['pending']);

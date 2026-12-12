@@ -66,11 +66,17 @@ function localBridge(transport: DesignServiceTransport | undefined, afterWrite?:
     async deleteBlob() { throw new Error('Preview cache storage is unavailable'); },
     async listBlobs() { return []; },
   };
+  // The gallery must retain its queue slot until the actual IPC reply. Discovery
+  // additionally races cancellation for its own callers via LocalDirectoryAdapter.
+  const readPreview: SourceAdapter['readPreview'] = async (ref, signal) => {
+    signal.throwIfAborted();
+    return call('catalog.preview', { ref });
+  };
   const adapter = new LocalDirectoryAdapter({
     snapshot: async () => call('catalog.snapshot', {}),
-    preview: async (ref) => call('catalog.preview', { ref }),
+    preview: readPreview,
   });
-  return { call, cache, adapter, clock };
+  return { call, cache, adapter, clock, readPreview };
 }
 
 /** The durable workspace passes its registry directly. It never supplies fixture adapters. */

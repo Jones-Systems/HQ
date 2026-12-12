@@ -13,6 +13,7 @@ interface LocalBridge {
   call(route: 'catalog.roots' | 'catalog.chooseRoot' | 'catalog.forget', params: Record<string, never>): Promise<readonly CatalogRoot[]>;
   readonly clock: ClockPort;
   readonly adapter: SourceAdapter;
+  readonly readPreview: SourceAdapter['readPreview'];
   readonly cache: CacheStoragePort;
 }
 
@@ -97,9 +98,8 @@ class CatalogService extends DiscoveryService {
   // A scan replaces the main-process reader. Only an applied result for this
   // context may supply images, even if a rejected scan left the rows unchanged.
   async refreshFolder() {
-    const scan = ++this.#scan;
     const context = this.#context;
-    this.withdrawPreviews();
+    const scan = this.withdrawPreviews();
     const report = await super.refresh();
     if (this.#scan === scan && this.#context === context && !report.superseded
       && report.results.some(item => item.hostId === LOCAL_HOST_ID && item.outcome === 'applied')) {
@@ -110,8 +110,10 @@ class CatalogService extends DiscoveryService {
   }
 
   withdrawPreviews() {
+    const scan = ++this.#scan;
     this.#readable = false;
     for (const listener of this.#changes) listener();
+    return scan;
   }
   override dispose() {
     this.#close();
@@ -120,7 +122,7 @@ class CatalogService extends DiscoveryService {
   }
 }
 
-export function composeEnrolledCatalog({ call, cache, clock, adapter }: LocalBridge, registry: Registry) {
+export function composeEnrolledCatalog({ call, cache, clock, adapter, readPreview }: LocalBridge, registry: Registry) {
   let roots: readonly CatalogRoot[] = [];
   let localUnavailable = false;
   let listed = PENDING_CATALOG;
@@ -130,7 +132,7 @@ export function composeEnrolledCatalog({ call, cache, clock, adapter }: LocalBri
   let stopped = false;
   let unsubscribe: (() => void) | undefined;
   let pending: Promise<void>;
-  const { readPort, publish } = createProjectedCatalogReadPort(readRegistry, () => pending, adapter);
+  const { readPort, publish } = createProjectedCatalogReadPort(readRegistry, () => pending, readPreview);
   const emit = () => publish(service.getState(), listed.status, localUnavailable,
     stopped || localUnavailable ? undefined : service.readableRoot);
   const adapterLabels: Record<string, { label: string; fake: boolean }> = {
@@ -199,6 +201,13 @@ export function composeEnrolledCatalog({ call, cache, clock, adapter }: LocalBri
       const items = await Promise.race([registry.list(), cancelled]);
       const result = await indexEnrolled(items, clock.now(), generations, request.signal);
       request.signal.throwIfAborted();
+      // The registry's local rows are not projected, but a later local generation
+      // still supersedes the reader, including on a manual inventory reload.
+      const current = service.getState().catalog.sources[LOCAL_HOST_ID];
+      if (service.readableRoot && current && items.some(item => item?.entry?.hostId === LOCAL_HOST_ID
+        && (item.entry.rootId !== service.readableRoot || (item.generation ?? 0) > current.generation))) {
+        service.withdrawPreviews();
+      }
       generations = result.generations;
       listed = result.snapshot;
     } catch {
@@ -258,6 +267,9 @@ export function composeEnrolledCatalog({ call, cache, clock, adapter }: LocalBri
   // inventory on invalidation, and never let an earlier list or hash operation restore it.
   function changed() {
     if (stopped) return;
+    // Settings and scheduled scans may have replaced the shared reader even
+    // when the selected root did not change. Also retire in-flight scan replies.
+    service.withdrawPreviews();
     listed = PENDING_CATALOG;
     service.update(listed);
     void reload();
