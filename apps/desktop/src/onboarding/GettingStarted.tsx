@@ -1,3 +1,4 @@
+import { createPortal } from 'react-dom';
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import { Button, IconButton, InlineNotice, Presence, useToast } from '@hq/ui';
 import type { DomainId } from '@hq/contracts';
@@ -12,6 +13,7 @@ import {
 import './onboarding.css';
 
 export interface GettingStartedProps {
+  readonly dock?: HTMLElement | null;
   readonly storage: StoragePort;
   /** The domain on screen; opening one counts toward the "look around" step. */
   readonly domain: DomainId;
@@ -64,7 +66,7 @@ function Steps({ done, total }: { done: number; total: number }) {
  * - Listens on `window` for `hq-show-welcome` (reopen) and `hq-open-command-palette` (marks the palette step used), and
  *   dispatches `hq-open-settings` (`detail: { source }`) and `hq-open-command-palette` from its checklist.
  */
-export function GettingStarted({ storage, domain, settingsOpen, onNavigate, fill = false, className }: GettingStartedProps) {
+export function GettingStarted({ dock, storage, domain, settingsOpen, onNavigate, fill = false, className }: GettingStartedProps) {
   const { statuses } = useDataSources();
   const toast = useToast();
   const [onboarding, setOnboarding] = useState(() => readOnboarding(storage));
@@ -210,7 +212,20 @@ export function GettingStarted({ storage, domain, settingsOpen, onNavigate, fill
   const unreachable = lastUnreachable.current;
   const count = `${progress.done}/${progress.total}`;
 
-  return <div className={className ? `gs-anchor ${className}` : 'gs-anchor'} ref={anchor} hidden={settingsOpen}>
+  const launcher = <Presence show={shown === 'collapsed'} motion="collapse" className="gs-pill-slot" initial={firstRun}>
+    <button type="button" className={`gs-pill${fresh.size ? ' hq-flash' : ''}${progress.complete ? ' is-complete' : ''}`} ref={pillRef} aria-expanded={false} aria-label={`Getting started · ${count}`} title={`Getting started · ${count}`}
+      onClick={expand} onAnimationEnd={event => { if (event.target === event.currentTarget) setFresh(new Set()); }}>
+      {dock ? <svg className="gs-ring" viewBox="0 0 20 20" width="18" height="18" aria-hidden="true" fill="none" strokeWidth="2">
+        <circle cx="10" cy="10" r="7.5" stroke="currentColor" opacity=".35" />
+        <circle cx="10" cy="10" r="7.5" pathLength="1" stroke="var(--hq-accent)" strokeDasharray={`${progress.done / progress.total} 1`} transform="rotate(-90 10 10)" />
+        <path d="M7 10l2 2 4-4" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
+      </svg> : <Steps done={progress.done} total={progress.total} />}
+      <span className="gs-pill-label">Getting started · {count}</span>
+      <span className="gs-pill-action" aria-hidden="true">Show steps</span>
+    </button>
+  </Presence>;
+
+  return <div data-docked={dock && shown !== 'open' || undefined} className={className ? `gs-anchor ${className}` : 'gs-anchor'} ref={anchor} hidden={settingsOpen}>
     <div className="hq-sr-only" role="status" aria-live="polite" aria-atomic="true">{announcement}</div>
     {width !== null && <>
       <Presence show={shown === 'open'} motion="collapse" as="section" className="gs-card" initial={firstRun} aria-labelledby={titleId}
@@ -268,14 +283,7 @@ export function GettingStarted({ storage, domain, settingsOpen, onNavigate, fill
           </footer>
         </div>
       </Presence>
-      <Presence show={shown === 'collapsed'} motion="collapse" className="gs-pill-slot" initial={firstRun}>
-        <button type="button" className={`gs-pill${fresh.size ? ' hq-flash' : ''}${progress.complete ? ' is-complete' : ''}`} ref={pillRef} aria-expanded={false} title="Show getting started"
-          onClick={expand} onAnimationEnd={event => { if (event.target === event.currentTarget) setFresh(new Set()); }}>
-          <Steps done={progress.done} total={progress.total} />
-          <span className="gs-pill-label">Getting started · {count}</span>
-          <span className="gs-pill-action" aria-hidden="true">Show steps</span>
-        </button>
-      </Presence>
+      {dock ? createPortal(launcher, dock) : launcher}
     </>}
   </div>;
 }

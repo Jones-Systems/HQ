@@ -489,6 +489,23 @@ describe('docked in the layout', () => {
     expect(dock.parentElement).toBe(column);
   });
 
+  it('moves the compact launcher to the rail while the open checklist stays in the workspace', async () => {
+    const dock = document.createElement('div');
+    document.body.appendChild(dock);
+    try {
+      mount({ dock, fill: true });
+      const trigger = await screen.findByRole('button', { name: /^Getting started · \d\/5$/ });
+      expect(dock.contains(trigger)).toBe(true);
+      expect(document.querySelector('.gs-anchor')?.hasAttribute('data-docked')).toBe(true);
+      fireEvent.click(trigger);
+      expect((await findCard()).closest('.gs-anchor')).toBeTruthy();
+      const collapse = screen.getByRole('button', { name: 'Collapse getting started' });
+      collapse.focus();
+      fireEvent.click(collapse);
+      await waitFor(() => expect(dock.contains(document.activeElement)).toBe(true));
+    } finally { dock.remove(); }
+  });
+
   it.each([[1376, 'open'], [696, 'collapsed']] as const)('in a %ipx workspace it rests %s and still takes its own room', async (width, rests) => {
     vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue({ width, height: 400, x: 0, y: 0, top: 0, left: 0, right: width, bottom: 400, toJSON: () => ({}) });
     mount({ storage: memory({ state: 'open' }) });

@@ -6,6 +6,11 @@
 
 .gs-anchor { position: relative; flex: none; width: 100%; container-type: inline-size; background: var(--hq-surface); border-top: 1px solid var(--hq-border); }
 .gs-anchor[hidden] { display: none; }
+.gs-anchor[data-docked] { border: 0; }
+.shell-setup-slot .gs-pill { height: 34px; gap: 9px; padding: 0 9px; font: var(--hq-type-label); color: var(--hq-text-muted); border-radius: var(--hq-radius-control); }
+.shell-setup-slot .gs-pill-action, .shell-rail.is-compact .gs-pill-label { display: none; }
+.shell-setup-slot .gs-ring { flex: none; }
+.shell-rail.is-compact .gs-pill { height: 40px; padding: 0; justify-content: center; }
 
 .gs-card { color: var(--hq-text); font: var(--hq-type-body); }
 .gs-inner { display: flex; flex-direction: column; max-height: min(220px, 42dvh); min-height: 0; padding-block: var(--hq-space-sm) var(--hq-space-xs); }

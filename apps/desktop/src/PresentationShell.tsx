@@ -95,6 +95,7 @@ function WorkspaceApp({ modules, presentation, referenceProviders }: Presentatio
       setReturnFrame(null); setIncoming(undefined); setReferenceNotice(null);
     });
   }), [storage, designNavigation]);
+  const [setupDock, setSetupDock] = useState<HTMLDivElement | null>(null);
   const [rail, setRail] = useState(() => readRail(storage));
   const narrow = useMediaQuery(NARROW_WINDOW);
   const [drawer, setDrawer] = useState(false);
@@ -359,7 +360,7 @@ function WorkspaceApp({ modules, presentation, referenceProviders }: Presentatio
       search={<button type="button" className="shell-search" aria-label="Search HQ and commands"
         onClick={() => window.dispatchEvent(new CustomEvent(OPEN_PALETTE_EVENT))}>Search HQ <kbd>{chordText(PALETTE_CHORD, currentPlatformIsMac())}</kbd></button>}
       onBrowseProjects={() => choose('design', design ? 'projects/projects' : 'projects')} onManageSources={(source, opener) => openSettings(source, opener)} />
-    <Rail current={state.domain} settingsOpen={settingsOpen} compact={compact} onNavigate={domain => go(domain)}
+    <Rail onSetupDock={setSetupDock} current={state.domain} settingsOpen={settingsOpen} compact={compact} onNavigate={domain => go(domain)}
       tree={{ projectId: context.id, destinations: state.destinations, design, designSource, designNodes, wiki: presentation.wiki === 'fill',
         lastWorkPage: lastWorkPage.current, choose: chooseSection, sections, chooseWikiPage }}
       onOpenSettings={opener => openSettings(null, opener)} attention={attention}
@@ -394,7 +395,7 @@ function WorkspaceApp({ modules, presentation, referenceProviders }: Presentatio
         </ModuleNavHostProvider>
         </ErrorBoundary>
       </main>
-      <GettingStarted storage={storage} domain={state.domain} settingsOpen={settingsOpen} onNavigate={choose} fill={fill} />
+      <GettingStarted dock={setupDock} storage={storage} domain={state.domain} settingsOpen={settingsOpen} onNavigate={choose} fill={fill} />
       {settingsOpen && <ServiceSettings config={window.hqServices?.config} onClose={closeSettings} onCategory={setSettingsCategory} storage={storage}
         target={settingsTarget} requestId={settingsRequest} appearance={appearance} onAppearanceChange={setAppearance} palette={palette} dark={theme === 'dark'} />}
     </div>

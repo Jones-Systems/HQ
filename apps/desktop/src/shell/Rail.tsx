@@ -32,6 +32,7 @@ export interface RailProps {
   readonly onOpenSettings: (opener: HTMLElement) => void;
   readonly onToggle?: () => void;
   readonly attention?: Readonly<Partial<Record<DomainId, Attention>>>;
+  readonly onSetupDock?: (element: HTMLDivElement | null) => void;
   readonly tree?: NavigationTree;
   /** Narrow windows always fold. This is a temporary sheet, independent of the saved desktop width. */
   readonly drawerOpen?: boolean;
@@ -258,7 +259,12 @@ export function Rail(props: RailProps) {
       onBlurCapture={event => { if (event.relatedTarget) focusedInside.current = null; }}
       inert={drawerOpen || undefined} aria-hidden={drawerOpen || undefined}>
       <div className="shell-nav-head">
-        {!compact && <span className="shell-mark">HQ</span>}
+        {!compact && <span className="shell-mark">
+          <svg aria-hidden="true" width="19" height="19" viewBox="0 0 20 20" fill="none">
+            <path d="m2 6 8-4 8 4-8 4z" fill="currentColor" />
+            <path d="m2 10 8 4 8-4M2 14l8 4 8-4" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" />
+          </svg>HQ
+        </span>}
         {(onToggle || onDrawerChange) && <button type="button" className="shell-rail-item shell-rail-toggle" ref={toggleButton}
           title={toggleLabel} aria-label={toggleLabel} aria-haspopup={onToggle ? undefined : 'dialog'}
           aria-keyshortcuts={'Meta+\\ Control+\\'} onClick={event => {
@@ -269,6 +275,7 @@ export function Rail(props: RailProps) {
         </button>}
       </div>
       <DomainList {...list} />
+      <div ref={props.onSetupDock} className="shell-setup-slot" hidden={settingsOpen} />
       {settings(false)}
     </aside>
     {onDrawerChange && <Sheet title="Navigation" className="shell-tree-sheet" open={!!drawerOpen}
