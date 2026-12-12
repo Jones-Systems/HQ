@@ -86,7 +86,10 @@ async function editAndQuit(ui, report, draft) {
     return;
   }
   close.first = quit.reason.message;
-  if (quit.reason.message !== 'Timed out: graceful Electron exit') throw quit.reason;
+  // Electron may keep Browser.close itself pending when the renderer cancels
+  // a quit. Either timeout requires independent proof of the same veto below.
+  if (!['Timed out: graceful Electron exit', 'CDP timeout: Browser.close'].includes(close.first)) throw quit.reason;
+  close.wait = close.first;
   if (notice.status === 'rejected') throw notice.reason;
   const { trusted, prevented, inputToCloseMs, origin } = close.event;
   assert.ok(trusted && prevented, 'A timeout alone cannot establish a renderer veto');

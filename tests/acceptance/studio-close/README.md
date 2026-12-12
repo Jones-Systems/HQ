@@ -15,7 +15,8 @@ The board journey creates a private Request from a saved Tideline comment.
 The driver replaces **What should change** with one renderer input and issues
 its usual Electron `Browser.close` while the field has focus. Passive observers
 time the trusted input and the product's veto against the 400 ms autosave delay.
-The first exit wait takes up to 15 seconds. Only a prevented native unload,
+The first Quit may time out waiting for the close command or waiting for the
+process to exit. Neither timeout proves a veto. Only a prevented native unload,
 the visible **Close HQ again** instruction, the same live renderer and an
 exact saved readback permit one more Quit. An unresolved close fails the run.
 A direct exit still gets a restart check, but cannot qualify the veto path.

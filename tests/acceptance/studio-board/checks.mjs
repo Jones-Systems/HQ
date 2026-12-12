@@ -61,14 +61,18 @@ export async function readSource(ui, fixture) {
   assert.equal(collection.title, projectName);
   assert.equal(collection.screens.length, screens.length);
   assert.equal(new Set(collection.screens.map(s => s.id)).size, screens.length);
-  const collectionId = collection.id;
+  const collectionId = idFor('studio-project', [folderId, projectName]);
+  assert.equal(collection.id, collectionId);
   const projectId = idFor('project', [folderId, collectionId]);
   const versions = [];
   for (const [i, source] of collection.screens.entries()) {
     const { title, route, build, digest, bytes, sourceRevision, rgba } = screens[i];
     const { id, key } = source;
     assert(id && key);
-    assert.deepEqual(source, { id, key, title, route, build, width: viewport.w, height: viewport.h,
+    const release = fixture.builds.find(entry => entry.screens.includes(screens[i]));
+    assert.ok(release, 'A screen must belong to a published build');
+    const buildId = idFor('studio-build', [collectionId, 'build', release.buildId]);
+    assert.deepEqual(source, { id, key, title, route, build, buildId, width: viewport.w, height: viewport.h,
       viewport, digest, bytes, revision: sourceRevision });
     assert.deepEqual(await ui.probe(bytesOf, { id, digest }), { digest, bytes });
     const viewId = idFor('screen', [projectId, folderId, collectionId, key]);
