@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
+import { createBridgedWorkspace } from '../bridged-workspace.ts';
 import { DesignOperationError } from '../errors.ts';
 import { alpha, dataUrl, digestOf, durableFixture, png, saveVersion } from './content-fixtures.ts';
 
@@ -108,4 +109,25 @@ describe('annotation session version selection', () => {
     const back = (await f.workspace.annotationSessionFor(alpha, { selection: 'v1' }))!;
     assert.equal(back.controller, before.controller);
   });
+});
+
+it('copies a saved version through the selected clipboard and reports a rejected write', async () => {
+  const f = durableFixture();
+  await saveVersion(f, alpha, { id: 'one', digest: f.store(png(1)) });
+  let denied = false;
+  const copied: string[] = [];
+  const workspace = createBridgedWorkspace(f.documents, {
+    clipboard: { adapter: 'real', async writeText(text) {
+      if (denied) throw Error('Permission denied');
+      copied.push(text);
+    } },
+  });
+  const session = await workspace.annotationSessionFor(alpha);
+  assert.ok(session);
+  assert.deepEqual(copied, []);
+  const exported = await session.controller.copy({ title: 'Order review' });
+  assert.deepEqual(copied, [exported]);
+  denied = true;
+  await assert.rejects(session.controller.copy(), /Permission denied/u);
+  assert.deepEqual(copied, [exported]);
 });

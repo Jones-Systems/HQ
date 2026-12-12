@@ -21,7 +21,7 @@ import { createComparison } from '../../compare/src/model.ts';
 import { AnnotationController, loadAnnotations } from '../../annotations/src/controller.ts';
 import { annotationId } from '../../annotations/src/contract.ts';
 import type { VersionId } from '../../annotations/src/contract.ts';
-import { FakeClipboard } from '../../annotations/src/fakes.ts';
+import type { ClipboardPort } from '../../annotations/src/contract.ts';
 import { createProjectTasteContribution } from '../../taste/src/project-service.ts';
 import { projectId as tasteProjectId } from '../../taste/src/contract.ts';
 import { webCryptoSha256 } from '../../taste/src/web-digest.ts';
@@ -66,6 +66,7 @@ function unusableContent(loaded: Exclude<LoadedContent, { status: 'ok' }>, conte
 export interface BridgedWorkspaceOptions {
   /** Shared change feed; writers outside this workspace (captures, Imports) notify it. */
   readonly contentEvents?: ProjectContentEvents;
+  readonly clipboard?: ClipboardPort;
   readonly discoverySources?: readonly InjectedDiscoverySource[];
   readonly createDiscovery?: () => Promise<DiscoveryEnvironment>;
 }
@@ -148,6 +149,13 @@ export function createBridgedWorkspace(documents: WorkspaceDocuments & Partial<P
     return controller;
   }, COMPARE_LOAD), KEEP);
   const store = createAnnotationsStorage(documents);
+  const clipboard: ClipboardPort = options.clipboard ?? {
+    adapter: 'real',
+    async writeText(text) {
+      if (!globalThis.navigator?.clipboard?.writeText) throw Error('Clipboard unavailable.');
+      await globalThis.navigator.clipboard.writeText(text);
+    },
+  };
   const annotationControllers = new Map<string, Promise<AnnotationController>>();
   const annotationsEnv = () => ({
     store,
@@ -155,7 +163,7 @@ export function createBridgedWorkspace(documents: WorkspaceDocuments & Partial<P
       let controller = annotationControllers.get(version);
       if (!controller) {
         const loading = loadAnnotations(store, version).then((loaded) => new AnnotationController(loaded, {
-          store, clipboard: new FakeClipboard(), ids: { adapter: 'real', next: () => annotationId(`ann-${globalThis.crypto.randomUUID()}`) },
+          store, clipboard, ids: { adapter: 'real', next: () => annotationId(`ann-${globalThis.crypto.randomUUID()}`) },
         }));
         controller = loading;
         annotationControllers.set(version, loading);
