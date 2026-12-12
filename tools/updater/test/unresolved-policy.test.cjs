@@ -72,6 +72,7 @@ test('signing identity and class are closed: HQ namespace by exact segment, neve
   for (const id of ['org.jones-systems.hq', 'org.jones-systems.hq.local', 'org.jones-systems.hq.local.process-inventory', 'org.jones-systems.hq.updater-test.sleeper']) assert.equal(hqSigningIdentifier(id), true, id);
   for (const id of ['org.jones-systems.hqx', 'org.jones-systems', 'com.example.org.jones-systems.hq', '', null, undefined, 7]) assert.equal(hqSigningIdentifier(id), false, String(id));
   assert.equal(hqSigningIdentifier('fixture.product.helper', ['fixture.product']), true);
+  assert.equal(hqSigningIdentifier('.fixture', ['']), false, 'an empty bundle ID names nothing');
   assert.deepEqual(Object.fromEntries(Object.entries(csops).map(([key, value]) => [key, signatureClass(value)])),
     { unavailable: 'unavailable', unsigned: 'unsigned', invalid: 'invalid', platform: 'platform', adhoc: 'adhoc', unattributed: 'unattributed', certificate: 'certificate' });
 });
@@ -119,6 +120,13 @@ test('unresolved policy holds missing, invalid, ad-hoc and unattributed attestat
   assert.deepEqual(await decisionOf([unresolved(402, csops.adhoc), named(403, '/usr/bin/true')], { legacy: false, codeHashes }), { 402: 'hold:attestation' });
   assert.equal(hashed, 0);
   assert.equal((await evaluateUnresolvedProcesses([named(404, '/usr/bin/true')], { codeHashes: () => assert.fail('no unresolved row') })).size, 0);
+});
+
+test('unresolved policy assumes legacy bundles unless told otherwise and blocks rows listed before a late code-hash parent', async () => {
+  assert.deepEqual(await decisionOf([unresolved(450, csops.certificate)], { codeHashes: async () => new Set() }), { 450: 'hold:legacy' });
+  const OWNED = 'f'.repeat(40);
+  const rows = [unresolved(451, csops.platform, { ppid: 452 }), unresolved(452, { ...csops.certificate, cdhash: OWNED })];
+  assert.deepEqual(await decisionOf(rows, { legacy: false, codeHashes: async () => new Set([OWNED]) }), { 451: 'block:lineage', 452: 'block:code-hash' });
 });
 
 test('unresolved policy clears an all-root ad-hoc foreign binary only without HQ identity, owned hash, lineage or legacy evidence', async () => {
