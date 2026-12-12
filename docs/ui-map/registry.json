@@ -2326,7 +2326,8 @@
     "apps/desktop/src/settings/WikiPanel.tsx",
     "apps/desktop/src/settings/parts.tsx",
     "apps/desktop/src/settings/use-source-check.ts",
-    "apps/desktop/src/settings/settings.css"
+    "apps/desktop/src/settings/settings.css",
+    "apps/desktop/src/PresentationShell.tsx"
    ],
    "selectors": [
     {
@@ -2378,7 +2379,8 @@
     "indexing: status polled every 2 s until done, Settings closes or 2 min pass, then \"Still indexing · not updating\" with Check",
     "failed first load: full-panel unavailable state with Try again",
     "native management unavailable in this window: actions unavailable with reason",
-    "A later failed read can show the last known repositories with a retry. A profile selection can be changed or cancelled before Save source"
+    "A later failed read can show the last known repositories with a retry. A profile selection can be changed or cancelled before Save source",
+    "Saving, replacing or removing a source retires the old reader and triggers a fresh source check, including when Wiki is hidden"
    ],
    "keyboard": [],
    "shared": [],
@@ -9730,7 +9732,10 @@
     "modules/design/app/sections/requests/draft-lifecycle.ts",
     "modules/design/requests/src/draft-save.ts",
     "apps/desktop/electron/quit-guard.ts",
-    "modules/design/app/storage/requests.ts"
+    "modules/design/app/storage/requests.ts",
+    "modules/design/app/compose/request-source.tsx",
+    "modules/design/app/compose/request-source.css",
+    "modules/design/requests/ui/DraftEditor.css"
    ],
    "selectors": [
     {
@@ -9806,6 +9811,26 @@
     {
      "kind": "text",
      "value": "Prepare in Runs"
+    },
+    {
+     "kind": "name",
+     "value": "Inspect source",
+     "role": "button"
+    },
+    {
+     "kind": "name",
+     "value": "Source preview",
+     "role": "dialog"
+    },
+    {
+     "kind": "name",
+     "value": "Hide marks",
+     "role": "button"
+    },
+    {
+     "kind": "name",
+     "value": "Back to draft",
+     "role": "button"
     }
    ],
    "states": [
@@ -9817,7 +9842,8 @@
     "Plan review opens linked capture in Work for an eligible saved draft. Review handoff prepares private text when the desktop supplies the capability",
     "The dialog keeps external origin and destructive intent separate. A ready Dispatcher can be proposed. The qualified saved destination path freezes an exact reviewed packet before a separate confirmation in Runs. Manual copy and open remain distinct",
     "Leaving the editor starts a pending save. Window close waits for the draft guard and keeps storage available on cancellation",
-    "Each window saves against its last observed draft revision. Competing changes preserve the stored draft. An uncertain acknowledgement requires matching readback before the editor can confirm it."
+    "Each window saves against its last observed draft revision. Competing changes preserve the stored draft. An uncertain acknowledgement requires matching readback before the editor can confirm it.",
+    "Inspect source shows the saved capture and the draft’s own marks after verifying the exact project and version. Switching sources or hiding marks does not attach an image or change the draft"
    ],
    "keyboard": [
     "Use tab controls and native row buttons. A missing draft allows explicit selection or Try again"
@@ -14930,7 +14956,8 @@
     "The desktop injects a read-only Wiki service, Settings action, shell references and toast port. The restricted browser preview substitutes an unavailable page",
     "The module fills the workspace and owns scrolling. A shell domain change remounts the view. Its session and cache live on the view factory and survive those remounts",
     "Home, topics, search and page destinations use namespace-aware navigation. An invalid destination falls back to Home with a reason. Ambiguous choices can be local history entries",
-    "On desktop, Wiki sections render in the rail or Navigation sheet after setup. Repository status, recent pages and Wiki settings belong to the Wiki branch. Standalone Wiki keeps its inline sidebar or Browse drawer"
+    "On desktop, Wiki sections render in the rail or Navigation sheet after setup. Repository status, recent pages and Wiki settings belong to the Wiki branch. Standalone Wiki keeps its inline sidebar or Browse drawer",
+    "A changed repository retires its cached reads, recent pages and reading positions. A removed destination returns to Home. A transient status change preserves the current session"
    ],
    "keyboard": [
     "/ focuses Wiki search outside typing. Ctrl/⌘+K belongs to the shell",
@@ -15642,7 +15669,8 @@
     "The title and namespace lead into a parsed article, empty body or plain-text fallback. Page details expands provenance and up to six properties before Show all",
     "At 760 px of reader width and up, Page context is a sticky rail. Below that it follows the article. Contents, Backlinks and Links jump there. Back to reading restores the prior position",
     "Resolved links open pages. Ambiguous links offer choices. Missing and external targets are inert. Hover and focus previews are supplementary. Long outgoing lists expand after eight links",
-    "Page graph and an eligible Find in Work panel are mutually exclusive. A revision mismatch can offer Reload page. A failed refresh can leave a cached article visible"
+    "Page graph and an eligible Find in Work panel are mutually exclusive. A revision mismatch can offer Reload page. A failed refresh can leave a cached article visible",
+    "Replacing a source reopens its logical address with a new reader. A late result from the old source cannot replace the current page"
    ],
    "keyboard": [
     "↑/↓, Home and End move among outline buttons. Activating a heading focuses its target",

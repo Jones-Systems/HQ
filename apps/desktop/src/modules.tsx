@@ -47,7 +47,7 @@ export const MODULES: Readonly<Record<DomainId, ComponentType<ModulePort>>> = {
   design: designDomain.Component,
   social: SERVICE_DOMAINS.Social,
   work: SERVICE_DOMAINS.Work,
-  wiki: wiki.Component,
+  wiki: Object.assign(wiki.Component, { sourcesChanged: wiki.sourcesChanged }),
 };
 
 /** Module-area presentation per domain. 'fill' modules own their internal scrolling; all module mounts are unpadded. */

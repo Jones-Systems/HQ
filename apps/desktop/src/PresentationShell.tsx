@@ -13,6 +13,8 @@ import { reviewReference, WorkReviewContext, type WorkReviewPort } from '../../.
 import { deactivateDesktopPreview, overlayDesktopPreview, selectDesktopProject, subscribeDesktopProject } from './interactive-runtime';
 import type { DesignQuickOpen } from './design-search';
 import { ServiceSettings } from './ServiceSettings';
+import type { WikiDomain } from '@hq/wiki';
+import { subscribeWikiChanges } from './settings/WikiPanel';
 import { usePalette } from './appearance/usePalette';
 import { DataSourcesProvider, WIKI_VISIT_EVENT, useDataSources } from './settings/DataSources';
 import { DOMAIN_SOURCE, attentionOf, searchCoverageGaps, type Attention } from './services/attention';
@@ -55,6 +57,7 @@ interface ReturnFrame {
 
 export interface PresentationShellProps {
   modules: Readonly<Record<DomainId, ComponentType<ModulePort>> & {
+    wiki: ComponentType<ModulePort> & { readonly sourcesChanged?: WikiDomain['sourcesChanged'] };
     design: ComponentType<ModulePort> & { readonly designNavigation?: DesignNavigation; readonly designQuickOpen?: DesignQuickOpen };
   }>;
   presentation: ModulePresentation;
@@ -174,6 +177,18 @@ function WorkspaceApp({ modules, presentation, referenceProviders }: Presentatio
   const [incoming, setIncoming] = useState<ReferenceEnvelope>();
   const [referenceNotice, setReferenceNotice] = useState<ReferenceNotice | null>(null);
   const navigationId = useRef(0);
+  const [wikiGeneration, setWikiGeneration] = useState(0);
+  const wikiChanged = modules.wiki?.sourcesChanged;
+  useLayoutEffect(() => {
+    if (!wikiChanged) return;
+    return subscribeWikiChanges(change => {
+      if (change.changed.length) {
+        cancelOpen();
+        setWikiGeneration(generation => generation + 1);
+      }
+      wikiChanged(change);
+    });
+  }, [wikiChanged]);
   const references = useMemo(() => createReferencePort(referenceProviders, {
     projectId(domain) {
       if (domain !== 'design' || !designNavigation) return contextRef.current.id;
@@ -198,7 +213,7 @@ function WorkspaceApp({ modules, presentation, referenceProviders }: Presentatio
         setState(previous => navigate(previous, envelope.domain, destination));
       }, 'forward');
     },
-  }), [referenceProviders, designNavigation]);
+  }), [referenceProviders, designNavigation, wikiGeneration]);
   const referencesRef = useRef(references);
   referencesRef.current = references;
   const cancelOpen = () => { navigationId.current++; referencesRef.current.cancelOpen(); };
