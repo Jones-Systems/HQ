@@ -11,6 +11,7 @@ import { createMcpClient, type McpClient } from './wire.js';
 import { createReceiver, validHandoff, type Binding, type Ledger } from './receiver.js';
 import { environmentIdentity, jonesId, liveRead, receiverId, safeLabel as label, timestamp } from './identity.js';
 import { createReviewLookup } from './review.js';
+import { readProjectInventory } from './projects.js';
 import { probeCompatibility, type Compatibility, type DeliveryMode } from './compatibility.js';
 import { JONES_EXISTING_THREAD_QUALIFIED, JONES_NEW_THREAD_QUALIFIED } from './status.js';
 interface Configuration { readonly base: string; readonly label: string; readonly bindings: readonly Binding[] }
@@ -33,7 +34,8 @@ function createJonesConnectionHost(userData: string) {
   let state: JonesStatus['state'] = 'not-configured', generation = 0, serial = Promise.resolve();
   let observedAt: string | null = null;
   let verifiedHostId: string | undefined;
-  const selections = new Map<string, Selection>();
+  const threadSelections = new Map<string, Selection>();
+  const projectSelections = new Map<string, Selection>();
   const reviewSelections = new Map<string, Selection>();
   const reviews = createReviewLookup();
   function confirmHost(hostId: string) {
@@ -42,13 +44,15 @@ function createJonesConnectionHost(userData: string) {
   }
   function invalidateSelections() {
     generation++;
-    selections.clear();
+    threadSelections.clear();
+    projectSelections.clear();
     reviewSelections.clear();
     reviews.clear();
   }
   function choice(pool: Map<string, Selection>, selection: Selection, label: string): JonesSelection {
     const token = randomUUID();
-    if (pool.size >= 512) pool.delete(pool.keys().next().value!);
+    // The bounded project inventory replaces this entire pool on refresh.
+    if (pool !== projectSelections && pool.size >= 512) pool.delete(pool.keys().next().value!);
     pool.set(token, selection);
     return { token, label, kind: selection.kind };
   }
@@ -109,18 +113,46 @@ function createJonesConnectionHost(userData: string) {
     if (verifiedHostId !== undefined && identity.hostId !== verifiedHostId) throw Error('Environment changed');
     return { environmentId: value.environmentId, ...identity };
   }
-  async function environment(): Promise<{ hostId: string; fingerprint: string }> {
+  function checkProjectIdentity(profile: Profile, { hostId, fingerprint }: { hostId: string; fingerprint: string }) {
+    if (!config || config.base !== profile.base || (profile.hostId !== undefined && profile.hostId !== hostId)
+      || (verifiedHostId !== undefined && verifiedHostId !== hostId)
+      || config.bindings.some(binding => binding.identity.hostId !== hostId || binding.identity.fingerprint !== fingerprint)) {
+      throw Error('Enrolled identity changed');
+    }
+  }
+  async function environment(profile?: Profile): Promise<{ hostId: string; fingerprint: string }> {
+    const epoch = generation;
     const { hostId, fingerprint } = await readIdentity();
+    if (epoch !== generation) throw Error('Profile changed');
+    if (profile) checkProjectIdentity(profile, { hostId, fingerprint });
     observedAt = new Date().toISOString();
     return { hostId, fingerprint };
   }
-  async function projects(): Promise<unknown> {
-    const value = await (await getClient()).call('t3_project_list', { limit: 100 });
-    if (!record(value) || !Array.isArray(value.projects) || value.projects.length > 100) throw Error('Projects unavailable');
-    return value;
+  async function projects(profile: Profile, active: () => boolean) {
+    const epoch = generation;
+    const connection = await getClient();
+    const current = () => active() && generation === epoch && client === connection && config?.base === profile.base
+      && state === 'connected' && !!credential && credential.expiresAt > Date.now();
+    const inventory = await readProjectInventory({
+      client: connection, current,
+      checkIdentity: identity => checkProjectIdentity(profile, identity),
+    });
+    if (!current()) throw Error('Profile changed');
+    return inventory;
   }
   return {
     environment, projects, invalidateSelections,
+    async projectChoices(profile: Profile, active: () => boolean): Promise<JonesSelection[]> {
+      const epoch = generation;
+      const { identity, listing } = await projects(profile, active);
+      if (!active() || epoch !== generation) throw Error('Profile changed');
+      threadSelections.clear();
+      projectSelections.clear();
+      return listing.projects.map(item => choice(projectSelections, {
+        kind: 'project', id: item.id, projectId: item.id, projectCreatedAt: item.createdAt,
+        model: null, fingerprint: identity.fingerprint, epoch,
+      }, item.title.trim()));
+    },
     async review(route: 'jonesCode.reviewTargets' | 'jonesCode.verifyReviewTarget', params: Record<string, unknown>, profile: Profile, active: () => boolean) {
       const epoch = generation;
       const connection = await getClient();
@@ -136,13 +168,13 @@ function createJonesConnectionHost(userData: string) {
       if (route === 'jonesCode.verifyReviewTarget') return reviews.verify(scope, String(params.token));
       if (params.threadToken === undefined) return reviews.targets(scope);
       const token = String(params.threadToken);
-      const selected = reviewSelections.get(token) ?? selections.get(token);
+      const selected = reviewSelections.get(token) ?? threadSelections.get(token);
       if (!selected || selected.kind !== 'thread' || selected.epoch !== epoch) throw Error('Selection unavailable');
       return reviews.targets(scope, { ...selected, threadId: selected.id });
     },
     async call(route: unknown, params: unknown): Promise<JonesResult<unknown>> {
       if (!record(params) || typeof route !== 'string') return { ok: false, kind: 'invalid' };
-      const empty = ['jonesCode.status', 'jonesCode.authorize', 'jonesCode.projects'].includes(route);
+      const empty = ['jonesCode.status', 'jonesCode.authorize'].includes(route);
       if (empty && !keys(params, [])) return { ok: false, kind: 'invalid' };
       try {
         await load();
@@ -165,24 +197,11 @@ function createJonesConnectionHost(userData: string) {
           catch { state = 'needs-authorization'; return { ok: false, kind: 'unavailable' }; }
           return { ok: true, value: status() };
         }
-        if (route === 'jonesCode.projects') {
-          const epoch = generation, identity = await readIdentity();
-          const value = await projects() as { projects: unknown[] }; const choices: JonesSelection[] = [];
-          if (epoch !== generation || !liveRead(value, identity.environmentId)) throw Error('Profile changed');
-          selections.clear();
-          for (const item of value.projects) {
-            if (!liveRead(item, identity.environmentId) || !jonesId(item.id) || !label(item.title) || item.deletedAt != null || item.archivedAt != null
-              || (item.createdAt !== undefined && !timestamp(item.createdAt))) continue;
-            choices.push(choice(selections, { kind: 'project', id: item.id, projectId: item.id, projectCreatedAt: item.createdAt,
-              model: null, fingerprint: identity.fingerprint, epoch }, item.title.trim()));
-          }
-          return { ok: true, value: choices };
-        }
         if (route === 'jonesCode.listThreads') {
           if (!keys(params, ['token']) || !key(params.token)) return { ok: false, kind: 'invalid' };
           const token = String(params.token);
-          const pool = reviewSelections.has(token) ? reviewSelections : selections;
-          const selected = pool.get(token);
+          const reviewing = reviewSelections.has(token);
+          const selected = (reviewing ? reviewSelections : projectSelections).get(token);
           if (!selected || selected.kind !== 'project' || selected.epoch !== generation) return { ok: false, kind: 'unavailable' };
           const identity = await readIdentity();
           if (identity.fingerprint !== selected.fingerprint || selected.epoch !== generation) throw Error('Profile changed');
@@ -196,8 +215,8 @@ function createJonesConnectionHost(userData: string) {
               || item.deletedAt != null || item.archivedAt != null) continue;
             const model = label(item.providerInstanceId) && label(item.model)
               ? { provider: String(item.providerInstanceId), model: String(item.model) } : null;
-            if (!model && pool === selections) continue;
-            choices.push(choice(pool, { ...selected, kind: 'thread', id: item.threadId,
+            if (!model && !reviewing) continue;
+            choices.push(choice(reviewing ? reviewSelections : threadSelections, { ...selected, kind: 'thread', id: item.threadId,
               threadCreatedAt: item.createdAt, model }, item.title.trim()));
           }
           return { ok: true, value: choices };
@@ -205,7 +224,8 @@ function createJonesConnectionHost(userData: string) {
         if (route === 'jonesCode.bind') {
           if (!keys(params, ['token', 'mode', 'label']) || !key(params.token) || !label(params.label)
             || (params.mode !== 'existing-thread' && params.mode !== 'new-thread')) return { ok: false, kind: 'invalid' };
-          const selected = selections.get(String(params.token)); if (!selected || selected.epoch !== generation || (params.mode === 'new-thread' ? selected.kind !== 'project' : selected.kind !== 'thread')) return { ok: false, kind: 'unavailable' };
+          const selected = (params.mode === 'new-thread' ? projectSelections : threadSelections).get(String(params.token));
+          if (!selected || selected.epoch !== generation || (params.mode === 'new-thread' ? selected.kind !== 'project' : selected.kind !== 'thread')) return { ok: false, kind: 'unavailable' };
           const observed = await environment();
           if (observed.fingerprint !== selected.fingerprint) return { ok: false, kind: 'unavailable' };
           const mode = params.mode;
@@ -261,8 +281,11 @@ export function createJonesHost(userData: string) {
   }
   function host(profile: Profile) { let value = hosts.get(profile.token); if (!value) { value = createJonesConnectionHost(join(userData, 'jones-code', 'profiles', profile.token)); hosts.set(profile.token, value); } return value; }
   async function selected(hostId?: string) {
-    const state = await load(); const profile = state.profiles.find(p => hostId ? p.hostId === hostId : p.token === state.active);
-    if (!profile) throw Error('Environment is not enrolled'); return { profile, connection: host(profile) };
+    const state = await load();
+    const matches = state.profiles.filter(p => hostId !== undefined ? p.hostId === hostId : p.token === state.active);
+    const [profile] = matches;
+    if (!profile || matches.length !== 1) throw Error('Environment is missing or ambiguous');
+    return { profile, connection: host(profile), active: () => configuration === state };
   }
   async function status() {
     const state = await load(); const snapshots = await Promise.all(state.profiles.map(async profile => ({ profile, result: await host(profile).call('jonesCode.status', {}) })));
@@ -273,8 +296,16 @@ export function createJonesHost(userData: string) {
     const aggregateDescriptor: JonesDescriptor = modes.length ? { ...value.descriptor, modes, qualification: { level: 'qualified', evidenceRef: 'hq-native-s1' } } : value.descriptor;
     return { ...value, descriptor: aggregateDescriptor, destinations: snapshots.flatMap(item => item.result.ok ? (item.result.value as JonesStatus).destinations : []), profiles: state.profiles.map(p => ({ token: p.token, label: p.label, active: p.token === state.active })) };
   }
-  async function rememberHost(profile: Profile, hostId: string) {
-    const next = serial.then(async () => { const state = await load(); const updated = { ...state, profiles: state.profiles.map(p => p.token === profile.token ? { ...p, hostId } : p) }; await store.write(updated); configuration = updated; });
+  async function rememberHost(profile: Profile, hostId: string, active: () => boolean) {
+    const next = serial.then(async () => {
+      const state = await load();
+      if (!active()) throw Error('Profile changed');
+      if (state.profiles.some(p => p.token !== profile.token && p.hostId === hostId)) throw Error('Ambiguous environment');
+      if (profile.hostId === hostId) return;
+      const updated = { ...state, profiles: state.profiles.map(p => p.token === profile.token ? { ...p, hostId } : p) };
+      await store.write(updated);
+      configuration = updated;
+    });
     serial = next.catch(() => {}); await next;
   }
   async function activate(current: Profiles, next: Profiles) {
@@ -283,8 +314,16 @@ export function createJonesHost(userData: string) {
     configuration = next;
   }
   return {
-    async environment(hostId?: string) { const selectedHost = await selected(hostId); const identity = await selectedHost.connection.environment(); if (selectedHost.profile.hostId && selectedHost.profile.hostId !== identity.hostId) throw Error('Enrolled identity changed'); await rememberHost(selectedHost.profile, identity.hostId); return identity; },
-    async projects(hostId?: string) { return (await selected(hostId)).connection.projects(); },
+    async environment(hostId?: string) {
+      const { profile, connection, active } = await selected(hostId);
+      const identity = await connection.environment(profile);
+      await rememberHost(profile, identity.hostId, active);
+      return identity;
+    },
+    async projects(hostId?: string) {
+      const { profile, connection, active } = await selected(hostId);
+      return (await connection.projects(profile, active)).listing;
+    },
     async call(route: unknown, params: unknown): Promise<JonesResult<unknown>> {
       if (!record(params)) return { ok: false, kind: 'invalid' };
       try {
@@ -306,6 +345,11 @@ export function createJonesHost(userData: string) {
           serial = operation.then(() => {}, () => {}); return await operation;
         }
         if (route === 'jonesCode.status') return keys(params, []) ? { ok: true, value: await status() } : { ok: false, kind: 'invalid' };
+        if (route === 'jonesCode.projects') {
+          if (!keys(params, [])) return { ok: false, kind: 'invalid' };
+          const { profile, connection, active } = await selected();
+          return { ok: true, value: await connection.projectChoices(profile, active) };
+        }
         // Resolve review tokens only against the active profile. Never enter
         // the cross-profile delivery locator search, even for malformed input.
         if (route === 'jonesCode.reviewTargets' || route === 'jonesCode.verifyReviewTarget' || route === 'jonesCode.openReviewTarget') {
@@ -334,7 +378,7 @@ export function createJonesHost(userData: string) {
           return configuration === current ? { ok: true, value } : { ok: false, kind: 'unavailable' };
         }
         let target: ReturnType<typeof createJonesConnectionHost>;
-        if (typeof params.locator === 'string' && route !== 'jonesCode.projects' && route !== 'jonesCode.listThreads') {
+        if (typeof params.locator === 'string' && route !== 'jonesCode.listThreads') {
           const current = await load(); let found: typeof target | undefined;
           for (const profile of current.profiles) { const candidate = host(profile), result = await candidate.call('jonesCode.status', {}); if (result.ok && (result.value as JonesStatus).destinations.some(destination => destination.endpoint.locator === params.locator)) { found = candidate; break; } }
           if (!found) return { ok: false, kind: 'unavailable' }; target = found;

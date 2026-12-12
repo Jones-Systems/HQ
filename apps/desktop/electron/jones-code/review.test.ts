@@ -39,7 +39,7 @@ async function fixture() {
     switch (tool) {
       case 't3_environment_read': return { ...state.env };
       case 't3_dispatcher_get': return structuredClone(state.slot);
-      case 't3_project_list': return { projects: [state.project] };
+      case 't3_project_list': return { projects: [{ ...state.project, deletedAt: null }], nextCursor: null };
       case 't3_project_read': return { ...state.project, workspaceRoot: 'do-not-expose', scripts: ['do-not-run'] };
       case 't3_thread_list': return { projectId: project.id, threads: state.list };
       case 't3_thread_read':
@@ -60,6 +60,72 @@ async function fixture() {
   fake.write.mockClear();
   return { host, ok, state, profile: configured.profiles![0]!.token };
 }
+
+it('keeps every enrolled project selectable across pages even when names collide and the thread pool is smaller', async () => {
+  const { host, ok } = await fixture();
+  const { hostId } = await host.environment();
+  const projects = Array.from({ length: 513 }, (_, i) => ({
+    ...project, id: 'project-' + i, deletedAt: null, workspaceRoot: '/synthetic/' + i, scripts: [],
+  }));
+  fake.call.mockImplementation(async (tool: string, args: Record<string, unknown>) => {
+    if (tool === 't3_environment_read') return env;
+    if (tool === 't3_project_list') {
+      const cursor = Number(args.cursor ?? 0), end = cursor + Number(args.limit);
+      return { projects: projects.slice(cursor, end), nextCursor: end < projects.length ? end : null };
+    }
+    if (tool === 't3_thread_list') return { projectId: args.projectId, threads: [] };
+    throw Error('Unexpected tool');
+  });
+  expect(await host.projects(hostId)).toEqual({ projects, nextCursor: null });
+  const choices = await ok('jonesCode.projects', {});
+  expect(choices).toHaveLength(projects.length);
+  expect(new Set(choices.map(choice => choice.token)).size).toBe(projects.length);
+  expect(JSON.stringify(choices)).not.toMatch(/workspaceRoot|project-0|project-512/);
+  for (const index of [0, 512]) {
+    await ok('jonesCode.listThreads', { token: choices[index]!.token });
+    expect(fake.call).toHaveBeenLastCalledWith('t3_thread_list', { projectId: projects[index]!.id, limit: 100, historySource: 'live' });
+  }
+});
+
+it('drops the inventory when the profile switches away and back between pages', async () => {
+  const { ok, host, profile } = await fixture();
+  const { hostId } = await host.environment();
+  fake.call.mockImplementation(async (tool: string) => {
+    if (tool === 't3_environment_read') return env;
+    if (tool !== 't3_project_list') throw Error('Unexpected tool');
+    await ok('jonesCode.configure', { baseUrl: 'https://two.example/', label: 'Other' });
+    await ok('jonesCode.selectProfile', { token: profile });
+    return { projects: [project], nextCursor: 1 };
+  });
+  await expect(host.projects(hostId)).rejects.toThrow('Profile changed');
+  expect(tools().filter(name => name === 't3_project_list')).toHaveLength(1);
+});
+
+it('refuses a second enrollment for the same host and refuses ambiguous persisted host mappings', async () => {
+  const { host, ok } = await fixture();
+  const { hostId } = await host.environment();
+  await ok('jonesCode.configure', { baseUrl: 'https://alias.example/', label: 'Alias' });
+  await ok('jonesCode.authorize', {});
+  await expect(host.environment()).rejects.toThrow('Ambiguous environment');
+  const stored = [...fake.data].find(([key]) => key.endsWith('/profiles.json'))![1] as { profiles: { hostId?: string }[] };
+  expect(stored.profiles[1]!.hostId).toBeUndefined();
+  stored.profiles[1]!.hostId = hostId;
+  const restored = createJonesHost('in-memory');
+  fake.call.mockClear();
+  await expect(restored.projects(hostId)).rejects.toThrow('ambiguous');
+  expect(fake.call).not.toHaveBeenCalled();
+});
+
+it('rejects a replacement environment after restart before either project reader requests a page', async () => {
+  const { host, state } = await fixture();
+  const { hostId } = await host.environment();
+  const restored = createJonesHost('in-memory');
+  state.env.environmentId = state.descriptor.environmentId = 'replacement';
+  fake.call.mockClear();
+  await expect(restored.projects(hostId)).rejects.toThrow('Enrolled identity changed');
+  expect(await restored.call('jonesCode.projects', {})).toEqual(unavailable);
+  expect(tools()).toEqual(['t3_environment_read', 't3_environment_read']);
+});
 
 it.each(['ready', 'routing'])('confirms a %s primary twice and returns only display data and an encoded link', async status => {
   const { ok, state } = await fixture();
