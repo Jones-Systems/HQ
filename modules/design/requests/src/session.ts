@@ -3,16 +3,25 @@ import type {
   ReviewDecision, ReviewEvent, RequestDraft, RequestId, SchedulerPort, SendRecord,
 } from './contract.ts';
 import { applyEdit, freezeBlockers, linkOf, type DraftEdit } from './draft.ts';
-import { enqueueRequest, nextVersion, sameBinding, sameDraft, sameSources, sameVersion, saveFailure, type DraftVersion } from './draft-save.ts';
+import { advancedVersion, enqueueRequest, nextVersion, relatedDraft, sameDraft, sameVersion, saveFailure, type DraftVersion } from './draft-save.ts';
 import { handoffView, type HandoffView } from './handoff.ts';
 import { inboxOf, type InboxItem } from './inbox.ts';
 import { canonicalBytes } from './jcs.ts';
+import { deepFreeze } from './packet.ts';
 import {
   FreezeBlockedError, OutcomeUnknownError, SendBlockedError, StaleDraftError, type RequestSnapshot, type RequestStore,
 } from './store.ts';
 import { ValidationError, brandId } from './validate.ts';
 
 export type SaveStatus = 'saved' | 'unsaved' | 'saving' | 'error';
+
+export interface DraftRecovery {
+  readonly local: RequestDraft;
+  readonly saved: RequestDraft;
+  readonly documentRevision: number | undefined;
+  readonly readOnly: string | null;
+  readonly unconfirmed: boolean;
+}
 
 export interface SessionState {
   readonly requestId: RequestId;
@@ -37,8 +46,10 @@ export interface SessionState {
   readonly readOnly: string | null;
   /** An outcome is unknown; edits are held until `reconcile()`. */
   readonly unknown: boolean;
-  /** A competing saved version verified during an explicit reconciliation. */
+  /** Different saved content verified during an explicit reconciliation. */
   readonly conflictingDraft?: RequestDraft | null;
+  /** A newer document can have identical content without proving the attempted write. */
+  readonly draftRecovery?: DraftRecovery | null;
   readonly recovered: readonly string[];
 }
 
@@ -60,7 +71,6 @@ export class RequestSession {
   private timer: unknown = null;
   private confirmed: DraftVersion;
   private uncertainSave: DraftVersion | null = null;
-  private conflictingRevision: number | undefined;
   private readonly listeners = new Set<(state: SessionState) => void>();
 
   private constructor(store: RequestStore, scheduler: SchedulerPort, options: SessionOptions, snapshot: RequestSnapshot) {
@@ -263,15 +273,23 @@ export class RequestSession {
   /** Appends an accept / revise / defer / reject event. Only revise creates a draft; reject creates no draft and no execution. Revise replaces the draft with a linked revision draft. */
   review(candidate: ReturnedCandidate, decision: ReviewDecision, note = '', judgments: readonly ClaimJudgment[] = []): Promise<ReviewEvent | null> {
     if (this.value.busy || this.value.readOnly || this.value.unknown) return Promise.resolve(null);
-    // Autosave stays scheduled: a queued flush reads the draft current at run time.
+    // A revise event stores the replacement identity, not its contents. Recovery
+    // must start from the same saved edits, including typing during a prior save.
+    if (decision === 'revise') {
+      if (this.value.save === 'error') return Promise.resolve(null);
+      if (this.value.save === 'unsaved') void this.flushPending();
+    }
     this.set({ busy: 'reviewing', error: null });
     return this.enqueue(async () => {
-      if (this.value.unknown || (decision === 'revise' && !await this.checkBase())) {
+      if (this.value.unknown || (decision === 'revise' && (this.value.save !== 'saved' || !await this.checkBase()))) {
         this.set({ busy: null });
         return null;
       }
       try {
-        const result = await this.store.recordReview({ requestId: this.value.requestId, candidate, decision, note, judgments, active: this.value.draft });
+        const result = await this.store.recordReview({
+          requestId: this.value.requestId, candidate, decision, note, judgments,
+          active: this.value.draft, expectedRevision: this.confirmed.draftDocumentRevision,
+        });
         const known = this.value.candidates.some((item) => item.candidateId === candidate.candidateId);
         this.set({
           busy: null, reviews: [...this.value.reviews, result.event],
@@ -392,6 +410,7 @@ export class RequestSession {
   }
 
   private adopt(snapshot: RequestSnapshot): void {
+    this.cancelTimer();
     this.confirmed = snapshot;
     this.uncertainSave = null;
     this.value = this.fromSnapshot(snapshot);
@@ -403,26 +422,23 @@ export class RequestSession {
     return this.enqueue(async () => {
       if (!this.value.unknown) return;
       const local = this.value.draft;
+      if (this.value.draftRecovery) this.set({ draftRecovery: null, conflictingDraft: null });
       const snapshot = await this.store.open(this.value.requestId);
       if (!local) {
         this.adopt(snapshot);
         return;
       }
       const stored = snapshot.draft;
-      if (snapshot.readOnly || !stored || stored.requestId !== local.requestId) {
+      if (!stored || stored.requestId !== local.requestId || (snapshot.readOnly && !snapshot.freezeConflict)) {
         this.set({ conflictingDraft: null, error: 'The saved draft is unavailable. Your edits are still here.' });
         return;
       }
-      if (this.uncertainSave && !sameVersion(snapshot, this.uncertainSave)) {
-        this.set({ conflictingDraft: null, error: 'The save is still unconfirmed. Your edits are still here. Check again later.' });
-        return;
-      }
-      if (sameDraft(stored, local) || (sameSources(stored, local)
-        && (this.value.save === 'saved' || snapshot.history.some(draft => sameDraft(draft, local))))) {
-        this.adopt(snapshot);
-        return;
-      }
-      if (this.uncertainSave || sameVersion(snapshot, this.confirmed)) {
+      const attempted = this.uncertainSave;
+      if (!snapshot.readOnly && sameVersion(snapshot, attempted ?? this.confirmed)) {
+        if (sameDraft(stored, local)) {
+          this.adopt(snapshot);
+          return;
+        }
         // An older write succeeded, or an unrelated operation was reconciled.
         // Neither confirms edits made while it was in flight.
         this.confirmed = snapshot;
@@ -431,21 +447,35 @@ export class RequestSession {
           error: 'Your latest edits are still unsaved. Retry save to keep them.' });
         return;
       }
-      const competing = sameBinding(stored, local);
-      this.conflictingRevision = snapshot.draftDocumentRevision;
-      this.set({ conflictingDraft: competing ? stored : null, error: competing
-        ? 'A different version was saved. Review it before replacing your local edits.'
-        : 'The save is still unconfirmed. Your edits are still here. Check again later.' });
+      if (!advancedVersion(snapshot, this.confirmed, attempted) || !relatedDraft(snapshot, local, this.value.packets)) {
+        this.set({ conflictingDraft: null, error: 'Couldn’t verify a newer draft for this request. Your edits are still here.' });
+        return;
+      }
+      const identical = sameDraft(stored, local);
+      if (!attempted && !snapshot.readOnly && (identical || this.value.save === 'saved'
+        || snapshot.history.some(draft => sameDraft(draft, local)))) {
+        this.adopt(snapshot);
+        return;
+      }
+      const draftRecovery = deepFreeze({ local, saved: stored, documentRevision: snapshot.draftDocumentRevision,
+        readOnly: snapshot.readOnly, unconfirmed: !!attempted });
+      this.set({ draftRecovery, conflictingDraft: identical ? null : stored,
+        error: attempted ? 'The original save is unconfirmed. Review the current saved version before discarding your edits.'
+          : 'A different version was saved. Review it before replacing your local edits.' });
     });
   }
 
   /** Explicitly choose a reviewed competing version. A new change invalidates the choice. */
   useSavedDraft(reviewed: RequestDraft): Promise<void> {
+    const choice = this.value.draftRecovery;
     return this.enqueue(async () => {
-      if (this.value.conflictingDraft !== reviewed || !this.value.unknown) return;
-      const snapshot = await this.store.open(this.value.requestId);
-      if (snapshot.readOnly || snapshot.draftDocumentRevision !== this.conflictingRevision || !sameDraft(snapshot.draft, reviewed)) {
-        this.set({ conflictingDraft: null, error: 'The saved version changed again. Reconcile to review it.' });
+      if (!choice || choice !== this.value.draftRecovery || choice.saved !== reviewed
+        || choice.local !== this.value.draft || !this.value.unknown) return;
+      const snapshot = await this.store.open(this.value.requestId, 'inspect');
+      if (snapshot.readOnly !== choice.readOnly || snapshot.draftDocumentRevision !== choice.documentRevision
+        || !sameDraft(snapshot.draft, reviewed) || !relatedDraft(snapshot, choice.local, this.value.packets)
+        || !await this.store.matchesDraft(reviewed, choice.documentRevision)) {
+        this.set({ draftRecovery: null, conflictingDraft: null, error: 'The saved version changed again. Reconcile to review it.' });
         return;
       }
       this.adopt(snapshot);

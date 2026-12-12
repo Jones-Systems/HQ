@@ -57,6 +57,7 @@ export function ReviewScreen({ session, state, candidate, CompareSlot, sourceLab
   }
 
   const reviseHold = packet !== state.packets.at(-1) ? 'Only the latest packet can start a revision.'
+    : state.save === 'error' ? 'Save your edits in Requests before revising.'
     : state.draft?.continuesFrom?.packetId !== packet.packetId ? 'No current draft continues this packet.' : null;
   const decide = async (decision: ReviewDecision) => {
     if (hold || session.state !== state || (decision === 'revise' && reviseHold)) return;
@@ -64,6 +65,13 @@ export function ReviewScreen({ session, state, candidate, CompareSlot, sourceLab
     const event = await session.review(candidate, decision, note, list);
     if (event) {
       setNote(''); setJudgments({});
+      if (decision === 'revise' && session.state.unknown) {
+        toast.unknown('Decision recorded. Check the revision draft.', {
+          description: 'Open the request and reconcile the saved draft before editing. Nothing was sent.',
+          ...(onOpenDraft ? { action: { label: 'Open draft', onAction: onOpenDraft } } : {}),
+        });
+        return;
+      }
       toast.success(`${DECISION_LABELS[decision]} packet #${packet.lineage.sequence}`, {
         description: OUTCOMES[decision],
         ...(decision === 'revise' && onOpenDraft ? { action: { label: 'Open draft', onAction: onOpenDraft } } : {}),

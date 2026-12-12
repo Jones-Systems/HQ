@@ -134,3 +134,48 @@ test('two editors cannot silently replace a competing draft or a changed review 
   assert.equal(other.state.save, 'saved');
   assert.deepEqual(e.dispatch.calls, []);
 });
+
+test('a competing freeze needs the exact consumed draft and continuation binding, including source and packet digest', async () => {
+  const e = env();
+  const { session, requestId } = await readyDraft(e);
+  const other = await e.open(requestId);
+  session.edit({ type: 'set-intent', intent: 'Only in the editor' });
+  const local = session.draftBytes();
+  await other.freeze();
+  const saved = other.state.draft!;
+  const key = draftKeyOf(requestId);
+  await session.flushPending();
+  await session.reconcile();
+  const reviewed = session.state.draftRecovery!.saved;
+  assert.deepEqual(reviewed, saved);
+  await session.useSavedDraft({ ...reviewed });
+  assert.equal(session.state.unknown, true, 'a copied value is not the choice shown for this session');
+  const writes = e.storage.calls.filter(call => call.op === 'write').length;
+  for (const change of [
+    { requestId: 'another-request' }, { draftId: 'another-draft' }, { draftId: session.state.draft!.draftId },
+    { createdAt: e.clock.now() }, { origin: 'initial' },
+    { sources: [{ ...source(), projectId: 'another-project' }] }, { sources: [{ ...source(), sourceRevision: 'moved' }] },
+    { continuesFrom: { ...saved.continuesFrom, authoringDigest: 'sha256:' + '0'.repeat(64) } },
+    { review: { reviewEventId: 'unexpected', candidateId: 'other' } }, { schema: 'hq.design.request-draft/v9' },
+  ]) {
+    e.storage.corrupt('workspace', key, canonicalBytes({ ...saved, ...change }));
+    await session.reconcile();
+    assert.ok(!session.state.draftRecovery);
+    assert.equal(session.state.unknown, true);
+    assert.deepEqual(session.draftBytes(), local);
+  }
+  e.storage.corrupt('workspace', key, canonicalBytes(saved));
+  await session.reconcile();
+  await session.useSavedDraft(reviewed);
+  assert.equal(session.state.unknown, true, 'a new reconciliation invalidates the prior dialog');
+  const valid = session.state.conflictingDraft!;
+  const packetKey = `design/requests/${requestId}/packets/000001`;
+  const record = JSON.parse(new TextDecoder().decode(e.storage.peek('workspace', packetKey)!));
+  record.consumedDraft.createdAt = e.clock.now();
+  e.storage.corrupt('workspace', packetKey, canonicalBytes(record));
+  await session.useSavedDraft(valid);
+  assert.equal(session.state.draftRecovery, null);
+  assert.equal(session.state.unknown, true);
+  assert.deepEqual(session.draftBytes(), local);
+  assert.equal(e.storage.calls.filter(call => call.op === 'write').length, writes);
+});

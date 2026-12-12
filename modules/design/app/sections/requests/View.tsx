@@ -1,6 +1,6 @@
-import { Button, Dialog, Portal, StatusChip, Tooltip, useAsyncAction } from '@hq/ui';
+import { Button, StatusChip, Tooltip } from '@hq/ui';
 import { useContext, useId, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
-import type { DecisionPacket, NavigationPort, RequestDraft } from '../../../requests/src/contract.ts';
+import type { DecisionPacket, NavigationPort } from '../../../requests/src/contract.ts';
 import type { RequestSession } from '../../../requests/src/session.ts';
 import type { DestinationOffer } from '../../../requests/ui/DraftEditor.tsx';
 import { RequestsView } from '../../../requests/ui/RequestsView.tsx';
@@ -32,27 +32,6 @@ const SIMULATION_OFFER: DestinationOffer = {
   buttonLabel: 'Choose simulated destination',
   note: 'Simulation only: nothing is sent or run. Runs can then simulate returned work for this request.',
 };
-
-function DraftConflict({ session, saved }: { session: RequestSession; saved: RequestDraft }) {
-  const [reviewing, setReviewing] = useState<RequestDraft | null>(null);
-  const choose = useAsyncAction(() => session.useSavedDraft(saved), { error: 'Couldn’t verify the saved version. Your edits are still here.' });
-  const close = () => { if (!choose.pending) setReviewing(null); };
-  return <div>
-    <Button size="sm" onClick={() => setReviewing(saved)}>Review saved version</Button>
-    {reviewing === saved && <Portal><Dialog open title="Use the saved version?" onClose={close}
-      description="This replaces all your unsaved edits to this request. Nothing will be sent."
-      actions={<>
-        <Button disabled={choose.pending} onClick={close}>Keep my edits</Button>
-        <Button variant="danger" busy={choose.pending} busyLabel="Checking" onClick={() => void choose.run()}>
-          Discard my edits and use saved version
-        </Button>
-      </>}>
-      <h3>{saved.title || 'Untitled request'}</h3>
-      <p>{saved.intent || 'No description'}</p>
-      <p>{saved.clarifications.length} clarifications · {saved.attachments.length} attachments</p>
-    </Dialog></Portal>}
-  </div>;
-}
 
 function PlanReview({ host, session }: { host: ReviewPlanPort; session: RequestSession }) {
   const note = useId();
@@ -112,7 +91,6 @@ export function RequestsSection({ env, session, navigation, returnPacket, handof
         onPrepared={navigation ? packet => navigation.navigate({ type: 'open-packet', requestId: packet.lineage.requestId, packetId: packet.packetId }) : undefined} />
     </div> : null;
   return <section ref={section} className="hqd-request-section" aria-label="Requests">
-    {state.conflictingDraft && <DraftConflict session={session} saved={state.conflictingDraft} />}
     {!actions && planning}
     {!actions && <div className="hqd-section-notice" role="note"><StatusChip tone="info" label={example ? 'Simulation' : 'Connection'} /><p>{example
       ? `${SIMULATION_LABEL}. Frozen packets can be simulated from Runs.`

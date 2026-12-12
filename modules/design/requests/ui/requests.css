@@ -52,6 +52,19 @@
   font: inherit; color: inherit; background: var(--background); border: 1px solid var(--line); border-radius: 6px; padding: 8px 10px; width: 100%; resize: vertical;
 }
 .hqr-field [aria-invalid="true"] { border-color: var(--hq-danger); }
+.hq-dialog.hqr-recovery {
+  width: min(48rem, 100%); grid-template-columns: minmax(0, 1fr); overflow-wrap: anywhere; user-select: text;
+}
+.hqr-recovery .hq-dialog-actions { flex-wrap: wrap; }
+.hqr-recovery :is(h3, p) { margin: 0; white-space: pre-wrap; }
+.hqr-recovery-versions {
+  display: grid; grid-template-columns: repeat(auto-fit, minmax(min(18rem, 100%), 1fr)); gap: 16px; margin-top: 12px;
+}
+.hqr-recovery-versions section {
+  min-width: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; align-content: start;
+  border-top: 1px solid var(--line); padding-top: 10px;
+}
+.hqr-recovery textarea { min-width: 0; box-sizing: border-box; font: 12px/1.5 monospace; }
 .hqr-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
 .hqr-list > li { padding: 8px 10px; border: 1px solid var(--line); border-radius: 6px; display: grid; gap: 6px; }
 .hqr-muted { color: var(--muted); }

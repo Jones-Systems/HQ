@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { ClaimId } from '../src/contract.ts';
 import { linkOf } from '../src/draft.ts';
+import { canonicalBytes } from '../src/jcs.ts';
 import { reviewCandidate } from '../src/review.ts';
 import { candidate, env, evidence, readyDraft } from './fixtures.ts';
 
@@ -76,13 +77,91 @@ test('revise creates a linked new draft and keeps the original evidence', async 
 
 test('an interrupted revise is rebuilt to the same draft on reopen', async () => {
   const { e, requestId, session, returned } = await frozen();
-  e.storage.crashAt({ op: 'write', stage: 'rename', key: (key) => key === draftKey(requestId) });
+  session.edit({ type: 'set-title', title: 'Retain this pending edit' });
+  const before = session.draftBytes();
+  let writes = 0;
+  e.storage.crashAt({ op: 'write', stage: 'rename', key: key => key === draftKey(requestId) && ++writes === 2 });
   const event = (await session.review(returned, 'revise', 'Again'))!;
   assert.ok(event, 'the appended event is authoritative');
+  assert.equal(session.state.unknown, true);
+  assert.deepEqual(e.storage.peek('workspace', draftKey(requestId)), before);
+  const replacement = session.draftBytes();
+  e.clock.now();
   const { session: reopened } = await e.restart(requestId);
   assert.equal(reopened.state.draft!.draftId, event.revisionDraftId);
   assert.equal(reopened.state.draft!.origin, 'revision');
+  assert.equal(reopened.state.draft!.createdAt, event.at);
+  assert.equal(reopened.state.draft!.updatedAt, event.at);
+  assert.equal(reopened.state.draft!.title, 'Retain this pending edit');
+  assert.deepEqual(reopened.draftBytes(), replacement);
   assert.match(reopened.state.recovered.join(' '), /interrupted revise/u);
+  await session.reconcile();
+  assert.equal(session.state.save, 'saved');
+  assert.equal(session.state.unknown, false);
+  assert.deepEqual(session.draftBytes(), replacement);
+  assert.deepEqual(session.state.reviews, [event]);
+  assert.deepEqual(e.dispatch.calls, []);
+});
+
+test('Revise will neither retry a refused save nor append a decision after an uncertain save', async () => {
+  for (const failure of ['read-only', 'unknown']) {
+    const { e, session, returned } = await frozen();
+    let attempts = 0;
+    e.store.saveDraft = async () => {
+      attempts++;
+      throw Object.assign(new Error('Stopped'), { kind: failure });
+    };
+    session.edit({ type: 'set-intent', intent: 'Still local' });
+    const local = session.draftBytes();
+    assert.equal(await session.review(returned, 'revise'), null);
+    assert.equal(session.state.save, 'error');
+    assert.equal(session.state.unknown, failure === 'unknown');
+    assert.equal(session.state.busy, null);
+    assert.equal(await session.review(returned, 'revise'), null);
+    e.scheduler.advance(500);
+    await session.flushPending();
+    assert.equal(attempts, 1);
+    assert.deepEqual(session.draftBytes(), local);
+    assert.equal(e.storage.calls.some(call => call.op === 'event' || call.key.includes('/candidates/') && call.op === 'create'), false);
+  }
+});
+
+test('a lost review acknowledgement recovers once from the stored event and saved edits', async () => {
+  const { e, session, returned } = await frozen();
+  session.edit({ type: 'set-title', title: 'Before the event' });
+  e.storage.crashAt({ op: 'event', stage: 'ack' });
+  assert.equal(await session.review(returned, 'revise'), null);
+  assert.equal(session.state.unknown, true);
+  assert.equal(await session.review(returned, 'revise'), null);
+  e.storage.restart();
+  e.clock.now();
+  await session.reconcile();
+  const event = session.state.reviews[0]!;
+  assert.equal(session.state.unknown, false);
+  assert.equal(session.state.draft?.createdAt, event.at);
+  assert.equal(session.state.draft?.title, 'Before the event');
+  assert.equal(session.state.draft?.draftId, event.revisionDraftId);
+  assert.equal(e.storage.calls.filter(call => call.op === 'event').length, 1);
+  assert.deepEqual(e.dispatch.calls, []);
+});
+
+test('a mismatched stored candidate cannot rebuild a draft or release a pending revision', async () => {
+  const { e, requestId, session, returned } = await frozen();
+  const before = session.draftBytes();
+  e.storage.crashAt({ op: 'write', stage: 'rename' });
+  await session.review(returned, 'revise');
+  const pending = session.draftBytes();
+  e.storage.restart();
+  e.storage.corrupt('workspace', `design/requests/${requestId}/candidates/${returned.candidateId}`, canonicalBytes({
+    ...returned, packet: { ...returned.packet, authoringDigest: 'sha256:' + '0'.repeat(64) },
+  }));
+  await session.reconcile();
+  assert.equal(session.state.unknown, true);
+  assert.equal(session.state.save, 'error');
+  assert.ok(!session.state.draftRecovery);
+  assert.deepEqual(session.draftBytes(), pending);
+  assert.deepEqual(e.storage.peek('workspace', draftKey(requestId)), before);
+  assert.ok((await e.store.open(requestId)).readOnly);
 });
 
 test('a candidate for another packet digest is rejected and nothing is appended', async () => {

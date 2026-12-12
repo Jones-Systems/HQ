@@ -6,8 +6,8 @@ import {
   type SourceRef, type StoragePort,
 } from './contract.ts';
 import { acceptStatus } from './handoff.ts';
-import { continuationOf, freezeBlockers, linkOf, newDraft, revisionOf } from './draft.ts';
-import { canonicalBytes, canonicalize, decodeJson, digestOf } from './jcs.ts';
+import { continuationOf, freezeBlockers, linkedToHead, linkOf, newDraft, revisionOf, sameContent, sameDraftIdentity } from './draft.ts';
+import { bytesEqual, canonicalBytes, canonicalize, decodeJson, digestOf } from './jcs.ts';
 import { buildPacket, deepFreeze, verifyPacket } from './packet.ts';
 import {
   UnsupportedSchemaError, ValidationError, brandId, parseDraft, parseFreezeRecord, parseHandoffStatus, parseReturnedCandidate,
@@ -33,6 +33,10 @@ export interface RequestSnapshot {
   readonly packets: readonly DecisionPacket[];
   /** Drafts consumed by freezes: recoverable history, never exported. */
   readonly history: readonly RequestDraft[];
+  /** The original continuation binds a replacement's identity even after further edits. */
+  readonly continuation?: RequestDraft;
+  /** Only the verified concurrent edit during freeze case, never a validation error. */
+  readonly freezeConflict?: boolean;
   readonly reviews: readonly ReviewEvent[];
   readonly candidates: readonly ReturnedCandidate[];
   /** Durable send records: at most one per packet, written before transport. */
@@ -134,6 +138,15 @@ export function candidateEvidence(candidate: ReturnedCandidate, digest: Digest):
   };
 }
 
+async function revisionFor(active: RequestDraft, event: ReviewEvent, candidate: ReturnedCandidate): Promise<RequestDraft> {
+  if (!event.revisionDraftId || event.requestId !== active.requestId || candidate.candidateId !== event.candidateId
+    || canonicalize(active.continuesFrom) !== canonicalize(event.packet) || canonicalize(candidate.packet) !== canonicalize(event.packet)) {
+    throw new ValidationError('review', 'The revision does not match this draft and returned candidate.');
+  }
+  const added = [candidateEvidence(candidate, await digestOf(candidate)), ...candidate.evidence];
+  return revisionOf(active, { reviewEventId: event.eventId, candidateId: candidate.candidateId }, added, event.revisionDraftId, event.at);
+}
+
 /**
  * Durable request lifecycle over an injected StoragePort. It has no dispatch
  * dependency at all: freezing can never send anything.
@@ -189,8 +202,18 @@ export class RequestStore {
         throw new ValidationError(key, 'packet lineage does not match its predecessor');
       }
       if (packet.lineage.rootPacketId !== (previous?.lineage.rootPacketId ?? packet.packetId)) throw new ValidationError(key, 'packet root mismatch');
-      if (record.consumed.draftId !== record.consumedDraft.draftId || record.consumed.revision !== record.consumedDraft.revision
-        || packet.lineage.draft.draftId !== record.consumed.draftId) throw new ValidationError(key, 'draft-consumed marker mismatch');
+      const { consumedDraft, continuation } = record;
+      if (consumedDraft.requestId !== requestId || packet.projectId !== consumedDraft.sources[0]?.projectId
+        || record.consumed.draftId !== consumedDraft.draftId
+        || record.consumed.revision !== consumedDraft.revision || canonicalize(packet.lineage.draft) !== canonicalize(record.consumed)
+        || packet.lineage.origin !== consumedDraft.origin || canonicalize(packet.lineage.review) !== canonicalize(consumedDraft.review)
+        || canonicalize(consumedDraft.continuesFrom) !== canonicalize(parent) || !sameContent(consumedDraft, packet)) {
+        throw new ValidationError(key, 'draft-consumed marker mismatch');
+      }
+      if (continuation.draftId === consumedDraft.draftId
+        || canonicalize(continuation) !== canonicalize(continuationOf(packet, consumedDraft, continuation.draftId, packet.frozenAt))) {
+        throw new ValidationError(key, 'continuation does not match the frozen packet');
+      }
       deepFreeze(record);
       records.push(record);
     }
@@ -200,11 +223,12 @@ export class RequestStore {
   /**
    * Reads one request and completes any interrupted freeze or revise. Stored
    * data that is invalid or from a newer schema opens read-only and is never
-   * rewritten.
+   * rewritten. Inspect mode verifies a pending user choice without repairing
+   * a different version that appeared during review.
    */
-  async open(requestId: RequestId): Promise<RequestSnapshot> {
+  async open(requestId: RequestId, mode: 'recover' | 'inspect' = 'recover'): Promise<RequestSnapshot> {
     keySafe(requestId, 'requestId');
-    const { storage, clock } = this.ports;
+    const { storage } = this.ports;
     const recovered: string[] = [];
     const problems: string[] = [];
     const guard = async <T>(what: string, read: () => Promise<T>, fallback: T): Promise<T> => {
@@ -252,10 +276,14 @@ export class RequestStore {
     }, [] as HandoffStatus[]);
 
     const consumed = stored && records.find(record => record.consumed.draftId === stored.draftId);
-    // A freeze can include unsaved edits, leaving an older draft to clean up. A divergent
-    // edit at or beyond the consumed revision is a competing save, even after a restart.
-    if (stored && consumed && stored.revision >= consumed.consumed.revision
-      && canonicalize(stored) !== canonicalize(consumed.consumedDraft)) {
+    if (stored && consumed && !sameDraftIdentity(stored, consumed.consumedDraft)) {
+      problems.push('The stored draft identity does not match the frozen request.');
+    }
+    // Legacy sessions can freeze edits without first flushing them.
+    // A divergent versioned draft cannot be classified by its edit count.
+    const freezeConflict = stored && consumed && (document !== undefined || stored.revision >= consumed.consumed.revision)
+      && canonicalize(stored) !== canonicalize(consumed.consumedDraft);
+    if (freezeConflict) {
       problems.push('Another edit was saved during freeze. The saved draft and frozen packet were kept.');
     }
     let readOnly: string | null = problems[0] ?? null;
@@ -274,12 +302,19 @@ export class RequestStore {
       if (draft && head && lastRevise?.revisionDraftId && lastRevise.packet.packetId === head.packet.packetId
         && draft.continuesFrom?.packetId === head.packet.packetId && draft.review?.reviewEventId !== lastRevise.eventId) {
         const candidate = candidates.find((item) => item.candidateId === lastRevise.candidateId);
-        if (candidate) {
-          const added = [candidateEvidence(candidate, await digestOf(candidate)), ...candidate.evidence];
-          draft = revisionOf(draft, { reviewEventId: lastRevise.eventId, candidateId: candidate.candidateId }, added, lastRevise.revisionDraftId, clock.now());
-          recovered.push('Completed an interrupted revise.');
+        if (candidate && lastRevise.packet.authoringDigest === head.packet.authoringDigest
+          && draft.draftId !== lastRevise.revisionDraftId && linkedToHead(draft, head.continuation, reviews)) {
+          const active = draft;
+          const replacement = await guard('Revision', () => revisionFor(active, lastRevise, candidate), null);
+          if (replacement) {
+            draft = replacement;
+            recovered.push('Completed an interrupted revise.');
+          } else {
+            readOnly = problems[0]!;
+            draft = stored;
+          }
         } else {
-          readOnly = 'A revise decision references a candidate that is not stored.';
+          readOnly = 'A revise decision does not match a stored packet and candidate.';
           draft = stored;
         }
       }
@@ -287,15 +322,33 @@ export class RequestStore {
 
     let draftBytes = storedBytes;
     if (!readOnly && draft && draft !== stored) {
-      draftBytes = canonicalBytes(draft);
-      draftDocumentRevision = await this.writeDraft(requestId, draftBytes, document === null ? null : draftDocumentRevision);
+      if (mode === 'inspect') {
+        readOnly = 'A draft replacement needs reconciliation.';
+        draft = stored;
+        recovered.length = 0;
+      } else {
+        draftBytes = canonicalBytes(draft);
+        draftDocumentRevision = await this.writeDraft(requestId, draftBytes, document === null ? null : draftDocumentRevision);
+      }
     }
     this.states.set(requestId, { active: readOnly ? null : draft?.draftId ?? null, draftDocumentRevision, readOnly, unknown: false });
     return {
       requestId, draft, draftBytes, packets: records.map((record) => record.packet),
+      ...(records.length ? { continuation: records.at(-1)!.continuation } : {}),
+      freezeConflict: Boolean(freezeConflict && consumed === records.at(-1) && problems.length === 1),
       ...(draftDocumentRevision === undefined ? {} : { draftDocumentRevision }),
       history: records.map((record) => record.consumedDraft), reviews, candidates, sends, handoff, readOnly, recovered,
     };
+  }
+
+  /** Pin the final read after the other, independently stored request records have been checked. */
+  async matchesDraft(draft: RequestDraft, revision: number | undefined): Promise<boolean> {
+    const key = keys.draft(keySafe(draft.requestId, 'requestId'));
+    const { storage } = this.ports;
+    const document = storage.draftDocuments ? await storage.draftDocuments.read(key) : undefined;
+    if (document?.revision !== revision) return false;
+    const bytes = document === undefined ? await storage.readDocument('workspace', key) : document?.bytes;
+    return !!bytes && bytesEqual(bytes, canonicalBytes(draft));
   }
 
   private async writeDraft(requestId: RequestId, bytes: Uint8Array, expectedRevision: number | null | undefined): Promise<number | undefined> {
@@ -368,7 +421,7 @@ export class RequestStore {
   /**
    * Appends an accept/revise/defer decision for a returned candidate. Revise
    * also starts a new draft linked to the reviewed packet, carrying `active`
-   * (the session's current draft, including unsent edits) and all evidence.
+   * (the session's saved draft, including unsent edits) and all evidence.
    */
   async recordReview(input: {
     readonly requestId: RequestId;
@@ -377,6 +430,7 @@ export class RequestStore {
     readonly note?: string;
     readonly judgments?: readonly ClaimJudgment[];
     readonly active?: RequestDraft | null;
+    readonly expectedRevision?: number | undefined;
   }): Promise<ReviewResult> {
     const { storage, clock, ids } = this.ports;
     const candidate = parseReturnedCandidate(input.candidate);
@@ -392,6 +446,7 @@ export class RequestStore {
     }
     const active = input.active ?? null;
     if (input.decision === 'revise') {
+      if ('expectedRevision' in input && input.expectedRevision !== expectedRevision) throw new StaleDraftError('Check the saved draft revision before revising.');
       if (index !== records.length - 1) throw new StaleDraftError('Only the latest packet can be revised; a newer packet already supersedes this one.');
       if (!active || active.draftId !== state.active || active.continuesFrom?.packetId !== reviewed.packetId) throw new StaleDraftError('The active draft does not continue the reviewed packet.');
     }
@@ -405,21 +460,23 @@ export class RequestStore {
       judgments: input.judgments ?? [],
       ...(input.decision === 'revise' ? { revisionDraftId: brandId(ids.next('draft')) } : {}),
     });
+    const draft = input.decision === 'revise' && active ? await revisionFor(active, event, candidate) : null;
+    if (draft && active && !await this.matchesDraft(active, expectedRevision)) {
+      throw new StaleDraftError('The draft changed before the decision could be recorded. Check the saved draft.');
+    }
     try {
       await storage.appendEvent('workspace', keys.review(requestId), canonicalBytes(event));
     } catch (error) {
       state.unknown = true;
       throw new OutcomeUnknownError('Review decision', error);
     }
-    if (input.decision !== 'revise' || !active || !event.revisionDraftId) return { event, draft: null, cleanup: 'done' };
-    const added = [candidateEvidence(candidate, await digestOf(candidate)), ...candidate.evidence];
-    const draft = revisionOf(active, { reviewEventId: event.eventId, candidateId: candidate.candidateId }, added, event.revisionDraftId, at);
+    if (!draft) return { event, draft: null, cleanup: 'done' };
     state.active = draft.draftId;
     try {
       state.draftDocumentRevision = await this.writeDraft(requestId, canonicalBytes(draft), expectedRevision);
       return { event, draft, cleanup: 'done' };
     } catch {
-      // The appended event is authoritative; autosave or the next open writes this exact draft.
+      // The appended event is authoritative. Reopening can complete the replacement.
       return { event, draft, cleanup: 'pending' };
     }
   }
