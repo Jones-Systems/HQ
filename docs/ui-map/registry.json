@@ -986,7 +986,8 @@
     "apps/desktop/src/PresentationShell.tsx",
     "apps/desktop/src/shell/toast-scope.ts",
     "packages/hq-ui/src/feedback/feedback.css",
-    "apps/desktop/src/shell/weekly-confirmation.css"
+    "apps/desktop/src/shell/weekly-confirmation.css",
+    "apps/desktop/src/shell/shell.css"
    ],
    "selectors": [
     {
@@ -13546,7 +13547,8 @@
     "modules/work/nav/undo.ts",
     "packages/hq-ui/src/feedback/ToastViewport.tsx",
     "packages/hq-ui/src/feedback/feedback.css",
-    "apps/desktop/src/shell/weekly-confirmation.css"
+    "apps/desktop/src/shell/weekly-confirmation.css",
+    "apps/desktop/src/shell/shell.css"
    ],
    "selectors": [
     {
@@ -14381,7 +14383,8 @@
     "modules/work/views/working-position.ts",
     "apps/desktop/src/shell/weekly-confirmation.css",
     "modules/work/views/frame.css",
-    "tests/acceptance/studio-board/scheduled-card.mjs"
+    "tests/acceptance/studio-board/scheduled-card.mjs",
+    "apps/desktop/src/shell/shell.css"
    ],
    "selectors": [
     {

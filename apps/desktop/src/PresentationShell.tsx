@@ -36,7 +36,6 @@ import { CommandPalette, type SettingsTarget, isSectionSwitch, useShellShortcuts
 import { GettingStarted } from './onboarding';
 import { designPlaces, designTree } from './navigation/primary';
 import './shell/shell.css';
-import './shell/weekly-confirmation.css';
 
 const CONTEXT = parseProjectContext({ id: WORKSPACE_SCOPE, name: 'Local projects' })!;
 /** Social, Work and Wiki keep this context and their references across Design project switches. */

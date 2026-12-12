@@ -1,3 +1,5 @@
+@import './weekly-confirmation.css';
+
 /* The navigation and workspace meet at one edge. The live width is applied through CSSOM. */
 
 .shell {
