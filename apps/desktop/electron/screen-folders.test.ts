@@ -53,6 +53,61 @@ it('uses only opaque, bounded, unique priority hints for previously selected fol
   expect(result.collections).toHaveLength(1);
 });
 
+it('keeps the fifth folder’s subscription whole when its seventh release pushes the total over 1,200 screens', async () => {
+  const { home, choose } = await fixture();
+  const pixels = syntheticPng(1);
+  const hash = 'sha256:' + createHash('sha256').update(pixels).digest('hex');
+  let releases = 6;
+  const host = createScreenFolderHost(home, choose, async folder => {
+    const count = folder.label === 'Folder 5' ? releases : 8;
+    const opaque = (kind: string, n: number) => 'studio-' + kind + '-' + createHash('sha256').update(folder.id + ':' + n).digest('hex');
+    const screens = Array.from({ length: count * 31 }, (_, i) => {
+      const run = Math.floor(i / 31) + 1;
+      const key = 'view-' + (i % 31);
+      return {
+        id: opaque('screen', i), key, title: key, route: '/', build: 'ci-' + run, buildId: opaque('build', run),
+        release: true as const, bytes: pixels.length, digest: hash, width: 32, height: 20,
+      };
+    });
+    const orders = new Map(screens.map(screen => [screen.id, screen.build]));
+    return {
+      state: 'ready',
+      collections: [{ id: opaque('project', 0), folderId: folder.id, title: folder.label, screens }],
+      read: async () => pixels,
+      order: ({ id }) => orders.has(id) ? { id, order: orders.get(id)!, comparison: null } : null,
+    };
+  });
+  const records = createBridgeWorkspaceDocuments(createMemoryTransport().transport);
+  const controller = createScreenLibrary(host as ScreenLibraryTransport, records, createProjectContentEvents());
+  for (let i = 1; i <= 5; i++) {
+    const path = join(home, 'source-' + i);
+    await mkdir(path);
+    choose.mockResolvedValueOnce(path);
+    await controller.choose();
+  }
+  const initial = controller.snapshot().collections;
+  expect(initial.map(row => row.screens.length)).toEqual([248, 248, 248, 248, 186]);
+  expect(await controller.connect(initial[4]!)).toBeDefined();
+  expect(controller.snapshot().added).toBe(186);
+
+  releases = 7;
+  await controller.refresh();
+  const grown = controller.snapshot();
+  expect(grown).toMatchObject({ added: 31, problem: null });
+  expect(grown.folders.map(folder => folder.state)).toEqual(['ready', 'ready', 'ready', 'partial', 'ready']);
+  const ids = initial.map(row => row.id);
+  expect(grown.collections.map(row => row.id)).toEqual([ids[0], ids[1], ids[2], ids[4]]);
+  expect(grown.collections.map(row => row.screens.length)).toEqual([248, 248, 248, 217]);
+  const dropped = initial[3]!.screens[0]!;
+  expect(await host.call('studio.image', { id: dropped.id, digest: hash })).toEqual({ ok: false, kind: 'stale' });
+  expect(await host.call('studio.order', { screens: [{ id: dropped.id }] })).toEqual({ ok: false, kind: 'stale' });
+
+  const rotated = library(await host.call('studio.list', { preferred: [...ids.slice(1), ids[0]!] }));
+  expect(rotated.collections.map(row => row.id)).toEqual(ids.slice(1));
+  expect(rotated.folders.map(folder => folder.state)).toEqual(['partial', 'ready', 'ready', 'ready', 'ready']);
+  expect(await host.call('studio.image', { id: dropped.id, digest: hash })).toEqual({ ok: true, value: pixels });
+});
+
 it('requires explicit reconnection when a different child replaces a subscribed project at the same name', async () => {
   const { home, first, choose } = await fixture();
   const child = join(first, 'Storefront');

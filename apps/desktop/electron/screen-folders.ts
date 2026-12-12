@@ -17,6 +17,10 @@ export interface FolderIndex {
   order?(screen: ScreenReleaseQuery): ScreenReleaseResult | null;
 }
 interface Reader { readonly folder: SavedFolder; readonly index: FolderIndex; readonly digest: string }
+interface Candidate {
+  folder: SavedFolder; index: FolderIndex; collection: ScreenCollection;
+  report: { state: ScreenFolder['state'] }; rank: number; admitted: boolean;
+}
 const MAX_FOLDERS = 8;
 const MAX_SCREENS = 1200;
 const MAX_IMAGE = 16 * 1024 * 1024;
@@ -84,32 +88,47 @@ export function createScreenFolderHost(userData: string, choose: () => Promise<s
 
   async function list(folders: SavedFolder[], preferred: readonly string[] = []): Promise<ScreenLibrary> {
     const status: ScreenFolder[] = [];
-    const collections: ScreenCollection[] = [];
-    const next = new Map<string, Reader>();
-    const knownCollections = new Set<string>();
+    const priority = new Map(preferred.map((id, rank) => [id, rank]));
+    const candidates: Candidate[] = [];
+    readers.clear();
     for (const folder of folders) {
       const { id, label } = folder;
       try {
         if (await identity(folder.path) !== folder.identity) throw Error('Folder changed');
         const index = await scan(folder, preferred);
         if (await identity(folder.path) !== folder.identity) throw Error('Folder changed');
-        let state = index.state;
-        if (state !== 'unavailable') for (const collection of index.collections) {
+        const report = { id, label, state: index.state };
+        const rows: Candidate[] = [];
+        if (report.state !== 'unavailable') for (const collection of index.collections) {
           const ids = new Set(collection.screens.map(screen => screen.id));
-          if (collection.folderId !== id || knownCollections.has(collection.id) || ids.size !== collection.screens.length
-            || next.size + ids.size > MAX_SCREENS || ids.size === 0 || collection.screens.some(screen =>
-              next.has(screen.id) || screen.bytes < 1 || screen.bytes > MAX_IMAGE)) {
-            state = 'partial';
+          if (collection.folderId !== id || ids.size !== collection.screens.length || !ids.size
+            || collection.screens.some(screen => screen.bytes < 1 || screen.bytes > MAX_IMAGE)) {
+            report.state = 'partial';
             continue;
           }
-          knownCollections.add(collection.id);
-          collections.push(collection);
-          for (const screen of collection.screens) next.set(screen.id, { folder, index, digest: screen.digest });
+          rows.push({ folder, index, report, collection, rank: priority.get(collection.id) ?? preferred.length, admitted: false });
         }
-        status.push({ id, label, state });
+        candidates.push(...rows);
+        status.push(report);
       } catch { status.push({ id, label, state: 'unavailable' }); }
     }
+
+    // Spend the shared budget in subscription turn order, but present the original folder and collection order.
+    const next = new Map<string, Reader>();
+    const knownCollections = new Set<string>();
+    for (const candidate of [...candidates].sort((a, b) => a.rank - b.rank)) {
+      const { folder, index, report, collection } = candidate;
+      if (knownCollections.has(collection.id) || next.size + collection.screens.length > MAX_SCREENS
+        || collection.screens.some(screen => next.has(screen.id))) {
+        report.state = 'partial';
+        continue;
+      }
+      knownCollections.add(collection.id);
+      candidate.admitted = true;
+      for (const screen of collection.screens) next.set(screen.id, { folder, index, digest: screen.digest });
+    }
     readers = next;
+    const collections = candidates.filter(candidate => candidate.admitted).map(candidate => candidate.collection);
     return { folders: status, collections };
   }
 

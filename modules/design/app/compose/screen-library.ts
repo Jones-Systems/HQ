@@ -131,13 +131,21 @@ export function createScreenLibrary(source: ScreenLibraryTransport, records: Wor
   }
 
   let previousFirst: string | undefined;
-  async function scan(items: readonly Subscription[]) {
+  async function scan(items: readonly Subscription[], retry?: readonly ScreenCollection[]) {
     const active = [...new Set(items.map(item => item.collectionId)
       .filter(id => /^studio-project-[a-f0-9]{64}$/u.test(id)))];
-    // The host creates a new reader per scan. Take turns when several large releases share a folder.
-    const start = active.findIndex(id => id === previousFirst) + 1;
-    const preferred = [...active.slice(start), ...active.slice(0, start)].slice(0, 1200);
-    previousFirst = preferred[0];
+    let turns: string[];
+    if (retry) {
+      // Recover invalidated reads first without consuming the next ordinary refresh's turn.
+      const stale = new Set(retry.map(collection => collection.id));
+      turns = [...active.filter(id => stale.has(id)), ...active.filter(id => !stale.has(id))];
+    } else {
+      // The host creates a new reader per scan. Take turns within folders and across the shared screen budget.
+      const start = active.findIndex(id => id === previousFirst) + 1;
+      turns = [...active.slice(start), ...active.slice(0, start)];
+      previousFirst = turns[0];
+    }
+    const preferred = turns.slice(0, 1200);
     const response = await source.call('studio.list', preferred.length ? { preferred } : {});
     if (!response.ok) throw Error('Folder list unavailable.');
     return response.value;
@@ -172,7 +180,7 @@ export function createScreenLibrary(source: ScreenLibraryTransport, records: Wor
     if (stale.length) {
       // A release can rotate out between discovery and its first image read.
       // Retry only invalidated reads, never a storage failure or an uncertain save.
-      const refreshed = await scan(state.items).catch(() => null);
+      const refreshed = await scan(state.items, stale).catch(() => null);
       const next = refreshed && (await subscriptions(records)).revision === state.revision ? refreshed : null;
       if (next) patch(next);
       for (const old of stale) {
