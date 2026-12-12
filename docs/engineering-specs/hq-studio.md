@@ -141,6 +141,17 @@ and saved captures in their existing record and blob formats.
   the observed revision at write time. If the reply goes missing, recognize
   success only by reading back the attempted document and next revision.
   A competing save leaves the local edits available for recovery.
+- Keep pending text protected until a durable save or deliberate discard.
+  Closing immediately after typing must hold the window open while drafts
+  flush. An unconfirmed visual edit requires an explicit save or discard.
+  Never turn a quit attempt into a submission.
+- A live proposal reserves its request identity before creation. Two
+  windows resuming it must agree on a single stored request or stop for
+  review. Validate the exact source, description and selected marks.
+- A second editor may freeze or revise the draft during review. Keep the
+  local copy available, show the saved version and recheck it before any
+  explicit discard. Recover Revise from the original event time and the
+  exact input the reviewer saw. Never borrow new text from another writer.
 - A source bookmark uses a separate workspace document. Manual entry and a
   single URI-list drop share a review. Neither loads a site or adopts images.
   File drops keep their own review and no bookmark is written on drop. A legacy capture
@@ -168,6 +179,10 @@ After scheduling on Weekly plan, keep the title, date kind, exact time and
 next action readable immediately. Use a stable confirmation row outside the
 scrolling days. Preserve earlier Undo choices, F8 and the planning-only
 message. Confirm that no notification control can intercept the card.
+Measure date and time controls before a test helper scrolls the enlarged
+card into view. A deliberate scroll takes precedence over automatic reveal.
+When the Inbox confirmation appears, Archive and the last line in the
+card must remain reachable in both the sheet and the wide side panel.
 <!-- codex-section:end id="spec.hq-studio#impl.schedule.001" -->
 
 <!-- codex-section:begin id="spec.hq-studio#test.acceptance.001" -->

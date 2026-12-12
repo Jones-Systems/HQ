@@ -155,6 +155,35 @@ a manual scroll and clearance around the saved screen description. Also
 check the full replacement identifier by keyboard and confirm that dropping
 a source link requires a separate save.
 
+At `698ac711` the Mac build passed the References typecheck, 49 focused
+interaction tests and 15 map checks. Two review trials passed 38 steps
+and 162 hit checks. Both walkthrough trials passed 30 steps and 72 footer
+checks. Expanded history stayed clear at normal size. A diagnostic found
+the saved card could scroll out of view after closing history and doubling
+text. At `c0eda151`, a Linux run showed part of Plan for… below the pane.
+Check the enlarged card before the driver scrolls it. A narrow replacement
+also needed a manual scroll to see the full version identifier.
+
+At `9aaddf94`, the Mac build and 129 focused tests passed. In the real
+window, immediate Quit was prevented within 2.8 ms for a saved screen
+annotation and 3.0 ms for a Request. Both saved the last edit, closed on
+the next attempt and restored the exact record on restart. Neither sent
+a request. Both update trials and both review sizes passed. The synthetic
+Planner used Python 3.13.17. The Inbox confirmation still covered the
+card footer. Subsequent changes measure that clearance independently
+of the schedule and verify the controls while the notice remains visible.
+
+Source review on `c0eda151` found two ways to starve a subscription,
+including a stale read taking another project’s turn. By `9aaddf94`,
+connected collections had priority across folders and a retry preserved
+the next turn. The review also found immediate Quit could lose local
+text. The close checks above cover saved annotations and Requests.
+At `e2b32261` inspection found three further cases to exercise. Close
+during an unfinished visual edit, reconcile after another window revises
+and freezes, and interrupt Revise while a competing editor saves. Keep
+all three open until their own checks pass. The creation race requires
+one winning draft even when both clients propose identical bytes.
+
 The integration owner keeps synthetic captures in private evidence.
 Only inspected examples move to ignored PR media staging in the task
 checkout. Remove the staging copies after upload and reader verification.

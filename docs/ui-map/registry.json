@@ -3207,7 +3207,8 @@
     "Choose a link, name it, pick a screen or Back in link history, or remove it. Existing route, external or missing targets can be displayed. The picker does not author new external addresses",
     "New or changed rectangles need positive size within the viewport. Scrim dismissal is off. Saving and discard confirmation suspend body edits",
     "F8 reaches the notification actions. Keep editing returns focus to the preceding field or Cancel. Confirmation blocks Save while the editor is waiting for the discard choice",
-    "Tab from the replacement picker to Version ID. Enter reveals or hides the exact saved ID without saving the flow"
+    "Tab from the replacement picker to Version ID. Enter reveals or hides the exact saved ID without saving the flow",
+    "Opening Version ID brings the wrapped identifier into view and keeps focus on the disclosure"
    ],
    "keyboard": [
     "Tab through link and destination controls. X, Y, Width and Height provide a keyboard alternative to dragging. Cancel or Escape can prompt before discarding"
@@ -3580,7 +3581,8 @@
     "The modal opens on a heading with preserved image or loading, unavailable and link-only states. Hide details enlarges the stage. Actual size adds a focusable pan region. Fit image returns to the fitted view",
     "Inspect provenance, rights and usage, star, use in project, queue for Taste, manage collections or edit title, notes and patterns. Failed writes keep the draft. Link-only entries offer copy and separate screenshot import",
     "Moving within results resets the detail scroll and focuses the heading or count. Closing attempts to restore the source card. Filter changes can remove it",
-    "The inspector stays mounted while hidden. Unsaved detail edits can survive stepping and closing within the same mounted library. A missing clipboard callback offers Show address"
+    "The inspector stays mounted while hidden. Unsaved detail edits can survive stepping and closing within the same mounted library. A missing clipboard callback offers Show address",
+    "A repeated bookmark opens the original with an inline Already saved message. Closing or stepping away clears the message"
    ],
    "keyboard": [
     "Left/Right navigate outside text, selection and zoomed controls. Arrows pan a focused full-size image. Escape closes the dialog"
@@ -4292,7 +4294,9 @@
    "sources": [
     "modules/work/nav/DetailSheet.tsx",
     "modules/work/nav/WorkDomain.tsx",
-    "modules/work/detail/CardDetail.tsx"
+    "modules/work/detail/CardDetail.tsx",
+    "modules/work/detail/notification-clearance.ts",
+    "modules/work/nav/nav.css"
    ],
    "selectors": [
     {
@@ -4305,7 +4309,8 @@
     }
    ],
    "states": [
-    "shared `Dialog` containing CardDetail below 720 px; side pane above"
+    "shared `Dialog` containing CardDetail below 720 px; side pane above",
+    "When a notification covers the bottom of the sheet, the dialog body shortens so the last actions can scroll into view"
    ],
    "keyboard": [
     "Dialog focus trap; Escape closes and restores focus to the card"
@@ -6977,7 +6982,8 @@
     "Enter a public HTTP or HTTPS address, optional title, comma-separated patterns, collection and notes. Validation rejects credentials and recognized secret parameters. The bookmark preserves the fragment",
     "Saving a link does not visit the page or download an image. A duplicate with changed details preserves the original and offers View saved link. Previously removed links stay removed",
     "Links and their memberships use a separate workspace document. Copy address requires a clipboard callback. Otherwise Show address offers manual selection. Import screenshot queues a separate review",
-    "A drop prefills one address from a bounded URI list. No navigation or write occurs on drop. Cancel discards the suggestion. Save link uses the same validation and duplicate check as manual entry"
+    "A drop prefills one address from a bounded URI list. No navigation or write occurs on drop. Cancel discards the suggestion. Save link uses the same validation and duplicate check as manual entry",
+    "The repeat notice stays with the original link in the viewer. A later Save link dialog keeps its actions clear"
    ],
    "keyboard": [
     "Source URL receives focus. Invalid address or patterns focus their field. Submit or cancel the dialog. Outside clicks do not dismiss it"
@@ -8107,7 +8113,8 @@
     "Replace version keeps the step identity, start, order and compatible links. Existing comments remain on the original capture",
     "Earlier and Later reorder the selection. Set as start and Remove screen each have a full row to keep the two actions separate",
     "The editor keeps actions clear of notifications and scrolls the steps separately where space permits. Save keeps its position as brief confirmations expire",
-    "The selected step announces the version and label. Version ID reveals the complete identifier and follows both replacement and Undo"
+    "The selected step announces the version and label. Version ID reveals the complete identifier and follows both replacement and Undo",
+    "A narrow screen order pane scrolls to reveal the identifier as soon as Version ID opens"
    ],
    "keyboard": [
     "Mod+Enter saves. Mod+Z outside an input undoes a draft edit. Cancel on a dirty draft offers Keep editing or Discard changes"
@@ -9945,7 +9952,8 @@
     "modules/design/app/compose/request-source.css",
     "modules/design/requests/ui/DraftEditor.css",
     "modules/design/requests/ui/DraftEditor.tsx",
-    "modules/design/app/sections/requests/thread-handoff.css"
+    "modules/design/app/sections/requests/thread-handoff.css",
+    "modules/design/requests/ui/DraftConflict.tsx"
    ],
    "selectors": [
     {
@@ -10050,6 +10058,40 @@
     {
      "kind": "class",
      "value": "hqd-draft-actions"
+    },
+    {
+     "kind": "name",
+     "value": "Review saved version",
+     "role": "button"
+    },
+    {
+     "kind": "name",
+     "value": "Use the saved version?",
+     "role": "dialog"
+    },
+    {
+     "kind": "name",
+     "value": "Keep my edits",
+     "role": "button"
+    },
+    {
+     "kind": "name",
+     "value": "Copy local draft",
+     "role": "button"
+    },
+    {
+     "kind": "name",
+     "value": "Select local draft",
+     "role": "button"
+    },
+    {
+     "kind": "name",
+     "value": "Discard my edits and use saved version",
+     "role": "button"
+    },
+    {
+     "kind": "class",
+     "value": "hqr-recovery-versions"
     }
    ],
    "states": [
@@ -10063,7 +10105,8 @@
     "Leaving the editor starts a pending save. Window close waits for the draft guard and keeps storage available on cancellation",
     "Each window saves against its last observed draft revision. Competing changes preserve the stored draft. An uncertain acknowledgement requires matching readback before the editor can confirm it.",
     "Inspect source shows the saved capture and the draft’s own marks after verifying the exact project and version. Switching sources or hiding marks does not attach an image or change the draft",
-    "Draft actions pair Review handoff and Plan review with the saved source. Review checks the recipient and text before sharing. Freeze request saves a fixed local copy and lists blockers separately. Samples omit connected actions"
+    "Draft actions pair Review handoff and Plan review with the saved source. Review checks the recipient and text before sharing. Freeze request saves a fixed local copy and lists blockers separately. Samples omit connected actions",
+    "When Reconcile finds a competing saved version, compare both drafts. Copy the private local text or select it manually. Keep my edits and Escape retain the local changes. Explicit discard checks the saved revision again before replacing them"
    ],
    "keyboard": [
     "Use tab controls and native row buttons. A missing draft allows explicit selection or Try again"
@@ -10105,7 +10148,8 @@
     "modules/design/requests/ui/requests.css",
     "modules/design/app/compose/closure-views.tsx",
     "modules/design/app/sections/requests/Workbench.tsx",
-    "modules/design/app/sections/requests/handoff.ts"
+    "modules/design/app/sections/requests/handoff.ts",
+    "modules/design/requests/ui/DraftConflict.tsx"
    ],
    "selectors": [
     {
@@ -10177,6 +10221,16 @@
     {
      "kind": "attr",
      "value": "data-resolved"
+    },
+    {
+     "kind": "name",
+     "value": "Full local draft",
+     "role": "textbox"
+    },
+    {
+     "kind": "name",
+     "value": "Full saved draft",
+     "role": "textbox"
     }
    ],
    "states": [
@@ -10184,7 +10238,8 @@
     "No versions offers Open Projects. No usable version explains the hold. A failed read offers Try again. An uncertain creation keeps the selection and calls for reconciliation",
     "The draft references an exact saved version. Edit sources, destination, private attachments, annotations and clarifications before freezing. Freeze explains missing requirements and does not dispatch",
     "A manual handoff requires an unassigned request without selected attachments or prior delivery. Bound destinations and existing receipts belong in Runs",
-    "The list and editor identify the saved view and version. Displayed save times include the Eastern zone abbreviation"
+    "The list and editor identify the saved view and version. Displayed save times include the Eastern zone abbreviation",
+    "A conflict preserves both texts for review. Choosing the newer draft never retries a write whose outcome is unknown"
    ],
    "keyboard": [],
    "shared": [
@@ -10295,7 +10350,8 @@
     "The review lists provenance, returned artifacts and claims. The desktop composition supplies an unavailable notice for the before/after slot even when a comparable pair exists",
     "A claim can be confirmed or disputed. Simulated and owner-reported returns carry notices. Unsupported returns explain why review is unavailable",
     "A decision note and Accept, Revise, Defer or Reject append history. Reject starts no new draft or work",
-    "The review identifies the answered packet by sequence, frozen time and baseline. A versionless candidate can carry claims and artifacts without a comparison"
+    "The review identifies the answered packet by sequence, frozen time and baseline. A versionless candidate can carry claims and artifacts without a comparison",
+    "Revise saves pending local edits before recording the decision. Its replacement uses the decision time when recovering an interrupted save"
    ],
    "keyboard": [],
    "shared": [
@@ -11053,7 +11109,8 @@
     "modules/design/app/compose/views/InteractivePanel.tsx",
     "modules/design/app/compose/interactive-workspace.ts",
     "modules/design/app/compose/interactive-authoring.ts",
-    "modules/design/app/compose/preview-navigation.ts"
+    "modules/design/app/compose/preview-navigation.ts",
+    "modules/design/app/compose/views/InteractiveDrafts.tsx"
    ],
    "selectors": [
     {
@@ -11113,6 +11170,16 @@
     {
      "kind": "text",
      "value": "Edit mockup"
+    },
+    {
+     "kind": "name",
+     "value": "I checked, resume editing",
+     "role": "button"
+    },
+    {
+     "kind": "name",
+     "value": "Clear draft",
+     "role": "button"
     }
    ],
    "states": [
@@ -11120,7 +11187,8 @@
     "Edit, revisit, remove, undo or redo a comment. Filter by revisit and choose which matching comments to include. Check anchors appears for Pick or Cite marks",
     "Review the capture reference and included comments. An earlier description needs confirmation for a changed capture. Saving requires the current version, source revision, completed edits and nonempty description",
     "Save unsent request writes a local draft with references. Open Requests sets project context and selects the receipt only for its matching version. Neither action sends work",
-    "Visual edit needs a loaded image, writable comments and no unfinished note edit. Edit mockup reopens a saved visual comment"
+    "Visual edit needs a loaded image, writable comments and no unfinished note edit. Edit mockup reopens a saved visual comment",
+    "Check Requests before resuming a pending proposal. Its reserved ID belongs to the capture, selected comments and description. Restoring that proposal can recover the original request. Copy any divergent text before clearing. An older pending proposal without an ID requires manual inspection"
    ],
    "keyboard": [
     "Tab through review actions. Space toggles inclusion. Back to preview restores the workbench"
@@ -14582,6 +14650,10 @@
     {
      "kind": "class",
      "value": "wv-project-note"
+    },
+    {
+     "kind": "attr",
+     "value": "data-following-date"
     }
    ],
    "states": [
@@ -14593,7 +14665,8 @@
     "Weekly planning shortcuts explains movement, capture and scheduling. Drag previews the drop effect. Touch uses a 320 ms hold. Escape or a lost window cancels the gesture. Paused cards explain why they cannot move",
     "Returning from a Wiki page restores the visible week, backlog and day list positions, and focus on the original card when still available.",
     "The desktop week reserves its scope row for save confirmation and Undo. A saved date remains in view when the confirmation row grows. Scrolling the days manually ends this behavior",
-    "The confirmation row sizes to the project note’s line height when only labels are enlarged. Each line and action can be reached within notification history"
+    "The confirmation row sizes to the project note’s line height when only labels are enlarged. Each line and action can be reached within notification history",
+    "Opening history or enlarging labels keeps the scheduled controls in view. Manual scrolling or focusing a different card stops the follow behavior. A change to the scroll range alone preserves it"
    ],
    "keyboard": [
     "Page Up/Down changes weeks, T returns to this week and W opens hours",
@@ -14788,7 +14861,9 @@
     "modules/work/detail/edits.ts",
     "modules/work/detail/detail.css",
     "modules/work/references/WorkLinks.tsx",
-    "modules/work/references/review.ts"
+    "modules/work/references/review.ts",
+    "modules/work/detail/notification-clearance.ts",
+    "modules/work/nav/nav.css"
    ],
    "selectors": [
     {
@@ -14858,6 +14933,10 @@
     {
      "kind": "attr",
      "value": "data-advanced"
+    },
+    {
+     "kind": "class",
+     "value": "work-detail-foot"
     }
    ],
    "states": [
@@ -14865,7 +14944,8 @@
     "fields Why, Priority, Kind, Horizon, dates, labels, checklist, notes, HQ links, references",
     "save indicator: Unsaved changes / Saving… / Saved / Save result unknown / Offline · kept on this device",
     "changed elsewhere and archived banners; item missing from the snapshot title; loading the Planner",
-    "Design review links use a neutral snapshot. Work separates links for the active Design project from ordinary workspace links and read-only entries"
+    "Design review links use a neutral snapshot. Work separates links for the active Design project from ordinary workspace links and read-only entries",
+    "The card scroll area leaves room for overlapping confirmations. Scroll to Archive and the planning note while Inbox Undo remains available"
    ],
    "keyboard": [
     "checklist rows reorder with Move step up/down; Escape closes the sheet and restores focus to the card"
@@ -14910,7 +14990,8 @@
     "modules/work/board/SyncStatus.tsx",
     "apps/desktop/src/shell/Rail.tsx",
     "apps/desktop/src/shell/section-navigation.tsx",
-    "modules/work/capture/review.ts"
+    "modules/work/capture/review.ts",
+    "modules/work/nav/nav.css"
    ],
    "selectors": [
     {
@@ -14985,7 +15066,8 @@
     "Capture feedback can target the Inbox list, Status board entry or current Work rail button. Ordinary offline capture can explicitly retain an HQ draft",
     "HQ drafts lists local drafts. Unknown outcomes go through the Work Check path without automatic resubmission",
     "Plan review seeds Review design request. It requires an online Planner with HQ links and an exact request revision. Existing matches offer Open card. Example, pending, held, changed or unsupported states can prevent creation",
-    "Create in Work rechecks both owners and validates the returned link before opening its card. Unverified saves require checking Work. This path has no offline draft or Save and add another"
+    "Create in Work rechecks both owners and validates the returned link before opening its card. Unverified saves require checking Work. This path has no offline draft or Save and add another",
+    "Weekly plan makes extra room beside the capture field for Status or date… with enlarged labels"
    ],
    "keyboard": [
     "N opens ordinary capture. Escape dismisses an idle dialog. Enter saves from the title and Shift+Enter adds another in ordinary capture. Linked review requires Create in Work"
