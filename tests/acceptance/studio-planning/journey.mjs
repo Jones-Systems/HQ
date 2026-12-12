@@ -3,7 +3,7 @@ import { assertNoServiceMutations } from '../fixtures/http.mjs';
 
 const title = 'Review trail notes';
 const wikiPage = 'bl/policies/retry-policy.md';
-const writes = ledger => ledger.filter(entry => entry.method !== 'GET');
+export const writes = ledger => ledger.filter(entry => entry.method !== 'GET');
 const describe = ({ method, path, status }) => [method, path, status];
 const rail = domain => `button[data-rail-item="${domain}"]`;
 const section = id => `button[data-hq-nav-id="${id}"]`;
@@ -31,26 +31,10 @@ async function shownTime(ui, selector, expected) {
   }, [selector, expected]);
 }
 
-export async function journey(ui, fixtures, report, step) {
-  const { work, social } = fixtures;
-  const seen = report.observations;
-  const initial = await work.state();
-  assert.deepEqual(initial.items, []);
-  await step('Open Work and Weekly plan', async () => {
-    if (await ui.read(() => [...document.querySelectorAll('.gs-card button')].some(b => b.offsetWidth && b.innerText.trim() === 'Hide'))) {
-      await ui.click('.gs-card button', 'Hide');
-      await ui.settle();
-    }
-    await openDomain(ui, 'work');
-    await ui.click(section('work:week'));
-    await ui.poll(() => work.ledger.some(r => r.path === '/api/state' && r.status === 200), 'live Planner read');
-    await ui.wait('empty backlog loaded', () => document.querySelector('[data-plan-zone="backlog"]')?.innerText.includes('No other open items.'));
-    assertNoServiceMutations(work.ledger, 'Work before capture');
-  });
-
+export function plannerReadback(ui, work, report, initial, title) {
   // Wait only for the response. Each UI intent is issued once and checked against
   // an independent service read, including the same item and date identifiers.
-  async function saved(name, revision) {
+  return async function saved(name, revision) {
     const request = await ui.poll(() => {
       const entry = writes(work.ledger)[revision - 1];
       return (entry?.status || entry?.error) && entry;
@@ -59,7 +43,7 @@ export async function journey(ui, fixtures, report, step) {
     const state = await work.state();
     assert.equal(state.items.length, 1);
     const item = state.items[0];
-    seen[name] = { id: item.id, revision: item.revision, dates: item.dates, stateVersion: state.state_version };
+    report.observations[name] = { id: item.id, revision: item.revision, dates: item.dates, stateVersion: state.state_version };
     assert.equal(item.title, title);
     assert.equal(item.status, 'inbox');
     assert.equal(item.revision, revision);
@@ -67,20 +51,11 @@ export async function journey(ui, fixtures, report, step) {
     assert.equal(state.state_version, initial.state_version + revision);
     assert.equal(writes(work.ledger).length, revision);
     return item;
-  }
+  };
+}
 
-  await step('Capture into the backlog with Enter', async () => {
-    await ui.fill('.wd-capture-input', title);
-    await ui.key('Enter');
-    const item = await saved('capture', 1);
-    report.itemId = item.id;
-    assert.deepEqual(item.dates, []);
-    await ui.wait('captured backlog card', ({ id, title }) => {
-      const card = document.querySelector('[data-plan-zone="backlog"] [data-plan-item]');
-      return card?.dataset.planItem === id && card.innerText.includes(title);
-    }, { id: item.id, title });
-  });
-  const card = `[data-plan-item="${report.itemId}"]`;
+export async function scheduleBacklog(ui, step, itemId, initial, saved, beforeSchedule) {
+  const card = `[data-plan-item="${itemId}"]`;
   const setTime = `[data-plan-zone="backlog"] ${card} button[aria-label^="Set time for"]`;
   await ui.capture('backlog', setTime);
   const day = await ui.read(() => document.querySelector('.wv-week-days .is-today')?.dataset.planZone);
@@ -100,6 +75,7 @@ export async function journey(ui, fixtures, report, step) {
     await ui.wait('timed schedule dialog', () => !!document.querySelector('.wv-picker input[type=time]'));
     assert.deepEqual(await ui.read(() => [...document.querySelectorAll('.wv-picker input:not([type=checkbox])')].map(i => i.value)),
       [day, '09:00', '30']);
+    beforeSchedule?.();
     await ui.click('.hq-dialog-actions button', 'Schedule');
     checkSlot(await saved('schedule', 2), '09:00', '09:30');
     await ui.wait('same card moved out of the backlog', ([s, id]) => {
@@ -108,6 +84,47 @@ export async function journey(ui, fixtures, report, step) {
         !document.querySelector('[data-plan-zone="backlog"] [data-plan-item]');
     }, [scheduled, dateId]);
   });
+  return { day, dateId, scheduled, checkSlot };
+}
+
+export function cardDetail(ui, id, title) {
+  return ui.wait('original Work card and exact destination', ({ id, title }) => {
+    const state = JSON.parse(localStorage.getItem('hq.navigation.v1:hq-local'));
+    return state?.domain === 'work' && state.destinations.work === 'item/' + id &&
+      document.querySelector('textarea.work-detail-title')?.value === title;
+  }, { id, title });
+}
+
+export async function journey(ui, fixtures, report, step) {
+  const { work, social } = fixtures;
+  const seen = report.observations;
+  const initial = await work.state();
+  assert.deepEqual(initial.items, []);
+  await step('Open Work and Weekly plan', async () => {
+    if (await ui.read(() => [...document.querySelectorAll('.gs-card button')].some(b => b.offsetWidth && b.innerText.trim() === 'Hide'))) {
+      await ui.click('.gs-card button', 'Hide');
+      await ui.settle();
+    }
+    await openDomain(ui, 'work');
+    await ui.click(section('work:week'));
+    await ui.poll(() => work.ledger.some(r => r.path === '/api/state' && r.status === 200), 'live Planner read');
+    await ui.wait('empty backlog loaded', () => document.querySelector('[data-plan-zone="backlog"]')?.innerText.includes('No other open items.'));
+    assertNoServiceMutations(work.ledger, 'Work before capture');
+  });
+
+  const saved = plannerReadback(ui, work, report, initial, title);
+  await step('Capture into the backlog with Enter', async () => {
+    await ui.fill('.wd-capture-input', title);
+    await ui.key('Enter');
+    const item = await saved('capture', 1);
+    report.itemId = item.id;
+    assert.deepEqual(item.dates, []);
+    await ui.wait('captured backlog card', ({ id, title }) => {
+      const card = document.querySelector('[data-plan-zone="backlog"] [data-plan-item]');
+      return card?.dataset.planItem === id && card.innerText.includes(title);
+    }, { id: item.id, title });
+  });
+  const { day, dateId, scheduled, checkSlot } = await scheduleBacklog(ui, step, report.itemId, initial, saved);
   await ui.pair('weekly-plan', scheduled);
 
   const event = eventBody(day, report.itemId + ':' + dateId);
@@ -141,11 +158,7 @@ export async function journey(ui, fixtures, report, step) {
   });
   await ui.pair('work-calendar', event);
 
-  const detail = () => ui.wait('original Work card and exact destination', ({ id, title }) => {
-    const state = JSON.parse(localStorage.getItem('hq.navigation.v1:hq-local'));
-    return state?.domain === 'work' && state.destinations.work === 'item/' + id &&
-      document.querySelector('textarea.work-detail-title')?.value === title;
-  }, { id: report.itemId, title });
+  const detail = () => cardDetail(ui, report.itemId, title);
   const available = '.work-hqlinks [data-reference-status="available"] button[aria-label="Open Retry Policy"]';
   const linked = await step('Open the event and link the synthetic Wiki page', async () => {
     await ui.click(event);

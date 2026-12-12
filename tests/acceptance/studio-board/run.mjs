@@ -15,19 +15,19 @@ import { journey } from './journey.mjs';
 import { desktop } from './native.mjs';
 
 const usage = 'node tests/acceptance/studio-board/run.mjs --evidence ABSOLUTE_DIR '
-  + '[--size 1440x900|760x560] [--theme light|dark] [--edit]';
+  + '[--size 1440x900|760x560] [--theme light|dark] [--edit|--review]';
 const repo = resolve(fileURLToPath(new URL('../../../', import.meta.url)));
 
 function options(args) {
   const string = { type: 'string' };
   const { values, tokens } = parseArgs({ args, tokens: true, options: {
-    evidence: string, size: string, theme: string, edit: { type: 'boolean' },
+    evidence: string, size: string, theme: string, edit: { type: 'boolean' }, review: { type: 'boolean' },
   } });
   const { evidence: parent, size = '1440x900', theme = 'light' } = values;
   if (!parent || !isAbsolute(parent) || resolve(parent) !== parent || contains(repo, parent)
-    || contains(parent, repo) || tokens.length !== Object.keys(values).length
+    || contains(parent, repo) || tokens.length !== Object.keys(values).length || (values.edit && values.review)
     || !['1440x900', '760x560'].includes(size) || !THEMES.includes(theme)) throw new Error(usage);
-  return { parent, size: parseSize(size), theme, edit: values.edit };
+  return { parent, size: parseSize(size), theme, edit: values.edit, review: values.review };
 }
 
 function source() {
@@ -39,9 +39,10 @@ function source() {
   return { head: git('rev-parse', 'HEAD'), branch: git('rev-parse', '--abbrev-ref', 'HEAD') };
 }
 
-async function run({ parent, size, theme, edit }) {
+async function run({ parent, size, theme, edit, review }) {
   const report = {
-    schema: edit ? 'hq.studio-board-edit/v1' : 'hq.studio-board-acceptance/v1', startedAt: new Date().toISOString(),
+    schema: review ? 'hq.studio-board-review/v1' : edit ? 'hq.studio-board-edit/v1' : 'hq.studio-board-acceptance/v1',
+    startedAt: new Date().toISOString(),
     platform: process.platform, node: process.version, size, theme,
     steps: [], launches: [], fits: [], decoded: [], shots: [], outcome: 'failed',
   };
@@ -49,7 +50,7 @@ async function run({ parent, size, theme, edit }) {
   const scratchParent = join(repo, '.t3/acceptance-scratch');
   const controller = new AbortController();
   const { signal } = controller;
-  let runtime, ui, interrupted;
+  let runtime, ui, interrupted, reviewTrial;
   const cancel = name => {
     interrupted ??= name;
     controller.abort(new Error('Interrupted by ' + name));
@@ -82,7 +83,7 @@ async function run({ parent, size, theme, edit }) {
     try {
       await step('Check clean source and built desktop', async () => {
         report.source = source();
-        const problems = await checkPrerequisites(repo, { mode: 'example' });
+        const problems = await checkPrerequisites(repo, { mode: review ? 'live' : 'example' });
         if (problems.length) throw new Error(formatProblems(problems));
         report.freshness = await buildFreshness(repo);
         assert.equal(report.freshness.stale, false, 'Desktop build freshness is stale or unknown');
@@ -91,8 +92,12 @@ async function run({ parent, size, theme, edit }) {
         await evidence.write('build-inventory.json', JSON.stringify(inventory, null, 2) + '\n');
       });
       runtime = await createRuntime(scratchParent);
-      ui = await desktop({ repo, runtime, size, theme, evidence, report, signal });
-      const selected = edit ? (await import('./edit.mjs')).editJourney : journey;
+      if (review) {
+        const { startReview } = await import('./review.mjs');
+        reviewTrial = await step('Start an empty, isolated Planner', () => startReview(runtime, repo, report, signal));
+      }
+      ui = await desktop({ repo, runtime, size, theme, evidence, report, signal, plannerOrigin: reviewTrial?.origin });
+      const selected = reviewTrial?.journey ?? (edit ? (await import('./edit.mjs')).editJourney : journey);
       await selected({ ui, root: runtime.root, report, step, evidence });
       signal.throwIfAborted();
       report.outcome = 'passed';
@@ -102,6 +107,7 @@ async function run({ parent, size, theme, edit }) {
       try { await ui?.shot('failure', { failure: true }); }
       catch (capture) { report.failureScreenshotError = capture.message; }
     }
+    reviewTrial?.record();
     const result = await evidence.finalize({
       report,
       log: () => report.steps.map(s => [s.outcome, s.ms + 'ms', s.name].join(' ')).join('\n') + '\n',
@@ -111,6 +117,8 @@ async function run({ parent, size, theme, edit }) {
         assert(receipt.rootAbsent && receipt.capturedChildrenClosed && receipt.remainingChildren === 0);
       },
       verify: async () => {
+        // Capture late and rejected attempts through shutdown, even on interruption.
+        reviewTrial?.record();
         if (report.source) assert.deepEqual(source(), report.source);
         if (report.buildDigest) {
           report.finalBuildDigest = inventoryDigest(await collectBuildInventory(repo));
@@ -119,6 +127,7 @@ async function run({ parent, size, theme, edit }) {
         report.elapsedMs = Math.round(performance.now() - started);
         if (interrupted) report.outcome = 'cancelled';
         else signal.throwIfAborted();
+        reviewTrial?.verify();
       },
       primary: () => interrupted ? { code: null, signal: interrupted }
         : { code: report.outcome === 'passed' && !signal.aborted ? 0 : 1, signal: null },

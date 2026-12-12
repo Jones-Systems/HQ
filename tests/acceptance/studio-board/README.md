@@ -45,7 +45,8 @@ disposable run directory. Keep evidence private.
 ## Detailed editing journey
 
 Run this separately under the same prerequisites and evidence rules. Omit
-`--edit` for the original 15-step smoke, including comments and refresh.
+both `--edit` and `--review` for the original 15-step smoke, including comments
+and refresh.
 
 ```sh
 node tests/acceptance/studio-board/run.mjs --edit --evidence "$HOME/hq-evidence/studio-board" --size 1440x900 --theme light
@@ -67,3 +68,40 @@ For this run look for `hq.studio-board-edit/v1` in `report.json`. Compare
 `created` with its adjusted rectangle in `saved.flows`. Check `play` and
 `replay` for both pointer positions and the `entered`, `navigated` history.
 Review the numbered editor, miss, destination and reopened board screenshots.
+
+## Plan a saved Design review in Work
+
+Use a clean, freshly built candidate and the same admission, private evidence
+and shutdown checks above. This separate manual trial also needs Python 3.13.5
+as `python3` on PATH. Run it serially in each size and theme. The two optional
+journeys are mutually exclusive.
+
+```sh
+node tests/acceptance/studio-board/run.mjs --review --evidence "$HOME/hq-evidence/studio-review" --size 1440x900 --theme light
+```
+
+Only this mode starts the repository's disposable Planner and configures its
+loopback proxy in the new profile. No account, external service, clipboard
+handoff or send is needed. The runner repeats the Tideline board journey
+through the saved Crossings comment and unsent request. It then checks that
+**Plan review** shows the request ID and **Review design request** with an
+empty Planner. **Create in Work** must create one Inbox card. In Weekly plan,
+**Set time** and **Schedule** put it on today's date from 09:00 to 09:30 in
+Planner's default zone.
+
+The runner opens the scheduled card, follows **Open Design request**, verifies
+the selected row and private editor, then repeats **Plan review**. Exactly one
+**Open card** must return to the same item, with no create option. Following
+its link again must leave the original Design documents unchanged.
+
+In the final `report.json`, look for `hq.studio-board-review/v1`. Compare
+`draft` and `target` for project, request and revision, and `observations` for
+one item at revisions 1 and 2 through shutdown. Both `observations.returns`
+entries must show the original request ID in `requests/requests`. The only
+Planner writes in `requests` must be one successful item POST and one dates-only
+PATCH to that item. The runner checks both bodies against the saved records. Check
+`authHeaders` is false, `connections` shows no Jones profiles or destinations
+and live send held, and `review.count` is zero. Inspect the numbered Work
+screenshots for neutral labels. The synthetic note belongs in Design and its
+private evidence only. A missing control, unavailable link or uncertain save
+fails the run. Inspect that evidence before another trial.
