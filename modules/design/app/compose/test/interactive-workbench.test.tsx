@@ -81,6 +81,17 @@ async function click(name: string) {
   await act(async () => { fireEvent.click(screen.getByRole('button', { name })); });
 }
 
+it('closes a changed enrollment before Capture and leaves the preview closed', async () => {
+  const { workspace, entry, opens } = await workbench();
+  const capture = vi.spyOn(workspace.interactive, 'capture');
+  Object.assign(entry, { rootId: 'replaced-root' });
+  await click('Capture');
+  await screen.findByText(/Couldn’t verify the source and destination/);
+  expect(capture).not.toHaveBeenCalled();
+  expect(workspace.interactive.snapshot().session).toBeNull();
+  expect(opens).toHaveLength(1);
+});
+
 it('keeps unqualified modes off, supports keyboard region editing on the saved image and reads back the selected unsent draft', async () => {
   const { workspace, modes, navigate, entry } = await workbench(false);
   expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Pick' }).disabled).toBe(true);

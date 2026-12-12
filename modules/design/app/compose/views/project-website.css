@@ -10,3 +10,15 @@
 .hqs-website p[role=alert] { color: var(--hq-danger, var(--hqd-text)); }
 .hqd-compose-body > div:not([hidden]) + .hqs-project-panel:not([hidden]) { margin-block-start: 12px; }
 .hqd-compose-body > [hidden] { display: none; }
+
+.hqs-binding {
+  display: flex;
+  flex: 1 1 19rem;
+  flex-wrap: wrap;
+  gap: var(--hq-space-xs) var(--hq-space-sm);
+  min-width: 0;
+  align-items: end;
+}
+.hqs-binding label { flex: 1 1 10rem; }
+.hqs-binding-note { order: 1; flex: 1 0 100%; min-width: 0; overflow-wrap: anywhere; }
+.hqs-binding-note strong { color: var(--hq-text); }

@@ -4,11 +4,13 @@ import type { DesignSectionProps } from '../../../ui/contract.ts';
 import { previewSourceKey } from '../interactive-workspace.ts';
 import { describePreviewError, fitFrame, frameFullyVisible, reviewBeside, stageHeightBudget, type FrameBox, type FrameFit } from '../preview-frame.ts';
 import { findPreview, openPreviewSource, PREVIEW_SIZES, previewCollection, previewGroups, previewIdentity, previewKey, previewKind, previewUnavailableReason, previewViewport } from '../preview-navigation.ts';
-import { catalogProject, interactiveTarget } from '../runtime-ports.ts';
+import { catalogProject, interactiveTarget, type InteractiveCatalogItem } from '../runtime-ports.ts';
+import { matchesPreview, samePreviewSource } from '../source-binding.ts';
 import { useDesignWorkspace } from '../workspace-context.tsx';
 import { InteractiveAction } from './InteractiveAction.tsx';
 import { InteractiveCapture } from './InteractiveCapture.tsx';
 import { CapturedFlow, InteractiveReview, type PreviewDraft } from './InteractiveReview.tsx';
+import { SourceBinding } from './SourceBinding.tsx';
 import './interactive-workbench.css';
 
 const MODES = [{ tool: null, label: 'Browse', short: 'Browse' }, { tool: 'pick', label: 'Pick element', short: 'Pick' },
@@ -49,10 +51,14 @@ function innerBox(element: HTMLElement): FrameBox {
  * The frame element is sized to the logical viewport and is the only region the view may occupy.
  */
 export function InteractivePanel({ context, navigate }: Pick<DesignSectionProps, 'context' | 'navigate'>) {
-  const { interactive } = useDesignWorkspace();
+  const { interactive, projectPreviews } = useDesignWorkspace();
   const snapshot = useSyncExternalStore(interactive.subscribe, interactive.snapshot, interactive.snapshot);
   const { selected, session, annotations, capture, error, version, image } = snapshot;
-  const busy = snapshot.busy || snapshot.held;
+  const [repair, setRepair] = useState<InteractiveCatalogItem | null>(null);
+  const [choice, setChoice] = useState<{ item: InteractiveCatalogItem; id: string } | null>(null);
+  const [checking, setChecking] = useState(false);
+  const [problem, setProblem] = useState('');
+  const busy = snapshot.busy || snapshot.held || checking;
   const revealedSession = useRef<string | null>(null);
   const panel = useRef<HTMLElement>(null);
   const workbench = useRef<HTMLElement>(null);
@@ -152,13 +158,64 @@ export function InteractivePanel({ context, navigate }: Pick<DesignSectionProps,
   const bookmark = snapshot.bookmark;
   const resume = bookmark && findPreview(snapshot.items, bookmark);
   const lastPage = resume && snapshot.resumePage?.source === previewSourceKey(resume) ? snapshot.resumePage : null;
-  const pending = snapshot.held ? 'Check the earlier action before continuing.' : snapshot.busy ? 'Wait for the current action to finish.' : null;
+  const pending = snapshot.held ? 'Check the earlier action before continuing.' : checking ? 'Checking the capture destination…'
+    : snapshot.busy ? 'Wait for the current action to finish.' : null;
   const connection = !interactive.catalogAvailable ? 'Source catalog not connected. Enroll a source in Settings.'
     : !interactive.available ? 'Live preview needs durable storage and a desktop preview connection.'
     : !interactive.selectProjectAvailable ? 'Project selection is unavailable in this workspace.' : null;
-  const openReason = pending ?? connection ?? (!selected ? 'Choose a source project first.'
-    : !interactiveTarget(selected) ? previewUnavailableReason(selected)
-    : catalogProject(selected).id !== context.id ? 'Select this source in the project context before opening it.' : null);
+  const repairing = repair && findPreview(snapshot.items, previewIdentity(repair));
+  const source = repairing && repair && samePreviewSource(repair, repairing) ? repairing : selected;
+  const destination = source && projectPreviews?.destination(source);
+  const savedId = destination?.projectId ?? '';
+  const chosenId = choice && source && destination && samePreviewSource(choice.item, source)
+    && projectPreviews?.destination(choice.item)?.revision === destination.revision
+    && (!choice.id || destination.projects.some(project => project.id === choice.id)) ? choice.id : savedId;
+  const unsaved = chosenId !== savedId ? 'Apply the change or press Escape in the destination picker to cancel.' : null;
+  const openReason = pending ?? connection ?? unsaved ?? (!source ? 'Choose a source project first.'
+    : !interactiveTarget(source) ? previewUnavailableReason(source)
+    : catalogProject(source).id !== context.id ? 'Select this source in the project context before opening it.' : null);
+
+  const saveDestination = async (projectId: string | null) => {
+    if (!source || !projectPreviews || pending || connection) return;
+    setChecking(true);
+    setProblem('');
+    try {
+      const enrolled = await projectPreviews.saveBinding(source, projectId);
+      await interactive.refresh();
+      if (!panel.current) return;
+      const latest = interactive.snapshot();
+      const item = findPreview(latest.items, previewIdentity(source));
+      if (latest.busy || latest.held || latest.session || latest.error || !item || !samePreviewSource(enrolled, item)
+        || (item.project?.id ?? null) !== projectId) {
+        setProblem('The destination was saved. Refresh sources to check it before opening.');
+        return;
+      }
+      setRepair(null);
+      setChoice(null);
+      await interactive.select(item);
+    } catch {
+      setChoice(null);
+      setProblem('Couldn’t confirm the change. Check the current destination before trying again.');
+      await interactive.refresh();
+    } finally { setChecking(false); }
+  };
+
+  const openChecked = async (item: InteractiveCatalogItem, restore = false) => {
+    if (pending || connection || unsaved || (!restore && openReason)) return;
+    setProblem('');
+    await interactive.refresh();
+    if (!panel.current) return;
+    const latest = interactive.snapshot();
+    const identity = previewIdentity(item);
+    const current = findPreview(latest.items, identity);
+    if (latest.busy || latest.held || latest.session || latest.error || !matchesPreview(item, current)
+      || (!restore && current !== latest.selected)) {
+      setProblem('Couldn’t confirm the source and destination. Check them before opening.');
+      return;
+    }
+    if (restore) await openPreviewSource(interactive, identity, true);
+    else await interactive.open(previewViewport(device));
+  };
 
   const showPreview = () => {
     setEditorVersion(null);
@@ -174,6 +231,22 @@ export function InteractivePanel({ context, navigate }: Pick<DesignSectionProps,
     review.current.focus({ preventScroll: true });
   };
   const takeCapture = async (mark: boolean) => {
+    if (busy || !session || !selected) return;
+    if (projectPreviews) {
+      setChecking(true);
+      try {
+        await projectPreviews.validate(selected);
+      } catch {
+        if (interactive.snapshot().session?.sessionId === session.sessionId) {
+          setProblem('Couldn’t verify the source and destination. Check them before capturing again.');
+          await interactive.close();
+          if (!interactive.snapshot().session) await interactive.refresh();
+        }
+        return;
+      } finally { setChecking(false); }
+      const latest = interactive.snapshot();
+      if (!panel.current || latest.session?.sessionId !== session.sessionId || !matchesPreview(selected, latest.selected)) return;
+    }
     if (mark) annotations?.selectTool(null);
     const saved = await interactive.capture();
     const current = interactive.snapshot();
@@ -201,10 +274,14 @@ export function InteractivePanel({ context, navigate }: Pick<DesignSectionProps,
       </div>
       <div className="hqw-header">
         <label className="hqw-source"><span>Source</span>
-          <select aria-label="Interactive source project" value={selected ? previewKey(previewIdentity(selected)) : ''} disabled={busy || !interactive.catalogAvailable}
+          <select aria-label="Interactive source project" value={source ? previewKey(previewIdentity(source)) : ''} disabled={busy || !interactive.catalogAvailable}
             onChange={({ target }) => {
               const item = snapshot.items.find((item) => previewKey(previewIdentity(item)) === target.value);
-              if (item) void interactive.select(item);
+              if (!item || busy) return;
+              setProblem('');
+              setChoice(null);
+              setRepair(interactiveTarget(item) ? null : item);
+              if (interactiveTarget(item)) void interactive.select(item);
             }}>
             <option value="" disabled>Choose a source project</option>
             {grouped.groups.map((group) => <optgroup key={group.key} label={group.label}>
@@ -213,32 +290,35 @@ export function InteractivePanel({ context, navigate }: Pick<DesignSectionProps,
               </option>)}
             </optgroup>)}
             {grouped.unavailable.length > 0 && <optgroup label="Not interactive">
-              {grouped.unavailable.map((item) => <option disabled key={previewKey(previewIdentity(item))} value={previewKey(previewIdentity(item))}>
+              {grouped.unavailable.map((item) => <option disabled={!projectPreviews?.destination(item)} key={previewKey(previewIdentity(item))} value={previewKey(previewIdentity(item))}>
                 {item.entry.displayName} · {previewUnavailableReason(item)}
               </option>)}
             </optgroup>}
           </select>
         </label>
+        {source && destination && <SourceBinding item={source} destination={destination} pending={pending ?? connection} value={chosenId}
+          onChange={id => { setProblem(''); setChoice({ item: source, id }); }} onSave={id => void saveDestination(id)} />}
         <label><span>Viewport</span>
           <select aria-label="Preview viewport" value={device} disabled={busy} onChange={({ target }) => setDevice(target.value)}>
             <option value="auto">Source default</option><Sizes />
           </select>
         </label>
-        <InteractiveAction size="md" variant="primary" reason={openReason} onClick={() => void interactive.open(previewViewport(device))}>Open live preview</InteractiveAction>
+        <InteractiveAction size="md" variant="primary" reason={openReason} onClick={() => { if (source) void openChecked(source); }}>Open live preview</InteractiveAction>
       </div>
       <div className="hqw-actions">
         {bookmark && <div aria-label="Resume preview" className="hqw-resume">
           {resume && interactiveTarget(resume) ? <>
-            <InteractiveAction reason={pending ?? connection} onClick={() => void openPreviewSource(interactive, bookmark, true)}>
+            <InteractiveAction reason={pending ?? connection ?? unsaved} onClick={() => void openChecked(resume, true)}>
               Resume {previewCollection(resume)}/{resume.entry.displayName}
             </InteractiveAction>
             {lastPage && <span className="hqw-muted">{lastPage.route} · {lastPage.viewport.w} × {lastPage.viewport.h}</span>}
           </> : <p role="status">Saved preview unavailable. {previewUnavailableReason(resume)} Your bookmark is retained.</p>}
         </div>}
         <InteractiveAction variant="ghost" reason={pending ?? (!interactive.catalogAvailable ? connection : null)}
-          onClick={() => void interactive.refresh()}>Refresh sources</InteractiveAction>
+          onClick={() => { setProblem(''); void interactive.refresh(); }}>Refresh sources</InteractiveAction>
       </div>
-      {(connection || (selected && openReason && !pending)) && <p className="hqw-muted" role="status">{connection ?? openReason}</p>}
+      {(connection || (source && openReason && !pending)) && <p className="hqw-muted" role="status">{connection ?? openReason}</p>}
+      {problem && <p role="alert">{problem}</p>}
       {error && <p role="alert">{describePreviewError(error)}</p>}
       {snapshot.notice && <p role="status">{snapshot.notice}</p>}
       <CapturedFlow snapshot={snapshot} navigate={navigate} onBrowse={showPreview} />
@@ -318,6 +398,10 @@ export function InteractivePanel({ context, navigate }: Pick<DesignSectionProps,
           <p className="hqw-caption">Live preview: runs this site's code with normal browser network access; isolated from HQ</p>
         </section>
         <aside aria-label="Review" ref={review} tabIndex={-1} className="hqw-review">
+          {selected && projectPreviews?.destination(selected) && <p className="hqw-muted">
+            {selected.project ? <>Saving captures to <strong>{selected.project.name}</strong>.</> : 'Captures stay with this source.'}
+            {' '}Close the preview to change the destination.
+          </p>}
           <InteractiveReview snapshot={snapshot} navigate={navigate} onBrowse={showPreview}
             onMark={() => { annotations?.selectTool(null); setEditorVersion(version); }} draft={draft} setDraft={setDraft} />
         </aside>
