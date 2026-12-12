@@ -4,9 +4,9 @@ import type { HostSurfacePlacement, OverlayFrame, PreviewQualification, PreviewS
 import type { PanelRuntime } from '../controller.ts';
 import { MAX_PANEL_WIDTH, MIN_PANEL_WIDTH } from '../geometry.ts';
 import { labelSource, ROLE_LABELS } from '../labels.ts';
-import type { Panel, PanelRole } from '../model.ts';
+import { isImported, type Panel, type PanelRole } from '../model.ts';
 import { describeViewport, VIEWPORT_PRESETS } from '../presets.ts';
-import { ActionButton, buildFrame, chain, Chevron, PendingStage, Surface, useStageScale, VersionSelect } from './parts.tsx';
+import { ActionButton, buildFrame, CaptureTag, chain, Chevron, PendingStage, Surface, useStageScale, VersionSelect } from './parts.tsx';
 
 export interface PanelSlots {
   /** Shell-owned overlay state; native views must not cover HQ dialogs or menus. */
@@ -61,7 +61,9 @@ export function ComparePanel({ panel, index, runtime, versions, preview, canRemo
   // The panel leaves the comparison once its exit has played; under reduced motion that is at once.
   const presence = usePresence<HTMLElement>(!leaving, { motion: 'fade', initial: false, onExited: actions.removePanel });
   const { stage, scale } = useStageScale(panel.viewport, panel.width, actualSize);
-  const content = runtime?.contentSize ?? null;
+  const content = runtime?.imageSize ?? runtime?.contentSize ?? null;
+  const capture = runtime?.capture;
+  const offset = capture?.scroll;
   const status = runtime?.status ?? 'loading';
   const label = labelSource(panel.source, runtime?.capture ?? null, runtime?.qualification ?? preview?.qualification ?? null, preview?.label ?? null);
   const uid = useId();
@@ -157,7 +159,9 @@ export function ComparePanel({ panel, index, runtime, versions, preview, canRemo
       <div className="cmp-sizer" style={{ width: content.width * scale, height: content.height * scale }}>
         <div className="cmp-source" style={{ width: content.width, height: content.height, transform: `scale(${scale})` }}>
           <Surface panel={panel} runtime={runtime} frame={frame} renderHostSurface={renderHostSurface} label={versionLabel} />
-          {renderOverlay !== undefined && <div className="cmp-overlay">{renderOverlay(frame)}</div>}
+          {renderOverlay !== undefined && <div className="cmp-overlay" style={offset ? {
+            width: frame.contentSize.width, height: frame.contentSize.height, transform: `translate(${-offset.x}px, ${-offset.y}px)`,
+          } : undefined}>{renderOverlay(frame)}</div>}
         </div>
       </div>
     </div>;
@@ -168,16 +172,20 @@ export function ComparePanel({ panel, index, runtime, versions, preview, canRemo
   const choices = versions ?? (runtime?.version != null ? [runtime.version] : []);
   const staticViewports = new Set((runtime?.version?.captures ?? []).map((item) => `${item.viewport.w}x${item.viewport.h}@${item.viewport.dpr}`));
   const fake = panel.source.kind === 'live-preview' && label.evidence === 'live-preview-fake';
+  const liveUnavailable = preview === null || (runtime?.version != null && isImported(runtime.version));
 
   return <section className="cmp-panel" data-preview-status={status} data-panel-id={panel.id} data-role={panel.role}
-    data-source-kind={panel.source.kind} data-hq-motion-key={panel.id} data-leaving={leaving || undefined}
+    data-source-kind={panel.source.kind} data-version-id={panel.source.versionId} data-hq-motion-key={panel.id} data-leaving={leaving || undefined}
     aria-labelledby={titleId} style={fullFrame ? undefined : { width: panel.width, flexBasis: panel.width }} ref={presence.ref} {...presence.props}>
     <header className="cmp-panel-header">
       <h2 id={titleId} className="hq-sr-only">{ROLE_LABELS[panel.role]} {versionLabel}</h2>
       <div className="cmp-header-row">
         <span className={`cmp-role cmp-role-${panel.role}`}>{ROLE_LABELS[panel.role]}</span>
         <VersionSelect panel={panel} runtime={runtime} choices={choices} onSelect={(id) => actions.selectVersion(id, panel.source.kind)} />
-        <span className="cmp-chip cmp-viewport">{describeViewport(panel.viewport)}</span>
+        <span className="cmp-frame-tags">
+          <CaptureTag capture={capture} />
+          <span className="cmp-chip cmp-viewport" title="Viewport in CSS pixels and device pixel ratio">{describeViewport(panel.viewport)}</span>
+        </span>
         {fake && <span className="cmp-chip cmp-chip-fake">Fake preview</span>}
         <Button size="sm" variant="ghost" className="cmp-details-toggle" aria-expanded={detailsOpen}
           aria-controls={detailsOpen ? detailsId : undefined} onClick={() => setDetailsOpen((open) => !open)}>
@@ -190,11 +198,16 @@ export function ComparePanel({ panel, index, runtime, versions, preview, canRemo
             <strong>{label.badge}</strong><span>{label.detail}</span>
           </div>
           <ul className="cmp-caveats">{label.caveats.map((caveat) => <li key={caveat}>{caveat}</li>)}</ul>
+          {capture && <p className="cmp-version-id-row">Route <code className="cmp-route">{capture.route}{capture.state}</code></p>}
+          {capture?.contentSize && <p className="cmp-version-id-row">
+            Document {capture.contentSize.width} × {capture.contentSize.height} CSS px
+            {offset && ` · Captured at x ${offset.x}, y ${offset.y}`}
+          </p>}
           <div className="cmp-controls">
             <label>Source
               <select value={panel.source.kind} onChange={(event) => actions.selectVersion(panel.source.versionId, event.target.value === 'live-preview' ? 'live-preview' : 'static-capture')}>
                 <option value="static-capture" disabled={staticViewports.size === 0}>Static capture{staticViewports.size === 0 ? ' (none saved)' : ''}</option>
-                <option value="live-preview" disabled={preview === null}>Live preview{preview === null ? ' (unavailable)' : ''}</option>
+                <option value="live-preview" disabled={liveUnavailable}>Live preview{liveUnavailable ? ' (unavailable)' : ''}</option>
               </select>
             </label>
             <label>Viewport

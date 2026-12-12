@@ -5,8 +5,8 @@
 import type { CompareController, PanelRuntime } from '../controller.ts';
 import type { VersionSummary } from '../contract.ts';
 import type { PanelId } from '../ids.ts';
-import type { Panel } from '../model.ts';
-import { describeViewport, presetFor, sameViewport } from '../presets.ts';
+import { matchesPin, type Panel } from '../model.ts';
+import { describeViewport, parseViewport, presetFor, sameViewport } from '../presets.ts';
 
 /**
  * How the comparison is laid out. `side-by-side` is the strip of every pinned panel; `before-after` shows the baseline or the
@@ -104,7 +104,7 @@ export interface ViewportMatchPlan {
 }
 
 function canFollow(follower: Panel, leader: Panel, version: VersionSummary | null): ViewportMatchPlan['via'] | null {
-  if (follower.source.kind === 'live-preview') return 'live';
+  if (follower.source.kind === 'live-preview') return parseViewport(leader.viewport) ? 'live' : null;
   const wanted = leader.viewport;
   const hasCapture = version?.captures.some((item) => sameViewport(item.viewport, wanted)) ?? false;
   return hasCapture && presetFor(wanted) !== null ? 'capture' : null;
@@ -140,7 +140,7 @@ export function crossfadeReason(pair: SwipePair | null, runtime: ReadonlyMap<Pan
   if (viewportsDiffer(pair)) return 'Choose captures with the same viewport and pixel ratio.';
   for (const panel of [pair.baseline, pair.candidate]) {
     const source = runtime.get(panel.id);
-    if (source?.status !== 'ready' || !source.imageSrc || source.capture?.versionId !== panel.source.versionId) {
+    if (source?.status !== 'ready' || !source.imageSrc || !source.capture || !matchesPin(panel, source.capture)) {
       return 'Both saved captures must be available before you can crossfade.';
     }
   }

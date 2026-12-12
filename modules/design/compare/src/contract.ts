@@ -25,7 +25,7 @@ export interface ContentSize {
 }
 
 /** Where captured bytes came from. A browser capture is never native evidence. */
-export type CaptureOrigin = 'browser' | 'native-device' | 'native-simulator';
+export type CaptureOrigin = 'sample' | 'browser' | 'native-device' | 'native-simulator' | 'imported';
 
 /** Immutable record of already-captured bytes. Editing notes never rewrites it. */
 export interface StaticCapture {
@@ -35,12 +35,14 @@ export interface StaticCapture {
   readonly route: string;
   readonly state: string;
   readonly viewport: Viewport;
-  readonly contentSize: ContentSize;
+  /** Observed document dimensions and captured viewport origin, when recorded. */
+  readonly contentSize?: ContentSize;
+  readonly scroll?: ScrollPosition;
   /** `sha256:<64 hex>` of the original capture bytes. */
   readonly captureDigest: string;
   readonly mediaType: 'image/png' | 'image/jpeg' | 'image/webp' | 'image/svg+xml';
-  /** ISO-8601 UTC timestamp. */
-  readonly capturedAt: string;
+  /** ISO-8601 UTC capture time, independent of the version creation time. */
+  readonly capturedAt?: string;
   readonly origin: CaptureOrigin;
   /** True for synthetic fixtures; labelled as such in the UI. */
   readonly fixture: boolean;
@@ -59,6 +61,8 @@ export interface VersionSummary {
   readonly projectId: ProjectId;
   /** Display only; never used as identity. */
   readonly label: string;
+  /** Project versions have a stable, human-readable position within their view. */
+  readonly ordinal?: number;
   readonly createdAt: string;
   readonly sourceRevision?: string;
   readonly route: string;
@@ -71,6 +75,11 @@ export interface VersionSummary {
  * There is deliberately no "latest" accessor: callers pass an exact VersionId.
  */
 export interface VersionCatalogPort {
+  /** Project-backed adapters can supply every picker row from the same immutable document read. */
+  listProject?(projectId: ProjectId, signal?: AbortSignal): Promise<readonly {
+    readonly view: ViewSummary;
+    readonly versions: readonly VersionSummary[];
+  }[]>;
   listViews(projectId: ProjectId, signal?: AbortSignal): Promise<readonly ViewSummary[]>;
   listVersions(viewId: ViewId, signal?: AbortSignal): Promise<readonly VersionSummary[]>;
   getVersion(versionId: VersionId, signal?: AbortSignal): Promise<VersionSummary | null>;
@@ -78,7 +87,11 @@ export interface VersionCatalogPort {
 
 /** Resolves capture bytes for display. Adapters must verify the digest before returning. */
 export interface CaptureImagePort {
-  readCapture(capture: StaticCapture, signal: AbortSignal): Promise<{ readonly src: string }>;
+  readCapture(capture: StaticCapture, signal: AbortSignal): Promise<{
+    readonly src: string;
+    /** Size of the available pixels in CSS units. A viewport shot can cover only part of a document. */
+    readonly imageSize?: ContentSize;
+  }>;
 }
 
 /** `labelled-fake` is never presented as a real preview. */
@@ -146,10 +159,12 @@ export interface OverlayFrame {
   readonly state: string;
   readonly viewport: Viewport;
   readonly scroll: ScrollPosition;
+  /** Drawing bounds in document CSS pixels. For legacy captures this is an image-local box. */
   readonly contentSize: ContentSize;
   readonly scale: number;
   /** Present only for static captures; a live preview has no frozen bytes. */
   readonly captureDigest: string | null;
+  readonly capturedAt?: string;
 }
 
 /** Placement relative to the HQ window content origin, in device-independent pixels. */

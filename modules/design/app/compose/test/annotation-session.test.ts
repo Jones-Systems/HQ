@@ -1,10 +1,35 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
+import { addVersion } from '../../../projects/src/content.ts';
+import { projectId, versionId, viewId } from '../../../projects/src/ids.ts';
 import { createBridgedWorkspace } from '../bridged-workspace.ts';
 import { DesignOperationError } from '../errors.ts';
 import { alpha, dataUrl, digestOf, durableFixture, png, saveVersion } from './content-fixtures.ts';
 
 describe('annotation session version selection', () => {
+  it('keeps the host document frame on the selected version while an older capture stays image-local', async () => {
+    const f = durableFixture();
+    const digest = f.store(png(8, 64, 128));
+    await saveVersion(f, alpha, { id: 'legacy', digest });
+    const { repository } = await f.workspace.contentFor(alpha);
+    const observations = { capturedAt: '2025-12-31T22:00:00.700Z', contentSize: { w: 410, h: 2030 }, scroll: { x: 5.5, y: 245.25 } };
+    const viewport = { w: 32, h: 64, dpr: 2 };
+    await repository.update(projectId(alpha.id), (content, now) => addVersion(content, {
+      id: versionId('observed'), viewId: viewId('view-main'), label: 'Observed', origin: 'owner-created',
+      capture: { route: '/catalog?set=1#active', viewport, captureDigest: digest, ...observations },
+    }, now));
+    f.contentEvents.notify(alpha.id);
+    const selected = (await f.workspace.annotationSessionFor(alpha, { selection: 'observed' }))!;
+    assert.deepEqual(selected.target.frame, {
+      versionId: 'observed', route: '/catalog?set=1', state: '#active', viewport, captureDigest: digest, ...observations,
+    });
+    assert.deepEqual(selected.controller.snapshot.frame?.scroll, observations.scroll);
+    const older = (await f.workspace.annotationSessionFor(alpha, { selection: 'legacy' }))!;
+    assert.deepEqual(older.target.frame.scroll, { x: 0, y: 0 });
+    assert.equal('contentSize' in older.target.frame, false);
+    assert.equal('capturedAt' in older.target.frame, false);
+  });
+
   it('defaults to the newest version with a stored capture and shows its verified bytes', async () => {
     const f = durableFixture();
     const older = png(1);

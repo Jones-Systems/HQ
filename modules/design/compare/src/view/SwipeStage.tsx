@@ -6,7 +6,7 @@ import { ROLE_LABELS } from '../labels.ts';
 import { describeViewport } from '../presets.ts';
 import { Crossfade } from './Crossfade.tsx';
 import type { PanelActions } from './ComparePanel.tsx';
-import { buildFrame, chain, PendingStage, Surface, useStageScale, VersionSelect } from './parts.tsx';
+import { buildFrame, CaptureTag, chain, PendingStage, Surface, useStageScale, VersionSelect } from './parts.tsx';
 import {
   clampSwipe, describeMismatch, NO_MATCH_REASON, SWIPE_DEFAULT, SWIPE_MAX, SWIPE_MIN, swipeClip, swipeKeyValue, swipeValueAt, swipeValueText,
   viewportsDiffer, type SwipePair, type ViewportMatchPlan,
@@ -120,10 +120,8 @@ export function SwipeStage({
     if (layerRef.current !== null) animateElement(layerRef.current, [{ clipPath: swipeClip(from) }, { clipPath: swipeClip(SWIPE_DEFAULT) }], { duration: 'slow', easing: 'standard' });
   };
 
-  const baselineReady = baselineRuntime?.status === 'ready' && baselineRuntime.contentSize !== null;
-  const candidateReady = candidateRuntime?.status === 'ready' && candidateRuntime.contentSize !== null;
-  const baselineFrame = baselineReady ? buildFrame(baseline, baselineRuntime, scale) : null;
-  const candidateFrame = candidateReady ? buildFrame(candidate, candidateRuntime, scale) : null;
+  const baselineFrame = buildFrame(baseline, baselineRuntime, scale);
+  const candidateFrame = buildFrame(candidate, candidateRuntime, scale);
 
   let body;
   let swiping = false;
@@ -133,8 +131,10 @@ export function SwipeStage({
       {describeMismatch(pair)}{matchPlan === null ? ` ${NO_MATCH_REASON}` : ''}
     </InlineNotice>;
   } else if (baselineFrame !== null && candidateFrame !== null && baselineRuntime !== undefined && candidateRuntime !== undefined) {
-    const maxWidth = Math.max(baselineFrame.contentSize.width, candidateFrame.contentSize.width);
-    const maxHeight = Math.max(baselineFrame.contentSize.height, candidateFrame.contentSize.height);
+    const left = baselineRuntime.imageSize ?? baselineFrame.contentSize;
+    const right = candidateRuntime.imageSize ?? candidateFrame.contentSize;
+    const maxWidth = Math.max(left.width, right.width);
+    const maxHeight = Math.max(left.height, right.height);
     swiping = true;
     body = <div className="cmp-swipe-frame" style={{ width: frameWidth, '--cmp-swipe-h': `${frameHeight}px` } as CSSProperties}>
       <div className="cmp-scroller" tabIndex={0} aria-label={`${baselineLabel} and ${candidateLabel} content`}
@@ -142,10 +142,11 @@ export function SwipeStage({
         <div className="cmp-sizer" ref={trackRef} style={{ width: maxWidth * scale, height: maxHeight * scale }}>
           {!crossfade && <SwipeDivider value={value} onChange={onChange} trackRef={trackRef} onRecentre={recentre}
             describedBy={hintId} dividerRef={dividerRef} />}
-          <div className="cmp-source cmp-layer" data-layer="baseline" style={{ width: maxWidth, height: maxHeight, transform: `scale(${scale})` }}>
+          <div className="cmp-source cmp-layer" data-layer="baseline" data-version-id={baseline.source.versionId}
+            style={{ width: maxWidth, height: maxHeight, transform: `scale(${scale})` }}>
             <Surface panel={baseline} runtime={baselineRuntime} frame={baselineFrame} label={baselineLabel} />
           </div>
-          <div ref={layerRef} className="cmp-source cmp-layer cmp-layer-candidate" data-layer="candidate"
+          <div ref={layerRef} className="cmp-source cmp-layer cmp-layer-candidate" data-layer="candidate" data-version-id={candidate.source.versionId}
             style={{ width: maxWidth, height: maxHeight, transform: `scale(${scale})`, clipPath: crossfade ? undefined : swipeClip(value) }}>
             <Surface panel={candidate} runtime={candidateRuntime} frame={candidateFrame} label={candidateLabel} />
           </div>
@@ -153,7 +154,7 @@ export function SwipeStage({
       </div>
     </div>;
   } else {
-    const waiting = baselineReady ? { panel: candidate, runtime: candidateRuntime, label: candidateLabel }
+    const waiting = baselineFrame ? { panel: candidate, runtime: candidateRuntime, label: candidateLabel }
       : { panel: baseline, runtime: baselineRuntime, label: baselineLabel };
     body = <PendingStage panel={waiting.panel} runtime={waiting.runtime} width={frameWidth} height={frameHeight}
       label={`the ${ROLE_LABELS[waiting.panel.role].toLowerCase()}`} />;
@@ -166,8 +167,10 @@ export function SwipeStage({
         <span className="cmp-role cmp-role-baseline">Baseline</span>
         <VersionSelect label="Baseline version" panel={baseline} runtime={baselineRuntime} choices={baselineChoices}
           onSelect={(id) => { onEndCrossfade?.(); baselineActions.selectVersion(id, baseline.source.kind); }} />
+        <CaptureTag capture={baselineRuntime?.capture} />
       </div>
       <div className="cmp-swipe-side cmp-swipe-side-end">
+        <CaptureTag capture={candidateRuntime?.capture} />
         <VersionSelect label="Candidate version" panel={candidate} runtime={candidateRuntime} choices={candidateChoices}
           onSelect={(id) => { onEndCrossfade?.(); candidateActions.selectVersion(id, candidate.source.kind); }} />
         <span className="cmp-role cmp-role-candidate">Candidate</span>

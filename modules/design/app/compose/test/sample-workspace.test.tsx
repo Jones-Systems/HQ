@@ -5,7 +5,7 @@ import { afterEach, describe, it } from 'vitest';
 import { loadArrangement } from '../../../canvas/src/codec.ts';
 import { projectId as projectsProjectId } from '../../../projects/src/ids.ts';
 import { createBridgeWorkspaceDocuments } from '../bridge-documents.ts';
-import { createWorkspaceCaptureImages } from '../compare-catalog.ts';
+import { createWorkspaceCaptureImages, staticCaptureOf } from '../compare-catalog.ts';
 import { createDesignSession } from '../design-session.tsx';
 import { SAMPLE_TAG } from '../labels.ts';
 import { createMemoryTransport } from '../sample/memory-transport.ts';
@@ -95,17 +95,17 @@ describe('sample workspace', () => {
     const version = env.content.versions[0]!;
     const documents = createBridgeWorkspaceDocuments(memory.transport);
     const images = createWorkspaceCaptureImages((digest) => documents.getBlob!(digest));
-    const catalogCapture = {
-      kind: 'static-capture' as const, captureId: 'c1', versionId: version.id, route: version.capture.route, state: '',
-      viewport: version.capture.viewport, contentSize: { width: version.capture.viewport.w, height: version.capture.viewport.h },
-      captureDigest: version.capture.captureDigest!, mediaType: 'image/png' as const, capturedAt: version.createdAt, origin: 'browser' as const, fixture: true,
-    };
-    const shown = await images.readCapture(catalogCapture as never, new AbortController().signal);
+    const catalogCapture = staticCaptureOf(version, SAMPLE_PROJECT.id)!;
+    assert.equal(catalogCapture.origin, 'sample');
+    assert.equal(catalogCapture.fixture, true);
+    assert.equal(catalogCapture.capturedAt, undefined);
+    assert.equal(catalogCapture.contentSize, undefined);
+    const shown = await images.readCapture(catalogCapture, new AbortController().signal);
     assert.match(shown.src, /^data:image\/png;base64,/u);
     const tampered = createWorkspaceCaptureImages(async () => new Uint8Array([1, 2, 3]));
-    await assert.rejects(tampered.readCapture(catalogCapture as never, new AbortController().signal), /does not match its digest/u);
+    await assert.rejects(tampered.readCapture(catalogCapture, new AbortController().signal), /does not match its digest/u);
     const absent = createWorkspaceCaptureImages(async () => null);
-    await assert.rejects(absent.readCapture(catalogCapture as never, new AbortController().signal), /not stored/u);
+    await assert.rejects(absent.readCapture(catalogCapture, new AbortController().signal), /not stored/u);
   });
 
   it('never calls the owner\'s store: sample writes stay in memory', async () => {

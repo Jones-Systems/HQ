@@ -5,7 +5,7 @@ import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactN
 import type { CompareController, ControllerError } from '../controller.ts';
 import { parseVersionId } from '../ids.ts';
 import { baselineOf, MAX_PANELS, type Panel } from '../model.ts';
-import { sameViewport } from '../presets.ts';
+import { parseViewport, sameViewport } from '../presets.ts';
 import { ComparePanel, type PanelActions, type PanelSlots } from './ComparePanel.tsx';
 import { ActionButton, chain, flattenVersions, labelVersions } from './parts.tsx';
 import { SwipeStage } from './SwipeStage.tsx';
@@ -149,6 +149,7 @@ export function CompareWorkspace({ controller, title = 'Compare', renderTools, o
   const mismatched = leader === null ? [] : panels.filter((panel) => !sameViewport(panel.viewport, leader.viewport));
   const matchReason = leader === null ? 'Add a panel first.'
     : mismatched.length === 0 ? `Every panel already uses the ${baseline === null ? 'first panel’s' : 'baseline’s'} viewport.`
+      : parseViewport(leader.viewport) === null ? 'This capture exceeds the live preview viewport limits.'
       : mismatched.every((panel) => panel.source.kind === 'static-capture')
         ? 'The other panels are static captures, which keep the viewport they were captured at.' : null;
   const matchAll = () => {
