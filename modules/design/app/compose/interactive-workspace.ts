@@ -1,7 +1,7 @@
 import { previewIdentity, previewKey, previewRoute, previewViewport, rendererPreviewBookmark, type PreviewIdentity } from './preview-navigation.ts';
 import { validRegion } from './preview-frame.ts';
 import type { CaptureRecord, PreviewParams, PreviewSession, PreviewValues, PreviewRect, PreviewViewport } from '@hq/contracts/preview';
-import type { AgentChannelPort, AgentEvent, AgentMode, AnnotationDocument, Point, SourceFrame } from '../../annotations/src/contract.ts';
+import type { AgentChannelPort, AgentEvent, AgentMode, Point, SourceFrame } from '../../annotations/src/contract.ts';
 import type { Outcome } from '../../annotations/src/editor.ts';
 import { LIMITS as ANNOTATION_LIMITS } from '../../annotations/src/validate.ts';
 import { annotationId, versionId as annotationVersionId } from '../../annotations/src/contract.ts';
@@ -11,12 +11,12 @@ import { jcsDigest } from '../../flows/src/jcs.ts';
 import { writeFlowRevision } from './flow-write.ts';
 import { createFlowRepository } from '../../flows/src/repository.ts';
 import type { FlowDocument } from '../../flows/src/contract.ts';
-import { createFlowsStorage, createAnnotationsStorage, isStoreErrorCode, type WorkspaceRecords } from '../storage/index.ts';
+import { createFlowsStorage, type WorkspaceRecords } from '../storage/index.ts';
 import type { RequestsEnvironment } from '../sections/requests/env.ts';
 import { appendCapturedScreen, loadInteractiveFlow, savePreviewRequest, type ProposalSelection } from './interactive-authoring.ts';
 import type { DesignRuntimePorts, InteractiveCatalogItem } from './runtime-ports.ts';
 import { sameCanonical } from './canonical.ts';
-import { DesignBridgeError } from './bridge-documents.ts';
+import { createReviewAnnotationStore } from './annotation-session.ts';
 import { matchesPreview } from './source-binding.ts';
 import { catalogProject, interactiveTarget } from './runtime-ports.ts';
 import { createProjectContentEvents, type ProjectContentEvents } from './content-events.ts';
@@ -61,32 +61,6 @@ export function anchorMatches(frame: SourceFrame, capture: CaptureRecord | null,
 export function previewSourceKey(item: InteractiveCatalogItem): string {
   const target = interactiveTarget(item);
   return JSON.stringify([previewKey(previewIdentity(item)), catalogProject(item).id, item.entry.rootId, item.entry.revision, target?.kind, target?.url]);
-}
-
-/** Each controller serializes its writes. Bind each put to the revision it checked, including a missing document. */
-function previewAnnotationStore(records: WorkspaceRecords, currentDraft: () => AnnotationDocument | undefined) {
-  let base: { key: string; revision: number | null; draft: AnnotationDocument } | undefined;
-  return createAnnotationsStorage({
-    kind: records.kind, namespace: records.namespace, listDocuments: (prefix) => records.listDocuments(prefix),
-    async getDocument(key) {
-      const draft = currentDraft();
-      const stored = await records.getDocument(key);
-      base = draft && { key, revision: stored?.revision ?? null, draft };
-      return stored;
-    },
-    async putDocument(key, value) {
-      if (base?.key !== key || base.draft !== currentDraft()) throw new Error('The comment changed before it could be saved.');
-      const { revision: expectedRevision, draft } = base;
-      try { return await records.putDocument(key, value, { expectedRevision }); }
-      catch (error) {
-        // Reconcile only a real write, once. Returning its receipt here lets the controller advance its saved base.
-        const stored = await records.getDocument(key).catch(() => null);
-        if (isStoreErrorCode(error, 'conflict') || (error instanceof DesignBridgeError && error.kind !== 'unknown')) throw error;
-        if (stored?.revision === (expectedRevision ?? 0) + 1 && currentDraft() === draft && sameCanonical(stored.value, value)) return stored;
-        throw error;
-      }
-    },
-  });
 }
 
 /** One visible host session; all authoring reuses the existing durable section repositories. */
@@ -185,7 +159,7 @@ export function createInteractiveWorkspace(records: WorkspaceRecords | null, req
     const epoch = lifecycle;
     const pendingNote = previous?.snapshot.pendingNote ?? '';
     const tool = previous?.snapshot.editor.tool ?? null;
-    const annotationsStore = previewAnnotationStore(records, () =>
+    const annotationsStore = createReviewAnnotationStore(records, () =>
       !operationHeld && state.version === id ? state.annotations?.snapshot.editor.document : undefined);
     const loaded = await loadAnnotations(annotationsStore, annotationVersionId(id));
     if (epoch !== lifecycle) return null;
@@ -241,7 +215,10 @@ export function createInteractiveWorkspace(records: WorkspaceRecords | null, req
   async function saveMarks(controller: AnnotationController) {
     if (!records || controller.snapshot.readOnly) throw new Error('These comments are read-only.');
     try { await controller.save(); }
-    catch { throw new Error('Comment save outcome is unresolved. Reopen this capture to check the saved comments.'); }
+    catch {
+      if (controller.snapshot.save === 'conflict') throw new Error('Comments changed elsewhere. The save is unresolved. Copy your edits before reopening.');
+      throw new Error('Comment save outcome is unresolved. Reopen this capture to check the saved comments.');
+    }
   }
   const agent: AgentChannelPort = {
     adapter: 'real',

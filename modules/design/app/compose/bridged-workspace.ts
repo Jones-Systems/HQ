@@ -40,7 +40,7 @@ import { createDurableImportsEnv, createUnavailableImportsEnv } from './imports-
 import type { ImportSource } from '../../imports/src/contract.ts';
 import { perProjectRevision } from './revision-cache.ts';
 import { designFailure, designOperation, DesignOperationError, type DesignFailureContext } from './errors.ts';
-import { ANNOTATIONS_OPEN, openAnnotationSession } from './annotation-session.ts';
+import { ANNOTATIONS_OPEN, createReviewAnnotationStore, openAnnotationSession } from './annotation-session.ts';
 import type { LoadedContent } from '../../projects/src/repository.ts';
 
 /** Operation names are part of the backend contract (BACKEND-CONTRACT.md); views show them in the toast meta line. */
@@ -172,8 +172,9 @@ export function createBridgedWorkspace(documents: WorkspaceDocuments & Partial<P
     controllerFor(version: VersionId) {
       let controller = annotationControllers.get(version);
       if (!controller) {
-        const loading = loadAnnotations(store, version).then((loaded) => new AnnotationController(loaded, {
-          store, clipboard, ids: { adapter: 'real', next: () => annotationId(`ann-${globalThis.crypto.randomUUID()}`) },
+        const reviewStore = createReviewAnnotationStore(documents);
+        const loading = loadAnnotations(reviewStore, version).then((loaded) => new AnnotationController(loaded, {
+          store: reviewStore, clipboard, ids: { adapter: 'real', next: () => annotationId(`ann-${globalThis.crypto.randomUUID()}`) },
         }));
         controller = loading;
         annotationControllers.set(version, loading);
