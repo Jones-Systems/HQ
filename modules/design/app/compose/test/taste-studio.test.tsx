@@ -8,6 +8,7 @@ import { TASTE_DOCUMENT_KEY } from '../../../taste/src/project-service.ts';
 import type { DesignSectionProps } from '../../../ui/contract.ts';
 import { surfaceProps } from '../../../ui/src/theme.ts';
 import { createDesignWorkspace, type DesignWorkspace } from '../workspace.ts';
+import { SAMPLE_TAG } from '../labels.ts';
 import { DesignWorkspaceContext } from '../workspace-context.tsx';
 import { TasteSourcesView } from '../views/TasteSourcesView.tsx';
 import { alpha, beta, dataUrl, digestOf, durableFixture, png, saveVersion, type DurableFixture } from './content-fixtures.ts';
@@ -122,6 +123,41 @@ describe('Taste studio', () => {
     expect(puts(f)).toHaveLength(0);
     fireEvent.click(screen.getByRole('button', { name: 'Browse References' }));
     expect(navigate).toHaveBeenCalledWith({ nav: 'resources', section: 'references' });
+  });
+
+  it('keeps the last known sender on a mixed queue receipt without rating skipped designs', async () => {
+    const f = durableFixture();
+    const workspace = createDesignWorkspace(f.documents);
+    workspace.tasteQueue.add(reference);
+    workspace.tasteQueue.add({ id: 'button', label: 'Tea button', kind: 'component', from: 'components' });
+    const { navigate } = await open(workspace);
+    const front = await deck();
+    expect(screen.getByRole('button', { name: 'Back to References' })).toBeTruthy();
+    fireEvent.keyDown(front, { key: 's' });
+    await screen.findByRole('button', { name: 'Back to Components' });
+    fireEvent.click(within(front).getByRole('button', { name: 'Skip' }));
+    await screen.findByText(/Queue clear. 2 skipped/u);
+    fireEvent.click(screen.getByRole('button', { name: 'Back to Components' }));
+    expect(navigate).toHaveBeenCalledWith({ nav: 'resources', section: 'components' });
+    expect(puts(f)).toHaveLength(0);
+  });
+
+  it('labels a sample rating as session-only and reflects the selected profile’s sample size', async () => {
+    const f = durableFixture();
+    const workspace = createDesignWorkspace(f.documents, {}, { storageTag: SAMPLE_TAG });
+    workspace.tasteQueue.add(reference);
+    await open(workspace);
+    const front = await deck();
+    expect(within(front).getByText('0 designs rated · Limited sample')).toBeTruthy();
+    fireEvent.click(screen.getByLabelText('General taste'));
+    expect(puts(f)).toHaveLength(0);
+    fireEvent.keyDown(front, { key: '4' });
+    await screen.findByText('Rated for this session');
+    await screen.findByText('1 design rated · Limited sample');
+    expect(screen.queryByText('Saved')).toBeNull();
+    fireEvent.click(screen.getByLabelText(`Project · ${alpha.name}`));
+    expect(screen.getByText('0 designs rated · Limited sample')).toBeTruthy();
+    expect(puts(f)).toHaveLength(1);
   });
 
   it('keeps a replacement handoff if the previous save finishes after it arrives', async () => {

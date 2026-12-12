@@ -30,6 +30,7 @@
 .taste-inspiration.hq-btn { color: var(--taste-fg); }
 .taste-inspiration span { font-size: 1.15em; }
 .taste-picker { flex: 1 1 12rem; min-width: 0; max-width: 32rem; margin-left: auto; }
+.taste-studio[data-taste-mode="queue"] .taste-picker { max-width: 20rem; }
 .taste-picker select { display: block; width: 100%; text-overflow: ellipsis; }
 .taste-bar > .taste-muted { margin-left: auto; }
 .taste-stepper { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; font-variant-numeric: tabular-nums; }
@@ -72,13 +73,7 @@
 .taste-queue .taste-deck-image:focus-visible,
 .taste-queue .taste-deck-surface:focus-visible { outline-offset: -3px; }
 .taste-preview > :is(.taste-image, .taste-image-empty) { grid-column: 1 / -1; grid-row: 1; }
-.taste-image, .taste-image-well { min-width: 0; min-height: 0; width: 100%; height: 100%; }
-.taste-image-well > img { display: block; width: 100%; height: 100%; object-fit: contain; }
 .taste-image[data-actual] { overflow: auto; overscroll-behavior: contain; }
-.taste-image[data-actual] .taste-image-well {
-  display: grid; place-items: center; width: max-content; min-width: 100%; height: max-content; min-height: 100%;
-}
-.taste-image[data-actual] img { width: auto; max-width: none; height: auto; max-height: none; }
 .taste-image-empty {
   display: flex; align-items: center; justify-content: center; gap: 8px; flex-flow: column;
   min-height: 0; padding: 10px; overflow: auto; text-align: center; color: var(--taste-secondary); background: var(--taste-canvas);
@@ -132,6 +127,9 @@
   .taste-review > .taste, .taste-queue .taste-deck-side { border-left: 0; border-top: 1px solid var(--taste-edge); }
   .taste-caption, .taste-image-tools { max-height: 14cqh; }
   .taste-stepper { margin-left: auto; }
+}
+@container taste-studio (max-height: 32rem) {
+  .taste-queue .taste-deck-side { gap: 8px; }
 }
 @container taste-studio (max-height: 22rem) {
   .taste-studio .taste-bar { padding-block: 4px; }

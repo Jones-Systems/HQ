@@ -1,5 +1,5 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
-import { Button, InlineNotice, Presence, StatusIndicator, useListMotion, useToast } from '@hq/ui';
+import { Button, InlineNotice, Kbd, Presence, StatusIndicator, useListMotion, useToast } from '@hq/ui';
 import {
   RATING_VALUES, type ProjectId, type RatingValue, type TasteClientPort, type TasteCommand, type TasteScope, type TasteSnapshot,
 } from '../contract.ts';
@@ -19,6 +19,7 @@ export interface QuickRateDeckProps {
   readonly snapshot: TasteSnapshot | null;
   /** In the full workspace the scope and journal status live beside the artwork. */
   readonly controls?: ReactNode;
+  readonly sessionOnly?: boolean;
   readonly onPendingChange?: (pending: boolean) => void;
   /**
    * The project the panel's client reads through. `scope` only says where a rating applies: a general-scope rating
@@ -71,7 +72,7 @@ function useFrontImage({ items, readImage }: TasteQueueValue) {
   return { loading: !!readImage && loaded?.item !== item, url: url && /^(data:image\/|blob:)/iu.test(url) ? url : null };
 }
 
-function Deck({ client, scope, snapshot, projectId, newId, disabled, onSaved, queue, controls, onPendingChange }:
+function Deck({ client, scope, snapshot, projectId, newId, disabled, onSaved, queue, controls, sessionOnly, onPendingChange }:
   QuickRateDeckProps & { readonly queue: TasteQueueValue }) {
   const toast = useToast();
   const titleId = useId();
@@ -84,9 +85,9 @@ function Deck({ client, scope, snapshot, projectId, newId, disabled, onSaved, qu
   const [phase, setPhaseState] = useState<Phase>({ kind: 'idle' });
   const [recent, setRecent] = useState<readonly RecentRating[]>([]);
   const [skipped, setSkipped] = useState(0);
-  const [justSaved, setJustSaved] = useState<RecentRating | null>(null);
+  const [justSaved, setJustSaved] = useState<(RecentRating & { receipt: string }) | null>(null);
   const [exactOpen, setExactOpen] = useState(false);
-  const [checking, setChecking] = useState(false);
+  const [recovery, setRecovery] = useState<'check' | 'retry' | null>(null);
   const groupRef = useRef<HTMLDivElement>(null);
   const cardRef = useRef<DeckCardHandle>(null);
   const doneRef = useRef<HTMLParagraphElement>(null);
@@ -139,7 +140,7 @@ function Deck({ client, scope, snapshot, projectId, newId, disabled, onSaved, qu
     }
   }
 
-  // The inline "Saved" is a recent-result note: it fades from the header after a few seconds.
+  // Keep transient receipts below the choices so a timeout never moves a rating target.
   useEffect(() => {
     if (!justSaved) return;
     const timer = setTimeout(() => setJustSaved(null), SAVED_VISIBLE_MS);
@@ -171,10 +172,12 @@ function Deck({ client, scope, snapshot, projectId, newId, disabled, onSaved, qu
       if (!active.current || latest.current.top !== item) return;
       const entry: RecentRating = { key: deckItemKey(item), label: item.label, value };
       setRecent((list) => pushRecent(list, entry));
-      setJustSaved(entry);
+      const receipt = sessionOnly ? 'Rated for this session' : command ? 'Saved' : 'Already saved';
+      setJustSaved({ ...entry, receipt });
       ctx.toast.dismiss(TOAST_PROBLEM);
       const waiting = Math.max(0, latest.current.queue.items.length - 1);
-      ctx.toast.success(`Saved “${item.label}” as ${STAMP_WORDS[value]} · ${value}`, {
+      const rating = `“${item.label}” as ${STAMP_WORDS[value]} · ${value}`;
+      ctx.toast.success(sessionOnly ? `Rated ${rating} for this session` : `${receipt} ${rating}`, {
         id: TOAST_RATED, meta: `${ctx.scope.kind === 'general' ? 'General taste' : 'Project taste'} · ${waiting} waiting`,
       });
       released.current = item;
@@ -207,12 +210,12 @@ function Deck({ client, scope, snapshot, projectId, newId, disabled, onSaved, qu
     if (!active.current || !ctx.snapshot || !item || item === released.current || busy.current || ctx.disabled || phaseRef.current.kind === 'unknown') return;
     busy.current = true;
     try {
+      setJustSaved(null);
       setPhase({ kind: 'saving', item, choice });
       if (choice.kind === 'skip') {
         await cardRef.current?.flyOff('down');
         if (!active.current || latest.current.top !== item) return;
         setSkipped((n) => n + 1);
-        setJustSaved(null);
         setPhase({ kind: 'idle' });
         released.current = item;
         ctx.queue.onSkipped(item);
@@ -235,7 +238,7 @@ function Deck({ client, scope, snapshot, projectId, newId, disabled, onSaved, qu
     const ctx = latest.current;
     if (!active.current || !pending || pending.item !== ctx.top || busy.current) return;
     busy.current = true;
-    setChecking(true);
+    setRecovery('check');
     try {
       const fresh = await ctx.client.snapshot(ctx.projectId);
       if (!active.current || pending.item !== latest.current.top) return;
@@ -255,7 +258,7 @@ function Deck({ client, scope, snapshot, projectId, newId, disabled, onSaved, qu
       });
     } finally {
       finish();
-      setChecking(false);
+      setRecovery(null);
     }
   }
 
@@ -264,25 +267,30 @@ function Deck({ client, scope, snapshot, projectId, newId, disabled, onSaved, qu
     const pending = unconfirmed.current;
     if (!active.current || !pending || pending.item !== latest.current.top || busy.current || latest.current.disabled) return;
     busy.current = true;
-    setChecking(true);
+    setRecovery('retry');
     try {
       await settle(pending.item, pending.value, pending.command, await send(pending.command));
     } finally {
       finish();
-      setChecking(false);
+      setRecovery(null);
     }
   }
 
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
     if (event.nativeEvent.isComposing || event.shiftKey || event.defaultPrevented) return;
-    if (event.target !== event.currentTarget && !(event.target as HTMLElement).closest('.taste-deck-actions, .taste-deck-exact-row')) return;
+    if (event.key === 'Escape' && cardRef.current?.cancelDrag()) {
+      event.preventDefault();
+      event.stopPropagation();
+      return;
+    }
+    if (event.target !== event.currentTarget && !(event.target as HTMLElement).closest('.taste-deck-action, .taste-deck-exact-row')) return;
     if (event.target === event.currentTarget && event.currentTarget.querySelector('[data-actual]')) return;
     if (event.repeat && (event.key === 'Enter' || event.key === ' ')) { event.preventDefault(); return; }
     const choice = choiceForKey(event);
     if (!choice) return;
     event.preventDefault();
     // Holding a key must not run through the deck: one press, one card.
-    if (!event.repeat) void act(choice);
+    if (!event.repeat && !event.currentTarget.querySelector('[data-dragging]')) void act(choice);
   };
 
   // Arrows inside the exact-rating row move along it instead of rating.
@@ -309,13 +317,15 @@ function Deck({ client, scope, snapshot, projectId, newId, disabled, onSaved, qu
   }
 
   const heading = <header className="taste-deck-head">
-    <h3 id={titleId}>Waiting to rate</h3>
+    <h3 id={titleId} className={top ? 'taste-sr' : undefined}>{top ? 'Waiting to rate' : 'Queue complete'}</h3>
+    {top && <strong>Your rating</strong>}
     {items.length > 0 && <span className="taste-deck-count">{items.length} waiting</span>}
-    {justSaved && <span className="taste-deck-saved hq-enter-fade" key={justSaved.key + justSaved.value}>
-      <StatusIndicator tone="success" label="Saved" detail={`${justSaved.label} · ${STAMP_WORDS[justSaved.value]} ${justSaved.value}`} live={false} />
-    </span>}
   </header>;
   const history = recent.length > 0 && <div className="taste-deck-recent">
+    {justSaved && <span className="taste-deck-saved hq-enter-fade" key={justSaved.key + justSaved.value}>
+      <StatusIndicator tone="success" label={justSaved.receipt}
+        detail={`${justSaved.label} · ${STAMP_WORDS[justSaved.value]} ${justSaved.value}`} live={false} />
+    </span>}
     <span className="taste-deck-recent-title">Just rated</span>
     <ul ref={recentRef} aria-label="Just rated">
       {recent.map((entry) => <li key={entry.key} data-hq-motion-key={entry.key} className="taste-deck-chip" data-value={entry.value}
@@ -339,8 +349,11 @@ function Deck({ client, scope, snapshot, projectId, newId, disabled, onSaved, qu
     <div ref={groupRef} className="taste-deck-surface" role={snapshot ? 'group' : undefined} tabIndex={0} aria-busy={status.kind === 'saving' || undefined}
       aria-label={`Waiting to rate: ${top.label}, ${items.length} waiting. Arrow keys rate: left 2, right 4, up 5, down or S skips, 1 to 5 exact.`}
       onKeyDown={onKeyDown} onFocus={() => { hadFocus.current = true; }}
-      onBlur={(event) => { if (event.relatedTarget && !event.currentTarget.contains(event.relatedTarget as Node)) hadFocus.current = false; }}>
-      <div className="taste-deck-stage" onPointerDown={(event) => {
+      onBlur={(event) => {
+        cardRef.current?.cancelDrag();
+        if (event.relatedTarget && !event.currentTarget.contains(event.relatedTarget as Node)) hadFocus.current = false;
+      }}>
+      <div className="taste-deck-stage" onPointerDownCapture={(event) => {
         if (!(event.target as HTMLElement).closest('button, [data-actual]')) groupRef.current?.focus({ preventScroll: true });
       }}>
         <DeckCard ref={cardRef} key={deckItemKey(top)} item={top} position="front" origin={origin(top)} imageUrl={image.url} loading={image.loading}
@@ -357,59 +370,63 @@ function Deck({ client, scope, snapshot, projectId, newId, disabled, onSaved, qu
           {status.kind === 'failed' && <InlineNotice tone="danger" variant="bar" className="taste-deck-notice hq-enter-rise"
             title="Not saved">{status.message} “{top.label}” is still waiting.</InlineNotice>}
           {status.kind === 'unknown' && <InlineNotice tone="unknown" className="taste-deck-notice hq-enter-rise" title="Rating not confirmed"
-            actions={[{ label: 'Check', onAction: () => void check(), busy: checking, busyLabel: 'Checking' },
-              { label: 'Retry same entry', onAction: () => void retry() }]}>
+            actions={[{ label: 'Check', onAction: () => void check(), busy: recovery === 'check', busyLabel: 'Checking' },
+              { label: 'Retry same entry', onAction: () => void retry(), busy: recovery === 'retry', busyLabel: 'Retrying' }]}>
             The save may or may not have reached the journal. Retrying sends the same entry and cannot duplicate it.
           </InlineNotice>}
-          {disabled && status.kind === 'idle' && <p className="taste-muted">Ratings are paused while the journal is read-only.</p>}
+          {disabled && status.kind === 'idle' && <p className="taste-muted">
+            {snapshot.journal.state === 'open' ? 'Waiting for the current change.' : 'Ratings are paused while the journal is read-only.'}
+          </p>}
 
-          <div className="taste-deck-prompt">
-            <strong>Choose a rating to save and advance.</strong>
-            <span className="taste-muted">Skip removes this item without rating it.</span>
-            {current && <span>Current rating · {STAMP_WORDS[current.value]} ({current.value})</span>}
-          </div>
           <div className="taste-deck-actions" role="group" aria-label="Quick rating">
-            {QUICK_RATINGS.map((quick) => <Button key={quick.value} variant="secondary" className="taste-deck-action" data-tone={quick.value}
-              aria-label={`${quick.label}, rating ${quick.value}`} aria-keyshortcuts={arrowName(quick.arrow)}
-              aria-disabled={locked || undefined} disabled={disabled}
-              busy={committed?.kind === 'rate' && committed.value === quick.value} busyLabel="Saving"
-              onClick={() => void act({ kind: 'rate', value: quick.value })}>
-              <span className="taste-deck-action-label">{quick.label}</span>
-              <span className="taste-deck-action-key" aria-hidden="true"><kbd>{quick.arrow}</kbd>{quick.value}</span>
-            </Button>)}
-            <Button variant="ghost" className="taste-deck-action taste-deck-skip" aria-label="Skip" aria-keyshortcuts="ArrowDown S"
-              aria-disabled={locked || undefined} disabled={disabled} onClick={() => void act({ kind: 'skip' })}>
-              <span className="taste-deck-action-label">Skip</span>
-              <span className="taste-deck-action-key" aria-hidden="true"><kbd>↓</kbd> S</span>
-            </Button>
+            <div className="taste-deck-prompt" role="status">
+              {current && <strong>{status.kind === 'unknown' ? 'Last confirmed' : 'Current rating'} · {STAMP_WORDS[current.value]} ({current.value})</strong>}
+              {committed?.kind === 'rate'
+                ? <span>{sessionOnly ? 'Rating' : 'Saving'} {choiceText(committed)}…</span>
+                : !locked && <span>{sessionOnly ? 'Choose a rating to continue.' : 'Rate to save and advance.'}</span>}
+            </div>
+            <ul className="taste-deck-keys" aria-label="Keyboard shortcuts">
+              {QUICK_RATINGS.map((quick) => <li key={quick.value}>
+                <Button variant="secondary" className="taste-deck-action" data-tone={quick.value}
+                  aria-label={`${quick.label}, rating ${quick.value}`} aria-keyshortcuts={`${arrowName(quick.arrow)} ${quick.value}`}
+                  aria-disabled={locked || undefined} disabled={disabled}
+                  busy={committed?.kind === 'rate' && committed.value === quick.value} busyLabel={sessionOnly ? 'Rating' : 'Saving'}
+                  onClick={() => void act({ kind: 'rate', value: quick.value })}>
+                  <RatingIcon value={quick.value} />
+                  <span className="taste-deck-action-label">{quick.label}<span> · {quick.value}</span></span>
+                </Button>
+                <span className="taste-deck-action-key" aria-hidden="true"><Kbd>{quick.arrow}</Kbd></span>
+              </li>)}
+              <li>
+                <Button variant="ghost" className="taste-deck-action taste-deck-skip" aria-label="Skip" aria-keyshortcuts="ArrowDown S"
+                  aria-describedby={`${titleId}-skip`} aria-disabled={locked || undefined} disabled={disabled} onClick={() => void act({ kind: 'skip' })}>
+                  <RatingIcon />
+                  <span className="taste-deck-action-label">Skip<span id={`${titleId}-skip`}> · No rating</span></span>
+                </Button>
+                <span className="taste-deck-action-key" aria-hidden="true"><Kbd>↓</Kbd><Kbd>S</Kbd></span>
+              </li>
+              <li className="taste-deck-exact">
+                <button type="button" className="taste-deck-exact-toggle" aria-expanded={exactOpen} aria-controls={exactId}
+                  onClick={() => setExactOpen((open) => !open)}>
+                  <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 6 6 6-6 6" /></svg>Exact rating
+                </button>
+                <span className="taste-deck-action-key" aria-hidden="true"><Kbd>1–5</Kbd></span>
+                <Presence show={exactOpen} motion="collapse" id={exactId}>
+                  <div className="taste-deck-exact-pad">
+                    <div className="taste-deck-exact-row" role="group" aria-label="Exact rating, 1 to 5" onKeyDown={onExactKeyDown}>
+                      {RATING_VALUES.map((value) => <Button key={value} variant="secondary" size="sm" className="taste-deck-exact-button"
+                        title={STAMP_WORDS[value]} aria-label={`${value}, ${STAMP_WORDS[value]}`} aria-keyshortcuts={String(value)}
+                        aria-disabled={locked || undefined} disabled={disabled} onClick={() => void act({ kind: 'rate', value })}>
+                        <b>{value}</b>
+                      </Button>)}
+                    </div>
+                    <div className="taste-deck-anchors" aria-hidden="true"><span>{STAMP_WORDS[1]}</span><span>{STAMP_WORDS[5]}</span></div>
+                  </div>
+                </Presence>
+              </li>
+            </ul>
           </div>
-
-          <div className="taste-deck-exact">
-            <button type="button" className="taste-deck-exact-toggle" aria-expanded={exactOpen} aria-controls={exactId}
-              onClick={() => setExactOpen((open) => !open)}>
-              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 6 6 6-6 6" /></svg>Exact rating
-            </button>
-            <Presence show={exactOpen} motion="collapse" id={exactId}>
-              <div className="taste-deck-exact-pad">
-                <div className="taste-deck-exact-row" role="group" aria-label="Exact rating, 1 to 5" onKeyDown={onExactKeyDown}>
-                  {RATING_VALUES.map((value) => <Button key={value} variant="secondary" size="sm" className="taste-deck-exact-button"
-                    aria-label={`${value}, ${STAMP_WORDS[value]}`} aria-disabled={locked || undefined} disabled={disabled}
-                    onClick={() => void act({ kind: 'rate', value })}>
-                    <b>{value}</b><span>{STAMP_WORDS[value]}</span>
-                  </Button>)}
-                </div>
-              </div>
-            </Presence>
-          </div>
-
-          <ul className="taste-deck-keys taste-sr" aria-label="Keyboard shortcuts">
-            <li><kbd>←</kbd> Not for me · 2</li>
-            <li><kbd>→</kbd> Like · 4</li>
-            <li><kbd>↑</kbd> Love · 5</li>
-            <li><kbd>↓</kbd> <kbd>S</kbd> Skip</li>
-            <li><kbd>1</kbd>–<kbd>5</kbd> Exact</li>
-          </ul>
-          <p className="taste-deck-keys-note">Focus the image to use arrows or 1–5. Drag left, right or up to rate.</p>
+          <p className="taste-deck-keys-note">Focus the card for shortcuts. Drag left, right or up to rate.</p>
           {history}
         </>}
       </div>
@@ -420,4 +437,13 @@ function Deck({ client, scope, snapshot, projectId, newId, disabled, onSaved, qu
 
 function arrowName(glyph: string): string {
   return glyph === '←' ? 'ArrowLeft' : glyph === '→' ? 'ArrowRight' : 'ArrowUp';
+}
+
+function RatingIcon({ value }: { value?: RatingValue }) {
+  return <svg viewBox="0 0 24 24" aria-hidden="true">
+    {value === 2 ? <><circle cx="12" cy="12" r="8.5" /><path d="M8 12h8" /></>
+      : value === 4 ? <path d="M7 10h-4v10h4zm0 0 5-7c2 0 3 1.5 2.5 3.5L14 9h5a2 2 0 0 1 2 2.5l-1.8 7A2 2 0 0 1 17 20H7" />
+      : value === 5 ? <path d="M12 20 4.3 12.3A5.3 5.3 0 0 1 12 5a5.3 5.3 0 0 1 7.7 7.3Z" />
+      : <path d="m5 5 10 7-10 7zm14 0v14" />}
+  </svg>;
 }

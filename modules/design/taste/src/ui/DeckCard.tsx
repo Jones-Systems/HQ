@@ -12,6 +12,7 @@ export interface DeckCardHandle {
   readonly flyOff: (direction: DeckDirection) => Promise<void>;
   /** Springs the card back to rest after a drag that was not kept. */
   readonly snapBack: () => void;
+  readonly cancelDrag: () => boolean;
 }
 
 export interface DeckCardProps {
@@ -42,7 +43,7 @@ export function DeckCard({ item, position, origin, imageUrl, loading, committed,
   const reduced = useReducedMotion();
   const cardRef = useRef<HTMLDivElement>(null);
   const offset = useRef({ dx: 0, dy: 0 });
-  const drag = useRef<{ pointer: number; x: number; y: number } | null>(null);
+  const drag = useRef<{ pointer: number; x: number; y: number; item: TasteQueueItem } | null>(null);
   const [intent, setIntent] = useState<DragIntent>(NO_INTENT);
   const [broken, setBroken] = useState<string | null>(null);
   const [actual, setActual] = useState(false);
@@ -87,7 +88,24 @@ export function DeckCard({ item, position, origin, imageUrl, loading, committed,
     await animation.finished.catch(() => undefined);
   };
 
-  useImperativeHandle(ref, () => ({ flyOff, snapBack }));
+  const endDrag = () => {
+    const start = drag.current;
+    const el = cardRef.current;
+    if (!start || !el) return;
+    drag.current = null;
+    delete el.dataset.dragging;
+    if (el.hasPointerCapture(start.pointer)) el.releasePointerCapture(start.pointer);
+  };
+
+  useImperativeHandle(ref, () => ({
+    flyOff, snapBack,
+    cancelDrag() {
+      if (!drag.current) return false;
+      endDrag();
+      snapBack();
+      return true;
+    },
+  }));
 
   const onPointerDown = (event: PointerEvent<HTMLDivElement>) => {
     const el = cardRef.current;
@@ -95,7 +113,7 @@ export function DeckCard({ item, position, origin, imageUrl, loading, committed,
       || position !== 'front' || state !== 'idle' || event.button !== 0 || !el) return;
     el.setPointerCapture(event.pointerId);
     el.dataset.dragging = 'true';
-    drag.current = { pointer: event.pointerId, x: event.clientX - offset.current.dx, y: event.clientY - offset.current.dy };
+    drag.current = { pointer: event.pointerId, x: event.clientX - offset.current.dx, y: event.clientY - offset.current.dy, item };
   };
 
   const onPointerMove = (event: PointerEvent<HTMLDivElement>) => {
@@ -110,13 +128,13 @@ export function DeckCard({ item, position, origin, imageUrl, loading, committed,
 
   const finishDrag = (event: PointerEvent<HTMLDivElement>, cancelled: boolean) => {
     const start = drag.current;
-    const el = cardRef.current;
-    if (!start || start.pointer !== event.pointerId || !el) return;
-    drag.current = null;
-    delete el.dataset.dragging;
-    if (el.hasPointerCapture(event.pointerId)) el.releasePointerCapture(event.pointerId);
-    const released = dragIntent(offset.current.dx, offset.current.dy);
-    if (dragEnabled && !cancelled && released.armed && released.choice) onRelease(released.choice);
+    if (!start || start.pointer !== event.pointerId) return;
+    endDrag();
+    // A cancelled drag, a replacement of the same id, or a release back inside the threshold never rates.
+    const shown = dragIntent(offset.current.dx, offset.current.dy);
+    const released = dragIntent(event.clientX - start.x, event.clientY - start.y);
+    if (dragEnabled && !actual && !cancelled && start.item === item && shown.armed && released.armed
+      && shown.choice?.kind === 'rate' && released.choice?.kind === 'rate' && shown.choice.value === released.choice.value) onRelease(released.choice);
     else snapBack();
   };
 
@@ -124,44 +142,48 @@ export function DeckCard({ item, position, origin, imageUrl, loading, committed,
   const strength = committed ? 1 : intent.progress;
   const side = stamp?.kind === 'rate' ? (stamp.value >= 5 ? 'up' : stamp.value >= 4 ? 'right' : stamp.value <= 2 ? 'left' : 'down') : null;
   const showImage = imageUrl !== null && broken !== imageUrl;
+  const kind = deckKindWord(item.kind);
   // The stamp's strength is a custom property, so the stylesheet owns how it ramps.
   useEffect(() => { cardRef.current?.style.setProperty('--taste-strength', String(strength)); }, [strength]);
 
   return <div ref={cardRef} className="taste-deck-card" data-position={position} data-state={state} data-armed={intent.armed || undefined}
     aria-hidden={position === 'peek' || undefined} inert={position === 'peek' || undefined}
     onPointerDown={onPointerDown} onPointerMove={onPointerMove}
-    data-actual={actual || undefined} onLostPointerCapture={(event) => finishDrag(event, true)}
+    data-actual={actual || undefined} data-draggable={(dragEnabled && !actual) || undefined} onLostPointerCapture={(event) => finishDrag(event, true)}
     onPointerUp={(event) => finishDrag(event, false)} onPointerCancel={(event) => finishDrag(event, true)}>
     {showImage
-      ? <PreservedContent kind="captured" recordedScheme="light" className="taste-deck-image"
-        tabIndex={actual ? 0 : undefined} data-hqd-surface="capture" onKeyDown={(event) => {
-          if (!actual || event.key !== 'Escape') return;
-          event.preventDefault();
-          event.stopPropagation();
-          fit();
-        }}>
-        <img src={imageUrl} alt={`Preview of ${item.label}`} draggable={false}
-          onError={() => { setBroken(imageUrl); setActual(false); }} />
-      </PreservedContent>
+      ? <div className="taste-artwork" data-actual={actual || undefined}>
+        <PreservedContent kind="captured" recordedScheme="light" className="taste-deck-image"
+          role={actual ? 'region' : undefined} aria-label={actual ? 'Actual size. Escape to fit image.' : undefined}
+          tabIndex={actual ? 0 : undefined} data-hqd-surface="capture" onKeyDown={(event) => {
+            if (!actual || event.key !== 'Escape') return;
+            event.preventDefault();
+            event.stopPropagation();
+            fit();
+          }}>
+          <img src={imageUrl} alt={`Preview of ${item.label}`} draggable={false}
+            onError={() => { setBroken(imageUrl); setActual(false); }} />
+        </PreservedContent>
+      </div>
       : <div className="taste-deck-glyph">
         <span aria-hidden="true"><KindGlyph kind={item.kind} /></span>
         <span>{position === 'peek' ? 'Up next' : loading ? 'Loading image…' : imageUrl ? 'Image unavailable.' : 'No preview was sent.'}</span>
       </div>}
     <div className="taste-deck-info">
       <div className="taste-deck-description">
-        <strong className="taste-deck-label">{item.label}</strong>
-        <span className="taste-deck-meta">
-          <span className="taste-tag">{deckKindWord(item.kind)}</span>
+        <div className="taste-deck-meta">
+          <strong className="taste-deck-label">{item.label}</strong>
+          <span className={origin === `${kind}s` ? 'taste-tag taste-sr' : 'taste-tag'}>{kind}</span>
           <span className="taste-deck-origin">From {origin}</span>
-          {item.detail && <span className="taste-deck-detail">{item.detail}</span>}
-        </span>
+        </div>
+        {item.detail && <span className="taste-deck-detail">{item.detail}</span>}
       </div>
       {showImage && <button type="button" className="taste-button" onClick={actual ? fit : () => setActual(true)}>
         {actual ? 'Fit image' : 'Actual size'}
       </button>}
     </div>
     {stamp && side && <span className="taste-deck-stamp" data-side={side} data-armed={(strength >= 1) || undefined}
-      aria-hidden="true">{choiceText(stamp)}</span>}
+      aria-hidden="true">{!committed && intent.armed && 'Release for '}{choiceText(stamp)}</span>}
   </div>;
 }
 

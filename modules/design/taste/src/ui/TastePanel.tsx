@@ -21,6 +21,7 @@ export interface TastePanelProps {
   readonly subject: TasteSubject | null;
   readonly projectId: ProjectId | null;
   readonly projectName?: string;
+  readonly sessionOnly?: boolean;
   readonly flags?: TasteFeatureFlags;
   readonly aspects?: readonly AspectDefinition[];
   readonly newId?: NewId;
@@ -46,7 +47,7 @@ export function TastePanel(props: TastePanelProps) {
 }
 
 function TastePanelSession({
-  client, subject, projectId, projectName, flags = DEFAULT_TASTE_FLAGS, aspects = DEFAULT_ASPECTS,
+  client, subject, projectId, projectName, sessionOnly = false, flags = DEFAULT_TASTE_FLAGS, aspects = DEFAULT_ASPECTS,
   newId = randomId, initialSnapshot, showQueue = true, notices, refresh = 0, onPendingChange, onConfirmed,
 }: TastePanelProps) {
   const [snapshot, setSnapshot] = useState<TasteSnapshot | null>(() => {
@@ -127,12 +128,20 @@ function TastePanelSession({
   const scope = scopeFor(scopeKind, projectId);
   if (!scope) return null;
   const readOnly = snapshot?.journal.state !== 'open' || busy || outcome?.kind === 'unknown';
-  const header = <header className="taste-header">
+  const profile = scope.kind === 'project' ? snapshot?.project : snapshot?.general;
+  const result = outcome && <span data-outcome={outcome.kind}>
+    {sessionOnly && (outcome.kind === 'saved' || outcome.kind === 'already-saved') ? 'Updated for this session.' : outcome.message}
+  </span>;
+  const header = <header className="taste-header" data-journal={snapshot?.journal.state}>
     <h2 id={titleId} className={subject ? undefined : 'taste-sr'}>{subject ? subject.label : snapshot ? 'Queued items' : 'Opening queue'}</h2>
-    {snapshot && <JournalBadge status={snapshot.journal} />}
+    {!subject && profile && snapshot?.journal.state === 'open' && <span className="taste-muted" data-limited={profile.sample.limited}
+      title={profile.sample.label ?? undefined}>
+      {profile.sample.count} {profile.sample.count === 1 ? 'design' : 'designs'} rated{profile.sample.limited && ' · Limited sample'}
+    </span>}
+    {snapshot && <JournalBadge status={snapshot.journal} sessionOnly={sessionOnly} />}
   </header>;
   const status = !snapshot && <>
-    {loadError && outcome && <strong>Couldn't refresh taste</strong>}
+    {loadError && outcome && <div className="taste-status" role="status">{result}<strong>Couldn't refresh taste</strong></div>}
     <p className="taste-muted" role="status">{loadError ? 'Taste is unavailable right now.' : 'Loading taste…'}</p>
   </>;
 
@@ -145,18 +154,21 @@ function TastePanelSession({
   };
   const scopeLocked = busy || deckPending || outcome?.kind === 'unknown';
   const scopeControls = snapshot && <>
-    <div className="taste-scope" role="radiogroup" aria-label="Rating scope">
+    <div className="taste-scope" role="radiogroup" aria-label="Rating scope" aria-describedby={`${titleId}-scope-note`}>
       <ScopeOption name={`${titleId}-scope`} value="project" checked={scopeKind === 'project'} onSelect={selectScope}
         label={projectName ? `Project · ${projectName}` : 'This project'} disabled={!projectId || scopeLocked} />
       <ScopeOption name={`${titleId}-scope`} value="general" checked={scopeKind === 'general'} onSelect={selectScope}
         label="General taste" disabled={scopeLocked} />
     </div>
-    <p className="taste-muted taste-scope-note">{scope.kind === 'general' ? 'Counts toward your general taste.'
-      : snapshot.contributions[scope.projectId] ? 'Also included in general taste.' : 'Counts only toward this project.'}</p>
+    <p id={`${titleId}-scope-note`} className="taste-muted taste-scope-note">
+      {scope.kind === 'general' ? 'For your general profile.'
+        : snapshot.contributions[scope.projectId] ? `${projectName || 'This project'} and general taste`
+          : `Only for ${projectName || 'this project'}`}
+    </p>
   </>;
 
   const deck = showQueue && <QuickRateDeck client={client} scope={scope} snapshot={snapshot} projectId={projectId}
-    newId={newId} disabled={readOnly} onSaved={() => { void reload(); }}
+    newId={newId} sessionOnly={sessionOnly} disabled={readOnly} onSaved={() => { void reload(); }}
     onPendingChange={(pending) => { setDeckPending(pending); onPendingChange?.(pending); }}
     controls={subject === null ? <>{header}{notices}{status}{scopeControls}</> : null} />;
 
@@ -164,12 +176,11 @@ function TastePanelSession({
   if (!snapshot) return <section className="taste" aria-labelledby={titleId}>{header}{notices}{status}</section>;
 
   const slots = ratingSlots(snapshot, scope, subject, aspects);
-  const profile = scope.kind === 'project' ? snapshot.project : snapshot.general;
   const examples = snapshot.examples.filter((item) => item.subject.id === subject.id);
   const notes = snapshot.notes.filter((item) => item.subjectId === subject.id && sameScope(item.scope, scope));
   const disabled = readOnly || deckPending;
   const likingRow = (slot: RatingSlot) => <RatingRow key={slot.key} slot={slot} name={`${titleId}-${scopeKind}-${slot.key}`}
-    disabled={disabled} labels={LIKING_LABELS} anchors={slot.target.kind === 'overall' ? [LIKING_LABELS[1], LIKING_LABELS[5]] : undefined}
+    disabled={disabled} sessionOnly={sessionOnly} labels={LIKING_LABELS} anchors={slot.target.kind === 'overall' ? [LIKING_LABELS[1], LIKING_LABELS[5]] : undefined}
     onRate={(value) => { void submit(ratingCommand(scope, subject, slot, value, newId)); }} />;
 
   return <section className="taste" aria-labelledby={titleId}>
@@ -183,9 +194,9 @@ function TastePanelSession({
           <h3 id={`${titleId}-liking`} className="taste-sr">Liking</h3>
           <p>How much do you like it?</p>
           {slots.liking.slice(0, 1).map(likingRow)}
-          <p className="taste-muted">Choose 1–5 to save. On the scale, arrows move and Enter saves.</p>
+          <p className="taste-muted">On the scale, arrows move. Enter or 1–5 {sessionOnly ? 'rates for this session.' : 'saves your rating.'}</p>
           <div className="taste-status" role="status" aria-live="polite">
-            {busy ? 'Saving…' : outcome && <span data-outcome={outcome.kind}>{outcome.message}</span>}
+            {busy ? (sessionOnly ? 'Updating…' : 'Saving…') : result}
             {outcome?.kind === 'unknown' && <button type="button" className="taste-button"
               disabled={busy || snapshot.journal.state !== 'open'} onClick={() => void submit(outcome.retry)}>Retry</button>}
           </div>
@@ -211,7 +222,7 @@ function TastePanelSession({
           <p className="taste-muted">How strongly does it show each quality? This records what it is, not whether you like it.</p>
           {slots.descriptive.map((slot) => {
             const aspect = aspects.find((item) => slot.target.kind === 'aspect' && item.id === slot.target.aspect);
-            return <RatingRow key={slot.key} slot={slot} name={`${titleId}-${scopeKind}-${slot.key}`} disabled={disabled}
+            return <RatingRow key={slot.key} slot={slot} name={`${titleId}-${scopeKind}-${slot.key}`} disabled={disabled} sessionOnly={sessionOnly}
               anchors={aspect ? [aspect.low, aspect.high] : undefined}
               onRate={(value) => { void submit(ratingCommand(scope, subject, slot, value, newId)); }} />;
           })}
@@ -243,8 +254,10 @@ function TastePanelSession({
   </section>;
 }
 
-function JournalBadge({ status }: { readonly status: JournalStatus }) {
-  if (status.state === 'open') return <span className="taste-badge" data-state="open">{status.head.seq} {status.head.seq === 1 ? 'entry' : 'entries'} · verified</span>;
+function JournalBadge({ status, sessionOnly }: { readonly status: JournalStatus; readonly sessionOnly: boolean }) {
+  if (status.state === 'open') return <span className="taste-badge" data-state="open">
+    {sessionOnly ? 'Session only' : `${status.head.seq} ${status.head.seq === 1 ? 'entry' : 'entries'} · verified`}
+  </span>;
   if (status.state === 'closed') return <span className="taste-badge" data-state="closed">Closed</span>;
   return <span className="taste-badge" data-state="fail-closed" role="alert">
     Read-only: storage fault ({status.reason}) after {status.verifiedRecords} verified entries. Nothing was removed.
@@ -256,8 +269,9 @@ function ScopeOption({ name, value, checked, onSelect, label, disabled = false }
   readonly onSelect: (value: 'general' | 'project') => void; readonly label: string; readonly disabled?: boolean;
 }) {
   return <label className="taste-segment" data-checked={checked || undefined}>
-    <input type="radio" name={name} value={value} checked={checked} disabled={disabled} onChange={() => onSelect(value)} />
-    <span>{label}</span>
+    <input type="radio" name={name} value={value} checked={checked} disabled={disabled}
+      aria-label={label} onChange={() => onSelect(value)} />
+    <span>{value === 'project' && label !== 'This project' ? 'Project' : label}</span>
   </label>;
 }
 
