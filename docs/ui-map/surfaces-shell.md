@@ -1,6 +1,6 @@
 # HQ UI map › shell and shared components
 
-The HQ shell (`apps/desktop/src/PresentationShell.tsx`) frames every domain: top bar, primary rail, project switcher, command palette, return pill, toasts, getting-started panel, plus the shared `@hq/ui` pieces every domain consumes. Source truth at this head: the shell renders **no footer**; data-source status, search and appearance live in the top bar, Settings at the rail foot and the Getting started card at the workspace corner.
+[PresentationShell](../../apps/desktop/src/PresentationShell.tsx) owns the top bar, domain tree, command palette, reference return, toasts and Getting started. Desktop Design provides a header and section commands. Social, Work and Wiki keep their own content and state. The restricted browser preview has unavailable screens for Design and Wiki.
 
 Each card is a surface. Fields: **Entry points** (how a user or another surface reaches it), **Destinations** (module-local route strings it accepts), **Source** (owning files), **Selectors** (stable handles: `name` = accessible name, `attr` = attribute, `class` = CSS class, `text` = visible text or title, `route`, `key` = storage key), **States**, **Keyboard**, **Shared components**, **Evidence** and, where they apply, **Missing / limits**. The same data, in machine-readable form, is in [`registry.json`](registry.json); the drift check in `apps/desktop/src/ui-map/ui-map.test.ts` keeps both honest. Evidence states are `unverified`, `verified`, `blocked` and `inconclusive`; a `verified` entry marked *(historical)* was observed on an earlier candidate and does not qualify the current source. Nothing in these cards was upgraded by running a check.
 
@@ -12,28 +12,39 @@ Settings pages are in [surfaces-settings.md](surfaces-settings.md); dialogs and 
 
 `shell.frame` · status **built** · evidence unverified
 
-- **Entry points:** App launch: `main.tsx` → `App.tsx` → `PresentationShell` (wrapped in `DataSourcesProvider`); Every domain mounts inside `<main>` in the `.workspace` column (`#hq-content`)
-- **Source:** [`PresentationShell.tsx`](../../apps/desktop/src/PresentationShell.tsx), [`App.tsx`](../../apps/desktop/src/App.tsx), [`main.tsx`](../../apps/desktop/src/main.tsx), [`modules.tsx`](../../apps/desktop/src/modules.tsx), [`state.ts`](../../apps/desktop/src/state.ts), [`domain-metadata.ts`](../../apps/desktop/src/domain-metadata.ts), [`shell.css`](../../apps/desktop/src/shell/shell.css)
-- **Selectors:** attr `data-hq-chrome`; class `shell`; class `workspace`; class `is-fill`; attr `data-hq-overlay`; text `Skip to content`; text `hq-content`; class `shell-reference-notice`; text `Read-only reference`; text `Dismiss reference`; key `hq.navigation.v1`; key `hq.appearance.v1`; key `hq.rail.v1`
-- **States:** domain remount keyed by project and domain; a domain error shows the ErrorBoundary title "<Domain> stopped working"; Settings open: `<main hidden>` and the module stays mounted behind the Settings page; reference navigation notice (info bar, dismissible) above the module; storage unavailable: session-only preferences, "Preferences not saved" indicator in the top bar; Design and Wiki use the `fill` presentation (module owns scrolling); Social and Work are padded by their own frames; moving to another main section of the current domain plays the page transition, like a domain switch (opening a card or paging within a section does not); toasts stay with the domain that raised them (see Toast viewport)
+- **Entry points:** Launch → `App` → `PresentationShell` with data sources and a command registry · Each domain mounts in `main` inside `#hq-content`
+- **Source:** [`PresentationShell.tsx`](../../apps/desktop/src/PresentationShell.tsx), [`App.tsx`](../../apps/desktop/src/App.tsx), [`main.tsx`](../../apps/desktop/src/main.tsx), [`modules.tsx`](../../apps/desktop/src/modules.tsx), [`state.ts`](../../apps/desktop/src/state.ts), [`domain-metadata.ts`](../../apps/desktop/src/domain-metadata.ts), [`shell.css`](../../apps/desktop/src/shell/shell.css), [`composition.tsx`](../../apps/desktop/src/preview/composition.tsx)
+- **Selectors:** attr `data-hq-chrome`; class `shell`; class `workspace`; class `is-fill`; attr `data-hq-overlay`; text `Skip to content`; text `hq-content`; class `shell-reference-notice`; text `Read-only reference`; text `Dismiss reference`; key `hq.navigation.v1`; key `hq.appearance.v1`; key `hq.rail.v2`; class `is-rail-compact`
+- **States:** Desktop loads module entries. The restricted browser preview substitutes unavailable screens for Design and Wiki and fixture data for Social and Work. Domain or project mount key changes remount the module. A Design source change with `preserve-design` keeps the current mount. Settings hides the mounted module. The narrow navigation sheet makes the workspace inert. A domain error reaches the boundary. A read-only reference notice can be dismissed. Failed preference writes show “Preferences not saved”. Modules own scrolling in fill mode. Section or domain changes play the page transition. Toasts stay scoped to their domain
 - **Keyboard:** skip link ("Skip to content") moves focus to `#hq-content`
-- **Shared components:** ErrorBoundary, InlineNotice, ToastViewport, Splitter, navigateWithTransition, PAGE_TRANSITION_CLASS
+- **Shared components:** DataSourcesProvider, CommandRegistryProvider, ModuleNavHostProvider, DesignHeaderContext, ErrorBoundary, InlineNotice, ToastViewport, navigateWithTransition
 - **Evidence:** entry points, states and selectors derived from source (no check run): `unverified`
-- **Note:** The shell renders no footer at this head: data-source status, search and appearance live in the top bar, Settings at the rail foot and the Getting started card at the workspace corner. Earlier specs and docs that mention a footer describe a layout this source does not render.
+- **Note:** Sources, search and appearance live in the top bar, Settings at the rail foot and Getting started below the module. There is no shell footer.
 - **Note:** Navigation, remount and domain switches never launch work (README agreement).
 - **Missing / limits:** The per-domain module registry (`modules.tsx`) is not itself a surface; Design registers sections by directory glob, the other domains by import.
 - **See also:** [Shell recovery notes](../../apps/desktop/src/shell/RECOVERY.md), [Design chrome and Interactive controls](design-chrome-interactive.md)
+
+### Restricted browser preview
+
+`shell.browser-preview` · status **built** · evidence unverified
+
+- **Entry points:** Synthetic preview bundle → Example data or Empty Work
+- **Source:** [`main.ts`](../../apps/desktop/src/preview/main.ts), [`environment.ts`](../../apps/desktop/src/preview/environment.ts), [`mount.tsx`](../../apps/desktop/src/preview/mount.tsx), [`composition.tsx`](../../apps/desktop/src/preview/composition.tsx), [`PreviewChrome.tsx`](../../apps/desktop/src/preview/PreviewChrome.tsx), [`capabilities.ts`](../../apps/desktop/src/preview/capabilities.ts)
+- **Selectors:** name `Preview controls` (complementary); attr `data-preview-badge`; attr `data-preview-reset`; attr `data-preview-capabilities`; text `Preview capabilities`; text `Reset preview`; text `Preview could not start`; text `is unavailable in this browser preview.`; route `index.html`; route `empty.html`
+- **States:** Both entries start in Work. The empty variant supplies an empty Planner. Social uses an example workspace. Design and Wiki each show an unavailable page. The preview checks entry and build revision and refuses a desktop bridge. A startup failure can show an alert. Preview controls show the revision and declared limits. Storage is in memory. Reset preview reloads the page. The fixture grants no live service, reference reads, native dialogs or project access
+- **Shared components:** PresentationShell, PreviewChrome
+- **Evidence:** entry points, states and selectors derived from source (no check run): `unverified`
 
 ### Top bar
 
 `shell.topbar` · status **built** · evidence unverified
 
-- **Entry points:** Always visible above the rail and workspace
+- **Entry points:** Above the workspace and rail. Inert while the navigation sheet is open
 - **Source:** [`TopBar.tsx`](../../apps/desktop/src/shell/TopBar.tsx), [`icons.tsx`](../../apps/desktop/src/shell/icons.tsx), [`PresentationShell.tsx`](../../apps/desktop/src/PresentationShell.tsx), [`shell.css`](../../apps/desktop/src/shell/shell.css)
-- **Selectors:** name `HQ workspace` (banner); class `shell-topbar`; class `shell-brand`; class `shell-mark`; class `shell-crumbs`; class `shell-crumb-section`; class `shell-crumb-leaf`; class `shell-search`; name `Search HQ and commands` (button); class `shell-storage`; text `Preferences not saved`
-- **States:** crumb: domain label, or "Settings" while Settings is open, plus a leaf label the owning module gives the section (home has none; a destination Social or Work does not recognise has none, Wiki reads it as home, and Design names its default section; never route text); storage unavailable: "Preferences not saved" warning indicator; Back: the Return pill sits in the bar after the project switcher while a reference trail exists and Settings is closed, and never floats over a module header
+- **Selectors:** name `HQ workspace` (banner); class `shell-topbar`; class `shell-crumbs`; class `shell-crumb-section`; class `shell-crumb-leaf`; class `shell-search`; name `Search HQ and commands` (button); class `shell-storage`; text `Preferences not saved`; class `shell-design-header`; class `shell-active-project`; class `shell-sample`
+- **States:** Hosted Design supplies its section, mode and inspector control through the header slot. Wiki uses the domain crumb alone. Social and Work can add a section label. Settings shows its category and Back to the underlying domain. Otherwise Back follows the current reference trail. The storage indicator warns when preferences could not be saved
 - **Keyboard:** Search button opens the command palette (Ctrl/⌘K)
-- **Shared components:** StatusIndicator, Menu
+- **Shared components:** ProjectSwitcher, ReturnPill, SourcesStatus, AppearanceControl, StatusIndicator, DesignHeaderContext
 - **Evidence:** entry points, states and selectors derived from source (no check run): `unverified`
 - **See also:** [Command palette](#command-palette), [Return pill](#return-pill-and-reference-navigation)
 
@@ -41,10 +52,10 @@ Settings pages are in [surfaces-settings.md](surfaces-settings.md); dialogs and 
 
 `shell.project-switcher` · status **built** · evidence unverified
 
-- **Entry points:** Top bar, after the brand mark
-- **Source:** [`ProjectSwitcher.tsx`](../../apps/desktop/src/shell/ProjectSwitcher.tsx), [`recent-projects.ts`](../../apps/desktop/src/shell/recent-projects.ts), [`PresentationShell.tsx`](../../apps/desktop/src/PresentationShell.tsx), [`interactive-runtime.ts`](../../apps/desktop/src/interactive-runtime.ts)
-- **Selectors:** text `Project: `; text `Browse Design projects…`; class `shell-project`; class `shell-scope-note`; text `Social is scoped by brand`; text `Wiki is scoped by namespace`; text `Work isn’t project-scoped`; key `hq.recent-projects.v1`
-- **States:** menu lists the current project, recent projects (newest first) and the fallback "Local projects" context; the current one is checked; a scope note explains what the project means in the current domain (Design has none); "Browse Design projects…" navigates to Design → Projects; selecting another project calls the native project selection and remounts the domain
+- **Entry points:** Top bar Project menu. In Design the label becomes Source when an open project differs from the shell context · Browse Design projects… or the separate Change project button opens Projects
+- **Source:** [`ProjectSwitcher.tsx`](../../apps/desktop/src/shell/ProjectSwitcher.tsx), [`recent-projects.ts`](../../apps/desktop/src/shell/recent-projects.ts), [`PresentationShell.tsx`](../../apps/desktop/src/PresentationShell.tsx), [`interactive-runtime.ts`](../../apps/desktop/src/interactive-runtime.ts), [`TopBar.tsx`](../../apps/desktop/src/shell/TopBar.tsx), [`index.ts`](../../modules/design/app/index.ts)
+- **Selectors:** text `Browse Design projects…`; class `shell-project`; class `shell-scope-note`; text `Social is scoped by brand`; text `Wiki is scoped by namespace`; text `Work isn’t project-scoped`; key `hq.recent-projects.v1`; class `shell-project-menu`; text `Change project (`; text `Source`; text `Session only`
+- **States:** Opening the menu only lists the checked context, recent contexts and Local projects. Choosing another context restores its navigation. An active Design project can differ from the connected source. In the sample, the normal menu yields to the project button or Sample label while Settings is closed. Social follows its brand, Work covers all planning and Wiki uses namespaces
 - **Keyboard:** Menu trigger: Enter/Space/Arrow keys per the shared Menu
 - **Shared components:** Menu
 - **Evidence:** entry points, states and selectors derived from source (no check run): `unverified`
@@ -70,7 +81,7 @@ Settings pages are in [surfaces-settings.md](surfaces-settings.md); dialogs and 
 - **Entry points:** Top bar, right end; Command palette → Appearance (Light / Dark / Follow system); `hq-open-settings` with `appearance` opens the fuller Settings → Appearance
 - **Source:** [`AppearanceControl.tsx`](../../apps/desktop/src/shell/AppearanceControl.tsx), [`icons.tsx`](../../apps/desktop/src/shell/icons.tsx), [`state.ts`](../../apps/desktop/src/state.ts), [`PresentationShell.tsx`](../../apps/desktop/src/PresentationShell.tsx), [`shell.css`](../../apps/desktop/src/shell/shell.css)
 - **Selectors:** name `Appearance` (radiogroup); attr `data-appearance`; class `shell-segmented`; class `shell-appearance-cycle`; text `Appearance: `; text `Switch to `; key `hq.appearance.v1`
-- **States:** wide windows: three-way radio group (Light, Dark, System); compact windows: one cycle button (Light → Dark → System); a cycle step that leaves the screen unchanged raises a neutral toast (`hq-appearance`) saying what System currently follows; System follows live OS colour changes via `prefers-color-scheme`
+- **States:** Through 959 px the top bar cycles Light → Dark → System. Wider windows show three radios. System follows the device. A cycle that keeps the same resolved theme explains it in a toast
 - **Keyboard:** radio group: Arrow keys move and select (wrapping), selected radio is the only tab stop
 - **Shared components:** toast
 - **Evidence:** rail and shell narrow-width checks on the built synthetic fallback, both appearances: `verified` (historical) — 2026-10-21 repair, rail widths 96–280; current-head layout, keyboard, native: `unverified`
@@ -79,12 +90,13 @@ Settings pages are in [surfaces-settings.md](surfaces-settings.md); dialogs and 
 
 `shell.rail` · status **built** · evidence unverified, verified
 
-- **Entry points:** Left column; one button per domain plus Settings at the foot
-- **Destinations:** `design`, `social`, `work`, `wiki (domain switch; module-local destination is remembered per domain and project)`
-- **Source:** [`Rail.tsx`](../../apps/desktop/src/shell/Rail.tsx), [`icons.tsx`](../../apps/desktop/src/shell/icons.tsx), [`domain-metadata.ts`](../../apps/desktop/src/domain-metadata.ts), [`PresentationShell.tsx`](../../apps/desktop/src/PresentationShell.tsx), [`shell.css`](../../apps/desktop/src/shell/shell.css)
-- **Selectors:** name `HQ navigation` (complementary); name `Domains` (navigation); attr `data-rail-item`; class `shell-rail-item`; class `shell-rail-pill`; class `shell-rail-settings`; class `shell-rail-toggle`; text `Collapse navigation`; text `Expand navigation`; class `is-compact`; attr `data-pill-ready`
-- **States:** compact (rail width ≤ 95 px): icon over label, accessible names and titles kept; expanded: icon beside label; selected item has `aria-current="page"`; Settings is selected while the Settings page is open; the selection pill slides to the selected item; selected labels are also bolder (not colour alone); below 1000 px of window width the rail is forced compact; a visible fold control under Settings reads "Collapse navigation" when the rail is wide and "Expand navigation" when compact, follows the same saved width as the splitter, and is absent below 1000 px where the rail cannot change
-- **Keyboard:** Up/Down/Home/End move between the domain buttons (one tab stop); Enter/Space opens; Tab reaches the fold control after Settings (it is not part of the domain group); Ctrl/⌘+1–4 switch domain; Ctrl/⌘+, opens Settings
+- **Entry points:** Left rail. The four domain buttons and their disclosures are separate controls. Settings sits at the foot · In compact mode, activating the current domain reveals its pages. The head button folds or expands a wide window and opens Navigation in a narrow one
+- **Destinations:** `design`, `social`, `work`, `wiki`
+- **Source:** [`Rail.tsx`](../../apps/desktop/src/shell/Rail.tsx), [`icons.tsx`](../../apps/desktop/src/shell/icons.tsx), [`domain-metadata.ts`](../../apps/desktop/src/domain-metadata.ts), [`PresentationShell.tsx`](../../apps/desktop/src/PresentationShell.tsx), [`shell.css`](../../apps/desktop/src/shell/shell.css), [`primary.ts`](../../apps/desktop/src/navigation/primary.ts), [`state.ts`](../../apps/desktop/src/state.ts), [`DisclosureNav.tsx`](../../packages/hq-ui/src/nav/DisclosureNav.tsx)
+- **Selectors:** name `HQ navigation` (complementary); name `Domains` (navigation); attr `data-rail-item`; class `shell-rail-item`; class `shell-rail-pill`; class `shell-rail-settings`; class `is-compact`; class `shell-rail-toggle`; text `Collapse navigation`; text `Expand navigation`; class `shell-branch`; class `shell-disclosure`; class `shell-pages`; attr `data-rail-status`; text `Open navigation`; text `Inspiration`; text `Project tools`
+- **States:** The current domain opens by default. A manual fold lasts until its location changes. The current page and domain carry `aria-current` and attention can appear beside a domain. Design lists Projects, Canvas, Flows, Compare and Feedback, then Inspiration and Project tools. Social and Work use module destinations. Wiki offers home and namespace topics when available. Social can restore a section’s saved subview. Work keeps the previous page behind an item. The restricted browser composition lacks Design and Wiki branches
+- **Keyboard:** Up/Down/Home/End move between domain buttons. Right reveals pages or enters an open branch. Left folds a branch or returns from a top row · Enter/Space activates the focused button. Ctrl/⌘+1–4 switches domain. Ctrl/⌘+, opens Settings. Ctrl/⌘+\ controls navigation
+- **Shared components:** DisclosureNav, Sheet, NavigationDivider
 - **Evidence:** no rail or source label truncates at rail widths 96–280; keyboard widths 64–280 (synthetic built fallback): `verified` (historical) — 2026-10-21 correction; later source changes make this historical; native Electron rail, current head: `unverified`
 - **See also:** [Narrow chrome evidence](design-chrome-interactive.md#design-chrome-and-interactive-controls)
 
@@ -92,41 +104,40 @@ Settings pages are in [surfaces-settings.md](surfaces-settings.md); dialogs and 
 
 `shell.rail-splitter` · status **built** · evidence unverified
 
-- **Entry points:** Vertical grip between the rail and the workspace (not rendered below 1000 px window width)
-- **Source:** [`PresentationShell.tsx`](../../apps/desktop/src/PresentationShell.tsx), [`state.ts`](../../apps/desktop/src/state.ts), [`media.ts`](../../apps/desktop/src/shell/media.ts), [`Splitter.tsx`](../../packages/hq-ui/src/components/Splitter.tsx)
-- **Selectors:** name `Primary navigation width` (separator); text `(max-width: 999px)`; key `hq.rail.v1`
-- **States:** width 64–280 px, default 64 (compact); compact threshold ≤ 95 px; saved width and restore width persist in `hq.rail.v1`; narrow window: no splitter, rail pinned to 64 px regardless of the saved width; storage failure: width applies for the session only; keyboard focus shows one calm bar (`--hq-focus`, at least 3:1 against canvas and sheet in both themes) instead of a ring around the whole grip, and forced colours keep a Highlight ring
-- **Keyboard:** Splitter: Arrow keys resize, Home/End, Enter toggles, double-click restores (see shared splitter)
+- **Entry points:** Vertical grip beside the rail at window widths of at least 1000 px
+- **Source:** [`PresentationShell.tsx`](../../apps/desktop/src/PresentationShell.tsx), [`state.ts`](../../apps/desktop/src/state.ts), [`media.ts`](../../apps/desktop/src/shell/media.ts), [`Splitter.tsx`](../../packages/hq-ui/src/components/Splitter.tsx), [`NavigationDivider.tsx`](../../apps/desktop/src/shell/NavigationDivider.tsx), [`Rail.tsx`](../../apps/desktop/src/shell/Rail.tsx)
+- **Selectors:** name `Primary navigation width` (separator); class `shell-rail-grip`; text `(max-width: 999px)`; key `hq.rail.v2`; key `hq.rail.v1`
+- **States:** Starts at 232 px. Drag values through 95 px fold to 64 px. Expanded widths clamp to 176–280 px. Cancelling a drag restores its starting state. Version 2 stores width and restore width. Legacy defaults are treated as unset. Below 1000 px the fixed 64 px rail and temporary sheet leave the saved widths alone
+- **Keyboard:** Left/Right resize. Right at 64 restores, Left at 176 folds. Home/End reach bounds. Enter or double-click toggles
 - **Shared components:** Splitter
 - **Evidence:** entry points, states and selectors derived from source (no check run): `unverified`
 - **See also:** [Shared splitter](#shared-splitter)
 
 ### Command palette
 
-`shell.command-palette` · status **built** · evidence unverified
+`shell.command-palette` · status **built** · evidence unverified, verified
 
-- **Entry points:** Ctrl/⌘K anywhere in the shell (not inside Design: Design owns its own palette); window event `hq-open-command-palette`; top bar Search button; Getting started step
-- **Source:** [`CommandPalette.tsx`](../../apps/desktop/src/navigation/CommandPalette.tsx), [`commands.ts`](../../apps/desktop/src/navigation/commands.ts), [`destinations.ts`](../../apps/desktop/src/navigation/destinations.ts), [`search.ts`](../../apps/desktop/src/navigation/search.ts), [`match.ts`](../../apps/desktop/src/navigation/match.ts), [`shortcuts.ts`](../../apps/desktop/src/navigation/shortcuts.ts), [`host-commands.ts`](../../apps/desktop/src/navigation/host-commands.ts), [`recents.ts`](../../apps/desktop/src/navigation/recents.ts), [`navigation.css`](../../apps/desktop/src/navigation/navigation.css), [`PresentationShell.tsx`](../../apps/desktop/src/PresentationShell.tsx) (mounts the command registry)
-- **Selectors:** name `Command palette` (dialog); name `Search HQ or run a command` (combobox); name `Commands and results` (listbox); text `Search HQ or run a command…`; class `hq-palette`; class `hq-palette-option`; class `hq-palette-group-label`; text `Search is unavailable`; text `hq-open-command-palette`; text `hq-show-welcome`; key `hq.palette.recents.v1`
-- **States:** browse list: Go to (domains), the current domain’s sections, Settings, Appearance, Help; typing reveals every domain’s sections and cross-HQ reference search; searching ("Searching…"), no results ("No results for …"), search failed (warning bar "Search is unavailable"; commands still work); a result count is announced in a polite status region; Back to <place> appears when a reference trail is open; empty query: a "Recent" group first (the last four commands run, by id only, kept in `hq.palette.recents.v1`), then the other groups; commands a module hands to the shell are listed under their own heading with their shortcut, and one that cannot run is listed `aria-disabled` with its reason (Enter or click states the reason instead of closing); closing mirrors opening: the scrim fades while the card drops back and shrinks a little, transform only
+- **Entry points:** Ctrl/⌘K including hosted Design · Search HQ and commands in the top bar · Getting started or `hq-open-command-palette`
+- **Source:** [`CommandPalette.tsx`](../../apps/desktop/src/navigation/CommandPalette.tsx), [`commands.ts`](../../apps/desktop/src/navigation/commands.ts), [`destinations.ts`](../../apps/desktop/src/navigation/destinations.ts), [`search.ts`](../../apps/desktop/src/navigation/search.ts), [`match.ts`](../../apps/desktop/src/navigation/match.ts), [`shortcuts.ts`](../../apps/desktop/src/navigation/shortcuts.ts), [`navigation.css`](../../apps/desktop/src/navigation/navigation.css), [`host-commands.ts`](../../apps/desktop/src/navigation/host-commands.ts), [`recents.ts`](../../apps/desktop/src/navigation/recents.ts), [`PresentationShell.tsx`](../../apps/desktop/src/PresentationShell.tsx), [`primary.ts`](../../apps/desktop/src/navigation/primary.ts), [`pages.ts`](../../apps/desktop/src/navigation/pages.ts), [`places.ts`](../../apps/desktop/src/settings/places.ts), [`DesignChrome.tsx`](../../modules/design/ui/src/view/DesignChrome.tsx)
+- **Selectors:** name `Command palette` (dialog); name `Search HQ or run a command` (combobox); name `Commands and results` (listbox); text `Search HQ or run a command…`; class `hq-palette`; class `hq-palette-option`; class `hq-palette-group-label`; text `Search is unavailable`; text `hq-open-command-palette`; text `hq-show-welcome`; key `hq.palette.recents.v1`; text `Open Feedback`; text `Update preferences`; text `Toggle navigation`
+- **States:** Browse current sections, domains, Settings, Appearance, Help and recent command IDs. Type to search across domains, Settings rows and references. Mounted Design registers callbacks including fixed modes. The palette drops duplicate Design destinations while these are registered. Elsewhere it uses available tree destinations. Settings suppresses module callbacks. Searching, no results and search unavailable leave commands usable. Disabled commands explain why. Back appears for a reference trail. The dark palette picker previews a preset even in light mode. Keeping a choice saves it. Escape cancels the trial
 - **Keyboard:** Up/Down, PageUp/PageDown, Home/End move; Enter runs; Escape closes; Tab is trapped on the input; Ctrl/⌘K closes
 - **Shared components:** Presence, InlineNotice
-- **Evidence:** entry points, states and selectors derived from source (no check run): `unverified`; commands a module registers through the kit listed in the one palette, grouped, with shortcut keys, reasons and recents (apps/desktop/src/App.palette.test.tsx): `verified` — 2026-12-01, branch design/hq-overhaul-b2-shell-20261201; happy-dom with a stand-in module, not the real Design module
-- **Note:** Commands come from `commands.ts` and destinations from `destinations.ts`, which reuse each module’s own route code; `destinations.test.ts` parses every one.
-- **Note:** Updates is not a palette command (README of navigation lists it as a known limit).
+- **Evidence:** entry points, states and selectors derived from source (no check run): `unverified`; commands a module registers through the kit listed in the one palette (apps/desktop/src/App.palette.test.tsx): `verified` (historical) — 2026-12-01, branch design/hq-overhaul-b2-shell-20261201; happy-dom stand-in module, not the real Design module
+- **See also:** [Navigation ownership](navigation.md) and [Settings destinations](settings-data-sources.md).
 
 ### Return pill and reference navigation
 
 `shell.return-pill` · status **built** · evidence unverified
 
-- **Entry points:** Opening a reference (palette result, link chip, module reference navigation) shows "Back to <place>" in the top bar
-- **Source:** [`ReturnPill.tsx`](../../apps/desktop/src/navigation/ReturnPill.tsx), [`references.ts`](../../apps/desktop/src/references.ts), [`reference-providers.ts`](../../apps/desktop/src/reference-providers.ts), [`PresentationShell.tsx`](../../apps/desktop/src/PresentationShell.tsx), [`TopBar.tsx`](../../apps/desktop/src/shell/TopBar.tsx), [`navigation.css`](../../apps/desktop/src/navigation/navigation.css)
+- **Entry points:** Reference result or link → Back to the originating place · Settings borrows the same top-bar slot to return to the domain underneath
+- **Source:** [`ReturnPill.tsx`](../../apps/desktop/src/navigation/ReturnPill.tsx), [`references.ts`](../../apps/desktop/src/references.ts), [`reference-providers.ts`](../../apps/desktop/src/reference-providers.ts), [`PresentationShell.tsx`](../../apps/desktop/src/PresentationShell.tsx), [`navigation.css`](../../apps/desktop/src/navigation/navigation.css), [`TopBar.tsx`](../../apps/desktop/src/shell/TopBar.tsx), [`StatusBoard.tsx`](../../modules/work/board/StatusBoard.tsx)
 - **Selectors:** class `hq-return-pill`; text `Back to `; text `Meta+[`; text `Alt+ArrowLeft`
-- **States:** shown only while a reference trail exists and Settings is closed; an in-flow control in the top bar after the project switcher, shrinking before the crumbs do; unavailable target: the read-only reference notice explains and keeps the envelope; leaving plays an exit motion; unmounting skips it
+- **States:** Reference Back restores the saved shell frame. A missing target can leave a read-only notice. Explicit domain navigation clears the trail. Settings Back closes Settings first and reveals any existing reference return. Leaving plays an exit motion unless unmounted
 - **Keyboard:** Alt+← (⌘[ on macOS) while shown; ignored inside text fields, open modal dialogs and when a module already handled the key
 - **Shared components:** usePresence
 - **Evidence:** entry points, states and selectors derived from source (no check run): `unverified`
-- **Missing / limits:** Alt+← on the leftmost Work board column falls through to Back when the move is impossible.
+- **Note:** A focused Work board card reserves Alt+← even at the first column. The edge chord makes no move and leaves the reference trail intact.
 
 ### Toast viewport
 
@@ -148,7 +159,7 @@ Settings pages are in [surfaces-settings.md](surfaces-settings.md); dialogs and 
 - **Entry points:** First launch in any domain; window event `hq-show-welcome` / palette "Show getting started"; bottom of the workspace column, docked in the layout below the module (never over it)
 - **Source:** [`GettingStarted.tsx`](../../apps/desktop/src/onboarding/GettingStarted.tsx), [`onboarding-state.ts`](../../apps/desktop/src/onboarding/onboarding-state.ts), [`onboarding.css`](../../apps/desktop/src/onboarding/onboarding.css), [`index.ts`](../../apps/desktop/src/onboarding/index.ts)
 - **Selectors:** text `Welcome to HQ`; text `Show getting started`; text `Collapse getting started`; class `gs-anchor`; class `gs-card`; class `gs-pill`; class `gs-steps`; attr `data-done`; key `hq.onboarding.v1`; text `hq-show-welcome`
-- **States:** open: a header with step progress ("N of 5", five still segments, no ring or spinner) and a one-row checklist of the five steps, each with its data-source status; folded: one slim bar, "Getting started · N/5" with the same steps; hidden with Undo; reopen from the palette; a row of the workspace column, so the module above shrinks by its height and a hidden tray takes no room beyond the 1 px line at the top of its row; below 900 px of workspace width it rests folded (opening is session-only); all done: "You're all set"; unreachable source shown in words
+- **States:** open: a header with step progress ("N of 5", five still segments, no ring or spinner) and a one-row checklist of the five steps, each with its data-source status. folded: one slim bar, "Getting started · N/5" with the same steps; hidden with Undo; reopen from the palette. Design, Wiki and workspaces below 900 px rest folded. Expanding there lasts for the session. Settings hides the tray. Completed and unreachable steps have distinct text
 - **Keyboard:** Escape folds the card; Ctrl/⌘K marks the palette step used
 - **Shared components:** Presence, toast
 - **Evidence:** unit and component tests; real-app captures (first launch, both themes, pill, Hide, restart, reopen, reduced motion, 760×560, unreachable service): `verified` (historical) — captures under docs/design/hq-cross-app-flow-assessment-20261103/b2; native macOS, screen reader, forced colors, real Wiki repository: `unverified`
@@ -159,10 +170,10 @@ Settings pages are in [surfaces-settings.md](surfaces-settings.md); dialogs and 
 `shell.shortcuts` · status **built** · evidence unverified
 
 - **Entry points:** Window-level key handlers installed by the shell
-- **Source:** [`shortcuts.ts`](../../apps/desktop/src/navigation/shortcuts.ts), [`platform.ts`](../../apps/desktop/src/navigation/platform.ts), [`useDocumentTitle.ts`](../../apps/desktop/src/navigation/useDocumentTitle.ts), [`PresentationShell.tsx`](../../apps/desktop/src/PresentationShell.tsx)
-- **Selectors:** text `hq-open-settings`; text `Settings — HQ`; text `aria-modal`
+- **Source:** [`shortcuts.ts`](../../apps/desktop/src/navigation/shortcuts.ts), [`platform.ts`](../../apps/desktop/src/navigation/platform.ts), [`useDocumentTitle.ts`](../../apps/desktop/src/navigation/useDocumentTitle.ts), [`PresentationShell.tsx`](../../apps/desktop/src/PresentationShell.tsx), [`pages.ts`](../../apps/desktop/src/navigation/pages.ts)
+- **Selectors:** text `hq-open-settings`; text `Settings — HQ`; text `aria-modal`; text `Toggle navigation`
 - **States:** a handled event, open `[aria-modal="true"]` dialog or IME composition always disables shell shortcuts; document title is "<Domain> — HQ" or "Settings — HQ"
-- **Keyboard:** Ctrl/⌘+1–4 domains; Ctrl/⌘+, Settings; Ctrl/⌘K palette; Alt+← / ⌘[ back; never bound: Alt+digits (Design), F6, Ctrl+\, Ctrl+Shift+\
+- **Keyboard:** Ctrl/⌘+1–4 domains, Ctrl/⌘+, Settings, Ctrl/⌘K palette, Ctrl/⌘+\ navigation outside text fields, Alt+← or ⌘[ Back · Design handles Alt+1–5, F6 and Ctrl/⌘+Shift+\ in its own chrome
 - **Evidence:** entry points, states and selectors derived from source (no check run): `unverified`
 - **Missing / limits:** The preload reports `platform: "desktop"`; macOS is detected from the user agent, so a non-Mac browser on a Mac-like UA string would show ⌘ hints.
 
@@ -174,52 +185,52 @@ Components from `packages/hq-ui` that several domains consume. Listing one here 
 
 `shared.splitter` · status **built** · evidence unverified
 
-- **Entry points:** Every resizable column or panel in the app uses `Splitter` (role separator)
-- **Source:** [`Splitter.tsx`](../../packages/hq-ui/src/components/Splitter.tsx), [`PresentationShell.tsx`](../../apps/desktop/src/PresentationShell.tsx), [`SocialDomain.tsx`](../../modules/social/nav/SocialDomain.tsx), [`Library.tsx`](../../modules/social/content/Library.tsx), [`Calendar.tsx`](../../modules/social/content/Calendar.tsx), [`WorkDomain.tsx`](../../modules/work/nav/WorkDomain.tsx), [`Calendar.tsx`](../../modules/work/views/Calendar.tsx), [`secondary-panels.tsx`](../../modules/design/ui/src/secondary-panels.tsx), [`DesignChrome.tsx`](../../modules/design/ui/src/view/DesignChrome.tsx)
+- **Entry points:** NavigationDivider, Design secondary panels, Work details and calendar, Social Library and undated tray · Standalone Work and Social sidebar grips. Desktop shell CSS hides those two grips
+- **Source:** [`Splitter.tsx`](../../packages/hq-ui/src/components/Splitter.tsx), [`PresentationShell.tsx`](../../apps/desktop/src/PresentationShell.tsx), [`SocialDomain.tsx`](../../modules/social/nav/SocialDomain.tsx), [`Library.tsx`](../../modules/social/content/Library.tsx), [`Calendar.tsx`](../../modules/social/content/Calendar.tsx), [`WorkDomain.tsx`](../../modules/work/nav/WorkDomain.tsx), [`Calendar.tsx`](../../modules/work/views/Calendar.tsx), [`secondary-panels.tsx`](../../modules/design/ui/src/secondary-panels.tsx), [`DesignChrome.tsx`](../../modules/design/ui/src/view/DesignChrome.tsx), [`NavigationDivider.tsx`](../../apps/desktop/src/shell/NavigationDivider.tsx), [`shell.css`](../../apps/desktop/src/shell/shell.css)
 - **Selectors:** attr `role="separator"`; name `Primary navigation width` (separator); name `Social sidebar` (separator); name `Resize draft list` (separator); name `Undated drafts tray width` (separator); name `Work navigation width` (separator); name `Work detail width` (separator); name `Calendar sidebar width` (separator); text `Resize `; text `Resize `; attr `data-collapsed`
-- **States:** value, min, max, `side: start|end`; collapsed grips stay focusable; pointer cancellation emits no resize; consumers persist their own width and remembered restore width; optional `panelRef`: a collapse or restore of 64 px or more glides the panel width (slower duration, soft spring; never during a drag or an arrow step, and not at all under reduced motion); `data-collapsed` is set while the value is at its minimum
-- **Keyboard:** Arrow keys resize, Home/End, Enter toggles, double-click restores
+- **States:** Pointer moves resize until release or cancellation. Consumers own persistence and cancellation recovery. A collapsed grip remains focusable. optional `panelRef`: a collapse or restore of 64 px or more glides the panel width (slower duration, soft spring; never during a drag or an arrow step, and not at all under reduced motion); `data-collapsed` is set while the value is at its minimum
+- **Keyboard:** Arrows resize, Home/End reach bounds. Enter and double-click toggle where supplied
 - **Shared components:** Splitter
 - **Evidence:** entry points, states and selectors derived from source (no check run): `unverified`
 - **Note:** Design’s sidebar and inspector use their own `role="separator"` controls in `DesignChrome.tsx` (labels "Resize sidebar" and "Resize inspector"); Design secondary panels use the shared Splitter labelled "Resize <panel>".
-- **Note:** Wiki has no splitter; its sidebar is a drawer toggled by the Browse button.
+- **Note:** Wiki manages its own browse UI.
 
 ### Shared panel primitives
 
 `shared.panels` · status **partial** · evidence unverified
 
-- **Entry points:** Package exports only: `Panel`, `PanelHeader`, `PanelRows`, `PanelGrid`, `TileGrid`
-- **Source:** [`Panel.tsx`](../../packages/hq-ui/src/panel/Panel.tsx), [`panel.css`](../../packages/hq-ui/src/panel/panel.css), [`index.ts`](../../packages/hq-ui/src/panel/index.ts)
+- **Entry points:** Kit exports and panel fixtures. Settings uses a separate local Panel, and Design uses SecondaryPanel
+- **Source:** [`Panel.tsx`](../../packages/hq-ui/src/panel/Panel.tsx), [`panel.css`](../../packages/hq-ui/src/panel/panel.css), [`index.ts`](../../packages/hq-ui/src/panel/index.ts), [`parts.tsx`](../../apps/desktop/src/settings/parts.tsx), [`secondary-panels.tsx`](../../modules/design/ui/src/secondary-panels.tsx)
 - **Selectors:** class `hq-panel`; class `hq-panel-grid`; class `hq-tile-grid`
 - **States:** comfortable 16 px or compact 12 px padding; grid auto-fills `minmax(min(100%, 400px), 1fr)`
 - **Shared components:** Panel, PanelHeader, PanelRows, PanelGrid, TileGrid
 - **Evidence:** entry points, states and selectors derived from source (no check run): `unverified`
-- **Missing / limits:** No production page adopts these primitives; only synthetic DOM fixtures consume them.
+- **Missing / limits:** These kit layout primitives have no identified desktop page consumer. The similarly named panel components have their own behavior.
 - **See also:** [Shared panels (existing map)](panels.md)
 
 ### Shared disclosure navigation
 
-`shared.disclosure-nav` · status **partial** · evidence unverified
+`shared.disclosure-nav` · status **built** · evidence unverified
 
-- **Entry points:** Package exports only: `DisclosureNav`, `CompactNav`, `useDomainNavSource`, `ModuleNavHostProvider`
-- **Source:** [`DisclosureNav.tsx`](../../packages/hq-ui/src/nav/DisclosureNav.tsx), [`CompactNav.tsx`](../../packages/hq-ui/src/nav/CompactNav.tsx), [`host-context.tsx`](../../packages/hq-ui/src/nav/host-context.tsx), [`source.ts`](../../packages/hq-ui/src/nav/source.ts), [`state.ts`](../../packages/hq-ui/src/nav/state.ts), [`nav.css`](../../packages/hq-ui/src/nav/nav.css)
-- **Selectors:** class `hq-nav`; attr `aria-current`; text `Contains current page`
-- **States:** idle, loading, ready, error from the source hook; stale / limited ("Some navigation entries are unavailable") messaging; compact: controlled 232 px flyout with scrim, contained focus and trigger restoration
+- **Entry points:** Desktop rail and its narrow Navigation sheet mount DisclosureNav · PresentationShell subscribes to the Design source and enables module navigation hosting for Design
+- **Source:** [`DisclosureNav.tsx`](../../packages/hq-ui/src/nav/DisclosureNav.tsx), [`CompactNav.tsx`](../../packages/hq-ui/src/nav/CompactNav.tsx), [`host-context.tsx`](../../packages/hq-ui/src/nav/host-context.tsx), [`source.ts`](../../packages/hq-ui/src/nav/source.ts), [`state.ts`](../../packages/hq-ui/src/nav/state.ts), [`nav.css`](../../packages/hq-ui/src/nav/nav.css), [`PresentationShell.tsx`](../../apps/desktop/src/PresentationShell.tsx), [`primary.ts`](../../apps/desktop/src/navigation/primary.ts), [`Rail.tsx`](../../apps/desktop/src/shell/Rail.tsx), [`nav-source.ts`](../../modules/design/ui/src/nav-source.ts)
+- **Selectors:** class `hq-nav`; attr `aria-current`; text `Contains current page`; class `shell-pages`; class `shell-tree-sheet`
+- **States:** Idle, loading, ready, limited, stale and error states. Project or location changes reconcile expansion and current rows. The shell controls Design expansion, initially including Inspiration. Groups expand independently of navigation. CompactNav remains an optional kit flyout
 - **Keyboard:** Tab visits destination and disclosure buttons separately; Up/Down/Home/End move rows; Right/Left expand, collapse or move to child/parent
-- **Shared components:** DisclosureNav, CompactNav
+- **Shared components:** DisclosureNav, useDomainNavSource, ModuleNavHostProvider, Sheet
 - **Evidence:** entry points, states and selectors derived from source (no check run): `unverified`
-- **Missing / limits:** Nothing registers a production source or turns the module-nav host on: Design’s `designNavSource` is not mounted, so Design renders its own area buttons and sidebar.
+- **Missing / limits:** Desktop uses Sheet for the narrow tree. The separate CompactNav fixture does not establish sheet behavior.
 - **See also:** [Shared disclosure navigation (existing map)](navigation.md)
 
 ### Shared time grid
 
 `shared.time-grid` · status **built** · evidence unverified
 
-- **Entry points:** Social Calendar Week and Day; Work Calendar Week and Day
-- **Source:** [`TimeGrid.tsx`](../../packages/hq-ui/src/calendar/TimeGrid.tsx), [`geometry.ts`](../../packages/hq-ui/src/calendar/geometry.ts), [`calendar.css`](../../packages/hq-ui/src/calendar/calendar.css), [`TimeGrid.tsx`](../../modules/work/views/TimeGrid.tsx), [`Calendar.tsx`](../../modules/social/content/Calendar.tsx)
-- **Selectors:** name `Timed calendar` (region); name `Calendar hours` (region); attr `data-time-day`; attr `data-grid-all-day`; attr `data-event-id`; class `hq-calendar-time-grid`; class `hq-calendar-time-resize`
-- **States:** events snap to 15 minutes and commit only on drop; resize via edge/corner handle; moving-time preview; tiny segments show the title only, compact segments title before time, tall segments stacked title/time; disabled events show a reason ("Time grid is read-only" in Social)
-- **Keyboard:** events are focusable; move and resize use Alt+arrow keys per the host calendar
+- **Entry points:** Work and Social → Calendar → Week or Day
+- **Source:** [`TimeGrid.tsx`](../../packages/hq-ui/src/calendar/TimeGrid.tsx), [`geometry.ts`](../../packages/hq-ui/src/calendar/geometry.ts), [`calendar.css`](../../packages/hq-ui/src/calendar/calendar.css), [`TimeGrid.tsx`](../../modules/work/views/TimeGrid.tsx), [`Calendar.tsx`](../../modules/social/content/Calendar.tsx), [`Calendar.tsx`](../../modules/work/views/Calendar.tsx), [`PlanDraftDialog.tsx`](../../modules/social/content/PlanDraftDialog.tsx)
+- **Selectors:** name `Timed calendar` (region); name `Calendar hours` (region); attr `data-time-day`; attr `data-grid-all-day`; attr `data-event-id`; class `hq-calendar-time-grid`; class `hq-calendar-time-resize`; text `Drag empty time or use ↑/↓ then Enter to create`; name `Resize start of` (button); text `Current time`; attr `data-conflict`; attr `data-columns`; class `hq-calendar-time-keyboard`; class `hq-calendar-time-ghost`; text `This event changed while dragging.`
+- **States:** All-day row, time columns and a current-time line show the host zone. Overlapping entries share columns and expose a warning. Short segments omit metadata when it cannot fit. Move or resize an enabled event in 15-minute steps. A ghost and preview track a drag. Release checks the current event revision and enabled state before calling the host. The host handles date removal, all-day conversion and saving. Work opens item detail. Social opens the draft date dialog. Creation adds one focus stop per day. Drag empty time with a non-touch pointer or double-click for a 30-minute proposal. Work seeds capture. Social requires supported timed planning and idle, unpaused moves
+- **Keyboard:** ↑/↓ on an empty time column adjusts the proposed start by 15 minutes. Enter or Space offers the block. Escape clears the cursor or cancels a gesture · Alt+←/→ moves an event by day. Alt+↑/↓ moves by 15 minutes. Alt+Shift+↑/↓ adjusts the end. Plain ↑/↓ on a resize handle nudges that edge
 - **Shared components:** TimeGrid
 - **Evidence:** entry points, states and selectors derived from source (no check run): `unverified`
 - **See also:** [Work presentation](work.md#work-presentation)
@@ -250,39 +261,39 @@ Components from `packages/hq-ui` that several domains consume. Listing one here 
 
 ### Shared form controls
 
-`shared.form-controls` · status **partial** · evidence unverified, verified
+`shared.form-controls` · status **built** · evidence unverified, verified
 
-- **Entry points:** Package exports only: `TextField` (and `multiline`), `TextArea`, `Select`, `Checkbox`, `RadioGroup`, `Switch`, `SegmentedControl`, `Chip`, `Kbd`
-- **Source:** [`fields.tsx`](../../packages/hq-ui/src/components/fields.tsx), [`choice.tsx`](../../packages/hq-ui/src/components/choice.tsx), [`SegmentedControl.tsx`](../../packages/hq-ui/src/components/SegmentedControl.tsx), [`Chip.tsx`](../../packages/hq-ui/src/components/Chip.tsx), [`Kbd.tsx`](../../packages/hq-ui/src/components/Kbd.tsx), [`controls.css`](../../packages/hq-ui/src/components/controls.css), [`internal.ts`](../../packages/hq-ui/src/components/internal.ts)
+- **Entry points:** Flow forms use Select and TextField. Components uses TextField and the shared SegmentedControl adapter. Compare uses Kbd · Other control variants are available to kit consumers
+- **Source:** [`fields.tsx`](../../packages/hq-ui/src/components/fields.tsx), [`choice.tsx`](../../packages/hq-ui/src/components/choice.tsx), [`SegmentedControl.tsx`](../../packages/hq-ui/src/components/SegmentedControl.tsx), [`Chip.tsx`](../../packages/hq-ui/src/components/Chip.tsx), [`Kbd.tsx`](../../packages/hq-ui/src/components/Kbd.tsx), [`controls.css`](../../packages/hq-ui/src/components/controls.css), [`internal.ts`](../../packages/hq-ui/src/components/internal.ts), [`FlowEditor.tsx`](../../modules/design/app/compose/views/FlowEditor.tsx), [`ComponentsWorkspace.tsx`](../../modules/design/components/ui/ComponentsWorkspace.tsx), [`SegmentedControl.tsx`](../../modules/design/components/ui/SegmentedControl.tsx), [`modes.tsx`](../../modules/design/compare/src/view/modes.tsx)
 - **Selectors:** class `hq-field`; class `hq-field-input`; class `hq-select-input`; class `hq-check`; class `hq-radiogroup`; class `hq-switch`; class `hq-segmented`; class `hq-chip`; class `hq-kbd`; attr `role="switch"`; attr `role="radiogroup"`; attr `aria-checked`; attr `aria-pressed`; attr `aria-busy`; attr `data-disabled`; attr `data-readonly`
 - **States:** TextField, TextArea, Select: label always present (`hideLabel` keeps it for assistive technology), description and error tied with `aria-describedby`, `error` or `invalid` set `aria-invalid`, `busy` sets `aria-busy` with a spinner and stays editable, disabled and read-only through the native attributes, sizes sm 24 px / md 30 px / lg 36 px, start and end adornments; Checkbox: checked, indeterminate, read-only (focusable, cannot change), disabled, invalid; Switch: on/off, busy (ignores input, spinner in the thumb), read-only, disabled; RadioGroup: controlled or uncontrolled, horizontal or vertical, read-only, disabled, required, error; SegmentedControl: radio semantics, one tab stop, one sliding selected fill (transform only, still under reduced motion), empty state when nothing is chosen, icon-only segments take an `ariaLabel`; Chip: static, filter (`aria-pressed`) and removable (named remove button), each with an optional category `hue` (a decorative dot; the label stays the only name) and a `tinted` fill; Kbd: one cap or a `keys` list read as "plus"; native inputs back every control, so form participation, `disabled` and `required` work natively; every control has a forced-colours rule and no state relies on colour alone
 - **Keyboard:** Checkbox and Switch: Space toggles; RadioGroup and SegmentedControl: one tab stop, Arrow keys move choice and focus together (wrapping, skipping disabled), Home/End jump; Chip filter: Enter or Space toggles; removable Chip: Delete or Backspace on the remove button
 - **Shared components:** TextField, TextArea, Select, Checkbox, RadioGroup, Switch, SegmentedControl, Chip, Kbd
-- **Evidence:** roles, names, keyboard paths and states in happy-dom unit tests (packages/hq-ui/test/controls.test.tsx): `verified` — 2026-12-01, branch design/hq-overhaul-b1-kit-20261201; happy-dom has no layout, pixels, animation engine or assistive technology; rendering, motion and forced-colours in a browser, and every consumer: `unverified`
-- **Missing / limits:** No production surface mounts these yet; existing modules keep their own inputs. Pixels, motion, forced-colours rendering and assistive-technology behaviour are not verified.
+- **Evidence:** roles, names, keyboard paths and states in happy-dom unit tests (packages/hq-ui/test/controls.test.tsx): `verified` (historical) — 2026-12-01, branch design/hq-overhaul-b1-kit-20261201; happy-dom has no layout, pixels, animation engine or assistive technology; rendering, motion and forced-colours in a browser, and every consumer: `unverified`
+- **Missing / limits:** Coverage of individual controls does not establish coverage of every consumer or variant.
 
 ### Shared tooltip, popover and sheet
 
-`shared.floating-overlays` · status **partial** · evidence unverified, verified
+`shared.floating-overlays` · status **built** · evidence unverified, verified
 
-- **Entry points:** Package exports only: `Tooltip`, `Popover`, `Sheet` (plus `computeFloatingPosition`)
-- **Source:** [`Tooltip.tsx`](../../packages/hq-ui/src/components/Tooltip.tsx), [`Popover.tsx`](../../packages/hq-ui/src/components/Popover.tsx), [`Sheet.tsx`](../../packages/hq-ui/src/components/Sheet.tsx), [`floating.ts`](../../packages/hq-ui/src/components/floating.ts), [`overlays.css`](../../packages/hq-ui/src/components/overlays.css), [`modal.ts`](../../packages/hq-ui/src/components/modal.ts), [`Presence.tsx`](../../packages/hq-ui/src/motion/Presence.tsx)
+- **Entry points:** The narrow rail uses Sheet. Reference stars, Flow actions and annotation tools use Tooltip · Popover is also exported by the kit
+- **Source:** [`Tooltip.tsx`](../../packages/hq-ui/src/components/Tooltip.tsx), [`Popover.tsx`](../../packages/hq-ui/src/components/Popover.tsx), [`Sheet.tsx`](../../packages/hq-ui/src/components/Sheet.tsx), [`floating.ts`](../../packages/hq-ui/src/components/floating.ts), [`overlays.css`](../../packages/hq-ui/src/components/overlays.css), [`modal.ts`](../../packages/hq-ui/src/components/modal.ts), [`Presence.tsx`](../../packages/hq-ui/src/motion/Presence.tsx), [`Rail.tsx`](../../apps/desktop/src/shell/Rail.tsx), [`ReferenceGrid.tsx`](../../modules/design/references/ui/ReferenceGrid.tsx), [`FlowAction.tsx`](../../modules/design/app/compose/views/FlowAction.tsx), [`AnnotationToolbar.tsx`](../../modules/design/annotations/src/ui/AnnotationToolbar.tsx)
 - **Selectors:** class `hq-tooltip`; class `hq-popover`; class `hq-sheet`; class `hq-floating`; attr `role="tooltip"`; attr `aria-modal="true"`; attr `data-hq-overlay`; attr `data-hq-layer`; attr `data-placement`
 - **States:** Tooltip: opens after 400 ms of hover intent (at once on keyboard focus, and at once when another tooltip closed within 500 ms), stays open while the pointer is over the trigger or the tooltip, a press dismisses it, and Escape dismisses it only while the trigger has keyboard focus, one open at a time, `aria-describedby` on the trigger only while open, ignores touch hover, `disabled` never opens; Popover: controlled or uncontrolled, render-prop `close`, `role="dialog"` named by `label`, flips and slides to stay on screen (`data-placement` sets its transform origin), outside press closes without taking focus from what was pressed; Sheet: modal side overlay (`side` start or end, mirrored in right-to-left), title, description, body, actions and a built-in Close button unless `hideClose`, `dismissOnScrim`; Tooltip and Popover render through Portal while Sheet renders in place (a fixed layer where it is declared); all three scale or slide in with the shared tokens, stay mounted (inert, `aria-hidden`) until their exit animation ends, and skip the exit under reduced motion; Popover and Sheet carry `data-hq-overlay="open"` until they unmount, Tooltip carries `data-hq-overlay="tooltip"`
 - **Keyboard:** Popover: focus moves in on open; Escape closes and returns focus to the trigger; Tab off either end closes and returns focus to the trigger; Sheet: Tab is trapped, Escape closes, focus returns to the opener; Tooltip: Escape dismisses it only while its trigger has focus, and does not close a dialog around it
 - **Shared components:** Tooltip, Popover, Sheet, Portal
-- **Evidence:** roles, names, keyboard paths and states in happy-dom unit tests (packages/hq-ui/test/overlays.test.tsx): `verified` — 2026-12-01, branch design/hq-overhaul-b1-kit-20261201; happy-dom has no layout, pixels, animation engine or assistive technology; rendering, motion and forced-colours in a browser, and every consumer: `unverified`
-- **Missing / limits:** No production surface mounts these yet. `Menu` has no flip or portal. A consumer that unmounts `Dialog` directly (instead of passing `open={false}`) gets no exit animation. Tooltips do not hide the native Design preview. Real-browser placement, motion and the native-preview fence are not verified.
+- **Evidence:** roles, names, keyboard paths and states in happy-dom unit tests (packages/hq-ui/test/overlays.test.tsx): `verified` (historical) — 2026-12-01, branch design/hq-overhaul-b1-kit-20261201; happy-dom has no layout, pixels, animation engine or assistive technology; rendering, motion and forced-colours in a browser, and every consumer: `unverified`
+- **Missing / limits:** Tooltip alone does not hide the native Design preview. Placement, motion and native overlay handling remain unverified.
 - **See also:** [Native preview overlay fence](surfaces-overlays.md#native-preview-overlay-fence)
 
 ### Shared command registry
 
-`shared.command-registry` · status **partial** · evidence unverified, verified
+`shared.command-registry` · status **built** · evidence unverified, verified
 
-- **Entry points:** Package exports only: `CommandRegistryProvider`, `useRegisterCommands(scope, commands)`, `useRegisteredCommands()` and the `HostCommand` type
-- **Source:** [`command-registry.tsx`](../../packages/hq-ui/src/nav/command-registry.tsx), [`index.ts`](../../packages/hq-ui/src/nav/index.ts)
-- **Selectors:** text `CommandRegistryProvider`; text `useRegisterCommands`; text `useRegisteredCommands`; text `disabledReason`
+- **Entry points:** PresentationShell mounts the provider and reads registrations. DesignChrome registers Design callbacks. The shell palette lists them outside Settings
+- **Source:** [`command-registry.tsx`](../../packages/hq-ui/src/nav/command-registry.tsx), [`index.ts`](../../packages/hq-ui/src/nav/index.ts), [`PresentationShell.tsx`](../../apps/desktop/src/PresentationShell.tsx), [`DesignChrome.tsx`](../../modules/design/ui/src/view/DesignChrome.tsx), [`commands.ts`](../../apps/desktop/src/navigation/commands.ts)
+- **Selectors:** text `CommandRegistryProvider`; text `useRegisterCommands`; text `useRegisteredCommands`; text `disabledReason`; attr `data-hqd-host-palette`; text `Open Feedback`
 - **States:** a view registers commands while it is mounted; changing them updates the registry in place, unmounting or changing the scope removes them; scopes keep the order in which they were first registered, and updating a scope does not move it; when two scopes register the same id, the scope that was first registered later wins (not the one updated most recently) and the id keeps the place it first held; `run` always calls the registering view's latest closure, does nothing once its registration is gone, and does nothing while `disabledReason` is set (the command is still listed so a palette can show why); the registry republishes only when what a palette shows changes; a nested provider is a separate registry; outside a provider the hooks do nothing
 - **Shared components:** CommandRegistryProvider, useRegisterCommands, useRegisteredCommands
-- **Evidence:** roles, names, keyboard paths and states in happy-dom unit tests (packages/hq-ui/test/command-registry.test.tsx): `verified` — 2026-12-01, branch design/hq-overhaul-b1-kit-20261201; happy-dom has no layout, pixels, animation engine or assistive technology; the shell palette consuming it, through the real provider (apps/desktop/src/App.palette.test.tsx): `verified` — 2026-12-01, branch design/hq-overhaul-b2-shell-20261201; happy-dom with a stand-in module
-- **Missing / limits:** The shell mounts the provider once (`PresentationShell.tsx`) and the one palette lists whatever is registered. Design does not register its commands yet, so it still owns its own palette. `shortcut` is a display hint only: the registry binds no keys.
+- **Evidence:** roles, names, keyboard paths and states in happy-dom unit tests (packages/hq-ui/test/command-registry.test.tsx): `verified` (historical) — 2026-12-01, branch design/hq-overhaul-b1-kit-20261201; happy-dom has no layout, pixels, animation engine or assistive technology; the shell palette consuming it, through the real provider (apps/desktop/src/App.palette.test.tsx): `verified` (historical) — 2026-12-01, branch design/hq-overhaul-b2-shell-20261201; happy-dom with a stand-in module that registers commands: grouping, shortcut keys, disabled reason, recents and removal on unmount; no pixels, animation or assistive technology; Design registrations, Settings suppression and return to the mounted module: `unverified`
+- **Missing / limits:** A registered shortcut is a display hint. Key handling stays with the shell or module.

@@ -4,16 +4,17 @@ Purpose: the Settings page itself (header, grouped category navigation, content 
 
 ## Entry points and ownership
 
-- Rail → Settings; the Manage buttons on the rail's Data sources rows; the set-up links in the Social and Work status banners; and the `hq-open-settings` window event with `detail.source` set to `social`, `work`, `wiki` or `appearance`. The page and its categories live in [`ServiceSettings.tsx`](../../apps/desktop/src/ServiceSettings.tsx); each category is a file under [`settings/`](../../apps/desktop/src/settings).
+- Rail or Navigation sheet → Settings, Ctrl/⌘+, the command palette, top-bar Sources, Getting started, Wiki setup and the Social or Work status banners can open the page. The `hq-open-settings` event accepts `social`, `work`, `wiki` or `appearance` in `detail.source`. The page and its categories live in [`ServiceSettings.tsx`](../../apps/desktop/src/ServiceSettings.tsx); each category is a file under [`settings/`](../../apps/desktop/src/settings).
 - Target mapping: `social` and `work` open **Social & Work** with that row outlined and scrolled into view; `wiki` opens **Local Wiki**; `appearance` opens **Appearance**; no target opens **Overview**. Element ids `settings-social`, `settings-work` and `settings-wiki` are kept for those targets.
-- Back returns to the domain that opened Settings. Escape closes Settings unless the key came from a text field or select.
+- Search for [Settings places](../../apps/desktop/src/settings/places.ts) including Projects & Jones and Updates. A named row such as Local projects folder, Jones connection, Wiki repositories or Update preferences scrolls into view, takes focus and flashes once when present.
+- Back in the title bar returns to the mounted domain. Escape closes Settings outside editable fields and selects.
 - Status comes from the shell's observed data-source store (`useDataSources()` in [`settings/DataSources.tsx`](../../apps/desktop/src/settings/DataSources.tsx), owned by another lane and consumed unchanged). Project-source and Jones status are read locally by [`settings/project-status.ts`](../../apps/desktop/src/settings/project-status.ts).
 
 ## Shell
 
-- Header: `Settings` (`h1`, focused when the page opens), the current category as a quiet crumb, and `← Back to <domain>`.
-- Navigation (`nav` named Settings categories): two groups, **Data sources** (Overview, Social & Work, Local Wiki, Projects & Jones) and **App** (Appearance, Updates), each button an SVG icon plus a text label; the current one has `aria-current="page"`. A category that needs attention gets a shape marker (never colour alone) and a screen-reader description (`Needs attention`). Arrow Up/Down/Left/Right, Home and End move focus (wrapping); activating a button selects the category.
-- Content region: labelled by the category's `h2`. Selecting a category replays the F1 `hq-enter-rise` entrance, resets scroll to the top and moves focus to that `h2`. Below 600px the navigation becomes a horizontal row; below 480px rows stack.
+- The page focuses its Settings heading on entry. The top bar shows the active category and Back.
+- The desktop [shell stylesheet](../../apps/desktop/src/shell/shell.css) places the six category buttons in a scrolling row beside the heading. The Data sources and App groups retain accessible names. At a Settings width of 840 px or less the icons hide. Arrow keys wrap, Home and End move focus, and activation marks the current page. A shape and a “Needs attention” description flag problems.
+- The content region takes its name from the category heading. Category changes replay the entrance, reset scroll and move focus to that heading.
 - Motion uses only F1 tokens and honours `prefers-reduced-motion` and `<html data-hq-motion="reduce">`.
 
 ## Common behaviour across categories
@@ -32,6 +33,22 @@ Purpose: the Settings page itself (header, grouped category navigation, content 
 | Social & Work | A row per service: Check connection (one read-only request) and Change address (disclosure with the new base URL). | No address: "Sample data · not set up". Rejected saved address: warning bar. A rejected save keeps the typed value, marks the field invalid and says HQ cleared the previous address. Without the native bridge: panel notice and every action unavailable with the reason. |
 | Local Wiki | Setup guide while nothing is set up (import a profile, choose the repository, save); then a row per repository (BusinessLessons, App Development) with Reindex, Change repository… and Remove… (inline confirmation). Heading actions: Import source profile…, Recheck. | While indexing, the status is read every 2 seconds until nothing is indexing, Settings closes, or 2 minutes pass; then "Still indexing · not updating" with Check. A finished run toasts "<name> reindexed". A failed first load shows a full-panel unavailable state with Try again. |
 | Projects & Jones | **Project sources:** local projects folder, gallery enrollment (stacked Gallery label / Gallery base URL fields), enrolled rows with Refresh and Remove…. **Jones change requests:** connection (Authorize in browser…, Save a connection…), saved environment, projects and threads, destinations. | Jones actions name what is missing first ("Save a Jones connection first.", "Authorize in your browser first."). A failed read shows a retryable bar and keeps what loaded earlier. |
+
+### One local catalog, separate sources
+
+[Choose local projects folder…](surfaces-settings.md#settings-projects-and-jones) and
+[Design’s repository chooser](surfaces-design.md#design-project-folders) share the
+[catalog root](../../apps/desktop/electron/catalog-host.ts). Cancel returns any
+existing root. Design skips an unchanged selection. The
+[Settings enrollment path](../../apps/desktop/electron/sources/host.ts) can still enroll or refresh it.
+Removing that enrollment also forgets the catalog root. Check the source state
+afterward. A folder label alone does not establish a new selection or a fresh scan.
+
+[Screen subscriptions](surfaces-design.md#design-screen-folders) use their own
+picker. [Website links](surfaces-design.md#design-project-website) belong to
+saved Design projects. Reading Jones projects, enrolling them as sources and
+saving a request destination are different actions. [Runs](surfaces-design.md#design-runs)
+uses delivery-qualified destinations. Configuration alone sends nothing.
 
 ## Checks
 

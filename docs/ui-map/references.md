@@ -1,23 +1,23 @@
 # References library and composed section
 
-Purpose: browse references with provenance and rights, organize collections,
-link a reference to a project, inspect details and explicitly import screenshots.
-The real [ReferencesSection](../../modules/design/app/sections/references/View.tsx)
-composes [ReferenceLibraryPanel](../../modules/design/references/ui/ReferenceLibraryPanel.tsx),
-[ScreenshotImport](../../modules/design/app/sections/references/ScreenshotImport.tsx)
-and a [nonempty reference graph](reference-graph.md). An empty graph is hidden;
-an empty library presents its welcome/import state.
+Browse screenshots and saved links, record notes and patterns, organize
+collections and inspect provenance, rights and project use. The composed
+[References section](../../modules/design/app/sections/references/View.tsx) puts
+the [library](../../modules/design/references/ui/ReferenceLibraryPanel.tsx) and
+[screenshot queue](../../modules/design/app/sections/references/ScreenshotImport.tsx)
+inside the [graph panel](reference-graph.md). The library remains available
+when the graph is empty. An access banner can keep the graph visible.
 
 ## Known entry points
 
-- Product navigation: Design → Resources → References (`resources/references`).
+- Desktop Design → Inspiration → References (`resources/references`).
   [The composition wrapper](../../modules/design/app/compose/closure-views.tsx)
   mounts the section over its workspace environment. Restored Design destination
   and the command palette provide additional paths; see the
   [Design chrome](../../modules/design/ui/src/domain.tsx).
 - Reference navigation resolves library references to `resources/references` in
   [reference reads](../../modules/design/app/compose/reference-reads.ts).
-  This is a destination, not a promise of an opened detail or dispatched work.
+  Following the destination opens the section without selecting an item or launching work.
 - [Integration preview](../../modules/design/preview/README.md), port 5197:
   labelled fake shell → Resources → References. Its descriptor mounts the
   library alone; it does not prove the production section composition.
@@ -49,12 +49,12 @@ its unknown owner.
 
 [The fixture](../../modules/design/references/harness/combined-fixture.ts)
 uses the real `createReferencesEnvironment` with fresh labelled fake storage.
-It seeds three varied cards (long/short titles, long app source, optional tags
+It seeds three sample-tagged cards (long/short titles, long app source, patterns
 and rights/native status), site/page and app/flow/screen subjects, and two Pricing
-captures. Synthetic source URLs are data, not fetch targets. The fixture's blob
-reader exercises production validated data-URL previews; `previewReads` on
-`window.__referencesHarness` counts reads. The fallback blob URLs, if used,
-are owned by this page and revoked on page exit; seed failure also disposes them.
+captures. Ordered app screens have synthetic portrait PNGs. Source URLs are
+fixture metadata. The blob reader exercises production validated data-URL
+previews. `previewReads` on `window.__referencesHarness` counts reads.
+The fixture revokes any fallback blob URLs on page exit or seed failure.
 Reload recreates all fixture data and clears selection. Shared panel widths
 persist in origin-local preferences; use visible Show/Hide and resize controls,
 or an isolated disposable browser context for defaults. Never clear shared
@@ -68,31 +68,33 @@ section can be exercised without weakening that guard or registering an
 
 ## Journeys and layout anchors
 
-Initial state: Alpha project, three library cards, no selected card or graph
-subject. Search filters the library; clear it to restore all three. Select a
-card to read full title/source/provenance and close details to return. Use in
-project changes only the fixture's in-memory link. Import screenshots opens a
-file chooser; use only a task-created synthetic PNG, enter a synthetic URL or
-app identity, then explicitly save. Cancel before saving to check the form
-without importing. Reload resets fixture mutations.
+Start with Alpha, three cards and no open viewer. The combined harness passes
+a synthetic project. It omits the desktop callbacks for Projects, Imports and
+Taste. Reload resets fixture mutations. These are source-derived journeys.
 
-The real shell owns its outer inset; this harness deliberately uses 24px.
-The library owns header, collections, result grid and detail relationships in
-[references.css](../../modules/design/references/ui/references.css). Card order
-is image → heading/source → badges/caveat/tags → footer. Title space is two lines;
-source is ellipsized, with full provenance reachable in details. Footers align
-within a grid row through flexible card bodies. Images keep their intrinsic
-content colors in either theme. Thumbnails take a `data-presentation`: `banner`
-(landscape websites, top-anchored cover), `contained` (portrait or square images and
-non-phone app screens, whole on a neutral matte) or `phone` (phone-platform app
-screens, whole inside a simple device outline). It derives from source kind,
-platform and stored dimensions only; a missing preview keeps its label unframed.
+| Path | Expected result and recovery |
+| --- | --- |
+| [Browse the library](surfaces-design.md#design-references-library) | Search names, sources or notes. Filter by type, source, pattern, collection, project use or star. Clear filters restores results. Arrows follow grid columns and Home/End reach the first or last card. |
+| [Inspect a card](surfaces-overlays.md#reference-details-lightbox) | Open details, inspect provenance and rights, star or use in project. Browse a source or pattern and return with Back to reference. Edit details saves title, notes and patterns separately. Closing attempts to restore the card. |
+| [Organize](surfaces-design.md#design-reference-collections) | Create a collection or create and add from details. Change membership by checkbox. Confirming deletion removes the collection and keeps references and files. |
+| [Save link](surfaces-design.md#design-saved-reference-link) | Enter a synthetic public HTTP(S) address and optional notes. Save retains the fragment without fetching the site. A duplicate preserves existing details. Import screenshot queues a separate image with this source. |
+| [Import screenshots](surfaces-design.md#design-screenshot-import) | Choose or drop synthetic PNG, JPEG or WebP files. Review title, local capture time, site or app and patterns. Apply to the rest only by choice. Submit explicitly, skip or clear the queue. Screenshot URLs drop fragments. Publication rights start unknown. |
+| Recover an import | Retry a definite failure. Reload and check the library before repeating an unconfirmed save. A library save can succeed while graph grouping fails. View screenshot can reveal an item outside the filters. |
+| [Browse flow screens](surfaces-overlays.md#reference-flow-screen-viewer) | Use the single Flow button or Browse flows picker when available. Inspect one captured step at a time. This viewer has no transition editor. |
 
-Measure the `.hq-refs` container, not just the viewport: at 599/600px the import
-form changes columns, at 759/760px collections/header change arrangement, and
-at 1099/1100px selected details switch between above-content and side placement.
-In the standalone harness the container is viewport minus 48px. The library's
-inner grid is narrower when collections/details are expanded.
+The harness uses a 24 px inset. [Reference styles](../../modules/design/references/ui/references.css)
+give the results grid a 204 px minimum track where space permits. Thumbnails
+contain the image and preserve its colors. A portrait result can increase the
+whole grid’s thumbnail height. Titles clamp to two lines and sources truncate.
+A bookmark has its own placeholder.
+
+Measure the named containers. The library header adapts at 639, 415 and 255 px.
+At 479 px and below, the import form uses one column. The shared
+[screen viewer](../../modules/design/references/ui/ScreenViewer.tsx) places
+details beside the stage from 602 px, unless hidden. Actual size makes the
+image focusable for panning. Left/Right moves between results outside fields
+and the zoomed image. Escape closes the viewer. The graph has its own 1099 px
+rule for subject details.
 
 ## Checks and evidence
 
@@ -109,14 +111,15 @@ npm run typecheck
 npm run build
 ```
 
-The combined rendered check proves that real composition exposes a nonempty
-graph beside the library/import controls. Graph rendered checks cover guidance
-association/order and selected detail semantics. They do not prove browser geometry.
-Browser observations for this candidate are recorded in [graph evidence](reference-graph.md#candidate-evidence).
+The combined rendered check targets the graph, library and import controls
+together. Graph checks cover instruction order and selected detail semantics.
+The [earlier graph measurements](reference-graph.md#candidate-evidence) apply
+only to their recorded candidate. The journeys above and the changed container
+rules have no new browser or native evidence here.
 
 ## Insets/stability candidate evidence
 
-The 2026-10-21 correction uses this real composed section. Deterministic effect
+The following observations concern the 2026-10-21 correction only. Deterministic effect
 tests reproduce the former image-node removal, then prove retained image identity,
 no repeated selection reads, deduplicated pending reads and stale provider/deletion
 handling. Browser checks at container widths 1099, 1100 and 1440 in both themes

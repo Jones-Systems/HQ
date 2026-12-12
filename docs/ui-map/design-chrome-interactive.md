@@ -1,48 +1,44 @@
 # Design chrome and Interactive controls
 
-Entry: production renderer, Design → Projects. The existing browser fallback
-is explicitly synthetic; no enrolled project or live preview connection is
-required or implied. `npm run build`, then `npm run preview` serves port 4173.
-Use an isolated browser context; navigation/width preferences stay in that
-context. Stop the owned preview when checks finish.
+Start in desktop Design → Projects or Flows. The shell
+[browser preview](../../apps/desktop/src/preview/composition.tsx) shows a
+Design unavailable message. The separate Design harness uses synthetic data.
+Neither proves native access, a selected source or a reachable site.
 
-The desktop rail owns primary navigation. DesignChrome owns the secondary
-sidebar/inspector and their persisted panel layout. InteractivePanel inside
-Projects and Flows owns its own scoped styles in
-`modules/design/app/compose/views/interactive-workbench.css` (`hqw-*`); the
-Projects toolbar keeps its separate layout semantics. Inspect their actual CSS
-scopes before changing shared rules.
+The desktop [shell](navigation.md) hosts primary navigation, the header slot
+and shared palette. Design owns the workspace and optional inspector.
+[InteractivePanel](../../modules/design/app/compose/views/InteractivePanel.tsx)
+uses [workbench styles](../../modules/design/app/compose/views/interactive-workbench.css)
+in Projects and Flows. A live session hides the Projects gallery or detail.
 
 ## Live preview workbench
 
-States: closed (title, source/viewport/Open row, Resume, holds) and open. Open
-anchors, top to bottom: header (source, non-fresh chip, Refresh sources, Close
-preview); workbench region "Live preview workbench" with the browser bar (Back,
-Preview route form, Go, viewport/scale chip, Annotation mode group
-Browse/Pick/Cite with `aria-pressed`, Capture), one fixed-height context line
-(status, alert or the Pick/Cite instruction and Comment for next mark), the stage
-and frame "Host live preview surface", and the network disclosure caption. The
-complementary region "Review" holds Capture (thumbnail, Add screen to flow),
-Annotations (Save annotations, Check anchors), Proposal (Change proposal, Save
-unsent proposal, Open Requests), the captured flow and Source identity. Review
-is a 320px side column when the panel is at least 1180px wide, or when the stage
-height already limits the page so the column costs it under a tenth of its scale
-(short windows, phone viewports; `reviewBeside`). Otherwise it follows the
-workbench. A divider separates the open panel from content after it.
+The closed panel groups eligible websites and web prototypes. Selecting a
+source updates project context and a bookmark. Open live preview, an explicit
+Resume or an eligible project action requests a session. Missing, offline,
+conflicting or unavailable sources have reasons. A saved link supplies an
+address, never a hosting service. The [desktop host gate](../../apps/desktop/electron/preview/status.ts)
+enables normal preview support on macOS. An actual session still needs the
+desktop bridge, storage and a usable source.
 
-Layout contract: the frame is the logical viewport scaled to the stage width and
-one scrollport height, never above 100%. The desktop host fits native bounds to
-the same box, so no native background appears beside the page. Nothing may
-overlap the frame. Mode, messages and review changes must not resize it, because a
-size change fences the preview. The native view shows only while the whole frame is
-inside the window and its scrollport; otherwise the frame says it is paused and
-offers Show preview, which returns focus to the pressed mode button. Changing
-mode replaces an older notice with the mode instruction. A Pick or Cite mark that
-could not be kept is reported in the context line until the next mark succeeds.
-Entry points are Projects → source details → Open, Resume, and the Interactive
-panel in Flows; gallery sources open from the source selector.
+| Surface | Action and expected state |
+| --- | --- |
+| Annotation mode | Browse uses the site. Pick and Cite require session qualification and an agent. The optional Comment for next mark accompanies live marking. A crashed session needs closing and reopening. |
+| [Capture and comments](surfaces-design.md#design-live-capture-and-comments) | Capture saves the matched frame. Comment captures and opens the image editor. Mark capture uses the current image. Choose Point or Region, enter text and save. Missing, changed or read-only captures can block edits. |
+| [Review](surfaces-design.md#design-live-capture-review) | Add screen to flow, inspect saved screens, edit or flag comments, and check Pick or Cite anchors. Filter revisits separately from inclusion in a request. Use Back to preview to return. |
+| Change request | Check the source revision, capture reference and selected marks. Reconfirm text when the capture changed. Save unsent request creates a local draft. Open Requests can select its matching receipt. There is no dispatch here. |
 
-Evidence: synthetic rendered tests cover labels, the single disclosure, review
+[Frame fitting](../../modules/design/app/compose/preview-frame.ts) caps scale
+at 100% within stage width and one scrollport. Review sits in a 320 px column
+from 1180 px. At narrower widths the stage must still have at least 360 px
+and retain 90% of the stacked scale. Otherwise Review follows the stage.
+The native surface hides for overlays, a hidden document, an off-screen frame
+or image editing. Show preview returns to the active mode control. Check
+bounds, focus, status messages and reactivation in an actual desktop session.
+
+### Earlier evidence
+
+Earlier synthetic rendered tests targeted labels, a disclosure, review
 placement and route submission. Native acceptance of candidate `e9d98e6` on the
 staged packaged app (Electron 44.9.0, 1x display) verified, against a real
 loopback gallery website and phone prototype: native bounds equal to the DOM
@@ -77,6 +73,11 @@ frame, so nothing paints or takes input over HQ's controls. Failed-mark reportin
 separation remain covered by source tests only; the packaged app and a
 high-density display were not part of that run.
 
+### Historical narrow chrome observations
+
+The following measurements describe the earlier standalone sidebar and rail.
+They do not qualify the shared desktop rail, header or inspector.
+
 Narrow chrome (later 2026-10-21 repair): rail padding, item padding and gaps scale
 with the rail width (`--rail-w`) before labels shrink; below the compact threshold the
 rail stays icon-only with accessible names. Data-source names and statuses wrap
@@ -107,32 +108,31 @@ its open state.
 
 ## Saved flows in Flows
 
-Above the Interactive panel, Flows shows the saved flow for the current project and
-buttons for other enrolled sources' saved flows (choosing one is the explicit source
-selection). A numbered screen list with thumbnails sits beside the player and wraps
-above it when narrow. Start, Previous and Next step through the list; with no
-recorded links they follow the saved order and say so, and never create links.
-Images are read from the Design blob store by exact capture digest, re-hashed and
-PNG-checked; a missing image states why. Show this page in the live preview
-appears only while a preview of the flow's exact source is open. Synthetic harness
-checks cover web, phone, linked and missing-image flows; real stored captures and
-native preview navigation from a flow are unverified.
+The [flow library](surfaces-design.md#design-flows) shows a title or Saved
+flows selector. Choosing another enrolled source’s saved flow switches project
+before routing. The empty state offers New flow, Open Projects and a preview
+shortcut when available. The editor pins saved versions and records screen
+order, start and links independently of the current preview.
+
+Player follows hotspots or saved screen order. Storyboards, Outline and Board
+open a selected screen in Player. Stored PNGs are checked by digest. A missing
+image has a reason. Comment requires a saved image. Show this page in the live
+preview requires an idle session in the same project and a captured location
+that can be navigated. This action does not start an unrelated session.
 
 ## Project-to-preview navigation
 
-The interactive selector groups available websites and prototypes by registered
-collection, falling back to the enrolled host label. Stills and unavailable
-sources appear disabled with a reason. In Projects, opening a source card shows
-details with an explicit Open website or Open prototype action when available.
-The action preserves the current interactive destination and reveals the native
-preview surface. Workspace project records organize saved views; they do not
-implicitly identify a source by name.
+A saved project's [website link](surfaces-design.md#design-project-website)
+projects into Saved websites alongside separately enrolled sources. A source
+tile opens read-only details with an explicit open action for eligible targets.
+Opening rechecks the source identity. Names alone never bind a saved project.
 
-The last explicitly selected source is remembered by opaque host/source identity.
-After catalog refresh, Resume offers that source when available. Startup itself
-does not change project context or open a preview. A missing or unavailable saved
-source keeps a visible explanation. The same Interactive panel is also reachable
-through Flows; both entry points need navigation-preservation checks.
+The [bookmark](../../modules/design/app/compose/preview-navigation.ts) remembers
+only the host and source ids from an explicit selection. Resume can offer that
+source after refresh. The [workbench](../../modules/design/app/compose/interactive-workspace.ts)
+keeps navigation history and the last page in memory. A saved capture can
+separately retain the route, query and fragment as version evidence. A missing
+bookmark target has an explanation. Startup does not open a preview.
 
 Affected checks cover collection metadata and stable identities, disabled stills,
 exact source selection, explicit Resume and desktop mount preservation. Native
