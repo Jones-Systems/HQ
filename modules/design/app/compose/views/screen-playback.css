@@ -1,0 +1,16 @@
+.hqd-walkthrough .hq-dialog-body { display: flex; flex-direction: column; }
+.hqd-playback, .hqd-playback-review {
+  display: grid; grid-template-rows: auto minmax(0,1fr); min-height: 0; min-width: 0;
+  height: 100%; gap: var(--hq-space-sm);
+}
+.hqd-playback-review { flex: 1; }
+.hqd-playback-review > button { justify-self: start; }
+.hqd-playback-bar, .hqd-playback-bar form {
+  display: flex; flex-wrap: wrap; align-items: center; gap: var(--hq-space-md);
+  min-width: 0; font-size: 13px; color: var(--hq-text-muted);
+}
+.hqd-playback-bar strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--hq-text); }
+.hqd-playback-bar input {
+  min-width: 8rem; font: inherit; color: var(--hq-text); background: var(--hq-surface);
+  border: 1px solid var(--hq-border-control); border-radius: var(--hq-radius-control); padding: 6px 8px;
+}

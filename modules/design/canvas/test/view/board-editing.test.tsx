@@ -8,7 +8,7 @@ import { createFakeStorage, createSequentialIds } from '../../src/fakes.ts';
 import { createProviderRegistry } from '../../src/providers.ts';
 import { CanvasWorkspace } from '../../src/view/CanvasWorkspace.tsx';
 import { detectPlatform } from '../../src/view/CanvasView.tsx';
-import { A, B, CANVAS, PROJECT, sampleArrangement, sampleProvider } from '../fixtures.ts';
+import { A, B, CANVAS, PROJECT, ref, sampleArrangement, sampleProvider } from '../fixtures.ts';
 
 afterEach(() => { cleanup(); toastStore.dismiss(); vi.restoreAllMocks(); });
 
@@ -32,6 +32,21 @@ function mount(storage: CanvasStoragePort = seeded()) {
 }
 
 describe('working directly on the board', () => {
+  it.each([true, false])('reveals an incoming version once, including when already placed (%s)', async (alreadyPlaced) => {
+    const registry = createProviderRegistry();
+    registry.register(sampleProvider());
+    const incoming = { ref: ref('view-home', 'version-1'), claim: vi.fn().mockReturnValueOnce(true).mockReturnValue(false) };
+    const props = { storage: alreadyPlaced ? seeded() : createFakeStorage(), registry, ids: createSequentialIds(), projectId: PROJECT, canvasId: CANVAS, incoming };
+    const view = render(<CanvasWorkspace {...props} renderSelectionActions={(pin) => <button>Review {pin.revision}</button>} />);
+    expect(await screen.findByRole('button', { name: 'Review version-1' })).toBeTruthy();
+    view.rerender(<CanvasWorkspace {...props} />);
+    expect(surface().querySelectorAll('[data-node-id]')).toHaveLength(alreadyPlaced ? 3 : 1);
+    expect(screen.getByRole('button', { name: 'Home v1' }).getAttribute('aria-pressed')).toBe('true');
+    if (!alreadyPlaced) {
+      fireEvent.click(screen.getByRole('button', { name: 'Undo' }));
+      expect(surface().querySelectorAll('[data-node-id]')).toHaveLength(0);
+    }
+  });
   it('starts from the latest exact pins and undoes and redoes the entire placement as one step', async () => {
     mount(createFakeStorage());
     fireEvent.click(await screen.findByRole('button', { name: 'Add latest versions (2)' }));

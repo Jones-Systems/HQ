@@ -24,6 +24,7 @@ import './compose/chrome-reset.css';
 import { createBridgeWorkspaceDocuments } from './compose/bridge-documents.ts';
 import { createDesignReferenceReads } from './compose/reference-reads.ts';
 import { createDesignWorkspace } from './compose/workspace.ts';
+import { cancelPlacement } from './compose/screen-actions.ts';
 import { createDesignSession, DesignSessionProvider } from './compose/design-session.tsx';
 import { useDesignWorkspace } from './compose/workspace-context.tsx';
 import type { DesignRuntimePorts } from './compose/runtime-ports.ts';
@@ -65,6 +66,10 @@ export function createDesignComposition(ports: DesignRuntimePorts = {}, { projec
     const route = useSyncExternalStore(designNavigation.subscribe, designNavigation.getSnapshot, designNavigation.getSnapshot);
     const current = sample;
     const shown = useDesignWorkspace();
+    const destination = route.sampleDestination ?? props.destination;
+    useLayoutEffect(() => {
+      if (destination !== 'review/canvas') cancelPlacement(shown);
+    }, [shown, destination]);
     useLayoutEffect(() => {
       if (!current || shown === workspace) return;
       // The sample is seeded asynchronously. Observe only its resolved workspace and remember
@@ -90,7 +95,7 @@ export function createDesignComposition(ports: DesignRuntimePorts = {}, { projec
     /** This composition's navigation as data for a shell to register. Pure: it mounts and loads nothing. */
     designNavSource: domain.navSource,
     designNavigation,
-    designDeactivate() { flush(); void workspace.interactive.deactivate(); },
+    designDeactivate() { cancelPlacement(workspace); flush(); void workspace.interactive.deactivate(); },
   };
 }
 

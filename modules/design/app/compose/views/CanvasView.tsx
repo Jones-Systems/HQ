@@ -1,7 +1,7 @@
 import { withSectionErrorBoundary } from './SectionErrorBoundary.tsx';
 import { use, useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
 import type { ProjectContext } from '@hq/contracts';
-import { InlineNotice, Presence, StateView } from '@hq/ui';
+import { Button, InlineNotice, Presence, StateView } from '@hq/ui';
 import { itemSub } from '../../../ui/src/navigation.ts';
 import type { DesignSectionProps, JsonValue } from '../../../ui/contract.ts';
 import { CanvasWorkspace } from '../../../canvas/src/view/index.ts';
@@ -21,6 +21,8 @@ import { createCanvasRenderers } from '../canvas-renderers.tsx';
 import type { DesignWorkspace } from '../workspace.ts';
 import { useDesignProject, useDesignWorkspace } from '../workspace-context.tsx';
 import { ProjectScope } from './ProjectScope.tsx';
+import { pendingPlacement, screenTarget } from '../screen-actions.ts';
+import { useScreenActions } from './ScreenActions.tsx';
 import { SectionFrame } from './SectionFrame.tsx';
 
 type Refreshable = CanvasItemProvider & { readonly refresh: (project: CanvasProjectId) => Promise<unknown> };
@@ -128,6 +130,7 @@ function LoadedCanvas({ env, project, own, state, surface, scope, navigate }: {
 }) {
   const workspace = useDesignWorkspace();
   const { contentFor, flowsFor, readContent } = workspace;
+  const screens = useScreenActions({ surface, navigate }, 'Back to canvas');
   // Follows the project's content without ever replacing the mounted board with its loading state.
   const revision = useProjectContentRevision(workspace, project.id);
   const content = use<Awaited<ReturnType<typeof contentFor>>>(contentFor(project, { revision }));
@@ -166,6 +169,15 @@ function LoadedCanvas({ env, project, own, state, surface, scope, navigate }: {
   return <SectionFrame lane="T3 canvas" entry="canvas/src/view › CanvasWorkspace" fill scope={scope} tags={workspace.bridged ? [workspace.storageTag] : [FAKE_TAG, SYNTHETIC_TAG]}
     notes={[`providers: project views, ${env.adapters.map((adapter) => adapter.label).join(', ')}`, 'camera/selection kept in Design session state']}>
     <CanvasWorkspace key={env.canvasId} projectId={env.projectId} canvasId={env.canvasId} storage={env.storage} registry={env.registry} ids={env.ids}
+      incoming={sources.refreshing ? undefined : pendingPlacement(workspace, project.id)}
+      renderSelectionActions={(ref) => {
+        const target = workspace.bridged ? screenTarget(project, content.content, ref.revision, ref) : null;
+        if (!target?.version.capture.captureDigest) return null;
+        return <div className="hq-canvas-screen-actions">
+          <Button size="sm" variant="ghost" onClick={() => screens.open('review', target)}>Comment</Button>
+          <Button size="sm" variant="secondary" onClick={() => screens.open('play', target)}>Play from here</Button>
+        </div>;
+      }}
       renderers={renderers} banner={<SourceNotice problems={sources.problems} refreshing={sources.refreshing} retry={retrySources} retried={sources.retried} />}
       links={marks.links} beads={marks.beads} stubs={marks.stubs} flows={marks.flows} connect={connect} {...(session ? { session } : {})}
       onOpenProjects={() => navigate({ nav: 'projects', section: 'projects' })}
@@ -173,6 +185,7 @@ function LoadedCanvas({ env, project, own, state, surface, scope, navigate }: {
         if (own) state.write(canvasSessionToJson(next) as JsonValue);
         else projectSessions.set(env, next);
       }} />
+    {screens.dialog}
   </SectionFrame>;
 }
 

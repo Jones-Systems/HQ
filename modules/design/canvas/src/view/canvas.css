@@ -88,6 +88,8 @@
 .hq-canvas-banner:empty { display: none; }
 .hq-canvas-notice { padding: var(--hq-space-xs) var(--hq-space-sm); border-bottom: 1px solid var(--hq-border); background: var(--hq-surface); }
 .hq-canvas-status { display: flex; align-items: center; justify-content: space-between; gap: var(--hq-space-sm); min-height: 28px; padding: 0 var(--hq-space-sm); border-top: 1px solid var(--hq-border); background: var(--hq-surface); }
+.hq-canvas-screen-actions { display: flex; align-items: center; gap: var(--hq-space-xs); flex-wrap: wrap; justify-content: end; }
+.hq-canvas-status:has(.hq-canvas-screen-actions) { flex-wrap: wrap; }
 .hq-canvas-hint { min-width: 0; white-space: nowrap; text-overflow: ellipsis; overflow: hidden; color: var(--hq-text-muted); font: var(--hq-type-meta); }
 .hq-canvas-status:is([data-status="error"], [data-status="read-only"], [data-status="conflict"]) .hq-canvas-hint { display: none; }
 

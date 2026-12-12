@@ -4,9 +4,9 @@ import { SecondaryBar, SecondaryPanel } from '../../../ui/src/secondary-panels.t
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState, type ReactNode } from 'react';
 import { Button, StatusIndicator, useToast } from '@hq/ui';
 import type { ConnectPort, RetargetChoices } from '../connect.ts';
-import { artboardId, type CanvasId, type CanvasItemId, type CanvasStoragePort, type IdPort, type ProjectId } from '../contract.ts';
+import { artboardId, type CanvasId, type CanvasItemId, type CanvasItemRef, type CanvasStoragePort, type IdPort, type ProjectId } from '../contract.ts';
 import { layoutRoots } from '../arrangement.ts';
-import { versionChoices } from '../placement.ts';
+import { refKey, versionChoices } from '../placement.ts';
 import { serializeSession, visibleArrangement, type CanvasSession, type CanvasState } from '../controller.ts';
 import { fallbackTitle, inspect } from '../inspector.ts';
 import { connectionId, flowChipStates, resolveBeads, resolveLinks, resolveStubs, type CanvasBead, type CanvasFlowChip, type CanvasLink, type CanvasStub } from '../links.ts';
@@ -20,6 +20,8 @@ import { useConnect, type RetargetOffer } from './useConnect.ts';
 import type { RetargetChoice } from '../connect.ts';
 
 export interface CanvasWorkspaceProps {
+  readonly incoming?: { readonly ref: CanvasItemRef; claim(): boolean } | undefined;
+  readonly renderSelectionActions?: (ref: CanvasItemRef) => ReactNode;
   readonly projectId: ProjectId;
   readonly canvasId: CanvasId;
   readonly storage: CanvasStoragePort;
@@ -130,7 +132,7 @@ function SaveState({ status, retry }: { status: SaveStatus; retry: () => void })
  * Canvas workspace: toolbar, surface, inspector and save status. Root mounts
  * this with injected storage, providers and ids; it imports no other section.
  */
-export function CanvasWorkspace({ projectId, canvasId, storage, registry, ids, renderers, banner, session, onSessionChange, onOpenProjects, links: sourceLinks, beads: sourceBeads, stubs: sourceStubs, flows: sourceFlows, connect: connectPort }: CanvasWorkspaceProps) {
+export function CanvasWorkspace({ projectId, canvasId, storage, registry, ids, renderers, banner, session, onSessionChange, onOpenProjects, links: sourceLinks, beads: sourceBeads, stubs: sourceStubs, flows: sourceFlows, connect: connectPort, incoming, renderSelectionActions }: CanvasWorkspaceProps) {
   const { state, dispatch: rawDispatch, status, retry } = useCanvasDocument(storage, canvasId, projectId, session);
   const registryVersion = useRegistryVersion(registry);
   const catalog = useMemo(() => registry.catalog(projectId), [registry, projectId, registryVersion]);
@@ -249,11 +251,36 @@ export function CanvasWorkspace({ projectId, canvasId, storage, registry, ids, r
       } } });
   }, [state.history, linking.undoPlacement, toast]);
 
+  useEffect(() => {
+    if (!incoming || status.kind === 'loading' || state.gesture || state.viewport.width <= 0 || state.viewport.height <= 0) return;
+    if (!incoming.claim()) return;
+    const key = refKey(incoming.ref);
+    const existing = visible.find((item) => refKey(item.ref) === key);
+    if (existing) {
+      dispatch({ type: 'select', ids: [existing.id] });
+      dispatch({ type: 'focus', id: existing.id });
+      announce('Selected the screen already on this canvas.');
+      return;
+    }
+    if (state.readOnly || status.kind === 'error' || status.kind === 'conflict') {
+      toast.show({ tone: 'warning', title: 'Can’t place this screen until the canvas is writable.' });
+      return;
+    }
+    const descriptor = catalog.flatMap((group) => group.items).find((item) => refKey(item.ref) === key);
+    if (!descriptor) {
+      toast.show({ tone: 'warning', title: 'That screen version is unavailable', description: 'Refresh project sources and try again.' });
+      return;
+    }
+    placeBatch(state, dispatch, ids, [descriptor], placed);
+  }, [incoming, status.kind, state, catalog, visible, ids, dispatch, toast, announce]);
+
   const duplicate = () => duplicateSelection(state, dispatch, ids, placed);
   const roots = useMemo(() => layoutRoots(state.history.present, state.selection), [state.history.present, state.selection]);
   const editable = roots.every((node) => !node.locked);
   const from = placements.get(state.selection[0] ?? '');
   const to = placements.get(state.selection[1] ?? '');
+  const reviewActions = from && !from.hidden && !selectedLink && !state.gesture && state.selection.length === 1
+    ? renderSelectionActions?.(from.ref) : null;
   const linkTitle = useMemo(() => from && to && state.selection.length === 2
     ? `${titleOf(from.id)} → ${titleOf(to.id)} · Board only` : '', [from, to, state.selection.length, titleOf]);
   const board = roots.length === 1 && roots[0] && 'name' in roots[0] ? roots[0] : null;
@@ -326,11 +353,11 @@ export function CanvasWorkspace({ projectId, canvasId, storage, registry, ids, r
     </div>
     <div className="hq-canvas-status" data-status={status.kind}>
       <SaveState status={status} retry={retry} />
-      <span className="hq-canvas-hint">{state.gesture?.kind === 'resize' ? 'Shift keeps proportions · Esc cancels'
+      {reviewActions ?? <span className="hq-canvas-hint">{state.gesture?.kind === 'resize' ? 'Shift keeps proportions · Esc cancels'
         : state.gesture?.kind === 'move' ? `Hold ${platform === 'mac' ? '⌘' : 'Ctrl'} to ignore snapping`
           : selectedLink ? (connection ? 'Board link · Delete to remove' : 'Saved flow link')
             : state.selection.length > 1 ? `${state.selection.length} selected · Shift + 2 to fit`
-              : state.selection.length === 1 ? 'F2 to name · Shift + 2 to fit' : 'Space + drag to pan · Shift + 1 to fit'}</span>
+              : state.selection.length === 1 ? 'F2 to name · Shift + 2 to fit' : 'Space + drag to pan · Shift + 1 to fit'}</span>}
     </div>
     <div className="hq-sr-only" role="status" aria-live="polite" data-hq-canvas-live>{spoken}</div>
   </div>;

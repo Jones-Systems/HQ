@@ -1,0 +1,87 @@
+// @vitest-environment happy-dom
+import { webcrypto } from 'node:crypto';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { surfaceProps } from '../../../ui/src/theme.ts';
+import { projectId } from '../../../flows/src/contract.ts';
+import { cancelPlacement, pendingPlacement, requestPlacement, screenTarget, walkthroughs } from '../screen-actions.ts';
+import { useScreenActions } from '../views/ScreenActions.tsx';
+import { createDesignWorkspace } from '../workspace.ts';
+import { DesignWorkspaceContext } from '../workspace-context.tsx';
+import { alpha, durableFixture, png, saveVersion } from './content-fixtures.ts';
+
+beforeEach(() => vi.stubGlobal('crypto', webcrypto));
+afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
+
+async function fixture() {
+  const source = durableFixture();
+  for (const [index, id] of ['one', 'two', 'newer-one', 'newer-two'].entries()) {
+    const view = index % 2 ? 'payment' : 'home';
+    await saveVersion(source, alpha, { id, view, route: `/${view}`, digest: source.store(png(index + 1, 16, 32)) });
+  }
+  const workspace = createDesignWorkspace(source.documents);
+  if (!workspace.bridged) throw new Error('Expected a bridged workspace.');
+  const content = await workspace.readContent(alpha);
+  const target = screenTarget(alpha, content, 'one')!;
+  return { workspace, content, target };
+}
+
+describe('starting from a saved screen', () => {
+  it('pins an earlier version and the newest capture of each other view without writing', async () => {
+    const { target, workspace, content } = await fixture();
+    const quick = walkthroughs(target, [], 'quick')[0]!;
+    expect(quick.saved).toBe(false);
+    expect(quick.flow.screens.map((step) => step.versionId)).toEqual(['one', 'newer-two']);
+    const selected = screenTarget(alpha, content, 'newer-two')!;
+    const saved = walkthroughs(selected, [quick.flow], 'other')[0]!;
+    expect(saved.saved).toBe(true);
+    expect(saved.entry).toBe(quick.flow.screens[1]!.id);
+    const changed = { ...quick.flow, screens: quick.flow.screens.map((step) => ({ ...step, route: '/wrong' })) };
+    expect(walkthroughs(selected, [changed], 'fresh')[0]?.saved).toBe(false);
+    const { repository } = await workspace.flowsFor(alpha);
+    expect(await repository.listForProject(projectId(alpha.id))).toEqual([]);
+  });
+
+  it('rejects a different project or view and consumes a placement exactly once', async () => {
+    const { target, workspace, content } = await fixture();
+    expect(screenTarget({ ...alpha, id: 'other' }, content, 'one')).toBeNull();
+    requestPlacement(workspace, target);
+    expect(pendingPlacement(workspace, 'other')).toBeUndefined();
+    const intent = pendingPlacement(workspace, alpha.id)!;
+    expect(screenTarget(alpha, content, 'one', intent.ref)).toEqual(target);
+    expect(screenTarget(alpha, content, 'one', { ...intent.ref, entityId: 'project-alpha/payment' })).toBeNull();
+    expect(intent.claim()).toBe(true);
+    expect(intent.claim()).toBe(false);
+    requestPlacement(workspace, target);
+    const cancelled = pendingPlacement(workspace, alpha.id)!;
+    cancelPlacement(workspace);
+    expect(cancelled.claim()).toBe(false);
+  });
+
+  it('plays, comments, resumes on the same step and explicitly saves the named flow', async () => {
+    const { target, workspace } = await fixture();
+    const { repository } = await workspace.flowsFor(alpha);
+    function Host() {
+      const { open, dialog } = useScreenActions({ surface: surfaceProps, navigate: vi.fn() }, 'Back to canvas');
+      return <><button onClick={() => open('play', target)}>Play from here</button>{dialog}</>;
+    }
+    render(<DesignWorkspaceContext.Provider value={workspace}><Host /></DesignWorkspaceContext.Provider>);
+    await act(async () => { fireEvent.click(screen.getByText('Play from here')); });
+    const current = () => document.querySelector('[data-player]')?.getAttribute('data-current');
+    await waitFor(() => expect(current()).toBe('step-1'));
+    fireEvent.click(screen.getByRole('button', { name: 'Next' }));
+    expect(current()).toBe('step-2');
+    await screen.findByRole('img', { name: /Saved capture of/ });
+    fireEvent.click(screen.getByRole('button', { name: 'Comment' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Back to playback' }));
+    expect(current()).toBe('step-2');
+    fireEvent.click(screen.getByText('Save as flow'));
+    fireEvent.change(screen.getByLabelText('Flow name'), { target: { value: 'Buy tea' } });
+    fireEvent.click(screen.getByText('Save flow'));
+    await screen.findByText('Saved in Flows · Buy tea');
+    expect((await repository.listForProject(projectId(alpha.id))).map((flow) => flow.title)).toEqual(['Buy tea']);
+    fireEvent.click(screen.getByText('Back to canvas'));
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(screen.getByText('Play from here')).toBeTruthy();
+  });
+});
