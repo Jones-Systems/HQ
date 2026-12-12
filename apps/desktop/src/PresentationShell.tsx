@@ -36,7 +36,7 @@ import { designPlaces, designTree } from './navigation/primary';
 import './shell/shell.css';
 
 const CONTEXT = parseProjectContext({ id: WORKSPACE_SCOPE, name: 'Local projects' })!;
-/** Social and Work are workspace-scoped: they keep this context, and their references, across Design project switches. */
+/** Social, Work and Wiki keep this context and their references across Design project switches. */
 const WORKSPACE_CONTEXT = CONTEXT;
 const BROWSER_PORT: DesktopPort = Object.freeze({ platform: 'browser', versions: Object.freeze({ electron: null }) });
 const unavailableStorage: StoragePort = { getItem: () => null, setItem: () => { throw new Error('Storage unavailable'); } };
@@ -377,7 +377,7 @@ function WorkspaceApp({ modules, presentation, referenceProviders }: Presentatio
         <DesignHeaderContext.Provider value={designHeader}>
         <ReviewPlanContext.Provider value={plan}>
         <WorkReviewContext.Provider value={workReview}>
-        <Module context={(WORKSPACE_DOMAINS as readonly string[]).includes(state.domain) ? WORKSPACE_CONTEXT : context} destination={state.destinations[state.domain]} appearance={theme} desktop={window.hqDesktop ?? BROWSER_PORT}
+        <Module context={WORKSPACE_DOMAINS.includes(state.domain) ? WORKSPACE_CONTEXT : context} destination={state.destinations[state.domain]} appearance={theme} desktop={window.hqDesktop ?? BROWSER_PORT}
           {...(hosted ? { presentNavigation: sections.present } : {})}
           references={references} {...(returnFrame ? { returnContext: returnFrame.context } : {})}
           navigate={destination => {

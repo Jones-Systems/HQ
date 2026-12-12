@@ -11,7 +11,7 @@ import { createFixturePlanner, EXAMPLE_SETTINGS, HQ_REFERENCES_FEATURE, normaliz
 import { resetWorkSessions } from '../../../modules/work/nav';
 import { resetViewMemory } from '../../../modules/work/views/env';
 import { viewItems, VIEW_TODAY } from '../../../modules/work/views/fixtures';
-import { FEATURE_HQ_REFERENCES, resetSocialSessions } from '../../../modules/social/core';
+import { FEATURE_HQ_REFERENCES, fictionalSeed, FIXTURE_IDS, resetSocialSessions } from '../../../modules/social/core';
 import { createWireStub } from '../../../modules/social/live/test/wire-stub';
 import { parseDestination } from '../../../modules/wiki/contract/src/index.ts';
 import { buildCorpus } from '../../../modules/wiki/app/test/corpus.ts';
@@ -20,6 +20,8 @@ import { createWikiBridge, wikiIpcHandler } from '../electron/wiki-host';
 import { App } from './App';
 import { REFERENCE_PROVIDERS } from './reference-providers';
 import { createReferencePort } from './references';
+import { RECENT_PROJECTS_KEY } from './shell/recent-projects';
+import { DEFAULT_STATE, navigationKey, readNavigation } from './state';
 
 const projectId = 'hq-local';
 const slow = { timeout: 20_000 };
@@ -71,9 +73,12 @@ async function wikiBridge() {
   return { wiki, calls };
 }
 
-/** One Work card on a Planner that advertises hq-references-v1, with Social's call recorder for the zero-execution checks. */
+/** One Work card and a Social draft with a saved Wiki link. Both services advertise hq-references-v1. */
 function workFixture(wiki: HqServices['wiki']) {
-  const social = createWireStub({ features: [FEATURE_HQ_REFERENCES], clock: () => new Date() });
+  const seed = fictionalSeed(projectId);
+  const draft = seed.content.find(item => item.id === FIXTURE_IDS.autumnBlend)!;
+  draft.links = [wikiEnvelope('appdev/architecture/overview.md', 'Architecture Overview', STALE)];
+  const social = createWireStub({ seed, features: [FEATURE_HQ_REFERENCES], clock: () => new Date() });
   const item = { ...viewItems(VIEW_TODAY)[0]!, title: 'Synthetic reference card', references: [] };
   const planner = createFixturePlanner({ items: [item], settings: { ...EXAMPLE_SETTINGS }, features: [HQ_REFERENCES_FEATURE] });
   const calls: { route: WorkServiceRoute; params: unknown }[] = [];
@@ -103,7 +108,7 @@ function workFixture(wiki: HqServices['wiki']) {
     expect(social.callsTo('submitRun')).toEqual([]);
     expect(calls.filter(c => !['state', 'version', 'history', 'patch'].includes(c.route))).toEqual([]);
   };
-  return { item, planner, calls, link, noExecution };
+  return { item, planner, calls, link, noExecution, social, draft };
 }
 
 const wikiEnvelope = (entityId: string, title: string, sourceRevision: string): ReferenceEnvelope => ({
@@ -123,8 +128,13 @@ const pageTitle = () => document.querySelector('.wiki-page-title')?.textContent;
 
 // One journey through the real App. The App's Work module keeps its store for the life of the module, so the Work card
 // is mounted by exactly one test in this file; the other tests drive the shell's ReferencePort without a Work mount.
-it('Work card: Wiki links read Changed and Missing, Link to… adds a page, opening shows it and Back returns to the card', async () => {
+it('links a Wiki page and opens saved Work and Social links with Back after selecting a recent project', async () => {
   const w = await wikiBridge(); const f = workFixture(w.wiki);
+  const recent = { id: 'studio-b', name: 'Studio B' };
+  localStorage.setItem(RECENT_PROJECTS_KEY, JSON.stringify([recent]));
+  localStorage.setItem(navigationKey(recent.id), JSON.stringify({ domain: 'work', destinations: {
+    ...DEFAULT_STATE.destinations, work: `item/${f.item.id}`, social: `library/${f.draft.id}`,
+  } }));
   const stale = wikiEnvelope('bl/guides/onboarding.md', 'Onboarding Guide', STALE);
   const removed = wikiEnvelope('bl/policies/removed-policy.md', 'Removed policy', REMOVED);
   await f.planner.port.patch(f.item.id, f.item.revision, { references: [f.link('wikilink1', stale), f.link('wikilink2', removed)] }, 'fixture-seed-wiki-links');
@@ -175,11 +185,31 @@ it('Work card: Wiki links read Changed and Missing, Link to… adds a page, open
   expect(screen.queryByRole('button', { name: /^Back to / })).toBeNull();
   await waitFor(() => expect(chips()).toEqual({ 'Onboarding Guide': 'changed', 'Removed policy': 'missing', 'Retry Policy': 'available' }));
 
-  // A Changed link opens the latest page and returns the same way.
+  // Restore this card in a different shell project. The link still belongs to the workspace.
+  fireEvent.click(screen.getByRole('button', { name: 'Project: Local projects' }));
+  fireEvent.click(screen.getByRole('menuitemradio', { name: recent.name }));
+  await screen.findByRole('button', { name: 'Project: Studio B' });
+  await waitFor(() => expect(chips()['Onboarding Guide']).toBe('changed'), slow);
   fireEvent.click(screen.getByRole('button', { name: 'Open Onboarding Guide' }));
   await waitFor(() => expect(pageTitle()).toBe('Onboarding Guide'), slow);
+  expect(readNavigation(localStorage, recent.id).destinations.wiki).toBe('page/bl/guides/onboarding.md');
   fireEvent.click(screen.getByRole('button', { name: 'Back to Synthetic reference card' }));
-  await screen.findByRole('textbox', { name: 'Card title' });
+  expect(await screen.findByRole('textbox', { name: 'Card title' })).toHaveProperty('value', f.item.title);
+  expect(screen.getByRole('textbox', { name: 'Capture to Inbox' })).toHaveProperty('value', 'Keep this capture');
+
+  fireEvent.click(within(screen.getByRole('navigation', { name: 'Domains' })).getByRole('button', { name: 'Social' }));
+  const body = await screen.findByLabelText('Body');
+  fireEvent.change(body, { target: { value: 'Unsaved draft body' } });
+  const openPage = await screen.findByRole('button', { name: 'Open Architecture Overview' });
+  await waitFor(() => expect(openPage.hasAttribute('disabled')).toBe(false), slow);
+  fireEvent.click(openPage);
+  await waitFor(() => expect(pageTitle()).toBe('Architecture Overview'), slow);
+  expect(readNavigation(localStorage, recent.id).destinations.wiki).toBe('page/appdev/architecture/overview.md');
+  fireEvent.click(screen.getByRole('button', { name: `Back to ${f.draft.title}` }));
+  expect(await screen.findByLabelText('Body')).toHaveProperty('value', 'Unsaved draft body');
+  expect(readNavigation(localStorage, recent.id)).toMatchObject({ domain: 'social', destinations: { social: `library/${f.draft.id}` } });
+  expect(screen.getByRole('button', { name: 'Project: Studio B' })).toBeTruthy();
+  expect(f.social.callsTo('saveContent')).toEqual([]);
 
   // Linking, opening and returning changed only the card (one save); nothing was executed and the Wiki has no write to call.
   expect(f.calls.filter(c => c.route === 'patch')).toHaveLength(1);
@@ -191,11 +221,12 @@ it('the shell ReferencePort finds, resolves and opens Wiki pages for any caller,
   const w = await wikiBridge();
   Object.defineProperty(window, 'hqServices', { configurable: true, value: Object.freeze({ wiki: w.wiki }) });
   const open = vi.fn(); const notice = vi.fn();
-  const port = createReferencePort(REFERENCE_PROVIDERS, { projectId: () => projectId, open, notice });
-  const wikiOnly = { projectId, domains: ['wiki'] as const, limit: 10 };
+  const port = createReferencePort(REFERENCE_PROVIDERS, { projectId: () => 'studio-b', open, notice });
+  const wikiOnly = { projectId: 'studio-b', domains: ['wiki'] as const, limit: 10 };
 
   const found = await port.find('quokkaharbor', wikiOnly);
   expect(found.map(e => e.entityId).sort()).toEqual(['appdev/architecture/overview.md', 'bl/policies/retry-policy.md']);
+  expect(found.every(e => e.projectId === projectId)).toBe(true);
   expect(await port.find('quokkaharbor', { ...wikiOnly, kinds: ['item'] })).toEqual([]);
   expect(await port.find('', wikiOnly)).toEqual([]);
   expect(await port.find('zzqxjvk', wikiOnly)).toEqual([]);
@@ -222,6 +253,13 @@ it('the shell ReferencePort finds, resolves and opens Wiki pages for any caller,
   expect(await port.resolve({ ...retry, kind: 'topic' })).toMatchObject({ status: 'unknown' });
   expect(await port.resolve({ ...retry, entityId: 'other/x.md' })).toMatchObject({ status: 'unknown' });
   expect([...new Set(w.calls)].sort()).toEqual(['getPage', 'search']);
+
+  // An available chip cannot authorize a cached jump after the Wiki goes offline.
+  expect((await port.resolve(retry)).status).toBe('available');
+  Reflect.deleteProperty(window, 'hqServices');
+  port.open(retry, back);
+  await waitFor(() => expect(notice).toHaveBeenCalledWith({ title: 'Retry Policy', message: 'unavailable. Snapshot is read-only.' }));
+  expect(open).toHaveBeenCalledTimes(1);
 }, 60_000);
 
 it('without a Wiki bridge nothing is found and a Wiki reference reads unavailable', async () => {
