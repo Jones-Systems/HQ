@@ -41,3 +41,29 @@ separately. A refused storage check, missing evidence or incomplete cleanup
 cannot qualify a run. The three-minute journey deadline and interrupts stop
 further steps. The runtime closes its own resources and removes only its
 disposable run directory. Keep evidence private.
+
+## Detailed editing journey
+
+Run this separately under the same prerequisites and evidence rules. Omit
+`--edit` for the original 15-step smoke, including comments and refresh.
+
+```sh
+node tests/acceptance/studio-board/run.mjs --edit --evidence "$HOME/hq-evidence/studio-board" --size 1440x900 --theme light
+```
+
+After placing the two synthetic captures, the runner box-selects both frames,
+groups them in an artboard, waits for the save and clicks **Undo**. It checks
+the restored arrangement against the original. It then saves the walkthrough,
+links Harbor to Crossings over the sun, reopens the same hotspot and redraws
+it over **See crossings**. Both saves must change only the named flow.
+
+The player must register a miss on the sun and stay on Harbor. A pointer click
+on **See crossings** must follow the saved link to the Crossings capture.
+After restarting HQ, the runner compares the stored documents and revisions,
+checks the reopened board and repeats both clicks on the pinned pixels.
+
+For this run look for `hq.studio-board-edit/v1` in `report.json`. Compare
+`grouped` with the restored board in `saved`, and the first hotspot in
+`created` with its adjusted rectangle in `saved.flows`. Check `play` and
+`replay` for both pointer positions and the `entered`, `navigated` history.
+Review the numbered editor, miss, destination and reopened board screenshots.

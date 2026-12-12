@@ -7,7 +7,7 @@ import {
   flowName, note, pixels, readSource, readWork,
 } from './checks.mjs';
 
-async function launchInDesign(ui) {
+export async function launchInDesign(ui) {
   await ui.launch();
   // In the compact rail, clicking the current domain opens its drawer.
   const current = await ui.wait('active HQ domain', () =>
@@ -15,14 +15,14 @@ async function launchInDesign(ui) {
   if (current !== 'design') await ui.click('nav[aria-label="Domains"] button', 'Design');
 }
 
-async function gallery(ui) {
+export async function gallery(ui) {
   await ui.wait('Projects workspace', () => !!document.querySelector('.hqp-gallery, .hqp-project'));
   if (await ui.probe(() => !!document.querySelector('.hqp-project'))) await ui.click('button.hqp-back', 'All projects');
   await ui.visible('.hqp-gallery .hqs-library');
   await ui.settle();
 }
 
-async function detail(ui, project) {
+export async function detail(ui, project) {
   await ui.wait('Projects workspace', () => !!document.querySelector('.hqp-gallery, .hqp-project'));
   await ui.settle();
   if (!await ui.probe(() => !!document.querySelector('.hqp-project'))) {
@@ -38,19 +38,23 @@ async function detail(ui, project) {
   }
 }
 
-async function openBoard(ui, project, items, report, phase) {
+export async function openSavedCanvas(ui) {
   await ui.click('.hqp-head-actions button', 'Open canvas');
   await ui.visible('.hq-canvas-status[data-status="saved"]');
   await ui.visible('.hq-canvas-flow-chip[aria-label^="' + flowName + ', 2 of 2 screens placed."]');
+}
+
+async function openBoard(ui, project, items, report, phase) {
+  await openSavedCanvas(ui);
   await ui.visible('.hq-canvas-item[aria-label="' + items[1].label + '"]');
   assert.deepEqual(checkBoard(await readWork(ui), project), items);
   await fit(ui, project, items, report, phase);
   await ui.shot(phase);
 }
 
-const player = '.hqd-walkthrough .hqd-playback [data-player]';
+export const player = '.hqd-walkthrough .hqd-playback [data-player]';
 const bar = '.hqd-walkthrough .hqd-playback-bar';
-async function playback(ui, project, position, expectedId) {
+export async function playback(ui, project, position, expectedId) {
   const step = 'step-' + position;
   await ui.visible(player + '[data-current="' + step + '"] [data-player-position="' + position + '"]');
   const id = await ui.probe(sel => document.querySelector(sel).dataset.player, player);
@@ -113,7 +117,7 @@ async function request(ui, project, mark) {
   return draft;
 }
 
-export async function journey({ ui, root, report, step, evidence }) {
+export async function setupBoard({ ui, root, report, step, evidence }) {
   const fixture = await step('Empty isolated profile and first build', async () => {
     await launchInDesign(ui);
     await ui.visible('.hqp-gallery .hqp-sample-offer button');
@@ -163,6 +167,21 @@ export async function journey({ ui, root, report, step, evidence }) {
     assert.deepEqual(both[0], first);
     return both;
   });
+  return { fixture, project, original, placed };
+}
+
+export async function saveFlow(ui, project, playerId) {
+  await ui.click(bar + ' button', 'Save as flow');
+  await ui.type(bar + ' input[aria-label="Flow name"]', flowName);
+  await ui.click(bar + ' button', 'Save flow');
+  await ui.visible(bar + ' [role="status"]', 'Saved in Flows · ' + flowName);
+  checkFlow(await readWork(ui), project, playerId);
+  await ui.shot('saved-flow');
+}
+
+export async function journey(context) {
+  const { ui, report, step } = context;
+  const { fixture, project, original, placed } = await setupBoard(context);
   const items = await step('Move, resize, rename and fit', () => editBoard(ui, project, placed, report));
   const playerId = await step('Play from second card, restart and advance', async () => {
     await playFromCard(ui, items[1]);
@@ -175,14 +194,7 @@ export async function journey({ ui, root, report, step, evidence }) {
     await playback(ui, project, 2, id);
     return id;
   });
-  await step('Save named flow', async () => {
-    await ui.click(bar + ' button', 'Save as flow');
-    await ui.type(bar + ' input[aria-label="Flow name"]', flowName);
-    await ui.click(bar + ' button', 'Save flow');
-    await ui.visible(bar + ' [role="status"]', 'Saved in Flows · ' + flowName);
-    checkFlow(await readWork(ui), project, playerId);
-    await ui.shot('saved-flow');
-  });
+  await step('Save named flow', () => saveFlow(ui, project, playerId));
   const mark = await step('Comment on the exact timetable', async () => {
     await review(ui, project.versions[1]);
     const point = await comment(ui);

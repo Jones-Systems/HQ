@@ -181,7 +181,8 @@ export async function desktop({ repo, runtime, size, theme, evidence, report, si
     for (let i = 1; i <= 8; i++) {
       await pointer('mouseMoved', { x: point.x + dx * i / 8, y: point.y + dy * i / 8 }, 1);
     }
-    await wait(kind + ' gesture', expected => document.querySelector('.hq-canvas')?.dataset.gesture === expected, kind);
+    if (kind === 'hotspot') await visible('.hq-canvas-hotspot-controls fieldset:disabled');
+    else await wait(kind + ' gesture', expected => document.querySelector('.hq-canvas')?.dataset.gesture === expected, kind);
     await pointer('mouseReleased', { x: point.x + dx, y: point.y + dy }, 0, 1);
   }
   async function type(selector, value, key) {

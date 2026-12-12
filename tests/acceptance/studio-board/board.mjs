@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict';
 import { checkBoard, frameName, pixels, readWork } from './checks.mjs';
 
-const card = id => '.hq-canvas-item[data-node-id="' + id + '"]';
+export const card = id => '.hq-canvas-item[data-node-id="' + id + '"]';
 
-async function saved(ui, count) {
+export async function saved(ui, count) {
   await ui.wait('saved board with ' + count + ' cards', n =>
     document.querySelectorAll('.hq-canvas-item[data-node-id]').length === n
     && !!document.querySelector('.hq-canvas:not([data-gesture])')
@@ -26,7 +26,7 @@ export async function place(ui, project, index) {
 
 // Never scroll a transformed board node into view. A fit must make it reachable
 // through the actual stage, including at the compact renderer size.
-async function center(ui, selector) {
+export async function center(ui, selector) {
   return ui.wait('uncovered center of ' + selector, sel => {
     const nodes = document.querySelectorAll(sel);
     if (nodes.length !== 1) return false;
@@ -73,6 +73,7 @@ export async function fit(ui, project, items, report, phase) {
     await center(ui, card(id));
     await pixels(ui, card(id) + ' .hq-canvas-capture img', project.versions[i]);
   }
+  return geometry;
 }
 
 export async function editBoard(ui, project, items, report) {
