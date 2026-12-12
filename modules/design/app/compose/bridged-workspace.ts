@@ -118,6 +118,9 @@ export function createBridgedWorkspace(documents: WorkspaceDocuments & Partial<P
     contentEvents.subscribeAll((changed) => {
       let id: ReturnType<typeof projectId>;
       try { id = projectId(changed); } catch { return; }
+      if (!controller.getSnapshot().registry.projects.some(item => item.id === id)) {
+        void controller.refreshRegistry().catch(() => undefined);
+      }
       void controller.refreshContent(id).catch(() => undefined);
     });
     return controller;

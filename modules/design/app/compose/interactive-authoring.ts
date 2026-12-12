@@ -7,7 +7,7 @@ import { LIMITS, parseAnnotationRef, parseEvidenceRef, parseSourceRef } from '..
 import type { RequestsEnvironment } from '../sections/requests/env.ts';
 import { sameCanonical } from './canonical.ts';
 import { flowScreenLocation } from './preview-navigation.ts';
-import type { InteractiveCatalogItem } from './runtime-ports.ts';
+import { catalogProject, type InteractiveCatalogItem } from './runtime-ports.ts';
 
 export function flowScreenReason(flow: FlowDocument | null, capture: CaptureRecord, version: string): string | null {
   const location = capture.route + capture.state;
@@ -22,7 +22,7 @@ export function flowScreenReason(flow: FlowDocument | null, capture: CaptureReco
 export function appendCapturedScreen(current: FlowDocument | null, selected: InteractiveCatalogItem, capture: CaptureRecord,
   version: string, newId: string): FlowDocument {
   const source = selected.entry.sourceProjectId;
-  if (current && String(current.projectId) !== String(source)) throw new Error('Saved interactive flow belongs to a different project.');
+  if (current && String(current.projectId) !== catalogProject(selected).id) throw new Error('Saved interactive flow belongs to a different project.');
   const blocked = flowScreenReason(current, capture, version);
   if (blocked) throw new Error(blocked);
   const route = capture.route + capture.state;
@@ -36,7 +36,7 @@ export function appendCapturedScreen(current: FlowDocument | null, selected: Int
     ? routes.map((entry) => entry !== declaration || entry.states.includes(state) ? entry : { ...entry, states: [...entry.states, state] })
     : [...routes, { route, states: [state] }];
   // Reject bad input before attempting a write. A validation error is a known no-effect, not an uncertain save.
-  const result = parseFlow({ schema: FLOW_SCHEMA, id: flowId(`interactive-${source}`), projectId: projectId(source),
+  const result = parseFlow({ schema: FLOW_SCHEMA, id: flowId(`interactive-${source}`), projectId: projectId(catalogProject(selected).id),
     title: current?.title ?? `${selected.entry.displayName} flow`, platform: current?.platform ?? 'web',
     start: current?.start ?? screen.id, routes: nextRoutes, screens: [...(current?.screens ?? []), screen], hotspots: current?.hotspots ?? [] });
   if (!result.ok) throw new Error('This screen cannot be saved in the flow. The existing flow is unchanged.');
@@ -56,7 +56,7 @@ export async function savePreviewRequest(requests: RequestsEnvironment, selected
     throw new Error('Check the text of your request before saving it.');
   }
   const { entry } = selected;
-  const source = parseSourceRef({ projectId: entry.sourceProjectId, viewId: `interactive-${entry.sourceProjectId}`,
+  const source = parseSourceRef({ projectId: catalogProject(selected).id, viewId: `interactive-${entry.sourceProjectId}`,
     versionId: version, sourceRevision: entry.revision });
   const evidence = parseEvidenceRef({ evidenceId, kind: 'capture', label: (capture.route + capture.state).slice(0, LIMITS.label),
     versionId: version, digest: capture.captureDigest });

@@ -5,6 +5,7 @@
  * `entityId = <projectId>/<viewId>` and `revision = <versionId>`, T2 versions are append-only, and the
  * provider never answers for a version that is not in that project's content document.
  */
+import { flowVersionLocation } from './capture-location.ts';
 import {
   providerId as canvasProviderId, type CanvasItemDescriptor, type CanvasItemProvider, type CanvasItemRef, type ProjectId as CanvasProjectId,
 } from '../../canvas/src/contract.ts';
@@ -142,7 +143,7 @@ export function bindFlowToProject(flow: FlowDocument, content: ProjectContent): 
 function bindScreen(screen: Screen, content: ProjectContent): ScreenBinding {
   const version = content.versions.find((candidate) => (candidate.id as string) === (screen.versionId as string));
   if (!version) return 'missing-version';
-  if (version.capture.route !== screen.route) return 'route-mismatch';
+  if (version.capture.route !== flowVersionLocation(screen)) return 'route-mismatch';
   const a = version.capture.viewport;
   const b = screen.viewport;
   if (a.w !== b.w || a.h !== b.h || a.dpr !== b.dpr) return 'viewport-mismatch';

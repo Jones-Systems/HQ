@@ -21,6 +21,7 @@ import { authoringDigest, sameCanonical } from './canonical.ts';
 import { catalogProject, interactiveTarget } from './runtime-ports.ts';
 import { createProjectContentEvents, type ProjectContentEvents } from './content-events.ts';
 import { designFailure, designFailureOf, DesignOperationError, isDesignFailure, toDesignOperationError, type DesignFailure, type DesignFailureContext } from './errors.ts';
+import { registerProject } from './screen-versions.ts';
 import { captureThumbnailRef } from './capture-thumbnail.ts';
 
 /** Operation names are part of the backend contract (BACKEND-CONTRACT.md). */
@@ -63,7 +64,7 @@ export function anchorMatches(frame: SourceFrame, capture: CaptureRecord | null,
 // A page (including its query and hash) lives in memory only. The persisted bookmark remains an opaque source identity.
 export function previewSourceKey(item: InteractiveCatalogItem): string {
   const target = interactiveTarget(item);
-  return JSON.stringify([previewKey(previewIdentity(item)), item.entry.rootId, item.entry.revision, target?.kind, target?.url]);
+  return JSON.stringify([previewKey(previewIdentity(item)), catalogProject(item).id, item.entry.rootId, item.entry.revision, target?.kind, target?.url]);
 }
 
 /** One visible host session; all authoring reuses the existing durable section repositories. */
@@ -206,6 +207,8 @@ export function createInteractiveWorkspace(records: WorkspaceRecords | null, req
             ...(selected.entry.revision ? { sourceRevision: selected.entry.revision } : {}) },
           ...(thumbnail ? { thumbnail } : {}) }, now);
       });
+      // A captured external project joins the same gallery as projects created here. Browsing alone never registers it.
+      if (records) await registerProject(records, project.id, project.name);
     } catch (error) {
       throw toDesignOperationError(error, CAPTURE_ACCEPT);
     } finally {
@@ -352,7 +355,7 @@ export function createInteractiveWorkspace(records: WorkspaceRecords | null, req
       const items = await ports.sources.list();
       if (state.selected) {
         const selected = items.find((item) => item.entry.sourceProjectId === state.selected?.entry.sourceProjectId && item.entry.hostId === state.selected.entry.hostId) ?? null;
-        if (!selected || selected.entry.revision !== state.selected.entry.revision || JSON.stringify(selected.entry.metadata) !== JSON.stringify(state.selected.entry.metadata)
+        if (!selected || catalogProject(selected).id !== catalogProject(state.selected).id || selected.entry.revision !== state.selected.entry.revision || JSON.stringify(selected.entry.metadata) !== JSON.stringify(state.selected.entry.metadata)
           || !interactiveTarget(selected)) await close();
         update({ selected });
       }
@@ -368,7 +371,8 @@ export function createInteractiveWorkspace(records: WorkspaceRecords | null, req
       const bookmark = previewIdentity(selected);
       bookmarkStore.write(bookmark);
       update({ selected, flow: null, bookmark });
-      ports.onSelectProject?.({ id: String(selected.entry.sourceProjectId), label: selected.entry.displayName, navigation: 'preserve-design' });
+      const project = catalogProject(selected);
+      ports.onSelectProject?.({ id: project.id, label: project.name, navigation: 'preserve-design' });
       const existing = await flows?.load(flowId(`interactive-${selected.entry.sourceProjectId}`));
       if (epoch !== lifecycle) return;
       if (existing && existing.status !== 'ok' && existing.status !== 'missing') throw new Error('Saved interactive flow is invalid or unsupported; it was not replaced.');
@@ -518,7 +522,7 @@ export function createInteractiveWorkspace(records: WorkspaceRecords | null, req
       const loaded = await flows.load(id);
       if (loaded.status !== 'ok' && loaded.status !== 'missing') throw new Error('Saved interactive flow is invalid or unsupported. It was not replaced.');
       const current = loaded.status === 'ok' ? loaded.flow : null;
-      if (current && String(current.projectId) !== String(selected.entry.sourceProjectId)) throw new Error('Saved interactive flow belongs to a different project.');
+      if (current && String(current.projectId) !== catalogProject(selected).id) throw new Error('Saved interactive flow belongs to a different project.');
       if (state.capture !== capture) throw new Error('The capture changed. Check the current screen before adding it.');
       update({ flow: current });
       const flow = appendCapturedScreen(current, selected, capture, bound.version, next('screen'));

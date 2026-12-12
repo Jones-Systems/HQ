@@ -3,6 +3,7 @@ import type { ScreenVersion } from '../../flows/src/authoring.ts';
 import { canonicalize, jcsDigest } from '../../flows/src/jcs.ts';
 import type { FlowRepository } from '../../flows/src/repository.ts';
 import type { ProjectContent } from '../../projects/src/content.ts';
+import { flowVersionLocation } from './capture-location.ts';
 import { writeFlowRevision } from './flow-write.ts';
 
 export interface ProjectScreen extends ScreenVersion {
@@ -51,7 +52,7 @@ export async function openFlowEdit(store: FlowStore, displayed: FlowDocument): P
 }
 
 function samePin(screen: Screen, version: ProjectScreen | undefined): boolean {
-  return !!version && screen.route === version.route && screen.captureDigest === version.captureDigest
+  return !!version && flowVersionLocation(screen) === version.route && screen.captureDigest === version.captureDigest
     && screen.viewport.w === version.viewport.w && screen.viewport.h === version.viewport.h && screen.viewport.dpr === version.viewport.dpr;
 }
 

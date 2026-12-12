@@ -11,6 +11,7 @@ import { flowScreenReason } from '../interactive-authoring.ts';
 import { anchorMatches, previewSourceKey, type InteractiveSnapshot } from '../interactive-workspace.ts';
 import { describePreviewError } from '../preview-frame.ts';
 import { flowScreenLocation } from '../preview-navigation.ts';
+import { selectReviewRequest } from '../annotation-request.ts';
 import { catalogProject } from '../runtime-ports.ts';
 import { useDesignWorkspace } from '../workspace-context.tsx';
 import { InteractiveAction } from './InteractiveAction.tsx';
@@ -24,7 +25,7 @@ interface ReviewProps {
 export function CapturedFlow({ snapshot, navigate, onBrowse }: ReviewProps) {
   const workspace = useDesignWorkspace();
   const { flow, selected, session } = snapshot;
-  if (!flow || !selected || String(flow.projectId) !== String(selected.entry.sourceProjectId)) return null;
+  if (!flow || !selected || String(flow.projectId) !== catalogProject(selected).id) return null;
   const openFlow = () => {
     workspace.activeProject.set(catalogProject(selected));
     navigate({ nav: 'resources', section: 'flows', sub: itemSub(flow.id) });
@@ -120,7 +121,9 @@ export function InteractiveReview({ snapshot, navigate, onBrowse, onMark, draft,
     if (id) { setDraft(null); setReceipt({ id, version }); }
   };
   const openRequests = () => {
-    workspace.activeProject.set(catalogProject(selected));
+    const project = catalogProject(selected);
+    workspace.activeProject.set(project);
+    if (receipt && receipt.version === version) selectReviewRequest(workspace.closure.requests, project.id, receipt.id);
     navigate({ nav: 'requests', section: 'requests' });
   };
   const saveEdit = async () => {

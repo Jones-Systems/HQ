@@ -10,6 +10,8 @@ import { interactiveTarget } from '../runtime-ports.ts';
 import { createBoardConnectPort } from '../board-connect-port.ts';
 import { bindFlowToProject, PROJECT_VERSIONS_PROVIDER_ID } from '../project-versions.ts';
 import type { Placement } from '../../../canvas/src/contract.ts';
+import { flowVersionLocation } from '../capture-location.ts';
+import { projectRegistry, registerProject } from '../screen-versions.ts';
 import { createDesignWorkspace } from '../workspace.ts';
 import { createBridgeWorkspaceDocuments } from '../bridge-documents.ts';
 import { createTransportDouble } from './bridge-double.ts';
@@ -129,6 +131,54 @@ test('catalog selection opens the full document only after explicit Open and bin
   await f.ui.place({ x: 20, y: 40, width: 800, height: 420 }, false);
   assert.deepEqual(f.calls.at(-1)?.params, { sessionId: 'fixture-session', rect: { x: 20, y: 40, width: 800, height: 420 }, visible: false });
   await f.ui.close(); assert.equal(f.calls.at(-1)?.route, 'close');
+});
+
+test('binding uses the complete historical live location without folding arbitrary flow labels into the route', () => {
+  assert.equal(flowVersionLocation({ route: '/a?test=x', state: JSON.stringify('#total') }), '/a?test=x#total');
+  assert.equal(flowVersionLocation({ route: '/a#total', state: JSON.stringify('#total') }), '/a#total');
+  assert.equal(flowVersionLocation({ route: '/a', state: 'expanded' }), '/a');
+});
+
+test('a linked site keeps a single saved-project ID through capture, playback, reopening and an unsent request', async () => {
+  const f = fixture();
+  const project = await registerProject(f.records, 'saved-store', 'Shop');
+  await f.workspace.projectPreviews!.save(project, 'https://example.com/document.html', 'revision1', null);
+  await f.ui.refresh();
+  const site = f.ui.snapshot().items.find(item => item.project?.id === project.id)!;
+  assert.notEqual(String(site.entry.sourceProjectId), project.id);
+  assert.equal(f.calls.length, 0);
+  assert.ok(await openPreviewSource(f.ui, previewIdentity(site)));
+  assert.equal(f.selected.at(-1)?.id, project.id);
+  assert.equal(f.workspace.activeProject.current()?.id, project.id);
+  await f.ui.capture();
+  await f.ui.addScreen();
+  const flow = f.ui.snapshot().flow!;
+  assert.equal(f.ui.snapshot().error, null);
+  assert.equal(String(flow.projectId), project.id);
+  assert.equal(flow.screens[0]?.versionId, f.ui.snapshot().version);
+  const id = await f.ui.createProposal('Move this action below the offer');
+  assert.ok(id);
+  await f.ui.close();
+  const reopened = createDesignWorkspace(f.records);
+  const content = await reopened.readContent(project);
+  assert.equal(content.versions.length, 1);
+  assert.equal(content.links[0]?.sourceProjectId, site.entry.sourceProjectId);
+  assert.deepEqual((await projectRegistry(f.records).list()).map(row => row.id), [project.id]);
+  const draft = await reopened.closure.requests.open(id);
+  assert.equal(String(draft.state.draft?.sources[0]?.projectId), project.id);
+  assert.equal(draft.state.sends.length, 0);
+  assert.equal(bindFlowToProject(flow, content).screens[0]?.binding, 'exact');
+});
+
+test('an external source joins Projects on its first saved capture', async () => {
+  const f = fixture();
+  await open(f);
+  assert.equal((await projectRegistry(f.records).list()).length, 0);
+  await f.ui.capture();
+  await f.ui.capture();
+  const registered = await projectRegistry(f.records).list();
+  assert.equal(registered.length, 1);
+  assert.equal(String(registered[0]!.id), entry.sourceProjectId);
 });
 
 test('stills, held sources, unsafe URLs and missing capabilities stay unavailable', async () => {

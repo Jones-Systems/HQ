@@ -4,7 +4,7 @@ import type { DesignSectionProps } from '../../../ui/contract.ts';
 import { previewSourceKey } from '../interactive-workspace.ts';
 import { describePreviewError, fitFrame, frameFullyVisible, reviewBeside, stageHeightBudget, type FrameBox, type FrameFit } from '../preview-frame.ts';
 import { findPreview, openPreviewSource, PREVIEW_SIZES, previewCollection, previewGroups, previewIdentity, previewKey, previewKind, previewUnavailableReason, previewViewport } from '../preview-navigation.ts';
-import { interactiveTarget } from '../runtime-ports.ts';
+import { catalogProject, interactiveTarget } from '../runtime-ports.ts';
 import { useDesignWorkspace } from '../workspace-context.tsx';
 import { InteractiveAction } from './InteractiveAction.tsx';
 import { InteractiveCapture } from './InteractiveCapture.tsx';
@@ -158,7 +158,7 @@ export function InteractivePanel({ context, navigate }: Pick<DesignSectionProps,
     : !interactive.selectProjectAvailable ? 'Project selection is unavailable in this workspace.' : null;
   const openReason = pending ?? connection ?? (!selected ? 'Choose a source project first.'
     : !interactiveTarget(selected) ? previewUnavailableReason(selected)
-    : selected.entry.sourceProjectId !== context.id ? 'Select this source in the project context before opening it.' : null);
+    : catalogProject(selected).id !== context.id ? 'Select this source in the project context before opening it.' : null);
 
   const showPreview = () => {
     setEditorVersion(null);

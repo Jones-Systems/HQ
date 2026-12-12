@@ -51,9 +51,15 @@ export function createDesignWorkspace(documents: WorkspaceRecords | null, ports:
   const closure = createClosureWorkspace(documents, ports.runsConnection, options.storageTag?.text ?? DEVICE_STORAGE_LABEL);
   const projectPreviews = documents && ports.preview && !options.storageTag
     ? createProjectPreviews(documents, ports.sources) : null;
-  const interactive = createInteractiveWorkspace(documents, closure.requests,
-    projectPreviews ? { ...ports, sources: projectPreviews } : ports, contentEvents);
   const activeProject = createActiveProjectStore();
+  const interactive = createInteractiveWorkspace(documents, closure.requests, {
+    ...ports,
+    ...(projectPreviews ? { sources: projectPreviews } : {}),
+    ...(ports.onSelectProject ? { onSelectProject: (project) => {
+      activeProject.set({ id: project.id, name: project.label });
+      ports.onSelectProject?.(project);
+    } } : {}),
+  }, contentEvents);
   const tasteQueue = createHandoffQueue();
   const screenLibrary = documents && ports.screenLibrary && !options.storageTag
     ? createScreenLibrary(ports.screenLibrary, documents, contentEvents) : null;

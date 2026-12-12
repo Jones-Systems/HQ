@@ -99,7 +99,8 @@ export function mountRuns(Section: ComponentType<RunsSectionProps>): ComponentTy
 }
 
 export function mountReferences(Section: typeof ReferencesSection): ComponentType<DesignSectionProps> {
-  return withSectionErrorBoundary(function ReferencesMount({ context, navigate }) {
+  return withSectionErrorBoundary(function ReferencesMount({ context: shell, navigate }) {
+    const context = useDesignProject(shell);
     const workspace = useDesignWorkspace();
     const env = use(workspace.closure.references());
     const toast = useToast();
