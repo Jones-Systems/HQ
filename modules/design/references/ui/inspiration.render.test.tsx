@@ -214,7 +214,10 @@ test('an address-only repeat opens the original link, while different annotation
   const writes = () => ports.storage.operations.filter((op) => op.op === 'writeDocument').length;
   const originalWrites = writes();
   const copy = vi.fn(async () => {});
-  const view = render(<ReferencesSection env={env} currentProject={project} onCopyAddress={copy} />);
+  const notices = createToastStore();
+  const view = render(<ToastStoreProvider store={notices}>
+    <ReferencesSection env={env} currentProject={project} onCopyAddress={copy} />
+  </ToastStoreProvider>);
   const enterLink = async () => {
     await click(view.getByRole('button', { name: 'Save link' }));
     const form = within(view.getByRole('dialog', { name: 'Save link' }));
@@ -225,6 +228,9 @@ test('an address-only repeat opens the original link, while different annotation
   await click(repeat.getByRole('button', { name: 'Save link' }));
   const viewer = await view.findByRole('dialog', { name: 'Original title' });
   expect(viewer.querySelector('.hq-refs-address')?.textContent).toBe(url);
+  const repeatNote = within(viewer).getByText(/Already saved\. Kept the original details and save date/u);
+  expect(repeatNote.getAttribute('role')).toBe('status');
+  expect(notices.getSnapshot()).toHaveLength(0);
   expect(viewer.querySelector('img, a[href]')).toBeNull();
   await click(within(viewer).getByRole('button', { name: 'Copy address' }));
   expect(copy).toHaveBeenCalledWith(url);
@@ -234,6 +240,8 @@ test('an address-only repeat opens the original link, while different annotation
   change(edited.getByLabelText('Notes (optional)'), 'Keep this draft');
   await click(edited.getByRole('button', { name: 'Save link' }));
   expect((edited.getByLabelText('Notes (optional)') as HTMLTextAreaElement).value).toBe('Keep this draft');
+  expect(await edited.findByText(/Copy any new text/u)).toBeTruthy();
+  expect(notices.getSnapshot().some(notice => notice.title === 'Already saved')).toBe(false);
   await click(await edited.findByRole('button', { name: 'View saved link' }));
   expect(within(await view.findByRole('dialog', { name: 'Original title' })).getByText('Saved notes')).toBeTruthy();
   expect(Object.values(env.library.state.references)).toEqual(before);

@@ -88,6 +88,7 @@ export function ReferenceLibraryView(props: ReferenceLibraryViewProps) {
   const activeFilters = Number(!!view.filters.source) + Number(!!view.filters.pattern);
   const [filtersOpen, setFiltersOpen] = useState(activeFilters > 0);
   const [linkDraft, setLinkDraft] = useState<string | null>(null);
+  const [repeatLink, setRepeatLink] = useState<ReferenceId | null>(null);
   const [acknowledged, setAcknowledged] = useState<number | null>(null);
   const imported = props.revealed;
   const visibleImport = imported && view.cards.some((card) => card.id === imported.id);
@@ -111,6 +112,7 @@ export function ReferenceLibraryView(props: ReferenceLibraryViewProps) {
       // The dialog restores its opener without scrolling. Only move again after stepping to another result.
       if (target && document.activeElement !== target) target.focus();
     }
+    if (openId.current !== selectedId) setRepeatLink(id => id === selectedId ? id : null);
     openId.current = selectedId;
   }, [selectedId]);
 
@@ -272,10 +274,10 @@ export function ReferenceLibraryView(props: ReferenceLibraryViewProps) {
       close={() => setLinkDraft(null)} reload={props.onReload}
       onSaved={(id, duplicate) => {
         setLinkDraft(null);
-        if (duplicate) toast.warning('Already saved', { description: 'Kept the original details and save date.' });
+        setRepeatLink(duplicate ? id : null);
         props.onSelectReference(id);
       }} />}
-    <ReferenceLightbox view={view} previewUrl={props.previewUrl} previewPending={props.previewPending}
+    <ReferenceLightbox view={view} alreadySaved={repeatLink !== null && selectedId === repeatLink} previewUrl={props.previewUrl} previewPending={props.previewPending}
       actions={{ ...props, onExplore: props.onExplore && ((filter) => {
         setFiltersOpen(true);
         props.onExplore?.(filter);

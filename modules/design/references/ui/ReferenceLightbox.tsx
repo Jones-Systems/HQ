@@ -10,6 +10,7 @@ import { lightboxPosition, parsePatterns, type LibraryViewModel, type ReferenceD
 
 interface ReferenceLightboxProps {
   readonly view: LibraryViewModel;
+  readonly alreadySaved?: boolean;
   readonly previewUrl: (digest: BlobDigest) => string | null;
   readonly previewPending?: (digest: BlobDigest) => boolean;
   readonly actions: ReferenceLibraryActions;
@@ -25,7 +26,7 @@ interface Draft {
 }
 
 /** Drafts survive arrows, focus mode and closing the viewer, but never leave the mounted library. */
-export function ReferenceLightbox({ view, previewUrl, previewPending, actions, actionError, onSendToTaste }: ReferenceLightboxProps) {
+export function ReferenceLightbox({ view, alreadySaved, previewUrl, previewPending, actions, actionError, onSendToTaste }: ReferenceLightboxProps) {
   const [drafts, setDrafts] = useState(new Map<ReferenceId, Draft>());
   const { detail } = view;
   if (!detail) return null;
@@ -50,6 +51,7 @@ export function ReferenceLightbox({ view, previewUrl, previewPending, actions, a
     <p className="hq-refs-origin"><strong>{card.origin}</strong> · {actions.onExplore
       ? <button type="button" className="hq-refs-link" aria-label={'Browse source ' + card.sourceName}
         onClick={() => actions.onExplore?.({ source: card.sourceKey })}>{card.sourceName}</button> : card.sourceName}</p>
+    {alreadySaved && <p role="status" className="hq-refs-muted">Already saved. Kept the original details and save date.</p>}
     <EvidenceChips card={card} />
     {card.caveat && <p className="hq-refs-caveat">{card.caveat}</p>}
     {(view.banner || actionError) && <p className="hq-refs-error" role="alert">{view.banner ?? actionError}
