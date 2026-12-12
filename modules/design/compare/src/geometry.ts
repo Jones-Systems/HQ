@@ -12,10 +12,15 @@ export function clampWidth(width: number): number {
   return Math.round(Math.min(MAX_PANEL_WIDTH, Math.max(MIN_PANEL_WIDTH, width)));
 }
 
-/** Scale that fits the device viewport into the panel; never upscales captured pixels. */
+/** Scale the entire device viewport into the available stage, without enlarging the original. */
+export function stageScale(viewport: Viewport, available: ContentSize): number {
+  return Math.min(1, available.width / viewport.w, available.height / viewport.h);
+}
+
+/** Width-only fallback before the stage is measured. */
 export function fitScale(panelWidth: number, viewport: Viewport): number {
   const inner = Math.max(1, panelWidth - PANEL_INSET * 2);
-  return Math.max(MIN_SCALE, Math.min(1, inner / viewport.w));
+  return Math.max(MIN_SCALE, stageScale(viewport, { width: inner, height: viewport.h }));
 }
 
 /** Maximum scroll offset in source CSS pixels: content beyond the device viewport. */

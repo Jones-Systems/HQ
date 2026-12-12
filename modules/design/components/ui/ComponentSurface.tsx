@@ -18,6 +18,8 @@ export interface ComponentSurfaceProps {
    */
   readonly held?: ReactNode;
   readonly backdrop?: StageBackdrop;
+  /** Side sections can move an unchanged host without resizing it. */
+  readonly placementKey?: string;
 }
 
 /** Vertical room kept around a held blueprint inside the stage. */
@@ -49,7 +51,7 @@ function WhyHeld({ scripted, reason }: { readonly scripted: boolean; readonly re
  * reports the stage rectangle so the native overlay can follow it. The host element is never transformed while a run
  * exists, because a transform moves the box without a resize event and the overlay would drift.
  */
-export function ComponentSurface({ source, input, runner, motion, held, backdrop = 'grid' }: ComponentSurfaceProps) {
+export function ComponentSurface({ source, input, runner, motion, held, placementKey, backdrop = 'grid' }: ComponentSurfaceProps) {
   const host = useRef<HTMLDivElement>(null);
   const [binding, setBinding] = useState<{ run: ComponentRun; runner: ComponentRunnerPort; source: ComponentSource; input: RenderInput } | null>(null);
   const run = binding !== null && binding.runner === runner && binding.source === source && binding.input === input ? binding.run : null;
@@ -90,7 +92,7 @@ export function ComponentSurface({ source, input, runner, motion, held, backdrop
     window.addEventListener('scroll', report, true);
     document.addEventListener('visibilitychange', report);
     return () => { live = false; observer?.disconnect(); window.removeEventListener('resize', report); window.removeEventListener('scroll', report, true); document.removeEventListener('visibilitychange', report); };
-  }, [runner, run]);
+  }, [runner, run, placementKey]);
 
   useEffect(() => {
     if (!runner || !run || !motion) return;

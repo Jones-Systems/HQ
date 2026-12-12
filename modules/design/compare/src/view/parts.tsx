@@ -1,8 +1,9 @@
 /** Pieces the side-by-side panels and the swipe stage share. */
 import { Button, InlineNotice, Skeleton, type ButtonProps } from '@hq/ui';
-import { useId, type ReactNode } from 'react';
-import type { OverlayFrame, PreviewSession, SyntheticBlock, VersionSummary } from '../contract.ts';
+import { useId, useLayoutEffect, useState, type ReactNode } from 'react';
+import type { OverlayFrame, PreviewSession, SyntheticBlock, VersionSummary, Viewport, ViewSummary } from '../contract.ts';
 import type { PanelRuntime } from '../controller.ts';
+import { fitScale, stageScale } from '../geometry.ts';
 import type { Panel } from '../model.ts';
 
 export const chain = (...names: ReadonlyArray<string | false | null | undefined>): string => names.filter(Boolean).join(' ');
@@ -33,12 +34,23 @@ export function Chevron({ open }: { readonly open: boolean }) {
     strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" data-open={open}><path d="m4 6 4 4 4-4" /></svg>;
 }
 
-/** Labels for a set of versions; two versions that read the same get their date so a select never offers twins. */
-export function versionOptionLabels(versions: readonly VersionSummary[]): ReadonlyMap<string, string> {
+/** Display-only names. Many views share a “First pass”, sometimes even the same creation date. */
+export function labelVersions(versions: readonly VersionSummary[], views: readonly ViewSummary[] = []): readonly VersionSummary[] {
+  const names = new Map(views.map((view) => [view.viewId, view.name]));
   const counts = new Map<string, number>();
-  for (const version of versions) counts.set(version.label, (counts.get(version.label) ?? 0) + 1);
-  return new Map(versions.map((version) => [version.versionId, (counts.get(version.label) ?? 0) > 1
-    ? `${version.label} (${version.createdAt.slice(0, 10)})` : version.label]));
+  for (const { label } of versions) counts.set(label, (counts.get(label) ?? 0) + 1);
+  const labels = versions.map(({ label, viewId, createdAt }) => {
+    if (counts.get(label) === 1) return label;
+    const name = names.get(viewId);
+    return name ? `${name} · ${label}` : `${label} (${createdAt.slice(0, 10)})`;
+  });
+  counts.clear();
+  for (const label of labels) counts.set(label, (counts.get(label) ?? 0) + 1);
+  return versions.map((version, i) => {
+    const label = labels[i]!;
+    if (counts.get(label) !== 1) return { ...version, label: `${label} · ${version.versionId}` };
+    return label === version.label ? version : { ...version, label };
+  });
 }
 
 export function flattenVersions(byView: ReadonlyMap<string, readonly VersionSummary[]>): readonly VersionSummary[] {
@@ -54,24 +66,26 @@ export function flattenVersions(byView: ReadonlyMap<string, readonly VersionSumm
   return all;
 }
 
-export function VersionSelect({ panel, runtime, choices, onSelect, className }: {
+export function VersionSelect({ panel, runtime, choices, onSelect, className, label = 'Version' }: {
   readonly panel: Panel;
   readonly runtime: PanelRuntime | undefined;
   readonly choices: readonly VersionSummary[];
   readonly onSelect: (versionId: string) => void;
   readonly className?: string;
+  readonly label?: string;
 }) {
-  const labels = versionOptionLabels(choices);
-  const known = choices.some((item) => item.versionId === panel.source.versionId);
+  const known = choices.find((item) => item.versionId === panel.source.versionId);
   const staticMode = panel.source.kind === 'static-capture';
+  const title = known?.label ?? runtime?.version?.label ?? 'Unavailable version';
   return <label className={chain('cmp-version', className)}>
-    <span className="hq-sr-only">Version</span>
-    <select value={panel.source.versionId} onChange={(event) => onSelect(event.target.value)}>
+    <span className="hq-sr-only">{label}</span>
+    <select title={title.endsWith(panel.source.versionId) ? title : `${title} · ${panel.source.versionId}`}
+      value={panel.source.versionId} onChange={(event) => onSelect(event.target.value)}>
       {!known && <option value={panel.source.versionId}>{runtime?.version?.label ?? 'Unavailable version'}</option>}
       {choices.map((item) => {
         const noCapture = staticMode && item.captures.length === 0;
         return <option key={item.versionId} value={item.versionId} disabled={noCapture}>
-          {labels.get(item.versionId)}{noCapture ? ' (no capture)' : ''}
+          {item.label}{noCapture ? ' (no capture)' : ''}
         </option>;
       })}
     </select>
@@ -82,6 +96,24 @@ export function Synthetic({ blocks }: { readonly blocks: readonly SyntheticBlock
   return <>{blocks.map((block, i) => <div key={i} className="cmp-block" style={{
     left: block.x, top: block.y, width: block.width, height: block.height, background: block.fill,
   }}>{block.text}</div>)}</>;
+}
+
+/** Measure the stage after its controls wrap. Fit the viewport, leaving longer pages scrollable inside it. */
+export function useStageScale(viewport: Viewport, panelWidth: number, actualSize: boolean) {
+  const [element, setElement] = useState<HTMLDivElement | null>(null);
+  const [size, setSize] = useState<{ width: number; height: number } | null>(null);
+  useLayoutEffect(() => {
+    if (element === null || typeof ResizeObserver === 'undefined') return;
+    const observer = new ResizeObserver(([entry]) => {
+      if (!entry) return;
+      const { width, height } = entry.contentRect;
+      if (width > 2 && height > 2) setSize({ width: width - 2, height: height - 2 });
+    });
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, [element]);
+  const scale = actualSize ? 1 : size === null ? fitScale(panelWidth, viewport) : stageScale(viewport, size);
+  return { stage: setElement, scale };
 }
 
 /** The exact frame an overlay slot is handed: source CSS pixels plus the fit scale. Null until the panel has content. */
@@ -132,11 +164,9 @@ export function PendingStage({ runtime, panel, width, height, label }: {
     </div>;
   }
   const failed = status === 'failed';
-  return <div className="cmp-scroller cmp-pending" style={{ width, height }}>
-    <InlineNotice tone={failed ? 'danger' : status === 'stale' ? 'warning' : 'info'} className="cmp-pending-notice"
-      title={failed ? `Can't show ${label}` : status === 'stale' ? 'Preview is out of date' : 'Not available here'}
-      live={failed ? undefined : 'off'}>
-      {runtime?.error ?? 'Nothing to show yet.'}
-    </InlineNotice>
-  </div>;
+  return <InlineNotice tone={failed ? 'danger' : status === 'stale' ? 'warning' : 'info'} className="cmp-pending-notice"
+    title={failed ? `Can't show ${label}` : status === 'stale' ? 'Preview is out of date' : 'Not available here'}
+    live={failed ? undefined : 'off'}>
+    {runtime?.error ?? 'Nothing to show yet.'}
+  </InlineNotice>;
 }

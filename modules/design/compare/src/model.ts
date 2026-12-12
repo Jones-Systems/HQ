@@ -176,8 +176,8 @@ export function selectCapture(state: ComparisonState, id: PanelId, capture: Stat
   if (index === -1) return fail(state, 'unknown-panel');
   const panel = state.panels[index];
   const source = staticSource(capture);
-  if (panel.source.kind === 'static-capture' && panel.source.captureId === capture.captureId
-    && panel.source.captureDigest === capture.captureDigest) return ok(state);
+  if (panel.source.kind === 'static-capture' && panel.source.versionId === capture.versionId && panel.source.captureId === capture.captureId
+    && panel.source.captureDigest === capture.captureDigest && sameViewport(panel.viewport, capture.viewport)) return ok(state);
   return ok(replacePanel(state, index, {
     ...panel, source, viewport: capture.viewport, presetId: presetFor(capture.viewport)?.id ?? null, scroll: ORIGIN,
   }));

@@ -35,12 +35,14 @@ export function HeldBlueprint({ source, variantName, variantKey, props, width, t
   const swatches = tokens.filter((token) => token.type === 'color' && token.value !== null);
   const names = Object.keys(source.props);
   return <div className="hqc-bp" data-held-blueprint="true">
-    <div className="hqc-bp-frame" style={{ width: size.width, aspectRatio: `${size.width} / ${size.height}` }}
-      role="img" aria-label={`Blueprint of ${source.name}, ${variantName}, ${dimsLabel(size)} pixels. Not a render.`}>
-      <div key={`${source.componentId}:${variantKey}`} className="hqc-bp-content hq-enter-fade">
-        <b className="hqc-bp-name">{source.name}</b>
-        <span key={textFlash} className={textFlash > 0 ? 'hqc-bp-caption hq-flash' : 'hqc-bp-caption'}>{blueprintCaption(variantName, text?.text ?? null)}</span>
-        <span className="hqc-bp-tag"><i aria-hidden="true" />Blueprint · not a render</span>
+    <div className="hqc-bp-viewport" data-width={width}>
+      <div className="hqc-bp-frame" style={{ width: size.width, aspectRatio: `${size.width} / ${size.height}` }}
+        role="img" aria-label={`Blueprint of ${source.name}, ${variantName}, ${dimsLabel(size)} pixels. Not a render.`}>
+        <div key={`${source.componentId}:${variantKey}`} className="hqc-bp-content hq-enter-fade">
+          <b className="hqc-bp-name">{source.name}</b>
+          <span key={textFlash} className={textFlash > 0 ? 'hqc-bp-caption hq-flash' : 'hqc-bp-caption'}>{blueprintCaption(variantName, text?.text ?? null)}</span>
+          <span className="hqc-bp-tag"><i aria-hidden="true" />Blueprint · not a render</span>
+        </div>
       </div>
     </div>
     <span className="hqc-bp-dims" aria-hidden="true">{dimsLabel(size)}</span>

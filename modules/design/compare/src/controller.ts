@@ -93,9 +93,10 @@ const LOADING: PanelRuntime = Object.freeze({
 
 function runtimeKey(panel: Panel): string {
   const { source } = panel;
+  const viewport = `${panel.viewport.w}x${panel.viewport.h}@${panel.viewport.dpr}`;
   return source.kind === 'static-capture'
-    ? `s|${source.versionId}|${source.captureId}|${source.captureDigest}`
-    : `l|${source.versionId}|${source.route}|${source.state}|${panel.viewport.w}x${panel.viewport.h}@${panel.viewport.dpr}`;
+    ? `s|${source.versionId}|${source.captureId}|${source.captureDigest}|${viewport}`
+    : `l|${source.versionId}|${source.route}|${source.state}|${viewport}`;
 }
 
 interface Resolution {
@@ -121,6 +122,8 @@ export async function loadComparison(storage: CompareStoragePort, id: Comparison
 export function createCompareController(initial: ComparisonState, deps: CompareDeps): CompareController {
   const listeners = new Set<() => void>();
   const resolutions = new Map<PanelId, Resolution>();
+  // A selection is still looking up a version while the previous capture remains on screen.
+  const selections = new Map<PanelId, AbortController>();
   let disposed = false;
   let revision = 0;
   let savedRevision = 0;
@@ -155,7 +158,7 @@ export function createCompareController(initial: ComparisonState, deps: CompareD
     if (snapshot.versions.has(viewId)) return;
     try {
       const list = await deps.catalog.listVersions(viewId);
-      if (disposed || snapshot.versions.has(viewId)) return;
+      if (disposed || snapshot.versions.has(viewId) || snapshot.catalog.status === 'ready') return;
       const versions = new Map(snapshot.versions);
       versions.set(viewId, list);
       emit({ ...snapshot, versions });
@@ -181,8 +184,8 @@ export function createCompareController(initial: ComparisonState, deps: CompareD
       catalogLoad = null;
       if (disposed) return;
       if (refreshing && status === 'failed') return;
-      const versions = new Map(snapshot.versions);
-      for (const [id, list] of loaded) versions.set(id, list);
+      // A complete read is authoritative for the pickers. A removed view can still have an exact pinned panel.
+      const versions = status === 'ready' ? loaded : new Map([...snapshot.versions, ...loaded]);
       emit({ ...snapshot, versions, catalog: { status, views } });
     })();
     return catalogLoad;
@@ -204,7 +207,8 @@ export function createCompareController(initial: ComparisonState, deps: CompareD
     void loadVersions(version.viewId);
     if (source.kind === 'static-capture') {
       const capture = version.captures.find((item) => item.captureId === source.captureId) ?? null;
-      if (capture === null || capture.captureDigest !== source.captureDigest || capture.versionId !== source.versionId) {
+      if (capture === null || capture.captureDigest !== source.captureDigest || capture.versionId !== source.versionId
+        || !sameViewport(capture.viewport, panel.viewport)) {
         setRuntime(panel.id, resolution, failed(version, 'The pinned capture is not available for this version; nothing is substituted.'));
         return;
       }
@@ -242,6 +246,8 @@ export function createCompareController(initial: ComparisonState, deps: CompareD
   };
 
   const release = (id: PanelId) => {
+    selections.get(id)?.abort();
+    selections.delete(id);
     const resolution = resolutions.get(id);
     if (resolution === undefined) return;
     resolution.abort.abort();
@@ -322,10 +328,16 @@ export function createCompareController(initial: ComparisonState, deps: CompareD
       return outcome.skipped;
     },
     async selectVersion(id, versionId, mode) {
-      if (model.panelById(snapshot.comparison, id) === null) { commit({ ok: false, state: snapshot.comparison, reason: 'unknown-panel' }); return; }
-      let version: VersionSummary | null = null;
-      try { version = await deps.catalog.getVersion(versionId); } catch { version = null; }
       if (disposed) return;
+      if (model.panelById(snapshot.comparison, id) === null) { commit({ ok: false, state: snapshot.comparison, reason: 'unknown-panel' }); return; }
+      selections.get(id)?.abort();
+      const selection = new AbortController();
+      selections.set(id, selection);
+      let version: VersionSummary | null = null;
+      try { version = await deps.catalog.getVersion(versionId, selection.signal); } catch { version = null; }
+      // A catalog may finish even after cancellation. Only the latest intent for this panel can commit.
+      if (disposed || selection.signal.aborted) return;
+      selections.delete(id);
       if (version === null || version.versionId !== versionId) { emit({ ...snapshot, lastError: 'unknown-version' }); return; }
       commit(model.selectVersion(snapshot.comparison, id, version, mode));
     },
@@ -382,7 +394,7 @@ export function createCompareController(initial: ComparisonState, deps: CompareD
         try {
           const list = await deps.catalog.listVersions(viewId);
           const known = snapshot.versions.get(viewId);
-          if (disposed || (known !== undefined && known.length === list.length && known.every((item, index) => item.versionId === list[index]?.versionId))) return;
+          if (disposed || known === undefined || (known.length === list.length && known.every((item, index) => item.versionId === list[index]?.versionId))) return;
           const versions = new Map(snapshot.versions);
           versions.set(viewId, list);
           emit({ ...snapshot, versions });

@@ -498,3 +498,108 @@ describe('motion', () => {
     expect(view.getByText('Unsaved draft')).toBeTruthy();
   });
 });
+
+describe('library filtering and inspection', () => {
+  it('filters without switching the preview, opens a unique match, and recovers from zero matches', async () => {
+    const { library } = await seed();
+    const { view } = mount(library);
+    await view.findByRole('radio', { name: /^Base/u });
+    const nav = view.getByRole('navigation', { name: 'Components' });
+    const search = within(nav).getByRole('searchbox', { name: 'Filter components' }) as HTMLInputElement;
+    const preview = view.getByRole('region', { name: 'Component preview' });
+    fireEvent.change(search, { target: { value: '  SYNTHETIC-CARD ' } });
+    const match = within(nav).getByRole('button', { name: /Synthetic Card/ });
+    expect(within(nav).queryByRole('button', { name: /Synthetic Button/ })).toBeNull();
+    expect(within(nav).getByRole('status').textContent).toBe('1 of 2');
+    expect(within(preview).getByRole('heading').textContent).toContain('Synthetic Button');
+    fireEvent.keyDown(search, { key: 'ArrowDown' });
+    expect(document.activeElement).toBe(match);
+    search.focus();
+    fireEvent.keyDown(search, { key: 'Enter' });
+    await within(preview).findByRole('heading', { name: /Synthetic Card/ });
+    expect(stageHost(view).textContent).toContain('Weekly summary');
+    expect(view.getByRole('region', { name: 'Props' }).textContent).toContain('showBadge');
+    fireEvent.change(search, { target: { value: 'zzzz' } });
+    expect(within(nav).getByText('No matches')).toBeTruthy();
+    expect(stageHost(view).textContent).toContain('Weekly summary');
+    fireEvent.click(within(nav).getByRole('button', { name: 'Clear filter' }));
+    expect(search.value).toBe('');
+    expect(document.activeElement).toBe(search);
+    fireEvent.change(search, { target: { value: 'button' } });
+    fireEvent.keyDown(search, { key: 'Escape' });
+    expect(within(nav).getAllByRole('button')).toHaveLength(2);
+    expect(match.isConnected).toBe(false);
+    expect(within(nav).getByRole('button', { name: /Synthetic Card/ }).getAttribute('aria-current')).toBe('true');
+  });
+
+  it('restores each side independently without replacing the stage, filter, variant or inspector draft', async () => {
+    const { library } = await seed();
+    const { view } = mount(library, { appearance: 'dark' });
+    await view.findByRole('radio', { name: /^Base/u });
+    const toggle = (name: string) => view.getByRole('button', { name });
+    const search = view.getByRole('searchbox') as HTMLInputElement;
+    fireEvent.change(search, { target: { value: 'Button' } });
+    fireEvent.click(variantRadio(view, /^Danger pill/u));
+    fireEvent.click(view.getByRole('radio', { name: 'Dark' }));
+    const radius = view.getByRole('spinbutton') as HTMLInputElement;
+    fireEvent.change(radius, { target: { value: '12' } });
+    fireEvent.change(radius, { target: { value: '42' } });
+    const spec = view.container.querySelector<HTMLDetailsElement>('.hqc-spec')!;
+    spec.open = true;
+    const stage = stageHost(view);
+    const libraryButton = toggle('Hide library');
+    expect(libraryButton.getAttribute('aria-expanded')).toBe('true');
+    expect(libraryButton.getAttribute('aria-controls')).toBe(view.getByRole('navigation').id);
+    fireEvent.click(libraryButton);
+    expect(toggle('Show library').getAttribute('aria-expanded')).toBe('false');
+    expect(view.queryByRole('navigation')).toBeNull();
+    expect(view.getByRole('region', { name: 'Props' })).toBeTruthy();
+    fireEvent.click(toggle('Hide inspector'));
+    expect(view.queryByRole('region', { name: 'Props' })).toBeNull();
+    expect(stageHost(view)).toBe(stage);
+    expect(stage.dataset.backdrop).toBe('dark');
+    expect(stage.textContent).toContain('Danger pill · “Delete”');
+    expect(stage.textContent).toContain('radius 12');
+    fireEvent.click(toggle('Show library'));
+    expect((view.getByRole('searchbox') as HTMLInputElement).value).toBe('Button');
+    expect(view.queryByRole('region', { name: 'Props' })).toBeNull();
+    fireEvent.click(toggle('Show inspector'));
+    expect(view.getByRole('spinbutton')).toBe(radius);
+    expect(radius.value).toBe('42');
+    expect(radius.getAttribute('aria-invalid')).toBe('true');
+    expect(spec.open).toBe(true);
+    fireEvent.click(toggle('Reset all'));
+    const restored = view.getByRole('spinbutton') as HTMLInputElement;
+    expect(restored.value).toBe('24');
+    expect(restored.hasAttribute('aria-invalid')).toBe(false);
+    expect(stage.textContent).toContain('radius 24');
+  });
+
+  it('updates placement without restarting a bound runner when panels move the preview', async () => {
+    const { library } = await seed();
+    const runner = createFakeComponentRunner();
+    const { view } = mount(library, { runner });
+    await waitFor(() => expect(runner.calls).toContain('place'));
+    const stage = stageHost(view);
+    const placements = () => runner.calls.filter((action) => action === 'place').length;
+    const before = placements();
+    fireEvent.click(view.getByRole('button', { name: 'Hide library' }));
+    expect(placements()).toBeGreaterThan(before);
+    expect(stageHost(view)).toBe(stage);
+    expect(runner.calls.filter((action) => action === 'render')).toHaveLength(1);
+    expect(runner.calls).not.toContain('close');
+  });
+
+  it('offers a retry on a failed initial component read and keeps the library available', async () => {
+    const { library } = await seed();
+    vi.spyOn(library, 'getSession').mockRejectedValueOnce(new Error('offline'));
+    const { view } = mount(library);
+    const alert = await view.findByRole('alert');
+    expect(alert.textContent).toContain('Could not open synthetic-button');
+    expect(view.getByRole('navigation', { name: 'Components' })).toBeTruthy();
+    expect(view.container.querySelector('.hqc-bench-loading')).toBeNull();
+    fireEvent.click(within(alert).getByRole('button', { name: 'Retry' }));
+    await view.findByRole('radio', { name: /^Base/u });
+    expect(view.queryByRole('alert')).toBeNull();
+  });
+});
