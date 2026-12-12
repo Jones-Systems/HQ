@@ -20,6 +20,7 @@ jobs:
     timeout-minutes: 6
     env:
       PYTHONDONTWRITEBYTECODE: '1'
+      TMPDIR: /dev/shm
     steps:
       - name: Check out candidate
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -44,6 +45,7 @@ jobs:
     timeout-minutes: 6
     env:
       PYTHONDONTWRITEBYTECODE: '1'
+      TMPDIR: /dev/shm
     steps:
       - name: Check out candidate
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -63,4 +65,4 @@ jobs:
         run: PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s tests -t tests
       - name: Test Planner Node client
         working-directory: services/planner
-        run: node --test --test-concurrency=1 'tests/*.test.mjs'
+        run: node --test 'tests/*.test.mjs'

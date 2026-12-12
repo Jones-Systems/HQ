@@ -9,6 +9,7 @@ the same ``KeyboardInterrupt`` unwinding as SIGINT so cleanups still run.
 
 from __future__ import annotations
 
+import os
 import signal
 import sys
 import tempfile
@@ -16,9 +17,19 @@ import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-SCRATCH = ROOT / "tests" / ".scratch"
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
+
+
+def scratch_root() -> Path:
+    """Honor TMPDIR (e.g., /dev/shm tmpfs in CI) when set; fall back to tests/.scratch."""
+    tmpdir = os.environ.get("TMPDIR")
+    if tmpdir:
+        return Path(tmpdir) / "hq-planner-scratch"
+    return ROOT / "tests" / ".scratch"
+
+
+SCRATCH = scratch_root()
 
 
 def _terminate(signum, frame):
@@ -43,8 +54,9 @@ class StoreTestCase(unittest.TestCase):
             self.doCleanups()
 
     def setUp(self):
-        SCRATCH.mkdir(exist_ok=True)
-        self._tmp = tempfile.TemporaryDirectory(dir=SCRATCH, prefix="store-")
+        self._scratch = scratch_root()
+        self._scratch.mkdir(parents=True, exist_ok=True)
+        self._tmp = tempfile.TemporaryDirectory(dir=self._scratch, prefix="store-")
         self.addCleanup(self._cleanup)
         from planning.store import Store
 
@@ -59,7 +71,7 @@ class StoreTestCase(unittest.TestCase):
         finally:
             self._tmp.cleanup()
         try:
-            SCRATCH.rmdir()
+            self._scratch.rmdir()
         except OSError:
             pass  # another test still owns a directory there, or it is already gone
 

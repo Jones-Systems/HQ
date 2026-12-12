@@ -1,7 +1,7 @@
 import { rmSync } from 'node:fs';
 import { mkdtemp, rm, writeFile, readFile } from 'node:fs/promises';
-import { dirname, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
 import { json, item, state } from './fixtures.mjs';
 export { json, item, state };
 export const info = { state_version: 8, api: 2, features: ['items.batch_create', 'requests.replay'], request_retention: { max: 2000, evicted_through_version: 0 } };
@@ -21,7 +21,7 @@ export function server(handler, version = info) {
 export function replay(overrides = {}) { return { schema: 'hq.planner.replay/v1', request_id: 'request-1234', method: 'POST', path: '/api/items', body_b64: Buffer.from('{"fields":{"title":"Synthetic"}}').toString('base64'), sent_after_version: 8, planner_url: 'http://127.0.0.1:3210', created_at: clock().toISOString(), ...overrides }; }
 export const batchSpec = items => ({ schema: 'hq.planner.batch-create/v1', board: 'planner:main', items });
 export async function scratch(t) {
-  const root = await mkdtemp(resolve(dirname(fileURLToPath(import.meta.url)), '.writes-'));
+  const root = await mkdtemp(join(tmpdir(), '.writes-'));
   const interrupt = () => { rmSync(root, { recursive: true, force: true }); process.exit(130); };
   const terminate = () => { rmSync(root, { recursive: true, force: true }); process.exit(143); };
   process.once('SIGINT', interrupt); process.once('SIGTERM', terminate);

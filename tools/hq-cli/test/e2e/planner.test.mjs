@@ -5,6 +5,7 @@ import { promisify } from 'node:util';
 import { writeFile, access } from 'node:fs/promises';
 import { resolve, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { run } from '../../src/cli.ts';
 import { conforms } from '../../src/schema.ts';
 import { schemas } from '../../src/commands.ts';
 import { withService, plannerRoot } from './service.mjs';
@@ -13,10 +14,17 @@ const here = dirname(fileURLToPath(import.meta.url));
 const exec = promisify(execFile);
 const optIn = process.env.HQ_CLI_E2E === '1' ? false : 'Set HQ_CLI_E2E=1 to run the in-tree synthetic Planner E2E';
 const instant = '2030-01-02T12:00:00Z';
-// One CLI invocation as a subprocess; `expectOk` false returns failures for inspection.
+// Live-clock calls (`frozen = false`) spawn the real `bin/hq` executable subprocess; frozen-clock calls run the real
+// CLI `run()` entrypoint in-process over real HTTP to the disposable Planner so tests avoid ~30 redundant Node boots.
 const cliFor = origin => async (args, frozen = true, expectOk = true) => {
-  const launch = frozen ? [resolve(here, 'driver.mjs'), instant] : [resolve(here, '../../bin/hq')];
-  const { stdout } = await exec(process.execPath, [...launch, '--planner-url', origin, ...args], { env: { ...process.env, HQ_PLANNER_URL: origin }, timeout: 15000, maxBuffer: 4 * 1024 * 1024 }).catch(error => { if (expectOk || typeof error.stdout !== 'string') throw error; return error; });
+  let stdout;
+  if (frozen) {
+    const outcome = await run(['--planner-url', origin, ...args], { env: { ...process.env, HQ_PLANNER_URL: origin }, clock: () => new Date(instant) });
+    stdout = JSON.stringify(outcome.result) + '\n';
+    if (expectOk) assert.equal(outcome.exitCode, 0, stdout);
+  } else {
+    ({ stdout } = await exec(process.execPath, [resolve(here, '../../bin/hq'), '--planner-url', origin, ...args], { env: { ...process.env, HQ_PLANNER_URL: origin }, timeout: 15000, maxBuffer: 4 * 1024 * 1024 }).catch(error => { if (expectOk || typeof error.stdout !== 'string') throw error; return error; }));
+  }
   const lines = stdout.trim().split('\n'); assert.equal(lines.length, 1, stdout);
   const result = JSON.parse(lines[0]); assert.equal(result.schema, 'hq.cli.result/v1'); if (expectOk) assert.equal(result.ok, true, stdout);
   assert.equal(conforms(schemas().find(c => c.id === result.command).output, result), true, result.command);

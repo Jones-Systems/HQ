@@ -39,7 +39,7 @@ class ContractDrift(unittest.TestCase):
 
     def test_disposable_service_cleanup_on_failure_and_interrupt(self):
         generator = module("generate")
-        scratch = ROOT / "tests/.scratch"
+        scratch = generator.scratch_root()
         before = set(scratch.iterdir()) if scratch.exists() else set()
         for failure in (RuntimeError, KeyboardInterrupt):
             with self.subTest(failure=failure.__name__), self.assertRaises(failure):

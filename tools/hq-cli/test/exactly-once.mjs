@@ -20,7 +20,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { run } from '../src/cli.ts';
-import { commands, schemas } from '../src/commands.ts';
+import { schemas } from '../src/commands.ts';
 import { conforms, failure } from '../src/schema.ts';
 import { Rng, context } from './property-support.mjs';
 
@@ -82,10 +82,12 @@ async function invoke(backend, argv, fault, intentFile, wait = false) {
   return { ...outcome, calls };
 }
 
+const OUTPUT_SCHEMAS = new Map(schemas().map(entry => [entry.id, entry.output]));
+const USAGE_FAILURE_SCHEMA = failure('hq.usage');
+
 /** The documented envelope: schema, exit code and effect agree with each other. */
 function checkEnvelope(exitCode, result, why) {
-  const command = commands.find(c => c.id === result.command);
-  assert.equal(conforms(command ? schemas([command])[0].output : failure('hq.usage'), result), true, `${why}\nresult does not match the published schema: ${JSON.stringify(result).slice(0, 600)}`);
+  assert.equal(conforms(OUTPUT_SCHEMAS.get(result.command) ?? USAGE_FAILURE_SCHEMA, result), true, `${why}\nresult does not match the published schema: ${JSON.stringify(result).slice(0, 600)}`);
   assert.equal(result.ok, exitCode === 0, why);
   assert.ok(Number.isInteger(exitCode) && exitCode >= 0 && exitCode <= 8, why);
   const effects = exitCode === 0 ? ['none', 'applied', 'replayed'] : exitCode === 7 ? ['unknown'] : exitCode === 8 ? ['partial'] : ['none'];

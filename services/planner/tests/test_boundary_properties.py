@@ -192,7 +192,8 @@ class BoundaryCase(StoreTestCase):
         self.serve()
 
     def serve(self) -> None:
-        # Durability is the stateful suite's subject. These checks only read answers, so they skip the fsyncs.
+        # Durability is the stateful suite's subject. These checks only read answers, so they skip WAL disk writes and fsyncs.
+        self.store._conn.execute("PRAGMA journal_mode=MEMORY")
         self.store._conn.execute("PRAGMA synchronous=OFF")
         self.app = PlanningApp(self.store, port=PORT)
         self.handler = make_handler(self.app)
@@ -243,6 +244,16 @@ class BoundaryCase(StoreTestCase):
             return response.status, strict_json(response.body), response.headers
         return response.status, response.body, response.headers
 
+    def _state_signature(self):
+        """Cheap mutation detector; any SQLite row/schema/transaction or backup change triggers a full stored() check."""
+        try:
+            st = self.store.backup_dir.stat()
+            backups = (st.st_mtime_ns, st.st_size)
+        except FileNotFoundError:
+            backups = None
+        schema_ver = self.store._conn.execute("PRAGMA schema_version").fetchone()[0]
+        return (self.store._conn.total_changes, schema_ver, self.store._conn.in_transaction, backups)
+
     def stored(self) -> str:
         """Every stored byte that a request could change, as one comparable string."""
         export = self.store.export()
@@ -277,11 +288,20 @@ class BoundaryCase(StoreTestCase):
             self.assertEqual((status, payload.get("error")), (404, "not_found"), f"{why}: GET {path}")
 
     def reset(self) -> None:
-        """Empty the store again (a confirmed replacement with an empty file)."""
-        empty = {"format": "jones-planning-export", "version": 1, "items": [], "history": [],
-                 "settings": {"default_tz": "America/New_York", "week_start": "sun", "stale_days": 21}}
-        status, payload, _ = self.call("POST", "/api/import", {"mode": "replace", "confirm": "replace", "data": empty})
-        self.assertEqual(status, 200, payload)
+        """Empty the store between test cases without writing and fsyncing a backup file each time."""
+        conn = self.store._conn
+        conn.execute("BEGIN IMMEDIATE")
+        try:
+            conn.execute("DELETE FROM items")
+            conn.execute("DELETE FROM history")
+            conn.execute("DELETE FROM requests")
+            conn.execute("DELETE FROM settings")
+            conn.execute("COMMIT")
+        except BaseException:
+            if conn.in_transaction:
+                conn.execute("ROLLBACK")
+            raise
+        self.unchanged = self.target = None
 
     def request_id(self) -> str:
         self.serial += 1
@@ -359,6 +379,7 @@ class BoundaryCase(StoreTestCase):
     def plant(self, label: str, method: str, path: str, body, fault: str, why: str) -> None:
         """Send one damaged body and hold the service to the four properties."""
         before = self.stored() if self.unchanged is None else self.unchanged
+        sig = self._state_signature()
         raw = json.dumps(body).encode()
         try:
             status, payload, _ = self.call(method, path, raw=raw)
@@ -367,9 +388,12 @@ class BoundaryCase(StoreTestCase):
         self.assertIn(status, (200, 201, 400, 404, 409, 413, 422), f"{why}: {payload}")
         if status >= 400:
             self.assertIsInstance(payload.get("error"), str, why)
-            after = self.stored()
-            self.assertEqual(after, before, f"{why}\na refusal ({status} {payload.get('error')}) changed stored state")
-            self.unchanged = after
+            if self._state_signature() != sig:
+                after = self.stored()
+                self.assertEqual(after, before, f"{why}\na refusal ({status} {payload.get('error')}) changed stored state")
+                self.unchanged = after
+            else:
+                self.unchanged = before
             self.coverage.hit(f"{label}:{fault}:refused")
             self.coverage.hit(f"refused:{payload['error']}")
             return
@@ -382,12 +406,19 @@ class BoundaryCase(StoreTestCase):
     def aim(self, label: str, target_for) -> dict:
         """The item the next request names. A refusal changes nothing, so it serves until a request is accepted."""
         if self.target is None:
-            if len(self.store.snapshot()["items"]) > 10:
+            if self.store._conn.execute("SELECT COUNT(*) FROM items").fetchone()[0] > 10:
                 self.reset()
             target = target_for()
             if label == "restore":
-                self.reset()  # writes the backup this route restores
-                target["backup"] = self.store.list_backups()[0]["name"]
+                backups = self.store.list_backups()
+                if not backups:
+                    empty = {"format": "jones-planning-export", "version": 1, "items": [], "history": [],
+                             "settings": {"default_tz": "America/New_York", "week_start": "sun", "stale_days": 21}}
+                    status, payload, _ = self.call("POST", "/api/import",
+                                                   {"mode": "replace", "confirm": "replace", "data": empty})
+                    self.assertEqual(status, 200, payload)
+                    backups = self.store.list_backups()
+                target["backup"] = backups[0]["name"]
             self.target = target
         return self.target
 
@@ -513,6 +544,7 @@ class BoundaryCase(StoreTestCase):
         """One request against the guard order: the predicted refusal, or the route's own answer."""
         why = f"step {step}: {method} {target} {headers} body {raw[:60]!r} ({len(raw)} bytes)"
         before = self.stored() if self.unchanged is None else self.unchanged
+        sig = self._state_signature()
         expected = self.predicted_refusal(method, target, headers, raw)
         if expected is None and self.target_path(target) != path:
             expected = (404, "not_found")  # every guard passed, and then there is no such route
@@ -529,9 +561,12 @@ class BoundaryCase(StoreTestCase):
             self.assertEqual((status, payload.get("error")), expected, why)
             self.coverage.hit(f"{expected[0]}:{expected[1]}")
         if status >= 400:
-            after = self.stored()
-            self.assertEqual(after, before, f"{why}\na refusal changed stored state")
-            self.unchanged = after
+            if self._state_signature() != sig:
+                after = self.stored()
+                self.assertEqual(after, before, f"{why}\na refusal changed stored state")
+                self.unchanged = after
+            else:
+                self.unchanged = before
 
     def test_guards_refuse_in_the_documented_order_and_never_apply(self):
         lookup = {"mode": "lookup", "request_id": "never-sent-0001", "method": "POST", "path": "/api/items",
@@ -805,6 +840,7 @@ class BoundaryCase(StoreTestCase):
             why = f"step {step}: {raw[:300]!r}"
             version = self.store.version()
             before = self.stored() if self.unchanged is None else self.unchanged
+            sig = self._state_signature()
             try:
                 found = self.wire("", "", raw=raw)
             except Exception as error:  # noqa: BLE001 - reported with the request that caused it
@@ -815,8 +851,9 @@ class BoundaryCase(StoreTestCase):
                     self.assertIsInstance(strict_json(payload).get("error"), str, why)
                     self.coverage.hit("bare")
                     continue
-                # 501 is the documented answer to a method the service does not implement; no other 5xx is.
-                self.assertTrue(status < 500 or status == 501, f"{why}: answered {status} {payload[:200]!r}")
+                # 501 is the documented answer to an unimplemented method; 505 is stdlib's answer to HTTP/2.0 on Python >=3.13.15.
+                self.assertTrue(status < 500 or status == 501 or (status == 505 and "HTTP/2.0" in line),
+                                f"{why}: answered {status} {payload[:200]!r}")
                 for key, value in SECURITY_HEADERS.items():
                     self.assertEqual(headers.get(key.lower()), value, f"{why}: security header {key}")
                 if status >= 400:
@@ -835,9 +872,12 @@ class BoundaryCase(StoreTestCase):
                 self.assertTrue(well_formed and extra in odd_extras and (found[0][0], grew) == (201, 1),
                                 f"{why}\na malformed request was applied")
             else:
-                after = self.stored()
-                self.assertEqual(after, before, f"{why}\nstate changed without an acknowledged write")
-                self.unchanged = after
+                if self._state_signature() != sig:
+                    after = self.stored()
+                    self.assertEqual(after, before, f"{why}\nstate changed without an acknowledged write")
+                    self.unchanged = after
+                else:
+                    self.unchanged = before
                 if line.startswith("POST"):
                     self.assertNotEqual(found[0][0] // 100, 2, f"{why}\na write was acknowledged but not applied")
 

@@ -22,6 +22,7 @@ import hashlib
 import ipaddress
 import json
 import re
+import socket
 import traceback
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer as BaseThreadingHTTPServer
@@ -66,6 +67,12 @@ class ThreadingHTTPServer(BaseThreadingHTTPServer):
         # Reverse DNS can stall loopback startup; only bound address metadata is needed.
         TCPServer.server_bind(self)
         self.server_name, self.server_port = self.server_address[:2]
+
+    def get_request(self):
+        conn, addr = super().get_request()
+        # Handler sends headers and body in separate writes; disable Nagle to avoid Delayed ACK stalls.
+        conn.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
+        return conn, addr
 
 
 class Response:

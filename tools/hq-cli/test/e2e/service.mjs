@@ -1,13 +1,14 @@
 import { spawn } from 'node:child_process';
 import { mkdtemp, rm, access } from 'node:fs/promises';
-import { dirname, resolve } from 'node:path';
+import { tmpdir } from 'node:os';
+import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const here = dirname(fileURLToPath(import.meta.url));
 export const plannerRoot = resolve(here, '../../../../services/planner');
 // `seed(dataPath)` may prepare the store before the service opens it.
 export async function withService(action, { seed } = {}) {
-  const root = await mkdtemp(resolve(here, '.scratch-'));
+  const root = await mkdtemp(join(tmpdir(), 'hq-cli-e2e-'));
   let child, cleanupPromise, primaryError, stopping = false, crashed, errors = '';
   const exited = () => child.exitCode !== null || child.signalCode !== null;
   const cleanup = () => cleanupPromise ??= (async () => {
@@ -54,7 +55,7 @@ export async function withService(action, { seed } = {}) {
     try { value = await action({ origin, root, pid: child.pid }); }
     catch (error) {
       // A crash usually surfaces first as a refused request; give its exit a moment to land.
-      if (!exited()) await Promise.race([lost, new Promise(done => setTimeout(done, 1000).unref())]);
+      if (!exited()) await Promise.race([lost, new Promise(done => setTimeout(done, 150).unref())]);
       throw crashed && crashed !== error ? new AggregateError([error, crashed], `${error.message}; ${crashed.message}`) : error;
     }
     if (crashed) throw crashed;
