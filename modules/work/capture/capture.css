@@ -1,5 +1,11 @@
 /* Quick capture and HQ drafts. Tokens only; the Dialog shell comes from @hq/ui. */
 
+/* Keep the focused note's height and alignment through a press, so neither
+   the rows below it nor the filters beside it move during focus transfer. */
+.wd-topbar:has(> .wd-capture[data-hold-help]) { align-items: flex-start; }
+.wd-capture[data-hold-help]:not([data-alert]):not(:focus-within) .wd-capture-pop { display: grid; visibility: hidden; }
+.wd-capture[data-help-dismissed]:not([data-alert]) .wd-capture-pop { display: none; }
+
 .work-capture { width: min(520px, 100%); }
 .work-capture-form { display: grid; gap: var(--hq-space-md); }
 .work-capture-row { display: flex; flex-wrap: wrap; gap: var(--hq-space-md); }
