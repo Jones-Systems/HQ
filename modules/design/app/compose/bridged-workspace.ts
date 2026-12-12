@@ -64,6 +64,7 @@ function unusableContent(loaded: Exclude<LoadedContent, { status: 'ok' }>, conte
 }
 
 export interface BridgedWorkspaceOptions {
+  readonly resume?: import('./project-resume.ts').ProjectResume;
   readonly storageTag?: EvidenceTag;
   /** Shared change feed; writers outside this workspace (captures, Imports) notify it. */
   readonly contentEvents?: ProjectContentEvents;
@@ -116,7 +117,10 @@ export function createBridgedWorkspace(documents: WorkspaceDocuments & Partial<P
       storage: projectStorage, thumbnails, catalog: readPort, clock, ids,
       // Edits made in Projects reach every other reader of the project (Annotations, Compare, Taste, Requests).
       onContentChange: (changed) => contentEvents.notify(changed) });
-    try { await ready; } catch (error) { controller.dispose(); throw error; }
+    try {
+      await ready;
+      await options.resume?.attach(_project.id, controller, repository);
+    } catch (error) { controller.dispose(); throw error; }
     // Listening starts once the build succeeded, so a failed build that is rebuilt never leaves a second subscription.
     contentEvents.subscribeAll((changed) => {
       let id: ReturnType<typeof projectId>;

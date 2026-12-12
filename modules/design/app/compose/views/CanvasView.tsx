@@ -1,5 +1,5 @@
 import { withSectionErrorBoundary } from './SectionErrorBoundary.tsx';
-import { use, useCallback, useEffect, useMemo, useState, useSyncExternalStore, type ReactNode } from 'react';
+import { use, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import type { ProjectContext } from '@hq/contracts';
 import { Button, InlineNotice, Presence, StateView } from '@hq/ui';
 import { itemSub } from '../../../ui/src/navigation.ts';
@@ -116,7 +116,7 @@ function useBoardLinks(workspace: DesignWorkspace, project: ProjectContext, open
   return useMemo(() => ({ links: deriveBoardLinks(flows, open), beads: deriveBoardBeads(flows), stubs: deriveBoardStubs(flows, open), flows: deriveBoardFlows(flows, open) }), [flows, open]);
 }
 
-// The shell stores its own view state. Other project environments retain their camera for this workspace session.
+// A sample retains its camera only in this workspace. Saved boards also keep their own position across restarts.
 const projectSessions = new WeakMap<object, CanvasSession>();
 
 const noReferences = () => () => {};
@@ -146,7 +146,18 @@ function LoadedCanvas({ env, project, own, state, surface, scope, navigate }: {
   // Follows the project's content without ever replacing the mounted board with its loading state.
   const revision = useProjectContentRevision(workspace, project.id);
   const content = use<Awaited<ReturnType<typeof contentFor>>>(contentFor(project, { revision }));
-  const session = own ? parseCanvasSession(state.read()) : projectSessions.get(env);
+  const resume = workspace.resume;
+  const initialPosition = useMemo(() => own ? undefined : resume?.board(project.id), [own, resume, project.id]);
+  const session = own ? parseCanvasSession(state.read()) : projectSessions.get(env) ?? initialPosition;
+  const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const flush = useCallback(() => {
+    if (timer.current === undefined) return;
+    clearTimeout(timer.current);
+    timer.current = undefined;
+    const position = projectSessions.get(env);
+    if (position) resume?.saveBoard(project.id, position);
+  }, [resume, project.id, env]);
+  useEffect(() => flush, [flush]);
 
   // One cache per project and store; each is thrown away with the view.
   const captures = useMemo(() => createCaptureCache({ readContent: () => readContent(project), thumbnails: content.thumbnails }), [workspace, project.id, content.thumbnails, revision]);
@@ -199,7 +210,13 @@ function LoadedCanvas({ env, project, own, state, surface, scope, navigate }: {
       onOpenProjects={() => navigate({ nav: 'projects', section: 'projects' })}
       onSessionChange={(next) => {
         if (own) state.write(canvasSessionToJson(next) as JsonValue);
-        else projectSessions.set(env, next);
+        else {
+          projectSessions.set(env, next);
+          if (resume) {
+            clearTimeout(timer.current);
+            timer.current = setTimeout(flush, 180);
+          }
+        }
       }} />
     {screens.dialog}
   </SectionFrame>;

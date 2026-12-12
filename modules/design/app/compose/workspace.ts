@@ -37,6 +37,7 @@ function freshContent(contentFor: ContentFor) {
 }
 
 export interface DesignWorkspaceOptions {
+  readonly resume?: import('./project-resume.ts').ProjectResume;
   /**
    * Replaces the "saved on this device" tag of a bridged workspace. Only the session-only sample sets it, so that its
    * records are never labelled as the owner's saved ones.
@@ -67,7 +68,7 @@ export function createDesignWorkspace(documents: WorkspaceRecords | null, ports:
     ? createScreenLibrary(ports.screenLibrary, documents, contentEvents) : null;
   if (documents === null) {
     const memory = fake.createFakeWorkspace(contentEvents);
-    return { ...fake, ...memory, handoff, closure, interactive, contentEvents, activeProject, tasteQueue, screenLibrary, projectPreviews, retry: (_projectId: string): void => {}, readContent: freshContent(memory.contentFor), bridged: false as const, storageTag: fakeStorageTag };
+    return { ...fake, ...memory, resume: undefined, handoff, closure, interactive, contentEvents, activeProject, tasteQueue, screenLibrary, projectPreviews, retry: (_projectId: string): void => {}, readContent: freshContent(memory.contentFor), bridged: false as const, storageTag: fakeStorageTag };
   }
   const sources = ports.sources;
   const bridged = createBridgedWorkspace(documents, {
@@ -91,6 +92,6 @@ export function createDesignWorkspace(documents: WorkspaceRecords | null, ports:
   const repositoryFor = async (_project: ProjectContext) => repository;
   // Compare gets the stored capture bytes (the bridged controller has no image port), so versions with provenance can be shown.
   const compareFor = createCaptureAwareCompareFor({ documents, contentEvents, repositoryFor });
-  return { ...bridged, canvasFor, discoveryEnv, compareFor, handoff, closure, interactive, activeProject, tasteQueue, screenLibrary, projectPreviews, readContent: freshContent(bridged.contentFor) };
+  return { ...bridged, resume: options.resume, canvasFor, discoveryEnv, compareFor, handoff, closure, interactive, activeProject, tasteQueue, screenLibrary, projectPreviews, readContent: freshContent(bridged.contentFor) };
 }
 export type DesignWorkspace = ReturnType<typeof createDesignWorkspace>;

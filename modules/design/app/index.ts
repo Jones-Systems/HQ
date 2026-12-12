@@ -14,7 +14,7 @@
  * unavailable. The unbridged workspace keeps its explicit in-memory example labels. The fictional sample opens only by explicit choice.
  * Chrome storage uses guarded localStorage; navigation and deactivation never dispatch work.
  */
-import { createElement, useLayoutEffect, useSyncExternalStore, type ComponentType } from 'react';
+import { createElement, useLayoutEffect, useState, useSyncExternalStore, type ComponentType } from 'react';
 import type { ModulePort } from '@hq/contracts';
 import type { DesignDomain } from '../ui/contract.ts';
 import { createProductionDesignDomain, designRegistry } from '../ui/index.ts';
@@ -22,6 +22,7 @@ import { rememberDestination, type DesignNavigation, type DesignNavigationSnapsh
 import { createDeactivate, guardedLocalStorage } from './compose/session.ts';
 import './compose/chrome-reset.css';
 import { createBridgeWorkspaceDocuments } from './compose/bridge-documents.ts';
+import { createProjectResume } from './compose/project-resume.ts';
 import { createDesignQuickOpen } from './compose/quick-open.ts';
 import { createDesignReferenceReads } from './compose/reference-reads.ts';
 import { createDesignWorkspace } from './compose/workspace.ts';
@@ -37,9 +38,11 @@ export function createDesignComposition(ports: DesignRuntimePorts = {}, { projec
     : typeof transport === 'object' && transport !== null && typeof transport.call === 'function'
       ? createBridgeWorkspaceDocuments(transport) : null;
   const screenLibrary = ports.screenLibrary ?? (ports.documents === undefined ? globalThis.window?.hqServices?.studio : undefined);
-  const workspace = createDesignWorkspace(documents, screenLibrary ? { ...ports, screenLibrary } : ports);
+  const storage = guardedLocalStorage();
+  const resume = projectFirst && documents && storage ? createProjectResume(storage) : null;
+  const workspace = createDesignWorkspace(documents, screenLibrary ? { ...ports, screenLibrary } : ports, resume ? { resume } : {});
   const referenceReads = createDesignReferenceReads(documents);
-  const domain = createProductionDesignDomain({ storage: guardedLocalStorage(), startInspectorClosed: projectFirst });
+  const domain = createProductionDesignDomain({ storage, startInspectorClosed: projectFirst });
   const session = createDesignSession();
   const designQuickOpen = createDesignQuickOpen(documents, workspace, session, createDesignReferenceReads);
   let sample: typeof domain | null = null;
@@ -64,10 +67,25 @@ export function createDesignComposition(ports: DesignRuntimePorts = {}, { projec
       publish(destination);
     },
   };
+  let lastScope: string | undefined;
   function SessionChrome(props: ModulePort) {
     const route = useSyncExternalStore(designNavigation.subscribe, designNavigation.getSnapshot, designNavigation.getSnapshot);
     const current = sample;
     const shown = useDesignWorkspace();
+    const scope = props.context.id;
+    const [restoring, setRestoring] = useState(() => !!resume && !current && lastScope !== scope && resume.has(scope));
+    useLayoutEffect(() => {
+      if (current || !resume || !workspace.bridged) return;
+      if (lastScope !== undefined && lastScope !== scope) workspace.activeProject.set(null);
+      lastScope = scope;
+      if (!restoring) return;
+      let live = true;
+      void workspace.projectsFor(props.context).then(controller => {
+        if (live && workspace.activeProject.current() === null) workspace.activeProject.set(resume.verifiedProject(controller));
+      }, () => { /* Projects has its own retry state if its local store failed. */ })
+        .finally(() => { if (live) setRestoring(false); });
+      return () => { live = false; };
+    }, [scope, restoring, current]);
     const destination = route.sampleDestination ?? props.destination;
     useLayoutEffect(() => {
       if (destination !== 'review/canvas') cancelPlacement(shown);
@@ -82,6 +100,7 @@ export function createDesignComposition(ports: DesignRuntimePorts = {}, { projec
       update();
       return shown.activeProject.subscribe(update);
     }, [current, shown, props.destination]);
+    if (!current && restoring) return createElement('div', { role: 'status', className: 'hq-sr-only' }, 'Opening saved workspace…');
     if (!current) return createElement(domain.Component, props);
     return createElement(current.Component, { ...props, destination: route.sampleDestination ?? props.destination,
       navigate(next) { if (sample === current) publish(next); } });
