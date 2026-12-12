@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { hostId, rootId, isoTime } from '../../src/contract.ts';
 import { sha256Hex, utf8 } from '../../src/jcs.ts';
 import { mapJonesProjects, type RegistryContext } from '../../src/adapters/jones-projects.ts';
+import { LOCAL_HOST_ID } from '../../src/adapters/local-directory.ts';
 import { mapGalleryIndex, type GalleryRegistryRead } from '../../src/adapters/gallery-index.ts';
 
 const context: RegistryContext = { hostId: hostId('synthetic-host'), rootId: rootId('synthetic-root'),
@@ -46,17 +47,66 @@ test('Jones identities ignore titles and paths, but include environment/root; co
   assert.equal(first.entries[0]!.metadata.launchStatus, 'unavailable');
 });
 
-test('actual Jones shape normalizes Git remote and reads script preview without deriving revision or executing commands', async () => {
+test('Jones normalizes Git remote and reads an explicitly local preview without deriving revision or executing commands', async () => {
   const actual = { ...project, updatedAt: '2026-10-20T00:00:00Z',
     repositoryIdentity: { canonicalKey: 'synthetic-canonical-key', locator: { source: 'git-remote', remoteName: 'origin', remoteUrl: 'https://EXAMPLE.test/team/project.git' }, rootPath: '/synthetic/example' },
     scripts: [{ ...script, previewUrl: 'http://127.0.0.1:4000/app', autoOpenPreview: true }] };
-  const snapshot = await mapJonesProjects({ projects: [actual], nextCursor: null }, context);
+  const snapshot = await mapJonesProjects({ projects: [actual], nextCursor: null }, { ...context, hostId: LOCAL_HOST_ID });
   assert.deepEqual(snapshot.entries[0]!.repoIdentity, { localOnly: false, normalizedRemote: 'example.test/team/project' });
   assert.equal(snapshot.entries[0]!.metadata.experienceKind, 'website');
   assert.equal(snapshot.entries[0]!.revision, undefined);
   assert.equal(snapshot.entries[0]!.metadata.launchUrl, 'http://127.0.0.1:4000/app');
   assert.equal(snapshot.entries[0]!.metadata.command, undefined);
   assert.equal(snapshot.entries[0]!.metadata.autoOpenPreview, undefined);
+});
+
+test('Jones accepts omitted or null repository identity, excludes inactive projects and rejects a partial identity', async () => {
+  const omitted = { id: 'omitted', title: project.title, workspaceRoot: project.workspaceRoot, scripts: [script] };
+  const inactive = { ...omitted, scripts: [{ ...script, previewUrl: 'file:///unused' }] };
+  const projects = [omitted, project, { ...inactive, id: 'archived', archivedAt: context.observedAt },
+    { ...inactive, id: 'deleted', deletedAt: context.observedAt }, { ...inactive, id: 'removed', removedAt: context.observedAt }];
+  const result = await mapJonesProjects({ projects, nextCursor: null }, context, { complete: true });
+  assert.equal(result.complete, true);
+  assert.deepEqual(result.entries.map(entry => entry.relativePath), ['omitted', project.id]);
+  assert.ok(result.entries.every(entry => entry.repoIdentity.localOnly && entry.metadata.launchUrl === undefined));
+  assert.doesNotMatch(JSON.stringify(result), /never-execute|workspaceRoot|synthetic\/example/);
+  const partial = { ...omitted, repositoryIdentity: { canonicalKey: 'missing-locator' } };
+  await assert.rejects(mapJonesProjects({ projects: [project, partial as never], nextCursor: null }, context));
+});
+
+test('Jones never resolves host-local declarations against the laptop, including HTTPS and alternate loopback spellings', async () => {
+  const remote = { ...context, hostId: hostId('jones:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa') };
+  const addresses = ['http://localhost:4000/', 'http://127.0.0.1:4000/app', 'http://[::1]:4000/', 'https://localhost./',
+    'https://app.localhost/', 'https://127.1/', 'https://127.0.0.2/', 'https://[::ffff:127.0.0.1]/', 'https://[::1]/',
+    'https://0.0.0.0/', 'https://[::]/'];
+  const projects = addresses.map((previewUrl, i) => ({ ...project, id: 'project-' + i, scripts: [{ ...script, previewUrl }] }));
+  for (const source of [remote, context]) {
+    const result = await mapJonesProjects({ projects, nextCursor: null }, source, { complete: true });
+    assert.equal(result.entries.length, addresses.length);
+    for (const { metadata } of result.entries) {
+      assert.equal(metadata.launchStatus, 'unavailable');
+      assert.equal(metadata.launchUrl, undefined);
+      assert.match(String(metadata.holdReason), /loopback.*HTTPS/iu);
+    }
+  }
+  const other = { ...context, hostId: hostId('jones:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb') };
+  const input = { projects: [projects[0]!], nextCursor: null };
+  const [one, two] = await Promise.all([mapJonesProjects(input, remote), mapJonesProjects(input, other)]);
+  assert.notEqual(one.entries[0]!.sourceProjectId, two.entries[0]!.sourceProjectId);
+  assert.equal(two.entries[0]!.metadata.launchUrl, undefined);
+});
+
+test('a loopback and HTTPS collision stays held without blocking another project at a reachable HTTPS address', async () => {
+  const scripts = [{ ...script, previewUrl: 'https://preview.example.test/app' }];
+  const result = await mapJonesProjects({ projects: [
+    { ...project, scripts: [...scripts, { ...script, id: 'local', previewUrl: 'http://127.0.0.1:4000/app', autoOpenPreview: true }] },
+    { ...project, id: 'other', scripts },
+  ], nextCursor: null }, { ...context, hostId: hostId('jones:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa') }, { complete: true });
+  assert.equal(result.complete, true);
+  assert.equal(result.entries[0]!.metadata.launchUrl, undefined);
+  assert.match(String(result.entries[0]!.metadata.holdReason), /one HTTPS/);
+  assert.equal(result.entries[1]!.metadata.launchStatus, 'available');
+  assert.equal(result.entries[1]!.metadata.launchUrl, 'https://preview.example.test/app');
 });
 
 test('Jones ambiguous script previews require explicit binding while duplicate URLs and null previews do not', async () => {
