@@ -685,6 +685,11 @@
   to { opacity: 1; transform: none; }
 }
 
+.wiki-view[data-sidebar="hosted"] .wiki-frame { grid-template-columns: minmax(0, 1fr); }
+.wiki-view[data-sidebar="hosted"] .wiki-topbar,
+.wiki-view[data-sidebar="hosted"] .wiki-flash,
+.wiki-view[data-sidebar="hosted"] .wiki-scroll { grid-column: 1; }
+
 @container (max-width: 839px) {
   .wiki-view .wiki-frame {
     grid-template-columns: minmax(0, 1fr);

@@ -47,6 +47,9 @@ describe('the shared destination tree', () => {
     expect(workspaceNode('work', 'calendar/2026-12')).toBe('work:calendar');
     expect(workspaceNode('work', 'lists')).toBe('work:by-date');
     expect(workspaceNode('work', 'item/a1', 'board/week')).toBe('work:week');
+    expect(workspaceNode('work', 'board/plan/weekly')).toBe('work:week');
+    expect(workspaceNode('work', 'item/a1', 'board/plan/weekly')).toBe('work:week');
+    expect(workspaceNode('work', 'board/plan/custom')).toBeNull();
     expect(workspaceNode('work', 'missing')).toBeNull();
     expect(workspaceNode('social', 'library/new')).toBe('social:library');
     expect(workspaceNode('social', 'home')).toBe('social:overview');

@@ -157,7 +157,37 @@
 .shell-rail .hq-nav-label { flex-basis: auto; }
 .shell-rail .hq-nav-row[data-contains-current] > :first-child { color: var(--hq-text); font-weight: 600; }
 .shell-rail .hq-nav-ancestor { display: none; }
-.shell-rail .hq-nav-destination[aria-current="page"] { color: var(--hq-selected-fg); background: var(--hq-selected-bg); font-weight: 600; }
+.shell-rail :is(.hq-nav-destination, .wiki-side-item)[aria-current="page"] { color: var(--hq-selected-fg); background: var(--hq-selected-bg); font-weight: 600; }
+.shell-rail .hq-nav-trailing {
+  display: inline-flex; align-items: center; gap: var(--hq-space-xs); margin-inline-start: auto;
+  font: var(--hq-type-meta); font-variant-numeric: tabular-nums;
+}
+.shell-rail .hq-nav-trailing kbd { font: inherit; min-width: 1.2em; text-align: center; }
+.shell-rail .hq-nav-trailing [data-count] { font-weight: 600; }
+.shell-rail .hq-nav-trailing [data-count] + kbd,
+.shell-rail button:is(:hover, :focus-visible) [data-count]:has(+ kbd) { display: none; }
+.shell-rail button:is(:hover, :focus-visible) [data-count] + kbd { display: inline; }
+.shell-section-status { font-weight: 600; }
+
+/* Wiki entries keep their own page actions, state and disambiguating paths in the same tree. */
+.shell-rail .wiki-side-list { list-style: none; margin: 0; padding: 0; }
+.shell-rail .wiki-side-item {
+  display: flex; align-items: center; flex-wrap: wrap; gap: 1px var(--hq-space-xs);
+  width: 100%; min-width: 0; min-height: 30px; padding: 4px 8px; text-align: start;
+  border: 0; border-radius: var(--hq-radius-control); background: transparent;
+  color: var(--hq-text-muted); font: var(--hq-type-label); cursor: pointer; overflow-wrap: anywhere;
+}
+.shell-rail .wiki-side-item[data-within] { color: var(--hq-text); font-weight: 600; }
+.shell-rail .wiki-side-name { min-width: 0; flex: 1 1 auto; }
+.shell-rail .wiki-side-repo .wiki-side-name { flex-basis: 100%; }
+.shell-rail :is(.wiki-side-state, .wiki-side-count, .wiki-recent-scope, .wiki-eyebrow) { font: var(--hq-type-meta); }
+.shell-rail .wiki-side-count { margin-inline-start: auto; font-variant-numeric: tabular-nums; }
+.shell-rail .wiki-recent-scope {
+  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden;
+}
+.shell-rail :is(.wiki-eyebrow, .wiki-sidebar-foot > .wiki-side-state) {
+  display: block; margin: var(--hq-space-sm) 8px 1px; color: var(--hq-text-muted); overflow-wrap: anywhere;
+}
 .shell-rail button:focus-visible { outline: 2px solid var(--hq-focus); outline-offset: -2px; }
 .shell-rail button:not([aria-current]):hover, .shell-design-header .hqd-icon-button:not([aria-disabled], [aria-pressed="true"]):hover {
   background: var(--hq-button-ghost-bg-hover); color: var(--hq-text);
@@ -221,28 +251,6 @@
   .shell .settings-categories button { padding-inline: var(--hq-space-xs); }
 }
 
-/* Only the hosted service frames yield their page lists. The brand picker, project link, live
-   status, examples, detail sheets and page toolbars remain in their owning domain. */
-.shell > .workspace .service-domain > .wd-domain { grid-template-columns: minmax(0, 1fr); }
-.shell > .workspace .service-domain > .wd-domain > :is(.wd-side, .wd-nav-divider),
-.shell > .workspace .service-domain > .sd-domain > .sd-divider,
-.shell > .workspace .service-domain > .sd-domain > .sd-side > .sd-nav { display: none; }
-.shell > .workspace .service-domain > .wd-domain > .wd-main { grid-column: 1; }
-.shell > .workspace .service-domain > .sd-domain {
-  grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr);
-}
-.shell > .workspace .service-domain > .sd-domain > .sd-side {
-  display: flex; flex-direction: row; align-items: center; justify-content: space-between;
-  padding: 6px var(--hq-space-md); gap: var(--hq-space-md); background: var(--hq-surface);
-}
-.shell > .workspace .sd-side .sd-brand { display: flex; flex-wrap: wrap; align-items: center; gap: var(--hq-space-sm); min-width: 0; }
-.shell > .workspace .sd-side .sd-brand-picker { min-width: 108px; max-width: min(280px, 42vw); padding-block: 0; }
-.shell > .workspace .sd-side .sd-brand p { order: 1; }
-.shell > .workspace .sd-side .sd-side-foot { margin: 0; padding: 0; border: 0; max-width: 42ch; font: var(--hq-type-meta); }
-.shell > .workspace .sd-side .sd-brand select { position: static; padding-inline-end: var(--hq-space-xl); opacity: 1; }
-.shell > .workspace .sd-side .sd-brand-chevron, .shell > .workspace .sd-side .sd-brand p { display: block; }
-.shell > .workspace .service-domain > .sd-domain > .sd-main { grid-area: 2 / 1; padding-top: var(--hq-space-sm); }
-
 /* ---------- Compact windows ---------- */
 @media (max-width: 959px) {
   .shell-segmented { display: none; }
@@ -251,9 +259,6 @@
   .shell-project-menu > .hq-btn strong { max-width: 145px; }
   .shell-scope-note { display: none; }
   .shell-topbar { gap: var(--hq-space-xs); padding-inline: var(--hq-space-xs); }
-  .shell > .workspace .service-domain > .sd-domain > .sd-side { flex-wrap: wrap; gap: var(--hq-space-2xs); }
-  .shell > .workspace .sd-side .sd-side-foot { max-width: none; }
-  .shell > .workspace .sd-side .sd-brand p { flex-basis: 100%; }
 }
 @media (max-height: 460px) {
   .shell-rail.is-compact .shell-rail-item { height: 40px; }
@@ -263,7 +268,7 @@
   .shell-rail-grip > .hq-splitter:focus-visible { outline: 2px solid Highlight; outline-offset: -2px; }
   .shell-rail-grip > .hq-splitter:focus-visible::after { background: Highlight; }
   .shell-rail-pill { display: none; }
-  .shell-rail-item[aria-current="page"], .shell-segmented button[aria-checked="true"] { outline: 2px solid Highlight; outline-offset: -2px; }
+  .shell-rail-item[aria-current="page"], .shell-rail .wiki-side-item[aria-current="page"], .shell-segmented button[aria-checked="true"] { outline: 2px solid Highlight; outline-offset: -2px; }
   .workspace { border: 1px solid CanvasText; }
   /* Shadows are removed in forced colours, so a float with only a shadow has no edge. Every float and control that is
      drawn by shadow or fill alone gets a real border, and the title bar keeps its bottom edge. */

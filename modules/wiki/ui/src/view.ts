@@ -2,7 +2,7 @@
 // home / search / reader / topics / disambiguation. The root owns navigation, keyboard shortcuts and focus; views only
 // read through the injected WikiService.
 
-import { createElement as h, useEffect, useId, useReducer, useRef, useState, type ComponentType, type ReactElement } from 'react';
+import { createElement as h, useEffect, useId, useLayoutEffect, useReducer, useRef, useState, type ComponentType, type KeyboardEvent as ReactKeyboardEvent, type ReactElement } from 'react';
 import { NAMESPACES, type PageKey, type WikiNamespace, type WikiService } from '../../contract/src/index.ts';
 import { createWikiCache, type WikiCache } from './cache.ts';
 import { buildCrumbs, isTextTarget, shownOf, useSessionTick } from './chrome.ts';
@@ -22,7 +22,16 @@ import { Sidebar } from './view-sidebar.ts';
 import { TopBar } from './view-topbar.ts';
 import { TopicsView } from './view-topics.ts';
 
+/** Keep page actions in the Wiki, including history entries too long for a saved shell destination. */
+export interface WikiNavigation {
+  readonly domain: 'wiki';
+  readonly current: string | null;
+  readonly render: (onChoose: () => void) => ReactElement;
+  readonly onHistoryKey: (event: ReactKeyboardEvent) => void;
+}
+
 export interface WikiViewProps {
+  readonly presentNavigation?: (navigation: WikiNavigation) => () => void;
   readonly findWork?: WikiWorkLookup | null;
   /** `home`, `page/<ns>/<path>`, `search?q=…` or `topics/<ns>`. Anything else shows home with a notice. */
   readonly destination: string;
@@ -182,6 +191,23 @@ function WikiRoot(props: WikiViewProps & { readonly runtime: WikiRuntime }): Rea
     refs.browse.current?.focus();
   };
 
+  const onHistoryKey = (event: ReactKeyboardEvent): void => {
+    if (event.defaultPrevented || event.nativeEvent.isComposing || isTextTarget(event.target)
+      || !event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+    const next = event.key === 'ArrowLeft' ? nav.index - 1 : event.key === 'ArrowRight' ? nav.index + 1 : -1;
+    if (next < 0 || next >= nav.entries.length) return;
+    // At a history edge the shell's bubbling ReturnPill listener keeps ownership.
+    event.preventDefault();
+    move(next);
+  };
+
+  useLayoutEffect(() => props.presentNavigation?.({
+    domain: 'wiki',
+    current: shown.view === 'search' || shown.view === 'ambiguity' ? null : contentKey,
+    render: (onChoose) => h(Sidebar, { ctx, id: sidebarId, status, shown, open: false, hosted: true, onClose: onChoose }),
+    onHistoryKey,
+  }));
+
   // Shortcuts live on the window only while the Wiki is mounted, and only act while it is visible.
   const keys = useRef({ historyOpen: false, sidebarOpen: false, closeHistory: () => {}, closeSidebar: () => {} });
   keys.current = {
@@ -328,22 +354,13 @@ function WikiRoot(props: WikiViewProps & { readonly runtime: WikiRuntime }): Rea
 
   return h(
     'div',
-    { ref: rootEl, className: 'wiki-view', role: 'region', 'aria-label': 'Wiki', 'data-appearance': props.appearance === 'dark' ? 'dark' : 'light', 'data-sidebar': sidebarOpen ? 'open' : 'closed',
-      onKeyDown: (event) => {
-        if (event.defaultPrevented || event.nativeEvent.isComposing || isTextTarget(event.target)
-          || !event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
-        const next = event.key === 'ArrowLeft' ? nav.index - 1 : event.key === 'ArrowRight' ? nav.index + 1 : -1;
-        if (next < 0 || next >= nav.entries.length) return;
-        // Handle module history before the shell's bubbling ReturnPill listener; at an edge the shell keeps ownership.
-        event.preventDefault();
-        move(next);
-      },
-    },
+    { ref: rootEl, className: 'wiki-view', role: 'region', 'aria-label': 'Wiki', 'data-appearance': props.appearance === 'dark' ? 'dark' : 'light',
+      'data-sidebar': props.presentNavigation ? 'hosted' : sidebarOpen ? 'open' : 'closed', onKeyDown: onHistoryKey },
     h(
       'div',
       { className: 'wiki-frame' },
-      h(Sidebar, { ctx, id: sidebarId, status, shown, open: sidebarOpen, onClose: closeSidebar }),
-      sidebarOpen ? h('div', { className: 'wiki-scrim', 'aria-hidden': true, title: 'Close navigation', onClick: closeSidebar }) : null,
+      props.presentNavigation ? null : h(Sidebar, { ctx, id: sidebarId, status, shown, open: sidebarOpen, onClose: closeSidebar }),
+      !props.presentNavigation && sidebarOpen ? h('div', { className: 'wiki-scrim', 'aria-hidden': true, title: 'Close navigation', onClick: closeSidebar }) : null,
       h(TopBar, {
         ctx,
         crumbs: buildCrumbs(shown, session, ctx),
@@ -361,7 +378,7 @@ function WikiRoot(props: WikiViewProps & { readonly runtime: WikiRuntime }): Rea
         setHistoryOpen,
         sidebarOpen,
         sidebarId,
-        onBrowse: () => {
+        onBrowse: props.presentNavigation ? null : () => {
           setHistoryOpen(false);
           if (sidebarOpen) closeSidebar();
           else setSidebarOpen(true);

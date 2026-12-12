@@ -109,6 +109,15 @@ function choosePlanner(): PlannerChoice | null {
   return planner ? { port: planner.port, recovery: planner.recovery, example: false } : null;
 }
 
+/** Observe only a preference Work already loaded. Opening Social must never select a Planner or start a read. */
+export function useKnownWeekStart(contextId: string) {
+  const store = sessions.get(contextId)?.store;
+  const read = () => store?.getState().confirmed?.settings.week_start;
+  return useSyncExternalStore(store?.subscribe ?? noSubscription, read, read);
+}
+
+const noSubscription = () => () => {};
+
 /** One session per HQ project for the life of the renderer; a remount gets the same session back. */
 export function workSession(contextId: string): WorkSession {
   let session = sessions.get(contextId);

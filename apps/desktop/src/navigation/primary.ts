@@ -45,7 +45,7 @@ export function designPlaces(nodes: readonly NavNode[], parents: readonly string
 const wiki: readonly NavNode[] = sectionDestinations('wiki').map(({ destination }) => {
   const resolved = resolveDestination(destination);
   return { id: `wiki:${resolved.view === 'topics' ? resolved.namespace : 'home'}`,
-    label: resolved.view === 'topics' ? namespaceLabel(resolved.namespace) : 'Wiki home', destination };
+    label: resolved.view === 'topics' ? namespaceLabel(resolved.namespace) : 'Home', destination };
 });
 export const workspaceTrees: Readonly<Record<Exclude<DomainId, 'design'>, readonly NavNode[]>> = {
   social: social.map(item => ({ id: `social:${item.section}`, label: item.label, destination: item.destination, tag: item.tag })),
@@ -62,7 +62,9 @@ export function workspaceNode(domain: Exclude<DomainId, 'design'>, destination: 
   if (domain === 'work') {
     const route = parseWorkDestination(destination);
     const page = route?.kind === 'item' ? parseWorkDestination(lastWorkPage) : route;
-    return page?.kind === 'page' && page.page !== 'plan' ? `work:${page.page}` : null;
+    if (page?.kind !== 'page') return null;
+    if (page.page === 'plan') return page.planId === 'weekly' ? 'work:week' : null;
+    return `work:${page.page}`;
   }
   const route = resolveDestination(destination);
   if (route.view === 'home') return 'wiki:home';

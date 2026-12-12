@@ -64,7 +64,7 @@ export function TopBar(props: {
   readonly setHistoryOpen: (open: boolean) => void;
   readonly sidebarOpen: boolean;
   readonly sidebarId: string;
-  readonly onBrowse: () => void;
+  readonly onBrowse: (() => void) | null;
   readonly refs: {
     readonly input: { current: HTMLInputElement | null };
     readonly browse: { current: HTMLButtonElement | null };
@@ -74,7 +74,7 @@ export function TopBar(props: {
   return h(
     'header',
     { className: 'wiki-topbar' },
-    h(
+    props.onBrowse === null ? null : h(
       'button',
       {
         type: 'button',

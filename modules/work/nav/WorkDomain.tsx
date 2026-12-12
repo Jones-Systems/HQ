@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { ModulePort } from '@hq/contracts';
 import { navigateWithTransition, Splitter, StateView, type ReferencePort, type ReturnContext } from '@hq/ui';
 import { StatusBoard, SyncBanners, WorkToasts } from '../board';
@@ -18,7 +18,7 @@ import { useWorkUi, workSession, type CaptureDraft, type WorkUi } from './sessio
 import { useCssVars, useRemembered } from '../views/env';
 import { TopBarStatus } from '../board/SyncStatus';
 import { BarStatus, ExampleMarker, FilterBar } from './TopBar';
-import { WorkNav } from './WorkNav';
+import { WorkNav, type NavCounts } from './WorkNav';
 import { DetailSheet, SHEET_BREAKPOINT } from './DetailSheet';
 import { useWidth } from './useWidth';
 import { useNumberKeys } from './keys';
@@ -36,7 +36,16 @@ export { EXAMPLE_NOTE } from './TopBar';
  */
 const VIEWS_POLL_MS = 2_147_483_647;
 
+export interface WorkNavigation {
+  readonly domain: 'work';
+  readonly page: WorkPage | null;
+  readonly counts: NavCounts;
+  readonly capture: () => void;
+  readonly undo: ReturnType<typeof workUndoHandler>;
+}
+
 export interface WorkDomainProps extends ModulePort {
+  readonly presentNavigation?: (navigation: WorkNavigation) => () => void;
   readonly workExport?: WorkExportPort;
   readonly references?: ReferencePort;
   readonly returnContext?: ReturnContext;
@@ -56,7 +65,7 @@ const isPlanningView = (page: WorkPage): page is PlanningViewId => (PLANNING_VIE
  * text. Remounting, navigating and switching pages read nothing new and write nothing; a focused card-detail field is
  * still saved by the detail panel itself when focus leaves it. The Planner port has no execution member at all.
  */
-export function WorkDomain({ context, destination, navigate, now, pollMs, references, returnContext, workExport }: WorkDomainProps) {
+export function WorkDomain({ context, destination, navigate, now, pollMs, references, returnContext, workExport, presentNavigation }: WorkDomainProps) {
   const session = workSession(context.id);
   const { store, feedback, drafts, detail, ui } = session;
   const state = useWorkState(store, pollMs === undefined ? {} : { pollMs });
@@ -76,7 +85,10 @@ export function WorkDomain({ context, destination, navigate, now, pollMs, refere
   const buckets = reviewBucketsFor(live, state.confirmed?.settings ?? DEFAULT_SETTINGS, now?.() ?? new Date());
   const inboxCount = live.filter((item) => item.status === 'inbox').length;
   const reviewCount = Object.values(buckets).reduce((sum, items) => sum + items.length, 0);
-  const counts = { board: { count: inboxCount, words: `${inboxCount} in Inbox` }, review: { count: reviewCount, words: `${reviewCount} review prompts` } };
+  const counts = useMemo(() => ({
+    board: { count: inboxCount, words: `${inboxCount} in Inbox` },
+    review: { count: reviewCount, words: `${reviewCount} review prompts` },
+  }), [inboxCount, reviewCount]);
   useCssVars(rootRef, { '--wd-nav-width': `${navWidth}px`, '--wd-detail-width': `${detailWidth}px` });
   const resizeDetail = (size: number) => {
     const next = size < 112 ? 0 : Math.max(240, Math.min(640, size));
@@ -108,6 +120,9 @@ export function WorkDomain({ context, destination, navigate, now, pollMs, refere
     if (!seed.sending) setDialog({ status: 'inbox', seed });
   }, [ui]);
   useCaptureShortcut(rootRef, openCapture);
+  useLayoutEffect(() => presentNavigation?.({
+    domain: 'work', page: activePage ?? null, counts, capture: openCapture, undo: workUndoHandler(store, feedback),
+  }), [presentNavigation, activePage, counts, openCapture, store, feedback]);
 
   const links = {
     openItem: (id: string) => navigate(itemDestination(id)),
@@ -162,14 +177,14 @@ export function WorkDomain({ context, destination, navigate, now, pollMs, refere
 
   return (
     <TopBarStatus>
-    <div className="wd-domain work-ui" ref={rootRef} onKeyDown={workUndoHandler(store, feedback)}>
-      <aside className="wd-side" aria-label="Work workspace" hidden={navWidth === 0}>
+    <div className="wd-domain work-ui" data-hosted-nav={presentNavigation ? '' : undefined} ref={rootRef} onKeyDown={workUndoHandler(store, feedback)}>
+      {!presentNavigation && <aside className="wd-side" aria-label="Work workspace" hidden={navWidth === 0}>
         <WorkNav current={activePage ?? null} counts={counts} onOpen={(item) => go(item.destination)} />
-      </aside>
-      <div className="wd-nav-divider">
+      </aside>}
+      {!presentNavigation && <div className="wd-nav-divider">
         <Splitter label="Work navigation width" value={navWidth} min={0} max={280} onResize={resizeNav} onToggle={() => resizeNav(navWidth === 0 ? restoreWidth : 0)} />
         {navWidth === 0 && <button type="button" className="wd-nav-restore" aria-label="Show Work navigation" title="Show Work navigation" onClick={() => resizeNav(restoreWidth)}>›</button>}
-      </div>
+      </div>}
       <div className="wd-main">
         {returnContext && <p className="hq-meta">From {returnContext.label} · {returnContext.to.domain} · {returnContext.to.destination}</p>}
         <h1 className="hq-sr-only">Work · {page ? PAGE_LABELS[page.page] : 'Unknown page'}</h1>

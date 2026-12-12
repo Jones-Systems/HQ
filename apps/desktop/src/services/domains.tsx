@@ -5,8 +5,9 @@ import { PortFailure, type SocialWorkspacePort } from '../../../../modules/socia
 import type { ModulePort } from '@hq/contracts';
 import type { HqServices, ServiceConfigStatus, ServiceDomain } from '@hq/contracts/services';
 import { createWorkExportClient } from './work-export';
-import { WorkModule, setWorkSessionPort, examplePlanner } from '@hq/work';
-import { SocialDomain, createExampleWorkspace } from '../../../../modules/social/nav';
+import { WorkModule, setWorkSessionPort, examplePlanner, type WorkModuleProps } from '@hq/work';
+import { useKnownWeekStart } from '../../../../modules/work/nav/session';
+import { SocialDomain, createExampleWorkspace, type SocialDomainProps } from '../../../../modules/social/nav';
 import { createLiveSocialPort } from '../../../../modules/social/live';
 import { registerWorkDurability } from '../../../../modules/work/core';
 import { WORKSPACE_SCOPE } from '../references';
@@ -118,10 +119,12 @@ export function createServiceDomains(getServices: () => Services | undefined, ex
     return { choice, port };
   }
   const getSocial = (projectId: string = workspaceScope) => socialChoice ??= chooseSocial(projectId);
-  function Social(props: ModulePort) {
+  function Social(props: ModulePort & Pick<SocialDomainProps, 'presentNavigation'>) {
+    const weekStart = useKnownWeekStart(props.context.id);
     const [choice, setChoice] = useState<Awaited<ReturnType<typeof chooseSocial>> | null>(null);
     useEffect(() => { let mounted = true; void getSocial(props.context.id).then(value => { if (mounted) setChoice(value); }); return () => { mounted = false; }; }, []);
-    return choice ? <Surface domain="Social" choice={choice.choice}>{choice.port && <SocialDomain {...props} port={choice.port} example={choice.choice.selection === 'example'} />}</Surface> : <Connecting domain="Social" />;
+    return choice ? <Surface domain="Social" choice={choice.choice}>{choice.port && <SocialDomain {...props}
+      port={choice.port} example={choice.choice.selection === 'example'} weekStart={weekStart} />}</Surface> : <Connecting domain="Social" />;
   }
   async function chooseWork() {
     const services = getServices();
@@ -147,7 +150,7 @@ export function createServiceDomains(getServices: () => Services | undefined, ex
     if (port) setWorkSessionPort(port, { example: choice.selection === 'example', ...(recovery ? { recovery } : {}) });
     return choice;
   }
-  function Work(props: ModulePort) {
+  function Work(props: WorkModuleProps) {
     const [choice, setChoice] = useState<ServiceChoice | null>(null);
     useEffect(() => { let mounted = true; workMounted ??= mountWork(); void workMounted.then(value => { if (mounted) setChoice(value); }); return () => { mounted = false; }; }, []);
     return choice ? <Surface domain="Work" choice={choice}>{choice.selection !== 'unavailable' && <WorkModule {...props} workExport={workExport} />}</Surface> : <Connecting domain="Work" />;
