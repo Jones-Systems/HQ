@@ -3363,7 +3363,8 @@
     "An absent or mismatched capture blocks markup. Read failures offer retry. A matching screen provides saved annotations and the explicit draft action",
     "Return to the calling project, board or flow with its selection. Back to playback resumes a walkthrough. Open in Requests leaves the section separately",
     "A verified saved screen supports a local visual edit and exact-version draft with no open website. An unavailable or incorrectly sized image cannot save a mockup",
-    "Nested visual editing keeps the action row clear of confirmation notices as they appear and expire"
+    "Nested visual editing keeps the action row clear of confirmation notices as they appear and expire",
+    "Keyboard and pointer entry from Canvas can start a visual edit directly. Closing the mockup returns to the saved review, then to the original selection"
    ],
    "keyboard": [
     "Tab within the dialog. Escape or the caller’s return control closes it"
@@ -8018,7 +8019,9 @@
     "modules/design/app/compose/reference-canvas.ts",
     "modules/design/canvas/src/view/label-layout.ts",
     "modules/design/app/compose/views/BoardFlow.tsx",
-    "modules/design/canvas/src/view/caption-editor.css"
+    "modules/design/canvas/src/view/caption-editor.css",
+    "modules/design/app/compose/views/ScreenActions.tsx",
+    "modules/design/app/compose/views/SavedVisualEdit.tsx"
    ],
    "selectors": [
     {
@@ -8176,6 +8179,15 @@
      "kind": "name",
      "value": "Selection actions",
      "role": "group"
+    },
+    {
+     "kind": "name",
+     "value": "Visual edit",
+     "role": "button"
+    },
+    {
+     "kind": "class",
+     "value": "hq-canvas-screen-actions"
     }
    ],
    "states": [
@@ -8191,7 +8203,8 @@
     "A plain click selects a single screen on release. Dragging a selected screen keeps the selection together. A focused flow controls Play from here.",
     "Placement feedback appears in the board status bar. Undo applies to that placement only. Escape dismisses the focused notice and a newer edit retires it",
     "Double-click a frame or caption, press F2 on a selection, or double-tap to edit the name in place. Enter or leaving the field commits once. Escape cancels and returns focus to the board",
-    "The selection strip wraps to show Group for two or more editable cards and Ungroup for a populated unlocked artboard. Cmd+G and Cmd+Shift+G use the same actions outside text fields (Ctrl on other platforms)"
+    "The selection strip wraps to show Group for two or more editable cards and Ungroup for a populated unlocked artboard. Cmd+G and Cmd+Shift+G use the same actions outside text fields (Ctrl on other platforms)",
+    "Visual edit on a single saved screen opens a new local mockup against that exact capture. Comment opens the ordinary review instead"
    ],
    "keyboard": [
     "Space+drag pans. Shift extends. Arrows move 1 px or 10 with Shift. Mod+arrows resize. F2 renames",
@@ -9205,7 +9218,8 @@
     "modules/design/app/compose/views/SavedVisualEdit.tsx",
     "modules/design/app/compose/views/InteractiveEdit.tsx",
     "modules/design/app/compose/visual-edits.ts",
-    "modules/design/app/compose/screen-places.ts"
+    "modules/design/app/compose/screen-places.ts",
+    "modules/design/app/compose/views/ScreenActions.tsx"
    ],
    "selectors": [
     {
@@ -9340,7 +9354,8 @@
     "Review, Drawing and Live preview tools share a toolbar. Narrow layouts put secondary tools under More tools. A saved mark opens a focused note and coordinate inspector. Live preview notes use inline editing",
     "Saved live marks retain capture geometry and version scope. A changed image cannot silently inherit another version’s notes",
     "Select a saved mockup to inspect its change details or reopen it. Edit the proposed box in the mockup editor. The original region stays fixed",
-    "A deliberate version choice or review gesture remembers the exact project and verified capture. An idle first visit can follow newly saved screens"
+    "A deliberate version choice or review gesture remembers the exact project and verified capture. An idle first visit can follow newly saved screens",
+    "Choosing a mark while the capture loads takes priority over opening a blank mockup from Canvas"
    ],
    "keyboard": [
     "M comment, V move, L label, B box, A arrow, I ink, E erase. Mod+Z undoes and Mod+Shift+Z redoes",
@@ -16245,7 +16260,9 @@
     "modules/design/app/compose/views/InteractiveEdit.css",
     "modules/design/app/compose/views/InteractiveCapture.tsx",
     "modules/design/app/compose/views/SavedVisualEdit.tsx",
-    "modules/design/app/compose/views/AnnotationsView.tsx"
+    "modules/design/app/compose/views/AnnotationsView.tsx",
+    "modules/design/app/compose/views/ScreenActions.tsx",
+    "modules/design/app/compose/views/CanvasView.tsx"
    ],
    "selectors": [
     {
@@ -16301,7 +16318,8 @@
     "Draw or select an area on the captured image. Set replacement text, alignment, weight, fill, text color, radius and position in document pixels. Sample from the original and compare Original and Mockup at fit, 100% or 200%",
     "Save visual edit records a version-bound region comment. Reopening updates its note while retaining the original anchor and inclusion choice. The site and capture stay unchanged",
     "Missing pixels, incomplete input, a changed capture or a held save can block edits. A dirty close offers Keep editing or Discard draft",
-    "Open from a saved capture without a live connection. A plain region can seed a new mockup without overwriting the comment. Reopening an existing mockup keeps its original region and targets one note"
+    "Open from a saved capture without a live connection. A plain region can seed a new mockup without overwriting the comment. Reopening an existing mockup keeps its original region and targets one note",
+    "An explicit Canvas action opens a blank mockup once after the saved image and version are verified. A retry cannot launch a stale editor"
    ],
    "keyboard": [
     "Arrows move, Option+arrows resize and Shift steps by 10 px. Enter or Space acts on the board. Escape cancels a pending corner or drag. Undo and Redo have buttons"
