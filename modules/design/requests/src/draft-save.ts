@@ -39,7 +39,7 @@ export function advancedVersion(current: DraftVersion, base: DraftVersion, attem
 }
 
 /** Check the local editor at its own packet, even if a later freeze consumed a revision instead. */
-export function relatedDraft(snapshot: RequestSnapshot, local: RequestDraft, packets: readonly DecisionPacket[]): boolean {
+export function relatedDraft(snapshot: RequestSnapshot, local: RequestDraft, packets: readonly DecisionPacket[], confirmed: DraftVersion): boolean {
   const { draft, history, continuation } = snapshot;
   if (!draft || snapshot.requestId !== local.requestId || !sameSources(draft, local)
     || packets.some((packet, index) => packet.authoringDigest !== snapshot.packets[index]?.authoringDigest)) return false;
@@ -52,9 +52,14 @@ export function relatedDraft(snapshot: RequestSnapshot, local: RequestDraft, pac
     if (!origin || !linkedToHead(local, origin, snapshot.reviews)) return false;
   } else if (!history[0] || !sameBinding(local, history[0])) return false;
   if (snapshot.readOnly) {
-    // Both the saved edit and packet survived. Adopting this snapshot must leave it read-only.
     const consumed = history.at(-1);
-    return !!(snapshot.freezeConflict && consumed && sameBinding(draft, consumed));
+    if (!snapshot.freezeConflict || !consumed) return false;
+    if (draft.draftId === consumed.draftId) return sameBinding(draft, consumed);
+    // Only the freezer of this exact input can discard its unconfirmed
+    // continuation in favor of the verified revision of the parent packet.
+    return draft.origin === 'revision' && confirmed.draftDocumentRevision !== undefined
+      && snapshot.draftDocumentRevision === confirmed.draftDocumentRevision + 1
+      && sameDraft(confirmed.draft, consumed) && sameDraft(local, continuation ?? null);
   }
   if (!continuation || !linkedToHead(draft, continuation, snapshot.reviews)) return false;
   // A concurrent save may share the revision input's edited sources, even
