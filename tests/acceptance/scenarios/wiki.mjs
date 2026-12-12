@@ -6,6 +6,14 @@ export async function wikiScenario(context) {
   const ui = uiDriver(context), wiki = context.fixtures.wiki;
   const key = { namespace: 'bl', path: 'guides/onboarding.md' };
   const read = (method, value) => ui.evaluate(`window.hqServices.wiki.${method}(${value === undefined ? '' : JSON.stringify(value)})`);
+  async function openHome() {
+    const sections = 'nav[aria-label="Wiki sections"]';
+    const home = sections + ' button[data-hq-nav-id="wiki:home"]';
+    await context.until(() => ui.evaluate(`document.querySelector(${JSON.stringify(home)})?.checkVisibility()`), 'Wiki Home visible in the desktop rail');
+    await ui.click('Home', sections);
+    await context.until(() => ui.evaluate(`document.querySelector(${JSON.stringify(home)})?.getAttribute('aria-current') === 'page'
+      && document.querySelector('.wiki-home')?.checkVisibility()`), 'Wiki Home selected');
+  }
   const indexed = async () => context.until(async () => {
     const status = await read('indexStatus');
     return status.ok && ['bl', 'appdev'].every(namespace => status.value.namespaces.some(entry =>
@@ -13,10 +21,13 @@ export async function wikiScenario(context) {
   }, 'committed synthetic Wiki indexes ready');
   await context.domain('Wiki');
   const status = await indexed();
-  if (!await ui.evaluate(`!!document.querySelector('input[aria-label="Search the Wiki"]:not([hidden])') && !document.querySelector('#wiki-secondary-search')?.hidden`)) {
-    await ui.click('Show Wiki search and filters');
-  }
-  assert.equal(await ui.evaluate(`(() => { const i = document.querySelector('input[aria-label="Search the Wiki"]'); if (!i) return false; i.focus(); return true; })()`), true);
+  const search = 'form.wiki-searchbar input[aria-label="Search the Wiki"]';
+  await context.until(() => ui.evaluate(`document.querySelector(${JSON.stringify(search)})?.checkVisibility()`), 'desktop Wiki search ready');
+  assert.equal(await ui.evaluate(`(() => {
+    const input = document.querySelector(${JSON.stringify(search)});
+    input.focus();
+    return document.activeElement === input;
+  })()`), true);
   await context.cdp().send('Input.insertText', { text: 'Onboarding Guide' });
   // The search bar is a combobox without a Search button; Enter with no suggestion active runs the full search.
   assert.equal(await ui.evaluate(`document.activeElement?.matches('form.wiki-searchbar input[aria-label="Search the Wiki"]') && !document.activeElement.getAttribute('aria-activedescendant')`), true);
@@ -32,7 +43,7 @@ export async function wikiScenario(context) {
     await context.stopApp();
     await wiki.setAvailable('bl', false);
     await context.launchApp(); await context.domain('Wiki');
-    await ui.click('Home', 'nav.wiki-sidebar[aria-label="Wiki"]');
+    await openHome();
     await context.until(async () => {
       const current = await read('indexStatus');
       return current.ok && current.value.namespaces.some(entry => entry.namespace === 'bl' && entry.state === 'unavailable') &&
@@ -47,7 +58,8 @@ export async function wikiScenario(context) {
   await indexed();
   const recovered = await read('getPage', { key });
   assert.deepEqual(recovered, page);
-  await ui.click('Home', 'nav.wiki-sidebar[aria-label="Wiki"]');
+  assert.deepEqual(await read('getBacklinks', { key }), backlinks);
+  await openHome();
   await context.until(() => ui.evaluate(`document.querySelector('.wiki-card[data-namespace="bl"] [data-index-state="ready"]')?.textContent.trim() === 'Ready'`), 'recovered Wiki shown ready');
   await context.capture('wiki-recovered');
   context.passed({ commits: wiki.commits, pages: status.namespaces.map(entry => ({ namespace: entry.namespace, count: entry.pageCount })),
