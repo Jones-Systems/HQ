@@ -63,6 +63,10 @@ If a mark's save is unclear, use **Check save**. If a draft might already exist,
 
 **In a website preview**, choose **Review capture → Mark capture → Region**. Drag a box, enter a **Comment** and click **Save comment**. Check the comments to include, fill in **Change proposal** and choose **Save unsent request → Open Requests**.
 
+## Keep your edits if another window saves first
+
+If Quit pauses after a conflicting save, choose **Reconcile → Review saved version**. Compare both drafts. Use **Copy local draft** or select the text you need and keep it somewhere private. Once you have checked the copy, choose **Discard my edits and use saved version**. If another window changed the request again, repeat the comparison. When Freeze and Revise overlapped, HQ keeps both records and the request stays read-only.
+
 ## Send manually in Jones Code
 
 For first use, open **Settings → Projects & Jones → Save a connection…**. Enter **Environment label** and a trusted **Jones server URL**, then click **Save Jones connection → Authorize in browser…**. Verify the environment before granting access.

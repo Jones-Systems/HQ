@@ -193,18 +193,18 @@ describe('binding to the exact pinned requests head', () => {
     assert.equal(REQUESTS_PACKET_PIN.freezeSchema, FREEZE_SCHEMA);
     assert.equal(REQUESTS_PACKET_PIN.reviewEventSchema, REVIEW_EVENT_SCHEMA);
     assert.equal(REQUESTS_PACKET_PIN.draftSchema, DRAFT_SCHEMA);
-    assert.equal(REQUESTS_PACKET_PIN.requestsHead, '10fd32d0558e316218e1752d584503d7fdd74b53');
+    assert.equal(REQUESTS_PACKET_PIN.requestsHead, '1992f0a4bdef7f5ddf161cb478b40a6b0d3ed52f');
   });
 
   it('fails loudly if the requests source changes, so an extension is re-bound deliberately', () => {
-    // Digest of modules/design/requests/src/*.ts at 10fd32d0 with concurrent revision recovery.
+    // Digest of modules/design/requests/src/*.ts at 1992f0a4 with reviewed conflict recovery.
     // It was fa989aea… at PR33 896a726d and a1196f0a… at PR17 2438d6ff. When the next requests
     // extension is accepted, re-run the projection tests against it and update this value together
     // with REQUESTS_PACKET_PIN.
     const dir = join(dirname(fileURLToPath(import.meta.url)), '../../../requests/src');
     const lines = readdirSync(dir).filter((name) => name.endsWith('.ts')).sort()
       .map((name) => `${name}\0${createHash('sha256').update(readFileSync(join(dir, name))).digest('hex')}\n`);
-    assert.equal(createHash('sha256').update(lines.join('')).digest('hex'), 'b8340c4d2728429bd96b7ced790ca41d9608b6f1ed1546061ce7a17119c2fe9b');
+    assert.equal(createHash('sha256').update(lines.join('')).digest('hex'), 'f959d02582cb30d81a4ec99daffeb3441547a813ab7317d3f2d9f203faf2cecd');
   });
 });
 

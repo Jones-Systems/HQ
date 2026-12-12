@@ -1,6 +1,6 @@
 /**
  * Privacy-projected export of frozen requests, bound to the v1 packet shape as it stands at requests
- * head 10fd32d0558e316218e1752d584503d7fdd74b53. Draft recovery and create-only reservation preserve the
+ * head 1992f0a4bdef7f5ddf161cb478b40a6b0d3ed52f. Draft recovery and create-only reservation preserve the
  * packet, freeze and review schemas. DISABLED by default and fail-closed.
  *
  * Why a projection and not just "export the workspace namespace": a freeze record holds the packet
@@ -17,7 +17,7 @@ import { canonicalBytes } from './canonical.ts';
 import { NamespaceClassError, type WorkspaceReader } from './backing.ts';
 
 export const REQUESTS_PACKET_PIN = Object.freeze({
-  requestsHead: '10fd32d0558e316218e1752d584503d7fdd74b53',
+  requestsHead: '1992f0a4bdef7f5ddf161cb478b40a6b0d3ed52f',
   packetSchema: 'hq.design.decision-packet/v1',
   freezeSchema: 'hq.design.request-freeze/v1',
   reviewEventSchema: 'hq.design.request-review-event/v1',

@@ -232,6 +232,18 @@ checks history again without retrying a write. The frozen packet and
 competing revision remain intact and read-only. Exercise both the
 independent-client store and the mounted Quit and remount cases.
 
+Review at `5e11faf0` confirmed that the live visual comment stays
+available after a page change. Two freeze races still blocked Quit
+(P1). A reviser could keep typing in a cached editor, and either person
+could start from an earlier revision. At `1992f0a4`, verify both roles
+from each starting point. Changing the review history or the saved
+document must invalidate a discard choice. Check exact bytes, copy,
+remount, final Quit and zero recovery writes.
+
+At `a52e901e` the Linux build, 1,441 tests and seven desktop journeys
+passed. The changing-page regression failed before the fix and passed
+after it. Playback details could sit behind a flow notification (P2).
+
 The integration owner keeps synthetic captures in private evidence.
 Only inspected examples move to ignored PR media staging in the task
 checkout. Remove the staging copies after upload and reader verification.
