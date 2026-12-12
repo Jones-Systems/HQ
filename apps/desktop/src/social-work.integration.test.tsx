@@ -170,6 +170,7 @@ async function expectSocialRestored() {
 async function arrangeWork() {
   await openWork();
   await user().click(workNav().getByRole('button', { name: 'List' }));
+  await user().click(workFilters().getByRole('button', { name: 'Filters', expanded: false }));
   await user().selectOptions(workFilters().getByLabelText('Kind'), 'chore');
   await user().type(workFilters().getByLabelText('Search'), 'the');
   await user().click(await screen.findByRole('button', { name: 'Repaint the garden shed' }));
@@ -185,6 +186,9 @@ async function arrangeWork() {
 async function expectWorkRestored() {
   expect(workNav().getByRole('button', { name: 'List' }).getAttribute('aria-current')).toBe('page');
   expect(main().querySelector('.wv')?.getAttribute('data-view')).toBe('list');
+  const filters = workFilters().getByRole('button', { name: /^Filters/ });
+  expect(filters.querySelector('[aria-label="2 active"]')).toBeTruthy();
+  if (filters.getAttribute('aria-expanded') !== 'true') await user().click(filters);
   expect((workFilters().getByLabelText('Kind') as HTMLSelectElement).value).toBe('chore');
   expect((workFilters().getByLabelText('Search') as HTMLInputElement).value).toBe('the');
   expect((await screen.findByRole('textbox', { name: 'Card title' }) as HTMLInputElement).value).toBe('Repaint the garden shed');
