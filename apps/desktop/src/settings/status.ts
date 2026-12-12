@@ -20,11 +20,12 @@ export function chipFor(status: SettingsStatus): Chip {
   return status.level ? { ...chip, tone: LEVEL_TONE[status.level] } : chip;
 }
 function chipWords(status: SettingsStatus): Chip {
-  if (status.label === 'Reachable' || status.label === 'Unreachable' || status.label === LAST_REACHABLE) {
+  if (status.label === 'Reachable' || status.label === 'Unreachable' || status.label === LAST_REACHABLE || status.label === 'Refused' || status.label === 'Planner error' || status.label === 'Not a compatible Planner') {
     return { tone: status.indicator ?? (status.label === 'Reachable' ? 'success' : status.label === LAST_REACHABLE ? 'unknown' : 'danger'), label: status.label, ...(status.detail ? { detail: status.detail } : {}) };
   }
   switch (status.text) {
     case 'Checking…': return { tone: 'neutral', label: 'Checking…', busy: true };
+    case 'Unavailable · no service bridge': return { tone: 'unavailable', label: 'Check unavailable' };
     case 'Unavailable': case 'Index unavailable': return { tone: 'unavailable', label: 'Unavailable' };
     case 'Address rejected': return { tone: 'danger', label: 'Address rejected' };
     case 'Sample data · not set up': return { tone: 'neutral', label: 'Sample data', detail: 'not set up' };
@@ -42,12 +43,24 @@ function chipWords(status: SettingsStatus): Chip {
 
 export const SERVICE_BLURB: Record<'social' | 'work', string> = {
   social: 'Content, drafts and calendar planning through the Social service.',
-  work: 'Tasks and planning through the Work service.',
+  work: 'Tasks and schedules from Planner.',
 };
+
+export function serviceDetail(source: 'social' | 'work', status: SourceWording): string {
+  switch (status.level) {
+    case 'ready': return SERVICE_BLURB[source];
+    case 'limited': return 'Planner answered with limited features. Check its version.';
+    case 'failed': return 'Check the Planner service and the saved address.';
+    case 'unreachable': return status.label === 'Address rejected' ? detailFor(source, status) : 'Check the service or change the saved address.';
+    case 'unavailable': return status.text === 'Unavailable · no service bridge' ? 'An address is saved. Open the desktop app to check it.' : detailFor(source, status);
+    case 'sample': return `Add a ${source === 'work' ? 'Planner' : 'Social'} address to replace sample data.`;
+    default: return detailFor(source, status);
+  }
+}
 
 /** One line for the Overview row: what the status means for this source and what to do about it. */
 export function detailFor(source: DataSource, status: SettingsStatus): string {
-  if (status.label === LAST_REACHABLE) return `Answered at the last check, but nothing since confirms it now. Check the connection to find out.`;
+  if (status.label === LAST_REACHABLE) return 'Check again to confirm the saved address still works.';
   if (status.label === 'Reachable' || status.label === 'Unreachable') return status.text;
   switch (status.text) {
     case 'Checking…': return 'Checking now.';
@@ -60,9 +73,9 @@ export function detailFor(source: DataSource, status: SettingsStatus): string {
     case 'Index not checked': return 'Recheck to read the state of each repository.';
     case 'Not set up': return 'Import a source profile to search a local repository.';
     case 'Index ready': return 'Search and reading use your local repositories.';
-    case 'Indexing': return 'Building the search index. It updates here when finished.';
+    case 'Indexing': return 'Building the local search index.';
     case 'Index stale': return 'An index is out of date. Reindex it from Local Wiki.';
-    case 'Index unavailable': return 'An index or repository could not be read. This is not a host outage.';
+    case 'Index unavailable': return 'Check the repository and index in Local Wiki.';
     default: return status.text;
   }
 }
@@ -75,19 +88,34 @@ export function projectSourceChip(state: CatalogSourceStatus['state']): Chip {
     case 'partial': return { tone: 'warning', label: 'Partly read' };
     case 'stale': return { tone: 'warning', label: 'Stale' };
     case 'unavailable': return { tone: 'unavailable', label: 'Unavailable' };
-    case 'not-configured': return { tone: 'neutral', label: 'Not set up' };
+    case 'not-configured': return { tone: 'warning', label: 'Needs refresh' };
   }
 }
 export const projectSourceKind = (kind: CatalogSourceStatus['kind']) => SOURCE_KIND[kind];
 
+export function projectSourceDetail(source: CatalogSourceStatus): string {
+  const last = source.lastSuccessAt && new Date(source.lastSuccessAt);
+  const when = last && Number.isFinite(last.getTime()) ? ` Last read ${last.toLocaleString()}.` : '';
+  switch (source.state) {
+    case 'ready': return `Catalog available in Design → Projects.${when}`;
+    case 'partial': return `Only part of the catalog loaded. Refresh to check again.${when}`;
+    case 'stale': return `Refresh failed. Showing the previous catalog.${when}`;
+    case 'not-configured': return 'Source saved. Refresh to read the catalog.';
+    case 'unavailable': return source.kind === 'local' ? 'Check folder access or choose the folder again.'
+      : source.kind === 'jones' ? 'Check the saved Jones connection, then refresh.'
+      : 'Check that the gallery publishes a catalog at this address, then refresh.';
+  }
+}
+
 /** Overview chip and line for the enrolled project sources, computed from the catalog status alone. */
-export function projectsSummary(rows: readonly CatalogSourceStatus[] | undefined): { chip: Chip; detail: string } {
+export function projectsSummary(rows: readonly CatalogSourceStatus[] | undefined, failed = false): { chip: Chip; detail: string } {
+  if (failed) return { chip: { tone: 'unavailable', label: 'Status unavailable' }, detail: 'Recheck to read your saved project sources.' };
   if (!rows) return { chip: { tone: 'unavailable', label: 'Unavailable' }, detail: 'Native source enrollment is not available in this window.' };
-  if (rows.length === 0) return { chip: { tone: 'neutral', label: 'Not set up' }, detail: 'Enroll a local projects folder, a gallery or Jones projects.' };
-  const worst = rows.find(row => row.state === 'unavailable') ?? rows.find(row => row.state === 'stale' || row.state === 'partial');
+  if (rows.length === 0) return { chip: { tone: 'neutral', label: 'No sources' }, detail: 'Saved designs live in Design → Projects. Add a folder, gallery or Jones catalog here.' };
+  const worst = rows.find(row => row.state === 'unavailable') ?? rows.find(row => row.state === 'stale') ?? rows.find(row => row.state !== 'ready');
   const count = `${rows.length} source${rows.length === 1 ? '' : 's'}`;
   if (worst) return { chip: projectSourceChip(worst.state), detail: `${count} enrolled. ${worst.label} needs a refresh.` };
-  return { chip: { tone: 'success', label: 'Ready' }, detail: `${count} enrolled and up to date.` };
+  return { chip: { tone: 'success', label: 'Ready' }, detail: `${count} available in Design → Projects.` };
 }
 
 export const JONES_STATE: Record<JonesStatus['state'], Chip> = {
@@ -98,15 +126,16 @@ export const JONES_STATE: Record<JonesStatus['state'], Chip> = {
   unavailable: { tone: 'unavailable', label: 'Unavailable' },
 };
 
-/** Overview chip and line for Jones change requests. Delivery stays unqualified until native qualification. */
-export function jonesSummary(status: JonesStatus | undefined): { chip: Chip; detail: string } {
+/** Connection state belongs to the selected profile. Delivery is qualified per destination. */
+export function jonesSummary(status: JonesStatus | undefined, failed = false): { chip: Chip; detail: string } {
+  if (failed) return { chip: { tone: 'unavailable', label: 'Status unavailable' }, detail: 'Recheck to read the saved Jones connection.' };
   if (!status) return { chip: { tone: 'unavailable', label: 'Unavailable' }, detail: 'Native Jones connection is not available in this window.' };
   const chip = JONES_STATE[status.state];
-  const qualified = status.descriptor.qualification.level === 'qualified';
+  const profile = status.profiles?.find(item => item.active);
   const detail = status.state === 'not-configured' ? 'Save a Jones connection to prepare change requests.'
     : status.state === 'needs-authorization' ? 'Authorize in your browser to finish connecting.'
-    : status.state === 'connected' ? (qualified ? 'Connected and qualified for delivery.' : 'Connected. Delivery stays off until it is qualified.')
-    : status.state === 'authorizing' ? 'Waiting for the browser authorization.' : 'The connection could not be read.';
+    : status.state === 'connected' ? `${profile?.label ?? 'Jones Code'} is authorized. Check delivery for each destination.`
+    : status.state === 'authorizing' ? 'Waiting for browser authorization.' : 'Check your saved environment or authorize again.';
   return { chip, detail };
 }
 
@@ -127,7 +156,7 @@ export function wikiRowDetail(state: WikiSourceState): string {
     case 'stale': return 'The index is behind the repository. Reindex to catch up.';
     case 'indexing': return 'Building the search index.';
     case 'index-unavailable': return 'The index could not be read. Reindex to rebuild it.';
-    case 'source-unavailable': return 'The repository could not be read. Check that it is the one in the profile.';
+    case 'source-unavailable': return 'Choose the matching bare Git repository again, then save it.';
     case 'not-configured': return 'No repository yet. Import its source profile to set it up.';
   }
 }

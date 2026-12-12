@@ -163,3 +163,71 @@ it('guides a first-time setup with an import step and no repository actions', as
   expect(screen.queryByRole('button', { name: /^Reindex/ })).toBeNull();
   expect(screen.getAllByRole('button', { name: /^Set up/ }).length).toBeGreaterThanOrEqual(2);
 });
+
+it('recovers a failed indexing read without showing a current status or starting a second index', async () => {
+  const call = vi.fn()
+    .mockResolvedValueOnce(ok(status('indexing')))
+    .mockResolvedValueOnce({ ok: false, kind: 'unavailable' })
+    .mockResolvedValue(ok(status('ready')));
+  mount(call);
+  await settle();
+  await settle(2000);
+  expect(screen.getByText('Wiki status is out of date')).toBeTruthy();
+  const row = within(document.getElementById('wiki-bl')!);
+  expect(row.getByText('Last known')).toBeTruthy();
+  fireEvent.click(row.getByRole('button', { name: 'Reindex BusinessLessons' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+  await settle();
+  expect(row.getByText('Ready')).toBeTruthy();
+  expect(screen.queryByText('Wiki status is out of date')).toBeNull();
+  expect(call.mock.calls.map(([route]) => route)).toEqual(['status', 'status', 'status']);
+});
+
+it('offers recovery from a silent first read and ignores its late answer', async () => {
+  let finish!: (value: unknown) => void;
+  const call = vi.fn().mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }))
+    .mockResolvedValue(ok(status('ready')));
+  mount(call);
+  await settle(10_000);
+  fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+  await settle();
+  finish(ok(status('not-configured')));
+  await settle();
+  expect(screen.getByText('Ready')).toBeTruthy();
+  expect(screen.queryByText('Set up your first repository')).toBeNull();
+});
+
+it('does not offer to save a different repository when a named setup imports the wrong profile', async () => {
+  const call = vi.fn(async (route: string) => route === 'importProfile'
+    ? ok({ namespace: 'appdev', token: 'selection', label: 'app.git' }) : ok(status('not-configured')));
+  mount(call);
+  await settle();
+  fireEvent.click(screen.getByRole('button', { name: 'Set up BusinessLessons' }));
+  await settle();
+  expect(screen.getByText('This profile is for App Development')).toBeTruthy();
+  expect(screen.queryByRole('button', { name: 'Save source' })).toBeNull();
+  expect(call.mock.calls.map(([route]) => route)).toEqual(['status', 'importProfile']);
+});
+
+it('lets a profile use its current folder or a chosen replacement and saves only the final token', async () => {
+  const call = vi.fn(async (route: string, _params: unknown) => {
+    if (route === 'importProfile') return ok({ namespace: 'bl', token: 'original', label: 'first.git' });
+    if (route === 'chooseRepository') return ok({ namespace: 'bl', token: 'replacement', label: 'next.git' });
+    return ok(status(route === 'saveSource' ? 'indexing' : 'not-configured'));
+  });
+  mount(call);
+  await settle();
+  fireEvent.click(screen.getByRole('button', { name: 'Import source profile…' }));
+  await settle();
+  const save = screen.getByRole('button', { name: 'Save source' });
+  expect(document.activeElement).toBe(save);
+  fireEvent.click(screen.getByRole('button', { name: 'Choose repository…' }));
+  await settle();
+  expect(call).toHaveBeenCalledWith('chooseRepository', { namespace: 'bl', token: 'original' });
+  expect(screen.getByText('Selected BusinessLessons: next.git')).toBeTruthy();
+  expect(call.mock.calls.some(([route]) => route === 'saveSource')).toBe(false);
+  fireEvent.click(save);
+  await settle();
+  expect(call).toHaveBeenCalledWith('saveSource', { expectedRevision: 'a'.repeat(64), token: 'replacement' });
+  expect(screen.getByText('Indexing')).toBeTruthy();
+});
