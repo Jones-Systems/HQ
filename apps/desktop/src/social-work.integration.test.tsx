@@ -159,14 +159,9 @@ async function arrangeSocial() {
   await user.click(socialNav().getByRole('button', { name: 'Library' }));
   const filters = within(await within(main()).findByRole('group', { name: 'Filter drafts' }, FAST));
   await user.selectOptions(filters.getByLabelText('Channel'), 'LinkedIn');
-  const search = filters.getByLabelText('Search');
-  await user.click(search);
-  await user.paste('autumn');
+  await user.type(filters.getByLabelText('Search'), 'autumn');
   await user.click(within(main()).getByRole('button', { name: /^Autumn blend tasting notes/u }));
-  const body = await within(main()).findByLabelText('Body', undefined, FAST) as HTMLTextAreaElement;
-  await user.click(body);
-  body.setSelectionRange(body.value.length, body.value.length);
-  await user.paste(' A fourth cup for November.');
+  await user.type(await within(main()).findByLabelText('Body', undefined, FAST), ' A fourth cup for November.');
 }
 
 async function expectSocialRestored() {
@@ -371,13 +366,13 @@ describe('cross-domain round trips', () => {
     render(<App />);
     await openSocial();
     for (const item of SOCIAL_NAV) {
-      fireEvent.click(socialNav().getByRole('button', { name: new RegExp(`^${escape(item.label)}`, 'u') }));
+      await user.click(socialNav().getByRole('button', { name: new RegExp(`^${escape(item.label)}`, 'u') }));
       await waitFor(() => expect(socialNav().getByRole('button', { name: new RegExp(`^${escape(item.label)}`, 'u') })
         .getAttribute('aria-current')).toBe('page'), FAST);
     }
     await openWork();
     for (const item of WORK_NAV) {
-      fireEvent.click(workNav().getByRole('button', { name: item.label }));
+      await user.click(workNav().getByRole('button', { name: item.label }));
       expect(workNav().getByRole('button', { name: item.label }).getAttribute('aria-current')).toBe('page');
     }
     for (let round = 0; round < 3; round += 1) {
