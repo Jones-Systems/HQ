@@ -1,4 +1,4 @@
-import { useMemo, useState, type KeyboardEvent } from 'react';
+import { useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import { Button, Menu, Popover, useListMotion } from '@hq/ui';
 import {
   DATE_KIND_IDS, DATE_KIND_LABEL, dateState, formatDay, formatTime, matchesFilters, type ItemPatch,
@@ -29,10 +29,28 @@ function backlogGroup({ item }: PlanCard, today: string) {
 function revealDate(row: HTMLElement) {
   const days = row.closest<HTMLElement>('.wv-week-days');
   if (!days || days.closest('[inert], [hidden]')) return;
-  const area = days.getBoundingClientRect();
-  const card = row.getBoundingClientRect();
-  if (card.top < area.top || card.height > area.height) days.scrollTop += card.top - area.top;
-  else if (card.bottom > area.bottom) days.scrollTop += card.bottom - area.bottom;
+  const reveal = () => {
+    const area = days.getBoundingClientRect();
+    const card = row.getBoundingClientRect();
+    if (card.top < area.top || card.height > area.height) days.scrollTop += card.top - area.top;
+    else if (card.bottom > area.bottom) days.scrollTop += card.bottom - area.bottom;
+    return days.scrollTop;
+  };
+  let offset = reveal();
+  if (typeof ResizeObserver === 'undefined') return;
+  // Opening notification history or enlarging text changes the available
+  // height. Stop following this placement as soon as the reader moves on.
+  const observer = new ResizeObserver(() => {
+    if (days.scrollTop !== offset || !days.contains(row) || days.closest('[inert], [hidden]')
+      || (days.contains(document.activeElement) && !row.contains(document.activeElement))) {
+      observer.disconnect();
+      return;
+    }
+    offset = reveal();
+  });
+  observer.observe(days);
+  observer.observe(row);
+  return observer;
 }
 
 export function PlanWeekView() {
@@ -41,6 +59,11 @@ export function PlanWeekView() {
   const [editor, setEditor] = useState<ScheduleTarget | null>(null);
   const board = useMemo(() => planBoard(env.state.items.filter((it) => matchesFilters(it, env.filters)), env.settings, env.today, offset),
     [env.state.items, env.filters, env.settings, env.today, offset]);
+  const follow = useRef<ResizeObserver | undefined>(undefined);
+  useLayoutEffect(() => () => {
+    follow.current?.disconnect();
+    follow.current = undefined;
+  }, [board.start]);
   const zones = ['backlog', ...board.days, 'week'];
   const root = useListMotion<HTMLDivElement>(zones.flatMap((z) => board.zones[z]!.map((c) => `${z}/${cardKey(c)}`)));
   const label = (z: string) => z === 'backlog' ? 'Backlog' : z === 'week' ? 'This week, no day' : formatDay(z, { weekday: true });
@@ -60,6 +83,7 @@ export function PlanWeekView() {
     if (reason) { env.announce(reason); return; }
     const week = root.current;
     const days = week?.querySelector('.wv-week-days');
+    follow.current?.disconnect();
     const scroll = days?.scrollTop;
     const restoreFocus = node(card)?.contains(document.activeElement);
     const ok = await env.run(env.store.patch(item.id, patch, item.revision), `${badge} · “${item.title}”.`);
@@ -69,7 +93,10 @@ export function PlanWeekView() {
       const destination = placement ?? node(card);
       // Respect manual scrolling during a slow write. A removed or undone
       // date can have another card in view, which must not become the target.
-      if (ok && placement && !point && days?.scrollTop === scroll) revealDate(placement);
+      if (ok && placement && !point && days?.scrollTop === scroll) {
+        follow.current?.disconnect();
+        follow.current = revealDate(placement);
+      }
       if (restoreFocus && document.activeElement === document.body) destination?.focus();
       if (ok) settleInto(destination, point);
       else if (!isPending(env.store.getState(), item.id)) shake(destination);

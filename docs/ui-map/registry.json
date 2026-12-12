@@ -1022,7 +1022,7 @@
     "switching domain clears the previous domain's transient toasts; kept: unknown and loading results, toasts with an action (Undo, Retry, Check), toasts raised in Settings and the shell's own",
     "a service-status change is not toasted for the domain whose own status line is on screen",
     "Passive confirmations pass pointer input through. Earlier Undo actions remain accessible through the notification disclosure",
-    "Desktop Weekly plan uses the scope row for a Work confirmation while the week is active and unobstructed. Notification identity, timers, F8, dismissal and earlier actions stay with this viewport"
+    "Desktop Weekly plan uses its scope row for Work confirmations and expanded history while the week is active and unobstructed. Notification identity, timers, F8, dismissal and earlier actions stay with this viewport"
    ],
    "keyboard": [
     "F8 moves focus into the newest active toast and back out"
@@ -13596,7 +13596,7 @@
     "For an unconfirmed write, the message clears on reconciliation and the status or recovery notice owns Check. Other unknown feedback can carry its own Check",
     "The desktop folds earlier confirmations during bursts. Undo and dismiss keep their own hit areas",
     "An early Undo waits for the matching save. Repeating the gesture cannot act on the preceding capture while the reversal is in progress.",
-    "In Weekly plan a single success uses the reserved row above the week. Expanded history and priority notices retain the floating stack"
+    "Work confirmations and earlier successes scroll in the reserved row above Weekly plan. Enlarged labels wrap. Priority and mixed notifications keep the floating stack"
    ],
    "keyboard": [
     "F8 moves focus to the newest active toast and back",
@@ -14514,7 +14514,7 @@
     "View hours opens Calendar Week. A day heading opens Day on double-click or keyboard activation",
     "Weekly planning shortcuts explains movement, capture and scheduling. Drag previews the drop effect. Touch uses a 320 ms hold. Escape or a lost window cancels the gesture. Paused cards explain why they cannot move",
     "Returning from a Wiki page restores the visible week, backlog and day list positions, and focus on the original card when still available.",
-    "The desktop week reserves its scope row for save confirmation and Undo. A saved date comes into view in the days pane without undoing a manual scroll during the write"
+    "The desktop week reserves its scope row for save confirmation and Undo. A saved date remains in view when the confirmation row grows. Scrolling the days manually ends this behavior"
    ],
    "keyboard": [
     "Page Up/Down changes weeks, T returns to this week and W opens hours",

@@ -1,18 +1,23 @@
-/* In Weekly plan the last day and its actions occupy the corner where
-   confirmations usually sit. Use the scope row instead, keeping a single
-   viewport and the same notification, focus, timer and Undo across moves. */
+/* Reserve a line above the dates. Keep the same notification, focus, timer
+   and Undo when moving to and from the shell's floating position. */
 @supports (anchor-name: --work-week-status) and (width: anchor-size(width)) {
-  .shell { --week-status-height: max(46px, 3rem); }
   .shell .wv[data-view="week"] > .wv-topline {
     anchor-name: --work-week-status;
-    min-block-size: var(--week-status-height);
+    min-block-size: max(46px, 3rem, 2.6lh);
   }
 
-  /* Expanded history and priority messages need the full floating stack.
-     Never anchor it to a page hidden by Settings, navigation or a sheet. */
+  /* Allow room for two ordinary messages or a larger text line. Older or
+     longer entries scroll here independently of both the disclosure and days. */
+  .shell:has(> .hq-toast-viewport--compact .hq-toast-more[aria-expanded="true"]):has(> .hq-toast-viewport--compact [data-toast-id^="work-feedback-"] .hq-toast--success)
+    .wv[data-view="week"] > .wv-topline {
+    min-block-size: max(6rem, 2.6lh);
+  }
+
+  /* Only a stack of Work successes belongs here. Keep priority notices in
+     their usual position and never anchor to a hidden or inert workspace. */
   .shell:has(> .workspace:not([inert]) > main:not([hidden]) .wd-page:not([inert]) .wv[data-view="week"])
     > .hq-toast-viewport--compact:has(.hq-toast-slot:not([inert])[data-toast-id^="work-feedback-"] .hq-toast--success) {
-    &:not(:has(.hq-toast-more[aria-expanded="true"], .hq-toast-slot:not([inert]) ~ .hq-toast-slot:not([inert]))) {
+    &:not(:has(.hq-toast-slot:not([inert], [data-toast-id^="work-feedback-"]), .hq-toast-slot:not([inert]) .hq-toast:not(.hq-toast--success))) {
       position-anchor: --work-week-status;
       inset: auto;
       top: anchor(top);
@@ -29,23 +34,30 @@
         align-self: center;
         max-width: 32%;
         margin-inline-end: var(--hq-space-xs);
+        white-space: normal;
+        overflow-wrap: anywhere;
         box-shadow: none;
         background: var(--hq-surface-hover);
       }
-      & .hq-toast-list { flex: 1; min-width: 0; padding: 0; margin: 0; overflow: visible; }
-      & .hq-toast-slot { width: 100%; margin: 0; }
+      & .hq-toast-list {
+        align-self: stretch;
+        flex: 1;
+        min-width: 0;
+        box-sizing: border-box;
+        padding: var(--hq-space-xs);
+        margin: 0;
+        overflow: hidden auto;
+        overscroll-behavior: contain;
+        pointer-events: auto;
+      }
+      & .hq-toast-slot { width: 100%; margin: 0; display: grid; align-items: center; flex: 1 0 auto; }
+      & .hq-toast-slot:not([inert]) + .hq-toast-slot { border-block-start: 1px solid var(--hq-border); }
       & .hq-toast-slot[inert] { position: absolute; visibility: hidden; }
       & .hq-toast {
-        padding-block: 0;
+        padding: 0 var(--hq-space-xs);
         background: transparent;
         box-shadow: none;
         border: none;
-      }
-      & .hq-toast-text {
-        max-height: calc(var(--week-status-height) - var(--hq-space-xs));
-        overflow-y: auto;
-        overscroll-behavior: contain;
-        pointer-events: auto;
       }
     }
   }

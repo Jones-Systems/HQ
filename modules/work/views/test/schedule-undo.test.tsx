@@ -6,15 +6,25 @@ import { setup as setupStore } from '../../core/test/queue-support';
 import { VIEW_TODAY, viewItems } from '../fixtures';
 import { setup } from './harness';
 
-afterEach(() => { cleanup(); vi.restoreAllMocks(); });
+afterEach(() => { cleanup(); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 
 it.each([false, true])('reveals the exact saved day unless the reader already scrolled (manual scroll %s)', async (manual) => {
   const item = viewItems().find((it) => it.id === 'ex-postcards')!;
   const { store, held, rec, container } = await setup({ view: 'week', items: [item] });
   const days = container.querySelector<HTMLElement>('.wv-week-days')!;
+  let paneHeight = 200;
+  let resize: (() => void) | undefined;
+  const disconnected = vi.fn();
+  vi.stubGlobal('ResizeObserver', class {
+    readonly notify: () => void;
+    constructor(notify: () => void) { this.notify = notify; }
+    observe(target: Element) { if (target === days) resize = this.notify; }
+    disconnect() { if (resize === this.notify) disconnected(); }
+    unobserve() {}
+  });
   const original = HTMLElement.prototype.getBoundingClientRect;
   vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
-    if (this === days) return new DOMRect(0, 100, 500, 200);
+    if (this === days) return new DOMRect(0, 100, 500, paneHeight);
     if (this.dataset.planItem === item.id && days.contains(this)) return new DOMRect(100, 275 - days.scrollTop, 300, 65);
     return original.call(this);
   });
@@ -28,6 +38,19 @@ it.each([false, true])('reveals the exact saved day unless the reader already sc
   await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
   expect(days.querySelector('[data-plan-item]')?.closest('[data-plan-zone]')?.getAttribute('data-plan-zone')).toBe(VIEW_TODAY);
   expect(days.scrollTop).toBe(manual ? 12 : 40);
+  if (manual) {
+    expect(resize).toBeUndefined();
+  } else {
+    expect(resize).toBeDefined();
+    paneHeight = 160;
+    resize!();
+    expect(days.scrollTop).toBe(80);
+    days.scrollTop = 20;
+    paneHeight = 120;
+    resize!();
+    expect(days.scrollTop).toBe(20);
+    expect(disconnected).toHaveBeenCalledOnce();
+  }
   expect(rec.writes()).toHaveLength(1);
 });
 
