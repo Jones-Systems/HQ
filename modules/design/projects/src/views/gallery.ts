@@ -39,8 +39,8 @@ const SEARCH = h('svg', { className: 'hqp-search-icon', width: 16, height: 16, v
 const FILTER = h('svg', { width: 16, height: 16, viewBox: '0 0 16 16', 'aria-hidden': true, focusable: false, fill: 'none', stroke: 'currentColor', strokeWidth: 1.5, strokeLinecap: 'round' },
   h('path', { d: 'M2 5h2m4 0h6M2 11h6m4 0h2' }), h('circle', { cx: 6, cy: 5, r: 2 }), h('circle', { cx: 10, cy: 11, r: 2 }));
 
-const Tile = memo(function Tile({ controller, item, resume, live, onOpenSource }: {
-  controller: ProjectsController; item: GalleryItem; resume: boolean;
+const Tile = memo(function Tile({ controller, item, resume, featured, live, onOpenSource }: {
+  controller: ProjectsController; item: GalleryItem; resume: boolean; featured: boolean;
   /** Only a measured, visible tile owns reads. The grid owns the prefetch window. */
   live: boolean;
   onOpenSource?: GalleryViewOptions['onOpenSource'];
@@ -57,10 +57,11 @@ const Tile = memo(function Tile({ controller, item, resume, live, onOpenSource }
       onClick: () => controller.openProject(item.projectId),
     },
     h(CaptureFrame, { loader: controller.thumbnails, preview: item.thumbnail, priority: 'visible', live, empty: summary?.versionCount === 0 ? 'No captures yet' : 'No preview' }),
-    h('span', { className: 'hqp-tile-label' },
+    h('span', { className: 'hqp-tile-info' },
       h('span', { className: 'hqp-tile-title' }, item.title),
-      resume ? h('span', { className: 'hqp-continue' }, h('span', null, 'Continue'), h(Chevron, { direction: 'right' })) : null),
-    h('span', { className: 'hqp-tile-meta' }, counts));
+      h('span', { className: 'hqp-tile-meta' }, counts),
+      resume || featured ? h('span', { className: 'hqp-continue' },
+        h('span', null, resume ? 'Continue' : 'Open project'), h(Chevron, { direction: 'right' })) : null));
   }
   const status = FRESHNESS_LABELS[item.freshness.status];
   const links = item.linkedProjectIds.length ? `Linked ×${item.linkedProjectIds.length}` : '';
@@ -100,7 +101,17 @@ function GalleryGrid({ controller, snapshot, options, focusKey, setFocusKey }: {
   const text = useSize(measure, { width: 13, height: 20 });
   const groups = snapshot.gallery;
   const single = groups.length === 1 && !groups[0]!.collapsed;
-  const metrics = useMemo(() => galleryMetrics(Math.max(0, viewport.width - 2 * EDGE), single, text), [viewport.width, single, text]);
+  const featured = single && groups[0]!.total === 1 && groups[0]!.items[0]?.kind === 'workspace';
+  const rowCapacity = useMemo(() => groups.reduce((max, group) => Math.max(max, group.total), 2), [groups]);
+  const metrics = useMemo(() => {
+    const width = Math.max(0, viewport.width - 2 * EDGE);
+    const base = galleryMetrics(width, single, text);
+    // Keep row positions independent of asynchronous summary and thumbnail arrivals.
+    const fill = Math.floor((width + base.gap) / rowCapacity) - base.gap;
+    const minTileWidth = Math.max(base.minTileWidth, 256, fill);
+    const tileHeight = Math.max(base.tileHeight, Math.min(400, Math.round(minTileWidth * .68)) + 2 * text.height + 20);
+    return { ...base, minTileWidth, tileHeight };
+  }, [viewport.width, single, rowCapacity, text]);
   const layout = useMemo(() => layoutGrid(groups, metrics), [groups, metrics]);
   const sourceButtons = options.onOpenSource !== undefined;
   const { index, buttons } = useMemo(() => {
@@ -120,7 +131,7 @@ function GalleryGrid({ controller, snapshot, options, focusKey, setFocusKey }: {
     if (target.y < top && target.y + target.height < top + height) top = target.y;
     else if (target.y > top && target.y + target.height > top + height) top = target.y + target.height - height;
   }
-  top = Math.max(0, Math.min(top, layout.totalHeight - height));
+  top = featured ? 0 : Math.max(0, Math.min(top, layout.totalHeight - height));
 
   const blocks = visibleBlocks(layout, top, height, metrics.tileHeight);
   const visible = new Set(visibleBlocks(layout, top, height).map((block) => block.key));
@@ -155,7 +166,9 @@ function GalleryGrid({ controller, snapshot, options, focusKey, setFocusKey }: {
   return h('div', {
     ref: scroller, className: 'hqp-scroller', tabIndex: -1, 'data-rendered-tiles': blocks.filter((block) => block.type === 'tile').length,
     'data-total-tiles': snapshot.registry.projects.length + snapshot.catalog.length,
-    style: { padding: EDGE, margin: -EDGE, height: layout.totalHeight + 2 * EDGE },
+    // A single project flows with its artwork and wrapping title. It has no other rows to position.
+    'data-featured': featured,
+    style: { padding: EDGE, margin: -EDGE, height: featured ? undefined : layout.totalHeight + 2 * EDGE },
     onKeyDown: navigate,
     onScroll: (event: { currentTarget: HTMLDivElement }) => {
       const next = event.currentTarget.scrollTop;
@@ -163,15 +176,15 @@ function GalleryGrid({ controller, snapshot, options, focusKey, setFocusKey }: {
     },
   },
   h('span', { ref: measure, className: 'hqp-measure', 'aria-hidden': true }),
-  h('div', { className: 'hqp-canvas', role: 'list', 'data-reflow': false, style: { height: layout.totalHeight } },
+  h('div', { className: 'hqp-canvas', role: 'list', 'data-reflow': false, style: { height: featured ? undefined : layout.totalHeight } },
     blocks.map((block) => block.type === 'header'
       ? single ? null : h('div', { key: block.key, className: 'hqp-cell hqp-cell-header', role: 'presentation', style: { top: block.y, height: block.height } },
         h(GroupHeader, { controller, block }))
       : h('div', {
         key: block.key, role: 'listitem', className: 'hqp-cell', 'data-visible': visible.has(block.key),
         'aria-posinset': index.get(block.key), 'aria-setsize': index.size,
-        style: { left: block.x, top: block.y, width: block.width, height: block.height },
-      }, h(Tile, { controller, item: block.item, resume: block.item.kind === 'workspace' && block.item.projectId === snapshot.session.activeProjectId,
+        style: featured ? undefined : { left: block.x, top: block.y, width: block.width, height: block.height },
+      }, h(Tile, { controller, item: block.item, featured, resume: block.item.kind === 'workspace' && block.item.projectId === snapshot.session.activeProjectId,
         live: viewport.measured && visible.has(block.key),
         onOpenSource: block.item.kind === 'source' ? options.onOpenSource : undefined })))));
 }

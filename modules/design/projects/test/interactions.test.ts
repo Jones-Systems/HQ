@@ -82,6 +82,8 @@ test('keyboard navigation mounts the distant card and restores focus after expli
   assert.ok(scroll > 0);
   await click(tile);
   assert.equal(document.activeElement, host.querySelector('h1'));
+  assert.equal(host.querySelector('.hqp-version-guide')?.textContent, 'Select a version to play, place on canvas or annotate.');
+  assert.equal(host.querySelector('[data-view="fake-view-3-1"]')?.getAttribute('data-layout'), 'series');
   assert.equal(host.querySelector('.hqp-version-actions'), null);
   const grip = host.querySelector<HTMLElement>('[role="separator"]')!;
   assert.equal(grip.getAttribute('aria-valuenow'), '228');
@@ -106,6 +108,49 @@ test('keyboard navigation mounts the distant card and restores focus after expli
   assert.equal(controller.getSnapshot().session.gallery.scroll, scroll);
   assert.match(document.activeElement?.textContent ?? '', /Continue/u);
   assert.equal(storage.writes().length, 0);
+});
+
+test('a pair fills the row and filtering to one project retains focus and selection on return', async (t) => {
+  const calls: string[] = [];
+  const { host, controller, button, click } = await mount(t, 2, {
+    gallery: { initialViewport: { width: 1172, height: 720 } },
+    actions: { play: (id) => calls.push(id) },
+  });
+  const cells = () => [...host.querySelectorAll<HTMLElement>('.hqp-cell[role="listitem"]')];
+  assert.equal(cells().length, 2);
+  assert.ok(cells().every((cell) => parseFloat(cell.style.width) > 550), 'two projects use both halves of the gallery');
+  await act(async () => { controller.setGalleryFilters({ query: 'Atlas 1' }); });
+  const cover = () => host.querySelector<HTMLButtonElement>('[data-featured="true"] button[data-key="workspace:fake-project-1"]')!;
+  assert.equal(cells().length, 1);
+  assert.equal(cells()[0]!.style.height, '', 'the only cover can grow with its aspect ratio and caption');
+  assert.match(cover().textContent ?? '', /Open project/u);
+  await click(cover());
+  const card = () => host.querySelector<HTMLButtonElement>('[data-layout="landscape"] button[data-version]')!;
+  assert.equal(card().getAttribute('aria-description'), 'Select a version to play.');
+  assert.equal(host.querySelector('.hqp-version-guide')?.textContent, 'Select a version to play.');
+  assert.equal(host.querySelector('.hqp-version-actions'), null);
+  const fold = host.querySelector<HTMLButtonElement>('.hqp-view-title button')!;
+  await click(fold);
+  assert.equal(host.querySelector('.hqp-version-guide'), null, 'no unselectable actions while all versions are collapsed');
+  await click(fold);
+  card().focus();
+  await click(card());
+  assert.equal(document.activeElement, card());
+  assert.equal(card().getAttribute('aria-pressed'), 'true');
+  assert.equal(host.querySelectorAll('.hqp-version-actions button').length, 1);
+  assert.deepEqual(calls, []);
+  await click(button('Play'));
+  assert.deepEqual(calls, ['fake-version-1-1-1']);
+  await click(button('All projects'));
+  assert.equal(document.activeElement, cover());
+  assert.match(cover().textContent ?? '', /Continue/u);
+  await click(cover());
+  assert.equal(card().getAttribute('aria-pressed'), 'true');
+  assert.deepEqual(calls, ['fake-version-1-1-1'], 'returning does not replay a version action');
+  await click(button('All projects'));
+  await click(button('Clear filters'));
+  assert.equal(host.querySelector('[data-featured="true"]'), null);
+  assert.equal(cells().length, 2);
 });
 
 test('empty, ready and filtered galleries show setup once and request only visible portraits with zero prefetch', async (t) => {
@@ -149,12 +194,16 @@ test('empty, ready and filtered galleries show setup once and request only visib
   assert.ok(image);
   assert.equal(image.getAttribute('width'), '12');
   assert.equal(image.getAttribute('height'), '26');
+  assert.equal(Number(source.querySelector<HTMLElement>('.hqp-frame')?.style.getPropertyValue('--hqp-ratio')), 12 / 26);
   assert.deepEqual(thumbnails.requested, [portrait.digest]);
   assert.equal(host.querySelector('.hqp-scroller + .hqp-folders > button'), button('Choose folder'));
   await click(source);
   assert.equal(opens.length, 1);
   assert.equal(opens[0]![0], sources[0]!.sourceProjectId);
   assert.equal(opens[0]![1], source);
+  await act(async () => { catalog.replace([sources[0]!]); });
+  assert.equal(host.querySelector('[data-featured="true"]'), null, 'a lone read-only source never offers to open a workspace');
+  await act(async () => { catalog.replace(sources); });
   await click(button('Filters'));
   await press(host.querySelector<HTMLSelectElement>('.hqp-filter-panel select')!, 'Escape');
   assert.equal(document.activeElement, button('Filters'));

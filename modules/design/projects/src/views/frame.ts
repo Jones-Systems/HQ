@@ -1,4 +1,4 @@
-import { createElement as h, useState } from 'react';
+import { createElement as h, useState, type CSSProperties } from 'react';
 import type { PreviewRef } from '../contract.ts';
 import type { Priority, ThumbnailLoader } from '../loader.ts';
 import { useThumbnail } from './hooks.ts';
@@ -15,6 +15,10 @@ export interface CaptureFrameProps {
   readonly empty?: string;
 }
 
+export function previewRatio(preview: PreviewRef | undefined) {
+  return preview?.w && preview.h ? preview.w / preview.h : undefined;
+}
+
 /**
  * A capture's frame. While the image loads the frame shows a placeholder; when it arrives it replaces the placeholder
  * as a cut. Neither the image nor anything around it gets a filter, blend mode, opacity or animation.
@@ -24,6 +28,8 @@ export function CaptureFrame({ loader, preview, priority, live = true, fit = 'co
   const state = useThumbnail(loader, live ? preview : undefined, priority);
   const [failed, setFailed] = useState<string | null>(null);
   const [intrinsic, setIntrinsic] = useState<{ digest: string; ratio: number } | null>(null);
+  const ratio = intrinsic && intrinsic.digest === preview?.digest ? intrinsic.ratio : previewRatio(preview);
+  const style = ratio ? { '--hqp-ratio': ratio } as CSSProperties : undefined;
   if (!preview || state.status === 'error' || failed === preview.digest) {
     return h('span', { className: 'hqp-frame hqp-frame-empty', 'data-digest': preview?.digest },
       h('svg', { width: 32, height: 32, viewBox: '0 0 32 32', 'aria-hidden': true, focusable: false, fill: 'none', stroke: 'currentColor', strokeWidth: 1.5, strokeLinecap: 'round', strokeLinejoin: 'round' },
@@ -34,8 +40,7 @@ export function CaptureFrame({ loader, preview, priority, live = true, fit = 'co
   }
   if (state.status === 'ready') {
     // Fit the invariant artwork matte to the raster. The surrounding mount belongs to the chrome.
-    const ratio = intrinsic?.digest === preview.digest ? intrinsic.ratio : preview.w && preview.h ? preview.w / preview.h : null;
-    return h('span', { className: `hqp-frame hqp-frame-${fit}`, 'data-digest': preview.digest },
+    return h('span', { className: `hqp-frame hqp-frame-${fit}`, 'data-digest': preview.digest, style },
       h('span', { className: 'hqp-reveal', 'data-hq-content': 'captured',
         style: fit === 'contain' && ratio ? { width: `min(100%, ${ratio * 100}cqh)`, height: `min(100%, ${100 / ratio}cqw)` } : undefined },
         h('img', { key: preview.digest, className: 'hqp-thumb', src: state.value, alt: '', decoding: 'async', draggable: false,
@@ -48,6 +53,6 @@ export function CaptureFrame({ loader, preview, priority, live = true, fit = 'co
           onError: () => setFailed(preview.digest),
           ...(preview.w && preview.h ? { width: preview.w, height: preview.h } : {}) })));
   }
-  return h('span', { className: 'hqp-frame hqp-frame-pending', 'aria-hidden': true, 'data-digest': preview.digest },
+  return h('span', { className: 'hqp-frame hqp-frame-pending', 'aria-hidden': true, 'data-digest': preview.digest, style },
     h(ui.Skeleton, { shape: 'block', className: 'hqp-skeleton' }));
 }
