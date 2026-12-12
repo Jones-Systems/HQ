@@ -15,7 +15,8 @@ export function ScreenReviewDialog({ close, back, title, ...props }: SavedScreen
   return <Portal>
     <Dialog open className="hqd-screen-review" title={`Review ${title}`} onClose={close}>
       <Button size="sm" className="hqd-review-return" onClick={close}>{back}</Button>
-      <Opening key={JSON.stringify([props.project.id, props.versionId, props.captureDigest])} fallback={<p role="status">Opening review…</p>}>
+      <Opening key={JSON.stringify([props.project.id, props.versionId, props.captureDigest])}
+        fallback={<p role="status">{props.claimVisualEdit ? 'Opening visual edit…' : 'Opening review…'}</p>}>
         <Review {...props} />
       </Opening>
     </Dialog>
