@@ -3,11 +3,13 @@ import assert from 'node:assert/strict';
 import { execFile, spawn } from 'node:child_process';
 import { promisify } from 'node:util';
 import { writeFile, access } from 'node:fs/promises';
+import { readFileSync } from 'node:fs';
 import { resolve, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { run } from '../../src/cli.ts';
 import { conforms } from '../../src/schema.ts';
 import { schemas } from '../../src/commands.ts';
+import { scratch } from '../write-fixtures.mjs';
 import { withService, plannerRoot } from './service.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -258,12 +260,18 @@ for (const signal of ['SIGINT', 'SIGTERM']) test(`write-fixtures scratch with pa
   }
 });
 
-test('delayed mkdtemp racing with SIGTERM never spawns a child or leaks scratch', { skip: optIn }, async () => {
-  const script = `import fsPromises from 'node:fs/promises';
+test('delayed mkdtemp racing with SIGTERM never spawns a child or leaks scratch', { skip: optIn }, async t => {
+  const files = await scratch(t);
+  const reportPath = files.path('shutdown-report.json');
+  const script = `import { writeFileSync } from 'node:fs';
+    import fsPromises from 'node:fs/promises';
     import cp from 'node:child_process';
     import { syncBuiltinESMExports } from 'node:module';
+    const reportPath = ${JSON.stringify(reportPath)};
     const origMkdtemp = fsPromises.mkdtemp, origSpawn = cp.spawn;
     let mkdtempCalls = 0, spawnCalls = 0, releaseDelayed, delayedRoot;
+    const spawnedPids = [];
+    const saveReport = () => writeFileSync(reportPath, JSON.stringify({ delayedRoot, spawnCalls, spawnedPids }));
     const delayedStarted = new Promise(done => { globalThis.__onDelayed = done; });
     fsPromises.mkdtemp = async (...args) => {
       mkdtempCalls++;
@@ -271,12 +279,19 @@ test('delayed mkdtemp racing with SIGTERM never spawns a child or leaks scratch'
         globalThis.__onDelayed();
         await new Promise(done => { releaseDelayed = done; });
         delayedRoot = await origMkdtemp(...args);
-        process.stdout.write(JSON.stringify({ delayedRoot, spawnCalls }) + '\\n');
+        saveReport();
         return delayedRoot;
       }
       return origMkdtemp(...args);
     };
-    cp.spawn = (...args) => { spawnCalls++; return origSpawn(...args); };
+    cp.spawn = (...args) => {
+      spawnCalls++;
+      const child = origSpawn(...args);
+      if (child.pid) spawnedPids.push(child.pid);
+      saveReport();
+      return child;
+    };
+    process.on('exit', saveReport);
     syncBuiltinESMExports();
     const { withService } = await import(${JSON.stringify(new URL('./service.mjs', import.meta.url).href)});
     process.prependListener('SIGTERM', () => { setTimeout(() => releaseDelayed?.(), 40); });
@@ -289,7 +304,6 @@ test('delayed mkdtemp racing with SIGTERM never spawns a child or leaks scratch'
     });
     await first;`;
   const runner = spawn(process.execPath, ['--input-type=module', '-e', script], { stdio: ['ignore', 'pipe', 'pipe'] });
-  const messages = [];
   let stderr = '';
   runner.stderr.on('data', chunk => { stderr += chunk; });
   try {
@@ -302,7 +316,6 @@ test('delayed mkdtemp racing with SIGTERM never spawns a child or leaks scratch'
         buf += chunk;
         for (const line of buf.split('\n').slice(0, -1)) {
           const msg = JSON.parse(line);
-          messages.push(msg);
           if (msg.firstPid) { clearTimeout(timer); done(msg); }
         }
         buf = buf.slice(buf.lastIndexOf('\n') + 1);
@@ -314,12 +327,13 @@ test('delayed mkdtemp racing with SIGTERM never spawns a child or leaks scratch'
     });
     runner.kill('SIGTERM');
     assert.deepEqual(await exited, { code: 143, signal: null }, stderr);
-    const delayed = messages.find(m => m.delayedRoot);
-    assert.ok(delayed, `expected delayed mkdtemp to complete before exit; saw ${JSON.stringify(messages)}`);
-    assert.equal(delayed.spawnCalls, 1, 'delayed service must not spawn a child after shutdown begins');
+    const report = JSON.parse(readFileSync(reportPath, 'utf8'));
+    assert.ok(report.delayedRoot, `expected delayed mkdtemp to complete before exit; saw ${JSON.stringify(report)}`);
+    assert.equal(report.spawnCalls, 1, 'delayed service must not spawn a child after shutdown begins');
+    assert.deepEqual(report.spawnedPids, [first.firstPid]);
     await assert.rejects(access(first.firstRoot), { code: 'ENOENT' });
     assert.throws(() => process.kill(first.firstPid, 0), { code: 'ESRCH' });
-    await assert.rejects(access(delayed.delayedRoot), { code: 'ENOENT' });
+    await assert.rejects(access(report.delayedRoot), { code: 'ENOENT' });
   } finally {
     if (runner.exitCode === null && runner.signalCode === null) {
       await new Promise(done => { runner.once('close', done); runner.kill('SIGTERM'); });
