@@ -3,7 +3,8 @@ import { createContext, useContext, useEffect, useId, useRef, useState, type Rea
 import type { AttachmentId, ClarificationId, Destination, RequestDraft, SourceRef } from '../src/contract.ts';
 import type { RequestSession, SessionState } from '../src/session.ts';
 import { GuardedButton } from './GuardedButton.tsx';
-import { formatBytes, holdReason, saveLabel, saveTone } from './model.ts';
+import { formatBytes, holdReason, saveLabel, saveTone, type StepProgress } from './model.ts';
+import { RequestStepper } from './RequestStepper.tsx';
 import './DraftEditor.css';
 
 /** Only the desktop composition can resolve a saved source. The editor never receives image bytes. */
@@ -30,9 +31,11 @@ export interface DraftEditorProps {
   readonly onOpenRuns?: () => void;
   /** Put the cursor in the title when the editor first appears, for a request that was just created. */
   readonly focusTitle?: boolean;
+  /** In the hosted review path, place progress next to the local freeze action. */
+  readonly freezeProgress?: StepProgress | null;
 }
 
-export function DraftEditor({ session, state, draft, newId, destinationOffer = null, sourceLabel, onOpenRuns, focusTitle = false }: DraftEditorProps) {
+export function DraftEditor({ session, state, draft, newId, destinationOffer = null, sourceLabel, onOpenRuns, focusTitle = false, freezeProgress }: DraftEditorProps) {
   const toast = useToast();
   const disabled = !session.editable;
   const hold = holdReason(state);
@@ -185,7 +188,8 @@ export function DraftEditor({ session, state, draft, newId, destinationOffer = n
     <div className="hqr-destination">
       {destination.kind === 'existing-thread'
         ? <p>{destination.label}</p>
-        : <p className="hqr-muted">No destination chosen yet. Without one, Runs cannot send or simulate this request.</p>}
+        : <p className="hqr-muted">No destination chosen yet. {freezeProgress
+          ? 'Use Review handoff to check the recipient and text.' : 'Without one, Runs cannot send or simulate this request.'}</p>}
       {destination.kind === 'existing-thread' && !destinationOffer && !state.sends.length &&
         <GuardedButton variant="ghost" unavailable={hold}
           onClick={() => { session.edit({ type: 'set-destination', destination: { kind: 'unassigned' } }); }}>Clear destination</GuardedButton>}
@@ -198,12 +202,14 @@ export function DraftEditor({ session, state, draft, newId, destinationOffer = n
     </div>
 
     <footer className="hqr-freeze">
-      <GuardedButton variant="primary" unavailable={freezeReason} reasonId={blockersId}
+      {freezeProgress && <RequestStepper progress={freezeProgress} />}
+      <GuardedButton variant={freezeProgress ? 'secondary' : 'primary'} unavailable={freezeReason} reasonId={blockersId}
         busy={state.busy === 'freezing'} busyLabel="Freezing" onClick={() => { void freeze(); }}>Freeze request</GuardedButton>
       <div id={blockersId} className="hqr-freeze-notes">
         {freezeReason
           ? <ul className="hqr-blockers" aria-label="Why freezing is unavailable">{(hold ? [hold] : state.blockers).map((reason) => <li key={reason}>{reason}</li>)}</ul>
-          : <p className="hqr-hint">Freezing records an immutable packet. It does not send anything.</p>}
+          : <p className="hqr-hint">{freezeProgress ? 'Save a fixed copy on this device. Nothing is sent.'
+            : 'Freezing records an immutable packet. It does not send anything.'}</p>}
       </div>
     </footer>
   </section>;

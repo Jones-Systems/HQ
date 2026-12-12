@@ -1,5 +1,5 @@
 import { Button, InlineNotice, useAsyncAction } from '@hq/ui';
-import { useState, useSyncExternalStore, type ComponentType } from 'react';
+import { useState, useSyncExternalStore, type ComponentType, type ReactElement } from 'react';
 import type {
   CandidateId, CompareSlotProps, DispatchSlot, HandoffStatusPort, NavigationPort, ReturnedCandidate, ReturnsPort,
 } from '../src/contract.ts';
@@ -45,12 +45,14 @@ export interface RequestsViewProps {
   readonly simulationLabel?: string | null;
   readonly sourceLabel?: (versionId: string) => string | null;
   readonly focusTitle?: boolean;
+  /** The host owns destination review and Work planning. Neither starts a send. */
+  readonly reviewActions?: ReactElement | null;
 }
 
 /** The request lifecycle surface: draft, clarify, freeze, review. */
 export function RequestsView({
   session, CompareSlot, dispatch = null, candidate: supplied = null, statusPort = null, returnsPort = null, navigation = null, now, newId,
-  showReturns = true, showRuns = true, onOpenReturned, destinationOffer = null, simulationLabel = null, sourceLabel, focusTitle = false,
+  showReturns = true, showRuns = true, onOpenReturned, destinationOffer = null, simulationLabel = null, sourceLabel, focusTitle = false, reviewActions,
 }: RequestsViewProps) {
   const state = useSyncExternalStore((listener) => session.subscribe(listener), () => session.state, () => session.state);
   const [selected, setSelected] = useState<CandidateId | null>(null);
@@ -70,7 +72,7 @@ export function RequestsView({
           <span className="hqr-muted">Source</span>{' '}
           <strong>{source ? sourceLabel?.(source.versionId) || versionName(source.versionId) : `${sources.length} versions`}</strong>
         </p>}
-        <RequestStepper progress={progress} />
+        {reviewActions ?? <RequestStepper progress={progress} />}
       </div>
       {state.readOnly && <InlineNotice tone="info" live="off" title="Opened read-only">{state.readOnly} Nothing will be changed.</InlineNotice>}
       {state.unknown && <InlineNotice tone="unknown" title="Outcome unknown"
@@ -92,6 +94,7 @@ export function RequestsView({
       </div>}
       {state.draft ? <div className="hqr-draft">
         <DraftEditor session={session} state={state} draft={state.draft} newId={newId} destinationOffer={destinationOffer}
+          freezeProgress={reviewActions ? progress : null}
           sourceLabel={sourceLabel} onOpenRuns={openRuns} focusTitle={focusTitle} />
       </div> : <p className="hqr-empty">No editable draft.</p>}
       <PacketHistory session={session} state={state} dispatch={dispatch} now={clock} navigation={navigation} />

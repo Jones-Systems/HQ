@@ -1,5 +1,5 @@
-import { useEffect, useRef, useState } from 'react';
-import { Button, Dialog, InlineNotice, Portal, Select } from '@hq/ui';
+import { useEffect, useId, useRef, useState } from 'react';
+import { Button, Dialog, InlineNotice, Portal, Select, Tooltip } from '@hq/ui';
 import type { JonesReviewTarget, JonesReviewTargets, JonesSelection } from '@hq/contracts/jones-code';
 import { reviewedDestination, type ReviewFlags } from '../../compose/review-destination.ts';
 import type { DecisionPacket, RequestDraft } from '../../../requests/src/contract.ts';
@@ -14,11 +14,16 @@ export function ThreadHandoff(props: Props) {
   const [reviewing, setReviewing] = useState(false);
   const [flags, setFlags] = useState<ReviewFlags>({ external: false, destructive: false });
   const hold = handoffHold(props.session, props.draft);
+  const description = useId();
+  const hint = hold ?? 'Check the text and destination before choosing what to share.';
   return <div className="hqd-share">
-    <span>{hold ?? 'Private until you choose what to copy.'}</span>
-    <Button size="sm" variant="secondary" aria-disabled={!!hold} onClick={() => { if (!hold) setReviewing(true); }}>
-      Review handoff
-    </Button>
+    <Tooltip content={hint}>
+      <Button size="sm" variant="primary" aria-haspopup="dialog" aria-disabled={!!hold} aria-describedby={description}
+        onClick={() => { if (!hold) setReviewing(true); }}>
+        Review handoff
+      </Button>
+    </Tooltip>
+    <span id={description} className={hold ? 'hqd-action-hint' : 'hq-sr-only'}>{hint}</span>
     {reviewing && <Review {...props} flags={flags} setFlags={setFlags} close={() => setReviewing(false)} />}
   </div>;
 }

@@ -1,4 +1,4 @@
-import { Button, Dialog, Portal, StatusChip, useAsyncAction } from '@hq/ui';
+import { Button, Dialog, Portal, StatusChip, Tooltip, useAsyncAction } from '@hq/ui';
 import { useContext, useId, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
 import type { DecisionPacket, NavigationPort, RequestDraft } from '../../../requests/src/contract.ts';
 import type { RequestSession } from '../../../requests/src/session.ts';
@@ -81,11 +81,14 @@ function PlanReview({ host, session }: { host: ReviewPlanPort; session: RequestS
     }
   }
 
+  const message = hold ?? (error ? 'Couldn’t verify the saved request. Reopen it and try again.'
+    : 'Link a Work card without sharing the draft text.');
   return <div className="hqd-plan-review">
-    <span id={note} role="status">{hold ?? (error ? 'Couldn’t verify the saved request. Reopen it and try again.'
-      : 'Link a Work card without sharing the draft text.')}</span>
-    <Button size="sm" aria-describedby={note} aria-disabled={!!hold} busy={checking} busyLabel="Checking"
-      onClick={() => void plan()}>Plan review</Button>
+    <Tooltip content={message}>
+      <Button size="sm" aria-haspopup="dialog" aria-describedby={note} aria-disabled={!!hold} busy={checking} busyLabel="Checking"
+        onClick={() => void plan()}>Plan review</Button>
+    </Tooltip>
+    <span id={note} role="status" className={error && !hold ? 'hqd-action-hint' : 'hq-sr-only'}>{message}</span>
   </div>;
 }
 
@@ -100,16 +103,22 @@ export function RequestsSection({ env, session, navigation, returnPacket, handof
     const marker = section.current?.querySelector(`.hqr-packets code[title="${digest}"]`);
     marker?.closest('li')?.querySelector('button')?.focus();
   }, [digest]);
+  const planning = plan && !example && state.draft
+    ? <PlanReview key={JSON.stringify([plan.projectId, state.requestId])} session={session} host={plan} /> : null;
+  const actions = handoff && state.draft && !example
+    ? <div className="hqd-draft-actions" role="group" aria-label="Draft actions">
+      {planning}
+      <ThreadHandoff key={state.requestId} host={handoff} session={session} draft={state.draft}
+        onPrepared={navigation ? packet => navigation.navigate({ type: 'open-packet', requestId: packet.lineage.requestId, packetId: packet.packetId }) : undefined} />
+    </div> : null;
   return <section ref={section} className="hqd-request-section" aria-label="Requests">
     {state.conflictingDraft && <DraftConflict session={session} saved={state.conflictingDraft} />}
-    {plan && !example && state.draft && <PlanReview key={JSON.stringify([plan.projectId, state.requestId])} session={session} host={plan} />}
-    {handoff && state.draft ? <ThreadHandoff key={state.requestId} host={handoff} session={session} draft={state.draft}
-      onPrepared={navigation ? packet => navigation.navigate({ type: 'open-packet', requestId: packet.lineage.requestId, packetId: packet.packetId }) : undefined} /> :
-    <div className="hqd-section-notice" role="note"><StatusChip tone="info" label={example ? 'Simulation' : 'Connection'} /><p>{example
+    {!actions && planning}
+    {!actions && <div className="hqd-section-notice" role="note"><StatusChip tone="info" label={example ? 'Simulation' : 'Connection'} /><p>{example
       ? `${SIMULATION_LABEL}. Frozen packets can be simulated from Runs.`
       : 'Prepare a request here. Runs shows the connected destination and requires an explicit confirmation to send.'}</p></div>}
     {state.candidates.length > 0 && <ReturnChips candidates={state.candidates} />}
-    <RequestsView session={session} CompareSlot={env.compareSlot} newId={env.newId}
+    <RequestsView session={session} reviewActions={actions} CompareSlot={env.compareSlot} newId={env.newId}
       dispatch={null} navigation={navigation} now={env.clock.now()}
       showReturns={onOpenReturned === undefined} showRuns={false} onOpenReturned={onOpenReturned}
       destinationOffer={example ? SIMULATION_OFFER : null} simulationLabel={SIMULATION_LABEL}

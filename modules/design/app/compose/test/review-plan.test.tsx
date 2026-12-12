@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { webcrypto } from 'node:crypto';
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import type { ReferenceEnvelope } from '@hq/contracts';
 import { brandId } from '../../../requests/src/validate.ts';
@@ -64,6 +64,41 @@ it('plans the selected saved request once without exposing private text, then re
   await waitFor(() => expect(ports.writeSelected).toHaveBeenCalledExactlyOnceWith(other.state.requestId));
   expect(document.querySelector('.hqr-request-row[aria-current="true"]')?.closest('li')?.getAttribute('data-hq-motion-key')).toBe(other.state.requestId);
   expect(ports.createRequest).not.toHaveBeenCalled();
+});
+
+it('pairs review actions with the exact source while keeping local freeze separate and the sample isolated', async () => {
+  const { env, session, host } = await fixture();
+  session.edit({ type: 'set-intent', intent: 'Move the heading.' });
+  await session.flush();
+  const port = { call: vi.fn(async () => { throw Error('Unexpected target lookup'); }), copy: vi.fn(async () => {}) };
+  const handoff = { name: alpha.name, port, content: vi.fn(async () => { throw Error('Unexpected content read'); }) };
+  const section = (example: boolean) => <ReviewPlanContext.Provider value={host}>
+    <RequestsSection env={env} session={session} example={example} handoff={handoff}
+      sourceLabel={id => id === 'older' ? 'Saved view · v1' : null} />
+  </ReviewPlanContext.Provider>;
+  const view = render(section(false));
+  const group = screen.getByRole('group', { name: 'Draft actions' });
+  expect(group.parentElement?.textContent).toContain('Saved view · v1');
+  const review = within(group).getByRole('button', { name: 'Review handoff' });
+  expect(review.getAttribute('aria-haspopup')).toBe('dialog');
+  expect(within(group).getByRole('button', { name: 'Plan review' })).toBeTruthy();
+  expect(within(group).queryByRole('button', { name: 'Freeze request' })).toBeNull();
+  const footer = screen.getByRole('button', { name: 'Freeze request' }).closest('footer')!;
+  expect(within(footer).getByRole('list', { name: 'Request progress' })).toBeTruthy();
+  expect(footer.textContent).toContain('Nothing is sent');
+  act(() => { session.edit({ type: 'set-title', title: '' }); });
+  expect(review.getAttribute('aria-disabled')).toBe('true');
+  expect(document.getElementById(review.getAttribute('aria-describedby')!)?.textContent).toBe(session.state.blockers[0]);
+  fireEvent.click(review);
+  expect(screen.queryByRole('dialog')).toBeNull();
+  await act(async () => { await session.flush(); });
+  view.rerender(section(true));
+  expect(screen.queryByRole('group', { name: 'Draft actions' })).toBeNull();
+  expect(screen.queryByRole('button', { name: 'Review handoff' })).toBeNull();
+  expect(port.call).not.toHaveBeenCalled();
+  expect(port.copy).not.toHaveBeenCalled();
+  expect(host.openCapture).not.toHaveBeenCalled();
+  expect(session.state.packets).toHaveLength(0);
 });
 
 it('holds unsaved or mismatched requests, and drops a late resolution after an edit', async () => {
