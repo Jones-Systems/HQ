@@ -112,7 +112,7 @@
         "modules/design/app/compose/project-resume.ts",
         "modules/design/app/compose/screen-places.ts"
       ],
-      "sha256": "319fdf75b1906a109a1ece4002585f5ba4ff83f5af81a4958b8625152a088c16"
+      "sha256": "9c3a5756999cc1493ee8d7594db49f0d16f481f9b1d12cad706bafec44cb7f6e"
     },
     {
       "id": "crash-log",
