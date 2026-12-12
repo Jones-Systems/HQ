@@ -54,6 +54,8 @@ export interface ToastRecord {
   readonly duration: number;
   readonly dismissible: boolean;
   readonly createdAt: number;
+  /** Orders updates across ids, including several confirmations in the same millisecond. */
+  readonly activityOrder?: number;
   /** Increments on every update, so a viewport can re-announce and restart its entrance highlight. */
   readonly revision: number;
   /** How many identical toasts were folded into this one. */
@@ -88,6 +90,7 @@ export function createToastStore(now: () => number = Date.now): ToastStore {
   const timers = new Map<string, Timer>();
   let pauses = 0;
   let sequence = 0;
+  let activityOrder = 0;
 
   const emit = () => { for (const listener of [...listeners]) listener(); };
   const running = () => listeners.size > 0 && pauses === 0;
@@ -126,7 +129,7 @@ export function createToastStore(now: () => number = Date.now): ToastStore {
     if (input.title.trim() === '') throw new Error('A toast needs a title; it is what screen readers announce');
     const tone = input.tone ?? 'neutral';
     return {
-      id, tone, title: input.title, createdAt, revision, repeat,
+      id, tone, title: input.title, createdAt, activityOrder: ++activityOrder, revision, repeat,
       duration: lifetime(input), dismissible: input.dismissible ?? true,
       ...(input.description !== undefined ? { description: input.description } : {}),
       ...(input.meta !== undefined ? { meta: input.meta } : {}),

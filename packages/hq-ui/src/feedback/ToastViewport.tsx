@@ -1,5 +1,5 @@
 import {
-  createContext, useCallback, useContext, useEffect, useMemo, useReducer, useRef, useState, useSyncExternalStore,
+  createContext, useCallback, useContext, useEffect, useId, useLayoutEffect, useMemo, useReducer, useRef, useState, useSyncExternalStore,
   type KeyboardEvent, type ReactNode,
 } from 'react';
 import { Button, IconButton } from '../components/Button';
@@ -47,6 +47,15 @@ function nextAnnouncement(previous: string, texts: readonly string[]): string {
 
 const ACTIVE_SLOTS = '.hq-toast-slot:not([aria-hidden="true"])';
 
+function foldedConfirmations(ordered: readonly ToastRecord[]): Set<string> {
+  // A later passive update must not bury Undo. Keep errors, warnings, pending work and persistent info in view.
+  const recent = ordered.filter((record) => record.tone === 'success'
+    || ((record.tone === 'info' || record.tone === 'neutral') && Number.isFinite(record.duration))).reverse();
+  const primary = recent.find((record) => record.tone === 'success' && record.action)
+    ?? recent.find((record) => record.action) ?? recent[0];
+  return new Set(recent.filter((record) => record !== primary).map((record) => record.id));
+}
+
 function overToast(root: HTMLElement, x: number, y: number): boolean {
   const containsPoint = (element: Element) => {
     const { left, right, top, bottom } = element.getBoundingClientRect();
@@ -62,6 +71,8 @@ export interface ToastViewportProps {
   readonly hotkey?: string | null;
   /** Toasts shown at once; older ones fold behind a "N more" control. Default 3. */
   readonly visible?: number;
+  /** Show one routine confirmation alongside priority notices instead of applying the visible count. */
+  readonly compactConfirmations?: boolean;
   readonly className?: string;
 }
 
@@ -71,10 +82,13 @@ export interface ToastViewportProps {
  * regions (failures assertively); hover, focus or a hidden window pause every timer; Escape dismisses the focused
  * toast; F8 jumps to the newest toast and back.
  */
-export function ToastViewport({ label = 'Notifications', hotkey = 'F8', visible = 3, className }: ToastViewportProps) {
+export function ToastViewport({
+  label = 'Notifications', hotkey = 'F8', visible = 3, compactConfirmations = false, className,
+}: ToastViewportProps) {
   const store = useContext(ToastStoreContext);
   const records = useSyncExternalStore(store.subscribe, store.getSnapshot, store.getSnapshot);
   const [expanded, setExpanded] = useState(false);
+  const listId = useId();
   const region = useRef<HTMLElement | null>(null);
   const returnFocus = useRef<HTMLElement | null>(null);
   const paused = useRef({ pointer: false, focus: false, hidden: false });
@@ -84,12 +98,14 @@ export function ToastViewport({ label = 'Notifications', hotkey = 'F8', visible 
   const [, rerender] = useReducer((count: number) => count + 1, 0);
   for (const record of records) known.current.set(record.id, record);
   const live = new Set(records.map((record) => record.id));
-  const ordered = [...known.current.values()].sort((a, b) => a.createdAt - b.createdAt);
+  const order = (record: ToastRecord) => compactConfirmations ? record.activityOrder ?? record.createdAt : record.createdAt;
+  const ordered = [...known.current.values()].sort((a, b) => order(a) - order(b));
   const onExited = useCallback((id: string) => { known.current.delete(id); rerender(); }, []);
 
-  const shownIds = new Set(records.slice(expanded ? 0 : Math.max(0, records.length - visible)).map((record) => record.id));
-  const folded = records.length - shownIds.size;
-  useEffect(() => { if (records.length <= visible) setExpanded(false); }, [records.length, visible]);
+  const folded = compactConfirmations
+    ? foldedConfirmations(ordered.filter((record) => live.has(record.id)))
+    : new Set(records.slice(0, Math.max(0, records.length - visible)).map((record) => record.id));
+  useEffect(() => { if (folded.size === 0) setExpanded(false); }, [folded.size]);
 
   // One shared pause for the whole stack: pointer over it, focus inside it, or the window hidden.
   const syncPause = useCallback((key: 'pointer' | 'focus' | 'hidden', value: boolean) => {
@@ -177,6 +193,20 @@ export function ToastViewport({ label = 'Notifications', hotkey = 'F8', visible 
     if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
   }, []);
 
+  // Folding or removing a focused control can detach it without a blur event. Never strand the shared pause.
+  useLayoutEffect(() => {
+    const root = region.current;
+    if (!compactConfirmations || !root || !paused.current.focus) return;
+    const active = document.activeElement;
+    if (root.contains(active) && !active?.closest('[aria-hidden="true"]')) return;
+    if (!active || active === document.body || root.contains(active)) {
+      const more = root.querySelector<HTMLButtonElement>('.hq-toast-more');
+      if (more) { more.focus(); return; }
+      leaveToasts();
+    }
+    syncPause('focus', false);
+  });
+
   useEffect(() => {
     if (!hotkey) return;
     const onKey = (event: globalThis.KeyboardEvent) => {
@@ -188,8 +218,11 @@ export function ToastViewport({ label = 'Notifications', hotkey = 'F8', visible 
         leaveToasts();
         return;
       }
-      const slots = root.querySelectorAll<HTMLElement>(ACTIVE_SLOTS);
-      const target = [...slots].at(-1)?.querySelector<HTMLElement>('button:not(:disabled)');
+      const slots = [...root.querySelectorAll<HTMLElement>(ACTIVE_SLOTS)];
+      // A non-dismissible progress notice can sit after the latest Undo.
+      const candidates = compactConfirmations ? slots.reverse() : slots.slice(-1);
+      const target = candidates.map((slot) => slot.querySelector<HTMLElement>('button:not(:disabled)')).find(Boolean)
+        ?? (compactConfirmations ? root.querySelector<HTMLButtonElement>('.hq-toast-more') : null);
       if (!target) return;
       event.preventDefault();
       returnFocus.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
@@ -197,11 +230,11 @@ export function ToastViewport({ label = 'Notifications', hotkey = 'F8', visible 
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [hotkey, leaveToasts]);
+  }, [compactConfirmations, hotkey, leaveToasts]);
 
   const dismissFromKeyboard = (record: ToastRecord) => {
     const root = region.current;
-    const slots = root ? [...root.querySelectorAll<HTMLElement>('.hq-toast-slot:not([data-hq-presence="exit"])')] : [];
+    const slots = root ? [...root.querySelectorAll<HTMLElement>(ACTIVE_SLOTS)] : [];
     const index = slots.findIndex((slot) => slot.dataset.toastId === record.id);
     const neighbour = slots[index - 1] ?? slots[index + 1];
     store.dismiss(record.id, 'user');
@@ -210,17 +243,22 @@ export function ToastViewport({ label = 'Notifications', hotkey = 'F8', visible 
   };
 
   return (
-    <section ref={region} className={cx('hq-toast-viewport', className)} aria-label={hotkey ? `${label} (${hotkey})` : label}
+    <section ref={region} className={cx('hq-toast-viewport', compactConfirmations && 'hq-toast-viewport--compact', className)}
+      aria-label={hotkey ? `${label} (${hotkey})` : label}
       onPointerEnter={() => syncPause('pointer', true)} onPointerLeave={() => syncPause('pointer', false)}
       onFocus={() => syncPause('focus', true)}
       onBlur={(event) => { if (!event.currentTarget.contains(event.relatedTarget as Node | null)) syncPause('focus', false); }}>
-      {folded > 0 && (
-        <button type="button" className="hq-toast-more" aria-expanded={false} onClick={() => setExpanded(true)}>
-          {folded} more {folded === 1 ? 'notification' : 'notifications'}
+      {folded.size > 0 && (compactConfirmations || !expanded) && (
+        <button type="button" className="hq-toast-more" aria-expanded={expanded} aria-controls={listId}
+          onClick={() => setExpanded(!expanded)}
+          onKeyDown={(event) => {
+            if (expanded && event.key === 'Escape') { event.stopPropagation(); setExpanded(false); }
+          }}>
+          {expanded ? 'Show fewer notifications' : `${folded.size} more ${folded.size === 1 ? 'notification' : 'notifications'}`}
         </button>
       )}
-      <ol className="hq-toast-list">
-        {ordered.filter((record) => !live.has(record.id) || shownIds.has(record.id)).map((record) => (
+      <ol className="hq-toast-list" id={listId}>
+        {ordered.filter((record) => expanded || !folded.has(record.id)).map((record) => (
           <ToastItem key={record.id} record={record} leaving={!live.has(record.id)} onExited={onExited}
             onDismiss={() => store.dismiss(record.id, 'user')} onKeyboardDismiss={() => dismissFromKeyboard(record)}
             onAction={() => {
