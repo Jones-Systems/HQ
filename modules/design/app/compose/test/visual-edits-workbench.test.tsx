@@ -7,7 +7,9 @@ import type { CaptureRecord, PreviewParams, PreviewSession, PreviewTransport, Pr
 import { createToastStore, Dialog, ToastStoreProvider, ToastViewport } from '@hq/ui';
 import { versionId } from '../../../annotations/src/contract.ts';
 import { loadAnnotations } from '../../../annotations/src/controller.ts';
-import { createAnnotationsStorage } from '../../storage/index.ts';
+import type { DesignServiceParams } from '@hq/contracts/services';
+import { ANNOTATIONS_KEY_ROOT, createAnnotationsStorage } from '../../storage/index.ts';
+import { reviewDraftFor } from '../interactive-drafts.ts';
 import { createBridgeWorkspaceDocuments } from '../bridge-documents.ts';
 import type { InteractiveCatalogItem } from '../runtime-ports.ts';
 import { VisualEditDialog } from '../views/InteractiveEdit.tsx';
@@ -75,7 +77,7 @@ async function setup() {
   });
   await waitFor(() => expect(button('Visual edit').disabled).toBe(false));
   const writes = () => storage.calls.filter(({ route }) => route === 'doc.put').length;
-  return { ui, storage, read, version, calls, navigate, requests: workspace.closure.requests.store, writes, before: writes(),
+  return { ui, storage, read, version, calls, navigate, drafts: () => reviewDraftFor(workspace, item), requests: workspace.closure.requests.store, writes, before: writes(),
     advance: () => { session = { ...session, generation: session.generation + 1 }; } };
 }
 
@@ -282,6 +284,15 @@ it('starts with a keyboard region, preserves a canceled draft and updates one ma
   const drawing = button('Mark captured image');
   for (const key of ['Enter', 'ArrowLeft', 'ArrowUp', 'Enter']) fireEvent.keyDown(drawing, { key, shiftKey: true });
   fireEvent.change(editor.getByLabelText('Comment'), { target: { value: 'Change the title' } });
+  // Commit the private comment before opening the mockup. Whether its timer
+  // fires during a long edit must not change which annotation writes we expect.
+  const drafts = f.drafts();
+  await act(async () => { await drafts.flush(); });
+  const writes = () => f.storage.calls.filter(call => call.route === 'doc.put').slice(f.before)
+    .map(call => call.params as DesignServiceParams['doc.put']);
+  const draftKey = writes()[0]?.key;
+  expect(draftKey).toMatch(/^design\/projects\/design\.projects\/review-drafts\/[a-f0-9]{64}$/u);
+  expect(writes()[0]?.value).toMatchObject({ entries: [{ kind: 'comment', text: 'Change the title', version: f.version, tool: 'box' }] });
   const first = open('Mock up area');
   expect(first.field('Comment (optional)').value).toBe('Change the title');
   first.enter('Width', '240');
@@ -292,7 +303,7 @@ it('starts with a keyboard region, preserves a canceled draft and updates one ma
   first.key('Escape');
   fireEvent.click(first.view.getByRole('button', { name: 'Discard draft' }));
   expect((editor.getByLabelText('Comment') as HTMLTextAreaElement).value).toBe('Change the title');
-  expect(f.writes()).toBe(f.before);
+  expect(writes().map(write => write.key)).toEqual([draftKey]);
   const second = open('Mock up area');
   second.enter('Replacement text', 'Title');
   second.enter('Width', '240');
@@ -300,6 +311,10 @@ it('starts with a keyboard region, preserves a canceled draft and updates one ma
   await act(async () => { fireEvent.click(button('Save visual edit')); });
   const include = await screen.findByRole<HTMLInputElement>('checkbox', { name: 'Include A' });
   fireEvent.click(include);
+  await act(async () => { await drafts.flush(); });
+  const markKey = ANNOTATIONS_KEY_ROOT + f.version;
+  expect(writes().map(write => write.key)).toEqual([draftKey, markKey, draftKey]);
+  expect(writes()[2]?.value).toMatchObject({ entries: [] });
   const [initial] = await f.read();
   const reopened = open('Edit mockup');
   expect(reopened.field('Replacement text').value).toBe('Title');
@@ -317,7 +332,7 @@ it('starts with a keyboard region, preserves a canceled draft and updates one ma
   await act(async () => { fireEvent.click(button('Undo')); });
   await waitFor(() => expect(button('Redo').disabled).toBe(false));
   expect(f.ui.snapshot().error).toBeNull();
-  expect(f.writes()).toBe(f.before + 3);
+  expect(writes().map(write => write.key)).toEqual([draftKey, markKey, draftKey, markKey, markKey]);
   expect(await f.read()).toEqual([initial]);
   expect(await f.requests.listRequests()).toEqual([]);
 });
