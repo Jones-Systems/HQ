@@ -8,6 +8,7 @@ const rule = (selector: string) => rules.find(block => block.startsWith(`${selec
 it('docks in the layout: the tray is an in-flow row, with nothing positioned over the page', () => {
   expect(rule('.gs-anchor')).toMatch(/flex:\s*none/);
   expect(rule('.gs-anchor')).toMatch(/position:\s*relative/);
+  expect(rule('.gs-anchor[data-docked]')).toMatch(/border:\s*0\b/);
   // Only a step's hit area (a pseudo-element inside the tray) is positioned; the tray itself and its two states are not.
   for (const selector of ['.gs-anchor', '.gs-card', '.gs-inner', '.gs-pill', '.gs-pill-slot', '.gs-header', '.gs-body']) expect(rule(selector), selector).not.toMatch(/position:\s*(absolute|fixed|sticky)/);
   expect(css).not.toMatch(/position:\s*(fixed|sticky)/);

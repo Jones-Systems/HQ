@@ -13,20 +13,22 @@ import {
 import './onboarding.css';
 
 export interface GettingStartedProps {
+  /** Pass the shell's rail slot (null while attaching). Omit for an inline tray. */
   readonly dock?: HTMLElement | null;
   readonly storage: StoragePort;
   /** The domain on screen; opening one counts toward the "look around" step. */
   readonly domain: DomainId;
+  /** When supplied, changing pages within a domain also ends an explicit opening. */
+  readonly destination?: string;
+  /** The restricted browser preview can pass null to omit desktop-only navigation. */
+  readonly projectsDestination?: string | null;
   /** The panel hides while Settings is open, and keeps its state. */
   readonly settingsOpen: boolean;
   /** Go to a domain's destination, the same navigation the rail uses. Opening Settings uses the `hq-open-settings` event instead. */
   readonly onNavigate: (domain: DomainId, destination: string) => void;
-  /**
-   * A domain that fills the workspace (Design, Wiki) keeps the tray folded unless it was opened this session, the same
-   * rule as a narrow workspace, so the tray never takes room from a canvas or a reader.
-   */
+  /** Without a rail, fill domains and narrow workspaces rest folded. */
   readonly fill?: boolean;
-  /** Added to the placement anchor. Override `--gs-inset-inline`, `--gs-inset-block` or `--gs-max` here to move or size the panel. */
+  /** Added to the placement anchor. */
   readonly className?: string;
 }
 
@@ -53,9 +55,8 @@ function Steps({ done, total }: { done: number; total: number }) {
 }
 
 /**
- * A calm, non-modal first-run tray docked at the bottom of the workspace. It takes its own room in the layout, so it never
- * covers a page, a sidebar or a status line; it never traps focus; and it folds into one slim bar. Progress comes from the
- * shell's data-source state and from what the user has done, and is drawn as steps.
+ * The shell keeps the guide in its rail. The open tray sits below the page without trapping focus.
+ * Progress comes from the shell's data-source state and from what the user has done.
  *
  * Mounting contract:
  * - Render it inside `DataSourcesProvider` (it reads `useDataSources()`), and with the shell's `<ToastViewport />` mounted
@@ -66,7 +67,8 @@ function Steps({ done, total }: { done: number; total: number }) {
  * - Listens on `window` for `hq-show-welcome` (reopen) and `hq-open-command-palette` (marks the palette step used), and
  *   dispatches `hq-open-settings` (`detail: { source }`) and `hq-open-command-palette` from its checklist.
  */
-export function GettingStarted({ dock, storage, domain, settingsOpen, onNavigate, fill = false, className }: GettingStartedProps) {
+export function GettingStarted({ dock, storage, domain, destination, projectsDestination = 'projects/projects',
+  settingsOpen, onNavigate, fill = false, className }: GettingStartedProps) {
   const { statuses } = useDataSources();
   const toast = useToast();
   const [onboarding, setOnboarding] = useState(() => readOnboarding(storage));
@@ -74,6 +76,7 @@ export function GettingStarted({ dock, storage, domain, settingsOpen, onNavigate
   const shortcut = useMemo(() => platformShortcut(typeof navigator === 'undefined' ? '' : navigator.platform), []);
   const titleId = useId();
   const progressId = useId();
+  const projectsHintId = useId();
 
   // Persist every change. A refused write leaves the panel working for this session.
   const written = useRef(onboarding);
@@ -93,24 +96,23 @@ export function GettingStarted({ dock, storage, domain, settingsOpen, onNavigate
     return () => { window.removeEventListener(OPEN_COMMAND_PALETTE_EVENT, used); window.removeEventListener('keydown', onKey); };
   }, []);
 
-  // Narrow workspaces rest as the pill. Hidden (width 0) keeps the last real width, so returning from Settings never flickers.
+  // Only standalone trays need a width. Keep the last visible width while Settings hides the workspace.
+  const hosted = dock !== undefined;
   const anchor = useRef<HTMLDivElement | null>(null);
   const [width, setWidth] = useState<number | null>(null);
   useLayoutEffect(() => {
     const element = anchor.current;
-    if (!element) return;
+    if (hosted || !element) return;
     const read = () => { const next = element.getBoundingClientRect().width; setWidth(previous => next > 0 ? next : previous ?? 0); };
     read();
     const observer = typeof ResizeObserver === 'function' ? new ResizeObserver(read) : null;
     observer?.observe(element);
     return () => observer?.disconnect();
-  }, []);
+  }, [hosted]);
   const narrow = width !== null && width > 0 && width < ONBOARDING_NARROW_PX;
-  // A narrow workspace, and a domain that fills it, rest as the pill. Opening is session-only.
-  const resting = narrow || fill;
+  // The stored 'open' is also the default for new profiles. Only an explicit request takes space from a hosted page.
+  const resting = hosted || narrow || fill;
   const [peek, setPeek] = useState(false);
-  // Crossing that threshold in either direction (or changing to another kind of domain) forgets an earlier request to open the card.
-  useEffect(() => { setPeek(false); }, [resting]);
   const shown = onboarding.state === 'hidden' ? 'hidden' : resting && !peek ? 'collapsed' : onboarding.state;
   const shownRef = useRef(shown); shownRef.current = shown;
 
@@ -121,7 +123,12 @@ export function GettingStarted({ dock, storage, domain, settingsOpen, onNavigate
   const cameFrom = useRef<HTMLElement | null>(null);
   const pendingFocus = useRef<'card' | 'pill' | null>(null);
   const focusInside = () => !!card.current && card.current.contains(document.activeElement);
+  useLayoutEffect(() => {
+    setPeek(false);
+    if (resting && focusInside()) pendingFocus.current = 'pill';
+  }, [resting, domain, destination]);
   useEffect(() => {
+    if (settingsOpen) return;
     if (pendingFocus.current === 'card' && shown === 'open') { titleRef.current?.focus(); pendingFocus.current = null; }
     if (pendingFocus.current === 'pill' && shown === 'collapsed') { pillRef.current?.focus(); pendingFocus.current = null; }
   });
@@ -172,30 +179,47 @@ export function GettingStarted({ dock, storage, domain, settingsOpen, onNavigate
     setOnboarding(previous => celebrating ? markCelebrated(setPanelState(previous, 'collapsed')) : setPanelState(previous, 'collapsed'));
   };
   const expand = useCallback(() => {
+    if (shownRef.current === 'open' && !anchor.current?.hidden && titleRef.current) {
+      titleRef.current.focus();
+      return;
+    }
     pendingFocus.current = 'card';
     setPeek(true);
     setOnboarding(previous => setPanelState(previous, 'open'));
   }, []);
   const hide = () => {
-    const back = cameFrom.current?.isConnected ? cameFrom.current : null;
+    // The rail launcher unmounts on expansion. In that case return to the shell's focusable workspace.
+    const opener = cameFrom.current;
+    const back = opener?.isConnected && opener !== document.body && !opener.closest('[inert]') ? opener : anchor.current?.parentElement;
+    pendingFocus.current = null;
     setCelebrating(false);
     setOnboarding(previous => setPanelState(previous, 'hidden'));
     // `info`, not `neutral`: same life and guidance, and F1's toast lays out an action beside a glyph.
     toast.show({ id: TOAST_ID, tone: 'info', title: `Getting started hidden — reopen it from ${shortcut} › Show getting started`, action: { label: 'Undo', onAction: expand } });
-    back?.focus();
+    if (!settingsOpen) back?.focus();
   };
   const hideRef = useRef(hide); hideRef.current = hide;
   useEffect(() => {
-    const show = () => { cameFrom.current = document.activeElement instanceof HTMLElement ? document.activeElement : null; expand(); };
+    const show = () => {
+      if (!focusInside()) cameFrom.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+      expand();
+    };
     const hideFromSettings = () => hideRef.current();
     window.addEventListener(SHOW_WELCOME_EVENT, show);
     window.addEventListener(HIDE_WELCOME_EVENT, hideFromSettings);
     return () => { window.removeEventListener(SHOW_WELCOME_EVENT, show); window.removeEventListener(HIDE_WELCOME_EVENT, hideFromSettings); };
   }, [expand]);
 
+  const navigate = (target: DomainId, page: string) => {
+    if (resting) {
+      if (focusInside()) pendingFocus.current = 'pill';
+      setPeek(false);
+    }
+    onNavigate(target, page);
+  };
   const run = (id: ChecklistId) => {
     const action = checklistAction(id, onboarding);
-    if (action.type === 'navigate') onNavigate(action.domain, action.destination);
+    if (action.type === 'navigate') navigate(action.domain, action.destination);
     else if (action.type === 'open-settings') openSettings(action.source);
     else window.dispatchEvent(new CustomEvent(OPEN_COMMAND_PALETTE_EVENT));
   };
@@ -212,38 +236,47 @@ export function GettingStarted({ dock, storage, domain, settingsOpen, onNavigate
   const unreachable = lastUnreachable.current;
   const count = `${progress.done}/${progress.total}`;
 
-  const launcher = <Presence show={shown === 'collapsed'} motion="collapse" className="gs-pill-slot" initial={firstRun}>
+  const launcher = <Presence show={shown === 'collapsed'} hidden={settingsOpen} inert={shown !== 'collapsed'}
+    motion="collapse" className="gs-pill-slot" initial={firstRun}>
     <button type="button" className={`gs-pill${fresh.size ? ' hq-flash' : ''}${progress.complete ? ' is-complete' : ''}`} ref={pillRef} aria-expanded={false} aria-label={`Getting started · ${count}`} title={`Getting started · ${count}`}
       onClick={expand} onAnimationEnd={event => { if (event.target === event.currentTarget) setFresh(new Set()); }}>
       <Steps done={progress.done} total={progress.total} />
-      <span className="gs-pill-label">Getting started · {count}</span>
+      <span className="gs-pill-label">Getting started</span>
+      <span className="gs-pill-count">{count}</span>
       <span className="gs-pill-action" aria-hidden="true">Show steps</span>
     </button>
   </Presence>;
 
-  return <div data-docked={dock && shown !== 'open' || undefined} className={className ? `gs-anchor ${className}` : 'gs-anchor'} ref={anchor} hidden={settingsOpen}>
+  const docked = shown === 'hidden' || (dock != null && shown === 'collapsed');
+  return <div data-docked={docked || undefined} className={className ? `gs-anchor ${className}` : 'gs-anchor'} ref={anchor} hidden={settingsOpen}>
     <div className="hq-sr-only" role="status" aria-live="polite" aria-atomic="true">{announcement}</div>
-    {width !== null && <>
-      <Presence show={shown === 'open'} motion="collapse" as="section" className="gs-card" initial={firstRun} aria-labelledby={titleId}
+    {(hosted || width !== null) && <>
+      <Presence show={shown === 'open'} inert={shown !== 'open'} motion="collapse" as="section" className="gs-card" initial={firstRun} aria-labelledby={titleId}
         onKeyDown={onKeyDown} onFocusCapture={event => { const from = event.relatedTarget; if (from instanceof HTMLElement && !event.currentTarget.contains(from)) cameFrom.current = from; }}>
         <div className="gs-inner" ref={card}>
           <header className="gs-header">
-            <div className="gs-heading">
-              <h2 id={titleId} className="gs-title" tabIndex={-1} ref={titleRef}>Welcome to HQ</h2>
-              <p className="gs-lede">Design, Social, Work and Wiki in one place. Here's how to get set up.</p>
-            </div>
+            <h2 id={titleId} className="gs-title" tabIndex={-1} ref={titleRef} aria-describedby={progressId}>Welcome to HQ</h2>
             <div className="gs-progress">
               <Steps done={progress.done} total={progress.total} />
               <span className="gs-count" id={progressId}>{progress.done} of {progress.total}</span>
             </div>
             <IconButton size="sm" label="Collapse getting started" onClick={collapse}
               icon={<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="m6 9 6 6 6-6" /></svg>} />
+            <Button size="sm" variant="ghost" title={`Reopen from ${shortcut} › Show getting started`} onClick={hide}>Hide</Button>
           </header>
           <Presence show={celebrating} motion="collapse" initial={false}>
             <div className="gs-allset"><Check done /><div><strong>You're all set</strong><span>Reopen this any time from {shortcut} › Show getting started.</span></div></div>
           </Presence>
           <Presence show={!celebrating} motion="collapse" className="gs-body-slot" initial={false}>
             <div className="gs-body">
+              <div className="gs-project">
+                {projectsDestination === null
+                  ? <p>Open HQ on desktop to browse Design projects and try the sample workspace.</p>
+                  : <>
+                    <Button size="sm" variant="primary" aria-describedby={projectsHintId} onClick={() => navigate('design', projectsDestination)}>Open Projects</Button>
+                    <p id={projectsHintId}>Choose a project in Design. No saved projects? Try the sample workspace.</p>
+                  </>}
+              </div>
               <Presence show={unreachableNow.length > 0} motion="collapse" initial={false}>
                 <div className="gs-notice">
                   <InlineNotice tone="warning" variant="bar" title={`${unreachable.map(id => DOMAIN_LABELS[id]).join(' and ')} ${unreachable.length > 1 ? 'are' : 'is'} unreachable`}
@@ -263,20 +296,14 @@ export function GettingStarted({ dock, storage, domain, settingsOpen, onNavigate
                     <Check done={done} progress={item.progress} />
                     <button type="button" className="gs-item-button" onClick={() => run(item.id)} aria-describedby={`${progressId}-${item.id}`}>{item.label}</button>
                     <span className="gs-item-hint" id={`${progressId}-${item.id}`}><span className="hq-sr-only">{done ? 'Done. ' : item.progress ? 'In progress. ' : 'Not done. '}</span>{item.hint}</span>
-                    {isActive && <p className="gs-item-blurb">{item.blurb}</p>}
                     {isActive
-                      ? <Button size="sm" variant="primary" className="gs-item-action" onClick={() => run(item.id)}>{item.action}</Button>
-                      // Another unfinished step: the whole row is its button; this is only the quiet "Set up" the eye looks for.
-                      : !done && <span className="gs-item-go" aria-hidden="true">Set up</span>}
+                      ? <Button size="sm" variant="secondary" className="gs-item-action" title={item.blurb} onClick={() => run(item.id)}>{item.action}</Button>
+                      : !done && <span className="gs-item-go" aria-hidden="true">{item.id === 'command-palette' ? 'Try' : 'Set up'}</span>}
                   </li>;
                 })}
               </ol>
             </div>
           </Presence>
-          <footer className="gs-footer">
-            <span className="gs-reopen">Reopen from {shortcut} › Show getting started</span>
-            <Button size="sm" variant="ghost" onClick={hide}>Hide</Button>
-          </footer>
         </div>
       </Presence>
       {dock ? createPortal(launcher, dock) : launcher}
