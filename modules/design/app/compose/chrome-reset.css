@@ -25,9 +25,14 @@
 /* Provenance stays visible without exposing source paths or implementation lanes. */
 .hqd-compose-frame { position: absolute; inset: 0; display: flex; flex-direction: column; }
 .hqd-compose-provenance {
-  flex: none; display: flex; flex-wrap: wrap; gap: 4px 8px; align-items: center; padding: 8px 20px;
+  flex: none; display: flex; flex-wrap: wrap; gap: 4px 8px; align-items: center; padding: 3px 16px;
   color: var(--hqd-muted); border-bottom: 1px solid var(--hqd-line); background: var(--hqd-surface); font-size: 12px;
 }
+.hqd-compose-provenance:empty { display: none; }
+.hqd-compose-provenance [data-hqd-sample-note] + button { margin-inline-start: auto; }
+.hqd-data-details { width: min(21rem, 88vw); max-height: min(60vh, 32rem); overflow: auto; padding: 14px 16px; font: var(--hq-type-body); overflow-wrap: anywhere; }
+.hqd-data-details ul { margin: 6px 0 0; padding-inline-start: 17px; color: var(--hq-text-muted); line-height: 1.5; }
+.hqd-data-details li + li { margin-block-start: 6px; }
 .hqd-about-data { min-width: 0; margin-left: auto; }
 .hqd-sample-note { color: var(--hqd-muted); }
 .hqd-session-wait { margin: 24px; color: var(--hqd-muted); }

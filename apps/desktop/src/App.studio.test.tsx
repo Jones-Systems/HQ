@@ -105,6 +105,13 @@ it('uses one project-first tree and one header, preserving the selected view acr
 it('enters the fictional workspace explicitly and never replaces the durable route with a sample choice', async () => {
   const { memory, designNavigation } = await mount();
   const offer = await screen.findByRole('button', { name: 'Explore the sample workspace' });
+  const header = within(screen.getByRole('banner', { name: 'HQ workspace' }));
+  const info = await header.findByRole('button', { name: 'About data' });
+  fireEvent.click(info);
+  const details = await screen.findByRole('dialog', { name: 'About data' });
+  expect(details.querySelector('li')?.textContent).toBeTruthy();
+  fireEvent.keyDown(details, { key: 'Escape' });
+  await waitFor(() => expect(screen.queryByRole('dialog', { name: 'About data' })).toBeNull());
   const owner = designNavigation.getSnapshot();
   const writes = memory.writes();
   expect(owner.sampleDestination).toBeNull();

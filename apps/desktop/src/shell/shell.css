@@ -43,6 +43,8 @@
 .shell-design-header li { min-width: 0; flex: 0 1 auto; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; color: var(--hq-text-muted); }
 .shell-design-header li[aria-current] { color: var(--hq-text); font-weight: 600; }
 .shell-design-header li + li::before { content: "/"; padding-inline: var(--hq-space-sm); color: var(--hq-text-subtle); font-weight: 400; }
+.shell-topbar:has(> .shell-active-project) ~ .workspace .hqd-compose-provenance:has(> .hqd-project-scope:only-child) { display: none; }
+.shell-design-header .hqd-data-trigger { order: 1; flex: none; }
 .shell-design-header .hqd-bar-tools { display: flex; flex: none; }
 .shell-design-header .hqd-icon-button { display: grid; place-items: center; min-height: 0; width: 30px; height: 30px; padding: 0; border: 0; border-radius: var(--hq-radius-control); background: transparent; color: var(--hq-button-ghost-fg); }
 .shell-design-header .hqd-icon-button svg { width: 18px; height: 18px; }
