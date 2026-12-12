@@ -1,5 +1,5 @@
 /** Pieces the side-by-side panels and the swipe stage share. */
-import { Button, InlineNotice, Skeleton, type ButtonProps } from '@hq/ui';
+import { Button, InlineNotice, Popover, Skeleton, type ButtonProps } from '@hq/ui';
 import { useId, useLayoutEffect, useState, type ReactNode } from 'react';
 import type { OverlayFrame, PreviewQualification, PreviewSession, SyntheticBlock, VersionSummary, Viewport, ViewSummary } from '../contract.ts';
 import type { PanelRuntime } from '../controller.ts';
@@ -12,6 +12,16 @@ export const chain = (...names: ReadonlyArray<string | false | null | undefined>
 /** The reason an action is unavailable, shown on hover and keyboard focus and read through `aria-describedby`. */
 export function Reason({ id, children }: { readonly id: string; readonly children: ReactNode }) {
   return <span id={id} role="tooltip" className="cmp-reason hq-enter-fade">{children}</span>;
+}
+
+/** Keep the slider description mounted when the short layout moves the instructions into a popover. */
+export function PairHint({ id, label, children }: { readonly id: string; readonly label: string; readonly children: ReactNode }) {
+  return <>
+    <p className="cmp-swipe-hint" id={id}>{children}</p>
+    <Popover label={label} placement="top-end" trigger={
+      <Button size="sm" className="cmp-tips" aria-label={label}>Tips</Button>
+    }>{children}</Popover>
+  </>;
 }
 
 export interface ActionButtonProps extends Omit<ButtonProps, 'onClick' | 'disabled' | 'aria-disabled' | 'aria-describedby'> {
@@ -127,11 +137,23 @@ export function useStageScale(viewport: Viewport, panelWidth: number, actualSize
   const [element, setElement] = useState<HTMLDivElement | null>(null);
   const [size, setSize] = useState<{ width: number; height: number } | null>(null);
   useLayoutEffect(() => {
-    if (element === null || typeof ResizeObserver === 'undefined') return;
+    if (element === null) return;
+    const measure = (contentWidth: number, contentHeight: number) => {
+      // The scroller adds a one-pixel border on each side of the device viewport.
+      const width = contentWidth - 2;
+      const height = contentHeight - 2;
+      if (width > 0 && height > 0) {
+        setSize((previous) => previous?.width === width && previous.height === height ? previous : { width, height });
+      }
+    };
+    // A swap or peek mounts a fresh stage and transfers focus before the first observer delivery.
+    const style = getComputedStyle(element);
+    const padding = (value: string) => Number.parseFloat(value) || 0;
+    measure(element.clientWidth - padding(style.paddingLeft) - padding(style.paddingRight),
+      element.clientHeight - padding(style.paddingTop) - padding(style.paddingBottom));
+    if (typeof ResizeObserver === 'undefined') return;
     const observer = new ResizeObserver(([entry]) => {
-      if (!entry) return;
-      const { width, height } = entry.contentRect;
-      if (width > 2 && height > 2) setSize({ width: width - 2, height: height - 2 });
+      if (entry) measure(entry.contentRect.width, entry.contentRect.height);
     });
     observer.observe(element);
     return () => observer.disconnect();

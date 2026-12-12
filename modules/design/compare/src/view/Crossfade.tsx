@@ -1,6 +1,6 @@
 import { useReducedMotion } from '@hq/ui';
 import { useId, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
-import { ActionButton } from './parts.tsx';
+import { ActionButton, PairHint } from './parts.tsx';
 import { swipeKeyValue, swipeValueText } from './swipe.ts';
 
 // One traversal takes two seconds at 1×. Phase 0–100 travels forward, 100–200 returns.
@@ -77,7 +77,7 @@ export function Crossfade({ children }: { readonly children: ReactNode }) {
       <span aria-hidden="true" className="cmp-amount">{amount}% candidate</span>
     </div>
     {children}
-    <p className="cmp-swipe-hint" id={hint}>Blended preview · {reduced ? 'Reduced motion is on. ' : ''}
-      Arrow keys adjust 1%, Shift adjusts 10%. Home and End show each original.{!reduced && ' Esc pauses.'}</p>
+    <PairHint id={hint} label="Crossfade tips">Blended preview · {reduced ? 'Reduced motion is on. ' : ''}
+      Arrow keys adjust 1%, Shift adjusts 10%. Home and End show each original.{!reduced && ' Esc pauses.'}</PairHint>
   </div>;
 }

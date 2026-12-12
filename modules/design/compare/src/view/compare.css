@@ -1,6 +1,6 @@
 /* HQD-03 compare. Chrome uses shell tokens; captured and previewed content keeps its own colors.
    Swipe uses clipping. Only the optional, explicitly controlled blend changes the candidate layer's opacity. */
-.cmp-workspace { container: cmp / inline-size; display: flex; flex-direction: column; gap: 10px; min-width: 0; height: 100%; color: var(--hq-text); }
+.cmp-workspace { container: cmp / size; contain-intrinsic-block-size: 480px; display: flex; flex-direction: column; gap: 10px; min-width: 0; height: 100%; color: var(--hq-text); }
 
 /* ---------- Toolbar ---------- */
 .cmp-toolbar { display: flex; flex: none; flex-wrap: wrap; align-items: center; gap: 6px 10px; min-width: 0; }
@@ -11,7 +11,11 @@
 .cmp-navigation { display: inline-flex; align-items: center; gap: 2px; color: var(--hq-text-muted); font: var(--hq-type-small); font-variant-numeric: tabular-nums; }
 .cmp-navigation .hq-btn { width: 28px; padding: 0; }
 .cmp-navigation [aria-live] { min-width: 48px; text-align: center; }
-.cmp-select select { height: 30px; min-height: 30px; padding: 0 28px 0 8px; border: 1px solid var(--hq-border-control); border-radius: var(--hq-radius-control); background-color: var(--hq-surface-raised); color: var(--hq-text); font: var(--hq-type-small); cursor: pointer; }
+.cmp-select select { min-height: max(30px, 1lh + 2px); padding: 0 28px 0 8px; border: 1px solid var(--hq-border-control); border-radius: var(--hq-radius-control); background-color: var(--hq-surface-raised); color: var(--hq-text); font: var(--hq-type-small); cursor: pointer; }
+.cmp-workspace :is(.cmp-toolbar, .cmp-fade-controls, .cmp-panel-actions) .hq-btn--sm:not(.hq-btn--icon),
+.cmp-swipe .cmp-tips { height: auto; min-height: var(--hq-size-control-sm); white-space: normal; }
+.cmp-toolbar .hq-status { height: auto; min-height: 20px; white-space: normal; }
+.cmp-toolbar .hq-kbd { height: auto; min-height: 18px; }
 .cmp-select select:focus-visible, .cmp-fade-controls input:focus-visible, .cmp-matrix-cell:focus-visible { outline: var(--hq-size-focus-width) solid var(--hq-focus); outline-offset: 2px; }
 .cmp-save-state { display: inline-flex; align-items: center; border-radius: var(--hq-radius-sm); }
 .cmp-save-state .hq-indicator { font-size: 12px; }
@@ -49,7 +53,7 @@
 .cmp-viewport { font-variant-numeric: tabular-nums; }
 .cmp-viewport:not(:first-child) { padding-inline-start: 8px; border-left: 1px solid var(--hq-border-strong); }
 .cmp-chip-fake { font-weight: var(--hq-font-weight-semibold); color: var(--hq-accent-text); }
-.cmp-panel-header .cmp-details-toggle { justify-self: end; height: 26px; padding-inline: 4px; font: var(--hq-type-small); gap: 3px; }
+.cmp-panel-header .cmp-details-toggle { justify-self: end; height: auto; min-height: 26px; padding-inline: 4px; font: var(--hq-type-small); gap: 3px; }
 .cmp-details-toggle .cmp-chevron { width: 12px; height: 12px; }
 .cmp-chevron { transition: transform var(--hq-duration-base) var(--hq-ease-standard); }
 .cmp-chevron[data-open="true"] { transform: rotate(180deg); }
@@ -82,7 +86,7 @@
 .cmp-controls select { width: 100%; min-width: 0; min-height: 32px; font: inherit; color: var(--hq-text); background-color: var(--hq-surface-raised); border: 1px solid var(--hq-border-control, var(--hq-border)); border-radius: 7px; padding: 6px 30px 6px 10px; }
 .cmp-version-id-row { margin: 0; color: var(--hq-text-muted); font-size: 11px; }
 .cmp-version-id, .cmp-route { font-family: var(--hq-font-family-mono); color: var(--hq-text); overflow-wrap: anywhere; }
-.cmp-panel-actions { display: flex; gap: 6px; }
+.cmp-panel-actions { display: flex; flex-wrap: wrap; gap: 6px; }
 
 /* ---------- Capture stage ---------- */
 /* The outer stage pans at 100%. The inner scroller always represents exactly one device viewport. */
@@ -129,6 +133,7 @@
 .cmp-swipe-frame > .cmp-scroller { height: var(--cmp-swipe-h); }
 .cmp-swipe-notice { max-width: 560px; align-self: center; }
 .cmp-swipe-hint { margin: 0; color: var(--hq-text-muted); font-size: 12px; line-height: 1.5; text-align: center; }
+.cmp-swipe .cmp-tips { display: none; }
 .cmp-layer-candidate { background: #ffffff; }
 .cmp-fade .cmp-layer-candidate { opacity: var(--cmp-candidate); }
 .cmp-fade-controls { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; min-width: 0; }
@@ -215,4 +220,68 @@
   .cmp-matrix-row { grid-template-columns: minmax(0, 1fr); }
   .cmp-fade-controls input[type="range"] { order: 1; flex-basis: 100%; }
   .cmp-amount { margin-left: auto; }
+}
+
+/* A short workspace can have several rows of full-size controls. Let the measured
+   stage use the remaining height, including after swapping the single panel. */
+@container cmp (max-height: 420px) {
+  .cmp-toolbar { gap: 4px; }
+  .cmp-toolbar-group:first-child, .cmp-toolbar-context:has(.cmp-before-controls), .cmp-before-controls { display: contents; }
+  .cmp-toolbar .hq-btn:not(.hq-btn--icon) { padding-inline: 4px; }
+  .cmp-strip, .cmp-before-after { flex: 1 1 0; min-height: 144px; }
+  .cmp-panel-header { max-height: none; padding-block: 4px; }
+  .cmp-header-row { grid-template-columns: auto minmax(0, 1fr) auto; }
+  .cmp-header-row .cmp-version { grid-column: 2 / -1; }
+  .cmp-frame-tags { grid-column: 1 / 3; }
+  .cmp-details-toggle { grid-column: 3; grid-row: 2; }
+  .cmp-chip { white-space: normal; overflow-wrap: anywhere; }
+  @container cmp-panel (max-width: 510px) {
+    .cmp-panel-header:not(:has(.cmp-details)) .cmp-viewport { display: none; }
+  }
+  .cmp-stage { min-height: 64px; padding-block: 6px; }
+  .cmp-strip:has(.cmp-details) { min-height: 300px; }
+  .cmp-panel-header:has(.cmp-details) { max-height: calc(100% - 90px); }
+}
+
+/* A short, wide pair has room for an image beside its metadata. Use the same
+   split on both sides of a peek so a longer version title cannot move the image. */
+@container cmp (max-height: 420px) and (min-width: 520px) {
+  .cmp-before-after .cmp-panel {
+    display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); grid-template-rows: minmax(0, 1fr);
+  }
+  .cmp-before-after .cmp-panel-header {
+    max-height: none; overflow: auto; justify-content: safe center; border-bottom: 0; border-inline-end: 1px solid var(--hq-border);
+  }
+  .cmp-before-after .cmp-header-row { grid-template-columns: minmax(0, 1fr) auto; }
+  .cmp-before-after .cmp-details-toggle { grid-area: 1 / 2; }
+  .cmp-before-after .cmp-version { grid-area: 2 / 1 / 3 / -1; }
+  .cmp-before-after .cmp-frame-tags { grid-area: 3 / 1 / 4 / -1; flex-direction: column; align-items: start; }
+  .cmp-before-after .cmp-viewport { padding-inline-start: 0; border-left: 0; }
+  .cmp-before-after .cmp-stage { border-radius: 0 var(--hq-radius-md) var(--hq-radius-md) 0; }
+
+  /* The full slider descriptions remain available through Tips. */
+  .cmp-swipe:has(.cmp-swipe-frame) {
+    flex: 1 1 0; min-height: 0; display: grid; gap: 4px 8px; padding: 6px;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    grid-template-rows: minmax(64px, 1fr) auto;
+    grid-template-areas: "versions stage" "tips stage";
+  }
+  .cmp-swipe:has(.cmp-fade .cmp-swipe-frame) {
+    grid-template-columns: minmax(0, 50%) minmax(0, 1fr) auto;
+    grid-template-areas: "versions stage stage" "controls controls tips";
+  }
+  .cmp-swipe-head {
+    grid-area: versions; flex-direction: column; align-items: stretch; justify-content: safe center;
+    gap: 4px; padding: 3px; overflow: auto;
+  }
+  .cmp-swipe-side { flex: none; display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: 0 6px; }
+  .cmp-swipe-side .cmp-role { grid-area: 1 / 1; }
+  .cmp-swipe-side .cmp-chip { grid-area: 1 / 2; justify-self: start; }
+  .cmp-swipe-side .cmp-version { grid-area: 2 / 1 / 3 / -1; justify-self: start; }
+  .cmp-swipe .cmp-stage { grid-area: stage; padding-inline: 6px; }
+  .cmp-fade { display: contents; }
+  .cmp-fade-controls { grid-area: controls; }
+  .cmp-swipe-hint { grid-column: 1 / -1; }
+  .cmp-swipe-hint[id] { display: none; }
+  .cmp-swipe .cmp-tips { display: inline-flex; grid-area: tips; justify-self: start; }
 }
