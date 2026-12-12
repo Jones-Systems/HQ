@@ -316,12 +316,14 @@
   .shell-utilities { gap: var(--hq-space-xs); }
   .shell-project-menu > .hq-btn, .shell-chip { padding-inline: var(--hq-space-xs); }
   .shell-scope-note, .shell-location .hq-return-keys { position: absolute; width: 1px; height: 1px; clip-path: inset(50%); overflow: hidden; }
-  .shell-location .hq-return-pill { max-width: 10em; }
+  .shell-location .hq-return-pill { max-width: min(15em, 46%); }
   .shell-popover { max-width: min(54vw, 440px); }
 }
 @container shell-bar (max-width: 720px) {
-  .shell-location:has(.shell-design-header:not([hidden])) + .shell-utilities .shell-chip-label { display: none; }
-  .shell-location:has(.shell-design-header:not([hidden])) + .shell-utilities .shell-chip-short { display: inline; }
+  .shell-location:has(.shell-design-header:not([hidden]), .hq-return-pill:not([hidden])) + .shell-utilities .shell-chip-label { display: none; }
+  .shell-location:has(.shell-design-header:not([hidden]), .hq-return-pill:not([hidden])) + .shell-utilities .shell-chip-short { display: inline; }
+  .shell-location:has(.hq-return-pill:not([hidden])) .shell-project { min-width: 0; flex: none; }
+  .shell-location:has(.hq-return-pill:not([hidden])) .shell-project-menu > .hq-btn strong { display: none; }
   .shell-location:has(.shell-active-project) .shell-project { min-width: 0; }
 }
 @container shell-bar (max-width: 540px) {

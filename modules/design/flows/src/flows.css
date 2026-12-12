@@ -286,6 +286,7 @@
   [data-player-layout="portrait"] .hqd-flows__stage { grid-area: stage; min-height: min(320px, 60dvh); }
   [data-player-layout="portrait"] .hqd-flows__filmstrip {
     grid-area: strip; min-height: 0; contain: size; overflow: hidden auto;
+    container: player-steps / inline-size;
   }
   /* The tools and disclosures can be taller than the viewport. Scroll them alongside the fitted capture. */
   :is(.hqd-flow-library, .hqd-flows__focus) [data-player-layout="portrait"] :is(.hqd-flows__stage, .hqd-flows__filmstrip) {
@@ -301,6 +302,14 @@
     white-space: normal; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical;
   }
   [data-player-layout="portrait"] .hqd-flows__thumb-tag { margin-inline-start: auto; }
+  @container player-steps (max-width: 11em) {
+    [data-player-layout="portrait"] .hqd-flows__thumb:has(.is-start) {
+      display: grid; grid-template-columns: auto auto minmax(0, 1fr); row-gap: 0;
+    }
+    .hqd-flows__thumb-image { grid-column: 1; grid-row: 1 / 3; }
+    .hqd-flows__thumb-n { grid-column: 2; }
+    [data-player-layout="portrait"] .hqd-flows__thumb-tag { grid-column: 2 / -1; margin-inline-start: 0; }
+  }
   [data-player-layout="portrait"] .hqd-flows__toolbar {
     grid-area: tools; align-content: start; padding-top: 4px;
   }

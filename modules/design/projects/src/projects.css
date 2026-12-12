@@ -465,8 +465,16 @@
   .hqp-start[data-discovered="true"] .hqp-sample-offer { justify-self: start; }
 }
 @container hqp (max-width: 47.999rem) {
-  .hqp-example-cover { display: none; }
   .hqp-start { padding: 16px; }
+  .hqp-start .hqp-sample-offer:has(canvas) {
+    width: 100%; max-width: none; padding-top: 12px; border-top: 1px solid var(--hqp-line);
+  }
+  .hqp-example:has(canvas) {
+    display: grid; grid-template-columns: minmax(0, 26%) minmax(0, max-content) auto;
+    width: 100%; gap: 8px; overflow-wrap: anywhere;
+  }
+  .hqp-example-cover canvas { margin-block-end: 0; }
+  .hqp-example-cover:empty { display: none; }
   .hqp-start .hqp-folders-empty { padding-top: 12px; }
 }
 .hqp-sample-offer > span { color: var(--hqp-muted); font-size: .75rem; line-height: 1.5; max-width: 52ch; }
