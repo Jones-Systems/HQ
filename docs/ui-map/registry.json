@@ -14509,6 +14509,10 @@
     {
      "kind": "class",
      "value": "wv-topline"
+    },
+    {
+     "kind": "class",
+     "value": "wv-project-note"
     }
    ],
    "states": [
@@ -14519,7 +14523,8 @@
     "View hours opens Calendar Week. A day heading opens Day on double-click or keyboard activation",
     "Weekly planning shortcuts explains movement, capture and scheduling. Drag previews the drop effect. Touch uses a 320 ms hold. Escape or a lost window cancels the gesture. Paused cards explain why they cannot move",
     "Returning from a Wiki page restores the visible week, backlog and day list positions, and focus on the original card when still available.",
-    "The desktop week reserves its scope row for save confirmation and Undo. A saved date remains in view when the confirmation row grows. Scrolling the days manually ends this behavior"
+    "The desktop week reserves its scope row for save confirmation and Undo. A saved date remains in view when the confirmation row grows. Scrolling the days manually ends this behavior",
+    "The confirmation row sizes to the project note’s line height when only labels are enlarged. Each line and action can be reached within notification history"
    ],
    "keyboard": [
     "Page Up/Down changes weeks, T returns to this week and W opens hours",

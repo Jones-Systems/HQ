@@ -3,6 +3,12 @@
 @supports (anchor-name: --work-week-status) and (width: anchor-size(width)) {
   .shell .wv[data-view="week"] > .wv-topline {
     anchor-name: --work-week-status;
+  }
+  /* Text-only enlargement changes the line height of the note itself
+     without necessarily resizing its parent or the document root. */
+  .shell .wv[data-view="week"] > .wv-topline > .wv-project-note {
+    display: flex;
+    align-items: center;
     min-block-size: max(46px, 3rem, 2.6lh);
   }
 
@@ -10,7 +16,7 @@
      longer entries scroll here independently of both the disclosure and days. */
   .shell:has(> .hq-toast-viewport--compact .hq-toast-more[aria-expanded="true"]):has(> .hq-toast-viewport--compact [data-toast-id^="work-feedback-"] .hq-toast--success)
     .wv[data-view="week"] > .wv-topline {
-    min-block-size: max(6rem, 2.6lh);
+    min-block-size: 6rem;
   }
 
   /* Only a stack of Work successes belongs here. Keep priority notices in
