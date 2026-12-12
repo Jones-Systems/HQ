@@ -70,7 +70,7 @@
         "modules/design/app/compose/capture-persistence.ts",
         "modules/design/app/compose/interactive-drafts.ts"
       ],
-      "sha256": "794ce0b869e615ce3770bd4045361a4c290386c874b374bfb4ca9299e3034e38"
+      "sha256": "72afe0d07e3baaab4cdb63764a7d2bf93dadb7e69959a7bcaef865b5d41e559b"
     },
     {
       "id": "jones-profiles-credentials",
@@ -134,7 +134,7 @@
         "modules/work/live/wire.ts",
         "packages/contracts/src/index.ts"
       ],
-      "sha256": "57bda3f0cc2d11db2809594da6165fa688620efe618e1d05d45397f8f29c75fe"
+      "sha256": "292c82bc4e3242abdaee68efdbcd033a38c8b6eb6a8793028d0ec90e074f2924"
     }
   ],
   "nonProfileSources": [
