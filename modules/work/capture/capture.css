@@ -5,7 +5,11 @@
 .work-capture-row { display: flex; flex-wrap: wrap; gap: var(--hq-space-md); }
 .work-capture-date { display: inline-flex; flex-wrap: wrap; align-items: center; gap: var(--hq-space-xs); }
 .work-capture-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--hq-space-sm); }
-.work-capture-actions { display: inline-flex; gap: var(--hq-space-sm); margin-left: auto; }
+.work-capture-actions { display: inline-flex; flex-wrap: wrap; gap: var(--hq-space-sm); margin-left: auto; }
+.work-review-link { display: grid; gap: var(--hq-space-2xs); padding: var(--hq-space-sm) var(--hq-space-md); background: var(--hq-info-soft); border-radius: var(--hq-radius-md); font: var(--hq-type-small); overflow-wrap: anywhere; }
+.work-review-link span { color: var(--hq-text-muted); }
+.work-review-match { display: flex; flex-wrap: wrap; gap: var(--hq-space-sm); align-items: center; padding-block: var(--hq-space-xs); }
+.work-review-match span { flex: 1 1 14rem; overflow-wrap: anywhere; }
 
 .work-suggestion {
   display: flex; flex-wrap: wrap; align-items: center; gap: var(--hq-space-sm); padding: var(--hq-space-sm) var(--hq-space-md);

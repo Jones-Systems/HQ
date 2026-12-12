@@ -16,6 +16,7 @@
 .hqd-rail-loading { display: grid; gap: 8px; }
 .hqd-chrome .hqd-rail-empty { margin: 0; color: var(--hqd-muted); font-size: 12px; line-height: 1.5; }
 .hqd-request-detail { min-width: 0; }
+.hqd-request-detail:focus-visible { outline: 2px solid var(--hq-focus); outline-offset: 3px; }
 @container (min-width: 860px) {
   .hqd-request-layout { grid-template-columns: 296px minmax(0, 1fr); }
   .hqd-request-rail { position: sticky; top: 0; }
@@ -36,6 +37,8 @@
 .hqd-chrome .hqd-safety-note { font-size: 12px; }
 
 .hqd-request-section { display: grid; gap: 16px; }
+.hqd-plan-review { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.hqd-plan-review span { flex: 1 1 14rem; font-size: 13px; line-height: 1.5; color: var(--hqd-muted); }
 .hqd-section-notice { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; padding: 12px 14px; border-radius: 8px; background: var(--hq-info-soft, var(--hqd-selected)); }
 .hqd-section-notice p { flex: 1 1 240px; margin: 0; font-size: 12px; line-height: 1.6; }
 
