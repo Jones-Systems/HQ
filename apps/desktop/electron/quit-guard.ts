@@ -11,6 +11,7 @@ interface QuitWindow {
 }
 
 interface QuitOptions {
+  progress?(stage: 'barrier-started' | 'domains-settled' | 'barrier-complete'): void;
   window(): QuitWindow | undefined;
   closePreviews(): Promise<void>;
   closeDesign(): Promise<void>;
@@ -39,11 +40,14 @@ export function createQuitGuard(options: QuitOptions) {
   async function drain() {
     // The packaged bootstrap also listens for will-quit. Keep its lease until
     // every domain has drained, then let the final app.quit() pass through.
+    options.progress?.('barrier-started');
     const results = await Promise.allSettled([
       previewClose ?? options.closePreviews(), options.closeDesign(), options.closeWiki(),
     ]);
+    options.progress?.('domains-settled');
     try { await options.disposeUpdates(); } catch { /* Update cleanup is best effort. */ }
     try { options.disconnect(); } finally { await options.release(); }
+    options.progress?.('barrier-complete');
     return results.some(result => result.status === 'rejected');
   }
 

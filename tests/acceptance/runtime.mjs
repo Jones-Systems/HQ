@@ -131,6 +131,7 @@ export async function connect(url, runtime) {
   });
   return {
     send,
+    get readyState() { return socket.readyState; },
     close: () => socket.close(),
     async evaluate(expression) {
       const result = await send('Runtime.evaluate', { expression, returnByValue: true, awaitPromise: true });

@@ -9,7 +9,10 @@ import unittest
 from support import StoreTestCase
 
 from planning import examples
-from planning.validation import ValidationError, is_item_id, is_timestamp, normalize_fields
+from planning.validation import (
+    DEFAULT_SETTINGS, MAX_DATES, MAX_REFS, MAX_STEPS, ValidationError, is_item_id, is_timestamp,
+    normalize_batch, normalize_fields, normalize_settings,
+)
 
 _HQ_TARGET = {
     "version": 1, "domain": "work", "projectId": "p1", "kind": "task", "entityId": "e1",
@@ -106,6 +109,80 @@ class FieldShapes(unittest.TestCase):
             creating=True)["references"]
         self.assertEqual([(r["kind"], r["url"]) for r in refs], [("url", ""), ("url", "")])
 
+    def test_each_field_reports_only_its_first_problem(self):
+        # Each check stops at its first problem; carrying on after one adds a
+        # second error for the same field, or crashes on the value it refused.
+        def hq(entity: str, **ref) -> dict:
+            return {"kind": "hq", "target": {**_HQ_TARGET, "entityId": entity}, **ref}
+
+        unsafe, bad = "a\x01b", "bad id"
+        year = {"kind": "target", "precision": "year", "value": "2027", "id": "date-01"}
+        cases = (
+            ("title", "Contains unsupported control characters.", {"title": unsafe + "b" * 250}),
+            ("notes", "Limited to 20000 characters.", {"notes": "\x01" * 20_001}),
+            ("next_steps", f"Limited to {MAX_STEPS} steps.", {"next_steps": [1] * (MAX_STEPS + 1)}),
+            ("next_steps", "Required.", {"next_steps": [{"id": bad}]}),
+            ("next_steps", "Step 1 is malformed.",
+             {"next_steps": [{"text": "a", "done": "no"}, {"text": "b", "done": "no"}]}),
+            ("references", f"Limited to {MAX_REFS} references.", {"references": [1] * (MAX_REFS + 1)}),
+            ("references", "Reference 1 is malformed.", {"references": [{"kind": "hq", "x": 1}]}),
+            ("references", "Contains unsupported control characters.",
+             {"references": [hq("e1", label=unsafe, id=bad)]}),
+            ("references", "Limited to 200 characters.",
+             {"references": [{"kind": "hq", "id": bad, "target": {**_HQ_TARGET, "title": "t" * 250}}]}),
+            ("references", "Reference 2 duplicates another HQ link.",
+             {"references": [hq("e1"), hq("e1", id=bad)]}),
+            ("references", "Reference 1 is malformed.",
+             {"references": [hq("e1", id=bad), hq("e2", id=bad)]}),
+            ("references", "Reference 2 is malformed.",
+             {"references": [hq("e1", id="ref-01"), hq("e2", id="ref-01"), hq("e3", id="ref-01")]}),
+            ("references", "Reference 1 has an unknown kind.",
+             {"references": [{"kind": "nope", "url": "ftp://x"}]}),
+            ("references", "Contains unsupported control characters.",
+             {"references": [{"label": unsafe, "url": "ftp://x"}]}),
+            ("references", "Reference 1 link must be an http(s) address.",
+             {"references": [{"id": bad, "url": "ftp://x"}]}),
+            ("references", "Reference 1 needs a label or link.", {"references": [{"id": bad}]}),
+            ("references", "Reference 1 is malformed.",
+             {"references": [{"id": bad, "label": "a"}, {"id": bad, "label": "b"}]}),
+            ("dates", f"Limited to {MAX_DATES} dates.", {"dates": [1] * (MAX_DATES + 1)}),
+            ("dates", "Duplicate date id.", {"dates": [year] * 3}),
+        )
+        for field, message, fields in cases:
+            with self.subTest(field=field, message=message):
+                self.assertEqual(_errors({"title": "T", **fields}),
+                                 [{"field": field, "message": message}])
+
+    def test_kind_and_status_cannot_be_cleared(self):
+        for fields, creating, field in (
+                ({"title": "T", "kind": None}, True, "kind"), ({"title": "T", "kind": ""}, True, "kind"),
+                ({"title": "T", "status": None}, True, "status"),
+                ({"title": "T", "status": ""}, True, "status"),
+                ({"status": None}, False, "status"), ({"status": ""}, False, "status")):
+            with self.subTest(fields=fields, creating=creating):
+                self.assertEqual(_errors(fields, creating=creating),
+                                 [{"field": field, "message": "Required."}])
+
+    def test_a_repeated_date_id_is_refused(self):
+        entry = {"id": "date-01", "kind": "target", "precision": "year", "value": "2027"}
+        self.assertEqual(_errors({"title": "T", "dates": [entry, {**entry, "value": "2028"}]}),
+                         [{"field": "dates", "message": "Duplicate date id."}])
+
+    def test_batch_body_must_be_an_object(self):
+        for body in ([], None, "items"):
+            with self.subTest(body), self.assertRaises(ValidationError) as ctx:
+                normalize_batch(body)
+            self.assertEqual(ctx.exception.errors, [{"field": "body", "message": "Expected an object."}])
+
+    def test_week_start_accepts_only_sun_or_mon(self):
+        changed = normalize_settings({"week_start": "mon"}, dict(DEFAULT_SETTINGS))
+        self.assertEqual(changed["week_start"], "mon")
+        for value in ("tue", "", None, "Mon"):
+            with self.subTest(value), self.assertRaises(ValidationError) as ctx:
+                normalize_settings({"week_start": value}, dict(DEFAULT_SETTINGS))
+            self.assertEqual(ctx.exception.errors,
+                             [{"field": "week_start", "message": "Choose sun or mon."}])
+
 
 class SafeUrls(unittest.TestCase):
     """Every accepted link must also parse with WHATWG new URL(); each verdict
@@ -126,12 +203,34 @@ class SafeUrls(unittest.TestCase):
             with self.subTest(url):
                 self.assertTrue(self.url_ok(url))
 
+    def test_host_edge_cases_the_browser_accepts(self):
+        # The highest IPv4 address, an IDN label with an inner hyphen, a
+        # compatibility ligature that maps to plain letters, and a label longer
+        # than DNS allows (WHATWG does not enforce the DNS length limit).
+        for url in ("http://255.255.255.255/", "http://mü-nchen.example/", "http://a\ufb01b.example/",
+                    "http://" + "a" * 64 + ".example/"):
+            with self.subTest(url):
+                self.assertTrue(self.url_ok(url))
+
     def test_links_the_browser_cannot_parse_are_rejected(self):
         for url in ("http://example.com:abc/", "http://exa%zzmple/", "http://example.com:65536/",
                     "http://example.com:+80/", "http://1.2.3.256/", "http://1.2.3.4.5/",
                     "http://example.123/", "http://09.1.1.1/", "http://user@/", "http://a^b.com/",
                     "http://ex%2Fa.com/", "http://[fe80::1%25eth0]/", "http://[v1.x]/", "http://xn--zz/",
                     "http://exa mple.com/", "ftp://example.com/"):
+            with self.subTest(url):
+                self.assertFalse(self.url_ok(url))
+
+    def test_host_edge_cases_the_browser_rejects(self):
+        # Malformed or non-canonical punycode, a trailing out-of-range IPv4
+        # part, a numeric last label, a disallowed code point, a percent-encoded
+        # byte that is not UTF-8 or is a control, and a right-to-left letter
+        # beside left-to-right ones.
+        for url in ("http://xn--abc-.example/", "http://xn--.example/", "http://xn--kha.example/",
+                    "http://xn--wca.example/", "http://xn--jm6c.example/", "http://1.2.3.256./",
+                    "http://example.0x1/", "http://1.256.3.4/", "http://a\u2488b.example/",
+                    "http://exa%FFmple.example/", "http://exa%01mple.example/",
+                    "http://a\U00010c80b.example/"):
             with self.subTest(url):
                 self.assertFalse(self.url_ok(url))
 

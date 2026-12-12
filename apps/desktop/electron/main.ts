@@ -1,4 +1,5 @@
 import { app, BrowserWindow, session, ipcMain, dialog } from 'electron';
+import { writeSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { createRequire } from 'node:module';
 import type { BuildReceipt, InstallationRecord, PreparedCandidate, UpdateStatus } from '@hq/contracts/updates';
@@ -84,11 +85,23 @@ const save = createSaveDialog(async request => {
 const importPick = createImportPickWiring({ window: () => mainWindow, showOpenDialog: (window, options) => dialog.showOpenDialog(window, options) });
 const design = createProductionDesignHost({ profileDir: () => app.getPath('userData'), save, pick: importPick });
 const wiki = createWikiBridge(() => openEmittedWiki(app.getPath('userData')));
+// Fixed markers on the synthetic runner's existing stderr pipe. Never await a diagnostic during quit.
+const markShutdown = !app.isPackaged && process.env.HQ_USER_DATA_DIR && process.env.HQ_QUALIFY_SHUTDOWN === '1'
+  ? (event: 'armed' | 'barrier-started' | 'domains-settled' | 'barrier-complete' | 'will-quit' | 'quit'
+      | 'renderer-created' | 'renderer-gone' | 'renderer-destroyed') => {
+    try { writeSync(2, `\nHQ-SHUTDOWN ${event}\n`); } catch { /* A closed diagnostic pipe cannot veto quit. */ }
+  } : undefined;
+if (markShutdown) {
+  markShutdown('armed');
+  app.once('will-quit', () => markShutdown('will-quit'));
+  app.once('quit', () => markShutdown('quit'));
+}
 const builtUrl = new URL('../dist/index.html', import.meta.url).href;
 let mainWindow: BrowserWindow | undefined;
 const preview = createPreviewHost({ window: () => mainWindow, putBlob: async (bytes, expectedDigest) => (await design.call('blob.put', { bytes, expectedDigest })).ok, ...(CAPTURE_RECEIPTS_ENABLED ? { persistReceipt: createCaptureReceiptPersister(design.receiptBacking()) } : {}) });
 const developmentUrl = validateDevelopmentUrl(process.env.HQ_DEV_SERVER_URL, app.isPackaged);
 const quit = createQuitGuard({
+  progress: markShutdown,
   window: () => mainWindow,
   closePreviews: () => preview.closeAll(),
   closeDesign: () => design.close(),
@@ -112,6 +125,11 @@ async function createWindow(): Promise<void> {
   const window = createMainWindow();
   mainWindow = window;
   quit.watch(window, () => { mainWindow = undefined; });
+  if (markShutdown) {
+    markShutdown('renderer-created');
+    window.webContents.once('render-process-gone', () => markShutdown('renderer-gone'));
+    window.webContents.once('destroyed', () => markShutdown('renderer-destroyed'));
+  }
   window.webContents.on('did-start-loading', () => { void preview.closeAll(); });
   window.webContents.on('render-process-gone', () => { void preview.closeAll(); });
   attachRendererRecovery(window, crashLog, dialog);

@@ -23,6 +23,7 @@ function desktop() {
   vi.useFakeTimers();
   let window: WindowDouble | undefined;
   const hooks = {
+    progress: vi.fn(),
     window: () => window,
     closePreviews: vi.fn(async () => {}),
     closeDesign: vi.fn(async () => {}),
@@ -45,6 +46,7 @@ function desktop() {
   }
   function expectOperational() {
     expect(guard.shuttingDown).toBe(false);
+    expect(hooks.progress).not.toHaveBeenCalled();
     expect(hooks.window()).toBeDefined();
     for (const effect of [hooks.closePreviews, hooks.closeDesign, hooks.closeWiki, hooks.disposeUpdates,
       hooks.disconnect, hooks.release, hooks.finish]) expect(effect).not.toHaveBeenCalled();
@@ -190,6 +192,7 @@ it('drains once after closed and holds the lease through domain and update clean
   await vi.advanceTimersByTimeAsync(0);
   for (const close of [hooks.closePreviews, hooks.closeDesign, hooks.closeWiki]) expect(close).toHaveBeenCalledTimes(1);
   expect(hooks.disposeUpdates).not.toHaveBeenCalled();
+  expect(hooks.progress.mock.calls).toEqual([['barrier-started']]);
   wiki.resolve();
   await vi.advanceTimersByTimeAsync(0);
   expect(hooks.disposeUpdates).toHaveBeenCalledTimes(1);
@@ -199,8 +202,10 @@ it('drains once after closed and holds the lease through domain and update clean
   await vi.advanceTimersByTimeAsync(0);
   expect(hooks.disconnect).toHaveBeenCalledBefore(hooks.release);
   expect(hooks.finish).not.toHaveBeenCalled();
+  expect(hooks.progress.mock.calls).toEqual([['barrier-started'], ['domains-settled']]);
   lease.resolve();
   await vi.advanceTimersByTimeAsync(0);
+  expect(hooks.progress.mock.calls).toEqual([['barrier-started'], ['domains-settled'], ['barrier-complete']]);
   expect(hooks.finish).toHaveBeenCalledExactlyOnceWith(true);
   expect(quit()).toBe(false);
   expect(vi.getTimerCount()).toBe(0);
