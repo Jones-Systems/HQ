@@ -6,6 +6,7 @@ import { connections } from '../studio-live/readback.mjs';
 import { cardDetail, plannerReadback, scheduleBacklog, writes } from '../studio-planning/journey.mjs';
 import { checkDraft, note, readWork } from './checks.mjs';
 import { projectName, sha256 } from './fixture.mjs';
+import { inspectSource } from './inspect-source.mjs';
 import { prepareDraft, unsentEditor } from './journey.mjs';
 
 const title = 'Review design request';
@@ -83,6 +84,16 @@ async function checkWorkPrivacy(ui) {
 async function reviewJourney(context, work, initial, signal) {
   const { ui, report, step } = context;
   const { project, mark, draft } = await prepareDraft(context);
+  await step('Inspect the saved Crossings image and return to the unsent draft', async () => {
+    const before = await privateDraft(ui, project, mark, draft);
+    const requests = work.ledger.length;
+    await inspectSource(ui, report, project, draft);
+    const after = await privateDraft(ui, project, mark, draft);
+    report.inspection.draftSha256 = sha256(JSON.stringify(before.docs.requests[0].value));
+    assert.equal(sha256(JSON.stringify(after.docs.requests[0].value)), report.inspection.draftSha256);
+    assert.deepEqual(after, before, 'Inspecting must preserve all Design records, revisions and receipts');
+    assert.equal(work.ledger.length, requests, 'Inspecting must not contact Planner');
+  });
   const { projectId } = project;
   const { requestId, draftId, revision } = draft;
   const target = report.target = {
