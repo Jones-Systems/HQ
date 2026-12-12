@@ -2182,7 +2182,8 @@
     "apps/desktop/src/settings/project-status.ts",
     "apps/desktop/src/settings/DataSources.tsx",
     "apps/desktop/src/settings/use-source-check.ts",
-    "apps/desktop/src/settings/parts.tsx"
+    "apps/desktop/src/settings/parts.tsx",
+    "apps/desktop/src/settings/wiki-changes.ts"
    ],
    "selectors": [
     {
@@ -2214,7 +2215,8 @@
    "states": [
     "Five status rows with separate loading and recovery for Project sources and Jones requests. Manage directs focus to the corresponding category or row",
     "Recheck all checks Social, Work and Wiki, then reads both project bridges. The success count reflects available results. Interrupted or incomplete checks report a failure",
-    "The App group can show or hide Getting started and reports progress, completion or Hidden"
+    "The App group can show or hide Getting started and reports progress, completion or Hidden",
+    "Recheck all refreshes the reader if the Wiki configuration changes, even when the replacement has the same status. A failed status read keeps the previous session"
    ],
    "keyboard": [],
    "shared": [],
@@ -2327,7 +2329,8 @@
     "apps/desktop/src/settings/parts.tsx",
     "apps/desktop/src/settings/use-source-check.ts",
     "apps/desktop/src/settings/settings.css",
-    "apps/desktop/src/PresentationShell.tsx"
+    "apps/desktop/src/PresentationShell.tsx",
+    "apps/desktop/src/settings/wiki-changes.ts"
    ],
    "selectors": [
     {

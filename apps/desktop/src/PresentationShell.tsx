@@ -14,7 +14,7 @@ import { deactivateDesktopPreview, overlayDesktopPreview, selectDesktopProject, 
 import type { DesignQuickOpen } from './design-search';
 import { ServiceSettings } from './ServiceSettings';
 import type { WikiDomain } from '@hq/wiki';
-import { subscribeWikiChanges } from './settings/WikiPanel';
+import { subscribeWikiChanges } from './settings/wiki-changes';
 import { usePalette } from './appearance/usePalette';
 import { DataSourcesProvider, WIKI_VISIT_EVENT, useDataSources } from './settings/DataSources';
 import { DOMAIN_SOURCE, attentionOf, searchCoverageGaps, type Attention } from './services/attention';

@@ -1,5 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { readStatus } from './read-status';
+import { notifyWikiChanges } from './wiki-changes';
+import type { WikiAdminStatus } from '@hq/contracts/wiki-admin';
 import type { ServiceConfigTransport, ServiceDomain } from '@hq/contracts/services';
 import { validateIndexStatus } from '../../../../modules/wiki/contract/src/index';
 import { probePlanner } from '../../../../modules/work/live/health';
@@ -18,16 +20,18 @@ const WIKI_REREAD_LIMIT = 40;
 export const WIKI_VISIT_EVENT = 'hq-wiki-status-stale';
 
 /** The Wiki's per-namespace index states from the native host, or `undefined` when its status call failed. */
-async function readWikiStates(recheck = false): Promise<readonly string[] | undefined> {
+async function readWikiStates(recheck = false): Promise<{
+  states: readonly string[]; admin?: WikiAdminStatus;
+} | undefined> {
   try {
     const services = window.hqServices;
     if (services?.wikiAdmin) {
       const response = await services.wikiAdmin.call(recheck ? 'recheck' : 'status', {});
-      return response.ok ? response.value.sources.map(source => source.state) : undefined;
+      return response.ok ? { states: response.value.sources.map(source => source.state), admin: response.value } : undefined;
     }
     const response = await services?.wiki?.indexStatus();
     const result = response?.ok ? validateIndexStatus(response.value) : undefined;
-    return result?.ok ? result.value.namespaces.map(source => source.state) : undefined;
+    return result?.ok ? { states: result.value.namespaces.map(source => source.state) } : undefined;
   } catch { return undefined; }
 }
 /** `statuses` are already described: configuration here, observations from the shared observed-status store. */
@@ -56,10 +60,14 @@ export function DataSourcesProvider({ children, config = window.hqServices?.conf
     }
     window.dispatchEvent(new Event('hq-connections-changed'));
   };
+  const lastWiki = useRef<WikiAdminStatus | undefined>(undefined);
   const loadWiki = useCallback(async () => {
     const current = ++generation.current.wiki;
     const wiki = await readStatus(readWikiStates);
-    if (alive.current && current === generation.current.wiki) store.recordWiki(wiki);
+    if (alive.current && current === generation.current.wiki) {
+      if (wiki?.admin) lastWiki.current = wiki.admin;
+      store.recordWiki(wiki?.states);
+    }
   }, [store]);
   useEffect(() => {
     alive.current = true;
@@ -70,7 +78,8 @@ export function DataSourcesProvider({ children, config = window.hqServices?.conf
         setConfigured(previous => ({ ...previous, [source]: serviceStatus(saved) }));
       }
     };
-    const load = () => {
+    const load = (event?: Event) => {
+      if (event instanceof CustomEvent && event.detail?.wikiObserved) return;
       for (const source of ['social', 'work'] as const) void loadService(source);
       void loadWiki();
     };
@@ -105,9 +114,15 @@ export function DataSourcesProvider({ children, config = window.hqServices?.conf
     const valid = () => alive.current && current === generation.current[source] && activeCheck.current === source;
     try {
       if (source === 'wiki') {
-        const states = await readStatus(() => readWikiStates(true));
+        const wiki = await readStatus(() => readWikiStates(true));
         if (!valid()) return;
-        store.recordWiki(states);
+        store.recordWiki(wiki?.states);
+        if (wiki?.admin) {
+          // A native recheck can adopt a different repository even if it is also ready.
+          const previous = lastWiki.current;
+          lastWiki.current = wiki.admin;
+          notifyWikiChanges(previous, wiki.admin, { observed: true });
+        }
         return describe(source, { config: WIKI_NOT_CHECKED, observed: store.getSnapshot().wiki });
       }
 

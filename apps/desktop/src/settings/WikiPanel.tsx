@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Button, InlineNotice, Presence, Skeleton, StateView, StatusIndicator, useToast } from '@hq/ui';
 import type { WikiAdminNamespace, WikiAdminResult, WikiAdminStatus, WikiAdminTransport, WikiSelection } from '@hq/contracts/wiki-admin';
-import type { WikiSourceChange } from '@hq/wiki';
+import { notifyWikiChanges } from './wiki-changes';
 import { useSettingsActions, type Outcome } from './actions';
 import { ActionButton, ChipStatus, Disclosure, FailureNotice, Icon, Panel, RotateLabel, Row, SettingsHeading, closeOnEscape, focusSettingsRow, useTargetFocus } from './parts';
 import { readStatus } from './read-status';
@@ -10,33 +10,6 @@ import { WIKI_NAMES, WIKI_NAMESPACES, wikiRowChip, wikiRowDetail } from './statu
 const POLL_MS = 2000;
 export const POLL_LIMIT_MS = 120_000;
 const UNAVAILABLE_WINDOW = "Native Wiki management isn't available in this window.";
-const CONNECTIONS_CHANGED = 'hq-connections-changed';
-
-/** The desktop subscribes once, including while another domain is mounted. */
-export function subscribeWikiChanges(listener: (change: WikiSourceChange) => void) {
-  const receive = (event: Event) => {
-    if (!(event instanceof CustomEvent)) return;
-    const wiki = event.detail?.wiki;
-    if (Array.isArray(wiki?.changed) && Array.isArray(wiki.configured)) listener(wiki);
-  };
-  window.addEventListener(CONNECTIONS_CHANGED, receive);
-  return () => window.removeEventListener(CONNECTIONS_CHANGED, receive);
-}
-
-function notifyWikiChanges(previous: WikiAdminStatus, next: WikiAdminStatus, edited?: WikiAdminNamespace) {
-  // A save can replace the source even if the config digest and both status labels are identical.
-  // A recheck can adopt an external config without identifying which profiles changed.
-  const configuredIn = (status: WikiAdminStatus) =>
-    status.sources.filter(source => source.state !== 'not-configured').map(source => source.namespace);
-  const before = configuredIn(previous);
-  const configured = configuredIn(next);
-  const changed = edited ? [edited] : previous.revision !== next.revision ? WIKI_NAMESPACES
-    : WIKI_NAMESPACES.filter(namespace => before.includes(namespace) !== configured.includes(namespace));
-  if (!changed.length && previous.sources.length === next.sources.length && next.sources.every(source =>
-    previous.sources.find(item => item.namespace === source.namespace)?.state === source.state)) return;
-  const wiki: WikiSourceChange = { changed, configured };
-  window.dispatchEvent(new CustomEvent(CONNECTIONS_CHANGED, { detail: { wiki } }));
-}
 
 type Kind = Extract<WikiAdminResult<unknown>, { ok: false }>['kind'];
 /** A failed bridge call can leave the result of a configuration change unknown. */
@@ -74,7 +47,7 @@ export function WikiPanel({ headingId, admin, selected }: { headingId: string; a
     const previous = latest.current;
     latest.current = next;
     // The panel may have closed while the host was committing a save or removal.
-    if (previous) notifyWikiChanges(previous, next, edited);
+    if (previous) notifyWikiChanges(previous, next, { edited });
     if (!alive.current) return;
     setStatus(next);
     setLoad('ready');

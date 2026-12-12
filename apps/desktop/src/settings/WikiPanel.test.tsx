@@ -4,7 +4,8 @@ import { ToastStoreProvider, createToastStore, type ToastStore } from '@hq/ui';
 import type { WikiAdminTransport } from '@hq/contracts/wiki-admin';
 import { createWikiDomain } from '@hq/wiki';
 import { createSyntheticService, indexStatus, SOURCES } from '../../../../modules/wiki/ui/fixtures/synthetic.ts';
-import { POLL_LIMIT_MS, subscribeWikiChanges, WikiPanel } from './WikiPanel';
+import { POLL_LIMIT_MS, WikiPanel } from './WikiPanel';
+import { subscribeWikiChanges } from './wiki-changes';
 
 type State = 'ready' | 'stale' | 'indexing' | 'index-unavailable' | 'source-unavailable' | 'not-configured';
 const status = (bl: State, appdev: State = 'not-configured') => ({ revision: 'a'.repeat(64), sources: [{ namespace: 'bl', state: bl }, { namespace: 'appdev', state: appdev }] });
