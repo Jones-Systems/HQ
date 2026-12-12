@@ -87,7 +87,7 @@ test('lost final outbox write recovers to unknown and status checks never clear 
 
 for (const failure of ['before', 'after'] as const) {
   test(`evidence ${failure}-write failure: no inbox before durability; saved evidence replays once`, async () => {
-    const { d, runs, session, dispatchId } = await sent();
+    const { d, runs, session, dispatchId, packet } = await sent();
     d.crashEvidence(failure);
     await assert.rejects(() => runs.pipeline.simulateReturn(session, dispatchId));
     assert.equal(session.state.candidates.length, 0);
@@ -95,7 +95,11 @@ for (const failure of ['before', 'after'] as const) {
     const fresh = await rebuilt.requests.open(session.state.requestId);
     await rebuilt.runs.pipeline.refresh(fresh);
     assert.equal(fresh.state.candidates.length, failure === 'after' ? 1 : 0);
-    await rebuilt.runs.pipeline.simulateReturn(fresh, dispatchId);
+    // Reopening the app must not silently select a dispatch on the owner's behalf.
+    assert.equal(await rebuilt.runs.pipeline.simulateReturn(fresh, dispatchId), null);
+    assert.equal(d.evidence.entries.length, failure === 'after' ? 1 : 0);
+    await rebuilt.runs.pipeline.selectPacket(fresh, packet.packetId);
+    assert.ok(await rebuilt.runs.pipeline.simulateReturn(fresh, dispatchId));
     await rebuilt.runs.pipeline.refresh(fresh);
     assert.equal(fresh.state.candidates.length, 1);
     assert.equal(d.evidence.entries.length, 1);
