@@ -8,6 +8,7 @@ import { importSourceId, isId, projectId, type ImportSource } from '../../../imp
 import { designModule as referencesModule } from '../../../references/design-module.ts';
 import { syntheticPng } from '../../../projects/fakes/index.ts';
 import { memoryFor } from '../../../projects/src/session.ts';
+import { ImageDrop, preventImportDrop } from '../../sections/imports/ImageDrop.tsx';
 import { canConvertImportImages, importPreview, withConvertedImportRights, withImportRights } from '../capabilities.ts';
 import { importRightsHelp, selectedImportRights, type RightsDraft } from '../sources/import-rights.ts';
 import { FAKE_TAG, SYNTHETIC_TAG } from '../labels.ts';
@@ -46,16 +47,18 @@ export function ImportsView({ context: shell, navigate, surface }: DesignSection
   const context = useDesignProject(shell);
   const placeholder = workspace.bridged && context.id === 'hq-local';
   const supported = isId(context.id);
-  return <SectionFrame lane="T13 imports" entry="imports/src/ImportsPanel.ts › ImportsPanel"
-    scope={<ProjectScope project={context} navigate={navigate} />}
-    tags={workspace.bridged ? [workspace.storageTag] : [FAKE_TAG, SYNTHETIC_TAG]}
-    notes={workspace.bridged ? ['Only the images you select are read. Backup and export are unavailable.'] : ['Two synthetic screens, held in memory only.']}>
-    {placeholder || !supported ? <section className="hqd-imports hqd-imports__empty" aria-labelledby="hqd-imports-title">
-      <h2 id="hqd-imports-title">Import screens</h2>
-      <p>{placeholder ? 'Open or create a project to give your screens a home.' : 'This project’s identifier isn’t supported by Imports. Choose another project.'}</p>
-      <button type="button" className="hq-btn hq-btn--primary" onClick={() => navigate({ nav: 'projects', section: 'projects' })}>Open Projects</button>
-    </section> : <ProjectImports key={workspace.storageTag.status + ':' + context.id} shell={shell} context={context} navigate={navigate} surface={surface} />}
-  </SectionFrame>;
+  return <div style={{ display: 'contents' }} onDragOver={preventImportDrop} onDrop={preventImportDrop}>
+    <SectionFrame lane="T13 imports" entry="imports/src/ImportsPanel.ts › ImportsPanel"
+      scope={<ProjectScope project={context} navigate={navigate} />}
+      tags={workspace.bridged ? [workspace.storageTag] : [FAKE_TAG, SYNTHETIC_TAG]}
+      notes={workspace.bridged ? ['Only the images you select are read. Backup and export are unavailable.'] : ['Two synthetic screens, held in memory only.']}>
+      {placeholder || !supported ? <section className="hqd-imports hqd-imports__empty" aria-labelledby="hqd-imports-title">
+        <h2 id="hqd-imports-title">Import screens</h2>
+        <p>{placeholder ? 'Open or create a project to give your screens a home.' : 'This project’s identifier isn’t supported by Imports. Choose another project.'}</p>
+        <button type="button" className="hq-btn hq-btn--primary" onClick={() => navigate({ nav: 'projects', section: 'projects' })}>Open Projects</button>
+      </section> : <ProjectImports key={workspace.storageTag.status + ':' + context.id} shell={shell} context={context} navigate={navigate} surface={surface} />}
+    </SectionFrame>
+  </div>;
 }
 
 function ProjectImports({ shell, context, navigate, surface }: Pick<DesignSectionProps, 'context' | 'navigate' | 'surface'> & { readonly shell: Context }) {
@@ -94,18 +97,21 @@ function ProjectImports({ shell, context, navigate, surface }: Pick<DesignSectio
     if (!pick) return {};
     return {
       pickSource: async () => rights.current ? withImportRights(pick, rights.current)() : null,
-      ...(conversion ? { convertImages: async (files: readonly File[]) =>
-        rights.current ? withConvertedImportRights(rights.current)(files) : null } : {}),
+      ...(conversion ? { convertImages: async (files: readonly File[]) => {
+        const statement = rights.current;
+        return statement ? withConvertedImportRights(statement, () => current() && rights.current === statement)(files) : null;
+      } } : {}),
     };
-  }, [base, conversion]);
+  }, [base, conversion, current]);
   const options = useMemo<ImportsControllerOptions>(() => ({
     minBusyMs: workspace.bridged ? 0 : 450, preview: importPreview, exportHeld: true,
     async checkAccess(action) {
+      const statement = rights.current;
       const next = await readAccess();
       if (!current()) throw new Error('The project changed. Choose images in the current project.');
       const requiresPicker = action === 'choose' || action === 'apply';
       if (next !== 'enabled' && (requiresPicker || next !== 'no-picker')) throw new Error(REASONS[next]);
-      if (requiresPicker && !rights.current) throw new Error('Complete the rights statement first.');
+      if (requiresPicker && (!statement || statement !== rights.current)) throw new Error('Check the rights statement and choose images again.');
     },
   }), [workspace.bridged, readAccess, current]);
 
@@ -135,6 +141,7 @@ function ProjectImports({ shell, context, navigate, surface }: Pick<DesignSectio
   return <ImportsPanel deps={deps} projectId={projectId(context.id)} capabilities={capabilities} options={options} kit={KIT} crossLink={crossLink}
     workflow={{
       name: context.name, example: !workspace.bridged, conversion, capture: surface('capture'),
+      ...(conversion ? { DropTarget: ImageDrop } : {}),
       verifyPicker: async () => {
         const statement = rights.current;
         return conversion && statement !== null && await readAccess() === 'enabled' && current() && statement === rights.current;

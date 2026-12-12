@@ -1,4 +1,4 @@
-import { createElement as h, useId, useRef, useState, type CSSProperties, type ReactNode } from 'react';
+import { createElement as h, useId, useRef, useState, type ComponentType, type CSSProperties, type ReactNode } from 'react';
 import type { ImportedScreen, ImportsController, PlanRow, ScreenChoice } from './controller.ts';
 
 /** Project-specific UI. The composition owns the capability check, rights statement and destination. */
@@ -9,6 +9,7 @@ export interface ImageWorkflow {
   readonly writeReason: string | null;
   readonly retry?: () => void;
   readonly conversion: boolean;
+  readonly DropTarget?: ComponentType<{ disabled: boolean; select: (files: readonly File[]) => void; children?: ReactNode }>;
   readonly verifyPicker: () => Promise<boolean>;
   readonly capture: { readonly 'data-hqd-surface': string; readonly style: CSSProperties };
   readonly viewInProjects?: (screen: ImportedScreen) => Promise<void>;
@@ -27,6 +28,11 @@ export function ImagePicker({ workflow, choose, busy, blocked, rights }: {
   const reason = workflow.pickerReason;
   const unavailable = reason !== null || blocked;
   const help = reason ? 'hqd-imports-pick-unavailable' : 'hqd-imports-formats';
+  const select = (files: readonly File[]) => {
+    if (!files.length || unavailable) return;
+    setConverting(true);
+    choose(files);
+  };
   const button = (convert: boolean) => {
     const working = (busy && converting === convert) || (convert && checking);
     return h('button', {
@@ -41,29 +47,28 @@ export function ImagePicker({ workflow, choose, busy, blocked, rights }: {
         } finally { setChecking(false); }
       },
     }, working ? h('span', { className: 'hq-spinner', 'aria-hidden': true }) : null,
-    working ? (checking ? 'Checking access' : convert ? 'Converting images' : 'Reading files') : (convert ? 'Choose JPEG or WebP…' : 'Choose files…'));
+    working ? (checking ? 'Checking access' : convert ? 'Preparing images' : 'Reading files') : (convert ? 'Choose JPEG or WebP…' : 'Choose files…'));
   };
+  const controls = h('div', { className: 'hqd-imports__pick-actions', role: 'group', 'aria-label': 'Choose images',
+    tabIndex: reason ? 0 : undefined, 'aria-describedby': help },
+    button(false), workflow.conversion ? button(true) : null,
+    workflow.conversion && !unavailable ? h('input', {
+      ref: input, hidden: true, type: 'file', accept: 'image/png,image/jpeg,image/webp', multiple: true,
+      'aria-label': 'JPEG or WebP images',
+      onChange: (event: { currentTarget: HTMLInputElement }) => {
+        const files = Array.from(event.currentTarget.files ?? []);
+        event.currentTarget.value = '';
+        select(files);
+      },
+    }) : null);
   return h('div', { className: 'hqd-imports__picker' },
     rights,
     h('p', { id: 'hqd-imports-formats', className: 'hqd-imports__hint' }, workflow.example
       ? 'Try two example screens. Nothing is saved to your projects.'
-      : 'PNG · 16 MiB per image · 64 MiB per selection.' + (workflow.conversion
-        ? ' JPEG and still WebP convert to PNG on this device within the same limits.'
-        : ' Only PNG is available here.')),
-    h('div', { className: 'hqd-imports__pick-actions', role: 'group', 'aria-label': 'Choose images',
-      tabIndex: reason ? 0 : undefined, 'aria-describedby': help },
-      button(false), workflow.conversion ? button(true) : null,
-      workflow.conversion && !unavailable ? h('input', {
-        ref: input, hidden: true, type: 'file', accept: 'image/jpeg,image/webp', multiple: true,
-        'aria-label': 'JPEG or WebP images',
-        onChange: (event: { currentTarget: HTMLInputElement }) => {
-          const files = Array.from(event.currentTarget.files ?? []);
-          event.currentTarget.value = '';
-          if (!files.length || unavailable) return;
-          setConverting(true);
-          choose(files);
-        },
-      }) : null),
+      : '16 MiB per image · 64 MiB total. ' + (workflow.conversion
+        ? 'JPEG and still WebP convert to PNG on this device. Use the JPEG or WebP picker for mixed batches.'
+        : 'Only PNG is available here.')),
+    workflow.conversion && workflow.DropTarget ? h(workflow.DropTarget, { disabled: unavailable || checking, select }, controls) : controls,
     reason ? h('p', { className: 'hqd-imports__unavailable', id: 'hqd-imports-pick-unavailable', role: 'status' }, reason) : null);
 }
 

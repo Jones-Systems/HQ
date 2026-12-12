@@ -3,7 +3,7 @@ import type { DesignServiceTransport } from '@hq/contracts/services';
 import type { ImportSource, Rights } from '../../imports/src/contract.ts';
 import { RIGHTS_BASES } from '../../imports/src/contract.ts';
 import { checkPng, isBoundedText } from '../../imports/src/media.ts';
-import { MAX_IMAGE_BYTES, readSelectedImage, readThumbnail } from '../sections/references/images.ts';
+import { MAX_IMAGE_BYTES, readSelectedImage, readThumbnail, type ImageType } from '../sections/references/images.ts';
 import { bridgeResultValue, DesignBridgeError } from './bridge-documents.ts';
 import { sha256Hex } from './canonical.ts';
 import { designFailure, DesignOperationError, toDesignOperationError } from './errors.ts';
@@ -71,9 +71,9 @@ export function withImportRights(pick: () => Promise<ImportSource | null>, right
   };
 }
 
-/** Keep the host's PNG-only protocol. These files come directly from a user-activated renderer file input. */
+/** Renderer selections and drops share one budget. The native picker stays PNG-only. */
 const MAX_PICK_BYTES = 64 * 1024 * 1024;
-const MAX_PICK_FILES = 256;
+export const MAX_IMPORT_IMAGES = 256;
 const MAX_BATCH_PIXELS = 150_000_000;
 
 export function canConvertImportImages(): boolean {
@@ -84,16 +84,20 @@ export function canConvertImportImages(): boolean {
 const conversionFailure = (description: string) =>
   new DesignOperationError(designFailure('invalid', pickContext, { reason: 'image-conversion', description }));
 
-async function convertImages(files: readonly File[]): Promise<ImportSource | null> {
+async function convertImages(files: readonly File[], current: () => boolean): Promise<ImportSource | null> {
   if (!files.length) return null;
   if (!canConvertImportImages()) throw pickRejection('unavailable');
-  if (files.length > MAX_PICK_FILES) throw pickRejection('too-many-files');
+  if (files.length > MAX_IMPORT_IMAGES) throw pickRejection('too-many-files');
   const names = new Set<string>();
+  const selection: { file: File; type: ImageType }[] = [];
   let inputBytes = 0;
+  let outputBytes = 0;
   for (const file of files) {
     const name = file.name.normalize('NFC').trim();
-    if (!isBoundedText(name, 160) || /[\\/:]/u.test(name) || !/\.(?:jpe?g|webp)$/iu.test(name)) {
-      throw conversionFailure('Choose JPEG or WebP files with short, plain file names.');
+    const type = /\.png$/iu.test(name) ? 'image/png' : /\.jpe?g$/iu.test(name) ? 'image/jpeg'
+      : /\.webp$/iu.test(name) ? 'image/webp' : null;
+    if (file.webkitRelativePath || !isBoundedText(name, 160) || /[\\/:]/u.test(name) || !type || (file.type && file.type !== type)) {
+      throw conversionFailure('Choose individual PNG, JPEG or still WebP images with matching file types and short, plain names.');
     }
     if (names.has(name)) throw conversionFailure('Two files have the same name. Rename one, then choose again.');
     names.add(name);
@@ -101,15 +105,17 @@ async function convertImages(files: readonly File[]): Promise<ImportSource | nul
     if (file.size > MAX_IMAGE_BYTES) throw pickRejection('file-too-large');
     inputBytes += file.size;
     if (inputBytes > MAX_PICK_BYTES) throw pickRejection('total-too-large');
+    // Original PNGs keep their exact bytes. Reserve their share before converting the rest of the batch.
+    if (type === 'image/png') outputBytes += file.size;
+    selection.push({ file, type });
   }
 
-  let outputBytes = 0;
   let pixels = 0;
-  const pngs: PickedPng[] = [];
-  const notes: string[] = [];
+  const pngs: (PickedPng & { note?: string })[] = [];
   // One bounded decode at a time. Build no source until every file has passed and every bitmap is released.
-  for (const file of files) {
-    const webp = /\.webp$/iu.test(file.name.trim());
+  for (const { file, type } of selection) {
+    if (!current()) return null;
+    const webp = type === 'image/webp';
     const decoded: { bitmap?: ImageBitmap } = {};
     let canvas: OffscreenCanvas | undefined;
     try {
@@ -117,44 +123,54 @@ async function convertImages(files: readonly File[]): Promise<ImportSource | nul
       // then verifies the bitmap dimensions against the header. Never silently flatten animated WebP.
       const image = await readSelectedImage(file, async (bytes, mediaType) => {
         const animated = webp && String.fromCharCode(...bytes.subarray(12, 16)) === 'VP8X' && (bytes[20]! & 0x02) !== 0;
-        if (mediaType !== (webp ? 'image/webp' : 'image/jpeg') || animated) throw new Error('Unsupported image');
+        if (!current() || mediaType !== type || animated) throw new Error('Unsupported image');
         decoded.bitmap = await createImageBitmap(new Blob([new Uint8Array(bytes)], { type: mediaType }), { imageOrientation: 'none' });
         return { w: decoded.bitmap.width, h: decoded.bitmap.height };
       });
+      if (!current()) return null;
       pixels += image.w * image.h;
       if (pixels > MAX_BATCH_PIXELS) throw conversionFailure('Too many large images to convert together. Choose a smaller batch.');
+      if (type === 'image/png') {
+        pngs.push({ name: file.name, mediaType: type, bytes: image.bytes });
+        continue;
+      }
       canvas = new OffscreenCanvas(image.w, image.h);
       const context = canvas.getContext('2d');
       if (!context || !decoded.bitmap) throw new Error('Missing decoder');
       context.drawImage(decoded.bitmap, 0, 0);
       const png = await canvas.convertToBlob({ type: 'image/png' });
+      if (!current()) return null;
       if (png.size > MAX_IMAGE_BYTES) throw conversionFailure('A converted PNG is over 16 MiB. Choose a smaller image.');
       outputBytes += png.size;
-      if (outputBytes > MAX_PICK_BYTES) throw conversionFailure('The converted PNGs exceed 64 MiB together. Choose fewer images.');
+      if (outputBytes > MAX_PICK_BYTES) throw conversionFailure('The PNGs exceed 64 MiB together. Choose fewer images.');
       const bytes = new Uint8Array(await png.arrayBuffer());
       const result = checkPng(bytes);
       if (png.type !== 'image/png' || bytes.length !== png.size || !result.ok || result.value.w !== image.w || result.value.h !== image.h) {
         throw new Error('Invalid conversion');
       }
-      pngs.push({ name: file.name, mediaType: 'image/png', bytes });
-      notes.push(`Converted from ${webp ? 'WebP' : 'JPEG'} to PNG. Original SHA-256 ${await sha256Hex(image.bytes)}`);
+      pngs.push({ name: file.name, mediaType: 'image/png', bytes,
+        note: `Converted from ${webp ? 'WebP' : 'JPEG'} to PNG. Original SHA-256 ${await sha256Hex(image.bytes)}` });
     } catch (error) {
+      if (!current()) return null;
       if (error instanceof DesignOperationError) throw error;
+      if (type === 'image/png') throw conversionFailure('Choose a valid PNG up to 32 megapixels and 16,384 pixels per side.');
       throw conversionFailure('Choose still JPEG or WebP images up to 32 megapixels and 16,384 pixels per side. Check the file type and try again.');
     } finally {
       decoded.bitmap?.close();
       if (canvas) canvas.width = 0;
     }
   }
+  if (!current()) return null;
   const source = importSourceFromFiles(pngs);
-  return { ...source, items: source.items.map((item, index) => ({
-    ...item, title: item.key.replace(/\.(?:jpe?g|webp)$/iu, '').trim() || item.key,
-    provenance: { ...item.provenance, note: notes[index]! },
-  })) };
+  return { ...source, items: source.items.map((item, index) => {
+    const note = pngs[index]?.note;
+    return note ? { ...item, title: item.key.replace(/\.(?:jpe?g|webp)$/iu, '').trim() || item.key,
+      provenance: { ...item.provenance, note } } : item;
+  }) };
 }
 
-export function withConvertedImportRights(rights: Rights) {
-  return (files: readonly File[]) => withImportRights(() => convertImages(files), rights)();
+export function withConvertedImportRights(rights: Rights, current: () => boolean = () => true) {
+  return (files: readonly File[]) => withImportRights(() => convertImages(files, current), rights)();
 }
 
 /** The shell permits local data images. Keep only a reduced PNG in the UI, never a path or a blob URL. */
