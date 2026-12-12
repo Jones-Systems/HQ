@@ -1,6 +1,7 @@
 import { Suspense, startTransition, use, useState, type ReactNode } from 'react';
 import { Button, ErrorBoundary, InlineNotice } from '@hq/ui';
 import type { ProjectContext } from '@hq/contracts';
+import { Opening } from '../../../ui/src/view/Opening.tsx';
 import type { DesignSectionProps } from '../../../ui/contract.ts';
 import type { AnnotationRef } from '../../../annotations/src/contract.ts';
 import { redactLocalPaths } from '../../../annotations/src/export.ts';
@@ -143,7 +144,7 @@ export function SavedScreenReview(props: SavedScreenReviewProps) {
       actions={[{ label: 'Try again', onAction: () => { workspace.retry(props.project.id); reset(); } }]}>
       Check that this version still has a saved capture.
     </InlineNotice>}>
-    <Suspense fallback={<p role="status">Opening this saved screen…</p>}><PinnedVersion {...props} /></Suspense>
+    <Opening fallback={<p role="status">Opening this saved screen…</p>}><PinnedVersion {...props} /></Opening>
   </ErrorBoundary>;
 }
 

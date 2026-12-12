@@ -1,4 +1,5 @@
-import { createContext, Fragment, Suspense, use, useContext, useEffect, useSyncExternalStore, type ReactNode } from 'react';
+import { createContext, Fragment, use, useContext, useEffect, useSyncExternalStore, type ReactNode } from 'react';
+import { Opening } from '../../ui/src/view/Opening.tsx';
 import { DesignWorkspaceContext } from './workspace-context.tsx';
 import { createSampleWorkspace, type SampleWorkspace } from './sample/index.ts';
 import type { DesignWorkspace } from './workspace.ts';
@@ -80,7 +81,7 @@ function WorkspaceSwitch({ session, durable, children }: { readonly session: Des
     };
   }, [library]);
   return <Fragment key={mode}>{mode === 'sample'
-    ? <Suspense fallback={<p role="status" className="hqd-session-wait">Opening the sample workspace…</p>}><Sample session={session}>{children}</Sample></Suspense>
+    ? <Opening fallback={<p role="status" className="hqd-session-wait">Opening the sample workspace…</p>}><Sample session={session}>{children}</Sample></Opening>
     : <DesignWorkspaceContext.Provider value={durable}>{children}</DesignWorkspaceContext.Provider>}</Fragment>;
 }
 

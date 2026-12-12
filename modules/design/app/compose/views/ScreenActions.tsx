@@ -1,4 +1,5 @@
-import { lazy, Suspense, useState } from 'react';
+import { lazy, useState } from 'react';
+import { Opening } from '../../../ui/src/view/Opening.tsx';
 import { Button, Dialog, ErrorBoundary, InlineNotice, Portal, useToast } from '@hq/ui';
 import type { DesignSectionProps } from '../../../ui/contract.ts';
 import type { ScreenTarget } from '../screen-actions.ts';
@@ -31,9 +32,9 @@ export function useScreenActions({ surface, navigate }: ScreenActionHost, back: 
         actions={[{ label: 'Try again', onAction: () => { workspace.retry(target.project.id); reset(); } }]}>
         Check that this project and its screen versions are still available.
       </InlineNotice>}>
-        <Suspense fallback={<p role="status">Opening walkthrough…</p>}>
+        <Opening key={JSON.stringify([target.project.id, target.version.id])} fallback={<p role="status">Opening walkthrough…</p>}>
           <Playback workspace={workspace} target={target} surface={surface} navigate={navigate} />
-        </Suspense>
+        </Opening>
       </ErrorBoundary>
     </Dialog></Portal>;
   return { open, dialog };

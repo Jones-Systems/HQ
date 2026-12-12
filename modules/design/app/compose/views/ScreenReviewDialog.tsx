@@ -1,4 +1,5 @@
-import { lazy, Suspense } from 'react';
+import { lazy } from 'react';
+import { Opening } from '../../../ui/src/view/Opening.tsx';
 import { Button, Dialog, Portal } from '@hq/ui';
 import type { SavedScreenReviewProps } from './AnnotationsView.tsx';
 import './screen-review-dialog.css';
@@ -14,9 +15,9 @@ export function ScreenReviewDialog({ close, back, title, ...props }: SavedScreen
   return <Portal>
     <Dialog open className="hqd-screen-review" title={`Review ${title}`} onClose={close}>
       <Button size="sm" className="hqd-review-return" onClick={close}>{back}</Button>
-      <Suspense fallback={<p role="status">Opening review…</p>}>
+      <Opening key={JSON.stringify([props.project.id, props.versionId, props.captureDigest])} fallback={<p role="status">Opening review…</p>}>
         <Review {...props} />
-      </Suspense>
+      </Opening>
     </Dialog>
   </Portal>;
 }

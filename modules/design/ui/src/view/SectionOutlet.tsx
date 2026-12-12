@@ -1,9 +1,10 @@
-import { lazy, Suspense, useMemo, useState, type ComponentType, type LazyExoticComponent } from 'react';
+import { lazy, useMemo, useState, type ComponentType, type LazyExoticComponent } from 'react';
 import type { ProjectContext, ResolvedAppearance } from '@hq/contracts';
 import { ErrorBoundary, InlineNotice, Skeleton } from '@hq/ui';
 import type { DesignLocation, DesignSectionProps, SectionStateHandle } from '../../contract.ts';
 import type { RegisteredSection } from '../registry.ts';
 import { surfaceProps } from '../theme.ts';
+import { Opening } from './Opening.tsx';
 
 export type SectionView = ComponentType<DesignSectionProps>;
 
@@ -63,8 +64,8 @@ export function SectionOutlet({ section, context, appearance, state, sub, subExp
     onCommand: (listener: (commandId: string) => void) => onCommand(section.id, listener),
   }), [context, appearance, section.id, state, sub, subExplicit, navigateSub, navigate, propose, onCommand]);
   return <ErrorBoundary resetKeys={[section.id, context.id, attempt]} fallback={() => <SectionFailed title={section.title} retry={retry} />}>
-    <Suspense fallback={<SectionLoading title={section.title} />}>
+    <Opening key={JSON.stringify([context.id, section.id, attempt])} fallback={<SectionLoading title={section.title} />}>
       <View {...props} />
-    </Suspense>
+    </Opening>
   </ErrorBoundary>;
 }
