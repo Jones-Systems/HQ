@@ -3,7 +3,8 @@ import { webcrypto } from 'node:crypto';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Suspense } from 'react';
-import { Dialog, Portal } from '@hq/ui';
+import { createToastStore, Dialog, Portal, ToastStoreProvider } from '@hq/ui';
+import { ReviewCloseBoundary } from '../ReviewCloseBoundary.tsx';
 import { AnnotationsView, SavedScreenReview, type SavedScreenReviewProps } from '../views/AnnotationsView.tsx';
 import { DesignWorkspaceContext } from '../workspace-context.tsx';
 import { createProjectResume } from '../project-resume.ts';
@@ -31,7 +32,7 @@ async function fixture() {
   const panel = (versionId: string, captureDigest: string) => <DesignWorkspaceContext.Provider value={workspace}>
     <SavedScreenReview project={alpha} surface={surface} versionId={versionId} captureDigest={captureDigest} onOpenRequest={onOpenRequest} />
   </DesignWorkspaceContext.Provider>;
-  return { workspace, digest, onOpenRequest, panel, documents: f.documents };
+  return { workspace, digest, onOpenRequest, panel, documents: f.documents, storage: f.double };
 }
 
 describe('saved screen review entry', () => {
@@ -145,6 +146,44 @@ function openMockup(label: string, digestImage: string, width = 320) {
   return { modal, stage };
 }
 
+function quitVetoed() {
+  const event = new Event('beforeunload', { cancelable: true });
+  fireEvent(window, event);
+  return event.defaultPrevented;
+}
+
+it.each(['read-only', 'unknown'])('keeps a saved-screen mockup protected after a %s write without replaying it', async (kind) => {
+  const { panel, digest, storage, workspace } = await fixture();
+  await act(async () => {
+    render(<ToastStoreProvider store={createToastStore()}><ReviewCloseBoundary>
+      {panel('v3', digest)}
+    </ReviewCloseBoundary></ToastStoreProvider>);
+  });
+  fireEvent.load((await screen.findByLabelText('Saved capture')).querySelector('img')!);
+  const { modal, stage } = openMockup('Visual edit', dataUrl(png(3)));
+  const note = modal.getByLabelText<HTMLTextAreaElement>('Comment (optional)');
+  note.focus();
+  fireEvent.change(note, { target: { value: 'Preserve this visual edit' } });
+  expect(quitVetoed()).toBe(true);
+  expect(document.activeElement).toBe(note);
+  expect(note.value).toBe('Preserve this visual edit');
+  expect(screen.queryByRole('dialog', { name: 'Review unsaved edits' })).toBeNull();
+  for (const key of ['Enter', 'ArrowRight', 'ArrowDown', 'Enter']) fireEvent.keyDown(stage, { key, shiftKey: true });
+  const writes = () => storage.calls.filter(call => call.route === 'doc.put');
+  const before = writes().length;
+  storage.failWith(route => route === 'doc.put' ? { ok: false, kind } : undefined);
+  await act(async () => { fireEvent.click(modal.getByRole('button', { name: 'Save visual edit' })); });
+  await waitFor(() => expect(screen.queryByRole('dialog', { name: /^Visual edit/u })).toBeNull());
+  expect(quitVetoed()).toBe(true);
+  const recovery = within(screen.getByRole('dialog', { name: 'Review unsaved edits' }));
+  expect(recovery.getByLabelText<HTMLTextAreaElement>('Local review text').value).toContain('Preserve this visual edit');
+  fireEvent.click(recovery.getByRole('checkbox'));
+  fireEvent.click(recovery.getByRole('button', { name: 'Allow close without saving' }));
+  expect(quitVetoed()).toBe(false);
+  expect(writes()).toHaveLength(before + 1);
+  expect(await workspace.closure.requests.store.listRequests()).toEqual([]);
+});
+
 it('saves, reopens and updates a visual edit on the exact version without a running website', async () => {
   vi.spyOn(HTMLElement.prototype, 'scrollIntoView').mockImplementation(() => {});
   const { panel, workspace, digest, documents } = await fixture();
@@ -168,7 +207,17 @@ it('saves, reopens and updates a visual edit on the exact version without a runn
     document.removeEventListener('load', holdCapture, true);
   }
   fireEvent.load(image);
+  const review = screen.getByRole('dialog', { name: 'Board review' });
   const { modal, stage } = openMockup('Visual edit', original);
+  const note = modal.getByLabelText<HTMLTextAreaElement>('Comment (optional)');
+  note.focus();
+  act(() => {
+    fireEvent.change(note, { target: { value: 'Saved screen comment' } });
+    expect(quitVetoed()).toBe(true);
+  });
+  expect(document.activeElement).toBe(note);
+  expect(note.value).toBe('Saved screen comment');
+  expect(review.hasAttribute('inert')).toBe(true);
   for (const key of ['Enter', 'ArrowRight', 'ArrowDown', 'Enter']) fireEvent.keyDown(stage, { key, shiftKey: true });
   const replacement = modal.getByLabelText('Replacement text');
   replacement.focus();
@@ -178,6 +227,7 @@ it('saves, reopens and updates a visual edit on the exact version without a runn
   fireEvent.keyDown(stage, { key: 'ArrowLeft', shiftKey: true });
   await act(async () => { fireEvent.click(modal.getByRole('button', { name: 'Save visual edit' })); });
   await screen.findByRole('button', { name: 'Edit mockup' });
+  expect(quitVetoed()).toBe(false);
   expect(await workspace.closure.requests.store.listRequests()).toEqual([]);
   expect(image.src).toBe(original);
   cleanup();
@@ -191,6 +241,13 @@ it('saves, reopens and updates a visual edit on the exact version without a runn
   fireEvent.load((await screen.findByLabelText('Saved capture')).querySelector('img')!);
   fireEvent.click(screen.getByRole('button', { name: 'Select annotation A' }));
   const reopened = openMockup('Edit mockup', original);
+  const comment = reopened.modal.getByLabelText<HTMLTextAreaElement>('Comment (optional)');
+  expect(comment.value).toBe('Saved screen comment');
+  expect(quitVetoed()).toBe(false);
+  // Removing a saved comment is also a local edit, even though the field is now empty.
+  fireEvent.change(comment, { target: { value: '' } });
+  expect(quitVetoed()).toBe(true);
+  expect(comment.value).toBe('');
   expect(reopened.modal.getByLabelText<HTMLInputElement>('Width').value).toBe('112');
   expect(reopened.modal.getByLabelText<HTMLInputElement>('X position').value).toBe('150');
   const text = reopened.modal.getByLabelText<HTMLTextAreaElement>('Replacement text');
@@ -198,6 +255,7 @@ it('saves, reopens and updates a visual edit on the exact version without a runn
   fireEvent.change(text, { target: { value: 'Check order' } });
   await act(async () => { fireEvent.click(reopened.modal.getByRole('button', { name: 'Update visual edit' })); });
   await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  expect(quitVetoed()).toBe(false);
   expect(screen.queryByRole('button', { name: 'Select annotation B' })).toBeNull();
   await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Create request' })); });
   await screen.findByText(/Private draft saved/u);

@@ -59,7 +59,8 @@ interface DialogProps extends Pick<EditProps, 'onClose' | 'onSaved'> {
   readonly abandoned: boolean;
   readonly error: string | null;
   readonly hint: string;
-  readonly commit: (note: string, source: Rect) => Promise<boolean>;
+  /** Only a confirmed write is true. An applied but unconfirmed saved-screen mark belongs to Review. */
+  readonly commit: (note: string, source: Rect) => Promise<boolean | 'review'>;
 }
 
 function reserveNotifications(dialog: HTMLElement, stack: HTMLElement) {
@@ -103,21 +104,51 @@ export function VisualEditDialog({ session, commit, onClose, onSaved, hold, erro
   const [original, setOriginal] = useState(false);
   const [sample, setSample] = useState<'color' | 'fill' | null>(null);
   const [discard, setDiscard] = useState(false);
-  const [saveState, setSaveState] = useState<'idle' | 'saving' | 'saved'>('idle');
+  const [quitPaused, setQuitPaused] = useState(false);
+  const [saveState, setSaveState] = useState<'idle' | 'saving' | 'saved' | 'review' | 'refused' | 'unknown'>('idle');
   const saving = saveState === 'saving';
+  const finished = saveState === 'saved' || saveState === 'review';
   const writing = useRef(false);
   const [edit, setEdit] = useState(initial);
+  const unsaved = useRef(false);
   const [past, setPast] = useState<readonly VisualEdit[]>([]);
   const [future, setFuture] = useState<readonly VisualEdit[]>([]);
   const group = useRef<string | undefined>(undefined);
-  const dirty = mark ? visualNote(edit, version) !== mark.note : JSON.stringify(edit) !== JSON.stringify(initial);
-  const blocked = hold ?? (saving ? 'Wait for the current action to finish.'
+  const blocked = hold ?? (saveState === 'unknown' ? 'Save unconfirmed. Check the capture before trying again.'
+    : saving ? 'Wait for the current action to finish.'
     : loaded === false ? 'The image is missing or has a different size. Capture this page again.'
     : loaded === null ? 'Loading the saved image…' : null);
   const problem = blocked ?? (sample ? 'Sample a color from the saved image or press Escape.'
     : original ? 'Switch to Mockup to edit or save.'
-    : mark && !dirty ? 'Make a change to update this comment.' : editProblem(capture, edit, version));
+    : mark && visualNote(edit, version) === mark.note ? 'Make a change to update this comment.' : editProblem(capture, edit, version));
   const locked = !!blocked || original || discard;
+
+  // Quit can arrive before React renders the last keystroke. Track the local draft
+  // independently of the annotation writer and the region comment that seeded it.
+  function updateEdit(next: VisualEdit) {
+    unsaved.current = JSON.stringify(next) !== JSON.stringify(initial);
+    setEdit(next);
+    if (!unsaved.current) setQuitPaused(false);
+    if (saveState === 'refused') setSaveState('idle');
+  }
+
+  function incompleteInput() {
+    // Number and color fields keep incomplete text out of the preview model.
+    return Array.from(form.current?.querySelectorAll('input') ?? []).find(input =>
+      input.getAttribute('aria-invalid') === 'true' || !input.validity.valid);
+  }
+
+  useLayoutEffect(() => {
+    if (finished) return;
+    function beforeUnload(event: BeforeUnloadEvent) {
+      if (!writing.current && !unsaved.current && !incompleteInput()) return;
+      event.preventDefault();
+      if (typeof event.returnValue === 'string') event.returnValue = 'Unsaved visual edit';
+      setQuitPaused(true);
+    }
+    window.addEventListener('beforeunload', beforeUnload);
+    return () => window.removeEventListener('beforeunload', beforeUnload);
+  }, [finished]);
 
   useLayoutEffect(() => {
     const dialog = form.current?.closest<HTMLElement>('.hqw-edit');
@@ -125,8 +156,11 @@ export function VisualEditDialog({ session, commit, onClose, onSaved, hold, erro
     if (dialog && stack) return reserveNotifications(dialog, stack);
   }, []);
 
-  // The region entry point returns to Review after a save. Release the modal focus trap first.
-  useEffect(() => { if (saveState === 'saved') onSaved(); }, [saveState, onSaved]);
+  // Release the modal focus trap before returning to Review or selecting an applied mark.
+  useEffect(() => {
+    if (saveState === 'saved') onSaved();
+    else if (saveState === 'review') onClose();
+  }, [saveState, onSaved, onClose]);
   const wasDiscarding = useRef(false);
   useLayoutEffect(() => {
     if (discard) keep.current?.focus();
@@ -140,7 +174,7 @@ export function VisualEditDialog({ session, commit, onClose, onSaved, hold, erro
     if (JSON.stringify(next) === JSON.stringify(edit)) return;
     if (!field || group.current !== field) setPast([...past.slice(-63), edit]);
     group.current = field;
-    setEdit(next);
+    updateEdit(next);
     setFuture([]);
   }
 
@@ -150,7 +184,7 @@ export function VisualEditDialog({ session, commit, onClose, onSaved, hold, erro
     group.current = undefined;
     setPast(redo ? [...past, edit] : past.slice(0, -1));
     setFuture(redo ? future.slice(0, -1) : [...future, edit]);
-    setEdit(next);
+    updateEdit(next);
   }
 
   function shortcut(event: KeyboardEvent) {
@@ -166,32 +200,45 @@ export function VisualEditDialog({ session, commit, onClose, onSaved, hold, erro
     if (writing.current) return;
     if (sample) setSample(null);
     else if (discard) setDiscard(false);
-    else if (dirty && !abandoned) setDiscard(true);
+    else if ((!abandoned || quitPaused) && (unsaved.current || incompleteInput())) setDiscard(true);
     else onClose();
   }
 
   async function save() {
     if (problem || !edit.area || writing.current || !form.current) return;
     // Incomplete input stays in the field. Do not silently save the last valid preview.
-    const invalid = form.current.querySelector<HTMLInputElement>('[aria-invalid="true"]');
+    const invalid = incompleteInput();
     if (invalid) { invalid.focus(); return; }
     if (!form.current.reportValidity()) return;
     writing.current = true;
     setSaveState('saving');
     const note = visualNote(edit, version);
-    const saved = await commit(note, edit.area.source);
-    if (saved) setSaveState('saved');
-    else { writing.current = false; setSaveState('idle'); }
+    try {
+      const result = await commit(note, edit.area.source);
+      if (result === true) { setSaveState('saved'); return; }
+      if (result === 'review') { setSaveState('review'); return; }
+      setSaveState('refused');
+    } catch {
+      // A missing result cannot authorize a second write.
+      setSaveState('unknown');
+    }
+    unsaved.current = true;
+    writing.current = false;
   }
 
-  if (saveState === 'saved') return null;
+  if (finished) return null;
   const location = capture.route + capture.state;
+  const failure = error ?? (saveState === 'unknown' ? blocked : saveState === 'refused' && !hold ? 'Could not save this visual edit.' : null);
+  const warning = saving ? 'Saving this visual edit. Quit again after it’s saved.'
+    : blocked ? 'Quit paused. Choose Cancel to confirm discard, then quit again.'
+    : 'Unsaved visual edit. Save or choose Cancel to discard, then quit again.';
   const actions = discard ? <>
-    <span role="alert">Discard this draft?</span>
+    <span role="alert">{quitPaused && 'Quit paused. '}Discard this draft?</span>
     <Button ref={keep} onClick={cancel}>Keep editing</Button>
     <Button variant="danger" onClick={onClose}>Discard draft</Button>
   </> : <>
-    {error ? <span role="alert">{error}</span> : <span role="status">{problem ?? hint}</span>}
+    {quitPaused ? <span role="alert">{warning}{!saving && (failure || problem) && <> {failure ?? problem}</>}</span>
+      : failure ? <span role="alert">{failure}</span> : <span role="status">{problem ?? hint}</span>}
     <Button variant="ghost" disabled={saving} onClick={cancel}>Cancel</Button>
     <Button variant="primary" disabled={!!problem && !saving} busy={saving} busyLabel="Saving" onClick={() => void save()}>
       {mark ? 'Update visual edit' : 'Save visual edit'}
@@ -215,6 +262,10 @@ export function VisualEditDialog({ session, commit, onClose, onSaved, hold, erro
             redo={!sample && !locked && future.length ? () => step(true) : undefined}
             onArea={(area) => change({ area })} onType={() => text.current?.focus()} />
           <form ref={form} aria-label="Visual edit properties" onSubmit={(event) => event.preventDefault()}
+            onChange={() => { if (!unsaved.current) setQuitPaused(false); }}
+            onKeyDown={(event) => {
+              if (event.key === 'Escape' && event.defaultPrevented && !unsaved.current) setQuitPaused(false);
+            }}
             onBlur={() => { group.current = undefined; }}>
             <fieldset disabled={locked || !!sample}>
               <InteractiveEditFields capture={capture} edit={edit} text={text} change={change} onSample={setSample} />

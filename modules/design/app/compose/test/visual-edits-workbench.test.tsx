@@ -106,6 +106,95 @@ function open(trigger = 'Visual edit', valid = true) {
   return { modal, view, board, photo, field, enter, key, opener };
 }
 
+function quitVetoed() {
+  const event = new Event('beforeunload', { cancelable: true });
+  fireEvent(window, event);
+  return event.defaultPrevented;
+}
+
+it('vetoes Quit on the first local comment before an area exists, then permits a fresh Quit after Save', async () => {
+  const f = await setup();
+  const { field, enter, view, photo, key, opener } = open();
+  const comment = field('Comment (optional)');
+  const capture = f.ui.snapshot().capture;
+  expect(quitVetoed()).toBe(false);
+  comment.focus();
+  act(() => {
+    enter('Comment (optional)', 'Last character ✓');
+    expect(quitVetoed()).toBe(true);
+  });
+  expect(view.getByRole('alert').textContent).toMatch(/Unsaved visual edit.*Cancel.*quit again/u);
+  expect(document.activeElement).toBe(comment);
+  expect(comment.value).toBe('Last character ✓');
+  expect(quitVetoed()).toBe(true);
+  expect(f.writes()).toBe(f.before);
+  expect(await f.read()).toEqual([]);
+  expect(f.ui.snapshot().capture).toBe(capture);
+  expect(photo.getAttribute('src')).toBe(image);
+  for (const k of ['Enter', 'ArrowRight', 'ArrowDown', 'Enter']) key(k, { shiftKey: true });
+  await act(async () => { fireEvent.click(button('Save visual edit')); });
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  expect(document.activeElement).toBe(opener);
+  expect(quitVetoed()).toBe(false);
+  expect(f.writes()).toBe(f.before + 1);
+  const marks = await f.read();
+  expect(marks).toHaveLength(1);
+  expect(readVisualEdit(marks[0]!)?.note).toBe('Last character ✓');
+  expect(await f.requests.listRequests()).toEqual([]);
+});
+
+it('holds an unchanged seeded region during Save and after refusal until an explicit successful Save', async () => {
+  const source = { x: 12, y: 60, width: 48, height: 24 };
+  const capture = { route: '/plans', state: '', viewport, scroll: { x: 0, y: 0 } };
+  const initial = { ...EMPTY_EDIT, area: { source, box: source }, note: 'Seed comment' };
+  const pending = Promise.withResolvers<boolean>();
+  const commit = vi.fn<() => Promise<boolean>>().mockReturnValueOnce(pending.promise).mockResolvedValue(true);
+  const saved = vi.fn();
+  const close = vi.fn();
+  render(<VisualEditDialog session={{ capture, image, version: 'v1', initial }} commit={commit}
+    onSaved={saved} onClose={close} hold={null} error={null} hint="Save a local mark" abandoned={false} />);
+  const board = button('Edit captured image');
+  load(within(board).getByRole<HTMLImageElement>('img', { hidden: true }));
+  expect(quitVetoed()).toBe(false);
+  act(() => {
+    fireEvent.click(button('Save visual edit'));
+    expect(quitVetoed()).toBe(true);
+  });
+  expect(screen.getByRole('alert').textContent).toMatch(/Saving.*Quit again/u);
+  fireEvent.keyDown(board, { key: 'Escape' });
+  expect(close).not.toHaveBeenCalled();
+  expect(quitVetoed()).toBe(true);
+  await act(async () => { pending.resolve(false); });
+  expect(saved).not.toHaveBeenCalled();
+  expect(screen.getByRole('alert').textContent).toContain('Could not save');
+  expect(screen.getByLabelText<HTMLTextAreaElement>('Comment (optional)').value).toBe(initial.note);
+  expect(quitVetoed()).toBe(true);
+  expect(commit).toHaveBeenCalledOnce();
+  await act(async () => { fireEvent.click(button('Save visual edit')); });
+  expect(saved).toHaveBeenCalledOnce();
+  expect(quitVetoed()).toBe(false);
+  expect(commit).toHaveBeenCalledTimes(2);
+});
+
+it('protects incomplete field input and releases a reverted visual draft', async () => {
+  const f = await setup();
+  const { enter, field } = open();
+  for (const [label, value] of [['Fill', '#D'], ['Size (px)', '']]) {
+    enter(label, value);
+    expect(quitVetoed()).toBe(true);
+    expect(field(label).value).toBe(value);
+    fireEvent.keyDown(field(label), { key: 'Escape' });
+    expect(quitVetoed()).toBe(false);
+  }
+  enter('Replacement text', 'Temporary');
+  expect(quitVetoed()).toBe(true);
+  fireEvent.click(button('Undo visual edit'));
+  expect(quitVetoed()).toBe(false);
+  fireEvent.click(button('Redo visual edit'));
+  expect(quitVetoed()).toBe(true);
+  expect(f.writes()).toBe(f.before);
+});
+
 it.each([[760, 560], [1440, 900]])('reserves Undo before the first nested Save at %i × %i', async (width, height) => {
   vi.stubGlobal('innerWidth', width);
   vi.stubGlobal('innerHeight', height);
@@ -275,7 +364,7 @@ it('samples the original PNG at device scale and keeps unreadable pixels, Escape
   expect(f.writes()).toBe(f.before);
 });
 
-it('starts with a keyboard region, preserves a canceled draft and updates one mark without changing its identity or inclusion', async () => {
+async function startRegion() {
   const f = await setup();
   fireEvent.click(button('Mark capture'));
   const editor = within(screen.getByRole('region', { name: 'Comment on capture' }));
@@ -288,6 +377,31 @@ it('starts with a keyboard region, preserves a canceled draft and updates one ma
   // fires during a long edit must not change which annotation writes we expect.
   const drafts = f.drafts();
   await act(async () => { await drafts.flush(); });
+  return { f, drafts, editor };
+}
+
+it('saves the reviewed mockup without clearing a newer note in the underlying region', async () => {
+  const { f, drafts } = await startRegion();
+  const seed = drafts.snapshot().entries[0]!;
+  const { enter, field } = open('Mock up area');
+  enter('Comment (optional)', 'Visual note');
+  expect(quitVetoed()).toBe(true);
+  await act(async () => {
+    drafts.set({ ...seed, text: 'Newer region note' });
+    await drafts.flush();
+  });
+  expect(field('Comment (optional)').value).toBe('Visual note');
+  await act(async () => { fireEvent.click(button('Save visual edit')); });
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  expect(quitVetoed()).toBe(false);
+  expect(drafts.snapshot().entries).toEqual([{ ...seed, text: 'Newer region note' }]);
+  const marks = await f.read();
+  expect(marks).toHaveLength(1);
+  expect(readVisualEdit(marks[0]!)?.note).toBe('Visual note');
+});
+
+it('starts with a keyboard region, preserves a canceled draft and updates one mark without changing its identity or inclusion', async () => {
+  const { f, drafts, editor } = await startRegion();
   const writes = () => f.storage.calls.filter(call => call.route === 'doc.put').slice(f.before)
     .map(call => call.params as DesignServiceParams['doc.put']);
   const draftKey = writes()[0]?.key;
@@ -295,13 +409,21 @@ it('starts with a keyboard region, preserves a canceled draft and updates one ma
   expect(writes()[0]?.value).toMatchObject({ entries: [{ kind: 'comment', text: 'Change the title', version: f.version, tool: 'box' }] });
   const first = open('Mock up area');
   expect(first.field('Comment (optional)').value).toBe('Change the title');
+  expect(quitVetoed()).toBe(false);
+  first.enter('Comment (optional)', 'Only in the mockup');
+  expect(quitVetoed()).toBe(true);
+  expect(first.field('Comment (optional)').value).toBe('Only in the mockup');
+  expect(drafts.snapshot().entries).toMatchObject([{ text: 'Change the title' }]);
   first.enter('Width', '240');
   first.key('Escape');
   expect(document.activeElement).toBe(button('Keep editing'));
+  expect(quitVetoed()).toBe(true);
   fireEvent.click(button('Keep editing'));
   expect(document.activeElement).toBe(first.board);
+  expect(quitVetoed()).toBe(true);
   first.key('Escape');
   fireEvent.click(first.view.getByRole('button', { name: 'Discard draft' }));
+  expect(quitVetoed()).toBe(false);
   expect((editor.getByLabelText('Comment') as HTMLTextAreaElement).value).toBe('Change the title');
   expect(writes().map(write => write.key)).toEqual([draftKey]);
   const second = open('Mock up area');
@@ -328,10 +450,13 @@ it('starts with a keyboard region, preserves a canceled draft and updates one ma
   expect(reopened.field('Replacement text').value).toBe('Title');
   expect(reopened.field('Width').value).toBe('240');
   expect(button('Update visual edit').disabled).toBe(true);
+  expect(quitVetoed()).toBe(false);
   reopened.enter('Replacement text', 'Revised');
+  expect(quitVetoed()).toBe(true);
   reopened.key('ArrowDown', { altKey: true, shiftKey: true });
   await act(async () => { fireEvent.click(button('Update visual edit')); });
   await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  expect(quitVetoed()).toBe(false);
   const saved = await f.read();
   expect(saved).toHaveLength(1);
   expect(saved[0]).toMatchObject({ id: initial!.id, letter: 'A', anchor: initial!.anchor });
@@ -373,14 +498,22 @@ it('refuses mismatched pixels and a stale host generation before writing', async
 
 it('keeps an unresolved write on hold without retrying or creating a request', async () => {
   const f = await setup();
-  const { key, view } = open();
+  const { key, view, enter, field } = open();
   for (const k of ['Enter', 'ArrowRight', 'ArrowDown', 'Enter']) key(k, { shiftKey: true });
+  enter('Comment (optional)', 'Keep this text');
   f.storage.failWith((route) => route === 'doc.put' ? { ok: false, kind: 'unknown' } : route === 'event.read' ? emptyEvents : undefined);
   await act(async () => { fireEvent.click(button('Save visual edit')); });
   await waitFor(() => expect(f.ui.snapshot().held).toBe(true));
   expect(view.getByRole('alert').textContent).toMatch(/unresolved/u);
+  expect(quitVetoed()).toBe(true);
+  expect(view.getByRole('alert').textContent).toMatch(/Quit paused.*unresolved/u);
+  expect(field('Comment (optional)').value).toBe('Keep this text');
   expect(button('Save visual edit').disabled).toBe(true);
   fireEvent.click(button('Save visual edit'));
+  fireEvent.click(button('Cancel'));
+  expect(quitVetoed()).toBe(true);
+  fireEvent.click(button('Discard draft'));
+  expect(quitVetoed()).toBe(false);
   expect(f.writes()).toBe(f.before + 1);
   expect(await f.requests.listRequests()).toEqual([]);
 });
