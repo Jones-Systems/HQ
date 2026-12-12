@@ -54,9 +54,16 @@ export function applyEdit(arrangement: CanvasArrangement, edit: ArrangementEdit)
   }
 }
 
+interface MoveStart {
+  readonly ids: readonly string[];
+  readonly origin: Point;
+  readonly start: Point;
+}
+
 export type Gesture =
   | { readonly kind: 'resize'; readonly id: NodeId; readonly handle: ResizeHandle; readonly frame: Rect; readonly origin: Point; readonly start: Point }
-  | { readonly kind: 'move'; readonly ids: readonly string[]; readonly origin: Point; readonly start: Point }
+  | (MoveStart & { readonly kind: 'press'; readonly target: NodeId; readonly movable: boolean })
+  | (MoveStart & { readonly kind: 'move' })
   | { readonly kind: 'marquee'; readonly origin: Point; readonly current: Point; readonly additive: boolean; readonly base: readonly NodeId[] }
   | { readonly kind: 'pan'; readonly last: Point };
 
@@ -87,6 +94,12 @@ export interface CanvasState {
   readonly cameraEase: number;
 }
 
+interface PointerMotion {
+  readonly point: Point;
+  readonly noSnap?: boolean;
+  readonly proportional?: boolean;
+}
+
 export type CanvasAction =
   | { readonly type: 'load'; readonly arrangement: CanvasArrangement; readonly readOnly?: boolean }
   | { readonly type: 'edit'; readonly edit: ArrangementEdit }
@@ -101,10 +114,10 @@ export type CanvasAction =
   | { readonly type: 'fit'; readonly target: 'all' | 'selection'; readonly ease?: boolean }
   | { readonly type: 'wheel'; readonly input: WheelInput; readonly anchor: Point }
   | { readonly type: 'key'; readonly input: KeyInput; readonly platform: Platform }
-  | { readonly type: 'pointer-down'; readonly point: Point; readonly target: NodeId | null; readonly toggle: boolean; readonly pan: boolean; readonly interior?: boolean }
+  | { readonly type: 'pointer-down'; readonly point: Point; readonly target: NodeId | null; readonly toggle: boolean; readonly pan: boolean; readonly interior?: boolean; readonly modified?: boolean }
   | { readonly type: 'resize-start'; readonly point: Point; readonly id: NodeId; readonly handle: ResizeHandle }
-  | { readonly type: 'pointer-move'; readonly point: Point; readonly noSnap?: boolean; readonly proportional?: boolean }
-  | { readonly type: 'pointer-up' }
+  | ({ readonly type: 'pointer-move' } & PointerMotion)
+  | ({ readonly type: 'pointer-up'; readonly modified?: boolean } & Partial<PointerMotion>)
   | { readonly type: 'pointer-cancel' }
   | { readonly type: 'select'; readonly ids: readonly NodeId[]; readonly mode?: 'replace' | 'toggle' | 'add' }
   | { readonly type: 'focus'; readonly id: NodeId | null }
@@ -278,18 +291,24 @@ function pointerDown(state: CanvasState, action: Extract<CanvasAction, { type: '
       gesture: { kind: 'marquee', origin, current: origin, additive: action.toggle, base: base.selection },
     };
   }
+  const alreadySelected = base.selection.includes(action.target);
   const selected = action.toggle ? select(base, [action.target], 'toggle')
-    : base.selection.includes(action.target) ? base : select(base, [action.target], 'replace');
+    : alreadySelected ? base : select(base, [action.target], 'replace');
   const next = { ...selected, focusId: action.target };
   // A press in an artboard selects it. Drag its empty interior to box-select children, or its title to carry the group.
-  if (action.interior && (!base.selection.includes(action.target) || action.toggle)) {
+  if (action.interior && (!alreadySelected || action.toggle)) {
     return { ...next, gesture: { kind: 'marquee', origin, current: origin, additive: action.toggle, base: base.selection } };
   }
-  if (base.readOnly || !next.selection.includes(action.target) || findNode(base.history.present, action.target)?.node.locked) return next;
-  return { ...next, gesture: { kind: 'move', ids: next.selection, origin, start: action.point } };
+  if (!next.selection.includes(action.target)) return next;
+  const movable = !base.readOnly && !findNode(base.history.present, action.target)?.node.locked;
+  const moveStart = { ids: next.selection, origin, start: action.point };
+  if (!action.toggle && !action.modified && alreadySelected && next.selection.length > 1) {
+    return { ...next, gesture: { kind: 'press', ...moveStart, target: action.target, movable } };
+  }
+  return movable ? { ...next, gesture: { kind: 'move', ...moveStart } } : next;
 }
 
-function pointerMove(state: CanvasState, point: Point, noSnap: boolean, proportional: boolean): CanvasState {
+function pointerMove(state: CanvasState, { point, noSnap = false, proportional = false }: PointerMotion): CanvasState {
   const gesture = state.gesture;
   if (!gesture) return state;
   if (gesture.kind === 'pan') {
@@ -309,6 +328,11 @@ function pointerMove(state: CanvasState, point: Point, noSnap: boolean, proporti
     return { ...state, gesture: { ...gesture, current: world }, selection: gesture.additive ? [...new Set([...gesture.base, ...hits])] : hits };
   }
   if (!state.preview && Math.hypot(point.x - gesture.start.x, point.y - gesture.start.y) < DRAG_THRESHOLD_PX) return state;
+  if (gesture.kind === 'press') {
+    if (!gesture.movable || state.selection !== gesture.ids) return cancelGesture(state);
+    // Crossing the threshold rules out a click even if the drag returns to its origin and clears the preview.
+    state = { ...state, gesture: { kind: 'move', ids: gesture.ids, origin: gesture.origin, start: gesture.start } };
+  }
   const base = state.history.present;
   const proposed = { x: world.x - gesture.origin.x, y: world.y - gesture.origin.y };
   if (!proposed.x && !proposed.y) return { ...state, preview: null, guides: [] };
@@ -325,12 +349,15 @@ function pointerMove(state: CanvasState, point: Point, noSnap: boolean, proporti
   return { ...state, preview: moveNodes(base, gesture.ids, snapped.delta.x, snapped.delta.y), guides: snapped.guides };
 }
 
-function pointerUp(state: CanvasState): CanvasState {
+function pointerUp(state: CanvasState, action: Extract<CanvasAction, { type: 'pointer-up' }>): CanvasState {
+  // A captured pointer can cross the threshold between the last move event and release.
+  if (state.gesture?.kind === 'press' && action.point) state = pointerMove(state, { ...action, point: action.point });
   const gesture = state.gesture;
   if (!gesture) return state;
-  if (!state.preview) return { ...state, gesture: null, guides: [], preview: null };
-  const committed = withArrangement(state, commit(state.history, state.preview));
-  return { ...committed, gesture: null, guides: [], preview: null };
+  const committed = state.preview ? withArrangement(state, commit(state.history, state.preview)) : state;
+  const released = { ...committed, gesture: null, guides: [], preview: null };
+  return gesture.kind === 'press' && !action.modified && state.selection === gesture.ids
+    ? select(released, [gesture.target], 'replace') : released;
 }
 
 /** Pure canvas reducer. Only `edit`, nudges, removals, drags, undo and redo change the arrangement. */
@@ -367,8 +394,8 @@ export function reduceCanvas(state: CanvasState, action: CanvasAction): CanvasSt
       return { ...state, gesture: { kind: 'resize', id: action.id, frame: found.node.frame, handle: action.handle,
         start: action.point, origin: screenToWorld(state.camera, action.point) } };
     }
-    case 'pointer-move': return pointerMove(state, action.point, action.noSnap ?? false, action.proportional ?? false);
-    case 'pointer-up': return pointerUp(state);
+    case 'pointer-move': return pointerMove(state, action);
+    case 'pointer-up': return pointerUp(state, action);
     case 'pointer-cancel': return cancelGesture(state);
     case 'select': return select(state, action.ids, action.mode ?? 'replace');
     case 'focus': return focus(state, action.id);
