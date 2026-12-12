@@ -1,10 +1,148 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
+import type { DesignServiceParams } from '@hq/contracts/services';
+import { AnnotationController, loadAnnotations } from '../../../annotations/src/controller.ts';
+import { FakeClipboard, SequentialIds } from '../../../annotations/src/fakes.ts';
 import { addVersion } from '../../../projects/src/content.ts';
 import { projectId, versionId, viewId } from '../../../projects/src/ids.ts';
+import type { WorkspaceDocuments } from '../../storage/index.ts';
+import { createReviewAnnotationStore } from '../annotation-session.ts';
 import { createBridgedWorkspace } from '../bridged-workspace.ts';
 import { DesignOperationError } from '../errors.ts';
 import { alpha, dataUrl, digestOf, durableFixture, png, saveVersion } from './content-fixtures.ts';
+
+describe('annotation saves across windows', () => {
+  const key = 'design/annotations/v1';
+
+  async function fixture() {
+    const f = durableFixture();
+    const digest = f.store(png(1));
+    await saveVersion(f, alpha, { id: 'v1', digest });
+    await saveVersion(f, alpha, { id: 'v2', digest });
+    const { target } = (await f.workspace.annotationSessionFor(alpha, { selection: 'v1' }))!;
+    async function open(documents: WorkspaceDocuments = f.documents, live = false) {
+      let editor: AnnotationController | undefined;
+      const store = createReviewAnnotationStore(documents, live ? () => editor?.snapshot.editor.document : undefined);
+      editor = new AnnotationController(await loadAnnotations(store, target.version), {
+        store, ids: new SequentialIds(), clipboard: new FakeClipboard(),
+      });
+      editor.setFrame(target.frame);
+      editor.selectTool('comment');
+      return editor;
+    }
+    const revisions = () => f.double.calls.filter(({ route }) => route === 'doc.put')
+      .map(({ params }) => params as DesignServiceParams['doc.put'])
+      .filter((put) => put.key === key).map((put) => put.expectedRevision);
+    function loseNextReply(afterCommit: () => void) {
+      const send = f.double.transport.call;
+      f.double.transport.call = async (route, params) => {
+        const result = await send(route, params);
+        if (route !== 'doc.put') return result;
+        f.double.transport.call = send;
+        afterCommit();
+        throw new Error('Lost reply after commit');
+      };
+    }
+    return { ...f, open, revisions, loseNextReply };
+  }
+
+  it('keeps the winner when two windows create a document and when live review races a saved edit', async () => {
+    const f = await fixture();
+    const winner = await f.open();
+    // Let the other window commit after the editor has checked its base, just before its put.
+    const racing: WorkspaceDocuments = { ...f.documents, async putDocument(key, value, options) {
+      await winner.save();
+      return f.documents.putDocument(key, value, options);
+    } };
+    const second = await f.open(racing);
+    winner.draw('comment', [{ x: 10, y: 12 }], 'First window');
+    second.draw('comment', [{ x: 20, y: 32 }], 'Second window');
+    await assert.rejects(second.save(), { code: 'conflict' });
+    assert.equal(second.snapshot.save, 'conflict');
+    assert.match(second.exportText(), /Second window/u);
+    await assert.rejects(second.save(), /changed/u);
+    assert.deepEqual(f.revisions(), [null, null]);
+
+    const live = await f.open(racing, true);
+    const { id } = winner.snapshot.editor.document.annotations[0]!;
+    winner.setNote(id, 'Saved edit');
+    live.setNote(id, 'Live edit');
+    await assert.rejects(live.save(), { code: 'conflict' });
+    assert.equal(live.snapshot.save, 'conflict');
+    assert.match(live.exportText(), /Live edit/u);
+    assert.deepEqual(f.revisions(), [null, null, 1, 1]);
+    assert.equal(f.double.documents.get(key)?.revision, 2);
+    const reopened = await createBridgedWorkspace(f.documents).annotationSessionFor(alpha, { selection: 'v1' });
+    assert.deepEqual(reopened?.controller.snapshot.editor.document, winner.snapshot.editor.document);
+    assert.equal(f.double.documents.has('design/annotations/v2'), false);
+  });
+
+  it('does not adopt an intervening revision even if the original note was restored', async () => {
+    const f = await fixture();
+    const live = await f.open(f.documents, true);
+    live.draw('comment', [{ x: 20, y: 32 }], 'Original');
+    await live.save();
+    const stale = await f.open();
+    const { id } = live.snapshot.editor.document.annotations[0]!;
+    live.setNote(id, 'Intervening edit');
+    await live.save();
+    live.undo();
+    await live.save();
+    assert.deepEqual(live.snapshot.editor.document, stale.snapshot.editor.document);
+    stale.setNote(id, 'Stale edit');
+    await assert.rejects(stale.save(), { code: 'conflict' });
+    assert.equal(stale.snapshot.save, 'conflict');
+    assert.deepEqual(f.revisions(), [null, 1, 2]);
+  });
+
+  it('confirms a lost reply once and serializes a newer edit against the confirmed revision', async () => {
+    const f = await fixture();
+    const editor = await f.open();
+    editor.draw('comment', [{ x: 7, y: 9 }], 'Initial note');
+    const { id } = editor.snapshot.editor.document.annotations[0]!;
+    f.loseNextReply(() => editor.setNote(id, 'Next edit'));
+    await Promise.all([editor.save(), editor.save()]);
+    assert.equal(editor.snapshot.save, 'saved');
+    assert.equal(editor.snapshot.editor.document.annotations[0]!.note, 'Next edit');
+    assert.deepEqual(f.revisions(), [null, 1]);
+    assert.deepEqual((await f.open()).snapshot.editor.document, editor.snapshot.editor.document);
+  });
+
+  it('holds a live review if its active draft changes before a lost reply can be verified', async () => {
+    const f = await fixture();
+    const live = await f.open(f.documents, true);
+    live.draw('comment', [{ x: 7, y: 9 }], 'Committed note');
+    const { id } = live.snapshot.editor.document.annotations[0]!;
+    f.loseNextReply(() => live.setNote(id, 'Unsaved edit'));
+    await assert.rejects(live.save(), { kind: 'unknown' });
+    await assert.rejects(live.save(), { kind: 'unknown' });
+    assert.equal(live.snapshot.save, 'unknown');
+    assert.match(live.exportText(), /Unsaved edit/u);
+    assert.equal((await f.open()).snapshot.editor.document.annotations[0]!.note, 'Committed note');
+    assert.deepEqual(f.revisions(), [null]);
+  });
+
+  for (const laterCopy of [false, true]) {
+    it(`checks a lost reply without replay and ${laterCopy ? 'rejects a later identical copy' : 'accepts the exact revision'}`, async () => {
+      const f = await fixture();
+      const editor = await f.open();
+      editor.draw('comment', [{ x: 7, y: 9 }], 'Check this save');
+      f.loseNextReply(() => f.fail((next) => next === 'doc.get' ? { ok: false, kind: 'unavailable' } : undefined));
+      await assert.rejects(editor.save(), { kind: 'unknown' });
+      assert.equal(editor.snapshot.save, 'unknown');
+      f.fail(null);
+      if (laterCopy) {
+        await f.documents.putDocument(key, f.double.documents.get(key)!.value, { expectedRevision: 1 });
+        await assert.rejects(editor.save(), { kind: 'unknown' });
+        assert.equal(editor.snapshot.save, 'unknown');
+      } else {
+        assert.equal(await editor.save(), 'saved');
+        assert.equal(editor.snapshot.save, 'saved');
+      }
+      assert.deepEqual(f.revisions(), laterCopy ? [null, 1] : [null]);
+    });
+  }
+});
 
 describe('annotation session version selection', () => {
   it('keeps the host document frame on the selected version while an older capture stays image-local', async () => {

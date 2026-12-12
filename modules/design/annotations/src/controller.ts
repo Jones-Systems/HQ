@@ -59,6 +59,14 @@ export function agentModeFor(tool: Tool | null): AgentMode {
   return tool === 'pick' ? 'pick' : tool === 'cite' ? 'cite' : 'off';
 }
 
+/** A definite refusal cannot be confirmed by reading another writer's identical document. */
+export function annotationSaveRefusal(error: unknown): 'conflict' | 'failed' | undefined {
+  if (typeof error !== 'object' || error === null || ('outcome' in error && error.outcome === 'unknown-effect')) return;
+  const kind = 'kind' in error ? error.kind : 'code' in error ? error.code : undefined;
+  if (kind === 'conflict') return 'conflict';
+  if (kind === 'read-only' || kind === 'invalid' || kind === 'unavailable') return 'failed';
+}
+
 /**
  * Composes the pure editor with injected ports. Root supplies the current
  * SourceFrame; the controller never infers a version or rebinds anchors.
@@ -204,11 +212,14 @@ export class AnnotationController {
     const set = (save: ControllerSnapshot['save']) => this.#update({ ...this.#snapshot, save });
     set('saving');
     while (this.#unconfirmed || this.#persisted !== this.#snapshot.editor.document) {
-      // The live preview can have a different controller for the same version. Detect a stale base before
-      // using this port's unconditional save. An uncertain write is only reconciled by exact readback.
+      // Check the document before writing. The durable adapter also guards the revision at commit
+      // because a live review or another window can save between this read and the write.
       let loaded: LoadResult;
       try { loaded = await loadAnnotations(this.#ports.store, this.#snapshot.editor.document.versionId); }
-      catch (error) { set(this.#unconfirmed ? 'unknown' : 'failed'); throw error; }
+      catch (error) {
+        set(this.#unconfirmed ? 'unknown' : annotationSaveRefusal(error) ?? 'failed');
+        throw error;
+      }
       const stored = loaded.status === 'empty' ? null : loaded.document;
       if (loaded.status === 'invalid' || loaded.status === 'unsupported') {
         set('conflict');
@@ -230,8 +241,8 @@ export class AnnotationController {
       const document = this.#snapshot.editor.document;
       try { await this.#ports.store.save(document); }
       catch (error) {
-        const kind = error && typeof error === 'object' && 'kind' in error ? error.kind : null;
-        if (kind === 'read-only' || kind === 'invalid' || kind === 'unavailable') set('failed');
+        const refusal = annotationSaveRefusal(error);
+        if (refusal) set(refusal);
         else {
           this.#unconfirmed = document;
           set('unknown');
