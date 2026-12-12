@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { rename } from 'node:fs/promises';
 import { join } from 'node:path';
-import { checkFlow, checkProject, flowName, pixels, readSource, readWork } from '../studio-board/checks.mjs';
+import { checkFlow, checkProject, checkRefresh, flowName, pixels, readSource, readWork } from '../studio-board/checks.mjs';
 import { createFixture, projectName } from '../studio-board/fixture.mjs';
 import { detail, gallery, launchInDesign, playback, player, saveFlow } from '../studio-board/journey.mjs';
 
@@ -120,12 +120,8 @@ export async function journey({ ui, root, report, evidence, signal }) {
   assert.deepEqual(revised.versions.slice(0, 2), project.versions);
   assert.notEqual(revised.versions[2].rgba, project.versions[1].rgba, 'Expected different timetable pixels');
   const content = await checkProject(ui, after, revised);
-  const prior = before.projects.find(doc => doc.value.projectId === project.projectId);
-  const changed = after.projects.find(doc => doc.key === prior.key);
-  assert.equal(changed.revision, prior.revision + 1);
   assert.deepEqual({ ...content, updatedAt: original.updatedAt, versions: content.versions.slice(0, 2) }, original);
-  assert.deepEqual(after, { ...before, projects: before.projects.map(doc => doc === prior ? changed : doc) },
-    'Only the project content may change');
+  checkRefresh(before, after, revised);
   checkFlow(after, project, playerId);
   await history(ui, revised);
   await ui.shot('latest-version', { reveal: card(revised.versions[2]) });

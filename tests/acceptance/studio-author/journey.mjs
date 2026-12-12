@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { card, center, fit } from '../studio-board/board.mjs';
-import { checkBoard, checkProject, flowName, pixels, readSource, readWork } from '../studio-board/checks.mjs';
+import { checkBoard, checkProject, checkRefresh, flowName, pixels, readSource, readWork } from '../studio-board/checks.mjs';
 import { projectName } from '../studio-board/fixture.mjs';
 import { detail, gallery, launchInDesign, player as canvasPlayer, setupBoard } from '../studio-board/journey.mjs';
 import { createFlow, replaceVersion, selectPair } from './editor.mjs';
@@ -86,10 +86,7 @@ async function refresh(ui, fixture, project, original, created) {
   const work = await readWork(ui);
   const content = await checkProject(ui, work, revised);
   assert.deepEqual(content.versions.slice(0, 2), original.versions);
-  const key = 'design/projects/design.projects/content/' + project.projectId;
-  const updated = work.projects.find(doc => doc.key === key);
-  const projects = created.projects.map(doc => doc.key === key ? { ...updated, revision: doc.revision + 1 } : doc);
-  assert.deepEqual(work, { ...created, projects }, 'Refresh must only advance the existing project content once');
+  checkRefresh(created, work, revised);
   await ui.shot('one-new-version', { reveal: '.hqs-library [role="status"]' });
   await ui.click('.hqs-row button', 'Open project');
   await detail(ui, revised);

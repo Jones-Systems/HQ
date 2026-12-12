@@ -3,7 +3,7 @@ import { findInPage } from '../../../tools/dev-preview/page.mjs';
 import { createFixture, projectName, viewport } from './fixture.mjs';
 import { editBoard, fit, place, playFromCard } from './board.mjs';
 import {
-  checkBoard, checkComment, checkDraft, checkFlow, checkProject,
+  checkBoard, checkComment, checkDraft, checkFlow, checkProject, checkRefresh,
   flowName, note, pixels, readSource, readWork,
 } from './checks.mjs';
 
@@ -271,7 +271,7 @@ export async function journey(context, scenario = pointReview) {
     const after = await readWork(ui);
     const updated = await checkProject(ui, after, revised);
     assert.deepEqual(updated.versions.slice(0, 2), original.versions);
-    assert.deepEqual({ ...after, projects: before.projects }, before, 'Refresh rewrote unrelated work');
+    checkRefresh(before, after, revised);
     report.refreshed = after.projects;
     await ui.shot('one-new-version', { reveal: '.hqs-library [role="status"]' });
     return { revised, after };

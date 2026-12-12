@@ -65,6 +65,7 @@ export async function readSource(ui, fixture) {
   assert.equal(collection.id, collectionId);
   const projectId = idFor('project', [folderId, collectionId]);
   const versions = [];
+  const orders = [];
   for (const [i, source] of collection.screens.entries()) {
     const { title, route, build, digest, bytes, sourceRevision, rgba } = screens[i];
     const { id, key } = source;
@@ -72,23 +73,50 @@ export async function readSource(ui, fixture) {
     const release = fixture.builds.find(entry => entry.screens.includes(screens[i]));
     assert.ok(release, 'A screen must belong to a published build');
     const buildId = idFor('studio-build', [collectionId, 'build', release.buildId]);
-    assert.deepEqual(source, { id, key, title, route, build, buildId, width: viewport.w, height: viewport.h,
+    assert.equal(id, idFor('studio-screen', [buildId, screens[i].file]));
+    assert.equal(key, idFor('studio-view', [collectionId, 'png', screens[i].file]));
+    assert.deepEqual(source, { id, key, title, route, build, buildId, release: true, width: viewport.w, height: viewport.h,
       viewport, digest, bytes, revision: sourceRevision });
     assert.deepEqual(await ui.probe(bytesOf, { id, digest }), { digest, bytes });
     const viewId = idFor('screen', [projectId, folderId, collectionId, key]);
     const { dpr, h, w } = viewport;
     const versionId = idFor('build', [viewId, id, route, { dpr, h, w }, sourceRevision, digest]);
+    orders.push({ versionId, id, order: release.buildId });
     versions.push({ id: versionId, viewId, title, route, build, digest, bytes, sourceRevision, rgba });
   }
   assert.notEqual(versions[0].viewId, versions[1].viewId);
   if (versions.length === 3) assert.equal(versions[2].viewId, versions[1].viewId);
-  return { folderId, collectionId, projectId, versions };
+  const scope = sha256(JSON.stringify([projectId, folderId, collectionId])).slice(7);
+  return { folderId, collectionId, projectId, versions, scope, orders };
+}
+
+// Only the scoped release record and its paired content document can advance, once each.
+export function checkRefresh(before, after, project) {
+  const changed = [
+    prefixes.projects + 'design.projects/content/' + project.projectId,
+    prefixes.projects + 'screen-order/' + project.scope,
+  ];
+  const projects = before.projects.map(doc => {
+    if (!changed.includes(doc.key)) return doc;
+    const next = after.projects.find(candidate => candidate.key === doc.key);
+    assert.ok(next, 'Missing a document for the updated project');
+    assert.equal(next.revision, doc.revision + 1);
+    return next;
+  });
+  assert.equal(projects.filter(doc => changed.includes(doc.key)).length, 2);
+  assert.deepEqual(after, { ...before, projects }, 'Refresh rewrote unrelated work');
 }
 
 export async function checkProject(ui, work, project) {
   const { projectId, folderId, collectionId, versions } = project;
   const docs = Object.fromEntries(work.projects.map(doc => [doc.key.slice(prefixes.projects.length), doc.value]));
-  assert.equal(work.projects.length, 3);
+  assert.equal(work.projects.length, 4);
+  const releaseCount = new Set(project.orders.map(item => item.order)).size;
+  const orderKey = 'screen-order/' + project.scope;
+  assert.deepEqual(docs[orderKey], {
+    version: 1, scope: project.scope, base: releaseCount - 1, items: project.orders,
+  });
+  assert.equal(work.projects.find(doc => doc.key === prefixes.projects + orderKey).revision, releaseCount);
   const registry = docs['design.projects/provisional-registry'].projects;
   assert.equal(registry.length, 1);
   assert.equal(registry[0].id, projectId);
