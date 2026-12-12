@@ -2,12 +2,52 @@ import { cleanup, fireEvent, render, screen, within } from '@testing-library/rea
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { PlanningViews } from '../PlanningViews';
-import { VIEW_NOW } from '../fixtures';
+import { VIEW_NOW, viewItems } from '../fixtures';
 import { calendarToolbar, currentCalendarView as currentView, showCalendarView as selectView, setup } from './harness';
 
 afterEach(cleanup);
 
 describe('Calendar view control', () => {
+  it('folds the sidebar as the Work pane narrows and keeps the week, hour labels and desktop split', async () => {
+    const user = userEvent.setup();
+    const { rec, container } = await setup({ view: 'calendar', items: viewItems().filter((item) => item.id === 'ex-library') });
+    const calendar = container.querySelector<HTMLElement>('.wv-cal')!;
+    const bounds = vi.spyOn(calendar, 'getBoundingClientRect');
+    const size = (width: number) => {
+      bounds.mockReturnValue(new DOMRect(0, 0, width, 452));
+      fireEvent(window, new Event('resize'));
+    };
+    try {
+      size(1184);
+      const splitter = screen.getByRole('separator', { name: 'Calendar sidebar width' });
+      fireEvent.keyDown(splitter, { key: 'ArrowLeft', shiftKey: true });
+      await selectView(user, 'Week');
+      const hours = screen.getByRole('region', { name: 'Calendar hours' });
+      hours.scrollTop = 480;
+      size(672);
+      expect(screen.queryByRole('complementary', { name: 'Calendar sidebar' })).toBeNull();
+      expect(screen.queryByRole('separator', { name: 'Calendar sidebar width' })).toBeNull();
+      const tray = screen.getByRole('button', { name: /Unscheduled · 0/ });
+      expect(tray.closest('[data-calendar-remove]')).toBeTruthy();
+      expect(calendar.querySelector('.wv-cal-layout[data-compact]')).toBeTruthy();
+      expect(screen.getAllByRole('button', { name: /^Open day / })).toHaveLength(7);
+      expect(hours.querySelectorAll('[data-time-day]')).toHaveLength(7);
+      const labels = [...hours.querySelectorAll('.hq-calendar-time-hours > div')].map((el) => el.textContent);
+      expect([labels[0], labels[12], labels[23]]).toEqual(['12:00 a.m.', '12:00 p.m.', '11:00 p.m.']);
+      tray.focus();
+      await user.keyboard('{Enter}');
+      expect(tray.getAttribute('aria-expanded')).toBe('true');
+      expect(screen.getByRole('complementary', { name: 'Calendar sidebar' }).id).toBe(tray.getAttribute('aria-controls'));
+      await user.keyboard(' ');
+      expect(tray.getAttribute('aria-expanded')).toBe('false');
+      size(1184);
+      expect(screen.getByRole('separator', { name: 'Calendar sidebar width' }).getAttribute('aria-valuenow')).toBe('312');
+      expect(screen.getByRole('region', { name: 'Calendar hours' })).toBe(hours);
+      expect(hours.scrollTop).toBe(480);
+      expect(rec.writes()).toEqual([]);
+    } finally { bounds.mockRestore(); }
+  });
+
   it('shows active date filters when closed and restores dates without a planning write', async () => {
     const { rec } = await setup({ view: 'calendar' });
     const options = screen.getByRole('button', { name: 'Date options' });

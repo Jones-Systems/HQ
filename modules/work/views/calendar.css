@@ -17,6 +17,12 @@
 /* The Undo slot keeps its width so the toolbar does not shift when the first change makes Undo appear. */
 .wv-cal-undo-slot { display: inline-flex; align-items: center; justify-content: flex-end; min-inline-size: 4.5rem; }
 .wv-cal-range .wv-cal-step { min-width: 28px; justify-content: center; padding: 0 var(--hq-space-2xs); }
+.wv-cal .wk-page-head { gap: var(--hq-space-xs) var(--hq-space-sm); }
+@container wv-cal (max-width: 760px) {
+  .wv-cal .wk-page-actions { gap: var(--hq-space-2xs); }
+  .wv-cal-undo-slot { min-inline-size: 3.6em; }
+  .wv-cal .wk-page-actions .hq-btn { padding-inline: var(--hq-space-xs); }
+}
 .wv-cal-options[data-active] { color: var(--hq-selected-fg); background: var(--hq-selected-bg); }
 .wv-cal-filters { display: grid; gap: var(--hq-space-sm); overflow-wrap: anywhere; }
 .wv-cal-filters :is(.hq-btn, .wv-check, .hq-meta) { height: auto; min-height: 26px; line-height: 1.4; white-space: normal; }
@@ -29,27 +35,43 @@
 .wv-kind-toggle[aria-pressed="true"] { box-shadow: inset 0 0 0 1px color-mix(in srgb, currentColor 30%, transparent); }
 
 /* ---------------------------------------------------------------- layout */
-.wv-cal-layout { display: grid; gap: 0; grid-template-columns: minmax(0, 1fr) 10px min(var(--wv-cal-sidebar-width, 280px), 42%); align-items: start; }
-.wv-cal-main, .wv-cal-side { display: grid; gap: var(--hq-space-md); min-width: 0; }
-/* The content slides sideways when the range changes; clip that travel so it never adds a scrollbar. */
-.wv-cal-main { grid-column: 1; grid-template-columns: minmax(0, 1fr); overflow-x: clip; overflow-clip-margin: 4px; }
-.wv-cal-side { grid-column: 3; grid-template-columns: minmax(0, 1fr); }
-.wv-cal-side[hidden] { display: none; }
+.wv-cal-layout {
+  display: grid; grid-template-rows: minmax(0, 1fr); min-height: 160px; overflow: clip;
+  grid-template-columns: minmax(0, 1fr) 10px min(var(--wv-cal-sidebar-width, 280px), 42%);
+}
+.wv-cal-main, .wv-cal-side { display: grid; gap: var(--hq-space-md); min-width: 0; min-height: 0; grid-template-columns: minmax(0, 1fr); overflow: auto; align-content: start; }
+.wv-cal-main { grid-column: 1; }
+.wv-cal:is([data-mode="week"], [data-mode="day"]) .wv-cal-main { display: flex; flex-direction: column; gap: var(--hq-space-xs); }
+.wv-cal-side { grid-column: 3; }
+.wv-cal-side[hidden], .wv-cal-divider[hidden] { display: none; }
 .wv-cal-divider { grid-column: 2; display: flex; position: relative; align-self: stretch; }
 .wv-cal-divider .hq-splitter { flex: 1; }
 .wv-cal-restore { position: absolute; top: 10px; right: 0; z-index: 2; width: 20px; height: 32px; border: 1px solid var(--hq-border); border-radius: var(--hq-radius-sm); background: var(--hq-surface); color: var(--hq-accent-text); cursor: pointer; }
-.wv-cal-closed-tray { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--hq-space-xs); position: sticky; top: 0; z-index: 5; padding: var(--hq-space-2xs) var(--hq-space-xs); border: 1px solid var(--hq-border); border-radius: var(--hq-radius-sm); background: var(--hq-surface); color: var(--hq-text-muted); font: var(--hq-type-small); }
+.wv-cal-closed-tray { position: relative; border-radius: var(--hq-radius-sm); }
+.wv-cal-closed-tray [aria-expanded="true"] { color: var(--hq-selected-fg); background: var(--hq-selected-bg); }
+.wv-cal-closed-tray [aria-expanded="true"] svg { transform: rotate(180deg); }
+.wv-cal-closed-tray > span {
+  display: none; position: absolute; inset-inline-end: 0; top: 100%; width: max-content; max-width: 18em; z-index: 5;
+  padding: var(--hq-space-xs) var(--hq-space-sm); background: var(--hq-surface); color: var(--hq-danger);
+  font: var(--hq-type-small); border: 1px dashed currentColor; border-radius: var(--hq-radius-sm);
+}
+.wv-cal[data-wk-dragging="date"] .wv-cal-closed-tray > span,
+.wv-cal:has(.hq-calendar-time-event[data-dragging]) .wv-cal-closed-tray > span { display: block; }
 
 /* The period band: coarse dates that never sit on a single day, as a slim strip above the grid. */
-.wv-cal-main > .wv-period-band { display: flex; flex-wrap: wrap; align-items: center; gap: var(--hq-space-2xs) var(--hq-space-sm); padding: 0; border: 0; border-radius: 0; background: transparent; overflow-wrap: anywhere; }
+.wv-cal-main > .wv-period-band {
+  display: flex; flex: none; flex-wrap: wrap; align-items: center; gap: var(--hq-space-2xs) var(--hq-space-sm);
+  max-block-size: clamp(38px, calc(var(--wd-scroll-max, 600px) * 0.15), 100px); overflow: auto;
+  padding: 0; border: 0; border-radius: 0; background: transparent; overflow-wrap: anywhere;
+}
 .wv-band-label { font: var(--wk-type-meta); color: var(--hq-text-muted); }
 .wv-band-list, .wv-week-band { display: flex; flex-wrap: wrap; gap: var(--hq-space-2xs); min-width: 0; }
 
 /* ---------------------------------------------------------------- month */
-.wv-month { container: wv-month / inline-size; border: 1px solid var(--hq-border); border-radius: var(--wk-radius-col); overflow: auto; background: var(--hq-surface); }
+.wv-month { container: wv-month / inline-size; border: 1px solid var(--hq-border); border-radius: var(--wk-radius-col); overflow: auto; scroll-padding-top: 2.5em; background: var(--hq-surface); }
 .wv-month-head, .wv-month-row { min-width: 35em; }
 .wv-month-head, .wv-month-cells { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); }
-.wv-month-head { background: var(--hq-surface-sunken); }
+.wv-month-head { position: sticky; top: 0; z-index: 1; background: var(--hq-surface-sunken); }
 .wv-month-head > div { font: var(--wk-type-eyebrow); letter-spacing: 0.06em; text-transform: uppercase; color: var(--hq-text-subtle); padding: var(--hq-space-xs) var(--hq-space-sm); }
 .wv-week-band { padding: var(--hq-space-2xs) var(--hq-space-sm); border-top: 1px dashed var(--hq-border-strong); background: var(--hq-surface-sunken); }
 .wv-day {
@@ -126,10 +148,24 @@
 }
 
 /* ---------------------------------------------------------------- timed week and day */
-.wv-time-grid { min-width: 0; }
-.wv-time-grid .hq-calendar-time-grid { border-radius: var(--wk-radius-col); box-shadow: var(--wk-shadow-card); }
-.wv-time-grid .hq-calendar-time-help { font: var(--wk-type-meta); color: var(--hq-text-subtle); }
-.wv-time-grid .hq-calendar-time-head > span { font: var(--wk-type-eyebrow); letter-spacing: 0.06em; text-transform: uppercase; color: var(--hq-text-subtle); }
+.wv-time-grid { min-width: 0; min-height: 0; flex: 1 1 auto; }
+.wv-time-grid .hq-calendar-time-grid {
+  display: flex; flex-direction: column; height: 100%; border-radius: var(--wk-radius-col); box-shadow: var(--wk-shadow-card);
+}
+.wv-time-grid .hq-calendar-time-help { flex: none; padding-block: var(--hq-space-xs); font: var(--wk-type-meta); color: var(--hq-text-subtle); overflow-wrap: anywhere; }
+.wv-time-grid .hq-calendar-time-head { flex: none; grid-template-rows: auto auto; }
+.wv-time-grid .hq-calendar-time-head > div { display: grid; grid-row: span 2; grid-template-rows: subgrid; }
+.wv-time-grid .hq-calendar-time-head strong { text-wrap: balance; overflow-wrap: anywhere; padding: var(--hq-space-xs) var(--hq-space-2xs); }
+.wv-time-grid .hq-calendar-all-day {
+  max-height: clamp(42px, calc(var(--wd-scroll-max, 600px) * 0.18), 120px);
+  align-content: start; grid-template-columns: minmax(0, 1fr); overflow: auto;
+}
+.wv-time-grid .hq-calendar-time-rows { flex: 1 1 auto; min-height: 128px; max-height: var(--wd-scroll-max, min(64vh, 680px)); }
+.wv-time-grid :is(.hq-calendar-time-rows, .hq-calendar-day-header):focus-visible { outline-offset: -2px; }
+.wv-time-grid .hq-calendar-time-hours > div { white-space: nowrap; }
+.wv-time-grid .hq-calendar-time-head > span {
+  grid-column: 1; grid-row: 2; font: var(--wk-type-eyebrow); letter-spacing: 0.06em; text-transform: uppercase; color: var(--hq-text-subtle);
+}
 /* Events take their date kind's hue and word (the shared grid has one accent). */
 .wv-time-grid [data-dk] .hq-calendar-time-event-body {
   color: var(--hq-text); background: var(--dk-bg); border-color: color-mix(in srgb, var(--dk) 40%, transparent); border-left-color: var(--dk);
@@ -137,6 +173,7 @@
 .wv-time-grid [data-dk] .hq-calendar-time-resize::after { background: var(--dk); }
 .wv-time-grid [data-ds="overdue"] .hq-calendar-time-event-body { background: var(--hq-danger-soft); border-color: color-mix(in srgb, var(--hq-danger) 40%, transparent); border-left-color: var(--hq-danger); }
 .wv-time-grid [data-dk] .hq-calendar-time-event-body span { color: var(--hq-text-muted); }
+.wv-time-grid .hq-calendar-time-event--full .hq-calendar-time-event-body > span { white-space: normal; overflow-wrap: anywhere; }
 
 /* ---------------------------------------------------------------- drop targets */
 /* While a date or an unscheduled item is being dragged, every day that can take it is outlined; the one under the
@@ -212,15 +249,16 @@
   .wv-tray-item { grid-template-columns: auto minmax(0, 1fr); }
   .wv-tray-item > .wv-tray-schedule, .wv-tray-item > .wv-pending { grid-column: 2; grid-row: auto; justify-self: start; min-width: 0; }
 }
-/* The side tray measures the calendar, not the window: with the Work navigation and card detail open a 1000px window can
-   leave the calendar 500px wide, and a beside-the-grid tray then squeezed the month to ~220px (flow walk #19). Under 640px
-   the tray stacks beneath the grid and the sideways splitter is not needed; "Show calendar sidebar" still appears when
-   the tray is collapsed. */
+/* Opening the compact tray leaves all seven columns at their full width. */
+.wv-cal-layout[data-compact] { grid-template-columns: minmax(0, 1fr); }
+.wv-cal-layout[data-compact] .wv-cal-side {
+  grid-column: 1; grid-row: 2; max-height: calc(var(--wd-scroll-max, 65vh) * 0.3);
+  grid-template-columns: repeat(2, minmax(0, 1fr)); margin-top: var(--hq-space-xs);
+}
 @container wv-cal (max-width: 640px) {
-  .wv-cal-layout { grid-template-columns: minmax(0, 1fr); gap: var(--hq-space-md); }
+  .wv-cal-layout { grid-template-columns: minmax(0, 1fr); }
   .wv-cal-divider { display: none; }
-  .wv-cal-main, .wv-cal-side { grid-column: 1; }
-  .wv-cal-side { grid-row: 2; }
+  .wv-cal-layout[data-compact] .wv-cal-side { grid-template-columns: minmax(0, 1fr); }
 }
 @container wv-month (max-width: 460px) {
   .wv-month-head > div { padding-inline: 2px; letter-spacing: 0; }

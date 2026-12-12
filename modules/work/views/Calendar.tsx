@@ -6,6 +6,7 @@ import {
   type DateKind, type Item, type ItemPatch, type PlanningDate,
 } from '../core';
 import { undoLatest } from '../board/actions';
+import { useWidth } from '../nav/useWidth';
 import { DateKindIcon, PageHeader } from '../theme';
 import { settleInto, shake, slideIn } from './calendar-motion';
 import { isPending, isTyping, planningBlock, planningPause, useCssVars, useEnv, useRemembered } from './env';
@@ -34,6 +35,9 @@ import './calendar.css';
 // decoration only: it never delays a write, and it is off under reduced motion.
 
 const MAX_CHIPS = 3;
+const MAX_SIDEBAR_WIDTH = 420;
+// The shared week needs 548px plus its border, even when the splitter is at its widest.
+const SIDE_BY_SIDE_WIDTH = 550 + 10 + MAX_SIDEBAR_WIDTH;
 const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 const WEEKDAY_SHORT = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 const MODES = [{ id: 'month', label: 'Month' }, { id: 'week', label: 'Week' }, { id: 'day', label: 'Day' }, { id: 'agenda', label: 'Agenda' }] as const;
@@ -93,11 +97,12 @@ export function CalendarView({ initialMonth }: { initialMonth?: string } = {}) {
   const [kinds, setKinds] = useRemembered<readonly DateKind[]>('calendar.kinds', DATE_KIND_IDS);
   const [showFinished, setShowFinished] = useRemembered('calendar.finished', false);
   const hiddenKinds = DATE_KIND_IDS.length - kinds.length;
-  const [sidebarWidth, setSidebarWidth] = useRemembered('calendar.sidebar.width', () => narrow() ? 0 : 280);
+  const [sidebarWidth, setSidebarWidth] = useRemembered('calendar.sidebar.width', 280);
   const [sidebarRestore, setSidebarRestore] = useRemembered('calendar.sidebar.restore', 280);
+  const [trayOpen, setTrayOpen] = useState(false);
   const [inboxOpen, setInboxOpen] = useRemembered('calendar.tray.inbox', false);
   const resizeSidebar = (size: number) => {
-    const next = size < 112 ? 0 : Math.min(420, size);
+    const next = size < 112 ? 0 : Math.min(MAX_SIDEBAR_WIDTH, size);
     if (next > 0) setSidebarRestore(next);
     setSidebarWidth(next);
   };
@@ -109,6 +114,10 @@ export function CalendarView({ initialMonth }: { initialMonth?: string } = {}) {
   const drag = useRef<Drag | null>(null);
   const over = useRef<Element | null>(null);
   const root = useRef<HTMLDivElement>(null);
+  const width = useWidth(root);
+  // Keep the saved desktop split independent of the tray under a narrow calendar.
+  const compact = width ? width < SIDE_BY_SIDE_WIDTH : narrow();
+  const sidebarOpen = compact ? trayOpen : sidebarWidth > 0;
   const stage = useRef<HTMLDivElement>(null);
   const title = useRef<HTMLSpanElement>(null);
   const focusTitle = useRef(false);
@@ -435,6 +444,7 @@ export function CalendarView({ initialMonth }: { initialMonth?: string } = {}) {
     <div
       ref={root}
       className="wv-cal"
+      data-mode={mode}
       onDragOver={trackOver}
       onDragEnd={() => { takeDrag(); }}
       onKeyDown={(event) => {
@@ -505,16 +515,25 @@ export function CalendarView({ initialMonth }: { initialMonth?: string } = {}) {
                 }}>Reset date options</Button>}
               </>}
             </Popover>
+            {(compact || !sidebarOpen) && (
+              <section className="wv-cal-closed-tray" data-calendar-remove={!sidebarOpen ? '' : undefined}
+                aria-label={!sidebarOpen ? 'Remove date' : undefined}
+                onDragOver={sidebarOpen ? undefined : acceptDrop(['date'])} onDrop={sidebarOpen ? undefined : onTrayDrop}>
+                <Button size="sm" variant="ghost" aria-expanded={sidebarOpen} aria-controls="wv-cal-sidebar"
+                  title={sidebarOpen ? 'Hide calendar sidebar' : 'Show calendar sidebar'}
+                  onClick={() => compact ? setTrayOpen(!trayOpen) : resizeSidebar(sidebarRestore)}>
+                  {compact ? <>Unscheduled · {undated.length}
+                    <svg className="work-icon work-icon--sm" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6" /></svg>
+                  </> : 'Show calendar sidebar'}
+                </Button>
+                {!sidebarOpen && <span>Drop a date here to remove it</span>}
+              </section>
+            )}
           </>
         )}
       />
 
-      {sidebarWidth === 0 && <section className="wv-cal-closed-tray" data-calendar-remove aria-label="Remove date"
-        onDragOver={acceptDrop(['date'])} onDrop={onTrayDrop}>
-        <Button size="sm" variant="ghost" onClick={() => resizeSidebar(sidebarRestore)}>Show calendar sidebar</Button>
-        <span>Drop a date here to remove it</span>
-      </section>}
-      <div className="wv-cal-layout">
+      <div className="wv-cal-layout" data-compact={compact || undefined}>
         <div ref={stage} className="wv-cal-main">
           {coarse.length > 0 && <section className="wv-period-band" aria-label="Dates without a set day">
             <div className="wv-band-label">{timed ? `This ${mode}, no set day` : 'This month, no set day'}</div>
@@ -588,12 +607,12 @@ export function CalendarView({ initialMonth }: { initialMonth?: string } = {}) {
             : <Agenda entries={entries} monthRange={monthRange} monthLabel={MONTHS[month - 1]!} chip={chip} openDay={openDay} onDayDrop={onDayDrop} acceptDrop={acceptDrop(['date', 'undated'])} />}
         </div>
 
-        <div className="wv-cal-divider">
-          <Splitter label="Calendar sidebar width" value={sidebarWidth} min={0} max={420} side="end" onResize={resizeSidebar}
+        <div className="wv-cal-divider" hidden={compact}>
+          <Splitter label="Calendar sidebar width" value={sidebarWidth} min={0} max={MAX_SIDEBAR_WIDTH} side="end" onResize={resizeSidebar}
             onToggle={() => resizeSidebar(sidebarWidth === 0 ? sidebarRestore : 0)} />
           {sidebarWidth === 0 && <button type="button" className="wv-cal-restore" aria-label="Restore calendar sidebar" title="Restore calendar sidebar" onClick={() => resizeSidebar(sidebarRestore)}>‹</button>}
         </div>
-        <aside className="wv-cal-side" aria-label="Calendar sidebar" hidden={sidebarWidth === 0}>
+        <aside className="wv-cal-side" id="wv-cal-sidebar" aria-label="Calendar sidebar" hidden={!sidebarOpen}>
           <section className="wv-tray" data-calendar-remove aria-label="Unscheduled items" onDragOver={acceptDrop(['date'])} onDrop={onTrayDrop}>
             <SectionHead title="Unscheduled" count={undated.length} />
             <p className="wv-hint">Drag to a day or time. Schedule uses {dayText(target)}.</p>
