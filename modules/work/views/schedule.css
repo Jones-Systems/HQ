@@ -1,0 +1,4 @@
+.wv-schedule-fields { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); gap: var(--hq-space-sm); }
+.wv-schedule-fields > * { min-width: 0; }
+.wv-schedule-fields .work-input { width: 100%; min-width: 0; box-sizing: border-box; }
+.wv-overlap { color: var(--hq-warning); font: var(--hq-type-label); }

@@ -76,7 +76,9 @@ export const ToolbarCapture = forwardRef<HTMLInputElement, ToolbarCaptureProps>(
       if (outcome.status === 'failed') return;
       if (outcome.status === 'saved') landCapture(from, sent.trim());
       // Text typed while the create was in flight stays; only what was sent is cleared.
-      ui.setCapture(ui.getState().capture.text === sent ? { text: '', date: null, unavailable: false, error: null } : { unavailable: false, error: null });
+      const current = ui.getState().capture;
+      ui.setCapture(current.text === sent && current.date === capture.date
+        ? { text: '', date: null, unavailable: false, error: null } : { unavailable: false, error: null });
     } finally {
       ui.setCapture({ sending: false });
     }
@@ -112,7 +114,7 @@ export const ToolbarCapture = forwardRef<HTMLInputElement, ToolbarCaptureProps>(
         {title && !capture.unavailable && (
           <Button size="sm" variant="primary" type="submit" busy={busy} busyLabel="Saving" className="wd-capture-go">Capture</Button>
         )}
-        <Button size="sm" variant="ghost" className="wd-capture-more" onClick={onMore} title="Choose a status or a date (N)">Status or date…</Button>
+        <Button size="sm" variant="ghost" className="wd-capture-more" disabled={busy} onClick={onMore} title="Choose a status or a date (N)">Status or date…</Button>
       </div>
       <div className="wd-capture-pop">
         {capture.error && <p className="work-field-error" id={`${id}-error`} role="alert">{capture.error}</p>}

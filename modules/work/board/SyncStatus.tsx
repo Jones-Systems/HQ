@@ -89,7 +89,10 @@ export function syncIndicator(state: WorkState, zone: string | undefined = zoneO
     };
   }
   switch (save.kind) {
-    case 'unconfirmed': return { tone: 'unknown', label: `${save.count} unconfirmed`, action: { kind: 'check', label: 'Check' } };
+    case 'unconfirmed': return { tone: 'unknown', label: `${save.count} unconfirmed`,
+      ...(state.held ? {} : { action: { kind: 'check' as const, label: 'Check' } }) };
+    case 'queued': return { tone: 'warning', label: `${save.count} queued`,
+      detail: state.durable === 'ok' ? 'kept on this device' : 'waiting for the Planner' };
     case 'saving': return { tone: 'neutral', label: 'Saving…', busy: true };
     case 'saved': return { tone: 'success', label: 'Saved', detail: formatClock(save.at, zone) };
     default: return null;
@@ -107,11 +110,11 @@ export function TopBarStatus({ children }: { children: ReactNode }) {
 }
 
 /** The save and connection state as a StatusIndicator. */
-export function SyncIndicator({ store, state }: { store: WorkStore; state: WorkState }) {
+export function SyncIndicator({ store, state, actionsInBanner = false }: { store: WorkStore; state: WorkState; actionsInBanner?: boolean }) {
   const model = syncIndicator(state);
   const { checking, retry } = useRetry(() => (model?.action?.kind === 'check' ? store.reconcile() : store.poll()));
   if (!model) return null;
-  const { action } = model;
+  const action = actionsInBanner ? undefined : model.action;
   // While a Check or Try again is running the one action becomes a busy "Checking…" and cannot be pressed twice.
   if (checking && action) return <StatusIndicator tone="neutral" label="Checking…" busy />;
   return (
@@ -136,7 +139,7 @@ export function UnavailableState({ store, description }: { store: WorkStore; des
 /** The compact save state for a page header. Inside the Work top bar it stays quiet: the bar shows it once. */
 export function SaveState({ store, state }: { store: WorkStore; state: WorkState }) {
   const inBar = useContext(TopBarStatusContext);
-  return inBar ? null : <SyncIndicator store={store} state={state} />;
+  return inBar ? null : <SyncIndicator store={store} state={state} actionsInBanner />;
 }
 
 // ------------------------------------------------------------ notices on the page
@@ -163,7 +166,8 @@ function UnconfirmedRow({ entry, store, state }: { entry: UnconfirmedWrite; stor
         {store.canApply(entry.requestId) && (
           <Button size="sm" onClick={() => void store.retryUnconfirmed(entry.requestId)}>{APPLY_LABEL}</Button>
         )}
-        <Button size="sm" variant="ghost" onClick={() => store.dismissUnconfirmed(entry.requestId)}>Stop tracking</Button>
+        {state.held?.requestId !== entry.requestId &&
+          <Button size="sm" variant="ghost" onClick={() => store.dismissUnconfirmed(entry.requestId)}>Stop tracking</Button>}
       </div>
     </li>
   );
@@ -175,6 +179,8 @@ function UnconfirmedRow({ entry, store, state }: { entry: UnconfirmedWrite; stor
  */
 export function SyncBanners({ store, state }: { store: WorkStore; state: WorkState }) {
   const inBar = useContext(TopBarStatusContext);
+  const poll = useRetry(() => store.poll());
+  const check = useRetry(() => store.reconcile());
   // Before any snapshot the page's own unavailable view says this; the notice is for a stale, shown board.
   const offline = state.confirmed !== null && (state.save.kind === 'offline' || state.load === 'unavailable');
   const synced = state.lastSyncedAt ? formatClock(state.lastSyncedAt, zoneOf(state)) : null;
@@ -185,9 +191,10 @@ export function SyncBanners({ store, state }: { store: WorkStore; state: WorkSta
         <InlineNotice
           tone="warning" variant="bar" live="polite"
           title={`Offline · ${synced ? `last synced ${synced}` : 'not synced yet'}`}
-          actions={[{ label: 'Try again', onAction: () => void store.poll() }]}
+          actions={[{ label: poll.checking ? 'Checking…' : 'Try again', onAction: poll.retry }]}
         >
-          {`${OFFLINE_BANNER}. What you see may be out of date.`}
+          {state.durable === 'ok' ? 'Changes are kept on this device until the Planner is available.'
+            : `${OFFLINE_BANNER}. What you see may be out of date.`}
         </InlineNotice>
       )}
       {state.held && (
@@ -202,7 +209,8 @@ export function SyncBanners({ store, state }: { store: WorkStore; state: WorkSta
         <section className="work-unconfirmed" aria-label="Unconfirmed changes">
           <InlineNotice
             tone="unknown" variant="bar" live="off" title={`${state.unconfirmed.length} unconfirmed`}
-            actions={state.held ? [] : [{ label: 'Check now', onAction: () => void store.reconcile() }]}
+            actions={state.held || (inBar && syncIndicator(state)?.action?.kind === 'check')
+              ? [] : [{ label: check.checking ? 'Checking…' : 'Check now', onAction: check.retry }]}
           >
             {UNCONFIRMED_SCOPE_NOTE}
           </InlineNotice>

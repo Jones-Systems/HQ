@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, type DragEvent, type ReactNode } from 'react';
 import { calendarInitialMinute, TimeGrid as SharedTimeGrid, type CalendarGridEvent } from '@hq/ui';
 import { DATE_KIND_LABEL, dateState, isOpen, type Item, type PlanningDate } from '../core';
-import { isPending, useEnv } from './env';
+import { planningBlock, planningPause, useEnv } from './env';
 import { displayedInterval, type GridEntry } from './time-grid';
 import './calendar.css';
 
@@ -34,7 +34,7 @@ export function TimeGrid({ days, onOpenDay, entries, chip, onCommit, onCommitSta
   const events: CalendarGridEvent[] = entries.flatMap((x) => {
     const interval = displayedInterval(x.entry, env.settings.default_tz);
     return interval ? [{ id: eventId(x), title: x.item.title, subtitle: [DATE_KIND_LABEL[x.entry.kind], x.entry.tz].filter(Boolean).join(' · '), day: interval.day, start: interval.start,
-      endDay: interval.endDay, end: interval.end, revision: x.item.revision, disabled: isPending(env.state, x.item.id), estimated: !x.entry.end_time }] : [];
+      endDay: interval.endDay, end: interval.end, revision: x.item.revision, disabled: Boolean(planningPause(env.state, x.item.id)), estimated: !x.entry.end_time }] : [];
   });
   // Tag each event with its kind and date state for the stylesheet. React never sets these attributes, so it never clears them.
   useLayoutEffect(() => {
@@ -48,7 +48,7 @@ export function TimeGrid({ days, onOpenDay, entries, chip, onCommit, onCommitSta
   });
   const current = (event: CalendarGridEvent): GridEntry | null => {
     const x = entries.find((entry) => eventId(entry) === event.id);
-    if (!x || x.item.revision !== event.revision || isPending(env.state, x.item.id)) {
+    if (!x || x.item.revision !== event.revision || planningBlock(env.store.getState(), x.item)) {
       env.announce('This item changed. Try again with its current date.'); return null;
     }
     return x;

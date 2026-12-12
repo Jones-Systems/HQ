@@ -25,7 +25,11 @@ const AUTO_SCROLL_MAX = 18;
 const HOLD_MS = 900;
 export const CALENDAR_DEFAULT_BLOCK_MINUTES = 30;
 const signatureOf = (event: CalendarGridEvent | undefined) => event ? `${event.day}|${event.start}|${event.endDay}|${event.end}|${event.revision}` : '';
-const dayLabel = (day: string, style: 'short' | 'long') => new Intl.DateTimeFormat('en-US', { timeZone: 'UTC', weekday: style, month: 'short', day: 'numeric' }).format(new Date(`${day}T12:00:00Z`));
+const dayFormats = {
+  short: new Intl.DateTimeFormat('en-US', { timeZone: 'UTC', weekday: 'short', month: 'short', day: 'numeric' }),
+  long: new Intl.DateTimeFormat('en-US', { timeZone: 'UTC', weekday: 'long', month: 'short', day: 'numeric' }),
+};
+const dayLabel = (day: string, style: 'short' | 'long') => dayFormats[style].format(new Date(`${day}T12:00:00Z`));
 
 export interface TimeGridProps {
   days: readonly string[];
@@ -56,21 +60,46 @@ export function TimeGrid({ days, events, zone, now: clock, onChange, onResizeSta
   const root = useRef<HTMLDivElement>(null);
   const body = useRef<HTMLDivElement>(null);
   const hours = useRef<HTMLDivElement>(null);
-  useLayoutEffect(() => { if (hours.current) hours.current.scrollTop = initialMinute * CALENDAR_HOUR_HEIGHT / 60; }, []);
   const gesture = useRef<Gesture | null>(null);
   const held = useRef<Held | null>(null);
   const suppressClick = useRef(false);
-  const keyboardFocus = useRef<string | null>(null);
+  const keyboardFocus = useRef<{ id: string; selector: string } | null>(null);
   const [preview, setPreview] = useState<Preview | null>(null);
   const [carrying, setCarrying] = useState<string | null>(null);
+  const [cursor, setCursor] = useState<{ day: string; start: number } | null>(null);
+  const defaultStart = Math.min(1440 - CALENDAR_DEFAULT_BLOCK_MINUTES, Math.max(0, calendarGridSnap(initialMinute + 120)));
+  const range = days.join(',');
+  useLayoutEffect(() => {
+    // Position a newly opened range once. Polling or editing an event must not move the viewport.
+    if (hours.current) hours.current.scrollTop = initialMinute * CALENDAR_HOUR_HEIGHT / 60;
+    keyboardFocus.current = null;
+    suppressClick.current = false;
+    setCursor(null);
+    const active = gesture.current;
+    if (active) {
+      active.holder?.removeAttribute('data-dragging');
+      active.holder?.style.removeProperty('transform');
+      gesture.current = null;
+      setPreview(null); setCarrying(null);
+    }
+  }, [range, zone]);
+
   useCssVars(root, { '--hq-calendar-grid-days': String(days.length) });
   const now = calendarZonedParts(clock, zone);
   useLayoutEffect(() => {
-    if (!keyboardFocus.current) return;
-    const holder = [...(root.current?.querySelectorAll<HTMLElement>('[data-event-id]') ?? [])].find((element) => element.dataset.eventId === keyboardFocus.current);
-    const button = holder?.querySelector<HTMLButtonElement>('button');
-    if (button && !button.disabled) { button.focus(); keyboardFocus.current = null; }
+    const pending = keyboardFocus.current;
+    if (!pending) return;
+    const holder = [...(root.current?.querySelectorAll<HTMLElement>('[data-event-id]') ?? [])]
+      .find((element) => element.dataset.eventId === pending.id && element.querySelector(pending.selector));
+    const button = holder?.querySelector<HTMLButtonElement>(pending.selector);
+    if (!button?.disabled) {
+      if (document.activeElement === document.body) button?.focus();
+      keyboardFocus.current = null;
+    }
   }, [events, days]);
+  useLayoutEffect(() => {
+    if (cursor) root.current?.querySelector<HTMLElement>('.hq-calendar-time-keyboard')?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
+  }, [cursor]);
 
   // A dropped event stays at its snapped landing until the parent's events change (a projected or saved write), then its
   // transform clears with no jump; if they never change (a refused or failed write) it flies back to where it began.
@@ -100,11 +129,14 @@ export function TimeGrid({ days, events, zone, now: clock, onChange, onResizeSta
         active.holder.style.removeProperty('transform');
       }
     };
-    const cancel = () => finish(true);
+    const cancel = (event?: Event) => {
+      if (!gesture.current || (event && 'pointerId' in event && event.pointerId !== gesture.current.pointerId)) return;
+      finish(true);
+    };
     /** Reads the pointer, moves the carried event under it and finds the snapped landing. Called on every move and scroll step. */
     const track = (active: Gesture, clientX: number, clientY: number) => {
       const rect = body.current?.getBoundingClientRect();
-      if (!rect || rect.width <= 0) return;
+      if (!rect || rect.width <= 0) { active.lane = null; active.preview = null; setPreview(null); return; }
       active.last = { x: clientX, y: clientY };
       if (active.edge === 'move' && active.holder) {
         const dy = clientY - active.y + ((hours.current?.scrollTop ?? 0) - active.scroll);
@@ -118,10 +150,13 @@ export function TimeGrid({ days, events, zone, now: clock, onChange, onResizeSta
         active.lane = 'all-day'; active.preview = { eventId: active.event!.id, day: allDay.dataset.gridAllDay!, start: 0, end: 0, edge: 'move', conflict: false };
         setPreview(null); return;
       }
-      if (active.edge !== 'create' && (clientX < rect.left || clientX >= rect.right || clientY < rect.top || clientY > rect.bottom)) {
+      const viewport = hours.current?.getBoundingClientRect();
+      if (clientX < rect.left || clientX >= rect.right || clientY < rect.top || clientY > rect.bottom
+        || (viewport && viewport.height > 0 && (clientY < viewport.top || clientY > viewport.bottom))) {
         active.lane = null; active.preview = null; setPreview(null); return;
       }
-      const day = days[Math.min(days.length - 1, Math.floor((clientX - rect.left) / (rect.width / days.length)))]!;
+      const day = active.edge === 'move'
+        ? days[Math.min(days.length - 1, Math.floor((clientX - rect.left) / (rect.width / days.length)))]! : active.anchorDay;
       const raw = Math.max(0, Math.min(1440, (clientY - rect.top) * 60 / CALENDAR_HOUR_HEIGHT));
       const interval = active.event;
       let next: Omit<Preview, 'conflict'>;
@@ -177,6 +212,9 @@ export function TimeGrid({ days, events, zone, now: clock, onChange, onResizeSta
     const up = (event: globalThis.PointerEvent) => {
       const active = gesture.current;
       if (!active || active.pointerId !== event.pointerId) return;
+      // A fast release can be in another slot or outside the grid even without a final pointermove.
+      const previous = active.preview;
+      if (active.moved) track(active, event.clientX, event.clientY);
       const { holder, preview: landing, lane } = active;
       const carried = holder?.style.transform || 'none';
       finishDrop: {
@@ -197,7 +235,7 @@ export function TimeGrid({ days, events, zone, now: clock, onChange, onResizeSta
           if (active.edge === 'end') onChange(current, landing.day, landing.end, true);
           else if (active.edge === 'start') onResizeStart?.(current, landing.day, landing.start);
           else {
-            hold(current, holder);
+            if (previous?.day === landing.day && previous.start === landing.start) hold(current, holder);
             onChange(current, landing.day, landing.start, false);
           }
         } else if (holder) animateElement(holder, [{ transform: carried }, { transform: 'none' }], { duration: 'base', easing: 'standard' });
@@ -238,23 +276,25 @@ export function TimeGrid({ days, events, zone, now: clock, onChange, onResizeSta
   }, [days, events, onChange, onResizeStart, onCreate, onAllDay, onRemove, onAnnounce]);
 
   const begin = (event: PointerEvent, x: CalendarGridPosition, edge: 'move' | 'end' | 'start') => {
-    if (event.button !== 0 || x.event.disabled) return;
+    if (gesture.current || event.button !== 0 || x.event.disabled) return;
+    setCursor(null);
     event.stopPropagation();
     keyboardFocus.current = null;
     release(false);
     const rect = body.current!.getBoundingClientRect();
     suppressClick.current = false;
     gesture.current = { edge, x: event.clientX, y: event.clientY, scroll: hours.current?.scrollTop ?? 0, pointerId: event.pointerId, event: x.event, moved: false, preview: null, lane: null,
-      holder: edge === 'move' ? event.currentTarget.closest<HTMLElement>('.hq-calendar-time-event') : null, anchorDay: x.event.day, last: { x: event.clientX, y: event.clientY },
+      holder: edge === 'move' ? event.currentTarget.closest<HTMLElement>('.hq-calendar-time-event') : null, anchorDay: event.currentTarget.closest<HTMLElement>('[data-time-day]')?.dataset.timeDay ?? x.event.day, last: { x: event.clientX, y: event.clientY },
       offset: (event.clientY - rect.top) * 60 / CALENDAR_HOUR_HEIGHT - x.start };
     // The window listeners carry the gesture; capture only keeps the cursor steady, and a pointer that has already ended refuses it.
     try { event.currentTarget.setPointerCapture?.(event.pointerId); } catch { /* nothing to capture */ }
   };
   const beginCreate = (event: PointerEvent, day: string) => {
-    if (!onCreate || event.button !== 0 || event.target !== event.currentTarget || event.pointerType === 'touch') return;
+    if (!onCreate || gesture.current || event.button !== 0 || event.target !== event.currentTarget || event.pointerType === 'touch') return;
+    setCursor(null);
     release(false);
     const rect = body.current!.getBoundingClientRect();
-    const minute = Math.max(0, Math.floor(((event.clientY - rect.top) * 60 / CALENDAR_HOUR_HEIGHT) / CALENDAR_SNAP_MINUTES) * CALENDAR_SNAP_MINUTES);
+    const minute = Math.min(1440 - CALENDAR_SNAP_MINUTES, Math.max(0, Math.floor(((event.clientY - rect.top) * 60 / CALENDAR_HOUR_HEIGHT) / CALENDAR_SNAP_MINUTES) * CALENDAR_SNAP_MINUTES));
     suppressClick.current = false;
     gesture.current = { edge: 'create', x: event.clientX, y: event.clientY, scroll: hours.current?.scrollTop ?? 0, pointerId: event.pointerId, event: null, moved: false, preview: null, lane: null,
       holder: null, anchorDay: day, offset: minute, last: { x: event.clientX, y: event.clientY } };
@@ -265,28 +305,59 @@ export function TimeGrid({ days, events, zone, now: clock, onChange, onResizeSta
     const start = Math.min(1440 - CALENDAR_DEFAULT_BLOCK_MINUTES, Math.max(0, Math.floor(((event.clientY - rect.top) * 60 / CALENDAR_HOUR_HEIGHT) / CALENDAR_SNAP_MINUTES) * CALENDAR_SNAP_MINUTES));
     onCreate(day, start, CALENDAR_DEFAULT_BLOCK_MINUTES);
   };
+  /** One stop per available day, with the same time proposal and conflict preview as pointer creation. */
+  const selectSlot = (event: KeyboardEvent<HTMLDivElement>, day: string) => {
+    if (!onCreate || gesture.current || event.target !== event.currentTarget || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+    const start = cursor?.day === day ? cursor.start : defaultStart;
+    switch (event.key) {
+      case 'Escape': setCursor(null); break;
+      case 'ArrowUp': case 'ArrowDown':
+        setCursor({ day, start: Math.max(0, Math.min(1440 - CALENDAR_DEFAULT_BLOCK_MINUTES,
+          start + (event.key === 'ArrowUp' ? -CALENDAR_SNAP_MINUTES : CALENDAR_SNAP_MINUTES))) });
+        break;
+      case 'Enter': case ' ':
+        if (!event.repeat) { setCursor(null); onCreate(day, start, CALENDAR_DEFAULT_BLOCK_MINUTES); }
+        break;
+      default: return;
+    }
+    event.preventDefault(); event.stopPropagation();
+  };
+  const cursorEnd = (cursor?.start ?? 0) + CALENDAR_DEFAULT_BLOCK_MINUTES;
+  const cursorConflict = cursor && calendarOverlaps(events, cursor.day, cursor.start, cursorEnd);
+  const cursorLabel = cursor ? `${dayLabel(cursor.day, 'long')}, ${calendarClock(cursor.start)}–${calendarClock(cursorEnd)}${cursorConflict ? ', overlaps another event' : ''}` : '';
   /** Alt+arrows move the event, Alt+Shift+↑/↓ resize its end; on a focused edge handle plain ↑/↓ nudge that edge by 15 minutes. */
   const keyboard = (event: KeyboardEvent, x: CalendarGridEvent, handle?: 'start' | 'end') => {
     if (!['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(event.key)) return;
     const vertical = event.key === 'ArrowUp' || event.key === 'ArrowDown';
     const nudge = handle !== undefined && !event.altKey && !event.ctrlKey && !event.metaKey && vertical;
-    if (!event.altKey && !nudge) return;
+    if (event.ctrlKey || event.metaKey || (!event.altKey && !nudge)) return;
     event.preventDefault(); event.stopPropagation();
     if (x.disabled) return;
-    keyboardFocus.current = x.id;
+    keyboardFocus.current = { id: x.id, selector: handle === 'start' ? '.hq-calendar-time-resize--start'
+      : handle === 'end' ? '.hq-calendar-time-resize:not(.hq-calendar-time-resize--start)' : '.hq-calendar-time-event-body' };
     const step = event.key === 'ArrowUp' ? -CALENDAR_SNAP_MINUTES : CALENDAR_SNAP_MINUTES;
     if (handle === 'start' && vertical) onResizeStart?.(x, x.day, x.start + step);
-    else if (nudge || (event.shiftKey && vertical)) onChange(x, x.endDay, x.end + step, true);
+    else if (nudge || (event.shiftKey && vertical)) {
+      // An end at 00:00 belongs to the visible handle at the bottom of the previous day.
+      const earlierDay = x.endDay > x.day && x.end + step < 0;
+      onChange(x, earlierDay ? calendarAddDays(x.endDay, -1) : x.endDay, x.end + step + (earlierDay ? 1440 : 0), true);
+    }
     else if (!event.shiftKey && (event.key === 'ArrowLeft' || event.key === 'ArrowRight')) onChange(x, calendarAddDays(x.day, event.key === 'ArrowLeft' ? -1 : 1), x.start, false);
     else if (!event.shiftKey) onChange(x, x.day, x.start + step, false);
   };
 
-  const help = [`${zoneLabel ?? `Times in ${zone}`}.`, 'Drag to move', `drag ${onResizeStart ? 'an edge' : 'the lower edge'} to resize`, ...(onCreate ? ['drag empty time to create'] : []),
-    'Alt + arrows to move', 'Alt + Shift + ↑/↓ to resize', 'Esc cancels'];
+  const editable = events.some((event) => !event.disabled && days.some((day) => event.day <= day && day <= event.endDay));
+  const help = [
+    ...(editable ? ['Drag to move', `drag ${onResizeStart ? 'an edge' : 'the lower edge'} to resize`] : []),
+    ...(onCreate ? ['Drag empty time or use ↑/↓ then Enter to create'] : []),
+    ...(editable ? ['Alt + arrows to move', 'Alt + Shift + ↑/↓ to resize'] : []),
+    ...(editable || onCreate ? ['Esc cancels'] : []),
+  ];
   return <section className="hq-calendar-time-grid" ref={root} aria-label="Timed calendar">
-    <p className="hq-calendar-time-help">{help[0]} {help.slice(1).join(' · ')}.</p>
+    <p className="hq-calendar-time-help">{zoneLabel ?? `Times in ${zone}`}.{help.length > 0 && ` ${help.join(' · ')}.`}</p>
+    {onCreate && <span className="hq-sr-only" role="status">{cursorLabel}</span>}
     <div className="hq-calendar-time-head"><span>All day</span>{days.map((day) => <div key={day} className={day === now.day ? 'is-today' : ''}>
-      {onOpenDay ? <button type="button" className="hq-calendar-day-header" aria-label={`Open day ${day}`}
+      {onOpenDay ? <button type="button" className="hq-calendar-day-header" aria-label={`Open day ${day}`} title="Double-click or press Enter to open Day"
         onClick={(event) => { if (event.detail === 0) onOpenDay(day); }} onDoubleClick={() => onOpenDay(day)}>
         <strong>{dayLabel(day, 'short')}</strong>
       </button> : <strong>{dayLabel(day, 'short')}</strong>}
@@ -298,6 +369,9 @@ export function TimeGrid({ days, events, zone, now: clock, onChange, onResizeSta
       <div className="hq-calendar-time-hours" aria-hidden="true">{Array.from({ length: 24 }, (_, hour) => <div key={hour}>{calendarClock(hour * 60)}</div>)}</div>
       <div className="hq-calendar-time-columns" ref={body}>
         {days.map((day) => <div className="hq-calendar-time-day" data-time-day={day} key={day} aria-label={`Time slots ${day}`}
+          role="group" tabIndex={onCreate ? 0 : undefined} onKeyDown={(event) => selectSlot(event, day)}
+          onFocus={(event) => { if (onCreate && !gesture.current && event.target === event.currentTarget) setCursor({ day, start: defaultStart }); }}
+          onBlur={(event) => { if (event.target === event.currentTarget) setCursor(null); }}
           data-creating={preview?.edge === 'create' && preview.day === day ? '' : undefined}
           onPointerDown={(event) => beginCreate(event, day)} onDoubleClick={(event) => createByDoubleClick(event, day)}
           onDragOver={acceptDrop} onDrop={(event) => {
@@ -307,7 +381,9 @@ export function TimeGrid({ days, events, zone, now: clock, onChange, onResizeSta
           {layoutCalendarEvents(events, day).map((x) => <TimeEvent key={x.event.id} x={x} day={day} carrying={carrying === x.event.id}
             canResizeStart={Boolean(onResizeStart)}
             onPointerDown={(event, edge) => begin(event, x, edge)} onKeyDown={(event, handle) => keyboard(event, x.event, handle)}
-            onClick={() => { if (!suppressClick.current) onOpen?.(x.event); suppressClick.current = false; }} />)}
+            onClick={(event) => { if (!suppressClick.current || event.detail === 0) onOpen?.(x.event); suppressClick.current = false; }} />)}
+          {onCreate && cursor?.day === day && !preview && <TimeMarker start={cursor.start} end={cursorEnd}
+            className="hq-calendar-time-preview hq-calendar-time-keyboard" label={cursorLabel} conflict={Boolean(cursorConflict)} />}
           {preview?.day === day && <TimeMarker start={preview.start} end={preview.end} className={`hq-calendar-time-preview hq-calendar-time-preview--${preview.edge}`} conflict={preview.conflict}
             label={`${preview.edge === 'create' ? 'New block ' : ''}${calendarClock(preview.start)}–${calendarClock(preview.end)}${preview.conflict ? ', overlaps another event' : ''}`} />}
           {now.day === day && <TimeMarker start={now.minute} end={now.minute} className="hq-calendar-now-line" label="Current time" />}
@@ -319,7 +395,7 @@ export function TimeGrid({ days, events, zone, now: clock, onChange, onResizeSta
 
 function TimeEvent({ x, day, carrying, canResizeStart, onPointerDown, onKeyDown, onClick }: {
   x: CalendarGridPosition; day: string; carrying: boolean; canResizeStart: boolean;
-  onPointerDown(event: PointerEvent, edge: 'move' | 'end' | 'start'): void; onKeyDown(event: KeyboardEvent, handle?: 'start' | 'end'): void; onClick(): void;
+  onPointerDown(event: PointerEvent, edge: 'move' | 'end' | 'start'): void; onKeyDown(event: KeyboardEvent, handle?: 'start' | 'end'): void; onClick(event: MouseEvent): void;
 }) {
   const ref = useRef<HTMLDivElement>(null);
   const vars = { '--hq-calendar-event-top': `${x.start * CALENDAR_HOUR_HEIGHT / 60}px`, '--hq-calendar-event-height': `${Math.max(12, (x.end - x.start) * CALENDAR_HOUR_HEIGHT / 60)}px`,

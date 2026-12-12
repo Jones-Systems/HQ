@@ -42,7 +42,7 @@
 .wv-band-list, .wv-week-band { display: flex; flex-wrap: wrap; gap: var(--hq-space-2xs); min-width: 0; }
 
 /* ---------------------------------------------------------------- month */
-.wv-month { border: 1px solid var(--hq-border); border-radius: var(--wk-radius-col); overflow: hidden; background: var(--hq-surface); box-shadow: var(--wk-shadow-card); }
+.wv-month { container: wv-month / inline-size; border: 1px solid var(--hq-border); border-radius: var(--wk-radius-col); overflow: hidden; background: var(--hq-surface); }
 .wv-month-head, .wv-month-cells { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); }
 .wv-month-head { background: var(--hq-surface-sunken); }
 .wv-month-head > div { font: var(--wk-type-eyebrow); letter-spacing: 0.06em; text-transform: uppercase; color: var(--hq-text-subtle); padding: var(--hq-space-xs) var(--hq-space-sm); }
@@ -206,4 +206,12 @@
   .wv-cal-divider { display: none; }
   .wv-cal-main, .wv-cal-side { grid-column: 1; }
   .wv-cal-side { grid-row: 2; }
+}
+@container wv-month (max-width: 460px) {
+  .wv-month-head > div { overflow: hidden; padding-inline: 2px; letter-spacing: 0; }
+  .wv-day { min-height: 76px; padding-inline: var(--hq-space-3xs); }
+  .wv-day-head { flex-wrap: wrap; }
+  .wv-day .wv-cal-chip .hq-btn { padding-inline: 2px; gap: 2px; }
+  .wv-day .wv-chip-title { min-width: 0; }
+  .wv-day .wv-chip-time { white-space: normal; overflow-wrap: anywhere; }
 }

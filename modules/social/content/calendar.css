@@ -2,7 +2,7 @@
    few geometry values that cannot be classes are set through CSSOM custom properties. Motion uses the shared
    duration and easing tokens, which collapse to zero under reduced motion; the colour and state feedback stays. */
 
-.cal { display: grid; gap: var(--hq-space-md); min-width: 0; color: var(--hq-text); font: var(--hq-type-body); }
+.cal { display: grid; gap: var(--hq-space-sm); min-width: 0; container: social-calendar / inline-size; color: var(--hq-text); font: var(--hq-type-body); }
 .cal h2, .cal h3 { margin: 0; }
 
 /* ---------- Toolbar ---------- */
@@ -11,7 +11,6 @@
 .cal-bar h2 { font: var(--hq-type-title); letter-spacing: var(--hq-type-title-tracking); min-width: 0; overflow-wrap: anywhere; }
 .cal-bar h2:focus-visible { outline: var(--hq-size-focus-width) solid var(--hq-focus); outline-offset: var(--hq-size-focus-offset); border-radius: var(--hq-radius-sm); }
 .cal-bar-end { display: inline-flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: var(--hq-space-sm); margin-inline-start: auto; }
-/* The Month / Week / Day / Agenda control is the kit's SegmentedControl, the same one Work's calendar uses. */
 .cal-brand { display: inline-flex; align-items: center; gap: var(--hq-space-xs); font: var(--hq-type-label); color: var(--hq-text-muted); }
 .cal-brand select {
   min-height: var(--hq-size-control-sm); max-width: 12rem; padding: 0 var(--hq-space-sm); color-scheme: inherit;
@@ -98,6 +97,12 @@
 .cal-cell[data-outside] { background: var(--hq-surface-sunken); }
 .cal-cell[data-outside] .cal-day-number { color: var(--hq-text-subtle); }
 .cal-day-head { display: flex; align-items: center; min-height: 26px; cursor: pointer; }
+.cal-day-add {
+  margin-inline-start: auto; padding: 0; min-width: var(--hq-size-hit-min); min-height: var(--hq-size-hit-min);
+  border: 0; border-radius: var(--hq-radius-sm); cursor: pointer; color: var(--hq-text-muted); background: transparent;
+}
+.cal-day-add:hover, .cal-day-add:focus-visible { background: var(--hq-accent-soft); color: var(--hq-accent-text); }
+@media (hover: hover) { .cal-cell:not(:hover):not(:focus-within) .cal-day-add { opacity: 0; } }
 .cal-day-number {
   display: inline-grid; place-items: center; min-width: 24px; height: 24px; padding: 0 var(--hq-space-2xs); border: 0; border-radius: var(--hq-radius-pill);
   background: transparent; color: var(--hq-text-muted); font: var(--hq-type-label); font-variant-numeric: tabular-nums; cursor: pointer;
@@ -113,6 +118,11 @@
   .cal-month th { padding-inline: var(--hq-space-2xs); overflow: hidden; text-overflow: ellipsis; }
   .cal-cell .cal-chips { margin-top: var(--hq-space-3xs); }
 }
+@container calmain (max-width: 380px) {
+  .cal-day-head { flex-wrap: wrap; }
+  .cal-cell .cal-day-number { padding-inline: 0; }
+  .cal-month th { padding-inline: 1px; }
+}
 
 /* ---------- Drop targets ---------- */
 .cal-cell[data-drop-active] { background: var(--hq-accent-soft); box-shadow: inset 0 0 0 2px var(--hq-accent); }
@@ -124,6 +134,9 @@
 /* ---------- Agenda ---------- */
 .cal-agenda { display: grid; gap: var(--hq-space-md); align-content: start; }
 .cal-agenda-day { display: grid; gap: var(--hq-space-xs); }
+.cal-agenda-day[data-drop-active] { background: var(--hq-accent-soft); outline: 2px solid var(--hq-accent); }
+.cal-agenda-date { font: inherit; padding: 0; color: inherit; border: 0; background: transparent; cursor: pointer; }
+.cal-overlap { color: var(--hq-warning); font: var(--hq-type-label); }
 .cal-agenda-day h3 { display: flex; align-items: center; gap: var(--hq-space-xs); font: var(--hq-type-heading); color: var(--hq-text); padding-bottom: var(--hq-space-2xs); border-bottom: 1px solid var(--hq-border); }
 .cal-today-tag { padding: 0 var(--hq-space-xs); border-radius: var(--hq-radius-pill); background: var(--hq-accent); color: var(--hq-on-accent); font: var(--hq-type-label); font-size: 11px; }
 .cal-agenda .cal-chip { padding-block: var(--hq-space-xs); font: var(--hq-type-body); }
@@ -139,7 +152,7 @@
 /* ---------- No date yet ---------- */
 .cal-tray {
   display: grid; align-content: start; gap: var(--hq-space-sm); min-width: 0; padding: var(--hq-space-md); overflow: auto;
-  border: 1px dashed var(--hq-border-strong); border-radius: var(--hq-radius-lg); background: var(--hq-surface-sunken);
+  border: 1px solid var(--hq-border); border-radius: var(--hq-radius-md); background: var(--hq-surface-sunken);
   transition: background var(--hq-duration-fast) var(--hq-ease-standard), border-color var(--hq-duration-fast) var(--hq-ease-standard);
 }
 .cal-tray-head { display: flex; align-items: center; gap: var(--hq-space-xs); min-width: 0; }
@@ -154,18 +167,21 @@
 
 /* ---------- Move dialog ---------- */
 .cal-field { display: grid; gap: var(--hq-space-2xs); align-content: start; font: var(--hq-type-label); color: var(--hq-text-muted); }
-.cal-field input {
+.cal-field input, .cal-field select {
   box-sizing: border-box; width: 100%; min-width: 0; min-height: var(--hq-size-control-md); padding: 0 var(--hq-space-sm); color-scheme: inherit;
   font: var(--hq-type-body); color: var(--hq-text); background: var(--hq-input-bg); border: 1px solid var(--hq-input-edge); border-radius: var(--hq-radius-sm);
 }
 .cal-field input[aria-invalid="true"] { border-color: var(--hq-input-edge-invalid); border-width: 2px; }
-.cal-field input:focus-visible { outline: var(--hq-size-focus-width) solid var(--hq-focus); outline-offset: var(--hq-size-focus-offset); }
+.cal-field input:focus-visible, .cal-field select:focus-visible { outline: var(--hq-size-focus-width) solid var(--hq-focus); outline-offset: var(--hq-size-focus-offset); }
 .cal-check { display: inline-flex; align-items: center; gap: var(--hq-space-xs); font: var(--hq-type-body); }
 
 /* ---------- Narrow ---------- */
-@media (max-width: 960px) {
+@container social-calendar (max-width: 700px) {
   .cal-body, .cal-body[data-tray-collapsed] { grid-template-columns: minmax(0, 1fr); gap: var(--hq-space-md); }
   .cal-body > .hq-splitter { display: none; }
+  .cal-body[data-tray-collapsed] .cal-tray { justify-items: stretch; }
+  .cal-body[data-tray-collapsed] .cal-tray-head { flex-direction: row; }
+  .cal-body[data-tray-collapsed] .cal-tray-head h3 { writing-mode: horizontal-tb; margin: 0 auto 0 0; }
   .cal-bar-end { margin-inline-start: 0; justify-content: flex-start; }
 }
 

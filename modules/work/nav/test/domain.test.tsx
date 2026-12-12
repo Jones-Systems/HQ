@@ -124,24 +124,61 @@ describe('destinations and navigation', () => {
       const props = port(destination);
       const view = render(<WorkDomain {...props} now={fixedNow} />);
       await act(async () => {});
+      if (destination === 'calendar/2026-11') {
+        expect(await screen.findByRole('heading', { level: 2, name: /November 2026/ })).toBeTruthy();
+        expect(view.container.querySelector('[data-day="2026-11-15"]')).toBeTruthy();
+      }
       expect(props.navigate).not.toHaveBeenCalled();
       view.unmount();
     }
     expect(recorded.writes()).toHaveLength(0);
   });
 
-  it('renders lists as By date, a reserved plan board as proposed and an unknown page honestly', async () => {
+  it('renders lists as By date, built-in Weekly plan with real items and custom lists as unavailable', async () => {
     const props = port('lists');
     const view = render(<WorkDomain {...props} now={fixedNow} />);
     expect(await screen.findByRole('region', { name: /^Today, / })).toBeTruthy();
     expect(workNav().getByRole('button', { name: 'By date' }).getAttribute('aria-current')).toBe('page');
     view.rerender(<WorkDomain {...props} destination="board/plan/weekly" now={fixedNow} />);
-    expect(screen.getByText('Proposed — not available')).toBeTruthy();
+    expect(await screen.findByRole('heading', { name: 'Weekly plan', level: 2 })).toBeTruthy();
+    expect(view.container.querySelector('[data-plan-item]')).toBeTruthy();
+    expect(workNav().getByRole('button', { name: 'Weekly plan' }).getAttribute('aria-current')).toBe('page');
+    view.rerender(<WorkDomain {...props} destination="board/plan/custom" now={fixedNow} />);
+    expect(screen.getByText('Custom list unavailable')).toBeTruthy();
+    await user().click(screen.getByRole('button', { name: 'Open Weekly plan' }));
+    expect(props.navigate).toHaveBeenCalledWith('board/week');
     view.rerender(<WorkDomain {...props} destination="nowhere" now={fixedNow} />);
     expect(screen.getByText('This Work page doesn\'t exist')).toBeTruthy();
     await user().click(screen.getByRole('button', { name: 'Open the board' }));
     expect(props.navigate).toHaveBeenCalledWith('board');
     expect(recorded.writes()).toHaveLength(0);
+  });
+
+  it('shares a weekly time change with Calendar, card detail and Undo through the same Planner session', async () => {
+    const props = port('board/plan/weekly');
+    const view = render(<WorkDomain {...props} now={fixedNow} />);
+    const edit = await screen.findByRole('button', { name: 'Set time for “Sort the old postcards”' });
+    fireEvent.click(edit);
+    const dialog = within(await screen.findByRole('dialog'));
+    fireEvent.change(dialog.getByLabelText('Start time'), { target: { value: '13:15' } });
+    expect(recorded.writes()).toEqual([]);
+    fireEvent.click(dialog.getByRole('button', { name: 'Schedule' }));
+    await waitFor(() => expect(session().store.getState().undo).toHaveLength(1));
+    expect(recorded.writes()[0]!.args.slice(0, 3)).toMatchObject(['ex-postcards', 1, {
+      dates: [{ precision: 'day', kind: 'target', value: VIEW_TODAY, time: '13:15', end_time: '13:45', tz: EXAMPLE_SETTINGS.default_tz }],
+    }]);
+    fireEvent.click(screen.getByRole('button', { name: 'View hours' }));
+    expect(props.navigate).toHaveBeenCalledExactlyOnceWith('calendar');
+    view.rerender(<WorkDomain {...props} destination="calendar" now={fixedNow} />);
+    const event = await screen.findByRole('button', { name: /^Sort the old postcards, 1:15 p\.m\.–1:45 p\.m\./ });
+    fireEvent.click(event);
+    expect(props.navigate).toHaveBeenLastCalledWith('item/ex-postcards');
+    expect(recorded.writes()).toHaveLength(1);
+    fireEvent.click(screen.getByRole('button', { name: 'Undo last change' }));
+    await waitFor(() => expect(recorded.writes()).toHaveLength(2));
+    expect(recorded.writes().map((call) => call.method)).toEqual(['patch', 'patch']);
+    expect(recorded.writes()[1]!.args.slice(0, 3)).toEqual(['ex-postcards', 2, { dates: [] }]);
+    expect(recorded.execution()).toEqual([]);
   });
 
   it('opens item/<id> over the last page and closes back to it', async () => {

@@ -3,18 +3,35 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { PlanningViews } from '../PlanningViews';
 import { VIEW_NOW } from '../fixtures';
-import { setup } from './harness';
+import { calendarToolbar, currentCalendarView as currentView, showCalendarView as selectView, setup } from './harness';
 
 afterEach(cleanup);
 
-const viewNav = () => within(screen.getByRole('radiogroup', { name: 'Calendar view' }));
-async function selectView(user: ReturnType<typeof userEvent.setup>, name: 'Month' | 'Week' | 'Day' | 'Agenda') {
-  await user.click(viewNav().getByRole('radio', { name }));
-}
-/** The layout the segmented control marks as chosen. */
-const currentView = () => viewNav().getAllByRole('radio').find((b) => b.getAttribute('aria-checked') === 'true')?.textContent;
-
 describe('Calendar view control', () => {
+  it('keeps Agenda left of one cycling button and supports the view and range shortcuts', async () => {
+    const { rec, container } = await setup({ view: 'calendar' });
+    const buttons = calendarToolbar().getAllByRole('button');
+    expect(buttons.map((button) => button.textContent)).toEqual(['Agenda', 'Month']);
+    const cycle = buttons[1]!;
+    for (const expected of ['Week', 'Day', 'Month']) {
+      fireEvent.click(cycle);
+      expect(currentView()).toBe(expected);
+    }
+    for (const [key, expected] of [['w', 'Week'], ['a', 'Agenda'], ['v', 'Week'], ['d', 'Day']] as const) {
+      fireEvent.keyDown(cycle, { key });
+      expect(currentView()).toBe(expected);
+    }
+    fireEvent.keyDown(cycle, { key: 'PageDown' });
+    expect(container.querySelector('[data-time-day="2026-10-22"]')).toBeTruthy();
+    fireEvent.keyDown(cycle, { key: 't' });
+    expect(container.querySelector('[data-time-day="2026-10-21"]')).toBeTruthy();
+    fireEvent.keyDown(cycle, { key: 'm', ctrlKey: true });
+    expect(currentView()).toBe('Day');
+    fireEvent.keyDown(cycle, { key: 'm' });
+    expect(currentView()).toBe('Month');
+    expect(rec.writes()).toEqual([]);
+  });
+
   it('drills the full month header into the clicked week, then its day, without writes', async () => {
     const { container, rec } = await setup({ view: 'calendar' });
     const head = container.querySelector('[data-day="2026-10-30"] .wv-day-head')!;
@@ -25,6 +42,23 @@ describe('Calendar view control', () => {
     expect(currentView()).toBe('Day');
     expect(container.querySelectorAll('[data-time-day]')).toHaveLength(1);
     expect(container.querySelector('[data-time-day="2026-10-30"]')).toBeTruthy();
+    expect(rec.writes()).toEqual([]);
+  });
+
+  it('moves one keyboard stop through month headers and captures on the focused day', async () => {
+    const capture = vi.fn();
+    const user = userEvent.setup();
+    const { rec, container } = await setup({ view: 'calendar', capture });
+    const number = (day: string) => container.querySelector<HTMLButtonElement>(`[data-day="${day}"] .wv-day-num`)!;
+    const stops = () => [...container.querySelectorAll<HTMLButtonElement>('.wv-day-num')].filter((b) => b.tabIndex === 0);
+    expect(stops()).toEqual([number('2026-10-21')]);
+    number('2026-10-21').focus();
+    await user.keyboard('{ArrowRight}{ArrowDown}');
+    expect(document.activeElement).toBe(number('2026-10-29'));
+    expect(stops()).toEqual([number('2026-10-29')]);
+    await user.keyboard('{Shift>}{Enter}{/Shift}');
+    expect(capture).toHaveBeenCalledExactlyOnceWith({ date: { precision: 'day', kind: 'target', value: '2026-10-29' } });
+    expect(currentView()).toBe('Month');
     expect(rec.writes()).toEqual([]);
   });
 
@@ -61,7 +95,7 @@ describe('Calendar view control', () => {
     expect(rec.writes()).toEqual([]);
   });
 
-  it('switches layouts from the segmented nav, keeps the shown day through Agenda, and never writes', async () => {
+  it('switches layouts with the cycling button, keeps the shown day through Agenda, and never writes', async () => {
     const user = userEvent.setup();
     const { container, rec, store, unmount } = await setup({ view: 'calendar' });
     fireEvent.doubleClick(container.querySelector('[data-day="2026-10-30"] .wv-day-head')!);

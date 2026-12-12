@@ -1,21 +1,42 @@
-/* Plan week board. Shared Work roles, chips and page header come from ../theme/work-theme.css. */
-.wv-week { display: grid; gap: var(--hq-space-md); min-width: 0; }
-.wv-week { container-type: inline-size; }
-.wv-week-board { display: grid; grid-template-columns: 232px repeat(8, minmax(144px, 1fr)); gap: 10px; overflow-x: auto; padding: 4px 4px 12px; align-items: start; }
-.wv-week-zone { min-width: 0; min-height: 180px; padding: 10px; border: 1px solid var(--hq-border); border-radius: var(--hq-radius-lg); background: var(--hq-surface); }
-.wv-week-zone h3, .wv-week-zone h4 { font-size: 0.85rem; overflow-wrap: anywhere; }
-.wv-week-zone:first-child { position: sticky; left: 0; z-index: 1; }
-.wv-week-zone.is-today { border-color: var(--hq-accent); }
-.wv-week-zone.is-past { background: var(--hq-bg); }
-.wv-week-zone[data-over] { outline: 2px solid var(--hq-accent); outline-offset: -3px; }
-.wv-plan-card { display: grid; gap: 8px; padding: 10px; margin-block: 8px; border: 1px solid var(--hq-border); border-radius: var(--hq-radius-md); background: var(--hq-surface); overflow-wrap: anywhere; }
+/* A stationary intake beside one continuous week. Days stay readable at split-pane widths. */
+.wv-week { display: grid; gap: var(--hq-space-sm); min-width: 0; container: wv-week / inline-size; }
+.wv-week-board { display: grid; grid-template-columns: clamp(224px, 30%, 316px) minmax(0, 1fr); gap: var(--hq-space-md); align-items: start; }
+.wv-week-zone { min-width: 0; padding: var(--hq-space-sm); border-block-start: 1px solid var(--hq-border); }
+.wv-week-zone h3, .wv-week-zone h4 { display: flex; flex-wrap: wrap; align-items: center; gap: var(--hq-space-xs); margin: 0; font: var(--hq-type-label); overflow-wrap: anywhere; }
+.wv-week-zone h3 > .hq-btn { margin-inline-start: auto; }
+.wv-week-zone h4 { margin-block-start: var(--hq-space-md); color: var(--hq-text-muted); }
+.wv-week-zone .hq-meta { margin: 0; }
+.wv-week-backlog {
+  position: sticky; inset-block-start: 0; overflow-y: auto; max-block-size: max(224px, 58vh);
+  background: var(--hq-surface); border: 1px solid var(--hq-border); border-radius: var(--hq-radius-md);
+}
+.wv-week-days .wv-week-zone { display: grid; align-items: baseline; gap: var(--hq-space-sm); grid-template-columns: minmax(138px, 24%) minmax(0, 1fr); }
+.wv-week-items { min-width: 0; }
+.wv-week-days .wv-week-zone.is-today { background: var(--hq-accent-soft); box-shadow: inset 3px 0 var(--hq-accent); }
+.wv-week-zone.is-past h3 { color: var(--hq-text-muted); }
+.wv-week-zone[data-over] { outline: 2px solid var(--hq-accent); outline-offset: -2px; background: var(--hq-accent-soft); }
+.wv-plan-card {
+  display: grid; gap: var(--hq-space-2xs); padding: var(--hq-space-xs) var(--hq-space-sm); min-width: 0;
+  background: var(--hq-surface); border-radius: var(--hq-radius-sm); overflow-wrap: anywhere; cursor: grab;
+}
+.wv-plan-card + .wv-plan-card { border-block-start: 1px solid var(--hq-border); }
 .wv-plan-card:focus-visible { outline: 2px solid var(--hq-accent); }
-.wv-plan-chips, .wv-plan-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
-@container (max-width: 760px) { .wv-week-board { display: flex; flex-direction: column; overflow: visible; } .wv-week-zone { width: 100%; box-sizing: border-box; min-height: 80px; } .wv-week-zone:first-child { position: static; } }
+.wv-plan-card:hover { background: var(--hq-surface-hover); }
+.wv-plan-card .wv-row { padding: 0; }
+.wv-plan-card .wv-link { min-width: 0; overflow-wrap: anywhere; text-align: start; }
+.wv-plan-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--hq-space-2xs); }
+.wv-plan-actions .hq-btn { padding-inline: var(--hq-space-xs); }
+.wv-plan-menu { margin-inline-start: auto; }
+@container wv-week (max-width: 780px) {
+  .wv-week-days .wv-week-zone { grid-template-columns: minmax(0, 1fr); gap: var(--hq-space-xs); }
+}
+@container wv-week (max-width: 560px) {
+  .wv-week-board { grid-template-columns: minmax(0, 1fr); gap: var(--hq-space-xs); }
+  .wv-week-backlog { position: static; max-block-size: min(32vh, 248px); }
+}
 @media (forced-colors: active) { .wv-week-zone[data-over], .wv-plan-card:focus-visible { outline-color: Highlight; } }
-.wv-plan-card[data-drag-source] { opacity: 0.45; border-style: dashed; }
-.wv-plan-ghost { position: fixed; top: 0; left: 0; width: var(--plan-width); transform: translate(var(--plan-x), var(--plan-y)) rotate(var(--plan-tilt, 0deg)); pointer-events: none; z-index: 10000; box-sizing: border-box; box-shadow: 0 12px 28px #0003; }
+.wv-plan-card[data-drag-source] { opacity: 0.45; }
+.wv-plan-ghost { position: fixed; top: 0; left: 0; width: var(--plan-width); transform: translate(var(--plan-x), var(--plan-y)) rotate(var(--plan-tilt, 0deg)); pointer-events: none; z-index: 10000; box-sizing: border-box; box-shadow: var(--hq-shadow-overlay); }
 @media (prefers-reduced-motion: reduce) { .wv-plan-ghost { transform: translate(var(--plan-x), var(--plan-y)); } }
 [data-hq-motion=reduce] .wv-plan-ghost { transform: translate(var(--plan-x), var(--plan-y)); }
-
-.wv-plan-drop-badge { margin: 0; font-weight: 600; font-size: 0.85rem; }
+.wv-plan-drop-badge { margin: 0; font: var(--hq-type-label); }

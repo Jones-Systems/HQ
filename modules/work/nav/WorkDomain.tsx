@@ -14,7 +14,7 @@ import {
   itemDestination, PAGE_LABELS, pageDestination, parseWorkDestination, viewLinkDestination,
   type WorkPage, type WorkRoute,
 } from './routes';
-import { useWorkUi, workSession, type WorkUi } from './session';
+import { useWorkUi, workSession, type CaptureDraft, type WorkUi } from './session';
 import { useCssVars, useRemembered } from '../views/env';
 import { TopBarStatus } from '../board/SyncStatus';
 import { BarStatus, ExampleMarker, FilterBar } from './TopBar';
@@ -88,7 +88,7 @@ export function WorkDomain({ context, destination, navigate, now, pollMs, refere
     if (next > 0) setRestoreWidth(next);
     setNavWidth(next);
   };
-  const [dialog, setDialog] = useState<Status | null>(null);
+  const [dialog, setDialog] = useState<{ status: Status; seed?: CaptureDraft } | null>(null);
 
   const route = parseWorkDestination(destination);
   const lastRoute = parseWorkDestination(view.lastPage);
@@ -96,13 +96,17 @@ export function WorkDomain({ context, destination, navigate, now, pollMs, refere
     : route?.kind === 'item' ? (lastRoute?.kind === 'page' ? lastRoute : { kind: 'page', page: 'board' }) : null;
   const itemId = route?.kind === 'item' ? route.itemId : null;
   const pageKey = page ? pageDestination(page) : 'unknown';
+  const activePage = page?.page === 'plan' && page.planId === 'weekly' ? 'week' : page?.page;
 
   // The last page is session state, so `item/<id>` opens over it. Remembering it never writes.
   useEffect(() => {
     if (route?.kind === 'page' && ui.getState().lastPage !== pageKey) ui.update({ lastPage: pageKey });
   }, [route?.kind, pageKey, ui]);
 
-  const openCapture = useCallback(() => setDialog('inbox'), []);
+  const openCapture = useCallback(() => {
+    const seed = ui.getState().capture;
+    if (!seed.sending) setDialog({ status: 'inbox', seed });
+  }, [ui]);
   useCaptureShortcut(rootRef, openCapture);
 
   const links = {
@@ -130,21 +134,22 @@ export function WorkDomain({ context, destination, navigate, now, pollMs, refere
         <SyncBanners store={store} state={state} />
         <StatusBoard
           store={store} state={state} feedback={feedback} filters={view.filters} {...(now ? { now } : {})}
-          selectedId={itemId} onOpenItem={links.openItem} onCapture={setDialog}
+          selectedId={itemId} onOpenItem={links.openItem} onCapture={(status) => setDialog({ status })}
           collapsed={view.collapsed} onCollapsedChange={(collapsed) => ui.update({ collapsed })}
         />
       </>
     );
-  } else if (isPlanningView(page.page)) {
-    body = <PlanningViews store={store} view={page.page} feedback={feedback} filters={view.filters} {...(now ? { now } : {})} pollMs={VIEWS_POLL_MS} {...links} />;
+  } else if (activePage && isPlanningView(activePage)) {
+    body = <PlanningViews store={store} view={activePage} feedback={feedback} filters={view.filters} {...(now ? { now } : {})}
+      {...(page.page === 'calendar' && page.month ? { calendarMonth: page.month } : {})} pollMs={VIEWS_POLL_MS} {...links} />;
   } else if (page.page === 'settings') {
     body = <><SettingsPage settings={state.confirmed?.settings ?? null} loading={state.confirmed === null} /><WorkExport key={context.id} port={workExport} /></>;
   } else {
     body = (
       <StateView
-        state="unavailable" title="Proposed — not available"
-        description="Weekly plan boards (editable lists) are deferred (D-3). Nothing was changed. Use Plan week to arrange existing planning dates."
-        action={{ label: 'Open Plan week', onAction: () => go('board/week') }}
+        state="unavailable" title="Custom list unavailable"
+        description="Planner doesn’t support this list. You can arrange your existing items by date in Weekly plan."
+        action={{ label: 'Open Weekly plan', onAction: () => go('board/week') }}
       />
     );
   }
@@ -159,7 +164,7 @@ export function WorkDomain({ context, destination, navigate, now, pollMs, refere
     <TopBarStatus>
     <div className="wd-domain work-ui" ref={rootRef} onKeyDown={workUndoHandler(store, feedback)}>
       <aside className="wd-side" aria-label="Work workspace" hidden={navWidth === 0}>
-        <WorkNav current={page?.page ?? null} counts={counts} onOpen={(item) => go(item.destination)} />
+        <WorkNav current={activePage ?? null} counts={counts} onOpen={(item) => go(item.destination)} />
       </aside>
       <div className="wd-nav-divider">
         <Splitter label="Work navigation width" value={navWidth} min={0} max={280} onResize={resizeNav} onToggle={() => resizeNav(navWidth === 0 ? restoreWidth : 0)} />
@@ -170,7 +175,7 @@ export function WorkDomain({ context, destination, navigate, now, pollMs, refere
         <h1 className="hq-sr-only">Work · {page ? PAGE_LABELS[page.page] : 'Unknown page'}</h1>
         <div className="wd-topbar">
           <ToolbarCapture ref={captureRef} session={session} state={state} {...(now ? { now } : {})} onMore={openCapture} />
-          {page && page.page !== 'settings' && page.page !== 'plan' && <FilterBar ui={ui} filters={view.filters} state={state} />}
+          {activePage && activePage !== 'settings' && activePage !== 'plan' && <FilterBar ui={ui} filters={view.filters} state={state} />}
           <div className="wd-topbar-end"><BarStatus store={store} state={state} />{session.example && <ExampleMarker />}</div>
         </div>
         <DraftsPanel drafts={drafts} store={store} feedback={feedback} />
@@ -190,7 +195,10 @@ export function WorkDomain({ context, destination, navigate, now, pollMs, refere
       </div>
 
       <QuickCapture
-        open={dialog !== null} initialStatus={dialog ?? 'inbox'} onClose={() => setDialog(null)}
+        open={dialog !== null} initialStatus={dialog?.status ?? 'inbox'} onClose={() => setDialog(null)}
+        {...(dialog?.seed ? { seed: dialog.seed, onConsumed: () => {
+          if (ui.getState().capture === dialog.seed) ui.setCapture({ text: '', date: null, unavailable: false, error: null });
+        } } : {})}
         store={store} state={state} feedback={feedback} drafts={drafts} {...(now ? { now } : {})}
       />
       <WorkToasts store={store} state={state} feedback={feedback} />

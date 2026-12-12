@@ -609,7 +609,7 @@ export function createWorkStore(port: PlannerPort, options: WorkStoreOptions = {
   const features = () => state.confirmed?.features ?? [];
   const localInvalid = (errors: { field: string; message: string }[]): WriteOutcome => ({ status: 'failed', error: { kind: 'invalid', errors } });
 
-  function patchItem(id: string, patch: ItemPatch): Promise<WriteOutcome> {
+  function patchItem(id: string, patch: ItemPatch, expectedRevision?: number): Promise<WriteOutcome> {
     return serial(id, async () => {
       // A non-object patch falls through to the field validation, which refuses it; `in` would throw on it.
       if (typeof patch === 'object' && patch !== null && 'status' in patch) return localInvalid([{ field: 'status', message: 'Status changes use move.' }]);
@@ -617,6 +617,14 @@ export function createWorkStore(port: PlannerPort, options: WorkStoreOptions = {
       if (!normalized.ok) return localInvalid(normalized.errors);
       const item = confirmedItem(id);
       if (!item) return { status: 'failed', error: { kind: 'not_found' } };
+      // A scheduling gesture carries a complete dates list. Never rebase it on a
+      // newer revision (or a write still awaiting resolution) while waiting in serial().
+      if (expectedRevision !== undefined) {
+        if (item.revision !== expectedRevision) return { status: 'failed', error: { kind: 'revision_conflict', current: item } };
+        if (hasQueued(id) || state.unconfirmed.some(({ write }) => 'id' in write && write.id === id)) {
+          return localInvalid([{ field: 'dates', message: 'Resolve the previous change before editing this item.' }]);
+        }
+      }
       const body = normalized.value as ItemPatch;
       const fields = Object.keys(body) as PatchField[];
       const before = Object.fromEntries(fields.map((f) => [f, writable(f, item[f])]));

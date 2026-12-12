@@ -48,6 +48,26 @@ describe('Work toolbar grouping', () => {
 });
 
 describe('Work toolbar capture seeded from the calendar', () => {
+  it('keeps a timed seed and title when expanded, cancelled, then saved through full capture', async () => {
+    const { session } = await mount('calendar');
+    const date = { kind: 'target' as const, precision: 'day' as const, value: '2026-10-22', time: '14:00', end_time: '14:30', tz: 'America/New_York' };
+    act(() => { session.ui.setCapture({ text: 'Timed capture', date }); });
+    const expand = screen.getByRole('button', { name: 'Status or date…' });
+    fireEvent.click(expand);
+    const dialog = within(await screen.findByRole('dialog', { name: 'Capture' }));
+    expect(dialog.getByRole('textbox', { name: 'Title' })).toHaveProperty('value', 'Timed capture');
+    expect(dialog.getByText(/2 PM – 2:30 PM/)).toBeTruthy();
+    fireEvent.click(dialog.getByRole('button', { name: 'Cancel' }));
+    expect(session.ui.getState().capture).toMatchObject({ text: 'Timed capture', date });
+    expect(session.store.getState().undo).toHaveLength(0);
+    fireEvent.click(expand);
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Save' })); });
+    const items = session.store.getState().items.filter((item) => item.title === 'Timed capture');
+    expect(items).toHaveLength(1);
+    expect(items[0]!.dates).toMatchObject([date]);
+    expect(session.ui.getState().capture).toMatchObject({ text: '', date: null });
+  });
+
   it('names the day and the time range, and nothing is saved until the item is captured', async () => {
     const { session } = await mount();
     act(() => { session.ui.setCapture({ date: { kind: 'target', precision: 'day', value: '2026-10-22', time: '14:00', end_time: '15:30', tz: 'America/New_York' } }); });

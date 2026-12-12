@@ -1,13 +1,13 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { Button, InlineNotice, Menu, Splitter, StateView, useListMotion, type ReferencePort } from '@hq/ui';
 import {
-  CHANNELS, DEFAULT_BRAND_ID, isDirty,
-  type Channel, type Draft, type DraftFields, type SocialSession, type SocialSessionState, type SocialWorkspacePort, type WorkspaceSnapshot,
+  CHANNELS, isDirty,
+  type Channel, type Draft, type SocialSession, type SocialSessionState, type SocialWorkspacePort, type WorkspaceSnapshot,
 } from '../core';
 import { ChannelBadge, EmptyState, SocialIcon, useSocialFrame } from '../ui';
 import { changeDraft, errorText } from './actions';
 import { DraftEditor } from './DraftEditor';
-import { DEFAULT_FILTERS, NEW_DRAFT_KEY, contentDestination, dateLabel, filterDrafts, isLibraryFilters, rowDateLabel, type LibraryFilters } from './model';
+import { DEFAULT_FILTERS, NEW_DRAFT_KEY, contentDestination, dateLabel, filterDrafts, isLibraryFilters, newDraftFields, rowDateLabel, type LibraryFilters } from './model';
 import './library.css';
 
 export interface LibraryProps {
@@ -36,10 +36,7 @@ function readListSize(): { width: number; restored: number } {
   return { width: 340, restored: 340 };
 }
 
-export function newDraftFields(snapshot: WorkspaceSnapshot, brand: string): DraftFields {
-  const brandId = snapshot.brands.some((item) => item.id === brand) ? brand : DEFAULT_BRAND_ID;
-  return { title: '', body: '', brand_id: brandId, channel: 'General', planned_date: '', archived: 0 };
-}
+export { newDraftFields } from './model';
 
 const ARCHIVE_SEGMENTS: readonly { readonly value: LibraryFilters['archived']; readonly label: string }[] = [
   { value: 'active', label: 'Active' }, { value: 'archived', label: 'Archived' }, { value: 'all', label: 'All' },

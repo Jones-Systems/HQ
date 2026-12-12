@@ -31,6 +31,7 @@ import './frame.css';
 export interface PlanningViewsProps extends ViewLinks {
   readonly store: WorkStore;
   readonly view: PlanningViewId;
+  readonly calendarMonth?: string;
   /** Board-level filters from the Work toolbar. `area` filters by the Planner's label, never as a project. */
   readonly filters?: Filters;
   /** Clock for "today" in the Planner display zone; tests pass a fixed one. */
@@ -43,10 +44,10 @@ export interface PlanningViewsProps extends ViewLinks {
   readonly feedback?: Feedback;
 }
 
-const VIEWS: Record<PlanningViewId, () => ReactNode> = {
+const VIEWS: Record<PlanningViewId, (calendarMonth?: string) => ReactNode> = {
   glance: () => <GlanceView />,
   list: () => <ListView />,
-  calendar: () => <CalendarView />,
+  calendar: (month) => <CalendarView initialMonth={month} />,
   timeline: () => <TimelineView />,
   review: () => <ReviewView />,
   archive: () => <ArchiveView />,
@@ -75,7 +76,7 @@ export function failureText(error: PlannerError): string | null {
   }
 }
 
-export function PlanningViews({ store, view, filters = EMPTY_FILTERS, now = defaultNow, pollMs, feedback: given, openItem, editDate, capture, navigate }: PlanningViewsProps) {
+export function PlanningViews({ store, view, calendarMonth, filters = EMPTY_FILTERS, now = defaultNow, pollMs, feedback: given, openItem, editDate, capture, navigate }: PlanningViewsProps) {
   const state = useWorkState(store, { pollMs });
   const [own] = useState(createFeedback);
   const feedback = given ?? own;
@@ -100,7 +101,9 @@ export function PlanningViews({ store, view, filters = EMPTY_FILTERS, now = defa
   }), [store, state, settings, today, now, filters, run, announce, feedback, openItem, editDate, capture, navigate]);
 
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
-    if ((event.ctrlKey || event.metaKey) && !event.shiftKey && !event.altKey && event.key.toLowerCase() === 'z' && !isTyping(event.target)) {
+    if ((event.ctrlKey || event.metaKey) && !event.shiftKey && !event.altKey && !event.repeat && !event.defaultPrevented
+      && event.currentTarget.contains(event.target as Node) && event.key.toLowerCase() === 'z' && !isTyping(event.target)
+      && !(event.target instanceof Element && event.target.closest('dialog, [role="dialog"], [role="menu"]'))) {
       // Marked handled so an outer Work-level shortcut does not undo twice.
       event.preventDefault();
       void undoLatest(store, feedback).then((outcome) => {
@@ -116,7 +119,7 @@ export function PlanningViews({ store, view, filters = EMPTY_FILTERS, now = defa
         <UnavailableState store={store} description="Nothing can be shown until the Planner answers. No changes were made." />
       )
       : <PageSkeleton shape={SKELETONS[view]} label="Loading planning…" />
-    : <ViewBoundary key={view}><ViewEnvProvider value={env}>{VIEWS[view]()}</ViewEnvProvider></ViewBoundary>;
+    : <ViewBoundary key={view}><ViewEnvProvider value={env}>{VIEWS[view](calendarMonth)}</ViewEnvProvider></ViewBoundary>;
 
   const titleOf = (id: string) => state.items.find((it) => it.id === id)?.title;
   const standalone = given === undefined;
@@ -125,7 +128,7 @@ export function PlanningViews({ store, view, filters = EMPTY_FILTERS, now = defa
     <div className="wv" data-view={view} onKeyDown={onKeyDown}>
       <div className="wv-topline">
         <p className="wv-project-note" role="note">{PROJECT_NOTE}</p>
-        {standalone && <SyncIndicator store={store} state={state} />}
+        {standalone && <SyncIndicator store={store} state={state} actionsInBanner />}
       </div>
       {state.confirmed !== null && (
         <div className="wv-notices">
