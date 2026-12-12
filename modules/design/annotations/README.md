@@ -10,6 +10,9 @@ cone: `modules/design/annotations/` only. Governing plan:
   event types. The reducer rejects a text citation while Pick is active and an
   element pick while Cite is active, and persisted records whose kind and
   target disagree fail validation.
+- **Comment** places a point on click and a region on drag. A point is a
+  zero-size box in the v1 document. A label uses the separate label kind
+  and draws its text on the capture.
 - **Ink, box, arrow, label and eraser** create or remove drawn marks. The
   eraser removes drawn marks only; picks and citations are deleted from the
   list.
@@ -23,6 +26,30 @@ cone: `modules/design/annotations/` only. Governing plan:
 - **Copy export** is plain text with letters, kinds, quotes and notes. It omits
   routes and capture digests, and redacts anything that looks like a local
   filesystem path.
+
+## Reviewing a saved screen
+
+Select a mark or its letter to edit it. Drag a mark to move it, a corner to
+resize it, or either end of an arrow to redirect it. The inspector also takes
+exact CSS pixel coordinates. A note edit groups keystrokes from one focus
+session into one undo step. The saved capture has no live Pick or Cite agent.
+
+Focus the image and use arrow keys to move one CSS pixel, or Shift with an
+arrow for ten. Enter places or edits a mark. Shift with Enter starts a region
+and Enter finishes it. Escape cancels a gesture, Delete removes a selection,
+and the toolbar lists the keyboard shortcuts.
+
+The Design composition exports `SavedScreenReview` from its Annotations view
+for a specific project, version ID and capture digest. A mismatched screen
+never falls back to a newer capture. Requests gets one selected annotation,
+its note, its exact source and a capture reference in a private draft. No
+freeze, image attachment or send is part of that action.
+
+Saved review and Compare opt into the same controller save queue. The queue
+checks its stored base before writing. An unconfirmed write is checked by
+reading back the attempted document. The annotation port has no atomic
+revision check across independent controllers. Live previews keep their
+explicit save lifecycle.
 
 ## Coordinate frames
 

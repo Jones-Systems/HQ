@@ -33,6 +33,7 @@ export interface AnnotationTarget {
 
 export interface AnnotationChoice {
   readonly id: AnnotationVersionId;
+  /** Repeated capture labels include their per-view version number. */
   readonly label: string;
   /** Title of the view that owns the version, or an empty string. */
   readonly view: string;
@@ -42,6 +43,15 @@ export interface AnnotationChoice {
 export interface AnnotationSession {
   readonly target: AnnotationTarget;
   readonly controller: AnnotationController;
+  /** Taken from the selected record. A digest alone cannot identify a project, screen or source revision. */
+  readonly source: {
+    readonly projectId: string;
+    readonly viewId: string;
+    readonly view: string;
+    readonly label: string;
+    readonly ordinal: number;
+    readonly sourceRevision: string | null;
+  };
   /** Versions that can be annotated (they name a capture), newest first. */
   readonly choices: readonly AnnotationChoice[];
   /** `default` when the screen opened on the newest stored capture, `explicit` when the caller named the version. */
@@ -63,7 +73,7 @@ const digestOf = (version: VersionRecord): string | null => {
 };
 
 /** Live frames keep the path and search in `route` and the hash in `state`; a saved version stores them joined. */
-function frameFor(version: VersionRecord, digest: string): SourceFrame {
+export function frameFor(version: VersionRecord, digest: string): SourceFrame {
   const id = annotationVersionId(version.id);
   return {
     versionId: id, ...splitCaptureLocation(version.capture.route), viewport: version.capture.viewport, scroll: { x: 0, y: 0 }, captureDigest: digest,
@@ -101,13 +111,28 @@ export async function openAnnotationSession(input: OpenAnnotationSession): Promi
   if (chosen === undefined) return null;
   const frame = frameFor(chosen, digestOf(chosen)!);
   const controller = await input.controllerFor(frame.versionId);
+  if (controller.snapshot.editor.document.versionId !== frame.versionId) {
+    throw new DesignOperationError(designFailure('invalid', ANNOTATIONS_OPEN, { reason: 'wrong-version' }));
+  }
   controller.setFrame(frame);
   const titles = new Map(content.views.map((view) => [view.id, view.title] as const));
+  const choices = annotatable.slice(0, MAX_CHOICES);
+  // Opening an older Flow or Canvas version must not leave the picker displaying a different version.
+  if (!choices.includes(chosen)) choices[choices.length - 1] = chosen;
+  const labelKey = (version: VersionRecord) => JSON.stringify([titles.get(version.viewId), version.label]);
+  const counts = new Map<string, number>();
+  for (const version of choices) counts.set(labelKey(version), (counts.get(labelKey(version)) ?? 0) + 1);
   return {
     target: { version: frame.versionId, frame, thumbnailUrl: null, captureUrl: url },
+    source: {
+      projectId: content.projectId, viewId: chosen.viewId, view: titles.get(chosen.viewId) ?? '', label: chosen.label,
+      ordinal: chosen.ordinal, sourceRevision: chosen.capture.sourceRevision ?? null,
+    },
     controller,
-    choices: annotatable.slice(0, MAX_CHOICES).map((version) => ({
-      id: annotationVersionId(version.id), label: version.label, view: titles.get(version.viewId) ?? '', createdAt: version.createdAt,
+    choices: choices.map((version) => ({
+      id: annotationVersionId(version.id),
+      label: counts.get(labelKey(version)) === 1 ? version.label : `${version.label} · v${version.ordinal}`,
+      view: titles.get(version.viewId) ?? '', createdAt: version.createdAt,
     })),
     selection: input.version === undefined ? 'default' : 'explicit',
   };

@@ -2,11 +2,12 @@ import { useEffect, useId, useState, useSyncExternalStore, type ReactNode } from
 import { IconButton } from '@hq/ui';
 import type { OverlayFrame as CompareFrame } from '../../../compare/src/contract.ts';
 import type { AnnotationController } from '../../../annotations/src/controller.ts';
-import { resolveForDisplay } from '../../../annotations/src/resolution.ts';
+import { resolveForCapture } from '../../../annotations/src/resolution.ts';
 import type { Tool } from '../../../annotations/src/editor.ts';
 import { AnnotationOverlay } from '../../../annotations/src/ui/AnnotationOverlay.tsx';
+import { AnnotationSaveState } from '../../../annotations/src/ui/AnnotationsPanel.tsx';
 import { Reason } from '../../../compare/src/view/index.tsx';
-import { adaptCompareFrame } from '../review-slots.ts';
+import { adaptCompareFrame, type OverlayAdaptation } from '../review-slots.ts';
 
 import { useDesignWorkspace } from '../workspace-context.tsx';
 
@@ -44,17 +45,30 @@ export function AnnotationTools({ tool, onChange, unavailableReason }: {
   </span>;
 }
 
-function Layer({ controller, tool, overlay, display, readOnlyReason }: {
+function Layer({ controller, tool, adapted }: {
   readonly controller: AnnotationController; readonly tool: DrawTool | null;
-  readonly overlay: Parameters<typeof AnnotationOverlay>[0]['frame']; readonly display: Parameters<typeof resolveForDisplay>[1];
-  readonly readOnlyReason: string | null;
+  readonly adapted: Extract<OverlayAdaptation, { status: 'ready' }>;
 }) {
   const snapshot = useSyncExternalStore((listener) => controller.subscribe(listener), () => controller.snapshot, () => controller.snapshot);
-  useEffect(() => { controller.selectTool(tool); }, [controller, tool]);
-  const resolved = snapshot.editor.document.annotations.map((annotation) => resolveForDisplay(annotation, display));
-  return <AnnotationOverlay frame={overlay} tool={tool} resolved={resolved} revisit={new Set(snapshot.editor.document.revisit)} selectedId={null}
-    readOnly={snapshot.readOnly || readOnlyReason !== null} onDraw={(kind, points) => { controller.draw(kind, points); }}
-    onErase={(point, radius) => { controller.erase(point, radius); }} onSelect={() => undefined} />;
+  useEffect(() => controller.autosave(), [controller]);
+  const { source, overlay, content } = adapted;
+  const resolved = snapshot.editor.document.annotations.map((annotation) => resolveForCapture(annotation, source));
+  const locked = snapshot.readOnly || snapshot.save === 'conflict' || snapshot.save === 'unknown';
+  return <>
+    <AnnotationOverlay key={JSON.stringify([source.versionId, source.captureDigest, overlay.zoom, tool])}
+      frame={overlay} extent={content} tool={tool} resolved={resolved} revisit={new Set(snapshot.editor.document.revisit)} selectedId={null}
+      readOnly={locked} onDraw={(kind, points) => {
+        controller.selectTool(kind);
+        controller.draw(kind, points, undefined, source);
+      }}
+      onErase={(point, radius, original) => {
+        controller.selectTool('eraser');
+        controller.erase(point, radius, source, original);
+      }} onSelect={() => undefined} />
+    {(locked || snapshot.save === 'failed') && <div className="hqa-compare-alert">
+      <AnnotationSaveState controller={controller} snapshot={snapshot} durable={false} />
+    </div>}
+  </>;
 }
 
 /**
@@ -69,26 +83,25 @@ export function AnnotationSlot({ frame, tool }: { readonly frame: CompareFrame; 
   const adapted = adaptCompareFrame(frame);
   const [error, setError] = useState(false);
   const [controller, setController] = useState<AnnotationController | null>(null);
-  const source = adapted.status === 'ready' ? adapted.source : null;
+  const version = adapted.status === 'ready' ? adapted.source.versionId : null;
   useEffect(() => {
-    if (source === null) { setController(null); return undefined; }
+    if (version === null) { setController(null); return undefined; }
     let current = true;
     setError(false);
     setController(null);
-    void annotationsEnv().controllerFor(source.versionId).then((next) => {
+    void annotationsEnv().controllerFor(version).then((next) => {
       if (!current) return;
-      next.setFrame(source);
       setController(next);
     }).catch(() => { if (current) setError(true); });
     return () => { current = false; };
-  }, [source?.versionId, source?.route, source?.state, source?.captureDigest, source?.viewport.w, source?.viewport.h, source?.viewport.dpr, source?.scroll.x, source?.scroll.y]);
+  }, [annotationsEnv, version]);
   if (error) return <span role="alert">Annotations unavailable.</span>;
   // A live preview has no frozen bytes. Say so once someone picks a tool to draw with, not on every panel at rest.
   if (adapted.status === 'unavailable') return tool === null ? null : <span className="hqd-compose-note" role="note" style={{ position: 'absolute', left: 8, top: 8 }}>{adapted.message}</span>;
-  if (controller === null) return null;
-  const { content, overlay, display } = adapted;
+  if (controller === null || controller.snapshot.editor.document.versionId !== version) return null;
+  const { content, overlay } = adapted;
   const scale = overlay.zoom;
   return <div style={{ position: 'absolute', left: 0, top: 0, width: content.width * scale, height: content.height * scale, transform: `scale(${1 / scale})`, transformOrigin: '0 0' }}>
-    <Layer controller={controller} tool={tool} overlay={overlay} display={display} readOnlyReason={null} />
+    <Layer controller={controller} tool={tool} adapted={adapted} />
   </div>;
 }

@@ -4,10 +4,12 @@ import type {
   Rect,
   ResolveRequest,
   ResolveResult,
+  SourceFrame,
   VersionId,
   Viewport,
 } from './contract.ts';
 import { rectsClose } from './geometry.ts';
+import { isMark, sameCapture } from './marks.ts';
 
 /**
  * How an anchor relates to the frame currently shown:
@@ -75,6 +77,16 @@ export function resolveForDisplay(annotation: AnnotationRef, frame: DisplayFrame
   }
   const same = live.rects.length === stored.length && live.rects.every((rect, i) => rectsClose(rect, stored[i]!));
   return { annotation, status: same ? 'exact' : 'reflowed', rects: live.rects, points: [] };
+}
+
+/** Project live document coordinates onto a saved viewport PNG without changing the stored anchor.
+ * Drawn marks already use the surface's coordinate system, including Compare's full-content scroll. */
+export function resolveForCapture(annotation: AnnotationRef, frame: SourceFrame): ResolvedAnnotation {
+  const { anchor } = annotation;
+  if (!sameCapture(anchor, frame)) return { annotation, status: 'other-version', rects: [], points: [] };
+  const shown = resolveForDisplay(annotation, frame);
+  if (isMark(anchor.target)) return shown;
+  return { ...shown, rects: shown.rects.map((r) => ({ ...r, x: r.x - anchor.scroll.x, y: r.y - anchor.scroll.y })) };
 }
 
 /**
