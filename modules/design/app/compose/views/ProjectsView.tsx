@@ -10,6 +10,7 @@ import { useDesignSession } from '../design-session.tsx';
 import { useDesignWorkspace } from '../workspace-context.tsx';
 import { findPreview, openPreviewSource, previewKind, previewUnavailableReason, type PreviewIdentity } from '../preview-navigation.ts';
 import { interactiveTarget } from '../runtime-ports.ts';
+import { isProjectWebsite } from '../project-previews.ts';
 import { ProjectWebsite } from './ProjectWebsite.tsx';
 import { ScreenFolders } from './ScreenFolders.tsx';
 import { InteractivePanel } from './InteractivePanel.tsx';
@@ -96,7 +97,7 @@ function ProjectsViewContent({ context, navigate, surface }: DesignSectionProps)
     requestPlacement(workspace, target);
     navigate({ nav: 'review', section: 'canvas' });
   };
-  const showSources = preview.session !== null || preview.items.some(item => !item.project)
+  const showSources = preview.session !== null || preview.items.some(item => !isProjectWebsite(item))
     || (!activeProject && preview.items.length > 0) || Boolean(preview.error && workspace.interactive.available);
   const sampleOffer = registryEmpty ? <SampleOffer /> : null;
   const sources = workspace.screenLibrary ? <>

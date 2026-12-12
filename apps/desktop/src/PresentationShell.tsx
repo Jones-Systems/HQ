@@ -78,9 +78,12 @@ function WorkspaceApp({ modules, presentation, referenceProviders }: Presentatio
     setRecentProjects(previous => rememberProject(previous, project));
     navigateWithTransition(() => {
       if (remount) { setProjectMountId(project.id); setState(readNavigation(storage, project.id)); }
-      setContext(project); setReturnFrame(null); setReferenceNotice(null);
+      // An in-place preview already has a Design selection. Replacing its shell key
+      // would dispose the Projects controller halfway through the opening gesture.
+      if (remount || designNavigation?.getSnapshot().activeProject?.id !== project.id) setContext(project);
+      setReturnFrame(null); setReferenceNotice(null);
     });
-  }), [storage]);
+  }), [storage, designNavigation]);
   const [rail, setRail] = useState(() => readRail(storage));
   const narrow = useMediaQuery(NARROW_WINDOW);
   const [drawer, setDrawer] = useState(false);

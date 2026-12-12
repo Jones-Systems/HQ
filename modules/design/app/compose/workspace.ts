@@ -9,7 +9,7 @@ import type { DesignRuntimePorts } from './runtime-ports.ts';
 import { createInteractiveWorkspace } from './interactive-workspace.ts';
 import * as fake from './fake-workspace.ts';
 import { createHandoffQueue } from './sources/handoff.ts';
-import type { DiscoveryEnvironment } from './bridged-discovery.ts';
+import { createEnrolledDiscovery, type DiscoveryEnvironment } from './bridged-discovery.ts';
 import { createBridgedWorkspace } from './bridged-workspace.ts';
 import { autoRefreshedDiscovery } from './discovery-auto-refresh.ts';
 import { createProjectContentEvents } from './content-events.ts';
@@ -69,7 +69,12 @@ export function createDesignWorkspace(documents: WorkspaceRecords | null, ports:
     const memory = fake.createFakeWorkspace(contentEvents);
     return { ...fake, ...memory, handoff, closure, interactive, contentEvents, activeProject, tasteQueue, screenLibrary, projectPreviews, retry: (_projectId: string): void => {}, readContent: freshContent(memory.contentFor), bridged: false as const, storageTag: fakeStorageTag };
   }
-  const bridged = createBridgedWorkspace(documents, { contentEvents, ...options });
+  const sources = ports.sources;
+  const bridged = createBridgedWorkspace(documents, {
+    contentEvents,
+    ...(sources && !options.storageTag ? { createDiscovery: () => createEnrolledDiscovery(sources) } : {}),
+    ...options,
+  });
   const canvasFor = withCanvasReferences(bridged.canvasFor, async () => {
     // The section memoizes its first open, including a rejected read. A Canvas retry needs a fresh reader
     // only in that case. Keep every healthy library, its write fences and the other section sessions.

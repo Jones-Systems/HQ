@@ -82,7 +82,13 @@ export interface SourceStatus {
   readonly hostId: string; readonly rootId: string; readonly state: 'ready' | 'partial' | 'stale' | 'unavailable' | 'not-configured';
   readonly generation: number; readonly lastSuccessAt: string | null; readonly detail?: string;
 }
-export interface SourceCatalogItem { readonly entry: CatalogEntry; readonly hostLabel: string; readonly freshness: string }
+export interface SourceCatalogItem {
+  readonly entry: CatalogEntry;
+  readonly hostLabel: string;
+  readonly freshness: string;
+  readonly generation?: number;
+  readonly lastSuccessAt?: string | null;
+}
 export interface SourceParams {
   readonly status: Record<string, never>;
   readonly list: Record<string, never>;

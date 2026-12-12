@@ -6,7 +6,7 @@ import { describePreviewError, fitFrame, frameFullyVisible, reviewBeside, stageH
 import { findPreview, openPreviewSource, PREVIEW_SIZES, previewCollection, previewGroups, previewIdentity, previewKey, previewKind, previewUnavailableReason, previewViewport } from '../preview-navigation.ts';
 import { catalogProject, interactiveTarget, type InteractiveCatalogItem } from '../runtime-ports.ts';
 import { matchesPreview, samePreviewSource } from '../source-binding.ts';
-import { useDesignWorkspace } from '../workspace-context.tsx';
+import { useDesignProject, useDesignWorkspace } from '../workspace-context.tsx';
 import { InteractiveAction } from './InteractiveAction.tsx';
 import { InteractiveCapture } from './InteractiveCapture.tsx';
 import { CapturedFlow, InteractiveReview, type PreviewDraft } from './InteractiveReview.tsx';
@@ -50,8 +50,9 @@ function innerBox(element: HTMLElement): FrameBox {
  * The live site is a native view composited above this renderer, so it cannot be clipped or covered.
  * The frame element is sized to the logical viewport and is the only region the view may occupy.
  */
-export function InteractivePanel({ context, navigate }: Pick<DesignSectionProps, 'context' | 'navigate'>) {
+export function InteractivePanel({ context: shell, navigate }: Pick<DesignSectionProps, 'context' | 'navigate'>) {
   const { interactive, projectPreviews } = useDesignWorkspace();
+  const context = useDesignProject(shell);
   const snapshot = useSyncExternalStore(interactive.subscribe, interactive.snapshot, interactive.snapshot);
   const { selected, session, annotations, capture, error, version, image } = snapshot;
   const [repair, setRepair] = useState<InteractiveCatalogItem | null>(null);
@@ -83,9 +84,18 @@ export function InteractivePanel({ context, navigate }: Pick<DesignSectionProps,
   const viewportW = session?.viewport.w, viewportH = session?.viewport.h;
   useEffect(() => {
     let mounted = true;
-    queueMicrotask(() => { if (mounted && interactive.catalogAvailable) void interactive.refresh(); });
-    return () => { mounted = false; void interactive.deactivate(); };
-  }, [interactive]);
+    let pending = interactive.catalogAvailable;
+    const flush = () => {
+      const state = interactive.snapshot();
+      if (!mounted || !pending || state.busy || state.held) return;
+      pending = false;
+      void interactive.refresh();
+    };
+    const offCatalog = projectPreviews?.subscribe?.(() => { pending = true; flush(); });
+    const offBusy = interactive.subscribe(flush);
+    queueMicrotask(flush);
+    return () => { mounted = false; offCatalog?.(); offBusy(); void interactive.deactivate(); };
+  }, [interactive, projectPreviews]);
   useEffect(() => { explain(null); }, [session?.sessionId, snapshot.busy]);
   useEffect(() => { if (session) setRoute(session.route + session.state); }, [session?.sessionId, session?.route, session?.state]);
   useEffect(() => { if (editorVersion && editorVersion !== version) setEditorVersion(null); }, [editorVersion, version]);

@@ -8,6 +8,10 @@ import { withDesktopCatalog } from '../../../modules/design/app/compose/test/con
 import { SAMPLE_PROJECT } from '../../../modules/design/app/compose/sample/index.ts';
 import { PresentationShell } from './PresentationShell';
 import { navigationKey } from './state';
+import type { PreviewParams, PreviewSession, PreviewTransport, PreviewValues } from '@hq/contracts/preview';
+import { createProjectPreviews } from '../../../modules/design/app/compose/project-previews.ts';
+import { registerProject } from '../../../modules/design/app/compose/screen-versions.ts';
+import { selectDesktopProject } from './interactive-runtime';
 
 const other = () => <div>Other domain</div>;
 const rail = () => within(screen.getByRole('complementary', { name: 'HQ navigation' }));
@@ -33,6 +37,46 @@ beforeEach(() => {
   vi.stubGlobal('ResizeObserver', undefined);
 });
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); window.localStorage.clear(); });
+
+it('opens a linked website in one gesture and keeps its saved project detail mounted', async () => {
+  const memory = createMemoryTransport();
+  const documents = createBridgeWorkspaceDocuments(memory.transport);
+  const project = await registerProject(documents, 'saved-site', 'Tide Almanac');
+  const url = 'https://example.org/tide';
+  await createProjectPreviews(documents).save(project, url, 'rev-12', null);
+  vi.stubGlobal('hqServices', { design: withDesktopCatalog(memory.transport) });
+  const opened: string[] = [];
+  let session: PreviewSession | null = null;
+  const preview: PreviewTransport = {
+    async call<R extends keyof PreviewParams>(route: R, params: PreviewParams[R]) {
+      if (route === 'open') {
+        const request = params as PreviewParams['open'];
+        opened.push(request.url);
+        session = { sessionId: 'tide-preview', versionId: request.versionId, viewport: request.viewport,
+          generation: 1, route: '/tide', state: '', contentSize: { w: 1280, h: 900 }, status: 'open', pickQualified: false };
+      }
+      const value = route === 'open' || route === 'status' ? session : route === 'events' ? { after: 0, events: [] } : null;
+      return { ok: true, value: value as PreviewValues[R] };
+    },
+  };
+  const { designDomain, designNavigation } = createDesignComposition({
+    documents, preview, sources: { list: async () => [] }, onSelectProject: selectDesktopProject,
+  }, { projectFirst: true });
+  render(<PresentationShell modules={{ design: designDomain.Component, social: other, work: other, wiki: other }}
+    presentation={{ design: 'fill', wiki: 'fill' }} referenceProviders={[]} />);
+  fireEvent.click(await screen.findByRole('button', { name: project.name }));
+  const button = await screen.findByRole<HTMLButtonElement>('button', { name: 'Open preview' });
+  await waitFor(() => expect(button.disabled).toBe(false));
+  expect(opened).toEqual([]);
+  fireEvent.click(button);
+  const close = await screen.findByRole<HTMLButtonElement>('button', { name: 'Close preview' });
+  expect(opened).toEqual([url]);
+  expect(designNavigation.getSnapshot().activeProject?.id).toBe(project.id);
+  await waitFor(() => expect(close.disabled).toBe(false));
+  fireEvent.click(close);
+  expect(await screen.findByRole('button', { name: 'Open preview' })).toBe(button);
+  expect(opened).toEqual([url]);
+});
 
 it('uses one project-first tree and one header, preserving the selected view across a real domain remount', async () => {
   await mount();

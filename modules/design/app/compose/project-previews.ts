@@ -114,6 +114,7 @@ export function createProjectPreviews(records: WorkspaceRecords, catalog?: Inter
       throw Error('The source or capture destination changed. Refresh sources and check your selection.');
     }
   }
-  return { read, save, list, validate, destination: bindings.destination, saveBinding: bindings.saveBinding };
+  const subscribe = (listener: () => void) => catalog?.subscribe?.(listener) ?? (() => {});
+  return { read, save, list, validate, subscribe, destination: bindings.destination, saveBinding: bindings.saveBinding };
 }
 export type ProjectPreviews = ReturnType<typeof createProjectPreviews>;

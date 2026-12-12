@@ -17,6 +17,7 @@ import { appendCapturedScreen, savePreviewRequest, type ProposalSelection } from
 import type { DesignRuntimePorts, InteractiveCatalogItem } from './runtime-ports.ts';
 import { sameCanonical } from './canonical.ts';
 import { DesignBridgeError } from './bridge-documents.ts';
+import { matchesPreview } from './source-binding.ts';
 import { catalogProject, interactiveTarget } from './runtime-ports.ts';
 import { createProjectContentEvents, type ProjectContentEvents } from './content-events.ts';
 import { designFailure, designFailureOf, DesignOperationError, isDesignFailure, toDesignOperationError, type DesignFailure } from './errors.ts';
@@ -207,6 +208,8 @@ export function createInteractiveWorkspace(records: WorkspaceRecords | null, req
       throw new DesignOperationError(designFailure('stale', CAPTURE_ACCEPT, { reason: 'capture-changed',
         description: 'The page changed after it was captured. Capture it again.' }));
     }
+    await ports.sources?.validate?.(selected);
+    if (epoch !== lifecycle || selected !== state.selected || state.session?.sessionId !== session.sessionId) return false;
     let savedVersion: string;
     try {
       savedVersion = await persistCapture(records, requests.clock, selected, capture);
@@ -315,6 +318,8 @@ export function createInteractiveWorkspace(records: WorkspaceRecords | null, req
     }
     const epoch = await close();
     if (epoch !== lifecycle || selected !== state.selected) return;
+    await ports.sources?.validate?.(selected);
+    if (epoch !== lifecycle || selected !== state.selected) return;
     const id = annotationVersionId(next('version'));
     const session = await call('open', { versionId: id, url: address.href, label: selected.entry.displayName, viewport: size });
     if (epoch !== lifecycle) { await call('close', { sessionId: session.sessionId }); return; }
@@ -335,6 +340,8 @@ export function createInteractiveWorkspace(records: WorkspaceRecords | null, req
   async function currentCapture(version: string | null) {
     const session = state.session;
     if (!session || !version || !state.capture || !state.selected) return null;
+    await ports.sources?.validate?.(state.selected);
+    if (state.session?.sessionId !== session.sessionId) return null;
     const latest = await call('status', { sessionId: session.sessionId });
     if (state.session?.sessionId !== session.sessionId) return null;
     observe(latest);
@@ -352,8 +359,7 @@ export function createInteractiveWorkspace(records: WorkspaceRecords | null, req
       const items = await ports.sources.list();
       if (state.selected) {
         const selected = items.find((item) => item.entry.sourceProjectId === state.selected?.entry.sourceProjectId && item.entry.hostId === state.selected.entry.hostId) ?? null;
-        // Refresh can resolve the first registration to the same project while the preview is still open.
-        if (!selected || catalogProject(selected).id !== catalogProject(state.selected).id) {
+        if (!matchesPreview(state.selected, selected)) {
           try { await close(); }
           catch {
             operationHeld = true;
@@ -364,8 +370,7 @@ export function createInteractiveWorkspace(records: WorkspaceRecords | null, req
           update({ items, selected: null, flow: null, resumePage: null });
           return;
         }
-        if (!interactiveTarget(selected) || previewSourceKey(selected) !== previewSourceKey(state.selected)
-          || !sameCanonical(selected.entry.metadata, state.selected.entry.metadata)) await close();
+        if (!sameCanonical(selected.entry.metadata, state.selected.entry.metadata)) await close();
         update({ selected });
       }
       update({ items });
@@ -374,8 +379,8 @@ export function createInteractiveWorkspace(records: WorkspaceRecords | null, req
       const epoch = await close();
       if (epoch !== lifecycle) return;
       const selected = state.items.find((candidate) => candidate.entry.sourceProjectId === item.entry.sourceProjectId && candidate.entry.hostId === item.entry.hostId);
-      if (!selected || catalogProject(selected).id !== catalogProject(item).id) throw new Error('Source selection is stale. Refresh the catalog.');
-      if (!interactiveTarget(selected)) throw new Error('This source has no available interactive presentation.');
+      if (selected && !interactiveTarget(selected)) throw new Error('This source has no available interactive presentation.');
+      if (!matchesPreview(item, selected ?? null) || !selected) throw new Error('Source selection is stale. Refresh the catalog.');
       flowWritable = false;
       const bookmark = previewIdentity(selected);
       bookmarkStore.write(bookmark);

@@ -155,7 +155,9 @@ export function createSourceHost(options: {
               // The interactive picker disables offline items. Preserve the verified
               // metadata for cached display without offering a stale launch.
               const freshness = source.state === 'stale' ? 'offline' : source.state;
-              for (const entry of source.snapshot.entries) entries.push({ entry, hostLabel: source.label, freshness });
+              for (const entry of source.snapshot.entries) entries.push({
+                entry, hostLabel: source.label, freshness, generation: source.snapshot.generation, lastSuccessAt: source.lastSuccessAt,
+              });
             }
             return { ok: true, value: structuredClone(entries) };
           }

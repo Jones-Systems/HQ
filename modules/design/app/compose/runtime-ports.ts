@@ -12,12 +12,15 @@ export interface InteractiveCatalogItem {
   readonly entry: CatalogEntry;
   readonly hostLabel: string;
   readonly freshness: string;
+  readonly generation?: number;
+  readonly lastSuccessAt?: string | null;
 }
 
 /** Main supplies enrolled catalogs; listing cannot enroll, launch, clone or dispatch. */
 export interface InteractiveCatalogPort {
   list(): Promise<readonly InteractiveCatalogItem[]>;
   subscribe?(listener: () => void): () => void;
+  validate?(item: InteractiveCatalogItem): Promise<void>;
 }
 
 export interface DesignRuntimePorts {
