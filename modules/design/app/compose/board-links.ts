@@ -56,15 +56,24 @@ function exitTarget(url: string): string {
   try { return new URL(url).host || url; } catch { return url; }
 }
 
-/** Preserve every membership, including steps outside the walk from Start. Never number those as a continuation. */
-export function deriveBoardBeads(flows: readonly FlowDocument[]): readonly NavigationBead[] {
+type OrderedBead = NavigationBead & { readonly orderLabel: string };
+
+/** A board number describes discovery from Start. The player's position follows the author's saved order. */
+export function deriveBoardBeads(flows: readonly FlowDocument[]): readonly OrderedBead[] {
   return flows.flatMap((flow) => {
-    const { steps } = navigation(flow);
-    return screenSequence(flow).map((screen): NavigationBead => ({
-      end: ref(screen.versionId), group: flow.title, flow: flow.id, screen: screen.id,
-      step: steps.get(screen.id) ?? 0, total: steps.size,
-      visit: screen.id === flow.start ? 'start' : steps.has(screen.id) ? 'reached' : 'unvisited',
-    }));
+    const { steps, edges } = navigation(flow);
+    const path = edges.length ? 'Hotspot order from Start' : 'Next from Start';
+    return screenSequence(flow).map((screen, index): OrderedBead => {
+      const step = steps.get(screen.id);
+      const reach = step !== undefined ? `${path} ${step} of ${steps.size}`
+        : edges.length ? 'No hotspot path from Start' : 'Unvisited from Start';
+      return {
+        end: ref(screen.versionId), group: flow.title, flow: flow.id, screen: screen.id,
+        step: step ?? 0, total: steps.size,
+        visit: screen.id === flow.start ? 'start' : step === undefined ? 'unvisited' : 'reached',
+        orderLabel: `${reach} · Saved order ${index + 1} of ${flow.screens.length}`,
+      };
+    });
   });
 }
 
@@ -92,9 +101,9 @@ export function deriveBoardStubs(flows: readonly FlowDocument[], open?: (flow: F
 }
 
 /** Each saved flow as a toolbar chip: its screens' versions in saved order, and how many of its links are broken. */
-export function deriveBoardFlows(flows: readonly FlowDocument[], open?: (flow: FlowDocument) => void): readonly CanvasFlowChip[] {
+export function deriveBoardFlows(flows: readonly FlowDocument[], open?: (flow: FlowDocument) => void): readonly (CanvasFlowChip & { readonly document: FlowDocument })[] {
   return flows.map((flow) => ({
-    id: flow.id, title: flow.title,
+    id: flow.id, title: flow.title, document: flow,
     screens: flow.screens.map((screen) => ref(screen.versionId)),
     issues: deriveEdges(flow, indexFlow(flow)).filter((edge) => edge.fromExists && edge.resolution.status === 'broken').length,
     ...(open ? { open: () => open(flow) } : {}),

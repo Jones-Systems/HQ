@@ -3,8 +3,8 @@ import { webcrypto } from 'node:crypto';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { surfaceProps } from '../../../ui/src/theme.ts';
-import { projectId } from '../../../flows/src/contract.ts';
-import { cancelPlacement, pendingPlacement, requestPlacement, screenTarget, walkthroughs } from '../screen-actions.ts';
+import { projectId, screenId } from '../../../flows/src/contract.ts';
+import { cancelPlacement, isCanvasEntryCurrent, pendingPlacement, requestPlacement, screenTarget, walkthroughs } from '../screen-actions.ts';
 import { createScreenPlaces } from '../screen-places.ts';
 import { useScreenActions } from '../views/ScreenActions.tsx';
 import { createDesignWorkspace } from '../workspace.ts';
@@ -76,6 +76,23 @@ describe('starting from a saved screen', () => {
     const cancelled = pendingPlacement(workspace, alpha.id)!;
     cancelPlacement(workspace);
     expect(cancelled.claim()).toBe(false);
+  });
+
+  it('requires a unique entry in the chosen project and rechecks its capture even when the flow is unchanged', async () => {
+    const { target, content, workspace } = await fixture();
+    const { flow } = walkthroughs(target, [], 'chosen')[0]!;
+    const other = walkthroughs(target, [], 'same-title')[0]!.flow;
+    const focused = { ...target, canvas: { focusedFlow: flow } };
+    expect(walkthroughs(focused, [other], 'draft')).toEqual([]);
+    expect(walkthroughs(focused, [{ ...flow, projectId: projectId('other') }, other], 'draft')).toEqual([]);
+    const repeated = { ...flow, screens: [...flow.screens, { ...flow.screens[0]!, id: screenId('duplicate') }] };
+    expect(walkthroughs({ ...target, canvas: { focusedFlow: repeated } }, [repeated, other], 'draft')).toEqual([]);
+    const { repository } = await workspace.flowsFor(alpha);
+    await repository.save(flow, null);
+    const item = walkthroughs(focused, [flow, other], 'draft')[0]!;
+    const changed = { ...content, versions: content.versions.map(version => version.id === target.version.id
+      ? { ...version, capture: { ...version.capture, captureDigest: 'changed' } } : version) };
+    expect(await isCanvasEntryCurrent(focused, item, repository, async () => changed)).toBe(false);
   });
 
   it('plays, comments, resumes on the same step and explicitly saves the named flow', async () => {

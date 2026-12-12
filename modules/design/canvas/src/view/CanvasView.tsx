@@ -61,9 +61,15 @@ export interface CanvasViewProps {
 const STUB_GLYPH: Readonly<Record<ResolvedStub['kind'], string>> = { back: '', exit: '', broken: '⚠', unplaced: '+' };
 const STUB_MARK: Readonly<Record<ResolvedStub['kind'], string>> = { back: '↶', exit: '↗', broken: '⚠', unplaced: '+' };
 
+export interface BoardBead extends NavigationBead {
+  readonly orderLabel?: string;
+}
+
 /** What a bead says to someone who can't see it. */
-const beadName = (bead: NavigationBead) => bead.visit === 'unvisited' ? `${bead.group}, unvisited from start`
-  : `${bead.group}, ${bead.visit === 'start' ? 'start, ' : ''}step ${bead.step} of ${bead.total}`;
+const beadName = (bead: BoardBead) => {
+  const order = bead.orderLabel ?? (bead.visit === 'unvisited' ? 'unvisited from start' : `step ${bead.step} of ${bead.total}`);
+  return `${bead.group}, ${bead.visit === 'start' ? 'start, ' : ''}${order}`;
+};
 
 /** Beads sit above a card's top-left corner. Several flows on a wide card show names; otherwise numbers, with the names in the tooltip. */
 function BeadRow({ item, zoom, focus }: { readonly item: ResolvedBead; readonly zoom: number; readonly focus?: string }) {
@@ -71,7 +77,7 @@ function BeadRow({ item, zoom, focus }: { readonly item: ResolvedBead; readonly 
   const count = Math.min(item.shown.length, Math.max(1, Math.floor((width - (item.more ? 32 : 0)) / 78)));
   const named = count > 1 && width >= count * 158 + (item.more ? 32 : 0);
   // Keep a focused membership visible even if it would otherwise be folded into "+N".
-  const membership: readonly NavigationBead[] = item.beads;
+  const membership: readonly BoardBead[] = item.beads;
   const ordered = focus ? [...membership.filter((bead) => bead.flow === focus), ...membership.filter((bead) => bead.flow !== focus)] : membership;
   const rest = ordered.slice(count);
   return <div className="hq-canvas-beads" data-for={item.placement.id} style={{ left: item.placement.frame.x, top: item.placement.frame.y, width: width / zoom }}>
