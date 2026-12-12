@@ -9,6 +9,7 @@ import { createDetailState, type DetailState } from '../detail';
 import { bridgeTransport, createPlannerLive, isWorkBridge, type PlannerLive } from '../live';
 import { durableDrafts } from '../core/durability';
 import { viewItems } from '../views/fixtures';
+import type { WorkingPosition } from '../views/working-position';
 
 // The Work session (RW-5, RV-6, iface.domain-module.001). T0 remounts the module on every domain switch, so
 // everything Work keeps lives here, at module level and keyed by `context.id`: one Planner store shared by the
@@ -47,6 +48,7 @@ export interface WorkUiState {
 export const EMPTY_CAPTURE: CaptureDraft = { text: '', date: null, unavailable: false, error: null, sending: false };
 
 function createUiState() {
+  const position: WorkingPosition = {};
   let state: WorkUiState = { lastPage: 'board', filters: EMPTY_FILTERS, collapsed: DEFAULT_COLLAPSED, scroll: {}, capture: EMPTY_CAPTURE };
   const listeners = new Set<() => void>();
   const update = (patch: Partial<WorkUiState>): void => {
@@ -54,6 +56,7 @@ function createUiState() {
     for (const listener of listeners) listener();
   };
   return {
+    position,
     getState: (): WorkUiState => state,
     subscribe(listener: () => void): () => void {
       listeners.add(listener);

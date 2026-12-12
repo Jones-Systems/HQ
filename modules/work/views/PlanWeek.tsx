@@ -200,7 +200,7 @@ export function PlanWeekView() {
           </dl>
         </Popover>
       </>} />
-    <div ref={root} className="wv-week-board" data-backlog-empty={backlog.length === 0 || undefined}>
+    <div key={board.start} ref={root} className="wv-week-board" data-plan-week={board.start} data-backlog-empty={backlog.length === 0 || undefined}>
       <section className="wv-week-zone wv-week-backlog" aria-label="Backlog" data-plan-zone="backlog">
         <h3>Backlog <span className="wv-count">{backlog.length}</span>{capture('backlog')}</h3>
         {!backlog.length && <p className="wv-muted">No other open items.</p>}
