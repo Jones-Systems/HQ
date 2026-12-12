@@ -4,7 +4,7 @@ import type { DispatchSlot, NavigationPort } from '../src/contract.ts';
 import type { RequestSession, SessionState } from '../src/session.ts';
 import { navigate } from '../src/intents.ts';
 import { GuardedButton } from './GuardedButton.tsx';
-import { plural, shortDigest, utc } from './model.ts';
+import { plural, shortDigest, reviewTime } from './model.ts';
 
 export interface PacketHistoryProps {
   readonly session: RequestSession;
@@ -39,7 +39,7 @@ export function PacketHistory({ session, state, dispatch, now, navigation = null
           {packetView && <span className="hqr-badge hqr-badge-quiet" data-handoff={packetView.state}>{packetView.label}</span>}
         </div>
         <div className="hqr-muted">
-          Frozen {utc(packet.frozenAt)} · <code title={packet.authoringDigest}>{shortDigest(packet.authoringDigest)}</code>
+          Frozen {reviewTime(packet.frozenAt)} · <code title={packet.authoringDigest}>{shortDigest(packet.authoringDigest)}</code>
           {packet.supersedes && <> · supersedes #{packet.lineage.sequence - 1}</>}
           {packet.lineage.origin === 'revision' && <> · revision after review</>}
           {' '}· {plural(packet.attachments.length, 'selected attachment')}

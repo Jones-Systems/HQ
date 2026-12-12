@@ -175,7 +175,7 @@ export function saveLabel(state: SessionState): string {
   if (state.readOnly) return 'Read-only';
   if (state.unknown) return 'Outcome unknown';
   switch (state.save) {
-    case 'saved': return state.savedAt ? `Saved ${time(state.savedAt)} UTC` : 'Saved';
+    case 'saved': return state.savedAt ? `Saved ${reviewTime(state.savedAt, 'short')}` : 'Saved';
     case 'unsaved': return 'Unsaved changes';
     case 'saving': return 'Saving…';
     case 'error': return 'Not saved';
@@ -191,10 +191,22 @@ export function saveTone(state: SessionState): StatusTone {
   }
 }
 
-function time(iso: string): string { return iso.slice(11, 16); }
+const clock = {
+  timeZone: 'America/New_York', hour: 'numeric', minute: '2-digit', hour12: true, timeZoneName: 'short',
+} as const;
+const stamp = { ...clock, year: 'numeric', month: 'short', day: 'numeric' } as const;
+const reviewTimes = {
+  short: new Intl.DateTimeFormat('en-US', clock),
+  full: new Intl.DateTimeFormat('en-US', stamp),
+  precise: new Intl.DateTimeFormat('en-US', { ...stamp, second: '2-digit' }),
+};
 
-/** "2026-01-01 00:55 UTC", the one date format these views show. */
-export function utc(iso: string): string { return `${iso.slice(0, 16).replace('T', ' ')} UTC`; }
+/** Keep the original instant in the packet and use one clock throughout review. */
+export function reviewTime(iso: string, style: keyof typeof reviewTimes = 'full'): string {
+  const instant = Date.parse(iso);
+  if (!Number.isFinite(instant)) return 'Time unavailable';
+  return reviewTimes[style].format(instant).replaceAll('\u202f', ' ');
+}
 
 export function shortDigest(digest: string): string {
   return digest.startsWith('sha256:') ? `sha256:${digest.slice(7, 19)}` : digest;

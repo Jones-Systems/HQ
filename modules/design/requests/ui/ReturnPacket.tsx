@@ -1,5 +1,5 @@
 import type { DecisionPacket } from '../src/contract.ts';
-import { plural } from './model.ts';
+import { plural, reviewTime } from './model.ts';
 
 export type SourceLabel = (versionId: string) => string | null;
 
@@ -8,7 +8,7 @@ export function versionName(id: string): string {
 }
 
 export function ReturnTime({ at }: { readonly at: string }) {
-  return <time dateTime={at}>{at.slice(0, 19).replace('T', ' ')} UTC</time>;
+  return <time dateTime={at}>{reviewTime(at, 'precise')}</time>;
 }
 
 /** The first frozen source is the baseline used by reportOwnerReturn. */

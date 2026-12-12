@@ -5,7 +5,7 @@ import { CLAIM_LEVEL_LABELS, reviewCandidate } from '../src/review.ts';
 import type { RequestSession, SessionState } from '../src/session.ts';
 import { useSimulationLabel } from './context.ts';
 import { GuardedButton } from './GuardedButton.tsx';
-import { DECISION_LABELS, PROVENANCE_LABELS, holdReason, returnProvenance, utc } from './model.ts';
+import { DECISION_LABELS, PROVENANCE_LABELS, holdReason, returnProvenance, reviewTime } from './model.ts';
 import { ReturnPacket, ReturnTime, type SourceLabel } from './ReturnPacket.tsx';
 
 export interface ReviewScreenProps {
@@ -145,7 +145,7 @@ export function ReviewScreen({ session, state, candidate, CompareSlot, sourceLab
     {review.history.length > 0 && <>
       <h3>Decision history</h3>
       <ol className="hqr-list">{review.history.map((event) => <li key={event.eventId}>
-        <strong>{DECISION_LABELS[event.decision]}</strong> <span className="hqr-muted">{utc(event.at)}</span>{event.note && <> — {event.note}</>}
+        <strong>{DECISION_LABELS[event.decision]}</strong> <span className="hqr-muted">{reviewTime(event.at)}</span>{event.note && <> — {event.note}</>}
       </li>)}</ol>
     </>}
   </section>;

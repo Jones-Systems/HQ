@@ -6,7 +6,7 @@ import type { FieldVariance, HandoffView } from '../src/handoff.ts';
 import type { RequestSession } from '../src/session.ts';
 import { cx } from './GuardedButton.tsx';
 import { useChangeFlash } from './hooks.ts';
-import { handoffBusy, handoffTimeline, handoffTone, shortDigest, utc, type Timeline } from './model.ts';
+import { handoffBusy, handoffTimeline, handoffTone, shortDigest, reviewTime, type Timeline } from './model.ts';
 import './requests.css';
 
 export interface RunsViewProps {
@@ -87,7 +87,7 @@ function PacketCard({ packet, view, opened, simulationLabel, children }: {
     <PacketTimeline timeline={timeline} sequence={packet.lineage.sequence} />
     <dl className="hqr-facts hqr-facts-brief">
       <dt>Destination</dt><dd>{destination ?? 'none chosen'}</dd>
-      <dt>Last reported</dt><dd>{status ? utc(status.observedAt) : 'never reported'}</dd>
+      <dt>Last reported</dt><dd>{status ? reviewTime(status.observedAt) : 'never reported'}</dd>
     </dl>
     <details className="hqr-more">
       <summary>Host, model and digest</summary>
