@@ -130,6 +130,12 @@ it('allows only the explicit emitted host, type-only compatibility and compiler-
     ['apps/desktop/electron/design-host.ts', /^new URL\('\.\/design-host\/modules\/design\/app\/storage\/enabled-candidate\.js', import\.meta\.url\)$/u],
     ['apps/desktop/design-host/compat.ts', /^import type \{ openEnabledDesignStorage \} from '\.\.\/\.\.\/\.\.\/modules\/design\/app\/storage\/enabled-candidate\.ts'/u],
   ]);
+  // The two desktop TypeScript builds can emit the same host. Inspect both with the source's exact rule.
+  const emitted = [
+    'apps/desktop/dist-electron/design-host.js',
+    'apps/desktop/dist-electron/design-host/apps/desktop/electron/design-host.js',
+  ];
+  const hostRule = allowed.get('apps/desktop/electron/design-host.ts')!;
   const seen = new Map<string, number>();
   function forbidden(path: string, source: string): boolean {
     const edges = /\b(?:import|export)\s+(?:[^;'"]*?\bfrom\s*)?['"]([^'"]+)['"]|\b(?:import|require)\s*\(\s*['"]([^'"]+)['"]|\bnew URL\(\s*['"]([^'"]+)['"],\s*import\.meta\.url\s*\)/gu;
@@ -137,7 +143,8 @@ it('allows only the explicit emitted host, type-only compatibility and compiler-
     for (const edge of source.matchAll(edges)) {
       if (!/(?:^|\/)enabled-candidate(?:\.[cm]?[jt]s)?$/u.test(edge[1] ?? edge[2] ?? edge[3] ?? '')) continue;
       seen.set(path, (seen.get(path) ?? 0) + 1);
-      if (!allowed.get(path)?.test(edge[0])) invalid = true;
+      const rule = emitted.includes(path) ? hostRule : allowed.get(path);
+      if (!rule?.test(edge[0])) invalid = true;
     }
     return invalid;
   }
@@ -148,7 +155,9 @@ it('allows only the explicit emitted host, type-only compatibility and compiler-
         if (!['node_modules', 'test', 'tests', '__tests__', '.git'].includes(entry.name)) visit(path);
       } else if (/\.[cm]?[jt]sx?$/u.test(entry.name) && !/\.(?:test|spec)\./u.test(entry.name)) {
         const source = readFileSync(path, 'utf8').replace(/\/\*[\s\S]*?\*\//gu, '').replace(/^\s*\/\/.*$/gmu, '');
-        if (forbidden(relative(repo, path), source)) violations.push(relative(repo, path));
+        const file = relative(repo, path);
+        if (forbidden(file, source)) violations.push(file);
+        if (emitted.includes(file)) assert.equal(seen.get(file), 1, 'a built host must use the same single edge as its source');
       }
     }
   };
@@ -159,7 +168,7 @@ it('allows only the explicit emitted host, type-only compatibility and compiler-
   const config = JSON.parse(readFileSync(join(repo, 'apps/desktop/tsconfig.design-host.json'), 'utf8'));
   assert.equal(config.files.filter((path: string) => path === '../../modules/design/app/storage/enabled-candidate.ts').length, 1);
   assert.equal(JSON.stringify(config).match(/enabled-candidate/gu)?.length, 1, 'only the files entry may name the enabled construction');
-  for (const path of ['modules/design/app/storage/node.ts', 'modules/design/app/index.ts', 'apps/desktop/src/ImportsView.tsx', 'modules/design/other.ts']) {
+  for (const path of [...emitted, 'modules/design/app/storage/node.ts', 'modules/design/app/index.ts', 'apps/desktop/src/ImportsView.tsx', 'modules/design/other.ts']) {
     for (const edge of ["export * from './enabled-candidate.ts';", "import { openEnabledDesignStorage } from './enabled-candidate.ts';", "import('./enabled-candidate.js')", "require('./enabled-candidate.js')"]) {
       assert.equal(forbidden(path, edge), true, `reject ${edge} in ${path}`);
     }
