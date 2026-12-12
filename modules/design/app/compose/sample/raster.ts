@@ -1,11 +1,123 @@
 /**
- * A tiny deterministic software rasterizer and PNG encoder for the sample workspace's synthetic captures.
- *
- * Everything is generated in code from the scene description: no third-party images, no fonts, no canvas or DOM
- * (so it runs in tests and in the renderer alike). The same input always yields the same bytes, which is what lets
- * a capture digest stay stable. Text is drawn with a small stroke font (capitals, digits and a little punctuation),
- * which is enough for wordmarks, buttons and headings; running text is drawn as grey bars, the usual wireframe way.
+ * Session-only drawing surface. Electron typesets on a detached canvas with local fonts. Headless consumers
+ * use the same layout with a deterministic software pen. The session hashes the PNG actually drawn, since
+ * rasterized type can differ across platforms. No font files, image loads or global canvas caches.
  */
+
+export interface Box { readonly x: number; readonly y: number; readonly w: number; readonly h: number }
+
+interface TypeStyle {
+  readonly face?: 'serif' | 'italic';
+  readonly align?: 'left' | 'center' | 'right';
+  readonly weight?: number;
+  readonly tracking?: number;
+  readonly maxWidth?: number;
+}
+
+export function supportsCanvas(): boolean {
+  return typeof document !== 'undefined' && typeof Path2D === 'function'
+    && typeof CanvasRenderingContext2D === 'function' && typeof CanvasRenderingContext2D.prototype.roundRect === 'function';
+}
+
+function drawingContext(width: number, height: number): CanvasRenderingContext2D | null {
+  if (!supportsCanvas()) return null;
+  const canvas = document.createElement('canvas');
+  canvas.width = width;
+  canvas.height = height;
+  return canvas.getContext('2d', { alpha: false, willReadFrequently: true });
+}
+
+/** All coordinates, including the text baseline and the rectangles used for flow links, are viewport pixels. */
+export class Pen {
+  readonly context: CanvasRenderingContext2D | null;
+  private readonly fallback: Raster | null;
+  private readonly k: number;
+
+  constructor(width: number, height: number, viewport: { readonly w: number; readonly h: number }) {
+    this.context = drawingContext(width, height);
+    this.fallback = this.context ? null : new Raster(width, height);
+    this.k = Math.min(width / viewport.w, height / viewport.h);
+    this.context?.scale(width / viewport.w, height / viewport.h);
+  }
+
+  rect(x: number, y: number, w: number, h: number, color: string, radius = 0): void {
+    const c = this.context;
+    if (c) {
+      c.fillStyle = color;
+      if (!radius) c.fillRect(x, y, w, h);
+      else {
+        c.beginPath();
+        c.roundRect(x, y, w, h, radius);
+        c.fill();
+      }
+    } else {
+      const k = this.k;
+      if (radius) this.fallback!.roundRect(x * k, y * k, w * k, h * k, radius * k, hex(color));
+      else this.fallback!.rect(x * k, y * k, w * k, h * k, hex(color));
+    }
+  }
+
+  box({ x, y, w, h }: Box, color: string, radius = 0, border?: string): void {
+    if (border) {
+      this.rect(x, y, w, h, border, radius);
+      this.rect(x + 1, y + 1, w - 2, h - 2, color, Math.max(0, radius - 1));
+    } else this.rect(x, y, w, h, color, radius);
+  }
+
+  circle(x: number, y: number, r: number, color: string): void {
+    this.rect(x - r, y - r, r * 2, r * 2, color, r);
+  }
+
+  line(x: number, y: number, x2: number, y2: number, color: string, width = 1): void {
+    const c = this.context;
+    if (c) {
+      c.beginPath();
+      c.strokeStyle = color;
+      c.lineWidth = width;
+      c.lineCap = 'round';
+      c.moveTo(x, y);
+      c.lineTo(x2, y2);
+      c.stroke();
+    } else {
+      const k = this.k;
+      this.fallback!.line(x * k, y * k, x2 * k, y2 * k, width * k, hex(color));
+    }
+  }
+
+  text(value: string, x: number, y: number, size: number, color: string, style: TypeStyle = {}): void {
+    const c = this.context;
+    const { face, weight = 400, align = 'left', tracking = 0, maxWidth } = style;
+    if (c) {
+      c.font = `${face === 'italic' ? 'italic ' : ''}${weight} ${size}px ${face ? 'Georgia, "Times New Roman", serif' : 'system-ui, sans-serif'}`;
+      c.letterSpacing = `${tracking}px`;
+      c.textAlign = align;
+      c.textBaseline = 'alphabetic';
+      c.fillStyle = color;
+      if (maxWidth) c.fillText(value, x, y, maxWidth);
+      else c.fillText(value, x, y);
+    } else {
+      const k = this.k;
+      const copy = value.replace(/[·•]/gu, '.').replace(/[–—−]/gu, '-').replace(/’/gu, "'");
+      const spacing = Math.max(0.16, 0.24 + tracking / size);
+      const limit = maxWidth ?? copy.length * size * 0.58;
+      const cap = Math.min(size * 0.7, limit / Math.max(1, Raster.textWidth(copy, 1, spacing)));
+      this.fallback!.text(copy, x * k, (y - cap) * k, cap * k, hex(color), {
+        align, tracking: spacing, weight: weight >= 600 ? 1.35 : 1.05,
+      });
+    }
+  }
+
+  png(): Uint8Array {
+    if (!this.context) return encodePng(this.fallback!);
+    const url = this.context.canvas.toDataURL('image/png');
+    const prefix = 'data:image/png;base64,';
+    if (!url.startsWith(prefix)) throw new Error('Could not draw the sample capture');
+    const bytes = atob(url.slice(prefix.length));
+    const png = new Uint8Array(bytes.length);
+    for (let i = 0; i < bytes.length; i += 1) png[i] = bytes.charCodeAt(i);
+    return png;
+  }
+}
 
 export type Rgb = readonly [number, number, number];
 
@@ -14,10 +126,6 @@ export function hex(value: string): Rgb {
   const n = Number.parseInt(clean.length === 3 ? clean.replace(/./gu, (c) => c + c) : clean, 16);
   return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
 }
-
-const mix = (a: Rgb, b: Rgb, t: number): Rgb => [
-  Math.round(a[0] + (b[0] - a[0]) * t), Math.round(a[1] + (b[1] - a[1]) * t), Math.round(a[2] + (b[2] - a[2]) * t),
-];
 
 /** Stroke glyphs on a 5x7 grid (x 0..5, y 0..7). `M` starts a stroke and `L` continues it. */
 const GLYPHS: Readonly<Record<string, string>> = {
@@ -41,6 +149,7 @@ const GLYPHS: Readonly<Record<string, string>> = {
   '&': 'M5,7 L1.4,2.2 L1.4,0.8 L2.4,0 L3.4,0.8 L3.4,2 L0.6,4.4 L0.6,6 L1.6,7 L3,7 L5,4.2', "'": 'M2.5,0 L2.5,1.8', ':': 'M2.5,2 L2.5,2.6 M2.5,5.2 L2.5,5.8',
   '/': 'M5,0 L0,7', '%': 'M0.4,0.4 L1.6,0.4 L1.6,1.8 L0.4,1.8 L0.4,0.4 M3.4,5.2 L4.6,5.2 L4.6,6.6 L3.4,6.6 L3.4,5.2 M5,0 L0,7',
   '+': 'M2.5,1.5 L2.5,5.5 M0.5,3.5 L4.5,3.5', '(': 'M3.4,0 L1.6,2 L1.6,5 L3.4,7', ')': 'M1.6,0 L3.4,2 L3.4,5 L1.6,7', '?': 'M0.4,1.6 L1.4,0 L3.6,0 L4.8,1.4 L4.8,2.6 L2.5,4.4 L2.5,5 M2.5,6.4 L2.5,7',
+  '@': 'M4,7 L1,7 L0,5.5 L0,1.5 L1,0 L4,0 L5,1.5 L5,4.5 L3.5,5 L3.5,2 L2.5,2 L1.5,3 L1.5,4.5 L2.5,5 L3.5,4.5',
   '>': 'M1,1 L4,3.5 L1,6', '<': 'M4,1 L1,3.5 L4,6', '×': 'M1,1.5 L4,5.5 M4,1.5 L1,5.5', '✓': 'M0.6,3.8 L2,5.4 L4.6,1.2',
 };
 
@@ -100,23 +209,6 @@ export class Raster {
     return this;
   }
 
-  circle(cx: number, cy: number, radius: number, color: Rgb, alpha = 1): this {
-    return this.roundRect(cx - radius, cy - radius, radius * 2, radius * 2, radius, color, alpha);
-  }
-
-  /** Vertical gradient between two colours, optionally with a slight horizontal tilt. */
-  gradient(x: number, y: number, w: number, h: number, top: Rgb, bottom: Rgb, tilt = 0): this {
-    const x0 = Math.max(0, Math.round(x)); const y0 = Math.max(0, Math.round(y));
-    const x1 = Math.min(this.width, Math.round(x + w)); const y1 = Math.min(this.height, Math.round(y + h));
-    for (let yy = y0; yy < y1; yy += 1) {
-      for (let xx = x0; xx < x1; xx += 1) {
-        const t = Math.max(0, Math.min(1, (yy - y) / Math.max(1, h) + ((xx - x) / Math.max(1, w) - 0.5) * tilt));
-        this.put(xx, yy, mix(top, bottom, t));
-      }
-    }
-    return this;
-  }
-
   /** A thick line with round caps. */
   line(x1: number, y1: number, x2: number, y2: number, thickness: number, color: Rgb, alpha = 1): this {
     const half = thickness / 2;
@@ -146,7 +238,7 @@ export class Raster {
     const width = Raster.textWidth(value, size, tracking);
     const left = options.align === 'center' ? x - width / 2 : options.align === 'right' ? x - width : x;
     const unit = size / 7;
-    const thickness = Math.max(1, unit * (options.weight ?? 1.1));
+    const thickness = Math.max(0.4, unit * (options.weight ?? 1.1));
     let cursor = left;
     for (const char of value.toUpperCase()) {
       const strokes = PARSED_GLYPHS.get(char);
@@ -159,16 +251,6 @@ export class Raster {
         }
       }
       cursor += size * (5 / 7) + size * tracking;
-    }
-    return this;
-  }
-
-  /** Placeholder running text: rounded grey bars of varying length. */
-  bars(x: number, y: number, w: number, lines: number, lineHeight: number, color: Rgb, alpha = 1, seed = 1): this {
-    const barHeight = Math.max(2, Math.round(lineHeight * 0.42));
-    for (let i = 0; i < lines; i += 1) {
-      const share = i === lines - 1 ? 0.55 : 0.82 + (((seed * 31 + i * 17) % 17) / 100);
-      this.roundRect(x, y + i * lineHeight, Math.min(w, w * share), barHeight, barHeight / 2, color, alpha);
     }
     return this;
   }

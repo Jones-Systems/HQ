@@ -15,12 +15,12 @@ import { addArtboard, addPlacement, emptyArrangement } from '../../../canvas/src
 import { arrangementKey, encodeArrangement } from '../../../canvas/src/codec.ts';
 import { artboardId, canvasId, canvasItemId, type CanvasItemDescriptor, type Rect } from '../../../canvas/src/contract.ts';
 import { createComponentsCanvasProvider } from '../../../components/src/review/canvas-provider.ts';
+import { escapeText } from '../../../components/src/model/html.ts';
 import { brandId as componentsBrandId } from '../../../components/src/model/ids.ts';
 import { webCryptoDigest } from '../../../components/src/model/jcs.ts';
+import { resolveTokens, tokensToCss } from '../../../components/src/model/tokens.ts';
 import { ComponentLibrary } from '../../../components/src/workspace/library.ts';
-import {
-  SYNTHETIC_BUTTON, SYNTHETIC_BUTTON_VARIANTS, SYNTHETIC_CARD, SYNTHETIC_CARD_VARIANTS, SYNTHETIC_MOTION, SYNTHETIC_SYSTEM,
-} from '../../../components/src/fixtures.ts';
+import { SYNTHETIC_BUTTON, SYNTHETIC_CARD, SYNTHETIC_MOTION, SYNTHETIC_SYSTEM } from '../../../components/src/fixtures.ts';
 import { comparisonId, panelId, projectId as compareProjectId } from '../../../compare/src/ids.ts';
 import { createComparison, staticSource } from '../../../compare/src/model.ts';
 import { comparisonKey, serializeComparison } from '../../../compare/src/persist.ts';
@@ -39,7 +39,11 @@ import { createClosureWorkspace } from '../closure-workspace.ts';
 import { SYNTHETIC_TAG } from '../labels.ts';
 import { createProjectVersionsProvider } from '../project-versions.ts';
 import { canvasProjectIdFor, shellProjectIdFor } from '../fake-workspace.ts';
-import { HOTSPOTS, renderReference, renderScene, renderThumbnail, SAMPLE_BRAND, SCENES, type Box, type SceneId } from './larkspur.ts';
+import {
+  ADD_LABEL, HOTSPOTS, MOBILE, REFERENCE_BRAND, REFERENCE_BUTTON, REFERENCE_HERO, REFERENCE_WEB,
+  renderReference, renderScene, renderThumbnail, SAMPLE_BRAND, SCENES, type Box, type SceneId,
+} from './larkspur.ts';
+import { EARL, FOREST, INK, JASMINE, ROSE, WINE, type Blend } from './tea-art.ts';
 
 export const SAMPLE_PROJECT: ProjectContext = Object.freeze({ id: 'larkspur-tea-co', name: `${SAMPLE_BRAND} (sample)` });
 
@@ -62,16 +66,18 @@ const VIEWS: readonly ViewPlan[] = [
   { id: 'done-m', title: 'Order placed (mobile)', kind: 'screen' },
 ];
 
-const VERSIONS: readonly VersionPlan[] = [
-  { scene: 'home-v1', view: 'home', label: 'First pass' },
-  { scene: 'home-v2', view: 'home', label: 'Bolder hero', basedOn: 'home-first-pass' },
-  { scene: 'shop', view: 'shop', label: 'First pass' },
+const baseline: VersionPlan = { scene: 'home-v1', view: 'home', label: 'First pass' };
+const candidate: VersionPlan = { scene: 'home-v2', view: 'home', label: 'Bolder hero', basedOn: 'home-first-pass' };
+const shop: VersionPlan = { scene: 'shop', view: 'shop', label: 'First pass' };
+const mobile: readonly VersionPlan[] = [
   { scene: 'home-mobile', view: 'home-m', label: 'First pass' },
   { scene: 'product-mobile', view: 'product-m', label: 'First pass' },
   { scene: 'cart-mobile', view: 'cart-m', label: 'First pass' },
   { scene: 'checkout-mobile', view: 'checkout-m', label: 'First pass' },
   { scene: 'done-mobile', view: 'done-m', label: 'First pass' },
 ];
+// Projects uses the last thumbnail for the cover. Keep the landscape candidate last without changing board order.
+const VERSIONS = [baseline, shop, ...mobile, candidate];
 
 const slug = (text: string): string => text.toLowerCase().replace(/[^a-z0-9]+/gu, '-').replace(/^-|-$/gu, '');
 const versionIdFor = (plan: VersionPlan): string => `${plan.view}-${slug(plan.label)}`;
@@ -142,7 +148,7 @@ export async function seedSampleWorkspace(documents: WorkspaceRecords): Promise<
       screens: [screen('home', 'Home', 'home-m'), screen('product', 'Earl Grey', 'product-m'), screen('cart', 'Cart', 'cart-m'),
         screen('checkout', 'Checkout', 'checkout-m'), screen('done', 'Order placed', 'done-m')],
       hotspots: [
-        { id: 'h-home-shop', screenId: 'home', label: 'Shop teas', rect: rect(HOTSPOTS.homeMobileShop), transition: go(toScreen('product')) },
+        { id: 'h-home-shop', screenId: 'home', label: 'Shop Earl Grey', rect: rect(HOTSPOTS.homeMobileShop), transition: go(toScreen('product')) },
         { id: 'h-home-card', screenId: 'home', label: 'Earl Grey card', rect: rect(HOTSPOTS.homeMobileCard), transition: go(toScreen('product')) },
         { id: 'h-product-back', screenId: 'product', label: 'Back', rect: rect(HOTSPOTS.productBack), transition: go({ kind: 'back' }, 'pop') },
         { id: 'h-product-add', screenId: 'product', label: 'Add to cart', rect: rect(HOTSPOTS.productAdd), transition: go(toScreen('cart')) },
@@ -158,7 +164,7 @@ export async function seedSampleWorkspace(documents: WorkspaceRecords): Promise<
       routes: [{ route: '/', states: ['default'] }, { route: '/shop', states: ['default'] }],
       screens: [screen('home', 'Home', 'home'), screen('shop', 'Shop', 'shop')],
       hotspots: [
-        { id: 'h-home-shop', screenId: 'home', label: 'Shop teas', rect: { x: 48, y: 392, width: 168, height: 52 }, transition: go(toScreen('shop')) },
+        { id: 'h-home-shop', screenId: 'home', label: 'Shop teas', rect: rect(HOTSPOTS.homeShop), transition: go(toScreen('shop')) },
         { id: 'h-shop-home', screenId: 'shop', label: 'Larkspur Tea Co. logo', rect: rect(HOTSPOTS.shopHome), transition: go(toScreen('home'), 'pop') },
       ],
     },
@@ -169,14 +175,51 @@ export async function seedSampleWorkspace(documents: WorkspaceRecords): Promise<
     await flowRepository.save(parsed.flow);
   }
 
-  // --- components (synthetic fixtures from the components lane, attached to this project)
+  // The held blueprint reads the declared props. Keep the same defaults in the markup for a static preview.
   const library = new ComponentLibrary(createComponentsStorage(documents), webCryptoDigest);
-  const button = await library.saveSource(SYNTHETIC_BUTTON);
-  await library.saveVariants(button, { componentId: button.componentId, sourceRevision: 1, variants: SYNTHETIC_BUTTON_VARIANTS });
-  const card = await library.saveSource(SYNTHETIC_CARD);
-  await library.saveVariants(card, { componentId: card.componentId, sourceRevision: 1, variants: SYNTHETIC_CARD_VARIANTS });
-  await library.saveDesignSystem(SYNTHETIC_SYSTEM);
-  const study = await library.saveMotionStudy(SYNTHETIC_MOTION);
+  const colors: Record<string, string> = { 'color.brand.primary': FOREST, 'color.brand.danger': WINE, 'color.neutral.700': INK };
+  const system = await library.saveDesignSystem({
+    ...SYNTHETIC_SYSTEM, name: SAMPLE_BRAND,
+    tokens: SYNTHETIC_SYSTEM.tokens.map((token) => ({ ...token, value: colors[token.id] ?? token.value })),
+  });
+  // The canvas provider can omit tokens. An explicitly selected system still takes precedence.
+  const defaults = `@layer defaults{${tokensToCss(resolveTokens(system).values)}}`;
+  const button = await library.saveSource({
+    ...SYNTHETIC_BUTTON, name: 'Shop action',
+    markup: `<button class="btn" type="button" data-size="lg" data-motion-target="button"><span class="label">${escapeText(ADD_LABEL)}</span></button>`,
+    styles: defaults + SYNTHETIC_BUTTON.styles,
+    props: {
+      ...SYNTHETIC_BUTTON.props,
+      label: { ...SYNTHETIC_BUTTON.props.label, default: ADD_LABEL },
+      size: { ...SYNTHETIC_BUTTON.props.size, default: 'lg' },
+      radius: { ...SYNTHETIC_BUTTON.props.radius, default: 24 },
+    },
+  });
+  await library.saveVariants(button, { componentId: button.componentId, sourceRevision: 1, variants: [
+    { id: 'primary', name: 'Product detail', props: {} },
+    { id: 'checkout', name: 'Cart footer', props: { label: 'Checkout' } },
+    { id: 'remove', name: 'Cart row', props: { label: 'Remove', size: 'sm', tone: 'danger' } },
+    { id: 'disabled', name: 'Unavailable', props: { label: 'Sold out', disabled: true } },
+  ] });
+  const tastingNote = (tea: Blend) => `${tea.notes} · 100 g · $${tea.price}`;
+  const card = await library.saveSource({
+    ...SYNTHETIC_CARD, name: 'Tea tasting card',
+    markup: `<article class="card" data-motion-target="card"><h2 class="title">${escapeText(EARL.name)}</h2>`
+      + `<p class="body">${escapeText(tastingNote(EARL))}</p><span class="badge" data-motion-target="badge">Best seller</span></article>`,
+    styles: defaults + SYNTHETIC_CARD.styles + '.title{font:24px Georgia,serif;letter-spacing:-.5px}.card{box-shadow:none}.body{font-size:14px}',
+    props: {
+      ...SYNTHETIC_CARD.props,
+      title: { ...SYNTHETIC_CARD.props.title, default: EARL.name },
+      body: { ...SYNTHETIC_CARD.props.body, default: tastingNote(EARL) },
+      surface: { ...SYNTHETIC_CARD.props.surface, default: EARL.ground },
+    },
+  });
+  await library.saveVariants(card, { componentId: card.componentId, sourceRevision: 1, variants: [EARL, JASMINE, ROSE].map((tea) => ({
+    id: slug(tea.name), name: tea.kind, props: {
+      title: tea.name, body: tastingNote(tea), surface: tea.ground, showBadge: tea === EARL,
+    },
+  })) });
+  const study = await library.saveMotionStudy({ ...SYNTHETIC_MOTION, title: 'Tea card entrance' });
   await library.setProjectMembership({
     projectId: componentsBrandId('ProjectId', SAMPLE_PROJECT.id),
     components: [{ componentId: button.componentId, revision: 1 }, { componentId: card.componentId, revision: 1 }],
@@ -184,8 +227,8 @@ export async function seedSampleWorkspace(documents: WorkspaceRecords): Promise<
   });
 
   // --- compare: the two Home versions side by side, baseline and candidate
-  const home1 = staticCaptureOf(versionOf(VERSIONS[0]!), SAMPLE_PROJECT.id)!;
-  const home2 = staticCaptureOf(versionOf(VERSIONS[1]!), SAMPLE_PROJECT.id)!;
+  const home1 = staticCaptureOf(versionOf(baseline), SAMPLE_PROJECT.id)!;
+  const home2 = staticCaptureOf(versionOf(candidate), SAMPLE_PROJECT.id)!;
   const comparison = createComparison(comparisonId(`${SAMPLE_PROJECT.id}-compare`), compareProjectId(SAMPLE_PROJECT.id), [
     { id: panelId('baseline'), role: 'baseline', source: staticSource(home1), viewport: { ...home1.viewport }, width: 520 },
     { id: panelId('candidate'), role: 'candidate', source: staticSource(home2), viewport: { ...home2.viewport }, width: 520 },
@@ -209,17 +252,16 @@ export async function seedSampleWorkspace(documents: WorkspaceRecords): Promise<
   };
   let arrangement = emptyArrangement(canvasId(`${cid}-canvas`), cid);
   arrangement = addArtboard(arrangement, { id: artboardId('board-desktop'), name: 'Desktop pages', frame: { x: 40, y: 40, width: 2320, height: 400 } });
-  arrangement = addArtboard(arrangement, { id: artboardId('board-flow'), name: 'Buy a tin: mobile flow', frame: { x: 40, y: 500, width: 2320, height: 560 } });
+  arrangement = addArtboard(arrangement, { id: artboardId('board-flow'), name: 'Buy a tin: mobile flow', frame: { x: 40, y: 500, width: 2320, height: 620 } });
   const place = (n: number, descriptor: CanvasItemDescriptor, frame: Rect) => {
     arrangement = addPlacement(arrangement, { id: canvasItemId(`item-${n}`), ref: descriptor.ref, frame });
   };
-  place(1, itemFor(VERSIONS[0]!), { x: 80, y: 80, width: 480, height: 300 });
-  place(2, itemFor(VERSIONS[1]!), { x: 680, y: 80, width: 480, height: 300 });
-  place(3, itemFor(VERSIONS[2]!), { x: 1280, y: 80, width: 480, height: 300 });
-  const mobile = VERSIONS.filter((plan) => plan.scene.endsWith('-mobile'));
-  mobile.forEach((plan, index) => place(4 + index, itemFor(plan), { x: 80 + index * 480, y: 560, width: 240, height: 480 }));
+  [baseline, candidate, shop].forEach((plan, i) => place(i + 1, itemFor(plan), { x: 80 + i * 600, y: 80, width: 480, height: 300 }));
+  mobile.forEach((plan, index) => place(4 + index, itemFor(plan), {
+    x: 80 + index * 502, y: 560, width: Math.round(500 * MOBILE.w / MOBILE.h), height: 500,
+  }));
   const component = componentsProvider.list(cid)[0];
-  if (component) place(4 + mobile.length, component, { x: 1920, y: 80, width: 320, height: 240 });
+  if (component) place(4 + mobile.length, component, { x: 1880, y: 80, width: 440, height: 300 });
   const canvasStorage = createCanvasStorage(documents);
   await canvasStorage.readDocument('workspace', arrangementKey(arrangement.canvasId)); // the storage requires a read before a write
   await canvasStorage.writeDocument('workspace', arrangementKey(arrangement.canvasId), encodeArrangement(arrangement));
@@ -228,15 +270,28 @@ export async function seedSampleWorkspace(documents: WorkspaceRecords): Promise<
   const closure = createClosureWorkspace(documents, undefined);
   const references = await closure.references();
   const rights = { status: 'permitted', basis: 'Sample reference drawn for this sample; not a real site or app' } as const;
+  // Reuse the same PNG for each library entry and its exact graph capture, including both portrait screens.
+  const asset = (seed: number, { w, h }: { w: number; h: number }) => ({
+    bytes: renderReference(seed, w, h), mediaType: 'image/png' as const, w, h,
+  });
+  const hero = asset(0, REFERENCE_WEB);
+  const grid = asset(1, REFERENCE_WEB);
+  const confirmation = asset(2, MOBILE);
+  const express = asset(3, MOBILE);
+  const referenceShop = `${REFERENCE_BRAND} (sample)`;
   const candidates: readonly ReferenceImportCandidate[] = [
     { kind: 'screenshot', title: 'Tea shop hero with one product', source: { kind: 'url', url: 'https://tea.example.test/' }, capturedAt: '2026-11-18T10:00:00.000Z',
-      capturedBy: 'observed', tags: ['hero', 'tea', 'sample'], rights, asset: { bytes: renderReference(0), mediaType: 'image/png', w: 320, h: 200 } },
+      notes: 'The rose tin and the Shop rose button share the first screen. Try the same pairing for Earl Grey.',
+      capturedBy: 'observed', tags: ['hero', 'tea', 'sample'], rights, asset: hero },
     { kind: 'screenshot', title: 'Product grid with filter chips', source: { kind: 'url', url: 'https://tea.example.test/shop' }, capturedAt: '2026-11-18T10:20:00.000Z',
-      capturedBy: 'observed', tags: ['grid', 'filters', 'sample'], rights, asset: { bytes: renderReference(1), mediaType: 'image/png', w: 320, h: 200 } },
-    { kind: 'screenshot', title: 'Order confirmation with delivery estimate', source: { kind: 'app', platform: 'ios', appId: 'com.example.tea', appName: 'Example Tea (sample)', screen: 'confirmation' },
-      capturedAt: '2026-11-19T09:00:00.000Z', capturedBy: 'observed', tags: ['confirmation', 'sample'], rights, asset: { bytes: renderReference(2), mediaType: 'image/png', w: 320, h: 200 } },
-    { kind: 'screenshot', title: 'Express checkout sheet', source: { kind: 'app', platform: 'ios', appId: 'com.example.tea', appName: 'Example Tea (sample)', screen: 'express' },
-      capturedAt: '2026-11-19T09:30:00.000Z', capturedBy: 'observed', tags: ['checkout', 'sample'], rights, asset: { bytes: renderReference(3), mediaType: 'image/png', w: 320, h: 200 } },
+      notes: 'Taste notes sit under each blend, so shoppers can compare three teas before opening a product.',
+      capturedBy: 'observed', tags: ['grid', 'filters', 'sample'], rights, asset: grid },
+    { kind: 'screenshot', title: 'Order confirmation with delivery estimate', source: { kind: 'app', platform: 'ios', appId: 'com.example.tea', appName: referenceShop, screen: 'confirmation' },
+      notes: 'The delivery dates stay visible alongside the current shipping step.',
+      capturedAt: '2026-11-19T09:00:00.000Z', capturedBy: 'observed', tags: ['confirmation', 'sample'], rights, asset: confirmation },
+    { kind: 'screenshot', title: 'Express checkout sheet', source: { kind: 'app', platform: 'ios', appId: 'com.example.tea', appName: referenceShop, screen: 'express' },
+      notes: 'The sheet keeps the chosen tin in view and repeats the full total on the payment button.',
+      capturedAt: '2026-11-19T09:30:00.000Z', capturedBy: 'observed', tags: ['checkout', 'sample'], rights, asset: express },
   ];
   let imported = 0;
   for (const candidate of candidates) {
@@ -245,20 +300,21 @@ export async function seedSampleWorkspace(documents: WorkspaceRecords): Promise<
     imported += 1;
     if (imported <= 2) await references.library.useInProject(result.id, SAMPLE_PROJECT.id);
   }
-  const asset = (seed: number, w: number, h: number) => ({ bytes: renderReference(seed, w, h), mediaType: 'image/png' as const, w, h });
+  const relative = ({ x, y, w, h }: Box) => ({ x: x / REFERENCE_WEB.w, y: y / REFERENCE_WEB.h, w: w / REFERENCE_WEB.w, h: h / REFERENCE_WEB.h });
   const site: WebsiteTreeCandidate = {
-    kind: 'website', origin: 'https://tea.example.test', title: 'Example tea shop (sample)',
+    kind: 'website', origin: 'https://tea.example.test', title: referenceShop,
     pages: [
-      { url: 'https://tea.example.test/', title: 'Home', captures: [{ kind: 'screenshot', capturedAt: '2026-11-18T10:00:00.000Z', capturedBy: 'observed', asset: asset(0, 640, 400),
-        anchors: [{ key: 'hero', kind: 'section', label: 'Hero', rect: { x: 0, y: 0, w: 1, h: 0.55 } }, { key: 'hero-cta', kind: 'element', label: 'Primary call to action', parentKey: 'hero', rect: { x: 0.05, y: 0.4, w: 0.2, h: 0.08 } }] }] },
-      { url: 'https://tea.example.test/shop', title: 'Shop', captures: [{ kind: 'screenshot', capturedAt: '2026-11-18T10:20:00.000Z', capturedBy: 'observed', asset: asset(1, 640, 400) }] },
+      { url: 'https://tea.example.test/', title: 'Home', captures: [{ kind: 'screenshot', capturedAt: '2026-11-18T10:00:00.000Z', capturedBy: 'observed', asset: hero,
+        anchors: [{ key: 'hero', kind: 'section', label: 'Hero', rect: relative(REFERENCE_HERO) },
+          { key: 'hero-cta', kind: 'element', label: 'Primary call to action', parentKey: 'hero', rect: relative(REFERENCE_BUTTON) }] }] },
+      { url: 'https://tea.example.test/shop', title: 'Shop', captures: [{ kind: 'screenshot', capturedAt: '2026-11-18T10:20:00.000Z', capturedBy: 'observed', asset: grid }] },
     ],
   };
   const app: AppTreeCandidate = {
-    kind: 'app', platform: 'ios', appId: 'com.example.tea', title: 'Example tea app (sample)',
+    kind: 'app', platform: 'ios', appId: 'com.example.tea', title: referenceShop,
     screens: [
-      { key: 'confirmation', title: 'Confirmation', captures: [{ kind: 'screenshot', capturedAt: '2026-11-19T09:00:00.000Z', capturedBy: 'observed', asset: asset(2, 390, 844) }] },
-      { key: 'express', title: 'Express checkout', captures: [{ kind: 'screenshot', capturedAt: '2026-11-19T09:30:00.000Z', capturedBy: 'observed', asset: asset(3, 390, 844) }] },
+      { key: 'confirmation', title: 'Confirmation', captures: [{ kind: 'screenshot', capturedAt: '2026-11-19T09:00:00.000Z', capturedBy: 'observed', asset: confirmation }] },
+      { key: 'express', title: 'Express checkout', captures: [{ kind: 'screenshot', capturedAt: '2026-11-19T09:30:00.000Z', capturedBy: 'observed', asset: express }] },
     ],
     flows: [{ key: 'order', title: 'Order a tin', steps: ['express', 'confirmation'] }],
   };
