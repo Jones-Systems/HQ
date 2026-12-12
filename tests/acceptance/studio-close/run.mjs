@@ -24,9 +24,11 @@ function source(head) {
   return { head, branch };
 }
 
-async function run([flag, head, parent, ...extra]) {
-  assert.ok(flag === '--run' && /^[a-f0-9]{40}$/.test(head) && parent && !extra.length,
-    'Usage: node tests/acceptance/studio-close/run.mjs --run HEAD_SHA PRIVATE_EVIDENCE_PARENT');
+async function run([flag, head, parent, option, ...extra]) {
+  const annotation = option === '--annotation';
+  assert.ok(flag === '--run' && /^[a-f0-9]{40}$/.test(head) && parent && !extra.length
+    && (option === undefined || annotation),
+    'Usage: node tests/acceptance/studio-close/run.mjs --run HEAD_SHA PRIVATE_EVIDENCE_PARENT [--annotation]');
   assert.equal(process.cwd(), repo);
   assert.equal(process.version, 'v24.19.0');
   process.umask(0o077);
@@ -35,7 +37,7 @@ async function run([flag, head, parent, ...extra]) {
   const dir = await lstat(parent);
   assert.ok(dir.isDirectory() && dir.uid === process.getuid() && !(dir.mode & 0o077), 'Expected a private evidence parent');
   const report = {
-    schema: 'hq.studio-close/v1', source: source(head), started: new Date().toISOString(),
+    schema: annotation ? 'hq.studio-close-annotation/v1' : 'hq.studio-close/v1', source: source(head), started: new Date().toISOString(),
     node: process.version, platform: process.platform, size: { width: 1440, height: 900 }, theme: 'light',
     outcome: 'failed', steps: [], launches: [], fits: [], decoded: [], shots: [],
   };
@@ -83,7 +85,8 @@ async function run([flag, head, parent, ...extra]) {
       });
       runtime = await createRuntime(scratchParent);
       ui = await desktop({ repo, runtime, evidence, report, signal, size: report.size, theme: report.theme });
-      await journey({ ui, report, step, root: runtime.root, evidence });
+      const selected = annotation ? (await import('./annotation.mjs')).annotationJourney : journey;
+      await selected({ ui, report, step, root: runtime.root, evidence });
       assert.equal(report.launches.length, 3);
       for (const launch of report.launches) {
         assert.equal(launch.electron, report.electron);
