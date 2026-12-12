@@ -19,8 +19,16 @@ function client(bridge: ReturnType<typeof createTransportDouble>) {
 test('a live proposal reservation admits just one creator even for identical initial drafts', async () => {
   const bridge = createTransportDouble();
   const draft = { creationId: 'proposal-test', title: 'Review header' };
+  // The winning writer opens the new request, including its empty review stream.
+  bridge.failWith((route, params) => route === 'event.read' && 'stream' in params
+    && params.stream === 'design/requests/proposal-test/review'
+    ? { ok: true, value: { events: [], status: { state: 'ok' } } } : undefined);
   const attempts = await Promise.allSettled([client(bridge).createRequest(draft), client(bridge).createRequest(draft)]);
-  assert.equal(attempts.filter(attempt => attempt.status === 'fulfilled').length, 1);
+  const winners = attempts.filter(attempt => attempt.status === 'fulfilled');
+  assert.equal(winners.length, 1, attempts.map(attempt => attempt.status === 'rejected' ? String(attempt.reason) : 'created').join(', '));
+  assert.equal(winners[0]!.value.draft?.requestId, draft.creationId);
+  assert.deepEqual(winners[0]!.value.reviews, []);
+  assert.equal(bridge.calls.filter(call => call.route === 'event.read').length, 1);
   const other = attempts.find(attempt => attempt.status === 'rejected');
   assert.match(String(other?.reason), /request already exists/u);
   await assert.rejects(client(bridge).createRequest({ ...draft, title: 'Changed' }), /request already exists/u);
