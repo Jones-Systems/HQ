@@ -7,7 +7,7 @@ import {
 } from './contract.ts';
 import { acceptStatus } from './handoff.ts';
 import { continuationOf, freezeBlockers, linkOf, newDraft, revisionOf } from './draft.ts';
-import { canonicalBytes, decodeJson, digestOf } from './jcs.ts';
+import { canonicalBytes, canonicalize, decodeJson, digestOf } from './jcs.ts';
 import { buildPacket, deepFreeze, verifyPacket } from './packet.ts';
 import {
   UnsupportedSchemaError, ValidationError, brandId, parseDraft, parseFreezeRecord, parseHandoffStatus, parseReturnedCandidate,
@@ -27,6 +27,8 @@ export interface RequestSnapshot {
   readonly draft: RequestDraft | null;
   /** Exact stored bytes of the active draft. */
   readonly draftBytes: Uint8Array | null;
+  /** Storage revision paired with draftBytes, absent for legacy byte-only ports. */
+  readonly draftDocumentRevision?: number;
   /** Frozen packets in sequence order. */
   readonly packets: readonly DecisionPacket[];
   /** Drafts consumed by freezes: recoverable history, never exported. */
@@ -114,6 +116,7 @@ function keySafe<T extends string>(value: T, what: string): T {
 
 interface RequestState {
   active: DraftId | null;
+  draftDocumentRevision: number | undefined;
   readOnly: string | null;
   /** Set after an unknown write outcome; cleared only by reopening. */
   unknown: boolean;
@@ -214,7 +217,10 @@ export class RequestStore {
     };
 
     const records = await guard('Packet history', () => this.records(requestId), [] as FreezeRecord[]);
-    const storedBytes = await storage.readDocument('workspace', keys.draft(requestId));
+    const key = keys.draft(requestId);
+    const document = storage.draftDocuments ? await storage.draftDocuments.read(key) : undefined;
+    const storedBytes = document === undefined ? await storage.readDocument('workspace', key) : document?.bytes ?? null;
+    let draftDocumentRevision = document?.revision;
     const stored = storedBytes ? await guard('Draft', async () => parseDraft(decodeJson(storedBytes)), null) : null;
     if (stored && stored.requestId !== requestId) problems.push('Draft belongs to another request.');
     const reviews = await guard('Review history', async () => (await storage.readEvents('workspace', keys.review(requestId)))
@@ -245,13 +251,19 @@ export class RequestStore {
       return list;
     }, [] as HandoffStatus[]);
 
+    const consumed = stored && records.find(record => record.consumed.draftId === stored.draftId);
+    // A freeze can include unsaved edits, leaving an older draft to clean up. A divergent
+    // edit at or beyond the consumed revision is a competing save, even after a restart.
+    if (stored && consumed && stored.revision >= consumed.consumed.revision
+      && canonicalize(stored) !== canonicalize(consumed.consumedDraft)) {
+      problems.push('Another edit was saved during freeze. The saved draft and frozen packet were kept.');
+    }
     let readOnly: string | null = problems[0] ?? null;
     let draft = stored;
     if (!readOnly) {
       const head = records.at(-1) ?? null;
-      const consumed = new Set(records.map((record) => record.consumed.draftId));
       // Freeze is durable once its record exists: a consumed or missing draft becomes the record's continuation.
-      if (head && (!draft || consumed.has(draft.draftId))) {
+      if (head && (!draft || consumed)) {
         recovered.push(draft
           ? `Completed freeze of packet ${head.packet.lineage.sequence}: consumed draft cleared.`
           : `Restored the continuation of packet ${head.packet.lineage.sequence}.`);
@@ -276,21 +288,34 @@ export class RequestStore {
     let draftBytes = storedBytes;
     if (!readOnly && draft && draft !== stored) {
       draftBytes = canonicalBytes(draft);
-      await storage.writeDocument('workspace', keys.draft(requestId), draftBytes);
+      draftDocumentRevision = await this.writeDraft(requestId, draftBytes, document === null ? null : draftDocumentRevision);
     }
-    this.states.set(requestId, { active: readOnly ? null : draft?.draftId ?? null, readOnly, unknown: false });
+    this.states.set(requestId, { active: readOnly ? null : draft?.draftId ?? null, draftDocumentRevision, readOnly, unknown: false });
     return {
       requestId, draft, draftBytes, packets: records.map((record) => record.packet),
+      ...(draftDocumentRevision === undefined ? {} : { draftDocumentRevision }),
       history: records.map((record) => record.consumedDraft), reviews, candidates, sends, handoff, readOnly, recovered,
     };
   }
 
+  private async writeDraft(requestId: RequestId, bytes: Uint8Array, expectedRevision: number | null | undefined): Promise<number | undefined> {
+    const { storage } = this.ports;
+    const key = keys.draft(requestId);
+    if (storage.draftDocuments) {
+      if (expectedRevision === undefined) throw new StaleDraftError('Reopen the request to check its draft revision.');
+      return storage.draftDocuments.write(key, bytes, expectedRevision);
+    }
+    if (expectedRevision !== undefined) throw new StaleDraftError('Draft revision checks are unavailable.');
+    await storage.writeDocument('workspace', key, bytes);
+    return undefined;
+  }
+
   /** Autosave target. Only the request's active draft may be written. */
-  async saveDraft(draft: RequestDraft): Promise<Uint8Array> {
+  async saveDraft(draft: RequestDraft, expectedRevision?: number): Promise<Uint8Array> {
     const state = this.state(draft.requestId);
     if (state.active !== draft.draftId) throw new StaleDraftError('This draft was frozen or replaced; its edits now live in the continuation.');
     const bytes = canonicalBytes(parseDraft(draft));
-    await this.ports.storage.writeDocument('workspace', keys.draft(draft.requestId), bytes);
+    state.draftDocumentRevision = await this.writeDraft(draft.requestId, bytes, expectedRevision ?? state.draftDocumentRevision);
     return bytes;
   }
 
@@ -306,6 +331,7 @@ export class RequestStore {
   async freeze(draft: RequestDraft): Promise<FreezeResult> {
     const { storage, clock, ids } = this.ports;
     const state = this.state(draft.requestId);
+    const expectedRevision = state.draftDocumentRevision;
     if (state.active !== draft.draftId) throw new StaleDraftError('Only the active draft can be frozen.');
     const records = await this.records(draft.requestId);
     const head = records.at(-1)?.packet ?? null;
@@ -332,7 +358,7 @@ export class RequestStore {
     if (created === 'exists-different') throw new FreezeConflictError();
     state.active = continuation.draftId;
     try {
-      await storage.writeDocument('workspace', keys.draft(draft.requestId), canonicalBytes(continuation));
+      state.draftDocumentRevision = await this.writeDraft(draft.requestId, canonicalBytes(continuation), expectedRevision);
       return { packet, continuation, cleanup: 'done' };
     } catch {
       return { packet, continuation, cleanup: 'pending' };
@@ -356,6 +382,7 @@ export class RequestStore {
     const candidate = parseReturnedCandidate(input.candidate);
     const requestId = input.requestId;
     const state = this.state(requestId);
+    const expectedRevision = state.draftDocumentRevision;
     const records = await this.records(requestId);
     const index = records.findIndex((record) => record.packet.packetId === candidate.packet.packetId);
     const reviewed = records[index]?.packet;
@@ -389,7 +416,7 @@ export class RequestStore {
     const draft = revisionOf(active, { reviewEventId: event.eventId, candidateId: candidate.candidateId }, added, event.revisionDraftId, at);
     state.active = draft.draftId;
     try {
-      await storage.writeDocument('workspace', keys.draft(requestId), canonicalBytes(draft));
+      state.draftDocumentRevision = await this.writeDraft(requestId, canonicalBytes(draft), expectedRevision);
       return { event, draft, cleanup: 'done' };
     } catch {
       // The appended event is authoritative; autosave or the next open writes this exact draft.
