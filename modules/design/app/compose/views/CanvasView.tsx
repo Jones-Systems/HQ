@@ -21,6 +21,7 @@ import { REFERENCES_PROVIDER_ID, type ReferenceCanvasProvider } from '../referen
 
 import type { DesignWorkspace } from '../workspace.ts';
 import { useDesignProject, useDesignWorkspace } from '../workspace-context.tsx';
+import { useBoardFlow, type BoardFlowSource } from './BoardFlow.tsx';
 import { ProjectScope } from './ProjectScope.tsx';
 import { pendingPlacement, screenTarget } from '../screen-actions.ts';
 import { useScreenActions } from './ScreenActions.tsx';
@@ -100,20 +101,29 @@ function CanvasViewContent({ context, state, navigate, surface }: DesignSectionP
  * card, all from its saved flows. Reading them never blocks or fails the board: if the flows can't be read, the board
  * simply has none of them drawn.
  */
-interface BoardMarks { readonly links: readonly CanvasLink[]; readonly beads: readonly CanvasBead[]; readonly stubs: readonly CanvasStub[]; readonly flows: readonly CanvasFlowChip[] }
+interface BoardMarks {
+  readonly links: readonly CanvasLink[];
+  readonly beads: readonly CanvasBead[];
+  readonly stubs: readonly CanvasStub[];
+  readonly flows: readonly CanvasFlowChip[];
+  readonly source: BoardFlowSource | null | undefined;
+}
 function useBoardLinks(workspace: DesignWorkspace, project: ProjectContext, open: (flow: FlowDocument) => void): BoardMarks {
   const revision = useProjectContentRevision(workspace, project.id);
-  const [flows, setFlows] = useState<readonly FlowDocument[]>([]);
+  const [source, setSource] = useState<BoardFlowSource | null>();
   useEffect(() => {
     let live = true;
     const request = workspace.flowsFor(project, { revision });
     Promise.resolve(request).then(
-      (found) => { if (live) setFlows('flows' in found ? found.flows : [found.flow]); },
-      () => { if (live) setFlows([]); },
+      (found) => { if (live) setSource(found); },
+      () => { if (live) setSource(null); },
     );
     return () => { live = false; };
   }, [workspace, project.id, revision]);
-  return useMemo(() => ({ links: deriveBoardLinks(flows, open), beads: deriveBoardBeads(flows), stubs: deriveBoardStubs(flows, open), flows: deriveBoardFlows(flows, open) }), [flows, open]);
+  return useMemo(() => {
+    const flows = !source ? [] : 'flows' in source ? source.flows : [source.flow];
+    return { source, links: deriveBoardLinks(flows, open), beads: deriveBoardBeads(flows), stubs: deriveBoardStubs(flows, open), flows: deriveBoardFlows(flows, open) };
+  }, [source, open]);
 }
 
 // A sample retains its camera only in this workspace. Saved boards also keep their own position across restarts.
@@ -174,6 +184,8 @@ function LoadedCanvas({ env, project, own, state, surface, scope, navigate }: {
   const openFlows = useCallback(() => navigate({ nav: 'resources', section: 'flows' }), [navigate]);
   const openFlow = useCallback((flow: FlowDocument) => navigate({ nav: 'resources', section: 'flows', sub: itemSub(flow.id) }), [navigate]);
   const marks = useBoardLinks(workspace, project, openFlow);
+  const openProjects = () => navigate({ nav: 'projects', section: 'projects' });
+  const boardFlow = useBoardFlow(workspace, project, content.content, marks.source, openProjects);
   // The saved-flow tool writes a real hotspot. Board-only links never invoke this port.
   const connect = useMemo(() => createBoardConnectPort({
     isScreen: (placement) => env.registry.describe(placement.ref).status === 'ready',
@@ -207,7 +219,7 @@ function LoadedCanvas({ env, project, own, state, surface, scope, navigate }: {
       }}
       renderers={renderers} banner={<SourceNotice problems={sources.problems} refreshing={sources.refreshing} retry={retrySources} retried={sources.retried} />}
       links={marks.links} beads={marks.beads} stubs={marks.stubs} flows={marks.flows} connect={connect} {...(session ? { session } : {})}
-      onOpenProjects={() => navigate({ nav: 'projects', section: 'projects' })}
+      onOpenProjects={openProjects} flowFromSelection={boardFlow.flowFromSelection}
       onSessionChange={(next) => {
         if (own) state.write(canvasSessionToJson(next) as JsonValue);
         else {
@@ -219,6 +231,7 @@ function LoadedCanvas({ env, project, own, state, surface, scope, navigate }: {
         }
       }} />
     {screens.dialog}
+    {boardFlow.dialog}
   </SectionFrame>;
 }
 
