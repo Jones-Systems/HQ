@@ -10,6 +10,7 @@ import { versionLabel, type SourceVersionChoice } from '../../../requests/ui/Sou
 import { SIMULATION_LABEL } from '../runs/pipeline.ts';
 import { ReviewPlanContext } from '../../compose/review-plan.ts';
 import { resolvePacket, type RequestTarget } from '../../compose/request-navigation.ts';
+import { protectRequestDraft } from './draft-lifecycle.ts';
 import { NewRequest } from './NewRequest.tsx';
 import { ReturnedTab } from './ReturnedTab.tsx';
 import './request-page.css';
@@ -22,7 +23,7 @@ export interface WorkbenchPorts {
   loadRequests(): Promise<readonly RequestSession[]>;
   /** The project's saved versions, read fresh. */
   loadVersions(): Promise<readonly SourceVersionChoice[]>;
-  /** Writes a new private draft from one saved version. This is the only write the workbench makes. */
+  /** Writes a new private draft from one saved version. */
   createRequest(versionId: string): Promise<RequestSession>;
   readIncoming?(): string | null;
   acknowledgeIncoming?(requestId: string, available: boolean): void;
@@ -100,6 +101,12 @@ export function RequestsWorkbench({ mode, ports, compareSlot, children, target =
   const exact = wrongProject ? undefined : visible?.find(session => session.state.requestId === chosenId);
   const packet = exact && arrival?.packet ? resolvePacket(exact.state, arrival.packet) : null;
   const selected = arrival?.packet && !packet ? null : exact ?? (awaitingReview || arrival ? null : visible?.[0] ?? null);
+  const needsReview = mode === 'requests' && visible?.find(session => session !== selected
+    && (session.state.save === 'error' || (session.state.save !== 'saved' && session.state.unknown)));
+  useLayoutEffect(() => {
+    if (mode !== 'requests' || tab !== 'requests' || !selected || ports.sessionOnly) return;
+    return protectRequestDraft(selected, toast, window);
+  }, [mode, tab, selected, toast, ports.sessionOnly]);
   // A toast action can outlive its row, even if the same request is selected again later.
   const visit = useMemo(() => ({ selected, tab }), [selected, tab]);
   const active = useRef<typeof visit | null>(null);
@@ -208,6 +215,10 @@ export function RequestsWorkbench({ mode, ports, compareSlot, children, target =
     </div>}
     {requests.state.status === 'error' && <InlineNotice tone="danger" title="Requests unavailable"
       actions={[{ label: 'Try again', onAction: requests.reload }]}>Stored data was not replaced.</InlineNotice>}
+    {needsReview && <InlineNotice tone="warning" title="Another request has unsaved edits"
+      actions={[{ label: 'Review edits', onAction: () => choose(needsReview) }]}>
+      Check the draft before closing HQ.
+    </InlineNotice>}
     {visible !== null && visible.length > 0 && <RequestList sessions={visible} selectedId={selected?.state.requestId ?? null} onSelect={choose}
       sourceLabel={mode === 'requests' ? sourceLabel : undefined}
       label={mode === 'runs' ? 'Frozen requests' : 'Requests'} highlightId={highlightId} />}
