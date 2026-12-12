@@ -3428,6 +3428,65 @@
    ]
   },
   {
+   "id": "overlay.review-close",
+   "title": "Design unsaved review edits",
+   "domain": "overlay",
+   "status": "built",
+   "doc": "surfaces-overlays.md#design-unsaved-review-edits",
+   "entry": [
+    "Close the desktop window or Quit while an edit to a saved screen or live review cannot be confirmed",
+    "A pending save can finish after leaving Design"
+   ],
+   "destinations": [],
+   "sources": [
+    "apps/desktop/src/App.tsx",
+    "modules/design/app/compose/review-close.ts",
+    "modules/design/app/compose/ReviewCloseBoundary.tsx"
+   ],
+   "selectors": [
+    {
+     "kind": "name",
+     "value": "Review unsaved edits",
+     "role": "dialog"
+    },
+    {
+     "kind": "name",
+     "value": "Local review text",
+     "role": "textbox"
+    },
+    {
+     "kind": "name",
+     "value": "Keep editing",
+     "role": "button"
+    },
+    {
+     "kind": "name",
+     "value": "Allow close without saving",
+     "role": "button"
+    }
+   ],
+   "states": [
+    "Pending writes keep the window open. A successful save asks you to close again",
+    "If saving fails, copy the local text or return to the editor. HQ never retries a write with an uncertain outcome on close",
+    "The loss acknowledgement enables Allow close without saving for the next attempt only. Later edits invalidate this choice"
+   ],
+   "keyboard": [
+    "Focus starts on Keep editing. Escape returns without discarding. Tab reaches the read-only text, checkbox and actions"
+   ],
+   "shared": [
+    "Portal",
+    "Dialog",
+    "Button"
+   ],
+   "covers": [],
+   "evidence": [
+    {
+     "journey": "Close during an unconfirmed save and review local text",
+     "state": "unverified"
+    }
+   ]
+  },
+  {
    "id": "overlay.reference-lightbox",
    "title": "Reference details lightbox",
    "domain": "overlay",
@@ -5854,7 +5913,8 @@
     "Newer complete builds take priority within the scan budget. Sync skips older releases discovered late and reports when it cannot establish the order. Identical release titles keep separate cover images.",
     "After a build rotates out, the next release advances only with a verified order for the same project and filename",
     "Connected collections take turns at the front of a bounded scan. A screen that disappears during a read can prompt one rescan of the same source",
-    "If a child folder is replaced, sync pauses for its original project. Restore the original and refresh, or stop syncing and explicitly connect the replacement. Older connections without a child identity also require reconnection"
+    "If a child folder is replaced, sync pauses for its original project. Restore the original and refresh, or stop syncing and explicitly connect the replacement. Older connections without a child identity also require reconnection",
+    "Across all selected folders, connected projects get first use of the 1,200-screen limit. The list keeps its original display order. Retrying an expired image read leaves the next project's turn intact"
    ],
    "keyboard": [
     "Tab through folder controls, search, destination and actions. Activate Add & sync explicitly"
@@ -9301,7 +9361,9 @@
     "modules/design/app/compose/views/InteractiveEdit.tsx",
     "modules/design/app/compose/visual-edits.ts",
     "modules/design/app/compose/screen-places.ts",
-    "modules/design/app/compose/views/ScreenActions.tsx"
+    "modules/design/app/compose/views/ScreenActions.tsx",
+    "modules/design/app/compose/review-close.ts",
+    "modules/design/app/compose/ReviewCloseBoundary.tsx"
    ],
    "selectors": [
     {
@@ -9437,7 +9499,8 @@
     "Saved live marks retain capture geometry and version scope. A changed image cannot silently inherit another version’s notes",
     "Select a saved mockup to inspect its change details or reopen it. Edit the proposed box in the mockup editor. The original region stays fixed",
     "A deliberate version choice or review gesture remembers the exact project and verified capture. An idle first visit can follow newly saved screens",
-    "Choosing a mark while the capture loads takes priority over opening a blank mockup from Canvas"
+    "Choosing a mark while the capture loads takes priority over opening a blank mockup from Canvas",
+    "Quitting during a pending note edit starts its save and keeps the window open until you try again. A failed save opens Review unsaved edits on close"
    ],
    "keyboard": [
     "M comment, V move, L label, B box, A arrow, I ink, E erase. Mod+Z undoes and Mod+Shift+Z redoes",
@@ -9550,7 +9613,9 @@
     "modules/design/app/compose/views/CompareView.tsx",
     "modules/design/annotations/src/ui/AnnotationToolbar.tsx",
     "modules/design/compare/src/view/parts.tsx",
-    "modules/design/app/compose/annotation-session.ts"
+    "modules/design/app/compose/annotation-session.ts",
+    "modules/design/app/compose/review-close.ts",
+    "modules/design/app/compose/ReviewCloseBoundary.tsx"
    ],
    "selectors": [
     {
@@ -9578,7 +9643,8 @@
    "states": [
     "Select, Box, Arrow, Ink and Eraser share a toolbar. Each panel binds its overlay to the exact captured version",
     "No panels, live-only panels, Swipe, Matrix and Crossfade disable drawing with reasons. A live panel has no frozen image to mark. Loading a controller can fail",
-    "Frames use the pinned digest, content size, capture scroll and fit scale for mark placement. An unavailable panel can explain the hold after a tool is chosen"
+    "Frames use the pinned digest, content size, capture scroll and fit scale for mark placement. An unavailable panel can explain the hold after a tool is chosen",
+    "Compare and Feedback share close protection for a saved screen, including writes still in progress after navigating away"
    ],
    "keyboard": [
     "Tab to an icon button. Activate to choose the tool or read the disabled reason"
@@ -10721,7 +10787,9 @@
     "modules/design/app/compose/source-binding.ts",
     "modules/design/app/compose/views/SourceBinding.tsx",
     "modules/design/app/compose/interactive-drafts.ts",
-    "modules/design/app/compose/views/InteractiveDrafts.tsx"
+    "modules/design/app/compose/views/InteractiveDrafts.tsx",
+    "modules/design/app/compose/review-close.ts",
+    "modules/design/app/compose/ReviewCloseBoundary.tsx"
    ],
    "selectors": [
     {
@@ -10837,7 +10905,8 @@
     "The stage fits at up to 100%. Review sits beside it at 1180 px or when a narrower stage retains enough scale. Out-of-view, hidden, editing and overlay states hide the native surface",
     "Browse is the default. Pick and Cite require both a qualified session and agent support. The desktop host gates normal enablement on macOS. Crashes require close and reopen. Unknown outcomes hold further operations",
     "Unsent review and comment text belongs to its exact capture. The sample and missing revisions keep drafts in memory. Conflicts and uncertain writes preserve text for recovery",
-    "The visual editor reserves space for visible notifications so that Save and Undo remain separate targets"
+    "The visual editor reserves space for visible notifications so that Save and Undo remain separate targets",
+    "Closing flushes pending local review text for a saved workspace and source revision. The window stays open through confirmation. Review unsaved edits lets you copy unresolved text without sending it or replaying the write"
    ],
    "keyboard": [
     "Tab through source, viewport and open controls. Enter submits the route and Escape restores it",

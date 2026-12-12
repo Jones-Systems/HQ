@@ -125,6 +125,18 @@ Each card is a surface. Fields: **Entry points** (how a user or another surface 
 - **Shared components:** Portal, Dialog, Button
 - **Evidence:** entry points, states and selectors derived from source (no check run): `unverified`
 
+### Design unsaved review edits
+
+`overlay.review-close` · status **built** · evidence unverified
+
+- **Entry points:** Close the desktop window or Quit while an edit to a saved screen or live review cannot be confirmed · A pending save can finish after leaving Design
+- **Source:** [`App.tsx`](../../apps/desktop/src/App.tsx), [`review-close.ts`](../../modules/design/app/compose/review-close.ts), [`ReviewCloseBoundary.tsx`](../../modules/design/app/compose/ReviewCloseBoundary.tsx)
+- **Selectors:** name `Review unsaved edits` (dialog), name `Local review text` (textbox), name `Keep editing` (button), name `Allow close without saving` (button)
+- **States:** Pending writes keep the window open. A successful save asks you to close again. If saving fails, copy the local text or return to the editor. HQ never retries a write with an uncertain outcome on close. The loss acknowledgement enables Allow close without saving for the next attempt only. Later edits invalidate this choice
+- **Keyboard:** Focus starts on Keep editing. Escape returns without discarding. Tab reaches the read-only text, checkbox and actions
+- **Shared components:** Portal, Dialog, Button
+- **Evidence:** Close during an unconfirmed save and review local text: `unverified`
+
 ### Reference details lightbox
 
 `overlay.reference-lightbox` · status **built** · evidence unverified
