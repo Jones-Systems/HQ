@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { webcrypto } from 'node:crypto';
-import { Suspense } from 'react';
+import { Suspense, type ReactElement } from 'react';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { designModule as runsModule } from '../../../connector/design-module.ts';
@@ -28,6 +28,19 @@ const source = (version: string, project = alpha): SourceRef => ({
 });
 const current = () => document.querySelector('.hqr-request-row[aria-current="true"]')?.closest('li')?.getAttribute('data-hq-motion-key');
 const row = (id: string) => document.querySelector<HTMLButtonElement>(`li[data-hq-motion-key="${id}"] .hqr-request-row`)!;
+
+// Runs reads a shared promise with React.use. Wait for each transition
+// through Suspense before interacting with the new section.
+async function openPage(element: ReactElement) {
+  let view!: ReturnType<typeof render>;
+  await act(async () => { view = render(element); });
+  return {
+    unmount: view.unmount,
+    async show(next: ReactElement) {
+      await act(async () => { view.rerender(next); });
+    },
+  };
+}
 
 async function fixture(example = false) {
   const f = durableFixture();
@@ -76,11 +89,11 @@ async function fixture(example = false) {
 
 it('opens the exact superseded packet and returns to its button despite equal titles and opposing section memory', async () => {
   const { page, first, head, runs, navigate, writes, write } = await fixture();
-  const view = render(page('requests', first.id));
+  const view = await openPage(page('requests', first.id));
   const buttons = await screen.findAllByRole('button', { name: 'Open packet' });
   fireEvent.click(buttons[1]!);
   expect(navigate).toHaveBeenCalledExactlyOnceWith({ nav: 'runs', section: 'connector' });
-  view.rerender(page('connector'));
+  await view.show(page('connector'));
   await screen.findByText('Open in the connector below.');
   expect(current()).toBe(first.id);
   expect(document.querySelector('[data-opened="true"]')?.getAttribute('data-hq-motion-key')).toBe(first.packet.packetId);
@@ -90,7 +103,7 @@ it('opens the exact superseded packet and returns to its button despite equal ti
   expect(resolvePacket(first.session.state, { ...first.packet, authoringDigest: head.authoringDigest })).toBeUndefined();
   fireEvent.click(screen.getByRole('button', { name: 'Back to request' }));
   expect(navigate).toHaveBeenLastCalledWith({ nav: 'requests', section: 'requests' });
-  view.rerender(page('requests'));
+  await view.show(page('requests'));
   const returned = await screen.findAllByRole('button', { name: 'Open packet' });
   expect(current()).toBe(first.id);
   expect(document.activeElement).toBe(returned[1]);
@@ -102,9 +115,9 @@ it('opens the exact superseded packet and returns to its button despite equal ti
 
 it('opens Runs for the named request without picking a packet and clears a confirmation on row change and Back', async () => {
   const { page, first, other, runs, writes } = await fixture(true);
-  const view = render(page('requests', first.id));
+  const view = await openPage(page('requests', first.id));
   fireEvent.click(await screen.findByRole('button', { name: 'Open Runs' }));
-  view.rerender(page('connector'));
+  await view.show(page('connector'));
   await screen.findByText('No frozen request selected');
   expect(current()).toBe(first.id);
   const openConfirmation = async (sequence: number) => {
@@ -119,7 +132,7 @@ it('opens Runs for the named request without picking a packet and clears a confi
   expect(runs.controller.view().confirmation).toBeNull();
   await openConfirmation(1);
   fireEvent.click(screen.getByRole('button', { name: 'Back to request' }));
-  view.rerender(page('requests', first.id));
+  await view.show(page('requests', first.id));
   await screen.findByLabelText('What should change');
   expect(current()).toBe(other.id);
   expect(runs.controller.view().confirmation).toBeNull();
@@ -132,10 +145,10 @@ it('drops an interrupted handoff and never offers an earlier destination for an 
   other.session.edit({ type: 'set-destination', destination: { kind: 'unassigned' } });
   const unassigned = await runs.pipeline.freeze(other.session);
   if (!unassigned) throw Error('Expected an unassigned packet');
-  const view = render(page('requests', first.id));
+  const view = await openPage(page('requests', first.id));
   fireEvent.click((await screen.findAllByRole('button', { name: 'Open packet' }))[0]!);
   cancelRequestNavigation(env, 'review/canvas');
-  view.rerender(page('connector', other.id));
+  await view.show(page('connector', other.id));
   await screen.findByText('No frozen request selected');
   expect(current()).toBe(other.id);
   fireEvent.click(row(first.id));
@@ -161,9 +174,9 @@ it('discards a late connector selection after the request changes', async () => 
     await gate.promise;
     await select(session, id);
   });
-  const view = render(page('requests', first.id));
+  const view = await openPage(page('requests', first.id));
   fireEvent.click((await screen.findAllByRole('button', { name: 'Open packet' }))[1]!);
-  view.rerender(page('connector'));
+  await view.show(page('connector'));
   await waitFor(() => expect(open).toHaveBeenCalledTimes(1));
   fireEvent.click(row(other.id));
   await act(async () => { gate.resolve(); });
@@ -193,7 +206,7 @@ it('ignores foreign or stale events and never substitutes a different project fo
   expect(navigate).toHaveBeenCalledTimes(1);
   view.unmount();
   workspace.activeProject.set(beta);
-  render(page('connector', foreign.id));
+  await openPage(page('connector', foreign.id));
   await screen.findByText('This frozen packet is unavailable');
   expect(current()).toBeUndefined();
   expect(screen.queryByRole('button', { name: 'Open packet #1' })).toBeNull();
@@ -201,23 +214,23 @@ it('ignores foreign or stale events and never substitutes a different project fo
 
 it('lets Work and annotation links take precedence over Back and consumes the displaced selection', async () => {
   const { first, other, page, env } = await fixture();
-  const view = render(page('connector', first.id));
+  const view = await openPage(page('connector', first.id));
   fireEvent.click(await screen.findByRole('button', { name: 'Back to request' }));
   const acknowledge = vi.fn();
   selectReviewRequest(env, alpha.id, first.id);
-  view.rerender(page('requests', first.id, { projectId: alpha.id, resolve: vi.fn(), openCapture: vi.fn(), acknowledge,
+  await view.show(page('requests', first.id, { projectId: alpha.id, resolve: vi.fn(), openCapture: vi.fn(), acknowledge,
     incoming: { version: 1, domain: 'design', kind: 'request', projectId: alpha.id, entityId: other.id,
       title: 'Design request', returnDestination: { domain: 'design', destination: 'requests/requests' } } }));
   await waitFor(() => expect(acknowledge).toHaveBeenCalledTimes(1));
   expect(current()).toBe(other.id);
   expect(readReviewRequest(env, alpha.id)).toBe(first.id);
-  view.rerender(page('connector', other.id));
+  await view.show(page('connector', other.id));
   fireEvent.click(await screen.findByRole('button', { name: 'Back to request' }));
-  view.rerender(page('requests', other.id));
+  await view.show(page('requests', other.id));
   await waitFor(() => expect(readReviewRequest(env, alpha.id)).toBeNull());
   expect(current()).toBe(first.id);
   view.unmount();
-  render(page('requests', first.id));
+  await openPage(page('requests', first.id));
   await screen.findByLabelText('What should change');
   expect(current()).toBe(first.id);
 });

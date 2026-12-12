@@ -49,7 +49,8 @@ async function library() {
       </Suspense>
     </DesignWorkspaceContext.Provider>;
   }
-  const view = render(<View />);
+  let view!: ReturnType<typeof render>;
+  await act(async () => { view = render(<View />); });
   const picker = await screen.findByRole<HTMLSelectElement>('combobox', { name: 'Saved flows' });
   const choose = () => fireEvent.change(picker, { target: { value: other.id } });
   const removeSource = async () => { items = []; await workspace.interactive.refresh(); };

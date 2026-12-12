@@ -23,7 +23,7 @@ const first: NonNullable<JonesReviewTargets['dispatcher']> = {
   token: 'slot-one', link: 't3-thread://v2/studio/one', threadCreatedAt: '2026-01-01T00:00:00Z',
   slotStatus: 'ready', slotRevision: 11,
 };
-const replacement = { ...first, token: 'slot-two', link: 't3-thread://v2/studio/two', slotRevision: 12 };
+const replacement: typeof first = { ...first, token: 'slot-two', link: 't3-thread://v2/studio/two', slotRevision: 12 };
 
 function fakeJones() {
   const calls: [string, unknown][] = [];
