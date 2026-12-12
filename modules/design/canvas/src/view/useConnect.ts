@@ -1,8 +1,8 @@
-import { useCallback, useMemo, useRef, useState, type Dispatch, type MutableRefObject } from 'react';
+import { useCallback, useLayoutEffect, useMemo, useRef, useState, type Dispatch, type MutableRefObject } from 'react';
 import { useToast } from '@hq/ui';
 import { createActionLog, type LoggedAction, type LogOutcome } from '../action-log.ts';
 import { itemAt, orderTargets, stepTarget, type ConnectPort, type ConnectResult, type ConnectView, type RetargetChoice, type RetargetChoices } from '../connect.ts';
-import type { NodeId, Placement, Point } from '../contract.ts';
+import type { CanvasItemId, NodeId, Placement, Point } from '../contract.ts';
 import { type CanvasAction, type CanvasState } from '../controller.ts';
 import { keyCommand } from '../input.ts';
 
@@ -27,6 +27,7 @@ export interface RetargetOffer {
 }
 
 export interface UseConnectArgs {
+  readonly linkOnBoard: (from: CanvasItemId, to: CanvasItemId) => void;
   readonly port: ConnectPort | undefined;
   readonly state: CanvasState;
   readonly stateRef: MutableRefObject<CanvasState>;
@@ -42,12 +43,18 @@ export interface UseConnectArgs {
  * `ConnectPort`'s job. A link written through the port goes on an action log beside the arrangement's own history, and
  * Undo and Redo (keys, toolbar, toast) pop whichever came last across both.
  */
-export function useConnect({ port, state, stateRef, dispatch, placements, titleOf, announce }: UseConnectArgs) {
+export function useConnect({ port, state, stateRef, dispatch, placements, titleOf, announce, linkOnBoard }: UseConnectArgs) {
   const toast = useToast();
   const log = useRef(createActionLog()).current;
   const [, setVersion] = useState(0);
   const bump = useCallback(() => setVersion((version) => version + 1), []);
   const enabled = port !== undefined && !state.readOnly;
+  const previousEdit = useRef(state.editSequence);
+  useLayoutEffect(() => {
+    if (previousEdit.current === state.editSequence) return;
+    previousEdit.current = state.editSequence;
+    log.clearRedo();
+  }, [state.editSequence, log]);
 
   const [armed, setArmed] = useState(false);
   const linkingRef = useRef<Linking | null>(null);
@@ -57,8 +64,17 @@ export function useConnect({ port, state, stateRef, dispatch, placements, titleO
   const [offer, setOffer] = useState<RetargetOffer | null>(null);
 
   const byId = useCallback((id: string) => placements.find((placement) => placement.id === id) ?? null, [placements]);
-  const connectable = useMemo(() => (port ? placements.filter((placement) => port.canConnect(placement)) : []), [port, placements]);
-  const orderFor = useCallback((from: Placement) => orderTargets(from, connectable), [connectable]);
+  // A layout drag changes placements every frame. Resolve eligibility only when starting a link,
+  // then keep its ordered targets while the pointer moves.
+  const orderFor = useMemo(() => {
+    let cached: { source: Placement; targets: ReturnType<typeof orderTargets> } | undefined;
+    return (from: Placement) => {
+      if (cached && cached.source === from) return cached.targets;
+      const connectable = port ? placements.filter((placement) => port.canConnect(placement)) : [];
+      cached = { source: from, targets: orderTargets(from, connectable) };
+      return cached.targets;
+    };
+  }, [port, placements]);
 
   const showOutcome = useCallback((outcome: LogOutcome | null) => {
     if (outcome === null) return;
@@ -73,32 +89,50 @@ export function useConnect({ port, state, stateRef, dispatch, placements, titleO
     announce(said);
   }, [announce, bump, toast]);
 
-  const undoEntry = useCallback(async (entry: LoggedAction) => showOutcome(await log.undoEntry(entry)), [log, showOutcome]);
+  const historyBusy = useRef(false);
+  const runHistory = useCallback(async (run: () => Promise<LogOutcome | null>) => {
+    if (historyBusy.current) return;
+    historyBusy.current = true;
+    const before = stateRef.current.editSequence;
+    try {
+      const outcome = await run();
+      if (before !== stateRef.current.editSequence) log.clearRedo();
+      showOutcome(outcome);
+    }
+    catch { toast.error('Could not confirm the flow change. Check the flow before trying again.'); }
+    finally { historyBusy.current = false; }
+  }, [log, showOutcome, stateRef, toast]);
 
   /** A write that landed goes on the log and gets a toast with Undo; other outcomes explain whether the write was refused or uncertain. */
   const settle = useCallback((result: Exclude<ConnectResult, { status: 'choose-flow' }>, said: string) => {
     if (result.status === 'linked') {
-      const entry: LoggedAction = { summary: result.summary, marker: stateRef.current.history.past.length, undo: result.undo, redo: result.redo };
+      const entry: LoggedAction = { summary: result.summary, marker: stateRef.current.editDepth, undo: result.undo, redo: result.redo };
       log.push(entry);
+      dispatch({ type: 'clear-redo' });
       bump();
-      toast.show({ tone: 'success', title: result.message ?? said, action: { label: 'Undo', onAction: () => { void undoEntry(entry); } } });
+      toast.show({ tone: 'success', title: result.message ?? said, action: { label: 'Undo', onAction: () => { void runHistory(() => log.undoEntry(entry)); } } });
       announce(result.spoken);
       return;
     }
     toast.show({ tone: result.status === 'failed' ? 'danger' : result.status === 'not-in-a-flow' ? 'info' : 'warning', title: result.message });
     announce(result.message);
-  }, [announce, bump, log, stateRef, toast, undoEntry]);
+  }, [announce, bump, dispatch, log, stateRef, toast, runHistory]);
 
   const report = useCallback(async (from: Placement, to: Placement, flowId?: string) => {
     if (port === undefined) return;
     const result = await port.link(from, to, flowId);
+    if (result.status === 'not-in-a-flow') {
+      toast.show({ tone: 'info', title: result.message, action: { label: 'Link on board', onAction: () => linkOnBoard(from.id, to.id) } });
+      announce(result.message);
+      return;
+    }
     if (result.status === 'choose-flow') {
       setChoice({ from, to, flows: result.flows });
       announce('Choose which flow gets this link.');
       return;
     }
     settle(result, `Linked ${titleOf(from.id)} → ${titleOf(to.id)} in ${result.status === 'linked' ? result.flowTitle : ''}`);
-  }, [announce, port, settle, titleOf]);
+  }, [announce, linkOnBoard, port, settle, titleOf, toast]);
 
   const startRetarget = useCallback(async (flow: string, hotspot: string) => {
     const retarget = port?.retarget;
@@ -180,7 +214,7 @@ export function useConnect({ port, state, stateRef, dispatch, placements, titleO
       if (event.ctrlKey || event.metaKey || event.altKey || (event.key !== 'c' && event.key !== 'C')) return false;
       const [only] = stateRef.current.selection;
       const selected = stateRef.current.selection.length === 1 && only !== undefined ? byId(only) : null;
-      if (selected !== null && connectable.some((placement) => placement.id === selected.id)) { startKeyboard(selected); return true; }
+      if (selected !== null && port?.canConnect(selected)) { startKeyboard(selected); return true; }
       setArmed(!armed);
       announce(armed ? 'Connect tool off.' : 'Connect tool on. Drag from one screen to another to link them. Press Escape to stop.');
       return true;
@@ -188,7 +222,7 @@ export function useConnect({ port, state, stateRef, dispatch, placements, titleO
     onPointerStart: (id, altKey) => {
       if (!armed && !altKey) return false;
       const placement = byId(id);
-      if (placement === null || !connectable.some((item) => item.id === placement.id)) return false;
+      if (placement === null || !port?.canConnect(placement)) return false;
       setLinking({ from: id, target: null, pointer: null, via: 'pointer' });
       return true;
     },
@@ -205,29 +239,27 @@ export function useConnect({ port, state, stateRef, dispatch, placements, titleO
     onCancel: () => { if (linkingRef.current !== null) cancel(); },
   };
 
-  const runUndo = useCallback(async (edits: number) => showOutcome(await log.undo(edits)), [log, showOutcome]);
-  const runRedo = useCallback(async (edits: number) => showOutcome(await log.redo(edits)), [log, showOutcome]);
-
   /** Undo and Redo from any source reach the newest entry across the arrangement and the flow log. */
   const guardedDispatch = useCallback((action: CanvasAction) => {
     const current = stateRef.current;
-    const edits = current.history.past.length;
+    const edits = current.editDepth;
     const command = action.type === 'key' ? keyCommand(action.input, action.platform, current.selection.length > 0) : null;
     const undo = action.type === 'undo' || command?.kind === 'undo';
     const redo = action.type === 'redo' || command?.kind === 'redo';
-    if (undo && log.canUndo(edits)) { void runUndo(edits); return; }
-    if (redo && log.canRedo(edits)) { void runRedo(edits); return; }
+    if ((undo || redo) && (historyBusy.current || current.gesture || current.readOnly)) return;
+    if (undo && log.canUndo(edits)) { void runHistory(() => log.undo(edits)); return; }
+    if (redo && log.canRedo(edits)) { void runHistory(() => log.redo(edits)); return; }
     dispatch(action);
-  }, [dispatch, log, runRedo, runUndo, stateRef]);
+  }, [dispatch, log, runHistory, stateRef]);
 
-  const undoPlacement = useCallback((history: CanvasState['history'], count: number): boolean => {
+  const undoPlacement = useCallback((history: CanvasState['history']): boolean => {
     const current = stateRef.current;
-    if (current.history !== history || current.readOnly || current.gesture !== null || log.canUndo(history.past.length)) return false;
-    for (let step = 0; step < count; step += 1) dispatch({ type: 'undo' });
+    if (current.history !== history || current.readOnly || current.gesture !== null || historyBusy.current || log.canUndo(current.editDepth)) return false;
+    dispatch({ type: 'undo' });
     return true;
   }, [dispatch, log, stateRef]);
 
-  const edits = state.history.past.length;
+  const edits = state.editDepth;
   return {
     view,
     armed: enabled && armed,
@@ -243,7 +275,7 @@ export function useConnect({ port, state, stateRef, dispatch, placements, titleO
     dispatch: guardedDispatch,
     undoPlacement,
     canUndo: log.canUndo(edits),
-    canRedo: log.canRedo(edits),
+    canRedo: state.editSequence === previousEdit.current && log.canRedo(edits),
     linking: linking !== null,
     enabled,
   };

@@ -1,9 +1,8 @@
 /**
- * Links drawn between placed items: where one screen leads to another. They are derived from a source the canvas does
- * not own (a saved flow), never stored in the arrangement, and a link is drawn only when both ends are placed on the
- * board. Nothing here changes the arrangement; a link has no position of its own and follows its two frames.
+ * Saved flows point to exact revisions. Board-only links point to placements, so two copies of the same
+ * screen can lead to different places. Both kinds follow the frames and hide when either end is missing.
  */
-import type { CanvasArrangement, Placement, Point, Rect } from './contract.ts';
+import type { BoardConnection, CanvasArrangement, Placement, Point, Rect } from './contract.ts';
 
 /** One end of a link: the exact revision a placement pins. A link never binds to "the latest". */
 export interface LinkEnd {
@@ -31,6 +30,7 @@ export interface CanvasLink {
 
 export interface ResolvedLink {
   readonly link: CanvasLink;
+  readonly connection?: BoardConnection;
   readonly from: Placement;
   readonly to: Placement;
   /** SVG path in world units, from the edge of one frame to the edge of the other. */
@@ -48,7 +48,21 @@ export interface ResolvedLink {
 /** Links between the same two frames run side by side this far apart (world units), so their labels do not stack. */
 export const LANE_GAP = 44;
 
-const matches = (placement: Placement, end: LinkEnd): boolean => placement.ref.providerId === end.providerId && placement.ref.revision === end.revision;
+const endKey = (end: LinkEnd): string => JSON.stringify([end.providerId, end.revision]);
+
+function byEnd(items: readonly Placement[]) {
+  const map = new Map<string, Placement[]>();
+  for (const item of items) {
+    if (item.hidden) continue;
+    const key = endKey(item.ref);
+    const entries = map.get(key);
+    if (entries) entries.push(item);
+    else map.set(key, [item]);
+  }
+  return (end: LinkEnd): readonly Placement[] => map.get(endKey(end)) ?? [];
+}
+
+export const connectionId = (connection: Pick<BoardConnection, 'from' | 'to'>): string => `@board/${connection.from}/${connection.to}`;
 
 const middleX = (frame: Rect) => frame.x + frame.width / 2;
 const middleY = (frame: Rect) => frame.y + frame.height / 2;
@@ -82,14 +96,25 @@ export function connect(a: Rect, b: Rect, lane = 0): Pick<ResolvedLink, 'path' |
  * The links whose two ends are both placed and visible, drawn between the first matching placement for each end. A link
  * to something that is not on the board is left out here (it still exists in its source), and a placement is never linked to itself.
  */
-export function resolveLinks(arrangement: Pick<CanvasArrangement, 'items'>, links: readonly CanvasLink[]): readonly ResolvedLink[] {
-  const visible = arrangement.items.filter((item) => !item.hidden);
-  const ends: { readonly link: CanvasLink; readonly from: Placement; readonly to: Placement }[] = [];
+export function resolveLinks(arrangement: Pick<CanvasArrangement, 'items' | 'connections'>, links: readonly CanvasLink[]): readonly ResolvedLink[] {
+  if (!links.length && !arrangement.connections?.length) return [];
+  const visible = byEnd(arrangement.items);
+  const ends: Pick<ResolvedLink, 'link' | 'from' | 'to' | 'connection'>[] = [];
   for (const link of links) {
-    const from = visible.find((item) => matches(item, link.from));
-    const to = visible.find((item) => matches(item, link.to));
+    const from = visible(link.from)[0];
+    const to = visible(link.to)[0];
     if (from === undefined || to === undefined || from.id === to.id) continue;
     ends.push({ link, from, to });
+  }
+  if (arrangement.connections?.length) {
+    const placed = new Map(arrangement.items.map((item) => [item.id, item]));
+    for (const connection of arrangement.connections) {
+      const from = placed.get(connection.from);
+      const to = placed.get(connection.to);
+      if (!from || !to || from.hidden || to.hidden) continue;
+      const link: CanvasLink = { id: connectionId(connection), label: connection.label, from: from.ref, to: to.ref, kind: 'forward', group: 'Board only' };
+      ends.push({ link, from, to, connection });
+    }
   }
   // Links between the same two frames, in either direction, are spread into lanes, in the order they were given.
   const pairKey = (item: { readonly from: Placement; readonly to: Placement }) => [item.from.id, item.to.id].sort().join('\u0000');
@@ -179,10 +204,18 @@ export const STUB_INSET = 22;
 
 /** The beads of each visible placement that pins a version a flow has a step for. Cards no flow mentions are left out. */
 export function resolveBeads(arrangement: Pick<CanvasArrangement, 'items'>, beads: readonly CanvasBead[]): readonly ResolvedBead[] {
+  if (!beads.length) return [];
+  const groups = new Map<string, CanvasBead[]>();
+  for (const bead of beads) {
+    const key = endKey(bead.end);
+    const group = groups.get(key);
+    if (group) group.push(bead);
+    else groups.set(key, [bead]);
+  }
   const out: ResolvedBead[] = [];
   for (const placement of arrangement.items) {
     if (placement.hidden) continue;
-    const mine = beads.filter((bead) => matches(placement, bead.end));
+    const mine = groups.get(endKey(placement.ref)) ?? [];
     if (mine.length === 0) continue;
     out.push({ placement, beads: mine, shown: mine.slice(0, MAX_BEADS), more: Math.max(0, mine.length - MAX_BEADS) });
   }
@@ -195,16 +228,17 @@ export function resolveBeads(arrangement: Pick<CanvasArrangement, 'items'>, bead
  * source draws nothing.
  */
 export function resolveStubs(arrangement: Pick<CanvasArrangement, 'items'>, stubs: readonly CanvasStub[], links: readonly CanvasLink[]): readonly ResolvedStub[] {
-  const visible = arrangement.items.filter((item) => !item.hidden);
+  if (!stubs.length && !links.length) return [];
+  const visible = byEnd(arrangement.items);
   const wanted: Omit<ResolvedStub, 'start' | 'end'>[] = [];
   for (const stub of stubs) {
-    const at = visible.find((item) => matches(item, stub.from));
+    const at = visible(stub.from)[0];
     if (at === undefined) continue;
     wanted.push({ id: stub.id, kind: stub.kind, label: stub.label, at, ...(stub.detail ? { detail: stub.detail } : {}), ...(stub.group ? { group: stub.group } : {}), ...(stub.flow ? { flow: stub.flow } : {}), ...(stub.hotspot ? { hotspot: stub.hotspot } : {}), ...(stub.action ? { action: stub.action } : {}), ...(stub.open ? { open: stub.open } : {}) });
   }
   for (const link of links) {
-    const at = visible.find((item) => matches(item, link.from));
-    if (at === undefined || visible.some((item) => matches(item, link.to))) continue;
+    const at = visible(link.from)[0];
+    if (at === undefined || visible(link.to).length > 0) continue;
     wanted.push({ id: `${link.id}:unplaced`, kind: 'unplaced', label: `${link.label} · not on board`, detail: link.label, at, ...(link.group ? { group: link.group } : {}), ...(link.open ? { open: link.open } : {}) });
   }
   const used = new Map<string, number>();
@@ -242,12 +276,13 @@ export interface FlowChipState {
 
 /** For each flow, how many of its screens are on the board and which cards they are. */
 export function flowChipStates(arrangement: Pick<CanvasArrangement, 'items'>, chips: readonly CanvasFlowChip[]): readonly FlowChipState[] {
-  const visible = arrangement.items.filter((item) => !item.hidden);
+  if (!chips.length) return [];
+  const visible = byEnd(arrangement.items);
   return chips.map((chip) => {
     const cards = new Set<string>();
     let placed = 0;
     for (const end of chip.screens) {
-      const found = visible.filter((item) => matches(item, end));
+      const found = visible(end);
       if (found.length > 0) placed += 1;
       for (const item of found) cards.add(item.id);
     }

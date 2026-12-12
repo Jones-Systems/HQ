@@ -1,0 +1,181 @@
+// @vitest-environment happy-dom
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { toastStore } from '@hq/ui';
+import { arrangementKey, decodeArrangement, encodeArrangement } from '../../src/codec.ts';
+import type { CanvasStoragePort } from '../../src/contract.ts';
+import { createFakeStorage, createSequentialIds } from '../../src/fakes.ts';
+import { createProviderRegistry } from '../../src/providers.ts';
+import { CanvasWorkspace } from '../../src/view/CanvasWorkspace.tsx';
+import { detectPlatform } from '../../src/view/CanvasView.tsx';
+import { A, B, CANVAS, PROJECT, sampleArrangement, sampleProvider } from '../fixtures.ts';
+
+afterEach(() => { cleanup(); toastStore.dismiss(); vi.restoreAllMocks(); });
+
+const seeded = () => createFakeStorage({ [arrangementKey(CANVAS)]: encodeArrangement(sampleArrangement()) });
+const surface = () => screen.getByRole('application');
+const card = (id: string) => document.querySelector<HTMLElement>(`[data-node-id="${id}"]`)!;
+const press = (key: string, extra: KeyboardEventInit = {}) => fireEvent.keyDown(surface(), { key, ...extra });
+const mod = detectPlatform() === 'mac' ? { metaKey: true } : { ctrlKey: true };
+const clickFrame = (id: string, shiftKey = false) => {
+  fireEvent.pointerDown(card(id), { button: 0, pointerId: 1, clientX: 20, clientY: 20, shiftKey });
+  fireEvent.pointerUp(surface(), { pointerId: 1, clientX: 20, clientY: 20 });
+};
+
+function mount(storage: CanvasStoragePort = seeded()) {
+  const registry = createProviderRegistry();
+  const provider = sampleProvider();
+  registry.register(provider);
+  const ids = createSequentialIds();
+  const view = render(<CanvasWorkspace storage={storage} registry={registry} ids={ids} projectId={PROJECT} canvasId={CANVAS} />);
+  return { ...view, provider };
+}
+
+describe('working directly on the board', () => {
+  it('starts from the latest exact pins and undoes and redoes the entire placement as one step', async () => {
+    mount(createFakeStorage());
+    fireEvent.click(await screen.findByRole('button', { name: 'Add latest versions (2)' }));
+    expect(screen.getByRole('button', { name: 'Home v2' }).getAttribute('aria-pressed')).toBe('true');
+    expect(screen.getByRole('button', { name: 'Pricing v7' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Home v1' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Undo' }));
+    expect(screen.getByRole('button', { name: 'Choose versions' })).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Redo' }));
+    expect(surface().querySelectorAll('[data-node-id]')).toHaveLength(2);
+  });
+
+  it('keeps explicit revision choices as the search changes and places them together', async () => {
+    mount(createFakeStorage());
+    fireEvent.click(await screen.findByRole('button', { name: 'Choose versions' }));
+    const picker = within(screen.getByRole('region', { name: 'Start a board' }));
+    const search = picker.getByRole('searchbox');
+    fireEvent.change(search, { target: { value: 'home' } });
+    fireEvent.click(picker.getByRole('checkbox', { name: 'Select Home v1' }));
+    fireEvent.change(search, { target: { value: 'pricing' } });
+    fireEvent.click(picker.getByRole('checkbox', { name: 'Select Pricing v7' }));
+    fireEvent.click(picker.getByRole('button', { name: 'Add 2 selected' }));
+    expect(screen.getByRole('button', { name: 'Home v1' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Home v2' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Pricing v7' })).toBeTruthy();
+  });
+
+  it('renames inline by double click, cancels F2 with Escape and leaves typing out of board shortcuts', async () => {
+    mount();
+    await screen.findByRole('button', { name: 'Home v1' });
+    fireEvent.doubleClick(card(A), { button: 0 });
+    const field = screen.getByRole('textbox', { name: 'Rename frame' });
+    fireEvent.change(field, { target: { value: 'Entry point' } });
+    fireEvent.keyDown(field, { key: 'Delete' });
+    fireEvent.keyDown(field, { key: 'Enter' });
+    expect(card(A).getAttribute('aria-label')).toBe('Entry point');
+    expect(document.activeElement).toBe(card(A));
+    press('F2');
+    const again = screen.getByRole('textbox', { name: 'Rename frame' });
+    fireEvent.change(again, { target: { value: 'Discard me' } });
+    fireEvent.keyDown(again, { key: 'Escape' });
+    expect(card(A).getAttribute('aria-label')).toBe('Entry point');
+    fireEvent.click(screen.getByRole('button', { name: 'Undo' }));
+    expect(card(A).getAttribute('aria-label')).toBe('Home v1');
+  });
+
+  it('supports keyboard grouping, one-step copies, and board-only links between two placements', async () => {
+    mount();
+    await screen.findByRole('button', { name: 'Home v1' });
+    clickFrame(A);
+    clickFrame(B, true);
+    press('g', mod);
+    expect(screen.getByRole('group', { name: 'Artboard Group 2' })).toBeTruthy();
+    press('d', mod);
+    expect(surface().querySelectorAll('.hq-canvas-item')).toHaveLength(5);
+    fireEvent.click(screen.getByRole('button', { name: 'Undo' }));
+    expect(surface().querySelectorAll('.hq-canvas-item')).toHaveLength(3);
+    clickFrame(A);
+    clickFrame(B, true);
+    press('C', { shiftKey: true });
+    expect(screen.getByRole('heading', { name: 'Board link' })).toBeTruthy();
+    const name = screen.getByRole('textbox', { name: 'Link label' });
+    fireEvent.change(name, { target: { value: 'Go home' } });
+    fireEvent.blur(name);
+    expect(surface().querySelector('.hq-canvas-link-label')?.textContent).toContain('Go home');
+    press('Delete');
+    expect(surface().querySelector('.hq-canvas-link-label')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Undo' }));
+    expect(surface().querySelector('.hq-canvas-link-label')?.textContent).toContain('Go home');
+  });
+
+  it('cancels a lost resize capture, then commits a complete resize as one step', async () => {
+    mount();
+    await screen.findByRole('button', { name: 'Home v1' });
+    clickFrame(A);
+    const original = card(A).style.width;
+    const resize = () => {
+      const corner = surface().querySelector('[data-resize-handle="se"]')!;
+      fireEvent.pointerDown(corner, { button: 0, pointerId: 2, clientX: 60, clientY: 60 });
+      fireEvent.pointerMove(surface(), { pointerId: 2, clientX: 100, clientY: 95 });
+      expect(card(A).style.width).not.toBe(original);
+    };
+    resize();
+    fireEvent.lostPointerCapture(surface(), { pointerId: 2 });
+    expect(card(A).style.width).toBe(original);
+    resize();
+    fireEvent.pointerUp(surface(), { pointerId: 2, clientX: 100, clientY: 95 });
+    expect(card(A).style.width).not.toBe(original);
+    fireEvent.click(screen.getByRole('button', { name: 'Undo' }));
+    expect(card(A).style.width).toBe(original);
+  });
+
+  it('pans a multi-selection without re-describing each frame or changing the selection', async () => {
+    const { provider } = mount();
+    await screen.findByRole('button', { name: 'Home v1' });
+    clickFrame(A);
+    clickFrame(B, true);
+    const before = provider.calls.filter((call) => call.method === 'describe').length;
+    press(' ', { code: 'Space' });
+    fireEvent.pointerDown(surface(), { button: 0, pointerId: 3, clientX: 30, clientY: 30 });
+    fireEvent.pointerMove(surface(), { pointerId: 3, clientX: 46, clientY: 48 });
+    fireEvent.pointerUp(surface(), { pointerId: 3 });
+    fireEvent.keyUp(surface(), { key: ' ', code: 'Space' });
+    expect(surface().querySelectorAll('.hq-canvas-item[data-selected]')).toHaveLength(2);
+    expect(provider.calls.filter((call) => call.method === 'describe')).toHaveLength(before);
+  });
+});
+
+describe('saving through navigation', () => {
+  it('flushes a pending edit once and serializes an immediate reopen behind it', async () => {
+    const store = seeded();
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => { release = resolve; });
+    const storage: CanvasStoragePort = {
+      readDocument: store.readDocument,
+      async writeDocument(namespace, key, record) { await gate; await store.writeDocument(namespace, key, record); },
+    };
+    const first = mount(storage);
+    await screen.findByRole('button', { name: 'Home v1' });
+    clickFrame(A);
+    press('ArrowRight');
+    first.unmount();
+    mount(storage);
+    expect(card(A)).toBeNull();
+    release();
+    await screen.findByRole('button', { name: 'Home v1' });
+    expect(card(A).style.left).toBe('41px');
+    expect(store.writes).toHaveLength(1);
+    expect(decodeArrangement(store.writes[0]!.text).ok).toBe(true);
+  });
+
+  it('preserves a failed draft on return, and never overwrites a concurrently changed document', async () => {
+    const store = seeded();
+    const first = mount(store);
+    await screen.findByRole('button', { name: 'Home v1' });
+    clickFrame(A);
+    press('ArrowDown');
+    const external = encodeArrangement({ ...sampleArrangement(), grid: { snap: false, size: 32 } });
+    store.documents.set(`workspace:${arrangementKey(CANVAS)}`, external);
+    first.unmount();
+    mount(store);
+    await waitFor(() => expect(document.querySelector('[data-status="conflict"]')).not.toBeNull());
+    expect(card(A).style.top).toBe('41px');
+    expect(store.writes).toHaveLength(0);
+    expect(store.documents.get(`workspace:${arrangementKey(CANVAS)}`)).toBe(external);
+  });
+});

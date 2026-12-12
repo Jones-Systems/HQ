@@ -1,5 +1,5 @@
 import {
-  ARRANGEMENT_SCHEMA, isIdentifier, type Artboard, type ArtboardId, type CanvasArrangement, type CanvasId,
+  ARRANGEMENT_SCHEMA, MAX_LABEL, MAX_NODES, isIdentifier, validLabel, type Artboard, type ArtboardId, type CanvasArrangement, type CanvasId,
   type CanvasItemId, type CanvasStoragePort, type GridSettings, type Placement, type ProjectId, type ProviderId, type Rect,
 } from './contract.ts';
 
@@ -34,12 +34,17 @@ class Invalid extends Error {}
 
 function fail(message: string): never { throw new Invalid(message); }
 
-function object(value: unknown, where: string, allowed: readonly string[]): Json {
+function object(value: unknown, where: string, allowed: readonly string[], optional: readonly string[] = []): Json {
   if (typeof value !== 'object' || value === null || Array.isArray(value)) fail(`${where} must be an object`);
   const record = value as Json;
-  for (const key of Object.keys(record)) if (!allowed.includes(key)) fail(`${where} has unknown field ${JSON.stringify(key)}`);
+  for (const key of Object.keys(record)) if (!allowed.includes(key) && !optional.includes(key)) fail(`${where} has unknown field ${JSON.stringify(key)}`);
   for (const key of allowed) if (!(key in record)) fail(`${where} is missing ${key}`);
   return record;
+}
+
+function label(value: unknown, where: string): string {
+  if (typeof value !== 'string' || !validLabel(value)) fail(`${where} must be a label`);
+  return value;
 }
 
 function id(value: unknown, where: string): string {
@@ -80,32 +85,33 @@ export function decodeArrangement(source: string): DecodeResult {
     if (match && Number(match[1]) > 1) return { ok: false, reason: 'future-schema', message: `Unsupported future schema ${schema}` };
   }
   try {
-    const root = object(parsed, 'arrangement', ['schema', 'canvasId', 'projectId', 'grid', 'artboards', 'items']);
+    const root = object(parsed, 'arrangement', ['schema', 'canvasId', 'projectId', 'grid', 'artboards', 'items'], ['connections']);
     if (root.schema !== ARRANGEMENT_SCHEMA) fail('arrangement.schema is not supported');
     const gridRecord = object(root.grid, 'grid', ['size', 'snap']);
     if (typeof gridRecord.size !== 'number' || !Number.isInteger(gridRecord.size) || gridRecord.size < 1 || gridRecord.size > 512) fail('grid.size must be an integer 1..512');
     const grid: GridSettings = { size: gridRecord.size, snap: bool(gridRecord.snap, 'grid.snap') };
     if (!Array.isArray(root.artboards) || !Array.isArray(root.items)) fail('artboards and items must be arrays');
-    if (root.artboards.length + root.items.length > 20000) fail('arrangement is too large');
+    if (root.artboards.length + root.items.length > MAX_NODES) fail('arrangement is too large');
     const seen = new Set<string>();
     const unique = (value: string, where: string) => { if (seen.has(value)) fail(`${where} duplicates ${value}`); seen.add(value); return value; };
     const artboards: Artboard[] = root.artboards.map((entry, index) => {
       const where = `artboards[${index}]`;
       const record = object(entry, where, ['id', 'name', 'frame', 'locked']);
       return {
-        id: unique(id(record.id, `${where}.id`), where) as ArtboardId, name: text(record.name, `${where}.name`, 200),
+        id: unique(id(record.id, `${where}.id`), where) as ArtboardId, name: text(record.name, `${where}.name`, MAX_LABEL),
         frame: rect(record.frame, `${where}.frame`), locked: bool(record.locked, `${where}.locked`),
       };
     });
     const boards = new Set(artboards.map((board) => board.id as string));
     const items: Placement[] = root.items.map((entry, index) => {
       const where = `items[${index}]`;
-      const record = object(entry, where, ['id', 'ref', 'frame', 'artboardId', 'locked', 'hidden']);
+      const record = object(entry, where, ['id', 'ref', 'frame', 'artboardId', 'locked', 'hidden'], ['label']);
       const ref = object(record.ref, `${where}.ref`, ['providerId', 'entityId', 'revision']);
       const artboard = record.artboardId === null ? null : id(record.artboardId, `${where}.artboardId`);
       if (artboard !== null && !boards.has(artboard)) fail(`${where}.artboardId references a missing artboard`);
       return {
         id: unique(id(record.id, `${where}.id`), where) as CanvasItemId,
+        ...(record.label === undefined ? {} : { label: label(record.label, `${where}.label`) }),
         ref: {
           providerId: id(ref.providerId, `${where}.ref.providerId`) as ProviderId,
           entityId: text(ref.entityId, `${where}.ref.entityId`, 300),
@@ -115,11 +121,26 @@ export function decodeArrangement(source: string): DecodeResult {
         locked: bool(record.locked, `${where}.locked`), hidden: bool(record.hidden, `${where}.hidden`),
       };
     });
+    const connections = root.connections;
+    if (connections !== undefined && (!Array.isArray(connections) || connections.length > MAX_NODES)) fail('Invalid board links');
+    const pairs = new Set<string>();
+    const placed = new Set(items.map((item) => item.id));
+    const links = Array.isArray(connections) ? connections.map((entry: unknown, index) => {
+      const where = `connections[${index}]`;
+      const link = object(entry, where, ['from', 'to', 'label']);
+      const from = id(link.from, where) as CanvasItemId;
+      const to = id(link.to, where) as CanvasItemId;
+      const pair = `${from}/${to}`;
+      if (!placed.has(from) || !placed.has(to) || from === to || pairs.has(pair)) fail(`${where} has invalid endpoints`);
+      pairs.add(pair);
+      return { from, to, label: label(link.label, where) };
+    }) : undefined;
     return {
       ok: true,
       arrangement: {
         schema: ARRANGEMENT_SCHEMA, canvasId: id(root.canvasId, 'canvasId') as CanvasId,
         projectId: id(root.projectId, 'projectId') as ProjectId, grid, artboards, items,
+        ...(links ? { connections: links } : {}),
       },
     };
   } catch (error) {
@@ -140,12 +161,13 @@ export type LoadResult =
   /** Stored text could not be loaded as editable. It is kept untouched and is never overwritten. */
   | { readonly status: 'read-only'; readonly reason: 'future-schema' | 'invalid' | 'mismatch'; readonly message: string; readonly text: string };
 
-export async function loadArrangement(storage: CanvasStoragePort, canvas: CanvasId): Promise<LoadResult> {
+export async function loadArrangement(storage: CanvasStoragePort, canvas: CanvasId, project?: ProjectId): Promise<LoadResult> {
   const stored = await storage.readDocument('workspace', arrangementKey(canvas));
   if (stored === null) return { status: 'missing' };
   const decoded = decodeArrangement(stored);
   if (!decoded.ok) return { status: 'read-only', reason: decoded.reason, message: decoded.message, text: stored };
   if (decoded.arrangement.canvasId !== canvas) return { status: 'read-only', reason: 'mismatch', message: 'Stored arrangement belongs to another canvas', text: stored };
+  if (project !== undefined && decoded.arrangement.projectId !== project) return { status: 'read-only', reason: 'mismatch', message: 'Stored arrangement belongs to another project', text: stored };
   return { status: 'loaded', arrangement: decoded.arrangement, baseText: stored };
 }
 
@@ -165,8 +187,15 @@ export async function saveArrangement(storage: CanvasStoragePort, arrangement: C
   const key = arrangementKey(arrangement.canvasId);
   const next = encodeArrangement(arrangement);
   const current = await storage.readDocument('workspace', key);
-  if (current !== baseText) return { status: 'conflict', currentText: current };
   if (current === next) return { status: 'unchanged', baseText: next };
-  await storage.writeDocument('workspace', key, next);
+  if (current !== baseText) return { status: 'conflict', currentText: current };
+  try {
+    await storage.writeDocument('workspace', key, next);
+  } catch (error) {
+    // A lost acknowledgement is not evidence that the write failed. Read back before offering a retry.
+    const observed = await storage.readDocument('workspace', key);
+    if (observed === baseText) throw error;
+    if (observed !== next) return { status: 'conflict', currentText: observed };
+  }
   return { status: 'saved', baseText: next };
 }

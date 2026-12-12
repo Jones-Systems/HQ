@@ -1,15 +1,17 @@
 import {
-  isValidElement, useCallback, useEffect, useLayoutEffect, useRef, useState,
+  isValidElement, memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState,
   type CSSProperties, type Dispatch, type ReactNode, type PointerEvent as ReactPointerEvent,
 } from 'react';
 import type { CanvasItemDescriptor, NodeId, Placement, Point, Rect } from '../contract.ts';
 import { handlesKey, visibleArrangement, type CanvasAction, type CanvasState } from '../controller.ts';
 import { edgeAnchor, type ConnectView } from '../connect.ts';
-import { screenToWorld, worldToScreen } from '../geometry.ts';
+import { ensureVisible, intersects, screenToWorld, visibleWorld, worldToScreen } from '../geometry.ts';
 import { keyCommand, type Platform } from '../input.ts';
 import { fallbackTitle, PROVENANCE_LABELS } from '../inspector.ts';
 import type { ResolvedBead, ResolvedLink, ResolvedStub } from '../links.ts';
-import type { ProviderRegistry } from '../providers.ts';
+import type { Description, ProviderRegistry } from '../providers.ts';
+import { RESIZE_HANDLES } from '../snap.ts';
+import { LabelInput } from './LabelInput.tsx';
 import { cameraStyle, useCameraMotion } from './camera-motion.ts';
 
 /**
@@ -29,6 +31,7 @@ export interface CanvasViewProps {
   readonly state: CanvasState;
   readonly dispatch: Dispatch<CanvasAction>;
   readonly registry: ProviderRegistry;
+  readonly registryVersion?: number;
   readonly platform: Platform;
   /** Optional per-provider renderers supplied by root. Missing renderers show a labelled card. */
   readonly renderers?: Readonly<Record<string, CanvasItemRenderer>>;
@@ -38,7 +41,7 @@ export interface CanvasViewProps {
    * loads appear without moving. Default true.
    */
   readonly settled?: boolean;
-  /** Links between placed items, drawn behind the frames and selectable. Derived elsewhere; the canvas never stores them. */
+  /** Links between placed items, drawn behind the frames and selectable. */
   readonly links?: readonly ResolvedLink[];
   /** Step numbers for the flows a card is in, drawn above its top-left corner, outside the capture. */
   readonly beads?: readonly ResolvedBead[];
@@ -158,16 +161,15 @@ const sentence = (kind: string) => {
   return words.charAt(0).toUpperCase() + words.slice(1);
 };
 
-function ItemContent({ placement, registry, renderers, zoom }: {
-  placement: Placement; registry: ProviderRegistry; renderers: Readonly<Record<string, CanvasItemRenderer>>; zoom: number;
+function ItemContent({ placement, description, renderers, title, compact, tiny }: {
+  placement: Placement; description: Description; renderers: Readonly<Record<string, CanvasItemRenderer>>; title: string; compact: boolean; tiny: boolean;
 }) {
-  const description = registry.describe(placement.ref);
   if (description.status !== 'ready') {
     const reason = description.status === 'missing-provider' ? 'Provider not available'
       : description.status === 'missing-item' ? 'Revision not found' : description.message;
     return <div className="hq-canvas-card is-missing">
       <div className="hq-canvas-card-body"><div className="hq-canvas-placeholder"><span>{reason}</span></div></div>
-      <div className="hq-canvas-caption"><strong title={fallbackTitle(placement.ref)}>{fallbackTitle(placement.ref)}</strong></div>
+      <div className="hq-canvas-caption"><strong title={title}>{title}</strong></div>
     </div>;
   }
   const { descriptor } = description;
@@ -175,36 +177,41 @@ function ItemContent({ placement, registry, renderers, zoom }: {
   const drawn = renderer ? renderer(descriptor, placement) : null;
   const face = isFace(drawn) ? drawn : { body: drawn };
   const meta = face.meta ?? `${descriptor.intrinsicSize.width}×${descriptor.intrinsicSize.height} · ${PROVENANCE_LABELS[descriptor.provenance]}`;
-  const compact = placement.frame.width * zoom < COMPACT_SCREEN_PX || placement.frame.height * zoom < COMPACT_SCREEN_PX * 0.7;
-  const tiny = placement.frame.width * zoom < TINY_SCREEN_PX.width || placement.frame.height * zoom < TINY_SCREEN_PX.height;
   return <div className="hq-canvas-card" data-kind={descriptor.kind} data-compact={tiny ? 'tiny' : compact || undefined}>
     <div className="hq-canvas-card-body">
       {face.body ?? <div className="hq-canvas-placeholder"><span>{sentence(descriptor.kind)}</span></div>}
     </div>
     {!compact && <div className="hq-canvas-caption">
-      <strong title={descriptor.title}>{descriptor.title}</strong>
+      <strong title={title}>{title}</strong>
       <span title={meta}>{meta}</span>
     </div>}
   </div>;
 }
 
-function nodeLabel(registry: ProviderRegistry, placement: Placement): string {
-  const description = registry.describe(placement.ref);
-  return description.status === 'ready' ? description.descriptor.title : fallbackTitle(placement.ref);
+function nodeLabel(description: Description, placement: Placement): string {
+  return placement.label ?? (description.status === 'ready' ? description.descriptor.title : fallbackTitle(placement.ref));
 }
+
+const EMPTY_RENDERERS = {};
 
 /**
  * The infinite canvas surface. All behavior lives in the pure reducer; this
  * component translates DOM input into actions and renders the camera.
  */
-export function CanvasView({ state, dispatch, registry, platform, renderers = {}, label = 'Design canvas', settled = true, links = [], beads = [], stubs = [], connect, focus, selectedLinkId = null, onSelectLink }: CanvasViewProps) {
+export function CanvasView({ state, dispatch, registry, registryVersion = 0, platform, renderers = EMPTY_RENDERERS, label = 'Design canvas', settled = true, links = [], beads = [], stubs = [], connect, focus, selectedLinkId = null, onSelectLink }: CanvasViewProps) {
   const root = useRef<HTMLDivElement>(null);
   const spaceHeld = useRef(false);
+  const spacePanned = useRef(false);
+  const lastPress = useRef<NodeId | null>(null);
+  const pointer = useRef<number | null>(null);
+  const [renameId, setRenameId] = useState<NodeId | null>(null);
   const linkingPointer = useRef(false);
   const noSnap = useRef(false);
   const stateRef = useRef(state);
   stateRef.current = state;
   const arrangement = visibleArrangement(state);
+  const nodes = useMemo(() => new Map([...arrangement.items, ...arrangement.artboards].map((node) => [node.id, node])), [arrangement]);
+  const renaming = renameId ? nodes.get(renameId) : undefined;
   const { camera } = state;
   const { settle } = useCameraMotion(root, camera, state.cameraEase, state.viewport);
 
@@ -217,7 +224,10 @@ export function CanvasView({ state, dispatch, registry, platform, renderers = {}
   useLayoutEffect(() => {
     const element = root.current;
     if (!element) return;
-    const measure = () => dispatch({ type: 'viewport', size: { width: element.clientWidth, height: element.clientHeight } });
+    const measure = () => {
+      const { clientWidth: width, clientHeight: height } = element;
+      if (width > 0 && height > 0) dispatch({ type: 'viewport', size: { width, height } });
+    };
     measure();
     if (typeof ResizeObserver === 'undefined') return;
     const observer = new ResizeObserver(measure);
@@ -231,6 +241,7 @@ export function CanvasView({ state, dispatch, registry, platform, renderers = {}
     if (!element) return;
     const onWheel = (event: WheelEvent) => {
       event.preventDefault();
+      if (stateRef.current.gesture || event.target instanceof HTMLInputElement) return;
       settleCamera();
       const bounds = element.getBoundingClientRect();
       dispatch({
@@ -245,7 +256,7 @@ export function CanvasView({ state, dispatch, registry, platform, renderers = {}
   // Keep DOM focus on the node that holds canvas focus.
   useEffect(() => {
     const element = root.current;
-    if (!element || !element.contains(document.activeElement)) return;
+    if (!element || !element.contains(document.activeElement) || document.activeElement instanceof HTMLInputElement) return;
     const target = state.focusId ? element.querySelector<HTMLElement>(`[data-node-id="${CSS.escape(state.focusId)}"]`) : element;
     if (target && document.activeElement !== target) target.focus({ preventScroll: true });
   }, [state.focusId]);
@@ -254,7 +265,25 @@ export function CanvasView({ state, dispatch, registry, platform, renderers = {}
   const animateRef = useRef(false);
   const animate = animateRef.current;
   useEffect(() => { animateRef.current = settled; });
-  const visibleItems = arrangement.items.filter((item) => !item.hidden);
+  const visibleItems = useMemo(() => arrangement.items.filter((item) => !item.hidden), [arrangement.items]);
+  // A wide margin keeps nearby frames ready as the camera moves. Keep focus and the active pointer target mounted.
+  const drawn = useMemo(() => {
+    if (visibleItems.length <= 80) return visibleItems;
+    const view = visibleWorld(camera, state.viewport);
+    const margin = 320 / camera.zoom;
+    const region = { x: view.x - margin, y: view.y - margin, width: view.width + 2 * margin, height: view.height + 2 * margin };
+    return visibleItems.filter((item) => item.id === state.focusId || intersects(item.frame, region));
+  }, [camera, state.viewport, state.focusId, visibleItems]);
+  const drawnIds = useMemo(() => drawn === visibleItems ? null : new Set(drawn.map((item) => item.id)), [drawn, visibleItems]);
+
+  const startRename = (id: NodeId | null) => {
+    const node = id ? nodes.get(id) : null;
+    if (!node || node.locked || state.readOnly || state.gesture || ('hidden' in node && node.hidden)) return;
+    dispatch({ type: 'select', ids: [node.id] });
+    dispatch({ type: 'focus', id: node.id });
+    dispatch({ type: 'camera', camera: ensureVisible(camera, state.viewport, node.frame, 42) });
+    setRenameId(node.id);
+  };
 
   // After a real drag ends, the frames of what moved settle once more so the move reads as finished.
   const moving = state.gesture?.kind === 'move';
@@ -277,11 +306,25 @@ export function CanvasView({ state, dispatch, registry, platform, renderers = {}
 
   const onPointerDown = (event: ReactPointerEvent<HTMLDivElement>) => {
     if (event.button !== 0 && event.button !== 1) return;
-    const hit = (event.target as HTMLElement).closest<HTMLElement>('[data-node-id]');
-    const target = (hit?.dataset.nodeId ?? null) as NodeId | null;
+    if (pointer.current !== null && pointer.current !== event.pointerId) return;
+    const hit = (event.target as HTMLElement).closest<HTMLElement>('[data-node-id], [data-label-for]');
+    const target = (hit?.dataset.nodeId ?? hit?.dataset.labelFor ?? null) as NodeId | null;
     const pan = event.button === 1 || spaceHeld.current;
+    if (spaceHeld.current) spacePanned.current = true;
+    lastPress.current = pan ? null : target;
+    const handle = RESIZE_HANDLES.find((name) => name === (event.target as HTMLElement).dataset.resizeHandle);
+    const selectedId = state.selection[0];
+    if (handle && selectedId && !pan) {
+      event.preventDefault();
+      pointer.current = event.pointerId;
+      event.currentTarget.setPointerCapture(event.pointerId);
+      settleCamera();
+      dispatch({ type: 'resize-start', id: selectedId, handle, point: point(event) });
+      return;
+    }
     // With the connect tool on (or Alt held), pressing a card that can link starts a link rather than a drag.
     if (connect !== undefined && !pan && event.button === 0 && target !== null && connect.onPointerStart(target, event.altKey)) {
+      pointer.current = event.pointerId;
       event.currentTarget.setPointerCapture(event.pointerId);
       linkingPointer.current = true;
       root.current?.focus({ preventScroll: true });
@@ -296,14 +339,17 @@ export function CanvasView({ state, dispatch, registry, platform, renderers = {}
       return;
     }
     if (!pan) onSelectLink?.(null);
+    pointer.current = event.pointerId;
     event.currentTarget.setPointerCapture(event.pointerId);
-    if (event.button === 1) event.preventDefault();
+    if (pan) event.preventDefault();
     if (!pan && target === null) root.current?.focus({ preventScroll: true });
     settleCamera();
-    dispatch({ type: 'pointer-down', point: point(event), target, toggle: event.shiftKey || (platform === 'mac' ? event.metaKey : event.ctrlKey), pan });
+    dispatch({ type: 'pointer-down', point: point(event), target, toggle: event.shiftKey || (platform === 'mac' ? event.metaKey : event.ctrlKey), pan,
+      ...(hit === event.target && hit?.classList.contains('hq-canvas-artboard') ? { interior: true } : {}) });
   };
 
-  const selected = new Set<string>(state.selection);
+  const selected = useMemo(() => new Set<string>(state.selection), [state.selection]);
+  const settledIds = useMemo(() => new Set(dropped.ids), [dropped.ids]);
   const draggingIds = new Set<string>(state.gesture?.kind === 'move' ? state.gesture.ids : []);
   const marquee = state.gesture?.kind === 'marquee' ? state.gesture : null;
   const gridStep = arrangement.grid.size * camera.zoom;
@@ -323,31 +369,51 @@ export function CanvasView({ state, dispatch, registry, platform, renderers = {}
     data-snap={snapping || undefined}
     style={cameraStyle(camera, { '--hq-canvas-grid': String(arrangement.grid.size) })}
     onPointerDown={onPointerDown}
+    onDoubleClick={(event) => {
+      if (event.button !== 0 || connect?.armed || connect?.from) return;
+      const hit = (event.target as Element).closest<HTMLElement>('[data-node-id], [data-label-for]');
+      // Pointer capture can retarget a click to the surface, so retain the original pressed frame.
+      startRename(((hit?.dataset.nodeId ?? hit?.dataset.labelFor) as NodeId | undefined) ?? lastPress.current);
+    }}
     onPointerMove={(event) => {
+      if (pointer.current !== event.pointerId) return;
       if (linkingPointer.current) { connect?.onPointerMove(screenToWorld(stateRef.current.camera, point(event))); return; }
       noSnap.current = platform === 'mac' ? event.metaKey : event.ctrlKey;
-      if (stateRef.current.gesture) dispatch({ type: 'pointer-move', point: point(event), noSnap: noSnap.current });
+      if (stateRef.current.gesture) dispatch({ type: 'pointer-move', point: point(event), noSnap: noSnap.current, proportional: event.shiftKey });
     }}
     onPointerUp={(event) => {
+      if (pointer.current !== event.pointerId) return;
+      pointer.current = null;
       if (linkingPointer.current) { linkingPointer.current = false; connect?.onPointerEnd(screenToWorld(stateRef.current.camera, point(event))); return; }
       dispatch({ type: 'pointer-up' });
     }}
-    onPointerCancel={() => {
+    onPointerCancel={(event) => {
+      if (pointer.current !== event.pointerId) return;
+      pointer.current = null;
       if (linkingPointer.current) { linkingPointer.current = false; connect?.onCancel(); return; }
       dispatch({ type: 'pointer-cancel' });
     }}
-    onLostPointerCapture={() => { if (stateRef.current.gesture) dispatch({ type: 'pointer-up' }); }}
+    onLostPointerCapture={(event) => {
+      if (pointer.current !== event.pointerId) return;
+      pointer.current = null;
+      if (linkingPointer.current) { linkingPointer.current = false; connect?.onCancel(); return; }
+      dispatch({ type: 'pointer-cancel' });
+    }}
     onFocus={(event) => {
       if (event.target === root.current) { if (stateRef.current.focusId !== null) dispatch({ type: 'focus', id: null }); return; }
       const id = (event.target as HTMLElement).dataset.nodeId as NodeId | undefined;
       if (id && id !== stateRef.current.focusId) dispatch({ type: 'focus', id });
     }}
     onKeyDown={(event) => {
-      if (event.target instanceof HTMLInputElement || event.target instanceof HTMLTextAreaElement) { /* typing is never a command */ }
-      else if (connect?.onKey({ key: event.key, shiftKey: event.shiftKey, altKey: event.altKey, ctrlKey: event.ctrlKey, metaKey: event.metaKey })) { event.preventDefault(); return; }
-      if (event.key === ' ' && !event.repeat) spaceHeld.current = true;
+      if (event.nativeEvent.isComposing || event.target instanceof HTMLInputElement || event.target instanceof HTMLTextAreaElement) return;
+      if (connect?.onKey({ key: event.key, shiftKey: event.shiftKey, altKey: event.altKey, ctrlKey: event.ctrlKey, metaKey: event.metaKey })) { event.preventDefault(); return; }
+      if (event.key === 'F2' && state.selection.length === 1) { event.preventDefault(); startRename(state.selection[0]!); return; }
+      if (event.key === ' ' && !event.shiftKey && !event.metaKey && !event.altKey && !event.ctrlKey) {
+        event.preventDefault();
+        if (!event.repeat) { spaceHeld.current = true; spacePanned.current = false; }
+        return;
+      }
       if (event.key === 'Escape' && selectedLinkId !== null) { event.preventDefault(); onSelectLink?.(null); return; }
-      if (event.target instanceof HTMLInputElement || event.target instanceof HTMLTextAreaElement) return;
       const input = { key: event.key, code: event.code, shiftKey: event.shiftKey, altKey: event.altKey, ctrlKey: event.ctrlKey, metaKey: event.metaKey };
       if (!handlesKey(stateRef.current, input, platform)) {
         if (event.key === ' ') event.preventDefault();
@@ -359,7 +425,11 @@ export function CanvasView({ state, dispatch, registry, platform, renderers = {}
       if (command && command.kind !== 'zoom-step' && command.kind !== 'zoom-reset' && command.kind !== 'fit' && command.kind !== 'focus-step') settleCamera();
       dispatch({ type: 'key', input, platform });
     }}
-    onKeyUp={(event) => { if (event.key === ' ') spaceHeld.current = false; }}
+    onKeyUp={(event) => {
+      if (event.key !== ' ' || !spaceHeld.current) return;
+      spaceHeld.current = false;
+      if (!spacePanned.current) dispatch({ type: 'key', input: { key: ' ', code: 'Space', shiftKey: false, ctrlKey: false, altKey: false, metaKey: false }, platform });
+    }}
     onBlur={() => { spaceHeld.current = false; }}
   >
     <div className="hq-canvas-world">
@@ -367,13 +437,12 @@ export function CanvasView({ state, dispatch, registry, platform, renderers = {}
       {arrangement.artboards.map((board) => <div
         key={board.id} className="hq-canvas-artboard" data-node-id={board.id} data-selected={selected.has(board.id) || undefined}
         role="group" aria-label={`Artboard ${board.name}`} tabIndex={state.focusId === board.id ? 0 : -1}
-        style={px(board.frame)} />)}
-      {visibleItems.map((item) => <ItemShell key={item.id} enter={animate} item={item} selected={selected.has(item.id)} dragging={draggingIds.has(item.id)}
-        label={nodeLabel(registry, item)} tabIndex={state.focusId === item.id ? 0 : -1} outside={focus !== undefined && !focus.inside.has(item.id)}>
-        {focus !== undefined && !focus.inside.has(item.id)
-          ? <div className="hq-canvas-outline-card"><span>{nodeLabel(registry, item)}</span></div>
-          : <ItemContent placement={item} registry={registry} renderers={renderers} zoom={camera.zoom} />}
-      </ItemShell>)}
+        style={px(board.frame)}><span className="hq-canvas-artboard-name">{board.name}</span></div>)}
+      {drawn.map((item) => <ItemShell key={item.id} enter={animate && visibleItems.length <= 80} item={item} selected={selected.has(item.id)} dragging={draggingIds.has(item.id)}
+        registry={registry} registryVersion={registryVersion} renderers={renderers}
+        compact={item.frame.width * camera.zoom < COMPACT_SCREEN_PX || item.frame.height * camera.zoom < COMPACT_SCREEN_PX * 0.7}
+        tiny={item.frame.width * camera.zoom < TINY_SCREEN_PX.width || item.frame.height * camera.zoom < TINY_SCREEN_PX.height}
+        tabIndex={state.focusId === item.id ? 0 : -1} outside={focus !== undefined && !focus.inside.has(item.id)} />)}
       {connect !== undefined && connect.from !== null && <ConnectLayer view={connect} items={visibleItems} />}
       {camera.zoom >= LINK_LABEL_MIN_ZOOM && beads.map((item) => <BeadRow key={item.placement.id} item={item} zoom={camera.zoom} />)}
       {camera.zoom >= LINK_LABEL_MIN_ZOOM && stubs.map((stub) => <StubPill key={stub.id} stub={stub} compact={camera.zoom < STUB_COMPACT_BELOW} />)}
@@ -384,12 +453,15 @@ export function CanvasView({ state, dispatch, registry, platform, renderers = {}
       </span>)}
     </div>
     <div className="hq-canvas-overlay" aria-hidden="true">
-      {arrangement.artboards.map((board) => <span key={board.id} className="hq-canvas-artboard-name" style={frameVars(board.frame)}>{board.name}</span>)}
       {state.selection.map((id) => {
-        const node = arrangement.items.find((item) => item.id === id) ?? arrangement.artboards.find((board) => board.id === id);
-        const settling = dropped.ids.includes(id);
-        return node ? <div key={settling ? `${id}:${dropped.tick}` : id} className="hq-canvas-selection" data-appear={settling ? 'settle' : 'select'}
-          data-dragging={draggingIds.has(id) || undefined} style={frameVars(node.frame)} /> : null;
+        const node = nodes.get(id);
+        const settling = settledIds.has(id);
+        if (!node || ('hidden' in node && (node.hidden || (drawnIds && !drawnIds.has(node.id))))) return null;
+        const canResize = state.selection.length === 1 && !state.readOnly && !node.locked && !moving && !renaming && !connect?.armed && !connect?.from;
+        return <div key={settling ? `${id}:${dropped.tick}` : id} className="hq-canvas-selection" data-appear={settling ? 'settle' : 'select'}
+          data-dragging={draggingIds.has(id) || undefined} style={frameVars(node.frame)}>
+          {canResize && RESIZE_HANDLES.map((handle) => <i key={handle} data-resize-handle={handle} />)}
+        </div>;
       })}
       {state.guides.map((guide, index) => {
         const start = worldToScreen(camera, guide.axis === 'x' ? { x: guide.at, y: guide.from } : { x: guide.from, y: guide.at });
@@ -402,17 +474,34 @@ export function CanvasView({ state, dispatch, registry, platform, renderers = {}
         width: Math.abs(marquee.current.x - marquee.origin.x), height: Math.abs(marquee.current.y - marquee.origin.y),
       }))} />}
     </div>
+    {renaming && <div className="hq-canvas-rename" style={frameVars(renaming.frame)}>
+      <LabelInput key={renaming.id} inline label={'ref' in renaming ? 'Rename frame' : 'Rename artboard'}
+        value={'ref' in renaming ? nodeLabel(registry.describe(renaming.ref), renaming) : renaming.name} allowEmpty={'ref' in renaming}
+        onCommit={(name) => dispatch({ type: 'edit', edit: { kind: 'rename', id: renaming.id, name } })}
+        onFinish={(restore) => {
+          setRenameId(null);
+          if (restore) root.current?.querySelector<HTMLElement>(`[data-node-id="${CSS.escape(renaming.id)}"]`)?.focus({ preventScroll: true });
+        }} />
+    </div>}
   </div>;
 }
 
 /** One placed item. `enter` is read once, when the item first mounts, so it never replays on later renders. */
-function ItemShell({ item, selected, dragging, label, tabIndex, enter, outside, children }: {
-  item: Placement; selected: boolean; dragging: boolean; label: string; tabIndex: 0 | -1; enter: boolean; outside: boolean; children: ReactNode;
+const ItemShell = memo(function ItemShell({ item, selected, dragging, tabIndex, enter, outside, registry, registryVersion, renderers, compact, tiny }: {
+  item: Placement; selected: boolean; dragging: boolean; tabIndex: 0 | -1; enter: boolean; outside: boolean;
+  registry: ProviderRegistry; registryVersion: number; renderers: Readonly<Record<string, CanvasItemRenderer>>; compact: boolean; tiny: boolean;
 }) {
   const [entering] = useState(enter);
-  return <div className={entering ? 'hq-canvas-item hq-canvas-land' : 'hq-canvas-item'} data-node-id={item.id} data-selected={selected || undefined}
-    data-locked={item.locked || undefined} data-dragging={dragging || undefined} data-outside={outside || undefined} role="button" aria-pressed={selected}
-    aria-label={label} tabIndex={tabIndex} style={px(item.frame)}>
-    {children}
-  </div>;
-}
+  const description = useMemo(() => registry.describe(item.ref), [registry, registryVersion, item.ref]);
+  const label = nodeLabel(description, item);
+  return <>
+    {compact && !tiny && !outside && <span className="hq-canvas-small-label" aria-hidden="true" data-label-for={item.id} data-selected={selected || undefined}
+      style={{ left: item.frame.x, top: item.frame.y + item.frame.height, width: item.frame.width }}>{label}</span>}
+    <div className={entering ? 'hq-canvas-item hq-canvas-land' : 'hq-canvas-item'} data-node-id={item.id} data-selected={selected || undefined}
+      data-locked={item.locked || undefined} data-dragging={dragging || undefined} data-outside={outside || undefined} role="button" aria-pressed={selected}
+      aria-label={label} tabIndex={tabIndex} style={px(item.frame)}>
+      {outside ? <div className="hq-canvas-outline-card"><span>{label}</span></div>
+        : <ItemContent placement={item} description={description} renderers={renderers} title={label} compact={compact} tiny={tiny} />}
+    </div>
+  </>;
+});
