@@ -13,7 +13,8 @@ import { createTransportDouble } from './bridge-double.ts';
 const project = { id: 'project-synthetic', name: 'Synthetic project' };
 const png = Uint8Array.from(atob('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII='), (c) => c.charCodeAt(0));
 const ref: PreviewRef = { digest: `sha256:${createHash('sha256').update(png).digest('hex')}`, mediaType: 'image/png', bytes: png.length };
-const loaderFor = (thumbnails: Parameters<typeof createThumbnailLoader>[0]) => createThumbnailLoader(thumbnails, { concurrency: 1, retain: 2, maxBytesPerItem: 2 * 1024 * 1024 });
+const loaderFor = (thumbnails: Parameters<typeof createThumbnailLoader>[0], concurrency = 1) =>
+  createThumbnailLoader(thumbnails, { concurrency, retain: 2, maxBytesPerItem: 2 * 1024 * 1024 });
 
 async function result(loader: ThumbnailLoader, selected: PreviewRef = ref): Promise<LoadState<string>> {
   let release: (() => void) | undefined;
@@ -102,7 +103,7 @@ describe('bridged workspace thumbnails', () => {
     assert.deepEqual(wrongSize, { status: 'error', reason: 'Invalid thumbnail payload' });
   });
 
-  it('does not read after cancellation or publish a late result to the next project subscriber', async () => {
+  for (const concurrency of [1, 2]) it(`isolates late results across projects with concurrency ${concurrency}`, async () => {
     const { documents } = fixture();
     const pending: ((bytes: Uint8Array) => void)[] = [];
     const workspace = createBridgedWorkspace({ ...documents, getBlob() { return new Promise((resolve) => pending.push(resolve)); } });
@@ -112,17 +113,25 @@ describe('bridged workspace thumbnails', () => {
     aborted.abort();
     await assert.rejects(first.thumbnails.readThumbnail(ref, aborted.signal), { name: 'AbortError' });
     assert.equal(pending.length, 0);
-    const loader = loaderFor(first.thumbnails);
+    const loader = loaderFor(first.thumbnails, concurrency);
     const oldEvents: LoadState<string>[] = [];
     const release = loader.subscribe(ref, 'visible', (state) => oldEvents.push(state));
     assert.equal(pending.length, 1);
     release();
     assert.equal(first.thumbnails, second.thumbnails, 'the composed port is shared while subscriptions own visibility');
     const next = result(loader);
+    const stale = new Uint8Array(png.length);
+    if (concurrency === 1) {
+      await setImmediate();
+      assert.equal(pending.length, 1, 'the uncancellable blob read still occupies the only slot');
+      assert.equal(loader.stats().queued, 1);
+      pending[0]!(stale);
+      await setImmediate();
+    }
     assert.equal(pending.length, 2);
     pending[1]!(png);
     assert.equal((await next).status, 'ready');
-    pending[0]!(new Uint8Array(png.length));
+    if (concurrency === 2) pending[0]!(stale); // Complete the two reads in reverse order.
     await setImmediate();
     assert.deepEqual(oldEvents, []);
     assert.equal(loader.stats().aborted, 1);
