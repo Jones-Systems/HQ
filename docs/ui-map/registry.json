@@ -8017,7 +8017,8 @@
     "modules/design/app/compose/screen-actions.ts",
     "modules/design/app/compose/reference-canvas.ts",
     "modules/design/canvas/src/view/label-layout.ts",
-    "modules/design/app/compose/views/BoardFlow.tsx"
+    "modules/design/app/compose/views/BoardFlow.tsx",
+    "modules/design/canvas/src/view/caption-editor.css"
    ],
    "selectors": [
     {
@@ -8148,6 +8149,18 @@
     {
      "kind": "class",
      "value": "hq-canvas-placement"
+    },
+    {
+     "kind": "attr",
+     "value": "data-rename-at"
+    },
+    {
+     "kind": "attr",
+     "value": "data-renaming"
+    },
+    {
+     "kind": "class",
+     "value": "hq-canvas-rename"
     }
    ],
    "states": [
@@ -8161,7 +8174,8 @@
     "Plain click on one selected screen narrows the selection on release. A drag moves the selection together. The board flushes its position on departure",
     "Select saved screens and use Create flow or Shift+F to edit their exact versions in selection order. Saving leaves board links intact",
     "A plain click selects a single screen on release. Dragging a selected screen keeps the selection together. A focused flow controls Play from here.",
-    "Placement feedback appears in the board status bar. Undo applies to that placement only. Escape dismisses the focused notice and a newer edit retires it"
+    "Placement feedback appears in the board status bar. Undo applies to that placement only. Escape dismisses the focused notice and a newer edit retires it",
+    "Double-click a frame or caption, press F2 on a selection, or double-tap to edit the name in place. Enter or leaving the field commits once. Escape cancels and returns focus to the board"
    ],
    "keyboard": [
     "Space+drag pans. Shift extends. Arrows move 1 px or 10 with Shift. Mod+arrows resize. F2 renames",
