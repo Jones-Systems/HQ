@@ -61,7 +61,7 @@
 .hq-refs-thumb-skeleton { position: absolute; inset: 0; display: block; }
 .hq-refs-thumb-skeleton .hq-skeleton { height: 100%; border-radius: 0; }
 .hq-refs-card-heading { padding: 12px 12px 0; display: grid; gap: 4px; }
-.hq-refs-card-heading h3 { margin: 0; line-height: 20px; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.hq-refs-card-heading h3 { margin: 0; line-height: calc(20 / 14); min-block-size: 2lh; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .hq-refs-source { color: var(--muted); font-size: 12px; margin: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .hq-refs-card-body { display: grid; gap: 8px; padding: 8px 12px 12px; }
 .hq-refs-badges { display: flex; align-items: start; flex-wrap: wrap; gap: 6px; margin: 0; }

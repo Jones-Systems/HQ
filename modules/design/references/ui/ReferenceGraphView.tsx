@@ -42,7 +42,12 @@ export function ReferenceGraphView(props: ReferenceGraphViewProps) {
       {view.detail === null ? null : <SecondaryPanel name="reference-graph-detail" label="Subject details" initial={340}><aside className="hq-refs-detail hq-graph-detail" aria-label="Subject details">
         <div className="hq-refs-detail-head">
           <h3>{view.detail.subject.title}</h3>
-          <IconButton size="sm" label="Close subject details" icon="×" onClick={() => props.onSelectSubject(null)} />
+          <IconButton size="sm" label="Close subject details" icon="×" onClick={(event) => {
+            // The selected row stays mounted when the panel and its close button disappear.
+            const graph = event.currentTarget.closest('.hq-graph-body');
+            graph?.querySelector<HTMLButtonElement>('.hq-graph-row[aria-current="true"]')?.focus();
+            props.onSelectSubject(null);
+          }} />
         </div>
         <p className="hq-refs-muted">{view.detail.subject.kindLabel}{view.detail.subject.rating === null ? '' : ` · Rated ${view.detail.subject.rating} of 5`}</p>
         <h4>Captures, newest first</h4>
