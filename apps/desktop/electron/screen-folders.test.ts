@@ -37,6 +37,59 @@ function library(result: SourceResult<unknown>): ScreenLibrary {
   return result.value as ScreenLibrary;
 }
 
+it('uses only opaque, bounded, unique priority hints for previously selected folders', async () => {
+  const { home, choose } = await fixture();
+  const scan = vi.fn(async (folder: SelectedFolder, _ids: readonly string[]) => index(folder));
+  const host = createScreenFolderHost(home, choose, scan);
+  const id = 'studio-project-' + 'd'.repeat(64);
+  await host.call('studio.choose', {});
+  scan.mockClear();
+  for (const preferred of ['/another', [home], [id, id], new Array(1), Array(1201).fill(id)]) {
+    expect(await host.call('studio.list', { preferred })).toEqual({ ok: false, kind: 'invalid' });
+  }
+  expect(scan).not.toHaveBeenCalled();
+  const result = library(await host.call('studio.list', { preferred: [id] }));
+  expect(scan).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ id: result.folders[0]!.id }), [id]);
+  expect(result.collections).toHaveLength(1);
+});
+
+it('requires explicit reconnection when a different child replaces a subscribed project at the same name', async () => {
+  const { home, first, choose } = await fixture();
+  const child = join(first, 'Storefront');
+  const publish = async (release: string, seed: number) => {
+    const path = join(child, '.hq', 'builds', release);
+    await mkdir(path, { recursive: true });
+    await writeFile(join(path, 'Home.png'), syntheticPng(seed));
+  };
+  const storage = createMemoryTransport();
+  const records = createBridgeWorkspaceDocuments(storage.transport);
+  const events = createProjectContentEvents();
+  const open = () => createScreenLibrary(createScreenFolderHost(home, choose) as ScreenLibraryTransport, records, events);
+  await publish('ci-1', 1);
+  const initial = open();
+  await initial.choose();
+  const row = initial.snapshot().collections[0]!;
+  const project = await initial.connect(row);
+  expect(project).toBeDefined();
+  const writes = storage.writes();
+  await rename(child, join(home, 'original'));
+  await publish('ci-2', 2);
+  const reopened = open();
+  await reopened.refresh();
+  const replacement = reopened.snapshot().collections[0]!;
+  expect(replacement.title).toBe(row.title);
+  expect(replacement.id).not.toBe(row.id);
+  expect(reopened.snapshot().subscriptions[0]?.collectionId).toBe(row.id);
+  expect(storage.writes()).toBe(writes);
+  expect(events.revision(project!.id)).toBe(1);
+  const second = await reopened.connect(replacement);
+  expect(second).toBeDefined();
+  expect(second!.id).not.toBe(project!.id);
+  await reopened.disconnect(reopened.snapshot().subscriptions.find(item => item.collectionId === row.id)!);
+  expect(reopened.snapshot().subscriptions.map(item => item.projectId)).toEqual([second!.id]);
+  expect(events.revision(project!.id)).toBe(1);
+});
+
 it('projects late releases in reader order with stable opaque groups even when every title repeats', async () => {
   const { home, first, choose } = await fixture();
   const host = createScreenFolderHost(home, choose);

@@ -11,13 +11,14 @@ import { authoringDigest, sha256Hex } from './canonical.ts';
 import { captureThumbnailRef } from './capture-thumbnail.ts';
 import type { ProjectContentEvents } from './content-events.ts';
 import { pngThumbnail } from './png-thumbnail.ts';
-import { releaseOrders } from './screen-order.ts';
+import { releaseOrders, StaleScreenRead } from './screen-order.ts';
 
 const MAX_BYTES = 16 * 1024 * 1024;
 const short = (s: string) => s.replace(/[\u0000-\u001f\u007f]/gu, ' ').trim().slice(0, 300).trim();
 
 export async function readScreenBytes(source: ScreenLibraryTransport, screen: BuildScreen) {
   const response = await source.call('studio.image', { id: screen.id, digest: screen.digest });
+  if (!response.ok && response.kind === 'stale') throw new StaleScreenRead('This screen changed. Refresh the folder to see its latest version.');
   if (!response.ok || !(response.value instanceof Uint8Array) || response.value.byteLength !== screen.bytes
     || screen.bytes > MAX_BYTES || 'sha256:' + await sha256Hex(response.value) !== screen.digest) {
     throw Error('This screen changed. Refresh the folder to see its latest version.');

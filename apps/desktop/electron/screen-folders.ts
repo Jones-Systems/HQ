@@ -54,9 +54,9 @@ function parseFolders(raw: unknown): SavedFolder[] {
   });
 }
 
-async function scanFolder(folder: SelectedFolder): Promise<FolderIndex> {
+async function scanFolder(folder: SelectedFolder, preferred: readonly string[]): Promise<FolderIndex> {
   const library = new StudioBuildLibrary([folder]);
-  const { roots, projects } = await library.list();
+  const { roots, projects } = await library.list(preferred);
   const state = roots[0]?.state;
   return {
     state: state === 'ready' || state === 'empty' ? 'ready' : state === 'partial' ? 'partial' : 'unavailable',
@@ -76,13 +76,13 @@ async function scanFolder(folder: SelectedFolder): Promise<FolderIndex> {
 
 /** A folder grants read access to declared screen output only. The selection never goes through the renderer. */
 export function createScreenFolderHost(userData: string, choose: () => Promise<string | null>,
-  scan: (folder: SelectedFolder) => Promise<FolderIndex> = scanFolder) {
+  scan: (folder: SelectedFolder, preferred: readonly string[]) => Promise<FolderIndex> = scanFolder) {
   const store = jsonStore<unknown>(userData, 'design-screen-folders.json');
   const gate = new ReadersWriterGate();
   let choosing = false;
   let readers = new Map<string, Reader>();
 
-  async function list(folders: SavedFolder[]): Promise<ScreenLibrary> {
+  async function list(folders: SavedFolder[], preferred: readonly string[] = []): Promise<ScreenLibrary> {
     const status: ScreenFolder[] = [];
     const collections: ScreenCollection[] = [];
     const next = new Map<string, Reader>();
@@ -91,7 +91,7 @@ export function createScreenFolderHost(userData: string, choose: () => Promise<s
       const { id, label } = folder;
       try {
         if (await identity(folder.path) !== folder.identity) throw Error('Folder changed');
-        const index = await scan(folder);
+        const index = await scan(folder, preferred);
         if (await identity(folder.path) !== folder.identity) throw Error('Folder changed');
         let state = index.state;
         if (state !== 'unavailable') for (const collection of index.collections) {
@@ -123,8 +123,8 @@ export function createScreenFolderHost(userData: string, choose: () => Promise<s
         return await gate.shared<SourceResult<Uint8Array>>(async () => {
           const item = readers.get(id);
           if (!item || item.digest !== digest || await identity(item.folder.path) !== item.folder.identity) return stale;
-          const bytes = await item.index.read(id, digest);
-          if (bytes.byteLength > MAX_IMAGE || await identity(item.folder.path) !== item.folder.identity) return stale;
+          const bytes = await item.index.read(id, digest).catch(() => null);
+          if (!bytes || bytes.byteLength > MAX_IMAGE || await identity(item.folder.path) !== item.folder.identity) return stale;
           return { ok: true, value: bytes };
         });
       }
@@ -170,8 +170,13 @@ export function createScreenFolderHost(userData: string, choose: () => Promise<s
           });
         } finally { choosing = false; }
       }
-      if (route === 'studio.list' && keys(params, [])) {
-        return await gate.exclusive(async () => ({ ok: true as const, value: await list(parseFolders(await store.read())) }));
+      if (route === 'studio.list' && keys(params, [], ['preferred'])) {
+        const { preferred = [] } = params;
+        if (!Array.isArray(preferred) || preferred.length > MAX_SCREENS) return invalid;
+        const ids = Array.from(preferred);
+        if (!ids.every(id => typeof id === 'string' && /^studio-project-[a-f0-9]{64}$/u.test(id))
+          || new Set(ids).size !== ids.length) return invalid;
+        return await gate.exclusive(async () => ({ ok: true as const, value: await list(parseFolders(await store.read()), ids) }));
       }
       if (route === 'studio.forget' && keys(params, ['folderId']) && validId(params.folderId)) {
         return await gate.exclusive<SourceResult<ScreenLibrary>>(async () => {

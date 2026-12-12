@@ -6,6 +6,7 @@ import type { WorkspaceRecords } from '../storage/index.ts';
 import { sameCanonical } from './canonical.ts';
 import { captureThumbnailRef } from './capture-thumbnail.ts';
 import type { ProjectContentEvents } from './content-events.ts';
+import { StaleScreenRead } from './screen-order.ts';
 import { collectionProjectId, projectRegistry, readScreenBytes, registerProject, screenProjectName, syncScreens } from './screen-versions.ts';
 
 const KEY = 'design/projects/screen-subscriptions';
@@ -129,6 +130,19 @@ export function createScreenLibrary(source: ScreenLibraryTransport, records: Wor
     return { ...result, project };
   }
 
+  let previousFirst: string | undefined;
+  async function scan(items: readonly Subscription[]) {
+    const active = [...new Set(items.map(item => item.collectionId)
+      .filter(id => /^studio-project-[a-f0-9]{64}$/u.test(id)))];
+    // The host creates a new reader per scan. Take turns when several large releases share a folder.
+    const start = active.findIndex(id => id === previousFirst) + 1;
+    const preferred = [...active.slice(start), ...active.slice(0, start)].slice(0, 1200);
+    previousFirst = preferred[0];
+    const response = await source.call('studio.list', preferred.length ? { preferred } : {});
+    if (!response.ok) throw Error('Folder list unavailable.');
+    return response.value;
+  }
+
   async function apply(library: ScreenLibrary) {
     const state = await subscriptions(records);
     const previous = displayedRevision === state.revision ? view.covers : new Map<string, PreviewRef>();
@@ -140,24 +154,39 @@ export function createScreenLibrary(source: ScreenLibraryTransport, records: Wor
     let held = false;
     const covers = new Map<string, PreviewRef>();
     const failed: string[] = [];
-    for (const collection of library.collections) {
+    const stale: ScreenCollection[] = [];
+    async function update(collection: ScreenCollection, canRescan: boolean) {
       const binding = state.items.find(item => matches(item, collection));
-      if (!binding) continue;
+      if (!binding) return;
       try {
         const result = await sync(state, collection, binding, projects);
         added += result.added;
         held ||= result.held;
         if (result.cover) covers.set(collection.id, result.cover);
-      } catch { failed.push(collection.title); }
+      } catch (error) {
+        if (canRescan && error instanceof StaleScreenRead) stale.push(collection);
+        else failed.push(collection.title);
+      }
+    }
+    for (const collection of library.collections) await update(collection, true);
+    if (stale.length) {
+      // A release can rotate out between discovery and its first image read.
+      // Retry only invalidated reads, never a storage failure or an uncertain save.
+      const refreshed = await scan(state.items).catch(() => null);
+      const next = refreshed && (await subscriptions(records)).revision === state.revision ? refreshed : null;
+      if (next) patch(next);
+      for (const old of stale) {
+        const current = next?.collections.find(row => row.folderId === old.folderId && row.id === old.id);
+        if (current) await update(current, false);
+        else failed.push(old.title);
+      }
     }
     const problem = failed.length ? `Couldn’t update ${failed.join(', ')}. Saved versions are still available.` : null;
     patch({ added, covers, problem: held ? [problem, HELD].filter(Boolean).join(' ') : problem });
   }
 
   const refresh = () => run(async () => {
-    const response = await source.call('studio.list', {});
-    if (!response.ok) throw Error('Folder list unavailable.');
-    await apply(response.value);
+    await apply(await scan((await subscriptions(records)).items));
   }, 'Couldn’t refresh screen folders. Your saved screens are still available.');
 
   return {
@@ -204,10 +233,13 @@ export function createScreenLibrary(source: ScreenLibraryTransport, records: Wor
       patch({ added, covers, problem: held ? HELD : null });
       return project;
     }, 'Couldn’t finish syncing. Refresh to check your project and saved versions.'),
-    disconnect: (collection: ScreenCollection) => run(async () => {
-      if (!view.collections.includes(collection)) throw Error('The source changed.');
+    disconnect: (target: ScreenCollection | Subscription) => run(async () => {
+      const active = 'collectionId' in target ? view.subscriptions.includes(target) : view.collections.includes(target);
+      if (!active) throw Error('The source changed.');
       const state = await subscriptions(records);
-      const current = state.items.find(item => matches(item, collection));
+      const current = state.items.find(item => 'collectionId' in target
+        ? item.folderId === target.folderId && item.collectionId === target.collectionId && item.projectId === target.projectId
+        : matches(item, target));
       if (!current || state.revision !== displayedRevision) throw Error('The source changed.');
       await saveSubscriptions(state, state.items.filter(item => item !== current));
     }, 'Couldn’t stop syncing. Refresh to check the project connection.'),

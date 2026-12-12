@@ -4,6 +4,8 @@ import type { VersionId, ViewId } from '../../projects/src/ids.ts';
 import type { WorkspaceDocuments } from '../storage/index.ts';
 import { authoringDigest, sameCanonical } from './canonical.ts';
 
+export class StaleScreenRead extends Error {}
+
 type Entry = { versionId: string; id: string; order: string };
 
 // Match the reader's single visible segment rule at the workspace and IPC boundaries.
@@ -53,6 +55,7 @@ export async function releaseOrders(records: WorkspaceDocuments, source: ScreenL
     screens.push(saved ? { id, saved } : { id });
   }
   const result = await source.call('studio.order', { screens });
+  if (!result.ok && result.kind === 'stale') throw new StaleScreenRead('Release order changed.');
   if (!result.ok || !Array.isArray(result.value) || result.value.length !== screens.length) throw Error('Release order unavailable.');
   const orders = new Map<string, ScreenReleaseResult>();
   for (const [index, query] of screens.entries()) {

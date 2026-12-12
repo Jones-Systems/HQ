@@ -101,6 +101,9 @@ export function ScreenFolders({ library, controller }: SourceProps) {
   const hasFolders = folders.length > 0;
   const open = expanded ?? (hasFolders && !registry.projects.length);
   const reason = busy ? 'A folder update is in progress.' : undefined;
+  const connected = new Set(collections.map(item => JSON.stringify([item.folderId, item.id])));
+  const missing = view.subscriptions.filter(item => folders.some(folder => folder.id === item.folderId)
+    && !connected.has(JSON.stringify([item.folderId, item.collectionId])));
   const matches = collections.filter(collection => {
     const text = query.toLocaleLowerCase().trim();
     return !text || collection.title.toLocaleLowerCase().includes(text)
@@ -128,7 +131,8 @@ export function ScreenFolders({ library, controller }: SourceProps) {
     {problem && <p role="alert">{problem}</p>}
     {busy && ready && <p role="status">Checking screen folders…</p>}
     {!busy && view.added > 0 && <p role="status">Saved {view.added} new {view.added === 1 ? 'version' : 'versions'}.</p>}
-    {!open && folders.some(folder => folder.state !== 'ready') && <p role="status">Some screens couldn’t be read. Open screen folders for details.</p>}
+    {!open && missing.length > 0 && <p role="status">A sync source is missing or has changed. Open screen folders to review it.</p>}
+    {!open && !missing.length && folders.some(folder => folder.state !== 'ready') && <p role="status">Some screens couldn’t be read. Open screen folders for details.</p>}
     <div id={id} hidden={!open}>
       {open && hasFolders && <>
         <p className="hqs-help">Add a collection once to keep it in sync. New versions are saved automatically. Forgetting a folder keeps your saved work.</p>
@@ -147,6 +151,14 @@ export function ScreenFolders({ library, controller }: SourceProps) {
             {folder.state === 'partial' && <p role="status">Only some screens could be read. Check the files and refresh.</p>}
             {folder.state === 'ready' && !collections.some(item => item.folderId === folder.id)
               && <p>No PNGs found. Save screen builds in <code>.hq/builds/&lt;version&gt;/</code> and refresh.</p>}
+            {missing.filter(item => item.folderId === folder.id).map(item => {
+              const destination = registry.projects.find(project => project.id === item.projectId);
+              return <div key={item.collectionId} className="hqs-head">
+                <p>Sync paused for <strong>{destination?.name ?? item.creating?.name ?? 'a saved project'}</strong>. The original collection is missing or changed.
+                  Restore it and refresh, or connect the replacement separately.</p>
+                <ActionButton variant="ghost" label="Stop syncing" reason={reason} onClick={() => void library.disconnect(item)} />
+              </div>;
+            })}
             {items.length > 0 && <ul>{items.map(collection => <Collection key={collection.id}
               library={library} controller={controller} collection={collection} projects={registry.projects} busy={busy} savedCover={view.covers.get(collection.id)}
               connected={view.subscriptions.find(item => item.folderId === collection.folderId && item.collectionId === collection.id)?.projectId} />)}</ul>}

@@ -156,7 +156,7 @@ export interface ScreenReleaseResult extends ScreenRelease {
   readonly comparison: -1 | 0 | 1 | null;
 }
 export interface ScreenLibraryParams {
-  readonly 'studio.list': Record<string, never>;
+  readonly 'studio.list': { readonly preferred?: readonly string[] };
   readonly 'studio.choose': Record<string, never>;
   readonly 'studio.forget': { readonly folderId: string };
   readonly 'studio.image': { readonly id: string; readonly digest: string };

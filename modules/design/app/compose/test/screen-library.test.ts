@@ -44,8 +44,10 @@ function fixture() {
   const collection: ScreenCollection = { folderId: 'local-a', id: 'shop', title: 'Storefront', screens: [first, second] };
   const index = { folders: [{ id: 'local-a', label: 'Folder 1', state: 'ready' }], collections: [collection] };
   let reads = 0;
+  const scans: string[][] = [];
   const source: ScreenLibraryTransport = {
     async call<R extends keyof ScreenLibraryParams>(route: R, params: ScreenLibraryParams[R]): Promise<SourceResult<ScreenLibraryValues[R]>> {
+      if (route === 'studio.list') scans.push([...((params as ScreenLibraryParams['studio.list']).preferred ?? [])]);
       if (route === 'studio.image') {
         reads++;
         const value = files.get((params as ScreenLibraryParams['studio.image']).id);
@@ -73,10 +75,87 @@ function fixture() {
     return result.content;
   };
   const versions = async (project: ProjectRecord) => (await load(project)).versions;
-  return { screen, release, named, events, load, versions, records, files, memory, index, first, second, open, reads: () => reads };
+  return { screen, release, named, scans, events, load, versions, records, files, memory, index, first, second, open, reads: () => reads };
 }
 
 describe('screen folders and saved project versions', () => {
+  it('rechecks the same subscription once when a release retires between listing and reading its bytes', async () => {
+    const f = fixture();
+    const one = f.named('Cart', 1);
+    const row = { ...f.index.collections[0]!, screens: [one] };
+    f.index.collections[0] = row;
+    const library = f.open();
+    await library.choose();
+    const project = await library.connect(library.snapshot().collections[0]!);
+    assert.ok(project);
+    const old = await f.load(project);
+    const two = f.named('Cart', 2), three = f.named('Cart', 3);
+    f.index.collections[0] = { ...row, screens: [one, two, three] };
+    f.files.delete(two.id);
+    const get = f.files.get.bind(f.files);
+    f.files.get = id => {
+      if (id === two.id) f.index.collections[0] = { ...row, screens: [one, three] };
+      return get(id);
+    };
+    await library.refresh();
+    assert.equal(f.scans.length, 2);
+    assert.equal(f.reads(), 3);
+    assert.equal(library.snapshot().problem, null);
+    assert.equal(library.snapshot().added, 1);
+    const latest = await f.load(project);
+    assert.deepEqual(latest.versions[0], old.versions[0]);
+    assert.equal(latest.versions.length, 2);
+    assert.equal(latest.versions[1]!.capture.captureDigest, three.digest);
+    assert.equal(f.events.revision(project.id), 2);
+  });
+
+  it('stops after one rescan and never moves a subscription to a replacement collection', async () => {
+    const f = fixture();
+    const library = f.open();
+    await library.choose();
+    const project = await library.connect(library.snapshot().collections[0]!);
+    assert.ok(project);
+    const writes = f.memory.writes();
+    const row = f.index.collections[0]!;
+    const next = f.screen('Cart', 3, 'Third release', 'release-3');
+    f.index.collections[0] = { ...row, screens: [...row.screens, next] };
+    f.files.delete(next.id);
+    await library.refresh();
+    assert.equal(f.scans.length, 2);
+    assert.ok(library.snapshot().problem);
+    assert.equal(f.memory.writes(), writes);
+    const get = f.files.get.bind(f.files);
+    f.files.get = id => {
+      if (id === next.id) f.index.collections[0] = { ...row, id: 'another-shop', screens: [f.screen('Cart', 4)] };
+      return get(id);
+    };
+    await library.refresh();
+    assert.equal(f.scans.length, 4);
+    assert.equal(library.snapshot().collections[0]!.id, 'another-shop');
+    assert.ok(library.snapshot().problem);
+    assert.equal(f.memory.writes(), writes);
+    const paused = library.snapshot().subscriptions[0]!;
+    await library.disconnect(paused);
+    assert.equal(library.snapshot().subscriptions.length, 0);
+    assert.equal((await f.versions(project)).length, 2);
+  });
+
+  it('rotates priority across subscribed collections and drops a stopped source from the very next scan', async () => {
+    const f = fixture();
+    const a = 'studio-project-' + 'a'.repeat(64), b = 'studio-project-' + 'b'.repeat(64);
+    const row = f.index.collections[0]!;
+    f.index.collections.splice(0, 1, { ...row, id: a }, { ...row, id: b, screens: [f.screen('New', 4)] });
+    const library = f.open();
+    await library.choose();
+    for (const item of library.snapshot().collections) assert.ok(await library.connect(item));
+    await library.refresh();
+    await library.refresh();
+    assert.deepEqual(f.scans, [[a, b], [b, a]]);
+    await library.disconnect(library.snapshot().collections[0]!);
+    await f.open().refresh();
+    assert.deepEqual(f.scans.at(-1), [b]);
+  });
+
   it('keeps independent release heads through partial scans, corrections and a restart with no overlap', async () => {
     const f = fixture();
     const cart = f.named('Cart', 2), checkout = f.named('Checkout', 10);
