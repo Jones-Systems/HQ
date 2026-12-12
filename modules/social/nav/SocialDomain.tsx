@@ -210,6 +210,12 @@ export function SocialDomain({ context, destination, navigate, port, example = f
   const brand = snapshot ? selectedBrand(snapshot, view.brand) : null;
   const link = snapshot ? projectLink(snapshot, brand, context) : null;
   const section = route?.section;
+  const calendar = section === 'calendar' && Boolean(snapshot);
+  const brandPicker = {
+    snapshot, value: brand?.id ?? 'all', link, unavailable: load.status === 'error',
+    onChoose: (value: string) => chooseBrand(session, value),
+  };
+  const manageBrands = () => setManaging(true);
   const counts = useNavCounts(state, brand?.id ?? null);
   useLayoutEffect(() => presentNavigation?.({
     domain: 'social', counts, newDraft: () => navigate('library/new'),
@@ -260,7 +266,7 @@ export function SocialDomain({ context, destination, navigate, port, example = f
       if (event.key !== 'n' && event.key !== 'N') return;
       if (event.metaKey || event.ctrlKey || event.altKey || event.defaultPrevented) return;
       const target = event.target as HTMLElement | null;
-      if (target?.closest('input, textarea, select, [contenteditable="true"], [role="dialog"], dialog')) return;
+      if (target?.closest('input, textarea, select, [contenteditable="true"], [role="dialog"], [role="menu"], dialog')) return;
       event.preventDefault();
       navigate('library/new');
     };
@@ -294,22 +300,19 @@ export function SocialDomain({ context, destination, navigate, port, example = f
 
   return (
     <SocialFrameContext.Provider value={frame}>
-      <div className="sd-domain" data-hosted-nav={presentNavigation ? '' : undefined} ref={domain}>
-        <aside className="sd-side" aria-label="Social workspace" hidden={!presentNavigation && sidebar.width === 0}>
-          <BrandSwitcher
-            snapshot={snapshot} value={brand ? brand.id : 'all'} link={link} unavailable={load.status === 'error'}
-            onChoose={(value) => chooseBrand(session, value)} onManage={() => setManaging(true)}
-          />
+      <div className="sd-domain" data-hosted-nav={presentNavigation ? '' : undefined} data-calendar={calendar || undefined} ref={domain}>
+        {!(calendar && presentNavigation) && <aside className="sd-side" aria-label="Social workspace" hidden={!presentNavigation && sidebar.width === 0}>
+          <BrandSwitcher {...brandPicker} onManage={manageBrands} />
           {!presentNavigation && <nav className="sd-nav" aria-label="Social">
             {navList('main')}
             <p className="sd-group" id={`${id}-later`}>Later</p>
             <div role="group" aria-labelledby={`${id}-later`}>{navList('later')}</div>
           </nav>}
-          <p className="sd-side-foot">
+          {!calendar && <p className="sd-side-foot">
             {example ? 'Example workspace. Analysis runs on data you supply; nothing is collected or posted.'
               : 'Analysis runs on data you supply. Nothing is collected or posted automatically.'}
-          </p>
-        </aside>
+          </p>}
+        </aside>}
         {!presentNavigation && <div className="sd-divider" onKeyDownCapture={(event) => {
           if (sidebar.width === 0 && event.key === 'ArrowRight') {
             event.preventDefault();
@@ -349,14 +352,19 @@ export function SocialDomain({ context, destination, navigate, port, example = f
                   />
                 ) : (
                   <div className="sx-page sx-page--wide">
-                    <PageHeader
+                    {route.section === 'calendar' ? <h1 className="hq-sr-only" tabIndex={-1}>Calendar</h1> : <PageHeader
                       title={SECTION_LABELS[route.section]}
-                      description={route.section === 'calendar'
-                        ? 'Your editorial plan. Drag a draft to a day, or select it to move it with the keyboard.'
-                        : 'Drafts for every brand and channel, ready to shape, plan and check.'}
+                      description="Drafts for every brand and channel, ready to shape, plan and check."
                       actions={<Button variant="primary" onClick={() => navigate('library/new')}><SocialIcon name="plus" />New draft</Button>}
-                    />
+                    />}
                     <SocialContent references={references} port={port} projectId={context.id} destination={destination} navigate={navigate}
+                      calendarTools={calendar ? {
+                        brand: brandPicker.value,
+                        picker: presentNavigation || sidebar.width === 0
+                          ? <aside className="sd-calendar-brand" aria-label="Social workspace"><BrandSwitcher {...brandPicker} /></aside>
+                          : null,
+                        manageBrands, openSettings: presentNavigation ? openSocialSettings : undefined,
+                      } : undefined}
                       {...(now ? { now } : {})} {...(weekStart ? { weekStart } : {})} />
                   </div>
                 )}

@@ -66,7 +66,7 @@ export function syncState(load: WorkspaceLoad, example: boolean): { readonly ton
  * The page header's status pill: example workspace, synced, refreshing, offline or not refreshed. It opens a
  * small panel with the details, the limits and *Check again*. Renders nothing outside the Social frame.
  */
-export function SyncPill() {
+export function SyncPill({ onSettings }: { readonly onSettings?: () => void } = {}) {
   const frame = useSocialFrame();
   const id = useId();
   const [open, setOpen] = useState(false);
@@ -129,6 +129,11 @@ export function SyncPill() {
           {state.tone === 'stale' && <p>Showing the last synced data. Checking again only reads; it never resends a run.</p>}
           {frame.example && <p>{frame.exampleNote}</p>}
           <p className="sx-sync-limits"><b>Delivered limits</b> {frame.limits}</p>
+          {onSettings && <Button variant="secondary" onClick={() => {
+            setOpen(false);
+            trigger.current?.focus();
+            onSettings();
+          }}>{frame.example ? 'Set up Social' : 'Open Social settings'}</Button>}
           <Button size="sm" variant="secondary" busy={busy} busyLabel="Checking…" onClick={frame.onCheck}>
             <SocialIcon name="refresh" />Check again
           </Button>
@@ -143,7 +148,7 @@ export function SyncPill() {
  * and what is paused, as Work does offline. The domain's toast announces the change once; this bar stays, and it
  * holds through a re-check instead of flickering away while the read runs. Nothing shows before a first snapshot.
  */
-function FrameNotice() {
+export function FrameNotice() {
   const frame = useSocialFrame();
   const state = frame ? syncState(frame.load, frame.example) : null;
   const failing = state?.snapshot && (state.tone === 'offline' || state.tone === 'stale')

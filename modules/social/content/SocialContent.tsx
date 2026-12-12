@@ -2,7 +2,7 @@ import { useEffect } from 'react';
 import { StateView, StatusChip, type ReferencePort } from '@hq/ui';
 import { useSocialSession, portErrorNotice, workspaceSnapshot, type SocialWorkspacePort } from '../core';
 import { useSocialFrame } from '../ui';
-import { Calendar } from './Calendar';
+import { Calendar, type CalendarProps } from './Calendar';
 import { Library } from './Library';
 import { localToday, parseContentDestination, type WeekStart } from './model';
 import './content.css';
@@ -18,6 +18,7 @@ export interface SocialContentProps {
   readonly now?: () => Date;
   /** First day of the calendar week; the shell can pass Work's Planner `week_start` so both calendars agree. Defaults to Sunday. */
   readonly weekStart?: WeekStart;
+  readonly calendarTools?: CalendarProps['tools'];
 }
 
 function clock(iso: string): string {
@@ -29,7 +30,7 @@ function clock(iso: string): string {
  * Social content pages: the library with its draft editor, and the editorial calendar.
  * Only content-class calls are made; nothing here can start a run.
  */
-export function SocialContent({ port, projectId, destination, navigate, references, now = () => new Date(), weekStart }: SocialContentProps) {
+export function SocialContent({ port, projectId, destination, navigate, references, now = () => new Date(), weekStart, calendarTools }: SocialContentProps) {
   const { state, session } = useSocialSession(projectId);
   const framed = useSocialFrame() !== null;
   const location = parseContentDestination(destination) ?? { page: 'library' as const };
@@ -74,7 +75,8 @@ export function SocialContent({ port, projectId, destination, navigate, referenc
       {location.page === 'calendar' ? (
         <Calendar
           session={session} port={port} snapshot={snapshot} month={location.month ?? localToday(now()).slice(0, 7)}
-          brand={brand} onBrandChange={(value) => session.setView('calendarBrand', value)} navigate={navigate} paused={paused} now={now}
+          tools={calendarTools} brand={calendarTools?.brand ?? brand} onBrandChange={(value) => session.setView('calendarBrand', value)}
+          navigate={navigate} paused={paused} now={now}
           {...(weekStart ? { weekStart } : {})}
         />
       ) : (

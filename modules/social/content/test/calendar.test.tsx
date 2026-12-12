@@ -175,6 +175,33 @@ describe('Social content: calendar', () => {
     expect(await screen.findByRole('heading', { name: 'January 2027' })).toBeTruthy();
     expect(methods(recorded)).toEqual(['snapshot']);
   });
+
+  it('keeps six whole weeks and one actionable empty Agenda, with keyboard help that cannot change views', async () => {
+    const { user, recorded, visited } = setup('calendar/2026-08', { features: [FEATURE_HQ_EDITORIAL_TIMEBOX] });
+    const month = await screen.findByRole('table', { name: 'Planned drafts, August 2026' });
+    expect(month.querySelectorAll('tbody tr')).toHaveLength(6);
+    expect(within(month).getAllByRole('button', { name: /^Open week of /u })).toHaveLength(42);
+    const options = screen.getByRole('button', { name: 'Calendar options' });
+    options.focus();
+    await user.keyboard('{ArrowUp}{Enter}');
+    expect(screen.getByRole('dialog', { name: 'Calendar shortcuts' })).toBeTruthy();
+    await user.keyboard('a{Escape}');
+    expect(document.activeElement).toBe(options);
+    expect(viewIs('Month')).toBeTruthy();
+    await showView(user, 'Agenda');
+    expect(screen.getAllByText(/^Nothing planned/u)).toHaveLength(1);
+    const agenda = within(screen.getByRole('region', { name: 'Planned drafts agenda' }));
+    await user.click(agenda.getByRole('button', { name: 'Choose a date' }));
+    expect(viewIs('Month')).toBeTruthy();
+    expect(document.activeElement?.getAttribute('data-day')).toBe('2026-08-01');
+    await showView(user, 'Agenda');
+    await user.click(screen.getByRole('button', { name: 'Next planned: Oct 24' }));
+    expect(visited).toEqual(['calendar/2026-10']);
+    expect(viewIs('Agenda')).toBeTruthy();
+    expect(document.activeElement).toBe(screen.getByRole('heading', { name: 'October 2026' }));
+    expect(screen.getByRole('button', { name: /^Autumn blend/u })).toBeTruthy();
+    expect(methods(recorded)).toEqual(['snapshot']);
+  });
 });
 
 describe('Social calendar navigation and notification lifetime', () => {

@@ -1,11 +1,11 @@
-import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type DragEvent as ReactDragEvent, type PointerEvent as ReactPointerEvent } from 'react';
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type DragEvent as ReactDragEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react';
 import {
-  Button, Dialog, FieldError, InlineNotice, Splitter, StatusIndicator, TimeGrid, animateElement, calendarGridSnap, calendarInitialMinute, calendarOverlaps,
+  Button, Dialog, FieldError, InlineNotice, Menu, Splitter, StatusIndicator, TimeGrid, animateElement, calendarGridSnap, calendarInitialMinute, calendarOverlaps,
   fieldErrorProps, useToast, CALENDAR_HOUR_HEIGHT, type CalendarGridEvent,
 } from '@hq/ui';
 import { calendarPosition, slideIn } from './calendar-motion';
 import { checkSlot, FEATURE_HQ_EDITORIAL_TIMEBOX, SLOT_MESSAGES, slotClock, slotStartMinute, zonedSlotParts, type Draft, type PlanningSlot, type SocialSession, type SocialWorkspacePort, type WorkspaceSnapshot } from '../core';
-import { EmptyState, SocialIcon, useSocialFrame } from '../ui';
+import { EmptyState, FrameNotice, SocialIcon, SyncPill, useSocialFrame } from '../ui';
 import { changeDraft, errorText } from './actions';
 import { CalendarChip, type CalendarChipHandlers } from './CalendarChip';
 import { calendarRange, clockLabel, draftGridEvent, durationLabel, gridPlanning, gridResizeStart, shiftCalendarDay, type CalendarPlanning } from './calendar-time';
@@ -20,6 +20,13 @@ export interface CalendarProps {
   readonly month: string;
   readonly brand: string;
   readonly onBrandChange: (brand: string) => void;
+  /** The domain owns the shared brand selection. Standalone Calendar has a local filter instead. */
+  readonly tools?: {
+    readonly brand: string;
+    readonly picker: ReactNode;
+    readonly manageBrands: () => void;
+    readonly openSettings?: () => void;
+  };
   readonly navigate: (destination: string) => void;
   readonly paused?: string;
   readonly now?: () => Date;
@@ -70,12 +77,13 @@ function uncertainDrafts(session: SocialSession): string[] {
   return Array.isArray(value) ? value.filter((item): item is string => typeof item === 'string') : [];
 }
 
-export function Calendar({ session, port, snapshot, month, brand, onBrandChange, navigate, paused, now = systemNow, weekStart = 'sun' }: CalendarProps) {
+export function Calendar({ session, port, snapshot, month, brand, onBrandChange, tools, navigate, paused, now = systemNow, weekStart = 'sun' }: CalendarProps) {
   const weekdays = weekStart === 'mon' ? [...WEEKDAYS_SUNDAY_FIRST.slice(1), WEEKDAYS_SUNDAY_FIRST[0]] : WEEKDAYS_SUNDAY_FIRST;
   const id = useId();
   /** The month grid is one Tab stop; this is the day that holds it, once a day number has had focus. */
   const [dayStop, setDayStop] = useState<string | null>(null);
   const monthTable = useRef<HTMLTableElement>(null);
+  const focusMonth = useRef(false);
   const toast = useToast();
   const framed = useSocialFrame() !== null;
   const [zone] = useState(() => Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC');
@@ -88,6 +96,7 @@ export function Calendar({ session, port, snapshot, month, brand, onBrandChange,
     ? saved.calendarDay : today.startsWith(month) ? today : `${month}-01`);
   const [proposal, setProposal] = useState<CalendarPlanning | null>(null);
   const [reviewing, setReviewing] = useState(false);
+  const [shortcuts, setShortcuts] = useState(false);
   const [selected, setSelected] = useState<Draft | null>(null);
   const [pickedDate, setPickedDate] = useState('');
   const [withTime, setWithTime] = useState(false);
@@ -150,7 +159,12 @@ export function Calendar({ session, port, snapshot, month, brand, onBrandChange,
   }, [month]);
   useEffect(() => {
     if (focusTitle.current) { title.current?.focus(); focusTitle.current = false; }
-  }, [view, anchor]);
+  }, [view, anchor, agenda]);
+  useLayoutEffect(() => {
+    if (!focusMonth.current || !monthTable.current) return;
+    focusMonth.current = false;
+    monthTable.current.querySelector<HTMLButtonElement>('[data-day][tabindex="0"]')?.focus();
+  }, [agenda, view]);
   useLayoutEffect(() => { body.current?.style.setProperty('--cal-tray-width', `${trayWidth}px`); }, [trayWidth]);
   const resizeTray = (width: number) => {
     const next = width < 72 ? 0 : width;
@@ -453,21 +467,23 @@ export function Calendar({ session, port, snapshot, month, brand, onBrandChange,
   const rangeDrafts = [...monthDates].filter(([day]) => inRange(day)).sort(([a], [b]) => a.localeCompare(b));
   const nearest = nearestPlanned(monthDates.keys(), first, last);
   const rangeWord = monthly ? 'this month' : view === 'week' ? 'this week' : 'on this day';
+  const planned = rangeDrafts.reduce((count, [, drafts]) => count + drafts.length, 0);
   const nudge = nearest && (
-    <p className="cal-next hq-enter-fade">
-      <span>Nothing planned {rangeWord}.</span>
-      <Button size="sm" variant="secondary" onClick={() => goTo(nearest.date)}>
-        {nearest.direction === 'after'
-          ? <>Next planned: {shortDateLabel(nearest.date, first)}<SocialIcon name="arrow-right" /></>
-          : <><SocialIcon name="chevron-left" />Last planned: {shortDateLabel(nearest.date, first)}</>}
-      </Button>
-    </p>
+    <Button className="cal-next" size="sm" variant="ghost" onClick={() => {
+      focusTitle.current = true;
+      goTo(nearest.date);
+    }}>
+      {nearest.direction === 'after'
+        ? <>Next planned: {shortDateLabel(nearest.date, first)}<SocialIcon name="arrow-right" /></>
+        : <><SocialIcon name="chevron-left" />Last planned: {shortDateLabel(nearest.date, first)}</>}
+    </Button>
   );
-  return <section className="cal" aria-labelledby={`${id}-heading`} onKeyDown={(event) => {
+  const newDraft = () => navigate(contentDestination({ page: 'library', draftId: 'new' }));
+  return <section className="cal" data-view={mode} aria-labelledby={`${id}-heading`} onKeyDown={(event) => {
     const target = event.target;
     if (event.defaultPrevented || event.repeat || event.altKey || event.shiftKey || drag.current || nativeDrag.current
       || !(target instanceof HTMLElement) || !event.currentTarget.contains(target) || target.isContentEditable
-      || target.closest('input, textarea, select, [role="dialog"], [role="menu"]')) return;
+      || target.closest('input, textarea, select, [role="dialog"], [role="menu"], .sx-sync-panel')) return;
     if (event.metaKey || event.ctrlKey) {
       if (event.key.toLowerCase() === 'z' && undoOffer) { event.preventDefault(); undoLastChange(); }
       return;
@@ -486,31 +502,65 @@ export function Calendar({ session, port, snapshot, month, brand, onBrandChange,
     event.preventDefault();
   }}>
     <header className="cal-bar">
+      <h2 ref={title} tabIndex={-1} id={`${id}-heading`} aria-live="polite">{monthly ? monthLabel(month) : view === 'day' ? dateLabel(anchor) : `${dateLabel(days[0]!)} – ${dateLabel(days[6]!)}`}</h2>
       <div className="cal-nav">
-        <Button size="sm" variant="secondary" onClick={() => rangeNavigate(-1)} aria-keyshortcuts="PageUp" title="Previous (Page Up)" aria-label={`Previous ${monthly ? 'month' : view}`}><SocialIcon name="chevron-left" /></Button>
-        <Button size="sm" variant="secondary" onClick={() => goTo(today)} aria-keyshortcuts="T" title="Go to today (T)">Today</Button>
-        <Button size="sm" variant="secondary" onClick={() => rangeNavigate(1)} aria-keyshortcuts="PageDown" title="Next (Page Down)" aria-label={`Next ${monthly ? 'month' : view}`}><SocialIcon name="chevron-right" /></Button>
+        <Button size="sm" variant="ghost" onClick={() => rangeNavigate(-1)} aria-keyshortcuts="PageUp" title="Previous (Page Up)" aria-label={`Previous ${monthly ? 'month' : view}`}><SocialIcon name="chevron-left" /></Button>
+        <Button size="sm" variant="ghost" onClick={() => goTo(today)} aria-keyshortcuts="T" title="Go to today (T)">Today</Button>
+        <Button size="sm" variant="ghost" onClick={() => rangeNavigate(1)} aria-keyshortcuts="PageDown" title="Next (Page Down)" aria-label={`Next ${monthly ? 'month' : view}`}><SocialIcon name="chevron-right" /></Button>
       </div>
-      <h2 ref={title} tabIndex={-1} id={`${id}-heading`}>{monthly ? monthLabel(month) : view === 'day' ? dateLabel(anchor) : `${dateLabel(days[0]!)} – ${dateLabel(days[6]!)}`}</h2>
       <div className="cal-bar-end">
-        {moving && <StatusIndicator tone="info" busy label="Saving" live={false} />}
-        <span className="cal-undo-slot">{undoOffer && <Button size="sm" variant="ghost" disabled={!ready || disabled(undoOffer.draft)} onClick={undoLastChange} aria-label="Undo last calendar change"
-          aria-keyshortcuts="Control+Z Meta+Z" title="Undo the last calendar change (Ctrl/⌘+Z)"><SocialIcon name="undo" />Undo</Button>}</span>
-        <label className="cal-brand"><span>Brand</span><select value={brand} onChange={(event) => onBrandChange(event.target.value)}>
-          <option value="all">All brands</option>{snapshot.brands.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
-        </select></label>
         <div className="hq-calendar-views" role="group" aria-label="Calendar view">
           <Button size="sm" variant="ghost" aria-pressed={agenda} aria-keyshortcuts="A"
             title="Agenda (A)" onClick={() => selectMode('agenda')}>Agenda</Button>
           <Button size="sm" variant="ghost" aria-pressed={!agenda} aria-keyshortcuts="V M W D"
             title={`Show ${gridLabel[next]} (V) · Month (M), Week (W), Day (D)`}
-            onClick={() => selectMode(next)}>{gridLabel[view]}</Button>
+            onClick={() => selectMode(next)}>{gridLabel[view]}<SocialIcon name="cycle" /></Button>
         </div>
+        <Button variant="primary" onClick={newDraft}><SocialIcon name="plus" />New draft</Button>
+        <Menu className="cal-options" align="end" variant="ghost" size="sm"
+          trigger={<SocialIcon name="more" />} triggerLabel="Calendar options" items={[
+            { id: 'library', label: 'Open Library', onSelect: () => navigate('library') },
+            ...(tools ? [{ id: 'brands', label: 'Manage brands', onSelect: tools.manageBrands }] : []),
+            { id: 'keys', label: 'Calendar shortcuts', onSelect: () => setShortcuts(true) },
+          ]} />
       </div>
     </header>
-    {/* One row that never changes height: the standing note, and, when the range is empty, the way to the nearest planned day. */}
-    <div className="cal-status"><p className="cal-note" role="note">{CALENDAR_NOTE}</p>{nudge}</div>
-    {!supported && <InlineNotice tone="info" variant="bar" live="off" title="Time grid is read-only">{SLOT_MESSAGES.unsupported}. Date-only planning remains available.</InlineNotice>}
+    <div className="cal-status">
+      {tools ? tools.picker : <label className="cal-brand"><span>Brand</span><select value={brand} onChange={(event) => onBrandChange(event.target.value)}>
+        <option value="all">All brands</option>{snapshot.brands.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
+      </select></label>}
+      <div className="cal-summary">
+        {planned > 0 ? <span>{planned} {planned === 1 ? 'draft' : 'drafts'} planned</span>
+          : !agenda && <><span>Nothing planned {rangeWord}.</span>{nudge}</>}
+        <p className="cal-note" role="note" title={CALENDAR_NOTE}>
+          <span className="hq-sr-only">{CALENDAR_NOTE}</span><span aria-hidden="true">No posting</span>
+        </p>
+      </div>
+      <span className="cal-undo-slot">
+        {moving ? <StatusIndicator tone="info" busy label="Saving" live={false} />
+          : undoOffer && <Button size="sm" variant="ghost" disabled={!ready || disabled(undoOffer.draft)} onClick={undoLastChange} aria-label="Undo last calendar change"
+          aria-keyshortcuts="Control+Z Meta+Z" title="Undo the last calendar change (Ctrl/⌘+Z)"><SocialIcon name="undo" />Undo</Button>}
+      </span>
+      {tools && <SyncPill onSettings={tools.openSettings} />}
+    </div>
+    {tools && <FrameNotice />}
+    {shortcuts && <Dialog open title="Calendar shortcuts" onClose={() => setShortcuts(false)}
+      description="Drag a draft to a date or choose it to edit the plan. Nothing posts from Calendar."
+      actions={<Button onClick={() => setShortcuts(false)}>Close</Button>}>
+      <dl className="cal-keys">
+        <dt>Page Up / Down</dt><dd>Previous or next range</dd>
+        <dt>T</dt><dd>Go to today</dd>
+        <dt>A · M · W · D</dt><dd>Agenda, Month, Week or Day</dd>
+        <dt>V</dt><dd>Return to the grid or cycle views</dd>
+        <dt>Arrow keys</dt><dd>Choose a date in Month</dd>
+        <dt>Enter</dt><dd>Open the week, day or draft</dd>
+        <dt>Shift + Enter</dt><dd>Plan a draft on the focused date</dd>
+        {supported && <><dt>Alt + arrows</dt><dd>Move a timed draft</dd>
+          <dt>Alt + Shift + ↑ / ↓</dt><dd>Resize the end time</dd></>}
+        <dt>⌘ / Ctrl + Z</dt><dd>Undo the last move</dd>
+      </dl>
+    </Dialog>}
+    {!supported && !monthly && <InlineNotice tone="info" variant="bar" live="off" title="Time grid is read-only">{SLOT_MESSAGES.unsupported}. Date-only planning remains available.</InlineNotice>}
     {/* Inside the frame its own bar already says changes are paused; the chips say why in their description. */}
     {paused && !framed && <InlineNotice tone="warning" variant="bar" live="off" title="Moves are paused">{paused}</InlineNotice>}
     {pausedNote && <p id={`${id}-paused`} className="hq-sr-only">{pausedNote}</p>}
@@ -545,13 +595,20 @@ export function Calendar({ session, port, snapshot, month, brand, onBrandChange,
             <h3><button className="cal-agenda-date" type="button" title="Double-click or press Enter to open Day"
               onDoubleClick={() => openDay(day, 'day')} onClick={(event) => { if (event.detail === 0) openDay(day, 'day'); }}>{dateLabel(day)}</button>{day === today && <span className="cal-today-tag">Today</span>}</h3><ul className="cal-chips">{drafts.map(chip)}</ul>
           </section>)}
-          {rangeDrafts.length === 0 && <EmptyState icon="calendar" title={`Nothing planned in ${monthLabel(month)}.`}>{plan.undated.length
-            ? 'Select a draft in No date yet to choose a date.'
-            : nearest ? 'Choose the nearest planned date above.' : 'No active drafts match this view.'}</EmptyState>}
+          {rangeDrafts.length === 0 && <EmptyState icon="calendar" title={`Nothing planned in ${monthLabel(month)}.`}
+            action={<>
+              <Button onClick={() => { focusMonth.current = true; selectMode('month'); }}>Choose a date</Button>
+              {nudge}
+            </>}>
+            {paused ? 'Moves are paused while the workspace is offline.'
+              : plan.undated.length ? 'Pick a day in Month or select an undated draft to plan it.'
+                : active.length ? 'Choose a day to start a draft.' : 'Start a draft or choose another brand.'}
+          </EmptyState>}
         </section> : view === 'month' ? <table ref={monthTable} className="cal-month" aria-label={`Planned drafts, ${monthLabel(month)}`} aria-describedby={`${id}-days`}>
           <thead><tr>{weekdays.map((day) => <th key={day} scope="col">{day}</th>)}</tr></thead>
-          <tbody>{weeks.map((week) => <tr key={week[0]!.date}>{week.map((day) => {
+          <tbody data-weeks={weeks.length}>{weeks.map((week) => <tr key={week[0]!.date}>{week.map((day) => {
             const items = monthDates.get(day.date) ?? [];
+            const onlyEvent = items.length === 1 ? timed.get(items[0]!.id) : undefined;
             return <td key={day.date} className="cal-cell" data-drop-date={day.date} data-outside={!day.inMonth || undefined} aria-current={day.isToday ? 'date' : undefined}
               data-drop-active={overKey === `date:${day.date}` || undefined} onDragOver={acceptDrop} onDrop={(event) => drop(event, day.date)}>
               <div className="cal-day-head" title="Double-click to open this week" onDoubleClick={() => openDay(day.date, 'week')}>
@@ -566,6 +623,9 @@ export function Calendar({ session, port, snapshot, month, brand, onBrandChange,
                     event.preventDefault();
                     monthTable.current?.querySelector<HTMLButtonElement>(`button[data-day="${target}"]`)?.focus();
                   }}>{Number(day.date.slice(8))}{day.isToday && <span className="hq-sr-only"> (today)</span>}</button>
+                {onlyEvent && <span className="cal-day-time" aria-hidden="true">{clockLabel(onlyEvent.start)}</span>}
+                {!onlyEvent && !day.inMonth && (day.date === gridDays[0] || day.date.endsWith('-01')) &&
+                  <span className="cal-boundary" aria-hidden="true">{monthLabel(day.date.slice(0, 7)).slice(0, 3)}</span>}
                 {!paused && <button type="button" className="cal-day-add" tabIndex={-1} aria-label={`Plan a draft on ${dateLabel(day.date)}`}
                   title="Plan a draft (Shift+Enter)" aria-keyshortcuts="Shift+Enter" disabled={moving} onDoubleClick={(event) => event.stopPropagation()}
                   onClick={() => propose(day.date)}>+</button>}
@@ -585,20 +645,22 @@ export function Calendar({ session, port, snapshot, month, brand, onBrandChange,
           acceptDrop={acceptDrop} onDrop={drop} />}
       </div>
       <Splitter label="Undated drafts tray width" side="end" value={trayWidth} min={0} max={420} onResize={resizeTray} onToggle={() => resizeTray(trayWidth ? 0 : rememberedTray.current)} />
-      <aside className="cal-tray" data-drop-date="" data-calendar-remove="" data-drop-active={overKey === 'tray' || undefined} aria-labelledby={`${id}-tray`} onDragOver={acceptDrop} onDrop={(event) => drop(event, '')}>
+      <aside className="cal-tray" data-drop-date="" data-calendar-remove="" data-drop-active={overKey === 'tray' || undefined}
+        aria-labelledby={`${id}-tray`} aria-describedby={trayWidth ? `${id}-hint` : undefined} onDragOver={acceptDrop} onDrop={(event) => drop(event, '')}>
         <div className="cal-tray-head">
           <h3 id={`${id}-tray`}>No date yet</h3>
           {plan.undated.length > 0 && <span className="cal-count" aria-hidden="true">{plan.undated.length}</span>}
-          <Button size="sm" variant="ghost" className="cal-tray-toggle" aria-label={trayWidth ? 'Collapse undated drafts' : 'Show undated drafts'}
+          <Button size="sm" variant="ghost" className="cal-tray-toggle" aria-expanded={trayWidth > 0} aria-label={trayWidth ? 'Collapse undated drafts' : 'Show undated drafts'}
             title={trayWidth ? 'Collapse undated drafts' : 'Show undated drafts'} onClick={() => resizeTray(trayWidth ? 0 : rememberedTray.current)}>
             <SocialIcon name={trayWidth ? 'chevron-right' : 'chevron-left'} />
           </Button>
         </div>
         {trayWidth > 0 && <>
-          <p className="cal-tray-hint">Drag to a day{supported && ' or time'}, or select a draft. Drop here to clear its date.</p>
+          <p className="cal-tray-hint" id={`${id}-hint`}>{paused ? 'Moves are paused while offline.'
+            : 'Select or drag a draft to plan it. Drop here to clear a date.'}</p>
           {plan.undated.length
             ? <ul className="cal-chips">{plan.undated.map(chip)}</ul>
-            : active.length ? <EmptyState icon="check" title="Everything is planned">Every visible draft has a planned date.</EmptyState>
+            : active.length ? <EmptyState icon="check" title="Everything is planned" />
               : <EmptyState icon="calendar" title="No active drafts">Choose another brand or start a draft.</EmptyState>}
         </>}
       </aside>
@@ -613,7 +675,7 @@ export function Calendar({ session, port, snapshot, month, brand, onBrandChange,
       </>}>
       <div className="cal-field"><label htmlFor={`${id}-date`}>Planned date</label><input id={`${id}-date`} type="date" value={pickedDate} onChange={(event) => setPickedDate(event.target.value)}
         aria-describedby={`${id}-date-hint${dialogError ? ` ${id}-slot-error` : ''}`} aria-invalid={dialogError ? true : undefined} />
-        <small id={`${id}-date-hint`} className="hq-meta">An editorial planning label only; nothing is posted.</small></div>
+        <small id={`${id}-date-hint`} className="hq-meta">{supported ? 'This changes the plan only. Nothing posts from Calendar.' : `${SLOT_MESSAGES.unsupported}. Choose a date without a time.`}</small></div>
       <label className="cal-check"><input type="checkbox" checked={withTime} disabled={!supported} onChange={(event) => setWithTime(event.target.checked)} />Set time</label>
       {withTime && <>
         <label className="cal-field">Start time<input type="time" step={900} value={pickedTime} onChange={(event) => { setPickedTime(event.target.value); if (!selected?.planning_slot) setDuration(event.target.value === '23:45' ? 15 : 30); }} {...fieldErrorProps(`${id}-slot-error`, dialogError)} /></label>
