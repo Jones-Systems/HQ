@@ -27,6 +27,7 @@ export interface SourceVersionPickerProps {
 export function versionLabel(version: SourceVersionChoice): string {
   const ordinal = `v${version.ordinal}`;
   const label = version.label.trim();
+  if (label === `Version ${ordinal}`) return label;
   return !label || label === ordinal ? ordinal : `${ordinal} · ${label}`;
 }
 

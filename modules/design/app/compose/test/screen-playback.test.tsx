@@ -40,7 +40,7 @@ it('returns from keyboard review to the chosen flow and step, then to the projec
   const stage = () => screen.getByRole('group', { name: /^Screen preview/ });
   fireEvent.keyDown(stage(), { key: 'ArrowRight' });
   await screen.findByRole('img', { name: /Saved capture of/ });
-  fireEvent.keyDown(stage(), { key: 'c' });
+  await act(async () => { fireEvent.keyDown(stage(), { key: 'c' }); });
   const resume = screen.getByRole('button', { name: 'Back to playback' });
   expect(document.activeElement).toBe(resume);
   const exit = screen.getByRole('button', { name: 'Back to project' });

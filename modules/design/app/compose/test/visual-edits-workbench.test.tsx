@@ -235,6 +235,9 @@ it('starts with a keyboard region, preserves a canceled draft and updates one ma
   expect(readVisualEdit(saved[0]!)).toMatchObject({ text: 'Revised', area: { box: { width: 240, height: 74 } } });
   expect(screen.getByRole<HTMLInputElement>('checkbox', { name: 'Include A' }).checked).toBe(false);
   await act(async () => { fireEvent.click(button('Undo')); });
+  await waitFor(() => expect(button('Redo').disabled).toBe(false));
+  expect(f.ui.snapshot().error).toBeNull();
+  expect(f.writes()).toBe(f.before + 3);
   expect(await f.read()).toEqual([initial]);
   expect(await f.requests.listRequests()).toEqual([]);
 });
