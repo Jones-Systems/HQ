@@ -29,12 +29,13 @@ let server;
 let session;
 let port;
 const quits = [];
+let onQuitNotify;
 const failures = [];
 const activity = [];
 
 before(async () => {
   session = fakeSession();
-  server = createControlServer(session, { token: TOKEN, onQuit: () => quits.push(Date.now()), onActivity: () => activity.push(1), onError: error => failures.push(error.message) });
+  server = createControlServer(session, { token: TOKEN, onQuit: () => { quits.push(Date.now()); onQuitNotify?.(); }, onActivity: () => activity.push(1), onError: error => failures.push(error.message) });
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
   port = server.address().port;
 });
@@ -123,8 +124,16 @@ test('requests run one at a time', async () => {
   let release;
   session.gate = new Promise(resolve => { release = resolve; });
   session.maxRunning = 0;
+  let seen = 0;
+  const allArrived = new Promise((resolve, reject) => {
+    const timer = setTimeout(() => { server.off('request', onRequest); reject(new Error('Timed out waiting for concurrent requests')); }, 2000);
+    const onRequest = () => {
+      if (++seen === 3) { clearTimeout(timer); server.off('request', onRequest); resolve(); }
+    };
+    server.on('request', onRequest);
+  });
   const pending = [call('eval', { body: { expr: '1' } }), call('eval', { body: { expr: '2' } }), call('eval', { body: { expr: '3' } })];
-  await new Promise(resolve => setTimeout(resolve, 100));
+  await allArrived;
   session.gate = null;
   release();
   const replies = await Promise.all(pending);
@@ -134,9 +143,13 @@ test('requests run one at a time', async () => {
 });
 
 test('quit replies first and only then asks the owner to shut down', async () => {
+  const quitDone = new Promise((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error('Timed out waiting for onQuit')), 2000);
+    onQuitNotify = () => { clearTimeout(timer); onQuitNotify = undefined; resolve(); };
+  });
   const reply = await call('quit');
   assert.deepEqual(reply, { status: 200, json: { ok: true, value: 'bye' } });
-  await new Promise(resolve => setTimeout(resolve, 50));
+  await quitDone;
   assert.equal(quits.length, 1);
   assert.equal(session.calls.some(entry => entry[0] === 'quit'), false, 'quit is the owner\'s job, not the session\'s');
 });

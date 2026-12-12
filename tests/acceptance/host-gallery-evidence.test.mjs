@@ -19,7 +19,7 @@ class Relay(unittest.TestCase):
  def setUp(self):
   fs = os.statvfs(tempfile.gettempdir())
   self.assertGreater(fs.f_bavail * fs.f_frsize, 2 * h.MIB)
-  self.temp = tempfile.TemporaryDirectory(prefix='hq-relay-synthetic-')
+  self.temp = tempfile.TemporaryDirectory(prefix='hq-relay-synthetic-', dir=os.path.realpath(tempfile.gettempdir()))
   self.root = pathlib.Path(self.temp.name); self.root.chmod(0o700)
   self.parent = self.root / 'evidence'; self.parent.mkdir(mode=0o700)
   self.plan = dict(worktree=str(self.root), parent=str(self.parent), scratchParent=str(self.root / 'scratch'))

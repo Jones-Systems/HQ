@@ -8,9 +8,9 @@ import { createTestContext, LOCK_NAME } from '../admission.mjs';
 import { runStorageCommand } from '../commands.mjs';
 import { simulateSlowLockSync } from './lock-clock.mjs';
 
-const fakeCli = `import fs from 'node:fs';
-import path from 'node:path';
-const tool=path.basename(process.argv[1]).replace('npm-driver.mjs','npm');
+const fakeCli = `const fs = require('node:fs');
+const path = require('node:path');
+const tool=path.basename(process.argv[1]).replace('npm-driver.cjs','npm');
 const log=process.env.TEST_COMMAND_LOG;
 const record=value=>fs.appendFileSync(log,JSON.stringify(value)+'\\n');
 record({tool,args:process.argv.slice(2),execPath:process.execPath,driver:process.argv[1],
@@ -41,14 +41,14 @@ async function fixture(t, lockPolicy = {}) {
   const worktree = path.join(root, 'worktree');
   const bin = path.join(worktree, 'node_modules/.bin');
   await fs.mkdir(bin, { recursive: true, mode: 0o700 });
-  await fs.writeFile(path.join(worktree, 'package.json'), '{"type":"module"}\n');
-  for (const tool of ['tsc', 'vite', 'vitest', 'npm-driver.mjs']) await fs.writeFile(path.join(bin, tool), fakeCli, { mode: 0o700 });
+  await fs.writeFile(path.join(worktree, 'package.json'), '{}\n');
+  for (const tool of ['tsc', 'vite', 'vitest', 'npm-driver.cjs']) await fs.writeFile(path.join(bin, tool), fakeCli, { mode: 0o700 });
   const marker = path.join(worktree, '.t3/cache/command-log.jsonl');
   const state = { available: 16 * 1024 * 1024 };
   const testContext = createTestContext({ policy: { ...lockPolicy, reserveBytes: 1024, peakBytes: 1024 * 1024,
     compiledBytes: 32768, generatedBytes: 65536 },
     measureFilesystem: async root => ({ id: root.dev, type: 'fixture', blockBytes: 4096, availableBytes: state.available }) });
-  const env = { ...process.env, TEST_COMMAND_LOG: marker, npm_execpath: path.join(bin, 'npm-driver.mjs'), HQ_CLI_E2E: '1' };
+  const env = { ...process.env, TEST_COMMAND_LOG: marker, npm_execpath: path.join(bin, 'npm-driver.cjs'), HQ_CLI_E2E: '1' };
   const observations = [];
   const run = (key, args = [], extra = {}) => {
     const controller = new AbortController();

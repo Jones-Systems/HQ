@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { access, readFile } from 'node:fs/promises';
+import { access, mkdtemp, readFile, realpath, rm } from 'node:fs/promises';
 import { execFileSync } from 'node:child_process';
+import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createRuntime, isolatedEnvironment } from '../runtime.mjs';
@@ -11,9 +12,13 @@ import { row, scenarioGaps, fullOutcome } from './results.mjs';
 
 const repo = resolve(dirname(fileURLToPath(import.meta.url)), '../../..');
 async function owned(run) {
-  const runtime = await createRuntime(join(repo, '.t3/acceptance-self-test'));
-  try { await run(runtime); } finally { await runtime.close(); }
-  await assert.rejects(access(runtime.root), { code: 'ENOENT' });
+  const parent = await mkdtemp(join(await realpath(tmpdir()), 'hq-acceptance-fixtures-'));
+  let runtime;
+  try {
+    runtime = await createRuntime(parent);
+    try { await run(runtime); } finally { await runtime.close(); }
+    await assert.rejects(access(runtime.root), { code: 'ENOENT' });
+  } finally { await rm(parent, { recursive: true, force: true }); }
 }
 test('all inherited HQ variables removed; only owned userData is admitted', () => {
   const env = isolatedEnvironment('/synthetic', { HQ_USER_DATA_DIR: '/unowned', HQ_QUALIFY_X: '1', HQ_SERVICE: 'real', SAFE: 'yes', NODE_OPTIONS: '--inspect' });

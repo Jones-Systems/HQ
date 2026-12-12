@@ -50,11 +50,38 @@ async function syncDirectory(filename) {
   try { await fd.sync(); } finally { await fd.close(); }
 }
 async function recordedBytes(filename, record, limit) {
-  const before = await snapshotFile(filename, { limit, dev: record.dev });
-  if (!sameRecord(record, before)) throw Error('publication-file-identity');
-  const bytes = await readBounded(filename, limit);
-  if (bytes.length !== record.size || sha256(bytes) !== record.sha256 || !sameRecord(before, await snapshotFile(filename, { limit, dev: record.dev }))) throw Error('publication-file-changed');
-  return bytes;
+  const fd = await fs.open(filename, constants.O_RDONLY | nofollow);
+  try {
+    const before = await fd.stat({ bigint: true });
+    safeFile(before, { dev: record.dev });
+    if (!Number.isSafeInteger(Number(before.size)) || before.size > BigInt(limit)) throw Error('file-limit');
+    const size = Number(before.size);
+    if (String(before.dev) !== record.dev || String(before.ino) !== record.ino ||
+        size !== record.size || Number(before.mode & 0o777n) !== record.mode) {
+      throw Error('publication-file-identity');
+    }
+    const bytes = Buffer.allocUnsafe(size);
+    let off = 0;
+    while (off < size) {
+      const { bytesRead } = await fd.read(bytes, off, Math.min(MiB, size - off), off);
+      if (!bytesRead) throw Error('short-file');
+      off += bytesRead;
+    }
+    if (size < limit) {
+      const extra = Buffer.allocUnsafe(1);
+      if ((await fd.read(extra, 0, 1, off)).bytesRead) throw Error('publication-file-changed');
+    }
+    const after = await fd.stat({ bigint: true });
+    const linked = await fs.lstat(filename, { bigint: true });
+    const digest = size === 0 ? EMPTY_SHA256 : sha256(bytes);
+    if (identity(before) !== identity(after) || before.size !== after.size ||
+        identity(before) !== identity(linked) || before.size !== linked.size ||
+        Number(after.mode & 0o777n) !== record.mode || Number(linked.mode & 0o777n) !== record.mode ||
+        digest !== record.sha256) {
+      throw Error('publication-file-changed');
+    }
+    return bytes;
+  } finally { await fd.close(); }
 }
 async function encodePublic(report, closure, binding, projectClosed) {
   const event = { head: binding.head, base: binding.base, actor: binding.actor };
@@ -126,6 +153,8 @@ export async function verifyPublication({ parent, publicDirectory, expectedBindi
   return { state: 'VERIFIED' };
 }
 export const sha256 = bytes => createHash('sha256').update(bytes).digest('hex');
+const EMPTY_SHA256 = sha256(Buffer.alloc(0));
+const CLOSURE_FILL = Buffer.alloc(MiB, 0x20);
 const component = /^[a-zA-Z0-9][a-zA-Z0-9._-]{0,127}$/;
 const nofollow = constants.O_NOFOLLOW;
 export function boundedCounter(limit) {
@@ -134,7 +163,7 @@ export function boundedCounter(limit) {
 }
 export async function writeAll(fd, bytes, position = null) {
   for (let offset = 0; offset < bytes.length;) {
-    const n = Math.min(LIMITS.chunk, bytes.length - offset);
+    const n = Math.min(MiB, bytes.length - offset);
     const { bytesWritten } = await fd.write(bytes, offset, n, position === null ? null : position + offset);
     if (!bytesWritten) throw Error('write-no-progress');
     offset += bytesWritten;
@@ -150,17 +179,26 @@ export async function snapshotFile(filename, { limit, dev, producer = false } = 
   try {
     const s = await fd.stat({ bigint: true }); safeFile(s, { dev, producer });
     if (!Number.isSafeInteger(Number(s.size)) || s.size > BigInt(limit)) throw Error('file-limit');
-    const hash = createHash('sha256'), buffer = Buffer.alloc(LIMITS.chunk);
+    const expectedSize = Number(s.size);
     let offset = 0;
-    for (;;) {
-      const { bytesRead } = await fd.read(buffer, 0, Math.min(buffer.length, limit - offset + 1), offset);
-      if (!bytesRead) break;
-      if (offset + bytesRead > limit) throw Error('file-limit');
-      hash.update(buffer.subarray(0, bytesRead)); offset += bytesRead;
+    let digest;
+    if (expectedSize === 0) {
+      const probe = Buffer.allocUnsafe(1);
+      if ((await fd.read(probe, 0, 1, 0)).bytesRead) throw Error('file-changed');
+      digest = EMPTY_SHA256;
+    } else {
+      const hash = createHash('sha256'), buffer = Buffer.allocUnsafe(Math.min(expectedSize + 1, MiB));
+      for (;;) {
+        const { bytesRead } = await fd.read(buffer, 0, Math.min(buffer.length, limit - offset + 1), offset);
+        if (!bytesRead) break;
+        if (offset + bytesRead > limit) throw Error('file-limit');
+        hash.update(buffer.subarray(0, bytesRead)); offset += bytesRead;
+      }
+      digest = hash.digest('hex');
     }
     const after = await fd.stat({ bigint: true });
-    if (identity(s) !== identity(after) || s.size !== after.size || Number(s.size) !== offset) throw Error('file-changed');
-    return { dev: String(s.dev), ino: String(s.ino), size: offset, mode: Number(s.mode & 0o777n), sha256: hash.digest('hex') };
+    if (identity(s) !== identity(after) || s.size !== after.size || expectedSize !== offset) throw Error('file-changed');
+    return { dev: String(s.dev), ino: String(s.ino), size: offset, mode: Number(s.mode & 0o777n), sha256: digest };
   } finally { await fd.close(); }
 }
 export function sameSnapshot(a, b) { return ['dev', 'ino', 'size', 'sha256'].every(k => a[k] === b[k]); }
@@ -172,8 +210,8 @@ export async function readBounded(filename, limit) {
   try {
     const s = await fd.stat({ bigint: true }); safeFile(s);
     if (s.size > BigInt(limit)) throw Error('file-limit');
-    const bytes = Buffer.alloc(Number(s.size)); let off = 0;
-    while (off < bytes.length) { const { bytesRead } = await fd.read(bytes, off, Math.min(LIMITS.chunk, bytes.length - off), off); if (!bytesRead) throw Error('short-file'); off += bytesRead; }
+    const bytes = Buffer.allocUnsafe(Number(s.size)); let off = 0;
+    while (off < bytes.length) { const { bytesRead } = await fd.read(bytes, off, Math.min(MiB, bytes.length - off), off); if (!bytesRead) throw Error('short-file'); off += bytesRead; }
     if ((await fd.stat({ bigint: true })).size !== s.size) throw Error('file-changed');
     return bytes;
   } finally { await fd.close(); }
@@ -227,8 +265,9 @@ export async function openProbeStorage({ worktree, parent, scratchParent, public
     const after = await inspectStorage(plan, { testContext, previous: before }); requireAdmission(after, policy);
     directory = path.join(parent, `qpv4-${nonce}`); await fs.mkdir(directory, { mode: 0o700 });
     closure = await fs.open(path.join(directory, '.closure.json'), constants.O_RDWR | constants.O_CREAT | constants.O_EXCL | nofollow, 0o600);
-    const zero = Buffer.alloc(LIMITS.chunk, 0x20);
-    for (let p = 0; p < LIMITS.closure; p += zero.length) await writeAll(closure, zero, p);
+    for (let p = 0; p < LIMITS.closure; p += CLOSURE_FILL.length) {
+      await writeAll(closure, CLOSURE_FILL.subarray(0, Math.min(CLOSURE_FILL.length, LIMITS.closure - p)), p);
+    }
     await closure.sync();
     await fs.mkdir(scratchParent, { recursive: true, mode: 0o700 });
   } catch (error) {

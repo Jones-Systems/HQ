@@ -1,4 +1,4 @@
-import { mkdir, readdir, readFile, rename, writeFile } from 'node:fs/promises';
+import { appendFile, mkdir, readdir, readFile, rename, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
 export const SYNTHETIC_REMOTE = 'https://example.invalid/synthetic/wiki.git';
@@ -22,27 +22,47 @@ export async function createWikiCorpus(runtime, repo, profile) {
     return output.trim();
   };
   const sources = [], commits = {};
-  for (const namespace of ['bl', 'appdev']) {
+  const quotePath = value => '"' + value.replace(/\\/g, '\\\\').replace(/"/g, '\\"').replace(/\n/g, '\\n') + '"';
+  async function collectFiles(directory, prefix = '') {
+    const out = [];
+    for (const entry of (await readdir(directory, { withFileTypes: true })).sort((a, b) => a.name.localeCompare(b.name))) {
+      const full = join(directory, entry.name);
+      const rel = prefix ? `${prefix}/${entry.name}` : entry.name;
+      if (entry.isDirectory()) out.push(...await collectFiles(full, rel));
+      else if (entry.isFile()) out.push({ rel, bytes: await readFile(full) });
+      else throw new Error('Synthetic source contains unsupported file type');
+    }
+    return out;
+  }
+  const built = await Promise.all(['bl', 'appdev'].map(async namespace => {
     const gitDir = join(root, `${namespace}.git`);
+    const files = await collectFiles(join(repo, 'modules/wiki/app/fixtures/corpus', namespace));
     await git(['init', '--bare', '--quiet', '--initial-branch=main', gitDir]);
     // Inert provenance metadata required by the landed reader; never contacted.
-    await git([`--git-dir=${gitDir}`, 'config', 'remote.origin.url', SYNTHETIC_REMOTE]);
-    async function tree(directory) {
-      const entries = [];
-      for (const entry of (await readdir(directory, { withFileTypes: true })).sort((a, b) => a.name.localeCompare(b.name))) {
-        if (entry.isDirectory()) entries.push(`040000 tree ${await tree(join(directory, entry.name))}\t${entry.name}`);
-        else if (entry.isFile()) entries.push(`100644 blob ${await git([`--git-dir=${gitDir}`, 'hash-object', '-w', '--stdin'], await readFile(join(directory, entry.name)))}\t${entry.name}`);
-        else throw new Error('Synthetic source contains unsupported file type');
-      }
-      return git([`--git-dir=${gitDir}`, 'mktree'], entries.join('\n') + '\n');
+    await appendFile(join(gitDir, 'config'), `[remote "origin"]\n\turl = ${SYNTHETIC_REMOTE}\n`);
+    const message = Buffer.from('synthetic acceptance corpus\n');
+    const chunks = [Buffer.from(
+      'commit refs/heads/main\n' +
+      'author Synthetic Author <author@example.invalid> 1767323045 +0000\n' +
+      'committer Synthetic Committer <committer@example.invalid> 1767323045 +0000\n' +
+      `data ${message.length}\n`,
+    ), message, Buffer.from('\n')];
+    for (const { rel, bytes } of files) {
+      chunks.push(Buffer.from(`M 100644 inline ${quotePath(rel)}\ndata ${bytes.length}\n`), bytes, Buffer.from('\n'));
     }
-    const treeId = await tree(join(repo, 'modules/wiki/app/fixtures/corpus', namespace));
-    const commit = await git([`--git-dir=${gitDir}`, 'commit-tree', treeId, '-m', 'synthetic acceptance corpus']);
-    await git([`--git-dir=${gitDir}`, 'update-ref', 'refs/heads/main', commit]);
+    chunks.push(Buffer.from('done\n'));
+    await git([`--git-dir=${gitDir}`, 'fast-import', '--quiet', '--done'], Buffer.concat(chunks));
+    const commit = (await readFile(join(gitDir, 'refs/heads/main'), 'utf8')).trim();
+    return {
+      namespace, commit,
+      source: { namespace, gitDir, expectedRemote: SYNTHETIC_REMOTE, ref: 'main',
+        rootPrefix: namespace === 'bl' ? '' : 'notes', topicMode: namespace === 'bl' ? 'field' : 'directory',
+        pageExtensions: ['.md'], fieldMappings: { title: 'title', aliases: ['aliases'], topics: ['tags'], relationships: ['related'] } },
+    };
+  }));
+  for (const { namespace, commit, source } of built) {
     commits[namespace] = commit;
-    sources.push({ namespace, gitDir, expectedRemote: SYNTHETIC_REMOTE, ref: 'main',
-      rootPrefix: namespace === 'bl' ? '' : 'notes', topicMode: namespace === 'bl' ? 'field' : 'directory',
-      pageExtensions: ['.md'], fieldMappings: { title: 'title', aliases: ['aliases'], topics: ['tags'], relationships: ['related'] } });
+    sources.push(source);
   }
   await mkdir(join(profile, 'wiki'), { recursive: true });
   await writeFile(join(profile, 'wiki/config.json'), JSON.stringify({ version: 1, sources }));
