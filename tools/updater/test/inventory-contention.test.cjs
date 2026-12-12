@@ -6,7 +6,7 @@ const fs = require('node:fs/promises');
 const path = require('node:path');
 const { createRequire } = require('node:module');
 const { runInThisContext } = require('node:vm');
-const { fixture, fakeApp } = require('./fixtures.cjs');
+const { fixture, fakeApp, fastFs } = require('./fixtures.cjs');
 const bootstrap = require('../bootstrap.cjs');
 const { runHelper } = require('../helper.cjs');
 const { createState } = require('../state.cjs');
@@ -68,7 +68,7 @@ async function retainDiagnostic(f, error, name) {
   await fs.mkdir(output, { mode: 0o700 });
   await atomicWrite(path.join(directory, 'diagnostic-binding.json'), {
     runRoot: f.root, stateRoot: f.record.stateRoot, buildSequence: 2,
-  });
+  }, { fs: fastFs });
   // Deliberately contaminate the input envelope, never the closed inventory rows.
   const envelope = Object.assign(new Error(sentinel), { code: error.code, refusal: error.refusal,
     argv: [sentinel], environment: { private: sentinel }, profile: sentinel, events: [sentinel] });
