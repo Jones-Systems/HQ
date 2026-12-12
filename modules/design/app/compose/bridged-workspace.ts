@@ -79,12 +79,17 @@ export function createBridgedWorkspace(documents: WorkspaceDocuments & Partial<P
   let discoveryFailed = false;
   const discoveryEnv = () => {
     if (discovery === undefined) {
-      const attempt = options.createDiscovery
-        ? options.createDiscovery()
-        : createBridgedDiscovery(undefined, options.discoverySources ? { sources: options.discoverySources } : {});
-      discovery = attempt;
+      if (options.createDiscovery) {
+        discovery = options.createDiscovery();
+      } else {
+        const attempt = options.discoverySources === undefined
+          ? createBridgedDiscovery()
+          : createBridgedDiscovery(undefined, { sources: options.discoverySources });
+        discovery = attempt;
+      }
+      const current = discovery;
       discoveryFailed = false;
-      attempt.then(undefined, () => { if (discovery === attempt) discoveryFailed = true; });
+      current.then(undefined, () => { if (discovery === current) discoveryFailed = true; });
     }
     return discovery;
   };

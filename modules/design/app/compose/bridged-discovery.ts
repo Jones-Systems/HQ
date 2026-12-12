@@ -19,7 +19,8 @@ export async function createSampleDiscovery() {
   await service.open();
   const readPort = createCachedCatalogReadPort({ cache, hostLabels: {}, provenance: SAMPLE_TAG.text });
   await readPort.load();
-  return { tag: SAMPLE_TAG, cache, clock, service, readPort, adapterLabels: {}, roots: () => [] };
+  const adapterLabels: Record<string, { label: string; fake: boolean }> = {};
+  return { tag: SAMPLE_TAG, cache, clock, service, readPort, adapterLabels, roots: () => [] };
 }
 
 export type DiscoveryEnvironment = Awaited<ReturnType<typeof createBridgedDiscovery | typeof createSampleDiscovery>>;
