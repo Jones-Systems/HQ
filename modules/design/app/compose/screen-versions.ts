@@ -1,4 +1,4 @@
-import type { BuildScreen, ScreenCollection, ScreenLibraryTransport } from '@hq/contracts/catalog';
+import type { BuildScreen, ScreenCollection, ScreenLibraryTransport, ScreenRelease } from '@hq/contracts/catalog';
 import { addVersion, addView, type NewVersion, type VersionRecord } from '../../projects/src/content.ts';
 import { DEFAULT_LIMITS } from '../../projects/src/controller.ts';
 import { systemClock, type PreviewRef, type ProjectRecord } from '../../projects/src/contract.ts';
@@ -11,6 +11,7 @@ import { authoringDigest, sha256Hex } from './canonical.ts';
 import { captureThumbnailRef } from './capture-thumbnail.ts';
 import type { ProjectContentEvents } from './content-events.ts';
 import { pngThumbnail } from './png-thumbnail.ts';
+import { releaseOrders } from './screen-order.ts';
 
 const MAX_BYTES = 16 * 1024 * 1024;
 const short = (s: string) => s.replace(/[\u0000-\u001f\u007f]/gu, ' ').trim().slice(0, 300).trim();
@@ -99,7 +100,7 @@ async function buildVersionId(view: string, screen: Pick<BuildScreen, 'id' | 'ro
 
 // A corrected image in the same build still occupies the saved slot. Reconstruct the
 // original ID with its saved metadata and the host's stable, build-scoped handle.
-async function sameSlot(head: VersionRecord, screen: BuildScreen) {
+async function sameSlot(head: VersionRecord, screen: Pick<BuildScreen, 'id'>) {
   const { route, viewport, sourceRevision, captureDigest } = head.capture;
   if (!captureDigest) return false;
   const original = { id: screen.id, route, revision: sourceRevision, digest: captureDigest };
@@ -130,33 +131,43 @@ async function identifyScreens(project: string, collection: ScreenCollection, ve
   for (const [index, { head, view, screen }] of rows.entries()) {
     if (head && !positions.has(view) && await sameSlot(head, screen)) positions.set(view, index);
   }
-  return { rows, positions };
+  return { rows, positions, heads };
 }
 
-/** One compare-and-swap per collection. A read failure cannot expose a partly written build. */
+/** One content compare-and-swap per collection. A read failure cannot expose a partly written build. */
 export async function syncScreens(records: WorkspaceRecords, events: ProjectContentEvents, source: ScreenLibraryTransport,
   collection: ScreenCollection, project: ProjectRecord, checkDestination?: () => Promise<void>) {
   const repository = new ProjectContentRepository(createProjectsStorage(records), systemClock);
   const loaded = await repository.load(project.id);
   if (loaded.status !== 'ok') throw Error('This project cannot be edited.');
-  // An unchanged head is the ordering evidence. Locate it before deduplicating.
-  const { rows, positions } = await identifyScreens(project.id, collection, loaded.content.versions);
+  // Locate visible heads before deduplicating, including those saved before order records existed.
+  const { rows, positions, heads } = await identifyScreens(project.id, collection, loaded.content.versions);
   const preferred = folderCover(collection);
   let cover = rows.find(row => row.screen === preferred)?.head?.thumbnail;
+  const releases = rows.filter(row => row.screen.release).map(({ screen, head, view }) =>
+    ({ id: screen.id, head: positions.has(view) ? undefined : head }));
+  const history = releases.length
+    ? await releaseOrders(records, source, project.id, collection, loaded.revision, heads, releases, sameSlot) : undefined;
+  if (history === null) return { added: 0, cover, held: true };
+  const anchors = new Map<VersionId, ScreenRelease>();
+  const proposed = new Map<ViewId, { id: VersionId; screen: ScreenRelease }>();
   let held = false;
   const seen = new Set(loaded.content.versions.map(version => version.id));
   const fresh: { title: string; version: NewVersion }[] = [];
   for (const [index, { screen, view, id, head }] of rows.entries()) {
-    if (seen.has(id)) continue;
     const position = positions.get(view);
+    const order = history?.orders.get(screen.id);
+    if (order && head && position === index) anchors.set(head.id, order);
+    if (seen.has(id)) continue;
     if (position !== undefined && index < position) continue;
-    // A partial or rotated build list cannot prove which side of an absent head this release belongs on.
+    // Scan position alone cannot order an absent head. Only a verified later release may advance it.
     if (head && position === undefined) {
-      held = true;
-      continue;
+      if (order?.comparison == null) { held = true; continue; }
+      if (order.comparison !== 1) continue;
     }
     seen.add(id);
     const thumbnail = await saveImage(records, source, screen);
+    if (order) proposed.set(view, { id, screen: order });
     if (screen === preferred) cover = thumbnail;
     fresh.push({ title: short(screen.title) || 'Screen', version: {
       id, viewId: view, label: short(screen.build) || 'Saved screen', origin: 'imported', thumbnail,
@@ -167,6 +178,8 @@ export async function syncScreens(records: WorkspaceRecords, events: ProjectCont
     } });
   }
   const result = { added: fresh.length, cover, held };
+  for (const { id, screen } of proposed.values()) anchors.set(id, screen);
+  await history?.prepare(anchors, checkDestination);
   if (!fresh.length) return result;
   await checkDestination?.();
   try {

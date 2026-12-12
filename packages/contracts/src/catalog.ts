@@ -122,6 +122,8 @@ export interface BuildScreen {
   readonly build: string;
   /** Opaque group in the host's oldest-to-newest build list. Single-image feeds may omit it. */
   readonly buildId?: string;
+  /** Only named releases support ordering across scans. Loose images and gallery states omit this. */
+  readonly release?: true;
   readonly viewport?: { readonly w: number; readonly h: number; readonly dpr: number };
   readonly revision?: string;
   readonly width: number;
@@ -139,17 +141,33 @@ export interface ScreenLibrary {
   readonly folders: readonly ScreenFolder[];
   readonly collections: readonly ScreenCollection[];
 }
+export interface ScreenRelease {
+  /** The opaque screen handle for this slot. */
+  readonly id: string;
+  /** One validated build ID segment, independent of the display title. Never a file location. */
+  readonly order: string;
+}
+export interface ScreenReleaseQuery {
+  readonly id: string;
+  readonly saved?: ScreenRelease;
+}
+export interface ScreenReleaseResult extends ScreenRelease {
+  /** Current release relative to the verified saved slot. Null if absent or unverifiable. */
+  readonly comparison: -1 | 0 | 1 | null;
+}
 export interface ScreenLibraryParams {
   readonly 'studio.list': Record<string, never>;
   readonly 'studio.choose': Record<string, never>;
   readonly 'studio.forget': { readonly folderId: string };
   readonly 'studio.image': { readonly id: string; readonly digest: string };
+  readonly 'studio.order': { readonly screens: readonly ScreenReleaseQuery[] };
 }
 export interface ScreenLibraryValues {
   readonly 'studio.list': ScreenLibrary;
   readonly 'studio.choose': ScreenLibrary | null;
   readonly 'studio.forget': ScreenLibrary;
   readonly 'studio.image': Uint8Array;
+  readonly 'studio.order': readonly ScreenReleaseResult[];
 }
 export interface ScreenLibraryTransport {
   call<R extends keyof ScreenLibraryParams>(route: R, params: ScreenLibraryParams[R]): Promise<SourceResult<ScreenLibraryValues[R]>>;

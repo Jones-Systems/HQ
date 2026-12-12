@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import type { Dirent } from 'node:fs';
 import { basename, dirname } from 'node:path';
 import {
-  checkDirectory, child, entries, inspect, issueOf, readTarget, Refusal, segment, selectedRoot, STUDIO_BUILD_LIMITS as limits,
+  checkDirectory, child, entries, inspect, issueOf, natural, readTarget, Refusal, segment, selectedRoot, STUDIO_BUILD_LIMITS as limits,
   type Budget, type Directory, type FileTarget, type StudioBuildIssue,
 } from './files.js';
 import { folderBuild, galleryBuilds, label, type BuildInput, type StudioViewport } from './metadata.js';
@@ -50,7 +50,7 @@ export interface StudioScreen {
   readonly h: number;
 }
 
-interface Location { target: FileTarget; digest: string }
+interface Location { target: FileTarget; digest: string; release?: { projectId: string; order: string } }
 const sha256 = (value: Uint8Array | string) => createHash('sha256').update(value).digest('hex');
 const opaque = (kind: string, ...parts: string[]) => 'studio-' + kind + '-' + sha256(JSON.stringify(parts));
 const digestOf = (bytes: Uint8Array) => 'sha256:' + sha256(bytes);
@@ -111,7 +111,7 @@ async function scan(root: StudioBuildRoot, directory: Directory, budget: Budget)
             route: item.route ?? '/', viewport: item.viewport ?? { w, h, dpr: 1 },
             digest, mediaType: 'image/png', bytes: bytes.length, w, h,
           });
-          pending.set(screenId, { target, digest });
+          pending.set(screenId, { target, digest, ...(kind === 'build' ? { release: { projectId, order: key } } : {}) });
         };
         if (isRelease(kind)) await read();
         else await attempt(read);
@@ -251,6 +251,22 @@ export class StudioBuildLibrary {
       }
       return { roots, projects, complete: roots.every(root => root.state === 'ready' || root.state === 'empty') };
     });
+  }
+
+  /** Compare only against a release of this exact project and filename, without reopening old builds. */
+  order(id: string, saved?: { id: string; order: string }) {
+    const location = this.#locations.get(id);
+    if (!location?.release) return null;
+    const { projectId, order } = location.release;
+    let comparison: -1 | 0 | 1 | null = null;
+    if (saved && segment(saved.order)) {
+      const build = opaque('build', projectId, 'build', saved.order);
+      if (opaque('screen', build, location.target.name) === saved.id) {
+        const delta = natural(order, saved.order);
+        comparison = delta < 0 ? -1 : delta > 0 ? 1 : 0;
+      }
+    }
+    return { id, order, comparison };
   }
 
   read(screenId: string, digest: string): Promise<Uint8Array> {

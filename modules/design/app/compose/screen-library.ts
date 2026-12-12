@@ -9,7 +9,7 @@ import type { ProjectContentEvents } from './content-events.ts';
 import { collectionProjectId, projectRegistry, readScreenBytes, registerProject, screenProjectName, syncScreens } from './screen-versions.ts';
 
 const KEY = 'design/projects/screen-subscriptions';
-const HELD = 'Some saved builds weren’t in this scan. Sync will wait for them before updating those screens.';
+const HELD = 'Sync couldn’t verify the order of some builds. Restore the last saved build and refresh, or stop syncing and add the collection to a new project. Saved versions are still available.';
 type Subscription = {
   folderId: string; collectionId: string; projectId: string;
   creating?: { name: string; revision: number | null };
