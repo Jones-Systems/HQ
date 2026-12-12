@@ -169,25 +169,44 @@ export class Raster {
     this.width = width;
     this.height = height;
     this.data = new Uint8Array(width * height * 3);
-    this.rect(0, 0, width, height, background);
-  }
-
-  private put(x: number, y: number, color: Rgb, alpha = 1): void {
-    if (x < 0 || y < 0 || x >= this.width || y >= this.height) return;
-    const at = (y * this.width + x) * 3;
-    if (alpha >= 1) {
-      this.data[at] = color[0]; this.data[at + 1] = color[1]; this.data[at + 2] = color[2];
-    } else if (alpha > 0) {
-      this.data[at] = Math.round(this.data[at]! * (1 - alpha) + color[0] * alpha);
-      this.data[at + 1] = Math.round(this.data[at + 1]! * (1 - alpha) + color[1] * alpha);
-      this.data[at + 2] = Math.round(this.data[at + 2]! * (1 - alpha) + color[2] * alpha);
+    if (background[0] === background[1] && background[1] === background[2]) {
+      this.data.fill(background[0]);
+    } else {
+      this.rect(0, 0, width, height, background);
     }
   }
 
   rect(x: number, y: number, w: number, h: number, color: Rgb, alpha = 1): this {
     const x0 = Math.max(0, Math.round(x)); const y0 = Math.max(0, Math.round(y));
     const x1 = Math.min(this.width, Math.round(x + w)); const y1 = Math.min(this.height, Math.round(y + h));
-    for (let yy = y0; yy < y1; yy += 1) for (let xx = x0; xx < x1; xx += 1) this.put(xx, yy, color, alpha);
+    if (x0 >= x1 || y0 >= y1 || alpha <= 0) return this;
+    const { data, width } = this;
+    const [r, g, b] = color;
+    const rowStride = width * 3;
+    if (alpha >= 1) {
+      if (x0 === 0 && x1 === width && r === g && g === b) {
+        data.fill(r, y0 * rowStride, y1 * rowStride);
+        return this;
+      }
+      const firstRowStart = y0 * rowStride + x0 * 3;
+      const span = (x1 - x0) * 3;
+      for (let at = firstRowStart, end = firstRowStart + span; at < end; at += 3) {
+        data[at] = r; data[at + 1] = g; data[at + 2] = b;
+      }
+      const template = data.subarray(firstRowStart, firstRowStart + span);
+      for (let yy = y0 + 1; yy < y1; yy += 1) data.set(template, yy * rowStride + x0 * 3);
+      return this;
+    }
+    const inv = 1 - alpha;
+    const ra = r * alpha; const ga = g * alpha; const ba = b * alpha;
+    for (let yy = y0; yy < y1; yy += 1) {
+      let at = yy * rowStride + x0 * 3;
+      for (let xx = x0; xx < x1; xx += 1, at += 3) {
+        data[at] = Math.round(data[at]! * inv + ra);
+        data[at + 1] = Math.round(data[at + 1]! * inv + ga);
+        data[at + 2] = Math.round(data[at + 2]! * inv + ba);
+      }
+    }
     return this;
   }
 
@@ -196,14 +215,60 @@ export class Raster {
     const r = Math.max(0, Math.min(radius, w / 2, h / 2));
     const x0 = Math.max(0, Math.floor(x)); const y0 = Math.max(0, Math.floor(y));
     const x1 = Math.min(this.width, Math.ceil(x + w)); const y1 = Math.min(this.height, Math.ceil(y + h));
+    if (x0 >= x1 || y0 >= y1 || alpha <= 0) return this;
+    const { data, width } = this;
+    const [cr, cg, cb] = color;
+    const rowStride = width * 3;
+    const lx = x + r; const rx = x + w - r;
+    const ty = y + r; const by = y + h - r;
+    const rPlusHalf = r + 0.5;
+    const rPlusHalf2 = rPlusHalf * rPlusHalf;
+    const innerX0 = Math.max(x0, Math.ceil(lx - 0.5));
+    const innerX1 = Math.min(x1, Math.floor(rx - 0.5) + 1);
+    const blend = (at: number, a: number) => {
+      if (a >= 1) { data[at] = cr; data[at + 1] = cg; data[at + 2] = cb; }
+      else if (a > 0) {
+        const inv = 1 - a;
+        data[at] = Math.round(data[at]! * inv + cr * a);
+        data[at + 1] = Math.round(data[at + 1]! * inv + cg * a);
+        data[at + 2] = Math.round(data[at + 2]! * inv + cb * a);
+      }
+    };
+    const solidCover = Math.min(1, rPlusHalf);
     for (let yy = y0; yy < y1; yy += 1) {
+      const py = yy + 0.5;
+      const dy = py < ty ? ty - py : py > by ? py - by : 0;
+      const rowBase = yy * rowStride;
+      if (dy === 0 && innerX0 < innerX1 && alpha * solidCover >= 1) {
+        for (let xx = x0; xx < innerX0; xx += 1) {
+          const dx = lx - (xx + 0.5);
+          const cover = r - dx + 0.5;
+          if (cover > 0) blend(rowBase + xx * 3, alpha * (cover >= 1 ? 1 : cover));
+        }
+        for (let at = rowBase + innerX0 * 3, end = rowBase + innerX1 * 3; at < end; at += 3) {
+          data[at] = cr; data[at + 1] = cg; data[at + 2] = cb;
+        }
+        for (let xx = innerX1; xx < x1; xx += 1) {
+          const dx = xx + 0.5 - rx;
+          const cover = r - dx + 0.5;
+          if (cover > 0) blend(rowBase + xx * 3, alpha * (cover >= 1 ? 1 : cover));
+        }
+        continue;
+      }
+      const dy2 = dy * dy;
       for (let xx = x0; xx < x1; xx += 1) {
-        const px = xx + 0.5; const py = yy + 0.5;
-        const cx = px < x + r ? x + r : px > x + w - r ? x + w - r : px;
-        const cy = py < y + r ? y + r : py > y + h - r ? y + h - r : py;
-        const distance = Math.hypot(px - cx, py - cy);
-        const cover = Math.max(0, Math.min(1, r - distance + 0.5));
-        if (cover > 0) this.put(xx, yy, color, alpha * cover);
+        const px = xx + 0.5;
+        const dx = px < lx ? lx - px : px > rx ? px - rx : 0;
+        if (dx === 0) {
+          const cover = r - dy + 0.5;
+          if (cover > 0) blend(rowBase + xx * 3, alpha * (cover >= 1 ? 1 : cover));
+        } else {
+          const d2 = dx * dx + dy2;
+          if (d2 < rPlusHalf2) {
+            const cover = r - Math.hypot(dx, dy) + 0.5;
+            if (cover > 0) blend(rowBase + xx * 3, alpha * (cover >= 1 ? 1 : cover));
+          }
+        }
       }
     }
     return this;
@@ -214,14 +279,37 @@ export class Raster {
     const half = thickness / 2;
     const minX = Math.max(0, Math.floor(Math.min(x1, x2) - half - 1)); const maxX = Math.min(this.width, Math.ceil(Math.max(x1, x2) + half + 1));
     const minY = Math.max(0, Math.floor(Math.min(y1, y2) - half - 1)); const maxY = Math.min(this.height, Math.ceil(Math.max(y1, y2) + half + 1));
+    if (minX >= maxX || minY >= maxY || alpha <= 0) return this;
+    const { data, width } = this;
+    const [cr, cg, cb] = color;
+    const rowStride = width * 3;
     const dx = x2 - x1; const dy = y2 - y1; const length2 = dx * dx + dy * dy;
+    const maxR = half + 0.5;
+    const maxR2 = maxR * maxR;
     for (let yy = minY; yy < maxY; yy += 1) {
+      const py = yy + 0.5;
+      const rowBase = yy * rowStride;
+      const pyMinusY1 = py - y1;
       for (let xx = minX; xx < maxX; xx += 1) {
-        const px = xx + 0.5; const py = yy + 0.5;
-        const t = length2 === 0 ? 0 : Math.max(0, Math.min(1, ((px - x1) * dx + (py - y1) * dy) / length2));
-        const distance = Math.hypot(px - (x1 + dx * t), py - (y1 + dy * t));
-        const cover = Math.max(0, Math.min(1, half - distance + 0.5));
-        if (cover > 0) this.put(xx, yy, color, alpha * cover);
+        const px = xx + 0.5;
+        let t = length2 === 0 ? 0 : ((px - x1) * dx + pyMinusY1 * dy) / length2;
+        if (t < 0) t = 0;
+        else if (t > 1) t = 1;
+        const ex = px - (x1 + dx * t);
+        const ey = py - (y1 + dy * t);
+        const d2 = ex * ex + ey * ey;
+        if (d2 >= maxR2) continue;
+        const cover = half - Math.hypot(ex, ey) + 0.5;
+        if (cover <= 0) continue;
+        const a = alpha * (cover >= 1 ? 1 : cover);
+        const at = rowBase + xx * 3;
+        if (a >= 1) { data[at] = cr; data[at + 1] = cg; data[at + 2] = cb; }
+        else {
+          const inv = 1 - a;
+          data[at] = Math.round(data[at]! * inv + cr * a);
+          data[at + 1] = Math.round(data[at + 1]! * inv + cg * a);
+          data[at + 2] = Math.round(data[at + 2]! * inv + cb * a);
+        }
       }
     }
     return this;
@@ -258,25 +346,49 @@ export class Raster {
 
 // ----------------------------------------------------------------------------------------------- PNG
 
-const CRC_TABLE = (() => {
-  const table = new Uint32Array(256);
+const [CRC_T0, CRC_T1, CRC_T2, CRC_T3] = (() => {
+  const t0 = new Uint32Array(256);
+  const t1 = new Uint32Array(256);
+  const t2 = new Uint32Array(256);
+  const t3 = new Uint32Array(256);
   for (let n = 0; n < 256; n += 1) {
     let c = n;
     for (let k = 0; k < 8; k += 1) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
-    table[n] = c >>> 0;
+    t0[n] = c >>> 0;
   }
-  return table;
+  for (let n = 0; n < 256; n += 1) {
+    t1[n] = (t0[t0[n]! & 0xff]! ^ (t0[n]! >>> 8)) >>> 0;
+    t2[n] = (t0[t1[n]! & 0xff]! ^ (t1[n]! >>> 8)) >>> 0;
+    t3[n] = (t0[t2[n]! & 0xff]! ^ (t2[n]! >>> 8)) >>> 0;
+  }
+  return [t0, t1, t2, t3] as const;
 })();
 
 function crc32(parts: readonly Uint8Array[]): number {
   let crc = 0xffffffff;
-  for (const bytes of parts) for (let i = 0; i < bytes.length; i += 1) crc = CRC_TABLE[(crc ^ bytes[i]!) & 0xff]! ^ (crc >>> 8);
+  for (const bytes of parts) {
+    let i = 0;
+    const len = bytes.length;
+    const end4 = len - 3;
+    for (; i < end4; i += 4) {
+      const c = crc ^ (bytes[i]! | (bytes[i + 1]! << 8) | (bytes[i + 2]! << 16) | (bytes[i + 3]! << 24));
+      crc = CRC_T3[c & 0xff]! ^ CRC_T2[(c >>> 8) & 0xff]! ^ CRC_T1[(c >>> 16) & 0xff]! ^ CRC_T0[c >>> 24]!;
+    }
+    for (; i < len; i += 1) crc = CRC_T0[(crc ^ bytes[i]!) & 0xff]! ^ (crc >>> 8);
+  }
   return (crc ^ 0xffffffff) >>> 0;
 }
 
 function adler32(bytes: Uint8Array): number {
   let a = 1; let b = 0;
-  for (let i = 0; i < bytes.length; i += 1) { a = (a + bytes[i]!) % 65521; b = (b + a) % 65521; }
+  const len = bytes.length;
+  let i = 0;
+  while (i < len) {
+    const end = i + 5552 < len ? i + 5552 : len;
+    for (; i < end; i += 1) { a += bytes[i]!; b += a; }
+    a %= 65521;
+    b %= 65521;
+  }
   return ((b << 16) | a) >>> 0;
 }
 

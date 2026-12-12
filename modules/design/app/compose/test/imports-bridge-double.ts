@@ -124,9 +124,9 @@ export function noiseSamples(length: number, seed = 1): Uint8Array {
   const out = new Uint8Array(length);
   let state = (seed * 2654435761 + 1) >>> 0 || 1;
   for (let i = 0; i < length; i += 1) {
-    state ^= state << 13; state >>>= 0;
+    state ^= state << 13;
     state ^= state >>> 17;
-    state ^= state << 5; state >>>= 0;
+    state ^= state << 5;
     out[i] = state & 0xff;
   }
   return out;
@@ -201,10 +201,17 @@ export function buildPng(options: BuiltPngOptions): Uint8Array {
   return out;
 }
 
+const largePngCache = new Map<string, Uint8Array>();
+
 /** A real RGBA noise PNG larger than the 2 MiB Projects thumbnail cap (about 2.16 MB). Synthetic only. */
 export function largeImportPng(seed = 1, width = 900, height = 600): Uint8Array {
-  // Store the incompressible noise in DEFLATE blocks without searching for matches.
-  const png = buildPng({ width, height, seed, level: 0 });
-  if (png.byteLength <= 2 * 1024 * 1024) throw new Error('the large test PNG must exceed the 2 MiB thumbnail cap');
-  return png;
+  const key = `${seed}:${width}x${height}`;
+  let cached = largePngCache.get(key);
+  if (cached === undefined) {
+    // Store the incompressible noise in DEFLATE blocks without searching for matches.
+    cached = buildPng({ width, height, seed, level: 0 });
+    if (cached.byteLength <= 2 * 1024 * 1024) throw new Error('the large test PNG must exceed the 2 MiB thumbnail cap');
+    largePngCache.set(key, cached);
+  }
+  return new Uint8Array(cached);
 }

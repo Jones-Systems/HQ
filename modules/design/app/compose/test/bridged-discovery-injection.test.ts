@@ -198,12 +198,15 @@ function isNode(value: unknown): value is Node {
   return value !== null && typeof value === 'object' && 'type' in value && typeof value.type === 'string';
 }
 
-function walk(node: Node, visit: (node: Node, ancestors: readonly Node[]) => void, ancestors: readonly Node[] = []) {
+function walk(node: Node, visit: (node: Node, ancestors: readonly Node[]) => void, ancestors: Node[] = []) {
   visit(node, ancestors);
-  for (const value of Object.values(node)) {
-    if (Array.isArray(value)) { for (const child of value) if (isNode(child)) walk(child, visit, [...ancestors, node]); }
-    else if (isNode(value)) walk(value, visit, [...ancestors, node]);
+  ancestors.push(node);
+  for (const key in node) {
+    const value = (node as unknown as Record<string, unknown>)[key];
+    if (Array.isArray(value)) { for (const child of value) if (isNode(child)) walk(child, visit, ancestors); }
+    else if (isNode(value)) walk(value, visit, ancestors);
   }
+  ancestors.pop();
 }
 
 function identifier(node: Node | null | undefined, name: string): boolean { return node?.type === 'Identifier' && node.name === name; }
@@ -239,6 +242,13 @@ function exactForwarding(node: Node): Node[] | null {
   return [alternate, node.test.left.property, property.value.property];
 }
 
+// Any JS/TS file outside workspacePath can only violate the discoverySources/createBridgedDiscovery rules
+// if it mentions one of those tokens, uses an ASCII-letter escape or line continuation, or computes a property with `+`.
+const commonCandidate = /discoverySources|createBridgedDiscovery|\\(?:u00[4-7]|u\{[4-7][0-9a-fA-F]\}|x[4-7]|1[0-7]{2}|\r?\n)|\[[^\]]*(?:['"`][^\]]*\+|\+[^\]]*['"`])/u;
+// Inside modules/design/, an import/require/export specifier can only target apps/desktop/electron or
+// generations if the source mentions one of those segments or builds a dynamic import/require with `+`.
+const designImportCandidate = /electron|generations|\b(?:import|require)\s*\([^)]*\+/u;
+
 function inspectProduction(path: string, source: string) {
   const violations: string[] = [];
   let forwardings = 0, declarations = 0, reads = 0;
@@ -252,28 +262,33 @@ function inspectProduction(path: string, source: string) {
       forwardings += nested.forwardings; declarations += nested.declarations; reads += nested.reads;
     }
   } else {
+    const needsDesignImports = path.startsWith('modules/design/');
+    const needsParse = path === workspacePath || commonCandidate.test(source) || (needsDesignImports && designImportCandidate.test(source));
+    if (!needsParse) return { violations, forwardings, declarations, reads, imports };
     // The locked TS7 root export has no compiler API; use the same locked parser as the records guard.
     const lang = /\.d\.[cm]?ts$/u.test(path) ? 'dts' : /\.[cm]?tsx?$/u.test(path) ? (path.endsWith('x') ? 'tsx' : 'ts') : 'jsx';
     const ast = parseAst(source, { lang, sourceType: 'unambiguous' }, path);
     const allowed = new Set<Node>();
     const discoveryNames = new Set(['createBridgedDiscovery']);
-    walk(ast, (node, ancestors) => {
-      if (node.type === 'ImportSpecifier' && identifier(node.imported, 'createBridgedDiscovery')) discoveryNames.add(node.local.name);
-      if (path !== workspacePath) return;
-      const parent = ancestors.at(-1);
-      if (node.type === 'TSPropertySignature' && identifier(node.key, 'discoverySources') && node.optional && node.readonly
-        && parent?.type === 'TSInterfaceBody'
-        && ancestors.at(-2)?.type === 'TSInterfaceDeclaration'
-        && ancestors.some((ancestor) => ancestor.type === 'TSInterfaceDeclaration' && identifier(ancestor.id, 'BridgedWorkspaceOptions'))) {
-        allowed.add(node.key); declarations += 1;
-      }
-      const forwarding = exactForwarding(node);
-      if (forwarding && parent?.type === 'VariableDeclarator' && parent.init === node && identifier(parent.id, 'attempt')
-        && ancestors.some((ancestor) => ancestor.type === 'VariableDeclarator' && identifier(ancestor.id, 'discoveryEnv'))
-        && ancestors.some((ancestor) => ancestor.type === 'FunctionDeclaration' && identifier(ancestor.id, 'createBridgedWorkspace'))) {
-        forwarding.forEach((entry) => allowed.add(entry)); forwardings += 1; reads += 2;
-      }
-    });
+    if (path === workspacePath || source.includes('createBridgedDiscovery') || source.includes('\\u')) {
+      walk(ast, (node, ancestors) => {
+        if (node.type === 'ImportSpecifier' && identifier(node.imported, 'createBridgedDiscovery')) discoveryNames.add(node.local.name);
+        if (path !== workspacePath) return;
+        const parent = ancestors.at(-1);
+        if (node.type === 'TSPropertySignature' && identifier(node.key, 'discoverySources') && node.optional && node.readonly
+          && parent?.type === 'TSInterfaceBody'
+          && ancestors.at(-2)?.type === 'TSInterfaceDeclaration'
+          && ancestors.some((ancestor) => ancestor.type === 'TSInterfaceDeclaration' && identifier(ancestor.id, 'BridgedWorkspaceOptions'))) {
+          allowed.add(node.key); declarations += 1;
+        }
+        const forwarding = exactForwarding(node);
+        if (forwarding && parent?.type === 'VariableDeclarator' && parent.init === node && identifier(parent.id, 'attempt')
+          && ancestors.some((ancestor) => ancestor.type === 'VariableDeclarator' && identifier(ancestor.id, 'discoveryEnv'))
+          && ancestors.some((ancestor) => ancestor.type === 'FunctionDeclaration' && identifier(ancestor.id, 'createBridgedWorkspace'))) {
+          forwarding.forEach((entry) => allowed.add(entry)); forwardings += 1; reads += 2;
+        }
+      });
+    }
     const addImport = (node: Node | null | undefined) => { if (node) { const text = staticText(node); if (text !== null) imports.push(text); } };
     walk(ast, (node, ancestors) => {
       if (node.type === 'Identifier' && node.name === 'discoverySources' && !allowed.has(node)) violations.push('discoverySources outside the exact workspace option/forwarding');
@@ -286,13 +301,13 @@ function inspectProduction(path: string, source: string) {
         const discoveryCall = (callee.type === 'Identifier' && discoveryNames.has(callee.name))
           || (callee.type === 'MemberExpression' && (identifier(callee.property, 'createBridgedDiscovery') || staticText(callee.property) === 'createBridgedDiscovery'));
         if (discoveryCall && node.arguments.length >= 2 && !allowed.has(node)) violations.push('unaccepted second discovery argument');
-        if ((callee.type === 'Identifier' && callee.name === 'require')
+        if (needsDesignImports && ((callee.type === 'Identifier' && callee.name === 'require')
           || (callee.type === 'MemberExpression' && !callee.computed && callee.property.type === 'Identifier'
-            && (callee.property.name === 'require' || (identifier(callee.object, 'require') && callee.property.name === 'resolve')))) addImport(node.arguments[0]);
+            && (callee.property.name === 'require' || (identifier(callee.object, 'require') && callee.property.name === 'resolve'))))) addImport(node.arguments[0]);
       }
-      if (node.type === 'ImportDeclaration' || node.type === 'ExportNamedDeclaration' || node.type === 'ExportAllDeclaration'
-        || node.type === 'ImportExpression' || node.type === 'TSImportType') addImport(node.source);
-      if (node.type === 'TSExternalModuleReference') addImport(node.expression);
+      if (needsDesignImports && (node.type === 'ImportDeclaration' || node.type === 'ExportNamedDeclaration' || node.type === 'ExportAllDeclaration'
+        || node.type === 'ImportExpression' || node.type === 'TSImportType')) addImport(node.source);
+      if (needsDesignImports && node.type === 'TSExternalModuleReference') addImport(node.expression);
     });
   }
   if (path.startsWith('modules/design/')) for (const specifier of imports) {
@@ -327,6 +342,8 @@ it('admits only the exact AST forwarding exception, with meaningful negative con
     `${forwardingFixture}\nconst other = options.discoverySources;`,
     `${forwardingFixture}\nconst other = { ['discoverySources']: [] };`,
     `${forwardingFixture}\nimport { createBridgedDiscovery as build } from './bridged-discovery.ts'; build(undefined, {});`,
+    `const other = { ['\\u0064iscoverySources']: [] };`,
+    `host['create' + 'BridgedDiscovery'](undefined, {});`,
   ];
   for (const fixture of negative) assert.ok(inspectProduction(workspacePath, fixture).violations.length > 0, fixture);
   assert.ok(inspectProduction('apps/fixture.ts', forwardingFixture).violations.length > 0, 'the same shape elsewhere is refused');
@@ -345,6 +362,8 @@ it('detects static, dynamic, CommonJS, re-export and type imports across the Des
     "type T = import('../../apps/desktop/electron/main.ts').T;",
     "import x = require('../../apps/desktop/electron/main.ts');",
     'import(`./generations/consumer.ts`);',
+    "import('../../apps/desktop/\\u0065lectron/main.ts');",
+    "require('../../apps/desktop/el' + 'ectron/main.ts');",
   ]) assert.equal(inspectProduction(path, statement).violations.length, 1, statement);
   assert.ok(inspectProduction('modules/design/fixture.html', '<script src="../../apps/desktop/electron/main.ts"></script>').violations.length > 0);
   assert.deepEqual(inspectProduction(path, 'const text = "apps/desktop/electron/main.ts"; // import("./generations/x.ts")').violations, []);

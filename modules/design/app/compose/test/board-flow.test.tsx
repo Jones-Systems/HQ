@@ -55,8 +55,9 @@ async function mountBoard(resume?: ProjectResume) {
     render(<DesignWorkspaceContext.Provider value={workspace}>
       <Suspense fallback={<p>Opening</p>}><CanvasView {...props} /></Suspense>
     </DesignWorkspaceContext.Provider>);
+    for (let i = 0; i < 4; i += 1) await new Promise((resolve) => setTimeout(resolve, 0));
   });
-  await waitFor(() => expect(node('C')).toBeTruthy());
+  await waitFor(() => expect(node('C')).toBeTruthy(), { interval: 5 });
   const { repository } = await workspace.flowsFor(alpha);
   return { f, content, navigate, workspace, repository, flows: () => repository.listForProject(projectId(alpha.id)), writes: () => writes().slice(before) };
 }

@@ -1,14 +1,14 @@
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
-import { describe, it } from 'node:test';
+import { after, before, describe, it } from 'node:test';
 import type { Digest, StoragePort as T6StoragePort } from '../../../requests/src/contract.ts';
 import { linkOf } from '../../../requests/src/draft.ts';
 import { bindWorkspace, type WorkspaceRecords } from '../backing.ts';
 import { canonicalBytes, NonCanonicalBytesError } from '../canonical.ts';
 import { createRequestsStoragePort, RequestsStorageScopeError } from '../requests.ts';
-import { crashSweep, makeDir, openAt, proveCleanup, removeDir } from './helpers.ts';
-import { connectorReturn, imageBytes, newT6Context, t6ReadyDraft, t6Session, t6Store } from './t6-env.ts';
+import { copyClosedStore, crashSweep, makeDir, openAt, proveCleanup, removeDir } from './helpers.ts';
+import { cloneT6Context, connectorReturn, imageBytes, newT6Context, t6ReadyDraft, t6Session, t6Store, type T6Context } from './t6-env.ts';
 
 proveCleanup();
 
@@ -109,10 +109,59 @@ describe('requests adapter: create-only freeze', () => {
 });
 
 describe('request draft document revisions across independent clients', () => {
+  let readySeedDir: string | null = null;
+  let readySeedRoot = '';
+  let readySeedContext!: T6Context;
+  let readyRequestId!: Awaited<ReturnType<typeof t6ReadyDraft>>['requestId'];
+
+  before(async () => {
+    readySeedDir = makeDir();
+    readySeedRoot = join(readySeedDir, 'store');
+    readySeedContext = newT6Context();
+    const { storage } = await openAt(readySeedRoot);
+    try {
+      const { requestId } = await t6ReadyDraft(t6Store(storage.requests as T6StoragePort, readySeedContext), readySeedContext);
+      readyRequestId = requestId;
+    } finally {
+      await storage.close();
+    }
+  });
+  after(() => {
+    if (readySeedDir) { removeDir(readySeedDir); readySeedDir = null; }
+  });
+
+  async function withReady(run: (ctx: {
+    readonly port: T6StoragePort;
+    readonly workspace: WorkspaceRecords;
+    readonly context: T6Context;
+    readonly requestId: typeof readyRequestId;
+    readonly openSession: (overridePort?: T6StoragePort, overrideContext?: T6Context) => ReturnType<typeof t6Session>;
+  }) => Promise<void>): Promise<void> {
+    const dir = makeDir();
+    try {
+      const root = copyClosedStore(readySeedRoot, join(dir, 'store'));
+      const { storage } = await openAt(root);
+      try {
+        const port = storage.requests as T6StoragePort;
+        const context = cloneT6Context(readySeedContext);
+        await run({
+          port,
+          workspace: storage.workspace,
+          context,
+          requestId: readyRequestId,
+          openSession: (overridePort = port, overrideContext = context) => t6Session(t6Store(overridePort, overrideContext), overrideContext, readyRequestId),
+        });
+      } finally {
+        await storage.close();
+      }
+    } finally {
+      removeDir(dir);
+    }
+  }
+
   it('rejects a writer overtaken after its base check and pins the version chosen in review', async () => {
-    await withPort(async (port, _root, workspace) => {
-      const context = newT6Context();
-      const { requestId, session: first } = await t6ReadyDraft(t6Store(port, context), context);
+    await withReady(async ({ port, workspace, requestId, openSession }) => {
+      const first = await openSession();
       const key = `design/requests/${requestId}/draft`;
       const attempts: (number | null | undefined)[] = [];
       const secondPort = createRequestsStoragePort<Digest>({ workspace: {
@@ -154,9 +203,8 @@ describe('request draft document revisions across independent clients', () => {
   });
 
   it('cannot resurrect a draft when another client freezes before the delayed put', async () => {
-    await withPort(async (port, _root, workspace) => {
-      const context = newT6Context();
-      const { requestId, session } = await t6ReadyDraft(t6Store(port, context), context);
+    await withReady(async ({ port, workspace, context, requestId, openSession }) => {
+      const session = await openSession();
       let attempts = 0;
       const delayed = createRequestsStoragePort<Digest>({ workspace: {
         ...workspace,
@@ -200,9 +248,7 @@ describe('request draft document revisions across independent clients', () => {
   });
 
   it('preserves a competing save that beats freeze cleanup, including on recovery', async () => {
-    await withPort(async (port, _root, workspace) => {
-      const context = newT6Context();
-      const { requestId } = await t6ReadyDraft(t6Store(port, context), context);
+    await withReady(async ({ port, workspace, context, requestId }) => {
       const freezing = createRequestsStoragePort<Digest>({ workspace: {
         ...workspace,
         async putDocument(key, value, options) {
@@ -244,9 +290,8 @@ describe('request draft document revisions across independent clients', () => {
   it('recognizes another Revise of a revision while the same input is frozen', () => reviewRace(true));
 
   async function reviewRace(reviseFirst: boolean) {
-    await withPort(async (port, _root, workspace) => {
-      const context = newT6Context();
-      const { requestId, session: reviser } = await t6ReadyDraft(t6Store(port, context), context);
+    await withReady(async ({ port, workspace, context, requestId, openSession }) => {
+      const reviser = await openSession();
       const first = (await reviser.freeze())!;
       const returned = connectorReturn(linkOf(first));
       if (reviseFirst) assert.ok(await reviser.review(returned, 'revise'));
@@ -367,9 +412,8 @@ describe('request draft document revisions across independent clients', () => {
   it('refreshes a stale Freeze choice when a pending edit commits', () => finishRace('edit'));
 
   async function finishRace(race: 'receipt' | 'edit') {
-    await withPort(async port => {
-      const context = newT6Context();
-      const { requestId, session } = await t6ReadyDraft(t6Store(port, context), context);
+    await withReady(async ({ port, context, requestId, openSession }) => {
+      const session = await openSession();
       const first = (await session.freeze())!;
       const returned = connectorReturn(linkOf(first));
       assert.ok(await session.review(returned, 'revise'));
@@ -449,9 +493,7 @@ describe('request draft document revisions across independent clients', () => {
   }
 
   it('retries a refusal explicitly and reconciles a lost reply without replaying or losing newer edits', async () => {
-    await withPort(async (port, _root, workspace) => {
-      const context = newT6Context();
-      const { requestId } = await t6ReadyDraft(t6Store(port, context), context);
+    await withReady(async ({ port, workspace, context, requestId }) => {
       const attempts: (number | null | undefined)[] = [];
       const unreliable: WorkspaceRecords = {
         ...workspace,
@@ -491,9 +533,7 @@ describe('request draft document revisions across independent clients', () => {
   });
 
   it('holds a mismatched acknowledgement even if a later revision contains identical bytes', async () => {
-    await withPort(async (port, _root, workspace) => {
-      const context = newT6Context();
-      const { requestId } = await t6ReadyDraft(t6Store(port, context), context);
+    await withReady(async ({ port, workspace, context, requestId }) => {
       const key = `design/requests/${requestId}/draft`;
       let attempts = 0;
       const mismatched = createRequestsStoragePort<Digest>({ workspace: {
@@ -527,9 +567,7 @@ describe('request draft document revisions across independent clients', () => {
   });
 
   it('keeps typing during a lost reply until the current revision is reviewed and checked again', async () => {
-    await withPort(async port => {
-      const context = newT6Context();
-      const { requestId } = await t6ReadyDraft(t6Store(port, context), context);
+    await withReady(async ({ port, context, requestId }) => {
       const drafts = port.draftDocuments!;
       let attempts = 0;
       const delayed = t6Store({ ...port, draftDocuments: {
@@ -575,9 +613,8 @@ describe('request draft document revisions across independent clients', () => {
   });
 
   it('a save between the final draft check and Revise append wins through restart, stale review and discard', async () => {
-    await withPort(async port => {
-      const context = newT6Context();
-      const { requestId, session: writer } = await t6ReadyDraft(t6Store(port, context), context);
+    await withReady(async ({ port, context, requestId, openSession }) => {
+      const writer = await openSession();
       const packet = (await writer.freeze())!;
       const key = `design/requests/${requestId}/draft`;
       const drafts = port.draftDocuments!;
@@ -657,9 +694,8 @@ describe('request draft document revisions across independent clients', () => {
   });
 
   it('a lost Revise reply cannot replay against identical input bytes written at a later revision', async () => {
-    await withPort(async port => {
-      const context = newT6Context();
-      const { requestId, session } = await t6ReadyDraft(t6Store(port, context), context);
+    await withReady(async ({ port, context, requestId, openSession }) => {
+      const session = await openSession();
       const packet = (await session.freeze())!;
       const key = `design/requests/${requestId}/draft`;
       const original = session.draftBytes()!;
@@ -684,9 +720,8 @@ describe('request draft document revisions across independent clients', () => {
   });
 
   it('drains a suspended save and later typing before Revise, then recovers the exact replacement at the event time', async () => {
-    await withPort(async port => {
-      const context = newT6Context();
-      const { session, requestId } = await t6ReadyDraft(t6Store(port, context), context);
+    await withReady(async ({ port, context, requestId, openSession }) => {
+      const session = await openSession();
       const packet = (await session.freeze())!;
       const drafts = port.draftDocuments!;
       const revisions: (number | null)[] = [];
@@ -776,6 +811,7 @@ describe('requests adapter: the real PR33 RequestStore over the real file store'
     it(`crash at every filesystem call of freeze leaves the request either unfrozen or recoverable (${tear ? 'torn' : 'clean'} writes)`, async () => {
       const report = await crashSweep({
         makeContext: newT6Context,
+        cloneContext: cloneT6Context,
         setup: async (storage, context) => {
           const store = t6Store(storage.requests as T6StoragePort, context);
           await t6ReadyDraft(store, context);

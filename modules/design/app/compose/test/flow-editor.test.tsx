@@ -57,7 +57,10 @@ async function library({ distinctViews = false } = {}) {
   }
   async function mount(route: string | null = null) {
     let result!: ReturnType<typeof render>;
-    await act(async () => { result = render(<View route={route} />); });
+    await act(async () => {
+      result = render(<View route={route} />);
+      for (let i = 0; i < 4; i += 1) await new Promise((resolve) => setTimeout(resolve, 0));
+    });
     await screen.findByRole('button', { name: 'New flow' });
     return result;
   }

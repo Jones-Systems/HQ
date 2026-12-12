@@ -64,7 +64,10 @@ function view(workspace: DesignWorkspace, context: ProjectContext = A) {
 
 async function renderReady(ui: Parameters<typeof render>[0]) {
   let mounted!: ReturnType<typeof render>;
-  await act(async () => { mounted = render(ui); });
+  await act(async () => {
+    mounted = render(ui);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  });
   return mounted;
 }
 
@@ -327,7 +330,11 @@ describe('Taste production composition', () => {
   });
 
   it('retains the labelled in-memory preview when documents are null', async () => {
-    await renderReady(view(createDesignWorkspace(null)));
+    const fake = createDesignWorkspace(null);
+    await act(async () => {
+      render(view(fake));
+      for (let i = 0; i < 4; i += 1) await new Promise((resolve) => setTimeout(resolve, 0));
+    });
     await screen.findByRole('heading', { name: 'Synthetic landing page · v2' });
     await screen.findByText('Project profile');
     expect(screen.getByText('Example')).toBeTruthy();
