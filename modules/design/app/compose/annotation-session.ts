@@ -11,12 +11,78 @@ import { splitCaptureLocation } from './capture-location.ts';
  * Only a version that names its capture by digest can be annotated: an annotation anchor requires one.
  */
 import type { CaptureBinding, ProjectContent, VersionRecord } from '../../projects/src/content.ts';
-import { versionId as annotationVersionId, type SourceFrame, type VersionId as AnnotationVersionId } from '../../annotations/src/contract.ts';
-import type { AnnotationController } from '../../annotations/src/controller.ts';
+import {
+  versionId as annotationVersionId, type AnnotationDocument, type AnnotationStorePort, type SourceFrame, type VersionId as AnnotationVersionId,
+} from '../../annotations/src/contract.ts';
+import { annotationSaveRefusal, type AnnotationController } from '../../annotations/src/controller.ts';
+import { createAnnotationsStorage, type WorkspaceDocuments } from '../storage/index.ts';
+import { DesignBridgeConflictError, DesignBridgeError } from './bridge-documents.ts';
+import { sameCanonical } from './canonical.ts';
 import { designFailure, DesignOperationError, type DesignFailureContext } from './errors.ts';
 import { readCapture, type CaptureReader } from './flow-captures.ts';
 
 export const ANNOTATIONS_OPEN: DesignFailureContext = { section: 'annotations', operation: 'annotations.open', action: 'open annotations', write: false };
+
+type StoredReview = Awaited<ReturnType<WorkspaceDocuments['putDocument']>>;
+type ReviewWrite = { key: string; revision: number; value: StoredReview['value'] };
+
+function confirmsWrite(stored: StoredReview | null, write: ReviewWrite): stored is StoredReview {
+  return stored !== null && stored.key === write.key && stored.revision === write.revision && sameCanonical(stored.value, write.value);
+}
+
+/**
+ * One store per controller. Only the opening read and confirmed writes establish its base.
+ * A preflight read must never adopt another window's revision, even if the text changed back.
+ */
+export function createReviewAnnotationStore(
+  documents: WorkspaceDocuments, currentDraft?: () => AnnotationDocument | undefined,
+): AnnotationStorePort {
+  let base: { key: string; revision: number | null; draft: AnnotationDocument | undefined } | undefined;
+  let unconfirmed: ReviewWrite | undefined;
+  const matchesDraft = (write: ReviewWrite) => !currentDraft || Object.is(currentDraft(), write.value);
+  return createAnnotationsStorage({
+    kind: documents.kind, namespace: documents.namespace, listDocuments: (prefix) => documents.listDocuments(prefix),
+    async getDocument(key) {
+      if (base && base.key !== key) throw new DesignBridgeConflictError();
+      const draft = currentDraft?.();
+      const stored = await documents.getDocument(key);
+      const revision = stored?.revision ?? null;
+      if (unconfirmed) {
+        // Check save may observe a delayed commit. Only the original next revision can confirm it.
+        if (!confirmsWrite(stored, unconfirmed) || !matchesDraft(unconfirmed)) throw new DesignBridgeError('unknown');
+        unconfirmed = undefined;
+      } else if (base && base.revision !== revision) throw new DesignBridgeConflictError();
+      if (stored?.value === null) throw new DesignBridgeError('invalid');
+      base = { key, revision, draft };
+      return stored;
+    },
+    async putDocument(key, value) {
+      if (unconfirmed) throw new DesignBridgeError('unknown');
+      if (!base || base.key !== key) throw new DesignBridgeConflictError();
+      const { revision: expectedRevision, draft } = base;
+      const write = { key, revision: (expectedRevision ?? 0) + 1, value };
+      if (currentDraft && (!Object.is(draft, value) || !matchesDraft(write))) throw new DesignBridgeError('invalid');
+      let receipt: StoredReview;
+      try {
+        receipt = await documents.putDocument(key, value, { expectedRevision });
+        if (!confirmsWrite(receipt, write)) throw new DesignBridgeError('unknown');
+      } catch (error) {
+        const refused = annotationSaveRefusal(error);
+        if (refused && !currentDraft) throw error;
+        // Live review checks storage once on every write error, including a definite refusal.
+        const stored = await documents.getDocument(key).catch(() => null);
+        if (refused) throw error;
+        if (!confirmsWrite(stored, write) || !matchesDraft(write)) {
+          unconfirmed = write;
+          throw error;
+        }
+        receipt = stored;
+      }
+      base.revision = receipt.revision;
+      return receipt;
+    },
+  });
+}
 
 /** Read at most this many of the newest captures when choosing the default; a long run of unstored ones stops here. */
 const MAX_DEFAULT_PROBES = 20;
