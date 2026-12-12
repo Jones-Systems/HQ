@@ -28,29 +28,56 @@ function backlogGroup({ item }: PlanCard, today: string) {
 // moving the surrounding workspace or taking focus from the next action.
 function revealDate(row: HTMLElement) {
   const days = row.closest<HTMLElement>('.wv-week-days');
-  if (!days || days.closest('[inert], [hidden]')) return;
+  if (!days) return;
+  const board = days.closest('.wv-week-board');
+  const canFollow = () => row.isConnected && days.contains(row) && !row.closest('[inert], [hidden], [data-wk-dragging]')
+    && (!board?.contains(document.activeElement) || row.contains(document.activeElement));
+  if (!canFollow()) return;
   const reveal = () => {
     const area = days.getBoundingClientRect();
     const card = row.getBoundingClientRect();
-    if (card.top < area.top || card.height > area.height) days.scrollTop += card.top - area.top;
-    else if (card.bottom > area.bottom) days.scrollTop += card.bottom - area.bottom;
-    return days.scrollTop;
-  };
-  let offset = reveal();
-  if (typeof ResizeObserver === 'undefined') return;
-  // Opening notification history or enlarging text changes the available
-  // height. Stop following this placement as soon as the reader moves on.
-  const observer = new ResizeObserver(() => {
-    if (days.scrollTop !== offset || !days.contains(row) || days.closest('[inert], [hidden]')
-      || (days.contains(document.activeElement) && !row.contains(document.activeElement))) {
-      observer.disconnect();
-      return;
+    let target = card;
+    if (card.height > area.height) {
+      const focus = document.activeElement;
+      const part = focus && focus !== row && row.contains(focus) ? focus : row.querySelector('.wv-plan-actions');
+      target = part?.getBoundingClientRect() ?? card;
     }
-    offset = reveal();
-  });
+    if (target.top < area.top || target.height > area.height) days.scrollTop += target.top - area.top;
+    else if (target.bottom > area.bottom) days.scrollTop += target.bottom - area.bottom;
+    return { top: days.scrollTop, max: days.scrollHeight - days.clientHeight };
+  };
+  let position = reveal();
+  if (typeof ResizeObserver === 'undefined') return;
+
+  // Collapsing history can clamp the old offset before either event arrives.
+  // Only allow rounding against a changed range. Even a one-pixel scroll
+  // within the original range belongs to the reader.
+  const atPosition = () => {
+    const top = days.scrollTop;
+    if (top === position.top) return true;
+    const max = days.scrollHeight - days.clientHeight;
+    return max !== position.max && Math.abs(top - Math.min(position.top, max)) < 1;
+  };
+  let active = true;
+  const stop = () => {
+    if (!active) return;
+    active = false;
+    observer.disconnect();
+    days.removeEventListener('scroll', check);
+    board?.removeEventListener('focusin', check);
+    delete days.dataset.followingDate;
+  };
+  const check = () => {
+    if (active && (!canFollow() || !atPosition())) stop();
+    return active;
+  };
+  const observer = new ResizeObserver(() => { if (check()) position = reveal(); });
+  days.dataset.followingDate = '';
+  days.addEventListener('scroll', check);
+  board?.addEventListener('focusin', check);
   observer.observe(days);
   observer.observe(row);
-  return observer;
+  return stop;
 }
 
 export function PlanWeekView() {
@@ -59,9 +86,10 @@ export function PlanWeekView() {
   const [editor, setEditor] = useState<ScheduleTarget | null>(null);
   const board = useMemo(() => planBoard(env.state.items.filter((it) => matchesFilters(it, env.filters)), env.settings, env.today, offset),
     [env.state.items, env.filters, env.settings, env.today, offset]);
-  const follow = useRef<ResizeObserver | undefined>(undefined);
+  const follow = useRef<(() => void) | undefined>(undefined);
+  const latestSave = useRef(0);
   useLayoutEffect(() => () => {
-    follow.current?.disconnect();
+    follow.current?.();
     follow.current = undefined;
   }, [board.start]);
   const zones = ['backlog', ...board.days, 'week'];
@@ -83,21 +111,22 @@ export function PlanWeekView() {
     if (reason) { env.announce(reason); return; }
     const week = root.current;
     const days = week?.querySelector('.wv-week-days');
-    follow.current?.disconnect();
+    const saveId = ++latestSave.current;
+    follow.current?.();
     const scroll = days?.scrollTop;
     const restoreFocus = node(card)?.contains(document.activeElement);
     const ok = await env.run(env.store.patch(item.id, patch, item.revision), `${badge} · “${item.title}”.`);
     requestAnimationFrame(() => {
-      if (week !== root.current) return;
-      const placement = node(card, zone);
-      const destination = placement ?? node(card);
+      if (week !== root.current || saveId !== latestSave.current || week?.closest('[inert], [hidden], [data-wk-dragging]')) return;
       // Respect manual scrolling during a slow write. A removed or undone
       // date can have another card in view, which must not become the target.
-      if (ok && placement && !point && days?.scrollTop === scroll) {
-        follow.current?.disconnect();
-        follow.current = revealDate(placement);
+      const destination = ok ? node(card, zone) : node(card);
+      if (!destination) return;
+      const moved = days?.scrollTop !== scroll;
+      if (ok && !point && !moved) follow.current = revealDate(destination);
+      if (restoreFocus && document.activeElement === document.body) {
+        destination.focus({ preventScroll: moved || !!point || (ok && days?.contains(destination)) });
       }
-      if (restoreFocus && document.activeElement === document.body) destination?.focus();
       if (ok) settleInto(destination, point);
       else if (!isPending(env.store.getState(), item.id)) shake(destination);
     });
