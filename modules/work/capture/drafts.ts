@@ -1,4 +1,5 @@
 import { useSyncExternalStore } from 'react';
+import { clonePlain } from '../core/clone';
 import type { NewItemFields, WorkStore } from '../core';
 import type { DurableDrafts } from '../core/durability';
 import { normalizeFields } from '../core/validation';
@@ -63,7 +64,7 @@ function readDraft(raw: unknown): HqDraft | null {
     // Validate without normalizing the user's text or allocating Planner identities.
     let entry = 0;
     const valid = normalizeFields(d.fields, { creating: true, features: [HQ_REFERENCES_FEATURE], newId: () => `draft-validation-${++entry}` });
-    return valid.ok ? structuredClone(raw) as HqDraft : null;
+    return valid.ok ? clonePlain(raw) as HqDraft : null;
   } catch { return null; }
 }
 
@@ -111,7 +112,7 @@ export function createDraftStore(options: { now?: () => Date; durableDrafts?: Du
     const ownRevision = ++revision;
     durability = 'saving'; emit();
     try {
-      slot.save(structuredClone([...drafts]));
+      slot.save(clonePlain([...drafts]));
       await slot.settle();
       if (ownRevision === revision) durability = slot.status() === 'ok' ? 'saved' : 'failed';
     } catch { if (ownRevision === revision) durability = 'failed'; }
@@ -126,7 +127,7 @@ export function createDraftStore(options: { now?: () => Date; durableDrafts?: Du
       await persist();
       if (!deviceSaved()) return 'storage-failed';
     }
-    const outcome = await store.create(structuredClone(draft.fields));
+    const outcome = await store.create(clonePlain(draft.fields));
     if (outcome.status === 'saved' || outcome.status === 'unconfirmed') {
       // An unconfirmed create belongs to core with its immutable intent; capture never replays it.
       drafts = drafts.filter((d) => d.id !== draft.id);
@@ -155,7 +156,7 @@ export function createDraftStore(options: { now?: () => Date; durableDrafts?: Du
       if (slot) counter = Math.max(counter, durableCounter);
       while (drafts.some((d) => d.id === `hq-draft-${counter + 1}`)) counter += 1;
       if (!Number.isSafeInteger(counter + 1)) throw new Error('HQ draft IDs are exhausted; keep your capture text open.');
-      const draft: HqDraft = { id: `hq-draft-${(counter += 1)}`, fields: structuredClone(fields), createdAt: now().toISOString() };
+      const draft: HqDraft = { id: `hq-draft-${(counter += 1)}`, fields: clonePlain(fields), createdAt: now().toISOString() };
       if (slot) durableCounter = counter;
       drafts = [...drafts, draft];
       void persist();

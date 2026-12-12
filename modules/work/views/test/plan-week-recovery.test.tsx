@@ -90,9 +90,9 @@ describe('Plan week source recovery', () => {
   it('navigates cards and previews duration choices from the keyboard without saving or opening detail', async () => {
     const openItem = vi.fn();
     const { container, rec } = await setup({ view: 'week', openItem });
-    const shortcuts = screen.getByRole('button', { name: 'Weekly planning shortcuts' });
+    const shortcuts = within(container.querySelector<HTMLElement>('.wv-week header')!).getByRole('button', { name: 'Weekly planning shortcuts' });
     fireEvent.click(shortcuts);
-    const help = screen.getByRole('dialog', { name: 'Weekly planning shortcuts' });
+    const help = document.querySelector<HTMLElement>('[role="dialog"][aria-label="Weekly planning shortcuts"]')!;
     expect(help.textContent).toContain(DEFAULT_SETTINGS.default_tz);
     fireEvent.keyDown(help, { key: 'Escape' });
     expect(document.activeElement).toBe(shortcuts);
@@ -104,12 +104,12 @@ describe('Plan week source recovery', () => {
     fireEvent.keyDown(second!, { key: 'ArrowUp' });
     expect(document.activeElement).toBe(first);
     fireEvent.keyDown(first!, { key: 'p' });
-    const option = screen.getByRole('menuitem', { name: 'Choose date, time & kind…' });
+    const option = within(document.querySelector<HTMLElement>('[role="menu"]')!).getByRole('menuitem', { name: 'Choose date, time & kind…' });
     fireEvent.keyDown(option, { key: 'PageDown' });
     expect(container.querySelector('[data-plan-zone="2026-10-21"]')).toBeTruthy();
     fireEvent.keyDown(option, { key: 'Escape' });
     fireEvent.keyDown(title, { key: 's' });
-    const dialog = within(await screen.findByRole('dialog'));
+    const dialog = within(await waitFor(() => document.querySelector<HTMLElement>('dialog, [role="dialog"]')!));
     fireEvent.click(dialog.getByRole('button', { name: '45 min' }));
     expect(dialog.getByLabelText('Minutes')).toHaveProperty('value', '45');
     expect(dialog.getByText(/9 AM – 9:45 AM/)).toBeTruthy();
@@ -192,11 +192,11 @@ describe('Plan week source recovery', () => {
   it('links cards, week and empty-day capture to the exact displayed week without saving', async () => {
     const capture = vi.fn(); const openItem = vi.fn(); const navigate = vi.fn();
     const { rec, container, rerender } = await setup({ view: 'week', capture, openItem, navigate });
-    fireEvent.click(screen.getByRole('button', { name: 'Sort the old postcards' }));
+    fireEvent.click(within(container.querySelector<HTMLElement>('[data-plan-item="ex-postcards"]')!).getByRole('button', { name: 'Sort the old postcards' }));
     expect(openItem).toHaveBeenCalledExactlyOnceWith('ex-postcards');
     fireEvent.click(container.querySelector('[data-plan-item="ex-library"]')!);
     expect(openItem).toHaveBeenLastCalledWith('ex-library');
-    fireEvent.click(screen.getByRole('button', { name: 'Next week' }));
+    fireEvent.click(within(container.querySelector<HTMLElement>('.wv-week header')!).getByRole('button', { name: 'Next week' }));
     const thursday = container.querySelector<HTMLElement>('[data-plan-zone="2026-10-29"]')!;
     fireEvent.click(within(thursday).getByRole('button', { name: /^Capture for/ }));
     expect(capture).toHaveBeenCalledExactlyOnceWith({ date: { kind: 'target', precision: 'day', value: '2026-10-29' } });

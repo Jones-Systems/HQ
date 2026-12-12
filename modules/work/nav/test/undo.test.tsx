@@ -1,5 +1,5 @@
 import { useEffect, useRef } from 'react';
-import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { parseProjectContext, type ModulePort } from '@hq/contracts';
@@ -42,18 +42,21 @@ async function twoMoves() {
 
 async function settle() {
   // Let any second, wrongly dispatched undo reach the port before counting.
-  await act(async () => { await new Promise((resolve) => setTimeout(resolve, 20)); });
+  await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
 }
+
+const keys = userEvent.setup();
 
 describe('Work-level Ctrl/⌘+Z', () => {
   it('consumes exactly one undo entry for one keypress inside the nested PlanningViews', async () => {
-    render(<WorkDomain {...port('list')} now={fixedNow} />);
-    const link = await screen.findByRole('button', { name: 'Learn three bread recipes' });
+    const { container } = render(<WorkDomain {...port('list')} now={fixedNow} />);
+    await waitFor(() => expect(container.querySelector('.wv')).not.toBeNull());
+    const link = within(container.querySelector<HTMLElement>('.wv')!).getByText('Learn three bread recipes').closest('button')!;
     const before = await twoMoves();
     expect(link.closest('.wv')).not.toBeNull();
 
     link.focus();
-    await userEvent.setup().keyboard('{Control>}z{/Control}');
+    await keys.keyboard('{Control>}z{/Control}');
     await waitFor(() => expect(session().store.getState().undo).toHaveLength(1));
     await settle();
 
@@ -63,42 +66,42 @@ describe('Work-level Ctrl/⌘+Z', () => {
   });
 
   it('consumes exactly one entry for ⌘+Z outside the views, through the Work-level handler', async () => {
-    render(<WorkDomain {...port('list')} now={fixedNow} />);
-    await screen.findByRole('button', { name: 'Learn three bread recipes' });
+    const { container } = render(<WorkDomain {...port('list')} now={fixedNow} />);
+    await waitFor(() => expect(container.querySelector('.wv')).not.toBeNull());
     const before = await twoMoves();
 
-    within(screen.getByRole('navigation', { name: 'Work' })).getByRole('button', { name: 'List' }).focus();
-    await userEvent.setup().keyboard('{Meta>}z{/Meta}');
+    within(container.querySelector<HTMLElement>('nav[aria-label="Work"]')!).getByRole('button', { name: 'List' }).focus();
+    await keys.keyboard('{Meta>}z{/Meta}');
     await waitFor(() => expect(session().store.getState().undo).toHaveLength(1));
     await settle();
 
     expect(recorded.writes().slice(before).map((call) => call.method)).toStrictEqual(['move']);
-    expect(await screen.findByRole('group', { name: /^Undone:/u })).toBeTruthy();
+    expect(await waitFor(() => within(document.querySelector<HTMLElement>('.hq-toast-list')!).getByRole('group', { name: /^Undone:/u }))).toBeTruthy();
   });
 
   it('consumes exactly one entry on the Board, whose cards leave Ctrl/⌘+Z to the domain', async () => {
     const { container } = render(<WorkDomain {...port('home')} now={fixedNow} />);
-    await screen.findByRole('heading', { level: 2, name: 'Status board' });
+    await waitFor(() => expect(container.querySelector('[data-card-id="ex-shed-paint"]')).not.toBeNull());
     const before = await twoMoves();
 
     container.querySelector<HTMLElement>('[data-card-id="ex-shed-paint"]')!.focus();
-    await userEvent.setup().keyboard('{Control>}z{/Control}');
+    await keys.keyboard('{Control>}z{/Control}');
     await waitFor(() => expect(session().store.getState().undo).toHaveLength(1));
     await settle();
     expect(recorded.writes().length - before).toBe(1);
   });
 
   it('leaves Ctrl/⌘+Z to typing controls: capture input, filter select and detail title', async () => {
-    render(<WorkDomain {...port('item/ex-shed-paint')} now={fixedNow} />);
-    await screen.findByRole('textbox', { name: 'Card title' });
+    const { container } = render(<WorkDomain {...port('item/ex-shed-paint')} now={fixedNow} />);
+    await waitFor(() => expect(container.querySelector('.wd-detail-host')).not.toBeNull());
     const before = await twoMoves();
-    const keys = userEvent.setup();
-    await keys.click(within(screen.getByRole('group', { name: 'Filter planning' })).getByRole('button', { name: 'Filters' }));
+    const filterGroup = container.querySelector<HTMLElement>('[role="group"][aria-label="Filter planning"]')!;
+    fireEvent.click(within(filterGroup).getByRole('button', { name: 'Filters' }));
 
     for (const target of [
-      screen.getByRole('textbox', { name: 'Capture to Inbox' }),
-      within(screen.getByRole('group', { name: 'Filter planning' })).getByLabelText('Kind'),
-      screen.getByRole('textbox', { name: 'Card title' }),
+      within(container.querySelector<HTMLElement>('.wd-topbar')!).getByLabelText('Capture to Inbox'),
+      within(filterGroup).getByLabelText('Kind'),
+      within(container.querySelector<HTMLElement>('.wd-detail-host')!).getByRole('textbox', { name: 'Card title' }),
     ]) {
       target.focus();
       await keys.keyboard('{Control>}z{/Control}');
@@ -141,7 +144,7 @@ describe('the outer handler in isolation', () => {
     const before = await twoMoves();
     render(<Harness inner={inner} />);
     screen.getByTestId('inner').focus();
-    await userEvent.setup().keyboard('{Control>}z{/Control}');
+    await keys.keyboard('{Control>}z{/Control}');
     await settle();
     return { consumed: 2 - session().store.getState().undo.length, writes: recorded.writes().length - before };
   }

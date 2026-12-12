@@ -1,3 +1,4 @@
+import { clonePlain } from '../../core/clone';
 import { readdirSync, readFileSync } from 'node:fs';
 import { expect } from 'vitest';
 import {
@@ -102,7 +103,7 @@ export function strictTransport(steps: Step[]) {
   const transport: PlannerTransport = {
     async call(route, params) {
       const encoded = encodeCall(route, params);
-      calls.push({ route, params: structuredClone(params), encoded });
+      calls.push({ route, params: clonePlain(params), encoded });
       const step = queue.shift();
       if (!step) throw new Error(`unexpected call ${route} ${encoded.path}`);
       if (step.route) {
@@ -219,7 +220,7 @@ export function fixtureTransport(fixture: { port: PlannerPort; control: FixtureC
 
   const transport: PlannerTransport = {
     async call(route, params) {
-      calls.push({ route, params: structuredClone(params) });
+      calls.push({ route, params: clonePlain(params) });
       const fault = faults.get(route)?.shift();
       if (fault === 'unavailable') return { ok: false, kind: 'unavailable' };
       if (fault === 'drop') return { ok: false, kind: 'unknown' };

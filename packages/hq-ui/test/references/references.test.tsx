@@ -1,4 +1,4 @@
-import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { useState } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -6,6 +6,8 @@ import {
   Button, LinkList, LinkPicker, ReferenceChip, REFERENCE_STATUSES, type ReferenceEntry, type ReferencePort,
 } from '../../src';
 import { entries, envelope, NOW, OBSERVED } from './fixtures';
+
+const sharedUser = userEvent.setup();
 
 afterEach(() => { cleanup(); vi.useRealTimers(); delete document.documentElement.dataset.theme; });
 
@@ -28,7 +30,7 @@ describe.each(['light', 'dark'] as const)('reference UI in %s', (theme) => {
   });
 
   it('opens only fresh navigable references and keeps project mismatches read-only', async () => {
-    const user = userEvent.setup();
+    const user = sharedUser;
     const open = vi.fn();
     render(<LinkList entries={entries} projectId="demo-project" now={NOW} onOpen={open} />);
     const buttons = screen.getAllByRole('button');
@@ -43,7 +45,7 @@ describe.each(['light', 'dark'] as const)('reference UI in %s', (theme) => {
   });
 
   it('updates only on explicit keyboard action, then restores the exact snapshot via Undo', async () => {
-    const user = userEvent.setup();
+    const user = sharedUser;
     const original = entries[1]!;
     const update = vi.fn();
     const undo = vi.fn();
@@ -82,7 +84,7 @@ describe.each(['light', 'dark'] as const)('reference UI in %s', (theme) => {
   });
 
   it('picker searches in the current project and supports keyboard selection, trap and Escape return', async () => {
-    const user = userEvent.setup();
+    const user = sharedUser;
     const select = vi.fn();
     const execute = vi.fn();
     const resolve = vi.fn();
@@ -99,7 +101,7 @@ describe.each(['light', 'dark'] as const)('reference UI in %s', (theme) => {
     const input = screen.getByRole('combobox');
     expect(document.activeElement).toBe(input);
     await screen.findAllByRole('option');
-    await user.type(input, 'copy');
+    fireEvent.change(input, { target: { value: 'copy' } });
     await waitFor(() => expect(port.find).toHaveBeenLastCalledWith('copy', { projectId: 'demo-project', limit: 30 }));
     await screen.findAllByRole('option');
     await user.keyboard('{ArrowDown}{ArrowDown}');
@@ -146,7 +148,7 @@ it('expires observations while mounted and releases its clock on unmount', () =>
 });
 
 it('mutation failures remain visible and an unconfirmed action does not advertise Undo', async () => {
-  const user = userEvent.setup();
+  const user = sharedUser;
   const unlink = vi.fn(async () => { throw new Error('conflict'); });
   render(<LinkList entries={[entries[0]!]} now={NOW} projectId="demo-project" onUnlink={unlink} />);
   await user.tab();
@@ -157,7 +159,7 @@ it('mutation failures remain visible and an unconfirmed action does not advertis
 });
 
 it('blocks duplicate links and overflow, validates envelopes and excludes other projects', async () => {
-  const user = userEvent.setup();
+  const user = sharedUser;
   const select = vi.fn();
   const a = envelope('a');
   const b = envelope('b');
@@ -174,7 +176,7 @@ it('blocks duplicate links and overflow, validates envelopes and excludes other 
 });
 
 it('discards late responses after a query or project change', async () => {
-  const user = userEvent.setup();
+  const user = sharedUser;
   const resolvers: ((value: readonly ReturnType<typeof envelope>[]) => void)[] = [];
   const port: Pick<ReferencePort, 'find'> = { find: vi.fn(() => new Promise<readonly ReturnType<typeof envelope>[]>((resolve) => resolvers.push(resolve))) };
   const { rerender } = render(<LinkPicker open projectId="demo-project" port={port} onClose={vi.fn()} onSelect={vi.fn()} />);
@@ -194,7 +196,7 @@ it('discards late responses after a query or project change', async () => {
 });
 
 it('reports search errors and retries explicitly without selecting or mutating', async () => {
-  const user = userEvent.setup();
+  const user = sharedUser;
   const find = vi.fn().mockRejectedValueOnce(new Error('offline')).mockResolvedValueOnce([]);
   const select = vi.fn();
   render(<LinkPicker open projectId="demo-project" port={{ find }} onClose={vi.fn()} onSelect={select} />);
@@ -209,7 +211,7 @@ it('reports search errors and retries explicitly without selecting or mutating',
 });
 
 it('guards pending mutations and keeps failed Undo available with an honest error', async () => {
-  const user = userEvent.setup();
+  const user = sharedUser;
   let finish!: (value: { undo: () => Promise<void> }) => void;
   const unlink = vi.fn(() => new Promise<{ undo: () => Promise<void> }>((resolve) => { finish = resolve; }));
   const undo = vi.fn(async () => { throw new Error('version conflict'); });
@@ -233,7 +235,7 @@ function dropFocusLikeChromium() {
 }
 
 it('returns keyboard focus to the control after a failed action, where browsers drop it from the disabled button', async () => {
-  const user = userEvent.setup();
+  const user = sharedUser;
   let fail!: (reason: Error) => void;
   const unlink = vi.fn(() => new Promise<never>((_, reject) => { fail = reject; }));
   render(<LinkList entries={[entries[0]!]} now={NOW} projectId="demo-project" onUnlink={unlink} />);
@@ -249,7 +251,7 @@ it('returns keyboard focus to the control after a failed action, where browsers 
 });
 
 it('returns keyboard focus to Undo after a failed Undo', async () => {
-  const user = userEvent.setup();
+  const user = sharedUser;
   let fail!: (reason: Error) => void;
   const undo = vi.fn(() => new Promise<void>((_, reject) => { fail = reject; }));
   render(<LinkList entries={[entries[0]!]} now={NOW} projectId="demo-project" onUnlink={async () => ({ undo })} />);
@@ -276,7 +278,7 @@ it('never offers snapshot updates for invalid, stale, unavailable or foreign obs
 });
 
 it('all explicit actions use only their narrow callbacks and never an execution capability', async () => {
-  const user = userEvent.setup();
+  const user = sharedUser;
   const execute = vi.fn();
   const readTarget = Object.freeze({ ...entries[1]!.envelope });
   const serialized = JSON.stringify(readTarget);

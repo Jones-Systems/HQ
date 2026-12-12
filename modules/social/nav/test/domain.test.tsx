@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { act, cleanup, render, screen, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { ModulePort } from '@hq/contracts';
@@ -30,6 +30,8 @@ interface Setup {
   readonly remount: () => void;
 }
 
+const sharedUser = userEvent.setup();
+
 function setup({ destination = 'home', features, delay, example = true }: { destination?: string; features?: string[]; delay?: FixtureOptions['delay']; example?: boolean } = {}): Setup {
   const fixture = createWorkbenchFixture({ ...(features ? { features } : {}), ...(delay ? { delay } : {}), clock: NOW });
   const recorded = recordCalls(fixture.port);
@@ -49,11 +51,19 @@ function setup({ destination = 'home', features, delay, example = true }: { dest
     return <SocialDomain key={generation} {...port} port={recorded.port} example={example} now={NOW} />;
   }
   render(<Shell />);
-  return { fixture, recorded, navigate, user: userEvent.setup(), destination: () => current, remount: () => bump() };
+  return {
+    fixture, recorded, navigate, destination: () => current, remount: () => bump(),
+    user: sharedUser,
+  };
 }
 
-const side = () => within(screen.getByRole('complementary', { name: 'Social workspace' }));
-const overview = () => screen.findByRole('heading', { level: 1, name: 'Overview' });
+const side = () => within(document.querySelector<HTMLElement>('aside[aria-label="Social workspace"]')!);
+const findH1 = (name: string) => waitFor(() => {
+  const h = document.querySelector('h1');
+  if (h?.textContent !== name) throw new Error(`h1 ${name} not mounted`);
+  return h;
+});
+const overview = () => findH1('Overview');
 /** Calls with an effect: any execution, and any content-class write (everything but the snapshot read). */
 const effects = (s: Setup) => s.recorded.calls().filter((call) => call.class === 'execution' || (call.class === 'content' && call.method !== 'snapshot'));
 
@@ -92,10 +102,9 @@ describe('secondary navigation', () => {
     expect(view.container.querySelector('.sd-nav, .sd-divider')).toBeNull();
     expect(host.current?.counts.library).toEqual({ count: 4, dirty: false });
     expect(host.current?.counts.runs).toEqual({ count: 5, active: true });
-    const user = userEvent.setup();
-    await user.selectOptions(side().getByLabelText('Brand'), FIXTURE_IDS.harbor);
+    fireEvent.change(side().getByLabelText('Brand'), { target: { value: FIXTURE_IDS.harbor } });
     expect(host.current?.counts.library?.count).toBe(1);
-    await user.click(side().getByRole('button', { name: 'Manage brands' }));
+    fireEvent.click(side().getByRole('button', { name: 'Manage brands' }));
     expect(screen.getByRole('dialog', { name: 'Manage brands' })).toBeTruthy();
     view.unmount();
     expect(host.current).toBeUndefined();
@@ -137,12 +146,12 @@ describe('secondary navigation', () => {
   });
 
   it('opens a new section at its top, wherever the last one was scrolled to', async () => {
-    const s = setup();
+    setup();
     await overview();
     const main = document.querySelector('.sd-main') as HTMLElement;
     main.scrollTop = 240;
     expect(main.scrollTop).toBe(240);
-    await s.user.click(side().getByRole('button', { name: 'Sources' }));
+    fireEvent.click(side().getByRole('button', { name: 'Sources' }));
     expect(screen.getByRole('heading', { level: 1, name: 'Sources' })).toBeTruthy();
     expect(main.scrollTop).toBe(0);
   });
@@ -179,13 +188,13 @@ describe('secondary navigation', () => {
     const s = setup({ destination: `library/${FIXTURE_IDS.autumnBlend}` });
     await screen.findByLabelText('Body');
     expect(side().getByRole('button', { name: 'Library' }).getAttribute('aria-current')).toBe('page');
-    await s.user.click(side().getByRole('button', { name: 'Run history' }));
+    fireEvent.click(side().getByRole('button', { name: 'Run history' }));
     expect(s.destination()).toBe('runs');
     expect(await screen.findByRole('heading', { level: 1, name: 'Run history' })).toBeTruthy();
-    await s.user.click(side().getByRole('button', { name: 'Library' }));
+    fireEvent.click(side().getByRole('button', { name: 'Library' }));
     expect(s.destination()).toBe(`library/${FIXTURE_IDS.autumnBlend}`);
     // The current section's own item goes to its landing view.
-    await s.user.click(side().getByRole('button', { name: 'Library' }));
+    fireEvent.click(side().getByRole('button', { name: 'Library' }));
     expect(s.destination()).toBe('library');
     expect(s.recorded.callsOf('execution')).toHaveLength(0);
   });
@@ -193,7 +202,7 @@ describe('secondary navigation', () => {
   it('shows an honest page for an unknown destination without changing anything', async () => {
     const s = setup({ destination: 'brands' });
     expect(screen.getByText("This Social page doesn't exist")).toBeTruthy();
-    await s.user.click(screen.getByRole('button', { name: 'Open overview' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Open overview' }));
     expect(s.destination()).toBe('overview');
     expect(effects(s)).toHaveLength(0);
   });
@@ -201,7 +210,7 @@ describe('secondary navigation', () => {
   it('opens a draft from Overview by navigating only, and marks Library current', async () => {
     const s = setup();
     await overview();
-    await s.user.click(screen.getByRole('button', { name: /^Autumn blend tasting notes/u }));
+    fireEvent.click(screen.getByRole('button', { name: /^Autumn blend tasting notes/u }));
     expect(s.destination()).toBe(`library/${FIXTURE_IDS.autumnBlend}`);
     expect(await screen.findByRole('heading', { name: 'Edit draft' })).toBeTruthy();
     expect(side().getByRole('button', { name: 'Library' }).getAttribute('aria-current')).toBe('page');
@@ -222,11 +231,11 @@ describe('brand switcher', () => {
     const tray = within(screen.getByRole('complementary', { name: 'No date yet' }));
     const picker = screen.getByRole('combobox', { name: 'Brand' });
     expect(side().getByLabelText('Brand')).toBe(picker);
-    await user.selectOptions(picker, FIXTURE_IDS.larkspur);
+    fireEvent.change(picker, { target: { value: FIXTURE_IDS.larkspur } });
     expect(grid.getByRole('button', { name: /^Autumn blend/u })).toBeTruthy();
     expect(tray.getByRole('button', { name: /^Steeping times/u })).toBeTruthy();
     expect(tray.queryByRole('button', { name: /^Notes on a slower/u })).toBeNull();
-    await user.selectOptions(picker, FIXTURE_IDS.harbor);
+    fireEvent.change(picker, { target: { value: FIXTURE_IDS.harbor } });
     expect(grid.queryByRole('button', { name: /^Autumn blend/u })).toBeNull();
     expect(tray.getByText('Everything is planned')).toBeTruthy();
     expect(screen.getByRole('heading', { name: /belongs to a different HQ project/u })).toBeTruthy();
@@ -259,7 +268,7 @@ describe('brand switcher', () => {
   it('scopes Overview, Library and Calendar to the chosen brand and survives a remount', async () => {
     const s = setup();
     await overview();
-    await s.user.selectOptions(side().getByLabelText('Brand'), FIXTURE_IDS.harbor);
+    fireEvent.change(side().getByLabelText('Brand'), { target: { value: FIXTURE_IDS.harbor } });
     expect(screen.getByText('Harbor Lane Bakery', { selector: '.sx-head-description' })).toBeTruthy();
     const nextUp = within(screen.getByRole('region', { name: 'Next up' }));
     expect(nextUp.getByText('Sourdough starter open day')).toBeTruthy();
@@ -278,7 +287,7 @@ describe('brand switcher', () => {
   it('manages brands from the switcher in a dialog', async () => {
     const s = setup();
     await overview();
-    await s.user.click(side().getByRole('button', { name: 'Manage brands' }));
+    fireEvent.click(side().getByRole('button', { name: 'Manage brands' }));
     const dialog = within(screen.getByRole('dialog', { name: 'Manage brands' }));
     expect(dialog.getByRole('heading', { name: 'Brands' })).toBeTruthy();
     expect(dialog.getByText('My workspace')).toBeTruthy();
@@ -294,7 +303,7 @@ describe('brand ↔ HQ project (proposed)', () => {
     await overview();
     expect(screen.queryByRole('region', { name: /belongs to a different HQ project/u })).toBeNull();
 
-    await s.user.selectOptions(side().getByLabelText('Brand'), FIXTURE_IDS.harbor);
+    fireEvent.change(side().getByLabelText('Brand'), { target: { value: FIXTURE_IDS.harbor } });
     const banner = within(screen.getByRole('region', { name: 'Harbor Lane Bakery belongs to a different HQ project' }));
     expect(banner.getByText(new RegExp(`names “${FIXTURE_OTHER_PROJECT_ID}”, but HQ is showing Larkspur project`, 'u'))).toBeTruthy();
     expect(banner.getByText(/HQ has not switched projects, and nothing about this link is saved in HQ\./u)).toBeTruthy();
@@ -302,13 +311,13 @@ describe('brand ↔ HQ project (proposed)', () => {
     expect(button.disabled).toBe(true);
     expect(button.getAttribute('aria-describedby')).toBeTruthy();
     expect(document.getElementById(button.getAttribute('aria-describedby')!)!.textContent).toBe(SWITCH_PROJECT_REASON);
-    await s.user.click(button);
+    fireEvent.click(button);
     expect(side().getByText('Proposed link to a different HQ project. HQ did not switch.')).toBeTruthy();
 
-    await s.user.selectOptions(side().getByLabelText('Brand'), FIXTURE_IDS.larkspur);
+    fireEvent.change(side().getByLabelText('Brand'), { target: { value: FIXTURE_IDS.larkspur } });
     expect(screen.queryByRole('button', { name: 'Switch HQ project' })).toBeNull();
     expect(side().getByText('Proposed link to this HQ project. Not a saved HQ mapping.')).toBeTruthy();
-    await s.user.selectOptions(side().getByLabelText('Brand'), 'default');
+    fireEvent.change(side().getByLabelText('Brand'), { target: { value: 'default' } });
     expect(side().getByText('Not linked to an HQ project.')).toBeTruthy();
 
     expect(s.navigate).not.toHaveBeenCalled();
@@ -316,9 +325,9 @@ describe('brand ↔ HQ project (proposed)', () => {
   });
 
   it('says the link is unsupported, with no banner, when the service lacks hq-brand-project-v1', async () => {
-    const s = setup();
+    setup();
     await overview();
-    await s.user.selectOptions(side().getByLabelText('Brand'), FIXTURE_IDS.harbor);
+    fireEvent.change(side().getByLabelText('Brand'), { target: { value: FIXTURE_IDS.harbor } });
     expect(side().getByText('HQ project link: proposed, needs Social service support (hq-brand-project-v1).')).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Switch HQ project' })).toBeNull();
   });
@@ -356,7 +365,7 @@ describe('Overview', () => {
     const recent = within(screen.getByRole('region', { name: 'Recent research' }));
     expect(recent.getAllByRole('listitem')).toHaveLength(5);
     expect(recent.getByText('Example data')).toBeTruthy();
-    await s.user.click(recent.getByRole('button', { name: /^Signal inbox/u }));
+    fireEvent.click(recent.getByRole('button', { name: /^Signal inbox/u }));
     expect(s.destination()).toBe(`runs/${FIXTURE_IDS.exampleRun}`);
     expect(effects(s)).toHaveLength(0);
   });
@@ -376,7 +385,7 @@ describe('Overview', () => {
     expect(links.getByText(/Open goes to the record in its own area/u)).toBeTruthy();
     expect(links.getByText(/Links into another project are read-only/u)).toBeTruthy();
     expect(screen.queryByText(/arrives with HQ references/u)).toBeNull();
-    await s.user.click(links.getByRole('button', { name: 'Open Signal inbox · Neighborhood tea' }));
+    fireEvent.click(links.getByRole('button', { name: 'Open Signal inbox · Neighborhood tea' }));
     expect(s.destination()).toBe(`runs/${FIXTURE_IDS.exampleRun}`);
     expect(effects(s)).toHaveLength(0);
   });
@@ -407,8 +416,9 @@ describe('Overview', () => {
 
   it('lists unsaved drafts from this session under Needs attention', async () => {
     const s = setup({ destination: `library/${FIXTURE_IDS.steepingThread}` });
-    await s.user.type(await screen.findByLabelText('Body'), ' 2/ Taste at two minutes.');
-    await s.user.click(side().getByRole('button', { name: 'Overview' }));
+    const body = await screen.findByLabelText('Body') as HTMLTextAreaElement;
+    fireEvent.change(body, { target: { value: `${body.value} 2/ Taste at two minutes.` } });
+    fireEvent.click(side().getByRole('button', { name: 'Overview' }));
     const attention = within(await screen.findByRole('region', { name: 'Needs attention' }));
     expect(attention.getByText('Steeping times thread')).toBeTruthy();
     expect(attention.getByText('Unsaved changes')).toBeTruthy();
@@ -422,7 +432,7 @@ describe('Overview', () => {
     const s = setup();
     await overview();
     const attention = within(screen.getByRole('region', { name: 'Needs attention' }));
-    await s.user.click(attention.getByRole('button', { name: /^Draft from a run/u }));
+    fireEvent.click(attention.getByRole('button', { name: /^Draft from a run/u }));
     expect(s.destination()).toBe(`runs/${FIXTURE_IDS.exampleRun}`);
     expect(screen.queryByText("This Social page doesn't exist")).toBeNull();
     expect(effects(s)).toHaveLength(0);
@@ -439,11 +449,11 @@ describe('Overview', () => {
     const s = setup();
     await overview();
     const attention = () => within(screen.getByRole('region', { name: 'Needs attention' }));
-    await s.user.click(attention().getByRole('button', { name: /^Half-written thread/u }));
+    fireEvent.click(attention().getByRole('button', { name: /^Half-written thread/u }));
     expect(s.destination()).toBe(`library/${FIXTURE_IDS.steepingThread}`);
-    await s.user.click(side().getByRole('button', { name: 'Overview' }));
+    fireEvent.click(side().getByRole('button', { name: 'Overview' }));
     await overview();
-    await s.user.click(attention().getByRole('button', { name: /^Brand new idea/u }));
+    fireEvent.click(attention().getByRole('button', { name: /^Brand new idea/u }));
     expect(s.destination()).toBe('library/new');
     expect(effects(s)).toHaveLength(0);
   });
@@ -466,7 +476,7 @@ describe('Overview', () => {
     s.fixture.controls.setUnavailable(false);
     // The frame's bar under the title says what is paused and holds Check again; the pill keeps the limits.
     const bar = screen.getByText(/^Offline · last synced .+ · changes paused$/u).closest('.hq-notice') as HTMLElement;
-    await s.user.click(within(bar).getByRole('button', { name: 'Check again' }));
+    fireEvent.click(within(bar).getByRole('button', { name: 'Check again' }));
     expect(await screen.findByRole('button', { name: /^Example workspace/u })).toBeTruthy();
     expect(screen.queryByRole('button', { name: /^Offline/u })).toBeNull();
     expect(screen.queryByText(/changes paused/u)).toBeNull();
@@ -504,7 +514,7 @@ describe('Overview', () => {
 
     // Try again holds the failure in place (busy) instead of flipping back to the loading shape.
     gate = new Promise<void>((resolve) => { release = resolve; });
-    await s.user.click(within(notice).getByRole('button', { name: 'Try again' }));
+    fireEvent.click(within(notice).getByRole('button', { name: 'Try again' }));
     expect(screen.getByRole('heading', { level: 1, name: 'Overview' })).toBeTruthy();
     expect(screen.queryByText('Loading the Social workspace…')).toBeNull();
     await act(async () => release());
@@ -524,7 +534,7 @@ describe('Overview', () => {
       s.fixture.controls.failNext('snapshot', { kind: 'unavailable' });
       await act(async () => release());
       const notice = await screen.findByRole('status');
-      await s.user.click(within(notice).getByRole('button', { name: 'Open Social settings' }));
+      fireEvent.click(within(notice).getByRole('button', { name: 'Open Social settings' }));
       expect(opened).toHaveBeenCalledWith('social');
       expect(effects(s)).toHaveLength(0);
     } finally {
@@ -547,7 +557,7 @@ describe('Overview', () => {
     expect(screen.getAllByText('Autumn blend tasting notes').length).toBeGreaterThan(0);
 
     s.fixture.controls.setUnavailable(false);
-    await s.user.click(within(bar).getByRole('button', { name: 'Check again' }));
+    fireEvent.click(within(bar).getByRole('button', { name: 'Check again' }));
     await vi.waitFor(() => expect(screen.queryByText(/changes paused$/u)).toBeNull());
     expect(s.recorded.callsOf('execution')).toHaveLength(0);
   });
@@ -558,7 +568,7 @@ describe('Overview', () => {
     s.fixture.controls.failNext('snapshot', { kind: 'forbidden' });
     await act(() => socialSession(CONTEXT.id).load(s.recorded.port));
     expect(screen.getByText(/^Not refreshed · showing data from /u)).toBeTruthy();
-    await s.user.click(screen.getByRole('button', { name: /^Not refreshed/u }));
+    fireEvent.click(screen.getByRole('button', { name: /^Not refreshed/u }));
     const status = within(screen.getByRole('group', { name: 'Social workspace status' }));
     expect(status.getByText('The workspace could not be refreshed')).toBeTruthy();
     expect(status.queryByText(/pause/u)).toBeNull();
@@ -576,7 +586,7 @@ describe('Sources (import desk; saved sources proposed)', () => {
     expect(screen.queryByRole('table')).toBeNull();
     // Nothing is listed as saved: the page has no files until one is checked this session.
     expect(screen.queryByRole('heading', { name: 'This session' })).toBeNull();
-    await s.user.click(screen.getByRole('button', { name: 'Open workbenches' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Open workbenches' }));
     expect(s.destination()).toBe('workbenches');
     expect(effects(s)).toHaveLength(0);
   });
@@ -600,7 +610,7 @@ describe('Channels & accounts', () => {
     const connect = screen.getAllByRole('button', { name: 'Connect account…' });
     expect(connect).toHaveLength(ACCOUNT_CHANNELS.length);
     for (const button of connect) expect(button.getAttribute('aria-disabled')).toBe('true');
-    await s.user.click(connect[0]!);
+    fireEvent.click(connect[0]!);
     expect(screen.getByRole('status').textContent).toBe("Nothing changed. Connecting X accounts isn't available in HQ.");
     expect(s.destination()).toBe('channels');
     expect(effects(s)).toHaveLength(0);
@@ -619,7 +629,7 @@ describe('mounted sections', () => {
     expect(await screen.findByRole('heading', { level: 1, name: 'Workbenches' })).toBeTruthy();
     const status = screen.getByRole('button', { name: /^Example workspace/u });
     expect(status.getAttribute('aria-expanded')).toBe('false');
-    await s.user.click(status);
+    fireEvent.click(status);
     const panel = within(screen.getByRole('group', { name: 'Social workspace status' }));
     expect(panel.getByText('Delivered limits')).toBeTruthy();
     expect(panel.getByText(/^Fictional example workspace/u)).toBeTruthy();

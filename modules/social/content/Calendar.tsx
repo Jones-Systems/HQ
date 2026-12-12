@@ -73,6 +73,8 @@ function slotMessage(slot: PlanningSlot): string {
   return `${clockLabel(slotStartMinute(slot))} (${slot.timezone}), ${durationLabel(slot.duration_minutes)}`;
 }
 
+const LOCAL_TIME_ZONE = Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
+
 function planLabel({ planned_date, planning_slot }: CalendarPlanning) {
   return planned_date ? dateLabel(planned_date) + (planning_slot ? ` at ${slotMessage(planning_slot)}` : '') : 'No date yet';
 }
@@ -86,7 +88,7 @@ export function Calendar({ session, port, snapshot, month, brand, onBrandChange,
   const focusMonth = useRef(false);
   const toast = useToast();
   const framed = useSocialFrame() !== null;
-  const [zone] = useState(() => Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC');
+  const zone = LOCAL_TIME_ZONE;
   const [clock, setClock] = useState(now);
   const today = zonedSlotParts(clock.getTime(), zone).date;
   const saved = session.getState().view;

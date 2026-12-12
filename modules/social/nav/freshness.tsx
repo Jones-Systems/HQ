@@ -1,9 +1,11 @@
 import { StatusChip } from '@hq/ui';
 import type { WorkspaceLoad, WorkspaceSnapshot } from '../core';
 
+const CLOCK_FMT = new Intl.DateTimeFormat([], { dateStyle: 'medium', timeStyle: 'short' });
+
 export function clockTime(iso: string): string {
   const time = new Date(iso);
-  return Number.isNaN(time.getTime()) ? iso : time.toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' });
+  return Number.isNaN(time.getTime()) ? iso : CLOCK_FMT.format(time);
 }
 
 /** True when the shown snapshot is not the service's current answer (RX-5). */

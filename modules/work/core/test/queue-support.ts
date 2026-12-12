@@ -1,3 +1,4 @@
+import { clonePlain } from '../clone';
 import type { WorkPersistence } from '../durability';
 import { createFixturePlanner } from '../fixtures/adapter';
 import { withFaults } from '../fixtures/faults';
@@ -38,7 +39,7 @@ export function network(inner: PlannerPort) {
   let outage: { reason?: UnavailableReason } | null = null;
   let onWrite: ((requestId: string) => void) | null = null;
   const port = Object.fromEntries(PLANNER_PORT_KEYS.map((key) => [key, async (...args: unknown[]) => {
-    calls.push({ method: key, args: structuredClone(args) });
+    calls.push({ method: key, args: clonePlain(args) });
     if (outage) throw new PlannerPortError(outage.reason ? { kind: 'unavailable', reason: outage.reason } : { kind: 'unavailable' });
     if (WRITE_METHODS.has(key)) onWrite?.(String(args[args.length - 1]));
     const hook = hooks.get(key);
@@ -114,7 +115,7 @@ export function memoryPersistence(initial?: unknown) {
       control.loads += 1;
       if (control.loadGate) await control.loadGate;
       if (control.failLoad) throw new Error('unreadable');
-      return structuredClone(stored);
+      return clonePlain(stored);
     },
     async save(value) {
       control.started += 1;
@@ -123,8 +124,8 @@ export function memoryPersistence(initial?: unknown) {
       try {
         if (control.saveGate) await control.saveGate;
         if (control.failSave) throw new Error('disk full');
-        stored = structuredClone(value);
-        saves.push(structuredClone(value) as Record<string, unknown>);
+        stored = clonePlain(value);
+        saves.push(clonePlain(value) as Record<string, unknown>);
       } finally {
         control.inFlight -= 1;
       }

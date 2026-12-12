@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { clonePlain } from '../clone';
 import { createFixturePlanner, ReplayIndeterminateError, type FixtureControl, type FixtureWriteCall } from '../fixtures/adapter';
 import {
   PLANNER_PORT_KEYS, PlannerPortError, REPLAY_FEATURE,
@@ -69,7 +70,7 @@ function courier(inner: PlannerPort, control: FixtureControl, hooks: { beforeApp
     const call = () => (inner[key] as (...a: unknown[]) => Promise<unknown>)(...args);
     if (!WRITES.has(key)) return hold(key, call());
     const requestId = String(args[args.length - 1]);
-    intents.set(requestId, { v: 1, requestId, sentAfterVersion: control.stateVersion(), call: structuredClone(originalOf(key, args)) });
+    intents.set(requestId, { v: 1, requestId, sentAfterVersion: control.stateVersion(), call: clonePlain(originalOf(key, args)) });
     const f = fault;
     fault = null;
     if (f === 'drop') return Promise.reject(unknown(requestId));
@@ -225,35 +226,55 @@ async function runSequence(seed: number, coverage: Coverage) {
 
   /** The invariants that hold after every step. */
   function checkInvariants() {
-    expect(failures.join('\n')).toBe('');
+    if (failures.length > 0) expect(failures.join('\n')).toBe('');
     const state = store.getState();
     const confirmed = state.confirmed;
     if (!confirmed) return;
-    const stored = new Map(control.stored().map((i) => [i.id, i]));
+    const storedList = control.stored();
+    const stored = new Map<string, Item>();
+    const titleCounts = new Map<string, number>();
+    for (let i = 0; i < storedList.length; i += 1) {
+      const item = storedList[i]!;
+      stored.set(item.id, item);
+      titleCounts.set(item.title, (titleCounts.get(item.title) ?? 0) + 1);
+    }
     // The confirmed state version only moves forward, and never past the Planner's.
-    expect(confirmed.stateVersion).toBeGreaterThanOrEqual(seenVersion);
-    expect(confirmed.stateVersion).toBeLessThanOrEqual(control.stateVersion());
+    const plannerVersion = control.stateVersion();
+    if (confirmed.stateVersion < seenVersion) expect(confirmed.stateVersion).toBeGreaterThanOrEqual(seenVersion);
+    if (confirmed.stateVersion > plannerVersion) expect(confirmed.stateVersion).toBeLessThanOrEqual(plannerVersion);
     seenVersion = confirmed.stateVersion;
-    const ids = confirmed.items.map((i) => i.id);
-    expect(new Set(ids).size, 'confirmed ids are unique').toBe(ids.length);
-    expect(new Set(state.items.map((i) => i.id)).size, 'shown ids are unique').toBe(state.items.length);
-    for (const item of confirmed.items) {
+    const confirmedIds = new Set<string>();
+    for (let i = 0; i < confirmed.items.length; i += 1) {
+      const item = confirmed.items[i]!;
+      confirmedIds.add(item.id);
       const held = stored.get(item.id);
       // No orphan: every confirmed item exists in the Planner, at a revision it actually holds or held.
-      expect(held, `${item.id} exists in the Planner`).toBeDefined();
-      expect(item.revision, `${item.id} is not ahead of the Planner`).toBeLessThanOrEqual(held!.revision);
+      if (!held) expect(held, `${item.id} exists in the Planner`).toBeDefined();
+      if (item.revision > held!.revision) expect(item.revision, `${item.id} is not ahead of the Planner`).toBeLessThanOrEqual(held!.revision);
       // Monotone: a stale answer never replaces a newer revision of an item.
-      expect(item.revision, `${item.id} revision never goes back`).toBeGreaterThanOrEqual(seenRevision.get(item.id) ?? 0);
+      const prevRev = seenRevision.get(item.id) ?? 0;
+      if (item.revision < prevRev) expect(item.revision, `${item.id} revision never goes back`).toBeGreaterThanOrEqual(prevRev);
       seenRevision.set(item.id, item.revision);
     }
+    if (confirmedIds.size !== confirmed.items.length) expect(confirmedIds.size, 'confirmed ids are unique').toBe(confirmed.items.length);
+    const shownIds = new Set<string>();
+    for (let i = 0; i < state.items.length; i += 1) shownIds.add(state.items[i]!.id);
+    if (shownIds.size !== state.items.length) expect(shownIds.size, 'shown ids are unique').toBe(state.items.length);
     for (const conflict of state.conflicts) {
       const attempted = conflict.attempted as { revision?: number };
-      if (attempted.revision !== undefined) expect(conflict.current.revision, 'a conflict carries a newer item').toBeGreaterThan(attempted.revision);
-      expect(conflict.current.revision).toBeLessThanOrEqual(stored.get(conflict.itemId)!.revision);
+      if (attempted.revision !== undefined && !(conflict.current.revision > attempted.revision)) {
+        expect(conflict.current.revision, 'a conflict carries a newer item').toBeGreaterThan(attempted.revision);
+      }
+      const heldRev = stored.get(conflict.itemId)!.revision;
+      if (conflict.current.revision > heldRev) expect(conflict.current.revision).toBeLessThanOrEqual(heldRev);
     }
     for (const q of state.queued) if (q.state === 'conflict') coverage.hit('queue_conflict');
     // At most once: a create intent never makes two items, whatever was retried, lost, deferred or replayed.
-    for (const title of createTitles) expect(control.stored().filter((i) => i.title === title).length, title).toBeLessThanOrEqual(1);
+    for (let i = 0; i < createTitles.length; i += 1) {
+      const title = createTitles[i]!;
+      const count = titleCounts.get(title) ?? 0;
+      if (count > 1) expect(count, title).toBeLessThanOrEqual(1);
+    }
   }
 
   const known = () => store.getState().confirmed?.items ?? [];

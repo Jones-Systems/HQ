@@ -1,3 +1,4 @@
+import { clonePlain } from '../../core/clone';
 import {
   createFixtureWorkspace,
   type FixtureOptions, type FixtureWorkspace, type RunRecord, type SocialWorkspacePort, type ToolId,
@@ -111,7 +112,7 @@ export function createWorkbenchFixture(options: WorkbenchFixtureOptions = {}): W
   const simulate = (runId: string, tool: ToolId) => later(() => {
     // Start the run; null means something else already moved it on, so the simulation stands down.
     if (!fixture.controls.advanceRuns(undefined, runId)) return;
-    later(() => { fixture.controls.advanceRuns({ ok: true, output: structuredClone(WORKBENCH_OUTPUTS[tool]) }, runId); }, stepMs);
+    later(() => { fixture.controls.advanceRuns({ ok: true, output: clonePlain(WORKBENCH_OUTPUTS[tool]) }, runId); }, stepMs);
   }, stepMs);
 
   const port: FixtureWorkspace['port'] = {
@@ -134,7 +135,7 @@ export function createWorkbenchFixture(options: WorkbenchFixtureOptions = {}): W
     },
     async example(tool) {
       await base.example(tool);
-      return structuredClone(WORKBENCH_EXAMPLES[tool]);
+      return clonePlain(WORKBENCH_EXAMPLES[tool]);
     },
   };
   const dispose = () => {

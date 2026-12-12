@@ -1,3 +1,4 @@
+import { clonePlain } from '../clone';
 import { sortByPosition } from '../upstream/manual-planner/ordering.js';
 import { isRequestId, PlannerPortError, type Anchor, type HistoryEntry, type PlannerError, type PlannerPort, type Snapshot, type WriteResult } from '../port';
 import { DEFAULT_SETTINGS, STATUS_IDS, type Item, type PlanningDate, type Settings, type Status } from '../types';
@@ -74,7 +75,7 @@ function fail(error: PlannerError): never {
   throw new PlannerPortError(error);
 }
 const ENUM_FIELDS = ['title', 'kind', 'status', 'motivation', 'horizon', 'priority', 'area'];
-const clone = <T>(value: T): T => structuredClone(value);
+const clone = <T>(value: T): T => clonePlain(value);
 
 function equal(a: unknown, b: unknown): boolean {
   if (a === b) return true;

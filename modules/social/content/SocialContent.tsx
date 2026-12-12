@@ -21,9 +21,11 @@ export interface SocialContentProps {
   readonly calendarTools?: CalendarProps['tools'];
 }
 
+const CLOCK_FMT = new Intl.DateTimeFormat([], { dateStyle: 'medium', timeStyle: 'short' });
+
 function clock(iso: string): string {
   const time = new Date(iso);
-  return Number.isNaN(time.getTime()) ? iso : time.toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' });
+  return Number.isNaN(time.getTime()) ? iso : CLOCK_FMT.format(time);
 }
 
 /**

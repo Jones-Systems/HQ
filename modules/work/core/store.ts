@@ -1,3 +1,4 @@
+import { clonePlain } from './clone';
 import { formatClock, resolveZone } from './upstream/manual-planner/dates.js';
 import { projectMove } from './upstream/manual-planner/ordering.js';
 import { attachDurability, registeredPersistence, type DurableUnconfirmed, type WorkPersistence } from './durability';
@@ -180,7 +181,7 @@ const FIELD_LABEL: Record<PatchField, string> = {
   notes: 'Notes', next_steps: 'Checklist', references: 'Links', dates: 'Dates',
 };
 
-const clone = <T>(value: T): T => structuredClone(value);
+const clone = clonePlain;
 
 function sameValue(a: unknown, b: unknown): boolean {
   return JSON.stringify(canonical(a)) === JSON.stringify(canonical(b));

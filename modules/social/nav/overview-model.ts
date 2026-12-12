@@ -83,14 +83,18 @@ export function unsavedLabel(editor: DraftEditor, save: SaveState): { readonly t
   }
 }
 
+const TIME_FMT = new Intl.DateTimeFormat([], { hour: 'numeric', minute: '2-digit' });
+const DAY_FMT = new Intl.DateTimeFormat([], { month: 'short', day: 'numeric' });
+const DAY_YEAR_FMT = new Intl.DateTimeFormat([], { month: 'short', day: 'numeric', year: 'numeric' });
+
 /** A short "when": the time today, "Yesterday", otherwise "Oct 19". */
 export function whenLabel(iso: string, now: Date): string {
   const time = new Date(iso);
   if (Number.isNaN(time.getTime())) return iso;
   const sameDay = (a: Date, b: Date) => a.getFullYear() === b.getFullYear() && a.getMonth() === b.getMonth() && a.getDate() === b.getDate();
-  if (sameDay(time, now)) return time.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+  if (sameDay(time, now)) return TIME_FMT.format(time);
   const yesterday = new Date(now);
   yesterday.setDate(now.getDate() - 1);
   if (sameDay(time, yesterday)) return 'Yesterday';
-  return time.toLocaleDateString([], { month: 'short', day: 'numeric', ...(time.getFullYear() === now.getFullYear() ? {} : { year: 'numeric' }) });
+  return (time.getFullYear() === now.getFullYear() ? DAY_FMT : DAY_YEAR_FMT).format(time);
 }

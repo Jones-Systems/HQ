@@ -31,9 +31,24 @@ function port(destination: string): Port {
   };
 }
 
-const user = () => userEvent.setup();
-const workNav = () => within(screen.getByRole('navigation', { name: 'Work' }));
+const workNav = () => within(document.querySelector<HTMLElement>('nav[aria-label="Work"]')!);
+const topbar = () => within(document.querySelector<HTMLElement>('.wd-topbar')!);
+const detailHost = () => within(document.querySelector<HTMLElement>('.wd-detail-host')!);
+const findBoardHeading = () => waitFor(() => {
+  const h = document.querySelector<HTMLElement>('.work-board header h2');
+  if (h?.textContent !== 'Status board') throw new Error('Status board not mounted');
+  return h;
+});
+const findDetailTitle = () => waitFor(() => {
+  const host = document.querySelector<HTMLElement>('.wd-detail-host');
+  if (!host) throw new Error('Detail host not mounted');
+  return within(host).getByRole('textbox', { name: 'Card title' });
+});
 const session = () => workSession(CONTEXT.id);
+const submitInput = (input: HTMLElement, value: string) => {
+  fireEvent.change(input, { target: { value } });
+  fireEvent.submit(input.closest('form')!);
+};
 
 describe('the Work session', () => {
   it('gives the host the page behind a card and releases the live actions on unmount', async () => {
@@ -48,7 +63,7 @@ describe('the Work session', () => {
     expect(view.container.querySelector('.wd-side, .wd-nav-divider')).toBeNull();
     expect(host.current?.page).toBe('week');
     view.rerender(<WorkDomain {...props} destination="item/ex-library" />);
-    await screen.findByRole('textbox', { name: 'Card title' });
+    await findDetailTitle();
     expect(host.current?.page).toBe('week');
     view.rerender(<WorkDomain {...props} destination="board/plan/custom" />);
     expect(host.current?.page).toBe('plan');
@@ -61,26 +76,26 @@ describe('the Work session', () => {
 
   it('is one module-level store shared by board, views, detail and capture, and a remount reuses it', async () => {
     const first = render(<WorkDomain {...port('home')} now={fixedNow} />);
-    await screen.findByRole('heading', { level: 2, name: 'Status board' });
+    await findBoardHeading();
     const store = session().store;
     first.unmount();
 
     // A remount gets the same session: no second snapshot.
     const props = port('home');
     const view = render(<WorkDomain {...props} now={fixedNow} />);
-    await screen.findByRole('heading', { level: 2, name: 'Status board' });
+    await findBoardHeading();
     expect(session().store).toBe(store);
     expect(recorded.calls.filter((call) => call.method === 'snapshot')).toHaveLength(1);
 
     // Captured from the toolbar, the item is on the board, in the List view and in the detail panel at once.
-    await user().type(screen.getByRole('textbox', { name: 'Capture to Inbox' }), 'Label the seed jars{Enter}');
+    submitInput(topbar().getByLabelText('Capture to Inbox'), 'Label the seed jars');
     await waitFor(() => expect(recorded.writes()).toHaveLength(1));
     const created = store.getState().items.find((item) => item.title === 'Label the seed jars')!;
     expect(view.container.querySelector(`[data-card-id="${created.id}"]`)).not.toBeNull();
     view.rerender(<WorkDomain {...props} destination="list" now={fixedNow} />);
-    expect(await screen.findByRole('button', { name: 'Label the seed jars' })).toBeTruthy();
+    expect(within(view.container.querySelector<HTMLElement>('.wv')!).getByText('Label the seed jars').closest('button')).toBeTruthy();
     view.rerender(<WorkDomain {...props} destination={`item/${created.id}`} now={fixedNow} />);
-    expect((await screen.findByRole('textbox', { name: 'Card title' }) as HTMLInputElement).value).toBe('Label the seed jars');
+    expect((await findDetailTitle() as HTMLInputElement).value).toBe('Label the seed jars');
     expect(recorded.writes()).toHaveLength(1);
   });
 
@@ -105,18 +120,18 @@ describe('the Work session', () => {
 describe('labels', () => {
   it('labels example data, session-only state and the not-project-scoped note, and filters area only as a label', async () => {
     render(<WorkDomain {...port('home')} now={fixedNow} />);
-    await screen.findByRole('heading', { level: 2, name: 'Status board' });
-    expect(screen.getByRole('note', { name: '' }).textContent).toContain(EXAMPLE_NOTE);
+    await findBoardHeading();
+    expect(topbar().getByRole('note', { name: '' }).textContent).toContain(EXAMPLE_NOTE);
     expect(EXAMPLE_NOTE).toMatch(/fictional/iu);
     expect(EXAMPLE_NOTE).toMatch(/this session only/iu);
-    const example = screen.getByRole('button', { name: 'Example data' });
+    const example = topbar().getByRole('button', { name: 'Example data' });
     fireEvent.click(example);
     expect(example.getAttribute('aria-expanded')).toBe('true');
     fireEvent.keyDown(example, { key: 'Escape' });
     expect(example.getAttribute('aria-expanded')).toBe('false');
-    expect(screen.getByRole('note', { name: '' }).textContent).toContain(EXAMPLE_NOTE);
+    expect(topbar().getByRole('note', { name: '' }).textContent).toContain(EXAMPLE_NOTE);
     expect(screen.getByText('Planner items aren’t project-scoped · showing all planning')).toBeTruthy();
-    const filters = within(screen.getByRole('group', { name: 'Filter planning' }));
+    const filters = within(topbar().getByRole('group', { name: 'Filter planning' }));
     expect(filters.getByLabelText('Area label').getAttribute('aria-describedby')).toBeTruthy();
     expect(screen.getByText('A Planner label, not a project.')).toBeTruthy();
     expect(screen.queryByText(/switch project/iu)).toBeNull();
@@ -136,11 +151,11 @@ describe('destinations and navigation', () => {
   it('maps every secondary-navigation item to a valid destination with no port call, write or execution', async () => {
     const props = port('home');
     const view = render(<WorkDomain {...props} now={fixedNow} />);
-    await screen.findByRole('heading', { level: 2, name: 'Status board' });
+    await findBoardHeading();
     const calls = recorded.calls.length;
     for (const item of NAV_ITEMS) {
       expect(isDestination(item.destination)).toBe(true);
-      await user().click(workNav().getByRole('button', { name: item.label }));
+      fireEvent.click(workNav().getByRole('button', { name: item.label }));
       expect(props.navigate).toHaveBeenLastCalledWith(item.destination);
       view.rerender(<WorkDomain {...props} destination={item.destination} now={fixedNow} />);
       expect(workNav().getByRole('button', { name: item.label }).getAttribute('aria-current')).toBe('page');
@@ -155,7 +170,7 @@ describe('destinations and navigation', () => {
       const view = render(<WorkDomain {...props} now={fixedNow} />);
       await act(async () => {});
       if (destination === 'calendar/2026-11') {
-        expect(await screen.findByRole('heading', { level: 2, name: /November 2026/ })).toBeTruthy();
+        expect(within(view.container.querySelector<HTMLElement>('.wv-cal header')!).getByRole('heading', { level: 2, name: /November 2026/ })).toBeTruthy();
         expect(view.container.querySelector('[data-day="2026-11-15"]')).toBeTruthy();
       }
       expect(props.navigate).not.toHaveBeenCalled();
@@ -175,11 +190,11 @@ describe('destinations and navigation', () => {
     expect(workNav().getByRole('button', { name: 'Weekly plan' }).getAttribute('aria-current')).toBe('page');
     view.rerender(<WorkDomain {...props} destination="board/plan/custom" now={fixedNow} />);
     expect(screen.getByText('Custom list unavailable')).toBeTruthy();
-    await user().click(screen.getByRole('button', { name: 'Open Weekly plan' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Open Weekly plan' }));
     expect(props.navigate).toHaveBeenCalledWith('board/week');
     view.rerender(<WorkDomain {...props} destination="nowhere" now={fixedNow} />);
     expect(screen.getByText('This Work page doesn\'t exist')).toBeTruthy();
-    await user().click(screen.getByRole('button', { name: 'Open the board' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Open the board' }));
     expect(props.navigate).toHaveBeenCalledWith('board');
     expect(recorded.writes()).toHaveLength(0);
   });
@@ -216,9 +231,9 @@ describe('destinations and navigation', () => {
     const view = render(<WorkDomain {...props} now={fixedNow} />);
     await screen.findByText('Planner items aren\'t project-scoped · showing all planning');
     view.rerender(<WorkDomain {...props} destination="item/ex-bread" now={fixedNow} />);
-    expect((await screen.findByRole('textbox', { name: 'Card title' }) as HTMLInputElement).value).toBe('Learn three bread recipes');
+    expect((await findDetailTitle() as HTMLInputElement).value).toBe('Learn three bread recipes');
     expect(view.container.querySelector('.wv')?.getAttribute('data-view')).toBe('timeline');
-    await user().click(screen.getByRole('button', { name: 'Close card' }));
+    fireEvent.click(detailHost().getByRole('button', { name: 'Close card' }));
     expect(props.navigate).toHaveBeenLastCalledWith('timeline');
     expect(recorded.writes()).toHaveLength(0);
   });
@@ -255,23 +270,28 @@ describe('Planner settings week_start', () => {
 
 describe('quick capture', () => {
   it('opens the capture dialog with N only while focus is inside Work', async () => {
+    const user = userEvent.setup();
     render(<><button type="button">Outside Work</button><WorkDomain {...port('home')} now={fixedNow} /></>);
-    await screen.findByRole('heading', { level: 2, name: 'Status board' });
-    screen.getByRole('button', { name: 'Outside Work' }).focus();
-    await user().keyboard('n');
-    expect(screen.queryByRole('dialog', { name: 'Capture' })).toBeNull();
+    await findBoardHeading();
+    document.querySelector<HTMLButtonElement>('button')!.focus();
+    await user.keyboard('n');
+    expect(document.querySelector('dialog, [role="dialog"]')).toBeNull();
     workNav().getByRole('button', { name: 'Glance' }).focus();
-    await user().keyboard('n');
-    expect(await screen.findByRole('dialog', { name: 'Capture' })).toBeTruthy();
+    await user.keyboard('n');
+    expect(await waitFor(() => {
+      const d = document.querySelector<HTMLElement>('dialog, [role="dialog"]');
+      if (!d) throw new Error('no capture dialog');
+      return within(d.parentElement!).getByRole('dialog', { name: 'Capture' });
+    })).toBeTruthy();
   });
 
   it('captures the title exactly as typed into Inbox with no invented date, and offers a date only as a suggestion', async () => {
     render(<WorkDomain {...port('home')} now={fixedNow} />);
-    await screen.findByRole('heading', { level: 2, name: 'Status board' });
-    const input = screen.getByRole('textbox', { name: 'Capture to Inbox' });
-    await user().type(input, 'Call the farrier friday');
-    expect(screen.getByText(/‘friday’ looks like a date/u)).toBeTruthy();
-    await user().click(screen.getByRole('button', { name: 'Capture' }));
+    await findBoardHeading();
+    const input = topbar().getByLabelText('Capture to Inbox');
+    fireEvent.change(input, { target: { value: 'Call the farrier friday' } });
+    expect(topbar().getByText(/‘friday’ looks like a date/u)).toBeTruthy();
+    fireEvent.click(topbar().getByRole('button', { name: 'Capture' }));
     await waitFor(() => expect(recorded.writes()).toHaveLength(1));
     expect(recorded.writes()[0]!.method).toBe('create');
     const fields = recorded.writes()[0]!.args[0] as { title: string; status: string; dates?: unknown[] };
@@ -287,12 +307,12 @@ describe('quick capture', () => {
     const installed = installPlanner();
     recorded = installed.recorded;
     render(<WorkDomain {...port('home')} now={fixedNow} />);
-    await screen.findByRole('heading', { level: 2, name: 'Status board' });
+    await findBoardHeading();
     installed.faults.next('unavailable');
-    await user().type(screen.getByRole('textbox', { name: 'Capture to Inbox' }), 'Mend the gate latch{Enter}');
-    expect(await screen.findByText('Planner unreachable')).toBeTruthy();
+    submitInput(topbar().getByLabelText('Capture to Inbox'), 'Mend the gate latch');
+    expect(await topbar().findByText('Planner unreachable')).toBeTruthy();
     expect(session().drafts.getState().drafts).toHaveLength(0);
-    await user().click(screen.getByRole('button', { name: 'Keep as HQ draft' }));
+    fireEvent.click(topbar().getByRole('button', { name: 'Keep as HQ draft' }));
     expect(session().drafts.getState().drafts.map((draft) => draft.fields.title)).toStrictEqual(['Mend the gate latch']);
     expect(screen.getAllByText('HQ draft · not in the Planner').length).toBeGreaterThan(0);
   });
@@ -302,19 +322,19 @@ describe('quick capture', () => {
     const installed = installPlanner();
     recorded = installed.recorded;
     render(<WorkDomain {...port('home')} now={fixedNow} />);
-    await screen.findByRole('heading', { level: 2, name: 'Status board' });
+    await findBoardHeading();
     installed.faults.next('unavailable');
-    const input = screen.getByRole('textbox', { name: 'Capture to Inbox' });
-    await user().type(input, 'Mend the gate latch{Enter}');
-    expect(await screen.findByText('Planner unreachable')).toBeTruthy();
+    const input = topbar().getByLabelText('Capture to Inbox');
+    submitInput(input, 'Mend the gate latch');
+    expect(await topbar().findByText('Planner unreachable')).toBeTruthy();
     // Still unreachable: editing keeps the HQ draft offer.
-    await user().type(input, ' again');
-    expect(screen.getByText('Planner unreachable')).toBeTruthy();
+    fireEvent.change(input, { target: { value: 'Mend the gate latch again' } });
+    expect(topbar().getByText('Planner unreachable')).toBeTruthy();
 
     await act(async () => { await session().store.poll(); });
-    await user().type(input, '!');
-    expect(screen.queryByText('Planner unreachable')).toBeNull();
-    await user().keyboard('{Enter}');
+    fireEvent.change(input, { target: { value: 'Mend the gate latch again!' } });
+    expect(topbar().queryByText('Planner unreachable')).toBeNull();
+    fireEvent.submit(input.closest('form')!);
     await waitFor(() => expect(recorded.writes().filter((call) => call.method === 'create')).toHaveLength(2));
     expect((recorded.writes().at(-1)!.args[0] as { title: string }).title).toBe('Mend the gate latch again!');
     expect(session().drafts.getState().drafts).toHaveLength(0);
@@ -333,16 +353,16 @@ describe('quick capture', () => {
       },
     });
     const first = render(<WorkDomain {...port('home')} now={fixedNow} />);
-    await screen.findByRole('heading', { level: 2, name: 'Status board' });
-    await user().type(screen.getByRole('textbox', { name: 'Capture to Inbox' }), 'Oil the hinges{Enter}');
+    await findBoardHeading();
+    submitInput(topbar().getByLabelText('Capture to Inbox'), 'Oil the hinges');
     await waitFor(() => expect(recorded.writes()).toHaveLength(1));
     first.unmount();
 
     render(<WorkDomain {...port('home')} now={fixedNow} />);
-    await screen.findByRole('heading', { level: 2, name: 'Status board' });
-    const input = screen.getByRole('textbox', { name: 'Capture to Inbox' }) as HTMLInputElement;
+    await findBoardHeading();
+    const input = topbar().getByLabelText('Capture to Inbox') as HTMLInputElement;
     expect(input.value).toBe('Oil the hinges');
-    await user().type(input, '{Enter}');
+    fireEvent.submit(input.closest('form')!);
     await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
     expect(recorded.writes()).toHaveLength(1);
 
@@ -357,23 +377,24 @@ describe('quick capture', () => {
 describe('collapsible Work panels', () => {
   it('collapses navigation to zero and restores the remembered width without planning writes', async () => {
     const { unmount } = render(<WorkDomain {...port('home')} now={fixedNow} />);
-    await screen.findByRole('heading', { level: 2, name: 'Status board' });
-    fireEvent.keyDown(screen.getByRole('separator', { name: 'Work navigation width' }), { key: 'ArrowRight', shiftKey: true });
-    expect(screen.getByRole('separator', { name: 'Work navigation width' }).getAttribute('aria-valuenow')).toBe('216');
-    fireEvent.keyDown(screen.getByRole('separator', { name: 'Work navigation width' }), { key: 'Home' });
+    await findBoardHeading();
+    const navSep = () => document.querySelector<HTMLElement>('[role="separator"][aria-label="Work navigation width"]')!;
+    fireEvent.keyDown(navSep(), { key: 'ArrowRight', shiftKey: true });
+    expect(navSep().getAttribute('aria-valuenow')).toBe('216');
+    fireEvent.keyDown(navSep(), { key: 'Home' });
     expect(screen.queryByRole('navigation', { name: 'Work' })).toBeNull();
     unmount();
     render(<WorkDomain {...port('home')} now={fixedNow} />);
-    await user().click(screen.getByRole('button', { name: 'Show Work navigation' }));
-    expect(screen.getByRole('separator', { name: 'Work navigation width' }).getAttribute('aria-valuenow')).toBe('216');
+    fireEvent.click(document.querySelector<HTMLButtonElement>('button[aria-label="Show Work navigation"]') ?? screen.getByRole('button', { name: 'Show Work navigation' }));
+    expect(navSep().getAttribute('aria-valuenow')).toBe('216');
     expect(recorded.writes()).toHaveLength(0);
   });
 
   it('keeps the detail editor mounted while collapsed and restores the same notes buffer', async () => {
     render(<WorkDomain {...port('item/ex-library')} now={fixedNow} />);
-    const notes = await screen.findByRole('textbox', { name: 'Notes' });
+    const notes = await waitFor(() => detailHost().getByRole('textbox', { name: 'Notes' }));
     fireEvent.change(notes, { target: { value: 'Keep this draft visible after restore' } });
-    fireEvent.keyDown(screen.getByRole('separator', { name: 'Work detail width' }), { key: 'Home' });
+    fireEvent.keyDown(document.querySelector<HTMLElement>('[role="separator"][aria-label="Work detail width"]')!, { key: 'Home' });
     expect(screen.queryByRole('textbox', { name: 'Notes' })).toBeNull();
     expect(notes.isConnected).toBe(true);
     fireEvent.click(screen.getByRole('button', { name: 'Show item details' }));

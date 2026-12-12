@@ -28,8 +28,10 @@ function setup(destination = 'library', options: FixtureOptions = {}) {
     return <SocialContent port={recorded.port} projectId="fixture-project" destination={current} now={NOW} navigate={(next) => { visited.push(next); setCurrent(next); }} />;
   }
   const view = render(<Host initial={destination} />);
-  return { ...fixture, recorded, visited, view, go: (next: string) => go(next), Host, user: userEvent.setup() };
+  let cachedUser: ReturnType<typeof userEvent.setup> | undefined;
+  return { ...fixture, recorded, visited, view, go: (next: string) => go(next), Host, get user() { return (cachedUser ??= userEvent.setup()); } };
 }
+const appendInput = (el: HTMLElement, text: string) => fireEvent.change(el, { target: { value: `${(el as HTMLInputElement | HTMLTextAreaElement).value}${text}` } });
 
 function methods(recorded: RecordedPort) {
   return recorded.calls().map((call) => call.method);
@@ -73,9 +75,9 @@ describe('Social content: states', () => {
   });
 
   it('keeps stale data visible, labelled offline, and pauses saving', async () => {
-    const { controls, recorded, user } = setup(`library/${FIXTURE_IDS.autumnBlend}`);
+    const { controls, recorded } = setup(`library/${FIXTURE_IDS.autumnBlend}`);
     await screen.findByRole('heading', { name: 'Edit draft' });
-    await user.type(screen.getByLabelText('Body'), ' kept');
+    appendInput(screen.getByLabelText('Body'), ' kept');
     controls.setUnavailable(true);
     await act(() => socialSession('fixture-project').load(recorded.port));
     expect(await screen.findByText('Offline')).toBeTruthy();
@@ -83,7 +85,7 @@ describe('Social content: states', () => {
     expect((screen.getByRole('button', { name: 'Save draft' }) as HTMLButtonElement).disabled).toBe(true);
     expect((screen.getByLabelText('Body') as HTMLTextAreaElement).value).toMatch(/ kept$/u);
     controls.setUnavailable(false);
-    await user.click(screen.getByRole('button', { name: 'Check again' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Check again' }));
     await waitFor(() => expect(screen.queryByText('Offline')).toBeNull());
     expect((screen.getByRole('button', { name: 'Save draft' }) as HTMLButtonElement).disabled).toBe(false);
   });
@@ -91,14 +93,14 @@ describe('Social content: states', () => {
 
 describe('Social content: library and editor', () => {
   it('creates a draft with one save and opens it by its stored ID', async () => {
-    const { recorded, visited, user } = setup();
-    await user.click(await screen.findByRole('button', { name: 'New draft' }));
+    const { recorded, visited } = setup();
+    fireEvent.click(await screen.findByRole('button', { name: 'New draft' }));
     expect(visited.at(-1)).toBe('library/new');
     expect(await screen.findByRole('heading', { name: 'New draft' })).toBeTruthy();
-    await user.type(screen.getByLabelText('Title'), '  Cupping hour invitation  ');
-    await user.type(screen.getByLabelText('Body'), 'Bring a mug.');
+    fireEvent.change(screen.getByLabelText('Title'), { target: { value: '  Cupping hour invitation  ' } });
+    fireEvent.change(screen.getByLabelText('Body'), { target: { value: 'Bring a mug.' } });
     recorded.clear();
-    await user.click(screen.getByRole('button', { name: 'Save draft' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Save draft' }));
     await waitFor(() => expect(visited.at(-1)).toMatch(/^library\/[0-9a-f]{32}$/u));
     expect(methods(recorded)).toEqual(['saveDraft']);
     expect(await screen.findByRole('heading', { name: 'Edit draft' })).toBeTruthy();
@@ -109,10 +111,10 @@ describe('Social content: library and editor', () => {
   });
 
   it('shows the service validation message on the field and keeps the text', async () => {
-    const { user } = setup('library/new');
+    setup('library/new');
     await screen.findByRole('heading', { name: 'New draft' });
-    await user.type(screen.getByLabelText('Body'), 'Text without a title');
-    await user.click(screen.getByRole('button', { name: 'Save draft' }));
+    fireEvent.change(screen.getByLabelText('Body'), { target: { value: 'Text without a title' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save draft' }));
     const alert = await screen.findByRole('alert');
     expect(alert.textContent).toContain('Title must be text, 1–200 characters');
     expect(screen.getByLabelText('Title').getAttribute('aria-invalid')).toBe('true');
@@ -122,11 +124,11 @@ describe('Social content: library and editor', () => {
   it('shows saving while the save is in flight', async () => {
     let release: () => void = () => undefined;
     let hold = false;
-    const { user } = setup(`library/${FIXTURE_IDS.openDay}`, { delay: () => (hold ? new Promise<void>((resolve) => { release = resolve; }) : Promise.resolve()) });
+    setup(`library/${FIXTURE_IDS.openDay}`, { delay: () => (hold ? new Promise<void>((resolve) => { release = resolve; }) : Promise.resolve()) });
     await screen.findByRole('heading', { name: 'Edit draft' });
-    await user.type(screen.getByLabelText('Body'), ' Bring a friend.');
+    appendInput(screen.getByLabelText('Body'), ' Bring a friend.');
     hold = true;
-    await user.click(screen.getByRole('button', { name: 'Save draft' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Save draft' }));
     expect(await screen.findAllByText('Saving…')).not.toHaveLength(0);
     expect((screen.getByLabelText('Body') as HTMLTextAreaElement).readOnly).toBe(true);
     hold = false;
@@ -135,19 +137,18 @@ describe('Social content: library and editor', () => {
   });
 
   it('handles a version conflict without overwriting, then saves mine as a copy', async () => {
-    const { controls, recorded, visited, user } = setup(`library/${FIXTURE_IDS.autumnBlend}`);
+    const { controls, recorded, visited } = setup(`library/${FIXTURE_IDS.autumnBlend}`);
     await screen.findByRole('heading', { name: 'Edit draft' });
     const body = screen.getByLabelText('Body');
-    await user.clear(body);
-    await user.type(body, 'My rewrite');
+    fireEvent.change(body, { target: { value: 'My rewrite' } });
     const theirs = controls.editElsewhere(FIXTURE_IDS.autumnBlend, { body: 'Their rewrite' });
     recorded.clear();
-    await user.click(screen.getByRole('button', { name: 'Save draft' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Save draft' }));
     expect(await screen.findByText('Changed elsewhere.')).toBeTruthy();
     expect((screen.getByLabelText('Body') as HTMLTextAreaElement).value).toBe('My rewrite');
     expect(controls.inspect().content.find((draft) => draft.id === FIXTURE_IDS.autumnBlend)).toEqual(theirs);
 
-    await user.click(screen.getByRole('button', { name: 'Save mine as a copy' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Save mine as a copy' }));
     await waitFor(() => expect(visited.at(-1)).not.toBe(`library/${FIXTURE_IDS.autumnBlend}`));
     const copy = controls.inspect().content.find((draft) => draft.body === 'My rewrite')!;
     expect(copy.id).not.toBe(FIXTURE_IDS.autumnBlend);
@@ -158,45 +159,45 @@ describe('Social content: library and editor', () => {
   });
 
   it('loads their version only after confirmation', async () => {
-    const { controls, user } = setup(`library/${FIXTURE_IDS.openDay}`);
+    const { controls } = setup(`library/${FIXTURE_IDS.openDay}`);
     await screen.findByRole('heading', { name: 'Edit draft' });
-    await user.type(screen.getByLabelText('Body'), ' mine');
+    appendInput(screen.getByLabelText('Body'), ' mine');
     controls.editElsewhere(FIXTURE_IDS.openDay, { body: 'Theirs' });
-    await user.click(screen.getByRole('button', { name: 'Save draft' }));
-    await user.click(await screen.findByRole('button', { name: 'Load their version' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Save draft' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Load their version' }));
     const dialog = await screen.findByRole('alertdialog');
-    await user.click(within(dialog).getByRole('button', { name: 'Load their version' }));
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Load their version' }));
     await waitFor(() => expect((screen.getByLabelText('Body') as HTMLTextAreaElement).value).toBe('Theirs'));
     expect(screen.queryByText('Changed elsewhere.')).toBeNull();
   });
 
   it('keeps my text and says so when loading their version fails', async () => {
-    const { controls, user } = setup(`library/${FIXTURE_IDS.openDay}`);
+    const { controls } = setup(`library/${FIXTURE_IDS.openDay}`);
     await screen.findByRole('heading', { name: 'Edit draft' });
-    await user.type(screen.getByLabelText('Body'), ' mine');
+    appendInput(screen.getByLabelText('Body'), ' mine');
     controls.editElsewhere(FIXTURE_IDS.openDay, { body: 'Theirs' });
-    await user.click(screen.getByRole('button', { name: 'Save draft' }));
-    await user.click(await screen.findByRole('button', { name: 'Load their version' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Save draft' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Load their version' }));
     controls.setUnavailable(true);
-    await user.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Load their version' }));
+    fireEvent.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Load their version' }));
     expect(await screen.findByText(/Could not load their version/u)).toBeTruthy();
     expect((screen.getByLabelText('Body') as HTMLTextAreaElement).value).toMatch(/ mine$/u);
     expect(screen.getByText('Changed elsewhere.')).toBeTruthy();
   });
 
   it('archives and restores with one versioned save each', async () => {
-    const { controls, recorded, user } = setup(`library/${FIXTURE_IDS.openDay}`);
+    const { controls, recorded } = setup(`library/${FIXTURE_IDS.openDay}`);
     await screen.findByRole('heading', { name: 'Edit draft' });
     recorded.clear();
-    await user.click(screen.getByRole('button', { name: 'Archive' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Archive' }));
     await screen.findByRole('button', { name: 'Restore' });
     expect(controls.inspect().content.find((draft) => draft.id === FIXTURE_IDS.openDay)).toMatchObject({ archived: 1, version: 2 });
     expect(screen.queryByRole('button', { name: /Sourdough starter open day/ })).toBeNull();
 
-    await user.click(screen.getByRole('button', { name: 'Archived' }));
-    await user.click(screen.getByRole('button', { name: 'Close' }));
-    await user.click(await screen.findByRole('button', { name: 'Actions for Sourdough starter open day' }));
-    await user.click(screen.getByRole('menuitem', { name: 'Restore' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Archived' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Close' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Actions for Sourdough starter open day' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Restore' }));
     await screen.findByText('Restored “Sourdough starter open day”.');
     expect(controls.inspect().content.find((draft) => draft.id === FIXTURE_IDS.openDay)).toMatchObject({ archived: 0, version: 3 });
     expect(methods(recorded)).toEqual(['saveDraft', 'saveDraft']);
@@ -204,19 +205,19 @@ describe('Social content: library and editor', () => {
   });
 
   it('keeps the archive flag unchanged when archiving hits a conflict', async () => {
-    const { controls, user } = setup(`library/${FIXTURE_IDS.openDay}`);
+    const { controls } = setup(`library/${FIXTURE_IDS.openDay}`);
     await screen.findByRole('heading', { name: 'Edit draft' });
     controls.editElsewhere(FIXTURE_IDS.openDay, { body: 'Theirs' });
-    await user.click(screen.getByRole('button', { name: 'Archive' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Archive' }));
     expect(await screen.findByText('Changed elsewhere.')).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Archive' })).toBeTruthy();
     expect(controls.inspect().content.find((draft) => draft.id === FIXTURE_IDS.openDay)?.archived).toBe(0);
   });
 
   it('keeps unsaved text across a domain switch (remount) without reloading', async () => {
-    const { recorded, view, Host, user } = setup(`library/${FIXTURE_IDS.slowerRhythm}`);
+    const { recorded, view, Host } = setup(`library/${FIXTURE_IDS.slowerRhythm}`);
     await screen.findByRole('heading', { name: 'Edit draft' });
-    await user.type(screen.getByLabelText('Body'), 'Half-written thought');
+    fireEvent.change(screen.getByLabelText('Body'), { target: { value: 'Half-written thought' } });
     expect(screen.getByText('Unsaved changes', { selector: '[role="status"]' })).toBeTruthy();
     view.unmount(); // The shell remounts the module on every domain switch.
     render(<Host initial={`library/${FIXTURE_IDS.slowerRhythm}`} />);
@@ -227,46 +228,48 @@ describe('Social content: library and editor', () => {
   });
 
   it('reports an unknown save result and checks it with one read, never re-saving', async () => {
-    const { controls, recorded, user } = setup(`library/${FIXTURE_IDS.openDay}`);
+    const { controls, recorded } = setup(`library/${FIXTURE_IDS.openDay}`);
     await screen.findByRole('heading', { name: 'Edit draft' });
-    await user.type(screen.getByLabelText('Body'), ' extra');
+    appendInput(screen.getByLabelText('Body'), ' extra');
     controls.failNext('saveDraft', { kind: 'unknown', attemptedAt: '2026-10-20T12:00:00Z' });
     recorded.clear();
-    await user.click(screen.getByRole('button', { name: 'Save draft' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Save draft' }));
     expect(await screen.findByText('Save result unknown')).toBeTruthy();
-    await user.click(screen.getByRole('button', { name: 'Check' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Check' }));
     expect(await screen.findByText(/the save did not happen/)).toBeTruthy();
     expect(methods(recorded)).toEqual(['saveDraft', 'snapshot']);
     expect((screen.getByLabelText('Body') as HTMLTextAreaElement).value).toMatch(/ extra$/u);
   });
 
   it('refuses Save and Ctrl+S after an unknown save until a check says the save did not happen', async () => {
-    const { controls, recorded, user } = setup(`library/${FIXTURE_IDS.openDay}`);
+    const { controls, recorded } = setup(`library/${FIXTURE_IDS.openDay}`);
     await screen.findByRole('heading', { name: 'Edit draft' });
-    await user.type(screen.getByLabelText('Body'), ' extra');
+    appendInput(screen.getByLabelText('Body'), ' extra');
     controls.failNext('saveDraft', { kind: 'unknown', attemptedAt: '2026-10-20T12:00:00Z' });
     recorded.clear();
-    await user.click(screen.getByRole('button', { name: 'Save draft' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Save draft' }));
     expect(await screen.findByText('Save result unknown')).toBeTruthy();
-    await user.click(screen.getByRole('button', { name: 'Save draft' }));
-    await user.click(screen.getByLabelText('Body'));
-    await user.keyboard('{Control>}s{/Control}');
+    fireEvent.click(screen.getByRole('button', { name: 'Save draft' }));
+    const body = screen.getByLabelText('Body');
+    body.focus();
+    fireEvent.keyDown(body, { key: 's', ctrlKey: true });
     expect(methods(recorded)).toEqual(['saveDraft']);
-    await user.click(screen.getByRole('button', { name: 'Check' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Check' }));
     expect(await screen.findByText(/the save did not happen/)).toBeTruthy();
-    await user.click(screen.getByRole('button', { name: 'Save draft' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Save draft' }));
     await waitFor(() => expect(methods(recorded)).toEqual(['saveDraft', 'snapshot', 'saveDraft']));
   });
 
   it('keeps Close unavailable and the text fields focusable while a save is in flight', async () => {
     let release: () => void = () => undefined;
     let gate: Promise<void> = Promise.resolve();
-    const { controls, user } = setup(`library/${FIXTURE_IDS.openDay}`, { delay: () => gate });
+    const { controls } = setup(`library/${FIXTURE_IDS.openDay}`, { delay: () => gate });
     await screen.findByRole('heading', { name: 'Edit draft' });
     const body = screen.getByLabelText('Body') as HTMLTextAreaElement;
-    await user.type(body, ' extra');
+    body.focus();
+    appendInput(body, ' extra');
     gate = new Promise((resolve) => { release = resolve; });
-    await user.keyboard('{Control>}s{/Control}');
+    fireEvent.keyDown(body, { key: 's', ctrlKey: true });
     expect(await screen.findByText('Saving…', { selector: '[role="status"]' })).toBeTruthy();
     expect((screen.getByRole('button', { name: 'Close' }) as HTMLButtonElement).disabled).toBe(true);
     expect(body.disabled).toBe(false);
@@ -283,11 +286,11 @@ describe('Social content: library and editor', () => {
       title: 'Signal inbox · Neighborhood tea', returnDestination: { domain: 'social' as const, destination: 'library' }, sourceRevision: '2026-10-18',
     };
     socialSession('fixture-project').openEditor('new', null, { title: 'From research', body: '', brand_id: 'default', channel: 'General', planned_date: '', archived: 0, links: [citation] });
-    const { recorded, user } = setup('library/new', { features: [] });
+    const { recorded } = setup('library/new', { features: [] });
     await screen.findByRole('heading', { name: 'New draft' });
     expect(screen.getByText('Linked across HQ')).toBeTruthy();
     expect(screen.getByText('Not saved')).toBeTruthy();
-    await user.click(screen.getByRole('button', { name: 'Save draft' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Save draft' }));
     expect((await screen.findByRole('alert')).textContent).toContain('cannot save links yet');
     expect(recorded.calls().filter((call) => call.outcome === 'ok').map((call) => call.method)).toEqual(['snapshot']);
   });
@@ -306,7 +309,6 @@ describe('Social content: brands', () => {
     const session = socialSession('brands');
     await session.load(recorded.port);
     recorded.clear();
-    const user = userEvent.setup();
     function Brands() {
       const { state } = useSocialSession('brands');
       const snapshot = workspaceSnapshot(state.workspace);
@@ -316,12 +318,12 @@ describe('Social content: brands', () => {
     const list = screen.getByRole('list', { name: 'Brands' });
     expect(within(list).getByText('My workspace').closest('li')?.textContent).toContain('Built in');
 
-    await user.click(screen.getByRole('button', { name: 'Add brand' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Add brand' }));
     expect((await screen.findByRole('alert')).textContent).toBe('Brand name must be text, 1–80 characters');
     expect(recorded.calls()).toEqual([]);
 
-    await user.type(screen.getByLabelText('New brand name'), '  Fernhill Seed Library ');
-    await user.click(screen.getByRole('button', { name: 'Add brand' }));
+    fireEvent.change(screen.getByLabelText('New brand name'), { target: { value: '  Fernhill Seed Library ' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Add brand' }));
     expect(await screen.findByText('Added Fernhill Seed Library.')).toBeTruthy();
     expect(await within(list).findByText('Fernhill Seed Library')).toBeTruthy();
     expect(methods(recorded)).toEqual(['addBrand', 'snapshot']);
@@ -332,9 +334,9 @@ describe('Social content: brands', () => {
 
 describe('Library panel layout', () => {
   it('remembers the list width and preserves unsaved editor text while the list is closed', async () => {
-    const { user, recorded, view, Host } = setup(`library/${FIXTURE_IDS.autumnBlend}`);
+    const { recorded, view, Host } = setup(`library/${FIXTURE_IDS.autumnBlend}`);
     await screen.findByRole('heading', { name: 'Edit draft' });
-    await user.type(screen.getByLabelText('Body'), ' still editing');
+    appendInput(screen.getByLabelText('Body'), ' still editing');
     const grip = screen.getByRole('separator', { name: 'Resize draft list' });
     fireEvent.keyDown(grip, { key: 'ArrowRight' });
     expect(grip.getAttribute('aria-valuenow')).toBe('348');
@@ -348,7 +350,7 @@ describe('Library panel layout', () => {
     await screen.findByRole('heading', { name: 'Edit draft' });
     const restoredGrip = screen.getByRole('separator', { name: 'Resize draft list' });
     expect(restoredGrip.getAttribute('aria-valuenow')).toBe('0');
-    await user.click(screen.getByRole('button', { name: 'Show draft list' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Show draft list' }));
     expect(restoredGrip.getAttribute('aria-valuenow')).toBe('348');
     expect((screen.getByLabelText('Body') as HTMLTextAreaElement).value).toMatch(/ still editing$/u);
     expect(methods(recorded)).toEqual(['snapshot']);

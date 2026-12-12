@@ -1,3 +1,4 @@
+import { clonePlain } from '../../core/clone';
 import {
   createFixturePlanner, createWorkStore, PLANNER_PORT_KEYS, STATUS_IDS, withFaults,
   type Item, type PlannerPort, type Status,
@@ -30,7 +31,7 @@ export interface PortCall { method: string; args: unknown[] }
 export function recording(inner: PlannerPort) {
   const calls: PortCall[] = [];
   const port = Object.fromEntries(PLANNER_PORT_KEYS.map((key) => [key, (...args: unknown[]) => {
-    calls.push({ method: key, args: structuredClone(args) });
+    calls.push({ method: key, args: clonePlain(args) });
     return (inner[key] as (...a: unknown[]) => Promise<unknown>)(...args);
   }])) as unknown as PlannerPort;
   return { port, calls };

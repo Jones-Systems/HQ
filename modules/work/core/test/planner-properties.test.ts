@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { createPlannerLive } from '../../live';
 import { fixtureTransport } from '../../live/test/support';
+import { clonePlain } from '../clone';
 import { createFixturePlanner, type FixtureControl } from '../fixtures/adapter';
 import { PlannerPortError, REPLAY_FEATURE, type Anchor, type PlannerError, type PlannerPort, type WriteResult } from '../port';
 import { STATUS_IDS, type Item, type ItemPatch, type NewItemFields, type Status } from '../types';
@@ -81,7 +82,7 @@ class Model {
       kind: 'apply', changed, path,
       commit: (result) => {
         this.version += 1;
-        this.records.set(c.requestId, { key, response: structuredClone(result) });
+        this.records.set(c.requestId, { key, response: clonePlain(result) });
         apply(result);
       },
     });
@@ -194,7 +195,7 @@ function generate(r: Rng, model: Model, sent: Call[], rid: () => string): Call {
     }
     case 'createBad': {
       const [name, fields] = r.pick(MALFORMED_CREATES);
-      return { call: { op: 'create', fields: structuredClone(fields) }, requestId: rid(), malformed: name };
+      return { call: { op: 'create', fields: clonePlain(fields) }, requestId: rid(), malformed: name };
     }
     case 'patch': {
       const id = target();
@@ -203,7 +204,7 @@ function generate(r: Rng, model: Model, sent: Call[], rid: () => string): Call {
     case 'patchBad': {
       const [name, patch] = r.pick(MALFORMED_PATCHES);
       const id = target();
-      return { call: { op: 'patch', id, revision: revisionOf(id), patch: structuredClone(patch) }, requestId: rid(), malformed: name };
+      return { call: { op: 'patch', id, revision: revisionOf(id), patch: clonePlain(patch) }, requestId: rid(), malformed: name };
     }
     case 'move': {
       const id = target();
@@ -221,7 +222,7 @@ function generate(r: Rng, model: Model, sent: Call[], rid: () => string): Call {
     case 'moveBad': {
       const [name, status, anchor] = r.pick(MALFORMED_MOVES);
       const id = target();
-      return { call: { op: 'move', id, revision: revisionOf(id), status, anchor: structuredClone(anchor) }, requestId: rid(), malformed: name };
+      return { call: { op: 'move', id, revision: revisionOf(id), status, anchor: clonePlain(anchor) }, requestId: rid(), malformed: name };
     }
     case 'archive': {
       const id = target();
@@ -235,7 +236,7 @@ function generate(r: Rng, model: Model, sent: Call[], rid: () => string): Call {
       // The same request ID and the same body: a retried mutation, applied or not.
       if (!sent.length) return generate(r, model, sent, rid);
       const previous = r.pick(sent);
-      return { ...structuredClone(previous) };
+      return { ...clonePlain(previous) };
     }
     case 'reuse': {
       // A previously used request ID with a freshly drawn body.
@@ -253,24 +254,84 @@ function generate(r: Rng, model: Model, sent: Call[], rid: () => string): Call {
   }
 }
 
+/** Fast structural equality for stored Item lists; falls back to Vitest expect() on mismatch for full diffs. */
+function sameStoredList(a: readonly Item[], b: readonly Item[]): boolean {
+  if (a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i += 1) {
+    const x = a[i]!;
+    const y = b[i]!;
+    if (x.id !== y.id || x.revision !== y.revision || x.status !== y.status || x.position !== y.position
+      || x.title !== y.title || x.notes !== y.notes || x.priority !== y.priority
+      || x.kind !== y.kind || x.motivation !== y.motivation || x.horizon !== y.horizon || x.area !== y.area
+      || x.archived_at !== y.archived_at || x.reviewed_at !== y.reviewed_at
+      || x.updated_at !== y.updated_at || x.created_at !== y.created_at
+      || x.dates.length !== y.dates.length || x.next_steps.length !== y.next_steps.length || x.references.length !== y.references.length) {
+      return false;
+    }
+  }
+  return true;
+}
+
+function sameIdRevs(a: readonly Item[], b: readonly Item[], skipId?: string): boolean {
+  const map = new Map<string, number>();
+  for (let i = 0; i < a.length; i += 1) {
+    const item = a[i]!;
+    if (item.id !== skipId) map.set(item.id, item.revision);
+  }
+  let count = 0;
+  for (let i = 0; i < b.length; i += 1) {
+    const item = b[i]!;
+    if (item.id === skipId) continue;
+    if (map.get(item.id) !== item.revision) return false;
+    count += 1;
+  }
+  return count === map.size;
+}
+
 /** Compares the stored records, their order, the state version and the request record with the model. */
-function assertStoreMatches(control: FixtureControl, model: Model) {
-  const stored = control.stored();
-  expect(stored.map((i) => i.id).sort()).toEqual([...model.items.keys()].sort());
-  for (const item of stored) {
-    expect({
-      revision: item.revision, status: item.status, archived: item.archived_at !== null, reviewed: item.reviewed_at !== null,
-      title: item.title, notes: item.notes, priority: item.priority,
-    }, item.id).toEqual(model.items.get(item.id));
+function assertStoreMatches(control: FixtureControl, model: Model, stored: readonly Item[]) {
+  if (stored.length !== model.items.size) {
+    expect(stored.map((i) => i.id).sort()).toEqual([...model.items.keys()].sort());
+  }
+  const byStatus = Object.fromEntries(STATUS_IDS.map((s) => [s, [] as Item[]])) as Record<Status, Item[]>;
+  for (let i = 0; i < stored.length; i += 1) {
+    const item = stored[i]!;
+    const expected = model.items.get(item.id);
+    if (!expected
+      || item.revision !== expected.revision
+      || item.status !== expected.status
+      || (item.archived_at !== null) !== expected.archived
+      || (item.reviewed_at !== null) !== expected.reviewed
+      || item.title !== expected.title
+      || item.notes !== expected.notes
+      || item.priority !== expected.priority) {
+      expect({
+        revision: item.revision, status: item.status, archived: item.archived_at !== null, reviewed: item.reviewed_at !== null,
+        title: item.title, notes: item.notes, priority: item.priority,
+      }, item.id).toEqual(expected);
+    }
+    byStatus[item.status].push(item);
   }
   for (const status of STATUS_IDS) {
-    const column = stored.filter((i) => i.status === status);
-    expect(column.map((i) => i.id), `order of ${status}`).toEqual(model.order[status]);
+    const column = byStatus[status];
+    const expectedOrder = model.order[status];
+    if (column.length !== expectedOrder.length) {
+      expect(column.map((i) => i.id), `order of ${status}`).toEqual(expectedOrder);
+    }
+    const positions = new Set<number>();
+    for (let i = 0; i < column.length; i += 1) {
+      if (column[i]!.id !== expectedOrder[i]) {
+        expect(column.map((item) => item.id), `order of ${status}`).toEqual(expectedOrder);
+      }
+      positions.add(column[i]!.position);
+    }
     // No two records share a position in one status: the order is total and survives a reload.
-    expect(new Set(column.map((i) => i.position)).size, `positions of ${status}`).toBe(column.length);
+    if (positions.size !== column.length) {
+      expect(positions.size, `positions of ${status}`).toBe(column.length);
+    }
   }
-  expect(control.stateVersion()).toBe(model.version);
-  expect(control.requestRecordCount()).toBe(model.records.size);
+  if (control.stateVersion() !== model.version) expect(control.stateVersion()).toBe(model.version);
+  if (control.requestRecordCount() !== model.records.size) expect(control.requestRecordCount()).toBe(model.records.size);
 }
 
 const errorOf = async (promise: Promise<WriteResult>): Promise<{ ok: true; value: WriteResult } | { ok: false; error: PlannerError }> => {
@@ -312,69 +373,91 @@ async function runSequence(seed: number, harness: Harness, coverage: Coverage) {
   const failedIds = new Set<string>();
   const trace: string[] = [];
   const rid = counter(`s${seed}-`, 8);
+  let currentStored = control.stored();
   for (let step = 0; step < STEPS; step += 1) {
     const c = generate(r, model, sent, rid);
     trace.push(describeCall(c));
     try {
-      const before = control.stored();
+      const before = currentStored;
       const versionBefore = control.stateVersion();
       const prediction = model.predict(c);
       const outcome = await errorOf(invoke(port, c));
+      const after = control.stored();
+      currentStored = after;
       if (prediction.kind === 'error') {
         coverage.hit(prediction.path);
         // Fail closed: the predicted structured refusal, and nothing changed or recorded.
         // The live adapter checks its own request ledger before the service validates a body, so a malformed body
         // under an already recorded request ID may be refused as reused instead: refused either way, nothing sent.
-        const accepted: string[] = [prediction.error];
-        if (!harness.exact && prediction.path === 'invalid_body' && model.records.has(c.requestId)) accepted.push('request_id_reused');
-        expect(accepted).toContain(outcome.ok ? `applied: ${JSON.stringify(outcome.value)}` : outcome.error.kind);
+        const actualKind = outcome.ok ? `applied: ${JSON.stringify(outcome.value)}` : outcome.error.kind;
+        const okError = actualKind === prediction.error
+          || (!harness.exact && prediction.path === 'invalid_body' && model.records.has(c.requestId) && actualKind === 'request_id_reused');
+        if (!okError) {
+          const accepted: string[] = [prediction.error];
+          if (!harness.exact && prediction.path === 'invalid_body' && model.records.has(c.requestId)) accepted.push('request_id_reused');
+          expect(accepted).toContain(actualKind);
+        }
         if (!outcome.ok && outcome.error.kind === 'revision_conflict') {
           const current = outcome.error.current;
-          expect(current.revision).toBe(model.items.get(current.id)!.revision);
-          expect(current.revision).not.toBe((c.call as { revision: number }).revision);
-          expect(current).toMatchObject({ id: (c.call as { id: string }).id, status: before.find((i) => i.id === current.id)!.status });
+          const modelRev = model.items.get(current.id)!.revision;
+          if (current.revision !== modelRev) expect(current.revision).toBe(modelRev);
+          if (current.revision === (c.call as { revision: number }).revision) expect(current.revision).not.toBe((c.call as { revision: number }).revision);
+          const beforeItem = before.find((i) => i.id === current.id)!;
+          if (current.id !== (c.call as { id: string }).id || current.status !== beforeItem.status) {
+            expect(current).toMatchObject({ id: (c.call as { id: string }).id, status: beforeItem.status });
+          }
         }
-        expect(control.stored()).toEqual(before);
-        expect(control.stateVersion()).toBe(versionBefore);
+        if (!sameStoredList(after, before)) expect(after).toEqual(before);
+        if (control.stateVersion() !== versionBefore) expect(control.stateVersion()).toBe(versionBefore);
         failedIds.add(c.requestId);
       } else if (prediction.kind === 'replay') {
         coverage.hit('replayed');
         // A retried mutation returns its recorded answer and changes nothing: no duplicate, no skipped revision.
         if (!outcome.ok) throw new Error(`expected a replay, got ${JSON.stringify(outcome.error)}`);
-        expect(outcome.value.replayed).toBe(true);
-        expect(outcome.value.stateVersion).toBe(prediction.response.stateVersion);
-        expect(outcome.value.item).toEqual(prediction.response.item);
-        if (harness.exact) expect(outcome.value).toEqual({ ...prediction.response, replayed: true });
-        expect(control.stored()).toEqual(before);
-        expect(control.stateVersion()).toBe(versionBefore);
+        if (outcome.value.replayed !== true) expect(outcome.value.replayed).toBe(true);
+        if (outcome.value.stateVersion !== prediction.response.stateVersion) expect(outcome.value.stateVersion).toBe(prediction.response.stateVersion);
+        if (!sameJson(outcome.value.item, prediction.response.item)) expect(outcome.value.item).toEqual(prediction.response.item);
+        if (harness.exact && !sameJson(outcome.value, { ...prediction.response, replayed: true })) {
+          expect(outcome.value).toEqual({ ...prediction.response, replayed: true });
+        }
+        if (!sameStoredList(after, before)) expect(after).toEqual(before);
+        if (control.stateVersion() !== versionBefore) expect(control.stateVersion()).toBe(versionBefore);
       } else {
         coverage.hit(prediction.path);
         if (failedIds.has(c.requestId)) coverage.hit('applied_after_failed_attempt');
         if (!outcome.ok) throw new Error(`expected ${prediction.path} to apply, got ${JSON.stringify(outcome.error)}`);
         const result = outcome.value;
-        expect(result.replayed).toBe(false);
+        if (result.replayed !== false) expect(result.replayed).toBe(false);
         // Exactly one state version per accepted write.
-        expect(result.stateVersion).toBe(versionBefore + 1);
-        if (c.call.op === 'create') expect(model.items.has(result.item!.id), 'a create never reuses an id').toBe(false);
+        if (result.stateVersion !== versionBefore + 1) expect(result.stateVersion).toBe(versionBefore + 1);
+        if (c.call.op === 'create' && model.items.has(result.item!.id)) expect(model.items.has(result.item!.id), 'a create never reuses an id').toBe(false);
         const revisionBefore = c.call.op === 'create' ? 0 : model.items.get(c.call.id)!.revision;
         prediction.commit(result);
         const id = result.item!.id;
         // The target's revision moves by exactly one when its record changed, and not at all otherwise.
-        expect(result.item!.revision).toBe(model.items.get(id)!.revision);
-        expect(result.item!.revision - revisionBefore).toBe(prediction.changed ? 1 : 0);
+        const expectedRev = model.items.get(id)!.revision;
+        if (result.item!.revision !== expectedRev) expect(result.item!.revision).toBe(expectedRev);
+        if (result.item!.revision - revisionBefore !== (prediction.changed ? 1 : 0)) {
+          expect(result.item!.revision - revisionBefore).toBe(prediction.changed ? 1 : 0);
+        }
         // Every record a write reports as changed exists, and only the target's revision moved.
         for (const changed of result.changed) {
-          expect(model.items.has(changed.id)).toBe(true);
-          expect(changed.revision).toBe(model.items.get(changed.id)!.revision);
+          const modelEntry = model.items.get(changed.id);
+          if (!modelEntry) expect(model.items.has(changed.id)).toBe(true);
+          if (changed.revision !== modelEntry!.revision) expect(changed.revision).toBe(modelEntry!.revision);
         }
-        const others = (items: Item[]) => items.filter((i) => i.id !== id).map((i) => `${i.id}@${i.revision}`).sort();
-        expect(others(control.stored())).toEqual(others(before));
+        if (!sameIdRevs(after, before, id)) {
+          const others = (items: readonly Item[]) => items.filter((i) => i.id !== id).map((i) => `${i.id}@${i.revision}`).sort();
+          expect(others(after)).toEqual(others(before));
+        }
       }
       sent.push(c);
-      assertStoreMatches(control, model);
+      assertStoreMatches(control, model, after);
       const snapshot = await port.snapshot();
-      expect(snapshot.stateVersion).toBe(model.version);
-      expect(snapshot.items.map((i) => `${i.id}@${i.revision}`).sort()).toEqual(control.stored().map((i) => `${i.id}@${i.revision}`).sort());
+      if (snapshot.stateVersion !== model.version) expect(snapshot.stateVersion).toBe(model.version);
+      if (!sameIdRevs(snapshot.items, after)) {
+        expect(snapshot.items.map((i) => `${i.id}@${i.revision}`).sort()).toEqual(after.map((i) => `${i.id}@${i.revision}`).sort());
+      }
     } catch (error) {
       throw withContext(seed, step, trace, error);
     }
