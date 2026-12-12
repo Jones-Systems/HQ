@@ -193,9 +193,20 @@ export async function desktop({ repo, runtime, size, theme, evidence, report, si
     for (let i = 1; i <= 8; i++) {
       await pointer('mouseMoved', { x: point.x + dx * i / 8, y: point.y + dy * i / 8 }, 1);
     }
-    if (kind === 'hotspot') await visible('.hq-canvas-hotspot-controls fieldset:disabled');
+    if (kind === 'visual-edit') await visible('.hqw-edit-source');
+    else if (kind === 'hotspot') await visible('.hq-canvas-hotspot-controls fieldset:disabled');
     else await wait(kind + ' gesture', expected => document.querySelector('.hq-canvas')?.dataset.gesture === expected, kind);
     await pointer('mouseReleased', { x: point.x + dx, y: point.y + dy }, 0, 1);
+  }
+  async function press(key, whileHeld) {
+    signal.throwIfAborted();
+    const [down, up] = keyEvents(key);
+    await cdp.send('Input.dispatchKeyEvent', down);
+    try {
+      if (whileHeld) await whileHeld();
+    } finally {
+      await cdp.send('Input.dispatchKeyEvent', up);
+    }
   }
   async function type(selector, value, key) {
     await wait('editor focused with selected contents ' + selector, sel => {
@@ -204,10 +215,10 @@ export async function desktop({ repo, runtime, size, theme, evidence, report, si
     }, selector);
     await cdp.send('Input.insertText', { text: value });
     assert.equal(await probe(sel => document.querySelector(sel)?.value, selector), value);
-    if (key) for (const event of keyEvents(key)) await cdp.send('Input.dispatchKeyEvent', event);
+    if (key) await press(key);
   }
   function recordImage(observation) {
     report.decoded.push({ step: report.steps.at(-1).name, ...observation });
   }
-  return { probe, wait, visible, settle, launch, stop, shot, click, tap, drag, type, recordImage };
+  return { probe, wait, visible, settle, launch, stop, shot, click, tap, drag, press, type, recordImage };
 }

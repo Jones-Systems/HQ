@@ -1,7 +1,31 @@
 import assert from 'node:assert/strict';
+import { findInPage } from '../../../tools/dev-preview/page.mjs';
 import { checkBoard, frameName, pixels, readWork } from './checks.mjs';
+import { viewport } from './fixture.mjs';
 
 export const card = id => '.hq-canvas-item[data-node-id="' + id + '"]';
+
+export async function drawRegion(ui, surface, area, kind) {
+  await ui.probe(findInPage, { selector: surface, act: true });
+  await ui.settle();
+  const stroke = await ui.wait('both corners on the fitted capture', ({ surface, area, w, h }) => {
+    const plane = document.querySelector(surface);
+    const box = plane.getBoundingClientRect();
+    const point = (u, v) => {
+      const x = Math.round(box.left + u * box.width / w);
+      const y = Math.round(box.top + v * box.height / h);
+      return plane.contains(document.elementFromPoint(x, y)) && {
+        x, y, px: Math.round((x - box.left) * w / box.width), py: Math.round((y - box.top) * h / box.height),
+      };
+    };
+    const start = point(area.x, area.y);
+    const end = point(area.x + area.width, area.y + area.height);
+    return start && end && { start, end };
+  }, { surface, area, ...viewport });
+  const { start, end } = stroke;
+  await ui.drag(start, end.x - start.x, end.y - start.y, kind);
+  return { x: start.px, y: start.py, width: end.px - start.px, height: end.py - start.py };
+}
 
 export async function saved(ui, count) {
   await ui.wait('saved board with ' + count + ' cards', n =>
