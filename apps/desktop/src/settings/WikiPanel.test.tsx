@@ -2,7 +2,9 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { ToastStoreProvider, createToastStore, type ToastStore } from '@hq/ui';
 import type { WikiAdminTransport } from '@hq/contracts/wiki-admin';
-import { POLL_LIMIT_MS, WikiPanel } from './WikiPanel';
+import { createWikiDomain } from '@hq/wiki';
+import { createSyntheticService, indexStatus, SOURCES } from '../../../../modules/wiki/ui/fixtures/synthetic.ts';
+import { POLL_LIMIT_MS, subscribeWikiChanges, WikiPanel } from './WikiPanel';
 
 type State = 'ready' | 'stale' | 'indexing' | 'index-unavailable' | 'source-unavailable' | 'not-configured';
 const status = (bl: State, appdev: State = 'not-configured') => ({ revision: 'a'.repeat(64), sources: [{ namespace: 'bl', state: bl }, { namespace: 'appdev', state: appdev }] });
@@ -230,4 +232,85 @@ it('lets a profile use its current folder or a chosen replacement and saves only
   await settle();
   expect(call).toHaveBeenCalledWith('saveSource', { expectedRevision: 'a'.repeat(64), token: 'replacement' });
   expect(screen.getByText('Indexing')).toBeTruthy();
+});
+
+it('updates the mounted setup gate on first save and on a removal confirmed after Settings closes', async () => {
+  let state: State = 'not-configured';
+  let finishRemoval!: () => void;
+  const building = { ...SOURCES.bl, indexedAt: null, freshness: {
+    ...SOURCES.bl.freshness, graph: { state: 'indexing', indexedCommit: null },
+  } };
+  const service = {
+    ...createSyntheticService(),
+    listSources: async () => ok(state === 'ready' ? [SOURCES.bl] : state === 'indexing' ? [building] : []),
+    indexStatus: async () => ok({ namespaces: state === 'ready' ? indexStatus().namespaces.slice(0, 1)
+      : state === 'indexing' ? [{ namespace: 'bl', state: 'building', source: building, pageCount: 0 }] : [] }),
+  };
+  const wiki = createWikiDomain({ getPort: () => service });
+  const stop = subscribeWikiChanges(wiki.sourcesChanged);
+  const call = vi.fn(async (route: string) => {
+    if (route === 'importProfile') return ok({ namespace: 'bl', token: 'selection', label: 'example.git' });
+    if (route === 'saveSource') state = 'indexing';
+    if (route === 'recheck') state = 'ready';
+    if (route === 'removeSource') {
+      await new Promise<void>(resolve => { finishRemoval = resolve; });
+      state = 'not-configured';
+    }
+    return ok(status(state));
+  });
+  try {
+    const { view } = mount(call);
+    const reader = render(<wiki.Component context={{ id: 'sample', name: 'Sample' }} appearance="light" destination="home"
+      desktop={{ platform: 'browser', versions: { electron: null } }} navigate={vi.fn()} />);
+    await settle();
+    expect(within(reader.container).getByRole('region', { name: 'Set up the Wiki' })).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Import source profile…' }));
+    await settle();
+    fireEvent.click(screen.getByRole('button', { name: 'Save source' }));
+    await settle();
+    const home = within(reader.container).getByRole('region', { name: 'Home' });
+    expect(home.querySelector('.wiki-card[data-namespace="bl"] [data-index-state="building"]')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Recheck Local Wiki sources' }));
+    await settle();
+    expect(within(reader.container).getByRole('region', { name: 'Home' })).toBe(home);
+    expect(reader.container.querySelector('.wiki-card[data-namespace="bl"] [data-index-state="ready"]')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Remove BusinessLessons…' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Remove source' }));
+    await settle();
+    view.unmount();
+    await act(async () => { finishRemoval(); await vi.advanceTimersByTimeAsync(0); });
+    expect(within(reader.container).getByRole('region', { name: 'Set up the Wiki' })).toBeTruthy();
+    expect(reader.container.querySelector('.wiki-card[data-namespace]')).toBeNull();
+  } finally { stop(); }
+});
+
+it('signals an identical-status save and an adopted revision, ignoring unrelated connection events and refusals', async () => {
+  let refused = true;
+  const call = vi.fn(async (route: string) => {
+    if (route === 'chooseRepository') return ok({ namespace: 'bl', token: 'selection', label: 'example.git' });
+    if (route === 'saveSource' && refused) return { ok: false, kind: 'source-unavailable' };
+    if (route === 'recheck') return ok({ ...status('ready'), revision: 'b'.repeat(64) });
+    return ok(status('ready'));
+  });
+  const changes = vi.fn();
+  const stop = subscribeWikiChanges(changes);
+  try {
+    mount(call);
+    await settle();
+    window.dispatchEvent(new Event('hq-connections-changed'));
+    const save = async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Change repository for BusinessLessons' }));
+      await settle();
+      fireEvent.click(screen.getByRole('button', { name: 'Save source' }));
+      await settle();
+    };
+    await save();
+    expect(changes).not.toHaveBeenCalled();
+    refused = false;
+    await save();
+    expect(changes.mock.calls).toEqual([[{ changed: ['bl'], configured: ['bl'] }]]);
+    fireEvent.click(screen.getByRole('button', { name: 'Recheck Local Wiki sources' }));
+    await settle();
+    expect(changes).toHaveBeenLastCalledWith({ changed: ['bl', 'appdev'], configured: ['bl'] });
+  } finally { stop(); }
 });
