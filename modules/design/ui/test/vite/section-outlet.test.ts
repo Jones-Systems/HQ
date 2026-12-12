@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { createElement, use, useEffect } from 'react';
+import { createElement, Profiler, use, useEffect } from 'react';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { DesignSectionProps, SectionStateHandle } from '../../contract.ts';
@@ -60,6 +60,29 @@ describe('section outlet', () => {
     } finally {
       console.error = quiet;
     }
+  });
+
+  it('skips the loading commit only after a successful visit in this project', async () => {
+    const registered = section(async () => ({ context }: DesignSectionProps) => createElement('button', null, context.name));
+    const commits: string[] = [];
+    const visit = (id: string) => act(async () => render(createElement(Profiler, {
+      id, onRender: () => commits.push(document.querySelector('.hqd-section-loading') ? 'loading'
+        : document.querySelector('button')?.textContent ?? 'missing'),
+    }, outlet(registered, { context: { id, name: id } }))));
+    const first = await visit('alpha');
+    expect(commits[0]).toBe('loading');
+    expect(commits.at(-1)).toBe('alpha');
+    first.unmount();
+    commits.length = 0;
+    const second = await visit('alpha');
+    expect(commits[0]).toBe('alpha');
+    expect(commits).not.toContain('loading');
+    second.unmount();
+    commits.length = 0;
+    await visit('beta');
+    expect(commits[0]).toBe('loading');
+    expect(commits.at(-1)).toBe('beta');
+    expect(commits).not.toContain('alpha');
   });
 
   it('withdraws the previous project during a delayed read and ignores a late completion after a second switch', async () => {
