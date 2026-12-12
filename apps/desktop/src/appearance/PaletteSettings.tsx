@@ -1,10 +1,10 @@
 import { useEffect, useId, useRef, useState, type CSSProperties, type KeyboardEvent } from 'react';
 import {
-  Button, DEFAULT_PALETTE_ID, PALETTE_IDS, PALETTE_PRESETS, PALETTE_ROLE_INFO, PALETTE_ROLES, normalizeHex, paletteTokens, weakestContrast,
+  Button, PALETTE_IDS, PALETTE_PRESETS, PALETTE_ROLE_INFO, PALETTE_ROLES, normalizeHex, paletteTokens, weakestContrast,
   type PaletteColors, type PaletteId, type PaletteRole,
 } from '@hq/ui';
-import { isEdited } from './palette-state';
-import type { PaletteController } from './usePalette';
+import { DESKTOP_DEFAULT_PALETTE, isEdited } from './palette-state';
+import type { ColorEditor, PaletteController } from './usePalette';
 import { ActionButton, Disclosure, Icon, Panel, Row, useDisclosure } from '../settings/parts';
 import './appearance.css';
 
@@ -27,11 +27,11 @@ function ContrastNote({ colors, role, id }: { colors: PaletteColors; role: Palet
     : <span id={id} className="palette-contrast is-low" title={pair}>Low contrast {ratio(weakest.ratio)}, needs {weakest.min}:1<span className="hq-sr-only"> {pair}</span></span>;
 }
 
-function ColorRow({ palette, role }: { palette: PaletteController; role: PaletteRole }) {
+function ColorRow({ palette, role, light }: { palette: ColorEditor; role: PaletteRole; light: boolean }) {
   const id = useId();
-  const { label } = PALETTE_ROLE_INFO[role];
+  const label = light ? `Light ${PALETTE_ROLE_INFO[role].label.toLowerCase()}` : PALETTE_ROLE_INFO[role].label;
   const value = palette.colors[role];
-  const overridden = role in palette.state.overrides[palette.state.preset];
+  const overridden = role in palette.overrides;
   const [draft, setDraft] = useState(value);
   const [invalid, setInvalid] = useState(false);
   useEffect(() => { setDraft(value); setInvalid(false); }, [value]);
@@ -84,7 +84,47 @@ function PalettePreview({ colors }: { colors: PaletteColors }) {
   </div>;
 }
 
-/** Settings › Appearance: dark palette presets and, behind "Customize colours", the colour editor. Applying is immediate; light mode is unchanged. */
+function ColorFields({ palette, light = false }: { palette: ColorEditor; light?: boolean }) {
+  return <>
+    {PRIMARY_GROUPS.map(group => <fieldset key={group} className="palette-group">
+      <legend>{group}</legend>
+      {PALETTE_ROLES.filter(role => PALETTE_ROLE_INFO[role].group === group).map(role => <ColorRow key={role} palette={palette} role={role} light={light} />)}
+    </fieldset>)}
+    <details className="palette-more">
+      <summary>More colors</summary>
+      <p>Hover, pressed, disabled, focus and status colors. {!light && 'Overlays, tints and text-selection highlights follow these colors automatically.'}</p>
+      <div className="palette-group">{PALETTE_ROLES.filter(role => PALETTE_ROLE_INFO[role].group === 'More colors').map(role => <ColorRow key={role} palette={palette} role={role} light={light} />)}</div>
+    </details>
+  </>;
+}
+
+function LightEditor({ palette }: { palette: ColorEditor }) {
+  const disclosure = useDisclosure(false);
+  const [confirmReset, setConfirmReset] = useState(false);
+  const edited = Object.keys(palette.overrides).length;
+  return <Row title="Light colors" description={edited ? `${edited} light ${edited === 1 ? 'color' : 'colors'} edited.` : 'Used whenever HQ is light.'}
+    control={<ActionButton ref={disclosure.trigger} size="sm" variant="ghost" aria-expanded={disclosure.open} aria-controls="light-editor"
+      onClick={() => { disclosure.toggle(); setConfirmReset(false); }}>
+      <span>{disclosure.open ? 'Hide light colors' : 'Edit light colors'}</span><Icon name="chevron" className="settings-chevron" />
+    </ActionButton>}>
+    <Disclosure open={disclosure.open} id="light-editor" label="Light theme colors">
+      <section className="palette-editor" aria-label="Light colors">
+        <div className="palette-editor-head">
+          <h4>Light colors</h4>
+          <ActionButton size="sm" reason={edited ? null : 'Change a light color before resetting.'} onClick={() => setConfirmReset(true)}>Reset light colors</ActionButton>
+        </div>
+        {confirmReset && <div className="palette-confirm" role="group" aria-label="Confirm light color reset">
+          <p>Restore all light colors? Dark palettes keep their edits.</p>
+          <span className="palette-confirm-actions">
+            <Button size="sm" variant="primary" onClick={() => { palette.resetPreset(); setConfirmReset(false); }}>Restore light colors</Button>
+            <Button size="sm" onClick={() => setConfirmReset(false)}>Cancel</Button>
+          </span>
+        </div>}
+        <ColorFields palette={palette} light />
+      </section>
+    </Disclosure>
+  </Row>;
+}
 export function PaletteSettings({ palette, dark }: { palette: PaletteController; dark: boolean }) {
   const preset = PALETTE_PRESETS[palette.state.preset];
   const [confirmReset, setConfirmReset] = useState(false);
@@ -103,7 +143,7 @@ export function PaletteSettings({ palette, dark }: { palette: PaletteController;
     palette.select(next); cards.current.get(next)?.focus();
   };
   return <Panel className="palette-settings">
-    <Row id="settings-anchor-dark-palette" title="Dark palette" description="Used whenever HQ is dark. Every palette has the same buttons and selection; only the colors change. Light mode keeps the standard light colors.">
+    <Row id="settings-anchor-dark-palette" title="Dark palette" description="Used whenever HQ is dark. The same controls and selection styles work across all four palettes.">
       {/* Both sentences always occupy the same cell, so the page keeps its height when the theme flips between light and dark. */}
       <p className="palette-note settings-row-note">
         <span className="palette-note-line" {...(dark ? { 'aria-hidden': true } : {})}>HQ is light right now. Choose Dark, or System on a dark device, to see this palette across HQ.</span>
@@ -123,7 +163,7 @@ export function PaletteSettings({ palette, dark }: { palette: PaletteController;
             <span className="palette-card-copy">
               <strong>{item.name}</strong>
               <small>{item.description}</small>
-              <small className="palette-card-tags">{[id === DEFAULT_PALETTE_ID ? 'Default' : null, selected ? 'Selected' : null,
+              <small className="palette-card-tags">{[id === DESKTOP_DEFAULT_PALETTE ? 'Default' : null, selected ? 'Selected' : null,
                 editedCount(palette.state.overrides[id]) > 0 ? `${editedCount(palette.state.overrides[id])} ${editedCount(palette.state.overrides[id]) === 1 ? 'color' : 'colors'} edited` : null].filter(Boolean).join(' · ')}</small>
             </span>
           </button>;
@@ -149,17 +189,10 @@ export function PaletteSettings({ palette, dark }: { palette: PaletteController;
               <Button size="sm" onClick={() => setConfirmReset(false)}>Cancel</Button>
             </span>
           </div>}
-          {PRIMARY_GROUPS.map(group => <fieldset key={group} className="palette-group">
-            <legend>{group}</legend>
-            {PALETTE_ROLES.filter(role => PALETTE_ROLE_INFO[role].group === group).map(role => <ColorRow key={role} palette={palette} role={role} />)}
-          </fieldset>)}
-          <details className="palette-more">
-            <summary>More colors</summary>
-            <p>Hover, pressed, disabled, focus and status colors. Overlays, tints and text-selection highlights follow these colors automatically.</p>
-            <div className="palette-group">{PALETTE_ROLES.filter(role => PALETTE_ROLE_INFO[role].group === 'More colors').map(role => <ColorRow key={role} palette={palette} role={role} />)}</div>
-          </details>
+          <ColorFields palette={palette} />
         </section>
       </Disclosure>
     </Row>
+    <LightEditor palette={palette.light} />
   </Panel>;
 }

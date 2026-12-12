@@ -1,7 +1,8 @@
 import { useState } from 'react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
-import { DEFAULT_PALETTE_ID, PALETTE_PRESETS, paletteTokens } from '@hq/ui';
+import { PALETTE_PRESETS, paletteTokens } from '@hq/ui';
+import { DESKTOP_DEFAULT_PALETTE } from './palette-state';
 import type { Appearance } from '@hq/contracts';
 import { ThemeTiles } from './ThemeTiles';
 
@@ -65,7 +66,7 @@ it('says what System follows on this device', () => {
 });
 
 it('draws the Dark tile with the selected dark palette and keeps the Light tile in the light scheme', () => {
-  const colors = PALETTE_PRESETS[DEFAULT_PALETTE_ID].colors;
+  const colors = PALETTE_PRESETS[DESKTOP_DEFAULT_PALETTE].colors;
   render(<Harness initial="light" />);
   const [light, dark] = radios().map(radio => radio.querySelector<HTMLElement>('.theme-tile-layer')!) as [HTMLElement, HTMLElement];
   expect(light.style.getPropertyValue('color-scheme')).toBe('light');

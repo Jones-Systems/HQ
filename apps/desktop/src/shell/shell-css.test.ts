@@ -12,19 +12,19 @@ const rule = (selector: string): string => {
 
 describe('splitter focus', () => {
   it('is one calm bar: no outline around the hit area, a bar at least as wide as the hover bar', () => {
-    expect(rule('.shell > .hq-splitter:focus-visible')).toMatch(/outline:\s*none/u);
-    const bar = rule('.shell > .hq-splitter:focus-visible::after');
+    expect(rule('.shell-rail-grip > .hq-splitter:focus-visible')).toMatch(/outline:\s*none/u);
+    const bar = rule('.shell-rail-grip > .hq-splitter:focus-visible::after');
     expect(bar).toMatch(/background:\s*var\(--hq-focus\)/u);
     expect(Number(/width:\s*(\d+)px/u.exec(bar)?.[1])).toBeGreaterThanOrEqual(3);
   });
 
   it('keeps a visible ring for forced colours, where the bar’s background is dropped', () => {
-    expect(css).toMatch(/forced-colors: active\) \{[^}]*\.shell > \.hq-splitter:focus-visible \{ outline: 2px solid Highlight/u);
+    expect(css).toMatch(/forced-colors: active\) \{[^}]*\.shell-rail-grip > \.hq-splitter:focus-visible \{ outline: 2px solid Highlight/u);
   });
 
-  it('draws the bar in a colour with at least 3:1 against the canvas on one side and the sheet on the other, in both themes', () => {
+  it('draws the bar with at least 3:1 contrast against the navigation, canvas and sheet in both themes', () => {
     for (const mode of COLOR_MODES) {
-      for (const against of ['canvas', 'surface']) {
+      for (const against of ['nav', 'canvas', 'surface']) {
         const ratio = contrastRatio(parseColor(tokens.color.focus![mode]), parseColor(tokens.color[against]![mode]));
         expect(ratio, `focus on ${against} (${mode})`).toBeGreaterThanOrEqual(3);
       }
@@ -35,6 +35,6 @@ describe('splitter focus', () => {
 describe('rail fold control', () => {
   it('is styled as a rail item, not as a destination: no pill of its own, folded height in the compact rail', () => {
     expect(css).toMatch(/\.shell-rail\.is-compact \.shell-rail-toggle \{ height: 40px; \}|\.shell-rail\.is-compact \.shell-rail-settings, \.shell-rail\.is-compact \.shell-rail-toggle \{ height: 40px; \}/u);
-    expect(css).toMatch(/\.shell-rail\.is-compact \.shell-rail-toggle \.shell-rail-label \{ display: none; \}/u);
+    expect(rule('.shell-rail .shell-rail-toggle')).toMatch(/width:\s*30px/u);
   });
 });

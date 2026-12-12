@@ -24,7 +24,7 @@ import.meta.hot?.dispose(() => sourceAutoRefresh.stop());
 export const { designDomain, designReferenceReads } = createDesignComposition({
   preview: desktopPreview, runsConnection: jonesConnection.connection, onSelectProject: selectDesktopProject,
   sources: { async list() { const result = await window.hqServices?.sources?.call('list', {}); if (!result?.ok) throw Error('Project sources unavailable'); return result.value; } },
-});
+}, { projectFirst: true });
 
 export { DOMAIN_LABELS } from './domain-metadata';
 

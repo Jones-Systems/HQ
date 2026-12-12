@@ -21,12 +21,14 @@ export interface ProjectSwitcherProps {
   /** Always offered, so there is a way home. */
   readonly fallback: RecentProject;
   readonly domain: DomainId;
+  /** An opened Design project scopes the page independently of the shell's connected source. */
+  readonly sourceOnly?: boolean;
   readonly onSelect: (project: RecentProject) => void;
   readonly onBrowse: () => void;
 }
 
 /** Explicit project context change: recent projects and a way into Design's project list. Opening it changes nothing. */
-export function ProjectSwitcher({ current, recent, fallback, domain, onSelect, onBrowse }: ProjectSwitcherProps) {
+export function ProjectSwitcher({ current, recent, fallback, domain, sourceOnly, onSelect, onBrowse }: ProjectSwitcherProps) {
   const choices = [current, ...recent, fallback].filter((project, index, all) => all.findIndex((other) => other.id === project.id) === index);
   const items: MenuItem[] = [
     ...choices.map((project) => ({ id: `project:${project.id}`, label: project.name, checked: project.id === current.id,
@@ -36,8 +38,8 @@ export function ProjectSwitcher({ current, recent, fallback, domain, onSelect, o
   const scope = PROJECT_SCOPE[domain];
   return (
     <div className="shell-project">
-      <Menu className="shell-project-menu" variant="ghost" size="sm" triggerLabel={`Project: ${current.name}`} items={items}
-        trigger={<><span className="shell-eyebrow" aria-hidden="true">Project</span><strong>{current.name}</strong><ShellIcon name="chevron" className="shell-chevron" /></>} />
+      <Menu className="shell-project-menu" variant="ghost" size="sm" triggerLabel={`${sourceOnly ? 'Source' : 'Project'}: ${current.name}`} items={items}
+        trigger={<><strong>{sourceOnly ? 'Source' : current.name}</strong><ShellIcon name="chevron" className="shell-chevron" /></>} />
       {scope && <span className="shell-scope-note">{scope}</span>}
     </div>
   );

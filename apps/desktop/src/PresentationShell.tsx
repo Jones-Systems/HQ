@@ -1,8 +1,13 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentType, type MouseEvent } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ComponentType, type MouseEvent } from 'react';
 import { WORKSPACE_DOMAINS, WORKSPACE_SCOPE, createReferencePort, type ReferenceNotice } from './references';
 import type { ReferenceProvider, ReturnContext } from '@hq/contracts/references';
 import type { ShellState } from './state';
-import { CommandRegistryProvider, ErrorBoundary, InlineNotice, PAGE_TRANSITION_CLASS, PALETTE_PRESETS, Splitter, ToastViewport, navigateWithTransition, toast, useRegisteredCommands, type PaletteId } from '@hq/ui';
+import { CommandRegistryProvider, ErrorBoundary, InlineNotice, ModuleNavHostProvider, PAGE_TRANSITION_CLASS, PALETTE_PRESETS, ToastViewport, navigateWithTransition, toast, useDomainNavSource, useRegisteredCommands, type PaletteId } from '@hq/ui';
+import { DesignHeaderContext, type DesignNavigation } from '../../../modules/design/ui/src/host-navigation';
+import { socialSession } from '../../../modules/social/core/session';
+import { domainView } from '../../../modules/social/nav/brand';
+import { parseSocialDestination } from '../../../modules/social/nav/routes';
+import { parseWorkDestination } from '../../../modules/work/nav/routes';
 import { deactivateDesktopPreview, overlayDesktopPreview, selectDesktopProject, subscribeDesktopProject } from './interactive-runtime';
 import { ServiceSettings } from './ServiceSettings';
 import { usePalette } from './appearance/usePalette';
@@ -12,15 +17,17 @@ import { registerStatusInView } from './services/observed-status';
 import type { DataSource } from './services/data-source-status';
 import { parseProjectContext, type Appearance, type DesktopPort, type DomainId, type ModulePort } from '@hq/contracts';
 import { DOMAIN_LABELS, type ModulePresentation } from './domain-metadata';
-import { APPEARANCE_KEY, RAIL_KEY, RAIL_MIN, RAIL_MAX, RAIL_COMPACT_MAX, readRail, resizeRail, toggleRail, navigate, navigationKey, persist, readAppearance, readNavigation, resolveAppearance, type StoragePort } from './state';
+import { APPEARANCE_KEY, RAIL_KEY, RAIL_MIN, RAIL_COMPACT_MAX, readRail, toggleRail, navigate, navigationKey, persist, readAppearance, readNavigation, resolveAppearance, type StoragePort } from './state';
 import { APPEARANCE_LABELS } from './shell/AppearanceControl';
 import { Rail } from './shell/Rail';
+import { NavigationDivider } from './shell/NavigationDivider';
 import { TopBar } from './shell/TopBar';
 import { useMediaQuery } from './shell/media';
 import { useToastScope } from './shell/toast-scope';
 import { RECENT_PROJECTS_KEY, readRecentProjects, rememberProject, type RecentProject } from './shell/recent-projects';
 import { CommandPalette, type SettingsTarget, isSectionSwitch, useShellShortcuts, useDocumentTitle, OPEN_PALETTE_EVENT, PALETTE_CHORD, chordText, currentPlatformIsMac } from './navigation';
 import { GettingStarted } from './onboarding';
+import { designPlaces, designTree } from './navigation/primary';
 import './shell/shell.css';
 
 const CONTEXT = parseProjectContext({ id: WORKSPACE_SCOPE, name: 'Local projects' })!;
@@ -31,9 +38,13 @@ const unavailableStorage: StoragePort = { getItem: () => null, setItem: () => { 
 function storagePort(): StoragePort { try { return window.localStorage; } catch { return unavailableStorage; } }
 /** Below this width the rail stays compact whatever its saved width, so content keeps the room. */
 const NARROW_WINDOW = '(max-width: 999px)';
+const noNavigation = () => null;
+const noSubscription = () => () => {};
 
 export interface PresentationShellProps {
-  modules: Readonly<Record<DomainId, ComponentType<ModulePort>>>;
+  modules: Readonly<Record<DomainId, ComponentType<ModulePort>> & {
+    design: ComponentType<ModulePort> & { readonly designNavigation?: DesignNavigation };
+  }>;
   presentation: ModulePresentation;
   referenceProviders: readonly ReferenceProvider[];
 }
@@ -49,7 +60,13 @@ function WorkspaceApp({ modules, presentation, referenceProviders }: Presentatio
   }, [statuses]);
   // One palette for the whole app: whatever a mounted module registers is listed in it, under the module's own heading.
   const hostCommands = useRegisteredCommands();
+  const designNavigation = modules.design?.designNavigation;
+  const design = useSyncExternalStore(designNavigation?.subscribe ?? noSubscription, designNavigation?.getSnapshot ?? noNavigation, noNavigation);
+  const [designHeader, setDesignHeader] = useState<HTMLElement | null>(null);
   const [context, setContext] = useState(CONTEXT);
+  const designSource = useDomainNavSource(design?.source ?? null, context.id);
+  const designNodes = useMemo(() => designTree(designSource.model.nodes), [designSource.model.nodes]);
+  const places = useMemo(() => designPlaces(designNodes), [designNodes]);
   const contextRef = useRef(context); contextRef.current = context;
   const [projectMountId, setProjectMountId] = useState(CONTEXT.id);
   const [recentProjects, setRecentProjects] = useState(() => readRecentProjects(storage));
@@ -64,17 +81,29 @@ function WorkspaceApp({ modules, presentation, referenceProviders }: Presentatio
   }), [storage]);
   const [rail, setRail] = useState(() => readRail(storage));
   const narrow = useMediaQuery(NARROW_WINDOW);
+  const [drawer, setDrawer] = useState(false);
+  const drawerOpen = narrow && drawer;
+  const focusAfterDrawer = useRef(false);
+  const toggleNavigation = () => narrow ? setDrawer(true) : setRail(toggleRail);
   const railWidth = narrow ? RAIL_MIN : rail.width;
   const compact = railWidth <= RAIL_COMPACT_MAX;
   const shellRef = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => { shellRef.current?.style.setProperty('--shell-rail-w', `${railWidth}px`); }, [railWidth]);
   const workspaceRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!narrow) setDrawer(false);
+    if (!drawerOpen && focusAfterDrawer.current) {
+      focusAfterDrawer.current = false;
+      workspaceRef.current?.focus();
+    }
+  }, [drawerOpen, narrow]);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [settingsTarget, setSettingsTarget] = useState<SettingsTarget>(null);
   const [settingsCategory, setSettingsCategory] = useState<string | null>(null);
   const settingsOpener = useRef<HTMLElement | null>(null);
   const wasSettingsOpen = useRef(false);
   const openSettings = (target: SettingsTarget, opener?: HTMLElement) => {
+    setDrawer(false);
     settingsOpener.current = opener ?? (document.activeElement instanceof HTMLElement ? document.activeElement : null);
     navigateWithTransition(() => { setSettingsTarget(target); setSettingsOpen(true); }, 'forward');
   };
@@ -93,9 +122,14 @@ function WorkspaceApp({ modules, presentation, referenceProviders }: Presentatio
     return () => window.removeEventListener('hq-open-settings', open);
   }, []);
   const [state, setState] = useState(() => readNavigation(storage, CONTEXT.id));
+  const lastWorkPage = useRef('board');
+  useLayoutEffect(() => {
+    if (state.domain === 'work' && parseWorkDestination(state.destinations.work)?.kind === 'page') lastWorkPage.current = state.destinations.work;
+  }, [state]);
   const [appearance, setAppearance] = useState<Appearance>(() => readAppearance(storage));
   const [systemDark, setSystemDark] = useState(() => window.matchMedia('(prefers-color-scheme: dark)').matches);
   const [storageAvailable, setStorageAvailable] = useState(true);
+  const [railSaved, setRailSaved] = useState(true);
   // A dark palette being tried in the command palette. It is not stored: nothing is written until one is kept, and while HQ is
   // light the trial shows dark so the colours can be seen. Closing the palette or pressing Escape ends it.
   const [trial, setTrial] = useState<PaletteId | null>(null);
@@ -125,18 +159,37 @@ function WorkspaceApp({ modules, presentation, referenceProviders }: Presentatio
   }));
   /** Explicit navigation to a domain (and destination): leaves Settings and any reference trail. */
   const go = (domain: DomainId, destination?: string) => {
+    if (drawerOpen) { focusAfterDrawer.current = true; setDrawer(false); }
     settingsOpener.current = null; references.cancelOpen();
     navigateWithTransition(() => {
       setSettingsOpen(false); setReturnFrame(null); setReferenceNotice(null);
       setState(previous => navigate(previous, domain, destination));
     });
   };
+  // Explicit tree and palette choices share Design's session logic. Back and reference navigation
+  // retain the exact addresses they were given. The sample never writes a route into owner preferences.
+  const choose = (domain: DomainId, destination?: string) => {
+    if (domain === 'design' && designNavigation && destination !== undefined) {
+      const durable = designNavigation.choose(context.id, destination);
+      if (durable !== null) go(domain, durable);
+    } else go(domain, destination);
+  };
+  const chooseSection = (domain: DomainId, destination: string) => {
+    if (domain === 'social') {
+      const section = parseSocialDestination(destination)?.section;
+      if (section && section !== parseSocialDestination(state.destinations.social)?.section) {
+        const remembered = domainView(socialSession(WORKSPACE_CONTEXT.id).getState().view).sections[section];
+        if (remembered && parseSocialDestination(remembered)?.section === section) destination = remembered;
+      }
+    }
+    choose(domain, destination);
+  };
   const goBack = () => {
     references.cancelOpen();
     const frame = returnFrame;
     navigateWithTransition(() => { if (frame) setState(frame.state); setReturnFrame(null); setReferenceNotice(null); }, 'back');
   };
-  useShellShortcuts({ switchDomain: domain => go(domain), openSettings: () => openSettings(null) });
+  useShellShortcuts({ switchDomain: domain => go(domain), openSettings: () => openSettings(null), toggleNavigation });
   useDocumentTitle({ domain: state.domain, settingsOpen });
   useToastScope(state.domain, settingsOpen);
   const changeAppearance = (next: Appearance, cycled: boolean) => {
@@ -172,34 +225,42 @@ function WorkspaceApp({ modules, presentation, referenceProviders }: Presentatio
   }, []);
   useEffect(() => { document.documentElement.dataset.theme = theme; }, [theme]);
   useEffect(() => {
+    setRailSaved(persist(storage, RAIL_KEY, JSON.stringify({ width: rail.width, expanded: rail.expanded })));
+  }, [storage, rail.width, rail.expanded]);
+  useEffect(() => {
     const navigationSaved = persist(storage, navigationKey(context.id), JSON.stringify(state));
     const appearanceSaved = persist(storage, APPEARANCE_KEY, appearance);
-    const railSaved = persist(storage, RAIL_KEY, JSON.stringify(rail));
     const recentSaved = persist(storage, RECENT_PROJECTS_KEY, JSON.stringify(recentProjects));
-    setStorageAvailable(navigationSaved && appearanceSaved && railSaved && recentSaved);
-  }, [storage, state, appearance, rail, context.id, recentProjects]);
+    setStorageAvailable(navigationSaved && appearanceSaved && recentSaved);
+  }, [storage, state, appearance, context.id, recentProjects]);
 
   return <div ref={shellRef} className={compact ? 'shell is-rail-compact' : 'shell'} data-hq-chrome>
-    <a className="shell-skip" href="#hq-content" onClick={skipToContent}>Skip to content</a>
+    <a className="shell-skip" href="#hq-content" inert={drawerOpen || undefined} onClick={skipToContent}>Skip to content</a>
     <TopBar project={context} recentProjects={recentProjects} fallbackProject={CONTEXT} domain={state.domain}
+      inert={drawerOpen} design={design} designHeader={setDesignHeader}
       destination={state.destinations[state.domain]} settingsOpen={settingsOpen}
       returnLabel={returnFrame?.context.label ?? null} onBack={goBack}
       settingsCategory={settingsCategory} onCloseSettings={closeSettings}
-      appearance={appearance} onAppearance={changeAppearance} storageAvailable={storageAvailable && palette.saved}
+      appearance={appearance} onAppearance={changeAppearance} storageAvailable={storageAvailable && railSaved && palette.saved}
       onSelectProject={(project: RecentProject) => selectDesktopProject({ id: project.id, label: project.name })}
       search={<button type="button" className="shell-search" aria-label="Search HQ and commands"
         onClick={() => window.dispatchEvent(new CustomEvent(OPEN_PALETTE_EVENT))}>Search HQ <kbd>{chordText(PALETTE_CHORD, currentPlatformIsMac())}</kbd></button>}
-      onBrowseProjects={() => go('design', 'projects')} onManageSources={(source, opener) => openSettings(source, opener)} />
+      onBrowseProjects={() => choose('design', design ? 'projects/projects' : 'projects')} onManageSources={(source, opener) => openSettings(source, opener)} />
     <Rail current={state.domain} settingsOpen={settingsOpen} compact={compact} onNavigate={domain => go(domain)}
-      onOpenSettings={opener => openSettings(null, opener)} attention={attention} {...(narrow ? {} : { onToggle: () => setRail(toggleRail) })} />
-    {!narrow && <Splitter label="Primary navigation width" value={rail.width} min={RAIL_MIN} max={RAIL_MAX}
-      onResize={width => setRail(previous => resizeRail(previous, width))} onToggle={() => setRail(toggleRail)} />}
-    <div ref={workspaceRef} id="hq-content" tabIndex={-1} className={fill ? 'workspace is-fill' : 'workspace'} data-hq-overlay={settingsOpen ? 'open' : undefined}>
+      tree={{ projectId: context.id, destinations: state.destinations, design, designSource, designNodes, wiki: presentation.wiki === 'fill',
+        lastWorkPage: lastWorkPage.current, choose: chooseSection }}
+      onOpenSettings={opener => openSettings(null, opener)} attention={attention}
+      {...(narrow ? { drawerOpen, onDrawerChange: setDrawer } : { onToggle: toggleNavigation })} />
+    {!narrow && <NavigationDivider rail={rail} onChange={setRail} />}
+    <div ref={workspaceRef} id="hq-content" tabIndex={-1} className={fill ? 'workspace is-fill' : 'workspace'}
+      inert={drawerOpen || undefined} data-hq-overlay={settingsOpen ? 'open' : undefined}>
       {referenceNotice && !settingsOpen && <InlineNotice className="shell-reference-notice" variant="bar" tone="info"
         title={referenceNotice.title} label="Read-only reference" dismissLabel="Dismiss reference"
         onDismiss={() => setReferenceNotice(null)}>{referenceNotice.message}</InlineNotice>}
       <main hidden={settingsOpen} className={fill ? `${PAGE_TRANSITION_CLASS} is-fill` : PAGE_TRANSITION_CLASS} key={`${projectMountId}:${state.domain}`}>
         <ErrorBoundary resetKeys={[projectMountId, state.domain, state.destinations[state.domain]]} title={`${DOMAIN_LABELS[state.domain]} stopped working`}>
+        <ModuleNavHostProvider enabled={state.domain === 'design' && !!design}>
+        <DesignHeaderContext.Provider value={designHeader}>
         <Module context={(WORKSPACE_DOMAINS as readonly string[]).includes(state.domain) ? WORKSPACE_CONTEXT : context} destination={state.destinations[state.domain]} appearance={theme} desktop={window.hqDesktop ?? BROWSER_PORT}
           references={references} {...(returnFrame ? { returnContext: returnFrame.context } : {})}
           navigate={destination => {
@@ -208,16 +269,19 @@ function WorkspaceApp({ modules, presentation, referenceProviders }: Presentatio
             // A move to another main section of this domain plays the page transition, like a domain switch does.
             if (isSectionSwitch(state.domain, state.destinations[state.domain], destination)) navigateWithTransition(apply); else apply();
           }} />
+        </DesignHeaderContext.Provider>
+        </ModuleNavHostProvider>
         </ErrorBoundary>
       </main>
-      <GettingStarted storage={storage} domain={state.domain} settingsOpen={settingsOpen} onNavigate={go} fill={fill} />
+      <GettingStarted storage={storage} domain={state.domain} settingsOpen={settingsOpen} onNavigate={choose} fill={fill} />
       {settingsOpen && <ServiceSettings config={window.hqServices?.config} onClose={closeSettings} onCategory={setSettingsCategory} storage={storage}
         target={settingsTarget} appearance={appearance} onAppearanceChange={setAppearance} palette={palette} dark={theme === 'dark'} />}
     </div>
     <CommandPalette domain={state.domain} destinations={state.destinations} settingsOpen={settingsOpen}
-      projectId={context.id} appearance={appearance} references={references} storage={storage} hostCommands={hostCommands}
+      designPlaces={design ? places : undefined}
+      projectId={context.id} appearance={appearance} references={references} storage={storage} hostCommands={settingsOpen ? [] : hostCommands}
       returnFrame={returnFrame ? { label: returnFrame.context.label, onBack: goBack } : null}
-      onNavigate={go} onOpenSettings={openSettings} onAppearance={next => changeAppearance(next, false)}
+      onNavigate={choose} onOpenSettings={openSettings} onAppearance={next => changeAppearance(next, false)}
       palettePicker={palettePicker} searchedDomains={searchedDomains} searchGaps={searchGaps} />
     <ToastViewport />
   </div>;

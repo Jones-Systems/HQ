@@ -5,6 +5,7 @@ import type { DesignDomain, ShellContextPort, ShellContextSnapshot, UiStatePort 
 import { createDesignCore, type DesignCore } from './domain-core.ts';
 import { createDesignNavSource } from './nav-source.ts';
 import type { ProjectCandidate } from './palette.ts';
+import { DEFAULT_LAYOUT, togglePanel } from './panels.ts';
 import type { DesignRegistry } from './registry.ts';
 import { FALLBACK_TOKENS } from './theme.ts';
 import { DesignChrome } from './view/DesignChrome.tsx';
@@ -22,6 +23,8 @@ export interface DesignDomainOptions {
   readonly shell?: ShellContextPort;
   readonly projects?: readonly ProjectCandidate[];
   readonly mac?: boolean;
+  /** Applies to new sessions only. A saved inspector preference always wins. */
+  readonly startInspectorClosed?: boolean;
 }
 
 function detectMac(): boolean {
@@ -47,7 +50,7 @@ function useModulePortShell(port: ModulePort): ShellContextPort {
  * Design keeps its own navigation; on, it omits the duplicated navigation and sidebar.
  */
 export function createDesignDomain(options: DesignDomainOptions): DesignDomain<ComponentType<ModulePort>> & { readonly core: DesignCore; readonly navSource: DomainNavSource } {
-  const core = createDesignCore(options.storage);
+  const core = createDesignCore(options.storage, options.startInspectorClosed ? togglePanel(DEFAULT_LAYOUT, 'inspector') : DEFAULT_LAYOUT);
   const navSource = createDesignNavSource({ registry: options.registry, sessions: core.sessions });
   const mac = options.mac ?? detectMac();
   function DesignDomainView(port: ModulePort) {

@@ -4,7 +4,7 @@ import type { Appearance, DomainId, ReferencePort } from '@hq/contracts';
 import { DOMAIN_LABELS } from '../domain-metadata';
 import type { StoragePort } from '../state';
 import { buildCommands, OPEN_PALETTE_EVENT, runAction, SHOW_WELCOME_EVENT, type PaletteEffects, type SettingsTarget } from './commands';
-import { describeLocation } from './destinations';
+import { describeLocation, type SectionDestination } from './destinations';
 import type { HostCommandLike } from './host-commands';
 import { chordKeys, currentPlatformIsMac, PALETTE_CHORD } from './platform';
 import { PAGE_PLACEHOLDERS, PAGE_TITLES, paletteRows, presetOfRow, shortcutGroups, type PalettePageId, type PalettePicker } from './pages';
@@ -31,6 +31,7 @@ export interface CommandPaletteProps {
   readonly onAppearance: (value: Appearance) => void;
   /** Commands the on-screen module registered with the shell (`useRegisteredCommands()` in `@hq/ui`). Listed grouped, with shortcuts. */
   readonly hostCommands?: readonly HostCommandLike[];
+  readonly designPlaces?: readonly SectionDestination[];
   /** Where the commands used last are kept (ids only). Without it recents last for the session. */
   readonly storage?: StoragePort;
   /** Override platform detection (⌘ versus Ctrl). */
@@ -127,7 +128,7 @@ interface SurfaceProps extends CommandPaletteProps {
 
 const baseId = (row: PaletteRow): string => (row.id.startsWith('recent:') ? row.id.slice('recent:'.length) : row.id);
 
-function PaletteSurface({ domain, destinations, settingsOpen, projectId, appearance, references, returnFrame, onNavigate, onOpenSettings, onAppearance, hostCommands, recents, onRemember, mac, open, isOpen, onClose, palettePicker, searchedDomains, searchGaps }: SurfaceProps) {
+function PaletteSurface({ domain, destinations, settingsOpen, projectId, appearance, references, returnFrame, onNavigate, onOpenSettings, onAppearance, hostCommands, designPlaces, recents, onRemember, mac, open, isOpen, onClose, palettePicker, searchedDomains, searchGaps }: SurfaceProps) {
   const uid = useId();
   const [query, setQuery] = useState('');
   const [activeId, setActiveId] = useState<string | null>(null);
@@ -145,8 +146,8 @@ function PaletteSurface({ domain, destinations, settingsOpen, projectId, appeara
   const text = query.trim();
 
   const commands = useMemo(
-    () => buildCommands({ domain, settingsOpen, appearance, back: returnFrame ? { label: returnFrame.label } : null, mac, host: hostCommands ?? [], ...(palettePicker ? { paletteName: PALETTE_PRESETS[palettePicker.current].name } : {}) }),
-    [domain, settingsOpen, appearance, returnFrame?.label, mac, hostCommands, palettePicker?.current],
+    () => buildCommands({ domain, settingsOpen, appearance, back: returnFrame ? { label: returnFrame.label } : null, mac, host: hostCommands ?? [], designPlaces, ...(palettePicker ? { paletteName: PALETTE_PRESETS[palettePicker.current].name } : {}) }),
+    [domain, settingsOpen, appearance, returnFrame?.label, mac, hostCommands, designPlaces, palettePicker?.current],
   );
   const groups = useMemo((): PaletteGroup[] => {
     if (!page) return buildGroups({ query, commands, results: search.results, currentDomain: domain, recents });

@@ -40,7 +40,9 @@ describe('the Dark palette page', () => {
     for (const option of document.querySelectorAll('.hq-palette-option')) expect(option.querySelectorAll('.hq-palette-swatches i')).toHaveLength(5);
     const current = screen.getByRole('option', { name: new RegExp(PALETTE_PRESETS.graphite.name, 'u') });
     expect(current.getAttribute('aria-selected')).toBe('true');
-    expect(current.textContent).toContain('Current · Default');
+    expect(current.textContent).toContain('Current');
+    expect(current.textContent).not.toContain('Default');
+    expect(screen.getByRole('option', { name: /Slate/ }).textContent).toContain('Default');
     expect(palette()).toBe('kept graphite');
   });
 
