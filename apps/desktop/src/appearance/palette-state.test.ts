@@ -1,15 +1,17 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { PALETTE_PRESETS } from '@hq/ui';
+import { LIGHT_COLORS, lightTokens, readLightPalette, setLightColor } from './light-palette';
 import {
   DEFAULT_PALETTE_STATE, PALETTE_KEY, activeColors, isEdited, parsePaletteState, readPaletteState, resetPaletteColor,
   resetPreset, selectPreset, serializePaletteState, setPaletteColor,
 } from './palette-state';
 
 describe('stored palette preference', () => {
-  it('defaults to Warm Graphite with no overrides when missing', () => {
+  it('defaults to Slate with no overrides when missing', () => {
     expect(parsePaletteState(null)).toEqual(DEFAULT_PALETTE_STATE);
-    expect(DEFAULT_PALETTE_STATE.preset).toBe('graphite');
+    expect(DEFAULT_PALETTE_STATE.preset).toBe('slate');
+    expect(parsePaletteState('{"preset":"graphite"}').preset).toBe('graphite');
   });
 
   it.each(['{', 'null', '[]', '"slate"', '42', '{"preset":7}'])('falls back safely for malformed value %s', (raw) => {
@@ -45,9 +47,27 @@ describe('stored palette preference', () => {
   });
 });
 
+describe('light chrome edits', () => {
+  it('keeps only canonical overrides and never projects unknown roles or artwork', () => {
+    const saved = JSON.stringify({
+      text: '#121212', accent: 'url(x)', muted: '#abcdef', nav: LIGHT_COLORS.nav, 'artwork-matte': '#123456', constructor: '#123456',
+    });
+    const overrides = readLightPalette({ getItem: () => saved, setItem: () => {} });
+    expect(overrides).toEqual({ text: '#121212' });
+    expect(lightTokens(overrides)).toEqual({ '--hq-text': '#121212' });
+    expect(lightTokens(setLightColor(overrides, 'text', LIGHT_COLORS.text))).toEqual({});
+    expect(setLightColor(overrides, 'accent', 'red')).toBe(overrides);
+  });
+
+  it('falls back to the authored light scheme when storage is unavailable', () => {
+    expect(readLightPalette({ getItem: () => { throw Error('denied'); }, setItem: () => {} })).toEqual({});
+    expect(lightTokens({})).toEqual({});
+  });
+});
+
 describe('palette edits', () => {
   it('keeps edits separate per preset and resets one colour or one preset without touching others', () => {
-    let state = setPaletteColor(DEFAULT_PALETTE_STATE, 'accent', '#111111');
+    let state = setPaletteColor(selectPreset(DEFAULT_PALETTE_STATE, 'graphite'), 'accent', '#111111');
     state = setPaletteColor(state, 'text', '#EEEEEE');
     state = selectPreset(state, 'slate');
     state = setPaletteColor(state, 'accent', '#222222');
@@ -66,7 +86,7 @@ describe('palette edits', () => {
   });
 
   it('treats the preset value as no override and refuses non-canonical colours', () => {
-    const edited = setPaletteColor(DEFAULT_PALETTE_STATE, 'accent', '#111111');
+    const edited = setPaletteColor(selectPreset(DEFAULT_PALETTE_STATE, 'graphite'), 'accent', '#111111');
     expect(setPaletteColor(edited, 'accent', PALETTE_PRESETS.graphite.colors.accent).overrides.graphite).toEqual({});
     expect(setPaletteColor(DEFAULT_PALETTE_STATE, 'accent', 'red')).toBe(DEFAULT_PALETTE_STATE);
     expect(setPaletteColor(DEFAULT_PALETTE_STATE, 'accent', '#abcdef')).toBe(DEFAULT_PALETTE_STATE);

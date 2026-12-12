@@ -1,5 +1,7 @@
 import { useLayoutEffect, useRef, useState, useSyncExternalStore, type CSSProperties, type KeyboardEvent } from 'react';
-import { PALETTE_PRESETS, DEFAULT_PALETTE_ID, paletteTokens, type PaletteColors } from '@hq/ui';
+import { PALETTE_PRESETS, paletteTokens, type PaletteColors, type PaletteOverrides } from '@hq/ui';
+import { DESKTOP_DEFAULT_PALETTE } from './palette-state';
+import { lightTokens } from './light-palette';
 import type { Appearance } from '@hq/contracts';
 import { readGeneratedRoles } from './generated-roles';
 import { APPEARANCES, switchAppearance } from './theme-switch';
@@ -24,11 +26,13 @@ function TileLayer({ scope, className }: { scope: CSSProperties; className?: str
 }
 
 /** Light, Dark and System as drawn tiles with radio-group semantics. Dark shows the selected dark palette. */
-export function ThemeTiles({ appearance, onChange, colors = PALETTE_PRESETS[DEFAULT_PALETTE_ID].colors }: { appearance: Appearance; onChange?: (value: Appearance) => void; colors?: PaletteColors }) {
+export function ThemeTiles({ appearance, onChange, colors = PALETTE_PRESETS[DESKTOP_DEFAULT_PALETTE].colors, lightOverrides = {} }: {
+  appearance: Appearance; onChange?: (value: Appearance) => void; colors?: PaletteColors; lightOverrides?: PaletteOverrides;
+}) {
   const dark = useSyncExternalStore(subscribeDevice, deviceIsDark, () => false);
   const [generated, setGenerated] = useState<Record<string, string>>({});
   useLayoutEffect(() => { setGenerated(readGeneratedRoles()); }, []);
-  const light: CSSProperties = { ...generated, colorScheme: 'light' } as CSSProperties;
+  const light: CSSProperties = { ...generated, ...lightTokens(lightOverrides), colorScheme: 'light' } as CSSProperties;
   const night: CSSProperties = { ...paletteTokens(colors), colorScheme: 'dark' } as CSSProperties;
   const buttons = useRef(new Map<Appearance, HTMLButtonElement>());
   const choose = (value: Appearance) => { if (value !== appearance) switchAppearance(() => onChange?.(value)); };

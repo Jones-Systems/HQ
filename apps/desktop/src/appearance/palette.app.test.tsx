@@ -4,6 +4,7 @@ import { PALETTE_PRESETS } from '@hq/ui';
 vi.mock('../modules', () => ({ designReferenceReads: { list: vi.fn(async () => []), read: vi.fn(async () => ({ status: 'unavailable' as const })) }, DOMAIN_LABELS: { design: 'Design', social: 'Social', work: 'Work', wiki: 'Wiki' }, MODULES: { design: () => <div>Design stub</div>, wiki: () => <div>Wiki stub</div> }, MODULE_PRESENTATION: { design: 'fill' } }));
 import { App } from '../App';
 import { PALETTE_KEY } from './palette-state';
+import { LIGHT_PALETTE_KEY } from './light-palette';
 
 const root = () => document.documentElement;
 const token = (name: string) => root().style.getPropertyValue(name);
@@ -23,16 +24,16 @@ function openColors(settings: HTMLElement) {
 }
 afterEach(() => { cleanup(); vi.restoreAllMocks(); window.localStorage.clear(); });
 
-it('offers four presets, applies Warm Graphite by default in dark mode and switches the actual chrome immediately', () => {
+it('offers four presets, applies Slate by default in dark mode and switches the actual chrome immediately', () => {
   systemDark(true); window.localStorage.clear();
   render(<App />);
   expect(root().dataset.theme).toBe('dark');
-  expect(token('--hq-canvas')).toBe(PALETTE_PRESETS.graphite.colors.canvas);
+  expect(token('--hq-canvas')).toBe(PALETTE_PRESETS.slate.colors.canvas);
   const settings = openAppearance();
   const group = within(settings).getByRole('radiogroup', { name: 'Dark palette' });
   const radios = within(group).getAllByRole('radio');
   expect(radios.map(radio => radio.querySelector('strong')?.textContent)).toEqual(['Slate', 'Warm Graphite', 'Harbor', 'Sage']);
-  expect(within(group).getByRole('radio', { checked: true }).textContent).toContain('Warm Graphite');
+  expect(within(group).getByRole('radio', { checked: true }).textContent).toContain('Slate');
   expect(window.localStorage.getItem(PALETTE_KEY)).toBeNull();
 
   fireEvent.click(radios[2]!);
@@ -82,7 +83,7 @@ it('keeps the Appearance page the same height in light and dark: both sentences 
 });
 
 it('keeps the colour reset available to focus and says why it cannot run until a colour is edited', () => {
-  systemDark(true); window.localStorage.clear();
+  systemDark(true); window.localStorage.setItem(PALETTE_KEY, '{"version":1,"preset":"graphite"}');
   render(<App />);
   const settings = openColors(openAppearance());
   const reset = within(settings).getByRole('button', { name: 'Reset Warm Graphite' });
@@ -96,7 +97,7 @@ it('keeps the colour reset available to focus and says why it cannot run until a
 });
 
 it('edits a colour by picker and hex, keeps the last good value for partial or invalid hex, and resets', () => {
-  systemDark(true); window.localStorage.clear();
+  systemDark(true); window.localStorage.setItem(PALETTE_KEY, '{"version":1,"preset":"graphite"}');
   render(<App />);
   const settings = openColors(openAppearance());
   const hex = within(settings).getByRole('textbox', { name: 'Primary button hex value' }) as HTMLInputElement;
@@ -122,7 +123,7 @@ it('edits a colour by picker and hex, keeps the last good value for partial or i
 });
 
 it('shows low contrast beside a valid custom colour without rewriting it', () => {
-  systemDark(true); window.localStorage.clear();
+  systemDark(true); window.localStorage.setItem(PALETTE_KEY, '{"version":1,"preset":"graphite"}');
   render(<App />);
   const settings = openColors(openAppearance());
   const hex = within(settings).getByRole('textbox', { name: 'Text hex value' });
@@ -132,7 +133,7 @@ it('shows low contrast beside a valid custom colour without rewriting it', () =>
 });
 
 it('says how well each colour reads, in a word: AAA or AA, or a warning with a shape and what it needs', () => {
-  systemDark(true); window.localStorage.clear();
+  systemDark(true); window.localStorage.setItem(PALETTE_KEY, '{"version":1,"preset":"graphite"}');
   render(<App />);
   const settings = openColors(openAppearance());
   const notes = Array.from(settings.querySelectorAll('.palette-contrast:not(.is-low)')).map(node => node.textContent ?? '');
@@ -148,7 +149,7 @@ it('says how well each colour reads, in a word: AAA or AA, or a warning with a s
 });
 
 it('restores per-preset edits after restart and keeps other presets untouched', () => {
-  systemDark(true); window.localStorage.clear();
+  systemDark(true); window.localStorage.setItem(PALETTE_KEY, '{"version":1,"preset":"graphite"}');
   const first = render(<App />);
   let settings = openColors(openAppearance());
   fireEvent.change(within(settings).getByRole('textbox', { name: 'Navigation hex value' }), { target: { value: '#101010' } });
@@ -160,8 +161,8 @@ it('restores per-preset edits after restart and keeps other presets untouched', 
   render(<App />);
   expect(token('--hq-nav')).toBe('#202020');
   settings = openAppearance();
-  // Updated deliberately (was the bare word "Edited"): the card now says how many colors were changed, and which palette is the default.
-  expect(within(settings).getByRole('radio', { name: /Warm Graphite/ }).textContent).toMatch(/Default · .*\d+ colors? edited/);
+  expect(within(settings).getByRole('radio', { name: /Slate/ }).textContent).toMatch(/Default · .*\d+ colors? edited/);
+  expect(within(settings).getByRole('radio', { name: /Warm Graphite/ }).textContent).toMatch(/1 color edited/);
   fireEvent.click(within(settings).getByRole('radio', { name: /Warm Graphite/ }));
   expect(token('--hq-nav')).toBe('#101010');
   fireEvent.click(within(settings).getByRole('radio', { name: /Harbor/ }));
@@ -171,11 +172,39 @@ it('restores per-preset edits after restart and keeps other presets untouched', 
 it('falls back from a corrupt preference and reports when changes cannot be saved', () => {
   systemDark(true); window.localStorage.setItem(PALETTE_KEY, '{"preset":"neon","overrides":');
   render(<App />);
-  expect(token('--hq-canvas')).toBe(PALETTE_PRESETS.graphite.colors.canvas);
+  expect(token('--hq-canvas')).toBe(PALETTE_PRESETS.slate.colors.canvas);
   expect(window.localStorage.getItem(PALETTE_KEY)).toBe('{"preset":"neon","overrides":');
   const settings = openAppearance();
   vi.spyOn(window.localStorage, 'setItem').mockImplementation(() => { throw new Error('quota'); });
   fireEvent.click(within(settings).getByRole('radio', { name: /Sage/ }));
   expect(token('--hq-canvas')).toBe(PALETTE_PRESETS.sage.colors.canvas);
   expect(within(settings).getByRole('alert').textContent).toMatch(/could not be saved/);
+});
+
+it('edits light colors independently of dark presets, previews the tile and resets only the light overrides', () => {
+  systemDark(false);
+  window.localStorage.setItem(PALETTE_KEY, '{"version":1,"preset":"graphite","overrides":{"graphite":{"text":"#EFEFEF"}}}');
+  const first = render(<App />);
+  const settings = openAppearance();
+  fireEvent.click(within(settings).getByRole('button', { name: 'Edit light colors' }));
+  const field = within(settings).getByRole('textbox', { name: 'Light text hex value' });
+  fireEvent.change(field, { target: { value: '#161923' } });
+  expect(token('--hq-text')).toBe('#161923');
+  expect(token('--hq-surface')).toBe('');
+  expect(token('--hq-artwork-matte')).toBe('');
+  const themes = within(within(settings).getByRole('radiogroup', { name: 'Color theme' }));
+  expect(themes.getByRole('radio', { name: 'Light' }).querySelector<HTMLElement>('.theme-tile-layer')?.style.getPropertyValue('--hq-text')).toBe('#161923');
+  fireEvent.click(themes.getByRole('radio', { name: 'Dark' }));
+  expect(token('--hq-text')).toBe('#EFEFEF');
+  expect(JSON.parse(window.localStorage.getItem(LIGHT_PALETTE_KEY)!)).toEqual({ text: '#161923' });
+  fireEvent.click(themes.getByRole('radio', { name: 'Light' }));
+  first.unmount();
+  render(<App />);
+  expect(token('--hq-text')).toBe('#161923');
+  const again = within(openAppearance());
+  fireEvent.click(again.getByRole('button', { name: 'Edit light colors' }));
+  fireEvent.click(again.getByRole('button', { name: 'Reset light colors' }));
+  fireEvent.click(again.getByRole('button', { name: 'Restore light colors' }));
+  expect(token('--hq-text')).toBe('');
+  expect(JSON.parse(window.localStorage.getItem(PALETTE_KEY)!).overrides.graphite).toEqual({ text: '#EFEFEF' });
 });

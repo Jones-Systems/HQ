@@ -4,6 +4,7 @@ import { toastStore } from '@hq/ui';
 vi.mock('./modules', () => ({ designReferenceReads: { list: vi.fn(async () => { throw Error('Design unavailable in shell fixture'); }), read: vi.fn(async () => ({ status: 'unavailable' as const })) }, DOMAIN_LABELS: { design: 'Design', social: 'Social', work: 'Work', wiki: 'Wiki' }, MODULES: { design: ({ destination }: { destination: string }) => <div>Design stub<span data-testid="design-destination">{destination}</span></div>, wiki: () => <div>Wiki home stub</div>, work: () => <div>Work stub</div> }, MODULE_PRESENTATION: { design: 'fill' } }));
 import { App } from './App';
 import { selectDesktopProject } from './interactive-runtime';
+import { currentPlatformIsMac } from './navigation/platform';
 import { DEFAULT_STATE, RAIL_KEY, navigationKey } from './state';
 import { RECENT_PROJECTS_KEY } from './shell/recent-projects';
 
@@ -13,12 +14,12 @@ function media(matching: readonly string[] = []) {
   window.localStorage.clear();
 }
 
-it('starts on the compact icon rail with the project, location and skip link in place', () => {
+it('starts on the expanded tree with the project, location and skip link in place', () => {
   media();
   render(<App />);
   const rail = screen.getByRole('complementary', { name: 'HQ navigation' });
-  expect(rail.className).toContain('is-compact');
-  expect(screen.getByRole('separator', { name: 'Primary navigation width' }).getAttribute('aria-valuenow')).toBe('64');
+  expect(rail.className).not.toContain('is-compact');
+  expect(screen.getByRole('separator', { name: 'Primary navigation width' }).getAttribute('aria-valuenow')).toBe('232');
   const banner = within(screen.getByRole('banner', { name: 'HQ workspace' }));
   expect(banner.getByRole('button', { name: 'Project: Local projects' })).toBeTruthy();
   expect(banner.getByText('Design').getAttribute('aria-current')).toBe('location');
@@ -31,24 +32,69 @@ it('folds and unfolds the rail from a visible control, remembers the width and k
   media();
   render(<App />);
   const rail = screen.getByRole('complementary', { name: 'HQ navigation' });
+  const firstCollapse = within(rail).getByRole('button', { name: 'Collapse navigation' });
+  firstCollapse.focus();
+  fireEvent.click(firstCollapse);
   const expand = within(rail).getByRole('button', { name: 'Expand navigation' });
-  expand.focus();
+  expect(document.activeElement).toBe(expand);
   fireEvent.click(expand);
   expect(rail.className).not.toContain('is-compact');
-  expect(screen.getByRole('separator', { name: 'Primary navigation width' }).getAttribute('aria-valuenow')).toBe('200');
+  expect(screen.getByRole('separator', { name: 'Primary navigation width' }).getAttribute('aria-valuenow')).toBe('232');
   const collapse = within(rail).getByRole('button', { name: 'Collapse navigation' });
   expect(document.activeElement).toBe(collapse);
-  expect(collapse.textContent).toContain('Collapse');
+  expect(collapse.getAttribute('title')).toBe('Collapse navigation');
   fireEvent.click(collapse);
   expect(rail.className).toContain('is-compact');
-  expect(JSON.parse(window.localStorage.getItem(RAIL_KEY)!)).toEqual({ width: 64, expanded: 200 });
+  expect(JSON.parse(window.localStorage.getItem(RAIL_KEY)!)).toEqual({ width: 64, expanded: 232 });
   expect(document.activeElement).toBe(within(rail).getByRole('button', { name: 'Expand navigation' }));
 });
 
-it('shows no fold control in a narrow window, where the rail cannot change', () => {
+it('opens a temporary tree in narrow windows and restores focus on Escape', () => {
   media(['(max-width: 999px)']);
   render(<App />);
-  expect(within(screen.getByRole('complementary', { name: 'HQ navigation' })).queryByRole('button', { name: /navigation$/ })).toBeNull();
+  const trigger = screen.getByRole('button', { name: 'Open navigation' });
+  trigger.focus();
+  fireEvent.click(trigger);
+  const sheet = screen.getByRole('dialog', { name: 'Navigation' });
+  expect(sheet.closest('[data-hq-overlay="open"]')).toBeTruthy();
+  expect(sheet.getAttribute('aria-modal')).toBe('true');
+  expect(document.getElementById('hq-content')?.hasAttribute('inert')).toBe(true);
+  expect(document.activeElement).toBe(within(sheet).getByRole('button', { name: 'Design' }));
+  fireEvent.keyDown(document.activeElement!, { key: 'Escape' });
+  expect(screen.queryByRole('dialog', { name: 'Navigation' })).toBeNull();
+  expect(document.activeElement).toBe(trigger);
+  expect(document.getElementById('hq-content')?.hasAttribute('inert')).toBe(false);
+});
+
+it('hands focus to the workspace on a drawer choice and keeps navigation reachable with the keyboard', () => {
+  media(['(max-width: 999px)']);
+  render(<App />);
+  fireEvent.keyDown(window, { key: '\\', ctrlKey: !currentPlatformIsMac(), metaKey: currentPlatformIsMac() });
+  const sheet = within(screen.getByRole('dialog', { name: 'Navigation' }));
+  fireEvent.click(sheet.getByRole('button', { name: 'Expand Work' }));
+  expect(screen.getByText('Design stub')).toBeTruthy();
+  fireEvent.click(sheet.getByRole('button', { name: 'Status board' }));
+  expect(screen.getByText('Work stub')).toBeTruthy();
+  expect(screen.queryByRole('dialog', { name: 'Navigation' })).toBeNull();
+  expect(document.activeElement?.id).toBe('hq-content');
+  expect(JSON.parse(window.localStorage.getItem(navigationKey('hq-local'))!).destinations.work).toBe('board');
+});
+
+it('reveals the focused branch on Right Arrow without navigating or changing the next drawer opener', () => {
+  media(['(max-width: 999px)']);
+  render(<App />);
+  const work = screen.getByRole('button', { name: 'Work' });
+  work.focus();
+  fireEvent.keyDown(work, { key: 'ArrowRight' });
+  const sheet = within(screen.getByRole('dialog', { name: 'Navigation' }));
+  expect(document.activeElement).toBe(sheet.getByRole('button', { name: 'Work' }));
+  expect(sheet.getByRole('button', { name: 'Status board' })).toBeTruthy();
+  expect(JSON.parse(window.localStorage.getItem(navigationKey('hq-local'))!).domain).toBe('design');
+  fireEvent.keyDown(document.activeElement!, { key: 'Escape' });
+  expect(document.activeElement).toBe(work);
+  fireEvent.click(screen.getByRole('button', { name: 'Open navigation' }));
+  const reopened = within(screen.getByRole('dialog', { name: 'Navigation' }));
+  expect(document.activeElement).toBe(reopened.getByRole('button', { name: 'Design' }));
 });
 
 it('keeps the rail compact in narrow windows without touching the saved width', () => {
@@ -58,6 +104,48 @@ it('keeps the rail compact in narrow windows without touching the saved width', 
   expect(screen.getByRole('complementary', { name: 'HQ navigation' }).className).toContain('is-compact');
   expect(screen.queryByRole('separator', { name: 'Primary navigation width' })).toBeNull();
   expect(JSON.parse(window.localStorage.getItem(RAIL_KEY)!)).toEqual({ width: 220, expanded: 220 });
+});
+
+it('opens sections without switching domains, scopes Work keys and recovers focus after a keyboard fold', () => {
+  media();
+  render(<App />);
+  const rail = within(screen.getByRole('complementary', { name: 'HQ navigation' }));
+  fireEvent.click(rail.getByRole('button', { name: 'Expand Work' }));
+  const board = rail.getByRole('button', { name: 'Status board' });
+  fireEvent.keyDown(board, { key: '1' });
+  expect(screen.getByText('Design stub')).toBeTruthy();
+  fireEvent.click(board);
+  const glance = rail.getByRole('button', { name: 'Glance' });
+  board.focus();
+  fireEvent.keyDown(board, { key: '1' });
+  expect(glance.getAttribute('aria-current')).toBe('page');
+  fireEvent.keyDown(board, { key: '\\', ctrlKey: !currentPlatformIsMac(), metaKey: currentPlatformIsMac() });
+  expect(document.activeElement).toBe(rail.getByRole('button', { name: 'Expand navigation' }));
+  expect(JSON.parse(window.localStorage.getItem(navigationKey('hq-local'))!).destinations.work).toBe('glance');
+  fireEvent.click(rail.getByRole('button', { name: 'Work' }));
+  expect(rail.getByRole('button', { name: 'Glance' }).getAttribute('aria-current')).toBe('page');
+});
+
+it('restores the original width on pointer cancellation and steps across the snap range without rewriting routes', () => {
+  media();
+  render(<App />);
+  const separator = screen.getByRole('separator', { name: 'Primary navigation width' });
+  const storage = vi.spyOn(window.localStorage, 'setItem');
+  try {
+    Object.defineProperty(separator, 'setPointerCapture', { configurable: true, value: vi.fn() });
+    fireEvent.pointerDown(separator, { pointerId: 1, button: 0, clientX: 232 });
+    fireEvent.pointerMove(separator, { pointerId: 1, clientX: 181 });
+    fireEvent.pointerMove(separator, { pointerId: 1, clientX: 70 });
+    expect(JSON.parse(window.localStorage.getItem(RAIL_KEY)!)).toEqual({ width: 64, expanded: 232 });
+    fireEvent.pointerCancel(separator, { pointerId: 1 });
+    expect(separator.getAttribute('aria-valuenow')).toBe('232');
+    fireEvent.keyDown(separator, { key: 'Home' });
+    fireEvent.keyDown(separator, { key: 'ArrowRight' });
+    expect(separator.getAttribute('aria-valuenow')).toBe('232');
+    fireEvent.keyDown(separator, { key: 'End' });
+    expect(separator.getAttribute('aria-valuenow')).toBe('280');
+    expect(storage.mock.calls.map(([key]) => key)).not.toContain(navigationKey('hq-local'));
+  } finally { storage.mockRestore(); }
 });
 
 it('names the location and what the project means in each domain', () => {

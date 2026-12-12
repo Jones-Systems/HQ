@@ -3,7 +3,7 @@ import type { PaletteId } from '@hq/ui';
 import { DOMAIN_LABELS } from '../domain-metadata';
 import { SOURCE_NAMES, type DataSource } from '../services/data-source-status';
 import { backChord, domainChord, SETTINGS_CHORD, type Chord } from './platform';
-import { sectionDestinations } from './destinations';
+import { sectionDestinations, type SectionDestination } from './destinations';
 import { HOST_GROUP_FALLBACK, hostGroupId, parseShortcut, type HostCommandLike } from './host-commands';
 import type { PalettePageId } from './pages';
 import { CATEGORIES } from '../settings/categories';
@@ -86,6 +86,7 @@ export interface CommandContext {
   readonly paletteName?: string;
   /** What modules have registered with the shell, in registration order. */
   readonly host?: readonly HostCommandLike[];
+  readonly designPlaces?: readonly SectionDestination[];
 }
 
 const APPEARANCE_CHOICES: readonly { value: Appearance; title: string; keywords: readonly string[] }[] = [
@@ -141,7 +142,10 @@ export function buildCommands(context: CommandContext): PaletteCommand[] {
   });
   // The current domain's sections come first, so an ambiguous name ("Calendar", "Review") means the one the user is in.
   for (const domain of [context.domain, ...DOMAIN_IDS.filter(other => other !== context.domain)]) {
-    for (const section of sectionDestinations(domain)) {
+    // The mounted chrome already registered the full set of callbacks, including its fixed modes.
+    if (domain === 'design' && context.designPlaces && context.host?.some(command => command.id.startsWith('design.section:'))) continue;
+    const places = domain === 'design' && context.designPlaces ? context.designPlaces : sectionDestinations(domain);
+    for (const section of places) {
       commands.push({
         id: `section:${domain}:${section.destination}`, title: section.label, group: `section:${domain}`, groupLabel: DOMAIN_LABELS[domain],
         keywords: [DOMAIN_LABELS[domain], 'go to', 'open', ...section.keywords], browse: domain === context.domain,

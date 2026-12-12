@@ -1,9 +1,7 @@
-/* HQ shell (docs/design/hq-visual-system/mockups): a title bar and an icon rail on the canvas around one rounded
-   sheet that holds the workspace. Movement uses the shared duration and easing tokens, which drop to zero under
-   reduced motion. The rail width is set on .shell as --shell-rail-w (CSSOM; CSP allows no style attributes). */
+/* The navigation and workspace meet at one edge. The live width is applied through CSSOM. */
 
 .shell {
-  --shell-rail-w: 64px;
+  --shell-rail-w: 232px;
   position: relative;
   display: grid;
   grid-template-columns: var(--shell-rail-w) minmax(0, 1fr);
@@ -25,15 +23,30 @@
 
 /* ---------- Title bar ---------- */
 .shell-topbar {
-  grid-column: 1 / -1; grid-row: 1;
+  grid-column: 2; grid-row: 1;
   display: flex; align-items: center; gap: var(--hq-space-sm);
-  min-width: 0; padding-right: var(--hq-space-md);
+  min-width: 0; padding-inline: var(--hq-space-sm) var(--hq-space-md);
   user-select: none;
 }
-.shell-brand { flex: none; align-self: stretch; display: flex; align-items: center; justify-content: center; width: var(--shell-rail-w); }
-.shell:not(.is-rail-compact) .shell-brand { justify-content: flex-start; padding-left: var(--hq-space-xl); }
-.shell-mark { display: inline-flex; align-items: center; gap: var(--hq-space-xs); font: 600 12px/1 var(--hq-font-family-mono); letter-spacing: 0.04em; color: var(--hq-text); }
-.shell-mark::before { content: ""; width: 8px; height: 8px; border-radius: 2px; background: var(--hq-accent); box-shadow: inset 0 0 0 1px var(--hq-accent-edge); }
+.shell-mark { color: var(--hq-text); font: 650 14px/1 var(--hq-font-family-sans); letter-spacing: -.02em; }
+.shell-active-project, .shell-sample { flex: 0 1 auto; min-width: 0; max-width: 220px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: var(--hq-type-label); font-weight: 600; }
+.shell-active-project { min-height: 30px; padding: 0 var(--hq-space-sm); border: 0; color: var(--hq-text); background: transparent; border-radius: var(--hq-radius-control); }
+.shell-active-project:hover { background: var(--hq-button-ghost-bg-hover); }
+.shell-active-project:active { background: var(--hq-button-ghost-bg-pressed); }
+.shell-topbar:has(> .shell-active-project) ~ .workspace .hqd-compose-provenance > .hqd-project-scope { display: none; }
+.shell-sample { padding-inline: var(--hq-space-sm); color: var(--hq-text-muted); }
+.shell-design-header:not([hidden]) { display: flex; align-items: center; flex: 1 1 auto; min-width: 68px; gap: var(--hq-space-sm); }
+.shell-design-header:not([hidden]) ~ .shell-spacer { flex: 0 0 0; min-width: 0; }
+.shell-design-header .hqd-crumb { flex: 1; min-width: 0; font: var(--hq-type-label); }
+.shell-design-header ol { display: flex; align-items: center; min-width: 0; list-style: none; margin: 0; padding: 0; }
+.shell-design-header li { min-width: 0; flex: 0 1 auto; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; color: var(--hq-text-muted); }
+.shell-design-header li[aria-current] { color: var(--hq-text); font-weight: 600; }
+.shell-design-header li + li::before { content: "/"; padding-inline: var(--hq-space-sm); color: var(--hq-text-subtle); font-weight: 400; }
+.shell-design-header .hqd-bar-tools { display: flex; flex: none; }
+.shell-design-header .hqd-icon-button { display: grid; place-items: center; min-height: 0; width: 30px; height: 30px; padding: 0; border: 0; border-radius: var(--hq-radius-control); background: transparent; color: var(--hq-button-ghost-fg); }
+.shell-design-header .hqd-icon-button svg { width: 18px; height: 18px; }
+.shell-design-header .hqd-icon-button[aria-pressed="true"] { color: var(--hq-selected-fg); background: var(--hq-selected-bg); }
+.shell-design-header .hqd-icon-button[aria-disabled="true"] { color: var(--hq-text-disabled); cursor: not-allowed; }
 .shell-spacer { flex: 1 1 0; min-width: var(--hq-space-sm); }
 
 .shell-project { display: flex; align-items: center; gap: var(--hq-space-2xs); flex: 0 1 auto; min-width: 0; }
@@ -95,98 +108,160 @@
 .shell-icon-button:hover { background: var(--hq-surface-hover); color: var(--hq-text); }
 .shell-appearance-cycle { display: none; }
 
-/* ---------- Rail ---------- */
+/* The four roving domain buttons form one landmark. The grid places each independent
+   disclosure and its pages directly beside and below the button it belongs to. */
 .shell-rail {
-  grid-column: 1; grid-row: 2; position: relative;
-  display: flex; flex-direction: column; gap: var(--hq-space-2xs);
-  min-width: 0; min-height: 0; padding: var(--hq-space-2xs) var(--hq-space-xs) var(--hq-space-md);
-  overflow: hidden auto;
+  grid-column: 1; grid-row: 1 / 3; min-height: 0; min-width: 0;
+  display: flex; flex-direction: column; padding: 0 var(--hq-space-sm) var(--hq-space-sm);
+  background: var(--hq-nav);
 }
-.shell-rail > nav { display: grid; gap: var(--hq-space-2xs); }
-.shell-rail-item {
-  position: relative; z-index: 1;
-  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px;
-  width: 100%; height: var(--hq-size-rail-item-height); min-height: 0; padding: 0 2px;
-  border: 0; border-radius: var(--hq-radius-md); background: transparent; color: var(--hq-rail-item-fg);
-  font: var(--hq-type-rail); letter-spacing: var(--hq-type-rail-tracking); cursor: pointer;
+.shell-nav-head { display: flex; align-items: center; justify-content: space-between; flex: 0 0 var(--hq-size-titlebar-height); padding-inline-start: 9px; }
+.shell-domain-list {
+  display: grid; align-content: start; grid-template-columns: minmax(0, 1fr) 30px; grid-template-rows: repeat(4, auto auto);
+  min-width: 0; min-height: 0; overflow: hidden auto; overscroll-behavior: contain; scroll-padding-block: 6px;
+  padding-block: var(--hq-space-2xs);
+}
+.shell-domain-switches { display: grid; grid-column: 1; grid-row: 1 / 9; grid-template-rows: subgrid; pointer-events: none; }
+.shell-domain-switches .shell-rail-item { grid-row: var(--domain-row); pointer-events: auto; }
+.shell-branch { display: contents; }
+.shell-domain-list :is([data-rail-item="design"], [data-domain="design"]) { --domain-row: 1; }
+.shell-domain-list :is([data-rail-item="social"], [data-domain="social"]) { --domain-row: 3; }
+.shell-domain-list :is([data-rail-item="work"], [data-domain="work"]) { --domain-row: 5; }
+.shell-domain-list :is([data-rail-item="wiki"], [data-domain="wiki"]) { --domain-row: 7; }
+.shell-disclosure { grid-column: 2; grid-row: var(--domain-row); }
+.shell-pages { grid-column: 1 / -1; grid-row: calc(var(--domain-row) + 1); min-width: 0; padding: 1px 0 7px 19px; }
+.shell-rail-item, .shell-disclosure {
+  position: relative; isolation: isolate; display: flex; align-items: center; gap: var(--hq-space-sm);
+  width: 100%; min-width: 0; height: 34px; min-height: 0; padding: 0 9px; border: 0; border-radius: var(--hq-radius-control);
+  background: transparent; color: var(--hq-text-muted); cursor: pointer; font: var(--hq-type-label); font-weight: 550;
   transition: background var(--hq-duration-fast) var(--hq-ease-standard), color var(--hq-duration-fast) var(--hq-ease-standard);
 }
-.shell .shell-rail-item .shell-icon { width: var(--hq-size-icon-lg); height: var(--hq-size-icon-lg); transition: transform var(--hq-duration-fast) var(--hq-ease-standard); }
-.shell-rail-item:hover:not([aria-current]) { background: var(--hq-rail-item-bg-hover); color: var(--hq-rail-item-fg-hover); }
-.shell-rail-item:active:not([aria-current]) .shell-icon { transform: scale(var(--hq-motion-scale-press)); transition-duration: var(--hq-duration-instant); }
-.shell-rail-item[aria-current="page"] { color: var(--hq-selected-fg); font-weight: 600; }
+.shell-rail .shell-disclosure { height: 28px; align-self: center; justify-content: center; padding: 0; }
+.shell-rail .shell-disclosure .shell-icon { width: 15px; height: 15px; }
+.shell-rail-item[aria-current="page"] { color: var(--hq-text); font-weight: 650; }
+.shell-rail-item:has(.shell-rail-pill) { color: var(--hq-selected-fg); }
 .shell-rail-label { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.shell-rail-settings { margin-top: auto; flex: none; }
-.shell-rail.is-compact .shell-rail-settings, .shell-rail.is-compact .shell-rail-toggle { height: 40px; }
-.shell-rail.is-compact .shell-rail-settings .shell-rail-label, .shell-rail.is-compact .shell-rail-toggle .shell-rail-label { display: none; }
-/* A source that needs a look puts one small shape on its domain's icon, ringed in the canvas so it separates from the pill.
-   The word follows when the rail is wide; it is also in the item's description. Nothing animates: a change swaps at once. */
+.shell-rail-settings { flex: none; margin-top: auto; }
+.shell-rail .shell-rail-toggle { width: 30px; height: 30px; padding: 0; justify-content: center; }
+.shell-rail-pill {
+  position: absolute; z-index: -1; inset: 0; border-radius: inherit; background: var(--hq-selected-bg);
+  pointer-events: none;
+}
 .shell-rail-glyph { position: relative; display: inline-flex; flex: none; }
-.shell-rail-pip { position: absolute; top: -3px; right: -5px; padding: 0; border-radius: 50%; box-shadow: 0 0 0 2px var(--hq-canvas); background: var(--hq-canvas); }
+.shell-rail-pip { position: absolute; top: -3px; right: -5px; padding: 0; border-radius: 50%; box-shadow: 0 0 0 2px var(--hq-nav); background: var(--hq-nav); }
 .shell-rail:not(.is-compact) .shell-rail-item[data-rail-status]::after { content: attr(data-rail-status); margin-left: auto; font: var(--hq-type-meta); color: var(--hq-text-muted); }
 .shell-rail:not(.is-compact) .shell-rail-item.is-warning::after { color: var(--hq-warning); }
 .shell-rail:not(.is-compact) .shell-rail-item.is-danger::after { color: var(--hq-danger); }
-/* The fold control sits under Settings, styled as a rail item (same colours, hover and focus ring) but with no selection pill. */
-.shell-rail-toggle { flex: none; }
-/* One selection pill slides between items (Rail measures the selected item). Shared filled selection: never a side stripe. */
-.shell-rail-pill {
-  position: absolute; z-index: 0; top: 0; left: 0;
-  width: var(--shell-pill-w, 0px); height: var(--shell-pill-h, 0px);
-  translate: var(--shell-pill-x, 0px) var(--shell-pill-y, 0px);
-  border-radius: var(--hq-radius-md); background: var(--hq-selected-bg);
-  pointer-events: none;
+.shell-rail .hq-nav-row { gap: 1px; }
+.shell-rail .hq-nav-row button { min-height: 30px; padding-block: 4px; color: var(--hq-text-muted); }
+.shell-rail .hq-nav-label { flex-basis: auto; }
+.shell-rail .hq-nav-row[data-contains-current] > :first-child { color: var(--hq-text); font-weight: 600; }
+.shell-rail .hq-nav-ancestor { display: none; }
+.shell-rail .hq-nav-destination[aria-current="page"] { color: var(--hq-selected-fg); background: var(--hq-selected-bg); font-weight: 600; }
+.shell-rail button:focus-visible { outline: 2px solid var(--hq-focus); outline-offset: -2px; }
+.shell-rail button:not([aria-current]):hover, .shell-design-header .hqd-icon-button:not([aria-disabled], [aria-pressed="true"]):hover {
+  background: var(--hq-button-ghost-bg-hover); color: var(--hq-text);
 }
-.shell-rail[data-pill-ready] .shell-rail-pill { transition: translate var(--hq-duration-slow) var(--hq-ease-spring), height var(--hq-duration-base) var(--hq-ease-standard); }
-/* Dragged wider than the compact threshold, items read as rows. */
-.shell-rail:not(.is-compact) { padding-inline: var(--hq-space-sm); }
-.shell-rail:not(.is-compact) .shell-rail-item { flex-direction: row; justify-content: flex-start; gap: var(--hq-space-sm); height: 34px; padding: 0 var(--hq-space-sm); font: var(--hq-type-label); letter-spacing: normal; }
-.shell-rail:not(.is-compact) .shell-rail-item[aria-current="page"] { font-weight: 600; }
-.shell .shell-rail:not(.is-compact) .shell-rail-item .shell-icon { width: 18px; height: 18px; }
+.shell-rail button:not([aria-current]):active, .shell-design-header .hqd-icon-button:not([aria-disabled]):active {
+  background: var(--hq-button-ghost-bg-pressed); color: var(--hq-text);
+}
+
+.shell-rail.is-compact { padding-inline: var(--hq-space-xs); }
+.shell-rail.is-compact .shell-nav-head { justify-content: center; padding: 0; }
+.shell-rail.is-compact .shell-domain-list { display: block; }
+.shell-rail.is-compact .shell-domain-switches { grid-template-rows: none; gap: var(--hq-space-2xs); }
+.shell-rail.is-compact .shell-rail-item { grid-row: auto; flex-direction: column; justify-content: center; padding: 0 2px; gap: 3px; height: var(--hq-size-rail-item-height); font: var(--hq-type-rail); }
+.shell-rail.is-compact .shell-rail-item[aria-current] { font-weight: 650; }
+.shell-rail.is-compact .shell-rail-item .shell-icon { width: var(--hq-size-icon-lg); height: var(--hq-size-icon-lg); }
+.shell-rail.is-compact .shell-rail-settings, .shell-rail.is-compact .shell-rail-toggle { height: 40px; }
+.shell-rail.is-compact .shell-rail-settings .shell-rail-label { display: none; }
+.shell .shell-tree-sheet { width: min(284px, calc(100vw - 40px)); padding: 0; gap: 0; border-radius: 0; background: var(--hq-nav); }
+.shell-tree-sheet .hq-sheet-header { min-height: var(--hq-size-titlebar-height); padding-inline: var(--hq-space-lg) var(--hq-space-sm); }
+.shell-tree-sheet .hq-sheet-title { font: var(--hq-type-label); font-weight: 600; }
+.shell-tree-sheet .shell-rail { height: 100%; }
+.shell-tree-sheet .shell-rail button { min-height: 34px; }
 
 /* The splitter sits on the sheet's left edge instead of taking a column. */
-.shell > .hq-splitter { grid-column: 2; grid-row: 2; justify-self: start; z-index: 3; width: 8px; height: 100%; margin-left: -4px; }
-.shell > .hq-splitter::after { left: 3px; }
-/* Focus is one calm bar, not a ring around a full-height hit area plus a bar. The bar is --hq-focus, which is at least
-   3:1 against the canvas on its left and the sheet on its right in both themes (shell-css.test.ts measures it). */
-.shell > .hq-splitter:focus-visible { outline: none; }
-.shell > .hq-splitter:focus-visible::after { left: 2px; width: 4px; background: var(--hq-focus); }
+.shell-rail-grip { grid-column: 2; grid-row: 2; justify-self: start; z-index: 3; width: 8px; height: 100%; margin-left: -4px; }
+.shell-rail-grip > .hq-splitter { width: 100%; height: 100%; }
+.shell-rail-grip > .hq-splitter::after { left: 3px; }
+/* The bar alone marks focus in standard colours. The token test measures it against both adjoining surfaces. */
+.shell-rail-grip > .hq-splitter:focus-visible { outline: none; }
+.shell-rail-grip > .hq-splitter:focus-visible::after { left: 2px; width: 4px; background: var(--hq-focus); }
 
 /* ---------- Sheet ---------- */
 .workspace {
   grid-column: 2; grid-row: 2; position: relative;
   display: flex; flex-direction: column; min-width: 0; min-height: 0; overflow: hidden;
   background: var(--hq-surface);
-  border-top: 1px solid var(--hq-border); border-left: 1px solid var(--hq-border);
-  border-top-left-radius: var(--hq-radius-sheet);
 }
 .workspace:focus { outline: none; }
 .workspace > main { flex: 1; min-height: 0; padding: 0; overflow: auto; }
-/* Page transitions: main carries @hq/ui's .hq-page; Settings, which replaces it, takes the same name. Their own
-   corner radius keeps the snapshots inside the sheet's rounded corner while they animate. */
+/* Settings and main take turns owning the page transition. */
 .workspace > .settings-page { view-transition-name: hq-page; }
-.workspace > main, .workspace > .settings-page { border-top-left-radius: calc(var(--hq-radius-sheet) - 1px); }
-/* The rail keeps its live image during a page transition, so only its pill moves. */
-.shell-rail { view-transition-name: hq-rail; }
+.shell > .shell-rail { view-transition-name: hq-rail; }
 ::view-transition-old(hq-rail) { display: none; }
 ::view-transition-group(hq-rail), ::view-transition-new(hq-rail) { animation: none; }
 /* Mounted domain views keep drafts and navigation while Settings uses the sheet. */
 .workspace > main[hidden], .workspace > [hidden] { display: none !important; }
 .shell-reference-notice { flex: none; }
 
+/* Keep the category actions, status and roving keys on one row with the Settings title. */
+.shell > .workspace .settings-page { display: grid; grid-template-columns: auto minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); }
+.shell .settings-header { height: 46px; padding-inline: var(--hq-space-lg) var(--hq-space-sm); border: 0; background: transparent; }
+.shell .settings-header h1 { font: var(--hq-type-label); font-weight: 650; }
+.shell .settings-layout { display: contents; }
+.shell .settings-categories { flex-direction: row; align-items: center; gap: var(--hq-space-xs); overflow: auto hidden; padding: 0 var(--hq-space-sm); border: 0; background: transparent; }
+.shell .settings-nav-group { display: flex; flex: none; gap: var(--hq-space-3xs); }
+.shell .settings-nav-eyebrow { display: none; }
+.shell .settings-categories button { width: auto; gap: var(--hq-space-xs); white-space: nowrap; font: var(--hq-type-label); }
+.shell .settings-scroll { grid-column: 1 / -1; min-height: 0; }
+@container settings (max-width: 840px) {
+  .shell .settings-categories .settings-icon { display: none; }
+  .shell .settings-categories button { padding-inline: var(--hq-space-xs); }
+}
+
+/* Only the hosted service frames yield their page lists. The brand picker, project link, live
+   status, examples, detail sheets and page toolbars remain in their owning domain. */
+.shell > .workspace .service-domain > .wd-domain { grid-template-columns: minmax(0, 1fr); }
+.shell > .workspace .service-domain > .wd-domain > :is(.wd-side, .wd-nav-divider),
+.shell > .workspace .service-domain > .sd-domain > .sd-divider,
+.shell > .workspace .service-domain > .sd-domain > .sd-side > .sd-nav { display: none; }
+.shell > .workspace .service-domain > .wd-domain > .wd-main { grid-column: 1; }
+.shell > .workspace .service-domain > .sd-domain {
+  grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr);
+}
+.shell > .workspace .service-domain > .sd-domain > .sd-side {
+  display: flex; flex-direction: row; align-items: center; justify-content: space-between;
+  padding: 6px var(--hq-space-md); gap: var(--hq-space-md); background: var(--hq-surface);
+}
+.shell > .workspace .sd-side .sd-brand { display: flex; flex-wrap: wrap; align-items: center; gap: var(--hq-space-sm); min-width: 0; }
+.shell > .workspace .sd-side .sd-brand-picker { min-width: 108px; max-width: min(280px, 42vw); padding-block: 0; }
+.shell > .workspace .sd-side .sd-brand p { order: 1; }
+.shell > .workspace .sd-side .sd-side-foot { margin: 0; padding: 0; border: 0; max-width: 42ch; font: var(--hq-type-meta); }
+.shell > .workspace .sd-side .sd-brand select { position: static; padding-inline-end: var(--hq-space-xl); opacity: 1; }
+.shell > .workspace .sd-side .sd-brand-chevron, .shell > .workspace .sd-side .sd-brand p { display: block; }
+.shell > .workspace .service-domain > .sd-domain > .sd-main { grid-area: 2 / 1; padding-top: var(--hq-space-sm); }
+
 /* ---------- Compact windows ---------- */
 @media (max-width: 959px) {
   .shell-segmented { display: none; }
   .shell-appearance-cycle { display: inline-flex; }
   .shell-crumb-section:not([aria-current]), .shell .shell-crumb-separator { display: none; }
-  .shell-project-menu > .hq-btn strong { max-width: 150px; }
+  .shell-project-menu > .hq-btn strong { max-width: 145px; }
+  .shell-scope-note { display: none; }
+  .shell-topbar { gap: var(--hq-space-xs); padding-inline: var(--hq-space-xs); }
+  .shell > .workspace .service-domain > .sd-domain > .sd-side { flex-wrap: wrap; gap: var(--hq-space-2xs); }
+  .shell > .workspace .sd-side .sd-side-foot { max-width: none; }
+  .shell > .workspace .sd-side .sd-brand p { flex-basis: 100%; }
 }
 @media (max-height: 460px) {
-  .shell-rail-item { height: 40px; }
-  .shell-rail-label { display: none; }
+  .shell-rail.is-compact .shell-rail-item { height: 40px; }
+  .shell-rail.is-compact .shell-rail-label { display: none; }
 }
 @media (forced-colors: active) {
-  .shell > .hq-splitter:focus-visible { outline: 2px solid Highlight; outline-offset: -2px; }
-  .shell > .hq-splitter:focus-visible::after { background: Highlight; }
+  .shell-rail-grip > .hq-splitter:focus-visible { outline: 2px solid Highlight; outline-offset: -2px; }
+  .shell-rail-grip > .hq-splitter:focus-visible::after { background: Highlight; }
   .shell-rail-pill { display: none; }
   .shell-rail-item[aria-current="page"], .shell-segmented button[aria-checked="true"] { outline: 2px solid Highlight; outline-offset: -2px; }
   .workspace { border: 1px solid CanvasText; }
@@ -199,9 +274,15 @@
 }
 
 .shell-search { display: inline-flex; align-items: center; gap: var(--hq-space-sm); flex: none;
-  border: 1px solid var(--hq-border); border-radius: var(--hq-radius-sm); padding: var(--hq-space-xs) var(--hq-space-sm);
-  background: var(--hq-control); color: var(--hq-text); font: var(--hq-type-label); cursor: pointer; }
-.shell-search:hover { background: var(--hq-control-hover); }
+  border: 0; border-radius: var(--hq-radius-control); padding: var(--hq-space-xs) var(--hq-space-sm);
+  background: var(--hq-button-secondary-bg); color: var(--hq-button-secondary-fg); font: var(--hq-type-label); cursor: pointer;
+  box-shadow: inset 0 0 0 1px var(--hq-button-secondary-edge); }
+.shell-search:hover { background: var(--hq-button-secondary-bg-hover); box-shadow: inset 0 0 0 1px var(--hq-button-secondary-edge-hover); }
+.shell-search:active { background: var(--hq-button-secondary-bg-pressed); }
 .shell-search:focus-visible { outline: var(--hq-size-focus-width) solid var(--hq-focus); outline-offset: var(--hq-size-focus-offset); }
 .shell-search kbd { color: var(--hq-text-muted); font: inherit; }
 @media (max-width: 999px) { .shell-search kbd { display: none; } }
+@media (prefers-reduced-motion: reduce) {
+  .shell-rail button, .shell-topbar button, .shell-topbar .shell-chevron { transition: none; }
+  .shell-segmented button[aria-checked="true"] .shell-icon { animation: none; }
+}

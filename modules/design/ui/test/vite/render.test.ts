@@ -15,6 +15,7 @@ import { createDesignCore } from '../../src/domain-core.ts';
 import { createDesignDomain } from '../../src/domain.tsx';
 import { createFakeShell, createFakeStorage, FAKE_DESKTOP, type FakeStorage } from '../../src/fakes.ts';
 import { tabStops } from '../../src/focus.ts';
+import { rememberDestination } from '../../src/host-navigation.ts';
 import { DEFAULT_LAYOUT, resizePanel } from '../../src/panels.ts';
 import { buildRegistry } from '../../src/registry.ts';
 import { sectionPayloadsFor } from '../../src/section-payload.ts';
@@ -245,6 +246,32 @@ const lastProps = () => receivedProps[receivedProps.length - 1];
 
 describe('hosted chrome', () => {
   beforeEach(() => { mountedSections.length = 0; receivedProps.length = 0; });
+
+  it('applies the closed inspector to fresh projects while preserving stored layouts and the standalone default', () => {
+    const storage = createFakeStorage();
+    const first = createDesignDomain({ registry: fixtureRegistry, storage });
+    expect(first.core.sessions.get('existing').panels.inspector.collapsed).toBe(false);
+    first.core.sessions.setLastSection('existing', 'review', 'canvas');
+    first.deactivate();
+    const hosted = createDesignDomain({ registry: fixtureRegistry, storage, startInspectorClosed: true });
+    expect(hosted.core.sessions.get('new').panels.inspector.collapsed).toBe(true);
+    expect(hosted.core.sessions.get('existing').panels).toEqual(DEFAULT_LAYOUT);
+  });
+
+  it('remembers only canonical, registered choices and never rewrites a reference or another project', () => {
+    const { core, navSource } = createDesignDomain({ registry: fixtureRegistry, storage: createFakeStorage() });
+    const choose = (destination: string) => rememberDestination(core.sessions, fixtureRegistry, 'alpha', destination);
+    const version = core.sessions.version();
+    for (const destination of ['review/absent', 'review/components', 'review/compare/bad', 'review/compare/item/a', 'bad/route']) {
+      expect(choose(destination)).toBe(false);
+    }
+    expect(core.sessions.version()).toBe(version);
+    expect(choose('review/compare/swipe')).toBe(true);
+    expect(navSource.currentId('alpha', 'review')).toBe('view:compare:swipe');
+    expect(navSource.currentId('alpha', 'review/compare/matrix')).toBe('view:compare:matrix');
+    expect(navSource.currentId('alpha', 'review/compare')).toBe('view:compare:swipe');
+    expect(navSource.currentId('beta', 'review/compare')).toBe('view:compare:strip');
+  });
 
   it.each([null, false] as const)('keeps Design\'s own navigation when no shell hosts it (%s)', async (hosted) => {
     const { screen } = mountDesign({ destination: 'review/canvas', hosted });

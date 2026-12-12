@@ -35,12 +35,24 @@ describe('resolveShellShortcut', () => {
     expect(resolveShellShortcut(key({ key: 'k', metaKey: true }), mac)).toEqual({ type: 'palette' });
   });
 
+  it('opens navigation once and yields to typing, IME, handled keys, and overlays', () => {
+    const toggle = key({ key: '\\', ctrlKey: true });
+    expect(resolveShellShortcut(toggle, win)).toEqual({ type: 'navigation' });
+    expect(resolveShellShortcut(key({ key: '\\', metaKey: true }), mac)).toEqual({ type: 'navigation' });
+    for (const guard of [{ editable: true }, { modalOpen: true }]) {
+      expect(resolveShellShortcut(toggle, { ...win, ...guard })).toBeNull();
+    }
+    for (const flags of [{ repeat: true }, { isComposing: true }, { defaultPrevented: true }]) {
+      expect(resolveShellShortcut({ ...toggle, ...flags }, win)).toBeNull();
+    }
+  });
+
   it('ignores extra modifiers, so Design’s Alt+1…5 and other chords stay Design’s', () => {
     expect(resolveShellShortcut(key({ key: '1', code: 'Digit1', altKey: true }), win)).toBeNull();
     expect(resolveShellShortcut(key({ key: '1', ctrlKey: true, altKey: true }), win)).toBeNull();
     expect(resolveShellShortcut(key({ key: '1', ctrlKey: true, shiftKey: true }), win)).toBeNull();
     expect(resolveShellShortcut(key({ key: 'k', ctrlKey: true, shiftKey: true }), win)).toBeNull();
-    expect(resolveShellShortcut(key({ key: '\\', ctrlKey: true }), win)).toBeNull();
+    expect(resolveShellShortcut(key({ key: '\\', ctrlKey: true, altKey: true }), win)).toBeNull();
     expect(resolveShellShortcut(key({ key: 'F6' }), win)).toBeNull();
     expect(resolveShellShortcut(key({ key: '1' }), win)).toBeNull();
   });

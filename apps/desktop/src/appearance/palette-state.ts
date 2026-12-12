@@ -1,8 +1,12 @@
 import {
-  DEFAULT_PALETTE_ID, PALETTE_IDS, PALETTE_PRESETS, PALETTE_ROLES, isPaletteHex, isPaletteId, isPaletteRole,
+  PALETTE_IDS, PALETTE_PRESETS, PALETTE_ROLES, isPaletteHex, isPaletteId, isPaletteRole,
   paletteTokens, resolvePalette, type PaletteColors, type PaletteId, type PaletteOverrides, type PaletteRole,
 } from '@hq/ui';
 import type { StoragePort } from '../state';
+import { lightTokens } from './light-palette';
+
+/** The desktop starts with neutral surfaces and blue actions. Stored preset choices always win. */
+export const DESKTOP_DEFAULT_PALETTE: PaletteId = 'slate';
 
 /** Owned by this module; the appearance mode stays in `hq.appearance.v1`. */
 export const PALETTE_KEY = 'hq.palette.v1';
@@ -16,7 +20,7 @@ export interface PaletteState {
 const emptyOverrides = (): Record<PaletteId, PaletteOverrides> =>
   Object.fromEntries(PALETTE_IDS.map((id) => [id, {}])) as Record<PaletteId, PaletteOverrides>;
 
-export const DEFAULT_PALETTE_STATE: PaletteState = { preset: DEFAULT_PALETTE_ID, overrides: emptyOverrides() };
+export const DEFAULT_PALETTE_STATE: PaletteState = { preset: DESKTOP_DEFAULT_PALETTE, overrides: emptyOverrides() };
 
 /** Keeps every valid preset id, role and colour; anything else, or unreadable JSON, falls back field by field. */
 export function parsePaletteState(raw: string | null): PaletteState {
@@ -37,7 +41,7 @@ export function parsePaletteState(raw: string | null): PaletteState {
       overrides[id] = kept;
     }
   }
-  return { preset: isPaletteId(candidate.preset) ? candidate.preset : DEFAULT_PALETTE_ID, overrides };
+  return { preset: isPaletteId(candidate.preset) ? candidate.preset : DESKTOP_DEFAULT_PALETTE, overrides };
 }
 
 export function readPaletteState(storage: StoragePort): PaletteState {
@@ -88,18 +92,18 @@ export function isEdited(state: PaletteState, preset: PaletteId): boolean {
   return Object.keys(state.overrides[preset]).length > 0;
 }
 
-/** Inline colour roles written by the last `applyPalette`, so switching to light removes exactly those. */
+/** Inline colour roles written by the last `applyPalette`, so a theme switch removes exactly those. */
 const applied = new WeakMap<HTMLElement, readonly string[]>();
 
 /**
- * Sets the palette's `--hq-*` colour roles on `root` through CSSOM, or removes them when `colors` is null
- * (light mode keeps the generated light tokens). Only colour roles are written; artwork invariants, radius and
+ * Sets the palette's `--hq-*` colour roles on `root` through CSSOM. Light mode overrides only edited roles.
+ * Only colour roles are written; artwork invariants, radius and
  * every other token stay as generated.
  */
-export function applyPalette(root: HTMLElement, colors: PaletteColors | null): void {
+export function applyPalette(root: HTMLElement, colors: PaletteColors | null, light: PaletteOverrides = {}): void {
   for (const name of applied.get(root) ?? []) root.style.removeProperty(name);
-  if (!colors) { applied.delete(root); return; }
-  const tokens = Object.entries(paletteTokens(colors));
+  const tokens = Object.entries(colors ? paletteTokens(colors) : lightTokens(light));
+  if (!tokens.length) { applied.delete(root); return; }
   for (const [name, value] of tokens) root.style.setProperty(name, value!);
   applied.set(root, tokens.map(([name]) => name));
 }

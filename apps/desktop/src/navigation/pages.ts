@@ -1,5 +1,6 @@
 import { DOMAIN_IDS } from '@hq/contracts';
-import { PALETTE_IDS, PALETTE_PRESETS, DEFAULT_PALETTE_ID, type PaletteId, type PaletteRole } from '@hq/ui';
+import { PALETTE_IDS, PALETTE_PRESETS, type PaletteId, type PaletteRole } from '@hq/ui';
+import { DESKTOP_DEFAULT_PALETTE } from '../appearance/palette-state';
 import { DOMAIN_LABELS } from '../domain-metadata';
 import { backChord, domainChord, PALETTE_CHORD, SETTINGS_CHORD, type Chord } from './platform';
 import { parseShortcut, type HostCommandLike } from './host-commands';
@@ -33,7 +34,7 @@ const SWATCH_ROLES = ['canvas', 'surface', 'raised', 'accent', 'text'] as const 
 export function paletteRows(current: PaletteId): PaletteRow[] {
   return PALETTE_IDS.map(id => {
     const preset = PALETTE_PRESETS[id];
-    const tags = [id === current ? 'Current' : null, id === DEFAULT_PALETTE_ID ? 'Default' : null].filter(Boolean).join(' · ');
+    const tags = [id === current ? 'Current' : null, id === DESKTOP_DEFAULT_PALETTE ? 'Default' : null].filter(Boolean).join(' · ');
     return {
       id: `palette:${id}`, title: preset.name, detail: preset.description, action: { type: 'palette', preset: id },
       swatches: SWATCH_ROLES.map(role => preset.colors[role]),
@@ -60,6 +61,7 @@ const known = (title: string, shortcut: Chord | string, detail?: string): Palett
 export function shortcutGroups(mac: boolean, host: readonly HostCommandLike[]): PaletteGroup[] {
   const everywhere: PaletteRow[] = [
     known('Open the command palette', PALETTE_CHORD),
+    known('Toggle navigation', { mod: true, key: '\\' }, 'Outside text fields'),
     known('Open Settings', SETTINGS_CHORD),
     ...DOMAIN_IDS.map((domain, index) => known(`Go to ${DOMAIN_LABELS[domain]}`, domainChord(index))),
     known('Back to where you were', backChord(mac), 'While a Back button is showing'),

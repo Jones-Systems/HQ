@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react';
 import { StatusIndicator } from '@hq/ui';
 import type { Appearance, DomainId, ProjectContext } from '@hq/contracts';
+import type { DesignNavigationSnapshot } from '../../../../modules/design/ui/src/host-navigation';
 import { DOMAIN_LABELS } from '../domain-metadata';
 import { ReturnPill, describeSection } from '../navigation';
 import type { DataSource } from '../services/data-source-status';
@@ -22,6 +23,9 @@ export function destinationLabel(domain: DomainId, destination: string): string 
 }
 
 export interface TopBarProps {
+  readonly inert?: boolean;
+  readonly design?: DesignNavigationSnapshot | null;
+  readonly designHeader?: (element: HTMLElement | null) => void;
   readonly project: ProjectContext;
   readonly recentProjects: readonly RecentProject[];
   readonly fallbackProject: RecentProject;
@@ -48,18 +52,24 @@ export interface TopBarProps {
 export function TopBar(props: TopBarProps) {
   const { domain, settingsOpen, returnLabel } = props;
   const section = settingsOpen ? 'Settings' : DOMAIN_LABELS[domain];
-  const leaf = settingsOpen ? props.settingsCategory ?? null : destinationLabel(domain, props.destination);
+  const leaf = settingsOpen ? props.settingsCategory ?? null : domain === 'wiki' ? null : destinationLabel(domain, props.destination);
+  const design = domain === 'design' ? props.design : null;
+  const project = !settingsOpen && design?.activeProject && design.activeProject.id !== props.project.id ? design.activeProject : null;
   return (
-    <header className="shell-topbar" aria-label="HQ workspace">
-      <span className="shell-brand"><span className="shell-mark">HQ</span></span>
-      <ProjectSwitcher current={props.project} recent={props.recentProjects} fallback={props.fallbackProject} domain={domain}
-        onSelect={props.onSelectProject} onBrowse={props.onBrowseProjects} />
+    <header className="shell-topbar" aria-label="HQ workspace" inert={props.inert || undefined}>
+      {!settingsOpen && design?.sampleDestination
+        ? !project && <span className="shell-sample" title="Session only">Sample</span>
+        : <ProjectSwitcher current={props.project} recent={props.recentProjects} fallback={props.fallbackProject} domain={domain}
+          sourceOnly={!!project} onSelect={props.onSelectProject} onBrowse={props.onBrowseProjects} />}
       {/* While Settings is open the slot is Settings' own Back, to the domain under it; otherwise the reference trail's. */}
       <ReturnPill label={settingsOpen ? DOMAIN_LABELS[domain] : returnLabel} onBack={settingsOpen && props.onCloseSettings ? props.onCloseSettings : props.onBack} />
-      <span className="shell-crumbs">
+      {project && <button type="button" className="shell-active-project" title={project.name}
+        aria-label={`Change project (${project.name})`} onClick={props.onBrowseProjects}>{project.name}</button>}
+      {design && <div className="shell-design-header" ref={props.designHeader} hidden={settingsOpen} />}
+      {(!design || settingsOpen) && <span className="shell-crumbs">
         <span className="shell-crumb-section" aria-current={leaf ? undefined : 'location'}>{section}</span>
         {leaf && <><ShellIcon name="separator" className="shell-crumb-separator" /><span className="shell-crumb-leaf" aria-current="location">{leaf}</span></>}
-      </span>
+      </span>}
       <span className="shell-spacer" />
       {!props.storageAvailable && (
         <span className="shell-storage" title="Preferences apply for this session only. Local storage is unavailable.">

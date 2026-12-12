@@ -14,21 +14,22 @@
  * unavailable. The unbridged workspace keeps its explicit in-memory example labels. The fictional sample opens only by explicit choice.
  * Chrome storage uses guarded localStorage; navigation and deactivation never dispatch work.
  */
-import { createElement, useState, type ComponentType } from 'react';
+import { createElement, useLayoutEffect, useSyncExternalStore, type ComponentType } from 'react';
 import type { ModulePort } from '@hq/contracts';
 import type { DesignDomain } from '../ui/contract.ts';
-import { createProductionDesignDomain } from '../ui/index.ts';
+import { createProductionDesignDomain, designRegistry } from '../ui/index.ts';
+import { rememberDestination, type DesignNavigation, type DesignNavigationSnapshot } from '../ui/src/host-navigation.ts';
 import { createDeactivate, guardedLocalStorage } from './compose/session.ts';
 import './compose/chrome-reset.css';
 import { createBridgeWorkspaceDocuments } from './compose/bridge-documents.ts';
 import { createDesignReferenceReads } from './compose/reference-reads.ts';
+import { createDesignWorkspace } from './compose/workspace.ts';
+import { createDesignSession, DesignSessionProvider } from './compose/design-session.tsx';
 import { useDesignWorkspace } from './compose/workspace-context.tsx';
-import { createDesignWorkspace, type DesignWorkspace } from './compose/workspace.ts';
-import { createDesignSession, DesignSessionProvider, useDesignSession } from './compose/design-session.tsx';
 import type { DesignRuntimePorts } from './compose/runtime-ports.ts';
 
 /** Desktop creates one composition with its enrolled capabilities; construction performs no launch or dispatch. */
-export function createDesignComposition(ports: DesignRuntimePorts = {}) {
+export function createDesignComposition(ports: DesignRuntimePorts = {}, { projectFirst = false } = {}) {
   const transport = globalThis.window?.hqServices?.design;
   const documents = ports.documents !== undefined ? ports.documents
     : typeof transport === 'object' && transport !== null && typeof transport.call === 'function'
@@ -36,27 +37,51 @@ export function createDesignComposition(ports: DesignRuntimePorts = {}) {
   const screenLibrary = ports.screenLibrary ?? (ports.documents === undefined ? globalThis.window?.hqServices?.studio : undefined);
   const workspace = createDesignWorkspace(documents, screenLibrary ? { ...ports, screenLibrary } : ports);
   const referenceReads = createDesignReferenceReads(documents);
-  const domain = createProductionDesignDomain({ storage: guardedLocalStorage() });
+  const domain = createProductionDesignDomain({ storage: guardedLocalStorage(), startInspectorClosed: projectFirst });
   const session = createDesignSession();
-  const sampleChrome = new WeakMap<DesignWorkspace, { readonly domain: typeof domain; destination: string }>();
-  function SampleChrome(props: ModulePort) {
-    const sample = useDesignWorkspace();
-    let chrome = sampleChrome.get(sample);
-    if (chrome === undefined) {
-      chrome = { domain: createProductionDesignDomain({ storage: null }), destination: props.destination };
-      sampleChrome.set(sample, chrome);
-    }
-    const current = chrome;
-    const [destination, setDestination] = useState(current.destination);
-    return createElement(current.domain.Component, { ...props, destination,
-      navigate(next) { current.destination = next; setDestination(next); } });
-  }
+  let sample: typeof domain | null = null;
+  const listeners = new Set<() => void>();
+  let snapshot: DesignNavigationSnapshot = { source: domain.navSource, sampleDestination: null, activeProject: null };
+  const publish = (sampleDestination: string | null, activeProject = sample ? snapshot.activeProject : workspace.activeProject.current()) => {
+    snapshot = { source: (sample ?? domain).navSource, sampleDestination, activeProject };
+    for (const notify of listeners) notify();
+  };
+  // Both stores belong to this composition. A sample never reuses the owner's sessions, or survives Leave sample.
+  session.subscribe(() => {
+    sample = session.mode() === 'sample' ? createProductionDesignDomain({ storage: null, startInspectorClosed: projectFirst }) : null;
+    publish(sample && projectFirst ? 'projects/projects' : null, sample ? null : workspace.activeProject.current());
+  });
+  workspace.activeProject.subscribe(() => { if (!sample) publish(null); });
+  const designNavigation: DesignNavigation = {
+    subscribe(notify) { listeners.add(notify); return () => { listeners.delete(notify); }; },
+    getSnapshot: () => snapshot,
+    choose(projectId, destination) {
+      if (!rememberDestination((sample ?? domain).core.sessions, designRegistry, projectId, destination)) return null;
+      if (!sample) return destination;
+      publish(destination);
+    },
+  };
   function SessionChrome(props: ModulePort) {
-    const { mode } = useDesignSession();
-    return createElement(mode === 'sample' ? SampleChrome : domain.Component, props);
+    const route = useSyncExternalStore(designNavigation.subscribe, designNavigation.getSnapshot, designNavigation.getSnapshot);
+    const current = sample;
+    const shown = useDesignWorkspace();
+    useLayoutEffect(() => {
+      if (!current || shown === workspace) return;
+      // The sample is seeded asynchronously. Observe only its resolved workspace and remember
+      // the initial destination for standalone callers across unmounts, just like a later choice.
+      const update = () => {
+        if (sample === current) publish(snapshot.sampleDestination ?? props.destination, shown.activeProject.current());
+      };
+      update();
+      return shown.activeProject.subscribe(update);
+    }, [current, shown, props.destination]);
+    if (!current) return createElement(domain.Component, props);
+    return createElement(current.Component, { ...props, destination: route.sampleDestination ?? props.destination,
+      navigate(next) { if (sample === current) publish(next); } });
   }
   const Component: ComponentType<ModulePort> = (props) => createElement(DesignSessionProvider, { session, durable: workspace }, createElement(SessionChrome, props));
-  const composed: DesignDomain<ComponentType<ModulePort>> = { ...domain, Component };
+  // Optional capability on the actual module entry. The restricted browser composition supplies no such entry.
+  const composed: DesignDomain<ComponentType<ModulePort>> = { ...domain, Component: Object.assign(Component, { designNavigation }) };
   const flush = createDeactivate(composed);
   return {
     designDomain: composed,
@@ -64,6 +89,7 @@ export function createDesignComposition(ports: DesignRuntimePorts = {}) {
     designReferenceReads: referenceReads,
     /** This composition's navigation as data for a shell to register. Pure: it mounts and loads nothing. */
     designNavSource: domain.navSource,
+    designNavigation,
     designDeactivate() { flush(); void workspace.interactive.deactivate(); },
   };
 }
