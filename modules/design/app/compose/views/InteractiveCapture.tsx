@@ -6,10 +6,12 @@ import { rectFromPoints } from '../../../annotations/src/geometry.ts';
 import { LIMITS } from '../../../annotations/src/validate.ts';
 import { surfaceProps } from '../../../ui/src/theme.ts';
 import { capturePoint, describePreviewError, isViewportImage, validRegion, withinCapture } from '../preview-frame.ts';
+import { draftHold, type CommentDraft, type ReviewDrafts } from '../interactive-drafts.ts';
 import { anchorMatches, type InteractiveSnapshot } from '../interactive-workspace.ts';
 import { EMPTY_EDIT, selectArea } from '../visual-edits.ts';
 import { useDesignWorkspace } from '../workspace-context.tsx';
 import { InteractiveAction } from './InteractiveAction.tsx';
+import { DraftStatus } from './InteractiveDrafts.tsx';
 import { InteractiveEdit, type EditSession } from './InteractiveEdit.tsx';
 
 interface MarkupProps {
@@ -17,6 +19,7 @@ interface MarkupProps {
   readonly version: string;
   readonly image: string;
   readonly snapshot: InteractiveSnapshot;
+  readonly drafts: ReviewDrafts;
   readonly onDone: () => void;
 }
 
@@ -34,7 +37,7 @@ function Mark({ mark }: { mark: AnnotationRef }) {
   </g>;
 }
 
-export function InteractiveCapture({ capture, image, version, snapshot, onDone }: MarkupProps) {
+export function InteractiveCapture({ capture, image, version, snapshot, drafts, onDone }: MarkupProps) {
   const { interactive } = useDesignWorkspace();
   const { viewport, scroll } = capture;
   const instructions = useId();
@@ -43,20 +46,24 @@ export function InteractiveCapture({ capture, image, version, snapshot, onDone }
   const photo = useRef<HTMLImageElement>(null);
   const drag = useRef<{ id: number; start: Point } | null>(null);
   const [loaded, setLoaded] = useState<'loading' | 'ready' | 'failed'>('loading');
-  const [kind, setKind] = useState<'label' | 'box'>('label');
+  const { store } = drafts;
+  const comment = drafts.entries.find((entry): entry is CommentDraft => entry.kind === 'comment' && entry.version === version);
+  const [selection, setSelection] = useState<Pick<CommentDraft, 'tool' | 'points'>>({ tool: 'label', points: [] });
+  const { tool: kind, points } = comment ?? selection;
+  const note = comment?.text ?? '';
   const [cursor, setCursor] = useState<Point>({ x: scroll.x + viewport.w / 2, y: scroll.y + viewport.h / 2 });
-  const [points, setPoints] = useState<readonly Point[]>([]);
-  const [note, setNote] = useState('');
   const [visual, setVisual] = useState<EditSession | null>(null);
-  const busy = snapshot.busy || snapshot.held;
-  const blocked = snapshot.held ? 'Check the earlier save before continuing.'
-    : busy ? 'Wait for the current action to finish.'
+  const hold = draftHold(drafts);
+  const busy = snapshot.busy || snapshot.held || !!hold || !!comment?.pending;
+  const blocked = hold ?? (snapshot.held || comment?.pending ? 'Check the earlier save in Review before continuing.'
+    : snapshot.busy ? 'Wait for the current action to finish.'
     : snapshot.annotations?.snapshot.readOnly ? 'These comments are read-only. This capture cannot accept new marks.'
     : loaded === 'failed' ? 'The image is missing or has a different size. Capture this page again.'
-    : loaded === 'loading' ? 'Loading the captured image…' : null;
+    : loaded === 'loading' ? 'Loading the captured image…' : null);
   const point = points[0];
   const region = kind === 'box' && point ? rectFromPoints(point, points[1] ?? cursor) : null;
-  const complete = kind === 'label' ? !!point : !!point && !!points[1] && validRegion(point, points[1]);
+  const complete = points.every(({ x, y }) => x >= scroll.x && y >= scroll.y && x <= scroll.x + viewport.w && y <= scroll.y + viewport.h)
+    && (kind === 'label' ? !!point : !!point && !!points[1] && validRegion(point, points[1]));
   const reason = blocked ?? (!complete ? (kind === 'label' ? 'Choose a point on the capture.' : 'Choose two different corners of an area.')
     : !note.trim() ? 'Add a comment about this spot.' : null);
   const marks = snapshot.annotations?.snapshot.editor.document.annotations ?? [];
@@ -65,6 +72,12 @@ export function InteractiveCapture({ capture, image, version, snapshot, onDone }
     root.current?.scrollIntoView({ block: 'start' });
     board.current?.focus({ preventScroll: true });
   }, []);
+
+  // Selection alone is transient. Once there is text, keep its geometry on this exact version.
+  function setPoints(next: readonly Point[], tool = kind) {
+    setSelection({ tool, points: next });
+    if (comment && !busy) store.set({ ...comment, tool, points: next });
+  }
 
   function choose(at: Point) {
     setCursor(at);
@@ -119,24 +132,34 @@ export function InteractiveCapture({ capture, image, version, snapshot, onDone }
     setCursor((old) => withinCapture(capture, { x: old.x + dx * step, y: old.y + dy * step }));
   }
 
+  const discard = () => {
+    if (comment) store.clear(comment);
+    onDone();
+  };
   const save = async () => {
-    if (!reason && await interactive.comment(version, kind, points, note)) onDone();
+    if (reason || !comment) return;
+    const result = await store.commit(comment, async () => {
+      if (interactive.snapshot().capture !== capture) return 'refused';
+      const saved = await interactive.comment(version, kind, points, note);
+      return saved ? 'saved' : interactive.snapshot().held ? 'unknown' : 'refused';
+    });
+    if (result === 'saved' && interactive.snapshot().capture === capture) onDone();
   };
   const area = kind === 'box' && point && points[1] ? selectArea(capture, point, points[1]) : null;
 
   return <section ref={root} aria-label="Comment on capture" className="hqw-editor">
-    {visual && <InteractiveEdit session={visual} snapshot={snapshot} onClose={() => setVisual(null)} onSaved={onDone} />}
+    {visual && <InteractiveEdit session={visual} snapshot={snapshot} onClose={() => setVisual(null)} onSaved={discard} />}
     <div className="hqw-actions">
       <h3>Comment on capture</h3>
       <div className="hqw-modes" role="group" aria-label="Comment type">
         {(['label', 'box'] as const).map((tool) => <Button key={tool} size="sm" variant="ghost"
           aria-pressed={kind === tool} disabled={busy} onClick={() => {
-            if (kind !== tool) { setKind(tool); setPoints([]); }
+            if (kind !== tool) setPoints([], tool);
             board.current?.focus({ preventScroll: true });
           }}>{tool === 'label' ? 'Point' : 'Region'}</Button>)}
       </div>
       <span className="hqw-spacer" />
-      <Button size="sm" variant="ghost" disabled={snapshot.busy} onClick={onDone}>Cancel</Button>
+      <Button size="sm" variant="ghost" disabled={snapshot.busy || drafts.committing} onClick={busy ? onDone : discard}>Cancel</Button>
     </div>
     <p className="hqw-muted" id={instructions}>
       {kind === 'label' ? 'Click a spot.' : 'Drag a box or click two corners.'} Use arrow keys to move, Shift for larger steps, Enter to place and Escape to clear.
@@ -168,7 +191,11 @@ export function InteractiveCapture({ capture, image, version, snapshot, onDone }
           : kind === 'box' && point ? 'Choose the opposite corner' : 'Choose where to comment')}
           {!blocked && <> · {Math.round(cursor.x)}, {Math.round(cursor.y)}</>}</p>
         <label className="hqw-stack">Comment<textarea rows={3} placeholder="What would you change here?" value={note} maxLength={LIMITS.note}
-          disabled={busy} onChange={(event) => setNote(event.target.value)} /></label>
+          readOnly={busy} onChange={({ target }) => {
+            if (target.value) store.set({ kind: 'comment', text: target.value, version, points, tool: kind, pending: false });
+            else if (comment) { setSelection({ tool: kind, points }); store.clear(comment); }
+          }} /></label>
+        <DraftStatus drafts={drafts} />
         <div className="hqw-actions">
           <InteractiveAction variant="primary" reason={reason} onClick={() => void save()}>Save comment</InteractiveAction>
           {kind === 'box' && <InteractiveAction reason={blocked ?? (!area ? 'Select an area to mock up.' : null)}

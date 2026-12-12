@@ -5,6 +5,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import type { CatalogEntry } from '@hq/contracts/catalog';
 import type { CaptureRecord, PreviewParams, PreviewSession, PreviewTransport, PreviewValues } from '@hq/contracts/preview';
 import { createBridgeWorkspaceDocuments } from '../bridge-documents.ts';
+import { reviewDraftFor } from '../interactive-drafts.ts';
 import { previewIdentity } from '../preview-navigation.ts';
 import type { InteractiveCatalogItem } from '../runtime-ports.ts';
 import { InteractivePanel } from '../views/InteractivePanel.tsx';
@@ -18,7 +19,7 @@ beforeEach(() => {
 });
 afterEach(async () => { await act(async () => { cleanup(); }); vi.unstubAllGlobals(); vi.restoreAllMocks(); });
 
-async function workbench(qualified = true) {
+async function workbench(qualified = true, storage = createTransportDouble()) {
   const entry: CatalogEntry = {
     sourceProjectId: 'b'.repeat(64) as CatalogEntry['sourceProjectId'], hostId: 'test-host' as CatalogEntry['hostId'],
     rootId: 'site' as CatalogEntry['rootId'], displayName: 'Sample website', revision: 'test-revision', relativePath: 'sample',
@@ -26,7 +27,6 @@ async function workbench(qualified = true) {
     metadata: { experienceKind: 'website', launchStatus: 'available', launchUrl: 'https://example.com/plans#compare' },
   };
   const item: InteractiveCatalogItem = { entry, freshness: 'fresh', hostLabel: 'Fixture' };
-  const storage = createTransportDouble();
   storage.failWith((route) => route === 'event.read' ? { ok: true, value: { events: [], status: { state: 'ok' } } } : undefined);
   const placements: PreviewParams['place'][] = [];
   const opens: PreviewParams['open'][] = [];
@@ -73,13 +73,98 @@ async function workbench(qualified = true) {
   expect(opens).toHaveLength(0);
   await click('Resume Fixture/Sample website');
   await screen.findByRole('button', { name: 'Close preview' });
-  return { workspace, entry, placements, opens, modes, navigate };
+  return { workspace, entry, placements, opens, modes, navigate, storage, drafts: reviewDraftFor(workspace, item) };
 }
 
 async function click(name: string) {
   await waitFor(() => expect(screen.getByRole<HTMLButtonElement>('button', { name }).disabled).toBe(false));
   await act(async () => { fireEvent.click(screen.getByRole('button', { name })); });
 }
+
+async function leave({ drafts }: Awaited<ReturnType<typeof workbench>>) {
+  await act(async () => { cleanup(); await drafts.flush(); });
+}
+
+it('restores proposal text, omitted marks and a pending note edit after Requests without submitting either', async () => {
+  const first = await workbench();
+  await click('Capture');
+  await waitFor(() => {
+    expect(first.workspace.interactive.snapshot().version).toBeTruthy();
+    expect(first.workspace.interactive.snapshot().busy).toBe(false);
+    expect(first.drafts.snapshot().status).toBe('ready');
+  });
+  await act(async () => {
+    const ui = first.workspace.interactive;
+    await ui.comment(ui.snapshot().version!, 'label', [{ x: 40, y: 140 }], 'Stored note');
+  });
+  const write = vi.spyOn(first.workspace.interactive, 'createProposal');
+  fireEvent.click(await screen.findByRole('checkbox', { name: 'Include A' }));
+  await click('Edit');
+  fireEvent.change(screen.getByRole('textbox', { name: 'Note for A' }), { target: { value: 'Pending revision' } });
+  fireEvent.change(screen.getByRole('textbox', { name: 'Change proposal' }), { target: { value: 'Revise the heading' } });
+  await click('Open Requests');
+  expect(first.navigate).toHaveBeenCalledWith({ nav: 'requests', section: 'requests' });
+  await leave(first);
+  expect(write).not.toHaveBeenCalled();
+
+  const second = await workbench(true, first.storage);
+  const previous = await screen.findByRole<HTMLTextAreaElement>('textbox', { name: 'Previous proposal' });
+  expect(previous.value).toBe('Revise the heading');
+  expect(previous.readOnly).toBe(true);
+  expect(screen.queryByRole('textbox', { name: 'Note for A' })).toBeNull();
+  await click('Capture');
+  expect((await screen.findByRole<HTMLTextAreaElement>('textbox', { name: 'Note for A' })).value).toBe('Pending revision');
+  expect(screen.getByRole<HTMLTextAreaElement>('textbox', { name: 'Change proposal' }).value).toBe('Revise the heading');
+  expect(screen.getByRole<HTMLInputElement>('checkbox', { name: 'Include A' }).checked).toBe(false);
+  expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Save unsent request' }).disabled).toBe(true);
+  expect(second.workspace.interactive.snapshot().annotations?.snapshot.editor.document.annotations[0]?.note).toBe('Stored note');
+  expect(await second.workspace.closure.requests.store.listRequests()).toEqual([]);
+  await click('Cancel');
+  await click('Clear');
+  await leave(second);
+
+  await workbench(true, first.storage);
+  await click('Capture');
+  await screen.findByRole('button', { name: 'Edit' });
+  expect(screen.getByRole<HTMLTextAreaElement>('textbox', { name: 'Change proposal' }).value).toBe('');
+  expect(screen.queryByRole('textbox', { name: 'Note for A' })).toBeNull();
+});
+
+it('keeps a new point comment on its exact capture and asks before reusing a Pick note in a new preview', async () => {
+  const first = await workbench();
+  await click('Pick element');
+  await waitFor(() => expect(screen.getByRole<HTMLInputElement>('textbox', { name: 'Comment for next mark' }).disabled).toBe(false));
+  fireEvent.change(screen.getByRole('textbox', { name: 'Comment for next mark' }), { target: { value: 'Future mark' } });
+  await click('Comment');
+  const editor = within(await screen.findByRole('region', { name: 'Comment on capture' }));
+  const photo = editor.getByRole<HTMLImageElement>('img');
+  Object.defineProperties(photo, { naturalWidth: { value: 1024 }, naturalHeight: { value: 720 } });
+  fireEvent.load(photo);
+  fireEvent.keyDown(editor.getByRole('button', { name: 'Mark captured image' }), { key: 'Enter' });
+  fireEvent.change(editor.getByRole('textbox', { name: 'Comment' }), { target: { value: 'Point comment' } });
+  await leave(first);
+
+  const second = await workbench(true, first.storage);
+  await screen.findByText('Future mark');
+  await click('Pick element');
+  const input = screen.getByRole<HTMLInputElement>('textbox', { name: 'Comment for next mark' });
+  expect(input.value).toBe('');
+  await click('Use for next mark');
+  expect(input.value).toBe('Future mark');
+  await click('Comment');
+  const resumed = within(await screen.findByRole('region', { name: 'Comment on capture' }));
+  expect(resumed.getByRole<HTMLTextAreaElement>('textbox', { name: 'Comment' }).value).toBe('Point comment');
+  const image = resumed.getByRole<HTMLImageElement>('img');
+  Object.defineProperties(image, { naturalWidth: { value: 1024 }, naturalHeight: { value: 720 } });
+  fireEvent.load(image);
+  expect(resumed.getByText(/Point selected/)).toBeTruthy();
+  await click('Save comment');
+  await screen.findByRole('checkbox', { name: 'Include A' });
+  await waitFor(() => expect(second.drafts.snapshot().committing).toBe(false));
+  expect(second.drafts.snapshot().entries).toEqual([]);
+  expect(second.drafts.snapshot().nextNote).toBe('Future mark');
+  expect(second.workspace.interactive.snapshot().annotations?.snapshot.editor.document.annotations).toHaveLength(1);
+});
 
 it('closes a changed enrollment before Capture and leaves the preview closed', async () => {
   const { workspace, entry, opens } = await workbench();

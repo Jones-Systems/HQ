@@ -142,6 +142,7 @@
 .hqw-check strong { color: var(--hq-accent-text); }
 .hqw-check span { min-width: 0; max-height: 5lh; overflow: auto; }
 .hqw-note { white-space: pre-wrap; }
+.hqw-recovery { max-height: 8lh; overflow: auto; user-select: text; }
 .hqw-includes > :not(summary) { display: block; margin-top: var(--hq-space-xs); }
 .hqw-includes code { color: var(--hq-text-muted); }
 .hqw-includes mark { background: var(--hq-surface-selected); color: var(--hq-text-selected); }

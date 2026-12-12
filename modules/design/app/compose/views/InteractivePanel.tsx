@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } fr
 import { Button, IconButton, StatusChip } from '@hq/ui';
 import type { DesignSectionProps } from '../../../ui/contract.ts';
 import { previewSourceKey } from '../interactive-workspace.ts';
+import { draftHold, reviewDraftFor, type ReviewDraftStore } from '../interactive-drafts.ts';
 import { describePreviewError, fitFrame, frameFullyVisible, reviewBeside, stageHeightBudget, type FrameBox, type FrameFit } from '../preview-frame.ts';
 import { findPreview, openPreviewSource, PREVIEW_SIZES, previewCollection, previewGroups, previewIdentity, previewKey, previewKind, previewUnavailableReason, previewViewport } from '../preview-navigation.ts';
 import { catalogProject, interactiveTarget, type InteractiveCatalogItem } from '../runtime-ports.ts';
@@ -9,7 +10,7 @@ import { matchesPreview, samePreviewSource } from '../source-binding.ts';
 import { useDesignProject, useDesignWorkspace } from '../workspace-context.tsx';
 import { InteractiveAction } from './InteractiveAction.tsx';
 import { InteractiveCapture } from './InteractiveCapture.tsx';
-import { CapturedFlow, InteractiveReview, type PreviewDraft } from './InteractiveReview.tsx';
+import { CapturedFlow, InteractiveReview } from './InteractiveReview.tsx';
 import { SourceBinding } from './SourceBinding.tsx';
 import './interactive-workbench.css';
 
@@ -17,6 +18,8 @@ const MODES = [{ tool: null, label: 'Browse', short: 'Browse' }, { tool: 'pick',
   { tool: 'cite', label: 'Cite selected text', short: 'Cite' }] as const;
 const OVERLAYS = '[role="dialog"], [aria-modal="true"], dialog[open], [data-hq-overlay="open"]';
 const RESIZE_HINT = 'Changing size reloads this page. Unsaved changes on the site may be lost.';
+const noDraft = (): ReturnType<ReviewDraftStore['snapshot']> | null => null;
+const noSubscription = () => () => {};
 const paths = {
   back: 'M19 12H5m6 6-6-6 6-6', forward: 'M5 12h14m-6-6 6 6-6 6', close: 'M6 6l12 12M18 6 6 18',
   comment: 'M4 4h16v13H9l-5 4zM8 9h8m-8 4h5',
@@ -51,7 +54,8 @@ function innerBox(element: HTMLElement): FrameBox {
  * The frame element is sized to the logical viewport and is the only region the view may occupy.
  */
 export function InteractivePanel({ context: shell, navigate }: Pick<DesignSectionProps, 'context' | 'navigate'>) {
-  const { interactive, projectPreviews } = useDesignWorkspace();
+  const workspace = useDesignWorkspace();
+  const { interactive, projectPreviews } = workspace;
   const context = useDesignProject(shell);
   const snapshot = useSyncExternalStore(interactive.subscribe, interactive.snapshot, interactive.snapshot);
   const { selected, session, annotations, capture, error, version, image } = snapshot;
@@ -69,10 +73,33 @@ export function InteractivePanel({ context: shell, navigate }: Pick<DesignSectio
   const review = useRef<HTMLElement>(null);
   const [route, setRoute] = useState('');
   const [device, setDevice] = useState('auto');
-  const [draft, setDraft] = useState<PreviewDraft | null>(null);
+  const store = session && selected && context.id === catalogProject(selected).id ? reviewDraftFor(workspace, selected) : null;
+  const local = useSyncExternalStore(store?.subscribe ?? noSubscription, store?.snapshot ?? noDraft, noDraft);
+  const drafts = store && local ? { store, ...local } : null;
+  const draftBusy = !drafts || !!draftHold(drafts);
+  // Pick and Cite consume the controller's note before the mark write finishes. Keep the
+  // local copy until that exact note was consumed and the annotation save was confirmed.
+  const armed = useRef<{ sessionId: string; text: string; store: ReviewDraftStore } | null>(null);
+  const note = annotations?.snapshot.pendingNote;
+  useEffect(() => {
+    if (!session || !store) { armed.current = null; return; }
+    if (note && local?.status === 'loading') {
+      armed.current = null;
+      annotations?.setPendingNote('');
+      return;
+    }
+    if (note) armed.current = { sessionId: session.sessionId, text: note, store };
+    const prior = armed.current;
+    const created = annotations?.snapshot.lastOutcome;
+    if (!note && prior?.store === store && prior.sessionId === session.sessionId && annotations?.snapshot.save === 'saved'
+      && created?.status === 'applied' && created.created?.note === prior.text && store.snapshot().nextNote === prior.text) {
+      armed.current = null;
+      store.nextNote('');
+    }
+  }, [session, annotations, note, snapshot, store, local?.status]);
   const [editorVersion, setEditorVersion] = useState<string | null>(null);
   const [explanation, explain] = useState<string | null>(null);
-  const editing = !!version && !!image && !!capture && editorVersion === version;
+  const editing = !!drafts && !!version && !!image && !!capture && editorVersion === version;
   const suspended = useRef(false);
   suspended.current = editing || session?.status === 'crashed';
   const [fit, setFit] = useState<FrameFit | null>(null);
@@ -399,8 +426,9 @@ export function InteractivePanel({ context: shell, navigate }: Pick<DesignSectio
             {session.status === 'crashed' && <StatusChip tone="danger" label="Crashed" detail="Close and reopen" />}
             {error ? <p role="alert" className="hqw-message" title={error}>{describePreviewError(error)}</p>
               : <p role="status" className="hqw-message" title={message}>{message}</p>}
-            {marking && annotations && <input className="hqw-comment" aria-label="Comment for next mark" placeholder="Optional comment" maxLength={4000}
-              value={annotations.snapshot.pendingNote} onChange={(event) => annotations.setPendingNote(event.target.value)} />}
+            {marking && annotations && drafts && <input className="hqw-comment" aria-label="Comment for next mark" placeholder="Optional comment" maxLength={4000}
+              disabled={draftBusy || busy || (!!drafts.nextNote && !note)} value={note}
+              onChange={({ target }) => { drafts.store.nextNote(target.value); annotations.setPendingNote(target.value); }} />}
           </div>
           <div ref={stage} className="hqw-stage" style={fit ? { height: fit.height } : undefined}>
             <div ref={frame} aria-label="Host live preview surface" className="hqw-frame"
@@ -418,12 +446,13 @@ export function InteractivePanel({ context: shell, navigate }: Pick<DesignSectio
             {selected.project ? <>Saving captures to <strong>{selected.project.name}</strong>.</> : 'Captures stay with this source.'}
             {' '}Close the preview to change the destination.
           </p>}
-          <InteractiveReview snapshot={snapshot} navigate={navigate} onBrowse={showPreview}
-            onMark={() => { annotations?.selectTool(null); setEditorVersion(version); }} draft={draft} setDraft={setDraft} />
+          {drafts ? <InteractiveReview snapshot={snapshot} navigate={navigate} onBrowse={showPreview}
+            onMark={() => { annotations?.selectTool(null); setEditorVersion(version); }} drafts={drafts} />
+            : <p role="status">Reopen this preview in its project to review drafts.</p>}
         </aside>
       </div>
-      {editing && version && capture && image && <InteractiveCapture key={version} capture={capture} version={version} image={image}
-        snapshot={snapshot} onDone={showReview} />}
+      {editing && version && capture && image && drafts && <InteractiveCapture key={version} capture={capture} version={version} image={image}
+        snapshot={snapshot} drafts={drafts} onDone={showReview} />}
     </>}
   </section>;
 }
