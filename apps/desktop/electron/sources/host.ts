@@ -32,7 +32,7 @@ export async function preserveLegacyCatalog(userData: string) {
 }
 export function createSourceHost(options: {
   userData: string;
-  catalog: { call(route: unknown, params: unknown): Promise<DesignStorageResult<unknown>> };
+  catalog: { call(route: unknown, params: unknown, purpose?: 'inventory'): Promise<DesignStorageResult<unknown>> };
   jones: { projects(hostId?: string): Promise<unknown>; environment(hostId?: string): Promise<{ hostId: string; fingerprint: string }> };
   store?: JsonStore<State>; mappers?: () => Promise<RegistryMappers>; fetch?: FetchPort;
   generations?: GenerationConsumer;
@@ -97,7 +97,7 @@ export function createSourceHost(options: {
     try {
       if (source.kind === 'local') {
         if (await localRoot() !== source.rootId) throw Error('Local selection changed');
-        const value = await options.catalog.call('catalog.snapshot', {}); if (!value.ok) throw Error('Local source unavailable'); snapshot = value.value as CatalogSnapshot;
+        const value = await options.catalog.call('catalog.snapshot', {}, 'inventory'); if (!value.ok) throw Error('Local source unavailable'); snapshot = value.value as CatalogSnapshot;
         if (await localRoot() !== source.rootId) throw Error('Local selection changed');
       } else {
         const context = { hostId: source.hostId, rootId: source.rootId, generation: next.generation, observedAt: new Date().toISOString(), hostFingerprint: `sha256:${hash(source.hostId)}` };

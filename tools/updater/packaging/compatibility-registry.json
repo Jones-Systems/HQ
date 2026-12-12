@@ -47,7 +47,7 @@
         "apps/desktop/electron/screen-folders.ts",
         "apps/desktop/electron/studio-builds"
       ],
-      "sha256": "b377a8d14cc2e385f6d19bb84d2a19e004f20d662afe85dc7fefce93f8286ea3"
+      "sha256": "9313540dc46aba43daff01c1f03eca0d52d9ffafd5a96b5d003787dc2dec93f9"
     },
     {
       "id": "design-store-compare",

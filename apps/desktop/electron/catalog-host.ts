@@ -76,7 +76,7 @@ export function createCatalogHost(persistence: CatalogPersistence, choose: Choos
     if (await realpath(root.path) !== root.canonical || !(await stat(root.canonical)).isDirectory()) throw Error('Selected root unavailable');
   }
   return {
-    async call(route: unknown, params: unknown): Promise<DesignStorageResult<unknown>> {
+    async call(route: unknown, params: unknown, purpose: 'design' | 'inventory' = 'design'): Promise<DesignStorageResult<unknown>> {
       if (!record(params) || !['catalog.roots', 'catalog.chooseRoot', 'catalog.forget', 'catalog.snapshot', 'catalog.preview'].includes(String(route))) return { ok: false, kind: 'invalid' };
       if (route === 'catalog.preview') {
         if (!keys(params, ['ref']) || !record(params.ref) || !keys(params.ref, ['digest', 'mediaType', 'bytes'], ['w', 'h']) || typeof params.ref.digest !== 'string' || !/^sha256:[a-f0-9]{64}$/.test(params.ref.digest) || !['image/png', 'image/jpeg', 'image/webp'].includes(String(params.ref.mediaType)) || !Number.isSafeInteger(params.ref.bytes) || (params.ref.bytes as number) < 0 || (params.ref.bytes as number) > 5 * 1024 * 1024 || ['w', 'h'].some(k => k in (params.ref as object) && (!Number.isSafeInteger((params.ref as Record<string, unknown>)[k]) || ((params.ref as Record<string, number>)[k]!) <= 0))) return { ok: false, kind: 'invalid' };
@@ -91,6 +91,8 @@ export function createCatalogHost(persistence: CatalogPersistence, choose: Choos
             if (!isAbsolute(selected)) return unavailable();
             const canonical = await realpath(selected);
             if (!(await stat(canonical)).isDirectory()) return unavailable();
+            // As with cancellation, the renderer gets the same roots and will not rescan.
+            if (current.root?.canonical === canonical && current.root.path === selected) return { ok: true, value: roots(current) };
             const rootId = current.root?.canonical === canonical ? current.root.rootId : randomUUID() as RootId;
             // A generic label avoids disclosing path components in the renderer.
             const next = { ...current, root: { rootId, label: 'Selected local directory', path: selected, canonical } };
@@ -114,7 +116,9 @@ export function createCatalogHost(persistence: CatalogPersistence, choose: Choos
             if (captured.epoch !== epoch || captured.scan !== scan) return unavailable();
             await checkRoot(captured.root);
             if (built.snapshot.hostId !== 'laptop-local' || built.snapshot.generation !== captured.generation) return unavailable();
-            reader = { built, epoch, root: captured.root };
+            // A Settings scan updates inventory only. Its digest lookup may now point
+            // at a different child, and cannot serve the previous Design cards.
+            if (purpose === 'design') reader = { built, epoch, root: captured.root };
             return { ok: true, value: built.snapshot };
           });
         }

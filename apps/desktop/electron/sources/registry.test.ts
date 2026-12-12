@@ -138,6 +138,7 @@ it('reconciles an uncertain registry write from storage without retrying it or s
 it('keeps a same-root failure offline but never merges or exposes the replaced or forgotten folder', async () => {
   const f = registry();
   const [first] = await read(f.host, 'chooseLocal', {});
+  expect(f.catalog.call).toHaveBeenCalledWith('catalog.snapshot', {}, 'inventory');
   const params = { sourceId: first!.sourceId };
   expect(interactiveTarget((await read(f.host, 'list', {}))[0]!)?.url).toBe(loopback);
   f.local.offline = true;
