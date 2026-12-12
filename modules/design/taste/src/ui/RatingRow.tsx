@@ -63,10 +63,14 @@ export function RatingRow({ slot, name, disabled, onRate, labels, anchors }: {
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
     const inputs = [...(scaleRef.current?.querySelectorAll<HTMLInputElement>('input[type="radio"]') ?? [])];
     const index = inputs.indexOf(document.activeElement as HTMLInputElement);
-    if (index < 0 || event.ctrlKey || event.metaKey || event.altKey) return;
-    if (event.key === 'Enter') {
+    if (index < 0 || event.ctrlKey || event.metaKey || event.altKey || event.shiftKey || event.nativeEvent.isComposing) return;
+    const score = RATING_VALUES.find((value) => String(value) === event.key);
+    if (event.key === 'Enter' || score !== undefined) {
       event.preventDefault();
-      if (!inputs[index]?.checked) inputs[index]?.click();
+      if (event.repeat) return;
+      const input = inputs[score !== undefined ? score - 1 : index];
+      input?.focus();
+      if (!input?.checked) input?.click();
       return;
     }
     const target = scaleFocusTarget(event.key, index, inputs.length);
@@ -86,7 +90,7 @@ export function RatingRow({ slot, name, disabled, onRate, labels, anchors }: {
         {RATING_VALUES.map((value) => <label key={value} className="taste-point hq-press" data-checked={current === value || undefined}
           title={labels?.[value]}>
           <input type="radio" name={name} value={value} checked={current === value}
-            aria-label={labels ? `${slot.label}: ${value}, ${labels[value]}` : `${slot.label}: ${value} of 5`}
+            aria-keyshortcuts={String(value)} aria-label={labels ? `${slot.label}: ${value}, ${labels[value]}` : `${slot.label}: ${value} of 5`}
             onChange={() => { refocus.current = value; onRate(value); }} />
           <span aria-hidden="true">{value}</span>
         </label>)}

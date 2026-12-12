@@ -30,6 +30,10 @@ export interface TasteQueueValue {
   readonly onSkipped: (item: TasteQueueItem) => void;
   /** Section title for `from` ("From References"). Defaults to the humanised section id. */
   readonly originLabel?: (from: string) => string;
+  /** In-app return route for the current item, resolved by the composition. */
+  readonly source?: { readonly label: string; readonly open: () => void };
+  /** Optional local recovery for a reference queued before its source image finished loading. */
+  readonly readImage?: () => Promise<string | null>;
 }
 
 export const TasteQueueContext = createContext<TasteQueueValue | null>(null);
