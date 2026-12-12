@@ -4,6 +4,7 @@ import type { SurfaceProps } from '../../../ui/contract.ts';
 import { CaptureBody, createCanvasRenderers } from '../../../app/compose/canvas-renderers.tsx';
 import type { CaptureValue, FlowSummary, LoadCache, Loaded } from '../../../app/compose/canvas-load-cache.ts';
 import { PROJECT_VERSIONS_PROVIDER_ID } from '../../../app/compose/project-versions.ts';
+import { COMPONENTS_PROVIDER_ID } from '../../../components/src/review/canvas-provider.ts';
 import { FLOWS_PROVIDER_ID } from '../../../flows/src/canvas.ts';
 import { addPlacement } from '../../src/arrangement.ts';
 import { canvasItemId, providerId, type CanvasItemDescriptor, type Placement } from '../../src/contract.ts';
@@ -123,8 +124,24 @@ describe('canvas renderers', () => {
     expect(renderToStaticMarkup(<>{faceBody(failed)}</>)).toContain('Flow map unavailable');
   });
 
-  it('only covers the providers it knows, leaving the rest to the canvas placeholder', () => {
-    expect(Object.keys(renderers()).sort()).toEqual([FLOWS_PROVIDER_ID, PROJECT_VERSIONS_PROVIDER_ID].sort());
+  it('distinguishes component variants from motion studies without running either one', () => {
+    const draw = renderers()[COMPONENTS_PROVIDER_ID]!;
+    const symbol = (kind: string) => {
+      const drawn = draw(descriptor({ kind, provenance: 'component-sandbox' }), placement);
+      const markup = renderToStaticMarkup(<>{faceBody(drawn)}</>);
+      expect(markup).toContain('<svg');
+      expect(markup).toContain('aria-hidden="true"');
+      expect(markup).toContain('focusable="false"');
+      expect(markup).not.toMatch(/<(iframe|img|button|text|animate)\b/u);
+      return markup;
+    };
+    expect(symbol('component-variant')).not.toEqual(symbol('motion-study'));
+  });
+
+  it('leaves unknown providers and unknown component kinds to the canvas placeholder', () => {
+    const known = renderers();
+    expect(Object.keys(known).sort()).toEqual([COMPONENTS_PROVIDER_ID, FLOWS_PROVIDER_ID, PROJECT_VERSIONS_PROVIDER_ID].sort());
+    expect(known[COMPONENTS_PROVIDER_ID]!(descriptor({ kind: 'unknown' }), placement)).toBeNull();
   });
 });
 

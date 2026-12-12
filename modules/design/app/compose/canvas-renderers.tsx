@@ -1,5 +1,5 @@
 /**
- * Composition supplies project thumbnails, flow summaries and linked references. Images load lazily.
+ * Composition supplies project thumbnails, component symbols, flow summaries and linked references. Images load lazily.
  * The canvas adds the caption outside the image so a renderer never draws over its own capture.
  */
 import { useCallback, useEffect, useSyncExternalStore } from 'react';
@@ -7,6 +7,7 @@ import { Skeleton } from '@hq/ui';
 import type { DesignSectionProps } from '../../ui/contract.ts';
 import type { CanvasItemRenderer } from '../../canvas/src/view/index.ts';
 import { PROVENANCE_LABELS } from '../../canvas/src/inspector.ts';
+import { COMPONENTS_PROVIDER_ID } from '../../components/src/review/canvas-provider.ts';
 import { FLOWS_PROVIDER_ID } from '../../flows/src/canvas.ts';
 import { captureKey, type CaptureValue, type FlowSummary, type Loaded, type LoadCache } from './canvas-load-cache.ts';
 import { PROJECT_VERSIONS_PROVIDER_ID } from './project-versions.ts';
@@ -50,6 +51,20 @@ function FlowBody({ cache, entityId, kind }: { cache: LoadCache<FlowSummary>; en
   return <div className="hq-canvas-summary"><strong>{title}</strong><span>{label} · {steps} {steps === 1 ? 'step' : 'steps'}</span></div>;
 }
 
+// Keep the symbol independent of text size. The frame owns the name and decides when a caption fits.
+const componentRenderer: CanvasItemRenderer = ({ kind, intrinsicSize, provenance }) => {
+  if (kind !== 'component-variant' && kind !== 'motion-study') return null;
+  const variant = kind === 'component-variant';
+  return {
+    body: <svg className="hq-canvas-component-mark" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true" focusable="false">
+      {variant
+        ? <path d="M12 0 17 5 12 10 7 5ZM5 7 10 12 5 17 0 12ZM19 7 24 12 19 17 14 12ZM12 14 17 19 12 24 7 19Z" />
+        : <><path d="M15 4 23 12 15 20 7 12Z" /><path d="M4 7h4M1 12h3M4 17h4" stroke="currentColor" strokeWidth="2" strokeLinecap="round" /></>}
+    </svg>,
+    meta: `${variant ? 'Component variant' : 'Motion study'} · ${intrinsicSize.width}×${intrinsicSize.height} · ${PROVENANCE_LABELS[provenance]}`,
+  };
+};
+
 interface ReferenceRenderer {
   readonly provider: ReferenceCanvasProvider;
   readonly images: LoadCache<CaptureValue>;
@@ -83,6 +98,7 @@ export function createCanvasRenderers(options: {
   const { captures, flows, references, surface } = options;
   return {
     ...(references ? { [REFERENCES_PROVIDER_ID]: referenceRenderer(references, surface) } : {}),
+    [COMPONENTS_PROVIDER_ID]: componentRenderer,
     [PROJECT_VERSIONS_PROVIDER_ID]: (descriptor) => ({
       body: <CaptureBody cache={captures} entityId={descriptor.ref.entityId} revision={descriptor.ref.revision} title={descriptor.title} surface={surface} />,
       meta: `${descriptor.intrinsicSize.width}×${descriptor.intrinsicSize.height} · ${PROVENANCE_LABELS[descriptor.provenance]}`,

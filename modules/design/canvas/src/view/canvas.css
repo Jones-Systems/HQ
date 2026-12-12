@@ -181,6 +181,11 @@
 /* Item bodies drawn by root's renderers. `.hq-canvas-capture` is the preserved-content well for a capture. */
 .hq-canvas-capture { position: absolute; inset: 0; display: grid; grid-template: minmax(0, 1fr) / minmax(0, 1fr); }
 .hq-canvas-capture > img { min-width: 0; min-height: 0; width: 100%; height: 100%; object-fit: contain; pointer-events: none; user-select: none; -webkit-user-drag: none; }
+.hq-canvas-component-mark {
+  position: absolute; inset: 0; margin: auto; pointer-events: none;
+  width: min(75%, 32px / var(--hq-canvas-zoom)); height: min(75%, 32px / var(--hq-canvas-zoom));
+  color: var(--hq-accent-strong, var(--hq-accent));
+}
 .hq-canvas-skeleton { position: absolute; inset: 0; display: block; }
 .hq-canvas-skeleton .hq-skeleton { width: 100%; height: 100%; border-radius: 0; }
 .hq-canvas-placeholder, .hq-canvas-summary {
