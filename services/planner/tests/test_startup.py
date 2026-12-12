@@ -1,11 +1,17 @@
-"""Binding must not wait for reverse DNS before Planner reports readiness."""
+"""Binding must not wait for reverse DNS before Planner reports readiness,
+and reopening a read-only or query-only store must fail closed at startup."""
 
+import os
 import socket
+import sqlite3
 import unittest
 from types import SimpleNamespace
 from unittest.mock import patch
 
+from support import StoreTestCase
+
 from planning.server import ThreadingHTTPServer
+from planning.store import Store
 
 
 class StartupTests(unittest.TestCase):
@@ -30,3 +36,42 @@ class StartupTests(unittest.TestCase):
     def test_ipv6_subclass_inherits_bind_without_reverse_dns(self):
         server_type = type("ThreadingHTTPServerV6", (ThreadingHTTPServer,), {"address_family": socket.AF_INET6})
         self.assert_bind_without_reverse_dns(server_type, ("::1", 43211, 0, 0))
+
+
+class StoreStartupTests(StoreTestCase):
+    def test_reopen_fails_closed_on_readonly_or_query_only_store(self):
+        self.store.close()
+        real_connect = sqlite3.connect
+
+        with self.subTest(mode="query_only"):
+            opened = []
+
+            def connect_query_only(*args, **kwargs):
+                conn = real_connect(*args, **kwargs)
+                conn.execute("PRAGMA query_only=ON")
+                opened.append(conn)
+                return conn
+
+            try:
+                with patch.object(sqlite3, "connect", connect_query_only), self.assertRaises(sqlite3.OperationalError):
+                    Store(self.db_path)
+            finally:
+                for conn in opened:
+                    conn.close()
+
+        with self.subTest(mode="readonly_file"):
+            opened = []
+
+            def track_connect(*args, **kwargs):
+                conn = real_connect(*args, **kwargs)
+                opened.append(conn)
+                return conn
+
+            os.chmod(self.db_path, 0o444)
+            try:
+                with patch.object(sqlite3, "connect", track_connect), self.assertRaises(sqlite3.OperationalError):
+                    Store(self.db_path)
+            finally:
+                for conn in opened:
+                    conn.close()
+                os.chmod(self.db_path, 0o600)

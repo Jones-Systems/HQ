@@ -17,19 +17,17 @@ import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
+SCRATCH = ROOT / "tests" / ".scratch"
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 
-def scratch_root() -> Path:
-    """Honor TMPDIR (e.g., /dev/shm tmpfs in CI) when set; fall back to tests/.scratch."""
+def scratch_location() -> tuple[Path, str, bool]:
+    """Use private dirs directly in TMPDIR (e.g., /dev/shm in CI) when set; fall back to tests/.scratch."""
     tmpdir = os.environ.get("TMPDIR")
     if tmpdir:
-        return Path(tmpdir) / "hq-planner-scratch"
-    return ROOT / "tests" / ".scratch"
-
-
-SCRATCH = scratch_root()
+        return Path(tmpdir), "hq-planner-store-", False
+    return SCRATCH, "store-", True
 
 
 def _terminate(signum, frame):
@@ -54,9 +52,11 @@ class StoreTestCase(unittest.TestCase):
             self.doCleanups()
 
     def setUp(self):
-        self._scratch = scratch_root()
-        self._scratch.mkdir(parents=True, exist_ok=True)
-        self._tmp = tempfile.TemporaryDirectory(dir=self._scratch, prefix="store-")
+        parent, prefix, managed = scratch_location()
+        self._managed_scratch = parent if managed else None
+        if managed:
+            parent.mkdir(exist_ok=True)
+        self._tmp = tempfile.TemporaryDirectory(dir=parent, prefix=prefix)
         self.addCleanup(self._cleanup)
         from planning.store import Store
 
@@ -70,10 +70,11 @@ class StoreTestCase(unittest.TestCase):
                 store.close()
         finally:
             self._tmp.cleanup()
-        try:
-            self._scratch.rmdir()
-        except OSError:
-            pass  # another test still owns a directory there, or it is already gone
+        if self._managed_scratch is not None:
+            try:
+                self._managed_scratch.rmdir()
+            except OSError:
+                pass  # another test still owns a directory there, or it is already gone
 
     def reopen(self):
         from planning.store import Store

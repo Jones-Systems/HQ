@@ -159,9 +159,9 @@ class Store:
                         initialized = True
             except sqlite3.OperationalError:
                 pass
-            if not initialized:
-                self._conn.execute("BEGIN IMMEDIATE")
-                try:
+            self._conn.execute("BEGIN IMMEDIATE")
+            try:
+                if not initialized:
                     for stmt in _SCHEMA_STATEMENTS:
                         self._conn.execute(stmt)
                     row = self._conn.execute("SELECT value FROM meta WHERE key='schema_version'").fetchone()
@@ -174,10 +174,14 @@ class Store:
                     floor = 0 if count < MAX_REMEMBERED_REQUESTS else self._version(self._conn)
                     self._conn.execute("INSERT OR IGNORE INTO meta VALUES ('request_evicted_through_version', ?)",
                                        (str(floor),))
-                    self._conn.execute("COMMIT")
-                except BaseException:
-                    self._rollback()
-                    raise
+                else:
+                    # Fail closed at startup on read-only / query_only databases without dirtying pages on writable reopens.
+                    self._conn.execute("INSERT OR IGNORE INTO meta VALUES ('schema_version', ?)",
+                                       (str(SCHEMA_VERSION),))
+                self._conn.execute("COMMIT")
+            except BaseException:
+                self._rollback()
+                raise
 
     def close(self) -> None:
         with self._lock:

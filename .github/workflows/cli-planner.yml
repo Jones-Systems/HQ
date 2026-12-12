@@ -65,4 +65,4 @@ jobs:
         run: PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s tests -t tests
       - name: Test Planner Node client
         working-directory: services/planner
-        run: node --test 'tests/*.test.mjs'
+        run: node --test --test-concurrency=1 'tests/*.test.mjs'

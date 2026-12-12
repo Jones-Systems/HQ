@@ -39,8 +39,9 @@ class ContractDrift(unittest.TestCase):
 
     def test_disposable_service_cleanup_on_failure_and_interrupt(self):
         generator = module("generate")
-        scratch = generator.scratch_root()
-        before = set(scratch.iterdir()) if scratch.exists() else set()
+        parent, prefix, _ = generator.scratch_location()
+        owned = lambda: {p.name for p in parent.iterdir() if p.name.startswith(prefix)} if parent.exists() else set()
+        before = owned()
         for failure in (RuntimeError, KeyboardInterrupt):
             with self.subTest(failure=failure.__name__), self.assertRaises(failure):
                 with generator.service() as port:
@@ -48,4 +49,4 @@ class ContractDrift(unittest.TestCase):
             with self.assertRaises(OSError):
                 with socket.create_connection(("127.0.0.1", port), timeout=1):
                     self.fail("Disposable service still accepts connections")
-            self.assertEqual(set(scratch.iterdir()) if scratch.exists() else set(), before)
+            self.assertEqual(owned(), before)

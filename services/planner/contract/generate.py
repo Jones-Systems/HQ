@@ -48,23 +48,25 @@ def serve(database):
         database.close()
 
 
-def scratch_root() -> Path:
+def scratch_location() -> tuple[Path, str, bool]:
+    """Use private dirs directly in TMPDIR (e.g., /dev/shm in CI) when set; fall back to tests/.scratch."""
     tmpdir = os.environ.get("TMPDIR")
     if tmpdir:
-        return Path(tmpdir) / "hq-planner-scratch"
-    return ROOT / "tests/.scratch"
+        return Path(tmpdir), "hq-planner-wire-", False
+    return ROOT / "tests/.scratch", "wire-", True
 
 
 @contextmanager
 def service():
-    scratch = scratch_root()
-    scratch.mkdir(parents=True, exist_ok=True)
+    parent, prefix, managed = scratch_location()
+    if managed:
+        parent.mkdir(exist_ok=True)
     previous_term = signal.getsignal(signal.SIGTERM)
     def cancel(*_):
         raise KeyboardInterrupt
     signal.signal(signal.SIGTERM, cancel)
     try:
-        with tempfile.TemporaryDirectory(prefix="wire-", dir=scratch) as directory:
+        with tempfile.TemporaryDirectory(prefix=prefix, dir=parent) as directory:
             process = subprocess.Popen([sys.executable, "-B", str(Path(__file__).resolve()),
                                         "--serve", str(Path(directory) / "store.sqlite3")],
                                        stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
@@ -88,10 +90,11 @@ def service():
                 process.stdout.close()
     finally:
         signal.signal(signal.SIGTERM, previous_term)
-        try:
-            scratch.rmdir()
-        except OSError:
-            pass
+        if managed:
+            try:
+                parent.rmdir()
+            except OSError:
+                pass
 
 
 def capture():
