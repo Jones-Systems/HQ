@@ -75,4 +75,18 @@ capture, annotation, draft and restart. It also exposed an obsolete expected
 capture identity in the harness. Paired captures include the destination
 project. The check now uses that project without accepting either identity
 interchangeably. These trials do not qualify unobscured native visibility.
+
+At 4e9e4446 the board editing trials passed at both widths, including
+grouping, undo, hotspot adjustment and restart. The renderer decoded PNG,
+JPEG and WebP in the drop trial. The physical file chooser and OS drag
+were outside the fixture. The planning trials passed at both widths.
+
+At 228623ac, normal builds failed on an unknown-value narrowing error in
+the private draft reader. A diagnostic build still allowed both widths
+to exercise review creation in Work, scheduling and the two returns to
+the original Design request. A separate diagnostic exposed an Undo
+button overlapping Save visual edit at the narrow width. The project
+inspiration test found a hidden header duplicate. Its visible-header
+variant passed the eight groups. These observations need confirmation
+against a build that passes type checking.
 <!-- codex-section:end id="worknote.hq-studio#test.baseline.001" -->
