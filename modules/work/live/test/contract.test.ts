@@ -7,8 +7,8 @@ import { CONTRACT } from './support';
 
 // Integrity of the pinned public Planner contract copies, and the shared reference vectors run against Work.
 
-/** SHA-256 of the upstream SHA256SUMS file itself, for the PLN-W source compatibility vectors; see contract/PROVENANCE.md. */
-const SUMS_SHA256 = 'e06ebfd0278431efa3e6662acecb98dbde0743bf2c3f7a9e2e167c6ebb0e3921';
+/** Pins the Planner HTTP exchanges and reference vectors together. See contract/PROVENANCE.md. */
+const SUMS_SHA256 = 'd27d875a4c2d2395e0acdf5818d0af134bd84622571f7100480d3dfd0fe5ab84';
 const UPSTREAM = new URL('../../../../services/planner/contract/', import.meta.url);
 
 const sha256 = (bytes: Buffer) => createHash('sha256').update(bytes).digest('hex');
@@ -24,7 +24,9 @@ const rows = new Map([...provenance.matchAll(/^\| `([^`]+)` \| `([0-9a-f]{40})` 
 
 describe('pinned Planner contract copies', () => {
   it('pins SHA256SUMS itself', () => {
-    expect(sha256(read('SHA256SUMS'))).toBe(SUMS_SHA256);
+    const bytes = read('SHA256SUMS');
+    expect(sha256(bytes)).toBe(SUMS_SHA256);
+    expect(rows.get('SHA256SUMS')).toEqual({ blob: gitBlob(bytes), bytes: bytes.length });
     expect(provenance).toContain(SUMS_SHA256);
   });
 
