@@ -148,7 +148,7 @@ export function AnnotationOverlay(props: OverlayProps) {
       const target = editTarget(next, bounds);
       if (target && target !== next.edit.original.anchor.target) onReshape?.(next.edit.original, target);
     } else if (tool === 'eraser') props.onErase(end, ERASER_RADIUS_PX / frame.zoom, next.erase);
-    else if (tool && tool !== 'pick' && tool !== 'cite') props.onDraw(tool, next.points);
+    else if (tool) props.onDraw(tool, next.points);
   };
   const cancel = (event: ReactPointerEvent<SVGSVGElement>) => {
     if (gesture.current?.id === event.pointerId) reset();

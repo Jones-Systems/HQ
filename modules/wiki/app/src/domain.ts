@@ -1,7 +1,7 @@
 // The Wiki domain descriptor: the module-owned entry the HQ shell mounts (T2 owns the mounting and the rail).
 // Pure of side effects and of `node:*`, so it loads under the Node test runner; the stylesheet import lives in index.ts.
 
-import { createElement as h, type ComponentType, type ReactElement } from 'react';
+import { createElement as h, type ReactElement } from 'react';
 import { WikiSetupGate, createWikiView, type WikiToastPort, type WikiWorkLookup } from '../../ui/src/index.ts';
 import { createWikiClient } from './client.ts';
 import type { WikiHostPort, WikiModulePort } from './port.ts';
@@ -11,7 +11,7 @@ export interface WikiDomain {
   readonly label: 'Wiki';
   /** The view brings its own padding and fills the workspace below the context bar. */
   readonly presentation: 'fill';
-  readonly Component: ComponentType<WikiModulePort>;
+  readonly Component: (props: WikiModulePort) => ReactElement;
 }
 
 export interface WikiDomainOptions {

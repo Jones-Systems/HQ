@@ -171,14 +171,14 @@ export class ReferenceLibrary {
 
   /** Saved URLs share the mutation queue without accepting capture metadata. */
   saveLink(input: SavedLinkInput): Promise<ImportOutcome> {
-    return this.#import((now) => prepareLink(input, now));
+    return this.#storeImport((now) => prepareLink(input, now));
   }
 
   importReference(candidate: ReferenceImportCandidate): Promise<ImportOutcome> {
-    return this.#import((now) => ops.prepareImport(candidate, now));
+    return this.#storeImport((now) => ops.prepareImport(candidate, now));
   }
 
-  #import(prepare: (now: string) => ReturnType<typeof ops.prepareImport>): Promise<ImportOutcome> {
+  #storeImport(prepare: (now: string) => ReturnType<typeof ops.prepareImport>): Promise<ImportOutcome> {
     return this.#serial(async (): Promise<ImportOutcome> => {
       const now = this.#ports.clock.now();
       const prepared = await prepare(now);

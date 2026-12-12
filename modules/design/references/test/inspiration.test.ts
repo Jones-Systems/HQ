@@ -92,7 +92,7 @@ test('invalid addresses and forged link evidence fail before storage and on docu
     { rights: { ...link.rights, status: 'permitted', basis: 'Unverified' } },
     { nativeEvidence: { platform: 'ios', runtime: 'device', buildRef: 'build', claim: 'observed' } },
   ]) {
-    const tampered = { ...doc, links: { [saved.id]: { ...doc.links[saved.id], ...alteration } } };
+    const tampered: unknown = { ...doc, links: { [saved.id]: { ...doc.links[saved.id], ...alteration } } };
     assert.equal((await parseLinkDocument(tampered, emptyLibrary())).status, 'invalid');
   }
 });

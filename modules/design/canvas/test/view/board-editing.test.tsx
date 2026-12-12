@@ -40,7 +40,11 @@ describe('working directly on the board', () => {
     const view = render(<CanvasWorkspace {...props} renderSelectionActions={(pin) => <button>Review {pin.revision}</button>} />);
     expect(await screen.findByRole('button', { name: 'Review version-1' })).toBeTruthy();
     view.rerender(<CanvasWorkspace {...props} />);
-    expect(surface().querySelectorAll('[data-node-id]')).toHaveLength(alreadyPlaced ? 3 : 1);
+    expect(surface().querySelectorAll('[data-node-id][role="button"]')).toHaveLength(alreadyPlaced ? 3 : 1);
+    if (alreadyPlaced) {
+      expect(screen.getByRole('group', { name: 'Artboard Desktop' })).toBeTruthy();
+      expect(card(A).getAttribute('aria-pressed')).toBe('true');
+    }
     expect(screen.getByRole('button', { name: 'Home v1' }).getAttribute('aria-pressed')).toBe('true');
     if (!alreadyPlaced) {
       fireEvent.click(screen.getByRole('button', { name: 'Undo' }));

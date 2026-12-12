@@ -178,7 +178,7 @@ export function SwipeStage({
     </div>
     {crossfade ? <Crossfade>{frame}</Crossfade> : frame}
     {swiping && !crossfade && <p className="cmp-swipe-hint" id={hintId}>
-      {describeViewport(viewport)} · Drag or use the arrow keys. Shift moves 10%. Double-click to centre.
+      {describeViewport(viewport)} · Drag the divider or use the arrow keys. Shift moves 10%. Double-click to centre.
     </p>}
     {pair.others > 0 && <p className="cmp-swipe-hint">
       {pair.others} other panel{pair.others === 1 ? ' is' : 's are'} hidden {crossfade ? 'in this preview' : 'while you swipe'}.
