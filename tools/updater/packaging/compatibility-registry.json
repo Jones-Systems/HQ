@@ -106,9 +106,10 @@
         "apps/desktop/src/shell/recent-projects.ts",
         "apps/desktop/src/state.ts",
         "modules/design/ui/src/session.ts",
-        "modules/wiki/ui/src/session.ts"
+        "modules/wiki/ui/src/session.ts",
+        "modules/design/app/compose/project-resume.ts"
       ],
-      "sha256": "f014038da55fa30f006f7681b0b8346507d3aa5a8aa819ec7a09f678ffea7858"
+      "sha256": "86566dee9f8c6615583fb921fb1570ab72a7356eb3f3f89c3a6629e3047ac868"
     },
     {
       "id": "crash-log",
