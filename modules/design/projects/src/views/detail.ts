@@ -1,4 +1,4 @@
-import { createElement as h, useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
+import { createElement as h, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { versionsOf, type ProjectContent, type VersionRecord, type ViewRecord } from '../content.ts';
 import type { ProjectsController, ProjectsSnapshot } from '../controller.ts';
 import { memoryFor } from '../session.ts';
@@ -9,7 +9,7 @@ import {
 import { Chevron } from './chevron.ts';
 import { ActionButton } from './controls.ts';
 import { AddVersionForm, AddViewForm } from './forms.ts';
-import { CaptureFrame } from './frame.ts';
+import { CaptureFrame, previewRatio } from './frame.ts';
 import { scrollParent } from './hooks.ts';
 import { useProjectsUi } from './ui.ts';
 
@@ -101,13 +101,24 @@ function InformationPanel({ children }: { children?: ReactNode }) {
     h('div', { className: 'hqp-information-body', hidden: size.width === 0, id }, children));
 }
 
-function VersionCard({ controller, content, version, view, selected, actions }: {
+function versionHint(actions: ProjectActions) {
+  const choices = [];
+  if (actions.play) choices.push('play');
+  if (actions.place) choices.push('place on canvas');
+  if (actions.annotate) choices.push('annotate');
+  const last = choices.pop();
+  if (!last) return undefined;
+  return `Select a version to ${choices.length ? `${choices.join(', ')} or ` : ''}${last}.`;
+}
+
+function VersionCard({ controller, content, version, view, selected, actions, hint }: {
   controller: ProjectsController; content: ProjectContent; version: VersionRecord; view: ViewRecord; selected: boolean; actions: ProjectActions;
+  hint: string | undefined;
 }) {
   const chips = captureChips(version);
   const hasActions = selected && (actions.annotate || actions.play || actions.place);
   const action = (label: string, run: ((id: string) => void) | undefined) => run ? h('button', {
-    type: 'button', className: 'hq-btn hq-btn--sm hq-btn--ghost',
+    type: 'button', className: 'hq-btn hq-btn--sm hq-btn--secondary',
     onClick: () => {
       // Never redirect an activation to a different selection after navigation or a content refresh.
       const { active, session } = controller.getSnapshot();
@@ -121,6 +132,7 @@ function VersionCard({ controller, content, version, view, selected, actions }: 
     h('button', {
       type: 'button', className: 'hqp-version', 'aria-pressed': selected, 'data-version': version.id,
       'aria-label': `${view.title}, version ${version.ordinal}: ${version.label}, ${chips.viewport}, ${chips.origin}`,
+      'aria-description': selected ? undefined : hint,
       title: `${version.label} · ${version.capture.route}`,
       onClick: () => controller.select(view.id, version.id),
     },
@@ -132,29 +144,33 @@ function VersionCard({ controller, content, version, view, selected, actions }: 
         h('path', { d: 'm3.5 8.5 3 3 6-6.5' })) : null),
     hasActions ? null : h('span', { className: 'hqp-version-meta' }, `${chips.viewport}${chips.density ? ` @ ${chips.density}` : ''} · ${chips.origin}`)),
     hasActions ? h('div', { className: 'hqp-version-actions', role: 'group', 'aria-label': `Actions for ${view.title}, version ${version.ordinal}` },
-      action('Annotate', actions.annotate), action('Play', actions.play), action('Place on canvas', actions.place)) : null);
+      action('Play', actions.play), action('Place on canvas', actions.place), action('Annotate', actions.annotate)) : null);
 }
 
-function ViewGroup({ controller, content, view, collapsed, selectedVersion, actions, onAddVersion }: {
+function ViewGroup({ controller, content, view, versions, collapsed, selectedVersion, actions, hint, onAddVersion }: {
   controller: ProjectsController; content: ProjectContent; view: ViewRecord; collapsed: boolean; selectedVersion: string | null;
+  versions: readonly VersionRecord[]; hint: string | undefined;
   actions: ProjectActions; onAddVersion: (view: ViewRecord, trigger: HTMLButtonElement) => void;
 }) {
-  const versions = versionsOf(content, view.id);
+  const first = versions[0];
+  const ratio = first && (previewRatio(first.thumbnail) ?? first.capture.viewport.w / first.capture.viewport.h);
+  const layout = versions.length > 1 ? 'series' : !ratio ? 'empty' : ratio < 1 ? 'portrait' : 'landscape';
   const bodyId = `hqp-view-${view.id}`;
-  return h('section', { className: 'hqp-view', 'data-view': view.id },
+  return h('section', { className: 'hqp-view', 'data-view': view.id, 'data-layout': layout },
     h('h2', { className: 'hqp-view-title' },
       h('button', { type: 'button', 'aria-expanded': !collapsed, 'aria-controls': bodyId, onClick: () => controller.toggleView(view.id) },
         h(Chevron, { direction: 'down' }),
         h('span', { className: 'hqp-view-name' }, view.title),
-        h('span', { className: 'hqp-kind' }, kindLabel(view.kind)),
-        h('span', { className: 'hqp-count' }, count(versions.length, 'version')))),
+        h('span', { className: 'hqp-view-meta' },
+          h('span', { className: 'hqp-kind' }, kindLabel(view.kind)),
+          h('span', { className: 'hqp-count' }, count(versions.length, 'version'))))),
     h('div', { id: bodyId, hidden: collapsed }, collapsed ? null : versions.length === 0
       ? h('div', { className: 'hqp-view-empty' },
         h('p', null, 'No versions yet.'),
         content.views.length > 1 ? h('button', { type: 'button', className: 'hq-btn hq-btn--secondary hq-btn--sm',
           onClick: (event: { currentTarget: HTMLButtonElement }) => onAddVersion(view, event.currentTarget) }, 'Add version') : null)
       : h('div', { className: 'hqp-versions' }, versions.map((version) => h(VersionCard, {
-        key: version.id, controller, content, version, view, selected: version.id === selectedVersion, actions,
+        key: version.id, controller, content, version, view, selected: version.id === selectedVersion, actions, hint,
       })))));
 }
 
@@ -254,6 +270,10 @@ export function ProjectDetail({ controller, snapshot, actions = {}, focusTitle =
   const [panel, setPanel] = useState<{ readonly kind: 'view' } | { readonly kind: 'version'; readonly viewId: string | null } | null>(null);
   const memory = memoryFor(snapshot.session, active?.projectId ?? null);
   const ready = active?.status === 'ready';
+  const content = ready ? active.content : null;
+  const views = useMemo(() => content ? visibleViews(content, memory.filters).map((view) => ({
+    view, versions: versionsOf(content, view.id), collapsed: memory.collapsedViews.includes(view.id),
+  })) : [], [content, memory.filters, memory.collapsedViews]);
 
   // The page scrolls the whole section: start at the top, then restore this project's remembered position once its content is on screen.
   useLayoutEffect(() => {
@@ -272,11 +292,17 @@ export function ProjectDetail({ controller, snapshot, actions = {}, focusTitle =
     return () => port.removeEventListener('scroll', remember);
     // Keyed by project and readiness only; later positions come from scroll events.
   }, [active?.projectId, ready]);
+  useLayoutEffect(() => {
+    // Reveal newly offered controls without moving focus or scrolling on a restored selection.
+    const group = root.current?.querySelector<HTMLElement>('.hqp-version-actions');
+    if (group && group.previousElementSibling === group.ownerDocument.activeElement) {
+      group.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
+    }
+  }, [memory.selection.versionId]);
   useEffect(() => { if (!ready) setPanel(null); }, [ready]);
 
   if (!active) return null;
   const name = active.record?.name ?? 'Unresolved project';
-  const content = active.status === 'ready' ? active.content : null;
   const summary = content ? captureSummary(content) : null;
   const saving = snapshot.edit.status === 'saving';
 
@@ -312,7 +338,7 @@ export function ProjectDetail({ controller, snapshot, actions = {}, focusTitle =
   }
 
   const controls = detailFilterControls(content, memory.filters);
-  const views = visibleViews(content, memory.filters);
+  const hint = views.some(({ collapsed, versions }) => !collapsed && versions.length > 0) ? versionHint(actions) : undefined;
   const selectedId = content.versions.find((version) => version.id === memory.selection.versionId && version.viewId === memory.selection.viewId)?.id ?? null;
   const noVersionTarget = content.views.length === 0 ? 'Add a view first.' : undefined;
   const closePanel = () => { setPanel(null); opener.current?.focus(); };
@@ -342,6 +368,7 @@ export function ProjectDetail({ controller, snapshot, actions = {}, focusTitle =
       controls.search ? h('label', { className: 'hqp-search' },
         h('input', { type: 'search', 'aria-label': 'Filter views', placeholder: 'Filter views', value: memory.filters.query, autoComplete: 'off',
           onChange: (event: { target: { value: string } }) => controller.setDetailFilters({ query: event.target.value }) })) : null,
+      hint ? h('p', { className: 'hqp-version-guide' }, hint) : null,
       addActions) : null,
     h(ui.Presence, { show: panel?.kind === 'view', motion: 'collapse', initial: false, className: 'hqp-slot' },
       h('div', { className: 'hqp-slot-body' }, h(AddViewForm, {
@@ -365,8 +392,8 @@ export function ProjectDetail({ controller, snapshot, actions = {}, focusTitle =
                 controller.setDetailFilters({ query: '', kinds: [] });
                 title.current?.focus();
               } }, 'Clear filters'))
-            : views.map((view) => h(ViewGroup, {
-              key: view.id, controller, content, view, collapsed: memory.collapsedViews.includes(view.id), selectedVersion: selectedId, actions,
+            : views.map(({ view, versions, collapsed }) => h(ViewGroup, {
+              key: view.id, controller, content, view, versions, collapsed, selectedVersion: selectedId, actions, hint,
               onAddVersion: (target, trigger) => { opener.current = trigger; setPanel({ kind: 'version', viewId: target.id }); },
             }))),
       h(InformationPanel, null, h('div', { className: 'hqp-side' },

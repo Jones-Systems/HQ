@@ -81,10 +81,28 @@ describe('rendered projects section (server render)', { timeout: 10_000 }, () =>
     assert.match(html, /data-view="fake-view-3-3"/u);
     assert.match(html, /aria-pressed="true" data-version="fake-version-3-1-2"/u);
     assert.doesNotMatch(html, /hqp-version-actions/u, 'only supplied callbacks create actions');
+    assert.doesNotMatch(html, /hqp-version-guide/u, 'a host without callbacks never advertises version actions');
     assert.match(html, /aria-expanded="false" aria-controls="hqp-view-fake-view-3-2"/u);
     assert.doesNotMatch(html, /data-version="fake-version-3-2-/u, 'collapsed view hides its versions');
     assert.match(html, /Versions are immutable/u);
     assert.match(html, /Linking is always explicit/u);
+  });
+
+  test('a portrait capture in a landscape viewport uses its own proportions before decoding', async () => {
+    const html = await render(async (controller, ids) => {
+      await open(controller, ids[0]!);
+      assert.ok((await controller.addView('Tall page', 'page')).ok);
+      const active = controller.getSnapshot().active;
+      assert.ok(active?.status === 'ready');
+      const thumbnail = await previewRefFor(syntheticPng(90, 12, 24), 'image/png', 12, 24);
+      assert.ok((await controller.addVersion({
+        viewId: active.content.views.at(-1)!.id, label: 'Full page', origin: 'synthetic-fixture', thumbnail,
+        capture: { route: '/tall', viewport: { w: 1280, h: 800, dpr: 1 } },
+      })).ok);
+    });
+    assert.match(html, /data-layout="landscape"/u);
+    assert.match(html, /data-layout="portrait".*Full page.*--hqp-ratio:0\.5/u);
+    assert.match(html, /Full page, 1280×800/u, 'the accessible label still describes the recorded viewport');
   });
 
   test('a future-schema project opens read-only with an explanation', async () => {
