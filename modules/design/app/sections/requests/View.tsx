@@ -1,10 +1,11 @@
-import { StatusChip } from '@hq/ui';
-import { useSyncExternalStore } from 'react';
+import { Button, StatusChip } from '@hq/ui';
+import { useContext, useId, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
 import type { NavigationPort } from '../../../requests/src/contract.ts';
 import type { RequestSession } from '../../../requests/src/session.ts';
 import type { DestinationOffer } from '../../../requests/ui/DraftEditor.tsx';
 import { RequestsView } from '../../../requests/ui/RequestsView.tsx';
 import { SIMULATED_DESTINATION, SIMULATION_LABEL } from '../runs/pipeline.ts';
+import { ReviewPlanContext, reviewPlanHold, reviewTarget, type ReviewPlanPort } from '../../compose/review-plan.ts';
 import type { RequestsEnvironment } from './env.ts';
 import { ThreadHandoff, type ReviewHost } from './ThreadHandoff.tsx';
 import { ReturnChips } from './ReturnChips.tsx';
@@ -31,9 +32,46 @@ const SIMULATION_OFFER: DestinationOffer = {
   note: 'Simulation only: nothing is sent or run. Runs can then simulate returned work for this request.',
 };
 
+function PlanReview({ host, session }: { host: ReviewPlanPort; session: RequestSession }) {
+  const note = useId();
+  const pending = useRef(false);
+  const [checking, setChecking] = useState(false);
+  const [error, setError] = useState(false);
+  const state = session.state;
+  const hold = reviewPlanHold(state, host.projectId);
+  useLayoutEffect(() => () => { pending.current = false; }, [session, host.projectId]);
+
+  async function plan() {
+    if (pending.current || hold || session.state !== state) return;
+    pending.current = true;
+    setChecking(true);
+    setError(false);
+    try {
+      const target = await reviewTarget(state, host);
+      if (!pending.current) return;
+      if (target && session.state === state) host.openCapture(target);
+      else setError(true);
+    } catch {
+      if (pending.current) setError(true);
+    } finally {
+      if (pending.current) setChecking(false);
+      pending.current = false;
+    }
+  }
+
+  return <div className="hqd-plan-review">
+    <span id={note} role="status">{hold ?? (error ? 'Couldn’t verify the saved request. Reopen it and try again.'
+      : 'Link a Work card without sharing the draft text.')}</span>
+    <Button size="sm" aria-describedby={note} aria-disabled={!!hold} busy={checking} busyLabel="Checking"
+      onClick={() => void plan()}>Plan review</Button>
+  </div>;
+}
+
 export function RequestsSection({ env, session, navigation, handoff, example = false, sourceLabel, focusTitle = false, onOpenReturned }: RequestsSectionProps) {
   const state = useSyncExternalStore((listener) => session.subscribe(listener), () => session.state, () => session.state);
+  const plan = useContext(ReviewPlanContext);
   return <section className="hqd-request-section" aria-label="Requests">
+    {plan && !example && state.draft && <PlanReview key={JSON.stringify([plan.projectId, state.requestId])} session={session} host={plan} />}
     {handoff && state.draft ? <ThreadHandoff key={state.requestId} host={handoff} session={session} draft={state.draft} /> :
     <div className="hqd-section-notice" role="note"><StatusChip tone="info" label={example ? 'Simulation' : 'Connection'} /><p>{example
       ? `${SIMULATION_LABEL}. Frozen packets can be simulated from Runs.`

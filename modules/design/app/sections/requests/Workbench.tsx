@@ -1,5 +1,5 @@
 import { Button, InlineNotice, Presence, Skeleton, StatusChip, Tabs, useToast } from '@hq/ui';
-import { useEffect, useId, useMemo, useState, type ComponentType, type ReactNode } from 'react';
+import { useContext, useEffect, useId, useMemo, useRef, useState, type ComponentType, type ReactNode } from 'react';
 import type { CompareSlotProps } from '../../../requests/src/contract.ts';
 import type { RequestSession } from '../../../requests/src/session.ts';
 import { ValidationError } from '../../../requests/src/validate.ts';
@@ -8,6 +8,7 @@ import { useLoadable, useSessionStates } from '../../../requests/ui/hooks.ts';
 import { requestAge, requestTitle } from '../../../requests/ui/model.ts';
 import type { SourceVersionChoice } from '../../../requests/ui/SourceVersionPicker.tsx';
 import { SIMULATION_LABEL } from '../runs/pipeline.ts';
+import { ReviewPlanContext } from '../../compose/review-plan.ts';
 import { NewRequest } from './NewRequest.tsx';
 import { ReturnedTab } from './ReturnedTab.tsx';
 import './request-page.css';
@@ -58,7 +59,15 @@ export function RequestsWorkbench({ mode, ports, compareSlot, children, contentR
   const requests = useLoadable(ports.loadRequests, 'requests');
   const versions = useLoadable(ports.loadVersions, `versions:${contentRevision}`);
   const [created, setCreated] = useState<readonly RequestSession[]>([]);
-  const [incoming] = useState(() => ports.readIncoming?.() ?? null);
+  const review = useContext(ReviewPlanContext);
+  const [fromWork] = useState(() => {
+    const link = review?.incoming;
+    return mode === 'requests' && !ports.sessionOnly && link?.domain === 'design' && link.kind === 'request'
+      ? link : null;
+  });
+  const [incoming] = useState(() => fromWork?.entityId ?? ports.readIncoming?.() ?? null);
+  const arrived = useRef<'missing' | 'selected' | null>(null);
+  const detailRef = useRef<HTMLDivElement>(null);
   const [chosenId, setChosenId] = useState<string | null>(() => incoming ?? ports.readSelected());
   const [tab, setTab] = useState<TabId>('requests');
   const [creating, setCreating] = useState<boolean | null>(null);
@@ -77,12 +86,20 @@ export function RequestsWorkbench({ mode, ports, compareSlot, children, contentR
   }, [loaded, created]);
   const states = useSessionStates(all ?? NO_SESSIONS);
   const visible = all === null ? null : mode === 'runs' ? all.filter((_, index) => (states[index]?.packets.length ?? 0) > 0) : all;
-  const exact = visible?.find((session) => session.state.requestId === chosenId);
   const awaitingReview = incoming && chosenId === incoming;
+  const exact = awaitingReview && fromWork && fromWork.projectId !== review?.projectId
+    ? undefined : visible?.find(session => session.state.requestId === chosenId);
   const selected = exact ?? (awaitingReview ? null : visible?.[0] ?? null);
   useEffect(() => {
-    if (incoming && visible && chosenId === incoming) ports.acknowledgeIncoming?.(incoming, Boolean(exact));
-  }, [incoming, visible, chosenId, ports, exact]);
+    if (!incoming || !visible || chosenId !== incoming) return;
+    if (!fromWork) ports.acknowledgeIncoming?.(incoming, Boolean(exact));
+    else if (!arrived.current || (arrived.current === 'missing' && exact)) {
+      if (!arrived.current) review?.acknowledge?.(fromWork);
+      arrived.current = exact ? 'selected' : 'missing';
+      detailRef.current?.focus();
+      if (exact) ports.writeSelected(incoming);
+    }
+  }, [fromWork, review, incoming, visible, chosenId, ports, exact]);
   const returnedCount = states.reduce((total, state) => total + state.candidates.length, 0);
 
   const labels = useMemo(() => {
@@ -155,9 +172,11 @@ export function RequestsWorkbench({ mode, ports, compareSlot, children, contentR
       ? 'No request has been frozen in this project.' : 'No requests in this project yet.'}</p>}
   </section>;
 
-  const detail = <div className="hqd-request-detail">
+  const detail = <div className="hqd-request-detail" ref={detailRef} tabIndex={fromWork ? -1 : undefined}>
     {selected
-      ? <div key={selected.state.requestId as string} className="hq-enter-fade">{children(selected, context(selected))}</div>
+      ? <div key={selected.state.requestId as string} className="hq-enter-fade">
+        <ReviewPlanContext.Provider value={ports.sessionOnly ? null : review}>{children(selected, context(selected))}</ReviewPlanContext.Provider>
+      </div>
       : visible === null
         ? <div aria-busy="true"><Skeleton shape="block" height="160px" /></div>
         : awaitingReview ? <InlineNotice tone="warning" title="This draft isn’t available in this project"

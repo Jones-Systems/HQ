@@ -66,7 +66,8 @@ export function useCaptureShortcut(root: RefObject<HTMLElement | null>, open: ()
     if (!element) return;
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key !== 'n' && event.key !== 'N') return;
-      if (event.ctrlKey || event.metaKey || event.altKey || event.defaultPrevented || isTyping(event.target)) return;
+      if (event.ctrlKey || event.metaKey || event.altKey || event.defaultPrevented || isTyping(event.target)
+        || (event.target instanceof Element && event.target.closest('[role="dialog"]'))) return;
       event.preventDefault();
       open();
     };
