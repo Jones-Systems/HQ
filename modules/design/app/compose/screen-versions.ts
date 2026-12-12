@@ -1,8 +1,8 @@
 import type { BuildScreen, ScreenCollection, ScreenLibraryTransport } from '@hq/contracts/catalog';
-import { addVersion, addView, type NewVersion } from '../../projects/src/content.ts';
+import { addVersion, addView, type NewVersion, type VersionRecord } from '../../projects/src/content.ts';
 import { DEFAULT_LIMITS } from '../../projects/src/controller.ts';
 import { systemClock, type PreviewRef, type ProjectRecord } from '../../projects/src/contract.ts';
-import { projectId, versionId, viewId } from '../../projects/src/ids.ts';
+import { projectId, versionId, viewId, type VersionId, type ViewId } from '../../projects/src/ids.ts';
 import { createProvisionalLocalRegistry } from '../../projects/src/registry.ts';
 import { ProjectContentRepository } from '../../projects/src/repository.ts';
 import { createProjectsStorage, type WorkspaceDocuments, type WorkspaceRecords } from '../storage/index.ts';
@@ -86,12 +86,51 @@ export async function collectionProjectId(collection: ScreenCollection, revision
   return projectId('project-' + hash.slice(7));
 }
 
-async function screenIds(project: string, collection: ScreenCollection, screen: BuildScreen) {
-  const view = viewId('screen-' + (await authoringDigest([project, collection.folderId, collection.id, screen.key])).slice(7));
-  const id = versionId('build-' + (await authoringDigest([
+export function folderCover(collection: ScreenCollection) {
+  const last = collection.screens.at(-1);
+  return last?.buildId ? collection.screens.find(screen => screen.buildId === last.buildId) : last;
+}
+
+async function buildVersionId(view: string, screen: Pick<BuildScreen, 'id' | 'route' | 'viewport' | 'revision' | 'digest'>) {
+  return versionId('build-' + (await authoringDigest([
     view, screen.id, screen.route, screen.viewport ?? null, screen.revision ?? null, screen.digest,
   ])).slice(7));
-  return { view, id };
+}
+
+// A corrected image in the same build still occupies the saved slot. Reconstruct the
+// original ID with its saved metadata and the host's stable, build-scoped handle.
+async function sameSlot(head: VersionRecord, screen: BuildScreen) {
+  const { route, viewport, sourceRevision, captureDigest } = head.capture;
+  if (!captureDigest) return false;
+  const original = { id: screen.id, route, revision: sourceRevision, digest: captureDigest };
+  // An omitted viewport hashes as null, even though the capture stores the image dimensions.
+  return head.id === await buildVersionId(head.viewId, { ...original, viewport })
+    || head.id === await buildVersionId(head.viewId, original);
+}
+
+async function identifyScreens(project: string, collection: ScreenCollection, versions: readonly VersionRecord[]) {
+  const heads = new Map<ViewId, VersionRecord>();
+  for (const version of versions) {
+    if (version.origin === 'imported' && version.id.startsWith('build-')) heads.set(version.viewId, version);
+  }
+  const views = new Map<string, ViewId>();
+  const rows: { screen: BuildScreen; view: ViewId; id: VersionId; head?: VersionRecord }[] = [];
+  const positions = new Map<ViewId, number>();
+  for (const screen of collection.screens) {
+    let view = views.get(screen.key);
+    if (!view) {
+      view = viewId('screen-' + (await authoringDigest([project, collection.folderId, collection.id, screen.key])).slice(7));
+      views.set(screen.key, view);
+    }
+    const id = await buildVersionId(view, screen);
+    const head = heads.get(view);
+    if (head?.id === id) positions.set(view, rows.length);
+    rows.push({ screen, view, id, head });
+  }
+  for (const [index, { head, view, screen }] of rows.entries()) {
+    if (head && !positions.has(view) && await sameSlot(head, screen)) positions.set(view, index);
+  }
+  return { rows, positions };
 }
 
 /** One compare-and-swap per collection. A read failure cannot expose a partly written build. */
@@ -100,13 +139,25 @@ export async function syncScreens(records: WorkspaceRecords, events: ProjectCont
   const repository = new ProjectContentRepository(createProjectsStorage(records), systemClock);
   const loaded = await repository.load(project.id);
   if (loaded.status !== 'ok') throw Error('This project cannot be edited.');
+  // An unchanged head is the ordering evidence. Locate it before deduplicating.
+  const { rows, positions } = await identifyScreens(project.id, collection, loaded.content.versions);
+  const preferred = folderCover(collection);
+  let cover = rows.find(row => row.screen === preferred)?.head?.thumbnail;
+  let held = false;
   const seen = new Set(loaded.content.versions.map(version => version.id));
   const fresh: { title: string; version: NewVersion }[] = [];
-  for (const screen of collection.screens) {
-    const { view, id } = await screenIds(project.id, collection, screen);
+  for (const [index, { screen, view, id, head }] of rows.entries()) {
     if (seen.has(id)) continue;
+    const position = positions.get(view);
+    if (position !== undefined && index < position) continue;
+    // A partial or rotated build list cannot prove which side of an absent head this release belongs on.
+    if (head && position === undefined) {
+      held = true;
+      continue;
+    }
     seen.add(id);
     const thumbnail = await saveImage(records, source, screen);
+    if (screen === preferred) cover = thumbnail;
     fresh.push({ title: short(screen.title) || 'Screen', version: {
       id, viewId: view, label: short(screen.build) || 'Saved screen', origin: 'imported', thumbnail,
       capture: {
@@ -115,7 +166,8 @@ export async function syncScreens(records: WorkspaceRecords, events: ProjectCont
       },
     } });
   }
-  if (!fresh.length) return 0;
+  const result = { added: fresh.length, cover, held };
+  if (!fresh.length) return result;
   await checkDestination?.();
   try {
     await repository.update(project.id, (content, now) => {
@@ -130,7 +182,7 @@ export async function syncScreens(records: WorkspaceRecords, events: ProjectCont
       }
       return next;
     }, { revision: loaded.revision });
-    return fresh.length;
+    return result;
   } finally {
     events.notify(project.id);
   }

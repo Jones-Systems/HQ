@@ -1,12 +1,15 @@
 import type { BuildScreen, ScreenCollection, ScreenLibrary, ScreenLibraryTransport } from '@hq/contracts/catalog';
-import type { ProjectRecord } from '../../projects/src/contract.ts';
+import type { PreviewRef, ProjectRecord } from '../../projects/src/contract.ts';
+import { DEFAULT_LIMITS } from '../../projects/src/controller.ts';
 import { parseProjectId } from '../../projects/src/ids.ts';
 import type { WorkspaceRecords } from '../storage/index.ts';
 import { sameCanonical } from './canonical.ts';
+import { captureThumbnailRef } from './capture-thumbnail.ts';
 import type { ProjectContentEvents } from './content-events.ts';
 import { collectionProjectId, projectRegistry, readScreenBytes, registerProject, screenProjectName, syncScreens } from './screen-versions.ts';
 
 const KEY = 'design/projects/screen-subscriptions';
+const HELD = 'Some saved builds weren’t in this scan. Sync will wait for them before updating those screens.';
 type Subscription = {
   folderId: string; collectionId: string; projectId: string;
   creating?: { name: string; revision: number | null };
@@ -14,6 +17,7 @@ type Subscription = {
 type Subscriptions = { revision: number | null; items: Subscription[] };
 export interface LibraryView extends ScreenLibrary {
   readonly subscriptions: readonly Subscription[];
+  readonly covers: ReadonlyMap<string, PreviewRef>;
   readonly busy: boolean;
   readonly ready: boolean;
   readonly problem: string | null;
@@ -73,7 +77,7 @@ async function newSubscription(state: Subscriptions, collection: ScreenCollectio
 }
 
 export function createScreenLibrary(source: ScreenLibraryTransport, records: WorkspaceRecords, events: ProjectContentEvents) {
-  let view: LibraryView = { folders: [], collections: [], subscriptions: [], ready: false, busy: false, problem: null, added: 0 };
+  let view: LibraryView = { folders: [], collections: [], subscriptions: [], covers: new Map(), ready: false, busy: false, problem: null, added: 0 };
   let displayedRevision: number | null = null;
   const listeners = new Set<() => void>();
   const patch = (next: Partial<LibraryView>) => {
@@ -87,7 +91,12 @@ export function createScreenLibrary(source: ScreenLibraryTransport, records: Wor
     displayedRevision = written.revision;
     state.revision = written.revision;
     state.items = items;
-    patch({ subscriptions: items });
+    const destinations = new Map(items.map(item => [item.collectionId, item.projectId]));
+    const covers = new Map(view.covers);
+    for (const old of view.subscriptions) {
+      if (destinations.get(old.collectionId) !== old.projectId) covers.delete(old.collectionId);
+    }
+    patch({ subscriptions: items, covers });
   };
 
   // A native selection and the following scan are one operation. A focus change from the picker must not start a second scan.
@@ -112,30 +121,37 @@ export function createScreenLibrary(source: ScreenLibraryTransport, records: Wor
       await saveSubscriptions(state, state.items.map(item => item === binding ? { folderId, collectionId, projectId } : item));
     }
     if (!project) throw Error('Project unavailable.');
-    const added = await syncScreens(records, events, source, collection, project, async () => {
+    const result = await syncScreens(records, events, source, collection, project, async () => {
       // Another window may have stopped or redirected sync while the images were loading.
       const current = (await subscriptions(records)).items.find(item => matches(item, collection));
       if (current?.projectId !== projectId || current.creating) throw Error('The source changed.');
     });
-    return { added, project };
+    return { ...result, project };
   }
 
   async function apply(library: ScreenLibrary) {
     const state = await subscriptions(records);
+    const previous = displayedRevision === state.revision ? view.covers : new Map<string, PreviewRef>();
     displayedRevision = state.revision;
-    patch({ ...library, subscriptions: state.items });
+    patch({ ...library, subscriptions: state.items, covers: previous });
     if (!state.items.length) return;
     const projects = await projectRegistry(records).list();
     let added = 0;
+    let held = false;
+    const covers = new Map<string, PreviewRef>();
     const failed: string[] = [];
     for (const collection of library.collections) {
       const binding = state.items.find(item => matches(item, collection));
       if (!binding) continue;
       try {
-        added += (await sync(state, collection, binding, projects)).added;
+        const result = await sync(state, collection, binding, projects);
+        added += result.added;
+        held ||= result.held;
+        if (result.cover) covers.set(collection.id, result.cover);
       } catch { failed.push(collection.title); }
     }
-    patch({ added, problem: failed.length ? `Couldn’t update ${failed.join(', ')}. Saved versions are still available.` : null });
+    const problem = failed.length ? `Couldn’t update ${failed.join(', ')}. Saved versions are still available.` : null;
+    patch({ added, covers, problem: held ? [problem, HELD].filter(Boolean).join(' ') : problem });
   }
 
   const refresh = () => run(async () => {
@@ -147,7 +163,14 @@ export function createScreenLibrary(source: ScreenLibraryTransport, records: Wor
   return {
     subscribe(listener: () => void) { listeners.add(listener); return () => { listeners.delete(listener); }; },
     snapshot: () => view,
-    preview: (screen: BuildScreen) => readScreenBytes(source, screen),
+    preview: async (screen: BuildScreen | PreviewRef) => {
+      if ('id' in screen) return readScreenBytes(source, screen);
+      if (screen.mediaType !== 'image/png' || screen.bytes > DEFAULT_LIMITS.maxThumbnailBytes) throw Error('Invalid thumbnail.');
+      const bytes = await records.getBlob(screen.digest);
+      const ref = await captureThumbnailRef(async () => bytes, screen.digest);
+      if (!bytes || !sameCanonical(ref, screen)) throw Error('Saved thumbnail unavailable.');
+      return bytes;
+    },
     refresh,
     choose: () => run(async () => {
       const response = await source.call('studio.choose', {});
@@ -174,8 +197,11 @@ export function createScreenLibrary(source: ScreenLibraryTransport, records: Wor
         binding = await newSubscription(state, collection, projects, target, name);
         await saveSubscriptions(state, [...state.items, binding]);
       }
-      const { added, project } = await sync(state, collection, binding, projects);
-      patch({ added });
+      const { added, project, cover, held } = await sync(state, collection, binding, projects);
+      const covers = new Map(view.covers);
+      if (cover) covers.set(collection.id, cover);
+      else covers.delete(collection.id);
+      patch({ added, covers, problem: held ? HELD : null });
       return project;
     }, 'Couldn’t finish syncing. Refresh to check your project and saved versions.'),
     disconnect: (collection: ScreenCollection) => run(async () => {

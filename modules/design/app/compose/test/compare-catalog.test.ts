@@ -229,7 +229,12 @@ describe('production Compare composition', () => {
       assert.deepEqual(ready.runtime.get(panel)!.imageSize, { width: frame.w, height: frame.h });
       assert.equal(ready.runtime.get(panel)!.contentSize, null);
       assert.equal(await controller.save(), true);
-      await syncScreens(documents, contentEvents, source, collection(1), project);
+      const missing = await syncScreens(documents, contentEvents, source, collection(1), project);
+      assert.equal(missing.held, true);
+      assert.equal(missing.added, 0);
+      assert.equal(controller.getSnapshot().comparison, pinned);
+      const bothBuilds = { ...collection(1), screens: [...collection(0).screens, ...collection(1).screens] };
+      await syncScreens(documents, contentEvents, source, bothBuilds, project);
       const refreshed = await until(controller, (s) => s.versions.get(version.viewId)?.length === 2);
       assert.equal(refreshed.comparison, pinned);
       assert.equal(refreshed.runtime.get(panel)!.imageSrc, dataUrl(files[0]!));
