@@ -9,12 +9,14 @@ import type { RequestSession } from '../../requests/src/session.ts';
 import type { RequestsEnvironment } from '../sections/requests/env.ts';
 import { ValidationError, brandId } from '../../requests/src/validate.ts';
 import { NO_SOURCE_REVISION_REASON } from '../../requests/ui/model.ts';
+import { DraftSourceContext } from '../../requests/ui/DraftEditor.tsx';
 import type { SourceVersionChoice } from '../../requests/ui/SourceVersionPicker.tsx';
 import { RequestsWorkbench, type RequestContext, type WorkbenchPorts } from '../sections/requests/Workbench.tsx';
 import { useDesignProject, useDesignWorkspace } from './workspace-context.tsx';
 import { resolveDesignProject } from './active-project.ts';
 import { openRequestSection, requestInProject, useRequestTarget } from './request-navigation.ts';
 import { ReturnedComparisonProvider } from './returned-comparison.tsx';
+import { RequestSource } from './request-source.tsx';
 import { ProjectScope } from './views/ProjectScope.tsx';
 import { useProjectContentRevision } from './content-revision.ts';
 import { SectionFrame } from './views/SectionFrame.tsx';
@@ -74,7 +76,13 @@ function RequestPicker({ props, mode, children }: {
   }), [env, project, workspace, state, navigate, context, revision, mode]);
   return <ReturnedComparisonProvider project={project} revision={revision}>
     <RequestsWorkbench contentRevision={revision} mode={mode} target={target} ports={ports} compareSlot={env.compareSlot}>
-      {children}
+      {mode === 'requests' && workspace.bridged && workspace.storageTag.status === 'workspace'
+        ? (session, context) => <DraftSourceContext.Provider value={(draft, source, label) =>
+          <RequestSource key={JSON.stringify([project.id, revision, draft.draftId, source.versionId])}
+            project={project} surface={props.surface} draft={draft} source={source} label={label} />}>
+          {children(session, context)}
+        </DraftSourceContext.Provider>
+        : children}
     </RequestsWorkbench>
   </ReturnedComparisonProvider>;
 }

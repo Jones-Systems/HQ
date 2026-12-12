@@ -1,9 +1,13 @@
 import { FieldError, StatusIndicator, fieldErrorProps, useToast } from '@hq/ui';
-import { useEffect, useId, useRef, useState } from 'react';
-import type { AttachmentId, ClarificationId, Destination, RequestDraft } from '../src/contract.ts';
+import { createContext, useContext, useEffect, useId, useRef, useState, type ReactElement } from 'react';
+import type { AttachmentId, ClarificationId, Destination, RequestDraft, SourceRef } from '../src/contract.ts';
 import type { RequestSession, SessionState } from '../src/session.ts';
 import { GuardedButton } from './GuardedButton.tsx';
 import { formatBytes, holdReason, saveLabel, saveTone } from './model.ts';
+import './DraftEditor.css';
+
+/** Only the desktop composition can resolve a saved source. The editor never receives image bytes. */
+export const DraftSourceContext = createContext<((draft: RequestDraft, source: SourceRef, label: string) => ReactElement) | null>(null);
 
 /** A destination the owner may pick for this request, such as the labelled simulated one in the example. */
 export interface DestinationOffer {
@@ -38,6 +42,12 @@ export function DraftEditor({ session, state, draft, newId, destinationOffer = n
   const titleErrorId = `${titleId}-error`;
   const intentErrorId = `${intentId}-error`;
   const titleRef = useRef<HTMLInputElement>(null);
+  const renderSource = useContext(DraftSourceContext);
+  const [previewId, setPreviewId] = useState<string>();
+  const source = draft.sources.find(item => item.versionId === previewId) ?? draft.sources[0];
+  const preview = source && renderSource?.(draft, source, sourceLabel?.(source.versionId) || `${source.viewId} · ${source.versionId}`);
+  const sourceGroup = useId();
+  const attachmentHint = useId();
   const [question, setQuestion] = useState('');
   const [touched, setTouched] = useState({ title: false, intent: false });
   useEffect(() => {
@@ -83,42 +93,71 @@ export function DraftEditor({ session, state, draft, newId, destinationOffer = n
       </p>
     </header>
 
-    <div className="hqr-field">
-      <label htmlFor={titleId}>Title</label>
-      <input id={titleId} ref={titleRef} value={draft.title} disabled={disabled} maxLength={300}
-        {...fieldErrorProps(titleErrorId, titleError)}
-        onBlur={() => setTouched((previous) => ({ ...previous, title: true }))}
-        onChange={(event) => session.edit({ type: 'set-title', title: event.target.value })} />
-      <FieldError id={titleErrorId}>{titleError}</FieldError>
-    </div>
-    <div className="hqr-field">
-      <label htmlFor={intentId}>What should change</label>
-      <textarea id={intentId} value={draft.intent} disabled={disabled} rows={5}
-        {...fieldErrorProps(intentErrorId, intentError)}
-        onBlur={() => setTouched((previous) => ({ ...previous, intent: true }))}
-        onChange={(event) => session.edit({ type: 'set-intent', intent: event.target.value })} />
-      <FieldError id={intentErrorId}>{intentError}</FieldError>
+    <div className="hqr-draft-compose">
+      {preview}
+      <div className="hqr-draft-fields">
+        <div className="hqr-field">
+          <label htmlFor={titleId}>Title</label>
+          <input id={titleId} ref={titleRef} value={draft.title} disabled={disabled} maxLength={300}
+            {...fieldErrorProps(titleErrorId, titleError)}
+            onBlur={() => setTouched((previous) => ({ ...previous, title: true }))}
+            onChange={(event) => session.edit({ type: 'set-title', title: event.target.value })} />
+          <FieldError id={titleErrorId}>{titleError}</FieldError>
+        </div>
+        <div className="hqr-field">
+          <label htmlFor={intentId}>What should change</label>
+          <textarea id={intentId} value={draft.intent} disabled={disabled} rows={5}
+            {...fieldErrorProps(intentErrorId, intentError)}
+            onBlur={() => setTouched((previous) => ({ ...previous, intent: true }))}
+            onChange={(event) => session.edit({ type: 'set-intent', intent: event.target.value })} />
+          <FieldError id={intentErrorId}>{intentError}</FieldError>
+        </div>
+      </div>
     </div>
 
-    <h3>Sources</h3>
-    {draft.sources.length === 0 ? <p className="hqr-empty">No source versions yet. Add them from the canvas or compare view.</p>
-      : <ul className="hqr-list">{draft.sources.map((source) => {
-        const name = sourceLabel?.(source.versionId) ?? null;
-        return <li key={source.versionId}>
-          {name ? <span>{name}</span> : <><span>{source.viewId}</span> <code>{source.versionId}</code></>}
-          {' '}<span className="hqr-muted">revision {source.sourceRevision}</span>
+    {(!preview || draft.sources.length > 1) && <>
+      <h3>Sources</h3>
+      {draft.sources.length === 0 ? <p className="hqr-empty">No source versions yet. Add them from the canvas or compare view.</p>
+      : <ul className="hqr-list" aria-label={preview ? 'Choose a source to preview' : undefined}>{draft.sources.map((item) => {
+        const name = sourceLabel?.(item.versionId) ?? null;
+        const description = <>{name ? <span>{name}</span> : <><span>{item.viewId}</span> <code>{item.versionId}</code></>}
+          {' '}<span className="hqr-muted">revision {item.sourceRevision}</span></>;
+        return <li key={item.versionId}>
+          {preview ? <label className="hqr-check">
+            <input type="radio" name={sourceGroup} checked={source?.versionId === item.versionId} onChange={() => setPreviewId(item.versionId)} />
+            {description}
+          </label> : description}
         </li>;
       })}</ul>}
+    </>}
 
-    <h3>Annotations</h3>
-    {draft.annotations.length === 0 ? <p className="hqr-empty">No annotations attached.</p>
-      : <ul className="hqr-list">{draft.annotations.map((item) => <li key={item.id}>
-        <span className="hqr-letter" aria-label={`Reference ${item.letter}`}>{item.letter}</span>
-        <span className="hqr-muted">{item.kind === 'cite' ? 'Cite' : item.kind === 'pick' ? 'Pick' : item.kind}</span> {item.note}
-      </li>)}</ul>}
+    <div className="hqr-draft-notes" data-preview={preview ? true : undefined}>
+      {(!preview || draft.annotations.length > 0) && <>
+        <h3 className={preview ? 'hq-sr-only' : undefined}>Annotations</h3>
+        {draft.annotations.length === 0 ? <p className="hqr-empty">No annotations attached.</p>
+          : <ul className="hqr-list">{draft.annotations.map((item) => <li key={item.id}>
+            <span className="hqr-letter" aria-label={`Reference ${item.letter}`}>{item.letter}</span>
+            {!preview && <span className="hqr-muted">{item.kind === 'cite' ? 'Cite' : item.kind === 'pick' ? 'Pick' : item.kind}</span>}
+            {item.note}
+          </li>)}</ul>}
+      </>}
+      {preview && draft.sources.length === 1 && <span className="hqr-muted">Revision {source?.sourceRevision}</span>}
+    </div>
 
-    <h3>Attachments</h3>
-    <p className="hqr-hint">Images are included only when you tick them.</p>
+    <div className="hqr-draft-attachments">
+      <h3>Attachments</h3>
+      <p id={attachmentHint} className="hqr-hint">Only checked images are included.</p>
+      <label className="hqr-file">Add image…
+        <input type="file" aria-describedby={attachmentHint} accept="image/png,image/jpeg,image/webp" disabled={disabled} onChange={async (event) => {
+          const input = event.target;
+          const file = input.files?.[0];
+          input.value = '';
+          if (!file) return;
+          const added = await session.addAttachment(new Uint8Array(await file.arrayBuffer()), { attachmentId: newId('attachment'), mediaType: file.type || 'image/png', label: file.name.slice(0, 300) || 'Image' });
+          if (!added) toast.error("Couldn't add the image", { description: 'The image was not attached. Your draft is unchanged.' });
+        }} />
+      </label>
+    </div>
     {draft.attachments.length > 0 && <ul className="hqr-list">{draft.attachments.map((item) => <li key={item.attachmentId}>
       <label className="hqr-check">
         <input type="checkbox" checked={item.selected} disabled={disabled}
@@ -127,16 +166,6 @@ export function DraftEditor({ session, state, draft, newId, destinationOffer = n
         {!item.selected && <span className="hqr-badge hqr-badge-quiet">Not included</span>}
       </label>
     </li>)}</ul>}
-    <label className="hqr-file">Add image…
-      <input type="file" accept="image/png,image/jpeg,image/webp" disabled={disabled} onChange={async (event) => {
-        const input = event.target;
-        const file = input.files?.[0];
-        input.value = '';
-        if (!file) return;
-        const added = await session.addAttachment(new Uint8Array(await file.arrayBuffer()), { attachmentId: newId('attachment'), mediaType: file.type || 'image/png', label: file.name.slice(0, 300) || 'Image' });
-        if (!added) toast.error("Couldn't add the image", { description: 'The image was not attached. Your draft is unchanged.' });
-      }} />
-    </label>
 
     <h3>Clarify</h3>
     {draft.clarifications.length === 0 && <p className="hqr-empty">No questions. Ask one if anything is ambiguous before freezing.</p>}
