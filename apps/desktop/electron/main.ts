@@ -1,4 +1,5 @@
 import { app, BrowserWindow, session, ipcMain, dialog } from 'electron';
+import { writeSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { createRequire } from 'node:module';
 import type { BuildReceipt, InstallationRecord, PreparedCandidate, UpdateStatus } from '@hq/contracts/updates';
@@ -80,6 +81,17 @@ const save = createSaveDialog(async request => {
 const importPick = createImportPickWiring({ window: () => mainWindow, showOpenDialog: (window, options) => dialog.showOpenDialog(window, options) });
 const design = createProductionDesignHost({ profileDir: () => app.getPath('userData'), save, pick: importPick });
 const wiki = createWikiBridge(() => openEmittedWiki(app.getPath('userData')));
+// Fixed markers on the synthetic runner's existing stderr pipe. Never await a diagnostic during quit.
+const markShutdown = !app.isPackaged && process.env.HQ_USER_DATA_DIR && process.env.HQ_QUALIFY_SHUTDOWN === '1'
+  ? (event: 'armed' | 'barrier-started' | 'domains-settled' | 'barrier-complete' | 'will-quit' | 'quit'
+      | 'renderer-created' | 'renderer-gone' | 'renderer-destroyed') => {
+    try { writeSync(2, `\nHQ-SHUTDOWN ${event}\n`); } catch { /* A closed diagnostic pipe cannot veto quit. */ }
+  } : undefined;
+if (markShutdown) {
+  markShutdown('armed');
+  app.once('will-quit', () => markShutdown('will-quit'));
+  app.once('quit', () => markShutdown('quit'));
+}
 let closing = false;
 let closed = false;
 app.on('before-quit', (event) => {
@@ -87,14 +99,17 @@ app.on('before-quit', (event) => {
   event.preventDefault();
   if (closing) return;
   closing = true;
+  markShutdown?.('barrier-started');
   void (async () => {
     const results = await Promise.allSettled([preview.closeAll(), design.close(), wiki.close()]);
+    markShutdown?.('domains-settled');
     try { await updates.dispose(); } catch { /* The lease stays held until every domain drain has settled. */ }
     updateBridge?.dispose();
     unsubscribeUpdates();
     updateListeners.clear();
     await bootstrap?.dispose();
     closed = true;
+    markShutdown?.('barrier-complete');
     if (results.some(result => result.status === 'rejected')) app.exit(1);
     else app.quit();
   })().catch(() => { app.exit(1); });
@@ -107,6 +122,11 @@ const developmentUrl = validateDevelopmentUrl(process.env.HQ_DEV_SERVER_URL, app
 async function createWindow(): Promise<void> {
   const window = createMainWindow();
   mainWindow = window;
+  if (markShutdown) {
+    markShutdown('renderer-created');
+    window.webContents.once('render-process-gone', () => markShutdown('renderer-gone'));
+    window.webContents.once('destroyed', () => markShutdown('renderer-destroyed'));
+  }
   window.webContents.on('did-start-loading', () => { void preview.closeAll(); });
   window.webContents.on('render-process-gone', () => { void preview.closeAll(); });
   attachRendererRecovery(window, crashLog, dialog);
