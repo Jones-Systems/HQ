@@ -53,7 +53,7 @@ export function LinkList({ entries, projectId, onOpen, onUnlink, onUpdateSnapsho
     finally { busy.current = false; setPending(false); }
   };
   return <section className="hq-link-list" aria-label="Linked references" aria-busy={pending}>
-    <p className="hq-reference-summary" tabIndex={-1} ref={headingRef}>{entries.length ? `${entries.length} linked references` : 'No linked references'}</p>
+    <p className="hq-reference-summary" tabIndex={-1} ref={headingRef}>{entries.length === 1 ? '1 linked reference' : `${entries.length || 'No'} linked references`}</p>
     <ul className="hq-reference-items">
       {entries.map((entry) => {
         const { envelope, resolution } = entry;
