@@ -109,7 +109,7 @@ describe('starting from a saved screen', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Next' }));
     expect(current()).toBe('step-2');
     await screen.findByRole('img', { name: /Saved capture of/ });
-    fireEvent.click(screen.getByRole('button', { name: 'Comment' }));
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Comment' })); });
     fireEvent.click(await screen.findByRole('button', { name: 'Back to playback' }));
     expect(current()).toBe('step-2');
     fireEvent.click(screen.getByText('Save as flow'));

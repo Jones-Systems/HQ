@@ -210,9 +210,11 @@ it('sends one reviewed comment to a saved thread and restores decisions on its e
   const afterDecisions = memory.writes();
   close();
   const stop = await mount('requests/requests');
-  fireEvent.click(await screen.findByRole('button', { name: 'Open packet' }));
+  const openPacket = await screen.findByRole('button', { name: 'Open packet' });
+  // The new composition lazily loads Runs again, just as it did at Prepare in Runs.
+  await act(async () => { fireEvent.click(openPacket); });
   const restored = within(await screen.findByRole('region', { name: 'Send request' }));
-  expect(restored.getByRole('heading', { name: 'Returned' })).toBeTruthy();
+  expect(await restored.findByRole('heading', { name: 'Returned' })).toBeTruthy();
   expect(restored.getByRole<HTMLButtonElement>('button', { name: 'Send…' }).disabled).toBe(true);
   fireEvent.click(screen.getByRole('button', { name: 'Back to request' }));
   fireEvent.click(await screen.findByRole('tab', { name: 'Returned (1)' }));

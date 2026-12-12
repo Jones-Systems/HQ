@@ -93,7 +93,8 @@ it('requires fresh approval after a Dispatcher change and copies the saved comme
   expect(document.activeElement).toBe(editor);
   expect(editor.value).toBe(note);
   await user.click(marks.getByRole('button', { name: 'Create request' }));
-  await user.click(await marks.findByRole('button', { name: 'Open in Requests' }));
+  const openRequests = await marks.findByRole('button', { name: 'Open in Requests' });
+  await act(async () => { await user.click(openRequests); });
 
   const requests = within(await screen.findByRole('region', { name: 'Requests' }));
   const review = requests.getByRole('button', { name: 'Review handoff' });
