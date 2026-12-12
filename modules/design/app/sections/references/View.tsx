@@ -4,6 +4,7 @@ import { ReferenceLibraryPanel } from '../../../references/ui/ReferenceLibraryPa
 import type { ProjectRef, ReferenceTasteSubject } from '../../../references/ui/view-model.ts';
 import '../../../references/ui/references.css';
 import type { ReferencesEnvironment } from './env.ts';
+import { PacketImport } from './PacketImport.tsx';
 import { ScreenshotImport } from './ScreenshotImport.tsx';
 import { useScreenshotImporter } from './use-screenshot-importer.ts';
 
@@ -22,9 +23,9 @@ export interface ReferencesSectionProps {
 
 /** Reset queued files, in-flight previews and drafts at a workspace boundary, even for matching reference IDs. */
 export function ReferencesSection(props: ReferencesSectionProps) {
-  const { library } = props.env;
-  const [binding, setBinding] = useState({ library, key: 0 });
-  if (binding.library !== library) setBinding({ library, key: binding.key + 1 });
+  const { library, graph } = props.env;
+  const [binding, setBinding] = useState({ library, graph, key: 0 });
+  if (binding.library !== library || binding.graph !== graph) setBinding({ library, graph, key: binding.key + 1 });
   return <WorkspaceReferences key={binding.key} {...props} />;
 }
 
@@ -34,7 +35,8 @@ function WorkspaceReferences({ env, currentProject, onShowProjects, onSendToTast
     <ReferenceGraphPanel graph={env.graph} currentProject={currentProject} hideWhenEmpty
       previewUrl={env.previewUrl} previewImage={env.previewImage}>
       {(flowControls) => <ReferenceLibraryPanel library={env.library} currentProject={currentProject}
-        previewUrl={env.previewUrl} previewImage={env.previewImage} flowControls={flowControls}
+        previewUrl={env.previewUrl} previewImage={env.previewImage}
+        flowControls={<>{flowControls}<PacketImport env={env} /></>}
         importControls={(disabled) => <ScreenshotImport importer={importer} disabled={disabled} onOpenImports={onOpenImports} />}
         onShowProjects={onShowProjects} onSendToTaste={onSendToTaste} queuedForTaste={queuedForTaste} onOpenImports={onOpenImports}
         onCopyAddress={onCopyAddress} onDropFiles={importer.addFiles} onImportFromLink={importer.addFiles} revealed={importer.revealed} />}
