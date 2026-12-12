@@ -94,12 +94,18 @@
   min-height: 36px; padding: var(--hq-space-3xs) var(--hq-space-sm);
   border-top: 1px solid var(--hq-border); background: var(--hq-surface);
 }
-.hq-canvas-selection-actions, .hq-canvas-screen-actions {
-  display: flex; align-items: center; gap: var(--hq-space-2xs); flex-wrap: wrap; min-width: 0;
+.hq-canvas-selection-actions {
+  display: flex; align-items: center; gap: var(--hq-space-2xs); flex-wrap: wrap; min-width: 0; max-width: 100%;
+  order: -1; padding-inline-end: var(--hq-space-sm); border-inline-end: 1px solid var(--hq-border);
 }
-.hq-canvas-selection-actions { order: -1; padding-inline-end: var(--hq-space-sm); border-inline-end: 1px solid var(--hq-border); }
-.hq-canvas-selection-actions .hq-btn { gap: var(--hq-space-2xs); padding-inline: var(--hq-space-sm); }
-.hq-canvas-selection-actions svg { width: 15px; height: 15px; }
+/* Let the host's screen buttons wrap individually alongside the canvas actions. */
+.hq-canvas-selection-actions .hq-canvas-screen-actions { display: contents; }
+.hq-canvas-selection-actions .hq-btn {
+  gap: var(--hq-space-2xs); padding-inline: var(--hq-space-sm); max-width: 100%;
+  min-height: var(--hq-size-control-sm); height: auto; line-height: 1.35; white-space: normal; overflow-wrap: anywhere;
+}
+.hq-canvas-selection-actions svg { flex: none; width: 15px; height: 15px; }
+.hq-canvas-selection-actions small { min-width: 0; overflow-wrap: anywhere; color: var(--hq-text-muted); font: var(--hq-type-meta); line-height: 1.45; }
 /* Give the confirmation and the ordinary readout the same wrapping point and row height. */
 .hq-canvas-context {
   display: flex; align-items: center; gap: var(--hq-space-sm); flex: 1 1 180px; min-width: 0; min-height: max(32px, var(--hq-size-control-sm));

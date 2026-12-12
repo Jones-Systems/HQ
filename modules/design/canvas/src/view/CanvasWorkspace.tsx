@@ -4,10 +4,10 @@ import { SecondaryBar, SecondaryPanel } from '../../../ui/src/secondary-panels.t
 import { useCallback, useEffect, useId, useMemo, useReducer, useRef, useState, type ReactNode } from 'react';
 import { Button, Dialog, Portal, StatusIndicator, Toast, TOAST_AUTO_DISMISS_MS, Tooltip, useToast } from '@hq/ui';
 import type { ConnectPort, RetargetChoices } from '../connect.ts';
-import { artboardId, type CanvasId, type CanvasItemId, type CanvasItemRef, type CanvasStoragePort, type IdPort, type ProjectId } from '../contract.ts';
+import { artboardId, MAX_NODES, type CanvasId, type CanvasItemId, type CanvasItemRef, type CanvasStoragePort, type IdPort, type ProjectId } from '../contract.ts';
 import { layoutRoots } from '../arrangement.ts';
 import { refKey, versionChoices } from '../placement.ts';
-import { serializeSession, visibleArrangement, type CanvasSession, type CanvasState } from '../controller.ts';
+import { serializeSession, visibleArrangement, type ArrangementEdit, type CanvasSession, type CanvasState } from '../controller.ts';
 import { fallbackTitle, inspect } from '../inspector.ts';
 import { connectionId, flowChipStates, resolveBeads, resolveLinks, resolveStubs, type CanvasFlowChip, type CanvasLink, type CanvasStub } from '../links.ts';
 import type { ProviderRegistry } from '../providers.ts';
@@ -311,6 +311,31 @@ export function CanvasWorkspace<Flow extends CanvasFlowChip = CanvasFlowChip>({ 
   const from = placements.get(state.selection[0] ?? '');
   const to = placements.get(state.selection[1] ?? '');
   const reviewing = !linking.linking && !linking.preparing && !linking.armed && !linking.choice && !linking.offer && !linking.hotspot;
+  const linkTitle = useMemo(() => from && to && state.selection.length === 2
+    ? `${titleOf(from.id)} → ${titleOf(to.id)} · Board only` : '', [from, to, state.selection.length, titleOf]);
+  const board = roots.length === 1 && roots[0] && 'name' in roots[0] ? roots[0] : null;
+  const canChangeGroup = reviewing && !state.gesture && !state.readOnly;
+  const changeGroup = (edit: ArrangementEdit) => {
+    // Keep focus on the canvas when the pressed button or the selected artboard disappears.
+    stage.current?.querySelector<HTMLElement>('.hq-canvas')?.focus({ preventScroll: true });
+    dispatch({ type: 'edit', edit });
+  };
+  const tools: SelectionTools = {
+    canAlign: (roots.length >= 2 && roots.some((node) => !node.locked)) || (model.kind === 'item' && !!model.artboardName && !model.locked),
+    canDistribute: roots.length >= 3 && editable,
+    canSpace: roots.length >= 2 && editable,
+    ...(canChangeGroup && roots.length >= 2 && editable && roots.every((node) => 'ref' in node && !node.hidden)
+      && arrangement.items.length + arrangement.artboards.length < MAX_NODES ? {
+      group: () => changeGroup({ kind: 'group', ids: state.selection, id: artboardId(ids.next('artboard')), name: `Group ${arrangement.artboards.length + 1}` }),
+    } : {}),
+    ...(canChangeGroup && board && !board.locked && state.history.present.items.some((item) => item.artboardId === board.id) ? {
+      ungroup: () => changeGroup({ kind: 'ungroup', id: board.id }),
+    } : {}),
+    ...(state.selection.length === 2 && from && to && !from.hidden && !to.hidden ? {
+      link: () => linkOnBoard(from.id, to.id), linkTitle,
+    } : {}),
+  };
+
   const showPlacement = confirmed && reviewing && !state.gesture;
   const selectedScreen = reviewing && from && !from.hidden && !selectedLink && !state.gesture && state.selection.length === 1 ? from : null;
   const reviewActions = selectedScreen ? renderSelectionActions?.(selectedScreen.ref, focusedFlow) : null;
@@ -332,7 +357,10 @@ export function CanvasWorkspace<Flow extends CanvasFlowChip = CanvasFlowChip>({ 
   const createFlow = flowAction && 'create' in flowAction ? flowAction.create : undefined;
   const flowProblem = flowAction && 'reason' in flowAction ? flowAction.reason : null;
   const canStartLink = linking.enabled && !!connectPort?.prepare && from && !!reviewActions && connectPort.canConnect(from);
-  const screenActions = reviewActions || flowAction ? <div className="hq-canvas-selection-actions" role="group" aria-label={canStartLink ? 'Screen actions' : 'Selection actions'}>
+  const groupAction = tools.group
+    ? { label: 'Group', hint: 'Group in an artboard', keys: 'G', run: tools.group }
+    : tools.ungroup ? { label: 'Ungroup', hint: 'Remove the artboard and keep its items', keys: 'Shift+G', run: tools.ungroup } : null;
+  const screenActions = reviewActions || flowAction || groupAction ? <div className="hq-canvas-selection-actions" role="group" aria-label={canStartLink ? 'Screen actions' : 'Selection actions'}>
     {flowAction && <Tooltip disabled={!!flowProblem} content={state.selection.length === 1
       ? 'Start a saved flow with this version (Shift+F)' : 'Start a saved flow in selection order (Shift+F)'}>
       <Button size="sm" variant="primary" aria-haspopup="dialog" aria-keyshortcuts="Shift+F"
@@ -341,6 +369,13 @@ export function CanvasWorkspace<Flow extends CanvasFlowChip = CanvasFlowChip>({ 
           <rect x="1.5" y="3" width="5" height="10" rx="1.5" /><path d="M7 8h7m-3-3 3 3-3 3" />
         </svg>
         Create flow{state.selection.length > 1 && <span aria-hidden="true">· {state.selection.length}</span>}
+      </Button>
+    </Tooltip>}
+    {/* Retire a pending press when the selection changes or another edit lands. */}
+    {groupAction && <Tooltip key={`${state.editSequence}/${state.editDepth}/${state.selection.join(',')}`}
+      content={`${groupAction.hint} (${platform === 'mac' ? 'Command' : 'Ctrl'}+${groupAction.keys})`}>
+      <Button size="sm" variant="ghost" aria-keyshortcuts={`${platform === 'mac' ? 'Meta' : 'Control'}+${groupAction.keys}`} onClick={groupAction.run}>
+        {groupAction.label}
       </Button>
     </Tooltip>}
     {flowProblem && <small id={flowHelp}>{flowProblem}</small>}
@@ -354,30 +389,13 @@ export function CanvasWorkspace<Flow extends CanvasFlowChip = CanvasFlowChip>({ 
   </div> : null;
   const selectionName = model.kind === 'item' ? model.label ?? model.title : model.kind === 'artboard' ? model.name : '';
   const readout = !state.gesture && reviewing ? focusLabel || selectedLink?.link.label || selectionName : '';
-  const linkTitle = useMemo(() => from && to && state.selection.length === 2
-    ? `${titleOf(from.id)} → ${titleOf(to.id)} · Board only` : '', [from, to, state.selection.length, titleOf]);
-  const board = roots.length === 1 && roots[0] && 'name' in roots[0] ? roots[0] : null;
-  const tools: SelectionTools = {
-    canAlign: (roots.length >= 2 && roots.some((node) => !node.locked)) || (model.kind === 'item' && !!model.artboardName && !model.locked),
-    canDistribute: roots.length >= 3 && editable,
-    canSpace: roots.length >= 2 && editable,
-    ...(roots.length >= 2 && editable && roots.every((node) => 'ref' in node && !node.hidden) ? {
-      group: () => dispatch({ type: 'edit', edit: { kind: 'group', ids: state.selection, id: artboardId(ids.next('artboard')), name: `Group ${arrangement.artboards.length + 1}` } }),
-    } : {}),
-    ...(board && !board.locked && state.history.present.items.some((item) => item.artboardId === board.id) ? {
-      ungroup: () => dispatch({ type: 'edit', edit: { kind: 'ungroup', id: board.id } }),
-    } : {}),
-    ...(state.selection.length === 2 && from && to && !from.hidden && !to.hidden ? {
-      link: () => linkOnBoard(from.id, to.id), linkTitle,
-    } : {}),
-  };
 
   const inspector = <Inspector model={model} selection={state.selection} gridSize={arrangement.grid.size} gridSnap={arrangement.grid.snap}
     readOnly={state.readOnly} hiddenIds={arrangement.items.filter((item) => item.hidden).map((item) => item.id)} tools={tools} dispatch={dispatch}
     links={inspection} {...(slot !== undefined ? { label: 'Selection' } : {})} />;
 
   return <div className="hq-canvas-workspace" onKeyDownCapture={(event) => {
-    if (event.nativeEvent.isComposing || event.target instanceof HTMLInputElement || event.target instanceof HTMLTextAreaElement) return;
+    if (event.defaultPrevented || event.nativeEvent.isComposing || event.target instanceof HTMLInputElement || event.target instanceof HTMLTextAreaElement) return;
     if (linking.hotspot || linking.choice || placementNotice.current?.contains(event.target as Node)) return;
     if (event.key === 'Escape' && linking.preparing) {
       event.preventDefault(); event.stopPropagation(); linking.cancelPreparation(); return;
@@ -387,12 +405,13 @@ export function CanvasWorkspace<Flow extends CanvasFlowChip = CanvasFlowChip>({ 
     if (event.key === 'Escape' && focusedFlow !== null && !state.gesture && !linking.linking && !linking.armed && !linking.choice && !linking.offer) {
       event.stopPropagation(); event.preventDefault(); leaveFocus(); return;
     }
-    // A keyboard stop on a link or stub can be different from the current selection.
+    // Only the board and its focusable nodes own selection shortcuts. Fields, links and stubs have their own keys.
     const target = event.target as Element;
-    if (state.readOnly || state.gesture || linking.linking || !target.closest('.hq-canvas') || target.closest('button[data-link-id], button[data-stub-id]')) return;
-    const mod = platform === 'mac' ? event.metaKey : event.ctrlKey;
+    if (state.readOnly || state.gesture || linking.linking || !target.matches('.hq-canvas, .hq-canvas [data-node-id]')) return;
+    const mod = !event.altKey && (platform === 'mac' ? event.metaKey && !event.ctrlKey : event.ctrlKey && !event.metaKey);
+    const plain = !event.metaKey && !event.ctrlKey && !event.altKey;
     const key = event.key.toLowerCase();
-    if (flowAction && event.shiftKey && !event.metaKey && !event.ctrlKey && !event.altKey && key === 'f') {
+    if (flowAction && event.shiftKey && plain && key === 'f') {
       event.preventDefault(); event.stopPropagation();
       if (!event.repeat) {
         if (flowProblem) announce(flowProblem);
@@ -400,10 +419,10 @@ export function CanvasWorkspace<Flow extends CanvasFlowChip = CanvasFlowChip>({ 
       }
       return;
     }
-    const command = mod && !event.altKey && key === 'd' && !event.shiftKey && state.selection.length ? duplicate
-      : mod && !event.altKey && key === 'g' ? (event.shiftKey ? tools.ungroup : tools.group)
-        : !mod && !event.altKey && event.shiftKey && key === 'c' ? tools.link
-          : key === 'delete' || key === 'backspace' ? deleteLink : undefined;
+    const command = mod && key === 'd' && !event.shiftKey && state.selection.length ? duplicate
+      : mod && key === 'g' ? (event.shiftKey ? tools.ungroup : tools.group)
+        : plain && event.shiftKey && key === 'c' ? tools.link
+          : plain && (key === 'delete' || key === 'backspace') ? deleteLink : undefined;
     if (command) { event.preventDefault(); event.stopPropagation(); if (!event.repeat) command(); }
   }}>
     <SecondaryBar name="canvas-tools" label="Canvas tools"><Toolbar state={state} dispatch={dispatch} registry={registry} projectId={projectId} ids={ids} platform={platform} onPlaced={placed}
@@ -471,7 +490,7 @@ export function CanvasWorkspace<Flow extends CanvasFlowChip = CanvasFlowChip>({ 
             } }} />
         </div>}
         {!showPlacement && readout && <span className="hq-canvas-readout" aria-hidden="true" title={readout}>{readout}</span>}
-        {!showPlacement && (!screenActions || (createFlow && state.selection.length > 1)) && <span className="hq-canvas-hint">{state.gesture?.kind === 'resize' ? 'Shift keeps proportions · Esc cancels'
+        {!showPlacement && ((!reviewActions && !flowAction) || (createFlow && state.selection.length > 1)) && <span className="hq-canvas-hint">{state.gesture?.kind === 'resize' ? 'Shift keeps proportions · Esc cancels'
           : state.gesture?.kind === 'move' ? `Hold ${platform === 'mac' ? '⌘' : 'Ctrl'} to ignore snapping`
           : linking.preparing ? 'Opening flow · Esc to cancel'
           : linking.keyboard ? !linking.view?.valid.length ? 'Place another saved screen to link to · Esc to cancel'
