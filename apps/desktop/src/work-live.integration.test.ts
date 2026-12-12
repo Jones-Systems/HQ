@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { request } from 'node:http';
 import { mkdtemp, readdir, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -160,241 +160,8 @@ async function wipe(target: TestPlanner): Promise<void> {
   for (const name of await readdir(target.root)) if (name.startsWith('planning.sqlite3')) await rm(join(target.root, name), { recursive: true, force: true });
 }
 
-// One real disposable Planner shared by read/write/conflict/replay tests that never stop or wipe it,
-// running sequentially so `state_version` never races between them.
-describe('shared disposable Planner scenarios', () => {
-  let sharedTarget!: TestPlanner;
-  beforeAll(async () => {
-    sharedTarget = await startPlanner({ tcpNoDelay: true });
-  });
-  afterAll(async () => {
-    await sharedTarget?.dispose();
-  });
-
-  describe('every Work port route against the real Planner (shared)', () => {
-    it('patches text, enum, checklist, link and date fields, including a timed date and an HQ reference', () => withScope(async ({ seeded }) => {
-      const target = sharedTarget;
-      const client = await seeded(target, ['Patch me']);
-      const envelope = { version: 1 as const, domain: 'design' as const, projectId: 'project-example', kind: 'artifact', entityId: 'artifact-example', title: 'Example design', returnDestination: { domain: 'design' as const, destination: 'artifact/example' } };
-      const id = stored(client, 'Patch me').id;
-      saved(await client.store.patch(id, { title: 'Patched', kind: 'goal', motivation: 'need', horizon: 'soon', priority: 'low', area: 'Home', notes: 'Edited notes' }));
-      saved(await client.store.patch(id, { next_steps: [{ text: 'Draft the plan' }, { text: 'Send it', done: true }] }));
-      saved(await client.store.patch(id, { references: [{ kind: 'url', label: 'Spec', url: 'https://example.com/spec' }, { kind: 'hq', label: 'Example design', target: envelope }] }));
-      saved(await client.store.patch(id, { dates: [
-        { kind: 'deadline', precision: 'day', value: '2026-12-01' },
-        { kind: 'event', precision: 'day', value: '2026-12-02', time: '09:30', end_time: '10:15', tz: 'America/New_York', note: 'Kickoff' },
-        { kind: 'target', precision: 'quarter', value: '2027-Q2' },
-      ] }));
-      await client.store.load();
-      const direct = one(await rawItems(target), 'Patched');
-      expect(direct).toMatchObject({ id, revision: 5, kind: 'goal', motivation: 'need', horizon: 'soon', priority: 'low', area: 'Home', notes: 'Edited notes' });
-      expect(direct.next_steps).toMatchObject([{ text: 'Draft the plan', done: false }, { text: 'Send it', done: true }]);
-      expect(direct.references).toMatchObject([{ kind: 'url', label: 'Spec', url: 'https://example.com/spec' }, { kind: 'hq', label: 'Example design', target: envelope }]);
-      expect(direct.dates).toMatchObject([
-        { kind: 'deadline', precision: 'day', value: '2026-12-01', time: null },
-        { kind: 'event', value: '2026-12-02', time: '09:30', end_time: '10:15', tz: 'America/New_York', note: 'Kickoff', instant: '2026-12-02T14:30:00Z', tz_abbr: 'EST' },
-        { kind: 'target', precision: 'quarter', value: '2027-Q2' },
-      ]);
-      expect(client.store.getState().confirmed!.items.find(i => i.id === id)).toEqual(direct);
-    }));
-
-    it('archives and restores, reading each back', () => withScope(async ({ seeded }) => {
-      const target = sharedTarget;
-      const client = await seeded(target, ['Keep']);
-      const id = stored(client, 'Keep').id;
-      saved(await client.store.setArchived(id, true));
-      await client.store.load();
-      expect(one(await rawItems(target), 'Keep')).toMatchObject({ id, revision: 2, archived_at: expect.any(String) });
-      expect(stored(client, 'Keep').archived_at).not.toBeNull();
-      saved(await client.store.setArchived(id, false));
-      await client.store.load();
-      expect(one(await rawItems(target), 'Keep')).toMatchObject({ id, revision: 3, archived_at: null });
-      expect(stored(client, 'Keep').archived_at).toBeNull();
-    }));
-
-    it('marks an item reviewed', () => withScope(async ({ seeded }) => {
-      const target = sharedTarget;
-      const client = await seeded(target, ['Review me']);
-      const id = stored(client, 'Review me').id;
-      expect(stored(client, 'Review me').reviewed_at).toBeNull();
-      saved(await client.store.markReviewed(id));
-      await client.store.load();
-      expect(one(await rawItems(target), 'Review me')).toMatchObject({ id, revision: 2, reviewed_at: expect.any(String) });
-      expect(stored(client, 'Review me').reviewed_at).not.toBeNull();
-    }));
-
-    it('reads an item history, newest first', () => withScope(async ({ seeded }) => {
-      const target = sharedTarget;
-      const client = await seeded(target, ['Tracked']);
-      const id = stored(client, 'Tracked').id;
-      saved(await client.store.patch(id, { notes: 'x' }));
-      saved(await client.store.move(id, 'next', { place: 'top' }));
-      saved(await client.store.setArchived(id, true));
-      saved(await client.store.setArchived(id, false));
-      saved(await client.store.markReviewed(id));
-      const history = await client.store.history(id);
-      expect(history.map(entry => entry.action)).toEqual(['reviewed', 'restored', 'archived', 'moved', 'updated', 'created']);
-      const direct = (await raw<{ history: { at: string; action: string }[] }>(target, 'GET', `/api/items/${id}/history`)).body.history;
-      expect(history.map(({ at, action }) => ({ at, action }))).toEqual(direct.map(({ at, action }) => ({ at, action })));
-      await expect(client.store.history('missing-item-id')).rejects.toMatchObject({ error: { kind: 'not_found' } });
-    }));
-  });
-
-  describe('a second client changing the same Planner (shared)', () => {
-    it('answers a stale write with revision_conflict and the current item in conflicts', () => withScope(async ({ connect, seeded }) => {
-      const target = sharedTarget;
-      const mine = await seeded(target, ['Shared']);
-      const theirs = await connect(target);
-      await theirs.store.load();
-      const id = stored(mine, 'Shared').id;
-      saved(await theirs.store.patch(id, { title: 'Theirs' }));
-      const outcome = await mine.store.patch(id, { notes: 'Mine' });
-      expect(outcome).toMatchObject({ status: 'failed', error: { kind: 'revision_conflict', current: { id, title: 'Theirs', revision: 2 } } });
-      expect(mine.store.getState().conflicts).toMatchObject([{ itemId: id, current: { title: 'Theirs', revision: 2 }, attempted: { op: 'patch', id, revision: 1, patch: { notes: 'Mine' } } }]);
-      expect(one(await rawItems(target), 'Theirs').notes).toBe('');
-      expect(mine.store.getState().items.find(i => i.id === id)).toMatchObject({ title: 'Theirs', revision: 2, notes: '' });
-    }));
-  });
-
-  describe('polling', () => {
-    it('picks up an item another client created, and does not refetch an unchanged version', () => withScope(async ({ connect, seeded }) => {
-      const target = sharedTarget;
-      const mine = await seeded(target, ['Existing']);
-      const theirs = await connect(target);
-      await theirs.store.load();
-      const states = () => mine.sent(isState);
-      const before = states();
-      await mine.store.poll();
-      await mine.store.poll();
-      expect(states()).toBe(before);
-      expect(mine.sent(isVersion)).toBeGreaterThanOrEqual(2);
-      saved(await theirs.store.create({ title: 'From elsewhere' }));
-      await mine.store.poll();
-      expect(states()).toBe(before + 1);
-      expect(titled(mine.store.getState().items, 'From elsewhere')).toHaveLength(1);
-      expect(mine.store.getState().confirmed!.stateVersion).toBe((await rawState(target)).state_version);
-      await mine.store.poll();
-      expect(states()).toBe(before + 1);
-    }));
-  });
-
-  describe('a write whose answer or request is lost (shared)', () => {
-    it('after the Planner applied it: unconfirmed, then Check confirms it from the replay record, once', () => withScope(async ({ seeded }) => {
-      const target = sharedTarget;
-      const client = await seeded(target, ['Before lost answer']);
-      client.lose('answer', isCreate);
-      const outcome = await client.store.create({ title: 'Lost answer' });
-      expect(outcome).toMatchObject({ status: 'unconfirmed' });
-      const requestId = (outcome as { requestId: string }).requestId;
-      expect(client.store.getState().unconfirmed).toMatchObject([{ requestId, state: 'unconfirmed', write: { op: 'create', fields: { title: 'Lost answer' } } }]);
-      expect(client.store.getState().save).toEqual({ kind: 'unconfirmed', count: 1 });
-      expect(titled(await rawItems(target), 'Lost answer')).toHaveLength(1);
-      // Repeating the unconfirmed write sends nothing: only an explicit Check touches it.
-      expect(client.live.ledger.unresolved()).toEqual([requestId]);
-      const created = client.sent(isCreate);
-      expect(await client.store.checkUnconfirmed(requestId)).toBe('confirmed');
-      expect(client.sent(isCreate)).toBe(created);
-      expect(client.sent(replayMode('lookup'))).toBe(1);
-      expect(client.sent(replayMode('resend'))).toBe(0);
-      expect(client.store.getState().unconfirmed).toEqual([]);
-      await vi.waitFor(() => expect(titled(client.store.getState().items, 'Lost answer')).toHaveLength(1), FAST_POLL);
-      expect(titled(await rawItems(target), 'Lost answer')).toHaveLength(1);
-      expect(client.live.ledger.unresolved()).toEqual([]);
-      const lookup = client.exchanges.find(e => replayMode('lookup')(e.call))!;
-      expect(lookup.response).toMatchObject({ ok: true, status: 200, replayed: true, body: { outcome: 'replayed', status: 201 } });
-    }));
-
-    it('before it reached the Planner: Check says not_applied, Apply applies it once, and a second Apply sends nothing', () => withScope(async ({ seeded }) => {
-      const target = sharedTarget;
-      const client = await seeded(target, ['Before lost request']);
-      const created = client.sent(isCreate);
-      client.lose('request', isCreate);
-      const outcome = await client.store.create({ title: 'Lost request' });
-      expect(outcome).toMatchObject({ status: 'unconfirmed' });
-      const requestId = (outcome as { requestId: string }).requestId;
-      expect(client.sent(isCreate)).toBe(created);
-      expect(titled(await rawItems(target), 'Lost request')).toHaveLength(0);
-      expect(await client.store.checkUnconfirmed(requestId)).toBe('not_applied');
-      expect(client.store.getState().unconfirmed).toMatchObject([{ requestId, state: 'awaiting_decision', recovery: { kind: 'not_applied' } }]);
-      expect(client.store.canApply(requestId)).toBe(true);
-      expect(titled(await rawItems(target), 'Lost request')).toHaveLength(0);
-      expect(await client.store.retryUnconfirmed(requestId)).toBe('confirmed');
-      expect(client.sent(replayMode('resend'))).toBe(1);
-      expect(client.sent(isCreate)).toBe(created);
-      expect(client.store.getState().unconfirmed).toEqual([]);
-      expect(titled(await rawItems(target), 'Lost request')).toHaveLength(1);
-      // The write is settled: Apply again sends no second mutation, here or through the adapter.
-      expect(await client.store.retryUnconfirmed(requestId)).toBe('missing');
-      await expect(client.live.recovery.apply(requestId)).resolves.toMatchObject({ outcome: 'replayed' });
-      expect(client.sent(replayMode('resend'))).toBe(1);
-      expect(client.sent(isCreate)).toBe(created);
-      await client.store.load();
-      expect(titled(client.store.getState().items, 'Lost request')).toHaveLength(1);
-      expect(titled(await rawItems(target), 'Lost request')).toHaveLength(1);
-    }));
-
-    it('an Apply whose answer is lost needs a new Check; a second Apply is refused and sends nothing, and Check then confirms it once', () => withScope(async ({ seeded }) => {
-      const target = sharedTarget;
-      const client = await seeded(target);
-      client.lose('request', isCreate);
-      const { requestId } = await client.store.create({ title: 'Apply lost' }) as { requestId: string };
-      expect(await client.store.checkUnconfirmed(requestId)).toBe('not_applied');
-      client.lose('answer', replayMode('resend'));
-      expect(await client.store.retryUnconfirmed(requestId)).toBe('still_unknown');
-      expect(titled(await rawItems(target), 'Apply lost')).toHaveLength(1);
-      expect(client.store.getState().unconfirmed).toMatchObject([{ requestId, state: 'unconfirmed' }]);
-      expect(client.store.canApply(requestId)).toBe(false);
-      expect(await client.store.retryUnconfirmed(requestId)).toBe('refused');
-      expect(client.sent(replayMode('resend'))).toBe(1);
-      expect(await client.store.checkUnconfirmed(requestId)).toBe('confirmed');
-      expect(client.sent(replayMode('resend'))).toBe(1);
-      expect(client.store.getState().unconfirmed).toEqual([]);
-      await client.store.load();
-      expect(titled(client.store.getState().items, 'Apply lost')).toHaveLength(1);
-      expect(titled(await rawItems(target), 'Apply lost')).toHaveLength(1);
-    }));
-  });
-
-  describe('durable queue against the real Planner (shared)', () => {
-    it.each(['request', 'answer'] as const)('restores a lost %s and requires Check before any Apply', where => withScope(async ({ connect, devicePersistence }) => {
-      const target = sharedTarget;
-      const title = `Uncertain capture (${where})`;
-      const disk = await devicePersistence(target);
-      const first = await connect(target, disk());
-      await first.store.load();
-      first.lose(where, isCreate);
-      const result = await first.store.create({ title });
-      expect(result.status).toBe('unconfirmed');
-      if (result.status !== 'unconfirmed') throw new Error('Expected unknown outcome');
-      const { requestId } = result;
-      await vi.waitFor(async () => expect(await disk().load()).toMatchObject({ unconfirmed: [{ requestId, intent: { requestId } }] }), FAST_POLL);
-      const restarted = await connect(target, disk());
-      await restarted.store.load();
-      await restarted.store.poll();
-      expect(restarted.store.getState().unconfirmed).toHaveLength(1);
-      expect(restarted.sent(isCreate)).toBe(0);
-      expect(await restarted.store.retryUnconfirmed(requestId)).toBe('refused');
-      expect(restarted.sent(replayMode('resend'))).toBe(0);
-      expect(await restarted.store.checkUnconfirmed(requestId)).toBe(where === 'answer' ? 'confirmed' : 'not_applied');
-      if (where === 'request') expect(await restarted.store.retryUnconfirmed(requestId)).toBe('confirmed');
-      expect(titled(await rawItems(target), title)).toHaveLength(1);
-      expect(await restarted.store.retryUnconfirmed(requestId)).toBe('missing');
-      expect(restarted.sent(replayMode('resend'))).toBe(where === 'request' ? 1 : 0);
-    }));
-  });
-
-  describe('explicit Planner health through main HTTP (shared)', () => {
-    it('reports the Planner Host refusal', () => withScope(async ({ connect }) => {
-      const target = sharedTarget;
-      const client = await connect(target, undefined, (endpoint, call) => sendHttp(endpoint, { ...call, headers: { ...call.headers, Host: 'unapproved.example' } }));
-      expect(await client.live.health()).toMatchObject({ status: 'unavailable', reason: 'refused', httpStatus: 421 });
-      expect(client.exchanges.every(e => isVersion(e.call))).toBe(true);
-    }));
-  });
-});
-
-// Empty-store, ordering, settings and restart/offline tests each own an isolated disposable Planner and run concurrently.
-describe.concurrent('dedicated disposable Planner scenarios', () => {
+// Every test owns a fresh disposable Planner and SQLite file under os.tmpdir() and runs concurrently in its own scope.
+describe.concurrent('Work live against the real Planner', () => {
 describe.concurrent('every Work port route against the real Planner', () => {
   it('reads the snapshot and version the Planner advertises', () => withScope(async ({ planner, connect }) => {
     const target = await planner();
@@ -425,6 +192,32 @@ describe.concurrent('every Work port route against the real Planner', () => {
     expect(client.store.getState().confirmed!.stateVersion).toBe((await rawState(target)).state_version);
   }));
 
+  it('patches text, enum, checklist, link and date fields, including a timed date and an HQ reference', () => withScope(async ({ planner, seeded }) => {
+    const target = await planner();
+    const client = await seeded(target, ['Patch me']);
+    const envelope = { version: 1 as const, domain: 'design' as const, projectId: 'project-example', kind: 'artifact', entityId: 'artifact-example', title: 'Example design', returnDestination: { domain: 'design' as const, destination: 'artifact/example' } };
+    const id = stored(client, 'Patch me').id;
+    saved(await client.store.patch(id, { title: 'Patched', kind: 'goal', motivation: 'need', horizon: 'soon', priority: 'low', area: 'Home', notes: 'Edited notes' }));
+    saved(await client.store.patch(id, { next_steps: [{ text: 'Draft the plan' }, { text: 'Send it', done: true }] }));
+    saved(await client.store.patch(id, { references: [{ kind: 'url', label: 'Spec', url: 'https://example.com/spec' }, { kind: 'hq', label: 'Example design', target: envelope }] }));
+    saved(await client.store.patch(id, { dates: [
+      { kind: 'deadline', precision: 'day', value: '2026-12-01' },
+      { kind: 'event', precision: 'day', value: '2026-12-02', time: '09:30', end_time: '10:15', tz: 'America/New_York', note: 'Kickoff' },
+      { kind: 'target', precision: 'quarter', value: '2027-Q2' },
+    ] }));
+    await client.store.load();
+    const direct = one(await rawItems(target), 'Patched');
+    expect(direct).toMatchObject({ id, revision: 5, kind: 'goal', motivation: 'need', horizon: 'soon', priority: 'low', area: 'Home', notes: 'Edited notes' });
+    expect(direct.next_steps).toMatchObject([{ text: 'Draft the plan', done: false }, { text: 'Send it', done: true }]);
+    expect(direct.references).toMatchObject([{ kind: 'url', label: 'Spec', url: 'https://example.com/spec' }, { kind: 'hq', label: 'Example design', target: envelope }]);
+    expect(direct.dates).toMatchObject([
+      { kind: 'deadline', precision: 'day', value: '2026-12-01', time: null },
+      { kind: 'event', value: '2026-12-02', time: '09:30', end_time: '10:15', tz: 'America/New_York', note: 'Kickoff', instant: '2026-12-02T14:30:00Z', tz_abbr: 'EST' },
+      { kind: 'target', precision: 'quarter', value: '2027-Q2' },
+    ]);
+    expect(client.store.getState().confirmed!.items.find(i => i.id === id)).toEqual(direct);
+  }));
+
   it('moves to the top, the bottom, after an anchor and before an anchor', () => withScope(async ({ planner, seeded }) => {
     const target = await planner();
     const client = await seeded(target, ['A', 'B', 'C', 'D']);
@@ -443,6 +236,47 @@ describe.concurrent('every Work port route against the real Planner', () => {
     expect(await move('B', { place: 'top' })).toEqual(['B', 'D', 'A', 'C']);
   }));
 
+  it('archives and restores, reading each back', () => withScope(async ({ planner, seeded }) => {
+    const target = await planner();
+    const client = await seeded(target, ['Keep']);
+    const id = stored(client, 'Keep').id;
+    saved(await client.store.setArchived(id, true));
+    await client.store.load();
+    expect(one(await rawItems(target), 'Keep')).toMatchObject({ id, revision: 2, archived_at: expect.any(String) });
+    expect(stored(client, 'Keep').archived_at).not.toBeNull();
+    saved(await client.store.setArchived(id, false));
+    await client.store.load();
+    expect(one(await rawItems(target), 'Keep')).toMatchObject({ id, revision: 3, archived_at: null });
+    expect(stored(client, 'Keep').archived_at).toBeNull();
+  }));
+
+  it('marks an item reviewed', () => withScope(async ({ planner, seeded }) => {
+    const target = await planner();
+    const client = await seeded(target, ['Review me']);
+    const id = stored(client, 'Review me').id;
+    expect(stored(client, 'Review me').reviewed_at).toBeNull();
+    saved(await client.store.markReviewed(id));
+    await client.store.load();
+    expect(one(await rawItems(target), 'Review me')).toMatchObject({ id, revision: 2, reviewed_at: expect.any(String) });
+    expect(stored(client, 'Review me').reviewed_at).not.toBeNull();
+  }));
+
+  it('reads an item history, newest first', () => withScope(async ({ planner, seeded }) => {
+    const target = await planner();
+    const client = await seeded(target, ['Tracked']);
+    const id = stored(client, 'Tracked').id;
+    saved(await client.store.patch(id, { notes: 'x' }));
+    saved(await client.store.move(id, 'next', { place: 'top' }));
+    saved(await client.store.setArchived(id, true));
+    saved(await client.store.setArchived(id, false));
+    saved(await client.store.markReviewed(id));
+    const history = await client.store.history(id);
+    expect(history.map(entry => entry.action)).toEqual(['reviewed', 'restored', 'archived', 'moved', 'updated', 'created']);
+    const direct = (await raw<{ history: { at: string; action: string }[] }>(target, 'GET', `/api/items/${id}/history`)).body.history;
+    expect(history.map(({ at, action }) => ({ at, action }))).toEqual(direct.map(({ at, action }) => ({ at, action })));
+    await expect(client.store.history('missing-item-id')).rejects.toMatchObject({ error: { kind: 'not_found' } });
+  }));
+
   it('updates the Planner settings and reads them back', () => withScope(async ({ planner, seeded }) => {
     const target = await planner();
     const client = await seeded(target);
@@ -456,6 +290,20 @@ describe.concurrent('every Work port route against the real Planner', () => {
 });
 
 describe.concurrent('a second client changing the same Planner', () => {
+  it('answers a stale write with revision_conflict and the current item in conflicts', () => withScope(async ({ planner, connect, seeded }) => {
+    const target = await planner();
+    const mine = await seeded(target, ['Shared']);
+    const theirs = await connect(target);
+    await theirs.store.load();
+    const id = stored(mine, 'Shared').id;
+    saved(await theirs.store.patch(id, { title: 'Theirs' }));
+    const outcome = await mine.store.patch(id, { notes: 'Mine' });
+    expect(outcome).toMatchObject({ status: 'failed', error: { kind: 'revision_conflict', current: { id, title: 'Theirs', revision: 2 } } });
+    expect(mine.store.getState().conflicts).toMatchObject([{ itemId: id, current: { title: 'Theirs', revision: 2 }, attempted: { op: 'patch', id, revision: 1, patch: { notes: 'Mine' } } }]);
+    expect(one(await rawItems(target), 'Theirs').notes).toBe('');
+    expect(mine.store.getState().items.find(i => i.id === id)).toMatchObject({ title: 'Theirs', revision: 2, notes: '' });
+  }));
+
   it('answers a move beside an anchor the other client moved with order_conflict, a notice and a refresh', () => withScope(async ({ planner, connect, seeded }) => {
     const target = await planner();
     const mine = await seeded(target, ['Q', 'P']);
@@ -472,6 +320,28 @@ describe.concurrent('a second client changing the same Planner', () => {
     await vi.waitFor(() => expect(mine.store.getState().confirmed!.items.find(i => i.id === q)!.status).toBe('active'), FAST_POLL);
     expect(order(await rawItems(target), 'next')).toEqual(['P']);
     expect(order(mine.store.getState().items, 'next')).toEqual(['P']);
+  }));
+});
+
+describe.concurrent('polling', () => {
+  it('picks up an item another client created, and does not refetch an unchanged version', () => withScope(async ({ planner, connect, seeded }) => {
+    const target = await planner();
+    const mine = await seeded(target, ['Existing']);
+    const theirs = await connect(target);
+    await theirs.store.load();
+    const states = () => mine.sent(isState);
+    const before = states();
+    await mine.store.poll();
+    await mine.store.poll();
+    expect(states()).toBe(before);
+    expect(mine.sent(isVersion)).toBeGreaterThanOrEqual(2);
+    saved(await theirs.store.create({ title: 'From elsewhere' }));
+    await mine.store.poll();
+    expect(states()).toBe(before + 1);
+    expect(titled(mine.store.getState().items, 'From elsewhere')).toHaveLength(1);
+    expect(mine.store.getState().confirmed!.stateVersion).toBe((await rawState(target)).state_version);
+    await mine.store.poll();
+    expect(states()).toBe(before + 1);
   }));
 });
 
@@ -503,6 +373,81 @@ describe.concurrent('the Planner stopped and started again', () => {
 });
 
 describe.concurrent('a write whose answer or request is lost', () => {
+  it('after the Planner applied it: unconfirmed, then Check confirms it from the replay record, once', () => withScope(async ({ planner, seeded }) => {
+    const target = await planner();
+    const client = await seeded(target, ['Before']);
+    client.lose('answer', isCreate);
+    const outcome = await client.store.create({ title: 'Lost answer' });
+    expect(outcome).toMatchObject({ status: 'unconfirmed' });
+    const requestId = (outcome as { requestId: string }).requestId;
+    expect(client.store.getState().unconfirmed).toMatchObject([{ requestId, state: 'unconfirmed', write: { op: 'create', fields: { title: 'Lost answer' } } }]);
+    expect(client.store.getState().save).toEqual({ kind: 'unconfirmed', count: 1 });
+    expect(titled(await rawItems(target), 'Lost answer')).toHaveLength(1);
+    // Repeating the unconfirmed write sends nothing: only an explicit Check touches it.
+    expect(client.live.ledger.unresolved()).toEqual([requestId]);
+    const created = client.sent(isCreate);
+    expect(await client.store.checkUnconfirmed(requestId)).toBe('confirmed');
+    expect(client.sent(isCreate)).toBe(created);
+    expect(client.sent(replayMode('lookup'))).toBe(1);
+    expect(client.sent(replayMode('resend'))).toBe(0);
+    expect(client.store.getState().unconfirmed).toEqual([]);
+    await vi.waitFor(() => expect(titled(client.store.getState().items, 'Lost answer')).toHaveLength(1), FAST_POLL);
+    expect(titled(await rawItems(target), 'Lost answer')).toHaveLength(1);
+    expect(client.live.ledger.unresolved()).toEqual([]);
+    const lookup = client.exchanges.find(e => replayMode('lookup')(e.call))!;
+    expect(lookup.response).toMatchObject({ ok: true, status: 200, replayed: true, body: { outcome: 'replayed', status: 201 } });
+  }));
+
+  it('before it reached the Planner: Check says not_applied, Apply applies it once, and a second Apply sends nothing', () => withScope(async ({ planner, seeded }) => {
+    const target = await planner();
+    const client = await seeded(target, ['Before']);
+    const created = client.sent(isCreate);
+    client.lose('request', isCreate);
+    const outcome = await client.store.create({ title: 'Lost request' });
+    expect(outcome).toMatchObject({ status: 'unconfirmed' });
+    const requestId = (outcome as { requestId: string }).requestId;
+    expect(client.sent(isCreate)).toBe(created);
+    expect(titled(await rawItems(target), 'Lost request')).toHaveLength(0);
+    expect(await client.store.checkUnconfirmed(requestId)).toBe('not_applied');
+    expect(client.store.getState().unconfirmed).toMatchObject([{ requestId, state: 'awaiting_decision', recovery: { kind: 'not_applied' } }]);
+    expect(client.store.canApply(requestId)).toBe(true);
+    expect(titled(await rawItems(target), 'Lost request')).toHaveLength(0);
+    expect(await client.store.retryUnconfirmed(requestId)).toBe('confirmed');
+    expect(client.sent(replayMode('resend'))).toBe(1);
+    expect(client.sent(isCreate)).toBe(created);
+    expect(client.store.getState().unconfirmed).toEqual([]);
+    expect(titled(await rawItems(target), 'Lost request')).toHaveLength(1);
+    // The write is settled: Apply again sends no second mutation, here or through the adapter.
+    expect(await client.store.retryUnconfirmed(requestId)).toBe('missing');
+    await expect(client.live.recovery.apply(requestId)).resolves.toMatchObject({ outcome: 'replayed' });
+    expect(client.sent(replayMode('resend'))).toBe(1);
+    expect(client.sent(isCreate)).toBe(created);
+    await client.store.load();
+    expect(titled(client.store.getState().items, 'Lost request')).toHaveLength(1);
+    expect(titled(await rawItems(target), 'Lost request')).toHaveLength(1);
+  }));
+
+  it('an Apply whose answer is lost needs a new Check; a second Apply is refused and sends nothing, and Check then confirms it once', () => withScope(async ({ planner, seeded }) => {
+    const target = await planner();
+    const client = await seeded(target);
+    client.lose('request', isCreate);
+    const { requestId } = await client.store.create({ title: 'Apply lost' }) as { requestId: string };
+    expect(await client.store.checkUnconfirmed(requestId)).toBe('not_applied');
+    client.lose('answer', replayMode('resend'));
+    expect(await client.store.retryUnconfirmed(requestId)).toBe('still_unknown');
+    expect(titled(await rawItems(target), 'Apply lost')).toHaveLength(1);
+    expect(client.store.getState().unconfirmed).toMatchObject([{ requestId, state: 'unconfirmed' }]);
+    expect(client.store.canApply(requestId)).toBe(false);
+    expect(await client.store.retryUnconfirmed(requestId)).toBe('refused');
+    expect(client.sent(replayMode('resend'))).toBe(1);
+    expect(await client.store.checkUnconfirmed(requestId)).toBe('confirmed');
+    expect(client.sent(replayMode('resend'))).toBe(1);
+    expect(client.store.getState().unconfirmed).toEqual([]);
+    await client.store.load();
+    expect(titled(client.store.getState().items, 'Apply lost')).toHaveLength(1);
+    expect(titled(await rawItems(target), 'Apply lost')).toHaveLength(1);
+  }));
+
   it('a Planner restarted on an empty data file at the same port: Check reports store_changed without resending', () => withScope(async ({ planner, seeded }) => {
     const target = await planner();
     const client = await seeded(target, ['One', 'Two', 'Three']);
@@ -575,6 +520,31 @@ describe.concurrent('durable queue against the real Planner', () => {
     expect(one(await rawItems(target), 'Mine').revision).toBe(3);
     expect(mine.sent(c => c.method === 'PATCH')).toBe(1);
   }));
+
+  it.each(['request', 'answer'] as const)('restores a lost %s and requires Check before any Apply', where => withScope(async ({ planner, connect, devicePersistence }) => {
+    const target = await planner();
+    const disk = await devicePersistence(target);
+    const first = await connect(target, disk());
+    await first.store.load();
+    first.lose(where, isCreate);
+    const result = await first.store.create({ title: 'Uncertain capture' });
+    expect(result.status).toBe('unconfirmed');
+    if (result.status !== 'unconfirmed') throw new Error('Expected unknown outcome');
+    const { requestId } = result;
+    await vi.waitFor(async () => expect(await disk().load()).toMatchObject({ unconfirmed: [{ requestId, intent: { requestId } }] }), FAST_POLL);
+    const restarted = await connect(target, disk());
+    await restarted.store.load();
+    await restarted.store.poll();
+    expect(restarted.store.getState().unconfirmed).toHaveLength(1);
+    expect(restarted.sent(isCreate)).toBe(0);
+    expect(await restarted.store.retryUnconfirmed(requestId)).toBe('refused');
+    expect(restarted.sent(replayMode('resend'))).toBe(0);
+    expect(await restarted.store.checkUnconfirmed(requestId)).toBe(where === 'answer' ? 'confirmed' : 'not_applied');
+    if (where === 'request') expect(await restarted.store.retryUnconfirmed(requestId)).toBe('confirmed');
+    expect(titled(await rawItems(target), 'Uncertain capture')).toHaveLength(1);
+    expect(await restarted.store.retryUnconfirmed(requestId)).toBe('missing');
+    expect(restarted.sent(replayMode('resend'))).toBe(where === 'request' ? 1 : 0);
+  }));
 });
 
 describe.concurrent('explicit Planner health through main HTTP', () => {
@@ -584,6 +554,13 @@ describe.concurrent('explicit Planner health through main HTTP', () => {
     expect(await client.live.health()).toMatchObject({ status: 'ready', api: 2 });
     await target.stop();
     expect(await client.live.health()).toMatchObject({ status: 'unavailable', reason: 'unreachable' });
+    expect(client.exchanges.every(e => isVersion(e.call))).toBe(true);
+  }));
+
+  it('reports the Planner Host refusal', () => withScope(async ({ planner, connect }) => {
+    const target = await planner();
+    const client = await connect(target, undefined, (endpoint, call) => sendHttp(endpoint, { ...call, headers: { ...call.headers, Host: 'unapproved.example' } }));
+    expect(await client.live.health()).toMatchObject({ status: 'unavailable', reason: 'refused', httpStatus: 421 });
     expect(client.exchanges.every(e => isVersion(e.call))).toBe(true);
   }));
 });

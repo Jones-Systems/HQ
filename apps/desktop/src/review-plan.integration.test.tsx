@@ -100,7 +100,7 @@ it('creates only on confirmation and restores the exact draft on both Back and t
   await waitFor(() => expect(selected()).toBe(requestId), FAST);
   fireEvent.click(header().getByRole('button', { name: 'Back to Review design request' }));
   expect(await main().findByRole('textbox', { name: 'Card title' }, FAST)).toHaveProperty('value', card!.title);
-  expect(document.querySelector('[role="dialog"][aria-label="Plan review"]')).toBeNull();
+  expect(screen.queryByRole('dialog', { name: 'Plan review' })).toBeNull();
   expect(planner.control.stored()).toEqual([card]);
   expect(memory.writes()).toBe(writes);
 });
@@ -116,7 +116,7 @@ it('keeps a saved Design request out of the example Planner and does not reopen 
   await main().findByRole('button', { name: 'Plan review' }, FAST);
   fireEvent.click(rail().getByRole('button', { name: 'Work' }));
   await main().findByLabelText('Capture to Inbox', undefined, FAST);
-  expect(document.querySelector('[role="dialog"][aria-label="Plan review"]')).toBeNull();
+  expect(screen.queryByRole('dialog', { name: 'Plan review' })).toBeNull();
   expect(snapshot).not.toHaveBeenCalled();
   expect(planner.control.stored()).toEqual([]);
 });
@@ -146,5 +146,5 @@ it('drops a late plan after a shell project change that preserves the Design vie
   act(() => selectDesktopProject({ id: beta.id, label: beta.name, navigation: 'preserve-design' }));
   await act(async () => { release(); await pending; });
   expect(read).not.toHaveBeenCalled();
-  expect(document.querySelector('[role="dialog"][aria-label="Plan review"]')).toBeNull();
+  expect(screen.queryByRole('dialog', { name: 'Plan review' })).toBeNull();
 });

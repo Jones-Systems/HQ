@@ -130,10 +130,8 @@ const workCard = (id: string) => main().querySelector<HTMLElement>(`[data-card-i
 const workUndo = () => workSession('hq-local').store.getState().undo;
 const escape = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&');
 
-async function switchDomain(name: 'Design' | 'Social' | 'Work', viaUser = false) {
-  const button = rail().getByRole('button', { name });
-  if (viaUser) await user.click(button);
-  else fireEvent.click(button);
+async function switchDomain(name: 'Design' | 'Social' | 'Work') {
+  await user.click(rail().getByRole('button', { name }));
   expect(rail().getByRole('button', { name }).getAttribute('aria-current')).toBe('page');
 }
 
@@ -151,20 +149,24 @@ async function openWork() {
 
 /** Let any stray asynchronous write or second undo reach a port before counting. */
 async function settle() {
-  await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
+  await act(async () => { await new Promise((resolve) => setTimeout(resolve, 20)); });
 }
 
 /** Social: Larkspur brand, Library filtered to LinkedIn and "autumn", one draft selected with unsaved body text. */
 async function arrangeSocial() {
   await openSocial();
-  fireEvent.change(socialSide().getByLabelText('Brand'), { target: { value: FIXTURE_IDS.larkspur } });
-  fireEvent.click(socialNav().getByRole('button', { name: 'Library' }));
+  await user.selectOptions(socialSide().getByLabelText('Brand'), FIXTURE_IDS.larkspur);
+  await user.click(socialNav().getByRole('button', { name: 'Library' }));
   const filters = within(await within(main()).findByRole('group', { name: 'Filter drafts' }, FAST));
-  fireEvent.change(filters.getByLabelText('Channel'), { target: { value: 'LinkedIn' } });
-  fireEvent.change(filters.getByLabelText('Search'), { target: { value: 'autumn' } });
-  fireEvent.click(within(main()).getByRole('button', { name: /^Autumn blend tasting notes/u }));
+  await user.selectOptions(filters.getByLabelText('Channel'), 'LinkedIn');
+  const search = filters.getByLabelText('Search');
+  await user.click(search);
+  await user.paste('autumn');
+  await user.click(within(main()).getByRole('button', { name: /^Autumn blend tasting notes/u }));
   const body = await within(main()).findByLabelText('Body', undefined, FAST) as HTMLTextAreaElement;
-  fireEvent.change(body, { target: { value: `${body.value} A fourth cup for November.` } });
+  await user.click(body);
+  body.setSelectionRange(body.value.length, body.value.length);
+  await user.paste(' A fourth cup for November.');
 }
 
 async function expectSocialRestored() {
@@ -184,13 +186,17 @@ async function expectSocialRestored() {
 /** Work: List view filtered to chores matching "the", one card selected, unsaved capture text and a scroll offset. */
 async function arrangeWork() {
   await openWork();
-  fireEvent.click(workNav().getByRole('button', { name: 'List' }));
-  fireEvent.click(workFilters().getByRole('button', { name: 'Filters', expanded: false }));
-  fireEvent.change(workFilters().getByLabelText('Kind'), { target: { value: 'chore' } });
-  fireEvent.change(workFilters().getByLabelText('Search'), { target: { value: 'the' } });
-  fireEvent.click(await within(main()).findByRole('button', { name: 'Repaint the garden shed' }, FAST));
+  await user.click(workNav().getByRole('button', { name: 'List' }));
+  await user.click(workFilters().getByRole('button', { name: 'Filters', expanded: false }));
+  await user.selectOptions(workFilters().getByLabelText('Kind'), 'chore');
+  const search = workFilters().getByLabelText('Search');
+  await user.click(search);
+  await user.paste('the');
+  await user.click(await within(main()).findByRole('button', { name: 'Repaint the garden shed' }, FAST));
   expect(await within(main()).findByRole('textbox', { name: 'Card title' }, FAST)).toBeTruthy();
-  fireEvent.change(capture(), { target: { value: 'Order twine for the bean poles' } });
+  const cap = capture();
+  await user.click(cap);
+  await user.paste('Order twine for the bean poles');
   act(() => {
     workScroller().scrollTop = 180;
     workScroller().scrollLeft = 24;
@@ -203,7 +209,7 @@ async function expectWorkRestored() {
   await waitFor(() => expect(main().querySelector('.wv')?.getAttribute('data-view')).toBe('list'), FAST);
   const filters = workFilters().getByRole('button', { name: /^Filters/ });
   expect(filters.querySelector('[aria-label="2 active"]')).toBeTruthy();
-  if (filters.getAttribute('aria-expanded') !== 'true') fireEvent.click(filters);
+  if (filters.getAttribute('aria-expanded') !== 'true') await user.click(filters);
   expect((workFilters().getByLabelText('Kind') as HTMLSelectElement).value).toBe('chore');
   expect((workFilters().getByLabelText('Search') as HTMLInputElement).value).toBe('the');
   expect((await within(main()).findByRole('textbox', { name: 'Card title' }, FAST) as HTMLInputElement).value).toBe('Repaint the garden shed');
@@ -339,12 +345,12 @@ describe('cross-domain round trips', () => {
       expect(main().firstElementChild).not.toBe(previous);
       previous = main().firstElementChild;
       if (domain === 'Social') {
-        expect(document.querySelector('nav[aria-label="Work sections"]')).toBeNull();
+        expect(screen.queryByRole('navigation', { name: 'Work sections' })).toBeNull();
         expect(main().querySelector('.wd-domain')).toBeNull();
         await expectSocialRestored();
       } else {
-        expect(document.querySelector('aside[aria-label="Social workspace"]')).toBeNull();
-        expect(document.querySelector('nav[aria-label="Social sections"]')).toBeNull();
+        expect(screen.queryByRole('complementary', { name: 'Social workspace' })).toBeNull();
+        expect(screen.queryByRole('navigation', { name: 'Social sections' })).toBeNull();
         await expectWorkRestored();
       }
     }
@@ -413,14 +419,15 @@ describe('cross-domain round trips', () => {
     render(<App />);
     await openSocial();
     await openWork();
-    fireEvent.click(workCard('ex-shed-paint'));
+    await user.click(workCard('ex-shed-paint'));
     const title = await within(main()).findByRole('textbox', { name: 'Card title' }, FAST) as HTMLInputElement;
-    title.focus();
-    fireEvent.change(title, { target: { value: `${title.value} today` } });
+    await user.click(title);
+    title.setSelectionRange(title.value.length, title.value.length);
+    await user.paste(' today');
     expect(plannerWrites()).toBe(0);
 
     // The rail takes focus from the field; the accepted save-on-leave sends the user's own edit, once.
-    await switchDomain('Social', true);
+    await switchDomain('Social');
     await switchDomain('Work');
     expect((await within(main()).findByRole('textbox', { name: 'Card title' }, FAST) as HTMLInputElement).value).toBe('Repaint the garden shed today');
     await settle();

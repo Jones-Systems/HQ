@@ -112,7 +112,7 @@ it('enters the fictional workspace explicitly and never replaces the durable rou
   const details = await screen.findByRole('dialog', { name: 'About data' }, FAST);
   expect(details.querySelector('li')?.textContent).toBeTruthy();
   fireEvent.keyDown(details, { key: 'Escape' });
-  await waitFor(() => expect(document.querySelector('[role="dialog"][aria-label="About data"]')).toBeNull(), FAST);
+  await waitFor(() => expect(screen.queryByRole('dialog', { name: 'About data' })).toBeNull(), FAST);
   const owner = designNavigation.getSnapshot();
   const writes = memory.writes();
   expect(owner.sampleDestination).toBeNull();

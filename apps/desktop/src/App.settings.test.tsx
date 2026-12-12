@@ -14,7 +14,7 @@ it('keeps settings accessible without a bridge and reads only sanitized configur
   fireEvent.click(within(bySel('aside[aria-label="HQ navigation"]')).getByRole('button', { name: 'Settings' }));
   const firstPage = bySel('[role="region"][aria-label="Settings page"]');
   expect(firstPage).toBeTruthy();
-  expect(document.querySelector('[role="dialog"]')).toBeNull();
+  expect(screen.queryByRole('dialog')).toBeNull();
   expect((await within(firstPage).findAllByText(/unavailable/i, undefined, FAST)).length).toBeGreaterThan(0);
   first.unmount();
   const status = vi.fn(async () => ({ configured: true, policy: 'ok' as const, transport: 'https' as const }));
@@ -123,11 +123,11 @@ it('opens a specific source, keeps Escape within an address edit, and closes on 
   const input = within(page).getByLabelText('New social base URL'); input.focus();
   fireEvent.keyDown(input, { key: 'Escape' }); expect(page.isConnected).toBe(true);
   fireEvent.keyDown(within(page).getByRole('heading', { name: 'Settings' }), { key: 'Escape' });
-  expect(document.querySelector('[role="region"][aria-label="Settings page"]')).toBeNull(); expect(document.activeElement).toBe(sources);
+  expect(screen.queryByRole('region', { name: 'Settings page' })).toBeNull(); expect(document.activeElement).toBe(sources);
   fireEvent.click(sources); fireEvent.click(within(bySel('header[aria-label="HQ workspace"]')).getByRole('button', { name: 'Social: Set up · not checked' }));
-  expect(document.querySelector('[role="region"][aria-label="Settings page"]')).toBeTruthy();
+  expect(screen.getByRole('region', { name: 'Settings page' })).toBeTruthy();
   fireEvent.click(within(bySel('nav[aria-label="Domains"]')).getByRole('button', { name: 'Wiki' }));
-  expect(document.querySelector('[role="region"][aria-label="Settings page"]')).toBeNull(); expect(screen.getByText('Wiki home stub')).toBeTruthy();
+  expect(screen.queryByRole('region', { name: 'Settings page' })).toBeNull(); expect(screen.getByText('Wiki home stub')).toBeTruthy();
 });
 
 

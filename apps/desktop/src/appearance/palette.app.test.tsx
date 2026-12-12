@@ -26,30 +26,21 @@ function rejectWritesTo(failedKey: string) {
   } satisfies StoragePort);
 }
 function openAppearance() {
-  const rail = document.querySelector<HTMLElement>('aside[aria-label="HQ navigation"]')!;
+  const rail = screen.getByRole('complementary', { name: 'HQ navigation' });
   fireEvent.click(within(rail).getByRole('button', { name: 'Settings' }));
-  const cats = document.querySelector<HTMLElement>('nav[aria-label="Settings categories"]')!;
+  const cats = screen.getByRole('navigation', { name: 'Settings categories' });
   fireEvent.click(within(cats).getByRole('button', { name: 'Appearance' }));
-  return document.querySelector<HTMLElement>('[role="region"][aria-label="Settings page"]')!;
+  return screen.getByRole('region', { name: 'Settings page' });
 }
 /** The colour editor lives behind "Customize colors" and stays closed until it is asked for. */
 function openColors(settings: HTMLElement) {
-  const toggle = Array.from(settings.querySelectorAll<HTMLButtonElement>('button[aria-expanded]'))
-    .find(button => /Customize colors/.test(button.textContent ?? ''));
-  if (toggle && toggle.getAttribute('aria-expanded') !== 'true') fireEvent.click(toggle);
+  const toggle = within(settings).getByRole('button', { name: /Customize colors/ });
+  if (toggle.getAttribute('aria-expanded') !== 'true') fireEvent.click(toggle);
   return settings;
 }
-const buttonWithText = (rootEl: HTMLElement, pattern: string | RegExp) => {
-  const match = Array.from(rootEl.querySelectorAll<HTMLButtonElement>('button'))
-    .find(button => typeof pattern === 'string' ? button.textContent?.trim() === pattern : pattern.test(button.textContent ?? ''));
-  if (!match) throw new Error(`Missing button matching ${pattern}`);
-  return match;
-};
-const darkGroup = (settings: HTMLElement) => settings.querySelector<HTMLElement>('[role="radiogroup"][aria-label="Dark palette"]')!;
-const themeGroup = (settings: HTMLElement) => settings.querySelector<HTMLElement>('[role="radiogroup"][aria-label="Color theme"]')!;
-const hexField = (settings: HTMLElement, name: string) => settings.querySelector<HTMLInputElement>(`input[aria-label="${name}"]`)!;
-const editorHead = (settings: HTMLElement) => settings.querySelector<HTMLElement>('.palette-editor-head')!;
-const editorSection = (settings: HTMLElement) => settings.querySelector<HTMLElement>('section.palette-editor')!;
+const darkGroup = (settings: HTMLElement) => within(settings).getByRole('radiogroup', { name: 'Dark palette' });
+const themeGroup = (settings: HTMLElement) => within(settings).getByRole('radiogroup', { name: 'Color theme' });
+const editorRegion = (settings: HTMLElement, name: string | RegExp = /colors$/u) => within(settings).getByRole('region', { name });
 afterEach(() => { cleanup(); vi.restoreAllMocks(); vi.unstubAllGlobals(); window.localStorage.clear(); });
 
 it('offers four presets, applies Slate by default in dark mode and switches the actual chrome immediately', () => {
@@ -114,21 +105,23 @@ it('keeps the colour reset available to focus and says why it cannot run until a
   systemDark(true); window.localStorage.setItem(PALETTE_KEY, '{"version":1,"preset":"graphite"}');
   render(<App />);
   const settings = openColors(openAppearance());
-  const reset = within(editorHead(settings)).getByRole('button', { name: 'Reset Warm Graphite' });
+  const editor = within(editorRegion(settings, 'Warm Graphite colors'));
+  const reset = editor.getByRole('button', { name: 'Reset Warm Graphite' });
   expect(reset.hasAttribute('disabled')).toBe(false);
   expect(reset.getAttribute('aria-disabled')).toBe('true');
   expect(document.getElementById(reset.getAttribute('aria-describedby')!)?.textContent).toBe('Warm Graphite has no edits to reset. Change a color below first.');
   fireEvent.click(reset);
-  expect(editorSection(settings).querySelector('.palette-confirm')).toBeNull();
-  fireEvent.change(hexField(settings, 'Primary button hex value'), { target: { value: '#12ab34' } });
-  expect(within(editorHead(settings)).getByRole('button', { name: 'Reset Warm Graphite' }).getAttribute('aria-disabled')).toBeNull();
+  expect(editor.queryByRole('button', { name: 'Restore original colors' })).toBeNull();
+  fireEvent.change(editor.getByRole('textbox', { name: 'Primary button hex value' }), { target: { value: '#12ab34' } });
+  expect(editor.getByRole('button', { name: 'Reset Warm Graphite' }).getAttribute('aria-disabled')).toBeNull();
 });
 
 it('edits a colour by picker and hex, keeps the last good value for partial or invalid hex, and resets', () => {
   systemDark(true); window.localStorage.setItem(PALETTE_KEY, '{"version":1,"preset":"graphite"}');
   render(<App />);
   const settings = openColors(openAppearance());
-  const hex = hexField(settings, 'Primary button hex value');
+  const editor = within(editorRegion(settings, 'Warm Graphite colors'));
+  const hex = editor.getByRole('textbox', { name: 'Primary button hex value' }) as HTMLInputElement;
   fireEvent.change(hex, { target: { value: '#12' } });
   expect(token('--hq-accent')).toBe(PALETTE_PRESETS.graphite.colors.accent);
   fireEvent.change(hex, { target: { value: '#12ab34' } });
@@ -138,15 +131,15 @@ it('edits a colour by picker and hex, keeps the last good value for partial or i
   expect(token('--hq-accent')).toBe('#12AB34');
   expect(within(hex.closest('.palette-color') as HTMLElement).getByText(/Still using #12AB34/)).toBeTruthy();
 
-  fireEvent.change(settings.querySelector<HTMLInputElement>('input[aria-label="Selected fill color picker"]')!, { target: { value: '#204060' } });
+  fireEvent.change(editor.getByLabelText('Selected fill color picker'), { target: { value: '#204060' } });
   expect(token('--hq-surface-selected')).toBe('#204060');
   expect(JSON.parse(window.localStorage.getItem(PALETTE_KEY)!).overrides.graphite).toEqual({ accent: '#12AB34', selected: '#204060' });
 
-  fireEvent.click(settings.querySelector<HTMLButtonElement>('button[aria-label="Reset Primary button"]')!);
+  fireEvent.click(editor.getByRole('button', { name: 'Reset Primary button' }));
   expect(token('--hq-accent')).toBe(PALETTE_PRESETS.graphite.colors.accent);
   expect(document.activeElement).toBe(hex);
-  fireEvent.click(within(editorHead(settings)).getByRole('button', { name: 'Reset Warm Graphite' }));
-  fireEvent.click(within(editorSection(settings).querySelector<HTMLElement>('.palette-confirm')!).getByRole('button', { name: 'Restore original colors' }));
+  fireEvent.click(editor.getByRole('button', { name: 'Reset Warm Graphite' }));
+  fireEvent.click(editor.getByRole('button', { name: 'Restore original colors' }));
   expect(token('--hq-surface-selected')).toBe(PALETTE_PRESETS.graphite.colors.selected);
   expect(JSON.parse(window.localStorage.getItem(PALETTE_KEY)!).overrides).toEqual({});
 });
@@ -155,12 +148,11 @@ it('shows low contrast beside a valid custom colour without rewriting it', () =>
   systemDark(true); window.localStorage.setItem(PALETTE_KEY, '{"version":1,"preset":"graphite"}');
   render(<App />);
   const settings = openColors(openAppearance());
-  const hex = hexField(settings, 'Text hex value');
+  const editor = within(editorRegion(settings, 'Warm Graphite colors'));
+  const hex = editor.getByRole('textbox', { name: 'Text hex value' });
   fireEvent.change(hex, { target: { value: '#4A4540' } });
   expect(token('--hq-text')).toBe('#4A4540');
-  const row = hex.closest('.palette-color') as HTMLElement;
-  expect(row.querySelector('.palette-color-label')?.textContent).toMatch(/^Text · Edited/);
-  expect(within(row).getByText(/Low contrast 1\.0:1, needs 4\.5:1/)).toBeTruthy();
+  expect(within(editor.getByRole('group', { name: /^Text · Edited/ })).getByText(/Low contrast 1\.0:1, needs 4\.5:1/)).toBeTruthy();
 });
 
 it('says how well each colour reads, in a word: AAA or AA, or a warning with a shape and what it needs', () => {
@@ -172,11 +164,10 @@ it('says how well each colour reads, in a word: AAA or AA, or a warning with a s
   // Every passing pair carries its ratio and a word; text pairs read AAA or AA, edges and indicators read "Meets 3:1".
   for (const note of notes) expect(note).toMatch(/^\d+\.\d:1 · (AAA|AA|Meets 3:1)/);
   expect(notes.some(note => / · AAA/.test(note) || / · AA/.test(note))).toBe(true);
-  const hex = hexField(settings, 'Text hex value');
+  const editor = within(editorRegion(settings, 'Warm Graphite colors'));
+  const hex = editor.getByRole('textbox', { name: 'Text hex value' });
   fireEvent.change(hex, { target: { value: '#4A4540' } });
-  const row = hex.closest('.palette-color') as HTMLElement;
-  expect(row.querySelector('.palette-color-label')?.textContent).toMatch(/^Text · Edited/);
-  const low = row.querySelector('.palette-contrast')!;
+  const low = within(editor.getByRole('group', { name: /^Text · Edited/ })).getByText(/Low contrast/).closest('.palette-contrast')!;
   expect(low.classList.contains('is-low')).toBe(true);
   expect(low.textContent).toMatch(/^Low contrast 1\.0:1, needs 4\.5:1/);
 });
@@ -185,9 +176,9 @@ it('restores per-preset edits after restart and keeps other presets untouched', 
   systemDark(true); window.localStorage.setItem(PALETTE_KEY, '{"version":1,"preset":"graphite"}');
   const first = render(<App />);
   let settings = openColors(openAppearance());
-  fireEvent.change(hexField(settings, 'Navigation hex value'), { target: { value: '#101010' } });
+  fireEvent.change(within(editorRegion(settings, 'Warm Graphite colors')).getByRole('textbox', { name: 'Navigation hex value' }), { target: { value: '#101010' } });
   fireEvent.click(within(darkGroup(settings)).getByRole('radio', { name: /Slate/ }));
-  fireEvent.change(hexField(settings, 'Navigation hex value'), { target: { value: '#202020' } });
+  fireEvent.change(within(editorRegion(settings, 'Slate colors')).getByRole('textbox', { name: 'Navigation hex value' }), { target: { value: '#202020' } });
   first.unmount();
   expect(token('--hq-nav')).toBe('');
 
@@ -211,11 +202,11 @@ it('falls back from a corrupt preference and reports when changes cannot be save
   expect(window.localStorage.getItem(PALETTE_KEY)).toBe('{"preset":"neon","overrides":');
   const settings = openAppearance();
   openColors(settings);
-  fireEvent.blur(hexField(settings, 'Navigation hex value'));
-  expect(settings.querySelector('[role="alert"]')).toBeNull();
+  fireEvent.blur(within(editorRegion(settings, 'Slate colors')).getByRole('textbox', { name: 'Navigation hex value' }));
+  expect(within(settings).queryByRole('alert')).toBeNull();
   fireEvent.click(within(darkGroup(settings)).getByRole('radio', { name: /Sage/ }));
   expect(token('--hq-canvas')).toBe(PALETTE_PRESETS.sage.colors.canvas);
-  expect(settings.querySelector('[role="alert"]')?.textContent).toMatch(/could not be saved/);
+  expect(within(settings).getByRole('alert').textContent).toMatch(/could not be saved/);
   expect(window.localStorage.getItem(PALETTE_KEY)).toBe('{"preset":"neon","overrides":');
 });
 
@@ -224,8 +215,8 @@ it('edits light colors independently of dark presets, previews the tile and rese
   window.localStorage.setItem(PALETTE_KEY, '{"version":1,"preset":"graphite","overrides":{"graphite":{"text":"#EFEFEF"}}}');
   const first = render(<App />);
   const settings = openAppearance();
-  fireEvent.click(buttonWithText(settings, 'Edit light colors'));
-  const field = hexField(settings, 'Light text hex value');
+  fireEvent.click(within(settings).getByRole('button', { name: 'Edit light colors' }));
+  const field = within(editorRegion(settings, 'Light colors')).getByRole('textbox', { name: 'Light text hex value' });
   fireEvent.change(field, { target: { value: '#161923' } });
   expect(token('--hq-text')).toBe('#161923');
   expect(token('--hq-surface')).toBe('');
@@ -240,17 +231,18 @@ it('edits light colors independently of dark presets, previews the tile and rese
   render(<App />);
   expect(token('--hq-text')).toBe('#161923');
   const againEl = openAppearance();
-  fireEvent.click(buttonWithText(againEl, 'Edit light colors'));
-  const reset = within(editorHead(againEl)).getByRole('button', { name: 'Reset light colors' });
+  fireEvent.click(within(againEl).getByRole('button', { name: 'Edit light colors' }));
+  const lightEditor = within(editorRegion(againEl, 'Light colors'));
+  const reset = lightEditor.getByRole('button', { name: 'Reset light colors' });
   fireEvent.click(reset);
-  const restore = within(editorSection(againEl).querySelector<HTMLElement>('.palette-confirm')!).getByRole('button', { name: 'Restore light colors' });
+  const restore = lightEditor.getByRole('button', { name: 'Restore light colors' });
   restore.focus();
   fireEvent.keyDown(restore, { key: 'Escape' });
   expect(document.activeElement).toBe(reset);
-  expect(editorSection(againEl).querySelector('.palette-confirm')).toBeNull();
+  expect(lightEditor.queryByRole('button', { name: 'Restore light colors' })).toBeNull();
   expect(token('--hq-text')).toBe('#161923');
   fireEvent.click(reset);
-  fireEvent.click(within(editorSection(againEl).querySelector<HTMLElement>('.palette-confirm')!).getByRole('button', { name: 'Restore light colors' }));
+  fireEvent.click(lightEditor.getByRole('button', { name: 'Restore light colors' }));
   expect(document.activeElement).toBe(reset);
   expect(token('--hq-text')).toBe('');
   expect(JSON.parse(window.localStorage.getItem(LIGHT_PALETTE_KEY)!)).toEqual({});
@@ -263,9 +255,9 @@ it('keeps unsaved light colors for the session and warns even after a successful
   rejectWritesTo(LIGHT_PALETTE_KEY);
   render(<App />);
   const settingsEl = openAppearance();
-  const toggle = buttonWithText(settingsEl, 'Edit light colors');
+  const toggle = within(settingsEl).getByRole('button', { name: 'Edit light colors' });
   fireEvent.click(toggle);
-  const field = hexField(settingsEl, 'Light text hex value');
+  const field = within(editorRegion(settingsEl, 'Light colors')).getByRole('textbox', { name: 'Light text hex value' });
   field.focus();
   fireEvent.change(field, { target: { value: '#161923' } });
   fireEvent.keyDown(field, { key: 'Escape' });
@@ -275,7 +267,7 @@ it('keeps unsaved light colors for the session and warns even after a successful
   expect(JSON.parse(window.localStorage.getItem(PALETTE_KEY)!).preset).toBe('harbor');
   expect(window.localStorage.getItem(LIGHT_PALETTE_KEY)).toBe('{"text":"#112233"}');
   expect(token('--hq-text')).toBe('#161923');
-  expect(settingsEl.querySelector('[role="alert"]')?.textContent).toMatch(/Light colors could not be saved/);
+  expect(within(settingsEl).getByRole('alert').textContent).toMatch(/Light colors could not be saved/);
   expect(screen.getByText('Preferences not saved')).toBeTruthy();
 });
 
@@ -295,8 +287,8 @@ it('previews saved swatches and keeps arrow focus when the edited preset opens i
   expect(document.activeElement).toBe(graphite);
   expect(token('--hq-text')).toBe('#EFEFEF');
   expect(textSwatch()).toBe(preview);
-  const field = hexField(settingsEl, 'Text hex value');
+  const field = within(editorRegion(settingsEl, 'Warm Graphite colors')).getByRole('textbox', { name: 'Text hex value' });
   field.focus();
   fireEvent.keyDown(field, { key: 'Escape' });
-  expect(document.activeElement).toBe(buttonWithText(settingsEl, /Customize colors/));
+  expect(document.activeElement).toBe(within(settingsEl).getByRole('button', { name: /Customize colors/ }));
 });
