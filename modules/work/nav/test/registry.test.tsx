@@ -1,5 +1,5 @@
-import { SERVICE_DOMAINS } from '../../../../apps/desktop/src/services/domains';
 /// <reference path="../../../../apps/desktop/src/environment.d.ts" />
+import { SERVICE_DOMAINS } from '../../../../apps/desktop/src/services/domains';
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
