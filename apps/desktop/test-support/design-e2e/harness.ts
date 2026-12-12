@@ -133,12 +133,8 @@ export async function withDesignE2E<T>(run: (e2e: DesignE2E) => Promise<T>, opti
   const storeRoot = join(dir, 'design-store');
   const hosts: DesignHost[] = [];
   const globals = globalThis as unknown as { window?: unknown };
-  if (activeWindowRuns++ === 0) {
-    savedHadWindow = Object.hasOwn(globals, 'window');
-    savedPriorWindow = globals.window;
-    globals.window = { hqServices: { get design() { return windowContext.getStore()?.transport; } } };
-  }
   let closed = false;
+  let windowAcquired = false;
 
   const newWindow = (dispatch: Dispatch): E2EWindow => {
     const transport = createTransport(dispatch);
@@ -164,34 +160,43 @@ export async function withDesignE2E<T>(run: (e2e: DesignE2E) => Promise<T>, opti
     box.transport = window.transport;
     return { host, window, dispatch };
   };
-  let state = start(options);
-
-  const e2e: DesignE2E = {
-    dir, storeRoot,
-    get host() { return state.host; },
-    get window() { return state.window; },
-    openWindow: () => newWindow(state.dispatch),
-    async reopen(reopenOptions = {}) {
-      await state.host.close();
-      state = start(reopenOptions);
-      return state.window;
-    },
-    async close() {
-      if (closed) return;
-      closed = true;
-      const failures: unknown[] = [];
-      for (const host of [...hosts].reverse()) { try { await host.close(); } catch (error) { failures.push(error); } }
-      try { await rm(dir, { recursive: true, force: true }); } catch (error) { failures.push(error); }
+  const close = async () => {
+    if (closed) return;
+    closed = true;
+    const failures: unknown[] = [];
+    for (const host of [...hosts].reverse()) { try { await host.close(); } catch (error) { failures.push(error); } }
+    try { await rm(dir, { recursive: true, force: true }); } catch (error) { failures.push(error); }
+    if (windowAcquired) {
+      windowAcquired = false;
       if (--activeWindowRuns === 0) {
         if (savedHadWindow) globals.window = savedPriorWindow; else delete globals.window;
       }
-      if (failures.length > 0) throw new AggregateError(failures, 'Design E2E cleanup failed');
-    },
+    }
+    if (failures.length > 0) throw new AggregateError(failures, 'Design E2E cleanup failed');
   };
   try {
+    windowAcquired = true;
+    if (activeWindowRuns++ === 0) {
+      savedHadWindow = Object.hasOwn(globals, 'window');
+      savedPriorWindow = globals.window;
+      globals.window = { hqServices: { get design() { return windowContext.getStore()?.transport; } } };
+    }
+    let state = start(options);
+    const e2e: DesignE2E = {
+      dir, storeRoot,
+      get host() { return state.host; },
+      get window() { return state.window; },
+      openWindow: () => newWindow(state.dispatch),
+      async reopen(reopenOptions = {}) {
+        await state.host.close();
+        state = start(reopenOptions);
+        return state.window;
+      },
+      close,
+    };
     return await windowContext.run(box, () => run(e2e));
   } finally {
-    await e2e.close();
+    await close();
     if (existsSync(dir)) throw new Error(`Design E2E temp directory was not removed: ${dir}`);
   }
 }

@@ -39,18 +39,12 @@ function sameNode(a: BigIntStats, b: BigIntStats): boolean {
   return a.dev === b.dev && a.ino === b.ino && a.birthtimeNs === b.birthtimeNs;
 }
 
-export async function checkDirectory(folder: Directory, checkReal = true): Promise<void> {
-  const chain: Directory[] = [];
-  for (let current: Directory | undefined = folder; current; current = current.parent) chain.push(current);
-  const [stats, real] = await Promise.all([
-    Promise.all(chain.map(dir => lstat(dir.path, { bigint: true }))),
-    checkReal ? realpath(folder.path) : Promise.resolve(folder.path),
-  ]);
-  for (let i = 0; i < chain.length; i++) {
-    const current = stats[i]!;
-    if (!current.isDirectory() || !sameNode(chain[i]!.stat, current)) throw new Refusal('changed');
+export async function checkDirectory(folder: Directory): Promise<void> {
+  if (folder.parent) await checkDirectory(folder.parent);
+  const current = await lstat(folder.path, { bigint: true });
+  if (!current.isDirectory() || !sameNode(folder.stat, current) || await realpath(folder.path) !== folder.path) {
+    throw new Refusal('changed');
   }
-  if (real !== folder.path) throw new Refusal('changed');
 }
 
 export async function selectedRoot(path: string): Promise<Directory> {
@@ -106,13 +100,9 @@ export async function inspect(base: Directory, parts: readonly string[], maxByte
 export async function readTarget({ folder, name, stat }: FileTarget): Promise<Uint8Array> {
   const path = join(folder.path, name);
   async function recheck() {
-    const [, fileStat, real] = await Promise.all([
-      checkDirectory(folder, false),
-      lstat(path, { bigint: true }),
-      realpath(path),
-    ]);
-    checkFile(stat, fileStat);
-    if (real !== path) throw new Refusal('changed');
+    await checkDirectory(folder);
+    checkFile(stat, await lstat(path, { bigint: true }));
+    if (await realpath(path) !== path) throw new Refusal('changed');
   }
   await recheck();
   const handle = await open(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
