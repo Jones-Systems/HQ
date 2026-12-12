@@ -7,6 +7,7 @@
  */
 import type { GalleryGroup, GalleryItem } from './gallery.ts';
 import type { PreviewRef } from './contract.ts';
+import { thumbnailKey } from './loader.ts';
 
 export interface GridMetrics {
   readonly width: number;
@@ -124,9 +125,9 @@ export function visibleBlocks(layout: GridLayout, scrollTop: number, viewportHei
 }
 
 export interface ThumbnailPlan {
-  /** Deduplicated by digest, visible tiles first in reading order. */
+  /** Deduplicated by scoped thumbnail key, visible tiles first in reading order. */
   readonly visible: readonly PreviewRef[];
-  /** Bounded look-ahead below (then above) the viewport, excluding visible digests. */
+  /** Bounded look-ahead below (then above) the viewport, excluding visible requests. */
   readonly prefetch: readonly PreviewRef[];
 }
 
@@ -137,8 +138,10 @@ export function planThumbnails(layout: GridLayout, scrollTop: number, viewportHe
     const refs: PreviewRef[] = [];
     for (const block of blocks) {
       if (refs.length >= limit) break;
-      if (block.type !== 'tile' || !block.item.thumbnail || seen.has(block.item.thumbnail.digest)) continue;
-      seen.add(block.item.thumbnail.digest);
+      if (block.type !== 'tile' || !block.item.thumbnail) continue;
+      const key = thumbnailKey(block.item.thumbnail);
+      if (seen.has(key)) continue;
+      seen.add(key);
       refs.push(block.item.thumbnail);
     }
     return refs;

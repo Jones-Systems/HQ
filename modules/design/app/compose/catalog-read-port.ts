@@ -10,7 +10,8 @@
  * Cached `fresh` records are shown as `stale`, as discovery's own open() does, until a refresh succeeds
  * in a session that owns refresh. Identity (`SourceProjectId`, host, path) passes through unchanged.
  */
-import type { CacheStoragePort } from '../../discovery/src/contract.ts';
+import type { CacheStoragePort, PreviewRef, SourceAdapter } from '../../discovery/src/contract.ts';
+import { LOCAL_HOST_ID } from '../../discovery/src/adapters/local-directory.ts';
 import { reduceCatalog, EMPTY_CATALOG, type CatalogRecord, type CatalogState } from '../../discovery/src/catalog.ts';
 import { CATALOG_CACHE_KEY, parseCatalogCache } from '../../discovery/src/cache.ts';
 import type { CatalogEntryView, CatalogReadPort, RepoIdentity } from '../../projects/src/contract.ts';
@@ -34,7 +35,6 @@ export interface CachedCatalogStatus {
 }
 
 export interface CatalogEntryWithSource extends CatalogEntryView {
-  readonly rootId?: string;
   /** Unlike the legacy Projects field, this distinguishes an unreported generation from zero. */
   readonly snapshotGeneration?: number | null;
   readonly sourceKind?: 'gallery-index' | 'jones-project';
@@ -126,7 +126,12 @@ export function createCachedCatalogReadPort(options: CachedCatalogOptions): Cach
 }
 
 /** Projects and Discovery observe the same in-memory snapshot, including changes before a local cache write settles. */
-export function createProjectedCatalogReadPort(reload: () => Promise<void>, loaded: () => Promise<void>) {
+export function createProjectedCatalogReadPort(reload: () => Promise<void>, loaded: () => Promise<void>,
+  adapter: Pick<SourceAdapter, 'readPreview'>) {
+  // Only the current projection has access to the scan's canonical references.
+  // A cache hit or another row with the same content digest cannot confer access.
+  const previews = new Map<CatalogEntryView, PreviewRef>();
+  let previewRoot: string | undefined;
   const listeners = new Set<() => void>();
   let entries: readonly CatalogEntryWithSource[] = [];
   let status: CachedCatalogStatus = {
@@ -139,22 +144,40 @@ export function createProjectedCatalogReadPort(reload: () => Promise<void>, load
   };
   const readPort: CachedCatalogReadPort = {
     tag: CACHED_TAG, current: () => entries, status: () => status,
+    async readPreview(entry, signal) {
+      signal.throwIfAborted();
+      const ref = previews.get(entry);
+      if (!ref) throw new Error('No current folder preview');
+      const bytes = await adapter.readPreview(ref, signal);
+      signal.throwIfAborted();
+      if (previews.get(entry) !== ref) throw new Error('Folder preview expired');
+      return { bytes, mediaType: ref.mediaType };
+    },
     subscribe(listener) { listeners.add(listener); return () => { listeners.delete(listener); }; },
     async load() { await loaded(); return status; },
     async reload() { await reload(); return status; },
   };
   let previous: CatalogState | undefined;
-  function publish(state: DiscoveryState, enrolled: EnrolledCatalog['status'], localUnavailable: boolean) {
+  function publish(state: DiscoveryState, enrolled: EnrolledCatalog['status'], localUnavailable: boolean, readableRoot?: string) {
     const cache = cacheStatuses[state.cacheStatus];
-    if (previous === state.catalog && status.enrolled === enrolled && status.localUnavailable === localUnavailable && status.cache === cache) return;
+    if (previous === state.catalog && status.enrolled === enrolled && status.localUnavailable === localUnavailable
+      && status.cache === cache && previewRoot === readableRoot) return;
     previous = state.catalog;
+    previewRoot = readableRoot;
+    previews.clear();
     const labels = Object.fromEntries(state.enrollments.map((item) => [item.hostId, item.label]));
     entries = Object.values(state.catalog.records).map((record): CatalogEntryWithSource => {
       const { rootId, metadata: { sourceKind } } = record.entry;
-      return {
+      const row: CatalogEntryWithSource = {
         ...project(record, labels), ...(rootId ? { rootId } : {}), snapshotGeneration: record.freshness.generation,
         ...(sourceKind === 'gallery-index' || sourceKind === 'jones-project' ? { sourceKind } : {}),
       };
+      const ref = record.entry.previews[0];
+      if (ref && rootId && rootId === readableRoot && record.entry.hostId === LOCAL_HOST_ID
+        && record.freshness.status === 'fresh' && record.freshness.generation === state.catalog.sources[LOCAL_HOST_ID]?.generation) {
+        previews.set(row, ref);
+      }
+      return row;
     }).sort(compareEntries);
     status = { ...status, cache, entries: entries.length, hosts: Object.keys(state.catalog.sources).length, enrolled, localUnavailable };
     for (const listener of [...listeners]) listener();

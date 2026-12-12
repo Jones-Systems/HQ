@@ -70,6 +70,7 @@ export function buildGalleryItems(input: {
   readonly projects: readonly ProjectRecord[];
   readonly summaries: ReadonlyMap<ProjectId, ProjectSummary>;
   readonly catalog: readonly CatalogEntryView[];
+  readonly sourceThumbnail?: (entry: CatalogEntryView) => PreviewRef | undefined;
   readonly links: ReadonlyMap<SourceProjectId, readonly ProjectId[]>;
 }): GalleryItem[] {
   const items: GalleryItem[] = input.projects.map((project) => {
@@ -80,11 +81,12 @@ export function buildGalleryItems(input: {
     };
   });
   for (const entry of input.catalog) {
+    const thumbnail = input.sourceThumbnail ? input.sourceThumbnail(entry) : entry.previews[0];
     items.push({
       kind: 'source', key: sourceKey(entry.sourceProjectId), sourceProjectId: entry.sourceProjectId,
       hostId: entry.hostId, hostLabel: entry.hostLabel, title: entry.displayName, relativePath: entry.relativePath,
       ...(entry.revision ? { revision: entry.revision } : {}), freshness: entry.freshness,
-      ...(entry.previews[0] ? { thumbnail: entry.previews[0] } : {}),
+      ...(thumbnail ? { thumbnail } : {}),
       linkedProjectIds: input.links.get(entry.sourceProjectId) ?? [],
     });
   }

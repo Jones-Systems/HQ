@@ -4,6 +4,7 @@ import type { ProjectsController, ProjectsSnapshot } from '../controller.ts';
 import { workspaceKey, type GalleryFilters, type GalleryGrouping, type GalleryItem, type GalleryOrigin, type GallerySort } from '../gallery.ts';
 import { galleryKeyTarget, galleryMetrics, layoutGrid, planThumbnails, visibleBlocks, type GridBlock } from '../grid.ts';
 import { parseHostId } from '../ids.ts';
+import { thumbnailKey } from '../loader.ts';
 import { CLEARED_FILTERS, count, filterControls, filtersActive, galleryPhase, shownItems, type FilterControls } from '../view-model.ts';
 import { Chevron } from './chevron.ts';
 import { ActionButton } from './controls.ts';
@@ -74,7 +75,8 @@ const Tile = memo(function Tile({ controller, item, resume, featured, live, onOp
     'aria-label': `${item.title} on ${item.hostLabel}, read-only source entry`,
     'aria-description': description,
   },
-  h(CaptureFrame, { loader: controller.thumbnails, preview: item.thumbnail, priority: 'visible', live }),
+  h(CaptureFrame, { key: item.thumbnail && thumbnailKey(item.thumbnail),
+    loader: controller.thumbnails, preview: item.thumbnail, priority: 'visible', live }),
   h('span', { className: 'hqp-tile-label' },
     h('span', { className: 'hqp-tile-title' }, item.title),
     h('span', { className: 'hqp-read-only' }, links || 'Read-only')),

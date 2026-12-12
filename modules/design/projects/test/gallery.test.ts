@@ -163,6 +163,86 @@ async function releasedRead(loader: ThumbnailLoader, ref: PreviewRef) {
 }
 
 describe('lazy loader', { timeout: 10_000 }, () => {
+  test('prefetch, visibility and retention distinguish local sources from identical saved bytes', async () => {
+    const port = createFakeThumbnailPort();
+    const bytes = syntheticPng(9);
+    const ref = await previewRefFor(bytes);
+    port.add(ref, bytes);
+    const entries = [1, 2].map(index => syntheticCatalogEntry(index, { preview: ref }));
+    const reads: string[] = [];
+    const loader = createThumbnailLoader(port, {
+      concurrency: 1, retain: 8, maxBytesPerItem: 1 << 20,
+      catalog: {
+        current: () => entries, subscribe: () => () => {},
+        async readPreview(entry) {
+          reads.push(entry.sourceProjectId);
+          return { bytes: entry === entries[0] ? bytes : syntheticPng(8), mediaType: ref.mediaType };
+        },
+      },
+    });
+    const items = buildGalleryItems({ projects: [], summaries: new Map(), links: new Map(),
+      catalog: entries, sourceThumbnail: loader.sourceThumbnail });
+    const layout = layoutGrid(queryGallery(items, filters({ groupBy: 'none' }), new Set()),
+      { width: 240, minTileWidth: 220, tileHeight: 200, gap: 20, headerHeight: 40 });
+    const plan = planThumbnails(layout, 0, 180, { prefetchRows: 2, maxPrefetch: 2 });
+    assert.equal(plan.visible.length, 1);
+    assert.equal(plan.prefetch.length, 1, 'the other source needs its own authorization');
+    const first = plan.visible[0]!;
+    assert.equal((await releasedRead(loader, ref)).status, 'ready');
+    assert.equal(loader.peek(first), undefined);
+    const release = loader.subscribe(first, 'prefetch', () => {});
+    assert.equal((await releasedRead(loader, first)).status, 'ready');
+    release();
+    assert.equal((await releasedRead(loader, plan.prefetch[0]!)).status, 'error', 'no fallback after a digest mismatch');
+    assert.deepEqual(reads, entries.map(entry => entry.sourceProjectId));
+    assert.equal(port.requested.length, 1);
+    assert.equal(loader.stats().retained, 2);
+    loader.invalidateCatalog();
+    assert.equal(loader.stats().retained, 1);
+    assert.equal(loader.peek(ref)?.status, 'ready');
+    assert.equal(loader.peek(first), undefined);
+    assert.equal((await releasedRead(loader, first)).status, 'error');
+    assert.equal(reads.length, 2, 'an obsolete subscription may not dispatch');
+  });
+
+  test('withdrawal aborts the old queue and ignores late bytes even when every identity is reused', async () => {
+    const bytes = syntheticPng(3);
+    const ref = await previewRefFor(bytes);
+    const entry = syntheticCatalogEntry(1, { preview: ref });
+    const signals: AbortSignal[] = [];
+    let resume!: () => void;
+    const delayed = new Promise<void>(resolve => { resume = resolve; });
+    const loader = createThumbnailLoader(createFakeThumbnailPort(), {
+      concurrency: 1, retain: 4, maxBytesPerItem: 1 << 20,
+      catalog: {
+        current: () => [entry], subscribe: () => () => {},
+        async readPreview(_, signal) {
+          signals.push(signal);
+          if (signals.length === 1) await delayed;
+          return { bytes, mediaType: ref.mediaType };
+        },
+      },
+    });
+    const old = loader.sourceThumbnail(entry)!;
+    const observed: string[] = [];
+    const stop = loader.subscribe(old, 'visible', state => observed.push(state.status));
+    const other = loader.sourceThumbnail(syntheticCatalogEntry(2, { preview: ref }))!;
+    const cancel = loader.subscribe(other, 'prefetch', () => {});
+    assert.equal(loader.stats().queued, 1);
+    loader.invalidateCatalog();
+    assert.equal(signals[0]!.aborted, true);
+    assert.equal(loader.stats().queued, 0);
+    const next = loader.sourceThumbnail(entry)!;
+    resume();
+    assert.equal((await releasedRead(loader, next)).status, 'ready');
+    stop(); cancel();
+    assert.equal(signals.length, 2);
+    assert.deepEqual(observed, ['pending']);
+    assert.equal(loader.peek(old), undefined);
+    assert.equal(loader.peek(next)?.status, 'ready');
+    assert.equal(loader.stats().completed, 1);
+  });
+
   test('duplicate digests fetch once and abort only after every subscriber cancels', async () => {
     const port = createFakeThumbnailPort();
     port.mode = 'manual';

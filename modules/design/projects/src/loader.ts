@@ -8,7 +8,7 @@
  * - Ready values are kept in a small in-memory retention set; this is render
  *   memory, not the store's `cache` namespace.
  */
-import type { PreviewBytes, PreviewRef, ThumbnailPort } from './contract.ts';
+import type { CatalogEntryView, CatalogReadPort, PreviewBytes, PreviewRef, ThumbnailPort } from './contract.ts';
 
 export type Priority = 'visible' | 'prefetch';
 export type LoadState<V> =
@@ -110,13 +110,23 @@ export class LazyLoader<V> {
     this.#retained.delete(key);
   }
 
-  #release(key: string, entry: Entry<V>, id: number): void {
-    entry.subscribers.delete(id);
-    if (entry.subscribers.size > 0 || this.#entries.get(key) !== entry) return;
+  /** Withdraw active and retained values together before a source can be reused. */
+  invalidate(matches: (key: string) => boolean): void {
+    for (const [key, entry] of [...this.#entries]) {
+      if (this.#entries.get(key) !== entry || !matches(key)) continue;
+      this.#removeFromRetention(key);
+      this.#drop(entry);
+      for (const { listener } of entry.subscribers.values()) listener({ status: 'pending' });
+      entry.subscribers.clear();
+    }
+  }
+
+  #drop(entry: Entry<V>): void {
+    this.#entries.delete(entry.key);
+    this.#queued.delete(entry);
     if (entry.phase === 'running') {
       this.#aborted += 1;
       this.#running -= 1;
-      this.#entries.delete(key);
       // Scrolling or leaving a tab releases a whole window together. Starting the next
       // queued read here can dispatch every obsolete read as its predecessor aborts.
       if (this.#queued.size && !this.#refillScheduled) {
@@ -127,9 +137,14 @@ export class LazyLoader<V> {
         });
       }
       entry.controller?.abort();
-    } else if (entry.phase === 'queued' || entry.state.status !== 'ready' || this.#retain === 0) {
-      this.#queued.delete(entry);
-      this.#entries.delete(key);
+    }
+  }
+
+  #release(key: string, entry: Entry<V>, id: number): void {
+    entry.subscribers.delete(id);
+    if (entry.subscribers.size > 0 || this.#entries.get(key) !== entry) return;
+    if (entry.state.status !== 'ready' || this.#retain === 0) {
+      this.#drop(entry);
     } else {
       const bytes = this.#budget?.sizeOf(entry.state.value) ?? 0;
       const limit = this.#budget?.maxBytes ?? Infinity;
@@ -218,6 +233,10 @@ export async function verifiedDataUrl(ref: PreviewRef, fetched: PreviewBytes, ma
   return `data:${ref.mediaType};base64,${base64(fetched.bytes)}`;
 }
 
+// Only in-memory gallery requests carry this marker. Saved PreviewRefs and IPC stay unchanged.
+const catalogSource = Symbol('catalog source');
+type ThumbnailRef = PreviewRef & { readonly [catalogSource]?: { readonly entry: CatalogEntryView; readonly epoch: number } };
+
 export interface ThumbnailLoader {
   peek(ref: PreviewRef): LoadState<string> | undefined;
   subscribe(ref: PreviewRef, priority: Priority, listener: (state: LoadState<string>) => void): () => void;
@@ -225,7 +244,13 @@ export interface ThumbnailLoader {
 }
 
 // A cached success must still satisfy the requesting reference's size and media checks.
-export function thumbnailKey(ref: PreviewRef): string {
+export function thumbnailKey(ref: ThumbnailRef): string {
+  const source = ref[catalogSource];
+  if (source) {
+    const { entry, epoch } = source;
+    return 'catalog:' + JSON.stringify([epoch, entry.hostId, entry.rootId, entry.sourceProjectId,
+      entry.freshness.generation, ref.digest, ref.bytes, ref.mediaType, ref.w, ref.h]);
+  }
   return `${ref.digest}:${ref.bytes}:${ref.mediaType}`;
 }
 
@@ -234,20 +259,42 @@ export function createThumbnailLoader(port: ThumbnailPort, options: {
   readonly concurrency: number; readonly retain: number; readonly maxBytesPerItem: number;
   /** Inactive ASCII data URLs only. Active frames keep their subscriptions. */
   readonly maxRetainedBytes?: number;
-}): ThumbnailLoader {
+  readonly catalog?: CatalogReadPort;
+}): ThumbnailLoader & {
+  sourceThumbnail(entry: CatalogEntryView): ThumbnailRef | undefined;
+  invalidateCatalog(): void;
+} {
+  const readCatalog = options.catalog?.readPreview?.bind(options.catalog);
+  let epoch = 0;
   const loader = new LazyLoader<string>({
     concurrency: options.concurrency, retain: options.retain,
     budget: { maxBytes: options.maxRetainedBytes ?? 64 * 1024 * 1024, sizeOf: (url) => url.length },
   });
   return {
+    sourceThumbnail(entry) {
+      const ref = entry.previews[0];
+      return ref && readCatalog ? { ...ref, [catalogSource]: { entry, epoch } } : ref;
+    },
+    invalidateCatalog() {
+      if (!readCatalog) return;
+      epoch++;
+      loader.invalidate(key => key.startsWith('catalog:'));
+    },
     stats: () => loader.stats(),
     peek: (ref) => loader.peek(thumbnailKey(ref)),
-    subscribe(ref, priority, listener) {
+    subscribe(ref: ThumbnailRef, priority, listener) {
+      const source = ref[catalogSource];
       const reject = !THUMBNAIL_MEDIA_TYPES.includes(ref.mediaType) ? 'Unsupported thumbnail media type'
         : ref.bytes > options.maxBytesPerItem ? 'Thumbnail exceeds the per-item byte bound' : undefined;
       return loader.subscribe({
         key: thumbnailKey(ref), priority, ...(reject ? { reject } : {}),
-        load: async (signal) => verifiedDataUrl(ref, await port.readThumbnail(ref, signal), options.maxBytesPerItem, signal),
+        load: async (signal) => {
+          if (source) {
+            if (source.epoch !== epoch || !readCatalog) throw new Error('Catalog preview expired');
+            return verifiedDataUrl(ref, await readCatalog(source.entry, signal), options.maxBytesPerItem, signal);
+          }
+          return verifiedDataUrl(ref, await port.readThumbnail(ref, signal), options.maxBytesPerItem, signal);
+        },
       }, listener);
     },
   };

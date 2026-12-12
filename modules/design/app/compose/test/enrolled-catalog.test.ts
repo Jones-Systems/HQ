@@ -25,8 +25,8 @@ async function item(kind: 'gallery-index' | 'jones-project', root = 'root'): Pro
   };
 }
 
-function desktop() {
-  const state = { root: '', offline: false, scans: 0, cache: null as { text: string } | null };
+function desktop(preview?: Awaited<ReturnType<typeof fixturePreview>>) {
+  const state = { root: '', offline: false, scans: 0, failScan: false, reads: 0, cache: null as { text: string } | null };
   const transport = { async call(route: string, input: { value?: { text: string } }) {
     if (state.offline) return { ok: false, kind: 'unavailable' };
     if (route === 'catalog.chooseRoot') state.root = 'chosen';
@@ -36,8 +36,15 @@ function desktop() {
     }
     if (route === 'cache.get') return { ok: true, value: state.cache && { value: state.cache } };
     if (route === 'cache.put') { state.cache = input.value!; return { ok: true, value: {} }; }
+    if (route === 'catalog.preview' && preview) {
+      state.reads++;
+      assert.deepEqual(input, { ref: preview.ref });
+      return { ok: true, value: preview.bytes };
+    }
     if (route === 'catalog.snapshot') {
-      const snapshot = await fixtureSnapshot(LOCAL_HOST_ID, ++state.scans, [{ root: state.root, path: 'local', name: 'Shared title' }]);
+      if (state.failScan) return { ok: false, kind: 'unavailable' };
+      const snapshot = await fixtureSnapshot(LOCAL_HOST_ID, ++state.scans, [{ root: state.root, path: 'local', name: 'Shared title',
+        previews: preview ? [preview.ref] : [] }]);
       return { ok: true, value: { ...snapshot, entries: snapshot.entries.map(entry => ({ ...entry, metadata: {} })) } };
     }
     throw new Error(`Unexpected catalog operation: ${route}`);
@@ -184,6 +191,79 @@ it('keeps the local cache independent through selection, reopening, external rep
   await env.forget();
   assert.deepEqual(env.readPort.current().map(row => row.hostId), [gallery.entry.hostId]);
   assert.equal(enrolled.listeners.size, 1);
+});
+
+it('loads only a current scanned tile through the folder reader and withdraws it without deleting cached names', async (t) => {
+  const preview = await fixturePreview('local card');
+  const { state, transport } = desktop(preview);
+  const registry = sources(async () => []);
+  const env = await createEnrolledDiscovery(registry, transport);
+  t.after(() => env.service.dispose());
+  await env.readPort.load();
+  const options = { storage: createSpyStorage(), clock: createFakeClock(), ids: sequentialIds('tiles') };
+  const blobs = createFakeThumbnailPort();
+  const { controller, ready } = createProjectsSection({ ...options, registry: createProvisionalLocalRegistry(options),
+    thumbnails: blobs, catalog: env.readPort });
+  t.after(() => controller.dispose());
+  await ready;
+  await env.chooseRoot();
+  const row = () => controller.getSnapshot().gallery.flatMap(group => group.items).find(tile => tile.kind === 'source')!;
+  const read = async () => {
+    const ref = row().thumbnail!;
+    let release: (() => void) | undefined;
+    try {
+      return await new Promise<string>(resolve => {
+        release = controller.thumbnails.subscribe(ref, 'visible', status => {
+          if (status.status !== 'pending') resolve(status.status);
+        });
+      });
+    } finally { release?.(); }
+  };
+  const old = row().thumbnail!;
+  const entry = env.readPort.current()[0]!;
+  const signal = new AbortController().signal;
+  assert.equal(state.reads, 0);
+  assert.equal(await read(), 'ready');
+  assert.deepEqual(controller.thumbnails.peek(old), {
+    status: 'ready', value: 'data:image/png;base64,' + Buffer.from(preview.bytes).toString('base64'),
+  });
+  await assert.rejects(env.readPort.readPreview!({ ...entry }, signal), /current folder preview/);
+  const reopened = await createEnrolledDiscovery(sources(async () => []), transport);
+  t.after(() => reopened.service.dispose());
+  await reopened.readPort.load();
+  await assert.rejects(reopened.readPort.readPreview!(reopened.readPort.current()[0]!, signal), /current folder preview/);
+  state.failScan = true;
+  await assert.rejects(env.refresh(), /Cached projects remain available/);
+  assert.equal(row().title, 'Shared title');
+  assert.equal(controller.thumbnails.peek(old), undefined);
+  assert.equal(await read(), 'error');
+  assert.equal(state.reads, 1);
+  state.failScan = false;
+  await env.refresh();
+  assert.equal(await read(), 'ready');
+  await assert.rejects(env.readPort.readPreview!(entry, signal), /current folder preview/);
+  const latest = row().thumbnail!;
+  const pending = env.readPort.readPreview!(env.readPort.current()[0]!, signal);
+  const withdrawn = env.service.setContext({ id: 'other', hostIds: [] });
+  await assert.rejects(pending, /expired/);
+  await withdrawn;
+  assert.equal(controller.thumbnails.peek(latest), undefined);
+  assert.equal(await read(), 'error');
+  await env.service.setContext({ id: 'all', hostIds: [LOCAL_HOST_ID] });
+  assert.equal(await read(), 'ready');
+  const restored = row().thumbnail!;
+  state.root = 'replacement';
+  registry.change();
+  await env.readPort.load();
+  assert.equal(controller.thumbnails.peek(restored), undefined);
+  assert.equal(row(), undefined);
+  await env.refresh();
+  assert.equal(await read(), 'ready');
+  const replacement = row().thumbnail!;
+  await env.forget();
+  assert.equal(controller.thumbnails.peek(replacement), undefined);
+  assert.equal(row(), undefined);
+  assert.deepEqual(blobs.requested, [], 'no read or fallback through saved evidence');
 });
 
 it('refuses fixture injection before reading either source and drops ambiguous, foreign and malformed registry rows', async (t) => {

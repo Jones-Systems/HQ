@@ -32,6 +32,9 @@ class CatalogService extends DiscoveryService {
   #listed: EnrolledCatalog;
   #local?: DiscoveryState['catalog'];
   #opening?: Promise<DiscoveryState>;
+  #context?: DiscoveryState['context'];
+  #readable = false;
+  #scan = 0;
 
   constructor(options: DiscoveryOptions, root: CatalogRoot | undefined, listed: EnrolledCatalog,
     refresh: () => Promise<RefreshReport>, close: () => void) {
@@ -47,7 +50,10 @@ class CatalogService extends DiscoveryService {
 
   update(listed: EnrolledCatalog) {
     const local = super.getState();
-    if (this.#local === local.catalog && this.#listed === listed) {
+    if (this.#context !== local.context) {
+      this.#context = local.context;
+      this.#readable = false;
+    } else if (this.#local === local.catalog && this.#listed === listed) {
       this.#state = { ...this.#state, refreshing: local.refreshing, cacheWriteFailed: local.cacheWriteFailed };
       for (const listener of this.#changes) listener();
       return;
@@ -69,7 +75,7 @@ class CatalogService extends DiscoveryService {
     }
     this.#state = {
       ...local, catalog: { records, sources }, enrollments,
-      context: { ...local.context, hostIds: enrollments.map((item) => item.hostId) },
+      context: { ...local.context, hostIds: [...new Set([...local.context.hostIds, ...listed.enrollments.map(item => item.hostId)])] },
       cacheStatus: local.cacheStatus === 'cold' && listed.enrollments.length ? 'warm' : local.cacheStatus,
     };
     for (const listener of this.#changes) listener();
@@ -86,7 +92,27 @@ class CatalogService extends DiscoveryService {
     return this.#state;
   }
   override refresh() { return this.#refresh(); }
-  refreshFolder() { return super.refresh(); }
+  get readableRoot() { return this.#readable ? this.#root?.rootId : undefined; }
+
+  // A scan replaces the main-process reader. Only an applied result for this
+  // context may supply images, even if a rejected scan left the rows unchanged.
+  async refreshFolder() {
+    const scan = ++this.#scan;
+    const context = this.#context;
+    this.withdrawPreviews();
+    const report = await super.refresh();
+    if (this.#scan === scan && this.#context === context && !report.superseded
+      && report.results.some(item => item.hostId === LOCAL_HOST_ID && item.outcome === 'applied')) {
+      this.#readable = true;
+      for (const listener of this.#changes) listener();
+    }
+    return report;
+  }
+
+  withdrawPreviews() {
+    this.#readable = false;
+    for (const listener of this.#changes) listener();
+  }
   override dispose() {
     this.#close();
     this.#changes.clear();
@@ -104,8 +130,9 @@ export function composeEnrolledCatalog({ call, cache, clock, adapter }: LocalBri
   let stopped = false;
   let unsubscribe: (() => void) | undefined;
   let pending: Promise<void>;
-  const { readPort, publish } = createProjectedCatalogReadPort(readRegistry, () => pending);
-  const emit = () => publish(service.getState(), listed.status, localUnavailable);
+  const { readPort, publish } = createProjectedCatalogReadPort(readRegistry, () => pending, adapter);
+  const emit = () => publish(service.getState(), listed.status, localUnavailable,
+    stopped || localUnavailable ? undefined : service.readableRoot);
   const adapterLabels: Record<string, { label: string; fake: boolean }> = {
     local: { label: 'Local directory', fake: false }, ...ENROLLED_LABELS,
   };
@@ -117,6 +144,7 @@ export function composeEnrolledCatalog({ call, cache, clock, adapter }: LocalBri
     listing = undefined;
     selection++;
     unsubscribe?.();
+    emit();
   }
 
   function build(): CatalogService {
@@ -203,7 +231,10 @@ export function composeEnrolledCatalog({ call, cache, clock, adapter }: LocalBri
     await current.open();
     const report = await current.refreshFolder();
     await current.flushCache();
-    if (current.getState().cacheWriteFailed) throw new Error('The project catalog could not be saved on this device.');
+    if (current.getState().cacheWriteFailed) {
+      current.withdrawPreviews();
+      throw new Error('The project catalog could not be saved on this device.');
+    }
     if (report.results.some((result) => result.outcome !== 'applied')) throw new Error('Project refresh did not complete. Cached projects remain available.');
   }
 
