@@ -7,6 +7,7 @@ import { parsePatterns, writeIssue, type LibraryViewModel } from './view-model.t
 
 interface Props {
   readonly view: LibraryViewModel;
+  readonly initialUrl: string;
   readonly save: (input: SavedLinkInput) => Promise<ImportOutcome>;
   readonly close: () => void;
   readonly reload: () => void;
@@ -14,7 +15,7 @@ interface Props {
 }
 
 /** A bookmark only. No remote preview, page request, favicon lookup or external navigation. */
-export function SaveLink({ view, save, close, reload, onSaved }: Props) {
+export function SaveLink({ view, initialUrl, save, close, reload, onSaved }: Props) {
   const id = useId();
   const address = useRef<HTMLInputElement>(null);
   const title = useRef<HTMLInputElement>(null);
@@ -66,7 +67,7 @@ export function SaveLink({ view, save, close, reload, onSaved }: Props) {
       void submit();
     }} onChange={() => { setError(null); setExisting(null); }}>
       <label>Source URL
-        <input ref={address} name="url" type="url" placeholder="https://example.com/checkout" required maxLength={2048}
+        <input ref={address} name="url" type="url" defaultValue={initialUrl} placeholder="https://example.com/checkout" required maxLength={2048}
           autoComplete="off" spellCheck={false} readOnly={busy} {...fieldErrorProps(id + '-url', urlError)} />
       </label>
       <FieldError id={id + '-url'}>{urlError}</FieldError>
