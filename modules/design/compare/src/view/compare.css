@@ -140,7 +140,7 @@
 .cmp-fade-controls .cmp-btn { min-width: 62px; }
 .cmp-fade-controls input[type="range"] { flex: 1 1 110px; min-width: 80px; height: 28px; margin: 0; accent-color: var(--hq-accent); cursor: ew-resize; }
 .cmp-amount { min-width: 100px; color: var(--hq-text-muted); font: var(--hq-type-small); font-variant-numeric: tabular-nums; text-align: right; }
-.cmp-swipe-rail { position: sticky; top: 0; z-index: 3; height: 0; }
+.cmp-swipe-rail { position: sticky; top: 0; z-index: 3; height: 0; container-type: inline-size; }
 .cmp-swipe-divider { position: absolute; top: 0; height: var(--cmp-swipe-h); width: 28px; margin-left: -14px; cursor: ew-resize; touch-action: none; outline: none; user-select: none; }
 .cmp-swipe-divider::before {
   content: ''; position: absolute; top: 0; bottom: 0; left: 50%; width: 2px; margin-left: -1px; background: #ffffff;
@@ -148,6 +148,9 @@
 }
 .cmp-swipe-knob {
   position: absolute; top: 50%; left: 50%; display: grid; place-items: center; width: 32px; height: 32px; margin: -16px 0 0 -16px; border-radius: 50%;
+  /* Inset just the knob and its focus ring. The line and clip still reach both edges. */
+  --edge: min(22px, 50cqi);
+  translate: calc(clamp(var(--edge), var(--cmp-swipe-x), 100cqi - var(--edge)) - var(--cmp-swipe-x));
   background: var(--hq-surface-raised); color: var(--hq-text); box-shadow: 0 0 0 1px var(--hq-border-strong), var(--hq-shadow-raised);
   transition: transform var(--hq-duration-fast) var(--hq-ease-standard);
 }

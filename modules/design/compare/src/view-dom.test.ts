@@ -114,6 +114,90 @@ describe('short comparison stages', () => {
   });
 });
 
+describe('100% pair inspection', () => {
+  const stage = () => document.querySelector<HTMLElement>('.cmp-stage')!;
+  const page = () => stage().querySelector<HTMLElement>('.cmp-scroller')!;
+  const size = (value: 'actual' | 'fit') => fireEvent.change(screen.getByLabelText('Capture size'), { target: { value } });
+  const pan = (x: number, y: number) => { stage().scrollLeft = x; stage().scrollTop = y; };
+  const position = () => [stage().scrollLeft, stage().scrollTop, page().scrollTop];
+
+  it('carries the current pan through B, both edges of a peek and a blend, leaving each saved page at its own scroll', async () => {
+    const { controller, storage } = sample();
+    await show(controller, { mode: 'before-after' });
+    size('actual');
+    pan(74, 209);
+    fireEvent.scroll(page(), { target: { scrollTop: 345 } });
+    await act(async () => {
+      controller.scroll(b, { x: 0, y: 678 });
+      await controller.save();
+    });
+    const saved = controller.getSnapshot().comparison;
+    stage().focus();
+    fireEvent.keyDown(stage(), { key: 'b' });
+    expect(document.activeElement).toBe(stage());
+    expect(position()).toEqual([74, 209, 678]);
+    pan(101, 256);
+    fireEvent.keyDown(stage(), { key: ' ' });
+    expect(document.activeElement).toBe(stage());
+    expect(position()).toEqual([101, 256, 345]);
+    pan(108, 264);
+    fireEvent.keyUp(stage(), { key: ' ' });
+    expect(document.activeElement).toBe(stage());
+    expect(position()).toEqual([108, 264, 678]);
+    const fade = button('Crossfade');
+    fade.focus();
+    fireEvent.click(fade);
+    expect(position()).toEqual([108, 264, 678]);
+    pan(99, 211);
+    fireEvent.scroll(page(), { target: { scrollTop: 901 } });
+    fireEvent.click(fade);
+    expect(document.activeElement).toBe(fade);
+    expect(position()).toEqual([99, 211, 678]);
+    fireEvent.scroll(page());
+    expect(controller.getSnapshot().comparison).toBe(saved);
+    expect(controller.getSnapshot().dirty).toBe(false);
+    expect(storage.writes).toHaveLength(1);
+  });
+
+  it('retains separate Swipe pan and page offsets across Crossfade, then discards them for a new pin and Fit', async () => {
+    const { controller } = sample();
+    await show(controller, { mode: 'swipe' });
+    const original = controller.getSnapshot().comparison;
+    size('actual');
+    pan(79, 298);
+    page().scrollTop = 412;
+    fireEvent.click(button('Crossfade'));
+    expect(position()).toEqual([79, 298, 412]);
+    pan(116, 321);
+    page().scrollTop = 527;
+    fireEvent.click(button('Crossfade'));
+    expect(position()).toEqual([116, 321, 527]);
+    expect(controller.getSnapshot().comparison).toBe(original);
+    expect(controller.getSnapshot().dirty).toBe(false);
+    fireEvent.change(screen.getByLabelText('Candidate version'), { target: { value: 'home-v3' } });
+    await settle();
+    expect(position()).toEqual([0, 0, 0]);
+    pan(80, 220);
+    size('fit');
+    size('actual');
+    expect(position()).toEqual([0, 0, 0]);
+  });
+
+  it('drops the pan when the other pin changes viewport and never copies it to the mismatched side', async () => {
+    const { controller } = sample();
+    await show(controller, { mode: 'before-after' });
+    size('actual');
+    pan(56, 178);
+    act(() => controller.applyPreset(b, 'laptop'));
+    await settle();
+    expect(position()).toEqual([0, 0, 0]);
+    pan(102, 300);
+    fireEvent.keyDown(stage(), { key: 'b' });
+    expect(page().style.width).toBe('1440px');
+    expect(position()).toEqual([0, 0, 0]);
+  });
+});
+
 describe('responsive strip', () => {
   function observeStrip() {
     let measure: () => void;
@@ -295,6 +379,46 @@ describe('swipe divider', () => {
     expect(slider.getAttribute('aria-label')).toBe('Swipe divider between baseline and candidate');
     expect(slider.tabIndex).toBe(0);
     expect(describedBy(slider)).toMatch(/arrow keys/);
+  });
+
+  it('reveals the focused knob inside both local clips while keeping the mask exact and the page at its reading height', async () => {
+    const { controller, slider } = await swiping();
+    const saved = controller.getSnapshot().comparison;
+    fireEvent.change(screen.getByLabelText('Capture size'), { target: { value: 'actual' } });
+    const stage = slider.closest<HTMLElement>('.cmp-stage')!;
+    const page = slider.closest<HTMLElement>('.cmp-scroller')!;
+    const knob = slider.querySelector<HTMLElement>('.cmp-swipe-knob')!;
+    const candidate = document.querySelector<HTMLElement>('[data-layer="candidate"]')!;
+    // Simulate a document wider than its viewport, in a stage smaller than either one.
+    Object.defineProperties(stage, { clientWidth: { value: 160 }, clientHeight: { value: 150 }, clientLeft: { value: 0 }, clientTop: { value: 0 } });
+    Object.defineProperties(page, { clientWidth: { value: 390 }, scrollWidth: { value: 650 }, clientLeft: { value: 0 } });
+    vi.spyOn(stage, 'getBoundingClientRect').mockReturnValue(new DOMRect(70, 50, 160, 150));
+    vi.spyOn(page, 'getBoundingClientRect').mockImplementation(() => new DOMRect(82 - stage.scrollLeft, 58 - stage.scrollTop, 390, 844));
+    vi.spyOn(knob, 'getBoundingClientRect').mockImplementation(() => {
+      const box = page.getBoundingClientRect();
+      const x = Math.min(628, Math.max(22, Number(slider.getAttribute('aria-valuenow')) * 6.5));
+      return new DOMRect(box.left + x - page.scrollLeft - 16, box.top + 406, 32, 32);
+    });
+    slider.focus();
+    page.scrollTop = 340;
+    const check = (key: string, expected: number) => {
+      fireEvent.keyDown(slider, { key });
+      expect(document.activeElement).toBe(slider);
+      expect(candidate.style.clipPath).toBe(`inset(0 0 0 ${expected}%)`);
+      const box = knob.getBoundingClientRect();
+      expect(box.left).toBeGreaterThanOrEqual(Math.max(70, page.getBoundingClientRect().left) + 4);
+      expect(box.right).toBeLessThanOrEqual(Math.min(230, page.getBoundingClientRect().right) - 4);
+      expect(box.top).toBeGreaterThanOrEqual(54);
+      expect(box.bottom).toBeLessThanOrEqual(196);
+      expect(page.scrollTop).toBe(340);
+    };
+    check('End', 100);
+    stage.scrollLeft = 0;
+    check('ArrowLeft', 99);
+    check('Home', 0);
+    stage.scrollLeft = 150;
+    check('Home', 0);
+    expect(controller.getSnapshot().comparison).toBe(saved);
   });
 
   it('moves 1% on the arrow keys, 10% with Shift, and clamps at both ends', async () => {

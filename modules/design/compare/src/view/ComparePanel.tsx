@@ -1,5 +1,5 @@
 import { Button, Presence, usePresence } from '@hq/ui';
-import { useId, useLayoutEffect, useRef, useState, type KeyboardEvent, type PointerEvent, type ReactNode } from 'react';
+import { useId, useLayoutEffect, useRef, useState, type KeyboardEvent, type PointerEvent, type ReactNode, type RefCallback } from 'react';
 import type { HostSurfacePlacement, OverlayFrame, PreviewQualification, PreviewSession, VersionSummary } from '../contract.ts';
 import type { PanelRuntime } from '../controller.ts';
 import { MAX_PANEL_WIDTH, MIN_PANEL_WIDTH } from '../geometry.ts';
@@ -43,6 +43,7 @@ export interface ComparePanelProps extends PanelSlots {
   readonly onResizePanel?: (id: string) => void;
   /** Before / after uses the whole stage for either side, independent of strip widths. */
   readonly fullFrame?: boolean;
+  readonly panRef?: RefCallback<HTMLDivElement>;
   /** False once the comparison holds its maximum number of panels. */
   readonly canAdd?: boolean;
   readonly actions: PanelActions;
@@ -53,7 +54,7 @@ const KEY_STEP_LARGE = 64;
 /** Programmatic scroll echoes within this many layout pixels are not re-dispatched. */
 const ECHO_TOLERANCE = 1.5;
 
-export function ComparePanel({ panel, index, runtime, versions, preview, canRemove, canAdd = true, actualSize = false, displayWidth = panel.width, onResizePanel, fullFrame = false, actions, renderOverlay, renderHostSurface, overlaysOpen = false, rendererZoomFactor = 1, onHostSurfacePlacement }: ComparePanelProps) {
+export function ComparePanel({ panel, index, runtime, versions, preview, canRemove, canAdd = true, actualSize = false, displayWidth = panel.width, onResizePanel, fullFrame = false, panRef, actions, renderOverlay, renderHostSurface, overlaysOpen = false, rendererZoomFactor = 1, onHostSurfacePlacement }: ComparePanelProps) {
   const scroller = useRef<HTMLDivElement>(null);
   const echo = useRef<{ left: number; top: number } | null>(null);
   const drag = useRef<{ startX: number; startWidth: number } | null>(null);
@@ -62,7 +63,7 @@ export function ComparePanel({ panel, index, runtime, versions, preview, canRemo
   const [leaving, setLeaving] = useState(false);
   // The panel leaves the comparison once its exit has played; under reduced motion that is at once.
   const presence = usePresence<HTMLElement>(!leaving, { motion: 'fade', initial: false, onExited: actions.removePanel });
-  const { stage, scale } = useStageScale(panel.viewport, displayWidth, actualSize);
+  const { stage, scale } = useStageScale(panel.viewport, displayWidth, actualSize, panRef);
   const content = runtime?.imageSize ?? runtime?.contentSize ?? null;
   const capture = runtime?.capture;
   const offset = capture?.scroll;
