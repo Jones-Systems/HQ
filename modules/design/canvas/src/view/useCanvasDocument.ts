@@ -79,7 +79,9 @@ function createEditor(storage: CanvasStoragePort, queue: Queue, opened: CanvasAr
           status = { kind: 'saved' };
         }
       } catch (error) {
-        status = { kind: 'error', stage: 'save', message: error instanceof Error ? error.message : 'Could not save the canvas' };
+        status = error instanceof Error && error.name === 'CanvasWriteConflictError'
+          ? { kind: 'conflict' }
+          : { kind: 'error', stage: 'save', message: error instanceof Error ? error.message : 'Could not save the canvas' };
       }
       if (status.kind === 'saved') delete queue.draft;
       else queue.draft = { arrangement: record, base, status };
