@@ -211,7 +211,7 @@ async function checkEditor(ui, version, prior) {
   await pixels(ui, editor + ' img', version);
   await pixels(ui, review + ' .hqa-image img', version);
   assert.deepEqual(await ui.probe(sel => [...document.querySelectorAll(sel + ' .hqa-source dd')]
-    .map(el => el.textContent)), [version.title, version.id, version.route, version.sourceRevision, version.digest]);
+    .map(el => el.textContent), review), [version.title, version.id, version.route, version.sourceRevision, version.digest]);
   assert.equal(await ui.probe(sel => document.querySelector(sel).value, replacement), prior);
   if (prior) await ui.visible('.hqw-edit-patch > span', prior);
   else await ui.visible(editor + '[data-selecting="true"]');
