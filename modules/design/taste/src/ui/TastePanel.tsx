@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useId, useState } from 'react';
-import { InlineNotice, Presence } from '@hq/ui';
+import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from 'react';
+import { sameScope } from '../events.ts';
 import {
   type JournalStatus, type ProfileExport, type ProjectId, type TasteClientPort, type TasteCommand,
   type TasteFeatureFlags, type TasteProfile, type TasteScope, type TasteSnapshot, type TasteSubject,
@@ -11,6 +11,7 @@ import {
   type AspectDefinition, type NewId, type RatingSlot, type SubmitOutcome,
 } from './view-model.ts';
 import { QuickRateDeck } from './QuickRateDeck.tsx';
+import { snapshotHasCommand } from './deck-model.ts';
 import { RatingRow } from './RatingRow.tsx';
 import './taste.css';
 
@@ -23,6 +24,12 @@ export interface TastePanelProps {
   readonly flags?: TasteFeatureFlags;
   readonly aspects?: readonly AspectDefinition[];
   readonly newId?: NewId;
+  /** The full workspace switches between queued and saved subjects. Standalone panels may show both. */
+  readonly showQueue?: boolean;
+  readonly notices?: ReactNode;
+  readonly refresh?: number;
+  readonly onPendingChange?: (pending: boolean) => void;
+  readonly onConfirmed?: () => void;
   /** Test seam: a preloaded snapshot renders immediately. */
   readonly initialSnapshot?: TasteSnapshot;
 }
@@ -40,7 +47,7 @@ export function TastePanel(props: TastePanelProps) {
 
 function TastePanelSession({
   client, subject, projectId, projectName, flags = DEFAULT_TASTE_FLAGS, aspects = DEFAULT_ASPECTS,
-  newId = randomId, initialSnapshot,
+  newId = randomId, initialSnapshot, showQueue = true, notices, refresh = 0, onPendingChange, onConfirmed,
 }: TastePanelProps) {
   const [snapshot, setSnapshot] = useState<TasteSnapshot | null>(() => {
     const scope = initialSnapshot?.project?.scope;
@@ -54,118 +61,168 @@ function TastePanelSession({
   const [outcome, setOutcome] = useState<SubmitOutcome | null>(null);
   const titleId = useId();
 
+  const writing = useRef(false);
+  const unconfirmed = useRef<TasteCommand | null>(null);
+  const read = useRef(0);
+  const [deckPending, setDeckPending] = useState(false);
+  // Keep drafts across a failed refresh. Only a confirmed write or an explicit change of scope clears them.
+  const [note, setNote] = useState('');
+  const [counter, setCounter] = useState('');
+  const clearDraft = (command: TasteCommand) => {
+    if (command.event.type === 'note.added') setNote('');
+    if (command.event.type === 'counterevidence.added') setCounter('');
+  };
+
   const reload = useCallback(async () => {
+    const ticket = ++read.current;
     try {
-      setSnapshot(await client.snapshot(projectId));
+      const value = await client.snapshot(projectId);
+      if (ticket !== read.current) return;
+      setSnapshot(value);
       setLoadError(false);
+      const pending = unconfirmed.current;
+      if (pending && snapshotHasCommand(value, pending)) {
+        unconfirmed.current = null;
+        clearDraft(pending);
+        setOutcome({ kind: 'saved', message: 'Saved.' });
+        onConfirmed?.();
+      }
     } catch {
+      if (ticket !== read.current) return;
       setSnapshot(null);
       setLoadError(true);
     }
-  }, [client, projectId]);
+  }, [client, projectId, onConfirmed]);
 
   useEffect(() => {
-    let current = true;
-    void client.snapshot(projectId).then((value) => {
-      if (current) { setSnapshot(value); setLoadError(false); }
-    }, () => {
-      if (current) { setSnapshot(null); setLoadError(true); }
-    });
-    return () => { current = false; };
-  }, [client, projectId]);
-  useEffect(() => { if (!projectId) setScopeKind('general'); }, [projectId]);
+    void reload();
+    return () => { read.current++; };
+  }, [reload, refresh]);
 
-  const submit = useCallback(async (command: TasteCommand | null) => {
-    if (!command) return;
+  const submit = async (command: TasteCommand | null) => {
+    if (!command || writing.current || deckPending || snapshot?.journal.state !== 'open') return;
+    if (outcome?.kind === 'unknown' && command !== outcome.retry) return;
+    writing.current = true;
     setBusy(true);
+    onPendingChange?.(true);
+    let next: SubmitOutcome;
     try {
       const result = await client.submit(command);
       const uncertainWrite = result.status === 'fail-closed'
         && ['write-failed', 'partial-write', 'sync-failed'].includes(result.reason);
-      setOutcome(uncertainWrite ? describeUnknown(command) : describeResult(result));
+      next = uncertainWrite ? describeUnknown(command) : describeResult(result);
     } catch {
-      setOutcome(describeUnknown(command));
-    } finally {
-      setBusy(false);
-      await reload();
+      next = describeUnknown(command);
     }
-  }, [client, reload]);
+    if (next.kind === 'saved' || next.kind === 'already-saved') clearDraft(command);
+    unconfirmed.current = next.kind === 'unknown' ? command : null;
+    setOutcome(next);
+    await reload();
+    writing.current = false;
+    setBusy(false);
+    onPendingChange?.(false);
+  };
 
   if (!flags.ratingControls) return null;
   const scope = scopeFor(scopeKind, projectId);
+  if (!scope) return null;
+  const readOnly = snapshot?.journal.state !== 'open' || busy || outcome?.kind === 'unknown';
   const header = <header className="taste-header">
-    <span className="eyebrow">Taste</span>
-    <h2 id={titleId}>{subject ? subject.label : 'Queued items'}</h2>
+    <h2 id={titleId} className={subject ? undefined : 'taste-sr'}>{subject ? subject.label : snapshot ? 'Queued items' : 'Opening queue'}</h2>
     {snapshot && <JournalBadge status={snapshot.journal} />}
   </header>;
-
-  if (!snapshot || !scope) {
-    return <section className="taste" aria-labelledby={titleId}>{header}
-      <p className="taste-muted" role="status">{loadError ? 'Taste is unavailable right now.' : 'Loading taste…'}</p>
-    </section>;
-  }
-
-  const readOnly = snapshot.journal.state !== 'open' || busy;
-
-  const scopeControls = <>
-    <div className="taste-scope" role="radiogroup" aria-label="Rating scope">
-      <ScopeOption name={`${titleId}-scope`} value="general" checked={scopeKind === 'general'} onSelect={setScopeKind}
-        label="General taste" />
-      <ScopeOption name={`${titleId}-scope`} value="project" checked={scopeKind === 'project'} onSelect={setScopeKind}
-        label={projectName ? `Project · ${projectName}` : 'This project'} disabled={!projectId} />
-    </div>
-    <p className="taste-muted taste-scope-note">{scope.kind === 'general'
-      ? 'General taste describes your preferences across all work.'
-      : 'Project ratings stay with this project unless you include them in general taste.'}</p>
-
-    <Presence show={loadError} motion="collapse">
-      <InlineNotice tone="danger" variant="bar" title="Couldn't refresh taste"
-        actions={[{ label: 'Retry', onAction: () => { void reload(); } }]}>Showing what loaded. Nothing was changed.</InlineNotice>
-    </Presence>
-    <QuickRateDeck client={client} scope={scope} snapshot={snapshot} projectId={projectId} newId={newId} disabled={readOnly}
-      onSaved={() => { void reload(); }} />
+  const status = !snapshot && <>
+    {loadError && outcome && <strong>Couldn't refresh taste</strong>}
+    <p className="taste-muted" role="status">{loadError ? 'Taste is unavailable right now.' : 'Loading taste…'}</p>
   </>;
 
-  // Queue-only: no subject is chosen, so only the header, journal badge, scope and the waiting-to-rate deck show.
-  if (subject === null) return <section className="taste" aria-labelledby={titleId}>{header}{scopeControls}</section>;
+  const selectScope = (kind: 'project' | 'general') => {
+    if (kind === scopeKind || busy || deckPending || outcome?.kind === 'unknown') return;
+    setNote('');
+    setCounter('');
+    setOutcome(null);
+    setScopeKind(kind);
+  };
+  const scopeLocked = busy || deckPending || outcome?.kind === 'unknown';
+  const scopeControls = snapshot && <>
+    <div className="taste-scope" role="radiogroup" aria-label="Rating scope">
+      <ScopeOption name={`${titleId}-scope`} value="project" checked={scopeKind === 'project'} onSelect={selectScope}
+        label={projectName ? `Project · ${projectName}` : 'This project'} disabled={!projectId || scopeLocked} />
+      <ScopeOption name={`${titleId}-scope`} value="general" checked={scopeKind === 'general'} onSelect={selectScope}
+        label="General taste" disabled={scopeLocked} />
+    </div>
+    <p className="taste-muted taste-scope-note">{scope.kind === 'general' ? 'Counts toward your general taste.'
+      : snapshot.contributions[scope.projectId] ? 'Also included in general taste.' : 'Counts only toward this project.'}</p>
+  </>;
+
+  const deck = showQueue && <QuickRateDeck client={client} scope={scope} snapshot={snapshot} projectId={projectId}
+    newId={newId} disabled={readOnly} onSaved={() => { void reload(); }}
+    onPendingChange={(pending) => { setDeckPending(pending); onPendingChange?.(pending); }}
+    controls={subject === null ? <>{header}{notices}{status}{scopeControls}</> : null} />;
+
+  if (subject === null) return <section className="taste taste-queue-panel" aria-label="Queued items">{deck}</section>;
+  if (!snapshot) return <section className="taste" aria-labelledby={titleId}>{header}{notices}{status}</section>;
 
   const slots = ratingSlots(snapshot, scope, subject, aspects);
   const profile = scope.kind === 'project' ? snapshot.project : snapshot.general;
   const examples = snapshot.examples.filter((item) => item.subject.id === subject.id);
+  const notes = snapshot.notes.filter((item) => item.subjectId === subject.id && sameScope(item.scope, scope));
+  const disabled = readOnly || deckPending;
+  const likingRow = (slot: RatingSlot) => <RatingRow key={slot.key} slot={slot} name={`${titleId}-${scopeKind}-${slot.key}`}
+    disabled={disabled} labels={LIKING_LABELS} anchors={slot.target.kind === 'overall' ? [LIKING_LABELS[1], LIKING_LABELS[5]] : undefined}
+    onRate={(value) => { void submit(ratingCommand(scope, subject, slot, value, newId)); }} />;
 
   return <section className="taste" aria-labelledby={titleId}>
     {header}
+    {notices}
     {scopeControls}
-
+    {deck}
     <div className="taste-body">
       <div className="taste-ratings">
-        <section aria-labelledby={`${titleId}-liking`}>
-          <h3 id={`${titleId}-liking`}>Liking</h3>
-          <p className="taste-muted">How much do you like it?</p>
-          {slots.liking.map((slot) => <RatingRow key={slot.key} slot={slot} name={`${titleId}-${scopeKind}-${slot.key}`}
-            disabled={readOnly} labels={LIKING_LABELS}
-            onRate={(value) => submit(ratingCommand(scope, subject, slot, value, newId))} />)}
+        <section className="taste-overall" aria-labelledby={`${titleId}-liking`}>
+          <h3 id={`${titleId}-liking`} className="taste-sr">Liking</h3>
+          <p>How much do you like it?</p>
+          {slots.liking.slice(0, 1).map(likingRow)}
+          <p className="taste-muted">Choose 1–5 to save. On the scale, arrows move and Enter saves.</p>
+          <div className="taste-status" role="status" aria-live="polite">
+            {busy ? 'Saving…' : outcome && <span data-outcome={outcome.kind}>{outcome.message}</span>}
+            {outcome?.kind === 'unknown' && <button type="button" className="taste-button"
+              disabled={busy || snapshot.journal.state !== 'open'} onClick={() => void submit(outcome.retry)}>Retry</button>}
+          </div>
         </section>
-        <section aria-labelledby={`${titleId}-descriptive`}>
-          <h3 id={`${titleId}-descriptive`}>Description</h3>
+        <details className="taste-more">
+          <summary>Notes{notes.length > 0 ? ` (${notes.length})` : ''}</summary>
+          {notes.length > 0 && <ul className="taste-note-list" aria-label="Saved notes">
+            {notes.map((item) => <li key={item.id}>{item.kind === 'counterevidence' && <strong>Exception · </strong>}{item.text}</li>)}
+          </ul>}
+          <NotesEditor key={scopeKind} disabled={disabled} slots={[...slots.liking, ...slots.descriptive]}
+            note={note} counter={counter} setNote={setNote} setCounter={setCounter}
+            onNote={(text) => submit(noteCommand(scope, subject, text, newId))}
+            onCounterevidence={(slot, text) => submit(counterevidenceCommand(scope, subject, slot, text, newId))} />
+        </details>
+        {slots.liking.length > 1 && <details className="taste-more">
+          <summary>Rate individual qualities</summary>
+          <p className="taste-muted">How much do you like each part?</p>
+          {slots.liking.slice(1).map(likingRow)}
+        </details>}
+        <details className="taste-more">
+          <summary>Describe the design</summary>
+          <h3 className="taste-sr">Description</h3>
           <p className="taste-muted">How strongly does it show each quality? This records what it is, not whether you like it.</p>
           {slots.descriptive.map((slot) => {
             const aspect = aspects.find((item) => slot.target.kind === 'aspect' && item.id === slot.target.aspect);
-            return <RatingRow key={slot.key} slot={slot} name={`${titleId}-${scopeKind}-${slot.key}`} disabled={readOnly}
+            return <RatingRow key={slot.key} slot={slot} name={`${titleId}-${scopeKind}-${slot.key}`} disabled={disabled}
               anchors={aspect ? [aspect.low, aspect.high] : undefined}
-              onRate={(value) => submit(ratingCommand(scope, subject, slot, value, newId))} />;
+              onRate={(value) => { void submit(ratingCommand(scope, subject, slot, value, newId)); }} />;
           })}
-        </section>
-        <NotesEditor key={scopeKind} disabled={readOnly} slots={[...slots.liking, ...slots.descriptive]}
-          onNote={(text) => submit(noteCommand(scope, subject, text, newId))}
-          onCounterevidence={(slot, text) => submit(counterevidenceCommand(scope, subject, slot, text, newId))} />
+        </details>
       </div>
 
       <aside className="taste-profile" aria-label="Taste profile">
         {profile && <ProfileSummary profile={profile} aspects={aspects}
           title={scope.kind === 'general' ? 'General profile' : 'Project profile'} />}
         {projectId && <label className="taste-check">
-          <input type="checkbox" checked={snapshot.contributions[projectId] === true} disabled={readOnly}
+          <input type="checkbox" checked={snapshot.contributions[projectId] === true} disabled={disabled}
             onChange={(event) => submit(contributionCommand(projectId, event.target.checked, newId))} />
           <span>Include this project&rsquo;s ratings in general taste</span>
         </label>}
@@ -180,14 +237,8 @@ function TastePanelSession({
             </span>}
           </li>)}</ul>
         </section>}
-        <ExportControls key={scopeKind} client={client} scope={scope} disabled={readOnly} />
+        <ExportControls key={scopeKind} client={client} scope={scope} disabled={disabled} />
       </aside>
-    </div>
-
-    <div className="taste-status" role="status" aria-live="polite">
-      {outcome && <span data-outcome={outcome.kind}>{outcome.message}</span>}
-      {outcome?.kind === 'unknown' && <button type="button" className="taste-button" disabled={busy}
-        onClick={() => submit(outcome.retry)}>Retry</button>}
     </div>
   </section>;
 }
@@ -210,33 +261,37 @@ function ScopeOption({ name, value, checked, onSelect, label, disabled = false }
   </label>;
 }
 
-function NotesEditor({ disabled, slots, onNote, onCounterevidence }: {
+function NotesEditor({ disabled, slots, note, counter, setNote, setCounter, onNote, onCounterevidence }: {
+  readonly note: string; readonly counter: string; readonly setNote: (text: string) => void; readonly setCounter: (text: string) => void;
   readonly disabled: boolean; readonly slots: readonly RatingSlot[];
   readonly onNote: (text: string) => Promise<void>;
   readonly onCounterevidence: (slot: RatingSlot, text: string) => Promise<void>;
 }) {
   const id = useId();
-  const [note, setNote] = useState('');
-  const [counter, setCounter] = useState('');
   const [slotKey, setSlotKey] = useState(slots[0]?.key ?? '');
   const slot = slots.find((item) => item.key === slotKey) ?? slots[0];
   return <section className="taste-notes" aria-labelledby={`${id}-notes`}>
-    <h3 id={`${id}-notes`}>Notes</h3>
+    <h3 className="taste-sr" id={`${id}-notes`}>Notes</h3>
     <label htmlFor={`${id}-note`}>Note</label>
     <textarea id={`${id}-note`} value={note} disabled={disabled} rows={2} onChange={(event) => setNote(event.target.value)} />
     <button type="button" className="taste-button" disabled={disabled || !note.trim()}
-      onClick={() => { void onNote(note).then(() => setNote('')); }}>Add note</button>
+      onClick={() => { void onNote(note); }}>Add note</button>
 
-    <label htmlFor={`${id}-counter-target`}>Counterevidence against</label>
-    <select id={`${id}-counter-target`} value={slot?.key ?? ''} disabled={disabled} onChange={(event) => setSlotKey(event.target.value)}>
-      {slots.map((item) => <option key={item.key} value={item.key}>
-        {item.judgment === 'liking' ? 'Liking' : 'Description'} · {item.label}
-      </option>)}
-    </select>
-    <textarea aria-label="Counterevidence" value={counter} disabled={disabled} rows={2}
-      onChange={(event) => setCounter(event.target.value)} />
-    <button type="button" className="taste-button" disabled={disabled || !counter.trim() || !slot}
-      onClick={() => { if (slot) void onCounterevidence(slot, counter).then(() => setCounter('')); }}>Add counterevidence</button>
+    <details className="taste-counter">
+      <summary>Record an exception</summary>
+      <div className="taste-notes">
+        <label htmlFor={`${id}-counter-target`}>Counterevidence against</label>
+        <select id={`${id}-counter-target`} value={slot?.key ?? ''} disabled={disabled} onChange={(event) => setSlotKey(event.target.value)}>
+          {slots.map((item) => <option key={item.key} value={item.key}>
+            {item.judgment === 'liking' ? 'Liking' : 'Description'} · {item.label}
+          </option>)}
+        </select>
+        <textarea aria-label="Counterevidence" value={counter} disabled={disabled} rows={2}
+          onChange={(event) => setCounter(event.target.value)} />
+        <button type="button" className="taste-button" disabled={disabled || !counter.trim() || !slot}
+          onClick={() => { if (slot) void onCounterevidence(slot, counter); }}>Add counterevidence</button>
+      </div>
+    </details>
   </section>;
 }
 
