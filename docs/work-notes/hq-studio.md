@@ -49,4 +49,30 @@ refresh. The original bytes and decoded pixels survived another restart.
 This covers host behavior after selection. The native folder chooser and
 later changes to the shell, navigation and review still need their own
 evidence. No production credentials or external messages were used.
+
+At `4d9461e6`, a real desktop trial exposed two independent problems. A
+hidden duplicate control fooled the board driver. The first gesture to
+open a saved website remounted Projects and cancelled its own selection
+before any request was made. The driver now addresses the visible control
+and the website opens in the active project without a redundant transition.
+A second planning trial at `f7dca6de` found that a help row moved the time
+button while the pointer was down. Preserving the row's footprint lets the
+original gesture complete.
+
+At `bc08b31e` a fresh build and typecheck passed. In isolated Electron
+profiles using synthetic data, the original board journey passed at both
+window sizes in both themes. It exercised placement, editing, playback,
+comments, unsent drafts, restart, changed content and version pinning.
+Planning passed the original check including schedule, move, resize, Wiki
+return and a Social draft. The local service used Python 3.13.17 for this
+trial. All five inspiration groups passed. At narrow widths, stacked
+notifications still covered part of the schedule.
+
+All four unmodified live trials at that revision stopped at the window
+visibility assertion. The host reported an occluded window. A private
+diagnostic that kept only the synthetic guest active exercised the site,
+capture, annotation, draft and restart. It also exposed an obsolete expected
+capture identity in the harness. Paired captures include the destination
+project. The check now uses that project without accepting either identity
+interchangeably. These trials do not qualify unobscured native visibility.
 <!-- codex-section:end id="worknote.hq-studio#test.baseline.001" -->

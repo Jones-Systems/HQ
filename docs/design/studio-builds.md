@@ -28,8 +28,21 @@ node "$HQ_ROOT/tools/studio-builds/produce.mjs" \
 ~~~
 
 3. For run 42, the result is `.hq/builds/ci-42/` inside the designated project.
-   In HQ, choose **Add screen folder** and select the project once. Use
-   **Refresh screens** after subsequent builds. Keep using the same selection.
+   In Design → Projects, choose **Add screen folder** and select the project
+   directory or its parent. Choose an existing project or name a new one,
+   then select **Add & sync**. A folder can contain several projects. Only
+   collections you connect are added to saved projects.
+
+The desktop retains up to eight selected folders. While the saved Design
+workspace is open and visible, it checks them every five minutes and on
+entry, focus and return to visibility. Automatic checks are at least thirty
+seconds apart and skip a busy library. **Refresh screens** checks immediately.
+The sample workspace does not refresh your folders.
+
+Open **Screen folders** to see which collections are connected and retry
+unavailable sources. **Stop syncing** leaves the folder available for other
+collections. **Forget folder** removes that selection and its connections.
+Both actions preserve saved versions, annotations and canvas placements.
 
 Only immediate, visible PNGs and an optional `manifest.json` in the input
 directory are read. Use the [manifest format below](#folder-layout) for a

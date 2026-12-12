@@ -111,10 +111,47 @@ and saved captures in their existing record and blob formats.
   The user pastes and sends in Jones Code. Copying, opening and delivery
   are separate outcomes. Ambiguous delivery must never trigger an automatic
   second attempt.
+- A direct connection has an additional route when delivery is qualified.
+  Bind one saved model and exact existing thread to the reviewed text.
+  External feedback can only target a ready Dispatcher. Show destructive
+  intent separately. Changing that slot, its revision, thread creation
+  identity, environment or project invalidates the route. The receiving
+  thread of a downstream coding task remains unknown at this point.
+- Freezing the request opens its packet in Runs. Nothing leaves on freeze.
+  A separate confirmation is required for the selected packet and recipient.
+  The main process rechecks the binding and payload before submitting.
+  Retain the attempt identity across a lost reply. An acknowledgement from
+  Dispatcher cannot establish that someone implemented the request. The
+  production connector qualification flags remain off.
+- A manual return must identify its frozen packet. Use only an exact bound
+  candidate, or let the reviewer choose a saved capture in the same project
+  when the return names none. A missing or mismatched explicit binding
+  stays unavailable. Opening Compare keeps the review and unsaved decision.
+- Two editors of the same saved mark must not overwrite each other. Require
+  the observed revision at write time. If the reply goes missing, recognize
+  success only by reading back the attempted document and next revision.
+  A competing save leaves the local edits available for recovery.
 - A source bookmark uses a separate workspace document. A legacy capture
   reader must still see the original library. Saving a URL does not download
   the provider's images or confer permission to import them.
 <!-- codex-section:end id="spec.hq-studio#impl.review.001" -->
+
+<!-- codex-section:begin id="spec.hq-studio#impl.schedule.001" -->
+## Scheduling a review
+
+Use **Plan review** on a saved request to inspect existing linked cards first.
+**Create in Work** is an explicit Planner write. Link the exact project,
+request and revision with a short neutral label. Keep private comments and
+attachments out of the task. Recheck that identity on return from Work.
+An uncertain creation needs reconciliation before any new attempt.
+
+Use a shared grid for timed activity. Keep Agenda beside the control that
+cycles through Month, Week and Day. A day heading drills in by double-click.
+New slots default to thirty minutes. Provide move and both-edge resize by
+pointer and keyboard, conflict feedback and Undo. Planning a post does not
+publish it. Preserve the original unsaved draft across navigation and keep
+failures visible until the user can resolve them.
+<!-- codex-section:end id="spec.hq-studio#impl.schedule.001" -->
 
 <!-- codex-section:begin id="spec.hq-studio#test.acceptance.001" -->
 ## Evidence to collect
