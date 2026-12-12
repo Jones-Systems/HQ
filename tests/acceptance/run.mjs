@@ -7,6 +7,7 @@ import { fileURLToPath } from 'node:url';
 import { constants as osConstants } from 'node:os';
 import { openRunnerEvidence } from './evidence-runner.mjs';
 import { createRuntime, connect, until as poll, isolatedEnvironment } from './runtime.mjs';
+import { createAppStopper } from './shutdown.mjs';
 
 import { BUILD_SCHEMA, collectBuildInventory, inventoryDigest } from './build-inventory.mjs';
 import { bindHostGallery } from './fixtures/host-gallery.mjs';
@@ -79,7 +80,7 @@ try {
   await access(main);
   await access(join(repo, 'apps/desktop/dist/index.html'));
   report.harness = {};
-  for (const path of ['run.mjs', 'runtime.mjs', 'build-inventory.mjs', 'fixtures/setup.mjs', 'fixtures/planner.mjs', 'fixtures/http.mjs', 'fixtures/remote-gallery.mjs', 'fixtures/host-gallery.mjs', 'scenarios/sources.mjs', 'scenarios/ui.mjs', 'scenarios/work.mjs', 'fixtures/results.mjs', 'fixtures/wiki.mjs', 'fixtures/social.mjs', 'fixtures/recovery-ui.mjs', 'scenarios/social.mjs', 'scenarios/references.mjs', 'scenarios/wiki.mjs', 'scenarios/services.mjs']) report.harness[path] = createHash('sha256').update(await readFile(join(repo, 'tests/acceptance', path))).digest('hex');
+  for (const path of ['run.mjs', 'runtime.mjs', 'shutdown.mjs', 'build-inventory.mjs', 'fixtures/setup.mjs', 'fixtures/planner.mjs', 'fixtures/http.mjs', 'fixtures/remote-gallery.mjs', 'fixtures/host-gallery.mjs', 'scenarios/sources.mjs', 'scenarios/ui.mjs', 'scenarios/work.mjs', 'fixtures/results.mjs', 'fixtures/wiki.mjs', 'fixtures/social.mjs', 'fixtures/recovery-ui.mjs', 'scenarios/social.mjs', 'scenarios/references.mjs', 'scenarios/wiki.mjs', 'scenarios/services.mjs']) report.harness[path] = createHash('sha256').update(await readFile(join(repo, 'tests/acceptance', path))).digest('hex');
   buildInventory = await collectBuildInventory(repo);
   await evidenceRun.write('build-inventory.json', JSON.stringify(buildInventory, null, 2) + '\n');
   report.build = {};
@@ -122,7 +123,10 @@ try {
   async function launch() {
     const launchStarted = performance.now();
     let endpoint;
-    const child = wrapped(binary, [main, '--remote-debugging-address=127.0.0.1', '--remote-debugging-port=0', `--user-data-dir=${join(runtime.root, 'profile')}`], { stdio: ['ignore', 'ignore', 'pipe'] });
+    const child = wrapped(binary, [main, '--remote-debugging-address=127.0.0.1', '--remote-debugging-port=0', `--user-data-dir=${join(runtime.root, 'profile')}`], {
+      stdio: ['ignore', 'ignore', 'pipe'], env: { ...env, HQ_QUALIFY_SHUTDOWN: '1' },
+    });
+    const stop = createAppStopper(child, runtime, until);
     child.stderr.on('data', data => {
       log = (log + data).slice(-32000);
       endpoint ??= /DevTools listening on (ws:\/\/[^\s]+)/.exec(String(data))?.[1];
@@ -139,19 +143,15 @@ try {
     cdp = await connect(pages.webSocketDebuggerUrl, runtime);
     await until(() => cdp.evaluate(`!!document.querySelector('nav[aria-label="Domains"] button')`), 'HQ shell');
     (report.timings.electronLaunchMs ??= []).push(Math.round(performance.now() - launchStarted));
-    return child;
+    return stop;
   }
   async function domain(label) {
     assert.equal(await cdp.evaluate(`(() => { const b = [...document.querySelectorAll('nav[aria-label="Domains"] button')].find(b => b.textContent.trim() === ${JSON.stringify(label)}); if (!b) return false; b.click(); return true; })()`), true, `${label} navigation exists`);
     await until(() => cdp.evaluate(`document.querySelector('nav[aria-label="Domains"] [aria-current="page"]')?.textContent.trim() === ${JSON.stringify(label)} && document.querySelector('main')?.textContent.trim().length > 0`), `${label} mounted`);
   }
-  let app = await launch();
-  async function stopApp() {
-    await cdp.send('Browser.close').catch(error => { if (error.message !== 'CDP connection closed') throw error; });
-    await until(() => app.exitCode !== null || app.signalCode !== null, 'graceful Electron shutdown');
-    cdp.close(); await runtime.stop(app);
-  }
-  async function launchApp() { app = await launch(); }
+  let stop = await launch();
+  const stopApp = () => stop(cdp, report, activeRow);
+  async function launchApp() { stop = await launch(); }
   async function restartApp() { await stopApp(); await launchApp(); }
   async function capture(name) { await evidenceRun.write(`${name}.png`, Buffer.from((await cdp.send('Page.captureScreenshot')).data, 'base64')); }
   report.electronVersion = await cdp.evaluate('window.hqDesktop.versions.electron');

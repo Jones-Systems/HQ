@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { EventEmitter } from 'node:events';
 import * as fs from 'node:fs/promises';
 import path from 'node:path';
 import os from 'node:os';
@@ -6,6 +7,8 @@ import { test } from 'node:test';
 import { createTestContext, LOCK_NAME } from '../../tools/storage/admission.mjs';
 import { CLOSURE_NAME } from './evidence.mjs';
 import { openRunnerEvidence } from './evidence-runner.mjs';
+import { createAppStopper } from './shutdown.mjs';
+import { replaceRow, row, scenarioGaps, selectedOutcome } from './fixtures/results.mjs';
 
 // Tiny synthetic disk artifacts and fake cleanup/oracle ports only. This does
 // not execute Electron, CDP, fixtures, native journeys or a trace producer.
@@ -54,6 +57,78 @@ function hooks(report, overrides = {}) {
     verify: async () => { events.push('service/build/source'); report.buildIdentity = { sha256: 'synthetic' }; },
     primary: () => ({ code: report.outcome === 'passed' ? 0 : 1, signal: null }), ...overrides } };
 }
+
+test('HQ-03 exit timeout retains only the observed shutdown state in both failure reports', async t => {
+  const f = await fixture(t); const run = await f.open();
+  const id = 'work-restart-without-intent';
+  const report = { rows: scenarioGaps().filter(item => item.id === id) };
+  const app = { stderr: new EventEmitter(), exitCode: null, signalCode: null, pid: 12345 };
+  const calls = [];
+  const cdp = { readyState: 1, send: async method => { calls.push(method); }, close: () => calls.push('close') };
+  const timeout = new Error('Timed out: graceful Electron shutdown');
+  const stop = createAppStopper(app, { stop: () => calls.push('stop') }, async (probe, label, ...args) => {
+    calls.push(label);
+    assert.deepEqual(args, []);
+    assert.equal(probe(), false);
+    app.stderr.emit('data', Buffer.from('ignored detail\nHQ-SHUTDOWN barrier-st'));
+    app.stderr.emit('data', Buffer.from('arted\n\nHQ-SHUTDOWN unexpected payload\n'));
+    cdp.readyState = 3;
+    throw timeout;
+  });
+  app.stderr.emit('data', Buffer.from('\nHQ-SHUTDOWN renderer-created\n'));
+  await assert.rejects(stop(cdp, report, id), error => {
+    assert.equal(error, timeout);
+    replaceRow(report.rows, row(id, 'fail', [{ id: 'built-native-app', status: 'pass' }], [{ error: error.message }]));
+    return true;
+  });
+  assert.deepEqual(calls, ['Browser.close', 'graceful Electron shutdown']);
+  report.outcome = selectedOutcome(report.rows);
+  app.stderr.emit('data', Buffer.from('\nHQ-SHUTDOWN barrier-complete\n'));
+  app.signalCode = 'SIGTERM';
+  const h = hooks(report);
+  assert.equal((await run.finalize(h.options)).code, 1);
+  assert.deepEqual(h.events, ['cleanup', 'service/build/source']);
+  for (const file of ['report-before-cleanup.json', 'report.json']) {
+    const saved = JSON.parse(await f.read(run, file));
+    assert.equal(saved.outcome, 'failed');
+    assert.equal(saved.rows[0].evidence[0].error, timeout.message);
+    assert.deepEqual(saved.shutdownFailures, { [id]: {
+      stage: 'exit-wait', browserClose: 'acknowledged', cdp: 'closed',
+      lastMainEvent: 'barrier-started', lastRendererEvent: 'renderer-created', childExit: 'unobserved',
+    } });
+  }
+});
+
+test('a failed Browser.close stays distinct from an exit timeout and never starts another wait', async () => {
+  const app = { stderr: new EventEmitter(), exitCode: null, signalCode: 'SIGTERM' };
+  const stop = createAppStopper(app, { stop: assert.fail }, assert.fail);
+  app.stderr.emit('data', Buffer.from('\nHQ-SHUTDOWN barrier-complete\n\nHQ-SHUTDOWN renderer-destroyed\n'));
+  const report = {};
+  const error = new Error('CDP timeout: Browser.close');
+  let requests = 0;
+  await assert.rejects(stop({ readyState: 1, send: async () => { requests++; throw error; } }, report, 'shell-restart'),
+    failure => failure === error);
+  assert.equal(requests, 1);
+  assert.deepEqual(report.shutdownFailures['shell-restart'], {
+    stage: 'browser-close', browserClose: 'timed-out', cdp: 'open',
+    lastMainEvent: 'barrier-complete', lastRendererEvent: 'renderer-destroyed', childExit: 'signal',
+  });
+});
+
+test('CDP disconnect still requires a child exit before the usual teardown, without failure evidence', async () => {
+  const app = { stderr: new EventEmitter(), exitCode: null, signalCode: null };
+  const calls = [], report = {};
+  const stop = createAppStopper(app, { stop: child => { assert.equal(child, app); calls.push('stop'); } }, async probe => {
+    calls.push('wait');
+    assert.equal(probe(), false);
+    app.exitCode = 0;
+    assert.equal(probe(), true);
+  });
+  await stop({ send: async method => { calls.push(method); throw new Error('CDP connection closed'); },
+    close: () => calls.push('close') }, report, 'shell-restart');
+  assert.deepEqual(calls, ['Browser.close', 'wait', 'close', 'stop']);
+  assert.deepEqual(report, {});
+});
 
 test('actual adapter admits, reserves closure, writes immutable reports/logs and visits cleanup/oracles', async t => {
   const f = await fixture(t); const run = await f.open();
