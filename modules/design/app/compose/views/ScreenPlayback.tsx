@@ -28,10 +28,10 @@ export function ScreenPlayback({ workspace, ...host }: Host & { workspace: Extra
   </InlineNotice>;
   return <div className="hqd-playback">
     <div className="hqd-playback-bar">
-      {choices.length > 1 ? <Select label="Play in flow" size="sm" value={String(index)}
+      {choices.length > 1 ? <Select label="Play in flow" size="sm" value={String(index)} title={item.flow.title}
         onChange={(event) => setIndex(Number(event.currentTarget.value))}>
         {choices.map(({ flow }, i) => <option key={flow.id} value={String(i)}>{flow.title} · {flow.screens.length} steps</option>)}
-      </Select> : item.saved ? <strong>{item.flow.title}</strong>
+      </Select> : item.saved ? <strong title={item.flow.title}>{item.flow.title}</strong>
         : <SaveWalkthrough item={item} store={{ project: target.project.id, repository,
           readContent: () => workspace.readContent(target.project), changed: () => workspace.contentEvents.notify(target.project.id) }} />}
     </div>
@@ -57,7 +57,7 @@ function SaveWalkthrough({ item, store }: { item: Walkthrough; store: FlowStore 
     busy.current = saved.status !== 'failed';
     setSaving(false);
   };
-  if (result?.status === 'saved') return <strong role="status">Saved in Flows · {name.trim()}</strong>;
+  if (result?.status === 'saved') return <strong role="status" title={name.trim()}>Saved in Flows · {name.trim()}</strong>;
   if (!naming) return <>
     <span>Quick play · {item.flow.screens.length === 1 ? '1 screen' : `${item.flow.screens.length} screens`}</span>
     <Button size="sm" onClick={() => setNaming(true)}>Save as flow</Button>
@@ -76,15 +76,22 @@ function Player({ target, surface, navigate, item: { flow, entry }, readCapture 
   const { player, state, dispatch } = usePrototypePlayer(flow, entry);
   const root = useRef<HTMLDivElement>(null);
   const position = flow.screens.findIndex((step) => step.id === state.current);
+  const viewport = flow.screens[position]?.viewport;
   const nearby = useMemo(() => flow.screens.slice(Math.max(0, position - 1), position + 2), [flow, position]);
   const previews = useFlowCapturePreviews(nearby, readCapture, state.current ?? undefined);
   useEffect(() => { root.current?.querySelector<HTMLElement>('[data-stage]')?.focus({ preventScroll: true }); }, []);
   const review = (screen: Screen, resume: () => void) => <div className="hqd-playback-review">
-    <Button size="sm" onClick={resume}>Back to playback</Button>
-    <SavedScreenReview project={target.project} surface={surface} navigate={navigate}
-      versionId={screen.versionId} captureDigest={screen.captureDigest ?? ''} />
+    <Button className="hqd-playback-resume" size="sm" autoFocus onClick={resume}>
+      <svg aria-hidden="true" viewBox="0 0 16 16"><path d="M4 2.5 13 8l-9 5.5Z" /></svg>
+      Back to playback
+    </Button>
+    <div className="hqd-playback-pane">
+      <SavedScreenReview project={target.project} surface={surface} navigate={navigate}
+        versionId={screen.versionId} captureDigest={screen.captureDigest ?? ''} />
+    </div>
   </div>;
-  return <div ref={root} className="hqd-flows hqd-flows--focused">
+  return <div ref={root} className="hqd-playback-pane hqd-flows hqd-flows--focused"
+    data-portrait={viewport && viewport.h > viewport.w ? true : undefined}>
     <PrototypePlayerView player={player} state={state} dispatch={dispatch} previews={previews}
       ui={{ review, motion: { reduced, animate: animateElement }, action: (props) => <FlowAction {...props} />,
         notice: (notice) => <InlineNotice tone={notice.tone} title={notice.title}>{notice.detail}</InlineNotice> }} />
