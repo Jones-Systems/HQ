@@ -4,6 +4,7 @@ import type { WorkStore } from '../core';
 import { isTyping } from '../board/actions';
 import type { Feedback } from '../board/feedback';
 import { DRAFT_LABEL, draftScopeNote, HANDOFF_NOTE, useDrafts, type DraftStore } from './drafts';
+import { bindCaptureHelp } from './toolbarHelp';
 import '../theme';
 import '../board/feedback.css';
 import './capture.css';
@@ -57,10 +58,14 @@ export function DraftsPanel({ drafts, store, feedback }: { drafts: DraftStore; s
 }
 
 /**
- * N opens quick capture, but only while focus is inside the Work surface `root` and not in a text field, so the key
- * never fires from another domain (RV-2).
+ * Bind capture help and the N shortcut to the mounted Work surface. N opens
+ * quick capture only inside Work and outside text fields and dialogs (RV-2).
  */
 export function useCaptureShortcut(root: RefObject<HTMLElement | null>, open: () => void): void {
+  useEffect(() => {
+    if (root.current) return bindCaptureHelp(root.current);
+  }, [root]);
+
   useEffect(() => {
     const element = root.current;
     if (!element) return;
