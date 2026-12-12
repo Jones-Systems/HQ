@@ -3,33 +3,45 @@
  * screens; the board draws it between the placed versions those screens pin, and only when both are placed. Nothing is
  * created, stored or edited here, so a link can't disagree with the flow it came from.
  */
-import type { CanvasBead, CanvasFlowChip, CanvasLink, CanvasStub } from '../../canvas/src/links.ts';
+import type { NavigationBead } from '../../canvas/src/connect.ts';
+import type { CanvasFlowChip, CanvasLink, CanvasStub } from '../../canvas/src/links.ts';
 import type { FlowDocument } from '../../flows/src/contract.ts';
 import { deriveEdges, indexFlow, screenDepths } from '../../flows/src/edges.ts';
+import { screenSequence } from '../../flows/src/presentation.ts';
 import { PROJECT_VERSIONS_PROVIDER_ID } from './project-versions.ts';
+
+/** The flow map discovers screens breadth first, following resolved links in their declared order. */
+function navigation(flow: FlowDocument) {
+  const index = indexFlow(flow);
+  const edges = deriveEdges(flow, index);
+  const order = [...screenDepths(flow, index, edges).keys()];
+  // With no recorded hotspots the player's Next action simply advances in saved order, without wrapping.
+  if (!edges.length && order.length) {
+    const sequence = screenSequence(flow);
+    const start = sequence.findIndex((screen) => screen.id === flow.start);
+    for (const screen of sequence.slice(start + 1)) order.push(screen.id);
+  }
+  return { index, edges, steps: new Map(order.map((id, at) => [id, at + 1])) };
+}
 
 export function deriveBoardLinks(flows: readonly FlowDocument[], open?: (flow: FlowDocument) => void): readonly CanvasLink[] {
   const links: CanvasLink[] = [];
   for (const flow of flows) {
-    const index = indexFlow(flow);
-    const edges = deriveEdges(flow, index);
-    const depths = screenDepths(flow, index, edges);
-    let step = 0;
+    const { index, edges, steps } = navigation(flow);
     for (const edge of edges) {
       if (edge.resolution.status !== 'ok' || !edge.fromExists) continue;
       const from = index.screensById.get(edge.from);
       const to = index.screensById.get(edge.resolution.to);
       if (from === undefined || to === undefined || from.id === to.id) continue;
-      const fromDepth = depths.get(from.id);
-      const toDepth = depths.get(to.id);
-      // Going back to the same or an earlier step is a loop; anything else moves the flow on.
-      const loop = fromDepth !== undefined && toDepth !== undefined && toDepth <= fromDepth;
+      const fromStep = steps.get(from.id), toStep = steps.get(to.id);
+      const loop = fromStep !== undefined && toStep !== undefined && toStep <= fromStep;
+      const step = !loop && fromStep !== undefined ? toStep : undefined;
       links.push({
         id: `${flow.id}:${edge.id}`,
         from: { providerId: PROJECT_VERSIONS_PROVIDER_ID, revision: from.versionId },
         to: { providerId: PROJECT_VERSIONS_PROVIDER_ID, revision: to.versionId },
         label: edge.label, kind: loop ? 'loop' : 'forward', group: flow.title, flow: flow.id,
-        ...(loop ? {} : { step: (step += 1) }),
+        ...(step === undefined ? {} : { step }),
         ...(open ? { open: () => open(flow) } : {}),
       });
     }
@@ -44,12 +56,16 @@ function exitTarget(url: string): string {
   try { return new URL(url).host || url; } catch { return url; }
 }
 
-/**
- * One bead per screen per flow: the screen's place in the flow's saved order, which is the order the player steps
- * through and Outline numbers. A placement shows a bead for every flow that has a step for the version it pins.
- */
-export function deriveBoardBeads(flows: readonly FlowDocument[]): readonly CanvasBead[] {
-  return flows.flatMap((flow) => flow.screens.map((screen, at) => ({ end: ref(screen.versionId), group: flow.title, step: at + 1, total: flow.screens.length })));
+/** Preserve every membership, including steps outside the walk from Start. Never number those as a continuation. */
+export function deriveBoardBeads(flows: readonly FlowDocument[]): readonly NavigationBead[] {
+  return flows.flatMap((flow) => {
+    const { steps } = navigation(flow);
+    return screenSequence(flow).map((screen): NavigationBead => ({
+      end: ref(screen.versionId), group: flow.title, flow: flow.id, screen: screen.id,
+      step: steps.get(screen.id) ?? 0, total: steps.size,
+      visit: screen.id === flow.start ? 'start' : steps.has(screen.id) ? 'reached' : 'unvisited',
+    }));
+  });
 }
 
 /**

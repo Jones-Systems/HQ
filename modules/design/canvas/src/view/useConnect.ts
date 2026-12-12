@@ -1,8 +1,9 @@
 import { useCallback, useLayoutEffect, useMemo, useRef, useState, type Dispatch, type MutableRefObject } from 'react';
 import { useToast } from '@hq/ui';
 import { createActionLog, type LoggedAction, type LogOutcome } from '../action-log.ts';
-import { itemAt, orderTargets, stepTarget, type ConnectPort, type ConnectResult, type ConnectView, type RetargetChoice, type RetargetChoices } from '../connect.ts';
-import type { CanvasItemId, NodeId, Placement, Point } from '../contract.ts';
+import { itemAt, orderTargets, stepTarget, type ConnectOutcome, type ConnectPort, type ConnectPreparation, type ConnectResult, type ConnectView, type HotspotDraft, type RetargetChoice, type RetargetChoices } from '../connect.ts';
+import type { CanvasItemId, NodeId, Placement, Point, Rect } from '../contract.ts';
+import type { ResolvedLink } from '../links.ts';
 import { type CanvasAction, type CanvasState } from '../controller.ts';
 import { keyCommand } from '../input.ts';
 
@@ -17,6 +18,18 @@ export interface FlowChoice {
   readonly from: Placement;
   readonly to: Placement;
   readonly flows: readonly { readonly id: string; readonly title: string }[];
+}
+
+interface HotspotEdit {
+  readonly from: Placement;
+  readonly to: Placement;
+  readonly draft: HotspotDraft;
+}
+
+function stillPlaced(state: CanvasState, port: ConnectPort | undefined, original: Placement) {
+  const card = state.history.present.items.find((item) => item.id === original.id);
+  return !!card && !card.hidden && card.ref.providerId === original.ref.providerId
+    && card.ref.entityId === original.ref.entityId && card.ref.revision === original.ref.revision && !!port?.canConnect(card);
 }
 
 /** A broken link being given a new target: which one, and the places it could go. */
@@ -62,6 +75,16 @@ export function useConnect({ port, state, stateRef, dispatch, placements, titleO
   const setLinking = useCallback((next: Linking | null) => { linkingRef.current = next; setLinkingState(next); }, []);
   const [choice, setChoice] = useState<FlowChoice | null>(null);
   const [offer, setOffer] = useState<RetargetOffer | null>(null);
+  const [hotspot, setHotspot] = useState<HotspotEdit | null>(null);
+  // Escape invalidates read-only preparation. Once Save starts, its real outcome must be reconciled.
+  const opening = useRef<symbol | null>(null);
+  const [preparing, setPreparing] = useState(false);
+  useLayoutEffect(() => {
+    if (!enabled) {
+      setPreparing(false); setHotspot(null); setChoice(null); setOffer(null); setLinking(null); setArmed(false);
+    }
+    return () => { opening.current = null; };
+  }, [enabled, setLinking]);
 
   const byId = useCallback((id: string) => placements.find((placement) => placement.id === id) ?? null, [placements]);
   // A layout drag changes placements every frame. Resolve eligibility only when starting a link,
@@ -70,7 +93,8 @@ export function useConnect({ port, state, stateRef, dispatch, placements, titleO
     let cached: { source: Placement; targets: ReturnType<typeof orderTargets> } | undefined;
     return (from: Placement) => {
       if (cached && cached.source === from) return cached.targets;
-      const connectable = port ? placements.filter((placement) => port.canConnect(placement)) : [];
+      const connectable = port ? placements.filter((placement) => port.canConnect(placement)
+        && (placement.ref.providerId !== from.ref.providerId || placement.ref.revision !== from.ref.revision)) : [];
       cached = { source: from, targets: orderTargets(from, connectable) };
       return cached.targets;
     };
@@ -91,7 +115,7 @@ export function useConnect({ port, state, stateRef, dispatch, placements, titleO
 
   const historyBusy = useRef(false);
   const runHistory = useCallback(async (run: () => Promise<LogOutcome | null>) => {
-    if (historyBusy.current) return;
+    if (historyBusy.current || stateRef.current.readOnly) return;
     historyBusy.current = true;
     const before = stateRef.current.editSequence;
     try {
@@ -118,9 +142,35 @@ export function useConnect({ port, state, stateRef, dispatch, placements, titleO
     announce(result.message);
   }, [announce, bump, dispatch, log, stateRef, toast, runHistory]);
 
-  const report = useCallback(async (from: Placement, to: Placement, flowId?: string) => {
-    if (port === undefined) return;
-    const result = await port.link(from, to, flowId);
+  const currentPair = useCallback((from: Placement, to: Placement) => {
+    const current = stateRef.current;
+    return !current.readOnly && !current.gesture && stillPlaced(current, port, from) && stillPlaced(current, port, to);
+  }, [port, stateRef]);
+
+  const report = useCallback(async (from: Placement, to: Placement, flowId?: string, linkId?: string) => {
+    if (!port || historyBusy.current || opening.current || hotspot) return;
+    const changed = { status: 'changed' as const, message: 'The screens changed. Select two available saved versions and try again.' };
+    if (!currentPair(from, to)) { settle(changed, ''); return; }
+    let result: ConnectResult | ConnectPreparation;
+    if (port.prepare) {
+      const token = Symbol();
+      opening.current = token;
+      setPreparing(true);
+      try { result = await port.prepare(from, to, flowId, linkId); }
+      catch { result = { status: 'failed', message: 'Couldn’t open the link. Check the saved flow and try again.' }; }
+      if (opening.current !== token) return;
+      opening.current = null;
+      setPreparing(false);
+      if (!currentPair(from, to)) { settle(changed, ''); return; }
+      if (result.status === 'place-hotspot') {
+        if (result.draft.sourceVersion !== from.ref.revision) { settle(changed, ''); return; }
+        setHotspot({ from, to, draft: result.draft });
+        return;
+      }
+    } else {
+      try { result = await port.link(from, to, flowId); }
+      catch { result = { status: 'uncertain', message: 'Couldn’t confirm the save. Check the flow before trying again.' }; }
+    }
     if (result.status === 'not-in-a-flow') {
       toast.show({ tone: 'info', title: result.message, action: { label: 'Link on board', onAction: () => linkOnBoard(from.id, to.id) } });
       announce(result.message);
@@ -132,7 +182,24 @@ export function useConnect({ port, state, stateRef, dispatch, placements, titleO
       return;
     }
     settle(result, `Linked ${titleOf(from.id)} → ${titleOf(to.id)} in ${result.status === 'linked' ? result.flowTitle : ''}`);
-  }, [announce, linkOnBoard, port, settle, titleOf, toast]);
+  }, [announce, currentPair, hotspot, linkOnBoard, port, settle, titleOf, toast]);
+
+  const saveHotspot = async (rect: Rect): Promise<ConnectOutcome> => {
+    if (!hotspot || !currentPair(hotspot.from, hotspot.to)) {
+      return { status: 'changed', message: 'The screens changed. Close this editor and select the saved versions again.' };
+    }
+    if (historyBusy.current) return { status: 'refused', message: 'A flow change is in progress. Wait for it to finish.' };
+    historyBusy.current = true;
+    try {
+      const { draft } = hotspot;
+      const result = await draft.save(rect);
+      if (result.status === 'linked') {
+        setHotspot(null);
+        settle(result, `Linked ${draft.sourceTitle} → ${draft.targetTitle} in ${result.flowTitle}`);
+      }
+      return result;
+    } finally { historyBusy.current = false; }
+  };
 
   const startRetarget = useCallback(async (flow: string, hotspot: string) => {
     const retarget = port?.retarget;
@@ -151,11 +218,15 @@ export function useConnect({ port, state, stateRef, dispatch, placements, titleO
   const applyRetarget = useCallback(async (picked: RetargetChoice) => {
     const pending = offer, retarget = port?.retarget;
     setOffer(null);
-    if (pending === null || retarget === undefined) return;
-    const result = await retarget.apply(pending.flow, pending.hotspot, picked);
-    if (result.status === 'choose-flow') return;
-    settle(result, `${pending.choices.label} now goes somewhere new`);
-  }, [offer, port, settle]);
+    if (pending === null || retarget === undefined || stateRef.current.readOnly || historyBusy.current) return;
+    historyBusy.current = true;
+    try {
+      const result = await retarget.apply(pending.flow, pending.hotspot, picked, pending.choices.revision);
+      if (result.status !== 'choose-flow') settle(result, `${pending.choices.label} now goes somewhere new`);
+    } catch {
+      settle({ status: 'uncertain', message: 'Couldn’t confirm the save. Check the flow before trying again.' }, '');
+    } finally { historyBusy.current = false; }
+  }, [offer, port, settle, stateRef]);
 
   const cancel = useCallback((spoken = 'Nothing was linked.') => { setLinking(null); announce(spoken); }, [announce, setLinking]);
 
@@ -180,6 +251,19 @@ export function useConnect({ port, state, stateRef, dispatch, placements, titleO
       : `Connecting from ${titleOf(from.id)}. Choose a target with Tab or the arrow keys. Target: ${titleOf(first)}.`);
   }, [announce, orderFor, setLinking, titleOf]);
 
+  // A selected pair uses the same direction as Shift+C. Only an interactive host can preview it before writing.
+  const pair = useMemo(() => {
+    const [first, second] = state.selection;
+    if (!enabled || !port?.prepare || state.selection.length !== 2 || !first || !second) return null;
+    const from = byId(first), to = byId(second);
+    return from && to && from.ref.revision !== to.ref.revision && port.canConnect(from) && port.canConnect(to) ? { from, to } : null;
+  }, [byId, enabled, port, state.selection]);
+  const toggleArmed = () => {
+    if (!armed && pair) { void report(pair.from, pair.to); return; }
+    setArmed(!armed);
+    announce(armed ? 'Connect tool off.' : 'Connect tool on. Drag from one screen to another to link them. Press Escape to stop.');
+  };
+
   const view: ConnectView | undefined = !enabled ? undefined : {
     armed,
     from: linking?.from ?? null,
@@ -188,7 +272,7 @@ export function useConnect({ port, state, stateRef, dispatch, placements, titleO
     valid: linking === null ? [] : (byId(linking.from) ? orderFor(byId(linking.from)!) : []),
     onKey: (event) => {
       const current = linkingRef.current;
-      if (choice !== null) return false;
+      if (choice || offer || hotspot || opening.current) return false;
       if (current?.via === 'keyboard') {
         const order = byId(current.from) ? orderFor(byId(current.from)!) : [];
         const step = (direction: 1 | -1) => {
@@ -211,18 +295,24 @@ export function useConnect({ port, state, stateRef, dispatch, placements, titleO
         if (current !== null) cancel(); else { setArmed(false); announce('Connect tool off.'); }
         return true;
       }
-      if (event.ctrlKey || event.metaKey || event.altKey || (event.key !== 'c' && event.key !== 'C')) return false;
+      if (event.ctrlKey || event.metaKey || event.altKey || event.shiftKey || (event.key !== 'c' && event.key !== 'C')) return false;
       const [only] = stateRef.current.selection;
       const selected = stateRef.current.selection.length === 1 && only !== undefined ? byId(only) : null;
       if (selected !== null && port?.canConnect(selected)) { startKeyboard(selected); return true; }
-      setArmed(!armed);
-      announce(armed ? 'Connect tool off.' : 'Connect tool on. Drag from one screen to another to link them. Press Escape to stop.');
+      toggleArmed();
       return true;
     },
     onPointerStart: (id, altKey) => {
       if (!armed && !altKey) return false;
+      if (opening.current || choice || offer || hotspot) return true;
       const placement = byId(id);
-      if (placement === null || !port?.canConnect(placement)) return false;
+      if (placement === null || !port?.canConnect(placement)) {
+        if (!armed) return false;
+        const message = 'Start a flow link on a saved screen. Press Escape to move other items.';
+        toast.show({ tone: 'info', title: message });
+        announce(message);
+        return true;
+      }
       setLinking({ from: id, target: null, pointer: null, via: 'pointer' });
       return true;
     },
@@ -262,8 +352,18 @@ export function useConnect({ port, state, stateRef, dispatch, placements, titleO
   const edits = state.editDepth;
   return {
     view,
+    keyboard: linking?.via === 'keyboard',
+    canLinkPair: !!pair,
+    preparing,
+    cancelPreparation: () => { opening.current = null; setPreparing(false); announce('Nothing was linked.'); },
+    hotspot,
+    saveHotspot,
+    cancelHotspot: () => { setHotspot(null); announce('Nothing was changed.'); },
+    editLink: enabled && port?.prepare ? (item: ResolvedLink) => {
+      if (!item.connection && item.link.flow) void report(item.from, item.to, item.link.flow, item.link.id);
+    } : undefined,
     armed: enabled && armed,
-    toggleArmed: () => { setArmed(!armed); announce(armed ? 'Connect tool off.' : 'Connect tool on. Drag from one screen to another to link them. Press Escape to stop.'); },
+    toggleArmed,
     choice,
     choose: (flowId: string) => { const pending = choice; setChoice(null); if (pending !== null) void report(pending.from, pending.to, flowId); },
     cancelChoice: () => { setChoice(null); announce('Nothing was linked.'); },

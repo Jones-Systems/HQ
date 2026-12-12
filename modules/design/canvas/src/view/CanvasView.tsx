@@ -4,7 +4,7 @@ import {
 } from 'react';
 import type { CanvasItemDescriptor, NodeId, Placement, Point, Rect } from '../contract.ts';
 import { handlesKey, visibleArrangement, type CanvasAction, type CanvasState } from '../controller.ts';
-import { edgeAnchor, type ConnectView } from '../connect.ts';
+import { edgeAnchor, type ConnectView, type NavigationBead } from '../connect.ts';
 import { ensureVisible, intersects, screenToWorld, visibleWorld, worldToScreen } from '../geometry.ts';
 import { keyCommand, type Platform } from '../input.ts';
 import { fallbackTitle, PROVENANCE_LABELS } from '../inspector.ts';
@@ -53,6 +53,7 @@ export interface CanvasViewProps {
   readonly connect?: ConnectView;
   readonly selectedLinkId?: string | null;
   readonly onSelectLink?: (id: string | null) => void;
+  readonly onEditLink?: (item: ResolvedLink) => void;
 }
 
 /** Link labels stay out of the way once the board is zoomed out far enough that they would cover the frames. */
@@ -65,15 +66,22 @@ const STUB_COMPACT_BELOW = 0.6;
 const STUB_MARK: Readonly<Record<ResolvedStub['kind'], string>> = { back: '↶', exit: '↗', broken: '⚠', unplaced: '+' };
 
 /** What a bead says to someone who can't see it. */
-const beadName = (bead: ResolvedBead['beads'][number]) => `${bead.group}, step ${bead.step} of ${bead.total}`;
+const beadName = (bead: NavigationBead) => bead.visit === 'unvisited' ? `${bead.group}, unvisited from start`
+  : `${bead.group}, ${bead.visit === 'start' ? 'start, ' : ''}step ${bead.step} of ${bead.total}`;
 
 /** Beads sit above a card's top-left corner. Several flows on a wide card show names; otherwise numbers, with the names in the tooltip. */
-function BeadRow({ item, zoom }: { readonly item: ResolvedBead; readonly zoom: number }) {
+function BeadRow({ item, zoom, focus }: { readonly item: ResolvedBead; readonly zoom: number; readonly focus?: string }) {
   const named = item.beads.length > 1 && item.placement.frame.width * zoom >= 200;
-  const rest = item.beads.slice(item.shown.length);
+  // Keep a focused membership visible even if it would otherwise be folded into "+N".
+  const membership: readonly NavigationBead[] = item.beads;
+  const ordered = focus ? [...membership.filter((bead) => bead.flow === focus), ...membership.filter((bead) => bead.flow !== focus)] : membership;
+  const rest = ordered.slice(item.shown.length);
   return <div className="hq-canvas-beads" data-for={item.placement.id} style={{ left: item.placement.frame.x, top: item.placement.frame.y }}>
-    {item.shown.map((bead) => <span key={`${bead.group}:${bead.step}`} className="hq-canvas-bead" role="img" aria-label={beadName(bead)} title={beadName(bead)}
-      data-named={named || undefined} onPointerDown={(event) => event.stopPropagation()}>{named ? `${bead.group} ${bead.step}` : bead.step}</span>)}
+    {ordered.slice(0, item.shown.length).map((bead, at) => <span key={`${bead.flow ?? bead.group}:${bead.screen ?? at}`}
+      className="hq-canvas-bead" role="img" aria-label={beadName(bead)} title={beadName(bead)}
+      data-visit={bead.visit} data-flow-id={bead.flow} data-named={named || undefined} onPointerDown={(event) => event.stopPropagation()}>
+      {named && <span>{bead.group} </span>}{bead.visit === 'unvisited' ? 'Unvisited' : bead.visit === 'start' ? `Start ${bead.step}` : bead.step}
+    </span>)}
     {item.more > 0 && <span className="hq-canvas-bead" role="img" aria-label={`Also in ${rest.map(beadName).join('; ')}`} title={rest.map(beadName).join('\n')}
       onPointerDown={(event) => event.stopPropagation()}>+{item.more}</span>}
   </div>;
@@ -119,7 +127,8 @@ function LinkLayer({ links, stubs, selectedId, focus }: { readonly links: readon
     {stubs.map((stub) => <g key={stub.id} className="hq-canvas-stub" data-kind={stub.kind} data-stub-id={stub.id}>
       <path className="hq-canvas-stub-line" d={`M ${stub.start.x} ${stub.start.y} L ${stub.end.x} ${stub.end.y}`} />
     </g>)}
-    {links.map(({ link, path, end, angle }) => <g key={link.id} className="hq-canvas-link hq-enter-fade" data-link-id={link.id} data-kind={link.kind} data-selected={link.id === selectedId || undefined}
+    {links.map(({ link, path, end, angle, connection }) => <g key={link.id} className="hq-canvas-link hq-enter-fade" data-link-id={link.id} data-kind={link.kind} data-selected={link.id === selectedId || undefined}
+      data-link-scope={connection ? 'board' : 'flow'}
       data-dim={focus !== null && link.flow !== focus ? true : undefined} data-focused={focus !== null && link.flow === focus ? true : undefined}>
       <path className="hq-canvas-link-hit" d={path} />
       <path className="hq-canvas-link-line" d={path} />
@@ -198,7 +207,7 @@ const EMPTY_RENDERERS = {};
  * The infinite canvas surface. All behavior lives in the pure reducer; this
  * component translates DOM input into actions and renders the camera.
  */
-export function CanvasView({ state, dispatch, registry, registryVersion = 0, platform, renderers = EMPTY_RENDERERS, label = 'Design canvas', settled = true, links = [], beads = [], stubs = [], connect, focus, selectedLinkId = null, onSelectLink }: CanvasViewProps) {
+export function CanvasView({ state, dispatch, registry, registryVersion = 0, platform, renderers = EMPTY_RENDERERS, label = 'Design canvas', settled = true, links = [], beads = [], stubs = [], connect, focus, selectedLinkId = null, onSelectLink, onEditLink }: CanvasViewProps) {
   const root = useRef<HTMLDivElement>(null);
   const spaceHeld = useRef(false);
   const spacePanned = useRef(false);
@@ -304,6 +313,14 @@ export function CanvasView({ state, dispatch, registry, registryVersion = 0, pla
     return { x: event.clientX - bounds.left, y: event.clientY - bounds.top };
   };
 
+  const editLink = (id: string | null) => {
+    if (!onEditLink || !id || state.readOnly || state.gesture) return false;
+    const item = links.find((entry) => entry.link.id === id);
+    if (!item?.link.flow || item.connection) return false;
+    onEditLink(item);
+    return true;
+  };
+
   const onPointerDown = (event: ReactPointerEvent<HTMLDivElement>) => {
     if (event.button !== 0 && event.button !== 1) return;
     if (pointer.current !== null && pointer.current !== event.pointerId) return;
@@ -324,6 +341,7 @@ export function CanvasView({ state, dispatch, registry, registryVersion = 0, pla
     }
     // With the connect tool on (or Alt held), pressing a card that can link starts a link rather than a drag.
     if (connect !== undefined && !pan && event.button === 0 && target !== null && connect.onPointerStart(target, event.altKey)) {
+      settleCamera();
       pointer.current = event.pointerId;
       event.currentTarget.setPointerCapture(event.pointerId);
       linkingPointer.current = true;
@@ -370,7 +388,10 @@ export function CanvasView({ state, dispatch, registry, registryVersion = 0, pla
     style={cameraStyle(camera, { '--hq-canvas-grid': String(arrangement.grid.size) })}
     onPointerDown={onPointerDown}
     onDoubleClick={(event) => {
-      if (event.button !== 0 || connect?.armed || connect?.from) return;
+      if (event.button !== 0 || connect?.from) return;
+      const link = (event.target as Element).closest('[data-link-id]');
+      if (link) { editLink(link.getAttribute('data-link-id')); return; }
+      if (connect?.armed) return;
       const hit = (event.target as Element).closest<HTMLElement>('[data-node-id], [data-label-for]');
       // Pointer capture can retarget a click to the surface, so retain the original pressed frame.
       startRename(((hit?.dataset.nodeId ?? hit?.dataset.labelFor) as NodeId | undefined) ?? lastPress.current);
@@ -407,6 +428,9 @@ export function CanvasView({ state, dispatch, registry, registryVersion = 0, pla
     onKeyDown={(event) => {
       if (event.nativeEvent.isComposing || event.target instanceof HTMLInputElement || event.target instanceof HTMLTextAreaElement) return;
       if (connect?.onKey({ key: event.key, shiftKey: event.shiftKey, altKey: event.altKey, ctrlKey: event.ctrlKey, metaKey: event.metaKey })) { event.preventDefault(); return; }
+      if (event.key === 'Enter' && !event.repeat && !event.ctrlKey && !event.metaKey && !event.altKey && !event.shiftKey && editLink(selectedLinkId)) {
+        event.preventDefault(); return;
+      }
       if (event.key === 'F2' && state.selection.length === 1) { event.preventDefault(); startRename(state.selection[0]!); return; }
       if (event.key === ' ' && !event.shiftKey && !event.metaKey && !event.altKey && !event.ctrlKey) {
         event.preventDefault();
@@ -444,12 +468,14 @@ export function CanvasView({ state, dispatch, registry, registryVersion = 0, pla
         tiny={item.frame.width * camera.zoom < TINY_SCREEN_PX.width || item.frame.height * camera.zoom < TINY_SCREEN_PX.height}
         tabIndex={state.focusId === item.id ? 0 : -1} outside={focus !== undefined && !focus.inside.has(item.id)} />)}
       {connect !== undefined && connect.from !== null && <ConnectLayer view={connect} items={visibleItems} />}
-      {camera.zoom >= LINK_LABEL_MIN_ZOOM && beads.map((item) => <BeadRow key={item.placement.id} item={item} zoom={camera.zoom} />)}
+      {camera.zoom >= LINK_LABEL_MIN_ZOOM && beads.map((item) => <BeadRow key={item.placement.id} item={item} zoom={camera.zoom} focus={focus?.flow} />)}
       {camera.zoom >= LINK_LABEL_MIN_ZOOM && stubs.map((stub) => <StubPill key={stub.id} stub={stub} compact={camera.zoom < STUB_COMPACT_BELOW} />)}
-      {camera.zoom >= LINK_LABEL_MIN_ZOOM && links.map(({ link, mid, room }) => <span key={link.id} className="hq-canvas-link-label hq-enter-fade" data-link-id={link.id}
-        data-kind={link.kind} data-selected={link.id === selectedLinkId || undefined} data-dim={focus !== undefined && link.flow !== focus.flow ? true : undefined} title={link.label}
+      {camera.zoom >= LINK_LABEL_MIN_ZOOM && links.map(({ link, mid, room, connection }) => <span key={link.id} className="hq-canvas-link-label hq-enter-fade" data-link-id={link.id}
+        data-kind={link.kind} data-selected={link.id === selectedLinkId || undefined} data-dim={focus !== undefined && link.flow !== focus.flow ? true : undefined}
+        data-link-scope={connection ? 'board' : 'flow'}
+        title={connection ? `Board only · ${link.label}` : onEditLink && link.flow ? `${link.group ?? 'Saved flow'} · ${link.label} · Double-click to edit hotspot` : link.label}
         style={{ left: mid.x, top: mid.y, '--hq-link-room': String(Math.round(room)) } as CSSProperties}>
-        {link.step !== undefined && <b>{link.step}</b>}<span>{link.label}</span>
+        {link.step !== undefined && <b>{link.step}</b>}<span>{connection && 'Board · '}{link.label}</span>
       </span>)}
     </div>
     <div className="hq-canvas-overlay" aria-hidden="true">

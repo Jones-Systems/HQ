@@ -21,8 +21,8 @@ describe('links on the board', () => {
     assert.equal(pay.group, 'Checkout');
   });
 
-  it('numbers the links that move the flow on, and marks a return to an earlier step as a loop', () => {
-    assert.deepEqual(links.filter((link) => link.kind === 'forward').map((link) => [link.label, link.step]), [['Checkout', 1], ['Clear cart', 2], ['Pay', 3], ['Simulate decline', 4]]);
+  it('labels forward links with the destination bead and marks a return to an earlier step as a loop', () => {
+    assert.deepEqual(links.filter((link) => link.kind === 'forward').map((link) => [link.label, link.step]), [['Checkout', 2], ['Clear cart', 3], ['Pay', 4], ['Simulate decline', 5]]);
     const retry = links.find((link) => link.label === 'Retry')!;
     assert.equal(retry.kind, 'loop');
     assert.equal(retry.step, undefined);
@@ -36,6 +36,14 @@ describe('links on the board', () => {
     assert.deepEqual(opened, ['flow-checkout']);
   });
 
+  it('numbers a second path to a sibling with the same destination step, even when both are one hop from Start', () => {
+    const sibling = { ...flow.hotspots[1]!, id: 'also-clear' as never, screenId: flow.screens[2]!.id };
+    const branches = { ...flow, hotspots: [...flow.hotspots, sibling] };
+    const paths = deriveBoardLinks([branches]).filter((link) => link.to.revision === 'v-cart-empty-1');
+    assert.deepEqual(paths.map(({ kind, step }) => [kind, step]), [['forward', 3], ['forward', 3]]);
+    assert.equal(deriveBoardBeads([branches]).length, flow.screens.length);
+  });
+
   it('has no links for no flows, and does not change the flow it reads', () => {
     assert.deepEqual(deriveBoardLinks([]), []);
     const before = JSON.stringify(flow);
@@ -47,13 +55,33 @@ describe('links on the board', () => {
 describe('beads and stubs on the board', () => {
   const flow = checkout();
 
-  it('gives each screen its step in the saved order, out of the flow’s length, pinned to its exact version', () => {
+  it('numbers exact versions in discovery order, following screen and route branches from Start only once', () => {
     const beads = deriveBoardBeads([flow]);
     assert.deepEqual(beads.map((bead) => [bead.end.revision, bead.step, bead.total, bead.group]), [
-      ['v-cart-3', 1, 5, 'Checkout'], ['v-cart-empty-1', 2, 5, 'Checkout'], ['v-checkout-2', 3, 5, 'Checkout'], ['v-checkout-error-1', 4, 5, 'Checkout'], ['v-done-1', 5, 5, 'Checkout'],
+      ['v-cart-3', 1, 5, 'Checkout'], ['v-cart-empty-1', 3, 5, 'Checkout'], ['v-checkout-2', 2, 5, 'Checkout'], ['v-checkout-error-1', 5, 5, 'Checkout'], ['v-done-1', 4, 5, 'Checkout'],
     ]);
     for (const bead of beads) assert.equal(bead.end.providerId, PROJECT_VERSIONS_PROVIDER_ID);
     assert.deepEqual(deriveBoardBeads([]), []);
+  });
+
+  it('follows a different start without renumbering unreachable screens or losing repeated flow memberships', () => {
+    const other = { ...flow, id: 'flow-other' as never, start: flow.screens[2]!.id };
+    const beads = deriveBoardBeads([other, flow]);
+    assert.deepEqual(beads.filter((bead) => bead.flow === other.id).map(({ screen, visit, step, total }) => [screen, visit, step, total]), [
+      ['cart', 'unvisited', 0, 3], ['cart-empty', 'unvisited', 0, 3], ['checkout', 'start', 1, 3],
+      ['checkout-error', 'reached', 3, 3], ['done', 'reached', 2, 3],
+    ]);
+    assert.deepEqual(beads.filter((bead) => bead.end.revision === 'v-cart-3').map((bead) => [bead.flow, bead.visit]),
+      [['flow-other', 'unvisited'], ['flow-checkout', 'start']]);
+    assert.equal(deriveBoardLinks([other]).find((link) => link.label === 'Checkout')?.step, undefined);
+    const missingStart = { ...other, start: 'missing' as never };
+    assert.ok(deriveBoardBeads([missingStart]).every((bead) => bead.visit === 'unvisited' && bead.total === 0));
+  });
+
+  it('uses the saved Next sequence from a non-first start when no hotspots are authored', () => {
+    const unlinked = { ...flow, hotspots: [], start: flow.screens[2]!.id };
+    assert.deepEqual(deriveBoardBeads([unlinked]).map(({ step, visit }) => [step, visit]),
+      [[0, 'unvisited'], [0, 'unvisited'], [1, 'start'], [2, 'reached'], [3, 'reached']]);
   });
 
   it('draws back, exit and broken links as stubs on the card they leave, and says which in words', () => {

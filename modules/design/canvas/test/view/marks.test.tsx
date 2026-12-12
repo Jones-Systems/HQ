@@ -6,6 +6,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { createCanvasState, visibleArrangement, type CanvasAction } from '../../src/controller.ts';
+import type { NavigationBead } from '../../src/connect.ts';
 import { resolveBeads, resolveLinks, resolveStubs, type CanvasBead, type CanvasLink, type CanvasStub } from '../../src/links.ts';
 import { createProviderRegistry } from '../../src/providers.ts';
 import { CanvasView } from '../../src/view/CanvasView.tsx';
@@ -16,14 +17,15 @@ afterEach(() => { cleanup(); vi.restoreAllMocks(); });
 const end = (revision: string) => ({ providerId: String(VIEWS), revision });
 const bead = (group: string, step: number, revision = 'version-1'): CanvasBead => ({ end: end(revision), group, step, total: 6 });
 
-function setup(options: { beads?: readonly CanvasBead[]; stubs?: readonly CanvasStub[]; links?: readonly CanvasLink[]; zoom?: number }) {
+function setup(options: { beads?: readonly CanvasBead[]; stubs?: readonly CanvasStub[]; links?: readonly CanvasLink[]; zoom?: number; focus?: string }) {
   const registry = createProviderRegistry();
   registry.register(sampleProvider());
   const state = createCanvasState(sampleArrangement(), options.zoom === undefined ? {} : { camera: { x: 0, y: 0, zoom: options.zoom } });
   const arrangement = visibleArrangement(state);
   const links = options.links ?? [];
   const view = render(<CanvasView state={state} dispatch={vi.fn<(action: CanvasAction) => void>()} registry={registry} platform="other"
-    links={resolveLinks(arrangement, links)} beads={resolveBeads(arrangement, options.beads ?? [])} stubs={resolveStubs(arrangement, options.stubs ?? [], links)} />);
+    links={resolveLinks(arrangement, links)} beads={resolveBeads(arrangement, options.beads ?? [])} stubs={resolveStubs(arrangement, options.stubs ?? [], links)}
+    focus={options.focus ? { flow: options.focus, inside: new Set(['item-a']) } : undefined} />);
   return view;
 }
 
@@ -41,6 +43,25 @@ describe('beads', () => {
     const { container } = setup({ beads: [bead('Checkout', 1)] });
     expect(container.querySelector('[data-node-id] .hq-canvas-bead')).toBeNull();
     expect(container.querySelector('[data-hq-content] .hq-canvas-bead')).toBeNull();
+  });
+
+  it('names the true start, shows unvisited without a number and keeps a focused membership out of the overflow', () => {
+    const beads: NavigationBead[] = [
+      { ...bead('Checkout', 0), flow: 'checkout', screen: 'orphan', visit: 'unvisited' },
+      { ...bead('Onboarding', 2), flow: 'onboarding', visit: 'reached' },
+      { ...bead('Checkout', 4), flow: 'second-checkout', visit: 'reached' },
+      { ...bead('Returns', 1), flow: 'returns', visit: 'start' },
+    ];
+    const { container } = setup({ beads, focus: 'returns' });
+    const first = container.querySelector('.hq-canvas-bead')!;
+    expect(first.getAttribute('data-flow-id')).toBe('returns');
+    expect(first.textContent).toContain('Start 1');
+    expect(first.getAttribute('aria-label')).toBe('Returns, start, step 1 of 6');
+    const orphan = screen.getByRole('img', { name: 'Checkout, unvisited from start' });
+    expect(orphan.textContent).toContain('Unvisited');
+    expect(orphan.textContent).not.toContain('0');
+    expect(orphan.getAttribute('data-visit')).toBe('unvisited');
+    expect(screen.getByRole('img', { name: 'Also in Checkout, step 4 of 6' }).textContent).toBe('+1');
   });
 
   it('shows at most three and then "+N", whose name lists the rest', () => {

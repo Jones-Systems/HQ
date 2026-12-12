@@ -9,17 +9,23 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testi
 import { toastStore } from '@hq/ui';
 import { encodeArrangement, arrangementKey } from '../../src/codec.ts';
 import type { ActionResult } from '../../src/action-log.ts';
-import type { ConnectPort, ConnectResult } from '../../src/connect.ts';
+import type { ConnectPort, ConnectPreparation, ConnectResult, HotspotDraft } from '../../src/connect.ts';
+import type { CanvasItemDescriptor } from '../../src/contract.ts';
+import type { CanvasLink } from '../../src/links.ts';
 import { createFakeStorage } from '../../src/fakes.ts';
 import { createProviderRegistry } from '../../src/providers.ts';
 import { CanvasWorkspace } from '../../src/view/CanvasWorkspace.tsx';
-import { A, B, C, CANVAS, PROJECT, sampleArrangement, sampleProvider } from '../fixtures.ts';
+import { A, B, C, CANVAS, PROJECT, VIEWS, sampleArrangement, sampleProvider } from '../fixtures.ts';
 
 afterEach(() => { cleanup(); toastStore.dismiss(); document.body.replaceChildren(); vi.restoreAllMocks(); });
 
 interface Calls { readonly link: [string, string, string | undefined][]; readonly undo: number[]; readonly redo: number[] }
 
-function setup(options: { result?: (call: number, flowId: string | undefined) => ConnectResult; connectable?: (id: string) => boolean; undo?: () => ActionResult; redo?: () => ActionResult } = {}) {
+function setup(options: {
+  result?: (call: number, flowId: string | undefined) => ConnectResult;
+  connectable?: (id: string) => boolean; undo?: () => ActionResult; redo?: () => ActionResult;
+  prepare?: ConnectPort['prepare']; links?: readonly CanvasLink[];
+} = {}) {
   const registry = createProviderRegistry();
   registry.register(sampleProvider());
   const calls: Calls = { link: [], undo: [], redo: [] };
@@ -30,6 +36,7 @@ function setup(options: { result?: (call: number, flowId: string | undefined) =>
   });
   const port: ConnectPort = {
     canConnect: (placement) => options.connectable?.(placement.id) ?? placement.id !== C,
+    prepare: options.prepare,
     link: async (from, to, flowId) => {
       calls.link.push([from.id, to.id, flowId]);
       return options.result?.(calls.link.length, flowId) ?? linked();
@@ -38,7 +45,11 @@ function setup(options: { result?: (call: number, flowId: string | undefined) =>
   const storage = createFakeStorage({ [arrangementKey(CANVAS)]: encodeArrangement(sampleArrangement()) });
   let counter = 0;
   const ids = { next: (kind: 'item' | 'artboard') => `${kind}-${(counter += 1)}` };
-  const view = render(<CanvasWorkspace projectId={PROJECT} canvasId={CANVAS} storage={storage} registry={registry} ids={ids as never} connect={port} />);
+  const view = render(<CanvasWorkspace projectId={PROJECT} canvasId={CANVAS} storage={storage} registry={registry} ids={ids as never}
+    connect={port} links={options.links} {...(options.prepare ? {
+      session: { camera: { x: 0, y: 0, zoom: 0.5 }, selection: [], focusId: null },
+      renderers: { [VIEWS]: (item: CanvasItemDescriptor) => <span>Preview of {item.ref.revision}</span> },
+    } : {})} />);
   return { ...view, calls, storage };
 }
 
@@ -53,6 +64,210 @@ const select = (id: string, shiftKey = false) => {
   fireEvent.pointerUp(surface(), { pointerId: 1, clientX: 5, clientY: 5 });
 };
 const toasts = () => toastStore.getSnapshot().map((toast) => toast.title);
+
+function staged(overrides: Partial<HotspotDraft> = {}) {
+  const undo = vi.fn(async () => ({ ok: true as const }));
+  const redo = vi.fn(async () => ({ ok: true as const }));
+  const save = vi.fn<HotspotDraft['save']>(async () => ({
+    status: 'linked', flowTitle: 'Checkout', summary: 'added hotspot', spoken: 'Link saved.', undo, redo,
+  }));
+  const draft: HotspotDraft = {
+    sourceVersion: 'version-1', sourceTitle: 'Home v1', targetTitle: 'Home v2', flowTitle: 'Checkout',
+    label: 'Continue', editing: false, viewport: { w: 400, h: 200 },
+    initial: { x: 30, y: 50, width: 80, height: 40 }, areas: [{ label: 'Help', rect: { x: 0, y: 0, width: 15, height: 15 } }],
+    draw: () => null, problem: (rect) => rect.x + rect.width > 400 || !(rect.width > 0) ? 'Keep the area on the screen.' : null,
+    save, ...overrides,
+  };
+  const prepare = vi.fn<NonNullable<ConnectPort['prepare']>>(async () => ({ status: 'place-hotspot', draft }));
+  return { draft, prepare, save, undo, redo };
+}
+
+describe('placing a saved-flow hotspot', () => {
+  async function open() {
+    await ready();
+    act(() => surface().focus());
+    select(A);
+    press('c');
+    press('Enter');
+    return screen.findByRole('dialog', { name: 'Set hotspot' });
+  }
+
+  it('previews the pinned version, edits in pixels, and logs only the confirmed save for Undo and Redo', async () => {
+    const { prepare, save, undo, redo } = staged();
+    const { calls } = setup({ prepare });
+    const dialog = await open();
+    const plane = within(dialog).getByRole('group', { name: 'Hotspot on Home v1' });
+    expect(document.activeElement).toBe(plane);
+    expect(plane.getAttribute('data-hotspot-surface')).toBe('version-1');
+    expect(plane.textContent).toContain('Preview of version-1');
+    expect(plane.querySelector('[title="Help"]')).not.toBeNull();
+    expect(calls.link).toHaveLength(0);
+    const key = (key: string, extra = {}) => fireEvent.keyDown(plane, { key, ...extra });
+    key('ArrowRight');
+    key('ArrowDown', { shiftKey: true });
+    key('z', { ctrlKey: true });
+    expect((within(dialog).getByLabelText('Height') as HTMLInputElement).value).toBe('40');
+    key('z', { ctrlKey: true, shiftKey: true });
+    const width = within(dialog).getByLabelText('Width');
+    const submit = within(dialog).getByRole('button', { name: 'Save link' }) as HTMLButtonElement;
+    fireEvent.change(width, { target: { value: '399' } });
+    expect(submit.disabled).toBe(true);
+    expect(within(dialog).getByText('Keep the area on the screen.')).toBeTruthy();
+    fireEvent.change(width, { target: { value: '42.625' } });
+    expect(save).not.toHaveBeenCalled();
+    fireEvent.click(submit);
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(save.mock.calls).toEqual([[{ x: 31, y: 50, width: 42.625, height: 41 }]]);
+    expect(live()).toBe('Link saved.');
+    press('z', { ctrlKey: true });
+    await waitFor(() => expect(live()).toBe('Undid: added hotspot'));
+    press('z', { ctrlKey: true, shiftKey: true });
+    await waitFor(() => expect(live()).toBe('Redid: added hotspot'));
+    expect(undo).toHaveBeenCalledTimes(1);
+    expect(redo).toHaveBeenCalledTimes(1);
+  });
+
+  it('drops between cards at half zoom and draws against the fitted image, ignoring a foreign pointer and a cancelled stroke', async () => {
+    const area = { x: 100, y: 50, width: 200, height: 100 };
+    const draw = vi.fn<HotspotDraft['draw']>(() => area);
+    const { prepare, save } = staged({ draw });
+    setup({ prepare });
+    await ready();
+    fireEvent.click(screen.getByRole('button', { name: 'Link screens' }));
+    fireEvent.pointerDown(placedNode(A)!, { button: 0, pointerId: 1, clientX: 30, clientY: 30 });
+    fireEvent.pointerUp(surface(), { pointerId: 1, clientX: 650, clientY: 60 });
+    const dialog = await screen.findByRole('dialog', { name: 'Set hotspot' });
+    const plane = within(dialog).getByRole('group', { name: 'Hotspot on Home v1' });
+    vi.spyOn(plane, 'getBoundingClientRect').mockReturnValue(new DOMRect(10.5, 20.5, 202, 102));
+    const start = { pointerId: 2, button: 0, isPrimary: true, clientX: 162, clientY: 97 };
+    const end = { ...start, clientX: 61, clientY: 46 };
+    fireEvent.pointerDown(plane, start);
+    fireEvent.pointerUp(plane, { ...end, pointerId: 3 });
+    expect(draw).not.toHaveBeenCalled();
+    fireEvent.pointerMove(plane, end);
+    fireEvent.pointerCancel(plane, end);
+    expect((within(dialog).getByLabelText('Width') as HTMLInputElement).value).toBe('80');
+    fireEvent.pointerDown(plane, start);
+    fireEvent.pointerUp(plane, end);
+    expect(draw).toHaveBeenLastCalledWith({ x: 0.75, y: 0.75 }, { x: 0.25, y: 0.25 });
+    expect(save).not.toHaveBeenCalled();
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Save link' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(save.mock.calls).toEqual([[area]]);
+  });
+
+  it('discards a draft on Escape and ignores a late preparation after cancellation', async () => {
+    const { prepare, save, draft } = staged();
+    setup({ prepare });
+    const dialog = await open();
+    fireEvent.keyDown(within(dialog).getByLabelText('X'), { key: 'Escape' });
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(surface().contains(document.activeElement)).toBe(true);
+    let finish!: (value: ConnectPreparation) => void;
+    prepare.mockImplementationOnce(() => new Promise<ConnectPreparation>((resolve) => { finish = resolve; }));
+    press('c'); press('Enter'); press('Escape');
+    await act(async () => finish({ status: 'place-hotspot', draft }));
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(save).not.toHaveBeenCalled();
+  });
+
+  it('previews a selected pair in order, confirms the flow choice, and preserves the draft after a definite failure', async () => {
+    const { prepare, save } = staged();
+    prepare.mockResolvedValueOnce({ status: 'choose-flow', flows: [{ id: 'first', title: 'First' }, { id: 'second', title: 'Checkout' }] });
+    save.mockResolvedValueOnce({ status: 'failed', message: 'Check the workspace and try again.' });
+    setup({ prepare });
+    await ready();
+    select(A); select(B, true);
+    press('c');
+    const chooser = await screen.findByRole('dialog', { name: 'Add this link to which flow?' });
+    fireEvent.click(within(chooser).getByRole('button', { name: 'Checkout' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Set hotspot' });
+    expect(prepare.mock.calls.map(([from, to, id]) => [from.id, to.id, id])).toEqual([[A, B, undefined], [A, B, 'second']]);
+    expect(save).not.toHaveBeenCalled();
+    fireEvent.change(within(dialog).getByLabelText('X'), { target: { value: '123.125' } });
+    const submit = within(dialog).getByRole('button', { name: 'Save link' });
+    fireEvent.click(submit);
+    await within(dialog).findByText('Check the workspace and try again.');
+    expect((within(dialog).getByLabelText('X') as HTMLInputElement).value).toBe('123.125');
+    fireEvent.click(submit);
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(save.mock.calls).toHaveLength(2);
+    expect(save.mock.calls[0]).toEqual(save.mock.calls[1]);
+  });
+
+  it('does not open a draft for a different version of the same view', async () => {
+    const { prepare, save } = staged({ sourceVersion: 'version-2' });
+    setup({ prepare });
+    await ready();
+    select(A); press('c'); press('Enter');
+    await waitFor(() => expect(live()).toMatch(/screens changed/i));
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(save).not.toHaveBeenCalled();
+  });
+
+  it('centers on click and keeps a single dispatched save pending through Escape and repeat activation', async () => {
+    const { prepare, save, undo, redo } = staged();
+    let finish!: () => void;
+    const pending = new Promise<void>((resolve) => { finish = resolve; });
+    save.mockImplementationOnce(async () => {
+      await pending;
+      return { status: 'linked', summary: 'saved', spoken: 'Confirmed.', flowTitle: 'Checkout', undo, redo };
+    });
+    setup({ prepare });
+    const dialog = await open();
+    const plane = within(dialog).getByRole('group', { name: 'Hotspot on Home v1' });
+    vi.spyOn(plane, 'getBoundingClientRect').mockReturnValue(new DOMRect(10, 20, 200, 100));
+    const point = { pointerId: 2, button: 0, isPrimary: true, clientX: 110, clientY: 70 };
+    fireEvent.pointerDown(plane, point); fireEvent.pointerUp(plane, point);
+    const submit = within(dialog).getByRole('button', { name: 'Save link' });
+    fireEvent.click(submit); fireEvent.click(submit);
+    fireEvent.keyDown(dialog, { key: 'Escape' });
+    expect(dialog.isConnected).toBe(true);
+    expect(save.mock.calls).toEqual([[{ x: 160, y: 80, width: 80, height: 40 }]]);
+    await act(async () => { finish(); await pending; });
+    await waitFor(() => expect(live()).toBe('Confirmed.'));
+    expect(dialog.isConnected).toBe(false);
+  });
+
+  it.each(['changed', 'uncertain'] as const)('keeps the area visible and blocks another submit after a %s result', async (status) => {
+    const { prepare, save } = staged();
+    save.mockResolvedValue({ status, message: 'Review the current flow.' });
+    setup({ prepare });
+    const dialog = await open();
+    const button = within(dialog).getByRole('button', { name: 'Save link' }) as HTMLButtonElement;
+    fireEvent.click(button);
+    await within(dialog).findByText('Review the current flow.');
+    expect(button.disabled).toBe(true);
+    fireEvent.keyDown(within(dialog).getByLabelText('Y'), { key: 'Enter', ctrlKey: true });
+    expect(save).toHaveBeenCalledTimes(1);
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Close' }));
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  it('selects the exact saved link for keyboard and pointer edits and leaves layout edges separate', async () => {
+    const { prepare, save } = staged({ editing: true });
+    const link: CanvasLink = {
+      id: 'f:go', flow: 'f', label: 'Continue', kind: 'forward',
+      from: { providerId: VIEWS, revision: 'version-1' }, to: { providerId: VIEWS, revision: 'version-2' },
+    };
+    setup({ prepare, links: [link] });
+    await ready();
+    const edge = surface().querySelector<HTMLElement>('.hq-canvas-link-label[data-link-scope="flow"]')!;
+    fireEvent.pointerDown(edge, { button: 0, pointerId: 1 }); press('Enter');
+    const editor = await screen.findByRole('dialog', { name: 'Edit hotspot' });
+    expect(prepare.mock.calls[0]?.slice(2)).toEqual(['f', 'f:go']);
+    expect((within(editor).getByRole('button', { name: 'Save hotspot' }) as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.keyDown(editor, { key: 'Escape' });
+    fireEvent.doubleClick(edge, { button: 0 });
+    fireEvent.keyDown(await screen.findByRole('dialog', { name: 'Edit hotspot' }), { key: 'Escape' });
+    select(A); select(B, true); press('C', { shiftKey: true });
+    const layout = surface().querySelector<HTMLElement>('.hq-canvas-link-label[data-link-scope="board"]')!;
+    expect(layout.textContent).toContain('Board · Continue');
+    fireEvent.doubleClick(layout, { button: 0 }); press('Enter');
+    expect(prepare).toHaveBeenCalledTimes(2);
+    expect(save).not.toHaveBeenCalled();
+  });
+});
 
 describe('keyboard connect', () => {
   it('C on one selected screen starts a link, Tab moves the ring through the other screens, Enter writes it', async () => {

@@ -2,7 +2,7 @@ import { createPortal } from 'react-dom';
 import { useClaimInspector, useInspectorSlot } from '../../../ui/src/inspector-slot.tsx';
 import { SecondaryBar, SecondaryPanel } from '../../../ui/src/secondary-panels.tsx';
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState, type ReactNode } from 'react';
-import { Button, StatusIndicator, useToast } from '@hq/ui';
+import { Button, Dialog, Portal, StatusIndicator, useToast } from '@hq/ui';
 import type { ConnectPort, RetargetChoices } from '../connect.ts';
 import { artboardId, type CanvasId, type CanvasItemId, type CanvasStoragePort, type IdPort, type ProjectId } from '../contract.ts';
 import { layoutRoots } from '../arrangement.ts';
@@ -11,7 +11,8 @@ import { serializeSession, visibleArrangement, type CanvasSession, type CanvasSt
 import { fallbackTitle, inspect } from '../inspector.ts';
 import { connectionId, flowChipStates, resolveBeads, resolveLinks, resolveStubs, type CanvasBead, type CanvasFlowChip, type CanvasLink, type CanvasStub } from '../links.ts';
 import type { ProviderRegistry } from '../providers.ts';
-import { CanvasView, detectPlatform, type CanvasItemRenderer } from './CanvasView.tsx';
+import { CanvasView, detectPlatform, faceBody, type CanvasItemRenderer } from './CanvasView.tsx';
+import { ConnectHotspot } from './ConnectHotspot.tsx';
 import { Inspector, type LinkInspection } from './Inspector.tsx';
 import { AddItemPanel, Toolbar, duplicateSelection, placeBatch } from './Toolbar.tsx';
 import type { SelectionTools } from './ArrangeControls.tsx';
@@ -50,20 +51,22 @@ export interface CanvasWorkspaceProps {
   readonly connect?: ConnectPort;
 }
 
-/** Asks which flow gets a link when the source screen is in several. Nothing is written until a row is chosen. */
+/** Focus returns to the board between the flow choice and the hotspot editor. */
 function FlowChooser({ choice, titleOf, onChoose, onCancel }: {
   readonly choice: NonNullable<ReturnType<typeof useConnect>['choice']>;
   readonly titleOf: (id: string) => string;
   readonly onChoose: (flowId: string) => void;
   readonly onCancel: () => void;
 }) {
-  const first = useRef<HTMLButtonElement>(null);
-  useEffect(() => { first.current?.focus(); }, []);
-  return <div className="hq-canvas-chooser" role="dialog" aria-label="Add this link to which flow?" onKeyDown={(event) => { if (event.key === 'Escape') { event.stopPropagation(); onCancel(); } }}>
-    <p>Add the link from {titleOf(choice.from.id)} to {titleOf(choice.to.id)} to which flow?</p>
-    <ul>{choice.flows.map((flow, at) => <li key={flow.id}><button type="button" ref={at === 0 ? first : undefined} className="hq-canvas-chooser-row" onClick={() => onChoose(flow.id)}>{flow.title}</button></li>)}</ul>
-    <Button size="sm" variant="ghost" onClick={onCancel}>Cancel</Button>
-  </div>;
+  return <Portal><Dialog open title="Add this link to which flow?" onClose={onCancel}
+    description={<>{titleOf(choice.from.id)} → {titleOf(choice.to.id)}</>}
+    actions={<Button size="sm" variant="ghost" onClick={onCancel}>Cancel</Button>}>
+    <ul className="hq-canvas-flow-choices">{choice.flows.map((flow) => <li key={flow.id}>
+      <button type="button" className="hq-canvas-chooser-row" onClick={() => onChoose(flow.id)}>
+        {flow.title}{choice.flows.some((other) => other.id !== flow.id && other.title === flow.title) && ` · ${flow.id}`}
+      </button>
+    </li>)}</ul>
+  </Dialog></Portal>;
 }
 
 /**
@@ -174,6 +177,10 @@ export function CanvasWorkspace({ projectId, canvasId, storage, registry, ids, r
     announce(`${existing ? 'Selected' : 'Added'} board link from ${titleOf(from)} to ${titleOf(to)}. Saved flows are unchanged.`);
   }, [announce, titleOf]);
   const linking = useConnect({ port: connectPort, state, stateRef, dispatch: rawDispatch, placements: visible, titleOf: shortName, announce, linkOnBoard });
+  const source = linking.hotspot?.from;
+  const description = source && registry.describe(source.ref);
+  const renderSource = source && renderers?.[source.ref.providerId];
+  const preview = source && description?.status === 'ready' && renderSource ? faceBody(renderSource(description.descriptor, source)) : null;
   // One Undo covers the arrangement and the links written into flows: every dispatch from the surface and toolbar goes through it.
   const dispatch = linking.dispatch;
   const model = useMemo(() => inspect(arrangement, state.selection, registry), [arrangement, state.selection, registry, registryVersion]);
@@ -198,6 +205,7 @@ export function CanvasWorkspace({ projectId, canvasId, storage, registry, ids, r
   const focus = useMemo(() => (focused === null ? undefined : { flow: focused.chip.id, inside: new Set(focused.cards) }), [focused]);
   useEffect(() => { if (focusedFlow !== null && focused === null) setFocusedFlow(null); }, [focusedFlow, focused]);
   const selectedLink = !state.selection.length && linkId ? resolved.find((item) => item.link.id === linkId) ?? null : null;
+  const editableHotspot = selectedLink?.link.flow && !selectedLink.connection && linking.editLink;
   useEffect(() => { if (linkId && !selectedLink) setLinkId(null); }, [linkId, selectedLink]);
   const connection = selectedLink?.connection;
   const deleteLink = connection ? () => {
@@ -206,7 +214,15 @@ export function CanvasWorkspace({ projectId, canvasId, storage, registry, ids, r
   } : undefined;
   const inspection: LinkInspection = {
     all: resolved, selected: selectedLink, titleOf,
-    onSelectLink: (id) => { setLinkId(id); if (id !== null) dispatch({ type: 'select', ids: [] }); },
+    onSelectLink: (id) => {
+      setLinkId(id);
+      if (id === null) return;
+      dispatch({ type: 'select', ids: [] });
+      if (linking.editLink && resolved.some((item) => item.link.id === id && item.link.flow)) {
+        stage.current?.querySelector<HTMLElement>('.hq-canvas')?.focus({ preventScroll: true });
+        announce('Saved flow link selected. Press Enter to edit the hotspot.');
+      }
+    },
     onSelectNode: (id) => { setLinkId(null); dispatch({ type: 'select', ids: [id] }); dispatch({ type: 'focus', id }); },
   };
 
@@ -278,6 +294,10 @@ export function CanvasWorkspace({ projectId, canvasId, storage, registry, ids, r
 
   return <div className="hq-canvas-workspace" onKeyDownCapture={(event) => {
     if (event.nativeEvent.isComposing || event.target instanceof HTMLInputElement || event.target instanceof HTMLTextAreaElement) return;
+    if (linking.hotspot || linking.choice) return;
+    if (event.key === 'Escape' && linking.preparing) {
+      event.preventDefault(); event.stopPropagation(); linking.cancelPreparation(); return;
+    }
     if (event.key === 'Escape' && choosing) { event.preventDefault(); event.stopPropagation(); setChoosing(false); return; }
     // Escape leaves focus first, unless a link is being made (that Escape cancels the link).
     if (event.key === 'Escape' && focusedFlow !== null && !state.gesture && !linking.linking && !linking.armed && !linking.choice && !linking.offer) {
@@ -301,7 +321,8 @@ export function CanvasWorkspace({ projectId, canvasId, storage, registry, ids, r
     <div className="hq-canvas-body">
       <div className="hq-canvas-stage" ref={stage}>
         <CanvasView state={state} dispatch={dispatch} registry={registry} registryVersion={registryVersion} platform={platform} renderers={renderers} settled={status.kind !== 'loading'}
-          links={resolved} beads={beads} stubs={stubs} {...(linking.view ? { connect: linking.view } : {})} {...(focus ? { focus } : {})} selectedLinkId={selectedLink?.link.id ?? null} onSelectLink={setLinkId} />
+          links={resolved} beads={beads} stubs={stubs} {...(linking.view ? { connect: linking.view } : {})} {...(focus ? { focus } : {})}
+          selectedLinkId={selectedLink?.link.id ?? null} onSelectLink={setLinkId} onEditLink={linking.editLink} />
         {empty && choices && <section className="hq-canvas-empty" data-choosing={choosing || undefined} aria-label="Start a board"
           onKeyDown={(event) => { if (event.key === 'Escape') { event.stopPropagation(); setChoosing(false); } }}>
           {choosing ? <>
@@ -320,6 +341,8 @@ export function CanvasWorkspace({ projectId, canvasId, storage, registry, ids, r
         </section>}
         {linking.offer !== null && <RetargetPanel offer={linking.offer} onApply={linking.applyRetarget} onCancel={linking.cancelRetarget} />}
         {linking.choice !== null && <FlowChooser choice={linking.choice} titleOf={titleOf} onChoose={linking.choose} onCancel={linking.cancelChoice} />}
+        {linking.hotspot && <ConnectHotspot draft={linking.hotspot.draft} preview={preview}
+          onSave={linking.saveHotspot} onCancel={linking.cancelHotspot} />}
       </div>
       {slot === undefined ? <SecondaryPanel name="canvas-inspector" label="Canvas inspector" initial={256}>{inspector}</SecondaryPanel>
         : slot.element === null ? null : createPortal(inspector, slot.element)}
@@ -328,7 +351,14 @@ export function CanvasWorkspace({ projectId, canvasId, storage, registry, ids, r
       <SaveState status={status} retry={retry} />
       <span className="hq-canvas-hint">{state.gesture?.kind === 'resize' ? 'Shift keeps proportions · Esc cancels'
         : state.gesture?.kind === 'move' ? `Hold ${platform === 'mac' ? '⌘' : 'Ctrl'} to ignore snapping`
-          : selectedLink ? (connection ? 'Board link · Delete to remove' : 'Saved flow link')
+          : linking.preparing ? 'Opening flow · Esc to cancel'
+          : linking.keyboard ? 'Flow link · Tab or arrows to choose · Enter to continue · Esc to cancel'
+          : linking.linking ? 'Drop on a highlighted screen · Esc to cancel'
+          : selectedLink ? (connection ? 'Board only · Delete to remove' : editableHotspot ? 'Saved flow · Enter or double-click to edit hotspot' : 'Saved flow link')
+          : linking.armed ? 'Drag from one saved screen to another · Esc to stop'
+          : linking.canLinkPair ? 'C to set a flow hotspot · Shift + C for board only'
+          : tools.link ? 'Shift + C to link on the board only · Shift + 2 to fit'
+          : state.selection.length === 1 && from && linking.enabled && connectPort?.canConnect(from) ? 'C to link in a flow · F2 to name · Shift + 2 to fit'
             : state.selection.length > 1 ? `${state.selection.length} selected · Shift + 2 to fit`
               : state.selection.length === 1 ? 'F2 to name · Shift + 2 to fit' : 'Space + drag to pan · Shift + 1 to fit'}</span>
     </div>
