@@ -9,14 +9,26 @@ The desktop [shell](navigation.md) hosts primary navigation, the header slot
 and shared palette. Design owns the workspace and optional inspector.
 [InteractivePanel](../../modules/design/app/compose/views/InteractivePanel.tsx)
 uses [workbench styles](../../modules/design/app/compose/views/interactive-workbench.css)
-in Projects and Flows. A live session hides the Projects gallery or detail.
+in Projects and Flows. A live session hides the mounted Projects gallery or
+detail. Current desktop journeys are **unverified**.
 
 ## Live preview workbench
 
-The closed panel groups eligible websites and web prototypes. Selecting a
-source updates project context and a bookmark. Open live preview, an explicit
-Resume or an eligible project action requests a session. Missing, offline,
-conflicting or unavailable sources have reasons. A saved link supplies an
+Before opening a session, inspect the grouped websites and web prototypes.
+A selection can update project context and the bookmark. Check **Save captures
+to** for an enrolled source. **Keep separate** uses the source project. To
+save future captures in an existing project, choose it and use **Link project**
+or **Replace link**. Use **Unlink project** to remove a pairing. Earlier
+captures stay put. Escape in the picker discards a pending change.
+
+The [pairing](surfaces-design.md#design-capture-destination) binds the host,
+root and source project ids. A pending change holds other launches, including
+a saved website. After saving, the panel refreshes and checks the source and
+destination before selecting it again. Recheck the destination if the save
+cannot be confirmed. Missing projects need a replacement or unlink.
+
+**Open live preview**, **Resume** or an eligible project action requests a
+session. Missing, offline, conflicting or unavailable sources have reasons. A saved link supplies an
 address, never a hosting service. The [desktop host gate](../../apps/desktop/electron/preview/status.ts)
 enables normal preview support on macOS. An actual session still needs the
 desktop bridge, storage and a usable source.
@@ -25,8 +37,15 @@ desktop bridge, storage and a usable source.
 | --- | --- |
 | Annotation mode | Browse uses the site. Pick and Cite require session qualification and an agent. The optional Comment for next mark accompanies live marking. A crashed session needs closing and reopening. |
 | [Capture and comments](surfaces-design.md#design-live-capture-and-comments) | Capture saves the matched frame. Comment captures and opens the image editor. Mark capture uses the current image. Choose Point or Region, enter text and save. Missing, changed or read-only captures can block edits. |
+| [Visual edit](surfaces-design.md#design-visual-edit) | In Review, start from a saved image with writable comments, or choose Region → Mock up area in the capture editor. Select an area, sample its style, change text and compare Original and Mockup. Save visual edit records a region comment. Edit mockup preserves its anchor and inclusion choice. The original image and website stay unchanged. |
 | [Review](surfaces-design.md#design-live-capture-review) | Add screen to flow, inspect saved screens, edit or flag comments, and check Pick or Cite anchors. Filter revisits separately from inclusion in a request. Use Back to preview to return. |
 | Change request | Check the source revision, capture reference and selected marks. Reconfirm text when the capture changed. Save unsent request creates a local draft. Open Requests can select its matching receipt. There is no dispatch here. |
+
+In the visual editor, arrows move the region in document pixels. Option+arrows
+resize it and Shift increases the step to 10 px. Escape cancels an unfinished
+corner or drag. Closing a changed draft offers Keep editing or Discard draft.
+Check missing pixels, a changed capture and an unfinished comment edit before
+saving. For a saved proposal, continue to [Requests](design-core.md#review-a-request).
 
 [Frame fitting](../../modules/design/app/compose/preview-frame.ts) caps scale
 at 100% within stage width and one scrollport. Review sits in a 320 px column
@@ -115,7 +134,9 @@ shortcut when available. The editor pins saved versions and records screen
 order, start and links independently of the current preview.
 
 Player follows hotspots or saved screen order. Storyboards, Outline and Board
-open a selected screen in Player. Stored PNGs are checked by digest. A missing
+open a selected screen in Player. [Board](surfaces-design.md#design-flows-board-view)
+lets you zoom and inspect links with pointer or keyboard before moving Player.
+Stored PNGs are checked by digest. A missing
 image has a reason. Comment requires a saved image. Show this page in the live
 preview requires an idle session in the same project and a captured location
 that can be navigated. This action does not start an unrelated session.
@@ -128,7 +149,8 @@ tile opens read-only details with an explicit open action for eligible targets.
 Opening rechecks the source identity. Names alone never bind a saved project.
 
 The [bookmark](../../modules/design/app/compose/preview-navigation.ts) remembers
-only the host and source ids from an explicit selection. Resume can offer that
+only the host and source ids from an explicit selection under
+`hq.design.last-explicit-preview.v1`. Resume can offer that
 source after refresh. The [workbench](../../modules/design/app/compose/interactive-workspace.ts)
 keeps navigation history and the last page in memory. A saved capture can
 separately retain the route, query and fragment as version evidence. A missing

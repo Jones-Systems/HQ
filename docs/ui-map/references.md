@@ -74,27 +74,67 @@ Taste. Reload resets fixture mutations. These are source-derived journeys.
 
 | Path | Expected result and recovery |
 | --- | --- |
-| [Browse the library](surfaces-design.md#design-references-library) | Search names, sources or notes. Filter by type, source, pattern, collection, project use or star. Clear filters restores results. Arrows follow grid columns and Home/End reach the first or last card. |
-| [Inspect a card](surfaces-overlays.md#reference-details-lightbox) | Open details, inspect provenance and rights, star or use in project. Browse a source or pattern and return with Back to reference. Edit details saves title, notes and patterns separately. Closing attempts to restore the card. |
+| [Browse the library](surfaces-design.md#design-references-library) | Search names, sources or notes. Filter by type, source, pattern, collection, project use or star. **Filters** groups source and pattern. Escape returns focus to Filters. Clear filters closes it and focuses search. Arrows follow grid columns and Home/End reach the first or last card. |
+| [Inspect a card](surfaces-overlays.md#reference-details-lightbox) | Open details, inspect provenance and rights, star or use in project. Browse a source or pattern and return with Back to reference. An unsaved details draft can survive stepping and closing in the mounted library. Closing targets the last viewed card. |
 | [Organize](surfaces-design.md#design-reference-collections) | Create a collection or create and add from details. Change membership by checkbox. Confirming deletion removes the collection and keeps references and files. |
-| [Save link](surfaces-design.md#design-saved-reference-link) | Enter a synthetic public HTTP(S) address and optional notes. Save retains the fragment without fetching the site. A duplicate preserves existing details. Import screenshot queues a separate image with this source. |
+| [Save link](surfaces-design.md#design-saved-reference-link) | Enter a synthetic public HTTP(S) address and optional notes. Save retains the fragment without fetching the site. A duplicate preserves existing details. Links and memberships have their own workspace document. Copy address needs a clipboard callback. Otherwise use Show address. Import screenshot queues a separate image with this source. |
 | [Import screenshots](surfaces-design.md#design-screenshot-import) | Choose or drop synthetic PNG, JPEG or WebP files. Review title, local capture time, site or app and patterns. Apply to the rest only by choice. Submit explicitly, skip or clear the queue. Screenshot URLs drop fragments. Publication rights start unknown. |
 | Recover an import | Retry a definite failure. Reload and check the library before repeating an unconfirmed save. A library save can succeed while graph grouping fails. View screenshot can reveal an item outside the filters. |
 | [Browse flow screens](surfaces-overlays.md#reference-flow-screen-viewer) | Use the single Flow button or Browse flows picker when available. Inspect one captured step at a time. This viewer has no transition editor. |
 
 The harness uses a 24 px inset. [Reference styles](../../modules/design/references/ui/references.css)
-give the results grid a 204 px minimum track where space permits. Thumbnails
-contain the image and preserve its colors. A portrait result can increase the
-whole grid’s thumbnail height. Titles clamp to two lines and sources truncate.
+size the minimum track with `clamp(200px, 23cqi, 248px)`, a 12 em lower bound
+and an available-width cap. Thumbnails contain the image. A portrait result
+sets the grid’s thumbnail height to `clamp(232px, 44vh, 412px)`. Titles clamp to two lines and sources truncate.
 A bookmark has its own placeholder.
 
-Measure the named containers. The library header adapts at 639, 415 and 255 px.
-At 479 px and below, the import form uses one column. The shared
+Measure the named containers. The library header adapts at 639, 415 and 255 px
+or 46, 30 and 18 em respectively. At 479 px or 36 em and below, the import
+form uses one column. The shared
 [screen viewer](../../modules/design/references/ui/ScreenViewer.tsx) places
 details beside the stage from 602 px, unless hidden. Actual size makes the
 image focusable for panning. Left/Right moves between results outside fields
 and the zoomed image. Escape closes the viewer. The graph has its own 1099 px
 rule for subject details.
+
+## Bring in a packet
+
+In desktop **Inspiration → References**, choose [Import packet](surfaces-design.md#design-reference-packet-import)
+even if the graph is empty. This path adds reference captures to the graph.
+Use the screenshot queue for individual library images, Save link for a
+bookmark and [Imports](surfaces-design.md#design-imports) for project versions.
+
+1. Leave the sample and check that both library and graph are writable.
+   Choose one export folder or select a packet JSON with optional media named
+   by SHA-256 digest. The selection allows 256 files and 64 MiB total. Each
+   JSON is limited to 2 MB and each media file to 16 MiB.
+2. With both manifests, choose **Review internal** or **Review publishable**.
+   Check identity, producers, sources, capture counts, thumbnails and rights.
+   Missing media stays unavailable. Existing captures are counted separately
+   and previously removed captures stay removed.
+3. Confirm permission to store these files before **Add to graph**. A packet
+   needs captures. A changed graph requires a new review. Saving preserves
+   reported rights and grants no permission to publish.
+4. **Choose again** resets the selection. For a conflict or uncertain save,
+   use **Refresh graph** when offered and check the result before another
+   attempt. Closing the review releases the selected files. Recovery status
+   belongs to the workspace.
+
+## Rate a design
+
+In [Taste](surfaces-design.md#design-taste), use **Version to rate** or pick
+one of four saved versions per page. Check the view, ordinal and dimensions.
+Left/Right or Home/End changes the fitted preview. Enter focuses the overall
+score. Escape from the scale returns to the image. **Actual size** gives the
+image focus for scrolling. Escape restores fit. Confirm **Project** or
+**General taste** before editing Liking, Description or Notes.
+
+From a reference, component or flow, queue a subject and open Taste from
+the toast. In [Waiting to rate](surfaces-design.md#design-taste-quick-rate-deck),
+focus the fitted image. Left, Right and Up rate 2, 4 and 5. Keys 1–5 set an
+exact score. Down or S skips. Check **Just rated** and any unconfirmed or
+failed save notice. Use **Browse versions** or return to the sending section
+when offered. Packet intake and both rating paths are **unverified** here.
 
 ## Checks and evidence
 

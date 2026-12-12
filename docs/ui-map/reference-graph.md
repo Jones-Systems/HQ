@@ -35,8 +35,16 @@ exact-process cleanup rules, not a shared-state reset.
 
 Other source states include a standalone empty message, access banner with
 Reload, disabled pin without a project, missing blobs, unavailable sources,
-selected capture anchors and already-pinned captures. Close clears selection.
-Focus restoration after closing the subject panel is unverified.
+selected capture anchors and already-pinned captures. Close tries to focus the
+current subject row before clearing selection. Focus restoration is unverified.
+
+[Packet intake](references.md#bring-in-a-packet) can populate an empty graph.
+Check capture metadata and media availability separately. A graph entry can
+exist without an image. The [Canvas provider](../../modules/design/app/compose/reference-canvas.ts)
+lists explicit project uses and eligible whole-capture pins. An anchor pin
+alone does not list the capture. Restricted images withhold their preview.
+Placing a reference is a separate board edit. **Open References** returns to
+the library.
 
 ## Browse a reference flow
 

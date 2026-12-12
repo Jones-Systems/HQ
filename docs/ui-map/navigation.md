@@ -9,7 +9,33 @@ In the [desktop shell](../../apps/desktop/src/PresentationShell.tsx), the [rail]
 | A Work item or Wiki page | Check the Work page behind the item or the Wiki page’s namespace. Search has no current Wiki row. | Use Back for a reference trail. Choosing a domain directly clears that trail. |
 | Settings | The module stays mounted and hidden. The title bar takes over Back. | Close Settings to uncover the module. |
 
-The desktop hides the duplicate Work and Social page lists through [shell CSS](../../apps/desktop/src/shell/shell.css). Social retains the brand controls. Design yields its own sidebar through the [host context](design-chrome.md#hosted-mode). The restricted browser preview supplies neither the Design tree nor Wiki pages. These journeys are **unverified**. Use an isolated fixture and discard its session after the journey.
+The [section host](../../apps/desktop/src/shell/section-navigation.tsx)
+subscribes to the mounted module. Expanding another branch only shows its
+static rows. Work publishes Inbox and Review counts and routes capture and
+undo keys. Social adds draft and run counts, Unsaved or Live, and keeps Brand
+in the domain. Wiki can replace its static branch with repository status,
+recent pages and Settings. Selecting a page dismisses the narrow sheet.
+Settings suppresses these live contributions and the [setup launcher](getting-started.md).
+
+Design yields its own sidebar through the [host context](design-chrome.md#hosted-mode).
+The restricted browser preview supplies neither the Design tree nor Wiki pages.
+These journeys are **unverified**. Use an isolated fixture.
+
+## Find saved work
+
+Open [Search HQ and commands](surfaces-shell.md#command-palette) with Ctrl/⌘K.
+After two characters, [search](../../apps/desktop/src/design-search.ts) can
+show saved projects and exact versions before slower providers answer.
+A version matches its title, project name or ordinal. Requests and references
+use the scoped Design link search. Commands remain available when a provider
+fails. Check for coverage messages even with results, especially in sample
+mode, for a partial read or after a timeout.
+
+Select a saved result. [Quick Open](../../modules/design/app/compose/quick-open.ts)
+validates the project and version before showing Projects. A stale choice can
+leave the palette open with a reason. A named Settings result instead reapplies
+its target even on a repeat visit. A reference result can establish a Back
+destination. A saved-project selection and a reference have different return paths.
 
 ## Interface and control map
 
@@ -23,7 +49,7 @@ The desktop hides the duplicate Work and Social page lists through [shell CSS](.
 | Source metadata | `useDomainNavSource(source, projectId)` subscribes only to the supplied source/project; null is idle; changed binding exposes no old-project rows; late notifications are ignored; cleanup unsubscribes | A synchronous metadata-only `getSnapshot`, atomic `subscribe` returning a reliable unsubscribe, project-bound loading/cancellation and error custody |
 | Source current/lazy methods | Interfaces expose `currentId(projectId, destination)` and optional `activate(projectId, nodeId)`; neither is called implicitly | Call current resolution with appropriate error handling; wire deliberate `onExpand` to lazy loading only when authorized. Current-item background loading is also an external owner decision |
 | Source states | Hook reports idle/loading/ready/error; read/subscription errors clear the snapshot. Nav supports loading/error/stale messaging, and per-node status descriptions | Choose honest stale/loading/error wording. Retaining stale data is an explicit source policy, never a claim that it is current |
-| Host context | Defaults false without explicit opt-in | The desktop enables it for Design with a navigation source. Standalone compositions retain local navigation. |
+| Host context | Defaults false without explicit opt-in | Design opts in through its navigation source. Work, Social and Wiki publish through the separate section host. Standalone compositions retain local navigation. |
 | `CompactNav` kit variant | Controlled `open`, owned labelled trigger, inline 232px flyout bounded by the viewport, scrim, contained focus, Escape/close and trigger restoration | Unused by the desktop rail. `onOpenChange`, `onNavigate` and `onWorkspaceFocus`; mount outside clipping/transform ancestors and make background content inert as appropriate for the host's modal composition |
 
 The source hook does not own a provider or execute `activate`. A subscription

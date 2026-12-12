@@ -42,7 +42,10 @@
     "apps/desktop/src/state.ts",
     "apps/desktop/src/domain-metadata.ts",
     "apps/desktop/src/shell/shell.css",
-    "apps/desktop/src/preview/composition.tsx"
+    "apps/desktop/src/preview/composition.tsx",
+    "apps/desktop/src/shell/section-navigation.tsx",
+    "modules/design/app/compose/review-plan.ts",
+    "modules/work/references/review.ts"
    ],
    "selectors": [
     {
@@ -107,7 +110,8 @@
     "Domain or project mount key changes remount the module. A Design source change with `preserve-design` keeps the current mount",
     "Settings hides the mounted module. The narrow navigation sheet makes the workspace inert",
     "A domain error reaches the boundary. A read-only reference notice can be dismissed. Failed preference writes show “Preferences not saved”",
-    "Modules own scrolling in fill mode. Section or domain changes play the page transition. Toasts stay scoped to their domain"
+    "Modules own scrolling in fill mode. Section or domain changes play the page transition. Toasts stay scoped to their domain",
+    "Only the current Work, Social or full Wiki module publishes live section navigation. A source switch clears pending reference opens and the return trail"
    ],
    "keyboard": [
     "skip link (\"Skip to content\") moves focus to `#hq-content`"
@@ -120,7 +124,9 @@
     "ErrorBoundary",
     "InlineNotice",
     "ToastViewport",
-    "navigateWithTransition"
+    "navigateWithTransition",
+    "ReviewPlanContext",
+    "WorkReviewContext"
    ],
    "covers": [],
    "evidence": [
@@ -223,7 +229,8 @@
     "apps/desktop/src/shell/TopBar.tsx",
     "apps/desktop/src/shell/icons.tsx",
     "apps/desktop/src/PresentationShell.tsx",
-    "apps/desktop/src/shell/shell.css"
+    "apps/desktop/src/shell/shell.css",
+    "modules/design/app/compose/views/SectionFrame.tsx"
    ],
    "selectors": [
     {
@@ -275,10 +282,18 @@
     {
      "kind": "class",
      "value": "shell-sample"
+    },
+    {
+     "kind": "name",
+     "value": "About data"
+    },
+    {
+     "kind": "text",
+     "value": "Change project ("
     }
    ],
    "states": [
-    "Hosted Design supplies its section, mode and inspector control through the header slot. Wiki uses the domain crumb alone. Social and Work can add a section label",
+    "Hosted Design supplies its section, mode, About data and inspector through the header slot. A different active Design project has its own Change project button. A sample can replace the switcher with a session label. Wiki uses the domain crumb alone. Social and Work can add a section label",
     "Settings shows its category and Back to the underlying domain. Otherwise Back follows the current reference trail",
     "The storage indicator warns when preferences could not be saved"
    ],
@@ -555,7 +570,8 @@
     "apps/desktop/src/shell/shell.css",
     "apps/desktop/src/navigation/primary.ts",
     "apps/desktop/src/state.ts",
-    "packages/hq-ui/src/nav/DisclosureNav.tsx"
+    "packages/hq-ui/src/nav/DisclosureNav.tsx",
+    "apps/desktop/src/shell/section-navigation.tsx"
    ],
    "selectors": [
     {
@@ -627,16 +643,35 @@
     {
      "kind": "text",
      "value": "Project tools"
+    },
+    {
+     "kind": "class",
+     "value": "shell-setup-slot"
+    },
+    {
+     "kind": "class",
+     "value": "shell-section-status"
+    },
+    {
+     "kind": "attr",
+     "value": "data-count"
+    },
+    {
+     "kind": "attr",
+     "value": "data-wk-capture-target"
     }
    ],
    "states": [
     "The current domain opens by default. A manual fold lasts until its location changes. The current page and domain carry `aria-current` and attention can appear beside a domain",
     "Design lists Projects, Canvas, Flows, Compare and Feedback, then Inspiration and Project tools. Social and Work use module destinations. Wiki offers home and namespace topics when available",
-    "Social can restore a section’s saved subview. Work keeps the previous page behind an item. The restricted browser composition lacks Design and Wiki branches"
+    "Social can restore a section’s saved subview. Work keeps the previous page behind an item. The restricted browser composition lacks Design and Wiki branches",
+    "The mounted Work section supplies counts and shortcuts. Social adds counts and Unsaved or Live. Wiki can replace the static branch with its own sidebar. Other branches stay static",
+    "Getting started docks above Settings when collapsed. Settings hides the launcher"
    ],
    "keyboard": [
     "Up/Down/Home/End move between domain buttons. Right reveals pages or enters an open branch. Left folds a branch or returns from a top row",
-    "Enter/Space activates the focused button. Ctrl/⌘+1–4 switches domain. Ctrl/⌘+, opens Settings. Ctrl/⌘+\\ controls navigation"
+    "Enter/Space activates the focused button. Ctrl/⌘+1–4 switches domain. Ctrl/⌘+, opens Settings. Ctrl/⌘+\\ controls navigation",
+    "On the active branch, Work number keys and undo, Work or Social N, and Wiki history use the module handlers"
    ],
    "shared": [
     "DisclosureNav",
@@ -743,7 +778,10 @@
     "apps/desktop/src/navigation/primary.ts",
     "apps/desktop/src/navigation/pages.ts",
     "apps/desktop/src/settings/places.ts",
-    "modules/design/ui/src/view/DesignChrome.tsx"
+    "modules/design/ui/src/view/DesignChrome.tsx",
+    "apps/desktop/src/design-search.ts",
+    "modules/design/app/compose/quick-open.ts",
+    "modules/design/app/compose/quick-open-links.ts"
    ],
    "selectors": [
     {
@@ -804,13 +842,31 @@
     {
      "kind": "text",
      "value": "Toggle navigation"
+    },
+    {
+     "kind": "text",
+     "value": "Opening in Projects…"
+    },
+    {
+     "kind": "text",
+     "value": "Could not open this selection."
+    },
+    {
+     "kind": "class",
+     "value": "hq-palette-note"
+    },
+    {
+     "kind": "text",
+     "value": "Some sources took too long to respond."
     }
    ],
    "states": [
     "Browse current sections, domains, Settings, Appearance, Help and recent command IDs. Type to search across domains, Settings rows and references",
     "Mounted Design registers callbacks including fixed modes. The palette drops duplicate Design destinations while these are registered. Elsewhere it uses available tree destinations. Settings suppresses module callbacks",
     "Searching, no results and search unavailable leave commands usable. Disabled commands explain why. Back appears for a reference trail",
-    "The dark palette picker previews a preset even in light mode. Keeping a choice saves it. Escape cancels the trial"
+    "The dark palette picker previews a preset even in light mode. Keeping a choice saves it. Escape cancels the trial",
+    "From two characters, search saved projects and exact screen versions alongside scoped Design requests, references and other domains. Project and version results open Projects after validation. An open failure leaves the palette available",
+    "Sample mode excludes saved Design. Partial reads, a query over 500 characters or a 1.5 s timeout can show coverage gaps alongside results"
    ],
    "keyboard": [
     "Up/Down, PageUp/PageDown, Home/End move; Enter runs; Escape closes; Tab is trapped on the input; Ctrl/⌘K closes"
@@ -830,6 +886,10 @@
      "state": "verified",
      "note": "2026-12-01, branch design/hq-overhaul-b2-shell-20261201; happy-dom stand-in module, not the real Design module",
      "historical": true
+    },
+    {
+     "journey": "Find an older screen from Work, open it in Projects and repeat with stale metadata or a slow provider",
+     "state": "unverified"
     }
    ]
   },
@@ -851,7 +911,9 @@
     "apps/desktop/src/PresentationShell.tsx",
     "apps/desktop/src/navigation/navigation.css",
     "apps/desktop/src/shell/TopBar.tsx",
-    "modules/work/board/StatusBoard.tsx"
+    "modules/work/board/StatusBoard.tsx",
+    "modules/work/references/review.ts",
+    "modules/design/app/compose/review-plan.ts"
    ],
    "selectors": [
     {
@@ -869,11 +931,16 @@
     {
      "kind": "text",
      "value": "Alt+ArrowLeft"
+    },
+    {
+     "kind": "text",
+     "value": "Open the project that owns this request."
     }
    ],
    "states": [
     "Reference Back restores the saved shell frame. A missing target can leave a read-only notice. Explicit domain navigation clears the trail",
-    "Settings Back closes Settings first and reveals any existing reference return. Leaving plays an exit motion unless unmounted"
+    "Settings Back closes Settings first and reveals any existing reference return. Leaving plays an exit motion unless unmounted",
+    "Plan review saves a return to the exact project request while Work captures the card. Back supplies the request for revalidation. Opening a linked request from Work records the originating item instead. A mismatched project leaves a read-only snapshot"
    ],
    "keyboard": [
     "Alt+← (⌘[ on macOS) while shown; ignored inside text fields, open modal dialogs and when a module already handled the key"
@@ -958,25 +1025,24 @@
    "status": "built",
    "doc": "surfaces-shell.md#getting-started-panel",
    "entry": [
-    "First launch in any domain",
-    "window event `hq-show-welcome` / palette \"Show getting started\"",
-    "bottom of the workspace column, docked in the layout below the module (never over it)"
+    "First launch, rail launcher above Settings or palette → Show getting started",
+    "Settings → Overview → Getting started → Show, then leave Settings",
+    "`hq-show-welcome`"
    ],
    "destinations": [],
    "sources": [
     "apps/desktop/src/onboarding/GettingStarted.tsx",
     "apps/desktop/src/onboarding/onboarding-state.ts",
     "apps/desktop/src/onboarding/onboarding.css",
-    "apps/desktop/src/onboarding/index.ts"
+    "apps/desktop/src/onboarding/index.ts",
+    "apps/desktop/src/shell/Rail.tsx",
+    "apps/desktop/src/settings/Overview.tsx",
+    "apps/desktop/src/PresentationShell.tsx"
    ],
    "selectors": [
     {
      "kind": "text",
      "value": "Welcome to HQ"
-    },
-    {
-     "kind": "text",
-     "value": "Show getting started"
     },
     {
      "kind": "text",
@@ -1009,16 +1075,31 @@
     {
      "kind": "text",
      "value": "hq-show-welcome"
+    },
+    {
+     "kind": "attr",
+     "value": "data-docked"
+    },
+    {
+     "kind": "class",
+     "value": "shell-setup-slot"
+    },
+    {
+     "kind": "class",
+     "value": "gs-pill-label"
+    },
+    {
+     "kind": "text",
+     "value": "Getting started · "
     }
    ],
    "states": [
-    "open: a header with step progress (\"N of 5\", five still segments, no ring or spinner) and a one-row checklist of the five steps, each with its data-source status",
-    "folded: one slim bar, \"Getting started · N/5\" with the same steps; hidden with Undo; reopen from the palette",
-    "Design, Wiki and workspaces below 900 px rest folded. Expanding there lasts for the session. Settings hides the tray",
-    "Completed and unreachable steps have distinct text"
+    "Open checklist below the module with five segments, step status and N of 5 progress. With the shell dock, collapse moves the launcher into the rail and frees the row. Compact mode shows segments with a Getting started · N/5 accessible name",
+    "Without a dock the folded launcher stays inline. Fill domains and workspaces below 900 px rest folded. Expanding there lasts for the session",
+    "Settings hides both placements. Hide offers Undo. Completed and unreachable steps have distinct text"
    ],
    "keyboard": [
-    "Escape folds the card",
+    "Escape folds the card and returns focus to the launcher",
     "Ctrl/⌘K marks the palette step used"
    ],
    "shared": [
@@ -1036,6 +1117,10 @@
     },
     {
      "journey": "native macOS, screen reader, forced colors, real Wiki repository",
+     "state": "unverified"
+    },
+    {
+     "journey": "Collapse to the rail, compact it, reopen, hide and restore from Overview",
      "state": "unverified"
     }
    ]
@@ -1278,7 +1363,7 @@
    "doc": "surfaces-shell.md#shared-disclosure-navigation",
    "entry": [
     "Desktop rail and its narrow Navigation sheet mount DisclosureNav",
-    "PresentationShell subscribes to the Design source and enables module navigation hosting for Design"
+    "Design supplies a project tree. Work and Social decorate shell rows through the section host. The mounted Wiki supplies its own controls"
    ],
    "destinations": [],
    "sources": [
@@ -1291,7 +1376,8 @@
     "apps/desktop/src/PresentationShell.tsx",
     "apps/desktop/src/navigation/primary.ts",
     "apps/desktop/src/shell/Rail.tsx",
-    "modules/design/ui/src/nav-source.ts"
+    "modules/design/ui/src/nav-source.ts",
+    "apps/desktop/src/shell/section-navigation.tsx"
    ],
    "selectors": [
     {
@@ -1313,11 +1399,16 @@
     {
      "kind": "class",
      "value": "shell-tree-sheet"
+    },
+    {
+     "kind": "attr",
+     "value": "data-hq-nav-id"
     }
    ],
    "states": [
     "Idle, loading, ready, limited, stale and error states. Project or location changes reconcile expansion and current rows",
-    "The shell controls Design expansion, initially including Inspiration. Groups expand independently of navigation. CompactNav remains an optional kit flyout"
+    "The shell controls Design expansion, initially including Inspiration. Groups expand independently of navigation. CompactNav remains an optional kit flyout",
+    "Presentation adds descriptions, counts and shortcuts without renaming the destination"
    ],
    "keyboard": [
     "Tab visits destination and disclosure buttons separately; Up/Down/Home/End move rows; Right/Left expand, collapse or move to child/parent"
@@ -1569,7 +1660,8 @@
    "states": [
     "Dialog: open/closed, `role` dialog or alertdialog, initial focus ref, actions slot; Menu: checked and disabled items, radio semantics; Tabs: controlled selected id; Button: variants primary, secondary, ghost, danger and danger-ghost (transparent with danger text, for a destructive action that already asks for confirmation or can be undone)",
     "Portal-mounted content (drag ghosts, toasts) lives outside module scroll containers",
-    "Dialog and Menu stay mounted, inert and hidden from assistive technology until their exit animation ends (focus returns when they close, and a menu keeps `data-hq-overlay=\"open\"` until it leaves the DOM); Tabs draw the selected fill as one indicator (`hq-tab-indicator`) that glides between tabs where the browser can measure them, and fall back to the selected tab's own fill otherwise"
+    "Dialog and Menu stay mounted, inert and hidden from assistive technology until their exit animation ends (focus returns when they close, and a menu keeps `data-hq-overlay=\"open\"` until it leaves the DOM); Tabs draw the selected fill as one indicator (`hq-tab-indicator`) that glides between tabs where the browser can measure them, and fall back to the selected tab's own fill otherwise",
+    "Dialog and Sheet move focus inside before paint. Closing attempts to restore a connected opener after the DOM update, unless another destination took focus"
    ],
    "keyboard": [
     "Dialog traps focus and closes on Escape; Menu: Arrow keys, Enter, Escape; Tabs: Arrow keys, Home/End"
@@ -1585,6 +1677,10 @@
    "evidence": [
     {
      "journey": "entry points, states and selectors derived from source (no check run)",
+     "state": "unverified"
+    },
+    {
+     "journey": "Open a dialog with autofocus, close while moving to a new destination and check which control holds focus",
      "state": "unverified"
     }
    ]
@@ -2014,7 +2110,8 @@
    "states": [
     "Desktop shows one scrollable category row beside the title. Group labels remain accessible. Icons hide at a settings width of 840 px or less",
     "Overview is the default. Social and Work target their service rows. Wiki and Appearance open their categories. Palette places can scroll, focus and flash a particular row",
-    "Category changes reset scroll and focus the heading. Attention markers include text. Back in the top bar returns to the mounted module and restores the opener when available"
+    "Category changes reset scroll and focus the heading. Attention markers include text. Back in the top bar returns to the mounted module and restores the opener when available",
+    "Each Settings request reapplies its target, including a repeated named row. A sheet opener maps back to the rail Settings button"
    ],
    "keyboard": [
     "category nav: Arrow keys (wrapping), Home/End; Escape closes unless the key came from a text field or select"
@@ -2071,13 +2168,24 @@
     {
      "kind": "text",
      "value": "Manage "
+    },
+    {
+     "kind": "text",
+     "value": "Source check interrupted"
+    },
+    {
+     "kind": "text",
+     "value": "Couldn't read every source"
+    },
+    {
+     "kind": "text",
+     "value": "Getting started"
     }
    ],
    "states": [
-    "one row per source: Social, Work, Local Wiki, Project sources, Jones requests",
-    "skeleton chips while project status loads",
-    "toast \"Rechecked all data sources\" (and \"N of 3 need attention\")",
-    "unavailable actions stay visible with a reason"
+    "Five status rows with separate loading and recovery for Project sources and Jones requests. Manage directs focus to the corresponding category or row",
+    "Recheck all checks Social, Work and Wiki, then reads both project bridges. The success count reflects available results. Interrupted or incomplete checks report a failure",
+    "The App group can show or hide Getting started and reports progress, completion or Hidden"
    ],
    "keyboard": [],
    "shared": [],
@@ -2144,14 +2252,19 @@
     {
      "kind": "class",
      "value": "settings-field"
+    },
+    {
+     "kind": "text",
+     "value": "That address is not allowed"
+    },
+    {
+     "kind": "text",
+     "value": "Change ${name} address"
     }
    ],
    "states": [
-    "no address: \"Sample data · not set up\"",
-    "rejected saved address: warning bar; a rejected save keeps the typed value and says HQ cleared the previous address",
-    "without the native bridge: panel notice and every action unavailable with the reason",
-    "Check connection = one read-only request; Change address is a disclosure in the row",
-    "ids `settings-social` and `settings-work` kept for targets"
+    "Sample or missing setup, rejected saved address, unavailable bridge and a busy check have separate messages. Check connection reads once and keeps the saved address",
+    "Change address validates the origin before saving. Invalid input stays editable. A rejected save warns that the service is unavailable this session. Reload after saving"
    ],
    "keyboard": [
     "disclosure: Escape closes and returns focus to its button"
@@ -2220,6 +2333,14 @@
     {
      "kind": "attr",
      "value": "aria-label={`Reindex "
+    },
+    {
+     "kind": "text",
+     "value": "Wiki status is out of date"
+    },
+    {
+     "kind": "text",
+     "value": "Save source"
     }
    ],
    "states": [
@@ -2227,7 +2348,8 @@
     "per-repository rows: BusinessLessons and App Development with Reindex, Change repository…, Remove… (inline confirmation)",
     "indexing: status polled every 2 s until done, Settings closes or 2 min pass, then \"Still indexing · not updating\" with Check",
     "failed first load: full-panel unavailable state with Try again",
-    "native management unavailable in this window: actions unavailable with reason"
+    "native management unavailable in this window: actions unavailable with reason",
+    "A later failed read can show the last known repositories with a retry. A profile selection can be changed or cancelled before Save source"
    ],
    "keyboard": [],
    "shared": [],
@@ -2263,7 +2385,8 @@
     "apps/desktop/electron/catalog-host.ts",
     "apps/desktop/electron/sources/host.ts",
     "apps/desktop/electron/jones-code/host.ts",
-    "apps/desktop/src/source-auto-refresh.ts"
+    "apps/desktop/src/source-auto-refresh.ts",
+    "apps/desktop/src/settings/read-status.ts"
    ],
    "selectors": [
     {
@@ -2347,13 +2470,30 @@
     {
      "kind": "text",
      "value": "Not qualified"
+    },
+    {
+     "kind": "text",
+     "value": "Jones project catalog"
+    },
+    {
+     "kind": "text",
+     "value": "Couldn't read the Jones connection"
+    },
+    {
+     "kind": "text",
+     "value": "Check status"
+    },
+    {
+     "kind": "text",
+     "value": "Remove enrollment"
     }
    ],
    "states": [
-    "Choose local projects folder… shares the native catalog root with Design. Settings can enroll or refresh a returned root, including the existing one after cancellation. Removing that local enrollment also forgets the root",
+    "Choosing a local folder shares the catalog root with Design. Cancel can refresh the same root. Removing its enrollment forgets the root only if it still matches",
     "Enroll a gallery by label and directory URL. Active sources offer Refresh and Remove. A failed read can leave an earlier snapshot visible",
-    "Save a Jones connection, authorize in a browser when required and choose a saved environment. Read Jones projects lists destinations. Enroll Jones projects adds a source",
-    "Save a new-thread destination for a project or read threads and choose an existing one. A saved destination can be unqualified or unchecked. The host’s separate review-target calls have no renderer entry here. Saving a destination sends no request"
+    "Save a server origin, authorize in a browser, check status and select a saved environment. Enroll Jones projects adds catalog metadata. Read Jones projects lists request choices",
+    "Save a new-thread or existing-thread destination. An unchecked or unqualified destination cannot imply delivery. Requests owns separate reviewed thread choices",
+    "Catalog and connection have independent reads and retries. Last known values remain visible with warnings. A failed read blocks dependent actions"
    ],
    "keyboard": [],
    "shared": [],
@@ -2363,6 +2503,10 @@
    "evidence": [
     {
      "journey": "entry points, states and selectors derived from source (no check run)",
+     "state": "unverified"
+    },
+    {
+     "journey": "Enroll a gallery and a Jones environment, refresh, interrupt one read and recover it independently",
      "state": "unverified"
     }
    ]
@@ -2507,6 +2651,14 @@
     {
      "kind": "text",
      "value": "Restore original colors"
+    },
+    {
+     "kind": "text",
+     "value": "Dark palette changes could not be saved"
+    },
+    {
+     "kind": "class",
+     "value": "palette-confirm"
     }
    ],
    "states": [
@@ -2516,7 +2668,8 @@
     "Storage failure shows an alert and leaves changes in the session"
    ],
    "keyboard": [
-    "Arrows choose a preset. Enter or Space toggles the disclosure. Enter or blur commits the hex field"
+    "Arrows choose a preset. Enter or Space toggles the disclosure. Enter or blur commits the hex field",
+    "Reset a role to refocus its hex input. Escape dismisses reset confirmation before closing the editor"
    ],
    "shared": [],
    "covers": [],
@@ -2571,15 +2724,24 @@
     {
      "kind": "storage",
      "value": "hq.palette.light.v1"
+    },
+    {
+     "kind": "text",
+     "value": "Light colors could not be saved"
+    },
+    {
+     "kind": "name",
+     "value": "Confirm light color reset"
     }
    ],
    "states": [
     "The disclosure starts closed. Light-prefixed fields share contrast and validation feedback with the dark editor",
     "Valid role overrides affect light chrome and tile previews. Reset one role or confirm Restore light colors to clear all light edits while retaining dark presets",
-    "An unavailable store leaves changes in memory and shows the palette warning"
+    "A failed light write has its own alert. Edits last until restart and dark save status stays separate"
    ],
    "keyboard": [
-    "Activate the disclosure, then Tab to a picker or hex field. Enter or blur commits"
+    "Activate the disclosure, then Tab to a picker or hex field. Enter or blur commits",
+    "Reset a role to refocus its hex input. Escape dismisses reset confirmation before closing the editor"
    ],
    "shared": [
     "Disclosure",
@@ -2823,7 +2985,8 @@
    ],
    "states": [
     "The start-side sheet shows full domain lists and Settings while the permanent rail, top bar and workspace are inert",
-    "Choosing a page closes the sheet and moves focus to the workspace. Settings has its own return target. A wider window dismisses the sheet without replacing the saved width"
+    "Choosing a page closes the sheet and moves focus to the workspace. Settings has its own return target. A wider window dismisses the sheet without replacing the saved width",
+    "The active Work or Social branch carries live counts and context. The active Wiki can supply its own repository status and recent pages"
    ],
    "keyboard": [
     "Focus starts on the requested or current domain. Tab stays inside. Escape closes and restores focus"
@@ -3101,14 +3264,20 @@
    "status": "built",
    "doc": "surfaces-overlays.md#design-saved-screen-review-dialog",
    "entry": [
-    "Flows → Player → Comment or C on a captured screen"
+    "Flows → Player → Comment or C on a captured screen",
+    "Projects → selected version → Annotate or Canvas → selected saved screen → Comment",
+    "Walkthrough → Comment opens embedded review"
    ],
    "destinations": [],
    "sources": [
     "modules/design/app/compose/views/FlowsView.tsx",
     "modules/design/app/compose/views/ScreenReviewDialog.tsx",
     "modules/design/app/compose/views/AnnotationsView.tsx",
-    "modules/design/app/compose/views/screen-review-dialog.css"
+    "modules/design/app/compose/views/screen-review-dialog.css",
+    "modules/design/app/compose/views/ScreenActions.tsx",
+    "modules/design/app/compose/views/CanvasView.tsx",
+    "modules/design/app/compose/views/ProjectsView.tsx",
+    "modules/design/app/compose/views/ScreenPlayback.tsx"
    ],
    "selectors": [
     {
@@ -3131,15 +3300,23 @@
     {
      "kind": "text",
      "value": "The saved version does not match this screen"
+    },
+    {
+     "kind": "text",
+     "value": "Back to playback"
+    },
+    {
+     "kind": "text",
+     "value": "Play from here"
     }
    ],
    "states": [
-    "The shared portal keeps the calling flow mounted while feedback loads. The embedded screen is pinned by project, version and capture digest",
+    "The caller remains mounted while feedback loads. Review pins project, version and capture digest",
     "An absent or mismatched capture blocks markup. Read failures offer retry. A matching screen provides saved annotations and the explicit draft action",
-    "Back to flow closes the dialog and retains the flow position and selection. Open in Requests leaves the section separately"
+    "Return to the calling project, board or flow with its selection. Back to playback resumes a walkthrough. Open in Requests leaves the section separately"
    ],
    "keyboard": [
-    "Tab within the dialog. Escape or Back to flow closes it"
+    "Tab within the dialog. Escape or the caller’s return control closes it"
    ],
    "shared": [
     "Portal",
@@ -3230,12 +3407,25 @@
     {
      "kind": "text",
      "value": "Copy address"
+    },
+    {
+     "kind": "text",
+     "value": "Show address"
+    },
+    {
+     "kind": "text",
+     "value": "Edit details"
+    },
+    {
+     "kind": "text",
+     "value": "Full size image. Scroll or use arrow keys to pan."
     }
    ],
    "states": [
     "The modal opens on a heading with preserved image or loading, unavailable and link-only states. Hide details enlarges the stage. Actual size adds a focusable pan region. Fit image returns to the fitted view",
     "Inspect provenance, rights and usage, star, use in project, queue for Taste, manage collections or edit title, notes and patterns. Failed writes keep the draft. Link-only entries offer copy and separate screenshot import",
-    "Moving within results resets the detail scroll and focuses the heading or count. Closing attempts to restore the source card. Filter changes can remove it"
+    "Moving within results resets the detail scroll and focuses the heading or count. Closing attempts to restore the source card. Filter changes can remove it",
+    "The inspector stays mounted while hidden. Unsaved detail edits can survive stepping and closing within the same mounted library. A missing clipboard callback offers Show address"
    ],
    "keyboard": [
     "Left/Right navigate outside text, selection and zoomed controls. Arrows pan a focused full-size image. Escape closes the dialog"
@@ -3324,7 +3514,8 @@
    "states": [
     "Available for app flows with declared screens. The viewer follows their order and shows each screen’s latest available record. Missing capture, loading and unavailable preview are distinct",
     "Jump to a numbered step, hide details or view a full-size image. Details show provenance, availability, evidence, rights and project pin status. Graph errors offer reload",
-    "The viewer browses reference captures only. It has no editable hotspot graph or live playback"
+    "The viewer browses reference captures only. It has no editable hotspot graph or live playback",
+    "Hiding details preserves the mounted inspector. Changing steps resets its content position and moves focus to the heading or counter"
    ],
    "keyboard": [
     "Left/Right or Previous and Next move within bounds. Zoomed image focus uses arrows for panning. Escape closes"
@@ -3349,13 +3540,15 @@
    "status": "built",
    "doc": "surfaces-overlays.md#link-picker-dialog",
    "entry": [
-    "Social draft links (\"Link to…\"); Work card detail HQ links"
+    "Social draft → Link to…",
+    "Work card detail → HQ links → Link to…"
    ],
    "destinations": [],
    "sources": [
     "packages/hq-ui/src/references/LinkPicker.tsx",
     "modules/social/content/DraftLinks.tsx",
-    "modules/work/detail/HqLinks.tsx"
+    "modules/work/detail/HqLinks.tsx",
+    "packages/hq-ui/src/references/references.css"
    ],
    "selectors": [
     {
@@ -3365,14 +3558,39 @@
     {
      "kind": "text",
      "value": "Selection never starts work"
+    },
+    {
+     "kind": "class",
+     "value": "hq-reference-tray"
+    },
+    {
+     "kind": "text",
+     "value": "Retry search"
+    },
+    {
+     "kind": "name",
+     "value": "Search references"
+    },
+    {
+     "kind": "name",
+     "value": "Reference results"
+    },
+    {
+     "kind": "class",
+     "value": "hq-reference-search-line"
+    },
+    {
+     "kind": "text",
+     "value": "Already linked"
     }
    ],
    "states": [
-    "search references in the current project; selection never starts work",
-    "unavailable when no reference port is supplied"
+    "A reference port enables search in the current project. Selecting a result starts no work",
+    "A results tray reserves space below search as matches or a retry notice arrive. Retry search refocuses the field",
+    "Up to 30 results with project and provenance. An existing link or the 30-link limit disables selection"
    ],
    "keyboard": [
-    "Dialog focus trap; Escape closes"
+    "Up and Down wrap through results. Enter chooses the active eligible row. Tab stays inside the dialog. Escape closes"
    ],
    "shared": [],
    "covers": [],
@@ -3450,14 +3668,16 @@
    "status": "built",
    "doc": "surfaces-overlays.md#social-manage-brands-dialog",
    "entry": [
-    "Social brand controls → Manage in the desktop header row or standalone sidebar"
+    "Social brand controls → Manage in the desktop header row or standalone sidebar",
+    "Social Calendar → Calendar options → Manage brands when the domain supplies tools"
    ],
    "destinations": [],
    "sources": [
     "modules/social/nav/SocialDomain.tsx",
     "modules/social/nav/BrandSwitcher.tsx",
     "modules/social/content/BrandManager.tsx",
-    "apps/desktop/src/shell/shell.css"
+    "apps/desktop/src/shell/shell.css",
+    "modules/social/content/Calendar.tsx"
    ],
    "selectors": [
     {
@@ -3809,7 +4029,8 @@
    "doc": "surfaces-overlays.md#work-capture-dialog",
    "entry": [
     "Work → Status or date… or N outside typing",
-    "Board column add"
+    "Board column add",
+    "Design Requests → Plan review"
    ],
    "destinations": [],
    "sources": [
@@ -3817,7 +4038,8 @@
     "modules/work/capture/capture.css",
     "modules/work/nav/ToolbarCapture.tsx",
     "modules/work/nav/keys.ts",
-    "modules/work/nav/WorkDomain.tsx"
+    "modules/work/nav/WorkDomain.tsx",
+    "modules/work/capture/review.ts"
    ],
    "selectors": [
     {
@@ -3855,15 +4077,36 @@
     {
      "kind": "text",
      "value": "Remove date"
+    },
+    {
+     "kind": "text",
+     "value": "Plan review"
+    },
+    {
+     "kind": "class",
+     "value": "work-review-link"
+    },
+    {
+     "kind": "class",
+     "value": "work-review-match"
+    },
+    {
+     "kind": "text",
+     "value": "Create in Work"
+    },
+    {
+     "kind": "text",
+     "value": "Open card"
     }
    ],
    "states": [
     "Expanding an idle toolbar preserves its title, day or week and any time range. Board add starts with the column status",
     "Title is required. Choose status, accept a suggested date or add a day and kind. Saving to HQ drafts when offline is a separate choice",
-    "An unconfirmed submission goes to Work recovery for Check"
+    "An unconfirmed submission goes to Work recovery for Check",
+    "Linked mode offers existing cards, an unavailable reason or a neutral title and explicit Create in Work. The dialog shows the project and request identifier and excludes Design text and attachments"
    ],
    "keyboard": [
-    "N opens; Escape closes; submit with Enter in the title field"
+    "In ordinary Capture, Enter saves and Shift+Enter saves and adds another. Linked mode requires the confirmation button. Escape closes an idle dialog"
    ],
    "shared": [
     "Dialog",
@@ -3978,13 +4221,22 @@
     {
      "kind": "text",
      "value": "Save date"
+    },
+    {
+     "kind": "name",
+     "value": "Duration"
+    },
+    {
+     "kind": "text",
+     "value": "Change the date, kind or time to save."
     }
    ],
    "states": [
     "Add to [day] as… shows the proposed day and any time range. Choosing a kind commits the drop. Target is highlighted. A blocked drop explains why",
     "Schedule or Edit date for… offers Day, kind and optional Set time. The zone comes from the entry or Planner. Blank Minutes leaves the end unset",
     "The editor preserves the note and other dates. A week-only date becomes a day on save. Unchanged or blocked edits and invalid durations cannot submit. The end must precede midnight",
-    "An overlap warns and still allows saving. Cancel discards the proposal"
+    "An overlap warns and still allows saving. Cancel discards the proposal",
+    "Duration presets include No end time. An unchanged proposal asks for a date, kind or time change"
    ],
    "keyboard": [
     "Enter in a date, time or duration field submits an eligible edit",
@@ -4009,7 +4261,7 @@
    "status": "built",
    "doc": "surfaces-overlays.md#wiki-browse-drawer",
    "entry": [
-    "Wiki → Browse at a container width of 839 px or less"
+    "Standalone Wiki → Browse at a container width of 839 px or less. Desktop uses the shell Navigation sheet instead"
    ],
    "destinations": [],
    "sources": [
@@ -4051,7 +4303,7 @@
     }
    ],
    "states": [
-    "The same navigation sits inline above the breakpoint. In the drawer, focus goes to a current or containing row or the first button",
+    "Standalone navigation sits inline above the breakpoint. In the drawer focus goes to a current or containing row or the first button",
     "Home, repositories with status, up to eight recent pages and an optional Wiki settings link share the drawer. Duplicate recent titles include scope",
     "Choose a destination, press Close navigation or activate the scrim to dismiss it"
    ],
@@ -4749,12 +5001,20 @@
     {
      "kind": "text",
      "value": "About data"
+    },
+    {
+     "kind": "class",
+     "value": "hqd-data-details"
+    },
+    {
+     "kind": "class",
+     "value": "hqd-data-trigger"
     }
    ],
    "states": [
     "The outlet shows loading feedback. Try again clears the failed lazy view and reloads the section. A subview change alone preserves the mount",
     "The additional workspace boundary retries the active project and resets after a render failure. Discovery and Imports rely on the outlet boundary",
-    "The frame keeps its lane in a data attribute. About data lists provenance and limits. Project scope is conditional. Badges can show Example, Cached, Sample workspace or Synthetic. Sample mode adds a session-only notice and Leave sample"
+    "Hosted About data opens a header popover with provenance and limits. Standalone sections use inline details. Scope, Example, Cached, Sample workspace or Synthetic badges stay in the section. The sample adds a session-only notice and Leave sample"
    ],
    "keyboard": [],
    "shared": [
@@ -4762,7 +5022,8 @@
     "Skeleton",
     "InlineNotice",
     "StatusChip",
-    "Button"
+    "Button",
+    "Popover"
    ],
    "covers": [],
    "evidence": [
@@ -4845,7 +5106,8 @@
    "entry": [
     "Design → Projects",
     "Browse Design projects… or the palette",
-    "Detail → All projects"
+    "Detail → All projects",
+    "Command palette → saved project or screen version"
    ],
    "destinations": [
     "projects",
@@ -4858,7 +5120,11 @@
     "modules/design/projects/src/controller.ts",
     "modules/design/projects/src/grid.ts",
     "modules/design/projects/src/projects.css",
-    "modules/design/projects/design-module.ts"
+    "modules/design/projects/design-module.ts",
+    "modules/design/app/compose/project-resume.ts",
+    "modules/design/app/compose/catalog-read-port.ts",
+    "modules/design/projects/src/views/frame.ts",
+    "modules/design/projects/src/loader.ts"
    ],
    "selectors": [
     {
@@ -4950,13 +5216,34 @@
      "kind": "name",
      "value": "Close source details",
      "role": "button"
+    },
+    {
+     "kind": "text",
+     "value": "Continue"
+    },
+    {
+     "kind": "attr",
+     "value": "data-featured"
+    },
+    {
+     "kind": "attr",
+     "value": "data-visible"
+    },
+    {
+     "kind": "attr",
+     "value": "data-digest"
+    },
+    {
+     "kind": "storage",
+     "value": "hq.design.continue.v1:"
     }
    ],
    "states": [
     "Loading, no saved projects, no matches, cached refresh warning with retry and ready. The sample offer requires a ready empty saved registry. Cached requires catalog entries",
     "Search, sort and optional Show, Host, Freshness and Group filters narrow a virtual grid. Groups collapse and Clear filters restores results",
     "A saved tile opens detail. A source tile opens read-only folder, revision, repository and catalog details. An eligible matched identity can open a preview. Close source details restores the trigger",
-    "An open preview hides the project content. The exported Switch project selector is outside this composition"
+    "An open preview hides the project content. The exported Switch project selector is outside this composition",
+    "Featured and grid layouts load visible covers first. Continue uses a stored project hint after registry validation. Restore checks that the view belongs to the project and the version belongs to the view. It opens no website"
    ],
    "keyboard": [
     "Arrow keys, Home/End and Page Up/Down move among tiles. Enter opens",
@@ -4977,6 +5264,10 @@
      "state": "unverified",
      "note": "existing map records the Design core journeys as unverified at the recovery head",
      "ref": "design-core.md"
+    },
+    {
+     "journey": "Restart with a saved choice, then with a removed view, and compare Continue with direct Quick Open",
+     "state": "unverified"
     }
    ]
   },
@@ -4999,7 +5290,10 @@
     "modules/design/projects/src/view-model.ts",
     "modules/design/projects/src/content.ts",
     "modules/design/projects/src/projects.css",
-    "modules/design/app/compose/views/ProjectsView.tsx"
+    "modules/design/app/compose/views/ProjectsView.tsx",
+    "modules/design/app/compose/screen-actions.ts",
+    "modules/design/app/compose/views/ScreenActions.tsx",
+    "modules/design/app/compose/views/ScreenPlayback.tsx"
    ],
    "selectors": [
     {
@@ -5069,12 +5363,32 @@
      "kind": "name",
      "value": "Source entry to link",
      "role": "combobox"
+    },
+    {
+     "kind": "class",
+     "value": "hqp-version-actions"
+    },
+    {
+     "kind": "text",
+     "value": "Play"
+    },
+    {
+     "kind": "text",
+     "value": "Place on canvas"
+    },
+    {
+     "kind": "text",
+     "value": "Annotate"
+    },
+    {
+     "kind": "text",
+     "value": "This version has no saved image"
     }
    ],
    "states": [
     "All projects returns to the gallery. Views expand, filter by text or kind and mark the selected version. Empty views, empty versions, no matches, read-only and retry states are distinct",
     "Selected version exposes capture route, viewport, density, revision, digest and origin when present. Link or unlink catalog identities under Linked sources",
-    "Open canvas and Compare navigate within the current project. Compare requires a version. Neither passes a version selection. Per-version Annotate, Play and Place on canvas callbacks are unwired here",
+    "Open canvas and Compare navigate in project scope. In a bridged workspace the selected version exposes Play, Place on canvas and Annotate. Play and Annotate need saved pixels. Placement carries the exact version",
     "Project information has its own stored width, collapse and restore controls"
    ],
    "keyboard": [
@@ -5431,7 +5745,8 @@
     "modules/design/app/compose/project-previews.ts",
     "modules/design/app/compose/runtime-ports.ts",
     "modules/design/app/compose/workspace.ts",
-    "modules/design/app/compose/preview-navigation.ts"
+    "modules/design/app/compose/preview-navigation.ts",
+    "modules/design/app/compose/source-binding.ts"
    ],
    "selectors": [
     {
@@ -5484,8 +5799,9 @@
    "states": [
     "Requires an active registered project and saved-link support outside the sample. Enter HTTPS or loopback HTTP without credentials or query. Fragments are restricted. Revision is optional",
     "Save link records one revision-checked binding per project. An address change gives it a new identity. Unlink removes the binding. Saving neither fetches nor hosts the site",
-    "The preview catalog lists Saved websites for registered projects before external sources. Only local bindings carry the registered project identity. A surviving source list can remain available if the other fails",
-    "Open preview rechecks identity, address and revision and needs project selection and preview support. Invalid, changed, unavailable, busy and held states can block opening. Loading failures offer Retry"
+    "Saved websites and enrolled sources have separate identities. An eligible enrolled source can also target a saved project. A surviving source list can remain available if the other fails",
+    "Open preview rechecks identity, address and revision and needs project selection and preview support. Invalid, changed, unavailable, busy and held states can block opening. Loading failures offer Retry",
+    "A pending capture destination edit holds alternate website launches"
    ],
    "keyboard": [
     "Address receives focus on edit. Enter submits. Escape or Cancel leaves an idle form and restores its trigger"
@@ -5577,7 +5893,9 @@
     "modules/design/app/compose/views/ProjectsView.tsx",
     "modules/design/app/index.ts",
     "modules/design/app/compose/views/SectionFrame.tsx",
-    "modules/design/app/compose/workspace.ts"
+    "modules/design/app/compose/workspace.ts",
+    "modules/design/app/compose/sample/seed.ts",
+    "modules/design/app/compose/sample/tea-art.ts"
    ],
    "selectors": [
     {
@@ -5613,12 +5931,25 @@
      "kind": "name",
      "value": "Leave sample",
      "role": "button"
+    },
+    {
+     "kind": "text",
+     "value": "Buy a tin (mobile)"
+    },
+    {
+     "kind": "text",
+     "value": "Find a tea (desktop)"
+    },
+    {
+     "kind": "text",
+     "value": "Shop Earl Grey"
     }
    ],
    "states": [
     "Design starts on the durable workspace. Catalog entries can coexist with the offer. Only an explicit choice loads the fictional Larkspur Tea Co. workspace",
     "The labeled sample has its own in-memory workspace and navigation state across domain switches. It includes screens, flows, board, comparisons, components and references",
-    "Native folder selection, saved site links and live preview are outside this sample. Leave sample discards the session and restores the real workspace. Reentry builds a fresh sample"
+    "Native folder selection, saved site links and live preview are outside this sample. Leave sample discards the session and restores the real workspace. Reentry builds a fresh sample",
+    "Buy a tin (mobile) links five saved scenes from Home to Order placed. Find a tea (desktop) connects Home and Shop. These controls navigate fictional storefront captures"
    ],
    "keyboard": [],
    "shared": [
@@ -5657,7 +5988,10 @@
     "modules/design/discovery/design-module.ts",
     "apps/desktop/src/navigation/primary.ts",
     "modules/design/app/compose/discovery-auto-refresh.ts",
-    "modules/design/app/compose/sources/taste-handoff.ts"
+    "modules/design/app/compose/sources/taste-handoff.ts",
+    "modules/design/app/compose/enrolled-catalog-service.ts",
+    "modules/design/app/compose/enrolled-catalog.ts",
+    "modules/design/app/compose/catalog-read-port.ts"
    ],
    "selectors": [
     {
@@ -5771,13 +6105,26 @@
     {
      "kind": "text",
      "value": "The Taste queue is full"
+    },
+    {
+     "kind": "text",
+     "value": "Reading saved sources…"
+    },
+    {
+     "kind": "text",
+     "value": "Saved sources unavailable."
+    },
+    {
+     "kind": "text",
+     "value": "Some source entries could not be verified."
     }
    ],
    "states": [
     "Opening reads the saved snapshot. Enrolled folders can refresh separately in the background. Refresh, host notices, Retry and Dismiss report results and last known freshness",
     "View switches between a windowed Grid with lazy previews and the Explore deck. Filter by name or path, narrow to a host or Show all. The count reflects the active filter. Loading shows skeletons before results or an empty state",
     "Open a card for details. Save for Taste requests a place in the queue. The toast distinguishes added, already waiting and full, and offers Open Taste. No rating or source write follows from browsing",
-    "Link to project… requires an injected callback. Desktop omits it"
+    "Link to project… requires an injected callback. Desktop omits it",
+    "Local discovery and verified Gallery and Jones snapshots share the catalog. A partial or unavailable read is explicit. Refresh rereads saved inventory. Refresh remote enrollments in Settings"
    ],
    "keyboard": [
     "Grid arrows, Home/End and Page Up/Down move between cards. Ctrl/⌘+Home/End reaches the first or last card",
@@ -5909,7 +6256,8 @@
    "doc": "surfaces-design.md#design-references-library",
    "entry": [
     "Design → Inspiration → References, palette or restored route",
-    "A resolved project reference returns to the library section"
+    "A resolved project reference returns to the library section",
+    "Import packet opens a separate local review for the reference graph"
    ],
    "destinations": [
     "resources/references"
@@ -5926,7 +6274,8 @@
     "modules/design/references/ui/ReferenceCollections.tsx",
     "modules/design/app/compose/closure-workspace.ts",
     "modules/design/app/compose/reference-reads.ts",
-    "modules/design/app/sections/references/env.ts"
+    "modules/design/app/sections/references/env.ts",
+    "modules/design/app/sections/references/PacketImport.tsx"
    ],
    "selectors": [
     {
@@ -6002,16 +6351,30 @@
     {
      "kind": "text",
      "value": "Rate taste"
+    },
+    {
+     "kind": "attr",
+     "value": "data-portrait"
+    },
+    {
+     "kind": "name",
+     "value": "Filter by source and pattern"
+    },
+    {
+     "kind": "text",
+     "value": "Import packet"
     }
    ],
    "states": [
     "A workspace library combines search, collections, screenshot import, link saving and an optional graph. Empty welcomes imports. Source, pattern, All, Apps, Sites, Links, Starred and project filters change results",
     "A card shows origin, evidence, rights and queued status. Star, use in the active project or queue for Taste. A project link returns to this section without selecting a lightbox item",
     "Details can browse a source or pattern and return to the earlier selection. Filtering can hide a newly saved screenshot. View screenshot reveals it",
-    "Desktop previews read stored image bytes. Pending and missing images keep their cards. Browse filters survive remount for the same library. Switching libraries resets drafts, queue and preview work"
+    "Desktop previews read stored image bytes. Pending and missing images keep their cards. Browse filters survive remount for the same library. Switching libraries resets drafts, queue and preview work",
+    "Portrait cards preserve the full image. Filters discloses source and pattern with an active count. Clear filters closes the group and focuses search. Closing the viewer targets the most recently viewed card"
    ],
    "keyboard": [
-    "Arrow keys follow grid columns. Home/End move to the first or last card. Enter opens details"
+    "Arrow keys follow grid columns. Home/End move to the first or last card. Enter opens details",
+    "Escape within the source and pattern group closes it and returns to Filters"
    ],
    "shared": [
     "StatusChip",
@@ -6052,7 +6415,8 @@
     "modules/design/references/ui/ReferenceCollections.tsx",
     "modules/design/references/ui/ReferenceLibraryPanel.tsx",
     "modules/design/references/ui/references.css",
-    "modules/design/references/ui/ReferenceLightbox.tsx"
+    "modules/design/references/ui/ReferenceLightbox.tsx",
+    "modules/design/references/src/library-documents.ts"
    ],
    "selectors": [
     {
@@ -6091,7 +6455,8 @@
    "states": [
     "Create a named collection or create and add the open item. Membership checkboxes add and remove references",
     "Selecting a collection narrows results. All references leaves the collection and resets Starred and project filters. Other filters have a separate Clear filters action",
-    "Delete a selected collection through the inline confirmation. References and files stay in the library. Read-only access limits editing"
+    "Delete a selected collection through the inline confirmation. References and files stay in the library. Read-only access limits editing",
+    "Saved link memberships use a separate document from capture memberships"
    ],
    "keyboard": [
     "The new collection field takes focus. Enter submits. Escape cancels when idle"
@@ -6115,7 +6480,8 @@
    "doc": "surfaces-design.md#design-reference-graph",
    "entry": [
     "References → populated Reference graph or graph warning",
-    "Select a site, page, app, flow or screen"
+    "Select a site, page, app, flow or screen",
+    "References → Import packet → Add to graph"
    ],
    "destinations": [],
    "sources": [
@@ -6124,7 +6490,9 @@
     "modules/design/references/ui/graph-view-model.ts",
     "modules/design/references/ui/references.css",
     "modules/design/app/sections/references/View.tsx",
-    "modules/design/references/ui/ReferenceFlowViewer.tsx"
+    "modules/design/references/ui/ReferenceFlowViewer.tsx",
+    "modules/design/app/sections/references/packet-intake.ts",
+    "modules/design/app/compose/reference-canvas.ts"
    ],
    "selectors": [
     {
@@ -6176,15 +6544,25 @@
     {
      "kind": "text",
      "value": "Reload"
+    },
+    {
+     "kind": "class",
+     "value": "hq-graph-row"
+    },
+    {
+     "kind": "attr",
+     "value": "aria-current"
     }
    ],
    "states": [
     "The graph shares a library page with the grid. The empty graph hides unless a banner needs attention. A failed or held graph can offer Reload",
     "Subject details lists available captures newest first. The current capture determines anchors, availability, evidence and rights. Pinning requires a project and writable state",
-    "A flow with ordered screens offers View flow and library browsing. A subject with no capture can still be inspected. Closing restores the instruction"
+    "A flow with ordered screens offers View flow and library browsing. A subject with no capture can still be inspected. Closing restores the instruction",
+    "Packet review can add graph captures and permitted media. Missing media, existing identities and previously removed captures have separate counts",
+    "Explicit project uses and eligible whole-capture pins feed the Canvas picker. An anchor pin alone does not. Restricted images withhold the preview"
    ],
    "keyboard": [
-    "Activate a subject or capture button. Close subject details clears the selection. Return focus after close is unverified"
+    "Activate a subject or capture button. Close subject details targets the current subject button before clearing selection"
    ],
    "shared": [
     "SecondaryPanel",
@@ -6202,6 +6580,10 @@
     },
     {
      "journey": "current head, native",
+     "state": "unverified"
+    },
+    {
+     "journey": "Import captures without media, pin a whole capture, inspect its Canvas placement and return to References",
      "state": "unverified"
     }
    ]
@@ -6323,7 +6705,10 @@
     "modules/design/references/ui/ReferenceLibraryPanel.tsx",
     "modules/design/references/ui/ReferenceLightbox.tsx",
     "modules/design/references/src/provenance.ts",
-    "modules/design/references/src/library.ts"
+    "modules/design/references/src/library.ts",
+    "modules/design/references/src/library-documents.ts",
+    "modules/design/references/src/links.ts",
+    "modules/design/app/compose/closure-views.tsx"
    ],
    "selectors": [
     {
@@ -6359,12 +6744,16 @@
     {
      "kind": "text",
      "value": "Choose a screenshot for this source"
+    },
+    {
+     "kind": "text",
+     "value": "Show address"
     }
    ],
    "states": [
     "Enter a public HTTP or HTTPS address, optional title, comma-separated patterns, collection and notes. Validation rejects credentials and recognized secret parameters. The bookmark preserves the fragment",
     "Saving a link does not visit the page or download an image. A duplicate with changed details preserves the original and offers View saved link. Previously removed links stay removed",
-    "Copy address can fail. Import screenshot uses the source to queue a separate image for explicit review. A reference bookmark supplies no live project preview"
+    "Links and their memberships use a separate workspace document. Copy address requires a clipboard callback. Otherwise Show address offers manual selection. Import screenshot queues a separate review"
    ],
    "keyboard": [
     "Source URL receives focus. Invalid address or patterns focus their field. Submit or cancel the dialog. Outside clicks do not dismiss it"
@@ -7008,12 +7397,25 @@
     {
      "kind": "text",
      "value": "Playback details"
+    },
+    {
+     "kind": "attr",
+     "value": "data-player-layout"
+    },
+    {
+     "kind": "attr",
+     "value": "data-player-history"
+    },
+    {
+     "kind": "attr",
+     "value": "data-player-alert"
     }
    ],
    "states": [
     "Player is the default. Recorded playback shows a stage, position, filmstrip, links and playback details. Select a screen, step in saved order or follow a hotspot",
     "Back prefers link history then the previous screen. Restart returns to the start. A miss reveals targets. Unlinked, broken and exit states explain the result. Exit URLs are not opened",
-    "Focus opens a larger player. Comment requires a saved, available capture and the review callback. Show this page in the live preview requires an idle matching session and a usable captured location"
+    "Focus opens a larger player. Comment requires a saved, available capture and the review callback. Show this page in the live preview requires an idle matching session and a usable captured location",
+    "Portrait playback and standard playback share Back or Previous, Next, Restart, playback details and a history disclosure"
    ],
    "keyboard": [
     "Left goes back and Right advances. R restarts, H toggles links, C comments, F toggles focus. The filmstrip has one tab stop"
@@ -7217,7 +7619,9 @@
     "modules/design/ui/src/navigation.ts",
     "modules/design/flows/src/modes.ts",
     "modules/design/flows/src/views.ts",
-    "modules/design/flows/src/map.ts"
+    "modules/design/flows/src/map.ts",
+    "modules/design/flows/src/board.ts",
+    "modules/design/flows/src/board-layout.ts"
    ],
    "selectors": [
     {
@@ -7270,14 +7674,50 @@
     {
      "kind": "attr",
      "value": "data-edge-id"
+    },
+    {
+     "kind": "attr",
+     "value": "data-map-inspect"
+    },
+    {
+     "kind": "attr",
+     "value": "data-map-link"
+    },
+    {
+     "kind": "attr",
+     "value": "data-map-hotspot"
+    },
+    {
+     "kind": "attr",
+     "value": "data-map-details"
+    },
+    {
+     "kind": "attr",
+     "value": "data-map-density"
+    },
+    {
+     "kind": "attr",
+     "value": "data-path"
+    },
+    {
+     "kind": "text",
+     "value": "Fit map"
+    },
+    {
+     "kind": "name",
+     "value": "Map zoom"
+    },
+    {
+     "kind": "name",
+     "value": "Links from this screen"
     }
    ],
    "states": [
-    "This layout draws the connected screen map with start, current screen and traversed path cues. A separate band keeps screens unreachable from the start accessible",
-    "Open a screen to switch to Player. Board displays saved relationships. Edit flow owns screen order and hotspots"
+    "Directional paths and lettered hotspots connect screen previews. Fit map, Auto and fixed zoom change scale. Compact layout applies below 880 px of map width. Missing images, detached screens and the unreachable list remain inspectable",
+    "Inspect a card or follow a resolved outgoing link on the map without moving Player. Focus or hover a link to locate its hotspot. Start and In Player recenter inspection. Open in Player changes the shared selection"
    ],
    "keyboard": [
-    "Focus an interactive node. Enter or Space opens it in Player"
+    "Arrow keys inspect neighboring nodes. Home and End move within the map. Tab reaches links. Escape returns inspection to Player or the start. Enter or Space on a screen opens Player"
    ],
    "shared": [],
    "covers": [
@@ -7286,6 +7726,10 @@
    "evidence": [
     {
      "journey": "entry points, states and selectors derived from source (no check run)",
+     "state": "unverified"
+    },
+    {
+     "journey": "Inspect branches and loops, change zoom and density, then open an unreachable screen in Player",
      "state": "unverified"
     }
    ]
@@ -7395,7 +7839,8 @@
    "doc": "surfaces-design.md#design-canvas",
    "entry": [
     "Design → Canvas or palette",
-    "Projects → project detail → Open canvas"
+    "Projects → project detail → Open canvas",
+    "Projects → Place on canvas targets a particular version"
    ],
    "destinations": [
     "review/canvas"
@@ -7415,7 +7860,11 @@
     "modules/design/app/compose/board-links.ts",
     "modules/design/canvas/src/view/Toolbar.tsx",
     "modules/design/app/compose/canvas-renderers.tsx",
-    "modules/design/app/compose/canvas-load-cache.ts"
+    "modules/design/app/compose/canvas-load-cache.ts",
+    "modules/design/app/compose/project-resume.ts",
+    "modules/design/app/compose/screen-actions.ts",
+    "modules/design/app/compose/reference-canvas.ts",
+    "modules/design/canvas/src/view/label-layout.ts"
    ],
    "selectors": [
     {
@@ -7514,13 +7963,39 @@
     {
      "kind": "attr",
      "value": "data-status"
+    },
+    {
+     "kind": "class",
+     "value": "hq-canvas-selection-actions"
+    },
+    {
+     "kind": "text",
+     "value": "Link from here"
+    },
+    {
+     "kind": "text",
+     "value": "Play from here"
+    },
+    {
+     "kind": "text",
+     "value": "Open References"
+    },
+    {
+     "kind": "storage",
+     "value": "hq.design.board-position.v1:"
+    },
+    {
+     "kind": "text",
+     "value": "That screen version is unavailable"
     }
    ],
    "states": [
-    "An empty board offers latest view versions, a version chooser or a route to Projects. Providers supply project views, flows and components. Missing sources keep placements and offer retry",
+    "An empty board offers latest view versions, a version chooser or a route to Projects. Providers supply project views, flows, components and eligible references. Missing sources keep placements and offer retry",
     "Pan and zoom among artboards and cards. Marquee or extend a selection, move and resize with guides, rename, duplicate, group, hide or lock. Distant cards simplify as zoom falls",
-    "Opening, saving, saved, read-only, load or save errors and changed-elsewhere conflicts are separate. The active shell project uses chrome session state for camera and selection. Other project cameras stay in workspace memory",
-    "The arrangement stores board links. Saved flows separately supply steps, named links and missing-target indicators. Flow read failure leaves the board usable"
+    "A per-project preference can restore camera and selection. Opening, saving, saved, read-only, load or save failure and changed-elsewhere conflict are distinct. A conflict leaves local changes unsaved",
+    "The arrangement stores board links. Saved flows separately supply steps, named links and missing-target indicators. Flow read failure leaves the board usable",
+    "Place on canvas selects a visible match or adds a writable, available version with Undo. A single selected screen offers Comment and Play from here. An eligible source also offers Link from here. Reference placements offer Open References",
+    "Labels avoid collisions. Reference placements pin an image digest or bookmark identity. The placement can remain when the preview is missing, restricted or changed"
    ],
    "keyboard": [
     "Space+drag pans. Shift extends. Arrows move 1 px or 10 with Shift. Mod+arrows resize. F2 renames",
@@ -7780,13 +8255,18 @@
      "kind": "name",
      "value": "Gap",
      "role": "spinbutton"
+    },
+    {
+     "kind": "text",
+     "value": "Edit hotspot"
     }
    ],
    "states": [
     "Desktop uses the chrome inspector slot when open. A standalone workspace without a slot uses its own secondary panel",
     "No selection shows counts, grid, snapping, hidden items and shortcuts. Inspect an artboard or frame to edit name, bounds or layer order and see contents, provenance and pinned source details",
     "Multiple selections can align, distribute, set row or column gaps, group in an artboard or ungroup as eligibility allows. Locks and read-only state restrict edits",
-    "Follow incoming and outgoing links or inspect both ends. Board links allow label edits and removal. A saved link can open its source flow"
+    "Follow incoming and outgoing links or inspect both ends. Board links allow label edits and removal. A saved link can open its source flow",
+    "An editable saved link exposes Edit hotspot alongside its endpoints"
    ],
    "keyboard": [
     "Tab to individual fields. Enter commits or Escape cancels a field edit. Shift+C links two eligible selected placements on the board"
@@ -7825,7 +8305,9 @@
     "modules/design/app/compose/views/CanvasView.tsx",
     "modules/design/app/compose/board-links.ts",
     "modules/design/app/compose/board-connect.ts",
-    "modules/design/app/compose/board-connect-port.ts"
+    "modules/design/app/compose/board-connect-port.ts",
+    "modules/design/canvas/src/view/ConnectHotspot.tsx",
+    "modules/design/canvas/src/view/Inspector.tsx"
    ],
    "selectors": [
     {
@@ -7861,17 +8343,34 @@
     {
      "kind": "class",
      "value": "hq-canvas-focus-banner"
+    },
+    {
+     "kind": "text",
+     "value": "Edit hotspot"
+    },
+    {
+     "kind": "text",
+     "value": "Set hotspot"
+    },
+    {
+     "kind": "attr",
+     "value": "data-hotspot-surface"
+    },
+    {
+     "kind": "text",
+     "value": "Save link"
     }
    ],
    "states": [
     "Link on board records a connection in selection order in the arrangement. Deleting that connection leaves saved flows unchanged",
     "Saved flows supply step markers, forward and loop paths, back and exit indicators and broken or unplaced destinations. Select a path for its details. Labels depend on zoom",
-    "Link screens joins eligible saved project versions. Drag between cards or select a source and choose a target. The source must belong to a flow. Choose among multiple matches. Saving adds a hotspot and, when needed, the target screen",
+    "Link screens joins eligible project versions. Drag or choose a target, choose a flow when needed and set the hotspot. Save link can add the target screen. Saved steps are numbered from the start",
     "Self-links, duplicates and missing versions can be refused. Changed or uncertain saves call for checking the flow. Flow undo and redo require the expected state"
    ],
    "keyboard": [
     "Shift+C creates a board link. C starts a saved link from one eligible screen or arms the tool",
-    "Tab, Shift+Tab or arrows cycle targets. Enter or Space confirms. Escape cancels"
+    "Tab, Shift+Tab or arrows cycle targets. Enter or Space confirms. Escape cancels",
+    "Enter on an editable flow link opens Edit hotspot"
    ],
    "shared": [],
    "covers": [],
@@ -8008,15 +8507,28 @@
     {
      "kind": "text",
      "value": "Couldn’t load all versions"
+    },
+    {
+     "kind": "attr",
+     "value": "data-capture-origin"
+    },
+    {
+     "kind": "text",
+     "value": "Custom"
+    },
+    {
+     "kind": "name",
+     "value": "Panel navigation"
     }
    ],
    "states": [
     "Choose Side by side, Before / after, Swipe or Matrix. An unavailable pair layout explains the fallback to Side by side. No versions offers Open Projects. Loading and partial catalog failures are distinct",
-    "Use up to 12 exact-version panels. Fit or 100% controls capture scale outside Matrix. The saved project composition uses static captures. Example live previews are labeled and provide no desktop preview session",
+    "Up to 12 version panels. Saved static captures include eligible imports with a route and viewport. Version selectors and origin tags distinguish these from browser and sample captures. Fit and 100% apply outside Matrix, with Custom in the strip",
     "Unsaved, saving, saved and failed states distinguish pending edits from storage. Retry can save changes kept locally. Annotation tools explain when a layout or source cannot take marks"
    ],
    "keyboard": [
-    "Tab through mode, size, matching, panel, annotation and save controls. Pair layouts have additional keyboard controls"
+    "Tab through mode, size, matching, panel, annotation and save controls. Pair layouts have additional keyboard controls",
+    "At 100%, tab to a labeled pan region to scroll independently of resize and divider controls"
    ],
    "shared": [
     "Button",
@@ -8033,6 +8545,10 @@
      "state": "unverified",
      "note": "existing map records the Design core journeys as unverified at the recovery head",
      "ref": "design-core.md"
+    },
+    {
+     "journey": "Compare imported and captured versions, match sizes and inspect a 100% image before changing layout",
+     "state": "unverified"
     }
    ]
   },
@@ -8054,7 +8570,8 @@
     "modules/design/compare/src/view/CompareWorkspace.tsx",
     "modules/design/compare/design-module.ts",
     "modules/design/compare/src/view/ComparePanel.tsx",
-    "modules/design/compare/src/view/parts.tsx"
+    "modules/design/compare/src/view/parts.tsx",
+    "modules/design/compare/src/view/strip.ts"
    ],
    "selectors": [
     {
@@ -8083,11 +8600,28 @@
     {
      "kind": "text",
      "value": "Resize panel"
+    },
+    {
+     "kind": "name",
+     "value": "Previous panel"
+    },
+    {
+     "kind": "name",
+     "value": "Next panel"
+    },
+    {
+     "kind": "text",
+     "value": "Pan ${ROLE_LABELS[panel.role]} at 100%"
+    },
+    {
+     "kind": "text",
+     "value": "Custom"
     }
    ],
    "states": [
     "Add or select versions. Expand Details to inspect evidence and version id, choose Source, Viewport and Role, duplicate or remove a panel. The last panel stays",
-    "Panel widths are independent. Two or more panels allow scrolling together by ratio. Match viewports uses the baseline or first panel and respects available capture sizes"
+    "Panel widths are independent. Two or more panels allow scrolling together by ratio. Match viewports uses the baseline or first panel and respects available capture sizes",
+    "Fit shares available width. Resizing opts that panel into its own width. Custom uses stored widths. Previous and Next panel navigate an overflowing strip with a visible range"
    ],
    "keyboard": [
     "A focused separator uses Left/Right by 16 px or Shift by 64 px"
@@ -8158,11 +8692,20 @@
     {
      "kind": "text",
      "value": "Crossfade"
+    },
+    {
+     "kind": "name",
+     "value": "Before baseline"
+    },
+    {
+     "kind": "name",
+     "value": "After candidate"
     }
    ],
    "states": [
     "One baseline and one candidate are required. A missing or ambiguous pair falls back to the strip with a reason",
-    "Before and After swap one panel at a time. Peek is temporary. Eligible pairs also offer a separate Crossfade control. Only a single saved panel supports marks here"
+    "Before and After swap one panel at a time. Peek is temporary. Eligible pairs also offer a separate Crossfade control. Only a single saved panel supports marks here",
+    "The visible side occupies the full frame. Non-blended controls select Before baseline or After candidate"
    ],
    "keyboard": [
     "B swaps sides. Hold Space to peek and release to return"
@@ -8233,11 +8776,20 @@
     {
      "kind": "text",
      "value": "Match viewports"
+    },
+    {
+     "kind": "name",
+     "value": "Pan comparison at 100%"
+    },
+    {
+     "kind": "attr",
+     "value": "data-version-id"
     }
    ],
    "states": [
     "Choose one baseline and one candidate. Missing, ambiguous or unlayerable hosted pairs fall back to Side by side",
-    "The divider reveals the two layers. Mismatched viewports show a warning and offer Match viewports only when a compatible size is available. Loading and missing images can block the stage"
+    "The divider reveals the two layers. Mismatched viewports show a warning and offer Match viewports only when a compatible size is available. Loading and missing images can block the stage",
+    "Baseline and Candidate version selectors change the pair. Fit measures the stage after controls wrap. At 100% the pair has its own focusable pan region"
    ],
    "keyboard": [
     "Drag the divider or use arrows, Shift+arrows, Page Up/Down and Home/End"
@@ -8304,7 +8856,8 @@
    "states": [
     "A local option within a pair layout. Requires distinct ready static versions at the same viewport and pixel ratio. Missing requirements appear as reasons",
     "The slider adjusts the candidate contribution from 0% to 100%. Play or pause at 0.5×, 1× or 2×. Manual changes pause playback. Reduced motion keeps the manual slider",
-    "The blend is a derived preview with no single mark target. Turning it off returns to the chosen layout without creating a new capture"
+    "The blend is a derived preview with no single mark target. Turning it off returns to the chosen layout without creating a new capture",
+    "Changing the source pair, mode or capture size ends the current blend"
    ],
    "keyboard": [
     "Arrows adjust 1%, Shift adjusts 10%, Home/End show the originals, Escape pauses"
@@ -8388,7 +8941,8 @@
    ],
    "states": [
     "A table groups version buttons by view. Current membership and capture availability are labeled. Matrix draws no captured panels",
-    "Toggle a version to add or remove it. Last panel, panel limit and no available source leave a reason. An entirely empty comparison falls back to the start state"
+    "Toggle a version to add or remove it. Last panel, panel limit and no available source leave a reason. An entirely empty comparison falls back to the start state",
+    "Version cells can identify the capture origin alongside membership"
    ],
    "keyboard": [
     "Tab to a version button and activate to change membership"
@@ -8413,7 +8967,8 @@
    "entry": [
     "Design → Feedback (review/annotations)",
     "Palette → Open Feedback",
-    "Standalone Review → Annotations"
+    "Standalone Review → Annotations",
+    "Projects → Annotate, Canvas → Comment and walkthrough or Player → Comment open a pinned review"
    ],
    "destinations": [
     "review/annotations"
@@ -8430,7 +8985,8 @@
     "modules/design/annotations/src/ui/AnnotationList.tsx",
     "modules/design/annotations/src/ui/CaptureStage.tsx",
     "modules/design/annotations/src/ui/MarkInspector.tsx",
-    "apps/desktop/src/navigation/primary.ts"
+    "apps/desktop/src/navigation/primary.ts",
+    "modules/design/annotations/src/resolution.ts"
    ],
    "selectors": [
     {
@@ -8512,6 +9068,34 @@
      "kind": "name",
      "value": "Annotation export",
      "role": "textbox"
+    },
+    {
+     "kind": "name",
+     "value": "Review tools"
+    },
+    {
+     "kind": "name",
+     "value": "Drawing tools"
+    },
+    {
+     "kind": "name",
+     "value": "Live preview tools"
+    },
+    {
+     "kind": "name",
+     "value": "History and copy"
+    },
+    {
+     "kind": "text",
+     "value": "More annotation tools"
+    },
+    {
+     "kind": "class",
+     "value": "hqa-inspector"
+    },
+    {
+     "kind": "text",
+     "value": "Edit annotation ${mark.letter}"
     }
    ],
    "states": [
@@ -8519,11 +9103,14 @@
     "No captured version offers Open Projects. Loading, missing image and display failure can lead to Retry capture. Synthetic thumbnails are labeled separately",
     "Fit or zoom from 50% to 200%. Comment is initial. Move, Label, Box, Arrow, Ink and Eraser edit saved marks. Pick element and Cite text explain their live preview requirement",
     "Select by letter to edit a note or geometry, flag Revisit, filter, delete, undo or redo. Copy exports text with a manual fallback",
-    "Session-only, dirty, saving, saved, read-only, failed, conflict and unknown saves have separate guidance. Check save handles an unconfirmed result"
+    "Session-only, dirty, saving, saved, read-only, failed, conflict and unknown saves have separate guidance. Check save handles an unconfirmed result",
+    "Review, Drawing and Live preview tools share a toolbar. Narrow layouts put secondary tools under More tools. A saved mark opens a focused note and coordinate inspector. Live preview notes use inline editing",
+    "Saved live marks retain capture geometry and version scope. A changed image cannot silently inherit another version’s notes"
    ],
    "keyboard": [
     "M comment, V move, L label, B box, A arrow, I ink, E erase. Mod+Z undoes and Mod+Shift+Z redoes",
-    "On the screen, arrows move 1 px or 10 with Shift. Enter places or edits, Shift+Enter starts a region, Delete removes, Escape cancels"
+    "On the screen, arrows move 1 px or 10 with Shift. Enter places or edits, Shift+Enter starts a region, Delete removes, Escape cancels",
+    "Arrows and Home/End move through toolbar controls. Escape or Ctrl/⌘Enter in the inspector note returns to the screen"
    ],
    "shared": [
     "Button",
@@ -8538,6 +9125,10 @@
      "state": "unverified",
      "note": "existing map records the Design core journeys as unverified at the recovery head",
      "ref": "design-core.md"
+    },
+    {
+     "journey": "Open More tools at narrow width, edit a saved note and return focus to the selected version",
+     "state": "unverified"
     }
    ]
   },
@@ -8625,7 +9216,9 @@
    "sources": [
     "modules/design/app/compose/views/AnnotationSlot.tsx",
     "modules/design/app/compose/views/CompareView.tsx",
-    "modules/design/annotations/src/ui/AnnotationToolbar.tsx"
+    "modules/design/annotations/src/ui/AnnotationToolbar.tsx",
+    "modules/design/compare/src/view/parts.tsx",
+    "modules/design/app/compose/annotation-session.ts"
    ],
    "selectors": [
     {
@@ -8652,7 +9245,8 @@
    ],
    "states": [
     "Select, Box, Arrow, Ink and Eraser share a toolbar. Each panel binds its overlay to the exact captured version",
-    "No panels, live-only panels, Swipe, Matrix and Crossfade disable drawing with reasons. A live panel has no frozen image to mark. Loading a controller can fail"
+    "No panels, live-only panels, Swipe, Matrix and Crossfade disable drawing with reasons. A live panel has no frozen image to mark. Loading a controller can fail",
+    "Frames use the pinned digest, content size, capture scroll and fit scale for mark placement. An unavailable panel can explain the hold after a tool is chosen"
    ],
    "keyboard": [
     "Tab to an icon button. Activate to choose the tool or read the disabled reason"
@@ -8690,7 +9284,9 @@
     "modules/design/app/compose/sources/taste-handoff.ts",
     "modules/design/app/compose/sources/handoff.ts",
     "modules/design/taste/design-module.ts",
-    "apps/desktop/src/navigation/primary.ts"
+    "apps/desktop/src/navigation/primary.ts",
+    "modules/design/taste/src/ui/RatingRow.tsx",
+    "modules/design/taste/src/ui/studio.css"
    ],
    "selectors": [
     {
@@ -8733,16 +9329,57 @@
     {
      "kind": "attr",
      "value": "data-checked"
+    },
+    {
+     "kind": "attr",
+     "value": "data-taste-mode"
+    },
+    {
+     "kind": "name",
+     "value": "Version to rate"
+    },
+    {
+     "kind": "name",
+     "value": "Saved versions"
+    },
+    {
+     "kind": "name",
+     "value": "Previous version"
+    },
+    {
+     "kind": "name",
+     "value": "Next version"
+    },
+    {
+     "kind": "name",
+     "value": "Rating scope"
+    },
+    {
+     "kind": "text",
+     "value": "Try image again"
+    },
+    {
+     "kind": "text",
+     "value": "Actual size"
+    },
+    {
+     "kind": "text",
+     "value": "Fit image"
+    },
+    {
+     "kind": "text",
+     "value": "Browse versions"
     }
    ],
    "states": [
-    "taste profile with Liking, Description and Notes; rating rows saved per item",
-    "refresh failure (\"Couldn't refresh taste\") keeps earlier data",
-    "queue handoff from References, Components and Flows feeds the quick-rate deck",
-    "ratings are stored locally; nothing is sent",
-    "no saved version: says a rating is about one saved version and offers Open Projects; with versions, asks for one to be chosen"
+    "Saved versions appear newest first, four per gallery page. Pick a tile or Version to rate. Empty projects offer Open Projects. The sample and example paths retain separate context",
+    "Review one saved design with view, ordinal and dimensions. A missing image may offer Try image again. Actual size focuses the image and Fit image restores its fit",
+    "Project and General taste are distinct scopes. Liking, Description, Notes and the Taste profile reflect the active subject and scope. Busy, read-only, limited, failed refresh and save feedback are separate",
+    "A handoff opens the queue. Browse versions or return to the sending section when available. The queue can remain visible after the last card for feedback"
    ],
-   "keyboard": [],
+   "keyboard": [
+    "On the fitted preview use Left/Right or Home/End to change versions. Enter focuses the overall score. Escape from the rating scale returns to the preview. Escape in Actual size restores fit"
+   ],
    "shared": [
     "Button",
     "InlineNotice"
@@ -8756,6 +9393,10 @@
      "state": "unverified",
      "note": "existing map records the Design core journeys as unverified at the recovery head",
      "ref": "design-core.md"
+    },
+    {
+     "journey": "Rate one exact saved version, change scope, reopen and compare with a queued reference",
+     "state": "unverified"
     }
    ]
   },
@@ -8774,7 +9415,10 @@
     "modules/design/taste/src/ui/DeckCard.tsx",
     "modules/design/taste/src/ui/RatingRow.tsx",
     "modules/design/taste/src/ui/deck-model.ts",
-    "modules/design/taste/src/ui/deck.css"
+    "modules/design/taste/src/ui/deck.css",
+    "modules/design/app/compose/views/TasteSourcesView.tsx",
+    "modules/design/app/compose/views/TasteView.tsx",
+    "modules/design/taste/src/ui/queue-context.ts"
    ],
    "selectors": [
     {
@@ -8818,15 +9462,35 @@
     {
      "kind": "text",
      "value": "Not saved"
+    },
+    {
+     "kind": "name",
+     "value": "Quick rating"
+    },
+    {
+     "kind": "attr",
+     "value": "data-actual"
+    },
+    {
+     "kind": "text",
+     "value": "Actual size"
+    },
+    {
+     "kind": "text",
+     "value": "Fit image"
+    },
+    {
+     "kind": "text",
+     "value": "Back to ${back.label}"
     }
    ],
    "states": [
-    "a deck of queued items with quick ratings, exact 1–5 rating and Skip; the last rated card can be undone",
-    "save states: saving, saved, rating not confirmed (unknown) and failed with a message",
-    "keyboard focus stays in the deck after the focused card is removed"
+    "Source handoffs queue the active subject. A reference can read its image after enqueue. Drag or choose a quick or exact rating. Skip removes the card without a rating",
+    "Busy or read-only state can pause choices. Just rated shows recent results. A failed or unconfirmed rating has distinct feedback",
+    "At Actual size, image navigation takes precedence over rating. Back to the sending section is available while its source is known"
    ],
    "keyboard": [
-    "rating keys per `choiceForKey`; shortcuts listed in the \"Keyboard shortcuts\" group"
+    "Focus the deck image. Left rates 2, Right 4 and Up 5. Down or S skips. Number keys 1–5 choose an exact rating"
    ],
    "shared": [
     "Button"
@@ -8849,7 +9513,8 @@
     "Design → Project tools → Requests or palette",
     "Open in Requests from a saved mark",
     "Live review → Open Requests",
-    "Runs → Back to request"
+    "Runs → Back to request",
+    "Open the Design request linked to a Work card or return from Plan review"
    ],
    "destinations": [
     "requests",
@@ -8866,7 +9531,9 @@
     "modules/design/requests/design-module.ts",
     "modules/design/app/compose/closure-views.tsx",
     "modules/design/app/compose/annotation-request.ts",
-    "modules/design/app/compose/views/InteractiveReview.tsx"
+    "modules/design/app/compose/views/InteractiveReview.tsx",
+    "modules/design/app/sections/requests/ThreadHandoff.tsx",
+    "modules/design/app/compose/review-plan.ts"
    ],
    "selectors": [
     {
@@ -8926,13 +9593,27 @@
     {
      "kind": "text",
      "value": "This draft isn’t available in this project"
+    },
+    {
+     "kind": "text",
+     "value": "Plan review"
+    },
+    {
+     "kind": "text",
+     "value": "Review handoff"
+    },
+    {
+     "kind": "class",
+     "value": "hqd-plan-review"
     }
    ],
    "states": [
-    "Requests and Returned work tabs share a project-scoped list. Loaded requests must have sources belonging to that project. New sessions precede earlier requests sorted by recency",
+    "Requests and Returned tabs share a project-scoped list. Loaded requests must have sources belonging to that project. New sessions precede earlier requests sorted by recency",
     "On entry an incoming review id for this project takes precedence over the remembered selection. An exact match is acknowledged and remembered. A missing incoming id shows a warning and Try again without opening another draft",
     "Ordinary selection falls back to the first available row. The detail stepper covers draft, clarification, freeze and review. Runs uses the list filtered to frozen packets",
-    "Loading, no requests, unavailable, restart recovery, unknown outcome, read-only and unsaved draft states are distinct. Sample data remains session-only and simulation is labeled"
+    "Loading, no requests, unavailable, restart recovery, unknown outcome, read-only and unsaved draft states are distinct. Sample data remains session-only and simulation is labeled",
+    "An incoming Work link targets the owning project and request. Detail takes focus. A missing target never silently selects another request",
+    "Plan review opens linked capture in Work for an eligible saved draft. Review handoff prepares private text when the desktop supplies the capability"
    ],
    "keyboard": [
     "Use tab controls and native row buttons. A missing draft allows explicit selection or Try again"
@@ -8973,7 +9654,8 @@
     "modules/design/requests/ui/model.ts",
     "modules/design/requests/ui/requests.css",
     "modules/design/app/compose/closure-views.tsx",
-    "modules/design/app/sections/requests/Workbench.tsx"
+    "modules/design/app/sections/requests/Workbench.tsx",
+    "modules/design/app/sections/requests/handoff.ts"
    ],
    "selectors": [
     {
@@ -9050,7 +9732,8 @@
    "states": [
     "New request loads current project versions grouped by view. A version without source revision stays focusable with its reason and cannot start a request",
     "No versions offers Open Projects. No usable version explains the hold. A failed read offers Try again. An uncertain creation keeps the selection and calls for reconciliation",
-    "The draft references an exact saved version. Edit sources, destination, private attachments, annotations and clarifications before freezing. Freeze explains missing requirements and does not dispatch"
+    "The draft references an exact saved version. Edit sources, destination, private attachments, annotations and clarifications before freezing. Freeze explains missing requirements and does not dispatch",
+    "A manual handoff requires an unassigned request without selected attachments or prior delivery. Bound destinations and existing receipts belong in Runs"
    ],
    "keyboard": [],
    "shared": [
@@ -9079,7 +9762,8 @@
     "modules/design/requests/ui/GuardedButton.tsx",
     "modules/design/requests/ui/model.ts",
     "modules/design/requests/ui/requests.css",
-    "modules/design/app/compose/closure-workspace.ts"
+    "modules/design/app/compose/closure-workspace.ts",
+    "modules/design/requests/ui/ReturnPacket.tsx"
    ],
    "selectors": [
     {
@@ -9142,12 +9826,25 @@
     {
      "kind": "attr",
      "value": "data-level"
+    },
+    {
+     "kind": "attr",
+     "value": "data-versionless"
+    },
+    {
+     "kind": "text",
+     "value": "Packet #"
+    },
+    {
+     "kind": "text",
+     "value": "No comparable version was returned."
     }
    ],
    "states": [
     "The review lists provenance, returned artifacts and claims. The desktop composition supplies an unavailable notice for the before/after slot even when a comparable pair exists",
     "A claim can be confirmed or disputed. Simulated and owner-reported returns carry notices. Unsupported returns explain why review is unavailable",
-    "A decision note and Accept, Revise, Defer or Reject append history. Reject starts no new draft or work"
+    "A decision note and Accept, Revise, Defer or Reject append history. Reject starts no new draft or work",
+    "The review identifies the answered packet by sequence, frozen time and baseline. A versionless candidate can carry claims and artifacts without a comparison"
    ],
    "keyboard": [],
    "shared": [
@@ -9178,7 +9875,8 @@
     "modules/design/requests/ui/ReturnsInbox.tsx",
     "modules/design/requests/ui/ReturnedRow.tsx",
     "modules/design/requests/ui/ManualReturn.tsx",
-    "modules/design/requests/ui/requests.css"
+    "modules/design/requests/ui/requests.css",
+    "modules/design/requests/ui/ReturnPacket.tsx"
    ],
    "selectors": [
     {
@@ -9205,13 +9903,57 @@
     {
      "kind": "text",
      "value": "Agent-reported"
+    },
+    {
+     "kind": "text",
+     "value": "Record a manual return"
+    },
+    {
+     "kind": "name",
+     "value": "Manual return"
+    },
+    {
+     "kind": "text",
+     "value": "Frozen packet"
+    },
+    {
+     "kind": "text",
+     "value": "Unsaved text"
+    },
+    {
+     "kind": "text",
+     "value": "Save for packet #"
+    },
+    {
+     "kind": "text",
+     "value": "Manual return result unknown"
+    },
+    {
+     "kind": "text",
+     "value": "Reconcile"
+    },
+    {
+     "kind": "attr",
+     "value": "data-provenance"
+    },
+    {
+     "kind": "attr",
+     "value": "data-decision"
+    },
+    {
+     "kind": "class",
+     "value": "hqr-version-label"
     }
    ],
    "states": [
-    "returned work grouped by request with a provenance chip per return (Simulated, Owner-reported, Natively verified, Agent-reported)",
-    "manual return entry for owner-reported results; nothing is verified by being returned"
+    "Project-wide inbox rows identify request, provenance, packet and decision. Manual entries remain owner-reported. Simulated, agent-reported and natively verified returns keep separate labels",
+    "Record a manual return lists frozen versions with intent, baseline, other source and mark counts, and freeze time. A preferred request sorts first. Multiple choices require explicit selection. A new alternative invalidates an automatic choice",
+    "Statements and optional artifact note stay separate by session, request, packet and digest. Missing packets, duplicates, invalid input and uncertain saves have holds. Reconcile unknown results before another attempt",
+    "Save for packet blocks future sends of that packet and leaves its delivery status unchanged"
    ],
-   "keyboard": [],
+   "keyboard": [
+    "Use the frozen packet radios, Tab to the statements and artifact note, then the numbered save action. Close returns to the trigger"
+   ],
    "shared": [
     "StatusChip",
     "Button"
@@ -9220,6 +9962,10 @@
    "evidence": [
     {
      "journey": "entry points, states and selectors derived from source (no check run)",
+     "state": "unverified"
+    },
+    {
+     "journey": "Choose between two frozen packets, switch with unsaved text, record the older return and reconcile a lost reply",
      "state": "unverified"
     }
    ]
@@ -9277,7 +10023,8 @@
    "states": [
     "Frozen packet cards show content digest and handoff state. Opening a packet is a read",
     "Send requires a connected, qualified destination and explicit confirmation. A disconnected connector or ineligible destination leaves a reason",
-    "Unknown delivery requires readback. The UI cannot infer successful delivery or safely repeat a send from that state"
+    "Unknown delivery requires readback. The UI cannot infer successful delivery or safely repeat a send from that state",
+    "Manual clipboard handoff has separate controls in Requests. Recording a manual return prevents sending that packet"
    ],
    "keyboard": [],
    "shared": [
@@ -9314,7 +10061,9 @@
     "modules/design/app/compose/imports-pick.ts",
     "modules/design/imports/design-module.ts",
     "apps/desktop/src/navigation/primary.ts",
-    "modules/design/app/compose/closure-views.tsx"
+    "modules/design/app/compose/closure-views.tsx",
+    "modules/design/imports/src/ScreenReview.ts",
+    "modules/design/app/compose/sources/import-rights.ts"
    ],
    "selectors": [
     {
@@ -9353,14 +10102,44 @@
     {
      "kind": "class",
      "value": "hq-spinner"
+    },
+    {
+     "kind": "attr",
+     "value": "data-project-images"
+    },
+    {
+     "kind": "name",
+     "value": "Choose images"
+    },
+    {
+     "kind": "text",
+     "value": "Choose JPEG or WebP…"
+    },
+    {
+     "kind": "name",
+     "value": "Import preview"
+    },
+    {
+     "kind": "attr",
+     "value": "data-included"
+    },
+    {
+     "kind": "text",
+     "value": "View in Projects"
+    },
+    {
+     "kind": "text",
+     "value": "Editing rights clears the selected files."
     }
    ],
    "states": [
-    "the rights statement is one titled card under the page title and above the steps; choose files → check → import with progress; conflicts need a decision per item before importing",
-    "importing, imported (Import more), undone and failed states; Undo import reverts the last import",
-    "status region announces progress"
+    "Choose rights before selecting project images. Optional on-device conversion accepts JPEG and still WebP as PNG. Changing rights during review clears selected files",
+    "Review previews and inclusion checkboxes, resolve conflicts and follow progress. Busy or unconfirmed writes lock rights. Failure and unknown results need separate handling",
+    "View in Projects targets the first imported screen in a durable workspace. Import more resets selection. Undo import changes import records and leaves saved screen versions in Projects"
    ],
-   "keyboard": [],
+   "keyboard": [
+    "Tab to rights fields, picker and inclusion checkboxes. Step headings receive focus as the workflow advances"
+   ],
    "shared": [
     "Button",
     "InlineNotice"
@@ -9402,7 +10181,8 @@
     "modules/design/connector/design-module.ts",
     "modules/design/app/compose/closure-views.tsx",
     "modules/design/app/compose/closure-workspace.ts",
-    "apps/desktop/src/interactive-runtime.ts"
+    "apps/desktop/src/interactive-runtime.ts",
+    "modules/design/app/sections/runs/pipeline-evidence.ts"
    ],
    "selectors": [
     {
@@ -9461,7 +10241,8 @@
     "Only project requests with frozen packets appear. The empty state offers a route back to Requests",
     "Packet cards show destination, reported time, timeline, stale status and host, model and digest details. Different host or model flags variance",
     "Refresh status and Resolve unknown depend on connector readback. An unknown delivery stays ineligible for repeat send. Back to request returns to Requests",
-    "The desktop adapter starts disconnected and filters to delivery-qualified destinations. Neither a connector panel nor example simulation proves connectivity or dispatch"
+    "The desktop adapter starts disconnected and filters to delivery-qualified destinations. Neither a connector panel nor example simulation proves connectivity or dispatch",
+    "Connector returns require an exact request, packet, digest and destination, an accepted attempt and matching receipt, and a single decisive completed result with verified digest. Inconsistent source, model or qualification can leave an unknown status without a return"
    ],
    "keyboard": [],
    "shared": [
@@ -9478,6 +10259,14 @@
      "state": "unverified",
      "note": "existing map records the Design core journeys as unverified at the recovery head",
      "ref": "design-core.md"
+    },
+    {
+     "journey": "Inspect mismatched receipt, packet and evidence cases without retrying an uncertain delivery",
+     "state": "unverified"
+    },
+    {
+     "journey": "Inspect a held receipt and a result for a different frozen version, then reconcile without resending",
+     "state": "unverified"
     }
    ]
   },
@@ -9503,7 +10292,9 @@
     "modules/design/app/compose/views/ProjectsView.tsx",
     "modules/design/app/compose/views/FlowsView.tsx",
     "apps/desktop/electron/preview/host.ts",
-    "apps/desktop/electron/preview/status.ts"
+    "apps/desktop/electron/preview/status.ts",
+    "modules/design/app/compose/source-binding.ts",
+    "modules/design/app/compose/views/SourceBinding.tsx"
    ],
    "selectors": [
     {
@@ -9598,11 +10389,23 @@
      "kind": "name",
      "value": "Show preview",
      "role": "button"
+    },
+    {
+     "kind": "text",
+     "value": "Save captures to"
+    },
+    {
+     "kind": "text",
+     "value": "Saved preview unavailable."
+    },
+    {
+     "kind": "text",
+     "value": "Saving captures to"
     }
    ],
    "states": [
     "Non-sample Projects shows the panel for an open session, external choices, catalog choices without an active project or a connection error. Flows can show it for a session, an eligible source or an error",
-    "Selecting a grouped website or web prototype changes context and saves only its source identity. Open live preview or Resume requires a usable target and desktop support. Missing, offline, conflicting and unavailable entries explain why",
+    "Choose a grouped website or prototype and check the capture destination. Open live preview and Resume recheck the target and need desktop support. An unavailable bookmark retains its source identity. Missing, offline, conflicting and unavailable entries explain why",
     "Back, Forward and Go navigate within the site. Resize preview reopens the current route at Phone, Tablet, Desktop or Wide. In-session page history is separate from the bookmark",
     "The stage fits at up to 100%. Review sits beside it at 1180 px or when a narrower stage retains enough scale. Out-of-view, hidden, editing and overlay states hide the native surface",
     "Browse is the default. Pick and Cite require both a qualified session and agent support. The desktop host gates normal enablement on macOS. Crashes require close and reopen. Unknown outcomes hold further operations"
@@ -9655,7 +10458,8 @@
     "modules/design/app/compose/views/InteractiveReview.tsx",
     "modules/design/app/compose/interactive-workspace.ts",
     "modules/design/app/compose/preview-frame.ts",
-    "modules/design/app/compose/capture-thumbnail.ts"
+    "modules/design/app/compose/capture-thumbnail.ts",
+    "modules/design/app/compose/capture-persistence.ts"
    ],
    "selectors": [
     {
@@ -9697,13 +10501,27 @@
      "kind": "name",
      "value": "Save comment",
      "role": "button"
+    },
+    {
+     "kind": "text",
+     "value": "The project is saved, but this capture was not added."
+    },
+    {
+     "kind": "text",
+     "value": "Mock up area"
+    },
+    {
+     "kind": "text",
+     "value": "Comment save outcome is unresolved"
     }
    ],
    "states": [
     "Capture checks the current session and digest. Source identity, revision, route, state, viewport, scroll and image digest identify the saved version. Identical versions are reused",
-    "Capturing an external source can register a project in the gallery. Browsing alone does not. A thumbnail requires qualifying stored bytes",
+    "A verified capture registers the source project or uses the chosen destination. Registration and version storage can fail separately. Check Projects before repeating an uncertain save. A bounded thumbnail depends on the stored image",
     "Comment captures first. Mark capture uses the current saved image. The paused editor offers a Point or a Region by drag or two corners. Save comment requires a valid selection and text",
-    "Missing or mismatched image, changed frame, read-only comments and unresolved writes can block editing. Clear selection starts over. Save or Cancel returns to review"
+    "Missing or mismatched image, changed frame, read-only comments and unresolved writes can block editing. Clear selection starts over. Save or Cancel returns to review",
+    "A complete Region offers Mock up area. The visual editor starts with the selected rectangle and note",
+    "A lost comment save reply can be resolved by one read of the expected next revision with the same content and current draft. If unresolved, reopen the capture to check comments"
    ],
    "keyboard": [
     "Arrows move one unit or 20 with Shift. Enter or Space chooses a point or corner. Escape clears selection"
@@ -9728,7 +10546,8 @@
    "doc": "surfaces-design.md#design-live-capture-review",
    "entry": [
     "Live preview → Review capture",
-    "Comment editor → Save comment or Cancel"
+    "Comment editor → Save comment or Cancel",
+    "Review → Visual edit or Edit mockup on a saved visual comment"
    ],
    "destinations": [],
    "sources": [
@@ -9788,13 +10607,22 @@
      "kind": "name",
      "value": "Open Requests",
      "role": "button"
+    },
+    {
+     "kind": "text",
+     "value": "Visual edit"
+    },
+    {
+     "kind": "text",
+     "value": "Edit mockup"
     }
    ],
    "states": [
     "Before capture, review explains prerequisites. A saved version can be added to the project flow once. Open flow selects that item. Available screen locations can navigate the session",
     "Edit, revisit, remove, undo or redo a comment. Filter by revisit and choose which matching comments to include. Check anchors appears for Pick or Cite marks",
     "Review the capture reference and included comments. An earlier description needs confirmation for a changed capture. Saving requires the current version, source revision, completed edits and nonempty description",
-    "Save unsent request writes a local draft with references. Open Requests sets project context and selects the receipt only for its matching version. Neither action sends work"
+    "Save unsent request writes a local draft with references. Open Requests sets project context and selects the receipt only for its matching version. Neither action sends work",
+    "Visual edit needs a loaded image, writable comments and no unfinished note edit. Edit mockup reopens a saved visual comment"
    ],
    "keyboard": [
     "Tab through review actions. Space toggles inclusion. Back to preview restores the workbench"
@@ -9807,6 +10635,10 @@
    "evidence": [
     {
      "journey": "entry points, states and selectors derived from source (no check run)",
+     "state": "unverified"
+    },
+    {
+     "journey": "Save a mockup, check inclusion after editing and inspect its unsent proposal",
      "state": "unverified"
     }
    ]
@@ -9920,10 +10752,22 @@
     {
      "kind": "storage",
      "value": "hq.social.sidebar.v1"
+    },
+    {
+     "kind": "attr",
+     "value": "data-hosted-nav"
+    },
+    {
+     "kind": "attr",
+     "value": "data-calendar"
+    },
+    {
+     "kind": "class",
+     "value": "sd-calendar-brand"
     }
    ],
    "states": [
-    "The desktop service wrapper selects an available Social source. The shared rail owns pages and the Social row retains brand controls",
+    "Desktop delegates section navigation to the shell. Calendar moves the shared brand picker, sync indicator and notices into its controls. Other sections keep the brand row",
     "First load shows a skeleton or a failure with one Try again. A bad destination offers Open overview",
     "When unreachable, edits stay visible and saves, moves and runs pause. A failed refresh can retain stale data and a later refresh can announce recovery",
     "Reference entry shows the origin. Brand project mismatch warns without switching projects. Example mode identifies itself"
@@ -9977,7 +10821,9 @@
     "modules/social/nav/nav.css",
     "apps/desktop/src/navigation/primary.ts",
     "apps/desktop/src/shell/shell.css",
-    "apps/desktop/src/PresentationShell.tsx"
+    "apps/desktop/src/PresentationShell.tsx",
+    "apps/desktop/src/shell/section-navigation.tsx",
+    "apps/desktop/src/shell/Rail.tsx"
    ],
    "selectors": [
     {
@@ -10033,10 +10879,18 @@
     {
      "kind": "storage",
      "value": "hq.social.sidebar.v1"
+    },
+    {
+     "kind": "attr",
+     "value": "data-count"
+    },
+    {
+     "kind": "class",
+     "value": "shell-section-status"
     }
    ],
    "states": [
-    "The desktop shell projects section destinations and hides the extra page list and splitter. Switching sections can restore a remembered destination",
+    "The mounted domain publishes section counts, unsaved edits and run activity to the shell and omits its own page list and splitter. Switching sections can restore a remembered destination",
     "Standalone navigation groups Overview, Sources, Workbenches, Library, Calendar and Run history with Channels & accounts under Later",
     "Standalone counts, dirty and active-run badges accompany the current row. The 0–320 px sidebar remembers width in `hq.social.sidebar.v1`"
    ],
@@ -10063,7 +10917,8 @@
    "doc": "surfaces-social.md#social-brand-switcher",
    "entry": [
     "Social brand row on desktop",
-    "Standalone Social sidebar"
+    "Standalone Social sidebar",
+    "Desktop Calendar → Brand in the status row. Manage brands moves to Calendar options"
    ],
    "destinations": [],
    "sources": [
@@ -10071,7 +10926,8 @@
     "modules/social/nav/brand.ts",
     "modules/social/nav/SocialDomain.tsx",
     "modules/social/content/BrandManager.tsx",
-    "apps/desktop/src/shell/shell.css"
+    "apps/desktop/src/shell/shell.css",
+    "modules/social/content/Calendar.tsx"
    ],
    "selectors": [
     {
@@ -10109,13 +10965,22 @@
     {
      "kind": "text",
      "value": "Proposed link to a different HQ project. HQ did not switch."
+    },
+    {
+     "kind": "class",
+     "value": "sd-calendar-brand"
+    },
+    {
+     "kind": "text",
+     "value": "Calendar options"
     }
    ],
    "states": [
     "native select: All brands plus one option per brand; disabled until the workspace loads",
     "\"Brands unavailable\" when the workspace could not load",
     "brand choice scopes Overview, Library and Calendar and is remembered per session",
-    "linked-project line and mismatch banner when the brand names a different HQ project (RC-7)"
+    "linked-project line and mismatch banner when the brand names a different HQ project (RC-7)",
+    "The Calendar inside Social uses the shared selection. Calendar rendered without domain tools supplies a local filter"
    ],
    "keyboard": [
     "native select keys"
@@ -10136,14 +11001,15 @@
    "status": "built",
    "doc": "surfaces-social.md#social-sync-status-pill",
    "entry": [
-    "Page header of every Social section (right end)"
+    "Social section header or Calendar status row"
    ],
    "destinations": [],
    "sources": [
     "modules/social/ui/frame.tsx",
     "modules/social/ui/social-ui.css",
     "modules/social/nav/freshness.tsx",
-    "modules/social/core/session.ts"
+    "modules/social/core/session.ts",
+    "modules/social/content/Calendar.tsx"
    ],
    "selectors": [
     {
@@ -10190,6 +11056,10 @@
     {
      "kind": "text",
      "value": "Checking again never resends a run."
+    },
+    {
+     "kind": "class",
+     "value": "cal-status"
     }
    ],
    "states": [
@@ -10800,10 +11670,14 @@
     {
      "kind": "text",
      "value": "Open unsaved draft"
+    },
+    {
+     "kind": "text",
+     "value": "Planning status"
     }
    ],
    "states": [
-    "Brand, channel, planned date, Active/Archived/All and search filter the list. Clear filters resets it. Empty, no-match and unknown draft states differ",
+    "Brand, Channel, Planning status, Active/Archived/All and search filter the list. Clear filters resets it. Empty, no-match and unknown draft states differ",
     "A resizable list sits beside the composer. Below 780 px the panes alternate. A selected draft row has `aria-current`",
     "Calendar can seed a new unsaved draft or reopen an existing editor. A service outage pauses saving and keeps draft text"
    ],
@@ -11145,13 +12019,43 @@
     {
      "kind": "text",
      "value": "Last planned"
+    },
+    {
+     "kind": "attr",
+     "value": "data-view"
+    },
+    {
+     "kind": "text",
+     "value": "New draft"
+    },
+    {
+     "kind": "text",
+     "value": "Calendar options"
+    },
+    {
+     "kind": "text",
+     "value": "Open Library"
+    },
+    {
+     "kind": "text",
+     "value": "Calendar shortcuts"
+    },
+    {
+     "kind": "text",
+     "value": "No posting"
+    },
+    {
+     "kind": "class",
+     "value": "cal-summary"
     }
    ],
    "states": [
     "Agenda and a cycling Month/Week/Day button share the range controls. Session state keeps the grid, day, Agenda flag, tray width and brand. Empty ranges can link to a nearby planned date",
     "The desktop host supplies no weekStart override here, so Social starts Sunday. A host may pass Monday. Grid times use the computer zone",
     "Time editing needs `hq-editorial-timebox-v1`. Without it the time grid is read-only and date-only planning remains available. Nothing posts from Calendar",
-    "Moves check availability, draft version and Library edits. A successful change offers one Undo. Unknown saves read once and may require Review dates before further moves"
+    "Moves check availability, draft version and Library edits. A successful change offers one Undo. Unknown saves read once and may require Review dates before further moves",
+    "New draft navigates to Library. Calendar options offers Open Library, Manage brands when supplied and the Calendar shortcuts dialog",
+    "Brand shares a row with the range count, No posting, saving or Undo, and the supplied sync status"
    ],
    "keyboard": [
     "Page Up/Down changes range and T goes to today. A shows Agenda. V returns to the previous grid or cycles it. M/W/D selects a grid",
@@ -11164,7 +12068,11 @@
     "Splitter",
     "InlineNotice",
     "StatusIndicator",
-    "toast"
+    "toast",
+    "BrandSwitcher",
+    "SyncPill",
+    "Menu",
+    "Dialog"
    ],
    "covers": [
     "social-section:calendar"
@@ -11185,6 +12093,10 @@
     },
     {
      "journey": "native pointer feel, light/dark, narrow at this head",
+     "state": "unverified"
+    },
+    {
+     "journey": "Select a brand, move between Calendar and Library, open shortcuts and inspect a paused or empty range",
      "state": "unverified"
     }
    ]
@@ -11273,10 +12185,22 @@
     {
      "kind": "attr",
      "value": "data-unknown"
+    },
+    {
+     "kind": "attr",
+     "value": "data-weeks"
+    },
+    {
+     "kind": "class",
+     "value": "cal-day-time"
+    },
+    {
+     "kind": "class",
+     "value": "cal-boundary"
     }
    ],
    "states": [
-    "Month shows whole weeks. Adjacent dates are muted and today carries `aria-current=\"date\"`. Timed chips show the displayed day and start with duration",
+    "Month shows whole weeks with muted adjacent dates and today marked. Month boundaries and a lone timed draft can add heading hints as space allows",
     "Double-click a day heading to open Week. The + offers a date-only proposal. Dropping an eligible chip on a day moves its draft, keeping the displayed start for a timed draft",
     "Month and Agenda page by month. Opening a draft chip leads to the date dialog"
    ],
@@ -11526,11 +12450,16 @@
     {
      "kind": "attr",
      "value": "data-drop-date"
+    },
+    {
+     "kind": "text",
+     "value": "Choose a date"
     }
    ],
    "states": [
     "The visible month groups drafts by displayed date. Headings open Day. Dated groups accept eligible drops. The grid button returns to the remembered layout",
-    "An empty month points to the undated tray, a nearby planned date or the lack of matching active drafts"
+    "An empty month points to the undated tray, a nearby planned date or the lack of matching active drafts",
+    "Choose a date on empty Agenda returns to Month and targets the keyboard date. Offline copy explains paused moves"
    ],
    "keyboard": [
     "Page Up/Down pages by month. V returns to the grid. Enter on a date opens Day"
@@ -11599,12 +12528,21 @@
     {
      "kind": "text",
      "value": "No active drafts"
+    },
+    {
+     "kind": "class",
+     "value": "cal-tray-toggle"
+    },
+    {
+     "kind": "class",
+     "value": "cal-tray-hint"
     }
    ],
    "states": [
     "Active undated drafts follow the brand filter. The empty states distinguish all planned from no active drafts",
     "Select a chip to plan it, drag to a date or supported time, or drop a planned draft here to clear its date and time",
-    "The tray remembers width in session up to 420 px. Below 72 px it collapses. Show undated drafts restores it"
+    "The tray remembers width in session up to 420 px. Below 72 px it collapses. Show undated drafts restores it",
+    "A collapsed tray keeps its heading and toggle. The expanded tray gives planning or offline guidance"
    ],
    "keyboard": [
     "splitter keys per shared Splitter"
@@ -11780,12 +12718,16 @@
     {
      "kind": "text",
      "value": "Open Weekly plan"
+    },
+    {
+     "kind": "attr",
+     "value": "data-hosted-nav"
     }
    ],
    "states": [
     "Home opens Status board and lists opens By date. The weekly alias uses the Week page. A calendar month sets the initial period",
     "Work keeps the last page, filters, scroll and unsent capture in session. Item detail opens over the last page",
-    "Detail has a collapsible splitter. Below 720 px of work area a Dialog sheet makes the page inert. Desktop CSS hides the module navigation and its splitter",
+    "The detail pane has a collapsible splitter. Below 720 px of Work area a dialog sheet makes the page inert. A hosted Work domain omits its own navigation and splitter",
     "The heading names the page. Return context identifies the source of a reference. Planner items span projects",
     "Loading, unreachable Planner and unknown destination have separate states"
    ],
@@ -11836,7 +12778,9 @@
     "modules/work/nav/nav.css",
     "apps/desktop/src/navigation/primary.ts",
     "apps/desktop/src/shell/shell.css",
-    "modules/work/capture/landing.ts"
+    "modules/work/capture/landing.ts",
+    "apps/desktop/src/shell/Rail.tsx",
+    "apps/desktop/src/shell/section-navigation.tsx"
    ],
    "selectors": [
     {
@@ -11906,7 +12850,7 @@
     }
    ],
    "states": [
-    "The shell projects Work NAV_ITEMS into the primary tree and hides the duplicate Work column. Item detail follows the last page. Parsed plan IDs have no matching shell row",
+    "Work publishes Inbox and Review counts, shortcuts, capture and undo to the shell. Item detail keeps the page behind it. The weekly alias highlights Weekly plan. Other plan IDs have no current row",
     "Standalone groups Views, Boards and Planner include Weekly plan under Boards. The current page has `aria-current=\"page\"`",
     "Standalone Inbox counts give way to shortcut hints on hover or focus. A visible Status board entry can receive capture feedback"
    ],
@@ -11938,7 +12882,8 @@
     "modules/work/nav/ToolbarCapture.tsx",
     "modules/work/nav/WorkDomain.tsx",
     "modules/work/nav/nav.css",
-    "modules/work/capture/capture.css"
+    "modules/work/capture/capture.css",
+    "modules/work/capture/toolbarHelp.ts"
    ],
    "selectors": [
     {
@@ -12006,16 +12951,39 @@
     {
      "kind": "text",
      "value": "Remove date"
+    },
+    {
+     "kind": "class",
+     "value": "wd-filter-toggle"
+    },
+    {
+     "kind": "class",
+     "value": "wd-filter-set"
+    },
+    {
+     "kind": "class",
+     "value": "wd-filter-count"
+    },
+    {
+     "kind": "attr",
+     "value": "data-hold-help"
+    },
+    {
+     "kind": "attr",
+     "value": "data-help-dismissed"
     }
    ],
    "states": [
-    "Search, Kind, Horizon and Area filter planning. Clear one or all. Narrow toolbars fold the filter set. Planner settings and unsupported custom lists omit it",
+    "Filters opens a row for Search, Kind, Horizon and Area. The count stays visible while closed. Values persist in the Work session. Clear one or all. Planner settings and unsupported list IDs omit filters",
     "Enter captures a title to Inbox. A date suggestion needs Add date. Calendar and Weekly plan can prefill the date chip",
-    "Status or date… expands the current title and exact date when idle. The toolbar keeps the draft across navigation and shows Planner errors"
+    "Status or date… expands the current title and exact date when idle. The toolbar keeps the draft across navigation and shows Planner errors",
+    "When a press leaves the focused capture field, its help can keep its space through release so the card or filter target stays still"
    ],
    "keyboard": [
     "Enter submits the toolbar form",
-    "N outside typing opens full Capture"
+    "N outside typing opens full Capture",
+    "Opening Filters focuses search. Escape in the group or Enter in search folds it and returns focus to the toggle",
+    "Escape dismisses capture help until input or focus returns"
    ],
    "shared": [
     "Button",
@@ -12025,6 +12993,10 @@
    "evidence": [
     {
      "journey": "entry points, states and selectors derived from source (no check run)",
+     "state": "unverified"
+    },
+    {
+     "journey": "Press Set time while quick capture has focus, cancel a second press and check for a single action",
      "state": "unverified"
     }
    ]
@@ -12130,7 +13102,8 @@
     "Try again reads once, in the bar with a snapshot or on the initial unavailable page. Checking… prevents a second press",
     "The indicator or recovery notice owns the read-only Check. A possible match is flagged. Apply appears only after Check proves the request was not applied and the store allows it",
     "Queue held stops further checks and sends. Stop tracking dismisses the record without confirming the write",
-    "Example data discloses the sample Planner"
+    "Example data discloses the sample Planner",
+    "The example marker can reveal its note on hover or focus. Click pins the note"
    ],
    "keyboard": [
     "Escape closes the example note"
@@ -12487,10 +13460,22 @@
     {
      "kind": "text",
      "value": "Remove this date"
+    },
+    {
+     "kind": "text",
+     "value": "Calendar date options"
+    },
+    {
+     "kind": "name",
+     "value": "Dates without a set day"
+    },
+    {
+     "kind": "class",
+     "value": "wv-cal-options"
     }
    ],
    "states": [
-    "Agenda and a cycling Month/Week/Day button share the range bar. Filter date kinds and finished items. Coarse dates stay grouped by period",
+    "Agenda and Month/Week/Day share a range bar. Calendar date options groups date kinds and finished items. Coarse dates remain in their period band",
     "Resize or collapse the Unscheduled sidebar (0–420 px). Schedule by kind on the target day, open the editor or drop onto a day or time to choose a kind",
     "Enter on a chip opens options. A day date can be edited here. Other precision levels link to detail. Moving to the tray removes the selected date",
     "Week and Day show the Planner zone. Drag or resize a timed entry at either edge. All-day conversion clears its clock. Moves use guarded date updates with Undo",
@@ -13033,19 +14018,45 @@
     {
      "kind": "text",
      "value": "Sort in Review"
+    },
+    {
+     "kind": "text",
+     "value": "Weekly planning shortcuts"
+    },
+    {
+     "kind": "attr",
+     "value": "data-overdue"
+    },
+    {
+     "kind": "attr",
+     "value": "data-paused"
+    },
+    {
+     "kind": "class",
+     "value": "wv-plan-drop-badge"
+    },
+    {
+     "kind": "class",
+     "value": "wv-plan-time"
+    },
+    {
+     "kind": "class",
+     "value": "wv-week-summary"
     }
    ],
    "states": [
     "Filtered live, open items outside On hold appear once per visible day or ISO week date. Grouped Backlog holds those without a matching date. Inbox captures offer Sort in Review",
-    "Seven days follow Planner week start. This week, no day holds week dates. Overdue and overlapping entries get labels. Day headings stack at 780 px and Backlog moves above the days at 560 px",
+    "Seven days follow Planner week start. This week, no day holds week dates. Overdue and overlap labels accompany planned counts. The days stack at 30 em of day area. Backlog moves above the days at 560 px of week area",
     "Drag or Plan for… changes the represented date. Week clears the clock and zone. Backlog removes only that date. A new date defaults to Target",
     "Date kind, Set time or Edit time, Done and Undo use planning controls. Each + focuses toolbar capture with the corresponding day, week or no date",
-    "View hours opens Calendar Week. A day heading opens Day on double-click or keyboard activation"
+    "View hours opens Calendar Week. A day heading opens Day on double-click or keyboard activation",
+    "Weekly planning shortcuts explains movement, capture and scheduling. Drag previews the drop effect. Touch uses a 320 ms hold. Escape or a lost window cancels the gesture. Paused cards explain why they cannot move"
    ],
    "keyboard": [
     "Page Up/Down changes weeks, T returns to this week and W opens hours",
     "Enter opens a focused card. P opens the planning menu. Alt+←/→ steps within the week. Alt+→ can place a Backlog or week card",
-    "Enter or Space on a day heading opens Day"
+    "Enter or Space on a day heading opens Day",
+    "Up/Down moves among cards. S opens scheduling. Shift+Enter on a day seeds toolbar capture. Escape cancels dragging"
    ],
    "shared": [
     "PageHeader",
@@ -13060,6 +14071,10 @@
    "evidence": [
     {
      "journey": "entry points, states and selectors derived from source (no check run)",
+     "state": "unverified"
+    },
+    {
+     "journey": "Use the keyboard and a touch hold to move a card, cancel a drag and preserve an exact date through capture",
      "state": "unverified"
     }
    ]
@@ -13101,7 +14116,7 @@
     }
    ],
    "states": [
-    "The weekly ID opens the same date-backed Weekly plan as `board/week`",
+    "The weekly ID renders and highlights the same Weekly plan as `board/week`",
     "Other accepted list IDs show Custom list unavailable. Open Weekly plan goes to `board/week` without creating a list"
    ],
    "keyboard": [],
@@ -13205,7 +14220,8 @@
    "status": "built",
    "doc": "surfaces-work.md#work-card-detail",
    "entry": [
-    "Open from a board card (Enter or title), List title, Glance, Calendar, Timeline, Review; destination `item/<itemId>`"
+    "Open from a board card (Enter or title), List title, Glance, Calendar, Timeline, Review; destination `item/<itemId>`",
+    "Plan review → Open card or a confirmed linked creation"
    ],
    "destinations": [
     "item/<itemId>"
@@ -13220,7 +14236,9 @@
     "modules/work/detail/References.tsx",
     "modules/work/detail/detail-state.ts",
     "modules/work/detail/edits.ts",
-    "modules/work/detail/detail.css"
+    "modules/work/detail/detail.css",
+    "modules/work/references/WorkLinks.tsx",
+    "modules/work/references/review.ts"
    ],
    "selectors": [
     {
@@ -13296,7 +14314,8 @@
     "side pane beside the page, or the shared Dialog sheet below 720 px",
     "fields Why, Priority, Kind, Horizon, dates, labels, checklist, notes, HQ links, references",
     "save indicator: Unsaved changes / Saving… / Saved / Save result unknown / Offline · kept on this device",
-    "changed elsewhere and archived banners; item missing from the snapshot title; loading the Planner"
+    "changed elsewhere and archived banners; item missing from the snapshot title; loading the Planner",
+    "Design review links use a neutral snapshot. Work separates links for the active Design project from ordinary workspace links and read-only entries"
    ],
    "keyboard": [
     "checklist rows reorder with Move step up/down; Escape closes the sheet and restores focus to the card"
@@ -13324,7 +14343,8 @@
    "entry": [
     "N outside typing or Status or date… in the toolbar",
     "Board column add",
-    "Weekly plan + or Calendar date and time gestures through the toolbar"
+    "Weekly plan + or Calendar date and time gestures through the toolbar",
+    "Design → Requests → Plan review opens a separate linked capture"
    ],
    "destinations": [],
    "sources": [
@@ -13337,7 +14357,10 @@
     "modules/work/nav/keys.ts",
     "modules/work/nav/WorkDomain.tsx",
     "modules/work/nav/ToolbarCapture.tsx",
-    "modules/work/board/SyncStatus.tsx"
+    "modules/work/board/SyncStatus.tsx",
+    "apps/desktop/src/shell/Rail.tsx",
+    "apps/desktop/src/shell/section-navigation.tsx",
+    "modules/work/capture/review.ts"
    ],
    "selectors": [
     {
@@ -13384,16 +14407,38 @@
     {
      "kind": "text",
      "value": "Status or date…"
+    },
+    {
+     "kind": "attr",
+     "value": "data-wk-capture-target"
+    },
+    {
+     "kind": "text",
+     "value": "Plan review"
+    },
+    {
+     "kind": "text",
+     "value": "Review design request"
+    },
+    {
+     "kind": "text",
+     "value": "Create in Work"
+    },
+    {
+     "kind": "text",
+     "value": "Open card"
     }
    ],
    "states": [
     "Capture requires a title. Inbox is the default. Board add sets its own starting status. Suggested dates require confirmation",
     "Expanding the toolbar keeps the title and exact date including a proposed time range. Remove date clears the chip. Consuming the draft clears only the matching toolbar state",
-    "Capture feedback targets a visible Inbox list or standalone Status board entry when present. An unreachable Planner can offer explicit local draft retention",
-    "HQ drafts lists local drafts. Unknown outcomes go through the Work Check path without automatic resubmission"
+    "Capture feedback can target the Inbox list, Status board entry or current Work rail button. Ordinary offline capture can explicitly retain an HQ draft",
+    "HQ drafts lists local drafts. Unknown outcomes go through the Work Check path without automatic resubmission",
+    "Plan review seeds Review design request. It requires an online Planner with HQ links and an exact request revision. Existing matches offer Open card. Example, pending, held, changed or unsupported states can prevent creation",
+    "Create in Work rechecks both owners and validates the returned link before opening its card. Unverified saves require checking Work. This path has no offline draft or Save and add another"
    ],
    "keyboard": [
-    "N opens; Escape closes; Enter submits from the title"
+    "N opens ordinary capture. Escape dismisses an idle dialog. Enter saves from the title and Shift+Enter adds another in ordinary capture. Linked review requires Create in Work"
    ],
    "shared": [
     "Dialog",
@@ -13404,6 +14449,10 @@
    "evidence": [
     {
      "journey": "entry points, states and selectors derived from source (no check run)",
+     "state": "unverified"
+    },
+    {
+     "journey": "Check explicit review creation, an existing linked card, missing capability and an unconfirmed reply",
      "state": "unverified"
     }
    ]
@@ -13417,7 +14466,8 @@
    "entry": [
     "Palette cross-HQ search and resolved Work links",
     "Wiki reader → Find in Work → submit a title → open a result",
-    "Card detail → HQ links"
+    "Card detail → HQ links",
+    "Open a linked Design request from a Work card"
    ],
    "destinations": [],
    "sources": [
@@ -13432,7 +14482,9 @@
     "apps/desktop/src/references.ts",
     "apps/desktop/src/PresentationShell.tsx",
     "apps/desktop/src/navigation/ReturnPill.tsx",
-    "modules/work/detail/CardDetail.tsx"
+    "modules/work/detail/CardDetail.tsx",
+    "modules/work/references/WorkLinks.tsx",
+    "modules/work/references/review.ts"
    ],
    "selectors": [
     {
@@ -13471,12 +14523,17 @@
     {
      "kind": "class",
      "value": "hq-return-pill"
+    },
+    {
+     "kind": "route",
+     "value": "requests/requests"
     }
    ],
    "states": [
     "The provider searches workspace item titles. Resolution may open `item/<itemId>` over the last Work page. Stale or unavailable resolution can leave a read-only notice",
     "From a Wiki lookup the shell retains the page as the return destination. From a Work card a resolved Wiki link can instead retain Work as the origin. Back restores that frame",
-    "Adding and removing HQ links needs Planner reference support and an available editor. Link to… also needs the reference port. Navigation starts no run"
+    "Adding and removing HQ links needs Planner reference support and an available editor. Link to… also needs the reference port. Navigation starts no run",
+    "Current request links use the active Design project and omit private title updates. A mismatched project or unresolved target stays read-only. Back can return to the original Work item"
    ],
    "keyboard": [],
    "shared": [
@@ -13526,7 +14583,9 @@
     "apps/desktop/src/navigation/primary.ts",
     "apps/desktop/src/preview/composition.tsx",
     "modules/wiki/ui/src/setup.ts",
-    "modules/wiki/ui/src/view-sidebar.ts"
+    "modules/wiki/ui/src/view-sidebar.ts",
+    "apps/desktop/src/shell/Rail.tsx",
+    "apps/desktop/src/shell/section-navigation.tsx"
    ],
    "selectors": [
     {
@@ -13568,17 +14627,34 @@
     {
      "kind": "attr",
      "value": "data-return-key"
+    },
+    {
+     "kind": "name",
+     "value": "Wiki sections"
+    },
+    {
+     "kind": "class",
+     "value": "wiki-sections"
+    },
+    {
+     "kind": "attr",
+     "value": "data-hq-nav-id"
+    },
+    {
+     "kind": "class",
+     "value": "wiki-side-state"
     }
    ],
    "states": [
     "The desktop injects a read-only Wiki service, Settings action, shell references and toast port. The restricted browser preview substitutes an unavailable page",
     "The module fills the workspace and owns scrolling. A shell domain change remounts the view. Its session and cache live on the view factory and survive those remounts",
     "Home, topics, search and page destinations use namespace-aware navigation. An invalid destination falls back to Home with a reason. Ambiguous choices can be local history entries",
-    "The inner sidebar remains visible on wide surfaces. Browse opens it as an overlay at 839 px and below. The shell has its own domain navigation"
+    "On desktop, Wiki sections render in the rail or Navigation sheet after setup. Repository status, recent pages and Wiki settings belong to the Wiki branch. Standalone Wiki keeps its inline sidebar or Browse drawer"
    ],
    "keyboard": [
     "/ focuses Wiki search outside typing. Ctrl/⌘+K belongs to the shell",
-    "Alt+←/→ moves within Wiki history when possible. At the boundary the shell can handle reference Back"
+    "Alt+←/→ moves within Wiki history when possible. At the boundary the shell can handle reference Back",
+    "In hosted Wiki sections use Up/Down, Home or End among buttons"
    ],
    "shared": [
     "WikiSetupGate",
@@ -13765,7 +14841,7 @@
    ],
    "states": [
     "Back and Forward follow up to 100 in-session entries. A focusable group explains each disabled direction. History focuses the current step and lists newest first",
-    "Breadcrumb actions depend on location. At 559 px and below only the current crumb remains. Narrow layouts add Browse. The search field switches between suggestions and live results",
+    "Breadcrumb actions depend on location. At 559 px and below only the current crumb remains. Standalone narrow layouts add Browse. The hosted top bar relies on shell navigation. Search switches between suggestions and live results",
     "A history jump tries to restore scroll, focused return key and saved search scope. A live query replaces its entry. Choosing a page before that replacement still records the typed query"
    ],
    "keyboard": [
@@ -14645,6 +15721,616 @@
    "evidence": [
     {
      "journey": "entry points, states and selectors derived from source (no check run)",
+     "state": "unverified"
+    }
+   ]
+  },
+  {
+   "id": "design.enrolled-catalog",
+   "title": "Design enrolled project catalog",
+   "domain": "design",
+   "status": "built",
+   "doc": "surfaces-design.md#design-enrolled-project-catalog",
+   "entry": [
+    "Settings → Projects & Jones → enroll or refresh a gallery or Jones catalog",
+    "Projects → source tile, Discovery → source details or Interactive project → Source"
+   ],
+   "destinations": [],
+   "sources": [
+    "modules/design/app/compose/enrolled-catalog.ts",
+    "modules/design/app/compose/enrolled-catalog-service.ts",
+    "modules/design/app/compose/catalog-read-port.ts",
+    "modules/design/app/compose/views/DiscoveryView.tsx",
+    "modules/design/app/compose/views/ProjectsView.tsx",
+    "modules/design/app/compose/source-binding.ts",
+    "apps/desktop/electron/sources/host.ts",
+    "apps/desktop/electron/sources/registry.ts",
+    "apps/desktop/electron/jones-code/projects.ts"
+   ],
+   "selectors": [
+    {
+     "kind": "text",
+     "value": "Catalog status"
+    },
+    {
+     "kind": "text",
+     "value": "Saved sources unavailable."
+    },
+    {
+     "kind": "text",
+     "value": "Duplicate source identity."
+    },
+    {
+     "kind": "text",
+     "value": "Refresh this source to verify its destination."
+    },
+    {
+     "kind": "text",
+     "value": "Preview not confirmed by the latest refresh."
+    }
+   ],
+   "states": [
+    "Project tiles and Discovery consume bounded display metadata. Identity, generation and duplicate checks can exclude a row. A fresh listing becomes stale if the snapshot date is missing or older than 15 minutes",
+    "A failed read can leave saved metadata visible. Interactive choices require a separate eligible target. Duplicate, stale, missing, offline or unverified sources can block launch. A remote Jones entry cannot direct the preview to a device-local listener",
+    "Open source details to inspect folder, revision and catalog status. A source entry alone creates no saved project"
+   ],
+   "keyboard": [
+    "Close source details restores the tile when available"
+   ],
+   "shared": [
+    "SectionFrame",
+    "DiscoveryCatalog",
+    "ProjectsSection"
+   ],
+   "covers": [],
+   "evidence": [
+    {
+     "journey": "Enroll, refresh, go offline, inspect retained rows and reconnect without opening an unconfirmed target",
+     "state": "unverified"
+    }
+   ]
+  },
+  {
+   "id": "design.capture-destination",
+   "title": "Design capture destination",
+   "domain": "design",
+   "status": "built",
+   "doc": "surfaces-design.md#design-capture-destination",
+   "entry": [
+    "Interactive project → eligible enrolled source → Save captures to"
+   ],
+   "destinations": [],
+   "sources": [
+    "modules/design/app/compose/views/InteractivePanel.tsx",
+    "modules/design/app/compose/views/SourceBinding.tsx",
+    "modules/design/app/compose/source-binding.ts",
+    "modules/design/app/compose/interactive-workspace.ts",
+    "modules/design/app/compose/project-previews.ts"
+   ],
+   "selectors": [
+    {
+     "kind": "text",
+     "value": "Save captures to"
+    },
+    {
+     "kind": "text",
+     "value": "Keep separate"
+    },
+    {
+     "kind": "text",
+     "value": "Link project"
+    },
+    {
+     "kind": "text",
+     "value": "Replace link"
+    },
+    {
+     "kind": "text",
+     "value": "Unlink project"
+    },
+    {
+     "kind": "text",
+     "value": "Missing project"
+    },
+    {
+     "kind": "storage",
+     "value": "design/projects/source-bindings"
+    }
+   ],
+   "states": [
+    "Keep separate leaves captures with the source. Choose a saved project and use Link project, Replace link or Unlink project. Duplicate names include IDs. Earlier captures stay in place",
+    "A missing linked project requires replacement or unlinking. An unsaved choice blocks switching sources and other launches. Saving checks source identity and binding revision, then refreshes and reselects the source",
+    "Changed, unavailable or ambiguous reads require checking the destination before capture. Saved website links and project metadata links use other controls"
+   ],
+   "keyboard": [
+    "Escape in the changed selector restores the saved destination"
+   ],
+   "shared": [
+    "InteractiveAction",
+    "SourceBinding"
+   ],
+   "covers": [],
+   "evidence": [
+    {
+     "journey": "Pair to an existing project, reject a stale write, replace and unlink, then reopen earlier versions",
+     "state": "unverified"
+    }
+   ]
+  },
+  {
+   "id": "design.visual-edit",
+   "title": "Design visual edit",
+   "domain": "design",
+   "status": "built",
+   "doc": "surfaces-design.md#design-visual-edit",
+   "entry": [
+    "Live preview → capture → Review → Visual edit",
+    "Comment on capture → Region → Mock up area",
+    "A saved visual comment → Edit mockup"
+   ],
+   "destinations": [],
+   "sources": [
+    "modules/design/app/compose/views/InteractiveReview.tsx",
+    "modules/design/app/compose/views/InteractiveEdit.tsx",
+    "modules/design/app/compose/views/InteractiveEditFields.tsx",
+    "modules/design/app/compose/views/InteractiveEditStage.tsx",
+    "modules/design/app/compose/visual-edits.ts",
+    "modules/design/app/compose/views/InteractiveEdit.css",
+    "modules/design/app/compose/views/InteractiveCapture.tsx"
+   ],
+   "selectors": [
+    {
+     "kind": "name",
+     "value": "Edit captured image"
+    },
+    {
+     "kind": "name",
+     "value": "Visual edit properties"
+    },
+    {
+     "kind": "name",
+     "value": "Replacement text"
+    },
+    {
+     "kind": "name",
+     "value": "Mockup zoom"
+    },
+    {
+     "kind": "name",
+     "value": "Compare capture"
+    },
+    {
+     "kind": "text",
+     "value": "Save visual edit"
+    },
+    {
+     "kind": "text",
+     "value": "Update visual edit"
+    },
+    {
+     "kind": "text",
+     "value": "Discard draft"
+    },
+    {
+     "kind": "text",
+     "value": "Match source area"
+    },
+    {
+     "kind": "text",
+     "value": "Mock up area"
+    },
+    {
+     "kind": "text",
+     "value": "Visual edit"
+    },
+    {
+     "kind": "text",
+     "value": "Edit mockup"
+    }
+   ],
+   "states": [
+    "Draw or select an area on the captured image. Set replacement text, alignment, weight, fill, text color, radius and position in document pixels. Sample from the original and compare Original and Mockup at fit, 100% or 200%",
+    "Save visual edit records a version-bound region comment. Reopening updates its note while retaining the original anchor and inclusion choice. The site and capture stay unchanged",
+    "Missing pixels, incomplete input, a changed capture or a held save can block edits. A dirty close offers Keep editing or Discard draft"
+   ],
+   "keyboard": [
+    "Arrows move, Option+arrows resize and Shift steps by 10 px. Enter or Space acts on the board. Escape cancels a pending corner or drag. Undo and Redo have buttons"
+   ],
+   "shared": [
+    "Dialog",
+    "SegmentedControl",
+    "TextArea"
+   ],
+   "covers": [],
+   "evidence": [
+    {
+     "journey": "Create, compare, save and reopen a visual comment, then change the capture and check the stale draft",
+     "state": "unverified"
+    }
+   ]
+  },
+  {
+   "id": "overlay.walkthrough",
+   "title": "Saved screen walkthrough",
+   "domain": "overlay",
+   "status": "built",
+   "doc": "surfaces-overlays.md#saved-screen-walkthrough",
+   "entry": [
+    "Projects → selected version → Play",
+    "Canvas → select a saved screen → Play from here"
+   ],
+   "destinations": [],
+   "sources": [
+    "modules/design/app/compose/views/ScreenActions.tsx",
+    "modules/design/app/compose/views/ScreenPlayback.tsx",
+    "modules/design/app/compose/screen-actions.ts",
+    "modules/design/flows/src/views.ts"
+   ],
+   "selectors": [
+    {
+     "kind": "class",
+     "value": "hqd-walkthrough"
+    },
+    {
+     "kind": "name",
+     "value": "Play in flow"
+    },
+    {
+     "kind": "text",
+     "value": "Quick play"
+    },
+    {
+     "kind": "text",
+     "value": "Save as flow"
+    },
+    {
+     "kind": "name",
+     "value": "Flow name"
+    },
+    {
+     "kind": "text",
+     "value": "Back to playback"
+    },
+    {
+     "kind": "text",
+     "value": "Opening walkthrough…"
+    }
+   ],
+   "states": [
+    "Requires a saved capture. Play in flow selects between matching saved flows at the exact step. Otherwise Quick play pins the chosen version and uses the latest eligible screens from other views",
+    "Save as flow → Flow name → Save flow persists a quick walkthrough. Stale or uncertain results lock resubmission. Failed loading offers Try again",
+    "Comment opens a pinned review. Back to playback resumes it. Closing the walkthrough returns to the original selection"
+   ],
+   "keyboard": [
+    "Tab through dialog controls. Left and Right step through the player. C opens review when available"
+   ],
+   "shared": [
+    "Dialog",
+    "Portal",
+    "SavedScreenReview"
+   ],
+   "covers": [],
+   "evidence": [
+    {
+     "journey": "Play an older version through both entry points, comment, return, then save a quick walkthrough",
+     "state": "unverified"
+    }
+   ]
+  },
+  {
+   "id": "overlay.canvas-hotspot",
+   "title": "Canvas hotspot editor",
+   "domain": "overlay",
+   "status": "built",
+   "doc": "surfaces-overlays.md#canvas-hotspot-editor",
+   "entry": [
+    "Canvas → Link screens → select target and source flow → Set hotspot",
+    "Select a saved flow link → Enter, double-click or Inspector → Edit hotspot"
+   ],
+   "destinations": [],
+   "sources": [
+    "modules/design/canvas/src/view/ConnectHotspot.tsx",
+    "modules/design/canvas/src/view/CanvasWorkspace.tsx",
+    "modules/design/canvas/src/view/useConnect.ts",
+    "modules/design/app/compose/board-connect-port.ts"
+   ],
+   "selectors": [
+    {
+     "kind": "text",
+     "value": "Set hotspot"
+    },
+    {
+     "kind": "text",
+     "value": "Edit hotspot"
+    },
+    {
+     "kind": "attr",
+     "value": "data-hotspot-surface"
+    },
+    {
+     "kind": "text",
+     "value": "Link area in pixels"
+    },
+    {
+     "kind": "text",
+     "value": "Save link"
+    },
+    {
+     "kind": "text",
+     "value": "Save hotspot"
+    }
+   ],
+   "states": [
+    "Drag or click to position an area. Other links appear as dashed areas. A missing preview still allows pixel fields",
+    "Save link or Save hotspot checks the draft and source. A changed or uncertain result blocks another save until reconciled. Cancel leaves the draft unapplied"
+   ],
+   "keyboard": [
+    "Arrows move, Shift+arrows resize, Ctrl/⌘Z and Ctrl/⌘Shift+Z undo and redo area edits on the surface"
+   ],
+   "shared": [
+    "Portal",
+    "Dialog",
+    "TextField"
+   ],
+   "covers": [],
+   "evidence": [
+    {
+     "journey": "Draw and type an area, undo, save, reopen and check a competing change",
+     "state": "unverified"
+    }
+   ]
+  },
+  {
+   "id": "design.thread-handoff",
+   "title": "Design review handoff",
+   "domain": "design",
+   "status": "built",
+   "doc": "surfaces-design.md#design-review-handoff",
+   "entry": [
+    "Requests → eligible draft → Review handoff when the workspace supplies a review host"
+   ],
+   "destinations": [],
+   "sources": [
+    "modules/design/app/sections/requests/View.tsx",
+    "modules/design/app/sections/requests/ThreadHandoff.tsx",
+    "modules/design/app/sections/requests/handoff.ts",
+    "modules/design/app/compose/closure-views.tsx",
+    "apps/desktop/electron/jones-code/review.ts"
+   ],
+   "selectors": [
+    {
+     "kind": "text",
+     "value": "Review handoff"
+    },
+    {
+     "kind": "text",
+     "value": "Dispatcher is ready"
+    },
+    {
+     "kind": "text",
+     "value": "Slot revision"
+    },
+    {
+     "kind": "text",
+     "value": "Choose another thread"
+    },
+    {
+     "kind": "name",
+     "value": "Jones Code project"
+    },
+    {
+     "kind": "name",
+     "value": "Thread to check"
+    },
+    {
+     "kind": "text",
+     "value": "Includes someone else’s feedback"
+    },
+    {
+     "kind": "text",
+     "value": "Could remove data or access"
+    },
+    {
+     "kind": "text",
+     "value": "Text to copy"
+    },
+    {
+     "kind": "text",
+     "value": "Freeze, copy and open thread"
+    },
+    {
+     "kind": "text",
+     "value": "Copy text only"
+    },
+    {
+     "kind": "text",
+     "value": "Back to destinations"
+    },
+    {
+     "kind": "text",
+     "value": "Freeze and copy text"
+    },
+    {
+     "kind": "text",
+     "value": "Copy and open thread"
+    },
+    {
+     "kind": "text",
+     "value": "Copy review text only"
+    }
+   ],
+   "states": [
+    "Read the proposed text, environment and destination. A ready Dispatcher with a matching slot revision can be suggested. Unbound, routing, needs reset or unverifiable status leaves no such suggestion. The downstream thread is unknown",
+    "Choose a verified saved thread or Choose another thread → Jones Code project → Thread to check. Dispatcher is available only through its ready slot. External feedback restricts the choice to Dispatcher or text only. Potential removal of data or access is flagged independently",
+    "An unassigned request needs resolved storage, no prior delivery and no selected attachments. Recheck sources and any target, freeze locally if needed, verify before copying and check the thread again at open. Changed choices, copy uncertainty, copied-only and unknown open outcomes have distinct notices",
+    "Copy text only leaves navigation to the user. Copy and open thread requests navigation with no private text in the link. Paste, review and send in Jones Code are separate actions. The Dispatcher text asks for a thread suggestion and approval before routing"
+   ],
+   "keyboard": [
+    "Tab through Destination, flags, read-only text and confirmation. Cancel or Escape closes an idle review"
+   ],
+   "shared": [
+    "Portal",
+    "Dialog",
+    "Select"
+   ],
+   "covers": [],
+   "evidence": [
+    {
+     "journey": "Review with a changed slot, ambiguous thread, unavailable clipboard and unknown open using isolated substitutes",
+     "state": "unverified"
+    }
+   ]
+  },
+  {
+   "id": "design.plan-review",
+   "title": "Design to Work review",
+   "domain": "design",
+   "status": "built",
+   "doc": "surfaces-design.md#design-to-work-review",
+   "entry": [
+    "Requests → saved named draft → Plan review → Work capture"
+   ],
+   "destinations": [],
+   "sources": [
+    "modules/design/app/sections/requests/View.tsx",
+    "modules/design/app/sections/requests/Workbench.tsx",
+    "modules/design/app/compose/review-plan.ts",
+    "apps/desktop/src/PresentationShell.tsx",
+    "modules/work/capture/QuickCapture.tsx",
+    "modules/work/capture/review.ts",
+    "modules/work/references/review.ts"
+   ],
+   "selectors": [
+    {
+     "kind": "text",
+     "value": "Plan review"
+    },
+    {
+     "kind": "text",
+     "value": "Save this request before planning a review."
+    },
+    {
+     "kind": "text",
+     "value": "Couldn’t verify the saved request."
+    },
+    {
+     "kind": "text",
+     "value": "Create in Work"
+    },
+    {
+     "kind": "text",
+     "value": "Open card"
+    },
+    {
+     "kind": "text",
+     "value": "This draft isn’t available in this project"
+    }
+   ],
+   "states": [
+    "Requires an active durable Design project, matching sources and a saved request with no pending, recovered, unknown or read-only state. Verify the project, destination, freshness and exact saved revision",
+    "The shell passes a neutral Design request link with IDs and opaque revision. Draft text and attachments stay in Design. Work checks the current Planner for existing links before offering Create in Work",
+    "Back restores the request selection. A Work card link opens the request with an item return. Project changes invalidate pending destinations. An unavailable request stays explicit"
+   ],
+   "keyboard": [
+    "Tab to Plan review. Creating a linked card takes explicit activation in Work"
+   ],
+   "shared": [
+    "ReviewPlanContext",
+    "WorkReviewContext",
+    "QuickCapture"
+   ],
+   "covers": [],
+   "evidence": [
+    {
+     "journey": "Plan from one of several requests, cancel or create a linked card, follow its link and return in both directions",
+     "state": "unverified"
+    }
+   ]
+  },
+  {
+   "id": "design.reference-packet",
+   "title": "Design reference packet import",
+   "domain": "design",
+   "status": "built",
+   "doc": "surfaces-design.md#design-reference-packet-import",
+   "entry": [
+    "Inspiration → References → Import packet, including when the graph is empty"
+   ],
+   "destinations": [],
+   "sources": [
+    "modules/design/app/sections/references/View.tsx",
+    "modules/design/app/sections/references/PacketImport.tsx",
+    "modules/design/app/sections/references/packet-files.ts",
+    "modules/design/app/sections/references/packet-intake.ts",
+    "modules/design/app/sections/references/packet-import.css",
+    "modules/design/references/src/packet.ts",
+    "modules/design/references/src/graph-import.ts"
+   ],
+   "selectors": [
+    {
+     "kind": "text",
+     "value": "Import packet"
+    },
+    {
+     "kind": "text",
+     "value": "Import reference packet"
+    },
+    {
+     "kind": "name",
+     "value": "Reference packet folder"
+    },
+    {
+     "kind": "name",
+     "value": "Reference packet files"
+    },
+    {
+     "kind": "text",
+     "value": "Review internal"
+    },
+    {
+     "kind": "text",
+     "value": "Review publishable"
+    },
+    {
+     "kind": "text",
+     "value": "Packet identity"
+    },
+    {
+     "kind": "class",
+     "value": "hq-packet-permission"
+    },
+    {
+     "kind": "text",
+     "value": "Add to graph"
+    },
+    {
+     "kind": "text",
+     "value": "Refresh graph"
+    },
+    {
+     "kind": "text",
+     "value": "Choose again"
+    }
+   ],
+   "states": [
+    "The sample and a non-writable library or graph block intake. Choose one folder or packet JSON and optional digest-named media within 256 files and 64 MiB. Choose Review internal or Review publishable when both manifests are present",
+    "Check packet identity, producers, sources, counts, thumbnails and reported rights offline. Missing media remains unavailable. Existing captures are deduplicated and removed captures stay removed",
+    "Add to graph requires at least one capture, an unchanged graph and explicit permission to store the material. Reported rights remain in effect. Choose again resets the review",
+    "A conflict or unconfirmed save directs the user to Refresh graph before another attempt. Recovery status belongs to the workspace. Leaving the open review releases the file selection"
+   ],
+   "keyboard": [
+    "Tab through the dialog. Step changes move focus to the current instruction or result. Activate the permission checkbox before Add to graph"
+   ],
+   "shared": [
+    "Dialog",
+    "Portal",
+    "Tooltip",
+    "ReferenceGraphPanel"
+   ],
+   "covers": [],
+   "evidence": [
+    {
+     "journey": "Review both manifests with missing and repeated media, cancel, then check conflict and uncertain-save recovery",
      "state": "unverified"
     }
    ]
