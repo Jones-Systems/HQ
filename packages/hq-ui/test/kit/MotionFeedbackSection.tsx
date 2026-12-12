@@ -232,18 +232,16 @@ function PageDemo() {
   };
   const page = PAGES[index]!;
   return (
-    <Sub id="page" title="Page transition" note="navigateWithTransition swaps the panel through the View Transitions API: the old one fades out fast, the new one rises in.">
+    <Sub id="page" title="Page transition" note="The new panel is ready immediately. Its background briefly picks up the accent color when motion is on.">
       <div className="kit-row" role="group" aria-label="Panels">
         {PAGES.map((candidate, position) => (
           <Button key={candidate.id} size="sm" variant={position === index ? 'primary' : 'ghost'} aria-pressed={position === index} onClick={() => go(position)}>{candidate.label}</Button>
         ))}
       </div>
       <div className="kit-page-stage" data-kit-page-stage>
-        <div className={PAGE_TRANSITION_CLASS} key={page.id}>
-          <div className="kit-page-panel" data-kit-page={page.id}>
-            <strong>{page.label}</strong>
-            <span className="kit-note">{page.body}</span>
-          </div>
+        <div className={`kit-page-panel ${PAGE_TRANSITION_CLASS}`} key={page.id} data-kit-page={page.id}>
+          <strong>{page.label}</strong>
+          <span className="kit-note">{page.body}</span>
         </div>
       </div>
     </Sub>

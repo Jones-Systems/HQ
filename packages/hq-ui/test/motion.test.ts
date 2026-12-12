@@ -6,7 +6,9 @@ import { createElement } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { HQ_TOKEN_NAMES } from '../src/tokens';
 import { MOTION_DURATIONS, MOTION_EASINGS } from '../src/motion/motion';
+import { navigateWithTransition, PAGE_TRANSITION_CLASS } from '../src/motion/page-transition';
 import { useListMotion } from '../src/motion/useListMotion';
+import { recordAnimate } from './support/animations';
 
 const read = (path: string) => readFileSync(new NodeURL(path, import.meta.url), 'utf8');
 const json = JSON.parse(read('../src/tokens/hq-tokens.json')) as {
@@ -49,19 +51,52 @@ describe('motion tokens', () => {
   });
 });
 
-describe('fade floor', () => {
-  it('appears in kit CSS only as the second argument of max(var(--hq-duration-X), var(--hq-duration-fade-floor))', () => {
-    for (const [name, css] of Object.entries(sheets)) {
-      const uses = css.match(/[^\s(,]*\(?[^;{}]*var\(--hq-duration-fade-floor\)[^;{}]*/g) ?? [];
-      for (const use of uses) expect(use, `${name}: ${use}`).toMatch(/max\(var\(--hq-duration-[a-z-]+\), var\(--hq-duration-fade-floor\)\)/);
-    }
-    expect(sheets.motion).toMatch(/max\(var\(--hq-duration-base\), var\(--hq-duration-fade-floor\)\)/);
+describe('reduced motion', () => {
+  it('keeps the optional fade floor out of default motion and feedback rules', () => {
+    for (const css of Object.values(sheets)) expect(css).not.toContain('--hq-duration-fade-floor');
   });
 
-  it('is read only for opacity-led enters whose transforms come from collapsing tokens, never by a movement of its own', () => {
-    const using = rules(sheets.motion).filter(({ body }) => body.includes('--hq-duration-fade-floor'));
-    expect(using.length).toBeGreaterThan(0);
-    for (const { body } of using) expect(body).not.toMatch(/transform|translate|width|height/);
+  it('collapses the accent wash to zero while preserving animationend for completion handlers', () => {
+    const flash = rules(sheets.motion).filter(({ selectors }) => selectors.includes('.hq-flash'));
+    expect(flash).toHaveLength(1);
+    expect(flash[0]!.body).toMatch(/animation: hq-flash calc\(5 \* var\(--hq-duration-slow\)\)/);
+    expect(json['motion-reduced'].values['duration-slow']).toBe('0ms');
+  });
+});
+
+describe('page transitions', () => {
+  it('runs nested domain and shell navigation once and decorates only the new page', () => {
+    const old = document.createElement('main');
+    const next = document.createElement('main');
+    old.className = next.className = PAGE_TRANSITION_CLASS;
+    const animations = recordAnimate();
+    document.body.append(old);
+    const replace = vi.fn(() => old.replaceWith(next));
+    try {
+      navigateWithTransition(() => navigateWithTransition(replace));
+      expect(replace).toHaveBeenCalledOnce();
+      expect(animations.calls).toHaveLength(1);
+      expect(animations.calls[0]!.element).toBe(next);
+    } finally {
+      animations.restore();
+      old.remove();
+      next.remove();
+    }
+  });
+
+  it('passes input through the entire snapshot tree without disabling live overlays', () => {
+    const passThrough = rules(sheets.motion).filter(({ body }) => /pointer-events:\s*none/.test(body));
+    expect(passThrough.flatMap(rule => rule.selectors).sort()).toEqual([
+      '[data-hq-presence="exit"]', '::view-transition', '::view-transition-group(*)',
+      '::view-transition-image-pair(*)', '::view-transition-old(*)', '::view-transition-new(*)',
+    ].sort());
+  });
+
+  it('keeps the remaining theme crossfade at the live layout without a page rise or group morph', () => {
+    const snapshots = rules(sheets.motion).filter(({ selectors }) => selectors.some(selector => selector.includes('::view-transition')));
+    const group = snapshots.find(rule => rule.selectors.includes('::view-transition-group(*)') && rule.body.includes('animation:'));
+    expect(group?.body).toMatch(/animation:\s*none;/);
+    for (const { body } of snapshots) expect(body).not.toMatch(/transform:|animation(-name)?:\s*(?!\s*none)\w/);
   });
 });
 
@@ -71,7 +106,7 @@ describe.each(Object.entries(sheets))('%s stylesheet', (_name, css) => {
   it('scopes selectors to .hq-* classes, presence attributes or view-transition pseudo-elements', () => {
     expect(parsed.length).toBeGreaterThan(10);
     for (const { selectors } of parsed) {
-      for (const selector of selectors) expect(selector).toMatch(/^(\.hq-|\[data-hq-presence=|\[data-hq-motion=|:root\[data-hq-motion="reduce"\]|::view-transition-|:root:active-view-transition-type\(hq-nav-[a-z]+\)::view-transition-)/);
+      for (const selector of selectors) expect(selector).toMatch(/^(\.hq-|\[data-hq-presence=|\[data-hq-motion=|:root\[data-hq-motion="reduce"\]|::view-transition(-|$))/);
     }
   });
 
@@ -91,8 +126,8 @@ describe.each(Object.entries(sheets))('%s stylesheet', (_name, css) => {
     for (const m of css.matchAll(/(?:^|[;{\s])transition:([^;]+);/g)) expect(m[1]).toMatch(/var\(--hq-duration-/);
     for (const m of css.matchAll(/(?:^|[;{\s])animation:([^;]+);/g)) {
       if (/^\s*none/.test(m[1]!)) continue;
-      // Looping progress and the colour-only flash have fixed timing and their own reduced-motion handling.
-      if (/hq-shimmer-text|hq-flash/.test(m[1]!)) continue;
+      // Looping progress has fixed timing and its own reduced-motion handling.
+      if (/hq-shimmer-text/.test(m[1]!)) continue;
       expect(m[1]).toMatch(/var\(--hq-duration-/);
     }
   });
