@@ -16,7 +16,7 @@ import {
   deriveAnchorId, deriveCaptureId, deriveSubjectId, isAnchorId, isCaptureId, isSubjectId,
 } from './graph-identity.ts';
 import type { PreparedCapture, PreparedGraph } from './graph-import.ts';
-import { INERT_MEDIA_TYPES, isAnchorRect } from './graph-import.ts';
+import { INERT_MEDIA_TYPES, isAnchorRect, orderAnchors } from './graph-import.ts';
 import { checkSubjectLinks, identity, rights as parseRights } from './graph-persist.ts';
 import { canonicalize, jcsDigest } from './jcs.ts';
 import type { Json } from './persist.ts';
@@ -288,6 +288,18 @@ function parseAnchor(value: unknown, path: string, captures: ReadonlyMap<string,
   return raw as unknown as PacketAnchor;
 }
 
+/** The digest covers ID order. Only the graph projection needs parents before children. */
+function anchorsParentFirst(anchors: readonly PacketAnchor[]): PacketAnchor[] {
+  const byId = new Map(anchors.map((anchor) => [anchor.id, anchor]));
+  const ordered = orderAnchors(anchors, (anchor) => {
+    if (anchor.parentId === null) return null;
+    const parent = byId.get(anchor.parentId);
+    return parent?.captureId === anchor.captureId ? parent : undefined;
+  });
+  if (!ordered.ok) throw new Invalid(`$.anchors.${ordered.anchor.id}.parentId`);
+  return ordered.anchors;
+}
+
 function parseBlob(value: unknown, path: string): PacketBlob {
   const raw = object(value, path, ['digest', 'mediaType', 'bytes']);
   check(isBlobDigest(raw.digest) && isMediaType(raw.mediaType) && INERT_MEDIA_TYPES.includes(raw.mediaType), path);
@@ -313,18 +325,7 @@ function structure(value: unknown): ReferencePacket {
   }
   const anchors = list(raw.anchors, '$.anchors', MAX_PACKET_ANCHORS).map((item, index) => parseAnchor(item, `$.anchors[${index}]`, captureMap));
   ascending(anchors, '$.anchors');
-  const anchorMap = new Map(anchors.map((anchor) => [anchor.id as string, anchor]));
-  for (const anchor of anchors) {
-    const path = `$.anchors.${anchor.id}.parentId`;
-    const seen = new Set<string>([anchor.id]);
-    for (let next = anchor.parentId; next !== null;) {
-      const parent = anchorMap.get(next);
-      check(parent !== undefined && parent.captureId === anchor.captureId && !seen.has(next), path);
-      check(anchor.kind !== 'section' || parent!.kind === 'section', path);
-      seen.add(next);
-      next = parent!.parentId;
-    }
-  }
+  anchorsParentFirst(anchors);
   const blobs = list(raw.blobs, '$.blobs', MAX_PACKET_CAPTURES).map((item, index) => parseBlob(item, `$.blobs[${index}]`));
   for (let i = 1; i < blobs.length; i += 1) check(blobs[i - 1]!.digest < blobs[i]!.digest, '$.blobs');
   const needed = new Map<string, PacketBlob>();
@@ -389,13 +390,15 @@ export function preparePacketAdoption(packet: ReferencePacket, now: string): Pre
     id: subject.id, kind: subject.identity.kind, identity: subject.identity, parentId: subject.parentId, steps: subject.steps,
     title: subject.title, rating: null, createdAt: now, tombstonedAt: null,
   }));
-  const anchorsOf = new Map<string, AnchorNode[]>();
-  for (const anchor of packet.anchors) {
+  const anchorsOf = new Map<CaptureId, AnchorNode[]>();
+  for (const anchor of anchorsParentFirst(packet.anchors)) {
     const node: AnchorNode = {
       id: anchor.id, captureId: anchor.captureId, assetDigest: anchor.assetDigest, kind: anchor.kind, key: anchor.key,
       parentId: anchor.parentId, label: anchor.label, rect: anchor.rect, createdAt: now,
     };
-    anchorsOf.set(anchor.captureId, [...(anchorsOf.get(anchor.captureId) ?? []), node]);
+    const group = anchorsOf.get(anchor.captureId);
+    if (group) group.push(node);
+    else anchorsOf.set(anchor.captureId, [node]);
   }
   const captures = packet.captures.map((capture): PreparedCapture => ({
     pendingBytes: null,

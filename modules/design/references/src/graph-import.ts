@@ -74,6 +74,36 @@ export function isAnchorRect(value: unknown): value is { x: number; y: number; w
   return isRect(value);
 }
 
+/**
+ * Resolve each chain once, keeping parent-first inputs in their original order.
+ * A root has a null parent. An unresolved link returns undefined.
+ */
+export function orderAnchors<T extends { readonly kind: string }>(
+  anchors: readonly T[], parentOf: (anchor: T) => T | null | undefined,
+): { ok: true; anchors: T[] } | { ok: false; anchor: T; code: string } {
+  const ordered = new Set<T>();
+  for (const anchor of anchors) {
+    if (ordered.has(anchor)) continue;
+    const chain: T[] = [];
+    const seen = new Set<T>();
+    let node = anchor;
+    while (!ordered.has(node)) {
+      seen.add(node);
+      chain.push(node);
+      const parent = parentOf(node);
+      if (parent === null) break;
+      if (parent === undefined) return { ok: false, anchor: node, code: 'unknown-parent' };
+      if (seen.has(parent)) return { ok: false, anchor: node, code: 'cyclic-parent' };
+      if (node.kind === 'section' && parent.kind !== 'section') {
+        return { ok: false, anchor: node, code: 'section-parent-must-be-section' };
+      }
+      node = parent;
+    }
+    for (const item of chain.reverse()) ordered.add(item);
+  }
+  return { ok: true, anchors: [...ordered] };
+}
+
 async function prepareAnchors(
   capture: GraphCaptureCandidate, captureId: CaptureId, asset: AssetRef | null, now: string, path: string, issues: Issues,
 ): Promise<AnchorNode[]> {
@@ -84,31 +114,37 @@ async function prepareAnchors(
     issues.push({ field: `${path}.anchors`, code: 'too-many' });
     return [];
   }
-  const out: AnchorNode[] = [];
-  const byKey = new Map<string, AnchorNode>();
-  for (const [index, raw] of (candidates as readonly GraphAnchorCandidate[]).entries()) {
+  const rows: readonly GraphAnchorCandidate[] = candidates;
+  const byKey = new Map<string, GraphAnchorCandidate>();
+  const before = issues.length;
+  for (const [index, raw] of rows.entries()) {
     const at = `${path}.anchors[${index}]`;
-    const before = issues.length;
     if (raw === null || typeof raw !== 'object') { issues.push({ field: at, code: 'invalid' }); continue; }
     if (!isText(raw.key, 200)) issues.push({ field: `${at}.key`, code: 'invalid' });
     if (!isOneOf(ANCHOR_KINDS, raw.kind)) issues.push({ field: `${at}.kind`, code: 'unsupported-kind' });
     if (!isText(raw.label, 200)) issues.push({ field: `${at}.label`, code: 'invalid' });
     if (raw.rect !== undefined && !isRect(raw.rect)) issues.push({ field: `${at}.rect`, code: 'invalid' });
     if (typeof raw.key === 'string' && byKey.has(raw.key)) issues.push({ field: `${at}.key`, code: 'duplicate' });
-    let parent: AnchorNode | null = null;
-    if (raw.parentKey !== undefined) {
-      parent = byKey.get(raw.parentKey) ?? null;
-      if (parent === null) issues.push({ field: `${at}.parentKey`, code: 'unknown-parent' });
-      else if (raw.kind === 'section' && parent.kind !== 'section') issues.push({ field: `${at}.parentKey`, code: 'section-parent-must-be-section' });
-    }
-    if (issues.length > before) continue;
+    byKey.set(raw.key, raw);
+  }
+  if (issues.length > before) return [];
+  const ordered = orderAnchors(rows, (raw) =>
+    raw.parentKey === undefined ? null : byKey.get(raw.parentKey));
+  if (!ordered.ok) {
+    issues.push({ field: `${path}.anchors[${rows.indexOf(ordered.anchor)}].parentKey`, code: ordered.code });
+    return [];
+  }
+  const out: AnchorNode[] = [];
+  const ids = new Map<string, AnchorNode['id']>();
+  for (const raw of ordered.anchors) {
     const kind = raw.kind as AnchorKind;
     const id = await deriveAnchorId(captureId, asset.digest, kind, raw.key);
     const node: AnchorNode = {
-      id, captureId, assetDigest: asset.digest, kind, key: raw.key, parentId: parent?.id ?? null,
+      id, captureId, assetDigest: asset.digest, kind, key: raw.key,
+      parentId: raw.parentKey === undefined ? null : ids.get(raw.parentKey)!,
       label: raw.label, rect: raw.rect ?? null, createdAt: now,
     };
-    byKey.set(raw.key, node);
+    ids.set(raw.key, id);
     out.push(node);
   }
   return out;
