@@ -6,6 +6,29 @@ import { fileURLToPath } from 'node:url';
 
 const here = dirname(fileURLToPath(import.meta.url));
 export const plannerRoot = resolve(here, '../../../../services/planner');
+const activeCleanups = new Set();
+let signalCleanupPromise;
+const handleSignal = code => () => {
+  signalCleanupPromise ??= Promise.allSettled([...activeCleanups].map(fn => fn())).then(
+    results => process.exit(results.every(r => r.status === 'fulfilled') ? code : 1),
+  );
+};
+const onInterrupt = handleSignal(130);
+const onTerminate = handleSignal(143);
+function registerCleanup(fn) {
+  if (activeCleanups.size === 0) {
+    process.once('SIGINT', onInterrupt);
+    process.once('SIGTERM', onTerminate);
+  }
+  activeCleanups.add(fn);
+}
+function unregisterCleanup(fn) {
+  activeCleanups.delete(fn);
+  if (activeCleanups.size === 0) {
+    process.removeListener('SIGINT', onInterrupt);
+    process.removeListener('SIGTERM', onTerminate);
+  }
+}
 // `seed(dataPath)` may prepare the store before the service opens it.
 export async function withService(action, { seed } = {}) {
   const root = await mkdtemp(join(tmpdir(), 'hq-cli-e2e-'));
@@ -24,9 +47,7 @@ export async function withService(action, { seed } = {}) {
     await rm(root, { recursive: true, force: true });
     await access(root).then(() => { throw Error('Owned scratch survived cleanup'); }, error => { if (error.code !== 'ENOENT') throw error; });
   })();
-  const interrupt = () => { void cleanup().then(() => process.exit(130), () => process.exit(1)); };
-  const terminate = () => { void cleanup().then(() => process.exit(143), () => process.exit(1)); };
-  process.once('SIGINT', interrupt); process.once('SIGTERM', terminate);
+  registerCleanup(cleanup);
   try {
     const data = resolve(root, 'p.sqlite3');
     if (seed) await seed(data);
@@ -63,6 +84,6 @@ export async function withService(action, { seed } = {}) {
   } catch (error) { primaryError = error; throw error; } finally {
     try { await cleanup(); }
     catch (error) { if (primaryError) throw new AggregateError([primaryError, error], `${primaryError.message}; cleanup also failed: ${error.message}`); throw error; }
-    finally { process.removeListener('SIGINT', interrupt); process.removeListener('SIGTERM', terminate); }
+    finally { unregisterCleanup(cleanup); }
   }
 }

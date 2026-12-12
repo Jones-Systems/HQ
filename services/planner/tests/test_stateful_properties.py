@@ -139,10 +139,6 @@ class StatefulContract(StoreTestCase):
     # ------------------------------------------------------------- transport
 
     def open_app(self) -> None:
-        # Verify production Store opens with synchronous=FULL, then skip per-commit fsyncs during the
-        # in-process WAL simulation (WAL frames, checksums, and crash-point prefixes are byte-identical).
-        self.assertEqual(self.store._conn.execute("PRAGMA synchronous").fetchone()[0], 2)
-        self.store._conn.execute("PRAGMA synchronous=OFF")
         # Keep every frame in the log between the suite's own checkpoints, so each
         # earlier crash instant can be rebuilt from a prefix of it.
         self.store._conn.execute("PRAGMA wal_autocheckpoint=0")

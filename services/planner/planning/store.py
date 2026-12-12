@@ -127,6 +127,9 @@ CREATE TABLE IF NOT EXISTS requests (
 """
 
 _SCHEMA_STATEMENTS = tuple(stmt.strip() for stmt in _SCHEMA.split(";") if stmt.strip())
+_REQUIRED_SCHEMA_OBJECTS = frozenset({
+    "meta", "items", "items_status_position", "history", "history_item", "settings", "requests",
+})
 
 _ORDER = "ORDER BY position, created_at, id"
 
@@ -147,20 +150,23 @@ class Store:
         self._conn.execute("PRAGMA synchronous=FULL")
         self._conn.execute("PRAGMA busy_timeout=5000")
         with self._lock:
-            initialized = False
-            try:
-                meta = dict(self._conn.execute(
-                    "SELECT key, value FROM meta WHERE key IN ('schema_version', 'request_evicted_through_version')"
-                ).fetchall())
-                if "schema_version" in meta:
-                    if int(meta["schema_version"]) != SCHEMA_VERSION:
-                        raise RuntimeError(f"Unsupported planning store schema {meta['schema_version']}.")
-                    if "request_evicted_through_version" in meta:
-                        initialized = True
-            except sqlite3.OperationalError:
-                pass
             self._conn.execute("BEGIN IMMEDIATE")
             try:
+                existing = {
+                    row[0] for row in self._conn.execute(
+                        "SELECT name FROM sqlite_master WHERE type IN ('table', 'index')"
+                    ).fetchall()
+                }
+                initialized = False
+                if _REQUIRED_SCHEMA_OBJECTS <= existing:
+                    meta = dict(self._conn.execute(
+                        "SELECT key, value FROM meta WHERE key IN ('schema_version', 'request_evicted_through_version')"
+                    ).fetchall())
+                    if "schema_version" in meta:
+                        if int(meta["schema_version"]) != SCHEMA_VERSION:
+                            raise RuntimeError(f"Unsupported planning store schema {meta['schema_version']}.")
+                        if "request_evicted_through_version" in meta:
+                            initialized = True
                 if not initialized:
                     for stmt in _SCHEMA_STATEMENTS:
                         self._conn.execute(stmt)

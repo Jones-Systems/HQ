@@ -26,7 +26,7 @@ test('in-tree Planner: the reported effect is what the service did, and unknown 
     outgoing.end(body);
   });
   try {
-    await Promise.all(PROPERTY_SEEDS.slice(0, 2).map(seed => withService(async ({ origin }) => {
+    const outcomes = await Promise.allSettled(PROPERTY_SEEDS.slice(0, 2).map(seed => withService(async ({ origin }) => {
       const backend = {
         origin,
         state: async () => (await exchange(`${origin}/api/state`)).json(),
@@ -35,6 +35,9 @@ test('in-tree Planner: the reported effect is what the service did, and unknown 
       // A timeout fault waits out the real timeout, so that is set far above what a loopback request takes.
       await drive({ seed, steps: 70, backend, scratch: files, coverage, timeoutMs: 250 });
     })));
+    const errors = outcomes.filter(o => o.status === 'rejected').map(o => o.reason);
+    if (errors.length === 1) throw errors[0];
+    if (errors.length > 1) throw new AggregateError(errors, errors.map(e => e?.message ?? String(e)).join('; '));
   } finally {
     agent.destroy();
   }
