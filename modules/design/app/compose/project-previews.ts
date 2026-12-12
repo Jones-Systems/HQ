@@ -4,6 +4,8 @@ import type { WorkspaceRecords } from '../storage/index.ts';
 import { parseProjectId } from '../../projects/src/ids.ts';
 import { authoringDigest } from './canonical.ts';
 import { projectRegistry } from './screen-versions.ts';
+import { findPreview, previewIdentity } from './preview-navigation.ts';
+import { createSourceBindings, matchesPreview } from './source-binding.ts';
 import type { InteractiveCatalogItem, InteractiveCatalogPort } from './runtime-ports.ts';
 
 const KEY = 'design/projects/preview-links';
@@ -14,6 +16,10 @@ const REVISION = /^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$/u;
 
 export type PreviewLink = { id: string; projectId: string; url: string; revision: string | null };
 export interface PreviewLinks { readonly links: PreviewLink[]; readonly revision: number | null }
+
+export function isProjectWebsite(item: InteractiveCatalogItem) {
+  return item.entry.hostId === HOST && item.entry.rootId === ROOT;
+}
 
 /** The initial address is saved. Navigate to query-specific states inside the isolated browser. */
 export function previewAddress(raw: string): string | null {
@@ -55,6 +61,7 @@ async function itemFor(link: PreviewLink, project: ProjectContext): Promise<Inte
 /** Saving a website only records a binding. Network access starts with a separate Open action. */
 export function createProjectPreviews(records: WorkspaceRecords, catalog?: InteractiveCatalogPort) {
   const registry = projectRegistry(records);
+  const bindings = createSourceBindings(records, catalog, HOST);
   async function read(): Promise<PreviewLinks> {
     const current = await records.getDocument(KEY);
     if (current === null) return { revision: null, links: [] };
@@ -93,16 +100,20 @@ export function createProjectPreviews(records: WorkspaceRecords, catalog?: Inter
     }));
   }
   async function list() {
-    const [enrolled, linked] = await Promise.allSettled([catalog?.list() ?? [], local()]);
-    const external: InteractiveCatalogItem[] = enrolled.status === 'fulfilled'
-      ? enrolled.value.filter(item => item.entry.hostId !== HOST).map(({ entry, hostLabel, freshness }) => ({ entry, hostLabel, freshness }))
-      : [];
+    const [enrolled, linked] = await Promise.allSettled([bindings.list(), local()]);
+    const external = enrolled.status === 'fulfilled' ? enrolled.value : [];
     const own = linked.status === 'fulfilled' ? linked.value : [];
     if (!external.length && !own.length && (enrolled.status === 'rejected' || linked.status === 'rejected')) {
       throw Error('Couldn’t read preview sources. Refresh or check your connection.');
     }
     return [...own, ...external];
   }
-  return { read, save, list };
+  async function validate(item: InteractiveCatalogItem) {
+    const items = await (isProjectWebsite(item) ? local() : bindings.list());
+    if (!matchesPreview(item, findPreview(items, previewIdentity(item)))) {
+      throw Error('The source or capture destination changed. Refresh sources and check your selection.');
+    }
+  }
+  return { read, save, list, validate, destination: bindings.destination, saveBinding: bindings.saveBinding };
 }
 export type ProjectPreviews = ReturnType<typeof createProjectPreviews>;

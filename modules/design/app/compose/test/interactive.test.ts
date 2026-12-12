@@ -196,6 +196,34 @@ test('a restored Jones target cannot open a listener on this device, even when p
   assert.equal(target('http://localhost:3500/', 'manual')?.url, 'http://localhost:3500/');
 });
 
+test('pairing redirects only future captures and a refreshed destination closes the previous session without launching', async () => {
+  const f = fixture();
+  const saved = await registerProject(f.records, 'workspace-shop', entry.displayName);
+  const separate = { id: String(entry.sourceProjectId), name: entry.displayName };
+  await open(f);
+  await f.ui.capture();
+  const original = await f.workspace.readContent(separate);
+  assert.equal(original.versions.length, 1);
+  const sites = f.workspace.projectPreviews!;
+  await sites.saveBinding(f.ui.snapshot().selected!, saved.id);
+  await f.ui.refresh();
+  assert.equal(f.ui.snapshot().session, null);
+  assert.equal(f.ui.snapshot().capture, null);
+  assert.equal(f.calls.filter(call => call.route === 'open').length, 1);
+  assert.ok(await openPreviewSource(f.ui, previewIdentity(item)));
+  assert.equal(f.selected.at(-1)?.id, saved.id);
+  await f.ui.navigate('/new-page');
+  await f.ui.capture();
+  const paired = await f.workspace.readContent(saved);
+  assert.deepEqual(paired.versions.map(version => version.capture.route), ['/new-page']);
+  await sites.saveBinding(f.ui.snapshot().selected!, null);
+  await f.ui.refresh();
+  assert.equal(f.ui.snapshot().capture, null);
+  assert.equal(f.ui.snapshot().session, null);
+  assert.deepEqual(await f.workspace.readContent(saved), paired);
+  assert.deepEqual(await f.workspace.readContent(separate), original);
+});
+
 test('stills, held sources, unsafe URLs and missing capabilities stay unavailable', async () => {
   for (const metadata of [
     { ...entry.metadata, experienceKind: 'stills' }, { ...entry.metadata, launchUrl: 'http://example.com/site' },

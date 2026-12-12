@@ -1,7 +1,7 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import type { ProjectContext } from '@hq/contracts';
 import { Button } from '@hq/ui';
-import { previewAddress, validRevision, type PreviewLinks, type ProjectPreviews } from '../project-previews.ts';
+import { isProjectWebsite, previewAddress, validRevision, type PreviewLinks, type ProjectPreviews } from '../project-previews.ts';
 import type { InteractiveWorkspace } from '../interactive-workspace.ts';
 import { openPreviewSource, previewIdentity } from '../preview-navigation.ts';
 import { interactiveTarget } from '../runtime-ports.ts';
@@ -74,7 +74,7 @@ export function ProjectWebsite({ project, sites, interactive, blocked }: Website
       await interactive.refresh();
       if (!mounted.current) return;
       const snapshot = interactive.snapshot();
-      const item = snapshot.items.find(candidate => candidate.project?.id === project.id
+      const item = snapshot.items.find(candidate => isProjectWebsite(candidate) && candidate.project?.id === project.id
         && candidate.entry.relativePath === link.id && (candidate.entry.revision ?? null) === link.revision
         && interactiveTarget(candidate)?.url === link.url);
       if (!item || snapshot.error) {
