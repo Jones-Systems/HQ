@@ -7,26 +7,31 @@ export function LabelInput({ value, label, disabled = false, allowEmpty = false,
   onCommit: (value: string) => void; onFinish?: (returnFocus: boolean) => void;
 }) {
   const input = useRef<HTMLInputElement>(null);
-  const returnFocus = useRef(false);
+  const finish = useRef<'Enter' | 'Escape' | 'done' | null>(null);
   useLayoutEffect(() => {
     if (inline) { input.current?.focus({ preventScroll: true }); input.current?.select(); }
   }, [inline]);
   return <input ref={input} aria-label={label} disabled={disabled} defaultValue={value} maxLength={MAX_LABEL}
+    aria-description={inline ? 'Enter to save, Escape to cancel' : undefined}
     autoComplete="off" spellCheck={false} onPointerDown={(event) => event.stopPropagation()}
+    onFocus={() => { finish.current = null; }}
     onDoubleClick={(event) => event.stopPropagation()}
     onKeyDown={(event) => {
       event.stopPropagation();
       if (event.nativeEvent.isComposing || (event.key !== 'Enter' && event.key !== 'Escape')) return;
       event.preventDefault();
-      if (event.key === 'Escape') event.currentTarget.value = value;
-      returnFocus.current = true;
+      finish.current = event.key;
       event.currentTarget.blur();
     }}
     onBlur={(event) => {
+      const key = finish.current;
+      if (key === 'done') return;
+      finish.current = 'done';
       const next = event.currentTarget.value.trim();
-      if (next !== value && (validLabel(next) || (allowEmpty && !next))) { event.currentTarget.value = next || value; onCommit(next); }
-      else event.currentTarget.value = value;
-      onFinish?.(returnFocus.current);
-      returnFocus.current = false;
+      if (key !== 'Escape' && event.currentTarget.value !== value && next !== value && (validLabel(next) || (allowEmpty && !next))) {
+        event.currentTarget.value = next || value;
+        onCommit(next);
+      } else event.currentTarget.value = value;
+      onFinish?.(key !== null);
     }} />;
 }

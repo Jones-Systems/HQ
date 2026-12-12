@@ -1,0 +1,17 @@
+/* Keep the caption strip in layout so editing never resizes the image. */
+.hq-canvas [data-renaming] :is(.hq-canvas-caption > *, .hq-canvas-outline-card > span, .hq-canvas-artboard-name) {
+  visibility: hidden;
+}
+
+.hq-canvas-rename[data-rename-at] {
+  transform: none;
+  z-index: 1;
+}
+
+.hq-canvas-rename[data-rename-at] input {
+  box-sizing: border-box;
+  height: 100%;
+  padding-block: 0;
+  font: var(--hq-type-body);
+  cursor: text;
+}
