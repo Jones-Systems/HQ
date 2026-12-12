@@ -127,6 +127,8 @@ describe('stubs', () => {
     expect(broken.textContent).toBe('⚠');
     expect(screen.getByRole('img', { name: 'Leaves the flow · example.com' }).textContent).toBe('↗');
     expect(screen.getByRole('img', { name: '↶ Back' }).textContent).toBe('↶');
+    const positions = [...container.querySelectorAll<HTMLElement>('.hq-canvas-stub-pill')].map((pill) => parseFloat(pill.style.top));
+    expect((positions[1]! - positions[0]!) * 0.3).toBeGreaterThanOrEqual(24);
   });
 
   it('keeps the lines in the layer behind the cards', () => {

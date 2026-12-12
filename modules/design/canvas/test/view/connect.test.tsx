@@ -14,7 +14,7 @@ import type { CanvasItemDescriptor } from '../../src/contract.ts';
 import type { CanvasLink } from '../../src/links.ts';
 import { createFakeStorage } from '../../src/fakes.ts';
 import { createProviderRegistry } from '../../src/providers.ts';
-import { CanvasWorkspace } from '../../src/view/CanvasWorkspace.tsx';
+import { CanvasWorkspace, type CanvasWorkspaceProps } from '../../src/view/CanvasWorkspace.tsx';
 import { A, B, C, CANVAS, PROJECT, VIEWS, sampleArrangement, sampleProvider } from '../fixtures.ts';
 
 afterEach(() => { cleanup(); toastStore.dismiss(); document.body.replaceChildren(); vi.restoreAllMocks(); });
@@ -25,6 +25,7 @@ function setup(options: {
   result?: (call: number, flowId: string | undefined) => ConnectResult;
   connectable?: (id: string) => boolean; undo?: () => ActionResult; redo?: () => ActionResult;
   prepare?: ConnectPort['prepare']; links?: readonly CanvasLink[];
+  renderSelectionActions?: CanvasWorkspaceProps['renderSelectionActions'];
 } = {}) {
   const registry = createProviderRegistry();
   registry.register(sampleProvider());
@@ -46,7 +47,7 @@ function setup(options: {
   let counter = 0;
   const ids = { next: (kind: 'item' | 'artboard') => `${kind}-${(counter += 1)}` };
   const view = render(<CanvasWorkspace projectId={PROJECT} canvasId={CANVAS} storage={storage} registry={registry} ids={ids as never}
-    connect={port} links={options.links} {...(options.prepare ? {
+    connect={port} links={options.links} renderSelectionActions={options.renderSelectionActions} {...(options.prepare ? {
       session: { camera: { x: 0, y: 0, zoom: 0.5 }, selection: [], focusId: null },
       renderers: { [VIEWS]: (item: CanvasItemDescriptor) => <span>Preview of {item.ref.revision}</span> },
     } : {})} />);
@@ -91,6 +92,50 @@ describe('placing a saved-flow hotspot', () => {
     press('Enter');
     return screen.findByRole('dialog', { name: 'Set hotspot' });
   }
+
+  it('groups review actions for one pin and lets a destination click open a draft without writing', async () => {
+    const { prepare, save } = staged();
+    const play = vi.fn();
+    const { calls, storage } = setup({ prepare, renderSelectionActions: (pin) => <div className="hq-canvas-screen-actions">
+      <button onClick={() => play(pin.revision)}>Play from here</button><button>Comment</button>
+    </div> });
+    await ready();
+    select(A);
+    const actions = within(screen.getByRole('group', { name: 'Screen actions' }));
+    fireEvent.click(actions.getByRole('button', { name: 'Play from here' }));
+    expect(play).toHaveBeenCalledWith('version-1');
+    fireEvent.click(actions.getByRole('button', { name: 'Link from here' }));
+    expect(surface().getAttribute('data-connect')).toBe('linking');
+    expect(document.activeElement).toBe(surface());
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel link' }));
+    expect(prepare).not.toHaveBeenCalled();
+    expect(placedNode(A)?.getAttribute('aria-pressed')).toBe('true');
+    select(B, true);
+    expect(screen.queryByRole('group', { name: 'Screen actions' })).toBeNull();
+    select(B, true);
+    fireEvent.click(screen.getByRole('button', { name: 'Link from here' }));
+    // At half zoom this is inside B, whose top left in world units is (1200, 40).
+    const target = { button: 0, pointerId: 7, clientX: 660, clientY: 70 };
+    fireEvent.pointerDown(placedNode(B)!, target);
+    expect(prepare).not.toHaveBeenCalled();
+    fireEvent.pointerUp(surface(), target);
+    const editor = await screen.findByRole('dialog', { name: 'Set hotspot' });
+    expect(prepare).toHaveBeenCalledTimes(1);
+    expect(prepare.mock.calls[0]?.slice(0, 2)).toMatchObject([{ id: A }, { id: B }]);
+    fireEvent.keyDown(editor, { key: 'Escape' });
+    expect(save).not.toHaveBeenCalled();
+    expect(calls.link).toHaveLength(0);
+    expect(storage.writes).toHaveLength(0);
+  });
+
+  it('keeps review available without offering a one-click link through a write-only host', async () => {
+    const { calls } = setup({ renderSelectionActions: () => <button>Comment</button> });
+    await ready();
+    select(A);
+    expect(screen.getByRole('button', { name: 'Comment' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Link from here' })).toBeNull();
+    expect(calls.link).toHaveLength(0);
+  });
 
   it('previews the pinned version, edits in pixels, and logs only the confirmed save for Undo and Redo', async () => {
     const { prepare, save, undo, redo } = staged();

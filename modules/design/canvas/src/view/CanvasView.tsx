@@ -13,6 +13,7 @@ import type { Description, ProviderRegistry } from '../providers.ts';
 import { RESIZE_HANDLES } from '../snap.ts';
 import { LabelInput } from './LabelInput.tsx';
 import { cameraStyle, useCameraMotion } from './camera-motion.ts';
+import { cardDetail, layoutLabels } from './label-layout.ts';
 
 /**
  * What a renderer draws inside the frame: a node for the body alone, or a body with the caption's second line. The
@@ -56,13 +57,8 @@ export interface CanvasViewProps {
   readonly onEditLink?: (item: ResolvedLink) => void;
 }
 
-/** Link labels stay out of the way once the board is zoomed out far enough that they would cover the frames. */
-const LINK_LABEL_MIN_ZOOM = 0.2;
-
 /** The words on a stub's pill, so it is told apart by more than its line. */
 const STUB_GLYPH: Readonly<Record<ResolvedStub['kind'], string>> = { back: '', exit: '', broken: '⚠', unplaced: '+' };
-/** A zoomed-out board keeps just the mark on a stub (the words stay in its name and tooltip), so pills do not pile onto the next card. */
-const STUB_COMPACT_BELOW = 0.6;
 const STUB_MARK: Readonly<Record<ResolvedStub['kind'], string>> = { back: '↶', exit: '↗', broken: '⚠', unplaced: '+' };
 
 /** What a bead says to someone who can't see it. */
@@ -71,35 +67,48 @@ const beadName = (bead: NavigationBead) => bead.visit === 'unvisited' ? `${bead.
 
 /** Beads sit above a card's top-left corner. Several flows on a wide card show names; otherwise numbers, with the names in the tooltip. */
 function BeadRow({ item, zoom, focus }: { readonly item: ResolvedBead; readonly zoom: number; readonly focus?: string }) {
-  const named = item.beads.length > 1 && item.placement.frame.width * zoom >= 200;
+  const width = Math.min(item.placement.frame.width * zoom, 400);
+  const count = Math.min(item.shown.length, Math.max(1, Math.floor((width - (item.more ? 32 : 0)) / 78)));
+  const named = count > 1 && width >= count * 158 + (item.more ? 32 : 0);
   // Keep a focused membership visible even if it would otherwise be folded into "+N".
   const membership: readonly NavigationBead[] = item.beads;
   const ordered = focus ? [...membership.filter((bead) => bead.flow === focus), ...membership.filter((bead) => bead.flow !== focus)] : membership;
-  const rest = ordered.slice(item.shown.length);
-  return <div className="hq-canvas-beads" data-for={item.placement.id} style={{ left: item.placement.frame.x, top: item.placement.frame.y }}>
-    {ordered.slice(0, item.shown.length).map((bead, at) => <span key={`${bead.flow ?? bead.group}:${bead.screen ?? at}`}
+  const rest = ordered.slice(count);
+  return <div className="hq-canvas-beads" data-for={item.placement.id} style={{ left: item.placement.frame.x, top: item.placement.frame.y, width: width / zoom }}>
+    {ordered.slice(0, count).map((bead, at) => <span key={`${bead.flow ?? bead.group}:${bead.screen ?? at}`}
       className="hq-canvas-bead" role="img" aria-label={beadName(bead)} title={beadName(bead)}
       data-visit={bead.visit} data-flow-id={bead.flow} data-named={named || undefined} onPointerDown={(event) => event.stopPropagation()}>
-      {named && <span>{bead.group} </span>}{bead.visit === 'unvisited' ? 'Unvisited' : bead.visit === 'start' ? `Start ${bead.step}` : bead.step}
+      {named && <span>{bead.group} </span>}{bead.visit === 'unvisited' ? (width < 96 ? '–' : 'Unvisited')
+        : bead.visit === 'start' && (width >= 96 || !rest.length) ? `Start ${bead.step}` : bead.step}
     </span>)}
-    {item.more > 0 && <span className="hq-canvas-bead" role="img" aria-label={`Also in ${rest.map(beadName).join('; ')}`} title={rest.map(beadName).join('\n')}
-      onPointerDown={(event) => event.stopPropagation()}>+{item.more}</span>}
+    {rest.length > 0 && <span className="hq-canvas-bead" role="img" aria-label={`Also in ${rest.map(beadName).join('; ')}`} title={rest.map(beadName).join('\n')}
+      onPointerDown={(event) => event.stopPropagation()}>+{rest.length}</span>}
   </div>;
 }
 
 /** The pill at the end of a stub. It opens the flow it came from when there is one. */
-function StubPill({ stub, compact }: { readonly stub: ResolvedStub; readonly compact: boolean }) {
+function StubPill({ stub, pill, reveal }: {
+  readonly stub: ResolvedStub;
+  readonly pill?: { y: number; compact: boolean };
+  readonly reveal: (point: Point) => void;
+}) {
+  const compact = pill?.compact ?? true;
   const text = compact
     ? <i aria-hidden="true">{STUB_MARK[stub.kind]}</i>
     : <>{STUB_GLYPH[stub.kind] && <i aria-hidden="true">{STUB_GLYPH[stub.kind]}</i>}<span>{stub.label}</span></>;
   const title = stub.group ? `${stub.group}: ${stub.detail ?? stub.label}` : stub.detail ?? stub.label;
-  const style = { left: stub.end.x, top: stub.end.y } as CSSProperties;
+  const style = { left: stub.end.x, top: pill?.y ?? stub.end.y };
+  const props = {
+    className: 'hq-canvas-stub-pill', 'data-kind': stub.kind, 'data-compact': compact || undefined,
+    'data-folded': !pill || undefined, 'data-stub-id': stub.id, 'aria-label': compact ? stub.label : undefined, style,
+  };
   return stub.open
-    ? <button type="button" className="hq-canvas-stub-pill" data-kind={stub.kind} data-compact={compact || undefined} data-stub-id={stub.id} title={`${title} · ${stub.action ?? 'Open the flow'}`} aria-label={compact ? stub.label : undefined} style={style}
+    ? <button type="button" {...props} title={`${title} · ${stub.action ?? 'Open the flow'}`}
+      onFocus={() => reveal({ x: style.left, y: style.top })}
       onPointerDown={(event) => event.stopPropagation()}
-      onKeyDown={(event) => { if (event.key === 'Enter' || event.key === ' ') event.stopPropagation(); }}
+      onKeyDown={(event) => { if (event.key !== 'Escape') event.stopPropagation(); }}
       onClick={stub.open}>{text}</button>
-    : <span className="hq-canvas-stub-pill" data-kind={stub.kind} data-compact={compact || undefined} data-stub-id={stub.id} title={title} role={compact ? 'img' : undefined} aria-label={compact ? stub.label : undefined} style={style}>{text}</span>;
+    : <span {...props} title={title} role={compact ? 'img' : undefined}>{text}</span>;
 }
 
 /**
@@ -122,14 +131,23 @@ function ConnectLayer({ view, items }: { readonly view: ConnectView; readonly it
 }
 
 /** The links of a board: a curve and an arrowhead each, behind the frames, plus a label chip above them. */
-function LinkLayer({ links, stubs, selectedId, focus }: { readonly links: readonly ResolvedLink[]; readonly stubs: readonly ResolvedStub[]; readonly selectedId: string | null; readonly focus: string | null }) {
+function LinkLayer({ links, stubs, pills, selectedId, focus }: {
+  readonly links: readonly ResolvedLink[]; readonly stubs: readonly ResolvedStub[];
+  readonly pills: ReturnType<typeof layoutLabels>['pills']; readonly selectedId: string | null; readonly focus: string | null;
+}) {
   return <svg className="hq-canvas-links" aria-hidden="true" focusable="false" data-links={links.length}>
-    {stubs.map((stub) => <g key={stub.id} className="hq-canvas-stub" data-kind={stub.kind} data-stub-id={stub.id}>
-      <path className="hq-canvas-stub-line" d={`M ${stub.start.x} ${stub.start.y} L ${stub.end.x} ${stub.end.y}`} />
-    </g>)}
+    {stubs.map((stub) => {
+      const d = `M ${stub.start.x} ${stub.start.y} L ${stub.end.x} ${pills.get(stub.id)?.y ?? stub.end.y}`;
+      return <g key={stub.id} className="hq-canvas-stub" data-kind={stub.kind} data-stub-id={stub.id}>
+        {stub.open && !pills.has(stub.id) && <path className="hq-canvas-link-hit" d={d}
+          onPointerDown={(event) => event.stopPropagation()} onClick={stub.open}><title>{stub.label}</title></path>}
+        <path className="hq-canvas-stub-line" d={d} />
+      </g>;
+    })}
     {links.map(({ link, path, end, angle, connection }) => <g key={link.id} className="hq-canvas-link hq-enter-fade" data-link-id={link.id} data-kind={link.kind} data-selected={link.id === selectedId || undefined}
       data-link-scope={connection ? 'board' : 'flow'}
       data-dim={focus !== null && link.flow !== focus ? true : undefined} data-focused={focus !== null && link.flow === focus ? true : undefined}>
+      <title>{`${connection ? 'Board only' : link.group ?? 'Saved flow'} · ${link.label}`}</title>
       <path className="hq-canvas-link-hit" d={path} />
       <path className="hq-canvas-link-line" d={path} />
       <g transform={`translate(${end.x} ${end.y}) rotate(${Math.round(angle * 100) / 100})`}><path className="hq-canvas-link-head" d="M0 0 L-9 -5 L-9 5 Z" /></g>
@@ -160,11 +178,6 @@ const frameVars = (frame: Rect) => ({
   '--hq-fx': String(frame.x), '--hq-fy': String(frame.y), '--hq-fw': String(frame.width), '--hq-fh': String(frame.height),
 }) as CSSProperties;
 
-/** Frames narrower than this on screen drop the caption, which would not fit. */
-const COMPACT_SCREEN_PX = 140;
-/** Frames smaller than this on screen have no room for text at all: they show the capture, or an empty well. */
-const TINY_SCREEN_PX = { width: 72, height: 56 };
-
 const sentence = (kind: string) => {
   const words = kind.replace(/[-_]+/gu, ' ').trim();
   return words.charAt(0).toUpperCase() + words.slice(1);
@@ -176,9 +189,9 @@ function ItemContent({ placement, description, renderers, title, compact, tiny }
   if (description.status !== 'ready') {
     const reason = description.status === 'missing-provider' ? 'Provider not available'
       : description.status === 'missing-item' ? 'Revision not found' : description.message;
-    return <div className="hq-canvas-card is-missing">
+    return <div className="hq-canvas-card is-missing" data-compact={tiny ? 'tiny' : compact || undefined} title={reason}>
       <div className="hq-canvas-card-body"><div className="hq-canvas-placeholder"><span>{reason}</span></div></div>
-      <div className="hq-canvas-caption"><strong title={title}>{title}</strong></div>
+      {!compact && <div className="hq-canvas-caption"><strong title={title}>{title}</strong></div>}
     </div>;
   }
   const { descriptor } = description;
@@ -284,6 +297,9 @@ export function CanvasView({ state, dispatch, registry, registryVersion = 0, pla
     return visibleItems.filter((item) => item.id === state.focusId || intersects(item.frame, region));
   }, [camera, state.viewport, state.focusId, visibleItems]);
   const drawnIds = useMemo(() => drawn === visibleItems ? null : new Set(drawn.map((item) => item.id)), [drawn, visibleItems]);
+  const marks = useMemo(() => layoutLabels(camera.zoom, visibleItems, arrangement.artboards, beads, stubs, links),
+    [camera.zoom, visibleItems, arrangement.artboards, beads, stubs, links]);
+  const memberships = useMemo(() => new Map(beads.map((item) => [item.placement.id, item.beads.map(beadName).join('; ')])), [beads]);
 
   const startRename = (id: NodeId | null) => {
     const node = id ? nodes.get(id) : null;
@@ -321,12 +337,27 @@ export function CanvasView({ state, dispatch, registry, registryVersion = 0, pla
     return true;
   };
 
+  const selectLink = (id: string | null) => {
+    onSelectLink?.(id);
+    dispatch({ type: 'select', ids: [] });
+    root.current?.focus({ preventScroll: true });
+  };
+
+  const revealMark = (point: Point) => {
+    // Keep an on-screen pointer target still between press and release.
+    const position = worldToScreen(camera, point);
+    if (position.x >= 0 && position.x <= state.viewport.width && position.y >= 0 && position.y <= state.viewport.height) return;
+    const next = ensureVisible(camera, state.viewport, { ...point, width: 0, height: 0 });
+    dispatch({ type: 'camera', camera: next });
+  };
+
   const onPointerDown = (event: ReactPointerEvent<HTMLDivElement>) => {
     if (event.button !== 0 && event.button !== 1) return;
     if (pointer.current !== null && pointer.current !== event.pointerId) return;
     const hit = (event.target as HTMLElement).closest<HTMLElement>('[data-node-id], [data-label-for]');
     const target = (hit?.dataset.nodeId ?? hit?.dataset.labelFor ?? null) as NodeId | null;
     const pan = event.button === 1 || spaceHeld.current;
+    if (!pan && !target && connect?.from) { connect.onCancel(); return; }
     if (spaceHeld.current) spacePanned.current = true;
     lastPress.current = pan ? null : target;
     const handle = RESIZE_HANDLES.find((name) => name === (event.target as HTMLElement).dataset.resizeHandle);
@@ -351,9 +382,8 @@ export function CanvasView({ state, dispatch, registry, registryVersion = 0, pla
     // A link is selected on its own: nothing else is, so the one inspector shows one thing.
     const linkHit = target === null && !pan && event.button === 0 ? (event.target as Element).closest?.('[data-link-id]') ?? null : null;
     if (linkHit) {
-      onSelectLink?.(linkHit.getAttribute('data-link-id'));
-      dispatch({ type: 'select', ids: [] });
-      root.current?.focus({ preventScroll: true });
+      event.preventDefault();
+      selectLink(linkHit.getAttribute('data-link-id'));
       return;
     }
     if (!pan) onSelectLink?.(null);
@@ -370,8 +400,9 @@ export function CanvasView({ state, dispatch, registry, registryVersion = 0, pla
   const settledIds = useMemo(() => new Set(dropped.ids), [dropped.ids]);
   const draggingIds = new Set<string>(state.gesture?.kind === 'move' ? state.gesture.ids : []);
   const marquee = state.gesture?.kind === 'marquee' ? state.gesture : null;
-  const gridStep = arrangement.grid.size * camera.zoom;
-  const showGrid = gridStep >= 6;
+  // Show only major grid points when zoomed out. Snapping still uses the saved interval.
+  const gridStep = arrangement.grid.size * Math.max(1, Math.ceil(18 / (arrangement.grid.size * camera.zoom)));
+  const showGrid = camera.zoom >= 0.08;
   const snapping = moving && arrangement.grid.snap && !noSnap.current;
 
   return <div
@@ -385,7 +416,7 @@ export function CanvasView({ state, dispatch, registry, registryVersion = 0, pla
     data-connect={connect === undefined ? undefined : connect.from !== null ? 'linking' : connect.armed ? 'armed' : undefined}
     data-grid={showGrid ? 'on' : 'off'}
     data-snap={snapping || undefined}
-    style={cameraStyle(camera, { '--hq-canvas-grid': String(arrangement.grid.size) })}
+    style={cameraStyle(camera, { '--hq-canvas-grid': String(gridStep) })}
     onPointerDown={onPointerDown}
     onDoubleClick={(event) => {
       if (event.button !== 0 || connect?.from) return;
@@ -457,26 +488,34 @@ export function CanvasView({ state, dispatch, registry, registryVersion = 0, pla
     onBlur={() => { spaceHeld.current = false; }}
   >
     <div className="hq-canvas-world">
-      {links.length + stubs.length > 0 && <LinkLayer links={links} stubs={stubs} selectedId={selectedLinkId} focus={focus?.flow ?? null} />}
+      {links.length + stubs.length > 0 && <LinkLayer links={links} stubs={stubs} pills={marks.pills} selectedId={selectedLinkId} focus={focus?.flow ?? null} />}
       {arrangement.artboards.map((board) => <div
         key={board.id} className="hq-canvas-artboard" data-node-id={board.id} data-selected={selected.has(board.id) || undefined}
         role="group" aria-label={`Artboard ${board.name}`} tabIndex={state.focusId === board.id ? 0 : -1}
-        style={px(board.frame)}><span className="hq-canvas-artboard-name">{board.name}</span></div>)}
+        title={board.name} style={px(board.frame)}>{marks.titles.has(board.id) && <span className="hq-canvas-artboard-name"
+          style={{ maxWidth: marks.titles.get(board.id)! / camera.zoom }}>{board.name}</span>}</div>)}
       {drawn.map((item) => <ItemShell key={item.id} enter={animate && visibleItems.length <= 80} item={item} selected={selected.has(item.id)} dragging={draggingIds.has(item.id)}
         registry={registry} registryVersion={registryVersion} renderers={renderers}
-        compact={item.frame.width * camera.zoom < COMPACT_SCREEN_PX || item.frame.height * camera.zoom < COMPACT_SCREEN_PX * 0.7}
-        tiny={item.frame.width * camera.zoom < TINY_SCREEN_PX.width || item.frame.height * camera.zoom < TINY_SCREEN_PX.height}
+        detail={cardDetail(item.frame, camera.zoom)} caption={marks.captions.has(item.id)} narrow={item.frame.width * camera.zoom < 176}
+        membership={memberships.get(item.id)}
         tabIndex={state.focusId === item.id ? 0 : -1} outside={focus !== undefined && !focus.inside.has(item.id)} />)}
       {connect !== undefined && connect.from !== null && <ConnectLayer view={connect} items={visibleItems} />}
-      {camera.zoom >= LINK_LABEL_MIN_ZOOM && beads.map((item) => <BeadRow key={item.placement.id} item={item} zoom={camera.zoom} focus={focus?.flow} />)}
-      {camera.zoom >= LINK_LABEL_MIN_ZOOM && stubs.map((stub) => <StubPill key={stub.id} stub={stub} compact={camera.zoom < STUB_COMPACT_BELOW} />)}
-      {camera.zoom >= LINK_LABEL_MIN_ZOOM && links.map(({ link, mid, room, connection }) => <span key={link.id} className="hq-canvas-link-label hq-enter-fade" data-link-id={link.id}
-        data-kind={link.kind} data-selected={link.id === selectedLinkId || undefined} data-dim={focus !== undefined && link.flow !== focus.flow ? true : undefined}
-        data-link-scope={connection ? 'board' : 'flow'}
-        title={connection ? `Board only · ${link.label}` : onEditLink && link.flow ? `${link.group ?? 'Saved flow'} · ${link.label} · Double-click to edit hotspot` : link.label}
-        style={{ left: mid.x, top: mid.y, '--hq-link-room': String(Math.round(room)) } as CSSProperties}>
-        {link.step !== undefined && <b>{link.step}</b>}<span>{connection && 'Board · '}{link.label}</span>
-      </span>)}
+      {beads.map((item) => marks.steps.has(item.placement.id) && <BeadRow key={item.placement.id} item={item} zoom={camera.zoom} focus={focus?.flow} />)}
+      {stubs.map((stub) => <StubPill key={stub.id} stub={stub} pill={marks.pills.get(stub.id)} reveal={revealMark} />)}
+      {links.map(({ link, mid, connection }) => {
+        const width = marks.labels.get(link.id);
+        const name = `${connection ? 'Board only' : link.group ?? 'Saved flow'} · ${link.label}`;
+        return <button type="button" key={link.id} className="hq-canvas-link-label" data-link-id={link.id}
+          data-kind={link.kind} data-folded={!width || undefined} data-selected={link.id === selectedLinkId || undefined}
+          data-dim={focus !== undefined && link.flow !== focus.flow ? true : undefined} data-link-scope={connection ? 'board' : 'flow'}
+          aria-label={name} aria-pressed={link.id === selectedLinkId} title={onEditLink && link.flow ? `${name} · Double-click to edit hotspot` : name}
+          style={{ left: mid.x, top: mid.y, maxWidth: width ? width / camera.zoom : undefined }}
+          onFocus={() => revealMark(mid)}
+          onKeyDown={(event) => { if (event.key !== 'Escape') event.stopPropagation(); }}
+          onClick={(event) => { if (!event.detail) selectLink(link.id); }}>
+          {width && <>{link.step !== undefined && <b>{link.step}</b>}<span>{connection && 'Board · '}{link.label}</span></>}
+        </button>;
+      })}
     </div>
     <div className="hq-canvas-overlay" aria-hidden="true">
       {state.selection.map((id) => {
@@ -513,21 +552,24 @@ export function CanvasView({ state, dispatch, registry, registryVersion = 0, pla
 }
 
 /** One placed item. `enter` is read once, when the item first mounts, so it never replays on later renders. */
-const ItemShell = memo(function ItemShell({ item, selected, dragging, tabIndex, enter, outside, registry, registryVersion, renderers, compact, tiny }: {
+const ItemShell = memo(function ItemShell({ item, selected, dragging, tabIndex, enter, outside, registry, registryVersion, renderers, detail, caption, narrow, membership }: {
   item: Placement; selected: boolean; dragging: boolean; tabIndex: 0 | -1; enter: boolean; outside: boolean;
-  registry: ProviderRegistry; registryVersion: number; renderers: Readonly<Record<string, CanvasItemRenderer>>; compact: boolean; tiny: boolean;
+  registry: ProviderRegistry; registryVersion: number; renderers: Readonly<Record<string, CanvasItemRenderer>>;
+  detail: ReturnType<typeof cardDetail>; caption: boolean; narrow: boolean; membership?: string;
 }) {
   const [entering] = useState(enter);
   const description = useMemo(() => registry.describe(item.ref), [registry, registryVersion, item.ref]);
   const label = nodeLabel(description, item);
+  const short = narrow && !item.label && description.status === 'ready' && description.descriptor.kind === 'view-version'
+    ? label.split(' · ')[0] : label;
   return <>
-    {compact && !tiny && !outside && <span className="hq-canvas-small-label" aria-hidden="true" data-label-for={item.id} data-selected={selected || undefined}
-      style={{ left: item.frame.x, top: item.frame.y + item.frame.height, width: item.frame.width }}>{label}</span>}
+    {caption && !outside && <span className="hq-canvas-small-label" aria-hidden="true" title={label} data-label-for={item.id} data-selected={selected || undefined}
+      style={{ left: item.frame.x, top: item.frame.y + item.frame.height, width: item.frame.width }}>{short}</span>}
     <div className={entering ? 'hq-canvas-item hq-canvas-land' : 'hq-canvas-item'} data-node-id={item.id} data-selected={selected || undefined}
       data-locked={item.locked || undefined} data-dragging={dragging || undefined} data-outside={outside || undefined} role="button" aria-pressed={selected}
-      aria-label={label} tabIndex={tabIndex} style={px(item.frame)}>
-      {outside ? <div className="hq-canvas-outline-card"><span>{label}</span></div>
-        : <ItemContent placement={item} description={description} renderers={renderers} title={label} compact={compact} tiny={tiny} />}
+      aria-label={label} aria-description={membership} title={membership ? `${label} · ${membership}` : label} tabIndex={tabIndex} style={px(item.frame)}>
+      {outside ? <div className="hq-canvas-outline-card"><span>{detail === 'full' ? label : short}</span></div>
+        : <ItemContent placement={item} description={description} renderers={renderers} title={label} compact={detail !== 'full'} tiny={detail === 'tiny'} />}
     </div>
   </>;
 });

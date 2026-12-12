@@ -251,6 +251,14 @@ export function useConnect({ port, state, stateRef, dispatch, placements, titleO
       : `Connecting from ${titleOf(from.id)}. Choose a target with Tab or the arrow keys. Target: ${titleOf(first)}.`);
   }, [announce, orderFor, setLinking, titleOf]);
 
+  // Only offer a click-to-choose destination when the host previews the hotspot before writing.
+  const startFromSelection = (from: Placement) => {
+    const current = stateRef.current;
+    if (!port?.prepare || current.readOnly || current.gesture || current.selection.length !== 1 || current.selection[0] !== from.id
+      || !stillPlaced(current, port, from) || linkingRef.current || choice || offer || hotspot || opening.current) return;
+    startKeyboard(from);
+  };
+
   // A selected pair uses the same direction as Shift+C. Only an interactive host can preview it before writing.
   const pair = useMemo(() => {
     const [first, second] = state.selection;
@@ -303,6 +311,13 @@ export function useConnect({ port, state, stateRef, dispatch, placements, titleO
       return true;
     },
     onPointerStart: (id, altKey) => {
+      const pending = linkingRef.current;
+      if (pending?.via === 'keyboard' && port?.prepare) {
+        const from = byId(pending.from);
+        if (!from || !orderFor(from).includes(id)) { cancel(); return true; }
+        setLinking({ from: pending.from, target: id, pointer: null, via: 'pointer' });
+        return true;
+      }
       if (!armed && !altKey) return false;
       if (opening.current || choice || offer || hotspot) return true;
       const placement = byId(id);
@@ -352,6 +367,7 @@ export function useConnect({ port, state, stateRef, dispatch, placements, titleO
   const edits = state.editDepth;
   return {
     view,
+    startFromSelection,
     keyboard: linking?.via === 'keyboard',
     canLinkPair: !!pair,
     preparing,
