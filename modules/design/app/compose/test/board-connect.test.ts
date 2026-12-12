@@ -4,9 +4,10 @@ import { createFakeFlowStorage } from '../../../flows/src/fakes.ts';
 import { createFlowRepository } from '../../../flows/src/repository.ts';
 import { DesignBridgeError } from '../bridge-documents.ts';
 import { jcsDigest } from '../../../flows/src/jcs.ts';
+import { createPlayer } from '../../../flows/src/player.ts';
 import { checkout } from '../../../flows/test/fixtures.ts';
 import {
-  CONNECT_ANIMATION, CONNECT_DURATION_MS, commitConnect, flowsHolding, linkLabel, planConnect, reapplyEntry, reverseEntry,
+  CONNECT_ANIMATION, CONNECT_DURATION_MS, commitConnect, flowsHolding, linkLabel, planConnect, prepareConnect, reapplyEntry, reverseEntry,
   type ConnectEnd, type ConnectPlan,
 } from '../board-connect.ts';
 
@@ -16,7 +17,7 @@ const ids = () => { let n = 0; return (prefix: 'screen' | 'hotspot') => `${prefi
 const ready = (plan: ConnectPlan) => { assert.equal(plan.status, 'ready'); return plan as Extract<ConnectPlan, { status: 'ready' }>; };
 
 // In the checkout flow: cart is v-cart-3, checkout is v-checkout-2, done is v-done-1.
-const cart = end('v-cart-3', 'Cart', '/cart');
+const cart = { ...end('v-cart-3', 'Cart', '/cart'), captureDigest: 'sha256:aa' };
 const checkoutEnd = end('v-checkout-2', 'Checkout', '/checkout');
 // Checkout already links to Order placed (Pay), so new links from it go to the empty cart.
 const emptyCart = end('v-cart-empty-1', 'Empty cart', '/cart');
@@ -30,17 +31,77 @@ async function repository() {
 }
 
 describe('planConnect: which flow, and what is written', () => {
-  it('links two screens already in the flow with one whole-screen hotspot that pushes for 240 ms', () => {
-    const plan = ready(planConnect({ flows: [checkout()], from: checkoutEnd, to: emptyCart, newId: ids() }));
+  it('preserves exact source pixels, gives the new link a 240 ms push and keeps every other branch playable', () => {
+    const rect = { x: 15.25, y: 100.5, width: 50.75, height: 32.25 };
+    const plan = ready(planConnect({ flows: [checkout()], from: checkoutEnd, to: emptyCart, rect, newId: ids() }));
     assert.equal(plan.addedScreen, false);
     assert.equal(plan.after.screens.length, plan.before.screens.length);
     const added = plan.after.hotspots.find((hotspot) => hotspot.id === plan.hotspotId)!;
     assert.equal(added.screenId, 'checkout');
     assert.equal(added.label, 'To Empty cart');
-    const source = checkout().screens.find((screen) => screen.id === 'checkout')!;
-    assert.deepEqual(added.rect, { x: 0, y: 0, width: source.viewport.w, height: source.viewport.h }, 'the whole source screen until an area is drawn');
+    assert.deepEqual(added.rect, rect);
     assert.deepEqual(added.transition, { target: { kind: 'screen', screenId: 'cart-empty' }, animation: CONNECT_ANIMATION, durationMs: CONNECT_DURATION_MS });
     assert.equal(plan.after.hotspots.length, plan.before.hotspots.length + 1);
+    const player = createPlayer(plan.after);
+    const click = (x: number, y: number) => player.reduce(player.initial(added.screenId), { type: 'click', point: { x, y } });
+    assert.equal(click(15.25, 100.5).current, 'cart-empty');
+    assert.equal(click(66, 100.5).notice?.kind, 'miss', 'right edge is excluded');
+    assert.equal(click(20, 132.75).notice?.kind, 'miss', 'bottom edge is excluded');
+    assert.equal(click(0, 0).notice?.kind, 'miss');
+    assert.equal(click(120, 760).current, 'done');
+    assert.equal(click(120, 680).current, 'checkout-error');
+    assert.equal(click(10, 41).steps.at(-1)?.outcome.kind, 'back-unavailable');
+  });
+
+  it('suggests a small free area and rejects whole-screen, overlapping, empty and out-of-bounds writes', () => {
+    const request = { flows: [checkout()], from: checkoutEnd, to: emptyCart, newId: ids() };
+    const draft = prepareConnect(request);
+    assert.ok(draft.status === 'ready');
+    assert.ok(draft.initial.width < viewport.w && draft.initial.height < viewport.h);
+    assert.equal(draft.problem(draft.initial), null);
+    assert.match(draft.problem({ x: 0, y: 0, width: viewport.w, height: viewport.h })!, /whole screen/);
+    assert.match(draft.problem({ x: 114.5, y: 759, width: 1, height: 2 })!, /Pay/);
+    assert.equal(draft.problem({ x: 10, y: 760, width: 105, height: 30 }), null, 'touching edges do not overlap');
+    for (const rect of [
+      { x: 0, y: 0, width: viewport.w, height: viewport.h },
+      { x: 0, y: 0, width: 0, height: 8 }, { x: -1, y: 30, width: 80, height: 44 },
+      { x: 380, y: 25, width: 10.001, height: 12 }, { x: 30, y: NaN, width: 1, height: 1 },
+      { x: 115, y: 680, width: 160, height: 48 },
+    ]) assert.equal(planConnect({ ...request, rect }).status, 'refused');
+  });
+
+  it('does not bind a different route, digest, viewport, duplicate screen or vanished flow choice', () => {
+    const flow = checkout();
+    const request = { flows: [flow], from: cart, to: donePage, newId: ids() };
+    for (const from of [
+      { ...cart, captureDigest: 'sha256:cc' }, { ...cart, route: '/cart#new' },
+      { ...cart, viewport: { ...viewport, dpr: 2 } }, { ...cart, viewport: { ...viewport, w: 400 } },
+    ]) assert.equal(planConnect({ ...request, from }).status, 'refused');
+    assert.equal(planConnect({ ...request, to: { ...donePage, route: '/wrong' } }).status, 'refused');
+    const duplicate = { ...flow.screens[0]!, id: flow.screens[1]!.id };
+    assert.equal(planConnect({ ...request, flows: [{ ...flow, screens: [flow.screens[0]!, duplicate] }] }).status, 'refused');
+    assert.equal(planConnect({ ...request, flows: [], flowId: flow.id }).status, 'refused');
+  });
+
+  it('can repair a legacy whole-screen link and chooses an exact hotspot when several lead to the same destination', () => {
+    const original = checkout();
+    const first = original.hotspots[0]!;
+    const legacy = { ...first, rect: { x: 0, y: 0, width: viewport.w, height: viewport.h } };
+    const sibling = { ...first, id: 'other-route' as never, label: 'Alternative' };
+    const flow = { ...original, hotspots: [legacy, ...original.hotspots.slice(1), sibling] };
+    const request = { flows: [flow], from: cart, to: checkoutEnd, flowId: flow.id, newId: ids() };
+    const blocked = prepareConnect({ ...request, to: donePage }, {});
+    assert.ok(blocked.status === 'ready');
+    assert.match(blocked.problem(blocked.initial)!, /Checkout.*covers this screen/);
+    assert.equal(prepareConnect(request, {}).status, 'refused');
+    assert.equal(prepareConnect(request, { linkId: 'flow-checkout:h-back' }).status, 'refused');
+    const edit = prepareConnect(request, { linkId: 'flow-checkout:h-checkout' });
+    assert.ok(edit.status === 'ready' && edit.editing);
+    assert.deepEqual(edit.initial, legacy.rect);
+    assert.equal(edit.apply(legacy.rect).status, 'refused');
+    const rect = { x: 1, y: 300, width: 120, height: 42 };
+    const plan = ready(edit.apply(rect));
+    assert.deepEqual(plan.after, { ...flow, hotspots: [{ ...first, rect }, ...flow.hotspots.slice(1)] });
   });
 
   it('adds a step for a target the flow does not have yet, with the version’s own capture record', () => {

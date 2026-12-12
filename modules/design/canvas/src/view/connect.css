@@ -1,0 +1,45 @@
+/* A dotted layout edge never participates in playback. Flow loops retain their longer dashes. */
+.hq-canvas-link[data-link-scope="board"] .hq-canvas-link-line { stroke-dasharray: 1 4; }
+.hq-canvas-link-label[data-link-scope="board"] { color: var(--hq-text-muted); }
+.hq-canvas-bead[data-visit="start"] { background: var(--hq-accent); color: var(--hq-on-accent); box-shadow: none; }
+.hq-canvas-bead[data-visit="unvisited"] {
+  color: var(--hq-text-muted); box-shadow: none; border: calc(1px / var(--hq-canvas-zoom)) dashed var(--hq-border-strong);
+}
+.hq-canvas-bead[data-visit] { display: inline-flex; flex: none; gap: calc(3px / var(--hq-canvas-zoom)); }
+.hq-canvas-bead[data-visit] > span { max-width: calc(76px / var(--hq-canvas-zoom)); overflow: hidden; text-overflow: ellipsis; }
+
+.hq-canvas-flow-choices { display: grid; gap: var(--hq-space-xs); margin: 0; padding: 0; list-style: none; overflow-wrap: anywhere; }
+.hq-dialog.hq-canvas-hotspot { width: min(47rem, 100%); min-width: 0; box-sizing: border-box; overflow-wrap: anywhere; }
+.hq-canvas-hotspot .hq-dialog-actions { flex-wrap: wrap; }
+.hq-canvas-hotspot .hq-dialog-body, .hq-canvas-hotspot-controls > * { min-width: 0; }
+.hq-canvas-hotspot-editor { display: grid; grid-template-columns: minmax(0, 1fr) minmax(13rem, 32%); gap: var(--hq-space-lg); }
+.hq-canvas-hotspot-well {
+  container-type: size; display: flex; align-items: center; justify-content: center; min-width: 0;
+  min-height: clamp(16rem, 50vh, 32rem); padding: var(--hq-space-sm); border-radius: var(--hq-radius-control); background: var(--hq-surface-sunken);
+}
+.hq-canvas-hotspot [data-hotspot-surface] {
+  position: relative; flex: none; overflow: hidden; touch-action: none; user-select: none; cursor: crosshair;
+  background: var(--hq-surface-raised); box-shadow: 0 0 0 1px var(--hq-border-control);
+}
+.hq-canvas-hotspot [data-hotspot-surface]:focus-visible { outline: 2px solid var(--hq-focus); outline-offset: 3px; }
+.hq-canvas-hotspot-area {
+  position: absolute; box-sizing: border-box; border: 1px dashed var(--hq-text); box-shadow: 0 0 0 1px var(--hq-surface);
+}
+/* Outlines only. The underlying capture keeps its original colours. */
+.hq-canvas-hotspot-area[data-active] {
+  pointer-events: none; border: 0; box-shadow: inset 0 0 0 2px var(--hq-accent), 0 0 0 1px var(--hq-on-accent);
+}
+.hq-canvas-hotspot-area[data-invalid] { box-shadow: inset 0 0 0 2px var(--hq-danger), 0 0 0 1px var(--hq-surface); }
+.hq-canvas-hotspot-controls { display: grid; align-content: center; gap: var(--hq-space-md); min-width: 0; }
+.hq-canvas-hotspot-controls p { margin: 0; color: var(--hq-text-muted); font: var(--hq-type-small); }
+.hq-canvas-hotspot-controls [data-error] { color: var(--hq-danger); }
+.hq-canvas-hotspot-controls fieldset {
+  display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--hq-space-sm); margin: 0; padding: 0; border: 0;
+}
+.hq-canvas-hotspot-controls fieldset > *, .hq-canvas-hotspot-controls input { min-width: 0; }
+.hq-canvas-hotspot-controls legend { padding: 0 0 var(--hq-space-sm); font: var(--hq-type-label); }
+.hq-canvas-hotspot-controls input { font-variant-numeric: tabular-nums; }
+@media (max-width: 640px) {
+  .hq-canvas-hotspot-editor { grid-template-columns: minmax(0, 1fr); gap: var(--hq-space-md); }
+  .hq-canvas-hotspot-well { min-height: clamp(10rem, 36vh, 22rem); }
+}
