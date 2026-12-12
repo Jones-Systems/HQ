@@ -1,6 +1,7 @@
-import { useCallback, useEffect, useId, useMemo, useRef, useState, type KeyboardEvent } from 'react';
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type KeyboardEvent } from 'react';
 import { InlineNotice, PALETTE_PRESETS, Presence } from '@hq/ui';
-import type { Appearance, DomainId, ReferencePort } from '@hq/contracts';
+import type { Appearance, DomainId, ProjectContext, ReferencePort } from '@hq/contracts';
+import type { DesignQuickOpen } from '../design-search';
 import { DOMAIN_LABELS } from '../domain-metadata';
 import type { StoragePort } from '../state';
 import { buildCommands, OPEN_PALETTE_EVENT, runAction, SHOW_WELCOME_EVENT, type PaletteEffects, type SettingsTarget } from './commands';
@@ -21,8 +22,10 @@ export interface CommandPaletteProps {
   readonly settingsOpen: boolean;
   readonly projectId: string;
   readonly appearance: Appearance;
-  /** The shell's reference port. Without it the palette offers commands only. */
+  /** The shell's reference port. */
   readonly references?: Pick<ReferencePort, 'find' | 'open'>;
+  /** Owned by the same Design composition as the mounted Projects section. */
+  readonly designQuickOpen?: { source: DesignQuickOpen; context: ProjectContext };
   /** Present while a reference return frame is active. Adds a "Back to …" command. */
   readonly returnFrame?: { readonly label: string; readonly onBack: () => void } | null;
   /** Go to a domain, optionally to a destination inside it. Same effect as the rail button plus a destination. */
@@ -45,6 +48,8 @@ export interface CommandPaletteProps {
 }
 
 const PAGE_SIZE = 6;
+const noSubscription = () => () => {};
+const noSource = () => 'unavailable' as const;
 
 /** After a command runs, keep a keyboard user in the page: if focus was lost with the old view, move it to the workspace. */
 let settleTimer: number | undefined;
@@ -70,6 +75,8 @@ function settleFocus(): void {
  */
 export function CommandPalette(props: CommandPaletteProps) {
   const [open, setOpen] = useState(false);
+  const source = props.designQuickOpen?.source;
+  const session = useSyncExternalStore(source?.subscribe ?? noSubscription, source?.snapshot ?? noSource, noSource);
   const mac = useMemo(() => props.mac ?? currentPlatformIsMac(), [props.mac]);
   const openRef = useRef(false);
   const opener = useRef<HTMLElement | null>(null);
@@ -113,7 +120,7 @@ export function CommandPalette(props: CommandPaletteProps) {
 
   return <Presence show={open} motion="fade" className="hq-palette-layer"
     onMouseDown={event => { if (event.target === event.currentTarget) close(); }}>
-    <PaletteSurface {...props} mac={mac} open={open} recents={recents} onRemember={remember} isOpen={() => openRef.current} onClose={close} />
+    <PaletteSurface key={JSON.stringify([props.projectId, session])} {...props} mac={mac} open={open} recents={recents} onRemember={remember} isOpen={() => openRef.current} onClose={close} />
   </Presence>;
 }
 
@@ -128,7 +135,7 @@ interface SurfaceProps extends CommandPaletteProps {
 
 const baseId = (row: PaletteRow): string => (row.id.startsWith('recent:') ? row.id.slice('recent:'.length) : row.id);
 
-function PaletteSurface({ domain, destinations, settingsOpen, projectId, appearance, references, returnFrame, onNavigate, onOpenSettings, onAppearance, hostCommands, designPlaces, recents, onRemember, mac, open, isOpen, onClose, palettePicker, searchedDomains, searchGaps }: SurfaceProps) {
+function PaletteSurface({ domain, destinations, settingsOpen, projectId, appearance, references, designQuickOpen, returnFrame, onNavigate, onOpenSettings, onAppearance, hostCommands, designPlaces, recents, onRemember, mac, open, isOpen, onClose, palettePicker, searchedDomains, searchGaps }: SurfaceProps) {
   const uid = useId();
   const [query, setQuery] = useState('');
   const [activeId, setActiveId] = useState<string | null>(null);
@@ -142,7 +149,18 @@ function PaletteSurface({ domain, destinations, settingsOpen, projectId, appeara
   const input = useRef<HTMLInputElement>(null);
   const panel = useRef<HTMLDivElement>(null);
   const list = useRef<HTMLDivElement>(null);
-  const search = useReferenceSearch(references, projectId, page ? '' : query, open);
+  const search = useReferenceSearch(references, projectId, page ? '' : query, open, designQuickOpen?.source);
+  const opening = useRef<AbortController | null>(null);
+  const [openMessage, setOpenMessage] = useState('');
+  const cancelOpen = () => {
+    opening.current?.abort();
+    opening.current = null;
+    setOpenMessage('');
+  };
+  useLayoutEffect(() => {
+    setOpenMessage('');
+    return () => { opening.current?.abort(); opening.current = null; };
+  }, [open, designQuickOpen?.source]);
   const text = query.trim();
 
   const commands = useMemo(
@@ -150,12 +168,12 @@ function PaletteSurface({ domain, destinations, settingsOpen, projectId, appeara
     [domain, settingsOpen, appearance, returnFrame?.label, mac, hostCommands, designPlaces, palettePicker?.current],
   );
   const groups = useMemo((): PaletteGroup[] => {
-    if (!page) return buildGroups({ query, commands, results: search.results, currentDomain: domain, recents });
+    if (!page) return buildGroups({ query, commands, results: search.results, saved: search.saved, currentDomain: domain, recents });
     // A page filters its own rows with the same words the list matches on.
     const base: PaletteGroup[] = page === 'palettes' ? [{ id: 'palettes', label: PAGE_TITLES.palettes, rows: paletteRows(palettePicker?.current ?? 'graphite') }] : shortcutGroups(mac, hostCommands ?? []);
     const word = query.trim();
     return word ? base.map(group => ({ ...group, rows: rank(group.rows, word) })).filter(group => group.rows.length > 0) : base;
-  }, [page, query, commands, search.results, domain, recents, palettePicker?.current, mac, hostCommands]);
+  }, [page, query, commands, search.results, search.saved, domain, recents, palettePicker?.current, mac, hostCommands]);
   const rows = useMemo(() => flattenRows(groups), [groups]);
   const activeIndex = Math.max(0, rows.findIndex(row => row.id === activeId));
   const active: PaletteRow | undefined = rows[activeIndex];
@@ -210,6 +228,25 @@ function PaletteSurface({ domain, destinations, settingsOpen, projectId, appeara
     setPageDirection('out'); setPage(null); setQuery(''); setNotice(''); setActiveId(null); setTried(false);
   };
   const run = (row: PaletteRow) => {
+    if (row.action.type === 'open-saved') {
+      if (!designQuickOpen || opening.current || !isOpen()) return;
+      const request = new AbortController();
+      opening.current = request;
+      setOpenMessage('Opening in Projects…');
+      void designQuickOpen.source.open(designQuickOpen.context, row.action.target, request.signal).then(() => {
+        if (request.signal.aborted || !isOpen()) return;
+        opening.current = null;
+        onClose();
+        onNavigate('design', 'projects/projects');
+        settleFocus();
+      }, () => {
+        if (request.signal.aborted || !isOpen()) return;
+        opening.current = null;
+        setOpenMessage('Could not open this selection. Check Projects and try again.');
+      });
+      return;
+    }
+    cancelOpen();
     if (row.disabledReason) { setNotice(`${row.title} is unavailable. ${row.disabledReason}`); return; }
     if (row.action.type === 'page') { enterPage(row.action.page); return; }
     if (row.action.type === 'none') return;
@@ -229,7 +266,7 @@ function PaletteSurface({ domain, destinations, settingsOpen, projectId, appeara
     if (page && ((event.key === 'Backspace' && query === '') || (event.key === 'ArrowLeft' && field?.selectionStart === 0 && field.selectionEnd === 0))) { event.preventDefault(); leavePage(); return; }
     if (!page && event.key === '?' && query === '') { event.preventDefault(); enterPage('shortcuts'); return; }
     const count = rows.length;
-    const move = (index: number) => { event.preventDefault(); setNotice(''); if (count > 0) setActiveId(rows[index]!.id); };
+    const move = (index: number) => { event.preventDefault(); cancelOpen(); setNotice(''); if (count > 0) setActiveId(rows[index]!.id); };
     switch (event.key) {
       case 'ArrowDown': move((activeIndex + 1) % Math.max(count, 1)); break;
       case 'ArrowUp': move((activeIndex - 1 + count) % Math.max(count, 1)); break;
@@ -245,6 +282,7 @@ function PaletteSurface({ domain, destinations, settingsOpen, projectId, appeara
   const searching = !page && search.status === 'pending';
   const settled = !searching;
   const empty = text.length > 0 && found === 0 && (page !== null || text.length < SEARCH_MIN_LENGTH || search.status === 'done');
+  const gap = search.gaps?.join(' ');
   const summary = settled ? `${found} ${found === 1 ? 'result' : 'results'}` : '';
   // A slow search says so in the list, after a short delay so a quick one never flashes it. Places and commands never wait.
   const [slow, setSlow] = useState(false);
@@ -253,7 +291,9 @@ function PaletteSurface({ domain, destinations, settingsOpen, projectId, appeara
     const timer = window.setTimeout(() => setSlow(true), BUSY_DELAY_MS);
     return () => window.clearTimeout(timer);
   }, [searching]);
-  const searched = searchedDomains && searchedDomains.length > 0 ? searchedDomains : null;
+  const domains = designQuickOpen && typeof designQuickOpen.source.snapshot() !== 'number'
+    ? searchedDomains?.filter(entry => entry !== 'design') : searchedDomains;
+  const searched = domains && domains.length > 0 ? domains : null;
   const searchedNames = searched ? searched.map(entry => DOMAIN_LABELS[entry]) : [];
   const joined = (names: readonly string[]) => (names.length <= 1 ? names.join('') : `${names.slice(0, -1).join(', ')} and ${names.at(-1)}`);
   const recordWords = searched ? searched.map(entry => (entry === 'work' ? 'Work cards' : entry === 'wiki' ? 'Wiki pages' : `${DOMAIN_LABELS[entry]} items`)) : [];
@@ -268,14 +308,16 @@ function PaletteSurface({ domain, destinations, settingsOpen, projectId, appeara
       <input ref={input} className="hq-palette-input" role="combobox" aria-expanded="true" aria-haspopup="listbox" aria-autocomplete="list"
         aria-controls={`${uid}-list`} aria-activedescendant={active ? optionId(activeIndex) : undefined} aria-label={page ? `Filter ${PAGE_TITLES[page].toLowerCase()}` : 'Search HQ or run a command'}
         placeholder={page ? PAGE_PLACEHOLDERS[page] : 'Search HQ or run a command…'} value={query} spellCheck={false} autoComplete="off"
-        onChange={event => { setQuery(event.target.value); setActiveId(null); setNotice(''); }} />
+        onChange={event => { cancelOpen(); setQuery(event.target.value); setActiveId(null); setNotice(''); }} />
     </div>
     {page === 'palettes' && palettePicker && !palettePicker.dark && <p className="hq-palette-note">Applies when HQ is dark. Moving over a palette shows it in dark; Esc puts light back.</p>}
     {empty && <div className="hq-palette-empty" role="status">
-      <p className="hq-palette-empty-title">{page ? `Nothing here matches “${text}”` : `Nothing in HQ matches “${text}”`}</p>
-      <p>{searchedLine}</p>
+      <p className="hq-palette-empty-title">{page || gap ? `Nothing here matches “${text}”` : `Nothing in HQ matches “${text}”`}</p>
+      {gap ? <p className="hq-palette-empty-gap">{gap}</p> : <p>{searchedLine}</p>}
       {!page && text.length >= SEARCH_MIN_LENGTH && (searchGaps ?? []).map(line => <p key={line} className="hq-palette-empty-gap">{line}</p>)}
     </div>}
+    {!empty && gap && <p className="hq-palette-note" role="status">{gap}</p>}
+    {openMessage && <p className="hq-palette-note" role="status">{openMessage}</p>}
     {/* Keep the focus in the input when a row is pressed; the click handler still runs. */}
     <div ref={list} id={`${uid}-list`} key={page ?? 'list'} className="hq-palette-list" role="listbox" aria-label={page ? PAGE_TITLES[page] : 'Commands and results'}
       data-page-motion={page || pageDirection === 'out' ? pageDirection : undefined} onMouseDown={event => event.preventDefault()}>
