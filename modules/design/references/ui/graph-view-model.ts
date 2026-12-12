@@ -66,6 +66,7 @@ export interface AnchorRow {
 
 export interface GraphViewModel {
   readonly rows: readonly SubjectRow[];
+  readonly flows: readonly ReferenceFlow[];
   readonly detail: {
     readonly subject: { readonly id: SubjectId; readonly title: string; readonly kindLabel: string; readonly rating: number | null };
     readonly captures: readonly CaptureRow[];
@@ -75,6 +76,14 @@ export interface GraphViewModel {
   readonly banner: string | null;
   readonly canEdit: boolean;
   readonly currentProject: ProjectRef | null;
+}
+
+export interface ReferenceFlow {
+  readonly id: SubjectId;
+  readonly title: string;
+  readonly app: Extract<ReferenceSource, { kind: 'app' }>;
+  /** Live screens in the flow's declared order, with the latest live capture of each. */
+  readonly steps: readonly BrowseNode[];
 }
 
 function subjectDetail(subject: SubjectNode): string {
@@ -93,7 +102,7 @@ function sourceOf(state: GraphState, subject: SubjectNode): ReferenceSource {
   return { kind: 'app', platform: app.identity.platform, appId: app.identity.appId, appName: app.title, screen: null };
 }
 
-function rightsLabel(capture: CaptureRecord): { label: string; publishable: boolean } {
+export function rightsLabel(capture: CaptureRecord): { label: string; publishable: boolean } {
   const block = publishBlock(capture.rights);
   return { label: block === null ? RIGHTS_TEXT.granted : RIGHTS_TEXT[block], publishable: isGraphPublishable(capture.rights) };
 }
@@ -113,7 +122,12 @@ export function buildGraphView(
   state: GraphState, access: GraphAccess, selection: GraphSelection, currentProject: ProjectRef | null,
 ): GraphViewModel {
   const rows: SubjectRow[] = [];
+  const flows: ReferenceFlow[] = [];
   const walk = (node: BrowseNode, depth: number): void => {
+    if (node.subject.kind === 'flow' && node.children.length > 0) {
+      const app = sourceOf(state, node.subject);
+      if (app.kind === 'app') flows.push({ id: node.subject.id, title: node.subject.title, app, steps: node.children });
+    }
     rows.push({
       id: node.subject.id, depth, kindLabel: KIND_LABELS[node.subject.kind], title: node.subject.title,
       detail: subjectDetail(node.subject), captureCount: node.captureCount, rating: node.subject.rating,
@@ -156,7 +170,7 @@ export function buildGraphView(
     };
   }
   return {
-    rows, detail,
+    rows, flows, detail,
     emptyMessage: rows.length > 0 ? null : 'No sites or apps yet. Imported website and app trees appear here.',
     banner: bannerFor(access), canEdit: access.mode === 'writable', currentProject,
   };

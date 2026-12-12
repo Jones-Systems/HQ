@@ -1,12 +1,39 @@
 # Design references (T8 / HQD-07)
 
-Reference library for websites and native apps: collections, stable IDs,
-provenance, rights flags, search and tags, and explicit "use in project" links.
+Reference library for websites, apps and saved links. The library tracks stable IDs,
+sources, rights, notes, patterns, collections, stars and explicit project use.
 Plan: `spec.hq-design#task.references.001`, tests `spec.hq-design#test.references.001`.
 
-Status: independent first deliverable over labelled fake ports. Not integrated
-into the desktop shell, not connected to the real store, and not proof of any
-real capture or native runtime.
+The Design section in [View.tsx](../app/sections/references/View.tsx) supplies workspace
+storage, verified image reads and the screenshot queue. The standalone review harness
+uses labelled in-memory fakes. Desktop storage and capture require separate verification.
+
+## Browse and save
+
+- **Save link** stores the HTTP(S) address, an owner-supplied or derived title and
+  optional notes, patterns and collection membership. The address is inert. HQ makes
+  no page request and copies no third-party image. A user can copy the address or
+  choose a permitted local screenshot, review its source, then import it separately.
+- A bookmark uses the `link` library kind with a null asset and no native evidence.
+  The save time occupies the existing timestamp field and is shown as **Saved**.
+  Repeated saves preserve that time and existing details. The same source can have
+  both a link and distinct captured images. Graph adoption skips bookmarks explicitly.
+  The workspace document retains its v1 fields and key. Older readers with a closed
+  four-kind allowlist reject a library containing a link. Update those readers before
+  sharing such a library between builds.
+- Patterns use reference tags. Starred membership uses the reserved collection
+  `col_hq-starred-v1` independently of named collections. A published export omits
+  stars, link-only records, private notes and project use. The `sample` marker is
+  kept on the provided example records and excluded from the pattern editor.
+- Search, type, source, pattern, project, star and collection filters compose.
+  Opening a source or pattern from details offers a return to the previous results
+  and item. The workspace library instance retains browse context across section
+  changes. Unsaved text drafts last only while the library panel stays mounted.
+- The viewer fits complete screens, supports actual-size panning and steps with the
+  left and right arrows. Escape closes it. The flow picker follows the graph's live
+  screen order and displays each screen's latest live capture. Pinning records that
+  exact capture. Library actions use the existing project links and optional Taste
+  handoff.
 
 ## Layout
 
@@ -31,12 +58,13 @@ real capture or native runtime.
 ## Invariants
 
 - **Stable ID.** `ref_` + SHA-256 of the JCS identity `{v, source, kind, asset digest}`.
-  The source is a normalized URL (lowercase scheme/host, no default port or fragment;
-  credentials rejected) or `{platform, appId, screen}`. Titles, notes, capture time and
+  The source is a normalized URL or `{platform, appId, screen}`. URL identity rejects
+  credentials, lowercases the scheme and host and removes the default port. Captures
+  drop the fragment, while bookmarks preserve it. Titles, notes, capture time and
   app display names never participate. Re-importing the same identity keeps the ID and
   never overwrites title, notes, tags, rights or capture provenance; an identical
   repeat writes nothing. A tombstoned match stays tombstoned until explicitly restored.
-- **Evidence.** `kind` is capture provenance. The execution label is derived, never
+- **Evidence.** `kind` describes provenance. The execution label is derived, never
   supplied. Only `native` references with an app source and validated native evidence
   are native execution. A screenshot, recording or web prototype that claims native
   evidence is rejected at import and at document load.
@@ -136,8 +164,8 @@ node_modules/.bin/tsc -p modules/design/references/tsconfig.json
 npx vitest run --config modules/design/references/vitest.config.ts
 ```
 
-The rendered checks use `react-dom/server` markup. They prove rendered structure and
-labels, not browser layout, interaction or Electron capture.
+The rendered checks use server markup and happy-dom interaction tests. Browser layout,
+appearance, platform file selection and Electron capture still need separate verification.
 
 ## Integration notes
 

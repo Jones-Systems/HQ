@@ -3,11 +3,11 @@ import type {
   ReferenceSource, ReferenceUse,
 } from './contract.ts';
 import {
-  APP_PLATFORMS, CLAIM_LEVELS, LIBRARY_SCHEMA, NATIVE_RUNTIMES, REFERENCE_KINDS, RIGHTS_STATUSES,
+  APP_PLATFORMS, CLAIM_LEVELS, LIBRARY_KINDS, LIBRARY_SCHEMA, NATIVE_RUNTIMES, RIGHTS_STATUSES,
 } from './contract.ts';
 import { normalizeTag } from './library.ts';
 import {
-  isBlobDigest, isIsoTime, isMediaType, isOneOf, isOpaqueId, isReferenceId, isText, normalizeUrl,
+  isBlobDigest, isIsoTime, isMediaType, isOneOf, isOpaqueId, isReferenceId, isText, normalizeLinkUrl, normalizeUrl,
 } from './provenance.ts';
 
 export type ParsedLibrary =
@@ -37,14 +37,14 @@ export function check(condition: boolean, path: string): void {
 export const nullable = <T>(value: unknown, test: (value: unknown) => value is T): value is T | null => value === null || test(value);
 const positiveOrNull = (value: unknown): boolean => value === null || (typeof value === 'number' && Number.isFinite(value) && value > 0);
 
-function source(value: unknown, path: string): ReferenceSource {
+function source(value: unknown, path: string, link: boolean): ReferenceSource {
   const raw = object(value, path, ['kind', 'url', 'platform', 'appId', 'appName', 'screen']);
   if (raw.kind === 'url') {
-    check(typeof raw.url === 'string' && normalizeUrl(raw.url) === raw.url, `${path}.url`);
+    check(typeof raw.url === 'string' && (link ? normalizeLinkUrl(raw.url) : normalizeUrl(raw.url)) === raw.url, `${path}.url`);
     check(Object.keys(raw).length === 2, path);
     return raw as unknown as ReferenceSource;
   }
-  check(raw.kind === 'app', `${path}.kind`);
+  check(!link && raw.kind === 'app', `${path}.kind`);
   check(isOneOf(APP_PLATFORMS, raw.platform), `${path}.platform`);
   check(isText(raw.appId, 200), `${path}.appId`);
   check(isText(raw.appName, 200), `${path}.appName`);
@@ -87,8 +87,9 @@ function reference(key: string, value: unknown, path: string): ReferenceRecord {
     'importedAt', 'lastImportedAt', 'importCount', 'tombstonedAt',
   ]);
   check(isReferenceId(raw.id) && raw.id === key, `${path}.id`);
-  check(isOneOf(REFERENCE_KINDS, raw.kind), `${path}.kind`);
-  const parsedSource = source(raw.source, `${path}.source`);
+  check(isOneOf(LIBRARY_KINDS, raw.kind), `${path}.kind`);
+  const parsedSource = source(raw.source, `${path}.source`, raw.kind === 'link');
+  check(raw.kind !== 'link' || raw.asset === null, `${path}.asset`);
   asset(raw.asset, `${path}.asset`);
   const evidence = nativeEvidence(raw.nativeEvidence, `${path}.nativeEvidence`);
   // The persisted form must uphold the same invariant as import.
@@ -96,7 +97,8 @@ function reference(key: string, value: unknown, path: string): ReferenceRecord {
   check(isIsoTime(raw.capturedAt) && isOneOf(CLAIM_LEVELS, raw.capturedBy), `${path}.capturedAt`);
   check(isText(raw.title, 300) && typeof raw.notes === 'string', `${path}.title`);
   check(Array.isArray(raw.tags) && raw.tags.every((tag) => typeof tag === 'string' && normalizeTag(tag) === tag), `${path}.tags`);
-  rights(raw.rights, `${path}.rights`);
+  const parsedRights = rights(raw.rights, `${path}.rights`);
+  check(raw.kind !== 'link' || parsedRights.status !== 'permitted', `${path}.rights`);
   check(isIsoTime(raw.importedAt) && isIsoTime(raw.lastImportedAt), `${path}.importedAt`);
   check(Number.isSafeInteger(raw.importCount) && (raw.importCount as number) >= 1, `${path}.importCount`);
   check(nullable(raw.tombstonedAt, isIsoTime), `${path}.tombstonedAt`);

@@ -1,6 +1,6 @@
 import type {
   CollectionId, ImportOutcome, LibraryState, ReferenceId, ReferenceImportCandidate, ReferencePorts, ReferenceUse,
-  ReferenceUseId,
+  ReferenceRecord, ReferenceUseId, SavedLinkInput,
 } from './contract.ts';
 import { LIBRARY_DOCUMENT_KEY } from './contract.ts';
 import type { ExportOptions, ReferenceExport } from './export.ts';
@@ -8,6 +8,7 @@ import { exportReferences } from './export.ts';
 import type { Result } from './library.ts';
 import * as ops from './library.ts';
 import { parseLibraryDocument } from './persist.ts';
+import { normalizeLinkUrl } from './provenance.ts';
 
 export type LibraryAccess =
   | { readonly mode: 'writable' }
@@ -129,6 +130,18 @@ export class ReferenceLibrary {
 
   /* ------------------------------------------------------------- import -- */
 
+  /** Uses the same writer and identity rules as imports. No request, blob or graph capture is made. */
+  async saveLink(input: SavedLinkInput): Promise<ImportOutcome> {
+    const url = normalizeLinkUrl(input.url.trim());
+    if (!url) return { status: 'rejected', issues: [{ field: 'url', code: 'invalid-link' }] };
+    const { host, pathname } = new URL(url);
+    return this.importReference({
+      kind: 'link', source: { kind: 'url', url }, capturedAt: this.#ports.clock.now(), capturedBy: 'owner-judged',
+      title: input.title?.trim() || (host + (pathname === '/' ? '' : pathname)).slice(0, 300),
+      notes: input.notes, tags: input.tags, collectionIds: input.collectionId ? [input.collectionId] : [],
+    });
+  }
+
   importReference(candidate: ReferenceImportCandidate): Promise<ImportOutcome> {
     return this.#serial(async (): Promise<ImportOutcome> => {
       const now = this.#ports.clock.now();
@@ -166,8 +179,20 @@ export class ReferenceLibrary {
 
   /* --------------------------------------------------------- references -- */
 
-  updateDetails(id: ReferenceId, patch: { title?: string; notes?: string }): Promise<MutationResult> {
-    return this.#mutate((state) => ops.updateDetails(state, id, patch));
+  updateDetails(id: ReferenceId, patch: { title?: string; notes?: string; tags?: readonly string[] },
+    expected?: Pick<ReferenceRecord, 'title' | 'notes' | 'tags'>): Promise<MutationResult> {
+    return this.#mutate((state) => {
+      const current = state.references[id];
+      // Reapply across unrelated writes, but never silently overwrite another window's edits to this draft.
+      if (current && expected && (current.title !== expected.title || current.notes !== expected.notes
+        || current.tags.join('\n') !== expected.tags.join('\n'))) return { ok: false, code: 'details-changed' };
+      const edited = ops.updateDetails(state, id, patch);
+      return edited.ok && patch.tags !== undefined ? ops.setTags(edited.value, id, patch.tags) : edited;
+    });
+  }
+
+  setStarred(id: ReferenceId, starred: boolean): Promise<MutationResult> {
+    return this.#mutate((state) => ops.setStarred(state, id, starred, this.#ports.clock.now()));
   }
 
   setTags(id: ReferenceId, tags: readonly string[]): Promise<MutationResult> {
@@ -188,11 +213,12 @@ export class ReferenceLibrary {
 
   /* -------------------------------------------------------- collections -- */
 
-  createCollection(name: string, description = ''): Promise<MutationResult<CollectionId>> {
+  createCollection(name: string, description = '', member?: ReferenceId): Promise<MutationResult<CollectionId>> {
     return this.#serial(() => {
       const id = this.#ports.ids.next('col');
       return this.#commit((state) => {
-        const result = ops.createCollection(state, id, name, description, this.#ports.clock.now());
+        let result = ops.createCollection(state, id, name, description, this.#ports.clock.now());
+        if (result.ok && member) result = ops.addToCollection(result.value, id as CollectionId, member);
         return result.ok ? { ok: true, value: { state: result.value, value: id as CollectionId } } : result;
       });
     });

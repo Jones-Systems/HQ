@@ -10,6 +10,7 @@ export interface ScreenshotDetails {
   readonly title: string;
   readonly source: ImportSource;
   readonly capturedAt?: string;
+  readonly tags?: readonly string[];
 }
 export type ScreenshotImportResult =
   | { readonly status: 'saved' | 'duplicate' | 'tombstoned'; readonly id: ReferenceId; readonly graphReady: boolean }
@@ -59,7 +60,7 @@ export async function createReferencesEnvironment(options: ReferencesEnvironment
       catch (error) { return { status: 'rejected', message: error instanceof Error ? error.message : 'The selected image could not be read.' }; }
       let imported;
       try {
-        imported = await library.importReference({ kind: 'screenshot', title: details.title.trim(), source: details.source,
+        imported = await library.importReference({ kind: 'screenshot', title: details.title.trim(), source: details.source, tags: details.tags,
           capturedAt: details.capturedAt ?? image.capturedAt, capturedBy: 'owner-judged',
           notes: details.capturedAt === undefined ? 'Imported from an owner-selected image. Capture date defaults to the file modification date.'
             : 'Imported from an owner-selected image with an owner-provided capture date.',

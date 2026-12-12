@@ -12,6 +12,8 @@ export const QUEUE_STATUS_LABELS: Readonly<Record<QueueStatus, string>> = {
 
 export interface QueueItem {
   readonly id: string;
+  /** Only files chosen from an explicit "Import screenshot" on a bookmark have a suggested source. */
+  readonly sourceUrl?: string;
   readonly file: SelectedImageFile;
   readonly name: string;
   readonly status: QueueStatus;
@@ -52,6 +54,11 @@ export function firstWaiting(state: QueueState): QueueItem | undefined {
 
 export function currentItem(state: QueueState): QueueItem | undefined {
   return state.items.find((item) => item.id === state.currentId);
+}
+
+/** A pre-filled address must never leak across links or onto unrelated dropped files. */
+export function remainingBatch(items: readonly QueueItem[], current: QueueItem): readonly QueueItem[] {
+  return items.filter((item) => item.status === 'waiting' && item.id !== current.id && item.sourceUrl === current.sourceUrl);
 }
 
 /** The item the form should fill in after a change: keep a valid current one, else the first waiting, else none. */

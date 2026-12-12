@@ -26,6 +26,10 @@ export const LIBRARY_DOCUMENT_KEY = 'design/references/library';
 export const REFERENCE_KINDS = ['screenshot', 'recording', 'web-prototype', 'native'] as const;
 export type ReferenceKind = (typeof REFERENCE_KINDS)[number];
 
+/** A saved URL is library metadata. It is never a graph capture, packet or executable prototype. */
+export const LIBRARY_KINDS = [...REFERENCE_KINDS, 'link'] as const;
+export type LibraryKind = (typeof LIBRARY_KINDS)[number];
+
 export const CLAIM_LEVELS = ['agent-reported', 'observed', 'owner-judged'] as const;
 export type ClaimLevel = (typeof CLAIM_LEVELS)[number];
 
@@ -82,7 +86,7 @@ export interface ReferenceRights {
 
 export interface ReferenceRecord {
   readonly id: ReferenceId;
-  readonly kind: ReferenceKind;
+  readonly kind: LibraryKind;
   readonly source: ReferenceSource;
   readonly asset: AssetRef | null;
   readonly capturedAt: string;
@@ -96,6 +100,14 @@ export interface ReferenceRecord {
   readonly lastImportedAt: string;
   readonly importCount: number;
   readonly tombstonedAt: string | null;
+}
+
+export interface SavedLinkInput {
+  readonly url: string;
+  readonly title?: string;
+  readonly notes?: string;
+  readonly tags?: readonly string[];
+  readonly collectionId?: CollectionId | null;
 }
 
 export interface ReferenceCollection {
