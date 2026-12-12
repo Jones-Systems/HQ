@@ -3,7 +3,7 @@ import type {
   ReviewDecision, ReviewEvent, RequestDraft, RequestId, SchedulerPort, SendRecord,
 } from './contract.ts';
 import { applyEdit, freezeBlockers, linkOf, type DraftEdit } from './draft.ts';
-import { advancedVersion, enqueueRequest, nextVersion, relatedDraft, sameDraft, sameVersion, saveFailure, type DraftVersion } from './draft-save.ts';
+import { enqueueRequest, nextVersion, relatedDraft, sameDraft, sameVersion, saveFailure, type DraftVersion } from './draft-save.ts';
 import { handoffView, type HandoffView } from './handoff.ts';
 import { inboxOf, type InboxItem } from './inbox.ts';
 import { canonicalBytes, digestOf } from './jcs.ts';
@@ -27,7 +27,7 @@ export interface DraftRecovery {
 // The draft CAS cannot detect changes to the separately stored freeze and
 // review records. Pin the lineage behind a competing revision for this choice.
 async function freezeHistoryDigest(snapshot: RequestSnapshot) {
-  if (!snapshot.freezeConflict || snapshot.draft?.draftId === snapshot.history.at(-1)?.draftId) return undefined;
+  if (!snapshot.freezeConflict) return undefined;
   return digestOf({
     packets: snapshot.packets.map(packet => packet.authoringDigest),
     history: snapshot.history, continuations: snapshot.continuations, reviews: snapshot.reviews,
@@ -464,7 +464,7 @@ export class RequestSession {
           error: 'Your latest edits are still unsaved. Retry save to keep them.' });
         return;
       }
-      if (!advancedVersion(snapshot, this.confirmed, attempted) || !relatedDraft(snapshot, local, this.value.packets, this.confirmed)) {
+      if (!relatedDraft(snapshot, local, this.value.packets, this.confirmed, attempted)) {
         this.set({ conflictingDraft: null, error: 'Couldn’t verify a newer draft for this request. Your edits are still here.' });
         return;
       }
@@ -493,7 +493,7 @@ export class RequestSession {
       const snapshot = await this.store.open(this.value.requestId, 'inspect');
       if (snapshot.readOnly !== choice.readOnly || snapshot.draftDocumentRevision !== choice.documentRevision
         || snapshot.revisionConflict !== choice.revisionConflict
-        || !sameDraft(snapshot.draft, reviewed) || !relatedDraft(snapshot, choice.local, this.value.packets, this.confirmed)
+        || !sameDraft(snapshot.draft, reviewed) || !relatedDraft(snapshot, choice.local, this.value.packets, this.confirmed, this.uncertainSave)
         || this.reviewedFreezeHistory !== await freezeHistoryDigest(snapshot)
         || !await this.store.matchesDraft(reviewed, choice.documentRevision)) {
         this.set({ draftRecovery: null, conflictingDraft: null, error: 'The saved version changed again. Reconcile to review it.' });

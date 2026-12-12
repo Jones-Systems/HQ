@@ -199,7 +199,10 @@ test('Quit can recover edits to the continuation replaced by Revise and then fro
   expect(e.dispatch.calls).toEqual([]);
 });
 
-test('Quit stays guarded when Revise wins during Freeze until the saved revision is explicitly chosen', async () => {
+test.each([
+  { role: 'freezer', priorRevision: false }, { role: 'reviser', priorRevision: false },
+  { role: 'freezer', priorRevision: true }, { role: 'reviser', priorRevision: true },
+])('Quit stays guarded for the $role until explicit recovery after overlapping Freeze and Revise (prior revision $priorRevision)', async ({ role, priorRevision }) => {
   const e = env();
   // This single request starts at document revision one on create.
   let revision = 1;
@@ -217,23 +220,35 @@ test('Quit stays guarded when Revise wins during Freeze until the saved revision
   Object.assign(e.storage, { draftDocuments });
   const copy = vi.fn<(text: string) => Promise<void>>().mockResolvedValue(undefined);
   const call = vi.fn(async () => { throw new Error('No handoff during draft recovery'); });
-  const { session, view, mount, stored } = await editor(false, {
+  const { session, view, mount, stored, type } = await editor(false, {
     name: 'Fixture', content: vi.fn(), port: { copy, call },
   }, e);
   await act(async () => {
-    await session.freeze();
+    const first = (await session.freeze())!;
+    if (priorRevision) expect(await session.review(candidate(linkOf(first)), 'revise')).toBeTruthy();
     session.edit({ type: 'set-intent', intent: 'Shared continuation edit' });
     await session.flush();
   });
   const other = (await e.restart(session.state.requestId)).session;
+  const freezer = role === 'freezer' ? session : other;
+  const reviser = role === 'reviser' ? session : other;
   const create = e.storage.createDocument.bind(e.storage);
   vi.spyOn(e.storage, 'createDocument').mockImplementationOnce(async (ns, key, bytes) => {
-    await other.review(candidate(linkOf(other.state.packets[0]!)), 'revise');
+    await reviser.review(candidate(linkOf(reviser.state.packets[0]!)), 'revise');
     return create(ns, key, bytes);
   });
-  await act(async () => { await session.freeze(); });
+  await act(async () => { await freezer.freeze(); });
+  expect(freezer.state.packets).toHaveLength(2);
+  const winner = reviser.draftBytes()!;
+  if (role === 'reviser') {
+    type('Unsaved edit made by the winning reviser');
+    expect(closePrevented()).toBe(true);
+    await act(async () => { await session.flushPending(); });
+    expect(session.state.unknown).toBe(true);
+    expect(session.state.draft?.intent).toBe('Unsaved edit made by the winning reviser');
+  }
   const local = new TextDecoder().decode(session.draftBytes()!);
-  expect(session.state.packets).toHaveLength(2);
+  expect(session.draftBytes()).not.toEqual(winner);
   expect(closePrevented()).toBe(true);
   view.unmount();
   const again = await mount();
@@ -254,7 +269,7 @@ test('Quit stays guarded when Revise wins during Freeze until the saved revision
   // Inspection matches, but the final read reports identical bytes at a later revision.
   const read = draftDocuments.read;
   vi.spyOn(draftDocuments, 'read').mockImplementationOnce(read)
-    .mockResolvedValueOnce({ bytes: other.draftBytes()!, revision: revision + 1 });
+    .mockResolvedValueOnce({ bytes: winner, revision: revision + 1 });
   await discard();
   expect(session.state.draftRecovery).toBeNull();
   expect(new TextDecoder().decode(session.draftBytes()!)).toBe(local);
@@ -262,14 +277,14 @@ test('Quit stays guarded when Revise wins during Freeze until the saved revision
   await review();
   await discard();
   expect(closePrevented()).toBe(false);
-  expect(session.draftBytes()).toEqual(other.draftBytes());
-  expect(stored()).toEqual(other.draftBytes());
+  expect(session.draftBytes()).toEqual(winner);
+  expect(stored()).toEqual(winner);
   again.view.unmount();
   const reopened = await mount();
   expect(reopened.view.getByText('Opened read-only')).toBeTruthy();
   expect((reopened.field as HTMLTextAreaElement).disabled).toBe(true);
   expect(closePrevented()).toBe(false);
-  expect(revision).toBe(5);
+  expect(revision).toBe(priorRevision ? 6 : 5);
   expect(call).not.toHaveBeenCalled();
   expect(e.dispatch.calls).toEqual([]);
 });

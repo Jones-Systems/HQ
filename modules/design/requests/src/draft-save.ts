@@ -27,7 +27,7 @@ export function sameBinding(a: RequestDraft, b: RequestDraft): boolean {
 }
 
 /** This qualifies a document for review only. It cannot confirm a lost write. */
-export function advancedVersion(current: DraftVersion, base: DraftVersion, attempted: DraftVersion | null): boolean {
+function advancedVersion(current: DraftVersion, base: DraftVersion, attempted: DraftVersion | null): boolean {
   if (base.draftDocumentRevision !== undefined) {
     return current.draftDocumentRevision !== undefined && current.draftDocumentRevision > base.draftDocumentRevision;
   }
@@ -39,10 +39,17 @@ export function advancedVersion(current: DraftVersion, base: DraftVersion, attem
 }
 
 /** Check the local editor at its own packet, even if a later freeze consumed a revision instead. */
-export function relatedDraft(snapshot: RequestSnapshot, local: RequestDraft, packets: readonly DecisionPacket[], confirmed: DraftVersion): boolean {
+export function relatedDraft(snapshot: RequestSnapshot, local: RequestDraft, packets: readonly DecisionPacket[],
+  confirmed: DraftVersion, attempted: DraftVersion | null): boolean {
   const { draft, history, continuation } = snapshot;
   if (!draft || snapshot.requestId !== local.requestId || !sameSources(draft, local)
     || packets.some((packet, index) => packet.authoringDigest !== snapshot.packets[index]?.authoringDigest)) return false;
+  // The reviser can keep typing before learning that Freeze also committed.
+  // Its saved revision is still the same. Only offer that exact confirmed
+  // document for review, never as acknowledgement of the later edits.
+  const confirmedWinner = snapshot.freezeConflict && snapshot.readOnly !== null && draft.origin === 'revision'
+    && confirmed.draftDocumentRevision !== undefined && sameVersion(snapshot, confirmed) && sameBinding(local, draft);
+  if (!confirmedWinner && !advancedVersion(snapshot, confirmed, attempted)) return false;
   if (!snapshot.packets.length) return !snapshot.readOnly && sameBinding(draft, local);
 
   // The store checked every freeze, candidate and review on this chain. An
@@ -54,9 +61,10 @@ export function relatedDraft(snapshot: RequestSnapshot, local: RequestDraft, pac
   if (snapshot.readOnly) {
     const consumed = history.at(-1);
     if (!snapshot.freezeConflict || !consumed) return false;
+    if (confirmedWinner) return true;
     if (draft.draftId === consumed.draftId) return sameBinding(draft, consumed);
-    // Only the freezer of this exact input can discard its unconfirmed
-    // continuation in favor of the verified revision of the parent packet.
+    // The freezer can discard only the unconfirmed continuation of the
+    // exact input that the competing revision replaced.
     return draft.origin === 'revision' && confirmed.draftDocumentRevision !== undefined
       && snapshot.draftDocumentRevision === confirmed.draftDocumentRevision + 1
       && sameDraft(confirmed.draft, consumed) && sameDraft(local, continuation ?? null);

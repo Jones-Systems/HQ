@@ -243,11 +243,11 @@ async function checkHistory(storage: StoragePort, records: readonly FreezeRecord
   return { latest, parentRevision };
 }
 
-// Freeze and Revise can both commit from the same continuation. Only the
-// immediate CAS successor reconstructed from that exact input proves the race.
+// checkHistory linked the consumed continuation or revision to the parent
+// packet. Only the immediate CAS successor from that exact input proves the race.
 async function matchesCompetingRevision(input: RequestDraft, { event, candidate, base }: Revision,
   document: { readonly bytes: Uint8Array; readonly revision: number }): Promise<boolean> {
-  if (input.origin !== 'continuation' || !base || base.revision === null
+  if (input.origin === 'initial' || !base || base.revision === null
     || document.revision !== base.revision + 1 || base.input !== await digestOf(input)) return false;
   const expected = await revisionFor(input, event, candidate);
   return bytesEqual(document.bytes, canonicalBytes(expected));

@@ -240,11 +240,16 @@ describe('request draft document revisions across independent clients', () => {
     });
   });
 
-  it('reviews the exact Revise that beat freeze cleanup without rewriting either result', async () => {
+  it('reviews the exact Revise that beat freeze cleanup without rewriting either result', () => reviewRace(false));
+  it('recognizes another Revise of a revision while the same input is frozen', () => reviewRace(true));
+
+  async function reviewRace(reviseFirst: boolean) {
     await withPort(async (port, _root, workspace) => {
       const context = newT6Context();
       const { requestId, session: reviser } = await t6ReadyDraft(t6Store(port, context), context);
       const first = (await reviser.freeze())!;
+      const returned = connectorReturn(linkOf(first));
+      if (reviseFirst) assert.ok(await reviser.review(returned, 'revise'));
       reviser.edit({ type: 'set-intent', intent: 'Edited before both decisions' });
       await reviser.flush();
       const input = reviser.state.draft!;
@@ -252,7 +257,6 @@ describe('request draft document revisions across independent clients', () => {
       const key = `${root}/draft`;
       const packetKey = `${root}/packets/000002`;
       const writes: [string, number | null | undefined][] = [];
-      const returned = connectorReturn(linkOf(first));
       const freezing = createRequestsStoragePort<Digest>({ workspace: {
         ...workspace,
         async putDocument(name, value, options) {
@@ -263,9 +267,11 @@ describe('request draft document revisions across independent clients', () => {
       } });
       const freezer = await t6Session(t6Store(freezing, context), context, requestId);
       const second = (await freezer.freeze())!;
-      const decision = reviser.state.reviews[0]!;
+      const decision = reviser.state.reviews.at(-1)!;
       const local = freezer.draftBytes();
-      const winner = { revision: 5, bytes: reviser.draftBytes()! };
+      const winner = { revision: reviseFirst ? 6 : 5, bytes: reviser.draftBytes()! };
+      assert.equal(input.origin, reviseFirst ? 'revision' : 'continuation');
+      assert.equal(reviser.state.reviews.length, reviseFirst ? 2 : 1);
       assert.equal(second.lineage.draft.draftId, input.draftId);
       assert.equal(reviser.state.draft?.draftId, decision.revisionDraftId);
       assert.deepEqual(reviser.state.draft?.continuesFrom, linkOf(first));
@@ -327,13 +333,31 @@ describe('request draft document revisions across independent clients', () => {
       assert.deepEqual(reopened.packets, [first, second]);
       assert.deepEqual(reopened.history[1], input);
       assert.deepEqual(reopened.draft, reviser.state.draft);
-      assert.deepEqual(reopened.reviews.map(event => event.eventId), [decision.eventId, later.eventId]);
+      assert.deepEqual(reopened.reviews.map(event => event.eventId), [...reviser.state.reviews.map(event => event.eventId), later.eventId]);
       assert.deepEqual(reopened.candidates, [returned]);
       assert.deepEqual(reopened.sends, []);
       assert.deepEqual(await port.draftDocuments!.read(key), winner);
-      assert.deepEqual(writes, [[packetKey, null], [key, 4]], 'only the freeze and its rejected CAS');
+      assert.deepEqual(writes, [[packetKey, null], [key, winner.revision - 1]], 'only the freeze and its rejected CAS');
+
+      // The winner's cached editor can accept another edit before seeing packet 2.
+      assert.equal(reviser.edit({ type: 'set-intent', intent: 'Typed after the competing freeze' }), true);
+      const edits = reviser.draftBytes();
+      await reviser.flushPending();
+      assert.equal(reviser.state.unknown, true);
+      await reviser.reconcile();
+      const recovery = reviser.state.draftRecovery;
+      assert.ok(recovery?.readOnly);
+      assert.deepEqual(enc(recovery.local), edits);
+      assert.deepEqual(enc(recovery.saved), winner.bytes);
+      assert.equal(recovery.documentRevision, winner.revision);
+      assert.equal(recovery.unconfirmed, false);
+      await reviser.useSavedDraft(recovery.saved);
+      assert.equal(reviser.state.unknown, false);
+      assert.equal(reviser.editable, false);
+      assert.deepEqual(reviser.draftBytes(), winner.bytes);
+      assert.deepEqual(await port.draftDocuments!.read(key), winner);
     });
-  });
+  }
 
   it('retries a refusal explicitly and reconciles a lost reply without replaying or losing newer edits', async () => {
     await withPort(async (port, _root, workspace) => {
