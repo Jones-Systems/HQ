@@ -14,6 +14,9 @@ uses labelled in-memory fakes. Desktop storage and capture require separate veri
   optional notes, patterns and collection membership. The address is inert. HQ makes
   no page request and copies no third-party image. A user can copy the address or
   choose a permitted local screenshot, review its source, then import it separately.
+- Dropping a single link in the active library opens the same review. HQ reads
+  `text/uri-list` only, up to 4,096 characters and 32 lines. A file takes the
+  screenshot path instead. No write occurs until the user chooses **Save link**.
 - `saveLink` stores the URL, save time, title, notes, tags and tombstone separately
   from captures. The combined library view uses the `link` kind and labels its time
   **Saved**. Repeated saves preserve that time and existing details. The same source

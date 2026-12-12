@@ -141,7 +141,9 @@ and saved captures in their existing record and blob formats.
   the observed revision at write time. If the reply goes missing, recognize
   success only by reading back the attempted document and next revision.
   A competing save leaves the local edits available for recovery.
-- A source bookmark uses a separate workspace document. A legacy capture
+- A source bookmark uses a separate workspace document. Manual entry and a
+  single URI-list drop share a review. Neither loads a site or adopts images.
+  File drops keep their own review and no bookmark is written on drop. A legacy capture
   reader must still see the original library. Saving a URL does not download
   the provider's images or confer permission to import them.
 <!-- codex-section:end id="spec.hq-studio#impl.review.001" -->

@@ -6517,6 +6517,10 @@
     {
      "kind": "text",
      "value": "Import packet"
+    },
+    {
+     "kind": "text",
+     "value": "Drop a link to review"
     }
    ],
    "states": [
@@ -6524,7 +6528,8 @@
     "A card shows origin, evidence, rights and queued status. Star, use in the active project or queue for Taste. A project link returns to this section without selecting a lightbox item",
     "Details can browse a source or pattern and return to the earlier selection. Filtering can hide a newly saved screenshot. View screenshot reveals it",
     "Desktop previews read stored image bytes. Pending and missing images keep their cards. Browse filters survive remount for the same library. Switching libraries resets drafts, queue and preview work",
-    "Portrait cards preserve the full image. Filters discloses source and pattern with an active count. Clear filters closes the group and focuses search. Closing the viewer targets the most recently viewed card"
+    "Portrait cards preserve the full image. Filters discloses source and pattern with an active count. Clear filters closes the group and focuses search. Closing the viewer targets the most recently viewed card",
+    "Dropping one HTTP(S) address over the active library opens Save link for review. Files keep the screenshot queue. Editors, dialogs and the sample decline link drops"
    ],
    "keyboard": [
     "Arrow keys follow grid columns. Home/End move to the first or last card. Enter opens details",
@@ -6902,12 +6907,17 @@
     {
      "kind": "text",
      "value": "Show address"
+    },
+    {
+     "kind": "text",
+     "value": "Check the address before saving"
     }
    ],
    "states": [
     "Enter a public HTTP or HTTPS address, optional title, comma-separated patterns, collection and notes. Validation rejects credentials and recognized secret parameters. The bookmark preserves the fragment",
     "Saving a link does not visit the page or download an image. A duplicate with changed details preserves the original and offers View saved link. Previously removed links stay removed",
-    "Links and their memberships use a separate workspace document. Copy address requires a clipboard callback. Otherwise Show address offers manual selection. Import screenshot queues a separate review"
+    "Links and their memberships use a separate workspace document. Copy address requires a clipboard callback. Otherwise Show address offers manual selection. Import screenshot queues a separate review",
+    "A drop prefills one address from a bounded URI list. No navigation or write occurs on drop. Cancel discards the suggestion. Save link uses the same validation and duplicate check as manual entry"
    ],
    "keyboard": [
     "Source URL receives focus. Invalid address or patterns focus their field. Submit or cancel the dialog. Outside clicks do not dismiss it"

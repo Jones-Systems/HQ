@@ -1,11 +1,12 @@
 import { useEffect, useId, useRef, useState, type DragEvent, type ReactNode } from 'react';
 import { Button, InlineNotice, Tooltip, useToast } from '@hq/ui';
 import type { BlobDigest, CollectionId, ImportOutcome, ReferenceId, SavedLinkInput } from '../src/contract.ts';
+import { normalizeLinkUrl } from '../src/provenance.ts';
 import { ReferenceCollections } from './ReferenceCollections.tsx';
 import { ReferenceGrid, type RevealedReference } from './ReferenceGrid.tsx';
 import { ReferenceLightbox } from './ReferenceLightbox.tsx';
 import { SaveLink } from './SaveLink.tsx';
-import type { LibraryFilters, LibraryViewModel, ReferenceDetail, ReferenceTasteSubject } from './view-model.ts';
+import { writeIssue, type LibraryFilters, type LibraryViewModel, type ReferenceDetail, type ReferenceTasteSubject } from './view-model.ts';
 import './references.css';
 
 export interface ReferenceLibraryActions {
@@ -49,7 +50,29 @@ export interface ReferenceLibraryViewProps extends ReferenceLibraryActions {
   readonly revealed?: RevealedReference | null;
 }
 
-const hasFiles = (event: DragEvent) => Array.from(event.dataTransfer?.types ?? []).includes('Files');
+const URI_LIST = 'text/uri-list';
+const MAX_URI_LIST_CHARS = 4096;
+const MAX_URI_LIST_LINES = 32;
+const hasFiles = (event: DragEvent) => event.dataTransfer?.types?.includes('Files') || !!event.dataTransfer?.files?.length;
+
+function droppedLink(transfer: DataTransfer): string | null {
+  let raw: string;
+  try { raw = transfer.getData(URI_LIST); } catch { return null; }
+  if (typeof raw !== 'string' || raw.length > MAX_URI_LIST_CHARS) return null;
+  const lines = raw.split(/\r\n|[\r\n]/u, MAX_URI_LIST_LINES + 1);
+  if (lines.length > MAX_URI_LIST_LINES) return null;
+  const addresses = lines.map((line) => line.trim()).filter((line) => line && !line.startsWith('#'));
+  return addresses.length === 1 ? normalizeLinkUrl(addresses[0]!) : null;
+}
+
+function activeLinkTarget({ target, currentTarget }: DragEvent) {
+  if (!(target instanceof Element) || target.closest('input, textarea, select, [contenteditable], [role="textbox"]')) return false;
+  const library = target.closest('section.hq-refs');
+  if (!library?.isConnected || !currentTarget.contains(library)) return false;
+  return !library.closest('[data-hqd-sample], [hidden], [inert], [aria-hidden="true"], [aria-busy="true"]')
+    && !library.ownerDocument.querySelector('[aria-modal="true"], dialog[open]')
+    && !library.querySelector('form, .hq-refs-confirm, [aria-busy="true"], [data-status="failed"], [data-status="unknown"]');
+}
 
 /** Presentational reference library. Every action is explicit and local; none dispatches work. */
 export function ReferenceLibraryView(props: ReferenceLibraryViewProps) {
@@ -64,7 +87,7 @@ export function ReferenceLibraryView(props: ReferenceLibraryViewProps) {
   const filterId = useId();
   const activeFilters = Number(!!view.filters.source) + Number(!!view.filters.pattern);
   const [filtersOpen, setFiltersOpen] = useState(activeFilters > 0);
-  const [savingLink, setSavingLink] = useState(false);
+  const [linkDraft, setLinkDraft] = useState<string | null>(null);
   const [acknowledged, setAcknowledged] = useState<number | null>(null);
   const imported = props.revealed;
   const visibleImport = imported && view.cards.some((card) => card.id === imported.id);
@@ -73,7 +96,7 @@ export function ReferenceLibraryView(props: ReferenceLibraryViewProps) {
   }, [imported, visibleImport]);
   const openId = useRef<ReferenceId | null>(null);
   const dragDepth = useRef(0);
-  const [dragging, setDragging] = useState(false);
+  const [dragging, setDragging] = useState<'files' | 'link' | null>(null);
   const selectedId = view.detail?.id ?? null;
 
   useEffect(() => {
@@ -97,7 +120,7 @@ export function ReferenceLibraryView(props: ReferenceLibraryViewProps) {
       if (!hasFiles(event)) return;
       event.preventDefault();
       dragDepth.current += 1;
-      setDragging(true);
+      setDragging('files');
     },
     onDragOver: (event: DragEvent) => {
       if (!hasFiles(event)) return;
@@ -107,15 +130,15 @@ export function ReferenceLibraryView(props: ReferenceLibraryViewProps) {
     onDragLeave: (event: DragEvent) => {
       if (!hasFiles(event)) return;
       dragDepth.current = Math.max(0, dragDepth.current - 1);
-      if (dragDepth.current === 0) setDragging(false);
+      if (dragDepth.current === 0) setDragging(null);
     },
     onDrop: (event: DragEvent) => {
       if (!hasFiles(event)) return;
       // Always cancel: an unhandled file drop would navigate the window to the file.
       event.preventDefault();
       dragDepth.current = 0;
-      setDragging(false);
-      const files = Array.from(event.dataTransfer.files);
+      setDragging(null);
+      const files = Array.from(event.dataTransfer.files ?? []);
       if (files.length === 0) return;
       if (!view.canEdit) {
         toast.warning('Importing is paused', { description: view.banner ?? 'The library cannot be changed right now.' });
@@ -125,7 +148,33 @@ export function ReferenceLibraryView(props: ReferenceLibraryViewProps) {
     },
   } : {};
 
-  return <>
+  // The dialogs are siblings of the library. Cancel link drops there too, so a second drag cannot edit a field.
+  const handleLinkDrag = (event: DragEvent) => {
+    if (!event.dataTransfer?.types?.includes(URI_LIST) || hasFiles(event)) return;
+    event.preventDefault();
+    event.stopPropagation();
+    const allowed = props.onSaveLink && view.canEdit && !view.banner && !props.actionError
+      && !view.detail && linkDraft === null && activeLinkTarget(event);
+    if (event.type !== 'drop') {
+      event.dataTransfer.dropEffect = allowed ? 'copy' : 'none';
+      setDragging(allowed ? 'link' : null);
+      return;
+    }
+    setDragging(null);
+    if (!allowed) return;
+    const url = droppedLink(event.dataTransfer);
+    if (!url) {
+      toast.warning('Drop one public link at a time', { description: writeIssue('invalid-link') });
+      return;
+    }
+    setLinkDraft(url);
+  };
+
+  return <div style={{ display: 'contents' }} onDragEnter={handleLinkDrag} onDragOver={handleLinkDrag} onDrop={handleLinkDrag}
+    onDragLeave={(event) => {
+      if (event.relatedTarget instanceof Node && event.currentTarget.contains(event.relatedTarget)) return;
+      if (dragging === 'link') setDragging(null);
+    }}>
     <section className="hq-refs" aria-labelledby={`${searchId}-title`} {...dropHandlers}>
       <header className="hq-refs-header">
         <div className="hq-refs-heading">
@@ -148,7 +197,7 @@ export function ReferenceLibraryView(props: ReferenceLibraryViewProps) {
         </div>}
         {props.onSaveLink && <Tooltip disabled={view.canEdit} content={view.banner ?? 'The library cannot be edited.'}>
           <Button ref={addLink} className="hq-refs-save-link" aria-disabled={!view.canEdit}
-            onClick={() => { if (view.canEdit) setSavingLink(true); }}>Save link</Button>
+            onClick={() => { if (view.canEdit) setLinkDraft(''); }}>Save link</Button>
         </Tooltip>}
         {props.importControls}
       </header>
@@ -209,14 +258,20 @@ export function ReferenceLibraryView(props: ReferenceLibraryViewProps) {
       </div>
       {dragging && <div className="hq-refs-drop hq-enter-fade" aria-hidden="true">
         <div className="hq-refs-drop-label">
-          <strong>{view.canEdit ? 'Drop screenshots to import' : 'Importing is paused'}</strong>
-          <span>{view.canEdit ? 'PNG, JPEG or WebP' : 'The library cannot be changed right now'}</span>
+          {dragging === 'link' ? <>
+            <strong>Drop a link to review</strong>
+            <span>Check the address before saving</span>
+          </> : <>
+            <strong>{view.canEdit ? 'Drop screenshots to import' : 'Importing is paused'}</strong>
+            <span>{view.canEdit ? 'PNG, JPEG or WebP' : 'The library cannot be changed right now'}</span>
+          </>}
         </div>
       </div>}
     </section>
-    {savingLink && props.onSaveLink && <SaveLink view={view} save={props.onSaveLink} close={() => setSavingLink(false)} reload={props.onReload}
+    {linkDraft !== null && props.onSaveLink && <SaveLink view={view} initialUrl={linkDraft} save={props.onSaveLink}
+      close={() => setLinkDraft(null)} reload={props.onReload}
       onSaved={(id, duplicate) => {
-        setSavingLink(false);
+        setLinkDraft(null);
         if (duplicate) toast.warning('Already saved', { description: 'Kept the original details and save date.' });
         props.onSelectReference(id);
       }} />}
@@ -225,7 +280,7 @@ export function ReferenceLibraryView(props: ReferenceLibraryViewProps) {
         setFiltersOpen(true);
         props.onExplore?.(filter);
       }) }} actionError={props.actionError} onSendToTaste={props.onSendToTaste} />
-  </>;
+  </div>;
 }
 
 function Filters({ view, change }: { view: LibraryViewModel; change: (patch: Partial<LibraryFilters>) => void }) {

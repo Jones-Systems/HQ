@@ -101,8 +101,9 @@ rule for subject details.
 
 In desktop **Inspiration → References**, choose [Import packet](surfaces-design.md#design-reference-packet-import)
 even if the graph is empty. This path adds reference captures to the graph.
-Use the screenshot queue for individual library images, Save link for a
-bookmark and [Imports](surfaces-design.md#design-imports) for project versions.
+Use the screenshot queue for individual library images. Choose **Save link**
+or drop one public HTTP(S) link on the library. Check the address, then cancel
+or save. A drop alone makes no request and saves nothing. Use [Imports](surfaces-design.md#design-imports) for project versions.
 
 1. Leave the sample and check that both library and graph are writable.
    Choose one export folder or select a packet JSON with optional media named

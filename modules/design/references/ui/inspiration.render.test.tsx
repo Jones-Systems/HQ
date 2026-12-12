@@ -1,5 +1,6 @@
 // @vitest-environment happy-dom
 import { act, cleanup, fireEvent, render, waitFor, within } from '@testing-library/react';
+import { createToastStore, ToastStoreProvider } from '@hq/ui';
 import { afterEach, expect, test, vi } from 'vitest';
 import { createReferencesEnvironment } from '../../app/sections/references/env.ts';
 import { ReferencesSection } from '../../app/sections/references/View.tsx';
@@ -18,6 +19,9 @@ const data = 'data:image/png;base64,' + btoa(String.fromCharCode(...syntheticPng
 const click = async (button: HTMLElement) => { await act(async () => { fireEvent.click(button); }); };
 const change = (field: HTMLElement, value: string) => fireEvent.change(field, { target: { value } });
 const escape = (dialog: HTMLElement) => fireEvent.keyDown(dialog, { key: 'Escape' });
+const linkTransfer = (value: string) => ({
+  types: ['text/uri-list'], files: [], getData: vi.fn((type: string) => type === 'text/uri-list' ? value : ''),
+});
 
 afterEach(() => { cleanup(); vi.restoreAllMocks(); });
 
@@ -32,6 +36,115 @@ async function environment() {
   });
   return { env, ports };
 }
+
+test('dropping a link reviews only its address, preserves edits and waits for Save link', async () => {
+  const { env, ports } = await environment();
+  const fetch = vi.spyOn(globalThis, 'fetch').mockRejectedValue(new Error('No network expected'));
+  const copy = vi.fn(async () => {});
+  const view = render(<ReferencesSection env={env} currentProject={project} onCopyAddress={copy} />);
+  const library = view.container.querySelector<HTMLElement>('section.hq-refs')!;
+  const dataTransfer = linkTransfer('# Design example\r\n\r\nHTTPS://EXAMPLE.TEST:443/inspiration?platform=ios#payment\r\n');
+  dataTransfer.types.push('text/html', 'text/plain');
+  fireEvent.dragEnter(library, { dataTransfer });
+  expect(view.getByText('Drop a link to review')).toBeTruthy();
+  expect(fireEvent.dragOver(library, { dataTransfer })).toBe(false);
+  expect(dataTransfer.getData).not.toHaveBeenCalled();
+  expect(fireEvent.drop(library, { dataTransfer })).toBe(false);
+  expect(view.queryByText('Drop a link to review')).toBeNull();
+  expect(dataTransfer.getData.mock.calls).toEqual([['text/uri-list']]);
+  const form = within(view.getByRole('dialog', { name: 'Save link' }));
+  const address = form.getByLabelText<HTMLInputElement>('Source URL');
+  expect(document.activeElement).toBe(address);
+  expect(address.value).toBe(source + '#payment');
+  expect(form.getByLabelText<HTMLInputElement>('Title (optional)').value).toBe('');
+  const notes = form.getByLabelText<HTMLTextAreaElement>('Notes (optional)');
+  change(notes, 'Keep this draft');
+  const second = linkTransfer('https://other.test/');
+  expect(fireEvent.drop(notes, { dataTransfer: second })).toBe(false);
+  expect(fireEvent.drop(library, { dataTransfer: second })).toBe(false);
+  expect(second.getData).not.toHaveBeenCalled();
+  expect(notes.value).toBe('Keep this draft');
+  expect(address.value).toBe(source + '#payment');
+  await click(form.getByRole('button', { name: 'Cancel' }));
+  expect(view.queryByRole('dialog')).toBeNull();
+  expect(ports.storage.operations.some((op) => op.op === 'writeDocument')).toBe(false);
+  await click(view.getByRole('button', { name: 'Save link' }));
+  expect(view.getByLabelText<HTMLInputElement>('Source URL').value).toBe('');
+  escape(view.getByRole('dialog'));
+
+  fireEvent.drop(library, { dataTransfer });
+  const review = within(view.getByRole('dialog', { name: 'Save link' }));
+  change(review.getByLabelText('Title (optional)'), 'Payment layout');
+  await click(review.getByRole('button', { name: 'Save link' }));
+  const saved = await view.findByRole('dialog', { name: 'Payment layout' });
+  escape(saved);
+  fireEvent.drop(library, { dataTransfer });
+  const duplicate = within(view.getByRole('dialog', { name: 'Save link' }));
+  expect(duplicate.getByLabelText<HTMLInputElement>('Title (optional)').value).toBe('');
+  await click(duplicate.getByRole('button', { name: 'Save link' }));
+  expect(await view.findByRole('dialog', { name: 'Payment layout' })).toBeTruthy();
+  expect(ports.storage.operations.filter((op) => op.op === 'writeDocument')).toHaveLength(1);
+  expect(Object.values(env.library.state.references)).toMatchObject([
+    { kind: 'link', source: { url: source + '#payment' }, title: 'Payment layout', notes: '', asset: null },
+  ]);
+  expect(fetch).not.toHaveBeenCalled();
+  expect(copy).not.toHaveBeenCalled();
+  expect(ports.storage.blobs.size).toBe(0);
+});
+
+test('link drops reject unsafe, multiple and oversized lists without quoting them or reading alternate formats', async () => {
+  const library = await ReferenceLibrary.open(fakePorts());
+  const store = createToastStore();
+  const files = vi.fn();
+  const view = render(<ToastStoreProvider store={store}>
+    <ReferenceLibraryPanel library={library} currentProject={null} previewUrl={noPreview} onDropFiles={files} />
+  </ToastStoreProvider>);
+  const section = view.getByRole('region', { name: 'References' });
+  const other = linkTransfer(source);
+  fireEvent.drop(section, { dataTransfer: { ...other, types: ['text/plain', 'text/html'] } });
+  const image = new File(['image'], 'example.png', { type: 'image/png' });
+  fireEvent.drop(section, { dataTransfer: { ...other, types: ['text/uri-list', 'Files'], files: [image] } });
+  expect(files).toHaveBeenCalledWith([image]);
+  expect(other.getData).not.toHaveBeenCalled();
+  expect(store.getSnapshot()).toHaveLength(0);
+  for (const value of [source + '\n' + source, 'file:///private', source + '&token=private',
+    '#'.repeat(4096) + '\n' + source, '# comment\n'.repeat(32) + source]) {
+    expect(fireEvent.drop(section, { dataTransfer: linkTransfer(value) })).toBe(false);
+    expect(view.queryByRole('dialog')).toBeNull();
+  }
+  expect(store.getSnapshot()[0]).toMatchObject({ tone: 'warning', title: 'Drop one public link at a time' });
+  expect(JSON.stringify(store.getSnapshot())).not.toContain('private');
+  expect(view.container.textContent).not.toContain('private');
+});
+
+test('link drops leave fields, active forms, sample and unavailable libraries alone', async () => {
+  const { env, ports } = await environment();
+  await env.library.saveLink({ url: source });
+  const view = render(<ReferencesSection env={env} currentProject={project} />);
+  const library = view.container.querySelector<HTMLElement>('section.hq-refs')!;
+  const dataTransfer = linkTransfer('https://other.test/');
+  const search = view.getByLabelText<HTMLInputElement>('Search references');
+  change(search, 'inspiration');
+  expect(fireEvent.drop(search, { dataTransfer })).toBe(false);
+  expect(search.value).toBe('inspiration');
+  await click(view.getByRole('button', { name: 'New collection' }));
+  const name = view.getByLabelText<HTMLInputElement>('New collection name');
+  change(name, 'Unfinished');
+  fireEvent.drop(library, { dataTransfer });
+  expect(name.value).toBe('Unfinished');
+  escape(name);
+  for (const attr of ['data-hqd-sample', 'inert', 'aria-busy']) {
+    view.container.setAttribute(attr, 'true');
+    expect(fireEvent.drop(library, { dataTransfer })).toBe(false);
+    view.container.removeAttribute(attr);
+  }
+  ports.storage.readOnly = true;
+  await act(async () => { await env.library.saveLink({ url: 'https://blocked.test/' }); });
+  expect(env.library.access.mode).toBe('read-only');
+  expect(fireEvent.drop(library, { dataTransfer })).toBe(false);
+  expect(dataTransfer.getData).not.toHaveBeenCalled();
+  expect(view.queryByRole('dialog')).toBeNull();
+});
 
 test('save a link without any preview request, then import a separately verified screenshot with that source', async () => {
   const { env, ports } = await environment();
