@@ -89,10 +89,13 @@ function open(trigger = 'Visual edit', valid = true) {
   const modal = screen.getByRole('dialog', { name: /^Visual edit/u });
   const view = within(modal);
   const board = view.getByRole('button', { name: 'Edit captured image' });
-  const photo = view.getByRole<HTMLImageElement>('img');
+  // The synthetic browser can report a failed decode before the test supplies pixel dimensions.
+  const photo = within(board).getByRole<HTMLImageElement>('img', { hidden: true });
   expect(photo.getAttribute('src')).toBe(image);
   expect(screen.getByLabelText('Host live preview surface').contains(board)).toBe(false);
   load(photo, valid);
+  expect(photo.hidden).toBe(!valid);
+  if (valid) expect(view.getByRole('img', { name: 'Saved capture of /plans#monthly' })).toBe(photo);
   const field = (label: string) => view.getByLabelText<HTMLInputElement>(label);
   const enter = (label: string, value: string) => fireEvent.change(field(label), { target: { value } });
   const key = (key: string, extra = {}) => fireEvent.keyDown(board, { key, ...extra });

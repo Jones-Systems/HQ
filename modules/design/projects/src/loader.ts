@@ -41,7 +41,7 @@ interface Entry<V> {
 export class LazyLoader<V> {
   readonly #concurrency: number;
   readonly #retain: number;
-  readonly #budget?: RetentionBudget<V>;
+  readonly #budget: RetentionBudget<V> | undefined;
   readonly #entries = new Map<string, Entry<V>>();
   readonly #queued = new Set<Entry<V>>();
   #refillScheduled = false;
