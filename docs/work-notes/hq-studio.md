@@ -31,3 +31,22 @@ Private coordination registration was unavailable. No private records,
 credentials or operational configuration belong in this checkout. Existing
 review and activation boundaries remain in effect.
 <!-- codex-section:end id="worknote.hq-studio#ctx.evidence.001" -->
+
+<!-- codex-section:begin id="worknote.hq-studio#test.baseline.001" -->
+## Native checkpoints
+
+The isolated Electron run at `0eb8d953` visited nine surfaces in light and
+dark at 1440 × 900 and 760 × 560. All five example checkout steps played.
+The narrow board clipped after fitting, Compare repeated version labels and
+cropped a preview, Wiki search text overlapped, and Projects mixed example
+and durable storage language. These are retest targets on the combined UI.
+
+At `54514840` the desktop build, typecheck and 44 targeted checks passed.
+Two isolated Electron journeys exercised the screen-folder host after
+provisioning a synthetic selection. Both saved two PNGs, reopened the
+project, added one version on a changed refresh and none on an unchanged
+refresh. The original bytes and decoded pixels survived another restart.
+This covers host behavior after selection. The native folder chooser and
+later changes to the shell, navigation and review still need their own
+evidence. No production credentials or external messages were used.
+<!-- codex-section:end id="worknote.hq-studio#test.baseline.001" -->

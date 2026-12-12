@@ -46,7 +46,8 @@ These inform behavior without adding runtime dependencies.
    belongs to one project. Save its provenance, image and thumbnail before
    offering it in the gallery, on a canvas, or as a flow step.
 3. Position, label, resize, align and group cards. Panning changes the view.
-   Moving a card changes layout. Connecting screens changes a saved flow.
+   Moving a card changes layout. A board link is a visual aid. A hotspot
+   changes the path through a saved flow.
    Make edits reversible and leave the underlying capture unchanged.
 4. Play from an identified screen, switch among the four flow views, compare
    exact versions in four layouts and optionally fade between two of them.
@@ -86,6 +87,34 @@ reconciliation. Neither sample data nor a failed connection can manufacture a
 successful result. Rolling back the application leaves chosen files untouched
 and saved captures in their existing record and blob formats.
 <!-- codex-section:end id="spec.hq-studio#impl.boundaries.001" -->
+
+<!-- codex-section:begin id="spec.hq-studio#impl.review.001" -->
+## From a build to a comment
+
+- The [build producer](../design/studio-builds.md) publishes PNGs and a
+  manifest inside a project's `.hq/builds/<build-id>/` directory. Keep the
+  filename stable across builds for the same screen. A new source revision
+  identifies the code to discuss. A loose image without one can still be
+  arranged or annotated. Never invent a revision for a change request.
+- A selected version can start a saved flow or a quick walkthrough. Quick
+  playback uses that version and the latest screen in each other view.
+  Saving the walkthrough makes those choices explicit. Outline, map,
+  storyboards and player operate on one saved document.
+- A comment stores coordinates in capture space. Pan, image fitting and
+  theme changes affect presentation only. Captures can be compared without
+  silently updating a mark to a different version. A reviewed request is a
+  separate record with a frozen source and the chosen evidence.
+- In the manual handoff, verify the destination before freezing, recheck
+  before copying and verify again when opening a thread. Show the proposed
+  text, distinguish external material from destructive intent and identify
+  the destination. Opening a thread carries no comment in its address.
+  The user pastes and sends in Jones Code. Copying, opening and delivery
+  are separate outcomes. Ambiguous delivery must never trigger an automatic
+  second attempt.
+- A source bookmark uses a separate workspace document. A legacy capture
+  reader must still see the original library. Saving a URL does not download
+  the provider's images or confer permission to import them.
+<!-- codex-section:end id="spec.hq-studio#impl.review.001" -->
 
 <!-- codex-section:begin id="spec.hq-studio#test.acceptance.001" -->
 ## Evidence to collect

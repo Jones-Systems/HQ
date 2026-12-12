@@ -310,3 +310,9 @@ summary = "Package identity, compatibility epoch and synthetic native install/up
 covers = ["spec.app-updates-hq#ac.verification.001"]
 direct_surfaces = ["tools/updater/packaging/", ".github/workflows/hq-desktop-package.yml"]
 tests = ["tools/updater/packaging/**/*.test.cjs"]
+
+[groups.studio-screen-folders]
+summary = "Producer, native selection and project sync agree on immutable screen evidence."
+covers = ["spec.hq-studio#test.acceptance.001"]
+direct_surfaces = ["tools/studio-builds/", "apps/desktop/electron/studio-builds/", "apps/desktop/electron/screen-folders.ts", "modules/design/app/compose/screen-library.ts", "modules/design/app/compose/screen-versions.ts"]
+tests = ["tools/studio-builds/test/**/*.test.mjs", "apps/desktop/electron/studio-builds/**/*.test.ts", "apps/desktop/electron/screen-folders.test.ts", "modules/design/app/compose/test/screen-library.test.ts"]
