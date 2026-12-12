@@ -24,7 +24,7 @@ async function pick(user: ReturnType<typeof userEvent.setup>, trigger: HTMLEleme
 }
 
 async function showCalendarView(user: ReturnType<typeof userEvent.setup>, name: 'Month' | 'Week' | 'Day' | 'Agenda') {
-  await user.click(within(screen.getByRole('navigation', { name: 'Calendar view' })).getByRole('button', { name }));
+  await user.click(within(screen.getByRole('radiogroup', { name: 'Calendar view' })).getByRole('radio', { name }));
 }
 
 describe('Calendar moves', () => {
@@ -190,7 +190,7 @@ describe('Calendar moves', () => {
     const { container } = await setup({ view: 'calendar', settings: { default_tz: 'America/New_York', week_start: 'mon', stale_days: 21 } });
     expect(container.querySelector('.wv-month-head')!.textContent).toBe('MonTueWedThuFriSatSun');
     await showCalendarView(user, 'Agenda');
-    expect(within(screen.getByRole('navigation', { name: 'Calendar view' })).getByRole('button', { name: 'Agenda' }).getAttribute('aria-current')).toBe('page');
+    expect(within(screen.getByRole('radiogroup', { name: 'Calendar view' })).getByRole('radio', { name: 'Agenda' }).getAttribute('aria-checked')).toBe('true');
     expect(container.querySelector('.wv-agenda')!.textContent).toContain('Sat, Oct 24 · in 3 days');
     expect(container.querySelector('.wv-month')).toBeNull();
   });
@@ -285,10 +285,10 @@ describe('timed calendar interaction', () => {
     expect(container.querySelectorAll('[data-time-day]')).toHaveLength(1);
     await user.click(screen.getByRole('button', { name: 'Today' }));
     expect(container.querySelector('[data-time-day="2026-10-21"]')).toBeTruthy();
-    const layout = screen.getByRole('navigation', { name: 'Calendar view' });
-    expect(within(layout).getAllByRole('button').map((b) => b.textContent)).toEqual(['Month', 'Week', 'Day', 'Agenda']);
+    const layout = screen.getByRole('radiogroup', { name: 'Calendar view' });
+    expect(within(layout).getAllByRole('radio').map((b) => b.textContent)).toEqual(['Month', 'Week', 'Day', 'Agenda']);
     await showCalendarView(user, 'Month');
-    expect(within(layout).getByRole('button', { name: 'Month' }).getAttribute('aria-current')).toBe('page');
+    expect(within(layout).getByRole('radio', { name: 'Month' }).getAttribute('aria-checked')).toBe('true');
     expect(container.querySelectorAll('[data-time-day]')).toHaveLength(0);
     await showCalendarView(user, 'Agenda');
     expect(container.querySelector('.wv-agenda')).toBeTruthy();
@@ -389,6 +389,75 @@ describe('calendar pointer commits', () => {
         expect((lastWrite(rec)!.args[2] as { dates: unknown[] }).dates[0]).toMatchObject({ value: '2026-10-21', time: null, end_time: null, tz: null });
       } finally { hit.mockRestore(); }
     } finally { rect.mockRestore(); }
+  });
+});
+
+
+describe('calendar scheduling gestures', () => {
+  const geometry = () => vi.spyOn(Element.prototype, 'getBoundingClientRect').mockReturnValue({
+    x: 0, y: 0, left: 0, top: 0, right: 700, bottom: 1152, width: 700, height: 1152, toJSON: () => ({}),
+  });
+
+  it('resizes from the top edge: one patch moves the start and keeps the end, with Undo and no write on Escape', async () => {
+    const user = userEvent.setup();
+    const { rec } = await setup({ view: 'calendar' });
+    await showCalendarView(user, 'Day');
+    const rect = geometry();
+    try {
+      const handle = screen.getByRole('button', { name: 'Resize start of Renew the library card' });
+      fireEvent.pointerDown(handle, { pointerId: 1, button: 0, clientX: 100, clientY: 504 });
+      fireEvent.pointerMove(window, { pointerId: 1, clientX: 100, clientY: 480 });
+      fireEvent.keyDown(window, { key: 'Escape' });
+      fireEvent.pointerUp(window, { pointerId: 1, clientX: 100, clientY: 480 });
+      expect(rec.writes()).toHaveLength(0);
+      fireEvent.pointerDown(handle, { pointerId: 2, button: 0, clientX: 100, clientY: 504 });
+      fireEvent.pointerMove(window, { pointerId: 2, clientX: 100, clientY: 480 });
+      expect(rec.writes()).toHaveLength(0);
+      fireEvent.pointerUp(window, { pointerId: 2, clientX: 100, clientY: 480 });
+      await waitFor(() => expect(rec.writes()).toHaveLength(1));
+      expect((lastWrite(rec)!.args[2] as { dates: unknown[] }).dates[0]).toMatchObject({ time: '10:00', end_time: '11:00' });
+      await user.click(await screen.findByRole('button', { name: 'Undo' }));
+      await waitFor(() => expect(rec.writes()).toHaveLength(2));
+      expect((lastWrite(rec)!.args[2] as { dates: unknown[] }).dates[0]).toMatchObject({ time: '10:30', end_time: null });
+    } finally { rect.mockRestore(); }
+  });
+
+  it('turns a drag on empty time into a seeded quick capture and writes nothing itself', async () => {
+    const user = userEvent.setup();
+    const capture = vi.fn();
+    const { rec, container } = await setup({ view: 'calendar', capture });
+    await showCalendarView(user, 'Day');
+    const rect = geometry();
+    try {
+      const column = container.querySelector<HTMLElement>('[data-time-day]')!;
+      fireEvent.pointerDown(column, { pointerId: 1, button: 0, clientX: 100, clientY: 600 });
+      fireEvent.pointerMove(window, { pointerId: 1, clientX: 100, clientY: 660 });
+      expect(container.querySelector('.hq-calendar-time-preview--create')).toBeTruthy();
+      fireEvent.pointerUp(window, { pointerId: 1, clientX: 100, clientY: 660 });
+      expect(capture).toHaveBeenCalledExactlyOnceWith({ date: expect.objectContaining({ kind: 'target', precision: 'day', value: '2026-10-21', time: '12:30', end_time: '13:45' }) });
+      fireEvent.doubleClick(column, { clientX: 100, clientY: 600 });
+      expect(capture).toHaveBeenLastCalledWith({ date: expect.objectContaining({ time: '12:30', end_time: '13:00' }) });
+      expect(rec.writes()).toHaveLength(0);
+    } finally { rect.mockRestore(); }
+  });
+
+  it('keeps a toolbar Undo beside the toast, so both calendars offer one after each change', async () => {
+    const user = userEvent.setup();
+    const { rec } = await setup({ view: 'calendar' });
+    expect(screen.queryByRole('button', { name: 'Undo last change' })).toBeNull();
+    await pick(user, chip('Repaint the garden shed'), 'One day later · Alt+→');
+    await waitFor(() => expect(rec.writes()).toHaveLength(1));
+    await user.click(await screen.findByRole('button', { name: 'Undo last change' }));
+    await waitFor(() => expect(rec.writes()).toHaveLength(2));
+    expect(lastWrite(rec)!.args.slice(0, 3)).toEqual(['ex-shed-paint', 2, { dates: [{ ...SHED_DEADLINE, value: '2026-10-24' }] }]);
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'Undo last change' })).toBeNull());
+  });
+
+  it('names the Planner time zone and leaves the hint about the grid in one place', async () => {
+    const user = userEvent.setup();
+    const { container } = await setup({ view: 'calendar' });
+    await showCalendarView(user, 'Week');
+    expect(container.querySelector('.hq-calendar-time-help')?.textContent).toMatch(/^Planner time zone: [A-Za-z_/]+\. Drag to move/);
   });
 });
 

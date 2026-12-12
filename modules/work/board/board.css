@@ -45,7 +45,9 @@
 .work-tab-count { font: var(--wk-type-num); color: var(--hq-text-muted); }
 
 /* ---------- Columns scroller ---------- */
-.work-columns-wrap { position: relative; display: flex; flex: 1 0 auto; min-width: 0; }
+/* The scroller's -4px side margins give edge cards room for their focus ring; clipping the wrap keeps those 4px from reading as
+   4px of sideways scroll on the page around the board (flow walk #5, after a reconnect repaint). */
+.work-columns-wrap { position: relative; display: flex; flex: 1 0 auto; min-width: 0; overflow-x: clip; }
 .work-columns {
   flex: 1 1 auto; min-width: 0; display: flex; align-items: flex-start; gap: var(--hq-space-md); overflow-x: auto;
   margin-inline: -4px; padding: 4px 4px var(--hq-space-md); overscroll-behavior-x: contain; scrollbar-width: thin;
@@ -73,8 +75,11 @@
 
 /* ---------- Columns ---------- */
 .work-col {
-  flex: 0 0 288px; display: flex; flex-direction: column; gap: 6px; padding: 8px 8px 10px; border-radius: var(--wk-radius-col);
+  /* Columns share the board's width (168px to 320px each), so every column is on screen at 1440px without a sideways
+     scroller; the scroller returns only when the board is narrower than its columns can use. */
+  flex: 1 1 0; min-width: 168px; max-width: 320px; display: flex; flex-direction: column; gap: 6px; padding: 8px 8px 10px; border-radius: var(--wk-radius-col);
   background: var(--wk-col-bg); box-shadow: inset 0 0 0 1px var(--hq-border);
+  container: work-col / inline-size;
   transition: box-shadow var(--hq-duration-fast) var(--hq-ease-standard), background-color var(--hq-duration-fast) var(--hq-ease-standard);
 }
 /* Inbox is where captures land, so it stands a little proud of the other columns. */
@@ -108,7 +113,7 @@ button.work-col-toggle:hover { background: var(--hq-surface-hover); }
 .work-card-slot { display: block; }
 
 /* A collapsed column is a slim rail: dot, count pill and a vertical label. It still takes drops. */
-.work-col--rail { flex-basis: 44px; align-items: center; gap: 0; padding: 6px 0 12px; }
+.work-col--rail { flex: 0 0 44px; min-width: 44px; max-width: 44px; align-items: center; gap: 0; padding: 6px 0 12px; }
 .work-col--rail .work-col-head { width: 100%; }
 .work-col--rail .work-col-toggle { flex-direction: column; justify-content: flex-start; align-items: center; gap: 10px; min-height: 176px; padding: 8px 0 12px; }
 .work-col--rail .work-col-count { order: 1; }
@@ -151,12 +156,24 @@ button.work-col-toggle:hover { background: var(--hq-surface-hover); }
 /* Done and Move show on hover and focus-within. Their space is always reserved, so the title never reflows; they stay
    in the tab order (opacity, not display). Touch has no hover, so they are always shown there. */
 .work-card-tools { display: flex; flex: none; align-items: center; gap: 2px; margin: -3px -6px -3px 0; }
+/* In a narrow column the title needs the room more than the hover tools do: with a pointer they float over the card's
+   top-right corner (still in the tab order, shown on hover and focus) instead of taking a strip beside the title.
+   Touch has no hover, so there they keep their strip. */
+@media (hover: hover) {
+  @container work-col (max-width: 230px) {
+    .work-card { padding-inline-end: 8px; }
+    .work-card-tools { position: absolute; top: 4px; right: 4px; margin: 0; padding: 1px; border-radius: var(--hq-radius-sm); background: var(--wk-card-bg); box-shadow: 0 0 0 1px var(--wk-card-edge); }
+    .work-card-tools:not(:hover):not(:focus-within) { background: transparent; box-shadow: none; }
+  }
+}
 .work-card-tools > * { opacity: 0; transition: opacity var(--hq-duration-fast) var(--hq-ease-standard); }
 .work-card:hover .work-card-tools > *, .work-card:focus-within .work-card-tools > * { opacity: 1; }
 @media (hover: none) { .work-card-tools > * { opacity: 1; } }
 .work-card-menu { display: inline-flex; }
 .work-card-menu .hq-btn { width: 24px; height: 24px; min-width: 24px; min-height: 24px; padding: 0; color: var(--hq-text-muted); }
 .work-chips { display: flex; flex-wrap: wrap; gap: 5px; min-width: 0; }
+/* A chip's label is a flex item, so the theme's ellipsis never applies and a long one ("Target passed · Nov 21") was cut off silently at the card edge in a narrow column. Let it wrap to a second line instead. */
+.work-chips .wk-chip { white-space: normal; padding-block: 2px; line-height: 1.25; }
 .work-card-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; min-width: 0; }
 .work-badge { display: inline-flex; align-items: center; gap: 4px; font: var(--wk-type-meta); color: var(--hq-text-muted); font-variant-numeric: tabular-nums; }
 .work-badge--area { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; color: var(--hq-text); }
