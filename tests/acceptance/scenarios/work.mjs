@@ -67,8 +67,16 @@ export async function workScenarios(context) {
   await context.domain('Design'); await context.domain('Work');
   assert.equal((await ui.evaluate(`window.hqServices.work.call('state', {})`)).ok, true);
   assert.equal(mutations(work, restartBoundary).length, 0, 'N01 launch/navigation/read sends nothing');
+  await context.until(() => ui.evaluate(`(() => {
+    const banner = document.querySelector('section[aria-label="Unconfirmed changes"]');
+    const checks = [...document.querySelectorAll('.wd-topbar .wd-status button:enabled')]
+      .filter(b => b.textContent.trim() === 'Check' && b.checkVisibility());
+    return banner?.checkVisibility() && checks.length === 1 &&
+      banner.innerText.includes('Queued and unconfirmed changes are kept on this device until resolved.') &&
+      !banner.innerText.includes('this session only');
+  })()`), 'restored Work change identifies device storage and offers one top bar Check');
   await context.capture('work-unconfirmed-restart');
-  await ui.click('Check now', 'section[aria-label="Unconfirmed changes"]');
+  await ui.click('Check', '.wd-topbar .wd-status');
   await context.until(() => ui.evaluate(`!document.querySelector('section[aria-label="Unconfirmed changes"]') && document.querySelector('main').textContent.includes(${JSON.stringify(title)})`), 'explicit lookup confirms capture');
   const confirmed = await work.state();
   assert.deepEqual(confirmed.items, applied.items);

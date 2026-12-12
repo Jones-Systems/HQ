@@ -1,6 +1,6 @@
 import { IconButton, type StatusTone } from '@hq/ui';
 import { useDataSources } from './settings/DataSources';
-import { SOURCE_NAMES, type DataSource, type SourceStatus } from './services/data-source-status';
+import { LEVEL_TONE, SOURCE_NAMES, type DataSource, type SourceStatus } from './services/data-source-status';
 import './connections/connections.css';
 
 /** Status shapes (`StatusChip`'s): reachable a filled dot, needs attention a half dot, not checked an open ring. */
@@ -15,7 +15,7 @@ export function Connections({ onManage }: { onManage: (source?: DataSource, open
       const name = SOURCE_NAMES[source]; const status = statuses[source];
       return <div key={source} className={`connection-row connection-row--${status.tone}`}>
         <button type="button" className="source-action" title={`${name}: ${status.text}`} aria-label={`${name}: ${status.text}`} onClick={event => onManage(source, event.currentTarget)}>
-          <span aria-hidden="true" className={`connection-shape hq-status hq-status--${SOURCE_TONES[status.tone]}`}><span className="hq-status-shape" /></span>
+          <span aria-hidden="true" className={`connection-shape hq-status hq-status--${LEVEL_TONE[status.level]}`}><span className="hq-status-shape" /></span>
           <span className="connection-copy"><strong>{name}</strong><span role="status">{status.text}</span></span>
         </button>
         <IconButton className="source-recheck" label={`Recheck ${name}: ${status.text}`} icon={RECHECK_ICON} size="sm" disabled={busy || status.text === 'Checking…'} onClick={() => void check(source)} />

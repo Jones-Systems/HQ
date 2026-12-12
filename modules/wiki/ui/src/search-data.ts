@@ -85,10 +85,11 @@ export function useSearchData(ctx: ViewCtx, query: string | null, repos: readonl
     useResource(searching && repos.includes(namespace) ? aliasResource(ctx.service, namespace, query) : null, ctx.cache),
   );
 
-  const kept = useRef<SearchResult | undefined>(undefined);
-  if (!searching) kept.current = undefined;
-  else if (search.value !== undefined) kept.current = search.value;
-  const result = searching ? (search.value ?? kept.current) : undefined;
+  const scope = repos.join(',');
+  const kept = useRef<{ scope: string; result: SearchResult } | undefined>(undefined);
+  if (!searching || kept.current?.scope !== scope) kept.current = undefined;
+  if (searching && search.value !== undefined) kept.current = { scope, result: search.value };
+  const result = searching ? (search.value ?? kept.current?.result) : undefined;
 
   const matches: AliasMatch[] = [];
   let matchesLoading = false;

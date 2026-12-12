@@ -6,7 +6,7 @@ const tool = (name: string, fields: Record<string, string>, required: string[] =
 const listing = { tools: [
   tool('t3_environment_read', {}),
   tool('t3_thread_read', { threadId: 'string', view: 'string', afterPosition: 'integer', limit: 'integer', runLimit: 'integer', maxCharsPerItem: 'integer' }, ['threadId'], { view: ['messages', 'activity'] }),
-  tool('t3_thread_send', { threadId: 'string', message: 'string', mode: 'string', clientRequestId: 'string' }, ['threadId', 'message'], { mode: ['auto', 'queue'] }),
+  tool('t3_thread_send', { threadId: 'string', expectedThreadCreatedAt: 'string', message: 'string', mode: 'string', clientRequestId: 'string' }, ['threadId', 'message'], { mode: ['auto', 'queue'] }),
   tool('t3_queue_list', { threadId: 'string', limit: 'integer' }),
   tool('t3_thread_launch', { projectId: 'string', title: 'string', message: 'string', clientRequestId: 'string' }, ['title']),
   tool('t3_thread_launch_lookup', { clientRequestId: 'string' }, ['clientRequestId']),
@@ -28,6 +28,12 @@ it.each([
 it('does not infer keyed launch support from tool names without the keyed schema', () => {
   const older = { tools: listing.tools.map(value => value.name === 't3_thread_launch' ? tool(value.name, { projectId: 'string', title: 'string', message: 'string' }, ['title']) : value) };
   expect(assessCompatibility(identity, descriptor, older).modes).toEqual(['existing-thread']);
+});
+it('keeps existing-thread delivery closed when the server cannot enforce the creation pin', () => {
+  const older = { tools: listing.tools.map(value => value.name === 't3_thread_send'
+    ? tool(value.name, { threadId: 'string', message: 'string', mode: 'string', clientRequestId: 'string' }, ['threadId', 'message'], { mode: ['queue'] })
+    : value) };
+  expect(assessCompatibility(identity, descriptor, older).modes).toEqual(['new-thread']);
 });
 it.each([{ tools: [] }, { ...listing, nextCursor: 'more' }, { tools: [...listing.tools, listing.tools[0]] }, { tools: [{ name: 'malformed' }] }])('rejects incomplete or malformed capabilities', value => {
   expect(assessCompatibility(identity, descriptor, value).modes).toEqual([]);

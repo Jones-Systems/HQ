@@ -70,7 +70,7 @@ describe.each(['light', 'dark'] as const)('reference UI in %s', (theme) => {
     await user.keyboard('{Enter}');
     await waitFor(() => expect(screen.getByText(original.envelope.title)).toBeTruthy());
     expect(undo).toHaveBeenCalledOnce();
-    expect(document.activeElement?.textContent).toBe('1 linked references');
+    expect(document.activeElement?.textContent).toBe('1 linked reference');
     await user.tab();
     await user.keyboard(' ');
     await waitFor(() => expect(document.activeElement?.textContent).toBe('Undo'));

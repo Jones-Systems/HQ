@@ -41,8 +41,9 @@ export interface Failure {
 
 /**
  * Every Settings mutation runs through this. `useAsyncAction` supplies the double-activation guard and `pending`;
- * the outcome becomes a toast (the confirmation for people who looked away) and, for a failure, an inline notice on
- * the row that stays after the toast is gone. Success flashes the row once.
+ * a success becomes a toast (the confirmation for people who looked away) and flashes its row once. A failure is an
+ * inline notice on the row, which stays until dismissed; it is a toast only when the panel has closed before the
+ * result arrived, so it is never shown twice.
  */
 export function useSettingsActions() {
   const toast = useToast();
@@ -72,7 +73,13 @@ export function useSettingsActions() {
     const retry = outcome.retry ? () => { void run(job); } : undefined;
     const check = outcome.check ?? (outcome.unknown ? job.check : undefined);
     const tone = outcome.unknown ? 'unknown' : 'danger';
-    if (alive.current) setFailures(previous => ({ ...previous, [job.row]: { title: outcome.title, detail: outcome.detail, tone, ...(retry ? { retry } : {}), ...(check ? { check } : {}) } }));
+    // One surface for a failure. While the panel is still open the row's own notice carries it (and its Retry or Check) and
+    // stays after any toast would have gone, so a toast beside it would only say the same thing twice. The toast is for a
+    // result that arrives after the person has left the category: there is no row left to show it.
+    if (alive.current) {
+      setFailures(previous => ({ ...previous, [job.row]: { title: outcome.title, detail: outcome.detail, tone, ...(retry ? { retry } : {}), ...(check ? { check } : {}) } }));
+      return false;
+    }
     if (outcome.unknown) toast.unknown(outcome.title, { description: outcome.detail, ...(check ? { action: { label: 'Check', onAction: check } } : {}) });
     else toast.error(outcome.title, { description: outcome.detail, ...(retry ? { action: { label: 'Retry', onAction: retry } } : check ? { action: { label: 'Check', onAction: check } } : {}) });
     return false;

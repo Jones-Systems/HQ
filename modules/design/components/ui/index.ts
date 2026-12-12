@@ -3,7 +3,7 @@
  * Every view takes injected ports; none creates storage, clocks or IPC.
  */
 export { ComponentsWorkspace } from './ComponentsWorkspace.tsx';
-export type { ComponentsWorkspaceProps, ComponentTasteSubject } from './ComponentsWorkspace.tsx';
+export type { ComponentsView, ComponentsWorkspaceProps, ComponentTasteSubject } from './ComponentsWorkspace.tsx';
 export { MotionPlayer } from './MotionPlayer.tsx';
 export type { MotionPlayerProps } from './MotionPlayer.tsx';
 export { PropsPanel } from './PropsPanel.tsx';

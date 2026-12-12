@@ -2,7 +2,10 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { ToastStoreProvider, createToastStore, type ToastStore } from '@hq/ui';
 import type { WikiAdminTransport } from '@hq/contracts/wiki-admin';
+import { createWikiDomain } from '@hq/wiki';
+import { createSyntheticService, indexStatus, SOURCES } from '../../../../modules/wiki/ui/fixtures/synthetic.ts';
 import { POLL_LIMIT_MS, WikiPanel } from './WikiPanel';
+import { subscribeWikiChanges } from './wiki-changes';
 
 type State = 'ready' | 'stale' | 'indexing' | 'index-unavailable' | 'source-unavailable' | 'not-configured';
 const status = (bl: State, appdev: State = 'not-configured') => ({ revision: 'a'.repeat(64), sources: [{ namespace: 'bl', state: bl }, { namespace: 'appdev', state: appdev }] });
@@ -102,17 +105,19 @@ it('starts one reindex per activation, marks the row busy and explains why the o
   expect(reindex.getAttribute('aria-busy')).toBeNull();
 });
 
-it('keeps a refused reindex visible: a persistent toast and an inline notice that say nothing changed', async () => {
+it('keeps a refused reindex visible on its row, once: the notice stays and no toast repeats it', async () => {
   const call = vi.fn(async (route: string) => route === 'reindex' ? { ok: false, kind: 'source-unavailable' } : ok(status('ready')));
   const { store } = mount(call);
   await settle();
   fireEvent.click(screen.getByRole('button', { name: 'Reindex BusinessLessons' }));
   await settle();
-  expect(store.getSnapshot()).toEqual([expect.objectContaining({ tone: 'danger', title: "Couldn't reindex BusinessLessons", description: expect.stringContaining('Nothing was changed') })]);
   const row = document.getElementById('wiki-bl')!;
   expect(within(row).getByText("Couldn't reindex BusinessLessons")).toBeTruthy();
+  expect(within(row).getByText(/Nothing was changed/)).toBeTruthy();
+  expect(store.getSnapshot()).toEqual([]);
   await settle(60_000);
-  expect(store.getSnapshot()).toHaveLength(1);
+  expect(within(row).getByText("Couldn't reindex BusinessLessons")).toBeTruthy();
+  expect(store.getSnapshot()).toEqual([]);
 });
 
 it('shows skeleton rows while the first status loads', async () => {
@@ -160,4 +165,153 @@ it('guides a first-time setup with an import step and no repository actions', as
   expect(within(guide).getByRole('button', { name: 'Import source profile…' })).toBeTruthy();
   expect(screen.queryByRole('button', { name: /^Reindex/ })).toBeNull();
   expect(screen.getAllByRole('button', { name: /^Set up/ }).length).toBeGreaterThanOrEqual(2);
+});
+
+it('recovers a failed indexing read without showing a current status or starting a second index', async () => {
+  const call = vi.fn()
+    .mockResolvedValueOnce(ok(status('indexing')))
+    .mockResolvedValueOnce({ ok: false, kind: 'unavailable' })
+    .mockResolvedValue(ok(status('ready')));
+  mount(call);
+  await settle();
+  await settle(2000);
+  expect(screen.getByText('Wiki status is out of date')).toBeTruthy();
+  const row = within(document.getElementById('wiki-bl')!);
+  expect(row.getByText('Last known')).toBeTruthy();
+  fireEvent.click(row.getByRole('button', { name: 'Reindex BusinessLessons' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+  await settle();
+  expect(row.getByText('Ready')).toBeTruthy();
+  expect(screen.queryByText('Wiki status is out of date')).toBeNull();
+  expect(call.mock.calls.map(([route]) => route)).toEqual(['status', 'status', 'status']);
+});
+
+it('offers recovery from a silent first read and ignores its late answer', async () => {
+  let finish!: (value: unknown) => void;
+  const call = vi.fn().mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }))
+    .mockResolvedValue(ok(status('ready')));
+  mount(call);
+  await settle(10_000);
+  fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+  await settle();
+  finish(ok(status('not-configured')));
+  await settle();
+  expect(screen.getByText('Ready')).toBeTruthy();
+  expect(screen.queryByText('Set up your first repository')).toBeNull();
+});
+
+it('does not offer to save a different repository when a named setup imports the wrong profile', async () => {
+  const call = vi.fn(async (route: string) => route === 'importProfile'
+    ? ok({ namespace: 'appdev', token: 'selection', label: 'app.git' }) : ok(status('not-configured')));
+  mount(call);
+  await settle();
+  fireEvent.click(screen.getByRole('button', { name: 'Set up BusinessLessons' }));
+  await settle();
+  expect(screen.getByText('This profile is for App Development')).toBeTruthy();
+  expect(screen.queryByRole('button', { name: 'Save source' })).toBeNull();
+  expect(call.mock.calls.map(([route]) => route)).toEqual(['status', 'importProfile']);
+});
+
+it('lets a profile use its current folder or a chosen replacement and saves only the final token', async () => {
+  const call = vi.fn(async (route: string, _params: unknown) => {
+    if (route === 'importProfile') return ok({ namespace: 'bl', token: 'original', label: 'first.git' });
+    if (route === 'chooseRepository') return ok({ namespace: 'bl', token: 'replacement', label: 'next.git' });
+    return ok(status(route === 'saveSource' ? 'indexing' : 'not-configured'));
+  });
+  mount(call);
+  await settle();
+  fireEvent.click(screen.getByRole('button', { name: 'Import source profile…' }));
+  await settle();
+  const save = screen.getByRole('button', { name: 'Save source' });
+  expect(document.activeElement).toBe(save);
+  fireEvent.click(screen.getByRole('button', { name: 'Choose repository…' }));
+  await settle();
+  expect(call).toHaveBeenCalledWith('chooseRepository', { namespace: 'bl', token: 'original' });
+  expect(screen.getByText('Selected BusinessLessons: next.git')).toBeTruthy();
+  expect(call.mock.calls.some(([route]) => route === 'saveSource')).toBe(false);
+  fireEvent.click(save);
+  await settle();
+  expect(call).toHaveBeenCalledWith('saveSource', { expectedRevision: 'a'.repeat(64), token: 'replacement' });
+  expect(screen.getByText('Indexing')).toBeTruthy();
+});
+
+it('updates the mounted setup gate on first save and on a removal confirmed after Settings closes', async () => {
+  let state: State = 'not-configured';
+  let finishRemoval!: () => void;
+  const building = { ...SOURCES.bl, indexedAt: null, freshness: {
+    ...SOURCES.bl.freshness, graph: { state: 'indexing', indexedCommit: null },
+  } };
+  const service = {
+    ...createSyntheticService(),
+    listSources: async () => ok(state === 'ready' ? [SOURCES.bl] : state === 'indexing' ? [building] : []),
+    indexStatus: async () => ok({ namespaces: state === 'ready' ? indexStatus().namespaces.slice(0, 1)
+      : state === 'indexing' ? [{ namespace: 'bl', state: 'building', source: building, pageCount: 0 }] : [] }),
+  };
+  const wiki = createWikiDomain({ getPort: () => service });
+  const stop = subscribeWikiChanges(wiki.sourcesChanged);
+  const call = vi.fn(async (route: string) => {
+    if (route === 'importProfile') return ok({ namespace: 'bl', token: 'selection', label: 'example.git' });
+    if (route === 'saveSource') state = 'indexing';
+    if (route === 'recheck') state = 'ready';
+    if (route === 'removeSource') {
+      await new Promise<void>(resolve => { finishRemoval = resolve; });
+      state = 'not-configured';
+    }
+    return ok(status(state));
+  });
+  try {
+    const { view } = mount(call);
+    const reader = render(<wiki.Component context={{ id: 'sample', name: 'Sample' }} appearance="light" destination="home"
+      desktop={{ platform: 'browser', versions: { electron: null } }} navigate={vi.fn()} />);
+    await settle();
+    expect(within(reader.container).getByRole('region', { name: 'Set up the Wiki' })).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Import source profile…' }));
+    await settle();
+    fireEvent.click(screen.getByRole('button', { name: 'Save source' }));
+    await settle();
+    const home = within(reader.container).getByRole('region', { name: 'Home' });
+    expect(home.querySelector('.wiki-card[data-namespace="bl"] [data-index-state="building"]')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Recheck Local Wiki sources' }));
+    await settle();
+    expect(within(reader.container).getByRole('region', { name: 'Home' })).toBe(home);
+    expect(reader.container.querySelector('.wiki-card[data-namespace="bl"] [data-index-state="ready"]')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Remove BusinessLessons…' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Remove source' }));
+    await settle();
+    view.unmount();
+    await act(async () => { finishRemoval(); await vi.advanceTimersByTimeAsync(0); });
+    expect(within(reader.container).getByRole('region', { name: 'Set up the Wiki' })).toBeTruthy();
+    expect(reader.container.querySelector('.wiki-card[data-namespace]')).toBeNull();
+  } finally { stop(); }
+});
+
+it('signals an identical-status save and an adopted revision, ignoring unrelated connection events and refusals', async () => {
+  let refused = true;
+  const call = vi.fn(async (route: string) => {
+    if (route === 'chooseRepository') return ok({ namespace: 'bl', token: 'selection', label: 'example.git' });
+    if (route === 'saveSource' && refused) return { ok: false, kind: 'source-unavailable' };
+    if (route === 'recheck') return ok({ ...status('ready'), revision: 'b'.repeat(64) });
+    return ok(status('ready'));
+  });
+  const changes = vi.fn();
+  const stop = subscribeWikiChanges(changes);
+  try {
+    mount(call);
+    await settle();
+    window.dispatchEvent(new Event('hq-connections-changed'));
+    const save = async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Change repository for BusinessLessons' }));
+      await settle();
+      fireEvent.click(screen.getByRole('button', { name: 'Save source' }));
+      await settle();
+    };
+    await save();
+    expect(changes).not.toHaveBeenCalled();
+    refused = false;
+    await save();
+    expect(changes.mock.calls).toEqual([[{ changed: ['bl'], configured: ['bl'] }]]);
+    fireEvent.click(screen.getByRole('button', { name: 'Recheck Local Wiki sources' }));
+    await settle();
+    expect(changes).toHaveBeenLastCalledWith({ changed: ['bl', 'appdev'], configured: ['bl'] });
+  } finally { stop(); }
 });

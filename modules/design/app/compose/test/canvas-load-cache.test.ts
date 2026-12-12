@@ -4,7 +4,7 @@ import type { PreviewBytes, PreviewRef, ThumbnailPort } from '../../../projects/
 import type { ProjectContent } from '../../../projects/src/content.ts';
 import { flowItemKey } from '../../../flows/src/canvas.ts';
 import type { FlowId } from '../../../flows/src/contract.ts';
-import { captureKey, createCaptureCache, createFlowCache, createLoadCache, summarizeFlow, type Loaded } from '../canvas-load-cache.ts';
+import { MAX_ACTIVE_LOADS, captureKey, createCaptureCache, createFlowCache, createLoadCache, summarizeFlow, type Loaded } from '../canvas-load-cache.ts';
 import { projectVersionEntity } from '../project-versions.ts';
 import { contentFor } from '../workspace.ts';
 
@@ -24,6 +24,25 @@ async function seeded() {
 }
 
 describe('load cache', () => {
+  it('limits bulk loads, wakes only the matching frame and drops queued work on disposal', async () => {
+    const requests = new Map<string, (value: string) => void>();
+    const cache = createLoadCache<string>((key) => new Promise((resolve) => { requests.set(key, resolve); }));
+    const notified: string[] = [];
+    cache.subscribeKey!('0', () => notified.push('0'));
+    cache.subscribeKey!('1', () => notified.push('1'));
+    for (let index = 0; index < MAX_ACTIVE_LOADS + 3; index++) cache.want(String(index));
+    assert.equal(requests.size, MAX_ACTIVE_LOADS);
+    requests.get('0')!('first');
+    await settled();
+    assert.equal(requests.size, MAX_ACTIVE_LOADS + 1);
+    assert.deepEqual(notified, ['0']);
+    cache.dispose();
+    for (const finish of requests.values()) finish('late');
+    await settled();
+    assert.equal(requests.size, MAX_ACTIVE_LOADS + 1);
+    assert.deepEqual(notified, ['0']);
+  });
+
   it('reports loading, then the value, and keeps the object stable between changes', async () => {
     let release!: (value: string) => void;
     const cache = createLoadCache<string>(() => new Promise((resolve) => { release = resolve; }));
@@ -89,6 +108,20 @@ describe('load cache', () => {
 });
 
 describe('capture thumbnails', () => {
+  it('rejects a foreign project even if the view and revision IDs match, before asking for bytes', async () => {
+    const { env, version } = await seeded();
+    let reads = 0;
+    const cache = createCaptureCache({
+      readContent: async () => env.content,
+      thumbnails: { readThumbnail: (ref, signal) => { reads += 1; return env.thumbnails.readThumbnail(ref, signal); } },
+    });
+    const key = captureKey(projectVersionEntity('other-project', version.viewId), version.id);
+    cache.want(key);
+    await until(loaded(cache, key));
+    assert.equal(cache.peek(key).status, 'failed');
+    assert.equal(reads, 0);
+  });
+
   it('reads the verified thumbnail of a version as a data URL, through fresh project content', async () => {
     const { env, version, entityId } = await seeded();
     let reads = 0;

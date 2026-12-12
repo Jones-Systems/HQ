@@ -90,7 +90,8 @@ export function parseDestination(destination: string, subRoutes?: SubRoutesLooku
   const overlong = typeof destination === 'string' && destination.length > MAX_DESTINATION;
   if (!overlong && !isDestination(destination)) return DEFAULT_LOCATION;
   // An over-long destination is never a valid view; only its leading segments are inspected.
-  const text = overlong ? destination.slice(0, HEAD) : destination;
+  // Restored destinations and existing reference targets still use the earlier Imports address.
+  const text = destination === 'requests/imports' ? 'resources/imports' : overlong ? destination.slice(0, HEAD) : destination;
   const first = text.indexOf('/');
   const nav = first < 0 ? text : text.slice(0, first);
   if (!isNavId(nav)) return DEFAULT_LOCATION;

@@ -23,7 +23,7 @@ export function subRoutesLookup(registry: Pick<DesignRegistry, 'get'>): SubRoute
 
 /** The view a section shows when nothing was chosen: its first fixed view, or null (item sections choose their first entry). */
 export function defaultSub(routes: SectionSubRoutes | undefined): string | null {
-  if (routes === undefined || routes.itemPrefix !== undefined) return null;
+  if (routes === undefined || (routes.itemPrefix !== undefined && routes.navChildren)) return null;
   return routes.fixed[0]?.id ?? null;
 }
 

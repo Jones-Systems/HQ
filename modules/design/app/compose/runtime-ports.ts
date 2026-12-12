@@ -1,21 +1,26 @@
+import { isJonesLocalAddress } from '../../discovery/src/adapters/jones-projects.ts';
 import type { PreviewBookmarkStore } from './preview-navigation.ts';
-import type { CatalogEntry } from '@hq/contracts/catalog';
+import type { ProjectContext } from '@hq/contracts';
+import type { SourceCatalogItem, ScreenLibraryTransport } from '@hq/contracts/catalog';
 import type { PreviewTransport } from '@hq/contracts/preview';
 import type { RunsConnection } from '../sections/runs/env.ts';
 import type { WorkspaceRecords } from '../storage/index.ts';
 
-export interface InteractiveCatalogItem {
-  readonly entry: CatalogEntry;
-  readonly hostLabel: string;
-  readonly freshness: string;
+export interface InteractiveCatalogItem extends SourceCatalogItem {
+  /** Set only from an explicit local link or a verified saved source-to-project pairing. */
+  readonly project?: ProjectContext;
 }
 
 /** Main supplies enrolled catalogs; listing cannot enroll, launch, clone or dispatch. */
 export interface InteractiveCatalogPort {
   list(): Promise<readonly InteractiveCatalogItem[]>;
+  subscribe?(listener: () => void): () => void;
+  validate?(item: InteractiveCatalogItem): Promise<void>;
 }
 
 export interface DesignRuntimePorts {
+  readonly handoff?: import('../sections/requests/handoff.ts').HandoffPort;
+  readonly screenLibrary?: ScreenLibraryTransport;
   readonly previewBookmark?: PreviewBookmarkStore;
   readonly documents?: WorkspaceRecords | null;
   readonly preview?: PreviewTransport;
@@ -31,13 +36,14 @@ export function interactiveTarget(item: InteractiveCatalogItem): { readonly url:
     || ['missing-at-source', 'conflict', 'offline', 'unavailable'].includes(item.freshness)) return null;
   try {
     const url = new URL(metadata.launchUrl);
+    if (metadata.sourceKind === 'jones-project' && isJonesLocalAddress(url)) return null;
     if (url.href.length > 2048 || url.username || url.password) return null;
     if (url.protocol !== 'https:' && !(url.protocol === 'http:' && ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname))) return null;
     return { url: url.href, kind };
   } catch { return null; }
 }
 
-/** The catalog's opaque identity is the workspace binding; names and remote similarity never merge it. */
+/** An explicit local link binds to an existing project. Otherwise the source's opaque identity stays stable. */
 export function catalogProject(item: InteractiveCatalogItem) {
-  return { id: String(item.entry.sourceProjectId), name: item.entry.displayName };
+  return item.project ?? { id: String(item.entry.sourceProjectId), name: item.entry.displayName };
 }

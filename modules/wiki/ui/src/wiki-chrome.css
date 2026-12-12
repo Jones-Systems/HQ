@@ -6,7 +6,7 @@
 /* ---- Frame. .wiki-view is the size container; .wiki-frame is the grid, so container queries can change it. ---- */
 
 .wiki-view {
-  --wiki-sidebar-width: 232px;
+  --wiki-sidebar-width: 208px;
   --wiki-topbar-height: 48px;
   --wiki-gutter: var(--hq-space-2xl);
   position: relative;
@@ -104,6 +104,7 @@
 .wiki-view .wiki-sidebar-head {
   display: flex;
   align-items: center;
+  justify-content: space-between;
   flex: none;
   height: var(--wiki-topbar-height);
   padding: 0 var(--hq-space-sm);
@@ -179,6 +180,14 @@
   color: var(--hq-text-muted);
   font: var(--hq-type-meta);
   font-variant-numeric: tabular-nums;
+}
+
+.wiki-view .wiki-recent-scope {
+  display: block;
+  overflow: hidden;
+  color: var(--hq-text-muted);
+  font: var(--hq-type-meta);
+  text-overflow: ellipsis;
 }
 
 .wiki-view .wiki-sidebar-foot {
@@ -301,6 +310,8 @@
 }
 
 .wiki-view .wiki-crumb-button {
+  overflow: hidden;
+  text-overflow: ellipsis;
   padding: 2px var(--hq-space-xs);
   border: 0;
   border-radius: var(--hq-radius-sm);
@@ -343,7 +354,7 @@
   min-width: 0;
 }
 
-.wiki-view .wiki-searchbar-input {
+.wiki-view .wiki-searchbar .wiki-searchbar-input {
   flex: 1 1 auto;
   width: 100%;
   min-height: var(--hq-size-control-md);
@@ -423,12 +434,12 @@
 .wiki-view .wiki-suggest {
   top: calc(100% + 6px);
   right: 0;
-  width: min(440px, 92cqi);
+  width: min(440px, calc(100cqi - 72px));
   overflow: hidden;
 }
 
 .wiki-view .wiki-suggest-list {
-  max-height: 360px;
+  max-height: min(360px, 50vh);
   margin: 0;
   padding: var(--hq-space-xs);
   overflow-y: auto;
@@ -541,7 +552,7 @@
 }
 
 .wiki-view .wiki-history-list {
-  max-height: 360px;
+  max-height: min(360px, 50vh);
   margin: 0;
   padding: var(--hq-space-2xs) var(--hq-space-xs) var(--hq-space-xs);
   overflow-y: auto;
@@ -674,7 +685,12 @@
   to { opacity: 1; transform: none; }
 }
 
-@container (max-width: 759px) {
+.wiki-view[data-sidebar="hosted"] .wiki-frame { grid-template-columns: minmax(0, 1fr); }
+.wiki-view[data-sidebar="hosted"] .wiki-topbar,
+.wiki-view[data-sidebar="hosted"] .wiki-flash,
+.wiki-view[data-sidebar="hosted"] .wiki-scroll { grid-column: 1; }
+
+@container (max-width: 839px) {
   .wiki-view .wiki-frame {
     grid-template-columns: minmax(0, 1fr);
   }
@@ -722,7 +738,7 @@
     padding: 0 var(--hq-space-md);
   }
 
-  .wiki-view {
+  .wiki-view .wiki-frame {
     --wiki-gutter: var(--hq-space-lg);
   }
 }
@@ -734,6 +750,10 @@
 
   .wiki-view .wiki-searchbar {
     width: clamp(120px, 38cqi, 220px);
+  }
+
+  .wiki-view .wiki-searchbar .wiki-searchbar-input {
+    padding-right: var(--hq-space-sm);
   }
 
   .wiki-view .wiki-searchbar-hint {

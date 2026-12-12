@@ -70,6 +70,7 @@ export function buildGalleryItems(input: {
   readonly projects: readonly ProjectRecord[];
   readonly summaries: ReadonlyMap<ProjectId, ProjectSummary>;
   readonly catalog: readonly CatalogEntryView[];
+  readonly sourceThumbnail?: (entry: CatalogEntryView) => PreviewRef | undefined;
   readonly links: ReadonlyMap<SourceProjectId, readonly ProjectId[]>;
 }): GalleryItem[] {
   const items: GalleryItem[] = input.projects.map((project) => {
@@ -80,11 +81,12 @@ export function buildGalleryItems(input: {
     };
   });
   for (const entry of input.catalog) {
+    const thumbnail = input.sourceThumbnail ? input.sourceThumbnail(entry) : entry.previews[0];
     items.push({
       kind: 'source', key: sourceKey(entry.sourceProjectId), sourceProjectId: entry.sourceProjectId,
       hostId: entry.hostId, hostLabel: entry.hostLabel, title: entry.displayName, relativePath: entry.relativePath,
       ...(entry.revision ? { revision: entry.revision } : {}), freshness: entry.freshness,
-      ...(entry.previews[0] ? { thumbnail: entry.previews[0] } : {}),
+      ...(thumbnail ? { thumbnail } : {}),
       linkedProjectIds: input.links.get(entry.sourceProjectId) ?? [],
     });
   }
@@ -105,8 +107,12 @@ function matches(item: GalleryItem, filters: GalleryFilters, needle: string): bo
   return haystack.toLocaleLowerCase().includes(needle);
 }
 
-const recency = (item: GalleryItem): string =>
-  item.kind === 'workspace' ? (item.summary?.updatedAt ?? item.createdAt) : (item.freshness.lastSuccessAt ?? '');
+function recency(item: GalleryItem): string {
+  if (item.kind === 'source') return item.freshness.lastSuccessAt ?? '';
+  // An unsaved, empty document is initialized with the time of the read.
+  const { summary } = item;
+  return summary && (summary.viewCount > 0 || summary.linkedSources.length > 0) ? summary.updatedAt : item.createdAt;
+}
 
 function compare(sort: GallerySort): (a: GalleryItem, b: GalleryItem) => number {
   const byName = (a: GalleryItem, b: GalleryItem) => a.title.localeCompare(b.title) || a.key.localeCompare(b.key);

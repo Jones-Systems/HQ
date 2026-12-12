@@ -110,6 +110,8 @@ describe('Taste production composition', () => {
     await seed(B);
     const mounted = await renderReady(view(workspace));
     await screen.findByText('No saved versions for this project yet.');
+    expect(screen.getByText(/nothing to rate until this project has one/)).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Open Projects' })).toBeTruthy();
     expect(screen.queryByRole('radio')).toBeNull();
     await act(async () => { mounted.rerender(view(workspace, B)); });
     await choose();

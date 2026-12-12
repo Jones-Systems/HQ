@@ -64,12 +64,24 @@ export function destinationParses(entry: SectionDestination): boolean {
   }
 }
 
+/**
+ * True when moving within a domain from `from` to `to` is a change of section, so the shell plays the page transition:
+ * `to` is one of the domain's own main sections and not where the user already is. Opening a card, a thread or another
+ * month inside a section is not a section switch and stays still.
+ */
+export function isSectionSwitch(domain: DomainId, from: string, to: string): boolean {
+  return from !== to && BY_DOMAIN[domain].some(entry => entry.destination === to);
+}
+
 /** A short place name for return labels: `Work · Status board`, `Social · Library`, or just `Wiki`. */
 export function describeLocation(domain: DomainId, destination: string): string {
   const name = DOMAIN_LABELS[domain];
   const section = sectionName(domain, destination);
   return section ? `${name} · ${section}` : name;
 }
+
+/** The owning module's name for the section `destination` opens, or null when it has none (home, or text it cannot parse). */
+export function describeSection(domain: DomainId, destination: string): string | null { return sectionName(domain, destination); }
 
 function sectionName(domain: DomainId, destination: string): string | null {
   switch (domain) {

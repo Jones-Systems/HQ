@@ -1,10 +1,12 @@
+import type { Point, SourceFrame } from '../../annotations/src/contract.ts';
+
 /** Geometry for the live preview frame. The desktop host repeats the fit authoritatively for native bounds. */
 export interface FrameBox { readonly x: number; readonly y: number; readonly width: number; readonly height: number }
 export interface FrameFit { readonly width: number; readonly height: number; readonly scale: number }
 
 /** The frame never enlarges a page past its logical viewport; spare width stays HQ surface. */
 export const MAX_FRAME_SCALE = 1;
-export const MIN_STAGE_HEIGHT = 240;
+export const MIN_STAGE_HEIGHT = 160;
 /** Space kept between the workbench and the scrollport edges when the panel is revealed. */
 export const STAGE_GUTTER = 16;
 
@@ -48,10 +50,39 @@ export function stageHeightBudget(scrollportHeight: number, above: number, below
  * Half a pixel absorbs fractional layout; the host rounds bounds to whole DIP.
  */
 export function frameFullyVisible(frame: FrameBox, clips: readonly FrameBox[]): boolean {
-  if (frame.width <= 0 || frame.height <= 0) return false;
+  if (!Number.isFinite(frame.width + frame.height + frame.x + frame.y) || frame.width <= 0 || frame.height <= 0) return false;
   const slack = 0.5;
   return clips.every((clip) => frame.x >= clip.x - slack && frame.y >= clip.y - slack
     && frame.x + frame.width <= clip.x + clip.width + slack && frame.y + frame.height <= clip.y + clip.height + slack);
+}
+
+type CaptureFrame = Pick<SourceFrame, 'viewport' | 'scroll'>;
+
+/** A viewport shot is safe to mark only at the expected pixel dimensions. Never stretch an unknown/full-page image. */
+export function isViewportImage(frame: CaptureFrame, width: number, height: number): boolean {
+  const { w, h, dpr } = frame.viewport;
+  return width > 0 && height > 0 && width === w * dpr && height === h * dpr;
+}
+
+export function withinCapture(frame: CaptureFrame, point: Point): Point {
+  const { viewport, scroll } = frame;
+  return {
+    x: Math.max(scroll.x, Math.min(scroll.x + viewport.w, point.x)),
+    y: Math.max(scroll.y, Math.min(scroll.y + viewport.h, point.y)),
+  };
+}
+
+/** Use the displayed image bounds. DPR affects the PNG dimensions, never the document CSS coordinates. */
+export function capturePoint(frame: CaptureFrame, image: FrameBox, client: Point): Point | null {
+  if (image.width <= 0 || image.height <= 0 || !Number.isFinite(image.width + image.height + image.x + image.y + client.x + client.y)) return null;
+  return withinCapture(frame, {
+    x: frame.scroll.x + (client.x - image.x) / image.width * frame.viewport.w,
+    y: frame.scroll.y + (client.y - image.y) / image.height * frame.viewport.h,
+  });
+}
+
+export function validRegion(start: Point, end: Point): boolean {
+  return Math.abs(end.x - start.x) >= 1 && Math.abs(end.y - start.y) >= 1;
 }
 
 /** Short, actionable wording for preview transport failures; unknown messages pass through unchanged. */

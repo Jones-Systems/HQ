@@ -8,7 +8,7 @@ import { STATUS_IDS, type Item, type PlanningDate, type Settings, type Status, t
 // always come from the Planner settings; nothing here assumes a default.
 
 export {
-  addDays, dateState, dayNum, formatClock, formatDay, formatShort, formatStamp, formatValue, isoWeekOf, isoWeekStart,
+  addDays, dateState, dayNum, formatClock, formatDay, formatShort, formatStamp, formatTime, formatValue, isoWeekOf, isoWeekStart,
   periodBounds, primaryDate, relativeDays, valueContaining, viewerLocalTime,
 } from './upstream/manual-planner/dates.js';
 export {

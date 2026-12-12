@@ -90,6 +90,19 @@ describe('catalog refresh', () => {
     expect(statuses).not.toContain('loading');
   });
 
+  it('drops removed views from the choices without rebinding the selected panel', async () => {
+    const { controller, state } = changing();
+    await controller.loadCatalog();
+    await controller.addVersionPanel(versionId('pricing-v1'));
+    const before = (await settle(controller)).comparison;
+    state.only = 'Home';
+    await controller.loadCatalog({ refresh: true });
+    const after = controller.getSnapshot();
+    expect(after.comparison).toBe(before);
+    expect([...after.versions.values()].flat().map((version) => version.versionId)).toEqual(['home-v1', 'home-v2', 'home-v3']);
+    expect(after.comparison.panels[0].source.versionId).toBe('pricing-v1');
+  });
+
   it('keeps the list it had when a refresh fails', async () => {
     const { controller, state } = changing();
     await controller.loadCatalog();

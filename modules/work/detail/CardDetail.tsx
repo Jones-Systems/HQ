@@ -16,6 +16,7 @@ import { createEditor, fieldWords, NOTES_DEBOUNCE_MS } from './edits';
 import { Present } from './exiting';
 import { References } from './References';
 import { HqLinks } from './HqLinks';
+import { keepCardClear } from './notification-clearance';
 import { StatusPills } from './StatusPills';
 import '../theme';
 import '../board/board.css';
@@ -130,6 +131,10 @@ export function CardDetail({ store, state, feedback, itemId, onClose, now, detai
     field.style.setProperty('--work-title-h', 'auto');
     field.style.setProperty('--work-title-h', `${field.scrollHeight}px`);
   }, [titleText]);
+
+  useLayoutEffect(() => {
+    if (panel.current) return keepCardClear(panel.current);
+  }, [item?.id]);
 
   const close = () => {
     slideAway(panel.current);

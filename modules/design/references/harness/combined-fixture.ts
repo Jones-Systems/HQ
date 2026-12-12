@@ -28,17 +28,17 @@ export async function createCombinedFixture() {
   });
   const candidates: readonly ReferenceImportCandidate[] = [
     { kind: 'screenshot', title: 'Pricing', source: { kind: 'url', url: 'https://example.com/pricing' },
-      capturedAt: '2026-02-01T10:00:00.000Z', capturedBy: 'observed', tags: ['pricing', 'cards'],
+      capturedAt: '2026-02-01T10:00:00.000Z', capturedBy: 'observed', tags: ['pricing', 'cards', 'sample'],
       rights: { status: 'permitted', basis: 'Owner-created synthetic fixture' },
       asset: { bytes: syntheticPng(201, 48, 30), mediaType: 'image/png', w: 48, h: 30 } },
     { kind: 'screenshot', title: 'Notes editor with a deliberately long title for checking wrapping and access to complete provenance',
       source: { kind: 'app', platform: 'ios', appId: 'com.example.notes',
         appName: 'Example Notes — a deliberately long synthetic application name', screen: 'editor' },
-      capturedAt: '2026-02-02T09:00:00.000Z', capturedBy: 'observed', tags: ['toolbar', 'ios', 'long content'],
+      capturedAt: '2026-02-02T09:00:00.000Z', capturedBy: 'observed', tags: ['toolbar', 'ios', 'long content', 'sample'],
       asset: { bytes: syntheticPng(202, 20, 40), mediaType: 'image/png', w: 20, h: 40 } },
     { kind: 'native', title: 'Notes on device',
       source: { kind: 'app', platform: 'ios', appId: 'com.example.notes', appName: 'Example Notes', screen: 'editor' },
-      capturedAt: '2026-02-03T09:00:00.000Z', capturedBy: 'observed',
+      capturedAt: '2026-02-03T09:00:00.000Z', capturedBy: 'observed', tags: ['sample'],
       nativeEvidence: { platform: 'ios', runtime: 'device', buildRef: 'synthetic-build-42', claim: 'observed' } },
   ];
   try {
@@ -47,7 +47,12 @@ export async function createCombinedFixture() {
       if (result.status !== 'created') throw new Error('Synthetic reference seed was not created.');
       if (candidate === candidates[0]) await env.library.useInProject(result.id, 'proj_alpha');
     }
-    for (const tree of [websiteTree(), appTree({ title: 'Example Notes — synthetic app with a long readable label' }),
+    // Graph unit fixtures use opaque bytes. This review surface needs decodable portrait images.
+    const app = appTree({ title: 'Example Notes — synthetic app with a long readable label' });
+    const screens = app.screens.map((screen, index) => ({ ...screen, captures: [
+      pageCapture(screen.key, { asset: { bytes: syntheticPng(203 + index, 48, 104), mediaType: 'image/png', w: 48, h: 104 } }),
+    ] }));
+    for (const tree of [websiteTree(), { ...app, screens },
       websiteTree({ pages: [{ url: 'https://example.com/pricing', title: 'Pricing',
         captures: [pageCapture('pricing-v2', { capturedAt: '2026-03-01T10:00:00.000Z' })] }] })]) {
       const result = await env.graph.importTree(tree);

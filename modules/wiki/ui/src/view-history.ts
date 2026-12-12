@@ -35,6 +35,7 @@ export function HistoryMenu(props: {
 
   const items = (): HTMLElement[] => Array.from(list.current?.querySelectorAll<HTMLElement>('button') ?? []);
   const onKeyDown = (event: KeyboardEvent<HTMLElement>): void => {
+    if (event.altKey || event.ctrlKey || event.metaKey || event.nativeEvent.isComposing) return;
     if (event.key === 'Escape') {
       event.preventDefault();
       event.stopPropagation();
@@ -60,9 +61,8 @@ export function HistoryMenu(props: {
         ref: props.buttonRef,
         className: 'wiki-icon-button',
         'aria-label': 'History',
-        'aria-haspopup': 'true',
         'aria-expanded': open,
-        'aria-controls': popId,
+        'aria-controls': open ? popId : undefined,
         title: 'History',
         onClick: () => setOpen(!open),
       },
@@ -71,7 +71,8 @@ export function HistoryMenu(props: {
     open
       ? h(
           'nav',
-          { id: popId, className: 'wiki-popover wiki-history', 'aria-label': 'Session history', onKeyDown },
+          { id: popId, className: 'wiki-popover wiki-history', 'aria-label': 'Session history', onKeyDown,
+            onBlur: (event) => { if (!wrapper.current?.contains(event.relatedTarget)) setOpen(false); } },
           h('div', { className: 'wiki-history-head' }, h('span', { className: 'wiki-eyebrow' }, 'History'), h('span', { className: 'wiki-history-count' }, `${total} ${total === 1 ? 'entry' : 'entries'}`)),
           h(
             'ol',
@@ -95,7 +96,8 @@ export function HistoryMenu(props: {
                       tabIndex: current ? 0 : -1,
                       onClick: () => {
                         setOpen(false);
-                        props.onJump(index);
+                        if (current) props.buttonRef.current?.focus();
+                        else props.onJump(index);
                       },
                     },
                     h(Icon, { name: text.icon, className: 'wiki-history-icon' }),

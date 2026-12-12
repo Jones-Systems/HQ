@@ -27,7 +27,7 @@ export interface NavState {
 }
 
 export type NavAction =
-  | { readonly type: 'go'; readonly entry: HistoryEntry }
+  | { readonly type: 'go'; readonly entry: HistoryEntry; readonly from?: HistoryEntry }
   /** Swap the current entry (search as you type) without adding one or dropping the forward branch. */
   | { readonly type: 'replace'; readonly entry: HistoryEntry }
   | { readonly type: 'back' }
@@ -76,8 +76,13 @@ function moveTo(state: NavState, index: number): NavState {
 
 export function navReducer(state: NavState, action: NavAction): NavState {
   switch (action.type) {
-    case 'go':
-      return sameEntry(currentEntry(state), action.entry) ? state : push(state, action.entry, withRequest(state, action.entry));
+    case 'go': {
+      if (sameEntry(currentEntry(state), action.entry)) return state;
+      // A live result can be opened before the idle commit. Remember its query without asking the shell
+      // to visit an intermediate destination or expecting an echo for it.
+      const previous = action.from === undefined ? state : { ...state, entries: [...state.entries.slice(0, state.index), action.from] };
+      return push(previous, action.entry, withRequest(state, action.entry));
+    }
     case 'replace': {
       if (sameEntry(currentEntry(state), action.entry)) return state;
       const entries = [...state.entries.slice(0, state.index), action.entry, ...state.entries.slice(state.index + 1)];

@@ -159,6 +159,8 @@ describe('held stage', () => {
     await view.findByRole('radio', { name: /^Base/u });
     const stage = stageHost(view);
     expect(stage.textContent).toContain('Synthetic Button');
+    expect(stage.querySelector('[data-held-blueprint]')).toBeTruthy();
+    expect(stage.querySelector('[data-sample-illustration]')).toBeNull();
     expect(stage.textContent).toContain('Base · “Continue”');
     expect(stage.textContent).toContain('240 × 120');
     expect(stage.textContent).toContain('Blueprint · not a render');
@@ -263,6 +265,95 @@ describe('held stage', () => {
     expect(view.container.querySelector('iframe')).toBeNull();
     fireEvent.click(variantRadio(view, /^Danger pill/u));
     await waitFor(() => expect(runner.calls.filter((call) => call === 'render')).toHaveLength(2));
+  });
+});
+
+describe('fictional sample illustrations', () => {
+  it('draws the resolved shop action without making the label, source or action executable', async () => {
+    const { library } = await seed();
+    const { view } = mount(library, { larkspurSample: true });
+    const figure = await view.findByRole('figure', { name: 'Illustration of Synthetic Button, Base' });
+    const stage = stageHost(view);
+    expect(stage.dataset.evidence).toBe('held');
+    expect(stage.dataset.run).toBe('none');
+    expect(stage.querySelector('[data-held-blueprint]')).toBeNull();
+    expect(within(stage).getByText('Illustration')).toBeTruthy();
+    expect(view.getByText('Illustration only').closest('[data-held-notice]')).toBeTruthy();
+    expect(view.getByText(/No component code runs/)).toBeTruthy();
+    const action = figure.querySelector<HTMLElement>('[data-sample-illustration="button"]')!;
+    expect(action.textContent).toBe('Continue');
+    expect(action.style.borderRadius).toBe('6px');
+    fireEvent.click(variantRadio(view, /^Danger pill/u));
+    expect(action.textContent).toBe('Delete');
+    expect(action.dataset.tone).toBe('danger');
+    expect(action.style.borderRadius).toBe('24px');
+
+    const controls = within(view.getByRole('region', { name: 'Props' }));
+    const label = '<img src="x"><script>bad()</script>';
+    fireEvent.change(controls.getByRole('textbox'), { target: { value: label } });
+    fireEvent.change(controls.getByRole('combobox', { name: /^size/u }), { target: { value: 'sm' } });
+    fireEvent.change(controls.getByRole('spinbutton'), { target: { value: '9' } });
+    fireEvent.click(controls.getByRole('checkbox'));
+    expect(action.textContent).toBe(label);
+    expect(action.dataset.size).toBe('sm');
+    expect(action.dataset.disabled).toBe('true');
+    expect(action.style.borderRadius).toBe('9px');
+    expect(stage.querySelector('button, a, input, img, iframe, script, style, [data-motion-target], .btn')).toBeNull();
+    fireEvent.click(controls.getByRole('button', { name: 'Reset label' }));
+    expect(action.textContent).toBe('Delete');
+    expect(action.dataset.disabled).toBe('true');
+    fireEvent.click(controls.getByRole('button', { name: 'Reset all' }));
+    expect(action.dataset.disabled).toBe('false');
+    expect(action.dataset.size).toBe('md');
+    expect(action.style.borderRadius).toBe('24px');
+  });
+
+  it('keeps the full tasting note readable as text and applies only valid surface changes', async () => {
+    const { library } = await seed();
+    const { view } = mount(library, { larkspurSample: true, itemId: 'synthetic-card' });
+    const figure = await view.findByRole('figure', { name: /Illustration of Synthetic Card/u });
+    const card = figure.querySelector<HTMLElement>('[data-sample-illustration="card"]')!;
+    expect(within(card).getByText('Best seller')).toBeTruthy();
+    const initial = card.style.backgroundColor;
+    fireEvent.keyDown(variantRadio(view, /^Base/u), { key: 'End' });
+    expect(document.activeElement).toBe(variantRadio(view, /^Quiet/u));
+    expect(within(card).queryByText('Best seller')).toBeNull();
+    const quiet = card.style.backgroundColor;
+    expect(quiet).not.toBe(initial);
+    const fields = within(view.getByRole('region', { name: 'Props' }));
+    const note = 'Bergamot & lavender · 100 g · $14 · <em>whole leaf</em>';
+    fireEvent.change(fields.getByRole('textbox', { name: /^title/u }), { target: { value: 'Earl Grey' } });
+    fireEvent.change(fields.getByRole('textbox', { name: /^body/u }), { target: { value: note } });
+    fireEvent.click(fields.getByRole('checkbox'));
+    expect(within(card).getByText('Earl Grey')).toBeTruthy();
+    expect(within(card).getByText(note)).toBeTruthy();
+    expect(within(card).getByText('Best seller')).toBeTruthy();
+    expect(card.querySelector('em, [data-motion-target], .card')).toBeNull();
+    const surface = fields.getByRole('textbox', { name: /^surface/u });
+    fireEvent.change(surface, { target: { value: '#153e35' } });
+    const valid = card.style.backgroundColor;
+    expect(valid).not.toBe(quiet);
+    fireEvent.change(surface, { target: { value: 'url(bad)' } });
+    expect(surface.getAttribute('aria-invalid')).toBe('true');
+    expect(card.style.backgroundColor).toBe(valid);
+    expect(figure.style.width).toBe('320px');
+    expect(figure.style.minHeight).toBe('220px');
+    fireEvent.click(view.getByRole('radio', { name: '480' }));
+    expect(figure.style.width).toBe('480px');
+    expect(stageHost(view).textContent).toContain('480 × 220');
+    // The DOM fixture has no layout. Supply the frame's border box after a narrow, tall reflow.
+    Object.defineProperties(figure, { offsetWidth: { value: 298 }, offsetHeight: { value: 304 } });
+    fireEvent.click(view.getByRole('radio', { name: 'Fit' }));
+    expect(stageHost(view).textContent).toContain('298 × 304');
+  });
+
+  it('falls back to the static blueprint for unfamiliar revisions even in the sample', async () => {
+    const { library } = await seed();
+    await library.saveSource({ ...SYNTHETIC_BUTTON, name: 'New edition' });
+    const { view } = mount(library, { larkspurSample: true });
+    await view.findByRole('img', { name: /Blueprint of New edition/u });
+    expect(stageHost(view).querySelector('[data-sample-illustration]')).toBeNull();
+    expect(stageHost(view).dataset.run).toBe('none');
   });
 });
 
@@ -496,5 +587,110 @@ describe('motion', () => {
     await waitFor(() => expect(toasts(store)).toHaveLength(1));
     expect(toasts(store)[0]).toMatchObject({ tone: 'danger', title: 'Could not save the motion study' });
     expect(view.getByText('Unsaved draft')).toBeTruthy();
+  });
+});
+
+describe('library filtering and inspection', () => {
+  it('filters without switching the preview, opens a unique match, and recovers from zero matches', async () => {
+    const { library } = await seed();
+    const { view } = mount(library);
+    await view.findByRole('radio', { name: /^Base/u });
+    const nav = view.getByRole('navigation', { name: 'Components' });
+    const search = within(nav).getByRole('searchbox', { name: 'Filter components' }) as HTMLInputElement;
+    const preview = view.getByRole('region', { name: 'Component preview' });
+    fireEvent.change(search, { target: { value: '  SYNTHETIC-CARD ' } });
+    const match = within(nav).getByRole('button', { name: /Synthetic Card/ });
+    expect(within(nav).queryByRole('button', { name: /Synthetic Button/ })).toBeNull();
+    expect(within(nav).getByRole('status').textContent).toBe('1 of 2');
+    expect(within(preview).getByRole('heading').textContent).toContain('Synthetic Button');
+    fireEvent.keyDown(search, { key: 'ArrowDown' });
+    expect(document.activeElement).toBe(match);
+    search.focus();
+    fireEvent.keyDown(search, { key: 'Enter' });
+    await within(preview).findByRole('heading', { name: /Synthetic Card/ });
+    expect(stageHost(view).textContent).toContain('Weekly summary');
+    expect(view.getByRole('region', { name: 'Props' }).textContent).toContain('showBadge');
+    fireEvent.change(search, { target: { value: 'zzzz' } });
+    expect(within(nav).getByText('No matches')).toBeTruthy();
+    expect(stageHost(view).textContent).toContain('Weekly summary');
+    fireEvent.click(within(nav).getByRole('button', { name: 'Clear filter' }));
+    expect(search.value).toBe('');
+    expect(document.activeElement).toBe(search);
+    fireEvent.change(search, { target: { value: 'button' } });
+    fireEvent.keyDown(search, { key: 'Escape' });
+    expect(within(nav).getAllByRole('button')).toHaveLength(2);
+    expect(match.isConnected).toBe(false);
+    expect(within(nav).getByRole('button', { name: /Synthetic Card/ }).getAttribute('aria-current')).toBe('true');
+  });
+
+  it('restores each side independently without replacing the stage, filter, variant or inspector draft', async () => {
+    const { library } = await seed();
+    const { view } = mount(library, { appearance: 'dark' });
+    await view.findByRole('radio', { name: /^Base/u });
+    const toggle = (name: string) => view.getByRole('button', { name });
+    const search = view.getByRole('searchbox') as HTMLInputElement;
+    fireEvent.change(search, { target: { value: 'Button' } });
+    fireEvent.click(variantRadio(view, /^Danger pill/u));
+    fireEvent.click(view.getByRole('radio', { name: 'Dark' }));
+    const radius = view.getByRole('spinbutton') as HTMLInputElement;
+    fireEvent.change(radius, { target: { value: '12' } });
+    fireEvent.change(radius, { target: { value: '42' } });
+    const spec = view.container.querySelector<HTMLDetailsElement>('.hqc-spec')!;
+    spec.open = true;
+    const stage = stageHost(view);
+    const libraryButton = toggle('Hide library');
+    expect(libraryButton.getAttribute('aria-expanded')).toBe('true');
+    expect(libraryButton.getAttribute('aria-controls')).toBe(view.getByRole('navigation').id);
+    fireEvent.click(libraryButton);
+    expect(toggle('Show library').getAttribute('aria-expanded')).toBe('false');
+    expect(view.queryByRole('navigation')).toBeNull();
+    expect(view.getByRole('region', { name: 'Props' })).toBeTruthy();
+    fireEvent.click(toggle('Hide inspector'));
+    expect(view.queryByRole('region', { name: 'Props' })).toBeNull();
+    expect(stageHost(view)).toBe(stage);
+    expect(stage.dataset.backdrop).toBe('dark');
+    expect(stage.textContent).toContain('Danger pill · “Delete”');
+    expect(stage.textContent).toContain('radius 12');
+    fireEvent.click(toggle('Show library'));
+    expect((view.getByRole('searchbox') as HTMLInputElement).value).toBe('Button');
+    expect(view.queryByRole('region', { name: 'Props' })).toBeNull();
+    fireEvent.click(toggle('Show inspector'));
+    expect(view.getByRole('spinbutton')).toBe(radius);
+    expect(radius.value).toBe('42');
+    expect(radius.getAttribute('aria-invalid')).toBe('true');
+    expect(spec.open).toBe(true);
+    fireEvent.click(toggle('Reset all'));
+    const restored = view.getByRole('spinbutton') as HTMLInputElement;
+    expect(restored.value).toBe('24');
+    expect(restored.hasAttribute('aria-invalid')).toBe(false);
+    expect(stage.textContent).toContain('radius 24');
+  });
+
+  it('updates placement without restarting a bound runner when panels move the preview', async () => {
+    const { library } = await seed();
+    const runner = createFakeComponentRunner();
+    const { view } = mount(library, { runner });
+    await waitFor(() => expect(runner.calls).toContain('place'));
+    const stage = stageHost(view);
+    const placements = () => runner.calls.filter((action) => action === 'place').length;
+    const before = placements();
+    fireEvent.click(view.getByRole('button', { name: 'Hide library' }));
+    expect(placements()).toBeGreaterThan(before);
+    expect(stageHost(view)).toBe(stage);
+    expect(runner.calls.filter((action) => action === 'render')).toHaveLength(1);
+    expect(runner.calls).not.toContain('close');
+  });
+
+  it('offers a retry on a failed initial component read and keeps the library available', async () => {
+    const { library } = await seed();
+    vi.spyOn(library, 'getSession').mockRejectedValueOnce(new Error('offline'));
+    const { view } = mount(library);
+    const alert = await view.findByRole('alert');
+    expect(alert.textContent).toContain('Could not open synthetic-button');
+    expect(view.getByRole('navigation', { name: 'Components' })).toBeTruthy();
+    expect(view.container.querySelector('.hqc-bench-loading')).toBeNull();
+    fireEvent.click(within(alert).getByRole('button', { name: 'Retry' }));
+    await view.findByRole('radio', { name: /^Base/u });
+    expect(view.queryByRole('alert')).toBeNull();
   });
 });

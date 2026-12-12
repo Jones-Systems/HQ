@@ -1,9 +1,18 @@
 /* The planning-view host: the one project note, notices in context and the loading skeleton. Token-only, no inline styles. */
 .wv { gap: var(--hq-space-sm); }
 .wv-topline { gap: var(--hq-space-xs) var(--hq-space-md); }
-.wv-project-note { font: var(--wk-type-meta, var(--hq-type-meta)); color: var(--hq-text-subtle); }
+.wv-project-note { font: var(--hq-type-small); line-height: 1.4; color: var(--hq-text-muted); overflow-wrap: anywhere; }
 .wv-notices { display: grid; gap: var(--hq-space-xs); min-width: 0; }
 .wv-notices:empty { display: none; }
+
+/* The Work host measures the space left below capture, filters and other panels.
+   Leave the range controls outside the scrollable dates in these two views. */
+.wv:is([data-view="calendar"], [data-view="week"]) {
+  display: flex; flex-direction: column; block-size: var(--wd-scroll-max, 100%);
+}
+.wv:is([data-view="calendar"], [data-view="week"]) > .wv-body { flex: 1 1 auto; min-block-size: 0; }
+.wv:is([data-view="calendar"], [data-view="week"]) > :is(.wv-topline, .wv-notices) { flex: none; }
+.wv-cal, .wv-week { block-size: 100%; grid-template-rows: auto minmax(0, 1fr); }
 
 /* Skeleton shaped like the page: header, then rows, columns or panels. */
 .wv-skeleton { display: grid; gap: var(--hq-space-md); min-width: 0; }

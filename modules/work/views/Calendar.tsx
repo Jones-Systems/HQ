@@ -1,20 +1,23 @@
 import { useEffect, useLayoutEffect, useRef, useState, type DragEvent, type KeyboardEvent, type ReactNode } from 'react';
-import { Button, Dialog, Menu, Splitter, type MenuItem } from '@hq/ui';
+import { Button, Dialog, Menu, Popover, Splitter, type MenuItem } from '@hq/ui';
 import {
-  addDays, DATE_KIND_IDS, DATE_KIND_LABEL, dateState, datedEntries, dayNum, formatDay, formatValue, isLive, isOpen,
-  matchesFilters, periodBounds, plannerMonthGrid, relativeDays, sortByPosition, viewerLocalTime,
+  addDays, DATE_KIND_IDS, DATE_KIND_LABEL, dateState, datedEntries, dayNum, formatDay, formatTime, formatValue, isLive, isOpen,
+  matchesFilters, normalizeFields, periodBounds, plannerMonthGrid, relativeDays, sortByPosition, viewerLocalTime,
   type DateKind, type Item, type ItemPatch, type PlanningDate,
 } from '../core';
-import { DateKindIcon, PageHeader, SegmentedNav } from '../theme';
+import { undoLatest } from '../board/actions';
+import { useWidth } from '../nav/useWidth';
+import { DateKindIcon, PageHeader } from '../theme';
 import { settleInto, shake, slideIn } from './calendar-motion';
-import { isPending, isTyping, useCssVars, useEnv, useRemembered } from './env';
+import { isPending, isTyping, planningBlock, planningPause, useCssVars, useEnv, useRemembered } from './env';
 import {
-  addDatePatch, clearTimePatch, timeboxPatch, CHIP_KEY_DAYS, outsideEntries, removeDatePatch, rescheduleDatePatch, scheduleDay, shiftDatePatch,
+  addDatePatch, clearTimePatch, DEFAULT_TIMEBOX_MINUTES, GRID_SNAP_MINUTES, minuteClock, timeboxPatch, CHIP_KEY_DAYS, outsideEntries, removeDatePatch, rescheduleDatePatch, scheduleDay, shiftDatePatch,
   trayGroups, type TrayGroupId,
 } from './moves';
+import { overlapsPlanning, ScheduleDialog, type ScheduleTarget } from './ScheduleDialog';
 import { TimeGrid } from './TimeGrid';
-import { calendarDays, gridDatePatch, periodTitle } from './time-grid';
-import { cx, DateChip, MotivationPill, KindMark, SectionHead } from './parts';
+import { calendarDays, gridDatePatch, gridStartPatch, periodTitle } from './time-grid';
+import { cx, DateChip, DateRangeControls, MotivationPill, KindMark, SectionHead } from './parts';
 import './calendar.css';
 
 // Calendar: month, timed week/day or agenda, a band for coarse dates, the
@@ -32,6 +35,9 @@ import './calendar.css';
 // decoration only: it never delays a write, and it is off under reduced motion.
 
 const MAX_CHIPS = 3;
+const MAX_SIDEBAR_WIDTH = 420;
+// The shared week needs 548px plus its border, even when the splitter is at its widest.
+const SIDE_BY_SIDE_WIDTH = 550 + 10 + MAX_SIDEBAR_WIDTH;
 const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 const WEEKDAY_SHORT = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 const MODES = [{ id: 'month', label: 'Month' }, { id: 'week', label: 'Week' }, { id: 'day', label: 'Day' }, { id: 'agenda', label: 'Agenda' }] as const;
@@ -44,8 +50,11 @@ const TRAY_GROUPS: readonly { id: TrayGroupId; title: string; hint: string }[] =
 const DROP_ZONE = '[data-drop], [data-time-day], [data-grid-all-day], [data-calendar-remove]';
 
 type Entry = { item: Item; entry: PlanningDate; bounds: [string, string] };
-type Drag = { type: 'date'; itemId: string; dateId: string } | { type: 'undated'; itemId: string };
+type Drag = { type: 'date'; item: Item; dateId: string } | { type: 'undated'; item: Item };
 type Mode = (typeof MODES)[number]['id'];
+type GridMode = Exclude<Mode, 'agenda'>;
+const nextGrid: Record<GridMode, GridMode> = { month: 'week', week: 'day', day: 'month' };
+const gridLabel = { month: 'Month', week: 'Week', day: 'Day' };
 type Point = { x: number; y: number };
 /** A date that was just written: where to find its chip once it has moved, so it can settle and flash there. */
 type Landing = { itemId: string; dateId?: string; day: string; from: Point | null };
@@ -76,38 +85,52 @@ function findLanded(root: HTMLElement | null, itemId: string, dateId: string | u
   return null;
 }
 
-function ChevronIcon({ dir }: { dir: 'prev' | 'next' }) {
-  return <svg className="work-icon work-icon--sm" viewBox="0 0 24 24" aria-hidden="true"><path d={dir === 'prev' ? 'm14.5 6-6 6 6 6' : 'm9.5 6 6 6-6 6'} /></svg>;
-}
-
-export function CalendarView() {
+export function CalendarView({ initialMonth }: { initialMonth?: string } = {}) {
   const env = useEnv();
   const { today, state, settings } = env;
   const [cursor, setCursor] = useRemembered('calendar.cursor', () => ({ year: Number(today.slice(0, 4)), month: Number(today.slice(5, 7)) }));
   const [mode, setMode] = useRemembered<Mode>('calendar.mode', () => (narrow() ? 'agenda' : 'month'));
+  const [lastGrid, setLastGrid] = useRemembered<GridMode>('calendar.grid', 'month');
+  const grid = mode === 'agenda' ? lastGrid : mode;
+  const next = mode === 'agenda' ? grid : nextGrid[grid];
   const [dayCursor, setDayCursor] = useRemembered('calendar.day', today);
   const [kinds, setKinds] = useRemembered<readonly DateKind[]>('calendar.kinds', DATE_KIND_IDS);
   const [showFinished, setShowFinished] = useRemembered('calendar.finished', false);
-  const [sidebarWidth, setSidebarWidth] = useRemembered('calendar.sidebar.width', () => narrow() ? 0 : 280);
+  const hiddenKinds = DATE_KIND_IDS.length - kinds.length;
+  const [sidebarWidth, setSidebarWidth] = useRemembered('calendar.sidebar.width', 280);
   const [sidebarRestore, setSidebarRestore] = useRemembered('calendar.sidebar.restore', 280);
+  const [trayOpen, setTrayOpen] = useState(false);
   const [inboxOpen, setInboxOpen] = useRemembered('calendar.tray.inbox', false);
   const resizeSidebar = (size: number) => {
-    const next = size < 112 ? 0 : Math.min(420, size);
+    const next = size < 112 ? 0 : Math.min(MAX_SIDEBAR_WIDTH, size);
     if (next > 0) setSidebarRestore(next);
     setSidebarWidth(next);
   };
   const [focusKey, setFocusKey] = useState<string | null>(null);
-  const [dropChoice, setDropChoice] = useState<{ itemId: string; day: string; minute?: number; from: Point | null } | null>(null);
-  const [picker, setPicker] = useState<{ itemId: string; day: string; kind: DateKind } | null>(null);
+  const [focusedDay, setFocusedDay] = useState<string | null>(null);
+  const [dropChoice, setDropChoice] = useState<{ item: Item; day: string; minute?: number; from: Point | null } | null>(null);
+  const [picker, setPicker] = useState<ScheduleTarget | null>(null);
   const [landing, setLanding] = useState<Landing | null>(null);
   const drag = useRef<Drag | null>(null);
   const over = useRef<Element | null>(null);
   const root = useRef<HTMLDivElement>(null);
+  const width = useWidth(root);
+  // Keep the saved desktop split independent of the tray under a narrow calendar.
+  const compact = width ? width < SIDE_BY_SIDE_WIDTH : narrow();
+  const sidebarOpen = compact ? trayOpen : sidebarWidth > 0;
   const stage = useRef<HTMLDivElement>(null);
   const title = useRef<HTMLSpanElement>(null);
   const focusTitle = useRef(false);
   const slid = useRef<{ mode: Mode; anchor: number } | null>(null);
   useCssVars(root, { '--wv-cal-sidebar-width': `${sidebarWidth}px` });
+
+  // Only a new, explicit month destination overrides the remembered local navigation.
+  useLayoutEffect(() => {
+    if (!initialMonth || !/^\d{4}-(0[1-9]|1[0-2])$/u.test(initialMonth)) return;
+    setCursor({ year: Number(initialMonth.slice(0, 4)), month: Number(initialMonth.slice(5)) });
+    setDayCursor(today.startsWith(initialMonth) ? today : `${initialMonth}-01`);
+    setMode('month'); setLastGrid('month');
+  }, [initialMonth]);
 
   const { year, month } = cursor;
   const timed = mode === 'week' || mode === 'day';
@@ -165,13 +188,14 @@ export function CalendarView() {
    * reason is announced) and a failed write is rolled back by the store; either way the chip shakes once.
    */
   const commit = async (item: Item, patch: ItemPatch | null, message: string, where: { dateId?: string; day: string; from?: Point | null; refusal?: string }): Promise<boolean> => {
-    if (isPending(env.store.getState(), item.id)) { env.announce('Planning paused · check the current item state'); return false; }
+    const reason = planningBlock(env.store.getState(), item);
+    if (reason) { env.announce(reason); return false; }
     if (!patch) {
       if (where.refusal) env.announce(where.refusal);
       shakeChip(item.id, where.dateId);
       return false;
     }
-    const saved = env.run(env.store.patch(item.id, patch), message);
+    const saved = env.run(env.store.patch(item.id, patch, item.revision), message);
     land(item.id, where.dateId, where.day, where.from ?? null);
     const ok = await saved;
     if (!ok && !isPending(env.store.getState(), item.id)) shakeChip(item.id, where.dateId);
@@ -192,17 +216,13 @@ export function CalendarView() {
   };
   const remove = (itemId: string, dateId: string) => {
     const item = latest(itemId);
-    const patch = item ? removeDatePatch(item, dateId) : null;
-    if (item && patch && !isPending(env.store.getState(), item.id)) void env.run(env.store.patch(item.id, patch), `Removed date from “${item.title}”.`);
+    if (item) void commit(item, removeDatePatch(item, dateId), `Removed date from “${item.title}”.`, { dateId, day: '' });
   };
-  const add = (itemId: string, kind: DateKind, day: string, minute?: number, from: Point | null = null) => {
-    const item = latest(itemId);
-    if (item) {
-      const patch = minute === undefined ? addDatePatch(item, kind, day) : timeboxPatch(item, null, day, minute, settings.default_tz, kind);
-      void commit(item, patch, `${DATE_KIND_LABEL[kind]} set for “${item.title}” on ${dayText(day)}.`, {
-        day, from, refusal: 'Choose a valid timebox that ends before midnight. Clock-change gaps cannot be scheduled.',
-      });
-    }
+  const add = (item: Item, kind: DateKind, day: string, minute?: number, from: Point | null = null) => {
+    const patch = minute === undefined ? addDatePatch(item, kind, day) : timeboxPatch(item, null, day, minute, settings.default_tz, kind);
+    void commit(item, patch, `${DATE_KIND_LABEL[kind]} set for “${item.title}” on ${dayText(day)}.`, {
+      day, from, refusal: 'Choose a valid time that ends before midnight. Clock-change gaps cannot be scheduled.',
+    });
   };
 
   const onChipKey = (event: KeyboardEvent, item: Item, entry: PlanningDate) => {
@@ -230,8 +250,9 @@ export function CalendarView() {
     over.current = next;
   };
   const beginDrag = (payload: Drag, event: DragEvent) => {
+    if (planningBlock(env.store.getState(), payload.item)) { event.preventDefault(); return; }
     drag.current = payload;
-    event.dataTransfer?.setData('text/plain', latest(payload.itemId)?.title ?? '');
+    event.dataTransfer?.setData('application/x-hq-planning', payload.type);
     // Marked after the browser has taken its drag image, so the image shows the chip as it was.
     window.setTimeout(() => { if (drag.current === payload) root.current?.setAttribute('data-wk-dragging', payload.type); }, 0);
   };
@@ -240,6 +261,8 @@ export function CalendarView() {
     drag.current = null;
     setOver(null);
     root.current?.removeAttribute('data-wk-dragging');
+    const reason = payload && planningBlock(env.store.getState(), payload.item);
+    if (reason) { env.announce(reason); return null; }
     return payload;
   };
   const trackOver = (event: DragEvent) => {
@@ -252,10 +275,9 @@ export function CalendarView() {
     const payload = takeDrag();
     if (!payload) return;
     event.preventDefault();
-    const item = latest(payload.itemId);
-    if (!item) return;
+    const { item } = payload;
     const from = pointOf(event);
-    if (payload.type === 'undated') { setDropChoice({ itemId: item.id, day, from }); return; }
+    if (payload.type === 'undated') { setDropChoice({ item, day, from }); return; }
     const entry = item.dates.find((d) => d.id === payload.dateId);
     if (entry) reschedule(item, entry, day, from);
   };
@@ -267,6 +289,24 @@ export function CalendarView() {
       dateId: entry.id, day, refusal: 'No change saved. Choose a valid time on the same day; clock-change gaps and midnight crossings are unavailable.',
     });
   };
+  const commitStart = (item: Item, entry: PlanningDate, day: string, minute: number) => {
+    if (isPending(state, item.id)) return;
+    const patch = gridStartPatch(item, entry, day, minute, settings.default_tz);
+    void commit(item, patch, `Moved the start of “${item.title}”.`, {
+      dateId: entry.id, day: entry.value, refusal: 'No change saved. Keep the start earlier than the end, on the same day; clock-change gaps are unavailable.',
+    });
+  };
+  /** Dragging on empty time hands the block to quick capture, seeded with its day and time; nothing is saved until the item is named and captured. */
+  const createBlock = (day: string, start: number, duration: number) => {
+    if (!env.capture) return;
+    const date = { kind: 'target' as const, precision: 'day' as const, value: day,
+      time: minuteClock(start), end_time: minuteClock(start + duration), tz: settings.default_tz };
+    if (duration < GRID_SNAP_MINUTES || start + duration >= 1440 || !normalizeFields({ dates: [date] }, { creating: false }).ok) {
+      env.announce('Choose a valid time that ends before midnight. Clock-change gaps cannot be scheduled.'); return;
+    }
+    env.capture({ date });
+    env.announce(`Capture is ready for ${dayText(day)}, ${formatTime(date.time)} to ${formatTime(date.end_time)}. Nothing is saved yet.`);
+  };
   const allDay = (item: Item, entry: PlanningDate, day: string) => {
     if (!isPending(state, item.id)) void commit(item, clearTimePatch(item, entry.id, day), `Moved “${item.title}” to all day.`, { dateId: entry.id, day });
   };
@@ -274,9 +314,8 @@ export function CalendarView() {
     const payload = takeDrag();
     if (!payload) return;
     event.preventDefault();
-    const item = latest(payload.itemId);
-    if (!item || isPending(state, item.id)) return;
-    if (payload.type === 'undated') { setDropChoice({ itemId: item.id, day, from: pointOf(event), ...(minute === undefined ? {} : { minute }) }); return; }
+    const { item } = payload;
+    if (payload.type === 'undated') { setDropChoice({ item, day, from: pointOf(event), ...(minute === undefined ? {} : { minute }) }); return; }
     const entry = item.dates.find((date) => date.id === payload.dateId);
     if (!entry) return;
     if (minute === undefined) allDay(item, entry, day);
@@ -286,7 +325,7 @@ export function CalendarView() {
     const payload = takeDrag();
     if (!payload || payload.type !== 'date') return;
     event.preventDefault();
-    remove(payload.itemId, payload.dateId);
+    remove(payload.item.id, payload.dateId);
   };
   const acceptDrop = (types: readonly Drag['type'][]) => (event: DragEvent) => {
     if (drag.current && types.includes(drag.current.type)) event.preventDefault();
@@ -301,8 +340,9 @@ export function CalendarView() {
       showPeriod={showPeriod}
       onShift={shift}
       onRemove={remove}
+      onEdit={() => setPicker({ item: x.item, entry: x.entry, day: x.entry.value })}
       onKey={onChipKey}
-      onDragStart={(event) => beginDrag({ type: 'date', itemId: x.item.id, dateId: x.entry.id }, event)}
+      onDragStart={(event) => beginDrag({ type: 'date', item: x.item, dateId: x.entry.id }, event)}
     />
   );
 
@@ -315,10 +355,11 @@ export function CalendarView() {
         goTo(dayCursor.startsWith(shownMonth) ? dayCursor : today.startsWith(shownMonth) ? today : `${shownMonth}-01`);
       }
     } else if (timed) goTo(dayCursor);
+    if (next !== 'agenda') setLastGrid(next);
     setMode(next);
   };
   const openDay = (iso: string, next: 'week' | 'day') => {
-    focusTitle.current = true; goTo(iso); setMode(next);
+    focusTitle.current = true; goTo(iso); setLastGrid(next); setMode(next);
   };
   const step = (delta: number) => {
     if (timed) { goTo(addDays(dayCursor, delta * (mode === 'week' ? 7 : 1))); return; }
@@ -330,22 +371,48 @@ export function CalendarView() {
   const groups = trayGroups(undated);
   const outside = outsideEntries(entries, shownRange, today);
   const target = timed ? dayCursor : scheduleDay(year, month, today);
+  const weeks = mode === 'month' ? plannerMonthGrid(year, month, settings) : [];
+  const monthDays = weeks.flat();
+  const stop = focusedDay && monthDays.includes(focusedDay) ? focusedDay
+    : dayCursor >= monthRange[0] && dayCursor <= monthRange[1] ? dayCursor : target;
+  const dayKey = (event: KeyboardEvent, day: string) => {
+    if (event.ctrlKey || event.metaKey || event.altKey) return;
+    if (event.key === 'Enter' && event.shiftKey && env.capture) {
+      event.preventDefault();
+      if (!event.repeat) env.capture({ date: { kind: 'target', precision: 'day', value: day } });
+      return;
+    }
+    if (event.shiftKey) return;
+    const index = monthDays.indexOf(day);
+    const offsets: Record<string, number> = {
+      ArrowLeft: -1, ArrowRight: 1, ArrowUp: -7, ArrowDown: 7,
+      Home: -(index % 7), End: 6 - (index % 7),
+    };
+    if (event.key === 'Enter' || event.key === ' ') {
+      event.preventDefault();
+      if (!event.repeat) openDay(day, 'week');
+    } else if (offsets[event.key] !== undefined) {
+      event.preventDefault();
+      const nextDay = monthDays[index + offsets[event.key]!];
+      if (nextDay) root.current?.querySelector<HTMLButtonElement>(`[data-day="${nextDay}"] .wv-day-num`)?.focus();
+    }
+  };
   const unit = timed ? mode : 'month';
-  const startPicker = (item: Item) => setPicker({ itemId: item.id, day: target, kind: 'target' });
+  const startPicker = (item: Item, timed = false) => setPicker({ item, day: target, timed });
 
   const trayItem = (item: Item) => (
     <div
       key={item.id}
       className={cx('wv-tray-item', isPending(state, item.id) && 'is-pending', item.is_example && 'is-example')}
-      draggable
-      onDragStart={(event) => beginDrag({ type: 'undated', itemId: item.id }, event)}
+      draggable={!planningPause(state, item.id)}
+      onDragStart={(event) => beginDrag({ type: 'undated', item }, event)}
     >
       <KindMark kind={item.kind} />
       {env.openItem
         ? <button type="button" className="wv-link wv-tray-title" onClick={() => env.openItem!(item.id)}>{item.title}</button>
         : <span className="wv-tray-title">{item.title}</span>}
       <MotivationPill motivation={item.motivation} />
-      <Menu
+      {planningPause(state, item.id) ? <span className="wv-pending">{planningPause(state, item.id)}</span> : <Menu
         size="sm"
         align="end"
         className="wv-tray-schedule"
@@ -355,34 +422,49 @@ export function CalendarView() {
           ...DATE_KIND_IDS.map((k) => ({
             id: k,
             label: `${DATE_KIND_LABEL[k]}${k === 'target' ? ' (default)' : ''}`,
-            onSelect: () => add(item.id, k, target),
+            onSelect: () => add(item, k, target),
           })),
           { id: 'pick', label: 'Pick another day…', onSelect: () => startPicker(item) },
+          { id: 'timed', label: 'Set day & time…', onSelect: () => startPicker(item, true) },
         ]}
-      />
+      />}
     </div>
   );
 
-  const pickedItem = picker ? latest(picker.itemId) : undefined;
-  const confirmPicker = () => {
-    if (!picker || !/^\d{4}-\d{2}-\d{2}$/.test(picker.day)) return;
-    const choice = picker;
-    setPicker(null);
-    add(choice.itemId, choice.kind, choice.day);
-  };
+  const dropMinute = dropChoice?.minute;
+  const dropDate = dropChoice && dropMinute !== undefined ? {
+    precision: 'day' as const, kind: 'target' as const, value: dropChoice.day, time: minuteClock(dropMinute),
+    end_time: minuteClock(dropMinute + DEFAULT_TIMEBOX_MINUTES), tz: settings.default_tz,
+  } : null;
+  const dropProblem = dropChoice && (planningBlock(state, dropChoice.item)
+    ?? (dropDate && !normalizeFields({ dates: [dropDate] }, { creating: false }).ok
+      ? 'Choose a valid time that ends before midnight.' : null));
 
   return (
     <div
       ref={root}
       className="wv-cal"
+      data-mode={mode}
+      data-time-range={timed ? `${mode}/${days[0]}/${settings.default_tz}` : undefined}
       onDragOver={trackOver}
       onDragEnd={() => { takeDrag(); }}
       onKeyDown={(event) => {
         if (event.key === 'Escape') takeDrag();
-        if ((event.key === 'PageUp' || event.key === 'PageDown') && !event.altKey && !isTyping(event.target)) {
-          event.preventDefault();
-          step(event.key === 'PageUp' ? -1 : 1);
+        if (event.defaultPrevented || event.metaKey || event.ctrlKey || event.altKey || event.shiftKey || event.repeat
+          || isTyping(event.target) || !event.currentTarget.contains(event.target as Node)
+          || (event.target as Element).closest('[role="menu"]') || drag.current) return;
+        switch (event.key.toLowerCase()) {
+          case 'pageup': step(-1); break;
+          case 'pagedown': step(1); break;
+          case 't': goTo(today); break;
+          case 'a': selectMode('agenda'); break;
+          case 'm': selectMode('month'); break;
+          case 'w': selectMode('week'); break;
+          case 'd': selectMode('day'); break;
+          case 'v': selectMode(next); break;
+          default: return;
         }
+        event.preventDefault();
       }}
     >
       <PageHeader
@@ -391,65 +473,82 @@ export function CalendarView() {
             {timed ? periodTitle(mode, year, month, days) : <>{MONTHS[month - 1]} <span className="wv-cal-year">{year}</span></>}
           </span>
         )}
-        meta="Coarse dates stay periods: they sit in the period band and are never pinned to a day."
         actions={(
           <>
-            <div className="wk-seg wv-cal-range" role="group" aria-label="Calendar range">
-              <button type="button" className="wk-seg-item wv-cal-step" aria-label={`Previous ${unit}`} onClick={() => step(-1)}><ChevronIcon dir="prev" /></button>
-              <button type="button" className="wk-seg-item" onClick={() => goTo(today)}>Today</button>
-              <button type="button" className="wk-seg-item wv-cal-step" aria-label={`Next ${unit}`} onClick={() => step(1)}><ChevronIcon dir="next" /></button>
+            <span className="wv-cal-undo-slot">{state.undo.length > 0 && (
+              <Button size="sm" variant="ghost" aria-label="Undo last change" aria-keyshortcuts="Control+Z Meta+Z" title="Undo the last change (Ctrl/⌘+Z)"
+                onClick={() => { void undoLatest(env.store, env.feedback); }}>Undo</Button>
+            )}</span>
+            <DateRangeControls label="Calendar range" previous={`Previous ${unit}`} next={`Next ${unit}`} home="Today"
+              step={step} reset={() => goTo(today)} />
+            <div className="hq-calendar-views" role="group" aria-label="Calendar view">
+              <Button size="sm" variant="ghost" aria-pressed={mode === 'agenda'} aria-keyshortcuts="A"
+                title="Agenda (A)" onClick={() => selectMode('agenda')}>Agenda</Button>
+              <Button size="sm" variant="ghost" aria-pressed={mode !== 'agenda'} aria-keyshortcuts="V M W D"
+                title={`Show ${gridLabel[next]} (V) · Month (M), Week (W), Day (D)`}
+                onClick={() => selectMode(next)}>{gridLabel[grid]}</Button>
             </div>
-            <SegmentedNav
-              label="Calendar view"
-              items={MODES.map((m) => ({ id: m.id, label: m.label, current: mode === m.id, onSelect: () => selectMode(m.id) }))}
-            />
+            <Popover label="Calendar date options" placement="bottom-end" className="wk-overlay wv-cal-filters"
+              trigger={<Button size="sm" variant="ghost" className="wv-cal-options" data-active={hiddenKinds || showFinished ? 'true' : undefined}>
+                Date options{hiddenKinds > 0 && ` · ${hiddenKinds} ${hiddenKinds === 1 ? 'kind' : 'kinds'} hidden`}{showFinished && ' · Including finished'}
+              </Button>}>
+              {({ close }) => <>
+                <strong>Show date kinds</strong>
+                <div className="wv-cal-kinds" role="group" aria-label="Show date kinds">
+                  {DATE_KIND_IDS.map((k) => {
+                    const on = kinds.includes(k);
+                    return <button key={k} type="button" className={cx('wk-chip', 'wv-kind-toggle', on && `wk-chip--${k}`)}
+                      aria-pressed={on}
+                      onClick={() => setKinds(on ? kinds.filter((x) => x !== k) : DATE_KIND_IDS.filter((x) => x === k || kinds.includes(x)))}>
+                      <DateKindIcon kind={k} />{DATE_KIND_LABEL[k]}s
+                    </button>;
+                  })}
+                </div>
+                <label className="wv-check">
+                  <input type="checkbox" checked={showFinished} onChange={(event) => setShowFinished(event.target.checked)} />
+                  Show done &amp; dropped
+                </label>
+                <span className="hq-meta">Dates without a day stay in their period.</span>
+                {(hiddenKinds > 0 || showFinished) && <Button size="sm" onClick={() => {
+                  setKinds(DATE_KIND_IDS);
+                  setShowFinished(false);
+                  close();
+                }}>Reset date options</Button>}
+              </>}
+            </Popover>
+            {(compact || !sidebarOpen) && (
+              <section className="wv-cal-closed-tray" data-calendar-remove={!sidebarOpen ? '' : undefined}
+                aria-label={!sidebarOpen ? 'Remove date' : undefined}
+                onDragOver={sidebarOpen ? undefined : acceptDrop(['date'])} onDrop={sidebarOpen ? undefined : onTrayDrop}>
+                <Button size="sm" variant="ghost" aria-expanded={sidebarOpen} aria-controls="wv-cal-sidebar"
+                  title={sidebarOpen ? 'Hide calendar sidebar' : 'Show calendar sidebar'}
+                  onClick={() => compact ? setTrayOpen(!trayOpen) : resizeSidebar(sidebarRestore)}>
+                  {compact ? <>Unscheduled · {undated.length}
+                    <svg className="work-icon work-icon--sm" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6" /></svg>
+                  </> : 'Show calendar sidebar'}
+                </Button>
+                {!sidebarOpen && <span>Drop a date here to remove it</span>}
+              </section>
+            )}
           </>
         )}
-      >
-        <div className="wv-cal-filters">
-          <div className="wv-cal-kinds" role="group" aria-label="Show date kinds">
-            {DATE_KIND_IDS.map((k) => {
-              const on = kinds.includes(k);
-              return (
-                <button
-                  key={k}
-                  type="button"
-                  className={cx('wk-chip', 'wv-kind-toggle', on && `wk-chip--${k}`)}
-                  aria-pressed={on}
-                  onClick={() => setKinds(on ? kinds.filter((x) => x !== k) : DATE_KIND_IDS.filter((x) => x === k || kinds.includes(x)))}
-                >
-                  <DateKindIcon kind={k} />{DATE_KIND_LABEL[k]}s
-                </button>
-              );
-            })}
-          </div>
-          <label className="wv-check">
-            <input type="checkbox" checked={showFinished} onChange={(event) => setShowFinished(event.target.checked)} />
-            Show done &amp; dropped
-          </label>
-        </div>
-      </PageHeader>
+      />
 
-      {sidebarWidth === 0 && <section className="wv-cal-closed-tray" data-calendar-remove aria-label="Remove date"
-        onDragOver={acceptDrop(['date'])} onDrop={onTrayDrop}>
-        <Button size="sm" variant="ghost" onClick={() => resizeSidebar(sidebarRestore)}>Show calendar sidebar</Button>
-        <span>Drop a date here to remove it</span>
-      </section>}
-      <div className="wv-cal-layout">
+      <div className="wv-cal-layout" data-compact={compact || undefined}>
         <div ref={stage} className="wv-cal-main">
-          <section className="wv-period-band" aria-label="Dates without a set day">
+          {coarse.length > 0 && <section className="wv-period-band" aria-label="Dates without a set day">
             <div className="wv-band-label">{timed ? `This ${mode}, no set day` : 'This month, no set day'}</div>
             <div className="wv-band-list">
-              {coarse.length ? coarse.map((x) => chip(x, false, true)) : <span className="wv-muted">Month, quarter and year dates appear here.</span>}
+              {coarse.map((x) => chip(x, false, true))}
             </div>
-          </section>
-          {timed ? <TimeGrid days={days} onOpenDay={mode === 'week' ? (day) => openDay(day, 'day') : undefined} entries={entries} chip={chip} onCommit={commitTime} onAllDay={allDay} onRemove={remove} onDrop={onGridDrop} acceptDrop={acceptDrop(['date', 'undated'])} /> : mode === 'month'
+          </section>}
+          {timed ? <TimeGrid days={days} onOpenDay={mode === 'week' ? (day) => openDay(day, 'day') : undefined} entries={entries} chip={chip} onCommit={commitTime} onCommitStart={commitStart} {...(env.capture ? { onCreate: createBlock } : {})} onAllDay={allDay} onRemove={remove} onDrop={onGridDrop} acceptDrop={acceptDrop(['date', 'undated'])} /> : mode === 'month'
             ? (
               <div className="wv-month" role="group" aria-label={`${MONTHS[month - 1]} ${year}`}>
                 <div className="wv-month-head" aria-hidden="true">
                   {(settings.week_start === 'mon' ? [1, 2, 3, 4, 5, 6, 0] : [0, 1, 2, 3, 4, 5, 6]).map((d) => <div key={d}>{WEEKDAY_SHORT[d]}</div>)}
                 </div>
-                {plannerMonthGrid(year, month, settings).map((week) => {
+                {weeks.map((week) => {
                   const weekEntries = entries.filter(({ entry, bounds }) => entry.precision === 'week' && week.includes(bounds[0]));
                   return (
                     <div key={week[0]} className="wv-month-row">
@@ -473,17 +572,16 @@ export function CalendarView() {
                             >
                               <div className="wv-day-head" title="Double-click to open this week" onDoubleClick={() => openDay(iso, 'week')}>
                                 <button type="button" className="wv-day-num" aria-label={`Open week of ${formatDay(iso, { year: true })}`}
-                                  aria-current={iso === today ? 'date' : undefined}
+                                  aria-current={iso === today ? 'date' : undefined} tabIndex={stop === iso ? 0 : -1}
+                                  aria-keyshortcuts={env.capture ? 'Shift+Enter' : undefined} onFocus={() => setFocusedDay(iso)}
                                   onClick={(event) => { if (event.detail === 0) openDay(iso, 'week'); }}
-                                  onKeyDown={(event) => {
-                                    if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); openDay(iso, 'week'); }
-                                  }}>{Number(iso.slice(8))}</button>
+                                  onKeyDown={(event) => dayKey(event, iso)}>{Number(iso.slice(8))}</button>
                                 {env.capture && (
                                   <button
                                     type="button"
                                     className="wv-day-add"
                                     aria-label={`New item on ${formatDay(iso, { year: true })}`}
-                                    title="New item on this day"
+                                    tabIndex={-1} title="New item on this day (Shift+Enter)"
                                     onDoubleClick={(event) => event.stopPropagation()}
                                     onClick={() => env.capture!({ date: { kind: 'target', precision: 'day', value: iso } })}
                                   >+</button>
@@ -507,18 +605,18 @@ export function CalendarView() {
                 })}
               </div>
             )
-            : <Agenda entries={entries} monthRange={monthRange} monthLabel={MONTHS[month - 1]!} chip={chip} onDayDrop={onDayDrop} acceptDrop={acceptDrop(['date', 'undated'])} />}
+            : <Agenda entries={entries} monthRange={monthRange} monthLabel={MONTHS[month - 1]!} chip={chip} openDay={openDay} onDayDrop={onDayDrop} acceptDrop={acceptDrop(['date', 'undated'])} />}
         </div>
 
-        <div className="wv-cal-divider">
-          <Splitter label="Calendar sidebar width" value={sidebarWidth} min={0} max={420} side="end" onResize={resizeSidebar}
+        <div className="wv-cal-divider" hidden={compact}>
+          <Splitter label="Calendar sidebar width" value={sidebarWidth} min={0} max={MAX_SIDEBAR_WIDTH} side="end" onResize={resizeSidebar}
             onToggle={() => resizeSidebar(sidebarWidth === 0 ? sidebarRestore : 0)} />
           {sidebarWidth === 0 && <button type="button" className="wv-cal-restore" aria-label="Restore calendar sidebar" title="Restore calendar sidebar" onClick={() => resizeSidebar(sidebarRestore)}>‹</button>}
         </div>
-        <aside className="wv-cal-side" aria-label="Calendar sidebar" hidden={sidebarWidth === 0}>
+        <aside className="wv-cal-side" id="wv-cal-sidebar" aria-label="Calendar sidebar" hidden={!sidebarOpen}>
           <section className="wv-tray" data-calendar-remove aria-label="Unscheduled items" onDragOver={acceptDrop(['date'])} onDrop={onTrayDrop}>
             <SectionHead title="Unscheduled" count={undated.length} />
-            <p className="wv-hint">Drag onto a day to add a date, or use Schedule. Schedule adds a date on {dayText(target)}.</p>
+            <p className="wv-hint">Drag to a day or time. Schedule uses {dayText(target)}.</p>
             <div className="wv-tray-list">
               {TRAY_GROUPS.map((group) => {
                 const list = groups[group.id];
@@ -567,15 +665,18 @@ export function CalendarView() {
         open={dropChoice !== null}
         onClose={() => setDropChoice(null)}
         title={dropChoice ? `Add to ${dayText(dropChoice.day)} as…` : ''}
-        description="Choose the kind of date to create."
+        description={dropChoice && `“${dropChoice.item.title}”${dropDate ? ` · ${formatTime(dropDate.time)} – ${formatTime(dropDate.end_time)} · ${dropDate.tz}` : ''}` || undefined}
         actions={<Button onClick={() => setDropChoice(null)}>Cancel</Button>}
       >
+        {dropProblem && <p role="alert">{dropProblem}</p>}
+        {!dropProblem && dropDate && overlapsPlanning(state.items, dropDate) && <p className="wv-overlap" role="status">Overlaps another planned time.</p>}
         <div className="wv-kind-choice">
           {DATE_KIND_IDS.map((k) => (
             <Button
               key={k}
               variant={k === 'target' ? 'primary' : 'secondary'}
-              onClick={() => { const choice = dropChoice!; setDropChoice(null); add(choice.itemId, k, choice.day, choice.minute, choice.from); }}
+              disabled={Boolean(dropProblem)}
+              onClick={() => { const choice = dropChoice!; setDropChoice(null); add(choice.item, k, choice.day, choice.minute, choice.from); }}
             >
               {DATE_KIND_LABEL[k]}{k === 'target' ? ' (default)' : ''}
             </Button>
@@ -583,49 +684,9 @@ export function CalendarView() {
         </div>
       </Dialog>
 
-      <Dialog
-        open={picker !== null && pickedItem !== undefined}
-        onClose={() => setPicker(null)}
-        title={pickedItem ? `Schedule “${pickedItem.title}”` : ''}
-        description="Pick the day and the kind of date to create. Nothing is added until you schedule it."
-        actions={(
-          <>
-            <Button onClick={() => setPicker(null)}>Cancel</Button>
-            <Button variant="primary" disabled={!picker || !/^\d{4}-\d{2}-\d{2}$/.test(picker.day)} onClick={confirmPicker}>Schedule</Button>
-          </>
-        )}
-      >
-        {picker && (
-          <div className="wv-picker">
-            <label className="work-field">
-              <span className="work-field-label">Day</span>
-              <input
-                type="date"
-                className="work-input"
-                value={picker.day}
-                onChange={(event) => setPicker({ ...picker, day: event.target.value })}
-                onKeyDown={(event) => { if (event.key === 'Enter') { event.preventDefault(); confirmPicker(); } }}
-              />
-            </label>
-            <div className="work-field">
-              <span className="work-field-label" id="wv-picker-kind">Kind of date</span>
-              <div className="wv-picker-kinds" role="group" aria-labelledby="wv-picker-kind">
-                {DATE_KIND_IDS.map((k) => (
-                  <button
-                    key={k}
-                    type="button"
-                    className={cx('wk-chip', 'wv-kind-toggle', picker.kind === k && `wk-chip--${k}`)}
-                    aria-pressed={picker.kind === k}
-                    onClick={() => setPicker({ ...picker, kind: k })}
-                  >
-                    <DateKindIcon kind={k} />{DATE_KIND_LABEL[k]}{k === 'target' ? ' (default)' : ''}
-                  </button>
-                ))}
-              </div>
-            </div>
-          </div>
-        )}
-      </Dialog>
+      {picker && <ScheduleDialog target={picker} onClose={() => setPicker(null)}
+        onSave={(patch, day) => void commit(picker.item, patch, `Scheduled “${picker.item.title}” for ${dayText(day)}.`,
+          { day, dateId: picker.entry?.id })} />}
     </div>
   );
 }
@@ -637,19 +698,22 @@ interface ChipProps {
   showPeriod: boolean;
   onShift: (itemId: string, dateId: string, days: number) => void;
   onRemove: (itemId: string, dateId: string) => void;
+  onEdit: () => void;
   onKey: (event: KeyboardEvent, item: Item, entry: PlanningDate) => void;
   onDragStart: (event: DragEvent) => void;
 }
 
 /** One date entry. Its menu offers the Planner's date options; a day date also moves by Alt+arrow and drag. */
-function CalendarChip({ item, entry, movable, showPeriod, onShift, onRemove, onKey, onDragStart }: ChipProps) {
+function CalendarChip({ item, entry, movable, showPeriod, onShift, onRemove, onEdit, onKey, onDragStart }: ChipProps) {
   const env = useEnv();
   const st = dateState(entry, env.today, isOpen(item));
   const isDay = entry.precision === 'day';
   const value = formatValue(entry, env.today);
+  const pause = planningPause(env.state, item.id);
   const items: MenuItem[] = [
     ...(env.openItem ? [{ id: 'open', label: 'Open item', onSelect: () => env.openItem!(item.id) }] : []),
-    ...(env.editDate ? [{ id: 'edit', label: entry.time ? 'Edit date & time…' : 'Edit date…', onSelect: () => env.editDate!(item.id, entry.id) }] : []),
+    ...(isDay ? [{ id: 'edit', label: 'Edit date & time…', onSelect: onEdit }]
+      : env.editDate ? [{ id: 'edit', label: 'Edit date…', onSelect: () => env.editDate!(item.id, entry.id) }] : []),
     ...(isDay ? [
       { id: 'earlier', label: 'One day earlier · Alt+←', onSelect: () => onShift(item.id, entry.id, -1) },
       { id: 'later', label: 'One day later · Alt+→', onSelect: () => onShift(item.id, entry.id, 1) },
@@ -663,8 +727,8 @@ function CalendarChip({ item, entry, movable, showPeriod, onShift, onRemove, onK
       data-focus-key={`chip:${item.id}:${entry.id}`}
       data-item-id={item.id}
       data-date-id={entry.id}
-      draggable={movable && isDay}
-      onDragStart={movable && isDay ? onDragStart : undefined}
+      draggable={movable && isDay && !pause}
+      onDragStart={movable && isDay && !pause ? onDragStart : undefined}
       onKeyDownCapture={movable && isDay ? (event) => onKey(event, item, entry) : undefined}
       title={`${item.title} — ${DATE_KIND_LABEL[entry.kind]} ${value}${entry.note ? ` (${entry.note})` : ''}`}
     >
@@ -675,34 +739,35 @@ function CalendarChip({ item, entry, movable, showPeriod, onShift, onRemove, onK
         trigger={(
           <>
             <DateKindIcon kind={entry.kind} />
-            {entry.time && <span className="wv-chip-time">{entry.time}</span>}
+            {entry.time && <span className="wv-chip-time">{formatTime(entry.time)}</span>}
             <span className="wv-chip-title">{item.title}</span>
             {showPeriod && <span className="wv-chip-period">{value}</span>}
             {st === 'overdue' && <span className="wv-chip-flag" aria-hidden="true">Overdue</span>}
           </>
         )}
-        items={items}
+        items={pause ? [...items.filter((action) => action.id === 'open'), { id: 'paused', label: pause, disabled: true, onSelect: () => {} }] : items}
       />
     </span>
   );
 }
 
-function Agenda({ entries, monthRange, monthLabel, chip, onDayDrop, acceptDrop }: {
+function Agenda({ entries, monthRange, monthLabel, chip, openDay, onDayDrop, acceptDrop }: {
   entries: readonly Entry[];
   monthRange: [string, string];
   monthLabel: string;
   chip: (x: Entry, movable: boolean, showPeriod?: boolean) => ReactNode;
+  openDay: (day: string, mode: 'day' | 'week') => void;
   onDayDrop: (event: DragEvent, day: string) => void;
   acceptDrop: (event: DragEvent) => void;
 }) {
   const { today, settings } = useEnv();
   const inMonth = entries.filter(({ entry, bounds }) => (entry.precision === 'day' || entry.precision === 'week') && overlaps(bounds, monthRange))
-    .sort((a, b) => dayNum(a.bounds[0]) - dayNum(b.bounds[0]) || (a.entry.time || '99').localeCompare(b.entry.time || '99'));
+    .sort((a, b) => dayNum(a.bounds[0]) - dayNum(b.bounds[0]) || a.entry.precision.localeCompare(b.entry.precision) || (a.entry.time || '99').localeCompare(b.entry.time || '99'));
   if (!inMonth.length) return <p className="wv-quiet-title wv-agenda-empty">No day or week dates in {monthLabel}.</p>;
   const groups: { key: string; week: boolean; list: Entry[] }[] = [];
   for (const x of inMonth) {
     const last = groups[groups.length - 1];
-    if (last && last.key === x.bounds[0]) last.list.push(x);
+    if (last && last.key === x.bounds[0] && last.week === (x.entry.precision === 'week')) last.list.push(x);
     else groups.push({ key: x.bounds[0], week: x.entry.precision === 'week', list: [x] });
   }
   return (
@@ -712,14 +777,17 @@ function Agenda({ entries, monthRange, monthLabel, chip, onDayDrop, acceptDrop }
         const label = g.week ? `Week of ${formatDay(g.key, { weekday: false, today })}` : formatDay(g.key, { today });
         return (
           <section
-            key={g.key}
+            key={`${g.key}:${g.week}`}
             className={cx('wv-agenda-day', isToday && 'is-today', dayNum(g.key) < dayNum(today) && 'is-past')}
             data-day={g.key}
             data-drop={g.week ? undefined : 'day'}
             onDragOver={g.week ? undefined : acceptDrop}
             onDrop={g.week ? undefined : (event) => onDayDrop(event, g.key)}
           >
-            <h3 className="wv-agenda-label">{label}<span className="wv-muted">{isToday ? ' · today' : ` · ${relativeDays(today, g.key)}`}</span></h3>
+            <h3 className="wv-agenda-label"><button type="button" className="wv-link" title={g.week ? 'Double-click or press Enter to open Week' : 'Double-click or press Enter to open Day'}
+              onDoubleClick={() => openDay(g.key, g.week ? 'week' : 'day')}
+              onClick={(event) => { if (event.detail === 0) openDay(g.key, g.week ? 'week' : 'day'); }}>{label}</button>
+              <span className="wv-muted">{isToday ? ' · today' : ` · ${relativeDays(today, g.key)}`}</span></h3>
             {g.list.map((x) => {
               const local = viewerLocalTime(x.entry, settings.default_tz);
               return (

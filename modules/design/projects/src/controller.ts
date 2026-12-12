@@ -17,7 +17,7 @@ import {
 } from './content.ts';
 import { buildGalleryItems, queryGallery, type GalleryFilters, type GalleryGroup } from './gallery.ts';
 import { randomIdFactory, versionId, viewId, type IdFactory, type ProjectId, type SourceProjectId, type VersionId, type ViewId } from './ids.ts';
-import { createThumbnailLoader, LazyLoader, type Priority, type ThumbnailLoader } from './loader.ts';
+import { createThumbnailLoader, LazyLoader, type Priority } from './loader.ts';
 import { ProjectContentRepository } from './repository.ts';
 import {
   INITIAL_SESSION, parseDestination, reduceSession, toDestination,
@@ -83,7 +83,7 @@ interface CachedContent { readonly content: ProjectContent; readonly revision: s
 const message = (error: unknown): string => (error instanceof Error ? error.message : String(error));
 
 export class ProjectsController {
-  readonly thumbnails: ThumbnailLoader;
+  readonly thumbnails: ReturnType<typeof createThumbnailLoader>;
   readonly #ports: ProjectsPorts;
   readonly #ids: IdFactory;
   readonly #repository: ProjectContentRepository;
@@ -104,6 +104,7 @@ export class ProjectsController {
     const limits = { ...DEFAULT_LIMITS, ...ports.limits };
     this.#repository = new ProjectContentRepository(ports.storage, ports.clock ?? systemClock);
     this.thumbnails = createThumbnailLoader(ports.thumbnails, {
+      ...(ports.catalog ? { catalog: ports.catalog } : {}),
       concurrency: limits.thumbnailConcurrency, retain: limits.retainThumbnails, maxBytesPerItem: limits.maxThumbnailBytes,
     });
     this.#summaryLoader = new LazyLoader({ concurrency: limits.summaryConcurrency, retain: limits.retainSummaries });
@@ -147,7 +148,8 @@ export class ProjectsController {
       for (const summary of summaries.values()) {
         for (const source of summary.linkedSources) links.set(source, [...(links.get(source) ?? []), summary.projectId]);
       }
-      gallery = queryGallery(buildGalleryItems({ projects: registry.projects, summaries, catalog, links }),
+      gallery = queryGallery(buildGalleryItems({ projects: registry.projects, summaries, catalog, links,
+        sourceThumbnail: this.thumbnails.sourceThumbnail }),
         session.gallery.filters, new Set(session.gallery.collapsedGroups));
       this.#galleryInputs = inputs;
     }
@@ -170,7 +172,16 @@ export class ProjectsController {
 
   /** Starts background registry load and catalog subscription; rendering does not wait for either. */
   start(): Promise<void> {
-    this.#unsubscribeCatalog ??= this.#ports.catalog?.subscribe(() => this.#set({ catalog: this.#ports.catalog?.current() ?? [] })) ?? null;
+    const catalog = this.#ports.catalog;
+    if (catalog && !this.#unsubscribeCatalog) {
+      const update = () => {
+        this.thumbnails.invalidateCatalog();
+        this.#galleryInputs = [];
+        this.#set({ catalog: catalog.current() });
+      };
+      this.#unsubscribeCatalog = catalog.subscribe(update);
+      if (catalog.current() !== this.#snapshot.catalog) update();
+    }
     const active = this.#snapshot.session.activeProjectId;
     if (this.#snapshot.session.screen === 'project' && active) void this.#load(active);
     return this.refreshRegistry();
@@ -181,6 +192,7 @@ export class ProjectsController {
     this.#unsubscribeCatalog = null;
     this.#listeners.clear();
     this.#disposed = true;
+    this.thumbnails.invalidateCatalog();
   }
 
   async refreshRegistry(): Promise<void> {

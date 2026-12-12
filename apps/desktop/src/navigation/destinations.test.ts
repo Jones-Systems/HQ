@@ -6,7 +6,7 @@ import { formatDestination as formatDesign, parseDestination as parseDesign } fr
 import { parseSocialDestination } from '../../../../modules/social/nav/routes';
 import { pageDestination, parseWorkDestination } from '../../../../modules/work/nav/routes';
 import { parseDestination as parseWiki } from '../../../../modules/wiki/contract/src/index.ts';
-import { allSectionDestinations, describeLocation, destinationParses, sectionDestinations, wikiSearchDestination } from './destinations';
+import { allSectionDestinations, describeLocation, destinationParses, isSectionSwitch, sectionDestinations, wikiSearchDestination } from './destinations';
 import { buildCommands } from './commands';
 
 describe('section destinations', () => {
@@ -85,5 +85,21 @@ describe('describeLocation', () => {
     expect(describeLocation('social', 'nonsense/path')).toBe('Social');
     expect(describeLocation('work', 'nonsense')).toBe('Work');
     expect(describeLocation('wiki', 'search?q=tea')).toBe('Wiki · Search');
+  });
+});
+
+describe('section switches', () => {
+  it('plays for a move to another main section of the same domain', () => {
+    expect(isSectionSwitch('work', 'board', 'calendar')).toBe(true);
+    expect(isSectionSwitch('work', 'board', 'board/by-date')).toBe(true);
+    expect(isSectionSwitch('social', 'overview', 'channels')).toBe(true);
+    expect(isSectionSwitch('work', 'item/cc02', 'board')).toBe(true);
+  });
+
+  it('stays still for the same place, for opening a card or another month, and for text that is no section', () => {
+    expect(isSectionSwitch('work', 'board', 'board')).toBe(false);
+    expect(isSectionSwitch('work', 'board', 'item/cc02')).toBe(false);
+    expect(isSectionSwitch('work', 'calendar/2026-11', 'calendar/2026-12')).toBe(false);
+    expect(isSectionSwitch('social', 'overview', 'no-such-section')).toBe(false);
   });
 });

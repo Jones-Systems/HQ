@@ -1,4 +1,4 @@
-import { useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactElement } from 'react';
+import { useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactElement, type ReactNode } from 'react';
 import { cx } from '../components/cx';
 import { buildNavModel, isNavBranch, matchCurrentNavId, navAncestors, reconcileNavExpansion, recoverNavFocus, visibleNavIds } from './state';
 import type { NavExpansionState, NavNode } from './types';
@@ -16,6 +16,14 @@ export interface DisclosureNavProps {
   readonly expansion?: NavExpansionState;
   readonly onExpansionChange?: (state: NavExpansionState) => void;
   readonly onNavigate: (destination: string, node: NavNode) => void;
+  /** Optional host-owned hints for a destination. Keep changing counts and status out of its accessible name. */
+  readonly presentation?: (node: NavNode) => {
+    readonly title?: string;
+    readonly shortcut?: string;
+    readonly description?: string;
+    readonly trailing?: ReactNode;
+    readonly data?: Readonly<Record<`data-${string}`, string>>;
+  } | undefined;
   readonly onExpand?: (nodeId: string) => void;
   readonly status?: 'ready' | 'loading' | 'error' | 'stale';
   readonly statusMessage?: string;
@@ -32,7 +40,7 @@ function Chevron({ open }: { open: boolean }) {
   </svg>;
 }
 
-export function DisclosureNav({ label, projectId, nodes, destination, currentId: suppliedCurrentId, locationKey,
+export function DisclosureNav({ label, projectId, nodes, destination, currentId: suppliedCurrentId, locationKey, presentation,
   expansion, onExpansionChange, onNavigate, onExpand, status = 'ready', statusMessage, emptyMessage = 'No destinations', limited = false, className }: DisclosureNavProps) {
   const id = useId();
   const model = useMemo(() => buildNavModel(nodes), [nodes]);
@@ -111,18 +119,22 @@ export function DisclosureNav({ label, projectId, nodes, destination, currentId:
     const childListId = `${id}-${node.id}-children`;
     const statusId = `${id}-${node.id}-status`;
     const ancestorId = `${id}-${node.id}-ancestor`;
-    const describedBy = [node.status ? statusId : '', ancestors.has(node.id) ? ancestorId : ''].filter(Boolean).join(' ') || undefined;
+    const detail = node.destination !== null ? presentation?.(node) : undefined;
+    const detailId = `${id}-${node.id}-detail`;
+    const describedBy = [node.status ? statusId : '', ancestors.has(node.id) ? ancestorId : '', detail?.description ? detailId : ''].filter(Boolean).join(' ') || undefined;
     const disclosureName = `${open ? 'Collapse' : 'Expand'} ${node.label}`;
     const content = <>
       {node.icon != null && <span className="hq-nav-icon" aria-hidden="true">{node.icon}</span>}
       <span className="hq-nav-label">{node.label}</span>
       {node.tag && <span className="hq-nav-tag">{node.tag}</span>}
       {node.count != null && <span className="hq-nav-count">{node.count}</span>}
+      {detail?.trailing != null && <span className="hq-nav-trailing" aria-hidden="true">{detail.trailing}</span>}
       {ancestors.has(node.id) && <span id={ancestorId} className="hq-nav-ancestor">Contains current page</span>}
     </>;
     return <li key={node.id} className="hq-nav-item">
       <div className="hq-nav-row" data-contains-current={ancestors.has(node.id) || undefined}>
-        {node.destination != null ? <button type="button" ref={primaryRef(node.id)} data-hq-nav-id={node.id}
+        {node.destination != null ? <button {...detail?.data} type="button" ref={primaryRef(node.id)} data-hq-nav-id={node.id}
+          title={detail?.title} aria-keyshortcuts={detail?.shortcut}
           className="hq-nav-destination" aria-current={currentId === node.id ? 'page' : undefined}
           aria-describedby={describedBy} onClick={() => onNavigate(node.destination!, node)}>{content}</button>
           : branch ? <button type="button" ref={primaryRef(node.id)} data-hq-nav-id={node.id} className="hq-nav-group"
@@ -132,6 +144,7 @@ export function DisclosureNav({ label, projectId, nodes, destination, currentId:
         {branch && node.destination != null && <button type="button" data-hq-nav-id={node.id} className="hq-nav-toggle"
           aria-label={disclosureName} aria-expanded={open} aria-controls={childListId} onClick={() => changeExpanded(node, !open)}><Chevron open={open} /></button>}
       </div>
+      {detail?.description && <span id={detailId} hidden>{detail.description}</span>}
       {node.status && <span id={statusId} className="hq-nav-status">{node.statusLabel ?? { loading: 'Loading destinations', error: 'Destinations could not be loaded', stale: 'Destinations may be out of date' }[node.status]}</span>}
       {branch && <div hidden={!open}>{renderNodes(node.children ?? [], childListId)}</div>}
     </li>;

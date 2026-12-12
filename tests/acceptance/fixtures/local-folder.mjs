@@ -1,9 +1,12 @@
 import { randomUUID } from 'node:crypto';
 import { mkdir, realpath, rename, symlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
+import { photo } from '../preview/images.mjs';
 import { sha256 } from './remote-gallery.mjs';
 
-export const PREVIEW_PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=', 'base64');
+const width = 64, height = 40, landmark = [200, 40, 60];
+export const PREVIEW_PNG = photo(width, height, 7, landmark);
+
 export async function createLocalFolder(runtime, profile) {
   const root = join(runtime.root, 'local-projects');
   const outside = join(runtime.root, 'outside-local-root');
@@ -23,5 +26,6 @@ export async function createLocalFolder(runtime, profile) {
   await writeFile(join(profile, 'design-catalog.json'), JSON.stringify({ generation,
     root: { rootId, label: 'Selected local directory', path: root, canonical: await realpath(root) } }));
   return { root, rootId, generation, eligible: eligible.sort(), previewDigest: `sha256:${sha256(PREVIEW_PNG)}`,
+    preview: { png: PREVIEW_PNG, width, height, centerRgba: [...landmark, 255] },
     async makeUnavailable() { await rename(root, join(runtime.root, 'local-projects-unavailable')); } };
 }

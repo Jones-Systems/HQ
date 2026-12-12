@@ -51,6 +51,7 @@ export type Platform = 'mac' | 'other';
 export type KeyCommand =
   | { readonly kind: 'pan'; readonly dx: number; readonly dy: number }
   | { readonly kind: 'nudge'; readonly dx: number; readonly dy: number }
+  | { readonly kind: 'resize'; readonly dw: number; readonly dh: number }
   | { readonly kind: 'zoom-step'; readonly direction: 1 | -1 }
   | { readonly kind: 'zoom-reset' }
   | { readonly kind: 'fit'; readonly target: 'all' | 'selection' }
@@ -74,13 +75,19 @@ const ARROWS: Readonly<Record<string, readonly [number, number]>> = {
 
 /**
  * Map a key to a canvas command. Arrows nudge the selection, or pan when
- * nothing is selected; Alt/Option + arrows always pan. Tab moves keyboard focus
+ * nothing is selected; Alt/Option + arrows always pan. Ctrl (Cmd on a Mac) + arrows
+ * resize the selected item by 1px, and with Shift by 10px: Right and Down grow it,
+ * Left and Up shrink it. Tab moves keyboard focus
  * between canvas nodes. Returns `null` for keys the canvas does not own, so
  * the browser default (including Tab leaving the canvas) still applies.
  */
 export function keyCommand(input: KeyInput, platform: Platform, hasSelection: boolean): KeyCommand | null {
   const mod = platform === 'mac' ? input.metaKey : input.ctrlKey;
   const arrow = ARROWS[input.key];
+  if (arrow && mod && !input.altKey && hasSelection) {
+    const step = input.shiftKey ? NUDGE_LARGE : NUDGE;
+    return { kind: 'resize', dw: arrow[0] * step, dh: arrow[1] * step };
+  }
   if (arrow && !mod) {
     if (input.altKey || !hasSelection) {
       const step = input.shiftKey ? KEY_PAN_LARGE_PX : KEY_PAN_PX;

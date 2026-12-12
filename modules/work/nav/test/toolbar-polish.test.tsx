@@ -27,11 +27,16 @@ async function mount(destination = 'board') {
 }
 
 describe('Work toolbar grouping', () => {
-  it('keeps labelled filters visible and preserves unsent capture text', async () => {
+  it('folds labelled filters without clearing them or moving focus away from the toolbar', async () => {
     const { container, session } = await mount();
     const toolbar = container.querySelector('.wd-topbar')!;
     const filters = screen.getByRole('group', { name: 'Filter planning' });
+    const toggle = within(filters).getByRole('button', { name: 'Filters', expanded: false });
+    expect(within(filters).queryByRole('searchbox')).toBeNull();
+    expect(within(filters).queryAllByRole('combobox')).toHaveLength(0);
+    fireEvent.click(toggle);
     const search = within(filters).getByRole('searchbox', { name: 'Search' });
+    expect(document.activeElement).toBe(search);
     expect(search.getAttribute('placeholder')).toBe('Search planning');
     for (const name of ['Kind', 'Horizon', 'Area label']) expect(within(filters).getByRole('combobox', { name })).toBeTruthy();
     expect(toolbar.contains(screen.getByRole('form', { name: 'Quick capture' }))).toBe(true);
@@ -43,7 +48,53 @@ describe('Work toolbar grouping', () => {
     expect(screen.getByRole('textbox', { name: 'Capture to Inbox' })).toBe(capture);
     expect(capture).toHaveProperty('value', 'Keep this unsent title');
     expect(search).toHaveProperty('value', 'library');
+    fireEvent.keyDown(search, { key: 'Enter' });
+    expect(toggle.getAttribute('aria-expanded')).toBe('false');
+    expect(toggle.textContent).toContain('1');
+    expect(document.activeElement).toBe(toggle);
+    expect(session.ui.getState().filters.q).toBe('library');
+    fireEvent.click(toggle);
+    expect(within(filters).getByRole('searchbox')).toHaveProperty('value', 'library');
+    fireEvent.click(within(filters).getByRole('button', { name: 'Clear filters (1)' }));
+    expect(search).toHaveProperty('value', '');
+    expect(document.activeElement).toBe(search);
+    fireEvent.keyDown(search, { key: 'Escape' });
+    expect(document.activeElement).toBe(toggle);
+    expect(within(filters).queryByRole('searchbox')).toBeNull();
+    expect(capture).toHaveProperty('value', 'Keep this unsent title');
     expect(session.store.getState().undo).toHaveLength(0);
+  });
+});
+
+describe('Work toolbar capture seeded from the calendar', () => {
+  it('keeps a timed seed and title when expanded, cancelled, then saved through full capture', async () => {
+    const { session } = await mount('calendar');
+    const date = { kind: 'target' as const, precision: 'day' as const, value: '2026-10-22', time: '14:00', end_time: '14:30', tz: 'America/New_York' };
+    act(() => { session.ui.setCapture({ text: 'Timed capture', date }); });
+    const expand = screen.getByRole('button', { name: 'Status or date…' });
+    fireEvent.click(expand);
+    const dialog = within(await screen.findByRole('dialog', { name: 'Capture' }));
+    expect(dialog.getByRole('textbox', { name: 'Title' })).toHaveProperty('value', 'Timed capture');
+    expect(dialog.getByText(/2 PM – 2:30 PM/)).toBeTruthy();
+    fireEvent.click(dialog.getByRole('button', { name: 'Cancel' }));
+    expect(session.ui.getState().capture).toMatchObject({ text: 'Timed capture', date });
+    expect(session.store.getState().undo).toHaveLength(0);
+    fireEvent.click(expand);
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Save' })); });
+    const items = session.store.getState().items.filter((item) => item.title === 'Timed capture');
+    expect(items).toHaveLength(1);
+    expect(items[0]!.dates).toMatchObject([date]);
+    expect(session.ui.getState().capture).toMatchObject({ text: '', date: null });
+  });
+
+  it('names the day and the time range, and nothing is saved until the item is captured', async () => {
+    const { session } = await mount();
+    act(() => { session.ui.setCapture({ date: { kind: 'target', precision: 'day', value: '2026-10-22', time: '14:00', end_time: '15:30', tz: 'America/New_York' } }); });
+    const form = screen.getByRole('form', { name: 'Quick capture' });
+    expect(within(form).getByText('Target · Thu, Oct 22 · 2–3:30 PM')).toBeTruthy();
+    expect(session.store.getState().undo).toHaveLength(0);
+    fireEvent.click(within(form).getByRole('button', { name: 'Remove date' }));
+    expect(within(form).queryByText(/^Target · /u)).toBeNull();
   });
 });
 

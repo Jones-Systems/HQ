@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { createSyntheticService } from '../fixtures/synthetic.ts';
-import { createWikiView } from '../src/index.ts';
+import { createWikiView, type WikiViewProps } from '../src/index.ts';
+import type { WikiNavigation } from '../src/view.ts';
 import { dom } from './dom.ts';
 import { backButton, forwardButton, historyButton, historyItems, historyLabels, homeButton, shown, topicsButton } from './chrome.ts';
 import { all, byText, click, mount, one, settle, textOf } from './render.ts';
@@ -123,6 +124,38 @@ test('a long destination the shell cannot persist still navigates in-session (kn
   await click(forwardButton(gap.container));
   assert.equal(textOf(one(gap.container, '.wiki-reader [data-field="path"] dd')), longPath);
   await gap.unmount();
+
+  // The hosted tree must use the reader's page action for Recent, even for keys the shell cannot store.
+  const host: { current?: WikiNavigation } = {};
+  const requested: string[] = [];
+  const view = await mount<WikiViewProps>(createWikiView(service), {
+    destination: 'page/bl/start.md', appearance: 'light',
+    navigate: (next) => { requested.push(next); },
+    presentNavigation: (value) => {
+      host.current = value;
+      return () => { delete host.current; };
+    },
+  });
+  await settle();
+  assert.equal(view.container.querySelector('.wiki-sidebar, button[aria-label="Browse"]'), null);
+  await click(byText(view.container, '.wiki-parsed button', 'go deep'));
+  await click(backButton(view.container));
+  let choices = 0;
+  const tree = await mount(() => host.current!.render(() => { choices++; }), {});
+  const recent = all(tree.container, 'nav[aria-label="Wiki sections"] [data-side="recent"]');
+  assert.equal(recent.length, 2);
+  const deep = recent.find((button) => button.getAttribute('aria-label')?.endsWith(longPath));
+  assert.ok(deep);
+  assert.equal(textOf(one(deep, '.wiki-recent-scope')), `BusinessLessons · ${longPath}`);
+  await click(deep);
+  await tree.rerender({});
+  assert.equal(choices, 1);
+  assert.equal(requested.at(-1), long);
+  assert.equal(deep.getAttribute('aria-current'), 'page');
+  assert.equal(textOf(one(view.container, '.wiki-reader [data-field="path"] dd')), longPath);
+  await tree.unmount();
+  await view.unmount();
+  assert.equal(host.current, undefined);
 });
 
 test('home shows home without a notice; an unparseable destination shows home with an inert notice', async () => {

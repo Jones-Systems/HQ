@@ -8,6 +8,34 @@ export type DataSource = 'social' | 'work' | 'wiki';
  */
 export type SourceStatus = { readonly text: string; readonly tone: 'neutral' | 'good' | 'bad'; readonly indicator?: StatusTone };
 export const SOURCE_NAMES: Record<DataSource, string> = { social: 'Social', work: 'Work', wiki: 'Local Wiki' };
+/**
+ * How much a source needs the user's eye, worst first. Every surface that draws a source's shape (top-bar chip, popover
+ * rows, the domain's status line, rail pips, Settings) takes it from here, so one state never wears two shapes.
+ * `unchecked` (a saved address nothing has answered yet) draws no pip but keeps the status line; `ready` is fully quiet: no pip, no line.
+ */
+export const SOURCE_LEVELS = ['failed', 'unreachable', 'unavailable', 'stale', 'limited', 'checking', 'sample', 'unchecked', 'ready'] as const;
+export type SourceLevel = (typeof SOURCE_LEVELS)[number];
+/** The kit shape for each level: failed a square, unreachable a half dot, unavailable a slashed ring, stale a dashed ring, checking a ringed dot. */
+export const LEVEL_TONE: Readonly<Record<SourceLevel, StatusTone>> = {
+  failed: 'danger', unreachable: 'warning', unavailable: 'unavailable', stale: 'unknown', limited: 'warning', checking: 'info', sample: 'neutral', unchecked: 'neutral', ready: 'success',
+};
+export const LEVEL_ATTENTION: Readonly<Record<SourceLevel, boolean>> = {
+  failed: true, unreachable: true, unavailable: true, stale: true, limited: true, checking: true, sample: false, unchecked: false, ready: false,
+};
+/** The level a configuration or observation status stands for. Wording decides it, so it never disagrees with what is printed. */
+export function levelOfStatus(status: SourceStatus, stale = false): SourceLevel {
+  if (stale) return 'stale';
+  const text = status.text;
+  if (text === 'Checking…' || text.startsWith('Indexing')) return 'checking';
+  if (text.startsWith('Sample data') || text.startsWith('Not set up')) return 'sample';
+  if (text === 'Set up · not checked' || text === 'Index not checked') return 'unchecked';
+  if (status.indicator === 'success' || text.startsWith('Index ready')) return 'ready';
+  if (text.startsWith('Reachable')) return status.indicator === 'warning' ? 'limited' : 'ready';
+  if (text.startsWith('Index stale')) return 'limited';
+  if (text.startsWith('Unavailable') || text.startsWith('Index unavailable') || text.startsWith('Source unavailable')) return 'unavailable';
+  if (text.startsWith('Unreachable') || text.startsWith('Address rejected') || text.startsWith('Refused')) return 'unreachable';
+  return status.indicator === 'danger' || status.tone === 'bad' ? 'failed' : 'unchecked';
+}
 export const UNAVAILABLE: SourceStatus = { text: 'Unavailable', tone: 'bad', indicator: 'unavailable' };
 export const CHECKING: SourceStatus = { text: 'Checking…', tone: 'neutral', indicator: 'neutral' };
 /** A valid saved address. Only real traffic or an explicit check says more; see `describe` in `observed-status.ts`. */

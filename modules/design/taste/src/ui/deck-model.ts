@@ -3,6 +3,7 @@ import {
   type AppendResult, type RatingValue, type TasteCommand, type TasteScope, type TasteSnapshot, type TasteSubject,
 } from '../contract.ts';
 import type { TasteQueueItem } from './queue-context.ts';
+import { sameScope, sameTarget } from '../events.ts';
 import { describeResult, ratingCommand, ratingSlots, type NewId } from './view-model.ts';
 
 /** Pure logic for the "Waiting to rate" deck and the segmented rating control; React only renders what this derives. */
@@ -188,9 +189,8 @@ export function deckKindWord(kind: TasteQueueItem['kind']): string {
 }
 
 /**
- * The image to show on a card, or null. Only an image the sending section already shows is used: a `data:` image,
- * or a same-origin address (a relative path or this document's own origin, including an object URL it minted).
- * Nothing else is ever requested, so a card cannot reach the network.
+ * Reject foreign image origins. This also recognises same-origin paths, so the offline
+ * deck further restricts the result to embedded data and local object URLs before rendering.
  */
 export function deckImageUrl(url: string | undefined, origin: string): string | null {
   const value = url?.trim();
@@ -235,10 +235,21 @@ export function prepareRating(
   return command ? { kind: 'command', command } : { kind: 'already-saved' };
 }
 
-/** Whether the snapshot already holds the assessment a command recorded: the read-only half of "Check". */
+/** Only reconcile uniquely identified entries in this subject and scope. A matching score or
+ * contribution setting alone is never proof that this particular write landed. */
 export function snapshotHasCommand(snapshot: TasteSnapshot, command: TasteCommand): boolean {
   const event = command.event;
-  return event.type === 'assessment.recorded' && snapshot.assessments.some((item) => item.assessmentId === event.assessmentId);
+  if (event.type === 'assessment.recorded') return snapshot.assessments.some((item) =>
+    item.assessmentId === event.assessmentId && item.subject.id === event.subject.id && sameScope(item.scope, event.scope)
+    && item.judgment === event.judgment && sameTarget(item.target, event.target) && item.value === event.value);
+  if (event.type === 'note.added' || event.type === 'counterevidence.added') {
+    return snapshot.notes.some((item) =>
+      item.subjectId === event.subjectId && sameScope(item.scope, event.scope) && item.text === event.text
+      && (event.type === 'note.added' ? item.kind === 'note' && item.id === event.noteId
+        : item.kind === 'counterevidence' && item.id === event.counterevidenceId && item.judgment === event.judgment
+          && item.target !== null && sameTarget(item.target, event.target)));
+  }
+  return false;
 }
 
 // ---------------------------------------------------------------- just rated

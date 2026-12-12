@@ -1,5 +1,5 @@
 import type { CanvasArrangement, CanvasItemRef, NodeId, ProvenanceKind, Rect, Size } from './contract.ts';
-import { findNode, selectionBounds } from './arrangement.ts';
+import { findNode, layoutRoots, selectionBounds } from './arrangement.ts';
 import type { ProviderRegistry } from './providers.ts';
 
 /** Display text for provider provenance claims. Browser-made items never read as native. */
@@ -21,6 +21,7 @@ export type InspectorModel =
     readonly kind: 'item';
     readonly id: NodeId;
     readonly title: string;
+    readonly label?: string;
     readonly itemKind: string | null;
     readonly providerLabel: string | null;
     /** Read-only: the exact pinned source. Canvas edits never change it. */
@@ -65,18 +66,25 @@ export function fallbackTitle(ref: CanvasItemRef): string {
 }
 
 export function inspect(arrangement: CanvasArrangement, selection: readonly NodeId[], registry: ProviderRegistry): InspectorModel {
-  const nodes = selection.map((id) => findNode(arrangement, id)).filter((node) => node !== null);
-  if (nodes.length === 0) return { kind: 'empty', itemCount: arrangement.items.length, artboardCount: arrangement.artboards.length };
-  if (nodes.length > 1) {
-    const items = nodes.flatMap((node) => node.kind === 'item' ? [node.node] : []);
-    return {
+  const empty = { kind: 'empty' as const, itemCount: arrangement.items.length, artboardCount: arrangement.artboards.length };
+  if (!selection.length) return empty;
+  let selected = selection[0]!;
+  if (selection.length > 1) {
+    const ids = new Set(selection);
+    const items = arrangement.items.filter((item) => ids.has(item.id));
+    const nodes = [...items, ...arrangement.artboards.filter((board) => ids.has(board.id))];
+    if (!nodes.length) return empty;
+    const roots = layoutRoots(arrangement, selection);
+    if (nodes.length > 1) return {
       kind: 'multiple', count: nodes.length, bounds: selectionBounds(arrangement, selection)!,
-      locked: mixed(nodes.map((node) => node.node.locked)),
+      locked: mixed(nodes.map((node) => node.locked)),
       hidden: items.length === nodes.length ? mixed(items.map((item) => item.hidden)) : null,
-      canAlign: nodes.length >= 2, canDistribute: nodes.length >= 3,
+      canAlign: roots.length >= 2, canDistribute: roots.length >= 3,
     };
+    selected = nodes[0]!.id;
   }
-  const only = nodes[0]!;
+  const only = findNode(arrangement, selected);
+  if (!only) return empty;
   if (only.kind === 'artboard') {
     return {
       kind: 'artboard', id: only.node.id, name: only.node.name, frame: only.node.frame, locked: only.node.locked,
@@ -89,6 +97,7 @@ export function inspect(arrangement: CanvasArrangement, selection: readonly Node
   const intrinsicSize = descriptor?.intrinsicSize ?? null;
   return {
     kind: 'item', id: placement.id, title: descriptor?.title ?? fallbackTitle(placement.ref),
+    ...(placement.label ? { label: placement.label } : {}),
     itemKind: descriptor?.kind ?? null,
     providerLabel: description.status === 'missing-provider' ? null : description.providerLabel,
     ref: placement.ref, provenance: descriptor ? PROVENANCE_LABELS[descriptor.provenance] : null,

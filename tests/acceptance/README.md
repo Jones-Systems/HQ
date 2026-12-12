@@ -35,10 +35,13 @@ It is **not** full `hq-electron-acceptance` or final application acceptance.
 node tests/acceptance/run.mjs
 ```
 
-Full mode returns nonzero while integration gaps remain. It includes the selected
-Work and source scenarios below, with every other reserved row still explicit.
-Reference round trips and other unimplemented journeys remain gaps. A missing
-binary/display/namespace capability also fails.
+Full mode runs the selected scenarios, including reference round trips, Social
+recovery, the Wiki corpus and Work restarts. It requires every reserved row
+to pass. Import and export, capability closure, preview qualification,
+component containment, new-thread qualification and the integrated scenario
+catalog still have gaps. The native folder chooser remains held. Without a
+distinct-host binding, that gallery check is held too. Any gap, hold or
+missing binary, display or namespace capability makes the run nonzero.
 Final acceptance requires T1's exact assembled candidate and a fresh build.
 
 Each invocation allocates a unique profile and temporary root under
@@ -188,8 +191,9 @@ an owned SQLite database. Its recording loopback proxy admits only state/version
 reads, capture and explicit replay lookup routes. It forwards original request
 bytes, loses one applied create response and records the explicit lookup. Oracle
 reads go directly to Planner and do not inflate the app ledger. Planner and
-Electron restart against the retained database/profile. Work has no durable
-unresolved client intent here: RW-9/G-3 remain session-only. Checkpoint and
+Electron restart against the retained database/profile. N01 verifies the
+unconfirmed Work change in that profile, its device-storage notice and the
+explicit lookup in the top bar. Checkpoint and
 host-gallery-only modes need only the fixed shell reads. Social has no real
 execution provider in any mode.
 
@@ -219,11 +223,11 @@ without an authorized distinct-host binding, and the full acceptance debt.
 `--routine` rejects `--gallery-host`; use the existing explicit qualification
 modes for that separately owned topology.
 
-The five planning choices are not five implemented native journeys. Social
-save/reference and Wiki committed-corpus/reference journeys still lack native
-scenarios here. Mounting those domains or constructing a Wiki fixture does not
-qualify them. HQ-09 exercises enrollment and last-good state, not a live preview.
-HQ-07's displayed image and native chooser remain release obligations.
+Routine mode does not exercise the Social save, reference or Wiki corpus
+scenarios. Selected mode runs those scenarios separately. HQ-09 exercises
+enrollment and last-good state. A live preview needs separate qualification.
+HQ-07's displayed image must be measured in the selected run. The native
+chooser remains a release obligation.
 
 The original twelve reserved rows remain explicit manual/release obligations:
 `work-service-replay`, `work-restart-without-intent`, `social-save-and-unknown`,
@@ -233,7 +237,7 @@ The original twelve reserved rows remain explicit manual/release obligations:
 `integrated-scenario-catalog`. Full mode also requires the three source rows
 HQ-07/09/09H. Only observed passes can discharge rows; gaps and holds never pass
 full acceptance. `--selected` still executes HQ-07 and remains nonzero at its
-held image edge. Neither capped routine success nor B success releases those
+native chooser hold. Neither capped routine success nor B success releases those
 obligations.
 
 The `HQ native journeys` workflow uses the existing Ubuntu/Node/build and
@@ -342,37 +346,43 @@ build binding, native admission and all existing qualification gates still apply
 
 ## Selected T7 scenarios
 
-After a fresh build and serial execution admission on the bound Linux or macOS host:
+Use the fresh Mini build required by the [recovery scenarios](#recovery-scenario-source-val-s).
+Run `--checkpoint` first and take fresh serial admission before proceeding.
 
 ```sh
 node tests/acceptance/run.mjs --selected
 ```
 
-This runs the existing shell baseline (HQ-01) and HQ-02/03/07/09. Reports replace
-rows by ID, never append a passing duplicate beside an old GAP. `--selected`
-evaluates only that named subset plus shell prerequisites; it cannot confer full
-acceptance. It currently remains nonzero because HQ-07 has the held image edge
-below. `--checkpoint` retains its limited shell-only success semantics and does
-not launch Planner or the new source fixtures. Native evidence is retained outside tracked source; the scoped qualification
-record is in `docs/evidence/hq-integration/acceptance/t7-scenarios-source.md`.
-Historical checkpoint JSON files remain historical.
+This runs the shell baseline (HQ-01), HQ-02/03/07/09, the recovery scenarios
+and the native restart checks. Results replace the original rows by ID.
+Any observed failure fails the run. The selected gate requires the shell and
+HQ-02/03/07/09, plus HQ-09H when bound. Inspect the recovery rows and
+`nativeRestartOutcome` separately. HQ-07 still returns a hold for native
+folder selection, so the selected command exits nonzero even when all
+measured checks pass. `--checkpoint` exercises the shell alone and does
+not start Planner or the source fixtures. Retain native evidence outside
+tracked source. The [original scenario record](../../docs/evidence/hq-integration/acceptance/t7-scenarios-source.md)
+and older checkpoint files describe their own revisions.
 
 | Scenario / result row | Action and direct oracle | Boundary |
 | --- | --- | --- |
-| HQ-02 / `work-service-replay` | UI Capture; real Planner commits one item/version; first applied response lost; Unconfirmed changes; navigation/read emits no POST; Check now sends one lookup, never a second create | Native UI plus real local Planner; proxy substitutes response loss only |
+| HQ-02 / `work-service-replay` | UI Capture; real Planner commits one item/version; first applied response lost; Unconfirmed changes; navigation/read emits no POST; top bar Check sends one lookup and no second create | Native UI plus real local Planner; proxy substitutes response loss only |
 | HQ-03 / `work-restart-without-intent` | Graceful Electron shutdown; retained Planner DB process restart; app relaunch; same item/version and zero post-restart non-GET requests | Confirmed item persistence, no unresolved-intent durability claim |
-| HQ-07 / `local-folder-source` | Preseeded selected local root; UI refresh shows exact eligible children; real preview bytes/digest; symlink/escape/bad-byte exclusions; generation and cached entries retained across restart/failure | Native chooser untested; displayed preview image **held** |
-| HQ-09 / `remote-gallery-source` | UI enrollment; main fetches manifest/index/collection with matching wire SHA-256; persisted source identity/snapshot survives restart; bad digest, malformed manifest and stopped server retain stale last good; remove enrollment preserves corpus files | Same-host loopback only; no live preview launch |
+| HQ-07 / `local-folder-source` | Preseeded selected local root; UI refresh shows exact eligible children; real preview bytes/digest; symlink/escape/bad-byte exclusions; generation and cached entries retained across restart/failure | Visible PNG decoded and checked against fixture bytes and center pixel. Native chooser **held** |
+| HQ-09 / `remote-gallery-source` | UI enrollment; main fetches manifest/index/collection with matching wire SHA-256; persisted source identity/snapshot survives restart; bad digest, malformed manifest and stopped server retain the last good snapshot. Projects shows the read-only offline card and excludes it from live choices. Removing enrollment preserves the corpus files | Same-host loopback only; no live preview launch |
 | HQ-09H / `remote-gallery-distinct-host` | Explicit host binding; UI enrollment through owned SSH forwards; remote ledger/disk hashes; restart without fetch; digest/parse/disconnect failures retain last good; removal, restore and restart keep enrollment absent | Real separate HTTP host; held when no binding is supplied; no live preview launch |
 
-HQ-07's exact held seam is
-`modules/design/app/compose/bridged-workspace.ts`: the production
-`thumbnails.readThumbnail` implementation always throws “Thumbnail storage is
-unavailable”. The harness verifies `catalog.preview` through the real preload,
-but that is not a rendered image. A production-owner change/binding is required
-before this entire accepted scenario can pass. No contract, IPC or product code
-is changed here. Invalid preview bytes exclude previews, not their otherwise
-eligible parent folders.
+HQ-07 seeds the root in an isolated profile. It opens Repository folders
+and activates the visible Refresh control. The test checks both the preload
+response and the actual Alpha-preview card. It decodes that image and checks
+its media type, byte length, SHA-256, dimensions and a known pixel. Invalid
+rasters leave eligible projects listed without an image. Check that a Settings
+refresh and a cold restart each leave cached names without stale images.
+Refresh the Design folder again, verify the same decoded image and take the
+root offline. The failed refresh must remove that visible image while keeping
+the project names in the same renderer. The fixture cannot exercise the
+native chooser. Keep the row held for release qualification even when the
+rendered checks pass.
 
 Each scenario saves first-failure evidence and bounded timings; independent
 scenarios can continue, but none is retried to green. Reports preserve ledgers,

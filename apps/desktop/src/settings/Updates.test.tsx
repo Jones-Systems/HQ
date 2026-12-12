@@ -1,4 +1,4 @@
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { ToastStoreProvider, createToastStore, type ToastStore } from '@hq/ui';
 import type { UpdateCandidate, UpdatePreferences, UpdateResult, UpdateStatus, UpdatesPort } from '@hq/contracts/updates';
@@ -181,10 +181,12 @@ it('sends complete preferences and keeps the saved values when a change is rejec
   fireEvent.click(automatic);
   expect(fixture.port.setPreferences).toHaveBeenCalledWith({ automaticChecks: true, backgroundDownload: true });
   expect(automatic.checked).toBe(false);
-  expect(automatic.disabled).toBe(true);
+  // Waiting on its own save it is unavailable, never natively disabled, and says what it is waiting for.
+  expect(automatic.getAttribute('aria-disabled')).toBe('true');
+  expect(document.getElementById(automatic.getAttribute('aria-describedby')!.split(' ').at(-1)!)?.textContent).toBe('Saving…');
   await act(async () => { request.resolve({ ok: false, code: 'permission', status: original }); });
   expect(automatic.checked).toBe(false);
-  expect(automatic.disabled).toBe(false);
+  expect(automatic.getAttribute('aria-disabled')).toBeNull();
   expect(screen.getByRole('alert').textContent).toContain('could not access its update files');
   fireEvent.click(screen.getByRole('checkbox', { name: 'Download updates in the background' }));
   await waitFor(() => expect(fixture.port.setPreferences).toHaveBeenNthCalledWith(2, { automaticChecks: false, backgroundDownload: false }));
@@ -285,7 +287,25 @@ it('shows unsupported installed status while keeping update controls disabled', 
   expect(document.getElementById(check.getAttribute('aria-describedby')!)?.textContent).toBe('Updates aren’t available for this installation.');
   fireEvent.click(check);
   expect(fixture.port.check).not.toHaveBeenCalled();
-  expect(screen.getAllByRole('checkbox').every(input => (input as HTMLInputElement).disabled)).toBe(true);
+  // Never natively disabled: a locked box that is also ticked reads as "on and stuck", so it shows off, stays focusable and says why.
+  const boxes = screen.getAllByRole('checkbox') as HTMLInputElement[];
+  expect(boxes).toHaveLength(2);
+  for (const box of boxes) {
+    expect(box.disabled).toBe(false);
+    expect(box.getAttribute('aria-disabled')).toBe('true');
+    expect(box.checked).toBe(false);
+    fireEvent.click(box);
+    expect(box.checked).toBe(false);
+  }
+  expect(fixture.port.setPreferences).not.toHaveBeenCalled();
+  // Updated deliberately (was: the long reason repeated under each setting, plus a hover tooltip): a category that is locked as
+  // a whole says why once, in a notice at the top, and each row says only "Not available" in text you can read without hovering.
+  expect(screen.getAllByText('Updates aren’t available for this installation.').some(element => element.closest('.hq-notice'))).toBe(true);
+  expect(screen.getAllByText('Not available')).toHaveLength(2);
+  // Neither row draws a reason of its own or a tooltip for the checkbox: both point at the line that is already on the row.
+  expect(document.querySelector('.settings-reason-inline')).toBeNull();
+  for (const box of boxes) expect(box.closest('.settings-guarded')?.querySelector('[role="tooltip"]')).toBeNull();
+  for (const box of boxes) expect(document.getElementById(box.getAttribute('aria-describedby')!.split(' ').at(-1)!)?.textContent).toBe('Not available');
 });
 
 function renderWithToasts(port: UpdatesPort) {
@@ -303,19 +323,22 @@ it('confirms a finished check with a toast that names the version', async () => 
   await waitFor(() => expect(store.getSnapshot()).toEqual([expect.objectContaining({ tone: 'success', title: 'HQ 1.1.0 is available' })]));
 });
 
-it('reports a failed check with what happened and a Retry that repeats only the check', async () => {
+it('reports a failed check once, in the panel, with what happened and a Retry that repeats only the check', async () => {
   const fixture = bridge();
   fixture.port.check.mockResolvedValueOnce({ ok: false, code: 'network', status: status() });
   fixture.port.check.mockResolvedValueOnce(success(status({ lastCheckedAt: '2026-10-22T13:00:00Z' })));
   const store = renderWithToasts(fixture.port);
   await screen.findByText('Version 1.0.0');
   fireEvent.click(screen.getByRole('button', { name: 'Check for updates' }));
-  await waitFor(() => expect(store.getSnapshot()).toHaveLength(1));
-  const [failure] = store.getSnapshot();
-  expect(failure).toMatchObject({ tone: 'danger', title: 'Update action failed', description: 'HQ could not reach the update service. Check your connection and try again.', action: { label: 'Retry' } });
-  await act(async () => { failure!.action!.onAction(); });
+  const notice = await screen.findByRole('alert');
+  expect(notice.textContent).toContain('Update action failed');
+  expect(notice.textContent).toContain('HQ could not reach the update service. Check your connection and try again.');
+  // The notice is the one surface: no toast repeats it.
+  expect(store.getSnapshot()).toEqual([]);
+  fireEvent.click(within(notice).getByRole('button', { name: 'Retry' }));
   await waitFor(() => expect(fixture.port.check).toHaveBeenCalledTimes(2));
   expect(fixture.port.download).not.toHaveBeenCalled();
+  await waitFor(() => expect(screen.queryByRole('alert')).toBeNull());
 });
 
 it('does not offer Retry for a failed download and never repeats it on its own', async () => {
@@ -323,18 +346,23 @@ it('does not offer Retry for a failed download and never repeats it on its own',
   fixture.port.download.mockResolvedValue({ ok: false, code: 'space', status: status({ phase: 'available', candidate }) });
   const store = renderWithToasts(fixture.port);
   fireEvent.click(await screen.findByRole('button', { name: 'Download update' }));
-  await waitFor(() => expect(store.getSnapshot()).toHaveLength(1));
-  expect(store.getSnapshot()[0]!.action).toBeUndefined();
+  const notice = await screen.findByRole('alert');
+  expect(notice.textContent).toContain('not enough free space');
+  expect(within(notice).queryByRole('button', { name: 'Retry' })).toBeNull();
+  expect(store.getSnapshot()).toEqual([]);
   expect(fixture.port.download).toHaveBeenCalledOnce();
 });
 
-it('marks a lost result as unconfirmed with a Check action instead of a retry', async () => {
+it('marks a lost result as unconfirmed in the panel with a status refresh instead of a retry', async () => {
   const fixture = bridge();
   fixture.port.check.mockRejectedValue(new Error('bridge closed'));
   const store = renderWithToasts(fixture.port);
   await screen.findByText('Version 1.0.0');
   fireEvent.click(screen.getByRole('button', { name: 'Check for updates' }));
-  await waitFor(() => expect(store.getSnapshot()).toHaveLength(1));
-  expect(store.getSnapshot()[0]).toMatchObject({ title: "Couldn't confirm the update action", action: { label: 'Check' } });
+  await screen.findByText('Update result not confirmed');
+  expect(screen.getByText(/Nothing was retried/)).toBeTruthy();
+  expect(screen.getByRole('button', { name: 'Refresh update status' })).toBeTruthy();
+  expect(screen.queryByRole('button', { name: 'Retry' })).toBeNull();
+  expect(store.getSnapshot()).toEqual([]);
   expect(fixture.port.check).toHaveBeenCalledOnce();
 });

@@ -1,4 +1,4 @@
-import { CHANNELS, type Channel, type Draft } from '../core';
+import { CHANNELS, DEFAULT_BRAND_ID, type Channel, type Draft, type DraftFields, type WorkspaceSnapshot } from '../core';
 
 /** Module-local content destinations (spec.hq-social-work#ctx.social-design-reconciliation.001). */
 export type ContentLocation =
@@ -7,6 +7,11 @@ export type ContentLocation =
 
 /** `library/new` opens an unsaved new draft. Stored draft IDs are 32 hex characters, so they never collide. */
 export const NEW_DRAFT_KEY = 'new';
+
+export function newDraftFields(snapshot: WorkspaceSnapshot, brand: string): DraftFields {
+  const brandId = snapshot.brands.some((item) => item.id === brand) ? brand : DEFAULT_BRAND_ID;
+  return { title: '', body: '', brand_id: brandId, channel: 'General', planned_date: '', archived: 0 };
+}
 
 const MONTH = /^(\d{4})-(0[1-9]|1[0-2])$/u;
 const SEGMENT = /^[A-Za-z0-9_-]{1,64}$/u;
@@ -96,13 +101,16 @@ export function shiftMonth(month: string, delta: number): string {
   return isoDate(date).slice(0, 7);
 }
 
-/** Weeks of a month, Monday first, padded with the neighbouring months' days. */
-export function monthGrid(month: string, today: string): CalendarDay[][] {
+/** Which day a calendar week starts on. Work's Planner calls these `sun` and `mon`. */
+export type WeekStart = 'sun' | 'mon';
+
+/** Weeks of a month, padded with the neighbouring months' days. Monday first unless `weekStart` says Sunday. */
+export function monthGrid(month: string, today: string, weekStart: WeekStart = 'mon'): CalendarDay[][] {
   const [year, m] = month.split('-').map(Number) as [number, number];
   const first = new Date(Date.UTC(2000, 0, 1));
   first.setUTCFullYear(year, m - 1, 1);
   const start = new Date(first);
-  start.setUTCDate(1 - ((first.getUTCDay() + 6) % 7));
+  start.setUTCDate(1 - ((first.getUTCDay() + (weekStart === 'mon' ? 6 : 0)) % 7));
   const weeks: CalendarDay[][] = [];
   const cursor = new Date(start);
   do {

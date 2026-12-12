@@ -80,9 +80,6 @@
 .sd-first-load .sx-panel { gap: var(--hq-space-sm); }
 .sd-loading-text { color: var(--hq-text-muted); }
 .sd-first-load-title { margin: 0; font: var(--hq-type-display); letter-spacing: var(--hq-type-display-tracking); color: var(--hq-text-subtle); }
-/* A failed first read keeps the page's shape, still and faded: nothing is loading, so nothing shimmers. */
-.sd-first-load[data-failed] .sd-first-load-grid { opacity: 0.55; }
-.sd-first-load[data-failed] .hq-skeleton::after { animation: none; display: none; }
 
 @media (prefers-reduced-motion: reduce) { .sd-nav-live { animation: none; } }
 :root[data-hq-motion="reduce"] .sd-nav-live { animation: none; }
@@ -103,6 +100,19 @@
 
 /* Page rules for Overview, Sources and Channels & accounts live in pages.css. */
 
+/* In the shell the section list lives in the tree. Brand, project and workspace information
+   stay available above the page even if the standalone sidebar was collapsed. */
+.sd-domain[data-hosted-nav] { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); }
+.sd-domain[data-hosted-nav] .sd-side {
+  flex-flow: row wrap; align-items: center; justify-content: space-between; max-height: 35vh;
+  padding: 6px var(--hq-space-md); gap: var(--hq-space-2xs) var(--hq-space-md); background: var(--hq-surface);
+}
+.sd-domain[data-hosted-nav] .sd-brand { display: flex; flex-wrap: wrap; align-items: center; gap: var(--hq-space-sm); min-width: 0; }
+.sd-domain[data-hosted-nav] .sd-brand-picker { min-width: 108px; max-width: min(280px, 100%); padding-block: 0; }
+.sd-domain[data-hosted-nav] .sd-brand p { order: 1; overflow-wrap: anywhere; }
+.sd-domain[data-hosted-nav] .sd-side-foot { margin: 0; padding: 0; border: 0; max-width: 42ch; font: var(--hq-type-meta); }
+.sd-domain[data-hosted-nav] .sd-main { grid-area: 2 / 1; padding-top: var(--hq-space-sm); }
+
 /*
  * Narrow windows: the sidebar becomes an icon rail so pages keep their width (cross-app finding X6). Page and brand
  * names stay as accessible names and tooltips; counts, tags and the footnote return when the window widens. The
@@ -114,11 +124,11 @@
   .sd-domain:not(:has(> .sd-side[hidden])) > .sd-divider { display: none; }
   .sd-side { align-items: stretch; gap: var(--hq-space-md); padding: var(--hq-space-md) var(--hq-space-2xs); }
   .sd-brand { justify-items: center; padding: 0; }
-  .sd-brand-label, .sd-brand p, .sd-brand-chevron { display: none; }
+  .sd-domain:not([data-hosted-nav]) .sd-side :is(.sd-brand-label, .sd-brand p, .sd-brand-chevron) { display: none; }
   .sd-brand-picker { padding: 2px; }
-  .sd-brand select { position: absolute; inset: 0; padding: 0; opacity: 0; }
+  .sd-domain:not([data-hosted-nav]) .sd-side .sd-brand select { position: absolute; inset: 0; padding: 0; opacity: 0; }
   .sd-brand .hq-btn.sd-brand-manage { justify-self: center; margin: 0; }
-  .sd-brand-manage-label, .sd-nav-label {
+  .sd-domain:not([data-hosted-nav]) .sd-brand-manage-label, .sd-nav-label {
     position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap;
   }
   .sd-nav-item { position: relative; justify-content: center; padding: 0; }
@@ -126,7 +136,9 @@
   .sd-nav-live, .sd-nav-dirty { position: absolute; top: 6px; right: 8px; }
   /* "Later" stays the group's accessible name; on the rail it reads as a divider. */
   .sd-group { height: 1px; margin: var(--hq-space-xs) var(--hq-space-xs); padding: 0; overflow: hidden; color: transparent; background: var(--hq-border); }
-  .sd-side-foot { display: none; }
+  .sd-domain:not([data-hosted-nav]) .sd-side-foot { display: none; }
+  .sd-domain[data-hosted-nav] .sd-side-foot { max-width: none; }
+  .sd-domain[data-hosted-nav] .sd-brand p { flex-basis: 100%; }
 }
 
 @media (max-width: 600px) {
@@ -135,3 +147,27 @@
   .sd-nav-item { white-space: normal; overflow-wrap: anywhere; }
   .sd-tag { white-space: normal; }
 }
+
+/* The hosted calendar brings the workspace picker into its own toolbar. The space left after
+   shell bars, warnings and wrapped controls belongs to the grid, even as Getting started changes size. */
+.sd-domain[data-hosted-nav][data-calendar] { grid-template-rows: minmax(0, 1fr); }
+.sd-domain[data-hosted-nav][data-calendar] .sd-main { grid-area: 1 / 1; }
+.sd-domain[data-calendar] .sd-main {
+  display: flex; flex-direction: column; gap: var(--hq-space-sm);
+  padding: var(--hq-space-sm) clamp(var(--hq-space-sm), 1.6vw, var(--hq-space-xl));
+}
+.sd-domain[data-calendar] :is(.sd-view, .sx-page, .soc-content, .cal) {
+  display: flex; flex-direction: column; flex: 1 0 0px; min-height: 0;
+}
+.sd-domain[data-calendar] :is(.sd-return, .sd-banner) { flex: none; overflow-wrap: anywhere; }
+.sd-calendar-brand { flex: 0 1 11.5em; min-width: min(100%, 9em); max-width: 100%; }
+.sd-domain .sd-calendar-brand .sd-brand { display: block; padding: 0; }
+.sd-domain .sd-calendar-brand .sd-brand-picker {
+  width: 100%; min-width: 0; max-width: none; padding: 0 var(--hq-space-3xs);
+  background: transparent; border-color: var(--hq-border); border-radius: var(--hq-radius-control);
+}
+.sd-calendar-brand .sd-brand-avatar { width: var(--hq-size-hit-min); height: var(--hq-size-hit-min); }
+.sd-calendar-brand .sd-brand-avatar[data-all] { background: transparent; }
+.sd-calendar-brand .sd-brand select { min-height: max(28px, 1.6em); padding-inline-end: var(--hq-space-2xl); font: var(--hq-type-label); }
+.sd-domain .sd-calendar-brand .sd-brand-picker:hover { background: var(--hq-surface-hover); }
+.sd-domain .sd-calendar-brand .sd-brand-picker:focus-within { border-color: var(--hq-focus); }

@@ -45,7 +45,7 @@ const scratchParent = join(repo, '.t3/acceptance-scratch');
 let evidenceRun;
 let evidence;
 const startedAt = performance.now();
-const report = { schema: 'hq-electron-acceptance/v1', head: execFileSync('git', ['rev-parse', 'HEAD'], { cwd: repo, encoding: 'utf8' }).trim(), mode: galleryOnly ? 'distinct-host-gallery' : checkpoint ? 'shell-checkpoint' : routine ? 'routine-journeys' : selected ? 'selected-scenarios' : 'full', sourceDirty: execFileSync('git', ['status', '--porcelain'], { cwd: repo, encoding: 'utf8' }).trim().length > 0, platform: process.platform, nodeVersion: process.version, viewport: { width: 1280, height: 900 }, checks: [], gaps: [], rows: scenarioGaps(), timings: {}, outcome: 'failed' };
+const report = { schema: 'hq-electron-acceptance/v1', head: execFileSync('git', ['rev-parse', 'HEAD'], { cwd: repo, encoding: 'utf8' }).trim(), mode: galleryOnly ? 'distinct-host-gallery' : checkpoint ? 'shell-checkpoint' : routine ? 'routine-journeys' : selected ? 'selected-scenarios' : 'full', sourceDirty: execFileSync('git', ['status', '--porcelain'], { cwd: repo, encoding: 'utf8' }).trim().length > 0, platform: process.platform, nodeVersion: process.version, viewport: null, rendererViewports: [], checks: [], gaps: [], rows: scenarioGaps(), timings: {}, outcome: 'failed' };
 let runtime;
 let cdp;
 let fixtures;
@@ -80,7 +80,7 @@ try {
   await access(main);
   await access(join(repo, 'apps/desktop/dist/index.html'));
   report.harness = {};
-  for (const path of ['run.mjs', 'runtime.mjs', 'shutdown.mjs', 'build-inventory.mjs', 'fixtures/setup.mjs', 'fixtures/planner.mjs', 'fixtures/http.mjs', 'fixtures/remote-gallery.mjs', 'fixtures/host-gallery.mjs', 'scenarios/sources.mjs', 'scenarios/ui.mjs', 'scenarios/work.mjs', 'fixtures/results.mjs', 'fixtures/wiki.mjs', 'fixtures/social.mjs', 'fixtures/recovery-ui.mjs', 'scenarios/social.mjs', 'scenarios/references.mjs', 'scenarios/wiki.mjs', 'scenarios/services.mjs']) report.harness[path] = createHash('sha256').update(await readFile(join(repo, 'tests/acceptance', path))).digest('hex');
+  for (const path of ['run.mjs', 'runtime.mjs', 'shutdown.mjs', 'build-inventory.mjs', 'fixtures/setup.mjs', 'fixtures/local-folder.mjs', 'preview/images.mjs', 'fixtures/planner.mjs', 'fixtures/http.mjs', 'fixtures/remote-gallery.mjs', 'fixtures/host-gallery.mjs', 'scenarios/sources.mjs', 'scenarios/ui.mjs', 'scenarios/work.mjs', 'fixtures/results.mjs', 'fixtures/wiki.mjs', 'fixtures/social.mjs', 'fixtures/recovery-ui.mjs', 'scenarios/social.mjs', 'scenarios/references.mjs', 'scenarios/wiki.mjs', 'scenarios/services.mjs']) report.harness[path] = createHash('sha256').update(await readFile(join(repo, 'tests/acceptance', path))).digest('hex');
   buildInventory = await collectBuildInventory(repo);
   await evidenceRun.write('build-inventory.json', JSON.stringify(buildInventory, null, 2) + '\n');
   report.build = {};
@@ -104,7 +104,7 @@ try {
   }
   if (hostBinding) fixtures.hostGallery = await bindHostGallery(hostBinding);
   report.timings.fixtureSetupMs = Math.round(performance.now() - fixtureStarted);
-  report.fixturePrerequisites = { work: checkpoint || galleryOnly ? 'read-only-loopback' : 'real-owned-Planner-and-recording-proxy', social: !checkpoint && !galleryOnly && !routine ? 'real-owned-Social-synthetic-data-and-recording-proxy' : 'read-only-loopback', wiki: fixtures.wiki.commits, durableClientIntent: 'not-provided-session-only-RW9-G3' };
+  report.fixturePrerequisites = { work: checkpoint || galleryOnly ? 'read-only-loopback' : 'real-owned-Planner-and-recording-proxy', social: !checkpoint && !galleryOnly && !routine ? 'real-owned-Social-synthetic-data-and-recording-proxy' : 'read-only-loopback', wiki: fixtures.wiki.commits, durableClientIntent: checkpoint || galleryOnly ? 'not-exercised' : 'synthetic-device-profile' };
   // Darwin uses owned process groups, without Linux PID/user namespaces.
   const wrapped = darwin
     ? (command, args, options = {}) => runtime.spawn(command, args, { cwd: repo, env, ...options })
@@ -143,6 +143,9 @@ try {
     cdp = await connect(pages.webSocketDebuggerUrl, runtime);
     await until(() => cdp.evaluate(`!!document.querySelector('nav[aria-label="Domains"] button')`), 'HQ shell');
     (report.timings.electronLaunchMs ??= []).push(Math.round(performance.now() - launchStarted));
+    const viewport = await cdp.evaluate('({ width: innerWidth, height: innerHeight })');
+    report.viewport ??= viewport;
+    report.rendererViewports.push(viewport);
     return stop;
   }
   async function domain(label) {

@@ -1,4 +1,5 @@
-import { render } from '@testing-library/react';
+import { render, screen, within } from '@testing-library/react';
+import type userEvent from '@testing-library/user-event';
 import {
   createFixturePlanner, createWorkStore, PLANNER_PORT_KEYS, withFaults, type Filters, type Item, type PlannerPort, type Settings,
 } from '../../core';
@@ -66,6 +67,16 @@ export async function setup({ view, items = viewItems(), settings, loaded = true
     <PlanningViews store={store} view={next.view} now={fixedNow} pollMs={3_600_000} filters={filters} {...links} />,
   );
   return { ...ui, rerender, store, fixture, faults: faulty.faults, held, rec, device: fixture.port };
+}
+
+export const calendarToolbar = () => within(screen.getByRole('group', { name: 'Calendar view' }));
+export const currentCalendarView = () => calendarToolbar().getByRole('button', { pressed: true }).textContent;
+export async function showCalendarView(user: ReturnType<typeof userEvent.setup>, name: 'Month' | 'Week' | 'Day' | 'Agenda') {
+  if (name === 'Agenda') await user.click(calendarToolbar().getByRole('button', { name }));
+  else for (let count = 0; count < 3 && currentCalendarView() !== name; count++) {
+    await user.click(calendarToolbar().getByRole('button', { name: /^(Month|Week|Day)$/u }));
+  }
+  if (currentCalendarView() !== name) throw new Error(`Could not show ${name}`);
 }
 
 /** The most recent write with its arguments. */

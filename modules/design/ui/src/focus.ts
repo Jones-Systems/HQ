@@ -48,6 +48,11 @@ export interface ChromeView {
    * sidebar, its splitter and its toggle are not rendered, so they are not stops. Absent means false.
    */
   readonly hosted?: boolean;
+  /**
+   * The shell's palette lists Design's commands (they are registered with it), so Design shows no palette of its own:
+   * no Commands button and no stop for it, and Mod+K is left to the shell. Absent means false.
+   */
+  readonly hostPalette?: boolean;
 }
 
 export function navTarget(view: Pick<ChromeView, 'sectionsByNav' | 'lastSection'>, nav: DesignNavId): DesignLocation {
@@ -66,7 +71,7 @@ export function tabStops(view: ChromeView): readonly TabStop[] {
   const stops: TabStop[] = hosted ? [] : DESIGN_NAV_IDS.map((nav) => ({
     id: `nav:${nav}`, region: 'bar', label: NAV_LABELS[nav], action: { type: 'navigate', location: navTarget(view, nav) },
   }));
-  stops.push({ id: 'palette', region: 'bar', label: 'Command palette', action: { type: 'open-palette' } });
+  if (view.hostPalette !== true) stops.push({ id: 'palette', region: 'bar', label: 'Command palette', action: { type: 'open-palette' } });
   for (const panel of hosted ? ['inspector'] as const : ['sidebar', 'inspector'] as const) {
     stops.push({ id: `toggle:${panel}`, region: 'bar', label: `${view.visible[panel] ? 'Hide' : 'Show'} ${panel}`, action: { type: 'toggle-panel', panel } });
   }
@@ -159,8 +164,8 @@ export function shortcutHints(hosted: boolean): readonly { readonly keys: string
  * event target is inside the Design chrome: body focus, the shell's navigation and other domains open the
  * shell's palette, so the result never depends on listener order.
  */
-export function ownsPalette(hosted: boolean, targetInsideChrome: boolean): boolean {
-  return !hosted || targetInsideChrome;
+export function ownsPalette(hosted: boolean, targetInsideChrome: boolean, hostPalette = false): boolean {
+  return !hostPalette && (!hosted || targetInsideChrome);
 }
 
 /**

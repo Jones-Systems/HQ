@@ -93,6 +93,7 @@ describe('Work-level Ctrl/⌘+Z', () => {
     await screen.findByRole('textbox', { name: 'Card title' });
     const before = await twoMoves();
     const keys = userEvent.setup();
+    await keys.click(within(screen.getByRole('group', { name: 'Filter planning' })).getByRole('button', { name: 'Filters' }));
 
     for (const target of [
       screen.getByRole('textbox', { name: 'Capture to Inbox' }),
@@ -174,12 +175,16 @@ describe('the outer handler in isolation', () => {
     for (const el of [document.createElement('button'), document.createElement('div'), off, null]) {
       expect(isTypingControl(el)).toBe(false);
     }
-    const event = (init: Partial<Record<'ctrlKey' | 'metaKey' | 'shiftKey' | 'altKey', boolean>> & { key: string }) => ({
+    const event = (init: Partial<Record<'ctrlKey' | 'metaKey' | 'shiftKey' | 'altKey' | 'repeat', boolean>> & { key: string }) => ({
       ctrlKey: false, metaKey: false, shiftKey: false, altKey: false, ...init,
       target: document.createElement('button'), isDefaultPrevented: () => false, nativeEvent: { defaultPrevented: false },
     }) as unknown as Parameters<typeof shouldUndo>[0];
     expect(shouldUndo(event({ key: 'z', ctrlKey: true }))).toBe(true);
     expect(shouldUndo(event({ key: 'Z', metaKey: true }))).toBe(true);
+    expect(shouldUndo(event({ key: 'z', metaKey: true, repeat: true }))).toBe(false);
+    const inDialog = event({ key: 'z', ctrlKey: true });
+    document.createElement('dialog').append(inDialog.target as Node);
+    expect(shouldUndo(inDialog)).toBe(false);
     expect(shouldUndo(event({ key: 'z', ctrlKey: true, shiftKey: true }))).toBe(false);
     expect(shouldUndo(event({ key: 'z', ctrlKey: true, altKey: true }))).toBe(false);
     expect(shouldUndo(event({ key: 'z' }))).toBe(false);

@@ -18,7 +18,9 @@
 .wl-table .wv-col-horizon { width: 116px; }
 .wl-table .wv-col-priority { width: 108px; }
 .wl-table .wv-col-area { width: 120px; }
-.wl-table .wv-col-date { width: 168px; }
+.wl-table .wv-col-date { width: 184px; }
+/* "Target passed · Nov 21" needs about 156 px plus the cell's padding, so the column is 184. Where it is narrower (below 860 px) the chip wraps rather than cut the date off. */
+.wl-table .wv-date { white-space: normal; padding-block: 2px; line-height: 1.25; }
 .wl-table .wv-col-steps { width: 72px; }
 .wl-table .wv-col-updated { width: 104px; }
 
@@ -96,24 +98,25 @@
 @media (forced-colors: active) { .wl-pick { outline: 1px solid ButtonText; outline-offset: -1px; } }
 
 /* Narrow: drop the lowest-priority columns first. The row never wraps and the title never clips; what is hidden is
-   still in the card. */
+   still in the card. The breakpoints are the widths at which every column still left leaves the title about 260px, enough
+   for a title to be read and told apart from its neighbours (the columns sum to 996px, so a full row needs ~1260px). */
 .wl-narrow-note { display: none; }
-@container wl (max-width: 1060px) {
+@container wl (max-width: 1260px) {
   .wl-table .wv-col-updated, .wl-table .wv-col-steps { display: none; }
   .wl-narrow-note { display: block; }
 }
-@container wl (max-width: 880px) {
+@container wl (max-width: 1080px) {
   .wl-table .wv-col-area, .wl-table .wv-col-priority { display: none; }
 }
-@container wl (max-width: 700px) {
+@container wl (max-width: 860px) {
   .wl-table .wv-col-motivation { display: none; }
   .wl-table .wv-col-date { width: 148px; }
 }
-@container wl (max-width: 560px) {
+@container wl (max-width: 740px) {
   .wl-table .wv-col-horizon { display: none; }
   .wl-table .wv-col-status { width: 140px; }
 }
-@container wl (max-width: 440px) {
+@container wl (max-width: 620px) {
   .wl-table .wv-col-date { display: none; }
 }
 @container wl (max-width: 700px) {

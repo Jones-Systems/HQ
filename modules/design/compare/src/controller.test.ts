@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { createCompareController, type CompareController } from './controller.ts';
 import { createFakeCaptureImages, createFakeCatalog, createFakePreview, createFakeStorage, sampleCatalogData, type FakePreviewOptions } from './fakes.ts';
 import { comparisonId, panelId, projectId, versionId } from './ids.ts';
@@ -117,6 +117,82 @@ describe('compare controller with labelled fakes', () => {
     await controller.selectVersion(a, versionId('does-not-exist'));
     expect(controller.getSnapshot().comparison).toBe(before);
     expect(controller.getSnapshot().lastError).toBe('unknown-version');
+  });
+
+  it('discards an older choice even if its lookup ignores cancellation and finishes last', async () => {
+    const { controller, catalog, v } = setup();
+    await settle(controller);
+    let complete!: () => void;
+    const get = vi.spyOn(catalog, 'getVersion').mockImplementationOnce(() => new Promise((resolve) => {
+      complete = () => resolve(v('home-v2'));
+    }));
+    const first = controller.selectVersion(a, versionId('home-v2'));
+    await controller.selectVersion(a, versionId('home-v3'));
+    expect(get.mock.calls[0]?.[1]?.aborted).toBe(true);
+    complete();
+    await first;
+    const snapshot = await settle(controller);
+    expect(snapshot.comparison.panels[0].source.versionId).toBe('home-v3');
+    expect(snapshot.runtime.get(a)?.capture?.versionId).toBe('home-v3');
+    expect(snapshot.lastError).toBeNull();
+  });
+
+  it('publishes a changed version pin together with invalidation of the preceding pixels', async () => {
+    const { controller } = setup();
+    await settle(controller);
+    const stale: string[] = [];
+    const stop = controller.subscribe(() => {
+      const snapshot = controller.getSnapshot();
+      const pin = snapshot.comparison.panels[0].source;
+      const runtime = snapshot.runtime.get(a);
+      if (runtime?.imageSrc && runtime.capture?.versionId !== pin.versionId) stale.push(pin.versionId);
+    });
+    await controller.selectVersion(a, versionId('home-v2'));
+    const current = await settle(controller);
+    stop();
+    expect(current.runtime.get(a)?.capture?.versionId).toBe('home-v2');
+    expect(current.runtime.get(a)?.imageSrc).toBeTruthy();
+    expect(stale).toEqual([]);
+  });
+
+  it('holds a saved live pin on an imported version and opens only its exact still on selection', async () => {
+    const data = sampleCatalogData();
+    const viewport = { w: 100, h: 12_000, dpr: 1 };
+    const capture = { ...data.versions[0].captures[0], viewport, origin: 'imported' as const, fixture: false };
+    const imported = { ...data.versions[0], captures: [capture] };
+    const preview = createFakePreview();
+    const images = createFakeCaptureImages();
+    const controller = createCompareController(createComparison(comparisonId('held'), imported.projectId, [
+      { id: a, role: 'baseline', source: liveSource(imported), viewport: phone },
+    ]), { catalog: createFakeCatalog({ ...data, versions: [imported, data.versions[1]] }), preview, captures: images });
+    const held = await settle(controller);
+    expect(held.runtime.get(a)).toMatchObject({ status: 'unavailable', imageSrc: null });
+    expect(held.comparison.panels[0].source.kind).toBe('live-preview');
+    expect(held.dirty).toBe(false);
+    expect(preview.opened).toEqual([]);
+    expect(images.reads).toEqual([]);
+    await controller.selectVersion(a, imported.versionId, 'static-capture');
+    await controller.addVersionPanel(data.versions[1].versionId, 'live-preview');
+    const ready = await settle(controller);
+    expect(ready.comparison.panels[0].source).toEqual(staticSource(capture));
+    expect(ready.comparison.panels[0].viewport).toEqual(viewport);
+    expect(preview.opened.map((request) => request.viewport)).toEqual([phone]);
+    expect(controller.matchViewports(a)).toEqual([ready.comparison.panels[1].id]);
+    expect(controller.getSnapshot().comparison.panels[1].viewport).toEqual(phone);
+  });
+
+  it('rejects a pinned viewport that does not match the exact capture before reading pixels', async () => {
+    const data = sampleCatalogData();
+    const initial = createComparison(comparisonId('cmp-wrong-size'), projectId('sample-project'), [
+      { id: a, source: staticSource(data.versions[0].captures[0]), viewport: { ...phone, dpr: 1 } },
+    ]);
+    const captures = createFakeCaptureImages();
+    const controller = createCompareController(initial, { catalog: createFakeCatalog(data), captures });
+    expect((await settle(controller)).runtime.get(a)).toMatchObject({ status: 'failed', imageSrc: null });
+    expect(captures.reads).toEqual([]);
+    controller.applyPreset(a, 'phone');
+    expect((await settle(controller)).runtime.get(a)).toMatchObject({ status: 'ready', capture: { viewport: phone } });
+    expect(captures.reads).toEqual(['cap-home-v1-390x844']);
   });
 
   it('a pinned capture that is missing or digest-mismatched fails visibly without substitution', async () => {

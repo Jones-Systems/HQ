@@ -5,11 +5,13 @@ import { isOpaqueId } from '../../../references/src/provenance.ts';
 import { isIsoTime } from '../../../references/src/provenance.ts';
 import type { CompareSlot, SectionClock, SectionIds } from '../requests/env.ts';
 import { readImagePreview, readSelectedImage, type ImageDecoder, type SelectedImageFile } from './images.ts';
+import { createPacketIntake } from './packet-intake.ts';
 
 export interface ScreenshotDetails {
   readonly title: string;
   readonly source: ImportSource;
   readonly capturedAt?: string;
+  readonly tags?: readonly string[];
 }
 export type ScreenshotImportResult =
   | { readonly status: 'saved' | 'duplicate' | 'tombstoned'; readonly id: ReferenceId; readonly graphReady: boolean }
@@ -29,6 +31,7 @@ export interface ReferencesEnvironmentOptions {
 export interface ReferencesEnvironment {
   readonly library: ReferenceLibrary;
   readonly graph: ReferenceGraph;
+  readonly packetIntake: ReturnType<typeof createPacketIntake>;
   readonly compareSlot: CompareSlot;
   readonly previewUrl: (digest: BlobDigest) => string | null;
   readonly previewImage: ((asset: AssetRef) => Promise<string | null>) | null;
@@ -48,7 +51,7 @@ export async function createReferencesEnvironment(options: ReferencesEnvironment
   const library = await ReferenceLibrary.open({ ...options, ids });
   const graph = await ReferenceGraph.open(options);
   return {
-    library, graph,
+    library, graph, packetIntake: createPacketIntake(graph, library, options),
     compareSlot: options.compareSlot,
     previewUrl: options.previewUrl,
     previewImage: options.readBlob === undefined ? null : (asset) => readImagePreview(asset, options.readBlob!, options.imageDecoder),
@@ -59,7 +62,7 @@ export async function createReferencesEnvironment(options: ReferencesEnvironment
       catch (error) { return { status: 'rejected', message: error instanceof Error ? error.message : 'The selected image could not be read.' }; }
       let imported;
       try {
-        imported = await library.importReference({ kind: 'screenshot', title: details.title.trim(), source: details.source,
+        imported = await library.importReference({ kind: 'screenshot', title: details.title.trim(), source: details.source, tags: details.tags,
           capturedAt: details.capturedAt ?? image.capturedAt, capturedBy: 'owner-judged',
           notes: details.capturedAt === undefined ? 'Imported from an owner-selected image. Capture date defaults to the file modification date.'
             : 'Imported from an owner-selected image with an owner-provided capture date.',

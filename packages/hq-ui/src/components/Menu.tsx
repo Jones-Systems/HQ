@@ -1,4 +1,5 @@
 import { useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
+import { usePresence } from '../motion/Presence';
 import { Button, type ButtonSize, type ButtonVariant } from './Button';
 import { cx } from './cx';
 
@@ -31,7 +32,9 @@ export interface MenuProps {
 /**
  * Menu button (WAI-ARIA APG pattern) with roving focus: Enter/Space/ArrowDown open on the first item, ArrowUp on
  * the last; Arrow keys wrap, Home/End jump, a printable key jumps to the next matching label; Escape closes and
- * returns focus to the trigger; Tab closes and lets focus move on.
+ * returns focus to the trigger; Tab closes and lets focus move on. The list scales in from the trigger and only its exit drops; on close it
+ * stays mounted (inert and hidden from assistive technology) until its exit animation ends, and unmounts at once
+ * under reduced motion or when nothing animates.
  */
 export function Menu({ trigger, triggerLabel, items, variant = 'secondary', size = 'md', align = 'start', className }: MenuProps) {
   const id = useId();
@@ -42,6 +45,7 @@ export function Menu({ trigger, triggerLabel, items, variant = 'secondary', size
   const triggerRef = useRef<HTMLButtonElement>(null);
   const rootRef = useRef<HTMLDivElement>(null);
   const itemRefs = useRef<(HTMLLIElement | null)[]>([]);
+  const presence = usePresence<HTMLUListElement>(open, { motion: 'popover', exitWhenIdle: true });
 
   useEffect(() => {
     if (open) itemRefs.current[active]?.focus();
@@ -119,10 +123,12 @@ export function Menu({ trigger, triggerLabel, items, variant = 'secondary', size
       >
         {trigger}
       </Button>
-      {open && (
-        // data-hq-overlay: native views composited above the page (Design's live preview) hide while a menu is open.
-        <ul id={menuId} role="menu" aria-labelledby={triggerId} className={cx('hq-menu-list', align === 'end' && 'hq-menu-list--end')} onKeyDown={onMenuKey}
-          data-hq-overlay="open">
+      {presence.mounted && (
+        // data-hq-overlay: native views composited above the page (Design's live preview) stay hidden while the menu is on screen,
+        // which includes its exit, so the preview never paints over a menu that is still fading.
+        <ul id={menuId} ref={presence.ref} {...presence.props} role="menu" aria-labelledby={triggerId}
+          className={cx('hq-menu-list', align === 'end' && 'hq-menu-list--end')} onKeyDown={onMenuKey}
+          data-hq-overlay="open" inert={!open || undefined} aria-hidden={!open || undefined}>
           {items.map((item, index) => (
             <li
               key={item.id}

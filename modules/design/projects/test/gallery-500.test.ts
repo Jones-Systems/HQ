@@ -10,6 +10,8 @@ import { test } from 'node:test';
 import { createElement } from 'react';
 import { renderToString } from 'react-dom/server';
 import { createProjectsController } from '../src/controller.ts';
+import type { PreviewRef } from '../src/contract.ts';
+import type { Priority } from '../src/loader.ts';
 import { createProvisionalLocalRegistry } from '../src/registry.ts';
 import { DEFAULT_GRID_METRICS, layoutGrid, planThumbnails, visibleBlocks } from '../src/grid.ts';
 import { ProjectsSection } from '../src/views/section.ts';
@@ -18,7 +20,16 @@ import { createFakeClock, createFakeThumbnailPort, createSpyStorage, seedSynthet
 
 const COUNT = 500;
 const VIEWPORT = { width: 1200, height: 800 };
-const settle = async (rounds = 5) => { for (let index = 0; index < rounds; index += 1) await new Promise((resolve) => setImmediate(resolve)); };
+
+// Only the completion signals can pass a check. The deadline diagnoses a stalled subscription.
+async function untilComplete(work: Promise<unknown>, outstanding: () => string) {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const deadline = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(new Error(`Gallery stalled: ${outstanding()}`)), 10_000);
+  });
+  try { await Promise.race([work, deadline]); }
+  finally { clearTimeout(timer); }
+}
 
 test(`gallery with ${COUNT} synthetic projects loads summaries and thumbnails lazily (measured)`, async (t) => {
   const storage = createSpyStorage();
@@ -53,36 +64,54 @@ test(`gallery with ${COUNT} synthetic projects loads summaries and thumbnails la
   // What the mounted grid does: visible tiles request summaries, then covers.
   const layout = layoutGrid(controller.getSnapshot().gallery, { width: VIEWPORT.width, ...DEFAULT_GRID_METRICS });
   const releases: Array<() => void> = [];
-  const mountViewport = (scrollTop: number) => {
-    for (const release of releases.splice(0)) release();
+  const releaseViewport = () => { for (const release of releases.splice(0)) release(); };
+  t.after(() => { releaseViewport(); controller.dispose(); });
+  const mountViewport = async (scrollTop: number) => {
+    releaseViewport();
     const tiles = visibleBlocks(layout, scrollTop, VIEWPORT.height).filter((block) => block.type === 'tile');
-    for (const block of tiles) if (block.item.kind === 'workspace') releases.push(controller.requestSummary(block.item.projectId, 'visible'));
+    const projects = tiles.flatMap(({ item }) => item.kind === 'workspace' ? [item.projectId] : []);
+    assert.equal(projects.length, tiles.length);
+    const missing = () => projects.filter((id) => !controller.getSnapshot().summaries.has(id));
+    const ready = new Promise<void>((resolve) => {
+      const check = () => { if (!missing().length) resolve(); };
+      releases.push(controller.subscribe(check));
+      check();
+    });
+    for (const id of projects) releases.push(controller.requestSummary(id, 'visible'));
+    await untilComplete(ready, () => `missing summaries for ${missing().join(', ')}`);
     return tiles.length;
   };
   const lazyStart = performance.now();
-  const visibleCount = mountViewport(0);
-  await settle();
+  const visibleCount = await mountViewport(0);
   assert.equal(contentReads(), visibleCount, 'one content read per visible tile');
   const withCovers = layoutGrid(controller.getSnapshot().gallery, { width: VIEWPORT.width, ...DEFAULT_GRID_METRICS });
   const plan = planThumbnails(withCovers, 0, VIEWPORT.height, { prefetchRows: 2, maxPrefetch: 12 });
-  for (const ref of plan.visible) releases.push(controller.thumbnails.subscribe(ref, 'visible', () => {}));
-  for (const ref of plan.prefetch) releases.push(controller.thumbnails.subscribe(ref, 'prefetch', () => {}));
-  await settle(20);
+  const verified = (ref: PreviewRef, priority: Priority) => new Promise<void>((resolve, reject) => {
+    releases.push(controller.thumbnails.subscribe(ref, priority, (state) => {
+      if (state.status === 'ready') resolve();
+      if (state.status === 'error') reject(new Error(`${ref.digest}: ${state.reason}`));
+    }));
+  });
+  await untilComplete(Promise.all([
+    ...plan.visible.map((ref) => verified(ref, 'visible')),
+    ...plan.prefetch.map((ref) => verified(ref, 'prefetch')),
+  ]), () => `thumbnail loader ${JSON.stringify(controller.thumbnails.stats())}`);
   t.diagnostic(`first viewport: ${visibleCount} visible tiles, ${thumbnails.requested.length} thumbnail fetches, ${(performance.now() - lazyStart).toFixed(1)} ms`);
   const visibleCovers = new Set(visibleBlocks(withCovers, 0, VIEWPORT.height)
     .flatMap((block) => (block.type === 'tile' && block.item.thumbnail ? [block.item.thumbnail.digest] : [])));
+  assert.ok(visibleCovers.size > 0);
   assert.equal(plan.visible.length, visibleCovers.size, 'one request per distinct visible digest');
+  assert.deepEqual(new Set(thumbnails.requested), new Set([...visibleCovers, ...plan.prefetch.map((ref) => ref.digest)]));
   assert.equal(new Set(thumbnails.requested).size, thumbnails.requested.length, 'duplicate digests are fetched once');
   assert.ok(thumbnails.requested.length <= visibleCovers.size + 12);
   assert.equal(controller.thumbnails.stats().completed, thumbnails.requested.length);
 
   // Scroll to the middle: earlier tiles release; requests stay bounded.
   const middle = layout.totalHeight / 2;
-  const nextVisible = mountViewport(middle);
-  await settle();
+  const nextVisible = await mountViewport(middle);
   assert.equal(contentReads(), visibleCount + nextVisible);
   assert.ok(controller.getSnapshot().summaries.size < COUNT / 10, `summaries loaded: ${controller.getSnapshot().summaries.size}`);
   assert.ok(projectIds.length === COUNT && storage.raw('workspace', contentKey(projectIds[COUNT - 1]!)) !== undefined);
-  for (const release of releases.splice(0)) release();
+  releaseViewport();
   t.diagnostic(`after mid-scroll: ${contentReads()} content reads, ${thumbnails.requested.length} thumbnail fetches of ${COUNT} projects`);
 });

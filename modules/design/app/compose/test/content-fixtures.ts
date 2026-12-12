@@ -75,16 +75,11 @@ export async function seedRawContent(fixture: DurableFixture, project: ProjectCo
 /** What a test can do to the stand-in catalog host: bring it down and up, and see how often it was asked for roots. */
 export interface DesktopCatalogControl { down: boolean; rootsCalls: number }
 
-/**
- * Stands in for the desktop catalog connection that `discoveryEnv()` needs, on top of the document transport.
- * Pass a control object to make the host unreachable (`down`) and to count `catalog.roots` calls.
- * Returns a restore function; call it in `afterEach`.
- */
-export function installDesktopCatalog(fixture: DurableFixture, control: DesktopCatalogControl = { down: false, rootsCalls: 0 }): () => void {
-  const original = Object.getOwnPropertyDescriptor(globalThis, 'window');
+export function withDesktopCatalog(documents: import('@hq/contracts/services').DesignServiceTransport,
+  control: DesktopCatalogControl = { down: false, rootsCalls: 0 }) {
   let cached: import('@hq/contracts/services').StoredDocument | null = null;
   type Route = import('@hq/contracts/services').DesignServiceRoute;
-  const transport = {
+  return {
     async call(route: Route, params: never) {
       if (route === 'catalog.roots') {
         control.rootsCalls += 1;
@@ -97,9 +92,19 @@ export function installDesktopCatalog(fixture: DurableFixture, control: DesktopC
           valueDigest: `sha256:${'0'.repeat(64)}`, updatedAt: '2026-01-01T00:00:00Z' } as import('@hq/contracts/services').StoredDocument;
         return { ok: true, value: cached };
       }
-      return fixture.double.transport.call(route, params);
+      return documents.call(route, params);
     },
   };
+}
+
+/**
+ * Stands in for the desktop catalog connection that `discoveryEnv()` needs, on top of the document transport.
+ * Pass a control object to make the host unreachable (`down`) and to count `catalog.roots` calls.
+ * Returns a restore function; call it in `afterEach`.
+ */
+export function installDesktopCatalog(fixture: DurableFixture, control: DesktopCatalogControl = { down: false, rootsCalls: 0 }): () => void {
+  const original = Object.getOwnPropertyDescriptor(globalThis, 'window');
+  const transport = withDesktopCatalog(fixture.double.transport, control);
   Object.defineProperty(globalThis, 'window', { configurable: true, value: { hqServices: { design: transport } } });
   return () => {
     if (original) Object.defineProperty(globalThis, 'window', original);

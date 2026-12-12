@@ -12,6 +12,8 @@ import {
 
 export const MAX_TAGS = 32;
 export const MAX_NOTES = 4000;
+/** Stable across windows and independent of any owner-created collection called "Starred". */
+export const STARRED_ID = 'col_hq-starred-v1' as CollectionId;
 
 export function emptyLibrary(): LibraryState {
   return { schema: LIBRARY_SCHEMA, references: {}, collections: {}, uses: {} };
@@ -143,6 +145,7 @@ function importDifferences(existing: ReferenceRecord, incoming: ReferenceRecord)
   if (existing.title !== incoming.title) differences.push('title');
   if (existing.notes !== incoming.notes) differences.push('notes');
   if (existing.tags.join('\u0000') !== incoming.tags.join('\u0000')) differences.push('tags');
+  if (existing.kind === 'link') return differences;
   if (!sameRights(existing.rights, incoming.rights)) differences.push('rights');
   if (existing.capturedAt !== incoming.capturedAt) differences.push('capturedAt');
   if (existing.capturedBy !== incoming.capturedBy) differences.push('capturedBy');
@@ -172,10 +175,11 @@ export function applyImport(state: LibraryState, prepared: PreparedImport, now: 
     const next = { ...state, references: { ...state.references, [incoming.id]: { ...incoming, importedAt: now, lastImportedAt: now } } };
     return { ok: true, state: addMemberships(next, incoming.id, prepared.collectionIds), status: 'created', id: incoming.id, differences: [] };
   }
+  if (existing.kind !== incoming.kind) return fail('reference-id-conflict');
   const differences = importDifferences(existing, incoming);
   if (existing.tombstonedAt !== null) return { ok: true, state, status: 'tombstoned', id: existing.id, differences };
   const withMembership = addMemberships(state, existing.id, prepared.collectionIds);
-  if (differences.length === 0) {
+  if (differences.length === 0 || existing.kind === 'link') {
     return { ok: true, state: withMembership, status: 'unchanged', id: existing.id, differences };
   }
   const capturedAt = Date.parse(existing.capturedAt) <= Date.parse(incoming.capturedAt) ? existing.capturedAt : incoming.capturedAt;
@@ -226,12 +230,13 @@ export function setTags(state: LibraryState, id: ReferenceId, raw: readonly stri
   return { ok: true, value: putReference(state, { ...found.value, tags }) };
 }
 
-/** Owner decision on rights. Only this path records `owner-judged`. */
+/** Owner decision on capture rights. A saved address has no asset to license. */
 export function setRights(
   state: LibraryState, id: ReferenceId, raw: { status: string; basis?: string; attribution?: string }, now: string,
 ): Result<LibraryState> {
   const found = liveReference(state, id);
   if (!found.ok) return found;
+  if (found.value.kind === 'link') return fail('link-only');
   const issues: ValidationIssue[] = [];
   const rights = validateRights(raw, 'owner-judged', now, issues);
   if (issues.length > 0) return fail(issues[0]!.code);
@@ -296,6 +301,17 @@ export function removeFromCollection(state: LibraryState, id: CollectionId, refe
   if (!found.ok) return found;
   if (!found.value.referenceIds.includes(referenceId)) return { ok: true, value: state };
   return { ok: true, value: putCollection(state, { ...found.value, referenceIds: found.value.referenceIds.filter((item) => item !== referenceId) }) };
+}
+
+/** Creating Starred and filing its first member are one compare-and-swap, including on conflict. */
+export function setStarred(state: LibraryState, id: ReferenceId, starred: boolean, now: string): Result<LibraryState> {
+  if (!state.collections[STARRED_ID]) {
+    if (!starred) return { ok: true, value: state };
+    const created = createCollection(state, STARRED_ID, 'Starred', '', now);
+    if (!created.ok) return created;
+    state = created.value;
+  }
+  return starred ? addToCollection(state, STARRED_ID, id) : removeFromCollection(state, STARRED_ID, id);
 }
 
 /**

@@ -59,6 +59,22 @@ def ratio(fg, bg) -> float:
     return (l1 + 0.05) / (l2 + 0.05)
 
 
+ELEV = re.compile(r"^elev-[0-9]+$")
+ELEV_REF = re.compile(r"^var\(--hq-(elev-[0-9]+)\)$")
+
+
+def split_layers(value: str) -> list[str]:
+    """Split a CSS shadow list on its top-level commas, so each layer prints on its own line."""
+    layers, depth, start = [], 0, 0
+    for i, ch in enumerate(value):
+        depth += (ch == "(") - (ch == ")")
+        if ch == "," and depth == 0:
+            layers.append(value[start:i].strip())
+            start = i + 1
+    layers.append(value[start:].strip())
+    return layers
+
+
 def load() -> dict:
     data = json.loads(SOURCE.read_text(encoding="utf-8"))
     for name, token in data["color"].items():
@@ -70,6 +86,23 @@ def load() -> dict:
     for name, token in data["shadow"].items():
         if any(m not in token for m in MODES):
             raise TokenError(f"shadow.{name} lacks a mode")
+    for name, token in data.get("elevation", {}).items():
+        if not ELEV.match(name):
+            raise TokenError(f"elevation.{name} must be named elev-N")
+        if set(token) - {"value", "use"} or not str(token.get("value", "")).strip():
+            raise TokenError(f"elevation.{name} needs a non-empty value (and optionally a use)")
+    for name, token in data["shadow"].items():
+        for m in MODES:
+            ref = ELEV_REF.match(token[m])
+            if ref and ref.group(1) not in data.get("elevation", {}):
+                raise TokenError(f"shadow.{name} points at unknown elevation {ref.group(1)}")
+    for group, unit in (("layout", "px"), ("delay", "ms")):
+        for name, token in data.get(group, {}).items():
+            value = token.get("value", "") if isinstance(token, dict) else ""
+            if not re.fullmatch(rf"-?[0-9]+(\.[0-9]+)?{unit}", value):
+                raise TokenError(f"{group}.{name} must be a number ending in {unit}, got {value!r}")
+            if group == "delay" and not name.startswith("delay-"):
+                raise TokenError(f"delay.{name} must be named delay-*")
     for name, token in data["invariant"].items():
         if set(token) - {"value", "use"} or "value" not in token:
             raise TokenError(f"invariant.{name} must have exactly one value for every mode")
@@ -77,6 +110,18 @@ def load() -> dict:
         m = REF.match(ref)
         if not m or m.group(1) not in data["color"]:
             raise TokenError(f"component.{name} references unknown colour role {ref}")
+    layout_and_size = {f"size-{n}" for n in data["size"]} | set(data.get("layout", {}))
+    for name, value in data.get("density-compact", {}).items():
+        if name not in layout_and_size:
+            raise TokenError(f"density-compact.{name} overrides no size or layout token")
+        if not re.fullmatch(r"[0-9]+(\.[0-9]+)?px", value):
+            raise TokenError(f"density-compact.{name} must be a px value, got {value!r}")
+    for name, ref in data.get("component-more-contrast", {}).items():
+        if name not in data["component"]:
+            raise TokenError(f"component-more-contrast.{name} overrides no component role")
+        m = REF.match(ref)
+        if not m or m.group(1) not in data["color"]:
+            raise TokenError(f"component-more-contrast.{name} references unknown colour role {ref}")
     for name in data["motion-reduced"]["values"]:
         if name not in data["motion"]:
             raise TokenError(f"motion-reduced.{name} overrides no motion token")
@@ -104,6 +149,19 @@ def contrast_rows(data: dict):
                 value = ratio(fg, bg)
                 rows.append((pair["fg"], on, mode, value, pair["min"], value + 1e-9 >= pair["min"]))
     return rows
+
+
+def elevation_lines(data: dict, indent: str) -> list[str]:
+    p = data["meta"]["cssPrefix"]
+    lines = []
+    for name, t in data.get("elevation", {}).items():
+        layers = split_layers(t["value"])
+        if len(layers) == 1:
+            lines.append(f"{indent}--{p}-{name}: {layers[0]};")
+        else:
+            lines.append(f"{indent}--{p}-{name}:")
+            lines += [f"{indent}  {layer}{',' if i < len(layers) - 1 else ';'}" for i, layer in enumerate(layers)]
+    return lines
 
 
 def css(data: dict) -> str:
@@ -142,12 +200,20 @@ def css(data: dict) -> str:
         out.append(f"  --{p}-radius-{name}: {v};")
     for name, v in data["size"].items():
         out.append(f"  --{p}-size-{name}: {v};")
+    for name, t in data.get("layout", {}).items():
+        out.append(f"  --{p}-{name}: {t['value']};")
     out.append("")
     out.append("  /* Motion and layering */")
     for name, v in data["motion"].items():
         out.append(f"  --{p}-{name}: {v};")
+    for name, t in data.get("delay", {}).items():
+        out.append(f"  --{p}-{name}: {t['value']};")
     for name, v in data["z"].items():
         out.append(f"  --{p}-z-{name}: {v};")
+    out.append("")
+    out.append("  /* Elevation: e0 flat, e1 cards and keys, e2 menus, popovers and tooltips, e3 dialogs, sheets and toasts, e4 drag.")
+    out.append("     light-dark() sits inside the shadow colours, so one declaration serves both schemes. */")
+    out += elevation_lines(data, "  ")
     out.append("")
     out.append("  /* Component roles */")
     for name, ref in data["component"].items():
@@ -159,6 +225,8 @@ def css(data: dict) -> str:
     out.append("[data-hq-token-scope] {")
     for name, ref in data["component"].items():
         out.append(f"  --{p}-{name}: var(--{p}-{REF.match(ref).group(1)});")
+    out.append("  /* Elevation reads the subtree's own shadow ink, rim and float ring. */")
+    out += elevation_lines(data, "  ")
     out.append("}")
     out.append("")
     out.append("/* Shadows cannot use light-dark(); they follow the same scheme selection explicitly. */")
@@ -170,6 +238,17 @@ def css(data: dict) -> str:
     out += ["@media (prefers-color-scheme: dark) {", "  :root:not([data-theme=\"light\"]) {",
             *("  " + line for line in shadows("dark")), "  }", "}"]
     out += ["[data-theme=\"dark\"] {", *shadows("dark"), "}"]
+    if data.get("density-compact"):
+        out += ["", "/* Compact density. The shell sets data-hq-density=\"compact\" on <html> or a subtree; the kit only honours it. Type does not change. */",
+                "[data-hq-density=\"compact\"] {",
+                *(f"  --{p}-{name}: {v};" for name, v in data["density-compact"].items()), "}"]
+    if data.get("component-more-contrast"):
+        decls = [f"--{p}-{name}: var(--{p}-{REF.match(ref).group(1)});" for name, ref in data["component-more-contrast"].items()]
+        out += ["", "/* More contrast: component roles are re-pointed at the stronger colour roles, because a palette writes colour roles inline on",
+                "   <html> and an inline value outranks any stylesheet override of a role. The OS preference and the shell's",
+                "   <html data-hq-contrast=\"more\"> override behave the same. */",
+                "@media (prefers-contrast: more) {", "  :root, [data-hq-token-scope] {", *(f"    {d}" for d in decls), "  }", "}",
+                ":root[data-hq-contrast=\"more\"], :root[data-hq-contrast=\"more\"] [data-hq-token-scope] {", *(f"  {d}" for d in decls), "}"]
     out += [
         "",
         "/* Reduced motion: the OS preference, or the shell's explicit <html data-hq-motion=\"reduce\"> override. */",

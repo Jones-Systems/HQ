@@ -212,6 +212,27 @@ describe('section and element anchors bind exact capture digests', () => {
     assert.equal(graph.state.anchors[cta.parentId!]!.key, 'hero');
   });
 
+  test('child-first producer keys resolve to the same anchors as a parent-first repeat', async () => {
+    const { graph, ports } = await openGraph();
+    const anchors = [
+      { key: 'link', kind: 'element', label: 'Link', parentKey: 'group' },
+      { key: 'group', kind: 'section', label: 'Group', parentKey: 'root' },
+      { key: 'root', kind: 'section', label: 'Root' },
+    ];
+    const tree = (rows: typeof anchors) => websiteTree({
+      pages: [{ title: 'Home', url: 'https://example.com/', captures: [pageCapture('home', { anchors: rows })] }],
+    });
+    reportOf(await graph.importTree(tree(anchors)));
+    const nodes = Object.values(graph.state.anchors);
+    const link = nodes.find((node) => node.key === 'link')!;
+    const group = graph.state.anchors[link.parentId!]!;
+    assert.equal(group.key, 'group');
+    assert.equal(graph.state.anchors[group.parentId!]!.key, 'root');
+    const repeat = reportOf(await graph.importTree(tree([...anchors].reverse())));
+    assert.deepEqual(repeat.anchors, { created: 0, existing: 3 });
+    assert.equal(writes(ports), 1);
+  });
+
   test('the same anchor key on different bytes is a different anchor of a different capture', async () => {
     const { graph } = await openGraph();
     const tree = (label: string) => websiteTree({
@@ -237,19 +258,26 @@ describe('section and element anchors bind exact capture digests', () => {
   });
 
   test('anchors need pixels, valid parents and valid rectangles', async () => {
-    const { graph } = await openGraph();
+    const { graph, ports } = await openGraph();
     const attempt = async (capture: Parameters<typeof websiteTree>[0]) => graph.importTree(websiteTree(capture));
     const page = (capture: ReturnType<typeof pageCapture>) => ({ pages: [{ url: 'https://example.com/', title: 'Home', captures: [capture] }] });
     const noImage = await attempt(page({ kind: 'screenshot', capturedAt: '2026-02-01T10:00:00.000Z', capturedBy: 'observed', captureKey: 'k', anchors: [{ key: 'a', kind: 'section', label: 'A' }] }));
     assert.deepEqual(issuesOf(noImage), [{ field: 'pages[0].captures[0].anchors', code: 'anchor-requires-asset' }]);
     const orphan = await attempt(page(pageCapture('x', { anchors: [{ key: 'a', kind: 'element', label: 'A', parentKey: 'nope' }] })));
     assert.deepEqual(issuesOf(orphan), [{ field: 'pages[0].captures[0].anchors[0].parentKey', code: 'unknown-parent' }]);
+    const a = { key: 'a', kind: 'section', label: 'A', parentKey: 'b' };
+    const b = { key: 'b', kind: 'section', label: 'B' };
+    const cycle = await attempt(page(pageCapture('x', { anchors: [a, { ...b, parentKey: 'a' }] })));
+    assert.deepEqual(issuesOf(cycle), [{ field: 'pages[0].captures[0].anchors[1].parentKey', code: 'cyclic-parent' }]);
+    const duplicate = await attempt(page(pageCapture('x', { anchors: [a, b, { ...b, label: 'Another B' }] })));
+    assert.deepEqual(issuesOf(duplicate), [{ field: 'pages[0].captures[0].anchors[2].key', code: 'duplicate' }]);
     const outside = await attempt(page(pageCapture('x', { anchors: [{ key: 'a', kind: 'section', label: 'A', rect: { x: 0.8, y: 0, w: 0.5, h: 0.1 } }] })));
     assert.deepEqual(issuesOf(outside), [{ field: 'pages[0].captures[0].anchors[0].rect', code: 'invalid' }]);
     const sectionUnderElement = await attempt(page(pageCapture('x', {
       anchors: [{ key: 'a', kind: 'element', label: 'A' }, { key: 'b', kind: 'section', label: 'B', parentKey: 'a' }],
     })));
     assert.deepEqual(issuesOf(sectionUnderElement), [{ field: 'pages[0].captures[0].anchors[1].parentKey', code: 'section-parent-must-be-section' }]);
+    assert.deepEqual(ports.storage.operations.filter((op) => op.op === 'putBlob' || op.op === 'writeDocument'), []);
   });
 });
 

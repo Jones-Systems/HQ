@@ -3,14 +3,14 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { SecondaryBar, SecondaryPanel } from '../../../ui/src/secondary-panels.tsx';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { canvasItemId, providerId } from '../../src/contract.ts';
+import { artboardId, canvasItemId, providerId } from '../../src/contract.ts';
 import { addPlacement } from '../../src/arrangement.ts';
 import { createCanvasState, reduceCanvas, visibleArrangement, type CanvasState } from '../../src/controller.ts';
 import { inspect } from '../../src/inspector.ts';
 import { createProviderRegistry } from '../../src/providers.ts';
 import { CanvasView } from '../../src/view/CanvasView.tsx';
 import { Inspector } from '../../src/view/Inspector.tsx';
-import { A, B, C, sampleArrangement, sampleProvider } from '../fixtures.ts';
+import { A, B, C, rect, sampleArrangement, sampleProvider } from '../fixtures.ts';
 
 /** React server rendering: proves markup and attributes, not layout or input handling. */
 function setup(state: CanvasState = createCanvasState(sampleArrangement())) {
@@ -107,9 +107,32 @@ describe('item frames', () => {
     expect(html(createCanvasState(arrangement), registry)).toMatch(/hq-canvas-card is-missing.*<strong title="x @ r9">x @ r9<\/strong>/u);
   });
 
+  it('keeps an adjacent artboard title clear of a compact caption while preserving the keyboard name and capture', () => {
+    const arrangement = sampleArrangement();
+    const { registry } = setup();
+    const second = { ...arrangement.artboards[0]!, id: artboardId('second'), name: 'Mobile', frame: rect(0, 460, 1000, 400) };
+    const board = { ...arrangement, artboards: [second], items: [{ ...arrangement.items[0]!, artboardId: null, frame: rect(40, 40, 480, 300) }] };
+    const renderAt = (zoom: number) => <CanvasView state={createCanvasState(board, { camera: { x: 0, y: 0, zoom } })}
+      registry={registry} platform="other" dispatch={noop} renderers={{ 'synthetic-views': () => <img alt="Original" /> }} />;
+    const { container, rerender } = render(renderAt(0.25));
+    expect(screen.getByText('Mobile')).toBeTruthy();
+    const frame = screen.getByRole('button', { name: 'Home v1' });
+    expect(frame.querySelector('img')?.alt).toBe('Original');
+    expect(container.querySelector('.hq-canvas-small-label')).toBeNull();
+    rerender(renderAt(0.48));
+    expect(container.querySelector('.hq-canvas-small-label')?.textContent).toBe('Home v1');
+    expect(frame.querySelector('.hq-canvas-caption')).toBeNull();
+  });
+
   it('says whether the grid is showing and whether items snap to it', () => {
     const { state, registry } = setup();
     expect(html(state, registry)).toContain('data-grid="on"');
+    for (const zoom of [0.25, 0.48, 1]) {
+      const markup = html(reduceCanvas(state, { type: 'camera', camera: { x: 0, y: 0, zoom } }), registry);
+      const pitch = Number(markup.match(/--hq-canvas-grid:(\d+)/u)?.[1]);
+      expect(pitch % state.history.present.grid.size).toBe(0);
+      expect(pitch * zoom).toBeGreaterThanOrEqual(18);
+    }
     const far = reduceCanvas(state, { type: 'camera', camera: { x: 0, y: 0, zoom: 0.02 } });
     expect(html(far, registry)).toContain('data-grid="off"');
   });

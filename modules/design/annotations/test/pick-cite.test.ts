@@ -33,7 +33,7 @@ describe('Pick and Cite are separate', () => {
   });
 
   test('no other tool accepts agent events', () => {
-    for (const tool of [null, 'ink', 'box', 'arrow', 'label', 'eraser'] as const) {
+    for (const tool of [null, 'comment', 'ink', 'box', 'arrow', 'label', 'eraser'] as const) {
       const state = withTool(freshEditor(), tool);
       for (const event of [pickEvent, citeEvent]) {
         const result = reduce(state, { type: 'agent-event', id: nextId(), event, frame: frame() });

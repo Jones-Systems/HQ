@@ -98,8 +98,42 @@ it('workspace-scoped Work references stay current after a Design project switch;
   await waitFor(() => expect(open).toHaveBeenCalledOnce());
   expect(open.mock.calls[0]![1]).toBe('item/one'); expect(notice).not.toHaveBeenCalled();
   port.open({ ...envelope, domain: 'design', kind: 'section', projectId: 'design-a' }, back);
+  port.open({ ...envelope, domain: 'design', kind: 'section', projectId: 'hq-local' }, back);
   port.open({ ...envelope, projectId: 'other' }, back);
-  expect(notice).toHaveBeenCalledTimes(2); expect(open).toHaveBeenCalledOnce();
+  expect(design.resolve).not.toHaveBeenCalled();
+  expect(notice).toHaveBeenCalledTimes(3); expect(open).toHaveBeenCalledOnce();
+});
+const wikiPage: ReferenceEnvelope = {
+  ...envelope, domain: 'wiki', kind: 'page', entityId: 'bl/index.md', title: 'Home',
+  returnDestination: { domain: 'wiki', destination: 'page/bl/index.md' },
+};
+const fromCard = { label: 'Card', to: { domain: 'work', destination: 'item/one' } } as const;
+it('keeps foreign Wiki envelopes out of the local provider even when their project is selected', async () => {
+  const wiki = { domain: 'wiki' as const, kinds: ['page'], find: vi.fn(), resolve: vi.fn() };
+  const open = vi.fn(), notice = vi.fn();
+  const port = createReferencePort([wiki], { projectId: () => 'design-b', open, notice });
+  for (const foreign of [{ ...wikiPage, projectId: 'design-b' }, { ...wikiPage, workspaceId: 'elsewhere' }]) {
+    expect((await port.resolve(foreign)).status).toBe('unknown');
+    port.open(foreign, fromCard);
+  }
+  await waitFor(() => expect(notice).toHaveBeenCalledTimes(2));
+  expect(wiki.resolve).not.toHaveBeenCalled();
+  expect(open).not.toHaveBeenCalled();
+});
+it.each([
+  { destination: 'page/appdev/index.md' },
+  { destination: 'page/bl/other.md' },
+  { targetProjectId: 'design-b' },
+  { observedAt: new Date(0).toISOString() },
+])('rejects a mismatched or stale Wiki page resolution %o', async override => {
+  const now = RESOLUTION_MAX_AGE + 1;
+  const resolve = vi.fn(async () => ({ status: 'available' as const, observedAt: new Date(now).toISOString(), destination: 'page/bl/index.md', ...override }));
+  const open = vi.fn(), notice = vi.fn();
+  const port = createReferencePort([{ domain: 'wiki', kinds: ['page'], find: vi.fn(), resolve }], { projectId: () => 'design-b', open, notice }, () => now);
+  port.open(wikiPage, fromCard);
+  await waitFor(() => expect(notice).toHaveBeenCalledOnce());
+  expect(resolve).toHaveBeenCalledOnce();
+  expect(open).not.toHaveBeenCalled();
 });
 it('App keeps Work references openable after a Design project switch and gives Work the workspace scope', async () => {
   mount();

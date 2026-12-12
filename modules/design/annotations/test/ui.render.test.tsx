@@ -29,8 +29,13 @@ describe('annotation views', () => {
     expect(button(markup, 'pick')).toContain('aria-pressed="true"');
     expect(button(markup, 'cite')).toContain('aria-pressed="false"');
     for (const tool of ['ink', 'box', 'arrow', 'label', 'eraser']) expect(button(markup, tool)).toContain('aria-pressed="false"');
-    expect(markup).toMatch(/<button[^>]*disabled=""[^>]*>Undo<\/button>/u);
-    expect(markup).toMatch(/<button(?![^>]*disabled)[^>]*>Redo<\/button>/u);
+    const buttons = markup.match(/<button\b[^>]*>.*?<\/button>/gu) ?? [];
+    const undo = buttons.find((item) => item.includes('aria-label="Undo"'));
+    const redo = buttons.find((item) => item.includes('aria-label="Redo"'));
+    expect(undo).toContain('<span>Undo</span>');
+    expect(undo).toContain('disabled=""');
+    expect(redo).toContain('<span>Redo</span>');
+    expect(redo).not.toContain('disabled');
   });
 
   test('static captures disable Pick and Cite with a reason', () => {

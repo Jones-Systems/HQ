@@ -1,6 +1,6 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import type { KeyboardEvent } from 'react';
-import { Button, InlineNotice, Skeleton, StateView, useToast } from '@hq/ui';
+import { Button, InlineNotice, Skeleton, StateView, TextField, useToast } from '@hq/ui';
 import type {
   ClockPort, ComponentId, ComponentSource, DesignSystem, MotionStudy, PropValues, RenderInput, VariantId, VariantSet,
 } from '../src/contract.ts';
@@ -12,6 +12,7 @@ import type { ComponentLibrary } from '../src/workspace/library.ts';
 import { ComponentSurface } from './ComponentSurface.tsx';
 import type { StageBackdrop } from './ComponentSurface.tsx';
 import { HeldBlueprint } from './HeldBlueprint.tsx';
+import { larkspurIllustration } from './LarkspurIllustration.tsx';
 import { MotionPlayer } from './MotionPlayer.tsx';
 import { PropsPanel } from './PropsPanel.tsx';
 import { SegmentedControl } from './SegmentedControl.tsx';
@@ -33,15 +34,26 @@ export interface ComponentsWorkspaceProps {
   /** Optional host capability. Capability-free previews omit it and show the token value instead. */
   readonly copyTokenId?: (id: string) => Promise<void>;
   readonly runner?: ComponentRunnerPort;
+  /** Set by the host only in the in-memory Larkspur project. Durable projects can use the same component IDs. */
+  readonly larkspurSample?: boolean;
   readonly library: ComponentLibrary;
   readonly clock: ClockPort;
   /** Resolved HQ chrome appearance; previews keep their own color scheme. */
   readonly appearance: 'light' | 'dark';
   /** Queues the shown component and variant for a Taste rating. Omit it and the action is not offered. */
   readonly onSendToTaste?: (subject: ComponentTasteSubject) => void;
+  /**
+   * Which view is showing, when the host's route decides it. Without it the tabs keep their own state (isolated previews).
+   * With it, choosing a tab or a library entry asks the host to navigate through `onNavigate` instead of changing it here.
+   */
+  readonly view?: ComponentsView;
+  /** The library entry the route names. Unknown to this library, it is said so and the first entry is shown instead. */
+  readonly itemId?: string | null;
+  readonly onNavigate?: (next: { readonly view: ComponentsView; readonly itemId?: ComponentId }) => void;
 }
 
-type Tab = 'components' | 'tokens' | 'motion';
+export type ComponentsView = 'components' | 'tokens' | 'motion';
+type Tab = ComponentsView;
 const TABS: readonly { readonly id: Tab; readonly label: string }[] = [
   { id: 'components', label: 'Components' },
   { id: 'tokens', label: 'Tokens' },
@@ -84,23 +96,76 @@ function onTabKey(event: KeyboardEvent<HTMLButtonElement>, current: Tab, choose:
   choose((TABS[next] as { id: Tab }).id);
 }
 
-/** Library: component names with their ids in mono. A strip of chips in a narrow column, a list beside the stage when wide. */
-function LibraryNav({ catalog, current, onOpen }: { readonly catalog: readonly CatalogEntry[]; readonly current: ComponentId | null; readonly onOpen: (id: ComponentId) => void }) {
-  return <nav className="hqc-library" aria-label="Components">
-    <p className="hqc-eyebrow">Library · {catalog.length}</p>
-    <ul>
-      {catalog.map((entry) => <li key={entry.id}>
-        <button type="button" className="hqc-lib-item hq-press" aria-current={current === entry.id ? 'true' : undefined} title={`${entry.id} · r${entry.revision} · ${entry.variantCount} variants`} onClick={() => onOpen(entry.id)}>
+/** Filter the catalog without changing the routed component or discarding work in the inspector. */
+function LibraryNav({ id, hidden, catalog, current, onOpen }: {
+  readonly id: string;
+  readonly hidden: boolean;
+  readonly catalog: readonly CatalogEntry[];
+  readonly current: ComponentId | null;
+  readonly onOpen: (id: ComponentId) => void;
+}) {
+  const [filter, setFilter] = useState('');
+  const search = useRef<HTMLInputElement>(null);
+  const list = useRef<HTMLUListElement>(null);
+  const query = filter.trim().toLowerCase();
+  const results = catalog.filter((entry) => entry.name.toLowerCase().includes(query) || entry.id.toLowerCase().includes(query));
+  const clear = () => { setFilter(''); search.current?.focus(); };
+  return <nav className="hqc-library" aria-label="Components" id={id} hidden={hidden}>
+    <div className="hqc-filter">
+      <TextField ref={search} type="search" label="Filter components" hideLabel placeholder="Filter components" value={filter}
+        aria-describedby={`${id}-hint`} onChange={(event) => setFilter(event.currentTarget.value)}
+        onKeyDown={(event) => {
+          if (event.nativeEvent.isComposing) return;
+          if (event.key === 'Escape' && filter !== '') {
+            event.preventDefault();
+            event.stopPropagation();
+            clear();
+          } else if (event.key === 'ArrowDown' && results.length > 0) {
+            event.preventDefault();
+            list.current?.querySelector('button')?.focus();
+          } else if (event.key === 'Enter' && results.length === 1 && results[0]) {
+            event.preventDefault();
+            onOpen(results[0].id);
+          }
+        }} />
+      <span className="hq-sr-only" id={`${id}-hint`}>Search by name or ID. Down moves to results. Enter opens a single match. Escape clears.</span>
+      <span className="hqc-meta" role="status">{query ? `${results.length} of ${catalog.length}` : `${catalog.length} component${catalog.length === 1 ? '' : 's'}`}</span>
+    </div>
+    {results.length === 0 ? <div className="hqc-no-results">
+      <p className="hqc-note">No matches</p>
+      <Button size="sm" variant="ghost" onClick={clear}>Clear filter</Button>
+    </div> : <ul ref={list}>
+      {results.map((entry) => <li key={entry.id}>
+        <button type="button" className="hqc-lib-item hq-press" aria-current={current === entry.id ? 'true' : undefined}
+          title={`${entry.name} · ${entry.id} · r${entry.revision} · ${entry.variantCount} variants`} onClick={() => onOpen(entry.id)}>
           <span className="hqc-lib-name">{entry.name}</span>
           <span className="hqc-lib-meta hqc-mono">{entry.id}</span>
         </button>
       </li>)}
-    </ul>
+    </ul>}
   </nav>;
+}
+
+function PanelToggle({ id, label, open, onToggle }: {
+  readonly id: string;
+  readonly label: 'Library' | 'Inspector';
+  readonly open: boolean;
+  readonly onToggle: () => void;
+}) {
+  const action = `${open ? 'Hide' : 'Show'} ${label.toLowerCase()}`;
+  return <Button size="sm" variant="ghost" title={action} aria-label={action} aria-expanded={open} aria-controls={id} onClick={onToggle}>
+    <svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.3">
+      <rect x="1.5" y="2" width="13" height="12" rx="2" />
+      <path d={label === 'Library' ? 'M6 2v12' : 'M10 2v12'} />
+    </svg>
+    <span>{label}</span>
+  </Button>;
 }
 
 interface StageProps {
   readonly selection: Selection;
+  readonly larkspurSample: boolean;
+  readonly placementKey: string;
   readonly input: RenderInput;
   readonly systems: readonly DesignSystem[];
   readonly tokens: Readonly<Record<string, string>>;
@@ -112,31 +177,37 @@ interface StageProps {
   readonly onSendToTaste: ComponentsWorkspaceProps['onSendToTaste'];
 }
 
-/** The stage block: meta row, backdrop and width presets, then the surface. Nothing in it is ever transformed. */
-function Stage({ selection, input, systems, tokens, runner, backdrop, width, onBackdrop, onWidth, onSendToTaste }: StageProps) {
+/** Keep the surface host and its ancestors untransformed for overlay placement. */
+function Stage({ selection, larkspurSample, placementKey, input, systems, tokens, runner, backdrop, width, onBackdrop, onWidth, onSendToTaste }: StageProps) {
   const { source } = selection;
   const variantName = selection.variants?.variants.find((variant) => variant.id === input.variantId)?.name ?? 'Base';
   const changes = useChangeFlash(`${source.componentId}:${source.revision}`, input.props);
   const used = useMemo(() => tokensUsedBy(systems, source.componentId, tokens), [systems, source.componentId, tokens]);
+  const illustration = larkspurSample && runner === undefined ? larkspurIllustration(input) : null;
+  const tools = <div className="hqc-stage-tools">
+    <SegmentedControl label="Backdrop" options={BACKDROPS} value={backdrop} onChange={onBackdrop} />
+    <SegmentedControl label="Width" options={WIDTHS} value={width} onChange={onWidth} />
+  </div>;
   return <div className="hqc-stage-block">
     <div className="hqc-stage-head">
-      <span className="hqc-mono hqc-meta">{source.componentId} · r{source.revision} · {source.digest.slice(7, 17)}…</span>
+      <h2 className="hqc-stage-title"><strong>{source.name}</strong> <span>{variantName} · r{source.revision}</span></h2>
       {onSendToTaste === undefined ? null : <Button size="sm" onClick={() => onSendToTaste({
         componentId: source.componentId, name: source.name, revision: source.revision, variantId: input.variantId, variantName,
       })} title="Queue this component and variant for a Taste rating">Rate taste</Button>}
     </div>
-    <div className="hqc-stage-tools">
-      <SegmentedControl label="Backdrop" options={BACKDROPS} value={backdrop} onChange={onBackdrop} />
-      <SegmentedControl label="Width" options={WIDTHS} value={width} onChange={onWidth} />
-    </div>
-    <ComponentSurface source={source} input={input} runner={runner} backdrop={backdrop}
-      held={<HeldBlueprint source={source} variantName={variantName} variantKey={input.variantId ?? '~base'} props={input.props} width={width} tokens={used} changes={changes} />} />
+    {illustration === null && tools}
+    <ComponentSurface source={source} input={input} runner={runner} backdrop={backdrop} placementKey={placementKey}
+      illustration={illustration !== null} afterFrame={illustration !== null && tools}
+      held={<HeldBlueprint source={source} variantName={variantName} variantKey={input.variantId ?? '~base'} props={input.props}
+        width={width} tokens={used} changes={changes} illustration={illustration} />} />
   </div>;
 }
 
-export function ComponentsWorkspace({ library, clock, appearance, runner, onSendToTaste, copyTokenId }: ComponentsWorkspaceProps) {
+export function ComponentsWorkspace({ library, clock, appearance, runner, larkspurSample = false, onSendToTaste, copyTokenId, view, itemId = null, onNavigate }: ComponentsWorkspaceProps) {
   const toast = useToast();
-  const [tab, setTab] = useState<Tab>('components');
+  const [ownTab, setOwnTab] = useState<Tab>('components');
+  const tab = view ?? ownTab;
+  const setTab = (next: Tab) => { if (onNavigate !== undefined && view !== undefined) onNavigate({ view: next }); else setOwnTab(next); };
   const [catalog, setCatalog] = useState<readonly CatalogEntry[]>([]);
   const [systems, setSystems] = useState<readonly DesignSystem[]>([]);
   const [studies, setStudies] = useState<readonly MotionStudy[]>([]);
@@ -151,7 +222,13 @@ export function ComponentsWorkspace({ library, clock, appearance, runner, onSend
   const [backdrop, setBackdrop] = useState<StageBackdrop>('grid');
   const [width, setWidth] = useState<WidthPreset>('fit');
   const tabRefs = useRef<Partial<Record<Tab, HTMLButtonElement | null>>>({});
-  const openTicket = useRef(0);
+  const [ownItem, setOwnItem] = useState<ComponentId | null>(null);
+  const [openError, setOpenError] = useState<ComponentId | null>(null);
+  const [openAttempt, setOpenAttempt] = useState(0);
+  const [libraryOpen, setLibraryOpen] = useState(true);
+  const [inspectorOpen, setInspectorOpen] = useState(true);
+  const libraryId = useId();
+  const inspectorId = useId();
   const tokens = useTokens(systems);
 
   useEffect(() => {
@@ -182,24 +259,30 @@ export function ComponentsWorkspace({ library, clock, appearance, runner, onSend
     return () => { live = false; };
   }, [library, reloadKey]);
 
-  const open = useCallback(async (id: ComponentId) => {
-    const ticket = ++openTicket.current;
-    try {
-      const session = await library.getSession(id);
-      const revision = session?.revision ?? (await library.revisions(id)).at(-1);
-      if (revision === undefined) return;
-      const source = await library.getSource(id, revision);
-      const variants = await library.getVariants(source);
-      if (ticket !== openTicket.current) return;
-      setSelection({ source, variants, variantId: session?.variantId ?? null, overrides: session?.overrides ?? {} });
-    } catch {
-      if (ticket === openTicket.current) toast.error(`Could not open ${id}`, { id: 'hqc-open', description: 'The stage keeps showing what was open before.' });
-    }
-  }, [library, toast]);
-
+  // One request belongs to one destination. Returning to the current component also cancels an outstanding open.
+  const current = selection?.source.componentId;
+  const routed = catalog.find((entry) => entry.id === (itemId ?? ownItem ?? current))?.id;
+  const unknownItem = loaded && itemId !== null && routed === undefined ? itemId : null;
+  const target = routed ?? catalog[0]?.id;
   useEffect(() => {
-    if (selection === null && catalog[0] !== undefined) void open(catalog[0].id);
-  }, [catalog, selection, open]);
+    setOpenError(null);
+    if (tab !== 'components' || target === undefined || current === target) return;
+    let live = true;
+    void (async () => {
+      const session = await library.getSession(target);
+      const revision = session?.revision ?? (await library.revisions(target)).at(-1);
+      if (revision === undefined) throw new Error('Missing component revision');
+      const source = await library.getSource(target, revision);
+      const variants = await library.getVariants(source);
+      if (live) setSelection({ source, variants, variantId: session?.variantId ?? null, overrides: session?.overrides ?? {} });
+    })().catch(() => { if (live) setOpenError(target); });
+    return () => { live = false; };
+  }, [library, tab, target, current, openAttempt]);
+
+  const openEntry = (id: ComponentId) => {
+    if (onNavigate !== undefined && view !== undefined) onNavigate({ view: 'components', itemId: id });
+    else setOwnItem(id);
+  };
 
   const study = studies[studyIndex];
   useEffect(() => {
@@ -238,19 +321,25 @@ export function ComponentsWorkspace({ library, clock, appearance, runner, onSend
   const retry = () => setReloadKey((key) => key + 1);
 
   return <div className="hqc-root" data-appearance={appearance}>
-    <div className="hqc-tabs" role="tablist" aria-label="Components and motion">
-      {TABS.map((item) => <button
-        key={item.id}
-        ref={(element) => { tabRefs.current[item.id] = element; }}
-        type="button"
-        role="tab"
-        id={`hqc-tab-${item.id}`}
-        aria-selected={tab === item.id}
-        aria-controls={`hqc-panel-${item.id}`}
-        tabIndex={tab === item.id ? 0 : -1}
-        onClick={() => setTab(item.id)}
-        onKeyDown={(event) => onTabKey(event, tab, choose)}
-      >{item.label}</button>)}
+    <div className="hqc-toolbar">
+      <div className="hqc-tabs" role="tablist" aria-label="Components and motion">
+        {TABS.map((item) => <button
+          key={item.id}
+          ref={(element) => { tabRefs.current[item.id] = element; }}
+          type="button"
+          role="tab"
+          id={`hqc-tab-${item.id}`}
+          aria-selected={tab === item.id}
+          aria-controls={`hqc-panel-${item.id}`}
+          tabIndex={tab === item.id ? 0 : -1}
+          onClick={() => setTab(item.id)}
+          onKeyDown={(event) => onTabKey(event, tab, choose)}
+        >{item.label}</button>)}
+      </div>
+      {tab === 'components' && catalog.length > 0 && <div className="hqc-panel-toggles" role="group" aria-label="Workspace panels">
+        <PanelToggle id={libraryId} label="Library" open={libraryOpen} onToggle={() => setLibraryOpen(!libraryOpen)} />
+        {selection !== null && <PanelToggle id={inspectorId} label="Inspector" open={inspectorOpen} onToggle={() => setInspectorOpen(!inspectorOpen)} />}
+      </div>}
     </div>
     {loadError !== null && loaded ? <InlineNotice tone="danger" title="Could not load components"
       actions={[{ label: 'Retry', onAction: retry, busy: reloading, busyLabel: 'Retrying' }]}>
@@ -265,31 +354,52 @@ export function ComponentsWorkspace({ library, clock, appearance, runner, onSend
       <Skeleton shape="block" height="220px" />
     </div> : null}
 
+    {loaded && tab === 'components' && unknownItem !== null ? <InlineNotice tone="warning" title="That component isn’t in this library">
+      “{unknownItem}” isn’t one of this project’s components, so the first one is shown. Pick another from the library.
+    </InlineNotice> : null}
+    {tab === 'components' && openError !== null && <InlineNotice tone="danger" title={`Could not open ${openError}`}
+      actions={[{ label: 'Retry', onAction: () => setOpenAttempt((attempt) => attempt + 1) }]}>
+      {selection === null ? 'Try again or choose another component.' : `Still showing ${selection.source.name}.`}
+    </InlineNotice>}
     {loaded && tab === 'components' ? <div role="tabpanel" id="hqc-panel-components" aria-labelledby="hqc-tab-components" className="hqc-bench">
-      {catalog.length === 0 ? <p className="hqc-note">No components yet.</p> : <>
-        <LibraryNav catalog={catalog} current={selection?.source.componentId ?? null} onOpen={(id) => void open(id)} />
-        {selection === null || input === null ? <div className="hqc-loading hqc-bench-loading" aria-busy="true">
+      {catalog.length === 0 ? <div className="hqc-empty">
+        <p className="hqc-note">This project has no components yet. Components are listed here once the project has them.</p>
+        <div className="hqc-empty-actions">
+          <Button size="sm" onClick={() => setTab('tokens')}>See tokens</Button>
+          <Button size="sm" onClick={() => setTab('motion')}>See motion studies</Button>
+        </div>
+      </div> : <>
+        <LibraryNav id={libraryId} hidden={!libraryOpen} catalog={catalog} current={current ?? null} onOpen={openEntry} />
+        {selection === null || input === null ? (openError === null && <div className="hqc-loading hqc-bench-loading" aria-busy="true">
           <Skeleton shape="block" height="96px" />
           <Skeleton shape="block" height="220px" />
-        </div> : <>
-          <VariantStrip source={selection.source} variants={selection.variants} variantId={input.variantId}
-            onSelect={(variantId) => update({ ...selection, variantId })} />
-          <Stage selection={selection} input={input} systems={systems} tokens={tokens} runner={runner}
-            backdrop={backdrop} width={width} onBackdrop={setBackdrop} onWidth={setWidth} onSendToTaste={onSendToTaste} />
-          <PropsPanel
-            source={selection.source}
-            variants={selection.variants}
-            variantId={input.variantId}
-            overrides={selection.overrides}
-            resolved={input.props}
-            onOverrides={(overrides) => update({ ...selection, overrides })}
-          />
+        </div>) : <>
+          <section className="hqc-preview" aria-label="Component preview" aria-busy={current !== target && openError === null}>
+            <Stage selection={selection} input={input} systems={systems} tokens={tokens} runner={runner} larkspurSample={larkspurSample}
+              placementKey={`${libraryOpen}-${inspectorOpen}`} backdrop={backdrop} width={width}
+              onBackdrop={setBackdrop} onWidth={setWidth} onSendToTaste={onSendToTaste} />
+            <VariantStrip source={selection.source} variants={selection.variants} variantId={input.variantId}
+              onSelect={(variantId) => update({ ...selection, variantId })} />
+          </section>
+          <div id={inspectorId} className="hqc-inspector" hidden={!inspectorOpen}>
+            <PropsPanel key={selection.source.digest}
+              source={selection.source}
+              variants={selection.variants}
+              variantId={input.variantId}
+              overrides={selection.overrides}
+              resolved={input.props}
+              onOverrides={(overrides) => update({ ...selection, overrides })}
+            />
+          </div>
         </>}
       </>}
     </div> : null}
 
     {loaded && tab === 'tokens' ? <div role="tabpanel" id="hqc-panel-tokens" aria-labelledby="hqc-tab-tokens">
-      {systems.length === 0 ? <p className="hqc-note">No design systems yet.</p> : systems.map((system) => <TokenBoard key={system.id} system={system} copyTokenId={copyTokenId} />)}
+      {systems.length === 0 ? <div className="hqc-empty">
+        <p className="hqc-note">This project has no design system yet, so there are no tokens to show. Tokens appear here when it has one.</p>
+        <div className="hqc-empty-actions"><Button size="sm" onClick={() => setTab('components')}>Back to components</Button></div>
+      </div> : systems.map((system) => <TokenBoard key={system.id} system={system} copyTokenId={copyTokenId} />)}
     </div> : null}
 
     {loaded && tab === 'motion' ? <div role="tabpanel" id="hqc-panel-motion" aria-labelledby="hqc-tab-motion">
@@ -299,7 +409,10 @@ export function ComponentsWorkspace({ library, clock, appearance, runner, onSend
           {studies.map((item, index) => <option key={item.id} value={index}>{item.title}</option>)}
         </select>
       </label> : null}
-      {study === undefined ? <p className="hqc-note">No motion studies yet.</p> : <MotionPlayer
+      {study === undefined ? <div className="hqc-empty">
+        <p className="hqc-note">This project has no motion studies yet. A study replays how one component moves; it needs a component to study.</p>
+        <div className="hqc-empty-actions"><Button size="sm" onClick={() => setTab('components')}>Back to components</Button></div>
+      </div> : <MotionPlayer
         study={study}
         target={motionTarget === null || motionInput === null ? null : { source: motionTarget, input: motionInput }}
         clock={clock}

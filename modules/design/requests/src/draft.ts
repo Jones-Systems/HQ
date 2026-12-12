@@ -2,7 +2,7 @@ import {
   DRAFT_PRIVACY, DRAFT_SCHEMA,
   type AnnotationId, type AnnotationRef, type AttachmentCandidate, type AttachmentId, type ClarificationId,
   type DecisionPacket, type Destination, type DraftId, type DraftPhase, type EvidenceId, type EvidenceRef,
-  type PacketLink, type RequestContent, type RequestDraft, type RequestId, type ReviewLink, type SourceRef, type VersionId,
+  type PacketLink, type RequestContent, type RequestDraft, type RequestId, type ReviewEvent, type ReviewLink, type SourceRef, type VersionId,
 } from './contract.ts';
 import { canonicalize } from './jcs.ts';
 import { ValidationError, parseDraft } from './validate.ts';
@@ -131,6 +131,23 @@ export function freezeBlockers(draft: RequestDraft, head: DecisionPacket | null)
 
 export function linkOf(packet: DecisionPacket): PacketLink {
   return { packetId: packet.packetId, authoringDigest: packet.authoringDigest };
+}
+
+export function sameDraftIdentity(a: RequestDraft, b: RequestDraft): boolean {
+  return a.requestId === b.requestId && a.draftId === b.draftId && a.createdAt === b.createdAt && a.origin === b.origin
+    && canonicalize(a.continuesFrom) === canonicalize(b.continuesFrom)
+    && canonicalize(a.review) === canonicalize(b.review);
+}
+
+/** Edits preserve the identity assigned by the originating freeze or review. */
+export function linkedToHead(draft: RequestDraft, continuation: RequestDraft | undefined, reviews: readonly ReviewEvent[]): boolean {
+  if (!continuation) return draft.origin === 'initial' && draft.continuesFrom === null && draft.review === null;
+  if (draft.origin === 'continuation') return sameDraftIdentity(draft, continuation);
+  if (draft.requestId !== continuation.requestId || canonicalize(draft.continuesFrom) !== canonicalize(continuation.continuesFrom)) return false;
+  return draft.origin === 'revision' && reviews.some(event => event.decision === 'revise'
+    && event.requestId === draft.requestId && event.revisionDraftId === draft.draftId && event.at === draft.createdAt
+    && event.eventId === draft.review?.reviewEventId && event.candidateId === draft.review?.candidateId
+    && canonicalize(event.packet) === canonicalize(draft.continuesFrom));
 }
 
 /**

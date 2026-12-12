@@ -5,6 +5,7 @@
 import {
   pageKeyEquals,
   pageKeyId,
+  type BacklinkEntry,
   type BlockNode,
   type HeadingNode,
   type InlineNode,
@@ -43,6 +44,28 @@ export function blockText(block: BlockNode): string {
 }
 
 const squash = (text: string): string => text.replace(/\s+/gu, ' ').trim();
+
+export interface GraphNode {
+  readonly key: PageKey;
+  readonly label: string;
+  readonly direction: 'both' | 'in' | 'out';
+}
+
+/** One hop over the supplied records. A label never establishes identity or resolves an ambiguous edge. */
+export function pageGraph(page: Pick<Page, 'key' | 'outLinks'>, backlinks: readonly BacklinkEntry[]): readonly GraphNode[] {
+  const nodes = new Map<string, GraphNode>();
+  for (const { source, title } of backlinks) {
+    if (!pageKeyEquals(source, page.key)) nodes.set(pageKeyId(source), { key: source, label: title, direction: 'in' });
+  }
+  for (const { target, text } of page.outLinks) {
+    if (target.kind !== 'page' || pageKeyEquals(target.key, page.key)) continue;
+    const id = pageKeyId(target.key);
+    const previous = nodes.get(id);
+    if (previous === undefined) nodes.set(id, { key: target.key, label: text, direction: 'out' });
+    else if (previous.direction === 'in') nodes.set(id, { ...previous, direction: 'both' });
+  }
+  return [...nodes.values()];
+}
 
 /** Cuts at a word boundary and adds an ellipsis; never splits a surrogate pair. */
 export function clip(text: string, max: number): string {

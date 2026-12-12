@@ -5,11 +5,12 @@ import { createElement as h, type ReactElement } from 'react';
 
 export const ICON_NAMES = [
   'back', 'forward', 'home', 'search', 'history', 'topics', 'page', 'settings', 'chevron-right', 'chevron-down',
-  'external', 'link', 'missing', 'refresh', 'close', 'menu', 'check', 'alert', 'info', 'folder', 'ambiguous', 'outline',
+  'external', 'link', 'missing', 'refresh', 'close', 'menu', 'check', 'alert', 'info', 'folder', 'ambiguous', 'outline', 'graph',
 ] as const;
 export type IconName = (typeof ICON_NAMES)[number];
 
 const PATHS: Readonly<Record<IconName, readonly string[]>> = {
+  graph: ['M8 11 15 6M8 13l7 5', 'M8 12a2.5 2.5 0 1 1-5 0 2.5 2.5 0 0 1 5 0Z', 'M20 5a2.5 2.5 0 1 1-5 0 2.5 2.5 0 0 1 5 0Z', 'M20 19a2.5 2.5 0 1 1-5 0 2.5 2.5 0 0 1 5 0Z'],
   back: ['M15 18 9 12l6-6'],
   forward: ['m9 18 6-6-6-6'],
   home: ['M4 11.5 12 5l8 6.5', 'M6.5 10v9h11v-9', 'M10 19v-5h4v5'],

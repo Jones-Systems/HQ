@@ -50,6 +50,7 @@ export function planFlatAdoption(library: LibraryState): FlatAdoptionPlan {
   const records = Object.values(library.references).sort((a, b) => a.id.localeCompare(b.id));
   for (const record of records) {
     if (record.tombstonedAt !== null) { skipped.push({ id: record.id, code: 'tombstoned' }); continue; }
+    if (record.kind === 'link') { skipped.push({ id: record.id, code: 'link-only' }); continue; }
     if (record.asset !== null && !INERT_MEDIA_TYPES.includes(record.asset.mediaType)) {
       skipped.push({ id: record.id, code: 'executable-or-unsupported-media-type' });
       continue;

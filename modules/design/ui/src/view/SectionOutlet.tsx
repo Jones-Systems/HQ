@@ -1,9 +1,10 @@
-import { lazy, Suspense, useMemo, useState, type ComponentType, type LazyExoticComponent } from 'react';
+import { lazy, useLayoutEffect, useMemo, useState, type ComponentType, type LazyExoticComponent } from 'react';
 import type { ProjectContext, ResolvedAppearance } from '@hq/contracts';
 import { ErrorBoundary, InlineNotice, Skeleton } from '@hq/ui';
 import type { DesignLocation, DesignSectionProps, SectionStateHandle } from '../../contract.ts';
 import type { RegisteredSection } from '../registry.ts';
 import { surfaceProps } from '../theme.ts';
+import { Opening } from './Opening.tsx';
 
 export type SectionView = ComponentType<DesignSectionProps>;
 
@@ -16,6 +17,16 @@ function lazyView(section: RegisteredSection<SectionView>): LazyExoticComponent<
     lazyViews.set(section, view);
   }
   return view;
+}
+
+// The session owns one stable handle per project and section. A committed
+// visit skips the extra loading frame on return. Never cache the UI or data.
+const visits = new WeakMap<SectionStateHandle, { project: string; view: LazyExoticComponent<SectionView> }>();
+function SectionContent({ view: View, props }: { view: LazyExoticComponent<SectionView>; props: DesignSectionProps }) {
+  useLayoutEffect(() => {
+    visits.set(props.state, { project: props.context.id, view: View });
+  }, [props.state, props.context.id, View]);
+  return <View {...props} />;
 }
 
 /** Shaped like a section (heading row, then content blocks) and shown only when loading takes a moment. */
@@ -62,9 +73,11 @@ export function SectionOutlet({ section, context, appearance, state, sub, subExp
     surface: surfaceProps,
     onCommand: (listener: (commandId: string) => void) => onCommand(section.id, listener),
   }), [context, appearance, section.id, state, sub, subExplicit, navigateSub, navigate, propose, onCommand]);
+  const last = visits.get(state);
   return <ErrorBoundary resetKeys={[section.id, context.id, attempt]} fallback={() => <SectionFailed title={section.title} retry={retry} />}>
-    <Suspense fallback={<SectionLoading title={section.title} />}>
-      <View {...props} />
-    </Suspense>
+    <Opening key={JSON.stringify([context.id, section.id, attempt])} fallback={<SectionLoading title={section.title} />}
+      visited={last?.view === View && last.project === context.id}>
+      <SectionContent view={View} props={props} />
+    </Opening>
   </ErrorBoundary>;
 }

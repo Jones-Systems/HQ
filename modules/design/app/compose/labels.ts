@@ -4,7 +4,7 @@
  */
 import type { ProvenanceKind } from '../../canvas/src/contract.ts';
 
-export type DataStatus = 'fake' | 'synthetic' | 'cached' | 'workspace';
+export type DataStatus = 'fake' | 'synthetic' | 'sample' | 'cached' | 'workspace';
 
 export interface EvidenceTag {
   readonly status: DataStatus;
@@ -14,6 +14,8 @@ export interface EvidenceTag {
 
 export const FAKE_TAG: EvidenceTag = Object.freeze({ status: 'fake', text: 'FAKE — synthetic, in-memory, not durable' });
 export const SYNTHETIC_TAG: EvidenceTag = Object.freeze({ status: 'synthetic', text: 'Synthetic fixture — not real project data' });
+/** The session-only sample project: fictional, held in memory, never written to the workspace. */
+export const SAMPLE_TAG: EvidenceTag = Object.freeze({ status: 'sample', text: 'Sample workspace — fictional, kept in memory for this session only' });
 export const CACHED_TAG: EvidenceTag = Object.freeze({ status: 'cached', text: 'Cached snapshot — not refreshed on open' });
 export const WORKSPACE_TAG: EvidenceTag = Object.freeze({ status: 'workspace', text: 'Workspace record' });
 

@@ -1,9 +1,10 @@
 // What a view may do: read through the injected service (through the session cache), ask the root to navigate, and
-// use the two host affordances the shell may inject: toasts and "open Wiki settings". Nothing else is reachable.
+// use optional host affordances for toasts, settings and reference navigation.
 
 import type { PageKey, WikiNamespace, WikiService } from '../../contract/src/index.ts';
 import type { WikiCache } from './cache.ts';
-import type { WikiSession } from './session.ts';
+import type { WikiPlace, WikiSession } from './session.ts';
+import type { WikiStatus } from './status.ts';
 
 export interface WikiToastAction {
   readonly label: string;
@@ -39,12 +40,25 @@ export interface WikiHostAffordances {
   readonly openSettings?: (() => void) | null;
 }
 
+export interface WorkMatch {
+  readonly id: string;
+  readonly title: string;
+  readonly open: () => void;
+}
+
+export type WikiWorkLookup = (query: string, returnDestination: string) => Promise<readonly WorkMatch[]>;
+
 export interface ViewCtx {
   readonly service: WikiService;
   /** Session-wide response cache: instant Back, link previews and keeping what loaded when a request fails. */
   readonly cache: WikiCache;
   /** Session state that survives the module remounting: history, recent pages, filter, scroll positions. */
   readonly session: WikiSession;
+  readonly place: WikiPlace;
+  readonly back: (() => void) | null;
+  readonly focusSearch: () => void;
+  readonly findWork?: WikiWorkLookup | null;
+  readonly status?: WikiStatus;
   /** Null when the host injected none. Calls never throw into the view. */
   readonly toast: WikiToastPort | null;
   /** Null when the host injected none; views then omit the action instead of showing a control that cannot work. */
@@ -52,7 +66,7 @@ export interface ViewCtx {
   readonly openHome: () => void;
   readonly openPage: (key: PageKey) => void;
   /** `replace` updates the current search entry instead of adding one (search as you type). */
-  readonly openSearch: (query: string, options?: { readonly replace?: boolean }) => void;
-  readonly openTopics: (namespace: WikiNamespace) => void;
+  readonly openSearch: (query: string, options?: { readonly replace?: boolean; readonly namespace?: WikiNamespace }) => void;
+  readonly openTopics: (namespace: WikiNamespace, topicId?: string) => void;
   readonly openAmbiguity: (label: string, candidates: readonly PageKey[]) => void;
 }

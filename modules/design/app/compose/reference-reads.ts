@@ -96,7 +96,7 @@ async function referenceRecord(value: LibraryState, record: ReferenceRecord | un
 }
 
 /** Authoritative observations only: no caches, repair, fake fallback, or execution capability. */
-export function createDesignReferenceReads(records: WorkspaceRecords | null): DesignReferenceReads {
+export function createDesignReferenceReads(records: WorkspaceRecords | null, { includeVersions = true } = {}): DesignReferenceReads {
   return {
     async read(kind, entityId, project) {
       if (records === null) return { status: 'unavailable' };
@@ -125,9 +125,11 @@ export function createDesignReferenceReads(records: WorkspaceRecords | null): De
         if (result.status === 'unavailable') throw new Error('Design reference observation incomplete');
         if (result.status === 'found' && result.record.projectId === project && !result.record.archived) found.push(result.record);
       };
-      const versions = await content(o, project);
-      if (!versions) throw new Error('Design project content unavailable');
-      for (const version of versions.versions) add(versionRecord(versions, version.id));
+      if (includeVersions) {
+        const versions = await content(o, project);
+        if (!versions) throw new Error('Design project content unavailable');
+        for (const version of versions.versions) add(versionRecord(versions, version.id));
+      }
       for (const id of await o.store().listRequests()) {
         // A record may be unresolved without making other records unavailable.
         let result: DesignReferenceRead;

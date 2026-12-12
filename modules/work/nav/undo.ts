@@ -20,7 +20,8 @@ export function isUndoKey(event: Pick<KeyboardEvent, 'ctrlKey' | 'metaKey' | 'sh
 
 /** Whether the Work-level handler should take this keydown. */
 export function shouldUndo(event: KeyboardEvent): boolean {
-  if (!isUndoKey(event)) return false;
+  if (!isUndoKey(event) || event.repeat) return false;
+  if (event.target instanceof Element && event.target.closest('dialog, [role="dialog"], [role="menu"]')) return false;
   // React shares one synthetic event across the bubble path; the native flag is the one inner handlers set.
   if (event.isDefaultPrevented() || event.nativeEvent.defaultPrevented) return false;
   return !isTypingControl(event.target);

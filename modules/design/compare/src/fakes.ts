@@ -135,7 +135,7 @@ function escapeXml(value: string): string {
 
 /** Renders a synthetic capture as an SVG data URL (CSP allows `img-src data:`). */
 export function syntheticCaptureSvg(capture: StaticCapture): string {
-  const { width, height } = capture.contentSize;
+  const { width, height } = capture.contentSize ?? { width: capture.viewport.w, height: capture.viewport.h };
   const rects = syntheticBlocks(`${capture.versionId}`, capture.viewport, height).map((block) => {
     const label = block.text === undefined ? ''
       : `<text x="${block.x + 12}" y="${block.y + 28}" font-family="sans-serif" font-size="16" fill="#ffffff">${escapeXml(block.text)}</text>`;
@@ -150,7 +150,10 @@ export function createFakeCaptureImages(): CaptureImagePort & { readonly reads: 
   const reads: string[] = [];
   return {
     reads,
-    async readCapture(capture) { reads.push(capture.captureId); return { src: syntheticCaptureSvg(capture) }; },
+    async readCapture(capture) {
+      reads.push(capture.captureId);
+      return { src: syntheticCaptureSvg(capture), ...(capture.contentSize ? { imageSize: capture.contentSize } : {}) };
+    },
   };
 }
 

@@ -1,16 +1,17 @@
 import { Button, FieldError, fieldErrorProps, IconButton, Presence, StatusIndicator, type StatusTone } from '@hq/ui';
 import { useEffect, useId, useRef, useState } from 'react';
 import { APP_PLATFORMS } from '../../../references/src/contract.ts';
-import { normalizeUrl, platformName } from '../../../references/src/provenance.ts';
-import { defaultTitle, localDateTimeValue, queueCounts, QUEUE_STATUS_LABELS, type QueueItem, type QueueStatus } from './queue.ts';
+import { normalizeLinkUrl, platformName } from '../../../references/src/provenance.ts';
+import { parsePatterns } from '../../../references/ui/view-model.ts';
+import { defaultTitle, localDateTimeValue, queueCounts, QUEUE_STATUS_LABELS, remainingBatch, type QueueItem, type QueueStatus } from './queue.ts';
 import type { ImportFields, ScreenshotImporter } from './use-screenshot-importer.ts';
 
 /** Mirrors the library's app-id rule so a mistake is caught beside its field; the library still validates on save. */
 const APP_ID = /^[A-Za-z0-9][A-Za-z0-9._-]{0,199}$/u;
 
-type FieldName = 'title' | 'capturedAt' | 'url' | 'appName' | 'appId';
+type FieldName = 'title' | 'capturedAt' | 'url' | 'appName' | 'appId' | 'patterns';
 type FieldErrors = Partial<Record<FieldName, string>>;
-const FIELD_ORDER: readonly FieldName[] = ['title', 'capturedAt', 'url', 'appName', 'appId'];
+const FIELD_ORDER: readonly FieldName[] = ['title', 'capturedAt', 'url', 'appName', 'appId', 'patterns'];
 
 const STATUS_TONES: Readonly<Record<QueueStatus, StatusTone>> = {
   waiting: 'neutral', importing: 'neutral', saved: 'success', 'kept-existing': 'info', failed: 'danger', unknown: 'unknown',
@@ -36,6 +37,7 @@ export function ScreenshotImport({ importer, disabled, onOpenImports }: Screensh
   const [appName, setAppName] = useState('');
   const [appId, setAppId] = useState('');
   const [screen, setScreen] = useState('');
+  const [patterns, setPatterns] = useState('');
   const [applyToRest, setApplyToRest] = useState(false);
   // While a "use these details for the rest" run is going, the queue rows are the progress; the form steps aside.
   const [batching, setBatching] = useState(false);
@@ -45,40 +47,53 @@ export function ScreenshotImport({ importer, disabled, onOpenImports }: Screensh
   const title = own ? own.title : current ? defaultTitle(current.name) : '';
   const capturedAt = own ? own.capturedAt : current ? localDateTimeValue(current.file.lastModified) : '';
   const captureEdited = own?.edited ?? false;
-  const remaining = items.filter((item) => item.status === 'waiting' && item.id !== current?.id).length;
+  const remaining = current ? remainingBatch(items, current).length : 0;
   const rest = applyToRest && remaining > 0;
   const blocked = disabled || needsReload;
 
   useEffect(() => { if (!busy) setBatching(false); }, [busy]);
+  useEffect(() => {
+    setSourceKind('url');
+    setUrl(current?.sourceUrl ?? '');
+    setApplyToRest(false);
+  }, [current?.sourceUrl]);
+  useEffect(() => {
+    setPatterns('');
+    setErrors({});
+    if (current?.sourceUrl) queueMicrotask(() => form.current?.querySelector('input')?.focus());
+  }, [current?.id]);
 
   const clearError = (field: FieldName) => setErrors((previous) => previous[field] === undefined ? previous : { ...previous, [field]: undefined });
   const edit = (patch: Partial<typeof draft>) => {
     if (current) setDraft({ forId: current.id, title, capturedAt, edited: captureEdited, ...patch });
   };
 
-  const validate = (): FieldErrors => {
+  const validate = (patternError?: string): FieldErrors => {
     const found: FieldErrors = {};
     if (title.trim() === '') found.title = 'Add a title for this image.';
     if (captureEdited && !Number.isFinite(new Date(capturedAt).getTime())) found.capturedAt = 'Choose a valid capture date and time.';
     if (sourceKind === 'url') {
       if (url.trim() === '') found.url = 'Add the address of the website this came from.';
-      else if (normalizeUrl(url.trim()) === null) found.url = 'Use a full address that starts with http:// or https://, for example https://example.com.';
+      else if (normalizeLinkUrl(url.trim()) === null) found.url = 'Use a full address that starts with http:// or https://, for example https://example.com.';
     } else {
       if (appName.trim() === '') found.appName = 'Add the name of the app.';
       if (appId.trim() === '') found.appId = 'Add the bundle or package ID.';
       else if (!APP_ID.test(appId.trim())) found.appId = 'Use letters, numbers, dots, hyphens or underscores, for example com.example.app.';
     }
+    if (patternError) found.patterns = patternError;
     return found;
   };
 
   const submit = () => {
     if (!current || busy || blocked) return;
-    const found = validate();
+    const parsed = parsePatterns(patterns);
+    const found = validate(parsed.error);
     setErrors(found);
     const invalid = FIELD_ORDER.find((field) => found[field] !== undefined);
     if (invalid) { document.getElementById(`${id}-${invalid}`)?.focus(); return; }
     const fields: ImportFields = {
       title,
+      tags: parsed.tags,
       ...(captureEdited ? { capturedAt: new Date(capturedAt).toISOString() } : {}),
       source: sourceKind === 'url' ? { kind: 'url', url: url.trim() }
         : { kind: 'app', platform, appName: appName.trim(), appId: appId.trim(), ...(screen.trim() ? { screen: screen.trim() } : {}) },
@@ -169,11 +184,20 @@ export function ScreenshotImport({ importer, disabled, onOpenImports }: Screensh
                     <input id={`${id}-screen`} maxLength={300} value={screen} disabled={busy} onChange={(event) => setScreen(event.currentTarget.value)} />
                   </div>
                 </>}
+              <div className="hq-refs-field hq-refs-import-wide">
+                <label htmlFor={`${id}-patterns`}>Patterns (optional)</label>
+                <input id={`${id}-patterns`} value={patterns} disabled={busy} placeholder="Onboarding, checkout"
+                  {...fieldErrorProps(`${id}-patterns-error`, errors.patterns)}
+                  onChange={(event) => { setPatterns(event.currentTarget.value); clearError('patterns'); }} />
+                <FieldError id={`${id}-patterns-error`}>{errors.patterns}</FieldError>
+              </div>
               {remaining > 0 && <label className="hq-refs-check hq-refs-import-wide">
                 <input type="checkbox" checked={applyToRest} disabled={busy} onChange={(event) => setApplyToRest(event.currentTarget.checked)} />
-                <span>Use these source details for the rest <span className="hq-refs-muted">({remaining} more, titled from their file names)</span></span>
+                <span>Use these source details for the rest <span className="hq-refs-muted">({remaining} more with these patterns, titled from their file names)</span></span>
               </label>}
-              <p className="hq-refs-import-wide">Capture date starts with the file modification date; adjust it if needed. Publication rights start as unknown. This imports a static image; it does not run the app or website.</p>
+              <p className="hq-refs-import-wide">Choose images you’re allowed to use. Check the capture date against the file date. Imported screenshots are static and publication rights start as unknown.
+                {sourceKind === 'url' && url.includes('#') && ' Screenshots use the address before #.'}
+              </p>
               <div className="hq-refs-import-actions hq-refs-import-wide">
                 <Button type="submit" variant="primary" busy={busy} busyLabel="Importing screenshot" disabled={busy || blocked}>
                   {rest ? `Import ${remaining + 1} images` : 'Import image'}

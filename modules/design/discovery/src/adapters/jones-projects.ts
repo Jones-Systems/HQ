@@ -1,5 +1,6 @@
 import { hostId, rootId, isoTime, isBoundedText, type CatalogSnapshot, type HostId, type RootId, type IsoTime, type MetadataValue } from '../contract.ts';
 import { deriveSourceProjectId, normalizeRemote } from '../identity.ts';
+import { LOCAL_HOST_ID } from './local-directory.ts';
 
 export interface RegistryContext {
   readonly hostId: HostId;
@@ -38,13 +39,30 @@ export function registryList(value: unknown, max = 1000): unknown[] {
   return value;
 }
 
-export function registryUrl(value: unknown, base?: string): string {
+function registryAddress(value: unknown, base?: string): URL {
   const text = registryText(value);
   if (/\s|\\/u.test(text)) throw new TypeError('Invalid URL');
   const url = new URL(text, base);
-  if (url.username || url.password || (url.protocol !== 'https:' && !(url.protocol === 'http:'
-    && ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname)))) throw new TypeError('Unsupported URL');
-  return registryText(url.href);
+  if (url.username || url.password || !['http:', 'https:'].includes(url.protocol)) throw new TypeError('Unsupported URL');
+  registryText(url.href);
+  return url;
+}
+
+function supportedUrl(url: URL): string {
+  if (url.protocol === 'http:' && !['localhost', '127.0.0.1', '[::1]'].includes(url.hostname)) throw new TypeError('Unsupported URL');
+  return url.href;
+}
+
+export function registryUrl(value: unknown, base?: string): string {
+  return supportedUrl(registryAddress(value, base));
+}
+
+/** Compare URL-canonical hosts, including alternate IPv4 spellings and IPv4-mapped IPv6. */
+export function isJonesLocalAddress(url: URL): boolean {
+  const host = url.hostname.replace(/\.+$/u, '');
+  return ['localhost', 'localhost.localdomain', 'ip6-localhost', 'ip6-loopback'].includes(host) || host.endsWith('.localhost') || host === '0.0.0.0' || /^127\.\d+\.\d+\.\d+$/u.test(host)
+    || host === '[::]' || host === '[::1]' || /^\[::(?:ffff:)?7f[\da-f]{2}:[\da-f]{1,4}\]$/u.test(host)
+    || host === '[::ffff:0:0]';
 }
 
 export interface JonesProjectsRead {
@@ -52,7 +70,10 @@ export interface JonesProjectsRead {
     readonly id: string;
     readonly title: string;
     readonly workspaceRoot: string;
-    readonly repositoryIdentity: null | {
+    readonly archivedAt?: string | null;
+    readonly deletedAt?: string | null;
+    readonly removedAt?: string | null;
+    readonly repositoryIdentity?: null | {
       readonly canonicalKey: string;
       readonly locator: { readonly remoteName: string; readonly remoteUrl: string; readonly source: string };
     };
@@ -78,7 +99,7 @@ export async function mapJonesProjects(input: JonesProjectsRead, supplied: Regis
   const context = registryContext(supplied);
   const data = registryObject(input);
   if (coverage.complete !== undefined && typeof coverage.complete !== 'boolean') throw new TypeError('Invalid completeness');
-  if (data.nextCursor !== null && (!Number.isSafeInteger(data.nextCursor) || Number(data.nextCursor) < 0)) throw new TypeError('Invalid page cursor');
+  if (data.nextCursor !== null && (!Number.isSafeInteger(data.nextCursor) || Number(data.nextCursor) <= 0)) throw new TypeError('Invalid page cursor');
   const seen = new Set<string>();
   const entries = [];
   for (const item of registryList(data.projects)) {
@@ -86,9 +107,10 @@ export async function mapJonesProjects(input: JonesProjectsRead, supplied: Regis
     const id = registryId(project.id);
     if (seen.has(id)) throw new TypeError('Duplicate project ID');
     seen.add(id);
+    if (project.deletedAt != null || project.archivedAt != null || project.removedAt != null) continue;
     registryText(project.workspaceRoot);
     let repoIdentity: { localOnly: boolean; normalizedRemote?: string } = { localOnly: true };
-    if (project.repositoryIdentity !== null) {
+    if (project.repositoryIdentity != null) {
       const identity = registryObject(project.repositoryIdentity);
       registryText(identity.canonicalKey);
       const locator = registryObject(identity.locator);
@@ -104,24 +126,32 @@ export async function mapJonesProjects(input: JonesProjectsRead, supplied: Regis
       repoIdentity = { localOnly: false, normalizedRemote };
     }
     const previews = new Set<string>();
+    let hostLocalPreview = false;
     const scriptIds = new Set<string>();
     for (const item of registryList(project.scripts, 100)) {
       const script = registryObject(item);
       const scriptId = registryId(script.id);
       if (scriptIds.has(scriptId)) throw new TypeError('Duplicate script ID');
       scriptIds.add(scriptId);
-      if (script.previewUrl !== undefined && script.previewUrl !== null) previews.add(registryUrl(script.previewUrl));
+      if (script.previewUrl != null) {
+        const url = registryAddress(script.previewUrl);
+        if (context.hostId !== LOCAL_HOST_ID && isJonesLocalAddress(url)) hostLocalPreview = true;
+        else previews.add(supportedUrl(url));
+      }
       if (script.autoOpenPreview !== undefined && script.autoOpenPreview !== null && typeof script.autoOpenPreview !== 'boolean') throw new TypeError('Invalid autoOpenPreview');
     }
-    const metadata: Record<string, MetadataValue> = { sourceKind: 'jones-project', launchStatus: 'unavailable', holdReason: 'No declared preview URL' };
-    if (previews.size === 1) {
+    const metadata: Record<string, MetadataValue> = { sourceKind: 'jones-project', launchStatus: 'unavailable', holdReason: 'Declare a preview URL in the Jones project' };
+    if (hostLocalPreview) {
+      metadata.experienceKind = 'website';
+      metadata.holdReason = 'Loopback points to the Jones host. Set one HTTPS preview URL reachable from this device.';
+    } else if (previews.size === 1) {
       metadata.launchUrl = [...previews][0]!;
       metadata.experienceKind = 'website';
       metadata.launchStatus = 'available';
       delete metadata.holdReason;
     } else if (previews.size > 1) {
       metadata.experienceKind = 'website';
-      metadata.holdReason = 'Multiple preview URLs require explicit binding';
+      metadata.holdReason = 'Multiple preview URLs require explicit binding. Set one HTTPS preview URL in the Jones project.';
     }
     entries.push({ hostId: context.hostId, rootId: context.rootId,
       sourceProjectId: await deriveSourceProjectId(context.hostId, context.rootId, id), relativePath: id,

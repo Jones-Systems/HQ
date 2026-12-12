@@ -10,7 +10,10 @@ export async function boundedResponse(response: Response, limit = MAX_WIRE_BYTES
   } finally { await reader.cancel().catch(() => {}); reader.releaseLock(); }
   return Buffer.concat(chunks).toString('utf8');
 }
-export interface McpClient { call(tool: string, args: Record<string, unknown>, signal?: AbortSignal): Promise<unknown>; inspect?(): Promise<{ descriptor: unknown; tools: unknown }> }
+export interface McpClient {
+  call(tool: string, args: Record<string, unknown>, signal?: AbortSignal): Promise<unknown>;
+  inspect?(options?: { descriptorOnly: true; signal: AbortSignal }): Promise<{ descriptor: unknown; tools: unknown }>;
+}
 export function createMcpClient(options: { base: string; token: () => Promise<string>; unauthorized: () => void; fetch?: FetchPort }): McpClient {
   const fetcher = options.fetch ?? fetch; let next = 0, session: string | null = null, ready: Promise<void> | undefined;
   async function rpc(method: string, params: unknown, notify = false, signal?: AbortSignal): Promise<unknown> {
@@ -33,12 +36,12 @@ export function createMcpClient(options: { base: string; token: () => Promise<st
     ready ??= rpc('initialize', { protocolVersion: '2025-03-26', capabilities: {}, clientInfo: { name: 'hq-design', version: '1' } }).then(() => rpc('notifications/initialized', {}, true)).then(() => {});
     await ready;
   }
-  return { async inspect() {
+  return { async inspect(read) {
     await initialize();
-    const response = await fetcher(new URL('/.well-known/t3/environment', options.base), { redirect: 'error', signal: AbortSignal.timeout(20000) });
+    const response = await fetcher(new URL('/.well-known/t3/environment', options.base), { redirect: 'error', signal: read?.signal ?? AbortSignal.timeout(20000) });
     if (!response.ok) { await response.body?.cancel(); throw Error('Descriptor unavailable'); }
     const descriptor: unknown = JSON.parse(await boundedResponse(response));
-    return { descriptor, tools: await rpc('tools/list', {}) };
+    return { descriptor, tools: read?.descriptorOnly ? undefined : await rpc('tools/list', {}) };
   }, async call(tool, args, signal) {
     await initialize();
     const result = await rpc('tools/call', { name: tool, arguments: args }, false, signal);
@@ -47,6 +50,12 @@ export function createMcpClient(options: { base: string; token: () => Promise<st
     if (value === undefined && Array.isArray(result.content)) {
       const block = result.content.find(v => record(v) && v.type === 'text' && typeof v.text === 'string');
       if (record(block)) value = JSON.parse(String(block.text));
+    }
+    if (result.isError !== undefined && result.isError !== false) {
+      // Only an explicit delivery rejection code can carry meaning on an MCP error.
+      if (result.isError === true && (tool === 't3_thread_send' || tool === 't3_thread_launch')
+        && record(value) && typeof value.code === 'string') return { code: value.code };
+      throw Error('MCP tool unavailable');
     }
     if (value === undefined) throw Error('Malformed tool result');
     return value;

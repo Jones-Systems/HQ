@@ -60,11 +60,25 @@ export interface CanvasItemRef {
 export interface Placement {
   readonly id: CanvasItemId;
   readonly ref: CanvasItemRef;
+  /** Optional board label. The provider's title and immutable ref never change. */
+  readonly label?: string;
   readonly frame: Rect;
   readonly artboardId: ArtboardId | null;
   readonly locked: boolean;
   readonly hidden: boolean;
 }
+
+/** A sketch between two specific placements, independent of a saved flow and its hotspots. */
+export interface BoardConnection {
+  readonly from: CanvasItemId;
+  readonly to: CanvasItemId;
+  readonly label: string;
+}
+
+export const MAX_NODES = 20_000;
+export const MAX_LABEL = 200;
+export const validLabel = (name: string): boolean =>
+  name.trim().length > 0 && name.length <= MAX_LABEL && !/[\u0000-\u001f\u007f]/u.test(name);
 
 export interface Artboard {
   readonly id: ArtboardId;
@@ -88,6 +102,7 @@ export interface CanvasArrangement {
   readonly grid: GridSettings;
   readonly artboards: readonly Artboard[];
   readonly items: readonly Placement[];
+  readonly connections?: readonly BoardConnection[];
 }
 
 /**

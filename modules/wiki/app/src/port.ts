@@ -13,8 +13,27 @@ export type WikiHostPort = {
   readonly [K in WikiServiceMethodName]: (...args: Parameters<WikiService[K]>) => Promise<unknown>;
 };
 
-/** Structurally identical to `ModulePort` in `@hq/contracts`; T2 proves assignability when it mounts Wiki. */
+/** Only the shell can resolve a reference and decide whether to navigate. */
+type Domain = 'design' | 'social' | 'work' | 'wiki';
+interface Reference {
+  readonly version: 1;
+  readonly domain: Domain;
+  readonly projectId: string;
+  readonly kind: string;
+  readonly entityId: string;
+  readonly title: string;
+  readonly returnDestination: { readonly domain: Domain; readonly destination: string };
+}
+
+interface WikiReferenceNavigation {
+  find(query: string, scope: { projectId: string; domains: readonly ['work']; kinds: readonly ['item']; limit: number }): Promise<readonly Reference[]>;
+  open(reference: Reference, returnTo: { label: string; to: { domain: 'wiki'; destination: string } }): void;
+}
+
+/** Structural subset of `ModulePort` in `@hq/contracts`; T2 proves assignability when it mounts Wiki. */
 export interface WikiModulePort {
+  readonly references?: WikiReferenceNavigation;
+  readonly returnContext?: { readonly label: string };
   readonly context: { readonly id: string; readonly name: string };
   readonly destination: string;
   readonly appearance: 'light' | 'dark';

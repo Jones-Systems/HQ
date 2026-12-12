@@ -1,17 +1,18 @@
 # Reference graph
 
-Purpose: browse site/page and app/flow/screen hierarchy, immutable captures,
-rights and availability; inspect anchors and pin an exact capture to the open
-project. Selection and navigation do not launch work.
+Browse the site/page and app/flow/screen hierarchy, inspect captures, rights,
+availability and anchors, and pin an exact capture to an open project.
+Selection and navigation do not launch work.
 
 ## Reach, drive and reset
 
 [ReferenceGraphPanel](../../modules/design/references/ui/ReferenceGraphPanel.tsx)
 owns local subject/capture selection and observes the graph service.
 [ReferenceGraphView](../../modules/design/references/ui/ReferenceGraphView.tsx)
-owns presentation. Known entry points:
+owns the tree and detail presentation. The same graph also supplies an
+ordered flow viewer to the library.
 
-- The real References section in Design → Resources → References, including
+- Desktop Design → Inspiration → References, including
   restored destination, palette and reference-navigation routes described in
   [the library map](references.md). `hideWhenEmpty` suppresses an empty graph,
   except when an access banner needs to be shown. Native/real-store paths are
@@ -32,10 +33,33 @@ selection. Reload resets in-memory fixtures and selection; panel display
 preferences survive reload. Follow the combined recipe's owned-origin and
 exact-process cleanup rules, not a shared-state reset.
 
-Other source-known states: standalone empty message, read-only/future-schema
-banner with Reload, no-project disabled pin, missing blobs, unavailable sources,
-selected capture anchors and already-pinned captures. The rendered/Node tests
-cover their named semantics; they are not all browser-verified here.
+Other source states include a standalone empty message, access banner with
+Reload, disabled pin without a project, missing blobs, unavailable sources,
+selected capture anchors and already-pinned captures. Close tries to focus the
+current subject row before clearing selection. Focus restoration is unverified.
+
+[Packet intake](references.md#bring-in-a-packet) can populate an empty graph.
+Check capture metadata and media availability separately. A graph entry can
+exist without an image. The [Canvas provider](../../modules/design/app/compose/reference-canvas.ts)
+lists explicit project uses and eligible whole-capture pins. An anchor pin
+alone does not list the capture. Restricted images withhold their preview.
+Placing a reference is a separate board edit. **Open References** returns to
+the library.
+
+## Browse a reference flow
+
+For app flows with screens, use View flow in Subject details, or use the
+library’s Flow button for one flow and Browse flows for several. The
+[flow viewer](../../modules/design/references/ui/ReferenceFlowViewer.tsx)
+walks declared screen order and uses the latest live record for each step.
+Jump by number or use Previous screen and Next screen. A step with no capture
+stays in sequence. Check availability, evidence, rights and provenance before
+pinning. Pinning associates the capture with a project.
+
+The [shared viewer](surfaces-overlays.md#reference-flow-screen-viewer) supports
+Hide details, Actual size, Fit image and keyboard panning. Closing returns to
+References. The synthetic fixture includes portrait previews. Viewer navigation,
+image failures, pinning and return focus are unverified on this source.
 
 ## Layout contract
 
@@ -45,20 +69,22 @@ and tree share the section's left edge. The instruction is a full-width row
 **before** the tree/detail layout, linked to the list by `aria-describedby`.
 It disappears with selected details and is absent for an empty graph.
 
-This corrects the reproduced flex competition: at the baseline the growing tree
-pushed the unselected instruction to the far right at wide sizes and beneath the
-whole tree at 320px. Guidance describes the list; it does not need an invented
-detail placeholder box. The section's existing 20px grid gap supplies spacing.
-No new card, shared-panel, title, source or footer CSS is introduced.
+The instruction precedes the tree in reading order. The graph's layout rules
+are in [references.css](../../modules/design/references/ui/references.css).
+The subject panel and the modal screen viewer use different containers.
 
 Tree row button edges advance 16px per hierarchy depth; badge and label content
 retain the existing 8px internal inset/gaps. Selected details keep the existing
-340px panel body and 6px splitter at wide sizes. At graph container widths up to
+340px initial panel body and 6px splitter at wide sizes. At graph container widths up to
 1099px, details occupy a full-width row above the tree and the splitter is hidden;
 at 1100px they return beside the tree. Widths are container widths, not device
 names. [Shared consumers and ownership](README.md#shared-consumers) remain unchanged.
 
 ## Candidate evidence
+
+These historical measurements include earlier library and import layouts.
+See the [library guide](references.md#journeys-and-layout-anchors) for the
+source rules used by the revised grid, queue and lightbox.
 
 Observed 2026-10-20 in the local Vite 8.3.4 harness, Chromium 154, DPR 2,
 working candidate `e539430-issue20-working-a` based on

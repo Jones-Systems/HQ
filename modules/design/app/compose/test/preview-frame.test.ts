@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { describePreviewError, fitFrame, frameFullyVisible, MIN_STAGE_HEIGHT, reviewBeside, stageHeightBudget, STAGE_GUTTER } from '../preview-frame.ts';
+import { capturePoint, describePreviewError, fitFrame, frameFullyVisible, isViewportImage, MIN_STAGE_HEIGHT,
+  reviewBeside, stageHeightBudget, STAGE_GUTTER, validRegion, withinCapture } from '../preview-frame.ts';
 
 const desktop = { w: 1024, h: 720 };
 const phone = { w: 390, h: 844 };
@@ -34,6 +35,28 @@ test('short scrollports letterbox by height and tall phones stay inside the stag
 test('the stage budget fits controls, frame and caption in one scrollport, with a floor', () => {
   assert.equal(stageHeightBudget(900, 120, 30), 900 - 120 - 30 - 2 * STAGE_GUTTER);
   assert.equal(stageHeightBudget(300, 120, 30), MIN_STAGE_HEIGHT);
+});
+
+test('a short window still fits the whole native frame between the toolbar and the caption', () => {
+  const height = stageHeightBudget(390, 122, 38);
+  const fit = fitFrame({ width: 420, height }, desktop);
+  assert.ok(fit.height + 122 + 38 + 2 * STAGE_GUTTER <= 390);
+  assert.ok(frameFullyVisible({ ...fit, x: 100, y: 122 }, [{ x: 0, y: 0, width: 520, height: 390 }]));
+});
+
+test('points on a scaled capture use document coordinates with scroll exactly once, including high DPR', () => {
+  const frame = { viewport: { ...phone, dpr: 2 as const }, scroll: { x: 7.5, y: 151 } };
+  const bounds = { x: 66, y: 30, width: 195, height: 422 };
+  assert.equal(isViewportImage(frame, 780, 1688), true);
+  assert.equal(isViewportImage(frame, 390, 844), false);
+  assert.equal(isViewportImage(frame, 780, 5000), false, 'a full-page screenshot cannot be marked as a viewport');
+  assert.deepEqual(capturePoint(frame, bounds, { x: 163.5, y: 241 }), { x: 202.5, y: 573 });
+  assert.deepEqual(capturePoint(frame, bounds, { x: 63, y: 481 }), { x: 7.5, y: 995 }, 'clamp a captured drag outside the image');
+  assert.equal(capturePoint(frame, { ...bounds, height: 0 }, { x: 1, y: 2 }), null);
+  assert.equal(capturePoint(frame, bounds, { x: Number.NaN, y: 2 }), null);
+  assert.deepEqual(withinCapture(frame, { x: 400, y: -1 }), { x: 397.5, y: 151 });
+  assert.equal(validRegion({ x: 7, y: 8 }, { x: 2, y: 1 }), true);
+  assert.equal(validRegion({ x: 7, y: 8 }, { x: 7, y: 9 }), false);
 });
 
 test('the native view shows only while the whole frame is inside the window and the scrollport', () => {

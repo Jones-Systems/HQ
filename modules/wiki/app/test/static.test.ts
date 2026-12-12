@@ -61,6 +61,13 @@ describe('renderer source', () => {
 });
 
 describe('stylesheets', () => {
+  const blocked = /@import|@font-face|url\s*\(|expression\s*\(|(?<![\w-])behavior\s*:|-moz-binding|javascript:/iu;
+  test('rejects legacy behavior declarations without rejecting scroll containment', () => {
+    assert.ok(blocked.test('.wiki-view { BeHaViOr : legacy; }'));
+    assert.ok(blocked.test('behavior:inline'));
+    assert.ok(!blocked.test('.wiki-view { overscroll-behavior: contain; }'));
+  });
+
   const entry = stripComments(read(join(SRC, 'index.ts')));
   const imported = [...entry.matchAll(/^\s*import\s*['"]([^'"]+\.css)['"]/gm)].map((m) => m[1] as string);
 
@@ -76,7 +83,7 @@ describe('stylesheets', () => {
     const css = (): string => stripComments(read(resolve(SRC, file)));
 
     test(`${file}: plain CSS with no import, remote, data or script reference`, () => {
-      assert.ok(!/@import|@font-face|url\s*\(|expression\s*\(|behavior\s*:|-moz-binding|javascript:/iu.test(css()));
+      assert.ok(!blocked.test(css()));
       assert.ok(!/https?:\/\//iu.test(css()));
     });
 

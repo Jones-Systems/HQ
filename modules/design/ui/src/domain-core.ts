@@ -1,5 +1,6 @@
 import type { RestoreResult, UiStatePort } from '../contract.ts';
 import { createSessionStore, type SessionStore } from './session.ts';
+import type { PanelLayout } from './panels.ts';
 
 /**
  * Framework-free half of the DesignDomain descriptor. It outlives every mount
@@ -15,8 +16,8 @@ export interface DesignCore {
   readonly deactivate: () => void;
 }
 
-export function createDesignCore(storage: UiStatePort | null): DesignCore {
-  const sessions = createSessionStore(storage);
+export function createDesignCore(storage: UiStatePort | null, initialPanels?: PanelLayout): DesignCore {
+  const sessions = createSessionStore(storage, initialPanels);
   return {
     sessions,
     serialize: sessions.serialize,

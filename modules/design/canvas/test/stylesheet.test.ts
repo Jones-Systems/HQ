@@ -27,7 +27,11 @@ describe('canvas stylesheet', () => {
   });
 
   it('colours with the shared roles, never a literal colour that would ignore the theme', () => {
-    const literal = [...css.matchAll(/#[0-9a-fA-F]{3,8}\b/gu)].map((match) => match[0]);
+    // The one exception is the measure hue for snap guides: a fixed pair, one value per theme, so a guide is never the
+    // selection accent or danger red. It is declared once, as a light-dark() pair, and nothing else may use a literal.
+    const guide = /--hqd-canvas-guide:\s*light-dark\(#[0-9a-fA-F]{6},\s*#[0-9a-fA-F]{6}\)/u;
+    assert.equal(css.match(new RegExp(guide, 'gu'))?.length, 1, 'the measure hue is declared once');
+    const literal = [...css.replace(guide, '').matchAll(/#[0-9a-fA-F]{3,8}\b/gu)].map((match) => match[0]);
     assert.deepEqual(literal, []);
   });
 });

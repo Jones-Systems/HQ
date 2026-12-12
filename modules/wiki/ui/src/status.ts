@@ -1,7 +1,7 @@
 // The Wiki root shares repository status with the sidebar, footer chip and Home. Per-repository state comes from the
 // index status, with the source descriptor as a fallback.
 
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   NAMESPACES,
   type IndexStatus,
@@ -90,16 +90,63 @@ function row(namespace: WikiNamespace, sources: Resource<readonly SourceDescript
   return { namespace, label, state, ...WORDS[state], pageCount, source: descriptor };
 }
 
-export function useWikiStatus(ctx: ViewCtx): WikiStatus {
+export function canBrowse(item: RepoRow): boolean {
+  return item.state === 'ready' || item.state === 'stale' || (item.state === 'building' && item.source?.freshness.graph.indexedCommit != null);
+}
+
+/** Index state is local. A successful index says nothing about the last comparison with the remote. */
+export function indexDetail(item: RepoRow): string {
+  if (item.state === 'loading') return 'Checking this repository…';
+  if (item.state === 'unavailable') return 'Check the repository in Wiki settings.';
+  if (item.state === 'unknown') return 'Index status is unknown.';
+  if (item.state === 'building') return canBrowse(item)
+    ? 'Indexing changes. You can browse the previous index.'
+    : 'Preparing the first index. Topics and search may be incomplete.';
+  if (item.pageCount === 0) return 'No pages were indexed. Check the repository and branch in Wiki settings.';
+  const local = item.state === 'stale' ? 'Search and links use an older index.' : '';
+  const remote = item.source?.freshness.content.state === 'behind' ? 'The local copy was behind at the last remote check.' : '';
+  return [local, remote].filter(Boolean).join(' ');
+}
+
+/** A deep link can mount before the host has built its index. Re-read only when a previously observed
+ * index becomes usable or changes revision, never on the initial status response or a scope change. */
+export function useIndexChange(ctx: ViewCtx, scope: readonly WikiNamespace[], refresh: () => void): void {
+  const previous = useRef(new Map<WikiNamespace, string>());
+  const rows = ctx.status?.rows ?? [];
+  useEffect(() => {
+    const next = new Map<WikiNamespace, string>();
+    let changed = false;
+    for (const row of rows) {
+      if (!scope.includes(row.namespace) || row.state === 'loading') continue;
+      const revision = canBrowse(row) ? row.source?.freshness.graph.indexedCommit ?? row.source?.commit ?? row.state : row.state;
+      const known = previous.current.get(row.namespace);
+      if (known !== undefined && known !== revision && canBrowse(row)) changed = true;
+      next.set(row.namespace, revision);
+    }
+    previous.current = next;
+    if (changed) refresh();
+  }, [rows, scope, refresh]);
+}
+
+export function useWikiStatus(ctx: Pick<ViewCtx, 'service' | 'cache'>, statusVersion = 0): WikiStatus {
   const sources = useResource(sourcesResource(ctx.service), ctx.cache);
   const index = useResource(indexStatusResource(ctx.service), ctx.cache);
   const { retry: retrySources } = sources;
   const { retry: retryIndex } = index;
+  const checked = useRef(0);
+  const refreshing = sources.refreshing || index.refreshing;
+  const pending = refreshing || sources.status === 'loading' || index.status === 'loading';
+  useEffect(() => {
+    // A retry during an older status read would join it and miss the completed index.
+    if (pending || checked.current === statusVersion) return;
+    checked.current = statusVersion;
+    retrySources();
+    retryIndex();
+  }, [statusVersion, pending, retrySources, retryIndex]);
   const [startupRetries, setStartupRetries] = useState(0);
   const mayBeStarting = index.value?.namespaces.some(({ state }) => state === 'unavailable' || state === 'building') === true
     && sources.error === null && index.error === null;
   const retryDelay = mayBeStarting ? STARTUP_RETRY_DELAYS_MS[startupRetries] : undefined;
-  const refreshing = sources.refreshing || index.refreshing;
   const hasSourcesResponse = sources.status === 'ready';
 
   useEffect(() => {

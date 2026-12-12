@@ -130,6 +130,9 @@ describe('Social workspace source selection', () => {
     expect(within(notice).getByText('Social service unreachable')).toBeTruthy();
     // A configured live service that can't be reached points at its settings.
     expect(within(notice).getByRole('button', { name: 'Open Social settings' })).toBeTruthy();
+    // Nothing is loading, so no placeholder panels sit under the failure notice, and there is one Try again.
+    expect(document.querySelector('.hq-skeleton')).toBeNull();
+    expect(screen.getAllByRole('button', { name: 'Try again' })).toHaveLength(1);
     expect(screen.queryByText(BANNER)).toBeNull();
     expect(screen.queryByText('Larkspur Tea Co.')).toBeNull();
     await user.click(within(notice).getByRole('button', { name: 'Try again' }));

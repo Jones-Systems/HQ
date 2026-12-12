@@ -25,3 +25,26 @@ it('routes shell lifecycle to native ownership even when no preview was opened t
     expect(call.mock.calls).toEqual([['deactivate', {}], ['overlay', { hidden: true }], ['overlay', { hidden: false }]]);
   } finally { vi.unstubAllGlobals(); }
 });
+
+it('revokes stale delivery status on failed refresh and ignores late successes', async () => {
+  const connected = { ok: true, value: { state: 'connected', destinations: [{ deliveryQualified: true }],
+    descriptor: { qualification: { level: 'qualified', evidenceRef: 'fixture' } } } };
+  let release!: () => void;
+  const call = vi.fn().mockResolvedValueOnce(connected)
+    .mockImplementationOnce(() => new Promise(resolve => { release = () => resolve(connected); }))
+    .mockRejectedValueOnce(Error('offline')).mockResolvedValueOnce(connected).mockResolvedValueOnce({ ok: false });
+  const runtime = createJonesConnection({ call } as unknown as JonesTransport);
+  const port = runtime.connection.transports['jones-code']!;
+  await runtime.refresh();
+  expect(runtime.connection.getCatalog().destinations).toHaveLength(1);
+  const slow = runtime.refresh();
+  await runtime.refresh();
+  release();
+  await slow;
+  expect(port.descriptor.qualification.level).toBe('unqualified');
+  expect(runtime.connection.getCatalog().destinations).toHaveLength(0);
+  await runtime.refresh();
+  expect(port.descriptor.qualification.level).toBe('qualified');
+  await runtime.refresh();
+  expect(port.descriptor.qualification.level).toBe('unqualified');
+});

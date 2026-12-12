@@ -30,8 +30,8 @@ export function rememberSection(session: SocialSession, section: SocialSection, 
 }
 
 /**
- * Chooses the brand for the domain. It scopes Overview and the project check, and it is applied once to the
- * Library and Calendar brand filters, which stay independently adjustable afterwards.
+ * Scopes Overview, Calendar and the project check together. Seed Library's independently adjustable
+ * filter and keep the standalone content calendar in sync when the domain selection changes.
  */
 export function chooseBrand(session: SocialSession, brand: string): void {
   const state = session.getState();

@@ -37,7 +37,9 @@ it('shows sanitized status; saves explicit input and clears it without URL readb
   expect(saved).toMatchObject({ tone: 'success', title: 'Social address saved', meta: 'Reload HQ to use it' });
   expect(document.activeElement).toBe(toggle);
   await waitFor(() => expect(screen.getByRole('region', { name: 'Social data source' }).classList.contains('hq-flash')).toBe(true));
-  fireEvent.click(screen.getByRole('button', { name: '← Back to Design' })); expect(onClose).toHaveBeenCalledOnce();
+  // Updated deliberately (was a Back button in the page): the page has none; Escape from outside a field leaves Settings, and the title bar's Back does the same.
+  expect(screen.queryByRole('button', { name: /Back to/ })).toBeNull();
+  fireEvent.keyDown(screen.getByRole('region', { name: 'Settings page' }), { key: 'Escape' }); expect(onClose).toHaveBeenCalledOnce();
 });
 
 it('explains rejected policy without returning an endpoint', async () => {
@@ -48,16 +50,16 @@ it('explains rejected policy without returning an endpoint', async () => {
   expect(screen.queryAllByRole('textbox').every(e => (e as HTMLInputElement).value === '')).toBe(true);
 });
 
-it('keeps a rejected save in the field and the row, and says the old address is gone', async () => {
+it('keeps a rejected save in the field and the row, once, with no toast beside it', async () => {
   const config: ServiceConfigTransport = { status: vi.fn(async () => ({ configured: false, policy: 'ok' as const, transport: null })), set: vi.fn(async () => ({ configured: false, policy: 'rejected' as const, transport: null })) };
   const { store } = renderSettings({ target: 'social' }, config);
   await screen.findAllByText('Sample data');
   fireEvent.click(screen.getByRole('button', { name: 'Change Social address' }));
   const input = screen.getByLabelText('New social base URL') as HTMLInputElement;
   fireEvent.change(input, { target: { value: 'http://example.test' } }); fireEvent.submit(input.closest('form')!);
-  await waitFor(() => expect(toastTitles(store)).toContain('Address rejected'));
-  expect(store.getSnapshot()[0]).toMatchObject({ tone: 'danger', description: expect.stringContaining('cleared the previous address') });
-  expect(input.getAttribute('aria-invalid')).toBe('true');
+  await waitFor(() => expect(input.getAttribute('aria-invalid')).toBe('true'));
+  // One surface: the field and the row carry the failure, so no toast repeats it.
+  expect(store.getSnapshot()).toEqual([]);
   expect(within(screen.getByRole('region', { name: 'Social data source' })).getByText(/That address is not allowed/)).toBeTruthy();
   expect(input.value).toBe('http://example.test');
 });
@@ -112,7 +114,7 @@ it('opens Updates from Settings and releases its subscription when another categ
   const original = Object.getOwnPropertyDescriptor(window, 'hqUpdates');
   Object.defineProperty(window, 'hqUpdates', { configurable: true, value: updates });
   try {
-    const { onClose } = renderSettings({ returnLabel: 'Work' });
+    const { onClose } = renderSettings();
     expect(updates.status).not.toHaveBeenCalled();
     const category = screen.getByRole('button', { name: 'Updates' });
     fireEvent.click(category);
@@ -124,7 +126,7 @@ it('opens Updates from Settings and releases its subscription when another categ
     fireEvent.click(screen.getByRole('button', { name: 'Appearance' }));
     expect(screen.getByRole('heading', { name: 'Appearance' })).toBeTruthy();
     expect(unsubscribe).toHaveBeenCalledOnce();
-    fireEvent.click(screen.getByRole('button', { name: '← Back to Work' }));
+    fireEvent.keyDown(screen.getByRole('region', { name: 'Settings page' }), { key: 'Escape' });
     expect(onClose).toHaveBeenCalledOnce();
   } finally {
     cleanup();
@@ -245,21 +247,19 @@ it('runs one connection check per activation and confirms reachable with a toast
   expect(screen.getByRole('region', { name: 'Social data source' }).classList.contains('hq-flash')).toBe(true);
 });
 
-it('keeps the saved address when a check fails: failure toast with Retry, mirrored inline on the row', async () => {
+it('keeps the saved address when a check fails: the row says so once, with Retry, and no toast repeats it', async () => {
   const socialCall = vi.fn(async () => ({ ok: false, kind: 'unavailable' }));
   const config: ServiceConfigTransport = { status: vi.fn(async () => configured()), set: vi.fn() };
   setBridge({ config, social: { call: socialCall }, work: { call: vi.fn() } });
   const { store } = renderSettings({ target: 'social' }, config);
   await screen.findAllByText('Set up · not checked');
   fireEvent.click(screen.getByRole('button', { name: 'Check connection for Social' }));
-  await waitFor(() => expect(store.getSnapshot()).toHaveLength(1));
-  const [failure] = store.getSnapshot();
-  expect(failure).toMatchObject({ tone: 'danger', title: "Couldn't reach Social", description: 'The saved address was kept.', action: { label: 'Retry' } });
   const row = screen.getByRole('region', { name: 'Social data source' });
-  expect(within(row).getByText("Couldn't reach Social")).toBeTruthy();
+  await within(row).findByText("Couldn't reach Social");
   expect(within(row).getByText('The saved address was kept.')).toBeTruthy();
   expect(within(row).getByText('Unreachable')).toBeTruthy();
-  await act(async () => { failure!.action!.onAction(); });
+  expect(store.getSnapshot()).toEqual([]);
+  fireEvent.click(within(row).getByRole('button', { name: 'Retry' }));
   await waitFor(() => expect(socialCall).toHaveBeenCalledTimes(2));
 });
 

@@ -103,7 +103,7 @@ function reference(key: string, value: unknown, path: string): ReferenceRecord {
   return raw as unknown as ReferenceRecord;
 }
 
-function collection(key: string, value: unknown, path: string, references: Json): ReferenceCollection {
+export function collection(key: string, value: unknown, path: string, references: Json): ReferenceCollection {
   const raw = object(value, path, ['id', 'name', 'description', 'referenceIds', 'createdAt', 'tombstonedAt']);
   check(isOpaqueId(raw.id, 'col') && raw.id === key, `${path}.id`);
   check(isText(raw.name, 200) && typeof raw.description === 'string', `${path}.name`);
@@ -112,7 +112,7 @@ function collection(key: string, value: unknown, path: string, references: Json)
   return raw as unknown as ReferenceCollection;
 }
 
-function use(key: string, value: unknown, path: string, references: Json): ReferenceUse {
+export function use(key: string, value: unknown, path: string, references: Json): ReferenceUse {
   const raw = object(value, path, ['id', 'referenceId', 'projectId', 'viewId', 'purpose', 'linkedAt', 'tombstonedAt']);
   check(isOpaqueId(raw.id, 'use') && raw.id === key, `${path}.id`);
   check(typeof raw.referenceId === 'string' && Object.hasOwn(references, raw.referenceId), `${path}.referenceId`);

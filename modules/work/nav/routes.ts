@@ -6,7 +6,8 @@ import { WORK_VIEWS } from '../views/meta';
  * Work destinations (spec.hq-social-work#iface.domain-module.001, with T4 P-8): `home` (Board), `glance`, `board`,
  * `board/by-date`, `board/week` (Plan week, flow assessment 2026-11-03), `list`, `calendar`, `calendar/<YYYY-MM>`, `timeline`, `review`, `archive`, `settings` and
  * `item/<itemId>`. `lists` is an alias of `board/by-date`; `item/<itemId>` opens the card detail over the last page;
- * `board/plan/<listBoardId>` is reserved for D-3. Destinations are module-local strings the shell stores per domain;
+ * `board/plan/weekly` also opens the date-backed week. Other list IDs are reserved for D-3.
+ * Destinations are module-local strings the shell stores per domain;
  * parsing one never writes or starts anything.
  */
 
@@ -36,7 +37,7 @@ const ORDER: readonly Omit<NavItem, 'key'>[] = [
   { page: 'archive', label: 'Archive', destination: 'archive', group: 'views' },
   { page: 'board', label: 'Status board', destination: 'board', group: 'boards' },
   { page: 'by-date', label: 'By date', destination: 'board/by-date', group: 'boards' },
-  { page: 'week', label: 'Plan week', destination: 'board/week', group: 'boards' },
+  { page: 'week', label: 'Weekly plan', destination: 'board/week', group: 'boards' },
   { page: 'settings', label: 'Planner settings', destination: 'settings', group: 'settings' },
 ];
 

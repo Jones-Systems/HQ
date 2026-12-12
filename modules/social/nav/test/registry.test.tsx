@@ -42,6 +42,7 @@ afterEach(() => {
 
 const user = () => userEvent.setup();
 const rail = () => within(screen.getByRole('navigation', { name: 'Domains' }));
+const socialNav = () => within(screen.getByRole('navigation', { name: 'Social sections' }));
 const side = () => within(screen.getByRole('complementary', { name: 'Social workspace' }));
 const main = () => screen.getByRole('main');
 const writes = () => recorded.calls().filter((call) => call.method !== 'snapshot' && call.class === 'content');
@@ -61,7 +62,7 @@ async function roundTrip(check: () => Promise<void> | void) {
   await check();
   const second = main().firstElementChild;
   await switchDomain('Work');
-  expect(screen.queryByRole('navigation', { name: 'Social' })).toBeNull();
+  expect(screen.queryByRole('navigation', { name: 'Social sections' })).toBeNull();
   await switchDomain('Social');
   expect(main().firstElementChild).not.toBe(second);
   await check();
@@ -77,7 +78,7 @@ describe('Social descriptor in the T0 registry', () => {
     render(<App />);
     await switchDomain('Social');
     expect(await screen.findByRole('heading', { level: 1, name: 'Overview' })).toBeTruthy();
-    expect(side().getByRole('button', { name: 'Overview' }).getAttribute('aria-current')).toBe('page');
+    expect(socialNav().getByRole('button', { name: 'Overview' }).getAttribute('aria-current')).toBe('page');
     expect(screen.getByRole('button', { name: /^Example workspace/u })).toBeTruthy();
     expect(screen.getByText(/^Fictional example workspace/u)).toBeTruthy();
     expect(within(screen.getByRole('region', { name: 'What Social can do here' })).getByText(/^No account connection, posting, live collection or scheduling\./u)).toBeTruthy();
@@ -90,7 +91,7 @@ describe('Social descriptor in the T0 registry', () => {
     await screen.findByRole('heading', { level: 1, name: 'Overview' });
 
     await user().selectOptions(side().getByLabelText('Brand'), FIXTURE_IDS.larkspur);
-    await user().click(side().getByRole('button', { name: 'Library' }));
+    await user().click(socialNav().getByRole('button', { name: 'Library' }));
     const filters = within(await screen.findByRole('group', { name: 'Filter drafts' }));
     await user().selectOptions(filters.getByLabelText('Channel'), 'LinkedIn');
     await user().type(filters.getByLabelText('Search'), 'autumn');
@@ -100,7 +101,7 @@ describe('Social descriptor in the T0 registry', () => {
     const callsBefore = recorded.calls().length;
 
     await roundTrip(async () => {
-      expect(side().getByRole('button', { name: 'Library' }).getAttribute('aria-current')).toBe('page');
+      expect(socialNav().getByRole('button', { name: 'Library' }).getAttribute('aria-current')).toBe('page');
       expect((side().getByLabelText('Brand') as HTMLSelectElement).value).toBe(FIXTURE_IDS.larkspur);
       const group = within(await screen.findByRole('group', { name: 'Filter drafts' }));
       expect((group.getByLabelText('Brand') as HTMLSelectElement).value).toBe(FIXTURE_IDS.larkspur);
@@ -122,26 +123,26 @@ describe('Social descriptor in the T0 registry', () => {
     render(<App />);
     await switchDomain('Social');
     await screen.findByRole('heading', { level: 1, name: 'Overview' });
-    await user().click(side().getByRole('button', { name: 'Workbenches' }));
+    await user().click(socialNav().getByRole('button', { name: 'Workbenches' }));
     await user().click(await screen.findByRole('button', { name: 'Open Writing studio' }));
     await screen.findByRole('heading', { level: 1, name: 'Writing studio' });
     await user().type(screen.getByLabelText('Rough notes'), 'A cupping hour, kept across domains');
 
     const nextMonth = monthLabel(shiftMonth(localToday(new Date()).slice(0, 7), 1));
-    await user().click(side().getByRole('button', { name: 'Calendar' }));
+    await user().click(socialNav().getByRole('button', { name: 'Calendar' }));
     await user().click(await screen.findByRole('button', { name: 'Next month' }));
     await screen.findByRole('heading', { level: 2, name: nextMonth });
-    await user().click(side().getByRole('button', { name: 'Workbenches' }));
+    await user().click(socialNav().getByRole('button', { name: 'Workbenches' }));
     await screen.findByRole('heading', { level: 1, name: 'Writing studio' });
 
     await roundTrip(async () => {
-      expect(side().getByRole('button', { name: 'Workbenches' }).getAttribute('aria-current')).toBe('page');
+      expect(socialNav().getByRole('button', { name: 'Workbenches' }).getAttribute('aria-current')).toBe('page');
       await screen.findByRole('heading', { level: 1, name: 'Writing studio' });
       expect((screen.getByLabelText('Rough notes') as HTMLTextAreaElement).value).toBe('A cupping hour, kept across domains');
     });
 
     // The Calendar item returns to the month left open, not to the default month.
-    await user().click(side().getByRole('button', { name: 'Calendar' }));
+    await user().click(socialNav().getByRole('button', { name: 'Calendar' }));
     expect(await screen.findByRole('heading', { level: 2, name: nextMonth })).toBeTruthy();
     expect(writes()).toHaveLength(0);
     expect(recorded.callsOf('execution')).toHaveLength(0);

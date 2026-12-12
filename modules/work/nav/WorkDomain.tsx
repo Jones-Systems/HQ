@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { ModulePort } from '@hq/contracts';
 import { navigateWithTransition, Splitter, StateView, type ReferencePort, type ReturnContext } from '@hq/ui';
 import { StatusBoard, SyncBanners, WorkToasts } from '../board';
@@ -14,11 +14,12 @@ import {
   itemDestination, PAGE_LABELS, pageDestination, parseWorkDestination, viewLinkDestination,
   type WorkPage, type WorkRoute,
 } from './routes';
-import { useWorkUi, workSession, type WorkUi } from './session';
+import { useWorkUi, workSession, type CaptureDraft, type WorkUi } from './session';
 import { useCssVars, useRemembered } from '../views/env';
+import { focusedOpener, focusOpener, readOffsets, restoreOffsets } from '../views/working-position';
 import { TopBarStatus } from '../board/SyncStatus';
 import { BarStatus, ExampleMarker, FilterBar } from './TopBar';
-import { WorkNav } from './WorkNav';
+import { WorkNav, type NavCounts } from './WorkNav';
 import { DetailSheet, SHEET_BREAKPOINT } from './DetailSheet';
 import { useWidth } from './useWidth';
 import { useNumberKeys } from './keys';
@@ -36,7 +37,16 @@ export { EXAMPLE_NOTE } from './TopBar';
  */
 const VIEWS_POLL_MS = 2_147_483_647;
 
+export interface WorkNavigation {
+  readonly domain: 'work';
+  readonly page: WorkPage | null;
+  readonly counts: NavCounts;
+  readonly capture: () => void;
+  readonly undo: ReturnType<typeof workUndoHandler>;
+}
+
 export interface WorkDomainProps extends ModulePort {
+  readonly presentNavigation?: (navigation: WorkNavigation) => () => void;
   readonly workExport?: WorkExportPort;
   readonly references?: ReferencePort;
   readonly returnContext?: ReturnContext;
@@ -56,7 +66,7 @@ const isPlanningView = (page: WorkPage): page is PlanningViewId => (PLANNING_VIE
  * text. Remounting, navigating and switching pages read nothing new and write nothing; a focused card-detail field is
  * still saved by the detail panel itself when focus leaves it. The Planner port has no execution member at all.
  */
-export function WorkDomain({ context, destination, navigate, now, pollMs, references, returnContext, workExport }: WorkDomainProps) {
+export function WorkDomain({ context, destination, navigate, now, pollMs, references, returnContext, workExport, presentNavigation }: WorkDomainProps) {
   const session = workSession(context.id);
   const { store, feedback, drafts, detail, ui } = session;
   const state = useWorkState(store, pollMs === undefined ? {} : { pollMs });
@@ -76,7 +86,10 @@ export function WorkDomain({ context, destination, navigate, now, pollMs, refere
   const buckets = reviewBucketsFor(live, state.confirmed?.settings ?? DEFAULT_SETTINGS, now?.() ?? new Date());
   const inboxCount = live.filter((item) => item.status === 'inbox').length;
   const reviewCount = Object.values(buckets).reduce((sum, items) => sum + items.length, 0);
-  const counts = { board: { count: inboxCount, words: `${inboxCount} in Inbox` }, review: { count: reviewCount, words: `${reviewCount} review prompts` } };
+  const counts = useMemo(() => ({
+    board: { count: inboxCount, words: `${inboxCount} in Inbox` },
+    review: { count: reviewCount, words: `${reviewCount} review prompts` },
+  }), [inboxCount, reviewCount]);
   useCssVars(rootRef, { '--wd-nav-width': `${navWidth}px`, '--wd-detail-width': `${detailWidth}px` });
   const resizeDetail = (size: number) => {
     const next = size < 112 ? 0 : Math.max(240, Math.min(640, size));
@@ -88,7 +101,7 @@ export function WorkDomain({ context, destination, navigate, now, pollMs, refere
     if (next > 0) setRestoreWidth(next);
     setNavWidth(next);
   };
-  const [dialog, setDialog] = useState<Status | null>(null);
+  const [dialog, setDialog] = useState<{ status: Status; seed?: CaptureDraft } | null>(null);
 
   const route = parseWorkDestination(destination);
   const lastRoute = parseWorkDestination(view.lastPage);
@@ -96,17 +109,70 @@ export function WorkDomain({ context, destination, navigate, now, pollMs, refere
     : route?.kind === 'item' ? (lastRoute?.kind === 'page' ? lastRoute : { kind: 'page', page: 'board' }) : null;
   const itemId = route?.kind === 'item' ? route.itemId : null;
   const pageKey = page ? pageDestination(page) : 'unknown';
+  const activePage = page?.page === 'plan' && page.planId === 'weekly' ? 'week' : page?.page;
+  const closing = useRef(false);
+  const closeItem = () => {
+    closing.current = true;
+    navigate(view.lastPage);
+  };
+
+  // A month link seeds Calendar once. Returning to a card over its Week or Day must not replay the link.
+  const [resumedMonth, setResumedMonth] = useState(() => itemId && !returnContext && page?.page === 'calendar' && page.month
+    && ui.position.scroll?.itemId === itemId && ui.position.scroll.page === pageKey ? pageKey : null);
+
+  const last = useRef({ page: pageKey, itemId });
+  useLayoutEffect(() => {
+    const root = rootRef.current;
+    if (!root) return;
+    // Take the final offsets while the scrollers still exist, even if the last scroll event hasn't fired.
+    return () => {
+      const offsets = readOffsets(root);
+      ui.position.scroll = offsets ? { ...last.current, offsets } : undefined;
+    };
+  }, [ui]);
+
+  const ready = state.confirmed !== null;
+  useLayoutEffect(() => {
+    const root = rootRef.current;
+    if (!root || !ready) return;
+    const { scroll, opener } = ui.position;
+    // Let useWidth commit the measured layout before restoring beneath a possible modal sheet.
+    if (scroll && !areaWidth && Math.round(areaRef.current?.getBoundingClientRect().width ?? 0) > 0) return;
+    ui.position.scroll = undefined;
+    if (scroll && !returnContext && scroll.page === pageKey && scroll.itemId === itemId) {
+      restoreOffsets(root, scroll.offsets);
+      if (!sheet && opener && opener.itemId === itemId) focusOpener(root, opener);
+    }
+    if (closing.current && !itemId && last.current.page === pageKey && opener && last.current.itemId === opener.itemId) {
+      focusOpener(root, opener);
+    }
+    if (resumedMonth && (pageKey !== resumedMonth || (last.current.itemId && !itemId && !closing.current))) {
+      setResumedMonth(null);
+    }
+    if (opener && (opener.itemId !== itemId || last.current.page !== pageKey || returnContext)) ui.position.opener = undefined;
+    last.current = { page: pageKey, itemId };
+    closing.current = false;
+  }, [ui, pageKey, itemId, returnContext, ready, resumedMonth, areaWidth, sheet]);
 
   // The last page is session state, so `item/<id>` opens over it. Remembering it never writes.
   useEffect(() => {
     if (route?.kind === 'page' && ui.getState().lastPage !== pageKey) ui.update({ lastPage: pageKey });
   }, [route?.kind, pageKey, ui]);
 
-  const openCapture = useCallback(() => setDialog('inbox'), []);
+  const openCapture = useCallback(() => {
+    const seed = ui.getState().capture;
+    if (!seed.sending) setDialog({ status: 'inbox', seed });
+  }, [ui]);
   useCaptureShortcut(rootRef, openCapture);
+  useLayoutEffect(() => presentNavigation?.({
+    domain: 'work', page: activePage ?? null, counts, capture: openCapture, undo: workUndoHandler(store, feedback),
+  }), [presentNavigation, activePage, counts, openCapture, store, feedback]);
 
   const links = {
-    openItem: (id: string) => navigate(itemDestination(id)),
+    openItem: (id: string) => {
+      ui.position.opener = focusedOpener(rootRef.current, id);
+      navigate(itemDestination(id));
+    },
     editDate: (id: string) => navigate(itemDestination(id)),
     capture: ({ date }: { date?: DateInput }) => {
       ui.setCapture({ date: date ?? null });
@@ -130,21 +196,22 @@ export function WorkDomain({ context, destination, navigate, now, pollMs, refere
         <SyncBanners store={store} state={state} />
         <StatusBoard
           store={store} state={state} feedback={feedback} filters={view.filters} {...(now ? { now } : {})}
-          selectedId={itemId} onOpenItem={links.openItem} onCapture={setDialog}
+          selectedId={itemId} onOpenItem={links.openItem} onCapture={(status) => setDialog({ status })}
           collapsed={view.collapsed} onCollapsedChange={(collapsed) => ui.update({ collapsed })}
         />
       </>
     );
-  } else if (isPlanningView(page.page)) {
-    body = <PlanningViews store={store} view={page.page} feedback={feedback} filters={view.filters} {...(now ? { now } : {})} pollMs={VIEWS_POLL_MS} {...links} />;
+  } else if (activePage && isPlanningView(activePage)) {
+    body = <PlanningViews store={store} view={activePage} feedback={feedback} filters={view.filters} {...(now ? { now } : {})}
+      {...(page.page === 'calendar' && page.month && pageKey !== resumedMonth ? { calendarMonth: page.month } : {})} pollMs={VIEWS_POLL_MS} {...links} />;
   } else if (page.page === 'settings') {
     body = <><SettingsPage settings={state.confirmed?.settings ?? null} loading={state.confirmed === null} /><WorkExport key={context.id} port={workExport} /></>;
   } else {
     body = (
       <StateView
-        state="unavailable" title="Proposed — not available"
-        description="Weekly plan boards (editable lists) are deferred (D-3). Nothing was changed. Use Plan week to arrange existing planning dates."
-        action={{ label: 'Open Plan week', onAction: () => go('board/week') }}
+        state="unavailable" title="Custom list unavailable"
+        description="Planner doesn’t support this list. You can arrange your existing items by date in Weekly plan."
+        action={{ label: 'Open Weekly plan', onAction: () => go('board/week') }}
       />
     );
   }
@@ -152,30 +219,30 @@ export function WorkDomain({ context, destination, navigate, now, pollMs, refere
   const cardDetail = itemId ? <CardDetail
     projectId={context.id} {...(references ? { references } : {})}
     store={store} state={state} feedback={feedback} itemId={itemId} detail={detail} {...(now ? { now } : {})}
-    onClose={() => navigate(view.lastPage)}
+    onClose={closeItem}
   /> : null;
 
   return (
     <TopBarStatus>
-    <div className="wd-domain work-ui" ref={rootRef} onKeyDown={workUndoHandler(store, feedback)}>
-      <aside className="wd-side" aria-label="Work workspace" hidden={navWidth === 0}>
-        <WorkNav current={page?.page ?? null} counts={counts} onOpen={(item) => go(item.destination)} />
-      </aside>
-      <div className="wd-nav-divider">
+    <div className="wd-domain work-ui" data-hosted-nav={presentNavigation ? '' : undefined} ref={rootRef} onKeyDown={workUndoHandler(store, feedback)}>
+      {!presentNavigation && <aside className="wd-side" aria-label="Work workspace" hidden={navWidth === 0}>
+        <WorkNav current={activePage ?? null} counts={counts} onOpen={(item) => go(item.destination)} />
+      </aside>}
+      {!presentNavigation && <div className="wd-nav-divider">
         <Splitter label="Work navigation width" value={navWidth} min={0} max={280} onResize={resizeNav} onToggle={() => resizeNav(navWidth === 0 ? restoreWidth : 0)} />
         {navWidth === 0 && <button type="button" className="wd-nav-restore" aria-label="Show Work navigation" title="Show Work navigation" onClick={() => resizeNav(restoreWidth)}>›</button>}
-      </div>
+      </div>}
       <div className="wd-main">
-        {returnContext && <p className="hq-meta">From {returnContext.label} · {returnContext.to.domain} · {returnContext.to.destination}</p>}
+        {returnContext && !presentNavigation && <p className="hq-meta">From {returnContext.label} · {returnContext.to.domain} · {returnContext.to.destination}</p>}
         <h1 className="hq-sr-only">Work · {page ? PAGE_LABELS[page.page] : 'Unknown page'}</h1>
         <div className="wd-topbar">
           <ToolbarCapture ref={captureRef} session={session} state={state} {...(now ? { now } : {})} onMore={openCapture} />
-          {page && page.page !== 'settings' && page.page !== 'plan' && <FilterBar ui={ui} filters={view.filters} state={state} />}
+          {activePage && activePage !== 'settings' && activePage !== 'plan' && <FilterBar ui={ui} filters={view.filters} state={state} />}
           <div className="wd-topbar-end"><BarStatus store={store} state={state} />{session.example && <ExampleMarker />}</div>
         </div>
         <DraftsPanel drafts={drafts} store={store} feedback={feedback} />
         <div ref={areaRef} className={`wd-workarea${itemId && !sheet ? ' wd-workarea--detail' : ''}`}>
-          <div className="wd-page" inert={Boolean(itemId && sheet)}><ScrollArea ui={ui} pageKey={pageKey} ready={state.confirmed !== null}>{body}</ScrollArea></div>
+          <div className="wd-page" inert={Boolean(itemId && sheet)}><ScrollArea ui={ui} pageKey={pageKey} ready={ready}>{body}</ScrollArea></div>
           {itemId && !sheet && <>
             <div className="wd-detail-divider">
               <Splitter label="Work detail width" value={detailWidth} min={0} max={640} side="end" onResize={resizeDetail} onToggle={() => resizeDetail(detailWidth === 0 ? detailRestore : 0)} />
@@ -185,12 +252,16 @@ export function WorkDomain({ context, destination, navigate, now, pollMs, refere
             {cardDetail}
             </div>
           </>}
-          {itemId && sheet && <DetailSheet label="Card details" onClose={() => navigate(view.lastPage)}>{cardDetail}</DetailSheet>}
+          {itemId && sheet && <DetailSheet label="Card details" onClose={closeItem}>{cardDetail}</DetailSheet>}
         </div>
       </div>
 
       <QuickCapture
-        open={dialog !== null} initialStatus={dialog ?? 'inbox'} onClose={() => setDialog(null)}
+        open={dialog !== null} initialStatus={dialog?.status ?? 'inbox'} onClose={() => setDialog(null)}
+        reviewHost={{ example: session.example, openItem: links.openItem }}
+        {...(dialog?.seed ? { seed: dialog.seed, onConsumed: () => {
+          if (ui.getState().capture === dialog.seed) ui.setCapture({ text: '', date: null, unavailable: false, error: null });
+        } } : {})}
         store={store} state={state} feedback={feedback} drafts={drafts} {...(now ? { now } : {})}
       />
       <WorkToasts store={store} state={state} feedback={feedback} />

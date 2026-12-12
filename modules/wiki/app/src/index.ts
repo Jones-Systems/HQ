@@ -24,6 +24,7 @@ import './wiki-domain.css';
 
 export { createWikiDomain } from './domain.ts';
 export type { WikiDomain, WikiDomainOptions } from './domain.ts';
+export type { WikiSourceChange } from '../../ui/src/index.ts';
 export { createWikiClient } from './client.ts';
 export { createWikiReferenceProvider, WIKI_REVISION_PREFIX } from './references.ts';
 export type {

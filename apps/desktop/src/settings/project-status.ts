@@ -1,45 +1,52 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { SourceStatus } from '@hq/contracts/catalog';
 import type { JonesStatus } from '@hq/contracts/jones-code';
+import { readStatus } from './read-status';
 
-export interface ProjectStatus {
-  /** Enrolled project sources; undefined when the native bridge is missing or its status could not be read. */
-  readonly sources: readonly SourceStatus[] | undefined;
-  readonly jones: JonesStatus | undefined;
-  /** True until the first read finishes. */
-  readonly loading: boolean;
-  readonly refresh: () => Promise<void>;
-}
+type ReadState = 'missing' | 'loading' | 'current' | 'failed';
+type ReadResult<T> = { ok: true; value: T } | { ok: false };
 
-/**
- * Read-only status of project sources and the Jones connection for the Overview. It never runs a project or sends
- * a request: it reads the same two status routes the Projects & Jones panel reads, and re-reads when that panel
- * reports a change (`hq-sources-changed`).
- */
-export function useProjectStatus(): ProjectStatus {
-  const [sources, setSources] = useState<readonly SourceStatus[]>();
-  const [jones, setJones] = useState<JonesStatus>();
-  const [loading, setLoading] = useState(true);
-  const alive = useRef(true);
+function useStatusRead<T>(read: () => Promise<ReadResult<T>> | undefined) {
+  const [value, setValue] = useState<T>();
+  const [state, setState] = useState<ReadState>('loading');
   const generation = useRef(0);
+  const accept = useCallback((next: T) => {
+    ++generation.current;
+    setValue(next);
+    setState('current');
+  }, []);
   const refresh = useCallback(async () => {
     const current = ++generation.current;
-    const bridge = window.hqServices;
-    const [sourceResult, jonesResult] = await Promise.all([
-      Promise.resolve(bridge?.sources?.call('status', {})).catch(() => undefined),
-      Promise.resolve(bridge?.jonesCode?.call('jonesCode.status', {})).catch(() => undefined),
-    ]);
-    if (!alive.current || current !== generation.current) return;
-    setSources(sourceResult?.ok ? sourceResult.value : undefined);
-    setJones(jonesResult?.ok ? jonesResult.value : undefined);
-    setLoading(false);
-  }, []);
+    const result = await readStatus(async () => (await read()) ?? null);
+    if (current !== generation.current) return;
+    if (result?.ok) accept(result.value);
+    else if (result === null) { setValue(undefined); setState('missing'); }
+    else setState('failed');
+    return result;
+  }, [read, accept]);
   useEffect(() => {
-    alive.current = true;
-    const onChange = () => { void refresh(); };
-    onChange();
-    window.addEventListener('hq-sources-changed', onChange);
-    return () => { alive.current = false; ++generation.current; window.removeEventListener('hq-sources-changed', onChange); };
+    void refresh();
+    window.addEventListener('hq-sources-changed', refresh);
+    return () => { ++generation.current; window.removeEventListener('hq-sources-changed', refresh); };
   }, [refresh]);
-  return { sources, jones, loading, refresh };
+  return { value, state, refresh, accept };
 }
+
+const readSources = () => window.hqServices?.sources?.call('status', {});
+const readJones = () => window.hqServices?.jonesCode?.call('jonesCode.status', {});
+
+/** Each bridge keeps its last read independently. A failure never turns a saved source into an empty list. */
+export function useProjectStatus() {
+  const catalog = useStatusRead<readonly SourceStatus[]>(readSources);
+  const connection = useStatusRead<JonesStatus>(readJones);
+  const refresh = useCallback(async () => {
+    const [sources, jones] = await Promise.all([catalog.refresh(), connection.refresh()]);
+    return { sources, jones };
+  }, [catalog.refresh, connection.refresh]);
+  return {
+    catalog, connection, refresh,
+    sources: catalog.value, jones: connection.value,
+    loading: catalog.state === 'loading' || connection.state === 'loading',
+  };
+}
+export type ProjectStatus = ReturnType<typeof useProjectStatus>;

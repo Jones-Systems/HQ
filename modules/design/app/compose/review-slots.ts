@@ -17,6 +17,7 @@ export type OverlayAdaptation =
     readonly status: 'ready';
     /** What the host is showing, for `AnnotationController.setFrame`. */
     readonly source: SourceFrame;
+    readonly imageOrigin: SourceFrame['scroll'];
     /**
      * Overlay geometry for `AnnotationOverlay`. Compare's overlay slot spans the whole scaled content (the
      * panel's scroller moves it), so the overlay's own scroll is zero and its zoom is compare's fit scale.
@@ -45,6 +46,7 @@ export function adaptCompareFrame(frame: CompareFrame): OverlayAdaptation {
   return {
     status: 'ready',
     source: { versionId: id, route: frame.route, state: frame.state, viewport, scroll: { x: frame.scroll.x, y: frame.scroll.y }, captureDigest: frame.captureDigest },
+    imageOrigin: { ...(frame.imageOrigin ?? { x: 0, y: 0 }) },
     overlay: { viewport, scroll: { x: 0, y: 0 }, zoom: frame.scale },
     content: { width: frame.contentSize.width, height: frame.contentSize.height },
     display: { versionId: id, viewport },

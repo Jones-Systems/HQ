@@ -33,7 +33,15 @@ Every `PlayerStep.evidence` is a `WebApproximation` whose `nativeEvidence` has t
 
 `src/views.ts` provides `FlowMapView`, `PrototypePlayerView`, `FlowsWorkspace` and `FlowCanvasItemView`. They are written with `createElement` so that Node 24 type stripping can render them under `node --test` without a JSX transform. Hotspots are keyboard-focusable buttons. Broken targets appear in an alert, and every step in the log shows its web-approximation label.
 
-`src/presentation.ts` derives display-only screen names from routes (`?screen=today` → `Today`, `…/weddings/` → `Weddings`, `index.html` → `Home`), labels captured states and orders screens: the start screen, then screens its links reach, then saved order. Owner-authored titles are shown as written. Nothing there edits a document or creates a link. The workspace shows a numbered screen list beside the player, with Start, Previous and Next stepping through that list. Previous and Next open screens; they never follow or imply a link. `ScreenPreviewPort.unavailableReason` lets a port explain a missing image.
+`src/presentation.ts` derives display names from captured routes and keeps authored titles. Player, Storyboards and Outline use the saved screen order. Board lays out the same links by depth from the start. Opening a screen in any layout selects it in Player. The composed section remembers screen IDs by project and flow. A missing screen falls back to the saved start.
+
+In Player, Left goes back along a followed link or to the preceding screen, Right advances in saved order, Home and End jump to the ends, and R restarts at the declared start. H toggles link outlines and destinations. F enters or leaves focused playback in the composed workspace, and Escape closes it. The filmstrip has one tab stop and its arrows follow list order. Missing images retain their declared viewport and a reason from `ScreenPreviewPort`.
+
+### Authoring
+
+The bridged workspace offers **New flow** and **Edit flow**. Choose individual saved versions of the current project, order them and mark the start. Draw link areas on the fitted preview or enter their source CSS pixels. The editor previews the number of links a screen removal will also remove. Draft Undo and Cancel work without writing a document.
+
+`src/authoring.ts` permits an empty draft until the first screen is added. Saving requires a name, a valid start and valid changed links. The composition checks new pins against fresh project content and saves through the existing repository with an expected revision. A new flow uses a create-only write. Undo for the last saved edit writes the previous document as a new revision only while the saved revision and content still match. The repository has no delete operation. A conflict or unconfirmed write requires reviewing the saved flow before editing again.
 
 ## Checks
 

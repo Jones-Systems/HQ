@@ -75,31 +75,43 @@ describe('rail and appearance controls', () => {
   });
   it('restores a resized rail after collapse and a reload', () => {
     const storage = memoryStorage();
-    const resized = resizeRail(readRail(storage), 232);
+    const resized = resizeRail(readRail(storage), 246);
     const collapsed = resizeRail(resized, 64);
     persist(storage, RAIL_KEY, JSON.stringify(collapsed));
-    expect(readRail(storage)).toEqual({ width: 64, expanded: 232 });
-    expect(toggleRail(readRail(storage))).toEqual({ width: 232, expanded: 232 });
+    expect(readRail(storage)).toEqual({ width: 64, expanded: 246 });
+    expect(toggleRail(readRail(storage))).toEqual({ width: 246, expanded: 246 });
     expect(toggleRail(resized)).toEqual(collapsed);
     expect(resizeRail(resized, 500).width).toBe(280);
     expect(resizeRail(resized, -20).width).toBe(64);
   });
   it.each(['null', '{broken', '{}', '{"width":10,"expanded":160}', '{"width":64,"expanded":64}', '{"width":"160","expanded":160}'])('ignores malformed rail preferences: %s', value => {
     const storage = memoryStorage(); storage.setItem(RAIL_KEY, value);
-    expect(readRail(storage)).toEqual({ width: 64, expanded: 200 });
+    expect(readRail(storage)).toEqual({ width: 232, expanded: 232 });
   });
-  it('starts on the compact icon rail, reading the old unchosen 160 px default as unset but keeping chosen widths', () => {
+  it('opens the tree, migrates old automatic widths, and preserves deliberate choices even when compact', () => {
     const storage = memoryStorage();
-    expect(readRail(storage)).toEqual({ width: 64, expanded: 200 });
-    expect(toggleRail(readRail(storage))).toEqual({ width: 200, expanded: 200 });
-    storage.setItem(RAIL_KEY, '{"width":160,"expanded":160}');
+    expect(readRail(storage)).toEqual({ width: 232, expanded: 232 });
+    expect(toggleRail(readRail(storage))).toEqual({ width: 64, expanded: 232 });
+    storage.setItem('hq.rail.v1', '{"width":160,"expanded":160}');
+    expect(readRail(storage)).toEqual({ width: 232, expanded: 232 });
+    storage.setItem('hq.rail.v1', '{"width":64,"expanded":200}');
+    expect(readRail(storage)).toEqual({ width: 232, expanded: 232 });
+    storage.setItem('hq.rail.v1', '{"width":64,"expanded":220}');
+    expect(readRail(storage)).toEqual({ width: 64, expanded: 220 });
+    storage.setItem(RAIL_KEY, '{"width":64,"expanded":200}');
     expect(readRail(storage)).toEqual({ width: 64, expanded: 200 });
     storage.setItem(RAIL_KEY, '{"width":64,"expanded":160}');
-    expect(readRail(storage)).toEqual({ width: 64, expanded: 160 });
+    expect(readRail(storage)).toEqual({ width: 64, expanded: 176 });
     storage.setItem(RAIL_KEY, '{"width":176,"expanded":176}');
     expect(readRail(storage)).toEqual({ width: 176, expanded: 176 });
   });
+  it('keeps readable rows through the snap range and never stores a non-finite width', () => {
+    const rail = { width: 238, expanded: 238 };
+    expect(resizeRail(rail, 113)).toEqual({ width: 176, expanded: 176 });
+    expect(resizeRail(rail, 95)).toEqual({ width: 64, expanded: 238 });
+    expect(resizeRail(rail, Number.NaN)).toBe(rail);
+  });
   it('keeps rail controls usable with inaccessible storage', () => {
-    expect(readRail({ getItem: () => { throw new Error('blocked'); }, setItem: () => {} })).toEqual({ width: 64, expanded: 200 });
+    expect(readRail({ getItem: () => { throw new Error('blocked'); }, setItem: () => {} })).toEqual({ width: 232, expanded: 232 });
   });
 });

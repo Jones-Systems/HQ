@@ -1,0 +1,70 @@
+/* Reserve a line above the dates. Keep the same notification, focus, timer
+   and Undo when moving to and from the shell's floating position. */
+@supports (anchor-name: --work-week-status) and (width: anchor-size(width)) {
+  .shell .wv[data-view="week"] > .wv-topline {
+    anchor-name: --work-week-status;
+  }
+  /* Text-only enlargement changes the line height of the note itself
+     without necessarily resizing its parent or the document root. */
+  .shell .wv[data-view="week"] > .wv-topline > .wv-project-note {
+    display: flex;
+    align-items: center;
+    min-block-size: max(46px, 3rem, 2.6lh);
+  }
+
+  /* Allow room for two ordinary messages or a larger text line. Older or
+     longer entries scroll here independently of both the disclosure and days. */
+  .shell:has(> .hq-toast-viewport--compact .hq-toast-more[aria-expanded="true"]):has(> .hq-toast-viewport--compact [data-toast-id^="work-feedback-"] .hq-toast--success)
+    .wv[data-view="week"] > .wv-topline {
+    min-block-size: 6rem;
+  }
+
+  /* Only a stack of Work successes belongs here. Keep priority notices in
+     their usual position and never anchor to a hidden or inert workspace. */
+  .shell:has(> .workspace:not([inert]) > main:not([hidden]) .wd-page:not([inert]) .wv[data-view="week"])
+    > .hq-toast-viewport--compact:has(.hq-toast-slot:not([inert])[data-toast-id^="work-feedback-"] .hq-toast--success) {
+    &:not(:has(.hq-toast-slot:not([inert], [data-toast-id^="work-feedback-"]), .hq-toast-slot:not([inert]) .hq-toast:not(.hq-toast--success))) {
+      position-anchor: --work-week-status;
+      inset: auto;
+      top: anchor(top);
+      left: anchor(left);
+      width: anchor-size(width);
+      height: anchor-size(height);
+      flex-direction: row-reverse;
+      align-items: center;
+      border-radius: var(--hq-radius-md);
+      background: var(--hq-toast-bg);
+      box-shadow: inset 0 0 0 1px var(--hq-border);
+
+      & .hq-toast-more {
+        align-self: center;
+        max-width: 32%;
+        margin-inline-end: var(--hq-space-xs);
+        white-space: normal;
+        overflow-wrap: anywhere;
+        box-shadow: none;
+        background: var(--hq-surface-hover);
+      }
+      & .hq-toast-list {
+        align-self: stretch;
+        flex: 1;
+        min-width: 0;
+        box-sizing: border-box;
+        padding: var(--hq-space-xs);
+        margin: 0;
+        overflow: hidden auto;
+        overscroll-behavior: contain;
+        pointer-events: auto;
+      }
+      & .hq-toast-slot { width: 100%; margin: 0; display: grid; align-items: center; flex: 1 0 auto; }
+      & .hq-toast-slot:not([inert]) + .hq-toast-slot { border-block-start: 1px solid var(--hq-border); }
+      & .hq-toast-slot[inert] { position: absolute; visibility: hidden; }
+      & .hq-toast {
+        padding: 0 var(--hq-space-xs);
+        background: transparent;
+        box-shadow: none;
+        border: none;
+      }
+    }
+  }
+}

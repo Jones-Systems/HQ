@@ -20,7 +20,7 @@ export const WORK_VIEWS = [
 export const WORK_BOARDS = [
   { id: 'status', label: 'Status board' },
   { id: 'by-date', label: 'By date', aliases: ['lists'] },
-  { id: 'week', label: 'Plan week' },
+  { id: 'week', label: 'Weekly plan' },
 ] as const;
 
 /** RV-7 working default: Work's home is the Board. */

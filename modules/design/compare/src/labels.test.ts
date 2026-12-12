@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { sampleCatalogData } from './fakes.ts';
-import { labelLive, labelSource, labelStatic } from './labels.ts';
+import { captureOriginLabel, labelLive, labelSource, labelStatic } from './labels.ts';
 import { liveSource, staticSource } from './model.ts';
 
 const data = sampleCatalogData();
@@ -8,6 +8,27 @@ const browserCapture = data.versions[0].captures[0];
 const simulatorCapture = data.versions[2].captures[0];
 
 describe('static capture versus live preview labelling', () => {
+  it('distinguishes sample, imported, browser and native origins without substituting a version time', () => {
+    for (const [origin, text, evidence] of [
+      ['sample', 'Sample capture', 'sample-capture'],
+      ['imported', 'Imported PNG', 'imported-capture'],
+      ['browser', 'Browser capture', 'browser-capture'],
+      ['native-simulator', 'Native simulator capture', 'native-simulator-capture'],
+      ['native-device', 'Native device capture', 'native-device-capture'],
+    ] as const) {
+      const capture = { ...browserCapture, origin, fixture: origin === 'sample' };
+      delete capture.capturedAt;
+      expect(captureOriginLabel(capture)).toBe(text);
+      const label = labelStatic(capture);
+      expect(label.evidence).toBe(evidence);
+      expect(label.detail).toBe(`${text} · 390 × 844 @3x · capture time unknown`);
+      if (origin === 'imported') {
+        expect(label.caveats).toContain('The source device and rendering environment are unverified.');
+        expect(label.caveats.join(' ')).not.toMatch(/browser|native|fixture/i);
+      }
+    }
+  });
+
   it('a static capture and a live preview never share a badge or evidence class', () => {
     const staticLabel = labelSource(staticSource(browserCapture), browserCapture, null, null);
     const liveLabel = labelSource(liveSource(data.versions[0]), null, 'labelled-fake', 'Fake preview');

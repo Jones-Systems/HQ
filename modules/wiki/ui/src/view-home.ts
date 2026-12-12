@@ -1,8 +1,8 @@
 // Home: the repositories at a glance (state, size, freshness, a way into topics), recently opened pages and the biggest
 // topics. When the Wiki is not set up or its host does not answer, one calm "Connect" state replaces all of it.
 
-import { createElement as h, useEffect, useId, useState, type ReactElement, type ReactNode } from 'react';
-import { NAMESPACES, type SourceDescriptor, type Topic, type WikiError, type WikiNamespace } from '../../contract/src/index.ts';
+import { Fragment, createElement as h, useEffect, useId, useState, type ReactElement, type ReactNode } from 'react';
+import { NAMESPACES, pageKeyId, type PageKey, type SourceDescriptor, type Topic, type WikiError, type WikiNamespace } from '../../contract/src/index.ts';
 import { RepoBadge, useOutageSignals } from './chrome.ts';
 import type { ViewCtx } from './context.ts';
 import type { Notice as DestinationNotice } from './destinations.ts';
@@ -11,7 +11,8 @@ import { describeError, errorRecovery, folderParts, namespaceLabel, relativeTime
 import { Icon } from './icons.ts';
 import { useResource } from './load.ts';
 import { topicsResource } from './resources.ts';
-import type { RepoRow, WikiStatus } from './status.ts';
+import { canBrowse, indexDetail, useIndexChange, type RepoRow, type WikiStatus } from './status.ts';
+import { topicPageLabel } from './topic-tree.ts';
 
 export const HOME_TOPICS = 8;
 const CONNECT_COPY = 'Choose the BusinessLessons and App Development repositories in Settings to read and search them here.';
@@ -55,7 +56,8 @@ function Card(props: { readonly ctx: ViewCtx; readonly item: RepoRow; readonly l
   const [details, setDetails] = useState(false);
   const detailsId = `${useId()}-details`;
   const { source } = item;
-  const available = item.state !== 'unavailable' && item.state !== 'unknown';
+  const available = canBrowse(item) && item.pageCount !== 0;
+  const detail = indexDetail(item);
   const pages = item.pageCount === null ? null : `${item.pageCount} ${item.pageCount === 1 ? 'page' : 'pages'}`;
   return h(
     'article',
@@ -63,7 +65,7 @@ function Card(props: { readonly ctx: ViewCtx; readonly item: RepoRow; readonly l
     h(
       'header',
       { className: 'wiki-card-head' },
-      h('h3', { className: 'wiki-card-title' }, item.label),
+      h('h2', { className: 'wiki-card-title' }, item.label),
       h('span', { className: 'wiki-card-status', 'data-index-state': item.state }, h(StatusChip, { tone: item.tone, label: item.word, busy: item.state === 'building' })),
     ),
     pages === null ? null : h('p', { className: 'wiki-card-count' }, pages),
@@ -78,19 +80,20 @@ function Card(props: { readonly ctx: ViewCtx; readonly item: RepoRow; readonly l
           h('time', { dateTime: source.commitTime, title: source.commitTime }, relativeTime(source.commitTime, Date.now())),
           h('code', { className: 'wiki-card-commit', title: source.commit }, shortCommit(source.commit)),
         ),
+    detail === '' ? null : h('p', { className: 'wiki-index-detail' }, detail),
     h(
       'div',
       { className: 'wiki-card-actions' },
       available
         ? h(
             'button',
-            { type: 'button', className: 'wiki-button wiki-button-primary', onClick: () => ctx.openTopics(item.namespace) },
+            { type: 'button', className: 'wiki-button wiki-card-browse', 'data-return-key': `browse/${item.namespace}`, onClick: () => ctx.openTopics(item.namespace) },
             h(Icon, { name: 'topics' }),
             'Browse ',
             h('span', { className: 'wiki-sr-only' }, `${item.label} `),
             'topics',
           )
-        : ctx.openSettings === null
+        : ctx.openSettings === null || item.state === 'building' || item.state === 'loading'
           ? null
           : h('button', { type: 'button', className: 'wiki-button', onClick: ctx.openSettings }, h(Icon, { name: 'settings' }), 'Set up in Wiki settings'),
       source === null
@@ -126,40 +129,62 @@ function recoveryActions(ctx: ViewCtx, error: WikiError, retry: () => void, busy
   return actions;
 }
 
-function TopicsToExplore(props: { readonly ctx: ViewCtx; readonly rows: readonly RepoRow[] }): ReactElement | null {
+function Discovery(props: { readonly ctx: ViewCtx; readonly rows: readonly RepoRow[] }): ReactElement | null {
   const { ctx, rows } = props;
   const lists = NAMESPACES.map((namespace) => {
     const row = rows.find((item) => item.namespace === namespace);
     // eslint-disable-next-line react-hooks/rules-of-hooks
-    return useResource(row !== undefined && (row.state === 'unavailable' || row.state === 'unknown') ? null : topicsResource(ctx.service, namespace), ctx.cache);
+    const list = useResource(row && canBrowse(row) && row.pageCount !== 0 ? topicsResource(ctx.service, namespace) : null, ctx.cache);
+    // eslint-disable-next-line react-hooks/rules-of-hooks
+    useIndexChange(ctx, [namespace], () => { if (list.value !== undefined) list.retry(); });
+    return list;
   });
   const groups = NAMESPACES.map((namespace, index): { readonly namespace: WikiNamespace; readonly topics: readonly Topic[] } => {
     const value = lists[index]?.value;
     const roots = value === undefined ? [] : value.topics.filter((topic) => topic.parentId === null && topic.pageCount > 0);
     return { namespace, topics: [...roots].sort((a, b) => b.pageCount - a.pageCount).slice(0, HOME_TOPICS) };
   }).filter((group) => group.topics.length > 0);
-  if (groups.length === 0) return null;
-  return h(
-    'section',
-    { className: 'wiki-home-section wiki-home-topics', 'aria-label': 'Topics to explore' },
-    h('h2', { className: 'wiki-home-heading' }, 'Topics to explore'),
-    groups.map((group) =>
-      h(
-        'div',
-        { key: group.namespace, className: 'wiki-topic-group', 'data-namespace': group.namespace },
-        h('span', { className: 'wiki-eyebrow' }, namespaceLabel(group.namespace)),
+  const recent = ctx.session.recent().slice(0, HOME_TOPICS);
+  // A few direct starting points from existing topic previews. No speculative page reads.
+  const starters = lists.flatMap((list) => {
+    const pages = new Map<string, { key: PageKey; title: string }>();
+    for (const topic of list.value?.topics ?? []) {
+      const page = topic.pages.find((key) => !pages.has(pageKeyId(key)));
+      if (page) pages.set(pageKeyId(page), { key: page, title: topicPageLabel(topic, page) });
+      if (pages.size === 2) break;
+    }
+    return [...pages.values()];
+  });
+  const pages = recent.length > 0 ? recent : starters;
+  return h(Fragment, null,
+    pages.length === 0 ? null : h(PageList, { ctx, pages, recent: recent.length > 0 }),
+    lists.map((list, index) => list.error === null ? null : h(ErrorNotice, {
+      key: NAMESPACES[index], error: list.error, what: `${namespaceLabel(NAMESPACES[index]!)} topics`, variant: 'bar',
+      actions: recoveryActions(ctx, list.error, list.retry, list.refreshing),
+    })),
+    groups.length === 0 ? null : h(
+      'section',
+      { className: 'wiki-home-section wiki-home-topics', 'aria-label': 'Topics to explore' },
+      h('h2', { className: 'wiki-home-heading' }, 'Topics to explore'),
+      groups.map((group) =>
         h(
-          'ul',
-          { className: 'wiki-chips' },
-          group.topics.map((topic) =>
-            h(
-              'li',
-              { key: topic.id },
+          'div',
+          { key: group.namespace, className: 'wiki-topic-group', 'data-namespace': group.namespace },
+          h('span', { className: 'wiki-eyebrow' }, namespaceLabel(group.namespace)),
+          h(
+            'ul',
+            { className: 'wiki-chips' },
+            group.topics.map((topic) =>
               h(
-                'button',
-                { type: 'button', className: 'wiki-chip', 'data-topic-id': topic.id, title: `Browse ${topic.label} in ${namespaceLabel(group.namespace)}`, onClick: () => ctx.openTopics(group.namespace) },
-                h('span', { className: 'wiki-chip-label' }, topic.label),
-                h('span', { className: 'wiki-chip-count' }, String(topic.pageCount)),
+                'li',
+                { key: topic.id },
+                h(
+                  'button',
+                  { type: 'button', className: 'wiki-chip', 'data-topic-id': topic.id, 'data-return-key': `topic/${group.namespace}/${topic.id}`,
+                    title: `Browse ${topic.label} in ${namespaceLabel(group.namespace)}`, onClick: () => ctx.openTopics(group.namespace, topic.id) },
+                  h('span', { className: 'wiki-chip-label' }, topic.label),
+                  h('span', { className: 'wiki-chip-count' }, String(topic.pageCount)),
+                ),
               ),
             ),
           ),
@@ -169,24 +194,27 @@ function TopicsToExplore(props: { readonly ctx: ViewCtx; readonly rows: readonly
   );
 }
 
-function RecentlyOpened(props: { readonly ctx: ViewCtx }): ReactElement | null {
-  const { ctx } = props;
-  const recent = ctx.session.recent().slice(0, HOME_TOPICS);
-  if (recent.length === 0) return null;
+function PageList(props: {
+  readonly ctx: ViewCtx;
+  readonly pages: readonly { key: PageKey; title: string }[];
+  readonly recent: boolean;
+}): ReactElement {
+  const { ctx, pages } = props;
+  const title = props.recent ? 'Recently opened' : 'Start reading';
   return h(
     'section',
-    { className: 'wiki-home-section wiki-home-recent', 'aria-label': 'Recently opened' },
-    h('h2', { className: 'wiki-home-heading' }, 'Recently opened'),
+    { className: props.recent ? 'wiki-home-section wiki-home-recent' : 'wiki-home-section wiki-starters', 'aria-label': title },
+    h('h2', { className: 'wiki-home-heading' }, title),
     h(
       'ul',
       { className: 'wiki-recent-list' },
-      recent.map((item) =>
+      pages.map((item) =>
         h(
           'li',
           { key: `${item.key.namespace}/${item.key.path}` },
           h(
             'button',
-            { type: 'button', className: 'wiki-recent-item', 'data-target': 'page', onClick: () => ctx.openPage(item.key) },
+            { type: 'button', className: 'wiki-recent-item', 'data-return-key': `page/${pageKeyId(item.key)}`, title: item.key.path, 'data-target': 'page', onClick: () => ctx.openPage(item.key) },
             h(Icon, { name: 'page', className: 'wiki-recent-icon' }),
             h('span', { className: 'wiki-recent-title' }, item.title),
             h(RepoBadge, { namespace: item.key.namespace }),
@@ -204,8 +232,8 @@ export function HomeView(props: { readonly ctx: ViewCtx; readonly notice: Destin
   const signals = useOutageSignals(ctx, { error: status.error, refreshing, hasContent: status.known });
   const [trying, setTrying] = useState(false);
   useEffect(() => {
-    if (!status.loading) setTrying(false);
-  }, [status.loading]);
+    if (!status.loading && !refreshing) setTrying(false);
+  }, [status.loading, refreshing]);
   const retry = (): void => {
     signals.noteRetry();
     setTrying(true);
@@ -217,7 +245,7 @@ export function HomeView(props: { readonly ctx: ViewCtx; readonly notice: Destin
     { what: 'index status', resource: status.index },
   ].filter((item) => item.resource.error !== null);
   const connect = status.notConnected || (trying && status.loading);
-  const pending = status.sources.status === 'loading' || status.index.status === 'loading';
+  const pending = status.loading || status.sources.status === 'loading' || status.index.status === 'loading';
 
   return h(
     'section',
@@ -233,8 +261,13 @@ export function HomeView(props: { readonly ctx: ViewCtx; readonly notice: Destin
     h(
       'header',
       { className: 'wiki-home-head' },
-      h('h1', { className: 'wiki-home-title' }, 'Wiki'),
-      h('p', { className: 'wiki-home-lede' }, `Read and search ${NAMESPACES.map(namespaceLabel).join(' and ')}.`),
+      h('div', null,
+        h('h1', { className: 'wiki-home-title' }, 'Wiki'),
+        h('p', { className: 'wiki-home-lede' }, 'Browse local pages or press / to search by title, alias or text.')),
+      !connect && !pending && failures.length === 0
+        ? h('button', { type: 'button', className: 'wiki-text-button', disabled: refreshing, onClick: status.retry },
+            h(Icon, { name: 'refresh' }), refreshing ? 'Checking…' : 'Check status')
+        : null,
     ),
     connect
       ? h(
@@ -253,13 +286,13 @@ export function HomeView(props: { readonly ctx: ViewCtx; readonly notice: Destin
               { label: 'Try again', onAction: retry, busy: trying && status.loading, busyLabel: 'Trying again', icon: 'refresh' as const },
             ],
           },
-          h('p', { className: 'wiki-notice-detail' }, CONNECT_COPY),
+          h('p', { className: 'wiki-notice-detail' }, status.error === null ? CONNECT_COPY : 'The local Wiki is unavailable. Check its settings or try again when the host is ready.'),
           status.error === null ? null : h('p', { className: 'wiki-notice-message' }, `${describeError(status.error).title} · ${status.error.message}`),
         )
       : h(
           'div',
           { className: 'wiki-home-body' },
-          pending ? h('p', { className: 'wiki-sr-only', role: 'status', 'data-state': 'loading' }, 'Loading repositories…') : null,
+          pending ? h('p', { className: 'wiki-home-progress', role: 'status', 'data-state': 'loading' }, 'Checking local repositories and their indexes…') : null,
           failures.map(({ what, resource }) =>
             resource.error === null
               ? null
@@ -273,8 +306,7 @@ export function HomeView(props: { readonly ctx: ViewCtx; readonly notice: Destin
                 }),
           ),
           status.loading ? h(SkeletonCards) : h('div', { className: 'wiki-cards' }, status.rows.map((item) => h(Card, { key: item.namespace, ctx, item, loadingSource: status.sources.status === 'loading' }))),
-          h(RecentlyOpened, { ctx }),
-          h(TopicsToExplore, { ctx, rows: status.rows }),
+          status.loading ? null : h(Discovery, { ctx, rows: status.rows }),
         ),
   );
 }

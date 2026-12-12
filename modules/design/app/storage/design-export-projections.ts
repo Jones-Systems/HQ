@@ -18,7 +18,7 @@ const target = { ...fields('kind path textHash quote prefix suffix'), rect, rect
 const anchor = { ...fields('versionId route state captureDigest'), viewport, scroll: point, target } satisfies Shape;
 const shapes: Record<string, Shape> = {
   'hq.design.project-content/v1': { ...fields('schema projectId updatedAt'), views: [fields('id title kind createdAt')],
-    versions: [{ ...fields('id viewId ordinal label createdAt origin basedOn'), capture: { ...fields('route sourceRevision captureDigest'), viewport }, thumbnail: { ...fields('digest mediaType bytes'), viewport } }],
+    versions: [{ ...fields('id viewId ordinal label createdAt origin basedOn'), capture: { ...fields('route sourceRevision captureDigest capturedAt'), viewport, contentSize: fields('w h'), scroll: point }, thumbnail: { ...fields('digest mediaType bytes'), viewport } }],
     links: [fields('projectId sourceProjectId linkedAt observedRevision')] },
   'hq.design.flow/v1': { ...fields('schema id projectId title platform start'), routes: [{ route: scalar, states: [scalar] }],
     screens: [{ ...fields('id title versionId route state captureDigest'), viewport }],
@@ -29,7 +29,8 @@ const shapes: Record<string, Shape> = {
     collections: { map: { ...fields('id name description createdAt tombstonedAt'), referenceIds: [scalar] } },
     uses: { map: fields('id referenceId projectId viewId purpose linkedAt tombstonedAt') } },
   'hq.design.canvas-arrangement/v1': { ...fields('schema canvasId projectId'), grid: fields('size snap'),
-    artboards: [{ ...fields('id name locked'), frame: rect }], items: [{ ...fields('id artboardId locked hidden'), frame: rect, ref: fields('providerId entityId revision') }] },
+    artboards: [{ ...fields('id name locked'), frame: rect }], items: [{ ...fields('id artboardId locked hidden label'), frame: rect, ref: fields('providerId entityId revision') }],
+    connections: [fields('from to label')] },
   'hq.design.comparison/v1': { ...fields('schema id projectId syncScroll'), panels: [{ ...fields('id role presetId width'), source: fields('kind versionId captureId captureDigest route state'), viewport, scroll: point }] },
   'hq.design.imported-record/v1': imported,
   'hq.design.view-version/v1': { ...fields('schema versionId viewId projectId'), content, rights, provenance },

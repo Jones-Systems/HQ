@@ -7,7 +7,7 @@ import { describe, expect, it } from 'vitest';
  * markup, styles or scripts into the renderer. `SandboxFrame.tsx` is the review harness's srcdoc frame; it is not
  * imported by the workspace and this test proves it stays that way.
  */
-const UI = ['ComponentsWorkspace.tsx', 'ComponentSurface.tsx', 'HeldBlueprint.tsx', 'MotionPlayer.tsx', 'MotionProxy.tsx', 'PropsPanel.tsx',
+const UI = ['ComponentsWorkspace.tsx', 'ComponentSurface.tsx', 'HeldBlueprint.tsx', 'LarkspurIllustration.tsx', 'MotionPlayer.tsx', 'MotionProxy.tsx', 'PropsPanel.tsx',
   'SegmentedControl.tsx', 'TokenBoard.tsx', 'VariantStrip.tsx', 'useChangeFlash.ts'] as const;
 
 const read = (relative: string): string => readFileSync(new URL(relative, import.meta.url), 'utf8');
@@ -46,8 +46,8 @@ describe('component execution stays held', () => {
     }
   });
 
-  it('the blueprint and proxy read only metadata: no markup, styles or script fields', () => {
-    for (const file of ['HeldBlueprint.tsx', 'MotionProxy.tsx', 'VariantStrip.tsx', 'PropsPanel.tsx', 'TokenBoard.tsx']) {
+  it('the blueprint, sample illustrations and proxy read only metadata: no markup, styles or script fields', () => {
+    for (const file of ['ComponentsWorkspace.tsx', 'HeldBlueprint.tsx', 'LarkspurIllustration.tsx', 'MotionProxy.tsx', 'VariantStrip.tsx', 'PropsPanel.tsx', 'TokenBoard.tsx']) {
       const source = strip(read(`./${file}`));
       expect(/\.(?:markup|styles|script)\b/u.test(source), file).toBe(false);
     }

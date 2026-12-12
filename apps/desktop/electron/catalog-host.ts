@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { mkdir, open, readFile, realpath, rename, stat, unlink } from 'node:fs/promises';
+import { access, constants, mkdir, open, readFile, realpath, rename, stat, unlink } from 'node:fs/promises';
 import { isAbsolute, join } from 'node:path';
 import type { CatalogRoot, CatalogSnapshot, IsoTime, PreviewRef, RootId } from '@hq/contracts/catalog';
 import type { DesignStorageResult } from '@hq/contracts/services';
@@ -74,9 +74,10 @@ export function createCatalogHost(persistence: CatalogPersistence, choose: Choos
   const roots = (value: CatalogConfig): readonly CatalogRoot[] => value.root ? [{ rootId: value.root.rootId, label: value.root.label }] : [];
   async function checkRoot(root: NonNullable<CatalogConfig['root']>) {
     if (await realpath(root.path) !== root.canonical || !(await stat(root.canonical)).isDirectory()) throw Error('Selected root unavailable');
+    await access(root.canonical, constants.R_OK | constants.X_OK);
   }
   return {
-    async call(route: unknown, params: unknown): Promise<DesignStorageResult<unknown>> {
+    async call(route: unknown, params: unknown, purpose: 'design' | 'inventory' = 'design'): Promise<DesignStorageResult<unknown>> {
       if (!record(params) || !['catalog.roots', 'catalog.chooseRoot', 'catalog.forget', 'catalog.snapshot', 'catalog.preview'].includes(String(route))) return { ok: false, kind: 'invalid' };
       if (route === 'catalog.preview') {
         if (!keys(params, ['ref']) || !record(params.ref) || !keys(params.ref, ['digest', 'mediaType', 'bytes'], ['w', 'h']) || typeof params.ref.digest !== 'string' || !/^sha256:[a-f0-9]{64}$/.test(params.ref.digest) || !['image/png', 'image/jpeg', 'image/webp'].includes(String(params.ref.mediaType)) || !Number.isSafeInteger(params.ref.bytes) || (params.ref.bytes as number) < 0 || (params.ref.bytes as number) > 5 * 1024 * 1024 || ['w', 'h'].some(k => k in (params.ref as object) && (!Number.isSafeInteger((params.ref as Record<string, unknown>)[k]) || ((params.ref as Record<string, number>)[k]!) <= 0))) return { ok: false, kind: 'invalid' };
@@ -91,7 +92,17 @@ export function createCatalogHost(persistence: CatalogPersistence, choose: Choos
             if (!isAbsolute(selected)) return unavailable();
             const canonical = await realpath(selected);
             if (!(await stat(canonical)).isDirectory()) return unavailable();
-            const rootId = current.root?.canonical === canonical ? current.root.rootId : randomUUID() as RootId;
+            // Keep the same reader for the same canonical directory. Bind checks
+            // to the newly chosen path, including when it is a different alias.
+            if (current.root?.canonical === canonical) {
+              if (current.root.path !== selected) {
+                const root = { ...current.root, path: selected };
+                await persist({ ...current, root });
+                if (reader) reader.root = root;
+              }
+              return { ok: true, value: roots(current) };
+            }
+            const rootId = randomUUID() as RootId;
             // A generic label avoids disclosing path components in the renderer.
             const next = { ...current, root: { rootId, label: 'Selected local directory', path: selected, canonical } };
             await persist(next); epoch++; scan++; reader = undefined;
@@ -108,23 +119,31 @@ export function createCatalogHost(persistence: CatalogPersistence, choose: Choos
             reader = undefined;
             return { root: current.root, generation: next.generation, epoch, scan: ++scan };
           });
-          const built = await build(captured.root.path, { rootId: captured.root.rootId, generation: captured.generation, observedAt: new Date().toISOString() as IsoTime }, new AbortController().signal);
+          // Resolve files only beneath the captured canonical directory. The
+          // selected path must still resolve there before and after every read.
+          const built = await build(captured.root.canonical, { rootId: captured.root.rootId, generation: captured.generation, observedAt: new Date().toISOString() as IsoTime }, new AbortController().signal);
           return await gate.exclusive(async () => {
-            await load();
-            if (captured.epoch !== epoch || captured.scan !== scan) return unavailable();
-            await checkRoot(captured.root);
+            const { root } = await load();
+            if (!root || root.canonical !== captured.root.canonical || captured.epoch !== epoch || captured.scan !== scan) return unavailable();
+            await checkRoot(root);
             if (built.snapshot.hostId !== 'laptop-local' || built.snapshot.generation !== captured.generation) return unavailable();
-            reader = { built, epoch, root: captured.root };
+            // A Settings scan updates inventory only. Its digest lookup may now point
+            // at a different child, and cannot serve the previous Design cards.
+            if (purpose === 'design') reader = { built, epoch, root };
             return { ok: true, value: built.snapshot };
           });
         }
         if (route === 'catalog.preview') {
           const captured = await gate.exclusive(async () => { await load(); if (!reader) throw Error('Preview unavailable'); await checkRoot(reader.root); return reader; });
-          const bytes = await captured.built.preview(params.ref as unknown as PreviewRef, new AbortController().signal);
+          // Check the root again even when a file disappears mid-read. Only a
+          // failure under a still-authorized reader is confined to one image.
+          const bytes = await captured.built.preview(params.ref as unknown as PreviewRef, new AbortController().signal)
+            .catch(() => null);
           return await gate.exclusive(async () => {
             await load();
             if (reader !== captured || captured.epoch !== epoch) return unavailable();
             await checkRoot(captured.root);
+            if (bytes === null) return { ok: false, kind: 'conflict' };
             return { ok: true, value: bytes };
           });
         }

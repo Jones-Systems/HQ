@@ -1,6 +1,6 @@
 # HQ working agreements
 
-For UI work, read the [partial UI map](docs/ui-map/README.md), its affected entries and shared consumers; the index links to maintained frontend guidance. Keep untested entry points explicit.
+For UI work, read the [UI map](docs/ui-map/README.md), its affected entries and shared consumers; the index links to maintained frontend guidance. Update the affected map entries and `docs/ui-map/registry.json` in the same change (a test checks them against the code). Keep untested entry points explicit.
 
 At startup, read `.agents/shared-guidance.md` when present. It is the locally delivered Universal Agents / Codex V3 bridge; follow its pointers to the exact shared-method snapshot. Combine that guidance with the HQ agreements below. HQ owns its product, local roles and lane boundaries. If the bridge is absent, report shared enrollment as unavailable and follow these local agreements; do not claim current shared guidance or install a replacement implicitly. See [shared guidance setup](docs/shared-agent-guidance.md) for enrollment and verification.
 

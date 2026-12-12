@@ -108,8 +108,8 @@ export interface WebApproximation {
 /** Narrow persistence port; root adapts the durable StoragePort `workspace` namespace. */
 export interface FlowStoragePort {
   readonly label: string;
-  getDocument(namespace: 'workspace', key: string): Promise<unknown>;
-  putDocument(namespace: 'workspace', key: string, value: unknown): Promise<void>;
+  getDocument(namespace: 'workspace', key: string): Promise<{ readonly value: unknown; readonly revision: number } | undefined>;
+  putDocument(namespace: 'workspace', key: string, value: unknown, expectedRevision?: number | null): Promise<void>;
   listKeys(namespace: 'workspace', prefix: string): Promise<readonly string[]>;
 }
 

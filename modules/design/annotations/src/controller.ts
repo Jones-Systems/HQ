@@ -4,6 +4,7 @@ import type {
   AgentMode,
   AnnotationDocument,
   AnnotationId,
+  AnnotationRef,
   AnnotationStorePort,
   ClipboardPort,
   IdPort,
@@ -13,6 +14,7 @@ import type {
 } from './contract.ts';
 import { createEditor, emptyDocument, reduce } from './editor.ts';
 import type { DrawKind, EditorAction, EditorState, Outcome, Tool } from './editor.ts';
+import type { MarkTarget } from './marks.ts';
 import { formatCopyExport } from './export.ts';
 import type { CopyExportOptions } from './export.ts';
 import { resolveAll, resolveRequestFor } from './resolution.ts';
@@ -46,6 +48,7 @@ export interface ControllerSnapshot {
   readonly editor: EditorState;
   readonly frame: SourceFrame | null;
   readonly readOnly: boolean;
+  readonly save: 'idle' | 'dirty' | 'saving' | 'saved' | 'failed' | 'conflict' | 'unknown';
   readonly lastOutcome: Outcome | null;
   readonly resolved: readonly ResolvedAnnotation[];
   /** Note attached to the next created mark (Pick, Cite or drawn), then cleared. */
@@ -54,6 +57,14 @@ export interface ControllerSnapshot {
 
 export function agentModeFor(tool: Tool | null): AgentMode {
   return tool === 'pick' ? 'pick' : tool === 'cite' ? 'cite' : 'off';
+}
+
+/** A definite refusal cannot be confirmed by reading another writer's identical document. */
+export function annotationSaveRefusal(error: unknown): 'conflict' | 'failed' | undefined {
+  if (typeof error !== 'object' || error === null || ('outcome' in error && error.outcome === 'unknown-effect')) return;
+  const kind = 'kind' in error ? error.kind : 'code' in error ? error.code : undefined;
+  if (kind === 'conflict') return 'conflict';
+  if (kind === 'read-only' || kind === 'invalid' || kind === 'unavailable') return 'failed';
 }
 
 /**
@@ -65,11 +76,17 @@ export class AnnotationController {
   readonly #listeners = new Set<() => void>();
   #snapshot: ControllerSnapshot;
   #unsubscribe: (() => void) | null = null;
+  #persisted: AnnotationDocument | null;
+  #unconfirmed: AnnotationDocument | null = null;
+  #saving: Promise<void> | null = null;
+  #writers = 0;
+  #timer: ReturnType<typeof setTimeout> | undefined;
 
   constructor(load: LoadResult, ports: AnnotationPorts) {
     this.#ports = ports;
     const readOnly = load.status === 'unsupported' || load.status === 'invalid';
-    this.#snapshot = { editor: createEditor(load.document), frame: null, readOnly, lastOutcome: null, resolved: [], pendingNote: '' };
+    this.#persisted = load.status === 'loaded' ? load.document : null;
+    this.#snapshot = { editor: createEditor(load.document), frame: null, readOnly, save: 'idle', lastOutcome: null, resolved: [], pendingNote: '' };
     if (ports.agent !== undefined) this.#unsubscribe = ports.agent.subscribe((event) => this.#onAgentEvent(event));
   }
 
@@ -79,6 +96,10 @@ export class AnnotationController {
 
   get canPickOrCite(): boolean {
     return this.#ports.agent !== undefined;
+  }
+
+  get hasClipboard(): boolean {
+    return this.#ports.clipboard.adapter === 'real';
   }
 
   subscribe(listener: () => void): () => void {
@@ -111,20 +132,23 @@ export class AnnotationController {
   }
 
   /** Draws a mark; without an explicit note it takes and clears the pending note. */
-  draw(kind: DrawKind, points: readonly Point[], note?: string): Outcome {
-    const frame = this.#snapshot.frame;
+  draw(kind: DrawKind, points: readonly Point[], note?: string, frame = this.#snapshot.frame): Outcome {
     if (frame === null) return this.#record({ status: 'rejected', reason: 'no-frame' });
     return this.#create({ type: 'draw', id: this.#ports.ids.next(), kind, points, frame, note: note ?? this.#snapshot.pendingNote }, note === undefined);
   }
 
-  erase(point: Point, radius: number): Outcome {
-    const frame = this.#snapshot.frame;
+  erase(point: Point, radius: number, frame = this.#snapshot.frame, original?: AnnotationRef): Outcome {
     if (frame === null) return this.#record({ status: 'rejected', reason: 'no-frame' });
-    return this.#dispatch({ type: 'erase', point, radius, frame });
+    return this.#dispatch({ type: 'erase', point, radius, frame, original });
   }
 
-  setNote(id: AnnotationId, note: string): Outcome {
-    return this.#dispatch({ type: 'set-note', id, note });
+  reshape(original: AnnotationRef, target: MarkTarget, frame = this.#snapshot.frame): Outcome {
+    if (frame === null) return this.#record({ status: 'rejected', reason: 'no-frame' });
+    return this.#dispatch({ type: 'reshape', original, target, frame });
+  }
+
+  setNote(id: AnnotationId, note: string, group?: symbol): Outcome {
+    return this.#dispatch({ type: 'set-note', id, note, group });
   }
 
   remove(id: AnnotationId): Outcome {
@@ -153,11 +177,81 @@ export class AnnotationController {
     return text;
   }
 
-  /** Saves the editable document; a read-only (unsupported/invalid) load is never overwritten. */
+  /** Saved-screen and Compare views share one writer per controller. Live previews retain their explicit save lifecycle. */
+  autosave(): () => void {
+    this.#writers++;
+    return () => {
+      this.#writers--;
+      if (this.#writers === 0 && this.#timer !== undefined) this.#flushEdits();
+    };
+  }
+
+  #flushEdits(): void {
+    // The failure and the unconfirmed document stay on the controller across view changes.
+    clearTimeout(this.#timer);
+    this.#timer = undefined;
+    if (this.#snapshot.save !== 'dirty') return;
+    void this.save().catch(() => undefined);
+  }
+
+  /** Serialise saves, including the last edit made while an older document is being written. */
   async save(): Promise<'saved' | 'read-only'> {
     if (this.#snapshot.readOnly) return 'read-only';
-    await this.#ports.store.save(this.#snapshot.editor.document);
+    clearTimeout(this.#timer);
+    this.#timer = undefined;
+    if (this.#saving === null) {
+      this.#saving = Promise.resolve().then(() => this.#writeChanges()).finally(() => { this.#saving = null; });
+    }
+    await this.#saving;
+    if (this.#persisted !== this.#snapshot.editor.document) return this.save();
     return 'saved';
+  }
+
+  async #writeChanges(): Promise<void> {
+    if (this.#snapshot.save === 'conflict') throw new Error('Stored annotations changed. Reopen before saving.');
+    const set = (save: ControllerSnapshot['save']) => this.#update({ ...this.#snapshot, save });
+    set('saving');
+    while (this.#unconfirmed || this.#persisted !== this.#snapshot.editor.document) {
+      // Check the document before writing. The durable adapter also guards the revision at commit
+      // because a live review or another window can save between this read and the write.
+      let loaded: LoadResult;
+      try { loaded = await loadAnnotations(this.#ports.store, this.#snapshot.editor.document.versionId); }
+      catch (error) {
+        set(this.#unconfirmed ? 'unknown' : annotationSaveRefusal(error) ?? 'failed');
+        throw error;
+      }
+      const stored = loaded.status === 'empty' ? null : loaded.document;
+      if (loaded.status === 'invalid' || loaded.status === 'unsupported') {
+        set('conflict');
+        throw new Error('Stored annotations cannot be edited.');
+      }
+      if (this.#unconfirmed) {
+        if (JSON.stringify(stored) !== JSON.stringify(this.#unconfirmed)) {
+          set('unknown');
+          throw new Error('Annotation save outcome unknown. Reopen before continuing.');
+        }
+        this.#persisted = this.#unconfirmed;
+        this.#unconfirmed = null;
+        continue;
+      }
+      if (JSON.stringify(stored) !== JSON.stringify(this.#persisted)) {
+        set('conflict');
+        throw new Error('Stored annotations changed. Reopen before saving.');
+      }
+      const document = this.#snapshot.editor.document;
+      try { await this.#ports.store.save(document); }
+      catch (error) {
+        const refusal = annotationSaveRefusal(error);
+        if (refusal) set(refusal);
+        else {
+          this.#unconfirmed = document;
+          set('unknown');
+        }
+        throw error;
+      }
+      this.#persisted = document;
+    }
+    set('saved');
   }
 
   /** Re-resolves live anchors through the agent (or stored geometry for static captures). */
@@ -195,7 +289,15 @@ export class AnnotationController {
   #dispatch(action: EditorAction, mutates = true): Outcome {
     if (mutates && this.#snapshot.readOnly) return this.#record({ status: 'rejected', reason: 'read-only' });
     const { state, outcome } = reduce(this.#snapshot.editor, action);
-    this.#update({ ...this.#snapshot, editor: state, lastOutcome: outcome });
+    const { save } = this.#snapshot;
+    const dirty = state.document !== this.#snapshot.editor.document
+      && save !== 'failed' && save !== 'conflict' && save !== 'unknown';
+    this.#update({ ...this.#snapshot, editor: state, lastOutcome: outcome, save: dirty && save !== 'saving' ? 'dirty' : save });
+    if (dirty && this.#writers > 0) {
+      clearTimeout(this.#timer);
+      if (action.type === 'set-note' && action.group) this.#timer = setTimeout(() => this.#flushEdits(), 350);
+      else this.#flushEdits();
+    }
     return outcome;
   }
 

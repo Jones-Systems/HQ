@@ -29,13 +29,20 @@ export async function unavailableServiceScenario(context) {
   assert.equal(workRead.ok, false); assert.equal(workRead.kind, 'unavailable');
   await context.capture('work-service-unavailable');
   await context.domain('Social');
-  await context.until(() => ui.evaluate(`/unreachable|unavailable|couldn.t be loaded|offline/i.test(document.querySelector('main')?.textContent ?? '')`), 'truthful Social unavailable UI');
+  const socialUnavailable = () => ui.evaluate(`(() => {
+    const titles = [...document.querySelectorAll('main .sd-first-load[data-failed] [role="status"] .hq-notice-title')]
+      .filter(title => !title.closest('[hidden], [inert], [aria-hidden="true"]') &&
+        title.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true }));
+    return titles.length === 1 && titles[0].textContent.trim() === 'Social service unreachable';
+  })()`);
+  await context.until(socialUnavailable, 'truthful Social unavailable UI');
   const socialRead = await ui.evaluate(`window.hqServices.social.call('workspace', {})`);
   assert.equal(socialRead.ok, false); assert.equal(socialRead.kind, 'unavailable');
   await context.domain('Design'); await context.domain('Work');
   assert.equal(await ui.evaluate(`document.querySelector('form[aria-label="Quick capture"] input')?.value`), offlineTitle,
     'navigation preserves unsent local capture without sending it');
   await context.domain('Social');
+  await context.until(socialUnavailable, 'Social unavailable notice survives navigation');
   assertNoServiceMutations(work.ledger.slice(workBoundary), 'Work unavailable navigation');
   assertNoServiceMutations(social.ledger.slice(socialBoundary), 'Social unavailable navigation');
   assert.ok(work.ledger.slice(workBoundary).some(entry => entry.method === 'GET'));

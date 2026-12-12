@@ -27,6 +27,11 @@ export interface CaptureBinding {
   readonly viewport: Viewport;
   readonly sourceRevision?: string;
   readonly captureDigest?: string;
+  /** Observations from the capture, when available. Document CSS pixels, independent of PNG size and DPR. */
+  readonly contentSize?: { readonly w: number; readonly h: number };
+  readonly scroll?: { readonly x: number; readonly y: number };
+  /** The host's capture time is independent of when this version was saved. */
+  readonly capturedAt?: string;
 }
 
 export interface ViewRecord {
@@ -129,17 +134,49 @@ export function parsePreviewRef(value: unknown): PreviewRef | null {
   };
 }
 
+const MAX_DOCUMENT_EDGE = 10_000_000;
+const scrollOffset = (value: unknown): value is number =>
+  typeof value === 'number' && Number.isFinite(value) && value >= 0 && value < MAX_DOCUMENT_EDGE;
+
+function captureTime(value: unknown): value is string {
+  if (!isTimestamp(value)) return false;
+  const date = new Date(value);
+  return Number.isFinite(date.getTime()) && date.toISOString().slice(0, 19) === value.slice(0, 19);
+}
+
 function parseCapture(value: unknown): CaptureBinding | null {
-  if (!plainRecord(value) || !onlyKeys(value, ['route', 'viewport', 'sourceRevision', 'captureDigest'])) return null;
+  if (!plainRecord(value) || !onlyKeys(value,
+    ['route', 'viewport', 'sourceRevision', 'captureDigest', 'contentSize', 'scroll', 'capturedAt'])) return null;
   const viewport = value.viewport;
   if (!text(value.route, 2048) || !plainRecord(viewport) || !onlyKeys(viewport, ['w', 'h', 'dpr'])
     || !positiveFinite(viewport.w, 100_000) || !positiveFinite(viewport.h, 100_000) || !positiveFinite(viewport.dpr, 16)) return null;
   if ('sourceRevision' in value && !text(value.sourceRevision, 300)) return null;
   if ('captureDigest' in value && !(typeof value.captureDigest === 'string' && DIGEST.test(value.captureDigest))) return null;
+  if (value.captureDigest === undefined && ('contentSize' in value || 'scroll' in value || 'capturedAt' in value)) return null;
+  if ('capturedAt' in value && !captureTime(value.capturedAt)) return null;
+  let contentSize: CaptureBinding['contentSize'];
+  let scroll: CaptureBinding['scroll'];
+  if ('contentSize' in value) {
+    const size = value.contentSize;
+    if (!plainRecord(size) || !onlyKeys(size, ['w', 'h'])
+      || !positiveFinite(size.w, MAX_DOCUMENT_EDGE) || !positiveFinite(size.h, MAX_DOCUMENT_EDGE)) return null;
+    contentSize = { w: size.w, h: size.h };
+  }
+  if ('scroll' in value) {
+    const offset = value.scroll;
+    if (!plainRecord(offset) || !onlyKeys(offset, ['x', 'y']) || !scrollOffset(offset.x) || !scrollOffset(offset.y)) return null;
+    scroll = { x: offset.x, y: offset.y };
+  }
+  // DOM scroll extents are rounded to CSS pixels. The recorded viewport and offsets can be fractional.
+  if (contentSize && ((scroll?.x ?? 0) + viewport.w > contentSize.w + 1
+    || (scroll?.y ?? 0) + viewport.h > contentSize.h + 1)) return null;
   return {
     route: value.route, viewport: { w: viewport.w, h: viewport.h, dpr: viewport.dpr },
     ...(typeof value.sourceRevision === 'string' ? { sourceRevision: value.sourceRevision } : {}),
     ...(typeof value.captureDigest === 'string' ? { captureDigest: value.captureDigest } : {}),
+    ...(contentSize ? { contentSize } : {}),
+    ...(scroll ? { scroll } : {}),
+    ...(typeof value.capturedAt === 'string' ? { capturedAt: value.capturedAt } : {}),
   };
 }
 

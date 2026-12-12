@@ -1,8 +1,8 @@
 // Production descriptor for the components section (HQD-INT-COMPOSE). PLACEMENT IS PROVISIONAL: `nav` and `order`
 // are T14's suggested placement, put up for owner first-look review, not an owner-selected product decision.
 // Cheap to evaluate: the view loads lazily, on first display.
-// Fixed views are routing metadata only (parse, format, palette, navigation). The view does not consume `sub` yet:
-// alternate layouts are separate, later work, and no section behaviour changes here.
+// The route decides the view: `tokens`, `motion`, or `item/<id>` for one library entry; no sub is the library. The
+// composed view maps it with app/compose/components-route.ts, and an entry this library does not have is said so.
 import type { ComponentType } from 'react';
 import type { DesignSectionDescriptor, DesignSectionProps } from '../ui/contract.ts';
 

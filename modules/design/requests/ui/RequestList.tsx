@@ -2,6 +2,7 @@ import { StatusChip, useListMotion } from '@hq/ui';
 import { cx } from './GuardedButton.tsx';
 import { useSessionStates } from './hooks.ts';
 import { requestMeta, requestStatus, requestTitle } from './model.ts';
+import type { SourceLabel } from './ReturnPacket.tsx';
 import type { RequestSession } from '../src/session.ts';
 import './requests.css';
 
@@ -11,6 +12,7 @@ export interface RequestListProps {
   readonly onSelect: (session: RequestSession) => void;
   /** Accessible name of the list. */
   readonly label: string;
+  readonly sourceLabel?: SourceLabel;
   /** A request that was just created; its row takes the accent wash once. */
   readonly highlightId?: string | null;
 }
@@ -20,7 +22,7 @@ export interface RequestListProps {
  * and statuses follow the sessions, so renaming a request or freezing it updates its row here. Rows glide into
  * place when one is added.
  */
-export function RequestList({ sessions, selectedId, onSelect, label, highlightId = null }: RequestListProps) {
+export function RequestList({ sessions, selectedId, onSelect, label, sourceLabel, highlightId = null }: RequestListProps) {
   const states = useSessionStates(sessions);
   const ids = sessions.map((session) => session.state.requestId as string);
   const listRef = useListMotion<HTMLUListElement>(ids);
@@ -36,7 +38,7 @@ export function RequestList({ sessions, selectedId, onSelect, label, highlightId
             <span className="hqr-request-title">{requestTitle(state)}</span>
             <StatusChip tone={status.tone} label={status.label} />
           </span>
-          <span className="hqr-request-meta">{requestMeta(state)}</span>
+          <span className="hqr-request-meta">{requestMeta(state, sourceLabel)}</span>
         </button>
       </li>;
     })}

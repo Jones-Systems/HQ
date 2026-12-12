@@ -10,6 +10,9 @@ it('emitted sandbox preload sends the exact typed r3 calls through closed channe
   for (const route of ['catalog.roots', 'catalog.chooseRoot', 'catalog.forget', 'catalog.snapshot', 'import.status', 'storage.diagnostics'] as const) {
     await services.design.call(route, {}); expect(invoke).toHaveBeenLastCalledWith('hq:svc:design', route, {});
   }
+  expect(Object.keys(services.studio!)).toEqual(['call']);
+  await services.studio!.call('studio.list', {});
+  expect(invoke).toHaveBeenLastCalledWith('hq:svc:design', 'studio.list', {});
   await services.work.call('export', { format: 'markdown' }); expect(invoke).toHaveBeenLastCalledWith('hq:svc:work', 'export', { format: 'markdown' });
   expect(Object.keys(services.design)).toEqual(['call']); expect(Object.keys(services.work)).toEqual(['call']);
   // The device document for Work: its own closed channel, exposed directly after `work`, with the same single member.

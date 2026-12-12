@@ -10,7 +10,8 @@ export interface BrandSwitcherProps {
   readonly value: string;
   readonly link: ProjectLink | null;
   readonly onChoose: (brand: string) => void;
-  readonly onManage: () => void;
+  /** Calendar hosts the same action in its options menu. */
+  readonly onManage?: () => void;
   /** The workspace read failed. Without a snapshot the list says so instead of loading forever. */
   readonly unavailable?: boolean;
 }
@@ -40,13 +41,14 @@ export function BrandSwitcher({ snapshot, value, link, onChoose, onManage, unava
   const current = snapshot?.brands.find((brand) => brand.id === value);
   return (
     <div className="sd-brand">
-      <label htmlFor={`${id}-brand`} className="sd-brand-label">Brand</label>
+      <label htmlFor={`${id}-brand`} className={onManage ? 'sd-brand-label' : 'hq-sr-only'}>Brand</label>
       <div className="sd-brand-picker">
         <span className="sd-brand-avatar" aria-hidden="true" data-all={current ? undefined : ''}>
           {current ? brandInitials(current.name) : <SocialIcon name="brands" />}
         </span>
         <select
           id={`${id}-brand`} value={snapshot ? value : 'all'} disabled={!snapshot}
+          title={[current?.name ?? 'All brands', line].filter(Boolean).join(' · ')}
           onChange={(event) => onChoose(event.target.value)} aria-describedby={line ? `${id}-link` : undefined}
         >
           <option value="all">{snapshot ? 'All brands' : unavailable ? 'Brands unavailable' : 'Loading brands…'}</option>
@@ -54,10 +56,10 @@ export function BrandSwitcher({ snapshot, value, link, onChoose, onManage, unava
         </select>
         <SocialIcon name="chevron-down" className="sd-brand-chevron" />
       </div>
-      {line && <p id={`${id}-link`} className="hq-meta">{line}</p>}
-      <Button size="sm" variant="ghost" className="sd-brand-manage" onClick={onManage} disabled={!snapshot}>
+      {line && <p id={`${id}-link`} className={onManage ? 'hq-meta' : 'hq-sr-only'}>{line}</p>}
+      {onManage && <Button size="sm" variant="ghost" className="sd-brand-manage" onClick={onManage} disabled={!snapshot}>
         <SocialIcon name="sliders" /><span className="sd-brand-manage-label">Manage brands</span>
-      </Button>
+      </Button>}
     </div>
   );
 }

@@ -28,7 +28,7 @@ describe('lifecycle markup', () => {
     const { session, link } = await frozenWithDestination();
     const html = renderToStaticMarkup(<RequestsView session={session} CompareSlot={ProbeCompare} candidate={connectorReturn(link)} now={NOW} newId={newId} />);
     for (const label of ['Accept', 'Revise', 'Defer', 'Reject']) expect(html).toContain(`>${label}</button>`);
-    expect(html).toContain('Reject records that you declined the result; it starts no draft and no work.');
+    expect(html).toContain('Reject records your decision without starting a draft or running work.');
     expect(html).toContain('data-probe-baseline="v-a1" data-probe-candidate="v-a2"');
     expect(html).toContain('<dt>Host</dt><dd>fixture-host-a</dd>');
   });
@@ -49,7 +49,9 @@ describe('lifecycle markup', () => {
     const { session, packet } = await frozenWithDestination();
     const stored = (await session.reportReturn({ packetId: packet.packetId, claims: ['It looks tighter.'] }))!;
     const html = renderToStaticMarkup(<RequestsView session={session} CompareSlot={CompareSlotFake} candidate={stored} now={NOW} newId={newId} />);
-    expect(html).toContain('Reported by you, outside HQ. It is not verified, and none of it counts as observed.');
+    expect(html).toContain('You recorded this return from outside HQ. It remains unverified and doesn’t count as an observation.');
+    expect(html).toContain('Reported by you');
+    expect(html).not.toContain('Agent-reported');
     expect(html).toContain('<dt>Source</dt><dd>Owner-reported</dd>');
     expect(html).toMatch(/data-level="observed"[\s\S]*?None\./u);
     expect(html).toContain('Owner-reported</span>');

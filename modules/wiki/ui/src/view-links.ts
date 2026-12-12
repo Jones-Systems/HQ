@@ -2,7 +2,7 @@
 // "Links on this page" (out-links grouped by kind). Both live in the right rail and share the preview store.
 
 import { createElement as h, useState, type ReactElement } from 'react';
-import type { BacklinkEntry, BacklinkResult, OutLink, PageKey } from '../../contract/src/index.ts';
+import { pageKeyId, type BacklinkEntry, type BacklinkResult, type OutLink, type PageKey } from '../../contract/src/index.ts';
 import { PageButton } from './common.ts';
 import type { ViewCtx } from './context.ts';
 import { ErrorNotice, Skeleton, type NoticeAction } from './feedback.ts';
@@ -28,7 +28,11 @@ function BacklinkRow(props: { readonly ctx: ViewCtx; readonly current: PageKey; 
       ...(entry.excerpt === undefined ? { warm: warmPage(ctx, source) } : {}),
       card: () => h(BacklinkPreview, { ctx, entry, current: props.current }),
       children: (anchor: string) =>
-        h('span', { className: `wiki-backlink-row${anchor}` }, h(PageButton, { ctx, pageKey: source, label: entry.title }), h('code', { className: 'wiki-path' }, source.path), entry.via === undefined ? null : h('span', { className: 'wiki-muted wiki-backlink-via' }, `Via ${entry.via.join(', ')}`)),
+        h('span', { className: `wiki-backlink-row${anchor}` },
+          h(PageButton, { ctx, pageKey: source, label: entry.title, returnKey: `backlink/${pageKeyId(source)}` }),
+          h('code', { className: 'wiki-path' }, source.path),
+          entry.excerpt === undefined ? null : h('span', { className: 'wiki-backlink-excerpt' }, entry.excerpt),
+          entry.via === undefined ? null : h('span', { className: 'wiki-muted wiki-backlink-via' }, `Via ${entry.via.join(', ')}`)),
     }),
   );
 }
@@ -59,7 +63,7 @@ export function BacklinksSection(props: { readonly ctx: ViewCtx; readonly curren
   const actions: readonly NoticeAction[] = backlinks.error === null ? [] : recoveryActions(ctx, backlinks.error, { retry: backlinks.retry });
   return h(
     'section',
-    { className: 'wiki-backlinks', 'aria-label': 'Backlinks', 'aria-busy': backlinks.status === 'loading' || undefined },
+    { className: 'wiki-backlinks', tabIndex: -1, 'aria-label': 'Backlinks', 'aria-busy': backlinks.status === 'loading' || undefined },
     h('h3', { className: 'wiki-rail-title' }, result === undefined ? 'Linked from' : `Linked from (${result.total})`),
     backlinks.error === null || props.quiet === true
       ? null
@@ -90,7 +94,7 @@ function OutLinkItem(props: { readonly ctx: ViewCtx; readonly link: OutLink; rea
         placement: 'rail',
         warm: warmPage(ctx, target.key),
         card,
-        children: (anchor: string) => h('span', { className: `wiki-outlink-row${anchor}` }, h(PageButton, { ctx, pageKey: target.key, label: link.text })),
+        children: (anchor: string) => h('span', { className: `wiki-outlink-row${anchor}` }, h(PageButton, { ctx, pageKey: target.key, label: link.text, returnKey: id })),
       });
     case 'ambiguous':
       return h(Previewable, {
@@ -104,7 +108,7 @@ function OutLinkItem(props: { readonly ctx: ViewCtx; readonly link: OutLink; rea
             { className: `wiki-outlink-row${anchor}` },
             h(
               'button',
-              { type: 'button', className: 'wiki-link wiki-link-ambiguous', 'data-target': 'ambiguous', onClick: () => ctx.openAmbiguity(link.text, target.candidates) },
+              { type: 'button', className: 'wiki-link wiki-link-ambiguous', 'data-target': 'ambiguous', 'data-return-key': id, onClick: () => ctx.openAmbiguity(link.text, target.candidates) },
               link.text,
               h('span', { className: 'wiki-muted' }, ` ${target.candidates.length} candidates`),
             ),
@@ -143,7 +147,7 @@ function OutLinkItem(props: { readonly ctx: ViewCtx; readonly link: OutLink; rea
 export function OutLinksSection(props: { readonly ctx: ViewCtx; readonly links: readonly OutLink[] }): ReactElement {
   const groups = groupOutLinks(props.links);
   const total = groups.reduce((sum, group) => sum + group.links.length, 0);
-  const [all, setAll] = useState(false);
+  const [all, setAll] = useState(props.ctx.place.linksExpanded ?? false);
   const collapsible = total > OUT_LINK_COLLAPSE;
   let budget = collapsible && !all ? OUT_LINK_COLLAPSE : Infinity;
   let offset = 0;
@@ -156,7 +160,7 @@ export function OutLinksSection(props: { readonly ctx: ViewCtx; readonly links: 
   });
   return h(
     'section',
-    { className: 'wiki-outlinks', 'aria-label': 'Links from this page' },
+    { className: 'wiki-outlinks', tabIndex: -1, 'aria-label': 'Links from this page' },
     h('h3', { className: 'wiki-rail-title' }, `Links on this page (${total})`),
     total === 0
       ? h('p', { className: 'wiki-muted' }, 'This page has no outgoing links.')
@@ -177,7 +181,10 @@ export function OutLinksSection(props: { readonly ctx: ViewCtx; readonly links: 
           ),
         ),
     collapsible
-      ? h('button', { type: 'button', className: 'wiki-text-button', 'aria-expanded': all, onClick: () => setAll(!all) }, all ? 'Show fewer links' : `Show all ${total} links`)
+      ? h('button', { type: 'button', className: 'wiki-text-button', 'aria-expanded': all, onClick: () => {
+          props.ctx.place.linksExpanded = !all;
+          setAll(!all);
+        } }, all ? 'Show fewer links' : `Show all ${total} links`)
       : null,
   );
 }

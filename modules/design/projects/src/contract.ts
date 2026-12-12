@@ -51,6 +51,7 @@ export interface ProjectRecord {
 
 /** Where project identity comes from. The provisional adapter must say so visibly. */
 export type RegistryProvenance =
+  | { readonly kind: 'session'; readonly label: string }
   | { readonly kind: 'provisional-local'; readonly label: string }
   | { readonly kind: 'hq-shared'; readonly label: string };
 
@@ -108,6 +109,7 @@ export interface CatalogEntryView {
   readonly sourceProjectId: SourceProjectId;
   readonly hostId: HostId;
   readonly hostLabel: string;
+  readonly rootId?: string;
   readonly repoIdentity: RepoIdentity;
   readonly relativePath: string;
   readonly displayName: string;
@@ -122,6 +124,8 @@ export interface CatalogEntryView {
  */
 export interface CatalogReadPort {
   current(): readonly CatalogEntryView[];
+  /** If supplied, only the catalog can read a source tile's first preview. */
+  readPreview?(entry: CatalogEntryView, signal: AbortSignal): Promise<PreviewBytes>;
   subscribe(listener: () => void): () => void;
 }
 

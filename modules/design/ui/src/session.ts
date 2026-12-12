@@ -101,7 +101,7 @@ export interface SessionStore {
   readonly subscribe: (listener: () => void) => () => void;
 }
 
-export function createSessionStore(storage: UiStatePort | null): SessionStore {
+export function createSessionStore(storage: UiStatePort | null, initialPanels: PanelLayout = DEFAULT_LAYOUT): SessionStore {
   const entries = new Map<string, Entry>();
   const handles = new Map<string, SectionStateHandle>();
   const listeners = new Set<() => void>();
@@ -111,7 +111,8 @@ export function createSessionStore(storage: UiStatePort | null): SessionStore {
   function load(projectId: string): Entry {
     const existing = entries.get(projectId);
     if (existing) return existing;
-    let entry: Entry = { snapshot: emptySession(projectId), persistence: { status: 'ok' }, dirty: false };
+    const initial = { ...emptySession(projectId), panels: initialPanels };
+    let entry: Entry = { snapshot: initial, persistence: { status: 'ok' }, dirty: false };
     if (storage === null) entry.persistence = { status: 'unavailable', reason: 'no storage port' };
     else {
       try {
@@ -119,7 +120,7 @@ export function createSessionStore(storage: UiStatePort | null): SessionStore {
         if (text !== null) {
           const parsed = parseSession(text, projectId);
           entry = parsed.status === 'ok' ? { snapshot: parsed.snapshot, persistence: { status: 'ok' }, dirty: false }
-            : { snapshot: emptySession(projectId), persistence: { status: 'held', reason: parsed.reason }, dirty: false };
+            : { snapshot: initial, persistence: { status: 'held', reason: parsed.reason }, dirty: false };
         }
       } catch { entry.persistence = { status: 'unavailable', reason: 'storage read failed' }; }
     }

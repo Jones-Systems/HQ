@@ -1,4 +1,5 @@
 import type { AnnotationDocument, AnnotationKind, AnnotationRef, Rect } from './contract.ts';
+import { isPin } from './marks.ts';
 
 export const LOCAL_PATH_PLACEHOLDER = '[local path removed]';
 
@@ -55,7 +56,7 @@ function subject(annotation: AnnotationRef): string {
     case 'text':
       return `“${oneLine(target.quote)}”`;
     case 'region':
-      return annotation.kind === 'label' ? `at ${fmt(target.rect.x)},${fmt(target.rect.y)}` : rectText(target.rect);
+      return annotation.kind === 'label' || isPin(annotation) ? `at ${fmt(target.rect.x)},${fmt(target.rect.y)}` : rectText(target.rect);
     case 'ink': {
       const first = target.points[0]!;
       const last = target.points[target.points.length - 1]!;
@@ -88,7 +89,7 @@ export function formatCopyExport(document: AnnotationDocument, options: CopyExpo
   if (selected.length === 0) lines.push('No annotations.');
   for (const annotation of selected) {
     const flag = revisit.has(annotation.id) ? ' [Revisit]' : '';
-    lines.push(`${annotation.letter}. ${KIND_LABEL[annotation.kind]} ${subject(annotation)}${flag}`);
+    lines.push(`${annotation.letter}. ${isPin(annotation) ? 'Comment' : KIND_LABEL[annotation.kind]} ${subject(annotation)}${flag}`);
     const note = annotation.note.trim();
     if (note.length > 0) for (const line of note.split(/\r?\n/u)) lines.push(`   ${line}`);
   }

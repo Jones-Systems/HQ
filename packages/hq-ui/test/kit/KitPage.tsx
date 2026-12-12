@@ -3,6 +3,7 @@ import {
   Button, Dialog, IconButton, Menu, PreservedContent, SAVE_STATES, SaveIndicator, StateView, StatusChip, Tabs, Toast,
   ToastRegion, type ContentScheme, type PreservedContentKind, type StatusTone, type ToastApi, type ViewState,
 } from '../../src';
+import { FormsOverlaysSection } from './FormsOverlaysSection';
 import { MotionFeedbackSection, ReducedMotionToggle } from './MotionFeedbackSection';
 
 export type Appearance = 'light' | 'dark' | 'system';
@@ -144,7 +145,7 @@ function resolve(appearance: Appearance, osDark: boolean): ContentScheme {
   return appearance === 'system' ? (osDark ? 'dark' : 'light') : appearance;
 }
 
-export type KitOnly = 'wells' | 'primitives' | 'motion';
+export type KitOnly = 'wells' | 'primitives' | 'motion' | 'forms';
 
 export function KitPage({ initial, only, reducedMotion = false }: { initial: Appearance; only?: KitOnly; reducedMotion?: boolean }) {
   const [appearance, setAppearance] = useState<Appearance>(initial);
@@ -182,6 +183,7 @@ export function KitPage({ initial, only, reducedMotion = false }: { initial: App
       {(only === undefined || only === 'wells') && <PreservedSection />}
       {(only === undefined || only === 'primitives') && <PrimitivesSection />}
       {(only === undefined || only === 'motion') && <MotionFeedbackSection />}
+      {(only === undefined || only === 'forms') && <FormsOverlaysSection />}
     </main>
   );
 }

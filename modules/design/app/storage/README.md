@@ -78,8 +78,13 @@ never enables it. A T6 freeze record also holds the consumed draft and the conti
 namespace membership is not enough: the projection copies `schema`, `packet` and `consumed` only,
 never reads `draft` documents, exports only attachments selected into a packet, omits and counts
 keys it does not know, and refuses the whole export on any record that is not the pinned v1 shape.
-Pin: requests head `fb392cf5fa99ab5656df8b22b4a316b05153d5b5` (PR99's fixes on PR33 `896a726d`; packet, freeze and review schemas unchanged since PR17 `2438d6ff`) (`export.test.ts` also fails if the
-requests source changes). Wiring for an extension adapter waits for its accepted delta.
+The projection is pinned to Requests `77ec1fb3957047abe5c720f919f55c08ef086e72`. Create-only proposal IDs,
+competing draft recovery and revision reconstruction leave the packet, freeze and review schemas
+unchanged. The concurrent revision check revalidates existing records in memory. Draft
+revisions and proposal recovery metadata stay outside the export. The private
+`bases/` records bind a Revise decision to a digest and revision of its input. The projection
+counts those keys among omissions without reading their values. `export.test.ts`
+requires a new review whenever the Requests source changes.
 
 PR33 inputs (same port, new documents): candidates and review events go through allow-lists of
 their v1 keys. A return carrying `provenance` (host/model; connector or owner-reported) or a null

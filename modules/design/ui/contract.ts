@@ -134,12 +134,12 @@ export interface DesignSectionProps {
   readonly state: SectionStateHandle;
   /**
    * The effective view: an explicit valid route view, else the view remembered for this project and
-   * section, else the descriptor default (null for sections that declare none, and for item sections).
+   * section, else the descriptor default.
    */
   readonly sub: string | null;
   /** True only when `sub` came from the route itself; a remembered or default view is not explicit. */
   readonly subExplicit: boolean;
-  /** Choose a view of this section. Null shows the section's remembered or default view. Never remounts the section. */
+  /** Choose a view of this section. Null clears the remembered view and shows the default. Never remounts the section. */
   readonly navigateSub: (sub: string | null) => void;
   readonly navigate: (location: DesignLocation) => void;
   /** Opens a confirmation prompt; never switches project context by itself. */

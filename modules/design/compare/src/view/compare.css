@@ -1,15 +1,25 @@
 /* HQD-03 compare. Chrome uses shell tokens; captured and previewed content keeps its own colors.
-   Motion uses only the @hq/ui duration and easing tokens, which collapse to 0 under reduced motion. Nothing here applies
-   opacity, filters or blend modes to a capture: the swipe reveals the candidate by clipping its layer. */
-.cmp-workspace { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+   Swipe uses clipping. Only the optional, explicitly controlled blend changes the candidate layer's opacity. */
+.cmp-workspace { container: cmp / size; contain-intrinsic-block-size: 480px; display: flex; flex-direction: column; gap: 10px; min-width: 0; height: 100%; color: var(--hq-text); }
 
 /* ---------- Toolbar ---------- */
-.cmp-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; min-width: 0; }
-.cmp-toolbar-group { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; min-width: 0; }
+.cmp-toolbar { display: flex; flex: none; flex-wrap: wrap; align-items: center; gap: 6px 10px; min-width: 0; }
+.cmp-toolbar-group { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-width: 0; }
+.cmp-toolbar-context:empty { display: none; }
+.cmp-toolbar-context .hq-menu-list { width: max-content; max-width: min(360px, 85cqi); max-height: min(48vh, 360px); overflow: auto; overflow-wrap: anywhere; }
 .cmp-toolbar-end { margin-left: auto; }
-.cmp-save-state { display: inline-flex; align-items: center; padding: 2px 4px; border-radius: var(--hq-radius-sm); }
+.cmp-navigation { display: inline-flex; align-items: center; gap: 2px; color: var(--hq-text-muted); font: var(--hq-type-small); font-variant-numeric: tabular-nums; }
+.cmp-navigation .hq-btn { width: 28px; padding: 0; }
+.cmp-navigation [aria-live] { min-width: 48px; text-align: center; }
+.cmp-select select { min-height: max(30px, 1lh + 2px); padding: 0 28px 0 8px; border: 1px solid var(--hq-border-control); border-radius: var(--hq-radius-control); background-color: var(--hq-surface-raised); color: var(--hq-text); font: var(--hq-type-small); cursor: pointer; }
+.cmp-workspace :is(.cmp-toolbar, .cmp-fade-controls, .cmp-panel-actions) .hq-btn--sm:not(.hq-btn--icon),
+.cmp-swipe .cmp-tips { height: auto; min-height: var(--hq-size-control-sm); white-space: normal; }
+.cmp-toolbar .hq-status { height: auto; min-height: 20px; white-space: normal; }
+.cmp-toolbar .hq-kbd { height: auto; min-height: 18px; }
+.cmp-select select:focus-visible, .cmp-fade-controls input:focus-visible, .cmp-matrix-cell:focus-visible { outline: var(--hq-size-focus-width) solid var(--hq-focus); outline-offset: 2px; }
+.cmp-save-state { display: inline-flex; align-items: center; border-radius: var(--hq-radius-sm); }
 .cmp-save-state .hq-indicator { font-size: 12px; }
-.cmp-segmented, .cmp-tools { display: inline-flex; align-items: center; gap: 2px; padding: 2px; border-radius: var(--hq-radius-control); background: var(--hq-surface-sunken); box-shadow: inset 0 0 0 1px var(--hq-border); }
+.cmp-segmented, .cmp-tools { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 2px; padding: 2px; border-radius: var(--hq-radius-control); background: var(--hq-surface-sunken); box-shadow: inset 0 0 0 1px var(--hq-border); }
 .cmp-segmented > .cmp-action { display: inline-flex; }
 .cmp-tools .hq-btn { border-radius: calc(var(--hq-radius-control) - 2px); }
 .cmp-tools .hq-btn[aria-pressed="true"] { box-shadow: inset 0 0 0 1px var(--hq-border-strong); }
@@ -27,64 +37,81 @@
   font: var(--hq-type-small); text-align: left; white-space: normal; pointer-events: none;
 }
 .cmp-action:hover > .cmp-reason, .cmp-action:focus-within > .cmp-reason { display: block; }
-.cmp-action:has(> .cmp-tools) > .cmp-reason { left: auto; right: 0; }
+.cmp-toolbar-end .cmp-reason, .cmp-match + .cmp-reason, .cmp-sync + .cmp-reason { left: auto; right: 0; }
 
 /* ---------- Panel strip ---------- */
-.cmp-strip { display: flex; align-items: flex-start; gap: 0; overflow-x: auto; padding: 0 12px 8px 0; }
-.cmp-panel { box-sizing: border-box; position: relative; flex: 0 0 auto; display: flex; flex-direction: column; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); margin-right: 10px; min-width: 0; }
-.cmp-panel-header { display: grid; padding: 6px 8px; border-bottom: 1px solid var(--line); font-size: 12px; min-width: 0; }
-.cmp-header-row { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 6px; min-width: 0; }
-.cmp-role { flex-shrink: 0; font-size: 10px; font-weight: 650; text-transform: uppercase; letter-spacing: 0.8px; border-radius: 4px; padding: 2px 6px; border: 1px solid var(--line); color: var(--muted); }
-.cmp-role-baseline { color: var(--accent); border-color: var(--accent); }
-.cmp-role-candidate { color: var(--text); background: var(--selected); }
-.cmp-chip { flex: none; border-radius: 4px; padding: 2px 6px; border: 1px solid var(--line); color: var(--muted); font: var(--hq-type-meta); white-space: nowrap; }
-.cmp-chip-fake { border-style: dashed; border-color: var(--accent); color: var(--accent); }
-.cmp-details-toggle { flex: none; gap: 4px; margin-left: auto; }
+.cmp-strip { display: flex; flex: 1 0 220px; min-height: 0; min-width: 0; overflow: auto; overscroll-behavior-inline: contain; }
+.cmp-before-after .cmp-panel { flex: 1; }
+.cmp-panel { container: cmp-panel / inline-size; box-sizing: border-box; position: relative; flex: 0 0 auto; display: flex; flex-direction: column; border: 1px solid var(--hq-border); border-radius: var(--hq-radius-lg); background: var(--hq-surface-raised); min-width: 0; }
+.cmp-panel-header { display: flex; flex-direction: column; flex: none; max-height: calc(100% - 90px); padding: 6px 10px; border-bottom: 1px solid var(--hq-border); font-size: 12px; min-width: 0; }
+.cmp-header-row { display: grid; flex: none; grid-template-columns: auto minmax(0, 1fr) auto auto; align-items: center; gap: 0 8px; min-width: 0; }
+.cmp-role { flex: none; color: var(--hq-text-muted); font: var(--hq-type-small); font-weight: var(--hq-font-weight-semibold); }
+.cmp-role-baseline { color: var(--hq-accent-text); }
+.cmp-role-candidate { color: var(--hq-text); }
+.cmp-chip { flex: none; color: var(--hq-text-muted); font: var(--hq-type-meta); white-space: nowrap; }
+.cmp-frame-tags { display: flex; gap: 2px 8px; flex-wrap: wrap; align-items: center; min-width: 0; }
+.cmp-viewport { font-variant-numeric: tabular-nums; }
+.cmp-viewport:not(:first-child) { padding-inline-start: 8px; border-left: 1px solid var(--hq-border-strong); }
+.cmp-chip-fake { font-weight: var(--hq-font-weight-semibold); color: var(--hq-accent-text); }
+.cmp-panel-header .cmp-details-toggle { justify-self: end; height: auto; min-height: 26px; padding-inline: 4px; font: var(--hq-type-small); gap: 3px; }
+.cmp-details-toggle .cmp-chevron { width: 12px; height: 12px; }
 .cmp-chevron { transition: transform var(--hq-duration-base) var(--hq-ease-standard); }
 .cmp-chevron[data-open="true"] { transform: rotate(180deg); }
 
-/* The version label is the Version menu: it reads as a title and opens as a select. */
-.cmp-version { display: block; flex: 0 1 auto; min-width: 0; }
-.cmp-version select {
-  width: auto; max-width: 100%; min-width: 0; min-height: 28px; height: 28px; padding: 0 26px 0 6px; border-color: transparent; background-color: transparent;
-  font-size: 13px; font-weight: 600; text-overflow: ellipsis; cursor: pointer;
-  transition: background-color var(--hq-duration-fast) var(--hq-ease-standard), border-color var(--hq-duration-fast) var(--hq-ease-standard);
+/* Retain the native picker and keyboard navigation over a concise selected title. */
+.cmp-version {
+  position: relative; display: inline-flex; align-items: center; justify-self: start; box-sizing: border-box; min-width: 0; max-width: 100%;
+  gap: 5px; min-height: 28px; padding: 2px 5px; border-radius: var(--hq-radius-sm); font: var(--hq-type-label); font-weight: var(--hq-font-weight-semibold);
 }
-.cmp-version select:hover { background-color: var(--hq-surface-hover); border-color: var(--hq-border-control); }
-.cmp-version select:focus-visible { outline: var(--hq-size-focus-width) solid var(--hq-focus); outline-offset: 1px; }
+.cmp-version-title { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.cmp-version .cmp-chevron { flex: none; color: var(--hq-text-muted); }
+.cmp-version select { position: absolute; inset: 0; width: 100%; height: 100%; min-height: 0; opacity: 0; cursor: pointer; }
+.cmp-version:hover { background: var(--hq-surface-hover); }
+.cmp-version:has(select:focus-visible) { outline: var(--hq-size-focus-width) solid var(--hq-focus); outline-offset: 1px; }
 
 /* ---------- Details ---------- */
-.cmp-details-body { display: grid; gap: 8px; padding: 10px 2px 4px; min-width: 0; }
+.cmp-panel-header .cmp-details { min-width: 0; min-height: 0; max-height: 320px; overflow: auto; }
+.cmp-details-body { display: grid; gap: 8px; padding: 10px 4px 4px; min-width: 0; overflow-wrap: anywhere; }
+.cmp-panel-header:has(.cmp-details) + .cmp-stage { min-height: 90px; }
+.cmp-details-body .cmp-reason { top: auto; bottom: calc(100% + 4px); max-width: min(220px, 70cqi); }
+.cmp-panel-actions .cmp-action:last-child .cmp-reason { left: auto; right: 0; }
 .cmp-source-badge { display: flex; flex-wrap: wrap; gap: 6px; align-items: baseline; }
 .cmp-source-badge strong { font-size: 11px; font-weight: 650; border-radius: 4px; padding: 2px 6px; }
-.cmp-source-static-capture strong { border: 1px solid var(--line); }
-.cmp-source-live-preview strong { border: 1px dashed var(--accent); color: var(--accent); }
-.cmp-source-badge span { color: var(--muted); }
-.cmp-caveats { margin: 0; padding-left: 16px; color: var(--muted); font-size: 11px; line-height: 1.5; }
-.cmp-controls { display: grid; grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); gap: 6px 8px; }
-.cmp-controls label { display: grid; gap: 3px; min-width: 0; color: var(--muted); font-size: 11px; }
-.cmp-controls select { width: 100%; min-width: 0; min-height: 32px; font: inherit; color: var(--text); background-color: var(--surface); border: 1px solid var(--hq-border-control, var(--line)); border-radius: 7px; padding: 6px 30px 6px 10px; }
-.cmp-version-id-row { margin: 0; color: var(--muted); font-size: 11px; }
-.cmp-version-id { font-family: var(--hq-font-family-mono); color: var(--text); overflow-wrap: anywhere; }
-.cmp-panel-actions { display: flex; gap: 6px; }
+.cmp-source-static-capture strong { border: 1px solid var(--hq-border); }
+.cmp-source-live-preview strong { border: 1px dashed var(--hq-accent); color: var(--hq-accent); }
+.cmp-source-badge span { color: var(--hq-text-muted); }
+.cmp-caveats { margin: 0; padding-left: 16px; color: var(--hq-text-muted); font-size: 11px; line-height: 1.5; }
+.cmp-controls { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 160px), 1fr)); gap: 6px 8px; }
+.cmp-controls label { display: grid; gap: 3px; min-width: 0; color: var(--hq-text-muted); font-size: 11px; }
+.cmp-controls select { width: 100%; min-width: 0; min-height: 32px; font: inherit; color: var(--hq-text); background-color: var(--hq-surface-raised); border: 1px solid var(--hq-border-control, var(--hq-border)); border-radius: 7px; padding: 6px 30px 6px 10px; }
+.cmp-version-id-row { margin: 0; color: var(--hq-text-muted); font-size: 11px; }
+.cmp-version-id, .cmp-route { font-family: var(--hq-font-family-mono); color: var(--hq-text); overflow-wrap: anywhere; }
+.cmp-panel-actions { display: flex; flex-wrap: wrap; gap: 6px; }
 
 /* ---------- Capture stage ---------- */
-.cmp-stage { padding-block: 10px; display: flex; justify-content: center; }
-.cmp-scroller { box-sizing: content-box; position: relative; overflow: auto; border-radius: 4px; border: 1px solid var(--line); background: #ffffff; }
+/* The outer stage pans at 100%. The inner scroller always represents exactly one device viewport. */
+.cmp-stage {
+  flex: 1 1 0; min-height: 150px; min-width: 0; contain: size; display: flex; justify-content: safe center; align-items: safe center;
+  padding: 8px 12px; overflow: auto; background: var(--hq-surface-sunken); border-radius: 0 0 var(--hq-radius-md) var(--hq-radius-md);
+}
+.cmp-stage > * { flex: none; }
+.cmp-workspace .cmp-stage:focus-visible { outline: var(--hq-size-focus-width) solid var(--hq-focus); outline-offset: -3px; }
+.cmp-scroller { box-sizing: content-box; position: relative; overflow: auto; border-radius: 4px; border: 1px solid var(--hq-border); background: #ffffff; }
 .cmp-scroller:focus-visible { outline: var(--hq-size-focus-width) solid var(--hq-focus); outline-offset: 2px; }
 .cmp-pending { display: grid; place-items: center; overflow: hidden; background: var(--hq-surface-sunken); }
 .cmp-pending > .hq-skeleton { position: absolute; inset: 0; border-radius: 0; }
-.cmp-pending-label { position: relative; padding: 4px 10px; border-radius: var(--hq-radius-pill); background: var(--surface); box-shadow: 0 0 0 1px var(--line); color: var(--muted); font-size: 12px; }
-.cmp-pending-notice { position: relative; margin: 12px; }
-.cmp-sizer { position: relative; }
+.cmp-pending-label { position: relative; padding: 4px 10px; border-radius: var(--hq-radius-pill); background: var(--hq-surface-raised); box-shadow: 0 0 0 1px var(--hq-border); color: var(--hq-text-muted); font-size: 12px; }
+.cmp-pending-notice { width: min(100%, 440px); overflow-wrap: anywhere; }
+.cmp-sizer { position: relative; overflow: clip; }
 .cmp-source { position: absolute; left: 0; top: 0; transform-origin: 0 0; color: #ffffff; color-scheme: normal; }
 .cmp-capture { display: block; user-select: none; }
 .cmp-block { position: absolute; box-sizing: border-box; padding: 8px 12px; font: 600 16px/1.3 system-ui, sans-serif; color: #ffffff; overflow: hidden; }
 .cmp-overlay { position: absolute; inset: 0; }
-.cmp-message { margin: 0; padding: 16px; font-size: 12px; text-align: center; color: var(--muted); }
+.cmp-message { margin: 0; padding: 16px; font-size: 12px; text-align: center; color: var(--hq-text-muted); }
 
 /* The resize handle: a quiet grip at rest that grows and takes the accent on hover, focus and drag. */
-.cmp-resize { position: absolute; top: 0; right: -8px; width: 12px; height: 100%; cursor: col-resize; touch-action: none; z-index: 2; border-radius: 6px; outline: none; }
+.cmp-resize { position: absolute; top: 0; right: -13px; width: 12px; height: 100%; cursor: col-resize; touch-action: none; z-index: 2; border-radius: 6px; outline: none; }
+.cmp-panel:last-child .cmp-resize { right: -1px; top: 50%; transform: translateY(-50%); height: 80px; width: 9px; }
 .cmp-resize::after {
   content: ''; position: absolute; top: 50%; left: 50%; width: 3px; height: 32px; border-radius: 2px; transform: translate(-50%, -50%);
   background: var(--hq-border-strong);
@@ -96,16 +123,24 @@
 .cmp-resize:focus-visible, .hqd-chrome .cmp-resize:focus-visible { outline: none; box-shadow: 0 0 0 var(--hq-size-focus-width) var(--hq-focus); }
 
 /* ---------- Swipe ---------- */
-.cmp-swipe { display: grid; justify-items: center; gap: 10px; min-width: 0; }
+.cmp-swipe, .cmp-fade { display: flex; flex-direction: column; flex: 1 0 auto; gap: 8px; min-width: 0; }
+.cmp-swipe { padding: 8px; border: 1px solid var(--hq-border); border-radius: var(--hq-radius-lg); background: var(--hq-surface-raised); }
+.cmp-swipe .cmp-stage { border-radius: var(--hq-radius-md); }
 .cmp-swipe-head { box-sizing: border-box; display: flex; align-items: center; justify-content: space-between; gap: 12px; width: 100%; min-width: 0; padding-inline: 2px; }
 .cmp-swipe-side { display: flex; align-items: center; gap: 6px; flex: 1 1 0; min-width: 0; }
 .cmp-swipe-side-end { justify-content: flex-end; }
-.cmp-swipe-frame { --cmp-swipe-h: min(var(--cmp-frame-h), max(320px, calc(100vh - 340px))); position: relative; }
+.cmp-swipe-frame { position: relative; }
 .cmp-swipe-frame > .cmp-scroller { height: var(--cmp-swipe-h); }
-.cmp-swipe-notice { max-width: 560px; }
-.cmp-swipe-hint { margin: 0; max-width: 520px; color: var(--muted); font-size: 12px; line-height: 1.5; text-align: center; }
+.cmp-swipe-notice { max-width: 560px; align-self: center; }
+.cmp-swipe-hint { margin: 0; color: var(--hq-text-muted); font-size: 12px; line-height: 1.5; text-align: center; }
+.cmp-swipe .cmp-tips { display: none; }
 .cmp-layer-candidate { background: #ffffff; }
-.cmp-swipe-rail { position: sticky; top: 0; z-index: 3; height: 0; }
+.cmp-fade .cmp-layer-candidate { opacity: var(--cmp-candidate); }
+.cmp-fade-controls { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; min-width: 0; }
+.cmp-fade-controls .cmp-btn { min-width: 62px; }
+.cmp-fade-controls input[type="range"] { flex: 1 1 110px; min-width: 80px; height: 28px; margin: 0; accent-color: var(--hq-accent); cursor: ew-resize; }
+.cmp-amount { min-width: 100px; color: var(--hq-text-muted); font: var(--hq-type-small); font-variant-numeric: tabular-nums; text-align: right; }
+.cmp-swipe-rail { position: sticky; top: 0; z-index: 3; height: 0; container-type: inline-size; }
 .cmp-swipe-divider { position: absolute; top: 0; height: var(--cmp-swipe-h); width: 28px; margin-left: -14px; cursor: ew-resize; touch-action: none; outline: none; user-select: none; }
 .cmp-swipe-divider::before {
   content: ''; position: absolute; top: 0; bottom: 0; left: 50%; width: 2px; margin-left: -1px; background: #ffffff;
@@ -113,6 +148,9 @@
 }
 .cmp-swipe-knob {
   position: absolute; top: 50%; left: 50%; display: grid; place-items: center; width: 32px; height: 32px; margin: -16px 0 0 -16px; border-radius: 50%;
+  /* Inset just the knob and its focus ring. The line and clip still reach both edges. */
+  --edge: min(22px, 50cqi);
+  translate: calc(clamp(var(--edge), var(--cmp-swipe-x), 100cqi - var(--edge)) - var(--cmp-swipe-x));
   background: var(--hq-surface-raised); color: var(--hq-text); box-shadow: 0 0 0 1px var(--hq-border-strong), var(--hq-shadow-raised);
   transition: transform var(--hq-duration-fast) var(--hq-ease-standard);
 }
@@ -122,8 +160,131 @@
 .cmp-swipe-divider.is-dragging { cursor: grabbing; }
 
 /* ---------- Empty state ---------- */
-.cmp-empty-state { display: grid; justify-items: center; gap: 8px; padding: 48px 24px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); text-align: center; }
+.cmp-empty-state { display: grid; justify-items: center; gap: 8px; padding: 48px 24px; border: 1px solid var(--hq-border); border-radius: 12px; background: var(--hq-surface-raised); text-align: center; }
 .cmp-empty-state h2 { margin: 0; font-size: 16px; font-weight: 600; }
-.cmp-empty-state p { margin: 0; max-width: 420px; color: var(--muted); font-size: 13px; line-height: 1.6; }
-.cmp-empty-status { color: var(--muted); font-size: 12px; }
+.cmp-empty-state p { margin: 0; max-width: 420px; color: var(--hq-text-muted); font-size: 13px; line-height: 1.6; }
+.cmp-empty-status { color: var(--hq-text-muted); font-size: 12px; }
 .cmp-empty-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; margin-top: 8px; }
+
+/* ---------- Before / after and Matrix: the same captures, chosen one at a time or from a grid ---------- */
+.cmp-mode-note { margin: 0; padding: 6px 10px; border-radius: var(--hq-radius-md); background: var(--hq-surface-sunken); box-shadow: inset 0 0 0 1px var(--hq-border); color: var(--hq-text-muted); font: var(--hq-type-small); }
+.cmp-before-after { display: flex; flex-direction: column; flex: 1 0 auto; min-width: 0; }
+.cmp-before-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
+.cmp-before-controls .cmp-hint { margin: 0; color: var(--hq-text-muted); font: var(--hq-type-small); }
+.cmp-matrix { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.cmp-matrix-row { display: grid; grid-template-columns: clamp(84px, 15%, 132px) minmax(0, 1fr); gap: 12px; align-items: start; padding: 10px 12px; border: 1px solid var(--hq-border); border-radius: 10px; background: var(--hq-surface-raised); }
+.cmp-matrix-view { font: var(--hq-type-body); font-weight: var(--hq-font-weight-semibold); overflow-wrap: anywhere; }
+.cmp-matrix-cells { display: flex; flex-wrap: wrap; gap: 8px; margin: 0; padding: 0; list-style: none; }
+.cmp-matrix-cell { display: grid; gap: 2px; min-width: 120px; max-width: 220px; padding: 8px 10px; border: 1px solid var(--hq-border); border-radius: var(--hq-radius-md); background: var(--hq-surface-sunken); color: var(--hq-text); text-align: left; cursor: pointer; font: inherit; transition: background var(--hq-duration-fast) var(--hq-ease-standard), border-color var(--hq-duration-fast) var(--hq-ease-standard); }
+.cmp-matrix-cell strong { overflow-wrap: anywhere; }
+.cmp-matrix-cell small { color: var(--hq-text-muted); font: var(--hq-type-meta); }
+.cmp-matrix-cell:hover { border-color: var(--hq-border-strong); }
+.cmp-matrix-cell.is-in { border-color: var(--hq-accent); background: var(--hq-surface-selected); }
+.cmp-matrix-cell[aria-disabled="true"] { cursor: not-allowed; opacity: 0.6; }
+@container cmp-panel (max-width: 510px) {
+  .cmp-panel-header { padding-block: 4px; }
+  .cmp-header-row { grid-template-columns: auto minmax(0, 1fr) auto; }
+  .cmp-version { grid-column: 2 / -1; }
+  .cmp-frame-tags { grid-column: 1 / 3; justify-self: start; }
+  .cmp-details-toggle { grid-column: 3; grid-row: 2; }
+  .cmp-stage { padding: 8px; }
+}
+@container cmp-panel (max-width: 260px) {
+  .cmp-frame-tags { flex-direction: column; align-items: start; }
+  .cmp-viewport:not(:first-child) { padding-inline-start: 0; border-left: 0; }
+}
+@container cmp (max-width: 1160px) {
+  .cmp-toolbar:has(.cmp-navigation) > :first-child { flex-basis: 100%; }
+}
+@container cmp (max-width: 1060px) {
+  .cmp-toolbar:has(.cmp-toolbar-context:not(:empty)) > :first-child { flex-basis: 100%; }
+  .cmp-toolbar-group { gap: 4px; }
+  .cmp-toolbar .hq-btn:not(.hq-btn--icon) { padding-inline: 6px; }
+}
+@container cmp (max-width: 780px) {
+  .cmp-swipe-side { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 1px 4px; }
+  .cmp-swipe-side-end { grid-template-columns: minmax(0, 1fr) auto; }
+  .cmp-swipe-side-end .cmp-version { justify-self: end; }
+  .cmp-swipe-side .cmp-chip { grid-row: 2; grid-column: 1 / -1; }
+  .cmp-swipe-side-end .cmp-chip { justify-self: end; }
+  .cmp-before-controls { gap: 6px; }
+  .cmp-before-controls .cmp-hint { font: var(--hq-type-meta); }
+}
+@container cmp (max-width: 600px) {
+  .cmp-toolbar-group:first-child { flex-basis: 100%; }
+  .cmp-toolbar-end { margin-left: 0; }
+  .cmp-toolbar-end .cmp-action:has(> .cmp-tools) > .cmp-reason, .cmp-sync + .cmp-reason, .cmp-match + .cmp-reason { left: 0; right: auto; }
+  .cmp-swipe-side { display: flex; flex-direction: column; align-items: flex-start; }
+  .cmp-swipe-side-end { align-items: flex-end; }
+  .cmp-swipe-side-end .cmp-role { order: -1; }
+  .cmp-swipe-side .cmp-chip { order: 1; }
+}
+@container cmp (max-width: 360px) {
+  .cmp-matrix-row { grid-template-columns: minmax(0, 1fr); }
+  .cmp-fade-controls input[type="range"] { order: 1; flex-basis: 100%; }
+  .cmp-amount { margin-left: auto; }
+}
+
+/* A short workspace can have several rows of full-size controls. Let the measured
+   stage use the remaining height, including after swapping the single panel. */
+@container cmp (max-height: 420px) {
+  .cmp-toolbar { gap: 4px; }
+  .cmp-toolbar-group:first-child, .cmp-toolbar-context:has(.cmp-before-controls), .cmp-before-controls { display: contents; }
+  .cmp-toolbar .hq-btn:not(.hq-btn--icon) { padding-inline: 4px; }
+  .cmp-strip, .cmp-before-after { flex: 1 1 0; min-height: 144px; }
+  .cmp-panel-header { max-height: none; padding-block: 4px; }
+  .cmp-header-row { grid-template-columns: auto minmax(0, 1fr) auto; }
+  .cmp-header-row .cmp-version { grid-column: 2 / -1; }
+  .cmp-frame-tags { grid-column: 1 / 3; }
+  .cmp-details-toggle { grid-column: 3; grid-row: 2; }
+  .cmp-chip { white-space: normal; overflow-wrap: anywhere; }
+  @container cmp-panel (max-width: 510px) {
+    .cmp-panel-header:not(:has(.cmp-details)) .cmp-viewport { display: none; }
+  }
+  .cmp-stage { min-height: 64px; padding-block: 6px; }
+  .cmp-strip:has(.cmp-details) { min-height: 300px; }
+  .cmp-panel-header:has(.cmp-details) { max-height: calc(100% - 90px); }
+}
+
+/* A short, wide pair has room for an image beside its metadata. Use the same
+   split on both sides of a peek so a longer version title cannot move the image. */
+@container cmp (max-height: 420px) and (min-width: 520px) {
+  .cmp-before-after .cmp-panel {
+    display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); grid-template-rows: minmax(0, 1fr);
+  }
+  .cmp-before-after .cmp-panel-header {
+    max-height: none; overflow: auto; justify-content: safe center; border-bottom: 0; border-inline-end: 1px solid var(--hq-border);
+  }
+  .cmp-before-after .cmp-header-row { grid-template-columns: minmax(0, 1fr) auto; }
+  .cmp-before-after .cmp-details-toggle { grid-area: 1 / 2; }
+  .cmp-before-after .cmp-version { grid-area: 2 / 1 / 3 / -1; }
+  .cmp-before-after .cmp-frame-tags { grid-area: 3 / 1 / 4 / -1; flex-direction: column; align-items: start; }
+  .cmp-before-after .cmp-viewport { padding-inline-start: 0; border-left: 0; }
+  .cmp-before-after .cmp-stage { border-radius: 0 var(--hq-radius-md) var(--hq-radius-md) 0; }
+
+  /* The full slider descriptions remain available through Tips. */
+  .cmp-swipe:has(.cmp-swipe-frame) {
+    flex: 1 1 0; min-height: 0; display: grid; gap: 4px 8px; padding: 6px;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    grid-template-rows: minmax(64px, 1fr) auto;
+    grid-template-areas: "versions stage" "tips stage";
+  }
+  .cmp-swipe:has(.cmp-fade .cmp-swipe-frame) {
+    grid-template-columns: minmax(0, 50%) minmax(0, 1fr) auto;
+    grid-template-areas: "versions stage stage" "controls controls tips";
+  }
+  .cmp-swipe-head {
+    grid-area: versions; flex-direction: column; align-items: stretch; justify-content: safe center;
+    gap: 4px; padding: 3px; overflow: auto;
+  }
+  .cmp-swipe-side { flex: none; display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: 0 6px; }
+  .cmp-swipe-side .cmp-role { grid-area: 1 / 1; }
+  .cmp-swipe-side .cmp-chip { grid-area: 1 / 2; justify-self: start; }
+  .cmp-swipe-side .cmp-version { grid-area: 2 / 1 / 3 / -1; justify-self: start; }
+  .cmp-swipe .cmp-stage { grid-area: stage; padding-inline: 6px; }
+  .cmp-fade { display: contents; }
+  .cmp-fade-controls { grid-area: controls; }
+  .cmp-swipe-hint { grid-column: 1 / -1; }
+  .cmp-swipe-hint[id] { display: none; }
+  .cmp-swipe .cmp-tips { display: inline-flex; grid-area: tips; justify-self: start; }
+}

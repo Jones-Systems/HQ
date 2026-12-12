@@ -60,6 +60,16 @@ it('real shell reads search, pages, backlinks and topics through the seven-metho
   await waitFor(() => expect(view.container.querySelector('.wiki-topics')?.textContent).toContain('architecture'));
   expect(calls).toEqual(expect.arrayContaining(['listSources', 'search', 'getPage', 'getBacklinks', 'listTopics']));
   expect(view.container.textContent).not.toContain(root); expect(Object.keys(wiki)).toEqual(methods);
+
+  // Removing a source in Settings must retire even a reader which the shell kept mounted.
+  const sourceReads = calls.filter(method => method === 'listSources').length;
+  act(() => { window.dispatchEvent(new CustomEvent('hq-connections-changed', {
+    detail: { wiki: { changed: ['appdev'], configured: ['bl'] } },
+  })); });
+  expect(view.container.querySelector('.wiki-topics')).toBeNull();
+  await waitFor(() => expect(calls.filter(method => method === 'listSources').length).toBeGreaterThan(sourceReads));
+  await waitFor(() => expect(view.container.querySelector('.wiki-home')).not.toBeNull());
+  expect(view.container.querySelector('.wiki-topics')).toBeNull();
 });
 it('missing Wiki bridge is truthfully unavailable in the real shell', async () => {
   setup(); render(<App />); fireEvent.click(screen.getByRole('button', { name: 'Wiki' }));

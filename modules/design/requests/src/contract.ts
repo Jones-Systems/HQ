@@ -295,12 +295,21 @@ export type StorageNamespace = 'workspace' | 'cache';
 
 export type CreateResult = 'created' | 'exists-identical' | 'exists-different';
 
+/** The workspace revision advances once per successful write, independently of edits in the draft. */
+export interface DraftDocumentPort {
+  read(key: string): Promise<{ readonly bytes: Uint8Array; readonly revision: number } | null>;
+  /** Atomically require the observed revision (null for absence) and confirm the exact next document. */
+  write(key: string, bytes: Uint8Array, expectedRevision: number | null): Promise<number>;
+}
+
 /**
  * Subset of the shared StoragePort. Each document write is atomic on its own
  * (temp, fsync, rename, directory fsync). No multi-document atomicity is
  * assumed; freeze therefore uses one write-once record.
  */
 export interface StoragePort {
+  /** Older byte-only ports retain their existing single-store behavior. */
+  readonly draftDocuments?: DraftDocumentPort;
   readDocument(ns: StorageNamespace, key: string): Promise<Uint8Array | null>;
   writeDocument(ns: StorageNamespace, key: string, bytes: Uint8Array): Promise<void>;
   /** Write-once: never replaces an existing document. */

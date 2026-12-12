@@ -18,14 +18,14 @@ import {
   attemptDesign, classifyDesignError, designFeedback, isDesignFailure, toDesignOperationError, DesignOperationError, type DesignFailureContext, type DesignSection,
 } from '../../../modules/design/app/compose/errors.ts';
 import { bridgeResultValue, DesignBridgeConflictError, DesignBridgeError } from '../../../modules/design/app/compose/bridge-documents.ts';
-import { createRequestsStoragePort, createCanvasStorage, createFlowsStorage } from '../../../modules/design/app/storage/index.ts';
+import { CanvasWriteConflictError, createRequestsStoragePort, createCanvasStorage, createFlowsStorage } from '../../../modules/design/app/storage/index.ts';
 import { addView, renameView, type ProjectContent } from '../../../modules/design/projects/src/content.ts';
 import { projectId, viewId } from '../../../modules/design/projects/src/ids.ts';
 import { CONTENT_SCHEMA } from '../../../modules/design/projects/src/content.ts';
 import { SYNTHETIC_BUTTON } from '../../../modules/design/components/src/fixtures.ts';
 import { addArtboard, emptyArrangement } from '../../../modules/design/canvas/src/arrangement.ts';
 import { artboardId } from '../../../modules/design/canvas/src/contract.ts';
-import { loadArrangement, saveArrangement } from '../../../modules/design/canvas/src/codec.ts';
+import { encodeArrangement, loadArrangement, saveArrangement } from '../../../modules/design/canvas/src/codec.ts';
 import { parseFlow } from '../../../modules/design/flows/src/model.ts';
 import type { FlowDocument } from '../../../modules/design/flows/src/contract.ts';
 import type { DesignServiceParams, DesignServiceRoute } from '@hq/contracts/services';
@@ -132,18 +132,30 @@ describe('conflict: a lost compare-and-swap is `conflict` for every writer', () 
       const frame = { x: 0, y: 0, width: 100, height: 100 };
       const editedA = addArtboard(base, { id: artboardId('artboard-a'), name: 'A', frame }), editedB = addArtboard(base, { id: artboardId('artboard-b'), name: 'B', frame });
       // B passes the advisory text check, then A saves before B's write reaches the host.
-      const gate = b.transport.gate((route, params) => route === 'doc.put' && String(params.key).startsWith('design.canvas.arrangement.v1/'));
+      const key = `design.canvas.arrangement.v1/${canvasA.canvasId}`;
+      const beforeRace = b.transport.calls.length;
+      const gate = b.transport.gate((route, params) => route === 'doc.put' && params.key === key);
       const racing = rejection(() => saveArrangement(canvasB.storage, editedB, loadedB.baseText));
       await gate.reached;
       expect((await saveArrangement(canvasA.storage, editedA, loadedA.baseText)).status).toBe('saved');
       gate.release();
       const error = await racing;
+      expect(error).toBeInstanceOf(CanvasWriteConflictError);
       expect(error).toMatchObject({ name: 'CanvasWriteConflictError', reason: 'revision-changed' });
       expect(observedFailure(error, writing('canvas', 'canvas.save'))).toMatchObject({ kind: 'conflict', outcome: 'no-effect', recovery: 'reload' });
+      const race = b.transport.calls.slice(beforeRace);
+      expect(race.map((call) => call.route)).toEqual(['doc.get', 'doc.put']);
+      expect(race[0]).toMatchObject({ params: { key }, result: { ok: true, value: { revision: 1 } } });
+      expect(race[1]).toMatchObject({
+        params: { key, expectedRevision: 1, value: { text: encodeArrangement(editedB) } },
+        result: { ok: false, kind: 'conflict' },
+      });
       // Without the interleaving, the advisory check reports the change and writes nothing.
-      expect(await saveArrangement(canvasB.storage, editedB, loadedB.baseText)).toMatchObject({ status: 'conflict' });
-      const stored = await a.records.getDocument(`design.canvas.arrangement.v1/${canvasA.canvasId}`);
-      expect(stored?.revision).toBe(2);
+      const beforeAdvisory = b.transport.calls.length;
+      const winner = encodeArrangement(editedA);
+      expect(await saveArrangement(canvasB.storage, editedB, loadedB.baseText)).toEqual({ status: 'conflict', currentText: winner });
+      expect(b.transport.calls.slice(beforeAdvisory).map((call) => call.route)).toEqual(['doc.get']);
+      expect(await a.records.getDocument(key)).toMatchObject({ revision: 2, value: { text: winner } });
     });
   });
 

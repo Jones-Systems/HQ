@@ -27,6 +27,7 @@ export interface ShortcutGuards {
 
 export type ShellShortcut =
   | { readonly type: 'palette' }
+  | { readonly type: 'navigation' }
   | { readonly type: 'domain'; readonly domain: DomainId }
   | { readonly type: 'settings' }
   | { readonly type: 'back' };
@@ -53,6 +54,7 @@ export function resolveShellShortcut(event: KeyInput, guards: ShortcutGuards): S
   if (bareMod(event, mac)) {
     if (letter(event) === 'k') return { type: 'palette' };
     if (event.key === ',') return { type: 'settings' };
+    if (event.key === '\\' && !event.repeat && !guards.editable) return { type: 'navigation' };
     const index = digit(event);
     const domain = index === null ? undefined : DOMAIN_IDS[index - 1];
     if (domain) return { type: 'domain', domain };
@@ -78,11 +80,12 @@ export function modalDialogOpen(root: ParentNode = document): boolean {
 export interface ShellShortcutHandlers {
   switchDomain(domain: DomainId): void;
   openSettings(): void;
+  toggleNavigation?(): void;
 }
 
 /**
- * Global shell shortcuts: Ctrl/⌘+1–4 switch domain and Ctrl/⌘+, opens Settings. The palette and Back own their own
- * chords, so this resolves only those two kinds. Listens in the bubble phase so a focused module that handled the key
+ * Global shell shortcuts switch domains, open Settings and toggle navigation. The palette and Back own their own
+ * chords. Listens in the bubble phase so a focused module that handled the key
  * (and called preventDefault) wins.
  */
 export function useShellShortcuts(handlers: ShellShortcutHandlers, options: { readonly mac?: boolean } = {}): void {
@@ -95,6 +98,9 @@ export function useShellShortcuts(handlers: ShellShortcutHandlers, options: { re
       const shortcut = resolveShellShortcut(event, { mac, modalOpen: modalDialogOpen(), editable: isEditableTarget(event.target) });
       if (shortcut?.type === 'domain') { event.preventDefault(); latest.current.switchDomain(shortcut.domain); }
       else if (shortcut?.type === 'settings') { event.preventDefault(); latest.current.openSettings(); }
+      else if (shortcut?.type === 'navigation' && latest.current.toggleNavigation) {
+        event.preventDefault(); latest.current.toggleNavigation();
+      }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);

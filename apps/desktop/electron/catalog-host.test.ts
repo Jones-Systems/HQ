@@ -1,5 +1,5 @@
 import { afterEach, expect, it, vi } from 'vitest';
-import { mkdir, mkdtemp, readFile, rm, symlink, rename } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm, symlink, rename, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { catalogPersistence, createCatalogHost, type CatalogBuilder } from './catalog-host';
 import { buildLocalDirectorySnapshot } from '../../../modules/design/discovery/node/local-directory.ts';
@@ -32,6 +32,44 @@ it('singleton native selection: cancel/validation failure preserve it, same cano
   f.select(f.b); const second = value<{ rootId: string }[]>(await f.host.call('catalog.chooseRoot', {}));
   expect(second[0]!.rootId).not.toBe(first[0]!.rootId); expect(f.choose).toHaveBeenLastCalledWith(true);
   expect(await f.host.call('catalog.chooseRoot', { path: f.a })).toEqual({ ok: false, kind: 'invalid' });
+});
+it('retains the reader for an unchanged choice but never uses a Settings scan for earlier Design cards', async () => {
+  const f = await fixture();
+  const image = (name: string) => join(f.a, name, '.hq', 'preview.png');
+  for (const name of ['alpha', 'beta']) await mkdir(join(f.a, name, '.hq'), { recursive: true });
+  await writeFile(image('alpha'), new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10]));
+  const initial = value(await f.host.call('catalog.chooseRoot', {}));
+  const first = await snapshot(f.host);
+  const ref = first.entries[0]!.previews[0]!;
+  expect(ref).toMatchObject({ mediaType: 'image/png', bytes: 8 });
+  const read = () => f.host.call('catalog.preview', { ref });
+  expect((await read()).ok).toBe(true);
+  const alias = join(f.home, 'alias');
+  await symlink(f.a, alias);
+  for (const selection of [null, f.a, alias]) {
+    f.select(selection);
+    expect(value(await f.host.call('catalog.chooseRoot', {}))).toEqual(initial);
+    expect((await read()).ok).toBe(true);
+  }
+  await rename(image('alpha'), image('beta'));
+  const inventory = value<CatalogSnapshot>(await f.host.call('catalog.snapshot', {}, 'inventory'));
+  expect(inventory.entries[0]!.previews).toEqual([]);
+  expect(inventory.entries[1]!.previews).toEqual([ref]);
+  expect(await read()).toEqual({ ok: false, kind: 'unavailable' });
+  const latest = await snapshot(f.host);
+  expect(latest.entries[1]!.previews).toEqual([ref]);
+  expect((await read()).ok).toBe(true);
+  const bytes = await readFile(image('beta'));
+  await rm(image('beta'));
+  expect(await read()).toEqual({ ok: false, kind: 'conflict' });
+  await writeFile(image('beta'), bytes);
+  expect((await read()).ok).toBe(true);
+  await rm(alias);
+  await symlink(f.b, alias);
+  expect(await read()).toEqual({ ok: false, kind: 'unavailable' });
+  f.select(f.a);
+  expect(value(await f.host.call('catalog.chooseRoot', {}))).toEqual(initial);
+  expect((await read()).ok).toBe(true);
 });
 it('generations persist across replacement, forget and restart; forget deletes no files or high-water mark', async () => {
   const f = await fixture(); await f.host.call('catalog.chooseRoot', {});
@@ -68,6 +106,25 @@ it('canonical retargeting is refused until an explicit reselection', async () =>
   await rm(link); await symlink(f.b, link);
   expect(await f.host.call('catalog.snapshot', {})).toEqual({ ok: false, kind: 'unavailable' });
   await f.host.call('catalog.chooseRoot', {}); expect(value<{ rootId: string }[]>(await roots(f.host))[0]!.rootId).not.toBe(old[0]!.rootId);
+});
+it('treats a failed file read as loss of the reader if the selected alias moved during it', async () => {
+  const f = await fixture();
+  const alias = join(f.home, 'changing');
+  await symlink(f.a, alias);
+  const ref = { digest: 'sha256:' + 'a'.repeat(64), mediaType: 'image/png', bytes: 8 } as PreviewRef;
+  const host = createCatalogHost(f.persistence, async () => alias, async (path, options, signal) => ({
+    ...await buildLocalDirectorySnapshot(path, options, signal),
+    async preview() {
+      await rm(alias);
+      await symlink(f.b, alias);
+      throw new Error('file is gone');
+    },
+  }));
+  value(await host.call('catalog.chooseRoot', {}));
+  await snapshot(host);
+  const selected = await f.persistence.read();
+  expect(await host.call('catalog.preview', { ref })).toEqual({ ok: false, kind: 'unavailable' });
+  expect(await f.persistence.read()).toEqual(selected);
 });
 it('stale scans and preview readers are refused after replacement or forget', async () => {
   const f = await fixture(); let finish!: () => void, started!: () => void;

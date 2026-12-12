@@ -8,6 +8,7 @@ import { unavailableServiceScenario } from '../scenarios/services.mjs';
 async function withDom(run) {
   const window = new Window();
   window.HTMLElement.prototype.scrollIntoView = function () {};
+  window.HTMLElement.prototype.checkVisibility = function () { return !this.closest('[hidden]') && this.style.display !== 'none'; };
   try { await run(window); } finally { await window.happyDOM.close(); }
 }
 function driver(window) {
@@ -28,22 +29,53 @@ function driver(window) {
   };
 }
 
-test('Social Library navigation selects its label despite zero and nonzero count badges', () => withDom(async window => {
+test('hosted Social Library navigation ignores count and unsaved badges and requires one enabled destination', () => withDom(async window => {
   const { document } = window, context = driver(window);
   for (const count of [0, 7]) {
-    document.body.innerHTML = `<nav aria-label="Social"><button><span class="sd-nav-label">Library</span><span>${count}</span></button><button><span class="sd-nav-label">Calendar</span><span>0</span></button></nav>`;
-    const button = document.querySelector('button');
+    document.body.innerHTML = `<aside aria-label="HQ navigation"><nav aria-label="Social sections">
+      <button class="hq-nav-destination" data-hq-nav-id="social:calendar"><span class="hq-nav-label">Calendar</span></button>
+      <button class="hq-nav-destination" data-hq-nav-id="social:library" aria-describedby="draft-count">
+        <span class="hq-nav-label">Library</span>
+        <span class="hq-nav-trailing" aria-hidden="true">
+          ${count ? '<span class="shell-section-status">Unsaved</span>' : ''}<span data-count="library">${count}</span>
+        </span>
+      </button>
+      <span id="draft-count" hidden>${count} drafts${count ? ' · Unsaved changes' : ''}</span>
+    </nav></aside>`;
+    const button = document.querySelector('[data-hq-nav-id="social:library"]');
     let navigations = 0; button.onclick = () => navigations++;
     await clickRecoveryControl(context, recoveryUi.socialLibraryButton, 'Social Library');
     assert.equal(navigations, 1);
     button.disabled = true;
-    await assert.rejects(clickRecoveryControl(context, recoveryUi.socialLibraryButton, 'Social Library'));
+    await assert.rejects(clickRecoveryControl(context, recoveryUi.socialLibraryButton, 'Social Library'), /unique enabled Social Library/);
     assert.equal(navigations, 1);
     button.disabled = false;
     button.after(button.cloneNode(true));
-    await assert.rejects(clickRecoveryControl(context, recoveryUi.socialLibraryButton, 'Social Library'));
+    await assert.rejects(clickRecoveryControl(context, recoveryUi.socialLibraryButton, 'Social Library'), /unique enabled Social Library/);
     assert.equal(navigations, 1, 'ambiguous labels never navigate');
   }
+}));
+
+test('Social Library never falls back to standalone, hidden or inert navigation', () => withDom(async window => {
+  const { document } = window, context = driver(window);
+  const library = '<button class="hq-nav-destination" data-hq-nav-id="social:library"><span class="hq-nav-label">Library</span></button>';
+  document.body.innerHTML = `
+    <nav aria-label="Social"><button><span class="sd-nav-label">Library</span></button></nav>
+    <nav aria-label="Design">${library}</nav>
+    <aside inert aria-hidden="true"><nav aria-label="Social sections">${library}</nav></aside>
+    <nav aria-label="Social sections">${library}</nav>`;
+  const button = document.querySelector('body > nav[aria-label="Social sections"] button');
+  let clicks = 0;
+  document.body.onclick = () => clicks++;
+  button.style.display = 'none';
+  await assert.rejects(clickRecoveryControl(context, recoveryUi.socialLibraryButton, 'Social Library'), /unique enabled Social Library/);
+  button.style.display = '';
+  button.setAttribute('aria-disabled', 'true');
+  await assert.rejects(clickRecoveryControl(context, recoveryUi.socialLibraryButton, 'Social Library'), /unique enabled Social Library/);
+  assert.equal(clicks, 0);
+  button.removeAttribute('aria-disabled');
+  await clickRecoveryControl(context, recoveryUi.socialLibraryButton, 'Social Library');
+  assert.equal(clicks, 1, 'only the visible destination can navigate');
 }));
 
 test('Social accepts empty and populated Library; shortcut-decorated Save draft blocks unknown intent', () => withDom(async window => {
@@ -98,7 +130,7 @@ test('Work detail readiness and return require the textarea and exact inner labe
   assert.equal(returns, 1);
 }));
 
-async function offlineScenario(window, guarded) {
+async function offlineScenario(window, guarded, showSocialNotice = true) {
   const { document } = window, context = driver(window), work = { ledger: [], stop: async () => {} }, social = { ledger: [], stop: async () => {} };
   let workMarkup;
   let title = '';
@@ -108,7 +140,16 @@ async function offlineScenario(window, guarded) {
   } }]));
   const domain = async name => {
     if (document.querySelector('form')) { workMarkup = document.body.innerHTML; title = document.querySelector('input').value; }
-    if (name !== 'Work') { document.body.innerHTML = '<main>Social service unavailable</main>'; return; }
+    if (name !== 'Work') {
+      document.body.innerHTML = `<main><section aria-label="Social service">
+        <select disabled><option>Brands unavailable</option></select>
+        <div class="sd-first-load" data-failed>
+          <div class="sx-sync-panel" hidden>The Social service is unreachable</div>
+          <div role="status" ${showSocialNotice ? '' : 'hidden'}><strong class="hq-notice-title">Social service unreachable</strong></div>
+        </div>
+      </section></main>`;
+      return;
+    }
     document.body.innerHTML = workMarkup ?? '<main>Planner service unreachable<form aria-label="Quick capture"><label for="capture">Capture to Inbox</label><input id="capture"><button>Capture</button><div class="notice"></div></form></main>';
     document.querySelector('input').value = title;
     document.querySelector('button').onclick = event => {
@@ -126,3 +167,5 @@ async function offlineScenario(window, guarded) {
 
 test('unavailable journey permits local typing, requires explicit offline guard, and preserves text across domains', () => withDom(window => offlineScenario(window, true)));
 test('unavailable journey fails when Capture sends instead of showing the offline guard', () => withDom(window => assert.rejects(offlineScenario(window, false), /explicit offline send/)));
+test('unavailable journey rejects a brand placeholder and hidden Social outage text', () => withDom(window =>
+  assert.rejects(offlineScenario(window, true, false), /truthful Social unavailable UI/)));

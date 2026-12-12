@@ -129,6 +129,25 @@ export function ViewHint({ children }: { children: ReactNode }) {
   return <p className="wv-hint">{children}</p>;
 }
 
+export function DateRangeControls({ label, previous, next, home, step, reset }: {
+  label: string;
+  previous: string;
+  next: string;
+  home: string;
+  step: (delta: number) => void;
+  reset: () => void;
+}) {
+  return <div className="wk-seg wv-cal-range" role="group" aria-label={label}>
+    <button type="button" className="wk-seg-item wv-cal-step" aria-label={previous} aria-keyshortcuts="PageUp" title={`${previous} (Page Up)`} onClick={() => step(-1)}>
+      <svg className="work-icon work-icon--sm" viewBox="0 0 24 24" aria-hidden="true"><path d="m14.5 6-6 6 6 6" /></svg>
+    </button>
+    <button type="button" className="wk-seg-item" aria-keyshortcuts="T" title={`${home} (T)`} onClick={reset}>{home}</button>
+    <button type="button" className="wk-seg-item wv-cal-step" aria-label={next} aria-keyshortcuts="PageDown" title={`${next} (Page Down)`} onClick={() => step(1)}>
+      <svg className="work-icon work-icon--sm" viewBox="0 0 24 24" aria-hidden="true"><path d="m9.5 6 6 6-6 6" /></svg>
+    </button>
+  </div>;
+}
+
 /** Planner `ago`: relative time for a stamp, then a date in the display zone. */
 export function ago(stamp: string, now: Date, settings: Settings): string {
   const diff = (now.getTime() - new Date(stamp).getTime()) / 1000;

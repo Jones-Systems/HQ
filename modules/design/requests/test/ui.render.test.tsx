@@ -101,7 +101,7 @@ describe('RequestsView rendered markup', () => {
     const html = renderToStaticMarkup(<RequestsView session={session} CompareSlot={CompareSlotFake} candidate={returned} newId={newId} />);
     expect(html).toContain('You confirmed this · originally agent-reported');
     expect(html).toContain('Decision history');
-    expect(html).toContain('<strong>defer</strong>');
+    expect(html).toMatch(/Decision history[\s\S]*?<strong>Deferred<\/strong>/u);
     expect(html).toContain('Compare slot placeholder (labelled fake)');
   });
 

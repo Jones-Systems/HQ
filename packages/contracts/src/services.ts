@@ -172,6 +172,7 @@ export interface GenerationSourcesTransport {
   call<R extends GenerationSourceRoute>(route: R, params: GenerationSourcesParams[R]): Promise<GenerationSourcesResult<GenerationSourcesValues[R]>>;
 }
 export interface HqServices {
+  readonly studio?: Readonly<import('./catalog.js').ScreenLibraryTransport>;
   readonly sources?: Readonly<import('./catalog.js').SourceTransport>;
   readonly generationSources?: Readonly<GenerationSourcesTransport>;
   readonly jonesCode?: Readonly<import('./jones-code.js').JonesTransport>;

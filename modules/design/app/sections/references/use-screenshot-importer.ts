@@ -6,17 +6,12 @@ import type { RevealedReference } from '../../../references/ui/ReferenceGrid.tsx
 import type { ReferencesEnvironment, ScreenshotDetails, ScreenshotImportResult } from './env.ts';
 import { readThumbnail, type SelectedImageFile } from './images.ts';
 import {
-  currentItem, defaultTitle, EMPTY_QUEUE, nameList, newQueueItem, outcomeOf, queueReducer, queueSettledCleanly, splitDropped,
+  currentItem, defaultTitle, EMPTY_QUEUE, nameList, newQueueItem, outcomeOf, queueReducer, queueSettledCleanly, remainingBatch, splitDropped,
   type ItemOutcome, type QueueItem, type QueueState,
 } from './queue.ts';
 
 /** What the form hands over for the item it is filling in. */
-export interface ImportFields {
-  readonly title: string;
-  readonly source: ScreenshotDetails['source'];
-  /** ISO time, only when the owner edited it; otherwise the file's modification date is used. */
-  readonly capturedAt?: string;
-}
+export type ImportFields = ScreenshotDetails;
 
 export interface ScreenshotImporter {
   readonly items: readonly QueueItem[];
@@ -26,7 +21,7 @@ export interface ScreenshotImporter {
   /** An unconfirmed save pauses importing until the saved library has been read again. */
   readonly needsReload: boolean;
   readonly revealed: RevealedReference | null;
-  readonly addFiles: (files: readonly SelectedImageFile[]) => void;
+  readonly addFiles: (files: readonly SelectedImageFile[], sourceUrl?: string) => void;
   readonly remove: (id: string) => void;
   readonly retry: (id: string) => void;
   readonly clear: () => void;
@@ -107,7 +102,7 @@ export function useScreenshotImporter(env: ReferencesEnvironment, options: Scree
     }
   }, [env, onSendToTaste]);
 
-  const addFiles = useCallback((files: readonly SelectedImageFile[]) => {
+  const addFiles = useCallback((files: readonly SelectedImageFile[], sourceUrl?: string) => {
     const { accepted, rejected } = splitDropped(files);
     if (rejected.length > 0) {
       toast.warning(rejected.length === 1 ? 'Skipped 1 file' : `Skipped ${rejected.length} files`,
@@ -118,7 +113,7 @@ export function useScreenshotImporter(env: ReferencesEnvironment, options: Scree
       toast.warning('Importing is paused', { description: 'Reload the saved library before adding more screenshots.' });
       return;
     }
-    dispatch({ type: 'add', items: accepted.map(newQueueItem) });
+    dispatch({ type: 'add', items: accepted.map((file) => ({ ...newQueueItem(file), sourceUrl })) });
   }, [toast]);
 
   const run = useCallback(async (fields: ImportFields, applyToRest: boolean) => {
@@ -126,7 +121,7 @@ export function useScreenshotImporter(env: ReferencesEnvironment, options: Scree
     const first = currentItem(latest.current);
     if (!first) return;
     const batch = applyToRest
-      ? [first.id, ...latest.current.items.filter((item) => item.status === 'waiting' && item.id !== first.id).map((item) => item.id)]
+      ? [first.id, ...remainingBatch(latest.current.items, first).map((item) => item.id)]
       : [first.id];
     running.current = true;
     setBusy(true);
@@ -145,7 +140,8 @@ export function useScreenshotImporter(env: ReferencesEnvironment, options: Scree
         if (batch.length > 1) toast.show({ id: BATCH_TOAST, tone: 'loading', title: `Importing ${attempted} of ${batch.length}`, meta: item.name });
         const lead = id === first.id;
         const title = lead ? fields.title.trim() : defaultTitle(item.name) || 'Untitled screenshot';
-        const details: ScreenshotDetails = { title, source: fields.source, ...(lead && fields.capturedAt !== undefined ? { capturedAt: fields.capturedAt } : {}) };
+        const details: ScreenshotDetails = { title, source: fields.source, tags: fields.tags,
+          ...(lead && fields.capturedAt !== undefined ? { capturedAt: fields.capturedAt } : {}) };
         let result: ScreenshotImportResult | 'threw';
         try { result = await env.importScreenshot(item.file, details); } catch { result = 'threw'; }
         const outcome = outcomeOf(result);

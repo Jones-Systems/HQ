@@ -191,7 +191,7 @@ it('Social draft ↔ Work card open/Back preserves source state; explicit snapsh
   await screen.findByRole('textbox', { name: 'Card title' });
   fireEvent.click(within(screen.getByRole('complementary', { name: 'HQ navigation' })).getByRole('button', { name: 'Settings' }));
   expect(screen.queryByRole('button', { name: /Back to Autumn blend tasting notes/ })).toBeNull();
-  fireEvent.click(screen.getByRole('button', { name: '← Back to Work' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Back to Work' }));
   expect(screen.getByRole('button', { name: /Back to Autumn blend tasting notes/ })).toBeTruthy();
   expect(JSON.stringify(f.social.service.controls.inspect())).toBe(beforeOpen);
   fireEvent.click(screen.getByRole('button', { name: /Back to Autumn blend tasting notes/ }));

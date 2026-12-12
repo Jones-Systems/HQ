@@ -9,7 +9,7 @@ T2 mounts the module in the shell.
 
 | File | Role |
 | --- | --- |
-| `src/port.ts` | `WikiHostPort` (the preload bridge: exactly the seven `WikiService` methods, results `unknown`) and `WikiModulePort` (structurally identical to `ModulePort`) |
+| `src/port.ts` | `WikiHostPort` (the preload bridge with exactly the seven `WikiService` methods, results `unknown`) and the structural subset of `ModulePort` used by Wiki |
 | `src/client.ts` | `createWikiClient(getPort)`: a `WikiService` over the port. Guards requests, reads only the seven method names, validates every response |
 | `src/domain.ts` | `createWikiDomain({ getPort })` → `{ id: 'wiki', label: 'Wiki', presentation: 'fill', Component }` |
 | `src/references.ts` | `createWikiReferenceProvider(service, now)`: Wiki pages as a read-only cross-module reference target (`find` / `resolve`) |
@@ -33,7 +33,13 @@ T2 mounts the module in the shell.
   message is never repeated, and a host error is rebuilt from its known fields only.
 - **No bridge discovery.** `getPort` is supplied by the caller (T2 owns the preload global's name) and is read on every
   call. The module never touches `window`, `document`, `localStorage` or Electron.
-- **Reference target, never a link source** (B5-W2, `req.references.001`). `createWikiReferenceProvider(service, now)` lets
+- **Find in Work** is optional navigation through the existing shell reference port. Only submitting the reader's
+  separate Work field shares a search term. The scope requests up to eight Work items in the current context.
+  The shell receives the original selected envelope and the canonical Wiki return destination for resolution.
+  The action is hidden when the port is absent, a return trail already exists or the page exceeds the shell's
+  destination limit. The query and results leave with the panel. No Wiki text is included in a lookup, no
+  relationship is stored and no task is dispatched.
+- **Reference target** (B5-W2, `req.references.001`). `createWikiReferenceProvider(service, now)` lets
   Work and Social attach a Wiki page, lets the shell's `ReferencePort.find` list pages, and resolves a stored reference. It
   reads the `WikiService` through `search` and `getPage` only, has just `domain`, `kinds`, `find` and `resolve`, and stores
   nothing (RL-1: a link belongs to the record that holds it; the Git sources are read-only). Details:
@@ -88,6 +94,7 @@ Both need Node >=22.18 (native TypeScript type stripping). The `app/test` suites
 | `assembly.test.ts` | Real core over committed bare repositories (real Git adapter), read through the client over a structured-clone bridge: pins, freshness, symlink/submodule/non-page/outside-prefix exclusion, search, aliases, backlinks, topics, hostile Markdown, raw pages, host-only refresh, no writes |
 | `references.test.ts` | The reference provider over the real corpus (find, resolve, destination round-trip, an unrelated later commit leaves a page `available`, no bridge) and over scripted services (limits, kinds, caps, truncation, every status, invalid ids, `observedAt`, only `search` and `getPage` read) |
 | `mounted.test.ts` | The domain Component mounted with a `ModulePort` in happy-dom: home, search, reading, navigation requests, encoded paths, raw and hostile pages, appearance, no bridge |
+| `work-navigation.test.ts` | Synthetic reference port, explicit Work lookup, return destination, stale responses and missing capabilities |
 | `static.test.ts` | Renderer source rules, stylesheet rules, package and layout rules, public-safety scans |
 | `csp-build.test.ts` | Vite build of the entry: external CSS file, no style injection |
 

@@ -42,6 +42,18 @@ describe.each(['light', 'dark'] as const)('primitives in %s chrome', (theme) => 
     expect(onClick).toHaveBeenCalledTimes(2);
   });
 
+  it('Button renders a danger-ghost variant that stays a plain, focusable button', async () => {
+    const user = userEvent.setup();
+    const onClick = vi.fn();
+    render(<Button variant="danger-ghost" onClick={onClick}>Remove</Button>);
+    const button = screen.getByRole('button', { name: 'Remove' });
+    expect(button.className).toBe('hq-btn hq-btn--danger-ghost');
+    await user.tab();
+    expect(document.activeElement).toBe(button);
+    await user.keyboard('{Enter}');
+    expect(onClick).toHaveBeenCalledTimes(1);
+  });
+
   it('IconButton is named by its label, not its icon, and exposes toggle state', async () => {
     const user = userEvent.setup();
     const onClick = vi.fn();

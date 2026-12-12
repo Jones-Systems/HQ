@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import { parseReference, type ReferenceEnvelope } from '@hq/contracts';
-import { Button, FieldError, LinkList, LinkPicker, referenceKey, type ReferenceEntry, type ReferencePort, type ReferenceUndo, type ReturnContext } from '@hq/ui';
+import { Button, FieldError, LinkPicker, referenceKey, type ReferenceEntry, type ReferencePort, type ReferenceUndo, type ReturnContext } from '@hq/ui';
 import { HQ_REFERENCES_FEATURE, LIMITS, type Item, type ReferenceInput, type WorkState, type WorkStore } from '../core';
+import { WorkLinks } from '../references/WorkLinks';
 import type { Editor } from './edits';
 
 export interface HqLinksProps {
@@ -67,18 +68,13 @@ export function HqLinks({ item, projectId, port, returnTo, state, store, editor,
     } catch (reason) { setError(reason instanceof Error ? reason.message : 'Change was not confirmed.'); }
   }
   const writable = enabled && !blocked;
-  const mismatch = (entry: ReferenceEntry) => entry.envelope.projectId !== projectId
-    || (!!entry.resolution?.targetProjectId && entry.resolution.targetProjectId !== projectId)
-    || entry.resolution?.status === 'moved';
-  const readOnlyEntries = entries.filter(mismatch);
-  const localEntries = entries.filter((entry) => !mismatch(entry));
   return <div className="work-hqlinks" data-advanced={advanced ? 'open' : 'closed'} onDragOver={(event) => { if (writable) event.preventDefault(); }} onDrop={(event) => {
     event.preventDefault(); event.stopPropagation();
     if (!writable) return;
     try { void add(JSON.parse(event.dataTransfer.getData('application/json') || event.dataTransfer.getData('text/plain'))); }
     catch { setError('Invalid reference JSON.'); }
   }}>
-    <LinkList entries={localEntries} projectId={projectId} {...(now ? { now: now().getTime() } : {})}
+    <WorkLinks entries={entries} projectId={projectId} {...(now ? { now: now().getTime() } : {})}
       {...(port ? { onOpen: (envelope: ReferenceEnvelope) => port.open(envelope, returnTo) } : {})}
       {...(writable ? {
         onUnlink: (envelope: ReferenceEnvelope) => save(item.references.filter((ref) => ref.kind !== 'hq' || referenceKey(ref.target) !== referenceKey(envelope))),
@@ -86,7 +82,6 @@ export function HqLinks({ item, projectId, port, returnTo, state, store, editor,
           ref.kind === 'hq' && referenceKey(ref.target) === referenceKey(envelope)
             ? { ...ref, target: { ...ref.target, ...update } } : ref)),
       } : {})} />
-    {readOnlyEntries.length > 0 && <LinkList entries={readOnlyEntries} projectId={projectId} {...(now ? { now: now().getTime() } : {})} />}
     {!enabled && <p className="hq-meta">HQ links are read-only: Planner does not advertise hq-references-v1.</p>}
     {enabled && <div className="work-hqlinks-actions">
       <Button size="sm" disabled={!writable || !port || item.references.length >= LIMITS.references} onClick={() => setPicker(true)}>Link to…</Button>

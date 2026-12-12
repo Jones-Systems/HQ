@@ -81,7 +81,9 @@ it('opens a full workspace Settings page while retaining the mounted domain draf
   expect(screen.queryByRole('dialog')).toBeNull();
   expect(draft.isConnected).toBe(true); expect(draft.closest('main')?.hidden).toBe(true);
   expect(document.activeElement).toBe(within(page).getByRole('heading', { name: 'Settings' }));
-  fireEvent.click(within(page).getByRole('button', { name: '← Back to Design' }));
+  // Updated deliberately (was a Back button inside the page): Settings' one Back is in the title bar's return slot.
+  expect(within(page).queryByRole('button', { name: /Back to/ })).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: 'Back to Design' }));
   expect(screen.getByRole('textbox', { name: 'Design draft' })).toBe(draft);
   expect(draft).toHaveProperty('value', 'Unsaved design title');
   expect(document.activeElement).toBe(opener);
