@@ -48,12 +48,14 @@ export interface RequestsViewProps {
   readonly focusTitle?: boolean;
   /** The host owns destination review and Work planning. Neither starts a send. */
   readonly reviewActions?: ReactElement | null;
+  /** Explicit recovery action. Without a host, keep the complete text selectable. */
+  readonly copyDraft?: (text: string) => Promise<void>;
 }
 
 /** The request lifecycle surface: draft, clarify, freeze, review. */
 export function RequestsView({
   session, CompareSlot, dispatch = null, candidate: supplied = null, statusPort = null, returnsPort = null, navigation = null, now, newId,
-  showReturns = true, showRuns = true, onOpenReturned, destinationOffer = null, simulationLabel = null, sourceLabel, focusTitle = false, reviewActions,
+  showReturns = true, showRuns = true, onOpenReturned, destinationOffer = null, simulationLabel = null, sourceLabel, focusTitle = false, reviewActions, copyDraft,
 }: RequestsViewProps) {
   const state = useSyncExternalStore((listener) => session.subscribe(listener), () => session.state, () => session.state);
   const [selected, setSelected] = useState<CandidateId | null>(null);
@@ -80,7 +82,7 @@ export function RequestsView({
         actions={[{ label: 'Reconcile', onAction: () => { void reconcile.run(); }, busy: reconcile.pending, busyLabel: 'Reconciling' }]}>
         {state.error ?? 'The last change was not confirmed.'} Edits are held. Nothing is repeated.
       </InlineNotice>}
-      {state.draftRecovery && <DraftConflict session={session} choice={state.draftRecovery} />}
+      {state.draftRecovery && <DraftConflict session={session} choice={state.draftRecovery} copyDraft={copyDraft} />}
       {!state.unknown && state.save === 'error' && state.error && <InlineNotice tone="danger" title="Draft not saved" live="off"
         actions={[{ label: 'Retry save', onAction: () => { void retrySave.run(); }, busy: retrySave.pending, busyLabel: 'Saving' }]}>
         {state.error} Your changes are still on screen.

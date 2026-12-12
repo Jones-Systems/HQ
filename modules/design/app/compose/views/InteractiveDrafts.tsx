@@ -61,7 +61,7 @@ export function DraftRecovery({ drafts, snapshot }: { drafts: ReviewDrafts; snap
       <p className="hqw-note hqw-recovery">{entry.text}</p>
       <div className="hqw-actions">
         {(entry.kind !== 'proposal' || entry.submission) &&
-          <Button size="sm" disabled={held} onClick={() => store.set({ ...entry, pending: false })}>I checked, resume editing</Button>
+          <Button size="sm" disabled={held} onClick={() => store.set({ ...entry, pending: false })}>I checked, resume editing</Button>}
         <Button size="sm" variant="ghost" disabled={held} onClick={() => store.clear(entry)}>Clear draft</Button>
       </div>
     </div>)}

@@ -97,6 +97,7 @@ export function RequestsSection({ env, session, navigation, returnPacket, handof
       : 'Prepare a request here. Runs shows the connected destination and requires an explicit confirmation to send.'}</p></div>}
     {state.candidates.length > 0 && <ReturnChips candidates={state.candidates} />}
     <RequestsView session={session} reviewActions={actions} CompareSlot={env.compareSlot} newId={env.newId}
+      {...(handoff && !example ? { copyDraft: (text: string) => handoff.port.copy(text) } : {})}
       dispatch={null} navigation={navigation} now={env.clock.now()}
       showReturns={onOpenReturned === undefined} showRuns={false} onOpenReturned={onOpenReturned}
       destinationOffer={example ? SIMULATION_OFFER : null} simulationLabel={SIMULATION_LABEL}

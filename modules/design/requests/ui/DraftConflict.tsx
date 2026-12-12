@@ -21,13 +21,21 @@ function Version({ draft, label, field }: { draft: RequestDraft; label: string; 
   </section>;
 }
 
-export function DraftConflict({ session, choice }: { session: RequestSession; choice: DraftRecovery }) {
+export function DraftConflict({ session, choice, copyDraft }: {
+  session: RequestSession;
+  choice: DraftRecovery;
+  copyDraft: ((text: string) => Promise<void>) | undefined;
+}) {
   const [reviewing, setReviewing] = useState<DraftRecovery | null>(null);
   const field = useRef<HTMLTextAreaElement>(null);
-  const copy = useAsyncAction(async () => {
+  const selectDraft = () => {
     field.current?.focus();
     field.current?.select();
-    await navigator.clipboard.writeText(canonicalize(choice.local));
+  };
+  const copy = useAsyncAction(async () => {
+    selectDraft();
+    if (!copyDraft) throw Error('Copy unavailable');
+    await copyDraft(canonicalize(choice.local));
   }, { error: false });
   const choose = useAsyncAction((reviewed: RequestDraft) => session.useSavedDraft(reviewed), { error: false });
   const close = () => { if (!choose.pending) setReviewing(null); };
@@ -57,7 +65,9 @@ export function DraftConflict({ session, choice }: { session: RequestSession; ch
         <Version label={choice.documentRevision === undefined ? 'Saved version' : `Saved version · revision ${choice.documentRevision}`} draft={choice.saved} />
       </div>
       <div className="hqr-inline">
-        <Button size="sm" disabled={choose.pending} busy={copy.pending} busyLabel="Copying" onClick={() => void copy.run()}>Copy local draft</Button>
+        {copyDraft
+          ? <Button size="sm" disabled={choose.pending} busy={copy.pending} busyLabel="Copying" onClick={() => void copy.run()}>Copy local draft</Button>
+          : <Button size="sm" disabled={choose.pending} onClick={selectDraft}>Select local draft</Button>
         <p role="status">{copy.status === 'success' ? 'Local draft copied. Paste it somewhere private before discarding.'
           : copy.status === 'error' ? 'Copy unconfirmed. Select the full local draft and copy it manually.'
             : 'Includes private text and attachment references. Images stay on this device.'}</p>

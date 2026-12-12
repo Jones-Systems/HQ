@@ -2,7 +2,7 @@
 import { createToastStore, ToastStoreProvider } from '@hq/ui';
 import { act, cleanup, fireEvent, render } from '@testing-library/react';
 import { afterEach, expect, test, vi } from 'vitest';
-import { RequestsSection } from '../../app/sections/requests/View.tsx';
+import { RequestsSection, type RequestsSectionProps } from '../../app/sections/requests/View.tsx';
 import { RequestsWorkbench, type WorkbenchPorts } from '../../app/sections/requests/Workbench.tsx';
 import type { RequestsEnvironment } from '../../app/sections/requests/env.ts';
 import { CompareSlotFake } from '../ui/RequestsView.tsx';
@@ -16,7 +16,7 @@ function closePrevented() {
   return event.defaultPrevented;
 }
 
-async function editor(sessionOnly = false) {
+async function editor(sessionOnly = false, handoff?: RequestsSectionProps['handoff']) {
   const e = env();
   const { session, requestId } = await readyDraft(e);
   const requests: RequestsEnvironment = {
@@ -32,7 +32,7 @@ async function editor(sessionOnly = false) {
   const mount = async () => {
     const view = render(<ToastStoreProvider store={notices}>
       <RequestsWorkbench mode="requests" ports={ports} compareSlot={CompareSlotFake}>
-        {current => <RequestsSection env={requests} session={current} />}
+        {current => <RequestsSection env={requests} session={current} {...(handoff ? { handoff } : {})} />}
       </RequestsWorkbench>
     </ToastStoreProvider>);
     const field = await view.findByRole('textbox', { name: 'What should change' });
@@ -153,6 +153,11 @@ test('reviewing a conflict keeps local edits until the saved version is explicit
   const review = await view.findByRole('button', { name: 'Review saved version' });
   fireEvent.click(review);
   expect(view.getByRole('dialog').textContent).toContain('Competing text');
+  expect(view.queryByRole('button', { name: 'Copy local draft' })).toBeNull();
+  fireEvent.click(view.getByRole('button', { name: 'Select local draft' }));
+  const selected = view.getByRole('textbox', { name: 'Full local draft' }) as HTMLTextAreaElement;
+  expect(document.activeElement).toBe(selected);
+  expect(selected.value.slice(selected.selectionStart, selected.selectionEnd)).toBe(new TextDecoder().decode(session.draftBytes()!));
   fireEvent.click(view.getByRole('button', { name: 'Keep my edits' }));
   expect((field as HTMLTextAreaElement).value).toBe('Keep until confirmed');
   expect(closePrevented()).toBe(true);
@@ -167,7 +172,11 @@ test('reviewing a conflict keeps local edits until the saved version is explicit
 });
 
 test('a competing freeze keeps Quit guarded through remount, copying and a stale review until a fresh discard', async () => {
-  const { e, session, type, view, mount, notices } = await editor();
+  const writeText = vi.fn<(text: string) => Promise<void>>().mockRejectedValueOnce(new Error('Clipboard unavailable')).mockResolvedValueOnce(undefined);
+  const call = vi.fn(async () => { throw new Error('No handoff during draft recovery'); });
+  const { e, session, type, view, mount, notices } = await editor(false, {
+    name: 'Fixture', content: vi.fn(), port: { copy: writeText, call },
+  });
   const other = await e.open(session.state.requestId);
   type('Private text before another freeze');
   act(() => {
@@ -191,21 +200,14 @@ test('a competing freeze keeps Quit guarded through remount, copying and a stale
   expect(field.value).toBe(local);
   expect((again.view.getByRole('textbox', { name: 'Full saved draft' }) as HTMLTextAreaElement).value)
     .toBe(new TextDecoder().decode(other.draftBytes()!));
-  const writeText = vi.fn<(text: string) => Promise<void>>().mockRejectedValueOnce(new Error('Clipboard unavailable')).mockResolvedValueOnce(undefined);
-  const prior = Object.getOwnPropertyDescriptor(navigator, 'clipboard');
-  Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } });
-  try {
-    const copy = again.view.getByRole('button', { name: 'Copy local draft' });
-    fireEvent.click(copy);
-    expect(await again.view.findByText(/copy it manually/u)).toBeTruthy();
-    expect(closePrevented()).toBe(true);
-    fireEvent.click(copy);
-    expect(await again.view.findByText(/Local draft copied/u)).toBeTruthy();
-    expect(writeText.mock.calls).toEqual([[local], [local]]);
-  } finally {
-    if (prior) Object.defineProperty(navigator, 'clipboard', prior);
-    else Reflect.deleteProperty(navigator, 'clipboard');
-  }
+  const copy = again.view.getByRole('button', { name: 'Copy local draft' });
+  fireEvent.click(copy);
+  expect(await again.view.findByText(/copy it manually/u)).toBeTruthy();
+  expect(closePrevented()).toBe(true);
+  fireEvent.click(copy);
+  expect(await again.view.findByText(/Local draft copied/u)).toBeTruthy();
+  expect(writeText.mock.calls).toEqual([[local], [local]]);
+  expect(call).not.toHaveBeenCalled();
   expect(closePrevented()).toBe(true);
   again.view.unmount();
   expect(closePrevented()).toBe(true);
