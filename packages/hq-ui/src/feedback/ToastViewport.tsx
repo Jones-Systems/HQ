@@ -45,6 +45,16 @@ function nextAnnouncement(previous: string, texts: readonly string[]): string {
   return text === previous ? `${text}\u00A0` : text;
 }
 
+const ACTIVE_SLOTS = '.hq-toast-slot:not([aria-hidden="true"])';
+
+function overToast(root: HTMLElement, x: number, y: number): boolean {
+  const containsPoint = (element: Element) => {
+    const { left, right, top, bottom } = element.getBoundingClientRect();
+    return x >= left && x < right && y >= top && y < bottom;
+  };
+  return containsPoint(root) && [...root.querySelectorAll(ACTIVE_SLOTS)].some(containsPoint);
+}
+
 export interface ToastViewportProps {
   /** Landmark name. Default "Notifications". */
   readonly label?: string;
@@ -90,6 +100,44 @@ export function ToastViewport({ label = 'Notifications', hotkey = 'F8', visible 
     if (!before && after) store.pause();
     if (before && !after) store.resume();
   }, [store]);
+
+  // Confirmation text passes pointer events to the workspace. Observe hover without taking the gesture.
+  const hasToasts = records.length > 0;
+  const passiveHover = useRef<{ x: number; y: number } | null>(null);
+  // A keyboard action can remove or move the hovered toast without generating a pointerleave.
+  useEffect(() => {
+    const point = passiveHover.current;
+    if (point && region.current && !overToast(region.current, point.x, point.y)) {
+      passiveHover.current = null;
+      syncPause('pointer', false);
+    }
+  });
+  useEffect(() => {
+    const root = region.current;
+    if (!root || !hasToasts) return;
+    const clear = () => { passiveHover.current = null; syncPause('pointer', false); };
+    const onMove = (event: PointerEvent) => {
+      if (event.pointerType === 'touch') return;
+      if (event.target instanceof Node && root.contains(event.target)) { passiveHover.current = null; return; }
+      const { clientX: x, clientY: y } = event;
+      const over = overToast(root, x, y);
+      passiveHover.current = over ? { x, y } : null;
+      syncPause('pointer', over);
+    };
+    const onOut = (event: PointerEvent) => { if (!event.relatedTarget) clear(); };
+    window.addEventListener('pointermove', onMove, { capture: true, passive: true });
+    window.addEventListener('pointerout', onOut, true);
+    window.addEventListener('pointercancel', clear, true);
+    window.addEventListener('blur', clear);
+    return () => {
+      window.removeEventListener('pointermove', onMove, true);
+      window.removeEventListener('pointerout', onOut, true);
+      window.removeEventListener('pointercancel', clear, true);
+      window.removeEventListener('blur', clear);
+      clear();
+    };
+  }, [hasToasts, syncPause]);
+
   useEffect(() => {
     const onVisibility = () => syncPause('hidden', document.hidden);
     onVisibility();
@@ -140,7 +188,7 @@ export function ToastViewport({ label = 'Notifications', hotkey = 'F8', visible 
         leaveToasts();
         return;
       }
-      const slots = root.querySelectorAll<HTMLElement>('.hq-toast-slot:not([aria-hidden="true"])');
+      const slots = root.querySelectorAll<HTMLElement>(ACTIVE_SLOTS);
       const target = [...slots].at(-1)?.querySelector<HTMLElement>('button:not(:disabled)');
       if (!target) return;
       event.preventDefault();
