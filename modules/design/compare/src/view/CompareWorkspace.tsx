@@ -1,5 +1,5 @@
 import {
-  Button, InlineNotice, Menu, Presence, Skeleton, StatusChip, StatusIndicator, useAsyncAction, useListMotion, useReducedMotion, useToast,
+  Button, InlineNotice, Menu, Presence, Skeleton, StatusChip, StatusIndicator, useAsyncAction, useToast,
 } from '@hq/ui';
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import type { CompareController, ControllerError } from '../controller.ts';
@@ -9,7 +9,8 @@ import { parseViewport, sameViewport } from '../presets.ts';
 import { ComparePanel, type PanelActions, type PanelSlots } from './ComparePanel.tsx';
 import { ActionButton, chain, flattenVersions, labelVersions } from './parts.tsx';
 import { SwipeStage } from './SwipeStage.tsx';
-import { BeforeAfter, CompareMatrix, pairAvailability, type BeforeAfterSide } from './modes.tsx';
+import { BeforeAfter, BeforeAfterControls, CompareMatrix, pairAvailability, type BeforeAfterSide } from './modes.tsx';
+import { PANEL_GAP, stripNavigation, usePanelStrip } from './strip.ts';
 import { applyViewportMatch, crossfadeReason, planViewportMatch, SWIPE_DEFAULT, swipeAvailability, type CompareMode } from './swipe.ts';
 
 /** What the toolbar tells the composition's slot, so tools it adds can step aside (and say why) in swipe mode. */
@@ -89,11 +90,35 @@ function SwipeSlot({ controller, ...rest }: Omit<Parameters<typeof SwipeStage>[0
 
 const PLUS = <svg width="12" height="12" viewBox="0 0 16 16" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round"><path d="M8 3v10M3 8h10" /></svg>;
 
+function PanelNavigation({ strip, widths, width, move }: ReturnType<typeof usePanelStrip>) {
+  const [left, setLeft] = useState(0);
+  useEffect(() => {
+    const element = strip.current;
+    if (!element) return;
+    const read = () => setLeft(element.scrollLeft);
+    read();
+    element.addEventListener('scroll', read);
+    return () => element.removeEventListener('scroll', read);
+  }, [strip]);
+  const range = stripNavigation(widths, width, left);
+  if (!range) return null;
+  return <div className="cmp-navigation" role="group" aria-label="Panel navigation">
+    <ActionButton size="sm" variant="ghost" aria-label="Previous panel" title="Previous panel"
+      reason={range.previous === null ? 'At the first panel.' : null} onAction={() => move(range.previous)}>
+      <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M10 3 5 8l5 5" /></svg>
+    </ActionButton>
+    <span aria-live="polite">{range.first}{range.last !== range.first && `–${range.last}`} / {widths.length}</span>
+    <ActionButton size="sm" variant="ghost" aria-label="Next panel" title="Next panel"
+      reason={range.next === null ? 'At the last panel.' : null} onAction={() => move(range.next)}>
+      <svg viewBox="0 0 16 16" aria-hidden="true"><path d="m6 3 5 5-5 5" /></svg>
+    </ActionButton>
+  </div>;
+}
+
 /** All four layouts share one exact set of pinned panels. Viewing aids are local to this workspace. */
 export function CompareWorkspace({ controller, title = 'Compare', renderTools, onOpenProjects, mode: modeProp, onModeChange, renderOverlay, renderHostSurface, overlaysOpen, rendererZoomFactor, onHostSurfacePlacement }: CompareWorkspaceProps) {
   const snapshot = useSyncExternalStore(controller.subscribe, controller.getSnapshot, controller.getSnapshot);
   const toast = useToast();
-  const reduced = useReducedMotion();
   const [actualSize, setActualSize] = useState(false);
   const [blend, setBlend] = useState<{ controller: CompareController; mode: CompareMode; panels: readonly Panel[] } | null>(null);
   const [ownMode, setOwnMode] = useState<CompareMode>('side-by-side');
@@ -123,22 +148,8 @@ export function CompareWorkspace({ controller, title = 'Compare', renderTools, o
     return own == null ? undefined : snapshot.versions.get(own.viewId);
   };
 
-  const strip = useListMotion<HTMLDivElement>(panels.map((panel) => panel.id));
-  const known = useRef<readonly string[]>(panels.map((panel) => panel.id));
-  useEffect(() => {
-    const before = known.current;
-    known.current = panels.map((panel) => panel.id);
-    const added = known.current.find((id) => !before.includes(id));
-    const scroller = strip.current;
-    if (before.length === 0 || added === undefined || !scroller) return;
-    // A panel added to a filled strip may land off screen; slide the strip, never the page.
-    const target = [...scroller.children].find((element) => element.getAttribute('data-panel-id') === added);
-    if (!target) return;
-    const edge = scroller.getBoundingClientRect();
-    const box = target.getBoundingClientRect();
-    const delta = box.right > edge.right ? box.right - edge.right : box.left < edge.left ? box.left - edge.left : 0;
-    if (delta !== 0) scroller.scrollBy?.({ left: delta, behavior: reduced ? 'auto' : 'smooth' });
-  }, [panels, reduced, strip]);
+  const showingStrip = effective === 'side-by-side' && panels.length > 0;
+  const layout = usePanelStrip(panels, showingStrip, actualSize);
 
   const save = useAsyncAction(async () => {
     if (!(await controller.save())) throw new Error('Your layout changes are still on this screen. Nothing was lost.');
@@ -225,8 +236,9 @@ export function CompareWorkspace({ controller, title = 'Compare', renderTools, o
       value={swipe} onChange={setSwipe} matchPlan={matchPlan} onMatch={() => { if (matchPlan !== null) applyViewportMatch(controller, matchPlan); }}
       actualSize={actualSize} onEndCrossfade={crossfade ? () => setBlend(null) : undefined} />;
   } else {
-    content = <div className="cmp-strip" ref={strip}>
+    content = <div className="cmp-strip" ref={layout.strip} style={{ gap: PANEL_GAP }}>
       {panels.map((panel, index) => <PanelSlot key={panel.id} controller={controller} panel={panel} index={index} actualSize={actualSize}
+        displayWidth={layout.widths[index]} onResizePanel={layout.resize}
         runtime={snapshot.runtime.get(panel.id)} versions={choicesFor(panel)}
         preview={snapshot.preview} canRemove={panels.length > 1} canAdd={panels.length < MAX_PANELS}
         renderOverlay={renderOverlay} renderHostSurface={renderHostSurface}
@@ -248,20 +260,30 @@ export function CompareWorkspace({ controller, title = 'Compare', renderTools, o
         </div>
         {panels.length > 0 && effective !== 'matrix' && <label className="cmp-select">
           <span className="hq-sr-only">Capture size</span>
-          <select value={actualSize ? 'actual' : 'fit'} onChange={(event) => { setBlend(null); setActualSize(event.target.value === 'actual'); }}>
+          <select value={actualSize ? 'actual' : showingStrip && layout.custom ? 'custom' : 'fit'}
+            onChange={(event) => {
+              setBlend(null);
+              if (showingStrip) layout.setCustom(event.target.value === 'custom');
+              setActualSize(event.target.value === 'actual');
+            }}>
             <option value="fit">Fit</option>
             <option value="actual">100%</option>
+            {showingStrip && <option value="custom" title="Fit captures within individual panel widths">Custom</option>}
           </select>
         </label>}
         {pairLayout && <ActionButton size="sm" aria-pressed={crossfade} reason={fadeReason}
           onAction={() => setBlend(crossfade ? null : { controller, mode: effective, panels })}>Crossfade</ActionButton>}
-        {effective === 'side-by-side' && panels.length > 0 && <ActionButton size="sm" aria-pressed={comparison.syncScroll} className="cmp-sync"
+        {showingStrip && <ActionButton size="sm" variant="ghost" aria-pressed={comparison.syncScroll} className="cmp-sync"
           reason={panels.length < 2 ? 'Add a second panel to sync scrolling.' : null}
           onAction={() => controller.setSyncScroll(!comparison.syncScroll, leader?.id ?? null)}>
           Synced scroll <span className="cmp-toggle-state">{comparison.syncScroll ? 'On' : 'Off'}</span>
         </ActionButton>}
-        {!pairLayout && <ActionButton size="sm" reason={matchReason} onAction={matchAll}>Match viewports</ActionButton>}
+        {!pairLayout && <ActionButton size="sm" variant="ghost" className="cmp-match" reason={matchReason} onAction={matchAll}>Match viewports</ActionButton>}
+      </div>
+      <div className="cmp-toolbar-group cmp-toolbar-context">
         {panels.length > 0 && !pairLayout && add}
+        {showingStrip && <PanelNavigation {...layout} />}
+        {effective === 'before-after' && !crossfade && <BeforeAfterControls side={side} onSide={setSide} />}
       </div>
       <div className="cmp-toolbar-group cmp-toolbar-end">
         {renderTools?.({ mode: effective, crossfade, hasPanels: panels.length > 0, hasCapture })}
@@ -271,7 +293,7 @@ export function CompareWorkspace({ controller, title = 'Compare', renderTools, o
               : saveState === 'dirty' ? <StatusIndicator tone="warning" label="Unsaved changes" />
                 : <StatusIndicator tone="success" label="Saved" />}
         </span>
-        <ActionButton size="sm" busy={save.pending} busyLabel="Saving…" reason={snapshot.dirty || failed || save.pending ? null : 'There are no unsaved changes.'}
+        <ActionButton size="sm" variant={snapshot.dirty || failed ? 'secondary' : 'ghost'} busy={save.pending} busyLabel="Saving…" reason={snapshot.dirty || failed || save.pending ? null : 'There are no unsaved changes.'}
           onAction={() => { void save.run(); }}>Save layout</ActionButton>
         {snapshot.preview?.qualification === 'labelled-fake' && <StatusChip tone="info" label="Labelled fake previews" className="cmp-example" />}
       </div>

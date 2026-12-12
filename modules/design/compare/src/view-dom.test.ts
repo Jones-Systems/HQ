@@ -52,7 +52,92 @@ afterEach(() => {
   cleanup();
   toastStore.dismiss();
   vi.restoreAllMocks();
+  vi.unstubAllGlobals();
   document.documentElement.removeAttribute('data-hq-motion');
+});
+
+describe('responsive strip', () => {
+  function observeStrip() {
+    let measure: () => void;
+    vi.stubGlobal('ResizeObserver', class {
+      readonly update: () => void;
+      constructor(update: () => void) { this.update = update; }
+      observe(element: Element) { if (element.classList.contains('cmp-strip')) measure = this.update; }
+      disconnect() {}
+    });
+    return (width: number) => {
+      const strip = document.querySelector<HTMLElement>('.cmp-strip')!;
+      Object.defineProperty(strip, 'clientWidth', { configurable: true, value: width });
+      act(() => measure());
+      return strip;
+    };
+  }
+
+  it('fits both 520px panels to the measured strip, keeping scale and explicit resizes separate', async () => {
+    const measure = observeStrip();
+    const data = sampleCatalogData();
+    const panels = data.versions.slice(0, 2).map((version, i) => ({
+      id: i === 0 ? a : b, role: i === 0 ? 'baseline' as const : 'candidate' as const,
+      width: 520, source: staticSource(version.captures[1]), viewport: version.captures[1].viewport,
+    }));
+    const controller = createCompareController(createComparison(comparisonId('responsive'), projectId('sample-project'), panels),
+      { catalog: createFakeCatalog(data), captures: createFakeCaptureImages() });
+    await show(controller);
+    const saved = controller.getSnapshot().comparison;
+    const size = screen.getByLabelText('Capture size') as HTMLSelectElement;
+    const widths = () => [panelEl('a').style.width, panelEl('b').style.width];
+    measure(1160);
+    expect(widths()).toEqual(['574px', '574px']);
+    measure(648);
+    expect(widths()).toEqual(['318px', '318px']);
+    expect(screen.queryByRole('group', { name: 'Panel navigation' })).toBeNull();
+    fireEvent.change(size, { target: { value: 'actual' } });
+    expect(widths()).toEqual(['520px', '520px']);
+    expect(screen.getByRole('group', { name: 'Pan Candidate at 100%' }).tabIndex).toBe(0);
+    expect([...document.querySelectorAll<HTMLElement>('.cmp-source')].map((source) => source.style.transform))
+      .toEqual(['scale(1)', 'scale(1)']);
+    fireEvent.change(size, { target: { value: 'fit' } });
+    expect(screen.queryByRole('group', { name: 'Pan Candidate at 100%' })).toBeNull();
+    expect(controller.getSnapshot().comparison).toBe(saved);
+    expect(controller.getSnapshot().dirty).toBe(false);
+    const handle = screen.getByRole('separator', { name: 'Resize panel 1' });
+    fireEvent.keyDown(handle, { key: 'ArrowRight', shiftKey: true });
+    expect(widths()).toEqual(['382px', '318px']);
+    expect(handle.getAttribute('aria-valuenow')).toBe('382');
+    expect(size.value).toBe('custom');
+    expect(controller.getSnapshot().comparison.panels[1]).toBe(saved.panels[1]);
+    fireEvent.change(size, { target: { value: 'fit' } });
+    expect(widths()).toEqual(['318px', '318px']);
+    fireEvent.change(size, { target: { value: 'custom' } });
+    expect(widths()).toEqual(['382px', '520px']);
+  });
+
+  it('moves one panel at a time, follows free scrolling, and retires navigation when all panels fit', async () => {
+    const measure = observeStrip();
+    const { controller } = sample();
+    await show(controller);
+    const strip = measure(648);
+    const scroll = vi.fn();
+    Object.defineProperty(strip, 'scrollTo', { value: scroll });
+    Object.defineProperty(strip, 'scrollLeft', { value: 0, writable: true });
+    const next = button('Next panel');
+    const previous = button('Previous panel');
+    expect(previous.getAttribute('aria-disabled')).toBe('true');
+    fireEvent.click(previous);
+    expect(scroll).not.toHaveBeenCalled();
+    fireEvent.click(next);
+    expect(scroll).toHaveBeenCalledWith({ left: 330, behavior: 'auto' });
+    fireEvent.scroll(strip, { target: { scrollLeft: 330 } });
+    expect(next.getAttribute('aria-disabled')).toBe('true');
+    expect(screen.getByText('2–3 / 3')).toBeTruthy();
+    fireEvent.click(previous);
+    expect(scroll).toHaveBeenLastCalledWith({ left: 0, behavior: 'auto' });
+    fireEvent.scroll(strip, { target: { scrollLeft: 220 } });
+    expect(screen.getByText('2 / 3')).toBeTruthy();
+    measure(1160);
+    expect(screen.queryByRole('group', { name: 'Panel navigation' })).toBeNull();
+    expect(controller.getSnapshot().dirty).toBe(false);
+  });
 });
 
 describe('mode switching', () => {

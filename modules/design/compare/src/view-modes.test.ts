@@ -223,6 +223,8 @@ describe('optional crossfade', () => {
     await settle();
     expect(controller.getSnapshot().comparison.panels[1].source).toEqual(staticSource(versions[1].captures[0]));
     expect(document.querySelectorAll('[data-capture-origin="imported"]')).toHaveLength(2);
+    expect([...document.querySelectorAll('.cmp-version-title')].map((item) => item.textContent))
+      .toEqual(['Home · v1 · Preview', 'Home · v2 · Preview']);
     const first = document.querySelector<HTMLElement>('[data-panel-id="a"]')!;
     fireEvent.click(within(first).getByRole('button', { name: /Details/ }));
     expect(first.querySelector('[data-evidence="imported-capture"]')?.textContent).toContain('capture time unknown');

@@ -78,14 +78,20 @@ export function BeforeAfter({ pair, side, onSide, renderPanel }: {
   const showing = peek ? other(side) : side;
   const shown = showing === 'before' ? pair.baseline : pair.candidate;
   return <div className="cmp-before-after" data-before-after={showing} data-peek={peek || undefined}>
-    <div className="cmp-before-controls">
-      <div className="cmp-segmented" role="group" aria-label="Which side to show">
-        <Button size="sm" variant="ghost" aria-pressed={side === 'before'} onClick={() => onSide('before')}>Before <small>baseline</small></Button>
-        <Button size="sm" variant="ghost" aria-pressed={side === 'after'} onClick={() => onSide('after')}>After <small>candidate</small></Button>
-      </div>
-      <p className="cmp-hint"><Kbd>B</Kbd> Swap · Hold <Kbd>Space</Kbd> to peek</p>
-    </div>
     <div className="cmp-strip" key={shown.id}>{renderPanel(shown)}</div>
+  </div>;
+}
+
+export function BeforeAfterControls({ side, onSide }: {
+  readonly side: BeforeAfterSide;
+  readonly onSide: (side: BeforeAfterSide) => void;
+}) {
+  return <div className="cmp-before-controls">
+    <div className="cmp-segmented" role="group" aria-label="Which side to show">
+      <Button size="sm" variant="ghost" aria-pressed={side === 'before'} aria-label="Before baseline" title="Show baseline" onClick={() => onSide('before')}>Before</Button>
+      <Button size="sm" variant="ghost" aria-pressed={side === 'after'} aria-label="After candidate" title="Show candidate" onClick={() => onSide('after')}>After</Button>
+    </div>
+    <p className="cmp-hint"><Kbd>B</Kbd> Swap · Hold <Kbd>Space</Kbd> to peek</p>
   </div>;
 }
 
@@ -128,8 +134,8 @@ export function CompareMatrix({ controller, snapshot }: { readonly controller: C
                 if (inComparison) { const panel = panels.find((item) => item.source.versionId === version.versionId); if (panel) controller.removePanel(panel.id); }
                 else void controller.addVersionPanel(version.versionId);
               }}>
-              <strong>{version.label}</strong>
-              <small>{inComparison ? 'In the comparison' : captureNote(version)}</small>
+              <strong>{version.shortLabel}{version.origin && <small> · {version.origin}</small>}</strong>
+              {(inComparison || !version.origin) && <small>{inComparison ? 'In the comparison' : captureNote(version)}</small>}
             </button>
             {reason && <Reason id={reasonId}>{reason}</Reason>}
           </li>;
