@@ -1,4 +1,6 @@
 /* Timed views use CSSOM variables so event geometry remains compatible with the renderer CSP. */
+.hq-calendar-views { display: inline-flex; align-items: center; gap: var(--hq-space-sm); }
+.hq-calendar-views .hq-btn { min-inline-size: 4.5rem; }
 .hq-calendar-time-grid { min-width: 0; border: 1px solid var(--hq-border); border-radius: var(--hq-radius-md); overflow: auto; background: var(--hq-surface); container: hq-time-grid / inline-size; }
 .hq-calendar-time-help { margin: 0; padding: var(--hq-space-sm); font: var(--hq-type-small); color: var(--hq-text-muted); max-width: none; border-bottom: 1px solid var(--hq-border); }
 .hq-calendar-time-head { display: grid; grid-template-columns: 88px repeat(var(--hq-calendar-grid-days), minmax(80px, 1fr)); min-width: calc(88px + var(--hq-calendar-grid-days) * 80px); }
@@ -52,6 +54,8 @@
 .hq-calendar-time-preview[data-conflict] { border-color: var(--hq-warning); color: var(--hq-warning); background: var(--hq-warning-soft); }
 .hq-calendar-time-day[data-creating] { cursor: ns-resize; }
 .hq-calendar-time-day { cursor: default; }
+.hq-calendar-time-day:focus-visible { outline: 2px solid var(--hq-focus); outline-offset: -2px; }
+.hq-calendar-time-keyboard { background: var(--hq-surface); border-color: var(--hq-focus); }
 
 /* Conflicts: any event that shares minutes with another gets a warning edge and mark; the cue is never colour alone. */
 .hq-calendar-time-event[data-conflict] .hq-calendar-time-event-body { border-color: var(--hq-warning); border-left-color: var(--hq-warning); background: linear-gradient(var(--hq-warning-soft), var(--hq-warning-soft)), var(--hq-surface); }

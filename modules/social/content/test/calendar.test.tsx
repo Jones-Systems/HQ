@@ -43,6 +43,17 @@ function setup(destination = 'library', options: FixtureOptions = {}, frame: Soc
   return { ...fixture, recorded, visited, view, go: (next: string) => go(next), Host, user: userEvent.setup() };
 }
 
+type CalendarLayout = 'Month' | 'Week' | 'Day' | 'Agenda';
+const viewIs = (name: CalendarLayout) => within(screen.getByRole('group', { name: 'Calendar view' })).getByRole('button', { name, pressed: true });
+async function showView(user: ReturnType<typeof userEvent.setup>, name: CalendarLayout) {
+  const group = within(await screen.findByRole('group', { name: 'Calendar view' }));
+  if (name === 'Agenda') await user.click(group.getByRole('button', { name }));
+  else for (let count = 0; count < 3 && !group.queryByRole('button', { name, pressed: true }); count++) {
+    await user.click(group.getByRole('button', { name: /^(Month|Week|Day)$/u }));
+  }
+  expect(viewIs(name)).toBeTruthy();
+}
+
 function methods(recorded: RecordedPort) {
   return recorded.calls().map((call) => call.method);
 }
@@ -74,7 +85,7 @@ describe('Social calendar week start and time-zone label', () => {
 
   it('says whose time zone the grid is in, without implying the user chose it', async () => {
     const { user } = setup('calendar/2026-10', { features: [FEATURE_HQ_EDITORIAL_TIMEBOX] });
-    await user.click(within(await screen.findByRole('radiogroup', { name: 'Calendar view' })).getByRole('radio', { name: 'Week' }));
+    await showView(user, 'Week');
     const zone = Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
     expect(screen.getByText(new RegExp(`^Your computer's time zone: ${zone.replace('/', '\\/')}\\.`))).toBeTruthy();
   });
@@ -167,10 +178,6 @@ describe('Social content: calendar', () => {
 });
 
 describe('Social calendar navigation and notification lifetime', () => {
-  async function selectView(user: ReturnType<typeof userEvent.setup>, name: 'Month' | 'Week' | 'Day') {
-    await user.click(within(screen.getByRole('radiogroup', { name: 'Calendar view' })).getByRole('radio', { name }));
-  }
-  const viewIs = (name: 'Month' | 'Week' | 'Day' | 'Agenda') => within(screen.getByRole('radiogroup', { name: 'Calendar view' })).getByRole('radio', { name, checked: true });
   async function moveTo(title: string, day: string) {
     fireEvent.click(screen.getByRole('button', { name: new RegExp(`^${title}`) }));
     fireEvent.change(screen.getByLabelText('Planned date'), { target: { value: day } });
@@ -190,8 +197,8 @@ describe('Social calendar navigation and notification lifetime', () => {
     expect(viewIs('Day')).toBeTruthy();
     expect(document.querySelectorAll('[data-time-day]')).toHaveLength(1);
     expect(document.querySelector('[data-time-day="2026-10-22"]')).toBeTruthy();
-    await selectView(user, 'Month');
-    await selectView(user, 'Day');
+    await showView(user, 'Month');
+    await showView(user, 'Day');
     expect(document.querySelector('[data-time-day="2026-10-22"]')).toBeTruthy();
     expect(methods(recorded)).toEqual(['snapshot']);
   });
@@ -228,9 +235,9 @@ describe('Social calendar navigation and notification lifetime', () => {
     expect(visited.at(-1)).toBe('calendar/2026-11');
     const heading = document.querySelector('.cal-bar h2');
     expect(document.activeElement).toBe(heading);
-    await selectView(user, 'Day');
+    await showView(user, 'Day');
     expect(document.querySelector('[data-time-day="2026-11-01"]')).toBeTruthy();
-    await selectView(user, 'Month');
+    await showView(user, 'Month');
     expect(screen.getByRole('heading', { name: 'November 2026' })).toBeTruthy();
     expect(methods(recorded)).toEqual(['snapshot']);
   });
@@ -285,9 +292,9 @@ describe('Social calendar navigation and notification lifetime', () => {
       controls.failNext('saveDraft', { kind: 'unknown', attemptedAt: NOW().toISOString() });
       recorded.clear();
       await moveTo('Steeping times thread', '2026-10-29');
-      expect(getToast(/Not moved: HQ could not confirm the result/)).toBeTruthy();
+      expect(getToast(/^HQ could not confirm the result/)).toBeTruthy();
       await act(async () => { await vi.advanceTimersByTimeAsync(16000); });
-      expect(getToast(/Not moved: HQ could not confirm the result/)).toBeTruthy();
+      expect(getToast(/^HQ could not confirm the result/)).toBeTruthy();
       expect(screen.getByRole('button', { name: 'Undo last calendar change' })).toBeTruthy();
       expect(methods(recorded)).toEqual(['saveDraft', 'snapshot']);
       expectNoExecution(recorded);
@@ -316,10 +323,7 @@ describe('Social calendar navigation and notification lifetime', () => {
 });
 
 describe('Social calendar service-backed timeboxes', () => {
-  async function showView(user: ReturnType<typeof userEvent.setup>, name: 'Month' | 'Week' | 'Day') {
-    const group = await screen.findByRole('radiogroup', { name: 'Calendar view' });
-    await user.click(within(group).getByRole('radio', { name }));
-  }
+
   const timedSeed = () => {
     const seed = fictionalSeed();
     seed.content = seed.content.map((draft) => draft.id === FIXTURE_IDS.autumnBlend
@@ -333,21 +337,22 @@ describe('Social calendar service-backed timeboxes', () => {
     expect(holder.dataset.channel).toBe('LinkedIn');
   });
 
-  it('switches between Month, Week, Day and Agenda with one control, returning from Agenda to the same grid, with no saves', async () => {
+  it('cycles one grid control to the right of Agenda, returning from Agenda without advancing or saving', async () => {
     const { recorded, user } = setup('calendar/2026-10');
-    const group = await screen.findByRole('radiogroup', { name: 'Calendar view' });
-    expect(within(group).getAllByRole('radio').map((button) => button.textContent)).toEqual(['Month', 'Week', 'Day', 'Agenda']);
+    const group = await screen.findByRole('group', { name: 'Calendar view' });
+    const cycle = within(group).getByRole('button', { name: 'Month' });
+    expect(within(group).getAllByRole('button').map((button) => button.textContent)).toEqual(['Agenda', 'Month']);
     for (const [name, columns] of [['Week', 7], ['Day', 1], ['Month', 0]] as const) {
-      await user.click(within(group).getByRole('radio', { name }));
-      expect(within(group).getByRole('radio', { name, checked: true })).toBeTruthy();
+      await user.click(cycle);
+      expect(within(group).getByRole('button', { name, pressed: true })).toBeTruthy();
       expect(document.querySelectorAll('[data-time-day]')).toHaveLength(columns);
-      await user.click(within(group).getByRole('radio', { name: 'Agenda' }));
+      await user.click(within(group).getByRole('button', { name: 'Agenda' }));
       expect(screen.getByRole('region', { name: 'Planned drafts agenda' })).toBeTruthy();
-      expect(within(group).getByRole('radio', { name: 'Agenda', checked: true })).toBeTruthy();
-      expect(within(group).getByRole('radio', { name, checked: false })).toBeTruthy();
+      expect(within(group).getByRole('button', { name: 'Agenda', pressed: true })).toBeTruthy();
+      expect(within(group).getByRole('button', { name, pressed: false })).toBeTruthy();
       expect(document.querySelectorAll('[data-time-day]')).toHaveLength(0);
-      await user.click(within(group).getByRole('radio', { name }));
-      expect(within(group).getByRole('radio', { name, checked: true })).toBeTruthy();
+      await user.click(cycle);
+      expect(within(group).getByRole('button', { name, pressed: true })).toBeTruthy();
       expect(document.querySelectorAll('[data-time-day]')).toHaveLength(columns);
       expect(screen.queryByRole('menu')).toBeNull();
     }
@@ -357,9 +362,8 @@ describe('Social calendar service-backed timeboxes', () => {
 
   it('lists the month in Agenda and never says "nothing planned" beside a tray that says everything is planned without a way on', async () => {
     const { user } = setup('calendar/2026-10');
-    const group = await screen.findByRole('radiogroup', { name: 'Calendar view' });
-    await user.click(within(group).getByRole('radio', { name: 'Day' }));
-    await user.click(within(group).getByRole('radio', { name: 'Agenda' }));
+    await showView(user, 'Day');
+    await showView(user, 'Agenda');
     expect(screen.getByRole('heading', { level: 2, name: 'October 2026' })).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Previous month' })).toBeTruthy();
     expect(screen.queryByText('No planned drafts in this range.')).toBeNull();
@@ -395,6 +399,86 @@ describe('Social calendar service-backed timeboxes', () => {
     await waitFor(() => expect(controls.inspect().content.find((draft) => draft.id === FIXTURE_IDS.autumnBlend)?.planning_slot?.start).toBe('09:00'));
     expect(methods(recorded)).toEqual(['saveDraft', 'saveDraft', 'saveDraft']);
     expectNoExecution(recorded);
+  });
+
+  it('offers empty time to an undated draft and sends one explicit, reversible versioned change', async () => {
+    const { user, controls, recorded } = setup('calendar/2026-10', { features: [FEATURE_HQ_EDITORIAL_TIMEBOX], seed: timedSeed() });
+    await showView(user, 'Day');
+    recorded.clear();
+    fireEvent.doubleClick(document.querySelector('[data-time-day="2026-10-20"]')!, { clientY: 432 });
+    const picker = within(await screen.findByRole('dialog'));
+    expect(picker.getByText(/9:00 a\.m\. · 30 min/)).toBeTruthy();
+    expect(picker.getByText(/Overlaps another planned draft/)).toBeTruthy();
+    const plan = picker.getByRole('button', { name: 'Plan draft' });
+    expect(plan).toHaveProperty('disabled', true);
+    const before = controls.inspect().content.find((draft) => draft.id === FIXTURE_IDS.steepingThread)!;
+    await user.selectOptions(picker.getByRole('combobox', { name: 'Undated draft' }), before.id);
+    expect(methods(recorded)).toEqual([]);
+    await user.click(plan);
+    await findToast(/Moved “Steeping times thread”/);
+    expect(methods(recorded)).toEqual(['saveDraft']);
+    expect(recorded.calls()[0]!.args[0]).toMatchObject({ id: before.id, version: before.version, planned_date: '2026-10-20',
+      planning_slot: { start: '09:00', duration_minutes: 30 } });
+    fireEvent.keyDown(viewIs('Day'), { key: 'z', metaKey: true });
+    await findToast(/Undone/);
+    expect(methods(recorded)).toEqual(['saveDraft', 'saveDraft']);
+    expect(controls.inspect().content.find((draft) => draft.id === before.id)).toMatchObject({ planned_date: '', planning_slot: null });
+    expectNoExecution(recorded);
+  });
+
+  it('opens a new timed draft without saving and clears the associated slot when the date is removed', async () => {
+    const { user, recorded, visited } = setup('calendar/2026-10', { features: [FEATURE_HQ_EDITORIAL_TIMEBOX] });
+    await showView(user, 'Day');
+    recorded.clear();
+    fireEvent.keyDown(document.querySelector('[data-time-day="2026-10-20"]')!, { key: 'Enter' });
+    await user.click(await screen.findByRole('button', { name: 'Start new draft' }));
+    expect(visited.at(-1)).toBe('library/new');
+    const date = await screen.findByLabelText('Planned date');
+    expect(date).toHaveProperty('value', '2026-10-20');
+    const editor = () => socialSession('fixture-project').getState().editors.new!;
+    expect(editor().fields.planning_slot?.duration_minutes).toBe(30);
+    expect(screen.getByRole('button', { name: 'Clear time' })).toBeTruthy();
+    await user.click(screen.getByRole('button', { name: 'Clear date' }));
+    expect(editor().fields).toMatchObject({ planned_date: '', planning_slot: null });
+    expect(methods(recorded)).toEqual([]);
+    expectNoExecution(recorded);
+  });
+
+  it('preserves a new draft in progress and offers date-only planning without the time feature', async () => {
+    const { user, recorded, go } = setup('library/new', { features: [] });
+    await user.type(await screen.findByRole('textbox', { name: 'Title' }), 'Keep my edits');
+    go('calendar/2026-10');
+    await screen.findByRole('heading', { name: 'October 2026' });
+    recorded.clear();
+    const header = document.querySelector('[data-drop-date="2026-10-22"] .cal-day-head') as HTMLElement;
+    fireEvent.keyDown(within(header).getByRole('button', { name: /^Open week/ }), { key: 'Enter', shiftKey: true });
+    expect(screen.getByText('Date only')).toBeTruthy();
+    expect(document.querySelector('.cal-month')).toBeTruthy();
+    expect(document.querySelector('[data-time-day]')).toBeNull();
+    await user.click(screen.getByRole('button', { name: 'Open unsaved draft' }));
+    expect(await screen.findByRole('textbox', { name: 'Title' })).toHaveProperty('value', 'Keep my edits');
+    expect(socialSession('fixture-project').getState().editors.new!.fields).toMatchObject({ planned_date: '' });
+    expect(methods(recorded)).toEqual([]);
+    expectNoExecution(recorded);
+  });
+
+  it('scopes keyboard range and view changes to the calendar and skips form fields', async () => {
+    const { user, recorded } = setup('calendar/2026-10');
+    await showView(user, 'Week');
+    const cycle = viewIs('Week');
+    fireEvent.keyDown(cycle, { key: 'PageDown' });
+    expect(document.querySelector('[data-time-day="2026-10-27"]')).toBeTruthy();
+    fireEvent.keyDown(cycle, { key: 't' });
+    expect(document.querySelector('[data-time-day="2026-10-20"]')).toBeTruthy();
+    fireEvent.keyDown(cycle, { key: 'a' });
+    expect(viewIs('Agenda')).toBeTruthy();
+    fireEvent.keyDown(cycle, { key: 'v' });
+    expect(viewIs('Week')).toBeTruthy();
+    fireEvent.keyDown(screen.getByRole('combobox', { name: 'Brand' }), { key: 'd' });
+    expect(viewIs('Week')).toBeTruthy();
+    fireEvent.keyDown(cycle, { key: 'd' });
+    expect(viewIs('Day')).toBeTruthy();
+    expect(methods(recorded)).toEqual(['snapshot']);
   });
 
   it('accepts a native HTML drop from the undated tray into scrolled time slots with a 30 minute default', async () => {
@@ -478,6 +562,11 @@ describe('Social calendar service-backed timeboxes', () => {
     const { recorded, user } = setup('calendar/2026-10', { features: [] });
     await showView(user, 'Day');
     expect(screen.getByText(/Timed planning needs a newer Social service/)).toBeTruthy();
+    expect(document.querySelector('.hq-calendar-time-help')!.textContent).not.toMatch(/Drag to move|empty time/);
+    const day = document.querySelector('[data-time-day]')!;
+    fireEvent.doubleClick(day, { clientY: 432 });
+    fireEvent.keyDown(day, { key: 'Enter' });
+    expect(screen.queryByRole('dialog')).toBeNull();
     await user.click(screen.getByRole('button', { name: 'Collapse undated drafts' }));
     expect(document.querySelector('[data-calendar-remove]')).toBeTruthy();
     expect(screen.getByRole('separator', { name: 'Undated drafts tray width' }).getAttribute('aria-valuenow')).toBe('0');
@@ -563,6 +652,25 @@ describe('Social calendar: now, chips and drag feedback', () => {
     expect(chip.querySelector('.sx-channel')).toBeTruthy();
     // No grey channel line above the title: the channel is the badge and the bar.
     expect(chip.querySelector('.cal-chip-channel')).toBeNull();
+  });
+
+  it('ignores stale native drops, escaped gestures and foreign drag payloads', async () => {
+    const { recorded } = setup('calendar/2026-10');
+    const chip = await chipOf(/^Steeping times thread/);
+    const cell = document.querySelector('[data-drop-date="2026-10-28"]')!;
+    const dataTransfer = fakeTransfer();
+    recorded.clear();
+    fireEvent.dragStart(chip, { dataTransfer });
+    fireEvent.dragEnd(chip, { dataTransfer });
+    fireEvent.drop(cell, { dataTransfer });
+    fireEvent.dragStart(chip, { dataTransfer });
+    fireEvent.keyDown(window, { key: 'Escape' });
+    fireEvent.drop(cell, { dataTransfer });
+    fireEvent.dragStart(chip, { dataTransfer });
+    dataTransfer.setData('application/x-hq-social-draft', FIXTURE_IDS.autumnBlend);
+    fireEvent.drop(cell, { dataTransfer });
+    expect(methods(recorded)).toEqual([]);
+    expect(chip.hasAttribute('data-dragging')).toBe(false);
   });
 
   it('lifts a dragged chip, highlights the day under it, and clears both without saving', async () => {
@@ -663,10 +771,10 @@ describe('Social calendar: now, chips and drag feedback', () => {
       expect(animate).toHaveBeenCalledTimes(2);
       expect(frames(animate, 1)[0]).toEqual({ transform: 'translateX(-16px)', opacity: 0 });
       // Switching to a deeper view arrives from the end side, to an earlier one from the start.
-      await user.click(within(screen.getByRole('radiogroup', { name: 'Calendar view' })).getByRole('radio', { name: 'Week' }));
+      await showView(user, 'Week');
       expect(animate).toHaveBeenCalledTimes(3);
       expect(frames(animate, 2)[0]).toEqual({ transform: 'translateX(16px)', opacity: 0 });
-      await user.click(within(screen.getByRole('radiogroup', { name: 'Calendar view' })).getByRole('radio', { name: 'Month' }));
+      fireEvent.keyDown(viewIs('Week'), { key: 'm' });
       expect(frames(animate, 3)[0]).toEqual({ transform: 'translateX(-16px)', opacity: 0 });
     });
 
@@ -678,7 +786,7 @@ describe('Social calendar: now, chips and drag feedback', () => {
       await screen.findByRole('heading', { name: 'October 2026' });
       await user.click(screen.getByRole('button', { name: 'Next month' }));
       await screen.findByRole('heading', { name: 'November 2026' });
-      await user.click(within(screen.getByRole('radiogroup', { name: 'Calendar view' })).getByRole('radio', { name: 'Day' }));
+      await showView(user, 'Day');
       expect(animate).not.toHaveBeenCalled();
     });
   });
@@ -692,13 +800,21 @@ describe('Social calendar: now, chips and drag feedback', () => {
     await user.click(await chipOf(/^Autumn blend tasting notes/));
     fireEvent.change(await screen.findByLabelText('Planned date'), { target: { value: '2026-10-28' } });
     await user.click(screen.getByRole('button', { name: 'Move to date' }));
-    expect(await findToast(/Not moved: HQ could not confirm the result/)).toBeTruthy();
+    expect(await findToast(/^HQ could not confirm the result/)).toBeTruthy();
     expect(methods(recorded)).toEqual(['saveDraft', 'snapshot']);
     const chip = await chipOf(/^Autumn blend tasting notes/);
     expect(chip.getAttribute('data-unknown')).not.toBeNull();
     expect(chip.disabled).toBe(true);
     expect(screen.getByText(/Moves for drafts with an unresolved save are paused/)).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Undo last calendar change' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Review dates' })).toBeNull();
+    await user.click(screen.getByRole('button', { name: 'Check again' }));
+    await user.click(await screen.findByRole('button', { name: 'Review dates' }));
+    const review = within(await screen.findByRole('dialog', { name: 'Review stored dates' }));
+    expect(review.getByText(/Autumn blend tasting notes/)).toBeTruthy();
+    await user.click(review.getByRole('button', { name: 'Resume moves' }));
+    expect((await chipOf(/^Autumn blend tasting notes/)).disabled).toBe(false);
+    expect(methods(recorded)).toEqual(['saveDraft', 'snapshot', 'snapshot']);
     expectNoExecution(recorded);
   });
 
@@ -810,9 +926,13 @@ describe('calendar stylesheet', () => {
     expect(css).toMatch(/\.cal-tray \.cal-chips \{ gap: var\(--hq-space-xs\); \}/u);
     expect(css).toMatch(/\.cal-tray \.cal-chip \{ padding: var\(--hq-space-xs\) var\(--hq-space-sm\)/u);
   });
-  it('uses the kit segmented control for the view choice, not a local copy', () => {
+  it('uses the shared kit buttons and spacing for the paired view controls', () => {
     expect(css).not.toMatch(/\.cal-seg|\.cal-views/u);
-    expect(readFileSync('modules/social/content/Calendar.tsx', 'utf8')).toMatch(/<SegmentedControl label="Calendar view"/u);
+    const source = readFileSync('modules/social/content/Calendar.tsx', 'utf8');
+    expect(source).toMatch(/className="hq-calendar-views" role="group" aria-label="Calendar view"/u);
+    expect(source).toMatch(/<Button [^>]*aria-pressed=\{agenda\}/u);
+    expect(source).toMatch(/<Button [^>]*aria-pressed=\{!agenda\}/u);
+    expect(source).not.toContain('SegmentedControl');
   });
   it('keeps the note-and-next-planned row at a fixed minimum height so the grid does not jump when the hint disappears', () => {
     expect(css).toMatch(/\.cal-status \{[^}]*min-height: calc\(var\(--hq-size-control-md\)/u);

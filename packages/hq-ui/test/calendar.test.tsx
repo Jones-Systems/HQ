@@ -3,7 +3,7 @@ import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { TimeGrid } from '../src/calendar/TimeGrid';
-import { calendarClock, type CalendarGridEvent } from '../src/calendar/geometry';
+import { calendarClock, calendarOverlaps, layoutCalendarEvents, type CalendarGridEvent } from '../src/calendar/geometry';
 
 afterEach(() => { cleanup(); vi.restoreAllMocks(); });
 
@@ -134,6 +134,65 @@ describe('scheduling gestures: create, carry, edges, conflicts and cancel', () =
   // 48px is one hour, so 12px is 15 minutes: y = minute / 60 * 48.
   const y = (minute: number) => minute * 48 / 60;
 
+  it('previews a keyboard block with conflicts and hands off exactly once on Enter', () => {
+    const { container, onCreate, onChange } = grid();
+    const slots = column(container);
+    expect(slots.tabIndex).toBe(0);
+    fireEvent.keyDown(slots, { key: 'ArrowDown' });
+    const marker = container.querySelector('.hq-calendar-time-keyboard')!;
+    expect(marker.getAttribute('aria-label')).toContain('9:15 a.m.–9:45 a.m., overlaps another event');
+    expect(marker.hasAttribute('data-conflict')).toBe(true);
+    fireEvent.keyDown(slots, { key: 'Escape' });
+    expect(container.querySelector('.hq-calendar-time-keyboard')).toBeNull();
+    expect(onCreate).not.toHaveBeenCalled();
+    fireEvent.keyDown(slots, { key: 'ArrowUp' });
+    fireEvent.keyDown(slots, { key: 'Enter' });
+    fireEvent.keyDown(slots, { key: 'Enter', repeat: true });
+    expect(onCreate).toHaveBeenCalledExactlyOnceWith(day, 525, 30);
+    expect(onChange).not.toHaveBeenCalled();
+  });
+
+  it('uses release coordinates and cancels outside the grid or after losing the window', () => {
+    const { container, onCreate } = grid();
+    for (const pointerId of [1, 2, 3]) {
+      fireEvent.pointerDown(column(container), { pointerId, button: 0, clientX: 300, clientY: y(603) });
+      fireEvent.pointerMove(window, { pointerId, clientX: 300, clientY: y(630) });
+      if (pointerId === 2) fireEvent.blur(window);
+      fireEvent.pointerUp(window, { pointerId, clientX: pointerId === 1 ? 10 : 300, clientY: y(660) });
+    }
+    expect(onCreate).toHaveBeenCalledExactlyOnceWith(day, 600, 60);
+  });
+
+  it('keeps edge resizing on its original day when the pointer drifts into the next column', () => {
+    const { onResizeStart } = grid({}, [meeting], [day, next]);
+    const handle = screen.getByRole('button', { name: 'Resize start of Planning meeting' });
+    fireEvent.pointerDown(handle, { pointerId: 1, button: 0, clientX: 460, clientY: y(540) });
+    fireEvent.pointerMove(window, { pointerId: 1, clientX: 530, clientY: y(510) });
+    fireEvent.pointerCancel(window, { pointerId: 2 });
+    fireEvent.pointerUp(window, { pointerId: 1, clientX: 530, clientY: y(510) });
+    expect(onResizeStart).toHaveBeenCalledExactlyOnceWith(meeting, day, 510);
+  });
+
+  it('nudges a midnight end back into the visible day', () => {
+    const midnight = { ...meeting, start: 1410, endDay: next, end: 0 };
+    const { onChange } = grid({}, [midnight]);
+    fireEvent.keyDown(screen.getByRole('button', { name: 'Resize Planning meeting' }), { key: 'ArrowUp' });
+    expect(onChange).toHaveBeenCalledExactlyOnceWith(midnight, day, 1425, true);
+  });
+
+  it('uses half-open intervals for overlap groups, including clipped events and exact midnight', () => {
+    const events = [meeting, { ...meeting, id: 'second', start: 585, end: 630 },
+      { ...meeting, id: 'third', start: 600, end: 645 }, { ...meeting, id: 'after', start: 645, end: 720 },
+      { ...meeting, id: 'midnight', start: 1410, endDay: next, end: 0 }];
+    expect(layoutCalendarEvents(events, day).map((event) => event.conflict)).toEqual([true, true, true, false, false]);
+    expect(layoutCalendarEvents(events, day).at(-1)).toMatchObject({ lastSegment: true, end: 1440 });
+    expect(calendarOverlaps(events, next, 0, 30)).toBe(false);
+    expect(calendarOverlaps(events, day, 510, 540)).toBe(false);
+    expect(calendarOverlaps(events, day, 540, 585, 'meeting')).toBe(false);
+    expect(calendarOverlaps(events, day, 585, 600, 'meeting')).toBe(true);
+    expect(calendarOverlaps([{ ...meeting, start: 1425, endDay: next, end: 15 }], next, 0, 30)).toBe(true);
+  });
+
   it('creates a block by dragging on empty time: 15-minute snap, live label, one create on release and nothing saved by the grid', () => {
     const { container, onCreate, onChange } = grid();
     fireEvent.pointerDown(column(container), { pointerId: 1, button: 0, clientX: 300, clientY: y(603) });
@@ -155,11 +214,11 @@ describe('scheduling gestures: create, carry, edges, conflicts and cancel', () =
     const { container, onCreate } = grid();
     fireEvent.pointerDown(column(container), { pointerId: 1, button: 0, clientX: 300, clientY: y(603) });
     fireEvent.pointerMove(window, { pointerId: 1, clientX: 300, clientY: y(603) + 7 });
-    fireEvent.pointerUp(window, { pointerId: 1 });
+    fireEvent.pointerUp(window, { pointerId: 1, clientX: 300, clientY: y(603) + 7 });
     expect(onCreate).toHaveBeenLastCalledWith(day, 600, 15);
     fireEvent.pointerDown(column(container), { pointerId: 2, button: 0, clientX: 300, clientY: y(603) });
     fireEvent.pointerMove(window, { pointerId: 2, clientX: 300, clientY: y(540) });
-    fireEvent.pointerUp(window, { pointerId: 2 });
+    fireEvent.pointerUp(window, { pointerId: 2, clientX: 300, clientY: y(540) });
     expect(onCreate).toHaveBeenLastCalledWith(day, 540, 75);
   });
 
@@ -224,7 +283,7 @@ describe('scheduling gestures: create, carry, edges, conflicts and cancel', () =
     fireEvent.pointerMove(window, { pointerId: 1, clientX: 300, clientY: y(503) });
     expect(container.querySelector('.hq-calendar-time-preview--start')?.getAttribute('aria-label')).toBe('8:30 a.m.–10:00 a.m.');
     expect(onResizeStart).not.toHaveBeenCalled();
-    fireEvent.pointerUp(window, { pointerId: 1 });
+    fireEvent.pointerUp(window, { pointerId: 1, clientX: 300, clientY: y(503) });
     expect(onResizeStart).toHaveBeenCalledExactlyOnceWith(meeting, day, 510);
     expect(onChange).not.toHaveBeenCalled();
     cleanup();
@@ -237,7 +296,7 @@ describe('scheduling gestures: create, carry, edges, conflicts and cancel', () =
     fireEvent.pointerDown(screen.getByRole('button', { name: 'Resize start of Planning meeting' }), { pointerId: 1, button: 0, clientX: 300, clientY: y(540) });
     fireEvent.pointerMove(window, { pointerId: 1, clientX: 300, clientY: y(900) });
     expect(container.querySelector('.hq-calendar-time-preview--start')?.getAttribute('aria-label')).toBe('9:45 a.m.–10:00 a.m.');
-    fireEvent.pointerUp(window, { pointerId: 1 });
+    fireEvent.pointerUp(window, { pointerId: 1, clientX: 300, clientY: y(900) });
     expect(onResizeStart).toHaveBeenCalledExactlyOnceWith(meeting, day, 585);
   });
 
@@ -258,7 +317,7 @@ describe('scheduling gestures: create, carry, edges, conflicts and cancel', () =
     expect(preview.getAttribute('aria-label')).toContain('overlaps another event');
     fireEvent.pointerMove(window, { pointerId: 1, clientX: 300, clientY: y(1100) });
     expect(container.querySelector('.hq-calendar-time-preview--move')?.hasAttribute('data-conflict')).toBe(false);
-    fireEvent.pointerUp(window, { pointerId: 1 });
+    fireEvent.pointerUp(window, { pointerId: 1, clientX: 300, clientY: y(1100) });
   });
 
   it('names each event with its day so a keyboard move across days is heard', () => {

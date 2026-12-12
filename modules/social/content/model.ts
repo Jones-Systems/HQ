@@ -1,4 +1,4 @@
-import { CHANNELS, type Channel, type Draft } from '../core';
+import { CHANNELS, DEFAULT_BRAND_ID, type Channel, type Draft, type DraftFields, type WorkspaceSnapshot } from '../core';
 
 /** Module-local content destinations (spec.hq-social-work#ctx.social-design-reconciliation.001). */
 export type ContentLocation =
@@ -7,6 +7,11 @@ export type ContentLocation =
 
 /** `library/new` opens an unsaved new draft. Stored draft IDs are 32 hex characters, so they never collide. */
 export const NEW_DRAFT_KEY = 'new';
+
+export function newDraftFields(snapshot: WorkspaceSnapshot, brand: string): DraftFields {
+  const brandId = snapshot.brands.some((item) => item.id === brand) ? brand : DEFAULT_BRAND_ID;
+  return { title: '', body: '', brand_id: brandId, channel: 'General', planned_date: '', archived: 0 };
+}
 
 const MONTH = /^(\d{4})-(0[1-9]|1[0-2])$/u;
 const SEGMENT = /^[A-Za-z0-9_-]{1,64}$/u;

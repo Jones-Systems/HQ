@@ -1,7 +1,7 @@
 import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import { Button, Dialog, FieldError, InlineNotice, StatusChip, useToast, type ReferencePort } from '@hq/ui';
 import {
-  CHANNELS, FEATURE_HQ_REFERENCES, FEATURE_HQ_BRAND_PROJECT, LIMITS, MESSAGES, codePoints, portErrorNotice,
+  CHANNELS, FEATURE_HQ_REFERENCES, FEATURE_HQ_BRAND_PROJECT, LIMITS, MESSAGES, codePoints, portErrorNotice, slotStartMinute,
   type Brand, type Channel, type DraftEditor as Editor, type DraftFields, type SocialSession, type SocialWorkspacePort,
 } from '../core';
 import { SocialIcon, shortTime } from '../ui';
@@ -14,6 +14,7 @@ import { ILLUSTRATIVE_LIMITS, draftChecks, runOrigin } from './composer/channel'
 import { DraftLinks } from './DraftLinks';
 import { referenceSavePort, UNSAVED_LINKS } from './links';
 import { dateLabel } from './model';
+import { clockLabel, durationLabel } from './calendar-time';
 import './composer/composer.css';
 
 export interface DraftEditorProps {
@@ -88,6 +89,7 @@ export function DraftEditor({ session, port, editorKey, editor, brands, features
     setReconciliation(null);
     session.editDraft(editorKey, patch);
   };
+  const setDate = (planned_date: string) => edit({ planned_date, ...(!planned_date && fields.planning_slot ? { planning_slot: null } : {}) });
 
   async function save() {
     if (busy || paused || (error?.kind === 'unknown' && reconciliation?.kind !== 'not-applied')) return null;
@@ -271,11 +273,15 @@ export function DraftEditor({ session, port, editorKey, editor, brands, features
             <label htmlFor={`${id}-planned`}>Planned date</label>
             <span className="soc-inline">
               <input
-                id={`${id}-planned`} type="date" value={fields.planned_date} onChange={(event) => edit({ planned_date: event.target.value })}
+                id={`${id}-planned`} type="date" value={fields.planned_date} onChange={(event) => setDate(event.target.value)}
                 aria-invalid={field === 'planned_date' || undefined} aria-describedby={describedBy('planned')} readOnly={busy}
               />
-              {fields.planned_date && <Button size="sm" variant="ghost" onClick={() => edit({ planned_date: '' })} disabled={busy}>Clear date</Button>}
+              {fields.planned_date && <Button size="sm" variant="ghost" onClick={() => setDate('')} disabled={busy}>Clear date</Button>}
             </span>
+            {fields.planning_slot && <span className="soc-inline">
+              <span>{clockLabel(slotStartMinute(fields.planning_slot))} · {durationLabel(fields.planning_slot.duration_minutes)} · {fields.planning_slot.timezone}</span>
+              <Button size="sm" variant="ghost" onClick={() => edit({ planning_slot: null })} disabled={busy}>Clear time</Button>
+            </span>}
             {field === 'planned_date' && <FieldError id={`${id}-error`} announce>{fieldMessage}</FieldError>}
             <small id={`${id}-planned-hint`} className="soc-hint">
               {fields.planned_date ? `Planned for ${dateLabel(fields.planned_date)}. ` : 'No planned date. '}

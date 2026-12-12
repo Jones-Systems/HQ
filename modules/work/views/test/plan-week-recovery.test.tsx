@@ -1,9 +1,9 @@
-import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
-import { afterEach, describe, expect, it } from 'vitest';
+import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { DEFAULT_SETTINGS } from '../../core';
 import { planBoard, planDrop } from '../plan-week-model';
 import { VIEW_TODAY, viewItems } from '../fixtures';
-import { setup } from './harness';
+import { currentCalendarView, setup } from './harness';
 
 afterEach(cleanup);
 
@@ -30,6 +30,58 @@ describe('Plan week source recovery', () => {
     expect(planDrop(card, card.entry.value, '2026-W43')).toBeNull();
   });
 
+  it('keeps a past deadline on its day so a drag moves that date instead of adding another', () => {
+    const original = viewItems().find((item) => item.id === 'ex-seed-tray')!;
+    const board = planBoard([original], DEFAULT_SETTINGS, VIEW_TODAY, 0);
+    expect(board.overdueCount).toBe(1);
+    expect(board.zones.backlog).toEqual([]);
+    const card = board.zones['2026-10-19']![0]!;
+    expect(planDrop(card, '2026-10-22', board.weekValue)!.patch.dates).toEqual([
+      { ...original.dates[0]!, value: '2026-10-22' },
+    ]);
+  });
+
+  it('compares the actual intervals of weekly cards in different zones, including estimated ends', () => {
+    const original = viewItems().find((item) => item.id === 'ex-library')!;
+    const eastern = original.dates[0]!;
+    const central = { ...eastern, id: 'date-central', time: '09:45', end_time: '10:00', tz: 'America/Chicago' };
+    const after = { ...central, id: 'date-after', time: '10:00', end_time: '10:30' };
+    const board = planBoard([{ ...original, dates: [eastern, central, after] }], DEFAULT_SETTINGS, VIEW_TODAY, 0);
+    expect(board.conflicts).toEqual(new Set([eastern, central]));
+  });
+
+  it('accepts title drags, cancels cleanly, then uses the final day under the pointer exactly once', async () => {
+    const openItem = vi.fn();
+    const item = viewItems().find((it) => it.id === 'ex-postcards')!;
+    const { container, store, rec } = await setup({ view: 'week', items: [item], openItem });
+    const title = screen.getByRole('button', { name: item.title });
+    const first = container.querySelector('[data-plan-zone="2026-10-21"]')!;
+    const last = container.querySelector('[data-plan-zone="2026-10-23"]')!;
+    const hit = vi.spyOn(document, 'elementFromPoint').mockReturnValue(first);
+    try {
+      const drag = (pointerId: number) => {
+        fireEvent.pointerDown(title, { pointerId, button: 0, clientX: 120, clientY: 100 });
+        fireEvent.pointerMove(window, { pointerId, clientX: 440, clientY: 240 });
+      };
+      drag(1);
+      expect(first.hasAttribute('data-over')).toBe(true);
+      fireEvent.keyDown(window, { key: 'Escape' });
+      fireEvent.pointerUp(window, { pointerId: 1, clientX: 440, clientY: 240 });
+      fireEvent.click(title, { detail: 1 });
+      expect(openItem).not.toHaveBeenCalled();
+      expect(first.hasAttribute('data-over')).toBe(false);
+      expect(document.querySelector('.wv-plan-ghost')).toBeNull();
+      drag(2);
+      hit.mockReturnValue(last);
+      expect(rec.writes()).toEqual([]);
+      fireEvent.pointerUp(window, { pointerId: 2, clientX: 460, clientY: 280 });
+      await waitFor(() => expect(store.getState().undo).toHaveLength(1));
+      expect(rec.writes()).toHaveLength(1);
+      expect(rec.writes()[0]!.args[2]).toMatchObject({ dates: [{ kind: 'target', value: '2026-10-23' }] });
+      expect(openItem).not.toHaveBeenCalled();
+    } finally { hit.mockRestore(); }
+  });
+
   it('keyboard planning makes one patch and Undo restores the undated item', async () => {
     const item = { ...viewItems().find((i) => i.id === 'ex-postcards')!, status: 'next' as const, dates: [] };
     const { container, rec, store } = await setup({ view: 'week', items: [item] });
@@ -41,6 +93,112 @@ describe('Plan week source recovery', () => {
     fireEvent.click(screen.getAllByRole('button', { name: 'Undo' })[0]!);
     await waitFor(() => expect(store.getState().items[0]!.dates).toEqual([]));
     expect(rec.writes()).toHaveLength(2);
+  });
+
+  it('plans an Inbox capture with a 30-minute default and one real dates patch, then undoes it', async () => {
+    const item = viewItems().find((it) => it.id === 'ex-postcards')!;
+    const { store, rec } = await setup({ view: 'week', items: [item] });
+    fireEvent.click(screen.getByRole('button', { name: /Set time for “Sort the old postcards”/ }));
+    const dialog = within(await screen.findByRole('dialog'));
+    expect(dialog.getByLabelText('Minutes')).toHaveProperty('value', '30');
+    fireEvent.change(dialog.getByLabelText('Start time'), { target: { value: '16:15' } });
+    expect(dialog.getByText(/4:15 PM – 4:45 PM/)).toBeTruthy();
+    expect(rec.writes()).toEqual([]);
+    fireEvent.click(dialog.getByRole('button', { name: 'Schedule' }));
+    await waitFor(() => expect(store.getState().undo).toHaveLength(1));
+    expect(rec.writes()).toHaveLength(1);
+    const write = rec.writes()[0]!;
+    expect(write.method).toBe('patch');
+    expect(write.args.slice(0, 2)).toEqual([item.id, item.revision]);
+    expect(Object.keys(write.args[2] as object)).toEqual(['dates']);
+    expect(store.getState().items[0]).toMatchObject({ status: 'inbox', dates: [{
+      value: VIEW_TODAY, kind: 'target', precision: 'day', time: '16:15', end_time: '16:45', tz: DEFAULT_SETTINGS.default_tz,
+    }] });
+    fireEvent.click(screen.getByRole('button', { name: 'Undo last change' }));
+    await waitFor(() => expect(store.getState().items[0]!.dates).toEqual([]));
+    expect(rec.writes().map(({ method }) => method)).toEqual(['patch', 'patch']);
+  });
+
+  it('retimes just the selected date, preserving its note, other dates and the owning zone', async () => {
+    const base = viewItems().find((it) => it.id === 'ex-library')!;
+    const entry = { ...base.dates[0]!, end_time: '11:30', tz: 'America/Chicago', note: 'Bring the old card' };
+    const other = { ...entry, id: 'later-date', value: '2026-11-02' };
+    const item = { ...base, dates: [entry, other] };
+    const { store, rec } = await setup({ view: 'week', items: [item] });
+    fireEvent.click(screen.getByRole('button', { name: /Edit time for/ }));
+    const dialog = within(await screen.findByRole('dialog'));
+    expect(dialog.getByLabelText('Minutes')).toHaveProperty('value', '60');
+    fireEvent.change(dialog.getByLabelText('Start time'), { target: { value: '23:45' } });
+    expect(dialog.getByRole('button', { name: 'Save date' })).toHaveProperty('disabled', true);
+    fireEvent.change(dialog.getByLabelText('Day'), { target: { value: '2026-10-22' } });
+    fireEvent.change(dialog.getByLabelText('Start time'), { target: { value: '13:30' } });
+    fireEvent.change(dialog.getByLabelText('Minutes'), { target: { value: '45' } });
+    fireEvent.click(dialog.getByRole('button', { name: 'Save date' }));
+    await waitFor(() => expect(store.getState().undo).toHaveLength(1));
+    expect(rec.writes()).toHaveLength(1);
+    expect(rec.writes()[0]!.args[2]).toMatchObject({ dates: [
+      { id: entry.id, value: '2026-10-22', time: '13:30', end_time: '14:15', kind: 'event', note: entry.note, tz: entry.tz },
+      { id: other.id, value: other.value, time: other.time, end_time: other.end_time, note: other.note },
+    ] });
+    expect(JSON.stringify(rec.writes()[0]!.args[2])).not.toMatch(/instant|tz_abbr/u);
+  });
+
+  it('links cards, week and empty-day capture to the exact displayed week without saving', async () => {
+    const capture = vi.fn(); const openItem = vi.fn(); const navigate = vi.fn();
+    const { rec, container, rerender } = await setup({ view: 'week', capture, openItem, navigate });
+    fireEvent.click(screen.getByRole('button', { name: 'Sort the old postcards' }));
+    expect(openItem).toHaveBeenCalledWith('ex-postcards');
+    fireEvent.click(screen.getByRole('button', { name: 'Next week' }));
+    const thursday = container.querySelector<HTMLElement>('[data-plan-zone="2026-10-29"]')!;
+    fireEvent.click(within(thursday).getByRole('button', { name: /^Capture for/ }));
+    expect(capture).toHaveBeenCalledExactlyOnceWith({ date: { kind: 'target', precision: 'day', value: '2026-10-29' } });
+    const header = within(thursday).getByRole('button', { name: /Thu, Oct 29/ });
+    fireEvent.click(header, { detail: 1 });
+    expect(navigate).not.toHaveBeenCalled();
+    fireEvent.doubleClick(header);
+    expect(navigate).toHaveBeenCalledExactlyOnceWith({ view: 'calendar' });
+    rerender({ view: 'calendar' });
+    expect(currentCalendarView()).toBe('Day');
+    expect(container.querySelector('[data-time-day="2026-10-29"]')).toBeTruthy();
+    expect(rec.writes()).toEqual([]);
+  });
+
+  it('blocks a stale date editor after the next snapshot and a second edit waiting behind a save', async () => {
+    const item = viewItems().find((it) => it.id === 'ex-postcards')!;
+    const { store, rec, device, held } = await setup({ view: 'week', items: [item] });
+    fireEvent.click(screen.getByRole('button', { name: /Set time for/ }));
+    await screen.findByRole('dialog');
+    await device.patch(item.id, item.revision, { notes: 'Edited elsewhere' }, 'weekly-edit-0001');
+    await act(async () => { await store.poll(); });
+    expect(screen.getByText(/This item changed/)).toBeTruthy();
+    expect(within(screen.getByRole('dialog')).getByRole('button', { name: 'Schedule' })).toHaveProperty('disabled', true);
+    expect(rec.writes()).toEqual([]);
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    const revision = store.getState().items[0]!.revision;
+    held.hold();
+    await act(async () => {
+      const first = store.patch(item.id, { notes: 'Keep this change' }, revision);
+      const delayed = store.patch(item.id, { dates: [] }, revision);
+      held.release();
+      expect((await first).status).toBe('saved');
+      expect(await delayed).toMatchObject({ status: 'failed', error: { kind: 'revision_conflict' } });
+    });
+    expect(rec.writes()).toHaveLength(1);
+  });
+
+  it('keeps the weekly plan visible offline and resumes editing only after a successful read', async () => {
+    const item = viewItems().find((it) => it.id === 'ex-postcards')!;
+    const { store, rec, faults, container } = await setup({ view: 'week', items: [item] });
+    faults.readsUnavailable(true);
+    await act(async () => { await store.poll(); });
+    const setTime = () => screen.getByRole('button', { name: /Set time for/ });
+    expect(setTime()).toHaveProperty('disabled', true);
+    fireEvent.keyDown(container.querySelector('[data-plan-item]')!, { key: 'ArrowRight', altKey: true });
+    expect(screen.getByText(/Planning paused while the Planner is offline/)).toBeTruthy();
+    faults.readsUnavailable(false);
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Try again' })); });
+    await waitFor(() => expect(setTime()).toHaveProperty('disabled', false));
+    expect(rec.writes()).toEqual([]);
   });
 
   it('triage digits stay inside Review and text inputs yield to typing', async () => {

@@ -1,5 +1,5 @@
 import {
-  checkDraft, draftFields, FEATURE_HQ_REFERENCES, isDirty, portErrorNotice, workspaceSnapshot,
+  checkDraft, draftFields, FEATURE_HQ_REFERENCES, isDirty, portErrorNotice, SLOT_MESSAGES, workspaceSnapshot,
   type Draft, type DraftEditor, type DraftFields, type PortError, type SocialSession, type SocialWorkspacePort,
 } from '../core';
 import type { SaveState } from '@hq/ui';
@@ -18,11 +18,13 @@ export const BLOCKED_BY_EDIT = 'This draft has unsaved edits in the Library. Sav
 export async function changeDraft(
   session: SocialSession, port: SocialWorkspacePort, draft: Draft, patch: Partial<Pick<DraftFields, 'planned_date' | 'planning_slot' | 'archived'>>, reconcileUnknown = false,
 ): Promise<ChangeResult> {
+  const key = `change:${draft.id}`;
+  // A domain switch may remount Calendar while the previous versioned save
+  // or its read-back is still in flight. Keep that editor and its evidence.
+  if (session.getState().editors[key]) return { ok: false, error: { kind: 'blocked', message: 'A change to this draft is still being checked.' } };
   const open = session.getState().editors[draft.id];
   if (open && (isDirty(open) || open.status !== 'editing')) return { ok: false, error: { kind: 'blocked', message: BLOCKED_BY_EDIT } };
   if (open) session.closeEditor(draft.id);
-  const key = `change:${draft.id}`;
-  session.closeEditor(key);
   session.openEditor(key, draft);
   session.editDraft(key, patch);
   const saved = await session.saveEditor(port, key);
@@ -99,7 +101,8 @@ export function invalidField(error: PortError | undefined): keyof DraftFields | 
   if (message.startsWith('Body')) return 'body';
   if (message === 'Unknown channel') return 'channel';
   if (message === 'Unknown brand') return 'brand_id';
-  if (message.includes('planning date') || message.startsWith('Planning date')) return 'planned_date';
+  if (message.includes('planning date') || message.startsWith('Planning date')
+    || Object.values(SLOT_MESSAGES).some((reason) => reason === message)) return 'planned_date';
   if (message.includes('links') || message.startsWith('Links')) return 'links';
   return null;
 }

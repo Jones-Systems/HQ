@@ -1,6 +1,6 @@
 import { calendarGridSnap, calendarZonedParts, CALENDAR_HOUR_HEIGHT, layoutCalendarEvents } from '@hq/ui';
 import { addDays, wallTimeToInstant, weekBounds, type Item, type ItemPatch, type PlanningDate, type WeekStart } from '../core';
-import { clockMinutes, DEFAULT_TIMEBOX_MINUTES, minuteClock, retimeDatePatch, timeboxPatch } from './moves';
+import { clockMinutes, DEFAULT_TIMEBOX_MINUTES, minuteClock, planningInterval, retimeDatePatch, timeboxPatch } from './moves';
 
 export const HOUR_HEIGHT = CALENDAR_HOUR_HEIGHT;
 export type GridEntry = { item: Item; entry: PlanningDate };
@@ -50,11 +50,9 @@ export function layoutTimedEntries(entries: readonly GridEntry[], day?: string, 
 export const zonedParts = calendarZonedParts;
 
 export function displayedInterval(entry: PlanningDate, zone: string) {
-  if (!entry.time || !entry.tz) return null;
-  const start = wallTimeToInstant(entry.value, entry.time, entry.tz);
-  if (start === null) return null;
-  const end = entry.end_time ? wallTimeToInstant(entry.value, entry.end_time, entry.tz) : start + DEFAULT_TIMEBOX_MINUTES * 60000;
-  if (end === null) return null;
+  const interval = planningInterval(entry);
+  if (!interval) return null;
+  const { start, end } = interval;
   const a = zonedParts(start, zone);
   const b = zonedParts(end, zone);
   return { day: a.day, start: a.minute, endDay: b.day, end: b.minute, elapsed: (end - start) / 60000 };

@@ -1,7 +1,7 @@
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import type { ModulePort } from '@hq/contracts';
 import { Button, Dialog, InlineNotice, Skeleton, Splitter, StateView, useToast, type ReferencePort, type ReturnContext } from '@hq/ui';
-import { BrandManager, SocialContent } from '../content';
+import { BrandManager, SocialContent, type WeekStart } from '../content';
 import { isActiveRun, isDirty, portErrorNotice, useSocialSession, workspaceSnapshot, type PortError, type SocialSessionState, type SocialWorkspacePort, type WorkspaceLoad } from '../core';
 import { PageHeader, SocialFrameContext, SocialIcon, SyncPill, shortTime, type SocialFrame, type SocialIconName } from '../ui';
 import { DELIVERED_LIMITS, WorkbenchSection, type Visibility } from '../workbench';
@@ -24,6 +24,8 @@ export interface SocialDomainProps extends ModulePort {
   readonly now?: () => Date;
   readonly visibility?: Visibility;
   readonly pollIntervalMs?: number;
+  /** Use the shell's known Planner preference without reading Work data from Social. */
+  readonly weekStart?: WeekStart;
 }
 
 const SIDEBAR_KEY = 'hq.social.sidebar.v1';
@@ -173,7 +175,7 @@ function FirstLoad({ load, onRetry, title, example }: { readonly load: Workspace
  * lives in the Social session for `context.id`; sidebar size is a local display preference. Rendering and
  * navigating make no execution call.
  */
-export function SocialDomain({ context, destination, navigate, port, example = false, now, visibility, pollIntervalMs, references, returnContext }: SocialDomainProps) {
+export function SocialDomain({ context, destination, navigate, port, example = false, now, visibility, pollIntervalMs, weekStart, references, returnContext }: SocialDomainProps) {
   const { state, session } = useSocialSession(context.id);
   const id = useId();
   const domain = useRef<HTMLDivElement>(null);
@@ -343,7 +345,8 @@ export function SocialDomain({ context, destination, navigate, port, example = f
                         : 'Drafts for every brand and channel, ready to shape, plan and check.'}
                       actions={<Button variant="primary" onClick={() => navigate('library/new')}><SocialIcon name="plus" />New draft</Button>}
                     />
-                    <SocialContent references={references} port={port} projectId={context.id} destination={destination} navigate={navigate} {...(now ? { now } : {})} />
+                    <SocialContent references={references} port={port} projectId={context.id} destination={destination} navigate={navigate}
+                      {...(now ? { now } : {})} {...(weekStart ? { weekStart } : {})} />
                   </div>
                 )}
           </div>

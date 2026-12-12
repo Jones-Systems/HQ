@@ -25,7 +25,7 @@ const VIEW_PROOF: Record<string, string[]> = {
   review: ['Gentle prompts. Nothing changes until you choose an action.', 'Sort the Inbox', 'Overdue deadlines', 'Targets that have passed', 'Active but quiet', 'Horizon and date disagree', 'No “why” yet'],
   archive: ['Copy out the old recipe cards', 'Restore'],
   'by-date': ['Today', 'This week', 'Later', 'Undated'],
-  week: ['Plan week', 'Week of', 'This week, no day', 'Overdue deadlines'],
+  week: ['Weekly plan', 'Week of', 'This week, no day', 'Overdue deadlines'],
 };
 
 describe.each(['light', 'dark'] as const)('views in %s chrome', (theme) => {
@@ -93,6 +93,7 @@ describe.each(['light', 'dark'] as const)('views in %s chrome', (theme) => {
     await screen.findByText('1 unconfirmed', { selector: '.hq-indicator .hq-status-label' });
     expect(screen.queryByText('Saved')).toBeNull();
     expect(pendingWord(store.getState(), 'ex-bike')).toBe('Unconfirmed');
+    expect(screen.getAllByRole('button', { name: /^Check( now)?$/u })).toHaveLength(1);
     expect(within(screen.getByRole('region', { name: 'Unconfirmed changes' })).getByText(/Check asks the Planner whether it was saved; nothing is re-sent/u)).toBeTruthy();
     await user.click(within(screen.getByRole('region', { name: 'Unconfirmed changes' })).getByRole('button', { name: 'Check now' }));
     expect(rec.writes()).toHaveLength(1);
@@ -104,6 +105,7 @@ describe.each(['light', 'dark'] as const)('views in %s chrome', (theme) => {
     faults.next('unavailable');
     await user.selectOptions(screen.getByRole('combobox', { name: 'Horizon of Tune up the old bicycle' }), 'later');
     await waitFor(() => expect(container.textContent).toContain('Planner service unreachable · changes paused'));
+    expect(screen.getAllByRole('button', { name: 'Try again' })).toHaveLength(1);
     expect(container.textContent).not.toContain('kept on this device');
   });
 
@@ -301,8 +303,8 @@ describe('zero execution', () => {
     for (const view of PLANNING_VIEW_IDS) rerender({ view });
     rerender({ view: 'calendar' });
     await user.click(screen.getByRole('button', { name: 'Next month' }));
-    await user.click(screen.getByRole('radio', { name: 'Agenda' }));
-    await user.click(screen.getByRole('radio', { name: 'Agenda' }));
+    await user.click(screen.getByRole('button', { name: 'Agenda' }));
+    await user.click(screen.getByRole('button', { name: 'Month' }));
     await user.click(screen.getByRole('button', { name: 'Targets' }));
     await user.click(screen.getByRole('checkbox', { name: 'Show done & dropped' }));
     rerender({ view: 'list' });

@@ -1,7 +1,7 @@
 import { useEffect, useId, useRef, useState, type FormEvent, type KeyboardEvent } from 'react';
 import { Button, Dialog, StatusChip } from '@hq/ui';
 import {
-  DATE_KIND_LABEL, DATE_KINDS, DEFAULT_SETTINGS, LIMITS, plannerToday, STATUS_LABEL, STATUSES,
+  DATE_KIND_LABEL, DATE_KINDS, DEFAULT_SETTINGS, formatTime, LIMITS, plannerToday, STATUS_LABEL, STATUSES,
   type DateInput, type DateKind, type NewItemFields, type Status, type WorkState, type WorkStore,
 } from '../core';
 import { reportWrite } from '../board/actions';
@@ -26,6 +26,9 @@ export interface QuickCaptureProps {
   drafts: DraftStore;
   /** Inbox from the toolbar and the N shortcut; a column's own status from its Add a card. */
   initialStatus?: Status;
+  /** Expanding the toolbar into the full editor keeps its title and exact calendar date. */
+  seed?: { readonly text: string; readonly date: DateInput | null };
+  onConsumed?: () => void;
   now?: () => Date;
 }
 
@@ -34,7 +37,7 @@ export interface QuickCaptureProps {
  * offers a Target, and the title is saved exactly as typed. Enter saves; Shift+Enter saves and keeps the dialog open.
  * While the Planner is unreachable the user may explicitly keep the capture as an HQ draft instead (RW-10).
  */
-export function QuickCapture({ open, onClose, store, state, feedback, drafts, initialStatus = 'inbox', now }: QuickCaptureProps) {
+export function QuickCapture({ open, onClose, store, state, feedback, drafts, initialStatus = 'inbox', seed, onConsumed, now }: QuickCaptureProps) {
   const id = useId();
   const draftState = useDrafts(drafts);
   const draftBlocked = draftState.durability === 'loading' || draftState.durability === 'blocked';
@@ -51,9 +54,9 @@ export function QuickCapture({ open, onClose, store, state, feedback, drafts, in
 
   useEffect(() => {
     if (!open) return;
-    setTitle(''); setStatus(initialStatus); setDate(null); setAddingDate(false); setDateValue('');
+    setTitle(seed?.text ?? ''); setStatus(initialStatus); setDate(seed?.date ?? null); setAddingDate(false); setDateValue('');
     setError(null); setUnavailable(false);
-  }, [open, initialStatus]);
+  }, [open, initialStatus, seed]);
 
   const settings = state.confirmed?.settings ?? DEFAULT_SETTINGS;
   const today = plannerToday(settings, now?.());
@@ -64,6 +67,7 @@ export function QuickCapture({ open, onClose, store, state, feedback, drafts, in
   const fields = (): NewItemFields => ({ title, status, ...(date ? { dates: [date] } : {}) });
 
   const reset = (keepOpen: boolean) => {
+    onConsumed?.();
     setTitle(''); setDate(null); setAddingDate(false); setDateValue(''); setError(null); setUnavailable(false);
     if (keepOpen) titleRef.current?.focus();
     else onClose();
@@ -165,7 +169,7 @@ export function QuickCapture({ open, onClose, store, state, feedback, drafts, in
             <span className="work-field-label">Date</span>
             {date ? (
               <span className="work-capture-date">
-                <span>{DATE_KIND_LABEL[date.kind]} · {date.value}{date.time ? ` · ${date.time}–${date.end_time ?? ''}` : ''}</span>
+                <span>{DATE_KIND_LABEL[date.kind]} · {date.value}{date.time && ` · ${formatTime(date.time)}`}{date.end_time && ` – ${formatTime(date.end_time)}`}</span>
                 <Button size="sm" variant="ghost" onClick={() => setDate(null)}>Remove date</Button>
               </span>
             ) : addingDate ? (

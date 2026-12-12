@@ -1,15 +1,16 @@
-import { useEffect, useId, useLayoutEffect, useRef, useState, type DragEvent as ReactDragEvent, type PointerEvent as ReactPointerEvent } from 'react';
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type DragEvent as ReactDragEvent, type PointerEvent as ReactPointerEvent } from 'react';
 import {
-  Button, Dialog, FieldError, InlineNotice, SegmentedControl, Splitter, StatusIndicator, TimeGrid, animateElement, calendarGridSnap, calendarInitialMinute,
+  Button, Dialog, FieldError, InlineNotice, Splitter, StatusIndicator, TimeGrid, animateElement, calendarGridSnap, calendarInitialMinute, calendarOverlaps,
   fieldErrorProps, useToast, CALENDAR_HOUR_HEIGHT, type CalendarGridEvent,
 } from '@hq/ui';
 import { calendarPosition, slideIn } from './calendar-motion';
-import { checkSlot, FEATURE_HQ_EDITORIAL_TIMEBOX, SLOT_MESSAGES, zonedSlotParts, type Draft, type PlanningSlot, type SocialSession, type SocialWorkspacePort, type WorkspaceSnapshot } from '../core';
+import { checkSlot, FEATURE_HQ_EDITORIAL_TIMEBOX, SLOT_MESSAGES, slotClock, slotStartMinute, zonedSlotParts, type Draft, type PlanningSlot, type SocialSession, type SocialWorkspacePort, type WorkspaceSnapshot } from '../core';
 import { EmptyState, SocialIcon, useSocialFrame } from '../ui';
 import { changeDraft, errorText } from './actions';
 import { CalendarChip, type CalendarChipHandlers } from './CalendarChip';
-import { calendarRange, clockLabel, draftGridEvent, durationLabel, gridPlanning, gridResizeStart, shiftCalendarDay } from './calendar-time';
+import { calendarRange, clockLabel, draftGridEvent, durationLabel, gridPlanning, gridResizeStart, shiftCalendarDay, type CalendarPlanning } from './calendar-time';
 import { calendarPlan, contentDestination, dateLabel, monthGrid, monthLabel, nearestPlanned, shiftMonth, shortDateLabel, type WeekStart } from './model';
+import { PlanDraftDialog } from './PlanDraftDialog';
 import './calendar.css';
 
 export interface CalendarProps {
@@ -33,6 +34,9 @@ interface Landed { readonly id: string; readonly drag: boolean }
 const WEEKDAYS_SUNDAY_FIRST = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'] as const;
 /** The same four views, in the same order and wording, as Work's calendar. */
 const VIEWS = [{ id: 'month', label: 'Month' }, { id: 'week', label: 'Week' }, { id: 'day', label: 'Day' }, { id: 'agenda', label: 'Agenda' }] as const;
+type GridMode = 'month' | 'week' | 'day';
+const nextGrid: Record<GridMode, GridMode> = { month: 'week', week: 'day', day: 'month' };
+const gridLabel = { month: 'Month', week: 'Week', day: 'Day' };
 const DRAG_THRESHOLD = 4;
 const DRAG_TYPE = 'application/x-hq-social-draft';
 /** The top-left padding of `.cal-ghost` in calendar.css: room for the lifted chip's shadow inside the drag image. */
@@ -43,7 +47,7 @@ const SUCCESS_MS = 8000;
 const MOVE_TOAST = 'social-calendar-move';
 const PROBLEM_TOAST = 'social-calendar-problem';
 const NOTICE_TOAST = 'social-calendar-notice';
-export const CALENDAR_NOTE = "Planned dates are editorial intent. Nothing on this calendar is posted. Work's planning dates stay in Work and aren't copied here.";
+export const CALENDAR_NOTE = 'Planned dates are editorial intent. Nothing posts from Calendar.';
 const systemNow = () => new Date();
 
 /** Where a drop would land: a month day, an all-day lane, a time column or the No date yet tray. */
@@ -58,8 +62,12 @@ function dropKeyOf(target: Element | null): string | null {
 }
 
 function slotMessage(slot: PlanningSlot): string {
-  const [hours, minutes] = slot.start.split(':').map(Number) as [number, number];
-  return `${clockLabel(hours * 60 + minutes)} (${slot.timezone}), ${durationLabel(slot.duration_minutes)}`;
+  return `${clockLabel(slotStartMinute(slot))} (${slot.timezone}), ${durationLabel(slot.duration_minutes)}`;
+}
+
+function uncertainDrafts(session: SocialSession): string[] {
+  const value = session.getState().view.calendarUncertain;
+  return Array.isArray(value) ? value.filter((item): item is string => typeof item === 'string') : [];
 }
 
 export function Calendar({ session, port, snapshot, month, brand, onBrandChange, navigate, paused, now = systemNow, weekStart = 'sun' }: CalendarProps) {
@@ -73,9 +81,13 @@ export function Calendar({ session, port, snapshot, month, brand, onBrandChange,
   const [zone] = useState(() => Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC');
   const [clock, setClock] = useState(now);
   const today = zonedSlotParts(clock.getTime(), zone).date;
-  const [view, setView] = useState<'month' | 'week' | 'day'>('month');
-  const [agenda, setAgenda] = useState(false);
-  const [anchor, setAnchor] = useState(today.startsWith(month) ? today : `${month}-01`);
+  const saved = session.getState().view;
+  const [view, setView] = useState<GridMode>(() => saved.calendarGrid === 'week' || saved.calendarGrid === 'day' ? saved.calendarGrid : 'month');
+  const [agenda, setAgenda] = useState(saved.calendarAgenda === true);
+  const [anchor, setAnchor] = useState(() => typeof saved.calendarDay === 'string' && saved.calendarDay.startsWith(`${month}-`)
+    ? saved.calendarDay : today.startsWith(month) ? today : `${month}-01`);
+  const [proposal, setProposal] = useState<CalendarPlanning | null>(null);
+  const [reviewing, setReviewing] = useState(false);
   const [selected, setSelected] = useState<Draft | null>(null);
   const [pickedDate, setPickedDate] = useState('');
   const [withTime, setWithTime] = useState(false);
@@ -89,10 +101,8 @@ export function Calendar({ session, port, snapshot, month, brand, onBrandChange,
   const pendingMonth = useRef<string | null>(null);
   const [moving, setMoving] = useState(false);
   const busy = useRef(false);
-  const [uncertain, setUncertain] = useState<string[]>(() => {
-    const value = session.getState().view.calendarUncertain;
-    return Array.isArray(value) ? value.filter((item): item is string => typeof item === 'string') : [];
-  });
+  const uncertain = uncertainDrafts(session);
+  const nativeDrag = useRef<Draft | null>(null);
   const drag = useRef<{ draft: Draft; x: number; y: number; active: boolean; pointerId: number } | null>(null);
   const [dragging, setDragging] = useState<string | null>(null);
   const [overKey, setOverKey] = useState<string | null>(null);
@@ -106,15 +116,31 @@ export function Calendar({ session, port, snapshot, month, brand, onBrandChange,
     return typeof value === 'number' && Number.isFinite(value) && value >= 0 && value <= 420 ? value : 240;
   });
   const supported = snapshot.features.includes(FEATURE_HQ_EDITORIAL_TIMEBOX);
+  const ready = session.getState().workspace.status === 'ready';
+  const dropTarget = (target: Element | null) => {
+    const key = dropKeyOf(target);
+    return !supported && key?.startsWith('time:') ? null : key;
+  };
   const plan = calendarPlan(snapshot.content, brand);
-  const active = snapshot.content.filter((draft) => !draft.archived && (brand === 'all' || draft.brand_id === brand));
-  const monthDates = new Map<string, Draft[]>();
-  for (const draft of active) {
-    const day = draft.planning_slot ? draftGridEvent(draft, zone)?.day : draft.planned_date;
-    if (day) monthDates.set(day, [...(monthDates.get(day) ?? []), draft]);
-  }
+  const { active, monthDates, timed } = useMemo(() => {
+    const active = snapshot.content.filter((draft) => !draft.archived && (brand === 'all' || draft.brand_id === brand));
+    const monthDates = new Map<string, Draft[]>();
+    const timed = new Map<string, CalendarGridEvent>();
+    for (const draft of active) {
+      const event = draftGridEvent(draft, zone);
+      if (event) timed.set(draft.id, event);
+      const day = event?.day ?? draft.planned_date;
+      if (day) monthDates.set(day, [...(monthDates.get(day) ?? []), draft]);
+    }
+    for (const list of monthDates.values()) list.sort((a, b) => (timed.get(a.id)?.start ?? -1) - (timed.get(b.id)?.start ?? -1));
+    return { active, monthDates, timed };
+  }, [snapshot.content, brand, zone]);
   const brandName = (brandId: string) => snapshot.brands.find((item) => item.id === brandId)?.name ?? 'Unknown brand';
-  const disabled = (draft: Draft) => Boolean(paused) || moving || uncertain.includes(draft.id);
+  const disabled = (draft: Draft) => Boolean(paused) || moving || uncertain.includes(draft.id)
+    || Boolean(session.getState().editors[`change:${draft.id}`]);
+  useEffect(() => { session.setView('calendarGrid', view); }, [view, session]);
+  useEffect(() => { session.setView('calendarAgenda', agenda); }, [agenda, session]);
+  useEffect(() => { session.setView('calendarDay', anchor); }, [anchor, session]);
   /** A neutral one-line notice (a cancelled drag, a stale grid). Outcomes use the move and problem toasts below. */
   const announce = (message: string) => { toast.show({ id: NOTICE_TOAST, tone: 'info', title: message }); };
   useEffect(() => { const timer = window.setInterval(() => setClock(now()), 60_000); return () => window.clearInterval(timer); }, [now]);
@@ -167,25 +193,30 @@ export function Calendar({ session, port, snapshot, month, brand, onBrandChange,
   async function move(draft: Draft, plannedDate: string, slot: PlanningSlot | null = draft.planning_slot ?? null, isUndo = false) {
     const fromDrag = dragLanding.current;
     dragLanding.current = false;
-    if (busy.current || disabled(draft)) return;
+    if (busy.current || disabled(draft) || uncertainDrafts(session).includes(draft.id)) return;
+    const load = session.getState().workspace;
+    if (load.status !== 'ready') { announce('Wait for the Social workspace to refresh before moving a draft.'); return; }
+    const current = load.snapshot.content.find((item) => item.id === draft.id);
+    if (!current || current.version !== draft.version || current.archived) {
+      toast.error('This draft changed. Review its current date before moving it.', { id: PROBLEM_TOAST }); return;
+    }
     if (!plannedDate) slot = null;
     if (draft.planned_date === plannedDate && JSON.stringify(draft.planning_slot ?? null) === JSON.stringify(slot)) return;
-    const checked = checkSlot(slot, plannedDate, snapshot.features);
+    const checked = checkSlot(slot, plannedDate, load.snapshot.features);
     if (!checked.ok) { toast.error(errorText(checked.error), { id: PROBLEM_TOAST }); return; }
     busy.current = true; setMoving(true);
     const result = await changeDraft(session, port, draft, { planned_date: plannedDate,
-      ...(supported ? { planning_slot: checked.value ?? null } : {}) }, true);
+      ...(load.snapshot.features.includes(FEATURE_HQ_EDITORIAL_TIMEBOX) ? { planning_slot: checked.value ?? null } : {}) }, true);
     busy.current = false; setMoving(false);
     if (!result.ok) {
-      const lead = `${isUndo ? 'Could not undo' : 'Not moved'}: ${errorText(result.error)}`;
-      const note = result.reconciliation === 'not-applied' ? 'The workspace read confirmed no change; you can try again explicitly.' : undefined;
+      const detail = errorText(result.error);
       if (result.error.kind === 'unknown') {
-        if (result.reconciliation !== 'not-applied') {
-          const next = [...new Set([...uncertain, draft.id])];
-          setUncertain(next); session.setView('calendarUncertain', next);
-        }
-        toast.unknown(lead, { id: PROBLEM_TOAST, ...(note ? { description: note } : {}), meta: 'Nothing was resent' });
-      } else toast.error(lead, { id: PROBLEM_TOAST, ...(note ? { description: note } : {}) });
+        const absent = result.reconciliation === 'not-applied';
+        if (!absent) session.setView('calendarUncertain', [...new Set([...uncertainDrafts(session), draft.id])]);
+        toast.unknown(detail, { id: PROBLEM_TOAST,
+          description: absent ? 'A workspace check found no change. You can try again.' : 'Review the stored date before making another move.',
+          meta: 'Nothing was resent' });
+      } else toast.error(`${isUndo ? 'Could not undo' : 'Not moved'}: ${detail}`, { id: PROBLEM_TOAST });
       return;
     }
     const message = isUndo ? `Undone. “${draft.title}” is ${plannedDate ? `planned for ${dateLabel(plannedDate)}` : 'back in No date yet'}.`
@@ -202,7 +233,7 @@ export function Calendar({ session, port, snapshot, month, brand, onBrandChange,
 
   function undoLastChange() {
     const undo = undoRef.current;
-    if (!undo || busy.current || disabled(undo.draft)) return;
+    if (!undo || busy.current || disabled(undo.draft) || session.getState().workspace.status !== 'ready') return;
     undoRef.current = null; setUndoOffer(null); toast.dismiss(MOVE_TOAST);
     void move(undo.draft, undo.plannedDate, undo.slot, true);
   }
@@ -236,13 +267,31 @@ export function Calendar({ session, port, snapshot, month, brand, onBrandChange,
     if (event) gridChange(draft, day, event.start);
     else void move(draft, day);
   }
-  const gridEvents = active.flatMap((draft) => { const event = draftGridEvent(draft, zone, disabled(draft) || !supported); return event ? [event] : []; });
+  const gridEvents = active.flatMap((draft) => {
+    const event = timed.get(draft.id);
+    return event ? [{ ...event, disabled: disabled(draft) || !supported }] : [];
+  });
+  function propose(day: string, minute?: number, durationMinutes = 30) {
+    if (paused || busy.current) return;
+    const slot = minute === undefined ? null : { start: slotClock(minute), duration_minutes: durationMinutes, timezone: zone };
+    const checked = checkSlot(slot, day, snapshot.features);
+    if (!checked.ok) { toast.error(errorText(checked.error), { id: PROBLEM_TOAST }); return; }
+    setProposal({ planned_date: day, planning_slot: checked.value ?? null });
+  }
+  const overlapsProposal = Boolean(proposal?.planning_slot && calendarOverlaps(gridEvents, proposal.planned_date,
+    slotStartMinute(proposal.planning_slot), slotStartMinute(proposal.planning_slot) + proposal.planning_slot.duration_minutes));
+  const dialogSlot = selected && withTime && checkSlot({ start: pickedTime, duration_minutes: duration, timezone: selected.planning_slot?.timezone ?? zone }, pickedDate, snapshot.features);
+  const dialogEvent = selected && dialogSlot && dialogSlot.ok && dialogSlot.value
+    ? draftGridEvent({ ...selected, planned_date: pickedDate, planning_slot: dialogSlot.value }, zone) : null;
+  const overlapsDialog = dialogEvent && (calendarOverlaps(gridEvents, dialogEvent.day, dialogEvent.start,
+    dialogEvent.day === dialogEvent.endDay ? dialogEvent.end : 1440, dialogEvent.id)
+    || (dialogEvent.endDay !== dialogEvent.day && calendarOverlaps(gridEvents, dialogEvent.endDay, 0, dialogEvent.end, dialogEvent.id)));
   const eventDraft = (event: CalendarGridEvent): Draft | undefined => snapshot.content.find((draft) => draft.id === event.id && draft.version === event.revision);
 
   function onPointerDown(event: ReactPointerEvent<HTMLButtonElement>, draft: Draft) {
-    if (event.button !== 0 || disabled(draft)) return;
+    if (event.button !== 0 || drag.current || disabled(draft)) return;
     drag.current = { draft, x: event.clientX, y: event.clientY, active: false, pointerId: event.pointerId };
-    event.currentTarget.setPointerCapture?.(event.pointerId);
+    try { event.currentTarget.setPointerCapture?.(event.pointerId); } catch { /* The pointer already ended. */ }
   }
   function onPointerMove(event: ReactPointerEvent<HTMLButtonElement>) {
     const state = drag.current;
@@ -251,13 +300,16 @@ export function Calendar({ session, port, snapshot, month, brand, onBrandChange,
       if (Math.hypot(event.clientX - state.x, event.clientY - state.y) < DRAG_THRESHOLD) return;
       state.active = true; setDragging(state.draft.id);
     }
-    setOverKey(dropKeyOf(document.elementFromPoint?.(event.clientX, event.clientY) ?? null));
+    setOverKey(dropTarget(document.elementFromPoint?.(event.clientX, event.clientY) ?? null));
   }
   function onPointerUp(event: ReactPointerEvent<HTMLButtonElement>) {
-    const state = drag.current; drag.current = null; setDragging(null); setOverKey(null);
-    if (!state?.active || state.pointerId !== event.pointerId) return;
+    const state = drag.current;
+    if (!state || state.pointerId !== event.pointerId) return;
+    drag.current = null; setDragging(null); setOverKey(null);
+    if (!state.active) return;
     event.preventDefault(); dragEndedAt.current = performance.now();
     const hit = document.elementFromPoint?.(event.clientX, event.clientY);
+    if (!hit || !body.current?.contains(hit)) return;
     // `move` reads the landing flag before its first await, so it is cleared again as soon as the call returns.
     dragLanding.current = true;
     try {
@@ -298,36 +350,54 @@ export function Calendar({ session, port, snapshot, month, brand, onBrandChange,
     }
     window.setTimeout(() => wrapper.remove(), 0);
   }
+  useEffect(() => {
+    const cancel = (event: Event) => {
+      if (!drag.current && !nativeDrag.current) return;
+      if ('key' in event && event.key !== 'Escape') return;
+      if (drag.current?.active) dragEndedAt.current = performance.now();
+      nativeDrag.current = null; drag.current = null; setDragging(null); setOverKey(null);
+    };
+    window.addEventListener('keydown', cancel);
+    window.addEventListener('blur', cancel);
+    return () => { window.removeEventListener('keydown', cancel); window.removeEventListener('blur', cancel); };
+  }, []);
   const chipHandlers = (draft: Draft): CalendarChipHandlers => ({
     // A completed pointer drag is followed by a click; suppress only that synthetic activation.
     onClick: () => { if (performance.now() - dragEndedAt.current >= 400) openDialog(draft); },
     onPointerDown: (event) => onPointerDown(event, draft),
     onPointerMove,
     onPointerUp,
-    onPointerCancel: () => { drag.current = null; setDragging(null); setOverKey(null); },
+    onPointerCancel: (event) => {
+      if (drag.current?.pointerId === event.pointerId) { drag.current = null; setDragging(null); setOverKey(null); }
+    },
     onDragStart: (event) => {
+      if (disabled(draft)) { event.preventDefault(); return; }
       drag.current = null;
+      nativeDrag.current = draft;
       event.dataTransfer.setData(DRAG_TYPE, draft.id);
       event.dataTransfer.effectAllowed = 'move';
       liftImage(event);
       setDragging(draft.id);
     },
-    onDragEnd: () => { setDragging(null); setOverKey(null); },
+    onDragEnd: () => { nativeDrag.current = null; setDragging(null); setOverKey(null); },
   });
   const pausedNote = paused && framed ? 'Moves are paused while the Social service is unreachable.' : undefined;
-  const chip = (draft: Draft) => <CalendarChip key={draft.id} draft={draft} brandName={brandName(draft.brand_id)} zone={zone}
+  const chip = (draft: Draft) => <CalendarChip key={draft.id} draft={draft} brandName={brandName(draft.brand_id)} event={timed.get(draft.id)}
     disabled={disabled(draft)} dragging={dragging === draft.id} unknown={uncertain.includes(draft.id)} handlers={chipHandlers(draft)}
     {...(pausedNote ? { paused: { id: `${id}-paused`, text: pausedNote } } : {})} />;
-  const acceptDrop = (event: ReactDragEvent) => { if (event.dataTransfer?.types.includes(DRAG_TYPE)) event.preventDefault(); };
+  const acceptDrop = (event: ReactDragEvent) => {
+    if (nativeDrag.current && event.dataTransfer?.types.includes(DRAG_TYPE) && dropTarget(event.currentTarget)) event.preventDefault();
+  };
   const drop = (event: ReactDragEvent, day: string, minute?: number) => {
     event.preventDefault();
-    setOverKey(null);
-    const draft = active.find((item) => item.id === event.dataTransfer.getData(DRAG_TYPE));
-    if (!draft) return;
+    setOverKey(null); setDragging(null);
+    const draft = nativeDrag.current;
+    nativeDrag.current = null;
+    if (!draft || draft.id !== event.dataTransfer?.getData(DRAG_TYPE) || !active.some((item) => item.id === draft.id)) return;
     dragLanding.current = true;
     try {
       if (minute !== undefined) gridChange(draft, day, minute);
-      else if (view === 'month') moveMonth(draft, day);
+      else if (monthly) moveMonth(draft, day);
       else void move(draft, day, null);
     } finally { dragLanding.current = false; }
   };
@@ -344,9 +414,9 @@ export function Calendar({ session, port, snapshot, month, brand, onBrandChange,
     setView(next);
   }
   function openDay(day: string, next: 'week' | 'day') {
-    focusTitle.current = true; goTo(day); setView(next);
+    focusTitle.current = true; goTo(day); setAgenda(false); setView(next);
   }
-  /** Selecting a segment of the view control: Agenda keeps the grid and date it was opened from, so leaving it returns there. */
+  /** Agenda remembers the last grid. A single press returns there before cycling resumes. */
   function selectMode(next: (typeof VIEWS)[number]['id']) {
     if (next === 'agenda') { setAgenda(true); return; }
     setAgenda(false);
@@ -357,6 +427,7 @@ export function Calendar({ session, port, snapshot, month, brand, onBrandChange,
     else goTo(shiftCalendarDay(anchor, delta * (view === 'week' ? 7 : 1)));
   }
   const monthly = view === 'month' || agenda;
+  const next = agenda ? view : nextGrid[view];
   // Switching view or stepping the date slides the content in from the direction of travel (transform and opacity only,
   // none under reduced motion). The order is the order of the view control; within a view the dates decide.
   const mainRef = useRef<HTMLDivElement>(null);
@@ -392,24 +463,49 @@ export function Calendar({ session, port, snapshot, month, brand, onBrandChange,
       </Button>
     </p>
   );
-  return <section className="cal" aria-labelledby={`${id}-heading`}>
+  return <section className="cal" aria-labelledby={`${id}-heading`} onKeyDown={(event) => {
+    const target = event.target;
+    if (event.defaultPrevented || event.repeat || event.altKey || event.shiftKey || drag.current || nativeDrag.current
+      || !(target instanceof HTMLElement) || !event.currentTarget.contains(target) || target.isContentEditable
+      || target.closest('input, textarea, select, [role="dialog"], [role="menu"]')) return;
+    if (event.metaKey || event.ctrlKey) {
+      if (event.key.toLowerCase() === 'z' && undoOffer) { event.preventDefault(); undoLastChange(); }
+      return;
+    }
+    switch (event.key.toLowerCase()) {
+      case 'pageup': rangeNavigate(-1); break;
+      case 'pagedown': rangeNavigate(1); break;
+      case 't': goTo(today); break;
+      case 'a': selectMode('agenda'); break;
+      case 'm': selectMode('month'); break;
+      case 'w': selectMode('week'); break;
+      case 'd': selectMode('day'); break;
+      case 'v': selectMode(next); break;
+      default: return;
+    }
+    event.preventDefault();
+  }}>
     <header className="cal-bar">
       <div className="cal-nav">
-        <Button size="sm" variant="secondary" onClick={() => rangeNavigate(-1)} aria-label={`Previous ${monthly ? 'month' : view}`}><SocialIcon name="chevron-left" /></Button>
-        <Button size="sm" variant="secondary" onClick={() => goTo(today)} title="Go to today">Today</Button>
-        <Button size="sm" variant="secondary" onClick={() => rangeNavigate(1)} aria-label={`Next ${monthly ? 'month' : view}`}><SocialIcon name="chevron-right" /></Button>
+        <Button size="sm" variant="secondary" onClick={() => rangeNavigate(-1)} aria-keyshortcuts="PageUp" title="Previous (Page Up)" aria-label={`Previous ${monthly ? 'month' : view}`}><SocialIcon name="chevron-left" /></Button>
+        <Button size="sm" variant="secondary" onClick={() => goTo(today)} aria-keyshortcuts="T" title="Go to today (T)">Today</Button>
+        <Button size="sm" variant="secondary" onClick={() => rangeNavigate(1)} aria-keyshortcuts="PageDown" title="Next (Page Down)" aria-label={`Next ${monthly ? 'month' : view}`}><SocialIcon name="chevron-right" /></Button>
       </div>
       <h2 ref={title} tabIndex={-1} id={`${id}-heading`}>{monthly ? monthLabel(month) : view === 'day' ? dateLabel(anchor) : `${dateLabel(days[0]!)} – ${dateLabel(days[6]!)}`}</h2>
       <div className="cal-bar-end">
         {moving && <StatusIndicator tone="info" busy label="Saving" live={false} />}
-        <span className="cal-undo-slot">{undoOffer && <Button size="sm" variant="ghost" disabled={disabled(undoOffer.draft)} onClick={undoLastChange} aria-label="Undo last calendar change"
-          title="Undo the last calendar change"><SocialIcon name="undo" />Undo</Button>}</span>
+        <span className="cal-undo-slot">{undoOffer && <Button size="sm" variant="ghost" disabled={!ready || disabled(undoOffer.draft)} onClick={undoLastChange} aria-label="Undo last calendar change"
+          aria-keyshortcuts="Control+Z Meta+Z" title="Undo the last calendar change (Ctrl/⌘+Z)"><SocialIcon name="undo" />Undo</Button>}</span>
         <label className="cal-brand"><span>Brand</span><select value={brand} onChange={(event) => onBrandChange(event.target.value)}>
           <option value="all">All brands</option>{snapshot.brands.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
         </select></label>
-        <SegmentedControl label="Calendar view" size="sm" value={agenda ? 'agenda' : view}
-          options={VIEWS.map((item) => ({ value: item.id, label: item.label }))}
-          onValueChange={(next) => selectMode(next as (typeof VIEWS)[number]['id'])} />
+        <div className="hq-calendar-views" role="group" aria-label="Calendar view">
+          <Button size="sm" variant="ghost" aria-pressed={agenda} aria-keyshortcuts="A"
+            title="Agenda (A)" onClick={() => selectMode('agenda')}>Agenda</Button>
+          <Button size="sm" variant="ghost" aria-pressed={!agenda} aria-keyshortcuts="V M W D"
+            title={`Show ${gridLabel[next]} (V) · Month (M), Week (W), Day (D)`}
+            onClick={() => selectMode(next)}>{gridLabel[view]}</Button>
+        </div>
       </div>
     </header>
     {/* One row that never changes height: the standing note, and, when the range is empty, the way to the nearest planned day. */}
@@ -418,21 +514,40 @@ export function Calendar({ session, port, snapshot, month, brand, onBrandChange,
     {/* Inside the frame its own bar already says changes are paused; the chips say why in their description. */}
     {paused && !framed && <InlineNotice tone="warning" variant="bar" live="off" title="Moves are paused">{paused}</InlineNotice>}
     {pausedNote && <p id={`${id}-paused`} className="hq-sr-only">{pausedNote}</p>}
-    <p id={`${id}-days`} className="hq-sr-only">Arrow keys move between days. Enter opens that day's week.</p>
-    {uncertain.length > 0 && <InlineNotice tone="unknown" variant="bar" title="Some moves are paused">
-      Moves for drafts with an unresolved save are paused. Reload and inspect the stored draft before making another change.
+    <p id={`${id}-days`} className="hq-sr-only">Arrow keys move between days. Enter opens that day's week. Shift+Enter plans a draft.</p>
+    {uncertain.length > 0 && <InlineNotice tone="unknown" variant="bar" title="Some moves are paused"
+      actions={ready ? [{ label: 'Review dates', onAction: () => setReviewing(true) }] : []}>
+      Moves for drafts with an unresolved save are paused. {ready ? 'Review the stored dates before moving them again.' : 'Refresh the workspace to review their dates.'}
     </InlineNotice>}
+    {reviewing && <Dialog open title="Review stored dates" onClose={() => setReviewing(false)}
+      description="The last save could not be confirmed. Resuming allows future edits and sends nothing."
+      actions={<><Button onClick={() => setReviewing(false)}>Keep paused</Button>
+        <Button variant="primary" disabled={!ready} onClick={() => {
+          session.setView('calendarUncertain', []); setReviewing(false); toast.dismiss(PROBLEM_TOAST);
+        }}>Resume moves</Button></>}>
+      <ul>{uncertain.map((draftId) => {
+        const draft = snapshot.content.find((d) => d.id === draftId);
+        return <li key={draftId}>{draft ? <>{draft.title} · {draft.planned_date ? dateLabel(draft.planned_date) : 'No date yet'}
+          {draft.planning_slot && ` · ${slotMessage(draft.planning_slot)}`} · v{draft.version}</> : 'Draft no longer in this workspace'}</li>;
+      })}</ul>
+    </Dialog>}
+    {proposal && <PlanDraftDialog proposal={proposal} drafts={plan.undated} session={session} snapshot={snapshot} brand={brand}
+      conflict={overlapsProposal} disabled={disabled} paused={Boolean(paused) || !ready}
+      onClose={() => setProposal(null)} navigate={navigate}
+      onMove={(draft) => void move(draft, proposal.planned_date, proposal.planning_slot)} />}
     <div className="cal-body" ref={body} data-tray-collapsed={trayWidth === 0 || undefined}
-      onDragOver={(event) => { if (event.dataTransfer?.types.includes(DRAG_TYPE)) setOverKey(dropKeyOf(event.target as Element)); }}
+      onDragOver={(event) => { if (nativeDrag.current && event.dataTransfer?.types.includes(DRAG_TYPE)) setOverKey(dropTarget(event.target as Element)); }}
       onDragLeave={(event) => { if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setOverKey(null); }}>
       <div className="cal-main" ref={mainRef}>
         {agenda ? <section className="cal-agenda" aria-label="Planned drafts agenda">
-          {rangeDrafts.map(([day, drafts]) => <section key={day} className="cal-agenda-day">
-            <h3>{dateLabel(day)}{day === today && <span className="cal-today-tag">Today</span>}</h3><ul className="cal-chips">{drafts.map(chip)}</ul>
+          {rangeDrafts.map(([day, drafts]) => <section key={day} className="cal-agenda-day" data-drop-date={day}
+            data-drop-active={overKey === `date:${day}` || undefined} onDragOver={acceptDrop} onDrop={(event) => drop(event, day)}>
+            <h3><button className="cal-agenda-date" type="button" title="Double-click or press Enter to open Day"
+              onDoubleClick={() => openDay(day, 'day')} onClick={(event) => { if (event.detail === 0) openDay(day, 'day'); }}>{dateLabel(day)}</button>{day === today && <span className="cal-today-tag">Today</span>}</h3><ul className="cal-chips">{drafts.map(chip)}</ul>
           </section>)}
           {rangeDrafts.length === 0 && <EmptyState icon="calendar" title={`Nothing planned in ${monthLabel(month)}.`}>{plan.undated.length
-            ? 'Plan a draft by dragging it from No date yet onto a day.'
-            : 'Every dated draft is planned in another month. Use the button above to jump to it.'}</EmptyState>}
+            ? 'Select a draft in No date yet to choose a date.'
+            : nearest ? 'Choose the nearest planned date above.' : 'No active drafts match this view.'}</EmptyState>}
         </section> : view === 'month' ? <table ref={monthTable} className="cal-month" aria-label={`Planned drafts, ${monthLabel(month)}`} aria-describedby={`${id}-days`}>
           <thead><tr>{weekdays.map((day) => <th key={day} scope="col">{day}</th>)}</tr></thead>
           <tbody>{weeks.map((week) => <tr key={week[0]!.date}>{week.map((day) => {
@@ -444,18 +559,23 @@ export function Calendar({ session, port, snapshot, month, brand, onBrandChange,
                   tabIndex={day.date === stop ? 0 : -1} onFocus={() => setDayStop(day.date)}
                   onClick={(event) => { if (event.detail === 0) openDay(day.date, 'week'); }}
                   onKeyDown={(event) => {
+                    if (event.shiftKey && event.key === 'Enter') { event.preventDefault(); propose(day.date); return; }
                     if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); openDay(day.date, 'week'); return; }
                     const target = dayKeyTarget(event.key, day.date, week[0]!.date, week[week.length - 1]!.date);
                     if (!target) return;
                     event.preventDefault();
                     monthTable.current?.querySelector<HTMLButtonElement>(`button[data-day="${target}"]`)?.focus();
                   }}>{Number(day.date.slice(8))}{day.isToday && <span className="hq-sr-only"> (today)</span>}</button>
+                {!paused && <button type="button" className="cal-day-add" tabIndex={-1} aria-label={`Plan a draft on ${dateLabel(day.date)}`}
+                  title="Plan a draft (Shift+Enter)" aria-keyshortcuts="Shift+Enter" disabled={moving} onDoubleClick={(event) => event.stopPropagation()}
+                  onClick={() => propose(day.date)}>+</button>}
               </div>
               {items.length > 0 && <ul className="cal-chips" aria-label={dateLabel(day.date)}>{items.map(chip)}</ul>}
             </td>;
           })}</tr>)}</tbody>
         </table> : <TimeGrid days={days} onOpenDay={view === 'week' ? (day) => openDay(day, 'day') : undefined} events={gridEvents} zone={zone} now={clock}
           zoneLabel={`Your computer's time zone: ${zone}`} initialMinute={calendarInitialMinute(gridEvents, days, clock, zone)}
+          {...(supported && !paused && !moving ? { onCreate: propose } : {})}
           onChange={(event, day, minute, resize) => { const draft = eventDraft(event); if (draft) gridChange(draft, day, minute, resize); }}
           onResizeStart={(event, day, minute) => { const draft = eventDraft(event); if (draft) gridChangeStart(draft, day, minute); }}
           onAllDay={(event, day) => { const draft = eventDraft(event); if (draft) void move(draft, day, null); }}
@@ -475,10 +595,11 @@ export function Calendar({ session, port, snapshot, month, brand, onBrandChange,
           </Button>
         </div>
         {trayWidth > 0 && <>
-          <p className="cal-tray-hint">Drag a draft onto a day to plan it. Drop one here to clear its date.</p>
+          <p className="cal-tray-hint">Drag to a day{supported && ' or time'}, or select a draft. Drop here to clear its date.</p>
           {plan.undated.length
             ? <ul className="cal-chips">{plan.undated.map(chip)}</ul>
-            : <EmptyState icon="check" title="Everything is planned">Every active draft has a planned date.</EmptyState>}
+            : active.length ? <EmptyState icon="check" title="Everything is planned">Every visible draft has a planned date.</EmptyState>
+              : <EmptyState icon="calendar" title="No active drafts">Choose another brand or start a draft.</EmptyState>}
         </>}
       </aside>
     </div>
@@ -497,7 +618,9 @@ export function Calendar({ session, port, snapshot, month, brand, onBrandChange,
       {withTime && <>
         <label className="cal-field">Start time<input type="time" step={900} value={pickedTime} onChange={(event) => { setPickedTime(event.target.value); if (!selected?.planning_slot) setDuration(event.target.value === '23:45' ? 15 : 30); }} {...fieldErrorProps(`${id}-slot-error`, dialogError)} /></label>
         <label className="cal-field">Duration (minutes)<input type="number" min={15} max={1440} step={15} value={duration} onChange={(event) => setDuration(Number(event.target.value))} {...fieldErrorProps(`${id}-slot-error`, dialogError)} /></label>
-        <p className="hq-meta">Time zone: {selected?.planning_slot?.timezone ?? zone}</p>
+        <p className="hq-meta">{dialogSlot && dialogSlot.ok && dialogSlot.value
+          ? slotMessage(dialogSlot.value) : selected?.planning_slot?.timezone ?? zone}</p>
+        {overlapsDialog && <p className="cal-overlap" role="status">Overlaps another planned draft.</p>}
       </>}
       <FieldError id={`${id}-slot-error`} announce>{dialogError}</FieldError>
     </Dialog>
