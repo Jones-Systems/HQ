@@ -415,13 +415,17 @@ test('production publication binds both signed archives and manifests, creates o
     const run = (mode = 'success') => {
       let created = false, released = false, releases = 0, posts = 0, assets = [];
       const request = (endpoint, method = 'GET', body) => {
-        if (method === 'POST') { posts++; assert.deepEqual(body, { ref: 'refs/tags/hq-desktop-signed-17', sha: 'a'.repeat(40) }); created = true; return { status: 201 }; }
+        if (method === 'POST') { posts++; assert.deepEqual(body, { ref: 'refs/tags/hq-desktop-signed-17', sha: 'a'.repeat(40) }); created = true; return { status: mode === 'post-accepted' ? 202 : 201 }; }
         if (endpoint.includes('/git/ref/')) {
           if (mode === 'existing') return { status: 200, body: {} };
           if (!created) return { status: mode === 'unknown' ? 503 : 404 };
-          return { status: 200, body: { ref: 'refs/tags/hq-desktop-signed-17', object: { type: 'commit', sha: (mode === 'wrong-tag' ? 'b' : 'a').repeat(40) } } };
+          const moved = mode === 'wrong-tag' || (mode === 'retagged' && released);
+          return { status: 200, body: { ref: 'refs/tags/hq-desktop-signed-17', object: { type: 'commit', sha: (moved ? 'b' : 'a').repeat(40) } } };
         }
-        return released ? { status: 200, body: { tag_name: 'hq-desktop-signed-17', draft: false, prerelease: true, assets: mode === 'partial' ? assets.slice(1) : assets } } : { status: 404 };
+        if (!released) return { status: 404 };
+        const release = { status: 200, body: { tag_name: 'hq-desktop-signed-17', draft: false, prerelease: true, assets: assets.map(asset => ({ ...asset })) } };
+        releaseTweaks[mode]?.(release);
+        return release;
       };
       const create = (tag, files) => {
         releases++; released = true;
@@ -434,12 +438,39 @@ test('production publication binds both signed archives and manifests, creates o
         assert.equal(result.verified, true); assert.equal(result.responseLost, mode === 'lost-response');
         assert.equal(posts, 1); assert.equal(releases, 1);
       } else {
-        assert.throws(() => publishProduction(productionContext(), root, request, create));
+        assert.throws(() => publishProduction(productionContext(), root, request, create), failures[mode], mode);
         assert.equal(posts, ['existing', 'unknown'].includes(mode) ? 0 : 1);
-        assert.equal(releases, mode === 'partial' ? 1 : 0);
+        assert.equal(releases, ['existing', 'unknown', 'wrong-tag', 'post-accepted'].includes(mode) ? 0 : 1);
       }
     };
-    for (const mode of ['success', 'lost-response', 'existing', 'unknown', 'wrong-tag', 'partial']) run(mode);
+    const incomplete = /Release publication is incomplete or unknown/, differing = /Published release assets differ/;
+    // Each tweak breaks one property of the read-back release, so every condition is proved on its own.
+    const releaseTweaks = {
+      partial: release => { release.body.assets = release.body.assets.slice(1); },
+      'release-status': release => { release.status = 203; },
+      'tag-name': release => { release.body.tag_name = 'hq-desktop-signed-18'; },
+      draft: release => { release.body.draft = true; },
+      'not-prerelease': release => { release.body.prerelease = false; },
+      'not-array': release => { release.body.assets = 'x'.repeat(release.body.assets.length); },
+      'extra-asset': release => { release.body.assets.push({ name: 'extra.txt', size: 1, digest: `sha256:${'0'.repeat(64)}` }); },
+      size: release => { release.body.assets[0].size += 1; },
+      digest: release => { release.body.assets[0].digest = `sha256:${'0'.repeat(64)}`; },
+      duplicate: release => { release.body.assets[1] = { ...release.body.assets[0] }; },
+    };
+    const failures = {
+      existing: /already exists or is unknown/, unknown: /already exists or is unknown/, 'wrong-tag': /exact attested commit/, retagged: /exact attested commit/,
+      'post-accepted': /Tag creation is unknown/, partial: incomplete, 'release-status': incomplete, 'tag-name': incomplete, draft: incomplete,
+      'not-prerelease': incomplete, 'not-array': incomplete, 'extra-asset': incomplete, size: differing, digest: differing, duplicate: differing,
+    };
+    for (const mode of ['success', 'lost-response', ...Object.keys(failures)]) run(mode);
+    const attestation = path.join(root, 'hq-darwin-x64.sigstore.json'), envelope = fs.readFileSync(attestation);
+    const unreachable = () => assert.fail('no GitHub effect before local proof');
+    put(root, 'hq-darwin-x64.sigstore.json', { dsseEnvelope: {} });
+    assert.throws(() => publishProduction(productionContext(), root, unreachable, unreachable), /Missing release attestation/);
+    fs.writeFileSync(attestation, envelope);
+    const tagRef = 'refs/tags/hq-desktop-0.1.0-preview.17';
+    const development = productionContext({ ref: tagRef, workflowRef: `${REPOSITORY.name}/${WORKFLOW}@${tagRef}`, tagSha: 'a'.repeat(40), foundationSha: 'a'.repeat(40) });
+    assert.throws(() => publishProduction(development, root, unreachable, unreachable), /Only production main pushes use this publisher/);
     const filename = path.join(root, 'hq-darwin-arm64.json'), original = fs.readFileSync(filename);
     for (const mutation of [{ sourceSha: 'b'.repeat(40) }, { runAttempt: 2 }, { sourceRef: 'refs/heads/feature' }, { signing: 'adhoc' }, { repository: { ...REPOSITORY, id: 1 } }]) {
       put(root, 'hq-darwin-arm64.json', { ...JSON.parse(original), ...mutation });
@@ -451,6 +482,74 @@ test('production publication binds both signed archives and manifests, creates o
   });
 });
 
+
+test('release guard refuses non-numeric run identity and reserved or non-tag development refs', () => {
+  const tagRef = 'refs/tags/hq-desktop-0.1.0-preview.17';
+  const context = { repository: REPOSITORY.name, repositoryId: REPOSITORY.id, ownerId: REPOSITORY.ownerId, event: 'push', ref: tagRef, sourceSha: 'a'.repeat(40), tagSha: 'a'.repeat(40), foundationSha: 'a'.repeat(40), workflowSha: 'a'.repeat(40), workflowRef: `${REPOSITORY.name}/${WORKFLOW}@${tagRef}`, runId: '17', runAttempt: '1' };
+  assert.equal(assertReleaseContext(context), 'hq-desktop-0.1.0-preview.17');
+  assert.throws(() => assertReleaseContext({ ...context, runId: 'x' }), /Invalid run ID/);
+  assert.throws(() => assertReleaseContext({ ...context, runAttempt: '0' }), /Invalid run attempt/);
+  for (const ref of ['refs/tags/hq-desktop-signed-17', 'refs/heads/feature', 'refs/tags/other-17']) {
+    assert.throws(() => assertReleaseContext({ ...context, ref, workflowRef: `${REPOSITORY.name}/${WORKFLOW}@${ref}` }), /Reserved or unexpected development release tag/, ref);
+  }
+});
+
+test('release context reads the tag and foundation for a development tag and the event and main only for production', async () => {
+  const { contextFromEnvironment } = require('../release-guard.cjs');
+  const calls = [];
+  const git = args => { calls.push(args.join(' ')); return 'a'.repeat(40); };
+  const base = { GITHUB_REPOSITORY: REPOSITORY.name, GITHUB_REPOSITORY_ID: String(REPOSITORY.id), GITHUB_REPOSITORY_OWNER_ID: String(REPOSITORY.ownerId), GITHUB_EVENT_NAME: 'push', GITHUB_SHA: 'a'.repeat(40), GITHUB_WORKFLOW_SHA: 'a'.repeat(40), GITHUB_RUN_ID: '17', GITHUB_RUN_ATTEMPT: '1' };
+  const tagRef = 'refs/tags/hq-desktop-0.1.0-preview.17';
+  const development = contextFromEnvironment({ ...base, GITHUB_REF: tagRef, GITHUB_WORKFLOW_REF: `${REPOSITORY.name}/${WORKFLOW}@${tagRef}` }, git);
+  assert.equal(assertReleaseContext(development), 'hq-desktop-0.1.0-preview.17');
+  assert.deepEqual(calls, [`rev-parse --verify ${tagRef}^{commit}`, 'rev-parse --verify refs/remotes/origin/work/hq-foundation']);
+  assert.equal(Object.hasOwn(development, 'enabled'), false);
+  await withOwnedDirectory(scratch, 'event-', async root => {
+    const eventPath = path.join(root, 'event.json');
+    fs.writeFileSync(eventPath, JSON.stringify({ repository: { default_branch: 'main' } }));
+    calls.length = 0;
+    const production = contextFromEnvironment({ ...base, GITHUB_REF: 'refs/heads/main', GITHUB_WORKFLOW_REF: `${REPOSITORY.name}/${WORKFLOW}@refs/heads/main`, GITHUB_EVENT_PATH: eventPath, HQ_SIGNED_RELEASES_ENABLED: 'true' }, git);
+    assert.equal(assertReleaseContext(production), 'hq-desktop-signed-17');
+    assert.deepEqual(calls, ['rev-parse --verify refs/remotes/origin/main']);
+    assert.equal(Object.hasOwn(production, 'tagSha'), false);
+  });
+});
+
+test('release files are found once, without symlinks, for a supported architecture and an exact development identity', async () => {
+  const { verifyReleaseFiles } = require('../stage-release.cjs');
+  const tagRef = 'refs/tags/hq-desktop-0.1.0-preview.17';
+  const context = { repository: REPOSITORY.name, repositoryId: REPOSITORY.id, ownerId: REPOSITORY.ownerId, event: 'push', ref: tagRef, sourceSha: 'a'.repeat(40), tagSha: 'a'.repeat(40), foundationSha: 'a'.repeat(40), workflowSha: 'a'.repeat(40), workflowRef: `${REPOSITORY.name}/${WORKFLOW}@${tagRef}`, runId: '17', runAttempt: '1' };
+  await withOwnedDirectory(scratch, 'release-files-', async root => {
+    const archivePath = path.join(root, 'hq-darwin-arm64.zip');
+    fs.writeFileSync(archivePath, tinyZip([['HQ.app/file', 'fixture']]));
+    const manifest = manifestFor(receipt(), archiveMetrics(archivePath), { releaseTag: 'hq-desktop-0.1.0-preview.17', runId: '17', runAttempt: 1, event: 'push', publishedAt: '2026-10-22T00:00:00.000Z' });
+    put(root, 'hq-darwin-arm64.json', manifest);
+    assert.equal(verifyReleaseFiles(root, 'arm64', context).manifest.signing, 'adhoc');
+    assert.throws(() => verifyReleaseFiles(root, 'ppc64', context), /Invalid release architecture/);
+    // One field at a time, so each identity condition is proved on its own.
+    for (const change of [{ releaseTag: 'hq-desktop-other' }, { runId: '18' }, { repository: { ...REPOSITORY, ownerId: 1 } }, { architecture: 'x64' },
+      { archive: { ...manifest.archive, name: 'hq-darwin-x64.zip' } }, { archive: { ...manifest.archive, size: manifest.archive.size + 1 } }, { archive: { ...manifest.archive, sha256: 'e'.repeat(64) } }]) {
+      put(root, 'hq-darwin-arm64.json', { ...manifest, ...change });
+      assert.throws(() => verifyReleaseFiles(root, 'arm64', context), /artifact identity differs/, JSON.stringify(change));
+    }
+    put(root, 'hq-darwin-arm64.json', manifest);
+    put(root, 'nested/hq-darwin-arm64.zip', 'duplicate');
+    assert.throws(() => verifyReleaseFiles(root, 'arm64', context), /Expected one release artifact/);
+    fs.rmSync(path.join(root, 'nested'), { recursive: true });
+    fs.symlinkSync(archivePath, path.join(root, 'stray-link'));
+    assert.throws(() => verifyReleaseFiles(root, 'arm64', context), /Unexpected release artifact symlink/);
+  });
+});
+
+test('a release tag must name the exact attested commit on every field', () => {
+  const { exactTag } = require('../stage-release.cjs');
+  const sha = 'a'.repeat(40);
+  const good = { status: 200, body: { ref: 'refs/tags/hq-desktop-signed-17', object: { type: 'commit', sha } } };
+  assert.doesNotThrow(() => exactTag(good, 'hq-desktop-signed-17', sha));
+  for (const response of [{ ...good, status: 201 }, { ...good, body: { ...good.body, ref: 'refs/tags/hq-desktop-signed-18' } }, { ...good, body: { ...good.body, object: { type: 'tag', sha } } }, { ...good, body: { ...good.body, object: { type: 'commit', sha: 'b'.repeat(40) } } }]) {
+    assert.throws(() => exactTag(response, 'hq-desktop-signed-17', sha), /exact attested commit/, JSON.stringify(response));
+  }
+});
 
 test('manual arm64 preflight input is a default-off typed boolean', () => {
   const workflow = fs.readFileSync(path.resolve(__dirname, '../../../../.github/workflows/hq-desktop-package.yml'), 'utf8');

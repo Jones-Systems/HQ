@@ -4,10 +4,11 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs/promises');
 const path = require('node:path');
-const { fixture, identity, writeBundle, fakeApp } = require('./fixtures.cjs');
+const { fixture, identity, writeBundle, fakeApp, manifest } = require('./fixtures.cjs');
 const { run, getContext } = require('../bootstrap.cjs');
-const { createTransaction, isCandidateRetained } = require('../transaction.cjs');
-const { atomicWrite, readJson, recordPath, receiptOf } = require('../contract.cjs');
+const { createTransaction, isCandidateRetained, validateJournal } = require('../transaction.cjs');
+const { createState } = require('../state.cjs');
+const { atomicWrite, readJson, recordPath, receiptOf, transactionPaths } = require('../contract.cjs');
 
 for (const boundary of ['prepared', 'before-stage-copy', 'after-stage-copy', 'staged', 'before-retain-prior', 'after-retain-prior', 'prior-retained', 'before-install-replacement', 'after-install-replacement', 'replacement-installed', 'awaiting-health']) {
   test(`interrupted ${boundary} reconciles exact bundle identities`, async t => {
@@ -330,4 +331,481 @@ test('compatible signed rollback preserves both signed receipts and the untouche
   assert.deepEqual((await f.native.verifyBundle(f.record.targetPath, f.prior)).signingPolicy, DEVELOPER_ID);
   assert.deepEqual(restored.candidate.manifest.signingPolicy, DEVELOPER_ID);
   assert.equal(await fs.readFile(path.join(f.record.userData, 'untouched.data'), 'utf8'), 'synthetic profile bytes');
+});
+
+test('state root refuses symlinks and foreign or shared ownership before anything is created through it', async t => {
+  const f = await fixture(t);
+  const { state } = f.engine;
+  const elsewhere = path.join(f.root, 'elsewhere');
+  await fs.mkdir(elsewhere, { mode: 0o700 });
+  await fs.symlink(elsewhere, path.join(f.root, 'linked-parent'));
+  await assert.rejects(state.initialize({ ...f.record, stateRoot: path.join(f.root, 'linked-parent', 'updates') }), { code: 'recovery-required' });
+  assert.deepEqual(await fs.readdir(elsewhere), [], 'nothing is created through a symlinked parent');
+  await fs.symlink(elsewhere, path.join(f.root, 'linked-state'));
+  await assert.rejects(state.initialize({ ...f.record, stateRoot: path.join(f.root, 'linked-state') }), { code: 'recovery-required' });
+  for (const mode of [0o720, 0o702]) {
+    await fs.chmod(f.record.stateRoot, mode);
+    await assert.rejects(state.initialize(f.record), { code: 'permission' });
+  }
+  await fs.chmod(f.record.stateRoot, 0o700);
+  await state.initialize(f.record);
+  const foreignOwner = { ...fs, stat: async file => {
+    const stat = await fs.stat(file);
+    return file === f.record.stateRoot ? Object.assign(Object.create(Object.getPrototypeOf(stat)), stat, { uid: stat.uid + 1 }) : stat;
+  } };
+  await assert.rejects(createState({ native: f.native, fs: foreignOwner }).initialize(f.record), { code: 'permission' });
+});
+
+test('gate refuses a malformed identity, a foreign or malformed owner lease and a symlinked gate', async t => {
+  const f = await fixture(t);
+  const gate = path.join(f.record.stateRoot, 'gate');
+  const ownerFile = path.join(gate, 'owner.json');
+  await assert.rejects(f.engine.state.acquireGate(f.record, { ...f.self, executable: 'relative/HQ' }), { code: 'invalid' });
+  await assert.rejects(fs.lstat(gate), { code: 'ENOENT' });
+  const dead = identity(path.join(f.root, 'dead-runtime'), 999);
+  const lease = { schemaVersion: 1, installationId: f.record.installationId, nonce: 'a'.repeat(32), process: dead };
+  await fs.mkdir(gate, { mode: 0o700 });
+  // Each owner below names a dead process, so only lease validation keeps it from being reaped.
+  for (const owner of [{ ...lease, schemaVersion: 2 }, { ...lease, installationId: 'other-installation' }, { ...lease, nonce: 'not-a-nonce' }, { ...lease, process: { ...dead, executable: 'relative' } }]) {
+    await atomicWrite(ownerFile, owner);
+    await assert.rejects(f.engine.state.acquireGate(f.record, f.self), error => ['recovery-required', 'invalid'].includes(error.code));
+    assert.deepEqual(await readJson(ownerFile), owner);
+  }
+  await fs.rm(gate, { recursive: true });
+  const real = path.join(f.root, 'gate-elsewhere');
+  await fs.mkdir(real, { mode: 0o700 });
+  await atomicWrite(path.join(real, 'owner.json'), lease);
+  await fs.symlink(real, gate);
+  await assert.rejects(f.engine.state.acquireGate(f.record, f.self), { code: 'recovery-required' });
+  assert.equal((await fs.lstat(gate)).isSymbolicLink(), true);
+});
+
+test('gate reconciliation refuses an unreadable or contended reaper, a changed or revived owner and a racing acquirer', async t => {
+  const withStaleOwner = async () => {
+    const f = await fixture(t);
+    await f.engine.state.acquireGate(f.record, identity(path.join(f.root, 'dead-runtime'), 999));
+    return { f, ownerFile: path.join(f.record.stateRoot, 'gate', 'owner.json'), reaper: path.join(f.record.stateRoot, 'gate-reconciliation') };
+  };
+  const refusedAs = (code, guard) => error => error.code === code && error.refusal?.guard === guard;
+
+  // An I/O failure is not mistaken for an absent reconciliation marker or an existing gate.
+  const unreadable = await fixture(t);
+  for (const [method, name] of [['lstat', 'gate-reconciliation'], ['mkdir', 'gate']]) {
+    const failing = { ...fs, [method]: async (file, ...rest) => {
+      if (file === path.join(unreadable.record.stateRoot, name)) throw Object.assign(new Error(`synthetic ${method} failure`), { code: 'EIO' });
+      return fs[method](file, ...rest);
+    } };
+    await assert.rejects(createState({ native: unreadable.native, fs: failing }).acquireGate(unreadable.record, unreadable.self), { code: 'EIO' });
+    await assert.rejects(fs.lstat(path.join(unreadable.record.stateRoot, 'gate')), { code: 'ENOENT' });
+  }
+
+  const contended = await withStaleOwner();
+  contended.f.native.observe = async () => { await fs.mkdir(contended.reaper); return 'dead'; };
+  await assert.rejects(contended.f.engine.state.acquireGate(contended.f.record, contended.f.self), refusedAs('busy', 'gate-reconciliation-contended'));
+
+  const changed = await withStaleOwner();
+  const successor = { schemaVersion: 1, installationId: changed.f.record.installationId, nonce: 'b'.repeat(32), process: identity(path.join(changed.f.root, 'other-runtime'), 998) };
+  let changes = 0;
+  changed.f.native.observe = async () => { if (++changes === 1) await atomicWrite(changed.ownerFile, successor); return 'dead'; };
+  await assert.rejects(changed.f.engine.state.acquireGate(changed.f.record, changed.f.self), refusedAs('busy', 'gate-owner-changed'));
+  assert.deepEqual(await readJson(changed.ownerFile), successor);
+
+  const revived = await withStaleOwner();
+  const before = await readJson(revived.ownerFile);
+  let looks = 0;
+  revived.f.native.observe = async () => (++looks === 1 ? 'dead' : 'live');
+  await assert.rejects(revived.f.engine.state.acquireGate(revived.f.record, revived.f.self), refusedAs('recovery-required', 'gate-owner-liveness'));
+  assert.equal(looks, 2);
+  assert.deepEqual(await readJson(revived.ownerFile), before);
+
+  const raced = await withStaleOwner();
+  const gate = path.join(raced.f.record.stateRoot, 'gate');
+  const racingRename = { ...fs, rename: async (from, to) => { await fs.rename(from, to); if (from === gate) await fs.mkdir(gate); } };
+  await assert.rejects(createState({ native: raced.f.native, fs: racingRename }).acquireGate(raced.f.record, raced.f.self), refusedAs('busy', 'gate-acquisition-race'));
+});
+
+test('gate release is idempotent and refuses an owner file it did not write', async t => {
+  const f = await fixture(t);
+  const first = await f.engine.state.acquireGate(f.record, f.self);
+  await first.release();
+  await first.release();
+  const second = await f.engine.state.acquireGate(f.record, f.self);
+  const ownerFile = path.join(f.record.stateRoot, 'gate', 'owner.json');
+  const replaced = { ...second.lease, nonce: 'c'.repeat(32) };
+  await atomicWrite(ownerFile, replaced);
+  await assert.rejects(second.release(), { code: 'recovery-required' });
+  assert.deepEqual(await readJson(ownerFile), replaced);
+});
+
+test('session release ignores an absent lease and refuses to remove another session', async t => {
+  const f = await fixture(t);
+  const mine = await f.engine.state.claimSession(f.record, f.self);
+  await f.engine.state.releaseSession(f.record, mine);
+  await f.engine.state.releaseSession(f.record, mine);
+  const theirs = await f.engine.state.claimSession(f.record, identity(path.join(f.record.targetPath, 'Contents/MacOS', f.record.appName), 604));
+  await assert.rejects(f.engine.state.releaseSession(f.record, mine), { code: 'recovery-required' });
+  assert.deepEqual(await f.engine.state.session(f.record), theirs);
+});
+
+test('writer exclusion refuses excess, misnamed or mismatched retained records and malformed named rows', async t => {
+  const f = await fixture(t);
+  const exclude = () => f.engine.state.excludeWriters(f.record, null, [f.self]);
+  const history = path.join(f.record.stateRoot, 'history');
+  const retained = (operationId, overrides = {}) => ({
+    schemaVersion: 1, installationId: f.record.installationId, targetPath: f.record.targetPath, operationId, ...transactionPaths(f.record, operationId), prior: null, ...overrides,
+  });
+  const retain = async (...entries) => {
+    await fs.rm(history, { recursive: true, force: true });
+    await fs.mkdir(history, { mode: 0o700 });
+    for (const [name, value] of entries) await atomicWrite(path.join(history, name), value);
+  };
+  const ids = ['1', '2', '3'].map(digit => digit.repeat(32));
+  await retain([`${ids[0]}.json`, retained(ids[0])], [`${ids[1]}.json`, retained(ids[1])]);
+  await exclude();
+  await retain(...ids.map(id => [`${id}.json`, retained(id)]));
+  await assert.rejects(exclude(), { code: 'recovery-required', message: /Retained process paths need inspection/ });
+  await retain(['notes.json', retained('notes')]);
+  await assert.rejects(exclude(), { code: 'recovery-required', message: /Retained process paths need inspection/ });
+  for (const overrides of [{ schemaVersion: 2 }, { installationId: 'other-installation' }, { targetPath: path.join(f.root, 'Other.app') }, { operationId: ids[1] }]) {
+    await retain([`${ids[0]}.json`, retained(ids[0], overrides)]);
+    await assert.rejects(exclude(), { code: 'recovery-required', message: /Retained installation identity differs/ }, JSON.stringify(overrides));
+  }
+  await fs.rm(history, { recursive: true });
+  f.native.processTable = async () => ({ complete: true, boot: 'synthetic-boot', processes: [{ ...f.self, ppid: 0 }, { ...identity('relative/tool', 650), ppid: 1 }] });
+  await assert.rejects(exclude(), { code: 'invalid' });
+});
+
+test('writer exclusion reaches a descendant listed before its parent', async t => {
+  const f = await fixture(t);
+  const child = identity('/usr/bin/synthetic-child', 651);
+  const grandchild = { ...identity('/usr/bin/synthetic-grandchild', 652), ppid: child.pid };
+  f.native.processTable = async () => ({ complete: true, boot: 'synthetic-boot', processes: [{ ...f.self, ppid: 0 }, grandchild, { ...child, ppid: f.self.pid }] });
+  await assert.rejects(f.engine.state.excludeWriters(f.record, null, [f.self, child]), error => error.code === 'busy' && error.refusal.guard === 'writer-process');
+});
+
+test('framework helper exemption needs the running target app as the exact current parent', async t => {
+  const f = await fixture(t);
+  const { record } = f;
+  const name = `${record.appName} Helper (GPU)`;
+  const gpuPath = path.join(record.targetPath, 'Contents/Frameworks', `${name}.app/Contents/MacOS/${name}`);
+  const main = identity(path.join(record.targetPath, 'Contents/MacOS', record.appName), 500);
+  const exclude = (rows, self) => {
+    f.native.processTable = async () => ({ complete: true, boot: 'synthetic-boot', processes: rows });
+    return f.engine.state.excludeWriters(record, null, [self], { allowSelfFrameworkChildren: self });
+  };
+  const busyWriter = error => error.code === 'busy' && error.refusal.guard === 'writer-process';
+  await exclude([{ ...main, ppid: 1 }, { ...identity(gpuPath, 501), ppid: main.pid }], main);
+  // The cache helper is not the target app, so a framework-path child of it is a writer.
+  await assert.rejects(exclude([{ ...f.helperIdentity, ppid: 0 }, { ...identity(gpuPath, 502), ppid: f.helperIdentity.pid }], f.helperIdentity), busyWriter);
+  // The app's PID now belongs to another program, so the helper is no longer its child.
+  const reused = { ...identity('/usr/bin/synthetic-reuser', main.pid, { start: 'reused-start' }), ppid: 1 };
+  await assert.rejects(exclude([reused, { ...identity(gpuPath, 503), ppid: main.pid }], main), busyWriter);
+});
+
+test('a live or unknown session lease blocks exclusion unless that exact session is allowed', async t => {
+  const f = await fixture(t);
+  const sessionProcess = identity(path.join(f.record.targetPath, 'Contents/MacOS', f.record.appName), 605);
+  await f.engine.state.claimSession(f.record, sessionProcess);
+  // The session is absent from the inventory, so only the lease's own liveness check can refuse it.
+  f.processes.clear();
+  const exclude = allowed => f.engine.state.excludeWriters(f.record, null, allowed);
+  for (const [evidence, code] of [['live', 'busy'], ['unknown', 'recovery-required']]) {
+    f.native.observe = async () => evidence;
+    for (const allowed of [[], [identity('/usr/bin/synthetic-other', 606)]]) {
+      await assert.rejects(exclude(allowed), error => error.code === code && error.refusal.guard === 'writer-session' && error.refusal.liveness === evidence);
+    }
+    await exclude([sessionProcess]);
+  }
+  for (const evidence of ['dead', 'stale']) {
+    f.native.observe = async () => evidence;
+    await exclude([]);
+  }
+});
+
+// A different, well-formed build written over a bundle that should hold another one.
+const swapBuild = bundle => writeBundle(bundle, receiptOf(manifest({ version: '1.0.7', buildSequence: 7, sourceSha: '7'.repeat(40) })));
+
+test('journal and health validation refuse each single-field tamper for its own reason', async t => {
+  const { candidateId } = require('../contract.cjs');
+  const update = await fixture(t);
+  const { journal: started, launched } = await update.start();
+  const { journal: committed } = await update.locked(() => update.engine.acknowledge(update.record, launched, started.operationId, started.candidate.candidateId));
+  const fresh = await fixture(t, { kind: 'fresh' });
+  const prepared = await fresh.prepare();
+  const adopt = await fixture(t, { kind: 'adopt' });
+  const adopted = await adopt.prepare();
+  const copy = value => JSON.parse(JSON.stringify(value));
+  const withManifest = (journal, changes) => {
+    const changed = { ...journal.candidate.manifest, ...changes };
+    return { ...journal, candidate: { ...journal.candidate, manifest: changed, candidateId: candidateId(changed, { synthetic: true }) } };
+  };
+  for (const [label, record, journal] of [['started', update.record, started], ['committed', update.record, committed], ['fresh', fresh.record, prepared], ['adopted', adopt.record, adopted]]) {
+    assert.doesNotThrow(() => validateJournal(copy(journal), record), label);
+  }
+  const u = update.record;
+  const cases = [
+    ['sequence zero', u, { ...started, sequence: 0 }, /Invalid transaction sequence or state/],
+    ['held in a held phase', u, { ...started, state: 'held', resumeState: 'held' }, /Invalid recovery phase/],
+    ['resume phase while not held', u, { ...started, resumeState: 'staged' }, /Invalid held transaction/],
+    ['unknown kind', u, { ...started, kind: 'other' }, /Invalid transaction kind/],
+    ['consent on a fresh install', fresh.record, { ...prepared, consentId: 'a'.repeat(32) }, /Invalid transaction consent binding/],
+    ['malformed consent', u, { ...started, consentId: 'not-a-consent' }, /Invalid transaction consent binding/],
+    ['candidate identity', u, { ...started, candidate: { ...started.candidate, candidateId: 'f'.repeat(64) } }, /Candidate identity mismatch/],
+    ['candidate outside storage', u, { ...started, candidate: { ...started.candidate, bundlePath: path.join(update.root, 'elsewhere', path.basename(started.candidate.bundlePath)) } }, /Candidate is outside installation-owned storage/],
+    ['update without a prior', u, { ...started, prior: null }, /Invalid prior bundle identity/],
+    ['non-text prior epoch', u, { ...started, priorEpoch: 5 }, /Invalid prior compatibility epoch/],
+    ['legacy prior with a known epoch', adopt.record, { ...adopted, priorEpoch: started.priorEpoch }, /Legacy recovery compatibility is unknown/],
+    ['receipt prior on an adoption', u, { ...started, kind: 'adopt' }, /Prior build compatibility differs/],
+    ['prior epoch differs', u, { ...started, prior: { ...started.prior, compatibilityEpoch: 'other-epoch' } }, /Prior build compatibility differs/],
+    ['candidate epoch differs', u, withManifest(started, { compatibilityEpoch: 'other-epoch' }), /Prior build compatibility differs/],
+    ['candidate is not newer', u, withManifest(started, { buildSequence: started.prior.buildSequence }), /Prior build compatibility differs/],
+    ['recorded build differs', { ...u, installed: receiptOf(started.candidate.manifest) }, started, /Recorded current build differs/],
+    ['target path', u, { ...started, targetPath: path.join(update.root, 'Other.app') }, /Unexpected transaction paths/],
+    ['stage path', u, { ...started, stagePath: `${started.stagePath}.other.app` }, /Unexpected transaction paths/],
+    ['profileOpened type', u, { ...started, profileOpened: 'yes' }, /Invalid launch state/],
+    ['launchAttempted type', u, { ...started, launchAttempted: 'yes' }, /Invalid launch state/],
+    ['fractional deadline', u, { ...started, deadline: 1.5 }, /Invalid launch state/],
+    ['negative deadline', u, { ...started, deadline: -1 }, /Invalid launch state/],
+    ['unknown reason', u, { ...started, reason: 'bogus' }, /Invalid recovery reason/],
+    ['launch without an attempt', u, { ...started, launchAttempted: false }, /Unbound candidate process/],
+    ['launch without a helper', u, { ...started, helper: null }, /Unbound candidate process/],
+    ['profile opened without a launch', u, { ...started, launch: null }, /Profile-opened lacks an exact launch process/],
+    ['committed without health', u, { ...committed, health: null }, /Committed transaction lacks health/],
+    ['restored without a prior', fresh.record, { ...prepared, state: 'restored' }, /Restored transaction lacks a prior bundle/],
+    ...[['schemaVersion', 2], ['operationId', '0'.repeat(32)], ['candidateId', '0'.repeat(64)], ['sequence', 0], ['sequence', 1.5], ['main', false], ['renderer', false]]
+      .map(([key, value]) => [`health ${key} ${value}`, u, { ...committed, health: { ...committed.health, [key]: value } }, /Health receipt binding differs/]),
+    ['health process shape', u, { ...committed, health: { ...committed.health, process: { ...committed.health.process, extra: 1 } } }, /Invalid process identity fields/],
+    ['health process identity', u, { ...committed, health: { ...committed.health, process: identity(launched.executable, 304) } }, /Health process identity differs/],
+  ];
+  for (const [label, record, journal, message] of cases) assert.throws(() => validateJournal(copy(journal), record), { message }, label);
+});
+
+test('admission refuses a malformed installation, foreign storage, identity, architecture or epoch', async t => {
+  const f = await fixture(t);
+  const { engine, record, candidate } = f;
+  assert.doesNotThrow(() => engine.admit(record, candidate));
+  assert.throws(() => engine.admit({ ...record, product: 'other' }, candidate), { code: 'invalid' });
+  assert.throws(() => engine.admit(record, { ...candidate, bundlePath: path.join(f.root, 'elsewhere', path.basename(candidate.bundlePath)) }), { code: 'invalid', message: /installation-owned storage/ });
+  const { candidateId } = require('../contract.cjs');
+  for (const [changed, message] of [[{ channel: 'stable' }, /installation identity differs/], [{ architecture: 'x64' }, /architecture differs/], [{ compatibilityEpoch: 'other-epoch' }, /profile epoch differs/]]) {
+    const changedManifest = { ...candidate.manifest, ...changed };
+    const changedCandidate = { ...candidate, manifest: changedManifest, candidateId: candidateId(changedManifest, { synthetic: true }) };
+    assert.throws(() => engine.admit(record, changedCandidate), { code: 'incompatible', message }, JSON.stringify(changed));
+  }
+});
+
+test('retention guard refuses a malformed ID, a symlinked state root and misnamed or incomplete metadata', async t => {
+  const f = await fixture(t);
+  const journal = await f.prepare();
+  await assert.rejects(isCandidateRetained(f.record.stateRoot, 'not-a-candidate'), { code: 'invalid' });
+  const linked = path.join(f.root, 'linked-updates');
+  await fs.symlink(f.record.stateRoot, linked);
+  await assert.rejects(isCandidateRetained(linked, f.candidate.candidateId), { code: 'recovery-required' });
+  const history = path.join(f.record.stateRoot, 'history');
+  await fs.mkdir(history);
+  await atomicWrite(path.join(history, 'notes.json'), journal);
+  await assert.rejects(isCandidateRetained(f.record.stateRoot, f.candidate.candidateId), { code: 'recovery-required' });
+  await fs.rm(path.join(history, 'notes.json'));
+  const { candidateId, ...anonymous } = journal.candidate;
+  assert.equal(candidateId, f.candidate.candidateId);
+  for (const incomplete of [{ ...journal, schemaVersion: 2 }, { ...journal, candidate: anonymous }]) {
+    await atomicWrite(path.join(history, `${'e'.repeat(32)}.json`), incomplete);
+    await assert.rejects(isCandidateRetained(f.record.stateRoot, f.candidate.candidateId), { code: 'recovery-required' });
+  }
+});
+
+test('activation holds while a different journal helper is live or unproved', async t => {
+  const f = await fixture(t);
+  await f.prepare();
+  await f.activate();
+  f.setSelf(identity(path.join(f.root, 'successor-runtime'), 112));
+  const held = await f.activate();
+  assert.deepEqual([held.state, held.reason], ['held', 'live-process']);
+  f.setComplete(false);
+  const unproved = await f.activate();
+  assert.deepEqual([unproved.state, unproved.reason], ['held', 'unknown-process']);
+});
+
+test('resumed activation re-proves the target, the prior and the installed stage before moving on', async t => {
+  const interruptedAt = async boundary => {
+    let armed = true;
+    const f = await fixture(t, { checkpoint: async name => { if (armed && name === boundary) { armed = false; throw new Error(`interrupted at ${boundary}`); } } });
+    await f.prepare();
+    await assert.rejects(f.activate(), /interrupted at/);
+    return { f, journal: await f.engine.read(f.record) };
+  };
+  const stateOf = async f => (await f.engine.read(f.record)).state;
+
+  const preflight = await interruptedAt('staged');
+  preflight.f.native.checkTarget = async () => { throw Object.assign(new Error('synthetic target preflight failure'), { code: 'space' }); };
+  await assert.rejects(preflight.f.activate(), { code: 'space' });
+  assert.equal(await stateOf(preflight.f), 'staged');
+
+  const copiedStage = await interruptedAt('after-stage-copy');
+  assert.equal(copiedStage.journal.state, 'prepared');
+  await swapBuild(copiedStage.f.record.targetPath);
+  await assert.rejects(copiedStage.f.activate(), { code: 'integrity' });
+  assert.equal(await stateOf(copiedStage.f), 'prepared');
+
+  const swapped = await interruptedAt('staged');
+  await swapBuild(swapped.f.record.targetPath);
+  await assert.rejects(swapped.f.activate(), { code: 'integrity' });
+  await assert.rejects(fs.lstat(swapped.journal.priorPath), { code: 'ENOENT' });
+
+  const both = await interruptedAt('staged');
+  await fs.cp(both.f.record.targetPath, both.journal.priorPath, { recursive: true });
+  await assert.rejects(both.f.activate(), { code: 'recovery-required' });
+  assert.equal(await stateOf(both.f), 'staged');
+
+  const leftoverStage = await interruptedAt('after-install-replacement');
+  assert.equal(leftoverStage.journal.state, 'prior-retained');
+  await fs.cp(leftoverStage.f.record.targetPath, leftoverStage.journal.stagePath, { recursive: true });
+  await assert.rejects(leftoverStage.f.activate(), { code: 'recovery-required' });
+  assert.equal(await stateOf(leftoverStage.f), 'prior-retained');
+
+  const replacedDirectory = await interruptedAt('after-install-replacement');
+  const copy = path.join(replacedDirectory.f.root, 'copy.app');
+  await fs.cp(replacedDirectory.f.record.targetPath, copy, { recursive: true });
+  await fs.rm(replacedDirectory.f.record.targetPath, { recursive: true });
+  await fs.rename(copy, replacedDirectory.f.record.targetPath);
+  await assert.rejects(replacedDirectory.f.activate(), { code: 'recovery-required' });
+  assert.equal(await stateOf(replacedDirectory.f), 'prior-retained');
+
+  const changedBuild = await interruptedAt('after-install-replacement');
+  await swapBuild(changedBuild.f.record.targetPath);
+  await assert.rejects(changedBuild.f.activate(), { code: 'integrity' });
+  assert.equal(await stateOf(changedBuild.f), 'prior-retained');
+
+  const lateSwap = await interruptedAt('replacement-installed');
+  await swapBuild(lateSwap.f.record.targetPath);
+  await assert.rejects(lateSwap.f.activate(), { code: 'integrity' });
+  assert.equal(await stateOf(lateSwap.f), 'replacement-installed');
+});
+
+test('launch needs a writer-free exact target and one registration of the exact launched process', async t => {
+  const f = await fixture(t);
+  await f.prepare();
+  let journal = await f.activate();
+  const launches = () => f.calls.filter(call => call[0] === 'launch').length;
+  const request = () => f.locked(() => f.engine.requestLaunch(f.record, journal, f.self));
+  const register = (identityValue, sequence = journal.sequence) => f.locked(() => f.engine.registerLaunch(f.record, identityValue, journal.operationId, sequence));
+  const writer = identity(path.join(f.record.targetPath, 'Contents/MacOS', f.record.appName), 410);
+  f.processes.set(writer.pid, { ...writer, ppid: 0 });
+  await assert.rejects(request(), { code: 'busy' });
+  f.processes.delete(writer.pid);
+  const real = path.join(f.root, 'real-target.app');
+  await fs.rename(f.record.targetPath, real);
+  await fs.symlink(real, f.record.targetPath);
+  await assert.rejects(request(), { code: 'recovery-required' });
+  await fs.unlink(f.record.targetPath);
+  await fs.rename(real, f.record.targetPath);
+  assert.equal(launches(), 0);
+
+  const expected = identity(path.join(f.record.targetPath, 'Contents/MacOS', f.record.appName), 303);
+  await assert.rejects(register(expected), { code: 'stale-candidate' }, 'registration before the launch request');
+  journal = await request();
+  assert.equal(launches(), 1);
+  const row = f.processes.get(303);
+  const launched = { pid: row.pid, start: row.start, boot: row.boot, executable: row.executable };
+  await assert.rejects(register(launched, journal.sequence - 1), { code: 'stale-candidate' });
+  const impostor = identity(path.join(f.root, 'impostor'), 305);
+  f.processes.set(impostor.pid, { ...impostor, ppid: f.self.pid });
+  await assert.rejects(register(impostor), { code: 'recovery-required', message: /Launch executable differs/ });
+  f.processes.delete(impostor.pid);
+  await swapBuild(f.record.targetPath);
+  await assert.rejects(register(launched), { code: 'integrity' });
+  await writeBundle(f.record.targetPath, receiptOf(f.candidate.manifest));
+  const registered = await register(launched);
+  assert.deepEqual(registered.launch, launched);
+  await assert.rejects(f.locked(() => f.engine.registerLaunch(f.record, launched, registered.operationId, registered.sequence)), { code: 'stale-candidate' });
+});
+
+test('health commits only an exact target, refuses a stale or restored transaction and stays idempotent once committed', async t => {
+  const f = await fixture(t);
+  const { journal, launched } = await f.start();
+  const acknowledge = () => f.locked(() => f.engine.acknowledge(f.record, launched, journal.operationId, journal.candidate.candidateId));
+  await swapBuild(f.record.targetPath);
+  await assert.rejects(acknowledge(), { code: 'integrity' });
+  assert.equal((await f.engine.read(f.record)).state, 'awaiting-health');
+  await writeBundle(f.record.targetPath, receiptOf(f.candidate.manifest));
+  const first = await acknowledge();
+  assert.equal(first.journal.state, 'committed');
+  f.processes.delete(launched.pid);
+  assert.deepEqual((await acknowledge()).journal, first.journal);
+
+  const stale = await fixture(t);
+  const started = await stale.start();
+  await atomicWrite(stale.engine.healthFile(stale.record), {
+    schemaVersion: 1, operationId: started.journal.operationId, candidateId: started.journal.candidate.candidateId, sequence: started.journal.sequence - 1, process: started.launched, main: true, renderer: true,
+  });
+  await assert.rejects(stale.locked(() => stale.engine.recover(stale.record, stale.self, { operationId: started.journal.operationId, expectedSequence: started.journal.sequence })), { code: 'recovery-required', message: /Recorded health sequence changed/ });
+
+  const restored = await fixture(t);
+  const run = await restored.start();
+  restored.processes.delete(run.launched.pid);
+  const done = await restored.locked(() => restored.engine.recover(restored.record, restored.self, { operationId: run.journal.operationId, expectedSequence: run.journal.sequence }));
+  assert.equal(done.state, 'restored');
+  await assert.rejects(restored.locked(() => restored.engine.acknowledge(restored.record, run.launched, run.journal.operationId, run.journal.candidate.candidateId)), { code: 'recovery-required', message: /cannot accept health/ });
+});
+
+test('rollback re-proves the prior, the failed candidate and the target around each move', async t => {
+  const deadLaunch = async (options = {}) => {
+    const f = await fixture(t, options);
+    const { journal, launched } = await f.start();
+    f.processes.delete(launched.pid);
+    return { f, journal, recover: () => f.locked(() => f.engine.recover(f.record, f.self, { operationId: journal.operationId, expectedSequence: journal.sequence })) };
+  };
+  const candidateReceipt = run => receiptOf(run.f.candidate.manifest);
+
+  const priorSwap = await deadLaunch();
+  await swapBuild(priorSwap.journal.priorPath);
+  await assert.rejects(priorSwap.recover(), { code: 'integrity' });
+  assert.deepEqual(await priorSwap.f.native.verifyBundle(priorSwap.f.record.targetPath, candidateReceipt(priorSwap)), candidateReceipt(priorSwap));
+  await assert.rejects(fs.lstat(priorSwap.journal.failedPath), { code: 'ENOENT' });
+
+  const targetSwap = await deadLaunch();
+  await swapBuild(targetSwap.f.record.targetPath);
+  await assert.rejects(targetSwap.recover(), { code: 'integrity' });
+  assert.deepEqual(await targetSwap.f.native.verifyBundle(targetSwap.journal.priorPath, targetSwap.f.prior), targetSwap.f.prior);
+  await assert.rejects(fs.lstat(targetSwap.journal.failedPath), { code: 'ENOENT' });
+
+  const interruptedRestore = async () => {
+    let armed = true;
+    const run = await deadLaunch({ checkpoint: async name => { if (armed && name === 'after-restore-prior') { armed = false; throw new Error('interrupted restore'); } } });
+    await assert.rejects(run.recover(), /interrupted restore/);
+    return run;
+  };
+  for (const pick of [run => run.f.record.targetPath, run => run.journal.failedPath]) {
+    const run = await interruptedRestore();
+    await swapBuild(pick(run));
+    await assert.rejects(run.recover(), { code: 'integrity' });
+    assert.equal((await run.f.engine.read(run.f.record)).state, 'awaiting-health');
+  }
+});
+
+test('a new transaction refuses a symlinked or conflicting history archive of the last one', async t => {
+  const restoredRun = async () => {
+    const f = await fixture(t);
+    const { journal, launched } = await f.start();
+    f.processes.delete(launched.pid);
+    const done = await f.locked(() => f.engine.recover(f.record, f.self, { operationId: journal.operationId, expectedSequence: journal.sequence }));
+    assert.equal(done.state, 'restored');
+    return { f, done };
+  };
+  const linked = await restoredRun();
+  const elsewhere = path.join(linked.f.root, 'history-elsewhere');
+  await fs.mkdir(elsewhere, { mode: 0o700 });
+  await fs.symlink(elsewhere, path.join(linked.f.record.stateRoot, 'history'));
+  await assert.rejects(linked.f.prepare(), { code: 'recovery-required', message: /symbolic link/ });
+  assert.deepEqual(await fs.readdir(elsewhere), []);
+
+  const conflicting = await restoredRun();
+  const history = path.join(conflicting.f.record.stateRoot, 'history');
+  await fs.mkdir(history, { mode: 0o700 });
+  await atomicWrite(path.join(history, `${conflicting.done.operationId}.json`), { ...conflicting.done, sequence: conflicting.done.sequence + 1 });
+  await assert.rejects(conflicting.f.prepare(), { code: 'recovery-required', message: /Retained operation identity differs/ });
+  assert.equal((await conflicting.f.engine.read(conflicting.f.record)).operationId, conflicting.done.operationId);
+
+  const clean = await restoredRun();
+  assert.equal((await clean.f.prepare()).state, 'prepared');
 });
