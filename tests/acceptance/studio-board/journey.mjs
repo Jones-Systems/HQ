@@ -157,7 +157,7 @@ export async function journey({ ui, root, report, step, evidence }) {
 
   const placed = await step('Place both versions from Projects', async () => {
     const [first] = await place(ui, project, 0);
-    await ui.click('.hqd-project-scope-change');
+    await ui.click('button[aria-label="Change project (' + projectName + ')"]');
     await detail(ui, project);
     const both = await place(ui, project, 1);
     assert.deepEqual(both[0], first);
@@ -195,7 +195,7 @@ export async function journey({ ui, root, report, step, evidence }) {
   });
   const draft = await step('Prepare private request', () => request(ui, project, mark));
   const before = await step('Read back work before quit', async () => {
-    await ui.click('.hqd-project-scope-change');
+    await ui.click('button[aria-label="Change project (' + projectName + ')"]');
     await gallery(ui);
     const work = await readWork(ui);
     assert.deepEqual(await checkProject(ui, work, project), original);
@@ -218,7 +218,7 @@ export async function journey({ ui, root, report, step, evidence }) {
   });
 
   const { revised, after } = await step('Refresh one new version', async () => {
-    await ui.click('.hqd-project-scope-change');
+    await ui.click('button[aria-label="Change project (' + projectName + ')"]');
     await gallery(ui);
     await ui.visible('.hqs-disclose');
     if (await ui.probe(() => !!document.querySelector('.hqs-disclose[aria-expanded="false"]'))) {
