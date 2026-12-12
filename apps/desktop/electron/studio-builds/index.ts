@@ -1,0 +1,214 @@
+import { createHash } from 'node:crypto';
+import type { Dirent } from 'node:fs';
+import {
+  checkDirectory, child, entries, inspect, issueOf, readTarget, Refusal, segment, selectedRoot, STUDIO_BUILD_LIMITS as limits,
+  type Budget, type Directory, type FileTarget, type StudioBuildIssue,
+} from './files.js';
+import { folderBuild, galleryBuilds, label, type BuildInput, type StudioViewport } from './metadata.js';
+import { pngSize } from './png.js';
+
+export { STUDIO_BUILD_LIMITS, type StudioBuildIssue } from './files.js';
+export type { StudioViewport } from './metadata.js';
+
+/** Main owns this selection and its lifetime. Never pass it through the renderer port. */
+export interface StudioBuildRoot { readonly id: string; readonly path: string; readonly label: string }
+export interface StudioRootStatus {
+  readonly id: string;
+  readonly label: string;
+  readonly state: 'ready' | 'empty' | 'partial' | 'missing' | 'unavailable';
+  readonly issues: readonly StudioBuildIssue[];
+}
+export interface StudioBuildList {
+  readonly complete: boolean;
+  readonly roots: readonly StudioRootStatus[];
+  readonly projects: readonly StudioProject[];
+}
+export interface StudioProject {
+  readonly id: string;
+  readonly rootId: string;
+  readonly title: string;
+  readonly builds: readonly StudioBuild[];
+}
+export interface StudioBuild {
+  readonly id: string;
+  readonly title: string;
+  readonly kind: 'folder' | 'screens' | 'build' | 'gallery';
+  readonly screens: readonly StudioScreen[];
+}
+export interface StudioScreen {
+  readonly id: string;
+  readonly viewId: string;
+  readonly title: string;
+  readonly route: string;
+  readonly viewport: StudioViewport;
+  readonly digest: string;
+  readonly mediaType: 'image/png';
+  readonly bytes: number;
+  readonly w: number;
+  readonly h: number;
+}
+
+interface Location { target: FileTarget; digest: string }
+const sha256 = (value: Uint8Array | string) => createHash('sha256').update(value).digest('hex');
+const opaque = (kind: string, ...parts: string[]) => 'studio-' + kind + '-' + sha256(JSON.stringify(parts));
+const digestOf = (bytes: Uint8Array) => 'sha256:' + sha256(bytes);
+
+async function json(folder: Directory, name: string, budget: Budget): Promise<unknown> {
+  const bytes = await readTarget(await inspect(folder, [name], limits.metadataBytes, budget));
+  try { return JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes)); }
+  catch { throw new Refusal('invalid-metadata'); }
+}
+
+async function scan(root: StudioBuildRoot, directory: Directory, budget: Budget) {
+  const projects: StudioProject[] = [];
+  const locations = new Map<string, Location>();
+  const issues = new Set<StudioBuildIssue>();
+  async function attempt<T>(work: () => Promise<T>, optional = false): Promise<T | undefined> {
+    try { return await work(); }
+    catch (error) {
+      const issue = issueOf(error);
+      if (!optional || issue !== 'missing-file') issues.add(issue);
+      return undefined;
+    }
+  }
+
+  async function project(base: Directory, name: string, direct?: Dirent[]) {
+    const projectId = opaque('project', root.id, name);
+    const builds: StudioBuild[] = [];
+
+    async function add(kind: StudioBuild['kind'], folder: Directory, key: string, input: BuildInput) {
+      const id = opaque('build', projectId, kind, key);
+      const screens: StudioScreen[] = [];
+      for (const item of input.screens) {
+        if (budget.files <= 0) { issues.add('limit'); break; }
+        await attempt(async () => {
+          const target = await inspect(folder, item.path, limits.pngBytes, budget);
+          const bytes = await readTarget(target);
+          const { w, h } = pngSize(bytes);
+          const digest = digestOf(bytes);
+          if (item.digest && item.digest !== digest) throw new Refusal('changed');
+          const screenId = opaque('screen', id, item.key);
+          // The same logical view can have different bytes in every build.
+          const viewId = opaque('view', projectId, kind === 'gallery' ? 'gallery' : 'png', item.key);
+          screens.push({
+            id: screenId, viewId, title: item.title ?? label(target.name.slice(0, -4)) ?? 'Screen',
+            route: item.route ?? '/', viewport: item.viewport ?? { w, h, dpr: 1 },
+            digest, mediaType: 'image/png', bytes: bytes.length, w, h,
+          });
+          locations.set(screenId, { target, digest });
+        });
+      }
+      if (screens.length) builds.push({ id, kind, title: input.title ?? label(key) ?? 'Screens', screens });
+    }
+
+    async function pngFolder(kind: StudioBuild['kind'], folder: Directory, key: string, contents?: Dirent[]) {
+      const files = contents ?? await entries(folder, budget);
+      const names: string[] = [];
+      for (const file of files) {
+        if (file.name.startsWith('.') || !/\.png$/i.test(file.name)) continue;
+        if (segment(file.name) && file.isFile()) names.push(file.name);
+        else issues.add('unsafe-entry');
+      }
+      const manifest = files.some(file => file.name === 'manifest.json')
+        ? await attempt(async () => folderBuild(names, directory.path, await json(folder, 'manifest.json', budget)))
+        : undefined;
+      await add(kind, folder, key, manifest ?? folderBuild(names, directory.path));
+    }
+
+    if (direct) await pngFolder('folder', base, '', direct);
+    const hq = await attempt(() => child(base, '.hq'), true);
+    if (hq) {
+      const screens = await attempt(() => child(hq, 'screens'), true);
+      if (screens) await attempt(() => pngFolder('screens', screens, ''));
+      const versions = await attempt(() => child(hq, 'builds'), true);
+      if (versions) {
+        for (const entry of await attempt(() => entries(versions, budget)) ?? []) {
+          if (entry.name.startsWith('.')) continue;
+          if (entry.isSymbolicLink()) issues.add('unsafe-entry');
+          if (entry.isDirectory()) await attempt(async () => pngFolder('build', await child(versions, entry.name), entry.name));
+        }
+      }
+    }
+    const data = await attempt(() => child(base, 'data'), true);
+    if (data) {
+      const collection = await attempt(() => json(data, 'collection.json', budget), true);
+      if (collection !== undefined) {
+        const gallery = await attempt(async () => galleryBuilds(collection, directory.path, issue => issues.add(issue)));
+        if (gallery) for (const [id, build] of gallery) await add('gallery', base, id, build);
+      }
+    }
+    if (builds.length) projects.push({ id: projectId, rootId: root.id, title: label(name) ?? root.label, builds });
+  }
+
+  const contents = await entries(directory, budget);
+  await project(directory, '', contents);
+  for (const entry of contents) {
+    if (entry.name.startsWith('.')) continue;
+    if (entry.isSymbolicLink()) issues.add('unsafe-entry');
+    if (entry.isDirectory()) await attempt(async () => project(await child(directory, entry.name), entry.name));
+  }
+  await checkDirectory(directory);
+  return { projects, locations, issues: [...issues] };
+}
+
+export class StudioBuildLibrary {
+  readonly #roots: StudioBuildRoot[];
+  readonly #pinned = new Map<string, Directory>();
+  readonly #locations = new Map<string, Location>();
+  #serial = Promise.resolve();
+
+  constructor(roots: readonly StudioBuildRoot[]) {
+    const seen = new Set<string>();
+    if (!Array.isArray(roots) || roots.length > limits.roots) throw new TypeError('Invalid Studio roots');
+    this.#roots = Array.from(roots, root => {
+      if (!root || typeof root.id !== 'string' || !/^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$/.test(root.id)
+        || seen.has(root.id) || typeof root.path !== 'string') throw new TypeError('Invalid Studio root');
+      seen.add(root.id);
+      return { id: root.id, path: root.path, label: label(root.label) ?? 'Selected folder' };
+    });
+  }
+
+  // Bound in-flight file memory and publish each refresh before subsequent reads.
+  #run<T>(operation: () => Promise<T>): Promise<T> {
+    const next = this.#serial.then(operation);
+    this.#serial = next.then(() => {}, () => {});
+    return next;
+  }
+
+  list(): Promise<StudioBuildList> {
+    return this.#run(async () => {
+      const roots: StudioRootStatus[] = [], projects: StudioProject[] = [];
+      const budget: Budget = { ...limits };
+      this.#locations.clear();
+      for (const root of this.#roots) {
+        const { id, label } = root;
+        try {
+          const directory = this.#pinned.get(id) ?? await selectedRoot(root.path);
+          this.#pinned.set(id, directory);
+          const result = await scan(root, directory, budget);
+          projects.push(...result.projects);
+          for (const [key, location] of result.locations) this.#locations.set(key, location);
+          roots.push({ id, label, state: result.issues.length ? 'partial' : result.projects.length ? 'ready' : 'empty',
+            issues: result.issues });
+        } catch (error) {
+          const issue = issueOf(error);
+          roots.push({ id, label, state: issue === 'missing-file' ? 'missing' : issue === 'limit' ? 'partial' : 'unavailable',
+            issues: [issue] });
+        }
+      }
+      return { roots, projects, complete: roots.every(root => root.state === 'ready' || root.state === 'empty') };
+    });
+  }
+
+  read(screenId: string, digest: string): Promise<Uint8Array> {
+    return this.#run(async () => {
+      try {
+        const location = this.#locations.get(screenId);
+        if (!location || location.digest !== digest) throw new Refusal('changed');
+        const bytes = await readTarget(location.target);
+        if (digestOf(bytes) !== digest) throw new Refusal('changed');
+        return bytes;
+      } catch { throw new Error('Studio screen unavailable. Refresh the library.'); }
+    });
+  }
+}
