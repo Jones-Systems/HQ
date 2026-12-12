@@ -5,12 +5,67 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { describe, it } from 'node:test';
-import { createElement as h } from 'react';
+import { createElement as h, type KeyboardEvent } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { hotspotLetter, stepMotion, FlowsWorkspace } from '../src/views.ts';
+import { hotspotLetter, stepKeys, stepMotion, FlowsWorkspace } from '../src/views.ts';
 import { checkout } from './fixtures.ts';
 
 const player = () => renderToStaticMarkup(h(FlowsWorkspace, { flow: checkout(), mode: 'player' }));
+
+describe('saved-flow playback', () => {
+  const flow = checkout();
+  const previews = { label: 'Fixture', previewUrl: () => 'blob:screen' };
+  const ui = { review: () => h('div'), focus: () => h('div') };
+
+  it('keeps the filmstrip and direct actions outside the closed disclosure, with one rating and restart inside', () => {
+    const markup = renderToStaticMarkup(h(FlowsWorkspace, { flow, previews, ui, library: 'saved', onRate: () => {}, onModeChange: () => {} }));
+    const [main, details] = markup.split('<summary>Playback details</summary>');
+    assert.ok(main && details);
+    assert.match(main, /data-player-layout="portrait"/);
+    assert.match(main, /data-stage="true"[^>]*tabindex="0"/);
+    assert.match(main, /data-player-previous.*data-player-next.*data-player-comment.*data-hotspot-toggle.*data-player-focus/s);
+    assert.equal((main.match(/data-play-from=/gu) ?? []).length, flow.screens.length);
+    assert.equal((main.match(/<img\b[^>]*data-hq-content="captured"/gu) ?? []).length, flow.screens.length);
+    assert.doesNotMatch(main, /data-rate-flow|data-player-restart|data-flow-modes|<details[^>]* open=/);
+    assert.match(details, /data-player-restart.*5 screens · 9 links.*data-rate-flow.*C Comment.*data-capture-details.*data-player-history/s);
+  });
+
+  it('labels the same still differently in a sample and a saved project, without promoting playback to native evidence', () => {
+    const sample = renderToStaticMarkup(h(FlowsWorkspace, { flow, previews, library: 'sample' }));
+    const saved = renderToStaticMarkup(h(FlowsWorkspace, { flow, previews, library: 'saved' }));
+    assert.match(sample, /data-player-source="sample"><strong>Sample screen</);
+    assert.match(sample, /data-playback="sample">Fictional screens for this session only/);
+    assert.doesNotMatch(sample, /Saved capture|data-playback="recorded"/);
+    assert.match(saved, /data-player-source="capture"><strong>Saved capture</);
+    assert.match(saved, /alt="Saved capture of Cart"/);
+    for (const output of [sample, saved]) {
+      assert.match(output, /data-evidence="web-approximation">Web approximation of an iOS design — not native evidence/);
+      assert.match(output, /aspect-ratio:390 \/ 844.*object-fit:contain/s);
+    }
+  });
+
+  it('keeps a wide capture full width even in a phone flow, and a missing capture unavailable for review', () => {
+    const wide = { ...flow, screens: flow.screens.map(screen => ({ ...screen, viewport: { w: 844, h: 390, dpr: 1 } })) };
+    const markup = renderToStaticMarkup(h(FlowsWorkspace, { flow: wide, previews, library: 'saved' }));
+    assert.match(markup, /data-player-layout="standard".*aspect-ratio:844 \/ 390.*object-fit:contain/s);
+    const missing = renderToStaticMarkup(h(FlowsWorkspace, { flow, ui, library: 'saved',
+      previews: { label: 'Missing', previewUrl: () => null, unavailableReason: () => 'Image unavailable' } }));
+    assert.match(missing, /data-player-source="unavailable"/);
+    assert.match(missing, /data-player-comment="true" disabled=""[^>]*title="Image unavailable"/);
+  });
+
+  it('moves focus with vertical filmstrip keys without intercepting vertical scrolling on the stage', () => {
+    const order = flow.screens.map(screen => screen.id);
+    const moves: string[] = [];
+    const show = (id: string) => moves.push(`show ${id}`);
+    const strip = stepKeys(order, order[1]!, show, id => moves.push(`focus ${id}`));
+    const key = (key: string) => ({ key, preventDefault() { moves.push('handled'); } } as KeyboardEvent<HTMLElement>);
+    stepKeys(order, order[1]!, show)(key('ArrowDown'));
+    strip(key('ArrowDown'));
+    strip(key('ArrowUp'));
+    assert.deepEqual(moves, ['handled', 'show checkout', 'focus checkout', 'handled', 'show cart', 'focus cart']);
+  });
+});
 
 describe('hotspots over a capture', () => {
   it('letters them A, B, C… and carries on past Z', () => {

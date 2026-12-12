@@ -215,14 +215,17 @@ function FlowLibrary({ context, navigate, workspace, state, surface, sub, subExp
             </option>)}
           </optgroup>}
         </Select> : <h2 className="hqd-flows__title" title={flow?.title}>{flow?.title ?? 'Flows'}</h2>}
-      <FlowAuthoring store={{
-        project: context.id, repository, readContent: () => workspace.readContent(context), changed: () => workspace.contentEvents.notify(context.id),
-      }} flow={flow} readCapture={readCapture} currentScreen={current ?? null}
-        onSaved={onSaved} onProjects={projects} />
+      {flow && <FlowModeSwitch mode={mode} onChange={navigateSub} />}
+      <div className="hqd-flow-library__authoring">
+        <FlowAuthoring store={{
+          project: context.id, repository, readContent: () => workspace.readContent(context), changed: () => workspace.contentEvents.notify(context.id),
+        }} flow={flow} readCapture={readCapture} currentScreen={current ?? null}
+          onSaved={onSaved} onProjects={projects} />
+      </div>
     </div>
     {flow ? <FlowsWorkspace key={`${flow.id}/${selection.generation}`} flow={flow} previews={previews} ui={ui} {...rate}
       initialScreenId={current} onScreenChange={(screen) => remember(flow, screen)}
-      mode={mode} onModeChange={navigateSub} modeSwitcher={<FlowModeSwitch mode={mode} onChange={navigateSub} />}
+      mode={mode} onModeChange={navigateSub} library={workspace.storageTag.status === 'sample' ? 'sample' : 'saved'}
       {...(openLive ? { onOpenLive: openLive } : {})} />
       : missing ? <InlineNotice tone="warning" title="This flow isn’t available in this project.">
         {flows.length ? 'Choose another saved flow.' : 'Open its project or create a flow here.'}

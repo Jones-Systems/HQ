@@ -15,7 +15,7 @@ import {
 import type { FlowDocument, HotspotId, Screen, ScreenId, ScreenPreviewPort } from './contract.ts';
 import { rectStyle } from './authoring.ts';
 import { describeResolution, type EdgeResolution, type FlowIndex } from './edges.ts';
-import { NODE_HEIGHT, NODE_WIDTH, layoutFlowMap } from './map.ts';
+import { NODE_HEIGHT, layoutFlowMap } from './map.ts';
 import { validateFlow, type FlowIssue } from './model.ts';
 import { createPlayer, type Player, type PlayerAction, type PlayerState, type PlayerStep } from './player.ts';
 import { FAKE_PREVIEWS } from './fakes.ts';
@@ -96,7 +96,7 @@ export function stepMotion(declared: string | null, direction: 'forward' | 'back
   }
 }
 /** The map never shrinks below this share of its natural size; a narrower column scrolls instead. */
-const MAP_MIN_SCALE = 0.62;
+const MAP_MIN_SCALE = { regular: 0.62, compact: 0.75 };
 const ARROWS = [{ variant: '', className: 'hqd-flows__arrow' }, { variant: '-active', className: 'hqd-flows__arrow is-active' }, { variant: '-broken', className: 'hqd-flows__arrow is-broken' }] as const;
 const STEP_KEYS: ReadonlySet<string> = new Set(['ArrowLeft', 'ArrowRight', 'Home', 'End']);
 
@@ -171,7 +171,10 @@ export interface FlowMapViewProps {
 }
 
 export function FlowMapView({ flow, onPlayFrom, currentScreenId = null, previousScreenId = null, traversed = null, motion = NO_MOTION, embedded = false }: FlowMapViewProps): ReactElement {
-  const map = useMemo(() => layoutFlowMap(flow), [flow]);
+  const interactive = onPlayFrom !== undefined;
+  const [narrow, setNarrow] = useState(false);
+  const density = interactive && narrow ? 'compact' : 'regular';
+  const map = useMemo(() => layoutFlowMap(flow, density), [flow, density]);
   const names = useMemo(() => screenNames(flow), [flow]);
   const titleId = `flow-map-${flow.id}`;
   const linked = map.edges.length > 0;
@@ -179,6 +182,18 @@ export function FlowMapView({ flow, onPlayFrom, currentScreenId = null, previous
   const scroller = useRef<HTMLDivElement>(null);
   const drawn = useRef<number | null | undefined>(undefined);
   const shownAt = useRef<ScreenId | null | undefined>(undefined);
+
+  // Reduce the Board's gaps before scaling down its text. Canvas keeps its intrinsic map size.
+  useLayoutEffect(() => {
+    const box = scroller.current;
+    if (!box || !interactive) return;
+    const measure = () => setNarrow(box.clientWidth > 0 && box.clientWidth < 840);
+    measure();
+    if (typeof ResizeObserver === 'undefined') return;
+    const observer = new ResizeObserver(measure);
+    observer.observe(box);
+    return () => observer.disconnect();
+  }, [interactive]);
 
   // The followed link draws in from the screen that was left toward the one now showing. The first render only
   // highlights, and nothing is drawn under reduced motion (the caller's `animate` then does nothing).
@@ -202,27 +217,27 @@ export function FlowMapView({ flow, onPlayFrom, currentScreenId = null, previous
     const node = map.nodes.find((item) => item.screenId === currentScreenId);
     const before = shownAt.current;
     shownAt.current = currentScreenId;
-    if (before === currentScreenId || !box || !node || !svg.current || box.scrollWidth <= box.clientWidth) return;
+    if (!box || !node || !svg.current || box.scrollWidth <= box.clientWidth) return;
     const scale = svg.current.getBoundingClientRect().width / map.width;
-    box.scrollTo({ left: Math.max(0, (node.x + NODE_WIDTH / 2) * scale - box.clientWidth / 2), behavior: before === undefined || motion.reduced ? 'auto' : 'smooth' });
-  }, [currentScreenId]);
+    box.scrollTo({ left: Math.max(0, (node.x + map.nodeWidth / 2) * scale - box.clientWidth / 2),
+      behavior: before === undefined || before === currentScreenId || motion.reduced ? 'auto' : 'smooth' });
+  }, [currentScreenId, map]);
 
   const arrow = (variant: string): string => `${titleId}-arrow${variant}`;
   const edgeMarker = (resolution: EdgeResolution['status'], active: boolean): string => `url(#${arrow(resolution === 'broken' ? '-broken' : active ? '-active' : '')})`;
-  const interactive = onPlayFrom !== undefined;
   return h('section', { 'aria-labelledby': titleId, 'data-flow-map': flow.id, className: embedded ? 'hqd-flows__map is-embedded' : 'hqd-flows__map', ...(embedded ? {} : { style: panel }) },
     h('h2', { id: titleId, className: embedded ? 'hqd-flows__sr' : 'hqd-flows__map-title', ...(embedded ? {} : { style: { fontSize: 15, margin: '0 0 8px' } }) }, `${flow.title} — flow map`),
-    h('div', { className: 'hqd-flows__map-scroll', ref: scroller, ...(embedded ? {} : { style: { overflowX: 'auto' } }) },
+    h('div', { className: 'hqd-flows__map-scroll', 'data-map-density': density, ref: scroller, ...(embedded ? {} : { style: { overflowX: 'auto' } }) },
       h('svg', {
         ref: svg, className: 'hqd-flows__svg', role: interactive ? 'group' : 'img', 'aria-label': `Flow map with ${map.nodes.length} screens and ${map.edges.length} links`,
         viewBox: `0 0 ${map.width} ${map.height}`, width: map.width, height: map.height,
-        style: { display: 'block', maxWidth: '100%', height: 'auto', ...(interactive ? { minWidth: Math.round(map.width * MAP_MIN_SCALE) } : {}) },
+        style: { display: 'block', maxWidth: '100%', height: 'auto', ...(interactive ? { minWidth: Math.round(map.width * MAP_MIN_SCALE[density]) } : {}) },
       },
       h('defs', null,
         ARROWS.map(({ variant, className }) =>
           h('marker', { key: variant, id: arrow(variant), viewBox: '0 0 10 10', refX: 9, refY: 5, markerWidth: 6, markerHeight: 6, orient: 'auto' },
             h('path', { className, d: 'M0,0 L10,5 L0,10 z', fill: variant === '-broken' ? 'var(--hq-danger, #c62828)' : 'currentColor' }))),
-        h('clipPath', { id: `${titleId}-clip` }, h('rect', { x: 8, y: 0, width: NODE_WIDTH - 16, height: NODE_HEIGHT }))),
+        h('clipPath', { id: `${titleId}-clip` }, h('rect', { x: 8, y: 0, width: map.nodeWidth - 16, height: NODE_HEIGHT }))),
       map.edges.map((edge) => {
         if (!edge.segment) return null;
         const active = traversed?.edgeId === edge.id;
@@ -246,8 +261,8 @@ export function FlowMapView({ flow, onPlayFrom, currentScreenId = null, previous
             onKeyDown: (event: KeyboardEvent<SVGGElement>) => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); open(); } } } : {}),
         },
         h('title', null, `${name} — ${node.route}`),
-        current ? h('rect', { className: 'hqd-flows__node-ring', x: -4, y: -4, width: NODE_WIDTH + 8, height: NODE_HEIGHT + 8, rx: 10, fill: 'none' }) : null,
-        h('rect', { className: 'hqd-flows__node-box', width: NODE_WIDTH, height: NODE_HEIGHT, rx: 6, fill: 'var(--background)', stroke: node.isStart || current ? 'var(--accent)' : 'var(--line)', strokeWidth: node.isStart || current ? 2 : 1, strokeDasharray: node.reachable ? undefined : '3 3' }),
+        current ? h('rect', { className: 'hqd-flows__node-ring', x: -4, y: -4, width: map.nodeWidth + 8, height: NODE_HEIGHT + 8, rx: 10, fill: 'none' }) : null,
+        h('rect', { className: 'hqd-flows__node-box', width: map.nodeWidth, height: NODE_HEIGHT, rx: 6, fill: 'var(--background)', stroke: node.isStart || current ? 'var(--accent)' : 'var(--line)', strokeWidth: node.isStart || current ? 2 : 1, strokeDasharray: node.reachable ? undefined : '3 3' }),
         h('g', { clipPath: `url(#${titleId}-clip)` },
           h('text', { className: 'hqd-flows__node-name', x: 10, y: 24, fill: 'currentColor', fontSize: 13, fontWeight: 600 }, name),
           h('text', { className: 'hqd-flows__node-meta', x: 10, y: 44, fill: 'currentColor', fontSize: 11, opacity: 0.7 }, stateLabel(node.state) ?? routeTail(node.route)),
@@ -292,14 +307,17 @@ const phoneSized = (viewport: Screen['viewport'], platform: FlowDocument['platfo
   platform === 'ios' || platform === 'android' || (viewport.w <= 480 && viewport.h > viewport.w);
 
 /** Arrow keys and Home/End move through the screen list; the handler is shared by the filmstrip and the player. */
-function stepKeys(order: readonly ScreenId[], current: ScreenId | null, show: (screenId: ScreenId) => void, moved?: (screenId: ScreenId) => void) {
+export function stepKeys(order: readonly ScreenId[], current: ScreenId | null, show: (screenId: ScreenId) => void, focusThumb?: (screenId: ScreenId) => void) {
   return (event: KeyboardEvent<HTMLElement>): void => {
-    if (event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey || !STEP_KEYS.has(event.key)) return;
+    if (event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+    const key = focusThumb && event.key === 'ArrowDown' ? 'ArrowRight'
+      : focusThumb && event.key === 'ArrowUp' ? 'ArrowLeft' : event.key;
+    if (!STEP_KEYS.has(key)) return;
     event.preventDefault();
-    const target = stepTarget(order, current, event.key);
+    const target = stepTarget(order, current, key);
     if (target === null) return;
     show(target);
-    moved?.(target);
+    focusThumb?.(target);
   };
 }
 
@@ -312,6 +330,8 @@ export function hotspotLetter(at: number): string {
 export interface PrototypePlayerViewProps {
   readonly player: Player;
   readonly filmstrip?: ReactNode;
+  readonly flowDetails?: ReactNode;
+  readonly sample?: boolean;
   readonly state: PlayerState;
   readonly dispatch: (action: PlayerAction) => void;
   readonly previews?: ScreenPreviewPort;
@@ -320,7 +340,7 @@ export interface PrototypePlayerViewProps {
   readonly ui?: FlowsUi;
 }
 
-export function PrototypePlayerView({ player, state, dispatch, filmstrip, previews = FAKE_PREVIEWS, onOpenLive, ui }: PrototypePlayerViewProps): ReactElement {
+export function PrototypePlayerView({ player, state, dispatch, filmstrip, flowDetails, sample = false, previews = FAKE_PREVIEWS, onOpenLive, ui }: PrototypePlayerViewProps): ReactElement {
   const motion = ui?.motion ?? NO_MOTION;
   const names = useMemo(() => screenNames(player.flow), [player.flow]);
   const sequence = useMemo(() => screenSequence(player.flow), [player.flow]);
@@ -331,6 +351,11 @@ export function PrototypePlayerView({ player, state, dispatch, filmstrip, previe
   const notice = playerNotice(state);
   const preview = screen ? previews.previewUrl(screen) : null;
   const name = screen ? names.get(screen.id) ?? screen.title : '';
+  const source = sample ? 'sample' : !preview ? 'unavailable' : screen?.captureDigest ? 'capture' : 'preview';
+  const imageLabel = sample ? 'Sample screen' : source === 'capture' ? 'Saved capture' : 'Screen preview';
+  const playbackText = sample ? 'Fictional screens for this session only.'
+    : player.flow.id.startsWith('interactive-') ? 'Saved captures are still images recorded from the live preview, not the live page.'
+    : 'Saved captures are still images of pinned project versions.';
   const phone = screen ? phoneSized(screen.viewport, player.flow.platform) : false;
   const hotspots = screen ? player.hotspotsOn(screen.id) : [];
   const [focused, setFocused] = useState(false);
@@ -419,20 +444,45 @@ export function PrototypePlayerView({ player, state, dispatch, filmstrip, previe
       : h('p', { role: notice.tone === 'danger' ? 'alert' : 'status', className: 'hqd-flows__muted', 'data-tone': notice.tone },
         notice.detail === undefined ? notice.title : `${notice.title}: ${notice.detail}`));
 
+  const restartButton = control('data-player-restart', ui?.action ? 'Restart' : 'Start', 'R', 'Restart at the start screen (R)', restart);
+  const shortcuts = h('p', { className: 'hqd-flows__keys' }, '← → Step · R Restart', linked ? ' · H Links' : '', ui?.review ? ' · C Comment' : '', ui?.focus ? ' · F Focus' : '');
+  const details = focused ? shortcuts : h('details', { className: 'hqd-flows__disclosure hqd-flows__more' },
+    h('summary', null, 'Playback details'),
+    flowDetails ? h('div', { className: 'hqd-flows__actions' }, restartButton, flowDetails) : null,
+    shortcuts,
+    linked ? null : h('p', { className: 'hqd-flows__muted', 'data-no-links': true, 'data-player-unlinked': true },
+      'No links are recorded between these screens. Back and Next follow the saved order.'),
+    state.notice?.kind === 'miss' ? h('p', { className: 'hqd-flows__muted', 'data-player-miss': true }, `No hotspot at ${Math.round(state.notice.point.x)}, ${Math.round(state.notice.point.y)}.`) : null,
+    screen && onOpenLive ? h('div', { className: 'hqd-flows__live' },
+      h('button', { type: 'button', className: 'hq-btn hq-btn--secondary hq-btn--sm', 'data-open-live': screen.id, onClick: () => onOpenLive(screen) }, 'Show this page in the live preview'),
+      h('span', { className: 'hqd-flows__muted' }, 'The open preview may differ from this capture.')) : null,
+    screen ? h('details', { className: 'hqd-flows__disclosure', 'data-capture-details': true },
+      h('summary', null, 'Capture details'),
+      h('dl', { className: 'hqd-flows__facts' },
+        ...([['Route', screen.route], ['State', stateLabel(screen.state) ?? 'none'], ['Viewport', `${screen.viewport.w} × ${screen.viewport.h} @${screen.viewport.dpr}x`],
+          ['Version', screen.versionId], ['Capture', screen.captureDigest ?? 'none recorded']] as const).flatMap(([term, value]) => [
+          h('dt', { key: `${term}-t` }, term), h('dd', { key: `${term}-d` }, h('code', null, value))]))) : null,
+    h('details', { className: 'hqd-flows__disclosure', 'data-player-history': true },
+      h('summary', null, `Playback history (${state.steps.length})`),
+      h('ol', { 'aria-label': 'Prototype steps', className: 'hqd-flows__history' },
+        state.steps.map((step) => h('li', { key: step.index, 'data-step': step.index, 'data-step-outcome': step.outcome.kind, 'data-evidence': step.evidence.kind },
+          stepText(step, player.index, names), ' ', h('em', { className: 'hqd-flows__muted' }, `(${step.evidence.label})`))))));
+  const portrait = !focused && filmstrip && screen && screen.viewport.h > screen.viewport.w;
   const content = h('section', { className: 'hqd-flows__player', 'aria-label': `${player.flow.title} prototype player`,
+    'data-player-layout': portrait ? 'portrait' : 'standard',
     'data-player': player.flow.id, 'data-current': state.current ?? '', onKeyDown },
     h('div', { className: 'hqd-flows__toolbar', role: 'group', 'aria-label': 'Screen playback' },
+      screen ? h('p', { className: 'hqd-flows__position', 'aria-live': 'polite', 'aria-atomic': true, 'data-player-position': position + 1 },
+        h('strong', { title: name }, name), h('span', { className: 'hqd-flows__muted' }, `${position + 1} / ${sequence.length}`)) : null,
       control(canReturn ? 'data-player-back' : 'data-player-previous', 'Back', 'ArrowLeft',
         canReturn ? 'Return along the link you followed (←)' : 'Previous screen (←)', back,
         canReturn || previous ? null : 'This is the first screen.', 'secondary'),
       control('data-player-next', 'Next', 'ArrowRight', 'Next screen in saved order (→)', advance, next ? null : 'This is the last screen.', 'primary'),
-      control('data-player-restart', ui?.action ? 'Restart' : 'Start', 'R', 'Restart at the start screen (R)', restart),
-      screen ? h('p', { className: 'hqd-flows__position', 'aria-live': 'polite', 'data-player-position': position + 1 },
-        h('strong', { title: name }, name), h('span', { className: 'hqd-flows__muted' }, `${position + 1} / ${sequence.length}`)) : null,
+      !flowDetails || focused ? restartButton : null,
+      ui?.review && screen ? control('data-player-comment', 'Comment', 'C', sample ? 'Mark this sample screen (C)' : 'Mark this saved screen (C)', () => setReviewing(screen),
+        screen.captureDigest && preview ? null : previews.unavailableReason?.(screen) || 'A saved capture is required to comment.', 'secondary') : null,
       linked ? control('data-hotspot-toggle', 'Links', 'H', 'Show or hide clickable areas (H)', toggleLinks,
         hotspots.length ? null : 'There are no links on this screen.', 'ghost', showHotspots) : null,
-      ui?.review && screen ? control('data-player-comment', 'Comment', 'C', 'Mark this saved screen (C)', () => setReviewing(screen),
-        screen.captureDigest && preview ? null : 'A saved capture is required to comment.') : null,
       ui?.focus ? control('data-player-focus', focused ? 'Exit focus' : 'Focus', 'F', focused ? 'Exit focus (Esc)' : 'Focus on the player (F)', toggleFocus) : null),
     noticeView,
     screen ? h('div', { className: 'hqd-flows__stage', 'data-stage': true, 'data-hotspots': showHotspots ? 'on' : 'off', 'data-phone': phone ? 'true' : undefined, ref: stage, tabIndex: 0, role: 'group', 'aria-label': 'Screen preview. Use arrow keys to step and R to restart.' },
@@ -443,7 +493,7 @@ export function PrototypePlayerView({ player, state, dispatch, filmstrip, previe
           background: '#ffffff', color: '#1a1a1a', overflow: 'hidden',
           border: '1px solid var(--hq-border-control, #9ba5b5)', borderRadius: 2,
         } },
-          preview ? h('img', { src: preview, alt: `Saved capture of ${name}`, draggable: false, style: { position: 'absolute', inset: 0, width: '100%', height: '100%', objectFit: 'contain', objectPosition: 'center', pointerEvents: 'none' } })
+          preview ? h('img', { src: preview, alt: `${imageLabel} of ${name}`, draggable: false, style: { position: 'absolute', inset: 0, width: '100%', height: '100%', objectFit: 'contain', objectPosition: 'center', pointerEvents: 'none' } })
             : h('span', { 'data-capture-missing': true, style: { position: 'absolute', inset: 0, display: 'grid', placeContent: 'center', gap: 4, padding: 16, textAlign: 'center', fontSize: 13, pointerEvents: 'none' } },
               h('strong', null, name), h('span', null, previews.unavailableReason?.(screen) ?? 'No capture image is available for this screen.')),
           // Over a capture the player draws lines and a letter chip only: no fill, no destination text, no motion.
@@ -462,13 +512,12 @@ export function PrototypePlayerView({ player, state, dispatch, filmstrip, previe
               },
             }, h('span', { className: 'hqd-flows__hotspot-chip', 'aria-hidden': true }, letter));
           })))) : null,
-    h('p', { className: 'hqd-flows__sr', 'data-playback': 'recorded' }, player.flow.id.startsWith('interactive-')
-      ? 'Saved captures are still images recorded from the live preview, not the live page.' : 'Saved captures are still images of pinned project versions.'),
+    h('p', { className: 'hqd-flows__sr', 'data-playback': sample ? 'sample' : 'recorded' }, playbackText),
     screen && hotspots.length > 0 ? h('div', { className: 'hqd-flows__link-row', hidden: !showHotspots, role: 'group', 'aria-label': `Links on ${name}` },
       h('span', { className: 'hqd-flows__label' }, 'Links'),
       hotspots.map((hotspot, at) => {
         const edge = player.edgeFor(hotspot.id)!;
-        const how = hotspot.transition.animation === 'instant' ? '' : ` · ${hotspot.transition.animation} ${hotspot.transition.durationMs}`;
+        const how = hotspot.transition.animation === 'instant' ? '' : ` · ${hotspot.transition.animation} ${hotspot.transition.durationMs} ms`;
         const text = `${hotspotLetter(at)} · ${hotspot.label} → ${targetText(edge.resolution, player.index, names)}${how}`;
         return h('button', { key: hotspot.id, type: 'button', className: 'hqd-flows__link-chip', 'data-link-edge': edge.id, 'data-resolution': edge.resolution.status, 'data-hot': hot === hotspot.id ? 'true' : undefined, title: text,
           onClick: () => activate(hotspot.id), onMouseEnter: () => setHot(hotspot.id), onMouseLeave: () => setHot(null), onFocus: () => setHot(hotspot.id), onBlur: () => setHot(null) },
@@ -476,27 +525,10 @@ export function PrototypePlayerView({ player, state, dispatch, filmstrip, previe
       })) : null,
     !focused ? filmstrip : null,
     h('div', { className: 'hqd-flows__footer' },
-      h('p', { className: 'hqd-flows__evidence', role: 'note', 'data-evidence': player.evidence.kind }, player.evidence.label),
-      h('span', { className: 'hqd-flows__keys' }, '← → Step · R Restart', linked ? ' · H Links' : '', ui?.focus ? ' · F Focus' : '')),
-    !focused ? h('details', { className: 'hqd-flows__disclosure hqd-flows__more' },
-      h('summary', null, 'Playback details'),
-      linked ? null : h('p', { className: 'hqd-flows__muted', 'data-no-links': true, 'data-player-unlinked': true },
-        'No links are recorded between these screens. Back and Next follow the saved order.'),
-    state.notice?.kind === 'miss' ? h('p', { className: 'hqd-flows__muted', 'data-player-miss': true }, `No hotspot at ${Math.round(state.notice.point.x)}, ${Math.round(state.notice.point.y)}.`) : null,
-    screen && onOpenLive ? h('div', { className: 'hqd-flows__live' },
-      h('button', { type: 'button', className: 'hq-btn hq-btn--secondary hq-btn--sm', 'data-open-live': screen.id, onClick: () => onOpenLive(screen) }, 'Show this page in the live preview'),
-      h('span', { className: 'hqd-flows__muted' }, 'The live page is current and may differ from this capture.')) : null,
-    screen ? h('details', { className: 'hqd-flows__disclosure', 'data-capture-details': true },
-      h('summary', null, 'Capture details'),
-      h('dl', { className: 'hqd-flows__facts' },
-        ...([['Route', screen.route], ['State', stateLabel(screen.state) ?? 'none'], ['Viewport', `${screen.viewport.w} × ${screen.viewport.h} @${screen.viewport.dpr}x`],
-          ['Version', screen.versionId], ['Capture', screen.captureDigest ?? 'none recorded']] as const).flatMap(([term, value]) => [
-          h('dt', { key: `${term}-t` }, term), h('dd', { key: `${term}-d` }, h('code', null, value))]))) : null,
-    h('details', { className: 'hqd-flows__disclosure', 'data-player-history': true },
-      h('summary', null, `Playback history (${state.steps.length})`),
-      h('ol', { 'aria-label': 'Prototype steps', className: 'hqd-flows__history' },
-        state.steps.map((step) => h('li', { key: step.index, 'data-step': step.index, 'data-step-outcome': step.outcome.kind, 'data-evidence': step.evidence.kind },
-          stepText(step, player.index, names), ' ', h('em', { className: 'hqd-flows__muted' }, `(${step.evidence.label})`)))))) : null);
+      h('div', { className: 'hqd-flows__source', 'data-player-source': source },
+        sample || source === 'capture' ? h('strong', null, imageLabel) : null,
+        h('p', { className: 'hqd-flows__evidence', role: 'note', 'data-evidence': player.evidence.kind }, player.evidence.label)),
+      details));
   if (reviewing && ui?.review) return ui.review(reviewing, () => {
     focusReturn.current = true;
     setReviewing(null);
@@ -520,7 +552,7 @@ export function usePrototypePlayer(flow: FlowDocument, initialScreenId?: ScreenI
 
 // --- filmstrip ---------------------------------------------------------------------------------
 
-/** One scrollable row with one tab stop. A selected thumbnail needs no measured indicator. */
+/** One tab stop in either orientation. Scroll only this strip, never the whole workspace. */
 function Filmstrip({ flow, current, previews, onShow, motion }: {
   readonly flow: FlowDocument; readonly current: ScreenId | null; readonly previews: ScreenPreviewPort; readonly onShow: (screenId: ScreenId) => void; readonly motion: FlowsMotion;
 }): ReactElement {
@@ -530,15 +562,23 @@ function Filmstrip({ flow, current, previews, onShow, motion }: {
   const scroller = useRef<HTMLElement>(null);
   const focusable = current !== null && order.includes(current) ? current : order[0];
 
-  // Scroll only the strip, including on a restored selection far from the first screen.
   useLayoutEffect(() => {
     const box = scroller.current;
     const button = box?.querySelector<HTMLElement>('[aria-current="step"]');
     if (!box || !button) return;
-    const bounds = box.getBoundingClientRect();
-    const rect = button.getBoundingClientRect();
-    const by = rect.left < bounds.left ? rect.left - bounds.left - 8 : rect.right > bounds.right ? rect.right - bounds.right + 8 : 0;
-    if (by !== 0) box.scrollBy?.({ left: by, behavior: motion.reduced ? 'auto' : 'smooth' });
+    const reveal = () => {
+      const bounds = box.getBoundingClientRect();
+      const rect = button.getBoundingClientRect();
+      const left = rect.left < bounds.left ? rect.left - bounds.left - 8 : rect.right > bounds.right ? rect.right - bounds.right + 8 : 0;
+      const top = rect.top < bounds.top ? rect.top - bounds.top - 8 : rect.bottom > bounds.bottom ? rect.bottom - bounds.bottom + 8 : 0;
+      if (left || top) box.scrollBy?.({ left, top, behavior: motion.reduced ? 'auto' : 'smooth' });
+    };
+    reveal();
+    if (typeof ResizeObserver === 'undefined') return;
+    const observer = new ResizeObserver(reveal);
+    observer.observe(box);
+    if (box.firstElementChild) observer.observe(box.firstElementChild);
+    return () => observer.disconnect();
   }, [current, order, motion.reduced]);
 
   const focusThumb = (screenId: ScreenId) => [...(scroller.current?.querySelectorAll<HTMLElement>('[data-play-from]') ?? [])]
@@ -585,6 +625,8 @@ export interface FlowsWorkspaceProps {
   readonly initialScreenId?: ScreenId;
   readonly onScreenChange?: (id: ScreenId) => void;
   readonly flow: FlowDocument;
+  /** In the saved-flow library the caller's persistent bar owns the picker, view switch and editor. */
+  readonly library?: 'sample' | 'saved';
   readonly previews?: ScreenPreviewPort;
   readonly onOpenLive?: (screen: Screen) => void;
   /** Pinned project versions, shown as chips under the title. Omit when the caller has not checked them. */
@@ -605,7 +647,7 @@ export interface FlowsWorkspaceProps {
 }
 
 /** Screens, player, map and issues for one flow. `key` the component by flow id to reset playback. */
-export function FlowsWorkspace({ flow, initialScreenId, onScreenChange, previews = FAKE_PREVIEWS, onOpenLive, pins, switcher, onRate, rated = false, ui, mode = 'player', onModeChange, modeSwitcher }: FlowsWorkspaceProps): ReactElement {
+export function FlowsWorkspace({ flow, initialScreenId, onScreenChange, previews = FAKE_PREVIEWS, onOpenLive, pins, switcher, onRate, rated = false, ui, mode = 'player', onModeChange, modeSwitcher, library }: FlowsWorkspaceProps): ReactElement {
   const motion = ui?.motion ?? NO_MOTION;
   const { player, state, dispatch } = usePrototypePlayer(flow, initialScreenId);
   const root = useRef<HTMLDivElement>(null);
@@ -629,6 +671,13 @@ export function FlowsWorkspace({ flow, initialScreenId, onScreenChange, previews
   const show = (screenId: ScreenId) => dispatch({ type: 'start', screenId });
   // Opening a screen from another view lands in the player on that screen, so the three views and the player agree on where you are.
   const open = (screenId: ScreenId) => { focusSelection.current = true; show(screenId); onModeChange?.('player'); };
+  const titleRow = h('div', { className: 'hqd-flows__title-row' },
+    library ? null : h('h2', { className: 'hqd-flows__title' }, flow.title),
+    h('span', { className: 'hqd-flows__chip', 'data-platform': flow.platform }, PLATFORM_LABELS[flow.platform]),
+    h('span', { className: 'hqd-flows__counts' }, `${plural(flow.screens.length, 'screen')} · ${plural(flow.hotspots.length, 'link')}`),
+    onRate ? h('button', { type: 'button', className: 'hq-btn hq-btn--secondary hq-btn--sm hqd-flows__rate', 'data-rate-flow': true, 'data-queued': rated ? 'true' : undefined, onClick: onRate,
+      title: rated ? 'This flow is waiting in Taste. Open Taste from the notification, or send it again to check.' : 'Send this flow to Taste for a rating' },
+    icon(rated ? 'check' : 'star'), rated ? 'Waiting in Taste' : 'Rate this flow') : null);
   const body = mode === 'storyboards' ? h(FlowStoryboards, { flow, previews, onShow: open, current: state.current })
     : mode === 'outline' ? h(FlowOutline, { flow, onShow: open, current: state.current })
       : mode === 'board' ? h('div', { className: 'hqd-flows__board', 'data-flow-board': true },
@@ -636,18 +685,13 @@ export function FlowsWorkspace({ flow, initialScreenId, onScreenChange, previews
         h(FlowMapView, { flow, onPlayFrom: open, currentScreenId: state.current, previousScreenId: move?.from ?? null, traversed, motion }))
         : h(PrototypePlayerView, { player, state, dispatch, previews,
           filmstrip: h(Filmstrip, { flow, current: state.current, previews, onShow: show, motion }),
+          sample: library === 'sample', flowDetails: library ? titleRow : null,
           ...(onOpenLive ? { onOpenLive } : {}), ...(ui ? { ui } : {}) });
   return h('div', { ref: root, className: 'hqd-flows', 'data-flows-workspace': flow.id, 'data-flow-mode': mode },
-    h('header', { className: 'hqd-flows__header' },
-      h('div', { className: 'hqd-flows__title-row' },
-        h('h2', { className: 'hqd-flows__title' }, flow.title),
-        h('span', { className: 'hqd-flows__chip', 'data-platform': flow.platform }, PLATFORM_LABELS[flow.platform]),
-        h('span', { className: 'hqd-flows__counts' }, `${plural(flow.screens.length, 'screen')} · ${plural(flow.hotspots.length, 'link')}`),
-        onRate ? h('button', { type: 'button', className: 'hq-btn hq-btn--secondary hq-btn--sm hqd-flows__rate', 'data-rate-flow': true, 'data-queued': rated ? 'true' : undefined, onClick: onRate,
-          title: rated ? 'This flow is waiting in Taste. Open Taste from the notification, or send it again to check.' : 'Send this flow to Taste for a rating' },
-        icon(rated ? 'check' : 'star'), rated ? 'Waiting in Taste' : 'Rate this flow') : null),
+    library && mode === 'player' ? null : h('header', { className: 'hqd-flows__header' },
+      titleRow,
       switcher ?? null,
-      modeSwitcher ?? (onModeChange ? h(FlowModeSwitcher, { mode, onChange: onModeChange }) : null),
+      modeSwitcher ?? (!library && onModeChange ? h(FlowModeSwitcher, { mode, onChange: onModeChange }) : null),
       pins ? h(PinsRow, { pins, names }) : null),
     body,
     issues.length === 0 ? null : h('section', { 'aria-label': 'Flow issues', className: 'hqd-flows__issues' },
