@@ -3,9 +3,9 @@ import {
   Button, PALETTE_IDS, PALETTE_PRESETS, PALETTE_ROLE_INFO, PALETTE_ROLES, normalizeHex, paletteTokens, weakestContrast,
   type PaletteColors, type PaletteId, type PaletteRole,
 } from '@hq/ui';
-import { DESKTOP_DEFAULT_PALETTE, isEdited } from './palette-state';
+import { DESKTOP_DEFAULT_PALETTE, activeColors, isEdited } from './palette-state';
 import type { ColorEditor, PaletteController } from './usePalette';
-import { ActionButton, Disclosure, Icon, Panel, Row, useDisclosure } from '../settings/parts';
+import { ActionButton, Disclosure, Icon, Panel, Row, closeOnEscape, useDisclosure } from '../settings/parts';
 import './appearance.css';
 
 const PRIMARY_GROUPS = ['Backgrounds', 'Buttons and accent', 'Selection', 'Text'] as const;
@@ -29,6 +29,7 @@ function ContrastNote({ colors, role, id }: { colors: PaletteColors; role: Palet
 
 function ColorRow({ palette, role, light }: { palette: ColorEditor; role: PaletteRole; light: boolean }) {
   const id = useId();
+  const hex = useRef<HTMLInputElement>(null);
   const label = light ? `Light ${PALETTE_ROLE_INFO[role].label.toLowerCase()}` : PALETTE_ROLE_INFO[role].label;
   const value = palette.colors[role];
   const overridden = role in palette.overrides;
@@ -37,14 +38,17 @@ function ColorRow({ palette, role, light }: { palette: ColorEditor; role: Palett
   useEffect(() => { setDraft(value); setInvalid(false); }, [value]);
   const commit = () => {
     const color = normalizeHex(draft);
-    if (color) { palette.setColor(role, color); setDraft(color); setInvalid(false); } else setInvalid(true);
+    if (!color) { setInvalid(true); return; }
+    if (color !== value) palette.setColor(role, color);
+    setDraft(color);
+    setInvalid(false);
   };
   return <div className="palette-color" role="group" aria-labelledby={`${id}-label`}>
     <span id={`${id}-label`} className="palette-color-label">{label}{overridden && <span className="palette-edited"> · Edited</span>}</span>
     <span className="palette-color-inputs">
       <input type="color" aria-label={`${label} color picker`} value={value.toLowerCase()}
         onChange={event => { const color = normalizeHex(event.target.value); if (color) palette.setColor(role, color); }} />
-      <input type="text" className="palette-hex" aria-label={`${label} hex value`} value={draft} maxLength={7}
+      <input ref={hex} type="text" className="palette-hex" aria-label={`${label} hex value`} value={draft} maxLength={7}
         spellCheck={false} autoComplete="off" aria-invalid={invalid || undefined} aria-describedby={invalid ? `${id}-error` : `${id}-contrast`}
         onChange={event => {
           const text = event.target.value; setDraft(text);
@@ -57,7 +61,8 @@ function ColorRow({ palette, role, light }: { palette: ColorEditor; role: Palett
       {invalid
         ? <span id={`${id}-error`} className="palette-contrast is-low" role="status">Use a hex color like #3E3A36. Still using {value}.</span>
         : <ContrastNote colors={palette.colors} role={role} id={`${id}-contrast`} />}
-      {overridden && <Button size="sm" variant="ghost" aria-label={`Reset ${label}`} onClick={() => palette.resetColor(role)}>Reset</Button>}
+      {overridden && <Button size="sm" variant="ghost" aria-label={`Reset ${label}`}
+        onClick={() => { palette.resetColor(role); hex.current?.focus(); }}>Reset</Button>}
     </span>
   </div>;
 }
@@ -98,41 +103,52 @@ function ColorFields({ palette, light = false }: { palette: ColorEditor; light?:
   </>;
 }
 
-function LightEditor({ palette }: { palette: ColorEditor }) {
+function PaletteEditor({ palette, preset, onClose }: { palette: ColorEditor; preset?: string; onClose: () => void }) {
+  const reset = useDisclosure();
+  const title = preset ? `${preset} colors` : 'Light colors';
+  const reason = editedCount(palette.overrides) ? null : preset
+    ? `${preset} has no edits to reset. Change a color below first.`
+    : 'Change a light color before resetting.';
+  return <section className="palette-editor" aria-label={title} onKeyDown={closeOnEscape(reset.open ? reset.close : onClose)}>
+    <div className="palette-editor-head">
+      <h4>{title}</h4>
+      <ActionButton ref={reset.trigger} size="sm" reason={reason} aria-expanded={reset.open} onClick={reset.toggle}>
+        Reset {preset ?? 'light colors'}
+      </ActionButton>
+    </div>
+    {reset.open && <div className="palette-confirm" role="group" aria-label={preset ? `Confirm reset of ${preset}` : 'Confirm light color reset'}>
+      <p>{preset ? `Restore ${preset} to its original colors? Edits to other palettes stay.` : 'Restore all light colors? Dark palettes keep their edits.'}</p>
+      <span className="palette-confirm-actions">
+        <Button size="sm" variant="primary" onClick={() => { palette.resetPreset(); reset.close(); }}>
+          {preset ? 'Restore original colors' : 'Restore light colors'}
+        </Button>
+        <Button size="sm" onClick={() => reset.close()}>Cancel</Button>
+      </span>
+    </div>}
+    <ColorFields palette={palette} light={!preset} />
+  </section>;
+}
+
+function LightEditor({ palette, saved }: { palette: ColorEditor; saved: boolean }) {
   const disclosure = useDisclosure(false);
-  const [confirmReset, setConfirmReset] = useState(false);
-  const edited = Object.keys(palette.overrides).length;
+  const edited = editedCount(palette.overrides);
   return <Row title="Light colors" description={edited ? `${edited} light ${edited === 1 ? 'color' : 'colors'} edited.` : 'Used whenever HQ is light.'}
-    control={<ActionButton ref={disclosure.trigger} size="sm" variant="ghost" aria-expanded={disclosure.open} aria-controls="light-editor"
-      onClick={() => { disclosure.toggle(); setConfirmReset(false); }}>
+    control={<ActionButton ref={disclosure.trigger} size="sm" variant="ghost" aria-expanded={disclosure.open} aria-controls="light-editor" onClick={disclosure.toggle}>
       <span>{disclosure.open ? 'Hide light colors' : 'Edit light colors'}</span><Icon name="chevron" className="settings-chevron" />
     </ActionButton>}>
+    {!saved && <p className="palette-save-failed settings-row-note" role="alert">Light colors could not be saved. Changes apply only until HQ restarts.</p>}
     <Disclosure open={disclosure.open} id="light-editor" label="Light theme colors">
-      <section className="palette-editor" aria-label="Light colors">
-        <div className="palette-editor-head">
-          <h4>Light colors</h4>
-          <ActionButton size="sm" reason={edited ? null : 'Change a light color before resetting.'} onClick={() => setConfirmReset(true)}>Reset light colors</ActionButton>
-        </div>
-        {confirmReset && <div className="palette-confirm" role="group" aria-label="Confirm light color reset">
-          <p>Restore all light colors? Dark palettes keep their edits.</p>
-          <span className="palette-confirm-actions">
-            <Button size="sm" variant="primary" onClick={() => { palette.resetPreset(); setConfirmReset(false); }}>Restore light colors</Button>
-            <Button size="sm" onClick={() => setConfirmReset(false)}>Cancel</Button>
-          </span>
-        </div>}
-        <ColorFields palette={palette} light />
-      </section>
+      <PaletteEditor palette={palette} onClose={disclosure.close} />
     </Disclosure>
   </Row>;
 }
+
 export function PaletteSettings({ palette, dark }: { palette: PaletteController; dark: boolean }) {
   const preset = PALETTE_PRESETS[palette.state.preset];
-  const [confirmReset, setConfirmReset] = useState(false);
   const cards = useRef(new Map<PaletteId, HTMLButtonElement>());
   const edited = isEdited(palette.state, palette.state.preset);
   const customize = useDisclosure(edited);
   const { open: customizing } = customize;
-  useEffect(() => { setConfirmReset(false); }, [palette.state.preset]);
   const [seen, setSeen] = useState(palette.state.preset);
   if (seen !== palette.state.preset) { setSeen(palette.state.preset); if (edited && !customizing) customize.toggle(); }
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
@@ -143,7 +159,8 @@ export function PaletteSettings({ palette, dark }: { palette: PaletteController;
     palette.select(next); cards.current.get(next)?.focus();
   };
   return <Panel className="palette-settings">
-    <Row id="settings-anchor-dark-palette" title="Dark palette" description="Used whenever HQ is dark. The same controls and selection styles work across all four palettes.">
+    <LightEditor palette={palette.light} saved={palette.lightSaved} />
+    <Row id="settings-anchor-dark-palette" title="Dark palette" description="Each preset keeps its own color edits.">
       {/* Both sentences always occupy the same cell, so the page keeps its height when the theme flips between light and dark. */}
       <p className="palette-note settings-row-note">
         <span className="palette-note-line" {...(dark ? { 'aria-hidden': true } : {})}>HQ is light right now. Choose Dark, or System on a dark device, to see this palette across HQ.</span>
@@ -155,7 +172,8 @@ export function PaletteSettings({ palette, dark }: { palette: PaletteController;
         {PALETTE_IDS.map(id => {
           const item = PALETTE_PRESETS[id];
           const selected = id === palette.state.preset;
-          const colors = id === palette.state.preset ? palette.colors : item.colors;
+          const colors = activeColors(palette.state, id);
+          const count = editedCount(palette.state.overrides[id]);
           return <button key={id} type="button" role="radio" aria-checked={selected} tabIndex={selected ? 0 : -1}
             className="palette-card" ref={element => { if (element) cards.current.set(id, element); else cards.current.delete(id); }}
             onClick={() => palette.select(id)}>
@@ -164,35 +182,22 @@ export function PaletteSettings({ palette, dark }: { palette: PaletteController;
               <strong>{item.name}</strong>
               <small>{item.description}</small>
               <small className="palette-card-tags">{[id === DESKTOP_DEFAULT_PALETTE ? 'Default' : null, selected ? 'Selected' : null,
-                editedCount(palette.state.overrides[id]) > 0 ? `${editedCount(palette.state.overrides[id])} ${editedCount(palette.state.overrides[id]) === 1 ? 'color' : 'colors'} edited` : null].filter(Boolean).join(' · ')}</small>
+                count > 0 ? `${count} ${count === 1 ? 'color' : 'colors'} edited` : null].filter(Boolean).join(' · ')}</small>
             </span>
           </button>;
         })}
       </div>
       <PalettePreview colors={palette.colors} />
-      {!palette.saved && <p className="palette-save-failed" role="alert">Palette changes apply now but could not be saved. Local storage is unavailable, so they will be lost when HQ restarts.</p>}
+      {!palette.darkSaved && <p className="palette-save-failed" role="alert">Dark palette changes could not be saved. Changes apply only until HQ restarts.</p>}
     </div>
     <Row id="settings-anchor-customize" title="Customize colors" description={edited ? `${preset.name} has your edits.` : `Fine-tune every color of ${preset.name}.`}
       control={<ActionButton ref={customize.trigger} size="sm" variant="ghost" aria-expanded={customizing} aria-controls="palette-editor" onClick={customize.toggle}>
         <span>{customizing ? 'Hide colors' : 'Customize colors'}</span><Icon name="chevron" className="settings-chevron" />
       </ActionButton>}>
-      <Disclosure open={customizing} id="palette-editor" label={`${preset.name} colors`}>
-        <section className="palette-editor" aria-label={`${preset.name} colors`}>
-          <div className="palette-editor-head">
-            <h4>{preset.name} colors</h4>
-            <ActionButton size="sm" reason={edited ? null : preset.name + ' has no edits to reset. Change a color below first.'} onClick={() => setConfirmReset(true)}>Reset {preset.name}</ActionButton>
-          </div>
-          {confirmReset && <div className="palette-confirm" role="group" aria-label={`Confirm reset of ${preset.name}`}>
-            <p>Restore {preset.name} to its original colors? Edits to other palettes stay.</p>
-            <span className="palette-confirm-actions">
-              <Button size="sm" variant="primary" onClick={() => { palette.resetPreset(); setConfirmReset(false); }}>Restore original colors</Button>
-              <Button size="sm" onClick={() => setConfirmReset(false)}>Cancel</Button>
-            </span>
-          </div>}
-          <ColorFields palette={palette} />
-        </section>
+      {/* An edited preset opens with its own drafts and confirmation state. Keep focus on the radio that selected it. */}
+      <Disclosure key={preset.id} open={customizing} id="palette-editor" label={`${preset.name} colors`}>
+        <PaletteEditor palette={palette} preset={preset.name} onClose={customize.close} />
       </Disclosure>
     </Row>
-    <LightEditor palette={palette.light} />
   </Panel>;
 }

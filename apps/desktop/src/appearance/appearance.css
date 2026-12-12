@@ -1,4 +1,4 @@
-/* Settings › Appearance › Dark palette. Colours come only from --hq-* roles; the preview sets its own roles inline
+/* Settings › Appearance. Colours come only from --hq-* roles; the preview sets its own roles inline
    from validated palette values (data-hq-token-scope). Selection uses the shared filled treatment, never a stripe. */
 .settings-page .palette-note { margin-top: 0; display: grid; }
 /* Light and dark sentences share one grid cell: the taller one sets the height, the inactive one is invisible and out of the accessibility tree. */
@@ -33,18 +33,18 @@
 .theme-tile[aria-checked="true"] .theme-tile-label { font-weight: var(--hq-font-weight-semibold); }
 .theme-tile-note { max-width: 132px; color: var(--hq-text-muted); font: var(--hq-type-meta); }
 
-.palette-presets { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 8px; min-width: 0; }
+.palette-presets { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(150px, 100%), 1fr)); gap: 8px; min-width: 0; }
 .palette-card {
-  display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: 10px;
-  min-height: 52px; padding: 8px 10px; text-align: left;
+  display: grid; grid-template-columns: minmax(0, 1fr); align-content: start; gap: var(--hq-space-sm);
+  padding: 10px; text-align: left;
   border-radius: var(--hq-radius-control); border: 1px solid var(--hq-border-control);
   background: var(--hq-control); color: var(--hq-text);
 }
 .palette-card:hover { background: var(--hq-control-hover); border-color: var(--hq-border-control-hover); }
 .palette-card[aria-checked="true"] { background: var(--hq-selected-bg); color: var(--hq-selected-fg); }
-.palette-card-copy { display: grid; min-width: 0; }
+.palette-card-copy { display: grid; gap: var(--hq-space-3xs); min-width: 0; overflow-wrap: anywhere; }
 .palette-card-copy strong { font: var(--hq-type-label); font-weight: 600; }
-.palette-card-copy small { font: var(--hq-type-meta); color: var(--hq-text-muted); overflow-wrap: anywhere; }
+.palette-card-copy small { font: var(--hq-type-small); color: var(--hq-text-muted); }
 .palette-card[aria-checked="true"] .palette-card-copy small { color: inherit; }
 .palette-swatches { display: grid; grid-template-columns: repeat(5, 10px); gap: 2px; }
 .palette-swatches i { display: block; width: 10px; height: 10px; border-radius: 3px; box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.3); }
@@ -74,12 +74,12 @@
 .palette-color { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; min-width: 0; padding: 4px 0; }
 .palette-color-label { flex: 1 1 160px; min-width: 0; font: var(--hq-type-body); overflow-wrap: anywhere; }
 .palette-edited { color: var(--hq-text-muted); font: var(--hq-type-meta); }
-.palette-color-inputs { display: inline-flex; align-items: center; gap: 6px; }
+.palette-color-inputs { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 .palette-color input[type="color"] {
   width: 36px; height: 30px; padding: 2px; cursor: pointer;
   border: 1px solid var(--hq-border-control); border-radius: var(--hq-radius-control); background: var(--hq-control);
 }
-.palette-color input.palette-hex { width: 92px; font: var(--hq-type-body); font-family: var(--hq-font-family-mono); text-transform: uppercase; }
+.palette-color input.palette-hex { width: max(92px, calc(7ch + 24px)); font: var(--hq-type-body); font-family: var(--hq-font-family-mono); text-transform: uppercase; }
 .palette-color input.palette-hex[aria-invalid="true"] { border-color: var(--hq-danger); }
 .palette-color-meta { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 6px; flex: 0 1 auto; min-width: 0; }
 .palette-contrast { font: var(--hq-type-meta); font-variant-numeric: tabular-nums; color: var(--hq-text-muted); }
@@ -93,7 +93,9 @@
 
 @container settings-content (max-width: 480px) {
   .palette-preview { grid-template-columns: minmax(0, 1fr); }
-  .palette-preview-nav { grid-auto-flow: column; justify-content: start; border-right: 0; border-bottom: 1px solid var(--hq-border); }
+  .palette-preview-nav { display: flex; flex-wrap: wrap; border-right: 0; border-bottom: 1px solid var(--hq-border); }
+  .palette-color-label { flex-basis: 100%; }
+  .palette-editor-head { flex-direction: column; align-items: flex-start; }
 }
 @media (forced-colors: active) {
   .palette-card[aria-checked="true"], .palette-preview-item.is-selected { outline: 2px solid Highlight; outline-offset: -2px; }
