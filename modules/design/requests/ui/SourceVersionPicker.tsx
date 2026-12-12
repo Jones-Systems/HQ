@@ -24,6 +24,12 @@ export interface SourceVersionPickerProps {
   readonly disabled?: boolean;
 }
 
+export function versionLabel(version: SourceVersionChoice): string {
+  const ordinal = `v${version.ordinal}`;
+  const label = version.label.trim();
+  return !label || label === ordinal ? ordinal : `${ordinal} · ${label}`;
+}
+
 /**
  * Every version of the project, grouped by view. A version without a source revision stays listed but cannot be
  * chosen: its radio is `aria-disabled` (not `disabled`), so keyboard focus still reaches it, and the full reason
@@ -66,7 +72,7 @@ function VersionRow({ version, name, checked, disabled, onSelect }: {
       aria-disabled={unavailable || disabled || undefined} aria-describedby={unavailable ? reasonId : undefined}
       onClick={refuse} onChange={() => { if (!unavailable && !disabled) onSelect(version.id); }} />
     <span className="hqr-version-text">
-      <span className="hqr-version-label">{version.label}</span>
+      <span className="hqr-version-label">{versionLabel(version)}</span>
       {unavailable
         ? <span className="hqr-version-note">
           <span className="hqr-version-short">No source revision yet</span>

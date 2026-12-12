@@ -6,7 +6,7 @@ import { ValidationError } from '../../../requests/src/validate.ts';
 import { RequestList } from '../../../requests/ui/RequestList.tsx';
 import { useLoadable, useSessionStates } from '../../../requests/ui/hooks.ts';
 import { requestAge, requestTitle } from '../../../requests/ui/model.ts';
-import type { SourceVersionChoice } from '../../../requests/ui/SourceVersionPicker.tsx';
+import { versionLabel, type SourceVersionChoice } from '../../../requests/ui/SourceVersionPicker.tsx';
 import { SIMULATION_LABEL } from '../runs/pipeline.ts';
 import { ReviewPlanContext } from '../../compose/review-plan.ts';
 import { resolvePacket, type RequestTarget } from '../../compose/request-navigation.ts';
@@ -124,7 +124,9 @@ export function RequestsWorkbench({ mode, ports, compareSlot, children, target =
 
   const labels = useMemo(() => {
     const map = new Map<string, string>();
-    if (versions.state.status === 'ready') for (const version of versions.state.value) map.set(version.id, `${version.viewTitle} · ${version.label}`);
+    if (versions.state.status === 'ready') for (const version of versions.state.value) {
+      map.set(version.id, `${version.viewTitle} · ${versionLabel(version)}`);
+    }
     return map;
   }, [versions.state]);
 
@@ -169,11 +171,12 @@ export function RequestsWorkbench({ mode, ports, compareSlot, children, target =
     }
   };
 
+  const sourceLabel = (versionId: string) => labels.get(versionId) ?? null;
   const context = (session: RequestSession): RequestContext => {
     const { requestId } = session.state;
     return {
       focusTitle: focusTitleId === requestId,
-      sourceLabel: (versionId) => labels.get(versionId) ?? null,
+      sourceLabel,
       openReturned: () => { setReturnedFor(requestId); setTab('returned'); },
       packet: packet ?? null,
       navigation: { navigate(intent) {
@@ -206,6 +209,7 @@ export function RequestsWorkbench({ mode, ports, compareSlot, children, target =
     {requests.state.status === 'error' && <InlineNotice tone="danger" title="Requests unavailable"
       actions={[{ label: 'Try again', onAction: requests.reload }]}>Stored data was not replaced.</InlineNotice>}
     {visible !== null && visible.length > 0 && <RequestList sessions={visible} selectedId={selected?.state.requestId ?? null} onSelect={choose}
+      sourceLabel={mode === 'requests' ? sourceLabel : undefined}
       label={mode === 'runs' ? 'Frozen requests' : 'Requests'} highlightId={highlightId} />}
     {visible !== null && visible.length === 0 && <p className="hqd-rail-empty">{mode === 'runs'
       ? 'No request has been frozen in this project.' : 'No requests in this project yet.'}</p>}
@@ -237,12 +241,14 @@ export function RequestsWorkbench({ mode, ports, compareSlot, children, target =
           </div>}
   </div>;
 
-  return <div className="hqd-request-page">
-    <header className="hqd-page-heading">
-      <div><h1>{mode === 'requests' ? 'Requests' : 'Runs'}</h1>
-        <p>{mode === 'requests' ? 'Shape a request from a saved project version, freeze it, and review what comes back.' : 'Review frozen requests and their returned work.'}</p></div>
+  return <div className="hqd-request-page" data-mode={mode}>
+    {mode === 'runs' ? <header className="hqd-page-heading">
+      <div><h1>Runs</h1><p>Review frozen requests and their returned work.</p></div>
       <StatusChip tone="neutral" label={ports.sessionOnly ? 'Session only' : 'On this device'} />
-    </header>
+    </header> : <>
+      <h1 className="hq-sr-only">Requests</h1>
+      {ports.sessionOnly && <StatusChip tone="neutral" label="Session only" />}
+    </>}
     {mode === 'requests'
       ? <Tabs label="Requests and returned work" selectedId={tab} className="hqd-request-tabs"
         onSelectedChange={(id) => { setTab(id as TabId); if (id !== 'returned') setReturnedFor(null); }}

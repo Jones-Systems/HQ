@@ -44,7 +44,7 @@ export function stepProgress(state: SessionState, candidate: ReturnedCandidate |
   else if (current === 'Review') {
     if (waiting > 0) detail = `${waiting} to review`;
     else if (allReviewed) detail = 'All reviewed';
-    else if (head) detail = 'Waiting for returned work';
+    else if (head && !reviewing) detail = 'No returns yet';
   }
   return { current, completed, index, detail };
 }
@@ -72,13 +72,18 @@ export function requestTitle(state: SessionState): string {
 }
 
 /** The second line of a request row. */
-export function requestMeta(state: SessionState): string {
+export function requestMeta(state: SessionState, sourceLabel?: (versionId: string) => string | null): string {
   const waiting = unreviewedCount(inboxOf(state.candidates, state.reviews));
   if (state.candidates.length > 0) return waiting > 0 ? `${waiting} to review` : 'All reviewed';
   const head = state.packets.at(-1);
-  if (head) return `Packet #${head.lineage.sequence} frozen · waiting for returned work`;
-  const sources = state.draft?.sources.length ?? 0;
-  return `Not frozen yet · ${sources} source version${sources === 1 ? '' : 's'}`;
+  const sources = head?.sources ?? state.draft?.sources ?? [];
+  if (sourceLabel) {
+    const source = sources.length === 1 ? sources[0] : null;
+    const name = (source && sourceLabel(source.versionId)) || plural(sources.length, 'source version');
+    return head ? `Packet #${head.lineage.sequence} · ${name}` : name;
+  }
+  return head ? `Packet #${head.lineage.sequence} frozen · waiting for returned work`
+    : `Not frozen yet · ${plural(sources.length, 'source version')}`;
 }
 
 /** The earliest time the request is known to have existed, for ordering a list newest first. */
@@ -170,7 +175,7 @@ export function saveLabel(state: SessionState): string {
   if (state.readOnly) return 'Read-only';
   if (state.unknown) return 'Outcome unknown';
   switch (state.save) {
-    case 'saved': return state.savedAt ? `Saved locally ${time(state.savedAt)}` : 'Saved locally';
+    case 'saved': return state.savedAt ? `Saved ${time(state.savedAt)} UTC` : 'Saved';
     case 'unsaved': return 'Unsaved changes';
     case 'saving': return 'Saving…';
     case 'error': return 'Not saved';
