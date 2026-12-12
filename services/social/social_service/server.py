@@ -8,7 +8,6 @@ workspace token, ``Content-Type: application/json``, no ``Transfer-Encoding``, a
 from __future__ import annotations
 
 import hmac
-import ipaddress
 import json
 import re
 import socket
@@ -20,6 +19,7 @@ from typing import Any
 from urllib.parse import urlsplit
 
 from .errors import ApiError, ForbiddenError, MethodNotAllowedError, NotFoundError, ValidationError
+from .loopback import display_host, is_loopback_host
 from .service import SocialService
 from .validation import MAX_BODY_BYTES, MESSAGES
 
@@ -59,19 +59,6 @@ class ThreadingHTTPServer(BaseThreadingHTTPServer):
 
 class ThreadingHTTPServerV6(ThreadingHTTPServer):
     address_family = socket.AF_INET6
-
-
-def is_loopback_host(host: str) -> bool:
-    if host.lower() == 'localhost':
-        return True
-    try:
-        return ipaddress.ip_address(host).is_loopback
-    except ValueError:
-        return False
-
-
-def display_host(host: str) -> str:
-    return f'[{host}]' if ':' in host else host
 
 
 class Response:

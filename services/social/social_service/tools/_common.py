@@ -38,48 +38,37 @@ def check_input(data: Any) -> None:
     stack: list[tuple[Any, int]] = [(data, 1)]
     while stack:
         value, depth = stack.pop()
-        if isinstance(value, dict):
+        kind = type(value)
+        if kind is dict or isinstance(value, dict):
             if depth > MAX_DEPTH:
                 raise ValueError(f'Input is nested too deeply (limit {MAX_DEPTH} levels)')
             next_depth = depth + 1
-            for key, item in value.items():
+            for key in value:
                 if type(key) is not str and not isinstance(key, str):
                     raise ValueError('Input keys must be text')
-                kind = type(item)
-                if kind in plain:
+            for item in value.values():
+                item_kind = type(item)
+                if item_kind in plain:
                     continue
-                if kind is dict or kind is list:
-                    stack.append((item, next_depth))
-                elif kind is float:
-                    if not isfinite(item):
-                        raise ValueError('Input numbers must be finite')
-                elif isinstance(item, (dict, list)):
-                    stack.append((item, next_depth))
-                elif isinstance(item, float):
-                    if not isfinite(item):
-                        raise ValueError('Input numbers must be finite')
-                elif not isinstance(item, (str, int, bool)):
-                    raise ValueError('Input must contain only plain JSON values')
-        elif isinstance(value, list):
+                if item_kind is float and isfinite(item):
+                    continue
+                stack.append((item, next_depth))
+        elif kind is list or isinstance(value, list):
             if depth > MAX_DEPTH:
                 raise ValueError(f'Input is nested too deeply (limit {MAX_DEPTH} levels)')
             next_depth = depth + 1
             for item in value:
-                kind = type(item)
-                if kind in plain:
+                item_kind = type(item)
+                if item_kind in plain:
                     continue
-                if kind is dict or kind is list:
-                    stack.append((item, next_depth))
-                elif kind is float:
-                    if not isfinite(item):
-                        raise ValueError('Input numbers must be finite')
-                elif isinstance(item, (dict, list)):
-                    stack.append((item, next_depth))
-                elif isinstance(item, float):
-                    if not isfinite(item):
-                        raise ValueError('Input numbers must be finite')
-                elif not isinstance(item, (str, int, bool)):
-                    raise ValueError('Input must contain only plain JSON values')
+                if item_kind is float and isfinite(item):
+                    continue
+                stack.append((item, next_depth))
+        elif isinstance(value, float):
+            if not isfinite(value):
+                raise ValueError('Input numbers must be finite')
+        elif not (value is None or isinstance(value, (str, int, bool))):
+            raise ValueError('Input must contain only plain JSON values')
 
 
 # --- Field validators ---------------------------------------------------------------------------

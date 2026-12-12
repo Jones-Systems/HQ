@@ -26,7 +26,7 @@ class DraftCase(ServiceTestCase):
     """The clock ticks once per call: service start is 12:00:00, then each save or run adds a second."""
 
     shared_harness = True
-    service_options = {'start_runs': False}
+    service_options = {'start_runs': False, 'fast_sync': True}
 
     def setUp(self):
         super().setUp()
@@ -285,7 +285,7 @@ class Slots(DraftCase):
 
 
 class WithoutZoneData(DraftCase):
-    service_options = {'start_runs': False, 'timezones': False}
+    service_options = {'start_runs': False, 'timezones': False, 'fast_sync': True}
 
     def test_timeboxes_are_not_advertised(self):
         self.assertEqual(self.get('/api/workspace').json['features'], ['hq-references-v1', 'hq-brand-project-v1', 'hq-sources-v1'])

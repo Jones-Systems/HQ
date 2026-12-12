@@ -243,9 +243,9 @@ class Failures(RunCase):
         self.assertNotIn('output', done)
 
     def test_unreadable_results_fail_the_run_and_are_discarded(self):
-        for mode in ('garbage', 'nonenvelope', 'nan'):
+        submitted = [(mode, self.submit(mode)) for mode in ('garbage', 'nonenvelope', 'nan')]
+        for mode, record in submitted:
             with self.subTest(mode=mode):
-                record = self.submit(mode)
                 done = self.harness.wait_run(record['id'])
                 self.assertEqual((done['status'], done['error']), ('failed', 'The run produced an unreadable result.'))
                 self.assertNotIn('output', done)

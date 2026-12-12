@@ -90,7 +90,7 @@ def read_reply(connection: http.client.HTTPConnection) -> Reply:
 class Harness:
     """A service and its loopback server in this process, with a small HTTP client."""
 
-    def __init__(self, data_dir: Path, *, extra_hosts: tuple[str, ...] = (), fast_sync: bool = True, **options: Any):
+    def __init__(self, data_dir: Path, *, extra_hosts: tuple[str, ...] = (), fast_sync: bool = False, **options: Any):
         options.setdefault('worker_command', FAKE_WORKER)
         self.service = SocialService(data_dir, **options)
         if fast_sync:

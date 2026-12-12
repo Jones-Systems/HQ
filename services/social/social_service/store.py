@@ -85,10 +85,9 @@ class Store:
             self._db.execute('PRAGMA journal_mode = WAL')
             self._db.execute('PRAGMA synchronous = FULL')
             self._migrate()
-            if self._db.execute('SELECT 1 FROM brands WHERE id = ?', (DEFAULT_BRAND_ID,)).fetchone() is None:
-                with self._transaction():
-                    self._db.execute('INSERT OR IGNORE INTO brands (id, name, project_id) VALUES (?, ?, NULL)',
-                                     (DEFAULT_BRAND_ID, DEFAULT_BRAND_NAME))
+            with self._transaction():
+                self._db.execute('INSERT OR IGNORE INTO brands (id, name, project_id) VALUES (?, ?, NULL)',
+                                 (DEFAULT_BRAND_ID, DEFAULT_BRAND_NAME))
         except sqlite3.Error as exc:
             self._db.close()
             raise StoreError(f'The data directory could not be opened: {exc}') from exc

@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import argparse
-import ipaddress
 import re
 import signal
 import sys
@@ -12,21 +11,9 @@ from pathlib import Path
 from types import FrameType
 
 from .datadir import DataDirError, LockError, acquire_lock, prepare_data_dir
+from .loopback import display_host, is_loopback_host
 
 _ALLOWED_HOST = re.compile(r'[A-Za-z0-9._:\[\]-]+')
-
-
-def _is_loopback_host(host: str) -> bool:
-    if host.lower() == 'localhost':
-        return True
-    try:
-        return ipaddress.ip_address(host).is_loopback
-    except ValueError:
-        return False
-
-
-def _display_host(host: str) -> str:
-    return f'[{host}]' if ':' in host else host
 
 
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
@@ -44,7 +31,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
 
 
 def ready_line(host: str, port: int, data: Path) -> str:
-    return f'Social service on http://{_display_host(host)}:{port}/  (data: {data})'
+    return f'Social service on http://{display_host(host)}:{port}/  (data: {data})'
 
 
 def refuse(message: str) -> int:
@@ -54,7 +41,7 @@ def refuse(message: str) -> int:
 
 def main(argv: list[str] | None = None) -> int:
     args = parse_args(argv)
-    if not _is_loopback_host(args.host):
+    if not is_loopback_host(args.host):
         return refuse('Refusing to bind a non-loopback address; private hosting needs its own setup.')
     if not 0 <= args.port <= 65535:
         return refuse('The port must be between 0 and 65535.')
@@ -84,7 +71,7 @@ def main(argv: list[str] | None = None) -> int:
             server = create_server(service, args.host, args.port, tuple(args.allowed_host))
         except OSError as exc:
             service.close()
-            print(f'Could not listen on {_display_host(args.host)}:{args.port}: {exc}', file=sys.stderr)
+            print(f'Could not listen on {display_host(args.host)}:{args.port}: {exc}', file=sys.stderr)
             return 1
         port = server.server_address[1]
 

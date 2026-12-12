@@ -7,9 +7,7 @@ It is started exactly like the real worker (``<python> <this file> <run_dir>``) 
 
 import json
 import os
-import signal
 import sys
-import time
 
 
 def write(run_dir, text):
@@ -23,8 +21,10 @@ def main():
         payload = json.load(stream)
     tool, data = payload['tool'], payload['input']
     mode = data.get('mode', 'ok')
-    with open(os.path.join(run_dir, 'pid'), 'w', encoding='utf-8') as stream:
+    pid_tmp = os.path.join(run_dir, 'pid.tmp')
+    with open(pid_tmp, 'w', encoding='utf-8') as stream:
         stream.write(str(os.getpid()))
+    os.replace(pid_tmp, os.path.join(run_dir, 'pid'))
     if mode == 'ok':
         write(run_dir, json.dumps({'ok': True, 'result': {'tool': tool, 'echo': data}}))
     elif mode == 'fail':
@@ -32,12 +32,18 @@ def main():
     elif mode == 'long_error':
         write(run_dir, json.dumps({'ok': False, 'error': 'e' * 5000}))
     elif mode == 'sleep':
+        import time
+
         time.sleep(data.get('seconds', 30))
         write(run_dir, json.dumps({'ok': True, 'result': {}}))
     elif mode == 'late':
+        import time
+
         write(run_dir, json.dumps({'ok': True, 'result': {'late': True}}))
         time.sleep(data.get('seconds', 30))
     elif mode == 'block':
+        import time
+
         with open(os.path.join(run_dir, 'started'), 'w', encoding='utf-8') as stream:
             stream.write('1')
         gate = data['gate']
@@ -51,6 +57,8 @@ def main():
     elif mode == 'crash':
         sys.exit(3)
     elif mode == 'killed':
+        import signal
+
         os.kill(os.getpid(), signal.SIGKILL)
     elif mode == 'noresult':
         pass

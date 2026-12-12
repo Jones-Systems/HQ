@@ -47,11 +47,15 @@ def get(port, path='/api/workspace', headers=None):
 
 
 class Launched(ScratchTestCase):
-    def launch(self, *arguments, data=None):
+    def start(self, *arguments, data=None):
         data = data if data is not None else self.scratch / 'data'
         process = subprocess.Popen(command('--data', str(data), *arguments), cwd=ROOT, env=environment(),
                                    stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
         self.addCleanup(self.reap, process)
+        return process
+
+    def launch(self, *arguments, data=None):
+        process = self.start(*arguments, data=data)
         return process, self.ready_line(process)
 
     def ready_line(self, process, timeout=30):
@@ -83,12 +87,14 @@ class ReadyLine(Launched):
         self.assertEqual(line, f"Social service on http://127.0.0.1:{match['port']}/  (data: {(self.scratch / 'data').resolve()})")
 
     def test_port_zero_picks_a_free_port_that_serves(self):
-        process, line = self.launch('--port', '0')
+        process = self.start('--port', '0')
+        process_two = self.start('--port', '0', data=self.scratch / 'second')
+        line = self.ready_line(process)
+        line_two = self.ready_line(process_two)
         port = int(READY.match(line)['port'])
         status, body = get(port)
         self.assertEqual(status, 200)
         self.assertEqual(json.loads(body)['features'], ['hq-editorial-timebox-v1', 'hq-references-v1', 'hq-brand-project-v1', 'hq-sources-v1'])
-        process_two, line_two = self.launch('--port', '0', data=self.scratch / 'second')
         self.assertNotEqual(READY.match(line_two)['port'], str(port))
 
     def test_the_default_host_is_loopback_and_localhost_is_accepted(self):
@@ -121,8 +127,9 @@ class ReadyLine(Launched):
         connection.close()
 
     def test_publishing_defaults_to_off_and_refuses_unknown_providers(self):
-        self.launch('--port', '0', '--publishing', 'off')
+        process = self.start('--port', '0', '--publishing', 'off')
         refused = run('--data', str(self.scratch / 'other'), '--publishing', 'network')
+        self.ready_line(process)
         self.assertEqual(refused.returncode, 2)
         self.assertIn('invalid choice', refused.stderr)
         self.assertFalse((self.scratch / 'other').exists())
@@ -192,9 +199,10 @@ class SingleInstance(Launched):
         self.assertIsNone(third.poll())
 
     def test_different_data_directories_run_side_by_side(self):
-        self.launch('--port', '0', data=self.scratch / 'a')
-        _, line = self.launch('--port', '0', data=self.scratch / 'b')
-        self.assertIsNotNone(READY.match(line))
+        first = self.start('--port', '0', data=self.scratch / 'a')
+        second = self.start('--port', '0', data=self.scratch / 'b')
+        self.assertIsNotNone(READY.match(self.ready_line(first)))
+        self.assertIsNotNone(READY.match(self.ready_line(second)))
 
     def test_the_lock_is_exclusive_in_process_and_private(self):
         directory = self.new_directory('locked')
