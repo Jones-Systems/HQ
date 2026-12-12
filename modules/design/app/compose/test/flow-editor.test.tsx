@@ -133,6 +133,8 @@ describe('Flows workspace with stored project versions', () => {
     const first = await insert('flow-a', 'Account');
     const second = await insert('flow-b', 'Billing');
     const mounted = await mount(itemSub(second.id));
+    const picker = screen.getByRole('combobox', { name: 'Saved flows' });
+    expect(picker.title).toBe(second.title);
     expect(current()).toBe('flow-b-first');
     key('ArrowRight');
     expect(current()).toBe('flow-b-second');
@@ -149,10 +151,23 @@ describe('Flows workspace with stored project versions', () => {
     expect(document.querySelector('[data-outline] [data-current]')?.getAttribute('data-screen')).toBe('flow-b-second');
     mode('Board');
     expect(document.querySelector('[data-node="flow-b-second"]')?.getAttribute('data-current')).toBe('true');
+    const edit = button('Edit flow');
+    const create = button('New flow');
+    const choices = within(screen.getByRole('radiogroup', { name: 'Flow view' }));
+    choices.getByRole('radio', { name: 'Board' }).focus();
+    for (const name of ['Player', 'Storyboards', 'Outline', 'Board']) {
+      fireEvent.keyDown(choices.getByRole('radio', { checked: true }), { key: 'ArrowRight' });
+      expect(document.activeElement).toBe(choices.getByRole('radio', { name, checked: true }));
+      expect(picker.isConnected).toBe(true);
+      expect(edit.isConnected).toBe(true);
+      expect(create.isConnected).toBe(true);
+    }
+    expect(document.querySelector('[data-node="flow-b-second"]')?.getAttribute('data-current')).toBe('true');
     fireEvent.click(document.querySelector('[data-node="flow-b-third"]')!);
     expect(current()).toBe('flow-b-third');
     key('f');
     const focused = screen.getByRole('dialog', { name: 'Billing' });
+    expect(focused.querySelector('[data-player-layout="portrait"] [data-stage]')).toBe(stage());
     expect(focused.querySelector('[data-play-from]')).toBeNull();
     key('ArrowLeft');
     expect(current()).toBe('flow-b-second');
@@ -160,6 +175,7 @@ describe('Flows workspace with stored project versions', () => {
     expect(screen.queryByRole('dialog')).toBeNull();
     expect(current()).toBe('flow-b-second');
     fireEvent.change(screen.getByLabelText('Saved flows'), { target: { value: first.id } });
+    expect(picker.title).toBe(first.title);
     expect(current()).toBe('flow-a-first');
     key('End');
     expect(current()).toBe('flow-a-third');
