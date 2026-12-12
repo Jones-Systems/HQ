@@ -1,10 +1,9 @@
-import { createElement as h, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
+import { createElement as h, memo, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { FRESHNESS_STATUSES, type FreshnessStatus } from '../contract.ts';
 import type { ProjectsController, ProjectsSnapshot } from '../controller.ts';
 import { workspaceKey, type GalleryFilters, type GalleryGrouping, type GalleryItem, type GalleryOrigin, type GallerySort } from '../gallery.ts';
 import { galleryKeyTarget, galleryMetrics, layoutGrid, planThumbnails, visibleBlocks, type GridBlock } from '../grid.ts';
 import { parseHostId } from '../ids.ts';
-import type { Priority } from '../loader.ts';
 import { CLEARED_FILTERS, count, filterControls, filtersActive, galleryPhase, shownItems, type FilterControls } from '../view-model.ts';
 import { Chevron } from './chevron.ts';
 import { ActionButton } from './controls.ts';
@@ -40,15 +39,15 @@ const SEARCH = h('svg', { className: 'hqp-search-icon', width: 16, height: 16, v
 const FILTER = h('svg', { width: 16, height: 16, viewBox: '0 0 16 16', 'aria-hidden': true, focusable: false, fill: 'none', stroke: 'currentColor', strokeWidth: 1.5, strokeLinecap: 'round' },
   h('path', { d: 'M2 5h2m4 0h6M2 11h6m4 0h2' }), h('circle', { cx: 6, cy: 5, r: 2 }), h('circle', { cx: 10, cy: 11, r: 2 }));
 
-function Tile({ controller, item, resume, priority, live, onOpenSource }: {
-  controller: ProjectsController; item: GalleryItem; resume: boolean; priority: Priority;
-  /** False until the grid is measured, so a provisional first layout requests nothing. */
+const Tile = memo(function Tile({ controller, item, resume, live, onOpenSource }: {
+  controller: ProjectsController; item: GalleryItem; resume: boolean;
+  /** Only a measured, visible tile owns reads. The grid owns the prefetch window. */
   live: boolean;
   onOpenSource?: GalleryViewOptions['onOpenSource'];
 }) {
   const projectId = item.kind === 'workspace' ? item.projectId : null;
   const hasSummary = item.kind === 'workspace' && item.summary !== undefined;
-  useEffect(() => (live && projectId && !hasSummary ? controller.requestSummary(projectId, priority) : undefined), [controller, projectId, hasSummary, priority, live]);
+  useEffect(() => (live && projectId && !hasSummary ? controller.requestSummary(projectId, 'visible') : undefined), [controller, projectId, hasSummary, live]);
   if (item.kind === 'workspace') {
     const summary = item.summary;
     const counts = summary ? `${count(summary.viewCount, 'view')} · ${count(summary.versionCount, 'version')}` : 'Workspace';
@@ -57,7 +56,7 @@ function Tile({ controller, item, resume, priority, live, onOpenSource }: {
       'aria-label': item.title, 'aria-description': resume ? `Continue · ${counts}` : counts,
       onClick: () => controller.openProject(item.projectId),
     },
-    h(CaptureFrame, { loader: controller.thumbnails, preview: item.thumbnail, priority, live, empty: summary?.versionCount === 0 ? 'No captures yet' : 'No preview' }),
+    h(CaptureFrame, { loader: controller.thumbnails, preview: item.thumbnail, priority: 'visible', live, empty: summary?.versionCount === 0 ? 'No captures yet' : 'No preview' }),
     h('span', { className: 'hqp-tile-label' },
       h('span', { className: 'hqp-tile-title' }, item.title),
       resume ? h('span', { className: 'hqp-continue' }, h('span', null, 'Continue'), h(Chevron, { direction: 'right' })) : null),
@@ -72,14 +71,14 @@ function Tile({ controller, item, resume, priority, live, onOpenSource }: {
     'aria-label': `${item.title} on ${item.hostLabel}, read-only source entry`,
     'aria-description': description,
   },
-  h(CaptureFrame, { loader: controller.thumbnails, preview: item.thumbnail, priority, live }),
+  h(CaptureFrame, { loader: controller.thumbnails, preview: item.thumbnail, priority: 'visible', live }),
   h('span', { className: 'hqp-tile-label' },
     h('span', { className: 'hqp-tile-title' }, item.title),
     h('span', { className: 'hqp-read-only' }, links || 'Read-only')),
   h('span', { className: 'hqp-source-meta' },
     h('span', { className: 'hqp-tile-meta' }, item.hostLabel),
     h('span', { className: 'hqp-freshness', 'data-status': item.freshness.status }, status)));
-}
+});
 
 function GroupHeader({ controller, block }: { controller: ProjectsController; block: Extract<GridBlock, { type: 'header' }> }) {
   const { group } = block;
@@ -125,9 +124,10 @@ function GalleryGrid({ controller, snapshot, options, focusKey, setFocusKey }: {
 
   const blocks = visibleBlocks(layout, top, height, metrics.tileHeight);
   const visible = new Set(visibleBlocks(layout, top, height).map((block) => block.key));
-  const plan = planThumbnails(layout, top, height, { prefetchRows: options.prefetchRows ?? 2, maxPrefetch: options.maxPrefetch ?? 12 });
-  const prefetch = new Set(plan.prefetch.map((ref) => ref.digest));
-  usePrefetch(controller.thumbnails, viewport.measured ? plan.prefetch : []);
+  const prefetch = viewport.measured
+    ? planThumbnails(layout, top, height, { prefetchRows: options.prefetchRows ?? 2, maxPrefetch: options.maxPrefetch ?? 12 }).prefetch
+    : [];
+  usePrefetch(controller.thumbnails, prefetch);
 
   useLayoutEffect(() => {
     const node = scroller.current;
@@ -159,7 +159,7 @@ function GalleryGrid({ controller, snapshot, options, focusKey, setFocusKey }: {
     onKeyDown: navigate,
     onScroll: (event: { currentTarget: HTMLDivElement }) => {
       const next = event.currentTarget.scrollTop;
-      if (next !== scroll) controller.setGalleryScroll(next);
+      if (viewport.measured && next !== scroll) controller.setGalleryScroll(next);
     },
   },
   h('span', { ref: measure, className: 'hqp-measure', 'aria-hidden': true }),
@@ -172,9 +172,8 @@ function GalleryGrid({ controller, snapshot, options, focusKey, setFocusKey }: {
         'aria-posinset': index.get(block.key), 'aria-setsize': index.size,
         style: { left: block.x, top: block.y, width: block.width, height: block.height },
       }, h(Tile, { controller, item: block.item, resume: block.item.kind === 'workspace' && block.item.projectId === snapshot.session.activeProjectId,
-        priority: visible.has(block.key) ? 'visible' : 'prefetch',
-        live: viewport.measured && (visible.has(block.key) || !!block.item.thumbnail && prefetch.has(block.item.thumbnail.digest)),
-        onOpenSource: options.onOpenSource })))));
+        live: viewport.measured && visible.has(block.key),
+        onOpenSource: block.item.kind === 'source' ? options.onOpenSource : undefined })))));
 }
 
 function GalleryFiltersPanel({ filters, controls, hosts, change, id, show }: {
