@@ -32,10 +32,12 @@ function line(value: string): string {
 function location(mark: AnnotationRef): string {
   const { target } = mark.anchor;
   const box = targetBounds(target);
-  const xy = (p: { x: number; y: number }) => `(${p.x}, ${p.y})`;
+  // Only the readable summary rounds the coordinates. The attached mark keeps every source pixel.
+  const px = (value: number) => Math.round(value * 10) / 10;
+  const xy = (p: { x: number; y: number }) => `(${px(p.x)}, ${px(p.y)})`;
   if (mark.kind === 'arrow' && target.kind === 'ink') return `from ${xy(target.points[0]!)} to ${xy(target.points[1]!)}`;
   if (!box) return '';
-  const size = box.width || box.height ? ` · ${box.width} × ${box.height}` : '';
+  const size = box.width || box.height ? ` · ${px(box.width)} × ${px(box.height)}` : '';
   return `at ${xy(box)}${size}`;
 }
 
@@ -47,9 +49,11 @@ function draftContent(session: AnnotationSession, mark: AnnotationRef) {
   const screen = line(source.view || source.label || source.viewId);
   const name = `${screen} · v${source.ordinal}`;
   const title = `${Array.from(name).slice(0, 60).join('')} · ${mark.letter} — ${Array.from(line(mark.note)).slice(0, 70).join('')}`.trim();
+  const label = line(source.label);
+  const where = location(mark);
   const intent = [
-    mark.note.trim(), '', `${name} · ${line(source.label)} (${target.version})`,
-    `${mark.letter} · ${markName(mark)} ${location(mark)} in document CSS px`,
+    mark.note.trim(), '', label && label !== screen ? `${name} · ${label}` : name,
+    `${mark.letter} · ${markName(mark)}${where ? ` ${where} px` : ''}`,
   ].join('\n');
   const evidence = parseEvidenceRef({
     evidenceId: `capture-${globalThis.crypto.randomUUID()}`, kind: 'capture', label: Array.from(name).slice(0, 140).join('').trim(),

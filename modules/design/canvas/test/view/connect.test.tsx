@@ -558,6 +558,21 @@ describe('one Undo across the board and the flows', () => {
 });
 
 describe('placement toast Undo', () => {
+  it('keeps one current placement notice and binds its Undo to the last action', async () => {
+    setup();
+    await ready();
+    for (const id of [A, B]) {
+      select(id);
+      fireEvent.click(screen.getByRole('button', { name: 'Duplicate' }));
+    }
+    const placements = toastStore.getSnapshot().filter(item => item.title.includes('to the board'));
+    expect(placements).toHaveLength(1);
+    expect(placedNode('item-2')).not.toBeNull();
+    act(() => placements[0]!.action!.onAction());
+    expect(placedNode('item-2')).toBeNull();
+    expect(placedNode('item-1')).not.toBeNull();
+  });
+
   it('expires when a newer arrangement edit is present', async () => {
     setup();
     await ready();

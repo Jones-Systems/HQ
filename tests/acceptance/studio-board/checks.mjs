@@ -185,7 +185,11 @@ export function checkDraft(work, project, mark) {
   assert.equal(draft.phase, 'draft');
   assert.deepEqual(draft.destination, { kind: 'unassigned' });
   assert.deepEqual(draft.attachments, []);
-  assert(draft.title.includes(note) && draft.intent.startsWith(note) && draft.intent.includes(version.id));
+  assert(draft.title.includes(note) && draft.intent.startsWith(note));
+  assert(draft.intent.includes(`${version.title} · v1 · First sailing`));
+  assert(!draft.intent.includes(version.id), 'The opaque version ID belongs in the source and capture evidence');
+  assert.match(draft.intent, /A · Comment at \(\d+(?:\.\d)?, \d+(?:\.\d)?\) px$/u);
+  assert.equal(draft.annotations[0].anchor.versionId, version.id);
   assert.deepEqual(draft.annotations, [mark]);
   assert.deepEqual(draft.sources, [{ projectId: project.projectId, viewId: version.viewId,
     versionId: version.id, sourceRevision: version.sourceRevision }]);

@@ -1,7 +1,7 @@
 import { createPortal } from 'react-dom';
 import { useClaimInspector, useInspectorSlot } from '../../../ui/src/inspector-slot.tsx';
 import { SecondaryBar, SecondaryPanel } from '../../../ui/src/secondary-panels.tsx';
-import { useCallback, useEffect, useMemo, useReducer, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useId, useMemo, useReducer, useRef, useState, type ReactNode } from 'react';
 import { Button, Dialog, Portal, StatusIndicator, useToast } from '@hq/ui';
 import type { ConnectPort, RetargetChoices } from '../connect.ts';
 import { artboardId, type CanvasId, type CanvasItemId, type CanvasItemRef, type CanvasStoragePort, type IdPort, type ProjectId } from '../contract.ts';
@@ -152,6 +152,8 @@ export function CanvasWorkspace({ projectId, canvasId, storage, registry, ids, r
   const slot = useInspectorSlot();
   useClaimInspector(slot, true);
   const toast = useToast();
+  const placementToast = useId();
+  useEffect(() => () => toast.dismiss(placementToast), [toast, placementToast]);
   const arrangement = visibleArrangement(state);
   const stateRef = useRef(state);
   stateRef.current = state;
@@ -263,12 +265,11 @@ export function CanvasWorkspace({ projectId, canvasId, storage, registry, ids, r
     if (count < 1 || history === before || history.past.at(-1) !== before.present) return;
     const selected = stage.current?.querySelector<HTMLElement>('.hq-canvas [data-node-id][tabindex="0"]');
     selected?.focus({ preventScroll: true });
-    toast.show({ tone: 'success', title: beside !== undefined ? `Added “${title}” beside ${beside} (no room inside)` : count === 1 ? `Added “${title}” to the board` : `Added ${title}`,
-      description: 'Selected and in view. Drag to place it.',
+    toast.show({ id: placementToast, tone: 'success', title: beside !== undefined ? `Added “${title}” beside ${beside} (no room inside)` : count === 1 ? `Added “${title}” to the board` : `Added ${title}`,
       action: { label: 'Undo', onAction: () => {
         if (!linking.undoPlacement(history)) toast.show({ tone: 'info', title: 'This placement’s Undo has expired.' });
       } } });
-  }, [state.history, linking.undoPlacement, toast]);
+  }, [state.history, linking.undoPlacement, toast, placementToast]);
 
   useEffect(() => {
     if (!incoming || status.kind === 'loading' || state.gesture || state.viewport.width <= 0 || state.viewport.height <= 0) return;
