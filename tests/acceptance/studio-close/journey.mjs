@@ -7,6 +7,12 @@ const field = '.hqr-panel[aria-labelledby="hqr-draft-title"] .hqr-field textarea
 const saved = '.hqr-privacy[data-privacy="local-unsent"] [role="status"][data-tone="success"]';
 const intent = 'Keep the midday sailing visible when the pier changes.';
 
+export function assertDisconnected(status) {
+  const absent = { configured: false, policy: 'ok', transport: null };
+  assert.deepEqual(status, { work: absent, social: absent, jones: 'not-configured', profiles: 0,
+    destinations: 0, liveSend: 'held', networkResources: 0 });
+}
+
 async function snapshot(ui, report, phase, original) {
   const { requests, outbox, receipts } = await readWork(ui);
   const status = await ui.probe(connections);
@@ -16,9 +22,7 @@ async function snapshot(ui, report, phase, original) {
     return { state: result.value.status.state, count: result.value.events.length };
   }, 'design/requests/' + original.requestId + '/review');
   report[phase] = { requests, outbox, receipts, review, status };
-  const absent = { configured: false, policy: 'ok', transport: null };
-  assert.deepEqual(status, { work: absent, social: absent, jones: 'not-configured', profiles: 0,
-    destinations: 0, liveSend: 'held', networkResources: 0 });
+  assertDisconnected(status);
   assert.deepEqual(review, { state: 'ok', count: 0 });
   assert.deepEqual(outbox, []);
   assert.deepEqual(receipts, []);
@@ -43,11 +47,12 @@ async function editor(ui, draft) {
     ?.closest('li')?.dataset.hqMotionKey), draft.requestId);
 }
 
-async function observeVeto(ui, close) {
+async function observeVeto(ui, close, title, onConfirmation) {
   close.event = await ui.wait('native beforeunload', () => performance.getEntriesByName('studio-close-attempt')[0]?.detail);
-  const toast = '.hq-toast[aria-label="This request has no unsaved edits"] .hq-toast-description';
+  const toast = '.hq-toast[aria-label="' + title + '"] .hq-toast-description';
   await ui.visible(toast, 'Close HQ again when all drafts are ready.');
   close.confirmed = true;
+  if (onConfirmation) await onConfirmation();
   await ui.shot('close-again');
 }
 
@@ -78,9 +83,20 @@ async function editAndQuit(ui, report, draft) {
     return box.closest('.hqr-panel').querySelector('.hqr-privacy .hq-status-label').innerText;
   }, field);
   assert.equal(close.dirty, 'Unsaved changes');
+  await quitWhileDirty(ui, report, {
+    title: 'This request has no unsaved edits', subject: 'Request', debounceMs: 400,
+    async verifySaved() {
+      const flushed = await snapshot(ui, report, 'afterVeto', draft);
+      await editor(ui, flushed.value);
+    },
+  });
+}
+
+export async function quitWhileDirty(ui, report, { title, subject, debounceMs, onConfirmation, verifySaved }) {
+  const { close } = report;
   // The board driver waits for exit. Capture the transient notice during that
   // wait, and finish both observations before considering a second Quit.
-  const [quit, notice] = await Promise.allSettled([ui.stop(), observeVeto(ui, close)]);
+  const [quit, notice] = await Promise.allSettled([ui.stop(), observeVeto(ui, close, title, onConfirmation)]);
   if (quit.status === 'fulfilled') {
     close.first = 'exited';
     return;
@@ -93,15 +109,19 @@ async function editAndQuit(ui, report, draft) {
   if (notice.status === 'rejected') throw notice.reason;
   const { trusted, prevented, inputToCloseMs, origin } = close.event;
   assert.ok(trusted && prevented, 'A timeout alone cannot establish a renderer veto');
-  assert.ok(inputToCloseMs >= 0 && inputToCloseMs < 400, 'Missed the Request autosave debounce');
+  assert.ok(inputToCloseMs >= 0 && inputToCloseMs < debounceMs, 'Missed the ' + subject + ' autosave debounce');
   assert.equal(origin, report.launches.at(-1).origin);
   assert.equal(await ui.probe(() => performance.timeOrigin), origin, 'Expected the original renderer to remain open');
   close.first = 'vetoed';
-  const flushed = await snapshot(ui, report, 'afterVeto', draft);
-  await editor(ui, flushed.value);
+  await verifySaved();
   close.retry = 'requested';
   await ui.stop();
   close.retry = 'exited';
+}
+
+export function requireVeto(report) {
+  assert.equal(report.close.first, 'vetoed', 'Direct exit measured persistence but did not prove the dirty-close guard');
+  assert.equal(report.close.retry, 'exited');
 }
 
 export async function journey(context) {
@@ -133,8 +153,5 @@ export async function journey(context) {
     report.close.persisted = true;
     await ui.stop();
   });
-  await step('Require the veto and a successful second Quit', () => {
-    assert.equal(report.close.first, 'vetoed', 'Direct exit measured persistence but did not prove the dirty-close guard');
-    assert.equal(report.close.retry, 'exited');
-  });
+  await step('Require the veto and a successful second Quit', () => requireVeto(report));
 }
