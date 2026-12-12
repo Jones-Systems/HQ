@@ -18,6 +18,7 @@ import { AddItemPanel, Toolbar, duplicateSelection, placeBatch } from './Toolbar
 import type { SelectionTools } from './ArrangeControls.tsx';
 import { useCanvasDocument, type SaveStatus } from './useCanvasDocument.ts';
 import { useConnect, type RetargetOffer } from './useConnect.ts';
+import { LinkIcon } from './icons.tsx';
 import type { RetargetChoice } from '../connect.ts';
 
 export interface CanvasWorkspaceProps {
@@ -143,6 +144,7 @@ export function CanvasWorkspace({ projectId, canvasId, storage, registry, ids, r
   const choices = useMemo(() => empty ? versionChoices(state.history.present, catalog.flatMap((group) => group.items)) : null, [empty, catalog, state.history.present]);
   const [choosing, setChoosing] = useState(false);
   const stage = useRef<HTMLDivElement>(null);
+  const [focusLabel, setFocusLabel] = useState('');
   useEffect(() => { if (!empty) setChoosing(false); }, [empty]);
   const platform = useMemo(detectPlatform, []);
   // Hosted in the Design chrome, the inspector is the chrome's one panel (and it is simply absent while that is hidden);
@@ -296,8 +298,21 @@ export function CanvasWorkspace({ projectId, canvasId, storage, registry, ids, r
   const editable = roots.every((node) => !node.locked);
   const from = placements.get(state.selection[0] ?? '');
   const to = placements.get(state.selection[1] ?? '');
-  const reviewActions = from && !from.hidden && !selectedLink && !state.gesture && state.selection.length === 1
+  const reviewing = !linking.linking && !linking.preparing && !linking.armed && !linking.choice && !linking.offer && !linking.hotspot;
+  const reviewActions = reviewing && from && !from.hidden && !selectedLink && !state.gesture && state.selection.length === 1
     ? renderSelectionActions?.(from.ref) : null;
+  const canStartLink = linking.enabled && !!connectPort?.prepare && from && !!reviewActions && connectPort.canConnect(from);
+  const screenActions = reviewActions && from ? <div className="hq-canvas-selection-actions" role="group" aria-label={canStartLink ? 'Screen actions' : 'Selection actions'}>
+    {reviewActions}
+    {canStartLink &&
+      <Button size="sm" variant="ghost" aria-label="Link from here" aria-keyshortcuts="C" title="Link from here (C)"
+        onClick={() => {
+          stage.current?.querySelector<HTMLElement>('.hq-canvas')?.focus({ preventScroll: true });
+          linking.startFromSelection(from);
+        }}><LinkIcon />Link</Button>}
+  </div> : null;
+  const selectionName = model.kind === 'item' ? model.label ?? model.title : model.kind === 'artboard' ? model.name : '';
+  const readout = !state.gesture && reviewing ? focusLabel || selectedLink?.link.label || selectionName : '';
   const linkTitle = useMemo(() => from && to && state.selection.length === 2
     ? `${titleOf(from.id)} → ${titleOf(to.id)} · Board only` : '', [from, to, state.selection.length, titleOf]);
   const board = roots.length === 1 && roots[0] && 'name' in roots[0] ? roots[0] : null;
@@ -331,7 +346,9 @@ export function CanvasWorkspace({ projectId, canvasId, storage, registry, ids, r
     if (event.key === 'Escape' && focusedFlow !== null && !state.gesture && !linking.linking && !linking.armed && !linking.choice && !linking.offer) {
       event.stopPropagation(); event.preventDefault(); setFocusedFlow(null); announce('Left focus.'); return;
     }
-    if (state.readOnly || state.gesture || linking.linking || !(event.target as Element).closest('.hq-canvas')) return;
+    // A keyboard stop on a link or stub can be different from the current selection.
+    const target = event.target as Element;
+    if (state.readOnly || state.gesture || linking.linking || !target.closest('.hq-canvas') || target.closest('button[data-link-id], button[data-stub-id]')) return;
     const mod = platform === 'mac' ? event.metaKey : event.ctrlKey;
     const key = event.key.toLowerCase();
     const command = mod && !event.altKey && key === 'd' && !event.shiftKey && state.selection.length ? duplicate
@@ -347,7 +364,14 @@ export function CanvasWorkspace({ projectId, canvasId, storage, registry, ids, r
     {focused !== null && <div className="hq-canvas-focus-banner" role="status"><strong>Focused on {focused.chip.title}</strong><span> · {focused.total} {focused.total === 1 ? 'screen' : 'screens'} · Esc to leave</span></div>}
     {banner && <div className="hq-canvas-banner">{banner}</div>}
     <div className="hq-canvas-body">
-      <div className="hq-canvas-stage" ref={stage}>
+      <div className="hq-canvas-stage" ref={stage}
+        onFocus={(event) => {
+          const target = event.target;
+          if (target.matches('[data-node-id], button[data-link-id], button[data-stub-id]')) {
+            setFocusLabel(target.getAttribute('aria-label') ?? target.title);
+          }
+        }}
+        onBlur={() => setFocusLabel('')}>
         <CanvasView state={state} dispatch={dispatch} registry={registry} registryVersion={registryVersion} platform={platform} renderers={renderers} settled={status.kind !== 'loading'}
           links={resolved} beads={beads} stubs={stubs} {...(linking.view ? { connect: linking.view } : {})} {...(focus ? { focus } : {})}
           selectedLinkId={selectedLink?.link.id ?? null} onSelectLink={setLinkId} onEditLink={linking.editLink} />
@@ -377,10 +401,17 @@ export function CanvasWorkspace({ projectId, canvasId, storage, registry, ids, r
     </div>
     <div className="hq-canvas-status" data-status={status.kind}>
       <SaveState status={status} retry={retry} />
-      {reviewActions ?? <span className="hq-canvas-hint">{state.gesture?.kind === 'resize' ? 'Shift keeps proportions · Esc cancels'
+      {screenActions}
+      {readout && <span className="hq-canvas-readout" aria-hidden="true" title={readout}>{readout}</span>}
+      {linking.keyboard && <Button size="sm" variant="ghost" onClick={() => {
+        linking.view?.onCancel();
+        stage.current?.querySelector<HTMLElement>('.hq-canvas')?.focus({ preventScroll: true });
+      }}>Cancel link</Button>}
+      {!screenActions && <span className="hq-canvas-hint">{state.gesture?.kind === 'resize' ? 'Shift keeps proportions · Esc cancels'
         : state.gesture?.kind === 'move' ? `Hold ${platform === 'mac' ? '⌘' : 'Ctrl'} to ignore snapping`
           : linking.preparing ? 'Opening flow · Esc to cancel'
-          : linking.keyboard ? 'Flow link · Tab or arrows to choose · Enter to continue · Esc to cancel'
+          : linking.keyboard ? !linking.view?.valid.length ? 'Place another saved screen to link to · Esc to cancel'
+            : connectPort?.prepare ? 'Click a screen, or choose with arrows and press Enter' : 'Flow link · Tab or arrows to choose · Enter to continue · Esc to cancel'
           : linking.linking ? 'Drop on a highlighted screen · Esc to cancel'
           : selectedLink ? (connection ? 'Board only · Delete to remove' : editableHotspot ? 'Saved flow · Enter or double-click to edit hotspot' : 'Saved flow link')
           : linking.armed ? 'Drag from one saved screen to another · Esc to stop'

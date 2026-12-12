@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { createCanvasState, reduceCanvas, visibleArrangement, type CanvasAction, type CanvasState } from '../../src/controller.ts';
 import { inspect } from '../../src/inspector.ts';
 import { resolveLinks, type CanvasLink } from '../../src/links.ts';
@@ -94,6 +95,37 @@ describe('links on the board', () => {
     const { container } = setup(zoomed);
     expect(container.querySelectorAll('.hq-canvas-link')).toHaveLength(2);
     expect(screen.queryByText('Continue')).toBeNull();
+  });
+
+  it('keeps both directions keyboard-selectable when the gap cannot hold a label', async () => {
+    const arrangement = sampleArrangement();
+    const close = { ...arrangement, items: arrangement.items.map((item) => item.id === B
+      ? { ...item, frame: { ...item.frame, x: 480 } } : item) };
+    const state = createCanvasState(close, { camera: { x: 0, y: 0, zoom: 0.48 } });
+    const { container, onSelectLink, dispatch } = setup(reduceCanvas(state, { type: 'select', ids: [A] }));
+    expect(container.querySelectorAll('.hq-canvas-link-label:not([data-folded])')).toHaveLength(0);
+    expect(container.querySelectorAll('.hq-canvas-link-hit')).toHaveLength(2);
+    const forward = screen.getByRole('button', { name: 'Onboarding · Continue' });
+    const back = screen.getByRole('button', { name: 'Onboarding · Start over' });
+    const user = userEvent.setup();
+    forward.focus();
+    await user.tab();
+    expect(document.activeElement).toBe(back);
+    dispatch.mockClear();
+    await user.keyboard('{Delete}');
+    expect(dispatch).not.toHaveBeenCalled();
+    await user.keyboard('{Enter}');
+    expect(onSelectLink).toHaveBeenCalledTimes(1);
+    expect(onSelectLink).toHaveBeenCalledWith('back');
+    expect(document.activeElement).toBe(screen.getByRole('application'));
+  });
+
+  it('reserves screen space for parallel lanes and restores both labels as they separate', () => {
+    const { container, registry, resolved, rerender } = setup(createCanvasState(sampleArrangement(), { camera: { x: 0, y: 0, zoom: 0.45 } }));
+    const visible = () => container.querySelectorAll('.hq-canvas-link-label:not([data-folded])');
+    expect(visible()).toHaveLength(1);
+    rerender(<CanvasView state={createCanvasState(sampleArrangement())} dispatch={() => {}} registry={registry} platform="other" links={resolved} />);
+    expect(visible()).toHaveLength(2);
   });
 });
 
