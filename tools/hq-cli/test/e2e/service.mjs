@@ -3,14 +3,15 @@ import { mkdtemp, rm, access } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { registerSignalCleanup } from '../write-fixtures.mjs';
+import { isShuttingDown, registerSignalCleanup } from '../write-fixtures.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 export const plannerRoot = resolve(here, '../../../../services/planner');
 // `seed(dataPath)` may prepare the store before the service opens it.
 export async function withService(action, { seed } = {}) {
-  const root = await mkdtemp(join(tmpdir(), 'hq-cli-e2e-'));
-  let child, cleanupPromise, primaryError, stopping = false, crashed, errors = '';
+  if (isShuttingDown()) throw Error('Shutting down');
+  let root, child, cleanupPromise, primaryError, stopping = false, crashed, errors = '';
+  const rootPromise = mkdtemp(join(tmpdir(), 'hq-cli-e2e-')).then(dir => { root = dir; return dir; });
   const exited = () => child.exitCode !== null || child.signalCode !== null;
   const cleanup = () => cleanupPromise ??= (async () => {
     stopping = true;
@@ -22,13 +23,19 @@ export async function withService(action, { seed } = {}) {
         child.kill('SIGTERM');
       });
     }
-    await rm(root, { recursive: true, force: true });
-    await access(root).then(() => { throw Error('Owned scratch survived cleanup'); }, error => { if (error.code !== 'ENOENT') throw error; });
+    const dir = root ?? await rootPromise.catch(() => undefined);
+    if (dir) {
+      await rm(dir, { recursive: true, force: true });
+      await access(dir).then(() => { throw Error('Owned scratch survived cleanup'); }, error => { if (error.code !== 'ENOENT') throw error; });
+    }
   })();
   const unregister = registerSignalCleanup(cleanup, 'service');
   try {
+    await rootPromise;
+    if (isShuttingDown()) throw Error('Shutting down');
     const data = resolve(root, 'p.sqlite3');
     if (seed) await seed(data);
+    if (isShuttingDown()) throw Error('Shutting down');
     child = spawn('python3', ['-m', 'planning', '--data', data, '--port', '0'], { cwd: plannerRoot, env: { ...process.env, PYTHONDONTWRITEBYTECODE: '1' }, stdio: ['ignore', 'pipe', 'pipe'] });
     child.stderr.on('data', chunk => { errors = (errors + chunk).slice(-4000); });
     const origin = await new Promise((done, reject) => {

@@ -257,3 +257,72 @@ for (const signal of ['SIGINT', 'SIGTERM']) test(`write-fixtures scratch with pa
     }
   }
 });
+
+test('delayed mkdtemp racing with SIGTERM never spawns a child or leaks scratch', { skip: optIn }, async () => {
+  const script = `import fsPromises from 'node:fs/promises';
+    import cp from 'node:child_process';
+    import { syncBuiltinESMExports } from 'node:module';
+    const origMkdtemp = fsPromises.mkdtemp, origSpawn = cp.spawn;
+    let mkdtempCalls = 0, spawnCalls = 0, releaseDelayed, delayedRoot;
+    const delayedStarted = new Promise(done => { globalThis.__onDelayed = done; });
+    fsPromises.mkdtemp = async (...args) => {
+      mkdtempCalls++;
+      if (mkdtempCalls === 2) {
+        globalThis.__onDelayed();
+        await new Promise(done => { releaseDelayed = done; });
+        delayedRoot = await origMkdtemp(...args);
+        process.stdout.write(JSON.stringify({ delayedRoot, spawnCalls }) + '\\n');
+        return delayedRoot;
+      }
+      return origMkdtemp(...args);
+    };
+    cp.spawn = (...args) => { spawnCalls++; return origSpawn(...args); };
+    syncBuiltinESMExports();
+    const { withService } = await import(${JSON.stringify(new URL('./service.mjs', import.meta.url).href)});
+    process.prependListener('SIGTERM', () => { setTimeout(() => releaseDelayed?.(), 40); });
+    const first = withService(async ({ root, pid }) => {
+      const second = withService(async () => { throw Error('delayed service must not run'); }).catch(() => {});
+      await delayedStarted;
+      process.stdout.write(JSON.stringify({ firstRoot: root, firstPid: pid }) + '\\n');
+      await second;
+      await new Promise(() => {});
+    });
+    await first;`;
+  const runner = spawn(process.execPath, ['--input-type=module', '-e', script], { stdio: ['ignore', 'pipe', 'pipe'] });
+  const messages = [];
+  let stderr = '';
+  runner.stderr.on('data', chunk => { stderr += chunk; });
+  try {
+    const first = await new Promise((done, reject) => {
+      let buf = '';
+      const timer = setTimeout(() => reject(Error(`Timed out waiting for startup: ${stderr}`)), 15000);
+      runner.once('error', error => { clearTimeout(timer); reject(error); });
+      runner.once('exit', code => { clearTimeout(timer); reject(Error(`Exited early (${code}): ${stderr}`)); });
+      runner.stdout.on('data', chunk => {
+        buf += chunk;
+        for (const line of buf.split('\n').slice(0, -1)) {
+          const msg = JSON.parse(line);
+          messages.push(msg);
+          if (msg.firstPid) { clearTimeout(timer); done(msg); }
+        }
+        buf = buf.slice(buf.lastIndexOf('\n') + 1);
+      });
+    });
+    const exited = new Promise((done, reject) => {
+      const timer = setTimeout(() => reject(Error(`Timed out waiting for exit: ${stderr}`)), 10000);
+      runner.once('exit', (code, exitSignal) => { clearTimeout(timer); done({ code, signal: exitSignal }); });
+    });
+    runner.kill('SIGTERM');
+    assert.deepEqual(await exited, { code: 143, signal: null }, stderr);
+    const delayed = messages.find(m => m.delayedRoot);
+    assert.ok(delayed, `expected delayed mkdtemp to complete before exit; saw ${JSON.stringify(messages)}`);
+    assert.equal(delayed.spawnCalls, 1, 'delayed service must not spawn a child after shutdown begins');
+    await assert.rejects(access(first.firstRoot), { code: 'ENOENT' });
+    assert.throws(() => process.kill(first.firstPid, 0), { code: 'ESRCH' });
+    await assert.rejects(access(delayed.delayedRoot), { code: 'ENOENT' });
+  } finally {
+    if (runner.exitCode === null && runner.signalCode === null) {
+      await new Promise(done => { runner.once('close', done); runner.kill('SIGTERM'); });
+    }
+  }
+});

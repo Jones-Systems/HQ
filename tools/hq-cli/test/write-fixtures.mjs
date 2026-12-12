@@ -21,15 +21,35 @@ export function server(handler, version = info) {
 export function replay(overrides = {}) { return { schema: 'hq.planner.replay/v1', request_id: 'request-1234', method: 'POST', path: '/api/items', body_b64: Buffer.from('{"fields":{"title":"Synthetic"}}').toString('base64'), sent_after_version: 8, planner_url: 'http://127.0.0.1:3210', created_at: clock().toISOString(), ...overrides }; }
 export const batchSpec = items => ({ schema: 'hq.planner.batch-create/v1', board: 'planner:main', items });
 const signalCleanups = new Map();
+let shuttingDown = false;
 let signalCleanupPromise;
+export function isShuttingDown() { return shuttingDown; }
+async function drainPhase(phase, ran) {
+  let ok = true;
+  while (true) {
+    const pending = [...signalCleanups.entries()]
+      .filter(([fn, p]) => (phase === 'service' ? p === 'service' : p !== 'service') && !ran.has(fn))
+      .map(([fn]) => fn);
+    if (!pending.length) break;
+    for (const fn of pending) ran.add(fn);
+    const results = await Promise.allSettled(pending.map(fn => fn()));
+    if (results.some(r => r.status !== 'fulfilled')) ok = false;
+  }
+  return ok;
+}
 const handleSignal = code => () => {
+  shuttingDown = true;
   signalCleanupPromise ??= (async () => {
-    const services = [...signalCleanups.entries()].filter(([, phase]) => phase === 'service').map(([fn]) => fn);
-    const serviceResults = await Promise.allSettled(services.map(fn => fn()));
-    const scratches = [...signalCleanups.entries()].filter(([, phase]) => phase !== 'service').map(([fn]) => fn);
-    const scratchResults = await Promise.allSettled(scratches.map(fn => fn()));
-    const allOk = [...serviceResults, ...scratchResults].every(r => r.status === 'fulfilled');
-    process.exit(allOk ? code : 1);
+    const ran = new Set();
+    let ok = true;
+    while (true) {
+      const before = ran.size;
+      const servicesOk = await drainPhase('service', ran);
+      const scratchesOk = await drainPhase('scratch', ran);
+      if (!servicesOk || !scratchesOk) ok = false;
+      if (ran.size === before) break;
+    }
+    process.exit(ok ? code : 1);
   })();
 };
 const onInterrupt = handleSignal(130);
@@ -49,8 +69,21 @@ export function registerSignalCleanup(fn, phase = 'scratch') {
   };
 }
 export async function scratch(t) {
-  const root = await mkdtemp(join(tmpdir(), '.writes-'));
-  const unregister = registerSignalCleanup(() => rmSync(root, { recursive: true, force: true }), 'scratch');
+  if (isShuttingDown()) throw Error('Shutting down');
+  let root;
+  const rootPromise = mkdtemp(join(tmpdir(), '.writes-')).then(dir => { root = dir; return dir; });
+  const unregister = registerSignalCleanup(async () => {
+    const dir = root ?? await rootPromise.catch(() => undefined);
+    if (dir) rmSync(dir, { recursive: true, force: true });
+  }, 'scratch');
+  try {
+    await rootPromise;
+    if (isShuttingDown()) throw Error('Shutting down');
+  } catch (error) {
+    if (root) await rm(root, { recursive: true, force: true });
+    unregister();
+    throw error;
+  }
   t.after(async () => { await rm(root, { recursive: true, force: true }); unregister(); });
   return { root, path: name => resolve(root, name), write: async (name, value) => { const path = resolve(root, name); await writeFile(path, JSON.stringify(value)); return path; }, read: async name => JSON.parse(await readFile(resolve(root, name), 'utf8')) };
 }
