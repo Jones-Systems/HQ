@@ -244,6 +244,23 @@ At `a52e901e` the Linux build, 1,441 tests and seven desktop journeys
 passed. The changing-page regression failed before the fix and passed
 after it. Playback details could sit behind a flow notification (P2).
 
+At `5e11faf0`, the Mac build, 363 focused tests and seven desktop
+journeys passed. Both walkthrough editors passed all 72 footer probes.
+The saved reference and placement actions passed 36 probes while both
+notices were present. Review and return passed at both sizes, including
+all 162 scheduled-card probes. The visual editor prevented Quit 3.8 ms
+after typing. It wrote nothing until Save, then reopened the exact text.
+The synthetic Planner used Python 3.13.17. Some compact numeric fields
+needed scrolling while the save notice was visible.
+
+Review at `05a1ba8b` confirmed recovery for the two original editors
+and exposed two more races (P1). A successful Revise can lose its
+receipt. A second conditional save can finish during comparison. At
+`77ec1fb3`, reconstruct the checked revision separately from any later
+edits and recheck the full saved version before a reviewed discard.
+Test a lost receipt, a real intervening save and refusal of mismatched
+source, timestamp or edit history. Never replay either operation.
+
 The integration owner keeps synthetic captures in private evidence.
 Only inspected examples move to ignored PR media staging in the task
 checkout. Remove the staging copies after upload and reader verification.
