@@ -91,6 +91,21 @@ and saved captures in their existing record and blob formats.
 <!-- codex-section:begin id="spec.hq-studio#impl.review.001" -->
 ## From a build to a comment
 
+- A repository card can show a local `.hq/preview.png` before anyone saves
+  a screen. At `651dc74e`, Projects routes that reference through the
+  workspace blob reader. The selected folder already has a narrower reader
+  in the catalog host. Use it only for the current local entry. Keep
+  saved covers on workspace storage, even for identical image bytes.
+- Discovery owns the current root, generation and eligible reference.
+  Composition supplies a scoped read to Projects. Its gallery shares a
+  bounded queue for visible images and prefetch. Include the source and
+  current context in cache and render identity. Verify the reference and
+  digest, cancel reads and withdraw rendered images on loss of access,
+  and reject stale completions. A failed scan may keep cached names.
+  The image grants no launch, import or new access. This adds no persisted
+  data or IPC. Removing the reader restores the previous placeholder
+  behavior for these cards without changing any saved record.
+
 - The [build producer](../design/studio-builds.md) publishes PNGs and a
   manifest inside a project's `.hq/builds/<build-id>/` directory. Keep the
   filename stable across builds for the same screen. A new source revision
@@ -190,6 +205,11 @@ card must remain reachable in both the sheet and the wide side panel.
 
 <!-- codex-section:begin id="spec.hq-studio#test.acceptance.001" -->
 ## Evidence to collect
+
+- Prove the selected folder tile decodes to the fixture image, including
+  dimensions, media type, digest and a known pixel. Revoke the root and
+  confirm the card stays while the image disappears. Cover refresh,
+  identical digests, delayed reads, prefetch and saved covers separately.
 
 - Run the real app on an isolated profile with synthetic sources. Start empty,
   enroll, save, arrange two versions, connect, play, comment and reopen.

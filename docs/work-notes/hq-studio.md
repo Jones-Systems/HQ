@@ -389,3 +389,40 @@ reserves a footer (coordinator 3), D4 scrolls past the stack (A2), and D5
 puts the confirmation on the card (B2). The primary majority decides the
 choice without a strength calculation, fallback or minority addition.
 <!-- codex-section:end id="worknote.hq-studio#choice.planning-notice.001" -->
+
+<!-- codex-section:begin id="worknote.hq-studio#choice.project-preview.001" -->
+## Showing a local preview in Projects
+
+At `651dc74e`, a selected repository's preview reference reaches the tile
+but its loader requests a saved workspace blob. Which reader should serve
+the tile and how should HQ withdraw it? Keep file access with the existing
+catalog host. Preserve saved covers, fake and sample behavior, limits and
+priority. Include prefetch and delayed completion across context changes,
+even for identical bytes. Keep storage, IPC, eligibility, system chooser
+and release decisions outside this choice.
+
+### Coordinator
+
+1. **One scheduler with source-scoped reads — 96/100.** Give the Projects thumbnail loader a separate, optional reader for local catalog entries. Carry source identity and scan scope through requests, keys and prefetch. Check current membership before and after reading. The saved-blob reader stays separate. This keeps one concurrency and memory budget and makes identical bytes safe across origins.
+2. **Separate source loader — 82/100.** Let the gallery own a second thumbnail loader bound to a current catalog snapshot. Share the underlying queue or divide the budgets and split prefetch at the gallery boundary. Revoking the loader is straightforward, but reserving capacity and handing off two prefetch sets adds work.
+
+### Independent recommendation A
+
+1. **One bounded loader, two explicit readers — 98/100.** Discovery authorizes current local previews through the existing catalog adapter. Saved covers use workspace blobs exclusively. Key rendering, prefetch, coalescing and retention by origin, opaque host/root/project identity, generation, context epoch and full preview reference. Publish context changes even when rows stay unchanged. On failure, replacement, forget or withdrawal, cancel reads, evict affected images and reject late results after verification. Preserve gallery limits, visible priority, SHA-256, media and size checks, fake and sample behavior.
+
+2. **Separate reader facades over shared scheduling — 84/100.** Give catalog previews a disposable scope while retaining workspace thumbnails independently. This simplifies withdrawal but requires careful coordination of shared budgets, priority and cancellation.
+
+### Independent recommendation B
+
+1. **One scheduler, scoped thumbnail requests — 97/100.** Inject a desktop catalog reader backed by the existing local adapter and main-process checks. Keep saved covers on workspace storage. Key visible reads, prefetch, retention and rendering by origin, opaque host/root/project identities, generation, context epoch and full preview reference. On refresh failure, root change or context withdrawal, immediately invalidate affected images, cancel reads and reject late results, even for identical digests. Preserve existing limits, priority, verification, fake and sample behavior.
+
+2. **Separate catalog loader with shared budgets — 84/100.** Recreate the catalog loader for each authorized scope and discard its frames and subscriptions on withdrawal. This simplifies isolation but requires coordination across loaders to preserve aggregate concurrency, retention and visible-first scheduling.
+
+### Decision
+
+All three first choices use the same bounded scheduler with different
+readers and scoped keys (D1). All three second choices isolate the source
+loader or its facade and coordinate the budgets separately (D2).
+The primary majority selects D1. No strength calculation, fallback or
+minority addition is needed.
+<!-- codex-section:end id="worknote.hq-studio#choice.project-preview.001" -->
