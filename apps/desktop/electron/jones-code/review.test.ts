@@ -85,6 +85,30 @@ it.each(['ready', 'routing'])('confirms a %s primary twice and returns only disp
   expect(fake.openExternal).not.toHaveBeenCalled();
 });
 
+it('opens only the exact freshly verified desktop target without a prompt or network redirect', async () => {
+  const { host, ok } = await fixture();
+  const { token } = (await ok('jonesCode.reviewTargets', {})).dispatcher!;
+  expect(await host.call('jonesCode.openReviewTarget', { token, link: 'https://other.example/' })).toEqual({ ok: false, kind: 'invalid' });
+  expect(await host.call('jonesCode.openReviewTarget', { token, prompt: 'private text' })).toEqual({ ok: false, kind: 'invalid' });
+  expect(fake.openExternal).not.toHaveBeenCalled();
+  expect(await ok('jonesCode.openReviewTarget', { token })).toEqual({ requested: true });
+  expect(fake.openExternal.mock.calls).toEqual([['t3code://threads/environment%3Aone/thread%3Aone']]);
+  expect(tools()).not.toContain('t3_thread_send');
+});
+
+it('does not open a replaced Dispatcher or fall back after an uncertain desktop response', async () => {
+  const { host, ok, state } = await fixture();
+  const { token } = (await ok('jonesCode.reviewTargets', {})).dispatcher!;
+  state.slot.revision = 8;
+  expect(await host.call('jonesCode.openReviewTarget', { token })).toEqual(unavailable);
+  expect(fake.openExternal).not.toHaveBeenCalled();
+  const next = (await ok('jonesCode.reviewTargets', {})).dispatcher!;
+  fake.openExternal.mockRejectedValueOnce(Error('lost reply'));
+  expect(await host.call('jonesCode.openReviewTarget', { token: next.token })).toEqual({ ok: false, kind: 'unknown' });
+  expect(fake.openExternal).toHaveBeenCalledTimes(1);
+  expect(tools()).not.toContain('t3_thread_send');
+});
+
 it.each([
   { status: 'unbound', binding: null }, { status: 'needs_reset' }, { status: 'unknown' }, { slot: 'secondary' },
   { revision: -1 }, { revision: 1.5 }, { issueReason: 'run_failed' }, { binding: null },

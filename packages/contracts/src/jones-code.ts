@@ -53,6 +53,8 @@ export interface JonesParams {
    * Supply a thread choice from listThreads to resolve only that exact thread. */
   readonly 'jonesCode.reviewTargets': { readonly threadToken?: string };
   readonly 'jonesCode.verifyReviewTarget': { readonly token: string };
+  /** Recheck an opaque target and request desktop navigation. No draft or prompt leaves through this route. */
+  readonly 'jonesCode.openReviewTarget': { readonly token: string };
 }
 export interface JonesValues {
   readonly 'jonesCode.selectProfile': JonesStatus;
@@ -63,6 +65,7 @@ export interface JonesValues {
   readonly 'jonesCode.listThreads': readonly JonesSelection[];
   readonly 'jonesCode.reviewTargets': JonesReviewTargets;
   readonly 'jonesCode.verifyReviewTarget': JonesReviewTarget;
+  readonly 'jonesCode.openReviewTarget': { readonly requested: true };
 }
 export type JonesResult<T> = { readonly ok: true; readonly value: T } | { readonly ok: false; readonly kind: 'invalid' | 'unavailable' | 'unknown'; readonly reason?: string };
 export interface JonesTransport { call<R extends keyof JonesParams>(route: R, params: JonesParams[R]): Promise<JonesResult<JonesValues[R]>> }

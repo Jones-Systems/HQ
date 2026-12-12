@@ -308,7 +308,7 @@ export function createJonesHost(userData: string) {
         if (route === 'jonesCode.status') return keys(params, []) ? { ok: true, value: await status() } : { ok: false, kind: 'invalid' };
         // Resolve review tokens only against the active profile. Never enter
         // the cross-profile delivery locator search, even for malformed input.
-        if (route === 'jonesCode.reviewTargets' || route === 'jonesCode.verifyReviewTarget') {
+        if (route === 'jonesCode.reviewTargets' || route === 'jonesCode.verifyReviewTarget' || route === 'jonesCode.openReviewTarget') {
           const valid = route === 'jonesCode.reviewTargets'
             ? keys(params, []) || (keys(params, ['threadToken']) && key(params.threadToken))
             : keys(params, ['token']) && key(params.token);
@@ -316,7 +316,21 @@ export function createJonesHost(userData: string) {
           const current = await load();
           const profile = current.profiles.find(p => p.token === current.active);
           if (!profile) return { ok: false, kind: 'unavailable' };
-          const value = await host(profile).review(route, params, profile, () => configuration === current);
+          const lookup = route === 'jonesCode.openReviewTarget' ? 'jonesCode.verifyReviewTarget' : route;
+          const value = await host(profile).review(lookup, params, profile, () => configuration === current);
+          if (route === 'jonesCode.openReviewTarget') {
+            if (configuration !== current || !('link' in value)) return { ok: false, kind: 'unavailable' };
+            // Build the desktop route from the verified identity alone. No web redirect or prompt query.
+            const parts = /^t3-thread:\/\/v2\/([^/?#]+)\/([^/?#]+)$/u.exec(value.link);
+            if (!parts) return { ok: false, kind: 'invalid' };
+            const environment = decodeURIComponent(parts[1]!);
+            const thread = decodeURIComponent(parts[2]!);
+            if (!jonesId(environment) || !jonesId(thread)) return { ok: false, kind: 'invalid' };
+            const link = `t3code://threads/${encodeURIComponent(environment)}/${encodeURIComponent(thread)}`;
+            try { await shell.openExternal(link); }
+            catch { return { ok: false, kind: 'unknown' }; }
+            return { ok: true, value: { requested: true } };
+          }
           return configuration === current ? { ok: true, value } : { ok: false, kind: 'unavailable' };
         }
         let target: ReturnType<typeof createJonesConnectionHost>;
