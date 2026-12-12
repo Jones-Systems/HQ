@@ -109,8 +109,18 @@ node tests/acceptance/studio-board/run.mjs --review --evidence "$HOME/hq-evidenc
 Only this mode starts the repository's disposable Planner and configures its
 loopback proxy in the new profile. No account, external service, clipboard
 handoff or send is needed. The runner repeats the Tideline board journey
-through the saved Crossings comment and unsent request. It then checks that
-**Plan review** shows the request ID and **Review design request** with an
+through the saved Crossings comment and unsent request.
+
+Before planning, **Inspect source** opens **Source preview**. The runner uses
+Tab and Space to hide and show mark A, then Tab and Enter on **Back to draft**.
+The same request must stay selected and **Inspect source** must regain focus.
+Compare the numbered draft, preview, hidden-mark and return screenshots at
+both sizes with `source-sailing-1-Crossings.png`. Check `decoded` for the
+original pixel hashes and `inspection` for the fitted image, mark coordinates,
+button hit targets and draft digest. The draft, attachments and receipts must
+stay unchanged. Inspection must make no Planner requests.
+
+**Plan review** then shows the request ID and **Review design request** with an
 empty Planner. **Create in Work** must create one Inbox card. In Weekly plan,
 **Set time** and **Schedule** put it on today's date from 09:00 to 09:30 in
 Planner's default zone.
