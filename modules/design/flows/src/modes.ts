@@ -62,7 +62,7 @@ const LINK_MARK: Readonly<Record<LinkRow['kind'], string>> = {
   exit: 'M5.5 10.5l5-5M6 5.5h4.5V10',
   broken: 'M8 2.5 14 13H2zM8 7v3M8 11.6v.2',
 };
-const markIcon = (kind: LinkRow['kind']): ReactElement => h('svg', { width: 12, height: 12, viewBox: '0 0 16 16', fill: 'none', stroke: 'currentColor', strokeWidth: 1.5,
+export const markIcon = (kind: LinkRow['kind']): ReactElement => h('svg', { width: 12, height: 12, viewBox: '0 0 16 16', fill: 'none', stroke: 'currentColor', strokeWidth: 1.5,
   strokeLinecap: 'round', strokeLinejoin: 'round', 'aria-hidden': true, focusable: false }, h('path', { d: LINK_MARK[kind] }));
 const LINK_KIND_LABEL: Readonly<Record<LinkRow['kind'], string>> = { ok: 'Goes to', back: 'Goes back to', exit: 'Leaves the prototype', broken: 'Does not lead anywhere' };
 
@@ -136,7 +136,7 @@ export function FlowOutline({ flow, onShow, current }: Pick<FlowModeViewProps, '
     }));
 }
 
-/** Names the screens no link reaches, with a way to open each. Rendered above the board so they are never lost off the map. */
+/** Keep screens outside the start's connected paths accessible even when the map is zoomed in. */
 export function UnreachableBand({ flow, onShow }: Pick<FlowModeViewProps, 'flow' | 'onShow'>): ReactElement | null {
   const index = useMemo(() => indexFlow(flow), [flow]);
   const edges = useMemo(() => deriveEdges(flow, index), [flow, index]);
@@ -145,7 +145,7 @@ export function UnreachableBand({ flow, onShow }: Pick<FlowModeViewProps, 'flow'
   if (lost.length === 0) return null;
   return h('section', { className: 'hqd-flows__band', 'aria-label': 'Not reachable from start', 'data-unreachable': lost.length },
     h('strong', null, 'Not reachable from start'),
-    h('span', { className: 'hqd-flows__muted' }, 'No link leads to these screens. Open one from here.'),
+    h('span', { className: 'hqd-flows__muted' }, 'Open a screen in Player without changing the start.'),
     h('ul', null, lost.map((screen) => h('li', { key: screen.id },
       h('button', { type: 'button', className: 'hqd-flows__link-go', onClick: () => onShow(screen.id) }, names.get(screen.id) ?? screen.title)))));
 }

@@ -3,8 +3,24 @@
  * identifier, or creates a transition: titles, IDs, versions and capture digests stay as stored.
  */
 import type { FlowDocument, HotspotId, Screen, ScreenId } from './contract.ts';
-import type { FlowEdge } from './edges.ts';
+import type { EdgeResolution, FlowEdge } from './edges.ts';
 import type { PlayerState, PlayerStep } from './player.ts';
+
+/** Stable DOM attribute describing where an edge goes; the map and player emit the same value. */
+export function edgeTargetAttribute(resolution: EdgeResolution): string {
+  switch (resolution.status) {
+    case 'ok': return `screen:${resolution.to}`;
+    case 'back': return 'back';
+    case 'exit': return `exit:${resolution.url}`;
+    case 'broken': return `broken:${resolution.reason}`;
+  }
+}
+
+/** A, B, C … for the nth hotspot on a screen, then AA, AB … so a screen with many still has a distinct mark for each. */
+export function hotspotLetter(at: number): string {
+  const base = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ';
+  return at < 26 ? base.charAt(at) : `${base.charAt(Math.floor(at / 26) - 1)}${base.charAt(at % 26)}`;
+}
 
 /** Query keys that commonly name a screen inside a single-page prototype. */
 const SCREEN_KEYS = ['screen', 'page', 'view', 'step', 'tab'];

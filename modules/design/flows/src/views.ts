@@ -15,12 +15,14 @@ import {
 import type { FlowDocument, HotspotId, Screen, ScreenId, ScreenPreviewPort } from './contract.ts';
 import { rectStyle } from './authoring.ts';
 import { describeResolution, type EdgeResolution, type FlowIndex } from './edges.ts';
-import { NODE_HEIGHT, layoutFlowMap } from './map.ts';
+import { NODE_HEIGHT, layoutFlowMap, type FlowMap } from './map.ts';
+import { FlowBoard } from './board.ts';
+import type { BoardZoom } from './board-layout.ts';
 import { validateFlow, type FlowIssue } from './model.ts';
 import { createPlayer, type Player, type PlayerAction, type PlayerState, type PlayerStep } from './player.ts';
 import { FAKE_PREVIEWS } from './fakes.ts';
 import {
-  lastMove, moveDirection, pinChips, playerNotice, screenNames, screenSequence, stateLabel, stepTarget, traversedEdge,
+  edgeTargetAttribute, hotspotLetter, lastMove, moveDirection, pinChips, playerNotice, screenNames, screenSequence, stateLabel, stepTarget, traversedEdge,
   type PlayerNoticeView, type TraversedEdge, type VersionPin,
 } from './presentation.ts';
 import type { FlowItemKind } from './canvas.ts';
@@ -28,6 +30,7 @@ import { FlowModeSwitcher, FlowOutline, FlowStoryboards, UnreachableBand, type F
 
 export { FLOW_MODES, parseFlowMode, type FlowMode } from './modes.ts';
 
+export { edgeTargetAttribute, hotspotLetter };
 export type { PlayerNoticeView, TraversedEdge, VersionPin } from './presentation.ts';
 
 // --- what the caller supplies ------------------------------------------------------------------
@@ -118,16 +121,6 @@ function status(tone: 'success' | 'warning' | 'danger' | 'info' | 'neutral', lab
 
 const plural = (count: number, one: string, many = `${one}s`): string => `${count} ${count === 1 ? one : many}`;
 
-/** Stable DOM attribute describing where an edge goes; the map and player emit the same value. */
-export function edgeTargetAttribute(resolution: EdgeResolution): string {
-  switch (resolution.status) {
-    case 'ok': return `screen:${resolution.to}`;
-    case 'back': return 'back';
-    case 'exit': return `exit:${resolution.url}`;
-    case 'broken': return `broken:${resolution.reason}`;
-  }
-}
-
 /** Where an edge goes, using readable screen names; broken, back and exit text is shared with the model. */
 function targetText(resolution: EdgeResolution, index: FlowIndex, names: ReadonlyMap<ScreenId, string>): string {
   return resolution.status === 'ok' ? names.get(resolution.to) ?? describeResolution(resolution, index) : describeResolution(resolution, index);
@@ -177,7 +170,6 @@ export function FlowMapView({ flow, onPlayFrom, currentScreenId = null, previous
   const map = useMemo(() => layoutFlowMap(flow, density), [flow, density]);
   const names = useMemo(() => screenNames(flow), [flow]);
   const titleId = `flow-map-${flow.id}`;
-  const linked = map.edges.length > 0;
   const svg = useRef<SVGSVGElement>(null);
   const scroller = useRef<HTMLDivElement>(null);
   const drawn = useRef<number | null | undefined>(undefined);
@@ -269,7 +261,13 @@ export function FlowMapView({ flow, onPlayFrom, currentScreenId = null, previous
           h('text', { className: node.isStart ? 'hqd-flows__node-tag is-start' : 'hqd-flows__node-tag', x: 10, y: NODE_HEIGHT - 12, fill: 'currentColor', fontSize: 11, opacity: node.isStart ? 1 : 0.7 },
             node.isStart ? 'Start' : node.reachable ? '' : 'No link to here')));
       }))),
-    linked
+    h(FlowLinks, { map, names, traversed, embedded }));
+}
+
+function FlowLinks({ map, names, traversed, embedded }: {
+  readonly map: FlowMap; readonly names: ReadonlyMap<ScreenId, string>; readonly traversed: TraversedEdge | null; readonly embedded: boolean;
+}): ReactElement {
+  return map.edges.length > 0
       ? h('details', { className: 'hqd-flows__disclosure hqd-flows__links', 'data-links': true, ...(embedded ? {} : { open: true }) },
         h('summary', null, `Links (${map.edges.length})`),
         h('div', { className: 'hqd-flows__table-wrap' },
@@ -279,7 +277,7 @@ export function FlowMapView({ flow, onPlayFrom, currentScreenId = null, previous
               h('td', null, edge.fromExists ? names.get(edge.from) ?? edge.from : `Missing screen ${edge.from}`),
               h('td', null, edge.label),
               h('td', null, targetText(edge.resolution, map.index, names))))))))
-      : h('p', { 'data-no-links': true, className: 'hqd-flows__muted', ...(embedded ? {} : { style: { margin: '8px 0 0', fontSize: 12, color: 'var(--muted)' } }) }, 'No links between screens are recorded in this flow.'));
+      : h('p', { 'data-no-links': true, className: 'hqd-flows__muted', ...(embedded ? {} : { style: { margin: '8px 0 0', fontSize: 12, color: 'var(--muted)' } }) }, 'No links between screens are recorded in this flow.');
 }
 
 // --- prototype player --------------------------------------------------------------------------
@@ -319,12 +317,6 @@ export function stepKeys(order: readonly ScreenId[], current: ScreenId | null, s
     show(target);
     focusThumb?.(target);
   };
-}
-
-/** A, B, C … for the nth hotspot on a screen, then AA, AB … so a screen with many still has a distinct mark for each. */
-export function hotspotLetter(at: number): string {
-  const base = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ';
-  return at < 26 ? base.charAt(at) : `${base.charAt(Math.floor(at / 26) - 1)}${base.charAt(at % 26)}`;
 }
 
 export interface PrototypePlayerViewProps {
@@ -652,6 +644,8 @@ export function FlowsWorkspace({ flow, initialScreenId, onScreenChange, previews
   const { player, state, dispatch } = usePrototypePlayer(flow, initialScreenId);
   const root = useRef<HTMLDivElement>(null);
   const focusSelection = useRef(false);
+  const [boardZoom, setBoardZoom] = useState<BoardZoom>('auto');
+  const board = useMemo(() => mode === 'board' ? layoutFlowMap(flow) : null, [flow, mode]);
   useLayoutEffect(() => {
     if (state.current && player.index.screensById.has(state.current)) onScreenChange?.(state.current);
   }, [state.current, player, onScreenChange]);
@@ -680,9 +674,11 @@ export function FlowsWorkspace({ flow, initialScreenId, onScreenChange, previews
     icon(rated ? 'check' : 'star'), rated ? 'Waiting in Taste' : 'Rate this flow') : null);
   const body = mode === 'storyboards' ? h(FlowStoryboards, { flow, previews, onShow: open, current: state.current })
     : mode === 'outline' ? h(FlowOutline, { flow, onShow: open, current: state.current })
-      : mode === 'board' ? h('div', { className: 'hqd-flows__board', 'data-flow-board': true },
+      : board ? h('section', { className: 'hqd-flows__board', 'data-flow-board': true, 'data-flow-map': flow.id, 'aria-label': `${flow.title} — flow map` },
+        h(FlowBoard, { flow, map: board, names, previews, current: state.current, previous: move?.from ?? null,
+          traversed, onPlayFrom: open, zoom: boardZoom, onZoom: setBoardZoom, reduced: motion.reduced }),
         h(UnreachableBand, { flow, onShow: open }),
-        h(FlowMapView, { flow, onPlayFrom: open, currentScreenId: state.current, previousScreenId: move?.from ?? null, traversed, motion }))
+        h(FlowLinks, { map: board, names, traversed, embedded: true }))
         : h(PrototypePlayerView, { player, state, dispatch, previews,
           filmstrip: h(Filmstrip, { flow, current: state.current, previews, onShow: show, motion }),
           sample: library === 'sample', flowDetails: library ? titleRow : null,
