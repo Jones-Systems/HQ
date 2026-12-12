@@ -37,7 +37,13 @@
 .cal-note { margin: 0; }
 .cal-summary > * + .cal-note { border-inline-start: 1px solid var(--hq-border); padding-inline-start: var(--hq-space-sm); }
 .cal .cal-next { color: var(--hq-accent-text); gap: var(--hq-space-3xs); padding-inline: var(--hq-space-2xs); }
-.cal-undo-slot { display: inline-flex; align-items: center; justify-content: flex-end; min-inline-size: 4.5rem; flex-wrap: wrap; }
+.cal-undo-slot { display: inline-flex; align-items: center; justify-content: flex-end; min-inline-size: 4.5rem; max-inline-size: 100%; gap: var(--hq-space-xs); }
+.cal-inverse {
+  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2;
+  max-inline-size: 42ch; font: var(--hq-type-meta); overflow: hidden; overflow-wrap: anywhere;
+}
+.cal-undo-slot:has(.hq-btn:focus-visible) .cal-inverse { -webkit-line-clamp: unset; line-clamp: unset; }
+.cal-undo-slot .hq-btn { flex: none; }
 .cal-undo-slot:empty { display: none; }
 .cal-status .sx-sync { min-width: 0; margin-inline-start: auto; }
 .cal-status .sx-sync[data-tone="example"] .sx-sync-pill,

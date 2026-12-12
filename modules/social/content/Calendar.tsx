@@ -6,8 +6,9 @@ import {
 import { calendarPosition, slideIn } from './calendar-motion';
 import { checkSlot, FEATURE_HQ_EDITORIAL_TIMEBOX, SLOT_MESSAGES, slotClock, slotStartMinute, zonedSlotParts, type Draft, type PlanningSlot, type SocialSession, type SocialWorkspacePort, type WorkspaceSnapshot } from '../core';
 import { EmptyState, FrameNotice, SocialIcon, SyncPill, useSocialFrame } from '../ui';
-import { changeDraft, errorText } from './actions';
+import { errorText } from './actions';
 import { CalendarChip, type CalendarChipHandlers } from './CalendarChip';
+import { applyCalendarMove, calendarMove, calendarMoves, dismissRejection, inWorkspace, matchesMove, uncertainDrafts, type CalendarMove } from './calendar-moves';
 import { calendarRange, clockLabel, draftGridEvent, durationLabel, gridPlanning, gridResizeStart, shiftCalendarDay, type CalendarPlanning } from './calendar-time';
 import { calendarPlan, contentDestination, dateLabel, monthGrid, monthLabel, nearestPlanned, shiftMonth, shortDateLabel, type WeekStart } from './model';
 import { PlanDraftDialog } from './PlanDraftDialog';
@@ -36,7 +37,6 @@ export interface CalendarProps {
    */
   readonly weekStart?: WeekStart;
 }
-interface CalendarUndo { readonly draft: Draft; readonly plannedDate: string; readonly slot: PlanningSlot | null }
 interface Landed { readonly id: string; readonly drag: boolean }
 const WEEKDAYS_SUNDAY_FIRST = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'] as const;
 /** The same four views, in the same order and wording, as Work's calendar. */
@@ -52,6 +52,7 @@ const GHOST_PAD_Y = 16;
 /** A success dismisses after eight seconds; its inverse stays available from the toolbar. */
 const SUCCESS_MS = 8000;
 const MOVE_TOAST = 'social-calendar-move';
+const REJECTION_TOAST = 'social-calendar-rejection';
 const PROBLEM_TOAST = 'social-calendar-problem';
 const NOTICE_TOAST = 'social-calendar-notice';
 export const CALENDAR_NOTE = 'Planned dates are editorial intent. Nothing posts from Calendar.';
@@ -72,9 +73,8 @@ function slotMessage(slot: PlanningSlot): string {
   return `${clockLabel(slotStartMinute(slot))} (${slot.timezone}), ${durationLabel(slot.duration_minutes)}`;
 }
 
-function uncertainDrafts(session: SocialSession): string[] {
-  const value = session.getState().view.calendarUncertain;
-  return Array.isArray(value) ? value.filter((item): item is string => typeof item === 'string') : [];
+function planLabel({ planned_date, planning_slot }: CalendarPlanning) {
+  return planned_date ? dateLabel(planned_date) + (planning_slot ? ` at ${slotMessage(planning_slot)}` : '') : 'No date yet';
 }
 
 export function Calendar({ session, port, snapshot, month, brand, onBrandChange, tools, navigate, paused, now = systemNow, weekStart = 'sun' }: CalendarProps) {
@@ -103,13 +103,17 @@ export function Calendar({ session, port, snapshot, month, brand, onBrandChange,
   const [pickedTime, setPickedTime] = useState('09:00');
   const [duration, setDuration] = useState(30);
   const [dialogError, setDialogError] = useState('');
-  const [undoOffer, setUndoOffer] = useState<CalendarUndo | null>(null);
-  const undoRef = useRef<CalendarUndo | null>(null);
   const title = useRef<HTMLHeadingElement>(null);
   const focusTitle = useRef(false);
   const pendingMonth = useRef<string | null>(null);
-  const [moving, setMoving] = useState(false);
-  const busy = useRef(false);
+  const moves = calendarMoves(session);
+  const moving = Boolean(moves.pending);
+  const inScope = (move: CalendarMove) => inWorkspace(move, port) && (brand === 'all' || brand === move.brand);
+  const rejection = moves.rejected.find(({ move }) => inScope(move));
+  const undoOffer = moves.undo && inScope(moves.undo) ? moves.undo : undefined;
+  const undoDraft = undoOffer && snapshot.content.find((draft) => matchesMove(draft, undoOffer));
+  const scope = useRef(0);
+  const toastOffer = useRef<CalendarMove | undefined>(undefined);
   const uncertain = uncertainDrafts(session);
   const nativeDrag = useRef<Draft | null>(null);
   const drag = useRef<{ draft: Draft; x: number; y: number; active: boolean; pointerId: number } | null>(null);
@@ -145,8 +149,28 @@ export function Calendar({ session, port, snapshot, month, brand, onBrandChange,
     return { active, monthDates, timed };
   }, [snapshot.content, brand, zone]);
   const brandName = (brandId: string) => snapshot.brands.find((item) => item.id === brandId)?.name ?? 'Unknown brand';
+  function describeMove(move: CalendarMove) {
+    const draft = snapshot.content.find((item) => item.id === move.id && item.brand_id === move.brand);
+    const name = draft ? `“${draft.title}” · ${draft.channel}` : `Draft ${move.id}`;
+    return `${name} · ${brandName(move.brand)} · v${move.version} · ${planLabel(move.from)} → ${planLabel(move.to)}`;
+  }
+  const inverseLabel = undoOffer && undoDraft && describeMove(undoOffer);
   const disabled = (draft: Draft) => Boolean(paused) || moving || uncertain.includes(draft.id)
     || Boolean(session.getState().editors[`change:${draft.id}`]);
+  useLayoutEffect(() => {
+    // A selection or gesture from the old workspace must never supply a draft to the new one.
+    setSelected(null); setProposal(null);
+    nativeDrag.current = null; drag.current = null; setDragging(null); setOverKey(null);
+    return () => {
+      // The shell can retain actionable toasts after departure. Only the session offer survives.
+      scope.current++;
+      toast.dismiss(MOVE_TOAST);
+      toast.dismiss(REJECTION_TOAST);
+    };
+  }, [session, port, brand, toast]);
+  useLayoutEffect(() => {
+    if (toastOffer.current && (!undoDraft || toastOffer.current !== undoOffer)) toast.dismiss(MOVE_TOAST);
+  }, [undoDraft, undoOffer, toast]);
   useEffect(() => { session.setView('calendarGrid', view); }, [view, session]);
   useEffect(() => { session.setView('calendarAgenda', agenda); }, [agenda, session]);
   useEffect(() => { session.setView('calendarDay', anchor); }, [anchor, session]);
@@ -203,53 +227,45 @@ export function Calendar({ session, port, snapshot, month, brand, onBrandChange,
     return () => { window.clearTimeout(timer); for (const element of targets) element.classList.remove('hq-flash'); };
   }, [landed]);
 
-  /** One versioned date/slot save. Unknown outcomes get one read, never an automatic second save. */
-  async function move(draft: Draft, plannedDate: string, slot: PlanningSlot | null = draft.planning_slot ?? null, isUndo = false) {
+  function move(draft: Draft, plannedDate: string, slot: PlanningSlot | null = draft.planning_slot ?? null) {
+    if (disabled(draft)) return;
+    void submitMove(calendarMove(port, draft, { planned_date: plannedDate, planning_slot: plannedDate ? slot : null }), false);
+  }
+
+  async function submitMove(change: CalendarMove, isUndo: boolean) {
+    const origin = scope.current;
     const fromDrag = dragLanding.current;
     dragLanding.current = false;
-    if (busy.current || disabled(draft) || uncertainDrafts(session).includes(draft.id)) return;
-    const load = session.getState().workspace;
-    if (load.status !== 'ready') { announce('Wait for the Social workspace to refresh before moving a draft.'); return; }
-    const current = load.snapshot.content.find((item) => item.id === draft.id);
-    if (!current || current.version !== draft.version || current.archived) {
-      toast.error('This draft changed. Review its current date before moving it.', { id: PROBLEM_TOAST }); return;
-    }
-    if (!plannedDate) slot = null;
-    if (draft.planned_date === plannedDate && JSON.stringify(draft.planning_slot ?? null) === JSON.stringify(slot)) return;
-    const checked = checkSlot(slot, plannedDate, load.snapshot.features);
-    if (!checked.ok) { toast.error(errorText(checked.error), { id: PROBLEM_TOAST }); return; }
-    busy.current = true; setMoving(true);
-    const result = await changeDraft(session, port, draft, { planned_date: plannedDate,
-      ...(load.snapshot.features.includes(FEATURE_HQ_EDITORIAL_TIMEBOX) ? { planning_slot: checked.value ?? null } : {}) }, true);
-    busy.current = false; setMoving(false);
-    if (!result.ok) {
-      const detail = errorText(result.error);
-      if (result.error.kind === 'unknown') {
-        const absent = result.reconciliation === 'not-applied';
-        if (!absent) session.setView('calendarUncertain', [...new Set([...uncertainDrafts(session), draft.id])]);
-        toast.unknown(detail, { id: PROBLEM_TOAST,
-          description: absent ? 'A workspace check found no change. You can try again.' : 'Review the stored date before making another move.',
-          meta: 'Nothing was resent' });
-      } else toast.error(`${isUndo ? 'Could not undo' : 'Not moved'}: ${detail}`, { id: PROBLEM_TOAST });
+    if (paused || !inScope(change)) return;
+    if (session.getState().workspace.status !== 'ready') { announce('Wait for the Social workspace to refresh before moving a draft.'); return; }
+    const result = await applyCalendarMove(session, port, change, isUndo);
+    if (!result) return;
+    if (result.kind === 'unknown') {
+      toast.unknown(result.detail, { id: PROBLEM_TOAST,
+        description: result.absent ? 'A workspace check found no change. You can try again.' : 'Review the stored date before making another move.',
+        meta: 'Nothing was resent' });
       return;
     }
+    if (origin !== scope.current) return;
+    if (result.kind === 'rejected') {
+      toast.error(`${isUndo ? 'Could not undo' : 'Not moved'}: ${result.rejection.detail}`, { id: REJECTION_TOAST });
+      return;
+    }
+    const { draft, undo } = result;
+    const { planned_date: plannedDate, planning_slot: slot } = change.to;
+    if (rejection?.move.id === change.id) toast.dismiss(REJECTION_TOAST);
     const message = isUndo ? `Undone. “${draft.title}” is ${plannedDate ? `planned for ${dateLabel(plannedDate)}` : 'back in No date yet'}.`
       : plannedDate ? `Moved “${draft.title}” to ${dateLabel(plannedDate)}${slot ? ` at ${slotMessage(slot)}` : ''}.`
         : `Cleared the planned date of “${draft.title}”.`;
-    const undo = isUndo ? null : { draft: result.draft, plannedDate: draft.planned_date, slot: draft.planning_slot ?? null };
-    undoRef.current = undo; setUndoOffer(undo);
     setLanded({ id: draft.id, drag: fromDrag });
+    toastOffer.current = undo;
     toast.show({
       id: MOVE_TOAST, tone: 'success', title: message, duration: SUCCESS_MS, meta: 'Planning change only · nothing posted',
-      ...(undo ? { action: { label: 'Undo', onAction: undoLastChange } } : {}),
+      onDismiss: () => { toastOffer.current = undefined; },
+      ...(undo ? { action: { label: 'Undo', onAction: () => {
+        if (toastOffer.current === undo && origin === scope.current) void submitMove(undo, true);
+      } } } : {}),
     });
-  }
-
-  function undoLastChange() {
-    const undo = undoRef.current;
-    if (!undo || busy.current || disabled(undo.draft) || session.getState().workspace.status !== 'ready') return;
-    undoRef.current = null; setUndoOffer(null); toast.dismiss(MOVE_TOAST);
-    void move(undo.draft, undo.plannedDate, undo.slot, true);
   }
 
   function openDialog(draft: Draft) {
@@ -286,7 +302,7 @@ export function Calendar({ session, port, snapshot, month, brand, onBrandChange,
     return event ? [{ ...event, disabled: disabled(draft) || !supported }] : [];
   });
   function propose(day: string, minute?: number, durationMinutes = 30) {
-    if (paused || busy.current) return;
+    if (paused || moving) return;
     const slot = minute === undefined ? null : { start: slotClock(minute), duration_minutes: durationMinutes, timezone: zone };
     const checked = checkSlot(slot, day, snapshot.features);
     if (!checked.ok) { toast.error(errorText(checked.error), { id: PROBLEM_TOAST }); return; }
@@ -324,7 +340,7 @@ export function Calendar({ session, port, snapshot, month, brand, onBrandChange,
     event.preventDefault(); dragEndedAt.current = performance.now();
     const hit = document.elementFromPoint?.(event.clientX, event.clientY);
     if (!hit || !body.current?.contains(hit)) return;
-    // `move` reads the landing flag before its first await, so it is cleared again as soon as the call returns.
+    // The move reads the landing flag synchronously, so it is cleared again as soon as the call returns.
     dragLanding.current = true;
     try {
       const timed = hit?.closest<HTMLElement>('[data-time-day]');
@@ -485,7 +501,9 @@ export function Calendar({ session, port, snapshot, month, brand, onBrandChange,
       || !(target instanceof HTMLElement) || !event.currentTarget.contains(target) || target.isContentEditable
       || target.closest('input, textarea, select, [role="dialog"], [role="menu"], .sx-sync-panel')) return;
     if (event.metaKey || event.ctrlKey) {
-      if (event.key.toLowerCase() === 'z' && undoOffer) { event.preventDefault(); undoLastChange(); }
+      if (event.key.toLowerCase() === 'z' && undoOffer && undoDraft && ready && !disabled(undoDraft)) {
+        event.preventDefault(); void submitMove(undoOffer, true);
+      }
       return;
     }
     switch (event.key.toLowerCase()) {
@@ -538,12 +556,20 @@ export function Calendar({ session, port, snapshot, month, brand, onBrandChange,
       </div>
       <span className="cal-undo-slot">
         {moving ? <StatusIndicator tone="info" busy label="Saving" live={false} />
-          : undoOffer && <Button size="sm" variant="ghost" disabled={!ready || disabled(undoOffer.draft)} onClick={undoLastChange} aria-label="Undo last calendar change"
-          aria-keyshortcuts="Control+Z Meta+Z" title="Undo the last calendar change (Ctrl/⌘+Z)"><SocialIcon name="undo" />Undo</Button>}
+          : undoOffer && undoDraft && <>
+            <span id={`${id}-inverse`} className="cal-inverse" title={inverseLabel}>{inverseLabel}</span>
+            <Button size="sm" variant="ghost" disabled={!ready || disabled(undoDraft)} onClick={() => void submitMove(undoOffer, true)}
+              aria-label="Undo last calendar change" aria-describedby={`${id}-inverse`} aria-keyshortcuts="Control+Z Meta+Z"
+              title={`Undo (Ctrl/⌘+Z) · ${inverseLabel}`}><SocialIcon name="undo" />Undo</Button>
+          </>}
       </span>
       {tools && <SyncPill onSettings={tools.openSettings} />}
     </div>
     {tools && <FrameNotice />}
+    {rejection && <InlineNotice tone="danger" variant="bar" live="off" title={rejection.isUndo ? 'Undo failed' : 'Move failed'}
+      dismissLabel="Dismiss failed calendar change" onDismiss={() => { dismissRejection(session, rejection); toast.dismiss(REJECTION_TOAST); }}>
+      {describeMove(rejection.move)}. {rejection.detail}
+    </InlineNotice>}
     {shortcuts && <Dialog open title="Calendar shortcuts" onClose={() => setShortcuts(false)}
       description="Drag a draft to a date or choose it to edit the plan. Nothing posts from Calendar."
       actions={<Button onClick={() => setShortcuts(false)}>Close</Button>}>
