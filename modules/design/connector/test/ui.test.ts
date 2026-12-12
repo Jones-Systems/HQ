@@ -36,6 +36,18 @@ const render = (view: ReturnType<ReturnType<typeof createConnectorController>['v
 }));
 
 describe('connector controller', () => {
+  it('clears a pending destination and confirmation when leaving the reviewed packet', async () => {
+    const { h, controller } = await setup();
+    await controller.select('dest.fake-existing' as DestinationId);
+    controller.requestSend();
+    assert.ok(controller.view().confirmation);
+    await controller.setPacket(null);
+    await controller.setPacket(h.packet);
+    assert.equal(controller.view().selectedId, null);
+    assert.equal(controller.view().confirmation, null);
+    assert.equal(h.receiver.calls.send, 0);
+  });
+
   it('selecting and opening the confirmation never sends', async () => {
     const { h, controller } = await setup();
     await controller.select('dest.fake-existing' as DestinationId);

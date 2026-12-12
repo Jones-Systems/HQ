@@ -263,6 +263,7 @@ export function createConnectorController(options: ConnectorControllerOptions): 
     },
     async setPacket(next) {
       packet = next;
+      if (next === null) selectedId = null;
       pending = null;
       pendingResolution = null;
       message = null;

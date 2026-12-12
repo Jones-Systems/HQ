@@ -26,6 +26,7 @@ import { createProjectResume } from './compose/project-resume.ts';
 import { createDesignQuickOpen } from './compose/quick-open.ts';
 import { createDesignReferenceReads } from './compose/reference-reads.ts';
 import { createDesignWorkspace } from './compose/workspace.ts';
+import { cancelRequestNavigation } from './compose/request-navigation.ts';
 import { cancelPlacement } from './compose/screen-actions.ts';
 import { createDesignSession, DesignSessionProvider } from './compose/design-session.tsx';
 import { useDesignWorkspace } from './compose/workspace-context.tsx';
@@ -89,6 +90,7 @@ export function createDesignComposition(ports: DesignRuntimePorts = {}, { projec
     const destination = route.sampleDestination ?? props.destination;
     useLayoutEffect(() => {
       if (destination !== 'review/canvas') cancelPlacement(shown);
+      cancelRequestNavigation(shown.closure.requests, destination);
     }, [shown, destination]);
     useLayoutEffect(() => {
       if (!current || shown === workspace) return;
@@ -116,7 +118,12 @@ export function createDesignComposition(ports: DesignRuntimePorts = {}, { projec
     /** This composition's navigation as data for a shell to register. Pure: it mounts and loads nothing. */
     designNavSource: domain.navSource,
     designNavigation,
-    designDeactivate() { cancelPlacement(workspace); flush(); void workspace.interactive.deactivate(); },
+    designDeactivate() {
+      cancelPlacement(workspace);
+      cancelRequestNavigation(workspace.closure.requests);
+      flush();
+      void workspace.interactive.deactivate();
+    },
   };
 }
 
