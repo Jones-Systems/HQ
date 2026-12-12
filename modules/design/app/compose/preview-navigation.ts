@@ -82,7 +82,7 @@ export function previewGroups(items: readonly InteractiveCatalogItem[]) {
 export async function openPreviewSource(interactive: InteractiveWorkspace, identity: PreviewIdentity, resume = false): Promise<boolean> {
   const snapshot = interactive.snapshot();
   const item = findPreview(snapshot.items, identity);
-  if (snapshot.busy || snapshot.held || !interactive.available || !interactive.selectProjectAvailable || !item || !interactiveTarget(item)) return false;
+  if (snapshot.destinationEditing || snapshot.busy || snapshot.held || !interactive.available || !interactive.selectProjectAvailable || !item || !interactiveTarget(item)) return false;
   if (!await interactive.select(item)) return false;
   const selected = interactive.snapshot().selected;
   if (interactive.snapshot().error || !selected || previewKey(previewIdentity(selected)) !== previewKey(identity)) return false;

@@ -181,6 +181,8 @@ export function InteractivePanel({ context: shell, navigate }: Pick<DesignSectio
     && projectPreviews?.destination(choice.item)?.revision === destination.revision
     && (!choice.id || destination.projects.some(project => project.id === choice.id)) ? choice.id : savedId;
   const unsaved = chosenId !== savedId ? 'Apply the change or press Escape in the destination picker to cancel.' : null;
+  // Website and gallery actions open through the same workspace as the picker.
+  useLayoutEffect(() => { interactive.setDestinationEditing(!!unsaved); }, [interactive, unsaved]);
   const openReason = pending ?? connection ?? unsaved ?? (!source ? 'Choose a source project first.'
     : !interactiveTarget(source) ? previewUnavailableReason(source)
     : catalogProject(source).id !== context.id ? 'Select this source in the project context before opening it.' : null);
@@ -204,6 +206,7 @@ export function InteractivePanel({ context: shell, navigate }: Pick<DesignSectio
         return;
       }
       setChoice(null);
+      interactive.setDestinationEditing(false);
       await interactive.select(item);
       setRepair(null);
     } catch {
@@ -287,10 +290,10 @@ export function InteractivePanel({ context: shell, navigate }: Pick<DesignSectio
       </div>
       <div className="hqw-header">
         <label className="hqw-source"><span>Source</span>
-          <select aria-label="Interactive source project" value={source ? previewKey(previewIdentity(source)) : ''} disabled={busy || !interactive.catalogAvailable}
+          <select aria-label="Interactive source project" value={source ? previewKey(previewIdentity(source)) : ''} disabled={busy || !!unsaved || !interactive.catalogAvailable}
             onChange={({ target }) => {
               const item = snapshot.items.find((item) => previewKey(previewIdentity(item)) === target.value);
-              if (!item || busy) return;
+              if (!item || busy || unsaved) return;
               setProblem('');
               setChoice(null);
               setRepair(interactiveTarget(item) ? null : item);

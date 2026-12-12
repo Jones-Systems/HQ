@@ -4,7 +4,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testi
 import { afterEach, expect, it, vi } from 'vitest';
 import type { CatalogEntry } from '@hq/contracts/catalog';
 import { createBridgeWorkspaceDocuments } from '../bridge-documents.ts';
-import { previewIdentity, previewKey } from '../preview-navigation.ts';
+import { openPreviewSource, previewIdentity, previewKey } from '../preview-navigation.ts';
 import { registerProject } from '../screen-versions.ts';
 import { InteractivePanel } from '../views/InteractivePanel.tsx';
 import { createDesignWorkspace } from '../workspace.ts';
@@ -59,6 +59,11 @@ it('shows the exact selection, applies a choice only on confirmation and recheck
   fireEvent.change(destination, { target: { value: 'two' } });
   expect(button('Open live preview').disabled).toBe(true);
   expect(button(/^Resume /).disabled).toBe(true);
+  expect(source.disabled).toBe(true);
+  expect(await openPreviewSource(workspace.interactive, previewIdentity(item))).toBe(false);
+  expect(await openPreviewSource(workspace.interactive, previewIdentity(item), true)).toBe(false);
+  expect(call).not.toHaveBeenCalled();
+  expect(destination.value).toBe('two');
   expect(await records.getDocument('design/projects/source-bindings')).toBeNull();
   fireEvent.keyDown(destination, { key: 'Escape' });
   await linked('');

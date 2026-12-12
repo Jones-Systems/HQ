@@ -26,6 +26,7 @@ export interface InteractiveSnapshot {
   readonly bookmark: PreviewIdentity | null;
   readonly items: readonly InteractiveCatalogItem[];
   readonly selected: InteractiveCatalogItem | null;
+  readonly destinationEditing: boolean;
   readonly session: PreviewSession | null;
   readonly capture: CaptureRecord | null;
   readonly version: string | null;
@@ -95,7 +96,7 @@ export function createInteractiveWorkspace(records: WorkspaceRecords | null, req
   const agentListeners = new Set<(event: AgentEvent) => void>();
   const flows = records ? createFlowRepository(createFlowsStorage(records)) : null;
   const bookmarkStore = ports.previewBookmark ?? rendererPreviewBookmark;
-  let state: InteractiveSnapshot = { bookmark: bookmarkStore.read(), items: [], selected: null, session: null, capture: null, version: null, image: null, annotations: null, flow: null,
+  let state: InteractiveSnapshot = { bookmark: bookmarkStore.read(), destinationEditing: false, items: [], selected: null, session: null, capture: null, version: null, image: null, annotations: null, flow: null,
     busy: false, held: false, error: null, failure: null, notice: null, history: [], forwardHistory: [], resumePage: null };
   let after = 0;
   let polling = false;
@@ -302,7 +303,11 @@ export function createInteractiveWorkspace(records: WorkspaceRecords | null, req
     catch (error) { update({ error: error instanceof Error ? error.message : 'Preview close unavailable.' }); }
     finally { if (!alreadyBusy) update({ busy: false }); }
   }
+  function checkDestination() {
+    if (state.destinationEditing) throw Error('Apply or cancel the pending capture destination first.');
+  }
   async function open(viewport?: PreviewViewport, page?: string) {
+    checkDestination();
     const selected = state.selected;
     if (!selected || !records || !ports.onSelectProject) throw new Error('Select a connected source project before opening.');
     const target = interactiveTarget(selected);
@@ -356,6 +361,9 @@ export function createInteractiveWorkspace(records: WorkspaceRecords | null, req
     available: records !== null && ports.preview !== undefined,
     catalogAvailable: ports.sources !== undefined,
     selectProjectAvailable: ports.onSelectProject !== undefined,
+    setDestinationEditing(editing: boolean) {
+      if (state.destinationEditing !== editing) update({ destinationEditing: editing });
+    },
     refresh: () => action(async () => {
       if (!ports.sources) throw new Error('Source catalogs unavailable. Connect an enrolled source in Settings.');
       const items = await ports.sources.list();
@@ -378,6 +386,7 @@ export function createInteractiveWorkspace(records: WorkspaceRecords | null, req
       update({ items });
     }),
     select: (item: InteractiveCatalogItem) => action(async () => {
+      checkDestination();
       const epoch = await close();
       if (epoch !== lifecycle) return;
       const selected = state.items.find((candidate) => candidate.entry.sourceProjectId === item.entry.sourceProjectId && candidate.entry.hostId === item.entry.hostId);
@@ -418,7 +427,10 @@ export function createInteractiveWorkspace(records: WorkspaceRecords | null, req
       if (reopened && reopened.route + reopened.state === location) update({ history, forwardHistory });
     }),
     close: closePreview,
-    deactivate: closePreview,
+    deactivate() {
+      if (state.destinationEditing) update({ destinationEditing: false });
+      return closePreview();
+    },
     navigate: (route: string) => action(() => navigate(route)),
     back: () => action(() => navigate(state.history.at(-2), 'back')),
     forward: () => action(() => navigate(state.forwardHistory.at(-1), 'forward')),
