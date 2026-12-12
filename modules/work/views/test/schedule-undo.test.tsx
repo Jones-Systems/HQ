@@ -1,12 +1,35 @@
 import { act, cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
-import { afterEach, expect, it } from 'vitest';
+import { afterEach, expect, it, vi } from 'vitest';
 import { reportWrite, undoLatest, UNCONFIRMED_TOAST } from '../../board/actions';
 import { createFeedback } from '../../board/feedback';
 import { setup as setupStore } from '../../core/test/queue-support';
-import { VIEW_TODAY } from '../fixtures';
+import { VIEW_TODAY, viewItems } from '../fixtures';
 import { setup } from './harness';
 
-afterEach(cleanup);
+afterEach(() => { cleanup(); vi.restoreAllMocks(); });
+
+it.each([false, true])('reveals the exact saved day unless the reader already scrolled (manual scroll %s)', async (manual) => {
+  const item = viewItems().find((it) => it.id === 'ex-postcards')!;
+  const { store, held, rec, container } = await setup({ view: 'week', items: [item] });
+  const days = container.querySelector<HTMLElement>('.wv-week-days')!;
+  const original = HTMLElement.prototype.getBoundingClientRect;
+  vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+    if (this === days) return new DOMRect(0, 100, 500, 200);
+    if (this.dataset.planItem === item.id && days.contains(this)) return new DOMRect(100, 275 - days.scrollTop, 300, 65);
+    return original.call(this);
+  });
+  held.hold();
+  fireEvent.keyDown(container.querySelector('[data-plan-item]')!, { key: 'ArrowRight', altKey: true });
+  await waitFor(() => expect(rec.writes()).toHaveLength(1));
+  expect(days.scrollTop).toBe(0);
+  if (manual) days.scrollTop = 12;
+  await act(async () => { held.release(); });
+  await waitFor(() => expect(store.getState().pending).toHaveLength(0));
+  await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+  expect(days.querySelector('[data-plan-item]')?.closest('[data-plan-zone]')?.getAttribute('data-plan-zone')).toBe(VIEW_TODAY);
+  expect(days.scrollTop).toBe(manual ? 12 : 40);
+  expect(rec.writes()).toHaveLength(1);
+});
 
 it.each(['keyboard', 'toolbar', 'toast'])('returns the same capture to Backlog once through %s Undo', async (source) => {
   const { store, rec, held, fixture, container } = await setup({ view: 'week', items: [] });

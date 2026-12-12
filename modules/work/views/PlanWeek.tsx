@@ -24,6 +24,17 @@ function backlogGroup({ item }: PlanCard, today: string) {
   return item.status === 'next' ? 'Next' : item.status === 'active' ? 'Active' : 'Considering';
 }
 
+// The week has its own scroll area. Reveal a saved date there without
+// moving the surrounding workspace or taking focus from the next action.
+function revealDate(row: HTMLElement) {
+  const days = row.closest<HTMLElement>('.wv-week-days');
+  if (!days || days.closest('[inert], [hidden]')) return;
+  const area = days.getBoundingClientRect();
+  const card = row.getBoundingClientRect();
+  if (card.top < area.top || card.height > area.height) days.scrollTop += card.top - area.top;
+  else if (card.bottom > area.bottom) days.scrollTop += card.bottom - area.bottom;
+}
+
 export function PlanWeekView() {
   const env = useEnv();
   const [offset, setOffset] = useRemembered('week.offset', 0);
@@ -47,10 +58,18 @@ export function PlanWeekView() {
     const { item } = card;
     const reason = planningBlock(env.store.getState(), item);
     if (reason) { env.announce(reason); return; }
+    const week = root.current;
+    const days = week?.querySelector('.wv-week-days');
+    const scroll = days?.scrollTop;
     const restoreFocus = node(card)?.contains(document.activeElement);
     const ok = await env.run(env.store.patch(item.id, patch, item.revision), `${badge} · “${item.title}”.`);
     requestAnimationFrame(() => {
-      const destination = node(card, zone) ?? node(card);
+      if (week !== root.current) return;
+      const placement = node(card, zone);
+      const destination = placement ?? node(card);
+      // Respect manual scrolling during a slow write. A removed or undone
+      // date can have another card in view, which must not become the target.
+      if (ok && placement && !point && days?.scrollTop === scroll) revealDate(placement);
       if (restoreFocus && document.activeElement === document.body) destination?.focus();
       if (ok) settleInto(destination, point);
       else if (!isPending(env.store.getState(), item.id)) shake(destination);

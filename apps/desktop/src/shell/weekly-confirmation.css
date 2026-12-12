@@ -1,0 +1,52 @@
+/* In Weekly plan the last day and its actions occupy the corner where
+   confirmations usually sit. Use the scope row instead, keeping a single
+   viewport and the same notification, focus, timer and Undo across moves. */
+@supports (anchor-name: --work-week-status) and (width: anchor-size(width)) {
+  .shell { --week-status-height: max(46px, 3rem); }
+  .shell .wv[data-view="week"] > .wv-topline {
+    anchor-name: --work-week-status;
+    min-block-size: var(--week-status-height);
+  }
+
+  /* Expanded history and priority messages need the full floating stack.
+     Never anchor it to a page hidden by Settings, navigation or a sheet. */
+  .shell:has(> .workspace:not([inert]) > main:not([hidden]) .wd-page:not([inert]) .wv[data-view="week"])
+    > .hq-toast-viewport--compact:has(.hq-toast-slot:not([inert])[data-toast-id^="work-feedback-"] .hq-toast--success) {
+    &:not(:has(.hq-toast-more[aria-expanded="true"], .hq-toast-slot:not([inert]) ~ .hq-toast-slot:not([inert]))) {
+      position-anchor: --work-week-status;
+      inset: auto;
+      top: anchor(top);
+      left: anchor(left);
+      width: anchor-size(width);
+      height: anchor-size(height);
+      flex-direction: row-reverse;
+      align-items: center;
+      border-radius: var(--hq-radius-md);
+      background: var(--hq-toast-bg);
+      box-shadow: inset 0 0 0 1px var(--hq-border);
+
+      & .hq-toast-more {
+        align-self: center;
+        max-width: 32%;
+        margin-inline-end: var(--hq-space-xs);
+        box-shadow: none;
+        background: var(--hq-surface-hover);
+      }
+      & .hq-toast-list { flex: 1; min-width: 0; padding: 0; margin: 0; overflow: visible; }
+      & .hq-toast-slot { width: 100%; margin: 0; }
+      & .hq-toast-slot[inert] { position: absolute; visibility: hidden; }
+      & .hq-toast {
+        padding-block: 0;
+        background: transparent;
+        box-shadow: none;
+        border: none;
+      }
+      & .hq-toast-text {
+        max-height: calc(var(--week-status-height) - var(--hq-space-xs));
+        overflow-y: auto;
+        overscroll-behavior: contain;
+        pointer-events: auto;
+      }
+    }
+  }
+}

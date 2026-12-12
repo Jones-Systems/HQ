@@ -40,6 +40,11 @@ move.
    and zone. Backlog removes the represented date. **Set time** opens the
    [schedule editor](surfaces-overlays.md#work-calendar-drop-and-schedule-dialogs).
    Check date kind, deadline and overlap labels, guarded saves and Undo.
+   In desktop Weekly plan, the saved change and earlier notifications share
+   the reserved row above the week. Check that the title, time, date kind and
+   **Plan for…** stay reachable while Undo is visible. The days pane reveals
+   the saved card unless you already scrolled it during the save. Expand older
+   notices with the disclosure. Priority messages still use the full stack.
 4. Up and Down move among cards. S opens scheduling. Shift+Enter on a day
    seeds toolbar capture. Hold for 320 ms to drag by touch. Check the drop
    preview, then cancel with Escape or by switching away from the window.
