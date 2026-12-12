@@ -130,3 +130,27 @@ class StoreStartupTests(StoreTestCase):
         finally:
             for conn in opened:
                 conn.close()
+
+    def test_reopen_does_not_conflate_index_name_with_missing_table(self):
+        self.store.close()
+        raw = sqlite3.connect(str(self.db_path), isolation_level=None)
+        try:
+            raw.execute("DROP TABLE requests")
+            raw.execute("CREATE INDEX requests ON items (id)")
+        finally:
+            raw.close()
+
+        real_connect = sqlite3.connect
+        opened = []
+
+        def track_connect(*args, **kwargs):
+            conn = real_connect(*args, **kwargs)
+            opened.append(conn)
+            return conn
+
+        try:
+            with patch.object(sqlite3, "connect", track_connect), self.assertRaises(sqlite3.OperationalError):
+                Store(self.db_path)
+        finally:
+            for conn in opened:
+                conn.close()

@@ -3,32 +3,10 @@ import { mkdtemp, rm, access } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { registerSignalCleanup } from '../write-fixtures.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 export const plannerRoot = resolve(here, '../../../../services/planner');
-const activeCleanups = new Set();
-let signalCleanupPromise;
-const handleSignal = code => () => {
-  signalCleanupPromise ??= Promise.allSettled([...activeCleanups].map(fn => fn())).then(
-    results => process.exit(results.every(r => r.status === 'fulfilled') ? code : 1),
-  );
-};
-const onInterrupt = handleSignal(130);
-const onTerminate = handleSignal(143);
-function registerCleanup(fn) {
-  if (activeCleanups.size === 0) {
-    process.once('SIGINT', onInterrupt);
-    process.once('SIGTERM', onTerminate);
-  }
-  activeCleanups.add(fn);
-}
-function unregisterCleanup(fn) {
-  activeCleanups.delete(fn);
-  if (activeCleanups.size === 0) {
-    process.removeListener('SIGINT', onInterrupt);
-    process.removeListener('SIGTERM', onTerminate);
-  }
-}
 // `seed(dataPath)` may prepare the store before the service opens it.
 export async function withService(action, { seed } = {}) {
   const root = await mkdtemp(join(tmpdir(), 'hq-cli-e2e-'));
@@ -47,7 +25,7 @@ export async function withService(action, { seed } = {}) {
     await rm(root, { recursive: true, force: true });
     await access(root).then(() => { throw Error('Owned scratch survived cleanup'); }, error => { if (error.code !== 'ENOENT') throw error; });
   })();
-  registerCleanup(cleanup);
+  const unregister = registerSignalCleanup(cleanup, 'service');
   try {
     const data = resolve(root, 'p.sqlite3');
     if (seed) await seed(data);
@@ -84,6 +62,6 @@ export async function withService(action, { seed } = {}) {
   } catch (error) { primaryError = error; throw error; } finally {
     try { await cleanup(); }
     catch (error) { if (primaryError) throw new AggregateError([primaryError, error], `${primaryError.message}; cleanup also failed: ${error.message}`); throw error; }
-    finally { unregisterCleanup(cleanup); }
+    finally { unregister(); }
   }
 }

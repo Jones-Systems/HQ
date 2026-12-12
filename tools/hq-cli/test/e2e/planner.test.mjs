@@ -220,3 +220,40 @@ for (const signal of ['SIGINT', 'SIGTERM']) test(`in-tree service ${signal} canc
     }
   }
 });
+
+for (const signal of ['SIGINT', 'SIGTERM']) test(`write-fixtures scratch with parallel services ${signal} tears down every child and scratch`, { skip: optIn }, async () => {
+  const script = `import { scratch } from ${JSON.stringify(new URL('../write-fixtures.mjs', import.meta.url).href)};
+    import { withService } from ${JSON.stringify(new URL('./service.mjs', import.meta.url).href)};
+    const files = await scratch({ after() {} });
+    const ready = [];
+    await Promise.all([0, 1].map(() => withService(async ({ root, pid }) => {
+      ready.push({ root, pid });
+      if (ready.length === 2) process.stdout.write(JSON.stringify({ scratchRoot: files.root, services: ready }) + '\\n');
+      await new Promise(() => {});
+    })));`;
+  const runner = spawn(process.execPath, ['--input-type=module', '-e', script], { stdio: ['ignore', 'pipe', 'pipe'] });
+  try {
+    const owned = await new Promise((done, reject) => {
+      let output = '';
+      const timer = setTimeout(() => reject(Error('Parallel cancellation fixture timed out')), 15000);
+      runner.once('error', error => { clearTimeout(timer); reject(error); });
+      runner.once('exit', code => { clearTimeout(timer); reject(Error(`Parallel cancellation fixture exited early: ${code}`)); });
+      runner.stdout.on('data', chunk => { output += chunk; if (output.includes('\n')) { clearTimeout(timer); done(JSON.parse(output.trim())); } });
+    });
+    const exited = new Promise((done, reject) => {
+      const timer = setTimeout(() => reject(Error('Parallel cancellation cleanup timed out')), 10000);
+      runner.once('exit', (code, exitSignal) => { clearTimeout(timer); done({ code, signal: exitSignal }); });
+    });
+    runner.kill(signal);
+    assert.deepEqual(await exited, { code: signal === 'SIGINT' ? 130 : 143, signal: null });
+    await assert.rejects(access(owned.scratchRoot), { code: 'ENOENT' });
+    for (const svc of owned.services) {
+      await assert.rejects(access(svc.root), { code: 'ENOENT' });
+      assert.throws(() => process.kill(svc.pid, 0), { code: 'ESRCH' });
+    }
+  } finally {
+    if (runner.exitCode === null && runner.signalCode === null) {
+      await new Promise(done => { runner.once('close', done); runner.kill('SIGTERM'); });
+    }
+  }
+});

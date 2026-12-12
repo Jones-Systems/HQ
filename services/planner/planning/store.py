@@ -128,7 +128,13 @@ CREATE TABLE IF NOT EXISTS requests (
 
 _SCHEMA_STATEMENTS = tuple(stmt.strip() for stmt in _SCHEMA.split(";") if stmt.strip())
 _REQUIRED_SCHEMA_OBJECTS = frozenset({
-    "meta", "items", "items_status_position", "history", "history_item", "settings", "requests",
+    ("table", "meta"),
+    ("table", "items"),
+    ("index", "items_status_position"),
+    ("table", "history"),
+    ("index", "history_item"),
+    ("table", "settings"),
+    ("table", "requests"),
 })
 
 _ORDER = "ORDER BY position, created_at, id"
@@ -153,8 +159,8 @@ class Store:
             self._conn.execute("BEGIN IMMEDIATE")
             try:
                 existing = {
-                    row[0] for row in self._conn.execute(
-                        "SELECT name FROM sqlite_master WHERE type IN ('table', 'index')"
+                    (row[0], row[1]) for row in self._conn.execute(
+                        "SELECT type, name FROM sqlite_master WHERE type IN ('table', 'index')"
                     ).fetchall()
                 }
                 initialized = False
