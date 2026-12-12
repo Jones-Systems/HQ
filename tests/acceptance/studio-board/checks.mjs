@@ -151,7 +151,7 @@ export function checkFlow(work, project, playerId) {
   })));
 }
 
-export function checkComment(work, version, point) {
+export function checkBox(work, version) {
   assert.equal(work.marks.length, 1);
   const [doc] = work.marks;
   assert.equal(doc.key, prefixes.marks + version.id);
@@ -159,12 +159,17 @@ export function checkComment(work, version, point) {
   assert.equal(doc.value.annotations.length, 1);
   const [mark] = doc.value.annotations;
   assert(mark.id && mark.letter === 'A' && mark.kind === 'box');
-  assert.equal(mark.note, note);
   const { target, ...source } = mark.anchor;
   assert.deepEqual(source, { versionId: version.id, captureDigest: version.digest, route: version.route,
     state: '', viewport, scroll: { x: 0, y: 0 } });
   assert.equal(target.kind, 'region');
-  const { x, y, width, height } = target.rect;
+  return mark;
+}
+
+export function checkComment(work, version, point) {
+  const mark = checkBox(work, version);
+  assert.equal(mark.note, note);
+  const { x, y, width, height } = mark.anchor.target.rect;
   assert.equal(width, 0);
   assert.equal(height, 0);
   assert(Math.abs(x - point.px) <= point.tolerance && Math.abs(y - point.py) <= point.tolerance,
@@ -172,7 +177,7 @@ export function checkComment(work, version, point) {
   return mark;
 }
 
-export function checkDraft(work, project, mark) {
+export function checkUnsentDraft(work, project, mark) {
   const version = project.versions[1];
   assert.deepEqual(work.outbox, []);
   assert.deepEqual(work.receipts, []);
@@ -185,10 +190,7 @@ export function checkDraft(work, project, mark) {
   assert.equal(draft.phase, 'draft');
   assert.deepEqual(draft.destination, { kind: 'unassigned' });
   assert.deepEqual(draft.attachments, []);
-  assert(draft.title.includes(note) && draft.intent.startsWith(note));
   assert(draft.intent.includes(`${version.title} · v1 · First sailing`));
-  assert(!draft.intent.includes(version.id), 'The opaque version ID belongs in the source and capture evidence');
-  assert.match(draft.intent, /A · Comment at \(\d+(?:\.\d)?, \d+(?:\.\d)?\) px$/u);
   assert.equal(draft.annotations[0].anchor.versionId, version.id);
   assert.deepEqual(draft.annotations, [mark]);
   assert.deepEqual(draft.sources, [{ projectId: project.projectId, viewId: version.viewId,
@@ -198,6 +200,14 @@ export function checkDraft(work, project, mark) {
   assert(capture.evidenceId && capture.kind === 'capture');
   assert.equal(capture.digest, version.digest);
   assert.equal(capture.versionId, version.id);
+  return draft;
+}
+
+export function checkDraft(work, project, mark) {
+  const draft = checkUnsentDraft(work, project, mark);
+  assert(draft.title.includes(note) && draft.intent.startsWith(note));
+  assert(!draft.intent.includes(project.versions[1].id), 'The opaque version ID belongs in the source and capture evidence');
+  assert.match(draft.intent, /A · Comment at \(\d+(?:\.\d)?, \d+(?:\.\d)?\) px$/u);
   return draft;
 }
 

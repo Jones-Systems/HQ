@@ -15,19 +15,21 @@ import { journey } from './journey.mjs';
 import { desktop } from './native.mjs';
 
 const usage = 'node tests/acceptance/studio-board/run.mjs --evidence ABSOLUTE_DIR '
-  + '[--size 1440x900|760x560] [--theme light|dark] [--edit|--review]';
+  + '[--size 1440x900|760x560] [--theme light|dark] [--edit|--review|--visual]';
 const repo = resolve(fileURLToPath(new URL('../../../', import.meta.url)));
 
 function options(args) {
   const string = { type: 'string' };
+  const flag = { type: 'boolean' };
   const { values, tokens } = parseArgs({ args, tokens: true, options: {
-    evidence: string, size: string, theme: string, edit: { type: 'boolean' }, review: { type: 'boolean' },
+    evidence: string, size: string, theme: string, edit: flag, review: flag, visual: flag,
   } });
   const { evidence: parent, size = '1440x900', theme = 'light' } = values;
+  const modes = ['edit', 'review', 'visual'].filter(mode => values[mode]);
   if (!parent || !isAbsolute(parent) || resolve(parent) !== parent || contains(repo, parent)
-    || contains(parent, repo) || tokens.length !== Object.keys(values).length || (values.edit && values.review)
+    || contains(parent, repo) || tokens.length !== Object.keys(values).length || modes.length > 1
     || !['1440x900', '760x560'].includes(size) || !THEMES.includes(theme)) throw new Error(usage);
-  return { parent, size: parseSize(size), theme, edit: values.edit, review: values.review };
+  return { parent, size: parseSize(size), theme, mode: modes[0] ?? 'acceptance' };
 }
 
 function source() {
@@ -39,9 +41,10 @@ function source() {
   return { head: git('rev-parse', 'HEAD'), branch: git('rev-parse', '--abbrev-ref', 'HEAD') };
 }
 
-async function run({ parent, size, theme, edit, review }) {
+async function run({ parent, size, theme, mode }) {
+  const review = mode === 'review';
   const report = {
-    schema: review ? 'hq.studio-board-review/v1' : edit ? 'hq.studio-board-edit/v1' : 'hq.studio-board-acceptance/v1',
+    schema: `hq.studio-board-${mode}/v1`,
     startedAt: new Date().toISOString(),
     platform: process.platform, node: process.version, size, theme,
     steps: [], launches: [], fits: [], decoded: [], shots: [], outcome: 'failed',
@@ -97,7 +100,9 @@ async function run({ parent, size, theme, edit, review }) {
         reviewTrial = await step('Start an empty, isolated Planner', () => startReview(runtime, repo, report, signal));
       }
       ui = await desktop({ repo, runtime, size, theme, evidence, report, signal, plannerOrigin: reviewTrial?.origin });
-      const selected = reviewTrial?.journey ?? (edit ? (await import('./edit.mjs')).editJourney : journey);
+      let selected = reviewTrial?.journey ?? journey;
+      if (mode === 'edit') selected = (await import('./edit.mjs')).editJourney;
+      if (mode === 'visual') selected = (await import('./visual.mjs')).visualJourney;
       await selected({ ui, root: runtime.root, report, step, evidence });
       signal.throwIfAborted();
       report.outcome = 'passed';

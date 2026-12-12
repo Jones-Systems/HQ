@@ -64,12 +64,19 @@ export async function playback(ui, project, position, expectedId) {
   return id;
 }
 
-async function review(ui, version) {
+export async function review(ui, version) {
   await ui.click(player + ' [data-player-comment]');
   await ui.visible('.hqd-playback-review .hqa-review');
   await pixels(ui, '.hqd-playback-review .hqa-image img', version);
   assert.deepEqual(await ui.probe(() => [...document.querySelectorAll('.hqd-playback-review .hqa-source dd')]
     .map(el => el.textContent)), [version.title, version.id, version.route, version.sourceRevision, version.digest]);
+}
+
+export async function leaveReview(ui, project, playerId) {
+  await ui.click('.hqd-playback-review button', 'Back to playback');
+  await playback(ui, project, 2, playerId);
+  await ui.click('.hqd-review-return', 'Back to canvas');
+  await ui.visible('.hq-canvas-status[data-status="saved"]');
 }
 
 async function comment(ui) {
@@ -95,16 +102,16 @@ async function comment(ui) {
   return point;
 }
 
-async function visibleMark(ui) {
-  await ui.visible('.hqa-list [data-letter="A"] .hqa-item-text', note);
+export async function visibleMark(ui, summary = note) {
+  await ui.visible('.hqa-list [data-letter="A"] .hqa-item-text', summary);
   await ui.visible('.hqa-image svg [data-letter="A"][data-status="exact"]');
 }
 
-async function request(ui, project, mark) {
+async function request(ui, project, mark, verifyDraft) {
   await ui.click('.hqa-request button', 'Create request');
   await ui.wait('private draft receipt', () =>
     document.querySelector('.hqa-request [role="status"]')?.innerText.includes('Private draft saved · Nothing sent'));
-  const draft = checkDraft(await readWork(ui), project, mark);
+  const draft = verifyDraft(await readWork(ui), project, mark);
   await ui.shot('draft-receipt', { reveal: '.hqa-request [role="status"]' });
   await ui.click('.hqa-request button', 'Open in Requests');
   await unsentEditor(ui, draft);
@@ -183,7 +190,22 @@ export async function saveFlow(ui, project, playerId) {
   await ui.shot('saved-flow');
 }
 
-export async function prepareDraft(context) {
+async function annotate({ ui, report, step }, { project }) {
+  return step('Comment on the exact timetable', async () => {
+    await review(ui, project.versions[1]);
+    const point = await comment(ui);
+    const work = await readWork(ui);
+    assert.deepEqual(work.requests, []);
+    const mark = checkComment(work, project.versions[1], point);
+    report.comment = { point, mark };
+    await ui.shot('version-comment', { reveal: '.hqa-image' });
+    return mark;
+  });
+}
+
+const pointReview = { annotate, checkComment, checkDraft, summary: note };
+
+export async function prepareDraft(context, scenario = pointReview) {
   const { ui, report, step } = context;
   const { fixture, project, original, placed } = await setupBoard(context);
   const items = await step('Move, resize, rename and fit', () => editBoard(ui, project, placed, report));
@@ -199,23 +221,25 @@ export async function prepareDraft(context) {
     return id;
   });
   await step('Save named flow', () => saveFlow(ui, project, playerId));
-  const mark = await step('Comment on the exact timetable', async () => {
-    await review(ui, project.versions[1]);
-    const point = await comment(ui);
-    const work = await readWork(ui);
-    assert.deepEqual(work.requests, []);
-    const mark = checkComment(work, project.versions[1], point);
-    report.comment = { point, mark };
-    await ui.shot('version-comment', { reveal: '.hqa-image' });
-    return mark;
-  });
-  const draft = await step('Prepare private request', () => request(ui, project, mark));
+  const mark = await scenario.annotate(context, { project, items, playerId });
+  const draft = await step('Prepare private request', () => request(ui, project, mark, scenario.checkDraft));
   return { fixture, project, original, items, playerId, mark, draft };
 }
 
-export async function journey(context) {
+export async function restartBoard(ui, project, items, report, before, phase) {
+  await ui.stop();
+  await launchInDesign(ui);
+  await detail(ui, project);
+  const reopened = await readWork(ui);
+  assert.deepEqual(reopened, before, 'Every document and revision must survive restart');
+  await checkProject(ui, reopened, project);
+  await openBoard(ui, project, items, report, phase);
+  assert.deepEqual(await readWork(ui), before);
+}
+
+export async function journey(context, scenario = pointReview) {
   const { ui, report, step } = context;
-  const { fixture, project, original, items, playerId, mark, draft } = await prepareDraft(context);
+  const { fixture, project, original, items, playerId, mark, draft } = await prepareDraft(context, scenario);
   const before = await step('Read back work before quit', async () => {
     await ui.click('button[aria-label="Change project (' + projectName + ')"]');
     await gallery(ui);
@@ -223,21 +247,12 @@ export async function journey(context) {
     assert.deepEqual(await checkProject(ui, work, project), original);
     assert.deepEqual(checkBoard(work, project), items);
     checkFlow(work, project, playerId);
-    assert.deepEqual(checkComment(work, project.versions[1], report.comment.point), mark);
-    assert.deepEqual(checkDraft(work, project, mark), draft);
+    assert.deepEqual(scenario.checkComment(work, project.versions[1], report.comment.point), mark);
+    assert.deepEqual(scenario.checkDraft(work, project, mark), draft);
     report.saved = work;
     return work;
   });
-  await step('Restart and reopen saved project and board', async () => {
-    await ui.stop();
-    await launchInDesign(ui);
-    await detail(ui, project);
-    const reopened = await readWork(ui);
-    assert.deepEqual(reopened, before, 'Every document and revision must survive restart');
-    await checkProject(ui, reopened, project);
-    await openBoard(ui, project, items, report, 'reopened');
-    assert.deepEqual(await readWork(ui), before);
-  });
+  await step('Restart and reopen saved project and board', () => restartBoard(ui, project, items, report, before, 'reopened'));
 
   const { revised, after } = await step('Refresh one new version', async () => {
     await ui.click('button[aria-label="Change project (' + projectName + ')"]');
@@ -278,12 +293,9 @@ export async function journey(context) {
     await ui.visible(bar + ' strong', flowName);
     await playback(ui, revised, 2, playerId);
     await review(ui, revised.versions[1]);
-    await visibleMark(ui);
+    await visibleMark(ui, scenario.summary);
     await ui.shot('pinned-review', { reveal: '.hqa-image' });
-    await ui.click('.hqd-playback-review button', 'Back to playback');
-    await playback(ui, revised, 2, playerId);
-    await ui.click('.hqd-review-return', 'Back to canvas');
-    await ui.visible('.hq-canvas-status[data-status="saved"]');
+    await leaveReview(ui, revised, playerId);
     assert.deepEqual(await readWork(ui), after);
     await ui.stop();
   });

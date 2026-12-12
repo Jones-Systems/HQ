@@ -44,9 +44,9 @@ disposable run directory. Keep evidence private.
 
 ## Detailed editing journey
 
-Run this separately under the same prerequisites and evidence rules. Omit
-both `--edit` and `--review` for the original 15-step smoke, including comments
-and refresh.
+Run this separately under the same prerequisites and evidence rules. Choose
+at most one of `--edit`, `--visual` and `--review`. Omit all three for the
+original 15-step smoke, including comments and refresh.
 
 ```sh
 node tests/acceptance/studio-board/run.mjs --edit --evidence "$HOME/hq-evidence/studio-board" --size 1440x900 --theme light
@@ -69,12 +69,38 @@ For this run look for `hq.studio-board-edit/v1` in `report.json`. Compare
 `replay` for both pointer positions and the `entered`, `navigated` history.
 Review the numbered editor, miss, destination and reopened board screenshots.
 
+## Visual edit from the player
+
+Run separately with the same private evidence and desktop prerequisites.
+
+```sh
+node tests/acceptance/studio-board/run.mjs --visual --evidence "$HOME/hq-evidence/studio-visual" --size 1440x900 --theme light
+```
+
+From the Crossings card, the runner plays the saved screen and opens
+**Comment → Visual edit** inside the walkthrough. It draws over the midday
+row, types **Pier 4** one key at a time and tabs to Size. In **Compare
+capture** it holds Left Arrow while checking that **Original** shows the
+exact capture without overlays, with editing and saving disabled. Right
+Arrow returns to **Mockup**.
+
+After saving, the runner restarts HQ before creating a request. It reopens
+mark A through the player, checks the restored text and patch position,
+and changes the last digit to **Pier 5**. Only the original mark's note
+should change. The runner opens the updated local draft in Requests, checks
+that nothing was sent, restarts again and repeats the refresh and pinned
+replay checks.
+
+In the `hq.studio-board-visual/v1` report, compare `initialMark` with
+`saved.marks[0]` and inspect `saved.requests`, `saved.outbox` and
+`saved.receipts`. Match `comparisons` and `decoded` to the first, reopened
+and updated screenshots. This journey uses no Planner or live website.
+
 ## Plan a saved Design review in Work
 
 Use a clean, freshly built candidate and the same admission, private evidence
 and shutdown checks above. This separate manual trial also needs Python 3.13.5
-as `python3` on PATH. Run it serially in each size and theme. The two optional
-journeys are mutually exclusive.
+as `python3` on PATH. Run it serially in each size and theme.
 
 ```sh
 node tests/acceptance/studio-board/run.mjs --review --evidence "$HOME/hq-evidence/studio-review" --size 1440x900 --theme light

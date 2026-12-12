@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { findInPage } from '../../../tools/dev-preview/page.mjs';
-import { card, center, fit, saved } from './board.mjs';
+import { card, center, drawRegion, fit, saved } from './board.mjs';
 import { checkBoard, checkFlow, checkProject, flowName, pixels, readSource, readWork } from './checks.mjs';
 import { projectName, viewport } from './fixture.mjs';
 import { detail, gallery, launchInDesign, openSavedCanvas, playback, player, saveFlow, setupBoard } from './journey.mjs';
@@ -90,26 +90,8 @@ async function editorRect(ui) {
 }
 
 async function draw(ui, surface, area) {
-  await ui.probe(findInPage, { selector: surface, act: true });
-  await ui.settle();
-  const stroke = await ui.wait('both corners on the fitted capture', ({ surface, area, w, h }) => {
-    const plane = document.querySelector(surface);
-    const box = plane.getBoundingClientRect();
-    const point = (u, v) => {
-      const x = Math.round(box.left + u * box.width / w);
-      const y = Math.round(box.top + v * box.height / h);
-      return plane.contains(document.elementFromPoint(x, y)) && {
-        x, y, px: Math.round((x - box.left) * w / box.width), py: Math.round((y - box.top) * h / box.height),
-      };
-    };
-    const start = point(area.x, area.y);
-    const end = point(area.x + area.width, area.y + area.height);
-    return start && end && { start, end };
-  }, { surface, area, ...viewport });
-  const { start, end } = stroke;
-  await ui.drag(start, end.x - start.x, end.y - start.y, 'hotspot');
+  const rect = await drawRegion(ui, surface, area, 'hotspot');
   await ui.visible('.hq-canvas-hotspot-controls fieldset:enabled');
-  const rect = { x: start.px, y: start.py, width: end.px - start.px, height: end.py - start.py };
   assert.deepEqual(await editorRect(ui), rect, 'Editor must map the stroke to source pixels');
   return rect;
 }
