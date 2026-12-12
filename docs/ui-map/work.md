@@ -72,7 +72,10 @@ inline help. When moving from the field to a card, check that its target
 stays in place through pointer release.
 
 [Sync status](surfaces-work.md#work-sync-status-and-example-marker) distinguishes
-a durable queue from waiting for Planner. Check reads an unconfirmed result.
+a durable queue from waiting for Planner. For an unconfirmed change, the
+notice says whether HQ keeps a copy on this device or only in this session.
+A failed device save prompts you to copy your edits before closing HQ.
+Choose **Check** in the top bar to read the result without repeating the change.
 Only a proved unapplied request can offer Apply. A held queue stops checks and
 sends. Stop tracking cannot establish whether an edit landed. Each live Undo
 entry is consumed once, including when a shortcut and toast share it.

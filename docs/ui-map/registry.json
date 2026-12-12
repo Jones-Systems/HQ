@@ -13688,6 +13688,18 @@
     },
     {
      "kind": "text",
+     "value": "this session only"
+    },
+    {
+     "kind": "text",
+     "value": "Copy your edits before closing HQ"
+    },
+    {
+     "kind": "text",
+     "value": "Check"
+    },
+    {
+     "kind": "text",
      "value": "waiting for the Planner"
     },
     {
@@ -13704,9 +13716,9 @@
     }
    ],
    "states": [
-    "Saving, Saved, queued and offline distinguish a confirmed response from waiting. Only durable storage earns “kept on this device”",
+    "Saving, Saved, queued and offline distinguish a confirmed response from waiting. Unconfirmed changes report device storage when available, session-only retention when disabled and a prompt to copy edits if storage fails",
     "Try again reads once, in the bar with a snapshot or on the initial unavailable page. Checking… prevents a second press",
-    "The indicator or recovery notice owns the read-only Check. A possible match is flagged. Apply appears only after Check proves the request was not applied and the store allows it",
+    "Check in the top bar looks up a result without repeating the change. The standalone notice calls this Check now. A possible match is flagged. Apply appears only after Check proves the request was not applied and the store allows it",
     "Queue held stops further checks and sends. Stop tracking dismisses the record without confirming the write",
     "Example data discloses the sample Planner",
     "The example marker can reveal its note on hover or focus. Click pins the note"

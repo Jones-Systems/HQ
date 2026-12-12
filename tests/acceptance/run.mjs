@@ -104,7 +104,7 @@ try {
   }
   if (hostBinding) fixtures.hostGallery = await bindHostGallery(hostBinding);
   report.timings.fixtureSetupMs = Math.round(performance.now() - fixtureStarted);
-  report.fixturePrerequisites = { work: checkpoint || galleryOnly ? 'read-only-loopback' : 'real-owned-Planner-and-recording-proxy', social: !checkpoint && !galleryOnly && !routine ? 'real-owned-Social-synthetic-data-and-recording-proxy' : 'read-only-loopback', wiki: fixtures.wiki.commits, durableClientIntent: 'not-provided-session-only-RW9-G3' };
+  report.fixturePrerequisites = { work: checkpoint || galleryOnly ? 'read-only-loopback' : 'real-owned-Planner-and-recording-proxy', social: !checkpoint && !galleryOnly && !routine ? 'real-owned-Social-synthetic-data-and-recording-proxy' : 'read-only-loopback', wiki: fixtures.wiki.commits, durableClientIntent: checkpoint || galleryOnly ? 'not-exercised' : 'synthetic-device-profile' };
   // Darwin uses owned process groups, without Linux PID/user namespaces.
   const wrapped = darwin
     ? (command, args, options = {}) => runtime.spawn(command, args, { cwd: repo, env, ...options })

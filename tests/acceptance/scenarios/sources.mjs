@@ -58,6 +58,15 @@ export async function galleryScenario(context, gallery = context.fixtures.galler
     await context.until(() => ui.evaluate(`(() => { const r = document.querySelector(${JSON.stringify(SOURCE_SECTION)}).getBoundingClientRect(); return r.top >= 0 && (r.top < 100 || r.bottom <= innerHeight); })()`), 'Project sources section visible for evidence');
     await capture(name);
   }
+  async function reloadProjects() {
+    await context.domain('Design');
+    // With no other sources, Reload starts inside the Repository folders disclosure.
+    await context.until(() => ui.evaluate(`!!document.querySelector('.hqe-sources')`), 'saved source controls');
+    await ui.evaluate(`document.querySelector('.hqs-repositories:not([open]):has(.hqe-sources) > summary')?.click()`);
+    await context.until(() => ui.evaluate(`[...document.querySelectorAll('.hqe-sources button:enabled')]
+      .some(b => b.textContent.trim() === 'Reload saved sources' && b.checkVisibility())`), 'visible saved source reload');
+    await ui.click('Reload saved sources', '.hqe-sources');
+  }
   await ui.sources();
   if (await ui.evaluate(`[...document.querySelectorAll(${JSON.stringify(SOURCE_SECTION + ' button[aria-controls="gallery-form"]')})].some(b => b.getAttribute('aria-expanded') !== 'true')`)) {
     await ui.click('Enroll a gallery…', SOURCE_SECTION);
@@ -82,9 +91,8 @@ export async function galleryScenario(context, gallery = context.fixtures.galler
   const saved = registry.sources.find(source => source.sourceId === ready.sourceId);
   assert.equal(saved.base, gallery.origin);
   assert.deepEqual(saved.snapshot.entries, listed.map(item => item.entry));
-  await context.domain('Design');
-  await ui.click('Refresh sources', 'section[aria-label="Interactive project"]');
-  await context.until(() => ui.evaluate(`document.querySelector('select[aria-label="Interactive source project"]')?.textContent.includes(${JSON.stringify(GALLERY_TITLE)})`), 'gallery project visible');
+  await reloadProjects();
+  await context.until(() => ui.evaluate(`document.querySelector('select[aria-label="Interactive source project"]')?.textContent.includes(${JSON.stringify(GALLERY_TITLE)})`), 'gallery project available for interactive selection');
   await capture('enrolled');
   await ui.sources();
   await ui.sourceRow(label, 'ready');
@@ -107,9 +115,22 @@ export async function galleryScenario(context, gallery = context.fixtures.galler
     failures.push({ mode, state: stale.state, generation: stale.generation });
   }
   await captureSettings('last-good-stale');
-  await context.domain('Design');
-  await ui.click('Refresh sources', 'section[aria-label="Interactive project"]');
-  await context.until(() => ui.evaluate(`document.querySelector('select[aria-label="Interactive source project"]')?.textContent.includes(${JSON.stringify(GALLERY_TITLE)})`), 'last good gallery still visible');
+  await reloadProjects();
+  const card = `${GALLERY_TITLE} on ${label}, read-only source entry`;
+  await context.until(() => ui.evaluate(`(() => {
+    const tiles = [...document.querySelectorAll('section[aria-label="Project gallery"] button.hqp-tile-source')]
+      .filter(tile => tile.getAttribute('aria-label') === ${JSON.stringify(card)});
+    const picker = document.querySelector('select[aria-label="Interactive source project"]');
+    const shows = (selector, text) => {
+      const field = tiles[0].querySelector(selector);
+      return field?.checkVisibility() && field.textContent === text;
+    };
+    return tiles.length === 1 && tiles[0].checkVisibility() &&
+      shows('.hqp-tile-title', ${JSON.stringify(GALLERY_TITLE)}) && shows('.hqp-read-only', 'Read-only') &&
+      shows('.hqp-freshness[data-status="offline"]', 'Offline') &&
+      !!picker && !picker.textContent.includes(${JSON.stringify(GALLERY_TITLE)});
+  })()`), 'offline gallery remains readable in Projects and absent from interactive choices');
+  await capture('last-good-project');
   await ui.sources();
   await ui.click(`Remove enrollment for ${label}`, SOURCE_SECTION);
   await ui.click('Remove enrollment', `${SOURCE_SECTION} [role="group"][aria-label=${JSON.stringify(`Confirm removal of ${label}`)}]`);

@@ -188,8 +188,9 @@ an owned SQLite database. Its recording loopback proxy admits only state/version
 reads, capture and explicit replay lookup routes. It forwards original request
 bytes, loses one applied create response and records the explicit lookup. Oracle
 reads go directly to Planner and do not inflate the app ledger. Planner and
-Electron restart against the retained database/profile. Work has no durable
-unresolved client intent here: RW-9/G-3 remain session-only. Checkpoint and
+Electron restart against the retained database/profile. N01 verifies the
+unconfirmed Work change in that profile, its device-storage notice and the
+explicit lookup in the top bar. Checkpoint and
 host-gallery-only modes need only the fixed shell reads. Social has no real
 execution provider in any mode.
 
@@ -359,10 +360,10 @@ Historical checkpoint JSON files remain historical.
 
 | Scenario / result row | Action and direct oracle | Boundary |
 | --- | --- | --- |
-| HQ-02 / `work-service-replay` | UI Capture; real Planner commits one item/version; first applied response lost; Unconfirmed changes; navigation/read emits no POST; Check now sends one lookup, never a second create | Native UI plus real local Planner; proxy substitutes response loss only |
+| HQ-02 / `work-service-replay` | UI Capture; real Planner commits one item/version; first applied response lost; Unconfirmed changes; navigation/read emits no POST; top bar Check sends one lookup and no second create | Native UI plus real local Planner; proxy substitutes response loss only |
 | HQ-03 / `work-restart-without-intent` | Graceful Electron shutdown; retained Planner DB process restart; app relaunch; same item/version and zero post-restart non-GET requests | Confirmed item persistence, no unresolved-intent durability claim |
 | HQ-07 / `local-folder-source` | Preseeded selected local root; UI refresh shows exact eligible children; real preview bytes/digest; symlink/escape/bad-byte exclusions; generation and cached entries retained across restart/failure | Native chooser untested; displayed preview image **held** |
-| HQ-09 / `remote-gallery-source` | UI enrollment; main fetches manifest/index/collection with matching wire SHA-256; persisted source identity/snapshot survives restart; bad digest, malformed manifest and stopped server retain stale last good; remove enrollment preserves corpus files | Same-host loopback only; no live preview launch |
+| HQ-09 / `remote-gallery-source` | UI enrollment; main fetches manifest/index/collection with matching wire SHA-256; persisted source identity/snapshot survives restart; bad digest, malformed manifest and stopped server retain the last good snapshot. Projects shows the read-only offline card and excludes it from live choices. Removing enrollment preserves the corpus files | Same-host loopback only; no live preview launch |
 | HQ-09H / `remote-gallery-distinct-host` | Explicit host binding; UI enrollment through owned SSH forwards; remote ledger/disk hashes; restart without fetch; digest/parse/disconnect failures retain last good; removal, restore and restart keep enrollment absent | Real separate HTTP host; held when no binding is supplied; no live preview launch |
 
 HQ-07's exact held seam is

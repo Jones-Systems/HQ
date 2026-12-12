@@ -282,6 +282,22 @@ observed click medians of 60 ms on entry and 22 ms on return came from
 those failed timing runs. A previous failed import notice could remain
 beside a successful import. The media itself persisted.
 
+At `8302e7bf` on Linux, both reported recovery races failed on the parent
+and passed on the candidate. The five typechecks, desktop build, 1,268
+distinct tests and three Electron journeys passed. The operator tested two
+clients against the file store and mounted the recovery UI. Concurrent
+native windows and immediate Quit from Returned after a lost reply remain
+unmeasured.
+
+The separate four-domain checkpoint passed on the same revision. The
+routine failed while looking for Check now in the banner. With that
+selector corrected, it expected an offline project in the interactive picker. A diagnostic run targeting
+the top bar and the read-only card passed. It also showed that Work
+described a restored record as session-only. The updated routine checks
+the device notice after restart, the single lookup and the offline
+card after a visible reload. It still verifies the original request
+bytes, gallery hashes and removal across restart.
+
 The integration owner keeps synthetic captures in private evidence.
 Only inspected examples move to ignored PR media staging in the task
 checkout. Remove the staging copies after upload and reader verification.
