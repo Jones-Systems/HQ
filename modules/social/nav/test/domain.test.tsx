@@ -210,6 +210,52 @@ describe('secondary navigation', () => {
 });
 
 describe('brand switcher', () => {
+  it('uses one hosted Calendar picker for the grid, tray and project warning, with setup and management behind controls', async () => {
+    const recorded = recordCalls(createWorkbenchFixture({ clock: NOW, features: [FEATURE_HQ_BRAND_PROJECT] }).port);
+    const user = userEvent.setup();
+    const navigate = vi.fn();
+    render(<SocialDomain context={CONTEXT} destination="calendar/2026-10" appearance="light" now={NOW}
+      desktop={{ platform: 'browser', versions: { electron: null } }} port={recorded.port}
+      example navigate={navigate} presentNavigation={() => () => {}} />);
+
+    const grid = within(await screen.findByRole('table', { name: 'Planned drafts, October 2026' }));
+    const tray = within(screen.getByRole('complementary', { name: 'No date yet' }));
+    const picker = screen.getByRole('combobox', { name: 'Brand' });
+    expect(side().getByLabelText('Brand')).toBe(picker);
+    await user.selectOptions(picker, FIXTURE_IDS.larkspur);
+    expect(grid.getByRole('button', { name: /^Autumn blend/u })).toBeTruthy();
+    expect(tray.getByRole('button', { name: /^Steeping times/u })).toBeTruthy();
+    expect(tray.queryByRole('button', { name: /^Notes on a slower/u })).toBeNull();
+    await user.selectOptions(picker, FIXTURE_IDS.harbor);
+    expect(grid.queryByRole('button', { name: /^Autumn blend/u })).toBeNull();
+    expect(tray.getByText('Everything is planned')).toBeTruthy();
+    expect(screen.getByRole('heading', { name: /belongs to a different HQ project/u })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Switch HQ project' })).toHaveProperty('disabled', true);
+
+    const menu = screen.getByRole('button', { name: 'Calendar options' });
+    menu.focus();
+    await user.keyboard('{ArrowDown}nm{Enter}');
+    expect(screen.getByRole('dialog', { name: 'Manage brands' })).toBeTruthy();
+    await user.keyboard('{Escape}');
+    expect(document.activeElement).toBe(menu);
+    const status = screen.getByRole('button', { name: 'Example workspace' });
+    await user.click(status);
+    const panel = within(screen.getByRole('group', { name: 'Social workspace status' }));
+    expect(panel.getByText(/^Fictional example workspace/u)).toBeTruthy();
+    const settings = vi.fn();
+    window.addEventListener('hq-open-settings', settings);
+    try {
+      await user.click(panel.getByRole('button', { name: 'Set up Social' }));
+      expect(settings).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ detail: { source: 'social' } }));
+      expect(status.getAttribute('aria-expanded')).toBe('false');
+      expect(document.activeElement).toBe(status);
+    } finally {
+      window.removeEventListener('hq-open-settings', settings);
+    }
+    expect(navigate).not.toHaveBeenCalled();
+    expect(recorded.calls().map(call => call.method)).toEqual(['snapshot']);
+  });
+
   it('scopes Overview, Library and Calendar to the chosen brand and survives a remount', async () => {
     const s = setup();
     await overview();

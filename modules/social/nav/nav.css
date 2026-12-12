@@ -124,9 +124,9 @@
   .sd-domain:not(:has(> .sd-side[hidden])) > .sd-divider { display: none; }
   .sd-side { align-items: stretch; gap: var(--hq-space-md); padding: var(--hq-space-md) var(--hq-space-2xs); }
   .sd-brand { justify-items: center; padding: 0; }
-  .sd-domain:not([data-hosted-nav]) :is(.sd-brand-label, .sd-brand p, .sd-brand-chevron) { display: none; }
+  .sd-domain:not([data-hosted-nav]) .sd-side :is(.sd-brand-label, .sd-brand p, .sd-brand-chevron) { display: none; }
   .sd-brand-picker { padding: 2px; }
-  .sd-domain:not([data-hosted-nav]) .sd-brand select { position: absolute; inset: 0; padding: 0; opacity: 0; }
+  .sd-domain:not([data-hosted-nav]) .sd-side .sd-brand select { position: absolute; inset: 0; padding: 0; opacity: 0; }
   .sd-brand .hq-btn.sd-brand-manage { justify-self: center; margin: 0; }
   .sd-domain:not([data-hosted-nav]) .sd-brand-manage-label, .sd-nav-label {
     position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap;
@@ -147,3 +147,27 @@
   .sd-nav-item { white-space: normal; overflow-wrap: anywhere; }
   .sd-tag { white-space: normal; }
 }
+
+/* The hosted calendar brings the workspace picker into its own toolbar. The space left after
+   shell bars, warnings and wrapped controls belongs to the grid, even as Getting started changes size. */
+.sd-domain[data-hosted-nav][data-calendar] { grid-template-rows: minmax(0, 1fr); }
+.sd-domain[data-hosted-nav][data-calendar] .sd-main { grid-area: 1 / 1; }
+.sd-domain[data-calendar] .sd-main {
+  display: flex; flex-direction: column; gap: var(--hq-space-sm);
+  padding: var(--hq-space-sm) clamp(var(--hq-space-sm), 1.6vw, var(--hq-space-xl));
+}
+.sd-domain[data-calendar] :is(.sd-view, .sx-page, .soc-content, .cal) {
+  display: flex; flex-direction: column; flex: 1 0 0px; min-height: 0;
+}
+.sd-domain[data-calendar] :is(.sd-return, .sd-banner) { flex: none; overflow-wrap: anywhere; }
+.sd-calendar-brand { flex: 0 1 11.5em; min-width: min(100%, 9em); max-width: 100%; }
+.sd-domain .sd-calendar-brand .sd-brand { display: block; padding: 0; }
+.sd-domain .sd-calendar-brand .sd-brand-picker {
+  width: 100%; min-width: 0; max-width: none; padding: 0 var(--hq-space-3xs);
+  background: transparent; border-color: var(--hq-border); border-radius: var(--hq-radius-control);
+}
+.sd-calendar-brand .sd-brand-avatar { width: var(--hq-size-hit-min); height: var(--hq-size-hit-min); }
+.sd-calendar-brand .sd-brand-avatar[data-all] { background: transparent; }
+.sd-calendar-brand .sd-brand select { min-height: max(28px, 1.6em); padding-inline-end: var(--hq-space-2xl); font: var(--hq-type-label); }
+.sd-domain .sd-calendar-brand .sd-brand-picker:hover { background: var(--hq-surface-hover); }
+.sd-domain .sd-calendar-brand .sd-brand-picker:focus-within { border-color: var(--hq-focus); }
