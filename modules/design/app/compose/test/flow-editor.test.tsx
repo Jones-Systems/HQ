@@ -278,6 +278,9 @@ describe('Flows workspace with stored project versions', () => {
     const picker = within(editor).getByRole<HTMLSelectElement>('combobox', { name: 'Replacement version' });
     expect(document.activeElement).toBe(picker);
     expect(picker.value).toBe('second');
+    const identity = within(editor).getByText('Version ID').closest('details')!;
+    expect(identity.open).toBe(false);
+    expect(identity.querySelector('code')?.textContent).toBe('second');
     expect([...picker.options].filter((item) => !item.disabled).map((item) => item.value)).toEqual(['second', 'b2', 'b3']);
     expect(picker.querySelector<HTMLOptionElement>('[value="elsewhere"]')?.disabled).toBe(true);
     fireEvent.change(picker, { target: { value: 'elsewhere' } });
@@ -287,9 +290,12 @@ describe('Flows workspace with stored project versions', () => {
     replace();
     expect([...picker.options].map((item) => item.value)).toEqual(['second', 'b2', 'b3', 'elsewhere']);
     expect(step.textContent).toContain('v2 · Version b2');
+    expect(identity.querySelector('code')?.textContent).toBe('b2');
+    expect(identity.parentElement?.querySelector('[role="status"]')?.textContent).toBe('Step 2 · v2 · Version b2');
     expect(step.getAttribute('aria-current')).toBe('step');
     fireEvent.keyDown(picker, { key: 'z', metaKey: true });
     expect(picker.value).toBe('second');
+    expect(identity.querySelector('code')?.textContent).toBe('second');
     expect(button('Save changes').getAttribute('aria-disabled')).toBe('true');
     replace();
     await waitFor(() => expect(editor.querySelector('[data-flow-drawing] img')?.getAttribute('src')).toBe(dataUrl(bytes)));

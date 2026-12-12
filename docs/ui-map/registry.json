@@ -3124,7 +3124,8 @@
     "modules/design/app/compose/views/FlowEditor.tsx",
     "modules/design/app/compose/views/FlowLinkEditor.tsx",
     "modules/design/flows/src/authoring.ts",
-    "modules/design/flows/src/flow-authoring.css"
+    "modules/design/flows/src/flow-authoring.css",
+    "tests/acceptance/studio-author/editor.mjs"
    ],
    "selectors": [
     {
@@ -3195,13 +3196,18 @@
      "kind": "name",
      "value": "Close",
      "role": "button"
+    },
+    {
+     "kind": "text",
+     "value": "Version ID"
     }
    ],
    "states": [
     "Select a step and draw over the image or use Add link. Both paths edit one rectangle in source CSS pixels. A missing capture still leaves the number fields",
     "Choose a link, name it, pick a screen or Back in link history, or remove it. Existing route, external or missing targets can be displayed. The picker does not author new external addresses",
     "New or changed rectangles need positive size within the viewport. Scrim dismissal is off. Saving and discard confirmation suspend body edits",
-    "F8 reaches the notification actions. Keep editing returns focus to the preceding field or Cancel. Confirmation blocks Save while the editor is waiting for the discard choice"
+    "F8 reaches the notification actions. Keep editing returns focus to the preceding field or Cancel. Confirmation blocks Save while the editor is waiting for the discard choice",
+    "Tab from the replacement picker to Version ID. Enter reveals or hides the exact saved ID without saving the flow"
    ],
    "keyboard": [
     "Tab through link and destination controls. X, Y, Width and Height provide a keyboard alternative to dragging. Cancel or Escape can prompt before discarding"
@@ -7944,7 +7950,8 @@
     "modules/design/flows/src/authoring.ts",
     "modules/design/flows/src/repository.ts",
     "modules/design/app/compose/views/BoardFlow.tsx",
-    "modules/design/flows/src/flow-authoring.css"
+    "modules/design/flows/src/flow-authoring.css",
+    "tests/acceptance/studio-author/editor.mjs"
    ],
    "selectors": [
     {
@@ -8011,6 +8018,10 @@
     {
      "kind": "class",
      "value": "hqd-flow-editor__message"
+    },
+    {
+     "kind": "text",
+     "value": "Version ID"
     }
    ],
    "states": [
@@ -8020,7 +8031,8 @@
     "Successful edits return to the chosen screen or a changed start. Undo edit can restore that prior document only while its saved revision matches. New flows have no prior document to restore",
     "Replace version keeps the step identity, start, order and compatible links. Existing comments remain on the original capture",
     "Earlier and Later reorder the selection. Set as start and Remove screen each have a full row to keep the two actions separate",
-    "The editor keeps actions clear of notifications and scrolls the steps separately where space permits. Save keeps its position as brief confirmations expire"
+    "The editor keeps actions clear of notifications and scrolls the steps separately where space permits. Save keeps its position as brief confirmations expire",
+    "The selected step announces the version and label. Version ID reveals the complete identifier and follows both replacement and Undo"
    ],
    "keyboard": [
     "Mod+Enter saves. Mod+Z outside an input undoes a draft edit. Cancel on a dirty draft offers Keep editing or Discard changes"

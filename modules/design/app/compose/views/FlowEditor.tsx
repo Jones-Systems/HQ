@@ -123,7 +123,11 @@ function ReplaceVersion({ draft, screen, current, versions, change }: {
           {versionName(version)} · {version.versionId}{result && !result.ok && ` · ${result.reason}`}
         </option>)}
       </Select>
-      <p role="status">Step {draft.screens.indexOf(screen) + 1} · {versionName(current)} · {current.versionId}</p>
+      <p role="status">Step {draft.screens.indexOf(screen) + 1} · {versionName(current)}</p>
+      <details>
+        <summary tabIndex={0}>Version ID</summary>
+        <code>{current.versionId}</code>
+      </details>
     </>}
   </div>;
 }

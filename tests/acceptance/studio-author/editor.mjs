@@ -243,7 +243,13 @@ export async function replaceVersion({ ui, report }, project, before) {
     select.dispatchEvent(new Event('input', { bubbles: true }));
     select.dispatchEvent(new Event('change', { bubbles: true }));
   }, { selector, old: old.id, next: next.id });
-  await ui.visible(replace + ' [role=status]', 'Step 1 · v2 · Revised timetable · ' + next.id);
+  await ui.visible(replace + ' [role=status]', 'Step 1 · v2 · Revised timetable');
+  await ui.press('Tab');
+  await ui.visible(replace + ' details:not([open]) summary:focus', 'Version ID');
+  await ui.press('Enter');
+  await ui.visible(replace + ' details[open] code', next.id);
+  await ui.press('Enter');
+  await ui.visible(replace + ' details:not([open]) summary:focus', 'Version ID');
   await order(ui, screens, flow.start);
   await pixels(ui, drawing(flow.start), next);
   await ui.shot('replacement-draft', { reveal: selector });

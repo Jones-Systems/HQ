@@ -59,6 +59,12 @@
 .hqd-flow-steps li button b { color: var(--hq-accent); font: var(--hq-type-label); }
 .hqd-flow-steps__replace { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--hq-space-xs); overflow-wrap: anywhere; }
 .hqd-flow-steps__replace [role="status"] { color: var(--hq-text); }
+.hqd-flow-steps__replace summary {
+  min-height: var(--hq-size-control-sm); align-content: center; cursor: pointer;
+  color: var(--hq-accent-text); font: var(--hq-type-label);
+}
+.hqd-flow-steps__replace summary:focus-visible { outline: var(--hq-size-focus-width) solid var(--hq-focus); }
+.hqd-flow-steps__replace code { font-size: 1em; color: var(--hq-text-muted); user-select: all; }
 .hqd-flow-steps__actions { display: flex; flex-wrap: wrap; gap: var(--hq-space-xs); }
 .hqd-flow-steps__actions .hq-btn { flex: 1 1 max-content; min-width: 0; }
 .hqd-flow-steps__actions .hq-btn:nth-child(n + 3) { flex-basis: 100%; }
