@@ -19,6 +19,10 @@ const data = 'data:image/png;base64,' + btoa(String.fromCharCode(...syntheticPng
 const click = async (button: HTMLElement) => { await act(async () => { fireEvent.click(button); }); };
 const change = (field: HTMLElement, value: string) => fireEvent.change(field, { target: { value } });
 const escape = (dialog: HTMLElement) => fireEvent.keyDown(dialog, { key: 'Escape' });
+function inputValue(field: HTMLElement) {
+  if (!(field instanceof HTMLInputElement)) throw new TypeError('Expected an input field');
+  return field.value;
+}
 const linkTransfer = (value: string) => ({
   types: ['text/uri-list'], files: [], getData: vi.fn((type: string) => type === 'text/uri-list' ? value : ''),
 });
@@ -69,7 +73,7 @@ test('dropping a link reviews only its address, preserves edits and waits for Sa
   expect(view.queryByRole('dialog')).toBeNull();
   expect(ports.storage.operations.some((op) => op.op === 'writeDocument')).toBe(false);
   await click(view.getByRole('button', { name: 'Save link' }));
-  expect(view.getByLabelText<HTMLInputElement>('Source URL').value).toBe('');
+  expect(inputValue(view.getByLabelText('Source URL'))).toBe('');
   escape(view.getByRole('dialog'));
 
   fireEvent.drop(library, { dataTransfer });
@@ -123,15 +127,15 @@ test('link drops leave fields, active forms, sample and unavailable libraries al
   const view = render(<ReferencesSection env={env} currentProject={project} />);
   const library = view.container.querySelector<HTMLElement>('section.hq-refs')!;
   const dataTransfer = linkTransfer('https://other.test/');
-  const search = view.getByLabelText<HTMLInputElement>('Search references');
+  const search = view.getByLabelText('Search references');
   change(search, 'inspiration');
   expect(fireEvent.drop(search, { dataTransfer })).toBe(false);
-  expect(search.value).toBe('inspiration');
+  expect(inputValue(search)).toBe('inspiration');
   await click(view.getByRole('button', { name: 'New collection' }));
-  const name = view.getByLabelText<HTMLInputElement>('New collection name');
+  const name = view.getByLabelText('New collection name');
   change(name, 'Unfinished');
   fireEvent.drop(library, { dataTransfer });
-  expect(name.value).toBe('Unfinished');
+  expect(inputValue(name)).toBe('Unfinished');
   escape(name);
   for (const attr of ['data-hqd-sample', 'inert', 'aria-busy']) {
     view.container.setAttribute(attr, 'true');
