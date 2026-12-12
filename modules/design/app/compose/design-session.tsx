@@ -1,4 +1,4 @@
-import { createContext, Fragment, Suspense, use, useContext, useSyncExternalStore, type ReactNode } from 'react';
+import { createContext, Fragment, Suspense, use, useContext, useEffect, useSyncExternalStore, type ReactNode } from 'react';
 import { DesignWorkspaceContext } from './workspace-context.tsx';
 import { createSampleWorkspace, type SampleWorkspace } from './sample/index.ts';
 import type { DesignWorkspace } from './workspace.ts';
@@ -58,6 +58,27 @@ export function useDesignSession() {
 
 function WorkspaceSwitch({ session, durable, children }: { readonly session: DesignSession; readonly durable: DesignWorkspace; readonly children?: ReactNode }) {
   const mode = useSyncExternalStore(session.subscribe, session.mode, session.mode);
+  const library = mode === 'durable' ? durable.screenLibrary : null;
+  useEffect(() => {
+    if (!library) return;
+    let last = 0;
+    const refresh = () => {
+      if (document.hidden || library.snapshot().busy || Date.now() - last < 30_000) return;
+      last = Date.now();
+      void library.refresh();
+    };
+    refresh();
+    const interval = window.setInterval(() => {
+      if (library.snapshot().folders.length) refresh();
+    }, 5 * 60_000);
+    document.addEventListener('visibilitychange', refresh);
+    window.addEventListener('focus', refresh);
+    return () => {
+      window.clearInterval(interval);
+      document.removeEventListener('visibilitychange', refresh);
+      window.removeEventListener('focus', refresh);
+    };
+  }, [library]);
   return <Fragment key={mode}>{mode === 'sample'
     ? <Suspense fallback={<p role="status" className="hqd-session-wait">Opening the sample workspace…</p>}><Sample session={session}>{children}</Sample></Suspense>
     : <DesignWorkspaceContext.Provider value={durable}>{children}</DesignWorkspaceContext.Provider>}</Fragment>;

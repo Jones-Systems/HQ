@@ -33,7 +33,8 @@ export function createDesignComposition(ports: DesignRuntimePorts = {}) {
   const documents = ports.documents !== undefined ? ports.documents
     : typeof transport === 'object' && transport !== null && typeof transport.call === 'function'
       ? createBridgeWorkspaceDocuments(transport) : null;
-  const workspace = createDesignWorkspace(documents, ports);
+  const screenLibrary = ports.screenLibrary ?? (ports.documents === undefined ? globalThis.window?.hqServices?.studio : undefined);
+  const workspace = createDesignWorkspace(documents, screenLibrary ? { ...ports, screenLibrary } : ports);
   const referenceReads = createDesignReferenceReads(documents);
   const domain = createProductionDesignDomain({ storage: guardedLocalStorage() });
   const session = createDesignSession();

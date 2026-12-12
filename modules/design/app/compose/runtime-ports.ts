@@ -16,6 +16,7 @@ export interface InteractiveCatalogPort {
 }
 
 export interface DesignRuntimePorts {
+  readonly screenLibrary?: import('@hq/contracts/catalog').ScreenLibraryTransport;
   readonly previewBookmark?: PreviewBookmarkStore;
   readonly documents?: WorkspaceRecords | null;
   readonly preview?: PreviewTransport;
