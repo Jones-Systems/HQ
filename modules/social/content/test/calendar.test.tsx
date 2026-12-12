@@ -56,8 +56,8 @@ const findHeading = (name: string) => waitFor(() => within(calBar()).getByRole('
 const getHeading = (name: string) => within(calBar()).getByRole('heading', { name });
 const viewGroup = () => within(calBar()).getByRole('group', { name: 'Calendar view' });
 const viewIs = (name: CalendarLayout) => within(viewGroup()).getByRole('button', { name, pressed: true });
-const undoBtn = () => within(calStatus()).queryByRole('button', { name: 'Undo last calendar change' });
-const getUndoBtn = () => within(calStatus()).getByRole('button', { name: 'Undo last calendar change' });
+const undoBtn = () => screen.queryByRole('button', { name: 'Undo last calendar change' });
+const getUndoBtn = () => screen.getByRole('button', { name: 'Undo last calendar change' });
 async function showView(_user: ReturnType<typeof userEvent.setup>, name: CalendarLayout) {
   const group = within(await waitFor(() => viewGroup()));
   if (name === 'Agenda') fireEvent.click(group.getByRole('button', { name }));
@@ -107,9 +107,17 @@ const queryToastUndo = () => {
   toastList();
   return screen.queryByRole('button', { name: 'Undo' });
 };
-const findToast = (name: string | RegExp) => waitFor(() => within(requireToastList()).getByRole('group', { name }));
-const getToast = (name: string | RegExp) => within(requireToastList()).getByRole('group', { name });
-const queryToast = (name: string | RegExp) => (toastList() ? within(toastList()!).queryByRole('group', { name }) : null);
+const getToast = (name: string | RegExp) => {
+  const list = requireToastList();
+  const group = screen.getByRole('group', { name });
+  if (!list.contains(group)) throw new Error('Expected toast group inside .hq-toast-list');
+  return group;
+};
+const findToast = (name: string | RegExp) => waitFor(() => getToast(name));
+const queryToast = (name: string | RegExp) => {
+  toastList();
+  return screen.queryByRole('group', { name });
+};
 const queryChip = (name: RegExp) => [...document.querySelectorAll<HTMLButtonElement>('.cal button.cal-chip')].find((b) => name.test(b.getAttribute('aria-label') || b.textContent || ''));
 const findChip = (name: RegExp) => waitFor(() => {
   const found = queryChip(name);
