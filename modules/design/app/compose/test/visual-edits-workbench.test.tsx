@@ -309,8 +309,16 @@ it('starts with a keyboard region, preserves a canceled draft and updates one ma
   second.enter('Width', '240');
   second.enter('Height', '64');
   await act(async () => { fireEvent.click(button('Save visual edit')); });
-  const include = await screen.findByRole<HTMLInputElement>('checkbox', { name: 'Include A' });
-  fireEvent.click(include);
+  // The controller renders the new mark while its storage write is still in flight.
+  // Wait for the editor to close and the actual checkbox to accept input.
+  const include = () => screen.getByRole<HTMLInputElement>('checkbox', { name: 'Include A' });
+  await waitFor(() => {
+    expect(screen.queryByRole('region', { name: 'Comment on capture' })).toBeNull();
+    expect(include().disabled).toBe(false);
+  });
+  expect(include().checked).toBe(true);
+  fireEvent.click(include());
+  expect(include().checked).toBe(false);
   await act(async () => { await drafts.flush(); });
   const markKey = ANNOTATIONS_KEY_ROOT + f.version;
   expect(writes().map(write => write.key)).toEqual([draftKey, markKey, draftKey]);
@@ -328,12 +336,13 @@ it('starts with a keyboard region, preserves a canceled draft and updates one ma
   expect(saved).toHaveLength(1);
   expect(saved[0]).toMatchObject({ id: initial!.id, letter: 'A', anchor: initial!.anchor });
   expect(readVisualEdit(saved[0]!)).toMatchObject({ text: 'Revised', area: { box: { width: 240, height: 74 } } });
-  expect(screen.getByRole<HTMLInputElement>('checkbox', { name: 'Include A' }).checked).toBe(false);
+  expect(include().checked).toBe(false);
   await act(async () => { fireEvent.click(button('Undo')); });
   await waitFor(() => expect(button('Redo').disabled).toBe(false));
   expect(f.ui.snapshot().error).toBeNull();
   expect(writes().map(write => write.key)).toEqual([draftKey, markKey, draftKey, markKey, markKey]);
   expect(await f.read()).toEqual([initial]);
+  expect(include().checked).toBe(false);
   expect(await f.requests.listRequests()).toEqual([]);
 });
 
