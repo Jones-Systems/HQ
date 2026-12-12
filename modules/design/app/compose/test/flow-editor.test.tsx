@@ -1,0 +1,218 @@
+// @vitest-environment happy-dom
+import { webcrypto } from 'node:crypto';
+import { Suspense, useState } from 'react';
+import { act, cleanup, fireEvent, render, renderHook, screen, waitFor, within } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { appendVersion, finishDraft, newFlow } from '../../../flows/src/authoring.ts';
+import { flowId, projectId, screenId } from '../../../flows/src/contract.ts';
+import { createFlowRepository } from '../../../flows/src/repository.ts';
+import type { DesignSectionProps, JsonValue } from '../../../ui/contract.ts';
+import { itemSub } from '../../../ui/src/navigation.ts';
+import { createFlowsStorage } from '../../storage/index.ts';
+import { projectScreens } from '../flow-authoring.ts';
+import { useFlowCapturePreviews } from '../flow-captures.ts';
+import { FlowsView } from '../views/FlowsView.tsx';
+import { createDesignWorkspace } from '../workspace.ts';
+import { DesignWorkspaceContext } from '../workspace-context.tsx';
+import { alpha, durableFixture, png, saveVersion } from './content-fixtures.ts';
+
+beforeEach(() => vi.stubGlobal('crypto', webcrypto));
+afterEach(() => { cleanup(); vi.unstubAllGlobals(); vi.restoreAllMocks(); });
+
+async function library() {
+  const f = durableFixture();
+  for (const [n, id] of ['first', 'second', 'third'].entries()) {
+    await saveVersion(f, alpha, { id, route: `/${id}`, digest: f.store(png(n + 1, 16, 32)) });
+  }
+  const workspace = createDesignWorkspace(f.documents);
+  const repository = createFlowRepository(createFlowsStorage(f.documents));
+  const project = projectId(alpha.id);
+  const versions = projectScreens(await workspace.readContent(alpha));
+  async function insert(id: string, title: string) {
+    let draft = { ...newFlow(project, flowId(id)), title };
+    for (const version of versions) draft = appendVersion(draft, version, screenId(`${id}-${version.versionId}`));
+    const checked = finishDraft(draft, null);
+    if (!checked.ok) throw new Error(checked.reason);
+    await repository.save(checked.flow, null);
+    workspace.contentEvents.notify(alpha.id);
+    return checked.flow;
+  }
+  let data: JsonValue | undefined;
+  const props: Omit<DesignSectionProps, 'sub' | 'subExplicit' | 'navigateSub'> = {
+    context: alpha, appearance: 'light', sectionId: 'flows',
+    state: { read: () => data, write: (value) => { data = value; return true; } },
+    navigate: () => undefined, proposeProjectSwitch: () => undefined, onCommand: () => () => undefined,
+    surface: (kind) => ({ 'data-hqd-surface': kind, style: { colorScheme: 'normal', filter: 'none', mixBlendMode: 'normal',
+      opacity: 1, isolation: 'isolate', forcedColorAdjust: 'none', backgroundColor: 'transparent' } }),
+  };
+  function View({ route }: { route: string | null }) {
+    const [sub, setSub] = useState(route);
+    return <DesignWorkspaceContext.Provider value={workspace}>
+      <Suspense fallback={<p>Loading flows</p>}>
+        <FlowsView {...props} sub={sub} subExplicit={sub !== null} navigateSub={setSub} />
+      </Suspense>
+    </DesignWorkspaceContext.Provider>;
+  }
+  async function mount(route: string | null = null) {
+    let result!: ReturnType<typeof render>;
+    await act(async () => { result = render(<View route={route} />); });
+    await screen.findByRole('button', { name: 'New flow' });
+    return result;
+  }
+  return { f, insert, mount, repository, project };
+}
+
+const button = (name: string) => screen.getByRole('button', { name });
+const mode = (name: string) => fireEvent.click(screen.getByRole('radio', { name }));
+const current = () => document.querySelector('[data-player]')?.getAttribute('data-current');
+const stage = () => document.querySelector<HTMLElement>('[data-stage]')!;
+const key = (value: string) => fireEvent.keyDown(stage(), { key: value });
+
+describe('Flows workspace with stored project versions', () => {
+  it('authors a named flow, keeps drawing and fields in source pixels, edits it, then undoes the exact saved change', async () => {
+    const { mount, repository, project } = await library();
+    await mount();
+    fireEvent.click(button('New flow'));
+    const editor = await screen.findByRole('dialog', { name: 'New flow' });
+    const action = (name: string) => fireEvent.click(within(editor).getByRole('button', { name }));
+    expect(button('Create flow').getAttribute('aria-disabled')).toBe('true');
+    action('Create flow');
+    expect(await repository.listForProject(project)).toEqual([]);
+    fireEvent.change(within(editor).getByLabelText('Flow name'), { target: { value: 'Enroll' } });
+    action('Add screen');
+    action('Add screen');
+    action('Add screen');
+    action('Earlier');
+    action('Set as start');
+    const steps = () => [...editor.querySelectorAll<HTMLElement>('[data-flow-step]')];
+    const ids = steps().map((element) => element.dataset.flowStep);
+    expect(steps()[1]!.textContent).toContain('Version third');
+    expect(steps()[1]!.textContent).toContain('Start');
+    action('Remove screen');
+    expect(steps()).toHaveLength(2);
+    action('Undo');
+    expect(steps().map((element) => element.dataset.flowStep)).toEqual(ids);
+    action('Add link');
+    const drawing = editor.querySelector<HTMLElement>('[data-flow-drawing]')!;
+    Object.defineProperty(drawing, 'setPointerCapture', { value: vi.fn() });
+    vi.spyOn(drawing, 'getBoundingClientRect').mockReturnValue(new DOMRect(10, 20, 160, 320));
+    const pointer = { pointerId: 7, isPrimary: true, button: 0 };
+    fireEvent.pointerDown(drawing, { ...pointer, clientX: 30, clientY: 60 });
+    fireEvent.pointerUp(drawing, { ...pointer, clientX: 130, clientY: 110 });
+    expect((within(editor).getByLabelText('Width') as HTMLInputElement).value).toBe('200');
+    fireEvent.change(within(editor).getByLabelText('X'), { target: { value: '48' } });
+    fireEvent.change(within(editor).getByLabelText('Link name'), { target: { value: 'Try again' } });
+    fireEvent.change(within(editor).getByLabelText('Destination'), { target: { value: `screen:${ids[0]}` } });
+    action('Create flow');
+    await waitFor(() => expect(current()).toBe(ids[1]));
+    const [created] = await repository.listForProject(project);
+    expect(created!.title).toBe('Enroll');
+    expect(created!.screens.map((item) => item.versionId)).toEqual(['first', 'third', 'second']);
+    expect(created!.start).toBe(ids[1]);
+    expect(created!.hotspots[0]).toMatchObject({
+      label: 'Try again', screenId: ids[1], rect: { x: 48, y: 80, width: 200, height: 100 },
+      transition: { target: { kind: 'screen', screenId: ids[0] } },
+    });
+    key('h');
+    expect(button('Links').getAttribute('aria-pressed')).toBe('true');
+    fireEvent.click(stage().querySelector('[data-edge-id]')!);
+    expect(current()).toBe(ids[0]);
+    fireEvent.click(button('Back'));
+    expect(current()).toBe(ids[1]);
+    fireEvent.click(button('Edit flow'));
+    const edit = await screen.findByRole('dialog', { name: 'Edit flow' });
+    fireEvent.click(within(edit).getByRole('button', { name: 'Remove link' }));
+    fireEvent.click(within(edit).getByRole('button', { name: 'Save changes' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Undo edit' }));
+    await waitFor(async () => expect(await repository.load(created!.id)).toMatchObject({ status: 'ok', revision: 3, flow: created }));
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'Undo edit' })).toBeNull());
+  });
+
+  it('keeps one screen through layout changes, focused playback, a named-flow switch and a return visit', async () => {
+    const { insert, mount } = await library();
+    const first = await insert('flow-a', 'Account');
+    const second = await insert('flow-b', 'Billing');
+    const mounted = await mount(itemSub(second.id));
+    expect(current()).toBe('flow-b-first');
+    key('ArrowRight');
+    expect(current()).toBe('flow-b-second');
+    mode('Storyboards');
+    expect(document.querySelector('[data-storyboard] [data-current]')?.getAttribute('data-screen')).toBe('flow-b-second');
+    mode('Outline');
+    expect(document.querySelector('[data-outline] [data-current]')?.getAttribute('data-screen')).toBe('flow-b-second');
+    mode('Board');
+    expect(document.querySelector('[data-node="flow-b-second"]')?.getAttribute('data-current')).toBe('true');
+    fireEvent.click(document.querySelector('[data-node="flow-b-third"]')!);
+    expect(current()).toBe('flow-b-third');
+    key('f');
+    const focused = screen.getByRole('dialog', { name: 'Billing' });
+    expect(focused.querySelector('[data-play-from]')).toBeNull();
+    key('ArrowLeft');
+    expect(current()).toBe('flow-b-second');
+    key('Escape');
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(current()).toBe('flow-b-second');
+    fireEvent.change(screen.getByLabelText('Saved flows'), { target: { value: first.id } });
+    expect(current()).toBe('flow-a-first');
+    key('End');
+    expect(current()).toBe('flow-a-third');
+    fireEvent.change(screen.getByLabelText('Saved flows'), { target: { value: second.id } });
+    expect(current()).toBe('flow-b-second');
+    mounted.unmount();
+    await mount('player');
+    expect(current()).toBe('flow-b-second');
+    key('r');
+    expect(current()).toBe('flow-b-first');
+  });
+
+  it('keeps a stale draft inspectable and refuses a second save over a newer revision', async () => {
+    const { insert, mount, repository } = await library();
+    const flow = await insert('flow-a', 'Account');
+    await mount();
+    fireEvent.click(button('Edit flow'));
+    const editor = await screen.findByRole('dialog', { name: 'Edit flow' });
+    const name = within(editor).getByLabelText('Flow name') as HTMLInputElement;
+    fireEvent.change(name, { target: { value: 'My draft' } });
+    const remote = { ...flow, title: 'Saved elsewhere' };
+    await repository.save(remote, 1);
+    fireEvent.click(button('Save changes'));
+    await within(editor).findByText(/changed elsewhere/u);
+    expect(name.value).toBe('My draft');
+    expect(button('Save changes').getAttribute('aria-disabled')).toBe('true');
+    fireEvent.click(button('Save changes'));
+    expect(await repository.load(flow.id)).toMatchObject({ status: 'ok', revision: 2, flow: remote });
+  });
+
+  it('does not substitute a different flow for an explicit missing ID', async () => {
+    const { insert, mount } = await library();
+    await insert('flow-a', 'Account');
+    await mount(itemSub('missing'));
+    expect(screen.getByText(/isn’t available in this project/u)).toBeTruthy();
+    expect(current()).toBeUndefined();
+    fireEvent.change(screen.getByLabelText('Saved flows'), { target: { value: 'flow-a' } });
+    expect(current()).toBe('flow-a-first');
+  });
+
+  it('loads the selected capture first, drops queued reads after a switch and ignores late results', async () => {
+    const { insert, f } = await library();
+    const flow = await insert('flow-a', 'Read order');
+    const [first, second, third] = flow.screens;
+    const calls: string[] = [];
+    let release!: () => void;
+    const held = new Promise<void>((resolve) => { release = resolve; });
+    const read = async (digest: string) => {
+      calls.push(digest);
+      if (digest === third!.captureDigest) await held;
+      return f.blobs.get(digest) ?? null;
+    };
+    const { result, rerender } = renderHook((screens: typeof flow.screens) => useFlowCapturePreviews(screens, read, third!.id),
+      { initialProps: flow.screens });
+    await waitFor(() => expect(calls).toEqual([third!.captureDigest]));
+    rerender([second!]);
+    await act(async () => { release(); });
+    await waitFor(() => expect(result.current.previewUrl(second!)).toMatch(/^data:image\/png/u));
+    expect(result.current.previewUrl(third!)).toBeNull();
+    expect(calls).not.toContain(first!.captureDigest);
+    expect(calls).toEqual([third!.captureDigest, second!.captureDigest]);
+  });
+});
