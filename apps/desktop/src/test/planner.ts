@@ -12,7 +12,19 @@ const STARTUP_MS = 10_000;
 const GRACE_MS = 2_000;
 const BANNER = /Planning hub on (http:\/\/\S+?\/)(?:\s|$)/;
 
+// The Planner writes headers and body separately. On reused loopback connections the body can
+// wait for a delayed ACK (~40 ms). Set TCP_NODELAY only in this child and keep HTTP reuse intact.
+const NO_DELAY_PLANNER = `
+import runpy
+from http.server import BaseHTTPRequestHandler
+
+BaseHTTPRequestHandler.disable_nagle_algorithm = True
+runpy.run_module("planning", run_name="__main__", alter_sys=True)
+`;
+
 export interface PlannerOptions {
+  /** Send small responses immediately on the disposable server's sockets. */
+  tcpNoDelay?: boolean;
   /** Loopback address to bind. Default `127.0.0.1`. */
   host?: string;
   /** Port to bind. Default 0: an available port, kept for every later `start()` on the same data. */
@@ -50,7 +62,7 @@ interface Started { child: ChildProcess; url: URL; exited: Promise<void> }
 function launch(args: string[]): Promise<Started> {
   guard();
   return new Promise<Started>((resolveStart, rejectStart) => {
-    const child = spawn('python3', ['-m', 'planning', ...args], {
+    const child = spawn('python3', args, {
       cwd: SERVICE_DIR, stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, PYTHONDONTWRITEBYTECODE: '1' },
     });
     running.add(child);
@@ -92,7 +104,8 @@ export async function startPlanner(options: PlannerOptions = {}): Promise<TestPl
   let port = options.port ?? 0;
   let current: Started | null = null;
   let url!: URL;
-  const argv = () => ['--data', dataPath, '--host', host, '--port', String(port), ...(options.allowedHosts ?? []).flatMap(h => ['--allowed-host', h])];
+  const entry = options.tcpNoDelay ? ['-c', NO_DELAY_PLANNER] : ['-m', 'planning'];
+  const argv = () => [...entry, '--data', dataPath, '--host', host, '--port', String(port), ...(options.allowedHosts ?? []).flatMap(h => ['--allowed-host', h])];
 
   async function start() {
     if (current) throw new Error('Planner is already running');
