@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { surfaceProps } from '../../../ui/src/theme.ts';
 import { projectId } from '../../../flows/src/contract.ts';
 import { cancelPlacement, pendingPlacement, requestPlacement, screenTarget, walkthroughs } from '../screen-actions.ts';
+import { createScreenPlaces } from '../screen-places.ts';
 import { useScreenActions } from '../views/ScreenActions.tsx';
 import { createDesignWorkspace } from '../workspace.ts';
 import { DesignWorkspaceContext } from '../workspace-context.tsx';
@@ -27,6 +28,25 @@ async function fixture() {
 }
 
 describe('starting from a saved screen', () => {
+  it('offers quick play progress only for the same entry and verified screen, even after the draft ID changes', async () => {
+    const { content, target } = await fixture();
+    let stored: unknown = [{ project: alpha.id, version: 'one', digest: {}, note: 'bad' }];
+    const places = createScreenPlaces(() => stored, value => { stored = value; });
+    const item = walkthroughs(target, [], 'temporary-id')[0]!;
+    const second = item.flow.screens[1]!;
+    places.step(target.version.id, item, second);
+    const reopened = walkthroughs(target, [], 'fresh-id');
+    expect(places.playback(content, 'one', reopened)).toEqual({ index: 0, position: 1 });
+    expect(places.playback(content, 'newer-one', reopened)).toBeUndefined();
+    expect(places.playback(content, 'one', [{ ...item, saved: true }])).toBeUndefined();
+    expect(places.playback(content, 'one', [{ ...item, flow: { ...item.flow,
+      screens: [item.flow.screens[0]!, { ...second, captureDigest: 'different' }] } }])).toBeUndefined();
+    expect(JSON.stringify(stored)).not.toMatch(/bad|Main view|Version|temporary-id|payment/);
+    for (let i = 0; i < 30; i++) places.mark(`project-${i}`, 'one', 'capture');
+    expect(stored).toHaveLength(24);
+    expect(places.playback(content, 'one', reopened)).toBeUndefined();
+  });
+
   it('pins an earlier version and the newest capture of each other view without writing', async () => {
     const { target, workspace, content } = await fixture();
     const quick = walkthroughs(target, [], 'quick')[0]!;

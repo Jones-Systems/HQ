@@ -21,25 +21,20 @@ export function ScreenPlayback({ workspace, ...host }: Host & { workspace: Extra
   const [source] = useState(() => workspace.flowsFor(target.project, { revision: workspace.contentEvents.revision(target.project.id) }));
   const { flows, readCapture, repository } = use(source);
   const [choices] = useState(() => walkthroughs(target, flows, `flow-${crypto.randomUUID()}`));
-  const [index, setIndex] = useState(0);
+  const [prior] = useState(() => workspace.resume?.screens.playback(target.content, target.version.id, choices));
+  const [index, setIndex] = useState(prior?.index ?? 0);
   const item = choices[index];
   if (!item) return <InlineNotice tone="warning" title="This screen isn’t ready to play">
     Choose a saved version with a complete capture and screen size.
   </InlineNotice>;
   return <div className="hqd-playback">
-    <div className="hqd-playback-bar">
-      {choices.length > 1 ? <Select label="Play in flow" size="sm" value={String(index)} title={item.flow.title}
-        onChange={(event) => setIndex(Number(event.currentTarget.value))}>
-        {choices.map(({ flow }, i) => <option key={flow.id} value={String(i)}>{flow.title} · {flow.screens.length} steps</option>)}
-      </Select> : item.saved ? <strong title={item.flow.title}>{item.flow.title}</strong>
-        : <SaveWalkthrough item={item} store={{ project: target.project.id, repository,
-          readContent: () => workspace.readContent(target.project), changed: () => workspace.contentEvents.notify(target.project.id) }} />}
-    </div>
-    <Player {...host} item={item} readCapture={readCapture} key={item.flow.id} />
+    <Player {...host} key={item.flow.id} workspace={workspace} item={item} readCapture={readCapture}
+      resume={prior?.index === index ? prior.position : undefined} choices={choices} index={index} setIndex={setIndex}
+      repository={repository} />
   </div>;
 }
 
-function SaveWalkthrough({ item, store }: { item: Walkthrough; store: FlowStore }) {
+function SaveWalkthrough({ item, store, onSaved }: { item: Walkthrough; store: FlowStore; onSaved: () => void }) {
   const [naming, setNaming] = useState(false);
   const [name, setName] = useState(item.flow.title);
   const [result, setResult] = useState<FlowSaveResult | null>(null);
@@ -53,6 +48,7 @@ function SaveWalkthrough({ item, store }: { item: Walkthrough; store: FlowStore 
     busy.current = true;
     setSaving(true);
     const saved = await saveFlowEdit(store, null, checked.flow);
+    if (saved.status === 'saved') onSaved();
     setResult(saved);
     busy.current = saved.status !== 'failed';
     setSaving(false);
@@ -71,12 +67,32 @@ function SaveWalkthrough({ item, store }: { item: Walkthrough; store: FlowStore 
   </form>;
 }
 
-function Player({ target, surface, navigate, item: { flow, entry }, readCapture }: Host & { item: Walkthrough; readCapture: CaptureReader | null }) {
+function Player({ target, surface, navigate, workspace, item, readCapture, resume, choices, index, setIndex, repository }: Host & {
+  workspace: Extract<DesignWorkspace, { bridged: true }>;
+  item: Walkthrough;
+  readCapture: CaptureReader | null;
+  resume: number | undefined;
+  choices: readonly Walkthrough[];
+  index: number;
+  setIndex: (index: number) => void;
+  repository: FlowStore['repository'];
+}) {
+  const { flow, entry } = item;
+  const [saved, setSaved] = useState(item.saved);
+  const [canResume, setCanResume] = useState(resume !== undefined && flow.screens[resume]?.id !== entry);
+  const last = useRef({ id: entry, saved: item.saved });
   const reduced = useReducedMotion();
   const { player, state, dispatch } = usePrototypePlayer(flow, entry);
   const root = useRef<HTMLDivElement>(null);
   const position = flow.screens.findIndex((step) => step.id === state.current);
-  const viewport = flow.screens[position]?.viewport;
+  const current = flow.screens[position];
+  const viewport = current?.viewport;
+  useEffect(() => {
+    if (!current || (current.id === last.current.id && saved === last.current.saved)) return;
+    last.current = { id: current.id, saved };
+    setCanResume(false);
+    workspace.resume?.screens.step(target.version.id, { ...item, saved }, current);
+  }, [current, item, saved, target.version.id, workspace]);
   const nearby = useMemo(() => flow.screens.slice(Math.max(0, position - 1), position + 2), [flow, position]);
   const previews = useFlowCapturePreviews(nearby, readCapture, state.current ?? undefined);
   useEffect(() => { root.current?.querySelector<HTMLElement>('[data-stage]')?.focus({ preventScroll: true }); }, []);
@@ -90,10 +106,24 @@ function Player({ target, surface, navigate, item: { flow, entry }, readCapture 
         versionId={screen.versionId} captureDigest={screen.captureDigest ?? ''} />
     </div>
   </div>;
-  return <div ref={root} className="hqd-playback-pane hqd-flows hqd-flows--focused"
-    data-portrait={viewport && viewport.h > viewport.w ? true : undefined}>
-    <PrototypePlayerView player={player} state={state} dispatch={dispatch} previews={previews}
-      ui={{ review, motion: { reduced, animate: animateElement }, action: (props) => <FlowAction {...props} />,
-        notice: (notice) => <InlineNotice tone={notice.tone} title={notice.title}>{notice.detail}</InlineNotice> }} />
-  </div>;
+  return <>
+    <div className="hqd-playback-bar">
+      {choices.length > 1 ? <Select label="Play in flow" size="sm" value={String(index)} title={item.flow.title}
+        onChange={(event) => setIndex(Number(event.currentTarget.value))}>
+        {choices.map(({ flow }, i) => <option key={flow.id} value={String(i)}>{flow.title} · {flow.screens.length} steps</option>)}
+      </Select> : item.saved ? <strong title={item.flow.title}>{item.flow.title}</strong>
+        : <SaveWalkthrough item={item} onSaved={() => setSaved(true)} store={{ project: target.project.id, repository,
+          readContent: () => workspace.readContent(target.project), changed: () => workspace.contentEvents.notify(target.project.id) }} />}
+      {canResume && resume !== undefined && <Button size="sm" onClick={() => {
+        dispatch({ type: 'start', screenId: flow.screens[resume]!.id });
+        root.current?.querySelector<HTMLElement>('[data-stage]')?.focus({ preventScroll: true });
+      }}>Resume at step {resume + 1}</Button>}
+    </div>
+    <div ref={root} className="hqd-playback-pane hqd-flows hqd-flows--focused"
+      data-portrait={viewport && viewport.h > viewport.w ? true : undefined}>
+      <PrototypePlayerView player={player} state={state} dispatch={dispatch} previews={previews}
+        ui={{ review, motion: { reduced, animate: animateElement }, action: (props) => <FlowAction {...props} />,
+          notice: (notice) => <InlineNotice tone={notice.tone} title={notice.title}>{notice.detail}</InlineNotice> }} />
+    </div>
+  </>;
 }

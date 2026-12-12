@@ -88,6 +88,10 @@ function ReviewSurface(props: ReviewContext & { picker?: ReactNode; onReviewStar
   const workspace = useDesignWorkspace();
   const { target, controller, source } = props.session;
   const { viewport } = target.frame;
+  const startReview = () => {
+    workspace.resume?.screens.mark(props.project.id, target.version, target.frame.captureDigest);
+    props.onReviewStart?.();
+  };
   const capture = props.surface('capture');
   const image = workspace.bridged ? target.captureUrl : target.thumbnailUrl;
   const [status, setStatus] = useState<'loading' | 'ready' | 'error'>('loading');
@@ -104,11 +108,11 @@ function ReviewSurface(props: ReviewContext & { picker?: ReactNode; onReviewStar
   </>;
   return <AnnotationsPanel controller={controller} sourceFrame={target.frame} overlayFrame={{ viewport, scroll: target.frame.scroll, zoom: 1 }}
     title={workspace.bridged ? screen : `Synthetic · ${screen}`} durable={workspace.storageTag.status === 'workspace'}
-    header={header} unavailable={unavailable} copyText={copyNotes} onReviewStart={props.onReviewStart}
+    header={header} unavailable={unavailable} copyText={copyNotes} onReviewStart={startReview}
     mockup={workspace.bridged && target.captureUrl ? {
       summary: mockupSummary,
       action: (selected, disabled, select) => <SavedVisualEdit key={target.version} session={props.session}
-        selected={selected} disabled={disabled} select={select} />,
+        selected={selected} disabled={disabled} select={select} onStart={startReview} />,
     } : undefined}
     renderRequest={(mark) => <DraftAction {...props} mark={mark} />}>
     <div {...capture} aria-label={workspace.bridged ? (target.captureUrl ? 'Saved capture' : 'Capture unavailable') : 'Synthetic capture thumbnail (not a real version)'}
@@ -155,8 +159,9 @@ function AnnotationsViewContent({ context, surface, navigate }: DesignSectionPro
   const workspace = useDesignWorkspace();
   const project = useDesignProject(context);
   const [choice, setChoice] = useState<{ projectId: string; version: string } | null>(null);
-  const selection = choice?.projectId === project.id ? choice.version : undefined;
   const revision = useProjectContentRevision(workspace, project.id);
+  const content = workspace.bridged && workspace.resume ? use(workspace.contentFor(project, { revision })).content : null;
+  const selection = choice?.projectId === project.id ? choice.version : content && workspace.resume?.screens.review(content);
   const session = use(workspace.annotationSessionFor(project, { revision, ...(selection ? { selection } : {}) }));
   const scope = <ProjectScope project={project} navigate={navigate} />;
   if (!session) return <SectionFrame lane="T5 annotations" entry="annotations/src/ui › AnnotationsPanel" tags={[workspace.storageTag]} scope={scope}>
@@ -166,6 +171,8 @@ function AnnotationsViewContent({ context, surface, navigate }: DesignSectionPro
   const picker = <label className="hqa-version">Version
     <select aria-label="Annotation version" value={target.version} onChange={(event) => {
       const version = event.currentTarget.value;
+      const digest = content?.versions.find(item => item.id === version)?.capture.captureDigest;
+      if (digest) workspace.resume?.screens.mark(project.id, version, digest);
       startTransition(() => setChoice({ projectId: project.id, version }));
     }}>
       {session.choices.map((item) => <option key={item.id} value={item.id}>{item.view ? `${item.view} · ` : ''}{item.label}</option>)}
@@ -176,7 +183,7 @@ function AnnotationsViewContent({ context, surface, navigate }: DesignSectionPro
     notes={[`pinned to ${target.version}`, workspace.bridged ? (target.captureUrl ? 'saved capture image' : 'Capture bytes unavailable') : 'thumbnail stands in for the capture']}>
     <ReviewSurface key={JSON.stringify([project.id, target.version, target.frame.captureDigest, !!target.captureUrl])}
       session={session} project={project} surface={surface} navigate={navigate} picker={picker}
-      onReviewStart={selection ? undefined : () => {
+      onReviewStart={choice?.projectId === project.id ? undefined : () => {
         // An idle default follows new captures. Once the owner starts reviewing, keep that exact screen.
         startTransition(() => setChoice({ projectId: project.id, version: target.version }));
       }} />

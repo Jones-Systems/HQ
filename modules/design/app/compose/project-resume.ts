@@ -1,4 +1,5 @@
 import type { ProjectContext } from '@hq/contracts';
+import { createScreenPlaces } from './screen-places.ts';
 import type { UiStatePort } from '../../ui/contract.ts';
 import type { ProjectsController } from '../../projects/src/controller.ts';
 import type { ProjectContentRepository } from '../../projects/src/repository.ts';
@@ -81,6 +82,8 @@ export function createProjectResume(storage: UiStatePort) {
   return {
     has: (scope: string) => !!point(scope),
     attach, verifiedProject,
+    screens: createScreenPlaces(() => read('hq.design.screen-places.v1', 32 * 1024),
+      places => remember('hq.design.screen-places.v1', places, 32 * 1024)),
     board: (project: string) => parseCanvasSession(read(boardKey(project), 64 * 1024)),
     saveBoard: (project: string, session: CanvasSession) => remember(boardKey(project), canvasSessionToJson(session), 64 * 1024),
   };

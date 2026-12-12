@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Suspense } from 'react';
 import { AnnotationsView, SavedScreenReview, type SavedScreenReviewProps } from '../views/AnnotationsView.tsx';
 import { DesignWorkspaceContext } from '../workspace-context.tsx';
+import { createProjectResume } from '../project-resume.ts';
 import { createDesignWorkspace } from '../workspace.ts';
 import { alpha, beta, dataUrl, durableFixture, png, saveVersion } from './content-fixtures.ts';
 
@@ -33,6 +34,41 @@ async function fixture() {
 }
 
 describe('saved screen review entry', () => {
+  it('remembers a deliberate choice after reopening and validates its project and capture identity', async () => {
+    const f = durableFixture();
+    const digest = f.store(png(1));
+    await saveVersion(f, alpha, { id: 'keep', digest, route: '/private-page' });
+    await saveVersion(f, alpha, { id: 'newer', digest: f.store(png(2)) });
+    await saveVersion(f, beta, { id: 'different', digest: f.store(png(3)) });
+    const prefs = new Map<string, string>();
+    const restore = () => createProjectResume({
+      getItem: key => prefs.get(key) ?? null, setItem: (key, value) => { prefs.set(key, value); },
+    });
+    const open = async (project = alpha) => {
+      const workspace = createDesignWorkspace(f.documents, {}, { resume: restore() });
+      await act(async () => {
+        render(<DesignWorkspaceContext.Provider value={workspace}><Suspense fallback={<p>Opening</p>}>
+          <AnnotationsView context={project} surface={surface} navigate={() => undefined} appearance="light" sectionId="annotations"
+            state={{ read: () => undefined, write: () => true }} sub={null} subExplicit={false} navigateSub={() => undefined}
+            proposeProjectSwitch={() => undefined} onCommand={() => () => undefined} />
+        </Suspense></DesignWorkspaceContext.Provider>);
+      });
+      return screen.findByRole<HTMLSelectElement>('combobox', { name: 'Annotation version' });
+    };
+    const picker = await open();
+    expect(picker.value).toBe('newer');
+    await act(async () => { fireEvent.change(picker, { target: { value: 'keep' } }); });
+    expect(screen.getByRole<HTMLSelectElement>('combobox', { name: 'Annotation version' }).value).toBe('keep');
+    expect(JSON.stringify([...prefs])).not.toMatch(/private-page|Alpha|Version keep/);
+    cleanup();
+    expect((await open(beta)).value).toBe('different');
+    cleanup();
+    expect((await open()).value).toBe('keep');
+    cleanup();
+    restore().screens.mark(alpha.id, 'keep', f.store(png(9)));
+    expect((await open()).value).toBe('newer');
+  });
+
   it('keeps the screen being discussed when a newer capture arrives in the background', async () => {
     const f = durableFixture();
     const workspace = createDesignWorkspace(f.documents);

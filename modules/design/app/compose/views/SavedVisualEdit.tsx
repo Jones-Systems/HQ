@@ -11,6 +11,7 @@ interface SavedEditProps {
   readonly selected?: AnnotationRef;
   readonly disabled?: string;
   readonly select: (id: string) => void;
+  readonly onStart: () => void;
 }
 
 interface Draft extends EditSession<SourceFrame> {
@@ -27,7 +28,7 @@ export function mockupSummary(mark: AnnotationRef) {
   return ['Visual edit', edit.text.trim() || edit.fill, edit.note.trim()].filter(Boolean).join(' · ');
 }
 
-export function SavedVisualEdit({ session, selected, disabled, select }: SavedEditProps) {
+export function SavedVisualEdit({ session, selected, disabled, select, onStart }: SavedEditProps) {
   const { target, controller } = session;
   const { frame, captureUrl } = target;
   const [draft, setDraft] = useState<Draft | null>(null);
@@ -40,6 +41,7 @@ export function SavedVisualEdit({ session, selected, disabled, select }: SavedEd
 
   function open() {
     if (disabled || !captureUrl || draft) return;
+    onStart();
     applied.current = null;
     setError(null);
     setDraft({ controller, capture: frame, version: target.version, image: captureUrl,
