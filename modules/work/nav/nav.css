@@ -68,11 +68,11 @@
 .wd-nav-key { transition: opacity var(--hq-duration-fast) var(--hq-ease-standard); }
 .wd-nav-trail:has(.wd-nav-count) .wd-nav-key { opacity: 0; }
 .wd-nav-item:hover .wd-nav-key, .wd-nav-item:focus-visible .wd-nav-key { opacity: 1; }
-.wd-topbar { display: flex; align-items: center; flex-wrap: wrap; gap: var(--hq-space-sm); min-width: 0; flex: none; }
+/* Help and errors can change the height of the capture field during a press. Anchor every control to the first row. */
+.wd-topbar { display: flex; align-items: flex-start; flex-wrap: wrap; gap: var(--hq-space-sm); min-width: 0; flex: none; }
 .wd-topbar-end { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: var(--hq-space-xs); margin-inline-start: auto; min-width: 0; }
 .wd-topbar .hq-btn { height: auto; min-height: var(--hq-size-control-sm); padding-block: var(--hq-space-2xs); white-space: normal; overflow-wrap: anywhere; line-height: 1.35; }
-/* While the capture panel is open (focus, or a failure to read) the filters stay level with the capture field instead of floating to the middle of the taller panel. */
-.wd-topbar:has(.wd-capture:focus-within, .wd-capture[data-alert="true"]) { align-items: flex-start; }
+.wd-topbar .wd-filter-toggle { min-height: var(--hq-size-control-md, 32px); }
 /* The indicator is empty on a calm board and shows "Saved 10:42" after the first edit. Its slot is reserved from the start
    so the filters and capture field do not move when that first edit lands (flow walk #11); only the longer Offline text,
    which is rare and worth noticing, may grow it. */

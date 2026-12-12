@@ -69,7 +69,8 @@ it('binds only the chosen same-title gallery source and reopens its saved image 
   expect(within(gallery).getByRole('button', { name: northCard })).toBeTruthy();
   fireEvent.click(within(gallery).getByRole('button', { name: southCard }));
   const details = screen.getByRole('region', { name: 'Harbor source details' });
-  expect(within(details).getByText('south-v1')).toBeTruthy();
+  expect(within(details).getByText('south-v1', { selector: 'code' })).toBeTruthy();
+  expect(within(details).getByText('Revision').nextElementSibling?.textContent).toBe('south-v1');
 
   const picker = await screen.findByRole<HTMLSelectElement>('combobox', { name: 'Interactive source project' });
   const group = await within(picker).findByRole('group', { name: 'South coast' });

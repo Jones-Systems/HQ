@@ -58,7 +58,8 @@ describe('navigation, List and Timeline', () => {
   });
 
   it('keeps the filters level with the capture field while the capture panel is open', () => {
-    expect(nav).toMatch(/\.wd-topbar:has\(\.wd-capture:focus-within, \.wd-capture\[data-alert="true"\]\) \{ align-items: flex-start; \}/u);
+    expect(nav).toMatch(/\.wd-topbar \{[^}]*align-items: flex-start;/u);
+    expect(nav).toMatch(/\.wd-topbar \.wd-filter-toggle \{ min-height: var\(--hq-size-control-md/u);
   });
 
   it('lets a List date chip wrap onto a second line rather than cut its date off', () => {

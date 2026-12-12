@@ -1,5 +1,4 @@
 import { readFileSync } from 'node:fs';
-import { URL } from 'node:url';
 import { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import { afterEach, expect, it, vi } from 'vitest';
@@ -20,7 +19,7 @@ function renderToasts(...inputs: ToastInput[]) {
   const host = document.createElement('div');
   const workspace = document.createElement('button');
   const style = document.createElement('style');
-  style.textContent = readFileSync(new URL('./feedback.css', import.meta.url), 'utf8');
+  style.textContent = readFileSync('packages/hq-ui/src/feedback/feedback.css', 'utf8');
   document.head.append(style);
   document.body.append(workspace, host);
   const root = createRoot(host);

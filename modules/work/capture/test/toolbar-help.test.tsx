@@ -64,7 +64,9 @@ it('keeps the neighbouring filters aligned through release and lets Search take 
   const search = screen.getByRole('searchbox', { name: 'Search' });
   const releases: string[] = [];
   search.addEventListener('pointerup', () => releases.push(getComputedStyle(form.parentElement!).alignItems));
+  expect(getComputedStyle(form.parentElement!).alignItems).toBe('flex-start');
   input.focus();
+  expect(getComputedStyle(form.parentElement!).alignItems).toBe('flex-start');
   await userEvent.setup().click(search);
   expect(releases).toEqual(['flex-start']);
   expect(document.activeElement).toBe(search);
