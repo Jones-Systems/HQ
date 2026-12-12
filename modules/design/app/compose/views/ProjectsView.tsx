@@ -10,6 +10,7 @@ import { useDesignSession } from '../design-session.tsx';
 import { useDesignWorkspace } from '../workspace-context.tsx';
 import { findPreview, openPreviewSource, previewKind, previewUnavailableReason, type PreviewIdentity } from '../preview-navigation.ts';
 import { interactiveTarget } from '../runtime-ports.ts';
+import { ProjectWebsite } from './ProjectWebsite.tsx';
 import { ScreenFolders } from './ScreenFolders.tsx';
 import { InteractivePanel } from './InteractivePanel.tsx';
 import { SectionFrame } from './SectionFrame.tsx';
@@ -31,6 +32,7 @@ function SampleOffer() {
 
 function ProjectsViewContent({ context, navigate }: DesignSectionProps) {
   const workspace = useDesignWorkspace();
+  const session = useDesignSession();
   const controller = use(workspace.projectsFor(context));
   const environment = use<Awaited<ReturnType<typeof workspace.discoveryEnv>>>(workspace.discoveryEnv());
   const { readPort } = environment;
@@ -79,6 +81,9 @@ function ProjectsViewContent({ context, navigate }: DesignSectionProps) {
   const loaded = useSyncExternalStore(controller.subscribe ?? NO_SUBSCRIBE, controller.getSnapshot ?? NO_SNAPSHOT, controller.getSnapshot ?? NO_SNAPSHOT);
   const registryEmpty = loaded !== undefined && loaded.registry.status === 'ready' && loaded.registry.projects.length === 0;
   const frameTags = status.entries > 0 ? [workspace.storageTag, status.tag] : [workspace.storageTag];
+  const activeProject = loaded?.active?.record;
+  const showSources = preview.session !== null || preview.items.some(item => !item.project)
+    || (!activeProject && preview.items.length > 0) || Boolean(preview.error && workspace.interactive.available);
   const sampleOffer = registryEmpty ? <SampleOffer /> : null;
   const sources = workspace.screenLibrary ? <>
     <ScreenFolders controller={controller} library={workspace.screenLibrary} />
@@ -87,6 +92,10 @@ function ProjectsViewContent({ context, navigate }: DesignSectionProps) {
   </> : sampleOffer || folders ? <>{sampleOffer}{folders}</> : null;
   return <SectionFrame lane="T2 projects" entry="projects/src › ProjectsSection" tags={frameTags}>
 
+    <div hidden={preview.session !== null}>
+    {activeProject && workspace.projectPreviews && <ProjectWebsite key={activeProject.id} project={activeProject}
+      sites={workspace.projectPreviews} interactive={workspace.interactive}
+      blocked={preview.held || preview.busy || !workspace.interactive.selectProjectAvailable} />}
     {entry && <section aria-label={`${entry.displayName} source details`} className="hqp-source-details">
       <Button ref={close} variant="secondary" onClick={() => { setSelected(null); trigger.current?.focus(); }}>Close source details</Button>
       <h2>{entry.displayName}</h2>
@@ -103,7 +112,10 @@ function ProjectsViewContent({ context, navigate }: DesignSectionProps) {
       <p>Source discovery provides repository details. Create a workspace project below to organize design views and versions.</p>
     </section>}
     <ProjectsSection controller={controller} ui={projectsUi} actions={{ openCanvas: () => navigate({ nav: 'review', section: 'canvas' }), compare: () => navigate({ nav: 'review', section: 'compare' }) }} gallery={{ folders: sources, onOpenSource: (item, button) => { trigger.current = button; setSelected({ hostId: item.hostId, sourceProjectId: item.sourceProjectId }); } }} />
-    <InteractivePanel context={context} navigate={navigate} />
+    </div>
+    {session.mode !== 'sample' && workspace.interactive.catalogAvailable && <div className="hqs-project-panel" hidden={!showSources}>
+      <InteractivePanel context={context} navigate={navigate} />
+    </div>}
   </SectionFrame>;
 }
 

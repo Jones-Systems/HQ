@@ -15,6 +15,7 @@ import { autoRefreshedDiscovery } from './discovery-auto-refresh.ts';
 import { createProjectContentEvents } from './content-events.ts';
 import { createActiveProjectStore } from './active-project.ts';
 import { createScreenLibrary } from './screen-library.ts';
+import { createProjectPreviews } from './project-previews.ts';
 import { createCaptureAwareCompareFor } from './compare-workspace.ts';
 import { createTaggedCanvasFor } from './tagged-canvas.ts';
 import { createProjectsStorage, DEVICE_STORAGE_LABEL } from '../storage/index.ts';
@@ -48,14 +49,17 @@ export function createDesignWorkspace(documents: WorkspaceRecords | null, ports:
   // One change feed per composition: every project-content writer notifies it, cached readers subscribe.
   const contentEvents = createProjectContentEvents();
   const closure = createClosureWorkspace(documents, ports.runsConnection, options.storageTag?.text ?? DEVICE_STORAGE_LABEL);
-  const interactive = createInteractiveWorkspace(documents, closure.requests, ports, contentEvents);
+  const projectPreviews = documents && ports.preview && !options.storageTag
+    ? createProjectPreviews(documents, ports.sources) : null;
+  const interactive = createInteractiveWorkspace(documents, closure.requests,
+    projectPreviews ? { ...ports, sources: projectPreviews } : ports, contentEvents);
   const activeProject = createActiveProjectStore();
   const tasteQueue = createHandoffQueue();
   const screenLibrary = documents && ports.screenLibrary && !options.storageTag
     ? createScreenLibrary(ports.screenLibrary, documents, contentEvents) : null;
   if (documents === null) {
     const memory = fake.createFakeWorkspace(contentEvents);
-    return { ...fake, ...memory, closure, interactive, contentEvents, activeProject, tasteQueue, screenLibrary, retry: (_projectId: string): void => {}, readContent: freshContent(memory.contentFor), bridged: false as const, storageTag: fakeStorageTag };
+    return { ...fake, ...memory, closure, interactive, contentEvents, activeProject, tasteQueue, screenLibrary, projectPreviews, retry: (_projectId: string): void => {}, readContent: freshContent(memory.contentFor), bridged: false as const, storageTag: fakeStorageTag };
   }
   const bridged = createBridgedWorkspace(documents, { contentEvents, ...(options.createDiscovery ? { createDiscovery: options.createDiscovery } : {}) });
   // Enrolled folders are re-read in the background; the example workspace above is never scheduled.
@@ -66,7 +70,7 @@ export function createDesignWorkspace(documents: WorkspaceRecords | null, ports:
   // Compare gets the stored capture bytes (the bridged controller has no image port), so versions with provenance can be shown.
   const compareFor = createCaptureAwareCompareFor({ documents, contentEvents, repositoryFor });
   const tag = options.storageTag;
-  if (tag === undefined) return { ...bridged, discoveryEnv, compareFor, closure, interactive, activeProject, tasteQueue, screenLibrary, readContent: freshContent(bridged.contentFor) };
+  if (tag === undefined) return { ...bridged, discoveryEnv, compareFor, closure, interactive, activeProject, tasteQueue, screenLibrary, projectPreviews, readContent: freshContent(bridged.contentFor) };
   const taggedContent = new WeakMap<ReturnType<typeof bridged.contentFor>, ReturnType<typeof bridged.contentFor>>();
   const contentFor: typeof bridged.contentFor = (project, read) => {
     const source = bridged.contentFor(project, read);
@@ -78,6 +82,6 @@ export function createDesignWorkspace(documents: WorkspaceRecords | null, ports:
     return tagged;
   };
   const canvasFor = createTaggedCanvasFor({ documents, contentEvents, tag, repositoryFor, componentsFor: bridged.componentsFor });
-  return { ...bridged, storageTag: tag, contentFor, canvasFor, discoveryEnv, compareFor, closure, interactive, activeProject, tasteQueue, screenLibrary, readContent: freshContent(contentFor) };
+  return { ...bridged, storageTag: tag, contentFor, canvasFor, discoveryEnv, compareFor, closure, interactive, activeProject, tasteQueue, screenLibrary, projectPreviews, readContent: freshContent(contentFor) };
 }
 export type DesignWorkspace = ReturnType<typeof createDesignWorkspace>;

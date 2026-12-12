@@ -1,0 +1,12 @@
+.hqs-website, .hqs-website form {
+  display: flex; align-items: center; flex-wrap: wrap; gap: 6px 10px; min-width: 0;
+}
+.hqs-website { padding-bottom: 10px; font-size: 13px; }
+.hqs-website > span { max-width: min(50ch, 100%); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--hqd-muted); }
+.hqs-website form { flex: 1; align-items: end; }
+.hqs-website label { display: grid; flex: 1 1 15rem; min-width: 0; gap: 4px; }
+.hqs-website label + label { flex: 0 1 12rem; }
+.hqs-website p { margin: 0; flex-basis: 100%; color: var(--hqd-muted); font-size: 12px; line-height: 1.5; }
+.hqs-website p[role=alert] { color: var(--hq-danger, var(--hqd-text)); }
+.hqd-compose-body > div:not([hidden]) + .hqs-project-panel:not([hidden]) { margin-block-start: 12px; }
+.hqd-compose-body > [hidden] { display: none; }

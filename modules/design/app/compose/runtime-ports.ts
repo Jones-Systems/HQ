@@ -5,6 +5,8 @@ import type { RunsConnection } from '../sections/runs/env.ts';
 import type { WorkspaceRecords } from '../storage/index.ts';
 
 export interface InteractiveCatalogItem {
+  /** Set only by the local, explicitly saved website binding. */
+  readonly project?: import('@hq/contracts').ProjectContext;
   readonly entry: CatalogEntry;
   readonly hostLabel: string;
   readonly freshness: string;
@@ -38,7 +40,7 @@ export function interactiveTarget(item: InteractiveCatalogItem): { readonly url:
   } catch { return null; }
 }
 
-/** The catalog's opaque identity is the workspace binding; names and remote similarity never merge it. */
+/** An explicit local link binds to an existing project. Otherwise the source's opaque identity stays stable. */
 export function catalogProject(item: InteractiveCatalogItem) {
-  return { id: String(item.entry.sourceProjectId), name: item.entry.displayName };
+  return item.project ?? { id: String(item.entry.sourceProjectId), name: item.entry.displayName };
 }
