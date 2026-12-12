@@ -27,6 +27,32 @@ test('a queued drain and a late debounce cannot retry a refused save', async () 
   assert.deepEqual(e.storage.peek('workspace', draftKeyOf(requestId)), session.draftBytes());
 });
 
+test('a storage refusal allows explicit retry while an uncertain outcome fences all further writes', async () => {
+  const e = env();
+  const { session, requestId } = await readyDraft(e);
+  const initial = e.storage.peek('workspace', draftKeyOf(requestId));
+  let attempts = 0;
+  e.storage.writeDocument = async () => {
+    if (++attempts === 1) throw Object.assign(new Error('Read only'), { code: 'read-only' });
+    throw Object.assign(new Error('Stopped waiting'), { kind: 'unavailable', outcome: 'unknown-effect' });
+  };
+  session.edit({ type: 'set-title', title: 'Keep me' });
+  await session.flushPending();
+  await session.flushPending();
+  assert.equal(attempts, 1);
+  assert.equal(session.state.unknown, false);
+  assert.match(session.state.error ?? '', /Draft not saved/u);
+  await session.flush();
+  assert.equal(session.state.unknown, true);
+  assert.match(session.state.error ?? '', /Draft save unconfirmed/u);
+  await session.reconcile();
+  await session.flush();
+  assert.equal(session.state.unknown, true);
+  assert.equal(session.state.draft?.title, 'Keep me');
+  assert.equal(attempts, 2);
+  assert.deepEqual(e.storage.peek('workspace', draftKeyOf(requestId)), initial);
+});
+
 test('a lost reply holds subsequent typing until the exact attempted version is confirmed', async () => {
   const e = env();
   const { session, requestId } = await readyDraft(e);

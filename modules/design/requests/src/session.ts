@@ -3,7 +3,7 @@ import type {
   ReviewDecision, ReviewEvent, RequestDraft, RequestId, SchedulerPort, SendRecord,
 } from './contract.ts';
 import { applyEdit, freezeBlockers, linkOf, type DraftEdit } from './draft.ts';
-import { enqueueRequest, sameBinding, sameDraft, sameSources, saveFailure } from './draft-save.ts';
+import { enqueueRequest, nextVersion, sameBinding, sameDraft, sameSources, sameVersion, saveFailure, type DraftVersion } from './draft-save.ts';
 import { handoffView, type HandoffView } from './handoff.ts';
 import { inboxOf, type InboxItem } from './inbox.ts';
 import { canonicalBytes } from './jcs.ts';
@@ -58,15 +58,16 @@ export class RequestSession {
   private readonly options: SessionOptions;
   private value: SessionState;
   private timer: unknown = null;
-  private confirmed: RequestDraft | null;
-  private uncertainSave: RequestDraft | null = null;
+  private confirmed: DraftVersion;
+  private uncertainSave: DraftVersion | null = null;
+  private conflictingRevision: number | undefined;
   private readonly listeners = new Set<(state: SessionState) => void>();
 
   private constructor(store: RequestStore, scheduler: SchedulerPort, options: SessionOptions, snapshot: RequestSnapshot) {
     this.store = store;
     this.scheduler = scheduler;
     this.options = options;
-    this.confirmed = snapshot.draft;
+    this.confirmed = snapshot;
     this.value = this.fromSnapshot(snapshot);
   }
 
@@ -162,19 +163,20 @@ export class RequestSession {
       if (!draft || this.value.readOnly || this.value.unknown || (this.value.save !== 'unsaved' && this.value !== retry)) return;
       this.set({ save: 'saving' });
       if (!await this.checkBase()) return;
+      const attempted = nextVersion(this.confirmed, draft);
       try {
-        await this.store.saveDraft(draft);
+        await this.store.saveDraft(draft, this.confirmed.draftDocumentRevision);
       } catch (error) {
         this.cancelTimer();
         const failure = saveFailure(error);
-        if (failure === 'unknown') this.uncertainSave = draft;
+        if (failure === 'unknown') this.uncertainSave = attempted;
         const reason = error instanceof Error ? error.message : String(error);
         this.set({ save: 'error', unknown: failure !== 'refused', error: failure === 'conflict'
           ? 'The saved draft changed. Your edits are still here. Reconcile to check the saved version.'
           : failure === 'unknown' ? `Draft save unconfirmed. ${reason}` : `Draft not saved. ${reason}` });
         return;
       }
-      this.confirmed = draft;
+      this.confirmed = attempted;
       this.set({ save: this.value.draft === draft ? 'saved' : 'unsaved', savedAt: this.options.now(), error: null });
     });
   }
@@ -182,10 +184,12 @@ export class RequestSession {
   private async checkBase(): Promise<boolean> {
     try {
       const snapshot = await this.store.open(this.value.requestId);
-      if (!snapshot.readOnly && sameDraft(snapshot.draft, this.confirmed)) return true;
+      if (!snapshot.readOnly && sameVersion(snapshot, this.confirmed)) return true;
       this.cancelTimer();
+      const frozen = snapshot.history.some(draft => draft.draftId === this.confirmed.draft?.draftId);
       this.set({ save: this.value.save === 'saved' ? 'saved' : 'error', unknown: true,
-        error: 'The saved draft changed or is unavailable. Reconcile to check the saved version.' });
+        error: frozen ? 'Another freeze consumed this draft. Reconcile to check the saved version.'
+          : 'The saved draft changed or is unavailable. Reconcile to check the saved version.' });
     } catch {
       this.cancelTimer();
       this.set({ save: this.value.save === 'saved' ? 'saved' : 'error', error: 'Couldn’t check the saved draft. Your edits are still here.' });
@@ -211,11 +215,15 @@ export class RequestSession {
   /** Freezes the current draft. Never sends; sending is a separate explicit action elsewhere. */
   freeze(): Promise<DecisionPacket | null> {
     const draft = this.value.draft;
-    if (!this.editable || !draft) return Promise.resolve(null);
+    const versioned = this.confirmed.draftDocumentRevision !== undefined;
+    if (!this.editable || !draft || (versioned && this.value.save === 'error')) return Promise.resolve(null);
     this.cancelTimer();
+    // Queue the pending edit first so a later competing edit cannot look like an older,
+    // unflushed predecessor of the frozen draft during recovery. Never retry a failed save.
+    if (versioned && this.value.save === 'unsaved') void this.flushPending();
     this.set({ busy: 'freezing', error: null });
     return this.enqueue(async () => {
-      if (this.value.unknown || !await this.checkBase()) {
+      if (this.value.unknown || (versioned && this.value.save !== 'saved') || !await this.checkBase()) {
         this.set({ busy: null });
         return null;
       }
@@ -236,11 +244,12 @@ export class RequestSession {
 
   private afterReplacement(draft: RequestDraft, cleanup: 'done' | 'pending'): Partial<SessionState> {
     this.cancelTimer();
+    const replacement = nextVersion(this.confirmed, draft);
     if (cleanup === 'pending') {
-      this.uncertainSave = draft;
+      this.uncertainSave = replacement;
       return { save: 'error', unknown: true, error: 'The new draft could not be confirmed. Reconcile before making changes.' };
     }
-    this.confirmed = draft;
+    this.confirmed = replacement;
     return { save: 'saved', savedAt: this.options.now() };
   }
 
@@ -383,7 +392,7 @@ export class RequestSession {
   }
 
   private adopt(snapshot: RequestSnapshot): void {
-    this.confirmed = snapshot.draft;
+    this.confirmed = snapshot;
     this.uncertainSave = null;
     this.value = this.fromSnapshot(snapshot);
     for (const listener of this.listeners) listener(this.value);
@@ -404,7 +413,7 @@ export class RequestSession {
         this.set({ conflictingDraft: null, error: 'The saved draft is unavailable. Your edits are still here.' });
         return;
       }
-      if (this.uncertainSave && !sameDraft(stored, this.uncertainSave)) {
+      if (this.uncertainSave && !sameVersion(snapshot, this.uncertainSave)) {
         this.set({ conflictingDraft: null, error: 'The save is still unconfirmed. Your edits are still here. Check again later.' });
         return;
       }
@@ -413,16 +422,17 @@ export class RequestSession {
         this.adopt(snapshot);
         return;
       }
-      if (this.uncertainSave || sameDraft(stored, this.confirmed)) {
+      if (this.uncertainSave || sameVersion(snapshot, this.confirmed)) {
         // An older write succeeded, or an unrelated operation was reconciled.
         // Neither confirms edits made while it was in flight.
-        this.confirmed = stored;
+        this.confirmed = snapshot;
         this.uncertainSave = null;
         this.set({ ...this.fromSnapshot(snapshot), draft: local, save: 'error', conflictingDraft: null,
           error: 'Your latest edits are still unsaved. Retry save to keep them.' });
         return;
       }
       const competing = sameBinding(stored, local);
+      this.conflictingRevision = snapshot.draftDocumentRevision;
       this.set({ conflictingDraft: competing ? stored : null, error: competing
         ? 'A different version was saved. Review it before replacing your local edits.'
         : 'The save is still unconfirmed. Your edits are still here. Check again later.' });
@@ -434,7 +444,7 @@ export class RequestSession {
     return this.enqueue(async () => {
       if (this.value.conflictingDraft !== reviewed || !this.value.unknown) return;
       const snapshot = await this.store.open(this.value.requestId);
-      if (snapshot.readOnly || !sameDraft(snapshot.draft, reviewed)) {
+      if (snapshot.readOnly || snapshot.draftDocumentRevision !== this.conflictingRevision || !sameDraft(snapshot.draft, reviewed)) {
         this.set({ conflictingDraft: null, error: 'The saved version changed again. Reconcile to review it.' });
         return;
       }
