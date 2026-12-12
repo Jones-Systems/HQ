@@ -152,7 +152,7 @@ describe('Plan week source recovery', () => {
     const thursday = container.querySelector<HTMLElement>('[data-plan-zone="2026-10-29"]')!;
     fireEvent.click(within(thursday).getByRole('button', { name: /^Capture for/ }));
     expect(capture).toHaveBeenCalledExactlyOnceWith({ date: { kind: 'target', precision: 'day', value: '2026-10-29' } });
-    const header = within(thursday).getByRole('button', { name: /Thu, Oct 29/ });
+    const header = within(thursday).getByRole('button', { name: 'Thu, Oct 29' });
     fireEvent.click(header, { detail: 1 });
     expect(navigate).not.toHaveBeenCalled();
     fireEvent.doubleClick(header);

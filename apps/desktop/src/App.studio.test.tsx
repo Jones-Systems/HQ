@@ -14,6 +14,12 @@ const stored = () => JSON.parse(window.localStorage.getItem(navigationKey('hq-lo
 
 async function mount() {
   const memory = createMemoryTransport();
+  const design = {
+    call: async (route: string, params: unknown) => route === 'catalog.roots'
+      ? { ok: true, value: [] }
+      : (memory.transport as { call: (route: string, params: unknown) => Promise<unknown> }).call(route, params),
+  };
+  vi.stubGlobal('hqServices', { design });
   const { designDomain, designNavigation } = createDesignComposition({
     documents: createBridgeWorkspaceDocuments(memory.transport), sources: { list: async () => [] },
   }, { projectFirst: true });

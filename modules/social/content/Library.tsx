@@ -192,7 +192,7 @@ export function Library({ session, state, port, snapshot, draftId, navigate, pau
                   <option value="all">All channels</option>
                   {CHANNELS.map((channel) => <option key={channel} value={channel}>{channel}</option>)}
                 </FilterChip>
-                <FilterChip label="Planned date" value={filters.planned} active={filters.planned !== 'all'} onChange={(planned) => setFilters({ planned: planned as LibraryFilters['planned'] })}>
+                <FilterChip label="Planning status" value={filters.planned} active={filters.planned !== 'all'} onChange={(planned) => setFilters({ planned: planned as LibraryFilters['planned'] })}>
                   <option value="all">Any date</option>
                   <option value="planned">Planned</option>
                   <option value="unplanned">No date yet</option>

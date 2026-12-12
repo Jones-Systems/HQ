@@ -141,7 +141,7 @@ it('shell binds the real disposable Planner: live reads, lost write, stable repl
     fireEvent.submit(screen.getByRole('form', { name: 'Quick capture' }));
     expect((await screen.findAllByText('1 unconfirmed')).length).toBeGreaterThan(0);
     expect(calls.filter(c => c.path === '/api/items')).toHaveLength(2);
-    fireEvent.click(screen.getByRole('button', { name: 'Check now' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Check' }));
     await waitFor(() => expect(screen.queryAllByText('1 unconfirmed')).toHaveLength(0));
     expect(calls.filter(c => c.path === '/api/items')).toHaveLength(2);
     loseRead = true; await expect(port!.snapshot()).rejects.toMatchObject({ error: { kind: 'unavailable' } });
