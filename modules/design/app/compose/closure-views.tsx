@@ -1,3 +1,4 @@
+import { clearReviewRequest, readReviewRequest } from './annotation-request.ts';
 import { useToast } from '@hq/ui';
 import { use, useMemo, type ComponentType, type ReactNode } from 'react';
 import type { DesignSectionProps } from '../../ui/contract.ts';
@@ -48,12 +49,18 @@ function RequestPicker({ props, mode, children }: {
       return env.create({ title: 'New request', sources: [{ projectId: brandId(project.id),
         viewId: brandId(version.viewId), versionId: brandId(version.id), sourceRevision: version.capture.sourceRevision }] });
     },
+    readIncoming: () => mode === 'requests' ? readReviewRequest(env, project.id) : null,
+    acknowledgeIncoming: (id, available) => {
+      if (readReviewRequest(env, project.id) !== id) return;
+      clearReviewRequest(env, project.id, id);
+      if (available) state.write(id);
+    },
     readSelected: () => { const selected = state.read(); return typeof selected === 'string' ? selected : null; },
     writeSelected: (requestId) => state.write(requestId),
     openProjects: () => navigate({ nav: 'projects', section: 'projects' }),
     openRequests: () => navigate({ nav: 'requests', section: 'requests' }),
     openRuns: () => navigate({ nav: 'runs', section: 'connector' }),
-  }), [env, project, workspace, state, navigate, revision]);
+  }), [env, project, workspace, state, navigate, revision, mode]);
   return <RequestsWorkbench contentRevision={revision} mode={mode} ports={ports} compareSlot={env.compareSlot}>{children}</RequestsWorkbench>;
 }
 

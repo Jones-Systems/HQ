@@ -12,6 +12,9 @@ import { createDesignWorkspace, type DesignWorkspace } from '../workspace.ts';
 import { DesignWorkspaceContext } from '../workspace-context.tsx';
 import { createProjectContentEvents } from '../content-events.ts';
 import { useProjectContentRevision } from '../content-revision.ts';
+import type { SourceRef } from '../../../requests/src/contract.ts';
+import { brandId } from '../../../requests/src/validate.ts';
+import { readReviewRequest, selectReviewRequest } from '../annotation-request.ts';
 import { mountRequests } from '../closure-views.tsx';
 import { TasteView } from '../views/TasteView.tsx';
 import { AnnotationsView } from '../views/AnnotationsView.tsx';
@@ -205,6 +208,24 @@ describe('Flows follow saved flows', () => {
 });
 
 describe('Requests and Runs pick from the current versions', () => {
+  it('opens the draft from the selected mark, even when a different request was most recent', async () => {
+    const f = durableFixture();
+    f.fail(route => route === 'event.read' ? { ok: true, value: { events: [], status: { state: 'ok' } } } : undefined);
+    const { workspace } = app(f);
+    const env = workspace.closure.requests;
+    const sources: SourceRef[] = [{ projectId: brandId(alpha.id), viewId: brandId('view'), versionId: brandId('v1'), sourceRevision: 'rev-1' }];
+    const first = await env.create({ title: 'Mark', sources });
+    const second = await env.create({ title: 'Other', sources });
+    const write = vi.fn(() => true);
+    selectReviewRequest(env, alpha.id, first.state.requestId);
+    const Requests = mountRequests(({ session }) => <p>Reviewing {session.state.requestId}</p>);
+    await ready(() => mount(workspace, <Requests {...props} sectionId="requests" context={alpha}
+      state={{ read: () => second.state.requestId, write }} />));
+    expect(await screen.findByText('Reviewing ' + first.state.requestId)).toBeTruthy();
+    expect(readReviewRequest(env, alpha.id)).toBeNull();
+    expect(write).toHaveBeenCalledWith(first.state.requestId);
+  });
+
   it('adds a version with a source revision to the picker when it is saved', async () => {
     const f = durableFixture();
     const { workspace, save } = app(f);

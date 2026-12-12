@@ -1,5 +1,5 @@
 import { Button, InlineNotice, Presence, Skeleton, StatusChip, Tabs, useToast } from '@hq/ui';
-import { useId, useMemo, useState, type ComponentType, type ReactNode } from 'react';
+import { useEffect, useId, useMemo, useState, type ComponentType, type ReactNode } from 'react';
 import type { CompareSlotProps } from '../../../requests/src/contract.ts';
 import type { RequestSession } from '../../../requests/src/session.ts';
 import { ValidationError } from '../../../requests/src/validate.ts';
@@ -20,6 +20,8 @@ export interface WorkbenchPorts {
   loadVersions(): Promise<readonly SourceVersionChoice[]>;
   /** Writes a new private draft from one saved version. This is the only write the workbench makes. */
   createRequest(versionId: string): Promise<RequestSession>;
+  readIncoming?(): string | null;
+  acknowledgeIncoming?(requestId: string, available: boolean): void;
   readSelected(): string | null;
   writeSelected(requestId: string): void;
   openProjects(): void;
@@ -55,7 +57,8 @@ export function RequestsWorkbench({ mode, ports, compareSlot, children, contentR
   const requests = useLoadable(ports.loadRequests, 'requests');
   const versions = useLoadable(ports.loadVersions, `versions:${contentRevision}`);
   const [created, setCreated] = useState<readonly RequestSession[]>([]);
-  const [chosenId, setChosenId] = useState<string | null>(() => ports.readSelected());
+  const [incoming] = useState(() => ports.readIncoming?.() ?? null);
+  const [chosenId, setChosenId] = useState<string | null>(() => incoming ?? ports.readSelected());
   const [tab, setTab] = useState<TabId>('requests');
   const [creating, setCreating] = useState<boolean | null>(null);
   const [createBusy, setCreateBusy] = useState(false);
@@ -73,7 +76,12 @@ export function RequestsWorkbench({ mode, ports, compareSlot, children, contentR
   }, [loaded, created]);
   const states = useSessionStates(all ?? NO_SESSIONS);
   const visible = all === null ? null : mode === 'runs' ? all.filter((_, index) => (states[index]?.packets.length ?? 0) > 0) : all;
-  const selected = visible?.find((session) => session.state.requestId === chosenId) ?? visible?.[0] ?? null;
+  const exact = visible?.find((session) => session.state.requestId === chosenId);
+  const awaitingReview = incoming && chosenId === incoming;
+  const selected = exact ?? (awaitingReview ? null : visible?.[0] ?? null);
+  useEffect(() => {
+    if (incoming && visible && chosenId === incoming) ports.acknowledgeIncoming?.(incoming, Boolean(exact));
+  }, [incoming, visible, chosenId, ports, exact]);
   const returnedCount = states.reduce((total, state) => total + state.candidates.length, 0);
 
   const labels = useMemo(() => {
@@ -151,6 +159,8 @@ export function RequestsWorkbench({ mode, ports, compareSlot, children, contentR
       ? <div key={selected.state.requestId as string} className="hq-enter-fade">{children(selected, context(selected))}</div>
       : visible === null
         ? <div aria-busy="true"><Skeleton shape="block" height="160px" /></div>
+        : awaitingReview ? <InlineNotice tone="warning" title="This draft isn’t available in this project"
+          actions={[{ label: 'Try again', onAction: requests.reload }]}>Check the project or select another request.</InlineNotice>
         : mode === 'runs'
           ? <div className="hqd-empty-state">
             <h2>No frozen requests yet</h2>

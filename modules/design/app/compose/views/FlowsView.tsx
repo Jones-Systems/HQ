@@ -9,11 +9,12 @@ import { FlowsWorkspace, parseFlowMode, type FlowMode, type FlowsUi } from '../.
 import '../../../flows/src/flows.css';
 import '../../../flows/src/flow-authoring.css';
 import { flowPlaces, rememberScreen, rememberedScreen } from '../flow-selection.ts';
+import { ScreenReviewDialog } from './ScreenReviewDialog.tsx';
 import { FlowAuthoring } from './FlowAuthoring.tsx';
 import { FlowAction } from './FlowAction.tsx';
 import { FAKE_TAG, SYNTHETIC_TAG } from '../labels.ts';
 import { useFlowCapturePreviews } from '../flow-captures.ts';
-import { interactiveTarget, type InteractiveCatalogItem } from '../runtime-ports.ts';
+import { catalogProject, interactiveTarget, type InteractiveCatalogItem } from '../runtime-ports.ts';
 import { sendToTaste, useHandoffQueue } from '../sources/taste-handoff.ts';
 
 import { useDesignProject, useDesignWorkspace } from '../workspace-context.tsx';
@@ -53,13 +54,13 @@ function useRateFlow(flow: FlowDocument | null, navigate: DesignSectionProps['na
 }
 
 /** Flows whose screens pin exact project versions; the binding of each screen is shown, never assumed. */
-function FlowsViewContent({ context: shell, navigate, sub, subExplicit, navigateSub, state }: DesignSectionProps) {
+function FlowsViewContent({ context: shell, navigate, sub, subExplicit, navigateSub, state, surface }: DesignSectionProps) {
   const workspace = useDesignWorkspace();
   // The project opened in Projects (or the sample), not only the shell's: Flows works on the same project as Review.
   const context = useDesignProject(shell);
   const modes = { mode: parseFlowMode(sub), onModeChange: navigateSub } as const;
   if (workspace.bridged) return <BridgedFlows context={context} navigate={navigate} workspace={workspace}
-    state={state} sub={sub} subExplicit={subExplicit} navigateSub={navigateSub} />;
+    state={state} surface={surface} sub={sub} subExplicit={subExplicit} navigateSub={navigateSub} />;
   return <ExampleFlows context={context} navigate={navigate} workspace={workspace} {...modes} />;
 }
 
@@ -82,13 +83,15 @@ function liveLocation(screen: Screen): string | null {
   catch { return null; }
 }
 
-type LibraryProps = Pick<DesignSectionProps, 'context' | 'navigate' | 'navigateSub' | 'sub' | 'subExplicit' | 'state'> & {
+type LibraryProps = Pick<DesignSectionProps, 'context' | 'navigate' | 'navigateSub' | 'sub' | 'subExplicit' | 'state' | 'surface'> & {
   readonly workspace: Extract<DesignWorkspace, { bridged: true }>;
 };
 
 function BridgedFlows(props: LibraryProps) {
   const { workspace, context, navigate } = props;
   const panel = useRef<HTMLDivElement>(null);
+  const live = useSyncExternalStore(workspace.interactive.subscribe, workspace.interactive.snapshot, workspace.interactive.snapshot);
+  const showLive = Boolean(live.session || live.items.some(item => interactiveTarget(item)) || live.error);
   const destination = useRef<Pick<FlowDocument, 'id' | 'projectId'> | null>(null);
   // Selecting a saved flow from another enrolled source first changes the project. Route only after it matches.
   useEffect(() => {
@@ -102,19 +105,20 @@ function BridgedFlows(props: LibraryProps) {
     destination.current = target;
     void workspace.interactive.select(item).then(() => {
       const selected = workspace.interactive.snapshot().selected;
-      if (destination.current === target && String(selected?.entry.sourceProjectId) !== target.projectId) destination.current = null;
+      if (destination.current === target && (!selected || catalogProject(selected).id !== target.projectId)) destination.current = null;
     });
   };
   return <SectionFrame lane="T11 flows" entry="flows/src/views.ts › FlowsWorkspace" tags={[workspace.storageTag]} scope={<ProjectScope project={context} navigate={navigate} />}>
-    <FlowLibrary key={context.id} {...props} switchProject={switchProject} showPreview={() => panel.current?.scrollIntoView({ block: 'start' })} />
-    <div ref={panel} className="hqd-flows__preview">
+    <FlowLibrary key={context.id} {...props} switchProject={switchProject}
+      showPreview={showLive ? () => panel.current?.scrollIntoView({ block: 'start' }) : null} />
+    {workspace.interactive.catalogAvailable && <div ref={panel} className="hqd-flows__preview" hidden={!showLive}>
       <InteractivePanel context={context} navigate={navigate} />
-    </div>
+    </div>}
   </SectionFrame>;
 }
 
-function FlowLibrary({ context, navigate, workspace, state, sub, subExplicit, navigateSub, showPreview, switchProject }: LibraryProps & {
-  readonly showPreview: () => void;
+function FlowLibrary({ context, navigate, workspace, state, surface, sub, subExplicit, navigateSub, showPreview, switchProject }: LibraryProps & {
+  readonly showPreview: (() => void) | null;
   readonly switchProject: (item: InteractiveCatalogItem, flow: FlowDocument) => void;
 }) {
   const library = useRef<HTMLDivElement>(null);
@@ -128,18 +132,23 @@ function FlowLibrary({ context, navigate, workspace, state, sub, subExplicit, na
 
   const { interactive } = workspace;
   const toast = useToast();
-  const ui = useFlowsUi();
+  const controls = useFlowsUi();
+  const ui: FlowsUi = {
+    ...controls,
+    review: (screen, close) => <ScreenReviewDialog project={context} navigate={navigate} surface={surface}
+      title={screen.title} back="Back to flow" close={close} versionId={screen.versionId} captureDigest={screen.captureDigest ?? ''} />,
+  };
   const live = useSyncExternalStore(interactive.subscribe, interactive.snapshot, interactive.snapshot);
   const [elsewhere, setElsewhere] = useState<readonly { readonly item: InteractiveCatalogItem; readonly flow: FlowDocument }[]>([]);
   // Other enrolled sources' saved interactive flows, read by their exact flow ID. Choosing one selects
   // that source exactly as the Source selector does; nothing is opened or sent.
   useEffect(() => {
     let current = true;
-    const candidates = live.items.filter((item) => String(item.entry.sourceProjectId) !== context.id && interactiveTarget(item) !== null);
+    const candidates = live.items.filter((item) => catalogProject(item).id !== context.id && interactiveTarget(item) !== null);
     void Promise.all(candidates.map(async (item) => {
       try {
         const loaded = await repository.load(flowId(`interactive-${item.entry.sourceProjectId}`));
-        return loaded.status === 'ok' && String(loaded.flow.projectId) === String(item.entry.sourceProjectId) && loaded.flow.screens.length > 0 ? { item, flow: loaded.flow } : null;
+        return loaded.status === 'ok' && String(loaded.flow.projectId) === catalogProject(item).id && loaded.flow.screens.length > 0 ? { item, flow: loaded.flow } : null;
       } catch { return null; }
     })).then((found) => { if (current) setElsewhere(found.filter((entry) => entry !== null)); });
     return () => { current = false; };
@@ -184,7 +193,7 @@ function FlowLibrary({ context, navigate, workspace, state, sub, subExplicit, na
     if (other && !live.busy && !live.held) switchProject(other.item, other.flow);
   };
   const bound = flow !== null && live.session !== null && !live.busy && !live.held && live.selected !== null
-    && String(live.selected.entry.sourceProjectId) === String(flow.projectId);
+    && catalogProject(live.selected).id === String(flow.projectId);
   const openLive = bound ? (screen: Screen) => {
     const location = liveLocation(screen);
     if (location === null) {
@@ -192,7 +201,7 @@ function FlowLibrary({ context, navigate, workspace, state, sub, subExplicit, na
       return;
     }
     void interactive.navigate(location);
-    showPreview();
+    showPreview?.();
   } : undefined;
   const projects = () => navigate({ nav: 'projects', section: 'projects' });
   return <div ref={library} className="hqd-flow-library" data-layout={flow ? mode : 'empty'}>
@@ -222,7 +231,7 @@ function FlowLibrary({ context, navigate, workspace, state, sub, subExplicit, na
         <p>Choose New flow to arrange saved screen versions and link them together.</p>
         <div>
           <Button size="sm" onClick={projects}>Open Projects</Button>
-          <Button size="sm" variant="ghost" onClick={showPreview}>Go to the live preview</Button>
+          {showPreview && <Button size="sm" variant="ghost" onClick={showPreview}>Go to the live preview</Button>}
         </div>
       </section>}
   </div>;

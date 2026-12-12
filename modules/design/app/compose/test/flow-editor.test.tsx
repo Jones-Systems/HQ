@@ -136,6 +136,13 @@ describe('Flows workspace with stored project versions', () => {
     expect(current()).toBe('flow-b-first');
     key('ArrowRight');
     expect(current()).toBe('flow-b-second');
+    await waitFor(() => expect(button('Comment').getAttribute('aria-disabled')).not.toBe('true'));
+    fireEvent.click(button('Comment'));
+    const review = await screen.findByRole('dialog', { name: /^Review / });
+    expect(await within(review).findByText('second', { selector: 'dd' })).toBeTruthy();
+    fireEvent.click(within(review).getByRole('button', { name: 'Back to flow' }));
+    expect(current()).toBe('flow-b-second');
+    expect(document.activeElement).toBe(stage());
     mode('Storyboards');
     expect(document.querySelector('[data-storyboard] [data-current]')?.getAttribute('data-screen')).toBe('flow-b-second');
     mode('Outline');

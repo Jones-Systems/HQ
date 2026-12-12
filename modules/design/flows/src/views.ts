@@ -44,6 +44,7 @@ export interface FlowsMotion {
 export const NO_MOTION: FlowsMotion = Object.freeze({ reduced: true, animate: () => null });
 
 export interface FlowsUi {
+  readonly review?: (screen: Screen, close: () => void) => ReactElement;
   readonly motion?: FlowsMotion;
   /** Composed controls use kit tooltips and focusable unavailable actions. Canvas can omit both ports. */
   readonly action?: (props: {
@@ -333,6 +334,7 @@ export function PrototypePlayerView({ player, state, dispatch, filmstrip, previe
   const phone = screen ? phoneSized(screen.viewport, player.flow.platform) : false;
   const hotspots = screen ? player.hotspotsOn(screen.id) : [];
   const [focused, setFocused] = useState(false);
+  const [reviewing, setReviewing] = useState<Screen | null>(null);
   const focusReturn = useRef(false);
   const [showHotspots, setShowHotspots] = useState(false);
   // The link whose row or outline is being pointed at, so the two highlight together.
@@ -361,7 +363,7 @@ export function PrototypePlayerView({ player, state, dispatch, filmstrip, previe
   useLayoutEffect(() => {
     if (focusReturn.current) stage.current?.focus({ preventScroll: true });
     focusReturn.current = false;
-  }, [focused]);
+  }, [focused, reviewing]);
   const toggleFocus = () => {
     focusReturn.current = true;
     setFocused(!focused);
@@ -394,7 +396,8 @@ export function PrototypePlayerView({ player, state, dispatch, filmstrip, previe
     if (event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
     if (event.target instanceof HTMLElement && (event.target.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(event.target.tagName))) return;
     const key = event.key.toLowerCase();
-    if (key === 'h' && hotspots.length) toggleLinks();
+    if (key === 'c' && ui?.review && screen?.captureDigest && preview) setReviewing(screen);
+    else if (key === 'h' && hotspots.length) toggleLinks();
     else if (key === 'r') restart();
     else if (key === 'f' && ui?.focus) toggleFocus();
     else if (key === 'arrowleft' && canReturn) { refocus.current = true; back(); }
@@ -428,6 +431,8 @@ export function PrototypePlayerView({ player, state, dispatch, filmstrip, previe
         h('strong', { title: name }, name), h('span', { className: 'hqd-flows__muted' }, `${position + 1} / ${sequence.length}`)) : null,
       linked ? control('data-hotspot-toggle', 'Links', 'H', 'Show or hide clickable areas (H)', toggleLinks,
         hotspots.length ? null : 'There are no links on this screen.', 'ghost', showHotspots) : null,
+      ui?.review && screen ? control('data-player-comment', 'Comment', 'C', 'Mark this saved screen (C)', () => setReviewing(screen),
+        screen.captureDigest && preview ? null : 'A saved capture is required to comment.') : null,
       ui?.focus ? control('data-player-focus', focused ? 'Exit focus' : 'Focus', 'F', focused ? 'Exit focus (Esc)' : 'Focus on the player (F)', toggleFocus) : null),
     noticeView,
     screen ? h('div', { className: 'hqd-flows__stage', 'data-stage': true, 'data-hotspots': showHotspots ? 'on' : 'off', 'data-phone': phone ? 'true' : undefined, ref: stage, tabIndex: 0, role: 'group', 'aria-label': 'Screen preview. Use arrow keys to step and R to restart.' },
@@ -492,6 +497,10 @@ export function PrototypePlayerView({ player, state, dispatch, filmstrip, previe
       h('ol', { 'aria-label': 'Prototype steps', className: 'hqd-flows__history' },
         state.steps.map((step) => h('li', { key: step.index, 'data-step': step.index, 'data-step-outcome': step.outcome.kind, 'data-evidence': step.evidence.kind },
           stepText(step, player.index, names), ' ', h('em', { className: 'hqd-flows__muted' }, `(${step.evidence.label})`)))))) : null);
+  if (reviewing && ui?.review) return ui.review(reviewing, () => {
+    focusReturn.current = true;
+    setReviewing(null);
+  });
   return focused && ui?.focus
     ? ui.focus(player.flow.title, h('div', { className: 'hqd-flows hqd-flows--focused' }, content), toggleFocus)
     : content;
