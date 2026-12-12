@@ -1,6 +1,6 @@
 import { Button, StatusChip } from '@hq/ui';
 import { useContext, useId, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
-import type { NavigationPort } from '../../../requests/src/contract.ts';
+import type { DecisionPacket, NavigationPort } from '../../../requests/src/contract.ts';
 import type { RequestSession } from '../../../requests/src/session.ts';
 import type { DestinationOffer } from '../../../requests/ui/DraftEditor.tsx';
 import { RequestsView } from '../../../requests/ui/RequestsView.tsx';
@@ -16,6 +16,7 @@ export interface RequestsSectionProps {
   readonly env: RequestsEnvironment;
   readonly session: RequestSession;
   readonly navigation?: NavigationPort;
+  readonly returnPacket?: DecisionPacket | null;
   /** The unbridged example workspace: the labelled simulated destination is offered, and nothing else is. */
   readonly example?: boolean;
   /** A readable name for a source version, from the project's saved versions. */
@@ -67,10 +68,18 @@ function PlanReview({ host, session }: { host: ReviewPlanPort; session: RequestS
   </div>;
 }
 
-export function RequestsSection({ env, session, navigation, handoff, example = false, sourceLabel, focusTitle = false, onOpenReturned }: RequestsSectionProps) {
+export function RequestsSection({ env, session, navigation, returnPacket, handoff, example = false, sourceLabel, focusTitle = false, onOpenReturned }: RequestsSectionProps) {
   const state = useSyncExternalStore((listener) => session.subscribe(listener), () => session.state, () => session.state);
   const plan = useContext(ReviewPlanContext);
-  return <section className="hqd-request-section" aria-label="Requests">
+  const section = useRef<HTMLElement>(null);
+  const digest = returnPacket?.authoringDigest;
+  useLayoutEffect(() => {
+    if (!digest) return;
+    // PacketHistory already exposes the full digest, including for superseded packets.
+    const marker = section.current?.querySelector(`.hqr-packets code[title="${digest}"]`);
+    marker?.closest('li')?.querySelector('button')?.focus();
+  }, [digest]);
+  return <section ref={section} className="hqd-request-section" aria-label="Requests">
     {plan && !example && state.draft && <PlanReview key={JSON.stringify([plan.projectId, state.requestId])} session={session} host={plan} />}
     {handoff && state.draft ? <ThreadHandoff key={state.requestId} host={handoff} session={session} draft={state.draft} /> :
     <div className="hqd-section-notice" role="note"><StatusChip tone="info" label={example ? 'Simulation' : 'Connection'} /><p>{example

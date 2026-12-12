@@ -1,12 +1,13 @@
-import { Button, StatusChip, useToast } from '@hq/ui';
-import { useRef, useState, useSyncExternalStore } from 'react';
+import { Button, InlineNotice, StatusChip, useToast } from '@hq/ui';
+import { useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { ConnectorPanelHost } from '../../../connector/src/ConnectorPanel.ts';
-import type { DecisionPacket, PacketId } from '../../../requests/src/contract.ts';
+import type { DecisionPacket } from '../../../requests/src/contract.ts';
 import type { HandoffView } from '../../../requests/src/handoff.ts';
 import type { RequestSession } from '../../../requests/src/session.ts';
 import { GuardedButton } from '../../../requests/ui/GuardedButton.tsx';
 import { RunsView } from '../../../requests/ui/RunsView.tsx';
 import '../../../connector/src/connector.css';
+import { usePacketSelection } from '../../compose/request-navigation-connector.ts';
 import { ReturnChips } from '../requests/ReturnChips.tsx';
 import '../requests/request-page.css';
 import type { RunsEnvironment } from './env.ts';
@@ -16,19 +17,23 @@ export interface RunsSectionProps {
   readonly env: RunsEnvironment;
   readonly session: RequestSession;
   readonly now: string;
-  /** Takes the owner to Requests: the empty state's action, and where a simulated return is reviewed. */
-  readonly onOpenRequests?: () => void;
+  readonly initialPacket?: DecisionPacket | null;
+  readonly onOpenRequests?: (packet?: DecisionPacket) => void;
 }
 
-export function RunsSection({ env, session, now, onOpenRequests }: RunsSectionProps) {
+export function RunsSection({ env, session, now, initialPacket = null, onOpenRequests }: RunsSectionProps) {
   const toast = useToast();
   const state = useSyncExternalStore((listener) => session.subscribe(listener), () => session.state, () => session.state);
   const connector = useSyncExternalStore(env.controller.subscribe, env.controller.view, env.controller.view);
   const example = env.pipeline.mode === 'example';
   const [busy, setBusy] = useState(false);
-  const [openedId, setOpenedId] = useState<PacketId | null>(null);
+  const selection = usePacketSelection(env, session, initialPacket);
+  const openedId = selection.opened?.packetId ?? null;
+  const openedHint = useRef<HTMLSpanElement>(null);
+  useLayoutEffect(() => { if (openedId) openedHint.current?.focus(); }, [openedId]);
   const running = useRef(false);
-  const waiting = busy || connector.busy;
+  const waiting = busy || connector.busy || selection.status === 'opening';
+  const back = () => { if (onOpenRequests) selection.back(onOpenRequests); };
 
   /** One action at a time. A failure says what it was and that nothing was sent: none of these actions can send. */
   const act = async (failure: string, action: () => Promise<void>) => {
@@ -40,11 +45,6 @@ export function RunsSection({ env, session, now, onOpenRequests }: RunsSectionPr
     } finally { running.current = false; setBusy(false); }
   };
 
-  const openPacket = (packet: DecisionPacket) => act("Couldn't open the packet", async () => {
-    await env.pipeline.selectPacket(session, packet.packetId);
-    setOpenedId(packet.packetId);
-  });
-
   const simulate = () => act("Couldn't simulate returned work", async () => {
     const dispatchId = connector.status?.dispatchId;
     if (!dispatchId) return;
@@ -55,7 +55,7 @@ export function RunsSection({ env, session, now, onOpenRequests }: RunsSectionPr
         toast.show({
           id, tone: 'success', title: 'Simulated return recorded',
           description: 'Simulation only: nothing was sent or run, and it is not native verification. Review it in Requests, under Returned.',
-          ...(onOpenRequests ? { action: { label: 'Open Requests', onAction: onOpenRequests } } : {}),
+          ...(onOpenRequests ? { action: { label: 'Open Requests', onAction: back } } : {}),
         });
       } else {
         toast.show({
@@ -80,9 +80,11 @@ export function RunsSection({ env, session, now, onOpenRequests }: RunsSectionPr
 
   const actions = (packet: DecisionPacket, _view: HandoffView) => <>
     <GuardedButton variant={openedId === packet.packetId ? 'secondary' : 'primary'} unavailable={waiting ? 'Wait for the current action to finish.' : null}
-      onClick={() => { void openPacket(packet); }}>Open packet #{packet.lineage.sequence}</GuardedButton>
+      onClick={() => selection.open(packet)}>Open packet #{packet.lineage.sequence}</GuardedButton>
     {example && <GuardedButton variant="primary" unavailable={simulateReason(packet)} onClick={() => { void simulate(); }}>Simulate returned work</GuardedButton>}
-    {openedId === packet.packetId && <span className="hqr-hint">Open in the connector below.</span>}
+    {openedId === packet.packetId && <span ref={openedHint} tabIndex={-1} className="hqr-hint">
+      {packet.destination.kind === 'existing-thread' ? 'Open in the connector below.' : 'This packet has no destination.'}
+    </span>}
   </>;
 
   return <section className="hqd-request-section" aria-label="Runs">
@@ -90,10 +92,17 @@ export function RunsSection({ env, session, now, onOpenRequests }: RunsSectionPr
     {state.candidates.length > 0 && <ReturnChips candidates={state.candidates} />}
     {state.packets.length === 0
       ? <div className="hqd-empty-state"><h2>No frozen requests</h2><p>Freeze a request to review its packet here. Opening a packet sends nothing.</p>
-        {onOpenRequests && <Button variant="primary" onClick={onOpenRequests}>Open Requests</Button>}</div>
+        {onOpenRequests && <Button variant="primary" onClick={back}>Open Requests</Button>}</div>
       : <RunsView statusPort={{ read: (link) => env.pipeline.readStatus(session, link.packetId) }} session={session} now={now}
+        navigation={onOpenRequests ? { navigate(intent) {
+          if (intent.type === 'open-request' && intent.requestId === session.state.requestId) back();
+        } } : undefined}
         simulationLabel={SIMULATION_LABEL} openedPacketId={openedId} packetActions={actions} />}
-    <ConnectorPanelHost controller={env.controller} />
+    {selection.status === 'failed' && <InlineNotice tone="warning" title="Couldn’t open the packet">
+      Check the frozen packet and try again. Nothing was sent.
+    </InlineNotice>}
+    {selection.status === 'ready' && !selection.opened && <p className="hqr-hint">No frozen request selected</p>}
+    {selection.opened?.destination.kind === 'existing-thread' && <ConnectorPanelHost controller={env.controller} />}
     <div className="hqd-runs-tools">
       <GuardedButton unavailable={waiting ? 'Wait for the current action to finish.' : null}
         onClick={() => { void act("Couldn't refresh the saved results", () => env.pipeline.refresh(session)); }}>Refresh saved results</GuardedButton>
