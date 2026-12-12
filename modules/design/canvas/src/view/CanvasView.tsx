@@ -166,6 +166,8 @@ const isFace = (value: ReactNode | CanvasItemFace): value is CanvasItemFace =>
 /** The body of a renderer's output, for callers that draw it outside the frame, such as the inspector's preview. */
 export const faceBody = (drawn: ReactNode | CanvasItemFace): ReactNode => (isFace(drawn) ? drawn.body : drawn);
 
+const hasModifier = (event: ReactPointerEvent) => event.shiftKey || event.altKey || event.ctrlKey || event.metaKey;
+
 function screenRect(state: CanvasState, frame: Rect): Rect {
   const origin = worldToScreen(state.camera, frame);
   return { x: origin.x, y: origin.y, width: frame.width * state.camera.zoom, height: frame.height * state.camera.zoom };
@@ -329,6 +331,10 @@ export function CanvasView({ state, dispatch, registry, registryVersion = 0, pla
     return { x: event.clientX - bounds.left, y: event.clientY - bounds.top };
   };
 
+  const motion = (event: ReactPointerEvent) => ({
+    point: point(event), noSnap: platform === 'mac' ? event.metaKey : event.ctrlKey, proportional: event.shiftKey,
+  });
+
   const editLink = (id: string | null) => {
     if (!onEditLink || !id || state.readOnly || state.gesture) return false;
     const item = links.find((entry) => entry.link.id === id);
@@ -392,7 +398,8 @@ export function CanvasView({ state, dispatch, registry, registryVersion = 0, pla
     if (pan) event.preventDefault();
     if (!pan && target === null) root.current?.focus({ preventScroll: true });
     settleCamera();
-    dispatch({ type: 'pointer-down', point: point(event), target, toggle: event.shiftKey || (platform === 'mac' ? event.metaKey : event.ctrlKey), pan,
+    dispatch({ type: 'pointer-down', point: point(event), target, pan, modified: hasModifier(event),
+      toggle: event.shiftKey || (platform === 'mac' ? event.metaKey : event.ctrlKey),
       ...(hit === event.target && hit?.classList.contains('hq-canvas-artboard') ? { interior: true } : {}) });
   };
 
@@ -430,14 +437,18 @@ export function CanvasView({ state, dispatch, registry, registryVersion = 0, pla
     onPointerMove={(event) => {
       if (pointer.current !== event.pointerId) return;
       if (linkingPointer.current) { connect?.onPointerMove(screenToWorld(stateRef.current.camera, point(event))); return; }
-      noSnap.current = platform === 'mac' ? event.metaKey : event.ctrlKey;
-      if (stateRef.current.gesture) dispatch({ type: 'pointer-move', point: point(event), noSnap: noSnap.current, proportional: event.shiftKey });
+      if (!stateRef.current.gesture) return;
+      const move = motion(event);
+      noSnap.current = move.noSnap;
+      dispatch({ type: 'pointer-move', ...move });
     }}
     onPointerUp={(event) => {
       if (pointer.current !== event.pointerId) return;
       pointer.current = null;
       if (linkingPointer.current) { linkingPointer.current = false; connect?.onPointerEnd(screenToWorld(stateRef.current.camera, point(event))); return; }
-      dispatch({ type: 'pointer-up' });
+      dispatch(stateRef.current.gesture?.kind === 'press'
+        ? { type: 'pointer-up', ...motion(event), modified: hasModifier(event) }
+        : { type: 'pointer-up' });
     }}
     onPointerCancel={(event) => {
       if (pointer.current !== event.pointerId) return;

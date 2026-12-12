@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  committedArrangement, createCanvasState, handlesKey, reduceCanvas, redoAvailable, restoreSession, serializeSession,
+  DRAG_THRESHOLD_PX, committedArrangement, createCanvasState, handlesKey, reduceCanvas, redoAvailable, restoreSession, serializeSession,
   undoAvailable, visibleArrangement, type CanvasAction, type CanvasState,
 } from '../src/controller.ts';
 import { MIN_NODE_SIZE, findNode } from '../src/arrangement.ts';
@@ -186,6 +186,55 @@ test('shift-click toggles multi-select and dragging moves the whole selection on
   assert.deepEqual(findNode(committedArrangement(state), B)?.node.frame, rect(1220, 60, 320, 200));
   assert.deepEqual(findNode(committedArrangement(state), C)?.node.frame, rect(1220, 420, 160, 120));
   assert.equal(state.history.past.length, 1);
+});
+
+test('only a completed plain click narrows the selection and releases the selection fit', () => {
+  const selected = run(fresh(), { type: 'select', ids: [A, B, C] }, { type: 'fit', target: 'selection' });
+  const down = { type: 'pointer-down', target: B, point: { x: 800, y: 300 }, toggle: false, pan: false } as const;
+  const pressed = run(selected, down, { type: 'pointer-move', point: { x: 802, y: 302 } });
+  assert.deepEqual(pressed.selection, [A, B, C]);
+  const released = run(pressed, { type: 'pointer-up' });
+  assert.deepEqual(released.selection, [B]);
+  assert.equal(released.focusId, B);
+  assert.equal(released.fitTarget, null);
+  assert.equal(released.camera, selected.camera);
+  assert.equal(released.history, selected.history);
+  assert.deepEqual(run(pressed, key('Escape'), { type: 'pointer-up' }).selection, selected.selection);
+  assert.deepEqual(run(pressed, { type: 'pointer-cancel' }, { type: 'pointer-up' }).selection, selected.selection);
+  assert.deepEqual(run(pressed, key('Enter', { shiftKey: true }), { type: 'pointer-up' }).selection, [A, C]);
+  assert.deepEqual(run(selected, { ...down, toggle: true }, { type: 'pointer-up' }).selection, [A, C]);
+});
+
+test('crossing the threshold moves the whole selection in world units even if first seen on release', () => {
+  const selected = run(fresh(), { type: 'select', ids: [BOARD, A, B] }, { type: 'camera', camera: { x: 20, y: 30, zoom: 0.5 } });
+  const point = { x: 20, y: 15 };
+  const pressed = run(selected, { type: 'pointer-down', target: A, point, toggle: false, pan: false });
+  const edge = { x: point.x + DRAG_THRESHOLD_PX, y: point.y };
+  const moved = run(pressed, { type: 'pointer-up', point: edge, noSnap: true });
+  assert.deepEqual(moved.selection, selected.selection);
+  assert.equal(moved.history.past.length, 1);
+  const dx = DRAG_THRESHOLD_PX / selected.camera.zoom;
+  assert.equal(findNode(moved.history.present, BOARD)?.node.frame.x, dx);
+  assert.equal(findNode(moved.history.present, A)?.node.frame.x, 40 + dx, 'child moves only once');
+  assert.equal(findNode(moved.history.present, B)?.node.frame.x, 1200 + dx);
+  assert.equal(run(moved, { type: 'undo' }).history.present, selected.history.present);
+
+  const returned = run(pressed, { type: 'pointer-move', point: edge, noSnap: true },
+    { type: 'pointer-move', point }, { type: 'pointer-up', point });
+  assert.deepEqual(returned.selection, selected.selection);
+  assert.equal(returned.history, selected.history);
+});
+
+test('locked and read-only members can be picked without allowing a drag to move their neighbors', () => {
+  const locked = run(fresh(), { type: 'edit', edit: { kind: 'lock', ids: [B], locked: true } });
+  for (const state of [locked, createCanvasState(sampleArrangement(), { readOnly: true })]) {
+    const pressed = run(state, { type: 'select', ids: [A, B] },
+      { type: 'pointer-down', target: B, point: { x: 1250, y: 80 }, toggle: false, pan: false });
+    assert.deepEqual(run(pressed, { type: 'pointer-up' }).selection, [B]);
+    const dragged = run(pressed, { type: 'pointer-move', point: { x: 1300, y: 80 } }, { type: 'pointer-up' });
+    assert.deepEqual(dragged.selection, [A, B]);
+    assert.equal(dragged.history, state.history);
+  }
 });
 
 test('space or middle-button drag pans without selecting or editing', () => {

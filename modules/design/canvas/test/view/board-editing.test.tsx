@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { toastStore } from '@hq/ui';
 import { arrangementKey, decodeArrangement, encodeArrangement } from '../../src/codec.ts';
+import type { ConnectPort } from '../../src/connect.ts';
 import type { CanvasStoragePort } from '../../src/contract.ts';
 import { createFakeStorage, createSequentialIds } from '../../src/fakes.ts';
 import { createProviderRegistry } from '../../src/providers.ts';
@@ -32,6 +33,67 @@ function mount(storage: CanvasStoragePort = seeded()) {
 }
 
 describe('working directly on the board', () => {
+  it('reveals the exact screen actions on release after placing three versions together', async () => {
+    const registry = createProviderRegistry();
+    registry.register(sampleProvider());
+    const play = vi.fn();
+    const connect = { canConnect: () => true, prepare: vi.fn<NonNullable<ConnectPort['prepare']>>(), link: vi.fn<ConnectPort['link']>() };
+    render(<CanvasWorkspace storage={createFakeStorage()} registry={registry} ids={createSequentialIds()} projectId={PROJECT} canvasId={CANVAS}
+      connect={connect} renderSelectionActions={(pin) => <>
+        <button onClick={() => play(pin.revision)}>Play from here</button><button>Comment</button>
+      </>} />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Choose versions' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Add all unplaced (3)' }));
+    const board = within(surface());
+    const second = board.getByRole('button', { name: 'Home v2' });
+    const down = { button: 0, pointerId: 7, clientX: 310, clientY: 80 };
+    fireEvent.pointerDown(second, down);
+    fireEvent.pointerMove(surface(), { ...down, clientX: 312 });
+    expect(board.getAllByRole('button', { pressed: true })).toHaveLength(3);
+    expect(screen.queryByRole('group', { name: 'Screen actions' })).toBeNull();
+    fireEvent.pointerUp(surface(), { ...down, clientX: 312 });
+    expect(board.getByRole('button', { pressed: true })).toBe(second);
+    expect(document.activeElement).toBe(second);
+    const actions = within(screen.getByRole('group', { name: 'Screen actions' }));
+    expect(actions.getByRole('button', { name: 'Comment' })).toBeTruthy();
+    expect(actions.getByRole('button', { name: 'Link from here' })).toBeTruthy();
+    fireEvent.click(actions.getByRole('button', { name: 'Play from here' }));
+    expect(play).toHaveBeenCalledWith('version-2');
+    expect(connect.prepare).not.toHaveBeenCalled();
+    expect(connect.link).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: 'Undo' }));
+    expect(board.queryAllByRole('button')).toHaveLength(0);
+  });
+
+  it('honors modifiers and pointer capture before treating a tap as a single selection', async () => {
+    mount();
+    await screen.findByRole('button', { name: 'Home v1' });
+    clickFrame(A);
+    clickFrame(B, true);
+    const pen = { pointerType: 'pen', pointerId: 2, button: 0, clientX: 80, clientY: 60 };
+    fireEvent.pointerDown(card(B), { ...pen, altKey: true });
+    fireEvent.pointerUp(surface(), pen);
+    fireEvent.pointerDown(card(B), pen);
+    fireEvent.pointerUp(surface(), { ...pen, shiftKey: true });
+    fireEvent.pointerDown(card(B), pen);
+    fireEvent.lostPointerCapture(surface(), pen);
+    fireEvent.pointerUp(surface(), pen);
+    expect(within(surface()).getAllByRole('button', { pressed: true })).toHaveLength(2);
+
+    const before = [card(A).style.left, card(B).style.left];
+    fireEvent.pointerDown(card(B), pen);
+    fireEvent.pointerUp(surface(), { ...pen, clientX: 120 });
+    expect(card(A).style.left).not.toBe(before[0]);
+    expect(card(B).style.left).not.toBe(before[1]);
+
+    const touch = { ...pen, pointerType: 'touch', pointerId: 3 };
+    fireEvent.pointerDown(card(B), touch);
+    fireEvent.pointerUp(surface(), { ...touch, pointerId: 4 });
+    expect(card(A).getAttribute('aria-pressed')).toBe('true');
+    fireEvent.pointerUp(surface(), touch);
+    expect(within(surface()).getByRole('button', { pressed: true })).toBe(card(B));
+  });
+
   it.each([true, false])('reveals an incoming version once, including when already placed (%s)', async (alreadyPlaced) => {
     const registry = createProviderRegistry();
     registry.register(sampleProvider());
