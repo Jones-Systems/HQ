@@ -13,8 +13,10 @@ import { describePreviewError } from '../preview-frame.ts';
 import { flowScreenLocation } from '../preview-navigation.ts';
 import { selectReviewRequest } from '../annotation-request.ts';
 import { catalogProject } from '../runtime-ports.ts';
+import { EMPTY_EDIT, readVisualEdit, type VisualEdit } from '../visual-edits.ts';
 import { useDesignWorkspace } from '../workspace-context.tsx';
 import { InteractiveAction } from './InteractiveAction.tsx';
+import { InteractiveEdit, type EditSession } from './InteractiveEdit.tsx';
 
 interface ReviewProps {
   readonly snapshot: InteractiveSnapshot;
@@ -62,7 +64,7 @@ function markLabel(mark: AnnotationRef) {
 function IncludedComment({ mark }: { mark: AnnotationRef }) {
   const { target } = mark.anchor;
   return <div>
-    <p><strong>{mark.letter}</strong> · {mark.note || (target.kind === 'text' ? 'Selected text' : target.kind === 'element' ? 'Picked element' : markLabel(mark))}</p>
+    <p className="hqw-note"><strong>{mark.letter}</strong> · {mark.note || (target.kind === 'text' ? 'Selected text' : target.kind === 'element' ? 'Picked element' : markLabel(mark))}</p>
     {target.kind === 'text' ? <p className="hqw-note">{target.prefix}<mark>{target.quote}</mark>{target.suffix}</p>
       : target.kind === 'element' ? <code>{target.path}</code>
       : target.kind === 'region' ? <p className="hqw-muted">
@@ -88,6 +90,7 @@ export function InteractiveReview({ snapshot, navigate, onBrowse, onMark, draft,
   const { capture, image, version, annotations, selected, flow } = snapshot;
   const [excluded, setExcluded] = useState<readonly string[]>([]);
   const [editing, setEditing] = useState<{ mark: AnnotationRef; note: string } | null>(null);
+  const [visual, setVisual] = useState<EditSession | null>(null);
   const [receipt, setReceipt] = useState<{ id: string; version: string } | null>(null);
   const [revisitOnly, setRevisitOnly] = useState(false);
   if (!selected) return null;
@@ -108,6 +111,7 @@ export function InteractiveReview({ snapshot, navigate, onBrowse, onMark, draft,
     : snapshot.busy ? 'Wait for the current action to finish.' : null;
   const needCapture = unavailable ?? (!capture || !version ? 'Capture the page first.' : null);
   const readOnly = needCapture ?? (annotations?.snapshot.readOnly ? 'Saved comments are read-only.' : null);
+  const visualReason = readOnly ?? (changing ? 'Save or cancel your comment edit first.' : !image ? 'Capture again to load the image.' : null);
   const existingScreen = capture && version ? flowScreenReason(flow, capture, version) : null;
   const saveReason = needCapture ?? (!selected.entry.revision ? 'This source needs a revision to save a request.'
     : changing ? 'Save or cancel your comment edit first.'
@@ -129,8 +133,14 @@ export function InteractiveReview({ snapshot, navigate, onBrowse, onMark, draft,
   const saveEdit = async () => {
     if (version && changing && await interactive.editMark(version, (controller) => controller.setNote(changing.mark.id, changing.note))) setEditing(null);
   };
+  const mockup = (initial: VisualEdit, mark?: AnnotationRef) => {
+    if (visualReason || !capture || !image || !version) return;
+    annotations?.selectTool(null);
+    setVisual({ capture, image, version, initial, mark });
+  };
 
   return <>
+    {visual && <InteractiveEdit session={visual} snapshot={snapshot} onClose={() => setVisual(null)} onSaved={() => setVisual(null)} />}
     <section className="hqw-section" aria-label="Capture">
       <div className="hqw-actions">
         <h3>{capture ? 'Saved capture' : 'Review'}</h3>
@@ -143,8 +153,11 @@ export function InteractiveReview({ snapshot, navigate, onBrowse, onMark, draft,
           <p>{capture.route}{capture.state}</p>
           <p className="hqw-muted">{capture.viewport.w} × {capture.viewport.h} · <code title={capture.captureDigest}>{capture.captureDigest.slice(7, 19)}</code></p>
         </div>
-      </div> : <p className="hqw-muted">Capture a page to add it to a flow or save a change request. Comment lets you mark a point or area.</p>}
+      </div> : <p className="hqw-muted">Capture a page to try a visual edit, add it to a flow or save a change request. Comment lets you mark a point or area.</p>}
       <div className="hqw-actions">
+        {capture && <InteractiveAction reason={visualReason} title="Try changes on the saved image" onClick={() => mockup(EMPTY_EDIT)}>
+          Visual edit
+        </InteractiveAction>}
         {capture && <InteractiveAction reason={readOnly ?? (!image ? 'Capture again to load the image.' : null)} onClick={onMark}>Mark capture</InteractiveAction>}
         <InteractiveAction reason={needCapture ?? existingScreen} onClick={() => void interactive.addScreen(version)}>Add screen to flow</InteractiveAction>
       </div>
@@ -168,11 +181,12 @@ export function InteractiveReview({ snapshot, navigate, onBrowse, onMark, draft,
           <input type="checkbox" checked={revisitOnly} disabled={!!changing} onChange={(event) => setRevisitOnly(event.target.checked)} />Only comments marked to revisit</label>}
         <ol className="hqw-marks">{visible.map((mark) => {
           const status = statuses.get(mark.id);
+          const edit = readVisualEdit(mark);
           return <li className="hqw-stack" key={mark.id}>
             <label className="hqw-check">
               <input type="checkbox" aria-label={'Include ' + mark.letter} checked={!omitted.has(mark.id)} disabled={!!unavailable}
                 onChange={({ target }) => setExcluded((ids) => target.checked ? ids.filter((id) => id !== mark.id) : [...ids, mark.id])} />
-              <strong>{mark.letter}</strong><span>{markLabel(mark)}</span>
+              <strong>{mark.letter}</strong><span>{edit ? 'Visual edit' : markLabel(mark)}</span>
             </label>
             {status && <p className="hqw-muted">Anchor · {status}</p>}
             {changing?.mark === mark ? <>
@@ -183,10 +197,18 @@ export function InteractiveReview({ snapshot, navigate, onBrowse, onMark, draft,
                 <Button size="sm" variant="ghost" disabled={snapshot.busy} onClick={() => setEditing(null)}>Cancel</Button>
               </div>
             </> : <>
-              {mark.note && <p className="hqw-note">{mark.note}</p>}
+              {edit ? <>
+                <div className="hqw-edit-summary">
+                  <span aria-hidden="true" style={{ backgroundColor: edit.fill, color: edit.color }}>{edit.text && 'Aa'}</span>
+                  <span>{edit.text ? '“' + edit.text + '”' : 'Fill only'}</span>
+                </div>
+                {edit.note && <p className="hqw-note">{edit.note}</p>}
+                <details><summary>Implementation details</summary><p className="hqw-note">{mark.note}</p></details>
+              </> : mark.note && <p className="hqw-note">{mark.note}</p>}
               {!annotations?.snapshot.readOnly && <div className="hqw-actions">
-                <Button size="sm" variant="ghost" disabled={!!readOnly || !!changing}
-                  onClick={() => setEditing({ mark, note: mark.note })}>{mark.note ? 'Edit' : 'Add note'}</Button>
+                {edit ? <InteractiveAction variant="ghost" reason={visualReason} onClick={() => mockup(edit, mark)}>Edit mockup</InteractiveAction>
+                  : <Button size="sm" variant="ghost" disabled={!!readOnly || !!changing}
+                    onClick={() => setEditing({ mark, note: mark.note })}>{mark.note ? 'Edit' : 'Add note'}</Button>}
                 <Button size="sm" variant="ghost" aria-pressed={revisits.has(mark.id)} disabled={!!readOnly || !!changing}
                   onClick={() => void interactive.editMark(version, (controller) => controller.toggleRevisit(mark.id))}>Revisit</Button>
                 <Button size="sm" variant="danger-ghost" disabled={!!readOnly || !!changing}
