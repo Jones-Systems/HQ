@@ -45,7 +45,9 @@
     "apps/desktop/src/preview/composition.tsx",
     "apps/desktop/src/shell/section-navigation.tsx",
     "modules/design/app/compose/review-plan.ts",
-    "modules/work/references/review.ts"
+    "modules/work/references/review.ts",
+    "packages/hq-ui/src/motion/page-transition.ts",
+    "packages/hq-ui/src/motion/motion.css"
    ],
    "selectors": [
     {
@@ -103,6 +105,10 @@
     {
      "kind": "class",
      "value": "is-rail-compact"
+    },
+    {
+     "kind": "class",
+     "value": "hq-page"
     }
    ],
    "states": [
@@ -110,7 +116,7 @@
     "Domain or project mount key changes remount the module. A Design source change with `preserve-design` keeps the current mount",
     "Settings hides the mounted module. The narrow navigation sheet makes the workspace inert",
     "A domain error reaches the boundary. A read-only reference notice can be dismissed. Failed preference writes show “Preferences not saved”",
-    "Modules own scrolling in fill mode. Section or domain changes play the page transition. Toasts stay scoped to their domain",
+    "Modules own scrolling in fill mode. Section or domain changes immediately expose the live controls. Only the page background animates, and reduced motion suppresses that cue. Toasts stay scoped to their domain",
     "Only the current Work, Social or full Wiki module publishes live section navigation. A source switch clears pending reference opens and the return trail"
    ],
    "keyboard": [
@@ -2120,13 +2126,18 @@
     {
      "kind": "text",
      "value": "Update preferences"
+    },
+    {
+     "kind": "class",
+     "value": "settings-nav-label"
     }
    ],
    "states": [
     "Desktop shows one scrollable category row beside the title. Group labels remain accessible. Icons hide at a settings width of 840 px or less",
     "Overview is the default. Social and Work target their service rows. Wiki and Appearance open their categories. Palette places can scroll, focus and flash a particular row",
     "Category changes reset scroll and focus the heading. Attention markers include text. Back in the top bar returns to the mounted module and restores the opener when available",
-    "Each Settings request reapplies its target, including a repeated named row. A sheet opener maps back to the rail Settings button"
+    "Each Settings request reapplies its target, including a repeated named row. A sheet opener maps back to the rail Settings button",
+    "Category buttons wrap enlarged labels and show a separate keyboard focus indicator"
    ],
    "keyboard": [
     "category nav: Arrow keys (wrapping), Home/End; Escape closes unless the key came from a text field or select"
@@ -5277,6 +5288,10 @@
     {
      "kind": "text",
      "value": "Manage pairing"
+    },
+    {
+     "kind": "class",
+     "value": "hqp-thumb"
     }
    ],
    "states": [
@@ -5285,7 +5300,8 @@
     "A saved tile opens detail. A source tile opens read-only folder, revision, repository and catalog details. An eligible matched identity can open a preview. Close source details restores the trigger",
     "An open preview hides the project content. The exported Switch project selector is outside this composition",
     "Featured and grid layouts load visible covers first. Continue uses a stored project hint after registry validation. Restore checks that the view belongs to the project and the version belongs to the view. It opens no website",
-    "Opening a source checks its last verified identity. Apply or cancel a pending capture destination before opening another preview"
+    "Opening a source checks its last verified identity. Apply or cancel a pending capture destination before opening another preview",
+    "The featured cover and grid adapt to available width and text size. Featured artwork uses the thumbnail reader and keeps the original aspect ratio"
    ],
    "keyboard": [
     "Arrow keys, Home/End and Page Up/Down move among tiles. Enter opens",
@@ -5425,13 +5441,18 @@
     {
      "kind": "text",
      "value": "This version has no saved image"
+    },
+    {
+     "kind": "class",
+     "value": "hqp-latest"
     }
    ],
    "states": [
     "All projects returns to the gallery. Views expand, filter by text or kind and mark the selected version. Empty views, empty versions, no matches, read-only and retry states are distinct",
     "Selected version exposes capture route, viewport, density, revision, digest and origin when present. Link or unlink catalog identities under Linked sources",
     "Open canvas and Compare navigate in project scope. In a bridged workspace the selected version exposes Play, Place on canvas and Annotate. Play and Annotate need saved pixels. Placement carries the exact version",
-    "Project information has its own stored width, collapse and restore controls"
+    "Project information has its own stored width, collapse and restore controls",
+    "Filter views by version label or ordinal. Left, Right, Home and End browse versions in one view. Latest distinguishes the most recent entry"
    ],
    "keyboard": [
     "Tab to a version and Enter to select",
@@ -6853,7 +6874,8 @@
     "modules/design/components/design-module.ts",
     "modules/design/app/compose/components-route.ts",
     "modules/design/components/ui/HeldBlueprint.tsx",
-    "modules/design/app/compose/sources/taste-handoff.ts"
+    "modules/design/app/compose/sources/taste-handoff.ts",
+    "modules/design/components/ui/LarkspurIllustration.tsx"
    ],
    "selectors": [
     {
@@ -6953,13 +6975,22 @@
     {
      "kind": "attr",
      "value": "data-held-blueprint"
+    },
+    {
+     "kind": "attr",
+     "value": "data-sample-illustration"
+    },
+    {
+     "kind": "class",
+     "value": "hqc-bp-dims"
     }
    ],
    "states": [
     "Loading, failed load, empty project and missing item have distinct messages. An empty library links to Tokens and Motion. The route selects a tab or library entry. An isolated view can manage its own tab",
     "Library and Inspector toggle independently. Filter components searches name or id, shows counts and offers Clear filter for no matches. Choose a base or variant, adjust Width and Backdrop and inspect Props",
     "Overrides and individual or full resets leave the source revision unchanged. The desktop stage draws a labeled blueprint of declared values. Rate taste queues the exact component revision and variant for Taste",
-    "Starting runner and runner error require an injected runner. The desktop composition supplies no runner. Neither blueprint nor study proxy demonstrates component execution"
+    "Starting runner and runner error require an injected runner. The desktop composition supplies no runner. Neither blueprint nor study proxy demonstrates component execution",
+    "Only the fictional sample renders inert button and card illustrations from local controls. Saved projects show blueprint dimensions and keep execution disabled"
    ],
    "keyboard": [
     "Tabs use wrapping Left/Right and Home/End. Variant choices are radio buttons",
@@ -7324,6 +7355,14 @@
      "kind": "name",
      "value": "New flow",
      "role": "button"
+    },
+    {
+     "kind": "class",
+     "value": "hqd-flow-library__bar"
+    },
+    {
+     "kind": "class",
+     "value": "hqd-flow-library__authoring"
     }
    ],
    "states": [
@@ -7331,7 +7370,8 @@
     "A missing explicit item warns instead of substituting another flow. An empty library offers New flow, Open Projects and a preview shortcut when available. Selection remembers a screen per project and flow",
     "Flow view switches Player, Storyboards, Outline and Board without editing the document. The host supplies a segmented control. A reusable button group and the example pin summary are separate paths",
     "Captures load by digest and can be missing or unreadable. Flow issues opens for errors. Rate this flow queues a Taste handoff. Waiting in Taste indicates a queued item",
-    "Saved flows indexes the available keys once and cancels outdated reads on catalog changes. Choosing a different project verifies its flow before switching"
+    "Saved flows indexes the available keys once and cancels outdated reads on catalog changes. Choosing a different project verifies its flow before switching",
+    "The shared header wraps view choices and editing controls when text grows"
    ],
    "keyboard": [
     "Use the saved-flow selector or view switch. Opening a screen from another layout focuses its Player stage"
@@ -7484,7 +7524,8 @@
     "Back prefers link history then the previous screen. Restart returns to the start. A miss reveals targets. Unlinked, broken and exit states explain the result. Exit URLs are not opened",
     "Focus opens a larger player. Comment requires a saved, available capture and the review callback. Show this page in the live preview requires an idle matching session and a usable captured location",
     "Portrait playback and standard playback share Back or Previous, Next, Restart, playback details and a history disclosure",
-    "The compact saved-screen player shares a single project and return bar with annotation review"
+    "The compact saved-screen player shares a single project and return bar with annotation review",
+    "Portrait playback fits the available height below the header. Its controls scroll independently"
    ],
    "keyboard": [
     "Left goes back and Right advances. R restarts, H toggles links, C comments, F toggles focus. The filmstrip has one tab stop"
@@ -8056,6 +8097,10 @@
     {
      "kind": "text",
      "value": "That screen version is unavailable"
+    },
+    {
+     "kind": "class",
+     "value": "hq-canvas-component-mark"
     }
    ],
    "states": [
@@ -8064,7 +8109,8 @@
     "A per-project preference can restore camera and selection. Opening, saving, saved, read-only, load or save failure and changed-elsewhere conflict are distinct. A conflict leaves local changes unsaved",
     "The arrangement stores board links. Saved flows separately supply steps, named links and missing-target indicators. Flow read failure leaves the board usable",
     "Place on canvas selects a visible match or adds a writable, available version with Undo. A single selected screen offers Comment and Play from here. An eligible source also offers Link from here. Reference placements offer Open References",
-    "Labels avoid collisions. Reference placements pin an image digest or bookmark identity. The placement can remain when the preview is missing, restricted or changed"
+    "Labels avoid collisions. Reference placements pin an image digest or bookmark identity. The placement can remain when the preview is missing, restricted or changed",
+    "Fitted component and motion frames use scalable symbols with accessible names and title inspection"
    ],
    "keyboard": [
     "Space+drag pans. Shift extends. Arrows move 1 px or 10 with Shift. Mod+arrows resize. F2 renames",
