@@ -29,9 +29,10 @@ node "$HQ_ROOT/tools/studio-builds/produce.mjs" \
 
 3. For run 42, the result is `.hq/builds/ci-42/` inside the designated project.
    In Design → Projects, choose **Add screen folder** and select the project
-   directory or its parent. Choose an existing project or name a new one,
-   then select **Add & sync**. A folder can contain several projects. Only
-   collections you connect are added to saved projects.
+   directory, its parent or just the project's `.hq/builds` directory.
+   Choose an existing project or name a new one, then select **Add & sync**.
+   A folder can contain several projects. Only collections you connect
+   are added to saved projects.
 
 The desktop retains up to eight selected folders. While the saved Design
 workspace is open and visible, it checks them every five minutes and on
@@ -45,7 +46,7 @@ collections. **Forget folder** removes that selection and its connections.
 Both actions preserve saved versions, annotations and canvas placements.
 
 Only immediate, visible PNGs and an optional `manifest.json` in the input
-directory are read. Use the [manifest format below](#folder-layout) for a
+directory are read. Use the [manifest format below](#build-metadata) for a
 build title and per-screen title, route, viewport or order. The producer
 requires `--revision` or a manifest `sourceRevision` so feedback can refer to
 the captured revision. If both are supplied, they must agree. Metadata can
@@ -153,11 +154,46 @@ Project B/data/collection.json
 Project B/images/phone/Home.png
 ~~~
 
-Roots retain selection order. Project folders, build folders and PNG filenames
-use natural order, so 2 precedes 10. Direct PNGs form a `folder` build,
-`.hq/screens` a `screens` build and each named folder under `.hq/builds` a
-`build`. The project title defaults to the root label or child directory name.
-File extensions are case insensitive. Hidden files are ignored.
+Direct PNGs form a `folder` build, `.hq/screens` a `screens` build and each
+named folder under `.hq/builds` a `build`. The project title defaults to
+the root label or child directory name. PNG extensions are case insensitive.
+Hidden files and hidden build folders are ignored.
+
+Selecting `.hq/builds` directly reads only its immediate visible release
+folders as one project with the selection label. Studio never opens the
+parent project or sibling `.hq/screens` through that selection. Selecting
+one release directory directly keeps its existing `folder` identity and
+checks only that release. A plain directory named `builds` elsewhere has
+the ordinary folder behavior.
+
+### Which releases appear on refresh
+
+Roots retain selection order. Project folders, build IDs and PNG filenames
+use the [reader's natural order](../../apps/desktop/electron/studio-builds/files.ts)
+with English numeric collation, base sensitivity and an exact UTF-16 spelling
+tie-break. For example, `ci-02` precedes `ci-2`, then `ci-10`. The greatest
+build ID is newest. Use one prefix and increasing run numbers. Manifest
+titles, source revisions and filesystem timestamps do not determine recency.
+
+Within each root, Studio tries one release per project per round, newest
+first, before loose PNGs, `.hq/screens` and gallery states. A release must
+fit with its manifest, if present. A failed read still spends its budget.
+When history exceeds the limits, the root reports `partial` with `limit`.
+With nine releases of 31 PNGs and one manifest each, the 256 candidates
+cover releases 2 through 9. The next refresh starts at the newest ID again.
+
+The result keeps direct PNGs and `.hq/screens` first, then the accepted
+releases **oldest to newest**, then gallery states. Preserve this order
+when flattening `project.builds` for immutable append. The
+[host](../../apps/desktop/electron/screen-folders.ts) preserves that order
+and maps `screen.viewId` to `screen.key`. At
+[`syncScreens`](../../modules/design/app/compose/screen-versions.ts), match
+the saved version for each view before filtering out duplicates. If an unseen
+screen precedes that saved head, appending it as the latest would promote
+older history. List position orders just this refresh. If the saved head is
+absent, the list alone cannot establish its relation to an arriving release.
+
+### Build metadata
 
 An optional UTF-8 `manifest.json` beside the PNGs can supply a build title and
 ordered screen descriptions. The optional `sourceRevision` names the source
@@ -185,8 +221,13 @@ The schema field may be omitted.
 
 Each entry must match one enumerated filename exactly, once. A nonnegative
 integer `order` defaults to the array index. Ties and unlisted images use
-natural order, with unlisted images last. Invalid metadata or a missing named
-file marks the root partial and the entire folder uses its default metadata.
+natural order, with unlisted images last. For a named release, every visible
+PNG and any present manifest must pass validation. An empty release, missing
+declared file, unsafe PNG, invalid metadata or failed read marks the root
+partial and withholds the entire release, including its image read handles.
+Other complete releases remain usable. Loose PNG folders and `.hq/screens`
+retain valid images with default metadata on a manifest error and report a
+partial root.
 Defaults are the filename stem, route `/` and the image's pixel size at DPR 1.
 Viewport sizes are positive integers, DPR defaults to 1 and must be positive
 and at most 16. Pixel dimensions `w` and `h` always come from the PNG.
