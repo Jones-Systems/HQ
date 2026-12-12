@@ -21,14 +21,14 @@ export interface ProjectSwitcherProps {
   /** Always offered, so there is a way home. */
   readonly fallback: RecentProject;
   readonly domain: DomainId;
-  /** An opened Design project scopes the page independently of the shell's connected source. */
-  readonly sourceOnly?: boolean;
+  /** The open Design project has its own link even when it shares the selected source's ID. */
+  readonly hasOpenProject?: boolean;
   readonly onSelect: (project: RecentProject) => void;
   readonly onBrowse: () => void;
 }
 
 /** Explicit project context change: recent projects and a way into Design's project list. Opening it changes nothing. */
-export function ProjectSwitcher({ current, recent, fallback, domain, sourceOnly, onSelect, onBrowse }: ProjectSwitcherProps) {
+export function ProjectSwitcher({ current, recent, fallback, domain, hasOpenProject, onSelect, onBrowse }: ProjectSwitcherProps) {
   const choices = [current, ...recent, fallback].filter((project, index, all) => all.findIndex((other) => other.id === project.id) === index);
   const items: MenuItem[] = [
     ...choices.map((project) => ({ id: `project:${project.id}`, label: project.name, checked: project.id === current.id,
@@ -36,11 +36,23 @@ export function ProjectSwitcher({ current, recent, fallback, domain, sourceOnly,
     { id: 'browse', label: 'Browse Design projects…', onSelect: onBrowse },
   ];
   const scope = PROJECT_SCOPE[domain];
+  const local = current.id === fallback.id;
+  const label = local && domain === 'design' ? 'Local' : hasOpenProject ? 'Recent' : current.name;
+  const menuName = hasOpenProject
+    ? local ? 'Local and recent projects' : `Recent projects, current source: ${current.name}`
+    : `Project: ${current.name}`;
+  const hint = scope ? `Switch projects · ${current.name} · ${scope}` : `Switch project source · ${current.name}`;
   return (
     <div className="shell-project">
-      <Menu className="shell-project-menu" variant="ghost" size="sm" triggerLabel={`${sourceOnly ? 'Source' : 'Project'}: ${current.name}`} items={items}
-        trigger={<><strong>{sourceOnly ? 'Source' : current.name}</strong><ShellIcon name="chevron" className="shell-chevron" /></>} />
-      {scope && <span className="shell-scope-note">{scope}</span>}
+      <Menu className="shell-project-menu" variant="ghost" size="sm" triggerLabel={menuName} items={items}
+        trigger={<>
+          <svg className="shell-icon" viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M3 7V5.5A1.5 1.5 0 0 1 4.5 4H10l2.5 3h7A1.5 1.5 0 0 1 21 8.5v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7Zm0 3h18" />
+          </svg>
+          <strong title={hint}>{label}</strong>
+          <ShellIcon name="chevron" className="shell-chevron" />
+        </>} />
+      {scope && <span className={local ? 'shell-scope-note hq-sr-only' : 'shell-scope-note'}>{scope}</span>}
     </div>
   );
 }

@@ -2,12 +2,13 @@ import { afterEach, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import type { HqServices } from '@hq/contracts/services';
 import type { Appearance } from '@hq/contracts';
+import { createObservedStatusStore } from '../services/observed-status';
 import { DataSourcesProvider } from '../settings/DataSources';
 import { AppearanceControl } from './AppearanceControl';
 import { PROJECT_SCOPE, ProjectSwitcher } from './ProjectSwitcher';
 import { Rail } from './Rail';
 import { SourcesStatus } from './SourcesStatus';
-import { destinationLabel } from './TopBar';
+import { destinationLabel, TopBar } from './TopBar';
 
 const original = window.hqServices;
 afterEach(() => { cleanup(); Object.defineProperty(window, 'hqServices', { configurable: true, value: original }); });
@@ -51,6 +52,62 @@ it('closes the sources popover with Escape and returns focus to its button', asy
   fireEvent.click(trigger);
   fireEvent.click(screen.getByRole('button', { name: 'Manage in Settings' }));
   expect(manage).toHaveBeenCalledWith(null, trigger);
+});
+
+it('explains the source count and only rechecks the chosen source on request', async () => {
+  const call = vi.fn()
+    .mockResolvedValueOnce({ ok: true, value: { sources: [{ state: 'not-configured' }] } })
+    .mockResolvedValueOnce({ ok: true, value: { sources: [{ state: 'indexing' }] } });
+  const config = { status: vi.fn(async () => ({ configured: false, policy: 'ok', transport: null })), set: vi.fn() };
+  Object.defineProperty(window, 'hqServices', { configurable: true, value: { config, wikiAdmin: { call } } });
+  render(<DataSourcesProvider store={createObservedStatusStore()}>
+    <SourcesStatus onManage={vi.fn()} /><button>Next action</button>
+  </DataSourcesProvider>);
+  await screen.findByText('3 sources not set up');
+  const trigger = screen.getByRole('button', { name: /^Data sources: / });
+  fireEvent.click(trigger);
+  expect(call.mock.calls).toEqual([['status', {}]]);
+  fireEvent.click(screen.getByRole('button', { name: /^Recheck Local Wiki/ }));
+  await screen.findByText('Wiki indexing');
+  expect(call.mock.calls).toEqual([['status', {}], ['recheck', {}]]);
+  expect(config.status).toHaveBeenCalledTimes(2);
+  fireEvent.blur(screen.getByRole('button', { name: 'Manage in Settings' }), { relatedTarget: screen.getByText('Next action') });
+  expect(trigger.getAttribute('aria-expanded')).toBe('false');
+});
+
+it('keeps the open Design project separate from the local or recent menu and preserves both keyboard paths', async () => {
+  services();
+  const local = { id: 'hq-local', name: 'Local projects' };
+  const active = { id: 'island', name: 'Tideline' };
+  const source = { getSnapshot: () => [], currentId: () => null, subscribe: () => () => {} };
+  const store = createObservedStatusStore();
+  const select = vi.fn(); const browse = vi.fn();
+  const bar = (project: typeof local) => <DataSourcesProvider store={store}>
+    <TopBar project={project} recentProjects={[active]} fallbackProject={local} domain="design" destination="review/canvas"
+      design={{ source, activeProject: active, sampleDestination: null }} settingsOpen={false} returnLabel={null}
+      appearance="system" storageAvailable onBack={vi.fn()} onSelectProject={select} onBrowseProjects={browse}
+      onManageSources={vi.fn()} onAppearance={vi.fn()} />
+  </DataSourcesProvider>;
+  const view = render(bar(local));
+  await screen.findByText('Wiki unavailable');
+  expect(screen.getAllByText(active.name)).toHaveLength(1);
+  const menu = screen.getByRole('button', { name: 'Local and recent projects' });
+  expect(menu.textContent).toBe('Local');
+  fireEvent.keyDown(menu, { key: 'ArrowDown' });
+  expect(document.activeElement).toBe(screen.getByRole('menuitemradio', { name: local.name, checked: true }));
+  fireEvent.keyDown(document.activeElement!, { key: 'Escape' });
+  expect(document.activeElement).toBe(menu);
+  expect(select).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole('button', { name: 'Change project (Tideline)' }));
+  expect(browse).toHaveBeenCalledOnce();
+  view.rerender(bar(active));
+  const recent = screen.getByRole('button', { name: 'Recent projects, current source: Tideline' });
+  expect(recent.textContent).toBe('Recent');
+  expect(screen.getByRole('button', { name: 'Change project (Tideline)' }).textContent).toBe(active.name);
+  fireEvent.keyDown(recent, { key: 'ArrowDown' });
+  fireEvent.keyDown(document.activeElement!, { key: 'ArrowDown' });
+  fireEvent.keyDown(document.activeElement!, { key: 'Enter' });
+  expect(select).toHaveBeenCalledWith(local);
 });
 
 it('lists the current, recent and fallback projects once, switches only on an explicit pick and says what each domain follows', () => {
