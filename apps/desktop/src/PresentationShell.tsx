@@ -358,7 +358,7 @@ function WorkspaceApp({ modules, presentation, referenceProviders }: Presentatio
       appearance={appearance} onAppearance={changeAppearance} storageAvailable={storageAvailable && railSaved && palette.saved}
       onSelectProject={(project: RecentProject) => selectDesktopProject({ id: project.id, label: project.name })}
       search={<button type="button" className="shell-search" aria-label="Search HQ and commands"
-        onClick={() => window.dispatchEvent(new CustomEvent(OPEN_PALETTE_EVENT))}>Search HQ <kbd>{chordText(PALETTE_CHORD, currentPlatformIsMac())}</kbd></button>}
+        title="Search HQ and commands" onClick={() => window.dispatchEvent(new CustomEvent(OPEN_PALETTE_EVENT))}><span>Search HQ</span> <kbd>{chordText(PALETTE_CHORD, currentPlatformIsMac())}</kbd></button>}
       onBrowseProjects={() => choose('design', design ? 'projects/projects' : 'projects')} onManageSources={(source, opener) => openSettings(source, opener)} />
     <Rail onSetupDock={setSetupDock} current={state.domain} settingsOpen={settingsOpen} compact={compact} onNavigate={domain => go(domain)}
       tree={{ projectId: context.id, destinations: state.destinations, design, designSource, designNodes, wiki: presentation.wiki === 'fill',
@@ -406,7 +406,7 @@ function WorkspaceApp({ modules, presentation, referenceProviders }: Presentatio
       returnFrame={returnFrame ? { label: returnFrame.context.label, onBack: goBack } : null}
       onNavigate={choose} onOpenSettings={openSettings} onAppearance={next => changeAppearance(next, false)}
       palettePicker={palettePicker} searchedDomains={searchedDomains} searchGaps={searchGaps} />
-    <ToastViewport />
+    <ToastViewport compactConfirmations />
   </div>;
 }
 

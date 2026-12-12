@@ -241,11 +241,13 @@
   background: var(--hq-button-ghost-bg-pressed); color: var(--hq-text);
 }
 
-.shell-rail.is-compact { padding-inline: var(--hq-space-xs); }
+/* Leave room for the longest domain caption as text grows. */
+.shell.is-rail-compact { grid-template-columns: fit-content(120px) minmax(0, 1fr); }
+.shell-rail.is-compact { min-inline-size: var(--shell-rail-w); padding-inline: var(--hq-space-xs); }
 .shell-rail.is-compact .shell-nav-head { justify-content: center; padding: 0; }
 .shell-rail.is-compact .shell-domain-list { display: block; }
 .shell-rail.is-compact .shell-domain-switches { grid-template-rows: none; gap: var(--hq-space-2xs); }
-.shell-rail.is-compact .shell-rail-item { grid-row: auto; flex-direction: column; justify-content: center; padding: 0 2px; gap: 3px; height: var(--hq-size-rail-item-height); font: var(--hq-type-rail); }
+.shell-rail.is-compact .shell-rail-item { grid-row: auto; flex-direction: column; justify-content: center; padding: 0 2px; gap: 3px; min-height: var(--hq-size-rail-item-height); height: auto; padding-block: var(--hq-space-2xs); font: var(--hq-type-rail); }
 .shell-rail.is-compact .shell-rail-item[aria-current] { font-weight: 650; }
 .shell-rail.is-compact .shell-rail-item .shell-icon { width: var(--hq-size-icon-lg); height: var(--hq-size-icon-lg); }
 .shell-rail.is-compact .shell-rail-settings, .shell-rail.is-compact .shell-rail-toggle { height: 40px; }
@@ -320,7 +322,7 @@
   }
 }
 @media (max-height: 460px) {
-  .shell-rail.is-compact .shell-rail-item { height: 40px; }
+  .shell-rail.is-compact .shell-rail-item { min-height: 40px; }
   .shell-rail.is-compact .shell-rail-label { display: none; }
 }
 @media (forced-colors: active) {
@@ -354,6 +356,11 @@
 @container shell-bar (max-width: 76em) {
   .shell-search { min-width: 0; padding-inline-end: var(--hq-space-sm); }
   .shell-search kbd { display: none; }
+}
+@container shell-bar (max-width: 720px) {
+  .shell-command > .shell-icon { left: 50%; transform: translateX(-50%); }
+  .shell-search { width: var(--hq-size-control-md); padding: 0; }
+  .shell-search > span { display: none; }
 }
 @media (prefers-reduced-motion: reduce) {
   .shell-rail button, .shell-topbar button, .shell-topbar .shell-chevron { transition: none; }
