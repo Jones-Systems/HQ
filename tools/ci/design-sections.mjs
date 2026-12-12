@@ -120,22 +120,29 @@ export function terminateProcessTree(child, signal = 'SIGTERM') {
   }
 }
 
-function waitForProcessGroupGone(child, killGraceMs) {
+function isProcessGroupAlive(pid) {
+  if (process.platform === 'win32' || typeof pid !== 'number') return false;
+  try {
+    process.kill(-pid, 0);
+    return true;
+  } catch (error) {
+    return error?.code !== 'ESRCH';
+  }
+}
+
+function waitForProcessGroupGone(child, deadlineMs) {
   if (process.platform === 'win32' || !child || typeof child.pid !== 'number') return Promise.resolve();
   return new Promise(resolve => {
-    const deadline = Date.now() + killGraceMs;
+    let killed = false;
     const poll = () => {
-      try {
-        process.kill(-child.pid, 0);
-      } catch (error) {
-        if (error?.code === 'ESRCH') return resolve();
-      }
-      if (Date.now() >= deadline) {
+      if (!isProcessGroupAlive(child.pid)) return resolve();
+      if (!killed && Date.now() >= deadlineMs) {
+        killed = true;
         terminateProcessTree(child, 'SIGKILL');
-        return resolve();
+        if (!isProcessGroupAlive(child.pid)) return resolve();
       }
-      const timer = setTimeout(poll, 15);
-      timer.unref?.();
+      // Keep the cleanup timer referenced so Node cannot hit beforeExit before escalation/reap settles.
+      setTimeout(poll, 15);
     };
     poll();
   });
@@ -145,36 +152,41 @@ export function executeAsync(command, extraEnv, { signal, killGraceMs = 2000 } =
   return new Promise(resolve => {
     let settled = false;
     let escalateTimer = null;
+    let abortDeadline = null;
     const chunks = [];
     const child = spawn(command.command, command.args, {
       detached: process.platform !== 'win32',
       stdio: ['ignore', 'pipe', 'pipe'],
       env: { ...process.env, ...extraEnv, ...command.env },
     });
+    const startTermination = () => {
+      if (abortDeadline === null) abortDeadline = Date.now() + killGraceMs;
+      terminateProcessTree(child, 'SIGTERM');
+      if (escalateTimer === null) {
+        const remaining = Math.max(0, abortDeadline - Date.now());
+        escalateTimer = setTimeout(() => {
+          escalateTimer = null;
+          terminateProcessTree(child, 'SIGKILL');
+        }, remaining);
+      }
+    };
     const finish = async result => {
       if (settled) return;
       settled = true;
+      const shouldCleanGroup = Boolean(signal?.aborted || abortDeadline !== null || result.signal || isProcessGroupAlive(child.pid));
+      signal?.removeEventListener('abort', onAbort);
       if (escalateTimer !== null) {
         clearTimeout(escalateTimer);
         escalateTimer = null;
       }
-      signal?.removeEventListener('abort', onAbort);
-      if (signal?.aborted) {
+      if (shouldCleanGroup) {
+        if (abortDeadline === null) abortDeadline = Date.now() + killGraceMs;
         terminateProcessTree(child, 'SIGTERM');
-        await waitForProcessGroupGone(child, killGraceMs);
+        await waitForProcessGroupGone(child, abortDeadline);
       }
       resolve({ ...result, output: Buffer.concat(chunks).toString('utf8') });
     };
-    const onAbort = () => {
-      terminateProcessTree(child, 'SIGTERM');
-      if (escalateTimer === null) {
-        escalateTimer = setTimeout(() => {
-          escalateTimer = null;
-          terminateProcessTree(child, 'SIGKILL');
-        }, killGraceMs);
-        escalateTimer.unref?.();
-      }
-    };
+    const onAbort = () => startTermination();
     if (signal?.aborted) onAbort();
     else signal?.addEventListener('abort', onAbort, { once: true });
     child.stdout?.on('data', chunk => chunks.push(chunk));

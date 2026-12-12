@@ -186,17 +186,21 @@ test('async batch execution bounds total slots, isolates scratch dirs, groups ou
     }), /app: terminated by SIGTERM/);
     assert.deepEqual(readdirSync(scratch), [], 'scratch dirs cleaned up after signal abort');
 
-    // Parent SIGTERM terminates real process-group descendants (with bounded SIGKILL escalation) and cleans scratch.
+    // Parent SIGTERM terminates a leader that exits promptly AND its surviving SIGTERM-ignoring grandchild via SIGKILL escalation, then cleans scratch.
     const signals = new EventEmitter();
     const pidFile = join(scratch, 'grandchild.pid');
     const readyFile = join(scratch, 'grandchild.ready');
+    const grandScript = `
+      const { writeFileSync } = require('node:fs');
+      process.on('SIGTERM', () => {});
+      writeFileSync(${JSON.stringify(pidFile)}, String(process.pid));
+      writeFileSync(${JSON.stringify(readyFile)}, 'ready');
+      setTimeout(() => {}, 60000);
+    `;
     const spawnTreeScript = `
       const { spawn } = require('node:child_process');
-      const { writeFileSync } = require('node:fs');
-      const grand = spawn(process.execPath, ['-e', "process.on('SIGTERM', () => {}); setTimeout(() => {}, 60000);"], { stdio: 'ignore' });
-      writeFileSync(${JSON.stringify(pidFile)}, String(grand.pid));
-      writeFileSync(${JSON.stringify(readyFile)}, 'ready');
-      process.on('SIGTERM', () => {});
+      spawn(process.execPath, ['-e', ${JSON.stringify(grandScript)}], { stdio: 'ignore' });
+      process.on('SIGTERM', () => process.exit(0));
       setTimeout(() => {}, 60000);
     `;
     const runPromise = runSectionsAsync(selected.slice(0, 2), {
@@ -215,19 +219,13 @@ test('async batch execution bounds total slots, isolates scratch dirs, groups ou
     });
     const deadline = Date.now() + 5000;
     while (!existsSync(readyFile) && Date.now() < deadline) await new Promise(resolve => setTimeout(resolve, 10));
-    assert.ok(existsSync(readyFile), 'grandchild fixture became ready');
+    assert.ok(existsSync(readyFile), 'grandchild installed SIGTERM handler and became ready');
     const grandPid = Number(readFileSync(pidFile, 'utf8').trim());
     assert.ok(grandPid > 0);
     signals.emit('SIGTERM');
     await assert.rejects(runPromise, /batch terminated by SIGTERM/);
-    // Grandchild that ignored SIGTERM must have been escalated to SIGKILL and be gone.
-    const waitGone = Date.now() + 2000;
-    let alive = true;
-    while (Date.now() < waitGone) {
-      try { process.kill(grandPid, 0); } catch (error) { if (error?.code === 'ESRCH') { alive = false; break; } }
-      await new Promise(resolve => setTimeout(resolve, 10));
-    }
-    assert.equal(alive, false, 'grandchild process must not survive parent SIGTERM');
+    // Grandchild must already be gone by the time runSectionsAsync rejects (before scratch removal).
+    assert.throws(() => process.kill(grandPid, 0), { code: 'ESRCH' }, 'grandchild must not survive runSectionsAsync settlement');
     assert.equal(signals.listenerCount('SIGTERM'), 0, 'parent signal listeners removed');
     assert.equal(signals.listenerCount('SIGINT'), 0, 'parent signal listeners removed');
     rmSync(pidFile, { force: true });
