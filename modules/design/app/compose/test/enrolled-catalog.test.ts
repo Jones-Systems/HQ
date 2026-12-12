@@ -328,7 +328,29 @@ it('withdraws the current folder on reader loss without clearing saved covers or
   assert.deepEqual(blobs.requested, [a.ref.digest]);
   state.previewFailure = undefined;
   await env.refresh();
-  await retain(first());
+  const fromDiscovery = first();
+  await retain(fromDiscovery);
+  const discoveryRef = () => buildCatalogView(env.service.getState(), { now: Date.now(), adapterLabels: env.adapterLabels })
+    .rows.find(row => row.preview?.digest === b.ref.digest)!.preview!;
+  const scope = env.service.previewScope;
+  const shown = discoveryRef();
+  state.previewFailure = 'conflict';
+  await assert.rejects(env.service.loadPreview(LOCAL_HOST_ID, shown));
+  assert.equal(gallery.peek(fromDiscovery)?.status, 'ready', 'a file conflict in Discovery leaves its sibling alone');
+  state.previewFailure = 'unavailable';
+  await assert.rejects(env.service.loadPreview(LOCAL_HOST_ID, shown));
+  assert.equal(gallery.peek(fromDiscovery), undefined, 'Discovery losing the reader withdraws Projects too');
+  assert.equal(gallery.peek(a.ref)?.status, 'ready');
+  assert.equal(scope.aborted, true);
+  const observed = state.reads;
+  await assert.rejects(env.service.loadPreview(LOCAL_HOST_ID, shown), /current folder preview/);
+  assert.equal(state.reads, observed);
+  state.previewFailure = undefined;
+  await env.refresh();
+  const renewed = discoveryRef();
+  assert.notEqual(renewed, shown);
+  await assert.rejects(env.service.loadPreview(LOCAL_HOST_ID, shown), /current folder preview/);
+  assert.deepEqual(await env.service.loadPreview(LOCAL_HOST_ID, renewed), b.bytes);
 });
 
 it('loads only a current scanned tile through the folder reader and withdraws it without deleting cached names', async (t) => {

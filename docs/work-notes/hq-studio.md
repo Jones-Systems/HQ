@@ -336,6 +336,18 @@ scans. Keep an identical workspace cover. Each Projects controller has
 its own dispatch limit, so unresolved reads may overlap across controllers
 when switching projects.
 
+At `07c6a5a3`, 674 Linux checks and 116 Mac checks passed. Two selected
+Mac runs each passed 14 rows, with two holds and six gaps. Both displayed
+the exact fixture image, withdrew it on Settings refresh, restored it after
+a new scan and withdrew it again when that scan failed in the same renderer.
+Native folder selection and distinct-host qualification remain held.
+
+At `e83bd98a` the Projects reader handled lost folder access, but a failed
+read in Discovery could still leave an image in Projects. Share the loss
+handler below the adapter's cancellation boundary. Bind decoded images and
+outstanding requests to the scan that authorized them. A failure from a
+retired scan cannot clear a new one.
+
 The integration owner keeps synthetic captures in private evidence.
 Only inspected examples move to ignored PR media staging in the task
 checkout. Remove the staging copies after upload and reader verification.

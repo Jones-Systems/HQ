@@ -12,7 +12,7 @@ import type { InteractiveCatalogPort } from './runtime-ports.ts';
 interface LocalBridge {
   call(route: 'catalog.roots' | 'catalog.chooseRoot' | 'catalog.forget', params: Record<string, never>): Promise<readonly CatalogRoot[]>;
   readonly clock: ClockPort;
-  readonly adapter: SourceAdapter;
+  createAdapter(preview: SourceAdapter['readPreview']): SourceAdapter;
   readonly readPreview: SourceAdapter['readPreview'];
   readonly cache: CacheStoragePort;
 }
@@ -37,7 +37,7 @@ class CatalogService extends DiscoveryService {
   #local?: DiscoveryState['catalog'];
   #opening?: Promise<DiscoveryState>;
   #context?: DiscoveryState['context'];
-  #readable = false;
+  #reader: AbortController | undefined;
   #scan = 0;
 
   constructor(options: DiscoveryOptions, root: CatalogRoot | undefined, listed: EnrolledCatalog,
@@ -56,7 +56,7 @@ class CatalogService extends DiscoveryService {
     const local = super.getState();
     if (this.#context !== local.context) {
       this.#context = local.context;
-      this.#readable = false;
+      this.#retireReader();
     } else if (this.#local === local.catalog && this.#listed === listed) {
       this.#state = { ...this.#state, refreshing: local.refreshing, cacheWriteFailed: local.cacheWriteFailed };
       for (const listener of this.#changes) listener();
@@ -96,7 +96,22 @@ class CatalogService extends DiscoveryService {
     return this.#state;
   }
   override refresh() { return this.#refresh(); }
-  get readableRoot() { return this.#readable ? this.#root?.rootId : undefined; }
+  get readableRoot() { return this.#reader ? this.#root?.rootId : undefined; }
+  override get previewScope() { return this.#reader?.signal ?? super.previewScope; }
+
+  override loadPreview(...[host, ref, options]: Parameters<DiscoveryService['loadPreview']>) {
+    if (host !== LOCAL_HOST_ID) return super.loadPreview(host, ref, options);
+    const reader = this.#reader;
+    const generation = this.#state.catalog.sources[host]?.generation;
+    if (!reader || !this.#state.context.hostIds.includes(host) || generation == null ||
+      !Object.values(this.#state.catalog.records).some(({ entry, freshness }) =>
+        entry.hostId === host && entry.rootId === this.readableRoot && freshness.status === 'fresh' &&
+        freshness.generation === generation && entry.previews.includes(ref))) {
+      return Promise.reject(new Error('No current folder preview'));
+    }
+    const signal = options?.signal ? AbortSignal.any([options.signal, reader.signal]) : reader.signal;
+    return super.loadPreview(host, ref, { ...options, signal });
+  }
 
   // A scan replaces the main-process reader. Only an applied result for this
   // context may supply images, even if a rejected scan left the rows unchanged.
@@ -106,40 +121,48 @@ class CatalogService extends DiscoveryService {
     const report = await super.refresh();
     if (this.#scan === scan && this.#context === context && !report.superseded
       && report.results.some(item => item.hostId === LOCAL_HOST_ID && item.outcome === 'applied')) {
-      this.#readable = true;
-      for (const listener of this.#changes) listener();
+      this.#reader = new AbortController();
+      this.update(this.#listed);
     }
     return report;
   }
 
-  async readGalleryPreview(read: SourceAdapter['readPreview'], ref: PreviewRef, signal: AbortSignal) {
-    const scan = this.#scan;
+  async readScanPreview(read: SourceAdapter['readPreview'], ref: PreviewRef, signal: AbortSignal) {
+    const reader = this.#reader;
+    if (!reader) throw new Error('No current folder preview');
     signal.throwIfAborted();
     try { return await read(ref, signal); }
     catch (error) {
       // A lost reader invalidates its other visible and retained tiles too.
       // A late reply belongs to the instance and scan that dispatched it.
-      if (this.#readable && scan === this.#scan && !(error instanceof PreviewFileConflict)) {
+      if (reader === this.#reader && !(error instanceof PreviewFileConflict)) {
         this.withdrawPreviews();
       }
       throw error;
     }
   }
 
+  #retireReader() {
+    const previous = this.#reader;
+    this.#reader = undefined;
+    previous?.abort();
+  }
+
   withdrawPreviews() {
     const scan = ++this.#scan;
-    this.#readable = false;
-    for (const listener of this.#changes) listener();
+    this.#retireReader();
+    this.update(this.#listed);
     return scan;
   }
   override dispose() {
+    this.#retireReader();
     this.#close();
     this.#changes.clear();
     super.dispose();
   }
 }
 
-export function composeEnrolledCatalog({ call, cache, clock, adapter, readPreview }: LocalBridge, registry: Registry) {
+export function composeEnrolledCatalog({ call, cache, clock, createAdapter, readPreview }: LocalBridge, registry: Registry) {
   let roots: readonly CatalogRoot[] = [];
   let localUnavailable = false;
   let listed = PENDING_CATALOG;
@@ -150,7 +173,7 @@ export function composeEnrolledCatalog({ call, cache, clock, adapter, readPrevie
   let unsubscribe: (() => void) | undefined;
   let pending: Promise<void>;
   const { readPort, publish } = createProjectedCatalogReadPort(readRegistry, () => pending,
-    (ref, signal) => service.readGalleryPreview(readPreview, ref, signal));
+    (ref, signal) => service.readScanPreview(readPreview, ref, signal));
   const emit = () => publish(service.getState(), listed.status, localUnavailable,
     stopped || localUnavailable ? undefined : service.readableRoot);
   const adapterLabels: Record<string, { label: string; fake: boolean }> = {
@@ -169,9 +192,12 @@ export function composeEnrolledCatalog({ call, cache, clock, adapter, readPrevie
 
   function build(): CatalogService {
     const root = roots[0];
+    // Both views report lost access through the same scan, below Discovery's
+    // cancellation wrapper. A retired adapter never acts on a new service.
+    const local = createAdapter((ref, signal) => next.readScanPreview(readPreview, ref, signal));
     const next: CatalogService = new CatalogService({
       cache: root ? cache : { ...cache, async readDocument() { return null; } },
-      clock, adapters: { local: adapter }, refreshOnOpen: false,
+      clock, adapters: { local }, refreshOnOpen: false,
       enrollments: root ? [{ hostId: LOCAL_HOST_ID, adapterKey: 'local', label: 'This device', enrolledAt: isoFromMs(clock.now()) }] : [],
     }, root, listed, refresh, () => { if (service === next) stop(); });
     next.subscribe(emit);

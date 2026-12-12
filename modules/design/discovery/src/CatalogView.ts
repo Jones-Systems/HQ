@@ -594,7 +594,8 @@ export function DiscoveryCatalog(props: DiscoveryCatalogProps): ReactElement {
   const [tick, setTick] = useState(0);
   const [viewportEl, setViewportEl] = useState<HTMLDivElement | null>(null);
   const rootRef = useRef<HTMLElement | null>(null);
-  const cache = useMemo(() => createUrlCache(), []);
+  // A matching digest from a retired folder or context cannot authorize its old URL.
+  const cache = useMemo(() => createUrlCache(), [service, service.previewScope]);
   const focusRequest = useRef<number | null>(null);
   const returnFocus = useRef<HTMLElement | null>(null);
   const pendingRef = useRef(false);

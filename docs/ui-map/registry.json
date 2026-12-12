@@ -6361,7 +6361,7 @@
    ],
    "states": [
     "Opening reads the saved snapshot. Enrolled folders can refresh separately in the background. Refresh, host notices, Retry and Dismiss report results and last known freshness",
-    "View switches between a windowed Grid with lazy previews and the Explore deck. Filter by name or path, narrow to a host or Show all. The count reflects the active filter. Loading shows skeletons before results or an empty state",
+    "View switches between a windowed Grid with lazy previews and the Explore deck. Projects and Discovery share one local reader. Losing folder access clears both views’ local previews until a successful scan. Saved covers remain available. Filter by name or path, narrow to a host or Show all. The count reflects the active filter. Loading shows skeletons before results or an empty state",
     "Open a card for details. Save for Taste requests a place in the queue. The toast distinguishes added, already waiting and full, and offers Open Taste. No rating or source write follows from browsing",
     "Link to project… requires an injected callback. Desktop omits it",
     "Local discovery and verified Gallery and Jones snapshots share the catalog. A partial or unavailable read is explicit. Refresh rereads saved inventory. Refresh remote enrollments in Settings"

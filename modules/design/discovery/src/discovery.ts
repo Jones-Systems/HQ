@@ -118,6 +118,8 @@ export class DiscoveryService {
     return () => { this.#listeners.delete(listener); };
   }
 
+  /** In-memory identity of the scope that may display decoded preview URLs. */
+  get previewScope(): AbortSignal { return this.#contextController.signal; }
   get previewStats() { return this.#previews.stats; }
   get previewCache(): PreviewCache { return this.#previewCache; }
 

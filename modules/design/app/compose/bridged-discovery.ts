@@ -77,11 +77,11 @@ function localBridge(transport: DesignServiceTransport | undefined, afterWrite?:
     signal.throwIfAborted();
     return call('catalog.preview', { ref });
   };
-  const adapter = new LocalDirectoryAdapter({
+  const createAdapter = (preview = readPreview) => new LocalDirectoryAdapter({
     snapshot: async () => call('catalog.snapshot', {}),
-    preview: readPreview,
+    preview,
   });
-  return { call, cache, adapter, clock, readPreview };
+  return { call, cache, createAdapter, clock, readPreview };
 }
 
 /** The durable workspace passes its registry directly. It never supplies fixture adapters. */
@@ -109,11 +109,11 @@ export async function createBridgedDiscovery(transport: DesignServiceTransport |
     hostIds.add(source.hostId);
   }
   let catalogReader: CachedCatalogReadPort | undefined;
-  const { call, cache, adapter } = localBridge(transport, () => catalogReader?.reload());
+  const { call, cache, createAdapter } = localBridge(transport, () => catalogReader?.reload());
   let roots: readonly CatalogRoot[] = await call('catalog.roots', {});
   const clear = () => cache.writeDocument(CATALOG_CACHE_KEY, serializeCatalogCache(EMPTY_CATALOG, isoFromMs(clock.now())));
   if (roots.length === 0) await clear();
-  const adapters: Record<string, SourceAdapter> = { local: adapter, ...Object.fromEntries(sources.map((source) => [source.adapterKey, source.adapter])) };
+  const adapters: Record<string, SourceAdapter> = { local: createAdapter(), ...Object.fromEntries(sources.map((source) => [source.adapterKey, source.adapter])) };
   const hostLabels = { [LOCAL_HOST_ID]: 'This device', ...Object.fromEntries(sources.map((source) => [source.hostId, source.label])) };
   const adapterLabels: Record<string, { label: string; fake: boolean }> = { local: { label: 'Local directory', fake: false },
     ...Object.fromEntries(sources.map((source) => [source.adapterKey, { label: source.label, fake: true }])) };
