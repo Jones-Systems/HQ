@@ -3,6 +3,7 @@
 
 .wiki-view .wiki-topics {
   max-width: 760px;
+  margin-inline: auto;
 }
 
 .wiki-view .wiki-topics-header {
@@ -51,8 +52,7 @@
 
 .wiki-view .wiki-segment[aria-pressed="true"] {
   background: var(--hq-surface-raised);
-  box-shadow: var(--hq-shadow-raised);
-  color: var(--hq-text);
+  color: var(--wiki-accent);
 }
 
 .wiki-view .wiki-segment:focus-visible {
@@ -100,17 +100,25 @@
   min-height: 32px;
 }
 
-.wiki-view .wiki-toggle,
-.wiki-view .wiki-toggle-spacer {
-  display: inline-flex;
+.wiki-view .wiki-topic-branch {
+  display: flex;
+  gap: var(--hq-space-sm);
   align-items: center;
-  justify-content: center;
+  margin-bottom: var(--hq-space-sm);
+  overflow-wrap: anywhere;
+}
+
+.wiki-view .wiki-topic-branch svg,
+.wiki-view .wiki-toggle-icon,
+.wiki-view .wiki-toggle-spacer {
   flex: none;
-  width: 28px;
-  height: 28px;
+  width: 18px;
+  height: 18px;
 }
 
 .wiki-view .wiki-toggle {
+  width: 100%;
+  text-align: left;
   padding: 0;
   border: 0;
   border-radius: var(--hq-radius-sm);
@@ -134,10 +142,14 @@
 }
 
 .wiki-view .wiki-topic-label {
+  color: var(--wiki-text);
+  overflow-wrap: anywhere;
   font: 600 14px/20px var(--hq-font-family-sans);
 }
 
 .wiki-view .wiki-topic-head .wiki-badge {
+  margin-left: auto;
+  flex: none;
   font-variant-numeric: tabular-nums;
 }
 

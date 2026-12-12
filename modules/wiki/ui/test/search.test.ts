@@ -5,7 +5,7 @@ import { createSyntheticService } from '../fixtures/synthetic.ts';
 import { createWikiView } from '../src/index.ts';
 import { filterChip, searchInput } from './chrome.ts';
 import { all, byText, click, one, submit, textOf, typeInto } from './render.ts';
-import { ERROR_CASES, deferred, launch, override, release, spy, validating } from './support.ts';
+import { ERROR_CASES, deferred, fail, launch, override, release, spy, validating } from './support.ts';
 
 const input = searchInput;
 const pressed = (container: HTMLElement, repo: string): string | null => filterChip(container, repo).getAttribute('aria-pressed');
@@ -79,6 +79,46 @@ test('with no repository selected nothing is searched and the reason is shown', 
   await app.unmount();
 });
 
+test('a failed live query labels the last results and leaves Retry usable', async () => {
+  const base = createSyntheticService();
+  let refused = false;
+  const service = override(base, {
+    search: (request) => {
+      if (request.query === 'cash' && !refused) {
+        refused = true;
+        return Promise.resolve(fail('unavailable', 'index-unavailable'));
+      }
+      return base.search(request);
+    },
+  });
+  const app = await launch({ destination: 'search?q=pricing', service });
+  try {
+    await search(app.container, 'cash');
+    const warning = one(app.container, '.wiki-ready [data-state="error"]');
+    assert.match(textOf(warning), /last results for “pricing”/);
+    assert.equal(all(app.container, '.wiki-hit').length, 5);
+    const retry = byText(warning, 'button', 'Retry');
+    assert.notEqual(retry.getAttribute('aria-disabled'), 'true');
+    await click(retry);
+    assert.equal(app.container.querySelector('.wiki-ready [data-state="error"]'), null);
+    assert.equal(textOf(one(app.container, '.wiki-hit-title')), 'Cash flow');
+  } finally { await app.unmount(); }
+});
+
+test('a new repository scope never shows retained hits from an excluded repository', async () => {
+  const base = createSyntheticService();
+  const pending = deferred<Awaited<ReturnType<typeof base.search>>>();
+  const service = override(base, { search: (request) => request.namespaces ? pending.promise : base.search(request) });
+  const app = await launch({ destination: 'search?q=pricing', service });
+  try {
+    assert.equal(all(app.container, '.wiki-hit').length, 5);
+    await click(filterChip(app.container, 'appdev'));
+    assert.equal(all(app.container, '.wiki-hit').length, 0);
+    await release(pending, await base.search({ query: 'pricing', namespaces: ['bl'] }));
+    assert.deepEqual(all(app.container, '.wiki-hit').map((hit) => hit.dataset.namespace), ['bl', 'bl', 'bl']);
+  } finally { await app.unmount(); }
+});
+
 test('long queries are clamped to 256 code points, not by an HTML maxlength', async () => {
   const app = await launch();
   const box = input(app.container);
@@ -136,14 +176,15 @@ test('exact name matches show resolved pages and keep ambiguity visible', async 
   await app.unmount();
 
   const pricing = await launch({ destination: 'search?q=pricing' });
-  const goto = all(pricing.container, '[data-section="alias-matches"] .wiki-goto');
-  assert.deepEqual(goto.map((button) => [textOf(one(button, '.wiki-goto-title')), textOf(one(button, '.wiki-ns')), textOf(one(button, '.wiki-hit-folder'))]).sort(), [
+  const exact = '.wiki-hit[data-match="exact"]';
+  assert.equal(all(pricing.container, '.wiki-goto').length, 0, 'a ranked exact match has no duplicate shortcut');
+  assert.deepEqual(all(pricing.container, exact).map((hit) => [textOf(one(hit, '.wiki-hit-title')), textOf(one(hit, '.wiki-ns')), textOf(one(hit, '.wiki-hit-folder'))]).sort(), [
     ['Pricing', 'App Development', 'research'],
     ['Pricing', 'BusinessLessons', 'lessons'],
   ]);
   for (const [index, destination] of ['page/bl/lessons/pricing.md', 'page/appdev/research/pricing.md'].entries()) {
-    const target = all(pricing.container, '[data-section="alias-matches"] .wiki-goto').find((button) => textOf(one(button, '.wiki-ns')) === (index === 0 ? 'BusinessLessons' : 'App Development'))!;
-    await click(target);
+    const target = all(pricing.container, exact).find((hit) => textOf(one(hit, '.wiki-ns')) === (index === 0 ? 'BusinessLessons' : 'App Development'))!;
+    await click(one(target, '.wiki-hit-title'));
     assert.equal(pricing.requested.at(-1), destination, 'each exact match opens its own page');
     await click(one(pricing.container, 'button[aria-label="Back"]'));
   }

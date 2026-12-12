@@ -1,7 +1,7 @@
 // Topic tree for one repository: a segmented repository control, a live filter that keeps the ancestors of matches,
 // chevron disclosures that open with a short height animation, and page rows named by their file.
 
-import { createElement as h, useMemo, useState, type KeyboardEvent, type ReactElement, type ReactNode } from 'react';
+import { createElement as h, useMemo, useRef, useState, type KeyboardEvent, type ReactElement, type ReactNode } from 'react';
 import { NAMESPACES, pageKeyId, type PageKey, type Topic, type TopicList, type WikiNamespace } from '../../contract/src/index.ts';
 import type { ViewCtx } from './context.ts';
 import { ErrorNotice, Notice, Skeleton } from './feedback.ts';
@@ -11,6 +11,9 @@ import { useResource } from './load.ts';
 import { useOutageToasts } from './outage.ts';
 import { recoveryActions } from './recovery.ts';
 import { topicsResource } from './resources.ts';
+import { usableQuery } from './search-data.ts';
+import { useIndexChange } from './status.ts';
+import { IndexNote } from './view-status.ts';
 import { buildTopicTree, countShown, filterWords, markPieces, showTopics, topicPageLabel, type ShownTopic, type TopicNode } from './topic-tree.ts';
 
 /** Levels of the tree that start open. */
@@ -49,7 +52,7 @@ function PageRow(props: { readonly ctx: ViewCtx; readonly topic: Topic; readonly
     { className: 'wiki-topic-page', 'data-match': props.matched ? 'true' : undefined },
     h(
       'button',
-      { type: 'button', className: 'wiki-topic-page-button', 'data-target': 'page', onClick: () => ctx.openPage(pageKey) },
+      { type: 'button', className: 'wiki-topic-page-button', 'data-return-key': `topic-page/${props.topic.id}/${pageKeyId(pageKey)}`, 'data-target': 'page', onClick: () => ctx.openPage(pageKey) },
       h('span', { className: 'wiki-page-name' }, h(Marked, { text: topicPageLabel(props.topic, pageKey), words: props.words })),
       folder === '' ? null : h('span', { className: 'wiki-page-folder' }, h(Marked, { text: folder, words: props.words })),
     ),
@@ -77,22 +80,19 @@ function Node(props: {
   const expandable = node.children.length > 0 || node.pages.length > 0;
   const expanded = expandable && isOpen(topic.id);
   const hidden = topic.pageCount - topic.pages.length;
+  const label = h('span', { className: 'wiki-topic-label' }, h(Marked, { text: topic.label, words }));
+  const count = h('span', { className: 'wiki-badge', 'data-count': topic.pageCount }, `${topic.pageCount} ${topic.pageCount === 1 ? 'page' : 'pages'}`);
   return h(
     'li',
     { className: 'wiki-topic', 'data-topic-id': topic.id, 'data-expanded': String(expanded), 'data-match': node.labelMatch ? 'true' : undefined },
-    h(
-      'div',
-      { className: 'wiki-topic-head' },
-      expandable
-        ? h(
-            'button',
-            { type: 'button', className: 'wiki-toggle', 'aria-expanded': expanded, 'aria-label': `${expanded ? 'Collapse' : 'Expand'} ${topic.label}`, onClick: () => toggle(topic.id) },
-            h(Icon, { name: 'chevron-right', className: 'wiki-toggle-icon' }),
-          )
-        : h('span', { className: 'wiki-toggle-spacer', 'aria-hidden': 'true' }),
-      h('span', { className: 'wiki-topic-label' }, h(Marked, { text: topic.label, words })),
-      h('span', { className: 'wiki-badge', 'data-count': topic.pageCount }, `${topic.pageCount} ${topic.pageCount === 1 ? 'page' : 'pages'}`),
-    ),
+    expandable
+      ? h(
+          'button',
+          { type: 'button', className: 'wiki-topic-head wiki-toggle', 'aria-expanded': expanded,
+            'aria-label': `${expanded ? 'Collapse' : 'Expand'} ${topic.label}, ${topic.pageCount} ${topic.pageCount === 1 ? 'page' : 'pages'}`, onClick: () => toggle(topic.id) },
+          h(Icon, { name: 'chevron-right', className: 'wiki-toggle-icon' }), label, count,
+        )
+      : h('div', { className: 'wiki-topic-head' }, h('span', { className: 'wiki-toggle-spacer', 'aria-hidden': 'true' }), label, count),
     expanded
       ? h(
           'div',
@@ -108,6 +108,7 @@ function Node(props: {
                   node.pages.map((key) => h(PageRow, { key: pageKeyId(key), ctx, topic, pageKey: key, words, matched: node.pageMatches.has(pageKeyId(key)) })),
                   hidden > 0 ? h('li', { key: '…more', className: 'wiki-muted wiki-topic-more' }, `and ${hidden} more`) : null,
                 ),
+            hidden > 0 ? h('button', { type: 'button', className: 'wiki-text-button', onClick: ctx.focusSearch }, 'Find more pages in Wiki search') : null,
             node.children.length === 0
               ? null
               : h(
@@ -124,36 +125,58 @@ function Node(props: {
 /** Arrow keys move between the disclosures and page rows; → opens and ← closes the topic under focus. */
 function onTreeKeys(event: KeyboardEvent<HTMLElement>): void {
   const keys = ['ArrowDown', 'ArrowUp', 'Home', 'End', 'ArrowRight', 'ArrowLeft'];
-  if (!keys.includes(event.key)) return;
+  if (!keys.includes(event.key) || event.altKey || event.metaKey || event.ctrlKey || event.nativeEvent.isComposing) return;
   const items = Array.from(event.currentTarget.querySelectorAll<HTMLElement>('button.wiki-toggle, button.wiki-topic-page-button'));
-  const current = items.findIndex((item) => item === document.activeElement);
+  const current = items.findIndex((item) => item === event.target);
   if (current < 0) return;
   const here = items[current]!;
   if (event.key === 'ArrowRight' || event.key === 'ArrowLeft') {
-    if (!here.classList.contains('wiki-toggle')) return;
+    const toggle = here.classList.contains('wiki-toggle');
     const open = here.getAttribute('aria-expanded') === 'true';
-    if ((event.key === 'ArrowRight') === open) return;
-    event.preventDefault();
-    here.click();
+    if (toggle && (event.key === 'ArrowRight') !== open) {
+      event.preventDefault();
+      here.click();
+    } else if (event.key === 'ArrowRight' && open) {
+      event.preventDefault();
+      items[current + 1]?.focus();
+    } else if (event.key === 'ArrowLeft') {
+      const topic = here.closest('.wiki-topic');
+      const parent = toggle ? topic?.parentElement?.closest('.wiki-topic') : topic;
+      const head = parent?.querySelector<HTMLElement>(':scope > .wiki-toggle');
+      if (head) {
+        event.preventDefault();
+        head.focus();
+      }
+    }
     return;
   }
   event.preventDefault();
+  if (event.key === 'ArrowUp' && current === 0) {
+    here.closest('.wiki-topics-body')?.querySelector<HTMLElement>('.wiki-topics-filter')?.focus();
+    return;
+  }
   const next = event.key === 'Home' ? 0 : event.key === 'End' ? items.length - 1 : Math.min(items.length - 1, Math.max(0, current + (event.key === 'ArrowDown' ? 1 : -1)));
   items[next]?.focus();
 }
 
 function Tree(props: { readonly ctx: ViewCtx; readonly list: TopicList }): ReactElement {
   const { ctx } = props;
-  const roots = useMemo(() => buildTopicTree(props.list.topics), [props.list]);
+  const filter = useRef<HTMLInputElement | null>(null);
+  const [topicId, setTopicId] = useState(ctx.place.topicId);
+  const tree = useMemo(() => buildTopicTree(props.list.topics), [props.list]);
+  const branch = tree.find((node) => node.topic.id === topicId);
+  const roots = useMemo(() => branch ? [branch] : tree, [tree, branch]);
   const depths = useMemo(() => depthsOf(roots, 0, new Map()), [roots]);
-  const [query, setQuery] = useState('');
-  const [state, setState] = useState<TreeState>({ choices: new Map(), query: '', entering: new Set() });
+  const [state, setState] = useState<TreeState>(() => ({ choices: ctx.place.topics?.choices ?? new Map(), query: ctx.place.topics?.query ?? '', entering: new Set() }));
+  const { query, choices, entering } = state;
+  const change = (next: TreeState): void => {
+    ctx.place.topics = { query: next.query, choices: next.choices };
+    setState(next);
+  };
+  const setQuery = (next: string): void => change({ query: next, choices: new Map(), entering: new Set() });
   const words = useMemo(() => filterWords(query), [query]);
   const shown = useMemo(() => showTopics(roots, query), [roots, query]);
   const filtering = words.length > 0;
-  // A choice made under another filter no longer applies.
-  const choices = state.query === query ? state.choices : new Map<string, boolean>();
-  const entering = state.query === query ? state.entering : new Set<string>();
   const isOpen = (id: string): boolean => choices.get(id) ?? (filtering || (depths.get(id) ?? 0) < DEFAULT_OPEN_DEPTH);
 
   const apply = (ids: readonly string[], open: boolean): void => {
@@ -163,21 +186,28 @@ function Tree(props: { readonly ctx: ViewCtx; readonly list: TopicList }): React
       if (open && !isOpen(id)) opened.add(id);
       next.set(id, open);
     }
-    setState({ choices: next, query, entering: opened });
+    change({ choices: next, query, entering: opened });
   };
   const toggle = (id: string): void => apply([id], !isOpen(id));
 
   if (roots.length === 0) {
-    return h(Notice, { tone: 'neutral', variant: 'empty', title: `No topics in ${namespaceLabel(props.list.namespace)}.`, live: 'off', data: { 'data-state': 'empty' } }, 'Topics appear once the repository has been indexed.');
+    return h(Notice, { tone: 'neutral', variant: 'empty', title: `No topics in ${namespaceLabel(props.list.namespace)}.`, live: 'off', data: { 'data-state': 'empty' },
+      actions: [{ label: 'Search the Wiki', onAction: ctx.focusSearch, icon: 'search' }, { label: 'Wiki home', onAction: ctx.openHome }] },
+    'Search by title or text, or check the index on Wiki home.');
   }
   const matches = countShown(shown);
   const ids = idsOf(shown);
   let body: ReactNode;
   if (shown.length === 0) {
+    const term = usableQuery(query);
     body = h(
       Notice,
-      { tone: 'neutral', variant: 'empty', title: `No topics match “${query.trim()}”`, live: 'off', data: { 'data-state': 'no-match' }, actions: [{ label: 'Clear filter', onAction: () => setQuery('') }] },
-      'Try fewer words, or check the spelling.',
+      { tone: 'neutral', variant: 'empty', title: `No topics match “${query.trim()}”`, live: 'polite', data: { 'data-state': 'no-match' },
+        actions: [
+          { label: 'Clear filter', onAction: () => { setQuery(''); filter.current?.focus(); } },
+          ...(term === null ? [] : [{ label: 'Search page text', onAction: () => ctx.openSearch(term, { namespace: props.list.namespace }) }]),
+        ] },
+      'The filter checks topic names and the pages listed here.',
     );
   } else {
     body = h(
@@ -189,19 +219,30 @@ function Tree(props: { readonly ctx: ViewCtx; readonly list: TopicList }): React
   return h(
     'div',
     { className: 'wiki-topics-body' },
+    branch === undefined ? null : h('div', { className: 'wiki-topic-branch' },
+      h('button', { type: 'button', className: 'wiki-text-button', onClick: () => {
+        delete ctx.place.topicId;
+        setTopicId(undefined);
+        setQuery('');
+        filter.current?.focus();
+      } }, 'All topics'),
+      h(Icon, { name: 'chevron-right' }),
+      h('strong', null, branch.topic.label)),
     h(
       'div',
       { className: 'wiki-topics-tools' },
       h('input', {
+        ref: filter,
         type: 'search',
         name: 'filter',
         className: 'wiki-input wiki-topics-filter',
         'aria-label': 'Filter topics',
-        placeholder: 'Filter topics',
+        placeholder: 'Filter topics and listed pages',
         autoComplete: 'off',
         value: query,
         onChange: (event) => setQuery(event.target.value.slice(0, 200)),
         onKeyDown: (event) => {
+          if (event.nativeEvent.isComposing || event.altKey || event.ctrlKey || event.metaKey) return;
           if (event.key === 'Escape' && query !== '') {
             event.preventDefault();
             event.stopPropagation();
@@ -239,6 +280,7 @@ function TopicsLoading(): ReactElement {
 function TopicsBody(props: { readonly ctx: ViewCtx; readonly namespace: WikiNamespace }): ReactElement {
   const { ctx, namespace } = props;
   const list = useResource(topicsResource(ctx.service, namespace), ctx.cache);
+  useIndexChange(ctx, [namespace], list.retry);
   const retry = useOutageToasts(ctx, list);
   if (list.value !== undefined) {
     return h(
@@ -269,6 +311,7 @@ export function TopicsView(props: { readonly ctx: ViewCtx; readonly namespace: W
         ),
       ),
     ),
+    h(IndexNote, { ctx, scope: [namespace] }),
     // Keyed by namespace so the filter and expansion state never leak between repositories.
     h(TopicsBody, { key: namespace, ctx, namespace }),
   );

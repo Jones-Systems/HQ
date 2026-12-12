@@ -19,7 +19,9 @@ function HistoryAction(props: { readonly label: string; readonly icon: 'back' | 
     onMouseEnter: () => setDismissed(false), onFocus: () => setDismissed(false),
     onKeyDown: (event) => { if (event.key === 'Escape' && props.blocked) { event.preventDefault(); event.stopPropagation(); setDismissed(true); } },
   },
-    h('button', { type: 'button', className: 'wiki-icon-button', 'aria-label': props.label, disabled: props.blocked, onClick: () => { if (!props.blocked) props.onAction(); } }, h(Icon, { name: props.icon })),
+    h('button', { type: 'button', className: 'wiki-icon-button', 'aria-label': props.label, disabled: props.blocked,
+      title: props.blocked ? undefined : `${props.label} · Alt + ${props.icon === 'back' ? '←' : '→'}`,
+      onClick: () => { if (!props.blocked) props.onAction(); } }, h(Icon, { name: props.icon })),
     props.blocked ? h('span', { id, className: 'wiki-nav-reason', role: 'tooltip' }, props.reason) : null);
 }
 

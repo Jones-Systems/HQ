@@ -20,10 +20,23 @@ the shell persist `d`; the view keeps its own in-session history either way. Sty
 
 ## What it shows
 
-Home (display names, ref/commit/commitTime/indexedAt, graph freshness, remote freshness unknown); search with
-`clampQuery`, repository filter, snippets, total/truncated and exact name matches via `resolveAlias`; reader
-(namespace/path/commit provenance, ordinary fields, parsed AST or verbatim raw `pre` with its reason, out-links,
-backlinks); topics tree (`parentId`, counts, previews); disambiguation; session history (back/forward/list).
+- **Home** offers starting pages from the existing topic previews, then recent pages. A topic shortcut opens its
+  branch. All topics restores the tree. The repository cards distinguish local index state from the last remote
+  comparison. Check status uses the two read methods. It cannot start an index build or fetch a repository.
+- **Search** uses one field in the top bar. Press `/` outside a text field to focus it. Suggestions become live
+  results on the search page. Arrow keys move between the query and hits. An exact match inside the ranked
+  results has an Exact name label. An ambiguous name offers a choice of pages with repository and path.
+- **Topics** supports filtering, up/down to move and left/right to collapse, expand or move between levels.
+  A filter without matches can search page text in the same repository.
+- **Reader** keeps fields, path and provenance in Page details. On wide screens headings, backlinks and
+  outgoing links share a side rail. In a narrower article the same sections follow the text, with jump buttons
+  and Back to reading. The page graph combines resolved outgoing links with the available backlinks by page key.
+  It discloses partial results and makes no extra reads to draw or filter the graph. Escape clears its filter,
+  then closes it. The optional Find in Work action uses the shell integration described in the [assembly](../app/README.md).
+- **History** keeps scroll position, selected links, graph, topic choices and search scope per visit in memory.
+  Alt+Left and Alt+Right move within the Wiki when that direction is available outside a text field. The shell
+  retains its own return shortcut at the history boundary.
+
 Every request has loading and per-code error states (`invalid-input`, `not-found`, `unavailable` with
 `source-unavailable` / `index-unavailable`, `internal`, plus rejected/malformed responses), and a sequence guard
 discards any response that is not for the latest request. Responses are re-validated with the contract validators.
@@ -75,8 +88,8 @@ New, found while building (at the severity I would assign; none implemented):
 - **P4** UI: `home` is a UI convention, so an empty-string destination shows the unrecognised notice.
 - **P4** UI: rendering cost for very large pages (up to 200,000 AST nodes) and 500-topic trees is unmeasured;
   responses are validated again in the view.
-- **P4** UI: focus moves to the main region after navigation but there is no screen-reader or narrow-viewport
-  verification.
+- **P4** UI: heading and return focus have synthetic coverage. Screen-reader and narrow-viewport behavior
+  still need verification in the desktop shell.
 
 ## Packaging obligations for the held integration owner (not done here)
 

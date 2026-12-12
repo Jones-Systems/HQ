@@ -6,7 +6,7 @@ import { pageKeyEquals, type PageKey, type WikiNamespace } from '../../contract/
 import type { Shown } from './chrome.ts';
 import type { ViewCtx } from './context.ts';
 import { StatusChip } from './feedback.ts';
-import { excerpt } from './format.ts';
+import { excerpt, namespaceLabel } from './format.ts';
 import { Icon } from './icons.ts';
 import type { RepoRow, WikiStatus } from './status.ts';
 
@@ -35,14 +35,14 @@ export function Sidebar(props: {
   readonly status: WikiStatus;
   readonly shown: Shown;
   readonly open: boolean;
-  /** Called after any item opens something, so a narrow overlay can close. */
-  readonly onChoose: () => void;
+  readonly onClose: () => void;
 }): ReactElement {
   const { ctx, shown, status } = props;
   const recent = ctx.session.recent().slice(0, SIDEBAR_RECENT);
   const choose = (action: () => void) => (): void => {
+    // Restore the trigger even when choosing the current destination is a no-op.
+    if (props.open) props.onClose();
     action();
-    props.onChoose();
   };
   const currentPage = shown.view === 'page' ? shown.key : null;
   const topicsOf: WikiNamespace | null = shown.view === 'topics' ? shown.namespace : null;
@@ -50,8 +50,20 @@ export function Sidebar(props: {
 
   return h(
     'nav',
-    { className: 'wiki-sidebar', id: props.id, 'aria-label': 'Wiki', 'data-open': String(props.open) },
-    h('div', { className: 'wiki-sidebar-head' }, h('span', { className: 'wiki-sidebar-title' }, 'Wiki')),
+    { className: 'wiki-sidebar', id: props.id, 'aria-label': 'Wiki', 'data-open': String(props.open),
+      onKeyDown: (event) => {
+        if (!props.open || event.key !== 'Tab') return;
+        const items = event.currentTarget.querySelectorAll<HTMLButtonElement>('button');
+        const first = items[0];
+        const last = items[items.length - 1];
+        if (event.target !== (event.shiftKey ? first : last)) return;
+        event.preventDefault();
+        (event.shiftKey ? last : first)?.focus();
+      },
+    },
+    h('div', { className: 'wiki-sidebar-head' },
+      h('span', { className: 'wiki-sidebar-title' }, 'Wiki'),
+      props.open ? h('button', { type: 'button', className: 'wiki-icon-button', 'aria-label': 'Close navigation', onClick: props.onClose }, h(Icon, { name: 'close' })) : null),
     h(
       'button',
       { type: 'button', className: 'wiki-side-item', 'data-side': 'home', 'aria-current': shown.view === 'home' ? 'page' : undefined, onClick: choose(ctx.openHome) },
@@ -63,7 +75,7 @@ export function Sidebar(props: {
       { id: `${props.id}-repositories`, title: 'Repositories' },
       h(
         'ul',
-        { className: 'wiki-side-list' },
+        { className: 'wiki-side-list', 'aria-label': 'Repositories' },
         status.rows.map((item) => {
           const summary = repoSummary(item);
           return h(
@@ -102,6 +114,8 @@ export function Sidebar(props: {
             recent.map((item) => {
               const title = excerpt(item.title, 60);
               const key: PageKey = item.key;
+              const detail = `${namespaceLabel(key.namespace)} · ${key.path}`;
+              const duplicate = recent.some((other) => other !== item && excerpt(other.title, 60) === title);
               return h(
                 'li',
                 { key: `${key.namespace}/${key.path}` },
@@ -112,10 +126,11 @@ export function Sidebar(props: {
                     className: 'wiki-side-item wiki-side-recent',
                     'data-side': 'recent',
                     'aria-current': currentPage !== null && pageKeyEquals(currentPage, key) ? 'page' : undefined,
-                    title: `${title} · ${key.path}`,
+                    title: `${title} · ${detail}`,
+                    'aria-label': `${title}, ${detail}`,
                     onClick: choose(() => ctx.openPage(key)),
                   },
-                  h('span', { className: 'wiki-side-name' }, title),
+                  h('span', { className: 'wiki-side-name' }, title, duplicate ? h('small', { className: 'wiki-recent-scope' }, detail) : null),
                 ),
               );
             }),

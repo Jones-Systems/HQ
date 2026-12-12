@@ -3,7 +3,20 @@
 // view. Memory only: nothing is written to storage, and it ends with the window.
 
 import { NAMESPACES, pageKeyEquals, type PageKey, type WikiNamespace } from '../../contract/src/index.ts';
-import type { NavState } from './history.ts';
+import type { HistoryEntry, NavState } from './history.ts';
+
+/** Transient reading position. Dropped with its history entry, even if a new branch revisits the same URL. */
+export interface WikiPlace {
+  scrollTop: number;
+  focusKey?: string;
+  repos?: readonly WikiNamespace[];
+  topicId?: string;
+  topics?: { readonly query: string; readonly choices: ReadonlyMap<string, boolean> };
+  graph?: { readonly filter: string; readonly limit: number; readonly origin: number };
+  reading?: { readonly offset: number; readonly section: string };
+  railScroll?: number;
+  linksExpanded?: boolean;
+}
 
 export interface RecentPage {
   readonly key: PageKey;
@@ -24,9 +37,7 @@ export interface WikiSession {
   /** A title seen for `key` this session (reader, search hit or backlink), for labels that only have a key. */
   titleOf(key: PageKey): string | undefined;
   rememberTitle(key: PageKey, title: string): void;
-  /** Scroll offset for a view, keyed by the caller (usually history index and destination). */
-  scrollFor(id: string): number | undefined;
-  saveScroll(id: string, top: number): void;
+  place(entry: HistoryEntry): WikiPlace;
   /** True while the host is failing after content was shown, so the view raises one toast per outage. */
   outage: boolean;
   subscribe(listener: () => void): () => void;
@@ -34,12 +45,11 @@ export interface WikiSession {
 
 export const MAX_RECENT = 12;
 const MAX_TITLES = 500;
-const MAX_SCROLL = 200;
 
 export function createWikiSession(now: () => number = () => Date.now()): WikiSession {
   let recent: readonly RecentPage[] = [];
   const titles = new Map<string, string>();
-  const scroll = new Map<string, number>();
+  const places = new WeakMap<HistoryEntry, WikiPlace>();
   const listeners = new Set<() => void>();
   const id = (key: PageKey): string => `${key.namespace}\u0000${key.path}`;
   const bounded = <K, V>(map: Map<K, V>, max: number): void => {
@@ -67,11 +77,12 @@ export function createWikiSession(now: () => number = () => Date.now()): WikiSes
       titles.set(id(key), title);
       bounded(titles, MAX_TITLES);
     },
-    scrollFor: (key) => scroll.get(key),
-    saveScroll(key, top) {
-      scroll.delete(key);
-      scroll.set(key, Math.max(0, Math.round(top)));
-      bounded(scroll, MAX_SCROLL);
+    place(entry) {
+      const existing = places.get(entry);
+      if (existing !== undefined) return existing;
+      const place = { scrollTop: 0 };
+      places.set(entry, place);
+      return place;
     },
     outage: false,
     subscribe(listener) {

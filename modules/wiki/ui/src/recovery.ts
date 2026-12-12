@@ -6,19 +6,6 @@ import type { ViewCtx } from './context.ts';
 import { errorRecovery } from './format.ts';
 import type { NoticeAction } from './feedback.ts';
 
-/**
- * Back for a view that has no history handle of its own. A context that offers `back` uses it; otherwise this presses
- * the chrome's own Back button (the view's contract names it "Back"). Null when there is no earlier entry.
- */
-export function backOf(ctx: ViewCtx): (() => void) | null {
-  const native = (ctx as { readonly back?: unknown }).back;
-  if (typeof native === 'function') return native as () => void;
-  if ((ctx.session.nav?.index ?? 0) <= 0) return null;
-  return () => {
-    document.querySelector<HTMLButtonElement>('.wiki-view button[aria-label="Back"]')?.click();
-  };
-}
-
 export function recoveryActions(
   ctx: ViewCtx,
   error: WikiError,
@@ -33,10 +20,7 @@ export function recoveryActions(
     } else if (step === 'search') {
       const term = options.searchFor;
       if (term !== undefined) actions.push({ label: `Search for “${term}”`, icon: 'search', onAction: () => ctx.openSearch(term) });
-    } else {
-      const back = backOf(ctx);
-      if (back !== null) actions.push({ label: 'Back', icon: 'back', onAction: back });
-    }
+    } else if (ctx.back !== null) actions.push({ label: 'Back', icon: 'back', onAction: ctx.back });
   }
   return actions;
 }

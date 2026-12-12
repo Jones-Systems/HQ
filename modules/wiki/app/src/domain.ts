@@ -2,7 +2,7 @@
 // Pure of side effects and of `node:*`, so it loads under the Node test runner; the stylesheet import lives in index.ts.
 
 import { createElement as h, type ComponentType, type ReactElement } from 'react';
-import { WikiSetupGate, createWikiView, type WikiToastPort } from '../../ui/src/index.ts';
+import { WikiSetupGate, createWikiView, type WikiToastPort, type WikiWorkLookup } from '../../ui/src/index.ts';
 import { createWikiClient } from './client.ts';
 import type { WikiHostPort, WikiModulePort } from './port.ts';
 
@@ -29,6 +29,21 @@ export interface WikiDomainOptions {
   readonly openSettings?: (() => void) | null;
 }
 
+/** A user-entered Work title search only. Keep reference objects in the assembly and preserve a return
+ * trail already owned by the shell. Never infer a relation from page text or store one in the Wiki. */
+function workLookup(props: WikiModulePort): WikiWorkLookup | null {
+  const { references, context } = props;
+  if (references === undefined || props.returnContext !== undefined) return null;
+  return async (query, destination) => {
+    const found = await references.find(query, { projectId: context.id, domains: ['work'], kinds: ['item'], limit: 8 });
+    return found.filter((item) => item.domain === 'work' && item.kind === 'item' && item.returnDestination.domain === 'work')
+      .slice(0, 8).map((item) => ({
+        id: item.entityId, title: item.title,
+        open: () => references.open(item, { label: 'Wiki page', to: { domain: 'wiki', destination } }),
+      }));
+  };
+}
+
 /**
  * Builds the Wiki domain. The view component is created once, so its identity (and therefore the view's in-session
  * history and loaded pages) survives every remount-free re-render; the shell persists the destination it is asked to.
@@ -47,7 +62,7 @@ export function createWikiDomain(options: WikiDomainOptions): WikiDomain {
       h(
         WikiSetupGate,
         { service, appearance: props.appearance, openSettings },
-        h(View, { destination: props.destination, appearance: props.appearance, navigate: props.navigate }),
+        h(View, { destination: props.destination, appearance: props.appearance, navigate: props.navigate, findWork: workLookup(props) }),
       ),
     );
   }

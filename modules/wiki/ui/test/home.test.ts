@@ -1,8 +1,10 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { COMMIT_APPDEV, COMMIT_BL, PAGES, SOURCES, createSyntheticService } from '../fixtures/synthetic.ts';
-import { all, byText, click, one, textOf } from './render.ts';
-import { ERROR_CASES, deferred, launch, override, release } from './support.ts';
+import { COMMIT_APPDEV, COMMIT_BL, PAGES, SOURCES, createSyntheticService, indexStatus } from '../fixtures/synthetic.ts';
+import { createWikiView } from '../src/index.ts';
+import { fakeClock, homeButton, tap } from './chrome.ts';
+import { all, byText, click, mount, one, textOf } from './render.ts';
+import { ERROR_CASES, deferred, launch, override, release, spy } from './support.ts';
 
 const field = (card: HTMLElement, name: string): string => textOf(one(card, `[data-field="${name}"] dd`));
 
@@ -40,6 +42,58 @@ test('home buttons request the topic destinations', async () => {
   assert.deepEqual(app.requested, ['topics/appdev']);
   assert.equal(app.shell(), 'topics/appdev');
   await app.unmount();
+});
+
+test('Home uses topic previews for direct starts, then offers the page actually visited', async () => {
+  const { service, calls } = spy();
+  const app = await launch({ service });
+  try {
+    const starters = all(app.container, '.wiki-starters button');
+    assert.equal(starters.length, 4);
+    assert.equal(calls.some((call) => call.method === 'getPage'), false);
+    await click(byText(app.container, '.wiki-starters button', /^PricingBusinessLessons/));
+    assert.equal(app.shell(), 'page/bl/lessons/pricing.md');
+    await click(homeButton(app.container));
+    assert.equal(app.container.querySelector('.wiki-starters'), null);
+    assert.match(textOf(one(app.container, '.wiki-home-recent button')), /^PricingBusinessLessons/);
+    const stale = one(app.container, '.wiki-card[data-namespace="appdev"] .wiki-index-detail');
+    assert.match(textOf(stale), /older index/);
+    assert.match(textOf(stale), /behind at the last remote check/);
+  } finally { await app.unmount(); }
+});
+
+test('the first index skips empty previews and Browse, then a manual status check reveals the new pages', async () => {
+  const base = createSyntheticService();
+  const source = {
+    ...SOURCES.bl, indexedAt: null,
+    freshness: { ...SOURCES.bl.freshness, graph: { state: 'indexing' as const, indexedCommit: null } },
+  };
+  let ready = false;
+  const { service, calls } = spy(override(base, {
+    listSources: async () => ready ? base.listSources() : { ok: true, value: [source, SOURCES.appdev] },
+    indexStatus: async () => ready ? base.indexStatus() : { ok: true, value: {
+      namespaces: [{ namespace: 'bl', state: 'building', source, pageCount: 0 }, indexStatus().namespaces[1]!],
+    } },
+  }));
+  const clock = fakeClock();
+  const app = await mount(createWikiView(service), { destination: 'home', appearance: 'light' as const, navigate: () => {} });
+  try {
+    const starting = one(app.container, '.wiki-card[data-namespace="bl"]');
+    assert.match(textOf(starting), /Preparing the first index/);
+    assert.equal(starting.querySelector('.wiki-card-browse'), null);
+    const previews = () => calls.filter(({ method }) => method === 'listTopics').map(({ args }) => args[0]);
+    assert.deepEqual(previews(), [{ namespace: 'appdev' }]);
+    ready = true;
+    await tap(byText(app.container, 'button', 'Check status'));
+    assert.deepEqual(previews(), [{ namespace: 'appdev' }, { namespace: 'bl' }]);
+    assert.ok(one(app.container, '.wiki-card[data-namespace="bl"] .wiki-card-browse'));
+    const reads = calls.length;
+    await clock.advance(4000);
+    assert.equal(calls.length, reads, 'settled sources stop revalidation');
+  } finally {
+    clock.restore();
+    await app.unmount();
+  }
 });
 
 test('home shows a loading state until both requests settle', async () => {
