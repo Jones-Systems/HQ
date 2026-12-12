@@ -1,5 +1,5 @@
 /**
- * Lazy caches behind the canvas item renderers: capture thumbnails of project versions and flow summaries.
+ * Lazy caches behind the canvas item renderers for project thumbnails, linked images and flow summaries.
  * Framework-free, so the loading rules are tested without a renderer.
  */
 import type { FlowDocument } from '../../flows/src/contract.ts';
@@ -8,6 +8,7 @@ import type { ProjectContent } from '../../projects/src/content.ts';
 import type { ThumbnailPort } from '../../projects/src/contract.ts';
 import { verifiedDataUrl } from '../../projects/src/loader.ts';
 import { parseProjectVersionEntity } from './project-versions.ts';
+import type { ReferenceCanvasProvider } from './reference-canvas.ts';
 
 export type Loaded<T> =
   | { readonly status: 'loading' }
@@ -91,10 +92,20 @@ export function createLoadCache<T>(load: (key: string, signal: AbortSignal) => P
 
 export const THUMBNAIL_LIMIT = 2 * 1024 * 1024;
 
-/** A verified thumbnail as a `data:` URL, or `null` when the version has no thumbnail. A thumbnail, not the capture. */
+/** A verified local image as a `data:` URL, or `null` when the version has no thumbnail. */
 export type CaptureValue = { readonly url: string } | null;
 
 export const captureKey = (entityId: string, revision: string): string => `${revision}|${entityId}`;
+
+export function createReferenceImageCache(provider: ReferenceCanvasProvider): LoadCache<CaptureValue> {
+  return createLoadCache(async (key, signal) => {
+    const split = key.indexOf('|');
+    if (split < 1) throw new Error('Invalid reference');
+    const url = await provider.preview({ providerId: provider.id, revision: key.slice(0, split), entityId: key.slice(split + 1) }, signal);
+    if (!url) throw new Error('Reference image unavailable');
+    return { url };
+  });
+}
 
 /**
  * Thumbnails of project versions. Each is read through the project content, so versions added in Projects after

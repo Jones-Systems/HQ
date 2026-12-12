@@ -1,5 +1,5 @@
 import { withSectionErrorBoundary } from './SectionErrorBoundary.tsx';
-import { use, useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
+import { use, useCallback, useEffect, useMemo, useState, useSyncExternalStore, type ReactNode } from 'react';
 import type { ProjectContext } from '@hq/contracts';
 import { Button, InlineNotice, Presence, StateView } from '@hq/ui';
 import { itemSub } from '../../../ui/src/navigation.ts';
@@ -15,8 +15,9 @@ import { deriveBoardBeads, deriveBoardFlows, deriveBoardLinks, deriveBoardStubs 
 import { useProjectContentRevision } from '../content-revision.ts';
 import { FAKE_TAG, SYNTHETIC_TAG } from '../labels.ts';
 import { canvasSessionToJson, parseCanvasSession } from '../session.ts';
-import { createCaptureCache, createFlowCache, summarizeFlow } from '../canvas-load-cache.ts';
+import { createCaptureCache, createFlowCache, createReferenceImageCache, summarizeFlow } from '../canvas-load-cache.ts';
 import { createCanvasRenderers } from '../canvas-renderers.tsx';
+import { REFERENCES_PROVIDER_ID, type ReferenceCanvasProvider } from '../reference-canvas.ts';
 
 import type { DesignWorkspace } from '../workspace.ts';
 import { useDesignProject, useDesignWorkspace } from '../workspace-context.tsx';
@@ -39,7 +40,7 @@ function problemWith(label: string, report: unknown): string | null {
 
 /**
  * Asks every provider that can refresh to read its source again, so versions added in Projects since the canvas
- * last opened can be placed without a reload. Problems stay on screen as a notice; nothing already loaded is hidden.
+ * last opened can be placed without a reload. Providers decide which previously loaded items are still safe to show.
  */
 function useFreshSources(providers: readonly CanvasItemProvider[], project: CanvasProjectId, known: readonly string[]) {
   const [problems, setProblems] = useState<readonly string[]>(known);
@@ -69,14 +70,14 @@ function SourceNotice({ problems, refreshing, retry, retried }: { problems: read
     <div className="hq-canvas-notice">
       <InlineNotice tone="warning" variant="bar" title="Some sources didn't load" live={retried ? undefined : 'off'}
         actions={[{ label: 'Try again', onAction: retry, busy: refreshing, busyLabel: 'Refreshing' }]}>
-        {shown.join('. ')}. Showing what loaded earlier; nothing was changed.
+        {shown.join('. ')}. Your board layout is unchanged.
       </InlineNotice>
     </div>
   </Presence>;
 }
 
 /**
- * Canvas over three providers behind composition adapters: project views (T2), flows (T11), components (T10).
+ * Canvas over project views, flows, components and the workspace's linked references.
  * Camera, selection and focus live in T14's session under this section id, so a domain switch restores them.
  */
 function CanvasViewContent({ context, state, navigate, surface }: DesignSectionProps) {
@@ -118,6 +119,17 @@ function useBoardLinks(workspace: DesignWorkspace, project: ProjectContext, open
 // The shell stores its own view state. Other project environments retain their camera for this workspace session.
 const projectSessions = new WeakMap<object, CanvasSession>();
 
+const noReferences = () => () => {};
+const noRevision = () => 0;
+
+function useReferenceImages(provider: ReferenceCanvasProvider | undefined) {
+  // An old preview must not survive unlink, a rights change or a failed refresh, even with the same digest.
+  const revision = useSyncExternalStore(provider?.subscribe ?? noReferences, provider?.revision ?? noRevision, noRevision);
+  const references = useMemo(() => provider && { provider, images: createReferenceImageCache(provider) }, [provider, revision]);
+  useEffect(() => () => { references?.images.dispose(); }, [references]);
+  return references;
+}
+
 function LoadedCanvas({ env, project, own, state, surface, scope, navigate }: {
   navigate: DesignSectionProps['navigate'];
   env: NonNullable<Awaited<ReturnType<DesignWorkspace['canvasFor']>>>;
@@ -145,7 +157,8 @@ function LoadedCanvas({ env, project, own, state, surface, scope, navigate }: {
   }), [workspace, project.id, revision]);
   useEffect(() => () => { captures.dispose(); }, [captures]);
   useEffect(() => () => { flows.dispose(); }, [flows]);
-  const renderers = useMemo(() => createCanvasRenderers({ captures, flows, surface }), [captures, flows, surface]);
+  const references = useReferenceImages('references' in env ? env.references : undefined);
+  const renderers = useMemo(() => createCanvasRenderers({ captures, flows, references, surface }), [captures, flows, references, surface]);
 
   const openFlows = useCallback(() => navigate({ nav: 'resources', section: 'flows' }), [navigate]);
   const openFlow = useCallback((flow: FlowDocument) => navigate({ nav: 'resources', section: 'flows', sub: itemSub(flow.id) }), [navigate]);
@@ -167,10 +180,13 @@ function LoadedCanvas({ env, project, own, state, surface, scope, navigate }: {
   const retrySources = useCallback(() => { captures.retryFailed(); sources.retry(); }, [captures, sources.retry]);
 
   return <SectionFrame lane="T3 canvas" entry="canvas/src/view › CanvasWorkspace" fill scope={scope} tags={workspace.bridged ? [workspace.storageTag] : [FAKE_TAG, SYNTHETIC_TAG]}
-    notes={[`providers: project views, ${env.adapters.map((adapter) => adapter.label).join(', ')}`, 'camera/selection kept in Design session state']}>
+    notes={[`providers: ${providers.map((provider) => provider.label).join(', ')}`, 'camera/selection kept in Design session state']}>
     <CanvasWorkspace key={env.canvasId} projectId={env.projectId} canvasId={env.canvasId} storage={env.storage} registry={env.registry} ids={env.ids}
       incoming={sources.refreshing ? undefined : pendingPlacement(workspace, project.id)}
       renderSelectionActions={(ref) => {
+        if (references && ref.providerId === REFERENCES_PROVIDER_ID) return <div className="hq-canvas-screen-actions">
+          <Button size="sm" variant="ghost" onClick={() => navigate({ nav: 'resources', section: 'references' })}>Open References</Button>
+        </div>;
         const target = workspace.bridged ? screenTarget(project, content.content, ref.revision, ref) : null;
         if (!target?.version.capture.captureDigest) return null;
         return <div className="hq-canvas-screen-actions">

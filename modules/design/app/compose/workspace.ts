@@ -17,6 +17,7 @@ import { createActiveProjectStore } from './active-project.ts';
 import { createScreenLibrary } from './screen-library.ts';
 import { createProjectPreviews } from './project-previews.ts';
 import { createCaptureAwareCompareFor } from './compare-workspace.ts';
+import { withCanvasReferences } from './reference-canvas.ts';
 import { createProjectsStorage, DEVICE_STORAGE_LABEL } from '../storage/index.ts';
 export * from './fake-workspace.ts';
 
@@ -47,7 +48,8 @@ export interface DesignWorkspaceOptions {
 export function createDesignWorkspace(documents: WorkspaceRecords | null, ports: DesignRuntimePorts = {}, options: DesignWorkspaceOptions = {}) {
   // One change feed per composition: every project-content writer notifies it, cached readers subscribe.
   const contentEvents = createProjectContentEvents();
-  const closure = createClosureWorkspace(documents, ports.runsConnection, options.storageTag?.text ?? DEVICE_STORAGE_LABEL);
+  const buildClosure = () => createClosureWorkspace(documents, ports.runsConnection, options.storageTag?.text ?? DEVICE_STORAGE_LABEL);
+  const closure = buildClosure();
   const handoff = documents && !options.storageTag ? ports.handoff ?? null : null;
   const projectPreviews = documents && ports.preview && !options.storageTag
     ? createProjectPreviews(documents, ports.sources) : null;
@@ -68,6 +70,15 @@ export function createDesignWorkspace(documents: WorkspaceRecords | null, ports:
     return { ...fake, ...memory, handoff, closure, interactive, contentEvents, activeProject, tasteQueue, screenLibrary, projectPreviews, retry: (_projectId: string): void => {}, readContent: freshContent(memory.contentFor), bridged: false as const, storageTag: fakeStorageTag };
   }
   const bridged = createBridgedWorkspace(documents, { contentEvents, ...options });
+  const canvasFor = withCanvasReferences(bridged.canvasFor, async () => {
+    // The section memoizes its first open, including a rejected read. A Canvas retry needs a fresh reader
+    // only in that case. Keep every healthy library, its write fences and the other section sessions.
+    const open = closure.references;
+    try { return await open(); } catch (error) {
+      if (closure.references === open) closure.references = buildClosure().references;
+      throw error;
+    }
+  }, bridged.storageTag);
   // Enrolled folders are re-read in the background; the example workspace above is never scheduled.
   const discoveryEnv = autoRefreshedDiscovery(bridged.discoveryEnv);
   // The repository holds no state of its own (storage and a clock), so this reads what the bridged workspace reads.
@@ -75,6 +86,6 @@ export function createDesignWorkspace(documents: WorkspaceRecords | null, ports:
   const repositoryFor = async (_project: ProjectContext) => repository;
   // Compare gets the stored capture bytes (the bridged controller has no image port), so versions with provenance can be shown.
   const compareFor = createCaptureAwareCompareFor({ documents, contentEvents, repositoryFor });
-  return { ...bridged, discoveryEnv, compareFor, handoff, closure, interactive, activeProject, tasteQueue, screenLibrary, projectPreviews, readContent: freshContent(bridged.contentFor) };
+  return { ...bridged, canvasFor, discoveryEnv, compareFor, handoff, closure, interactive, activeProject, tasteQueue, screenLibrary, projectPreviews, readContent: freshContent(bridged.contentFor) };
 }
 export type DesignWorkspace = ReturnType<typeof createDesignWorkspace>;
