@@ -31,12 +31,13 @@ const EMPTY: Draft = { entries: [], nextNote: '' };
 const SCHEMA = 'hq.design.live-review-draft/v1';
 const text = (value: unknown, limit: number) => typeof value === 'string' && value.length <= limit;
 const version = (value: unknown) => typeof value === 'string' && /^capture-[a-f0-9]{64}$/u.test(value);
+const record = (value: unknown): value is Record<string, unknown> =>
+  !!value && typeof value === 'object' && !Array.isArray(value);
 const fields = (value: unknown, keys: string[]): value is Record<string, unknown> =>
-  !!value && typeof value === 'object' && !Array.isArray(value) && Object.keys(value).length === keys.length
-    && keys.every(key => Object.hasOwn(value, key));
+  record(value) && Object.keys(value).length === keys.length && keys.every(key => Object.hasOwn(value, key));
 
 function validEntry(value: unknown): value is Entry {
-  if (!value || typeof value !== 'object' || !('kind' in value) || !('pending' in value) || typeof value.pending !== 'boolean') return false;
+  if (!record(value) || typeof value.pending !== 'boolean') return false;
   const common = ['kind', 'version', 'text', 'pending'];
   if (value.kind === 'proposal') return fields(value, [...common, 'excluded'])
     && (value.version === null || version(value.version)) && text(value.text, LIMITS.intent)
