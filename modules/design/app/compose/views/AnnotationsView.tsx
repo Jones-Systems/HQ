@@ -1,5 +1,6 @@
 import { withSectionErrorBoundary } from './SectionErrorBoundary.tsx';
 import { use, useState, startTransition } from 'react';
+import { Button } from '@hq/ui';
 import type { DesignSectionProps } from '../../../ui/contract.ts';
 import { AnnotationsPanel } from '../../../annotations/src/ui/AnnotationsPanel.tsx';
 import { FAKE_TAG, SYNTHETIC_TAG } from '../labels.ts';
@@ -16,6 +17,15 @@ const ZOOM = 0.4;
  * capture digest from the projects content, so marks tie to the exact version. Static capture mode: there is
  * no preview agent, so Pick and Cite are unavailable.
  */
+/** With nothing saved to mark up: what Annotations needs, and the one place to get it. */
+function NoVersionToAnnotate({ navigate }: { readonly navigate: DesignSectionProps['navigate'] }) {
+  return <div className="hqd-empty-guide">
+    <p>No saved project version is available to annotate.</p>
+    <p>Annotations mark up the capture of one saved version, and this project has no version with a capture yet. Save one in Projects, then come back to mark it up.</p>
+    <Button variant="primary" onClick={() => navigate({ nav: 'projects', section: 'projects' })}>Open Projects</Button>
+  </div>;
+}
+
 function AnnotationsViewContent({ context, surface, navigate }: DesignSectionProps) {
   const workspace = useDesignWorkspace();
   const project = useDesignProject(context);
@@ -25,7 +35,7 @@ function AnnotationsViewContent({ context, surface, navigate }: DesignSectionPro
   const revision = useProjectContentRevision(workspace, project.id);
   const session = use<Awaited<ReturnType<typeof annotationSessionFor>>>(annotationSessionFor(project, { revision, ...(selection ? { selection } : {}) }));
   const scope = <ProjectScope project={project} navigate={navigate} />;
-  if (session === null) return <SectionFrame lane="T5 annotations" entry="annotations/src/ui › AnnotationsPanel" tags={[workspace.storageTag]} scope={scope}><p>No saved project version is available to annotate.</p></SectionFrame>;
+  if (session === null) return <SectionFrame lane="T5 annotations" entry="annotations/src/ui › AnnotationsPanel" tags={[workspace.storageTag]} scope={scope}><NoVersionToAnnotate navigate={navigate} /></SectionFrame>;
   const { target, controller } = session;
   const { viewport } = target.frame;
   const props = surface('capture');

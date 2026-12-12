@@ -1,6 +1,6 @@
 import type { ArtboardId, Camera, CanvasArrangement, CanvasItemId, CanvasItemRef, GridSettings, NodeId, Point, Rect, Size } from './contract.ts';
 import {
-  addArtboard, addPlacement, alignNodes, allBounds, distributeNodes, findNode, moveNodes, readingOrder, removeNodes,
+  MIN_NODE_SIZE, addArtboard, addPlacement, alignNodes, allBounds, distributeNodes, findNode, moveNodes, nodeFrame, readingOrder, removeNodes,
   renameArtboard, reorderNodes, selectionBounds, setFrame, setGrid, setHidden, setLocked,
   type Alignment, type ZOrder,
 } from './arrangement.ts';
@@ -167,12 +167,22 @@ export function nextFocus(state: CanvasState, direction: 1 | -1): NodeId | null 
   return index === -1 ? order[0]! : next >= 0 && next < order.length ? order[next]! : null;
 }
 
+/** Grows or shrinks the one selected item from its top-left corner, never below the smallest size. A group is left alone. */
+function resizeSelected(state: CanvasState, dw: number, dh: number): CanvasState {
+  const [id] = state.selection;
+  if (state.selection.length !== 1 || id === undefined) return state;
+  const frame = nodeFrame(state.history.present, id);
+  if (frame === null) return state;
+  return edit(state, { kind: 'set-frame', id, frame: { width: Math.max(MIN_NODE_SIZE, frame.width + dw), height: Math.max(MIN_NODE_SIZE, frame.height + dh) } });
+}
+
 function key(state: CanvasState, input: KeyInput, platform: Platform): CanvasState {
   const command = keyCommand(input, platform, state.selection.length > 0);
   if (!command) return state;
   switch (command.kind) {
     case 'pan': return setCamera(state, panBy(state.camera, command.dx, command.dy));
     case 'nudge': return edit(state, { kind: 'move', ids: state.selection, dx: command.dx, dy: command.dy });
+    case 'resize': return resizeSelected(state, command.dw, command.dh);
     case 'zoom-step': return setCamera(state, zoomAt(state.camera, center(state), command.direction === 1 ? ZOOM_STEP : 1 / ZOOM_STEP), true);
     case 'zoom-reset': return setCamera(state, zoomTo(state.camera, center(state), 1), true);
     case 'fit': return fit(state, command.target, true);

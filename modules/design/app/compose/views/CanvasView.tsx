@@ -2,11 +2,16 @@ import { withSectionErrorBoundary } from './SectionErrorBoundary.tsx';
 import { use, useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
 import type { ProjectContext } from '@hq/contracts';
 import { InlineNotice, Presence, StateView } from '@hq/ui';
+import { itemSub } from '../../../ui/src/navigation.ts';
 import type { DesignSectionProps, JsonValue } from '../../../ui/contract.ts';
 import { CanvasWorkspace } from '../../../canvas/src/view/index.ts';
 import type { CanvasItemProvider, ProjectId as CanvasProjectId } from '../../../canvas/src/contract.ts';
 import '../../../canvas/src/view/canvas.css';
-import type { FlowId } from '../../../flows/src/contract.ts';
+import { projectId as flowProjectId, type FlowDocument, type FlowId } from '../../../flows/src/contract.ts';
+import type { CanvasBead, CanvasFlowChip, CanvasLink, CanvasStub } from '../../../canvas/src/links.ts';
+import { createBoardConnectPort } from '../board-connect-port.ts';
+import { deriveBoardBeads, deriveBoardFlows, deriveBoardLinks, deriveBoardStubs } from '../board-links.ts';
+import { useProjectContentRevision } from '../content-revision.ts';
 import { FAKE_TAG, SYNTHETIC_TAG } from '../labels.ts';
 import { canvasSessionToJson, parseCanvasSession } from '../session.ts';
 import { createCaptureCache, createFlowCache, summarizeFlow } from '../canvas-load-cache.ts';
@@ -83,10 +88,32 @@ function CanvasViewContent({ context, state, navigate, surface }: DesignSectionP
         description="Its identifier can't be used for a canvas. Nothing was changed." />
     </SectionFrame>;
   }
-  return <LoadedCanvas env={env} project={project} own={project.id === context.id} state={state} surface={surface} scope={scope} />;
+  return <LoadedCanvas env={env} project={project} own={project.id === context.id} state={state} surface={surface} scope={scope} navigate={navigate} />;
 }
 
-function LoadedCanvas({ env, project, own, state, surface, scope }: {
+/**
+ * The links between screens on this project's board, with each flow's step beads and the stubs of links that leave a
+ * card, all from its saved flows. Reading them never blocks or fails the board: if the flows can't be read, the board
+ * simply has none of them drawn.
+ */
+interface BoardMarks { readonly links: readonly CanvasLink[]; readonly beads: readonly CanvasBead[]; readonly stubs: readonly CanvasStub[]; readonly flows: readonly CanvasFlowChip[] }
+function useBoardLinks(workspace: DesignWorkspace, project: ProjectContext, open: (flow: FlowDocument) => void): BoardMarks {
+  const revision = useProjectContentRevision(workspace, project.id);
+  const [flows, setFlows] = useState<readonly FlowDocument[]>([]);
+  useEffect(() => {
+    let live = true;
+    const request = workspace.flowsFor(project, { revision });
+    Promise.resolve(request).then(
+      (found) => { if (live) setFlows('flows' in found ? found.flows : [found.flow]); },
+      () => { if (live) setFlows([]); },
+    );
+    return () => { live = false; };
+  }, [workspace, project.id, revision]);
+  return useMemo(() => ({ links: deriveBoardLinks(flows, open), beads: deriveBoardBeads(flows), stubs: deriveBoardStubs(flows, open), flows: deriveBoardFlows(flows, open) }), [flows, open]);
+}
+
+function LoadedCanvas({ env, project, own, state, surface, scope, navigate }: {
+  navigate: DesignSectionProps['navigate'];
   env: NonNullable<Awaited<ReturnType<DesignWorkspace['canvasFor']>>>;
   project: ProjectContext;
   /** The stored camera belongs to the shell project's canvas; another project's canvas opens at its default view. */
@@ -97,7 +124,9 @@ function LoadedCanvas({ env, project, own, state, surface, scope }: {
 }) {
   const workspace = useDesignWorkspace();
   const { contentFor, flowsFor, readContent } = workspace;
-  const content = use<Awaited<ReturnType<typeof contentFor>>>(contentFor(project));
+  // Follows the project's content without ever replacing the mounted board with its loading state.
+  const revision = useProjectContentRevision(workspace, project.id);
+  const content = use<Awaited<ReturnType<typeof contentFor>>>(contentFor(project, { revision }));
   const session = own ? parseCanvasSession(state.read()) : undefined;
 
   // One cache per project and store; each is thrown away with the view.
@@ -111,6 +140,21 @@ function LoadedCanvas({ env, project, own, state, surface, scope }: {
   useEffect(() => () => { flows.dispose(); }, [flows]);
   const renderers = useMemo(() => createCanvasRenderers({ captures, flows, surface }), [captures, flows, surface]);
 
+  const openFlows = useCallback(() => navigate({ nav: 'resources', section: 'flows' }), [navigate]);
+  const openFlow = useCallback((flow: FlowDocument) => navigate({ nav: 'resources', section: 'flows', sub: itemSub(flow.id) }), [navigate]);
+  const marks = useBoardLinks(workspace, project, openFlow);
+  // Linking on the board writes a real hotspot into one of this project's saved flows; the board stores nothing itself.
+  const connect = useMemo(() => createBoardConnectPort({
+    isScreen: (placement) => env.registry.describe(placement.ref).status === 'ready',
+    readContent: () => readContent(project),
+    flows: async () => {
+      const found = await flowsFor(project);
+      return { repository: found.repository, list: () => found.repository.listForProject(flowProjectId(project.id)) };
+    },
+    changed: () => workspace.contentEvents.notify(project.id),
+    open: openFlows,
+    newId: (prefix) => `${prefix}-${crypto.randomUUID().slice(0, 8)}`,
+  }), [env.registry, workspace, project.id, readContent, flowsFor, openFlows]);
   const providers = useMemo(() => env.registry.providers(), [env]);
   const sources = useFreshSources(providers, env.projectId, 'sourceErrors' in env ? env.sourceErrors : []);
   const retrySources = useCallback(() => { captures.retryFailed(); sources.retry(); }, [captures, sources.retry]);
@@ -119,7 +163,7 @@ function LoadedCanvas({ env, project, own, state, surface, scope }: {
     notes={[`providers: project views, ${env.adapters.map((adapter) => adapter.label).join(', ')}`, 'camera/selection kept in Design session state']}>
     <CanvasWorkspace key={env.canvasId} projectId={env.projectId} canvasId={env.canvasId} storage={env.storage} registry={env.registry} ids={env.ids}
       renderers={renderers} banner={<SourceNotice problems={sources.problems} refreshing={sources.refreshing} retry={retrySources} retried={sources.retried} />}
-      {...(session ? { session } : {})}
+      links={marks.links} beads={marks.beads} stubs={marks.stubs} flows={marks.flows} connect={connect} {...(session ? { session } : {})}
       onSessionChange={(next) => { if (own) state.write(canvasSessionToJson(next) as JsonValue); }} />
   </SectionFrame>;
 }

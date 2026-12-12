@@ -127,3 +127,20 @@
 .cmp-empty-state p { margin: 0; max-width: 420px; color: var(--muted); font-size: 13px; line-height: 1.6; }
 .cmp-empty-status { color: var(--muted); font-size: 12px; }
 .cmp-empty-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; margin-top: 8px; }
+
+/* ---------- Before / after and Matrix: the same captures, chosen one at a time or from a grid ---------- */
+.cmp-mode-note { margin: 0; padding: 6px 10px; border-radius: var(--hq-radius-md); background: var(--hq-surface-sunken); box-shadow: inset 0 0 0 1px var(--hq-border); color: var(--hq-text-muted); font: var(--hq-type-small); }
+.cmp-before-after { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.cmp-before-after .cmp-segmented { align-self: flex-start; }
+.cmp-hint { margin: 0; color: var(--hq-text-muted); font: var(--hq-type-small); }
+.cmp-before-after .cmp-segmented small { margin-left: 4px; color: var(--hq-text-muted); font: var(--hq-type-meta); }
+.cmp-matrix { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.cmp-matrix-row { display: grid; grid-template-columns: minmax(120px, 200px) minmax(0, 1fr); gap: 12px; align-items: start; padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); }
+.cmp-matrix-view { font: var(--hq-type-body); font-weight: var(--hq-font-weight-semibold); overflow-wrap: anywhere; }
+.cmp-matrix-cells { display: flex; flex-wrap: wrap; gap: 8px; margin: 0; padding: 0; list-style: none; }
+.cmp-matrix-cell { display: grid; gap: 2px; min-width: 120px; max-width: 220px; padding: 8px 10px; border: 1px solid var(--line); border-radius: var(--hq-radius-md); background: var(--hq-surface-sunken); color: var(--hq-text); text-align: left; cursor: pointer; font: inherit; transition: background var(--hq-duration-fast) var(--hq-ease-standard), border-color var(--hq-duration-fast) var(--hq-ease-standard); }
+.cmp-matrix-cell small { color: var(--hq-text-muted); font: var(--hq-type-meta); }
+.cmp-matrix-cell:hover { border-color: var(--hq-border-strong); }
+.cmp-matrix-cell.is-in { border-color: var(--accent); background: var(--selected); }
+.cmp-matrix-cell[aria-disabled="true"] { cursor: not-allowed; opacity: 0.6; }
+@media (max-width: 620px) { .cmp-matrix-row { grid-template-columns: minmax(0, 1fr); } }

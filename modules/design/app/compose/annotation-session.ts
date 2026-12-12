@@ -1,3 +1,4 @@
+import { splitCaptureLocation } from './capture-location.ts';
 /**
  * The annotation session of the durable workspace (B3 backend contract; see BACKEND-CONTRACT.md).
  *
@@ -64,10 +65,8 @@ const digestOf = (version: VersionRecord): string | null => {
 /** Live frames keep the path and search in `route` and the hash in `state`; a saved version stores them joined. */
 function frameFor(version: VersionRecord, digest: string): SourceFrame {
   const id = annotationVersionId(version.id);
-  const hash = version.capture.route.indexOf('#');
   return {
-    versionId: id, route: hash < 0 ? version.capture.route : version.capture.route.slice(0, hash),
-    state: hash < 0 ? '' : version.capture.route.slice(hash), viewport: version.capture.viewport, scroll: { x: 0, y: 0 }, captureDigest: digest,
+    versionId: id, ...splitCaptureLocation(version.capture.route), viewport: version.capture.viewport, scroll: { x: 0, y: 0 }, captureDigest: digest,
   };
 }
 

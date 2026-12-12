@@ -407,7 +407,8 @@ describe('search across HQ', () => {
       expect(screen.getByRole('button', { name: 'Back to Social · Overview' })).toBeTruthy();
       expect(dialog()).toBeNull();
     });
-    fireEvent.keyDown(document.body, { key: 'ArrowLeft', altKey: true });
+    await waitFor(() => expect(document.querySelector('[aria-modal="true"]')).toBeNull());
+    expect(fireEvent.keyDown(document.body, { key: 'ArrowLeft', altKey: true })).toBe(false);
     expect(location()).toBe('social:home');
   });
 

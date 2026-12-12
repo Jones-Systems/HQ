@@ -3,11 +3,26 @@ import type { DesignServiceTransport, DesignServiceRoute, DesignServiceParams, D
 import { LocalDirectoryAdapter, LOCAL_HOST_ID } from '../../discovery/src/adapters/local-directory.ts';
 import { DiscoveryService } from '../../discovery/src/discovery.ts';
 import { CATALOG_CACHE_KEY, serializeCatalogCache } from '../../discovery/src/cache.ts';
+import { MemoryCachePort } from '../../discovery/src/fakes.ts';
 import { EMPTY_CATALOG } from '../../discovery/src/catalog.ts';
 import { hostId, isoFromMs, type CacheStoragePort, type ClockPort, type HostId, type SourceAdapter } from '../../discovery/src/contract.ts';
 import { TEXT_FORMAT } from '../storage/index.ts';
-import { CACHED_TAG, SYNTHETIC_TAG } from './labels.ts';
+import { CACHED_TAG, SAMPLE_TAG, SYNTHETIC_TAG } from './labels.ts';
 import { createCachedCatalogReadPort, type CachedCatalogReadPort } from './catalog-read-port.ts';
+
+const clock: ClockPort = { now: Date.now, setTimeout: (fn, ms) => globalThis.setTimeout(fn, ms),
+  clearTimeout: (handle) => globalThis.clearTimeout(handle as ReturnType<typeof setTimeout>) };
+
+export async function createSampleDiscovery() {
+  const cache = new MemoryCachePort();
+  const service = new DiscoveryService({ cache, clock, adapters: {}, refreshOnOpen: false, enrollments: [] });
+  await service.open();
+  const readPort = createCachedCatalogReadPort({ cache, hostLabels: {}, provenance: SAMPLE_TAG.text });
+  await readPort.load();
+  return { tag: SAMPLE_TAG, cache, clock, service, readPort, adapterLabels: {}, roots: () => [] };
+}
+
+export type DiscoveryEnvironment = Awaited<ReturnType<typeof createBridgedDiscovery | typeof createSampleDiscovery>>;
 
 export type InjectedDiscoverySource = {
   adapterKey: string;
@@ -36,8 +51,6 @@ export async function createBridgedDiscovery(transport: DesignServiceTransport |
     if (!result.ok) throw new Error(`Project catalog: ${result.kind}`);
     return result.value;
   }
-  const clock: ClockPort = { now: Date.now, setTimeout: (fn, ms) => globalThis.setTimeout(fn, ms),
-    clearTimeout: (handle) => globalThis.clearTimeout(handle as ReturnType<typeof setTimeout>) };
   const scope = (key: string) => { if (key !== CATALOG_CACHE_KEY) throw new Error('Unsupported catalog cache key'); };
   let catalogReader: CachedCatalogReadPort | undefined;
   const cache: CacheStoragePort = {

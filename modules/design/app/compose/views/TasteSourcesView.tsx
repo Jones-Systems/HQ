@@ -5,7 +5,7 @@ import { designModule as discovery } from '../../../discovery/design-module.ts';
 import { designModule as flows } from '../../../flows/design-module.ts';
 import { designModule as references } from '../../../references/design-module.ts';
 import { TasteQueueContext, type TasteQueueValue } from '../../../taste/src/ui/queue-context.ts';
-import { tasteQueue } from '../sources/handoff.ts';
+import { useDesignWorkspace } from '../workspace-context.tsx';
 import { useHandoffQueue } from '../sources/taste-handoff.ts';
 import { TasteView } from './TasteView.tsx';
 
@@ -19,12 +19,13 @@ const SENDER_TITLES: Readonly<Record<string, string>> = Object.fromEntries(
  * else is the unchanged Taste view.
  */
 export function TasteSourcesView(props: DesignSectionProps) {
+  const { tasteQueue } = useDesignWorkspace();
   const items = useHandoffQueue(tasteQueue);
   const value = useMemo<TasteQueueValue>(() => ({
     items,
     onRated: (item) => tasteQueue.remove(item.id, item.kind),
     onSkipped: (item) => tasteQueue.remove(item.id, item.kind),
     originLabel: (from) => SENDER_TITLES[from] ?? '',
-  }), [items]);
+  }), [items, tasteQueue]);
   return <TasteQueueContext value={value}><TasteView {...props} /></TasteQueueContext>;
 }

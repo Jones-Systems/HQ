@@ -51,7 +51,9 @@ export function useCanvasDocument(storage: CanvasStoragePort, canvas: CanvasId, 
       const arrangement = result.status === 'loaded' ? result.arrangement : emptyArrangement(canvas, project);
       base.current = { text: result.status === 'loaded' ? result.baseText : null, arrangement };
       dispatch({ type: 'load', arrangement });
+      // A board opens showing everything on it. A remembered camera from this session wins over fitting.
       if (initialSession.current) dispatch({ type: 'restore-session', session: initialSession.current });
+      else dispatch({ type: 'fit', target: 'all' });
       setStatus({ kind: 'saved' });
     }, (error: unknown) => {
       if (current) setStatus({ kind: 'error', stage: 'load', message: error instanceof Error ? error.message : 'Could not load the canvas' });

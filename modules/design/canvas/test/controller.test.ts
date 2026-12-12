@@ -4,7 +4,7 @@ import {
   committedArrangement, createCanvasState, handlesKey, reduceCanvas, redoAvailable, restoreSession, serializeSession,
   undoAvailable, visibleArrangement, type CanvasAction, type CanvasState,
 } from '../src/controller.ts';
-import { findNode } from '../src/arrangement.ts';
+import { MIN_NODE_SIZE, findNode } from '../src/arrangement.ts';
 import { screenToWorld } from '../src/geometry.ts';
 import { encodeArrangement } from '../src/codec.ts';
 import type { KeyInput, Platform } from '../src/input.ts';
@@ -86,6 +86,30 @@ test('keyboard pans with arrows when nothing is selected and nudges a selection'
   const altPan = run(selected, key('ArrowLeft', { altKey: true }));
   assert.equal(altPan.camera.x, -48);
   assert.equal(altPan.history, selected.history);
+});
+
+test('Ctrl+arrows resize the one selected item by 1px, Ctrl+Shift by 10px, as one undo step each', () => {
+  const start = run(fresh(), { type: 'select', ids: [B] });
+  const grown = run(start, key('ArrowRight', { ctrlKey: true }), key('ArrowDown', { ctrlKey: true, shiftKey: true }));
+  assert.deepEqual(findNode(committedArrangement(grown), B)?.node.frame, rect(1200, 40, 321, 210), 'the top-left stays put');
+  assert.equal(grown.history.past.length, 2);
+  const shrunk = run(grown, key('ArrowLeft', { ctrlKey: true, shiftKey: true }), key('ArrowUp', { ctrlKey: true }));
+  assert.deepEqual(findNode(committedArrangement(shrunk), B)?.node.frame, rect(1200, 40, 311, 209));
+  assert.deepEqual(findNode(committedArrangement(run(shrunk, { type: 'undo' })), B)?.node.frame, rect(1200, 40, 311, 210));
+  // On a Mac the modifier is Cmd.
+  const mac = run(start, key('ArrowRight', { metaKey: true }, 'mac'));
+  assert.equal(findNode(committedArrangement(mac), B)?.node.frame.width, 321);
+});
+
+test('Ctrl+arrow resize never goes below the smallest size, ignores a group, and leaves a locked item alone', () => {
+  const tiny = run(fresh(), { type: 'select', ids: [B] }, ...Array.from({ length: 40 }, () => key('ArrowLeft', { ctrlKey: true, shiftKey: true })));
+  const frame = findNode(committedArrangement(tiny), B)?.node.frame;
+  assert.ok(frame && frame.width === MIN_NODE_SIZE && frame.height === 200, 'width stops at the minimum, height is untouched');
+  const group = run(fresh(), { type: 'select', ids: [A, B] });
+  assert.equal(run(group, key('ArrowRight', { ctrlKey: true })).history, group.history, 'several selected: no resize');
+  assert.ok(handlesKey(run(fresh(), { type: 'select', ids: [B] }), { key: 'ArrowRight', code: '', shiftKey: false, altKey: false, ctrlKey: true, metaKey: false }, 'other'));
+  const locked = run(fresh(), { type: 'edit', edit: { kind: 'lock', ids: [B], locked: true } }, { type: 'select', ids: [B] });
+  assert.equal(run(locked, key('ArrowRight', { ctrlKey: true })).history, locked.history, 'a locked item does not resize');
 });
 
 test('keyboard zoom steps keep the viewport center fixed; Shift+0 resets; Shift+1 fits all', () => {

@@ -16,9 +16,10 @@ export function createTransportDouble() {
         value = [...documents.keys()].filter((key) => key.startsWith(prefix)).sort();
       } else if (route === 'doc.put') {
         const input = params as DesignServiceParams['doc.put'];
+        const valueDigest = await authoringDigest(input.value);
         const old = documents.get(input.key);
         if (input.expectedRevision !== undefined && input.expectedRevision !== (old?.revision ?? null)) return { ok: false, kind: 'conflict' };
-        value = { namespace: 'workspace', key: input.key, revision: (old?.revision ?? 0) + 1, valueDigest: await authoringDigest(input.value), updatedAt: '2026-01-01T00:00:00Z', value: structuredClone(input.value) };
+        value = { namespace: 'workspace', key: input.key, revision: (old?.revision ?? 0) + 1, valueDigest, updatedAt: '2026-01-01T00:00:00Z', value: structuredClone(input.value) };
         documents.set(input.key, value);
       } else {
         value = documents.get((params as DesignServiceParams['doc.get']).key) ?? null;

@@ -100,7 +100,14 @@
 .hqd-chrome .hqd-button:disabled { opacity: 0.5; cursor: not-allowed; }
 
 @media (prefers-reduced-motion: no-preference) {
-  .hqd-chrome .hqd-nav-item, .hqd-chrome .hqd-section-item, .hqd-chrome .hqd-splitter::after { transition: background-color 120ms ease, color 120ms ease; }
+  .hqd-chrome .hqd-nav-item, .hqd-chrome .hqd-section-item, .hqd-chrome .hqd-splitter::after { transition: background-color var(--hq-duration-fast) var(--hq-ease-standard), color var(--hq-duration-fast) var(--hq-ease-standard); }
 }
 
 .hqd-chrome .hqd-heading, .hqd-chrome .hqd-section-item { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* ---------- One inspector: the section's own content on top, the workspace facts folded under it ---------- */
+.hqd-chrome .hqd-inspector-slot:empty { display: none; }
+.hqd-chrome .hqd-inspector-slot { margin: 0 0 12px; }
+.hqd-chrome .hqd-inspector-slot .hq-inspector { padding: 0; border-left: 0; background: transparent; overflow: visible; }
+.hqd-chrome .hqd-inspector-facts > summary { margin: 4px 8px 8px; font-size: 11px; font-weight: 650; letter-spacing: 0.6px; text-transform: uppercase; color: var(--hqd-muted); cursor: pointer; }
+.hqd-chrome .hqd-inspector-facts[open] > summary { margin-bottom: 12px; }

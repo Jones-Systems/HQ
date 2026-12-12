@@ -63,7 +63,11 @@ describe('project-bound Compare catalog', () => {
     assert.deepEqual(exact, {
       projectId: compareProjectId(alpha.id), viewId: compareViewId(view), versionId: compareVersionId(first),
       label: 'project-alpha original', createdAt: clock.now(),
-      sourceRevision: 'source-original', route: '/project-alpha', state: '', captures: [],
+      sourceRevision: 'source-original', route: '/project-alpha', state: '',
+      // Deliberately changed with the capture-aware Compare: a labelled sample version has the provenance of a browser
+      // capture (route, viewport, stored digest), so it is offered as a static capture and marked as a fixture.
+      captures: [{ kind: 'static-capture', captureId: captureId('project-alpha-version-first'), versionId: compareVersionId(first), route: '/project-alpha', state: '',
+        viewport, contentSize: { width: 320, height: 640 }, captureDigest: digest, mediaType: 'image/png', capturedAt: clock.now(), origin: 'browser', fixture: true }],
     });
     const other = createProjectCompareCatalog(repository, projectId(beta.id));
     assert.equal((await other.getVersion(compareVersionId(first)))?.route, '/project-beta', 'identical version IDs remain scoped to their project');
@@ -88,7 +92,15 @@ describe('project-bound Compare catalog', () => {
     const start = double.calls.length;
     for (const alias of ['latest', 'HEAD', 'current', 'newest', 'tip']) assert.equal(await catalog.getVersion(alias as ReturnType<typeof compareVersionId>), null);
     assert.equal(double.calls.length, start);
-    assert.deepEqual(before?.captures, [], 'a thumbnail and digest do not establish static capture provenance');
+    assert.equal(before?.captures.length, 1, 'a labelled sample version with a stored digest is a fixture static capture');
+    assert.deepEqual((await catalog.getVersion(compareVersionId(second)))?.captures, [], 'a version with no stored capture digest has no capture');
+    // Provenance is claimed only for versions whose origin says how the pixels were made. Imported ones say nothing.
+    const imported = versionId('version-imported');
+    await repository.update(projectId(alpha.id), (content, now) => addVersion(content, {
+      id: imported, viewId: view, label: 'Imported version', origin: 'imported',
+      capture: { route: '/imported', viewport, captureDigest: digest },
+    }, now));
+    assert.deepEqual((await catalog.getVersion(compareVersionId(imported)))?.captures, [], 'an imported version is never given a browser-capture claim');
   });
 
   it('keeps missing content empty and corrupt, foreign or future content explicit without writing', async () => {
@@ -207,4 +219,15 @@ describe('production Compare composition', () => {
     await assert.rejects(workspace.compareFor(alpha), /belongs to another project/u);
     assert.equal(double.calls.length - start, 1);
   });
+});
+
+it('keeps the path and hash state separate in the version summary and static capture', async () => {
+  const { catalog, repository } = await fixture();
+  await repository.update(projectId(alpha.id), (content, now) => addVersion(content, {
+    id: second, viewId: view, label: 'Details', origin: 'owner-created',
+    capture: { route: '/p?q=1#details', viewport, captureDigest: digest },
+  }, now));
+  const version = await catalog.getVersion(compareVersionId(second));
+  assert.deepEqual([version?.route, version?.state], ['/p?q=1', '#details']);
+  assert.deepEqual([version?.captures[0]?.route, version?.captures[0]?.state], ['/p?q=1', '#details']);
 });

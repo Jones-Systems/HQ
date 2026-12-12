@@ -6,6 +6,8 @@ import { AnnotationController, loadAnnotations } from '../../annotations/src/con
 import { ProjectContentRepository } from '../../projects/src/repository.ts';
 import { addView, addVersion, linkSource } from '../../projects/src/content.ts';
 import { projectId, viewId, versionId, sourceProjectId } from '../../projects/src/ids.ts';
+import { jcsDigest } from '../../flows/src/jcs.ts';
+import { writeFlowRevision } from './flow-write.ts';
 import { createFlowRepository } from '../../flows/src/repository.ts';
 import { FLOW_SCHEMA, flowId, screenId, projectId as flowProjectId, versionId as flowVersionId, type FlowDocument } from '../../flows/src/contract.ts';
 import { createProjectsStorage, createFlowsStorage, createAnnotationsStorage, type WorkspaceRecords } from '../storage/index.ts';
@@ -344,17 +346,26 @@ export function createInteractiveWorkspace(records: WorkspaceRecords | null, req
       const encodedState = JSON.stringify(capture.state);
       const screen = { id: screenId(next('screen')), title: capture.route, versionId: flowVersionId(state.version!), route: capture.route,
         state: encodedState, viewport: capture.viewport, captureDigest: capture.captureDigest };
-      const current = state.flow;
+      const selected = state.selected;
+      const id = flowId(`interactive-${selected.entry.sourceProjectId}`);
+      const loaded = await flows.load(id);
+      if (loaded.status !== 'ok' && loaded.status !== 'missing') throw new Error('Saved interactive flow is invalid or unsupported; it was not replaced.');
+      const current = loaded.status === 'ok' ? loaded.flow : null;
+      if (current !== null && String(current.projectId) !== String(selected.entry.sourceProjectId)) throw new Error('Saved interactive flow belongs to a different project.');
       const routes = current?.routes ?? [];
       const declaration = routes.find((entry) => entry.route === capture.route);
       const nextRoutes = declaration ? routes.map((entry) => entry !== declaration || entry.states.includes(encodedState) ? entry : { ...entry, states: [...entry.states, encodedState] })
         : [...routes, { route: capture.route, states: [encodedState] }];
-      const flow: FlowDocument = { schema: FLOW_SCHEMA, id: current?.id ?? flowId(`interactive-${state.selected.entry.sourceProjectId}`), projectId: flowProjectId(state.selected.entry.sourceProjectId),
-        title: `${state.selected.entry.displayName} flow`, platform: 'web', start: current?.start ?? screen.id, routes: nextRoutes,
+      const flow: FlowDocument = { schema: FLOW_SCHEMA, id, projectId: flowProjectId(selected.entry.sourceProjectId),
+        title: current?.title ?? `${selected.entry.displayName} flow`, platform: current?.platform ?? 'web', start: current?.start ?? screen.id, routes: nextRoutes,
         screens: [...(current?.screens ?? []), screen], hotspots: current?.hotspots ?? [] };
       // Flows read the project's saved flows; tell them after the write, and after one whose result is unknown.
-      const changed = catalogProject(state.selected).id;
-      try { await flows.save(flow); } finally { contentEvents.notify(changed); }
+      const changed = catalogProject(selected).id;
+      const result = await writeFlowRevision(flows, flow, loaded.status === 'ok' ? loaded.revision : null, await jcsDigest(flow));
+      contentEvents.notify(changed);
+      if (result.status === 'conflict') throw new Error('The flow changed before the screen was added. Review the current flow and try again.');
+      if (result.status === 'uncertain') throw new Error('Flow save outcome is unknown. Reopen and check the current flow before continuing.');
+      if (result.status === 'failed') throw new Error(result.reason);
       update({ flow, notice: 'Screen saved to this project’s flow.' });
     }),
     createProposal: (intent: string) => action(async () => {
