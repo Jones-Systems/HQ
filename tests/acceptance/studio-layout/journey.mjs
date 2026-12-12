@@ -249,6 +249,18 @@ export async function journey({ session, run, renderer, capture, guard, timing, 
 
   await group('flow-player', async () => {
     await view('flow-player', () => navigate('flows'), stage, { images: stage + ' img' });
+    const startNameFits = await read(() => {
+      const marker = document.querySelector('[data-player] .hqd-flows__thumb-tag.is-start');
+      const name = marker?.closest('button')?.querySelector('strong');
+      if (name?.textContent !== 'Home') return false;
+      const title = document.createRange();
+      title.selectNodeContents(name);
+      const lines = title.getClientRects();
+      const box = name.getBoundingClientRect();
+      return lines.length === 1 && lines[0].width > 0 && lines[0].right <= box.right + 1
+        && lines[0].left >= box.left - 1 && marker.getBoundingClientRect().width > 0;
+    });
+    requireState(startNameFits, 'The first step must show Home on one line beside or above Start');
     await click(radio, 'Player');
     await tabTo(stage);
     const before = await attr('[data-player]', 'data-current');

@@ -302,7 +302,7 @@
     white-space: normal; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical;
   }
   [data-player-layout="portrait"] .hqd-flows__thumb-tag { margin-inline-start: auto; }
-  @container player-steps (max-width: 11em) {
+  @container player-steps (max-width: max(204px, 11em)) {
     [data-player-layout="portrait"] .hqd-flows__thumb:has(.is-start) {
       display: grid; grid-template-columns: auto auto minmax(0, 1fr); row-gap: 0;
     }
