@@ -1,5 +1,5 @@
 import { withSectionErrorBoundary } from './SectionErrorBoundary.tsx';
-import { use, useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { use, useEffect, useId, useRef, useState, useSyncExternalStore } from 'react';
 import { Button, Presence, Skeleton, FieldError, fieldErrorProps, InlineNotice, useToast, useReducedMotion } from '@hq/ui';
 import { ActionButton } from '../../../projects/src/views/controls.ts';
 import type { ProjectsUi } from '../../../projects/src/views/ui.ts';
@@ -7,8 +7,11 @@ import type { DesignSectionProps } from '../../../ui/contract.ts';
 import { ProjectsSection } from '../../../projects/src/index.ts';
 import '../../../projects/src/projects.css';
 import { useDesignSession } from '../design-session.tsx';
-import { useDesignWorkspace } from '../workspace-context.tsx';
-import { findPreview, openPreviewSource, previewKind, previewUnavailableReason, type PreviewIdentity } from '../preview-navigation.ts';
+import { DesignWorkspaceContext, useDesignWorkspace } from '../workspace-context.tsx';
+import type { CatalogEntryWithSource } from '../catalog-read-port.ts';
+import { EnrolledSources, SOURCE_NOTE } from './EnrolledSources.tsx';
+import { useEnrolledPreview } from './EnrolledPreview.tsx';
+import { EnrolledSourceDetails } from './EnrolledSourceDetails.tsx';
 import { interactiveTarget } from '../runtime-ports.ts';
 import { isProjectWebsite } from '../project-previews.ts';
 import { ProjectWebsite } from './ProjectWebsite.tsx';
@@ -33,6 +36,12 @@ function SampleOffer() {
   </div>;
 }
 
+type SourceChoice = Pick<CatalogEntryWithSource, 'hostId' | 'rootId' | 'sourceProjectId'>;
+
+function resolveChoice(entries: readonly CatalogEntryWithSource[], choice: SourceChoice) {
+  return entries.find(row => row.hostId === choice.hostId && row.rootId === choice.rootId && row.sourceProjectId === choice.sourceProjectId);
+}
+
 function ProjectsViewContent({ context, navigate, surface }: DesignSectionProps) {
   const screens = useScreenActions({ surface, navigate }, 'Back to project');
   const workspace = useDesignWorkspace();
@@ -44,13 +53,27 @@ function ProjectsViewContent({ context, navigate, surface }: DesignSectionProps)
   const status = useSyncExternalStore(readPort.subscribe, readPort.status, readPort.status);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [selected, setSelected] = useState<PreviewIdentity | null>(null);
+  const [selected, setSelected] = useState<SourceChoice | null>(null);
   const trigger = useRef<HTMLButtonElement | null>(null);
-  const close = useRef<HTMLButtonElement | null>(null);
-  const entry = readPort.current().find((item) => item.sourceProjectId === selected?.sourceProjectId && item.hostId === selected.hostId);
-  const preview = useSyncExternalStore(workspace.interactive.subscribe, workspace.interactive.snapshot, workspace.interactive.snapshot);
-  const previewItem = selected ? findPreview(preview.items, selected) : null;
-  useEffect(() => { if (entry) close.current?.focus(); }, [selected]);
+  const panel = useRef<HTMLDivElement>(null);
+  const panelId = useId();
+  const previewWorkspace = useEnrolledPreview(workspace, readPort);
+  const { interactive } = previewWorkspace;
+  const preview = useSyncExternalStore(interactive.subscribe, interactive.snapshot, interactive.snapshot);
+  const loaded = useSyncExternalStore(controller.subscribe ?? NO_SUBSCRIBE, controller.getSnapshot ?? NO_SNAPSHOT, controller.getSnapshot ?? NO_SNAPSHOT);
+  const entry = selected && !loaded?.active ? resolveChoice(readPort.current(), selected) : null;
+  // Invalidation can withdraw and replace the same ID before React's next render.
+  useEffect(() => {
+    if (!selected) return;
+    if (!entry) { setSelected(null); return; }
+    return readPort.subscribe(() => {
+      if (!resolveChoice(readPort.current(), selected)) setSelected(null);
+    });
+  }, [readPort, selected, entry]);
+  function showPreview() {
+    panel.current?.focus({ preventScroll: true });
+    panel.current?.scrollIntoView({ block: 'start' });
+  }
   // The project opened here scopes Review and Requests; returning to the gallery keeps the last one open.
   // A controller without a store (a rendering double) leaves the scope unchanged.
   useEffect(() => {
@@ -65,7 +88,7 @@ function ProjectsViewContent({ context, navigate, surface }: DesignSectionProps)
     return controller.subscribe?.(sync);
   }, [controller, workspace.activeProject]);
   async function run(action: () => Promise<void>) {
-    setBusy(true); setError(null); setSelected(null);
+    setBusy(true); setError(null);
     try { await action(); } catch (failure) { setError(failure instanceof Error ? failure.message : 'Project folders are unavailable.'); }
     finally { setBusy(false); }
   }
@@ -75,16 +98,14 @@ function ProjectsViewContent({ context, navigate, surface }: DesignSectionProps)
         <ActionButton label="Refresh" reason={busy ? 'Wait for the folder update to finish.' : native.roots().length === 0 ? 'Choose a projects folder first.' : undefined} onClick={() => void run(native.refresh)} />
         <ActionButton label="Forget folder" variant="ghost" reason={busy ? 'Wait for the folder update to finish.' : native.roots().length === 0 ? 'Choose a projects folder first.' : undefined} onClick={() => void run(native.forget)} />
       </div>
-      {native.roots().length === 0
-        ? <p>Choose a projects folder to see repositories on this device. Your saved workspace projects appear below.</p>
-        : <p>{native.roots().map((root) => root.label).join(', ')} · Read-only source catalog. Forgetting removes access from HQ; your source files stay in place.</p>}
+      {!status.localUnavailable && (native.roots().length === 0
+        ? <p>Choose a folder to browse local repositories.</p>
+        : <p>{native.roots().map((root) => root.label).join(', ')} · Read-only catalog. Forgetting the folder leaves your files in place.</p>)}
       {busy && <p role="status">Updating project folders…</p>}
       {error && <p role="alert">{error}</p>}
     </section>;
-  // The catalog label belongs to a catalog that exists; with nothing in it there is nothing to call cached.
-  const loaded = useSyncExternalStore(controller.subscribe ?? NO_SUBSCRIBE, controller.getSnapshot ?? NO_SNAPSHOT, controller.getSnapshot ?? NO_SNAPSHOT);
   const registryEmpty = loaded !== undefined && loaded.registry.status === 'ready' && loaded.registry.projects.length === 0;
-  const frameTags = status.entries > 0 ? [workspace.storageTag, status.tag] : [workspace.storageTag];
+  const frameTags = !status.enrolled && status.entries > 0 ? [workspace.storageTag, status.tag] : [workspace.storageTag];
   const activeProject = loaded?.active?.record;
   const onVersion = (kind: 'review' | 'play' | 'place') => (id: string) => {
     const active = controller.getSnapshot().active;
@@ -97,44 +118,58 @@ function ProjectsViewContent({ context, navigate, surface }: DesignSectionProps)
     requestPlacement(workspace, target);
     navigate({ nav: 'review', section: 'canvas' });
   };
-  const showSources = preview.session !== null || preview.items.some(item => !isProjectWebsite(item))
-    || (!activeProject && preview.items.length > 0) || Boolean(preview.error && workspace.interactive.available);
+  const canPreview = session.mode !== 'sample' && interactive.catalogAvailable;
+  const connected = canPreview && interactive.available && interactive.selectProjectAvailable;
+  const choices = preview.items.some(item => !isProjectWebsite(item) &&
+    (!status.enrolled || interactiveTarget(item) || workspace.projectPreviews?.destination(item)));
+  const hasTargets = choices || (!activeProject && preview.items.some(isProjectWebsite));
+  const showSources = preview.session !== null || (hasTargets && (!status.enrolled || connected)) || Boolean(preview.error && interactive.available);
+  const scope = status.enrolled && !preview.session && <EnrolledSources environment={environment} status={status}
+    onLocalRetry={() => setError(null)}
+    onReload={() => {
+      const current = interactive.snapshot();
+      if (canPreview && !current.session && !current.busy && !current.held) void interactive.refresh();
+    }}>
+    {connected && hasTargets && <Button size="sm" variant="secondary" aria-controls={panelId} onClick={showPreview}>
+      {choices && workspace.projectPreviews ? 'Live preview & pairing' : 'Live preview'}
+    </Button>}
+  </EnrolledSources>;
   const sampleOffer = registryEmpty ? <SampleOffer /> : null;
   const sources = workspace.screenLibrary ? <>
     <ScreenFolders controller={controller} library={workspace.screenLibrary} />
     {folders && <details className="hqs-repositories"><summary>Repository folders</summary>{folders}</details>}
     {sampleOffer}
   </> : sampleOffer || folders ? <>{sampleOffer}{folders}</> : null;
-  return <SectionFrame lane="T2 projects" entry="projects/src › ProjectsSection" tags={frameTags}>
-
+  return <SectionFrame lane="T2 projects" entry="projects/src › ProjectsSection" tags={frameTags}
+    scope={scope} notes={status.enrolled ? [SOURCE_NOTE] : []}>
     <div hidden={preview.session !== null}>
-    {activeProject && workspace.projectPreviews && <ProjectWebsite key={activeProject.id} project={activeProject}
-      sites={workspace.projectPreviews} interactive={workspace.interactive}
-      blocked={preview.held || preview.busy || !workspace.interactive.selectProjectAvailable} />}
-    {entry && <section aria-label={`${entry.displayName} source details`} className="hqp-source-details">
-      <Button ref={close} variant="secondary" onClick={() => { setSelected(null); trigger.current?.focus(); }}>Close source details</Button>
-      <h2>{entry.displayName}</h2>
-      <p>Read-only source project · {entry.hostLabel}</p>
-      <dl>
-        <dt>Folder</dt><dd>{entry.relativePath}</dd>
-        <dt>Revision</dt><dd>{entry.revision ?? 'Not reported'}</dd>
-        <dt>Repository</dt><dd>{entry.repoIdentity.normalizedRemote ?? 'Local repository'}</dd>
-        <dt>Catalog status</dt><dd>{entry.freshness.status}</dd>
-      </dl>
-      {previewItem && interactiveTarget(previewItem)
-        ? <ActionButton label={`Open ${previewKind(previewItem).toLowerCase()}`} reason={preview.busy ? 'Wait for the preview operation to finish.' : preview.held ? 'The preview is held. Resolve its current notice before opening another source.' : !workspace.interactive.available || !workspace.interactive.selectProjectAvailable ? 'Source selection is unavailable in this workspace.' : undefined} onClick={() => void openPreviewSource(workspace.interactive, selected!)} />
-        : <p role="status">{previewUnavailableReason(previewItem)}</p>}
-      <p>Source discovery provides repository details. Create a workspace project below to organize design views and versions.</p>
-    </section>}
-    <ProjectsSection controller={controller} ui={projectsUi} actions={{
-      openCanvas: () => navigate({ nav: 'review', section: 'canvas' }),
-      compare: () => navigate({ nav: 'review', section: 'compare' }),
-      ...(workspace.bridged ? { annotate: onVersion('review'), play: onVersion('play'), place: onVersion('place') } : {}),
-    }} gallery={{ folders: sources, onOpenSource: (item, button) => { trigger.current = button; setSelected({ hostId: item.hostId, sourceProjectId: item.sourceProjectId }); } }} />
+      {activeProject && workspace.projectPreviews && <ProjectWebsite key={activeProject.id} project={activeProject}
+        sites={workspace.projectPreviews} interactive={workspace.interactive}
+        blocked={preview.held || preview.busy || !workspace.interactive.selectProjectAvailable} />}
+      {entry && <DesignWorkspaceContext.Provider value={previewWorkspace}>
+        <EnrolledSourceDetails key={JSON.stringify(selected)} entry={entry} controller={controller} surface={surface}
+          onClose={() => { setSelected(null); trigger.current?.focus(); }}
+          onPair={() => { setSelected(null); showPreview(); }} />
+      </DesignWorkspaceContext.Provider>}
+      <ProjectsSection controller={controller} ui={projectsUi} actions={{
+        openCanvas: () => navigate({ nav: 'review', section: 'canvas' }),
+        compare: () => navigate({ nav: 'review', section: 'compare' }),
+        ...(workspace.bridged ? { annotate: onVersion('review'), play: onVersion('play'), place: onVersion('place') } : {}),
+      }} gallery={{ folders: sources, onOpenSource: (item, button) => {
+        // The tile omits rootId. Its source ID encodes the root, verified by the enrolled projection.
+        const rows = readPort.current().filter(row => row.hostId === item.hostId && row.sourceProjectId === item.sourceProjectId);
+        const source = rows[0];
+        if (rows.length !== 1 || !source || (status.enrolled &&
+          (!source.rootId || source.relativePath !== item.relativePath || source.revision !== item.revision))) return;
+        trigger.current = button;
+        setSelected({ hostId: source.hostId, rootId: source.rootId, sourceProjectId: source.sourceProjectId });
+      } }} />
     </div>
     {screens.dialog}
-    {session.mode !== 'sample' && workspace.interactive.catalogAvailable && <div className="hqs-project-panel" hidden={!showSources}>
-      <InteractivePanel context={context} navigate={navigate} />
+    {canPreview && <div ref={panel} id={panelId} tabIndex={-1} className="hqs-project-panel" hidden={!showSources}>
+      <DesignWorkspaceContext.Provider value={previewWorkspace}>
+        <InteractivePanel context={context} navigate={navigate} />
+      </DesignWorkspaceContext.Provider>
     </div>}
   </SectionFrame>;
 }
