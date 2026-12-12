@@ -54,31 +54,40 @@ export function TopBar(props: TopBarProps) {
   const section = settingsOpen ? 'Settings' : DOMAIN_LABELS[domain];
   const leaf = settingsOpen ? props.settingsCategory ?? null : domain === 'wiki' ? null : destinationLabel(domain, props.destination);
   const design = domain === 'design' ? props.design : null;
-  const project = !settingsOpen && design?.activeProject && design.activeProject.id !== props.project.id ? design.activeProject : null;
+  const project = !settingsOpen ? design?.activeProject : null;
+  const sample = !settingsOpen && design?.sampleDestination;
   return (
     <header className="shell-topbar" aria-label="HQ workspace" inert={props.inert || undefined}>
-      {!settingsOpen && design?.sampleDestination
-        ? !project && <span className="shell-sample" title="Session only">Sample</span>
-        : <ProjectSwitcher current={props.project} recent={props.recentProjects} fallback={props.fallbackProject} domain={domain}
-          sourceOnly={!!project} onSelect={props.onSelectProject} onBrowse={props.onBrowseProjects} />}
-      {/* While Settings is open the slot is Settings' own Back, to the domain under it; otherwise the reference trail's. */}
-      <ReturnPill label={settingsOpen ? DOMAIN_LABELS[domain] : returnLabel} onBack={settingsOpen && props.onCloseSettings ? props.onCloseSettings : props.onBack} />
-      {project && <button type="button" className="shell-active-project" title={project.name}
-        aria-label={`Change project (${project.name})`} onClick={props.onBrowseProjects}>{project.name}</button>}
-      {design && <div className="shell-design-header" ref={props.designHeader} hidden={settingsOpen} />}
-      {(!design || settingsOpen) && <span className="shell-crumbs">
-        <span className="shell-crumb-section" aria-current={leaf ? undefined : 'location'}>{section}</span>
-        {leaf && <><ShellIcon name="separator" className="shell-crumb-separator" /><span className="shell-crumb-leaf" aria-current="location">{leaf}</span></>}
-      </span>}
-      <span className="shell-spacer" />
-      {!props.storageAvailable && (
-        <span className="shell-storage" title="Preferences apply for this session only. Local storage is unavailable.">
-          <StatusIndicator tone="warning" label="Preferences not saved" />
-        </span>
-      )}
-      <SourcesStatus onManage={props.onManageSources} />
-      {props.search}
-      <AppearanceControl appearance={props.appearance} onChange={props.onAppearance} />
+      <div className="shell-location">
+        {/* Settings borrows the reference trail's Back action while the underlying domain stays mounted. */}
+        <ReturnPill label={settingsOpen ? DOMAIN_LABELS[domain] : returnLabel} onBack={settingsOpen && props.onCloseSettings ? props.onCloseSettings : props.onBack} />
+        {sample
+          ? <span className="shell-sample" title="Session only">Sample</span>
+          : <ProjectSwitcher current={props.project} recent={props.recentProjects} fallback={props.fallbackProject} domain={domain}
+            hasOpenProject={!!project} onSelect={props.onSelectProject} onBrowse={props.onBrowseProjects} />}
+        {project && <button type="button" className="shell-active-project" title={`Browse Design projects · ${project.name}`}
+          aria-label={`Change project (${project.name})`} onClick={props.onBrowseProjects}>{project.name}</button>}
+        {design && <div className="shell-design-header" ref={props.designHeader} hidden={settingsOpen} />}
+        {(!design || settingsOpen) && <span className="shell-crumbs">
+          <span className="shell-crumb-section" aria-current={leaf ? undefined : 'location'}>{section}</span>
+          {leaf && <><ShellIcon name="separator" className="shell-crumb-separator" /><span className="shell-crumb-leaf" title={leaf} aria-current="location">{leaf}</span></>}
+        </span>}
+      </div>
+      <div className="shell-utilities">
+        {!props.storageAvailable && (
+          <span className="shell-storage" title="Preferences apply for this session only. Local storage is unavailable.">
+            <StatusIndicator tone="warning" label="Preferences not saved" />
+          </span>
+        )}
+        <SourcesStatus onManage={props.onManageSources} />
+        {props.search && <div className="shell-command">
+          <svg className="shell-icon" viewBox="0 0 24 24" aria-hidden="true">
+            <circle cx="10" cy="10" r="6.75" /><path d="m15 15 6 6" />
+          </svg>
+          {props.search}
+        </div>}
+        <AppearanceControl appearance={props.appearance} onChange={props.onAppearance} />
+      </div>
     </header>
   );
 }
