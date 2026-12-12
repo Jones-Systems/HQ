@@ -2,7 +2,7 @@ import { createPortal } from 'react-dom';
 import { useClaimInspector, useInspectorSlot } from '../../../ui/src/inspector-slot.tsx';
 import { SecondaryBar, SecondaryPanel } from '../../../ui/src/secondary-panels.tsx';
 import { useCallback, useEffect, useId, useMemo, useReducer, useRef, useState, type ReactNode } from 'react';
-import { Button, Dialog, Portal, StatusIndicator, useToast } from '@hq/ui';
+import { Button, Dialog, Portal, StatusIndicator, Tooltip, useToast } from '@hq/ui';
 import type { ConnectPort, RetargetChoices } from '../connect.ts';
 import { artboardId, type CanvasId, type CanvasItemId, type CanvasItemRef, type CanvasStoragePort, type IdPort, type ProjectId } from '../contract.ts';
 import { layoutRoots } from '../arrangement.ts';
@@ -24,6 +24,8 @@ import type { RetargetChoice } from '../connect.ts';
 export interface CanvasWorkspaceProps {
   readonly incoming?: { readonly ref: CanvasItemRef; claim(): boolean } | undefined;
   readonly renderSelectionActions?: (ref: CanvasItemRef) => ReactNode;
+  /** All visible pins in selection order. The host opens a draft without changing the arrangement. */
+  readonly flowFromSelection?: (refs: readonly CanvasItemRef[]) => { readonly reason: string } | { readonly create: () => void };
   readonly projectId: ProjectId;
   readonly canvasId: CanvasId;
   readonly storage: CanvasStoragePort;
@@ -136,7 +138,7 @@ function SaveState({ status, retry }: { status: SaveStatus; retry: () => void })
  * Canvas workspace: toolbar, surface, inspector and save status. Root mounts
  * this with injected storage, providers and ids; it imports no other section.
  */
-export function CanvasWorkspace({ projectId, canvasId, storage, registry, ids, renderers, banner, session, onSessionChange, onOpenProjects, links: sourceLinks, beads: sourceBeads, stubs: sourceStubs, flows: sourceFlows, connect: connectPort, incoming, renderSelectionActions }: CanvasWorkspaceProps) {
+export function CanvasWorkspace({ projectId, canvasId, storage, registry, ids, renderers, banner, session, onSessionChange, onOpenProjects, links: sourceLinks, beads: sourceBeads, stubs: sourceStubs, flows: sourceFlows, connect: connectPort, incoming, renderSelectionActions, flowFromSelection }: CanvasWorkspaceProps) {
   const { state, dispatch: rawDispatch, status, retry } = useCanvasDocument(storage, canvasId, projectId, session);
   const registryVersion = useRegistryVersion(registry);
   const catalog = useMemo(() => registry.catalog(projectId), [registry, projectId, registryVersion]);
@@ -302,10 +304,36 @@ export function CanvasWorkspace({ projectId, canvasId, storage, registry, ids, r
   const reviewing = !linking.linking && !linking.preparing && !linking.armed && !linking.choice && !linking.offer && !linking.hotspot;
   const reviewActions = reviewing && from && !from.hidden && !selectedLink && !state.gesture && state.selection.length === 1
     ? renderSelectionActions?.(from.ref) : null;
+  const flowHelp = useId();
+  const flowAction = useMemo(() => {
+    if (!flowFromSelection || !reviewing || state.gesture || !state.selection.length) return null;
+    if (state.readOnly) return { reason: 'This canvas is read-only.' };
+    const refs: CanvasItemRef[] = [];
+    for (const id of state.selection) {
+      const item = placements.get(id);
+      if (!item || item.hidden) return { reason: 'Select only visible project screens.' };
+      if (registry.describe(item.ref).status !== 'ready') return { reason: 'A selected version is unavailable. Check its source.' };
+      refs.push(item.ref);
+    }
+    return flowFromSelection(refs);
+  }, [flowFromSelection, reviewing, state.gesture, state.selection, state.readOnly, placements, registry, registryVersion]);
+  const createFlow = flowAction && 'create' in flowAction ? flowAction.create : undefined;
+  const flowProblem = flowAction && 'reason' in flowAction ? flowAction.reason : null;
   const canStartLink = linking.enabled && !!connectPort?.prepare && from && !!reviewActions && connectPort.canConnect(from);
-  const screenActions = reviewActions && from ? <div className="hq-canvas-selection-actions" role="group" aria-label={canStartLink ? 'Screen actions' : 'Selection actions'}>
+  const screenActions = reviewActions || flowAction ? <div className="hq-canvas-selection-actions" role="group" aria-label={canStartLink ? 'Screen actions' : 'Selection actions'}>
+    {flowAction && <Tooltip disabled={!!flowProblem} content={state.selection.length === 1
+      ? 'Start a saved flow with this version (Shift+F)' : 'Start a saved flow in selection order (Shift+F)'}>
+      <Button size="sm" variant="primary" aria-haspopup="dialog" aria-keyshortcuts="Shift+F"
+        aria-disabled={flowProblem ? true : undefined} aria-describedby={flowProblem ? flowHelp : undefined} onClick={createFlow}>
+        <svg viewBox="0 0 16 16" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
+          <rect x="1.5" y="3" width="5" height="10" rx="1.5" /><path d="M7 8h7m-3-3 3 3-3 3" />
+        </svg>
+        Create flow{state.selection.length > 1 && <span aria-hidden="true">· {state.selection.length}</span>}
+      </Button>
+    </Tooltip>}
+    {flowProblem && <small id={flowHelp}>{flowProblem}</small>}
     {reviewActions}
-    {canStartLink &&
+    {canStartLink && from &&
       <Button size="sm" variant="ghost" aria-label="Link from here" aria-keyshortcuts="C" title="Link from here (C)"
         onClick={() => {
           stage.current?.querySelector<HTMLElement>('.hq-canvas')?.focus({ preventScroll: true });
@@ -352,6 +380,14 @@ export function CanvasWorkspace({ projectId, canvasId, storage, registry, ids, r
     if (state.readOnly || state.gesture || linking.linking || !target.closest('.hq-canvas') || target.closest('button[data-link-id], button[data-stub-id]')) return;
     const mod = platform === 'mac' ? event.metaKey : event.ctrlKey;
     const key = event.key.toLowerCase();
+    if (flowAction && event.shiftKey && !event.metaKey && !event.ctrlKey && !event.altKey && key === 'f') {
+      event.preventDefault(); event.stopPropagation();
+      if (!event.repeat) {
+        if (flowProblem) announce(flowProblem);
+        else createFlow?.();
+      }
+      return;
+    }
     const command = mod && !event.altKey && key === 'd' && !event.shiftKey && state.selection.length ? duplicate
       : mod && !event.altKey && key === 'g' ? (event.shiftKey ? tools.ungroup : tools.group)
         : !mod && !event.altKey && event.shiftKey && key === 'c' ? tools.link
@@ -408,7 +444,7 @@ export function CanvasWorkspace({ projectId, canvasId, storage, registry, ids, r
         linking.view?.onCancel();
         stage.current?.querySelector<HTMLElement>('.hq-canvas')?.focus({ preventScroll: true });
       }}>Cancel link</Button>}
-      {!screenActions && <span className="hq-canvas-hint">{state.gesture?.kind === 'resize' ? 'Shift keeps proportions · Esc cancels'
+      {(!screenActions || (createFlow && state.selection.length > 1)) && <span className="hq-canvas-hint">{state.gesture?.kind === 'resize' ? 'Shift keeps proportions · Esc cancels'
         : state.gesture?.kind === 'move' ? `Hold ${platform === 'mac' ? '⌘' : 'Ctrl'} to ignore snapping`
           : linking.preparing ? 'Opening flow · Esc to cancel'
           : linking.keyboard ? !linking.view?.valid.length ? 'Place another saved screen to link to · Esc to cancel'
