@@ -47,7 +47,7 @@
         "apps/desktop/electron/screen-folders.ts",
         "apps/desktop/electron/studio-builds"
       ],
-      "sha256": "9f0f7629c6968345eb5fae79b05d78127ac3f9cef0ad494e55547727438bdd96"
+      "sha256": "996ac15fd312103576580a69bcdc288ab52e62828f5a5ce31955e417c79ffcde"
     },
     {
       "id": "design-store-compare",
@@ -67,9 +67,10 @@
         "modules/design/references/src/links.ts",
         "modules/design/references/src/persist.ts",
         "modules/design/app/compose/source-binding.ts",
-        "modules/design/app/compose/capture-persistence.ts"
+        "modules/design/app/compose/capture-persistence.ts",
+        "modules/design/app/compose/interactive-drafts.ts"
       ],
-      "sha256": "ccc6adf16508afddc93ac527f929e0b47871d79996a5258ea86d1fad35ad035c"
+      "sha256": "7a7805fb5b8315e6af2850c59599fb6add3da6ce5b81ef74afa1db7aef53819a"
     },
     {
       "id": "jones-profiles-credentials",
@@ -107,9 +108,10 @@
         "apps/desktop/src/state.ts",
         "modules/design/ui/src/session.ts",
         "modules/wiki/ui/src/session.ts",
-        "modules/design/app/compose/project-resume.ts"
+        "modules/design/app/compose/project-resume.ts",
+        "modules/design/app/compose/screen-places.ts"
       ],
-      "sha256": "899b9e9c6df42b6bb1dfdec3a0d977f11e7fbb605114a98b8f9726e823045f54"
+      "sha256": "32ab588377ad15eaa283bec6e9e41d7704f3cabbee9a10d4f63b85f1180a8fbe"
     },
     {
       "id": "crash-log",
