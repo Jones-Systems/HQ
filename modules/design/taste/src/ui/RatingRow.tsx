@@ -14,8 +14,9 @@ const SAVED_VISIBLE_MS = 3200;
  * append-only journal, so passing over a step never rates it. A row shows "Saved" only after the snapshot read back
  * the new rating, never on a click alone.
  */
-export function RatingRow({ slot, name, disabled, onRate, labels, anchors }: {
+export function RatingRow({ slot, name, disabled, onRate, labels, anchors, sessionOnly }: {
   readonly slot: RatingSlot; readonly name: string; readonly disabled: boolean;
+  readonly sessionOnly?: boolean;
   readonly onRate: (value: RatingValue) => void;
   readonly labels?: Readonly<Record<RatingValue, string>>;
   readonly anchors?: readonly [string, string];
@@ -98,7 +99,7 @@ export function RatingRow({ slot, name, disabled, onRate, labels, anchors }: {
       <span className="taste-scale-end">
         {anchors && <span className="taste-anchor" data-end="high" aria-hidden="true">{anchors[1]}</span>}
         {labels && current !== null && <span className="taste-seg-word" aria-hidden="true">{labels[current]}</span>}
-        {saved && <span className="taste-saved hq-enter-fade"><StatusIndicator tone="success" label="Saved" live={false} /></span>}
+        {saved && !sessionOnly && <span className="taste-saved hq-enter-fade"><StatusIndicator tone="success" label="Saved" live={false} /></span>}
       </span>
     </div>
     {slot.history.length > 0 && <span className="taste-history">Re-rated; earlier {previous}</span>}

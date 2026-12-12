@@ -123,7 +123,9 @@ describe('QuickRateDeck cards', () => {
     const legend = screen.getByRole('list', { name: 'Keyboard shortcuts' }).textContent ?? '';
     for (const text of ['Not for me · 2', 'Like · 4', 'Love · 5', 'Skip', 'Exact']) expect(legend).toContain(text);
     for (const name of ['Not for me, rating 2', 'Like, rating 4', 'Love, rating 5', 'Skip']) {
-      expect(screen.getByRole('button', { name })).toBeTruthy();
+      const action = screen.getByRole('button', { name });
+      expect(action.querySelector('kbd')).toBeNull();
+      expect(action.closest('li')?.querySelector('kbd')).toBeTruthy();
     }
   });
 
@@ -254,9 +256,15 @@ describe('QuickRateDeck keyboard', () => {
     await screen.findByText('Project profile');
     const toggle = screen.getByRole('button', { name: 'Exact rating' });
     expect(toggle.getAttribute('aria-expanded')).toBe('false');
+    fireEvent.keyDown(toggle, { key: 'ArrowRight' });
     fireEvent.click(toggle);
     expect(toggle.getAttribute('aria-expanded')).toBe('true');
-    fireEvent.click(await screen.findByRole('button', { name: '1, Strongly dislike' }));
+    const first = await screen.findByRole('button', { name: '1, Strongly dislike' });
+    first.focus();
+    fireEvent.keyDown(first, { key: 'ArrowRight' });
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: '2, Not for me' }));
+    expect(submit).not.toHaveBeenCalled();
+    fireEvent.click(first);
     await waitFor(() => expect(rated).toEqual([PRICING]));
     expect((submit.mock.calls[0]![0].event as { value: number }).value).toBe(1);
   });
@@ -287,6 +295,36 @@ describe('QuickRateDeck keyboard', () => {
     await new Promise((resolve) => setTimeout(resolve, 20));
     expect(client.submit).not.toHaveBeenCalled();
   });
+});
+
+it('rates only on a matching armed release, never on Escape, a retreat or a different direction', async () => {
+  const taste = await service();
+  const submit = vi.spyOn(taste, 'submit');
+  const { rated } = mount(taste, [PRICING]);
+  await screen.findByText('Project profile');
+  const card = deck().querySelector<HTMLElement>('[data-position="front"]')!;
+  Object.assign(card, { setPointerCapture: vi.fn(), hasPointerCapture: () => true, releasePointerCapture: vi.fn() });
+  const start = { pointerId: 1, button: 0, clientX: 160, clientY: 160 };
+  const right = { ...start, clientX: 280 };
+  const arm = () => {
+    fireEvent.pointerDown(card, start);
+    fireEvent.pointerMove(card, right);
+    expect(card.getAttribute('data-armed')).toBe('true');
+  };
+  arm();
+  fireKey('ArrowUp');
+  fireKey('Escape');
+  fireEvent.pointerUp(card, right);
+  arm();
+  fireEvent.pointerUp(card, start);
+  arm();
+  fireEvent.pointerUp(card, { ...start, clientY: 40 });
+  expect(submit).not.toHaveBeenCalled();
+  arm();
+  fireEvent.pointerUp(card, right);
+  await waitFor(() => expect(rated).toEqual([PRICING]));
+  expect(submit).toHaveBeenCalledTimes(1);
+  expect(submit.mock.calls[0]![0].event).toMatchObject({ value: 4 });
 });
 
 describe('QuickRateDeck outcomes', () => {

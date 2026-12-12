@@ -31,12 +31,26 @@
 }
 .taste :is(button, summary, select, textarea, [tabindex]):focus-visible { outline: 2px solid var(--taste-focus); outline-offset: 2px; }
 
-/* Scope is a native radio group. Long project names and large labels get their own line. */
+/* The fixed matte belongs behind the image, including transparent pixels. Only the surrounding stage follows HQ. */
+.taste-artwork {
+  container-type: size; display: flex; min-width: 0; min-height: 0;
+  padding: clamp(8px, 1.5cqi, 18px); background: var(--taste-canvas);
+}
+.taste-artwork > :is(.taste-deck-image, .taste-image-well) {
+  flex: none; margin: auto; box-shadow: 0 0 0 1px var(--taste-edge), var(--hq-elev-2);
+}
+.taste-artwork img {
+  display: block; width: auto; height: auto; max-width: 100cqw; max-height: 100cqh;
+  object-fit: contain; -webkit-user-drag: none;
+}
+.taste-artwork[data-actual] { padding: 0; }
+.taste-artwork[data-actual] img { max-width: none; max-height: none; }
+
 .taste-scope {
-  display: flex; flex-wrap: wrap; align-items: stretch; gap: 2px;
+  display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 2px;
   border: 1px solid var(--taste-control); border-radius: var(--hq-radius-control, 7px); padding: 2px;
 }
-.taste-segment { position: relative; display: grid; flex: 1 1 auto; min-width: 0; max-width: 100%; }
+.taste-segment { position: relative; display: grid; min-width: 0; }
 .taste-segment input, .taste-point input {
   position: absolute; opacity: 0; inset: 0; margin: 0; width: 100%; height: 100%; cursor: pointer;
 }

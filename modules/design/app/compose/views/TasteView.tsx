@@ -43,8 +43,15 @@ function useQueueSession() {
 }
 
 function Inspiration({ navigate, queued, pending }: Navigation & { queued: boolean; pending: boolean }) {
-  const source = useTasteQueue()?.source;
-  const back = queued && source;
+  const queue = useTasteQueue();
+  const source = queue?.source;
+  const waiting = !!queue?.items.length;
+  // The queue drops the sender with its last card. Keep that return route on the receipt only.
+  const [lastSource, setLastSource] = useState(source);
+  useLayoutEffect(() => {
+    if (waiting || !queued) setLastSource(source);
+  }, [waiting, queued, source]);
+  const back = queued && (waiting ? source : lastSource);
   return <Button size="sm" variant="ghost" disabled={pending} className="taste-inspiration"
     onClick={back ? back.open : () => navigate({ nav: references.nav, section: references.id })}>
     <span aria-hidden="true">←</span>{back ? `Back to ${back.label}` : `Browse ${references.title}`}
@@ -65,7 +72,7 @@ function PreviewTaste({ workspace, navigate }: Navigation & { workspace: Extract
       </div>
       <div className={opened ? 'taste-queue' : 'taste-example'}>
         <TastePanel client={client} subject={opened ? null : PREVIEW_SUBJECT} projectId={PREVIEW_PROJECT}
-          projectName="Synthetic taste project" onPendingChange={setPending} showQueue={opened} />
+          projectName="Synthetic taste project" sessionOnly onPendingChange={setPending} showQueue={opened} />
       </div>
     </div>
   </SectionFrame>;
@@ -180,7 +187,7 @@ function TasteSelection({ content, client, navigate, ...ports }: ProjectReview &
     {choice || queue ? <div ref={review} className={choice ? 'taste-review' : 'taste-queue'} onKeyDown={onReviewKeyDown}>
       {choice && <VersionPreview {...ports} images={images} choice={choice} preview={preview} index={index} count={choices.length} move={move} />}
       <RatingSession key={choice?.version.id ?? ''} context={ports.context} client={client} version={choice?.version}
-        onPendingChange={setPending} onClear={() => select('')} />
+        sessionOnly={ports.workspace.storageTag.status === 'sample'} onPendingChange={setPending} onClear={() => select('')} />
     </div> : gallery ? <VersionGallery {...ports} images={images} choices={choices} select={openReview} />
       : <section className="taste-empty">
         <h2>No saved versions for this project yet.</h2>
@@ -307,7 +314,8 @@ function VersionImage({ version, workspace, context, thumbnails, surface, images
     {!tile && first && !kind && <Button size="sm" onClick={() => setKind(first)}>Try image again</Button>}
   </span>;
   return <>
-    <div className="taste-image" ref={viewport} data-actual={actual || undefined} tabIndex={actual ? 0 : undefined}
+    <div className="taste-image taste-artwork" ref={viewport} data-actual={actual || undefined} tabIndex={actual ? 0 : undefined}
+      role={actual ? 'region' : undefined} aria-label={actual ? 'Actual size. Escape to fit image.' : undefined}
       onKeyDown={(event) => {
         if (!actual || event.key !== 'Escape') return;
         event.preventDefault();
@@ -328,7 +336,8 @@ function VersionImage({ version, workspace, context, thumbnails, surface, images
 
 type TasteNotices = Readonly<Partial<Record<TasteOperation, DesignFeedback>>>;
 
-function RatingSession({ context, client, version, onPendingChange, onClear }: Pick<ProjectReview, 'context'> & {
+function RatingSession({ context, client, version, sessionOnly, onPendingChange, onClear }: Pick<ProjectReview, 'context'> & {
+  sessionOnly: boolean;
   client: TasteClientPort; version: VersionRecord | undefined; onPendingChange: (pending: boolean) => void; onClear: () => void;
 }) {
   const [notices, setNotices] = useState<TasteNotices>({});
@@ -346,7 +355,7 @@ function RatingSession({ context, client, version, onPendingChange, onClear }: P
     else setReads((count) => count + 1);
   };
   const id = projectId(context.id);
-  return <TastePanel client={reported} projectId={id} projectName={context.name} showQueue={!version}
+  return <TastePanel client={reported} projectId={id} projectName={context.name} showQueue={!version} sessionOnly={sessionOnly}
     subject={version ? projectVersionSubject(id, version.id, version.label) : null}
     refresh={reads} onPendingChange={onPendingChange} onConfirmed={confirmed}
     notices={Object.values(notices).map((notice) =>
