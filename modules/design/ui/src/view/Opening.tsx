@@ -1,4 +1,10 @@
-import { Suspense, useDeferredValue, type ReactNode } from 'react';
+import { Suspense, useDeferredValue, useSyncExternalStore, type ReactNode } from 'react';
+
+// A static render has no follow-up commit. Let its Suspense boundary await
+// the actual section, even when the renderer also has access to a DOM.
+const subscribe = () => () => {};
+const interactive = () => false;
+const prerendering = () => true;
 
 /**
  * Commit a neutral loading view on entry, then reveal the new content as
@@ -6,6 +12,7 @@ import { Suspense, useDeferredValue, type ReactNode } from 'react';
  * so switching projects cannot leave the previous content interactive.
  */
 export function Opening({ children, fallback }: { children: ReactNode; fallback: ReactNode }) {
-  const showContent = useDeferredValue(true, false);
+  const initial = useSyncExternalStore(subscribe, interactive, prerendering);
+  const showContent = useDeferredValue(true, initial);
   return <Suspense fallback={fallback}>{showContent ? children : fallback}</Suspense>;
 }

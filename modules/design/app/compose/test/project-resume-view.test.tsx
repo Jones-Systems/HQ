@@ -65,10 +65,14 @@ it('a remount during restoration consumes the shared read and keeps Continue exp
   expect(reads).toBe(1);
   expect(preview.call).not.toHaveBeenCalled();
   expect(port.navigate).not.toHaveBeenCalled();
-  next.rerender(<designDomain.Component {...port} context={{ id: 'empty', name: 'Other' }} />);
+  await act(async () => { next.rerender(<designDomain.Component {...port} context={{ id: 'empty', name: 'Other' }} />); });
   await waitFor(() => expect(designNavigation.getSnapshot().activeProject).toBeNull());
-  next.rerender(<designDomain.Component {...port} />);
+  await act(async () => { next.rerender(<designDomain.Component {...port} />); });
   await waitFor(() => expect(designNavigation.getSnapshot().activeProject).toEqual(alpha));
+  expect((await screen.findByRole('button', { name: alpha.name })).getAttribute('aria-description')).toBe('Continue · 0 views · 0 versions');
+  expect(reads).toBe(1);
+  expect(preview.call).not.toHaveBeenCalled();
+  expect(port.navigate).not.toHaveBeenCalled();
 });
 
 it('pagehide and unmount flush the latest board position before the debounce expires', async () => {

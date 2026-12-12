@@ -75,7 +75,7 @@ describe('section outlet', () => {
     const registered = section(async () => { loads++; return pane; });
     const mounted = await renderSettled(registered);
     expect(await screen.findByRole('button', { name: 'Alpha' })).toBeTruthy();
-    mounted.rerender(outlet(registered, { context: { id: 'beta', name: 'Beta' } }));
+    await act(async () => { mounted.rerender(outlet(registered, { context: { id: 'beta', name: 'Beta' } })); });
     expect(document.querySelector('button')).toBeNull();
     expect(screen.getByRole('status').textContent).toBe('Loading Stub…');
     await act(async () => { mounted.rerender(outlet(registered, { context: { id: 'gamma', name: 'Gamma' } })); });
