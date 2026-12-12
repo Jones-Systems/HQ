@@ -28,9 +28,10 @@ async function checkScratch() {
   catch (error) { if (error.code !== 'ENOENT') throw error; }
 }
 
-async function main([flag, head, parent, ...extra]) {
-  assert.ok(flag === '--run' && /^[a-f0-9]{40}$/.test(head) && parent && !extra.length,
-    'Usage: node tests/acceptance/studio-inspiration/run.mjs --run HEAD_SHA PRIVATE_EVIDENCE_PARENT');
+async function main([flag, head, parent, option, ...extra]) {
+  assert.ok(flag === '--run' && /^[a-f0-9]{40}$/.test(head) && parent && !extra.length
+    && (option === undefined || option === '--project'),
+    'Usage: node tests/acceptance/studio-inspiration/run.mjs --run HEAD_SHA PRIVATE_EVIDENCE_PARENT [--project]');
   assert.equal(process.version, 'v24.19.0');
   process.umask(0o077);
   const branch = git('symbolic-ref', '--short', 'HEAD');
@@ -74,7 +75,7 @@ async function main([flag, head, parent, ...extra]) {
     assert.equal(build.stale, false, 'Rebuild this candidate first');
     const lock = JSON.parse(await readFile(join(repo, 'package-lock.json'), 'utf8'));
     assert.equal(electron, lock.packages['node_modules/electron'].version);
-    await journey(session, report, capture, guard);
+    await journey(session, report, capture, guard, option === '--project');
     assert.deepEqual(await session.ledger(), { work: [], social: [] });
     report.console = (await session.errors()).entries;
     assert.deepEqual(report.console.filter(entry => !entry.level.includes('warn')), []);
