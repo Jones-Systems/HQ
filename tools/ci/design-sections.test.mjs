@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
 import {
-  commandSlotPlan, commandsFor, executeAsync, main, orderSectionsForExecution, planBatches, resolveConcurrency, runSections, runSectionsAsync,
+  commandSlotPlan, commandsFor, executeAsync, main, orderSectionsForExecution, planBatches, resolveConcurrency, runSections, runSectionsAsync, waitForProcessGroupGone,
 } from './design-sections.mjs';
 
 const workflow = readFileSync(new URL('../../.github/workflows/design-sections.yml', import.meta.url), 'utf8');
@@ -186,7 +186,7 @@ test('async batch execution bounds total slots, isolates scratch dirs, groups ou
     }), /app: terminated by SIGTERM/);
     assert.deepEqual(readdirSync(scratch), [], 'scratch dirs cleaned up after signal abort');
 
-    // Parent SIGTERM terminates a leader that exits promptly AND its surviving SIGTERM-ignoring grandchild via SIGKILL escalation, then cleans scratch.
+    // Parent SIGTERM terminates a leader that exits promptly AND its surviving SIGTERM-ignoring grandchild (inheriting stdout/stderr) via SIGKILL escalation, then cleans scratch.
     const signals = new EventEmitter();
     const pidFile = join(scratch, 'grandchild.pid');
     const readyFile = join(scratch, 'grandchild.ready');
@@ -199,7 +199,7 @@ test('async batch execution bounds total slots, isolates scratch dirs, groups ou
     `;
     const spawnTreeScript = `
       const { spawn } = require('node:child_process');
-      spawn(process.execPath, ['-e', ${JSON.stringify(grandScript)}], { stdio: 'ignore' });
+      spawn(process.execPath, ['-e', ${JSON.stringify(grandScript)}], { stdio: 'inherit' });
       process.on('SIGTERM', () => process.exit(0));
       setTimeout(() => {}, 60000);
     `;
@@ -231,6 +231,73 @@ test('async batch execution bounds total slots, isolates scratch dirs, groups ou
     rmSync(pidFile, { force: true });
     rmSync(readyFile, { force: true });
     assert.deepEqual(readdirSync(scratch), [], 'all section scratch dirs removed after parent signal');
+
+    // Independent leader exit (without parent abort) must terminate a surviving grandchild holding inherited stdout/stderr open rather than waiting for close.
+    const orphanPidFile = join(scratch, 'orphan.pid');
+    const orphanReadyFile = join(scratch, 'orphan.ready');
+    const orphanGrandScript = `
+      const { writeFileSync } = require('node:fs');
+      process.on('SIGTERM', () => {});
+      writeFileSync(${JSON.stringify(orphanPidFile)}, String(process.pid));
+      writeFileSync(${JSON.stringify(orphanReadyFile)}, 'ready');
+      setTimeout(() => {}, 60000);
+    `;
+    const independentLeaderScript = `
+      const { spawn } = require('node:child_process');
+      const { existsSync } = require('node:fs');
+      spawn(process.execPath, ['-e', ${JSON.stringify(orphanGrandScript)}], { stdio: 'inherit' });
+      const wait = () => {
+        if (existsSync(${JSON.stringify(orphanReadyFile)})) process.exit(1);
+        setTimeout(wait, 10);
+      };
+      wait();
+    `;
+    const startedOrphan = Date.now();
+    const orphanResult = await executeAsync(
+      { command: process.execPath, args: ['-e', independentLeaderScript] },
+      {},
+      { killGraceMs: 80, killVerifyMs: 500 },
+    );
+    const orphanElapsed = Date.now() - startedOrphan;
+    assert.equal(orphanResult.status, 1);
+    assert.equal(orphanResult.error, undefined);
+    assert.ok(orphanElapsed < 4000, `independent leader exit should terminate inherited-stdio grandchild promptly, took ${orphanElapsed}ms`);
+    const orphanPid = Number(readFileSync(orphanPidFile, 'utf8').trim());
+    assert.ok(orphanPid > 0);
+    assert.throws(() => process.kill(orphanPid, 0), { code: 'ESRCH' }, 'inherited-stdio grandchild must be gone on settlement');
+    rmSync(orphanPidFile, { force: true });
+    rmSync(orphanReadyFile, { force: true });
+
+    // Post-KILL verification must stay bounded and fail explicitly when cessation cannot be established (surviving group or EPERM).
+    let sigkills = 0;
+    const stuckCheck = await waitForProcessGroupGone(
+      { pid: 999999 },
+      Date.now(),
+      {
+        killVerifyMs: 40,
+        pollIntervalMs: 10,
+        probeGroup: () => ({ state: 'alive' }),
+        terminate: (_child, sig) => { if (sig === 'SIGKILL') sigkills++; return true; },
+      },
+    );
+    assert.equal(stuckCheck.ok, false);
+    assert.equal(sigkills, 1);
+    assert.match(stuckCheck.error.message, /survived SIGKILL verification window/);
+
+    let epermPolls = 0;
+    const epermCheck = await waitForProcessGroupGone(
+      { pid: 999999 },
+      Date.now() + 1000,
+      {
+        killVerifyMs: 100,
+        pollIntervalMs: 10,
+        probeGroup: () => { epermPolls++; return { state: 'error', code: 'EPERM' }; },
+        terminate: () => true,
+      },
+    );
+    assert.equal(epermCheck.ok, false);
+    assert.equal(epermPolls, 1, 'EPERM must fail immediately without spinning');
+    assert.match(epermCheck.error.message, /EPERM/);
   } finally {
     rmSync(scratch, { recursive: true, force: true });
   }

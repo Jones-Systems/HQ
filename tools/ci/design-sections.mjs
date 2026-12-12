@@ -108,6 +108,7 @@ export function terminateProcessTree(child, signal = 'SIGTERM') {
       return true;
     } catch (error) {
       if (error?.code === 'ESRCH') return false;
+      if (child.exitCode !== null || child.signalCode !== null) throw error;
     }
   }
   if (child.exitCode !== null || child.signalCode !== null) return false;
@@ -120,79 +121,155 @@ export function terminateProcessTree(child, signal = 'SIGTERM') {
   }
 }
 
-function isProcessGroupAlive(pid) {
-  if (process.platform === 'win32' || typeof pid !== 'number') return false;
+export function probeProcessGroup(pid) {
+  if (process.platform === 'win32' || typeof pid !== 'number') return { state: 'gone' };
   try {
     process.kill(-pid, 0);
-    return true;
+    return { state: 'alive' };
   } catch (error) {
-    return error?.code !== 'ESRCH';
+    if (error?.code === 'ESRCH') return { state: 'gone' };
+    return { state: 'error', code: error?.code ?? 'UNKNOWN', error };
   }
 }
 
-function waitForProcessGroupGone(child, deadlineMs) {
-  if (process.platform === 'win32' || !child || typeof child.pid !== 'number') return Promise.resolve();
+export function waitForProcessGroupGone(child, deadlineMs, {
+  killVerifyMs = 2000,
+  pollIntervalMs = 15,
+  probeGroup = probeProcessGroup,
+  terminate = terminateProcessTree,
+} = {}) {
+  if (process.platform === 'win32' || !child || typeof child.pid !== 'number') return Promise.resolve({ ok: true });
   return new Promise(resolve => {
     let killed = false;
+    let killDeadline = null;
     const poll = () => {
-      if (!isProcessGroupAlive(child.pid)) return resolve();
-      if (!killed && Date.now() >= deadlineMs) {
+      const probe = probeGroup(child.pid);
+      if (probe.state === 'gone') return resolve({ ok: true });
+      if (probe.state === 'error') {
+        return resolve({ ok: false, error: new Error(`cannot verify process group ${child.pid} cessation (${probe.code})`) });
+      }
+      const now = Date.now();
+      if (!killed && now >= deadlineMs) {
         killed = true;
-        terminateProcessTree(child, 'SIGKILL');
-        if (!isProcessGroupAlive(child.pid)) return resolve();
+        killDeadline = now + killVerifyMs;
+        try {
+          terminate(child, 'SIGKILL');
+        } catch (error) {
+          return resolve({ ok: false, error: new Error(`failed to SIGKILL process group ${child.pid}: ${error?.code ?? error?.message ?? error}`) });
+        }
+        const afterKill = probeGroup(child.pid);
+        if (afterKill.state === 'gone') return resolve({ ok: true });
+        if (afterKill.state === 'error') {
+          return resolve({ ok: false, error: new Error(`cannot verify process group ${child.pid} cessation after SIGKILL (${afterKill.code})`) });
+        }
+      }
+      if (killed && Date.now() >= killDeadline) {
+        return resolve({ ok: false, error: new Error(`process group ${child.pid} survived SIGKILL verification window (${killVerifyMs}ms)`) });
       }
       // Keep the cleanup timer referenced so Node cannot hit beforeExit before escalation/reap settles.
-      setTimeout(poll, 15);
+      setTimeout(poll, pollIntervalMs);
     };
     poll();
   });
 }
 
-export function executeAsync(command, extraEnv, { signal, killGraceMs = 2000 } = {}) {
+export function executeAsync(command, extraEnv, {
+  signal,
+  killGraceMs = 2000,
+  killVerifyMs = 2000,
+  stdioDrainMs = 1000,
+  probeGroup = probeProcessGroup,
+  terminate = terminateProcessTree,
+} = {}) {
   return new Promise(resolve => {
     let settled = false;
+    let closed = false;
     let escalateTimer = null;
     let abortDeadline = null;
+    let closeWaiter = null;
     const chunks = [];
     const child = spawn(command.command, command.args, {
       detached: process.platform !== 'win32',
       stdio: ['ignore', 'pipe', 'pipe'],
       env: { ...process.env, ...extraEnv, ...command.env },
     });
-    const startTermination = () => {
-      if (abortDeadline === null) abortDeadline = Date.now() + killGraceMs;
-      terminateProcessTree(child, 'SIGTERM');
-      if (escalateTimer === null) {
-        const remaining = Math.max(0, abortDeadline - Date.now());
-        escalateTimer = setTimeout(() => {
-          escalateTimer = null;
-          terminateProcessTree(child, 'SIGKILL');
-        }, remaining);
-      }
-    };
-    const finish = async result => {
-      if (settled) return;
-      settled = true;
-      const shouldCleanGroup = Boolean(signal?.aborted || abortDeadline !== null || result.signal || isProcessGroupAlive(child.pid));
-      signal?.removeEventListener('abort', onAbort);
+    const clearEscalate = () => {
       if (escalateTimer !== null) {
         clearTimeout(escalateTimer);
         escalateTimer = null;
       }
+    };
+    const startTermination = () => {
+      if (abortDeadline === null) abortDeadline = Date.now() + killGraceMs;
+      try { terminate(child, 'SIGTERM'); } catch { /* waitForProcessGroupGone reports unverified cessation */ }
+      if (escalateTimer === null) {
+        const remaining = Math.max(0, abortDeadline - Date.now());
+        escalateTimer = setTimeout(() => {
+          escalateTimer = null;
+          try { terminate(child, 'SIGKILL'); } catch { /* waitForProcessGroupGone reports unverified cessation */ }
+        }, remaining);
+      }
+    };
+    const waitForStdioDrain = () => {
+      if (closed) return Promise.resolve();
+      return new Promise(done => {
+        const timer = setTimeout(() => {
+          closeWaiter = null;
+          child.stdout?.destroy();
+          child.stderr?.destroy();
+          done();
+        }, stdioDrainMs);
+        closeWaiter = () => {
+          clearTimeout(timer);
+          closeWaiter = null;
+          done();
+        };
+      });
+    };
+    const finish = async result => {
+      if (settled) return;
+      settled = true;
+      const probe = probeGroup(child.pid);
+      const shouldCleanGroup = Boolean(
+        !result.spawnError &&
+        (signal?.aborted || abortDeadline !== null || result.signal || probe.state !== 'gone'),
+      );
+      signal?.removeEventListener('abort', onAbort);
+      clearEscalate();
+      let cleanupError = null;
       if (shouldCleanGroup) {
         if (abortDeadline === null) abortDeadline = Date.now() + killGraceMs;
-        terminateProcessTree(child, 'SIGTERM');
-        await waitForProcessGroupGone(child, abortDeadline);
+        try {
+          terminate(child, 'SIGTERM');
+        } catch (error) {
+          cleanupError = new Error(`failed to SIGTERM process group ${child.pid}: ${error?.code ?? error?.message ?? error}`);
+        }
+        if (!cleanupError) {
+          const check = await waitForProcessGroupGone(child, abortDeadline, { killVerifyMs, probeGroup, terminate });
+          if (!check.ok) cleanupError = check.error;
+        }
       }
-      resolve({ ...result, output: Buffer.concat(chunks).toString('utf8') });
+      if (!result.spawnError) await waitForStdioDrain();
+      resolve({
+        status: result.status,
+        signal: result.signal,
+        error: result.error ?? cleanupError ?? undefined,
+        cleanupError: cleanupError ?? undefined,
+        output: Buffer.concat(chunks).toString('utf8'),
+      });
     };
     const onAbort = () => startTermination();
     if (signal?.aborted) onAbort();
     else signal?.addEventListener('abort', onAbort, { once: true });
     child.stdout?.on('data', chunk => chunks.push(chunk));
     child.stderr?.on('data', chunk => chunks.push(chunk));
-    child.once('error', error => { void finish({ error, status: null, signal: null }); });
-    child.once('close', (status, exitSignal) => { void finish({ status, signal: exitSignal }); });
+    child.once('close', () => {
+      closed = true;
+      closeWaiter?.();
+    });
+    child.once('error', error => { void finish({ error, spawnError: true, status: null, signal: null }); });
+    // Trigger group cleanup on leader exit rather than close so surviving grandchildren holding stdio open cannot hang cleanup.
+    child.once('exit', (status, exitSignal) => { void finish({ status, signal: exitSignal }); });
   });
 }
 
