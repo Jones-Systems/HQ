@@ -120,12 +120,18 @@ describe('privacy projection (v1 packet at requests PR33)', () => {
     });
   });
 
-  it('never reads a draft document', async () => {
-    await fixture(async ({ storage }) => {
+  it('never reads a draft or the private input fingerprint for a revision', async () => {
+    await fixture(async ({ storage, requestId }) => {
+      const key = `design/requests/${requestId}/bases/rev1.${'a'.repeat(64)}`;
+      const input = `sha256:${'b'.repeat(64)}`;
+      await storage.workspace.putDocument(key, { revision: 3, input, check: `sha256:${'c'.repeat(64)}` });
       const reader = asReader(storage.workspace);
       const read: string[] = [];
       const spy: WorkspaceReader = { ...reader, getDocument: async (key) => { read.push(key); return reader.getDocument(key); } };
-      await createRequestsExport(spy, { enabled: true }).exportRequests('t');
+      const { projection, bytes } = await createRequestsExport(spy, { enabled: true }).exportRequests('t');
+      assert.equal(projection.omitted.find(item => item.store === 'unclassified-keys')!.count, 1);
+      assert.ok(!read.includes(key));
+      assert.ok(!decode(bytes).includes(input));
       assert.ok(read.length > 0);
       assert.deepEqual(read.filter((key) => key.endsWith('/draft')), []);
     });
@@ -187,18 +193,18 @@ describe('binding to the exact pinned requests head', () => {
     assert.equal(REQUESTS_PACKET_PIN.freezeSchema, FREEZE_SCHEMA);
     assert.equal(REQUESTS_PACKET_PIN.reviewEventSchema, REVIEW_EVENT_SCHEMA);
     assert.equal(REQUESTS_PACKET_PIN.draftSchema, DRAFT_SCHEMA);
-    assert.equal(REQUESTS_PACKET_PIN.requestsHead, '2c81e8cd6c399c6aef65809caa16bef0970cfc1e');
+    assert.equal(REQUESTS_PACKET_PIN.requestsHead, '57886b29bf12af00120e1516138a787184071d55');
   });
 
   it('fails loudly if the requests source changes, so an extension is re-bound deliberately', () => {
-    // Digest of modules/design/requests/src/*.ts at 2c81e8cd with proposal reservation and draft recovery.
+    // Digest of modules/design/requests/src/*.ts at 57886b29 with revision input binding.
     // It was fa989aea… at PR33 896a726d and a1196f0a… at PR17 2438d6ff. When the next requests
     // extension is accepted, re-run the projection tests against it and update this value together
     // with REQUESTS_PACKET_PIN.
     const dir = join(dirname(fileURLToPath(import.meta.url)), '../../../requests/src');
     const lines = readdirSync(dir).filter((name) => name.endsWith('.ts')).sort()
       .map((name) => `${name}\0${createHash('sha256').update(readFileSync(join(dir, name))).digest('hex')}\n`);
-    assert.equal(createHash('sha256').update(lines.join('')).digest('hex'), '74c7fe1289855918044c2a91288c2fa7b5503cb0d5c11cb1a6ebf8d3ce064adf');
+    assert.equal(createHash('sha256').update(lines.join('')).digest('hex'), '1a279021a1ab3a16d5eaea4e93b420ac44c8304bc719439662a5883f893a767f');
   });
 });
 

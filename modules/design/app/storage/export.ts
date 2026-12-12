@@ -1,6 +1,6 @@
 /**
  * Privacy-projected export of frozen requests, bound to the v1 packet shape as it stands at requests
- * head 2c81e8cd6c399c6aef65809caa16bef0970cfc1e. Draft recovery and create-only reservation preserve the
+ * head 57886b29bf12af00120e1516138a787184071d55. Draft recovery and create-only reservation preserve the
  * packet, freeze and review schemas. DISABLED by default and fail-closed.
  *
  * Why a projection and not just "export the workspace namespace": a freeze record holds the packet
@@ -8,7 +8,7 @@
  * AND the linked continuation draft. Namespace membership says nothing about that; the projection
  * copies an allow-list of fields out of each record and leaves everything else behind. Keys are
  * classified by allow-list too: `draft` documents are never read, and any key the projection does
- * not know is omitted and counted, never exported.
+ * not know is omitted and counted, including the private Revise input fingerprints under bases/.
  *
  * Wiring this to an extension adapter waits for that extension's accepted delta; nothing here
  * anticipates it. The export stays disabled until conformance qualifies it.
@@ -17,7 +17,7 @@ import { canonicalBytes } from './canonical.ts';
 import { NamespaceClassError, type WorkspaceReader } from './backing.ts';
 
 export const REQUESTS_PACKET_PIN = Object.freeze({
-  requestsHead: '2c81e8cd6c399c6aef65809caa16bef0970cfc1e',
+  requestsHead: '57886b29bf12af00120e1516138a787184071d55',
   packetSchema: 'hq.design.decision-packet/v1',
   freezeSchema: 'hq.design.request-freeze/v1',
   reviewEventSchema: 'hq.design.request-review-event/v1',

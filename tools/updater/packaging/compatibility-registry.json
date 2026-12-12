@@ -70,9 +70,10 @@
         "modules/design/app/compose/capture-persistence.ts",
         "modules/design/app/compose/interactive-drafts.ts",
         "modules/design/app/compose/screen-order.ts",
-        "modules/design/app/compose/review-close.ts"
+        "modules/design/app/compose/review-close.ts",
+        "modules/design/requests/src/store.ts"
       ],
-      "sha256": "d86a0fb2f4098e82e174cdf7d1d01f159ed60d9af84d28a113d45f3c5985f4df"
+      "sha256": "eb76169934c0069a9150eb4d4fb9503e9cf990ddb2ee5904a05d3e305ba7fede"
     },
     {
       "id": "jones-profiles-credentials",
