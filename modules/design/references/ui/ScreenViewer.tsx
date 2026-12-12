@@ -25,6 +25,7 @@ export function ScreenViewer({
 }: Props) {
   const heading = useRef<HTMLHeadingElement>(null);
   const details = useRef<HTMLElement>(null);
+  const imageScroll = useRef<HTMLDivElement>(null);
   const count = useRef<HTMLParagraphElement>(null);
   const [focusMode, setFocusMode] = useState(false);
   const [actualSize, setActualSize] = useState(false);
@@ -32,13 +33,22 @@ export function ScreenViewer({
   const hasImage = !!src && failed !== src;
   const closeLabel = noun === 'reference' ? 'Close reference details' : 'Close flow';
   const previousKey = useRef(itemKey);
+  const inspectorKey = useRef(itemKey);
   useEffect(() => {
+    // A hidden inspector has no scroll box. Reset once it is visible on the new item.
+    if (!focusMode && inspectorKey.current !== itemKey) {
+      if (details.current) details.current.scrollTop = 0;
+      inspectorKey.current = itemKey;
+    }
     if (previousKey.current === itemKey) return;
     previousKey.current = itemKey;
-    if (details.current) details.current.scrollTop = 0;
     // Neither an end-of-list disabled arrow nor a replaced step button should lose focus to the page.
-    (heading.current ?? count.current)?.focus({ preventScroll: true });
-  }, [itemKey]);
+    (focusMode ? count.current : heading.current)?.focus({ preventScroll: true });
+  }, [itemKey, focusMode]);
+
+  useEffect(() => {
+    if (actualSize) imageScroll.current?.focus({ preventScroll: true });
+  }, [actualSize]);
 
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
     if (event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
@@ -60,13 +70,15 @@ export function ScreenViewer({
         {focusMode && <IconButton size="sm" label={closeLabel} icon="×" onClick={close} />}
       </div>
       {src && hasImage
-        ? <PreservedContent kind="captured" recordedScheme="light" className="hq-refs-stage">
-          <div className="hq-refs-image-scroll" key={itemKey} data-zoomed={actualSize || undefined}
-            tabIndex={actualSize ? 0 : undefined} role={actualSize ? 'region' : undefined}
-            aria-label={actualSize ? 'Full size image. Scroll or use arrow keys to pan.' : undefined}>
-            <img className="hq-refs-detail-image" data-presentation={presentation} src={src} alt={title} onError={() => setFailed(src)} />
-          </div>
-        </PreservedContent>
+        ? <div className="hq-refs-stage">
+          <PreservedContent kind="captured" recordedScheme="light" className="hq-refs-artwork">
+            <div ref={imageScroll} className="hq-refs-image-scroll" key={itemKey} data-zoomed={actualSize || undefined}
+              tabIndex={actualSize ? 0 : undefined} role={actualSize ? 'region' : undefined}
+              aria-label={actualSize ? 'Full size image. Scroll or use arrow keys to pan.' : undefined}>
+              <img className="hq-refs-detail-image" data-presentation={presentation} src={src} alt={title} onError={() => setFailed(src)} />
+            </div>
+          </PreservedContent>
+        </div>
         : <div className="hq-refs-stage hq-refs-stage--empty" aria-busy={pending || undefined}>
           {pending ? <span role="status">Loading preview…</span> : failed && failed === src ? 'Preview unavailable' : placeholder}
         </div>}
@@ -81,14 +93,16 @@ export function ScreenViewer({
           disabled={!next} onClick={next ?? undefined}>Next <span aria-hidden="true">›</span></Button>}
       </div>
     </div>
-    {!focusMode && <aside ref={details} className="hq-refs-detail" aria-label={noun === 'reference' ? 'Reference details' : 'Flow details'}>
+    {/* Keep the inspector mounted so a round trip through Hide details retains its scroll and editor state. */}
+    <aside ref={details} className="hq-refs-detail" hidden={focusMode}
+      aria-label={focusMode ? undefined : noun === 'reference' ? 'Reference details' : 'Flow details'}>
       <div className="hq-refs-detail-head">
         <h3 ref={heading} tabIndex={-1}>{title}</h3>
         {headingAction}
         <IconButton size="sm" label={closeLabel} icon="×" onClick={close} />
       </div>
       {children}
-    </aside>}
+    </aside>
   </div>;
 
   if (typeof document === 'undefined') return <div className="hq-refs-lightbox hq-refs-lightbox--inline">{body}</div>;

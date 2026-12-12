@@ -89,6 +89,41 @@ test('save a link without any preview request, then import a separately verified
   expect(view.getByRole('button', { name: 'Links' }).getAttribute('aria-pressed')).toBe('true');
 });
 
+test('an address-only repeat opens the original link, while different annotations stay available to copy', async () => {
+  const { env, ports } = await environment();
+  const url = source + '#payment';
+  await env.library.saveLink({ url, title: 'Original title', notes: 'Saved notes', tags: ['checkout'] });
+  const before = Object.values(env.library.state.references);
+  const writes = () => ports.storage.operations.filter((op) => op.op === 'writeDocument').length;
+  const originalWrites = writes();
+  const copy = vi.fn(async () => {});
+  const view = render(<ReferencesSection env={env} currentProject={project} onCopyAddress={copy} />);
+  const enterLink = async () => {
+    await click(view.getByRole('button', { name: 'Save link' }));
+    const form = within(view.getByRole('dialog', { name: 'Save link' }));
+    change(form.getByLabelText('Source URL'), url);
+    return form;
+  };
+  const repeat = await enterLink();
+  await click(repeat.getByRole('button', { name: 'Save link' }));
+  const viewer = await view.findByRole('dialog', { name: 'Original title' });
+  expect(viewer.querySelector('.hq-refs-address')?.textContent).toBe(url);
+  expect(viewer.querySelector('img, a[href]')).toBeNull();
+  await click(within(viewer).getByRole('button', { name: 'Copy address' }));
+  expect(copy).toHaveBeenCalledWith(url);
+  escape(viewer);
+
+  const edited = await enterLink();
+  change(edited.getByLabelText('Notes (optional)'), 'Keep this draft');
+  await click(edited.getByRole('button', { name: 'Save link' }));
+  expect((edited.getByLabelText('Notes (optional)') as HTMLTextAreaElement).value).toBe('Keep this draft');
+  await click(edited.getByRole('button', { name: 'View saved link' }));
+  expect(within(view.getByRole('dialog')).getByText('Saved notes')).toBeTruthy();
+  expect(Object.values(env.library.state.references)).toEqual(before);
+  expect(writes()).toBe(originalWrites);
+  expect(ports.storage.blobs.size).toBe(0);
+});
+
 test('a draft survives navigation, arrow keys edit text, and filing remains usable after leaving a filter', async () => {
   const library = await ReferenceLibrary.open(fakePorts());
   await library.importMany([appScreenshot(), screenshot()]);
@@ -129,6 +164,33 @@ test('a draft survives navigation, arrow keys edit text, and filing remains usab
   expect(document.activeElement).toBe(view.getByLabelText('Search references'));
 });
 
+test('project use and collection filters compose, and deselecting a collection keeps its contents', async () => {
+  const library = await ReferenceLibrary.open(fakePorts());
+  await library.importMany([appScreenshot(), screenshot()]);
+  const view = render(<ReferenceLibraryPanel library={library} currentProject={project} previewUrl={noPreview} />);
+  const editor = within(view.getByRole('button', { name: 'Show details for Notes editor toolbar' }).closest('article')!);
+  await click(editor.getByRole('button', { name: 'Use in project Alpha' }));
+  expect(await editor.findByText('Used in Alpha')).toBeTruthy();
+  await click(view.getByRole('button', { name: 'Show details for Example pricing page' }));
+  const dialog = view.getByRole('dialog');
+  await click(within(dialog).getByRole('button', { name: 'New collection' }));
+  change(within(dialog).getByLabelText('New collection name'), 'Sites to review');
+  await click(within(dialog).getByRole('button', { name: 'Create and add' }));
+  expect((await within(dialog).findByRole('checkbox', { name: 'Sites to review' }) as HTMLInputElement).checked).toBe(true);
+  escape(dialog);
+
+  const collection = await view.findByTitle('Sites to review');
+  await click(collection);
+  expect(view.queryByRole('button', { name: 'Show details for Notes editor toolbar' })).toBeNull();
+  await click(view.getByRole('button', { name: 'In project' }));
+  expect(view.getByText('No references match these filters.')).toBeTruthy();
+  await click(collection);
+  expect(collection.getAttribute('aria-pressed')).toBe('false');
+  expect(view.getByRole('button', { name: 'Show details for Notes editor toolbar' })).toBeTruthy();
+  expect(view.queryByRole('button', { name: 'Show details for Example pricing page' })).toBeNull();
+  expect(Object.values(library.state.collections)[0]?.referenceIds).toHaveLength(1);
+});
+
 test('related results have a way back and section remount preserves the libraryâ€™s filters without reopening a dialog', async () => {
   const library = await ReferenceLibrary.open(fakePorts());
   await library.importMany([appScreenshot(), screenshot({ tags: ['toolbar'] })]);
@@ -136,11 +198,21 @@ test('related results have a way back and section remount preserves the libraryâ
   const view = render(panel);
   change(view.getByLabelText('Search references'), 'editor');
   await click(view.getByRole('button', { name: 'Apps' }));
+  const filters = view.getByRole('button', { name: 'Filters' });
+  expect(filters.getAttribute('aria-expanded')).toBe('false');
+  filters.focus();
+  await click(filters);
+  expect(document.activeElement).toBe(view.getByLabelText('Source'));
   change(view.getByLabelText('Source'), 'ios:com.example.notes');
+  escape(view.getByLabelText('Source'));
+  expect(document.activeElement).toBe(filters);
+  expect(filters.getAttribute('aria-expanded')).toBe('false');
+  expect(filters.textContent).toContain('Filters (1)');
   await click(view.getByRole('button', { name: 'Show details for Notes editor toolbar' }));
   await click(view.getByRole('button', { name: 'Browse pattern toolbar' }));
   expect(view.queryByRole('dialog')).toBeNull();
   expect(view.container.querySelectorAll('.hq-refs-open')).toHaveLength(2);
+  expect(filters.getAttribute('aria-expanded')).toBe('true');
   expect((view.getByLabelText('Pattern') as HTMLSelectElement).value).toBe('toolbar');
   await click(view.getByRole('button', { name: /Back to reference/u }));
   expect(view.getByRole('dialog', { name: 'Notes editor toolbar' })).toBeTruthy();
@@ -151,7 +223,42 @@ test('related results have a way back and section remount preserves the libraryâ
   expect(back.getByRole('button', { name: 'Apps' }).getAttribute('aria-pressed')).toBe('true');
   expect((back.getByLabelText('Source') as HTMLSelectElement).value).toBe('ios:com.example.notes');
   await click(back.getByRole('button', { name: 'Clear filters' }));
+  expect(document.activeElement).toBe(back.getByLabelText('Search references'));
+  expect(back.getByRole('button', { name: 'Filters' }).getAttribute('aria-expanded')).toBe('false');
   expect(back.container.querySelectorAll('.hq-refs-open')).toHaveLength(2);
+});
+
+test('focus mode preserves filing and scroll, while pan keys stay with the full-size image', async () => {
+  const library = await ReferenceLibrary.open(fakePorts());
+  await library.importMany([appScreenshot(), screenshot()]);
+  const view = render(<ReferenceLibraryPanel library={library} currentProject={project} previewUrl={() => data} />);
+  await click(view.getByRole('button', { name: 'Show details for Notes editor toolbar' }));
+  const dialog = view.getByRole('dialog');
+  const viewer = within(dialog);
+  const inspector = viewer.getByLabelText('Reference details');
+  await click(viewer.getByRole('button', { name: 'New collection' }));
+  change(viewer.getByLabelText('New collection name'), 'In progress');
+  inspector.scrollTop = 85;
+  await click(viewer.getByRole('button', { name: 'Hide details' }));
+  expect(inspector.hidden).toBe(true);
+  await click(viewer.getByRole('button', { name: 'Show details' }));
+  expect(inspector.scrollTop).toBe(85);
+  expect((viewer.getByLabelText('New collection name') as HTMLInputElement).value).toBe('In progress');
+  escape(viewer.getByRole('button', { name: 'Cancel new collection' }));
+  expect(document.activeElement).toBe(viewer.getByRole('button', { name: 'New collection' }));
+  expect(Object.keys(library.state.collections)).toHaveLength(0);
+
+  await click(viewer.getByRole('button', { name: 'Actual size' }));
+  const image = viewer.getByRole('region', { name: /Full size image/u });
+  expect(document.activeElement).toBe(image);
+  expect(fireEvent.keyDown(image, { key: 'ArrowRight' })).toBe(true);
+  expect(viewer.getByText('1 of 2')).toBeTruthy();
+  await click(viewer.getByRole('button', { name: 'Fit image' }));
+  fireEvent.keyDown(viewer.getByRole('heading', { level: 3 }), { key: 'ArrowRight' });
+  expect(viewer.getByText('2 of 2')).toBeTruthy();
+  expect(inspector.scrollTop).toBe(0);
+  escape(dialog);
+  expect(document.activeElement).toBe(view.getByRole('button', { name: 'Show details for Example pricing page' }));
 });
 
 test('the flow viewer shows the ordered portrait, ignores stale reads and pins the exact screen without disturbing search', async () => {
