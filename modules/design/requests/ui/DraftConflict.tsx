@@ -67,7 +67,7 @@ export function DraftConflict({ session, choice, copyDraft }: {
       <div className="hqr-inline">
         {copyDraft
           ? <Button size="sm" disabled={choose.pending} busy={copy.pending} busyLabel="Copying" onClick={() => void copy.run()}>Copy local draft</Button>
-          : <Button size="sm" disabled={choose.pending} onClick={selectDraft}>Select local draft</Button>
+          : <Button size="sm" disabled={choose.pending} onClick={selectDraft}>Select local draft</Button>}
         <p role="status">{copy.status === 'success' ? 'Local draft copied. Paste it somewhere private before discarding.'
           : copy.status === 'error' ? 'Copy unconfirmed. Select the full local draft and copy it manually.'
             : 'Includes private text and attachment references. Images stay on this device.'}</p>
