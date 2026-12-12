@@ -11103,7 +11103,8 @@
     "Comment captures first. Mark capture uses the current saved image. The paused editor offers a Point or a Region by drag or two corners. Save comment requires a valid selection and text",
     "Missing or mismatched image, changed frame, read-only comments and unresolved writes can block editing. Clear selection starts over. Save or Cancel returns to review",
     "A complete Region offers Mock up area. The visual editor starts with the selected rectangle and note",
-    "A lost comment save reply can be resolved by one read of the expected next revision with the same content and current draft. If unresolved, reopen the capture to check comments"
+    "A lost comment save reply can be resolved by one read of the expected next revision with the same content and current draft. If unresolved, reopen the capture to check comments",
+    "When a live page changes during Mock up area, the original region note remains separate. Copy the visual text and explicitly discard the unfinished mockup before starting again"
    ],
    "keyboard": [
     "Arrows move one unit or 20 with Shift. Enter or Space chooses a point or corner. Escape clears selection"
@@ -11217,7 +11218,8 @@
     "Save unsent request writes a local draft with references. Open Requests sets project context and selects the receipt only for its matching version. Neither action sends work",
     "Visual edit needs a loaded image, writable comments and no unfinished note edit. Edit mockup reopens a saved visual comment",
     "Check Requests before resuming a pending proposal. Its reserved ID belongs to the capture, selected comments and description. Restoring that proposal can recover the original request. Copy any divergent text before clearing. An older pending proposal without an ID requires manual inspection",
-    "A new mockup from a region protects its own changes during Quit. Saving clears only the region draft that opened it. A newer region comment stays available"
+    "A new mockup from a region protects its own changes during Quit. Saving clears only the region draft that opened it. A newer region comment stays available",
+    "The open mockup belongs to its saved image and original project writer. A page change or a closed preview leaves the mockup open and prevents saving to a different screen"
    ],
    "keyboard": [
     "Tab through review actions. Space toggles inclusion. Back to preview restores the workbench"
@@ -16557,7 +16559,8 @@
     "modules/design/app/compose/views/SavedVisualEdit.tsx",
     "modules/design/app/compose/views/AnnotationsView.tsx",
     "modules/design/app/compose/views/ScreenActions.tsx",
-    "modules/design/app/compose/views/CanvasView.tsx"
+    "modules/design/app/compose/views/CanvasView.tsx",
+    "modules/design/app/compose/views/InteractivePanel.tsx"
    ],
    "selectors": [
     {
@@ -16612,6 +16615,10 @@
      "kind": "name",
      "value": "Keep editing",
      "role": "button"
+    },
+    {
+     "kind": "class",
+     "value": "hqw-edit-fields"
     }
    ],
    "states": [
@@ -16620,7 +16627,8 @@
     "Missing pixels, incomplete input, a changed capture or a held save can block edits. A dirty close offers Keep editing or Discard draft",
     "Open from a saved capture without a live connection. A plain region can seed a new mockup without overwriting the comment. Reopening an existing mockup keeps its original region and targets one note",
     "An explicit Canvas action opens a blank mockup once after the saved image and version are verified. A retry cannot launch a stale editor",
-    "Quit holds a changed mockup open, including a partial field or a save still in progress. Save the edit or choose Cancel and confirm Discard draft before quitting again. A failed write keeps its recovery controls"
+    "Quit holds a changed mockup open, including a partial field or a save still in progress. Save the edit or choose Cancel and confirm Discard draft before quitting again. A failed write keeps its recovery controls",
+    "If the source changes, Save is unavailable. The replacement and comment stay selectable and read-only. Quit remains paused until an explicit discard"
    ],
    "keyboard": [
     "Arrows move, Option+arrows resize and Shift steps by 10 px. Enter or Space acts on the board. Escape cancels a pending corner or drag. Undo and Redo have buttons"

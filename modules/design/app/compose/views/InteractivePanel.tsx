@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } fr
 import { Button, IconButton, StatusChip } from '@hq/ui';
 import type { DesignSectionProps } from '../../../ui/contract.ts';
 import { previewSourceKey } from '../interactive-workspace.ts';
-import { draftHold, reviewDraftFor, type ReviewDraftStore } from '../interactive-drafts.ts';
+import { draftHold, reviewDraftFor, type CommentDraft, type ReviewDraftStore } from '../interactive-drafts.ts';
 import { describePreviewError, fitFrame, frameFullyVisible, reviewBeside, stageHeightBudget, type FrameBox, type FrameFit } from '../preview-frame.ts';
 import { findPreview, openPreviewSource, PREVIEW_SIZES, previewCollection, previewGroups, previewIdentity, previewKey, previewKind, previewUnavailableReason, previewViewport } from '../preview-navigation.ts';
 import { catalogProject, interactiveTarget, type InteractiveCatalogItem } from '../runtime-ports.ts';
@@ -11,6 +11,7 @@ import { useDesignProject, useDesignWorkspace } from '../workspace-context.tsx';
 import { useProtectLiveDrafts } from '../ReviewCloseBoundary.tsx';
 import { InteractiveAction } from './InteractiveAction.tsx';
 import { InteractiveCapture } from './InteractiveCapture.tsx';
+import { InteractiveEdit, type EditSession } from './InteractiveEdit.tsx';
 import { CapturedFlow, InteractiveReview } from './InteractiveReview.tsx';
 import { SourceBinding } from './SourceBinding.tsx';
 import './interactive-workbench.css';
@@ -99,11 +100,18 @@ export function InteractivePanel({ context: shell, navigate }: Pick<DesignSectio
       store.nextNote('');
     }
   }, [session, annotations, note, snapshot, store, local?.status]);
+  // A status poll can retire the frame (and its region editor) while a mockup is open.
+  // Keep the original session and writer here so neither input nor Quit protection follows the live page.
+  const [visual, setVisual] = useState<{
+    edit: EditSession;
+    writer: ReviewDraftStore;
+    region?: { seed: CommentDraft | undefined };
+  } | null>(null);
   const [editorVersion, setEditorVersion] = useState<string | null>(null);
   const [explanation, explain] = useState<string | null>(null);
   const editing = !!drafts && !!version && !!image && !!capture && editorVersion === version;
   const suspended = useRef(false);
-  suspended.current = editing || session?.status === 'crashed';
+  suspended.current = !!visual || editing || session?.status === 'crashed';
   const [fit, setFit] = useState<FrameFit | null>(null);
   const [beside, setBeside] = useState(false);
   const [paused, setPaused] = useState(false);
@@ -185,7 +193,7 @@ export function InteractivePanel({ context: shell, navigate }: Pick<DesignSectio
     return () => { placeNow.current = null; size.disconnect(); overlays.disconnect(); window.removeEventListener('resize', place); document.removeEventListener('scroll', place, true); document.removeEventListener('visibilitychange', place); };
   }, [interactive, session?.sessionId]);
   // A fit that leaves the frame box unchanged produces no resize observation, so place explicitly.
-  useLayoutEffect(() => { placeNow.current?.(); }, [fit, beside, editing, session?.status]);
+  useLayoutEffect(() => { placeNow.current?.(); }, [fit, beside, editing, visual, session?.status]);
   useEffect(() => {
     if (!session) { revealedSession.current = null; return; }
     if (snapshot.busy || revealedSession.current === session.sessionId) return;
@@ -449,12 +457,21 @@ export function InteractivePanel({ context: shell, navigate }: Pick<DesignSectio
             {' '}Close the preview to change the destination.
           </p>}
           {drafts ? <InteractiveReview snapshot={snapshot} navigate={navigate} onBrowse={showPreview}
+            onVisual={edit => setVisual({ edit, writer: drafts.store })}
             onMark={() => { annotations?.selectTool(null); setEditorVersion(version); }} drafts={drafts} />
             : <p role="status">Reopen this preview in its project to review drafts.</p>}
         </aside>
       </div>
       {editing && version && capture && image && drafts && <InteractiveCapture key={version} capture={capture} version={version} image={image}
-        snapshot={snapshot} drafts={drafts} onDone={showReview} />}
+        snapshot={snapshot} drafts={drafts} onDone={showReview}
+        onVisual={(edit, seed) => setVisual({ edit, writer: drafts.store, region: { seed } })} />}
     </>}
+    {visual && <InteractiveEdit session={visual.edit} snapshot={snapshot} sameSource={visual.writer === store}
+      onClose={() => setVisual(null)} onSaved={() => {
+        setVisual(null);
+        // clear() checks the complete seed so a newer region note always survives.
+        if (visual.region?.seed) visual.writer.clear(visual.region.seed);
+        if (visual.region && visual.writer === store) showReview();
+      }} />}
   </section>;
 }

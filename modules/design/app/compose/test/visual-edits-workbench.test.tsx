@@ -152,7 +152,7 @@ it('holds an unchanged seeded region during Save and after refusal until an expl
   const saved = vi.fn();
   const close = vi.fn();
   render(<VisualEditDialog session={{ capture, image, version: 'v1', initial }} commit={commit}
-    onSaved={saved} onClose={close} hold={null} error={null} hint="Save a local mark" abandoned={false} />);
+    onSaved={saved} onClose={close} hold={null} error={null} hint="Save a local mark" />);
   const board = button('Edit captured image');
   load(within(board).getByRole<HTMLImageElement>('img', { hidden: true }));
   expect(quitVetoed()).toBe(false);
@@ -210,7 +210,7 @@ it.each([[760, 560], [1440, 900]])('reserves Undo before the first nested Save a
   const saved = vi.fn();
   render(<Dialog open title="Board review" onClose={vi.fn()}>
     <VisualEditDialog session={{ capture, image, version: 'v1', initial: { ...EMPTY_EDIT, area: { source, box: source } } }}
-      commit={commit} onSaved={saved} onClose={vi.fn()} hold={null} error={null} hint="Save a local mark" abandoned={false} />
+      commit={commit} onSaved={saved} onClose={vi.fn()} hold={null} error={null} hint="Save a local mark" />
   </Dialog>);
   const dialog = screen.getByRole('dialog', { name: /^Visual edit/u });
   const editor = within(dialog);
@@ -379,6 +379,63 @@ async function startRegion() {
   await act(async () => { await drafts.flush(); });
   return { f, drafts, editor };
 }
+
+it('keeps the last visual character and Quit protection when a poll retires the region after a veto', async () => {
+  const { f, drafts } = await startRegion();
+  const before = f.writes();
+  const seed = drafts.snapshot().entries[0];
+  const { enter, field, view, modal } = open('Mock up area');
+  const comment = 'Keep this separate from the region!';
+  enter('Replacement text', 'Next sailing');
+  enter('Comment (optional)', comment);
+  expect(quitVetoed()).toBe(true);
+  f.advance();
+  await act(async () => { await f.ui.poll(); });
+  await waitFor(() => expect(f.ui.snapshot().capture).toBeNull());
+  expect(screen.queryByRole('region', { name: 'Comment on capture', hidden: true })).toBeNull();
+  expect(screen.getByRole('dialog', { name: /^Visual edit/u })).toBe(modal);
+  expect(quitVetoed()).toBe(true);
+  expect(view.getByRole('alert').textContent).toMatch(/Quit paused.*capture or comment changed/u);
+  for (const [label, value] of [['Comment (optional)', comment], ['Replacement text', 'Next sailing']]) {
+    const input = field(label);
+    expect(input.readOnly).toBe(true);
+    expect(input.closest('fieldset[disabled]')).toBeNull();
+    expect(input.value).toBe(value);
+    input.focus();
+    input.select();
+    expect(input.value.slice(input.selectionStart!, input.selectionEnd!)).toBe(value);
+  }
+  expect(button('Save visual edit').disabled).toBe(true);
+  fireEvent.click(button('Save visual edit'));
+  fireEvent.click(view.getByRole('button', { name: 'Cancel' }));
+  fireEvent.click(button('Keep editing'));
+  expect(field('Comment (optional)').value).toBe(comment);
+  expect(quitVetoed()).toBe(true);
+  fireEvent.click(view.getByRole('button', { name: 'Cancel' }));
+  fireEvent.click(button('Discard draft'));
+  expect(quitVetoed()).toBe(false);
+  expect(drafts.snapshot().entries[0]).toBe(seed);
+  expect(drafts.snapshot().entries[0]?.text).toBe('Change the title');
+  expect(f.writes()).toBe(before);
+  expect(await f.read()).toEqual([]);
+  expect(await f.requests.listRequests()).toEqual([]);
+});
+
+it('requires deliberate discard even if a live session ends before the first Quit attempt', async () => {
+  const f = await setup();
+  const { enter, field, view } = open();
+  enter('Comment (optional)', 'Hold this last word');
+  await act(async () => { await f.ui.deactivate(); });
+  expect(f.ui.snapshot().session).toBeNull();
+  expect(field('Comment (optional)').value).toBe('Hold this last word');
+  expect(button('Save visual edit').disabled).toBe(true);
+  fireEvent.click(view.getByRole('button', { name: 'Cancel' }));
+  expect(quitVetoed()).toBe(true);
+  fireEvent.click(button('Discard draft'));
+  expect(quitVetoed()).toBe(false);
+  expect(f.writes()).toBe(f.before);
+  expect(await f.read()).toEqual([]);
+});
 
 it('saves the reviewed mockup without clearing a newer note in the underlying region', async () => {
   const { f, drafts } = await startRegion();

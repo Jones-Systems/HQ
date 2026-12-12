@@ -18,7 +18,7 @@ import { EMPTY_EDIT, readVisualEdit, type VisualEdit } from '../visual-edits.ts'
 import { useDesignWorkspace } from '../workspace-context.tsx';
 import { InteractiveAction } from './InteractiveAction.tsx';
 import { DraftRecovery, DraftStatus } from './InteractiveDrafts.tsx';
-import { InteractiveEdit, type EditSession } from './InteractiveEdit.tsx';
+import type { EditSession } from './InteractiveEdit.tsx';
 
 interface ReviewProps {
   readonly snapshot: InteractiveSnapshot;
@@ -76,8 +76,9 @@ function IncludedComment({ mark }: { mark: AnnotationRef }) {
   </div>;
 }
 
-export function InteractiveReview({ snapshot, navigate, onBrowse, onMark, drafts }: ReviewProps & {
+export function InteractiveReview({ snapshot, navigate, onBrowse, onMark, onVisual, drafts }: ReviewProps & {
   readonly onMark: () => void;
+  readonly onVisual: (edit: EditSession) => void;
   readonly drafts: ReviewDrafts;
 }) {
   const workspace = useDesignWorkspace();
@@ -85,7 +86,6 @@ export function InteractiveReview({ snapshot, navigate, onBrowse, onMark, drafts
   const { capture, image, version, annotations, selected, flow } = snapshot;
   const [selection, setSelection] = useState<{ version: string; excluded: readonly string[] } | null>(null);
   const [editing, setEditing] = useState<AnnotationRef | null>(null);
-  const [visual, setVisual] = useState<EditSession | null>(null);
   const [receipt, setReceipt] = useState<{ id: string; version: string } | null>(null);
   const [revisitOnly, setRevisitOnly] = useState(false);
   if (!selected) return null;
@@ -155,11 +155,10 @@ export function InteractiveReview({ snapshot, navigate, onBrowse, onMark, drafts
   const mockup = (initial: VisualEdit, mark?: AnnotationRef) => {
     if (visualReason || !capture || !image || !version) return;
     annotations?.selectTool(null);
-    setVisual({ capture, image, version, initial, mark });
+    onVisual({ capture, image, version, initial, mark });
   };
 
   return <>
-    {visual && <InteractiveEdit session={visual} snapshot={snapshot} onClose={() => setVisual(null)} onSaved={() => setVisual(null)} />}
     <section className="hqw-section" aria-label="Capture">
       <div className="hqw-actions">
         <h3>{capture ? 'Saved capture' : 'Review'}</h3>

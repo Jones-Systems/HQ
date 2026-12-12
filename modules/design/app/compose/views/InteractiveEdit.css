@@ -104,10 +104,11 @@
 .hqw-edit-board:not(:hover, :focus) :is(.hqw-edit-source, .hqw-edit-selection > [data-adjust]) { visibility: hidden; }
 
 .hqw-edit form { min-width: 0; min-height: 0; overflow: auto; overscroll-behavior: contain; border-left: 1px solid var(--hq-border); }
-.hqw-edit fieldset, .hqw-edit-type, .hqw-edit-pair, .hqw-edit-position, .hqw-edit-align, .hqw-edit-contrast {
+.hqw-edit-fields, .hqw-edit fieldset, .hqw-edit-type, .hqw-edit-pair, .hqw-edit-position, .hqw-edit-align, .hqw-edit-contrast {
   display: grid; min-width: 0; align-content: start; gap: var(--hq-space-sm);
 }
-.hqw-edit fieldset { margin: 0; padding: var(--hq-space-lg); border: 0; gap: var(--hq-space-md); grid-template-columns: minmax(0, 1fr); }
+.hqw-edit fieldset { margin: 0; padding: 0; border: 0; gap: inherit; grid-template-columns: minmax(0, 1fr); }
+.hqw-edit-fields { padding: var(--hq-space-lg); gap: var(--hq-space-md); grid-template-columns: minmax(0, 1fr); }
 .hqw-edit-type, .hqw-edit-pair { align-items: start; }
 .hqw-edit .hq-field { grid-template-columns: minmax(0, 1fr); overflow-wrap: anywhere; }
 .hqw-edit .hq-field-control { min-width: 0; }
@@ -144,7 +145,7 @@
     --hqw-edit-pad-y: var(--hq-space-sm);
     width: calc(100vw - 16px - var(--hqw-edit-side, 0px)); height: calc(100dvh - 16px);
   }
-  .hqw-edit fieldset { gap: var(--hq-space-sm); padding: var(--hq-space-sm) var(--hq-space-md); }
+  .hqw-edit-fields { gap: var(--hq-space-sm); padding: var(--hq-space-sm) var(--hq-space-md); }
   .hqw-edit-position { padding-block: var(--hq-space-sm); }
   .hqw-edit-help { height: calc(3lh + 16px); }
 }

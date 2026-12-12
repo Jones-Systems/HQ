@@ -5,6 +5,7 @@ import { editBounds, HEX, WEIGHTS, type EditFrame, type VisualEdit } from '../vi
 
 interface FieldProps {
   readonly capture: EditFrame;
+  readonly locked: boolean;
   readonly edit: VisualEdit;
   readonly change: (patch: Partial<VisualEdit>, group?: string) => void;
   readonly text: RefObject<HTMLTextAreaElement | null>;
@@ -57,52 +58,54 @@ const alignment = (['left', 'center', 'right'] as const).map((value, i) => ({
   label: <svg aria-hidden="true" viewBox="0 0 20 20"><path d={`M3 4h14M${3 + i * 3} 8h8M3 12h14M${3 + i * 3} 16h8`} /></svg>,
 }));
 
-export function InteractiveEditFields({ capture, edit, change, text, onSample }: FieldProps) {
+export function InteractiveEditFields({ capture, edit, change, text, onSample, locked }: FieldProps) {
   const bounds = editBounds(capture);
   const { area } = edit;
   const box = area?.box;
   const contrast = contrastRatio(parseColor(edit.color), parseColor(edit.fill));
   const low = contrast < (edit.size >= 24 || (edit.size >= 19 && edit.weight >= 700) ? 3 : 4.5);
   return <>
-    <TextArea label="Replacement text" ref={text} placeholder="Leave blank for fill only" rows={2} value={edit.text}
+    <TextArea label="Replacement text" readOnly={locked} ref={text} placeholder="Leave blank for fill only" rows={2} value={edit.text}
       maxLength={LIMITS.note} onChange={(event) => change({ text: event.currentTarget.value }, 'text')} />
-    <div className="hqw-edit-type">
-      <ValueField label="Size (px)" min={1} max={512} value={edit.size} onValue={(size) => change({ size }, 'size')} />
-      <Select label="Weight" value={edit.weight} onChange={(event) => change({ weight: Number(event.currentTarget.value) })}>
-        {WEIGHTS.map((weight, i) => <option key={weight} value={weight}>{['Regular', 'Medium', 'Semibold', 'Bold', 'Extra bold'][i]}</option>)}
-      </Select>
-      <div className="hqw-edit-align">
-        <span className="hq-field-label">Align</span>
-        <SegmentedControl label="Text alignment" options={alignment} value={edit.align}
-          onValueChange={(align) => change({ align: align as VisualEdit['align'] })} />
+    <fieldset disabled={locked}>
+      <div className="hqw-edit-type">
+        <ValueField label="Size (px)" min={1} max={512} value={edit.size} onValue={(size) => change({ size }, 'size')} />
+        <Select label="Weight" value={edit.weight} onChange={(event) => change({ weight: Number(event.currentTarget.value) })}>
+          {WEIGHTS.map((weight, i) => <option key={weight} value={weight}>{['Regular', 'Medium', 'Semibold', 'Bold', 'Extra bold'][i]}</option>)}
+        </Select>
+        <div className="hqw-edit-align">
+          <span className="hq-field-label">Align</span>
+          <SegmentedControl label="Text alignment" options={alignment} value={edit.align}
+            onValueChange={(align) => change({ align: align as VisualEdit['align'] })} />
+        </div>
       </div>
-    </div>
-    <div className="hqw-edit-pair">
-      <ColorField label="Fill" value={edit.fill} onValue={(fill) => change({ fill }, 'fill')} sample={() => onSample('fill')} />
-      <ColorField label="Text color" value={edit.color} onValue={(color) => change({ color }, 'color')} sample={() => onSample('color')} />
-      <ValueField label="Radius (px)" min={0} max={4096} value={edit.radius} onValue={(radius) => change({ radius }, 'radius')} />
-      <div className="hqw-edit-contrast">
-        <span className="hq-field-label">{low ? 'Low contrast' : 'Contrast'}</span>
-        <span>{contrast.toFixed(1)} : 1</span>
-      </div>
-    </div>
-    {box && area && <div className="hqw-edit-position">
-      <div className="hqw-edit-heading">Position &amp; size <span>Document px</span></div>
       <div className="hqw-edit-pair">
-        <ValueField label="X position" prefix="X" min={bounds.x} max={bounds.x + bounds.width - box.width} value={box.x}
-          onValue={(x) => change({ area: { ...area, box: { ...box, x } } }, 'x')} />
-        <ValueField label="Y position" prefix="Y" min={bounds.y} max={bounds.y + bounds.height - box.height} value={box.y}
-          onValue={(y) => change({ area: { ...area, box: { ...box, y } } }, 'y')} />
-        <ValueField label="Width" prefix="W" min={1} max={bounds.x + bounds.width - box.x} value={box.width}
-          onValue={(width) => change({ area: { ...area, box: { ...box, width } } }, 'width')} />
-        <ValueField label="Height" prefix="H" min={1} max={bounds.y + bounds.height - box.y} value={box.height}
-          onValue={(height) => change({ area: { ...area, box: { ...box, height } } }, 'height')} />
+        <ColorField label="Fill" value={edit.fill} onValue={(fill) => change({ fill }, 'fill')} sample={() => onSample('fill')} />
+        <ColorField label="Text color" value={edit.color} onValue={(color) => change({ color }, 'color')} sample={() => onSample('color')} />
+        <ValueField label="Radius (px)" min={0} max={4096} value={edit.radius} onValue={(radius) => change({ radius }, 'radius')} />
+        <div className="hqw-edit-contrast">
+          <span className="hq-field-label">{low ? 'Low contrast' : 'Contrast'}</span>
+          <span>{contrast.toFixed(1)} : 1</span>
+        </div>
       </div>
-      <Button size="sm" variant="ghost" disabled={box.x === area.source.x && box.y === area.source.y
-        && box.width === area.source.width && box.height === area.source.height}
-        onClick={() => change({ area: { ...area, box: area.source } })}>Match source area</Button>
-    </div>}
-    <TextArea label="Comment (optional)" rows={2} value={edit.note} maxLength={LIMITS.note}
+      {box && area && <div className="hqw-edit-position">
+        <div className="hqw-edit-heading">Position &amp; size <span>Document px</span></div>
+        <div className="hqw-edit-pair">
+          <ValueField label="X position" prefix="X" min={bounds.x} max={bounds.x + bounds.width - box.width} value={box.x}
+            onValue={(x) => change({ area: { ...area, box: { ...box, x } } }, 'x')} />
+          <ValueField label="Y position" prefix="Y" min={bounds.y} max={bounds.y + bounds.height - box.height} value={box.y}
+            onValue={(y) => change({ area: { ...area, box: { ...box, y } } }, 'y')} />
+          <ValueField label="Width" prefix="W" min={1} max={bounds.x + bounds.width - box.x} value={box.width}
+            onValue={(width) => change({ area: { ...area, box: { ...box, width } } }, 'width')} />
+          <ValueField label="Height" prefix="H" min={1} max={bounds.y + bounds.height - box.y} value={box.height}
+            onValue={(height) => change({ area: { ...area, box: { ...box, height } } }, 'height')} />
+        </div>
+        <Button size="sm" variant="ghost" disabled={box.x === area.source.x && box.y === area.source.y
+          && box.width === area.source.width && box.height === area.source.height}
+          onClick={() => change({ area: { ...area, box: area.source } })}>Match source area</Button>
+      </div>}
+    </fieldset>
+    <TextArea label="Comment (optional)" readOnly={locked} rows={2} value={edit.note} maxLength={LIMITS.note}
       placeholder="What should change and why?" onChange={(event) => change({ note: event.currentTarget.value }, 'note')} />
   </>;
 }

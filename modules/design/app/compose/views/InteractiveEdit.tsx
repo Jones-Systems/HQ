@@ -21,21 +21,22 @@ export interface EditSession<T extends EditFrame = CaptureRecord> {
 interface EditProps {
   readonly session: EditSession;
   readonly snapshot: InteractiveSnapshot;
+  readonly sameSource: boolean;
   readonly onClose: () => void;
   readonly onSaved: () => void;
 }
 
 /** A local draft over a saved image. The shared dialog also fences the separate native preview. */
-export function InteractiveEdit({ session, snapshot, onClose, onSaved }: EditProps) {
+export function InteractiveEdit({ session, snapshot, sameSource, onClose, onSaved }: EditProps) {
   const { capture, version, image, mark } = session;
   const { interactive } = useDesignWorkspace();
   const annotation = snapshot.annotations?.snapshot;
-  const stale = snapshot.version !== version || snapshot.capture !== capture || snapshot.image !== image
+  const stale = !sameSource || snapshot.version !== version || snapshot.capture !== capture || snapshot.image !== image
     || !annotation?.frame || !anchorMatches(annotation.frame, capture, version)
     || (mark && (!annotation.editor.document.annotations.includes(mark) || !anchorMatches(mark.anchor, capture, version)));
   const blocked = snapshot.held ? 'Check the previous save before continuing.'
     : snapshot.busy ? 'Wait for the current action to finish.'
-    : stale ? 'The capture or comment changed. Close this draft and review the current capture.'
+    : stale ? 'The capture or comment changed. Copy your text before discarding this draft.'
     : annotation?.readOnly ? 'These comments are read-only.'
     : null;
 
@@ -49,14 +50,13 @@ export function InteractiveEdit({ session, snapshot, onClose, onSaved }: EditPro
     return Boolean(saved);
   }
   return <VisualEditDialog session={session} commit={commit} onClose={onClose} onSaved={onSaved}
-    hold={blocked} abandoned={!!stale || snapshot.held} error={snapshot.error ? describePreviewError(snapshot.error) : null}
+    hold={blocked} error={snapshot.error ? describePreviewError(snapshot.error) : null}
     hint="Saves a comment on this capture. Your site stays unchanged." />;
 }
 
 interface DialogProps extends Pick<EditProps, 'onClose' | 'onSaved'> {
   readonly session: EditSession<EditFrame>;
   readonly hold: string | null;
-  readonly abandoned: boolean;
   readonly error: string | null;
   readonly hint: string;
   /** Only a confirmed write is true. An applied but unconfirmed saved-screen mark belongs to Review. */
@@ -94,7 +94,7 @@ function reserveNotifications(dialog: HTMLElement, stack: HTMLElement) {
   };
 }
 
-export function VisualEditDialog({ session, commit, onClose, onSaved, hold, error, hint, abandoned }: DialogProps) {
+export function VisualEditDialog({ session, commit, onClose, onSaved, hold, error, hint }: DialogProps) {
   const { capture, version, image, initial, mark } = session;
   const board = useRef<HTMLButtonElement>(null);
   const form = useRef<HTMLFormElement>(null);
@@ -200,7 +200,7 @@ export function VisualEditDialog({ session, commit, onClose, onSaved, hold, erro
     if (writing.current) return;
     if (sample) setSample(null);
     else if (discard) setDiscard(false);
-    else if ((!abandoned || quitPaused) && (unsaved.current || incompleteInput())) setDiscard(true);
+    else if (unsaved.current || incompleteInput()) setDiscard(true);
     else onClose();
   }
 
@@ -267,9 +267,10 @@ export function VisualEditDialog({ session, commit, onClose, onSaved, hold, erro
               if (event.key === 'Escape' && event.defaultPrevented && !unsaved.current) setQuitPaused(false);
             }}
             onBlur={() => { group.current = undefined; }}>
-            <fieldset disabled={locked || !!sample}>
-              <InteractiveEditFields capture={capture} edit={edit} text={text} change={change} onSample={setSample} />
-            </fieldset>
+            <div className="hqw-edit-fields">
+              <InteractiveEditFields capture={capture} edit={edit} text={text} change={change} onSample={setSample}
+                locked={locked || !!sample} />
+            </div>
           </form>
         </div>
       </Dialog>

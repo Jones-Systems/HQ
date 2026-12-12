@@ -105,7 +105,7 @@ export function SavedVisualEdit({ session, selected, disabled: reason, claimVisu
     </Button>
     {draft && <VisualEditDialog session={draft} commit={commit}
       hold={changed ? changedMessage : disabled ?? null}
-      error={error} abandoned={false} hint="Saves a local mark. The original capture stays unchanged."
+      error={error} hint="Saves a local mark. The original capture stays unchanged."
       onClose={returnToMark} onSaved={returnToMark} />}
   </>;
 }

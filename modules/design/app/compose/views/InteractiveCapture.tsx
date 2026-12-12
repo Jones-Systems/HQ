@@ -12,7 +12,7 @@ import { EMPTY_EDIT, selectArea } from '../visual-edits.ts';
 import { useDesignWorkspace } from '../workspace-context.tsx';
 import { InteractiveAction } from './InteractiveAction.tsx';
 import { DraftStatus } from './InteractiveDrafts.tsx';
-import { InteractiveEdit, type EditSession } from './InteractiveEdit.tsx';
+import type { EditSession } from './InteractiveEdit.tsx';
 
 interface MarkupProps {
   readonly capture: CaptureRecord;
@@ -21,6 +21,7 @@ interface MarkupProps {
   readonly snapshot: InteractiveSnapshot;
   readonly drafts: ReviewDrafts;
   readonly onDone: () => void;
+  readonly onVisual: (edit: EditSession, seed: CommentDraft | undefined) => void;
 }
 
 /** All vectors here are children of the saved image's button. The live native frame has no drawing layer. */
@@ -37,7 +38,7 @@ function Mark({ mark }: { mark: AnnotationRef }) {
   </g>;
 }
 
-export function InteractiveCapture({ capture, image, version, snapshot, drafts, onDone }: MarkupProps) {
+export function InteractiveCapture({ capture, image, version, snapshot, drafts, onDone, onVisual }: MarkupProps) {
   const { interactive } = useDesignWorkspace();
   const { viewport, scroll } = capture;
   const instructions = useId();
@@ -52,7 +53,6 @@ export function InteractiveCapture({ capture, image, version, snapshot, drafts, 
   const { tool: kind, points } = comment ?? selection;
   const note = comment?.text ?? '';
   const [cursor, setCursor] = useState<Point>({ x: scroll.x + viewport.w / 2, y: scroll.y + viewport.h / 2 });
-  const [visual, setVisual] = useState<(EditSession & { seed?: CommentDraft }) | null>(null);
   const hold = draftHold(drafts);
   const busy = snapshot.busy || snapshot.held || !!hold || !!comment?.pending;
   const blocked = hold ?? (snapshot.held || comment?.pending ? 'Check the earlier save in Review before continuing.'
@@ -148,11 +148,6 @@ export function InteractiveCapture({ capture, image, version, snapshot, drafts, 
   const area = kind === 'box' && point && points[1] ? selectArea(capture, point, points[1]) : null;
 
   return <section ref={root} aria-label="Comment on capture" className="hqw-editor">
-    {visual && <InteractiveEdit session={visual} snapshot={snapshot} onClose={() => setVisual(null)} onSaved={() => {
-      // Only retire the exact region draft used to start this mockup. A newer note belongs to Review.
-      if (visual.seed) store.clear(visual.seed);
-      onDone();
-    }} />}
     <div className="hqw-actions">
       <h3>Comment on capture</h3>
       <div className="hqw-modes" role="group" aria-label="Comment type">
@@ -203,7 +198,7 @@ export function InteractiveCapture({ capture, image, version, snapshot, drafts, 
         <div className="hqw-actions">
           <InteractiveAction variant="primary" reason={reason} onClick={() => void save()}>Save comment</InteractiveAction>
           {kind === 'box' && <InteractiveAction reason={blocked ?? (!area ? 'Select an area to mock up.' : null)}
-            onClick={() => setVisual({ capture, version, image, seed: comment, initial: { ...EMPTY_EDIT, area, note } })}>Mock up area</InteractiveAction>}
+            onClick={() => onVisual({ capture, version, image, initial: { ...EMPTY_EDIT, area, note } }, comment)}>Mock up area</InteractiveAction>}
           {point && <Button size="sm" variant="ghost" disabled={busy} onClick={() => setPoints([])}>Clear selection</Button>}
         </div>
         <p className="hqw-muted">Save the comment on this capture, then choose whether to include it in a request.</p>

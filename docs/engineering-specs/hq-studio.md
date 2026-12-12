@@ -144,7 +144,10 @@ and saved captures in their existing record and blob formats.
 - Keep pending text protected until a durable save or deliberate discard.
   Closing immediately after typing must hold the window open while drafts
   flush. An unconfirmed visual edit requires an explicit save or discard.
-  Never turn a quit attempt into a submission.
+  If the live page changes or closes, keep the original comment and
+  replacement text available to copy. Do not save against a different
+  capture or clear the region note when that happens. Never turn a quit
+  attempt into a submission.
 - A live proposal reserves its request identity before creation. Two
   windows resuming it must agree on a single stored request or stop for
   review. Validate the exact source, description and selected marks.

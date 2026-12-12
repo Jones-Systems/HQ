@@ -202,6 +202,22 @@ of the reviewed input. A changed draft survives an interrupted write.
 Verify that the export reads no private input records and that a competing
 editor can inspect both versions and close after a deliberate choice.
 
+At `1abeda2a` four Linux scheduling trials showed at least 20 CSS pixels
+of clearance between the creation notice and Card details actions. The
+reservation race passed. Three map checks failed because the two recovery
+field names were assembled dynamically. The full labels were restored
+in `b88c66d2` without weakening the inventory check.
+
+A second review at `febcc680` found two blocking cases. Retiring a page
+after a Quit veto unmounted its region editor (P0). The open mockup now
+lives above the capture and session conditions. Check the original
+region, copyable text, repeated vetoes and an explicit discard after a
+generation change. An overlapping Freeze and Revise could strand a
+read-only conflict (P1). Exercise this separately from sequential edits.
+The input digest resolved the reviewed-text substitution case. A legacy
+revision reconstructed with a later clock may open read-only (P2).
+Retain its bytes and defer changes to historic identity checks.
+
 The integration owner keeps synthetic captures in private evidence.
 Only inspected examples move to ignored PR media staging in the task
 checkout. Remove the staging copies after upload and reader verification.
