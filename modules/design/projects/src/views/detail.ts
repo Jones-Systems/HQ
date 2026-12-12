@@ -3,49 +3,60 @@ import { versionsOf, type ProjectContent, type VersionRecord, type ViewRecord } 
 import type { ProjectsController, ProjectsSnapshot } from '../controller.ts';
 import { memoryFor } from '../session.ts';
 import {
-  activeKind, captureChips, captureRatio, captureSummary, count, detailFilterControls, formatCaptureDate, kindLabel, kindTabs, originLabel,
+  activeKind, captureChips, captureSummary, count, detailFilterControls, formatCaptureDate, kindLabel, kindTabs, originLabel,
   overviewLine, shortDigest, tabAfterKey, viewportLabel, visibleViews,
 } from '../view-model.ts';
 import { Chevron } from './chevron.ts';
 import { ActionButton } from './controls.ts';
 import { AddVersionForm, AddViewForm } from './forms.ts';
 import { CaptureFrame } from './frame.ts';
-import { scrollParent, useFlash } from './hooks.ts';
+import { scrollParent } from './hooks.ts';
 import { useProjectsUi } from './ui.ts';
 
-/** Where the Overview's primary actions lead. Root supplies them; without one the action says it is unavailable. */
+/** The host supplies project navigation and opts into individual version actions. */
 export interface ProjectActions {
   readonly openCanvas?: () => void;
   readonly compare?: () => void;
+  readonly annotate?: (versionId: string) => void;
+  readonly play?: (versionId: string) => void;
+  readonly place?: (versionId: string) => void;
 }
 
 const PANEL_KEY = 'hq.design.secondary.project-information.v1';
+const MIN_PANEL = 160;
+const panelWidth = (value: number) => value <= 0 ? 0 : Math.max(MIN_PANEL, Math.min(560, value));
+
 function readInformationSize(): { width: number; restored: number } {
   try {
     const saved: unknown = JSON.parse(localStorage.getItem(PANEL_KEY) ?? 'null');
     if (saved && typeof saved === 'object' && 'width' in saved && 'restored' in saved
       && typeof saved.width === 'number' && Number.isFinite(saved.width) && saved.width >= 0 && saved.width <= 560
-      && typeof saved.restored === 'number' && Number.isFinite(saved.restored) && saved.restored > 0 && saved.restored <= 560) return { width: saved.width, restored: saved.restored };
+      && typeof saved.restored === 'number' && Number.isFinite(saved.restored) && saved.restored > 0 && saved.restored <= 560) {
+      return { width: panelWidth(saved.width), restored: panelWidth(saved.restored) };
+    }
   } catch { /* Display preference storage is optional. */ }
-  return { width: 280, restored: 280 };
+  return { width: 228, restored: 228 };
 }
 
-function InformationPanel({ empty, children }: { empty: boolean; children?: ReactNode }) {
+function InformationPanel({ children }: { children?: ReactNode }) {
   const [size, setSize] = useState(readInformationSize);
+  const initial = useRef(size);
   const root = useRef<HTMLDivElement>(null);
   const drag = useRef<{ id: number; x: number; width: number } | null>(null);
   const id = useId();
   useLayoutEffect(() => {
     root.current?.style.setProperty('--hqp-information-width', `${size.width}px`);
+    if (size === initial.current) return;
     try { localStorage.setItem(PANEL_KEY, JSON.stringify(size)); } catch { /* Keep resizing available. */ }
   }, [size]);
   const resize = (value: number) => setSize(current => {
-    const width = Math.max(0, Math.min(560, value));
+    const width = panelWidth(value);
+    if (width === current.width) return current;
     return { width, restored: width > 0 ? width : current.restored };
   });
   const toggle = () => setSize(current => ({ ...current, width: current.width === 0 ? current.restored : 0 }));
   const action = `${size.width === 0 ? 'Show' : 'Hide'} Project information`;
-  return h('div', { className: 'hqp-information', ref: root, 'data-empty': empty },
+  return h('div', { className: 'hqp-information', ref: root, 'data-secondary-panel': 'project-information', 'data-collapsed': size.width === 0 },
     h('div', { className: 'hq-splitter hqp-information-grip', role: 'separator', tabIndex: 0, 'aria-label': 'Resize Project information',
       'aria-orientation': 'vertical', 'aria-valuemin': 0, 'aria-valuemax': 560, 'aria-valuenow': size.width,
       title: 'Resize Project information · drag or use arrow keys · double-click to toggle',
@@ -54,7 +65,11 @@ function InformationPanel({ empty, children }: { empty: boolean; children?: Reac
         event.preventDefault(); event.currentTarget.focus(); event.currentTarget.setPointerCapture(event.pointerId);
         drag.current = { id: event.pointerId, x: event.clientX, width: size.width };
       },
-      onPointerMove: event => { if (drag.current?.id === event.pointerId) resize(drag.current.width - event.clientX + drag.current.x); },
+      onPointerMove: event => {
+        if (drag.current?.id !== event.pointerId) return;
+        const width = drag.current.width - event.clientX + drag.current.x;
+        resize(width < MIN_PANEL / 2 ? 0 : width);
+      },
       onPointerUp: event => {
         if (drag.current?.id !== event.pointerId) return;
         const previous = drag.current?.width;
@@ -73,7 +88,7 @@ function InformationPanel({ empty, children }: { empty: boolean; children?: Reac
       onKeyDown: event => {
         const step = event.shiftKey ? 32 : 8;
         if (event.key === 'ArrowLeft') resize(size.width + step);
-        else if (event.key === 'ArrowRight') resize(size.width - step);
+        else if (event.key === 'ArrowRight') resize(size.width <= MIN_PANEL ? 0 : size.width - step);
         else if (event.key === 'Home') resize(0);
         else if (event.key === 'End') resize(560);
         else if (event.key === 'Enter') toggle();
@@ -81,96 +96,120 @@ function InformationPanel({ empty, children }: { empty: boolean; children?: Reac
         event.preventDefault();
       },
     }),
-    h('button', { className: 'hqp-information-toggle hq-btn hq-btn--ghost hq-btn--sm hq-btn--icon', type: 'button', 'aria-label': action, title: action, 'aria-controls': id, 'aria-expanded': size.width > 0, onClick: toggle },
-      h(Chevron, { direction: size.width > 0 ? 'right' : 'left', className: 'hqp-toggle-chevron' })),
+    h('button', { className: 'hqp-information-toggle hq-btn hq-btn--ghost hq-btn--sm', type: 'button', 'aria-label': action, title: action, 'aria-controls': id, 'aria-expanded': size.width > 0, onClick: toggle },
+      h('span', null, 'Project information'), h(Chevron, { direction: size.width > 0 ? 'right' : 'left', className: 'hqp-toggle-chevron' })),
     h('div', { className: 'hqp-information-body', hidden: size.width === 0, id }, children));
 }
 
-function VersionCard({ controller, version, view, selected, flashing, onSelect }: {
-  controller: ProjectsController; version: VersionRecord; view: ViewRecord; selected: boolean; flashing: boolean; onSelect: () => void;
+function VersionCard({ controller, content, version, view, selected, actions }: {
+  controller: ProjectsController; content: ProjectContent; version: VersionRecord; view: ViewRecord; selected: boolean; actions: ProjectActions;
 }) {
   const chips = captureChips(version);
-  const ratio = captureRatio(version);
-  return h('button', {
-    type: 'button', className: `hqp-version hq-lift hq-press${flashing ? ' hq-flash' : ''}`, 'aria-pressed': selected, 'data-version': version.id,
-    'aria-label': `${view.title}, version ${version.ordinal}: ${version.label}, ${chips.viewport}, ${chips.origin}`,
-    onClick: onSelect,
-  },
-  h('span', { className: 'hqp-mat' },
-    h('span', { className: 'hqp-capture', style: { aspectRatio: `${ratio.w} / ${ratio.h}`, width: `min(100%, ${Math.round(280 * ratio.w / ratio.h)}px)` } },
-      h(CaptureFrame, { loader: controller.thumbnails, preview: version.thumbnail, priority: 'visible', fit: 'contain' }))),
-  h('span', { className: 'hqp-version-title' }, `v${version.ordinal} · ${version.label}`,
-    selected ? h('svg', { className: 'hqp-selected-mark', width: 14, height: 14, viewBox: '0 0 16 16', 'aria-hidden': true, focusable: false, fill: 'none', stroke: 'currentColor', strokeWidth: 1.5, strokeLinecap: 'round', strokeLinejoin: 'round' },
-      h('path', { d: 'm3.5 8.5 3 3 6-6.5' })) : null),
-  h('span', { className: 'hqp-chips' },
-    h('span', { className: 'hqp-chip' }, chips.viewport),
-    chips.density ? h('span', { className: 'hqp-chip' }, chips.density) : null,
-    h('span', { className: 'hqp-chip hqp-chip-origin' }, chips.origin),
-    chips.revision ? h('span', { className: 'hqp-chip hqp-chip-rev', title: version.capture.sourceRevision }, `rev ${chips.revision}`) : null),
-  h('span', { className: 'hqp-tile-meta' }, version.capture.route));
+  const hasActions = selected && (actions.annotate || actions.play || actions.place);
+  const action = (label: string, run: ((id: string) => void) | undefined) => run ? h('button', {
+    type: 'button', className: 'hq-btn hq-btn--sm hq-btn--ghost',
+    onClick: () => {
+      // Never redirect an activation to a different selection after navigation or a content refresh.
+      const { active, session } = controller.getSnapshot();
+      if (active?.status !== 'ready' || active.projectId !== content.projectId) return;
+      const { selection } = memoryFor(session, active.projectId);
+      if (selection.viewId === view.id && selection.versionId === version.id
+        && active.content.versions.some((current) => current.id === version.id && current.viewId === view.id)) run(version.id);
+    },
+  }, label) : null;
+  return h('div', { className: 'hqp-version-entry', 'data-selected': selected },
+    h('button', {
+      type: 'button', className: 'hqp-version', 'aria-pressed': selected, 'data-version': version.id,
+      'aria-label': `${view.title}, version ${version.ordinal}: ${version.label}, ${chips.viewport}, ${chips.origin}`,
+      title: `${version.label} · ${version.capture.route}`,
+      onClick: () => controller.select(view.id, version.id),
+    },
+    h(CaptureFrame, { loader: controller.thumbnails, preview: version.thumbnail, priority: 'visible' }),
+    h('span', { className: 'hqp-version-title' },
+      h('span', { className: 'hqp-ordinal' }, `v${version.ordinal}`),
+      h('span', { className: 'hqp-version-name' }, version.label),
+      selected ? h('svg', { className: 'hqp-selected-mark', width: 16, height: 16, viewBox: '0 0 16 16', 'aria-hidden': true, focusable: false, fill: 'none', stroke: 'currentColor', strokeWidth: 1.8, strokeLinecap: 'round', strokeLinejoin: 'round' },
+        h('path', { d: 'm3.5 8.5 3 3 6-6.5' })) : null),
+    hasActions ? null : h('span', { className: 'hqp-version-meta' }, `${chips.viewport}${chips.density ? ` @ ${chips.density}` : ''} · ${chips.origin}`)),
+    hasActions ? h('div', { className: 'hqp-version-actions', role: 'group', 'aria-label': `Actions for ${view.title}, version ${version.ordinal}` },
+      action('Annotate', actions.annotate), action('Play', actions.play), action('Place on canvas', actions.place)) : null);
 }
 
-function ViewGroup({ controller, content, view, collapsed, selectedVersion, flashId, onAddVersion, onSelect }: {
-  controller: ProjectsController; content: ProjectContent; view: ViewRecord; collapsed: boolean; selectedVersion: string | null; flashId: string | null;
-  onAddVersion: (view: ViewRecord) => void; onSelect: (view: ViewRecord, version: VersionRecord) => void;
+function ViewGroup({ controller, content, view, collapsed, selectedVersion, actions, onAddVersion }: {
+  controller: ProjectsController; content: ProjectContent; view: ViewRecord; collapsed: boolean; selectedVersion: string | null;
+  actions: ProjectActions; onAddVersion: (view: ViewRecord, trigger: HTMLButtonElement) => void;
 }) {
-  const ui = useProjectsUi();
   const versions = versionsOf(content, view.id);
   const bodyId = `hqp-view-${view.id}`;
-  return h('section', { className: `hqp-view${flashId === view.id ? ' hq-flash' : ''}`, 'data-view': view.id },
+  return h('section', { className: 'hqp-view', 'data-view': view.id },
     h('h2', { className: 'hqp-view-title' },
       h('button', { type: 'button', 'aria-expanded': !collapsed, 'aria-controls': bodyId, onClick: () => controller.toggleView(view.id) },
         h(Chevron, { direction: 'down' }),
-        view.title, h('span', { className: 'hqp-badge' }, kindLabel(view.kind)), h('span', { className: 'hqp-count' }, count(versions.length, 'version')))),
-    h(ui.Presence, { show: !collapsed, motion: 'collapse', initial: false, id: bodyId },
-      h('div', { className: 'hqp-versions' },
-        versions.length === 0
-          ? h('div', { className: 'hqp-view-empty' }, h('p', { className: 'hqp-empty' }, 'No versions yet.'),
-            h('button', { type: 'button', className: 'hq-btn hq-btn--secondary hq-btn--sm', onClick: () => onAddVersion(view) }, 'Add version'))
-          : versions.map((version) => h(VersionCard, {
-            key: version.id, controller, version, view, selected: version.id === selectedVersion, flashing: flashId === version.id,
-            onSelect: () => onSelect(view, version),
-          }))))
-  );
+        h('span', { className: 'hqp-view-name' }, view.title),
+        h('span', { className: 'hqp-kind' }, kindLabel(view.kind)),
+        h('span', { className: 'hqp-count' }, count(versions.length, 'version')))),
+    h('div', { id: bodyId, hidden: collapsed }, collapsed ? null : versions.length === 0
+      ? h('div', { className: 'hqp-view-empty' },
+        h('p', null, 'No versions yet.'),
+        content.views.length > 1 ? h('button', { type: 'button', className: 'hq-btn hq-btn--secondary hq-btn--sm',
+          onClick: (event: { currentTarget: HTMLButtonElement }) => onAddVersion(view, event.currentTarget) }, 'Add version') : null)
+      : h('div', { className: 'hqp-versions' }, versions.map((version) => h(VersionCard, {
+        key: version.id, controller, content, version, view, selected: version.id === selectedVersion, actions,
+      })))));
 }
 
 function Selection({ content, versionId }: { content: ProjectContent; versionId: string | null }) {
+  if (content.versions.length === 0) return null;
   const version = content.versions.find((candidate) => candidate.id === versionId);
-  if (!version) return h('aside', { className: 'hqp-selection', 'aria-label': 'Selected version' }, h('p', { className: 'hqp-empty' }, 'Select a version to see its capture details.'));
+  if (!version) return h('aside', { className: 'hqp-selection', 'aria-label': 'Selected version' },
+    h('h3', null, 'Selected version'), h('p', { className: 'hqp-empty' }, 'Select a version to see its details.'));
   const view = content.views.find((candidate) => candidate.id === version.viewId);
   const { capture } = version;
   const rows: Array<[string, string]> = [
-    ['View', view?.title ?? 'Unknown view'], ['Version', `v${version.ordinal} · ${version.label}`],
     ['Route', capture.route], ['Viewport', `${viewportLabel(capture.viewport)} @ ${capture.viewport.dpr}x`],
-    ['Source revision', capture.sourceRevision ?? 'not recorded'], ['Capture digest', capture.captureDigest ? shortDigest(capture.captureDigest) : 'not recorded'],
+    ['Source revision', capture.sourceRevision ?? 'Not recorded'], ['Capture digest', capture.captureDigest ? shortDigest(capture.captureDigest) : 'Not recorded'],
     ['Origin', originLabel(version.origin)], ['Captured', formatCaptureDate(version.createdAt)],
   ];
   return h('aside', { className: 'hqp-selection', 'aria-label': 'Selected version' },
     h('h3', null, 'Selected version'),
-    h('dl', null, rows.flatMap(([term, value]) => [h('dt', { key: `${term}-t` }, term), h('dd', { key: `${term}-d` }, value)])),
-    h('p', { className: 'hqp-note' }, 'Versions are immutable. Adding a version never changes earlier ones.'));
+    h('p', { className: 'hqp-selected-view' }, view?.title ?? 'Unknown view'),
+    h('p', { className: 'hqp-selected-name' }, `v${version.ordinal} · ${version.label}`),
+    h('details', { className: 'hqp-details' },
+      h('summary', null, 'Capture details'),
+      h('dl', null, rows.flatMap(([term, value]) => [h('dt', { key: `${term}-t` }, term), h('dd', { key: `${term}-d` }, value)])),
+      h('p', { className: 'hqp-note' }, 'Versions are immutable. Adding a version keeps earlier ones intact.')));
 }
 
 function Links({ controller, snapshot, content, disabled }: { controller: ProjectsController; snapshot: ProjectsSnapshot; content: ProjectContent; disabled: boolean }) {
   const [choice, setChoice] = useState('');
+  const [failure, setFailure] = useState<string | null>(null);
   const linked = new Set(content.links.map((link) => link.sourceProjectId));
   const candidates = snapshot.catalog.filter((entry) => !linked.has(entry.sourceProjectId));
   const entry = candidates.find((candidate) => candidate.sourceProjectId === choice);
+  const wait = disabled ? 'Wait for this project to finish saving.' : undefined;
   return h('section', { className: 'hqp-links', 'aria-label': 'Linked sources' },
     h('h3', null, 'Linked sources'),
-    content.links.length === 0 ? h('p', { className: 'hqp-empty' }, 'No source entries linked. Linking is always explicit.') : null,
-    h('ul', null, content.links.map((link) => {
+    content.links.length === 0 ? h('p', { className: 'hqp-empty' }, 'No linked sources. Linking is always explicit.') : null,
+    content.links.length > 0 ? h('ul', null, content.links.map((link) => {
       const source = snapshot.catalog.find((candidate) => candidate.sourceProjectId === link.sourceProjectId);
       return h('li', { key: link.sourceProjectId },
         h('span', null, source ? `${source.displayName} (${source.hostLabel})` : `${link.sourceProjectId} (not in current catalog)`),
-        h('button', { type: 'button', className: 'hq-btn hq-btn--ghost hq-btn--sm', disabled, onClick: () => void controller.unlinkSource(link.sourceProjectId) }, 'Unlink'));
-    })),
+        h(ActionButton, { label: 'Unlink', variant: 'ghost', className: 'hq-btn--sm', reason: wait, onClick: () => {
+          setFailure(null);
+          void controller.unlinkSource(link.sourceProjectId).then((result) => { if (!result.ok) setFailure(result.error); });
+        } }));
+    })) : null,
     candidates.length > 0 ? h('div', { className: 'hqp-inline-form' },
       h('select', { 'aria-label': 'Source entry to link', value: choice, disabled, onChange: (event: { target: { value: string } }) => setChoice(event.target.value) },
-        h('option', { value: '' }, 'Choose a source entry…'),
+        h('option', { value: '' }, 'Choose source…'),
         candidates.map((candidate) => h('option', { key: candidate.sourceProjectId, value: candidate.sourceProjectId },
           `${candidate.displayName} · ${candidate.hostLabel} · ${candidate.relativePath}`))),
-      h('button', { type: 'button', className: 'hq-btn hq-btn--secondary hq-btn--sm', disabled: disabled || !entry, onClick: () => { if (entry) void controller.linkSource(entry).then(() => setChoice('')); } }, 'Link')) : null);
+      h(ActionButton, { label: 'Link', className: 'hq-btn--sm', reason: wait ?? (entry ? undefined : 'Choose a source first.'), onClick: () => {
+        if (!entry) return;
+        setFailure(null);
+        void controller.linkSource(entry).then((result) => { if (result.ok) setChoice(''); else setFailure(result.error); });
+      } })) : null,
+    failure ? h('p', { role: 'alert' }, failure) : null);
 }
 
 function KindTabs({ controller, content, selected }: { controller: ProjectsController; content: ProjectContent; selected: ReturnType<typeof activeKind> }) {
@@ -188,7 +227,7 @@ function KindTabs({ controller, content, selected }: { controller: ProjectsContr
   return h('div', { className: 'hqp-tabs', role: 'tablist', 'aria-label': 'Show views of kind' },
     tabs.map((tab, index) => h('button', {
       key: tab.kind ?? 'all', ref: (node: HTMLButtonElement | null) => { refs.current[index] = node; }, id: idFor(tab.kind), type: 'button', role: 'tab',
-      className: 'hqp-tab hq-press', 'aria-selected': index === activeIndex, tabIndex: index === activeIndex ? 0 : -1, 'aria-controls': 'hqp-captures',
+      className: 'hqp-tab', 'aria-selected': index === activeIndex, tabIndex: index === activeIndex ? 0 : -1, 'aria-controls': 'hqp-captures',
       onClick: () => choose(index),
       onKeyDown: (event: KeyboardEvent) => {
         const next = tabAfterKey(event.key, index, tabs.length);
@@ -209,12 +248,12 @@ export function ProjectDetail({ controller, snapshot, actions = {}, focusTitle =
   const active = snapshot.active;
   const root = useRef<HTMLElement | null>(null);
   const title = useRef<HTMLHeadingElement | null>(null);
-  const body = useRef<HTMLDivElement | null>(null);
+  const addViewButton = useRef<HTMLButtonElement | null>(null);
+  const addVersionButton = useRef<HTMLButtonElement | null>(null);
+  const opener = useRef<HTMLButtonElement | null>(null);
   const [panel, setPanel] = useState<{ readonly kind: 'view' } | { readonly kind: 'version'; readonly viewId: string | null } | null>(null);
-  const flash = useFlash();
   const memory = memoryFor(snapshot.session, active?.projectId ?? null);
   const ready = active?.status === 'ready';
-  const reduced = ui.useReducedMotion();
 
   // The page scrolls the whole section: start at the top, then restore this project's remembered position once its content is on screen.
   useLayoutEffect(() => {
@@ -246,14 +285,14 @@ export function ProjectDetail({ controller, snapshot, actions = {}, focusTitle =
     : content.versions.length === 0 ? 'Add a version to compare.' : undefined;
   const header = h('header', { className: 'hqp-page-head' },
     h('div', { className: 'hqp-head-text' },
-      h('p', { className: 'hqp-eyebrow' }, 'Project'),
+      h('button', { type: 'button', className: 'hqp-back', onClick: () => controller.backToGallery() },
+        h(Chevron, { direction: 'left' }), 'All projects'),
       h('h1', { className: 'hqp-title', ref: title, tabIndex: -1 }, name),
-      h('p', { className: 'hqp-meta' }, active.status === 'loading' ? h(ui.Skeleton, { shape: 'text', width: '16rem' }) : summary ? overviewLine(summary) : ' '),
+      summary ? h('p', { className: 'hqp-meta' }, overviewLine(summary)) : null,
       active.record && active.status !== 'read-only' ? null : h('div', { className: 'hqp-badges' },
         active.record ? null : h('span', { className: 'hqp-badge hqp-badge-warning' }, 'Not in registry'),
         active.status === 'read-only' ? h('span', { className: 'hqp-badge hqp-badge-warning' }, 'Read-only') : null)),
     h('div', { className: 'hqp-head-actions' },
-      h('button', { type: 'button', className: 'hq-btn hq-btn--ghost hq-press', onClick: () => controller.backToGallery() }, h(Chevron, { direction: 'left', className: 'hqp-toggle-chevron' }), 'All projects'),
       h(ActionButton, { label: 'Compare', variant: 'secondary', reason: noCompare, onClick: () => actions.compare?.() }),
       h(ActionButton, { label: 'Open canvas', variant: 'primary', reason: noCanvas, onClick: () => actions.openCanvas?.() })));
 
@@ -267,60 +306,70 @@ export function ProjectDetail({ controller, snapshot, actions = {}, focusTitle =
   }
   if (!content) {
     return h('section', { ref: root, className: 'hqp-project', 'data-project': active.projectId }, header,
-      h(ui.InlineNotice, { tone: active.status === 'error' ? 'danger' : 'info', title: active.status === 'error' ? "Couldn't open this project" : 'Opened read-only', live: 'polite' }, 'reason' in active ? active.reason : undefined));
+      h(ui.InlineNotice, { tone: active.status === 'error' ? 'danger' : 'info', title: active.status === 'error' ? "Couldn't open this project" : 'Opened read-only', live: 'polite',
+        actions: active.status === 'error' ? [{ label: 'Retry', onAction: () => void controller.refreshContent(active.projectId) }] : [],
+      }, 'reason' in active ? active.reason : undefined));
   }
 
   const controls = detailFilterControls(content, memory.filters);
   const views = visibleViews(content, memory.filters);
-  const selectedId = memory.selection.versionId;
-  const selectionExists = content.versions.some((version) => version.id === selectedId);
+  const selectedId = content.versions.find((version) => version.id === memory.selection.versionId && version.viewId === memory.selection.viewId)?.id ?? null;
   const noVersionTarget = content.views.length === 0 ? 'Add a view first.' : undefined;
-  const closePanel = () => setPanel(null);
-  const toggleView = () => setPanel((current) => (current?.kind === 'view' ? null : { kind: 'view' }));
-  const toggleVersion = () => setPanel((current) => (current?.kind === 'version' ? null : { kind: 'version', viewId: memory.selection.viewId }));
+  const closePanel = () => { setPanel(null); opener.current?.focus(); };
+  const addActions = h('div', { className: 'hqp-head-actions hqp-add-actions' },
+    h(ActionButton, { label: 'Add view', variant: 'secondary', expanded: panel?.kind === 'view', buttonRef: addViewButton,
+      onClick: () => { opener.current = addViewButton.current; setPanel(panel?.kind === 'view' ? null : { kind: 'view' }); } }),
+    h(ActionButton, { label: 'Add version', variant: 'secondary', expanded: panel?.kind === 'version', reason: noVersionTarget, buttonRef: addVersionButton,
+      onClick: () => { opener.current = addVersionButton.current; setPanel(panel?.kind === 'version' ? null : { kind: 'version', viewId: memory.selection.viewId }); } }));
   const reveal = (attribute: 'data-view' | 'data-version', id: string) => {
-    // After the new card is on screen, bring it into view without a jump.
+    const { active: current, session } = controller.getSnapshot();
+    if (current?.status !== 'ready' || current.projectId !== content.projectId || session.generation !== snapshot.session.generation) return;
+    const latest = memoryFor(session, current.projectId);
+    const viewId = attribute === 'data-view' ? id : current.content.versions.find((version) => version.id === id)?.viewId;
+    const view = current.content.views.find((candidate) => candidate.id === viewId);
+    if (!view) return;
+    if (!visibleViews(current.content, latest.filters).includes(view)) controller.setDetailFilters({ query: '', kinds: [] });
+    if (latest.collapsedViews.includes(view.id)) controller.toggleView(view.id);
     requestAnimationFrame(() => {
       const node = [...(root.current?.querySelectorAll<HTMLElement>(`[${attribute}]`) ?? [])].find((candidate) => candidate.getAttribute(attribute) === id);
-      if (node && typeof node.scrollIntoView === 'function') node.scrollIntoView({ block: 'nearest', behavior: reduced ? 'auto' : 'smooth' });
+      (attribute === 'data-view' ? node?.querySelector('button') : node)?.focus();
     });
   };
 
   return h('section', { ref: root, className: 'hqp-project', 'data-project': content.projectId }, header,
-    h('div', { className: 'hqp-toolbar-row' },
+    content.views.length > 0 ? h('div', { className: 'hqp-toolbar-row' },
       controls.tabs ? h(KindTabs, { controller, content, selected: activeKind(memory.filters) }) : null,
       controls.search ? h('label', { className: 'hqp-search' },
         h('input', { type: 'search', 'aria-label': 'Filter views', placeholder: 'Filter views', value: memory.filters.query, autoComplete: 'off',
           onChange: (event: { target: { value: string } }) => controller.setDetailFilters({ query: event.target.value }) })) : null,
-      h('div', { className: 'hqp-head-actions hqp-add-actions' },
-        h(ActionButton, { label: 'Add view', variant: 'secondary', expanded: panel?.kind === 'view', onClick: toggleView }),
-        h(ActionButton, { label: 'Add version', variant: 'secondary', expanded: panel?.kind === 'version', reason: noVersionTarget, onClick: toggleVersion }))),
+      addActions) : null,
     h(ui.Presence, { show: panel?.kind === 'view', motion: 'collapse', initial: false, className: 'hqp-slot' },
       h('div', { className: 'hqp-slot-body' }, h(AddViewForm, {
         controller, onClose: closePanel,
-        onAdded: (view) => { flash.flash(view.id); reveal('data-view', view.id); },
+        onAdded: (view) => reveal('data-view', view.id),
       }))),
     h(ui.Presence, { show: panel?.kind === 'version' && content.views.length > 0, motion: 'collapse', initial: false, className: 'hqp-slot' },
       h('div', { className: 'hqp-slot-body' }, h(AddVersionForm, {
         key: panel?.kind === 'version' ? panel.viewId ?? 'none' : 'idle', controller, content, defaultView: panel?.kind === 'version' ? panel.viewId : memory.selection.viewId, onClose: closePanel,
-        onAdded: (version) => { flash.flash(version.id); reveal('data-version', version.id); },
+        onAdded: (version) => reveal('data-version', version.id),
       }))),
-    h('div', { ref: body, className: 'hqp-detail-body', 'data-saving': saving },
+    h('div', { className: 'hqp-detail-body', 'data-saving': saving },
       h('div', { className: 'hqp-captures', id: 'hqp-captures', role: controls.tabs ? 'tabpanel' : undefined, 'aria-label': 'Captures' },
         content.views.length === 0
           ? h('div', { className: 'hqp-state hqp-state-inline' }, h('h2', null, 'No views yet'),
-            h('p', null, 'A view is a page or screen you collect versions of. Add one to start.'),
-            h('div', { className: 'hqp-form-actions' }, h('button', { type: 'button', className: 'hq-btn hq-btn--secondary', 'aria-expanded': panel?.kind === 'view', onClick: toggleView }, 'Add view')))
+            h('p', null, 'Add a page or screen to start saving versions.'), addActions)
           : views.length === 0
             ? h('div', { className: 'hqp-state hqp-state-inline', role: 'status' }, h('h2', null, 'No views match'),
-              h('p', null, 'No views match these filters.'),
-              h('div', { className: 'hqp-form-actions' }, h('button', { type: 'button', className: 'hq-btn hq-btn--secondary', onClick: () => controller.setDetailFilters({ query: '', kinds: [] }) }, 'Clear filters')))
+              h('p', null, 'Try another name or show all views.'),
+              h('button', { type: 'button', className: 'hq-btn hq-btn--secondary', onClick: () => {
+                controller.setDetailFilters({ query: '', kinds: [] });
+                title.current?.focus();
+              } }, 'Clear filters'))
             : views.map((view) => h(ViewGroup, {
-              key: view.id, controller, content, view, collapsed: memory.collapsedViews.includes(view.id), selectedVersion: selectedId, flashId: flash.id,
-              onAddVersion: (target) => setPanel({ kind: 'version', viewId: target.id }),
-              onSelect: (target, version) => controller.select(target.id, version.id),
+              key: view.id, controller, content, view, collapsed: memory.collapsedViews.includes(view.id), selectedVersion: selectedId, actions,
+              onAddVersion: (target, trigger) => { opener.current = trigger; setPanel({ kind: 'version', viewId: target.id }); },
             }))),
-      h(InformationPanel, { empty: !selectionExists }, h('div', { className: 'hqp-side' },
+      h(InformationPanel, null, h('div', { className: 'hqp-side' },
         h(Selection, { content, versionId: selectedId }),
         h(Links, { controller, snapshot, content, disabled: saving })))));
 }

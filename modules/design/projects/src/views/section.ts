@@ -30,7 +30,7 @@ export function ProjectSwitcher({ controller, snapshot }: { controller: Projects
 export interface ProjectsSectionProps {
   readonly controller: ProjectsController;
   readonly gallery?: GalleryViewOptions;
-  /** Where **Open canvas** and **Compare** lead. */
+  /** Project navigation and optional actions on an explicitly selected version. */
   readonly actions?: ProjectActions;
   /** Shared motion and feedback primitives. Without them the section renders the same markup with no animation or toasts. */
   readonly ui?: ProjectsUi;
@@ -42,10 +42,9 @@ export function ProjectsSection({ controller, gallery, actions, ui }: ProjectsSe
   const entered = useRef(false);
   useEffect(() => { entered.current = true; }, []);
   const project = snapshot.session.screen === 'project' ? snapshot.session.activeProjectId : null;
-  // Each screen rises in as it is mounted. After the first one, keyboard focus follows to the new page title.
   return h(ProjectsUiContext.Provider, { value: ui ?? FALLBACK_UI },
     h('div', { className: 'hqp-root' },
-      h('div', { key: project ?? 'gallery', className: 'hqp-screen hq-enter-rise' },
+      h('div', { key: project ? `project:${project}` : 'gallery', className: 'hqp-screen' },
         project
           ? h(ProjectDetail, { controller, snapshot, focusTitle: entered.current, ...(actions ? { actions } : {}) })
           : h(GalleryView, { controller, snapshot, focusTitle: entered.current, ...(gallery ? { options: gallery } : {}) }))));

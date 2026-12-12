@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
 import { buildGalleryItems, DEFAULT_GALLERY_FILTERS, queryGallery, type GalleryFilters, type GalleryItem } from '../src/gallery.ts';
-import { layoutGrid, planThumbnails, visibleBlocks } from '../src/grid.ts';
+import { galleryKeyTarget, galleryMetrics, layoutGrid, planThumbnails, visibleBlocks } from '../src/grid.ts';
 import { createThumbnailLoader, LazyLoader, verifiedDataUrl, type LoadState } from '../src/loader.ts';
 import { hostId, projectId, sourceProjectId } from '../src/ids.ts';
 import type { ProjectSummary } from '../src/content.ts';
@@ -60,6 +60,24 @@ describe('gallery model', () => {
     const titles = flat(queryGallery(fixture(), filters({ groupBy: 'none' }), new Set())).map((item) => item.title);
     assert.deepEqual(titles, ['Atlas', 'Checkout', 'Checkout', 'Checkout', 'Ledger']);
   });
+
+  test('recent sort uses actual activity, not the time a new empty document was read', () => {
+    const empty = projectId('empty');
+    const edited = projectId('edited');
+    const items = buildGalleryItems({
+      projects: [
+        { id: empty, name: 'Empty', createdAt: at },
+        { id: edited, name: 'Edited', createdAt: at },
+        { id: projectId('new'), name: 'New', createdAt: '2026-03-01T00:00:00.000Z' },
+      ],
+      summaries: new Map<ReturnType<typeof projectId>, ProjectSummary>([
+        [empty, { projectId: empty, viewCount: 0, versionCount: 0, linkedSources: [], updatedAt: '2026-08-01T00:00:00.000Z' }],
+        [edited, { projectId: edited, viewCount: 1, versionCount: 1, linkedSources: [], updatedAt: '2026-05-01T00:00:00.000Z' }],
+      ]),
+      catalog: [], links: new Map(),
+    });
+    assert.deepEqual(flat(queryGallery(items, filters({ sort: 'recent' }), new Set())).map((item) => item.title), ['Edited', 'New', 'Empty']);
+  });
 });
 
 describe('virtual grid', () => {
@@ -84,6 +102,38 @@ describe('virtual grid', () => {
     const layout = layoutGrid(collapsed, { width: 800, minTileWidth: 200, tileHeight: 200, gap: 10, headerHeight: 40 });
     assert.deepEqual(layout.blocks.map((block) => block.type), ['header']);
     assert.equal(layout.totalHeight, 40);
+  });
+
+  test('narrow and enlarged layouts fit the available width and keep the last row reachable', () => {
+    const entries = groups(12);
+    for (const width of [150, 320, 760, 1440]) {
+      const normal = layoutGrid(entries, galleryMetrics(width, true, { width: 13, height: 20 }));
+      const enlarged = layoutGrid(entries, galleryMetrics(width, true, { width: 26, height: 40 }));
+      assert.ok(enlarged.columns <= normal.columns);
+      for (const layout of [normal, enlarged]) {
+        const tiles = layout.blocks.filter((block) => block.type === 'tile');
+        assert.ok(tiles.every((tile) => tile.x >= 0 && tile.x + tile.width <= width + 0.001));
+        assert.equal(tiles.at(-1)!.y + tiles.at(-1)!.height, layout.totalHeight);
+        assert.equal(visibleBlocks(layout, layout.totalHeight - 1, 1).at(-1)?.key, tiles.at(-1)!.key);
+      }
+    }
+  });
+
+  test('keyboard movement uses real rows across groups and clamps at a short last row', () => {
+    const grouped = queryGallery(fixture(), filters(), new Set());
+    const layout = layoutGrid(grouped, { width: 440, minTileWidth: 210, tileHeight: 200, gap: 20, headerHeight: 40 });
+    const tiles = layout.blocks.filter((block) => block.type === 'tile');
+    const move = (index: number, key: string) => galleryKeyTarget(tiles, key, tiles[index]!.key, 500)?.key;
+    assert.equal(move(1, 'ArrowDown'), tiles[3]!.key);
+    assert.equal(move(3, 'ArrowDown'), tiles[4]!.key);
+    assert.equal(move(2, 'ArrowUp'), tiles[0]!.key);
+    assert.equal(move(0, 'PageDown'), tiles[4]!.key);
+    assert.equal(move(4, 'Home'), tiles[0]!.key);
+    assert.equal(move(0, 'End'), tiles[4]!.key);
+    assert.equal(move(0, 'Enter'), undefined, 'native activation is separate from movement');
+    const buttons = [tiles[1]!, tiles[4]!];
+    assert.equal(galleryKeyTarget(buttons, 'ArrowDown', buttons[0]!.key, 500), buttons[1], 'skip rows without openers');
+    assert.equal(galleryKeyTarget(buttons, 'ArrowUp', buttons[1]!.key, 500), buttons[0]);
   });
 
   test('thumbnail plan requests visible tiles then a bounded, deduplicated prefetch window', async () => {

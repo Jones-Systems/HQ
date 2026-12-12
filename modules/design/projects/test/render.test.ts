@@ -68,6 +68,7 @@ describe('rendered projects section (server render)', () => {
     assert.match(html, /data-view="fake-view-3-2"/u);
     assert.match(html, /data-view="fake-view-3-3"/u);
     assert.match(html, /aria-pressed="true" data-version="fake-version-3-1-2"/u);
+    assert.doesNotMatch(html, /hqp-version-actions/u, 'only supplied callbacks create actions');
     assert.match(html, /aria-expanded="false" aria-controls="hqp-view-fake-view-3-2"/u);
     assert.doesNotMatch(html, /data-version="fake-version-3-2-/u, 'collapsed view hides its versions');
     assert.match(html, /Versions are immutable/u);

@@ -105,8 +105,12 @@ function matches(item: GalleryItem, filters: GalleryFilters, needle: string): bo
   return haystack.toLocaleLowerCase().includes(needle);
 }
 
-const recency = (item: GalleryItem): string =>
-  item.kind === 'workspace' ? (item.summary?.updatedAt ?? item.createdAt) : (item.freshness.lastSuccessAt ?? '');
+function recency(item: GalleryItem): string {
+  if (item.kind === 'source') return item.freshness.lastSuccessAt ?? '';
+  // An unsaved, empty document is initialized with the time of the read.
+  const { summary } = item;
+  return summary && (summary.viewCount > 0 || summary.linkedSources.length > 0) ? summary.updatedAt : item.createdAt;
+}
 
 function compare(sort: GallerySort): (a: GalleryItem, b: GalleryItem) => number {
   const byName = (a: GalleryItem, b: GalleryItem) => a.title.localeCompare(b.title) || a.key.localeCompare(b.key);
