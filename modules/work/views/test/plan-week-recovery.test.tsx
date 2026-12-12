@@ -92,8 +92,9 @@ describe('Plan week source recovery', () => {
     const { container, rec } = await setup({ view: 'week', openItem });
     const shortcuts = within(container.querySelector<HTMLElement>('.wv-week header')!).getByRole('button', { name: 'Weekly planning shortcuts' });
     fireEvent.click(shortcuts);
-    const helpEl = document.querySelector<HTMLElement>('[role="dialog"]')!;
-    const help = within(helpEl.parentElement!).getByRole('dialog', { name: 'Weekly planning shortcuts' });
+    const helpDialogs = [...document.querySelectorAll<HTMLElement>('dialog, [role="dialog"]')].filter((el) => !el.closest('[aria-hidden="true"], [inert]'));
+    expect(helpDialogs).toHaveLength(1);
+    const help = within(helpDialogs[0]!.parentElement!).getByRole('dialog', { name: 'Weekly planning shortcuts' });
     expect(help.textContent).toContain(DEFAULT_SETTINGS.default_tz);
     fireEvent.keyDown(help, { key: 'Escape' });
     expect(document.activeElement).toBe(shortcuts);
@@ -111,9 +112,9 @@ describe('Plan week source recovery', () => {
     fireEvent.keyDown(option, { key: 'Escape' });
     fireEvent.keyDown(title, { key: 's' });
     const dialog = within(await waitFor(() => {
-      const el = document.querySelector<HTMLElement>('dialog, [role="dialog"]');
-      if (!el?.parentElement) throw new Error('dialog not ready');
-      return within(el.parentElement).getByRole('dialog');
+      const dialogs = [...document.querySelectorAll<HTMLElement>('dialog, [role="dialog"]')].filter((el) => !el.closest('[aria-hidden="true"], [inert]'));
+      if (dialogs.length !== 1) throw new Error(`Expected 1 open dialog, found ${dialogs.length}`);
+      return within(dialogs[0]!.parentElement!).getByRole('dialog');
     }));
     fireEvent.click(dialog.getByRole('button', { name: '45 min' }));
     expect(dialog.getByLabelText('Minutes')).toHaveProperty('value', '45');

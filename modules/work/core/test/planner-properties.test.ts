@@ -254,38 +254,52 @@ function generate(r: Rng, model: Model, sent: Call[], rid: () => string): Call {
   }
 }
 
-/** Fast structural equality for stored Item lists; falls back to Vitest expect() on mismatch for full diffs. */
-function sameStoredList(a: readonly Item[], b: readonly Item[]): boolean {
-  if (a.length !== b.length) return false;
-  for (let i = 0; i < a.length; i += 1) {
-    const x = a[i]!;
-    const y = b[i]!;
-    if (x.id !== y.id || x.revision !== y.revision || x.status !== y.status || x.position !== y.position
-      || x.title !== y.title || x.notes !== y.notes || x.priority !== y.priority
-      || x.kind !== y.kind || x.motivation !== y.motivation || x.horizon !== y.horizon || x.area !== y.area
-      || x.archived_at !== y.archived_at || x.reviewed_at !== y.reviewed_at
-      || x.updated_at !== y.updated_at || x.created_at !== y.created_at
-      || x.dates.length !== y.dates.length || x.next_steps.length !== y.next_steps.length || x.references.length !== y.references.length) {
-      return false;
+/** Fast full deep structural equality; falls back to Vitest expect() on mismatch for full diffs. */
+function deepEqual(a: unknown, b: unknown): boolean {
+  if (a === b) return true;
+  if (typeof a === 'number' && typeof b === 'number' && Number.isNaN(a) && Number.isNaN(b)) return true;
+  if (a === null || b === null || typeof a !== 'object' || typeof b !== 'object') return false;
+  if (Array.isArray(a) || Array.isArray(b)) {
+    if (!Array.isArray(a) || !Array.isArray(b) || a.length !== b.length) return false;
+    for (let i = 0; i < a.length; i += 1) {
+      if (!deepEqual(a[i], b[i])) return false;
     }
+    return true;
+  }
+  const ka = Object.keys(a);
+  const kb = Object.keys(b);
+  if (ka.length !== kb.length) return false;
+  const ra = a as Record<string, unknown>;
+  const rb = b as Record<string, unknown>;
+  for (let i = 0; i < ka.length; i += 1) {
+    const k = ka[i]!;
+    if (!Object.prototype.hasOwnProperty.call(rb, k) || !deepEqual(ra[k], rb[k])) return false;
   }
   return true;
 }
 
+function sameStoredList(a: readonly Item[], b: readonly Item[]): boolean {
+  return deepEqual(a, b);
+}
+
+/** Exact ID-to-revision bijective equality: rejects duplicate IDs in either list and non-integer revisions. */
 function sameIdRevs(a: readonly Item[], b: readonly Item[], skipId?: string): boolean {
   const map = new Map<string, number>();
   for (let i = 0; i < a.length; i += 1) {
     const item = a[i]!;
-    if (item.id !== skipId) map.set(item.id, item.revision);
+    if (item.id === skipId) continue;
+    if (!Number.isInteger(item.revision) || map.has(item.id)) return false;
+    map.set(item.id, item.revision);
   }
-  let count = 0;
+  const seen = new Set<string>();
   for (let i = 0; i < b.length; i += 1) {
     const item = b[i]!;
     if (item.id === skipId) continue;
-    if (map.get(item.id) !== item.revision) return false;
-    count += 1;
+    if (!Number.isInteger(item.revision) || seen.has(item.id)) return false;
+    if (!map.has(item.id) || map.get(item.id) !== item.revision) return false;
+    seen.add(item.id);
   }
-  return count === map.size;
+  return seen.size === map.size;
 }
 
 /** Compares the stored records, their order, the state version and the request record with the model. */
@@ -293,11 +307,17 @@ function assertStoreMatches(control: FixtureControl, model: Model, stored: reado
   if (stored.length !== model.items.size) {
     expect(stored.map((i) => i.id).sort()).toEqual([...model.items.keys()].sort());
   }
+  const seenIds = new Set<string>();
   const byStatus = Object.fromEntries(STATUS_IDS.map((s) => [s, [] as Item[]])) as Record<Status, Item[]>;
   for (let i = 0; i < stored.length; i += 1) {
     const item = stored[i]!;
+    if (seenIds.has(item.id)) {
+      expect(stored.map((s) => s.id).sort()).toEqual([...model.items.keys()].sort());
+    }
+    seenIds.add(item.id);
     const expected = model.items.get(item.id);
     if (!expected
+      || !Number.isInteger(item.revision)
       || item.revision !== expected.revision
       || item.status !== expected.status
       || (item.archived_at !== null) !== expected.archived

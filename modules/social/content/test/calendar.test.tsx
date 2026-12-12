@@ -79,16 +79,19 @@ function expectNoExecution(recorded: RecordedPort) {
 /** A success dismisses after 8 s; the viewport then keeps it mounted for its exit animation (up to 320 ms). */
 const TOAST_EXIT = 400;
 const SUCCESS_EXPIRY = 8000 + TOAST_EXIT;
-const findDialog = (name?: string | RegExp) => waitFor(() => {
-  const el = document.querySelector<HTMLElement>('dialog, [role="dialog"]');
-  if (!el?.parentElement) throw new Error('dialog not ready');
-  return within(el.parentElement).getByRole('dialog', name ? { name } : undefined);
-});
+const openDialogs = () => [...document.querySelectorAll<HTMLElement>('dialog, [role="dialog"]')].filter((el) => !el.closest('[aria-hidden="true"], [inert]'));
 const getDialog = (name?: string | RegExp) => {
-  const el = document.querySelector<HTMLElement>('dialog, [role="dialog"]')!;
-  return within(el.parentElement!).getByRole('dialog', name ? { name } : undefined);
+  const dialogs = openDialogs();
+  if (dialogs.length !== 1) throw new Error(`Expected 1 open dialog, found ${dialogs.length}`);
+  return within(dialogs[0]!.parentElement!).getByRole('dialog', name ? { name } : undefined);
 };
-const toastList = () => document.querySelector<HTMLElement>('.hq-toast-list');
+const findDialog = (name?: string | RegExp) => waitFor(() => getDialog(name));
+const toastLists = () => [...document.querySelectorAll<HTMLElement>('.hq-toast-list')];
+const toastList = () => {
+  const lists = toastLists();
+  if (lists.length > 1) throw new Error(`Expected at most 1 toast list, found ${lists.length}`);
+  return lists[0] ?? null;
+};
 const findToast = (name: string | RegExp) => waitFor(() => within(toastList()!).getByRole('group', { name }));
 const getToast = (name: string | RegExp) => within(toastList()!).getByRole('group', { name });
 const queryToast = (name: string | RegExp) => (toastList() ? within(toastList()!).queryByRole('group', { name }) : null);

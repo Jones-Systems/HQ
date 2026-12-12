@@ -16,7 +16,12 @@ export function clonePlain<T>(value: T): T {
     const keys = Object.keys(value);
     for (let i = 0; i < keys.length; i += 1) {
       const key = keys[i]!;
-      out[key] = clonePlain((value as Record<string, unknown>)[key]);
+      const cloned = clonePlain((value as Record<string, unknown>)[key]);
+      if (key === '__proto__') {
+        Object.defineProperty(out, key, { value: cloned, enumerable: true, writable: true, configurable: true });
+      } else {
+        out[key] = cloned;
+      }
     }
     return out as T;
   }

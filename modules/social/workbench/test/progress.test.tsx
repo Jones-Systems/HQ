@@ -192,7 +192,7 @@ describe('receipt ID', () => {
 
 describe('Ctrl/⌘+Enter', () => {
   async function ready(): Promise<Setup> {
-    const s = setup({ destination: 'workbenches/social-publisher' });
+    const s = setup({ destination: 'workbenches/social-publisher', pollIntervalMs: 10 });
     await screen.findByRole('heading', { level: 1 });
     await loadExample(s);
     return s;
@@ -204,19 +204,25 @@ describe('Ctrl/⌘+Enter', () => {
     expect(run.getAttribute('aria-keyshortcuts')).toMatch(/Enter/u);
     expect(document.querySelector('.sw-kbd-hint')!.textContent).toMatch(/^Shortcut: (Ctrl|⌘)Enter$/u);
     expect(executions(s.recorded)).toHaveLength(0);
-    await s.user.keyboard('{Control>}{Enter}{/Control}');
-    await waitFor(() => expect(executions(s.recorded)).toHaveLength(1));
-    expect(executions(s.recorded)[0]!.args).toStrictEqual(['social-publisher', WORKBENCH_EXAMPLES['social-publisher'], true]);
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    await act(async () => {
+      fireEvent.keyDown(document.activeElement ?? document.body, { key: 'Enter', ctrlKey: true });
+      await Promise.resolve();
+    });
+    expect(executions(s.recorded)).toHaveLength(1);
+    expect(executions(s.recorded)[0]!.args).toStrictEqual(['social-publisher', WORKBENCH_EXAMPLES['social-publisher'], true]);
     await act(async () => { await vi.advanceTimersByTimeAsync(60); });
     expect(executions(s.recorded)).toHaveLength(1);
   });
 
   it('accepts the Meta key too', async () => {
     const s = await ready();
-    await s.user.keyboard('{Meta>}{Enter}{/Meta}');
-    await waitFor(() => expect(executions(s.recorded)).toHaveLength(1));
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    await act(async () => {
+      fireEvent.keyDown(document.activeElement ?? document.body, { key: 'Enter', metaKey: true });
+      await Promise.resolve();
+    });
+    expect(executions(s.recorded)).toHaveLength(1);
     await act(async () => { await vi.advanceTimersByTimeAsync(60); });
     expect(executions(s.recorded)).toHaveLength(1);
   });

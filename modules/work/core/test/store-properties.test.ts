@@ -235,13 +235,20 @@ async function runSequence(seed: number, coverage: Coverage) {
     const titleCounts = new Map<string, number>();
     for (let i = 0; i < storedList.length; i += 1) {
       const item = storedList[i]!;
+      if (stored.has(item.id)) expect(stored.size, 'stored ids are unique').toBe(storedList.length);
       stored.set(item.id, item);
       titleCounts.set(item.title, (titleCounts.get(item.title) ?? 0) + 1);
     }
     // The confirmed state version only moves forward, and never past the Planner's.
     const plannerVersion = control.stateVersion();
-    if (confirmed.stateVersion < seenVersion) expect(confirmed.stateVersion).toBeGreaterThanOrEqual(seenVersion);
-    if (confirmed.stateVersion > plannerVersion) expect(confirmed.stateVersion).toBeLessThanOrEqual(plannerVersion);
+    const versionOk = Number.isInteger(confirmed.stateVersion) && Number.isInteger(plannerVersion);
+    if (!versionOk || !(confirmed.stateVersion >= seenVersion)) {
+      expect(Number.isInteger(confirmed.stateVersion), 'confirmed stateVersion is an integer').toBe(true);
+      expect(confirmed.stateVersion).toBeGreaterThanOrEqual(seenVersion);
+    }
+    if (!versionOk || !(confirmed.stateVersion <= plannerVersion)) {
+      expect(confirmed.stateVersion).toBeLessThanOrEqual(plannerVersion);
+    }
     seenVersion = confirmed.stateVersion;
     const confirmedIds = new Set<string>();
     for (let i = 0; i < confirmed.items.length; i += 1) {
@@ -250,10 +257,16 @@ async function runSequence(seed: number, coverage: Coverage) {
       const held = stored.get(item.id);
       // No orphan: every confirmed item exists in the Planner, at a revision it actually holds or held.
       if (!held) expect(held, `${item.id} exists in the Planner`).toBeDefined();
-      if (item.revision > held!.revision) expect(item.revision, `${item.id} is not ahead of the Planner`).toBeLessThanOrEqual(held!.revision);
+      const revOk = Number.isInteger(item.revision) && Number.isInteger(held!.revision);
+      if (!revOk || !(item.revision <= held!.revision)) {
+        expect(Number.isInteger(item.revision), `${item.id} revision is an integer`).toBe(true);
+        expect(item.revision, `${item.id} is not ahead of the Planner`).toBeLessThanOrEqual(held!.revision);
+      }
       // Monotone: a stale answer never replaces a newer revision of an item.
       const prevRev = seenRevision.get(item.id) ?? 0;
-      if (item.revision < prevRev) expect(item.revision, `${item.id} revision never goes back`).toBeGreaterThanOrEqual(prevRev);
+      if (!revOk || !(item.revision >= prevRev)) {
+        expect(item.revision, `${item.id} revision never goes back`).toBeGreaterThanOrEqual(prevRev);
+      }
       seenRevision.set(item.id, item.revision);
     }
     if (confirmedIds.size !== confirmed.items.length) expect(confirmedIds.size, 'confirmed ids are unique').toBe(confirmed.items.length);
@@ -262,18 +275,24 @@ async function runSequence(seed: number, coverage: Coverage) {
     if (shownIds.size !== state.items.length) expect(shownIds.size, 'shown ids are unique').toBe(state.items.length);
     for (const conflict of state.conflicts) {
       const attempted = conflict.attempted as { revision?: number };
-      if (attempted.revision !== undefined && !(conflict.current.revision > attempted.revision)) {
+      const conflictRevOk = Number.isInteger(conflict.current.revision);
+      if (attempted.revision !== undefined && (!conflictRevOk || !(conflict.current.revision > attempted.revision))) {
+        expect(Number.isInteger(conflict.current.revision), 'conflict revision is an integer').toBe(true);
         expect(conflict.current.revision, 'a conflict carries a newer item').toBeGreaterThan(attempted.revision);
       }
-      const heldRev = stored.get(conflict.itemId)!.revision;
-      if (conflict.current.revision > heldRev) expect(conflict.current.revision).toBeLessThanOrEqual(heldRev);
+      const held = stored.get(conflict.itemId);
+      if (!held) expect(held, `${conflict.itemId} exists in the Planner`).toBeDefined();
+      if (!conflictRevOk || !Number.isInteger(held!.revision) || !(conflict.current.revision <= held!.revision)) {
+        expect(Number.isInteger(conflict.current.revision), 'conflict revision is an integer').toBe(true);
+        expect(conflict.current.revision).toBeLessThanOrEqual(held!.revision);
+      }
     }
     for (const q of state.queued) if (q.state === 'conflict') coverage.hit('queue_conflict');
     // At most once: a create intent never makes two items, whatever was retried, lost, deferred or replayed.
     for (let i = 0; i < createTitles.length; i += 1) {
       const title = createTitles[i]!;
       const count = titleCounts.get(title) ?? 0;
-      if (count > 1) expect(count, title).toBeLessThanOrEqual(1);
+      if (!(count <= 1)) expect(count, title).toBeLessThanOrEqual(1);
     }
   }
 

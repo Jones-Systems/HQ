@@ -92,7 +92,7 @@ describe.each(['light', 'dark'] as const)('views in %s chrome', (theme) => {
     await screen.findByText('1 unconfirmed', { selector: '.hq-indicator .hq-status-label' });
     expect(screen.queryByText('Saved')).toBeNull();
     expect(pendingWord(store.getState(), 'ex-bike')).toBe('Unconfirmed');
-    const unconfirmed = document.querySelector<HTMLElement>('section[aria-label="Unconfirmed changes"], [role="region"][aria-label="Unconfirmed changes"]')!;
+    const unconfirmed = screen.getByRole('region', { name: 'Unconfirmed changes' });
     expect(within(unconfirmed).getAllByRole('button', { name: /^Check( now)?$/u })).toHaveLength(1);
     expect(within(unconfirmed).getByText(/Check asks the Planner whether it was saved; nothing is re-sent/u)).toBeTruthy();
     fireEvent.click(within(unconfirmed).getByRole('button', { name: 'Check now' }));
@@ -104,7 +104,7 @@ describe.each(['light', 'dark'] as const)('views in %s chrome', (theme) => {
     faults.next('unavailable');
     fireEvent.change(document.querySelector<HTMLSelectElement>('select[aria-label="Horizon of Tune up the old bicycle"]')!, { target: { value: 'later' } });
     await waitFor(() => expect(container.textContent).toContain('Planner service unreachable · changes paused'));
-    expect(within(container.querySelector<HTMLElement>('.wv-head') ?? container).getAllByRole('button', { name: 'Try again' })).toHaveLength(1);
+    expect(screen.getAllByRole('button', { name: 'Try again' })).toHaveLength(1);
     expect(container.textContent).not.toContain('kept on this device');
   });
 
@@ -306,8 +306,9 @@ describe('zero execution', () => {
     fireEvent.click(bar.getByRole('button', { name: 'Agenda' }));
     fireEvent.click(bar.getByRole('button', { name: 'Month' }));
     fireEvent.click(bar.getByRole('button', { name: 'Date options' }));
-    const optionsEl = document.querySelector<HTMLElement>('[role="dialog"]')!;
-    const optionsDialog = within(within(optionsEl.parentElement!).getByRole('dialog'));
+    const openDialogs = [...document.querySelectorAll<HTMLElement>('dialog, [role="dialog"]')].filter((el) => !el.closest('[aria-hidden="true"], [inert]'));
+    expect(openDialogs).toHaveLength(1);
+    const optionsDialog = within(within(openDialogs[0]!.parentElement!).getByRole('dialog'));
     fireEvent.click(optionsDialog.getByRole('button', { name: 'Targets' }));
     fireEvent.click(optionsDialog.getByRole('checkbox', { name: 'Show done & dropped' }));
     rerender({ view: 'list' });

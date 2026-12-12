@@ -182,11 +182,12 @@ describe('explicit Run', () => {
     expect(screen.queryByText('Succeeded')).toBeNull();
     expect(executions(s.recorded)).toHaveLength(1);
 
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'] });
     fireEvent.click(within(matches).getByRole('button', { name: 'Check run history again' }));
     s.go('workbenches');
-    await openTool(s, 'x-studio');
-    expect(await screen.findByText('Run status unknown')).toBeTruthy();
-    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'] });
+    s.go('workbenches/x-studio');
+    await act(async () => { await vi.advanceTimersByTimeAsync(0); });
+    expect(screen.getByText('Run status unknown')).toBeTruthy();
     await act(async () => { await vi.advanceTimersByTimeAsync(100); });
     vi.useRealTimers();
     expect(executions(s.recorded)).toHaveLength(1);

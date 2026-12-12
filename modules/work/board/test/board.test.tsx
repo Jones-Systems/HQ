@@ -220,8 +220,7 @@ describe('zero execution (RV-6, RL-10, req.safety.001)', () => {
     const panel = within(document.querySelector<HTMLElement>('.work-detail')!.parentElement!).getByRole('complementary', { name: /Card · Active/ });
     await act(async () => { fireEvent.click(within(panel).getByRole('button', { name: /On hold/ })); });
     fireEvent.keyDown(screen.getByTestId('work-root'), { key: 'n' });
-    const dialog = document.querySelector<HTMLElement>('dialog, [role="dialog"]')!;
-    expect(within(dialog.parentElement!).getByRole('dialog', { name: 'Capture' })).toBe(dialog);
+    const dialog = screen.getByRole('dialog', { name: 'Capture' });
     fireEvent.change(within(dialog).getByRole('textbox', { name: 'Title' }), { target: { value: 'Label the jam jars' } });
     await act(async () => { fireEvent.click(within(dialog).getByRole('button', { name: 'Save' })); });
     const allowed = new Set(['snapshot', 'version', 'move', 'patch', 'create']);

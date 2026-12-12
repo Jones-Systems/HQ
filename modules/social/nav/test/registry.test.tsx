@@ -1,6 +1,7 @@
 import { SERVICE_DOMAINS } from '../../../../apps/desktop/src/services/domains';
 /// <reference path="../../../../apps/desktop/src/environment.d.ts" />
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import SocialDefault, { SocialModule } from '@hq/social';
 import { App } from '../../../../apps/desktop/src/App';
@@ -45,9 +46,11 @@ const side = () => within(document.querySelector<HTMLElement>('aside[aria-label=
 const main = () => document.querySelector<HTMLElement>('main')!;
 const writes = () => recorded.calls().filter((call) => call.method !== 'snapshot' && call.class === 'content');
 
+const sharedUser = userEvent.setup();
+
 async function switchDomain(name: 'Design' | 'Social' | 'Work') {
   const button = rail().getByRole('button', { name });
-  await act(async () => { fireEvent.click(button); });
+  await act(async () => { await sharedUser.click(button); });
   expect(button.getAttribute('aria-current')).toBe('page');
 }
 
@@ -90,12 +93,13 @@ describe('Social descriptor in the T0 registry', () => {
     await screen.findByRole('heading', { level: 1, name: 'Overview' });
 
     fireEvent.change(side().getByLabelText('Brand'), { target: { value: FIXTURE_IDS.larkspur } });
-    fireEvent.click(socialNav().getByRole('button', { name: 'Library' }));
+    await sharedUser.click(socialNav().getByRole('button', { name: 'Library' }));
     const filters = within(await screen.findByRole('group', { name: 'Filter drafts' }));
     fireEvent.change(filters.getByLabelText('Channel'), { target: { value: 'LinkedIn' } });
     fireEvent.change(filters.getByLabelText('Search'), { target: { value: 'autumn' } });
-    fireEvent.click(screen.getByRole('button', { name: /^Autumn blend tasting notes/u }));
+    await sharedUser.click(screen.getByRole('button', { name: /^Autumn blend tasting notes/u }));
     const body = await screen.findByLabelText('Body') as HTMLTextAreaElement;
+    body.focus();
     fireEvent.change(body, { target: { value: `${body.value} A fourth cup for November.` } });
     const callsBefore = recorded.calls().length;
 
@@ -122,16 +126,18 @@ describe('Social descriptor in the T0 registry', () => {
     render(<App />);
     await switchDomain('Social');
     await screen.findByRole('heading', { level: 1, name: 'Overview' });
-    fireEvent.click(socialNav().getByRole('button', { name: 'Workbenches' }));
-    fireEvent.click(await screen.findByRole('button', { name: 'Open Writing studio' }));
+    await sharedUser.click(socialNav().getByRole('button', { name: 'Workbenches' }));
+    await sharedUser.click(await screen.findByRole('button', { name: 'Open Writing studio' }));
     await screen.findByRole('heading', { level: 1, name: 'Writing studio' });
-    fireEvent.change(screen.getByLabelText('Rough notes'), { target: { value: 'A cupping hour, kept across domains' } });
+    const roughNotes = screen.getByLabelText('Rough notes');
+    roughNotes.focus();
+    fireEvent.change(roughNotes, { target: { value: 'A cupping hour, kept across domains' } });
 
     const nextMonth = monthLabel(shiftMonth(localToday(new Date()).slice(0, 7), 1));
-    fireEvent.click(socialNav().getByRole('button', { name: 'Calendar' }));
-    fireEvent.click(await screen.findByRole('button', { name: 'Next month' }));
+    await sharedUser.click(socialNav().getByRole('button', { name: 'Calendar' }));
+    await sharedUser.click(await screen.findByRole('button', { name: 'Next month' }));
     await screen.findByRole('heading', { level: 2, name: nextMonth });
-    fireEvent.click(socialNav().getByRole('button', { name: 'Workbenches' }));
+    await sharedUser.click(socialNav().getByRole('button', { name: 'Workbenches' }));
     await screen.findByRole('heading', { level: 1, name: 'Writing studio' });
 
     await roundTrip(async () => {
