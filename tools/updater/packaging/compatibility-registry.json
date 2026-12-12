@@ -47,7 +47,7 @@
         "apps/desktop/electron/screen-folders.ts",
         "apps/desktop/electron/studio-builds"
       ],
-      "sha256": "8f03b68156774ba34e96b830ad41feb8f792209668303e102d0fb3577527c6d3"
+      "sha256": "9f0f7629c6968345eb5fae79b05d78127ac3f9cef0ad494e55547727438bdd96"
     },
     {
       "id": "design-store-compare",
@@ -65,9 +65,11 @@
         "modules/design/flows/src/contract.ts",
         "modules/design/projects/src/content.ts",
         "modules/design/references/src/links.ts",
-        "modules/design/references/src/persist.ts"
+        "modules/design/references/src/persist.ts",
+        "modules/design/app/compose/source-binding.ts",
+        "modules/design/app/compose/capture-persistence.ts"
       ],
-      "sha256": "bd310268b3b6e5b668d319f8dcd6e18a2aec6e15c3eed9311210e2daea654213"
+      "sha256": "118fe4a13f8c592659df0d34afd7b02d6b644d5f4f6f350efc159ec743c78481"
     },
     {
       "id": "jones-profiles-credentials",
@@ -75,7 +77,7 @@
         "apps/desktop/electron/jones-code",
         "packages/contracts/src/jones-code.ts"
       ],
-      "sha256": "3062ccc983e498a0d074d4f60fbb6cd9169fb92f412d2cd3759df4245d2ce95b"
+      "sha256": "8aa53ab42e88b1a11076793e8460937e9e6633499261db5428af56a1587a01a5"
     },
     {
       "id": "service-config",
@@ -106,7 +108,7 @@
         "modules/design/ui/src/session.ts",
         "modules/wiki/ui/src/session.ts"
       ],
-      "sha256": "6c39b5a73934ac4fb5ea881c849dc61ae32b11152be062e066f9ac2313b19793"
+      "sha256": "bb38fe5ece70973910a7c24b27ecb2242ae791297f606b579cc3cda701402822"
     },
     {
       "id": "crash-log",
