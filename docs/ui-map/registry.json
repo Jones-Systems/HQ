@@ -1098,11 +1098,19 @@
     {
      "kind": "text",
      "value": "Getting started · "
+    },
+    {
+     "kind": "text",
+     "value": "Open Projects"
+    },
+    {
+     "kind": "class",
+     "value": "gs-project"
     }
    ],
    "states": [
-    "Open checklist below the module with five segments, step status and N of 5 progress. With the shell dock, collapse moves the launcher into the rail and frees the row. Compact mode shows segments with a Getting started · N/5 accessible name",
-    "Without a dock the folded launcher stays inline. Fill domains and workspaces below 900 px rest folded. Expanding there lasts for the session",
+    "The launcher rests in the rail in each hosted domain. Opening it shows the project action first, followed by the five-step checklist. The compact label retains the progress count in its accessible name",
+    "Changing pages folds the hosted tray. A standalone folded launcher stays inline",
     "Settings hides both placements. Hide offers Undo. Completed and unreachable steps have distinct text"
    ],
    "keyboard": [
@@ -13457,7 +13465,8 @@
     "modules/work/views/calendar-motion.ts",
     "modules/work/views/PlanningViews.tsx",
     "modules/work/views/ScheduleDialog.tsx",
-    "packages/hq-ui/src/calendar/TimeGrid.tsx"
+    "packages/hq-ui/src/calendar/TimeGrid.tsx",
+    "modules/work/views/frame.css"
    ],
    "selectors": [
     {
@@ -13578,6 +13587,14 @@
     {
      "kind": "class",
      "value": "wv-cal-options"
+    },
+    {
+     "kind": "attr",
+     "value": "data-compact"
+    },
+    {
+     "kind": "attr",
+     "value": "data-mode"
     }
    ],
    "states": [
@@ -13585,7 +13602,8 @@
     "Resize or collapse the Unscheduled sidebar (0–420 px). Schedule by kind on the target day, open the editor or drop onto a day or time to choose a kind",
     "Enter on a chip opens options. A day date can be edited here. Other precision levels link to detail. Moving to the tray removes the selected date",
     "Week and Day show the Planner zone. Drag or resize a timed entry at either edge. All-day conversion clears its clock. Moves use guarded date updates with Undo",
-    "Drag empty time or double-click for a proposed range in Quick capture (15-minute snap, 30-minute default). The gesture alone saves nothing"
+    "Drag empty time or double-click for a proposed range in Quick capture (15-minute snap, 30-minute default). The gesture alone saves nothing",
+    "In timed views the day headings and week controls stay above scrolling hours. The supporting lists move below the grid when space is limited"
    ],
    "keyboard": [
     "Page Up/Down changes the range and T returns to today. A selects Agenda, V cycles the grid and M/W/D selects a grid directly",
@@ -14201,7 +14219,9 @@
    "sources": [
     "modules/work/nav/routes.ts",
     "modules/work/nav/WorkDomain.tsx",
-    "apps/desktop/src/navigation/primary.ts"
+    "apps/desktop/src/navigation/primary.ts",
+    "modules/work/views/PlanWeek.tsx",
+    "modules/work/views/plan-week.css"
    ],
    "selectors": [
     {
@@ -14219,11 +14239,16 @@
     {
      "kind": "route",
      "value": "board/plan/"
+    },
+    {
+     "kind": "attr",
+     "value": "data-backlog-empty"
     }
    ],
    "states": [
     "The weekly ID renders and highlights the same Weekly plan as `board/week`",
-    "Other accepted list IDs show Custom list unavailable. Open Weekly plan goes to `board/week` without creating a list"
+    "Other accepted list IDs show Custom list unavailable. Open Weekly plan goes to `board/week` without creating a list",
+    "Empty Backlog takes less space. The week heading stays visible while working with the cards"
    ],
    "keyboard": [],
    "shared": [

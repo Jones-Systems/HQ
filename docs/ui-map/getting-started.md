@@ -1,11 +1,11 @@
 # Getting started panel
 
-On first launch, look for the five-step checklist below the module or its
-launcher above Settings in the [rail](surfaces-shell.md#primary-rail).
-The open tray reports “N of 5” and current source status. Collapse moves
-focus to the launcher and frees the space below the module. In compact
-navigation only the five segments are visible. The accessible name still
-includes “Getting started · N/5”.
+On first launch, look for Getting started above Settings in the
+[rail](surfaces-shell.md#primary-rail). In the desktop app, open Projects
+directly from the tray. This action is separate from the five checklist steps.
+The tray reports progress and source status. Collapse returns focus to
+the launcher. The compact rail keeps a label and includes “N/5” in its
+accessible name.
 
 | Item | Detail |
 | --- | --- |
@@ -15,7 +15,7 @@ includes “Getting started · N/5”.
 | Events in | `hq-show-welcome` reopens; `hq-open-command-palette` (and Ctrl/⌘K) marks the palette step used |
 | Events out | `hq-open-settings` with `detail.source` of `work`, `social` or `wiki`; `hq-open-command-palette` |
 | Placement | `gs-card` stays in the workspace. `gs-pill` uses `shell-setup-slot` when supplied, otherwise the inline fallback. `data-docked` removes the resting row border. |
-| Folded by default | Below 900 px of workspace width or in a fill domain (Design and Wiki). Expanding there lasts for the session. Settings hides the mounted tray. |
+| Folded by default | The hosted tray rests in the rail until opened. Changing pages folds it. Settings hides the mounted tray. |
 
 Try collapsing with Escape, expanding from the rail, hiding with Undo and
 reopening through Show getting started. [Settings Overview](surfaces-settings.md#settings-overview)

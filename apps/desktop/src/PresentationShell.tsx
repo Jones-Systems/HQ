@@ -395,7 +395,8 @@ function WorkspaceApp({ modules, presentation, referenceProviders }: Presentatio
         </ModuleNavHostProvider>
         </ErrorBoundary>
       </main>
-      <GettingStarted dock={setupDock} storage={storage} domain={state.domain} settingsOpen={settingsOpen} onNavigate={choose} fill={fill} />
+      <GettingStarted dock={setupDock} storage={storage} domain={state.domain} destination={state.destinations[state.domain]}
+        projectsDestination={design ? 'projects/projects' : null} settingsOpen={settingsOpen} onNavigate={choose} fill={fill} />
       {settingsOpen && <ServiceSettings config={window.hqServices?.config} onClose={closeSettings} onCategory={setSettingsCategory} storage={storage}
         target={settingsTarget} requestId={settingsRequest} appearance={appearance} onAppearanceChange={setAppearance} palette={palette} dark={theme === 'dark'} />}
     </div>
