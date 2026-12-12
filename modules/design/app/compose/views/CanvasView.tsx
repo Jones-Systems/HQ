@@ -17,7 +17,7 @@ import { FAKE_TAG, SYNTHETIC_TAG } from '../labels.ts';
 import { canvasSessionToJson, parseCanvasSession } from '../session.ts';
 import { createCaptureCache, createFlowCache, createReferenceImageCache, summarizeFlow } from '../canvas-load-cache.ts';
 import { createCanvasRenderers } from '../canvas-renderers.tsx';
-import { REFERENCES_PROVIDER_ID, type ReferenceCanvasProvider } from '../reference-canvas.ts';
+import { REFERENCES_PROVIDER_ID, type ReferenceCanvasProvider } from '../reference-canvas-contract.ts';
 
 import type { DesignWorkspace } from '../workspace.ts';
 import { useDesignProject, useDesignWorkspace } from '../workspace-context.tsx';

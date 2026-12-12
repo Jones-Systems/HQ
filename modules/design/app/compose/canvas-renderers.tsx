@@ -10,7 +10,7 @@ import { PROVENANCE_LABELS } from '../../canvas/src/inspector.ts';
 import { FLOWS_PROVIDER_ID } from '../../flows/src/canvas.ts';
 import { captureKey, type CaptureValue, type FlowSummary, type Loaded, type LoadCache } from './canvas-load-cache.ts';
 import { PROJECT_VERSIONS_PROVIDER_ID } from './project-versions.ts';
-import { REFERENCES_PROVIDER_ID, type ReferenceCanvasProvider } from './reference-canvas.ts';
+import { REFERENCES_PROVIDER_ID, type ReferenceCanvasProvider } from './reference-canvas-contract.ts';
 
 function useLoaded<T>(cache: LoadCache<T>, key: string): Loaded<T> {
   useEffect(() => { cache.want(key); }, [cache, key]);

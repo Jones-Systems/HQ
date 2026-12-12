@@ -8,7 +8,7 @@ import type { ProjectContent } from '../../projects/src/content.ts';
 import type { ThumbnailPort } from '../../projects/src/contract.ts';
 import { verifiedDataUrl } from '../../projects/src/loader.ts';
 import { parseProjectVersionEntity } from './project-versions.ts';
-import type { ReferenceCanvasProvider } from './reference-canvas.ts';
+import type { ReferenceCanvasProvider } from './reference-canvas-contract.ts';
 
 export type Loaded<T> =
   | { readonly status: 'loading' }

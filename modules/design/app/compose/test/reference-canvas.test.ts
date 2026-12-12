@@ -9,7 +9,7 @@ import { HQ_RIGHTS_VOCABULARY } from '../../../references/src/rights.ts';
 import { createBridgeWorkspaceDocuments } from '../bridge-documents.ts';
 import { SAMPLE_TAG } from '../labels.ts';
 import { PROJECT_VERSIONS_PROVIDER_ID } from '../project-versions.ts';
-import { REFERENCES_PROVIDER_ID } from '../reference-canvas.ts';
+import { REFERENCES_PROVIDER_ID } from '../reference-canvas-contract.ts';
 import { createMemoryTransport } from '../sample/memory-transport.ts';
 import { createDesignWorkspace } from '../workspace.ts';
 import { alpha, beta, digestOf, png } from './content-fixtures.ts';
