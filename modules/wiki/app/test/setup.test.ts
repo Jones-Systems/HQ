@@ -4,16 +4,21 @@
 
 import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
-import { WIKI_SERVICE_METHODS, type IndexStatus, type SourceDescriptor, type WikiResult } from '../../contract/src/index.ts';
+import { NAMESPACES, WIKI_SERVICE_METHODS, type IndexStatus, type SourceDescriptor, type WikiResult } from '../../contract/src/index.ts';
+import { createSyntheticService } from '../../ui/fixtures/synthetic.ts';
+import { fakeClock } from '../../ui/test/chrome.ts';
 import { all, byText, click, mount, one, settle, textOf } from '../../ui/test/render.ts';
 import { classifyWikiSetup } from '../../ui/src/index.ts';
 import { createWikiDomain, type WikiDomainOptions } from '../src/domain.ts';
 import type { WikiHostPort } from '../src/port.ts';
-import { modulePort } from './harness.ts';
+import { bridgeOver, modulePort } from './harness.ts';
 
 type Answer = () => unknown;
 const EMPTY_SOURCES: Answer = () => ({ ok: true, value: [] });
 const EMPTY_STATUS: Answer = () => ({ ok: true, value: { namespaces: [] } });
+const STARTING_STATUS: IndexStatus = {
+  namespaces: NAMESPACES.map((namespace) => ({ namespace, state: 'unavailable', pageCount: 0, source: null })),
+};
 const SILENT: Answer = () => {
   throw new Error('synthetic: the host did not answer');
 };
@@ -63,6 +68,68 @@ describe('classifyWikiSetup', () => {
     const rejected = { ok: false, error: { code: 'internal', reason: 'internal', message: 'synthetic' } } as const;
     assert.deepEqual(classifyWikiSetup(rejected, outage), { kind: 'ready' });
   });
+});
+
+test('Wiki Home rechecks startup status and shows repository cards before the cache expires', async () => {
+  const base = createSyntheticService();
+  let indexReady = false;
+  const { port, calls } = bridgeOver({
+    ...base,
+    listSources: async () => indexReady ? base.listSources() : answered([]),
+    indexStatus: async () => indexReady ? base.indexStatus() : answered(STARTING_STATUS),
+  });
+  const reads = () => calls.filter(({ method }) => method === 'listSources' || method === 'indexStatus').map(({ method }) => method);
+  const { Component } = createWikiDomain({ getPort: () => port });
+  const clock = fakeClock();
+  try {
+    const m = await mount(Component, modulePort());
+    try {
+      const initialReads = ['listSources', 'indexStatus', 'listSources', 'indexStatus'];
+      assert.deepEqual(reads(), initialReads, 'setup and Home each read the startup responses');
+      assert.equal(m.container.querySelector('.wiki-card[data-namespace]'), null);
+      assert.equal(m.container.querySelector('[data-state="not-connected"]'), null);
+
+      await clock.advance(150);
+      indexReady = true;
+      await clock.advance(99);
+      assert.deepEqual(reads(), initialReads, 'revalidation waits for the retry delay');
+      await clock.advance(1);
+
+      const recoveredReads = [...initialReads, 'listSources', 'indexStatus'];
+      assert.deepEqual(reads(), recoveredReads);
+      assert.equal(m.container.querySelector('[data-state="not-connected"]'), null);
+      assert.ok(one(m.container, '.wiki-card[data-namespace="bl"] [data-index-state="ready"]'));
+      assert.ok(one(m.container, '.wiki-card[data-namespace="appdev"] [data-index-state="stale"]'));
+
+      await clock.advance(4000);
+      assert.deepEqual(reads(), recoveredReads, 'settled status stops revalidation');
+    } finally {
+      await m.unmount();
+    }
+  } finally {
+    clock.restore();
+  }
+});
+
+test('Wiki Home stops rechecking when configured sources stay unavailable', async () => {
+  const b = bridge({ listSources: EMPTY_SOURCES, indexStatus: () => answered(STARTING_STATUS) });
+  const { Component } = createWikiDomain({ getPort: () => b.port });
+  const clock = fakeClock();
+  try {
+    const m = await mount(Component, modulePort());
+    try {
+      for (const delay of [250, 500, 1000, 2000]) await clock.advance(delay);
+
+      assert.match(textOf(one(m.container, '[data-state="not-connected"]')), /Connect the Local Wiki/);
+      await clock.advance(60_000);
+      assert.equal(b.calls.filter((method) => method === 'listSources').length, 6);
+      assert.equal(b.calls.filter((method) => method === 'indexStatus').length, 6);
+    } finally {
+      await m.unmount();
+    }
+  } finally {
+    clock.restore();
+  }
 });
 
 describe('the mounted Wiki before set-up', () => {

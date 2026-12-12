@@ -416,7 +416,8 @@ test('imports and restores get a longer timeout than ordinary writes', async () 
   }
 });
 
-test('undoing a change to an item that has since gone says so instead of failing silently', async () => {
+test('undoing a change to an item that has since gone says so instead of failing silently', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
   const { patchItem, undoLast } = await import('../public/js/actions.js');
   seed([{ id: 'item000001', revision: 2, title: 'Trip' }], 5);
   const calls = heldFetch();

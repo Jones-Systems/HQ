@@ -155,6 +155,32 @@ function validateProcess(value) {
   return immutable(clone(value));
 }
 function sameProcess(a, b) { return a !== null && b !== null && ['pid', 'start', 'boot', 'executable'].every(key => a[key] === b[key]); }
+// Birth identity only; executable equality still requires sameProcess.
+function sameBirth(a, b) { return Boolean(a && b) && ['pid', 'start', 'boot'].every(key => a[key] === b[key]); }
+const UID_CLASSES = Object.freeze(['root', 'caller', 'other']);
+const UNRESOLVED_PROCESS_KEYS = Object.freeze(['pid', 'ppid', 'start', 'boot', 'executable', 'pathError', 'uidClass', 'csops']);
+const ATTESTATION_KEYS = Object.freeze(['ok', 'valid', 'platform', 'adhoc', 'identifier', 'teamId', 'cdhash']);
+function signingText(value) {
+  return value === null || (typeof value === 'string' && value.length > 0 && Buffer.byteLength(value, 'utf8') <= 255 && !/[\u0000-\u001f\u007f]/.test(value));
+}
+// A live same-birth process whose executable vnode has no current name; never an exemption by itself.
+function validateUnresolvedProcess(value) {
+  object(value, UNRESOLVED_PROCESS_KEYS, 'unresolved process');
+  integer(value.pid, 1, 0x7fffffff, 'process ID');
+  integer(value.ppid, 0, 0x7fffffff, 'parent process ID');
+  text(value.start, /^[^\0\r\n]+$/, 'process start', 128);
+  text(value.boot, /^[^\0\r\n]+$/, 'boot identity', 128);
+  ensure(value.executable === null && value.pathError === 'ENOENT', 'Invalid unresolved executable.');
+  object(value.uidClass, ['effective', 'real', 'saved'], 'process UID class');
+  ensure(Object.values(value.uidClass).every(item => UID_CLASSES.includes(item)), 'Invalid process UID class.');
+  const attestation = object(value.csops, ATTESTATION_KEYS, 'code-signing attestation');
+  ensure(['ok', 'valid', 'platform', 'adhoc'].every(key => typeof attestation[key] === 'boolean'), 'Invalid code-signing flags.');
+  ensure(signingText(attestation.identifier) && signingText(attestation.teamId) && (attestation.cdhash === null || (typeof attestation.cdhash === 'string' && /^[0-9a-f]{40}$/.test(attestation.cdhash))), 'Invalid code-signing identity.');
+  ensure(attestation.ok || (!attestation.valid && attestation.identifier === null && attestation.teamId === null && attestation.cdhash === null), 'Unavailable attestation carries claims.');
+  ensure(attestation.valid || (!attestation.platform && !attestation.adhoc), 'Invalid code carries signing classes.');
+  ensure(!attestation.valid || (attestation.identifier !== null && attestation.cdhash !== null), 'Valid code lacks its signing identity.');
+  return immutable(clone(value));
+}
 function transactionPaths(record, operationId) {
   const stem = path.join(path.dirname(record.targetPath), `.${path.basename(record.targetPath)}.update-${operationId}`);
   return { stagePath: `${stem}.stage.app`, priorPath: `${stem}.prior.app`, failedPath: `${stem}.failed.app` };
@@ -229,4 +255,4 @@ async function assertNoSymlink(file, { fs: io = fs, missingLeaf = false } = {}) 
   }
 }
 
-module.exports = { UpdateError, ensure, object, text, integer, absolute, inside, canonical, digest, clone, immutable, validateBuildReceipt, validateManifest, validateLegacy, validateInstallation, validatePreparedCandidate, validateProcess, sameProcess, receiptOf, candidateId, recordPath, readJson, optionalJson, atomicWrite, syncDirectory, readBuildReceipt, assertNoSymlink, MAX_ARCHIVE_BYTES, MAX_EXPANDED_BYTES, MAX_FILE_COUNT, MAX_RETAINED_OPERATIONS, transactionPaths, PRODUCTION_ID, SYNTHETIC_ID };
+module.exports = { UpdateError, ensure, object, text, integer, absolute, inside, canonical, digest, clone, immutable, validateBuildReceipt, validateManifest, validateLegacy, validateInstallation, validatePreparedCandidate, validateProcess, sameProcess, sameBirth, validateUnresolvedProcess, UID_CLASSES, receiptOf, candidateId, recordPath, readJson, optionalJson, atomicWrite, syncDirectory, readBuildReceipt, assertNoSymlink, MAX_ARCHIVE_BYTES, MAX_EXPANDED_BYTES, MAX_FILE_COUNT, MAX_RETAINED_OPERATIONS, transactionPaths, PRODUCTION_ID, SYNTHETIC_ID };

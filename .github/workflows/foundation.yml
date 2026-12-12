@@ -20,6 +20,9 @@ jobs:
     timeout-minutes: 6
     env:
       ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
+      # The runner's tmpfs, root-owned and sticky like /tmp, so storage ancestor checks see the
+      # same permissions. The Wiki and acceptance fixtures no longer wait on disk fsync.
+      TMPDIR: /dev/shm
     steps:
       - name: Check out candidate
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -40,5 +43,7 @@ jobs:
         run: npm test --workspace @hq/wiki
       - name: Test portable acceptance fixtures and storage lifecycle
         run: node --test --test-concurrency=1 'tests/acceptance/**/*.test.mjs' 'tools/storage/test/**/*.test.mjs' 'tools/dev-preview/test/**/*.test.mjs'
+      - name: Check registered compatibility sources
+        run: node tools/updater/packaging/compatibility.cjs
       - name: Test portable updater and package contracts
         run: node --test --test-concurrency=1 tools/updater/test/*.test.cjs tools/updater/packaging/test/*.test.cjs

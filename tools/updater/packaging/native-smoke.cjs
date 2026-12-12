@@ -14,10 +14,17 @@ const { captureFailure, category } = require('./fixtures/native-diagnostics.cjs'
 const { createNativeAdapter } = require('../native.cjs');
 const { createTransaction } = require('../transaction.cjs');
 const { recordPath, validateInstallation, readBuildReceipt, atomicWrite } = require('../contract.cjs');
+const { evaluateUnresolvedProcesses } = require('../state.cjs');
+const { rootCodeHashes } = require('../code-hash.cjs');
 
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 const read = file => JSON.parse(fs.readFileSync(file, 'utf8'));
-async function until(label, condition, timeout = 45000) {
+// How long the smoke observes, not product deadlines: the helper's own initiating-exit (30s) and health (60s)
+// deadlines still decide every outcome. On hosted runners one journey's activation (bundle copy with per-file fsync,
+// deep signature checks, owned-code walks) alone outlasted the former 45s window while still progressing.
+const JOURNEY_WAIT = 240000;
+const DRAIN_WAIT = 90000;
+async function until(label, condition, timeout = JOURNEY_WAIT) {
   const deadline = Date.now() + timeout;
   while (Date.now() < deadline) { const result = await condition(); if (result) return result; await sleep(150); }
   throw Object.assign(new Error(`Native smoke timed out: ${label}`), { diagnosticCategory: 'wait-timeout' });
@@ -39,6 +46,13 @@ async function syntheticClone(source, destination, receipt, diagnosticBinding) {
   fs.copyFileSync(path.join(__dirname, 'fixtures/native-helper.cjs'), path.join(appRoot, 'tools/updater/helper.cjs'));
   stampBundle(destination, receipt);
   signAndVerify(destination, receipt.architecture);
+}
+
+// The shared exclusion policy: an unnamed executable stays owned unless that policy clears it.
+async function ownedProcesses(table, root, { codeHashes = () => rootCodeHashes([root]) } = {}) {
+  const owned = table.processes.filter(item => item.executable !== null && contained(root, item.executable));
+  const unresolved = await evaluateUnresolvedProcesses(table.processes, { seeds: new Set(owned.map(item => item.pid)), bundleIds: [SYNTHETIC.bundleId, PRODUCT.bundleId], legacy: false, codeHashes });
+  return [...owned, ...table.processes.filter(item => item.executable === null && unresolved.get(item.pid).decision !== 'clear')];
 }
 
 async function smoke({ output = process.env.HQ_PACKAGE_OUTPUT, scratchParent = process.env.HQ_NATIVE_SCRATCH } = {}) {
@@ -63,15 +77,16 @@ async function smoke({ output = process.env.HQ_PACKAGE_OUTPUT, scratchParent = p
   async function ownProcesses(root) {
     const table = await native.processTable();
     assert.equal(table.complete, true);
-    return table.processes.filter(item => contained(root, item.executable));
+    return ownedProcesses(table, root);
   }
   async function drain(root, stop = false) {
     const processes = await ownProcesses(root);
-    if (stop) for (const item of processes) {
+    // Only exactly named synthetic executables are signalled; unnamed ones are awaited, never killed.
+    if (stop) for (const item of processes.filter(entry => entry.executable !== null)) {
       const identity = { pid: item.pid, start: item.start, boot: item.boot, executable: item.executable };
       if (await native.observe(identity) === 'live') process.kill(item.pid, 'SIGTERM');
     }
-    await until('synthetic processes exit', async () => (await ownProcesses(root)).length === 0, 30000);
+    await until('synthetic processes exit', async () => (await ownProcesses(root)).length === 0, DRAIN_WAIT);
   }
   try {
     await withOwnedDirectory(scratchParent, 'hq-native-', async scratch => {
@@ -208,4 +223,4 @@ async function smoke({ output = process.env.HQ_PACKAGE_OUTPUT, scratchParent = p
 }
 
 if (require.main === module) smoke().catch(error => { process.stderr.write(`Native smoke failed (${category(error)}).\n`); process.exitCode = 1; });
-module.exports = { smoke, syntheticClone };
+module.exports = { smoke, syntheticClone, ownedProcesses };

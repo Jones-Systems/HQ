@@ -8,7 +8,7 @@ import { createFaultInjectingFs } from '../src/fault-fs.ts';
 import { nodeFs } from '../src/fs.ts';
 import { documentKey, streamId } from '../src/ids.ts';
 import { canonicalize } from '../src/jcs.ts';
-import { bytes, liveGenerationDir, open, scratch, treeContent, WORKSPACE } from './helpers.ts';
+import { bytes, copyClosedStore, liveGenerationDir, open, scratch, treeContent, WORKSPACE } from './helpers.ts';
 
 const key = (value: string): DocumentKey => documentKey(value);
 
@@ -132,7 +132,7 @@ describe('schema migrations', () => {
     const v1Tree = canonicalize(treeContent(liveGenerationDir(reference)));
     let points = 0;
     for (let crashAt = 0; ; crashAt += 1) {
-      const root = await seedV1(t);
+      const root = copyClosedStore(t, reference, 'store');
       const fs = createFaultInjectingFs(nodeFs, { crashAt, tear: crashAt % 2 === 0 });
       try {
         const { store } = await open(root, { schemaVersion: 2, migrations: [renameTitle], fs });

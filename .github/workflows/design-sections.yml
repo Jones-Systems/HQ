@@ -233,12 +233,16 @@ jobs:
         uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: '24.19.0'
+      # Private 0700 scratch on the runner's tmpfs. The storage fault sweeps (design-store,
+      # app/storage) mostly wait on fsync to disk; on tmpfs the same files and assertions run
+      # without that wait. The compile cache only reuses V8 code across node --test processes.
       - name: Create job scratch
         run: |
           set -euo pipefail
-          scratch=$(mktemp -d "$RUNNER_TEMP/hqd-section.XXXXXX")
+          scratch=$(mktemp -d /dev/shm/hqd-section.XXXXXX)
           echo "HQD_SCRATCH=$scratch" >> "$GITHUB_ENV"
           echo "TMPDIR=$scratch" >> "$GITHUB_ENV"
+          echo "NODE_COMPILE_CACHE=$scratch/node-compile-cache" >> "$GITHUB_ENV"
       - name: Install locked dependencies
         run: npm ci --ignore-scripts --no-audit --no-fund
       - name: Require the locked TypeScript 7.0.2
@@ -255,7 +259,7 @@ jobs:
           set -euo pipefail
           [ -n "${HQD_SCRATCH:-}" ] || exit 0
           case "$HQD_SCRATCH" in
-            "$RUNNER_TEMP"/hqd-section.*) ;;
+            /dev/shm/hqd-section.*) ;;
             *) echo "::error::refusing to remove unexpected scratch path"; exit 1 ;;
           esac
           rm -rf -- "$HQD_SCRATCH"

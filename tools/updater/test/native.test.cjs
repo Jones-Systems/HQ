@@ -20,6 +20,11 @@ function inventory(record) {
     { pid: observerPid, ppid: process.pid, start: '1792663201:000002', boot, executable: inventoryPath },
   ] };
 }
+function targeted(value, pid) {
+  const row = value.processes.find(item => item.pid === pid && item.pid !== observerPid);
+  return { schemaVersion: 2, mode: 'pid', boot: value.boot, observer: { pid: observerPid, ppid: process.pid, executable: inventoryPath },
+    target: row ? { status: 'present', ...row } : { status: 'absent', pid } };
+}
 function commands(record, overrides = {}) {
   const calls = [];
   const execFile = (file, args, options) => {
@@ -36,6 +41,11 @@ function commands(record, overrides = {}) {
       }
       if (file === inventoryPath) {
         if (overrides.failInventory) throw new Error('native process inventory denied');
+        if (args.length) {
+          assert.equal(args.length, 2);
+          assert.equal(args[0], '--pid');
+          return { stdout: overrides.rawInventory ?? JSON.stringify(targeted(overrides.inventory ?? inventory(record), Number(args[1]))) };
+        }
         return { stdout: overrides.rawInventory ?? JSON.stringify(overrides.inventory ?? inventory(record)) };
       }
       throw new Error('Unexpected native command');
@@ -111,10 +121,10 @@ test('inventory failure reports only bounded stage, errno, recheck and child sta
 test('inventory lifetime recheck distinguishes same-live, reused and unavailable while holding activation', async () => {
   for (const stage of ['path-before', 'path-after']) for (const recheck of ['same-live', 'reused', 'unavailable']) {
     let queries = 0;
+    const calls = [];
     const native = createNativeAdapter({ platform: 'darwin', execFile: async (file, args) => {
       queries++;
-      assert.equal(file, inventoryPath);
-      assert.deepEqual(args, []);
+      calls.push([file, args]);
       throw Object.assign(new Error('private command line'), {
         code: 2, stderr: `HQ inventory failure: stage=${stage} errno=2 recheck=${recheck}\n`,
         stdout: 'private process data',
@@ -133,6 +143,8 @@ test('inventory lifetime recheck distinguishes same-live, reused and unavailable
     assert.equal(queries, 2);
     assert.equal(await native.observe({ pid: 101 }), 'unknown');
     assert.equal(queries, 3);
+    // The host scan takes no arguments; identity and liveness observe only the exact PID.
+    assert.deepEqual(calls, [[inventoryPath, []], [inventoryPath, ['--pid', '101']], [inventoryPath, ['--pid', '101']]]);
   }
 });
 
@@ -172,10 +184,10 @@ test('inventory path diagnostic preserves only fixed before and same-birth reche
       const recheckClass = { pid: 'pid1', parent: 'nonzero', system: 'no', exiting: 'yes', state: 'run', effectiveUid: 'other', realUid: 'root', savedUid: 'caller' };
       const stderr = `HQ inventory failure: stage=${stage} errno=2 recheck=same-live path-result=${pathResult} before=pid1,zero,yes,no,${state},root,caller,other recheck-class=pid1,nonzero,no,yes,run,other,root,caller\n`;
       let queries = 0;
+      const calls = [];
       const native = createNativeAdapter({ platform: 'darwin', execFile: async (file, args) => {
         queries++;
-        assert.equal(file, inventoryPath);
-        assert.deepEqual(args, []);
+        calls.push([file, args]);
         throw Object.assign(new Error('PRIVATE command'), { code: 2, stderr, stdout: 'PRIVATE process data' });
       } });
       await assert.rejects(native.processTable(), error => {
@@ -188,7 +200,10 @@ test('inventory path diagnostic preserves only fixed before and same-birth reche
       });
       assert.equal(queries, 1);
       assert.equal(await native.observe({}), 'unknown');
+      assert.equal(queries, 1, 'a malformed identity is never observed');
+      assert.equal(await native.observe({ pid: 101 }), 'unknown');
       assert.equal(queries, 2);
+      assert.deepEqual(calls, [[inventoryPath, []], [inventoryPath, ['--pid', '101']]]);
     }
   }
 });

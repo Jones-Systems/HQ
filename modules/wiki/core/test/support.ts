@@ -1,17 +1,17 @@
 // Shared test support: synthetic sources (in memory and as real bare repositories), profiles and a
 // host factory. Synthetic content only: invented names and text, no corpus bytes.
 
-import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs';
+import { readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { WikiNamespace, WikiResult } from '../../contract/src/index.ts';
 import { createMemoryIndexStore, createWikiHost, type Clock, type GitObjectSource, type Pin, type SourceResult, type TreeEntry } from '../src/index.ts';
+import { REMOTE } from './bare-repo.ts';
 
-export const FIXED_EPOCH = 1767323045; // 2026-01-02T03:04:05Z
+export { createBareRepo, FIXED_EPOCH, isolatedGitEnv, REMOTE, type RepoFile, type RepoOptions, type SyntheticRepo } from './bare-repo.ts';
+
 export const FIXED_ISO = '2026-01-02T03:04:05Z';
 export const CLOCK_MS = Date.UTC(2026, 0, 3, 4, 5, 6, 250);
-export const REMOTE = 'https://example.invalid/synthetic/wiki.git';
 
 export const clock: Clock = { now: () => CLOCK_MS };
 
@@ -135,105 +135,6 @@ export function memoryHost(
   const store = createMemoryIndexStore();
   const host = createWikiHost({ profiles, sources, store, clock });
   return { host, store, sources };
-}
-
-// ---- real synthetic bare repositories ----
-
-export interface RepoFile {
-  readonly path: string;
-  readonly content: string | Uint8Array;
-  readonly mode?: '100644' | '100755' | '120000';
-}
-
-export interface RepoOptions {
-  readonly files: readonly RepoFile[];
-  readonly remote?: string | null;
-  readonly branch?: string;
-  /** Submodule-style gitlink entries (mode 160000) with a made-up commit id. */
-  readonly gitlinks?: readonly string[];
-}
-
-export interface SyntheticRepo {
-  readonly gitDir: string;
-  readonly commit: string;
-  readonly tree: string;
-}
-
-export function isolatedGitEnv(extra: Record<string, string> = {}): NodeJS.ProcessEnv {
-  return {
-    PATH: process.env['PATH'] ?? '',
-    HOME: '/nonexistent',
-    GIT_CONFIG_NOSYSTEM: '1',
-    GIT_CONFIG_GLOBAL: '/dev/null',
-    GIT_TERMINAL_PROMPT: '0',
-    GIT_AUTHOR_NAME: 'Synthetic Author',
-    GIT_AUTHOR_EMAIL: 'author@example.invalid',
-    GIT_COMMITTER_NAME: 'Synthetic Committer',
-    GIT_COMMITTER_EMAIL: 'committer@example.invalid',
-    GIT_AUTHOR_DATE: `${FIXED_EPOCH} +0000`,
-    GIT_COMMITTER_DATE: `${FIXED_EPOCH} +0000`,
-    ...extra,
-  };
-}
-
-function git(args: readonly string[], input?: Uint8Array | string, extraEnv: Record<string, string> = {}): string {
-  const options: { env: NodeJS.ProcessEnv; encoding: 'utf8'; input?: Uint8Array | string; maxBuffer: number } = {
-    env: isolatedGitEnv(extraEnv),
-    encoding: 'utf8',
-    maxBuffer: 64 * 1024 * 1024,
-  };
-  if (input !== undefined) options.input = input;
-  return execFileSync('git', [...args], options).trim();
-}
-
-interface TreeNode {
-  readonly files: Map<string, { mode: string; oid: string }>;
-  readonly dirs: Map<string, TreeNode>;
-  readonly gitlinks: Map<string, string>;
-}
-
-function emptyNode(): TreeNode {
-  return { files: new Map(), dirs: new Map(), gitlinks: new Map() };
-}
-
-function writeTree(gitDir: string, node: TreeNode): string {
-  const lines: string[] = [];
-  for (const [name, entry] of node.files) lines.push(`${entry.mode} blob ${entry.oid}\t${name}`);
-  for (const [name, oid] of node.gitlinks) lines.push(`160000 commit ${oid}\t${name}`);
-  for (const [name, child] of node.dirs) lines.push(`040000 tree ${writeTree(gitDir, child)}\t${name}`);
-  return git([`--git-dir=${gitDir}`, 'mktree', '--missing'], lines.join('\n') + '\n');
-}
-
-/** Create a bare repository with one commit on `branch` using fixed-date plumbing and isolated config. */
-export function createBareRepo(root: string, name: string, options: RepoOptions): SyntheticRepo {
-  const gitDir = join(root, `${name}.git`);
-  mkdirSync(gitDir, { recursive: true });
-  git(['init', '--bare', '--quiet', '--initial-branch=main', gitDir]);
-  if (options.remote !== null) git([`--git-dir=${gitDir}`, 'config', 'remote.origin.url', options.remote ?? REMOTE]);
-  const rootNode = emptyNode();
-  const place = (path: string, apply: (node: TreeNode, leaf: string) => void) => {
-    const segments = path.split('/');
-    let node = rootNode;
-    for (const segment of segments.slice(0, -1)) {
-      let child = node.dirs.get(segment);
-      if (child === undefined) {
-        child = emptyNode();
-        node.dirs.set(segment, child);
-      }
-      node = child;
-    }
-    apply(node, segments[segments.length - 1] as string);
-  };
-  for (const file of options.files) {
-    const bytes = typeof file.content === 'string' ? Buffer.from(file.content, 'utf8') : file.content;
-    const oid = execFileSync('git', [`--git-dir=${gitDir}`, 'hash-object', '-w', '--stdin'], { env: isolatedGitEnv(), input: bytes, encoding: 'utf8' }).trim();
-    place(file.path, (node, leaf) => node.files.set(leaf, { mode: file.mode ?? '100644', oid }));
-  }
-  for (const path of options.gitlinks ?? []) place(path, (node, leaf) => node.gitlinks.set(leaf, 'c'.repeat(40)));
-  const tree = writeTree(gitDir, rootNode);
-  const commit = git([`--git-dir=${gitDir}`, 'commit-tree', tree, '-m', 'synthetic'], undefined);
-  git([`--git-dir=${gitDir}`, 'update-ref', `refs/heads/${options.branch ?? 'main'}`, commit]);
-  return { gitDir, commit, tree };
 }
 
 /** Byte-level fingerprint of a directory tree: names, sizes, mtimes and content hashes. */

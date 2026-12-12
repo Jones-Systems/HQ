@@ -182,8 +182,17 @@ failed at process-inventory `path-before`, errno 2, zero path result and
 admission and the unknown-process cleanup fence remain unchanged. The earlier
 unqualified artifacts and retained scratch are not adopted or removed here.
 
+Issue #243 changes that inventory. Identity and liveness observe one exact PID
+with `--pid`, and a schema 2 host scan reports a same-birth live process whose
+executable has no current name as an unresolved row with closed code-signing
+attestation instead of failing. One shared policy blocks HQ-attributed,
+lease-, journal- or lineage-bound rows, holds unattested ones for recovery, and
+clears only Apple platform code or certificate-signed non-HQ code with no
+legacy bundle in play. Portable tests and a local arm64 probe are not native
+package qualification.
+
 The next native operation requires a new explicitly bound Apple Silicon capsule
-and slot. Inventory preflight uses the unchanged `process-inventory.c` and
+and slot. Inventory preflight uses the bound `process-inventory.c` and
 `native.cjs` parser; the diagnostic source requires a newly bound package.
 Bind exact source and helper hashes, one owned build/output directory, a shared
 serial compiler lock, fresh same-host CPU/memory and filesystem admission,

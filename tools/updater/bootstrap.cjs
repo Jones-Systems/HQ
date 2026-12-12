@@ -27,6 +27,23 @@ function launchArguments(argv) {
   ensure(/^[a-f0-9]{32}$/.test(operationId) && Number.isSafeInteger(expectedSequence) && expectedSequence > 0, 'Invalid bootstrap launch binding.');
   return { operationId, expectedSequence };
 }
+const LAUNCH_EXCLUSION_ATTEMPTS = 15;
+const LAUNCH_EXCLUSION_BACKOFF = 25;
+// Only the retained helper's own short-lived inventory child: a uniquely matched exact-helper parent.
+function transientHelperObservation(error) {
+  const evidence = error?.refusal?.writerEvidence;
+  return error?.code === 'busy' && error.refusal?.guard === 'writer-process' && evidence?.status === 'available'
+    && evidence.executableClass === 'inventory' && evidence.parent?.match === 'unique' && evidence.parent.helper?.identityEqual === true;
+}
+// Each attempt is a complete fail-closed exclusion; retry only waits out that observer.
+async function excludeLaunchWriters(state, record, journal, allowed, options) {
+  for (let attempt = 1; ; attempt++) {
+    try { return await state.excludeWriters(record, journal, allowed, options); } catch (error) {
+      if (attempt >= LAUNCH_EXCLUSION_ATTEMPTS || !transientHelperObservation(error)) throw error;
+      await state.sleep(LAUNCH_EXCLUSION_BACKOFF);
+    }
+  }
+}
 function validateConsentShape(value) {
   const keys = ['schemaVersion', 'installationId', 'installedId', 'candidate'];
   if (value && Object.hasOwn(value, 'consentId')) keys.push('consentId');
@@ -93,7 +110,8 @@ async function run({ app, importMain, bundlePath, adapters = {} }) {
     return null;
   }
   try {
-    gate = await state.acquireGate(record, self);
+    // The launching helper may still hold the gate briefly; wait with the shared bounded busy backoff.
+    gate = await state.acquireGateRetrying(record, self);
     journal = await engine.read(record);
     if (journal && (journal.state === 'committed' || journal.state === 'awaiting-health' || (journal.state === 'held' && journal.resumeState === 'awaiting-health'))) {
       const result = await engine.reconcileHealth(record, journal);
@@ -105,12 +123,12 @@ async function run({ app, importMain, bundlePath, adapters = {} }) {
     ensureRefusal(ownsSingleton, 'An HQ session already owns this profile.', 'busy', () => ({ guard: 'profile-singleton' }));
     if (launch) {
       ensure(journal, 'No update owns this launch.', 'stale-candidate');
-      await state.excludeWriters(record, journal, [self, journal.helper].filter(Boolean));
+      await excludeLaunchWriters(state, record, journal, [self, journal.helper].filter(Boolean), { allowSelfFrameworkChildren: self });
       await consumeTransactionConsent(journal, await state.optional(consentFile));
       lease = await state.claimSession(record, self);
       journal = await engine.registerLaunch(record, self, launch.operationId, launch.expectedSequence);
     } else {
-      await state.excludeWriters(record, journal, [self]);
+      await state.excludeWriters(record, journal, [self], { allowSelfFrameworkChildren: self });
       let consent = await state.optional(consentFile);
       if (journal) consent = await consumeTransactionConsent(journal, consent);
       if (journal && !['committed', 'restored'].includes(journal.state)) {
@@ -146,7 +164,9 @@ async function run({ app, importMain, bundlePath, adapters = {} }) {
     await gate.release();
     gate = null;
   } catch (error) {
-    annotateRefusal(error, () => ({ ...error.refusal, launchBinding: launch ? 'present' : 'absent', singleton }));
+    if (error?.refusal && typeof error.refusal === 'object') {
+      annotateRefusal(error, () => ({ ...error.refusal, launchBinding: launch ? 'present' : 'absent', singleton }));
+    }
     if (gate) await gate.release().catch(() => {});
     if (ownsSingleton) app.releaseSingleInstanceLock();
     if (adapters.onHold) await adapters.onHold({ state: 'held', code: error.code ?? 'recovery-required' });
@@ -176,14 +196,36 @@ async function run({ app, importMain, bundlePath, adapters = {} }) {
     }).catch(error => { healthPromise = null; throw error; });
     return healthPromise;
   }
+  let disposePromise = null;
+  let disposeFinished = false;
   async function dispose() {
-    if (disposed) return;
-    disposed = true;
-    if (healthPromise) await healthPromise.catch(() => {});
-    if (lease) await state.withGate(record, self, () => state.releaseSession(record, lease));
-    app.removeListener?.('will-quit', onQuit);
+    if (!disposePromise) {
+      disposed = true;
+      app.removeListener?.('will-quit', onQuit);
+      disposePromise = (async () => {
+        try {
+          if (healthPromise) await healthPromise.catch(() => {});
+          if (lease) {
+            const activeLease = lease;
+            lease = null;
+            await state.withGate(record, self, () => state.releaseSession(record, activeLease));
+          }
+        } finally {
+          disposeFinished = true;
+        }
+      })();
+    }
+    return disposePromise;
   }
-  function onQuit() { void dispose().catch(() => {}); }
+  function onQuit(event) {
+    if (disposeFinished) return;
+    if (event && typeof event.preventDefault === 'function' && typeof app.quit === 'function') {
+      event.preventDefault();
+      void dispose().catch(() => {}).finally(() => { app.quit(); });
+      return;
+    }
+    void dispose().catch(() => {});
+  }
   context = Object.freeze({
     get record() { return record; },
     get installed() { return launch ? receiptOf(journal.candidate.manifest) : installed; },
@@ -220,4 +262,4 @@ async function run({ app, importMain, bundlePath, adapters = {} }) {
   await importMain();
   return { state: 'running', context };
 }
-module.exports = { run, getContext, bundleFromExecutable, validateArguments, launchArguments, validateConsent };
+module.exports = { run, getContext, bundleFromExecutable, validateArguments, launchArguments, validateConsent, transientHelperObservation, LAUNCH_EXCLUSION_ATTEMPTS };

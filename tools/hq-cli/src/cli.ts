@@ -15,7 +15,7 @@ export function parse(args: string[]): Invocation {
     const token = args[i];
     if (token === '--help' || token === '-h') { help = true; continue; }
     if (token.startsWith('--')) {
-      const match = /^--([a-z][a-z-]*)(?:=(.*))?$/.exec(token);
+      const match = /^--([a-z][a-z-]*)(?:=(.*))?$/s.exec(token);
       if (!match) throw usage('Malformed option.');
       const key = match[1].replaceAll('-', '_');
       if (Object.hasOwn(flags, key) && key !== 'date') throw usage(`Duplicate --${match[1]}.`, key);

@@ -1,6 +1,7 @@
-// What the Wiki knows about its repositories, read once by the root: the sidebar, the footer chip and Home all show the
-// same answer. Per-repository state comes from the index status, with the source descriptor as a fallback.
+// The Wiki root shares repository status with the sidebar, footer chip and Home. Per-repository state comes from the
+// index status, with the source descriptor as a fallback.
 
+import { useEffect, useState } from 'react';
 import {
   NAMESPACES,
   type IndexStatus,
@@ -37,7 +38,7 @@ export interface WikiStatus {
   readonly sources: Resource<readonly SourceDescriptor[]>;
   readonly index: Resource<IndexStatus>;
   readonly rows: readonly RepoRow[];
-  /** Nothing is known yet and a request is still running. */
+  /** Initial reads or startup revalidation are pending before sources can be shown. */
   readonly loading: boolean;
   /** Something about the repositories is known (a value is shown). */
   readonly known: boolean;
@@ -56,6 +57,9 @@ const WORDS: Readonly<Record<Exclude<RepoState, 'loading' | 'unknown'>, { readon
   building: { word: 'Indexing', tone: 'pending' },
   unavailable: { word: 'Unavailable', tone: 'danger' },
 };
+
+// Pin resolution can look like an unavailable index. Recheck briefly so a missing repository cannot cause endless reads.
+const STARTUP_RETRY_DELAYS_MS = [250, 500, 1000, 2000] as const;
 
 function fromDescriptor(source: SourceDescriptor): RepoState {
   switch (source.freshness.graph.state) {
@@ -89,9 +93,27 @@ function row(namespace: WikiNamespace, sources: Resource<readonly SourceDescript
 export function useWikiStatus(ctx: ViewCtx): WikiStatus {
   const sources = useResource(sourcesResource(ctx.service), ctx.cache);
   const index = useResource(indexStatusResource(ctx.service), ctx.cache);
+  const { retry: retrySources } = sources;
+  const { retry: retryIndex } = index;
+  const [startupRetries, setStartupRetries] = useState(0);
+  const mayBeStarting = index.value?.namespaces.some(({ state }) => state === 'unavailable' || state === 'building') === true
+    && sources.error === null && index.error === null;
+  const retryDelay = mayBeStarting ? STARTUP_RETRY_DELAYS_MS[startupRetries] : undefined;
+  const refreshing = sources.refreshing || index.refreshing;
+  const hasSourcesResponse = sources.status === 'ready';
+
+  useEffect(() => {
+    if (retryDelay === undefined || !hasSourcesResponse || refreshing) return;
+    const timer = setTimeout(() => {
+      setStartupRetries((count) => count + 1);
+      retrySources();
+      retryIndex();
+    }, retryDelay);
+    return () => clearTimeout(timer);
+  }, [retryDelay, hasSourcesResponse, refreshing, retrySources, retryIndex]);
+
   const rows = NAMESPACES.map((namespace) => row(namespace, sources, index));
   const known = sources.value !== undefined || index.value !== undefined;
-  const loading = !known && (sources.status === 'loading' || index.status === 'loading');
 
   const hostSilent =
     sources.value === undefined && index.value === undefined && sources.error !== null && index.error !== null && isOutage(sources.error) && isOutage(index.error);
@@ -99,7 +121,9 @@ export function useWikiStatus(ctx: ViewCtx): WikiStatus {
     index.value !== undefined &&
     index.value.namespaces.every((entry) => entry.state === 'unavailable' && entry.source === null) &&
     (sources.value === undefined || sources.value.length === 0);
-  const notConnected = hostSilent || notSetUp;
+  const checkingStartup = notSetUp && mayBeStarting && (retryDelay !== undefined || refreshing);
+  const loading = checkingStartup || (!known && (sources.status === 'loading' || index.status === 'loading'));
+  const notConnected = hostSilent || (notSetUp && !checkingStartup);
 
   const failing = (sources.error !== null && isOutage(sources.error)) || (index.error !== null && isOutage(index.error));
   let overall: OverallStatus;
@@ -121,8 +145,8 @@ export function useWikiStatus(ctx: ViewCtx): WikiStatus {
     overall,
     error: sources.error ?? index.error,
     retry: () => {
-      sources.retry();
-      index.retry();
+      retrySources();
+      retryIndex();
     },
   };
 }

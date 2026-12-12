@@ -3,6 +3,7 @@
 const { fixtureReporter } = require('./native-diagnostics.cjs');
 
 async function run(options) {
+  if (options?.app && (!options.app.isReady || !options.app.isReady())) options.app.disableHardwareAcceleration?.();
   const report = fixtureReporter(__dirname, 'bootstrap');
   report('entered');
   try {
