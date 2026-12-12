@@ -24,9 +24,23 @@ export function ThreadHandoff(props: Props) {
 const targetName = (target: JonesReviewTarget) =>
   `${target.kind === 'dispatcher' ? 'Dispatcher · ' : ''}${target.projectLabel} / ${target.title}`;
 
+function suggestion(targets: JonesReviewTargets | null) {
+  const slot = targets?.dispatcher;
+  return targets?.dispatcherStatus === 'ready' && slot?.kind === 'dispatcher' && slot.slotStatus === 'ready'
+    && Number.isSafeInteger(slot.slotRevision) && slot.slotRevision >= 0
+    && slot.environmentLabel === targets.environmentLabel ? slot : null;
+}
+
+function directThread(item: JonesReviewTarget, targets: JonesReviewTargets) {
+  return item.kind === 'thread' && item.slotStatus === null && item.slotRevision === null
+    && item.environmentLabel === targets.environmentLabel
+    && item.link !== targets.dispatcher?.link && item.token !== targets.dispatcher?.token;
+}
+
 const unavailable: Record<JonesReviewTargets['dispatcherStatus'], string> = {
   unbound: 'No Dispatcher is set up here.', needs_reset: 'Dispatcher needs attention in Jones Code.',
-  unavailable: 'Couldn’t verify Dispatcher.', 'not-requested': '', ready: '', routing: '',
+  unavailable: 'Couldn’t verify Dispatcher.', 'not-requested': '', ready: 'Couldn’t verify Dispatcher.',
+  routing: 'Dispatcher is routing. Refresh when it’s ready. The downstream coding thread is unknown.',
 };
 
 function Review({ host, session, draft, close }: Props & { close: () => void }) {
@@ -51,7 +65,9 @@ function Review({ host, session, draft, close }: Props & { close: () => void }) 
   const flags = { external, destructive };
   const hold = handoffHold(session, draft);
   const frozen = frozenCopy(session, draft);
-  const choices = targets ? [...(targets.dispatcher ? [targets.dispatcher] : []), ...targets.threads] : [];
+  const suggested = suggestion(targets);
+  const saved = targets && !external ? targets.threads.filter(item => directThread(item, targets)) : [];
+  const choices = suggested ? [suggested, ...saved] : saved;
   const locked = acting || !!result;
   const message = reviewMessage(draft, host.name, flags, target);
   const currentLoad = () => {
@@ -71,7 +87,7 @@ function Review({ host, session, draft, close }: Props & { close: () => void }) 
         if (!active()) return;
         if (!response.ok) throw Error();
         setTargets(response.value);
-        select(response.value.dispatcher);
+        select(suggestion(response.value));
         setProjects(response.value.projects);
       } catch {
         if (active()) setError('No verified connection. Check Jones Code in Settings, or copy the text for your own review.');
@@ -91,8 +107,11 @@ function Review({ host, session, draft, close }: Props & { close: () => void }) 
       if (mode === 'resolve') {
         const response = await port.call('jonesCode.reviewTargets', { threadToken: token });
         if (!active()) return;
-        if (!response.ok || response.value.threads.length !== 1 || response.value.environmentLabel !== targets?.environmentLabel) throw Error();
-        select(response.value.threads[0]!);
+        if (!response.ok || !targets || response.value.threads.length !== 1
+          || response.value.environmentLabel !== targets.environmentLabel) throw Error();
+        const item = response.value.threads[0]!;
+        if (!directThread(item, targets) || !directThread(item, response.value)) throw Error();
+        select(item);
       } else {
         const response = mode === 'projects' ? await port.call('jonesCode.projects', {})
           : await port.call('jonesCode.listThreads', { token });
@@ -102,12 +121,16 @@ function Review({ host, session, draft, close }: Props & { close: () => void }) 
         if (!response.value.length) setError(mode === 'projects' ? 'No available projects in this connection.' : 'No eligible active threads returned.');
       }
     } catch {
-      if (active()) setError('Couldn’t verify that selection. Refresh and choose again.');
+      if (active()) setError(mode === 'resolve'
+        ? 'Can’t use this thread directly. For Dispatcher, go back to destinations and refresh.'
+        : 'Couldn’t verify that selection. Refresh and choose again.');
     } finally { if (active()) setLoading(false); }
   };
 
+  const destinationNeeded = (browsing && !target) || (external && target?.kind === 'thread')
+    || (target?.kind === 'dispatcher' && target !== suggested);
   const submit = async () => {
-    if (loading || locked || inFlight.current || hold || (browsing && !target) || (external && target?.kind === 'thread')) return;
+    if (loading || locked || inFlight.current || hold || destinationNeeded) return;
     inFlight.current = true;
     setActing(true);
     const operation = generation.current;
@@ -118,7 +141,6 @@ function Review({ host, session, draft, close }: Props & { close: () => void }) 
     setResult(outcome);
     setActing(false);
   };
-  const destinationNeeded = (browsing && !target) || (external && target?.kind === 'thread');
   const label = target ? 'Copy and open thread' : 'Copy text only';
   return <Portal><Dialog open title="Review handoff" className="hqd-handoff" onClose={() => { if (!inFlight.current || result) close(); }}
     actions={<>
@@ -134,7 +156,7 @@ function Review({ host, session, draft, close }: Props & { close: () => void }) 
           <Select label="Destination" hideLabel value={target?.token ?? 'manual'} onChange={(e) => {
             select(choices.find((item) => item.token === e.currentTarget.value) ?? null);
           }}>
-            {choices.map((item) => <option key={item.token} value={item.token} disabled={external && item.kind === 'thread'}>{targetName(item)}</option>)}
+            {choices.map((item) => <option key={item.token} value={item.token}>{targetName(item)}</option>)}
             <option value="manual">Copy review text only</option>
           </Select>
           {targets && !external && <Button size="sm" variant="ghost" onClick={() => {
@@ -148,24 +170,33 @@ function Review({ host, session, draft, close }: Props & { close: () => void }) 
             onChange={(e) => void browse('threads', e.currentTarget.value)}>
             {projects.map((item) => <option key={item.token} value={item.token}>{item.label}</option>)}
           </Select>
-          {project && <Select label="Coding thread" value={thread} placeholder="Choose a thread"
+          {/* The list exposes only labels and opaque tokens. Check identity on selection, never by title. */}
+          {project && <Select label="Thread to check" value={thread} placeholder="Choose a thread"
+            description="HQ checks the selected thread before offering it as a destination. Dispatcher is available only through the ready slot."
             onChange={(e) => void browse('resolve', e.currentTarget.value)}>
             {threads.map((item) => <option key={item.token} value={item.token}>{item.label}</option>)}
           </Select>}
           <div><Button variant="ghost" size="sm" onClick={() => { setBrowsing(false); select(null); setError(''); }}>Back to destinations</Button>
             <Button variant="ghost" size="sm" onClick={() => void browse('projects')}>Browse projects</Button></div>
         </>}
-        {target && <div className="hqd-handoff-target">
+        {targets && !browsing && !result && <span role="status">
+          {suggested ? `Dispatcher is ready · Slot revision ${suggested.slotRevision}` : unavailable[targets.dispatcherStatus]}
+        </span>}
+        {target && result?.status !== 'copied-only' && <div className="hqd-handoff-target">
           <strong>{targetName(target)}</strong>
-          <span>{target.kind === 'dispatcher' ? 'Suggested by the active connection. Review its proposed route before forwarding.' : 'Existing thread in the active connection.'}</span>
+          <span>{target.kind === 'dispatcher'
+            ? 'Suggested destination. The downstream coding thread is unknown. Review the proposed route in Jones Code before approving it.'
+            : 'Existing thread in the active connection.'}</span>
           <code>{target.link}</code>
         </div>}
-        {targets && !targets.dispatcher && !browsing && <span>{unavailable[targets.dispatcherStatus]}</span>}
         {!!targets?.unavailableCount && <span>{targets.unavailableCount} saved destinations couldn’t be verified.</span>}
         <label className="hqd-review-check"><input type="checkbox" checked={external} onChange={(e) => {
           setExternal(e.target.checked);
-          if (e.target.checked) { setBrowsing(false); select(targets?.dispatcher ?? null); }
+          if (e.target.checked && (browsing || target?.kind === 'thread')) {
+            setBrowsing(false); select(suggested); setError('');
+          }
         }} />Includes someone else’s feedback</label>
+        {external && <span>External feedback can go through a ready Dispatcher or stay as text only.</span>}
         <label className="hqd-review-check"><input type="checkbox" checked={destructive}
           onChange={(e) => setDestructive(e.target.checked)} />Could remove data or access</label>
       </fieldset>
