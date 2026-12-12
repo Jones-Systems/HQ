@@ -4,6 +4,7 @@ import { targetBounds } from '../geometry.ts';
 import { changeMark, isMark, isPin, markName, type Handle, type MarkTarget } from '../marks.ts';
 import { LIMITS } from '../validate.ts';
 import { ReviewButton } from './AnnotationToolbar.tsx';
+import { ReviewIcon } from './ReviewIcon.tsx';
 
 export function markSummary(mark: AnnotationRef): string {
   const { target } = mark.anchor;
@@ -87,23 +88,40 @@ export function MarkInspector(props: MarkInspectorProps) {
   const { mark, locked } = props;
   const group = useRef(Symbol());
   return <section className="hqa-inspector" aria-label={`Edit annotation ${mark.letter}`}>
-    <div className="hqa-row">
+    <div className="hqa-row hqa-mark-heading">
       <strong className="hqa-letter">{mark.letter}</strong>
       <strong>{markName(mark)}</strong>
-      <ReviewButton className="hqa-end" title="Return to the screen (Esc)" onClick={props.onDone}>Done</ReviewButton>
+      <div className="hqa-end">
+        <ReviewButton aria-label="Revisit" aria-pressed={props.revisit}
+          reason={locked} title={props.revisit ? 'Remove the Revisit flag' : 'Flag for a second look'} onClick={props.onToggleRevisit}>
+          <ReviewIcon name="flag" />Revisit
+        </ReviewButton>
+      </div>
     </div>
     {!isMark(mark.anchor.target) && <div className="hqa-excerpt">{markSummary(mark)}</div>}
     <textarea ref={props.noteRef} aria-label={`Note for ${mark.letter}`} value={mark.note} rows={3} maxLength={LIMITS.note}
+      aria-keyshortcuts="Control+Enter Meta+Enter"
       placeholder={mark.kind === 'label' ? 'Text to show on the screen' : 'What should change here?'}
       readOnly={!!locked} onFocus={() => { group.current = Symbol(); }}
+      onKeyDown={(event) => {
+        if (event.key !== 'Enter' || !(event.metaKey || event.ctrlKey) || event.altKey || event.shiftKey || event.nativeEvent.isComposing) return;
+        event.preventDefault();
+        event.stopPropagation();
+        props.onDone();
+      }}
       onChange={(event) => props.onNote(mark.id, event.target.value, group.current)}
       onBlur={props.onFinishNote} />
-    {locked ? <p className="hqa-muted">{locked}</p> : <Position mark={mark} bounds={props.bounds} onReshape={props.onReshape} />}
     <div className="hqa-row">
-      <ReviewButton aria-pressed={props.revisit} variant={props.revisit ? 'secondary' : 'ghost'}
-        reason={locked} title="Flag for a second look" onClick={props.onToggleRevisit}>Revisit</ReviewButton>
-      <ReviewButton reason={locked} variant="danger-ghost" title="Remove this mark (Delete)" onClick={props.onDelete}>Delete</ReviewButton>
+      <ReviewButton variant="secondary" title="Return to the screen (⌘/Ctrl Enter or Esc)" onClick={props.onDone}>
+        <ReviewIcon name="done" />Done
+      </ReviewButton>
+      <div className="hqa-end">
+        <ReviewButton aria-label="Delete" reason={locked} variant="danger-ghost" title="Remove this mark (Delete)" onClick={props.onDelete}>
+          <ReviewIcon name="delete" />Delete
+        </ReviewButton>
+      </div>
     </div>
+    {locked ? <p className="hqa-muted">{locked}</p> : <Position mark={mark} bounds={props.bounds} onReshape={props.onReshape} />}
     {props.children}
   </section>;
 }
