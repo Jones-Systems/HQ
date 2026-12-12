@@ -28,6 +28,7 @@ export interface AnnotationListProps {
   readonly onDelete: (id: AnnotationId) => void;
   /** Saved captures have a separate inspector. Live previews edit notes in place. */
   readonly compact?: boolean;
+  readonly summary?: (mark: AnnotationRef) => string | null;
 }
 
 /** Live previews own their save lifecycle and commit only once on blur. */
@@ -63,7 +64,7 @@ export function AnnotationList(props: AnnotationListProps) {
             <ReviewButton className="hqa-item" onClick={() => props.onSelect(annotation.id)}
               aria-label={`Select annotation ${annotation.letter}`} aria-describedby={description}>
               <span className="hqa-letter">{annotation.letter}</span>
-              <span className="hqa-item-text" id={description}>{props.compact && annotation.note.trim() ? annotation.note : markSummary(annotation)}</span>
+              <span className="hqa-item-text" id={description}>{props.summary?.(annotation) ?? (props.compact && annotation.note.trim() ? annotation.note : markSummary(annotation))}</span>
             </ReviewButton>
             {(!props.compact || props.selectedId !== annotation.id) && <ReviewButton aria-pressed={marked} reason={locked}
               title="Flag for a second look" variant={marked ? 'secondary' : 'ghost'} onClick={() => props.onToggleRevisit(annotation.id)}>Revisit</ReviewButton>}

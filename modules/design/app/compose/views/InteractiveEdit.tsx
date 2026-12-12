@@ -1,17 +1,17 @@
 import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react';
 import { Button, Dialog, Portal } from '@hq/ui';
 import type { CaptureRecord } from '@hq/contracts/preview';
-import type { AnnotationRef } from '../../../annotations/src/contract.ts';
+import type { AnnotationRef, Rect } from '../../../annotations/src/contract.ts';
 import { anchorMatches, type InteractiveSnapshot } from '../interactive-workspace.ts';
 import { describePreviewError } from '../preview-frame.ts';
-import { editProblem, visualNote, type VisualEdit } from '../visual-edits.ts';
+import { editProblem, visualNote, type EditFrame, type VisualEdit } from '../visual-edits.ts';
 import { useDesignWorkspace } from '../workspace-context.tsx';
 import { InteractiveEditFields } from './InteractiveEditFields.tsx';
 import { InteractiveEditStage } from './InteractiveEditStage.tsx';
 import './InteractiveEdit.css';
 
-export interface EditSession {
-  readonly capture: CaptureRecord;
+export interface EditSession<T extends EditFrame = CaptureRecord> {
+  readonly capture: T;
   readonly version: string;
   readonly image: string;
   readonly initial: VisualEdit;
@@ -27,8 +27,43 @@ interface EditProps {
 
 /** A local draft over a saved image. The shared dialog also fences the separate native preview. */
 export function InteractiveEdit({ session, snapshot, onClose, onSaved }: EditProps) {
-  const { capture, version, image, initial, mark } = session;
+  const { capture, version, image, mark } = session;
   const { interactive } = useDesignWorkspace();
+  const annotation = snapshot.annotations?.snapshot;
+  const stale = snapshot.version !== version || snapshot.capture !== capture || snapshot.image !== image
+    || !annotation?.frame || !anchorMatches(annotation.frame, capture, version)
+    || (mark && (!annotation.editor.document.annotations.includes(mark) || !anchorMatches(mark.anchor, capture, version)));
+  const blocked = snapshot.held ? 'Check the previous save before continuing.'
+    : snapshot.busy ? 'Wait for the current action to finish.'
+    : stale ? 'The capture or comment changed. Close this draft and review the current capture.'
+    : annotation?.readOnly ? 'These comments are read-only.'
+    : null;
+
+  async function commit(note: string, { x, y, width, height }: Rect) {
+    // Reopening changes only the note, in one undoable transaction. The original region, letter
+    // and inclusion choice remain intact. Recheck identity after the workspace's async status read.
+    const saved = mark
+      ? await interactive.editMark(version, (controller) => controller.snapshot.editor.document.annotations.includes(mark)
+        ? controller.setNote(mark.id, note) : { status: 'rejected', reason: 'stale-mark' })
+      : await interactive.comment(version, 'box', [{ x, y }, { x: x + width, y: y + height }], note);
+    return saved;
+  }
+  return <VisualEditDialog session={session} commit={commit} onClose={onClose} onSaved={onSaved}
+    hold={blocked} abandoned={!!stale || snapshot.held} error={snapshot.error ? describePreviewError(snapshot.error) : null}
+    hint="Saves a comment on this capture. Your site stays unchanged." />;
+}
+
+interface DialogProps extends Pick<EditProps, 'onClose' | 'onSaved'> {
+  readonly session: EditSession<EditFrame>;
+  readonly hold: string | null;
+  readonly abandoned: boolean;
+  readonly error: string | null;
+  readonly hint: string;
+  readonly commit: (note: string, source: Rect) => Promise<boolean | undefined>;
+}
+
+export function VisualEditDialog({ session, commit, onClose, onSaved, hold, error, hint, abandoned }: DialogProps) {
+  const { capture, version, image, initial, mark } = session;
   const board = useRef<HTMLButtonElement>(null);
   const form = useRef<HTMLFormElement>(null);
   const keep = useRef<HTMLButtonElement>(null);
@@ -44,17 +79,10 @@ export function InteractiveEdit({ session, snapshot, onClose, onSaved }: EditPro
   const [past, setPast] = useState<readonly VisualEdit[]>([]);
   const [future, setFuture] = useState<readonly VisualEdit[]>([]);
   const group = useRef<string | undefined>(undefined);
-  const annotation = snapshot.annotations?.snapshot;
   const dirty = mark ? visualNote(edit, version) !== mark.note : JSON.stringify(edit) !== JSON.stringify(initial);
-  const stale = snapshot.version !== version || snapshot.capture !== capture || snapshot.image !== image
-    || !annotation?.frame || !anchorMatches(annotation.frame, capture, version)
-    || (mark && (!annotation.editor.document.annotations.includes(mark) || !anchorMatches(mark.anchor, capture, version)));
-  const blocked = snapshot.held ? 'Check the previous save before continuing.'
-    : snapshot.busy || saving ? 'Wait for the current action to finish.'
-    : stale ? 'The capture or comment changed. Close this draft and review the current capture.'
-    : annotation?.readOnly ? 'These comments are read-only.'
+  const blocked = hold ?? (saving ? 'Wait for the current action to finish.'
     : loaded === false ? 'The image is missing or has a different size. Capture this page again.'
-    : loaded === null ? 'Loading the saved image…' : null;
+    : loaded === null ? 'Loading the saved image…' : null);
   const problem = blocked ?? (sample ? 'Sample a color from the saved image or press Escape.'
     : original ? 'Switch to Mockup to edit or save.'
     : mark && !dirty ? 'Make a change to update this comment.' : editProblem(capture, edit, version));
@@ -101,7 +129,7 @@ export function InteractiveEdit({ session, snapshot, onClose, onSaved }: EditPro
     if (writing.current) return;
     if (sample) setSample(null);
     else if (discard) setDiscard(false);
-    else if (dirty && !stale && !snapshot.held) setDiscard(true);
+    else if (dirty && !abandoned) setDiscard(true);
     else onClose();
   }
 
@@ -114,13 +142,7 @@ export function InteractiveEdit({ session, snapshot, onClose, onSaved }: EditPro
     writing.current = true;
     setSaveState('saving');
     const note = visualNote(edit, version);
-    const { x, y, width, height } = edit.area.source;
-    // Reopening changes only the note, in one undoable transaction. The original region, letter
-    // and inclusion choice remain intact. Recheck identity after the workspace's async status read.
-    const saved = mark
-      ? await interactive.editMark(version, (controller) => controller.snapshot.editor.document.annotations.includes(mark)
-        ? controller.setNote(mark.id, note) : { status: 'rejected', reason: 'stale-mark' })
-      : await interactive.comment(version, 'box', [{ x, y }, { x: x + width, y: y + height }], note);
+    const saved = await commit(note, edit.area.source);
     if (saved) setSaveState('saved');
     else { writing.current = false; setSaveState('idle'); }
   }
@@ -132,8 +154,7 @@ export function InteractiveEdit({ session, snapshot, onClose, onSaved }: EditPro
     <Button ref={keep} onClick={cancel}>Keep editing</Button>
     <Button variant="danger" onClick={onClose}>Discard draft</Button>
   </> : <>
-    {snapshot.error ? <span role="alert">{describePreviewError(snapshot.error)}</span>
-      : <span role="status">{problem ?? 'Saves a comment on this capture. Your site stays unchanged.'}</span>}
+    {error ? <span role="alert">{error}</span> : <span role="status">{problem ?? hint}</span>}
     <Button variant="ghost" disabled={saving} onClick={cancel}>Cancel</Button>
     <Button variant="primary" disabled={!!problem && !saving} busy={saving} busyLabel="Saving" onClick={() => void save()}>
       {mark ? 'Update visual edit' : 'Save visual edit'}

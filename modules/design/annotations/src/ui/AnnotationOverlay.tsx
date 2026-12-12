@@ -21,6 +21,7 @@ export interface OverlayProps {
   readonly onDraw: (kind: DrawKind, points: readonly Point[]) => void;
   readonly onErase: (point: Point, radius: number, original?: AnnotationRef) => void;
   readonly onSelect: (id: string) => void;
+  readonly canReshape?: (mark: AnnotationRef) => boolean;
   readonly onReshape?: (original: AnnotationRef, target: MarkTarget) => void;
   readonly onClearSelection?: () => void;
 }
@@ -121,7 +122,7 @@ export function AnnotationOverlay(props: OverlayProps) {
     const handle = (hit.closest('[data-handle]')?.getAttribute('data-handle') ?? 'move') as Handle;
     if (mark && selectable) {
       props.onSelect(mark.annotation.id);
-      if (mark.status !== 'exact' || !isMark(mark.annotation.anchor.target)) return;
+      if (mark.status !== 'exact' || props.canReshape?.(mark.annotation) === false || !isMark(mark.annotation.anchor.target)) return;
     } else if (tool === null) { props.onClearSelection?.(); return; }
     event.currentTarget.setPointerCapture?.(event.pointerId);
     gesture.current = {
@@ -179,7 +180,7 @@ export function AnnotationOverlay(props: OverlayProps) {
       const weight = selected ? 3 : 2;
       const dash = dashFor(status);
       const origin = rects[0] ?? points[0];
-      const move = selectable && isMark(annotation.anchor.target) ? 'move' : undefined;
+      const move = selectable && props.canReshape?.(annotation) !== false && isMark(annotation.anchor.target) ? 'move' : undefined;
       return <g key={annotation.id} data-letter={annotation.letter} data-status={status}>
         {annotation.kind === 'label' ? null : rects.map((rect, i) => {
           const r = sourceToOverlayRect(rect, frame);
@@ -201,7 +202,7 @@ export function AnnotationOverlay(props: OverlayProps) {
         </>}
         {origin && <Badge anchor={toOverlay(origin)} mark={annotation} width={width} height={height}
           selected={selected} revisit={props.revisit.has(annotation.id)} />}
-        {selected && selectable && status === 'exact' && handlesFor(annotation).map(({ handle, point }) => {
+        {selected && move && status === 'exact' && handlesFor(annotation).map(({ handle, point }) => {
           const p = toOverlay(point);
           return <g key={handle} data-handle={handle} style={{ cursor: handle === 'tail' || handle === 'head' ? 'crosshair' : handle + '-resize' }}>
             <circle cx={p.x} cy={p.y} r={8} fill="transparent" />

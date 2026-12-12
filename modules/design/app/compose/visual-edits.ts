@@ -5,6 +5,7 @@ import { LIMITS } from '../../annotations/src/validate.ts';
 import { validRegion } from './preview-frame.ts';
 
 type Frame = Pick<SourceFrame, 'scroll' | 'viewport'>;
+export type EditFrame = Pick<SourceFrame, 'route' | 'state' | 'scroll' | 'viewport'>;
 export interface EditArea {
   /** The source remains the annotation anchor, even when the proposed box moves. */
   readonly source: Rect;

@@ -3292,7 +3292,10 @@
     "modules/design/app/compose/views/ScreenActions.tsx",
     "modules/design/app/compose/views/CanvasView.tsx",
     "modules/design/app/compose/views/ProjectsView.tsx",
-    "modules/design/app/compose/views/ScreenPlayback.tsx"
+    "modules/design/app/compose/views/ScreenPlayback.tsx",
+    "modules/design/app/compose/views/SavedVisualEdit.tsx",
+    "modules/design/app/compose/views/InteractiveEdit.tsx",
+    "modules/design/app/compose/visual-edits.ts"
    ],
    "selectors": [
     {
@@ -3323,12 +3326,23 @@
     {
      "kind": "text",
      "value": "Play from here"
+    },
+    {
+     "kind": "name",
+     "value": "Visual edit",
+     "role": "button"
+    },
+    {
+     "kind": "name",
+     "value": "Mock up area",
+     "role": "button"
     }
    ],
    "states": [
     "The caller remains mounted while feedback loads. Review pins project, version and capture digest",
     "An absent or mismatched capture blocks markup. Read failures offer retry. A matching screen provides saved annotations and the explicit draft action",
-    "Return to the calling project, board or flow with its selection. Back to playback resumes a walkthrough. Open in Requests leaves the section separately"
+    "Return to the calling project, board or flow with its selection. Back to playback resumes a walkthrough. Open in Requests leaves the section separately",
+    "A verified saved screen supports a local visual edit and exact-version draft with no open website. An unavailable or incorrectly sized image cannot save a mockup"
    ],
    "keyboard": [
     "Tab within the dialog. Escape or the caller’s return control closes it"
@@ -9047,7 +9061,10 @@
     "modules/design/annotations/src/ui/CaptureStage.tsx",
     "modules/design/annotations/src/ui/MarkInspector.tsx",
     "apps/desktop/src/navigation/primary.ts",
-    "modules/design/annotations/src/resolution.ts"
+    "modules/design/annotations/src/resolution.ts",
+    "modules/design/app/compose/views/SavedVisualEdit.tsx",
+    "modules/design/app/compose/views/InteractiveEdit.tsx",
+    "modules/design/app/compose/visual-edits.ts"
    ],
    "selectors": [
     {
@@ -9157,6 +9174,20 @@
     {
      "kind": "text",
      "value": "Edit annotation ${mark.letter}"
+    },
+    {
+     "kind": "name",
+     "value": "Visual edit",
+     "role": "button"
+    },
+    {
+     "kind": "name",
+     "value": "Edit mockup",
+     "role": "button"
+    },
+    {
+     "kind": "attr",
+     "value": "data-mockup-summary"
     }
    ],
    "states": [
@@ -9166,7 +9197,8 @@
     "Select by letter to edit a note or geometry, flag Revisit, filter, delete, undo or redo. Copy exports text with a manual fallback",
     "Session-only, dirty, saving, saved, read-only, failed, conflict and unknown saves have separate guidance. Check save handles an unconfirmed result",
     "Review, Drawing and Live preview tools share a toolbar. Narrow layouts put secondary tools under More tools. A saved mark opens a focused note and coordinate inspector. Live preview notes use inline editing",
-    "Saved live marks retain capture geometry and version scope. A changed image cannot silently inherit another version’s notes"
+    "Saved live marks retain capture geometry and version scope. A changed image cannot silently inherit another version’s notes",
+    "Select a saved mockup to inspect its change details or reopen it. Edit the proposed box in the mockup editor. The original region stays fixed"
    ],
    "keyboard": [
     "M comment, V move, L label, B box, A arrow, I ink, E erase. Mod+Z undoes and Mod+Shift+Z redoes",
@@ -16010,7 +16042,7 @@
    "entry": [
     "Live preview → capture → Review → Visual edit",
     "Comment on capture → Region → Mock up area",
-    "A saved visual comment → Edit mockup"
+    "Saved screen review → Visual edit or Edit mockup"
    ],
    "destinations": [],
    "sources": [
@@ -16020,7 +16052,9 @@
     "modules/design/app/compose/views/InteractiveEditStage.tsx",
     "modules/design/app/compose/visual-edits.ts",
     "modules/design/app/compose/views/InteractiveEdit.css",
-    "modules/design/app/compose/views/InteractiveCapture.tsx"
+    "modules/design/app/compose/views/InteractiveCapture.tsx",
+    "modules/design/app/compose/views/SavedVisualEdit.tsx",
+    "modules/design/app/compose/views/AnnotationsView.tsx"
    ],
    "selectors": [
     {
@@ -16075,7 +16109,8 @@
    "states": [
     "Draw or select an area on the captured image. Set replacement text, alignment, weight, fill, text color, radius and position in document pixels. Sample from the original and compare Original and Mockup at fit, 100% or 200%",
     "Save visual edit records a version-bound region comment. Reopening updates its note while retaining the original anchor and inclusion choice. The site and capture stay unchanged",
-    "Missing pixels, incomplete input, a changed capture or a held save can block edits. A dirty close offers Keep editing or Discard draft"
+    "Missing pixels, incomplete input, a changed capture or a held save can block edits. A dirty close offers Keep editing or Discard draft",
+    "Open from a saved capture without a live connection. A plain region can seed a new mockup without overwriting the comment. Reopening an existing mockup keeps its original region and targets one note"
    ],
    "keyboard": [
     "Arrows move, Option+arrows resize and Shift steps by 10 px. Enter or Space acts on the board. Escape cancels a pending corner or drag. Undo and Redo have buttons"

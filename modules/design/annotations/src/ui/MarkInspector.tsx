@@ -74,6 +74,7 @@ export interface MarkInspectorProps {
   readonly bounds: Rect;
   readonly revisit: boolean;
   readonly noteRef: Ref<HTMLTextAreaElement>;
+  readonly summary?: string | null;
   readonly locked?: string;
   readonly onNote: (id: AnnotationId, value: string, group: symbol) => void;
   readonly onFinishNote: () => void;
@@ -99,7 +100,10 @@ export function MarkInspector(props: MarkInspectorProps) {
       </div>
     </div>
     {!isMark(mark.anchor.target) && <div className="hqa-excerpt">{markSummary(mark)}</div>}
-    <textarea ref={props.noteRef} aria-label={`Note for ${mark.letter}`} value={mark.note} rows={3} maxLength={LIMITS.note}
+    {props.summary ? <div className="hqa-excerpt" data-mockup-summary="" tabIndex={-1}>
+      {props.summary}
+      <details><summary>Change details</summary><p style={{ whiteSpace: 'pre-wrap' }}>{mark.note}</p></details>
+    </div> : <textarea ref={props.noteRef} aria-label={`Note for ${mark.letter}`} value={mark.note} rows={3} maxLength={LIMITS.note}
       aria-keyshortcuts="Control+Enter Meta+Enter"
       placeholder={mark.kind === 'label' ? 'Text to show on the screen' : 'What should change here?'}
       readOnly={!!locked} onFocus={() => { group.current = Symbol(); }}
@@ -110,7 +114,7 @@ export function MarkInspector(props: MarkInspectorProps) {
         props.onDone();
       }}
       onChange={(event) => props.onNote(mark.id, event.target.value, group.current)}
-      onBlur={props.onFinishNote} />
+      onBlur={props.onFinishNote} />}
     <div className="hqa-row">
       <ReviewButton variant="secondary" title="Return to the screen (⌘/Ctrl Enter or Esc)" onClick={props.onDone}>
         <ReviewIcon name="done" />Done
@@ -121,7 +125,7 @@ export function MarkInspector(props: MarkInspectorProps) {
         </ReviewButton>
       </div>
     </div>
-    {locked ? <p className="hqa-muted">{locked}</p> : <Position mark={mark} bounds={props.bounds} onReshape={props.onReshape} />}
+    {locked ? <p className="hqa-muted">{locked}</p> : !props.summary && <Position mark={mark} bounds={props.bounds} onReshape={props.onReshape} />}
     {props.children}
   </section>;
 }

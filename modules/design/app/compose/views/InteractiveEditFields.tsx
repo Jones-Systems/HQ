@@ -1,11 +1,10 @@
 import { useLayoutEffect, useState, type KeyboardEvent, type RefObject } from 'react';
 import { Button, IconButton, SegmentedControl, Select, TextArea, TextField, contrastRatio, parseColor } from '@hq/ui';
-import type { CaptureRecord } from '@hq/contracts/preview';
 import { LIMITS } from '../../../annotations/src/validate.ts';
-import { editBounds, HEX, WEIGHTS, type VisualEdit } from '../visual-edits.ts';
+import { editBounds, HEX, WEIGHTS, type EditFrame, type VisualEdit } from '../visual-edits.ts';
 
 interface FieldProps {
-  readonly capture: CaptureRecord;
+  readonly capture: EditFrame;
   readonly edit: VisualEdit;
   readonly change: (patch: Partial<VisualEdit>, group?: string) => void;
   readonly text: RefObject<HTMLTextAreaElement | null>;

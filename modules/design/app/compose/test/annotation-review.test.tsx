@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { webcrypto } from 'node:crypto';
-import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Suspense } from 'react';
 import { AnnotationsView, SavedScreenReview, type SavedScreenReviewProps } from '../views/AnnotationsView.tsx';
@@ -29,7 +29,7 @@ async function fixture() {
   const panel = (versionId: string, captureDigest: string) => <DesignWorkspaceContext.Provider value={workspace}>
     <SavedScreenReview project={alpha} surface={surface} versionId={versionId} captureDigest={captureDigest} onOpenRequest={onOpenRequest} />
   </DesignWorkspaceContext.Provider>;
-  return { workspace, digest, onOpenRequest, panel };
+  return { workspace, digest, onOpenRequest, panel, documents: f.documents };
 }
 
 describe('saved screen review entry', () => {
@@ -95,4 +95,77 @@ describe('saved screen review entry', () => {
     fireEvent.click(open);
     expect(onOpenRequest).toHaveBeenCalledExactlyOnceWith(ids[0]);
   });
+});
+
+function openMockup(label: string, digestImage: string, width = 320) {
+  fireEvent.click(screen.getByRole('button', { name: label }));
+  const modal = within(screen.getByRole('dialog', { name: /^Visual edit/u }));
+  const stage = modal.getByRole('button', { name: 'Edit captured image' });
+  const photo = within(stage).getByRole('img', { hidden: true });
+  expect(photo.getAttribute('src')).toBe(digestImage);
+  Object.defineProperties(photo, { naturalWidth: { value: width }, naturalHeight: { value: 640 } });
+  fireEvent.load(photo);
+  return { modal, stage };
+}
+
+it('saves, reopens and updates a visual edit on the exact version without a running website', async () => {
+  vi.spyOn(HTMLElement.prototype, 'scrollIntoView').mockImplementation(() => {});
+  const { panel, workspace, digest, documents } = await fixture();
+  const original = dataUrl(png(3));
+  await act(async () => { render(panel('v3', digest)); });
+  const image = (await screen.findByLabelText('Saved capture')).querySelector('img')!;
+  expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Visual edit' }).disabled).toBe(true);
+  fireEvent.load(image);
+  const { modal, stage } = openMockup('Visual edit', original);
+  for (const key of ['Enter', 'ArrowRight', 'ArrowDown', 'Enter']) fireEvent.keyDown(stage, { key, shiftKey: true });
+  fireEvent.change(modal.getByLabelText('Replacement text'), { target: { value: 'Review' } });
+  fireEvent.change(modal.getByLabelText('Width'), { target: { value: '112' } });
+  fireEvent.keyDown(stage, { key: 'ArrowLeft', shiftKey: true });
+  await act(async () => { fireEvent.click(modal.getByRole('button', { name: 'Save visual edit' })); });
+  await screen.findByRole('button', { name: 'Edit mockup' });
+  expect(await workspace.closure.requests.store.listRequests()).toEqual([]);
+  expect(image.src).toBe(original);
+  cleanup();
+
+  const next = createDesignWorkspace(documents);
+  await act(async () => {
+    render(<DesignWorkspaceContext.Provider value={next}>
+      <SavedScreenReview project={alpha} surface={surface} versionId="v3" captureDigest={digest} />
+    </DesignWorkspaceContext.Provider>);
+  });
+  fireEvent.load((await screen.findByLabelText('Saved capture')).querySelector('img')!);
+  fireEvent.click(screen.getByRole('button', { name: 'Select annotation A' }));
+  const reopened = openMockup('Edit mockup', original);
+  expect(reopened.modal.getByLabelText<HTMLInputElement>('Width').value).toBe('112');
+  expect(reopened.modal.getByLabelText<HTMLInputElement>('X position').value).toBe('150');
+  const text = reopened.modal.getByLabelText<HTMLTextAreaElement>('Replacement text');
+  expect(text.value).toBe('Review');
+  fireEvent.change(text, { target: { value: 'Check order' } });
+  await act(async () => { fireEvent.click(reopened.modal.getByRole('button', { name: 'Update visual edit' })); });
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  expect(screen.queryByRole('button', { name: 'Select annotation B' })).toBeNull();
+  await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Create request' })); });
+  await screen.findByText(/Private draft saved/u);
+  const ids = await next.closure.requests.store.listRequests();
+  expect(ids).toHaveLength(1);
+  const { state } = await next.closure.requests.open(ids[0]!);
+  expect(state.draft?.sources[0]).toMatchObject({ versionId: 'v3', projectId: alpha.id });
+  expect(state.draft?.annotations[0]?.anchor).toMatchObject({ captureDigest: digest,
+    target: { kind: 'region', rect: { x: 160, y: 320, width: 10, height: 10 } } });
+  expect(state.draft?.intent).toContain('Check order');
+  expect(state.draft?.title).toContain('Check order');
+  expect(state.draft?.intent).toContain('Proposed x 150, y 320, 112 × 10');
+  expect(state.packets).toHaveLength(0);
+  expect(state.sends).toHaveLength(0);
+});
+
+it('keeps a mismatched image out of the saved screen editor and leaves no mark on cancel', async () => {
+  const { panel, digest } = await fixture();
+  await act(async () => { render(panel('v3', digest)); });
+  fireEvent.load((await screen.findByLabelText('Saved capture')).querySelector('img')!);
+  const { modal, stage } = openMockup('Visual edit', dataUrl(png(3)), 319);
+  expect(stage.getAttribute('aria-disabled')).toBe('true');
+  expect(modal.getByRole<HTMLButtonElement>('button', { name: 'Save visual edit' }).disabled).toBe(true);
+  fireEvent.click(modal.getByRole('button', { name: 'Cancel' }));
+  expect(screen.queryByRole('button', { name: 'Select annotation A' })).toBeNull();
 });

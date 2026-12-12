@@ -14,6 +14,7 @@ import { useProjectContentRevision } from '../content-revision.ts';
 import { ProjectScope } from './ProjectScope.tsx';
 import { withSectionErrorBoundary } from './SectionErrorBoundary.tsx';
 import { SectionFrame } from './SectionFrame.tsx';
+import { SavedVisualEdit, mockupSummary } from './SavedVisualEdit.tsx';
 
 export interface SavedScreenReviewProps {
   /** Use the project that owns the saved version, even when the shell has a different active project. */
@@ -104,6 +105,11 @@ function ReviewSurface(props: ReviewContext & { picker?: ReactNode; onReviewStar
   return <AnnotationsPanel controller={controller} sourceFrame={target.frame} overlayFrame={{ viewport, scroll: target.frame.scroll, zoom: 1 }}
     title={workspace.bridged ? screen : `Synthetic · ${screen}`} durable={workspace.storageTag.status === 'workspace'}
     header={header} unavailable={unavailable} copyText={copyNotes} onReviewStart={props.onReviewStart}
+    mockup={workspace.bridged && target.captureUrl ? {
+      summary: mockupSummary,
+      action: (selected, disabled, select) => <SavedVisualEdit key={target.version} session={props.session}
+        selected={selected} disabled={disabled} select={select} />,
+    } : undefined}
     renderRequest={(mark) => <DraftAction {...props} mark={mark} />}>
     <div {...capture} aria-label={workspace.bridged ? (target.captureUrl ? 'Saved capture' : 'Capture unavailable') : 'Synthetic capture thumbnail (not a real version)'}
       style={{ ...capture.style, width: '100%', height: '100%', position: 'relative', overflow: 'hidden' }}>

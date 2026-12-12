@@ -54,7 +54,7 @@ export function CaptureStage(props: CaptureStageProps) {
   const help = useId();
   const zoom = props.adaptive ? (scale === 'fit' ? fit : Number(scale)) : frame.zoom;
   const center = { x: bounds.x + bounds.width / 2, y: bounds.y + bounds.height / 2 };
-  const movable = selected && isMark(selected.anchor.target) && (tool === null || tool === 'comment');
+  const movable = selected && props.canReshape?.(selected) !== false && isMark(selected.anchor.target) && (tool === null || tool === 'comment');
   const onKeyDown = (event: KeyboardEvent) => {
     if (readOnly || event.ctrlKey || event.metaKey || event.altKey) return;
     const step = STEPS[event.key];

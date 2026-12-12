@@ -1,5 +1,4 @@
-import type { CaptureRecord } from '@hq/contracts/preview';
-import type { Point } from '../../annotations/src/contract.ts';
+import type { Point, SourceFrame } from '../../annotations/src/contract.ts';
 
 /** Geometry for the live preview frame. The desktop host repeats the fit authoritatively for native bounds. */
 export interface FrameBox { readonly x: number; readonly y: number; readonly width: number; readonly height: number }
@@ -57,7 +56,7 @@ export function frameFullyVisible(frame: FrameBox, clips: readonly FrameBox[]): 
     && frame.x + frame.width <= clip.x + clip.width + slack && frame.y + frame.height <= clip.y + clip.height + slack);
 }
 
-type CaptureFrame = Pick<CaptureRecord, 'viewport' | 'scroll'>;
+type CaptureFrame = Pick<SourceFrame, 'viewport' | 'scroll'>;
 
 /** A viewport shot is safe to mark only at the expected pixel dimensions. Never stretch an unknown/full-page image. */
 export function isViewportImage(frame: CaptureFrame, width: number, height: number): boolean {

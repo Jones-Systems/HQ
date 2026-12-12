@@ -1,15 +1,14 @@
 import { useId, useLayoutEffect, useRef, useState, type KeyboardEvent, type PointerEvent, type RefObject } from 'react';
 import { Button, IconButton, SegmentedControl, Select } from '@hq/ui';
-import type { CaptureRecord } from '@hq/contracts/preview';
 import type { Point, Rect } from '../../../annotations/src/contract.ts';
 import { rectFromPoints, sourceToOverlayPoint, sourceToOverlayRect } from '../../../annotations/src/geometry.ts';
 import type { Handle } from '../../../annotations/src/marks.ts';
 import { surfaceProps } from '../../../ui/src/theme.ts';
 import { capturePoint, isViewportImage } from '../preview-frame.ts';
-import { adjustBox, editPoint, selectArea, type EditArea, type VisualEdit } from '../visual-edits.ts';
+import { adjustBox, editPoint, selectArea, type EditArea, type EditFrame, type VisualEdit } from '../visual-edits.ts';
 
 interface StageProps {
-  readonly capture: CaptureRecord;
+  readonly capture: EditFrame;
   readonly image: string;
   readonly loaded: boolean | null;
   readonly edit: VisualEdit;
@@ -34,7 +33,7 @@ const steps: Record<string, Point> = {
 type Drag = { id: number; start: Point; handle: Handle | null };
 
 /** Read just one opaque pixel from the original saved PNG, never the composed board or desktop. */
-function colorAt(capture: CaptureRecord, image: HTMLImageElement, at: Point): string | null {
+function colorAt(capture: EditFrame, image: HTMLImageElement, at: Point): string | null {
   if (!isViewportImage(capture, image.naturalWidth, image.naturalHeight)) return null;
   const x = Math.min(image.naturalWidth - 1, Math.floor((at.x - capture.scroll.x) * capture.viewport.dpr));
   const y = Math.min(image.naturalHeight - 1, Math.floor((at.y - capture.scroll.y) * capture.viewport.dpr));

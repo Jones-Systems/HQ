@@ -8,6 +8,7 @@ import { parseAnnotationRef, parseEvidenceRef, parseSourceRef } from '../../requ
 import type { RequestsEnvironment } from '../sections/requests/env.ts';
 import { frameFor, type AnnotationSession } from './annotation-session.ts';
 import type { DesignWorkspace } from './workspace.ts';
+import { readVisualEdit } from './visual-edits.ts';
 
 export type ReviewDraft =
   | { status: 'saved'; requestId: string; title: string }
@@ -48,7 +49,9 @@ function draftContent(session: AnnotationSession, mark: AnnotationRef) {
   const annotation = parseAnnotationRef(mark);
   const screen = line(source.view || source.label || source.viewId);
   const name = `${screen} · v${source.ordinal}`;
-  const title = `${Array.from(name).slice(0, 60).join('')} · ${mark.letter} — ${Array.from(line(mark.note)).slice(0, 70).join('')}`.trim();
+  const edit = readVisualEdit(mark);
+  const subject = edit ? edit.note.trim() || edit.text.trim() || `Change fill to ${edit.fill}` : mark.note;
+  const title = `${Array.from(name).slice(0, 60).join('')} · ${mark.letter} — ${Array.from(line(subject)).slice(0, 70).join('')}`.trim();
   const label = line(source.label);
   const where = location(mark);
   const intent = [
