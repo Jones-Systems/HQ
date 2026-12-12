@@ -31,16 +31,17 @@ function setup(destination = 'library', options: FixtureOptions = {}, frame: Soc
   const visited: string[] = [];
   const store = createToastStore();
   let go: (destination: string) => void = () => undefined;
-  function Host({ initial }: { initial: string }) {
+  function Host({ initial, projectId = 'fixture-project', port = recorded.port }: { initial: string; projectId?: string | null; port?: RecordedPort['port'] }) {
     const [current, setCurrent] = useState(initial);
     go = (next) => act(() => setCurrent(next));
     return <SocialFrameContext.Provider value={frame}><ToastStoreProvider store={store}>
-      <SocialContent port={recorded.port} projectId="fixture-project" destination={current} now={NOW} weekStart={weekStart} navigate={(next) => { visited.push(next); setCurrent(next); }} />
+      {projectId === null ? <main>Work</main> : <SocialContent port={port} projectId={projectId} destination={current} now={NOW} weekStart={weekStart} navigate={(next) => { visited.push(next); setCurrent(next); }} />}
       <ToastViewport hotkey={null} />
     </ToastStoreProvider></SocialFrameContext.Provider>;
   }
   const view = render(<Host initial={destination} />);
-  return { ...fixture, recorded, visited, view, go: (next: string) => go(next), Host, user: userEvent.setup() };
+  const showProject = (projectId: string | null, port = recorded.port) => view.rerender(<Host initial={destination} projectId={projectId} port={port} />);
+  return { ...fixture, recorded, visited, view, store, showProject, go: (next: string) => go(next), Host, user: userEvent.setup() };
 }
 
 type CalendarLayout = 'Month' | 'Week' | 'Day' | 'Agenda';
@@ -269,21 +270,29 @@ describe('Social calendar navigation and notification lifetime', () => {
     expect(methods(recorded)).toEqual(['snapshot']);
   });
 
-  it('keeps a revision-bound Undo after success expires and consumes it only once', async () => {
-    const { controls, recorded } = setup('calendar/2026-10');
+  it('keeps a revision-bound Undo after success expires and Social remounts, and consumes it only once', async () => {
+    const { controls, recorded, showProject, store } = setup('calendar/2026-10');
     await screen.findByRole('heading', { name: 'October 2026' });
     vi.useFakeTimers();
     try {
       recorded.clear();
       await moveTo('Autumn blend tasting notes', '2026-10-28');
       expect(screen.getByRole('button', { name: 'Undo' })).toBeTruthy();
+      const expired = store.getSnapshot().find((item) => item.action)?.action!;
       await act(async () => { await vi.advanceTimersByTimeAsync(SUCCESS_EXPIRY); });
       expect(queryToast('Moved “Autumn blend tasting notes” to 28 Oct 2026.')).toBeNull();
       expect(screen.queryByRole('button', { name: 'Undo' })).toBeNull();
+      await act(async () => { expired.onAction(); });
+      showProject(null);
+      expect(screen.queryByRole('button', { name: 'Undo last calendar change' })).toBeNull();
+      showProject('fixture-project');
+      expect(screen.getByRole('button', { name: 'Undo last calendar change' }).title).toContain('28 Oct 2026 → 24 Oct 2026');
       expect(methods(recorded)).toEqual(['saveDraft']);
       await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Undo last calendar change' })); });
       expect(controls.inspect().content.find((draft) => draft.id === FIXTURE_IDS.autumnBlend)).toMatchObject({ planned_date: '2026-10-24', version: 5 });
       expect(recorded.calls()[1]!.args[0]).toMatchObject({ id: FIXTURE_IDS.autumnBlend, version: 4, planned_date: '2026-10-24' });
+      showProject(null);
+      showProject('fixture-project');
       expect(screen.queryByRole('button', { name: 'Undo last calendar change' })).toBeNull();
       expect(methods(recorded)).toEqual(['saveDraft', 'saveDraft']);
       expectNoExecution(recorded);
@@ -291,14 +300,17 @@ describe('Social calendar navigation and notification lifetime', () => {
   });
 
   it('restarts the expiry for a new success and replaces Undo with its exact inverse', async () => {
-    const { controls, recorded } = setup('calendar/2026-10');
+    const { controls, recorded, store } = setup('calendar/2026-10');
     await screen.findByRole('heading', { name: 'October 2026' });
     vi.useFakeTimers();
     try {
       recorded.clear();
       await moveTo('Autumn blend tasting notes', '2026-10-28');
+      const superseded = store.getSnapshot().find((item) => item.action)?.action!;
       await act(async () => { await vi.advanceTimersByTimeAsync(4000); });
       await moveTo('Autumn blend tasting notes', '2026-10-29');
+      await act(async () => { superseded.onAction(); });
+      expect(methods(recorded)).toEqual(['saveDraft', 'saveDraft']);
       await act(async () => { await vi.advanceTimersByTimeAsync(4000); });
       expect(getToast('Moved “Autumn blend tasting notes” to 29 Oct 2026.')).toBeTruthy();
       await act(async () => { await vi.advanceTimersByTimeAsync(4000 + TOAST_EXIT); });
@@ -308,6 +320,75 @@ describe('Social calendar navigation and notification lifetime', () => {
       expect(recorded.calls()[2]!.args[0]).toMatchObject({ version: 5, planned_date: '2026-10-28' });
       expect(methods(recorded)).toEqual(['saveDraft', 'saveDraft', 'saveDraft']);
     } finally { vi.useRealTimers(); }
+  });
+
+  it('isolates the move and its rejection by brand, project and workspace, even for a retained toast action', async () => {
+    const { controls, recorded, showProject, store } = setup('calendar/2026-10');
+    await screen.findByRole('heading', { name: 'October 2026' });
+    const select = (value: string) => fireEvent.change(screen.getByRole('combobox', { name: 'Brand' }), { target: { value } });
+    const undo = () => screen.queryByRole('button', { name: 'Undo last calendar change' });
+    const failure = () => screen.queryByText('Move failed');
+    select(FIXTURE_IDS.larkspur);
+    recorded.clear();
+    await moveTo('Autumn blend tasting notes', '2026-10-28');
+    const previous = store.getSnapshot().find((item) => item.action)?.action!;
+    showProject(null);
+    expect(store.getSnapshot().some((item) => item.action)).toBe(false);
+    showProject('fixture-project');
+    await act(async () => { previous.onAction(); });
+    expect(methods(recorded)).toEqual(['saveDraft']);
+    controls.failNext('saveDraft', { kind: 'forbidden' });
+    await moveTo('Steeping times thread', '2026-10-29');
+    expect(failure()).toBeTruthy();
+    expect(undo()).toBeTruthy();
+    select(FIXTURE_IDS.harbor);
+    expect(undo()).toBeNull();
+    expect(failure()).toBeNull();
+    fireEvent.keyDown(screen.getByRole('heading', { name: 'October 2026' }), { key: 'z', ctrlKey: true });
+    select(FIXTURE_IDS.larkspur);
+    expect(methods(recorded)).toEqual(['saveDraft', 'saveDraft']);
+    const other = recordCalls(createFixtureWorkspace().port);
+    showProject('other-project', other.port);
+    await screen.findByRole('heading', { name: 'October 2026' });
+    expect(undo()).toBeNull();
+    expect(failure()).toBeNull();
+    showProject('fixture-project', other.port);
+    expect(undo()).toBeNull();
+    expect(failure()).toBeNull();
+    showProject('fixture-project');
+    expect(undo()?.title).toContain('Autumn blend tasting notes');
+    expect(failure()).toBeTruthy();
+    await act(async () => { fireEvent.keyDown(screen.getByRole('heading', { name: 'October 2026' }), { key: 'z', metaKey: true }); });
+    expect(recorded.calls()[2]!.args[0]).toMatchObject({ id: FIXTURE_IDS.autumnBlend, brand_id: FIXTURE_IDS.larkspur, version: 4, planned_date: '2026-10-24' });
+    expect(undo()).toBeNull();
+    expect(failure()).toBeTruthy();
+    expect(methods(recorded)).toEqual(['saveDraft', 'saveDraft', 'saveDraft']);
+    expect(methods(other)).toEqual(['snapshot']);
+  });
+
+  it('keeps a rejection that arrives outside Social reviewable until dismissed, without replaying the move', async () => {
+    let release!: () => void;
+    const delay = vi.fn(async () => {});
+    const { controls, recorded, showProject } = setup('calendar/2026-10', { delay });
+    await screen.findByRole('heading', { name: 'October 2026' });
+    delay.mockImplementationOnce(() => new Promise<void>((resolve) => { release = resolve; }));
+    controls.failNext('saveDraft', { kind: 'conflict', message: 'Another editor changed this plan.' });
+    recorded.clear();
+    await moveTo('Autumn blend tasting notes', '2026-10-28');
+    showProject(null);
+    await act(async () => { release(); });
+    expect(queryToast(/Not moved/)).toBeNull();
+    showProject('fixture-project');
+    const detail = screen.getByText(/Another editor changed this plan/);
+    expect(detail.textContent).toContain('“Autumn blend tasting notes” · LinkedIn · Larkspur Tea Co. · v3 · 24 Oct 2026 → 28 Oct 2026');
+    expect(JSON.stringify(socialSession('fixture-project').getState().view)).not.toContain('Three cups, three steeping times');
+    expect(screen.queryByRole('button', { name: 'Undo last calendar change' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Dismiss failed calendar change' }));
+    showProject(null);
+    showProject('fixture-project');
+    expect(screen.queryByText(/Another editor changed this plan/)).toBeNull();
+    expect(methods(recorded)).toEqual(['saveDraft']);
+    expect(controls.inspect().content.find((draft) => draft.id === FIXTURE_IDS.autumnBlend)?.planned_date).toBe('2026-10-24');
   });
 
   it('preserves an unknown-save message and the previous inverse without retrying', async () => {
@@ -328,15 +409,17 @@ describe('Social calendar navigation and notification lifetime', () => {
     } finally { vi.useRealTimers(); }
   });
 
-  it('refuses a stale Undo after expiry and preserves the conflict notification', async () => {
-    const { controls, recorded } = setup('calendar/2026-10');
+  it('refuses a stale Undo on return and keeps the rejected inverse through another domain switch', async () => {
+    const { controls, recorded, showProject } = setup('calendar/2026-10');
     await screen.findByRole('heading', { name: 'October 2026' });
     vi.useFakeTimers();
     try {
       await moveTo('Autumn blend tasting notes', '2026-10-28');
       await act(async () => { await vi.advanceTimersByTimeAsync(SUCCESS_EXPIRY); });
+      showProject(null);
       controls.editElsewhere(FIXTURE_IDS.autumnBlend, { planned_date: '2026-10-30' });
       recorded.clear();
+      showProject('fixture-project');
       await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Undo last calendar change' })); });
       expect(recorded.calls()[0]!.args[0]).toMatchObject({ version: 4 });
       expect(controls.inspect().content.find((draft) => draft.id === FIXTURE_IDS.autumnBlend)?.planned_date).toBe('2026-10-30');
@@ -344,8 +427,48 @@ describe('Social calendar navigation and notification lifetime', () => {
       await act(async () => { await vi.advanceTimersByTimeAsync(16000); });
       expect(getToast(/Could not undo: This draft changed in another window/)).toBeTruthy();
       expect(screen.queryByRole('button', { name: 'Undo last calendar change' })).toBeNull();
+      showProject(null);
+      showProject('fixture-project');
+      expect(screen.getByText('Undo failed')).toBeTruthy();
+      expect(screen.getByText(/v4 · 28 Oct 2026 → 24 Oct 2026/).textContent).toContain('This draft changed in another window');
+      expect(screen.queryByRole('button', { name: 'Undo last calendar change' })).toBeNull();
       expect(methods(recorded)).toEqual(['saveDraft']);
     } finally { vi.useRealTimers(); }
+  });
+
+  it('drops Undo when the stored revision advances, even if the date is unchanged', async () => {
+    const { controls, recorded, showProject, store } = setup('calendar/2026-10');
+    await screen.findByRole('heading', { name: 'October 2026' });
+    await moveTo('Autumn blend tasting notes', '2026-10-28');
+    const stale = store.getSnapshot().find((item) => item.action)?.action!;
+    controls.editElsewhere(FIXTURE_IDS.autumnBlend, { body: 'Another edit.' });
+    recorded.clear();
+    await act(async () => { await socialSession('fixture-project').load(recorded.port); });
+    expect(screen.queryByRole('button', { name: 'Undo last calendar change' })).toBeNull();
+    expect(store.getSnapshot().some((item) => item.action)).toBe(false);
+    await act(async () => { stale.onAction(); });
+    showProject(null);
+    showProject('fixture-project');
+    fireEvent.keyDown(screen.getByRole('heading', { name: 'October 2026' }), { key: 'z', ctrlKey: true });
+    expect(methods(recorded)).toEqual(['snapshot']);
+    expect(controls.inspect().content.find((draft) => draft.id === FIXTURE_IDS.autumnBlend)).toMatchObject({ planned_date: '2026-10-28', body: 'Another edit.' });
+  });
+
+  it('never offers an inverse for a save reply with a different brand or plan', async () => {
+    const { recorded, showProject } = setup('calendar/2026-10');
+    await screen.findByRole('heading', { name: 'October 2026' });
+    const save = recorded.port.saveDraft;
+    vi.spyOn(recorded.port, 'saveDraft').mockImplementationOnce(async (request) => ({
+      ...await save(request), brand_id: FIXTURE_IDS.harbor, planned_date: '2026-10-31',
+    }));
+    recorded.clear();
+    await moveTo('Autumn blend tasting notes', '2026-10-28');
+    expect(getToast(/The save reply did not match/).getAttribute('data-tone')).toBe('unknown');
+    showProject(null);
+    showProject('fixture-project');
+    expect(screen.getByRole('button', { name: 'Review dates' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Undo last calendar change' })).toBeNull();
+    expect(methods(recorded)).toEqual(['saveDraft', 'snapshot']);
   });
 });
 
@@ -357,6 +480,27 @@ describe('Social calendar service-backed timeboxes', () => {
       ? { ...draft, planned_date: '2026-10-20', planning_slot: { start: '09:00', duration_minutes: 30, timezone: Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC' } } : draft);
     return seed;
   };
+  it('restores the exact time and zone when a clear finishes after the calendar remounts', async () => {
+    let release!: () => void;
+    const delay = vi.fn(async () => {});
+    const seed = timedSeed();
+    const slot = { start: '09:15', duration_minutes: 45, timezone: 'America/New_York' };
+    seed.content.find((draft) => draft.id === FIXTURE_IDS.autumnBlend)!.planning_slot = slot;
+    const { recorded, showProject } = setup('calendar/2026-10', { features: [FEATURE_HQ_EDITORIAL_TIMEBOX], seed, delay });
+    fireEvent.click(await screen.findByRole('button', { name: /^Autumn blend tasting notes/ }));
+    recorded.clear();
+    delay.mockImplementationOnce(() => new Promise<void>((resolve) => { release = resolve; }));
+    fireEvent.click(screen.getByRole('button', { name: 'Clear date' }));
+    showProject(null);
+    showProject('fixture-project');
+    expect(screen.getByRole('button', { name: /^Steeping times thread/ })).toHaveProperty('disabled', true);
+    await act(async () => { release(); });
+    const undo = screen.getByRole('button', { name: 'Undo last calendar change' });
+    expect(undo.title).toContain('No date yet → 20 Oct 2026 at 9:15 a.m. (America/New_York), 45 min');
+    await act(async () => { fireEvent.click(undo); });
+    expect(methods(recorded)).toEqual(['saveDraft', 'saveDraft']);
+    expect(recorded.calls()[1]!.args[0]).toMatchObject({ id: FIXTURE_IDS.autumnBlend, version: 4, planned_date: '2026-10-20', planning_slot: slot });
+  });
   it('tints a timed entry with its channel, as the chips are', async () => {
     const { user } = setup('calendar/2026-10', { features: [FEATURE_HQ_EDITORIAL_TIMEBOX], seed: timedSeed() });
     await showView(user, 'Day');
@@ -819,7 +963,7 @@ describe('Social calendar: now, chips and drag feedback', () => {
   });
 
   it('keeps an unknown save visible on its chip, pauses its moves and never saves a second time', async () => {
-    const { controls, recorded, user } = setup('calendar/2026-10');
+    const { controls, recorded, user, showProject } = setup('calendar/2026-10');
     await screen.findByRole('heading', { name: 'October 2026' });
     controls.failNext('saveDraft', { kind: 'unknown', attemptedAt: NOW().toISOString() });
     controls.failNext('snapshot', { kind: 'unavailable' });
@@ -829,6 +973,9 @@ describe('Social calendar: now, chips and drag feedback', () => {
     await user.click(screen.getByRole('button', { name: 'Move to date' }));
     expect(await findToast(/^HQ could not confirm the result/)).toBeTruthy();
     expect(methods(recorded)).toEqual(['saveDraft', 'snapshot']);
+    showProject(null);
+    showProject('fixture-project');
+    expect(screen.queryByText('Move failed')).toBeNull();
     const chip = await chipOf(/^Autumn blend tasting notes/);
     expect(chip.getAttribute('data-unknown')).not.toBeNull();
     expect(chip.disabled).toBe(true);
