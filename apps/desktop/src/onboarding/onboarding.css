@@ -9,7 +9,8 @@
 .gs-anchor[data-docked] { border: 0; }
 .shell-setup-slot .gs-pill { height: 34px; gap: 9px; padding: 0 9px; font: var(--hq-type-label); color: var(--hq-text-muted); border-radius: var(--hq-radius-control); }
 .shell-setup-slot .gs-pill-action, .shell-rail.is-compact .gs-pill-label { display: none; }
-.shell-setup-slot .gs-ring { flex: none; }
+.shell-setup-slot .gs-steps { gap: 2px; }
+.shell-setup-slot .gs-step { width: 3px; height: 12px; }
 .shell-rail.is-compact .gs-pill { height: 40px; padding: 0; justify-content: center; }
 
 .gs-card { color: var(--hq-text); font: var(--hq-type-body); }
