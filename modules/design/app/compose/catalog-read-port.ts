@@ -1,8 +1,8 @@
 /**
  * Discovery (T15) -> Projects (T2) read port.
  *
- * Projects renders the source catalog through `CatalogReadPort` and never waits on a refresh. This port
- * satisfies it from discovery's CACHED catalog document only:
+ * Projects renders the source catalog through `CatalogReadPort` and never waits on a refresh.
+ * The cache-only reader satisfies it from discovery's CACHED catalog document only:
  * - no network: it has no source adapter, no clock and no transport;
  * - no refresh on open: `load()` reads the cache document once, and `reload()` re-reads it on request;
  * - no writes: the cache dependency is typed as read-only, and a corrupt or future cache is reported,
@@ -16,6 +16,8 @@ import { CATALOG_CACHE_KEY, parseCatalogCache } from '../../discovery/src/cache.
 import type { CatalogEntryView, CatalogReadPort, RepoIdentity } from '../../projects/src/contract.ts';
 import { hostId, sourceProjectId } from '../../projects/src/ids.ts';
 import { CACHED_TAG, labelledProviderTitle, type EvidenceTag } from './labels.ts';
+import type { EnrolledCatalog } from './enrolled-catalog.ts';
+import type { DiscoveryState } from '../../discovery/src/discovery.ts';
 
 export type CacheReadStatus = 'not-loaded' | 'warm' | 'cold' | 'corrupt' | 'future-schema' | 'unreadable';
 
@@ -27,10 +29,20 @@ export interface CachedCatalogStatus {
   readonly tag: EvidenceTag;
   /** Set when the cache was seeded from synthetic fixtures. */
   readonly provenance: string;
+  readonly enrolled?: EnrolledCatalog['status'];
+  readonly localUnavailable?: boolean;
+}
+
+export interface CatalogEntryWithSource extends CatalogEntryView {
+  readonly rootId?: string;
+  /** Unlike the legacy Projects field, this distinguishes an unreported generation from zero. */
+  readonly snapshotGeneration?: number | null;
+  readonly sourceKind?: 'gallery-index' | 'jones-project';
 }
 
 export interface CachedCatalogReadPort extends CatalogReadPort {
   readonly tag: EvidenceTag;
+  current(): readonly CatalogEntryWithSource[];
   load(): Promise<CachedCatalogStatus>;
   reload(): Promise<CachedCatalogStatus>;
   status(): CachedCatalogStatus;
@@ -111,6 +123,43 @@ export function createCachedCatalogReadPort(options: CachedCatalogOptions): Cach
     reload,
     status: () => status,
   };
+}
+
+/** Projects and Discovery observe the same in-memory snapshot, including changes before a local cache write settles. */
+export function createProjectedCatalogReadPort(reload: () => Promise<void>, loaded: () => Promise<void>) {
+  const listeners = new Set<() => void>();
+  let entries: readonly CatalogEntryWithSource[] = [];
+  let status: CachedCatalogStatus = {
+    cache: 'not-loaded', entries: 0, hosts: 0, tag: CACHED_TAG, enrolled: 'loading',
+    provenance: 'Selected local projects folder and enrolled Gallery and Jones snapshots',
+  };
+  const cacheStatuses: Record<DiscoveryState['cacheStatus'], CacheReadStatus> = {
+    'not-loaded': 'not-loaded', warm: 'warm', cold: 'cold', 'corrupt-rebuilt': 'corrupt',
+    'future-readonly': 'future-schema', 'unavailable-readonly': 'unreadable',
+  };
+  const readPort: CachedCatalogReadPort = {
+    tag: CACHED_TAG, current: () => entries, status: () => status,
+    subscribe(listener) { listeners.add(listener); return () => { listeners.delete(listener); }; },
+    async load() { await loaded(); return status; },
+    async reload() { await reload(); return status; },
+  };
+  let previous: CatalogState | undefined;
+  function publish(state: DiscoveryState, enrolled: EnrolledCatalog['status'], localUnavailable: boolean) {
+    const cache = cacheStatuses[state.cacheStatus];
+    if (previous === state.catalog && status.enrolled === enrolled && status.localUnavailable === localUnavailable && status.cache === cache) return;
+    previous = state.catalog;
+    const labels = Object.fromEntries(state.enrollments.map((item) => [item.hostId, item.label]));
+    entries = Object.values(state.catalog.records).map((record): CatalogEntryWithSource => {
+      const { rootId, metadata: { sourceKind } } = record.entry;
+      return {
+        ...project(record, labels), rootId, snapshotGeneration: record.freshness.generation,
+        ...(sourceKind === 'gallery-index' || sourceKind === 'jones-project' ? { sourceKind } : {}),
+      };
+    }).sort(compareEntries);
+    status = { ...status, cache, entries: entries.length, hosts: Object.keys(state.catalog.sources).length, enrolled, localUnavailable };
+    for (const listener of [...listeners]) listener();
+  }
+  return { readPort, publish };
 }
 
 export const catalogSourceLabel = (status: CachedCatalogStatus): string => labelledProviderTitle('Source catalog', status.tag);
