@@ -89,4 +89,18 @@ button overlapping Save visual edit at the narrow width. The project
 inspiration test found a hidden header duplicate. Its visible-header
 variant passed the eight groups. These observations need confirmation
 against a build that passes type checking.
+
+At bdc78268 the checked project inspiration journey passed all eight
+groups. At 4b1f957a the desktop build and Design type check passed.
+The checked desktop trials covered ordinary and rotating releases,
+closing during a draft save, both sizes of visual editing and scheduling
+a review in Work, and wide flow authoring. Separate hit tests found the
+visual edit Save button clear of Undo at both sizes. A synthetic Planner
+used Python 3.13.17. The narrow authoring trial stopped when Remove
+screen overlapped Set as start. The driver refused the wrong hit twice.
+The next layout gives those actions separate rows and checks their full
+set of hit targets. A separate two-window fixture incorrectly continued
+to reject a manual refresh. After bounding the injected conflict, all
+seven applicable source checks passed at 986d1296. Native and packaging
+jobs that did not run supply no additional evidence.
 <!-- codex-section:end id="worknote.hq-studio#test.baseline.001" -->

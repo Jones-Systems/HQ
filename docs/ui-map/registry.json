@@ -3314,7 +3314,8 @@
     "modules/design/app/compose/views/ScreenPlayback.tsx",
     "modules/design/app/compose/views/SavedVisualEdit.tsx",
     "modules/design/app/compose/views/InteractiveEdit.tsx",
-    "modules/design/app/compose/visual-edits.ts"
+    "modules/design/app/compose/visual-edits.ts",
+    "modules/design/ui/src/view/Opening.tsx"
    ],
    "selectors": [
     {
@@ -5004,7 +5005,8 @@
     "modules/design/ui/src/section-payload.ts",
     "modules/design/app/compose/views/DiscoveryView.tsx",
     "modules/design/app/compose/views/ImportsView.tsx",
-    "modules/design/app/compose/closure-views.tsx"
+    "modules/design/app/compose/closure-views.tsx",
+    "modules/design/ui/src/view/Opening.tsx"
    ],
    "selectors": [
     {
@@ -5067,7 +5069,8 @@
    "states": [
     "The outlet shows loading feedback. Try again clears the failed lazy view and reloads the section. A subview change alone preserves the mount",
     "The additional workspace boundary retries the active project and resets after a render failure. Discovery and Imports rely on the outlet boundary",
-    "Hosted About data opens a header popover with provenance and limits. Standalone sections use inline details. Scope, Example, Cached, Sample workspace or Synthetic badges stay in the section. The sample adds a session-only notice and Leave sample"
+    "Hosted About data opens a header popover with provenance and limits. Standalone sections use inline details. Scope, Example, Cached, Sample workspace or Synthetic badges stay in the section. The sample adds a session-only notice and Leave sample",
+    "A new project or section immediately replaces the old one with a neutral loading view. Only that destination can take focus when its reads finish"
    ],
    "keyboard": [],
    "shared": [
@@ -5802,7 +5805,9 @@
     "The subscription is saved before import. Refresh verifies images and version identity, skips duplicates and can report empty, partial or unavailable results. Refresh to reconcile failures. Mount, focus, visibility changes and a five-minute interval with folders can discover later versions",
     "Stop syncing removes the subscription. Forget folder removes access and its subscriptions. Both retain saved work",
     "Newer complete builds take priority within the scan budget. Sync skips older releases discovered late and reports when it cannot establish the order. Identical release titles keep separate cover images.",
-    "After a build rotates out, the next release advances only with a verified order for the same project and filename"
+    "After a build rotates out, the next release advances only with a verified order for the same project and filename",
+    "Connected collections take turns at the front of a bounded scan. A screen that disappears during a read can prompt one rescan of the same source",
+    "If a child folder is replaced, sync pauses for its original project. Restore the original and refresh, or stop syncing and explicitly connect the replacement. Older connections without a child identity also require reconnection"
    ],
    "keyboard": [
     "Tab through folder controls, search, destination and actions. Activate Add & sync explicitly"
@@ -5985,7 +5990,8 @@
     "modules/design/app/compose/views/SectionFrame.tsx",
     "modules/design/app/compose/workspace.ts",
     "modules/design/app/compose/sample/seed.ts",
-    "modules/design/app/compose/sample/tea-art.ts"
+    "modules/design/app/compose/sample/tea-art.ts",
+    "modules/design/ui/src/view/Opening.tsx"
    ],
    "selectors": [
     {
@@ -7957,7 +7963,8 @@
     "Name the flow, choose platform, add saved versions and change order with Earlier or Later. Set the start, edit links and review the number of affected links before removing a screen",
     "Create flow or Save changes requires a valid changed draft. Storage rechecks project, added versions and original revision. Changed or uncertain saves require reopening and checking the saved flow",
     "Successful edits return to the chosen screen or a changed start. Undo edit can restore that prior document only while its saved revision matches. New flows have no prior document to restore",
-    "Replace version keeps the step identity, start, order and compatible links. Existing comments remain on the original capture"
+    "Replace version keeps the step identity, start, order and compatible links. Existing comments remain on the original capture",
+    "Earlier and Later reorder the selection. Set as start and Remove screen each have a full row to keep the two actions separate"
    ],
    "keyboard": [
     "Mod+Enter saves. Mod+Z outside an input undoes a draft edit. Cancel on a dirty draft offers Keep editing or Discard changes"
@@ -8137,6 +8144,10 @@
     {
      "kind": "class",
      "value": "hq-canvas-component-mark"
+    },
+    {
+     "kind": "class",
+     "value": "hq-canvas-placement"
     }
    ],
    "states": [
@@ -8149,7 +8160,8 @@
     "Fitted component and motion frames use scalable symbols with accessible names and title inspection",
     "Plain click on one selected screen narrows the selection on release. A drag moves the selection together. The board flushes its position on departure",
     "Select saved screens and use Create flow or Shift+F to edit their exact versions in selection order. Saving leaves board links intact",
-    "A plain click selects a single screen on release. Dragging a selected screen keeps the selection together. A focused flow controls Play from here."
+    "A plain click selects a single screen on release. Dragging a selected screen keeps the selection together. A focused flow controls Play from here.",
+    "Placement feedback appears in the board status bar. Undo applies to that placement only. Escape dismisses the focused notice and a newer edit retires it"
    ],
    "keyboard": [
     "Space+drag pans. Shift extends. Arrows move 1 px or 10 with Shift. Mod+arrows resize. F2 renames",
@@ -16294,7 +16306,8 @@
     "modules/design/app/compose/screen-actions.ts",
     "modules/design/flows/src/views.ts",
     "modules/design/app/compose/screen-places.ts",
-    "modules/design/app/compose/project-resume.ts"
+    "modules/design/app/compose/project-resume.ts",
+    "modules/design/ui/src/view/Opening.tsx"
    ],
    "selectors": [
     {

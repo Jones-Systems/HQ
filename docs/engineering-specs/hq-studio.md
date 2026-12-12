@@ -100,6 +100,12 @@ and saved captures in their existing record and blob formats.
   the same natural order when older folders rotate out. Check the saved
   handle against immutable content and the exact project and filename.
   If ordering is unknown, keep the saved version and explain the hold.
+- Bind a child collection to the identity of its directory within the
+  selected folder. A same-name replacement requires a new explicit
+  connection. Prefer active subscriptions when a scan has limited space.
+  A stale image or release handle permits one new listing and a read of
+  the same collection after the subscription revision is checked. A
+  failed or uncertain storage write never triggers this recovery.
 - A selected version can start a saved flow or a quick walkthrough. Quick
   playback uses that version and the latest screen in each other view.
   Saving the walkthrough makes those choices explicit. Outline, map,

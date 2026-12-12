@@ -22,6 +22,8 @@ Screens/
 
 Loose PNGs work too. Change requests need the actual build or commit recorded as `sourceRevision` in `manifest.json`.
 
+If **Sync paused** appears, check that the original project folder is still there. A different folder with the same name needs a new connection. Restore the original and click **Refresh screens**, or choose **Stop syncing** and connect the replacement to the project you want. Your saved screens stay in HQ.
+
 ### Using a website
 
 1. For a new project, enter **Project name** and click **Create project**. Choose **Link a website**.
