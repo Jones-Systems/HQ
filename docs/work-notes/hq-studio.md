@@ -184,6 +184,24 @@ and freezes, and interrupt Revise while a competing editor saves. Keep
 all three open until their own checks pass. The creation race requires
 one winning draft even when both clients propose identical bytes.
 
+At `e0be519b` the desktop build and three Mac typechecks passed. Two
+review trials hit all 162 sampled week controls. Two walkthrough trials
+showed the full replacement ID and the project Inspiration journey passed
+all eight groups. Of 240 focused cases, the two-creator reservation test
+failed after the winning write. Its transport double returned no event
+history. The desktop and Linux diagnostics both passed with an explicit
+empty review stream. Check the committed response and the winning
+request identity again on the combined source.
+
+At `57886b29` the visual editor protects a pending edit on Quit. A new
+close trial enters a last character, requests Quit, verifies the veto
+and checks for zero automatic writes. It then saves explicitly and checks
+the exact mark after restart. The request store checks earlier continuation
+identities. It binds each new Revise operation to the digest and revision
+of the reviewed input. A changed draft survives an interrupted write.
+Verify that the export reads no private input records and that a competing
+editor can inspect both versions and close after a deliberate choice.
+
 The integration owner keeps synthetic captures in private evidence.
 Only inspected examples move to ignored PR media staging in the task
 checkout. Remove the staging copies after upload and reader verification.

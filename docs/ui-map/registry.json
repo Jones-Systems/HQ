@@ -3410,7 +3410,8 @@
     "Return to the calling project, board or flow with its selection. Back to playback resumes a walkthrough. Open in Requests leaves the section separately",
     "A verified saved screen supports a local visual edit and exact-version draft with no open website. An unavailable or incorrectly sized image cannot save a mockup",
     "Nested visual editing keeps the action row clear of confirmation notices as they appear and expire",
-    "Keyboard and pointer entry from Canvas can start a visual edit directly. Closing the mockup returns to the saved review, then to the original selection"
+    "Keyboard and pointer entry from Canvas can start a visual edit directly. Closing the mockup returns to the saved review, then to the original selection",
+    "A changed visual comment pauses Quit. Saving it adds a single entry to comment history. If the write cannot be confirmed, review the existing entry before making another change"
    ],
    "keyboard": [
     "Tab within the dialog. Escape or the caller’s return control closes it"
@@ -10149,7 +10150,9 @@
     "modules/design/app/compose/closure-views.tsx",
     "modules/design/app/sections/requests/Workbench.tsx",
     "modules/design/app/sections/requests/handoff.ts",
-    "modules/design/requests/ui/DraftConflict.tsx"
+    "modules/design/requests/ui/DraftConflict.tsx",
+    "modules/design/requests/src/session.ts",
+    "modules/design/requests/src/draft-save.ts"
    ],
    "selectors": [
     {
@@ -10239,7 +10242,8 @@
     "The draft references an exact saved version. Edit sources, destination, private attachments, annotations and clarifications before freezing. Freeze explains missing requirements and does not dispatch",
     "A manual handoff requires an unassigned request without selected attachments or prior delivery. Bound destinations and existing receipts belong in Runs",
     "The list and editor identify the saved view and version. Displayed save times include the Eastern zone abbreviation",
-    "A conflict preserves both texts for review. Choosing the newer draft never retries a write whose outcome is unknown"
+    "A conflict preserves both texts for review. Choosing the newer draft never retries a write whose outcome is unknown",
+    "If another editor has revised and frozen this request, review both drafts before discarding local changes. A later change to the saved draft invalidates that choice"
    ],
    "keyboard": [],
    "shared": [
@@ -10387,7 +10391,9 @@
     "modules/design/app/sections/requests/ReturnedComparison.tsx",
     "modules/design/app/sections/requests/returned-comparison.css",
     "modules/design/app/compose/returned-comparison.tsx",
-    "modules/design/app/compose/views/CompareView.tsx"
+    "modules/design/app/compose/views/CompareView.tsx",
+    "modules/design/requests/src/session.ts",
+    "modules/design/requests/src/store.ts"
    ],
    "selectors": [
     {
@@ -10475,7 +10481,8 @@
     "Record a manual return lists frozen versions with intent, baseline, other source and mark counts, and freeze time. A preferred request sorts first. Multiple choices require explicit selection. A new alternative invalidates an automatic choice",
     "Statements and optional artifact note stay separate by session, request, packet and digest. Missing packets, duplicates, invalid input and uncertain saves have holds. Reconcile unknown results before another attempt",
     "Save for packet blocks future sends of that packet and leaves its delivery status unchanged",
-    "The original comes from the frozen packet. An explicitly bound capture must match. For an unbound return choose a saved version from the same project. Closing Compare preserves the review draft"
+    "The original comes from the frozen packet. An explicitly bound capture must match. For an unbound return choose a saved version from the same project. Closing Compare preserves the review draft",
+    "An interrupted Revise can recover only from the checked input. A competing edit stays saved with a notice that the review was recorded. Recheck the draft before making a new decision"
    ],
    "keyboard": [
     "Use the frozen packet radios, Tab to the statements and artifact note, then the numbered save action. Close returns to the trigger"
@@ -11188,7 +11195,8 @@
     "Review the capture reference and included comments. An earlier description needs confirmation for a changed capture. Saving requires the current version, source revision, completed edits and nonempty description",
     "Save unsent request writes a local draft with references. Open Requests sets project context and selects the receipt only for its matching version. Neither action sends work",
     "Visual edit needs a loaded image, writable comments and no unfinished note edit. Edit mockup reopens a saved visual comment",
-    "Check Requests before resuming a pending proposal. Its reserved ID belongs to the capture, selected comments and description. Restoring that proposal can recover the original request. Copy any divergent text before clearing. An older pending proposal without an ID requires manual inspection"
+    "Check Requests before resuming a pending proposal. Its reserved ID belongs to the capture, selected comments and description. Restoring that proposal can recover the original request. Copy any divergent text before clearing. An older pending proposal without an ID requires manual inspection",
+    "A new mockup from a region protects its own changes during Quit. Saving clears only the region draft that opened it. A newer region comment stays available"
    ],
    "keyboard": [
     "Tab through review actions. Space toggles inclusion. Back to preview restores the workbench"
@@ -16578,6 +16586,11 @@
     {
      "kind": "text",
      "value": "Edit mockup"
+    },
+    {
+     "kind": "name",
+     "value": "Keep editing",
+     "role": "button"
     }
    ],
    "states": [
@@ -16585,7 +16598,8 @@
     "Save visual edit records a version-bound region comment. Reopening updates its note while retaining the original anchor and inclusion choice. The site and capture stay unchanged",
     "Missing pixels, incomplete input, a changed capture or a held save can block edits. A dirty close offers Keep editing or Discard draft",
     "Open from a saved capture without a live connection. A plain region can seed a new mockup without overwriting the comment. Reopening an existing mockup keeps its original region and targets one note",
-    "An explicit Canvas action opens a blank mockup once after the saved image and version are verified. A retry cannot launch a stale editor"
+    "An explicit Canvas action opens a blank mockup once after the saved image and version are verified. A retry cannot launch a stale editor",
+    "Quit holds a changed mockup open, including a partial field or a save still in progress. Save the edit or choose Cancel and confirm Discard draft before quitting again. A failed write keeps its recovery controls"
    ],
    "keyboard": [
     "Arrows move, Option+arrows resize and Shift steps by 10 px. Enter or Space acts on the board. Escape cancels a pending corner or drag. Undo and Redo have buttons"

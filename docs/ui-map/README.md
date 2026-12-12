@@ -5,7 +5,7 @@ Start here before changing HQ UI. Use the surface cards to trace an entry point 
 and [layout guide](https://github.com/Jones-Systems/Frontend-Development/blob/main/docs/guides/website-layout-and-verification.md).
 Those links require access to that private repository; its content is not copied here.
 
-**Source inventory.** This inventory follows the desktop source through `9959c67c`. See [isolated desktop trials](../work-notes/hq-studio.md#native-checkpoints) for the exact versions tested. It extends the `d8dc80c6` inventory of `e89a0897`. Current journeys are unverified. Earlier observations apply only to their named candidates. See [Evidence](#evidence).
+**Source inventory.** This inventory follows the desktop source through `53d8add0`. See [isolated desktop trials](../work-notes/hq-studio.md#native-checkpoints) for the exact versions tested. It extends the `d8dc80c6` inventory of `e89a0897`. Current journeys are unverified. Earlier observations apply only to their named candidates. See [Evidence](#evidence).
 
 First identify the host. [Desktop navigation](navigation.md) owns the shared rail. The [restricted browser preview](surfaces-shell.md#restricted-browser-preview) starts in Work and substitutes unavailable pages for Design and Wiki. The opt-in [Design sample](surfaces-design.md#design-sample-workspace) is an in-memory project experience. The [live workbench](design-chrome-interactive.md#live-preview-workbench) needs a supported desktop host and a usable source. A saved website address alone establishes neither hosting nor availability.
 
