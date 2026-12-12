@@ -107,14 +107,18 @@ async function request(ui, project, mark) {
   const draft = checkDraft(await readWork(ui), project, mark);
   await ui.shot('draft-receipt', { reveal: '.hqa-request [role="status"]' });
   await ui.click('.hqa-request button', 'Open in Requests');
+  await unsentEditor(ui, draft);
+  await ui.shot('unsent-request', { reveal: '.hqr-privacy[data-privacy="local-unsent"]' });
+  return draft;
+}
+
+export async function unsentEditor(ui, draft) {
   await ui.wait('matching private request in editor', expected => {
     const panel = document.querySelector('.hqr-panel[aria-labelledby="hqr-draft-title"]');
     return panel?.querySelector('.hqr-privacy[data-privacy="local-unsent"]')?.innerText.includes('Not sent')
       && panel.querySelector('.hqr-field input')?.value === expected.title
       && panel.querySelector('.hqr-field textarea')?.value === expected.intent;
   }, { title: draft.title, intent: draft.intent });
-  await ui.shot('unsent-request', { reveal: '.hqr-privacy[data-privacy="local-unsent"]' });
-  return draft;
 }
 
 export async function setupBoard({ ui, root, report, step, evidence }) {
@@ -179,7 +183,7 @@ export async function saveFlow(ui, project, playerId) {
   await ui.shot('saved-flow');
 }
 
-export async function journey(context) {
+export async function prepareDraft(context) {
   const { ui, report, step } = context;
   const { fixture, project, original, placed } = await setupBoard(context);
   const items = await step('Move, resize, rename and fit', () => editBoard(ui, project, placed, report));
@@ -206,6 +210,12 @@ export async function journey(context) {
     return mark;
   });
   const draft = await step('Prepare private request', () => request(ui, project, mark));
+  return { fixture, project, original, items, playerId, mark, draft };
+}
+
+export async function journey(context) {
+  const { ui, report, step } = context;
+  const { fixture, project, original, items, playerId, mark, draft } = await prepareDraft(context);
   const before = await step('Read back work before quit', async () => {
     await ui.click('button[aria-label="Change project (' + projectName + ')"]');
     await gallery(ui);

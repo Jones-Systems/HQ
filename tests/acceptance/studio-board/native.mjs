@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdir, stat } from 'node:fs/promises';
+import { lstat, mkdir, readFile, stat, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { BUSY, NAV, keyEvents } from '../../../tools/dev-preview/config.mjs';
@@ -11,13 +11,27 @@ import { identity, sha256 } from './fixture.mjs';
 
 // Share the acceptance runtime's detached groups and CDP socket ownership.
 // Retain the connection for real pointer drags and keyboard input across steps.
-export async function desktop({ repo, runtime, size, theme, evidence, report, signal }) {
+export async function desktop({ repo, runtime, size, theme, evidence, report, signal, plannerOrigin }) {
   for (const dir of ['tmp', 'home', 'config', 'cache', 'profile']) {
     await mkdir(join(runtime.root, dir), { mode: 0o700 });
   }
   const env = isolatedEnvironment(runtime.root, { PATH: process.env.PATH, LANG: 'en_US.UTF-8', TZ: 'UTC' });
   const profile = env.HQ_USER_DATA_DIR;
   const profileIdentity = await identity(profile);
+  const config = join(profile, 'service-config.json');
+  if (plannerOrigin !== undefined) {
+    assert.match(plannerOrigin, /^http:\/\/127\.0\.0\.1:\d+$/);
+    await writeFile(config, JSON.stringify({ work: plannerOrigin }), { flag: 'wx', mode: 0o600 });
+  }
+  async function checkProfile() {
+    assert.equal(await identity(profile), profileIdentity);
+    if (plannerOrigin === undefined) await assert.rejects(stat(config), { code: 'ENOENT' });
+    else {
+      assert.ok((await lstat(config)).isFile());
+      assert.ok(await readFile(config, 'utf8') === JSON.stringify({ work: plannerOrigin }), 'Unexpected service configuration');
+      await assert.rejects(lstat(join(profile, 'jones-code', 'profiles.json')), { code: 'ENOENT' });
+    }
+  }
   const wrapped = createLauncher(runtime, repo, env);
   const renderer = pathToFileURL(desktopRenderer(repo)).href;
   await startDisplay(wrapped, env, size);
@@ -47,8 +61,7 @@ export async function desktop({ repo, runtime, size, theme, evidence, report, si
   }
 
   async function isolated() {
-    assert.equal(await identity(profile), profileIdentity);
-    await assert.rejects(stat(join(profile, 'service-config.json')), { code: 'ENOENT' });
+    await checkProfile();
     assert.deepEqual(await probe(() => ({
       renderer: location.href.split('#')[0],
       node: typeof window.process !== 'undefined' || typeof window.require !== 'undefined',
@@ -68,8 +81,7 @@ export async function desktop({ repo, runtime, size, theme, evidence, report, si
   async function launch() {
     signal.throwIfAborted();
     assert(!child, 'Close the previous app before restart');
-    assert.equal(await identity(profile), profileIdentity);
-    await assert.rejects(stat(join(profile, 'service-config.json')), { code: 'ENOENT' });
+    await checkProfile();
     const started = performance.now();
     child = wrapped(electronBinary(repo), [desktopMain(repo), '--remote-debugging-address=127.0.0.1',
       '--remote-debugging-port=0', '--user-data-dir=' + profile], { stdio: ['ignore', 'ignore', 'pipe'] });
