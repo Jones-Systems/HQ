@@ -23,6 +23,22 @@ the fictional sample and follows a portrait into the Taste queue without
 rating it. Renderer resource entries and fixture ledgers give limited network
 observations. This journey does not exercise live services or installed builds.
 
+Append `--project` to the command to continue after leaving the sample. The
+driver creates two local projects and supplies a generated checkout PNG to
+the saved bookmark's file input for each one. It checks the prefilled source,
+submits each import, files both images in Review and links each to its own
+project. Only the linked screenshot should appear under **Add item → References**.
+The first project's placement must retain its exact reference, PNG digest and
+decoded pixels after the second import and another restart. Inspect the placed
+and restored captures and `report.project` alongside the original evidence.
+
+The OS chooser and packet importer are outside this path. The generated images
+are authorized for this test. Publication rights must remain unknown. Different
+pixels at the same address create a separate reference. The desktop library
+offers no unlink or in-place image replacement control, so this journey cannot
+verify invalidation of an existing pin. The [provider view test](../../../modules/design/app/compose/test/reference-canvas-view.test.tsx)
+covers removal of pixels on restriction and unlink through the library service.
+
 Look in the printed run directory for the PNGs, build inventory, logs and
 `report.json`. Require exit zero, a passing report, confirmed cleanup and a
 complete `.closure.json`. Inspect the light and dark portrait and Taste shots at

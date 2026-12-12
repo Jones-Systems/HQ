@@ -37,7 +37,7 @@ async function inspectPortrait(selector) {
   return { alt, digest, naturalWidth, naturalHeight, width, height, visible, objectFit, objectPosition, filter, opacity };
 }
 
-export async function journey(session, report, capture, guard) {
+export async function journey(session, report, capture, guard, withProject = false) {
   const call = async (method, ...args) => {
     guard();
     const start = performance.now();
@@ -84,14 +84,17 @@ export async function journey(session, report, capture, guard) {
     await see(references + '[aria-current="page"]');
     await see('.hq-refs');
   }
+  async function documentAt(key) {
+    const result = await read(key => window.hqServices.design.call('doc.get', { key }), key);
+    assert.ok(result.ok && result.value?.key === key, 'Missing ' + key);
+    return result.value;
+  }
   async function localReferences() {
     const keys = await read(() => window.hqServices.design.call('doc.list', { prefix: 'design/references/' }));
     assert.ok(keys.ok);
     if (keys.value.length === 0) return null;
     assert.deepEqual(keys.value, ['design/references/links'], 'No capture library or graph writes');
-    const result = await read(() => window.hqServices.design.call('doc.get', { key: 'design/references/links' }));
-    assert.ok(result.ok && result.value);
-    return result.value;
+    return documentAt('design/references/links');
   }
   async function linkDetail(name) {
     await see(viewer + ' h3', name);
@@ -125,9 +128,16 @@ export async function journey(session, report, capture, guard) {
     }
   }
   const noRemoteResources = async () => assert.equal(await read(() =>
-    performance.getEntriesByType('resource').filter(entry => /^https?:/i.test(entry.name)).length), 0);
+    performance.getEntriesByType('resource').filter(entry => /^(https?|wss?):/i.test(entry.name)).length), 0);
 
   const identity = await profileId();
+  async function restart(before) {
+    await call('restart');
+    const result = { before, after: await renderer(), sameProfile: await profileId() === identity };
+    assert.notEqual(result.after, before);
+    assert.ok(result.sameProfile);
+    return result;
+  }
   const before = await renderer();
   await call('media', { features: { 'prefers-reduced-motion': 'reduce', 'prefers-color-scheme': 'light' } });
   await see(offer, 'Explore the sample workspace');
@@ -191,10 +201,7 @@ export async function journey(session, report, capture, guard) {
   await noRemoteResources();
   check('Inert bookmark, rename, edit, star, collection and filters');
 
-  await call('restart');
-  report.restart = { before, after: await renderer(), sameProfile: await profileId() === identity };
-  assert.notEqual(report.restart.after, before);
-  assert.ok(report.restart.sameProfile);
+  report.restart = await restart(before);
   await see('.hq-refs, .hqp-gallery');
   if (await read(() => !!document.querySelector('.hqp-gallery'))) await openReferences();
   await click('.hq-refs-collection button[title="Review"]');
@@ -255,4 +262,17 @@ export async function journey(session, report, capture, guard) {
   assert.deepEqual(await localReferences(), stored);
   await noRemoteResources();
   check('Taste receives the same portrait, sample leaves durable references unchanged');
+
+  if (withProject) {
+    const { projectJourney } = await import('./project.mjs');
+    await projectJourney({ read, wait, see, click, field, key, card, screen, documentAt, restart, noRemoteResources,
+      async openSource() {
+        await openReferences();
+        await click('.hq-refs-collections button', 'All references');
+        await click(card(title));
+        await linkDetail(title);
+      },
+    }, report);
+    await noRemoteResources();
+  }
 }
