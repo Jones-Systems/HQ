@@ -461,7 +461,7 @@ describe('fixed argv, minimal environment, no shell', () => {
   });
 });
 
-describe('binding checks', { concurrency: 4 }, () => {
+describe('binding checks', () => {
   const files = [{ path: 'a.md', content: '# A' }];
 
   test('wrong, missing or look-alike remotes are unavailable', async () => {
@@ -546,15 +546,16 @@ describe('binding checks', { concurrency: 4 }, () => {
     const fake = join(scratch.root, `slow-git${counter++}`);
     writeExecutable(fake, `#!/bin/sh\necho $$ > '${pidFile}'\nexec sleep 30\n`);
     const started = Date.now();
-    const source = createNodeGitObjectSource(profile(r.gitDir), { gitExecutable: fake, commandTimeoutMs: 200 });
+    const source = createNodeGitObjectSource(profile(r.gitDir), { gitExecutable: fake, commandTimeoutMs: 300 });
     assert.deepEqual(await source.resolvePin(), { ok: false, reason: 'unavailable' });
     assert.ok(Date.now() - started < 5000);
     const pid = Number(readFileSync(pidFile, 'utf8').trim());
+    assert.ok(Number.isInteger(pid) && pid > 0, 'the slow process recorded its pid');
     assert.equal(await gone(pid), true, 'the timed-out process was killed');
   });
 });
 
-describe('batched blob reads against real Git', { concurrency: 4 }, () => {
+describe('batched blob reads against real Git', () => {
   const oracle = (gitDir: string, oid: string): Buffer => execFileSync('git', [`--git-dir=${gitDir}`, 'cat-file', 'blob', oid], { env: isolatedGitEnv(), maxBuffer: 16 * 1024 * 1024 });
   const sizes = [0, 1, 2, 255, 4096, 65_535, 65_536, 65_537, 200_000, 1_048_576, MAX_PAGE_BLOB_BYTES];
 
@@ -648,7 +649,7 @@ describe('batched blob reads against real Git', { concurrency: 4 }, () => {
     const r = simpleRepo;
     const fake = scriptedGit('read oid; exec sleep 30');
     const { spawn, spawns } = spawnRecorder();
-    const source = createNodeGitObjectSource(profile(r.gitDir), { gitExecutable: fake.executable, spawn, blobTimeoutMs: 200 });
+    const source = createNodeGitObjectSource(profile(r.gitDir), { gitExecutable: fake.executable, spawn, blobTimeoutMs: 300 });
     const listing = await source.listTree(r.commit);
     assert.ok(listing.ok);
     if (!listing.ok) return;
@@ -656,7 +657,9 @@ describe('batched blob reads against real Git', { concurrency: 4 }, () => {
     const started = Date.now();
     assert.deepEqual(await source.readBlob(oid, MAX_PAGE_BLOB_BYTES), { ok: false, reason: 'unavailable' });
     assert.ok(Date.now() - started < 5000);
-    assert.equal(await gone(Number(readFileSync(fake.pidFile, 'utf8').trim())), true, 'the stalled child was killed');
+    const pid = Number(readFileSync(fake.pidFile, 'utf8').trim());
+    assert.ok(Number.isInteger(pid) && pid > 0, 'the stalled child recorded its pid');
+    assert.equal(await gone(pid), true, 'the stalled child was killed');
     assert.equal((await source.readBlob(oid, MAX_PAGE_BLOB_BYTES)).ok, true);
     assert.equal(spawns.length, 2);
   });
@@ -723,7 +726,7 @@ describe('batched blob reads against real Git', { concurrency: 4 }, () => {
   test('the child is closed after the idle period and a later read starts a new one', async () => {
     const r = simpleRepo;
     const { spawn, spawns } = spawnRecorder();
-    const source = createNodeGitObjectSource(profile(r.gitDir), { spawn, batchIdleMs: 50 });
+    const source = createNodeGitObjectSource(profile(r.gitDir), { spawn, batchIdleMs: 100 });
     const listing = await source.listTree(r.commit);
     assert.ok(listing.ok);
     if (!listing.ok) return;
@@ -1046,24 +1049,22 @@ describe('batch protocol with controlled children', () => {
     assert.equal(bodyOf(await after), 'again');
   });
 
-  test('the per-read timeout runs from the write of that request, not from the time spent waiting in line', async (t) => {
-    t.mock.timers.enable({ apis: ['setTimeout'] });
+  test('the per-read timeout runs from the write of that request, not from the time spent waiting in line', async () => {
     const { spawn, made } = fakeSpawner();
-    const source = sourceOver(spawn, { blobTimeoutMs: 300 });
+    const source = sourceOver(spawn, { blobTimeoutMs: 140 });
     const first = source.readBlob(OID, 1000);
     const second = source.readBlob(OID2, 1000);
     await written(made, 0, 1);
-    t.mock.timers.tick(150);
+    await sleep(75);
     made[0]?.data(frame(OID, 'quick'));
     assert.equal(bodyOf(await first), 'quick');
     await written(made, 0, 2);
-    t.mock.timers.tick(150); // 300 ms since the first write, 150 since the second
+    await sleep(75); // 150 ms since the first write (> 140 ms), 75 ms since the second
     made[0]?.data(frame(OID2, 'slow but in time'));
     assert.equal(bodyOf(await second), 'slow but in time');
 
     const stalled = source.readBlob(OID, 1000);
     await written(made, 0, 3);
-    t.mock.timers.tick(300);
     assert.deepEqual(await stalled, { ok: false, reason: 'unavailable' });
     assert.equal(made[0]?.killed, 1);
   });
