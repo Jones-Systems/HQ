@@ -12,10 +12,10 @@ afterEach(() => { cleanup(); observedStatus.reset(); });
 
 const memory = () => { const values: Record<string, string> = {}; return { getItem: (key: string) => values[key] ?? null, setItem: (key: string, value: string) => { values[key] = value; } }; };
 
-function Harness({ target, onCategory }: { target: SettingsTarget; onCategory?: (label: string) => void }) {
+function Harness({ target, requestId = 0, onCategory }: { target: SettingsTarget; requestId?: number; onCategory?: (label: string) => void }) {
   const palette = usePalette(memory(), true);
   return <ToastStoreProvider store={createToastStore()}><DataSourcesProvider>
-    <ServiceSettings onClose={vi.fn()} target={target} palette={palette} dark {...(onCategory ? { onCategory } : {})} />
+    <ServiceSettings onClose={vi.fn()} target={target} requestId={requestId} palette={palette} dark {...(onCategory ? { onCategory } : {})} />
   </DataSourcesProvider></ToastStoreProvider>;
 }
 
@@ -28,6 +28,17 @@ it('opens Appearance for the Dark palette place, moves focus to that row’s hea
   await waitFor(() => expect(document.activeElement).toBe(row.querySelector('h3')));
   expect(document.activeElement?.textContent).toBe('Dark palette');
   expect(row.classList.contains('hq-flash')).toBe(true);
+});
+
+it('revisits the same palette target without refocusing on ordinary renders', async () => {
+  const view = render(<Harness target="theme" requestId={1} />);
+  await waitFor(() => expect(document.activeElement?.textContent).toBe('Color theme'));
+  const category = screen.getByRole('button', { name: 'Appearance' });
+  category.focus();
+  view.rerender(<Harness target="theme" requestId={1} />);
+  expect(document.activeElement).toBe(category);
+  view.rerender(<Harness target="theme" requestId={2} />);
+  await waitFor(() => expect(document.activeElement?.textContent).toBe('Color theme'));
 });
 
 it('opens the Theme row the same way', async () => {

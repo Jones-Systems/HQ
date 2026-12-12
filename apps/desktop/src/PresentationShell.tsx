@@ -9,6 +9,7 @@ import { domainView } from '../../../modules/social/nav/brand';
 import { parseSocialDestination } from '../../../modules/social/nav/routes';
 import { parseWorkDestination } from '../../../modules/work/nav/routes';
 import { deactivateDesktopPreview, overlayDesktopPreview, selectDesktopProject, subscribeDesktopProject } from './interactive-runtime';
+import type { DesignQuickOpen } from './design-search';
 import { ServiceSettings } from './ServiceSettings';
 import { usePalette } from './appearance/usePalette';
 import { DataSourcesProvider, WIKI_VISIT_EVENT, useDataSources } from './settings/DataSources';
@@ -44,7 +45,7 @@ const noSubscription = () => () => {};
 
 export interface PresentationShellProps {
   modules: Readonly<Record<DomainId, ComponentType<ModulePort>> & {
-    design: ComponentType<ModulePort> & { readonly designNavigation?: DesignNavigation };
+    design: ComponentType<ModulePort> & { readonly designNavigation?: DesignNavigation; readonly designQuickOpen?: DesignQuickOpen };
   }>;
   presentation: ModulePresentation;
   referenceProviders: readonly ReferenceProvider[];
@@ -99,6 +100,7 @@ function WorkspaceApp({ modules, presentation, referenceProviders }: Presentatio
     }
   }, [drawerOpen, narrow]);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [settingsRequest, setSettingsRequest] = useState(0);
   const [settingsTarget, setSettingsTarget] = useState<SettingsTarget>(null);
   const [settingsCategory, setSettingsCategory] = useState<string | null>(null);
   const settingsOpener = useRef<HTMLElement | null>(null);
@@ -108,7 +110,7 @@ function WorkspaceApp({ modules, presentation, referenceProviders }: Presentatio
     const trigger = opener ?? (document.activeElement instanceof HTMLElement ? document.activeElement : null);
     settingsOpener.current = trigger?.closest('.shell-tree-sheet')
       ? shellRef.current?.querySelector<HTMLElement>('[data-rail-item="settings"]') ?? null : trigger;
-    navigateWithTransition(() => { setSettingsTarget(target); setSettingsOpen(true); }, 'forward');
+    navigateWithTransition(() => { setSettingsTarget(target); setSettingsRequest(n => n + 1); setSettingsOpen(true); }, 'forward');
   };
   const closeSettings = () => navigateWithTransition(() => setSettingsOpen(false), 'back');
   useEffect(() => { void overlayDesktopPreview(settingsOpen); }, [settingsOpen]);
@@ -296,10 +298,11 @@ function WorkspaceApp({ modules, presentation, referenceProviders }: Presentatio
       </main>
       <GettingStarted storage={storage} domain={state.domain} settingsOpen={settingsOpen} onNavigate={choose} fill={fill} />
       {settingsOpen && <ServiceSettings config={window.hqServices?.config} onClose={closeSettings} onCategory={setSettingsCategory} storage={storage}
-        target={settingsTarget} appearance={appearance} onAppearanceChange={setAppearance} palette={palette} dark={theme === 'dark'} />}
+        target={settingsTarget} requestId={settingsRequest} appearance={appearance} onAppearanceChange={setAppearance} palette={palette} dark={theme === 'dark'} />}
     </div>
     <CommandPalette domain={state.domain} destinations={state.destinations} settingsOpen={settingsOpen}
       designPlaces={design ? places : undefined}
+      designQuickOpen={modules.design?.designQuickOpen ? { source: modules.design.designQuickOpen, context } : undefined}
       projectId={context.id} appearance={appearance} references={references} storage={storage} hostCommands={settingsOpen ? [] : hostCommands}
       returnFrame={returnFrame ? { label: returnFrame.context.label, onBack: goBack } : null}
       onNavigate={choose} onOpenSettings={openSettings} onAppearance={next => changeAppearance(next, false)}

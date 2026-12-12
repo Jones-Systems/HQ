@@ -22,6 +22,7 @@ import { rememberDestination, type DesignNavigation, type DesignNavigationSnapsh
 import { createDeactivate, guardedLocalStorage } from './compose/session.ts';
 import './compose/chrome-reset.css';
 import { createBridgeWorkspaceDocuments } from './compose/bridge-documents.ts';
+import { createDesignQuickOpen } from './compose/quick-open.ts';
 import { createDesignReferenceReads } from './compose/reference-reads.ts';
 import { createDesignWorkspace } from './compose/workspace.ts';
 import { cancelPlacement } from './compose/screen-actions.ts';
@@ -40,6 +41,7 @@ export function createDesignComposition(ports: DesignRuntimePorts = {}, { projec
   const referenceReads = createDesignReferenceReads(documents);
   const domain = createProductionDesignDomain({ storage: guardedLocalStorage(), startInspectorClosed: projectFirst });
   const session = createDesignSession();
+  const designQuickOpen = createDesignQuickOpen(documents, workspace, session, createDesignReferenceReads);
   let sample: typeof domain | null = null;
   const listeners = new Set<() => void>();
   let snapshot: DesignNavigationSnapshot = { source: domain.navSource, sampleDestination: null, activeProject: null };
@@ -86,7 +88,7 @@ export function createDesignComposition(ports: DesignRuntimePorts = {}, { projec
   }
   const Component: ComponentType<ModulePort> = (props) => createElement(DesignSessionProvider, { session, durable: workspace }, createElement(SessionChrome, props));
   // Optional capability on the actual module entry. The restricted browser composition supplies no such entry.
-  const composed: DesignDomain<ComponentType<ModulePort>> = { ...domain, Component: Object.assign(Component, { designNavigation }) };
+  const composed: DesignDomain<ComponentType<ModulePort>> = { ...domain, Component: Object.assign(Component, { designNavigation, designQuickOpen }) };
   const flush = createDeactivate(composed);
   return {
     designDomain: composed,

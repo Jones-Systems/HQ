@@ -26,7 +26,7 @@ const categoryFor = (target: SettingsTarget): SettingsCategory =>
 const highlightFor = (target: SettingsTarget): DataSource | null => (target === 'social' || target === 'work' || target === 'wiki' ? target : null);
 
 /** Existing endpoint values stay in native configuration and are never read into this page. */
-export function ServiceSettings({ config, onClose, onCategory, target = null, appearance = 'system', onAppearanceChange, palette, dark = false, storage }: {
+export function ServiceSettings({ config, onClose, onCategory, target = null, requestId = 0, appearance = 'system', onAppearanceChange, palette, dark = false, storage }: {
   /** Where the shell keeps its small stored preferences; Overview reads the Getting started state from it. */
   storage?: StoragePort;
   config?: ServiceConfigTransport;
@@ -35,6 +35,7 @@ export function ServiceSettings({ config, onClose, onCategory, target = null, ap
   /** Tells the shell which category is open, for the "Settings › Category" crumb. */
   onCategory?: (label: string) => void;
   target?: SettingsTarget;
+  requestId?: number;
   appearance?: Appearance; onAppearanceChange?: (value: Appearance) => void;
   /** Dark palette presets and colour edits; `dark` is the resolved theme the palette applies to. */
   palette?: PaletteController; dark?: boolean;
@@ -53,7 +54,7 @@ export function ServiceSettings({ config, onClose, onCategory, target = null, ap
   const descriptions = useId();
 
   useEffect(() => { title.current?.focus(); }, []);
-  useEffect(() => { setCategory(categoryFor(target)); setHighlight(highlightFor(target)); setAnchor(placeOf(target)?.anchor ?? null); }, [target]);
+  useEffect(() => { setCategory(categoryFor(target)); setHighlight(highlightFor(target)); setAnchor(placeOf(target)?.anchor ?? null); }, [target, requestId]);
   // A new category starts at the top and puts focus on its heading; the first render keeps focus on the page title.
   useEffect(() => {
     if (firstRender.current) { firstRender.current = false; return; }
@@ -62,7 +63,7 @@ export function ServiceSettings({ config, onClose, onCategory, target = null, ap
   }, [category, headingId]);
   useEffect(() => {
     if (highlight && category !== 'overview') document.getElementById(`settings-${highlight}`)?.scrollIntoView?.({ block: 'nearest' });
-  }, [highlight, category]);
+  }, [highlight, category, requestId]);
 
   // The row may mount a moment after its category (Updates and the Wiki read their state first), so look for it a few times.
   useEffect(() => {
@@ -81,9 +82,9 @@ export function ServiceSettings({ config, onClose, onCategory, target = null, ap
     };
     arrive();
     return () => window.clearTimeout(timer);
-  }, [anchor, category]);
+  }, [anchor, category, requestId]);
 
-  const open = (next: SettingsCategory, row: DataSource | null = null) => { setHighlight(row); setCategory(next); };
+  const open = (next: SettingsCategory, row: DataSource | null = null) => { setAnchor(null); setHighlight(row); setCategory(next); };
   const onNavKey = (event: KeyboardEvent<HTMLElement>) => {
     const step = event.key === 'ArrowDown' || event.key === 'ArrowRight' ? 1 : event.key === 'ArrowUp' || event.key === 'ArrowLeft' ? -1 : 0;
     const items = [...(nav.current?.querySelectorAll<HTMLButtonElement>('button') ?? [])];
@@ -131,7 +132,7 @@ export function ServiceSettings({ config, onClose, onCategory, target = null, ap
           {category === 'overview' ? <Overview headingId={headingId} project={project} onManage={open} {...(storage ? { storage } : {})} />
             : category === 'services' ? <ServicesPanel headingId={headingId} config={config} selected={highlight === 'social' || highlight === 'work' ? highlight : null} />
             : category === 'wiki' ? <WikiPanel headingId={headingId} admin={window.hqServices?.wikiAdmin} selected={highlight === 'wiki'} />
-            : category === 'projects' ? <ProjectSources headingId={headingId} />
+            : category === 'projects' ? <ProjectSources headingId={headingId} project={project} />
             : category === 'updates' ? <Updates headingId={headingId} />
             : <AppearancePanel headingId={headingId} appearance={appearance} onAppearanceChange={onAppearanceChange} palette={palette} dark={dark} />}
         </div>
