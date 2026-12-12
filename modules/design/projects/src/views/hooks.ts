@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type RefObject } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type RefObject } from 'react';
 import type { PreviewRef } from '../contract.ts';
 import type { ProjectsController, ProjectsSnapshot } from '../controller.ts';
 import type { LoadState, Priority, ThumbnailLoader } from '../loader.ts';
@@ -93,55 +93,6 @@ export function useSize(element: RefObject<HTMLElement | null>, fallback: { read
     return () => observer.disconnect();
   }, [element, fallback.width, fallback.height]);
   return size;
-}
-
-// ------------------------------------------------------------------ motion
-
-/** Milliseconds of a duration token as the document resolves it (0 under reduced motion), or 0 when unset. */
-export function tokenMs(element: Element | null, name: string): number {
-  if (!element || typeof getComputedStyle !== 'function') return 0;
-  const raw = getComputedStyle(element).getPropertyValue(name).trim();
-  const value = Number.parseFloat(raw);
-  if (!Number.isFinite(value)) return 0;
-  return raw.endsWith('ms') ? value : raw.endsWith('s') ? value * 1000 : 0;
-}
-
-/** Margin after the longest move, matching how long the shared Presence waits for an exit. */
-const SETTLE_MARGIN_MS = 80;
-
-/**
- * True for the length of one `slow` move after `signature` changes (never on the first render). Cells use it to turn
- * their `transform` transition and enter animation on only while the list reflows, so scrolling, first layout and
- * live resizing stay instant. The window length comes from the motion token, so it is zero under reduced motion.
- */
-export function useReflowWindow(signature: string, host: RefObject<HTMLElement | null>): boolean {
-  const [current, setCurrent] = useState(signature);
-  const [active, setActive] = useState(false);
-  if (current !== signature) {
-    setCurrent(signature);
-    setActive(true);
-  }
-  useEffect(() => {
-    if (!active) return undefined;
-    const length = tokenMs(host.current, '--hq-duration-slow');
-    const timer = setTimeout(() => setActive(false), length > 0 ? length + SETTLE_MARGIN_MS : 0);
-    return () => clearTimeout(timer);
-  }, [active, current, host]);
-  return active;
-}
-
-/** Marks one id as "just changed" for a short time, so its card plays `hq-flash` once. */
-export function useFlash(): { readonly id: string | null; readonly flash: (id: string) => void } {
-  const [id, setId] = useState<string | null>(null);
-  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  useEffect(() => () => { if (timer.current) clearTimeout(timer.current); }, []);
-  const flash = useCallback((next: string) => {
-    if (timer.current) clearTimeout(timer.current);
-    setId(next);
-    // Longer than the flash itself, so the class is gone before any later remount could replay it.
-    timer.current = setTimeout(() => setId(null), 1600);
-  }, []);
-  return { id, flash };
 }
 
 /** Nearest ancestor that scrolls vertically; Design's content area scrolls the whole section. */

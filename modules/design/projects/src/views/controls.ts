@@ -1,4 +1,4 @@
-import { createElement as h, useCallback, useId, useRef, useState, type ReactNode } from 'react';
+import { createElement as h, useCallback, useId, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 
 export interface ActionButtonProps {
   readonly label: string;
@@ -21,8 +21,18 @@ export interface ActionButtonProps {
  */
 export function ActionButton({ label, variant = 'secondary', onClick, reason, busy = false, busyLabel, icon, expanded, controls, className, buttonRef }: ActionButtonProps) {
   const reasonId = useId();
+  const [dismissed, setDismissed] = useState(false);
   const unavailable = reason !== undefined;
-  return h('span', { className: 'hqp-action' },
+  return h('span', {
+    className: 'hqp-action', 'data-dismissed': dismissed || undefined,
+    onPointerEnter: () => setDismissed(false), onFocus: () => setDismissed(false),
+    onKeyDown: (event: KeyboardEvent) => {
+      if (unavailable && !dismissed && event.key === 'Escape') {
+        event.stopPropagation();
+        setDismissed(true);
+      }
+    },
+  },
     h('button', {
       ref: buttonRef, type: 'button', className: `hq-btn hq-btn--${variant}${className ? ` ${className}` : ''}`,
       'aria-disabled': unavailable || undefined, 'aria-describedby': unavailable ? reasonId : undefined,

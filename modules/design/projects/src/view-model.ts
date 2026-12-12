@@ -57,10 +57,10 @@ export function filterControls(input: { readonly projects: number; readonly sour
   return {
     bar,
     search: bar,
-    origin: bar && input.projects > 0 && input.sources > 0,
-    host: bar && input.hosts >= 2,
-    freshness: bar && input.sources > 0,
-    group: bar && input.sources > 0,
+    origin: bar && ((input.projects > 0 && input.sources > 0) || input.filters.origin !== 'all'),
+    host: bar && (input.hosts >= 2 || input.filters.hosts.length > 0),
+    freshness: bar && (input.sources > 0 || input.filters.freshness.length > 0),
+    group: bar && (input.sources > 0 || input.filters.groupBy !== 'origin'),
     sort: bar && total >= 2,
   };
 }

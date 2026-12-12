@@ -1,4 +1,4 @@
-import { createElement as h } from 'react';
+import { createElement as h, useState } from 'react';
 import type { PreviewRef } from '../contract.ts';
 import type { Priority, ThumbnailLoader } from '../loader.ts';
 import { useThumbnail } from './hooks.ts';
@@ -10,7 +10,7 @@ export interface CaptureFrameProps {
   readonly priority: Priority;
   /** False until the grid is measured, so a provisional first layout requests nothing. */
   readonly live?: boolean;
-  /** `cover` fills the frame (project covers); `contain` keeps the whole capture visible. */
+  /** Keep every capture visible by default, including tall phone screens. */
   readonly fit?: 'cover' | 'contain';
   readonly empty?: string;
 }
@@ -19,16 +19,35 @@ export interface CaptureFrameProps {
  * A capture's frame. While the image loads the frame shows a placeholder; when it arrives it replaces the placeholder
  * as a cut. Neither the image nor anything around it gets a filter, blend mode, opacity or animation.
  */
-export function CaptureFrame({ loader, preview, priority, live = true, fit = 'cover', empty = 'No preview' }: CaptureFrameProps) {
+export function CaptureFrame({ loader, preview, priority, live = true, fit = 'contain', empty = 'No preview' }: CaptureFrameProps) {
   const ui = useProjectsUi();
   const state = useThumbnail(loader, live ? preview : undefined, priority);
-  if (!preview) return h('span', { className: 'hqp-frame hqp-frame-empty', 'aria-hidden': true }, h('span', { className: 'hqp-frame-note' }, empty));
+  const [failed, setFailed] = useState<string | null>(null);
+  const [intrinsic, setIntrinsic] = useState<{ digest: string; ratio: number } | null>(null);
+  if (!preview || state.status === 'error' || failed === preview.digest) {
+    return h('span', { className: 'hqp-frame hqp-frame-empty', 'data-digest': preview?.digest },
+      h('svg', { width: 32, height: 32, viewBox: '0 0 32 32', 'aria-hidden': true, focusable: false, fill: 'none', stroke: 'currentColor', strokeWidth: 1.5, strokeLinecap: 'round', strokeLinejoin: 'round' },
+        h('path', { d: 'M7 22H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v1' }),
+        h('rect', { x: 9, y: 10, width: 20, height: 18, rx: 3 }),
+        h('path', { d: 'm10 24 5-5 4 4 4-4 5 5' }), h('circle', { cx: 22.5, cy: 15.5, r: 1.5 })),
+      h('span', { className: 'hqp-frame-note' }, preview ? 'Preview unavailable' : empty));
+  }
   if (state.status === 'ready') {
+    // Fit the invariant artwork matte to the raster. The surrounding mount belongs to the chrome.
+    const ratio = intrinsic?.digest === preview.digest ? intrinsic.ratio : preview.w && preview.h ? preview.w / preview.h : null;
     return h('span', { className: `hqp-frame hqp-frame-${fit}`, 'data-digest': preview.digest },
-      h('span', { className: 'hqp-reveal', 'data-hq-content': 'captured' },
-        h('img', { className: 'hqp-thumb', src: state.value, alt: '', decoding: 'async', draggable: false,
+      h('span', { className: 'hqp-reveal', 'data-hq-content': 'captured',
+        style: fit === 'contain' && ratio ? { width: `min(100%, ${ratio * 100}cqh)`, height: `min(100%, ${100 / ratio}cqw)` } : undefined },
+        h('img', { key: preview.digest, className: 'hqp-thumb', src: state.value, alt: '', decoding: 'async', draggable: false,
+          onLoad: (event: { currentTarget: HTMLImageElement }) => {
+            const { naturalWidth, naturalHeight } = event.currentTarget;
+            if (naturalWidth && naturalHeight && naturalWidth / naturalHeight !== ratio) {
+              setIntrinsic({ digest: preview.digest, ratio: naturalWidth / naturalHeight });
+            }
+          },
+          onError: () => setFailed(preview.digest),
           ...(preview.w && preview.h ? { width: preview.w, height: preview.h } : {}) })));
   }
-  return h('span', { className: `hqp-frame hqp-frame-${state.status}`, 'aria-hidden': true, 'data-digest': preview.digest },
-    state.status === 'error' ? h('span', { className: 'hqp-frame-note' }, 'Preview unavailable') : h(ui.Skeleton, { shape: 'block', className: 'hqp-skeleton' }));
+  return h('span', { className: 'hqp-frame hqp-frame-pending', 'aria-hidden': true, 'data-digest': preview.digest },
+    h(ui.Skeleton, { shape: 'block', className: 'hqp-skeleton' }));
 }

@@ -31,14 +31,28 @@ export interface GridLayout {
   readonly blocks: readonly GridBlock[];
 }
 
-export function layoutGrid(groups: readonly GalleryGroup[], metrics: GridMetrics): GridLayout {
-  const width = Math.max(metrics.minTileWidth, metrics.width);
+function gridColumns(metrics: Pick<GridMetrics, 'minTileWidth' | 'width' | 'gap'>) {
+  const width = Math.max(0, metrics.width);
   const columns = Math.max(1, Math.floor((width + metrics.gap) / (metrics.minTileWidth + metrics.gap)));
   const tileWidth = (width - metrics.gap * (columns - 1)) / columns;
+  return { columns, tileWidth };
+}
+
+/** The caption reserves two lines at the current text size. Artwork keeps the same height across each row. */
+export function galleryMetrics(width: number, single: boolean, text: { width: number; height: number }): GridMetrics {
+  const sizes = { width, minTileWidth: Math.max(196, text.width * 15), gap: 16 };
+  const { tileWidth } = gridColumns(sizes);
+  const artwork = Math.max(208, Math.min(284, Math.round(tileWidth * 1.15)));
+  return { ...sizes, tileHeight: artwork + 2 * text.height + 20, headerHeight: single ? 0 : Math.max(40, text.height + 16) };
+}
+
+export function layoutGrid(groups: readonly GalleryGroup[], metrics: GridMetrics): GridLayout {
+  const { columns, tileWidth } = gridColumns(metrics);
   const blocks: GridBlock[] = [];
   let y = 0;
   let row = 0;
   for (const group of groups) {
+    if (blocks.length > 0) y += metrics.gap;
     blocks.push({ type: 'header', key: `header:${group.key}`, group, y, height: metrics.headerHeight });
     y += metrics.headerHeight;
     group.items.forEach((item, index) => {
@@ -52,9 +66,36 @@ export function layoutGrid(groups: readonly GalleryGroup[], metrics: GridMetrics
     });
     const rows = Math.ceil(group.items.length / columns);
     row += rows;
-    y += rows * (metrics.tileHeight + metrics.gap) + (rows > 0 ? metrics.gap : 0);
+    if (rows > 0) y += rows * metrics.tileHeight + (rows - 1) * metrics.gap;
   }
   return { columns, tileWidth, totalHeight: y, blocks };
+}
+
+export type GridTile = Extract<GridBlock, { type: 'tile' }>;
+
+/** Navigate the full layout, including unmounted rows and partial rows at group boundaries. */
+export function galleryKeyTarget(tiles: readonly GridTile[], key: string, current: string, height: number): GridTile | undefined {
+  const index = tiles.findIndex((tile) => tile.key === current);
+  const tile = tiles[index];
+  if (!tile) return undefined;
+  if (key === 'Home') return tiles[0];
+  if (key === 'End') return tiles.at(-1);
+  if (key === 'ArrowLeft') return tiles[index - 1] ?? tile;
+  if (key === 'ArrowRight') return tiles[index + 1] ?? tile;
+  const page = key === 'PageUp' || key === 'PageDown';
+  if (!page && key !== 'ArrowUp' && key !== 'ArrowDown') return undefined;
+  const step = key === 'ArrowUp' || key === 'PageUp' ? -1 : 1;
+  const rows = page ? Math.max(1, Math.floor(height / tile.height)) : 1;
+  const row = tile.row + step * rows;
+  let nearest: GridTile | undefined;
+  // Read-only sources can have no opener. Bypass rows without buttons and find the closest column.
+  for (let cursor = index + step; cursor >= 0 && cursor < tiles.length; cursor += step) {
+    const other = tiles[cursor]!;
+    if (other.row === tile.row) continue;
+    if (nearest && nearest.row !== other.row && (nearest.row - row) * step >= 0) break;
+    if (!nearest || nearest.row !== other.row || Math.abs(other.x - tile.x) < Math.abs(nearest.x - tile.x)) nearest = other;
+  }
+  return nearest ?? tile;
 }
 
 function firstEndingAfter(blocks: readonly GridBlock[], top: number): number {
