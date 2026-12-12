@@ -97,8 +97,10 @@ export function verifyCapture(saved, projectId, site, png) {
   assert.equal(digest(png), capture.captureDigest);
   assert.deepEqual(version.thumbnail, { digest: capture.captureDigest, bytes: png.length, mediaType: 'image/png', w: viewport.w, h: viewport.h });
 
-  // Fixed, sorted keys for the native capture identity, including the separate fragment.
-  const binding = { captureDigest: capture.captureDigest, route, scroll: { x: 0, y: 0 }, sourceProjectId,
+  // This fresh local project owns the linked website. Its capture ID also pins
+  // the workspace, keeping an identical frame in another project independent.
+  assert.notEqual(projectId, sourceProjectId);
+  const binding = { captureDigest: capture.captureDigest, projectId, route, scroll: { x: 0, y: 0 }, sourceProjectId,
     sourceRevision: site.revision, state: fragment, viewport: { dpr: viewport.dpr, h: viewport.h, w: viewport.w } };
   assert.equal(version.id, 'capture-' + digest(JSON.stringify(binding)).slice(7));
   return version;
