@@ -1,11 +1,12 @@
 import { randomUUID } from 'node:crypto';
 import { realpath, stat } from 'node:fs/promises';
 import { isAbsolute } from 'node:path';
-import type { ScreenCollection, ScreenFolder, ScreenLibrary, SourceResult } from '@hq/contracts/catalog';
+import type { ScreenCollection, ScreenFolder, ScreenLibrary, ScreenReleaseQuery, ScreenReleaseResult, SourceResult } from '@hq/contracts/catalog';
 import { jsonStore } from './jones-code/storage.js';
 import { ReadersWriterGate } from './readers-writer-gate.js';
 import { keys, record } from './services.js';
-import { StudioBuildLibrary } from './studio-builds/index.js';
+import { segment } from './studio-builds/files.js';
+import { STUDIO_BUILD_LIMITS, StudioBuildLibrary } from './studio-builds/index.js';
 
 export interface SelectedFolder { readonly id: string; readonly label: string; readonly path: string }
 interface SavedFolder extends SelectedFolder { readonly identity: string }
@@ -13,6 +14,7 @@ export interface FolderIndex {
   readonly collections: readonly ScreenCollection[];
   readonly state: ScreenFolder['state'];
   read(id: string, digest: string): Promise<Uint8Array>;
+  order?(screen: ScreenReleaseQuery): ScreenReleaseResult | null;
 }
 interface Reader { readonly folder: SavedFolder; readonly index: FolderIndex; readonly digest: string }
 const MAX_FOLDERS = 8;
@@ -22,6 +24,14 @@ const unavailable = { ok: false, kind: 'unavailable' } as const;
 const invalid = { ok: false, kind: 'invalid' } as const;
 const stale = { ok: false, kind: 'stale' } as const;
 const validId = (id: unknown): id is string => typeof id === 'string' && /^[0-9a-f-]{36}$/u.test(id);
+const screenId = (id: unknown) => typeof id === 'string' && /^studio-screen-[a-f0-9]{64}$/u.test(id);
+
+function orderQuery(value: unknown): value is ScreenReleaseQuery {
+  if (!record(value) || !keys(value, ['id'], ['saved']) || !screenId(value.id)) return false;
+  const { saved } = value;
+  return !('saved' in value) || (record(saved) && keys(saved, ['id', 'order']) && screenId(saved.id)
+    && typeof saved.order === 'string' && segment(saved.order));
+}
 
 async function identity(path: string) {
   if (await realpath(path) !== path) throw Error('Folder changed');
@@ -54,11 +64,13 @@ async function scanFolder(folder: SelectedFolder): Promise<FolderIndex> {
       id: project.id, folderId: folder.id, title: project.title,
       screens: project.builds.flatMap(build => build.screens.map(screen => ({
         id: screen.id, key: screen.viewId, title: screen.title, route: screen.route, build: build.title, buildId: build.id,
+        ...(build.kind === 'build' ? { release: true as const } : {}),
         width: screen.w, height: screen.h, viewport: screen.viewport, digest: screen.digest, bytes: screen.bytes,
         ...(build.sourceRevision ? { revision: build.sourceRevision } : {}),
       }))),
     })),
     read: (id, digest) => library.read(id, digest),
+    order: ({ id, saved }) => library.order(id, saved),
   };
 }
 
@@ -114,6 +126,22 @@ export function createScreenFolderHost(userData: string, choose: () => Promise<s
           const bytes = await item.index.read(id, digest);
           if (bytes.byteLength > MAX_IMAGE || await identity(item.folder.path) !== item.folder.identity) return stale;
           return { ok: true, value: bytes };
+        });
+      }
+      if (route === 'studio.order') {
+        const { screens } = params;
+        if (!keys(params, ['screens']) || !Array.isArray(screens) || !screens.length
+          || screens.length > STUDIO_BUILD_LIMITS.files) return invalid;
+        const queries = Array.from(screens);
+        if (!queries.every(orderQuery)) return invalid;
+        return await gate.shared<SourceResult<ScreenReleaseResult[]>>(async () => {
+          const value: ScreenReleaseResult[] = [];
+          for (const screen of queries) {
+            const result = readers.get(screen.id)?.index.order?.(screen);
+            if (!result) return stale;
+            value.push(result);
+          }
+          return { ok: true, value };
         });
       }
       if (route === 'studio.choose') {

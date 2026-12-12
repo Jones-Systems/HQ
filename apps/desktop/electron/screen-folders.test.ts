@@ -3,7 +3,11 @@ import { mkdir, mkdtemp, rename, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { createHash } from 'node:crypto';
-import type { ScreenLibrary, SourceResult } from '@hq/contracts/catalog';
+import type { ScreenLibrary, ScreenLibraryTransport, SourceResult } from '@hq/contracts/catalog';
+import { createBridgeWorkspaceDocuments } from '../../../modules/design/app/compose/bridge-documents.ts';
+import { createProjectContentEvents } from '../../../modules/design/app/compose/content-events.ts';
+import { createMemoryTransport } from '../../../modules/design/app/compose/sample/memory-transport.ts';
+import { createScreenLibrary } from '../../../modules/design/app/compose/screen-library.ts';
 import { syntheticPng } from '../../../modules/design/projects/fakes/index.ts';
 import { createScreenFolderHost, type SelectedFolder } from './screen-folders';
 
@@ -56,6 +60,60 @@ it('projects late releases in reader order with stable opaque groups even when e
   expect(screens.map(screen => screen.buildId)).toEqual([screens[0]!.buildId, screens[0]!.buildId, head[0]!.buildId, head[0]!.buildId]);
   for (const screen of screens) expect(screen.buildId).toMatch(/^studio-build-[0-9a-f]{64}$/u);
   expect(JSON.stringify(screens)).not.toMatch(/ci-|private-first|\.png/u);
+  const id = screens[0]!.id;
+  const saved = { id: head[0]!.id, order: 'ci-10' };
+  expect(await host.call('studio.order', { screens: [{ id, saved }] })).toEqual({
+    ok: true, value: [{ id, order: 'ci-2', comparison: -1 }],
+  });
+  for (const order of ['.hidden', 'ci-2/other', '../ci-2', first, 'x'.repeat(256)]) {
+    expect(await host.call('studio.order', { screens: [{ id, saved: { ...saved, order } }] })).toEqual({ ok: false, kind: 'invalid' });
+  }
+  expect(await host.call('studio.order', { screens: Array(257).fill({ id }) })).toEqual({ ok: false, kind: 'invalid' });
+  await host.call('studio.forget', { folderId: library(await host.call('studio.list', {})).folders[0]!.id });
+  expect(await host.call('studio.order', { screens: [{ id }] })).toEqual({ ok: false, kind: 'stale' });
+});
+
+it('advances a connected view after source retention and ignores a late release with the same title and revision', async () => {
+  const { home, first, choose } = await fixture();
+  const builds = join(first, '.hq', 'builds');
+  async function publish(name: string, seed: number) {
+    const dir = join(builds, name);
+    await mkdir(dir, { recursive: true });
+    await writeFile(join(dir, 'manifest.json'), JSON.stringify({ title: 'Review', sourceRevision: 'same' }));
+    await writeFile(join(dir, 'Home.png'), syntheticPng(seed));
+  }
+  const memory = createMemoryTransport();
+  const records = createBridgeWorkspaceDocuments(memory.transport);
+  const events = createProjectContentEvents();
+  const open = () => createScreenLibrary(createScreenFolderHost(home, choose) as ScreenLibraryTransport, records, events);
+  await publish('ci-2', 2);
+  const initial = open();
+  await initial.choose();
+  expect(memory.writes()).toBe(0);
+  const row = initial.snapshot().collections[0]!;
+  const project = await initial.connect(row);
+  expect(project).toBeDefined();
+  const writes = memory.writes();
+  await rename(join(builds, 'ci-2'), join(home, 'retired'));
+  await publish('ci-02', 1);
+  const reopened = open();
+  await reopened.refresh();
+  expect(reopened.snapshot()).toMatchObject({ added: 0, problem: null });
+  expect(reopened.snapshot().covers.get(row.id)?.digest).toBe(row.screens[0]!.digest);
+  expect(memory.writes()).toBe(writes);
+  await publish('ci-10', 10);
+  await reopened.refresh();
+  expect(reopened.snapshot()).toMatchObject({ added: 1, problem: null });
+  const latest = reopened.snapshot().collections[0]!.screens.at(-1)!;
+  expect(reopened.snapshot().covers.get(row.id)?.digest).toBe(latest.digest);
+  expect(events.revision(project!.id)).toBe(2);
+  const keys = await records.listDocuments('design/projects/screen-order/');
+  expect(keys).toHaveLength(1);
+  const order = await records.getDocument(keys[0]!);
+  expect(JSON.stringify(order?.value)).not.toMatch(/private-first|\.png|Review|\/|same/u);
+  const after = memory.writes();
+  await open().refresh();
+  expect(memory.writes()).toBe(after);
 });
 
 it('remembers distinct native selections, discloses no folder path and duplicates no selection on reopen', async () => {
@@ -96,7 +154,7 @@ it('keeps the other source usable if a selected directory is replaced in place',
 
 it('refuses renderer paths, handles cancellation and preserves malformed storage', async () => {
   const { host, choose, first, home } = await fixture();
-  for (const route of ['studio.choose', 'studio.forget', 'studio.list', 'studio.image', 'studio.export']) {
+  for (const route of ['studio.choose', 'studio.forget', 'studio.list', 'studio.image', 'studio.order', 'studio.export']) {
     expect(await host.call(route, { path: first })).toEqual({ ok: false, kind: 'invalid' });
   }
   expect(choose).not.toHaveBeenCalled();

@@ -140,6 +140,10 @@ it('admits release nine within 256 candidates and returns whole releases in appe
   for (const build of builds) expect(build.screens).toHaveLength(31);
   const newest = builds.at(-1)!.screens[0]!;
   expect(newest.viewId).toBe(old.viewId);
+  expect(library.order(old.id)).toBeNull();
+  expect(library.order(newest.id, { id: old.id, order: 'ci-1' })).toEqual({ id: newest.id, order: 'ci-9', comparison: 1 });
+  expect(library.order(newest.id, { id: old.id, order: 'ci-0' })?.comparison).toBeNull();
+  expect(library.order(builds[0]!.screens[1]!.id, { id: old.id, order: 'ci-1' })?.comparison).toBeNull();
   await expect(library.read(newest.id, newest.digest)).resolves.toEqual(png(9));
   await expect(library.read(old.id, old.digest)).rejects.toThrow('Studio screen unavailable');
 });
@@ -184,6 +188,9 @@ it('reads only the selected .hq/builds series in natural ID order, even with tie
     ['build', 'rev-ci-02', ['Home']], ['build', 'rev-ci-2', ['Home']], ['build', 'rev-ci-10', ['Home']],
   ]);
   expect(project.builds.at(-1)!.screens[0]).toEqual(head);
+  const second = project.builds[1]!.screens[0]!;
+  expect(library.order(second.id, { id: first(result).id, order: 'ci-02' })?.comparison).toBe(1);
+  expect(library.order(second.id, { id: head.id, order: 'ci-10' })?.comparison).toBe(-1);
   expect(JSON.stringify(result)).not.toContain(dir);
   const screen = first(result);
   await expect(library.read(screen.id, screen.digest)).resolves.toEqual(png());
