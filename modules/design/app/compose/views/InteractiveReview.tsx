@@ -119,20 +119,21 @@ export function InteractiveReview({ snapshot, navigate, onBrowse, onMark, drafts
   const saveReason = needCapture ?? unavailable ?? (!selected.entry.revision ? 'This source needs a revision to save a request.'
     : changing || editDraft ? 'Save or cancel your comment edit first.'
     : draft?.pending ? 'Check Requests before continuing.'
-    : needsReview ? 'Confirm the description for this capture.'
+    : needsReview ? draft?.submission ? 'Capture the original view to check this request.' : 'Confirm the description for this capture.'
     : !proposal.trim() ? 'Describe the change first.'
     : included.length > LIMITS.list ? 'Choose up to ' + LIMITS.list + ' comments.' : null);
 
   const save = async () => {
     if (!version || !draft || saveReason) return;
-    await store.commit(draft, async () => {
+    await store.commit(draft, async submission => {
       const current = interactive.snapshot();
-      if (current.capture !== capture || current.selected !== selected || current.annotations?.snapshot.editor.document !== editor?.document) return 'refused';
-      const id = await interactive.createProposal(proposal, { version, annotationIds: included.map((mark) => mark.id) });
+      if (!submission || current.capture !== capture || current.selected !== selected
+        || current.annotations?.snapshot.editor.document !== editor?.document) return 'refused';
+      const id = await interactive.createProposal(proposal, { version, annotationIds: included.map((mark) => mark.id), submission });
       if (!id) return interactive.snapshot().held ? 'unknown' : 'refused';
       setReceipt({ id, version });
       return 'saved';
-    });
+    }, { version, marks: included });
   };
   const openRequests = () => {
     const project = catalogProject(selected);
@@ -262,17 +263,22 @@ export function InteractiveReview({ snapshot, navigate, onBrowse, onMark, drafts
     <section className="hqw-section" aria-label="Change request">
       <h3>Change request</h3>
       {needsReview ? <div className="hqw-stack">
-        <p role="status">{capture ? 'The capture changed. Check the description before using it here.'
+        <p role="status">{draft?.submission ? 'This proposal is linked to a different capture. Capture the same view to continue.'
+          : capture ? 'The capture changed. Check the description before using it here.'
           : 'This proposal belongs to a saved capture. Capture the same view to continue, or review it for another capture.'}</p>
         <textarea aria-label="Previous proposal" rows={3} value={proposal} readOnly />
       </div> : <textarea aria-label="Change proposal" placeholder="Describe the change you want" rows={3} maxLength={LIMITS.intent}
         value={proposal} readOnly={!!unavailable || draft?.pending} onChange={({ target }) => {
-          if (target.value) store.set({ kind: 'proposal', version, text: target.value, excluded, pending: false });
+          if (target.value || draft?.submission) store.set({ kind: 'proposal', version, text: target.value, excluded, pending: false });
           else if (draft) store.clear(draft);
           setReceipt(null);
         }} />}
+      {draft?.submission && !draft.pending && <p className="hqw-muted">
+        Saving checks the original capture, text and comments for request <code>{draft.submission.creationId.slice(-8)}</code>.
+        To start a different request, check Requests, copy your text, then clear this proposal.
+      </p>}
       {draft && !draft.pending && <div className="hqw-actions">
-        {needsReview && capture && <Button size="sm" disabled={!!unavailable}
+        {needsReview && capture && !draft.submission && <Button size="sm" disabled={!!unavailable}
           onClick={() => store.set({ ...draft, version, excluded })}>Use for this capture</Button>}
         <Button size="sm" variant="ghost" disabled={!!unavailable} onClick={() => store.clear(draft)}>Clear</Button>
       </div>}

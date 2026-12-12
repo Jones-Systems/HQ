@@ -1,15 +1,19 @@
-import { isIdText, type Point } from '../../annotations/src/contract.ts';
+import { isIdText, type AnnotationRef, type Point } from '../../annotations/src/contract.ts';
 import { isFiniteNumber } from '../../annotations/src/geometry.ts';
 import { LIMITS as MARK_LIMITS } from '../../annotations/src/validate.ts';
 import { PROJECTS_KEY_PREFIX, StorageConflictError, WORKSPACE_NAMESPACE, type ProjectStoragePort } from '../../projects/src/contract.ts';
 import { LIMITS } from '../../requests/src/validate.ts';
 import { DesignBridgeError } from './bridge-documents.ts';
 import { authoringDigest, canonicalize, sameCanonical } from './canonical.ts';
+import { PROPOSAL_ID, proposalDigest, type ProposalSubmission } from './interactive-authoring.ts';
 import { catalogProject, interactiveTarget, type InteractiveCatalogItem } from './runtime-ports.ts';
 import type { DesignWorkspace } from './workspace.ts';
 
 type Text = { readonly text: string; readonly pending: boolean };
-type Proposal = Text & { readonly kind: 'proposal'; readonly version: string | null; readonly excluded: readonly string[] };
+type Proposal = Text & {
+  readonly kind: 'proposal'; readonly version: string | null; readonly excluded: readonly string[];
+  readonly submission?: ProposalSubmission;
+};
 type Edit = Text & { readonly kind: 'edit'; readonly version: string; readonly id: string; readonly original: string };
 export type CommentDraft = Text & {
   readonly kind: 'comment'; readonly version: string; readonly tool: 'label' | 'box'; readonly points: readonly Point[];
@@ -39,9 +43,18 @@ const fields = (value: unknown, keys: string[]): value is Record<string, unknown
 function validEntry(value: unknown): value is Entry {
   if (!record(value) || typeof value.pending !== 'boolean') return false;
   const common = ['kind', 'version', 'text', 'pending'];
-  if (value.kind === 'proposal') return fields(value, [...common, 'excluded'])
-    && (value.version === null || version(value.version)) && text(value.text, LIMITS.intent)
-    && Array.isArray(value.excluded) && value.excluded.length <= MARK_LIMITS.annotations && value.excluded.every(isIdText);
+  if (value.kind === 'proposal') {
+    const keys = [...common, 'excluded'];
+    if ('submission' in value) {
+      keys.push('submission');
+      const attempt = value.submission;
+      if (!version(value.version) || !fields(attempt, ['creationId', 'digest'])
+        || typeof attempt.creationId !== 'string' || !PROPOSAL_ID.test(attempt.creationId)
+        || typeof attempt.digest !== 'string' || !/^sha256:[a-f0-9]{64}$/u.test(attempt.digest)) return false;
+    }
+    return fields(value, keys) && (value.version === null || version(value.version)) && text(value.text, LIMITS.intent)
+      && Array.isArray(value.excluded) && value.excluded.length <= MARK_LIMITS.annotations && value.excluded.every(isIdText);
+  }
   if (value.kind === 'edit') return fields(value, [...common, 'id', 'original'])
     && version(value.version) && isIdText(value.id) && text(value.text, MARK_LIMITS.note) && text(value.original, MARK_LIMITS.note);
   return value.kind === 'comment' && fields(value, [...common, 'tool', 'points'])
@@ -76,7 +89,7 @@ export function reviewDraftFor(workspace: DesignWorkspace, item: InteractiveCata
   if (existing) return existing;
   const durable = workspace.bridged && workspace.storageTag.status === 'workspace'
     && !!target && !!hostId && !!rootId && !!sourceProjectId && !!revision?.trim();
-  const store = createWriter(durable ? async () => {
+  const store = createWriter(item, durable ? async () => {
     const { storage, tag, content } = await workspace.contentFor(project);
     if (tag.status !== 'workspace' || content.projectId !== project.id) throw Error('Project unavailable');
     const scope = await authoringDigest(identity);
@@ -88,7 +101,7 @@ export function reviewDraftFor(workspace: DesignWorkspace, item: InteractiveCata
 
 type Binding = { storage: ProjectStoragePort; scope: string; key: string };
 type SaveResult = 'saved' | 'refused' | 'unknown';
-function createWriter(open: (() => Promise<Binding>) | null, release: () => void) {
+function createWriter(item: InteractiveCatalogItem, open: (() => Promise<Binding>) | null, release: () => void) {
   let state: Snapshot = { ...EMPTY, status: open ? 'loading' : 'memory', committing: false };
   let base = EMPTY;
   let revision: string | null = null;
@@ -191,22 +204,59 @@ function createWriter(open: (() => Promise<Binding>) | null, release: () => void
       update({ status: 'saving' });
       return flush();
     },
-    set(entry: Entry) { if (!draftHold(state)) replace(entry, entry); },
+    set(entry: Entry) {
+      if (draftHold(state)) return;
+      // Editing, including deleting every character, cannot detach a submitted proposal.
+      // Only an explicit Clear or a confirmed receipt retires the identity.
+      if (entry.kind === 'proposal') {
+        const previous = state.entries.find(old => old.kind === 'proposal');
+        if (previous?.pending && !previous.submission) return;
+        if (previous?.submission) {
+          replace(previous, { ...entry, version: previous.version, submission: previous.submission });
+          // Do not coalesce reviewed resume and an immediate Save back into the same pending
+          // document. The resume must still compete at the revision this window observed.
+          if (previous.pending && !entry.pending) void flush();
+          return;
+        }
+      }
+      replace(entry, entry);
+    },
     clear(entry: Entry) { if (!draftHold(state) && state.entries.includes(entry)) replace(entry, null); },
     nextNote(nextNote: string) { if (state.nextNote !== nextNote) change({ nextNote }, !nextNote); },
     // Fence an intentional save before entering Requests or Annotations. A crash or ambiguous
     // reply leaves the text for review and cannot silently create a second request or comment.
-    async commit(entry: Entry, action: () => Promise<SaveResult>) {
+    async commit(entry: Entry, action: (submission?: ProposalSubmission) => Promise<SaveResult>,
+      selection?: { readonly version: string; readonly marks: readonly AnnotationRef[] }) {
       if (draftHold(state) || entry.pending || !state.entries.includes(entry)) return;
       update({ committing: true });
       try {
-        const pending = { ...entry, pending: true };
+        let pending: Entry = { ...entry, pending: true };
+        if (entry.kind === 'proposal') {
+          const version = entry.version ?? selection?.version;
+          if (!version || (selection && selection.version !== version)) return 'refused';
+          let submission = entry.submission;
+          if (!submission) {
+            try {
+              const creationId = `request_${globalThis.crypto.randomUUID()}`;
+              submission = { creationId, digest: await proposalDigest(creationId, item, version, entry.text, selection?.marks ?? []) };
+            } catch {
+              if (state.status !== 'memory') update({ status: 'invalid' });
+              return 'refused';
+            }
+          }
+          pending = { ...entry, version, submission, pending: true };
+        }
         replace(entry, pending);
         await flush();
-        if (state.status !== 'saved' && state.status !== 'memory') { replace(pending, entry); return; }
-        const result = await action().catch(() => 'unknown' as const);
+        if (state.status !== 'saved' && state.status !== 'memory') {
+          if (!base.entries.includes(pending)) replace(pending, entry);
+          return;
+        }
+        const result = await action(pending.kind === 'proposal' ? pending.submission : undefined).catch(() => 'unknown' as const);
         if (result !== 'unknown') {
-          replace(pending, result === 'saved' ? null : entry);
+          // Another window may already be using this ID even if our own action stopped early.
+          const resumed = pending.kind === 'proposal' ? { ...pending, pending: false } : entry;
+          replace(pending, result === 'saved' ? null : resumed);
           await flush();
         }
         return result;

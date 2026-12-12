@@ -5,6 +5,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import type { CatalogEntry } from '@hq/contracts/catalog';
 import type { CaptureRecord, PreviewParams, PreviewSession, PreviewTransport, PreviewValues } from '@hq/contracts/preview';
 import { createBridgeWorkspaceDocuments } from '../bridge-documents.ts';
+import { authoringDigest } from '../canonical.ts';
 import { reviewDraftFor } from '../interactive-drafts.ts';
 import { previewIdentity } from '../preview-navigation.ts';
 import type { InteractiveCatalogItem } from '../runtime-ports.ts';
@@ -84,6 +85,174 @@ async function click(name: string) {
 async function leave({ drafts }: Awaited<ReturnType<typeof workbench>>) {
   await act(async () => { cleanup(); await drafts.flush(); });
 }
+
+const proposalText = 'Align the plan headings';
+
+async function capturedWorkbench(storage?: ReturnType<typeof createTransportDouble>) {
+  const bench = await workbench(true, storage);
+  await click('Capture');
+  await waitFor(() => {
+    expect(bench.workspace.interactive.snapshot().version).toBeTruthy();
+    expect(bench.workspace.interactive.snapshot().busy).toBe(false);
+    expect(bench.drafts.snapshot().status).toBe(storage ? 'saved' : 'ready');
+  });
+  return bench;
+}
+
+async function resumeBeforeCreate() {
+  const first = await capturedWorkbench();
+  const gate = Promise.withResolvers<void>();
+  const requests = first.workspace.closure.requests;
+  const create = requests.create;
+  const delayed = vi.spyOn(requests, 'create').mockImplementation(async init => {
+    await gate.promise;
+    return create(init);
+  });
+  fireEvent.change(screen.getByRole('textbox', { name: 'Change proposal' }), { target: { value: proposalText } });
+  await click('Save unsent request');
+  await waitFor(() => expect(delayed).toHaveBeenCalledTimes(1));
+  await leave(first);
+
+  const other = await capturedWorkbench(first.storage);
+  const pending = other.drafts.snapshot().entries[0]!;
+  if (pending.kind !== 'proposal' || !pending.submission) throw Error('Missing persisted submission before request creation');
+  const id = pending.submission.creationId;
+  expect(delayed.mock.calls[0]![0]).toMatchObject({ creationId: id });
+  expect(await other.workspace.closure.requests.store.listRequests()).toEqual([]);
+  await click('I checked, resume editing');
+  await act(async () => { await other.drafts.flush(); });
+  const finishFirst = async () => {
+    gate.resolve();
+    await waitFor(() => expect(first.drafts.snapshot().committing).toBe(false));
+    expect(first.drafts.snapshot().status).toBe('conflict');
+    expect(delayed).toHaveBeenCalledTimes(1);
+  };
+  return { other, id, finishFirst, create: vi.spyOn(other.workspace.closure.requests, 'create') };
+}
+
+it('reconciles a late creation after another window checked empty Requests and resumed', async () => {
+  const { other, id, finishFirst, create } = await resumeBeforeCreate();
+  await finishFirst();
+  const key = `design/requests/${id}/draft`;
+  const original = other.storage.documents.get(key);
+  expect(original?.value).toMatchObject({ requestId: id, intent: proposalText });
+  await click('Save unsent request');
+  expect((await screen.findByText(/Saved an unsent request/u)).querySelector('code')?.title).toBe(id);
+  await waitFor(() => expect(other.drafts.snapshot().committing).toBe(false));
+  expect(create).not.toHaveBeenCalled();
+  expect(other.storage.documents.get(key)).toBe(original);
+  expect(await other.workspace.closure.requests.store.listRequests()).toEqual([id]);
+  expect(other.drafts.snapshot().entries).toEqual([]);
+});
+
+it('uses the same create-only key when the reviewed save wins the race', async () => {
+  const { other, id, finishFirst, create } = await resumeBeforeCreate();
+  await click('Save unsent request');
+  await screen.findByText(/Saved an unsent request/u);
+  await waitFor(() => expect(other.drafts.snapshot().committing).toBe(false));
+  expect(create).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ creationId: id }));
+  const key = `design/requests/${id}/draft`;
+  const winner = other.storage.documents.get(key);
+  expect(winner?.value).toMatchObject({ requestId: id, intent: proposalText });
+  await finishFirst();
+  expect(other.storage.documents.get(key)).toBe(winner);
+  expect(await other.workspace.closure.requests.store.listRequests()).toEqual([id]);
+});
+
+it('refuses a receipt for a different source or different content at the expected request ID', async () => {
+  const { other, id, finishFirst, create } = await resumeBeforeCreate();
+  await finishFirst();
+  const key = `design/requests/${id}/draft`;
+  const original = other.storage.documents.get(key)!;
+  for (const field of ['source', 'intent']) {
+    const value = structuredClone(original.value) as { sources: [{ sourceRevision: string }]; intent: string };
+    if (field === 'source') value.sources[0].sourceRevision = 'other-revision';
+    else value.intent = 'Someone else’s changes';
+    const different = { ...original, value, valueDigest: await authoringDigest(value) };
+    other.storage.documents.set(key, different);
+    await click('Save unsent request');
+    await waitFor(() => expect(other.drafts.snapshot().committing).toBe(false));
+    expect(create).not.toHaveBeenCalled();
+    expect(other.storage.documents.get(key)).toBe(different);
+    expect(other.drafts.snapshot().entries[0]).toMatchObject({ submission: { creationId: id }, text: proposalText });
+    expect(screen.queryByText(/Saved an unsent request/u)).toBeNull();
+  }
+});
+
+it('preserves divergent text without creating under a different ID or replacing a late request', async () => {
+  const { other, id, finishFirst, create } = await resumeBeforeCreate();
+  const text = screen.getByRole<HTMLTextAreaElement>('textbox', { name: 'Change proposal' });
+  fireEvent.change(text, { target: { value: '' } });
+  fireEvent.change(text, { target: { value: 'Replace the table' } });
+  await click('Save unsent request');
+  await waitFor(() => expect(other.drafts.snapshot().committing).toBe(false));
+  expect(other.workspace.interactive.snapshot().error).toMatch(/proposal changed/u);
+  expect(await other.workspace.closure.requests.store.listRequests()).toEqual([]);
+  await finishFirst();
+  const key = `design/requests/${id}/draft`;
+  const original = other.storage.documents.get(key);
+  await click('Save unsent request');
+  await waitFor(() => expect(other.drafts.snapshot().committing).toBe(false));
+  expect(create).not.toHaveBeenCalled();
+  expect(text.value).toBe('Replace the table');
+  expect(text.readOnly).toBe(false);
+  expect(screen.getByText(/copy your text, then clear this proposal/u)).toBeTruthy();
+  expect(screen.queryByText(/Saved an unsent request/u)).toBeNull();
+  expect(original?.value).toMatchObject({ intent: proposalText });
+  expect(other.storage.documents.get(key)).toBe(original);
+  await leave(other);
+  const reopened = await workbench(true, other.storage);
+  await screen.findByRole('textbox', { name: 'Previous proposal' });
+  expect(reopened.drafts.snapshot().entries[0]).toMatchObject({
+    submission: { creationId: id }, pending: false, text: 'Replace the table',
+  });
+});
+
+it('never completes or overwrites a partial request after a lost creation reply', async () => {
+  const first = await capturedWorkbench();
+  const requests = first.workspace.closure.requests;
+  const create = requests.create;
+  vi.spyOn(requests, 'create').mockImplementationOnce(async init => {
+    await create(init);
+    throw Error('Lost reply after creation');
+  });
+  fireEvent.change(screen.getByRole('textbox', { name: 'Change proposal' }), { target: { value: proposalText } });
+  await click('Save unsent request');
+  await waitFor(() => expect(first.workspace.interactive.snapshot().held).toBe(true));
+  await waitFor(() => expect(first.drafts.snapshot().committing).toBe(false));
+  const [id] = await requests.store.listRequests();
+  const key = `design/requests/${id}/draft`;
+  const partial = first.storage.documents.get(key);
+  expect(partial?.value).toMatchObject({ requestId: id, intent: '' });
+  await leave(first);
+  const second = await capturedWorkbench(first.storage);
+  const retry = vi.spyOn(second.workspace.closure.requests, 'create');
+  await click('I checked, resume editing');
+  await click('Save unsent request');
+  await waitFor(() => expect(second.drafts.snapshot().committing).toBe(false));
+  expect(retry).not.toHaveBeenCalled();
+  expect(second.storage.documents.get(key)).toBe(partial);
+  expect(second.drafts.snapshot().entries[0]).toMatchObject({ submission: { creationId: id }, text: proposalText });
+  expect(screen.queryByText(/Saved an unsent request/u)).toBeNull();
+});
+
+it('keeps an older pending proposal readable for copying without assigning it a new request ID', async () => {
+  const first = await capturedWorkbench();
+  await act(async () => {
+    first.drafts.set({ kind: 'proposal', version: first.workspace.interactive.snapshot().version, text: proposalText, excluded: [], pending: true });
+    await first.drafts.flush();
+  });
+  await leave(first);
+  const other = await capturedWorkbench(first.storage);
+  await screen.findByText(/older proposal has no request ID/u);
+  const text = await screen.findByRole<HTMLTextAreaElement>('textbox', { name: 'Change proposal' });
+  expect(text.value).toBe(proposalText);
+  expect(text.readOnly).toBe(true);
+  expect(screen.queryByRole('button', { name: 'I checked, resume editing' })).toBeNull();
+  expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Save unsent request' }).disabled).toBe(true);
+  await click('Clear draft');
+  expect(await other.workspace.closure.requests.store.listRequests()).toEqual([]);
+});
 
 it('restores proposal text, omitted marks and a pending note edit after Requests without submitting either', async () => {
   const first = await workbench();

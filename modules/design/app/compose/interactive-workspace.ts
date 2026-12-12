@@ -554,13 +554,18 @@ export function createInteractiveWorkspace(records: WorkspaceRecords | null, req
         const bound = await currentCapture(expected);
         if (!bound?.selected.entry.revision || !intent.trim()) throw new Error('A current capture, source revision and change description are required.');
         const { capture, selected, version } = bound;
-        const annotations = state.annotations;
-        const marks = (annotations?.snapshot.editor.document.annotations ?? []).filter((mark) =>
+        const document = state.annotations?.snapshot.editor.document;
+        const marks = (document?.annotations ?? []).filter((mark) =>
           anchorMatches(mark.anchor, capture, version) && (!included || included.has(mark.id)));
         if (included && marks.length !== included.size) throw new Error('The selected comments changed. Review what will be included.');
         if (state.capture !== capture) throw new Error('The capture changed. Check what will be included before saving.');
         // Only Requests/Runs can freeze a draft or explicitly confirm a send.
-        const requestId = await savePreviewRequest(requests, selected, capture, version, intent.trim(), marks, next('capture'));
+        const submission = selection?.submission;
+        if (submission && !records) throw Error('Request storage is unavailable.');
+        const evidenceId = submission ? 'capture-' + submission.creationId.slice('request_'.length) : next('capture');
+        const requestId = await savePreviewRequest(requests, selected, capture, version, intent.trim(), marks, evidenceId,
+          submission && records ? { ...submission, records, current: () => state.capture === capture && state.selected === selected
+            && state.annotations?.snapshot.editor.document === document } : undefined);
         update({ notice: 'Unsent request saved on this device. Open Requests to review it.' });
         return requestId;
       });
