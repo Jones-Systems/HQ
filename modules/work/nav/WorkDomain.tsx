@@ -211,6 +211,7 @@ export function WorkDomain({ context, destination, navigate, now, pollMs, refere
 
       <QuickCapture
         open={dialog !== null} initialStatus={dialog?.status ?? 'inbox'} onClose={() => setDialog(null)}
+        reviewHost={{ example: session.example, openItem: links.openItem }}
         {...(dialog?.seed ? { seed: dialog.seed, onConsumed: () => {
           if (ui.getState().capture === dialog.seed) ui.setCapture({ text: '', date: null, unavailable: false, error: null });
         } } : {})}
