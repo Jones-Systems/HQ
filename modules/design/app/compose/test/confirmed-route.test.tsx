@@ -50,9 +50,9 @@ async function mountRequest(outcome: 'accepted' | 'lost') {
       state={{ read: () => undefined, write: () => true }} sub={null} subExplicit={false}
       navigateSub={() => undefined} proposeProjectSwitch={() => undefined} onCommand={() => () => undefined} />;
   }
-  render(<DesignWorkspaceContext.Provider value={workspace}><Suspense fallback="Loading">
+  await act(async () => { render(<DesignWorkspaceContext.Provider value={workspace}><Suspense fallback="Loading">
     <Sections />
-  </Suspense></DesignWorkspaceContext.Provider>);
+  </Suspense></DesignWorkspaceContext.Provider>); });
   return { host, reader, read, digest, mark, requestId: result.requestId };
 }
 
@@ -93,7 +93,7 @@ for (const scenario of cases) {
     expect(text).toContain('Origin: external feedback.');
     expect(text).toContain('Version cart · Revision cart-r1');
     expect(text).toContain(mark.note);
-    fireEvent.click(dialog.getByRole('button', { name: 'Prepare in Runs' }));
+    await act(async () => { fireEvent.click(dialog.getByRole('button', { name: 'Prepare in Runs' })); });
 
     const feedback = await screen.findByRole('region', { name: 'Frozen feedback' });
     expect(screen.queryByRole('dialog')).toBeNull();
@@ -144,7 +144,11 @@ for (const scenario of cases) {
       handoff: [{ packet: link, state: scenario.initialState }],
     });
     expect(await reader.evidenceStore.listByDispatch(handoff.dispatchId)).toEqual([]);
-    if (outcome === 'lost') expect(screen.getByText('Delivery is unknown')).toBeTruthy();
+    expect(screen.queryByText(/Agent-reported — not independently verified/)).toBeNull();
+    if (outcome === 'lost') {
+      expect(screen.getByText('Delivery is unknown')).toBeTruthy();
+      expect(screen.getByText(/Delivery is unconfirmed\. Check status/)).toBeTruthy();
+    }
 
     const refresh = screen.getByRole('button', { name: 'Refresh saved results' });
     fireEvent.click(refresh);

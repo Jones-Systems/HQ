@@ -190,7 +190,6 @@ export async function createRunsPipeline(
       const dispatchId = await outbox.dispatchIdFor(await toConnectorPacket(packet), destination);
       const record = await outbox.get(dispatchId);
       if (!record || record.dispatchId !== dispatchId || !matchesSend(packet, send, record)) continue;
-      const label = record.destination.transport === 'fake-receiver' ? SIMULATION_LABEL : AGENT_REPORTED_LABEL;
       const entries = await options.evidenceStore.listByDispatch(dispatchId);
       const { state, completed } = await projectEvidence(packet, record, entries, destination, canReadEvidence(record.destination, packet));
       const dispatcher = reviewRoute(record.destination.destinationId)?.dispatcher;
@@ -208,9 +207,12 @@ export async function createRunsPipeline(
           ...(receipt ? { host: receipt.observedHostId } : {}),
           ...(receipt?.observedModel ? { model: `${receipt.observedModel.provider}/${receipt.observedModel.model}` } : {}),
         },
-        detail: receipt?.status === 'held' && receipt.reason === 'queued' ? 'Queued in Jones Code. Execution is unconfirmed.'
+        detail: record.destination.transport === 'fake-receiver' ? SIMULATION_LABEL
+          : receipt?.status === 'held' && receipt.reason === 'queued' ? 'Queued in Jones Code. Execution is unconfirmed.'
           : dispatcher && completed ? 'Dispatcher finished the review. Check the proposed route in Jones Code. Coding work is unconfirmed.'
-          : label,
+          : completed ? AGENT_REPORTED_LABEL
+          : state === 'unknown' ? 'Delivery is unconfirmed. Check status before taking further action.'
+          : 'No completed result has been verified.',
       };
       statuses.set(packet.packetId, status);
       if (completed && !dispatcher) candidates.push({ candidate: candidateFrom(completed, packet), binding: record.destination, packet });
