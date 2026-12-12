@@ -56,6 +56,64 @@ afterEach(() => {
   document.documentElement.removeAttribute('data-hq-motion');
 });
 
+describe('short comparison stages', () => {
+  it('fits a newly focused side before observer delivery, then refits on reflow without changing its pin', async () => {
+    let resize: (entries: { contentRect: { width: number; height: number } }[]) => void;
+    vi.stubGlobal('ResizeObserver', class {
+      readonly update: typeof resize;
+      constructor(update: typeof resize) { this.update = update; }
+      observe(target: Element) { if (target.classList.contains('cmp-stage')) resize = this.update; }
+      disconnect() {}
+    });
+    vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(580);
+    vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(106);
+    const { controller } = sample();
+    await show(controller, { mode: 'before-after', renderOverlay: ({ scale }) => String(scale) });
+    const saved = controller.getSnapshot().comparison;
+    const surface = () => document.querySelector<HTMLElement>('[data-before-after] .cmp-scroller')!;
+    surface().focus();
+    fireEvent.keyDown(surface(), { key: 'b' });
+    expect(document.activeElement).toBe(surface());
+    expect(panelEl('b').contains(surface())).toBe(true);
+    const height = () => Number.parseFloat(surface().style.height);
+    expect(height()).toBeGreaterThan(0);
+    expect(height()).toBeLessThanOrEqual(104);
+    act(() => resize([{ contentRect: { width: 540, height: 82 } }]));
+    expect(height()).toBeCloseTo(80);
+    expect(Number(surface().querySelector('.cmp-overlay')?.textContent)).toBeCloseTo(80 / phone.h);
+    const size = screen.getByLabelText('Capture size');
+    fireEvent.change(size, { target: { value: 'actual' } });
+    expect(screen.getByRole('group', { name: 'Pan Candidate at 100%' }).tabIndex).toBe(0);
+    act(() => resize([{ contentRect: { width: 540, height: 134 } }]));
+    expect(height()).toBe(phone.h);
+    fireEvent.change(size, { target: { value: 'fit' } });
+    expect(height()).toBeCloseTo(132);
+    expect(controller.getSnapshot().comparison).toBe(saved);
+  });
+
+  it('keeps pair instructions linked to each slider and returns focus from compact tips without changing the preview', async () => {
+    const { controller } = sample();
+    await show(controller, { mode: 'swipe' });
+    const saved = controller.getSnapshot().comparison;
+    for (const [label, instructions] of [['Swipe tips', /Drag the divider/], ['Crossfade tips', /Reduced motion is on/]] as const) {
+      if (label === 'Crossfade tips') fireEvent.click(button('Crossfade'));
+      const slider = sliderEl();
+      const tips = button(label);
+      expect(describedBy(slider)).toMatch(instructions);
+      tips.focus();
+      fireEvent.click(tips);
+      const dialog = screen.getByRole('dialog', { name: label });
+      expect(dialog.textContent).toBe(describedBy(slider));
+      fireEvent.keyDown(dialog, { key: 'Escape' });
+      expect(document.activeElement).toBe(tips);
+      expect(sliderEl()).toBe(slider);
+      fireEvent.keyDown(slider, { key: 'ArrowRight' });
+      expect(slider.getAttribute('aria-valuetext')).toContain('51%');
+    }
+    expect(controller.getSnapshot().comparison).toBe(saved);
+  });
+});
+
 describe('responsive strip', () => {
   function observeStrip() {
     let measure: () => void;

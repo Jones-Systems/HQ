@@ -6,7 +6,7 @@ import { ROLE_LABELS } from '../labels.ts';
 import { describeViewport } from '../presets.ts';
 import { Crossfade } from './Crossfade.tsx';
 import type { PanelActions } from './ComparePanel.tsx';
-import { buildFrame, chain, PendingStage, SourceTag, Surface, useStageScale, VersionSelect } from './parts.tsx';
+import { buildFrame, chain, PairHint, PendingStage, SourceTag, Surface, useStageScale, VersionSelect } from './parts.tsx';
 import {
   clampSwipe, describeMismatch, NO_MATCH_REASON, SWIPE_DEFAULT, SWIPE_MAX, SWIPE_MIN, swipeClip, swipeKeyValue, swipeValueAt, swipeValueText,
   viewportsDiffer, type SwipePair, type ViewportMatchPlan,
@@ -178,9 +178,9 @@ export function SwipeStage({
       </div>
     </div>
     {crossfade ? <Crossfade>{frame}</Crossfade> : frame}
-    {swiping && !crossfade && <p className="cmp-swipe-hint" id={hintId}>
+    {swiping && !crossfade && <PairHint id={hintId} label="Swipe tips">
       {describeViewport(viewport)} · Drag the divider or use the arrow keys. Shift moves 10%. Double-click to centre.
-    </p>}
+    </PairHint>}
     {pair.others > 0 && <p className="cmp-swipe-hint">
       {pair.others} other panel{pair.others === 1 ? ' is' : 's are'} hidden {crossfade ? 'in this preview' : 'while you swipe'}.
     </p>}
