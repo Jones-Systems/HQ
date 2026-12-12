@@ -58,12 +58,20 @@ export function RequestsView({
   const retrySave = useAsyncAction(() => session.flush(), { error: "Couldn't save the draft" });
   const clock = now ?? new Date().toISOString();
   const candidate = supplied ?? state.candidates.find((item) => item.candidateId === selected) ?? null;
+  const sources = state.draft?.sources;
+  const source = sources?.length === 1 ? sources[0] : null;
   const progress = stepProgress(state, candidate);
   const waiting = unreviewedCount(session.inbox);
   const openRuns = navigation ? () => { navigation.navigate({ type: 'open-runs', requestId: state.requestId }); } : undefined;
   return <SimulationLabelContext.Provider value={simulationLabel}>
     <div className="hqr-root">
-      <RequestStepper progress={progress} />
+      <div className="hqr-context">
+        {!candidate && sources && sources.length > 0 && <p className="hqr-source">
+          <span className="hqr-muted">Source</span>{' '}
+          <strong>{source ? sourceLabel?.(source.versionId) || versionName(source.versionId) : `${sources.length} versions`}</strong>
+        </p>}
+        <RequestStepper progress={progress} />
+      </div>
       {state.readOnly && <InlineNotice tone="info" live="off" title="Opened read-only">{state.readOnly} Nothing will be changed.</InlineNotice>}
       {state.unknown && <InlineNotice tone="unknown" title="Outcome unknown"
         actions={[{ label: 'Reconcile', onAction: () => { void reconcile.run(); }, busy: reconcile.pending, busyLabel: 'Reconciling' }]}>
@@ -82,10 +90,10 @@ export function RequestsView({
         <p><strong>Returned work</strong> <span className="hqr-muted">{state.candidates.length} in total · {waiting} awaiting review</span></p>
         <Button type="button" onClick={onOpenReturned}>Review returned work</Button>
       </div>}
-      {state.draft
-        ? <DraftEditor session={session} state={state} draft={state.draft} newId={newId} destinationOffer={destinationOffer}
+      {state.draft ? <div className="hqr-draft">
+        <DraftEditor session={session} state={state} draft={state.draft} newId={newId} destinationOffer={destinationOffer}
           sourceLabel={sourceLabel} onOpenRuns={openRuns} focusTitle={focusTitle} />
-        : <p className="hqr-empty">No editable draft.</p>}
+      </div> : <p className="hqr-empty">No editable draft.</p>}
       <PacketHistory session={session} state={state} dispatch={dispatch} now={clock} navigation={navigation} />
       {showRuns && state.packets.length > 0 && <RunsView session={session} statusPort={statusPort} navigation={navigation} now={clock}
         simulationLabel={simulationLabel} />}
