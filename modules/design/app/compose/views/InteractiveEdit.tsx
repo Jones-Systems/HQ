@@ -62,6 +62,37 @@ interface DialogProps extends Pick<EditProps, 'onClose' | 'onSaved'> {
   readonly commit: (note: string, source: Rect) => Promise<boolean>;
 }
 
+function reserveNotifications(dialog: HTMLElement, stack: HTMLElement) {
+  // Keep the image and click targets still as compact confirmations expire. Tall stacks need their own column.
+  const minEditorWidth = 320;
+  let bottom = 0;
+  let right = 0;
+  function fit() {
+    const box = stack.getBoundingClientRect();
+    const occupied = box.height > 0 ? Math.ceil(window.innerHeight - box.top) : 0;
+    const inset = Math.ceil(window.innerWidth - box.left);
+    const beside = occupied > window.innerHeight / 3 && box.left >= minEditorWidth;
+    if (occupied > 0 && !beside) {
+      bottom = Math.max(bottom, occupied);
+      right = Math.max(right, inset);
+    }
+    const shareFooter = !beside && window.innerWidth - right >= minEditorWidth;
+    dialog.style.setProperty('--hqw-edit-side', `${beside ? inset : 0}px`);
+    dialog.style.setProperty('--hqw-edit-footer-right', `${shareFooter ? right : 0}px`);
+    dialog.style.setProperty('--hqw-edit-footer-height', `${shareFooter ? bottom : 0}px`);
+    dialog.style.setProperty('--hqw-edit-footer-bottom', `${beside || shareFooter ? 0 : bottom}px`);
+  }
+  function resize() { bottom = right = 0; fit(); }
+  fit();
+  const observer = new ResizeObserver(fit);
+  observer.observe(stack);
+  window.addEventListener('resize', resize);
+  return () => {
+    observer.disconnect();
+    window.removeEventListener('resize', resize);
+  };
+}
+
 export function VisualEditDialog({ session, commit, onClose, onSaved, hold, error, hint, abandoned }: DialogProps) {
   const { capture, version, image, initial, mark } = session;
   const board = useRef<HTMLButtonElement>(null);
@@ -87,6 +118,12 @@ export function VisualEditDialog({ session, commit, onClose, onSaved, hold, erro
     : original ? 'Switch to Mockup to edit or save.'
     : mark && !dirty ? 'Make a change to update this comment.' : editProblem(capture, edit, version));
   const locked = !!blocked || original || discard;
+
+  useLayoutEffect(() => {
+    const dialog = form.current?.closest<HTMLElement>('.hqw-edit');
+    const stack = document.querySelector<HTMLElement>('.hq-toast-viewport');
+    if (dialog && stack) return reserveNotifications(dialog, stack);
+  }, []);
 
   // The region entry point returns to Review after a save. Release the modal focus trap first.
   useEffect(() => { if (saveState === 'saved') onSaved(); }, [saveState, onSaved]);
