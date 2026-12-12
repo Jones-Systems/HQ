@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import { DOMAIN_IDS, isDestination, type DomainId, type ReferenceEnvelope, type ReferencePort } from '@hq/contracts';
 import { DOMAIN_LABELS } from '../domain-metadata';
-import { matchScore, rank } from './match';
+import { searchWithDesign, type DesignQuickOpen, type SavedMatch, type SavedTarget, type SearchState } from '../design-search';
+import { rank } from './match';
 import type { CommandAction, PaletteCommand } from './commands';
 import type { Chord } from './platform';
 import { wikiSearchDestination } from './destinations';
@@ -36,7 +37,7 @@ export interface PaletteRow {
   readonly swatches?: readonly string[];
   /** A short word at the end of the row ("Current", "Default"). */
   readonly tag?: string;
-  readonly action: CommandAction;
+  readonly action: CommandAction | { readonly type: 'open-saved'; readonly target: SavedTarget };
 }
 export interface PaletteGroup {
   readonly id: string;
@@ -50,6 +51,7 @@ export interface BuildGroupsInput {
   readonly query: string;
   readonly commands: readonly PaletteCommand[];
   readonly results: readonly ReferenceEnvelope[];
+  readonly saved?: readonly SavedMatch[];
   readonly currentDomain: DomainId;
   /** Ids of the commands run most recently, newest first. Listed first on an empty query, and not repeated below. */
   readonly recents?: readonly string[];
@@ -67,7 +69,7 @@ const toRow = (command: PaletteCommand, id: string = command.id): PaletteRow => 
  * (the current domain first); then a Wiki search fallback. An empty query lists recents first, then the short browse set
  * in a fixed order.
  */
-export function buildGroups({ query, commands, results, currentDomain, recents = [] }: BuildGroupsInput): PaletteGroup[] {
+export function buildGroups({ query, commands, results, saved = [], currentDomain, recents = [] }: BuildGroupsInput): PaletteGroup[] {
   const text = query.trim();
   const groups: { id: string; label: string; rows: PaletteRow[] }[] = [];
   const push = (id: string, label: string, row: PaletteRow) => {
@@ -82,14 +84,28 @@ export function buildGroups({ query, commands, results, currentDomain, recents =
     push(command.group, command.groupLabel, toRow(command));
   }
   if (text.length >= SEARCH_MIN_LENGTH) {
-    const matching = results.filter(envelope => matchScore(text, envelope.title) !== null);
     const order = [currentDomain, ...DOMAIN_IDS.filter(domain => domain !== currentDomain)];
+    let remaining = SEARCH_LIMIT;
     for (const domain of order) {
-      for (const envelope of rank(matching.filter(entry => entry.domain === domain), text)) {
-        push(`found:${domain}`, `In ${DOMAIN_LABELS[domain]}`, {
-          id: referenceRowId(envelope), title: envelope.title, detail: describeReference(envelope), action: { type: 'open-reference', envelope },
-        });
+      const candidates: (PaletteRow & { keywords?: readonly string[] })[] = [];
+      if (domain === 'design') {
+        for (const target of saved) {
+          const screen = 'versionId' in target;
+          candidates.push({
+            id: `result:design:saved:${JSON.stringify([target.projectId, screen ? target.versionId : null])}`,
+            title: target.title, keywords: target.keywords, action: { type: 'open-saved', target },
+            detail: screen ? `${target.projectName} · v${target.ordinal}`
+              : target.duplicate ? `Design project (${target.duplicate})` : 'Design project',
+          });
+        }
       }
+      for (const envelope of results) if (envelope.domain === domain) candidates.push({
+        id: referenceRowId(envelope), title: envelope.title, detail: describeReference(envelope), action: { type: 'open-reference', envelope },
+      });
+      const rows = rank(candidates, text).slice(0, remaining);
+      for (const row of rows) push(`found:${domain}`, `In ${DOMAIN_LABELS[domain]}`, row);
+      remaining -= rows.length;
+      if (!remaining) break;
     }
     const destination = wikiSearchDestination(text);
     if (destination !== null && isDestination(destination)) {
@@ -101,33 +117,38 @@ export function buildGroups({ query, commands, results, currentDomain, recents =
 
 export const flattenRows = (groups: readonly PaletteGroup[]): PaletteRow[] => groups.flatMap(group => group.rows);
 
-export type SearchStatus = 'idle' | 'pending' | 'done' | 'failed';
-export interface SearchState { readonly status: SearchStatus; readonly results: readonly ReferenceEnvelope[] }
+export type { SearchState };
+export type SearchStatus = SearchState['status'];
 const IDLE: SearchState = { status: 'idle', results: [] };
 
 /**
- * Searches every reference provider through the shell's port once the query is long enough. Typing is debounced,
+ * Searches the shell's providers and optional saved Design metadata once the query is long enough. Typing is debounced,
  * a newer query supersedes an older one, and a failing port leaves the palette usable with a `failed` status.
  * Results from the previous query stay until the new ones arrive; `buildGroups` drops the ones that no longer match.
  */
-export function useReferenceSearch(references: Pick<ReferencePort, 'find'> | undefined, projectId: string, query: string, enabled: boolean): SearchState {
+export function useReferenceSearch(references: Pick<ReferencePort, 'find'> | undefined, projectId: string, query: string,
+  enabled: boolean, design?: DesignQuickOpen): SearchState {
   const [state, setState] = useState<SearchState>(IDLE);
   const text = query.trim();
-  const active = enabled && references !== undefined && text.length >= SEARCH_MIN_LENGTH;
+  const active = enabled && (references !== undefined || design !== undefined) && text.length >= SEARCH_MIN_LENGTH;
   // The shell may pass a new wrapper each render; only the query and project restart a search.
   const port = useRef(references);
   port.current = references;
   useEffect(() => {
-    if (!active || !port.current) { setState(IDLE); return; }
-    let cancelled = false;
-    setState(previous => ({ status: 'pending', results: previous.results }));
+    if (!active) { setState(IDLE); return; }
+    const controller = new AbortController();
+    setState(previous => ({ status: 'pending', results: previous.results, ...(previous.saved ? { saved: previous.saved } : {}) }));
     const timer = setTimeout(() => {
+      if (design) {
+        searchWithDesign(design, port.current, projectId, text, SEARCH_LIMIT, controller, setState);
+        return;
+      }
       port.current?.find(text, { projectId, limit: SEARCH_LIMIT }).then(
-        results => { if (!cancelled) setState({ status: 'done', results }); },
-        () => { if (!cancelled) setState({ status: 'failed', results: [] }); },
+        results => { if (!controller.signal.aborted) setState({ status: 'done', results }); },
+        () => { if (!controller.signal.aborted) setState({ status: 'failed', results: [] }); },
       );
     }, SEARCH_DEBOUNCE_MS);
-    return () => { cancelled = true; clearTimeout(timer); };
-  }, [active, projectId, text]);
+    return () => { controller.abort(); clearTimeout(timer); };
+  }, [active, projectId, text, design]);
   return active ? state : IDLE;
 }
