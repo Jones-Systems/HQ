@@ -159,6 +159,8 @@ describe('held stage', () => {
     await view.findByRole('radio', { name: /^Base/u });
     const stage = stageHost(view);
     expect(stage.textContent).toContain('Synthetic Button');
+    expect(stage.querySelector('[data-held-blueprint]')).toBeTruthy();
+    expect(stage.querySelector('[data-sample-illustration]')).toBeNull();
     expect(stage.textContent).toContain('Base · “Continue”');
     expect(stage.textContent).toContain('240 × 120');
     expect(stage.textContent).toContain('Blueprint · not a render');
@@ -263,6 +265,94 @@ describe('held stage', () => {
     expect(view.container.querySelector('iframe')).toBeNull();
     fireEvent.click(variantRadio(view, /^Danger pill/u));
     await waitFor(() => expect(runner.calls.filter((call) => call === 'render')).toHaveLength(2));
+  });
+});
+
+describe('fictional sample illustrations', () => {
+  it('draws the resolved shop action without making the label, source or action executable', async () => {
+    const { library } = await seed();
+    const { view } = mount(library, { larkspurSample: true });
+    const figure = await view.findByRole('figure', { name: 'Illustration of Synthetic Button, Base' });
+    const stage = stageHost(view);
+    expect(stage.dataset.evidence).toBe('held');
+    expect(stage.dataset.run).toBe('none');
+    expect(stage.querySelector('[data-held-blueprint]')).toBeNull();
+    expect(within(stage).getByText('Illustration')).toBeTruthy();
+    expect(view.getByText('Preview held')).toBeTruthy();
+    const action = figure.querySelector<HTMLElement>('[data-sample-illustration="button"]')!;
+    expect(action.textContent).toBe('Continue');
+    expect(action.style.borderRadius).toBe('6px');
+    fireEvent.click(variantRadio(view, /^Danger pill/u));
+    expect(action.textContent).toBe('Delete');
+    expect(action.dataset.tone).toBe('danger');
+    expect(action.style.borderRadius).toBe('24px');
+
+    const controls = within(view.getByRole('region', { name: 'Props' }));
+    const label = '<img src="x"><script>bad()</script>';
+    fireEvent.change(controls.getByRole('textbox'), { target: { value: label } });
+    fireEvent.change(controls.getByRole('combobox', { name: /^size/u }), { target: { value: 'sm' } });
+    fireEvent.change(controls.getByRole('spinbutton'), { target: { value: '9' } });
+    fireEvent.click(controls.getByRole('checkbox'));
+    expect(action.textContent).toBe(label);
+    expect(action.dataset.size).toBe('sm');
+    expect(action.dataset.disabled).toBe('true');
+    expect(action.style.borderRadius).toBe('9px');
+    expect(stage.querySelector('button, a, input, img, iframe, script, style, [data-motion-target], .btn')).toBeNull();
+    fireEvent.click(controls.getByRole('button', { name: 'Reset label' }));
+    expect(action.textContent).toBe('Delete');
+    expect(action.dataset.disabled).toBe('true');
+    fireEvent.click(controls.getByRole('button', { name: 'Reset all' }));
+    expect(action.dataset.disabled).toBe('false');
+    expect(action.dataset.size).toBe('md');
+    expect(action.style.borderRadius).toBe('24px');
+  });
+
+  it('keeps the full tasting note readable as text and applies only valid surface changes', async () => {
+    const { library } = await seed();
+    const { view } = mount(library, { larkspurSample: true, itemId: 'synthetic-card' });
+    const figure = await view.findByRole('figure', { name: /Illustration of Synthetic Card/u });
+    const card = figure.querySelector<HTMLElement>('[data-sample-illustration="card"]')!;
+    expect(within(card).getByText('Best seller')).toBeTruthy();
+    const initial = card.style.backgroundColor;
+    fireEvent.keyDown(variantRadio(view, /^Base/u), { key: 'End' });
+    expect(document.activeElement).toBe(variantRadio(view, /^Quiet/u));
+    expect(within(card).queryByText('Best seller')).toBeNull();
+    const quiet = card.style.backgroundColor;
+    expect(quiet).not.toBe(initial);
+    const fields = within(view.getByRole('region', { name: 'Props' }));
+    const note = 'Bergamot & lavender · 100 g · $14 · <em>whole leaf</em>';
+    fireEvent.change(fields.getByRole('textbox', { name: /^title/u }), { target: { value: 'Earl Grey' } });
+    fireEvent.change(fields.getByRole('textbox', { name: /^body/u }), { target: { value: note } });
+    fireEvent.click(fields.getByRole('checkbox'));
+    expect(within(card).getByText('Earl Grey')).toBeTruthy();
+    expect(within(card).getByText(note)).toBeTruthy();
+    expect(within(card).getByText('Best seller')).toBeTruthy();
+    expect(card.querySelector('em, [data-motion-target], .card')).toBeNull();
+    const surface = fields.getByRole('textbox', { name: /^surface/u });
+    fireEvent.change(surface, { target: { value: '#153e35' } });
+    const valid = card.style.backgroundColor;
+    expect(valid).not.toBe(quiet);
+    fireEvent.change(surface, { target: { value: 'url(bad)' } });
+    expect(surface.getAttribute('aria-invalid')).toBe('true');
+    expect(card.style.backgroundColor).toBe(valid);
+    expect(figure.style.width).toBe('320px');
+    expect(figure.style.minHeight).toBe('220px');
+    fireEvent.click(view.getByRole('radio', { name: '480' }));
+    expect(figure.style.width).toBe('480px');
+    expect(stageHost(view).textContent).toContain('480 × 220');
+    // The DOM fixture has no layout. Supply the frame's border box after a narrow, tall reflow.
+    Object.defineProperties(figure, { offsetWidth: { value: 298 }, offsetHeight: { value: 304 } });
+    fireEvent.click(view.getByRole('radio', { name: 'Fit' }));
+    expect(stageHost(view).textContent).toContain('298 × 304');
+  });
+
+  it('falls back to the static blueprint for unfamiliar revisions even in the sample', async () => {
+    const { library } = await seed();
+    await library.saveSource({ ...SYNTHETIC_BUTTON, name: 'New edition' });
+    const { view } = mount(library, { larkspurSample: true });
+    await view.findByRole('img', { name: /Blueprint of New edition/u });
+    expect(stageHost(view).querySelector('[data-sample-illustration]')).toBeNull();
+    expect(stageHost(view).dataset.run).toBe('none');
   });
 });
 

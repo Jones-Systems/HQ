@@ -45,10 +45,15 @@ function PropControl({ name, spec, value, overridden, onChange, onReset }: {
   const describedBy = [hint === '' ? null : hintId, error === null ? null : errorId].filter((part) => part !== null).join(' ') || undefined;
   let control;
   switch (spec.kind) {
-    case 'string':
-      control = <input id={id} type="text" value={draft ?? String(value ?? '')} aria-describedby={describedBy} {...invalid}
-        onChange={(event) => apply(event.target.value, event.target.value)} onKeyDown={(event) => { if (event.key === 'Escape') revert(); }} />;
+    case 'string': {
+      const text = draft ?? String(value ?? '');
+      control = spec.maxLength === undefined || spec.maxLength > 80
+        ? <textarea id={id} rows={2} value={text} aria-describedby={describedBy} {...invalid}
+          onChange={(event) => apply(event.target.value, event.target.value)} onKeyDown={(event) => { if (event.key === 'Escape') revert(); }} />
+        : <input id={id} type="text" value={text} aria-describedby={describedBy} {...invalid}
+          onChange={(event) => apply(event.target.value, event.target.value)} onKeyDown={(event) => { if (event.key === 'Escape') revert(); }} />;
       break;
+    }
     case 'number':
       control = <input id={id} type="number" value={draft ?? String(value ?? spec.default)} min={spec.min} max={spec.max} step={spec.step}
         aria-describedby={describedBy} {...invalid}
