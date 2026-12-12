@@ -10,6 +10,7 @@ import {
   LOCK_NAME, createTestContext, inspectStorage, measureFilesystemNative, measureTrees, resolveDestination,
 } from '../admission.mjs';
 import { withStorageInvocation } from '../launcher.mjs';
+import { simulateSlowLockSync } from './lock-clock.mjs';
 
 const ok = () => ({ code: 0, signal: null, diagnostics: [] });
 const policy = { reserveBytes: 64 * MiB, peakBytes: 2 * MiB };
@@ -353,20 +354,14 @@ test('unsafe scratch and changed lock ownership are preserved without masking ch
 });
 
 test('delayed lock sync respects explicit deadlines while shared lifecycle context acquires both locks', { concurrency: false }, async t => {
-  const { root, plan, worktree, scratch, evidence } = await fixture(t);
+  const { plan, worktree, scratch, evidence } = await fixture(t);
   plan.roots.push({ kind: 'evidence', path: evidence });
-  const probe = await fs.open(path.join(root, 'sync-probe'), 'wx');
-  const fileHandlePrototype = Object.getPrototypeOf(probe);
-  await probe.close();
-  const realSync = fileHandlePrototype.sync;
-  const delayedSync = t.mock.method(fileHandlePrototype, 'sync', async function (...args) {
-    const result = await realSync.apply(this, args);
-    await new Promise(resolve => setTimeout(resolve, 200));
-    return result;
-  });
+  const lockSync = await simulateSlowLockSync(t);
   try {
-    await assert.rejects(withStorageInvocation(plan, () => assert.fail('deadline must prevent callback'), { testContext: deadlineContext }), /Lock deadline exceeded/);
-    assert.equal(delayedSync.mock.callCount(), 1);
+    await assert.rejects(withStorageInvocation(plan, () => assert.fail('deadline must prevent callback'), { testContext: deadlineContext }), {
+      message: `Lock deadline exceeded: ${path.join(evidence, LOCK_NAME)}`,
+    });
+    assert.equal(lockSync.count(), 1);
     for (const directory of [worktree, evidence]) {
       await assert.rejects(fs.stat(path.join(directory, LOCK_NAME)), { code: 'ENOENT' });
     }
@@ -384,14 +379,14 @@ test('delayed lock sync respects explicit deadlines while shared lifecycle conte
     }, { testContext });
     assert.deepEqual(result, ok());
     assert.equal(entered, true);
-    assert.equal(delayedSync.mock.callCount(), 3);
+    assert.equal(lockSync.count(), 3);
     await assert.rejects(fs.stat(owned), { code: 'ENOENT' });
     assert.deepEqual(await fs.readdir(scratch), []);
     for (const directory of [worktree, evidence]) {
       await assert.rejects(fs.stat(path.join(directory, LOCK_NAME)), { code: 'ENOENT' });
     }
   } finally {
-    delayedSync.mock.restore();
+    lockSync.restore();
   }
 });
 

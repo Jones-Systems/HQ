@@ -30,7 +30,7 @@ afterEach(async () => {
 });
 
 async function planner(options?: PlannerOptions): Promise<TestPlanner> {
-  const started = await startPlanner(options);
+  const started = await startPlanner({ tcpNoDelay: true, ...options });
   cleanups.push(() => started.dispose());
   return started;
 }
