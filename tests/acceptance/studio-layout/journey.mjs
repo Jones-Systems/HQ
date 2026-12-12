@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { BUSY } from '../../../tools/dev-preview/config.mjs';
 import { findInPage } from '../../../tools/dev-preview/page.mjs';
 import { until } from '../runtime.mjs';
+import { compareDetail } from './compare-detail.mjs';
 import { armClick, bindPage, measure } from './measure.mjs';
 
 const offer = '.hqp-gallery .hqp-sample-offer button';
@@ -51,7 +52,7 @@ function annotate(item, run) {
   if (run.textScale === 2 && (!stable.text || Math.abs(stable.text.applied - 2 * stable.text.base) > .1)) flag('text-scale');
 }
 
-export async function journey({ session, run, renderer, capture, guard, timing }) {
+export async function journey({ session, run, renderer, capture, guard, timing, detail }) {
   const evaluate = (fn, ...args) => session.eval('(' + fn + ')(...' + JSON.stringify(args) + ')');
   await session.wait({ selector: offer, timeout: 12_000 });
   run.timeOrigin = await evaluate(bindPage, { renderer, textScale: run.textScale });
@@ -336,6 +337,10 @@ export async function journey({ session, run, renderer, capture, guard, timing }
     const pinned = await read(() => [...document.querySelectorAll('[data-matrix] [aria-pressed=true]')].map(el => el.dataset.version));
     requireState(pinned.length === 2 && run.comparePair?.every(id => pinned.includes(id)), 'Matrix lost the pair');
   });
+
+  if (detail) await group('compare-detail', () => compareDetail({
+    run, read, click, key, tabTo, view, waitFor, requireState,
+  }));
 
   await group('components', async () => {
     await view('components', () => navigate('components'), held, { subject: '.hqc-controls' });

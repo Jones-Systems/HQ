@@ -71,6 +71,16 @@ These are frame samples. They do not measure pixel presentation or set a speed
 threshold. Check missing measurements, findings and the closure receipt before
 comparing runs.
 
+## Inspect an exact area of a comparison
+
+Add `--detail` to the default command to inspect a pair at actual size
+before opening Components. The driver pans with the keyboard, swaps the
+baseline twice, peeks with Space and toggles Crossfade. It checks focus,
+both ends of the Swipe divider, and whether Fit exposes the entire stage.
+A compatible swap may move the inspected area by at most one CSS pixel.
+The report identifies axes without overflow, which cannot verify panning.
+Run timing separately so the extra actions do not affect the sample.
+
 ## What to inspect in the default matrix
 
 The printed evidence directory contains viewport PNGs, a concise runtime.log,

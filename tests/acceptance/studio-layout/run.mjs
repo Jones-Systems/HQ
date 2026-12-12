@@ -16,24 +16,25 @@ import { openRunnerEvidence } from '../evidence-runner.mjs';
 import { journey } from './journey.mjs';
 
 const usage = 'node tests/acceptance/studio-layout/run.mjs --run HEAD_SHA --evidence PRIVATE_DIR '
-  + '[--repo BUILT_CHECKOUT] [--timing] [--profiles desktop,narrow,reflow] [--desktop 1440x900] [--narrow 760x560] [--reduced-motion]';
+  + '[--repo BUILT_CHECKOUT] [--timing | --detail] [--profiles desktop,narrow,reflow] [--desktop 1440x900] [--narrow 760x560] [--reduced-motion]';
 
 function options(args) {
   const string = { type: 'string' };
   const { values, tokens } = parseArgs({ args, tokens: true, options: {
     run: string, evidence: string, repo: string, profiles: string, desktop: string, narrow: string,
-    'reduced-motion': { type: 'boolean' }, timing: { type: 'boolean' },
+    'reduced-motion': { type: 'boolean' }, timing: { type: 'boolean' }, detail: { type: 'boolean' },
   } });
   const { run: head, evidence: parent, repo = TOOL_REPO, profiles = 'desktop,narrow,reflow' } = values;
   const desktop = parseSize(values.desktop ?? '1440x900');
   const narrow = parseSize(values.narrow ?? '760x560');
   const names = profiles.split(',');
   assert(tokens.length === Object.keys(values).length && /^[\da-f]{40}$/.test(head)
+    && !(values.timing && values.detail)
     && parent && isAbsolute(parent) && resolve(parent) === parent && resolve(repo) === repo
     && [TOOL_REPO, repo].every(root => !contains(root, parent) && !contains(parent, root))
     && desktop.width >= 1000 && narrow.width < 1000 && names.length === new Set(names).size
     && names.every(name => ['desktop', 'narrow', 'reflow'].includes(name)), usage);
-  return { repo, head, parent, timing: values.timing, cases: names.map(name => ({
+  return { repo, head, parent, timing: values.timing, detail: values.detail, cases: names.map(name => ({
     name, size: name === 'desktop' ? desktop : narrow, theme: name === 'desktop' ? 'light' : 'dark',
     reduced: name !== 'desktop' || Boolean(values['reduced-motion']), textScale: name === 'reflow' ? 2 : 1,
   })) };
@@ -84,7 +85,7 @@ function summary(report) {
   return lines.join('\n') + '\n';
 }
 
-async function runMatrix({ repo, head, parent, cases, timing }) {
+async function runMatrix({ repo, head, parent, cases, timing, detail }) {
   assert.equal(process.version, 'v24.19.0');
   process.umask(0o077);
   // Only the CLI process and its children inherit this environment. Dev preview supplies the private home and profile.
@@ -101,7 +102,7 @@ async function runMatrix({ repo, head, parent, cases, timing }) {
   const renderer = pathToFileURL(desktopRenderer(repo)).href;
   const started = performance.now();
   const report = {
-    schema: timing ? 'hq.studio-entry-timing/v1' : 'hq.studio-layout/v1', startedAt: new Date().toISOString(), candidate, driver, cases,
+    schema: timing ? 'hq.studio-entry-timing/v1' : 'hq.studio-layout/v1', startedAt: new Date().toISOString(), candidate, driver, cases, detail,
     platform: process.platform, node: process.version, outcome: 'failed', runs: [],
   };
   const controller = new AbortController();
@@ -174,7 +175,7 @@ async function runMatrix({ repo, head, parent, cases, timing }) {
           item.png = name;
           item.sha256 = createHash('sha256').update(bytes).digest('hex');
         }
-        await journey({ session, run, renderer, capture, guard, timing });
+        await journey({ session, run, renderer, capture, guard, timing, detail });
         assert.equal(await profileIdentity(session.runtimeRoot), identity);
         assert.deepEqual(await session.ledger(), { work: [], social: [] });
         run.console = (await session.errors()).entries;
