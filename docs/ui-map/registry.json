@@ -2535,7 +2535,7 @@
     }
    ],
    "states": [
-    "Choosing a local folder shares the catalog root with Design. Cancel can refresh the same root. Removing its enrollment forgets the root only if it still matches",
+    "Choosing a local folder shares the catalog root with Design. Cancel can refresh the same root. Removing its enrollment forgets the root only if it still matches. If removal cannot be confirmed, Projects withdraws previews and checks the selection without repeating the removal",
     "Enroll a gallery by label and directory URL. Active sources offer Refresh and Remove. A failed read can leave an earlier snapshot visible",
     "Save a server origin, authorize in a browser, check status and select a saved environment. Enroll Jones projects adds catalog metadata. Read Jones projects lists request choices",
     "Save a new-thread or existing-thread destination. An unchecked or unqualified destination cannot imply delivery. Requests owns separate reviewed thread choices",
@@ -5825,7 +5825,7 @@
     "Source information shows the root, revision and last successful read when available",
     "Scan newer complete builds first within the read budget. After Stop syncing, choosing New project reserves a fresh destination and leaves earlier captures alone",
     "With no enrolled projects or local root, Reload saved sources moves into Repository folders. Failed reads keep retry controls visible",
-    "Refresh verifies local card images. A source change, failed scan, replacement or removal withdraws prior previews, including pending reads. Only a successful Design scan can supply them again. Cancel or reselect the same folder to keep the selection. An image grants no import or launch"
+    "Refresh verifies local card images. A source change, failed scan, replacement or removal withdraws prior previews, including pending reads, even if removal is unconfirmed. Only a successful Design scan can supply them again. Cancel or reselect the same folder through another path to keep its reader. An image grants no import or launch"
    ],
    "keyboard": [],
    "shared": [

@@ -119,6 +119,31 @@ const gallery = (state: string) => ({
   state, generation: 1, lastSuccessAt: '2026-10-01T12:00:00Z',
 });
 
+it.each(['unavailable', 'lost'])('rechecks local selection once after removal (%s reply) without repeating the action', async outcome => {
+  const local = { ...gallery('ready'), sourceId: 'local-catalog', kind: 'local', label: 'Local' };
+  let selected = true;
+  const sources = sourcesOk(route => {
+    if (route === 'remove') {
+      selected = false;
+      if (outcome === 'lost') throw Error('response lost');
+      return { ok: false, kind: 'unavailable' };
+    }
+    return { ok: true, value: selected ? [local] : [] };
+  });
+  const observe = vi.fn(() => selected);
+  window.addEventListener('hq-sources-changed', observe);
+  try {
+    mount({ sources });
+    fireEvent.click(await screen.findByRole('button', { name: 'Remove enrollment for Local' }));
+    expect(observe).not.toHaveBeenCalled();
+    fireEvent.click(await screen.findByRole('button', { name: 'Remove enrollment' }));
+    await waitFor(() => expect(observe).toHaveBeenCalledTimes(1));
+    expect(observe).toHaveReturnedWith(false);
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'Refresh Local' })).toBeNull());
+    expect(sources.call.mock.calls.filter(([route]) => route === 'remove')).toEqual([['remove', { sourceId: local.sourceId }]]);
+  } finally { window.removeEventListener('hq-sources-changed', observe); }
+});
+
 it('does not announce a new enrollment when the picker returns a refreshed copy of the existing folder', async () => {
   let generation = 1;
   const store = mount({ sources: sourcesOk(route => {

@@ -27,13 +27,18 @@ async function item(kind: 'gallery-index' | 'jones-project', root = 'root'): Pro
 
 function desktop(preview?: Awaited<ReturnType<typeof fixturePreview>>) {
   const state = {
-    root: '', path: 'local', beforeReply: undefined as (() => void) | undefined, offline: false,
+    root: '', path: 'local', forgetCalls: 0, loseForgetReply: false,
+    beforeReply: undefined as (() => void) | undefined, offline: false,
     scans: 0, failScan: false, reads: 0, previewGate: undefined as (() => Promise<void>) | undefined, cache: null as { text: string } | null,
   };
   const transport = { async call(route: string, input: { value?: { text: string } }) {
     if (state.offline) return { ok: false, kind: 'unavailable' };
     if (route === 'catalog.chooseRoot') state.root = 'chosen';
-    if (route === 'catalog.forget') state.root = '';
+    if (route === 'catalog.forget') {
+      state.forgetCalls++;
+      state.root = '';
+      if (state.loseForgetReply) return { ok: false, kind: 'unavailable' };
+    }
     if (['catalog.roots', 'catalog.chooseRoot', 'catalog.forget'].includes(route)) {
       return { ok: true, value: state.root ? [{ rootId: state.root, label: 'Selected folder' }] : [] };
     }
@@ -345,6 +350,28 @@ it('loads only a current scanned tile through the folder reader and withdraws it
   const replacement = row().thumbnail!;
   await env.forget();
   assert.equal(controller.thumbnails.peek(replacement), undefined);
+  assert.equal(row(), undefined);
+  // Settings can forget the native root before a registry write fails.
+  await env.chooseRoot();
+  assert.equal(await read(), 'ready');
+  const selected = row().thumbnail!;
+  const late = env.readPort.readPreview!(env.readPort.current()[0]!, signal);
+  state.root = '';
+  registry.change();
+  assert.equal(controller.thumbnails.peek(selected), undefined);
+  await assert.rejects(late, /expired/);
+  await env.readPort.load();
+  assert.equal(row(), undefined);
+  assert.equal(controller.thumbnails.peek(selected), undefined);
+
+  // The direct folder action can also lose the reply after forgetting.
+  await env.chooseRoot();
+  assert.equal(await read(), 'ready');
+  const lost = row().thumbnail!;
+  state.loseForgetReply = true;
+  await assert.rejects(env.forget());
+  assert.equal(state.forgetCalls, 2, 'one confirmed forget and one unconfirmed, no replay');
+  assert.equal(controller.thumbnails.peek(lost), undefined);
   assert.equal(row(), undefined);
   assert.deepEqual(blobs.requested, [], 'no read or fallback through saved evidence');
 });

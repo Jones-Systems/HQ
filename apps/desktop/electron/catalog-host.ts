@@ -91,9 +91,17 @@ export function createCatalogHost(persistence: CatalogPersistence, choose: Choos
             if (!isAbsolute(selected)) return unavailable();
             const canonical = await realpath(selected);
             if (!(await stat(canonical)).isDirectory()) return unavailable();
-            // As with cancellation, the renderer gets the same roots and will not rescan.
-            if (current.root?.canonical === canonical && current.root.path === selected) return { ok: true, value: roots(current) };
-            const rootId = current.root?.canonical === canonical ? current.root.rootId : randomUUID() as RootId;
+            // Keep the same reader for the same canonical directory. Bind checks
+            // to the newly chosen path, including when it is a different alias.
+            if (current.root?.canonical === canonical) {
+              if (current.root.path !== selected) {
+                const root = { ...current.root, path: selected };
+                await persist({ ...current, root });
+                if (reader) reader.root = root;
+              }
+              return { ok: true, value: roots(current) };
+            }
+            const rootId = randomUUID() as RootId;
             // A generic label avoids disclosing path components in the renderer.
             const next = { ...current, root: { rootId, label: 'Selected local directory', path: selected, canonical } };
             await persist(next); epoch++; scan++; reader = undefined;
@@ -110,15 +118,17 @@ export function createCatalogHost(persistence: CatalogPersistence, choose: Choos
             reader = undefined;
             return { root: current.root, generation: next.generation, epoch, scan: ++scan };
           });
-          const built = await build(captured.root.path, { rootId: captured.root.rootId, generation: captured.generation, observedAt: new Date().toISOString() as IsoTime }, new AbortController().signal);
+          // Resolve files only beneath the captured canonical directory. The
+          // selected path must still resolve there before and after every read.
+          const built = await build(captured.root.canonical, { rootId: captured.root.rootId, generation: captured.generation, observedAt: new Date().toISOString() as IsoTime }, new AbortController().signal);
           return await gate.exclusive(async () => {
-            await load();
-            if (captured.epoch !== epoch || captured.scan !== scan) return unavailable();
-            await checkRoot(captured.root);
+            const { root } = await load();
+            if (!root || root.canonical !== captured.root.canonical || captured.epoch !== epoch || captured.scan !== scan) return unavailable();
+            await checkRoot(root);
             if (built.snapshot.hostId !== 'laptop-local' || built.snapshot.generation !== captured.generation) return unavailable();
             // A Settings scan updates inventory only. Its digest lookup may now point
             // at a different child, and cannot serve the previous Design cards.
-            if (purpose === 'design') reader = { built, epoch, root: captured.root };
+            if (purpose === 'design') reader = { built, epoch, root };
             return { ok: true, value: built.snapshot };
           });
         }

@@ -256,7 +256,15 @@ export function composeEnrolledCatalog({ call, cache, clock, adapter, readPrevie
   }
 
   async function changeFolder(route: 'catalog.chooseRoot' | 'catalog.forget') {
-    const next = await call(route, {});
+    let next: readonly CatalogRoot[];
+    try { next = await call(route, {}); }
+    catch (error) {
+      // A lost reply can follow a successful replacement or forget. Recheck
+      // the current root instead of retrying the selection or keeping its image.
+      service.withdrawPreviews();
+      await readRoots();
+      throw error;
+    }
     selection++;
     localUnavailable = false;
     const changed = next[0]?.rootId !== roots[0]?.rootId;

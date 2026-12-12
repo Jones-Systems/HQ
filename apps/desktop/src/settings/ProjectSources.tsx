@@ -1,6 +1,6 @@
 import { useEffect, useId, useState } from 'react';
 import { Button, InlineNotice, Presence, Skeleton, useListMotion } from '@hq/ui';
-import type { SourceResult, SourceStatus } from '@hq/contracts/catalog';
+import type { SourceParams, SourceResult, SourceStatus } from '@hq/contracts/catalog';
 import type { JonesResult, JonesSelection } from '@hq/contracts/jones-code';
 import { useSettingsActions, type Outcome } from './actions';
 import { ActionButton, ChipBadge, ChipStatus, Disclosure, FailureNotice, Field, Icon, Panel, Row, SettingsHeading, closeOnEscape, useDisclosure } from './parts';
@@ -68,10 +68,16 @@ function ProjectPanel({ headingId, snapshot }: { headingId?: string; snapshot: P
     },
   });
 
+  // A native selection or removal can take effect before the registry write
+  // or its reply fails. Re-read the inventory on settlement without replaying it.
+  async function changeSources<R extends Exclude<keyof SourceParams, 'list' | 'status'>>(route: R, params: SourceParams[R]) {
+    try { return await sources!.call(route, params); }
+    finally { changed(); }
+  }
+
   // Enrollment can succeed while its first catalog read fails. Identify changes by source ID, never by display label.
   const enrolled = (kind: SourceStatus['kind'], next: readonly SourceStatus[], title: string): Outcome => {
     setRows(next);
-    changed();
     const matches = next.filter(row => row.kind === kind);
     const updated = matches.filter(row => !rows.some(old => old.sourceId === row.sourceId
       && old.rootId === row.rootId && old.generation === row.generation && old.state === row.state));
@@ -90,7 +96,7 @@ function ProjectPanel({ headingId, snapshot }: { headingId?: string; snapshot: P
   const chooseLocal = () => actions.run({
     id: 'local', row: 'local', lost: "Couldn't confirm the folder was enrolled", check: () => { void refresh(); },
     work: async () => {
-      const result = await sources!.call('chooseLocal', {});
+      const result = await changeSources('chooseLocal', {});
       if (!result.ok) return refusedSource('choose a projects folder', result.kind, checkSources);
       return enrolled('local', result.value, 'Local projects folder enrolled');
     },
@@ -99,7 +105,7 @@ function ProjectPanel({ headingId, snapshot }: { headingId?: string; snapshot: P
     id: 'gallery', row: 'gallery', lost: "Couldn't confirm the gallery was enrolled", check: () => { void refresh(); },
     work: async () => {
       setGalleryError('');
-      const result = await sources!.call('enrollGallery', { baseUrl: gallery, label: sourceLabel });
+      const result = await changeSources('enrollGallery', { baseUrl: gallery, label: sourceLabel });
       if (!result.ok) {
         if (result.kind === 'invalid') setGalleryError('That address was not accepted. Use the gallery directory URL ending in /, over HTTPS or loopback HTTP.');
         return refusedSource('enroll the gallery', result.kind, checkSources);
@@ -111,11 +117,11 @@ function ProjectPanel({ headingId, snapshot }: { headingId?: string; snapshot: P
   const refreshRow = (row: SourceStatus) => actions.run({
     id: `refresh:${row.sourceId}`, row: row.sourceId, lost: `Couldn't confirm ${row.label} refreshed`, check: () => { void refresh(); },
     work: async () => {
-      const result = await sources!.call('refresh', { sourceId: row.sourceId });
+      const result = await changeSources('refresh', { sourceId: row.sourceId });
       if (!result.ok) return refusedSource(`refresh ${row.label}`, result.kind, checkSources);
       const updated = result.value.find(item => item.sourceId === row.sourceId);
       if (!updated) return { ok: false, title: "Couldn't confirm the refresh", detail: 'Check the source list again.', check: checkSources };
-      setRows(result.value); changed();
+      setRows(result.value);
       if (updated.state !== 'ready') return {
         ok: false, title: updated.state === 'partial' ? `Only part of ${row.label} loaded` : `Couldn't refresh ${row.label}`,
         detail: 'The source is still enrolled. Follow the steps above and refresh again.',
@@ -126,10 +132,10 @@ function ProjectPanel({ headingId, snapshot }: { headingId?: string; snapshot: P
   const removeRow = (row: SourceStatus) => actions.run({
     id: `remove:${row.sourceId}`, row: row.sourceId, lost: `Couldn't confirm ${row.label} was removed`, check: () => { void refresh(); },
     work: async () => {
-      const result = await sources!.call('remove', { sourceId: row.sourceId });
+      const result = await changeSources('remove', { sourceId: row.sourceId });
       setRemoving(undefined);
       if (!result.ok) return refusedSource(`remove ${row.label}`, result.kind, checkSources);
-      setRows(result.value); changed();
+      setRows(result.value);
       if (result.value.some(item => item.sourceId === row.sourceId)) return { ok: false, unknown: true, title: "Couldn't confirm removal", detail: 'The source is still listed.', check: checkSources };
       return { ok: true, toast: { title: `${row.label} removed`, description: 'Project files were not touched.' } };
     },
@@ -182,7 +188,7 @@ function ProjectPanel({ headingId, snapshot }: { headingId?: string; snapshot: P
   const enrollJones = () => actions.run({
     id: 'enroll-jones', row: 'catalog-jones', lost: "Couldn't confirm the Jones projects were enrolled", check: () => { void refresh(); },
     work: async () => {
-      const result = await sources!.call('enrollJones', { label: activeProfile?.label ?? status!.descriptor.label });
+      const result = await changeSources('enrollJones', { label: activeProfile?.label ?? status!.descriptor.label });
       if (!result.ok) return refusedSource('enroll Jones projects', result.kind, checkSources);
       return enrolled('jones', result.value, 'Jones projects enrolled');
     },

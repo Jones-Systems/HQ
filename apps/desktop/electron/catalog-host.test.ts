@@ -44,7 +44,9 @@ it('retains the reader for an unchanged choice but never uses a Settings scan fo
   expect(ref).toMatchObject({ mediaType: 'image/png', bytes: 8 });
   const read = () => f.host.call('catalog.preview', { ref });
   expect((await read()).ok).toBe(true);
-  for (const selection of [null, f.a]) {
+  const alias = join(f.home, 'alias');
+  await symlink(f.a, alias);
+  for (const selection of [null, f.a, alias]) {
     f.select(selection);
     expect(value(await f.host.call('catalog.chooseRoot', {}))).toEqual(initial);
     expect((await read()).ok).toBe(true);
@@ -56,6 +58,12 @@ it('retains the reader for an unchanged choice but never uses a Settings scan fo
   expect(await read()).toEqual({ ok: false, kind: 'unavailable' });
   const latest = await snapshot(f.host);
   expect(latest.entries[1]!.previews).toEqual([ref]);
+  expect((await read()).ok).toBe(true);
+  await rm(alias);
+  await symlink(f.b, alias);
+  expect(await read()).toEqual({ ok: false, kind: 'unavailable' });
+  f.select(f.a);
+  expect(value(await f.host.call('catalog.chooseRoot', {}))).toEqual(initial);
   expect((await read()).ok).toBe(true);
 });
 it('generations persist across replacement, forget and restart; forget deletes no files or high-water mark', async () => {

@@ -164,6 +164,22 @@ it('keeps a same-root failure offline but never merges or exposes the replaced o
   expect(f.local.rootId).toBe('root-c');
 });
 
+it('never exposes or retries an already forgotten root after the removal record fails to persist', async () => {
+  const f = registry();
+  const [first] = await read(f.host, 'chooseLocal', {});
+  const sourceId = first!.sourceId;
+  expect(await read(f.host, 'list', {})).toHaveLength(1);
+  f.store.write.mockRejectedValueOnce(new Error('registry write refused'));
+  expect(await f.host.call('remove', { sourceId })).toEqual({ ok: false, kind: 'unavailable' });
+  expect(f.local.rootId).toBe('');
+  expect(f.disk.value.sources[0]?.active).toBe(true);
+  for (const host of [f.host, f.restart()]) {
+    expect(await read(host, 'list', {})).toEqual([]);
+    expect(await read(host, 'status', {})).toMatchObject([{ sourceId, state: 'unavailable' }]);
+  }
+  expect(f.catalog.call.mock.calls.filter(([route]) => route === 'catalog.forget')).toHaveLength(1);
+});
+
 it('fences a replacement during a scan and repairs old mixed-root inventory on restart', async () => {
   const f = registry();
   const [first] = await read(f.host, 'chooseLocal', {});
