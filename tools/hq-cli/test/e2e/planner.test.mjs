@@ -269,10 +269,14 @@ test('delayed mkdtemp racing with SIGTERM never spawns a child or leaks scratch'
     import { syncBuiltinESMExports } from 'node:module';
     const reportPath = ${JSON.stringify(reportPath)};
     const origMkdtemp = fsPromises.mkdtemp, origSpawn = cp.spawn;
-    let mkdtempCalls = 0, spawnCalls = 0, releaseDelayed, delayedRoot;
+    let mkdtempCalls = 0, spawnCalls = 0, secondSeedCalls = 0, thirdSeedCompleted = 0;
+    let releaseDelayed, releaseSeed, delayedRoot, thirdRoot;
     const spawnedPids = [];
-    const saveReport = () => writeFileSync(reportPath, JSON.stringify({ delayedRoot, spawnCalls, spawnedPids }));
+    const saveReport = () => writeFileSync(reportPath, JSON.stringify({
+      delayedRoot, thirdRoot, spawnCalls, secondSeedCalls, thirdSeedCompleted, spawnedPids,
+    }));
     const delayedStarted = new Promise(done => { globalThis.__onDelayed = done; });
+    const seedStarted = new Promise(done => { globalThis.__onSeedStarted = done; });
     fsPromises.mkdtemp = async (...args) => {
       mkdtempCalls++;
       if (mkdtempCalls === 2) {
@@ -282,7 +286,12 @@ test('delayed mkdtemp racing with SIGTERM never spawns a child or leaks scratch'
         saveReport();
         return delayedRoot;
       }
-      return origMkdtemp(...args);
+      const dir = await origMkdtemp(...args);
+      if (mkdtempCalls === 3) {
+        thirdRoot = dir;
+        saveReport();
+      }
+      return dir;
     };
     cp.spawn = (...args) => {
       spawnCalls++;
@@ -294,12 +303,25 @@ test('delayed mkdtemp racing with SIGTERM never spawns a child or leaks scratch'
     process.on('exit', saveReport);
     syncBuiltinESMExports();
     const { withService } = await import(${JSON.stringify(new URL('./service.mjs', import.meta.url).href)});
-    process.prependListener('SIGTERM', () => { setTimeout(() => releaseDelayed?.(), 40); });
+    process.prependListener('SIGTERM', () => {
+      setTimeout(() => { releaseDelayed?.(); releaseSeed?.(); }, 40);
+    });
     const first = withService(async ({ root, pid }) => {
-      const second = withService(async () => { throw Error('delayed service must not run'); }).catch(() => {});
+      const second = withService(async () => { throw Error('delayed service must not run'); }, {
+        seed: async () => { secondSeedCalls++; saveReport(); },
+      }).catch(() => {});
       await delayedStarted;
+      const third = withService(async () => { throw Error('seeded service must not run'); }, {
+        seed: async () => {
+          globalThis.__onSeedStarted();
+          await new Promise(done => { releaseSeed = done; });
+          thirdSeedCompleted++;
+          saveReport();
+        },
+      }).catch(() => {});
+      await seedStarted;
       process.stdout.write(JSON.stringify({ firstRoot: root, firstPid: pid }) + '\\n');
-      await second;
+      await Promise.all([second, third]);
       await new Promise(() => {});
     });
     await first;`;
@@ -329,9 +351,14 @@ test('delayed mkdtemp racing with SIGTERM never spawns a child or leaks scratch'
     assert.deepEqual(await exited, { code: 143, signal: null }, stderr);
     const report = JSON.parse(readFileSync(reportPath, 'utf8'));
     assert.ok(report.delayedRoot, `expected delayed mkdtemp to complete before exit; saw ${JSON.stringify(report)}`);
-    assert.equal(report.spawnCalls, 1, 'delayed service must not spawn a child after shutdown begins');
+    assert.ok(report.thirdRoot, `expected third mkdtemp to complete before exit; saw ${JSON.stringify(report)}`);
+    assert.equal(report.secondSeedCalls, 0, 'service unblocking from mkdtemp after shutdown must not run seed');
+    assert.equal(report.thirdSeedCompleted, 1, 'expected in-flight seed to complete during shutdown');
+    assert.equal(report.spawnCalls, 1, 'services unblocking during shutdown must not spawn a child');
     assert.deepEqual(report.spawnedPids, [first.firstPid]);
     await assert.rejects(access(first.firstRoot), { code: 'ENOENT' });
+    await assert.rejects(access(report.delayedRoot), { code: 'ENOENT' });
+    await assert.rejects(access(report.thirdRoot), { code: 'ENOENT' });
     assert.throws(() => process.kill(first.firstPid, 0), { code: 'ESRCH' });
     await assert.rejects(access(report.delayedRoot), { code: 'ENOENT' });
   } finally {
