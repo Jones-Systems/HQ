@@ -44,10 +44,12 @@ const findDetailTitle = () => waitFor(() => {
   if (!host) throw new Error('Detail host not mounted');
   return within(host).getByRole('textbox', { name: 'Card title' });
 });
+const sharedUser = userEvent.setup();
 const session = () => workSession(CONTEXT.id);
-const submitInput = (input: HTMLElement, value: string) => {
+const submitInput = async (input: HTMLElement, value: string) => {
+  input.focus();
   fireEvent.change(input, { target: { value } });
-  fireEvent.submit(input.closest('form')!);
+  await sharedUser.keyboard('{Enter}');
 };
 
 describe('the Work session', () => {
@@ -88,7 +90,7 @@ describe('the Work session', () => {
     expect(recorded.calls.filter((call) => call.method === 'snapshot')).toHaveLength(1);
 
     // Captured from the toolbar, the item is on the board, in the List view and in the detail panel at once.
-    submitInput(topbar().getByLabelText('Capture to Inbox'), 'Label the seed jars');
+    await submitInput(topbar().getByLabelText('Capture to Inbox'), 'Label the seed jars');
     await waitFor(() => expect(recorded.writes()).toHaveLength(1));
     const created = store.getState().items.find((item) => item.title === 'Label the seed jars')!;
     expect(view.container.querySelector(`[data-card-id="${created.id}"]`)).not.toBeNull();
@@ -270,7 +272,7 @@ describe('Planner settings week_start', () => {
 
 describe('quick capture', () => {
   it('opens the capture dialog with N only while focus is inside Work', async () => {
-    const user = userEvent.setup();
+    const user = sharedUser;
     render(<><button type="button">Outside Work</button><WorkDomain {...port('home')} now={fixedNow} /></>);
     await findBoardHeading();
     document.querySelector<HTMLButtonElement>('button')!.focus();
@@ -309,7 +311,7 @@ describe('quick capture', () => {
     render(<WorkDomain {...port('home')} now={fixedNow} />);
     await findBoardHeading();
     installed.faults.next('unavailable');
-    submitInput(topbar().getByLabelText('Capture to Inbox'), 'Mend the gate latch');
+    await submitInput(topbar().getByLabelText('Capture to Inbox'), 'Mend the gate latch');
     expect(await topbar().findByText('Planner unreachable')).toBeTruthy();
     expect(session().drafts.getState().drafts).toHaveLength(0);
     fireEvent.click(topbar().getByRole('button', { name: 'Keep as HQ draft' }));
@@ -325,7 +327,7 @@ describe('quick capture', () => {
     await findBoardHeading();
     installed.faults.next('unavailable');
     const input = topbar().getByLabelText('Capture to Inbox');
-    submitInput(input, 'Mend the gate latch');
+    await submitInput(input, 'Mend the gate latch');
     expect(await topbar().findByText('Planner unreachable')).toBeTruthy();
     // Still unreachable: editing keeps the HQ draft offer.
     fireEvent.change(input, { target: { value: 'Mend the gate latch again' } });
@@ -334,7 +336,8 @@ describe('quick capture', () => {
     await act(async () => { await session().store.poll(); });
     fireEvent.change(input, { target: { value: 'Mend the gate latch again!' } });
     expect(topbar().queryByText('Planner unreachable')).toBeNull();
-    fireEvent.submit(input.closest('form')!);
+    input.focus();
+    await sharedUser.keyboard('{Enter}');
     await waitFor(() => expect(recorded.writes().filter((call) => call.method === 'create')).toHaveLength(2));
     expect((recorded.writes().at(-1)!.args[0] as { title: string }).title).toBe('Mend the gate latch again!');
     expect(session().drafts.getState().drafts).toHaveLength(0);
@@ -354,7 +357,7 @@ describe('quick capture', () => {
     });
     const first = render(<WorkDomain {...port('home')} now={fixedNow} />);
     await findBoardHeading();
-    submitInput(topbar().getByLabelText('Capture to Inbox'), 'Oil the hinges');
+    await submitInput(topbar().getByLabelText('Capture to Inbox'), 'Oil the hinges');
     await waitFor(() => expect(recorded.writes()).toHaveLength(1));
     first.unmount();
 
@@ -362,7 +365,8 @@ describe('quick capture', () => {
     await findBoardHeading();
     const input = topbar().getByLabelText('Capture to Inbox') as HTMLInputElement;
     expect(input.value).toBe('Oil the hinges');
-    fireEvent.submit(input.closest('form')!);
+    input.focus();
+    await sharedUser.keyboard('{Enter}');
     await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
     expect(recorded.writes()).toHaveLength(1);
 

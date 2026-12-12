@@ -28,10 +28,11 @@ async function mount() {
 }
 
 it('keeps the help row in flow from the press on Set time through release, without activating early or writing twice', async () => {
-  const { recorded, input, form, help, container } = await mount();
+  const { recorded, input, help, container } = await mount();
+  const user = userEvent.setup();
   input.focus();
   fireEvent.change(input, { target: { value: 'Sort the postcards' } });
-  fireEvent.submit(form);
+  await user.keyboard('{Enter}');
   const schedule = await screen.findByRole('button', { name: 'Set time for “Sort the postcards”' });
   expect(document.activeElement).toBe(input);
   expect(input).toHaveProperty('value', '');

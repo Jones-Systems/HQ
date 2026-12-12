@@ -104,7 +104,8 @@ describe('Calendar moves', () => {
     const stored = store.getState().items.find((item) => item.id === 'ex-bike')!.dates[0]!;
     expect(stored).toMatchObject({ time: '10:30', end_time: '11:00', value: '2026-10-21', kind: 'target' });
     await pick(null, chip('Tune up the old bicycle'), 'Edit date & time…');
-    const editDialog = within(document.querySelector<HTMLElement>('[role="dialog"]')!);
+    const editDialogEl = document.querySelector<HTMLElement>('[role="dialog"]')!;
+    const editDialog = within(within(editDialogEl.parentElement!).getByRole('dialog'));
     fireEvent.click(editDialog.getByRole('checkbox', { name: 'Set time' }));
     fireEvent.click(editDialog.getByRole('button', { name: 'Save date' }));
     await waitFor(() => expect(store.getState().undo).toHaveLength(2));

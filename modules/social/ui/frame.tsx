@@ -26,17 +26,14 @@ export function useSocialFrame(): SocialFrame | null {
   return useContext(SocialFrameContext);
 }
 
-const SHORT_TIME_FMT = new Intl.DateTimeFormat([], { hour: 'numeric', minute: '2-digit' });
-const LONG_TIME_FMT = new Intl.DateTimeFormat([], { dateStyle: 'medium', timeStyle: 'short' });
-
 export function shortTime(iso: string): string {
   const time = new Date(iso);
-  return Number.isNaN(time.getTime()) ? iso : SHORT_TIME_FMT.format(time);
+  return Number.isNaN(time.getTime()) ? iso : time.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
 }
 
 export function longTime(iso: string): string {
   const time = new Date(iso);
-  return Number.isNaN(time.getTime()) ? iso : LONG_TIME_FMT.format(time);
+  return Number.isNaN(time.getTime()) ? iso : time.toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' });
 }
 
 export type SyncTone = 'example' | 'synced' | 'refreshing' | 'connecting' | 'offline' | 'stale';

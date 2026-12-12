@@ -95,8 +95,7 @@ it('restores the scrolled Calendar week over a month link once and respects the 
   expect(document.activeElement).toBe(event());
   expect(hours().scrollTop).toBe(615);
   const nextWeek = within(node('.wv-cal header')).getByRole('button', { name: 'Next week' });
-  nextWeek.focus();
-  fireEvent.click(nextWeek);
+  await user.click(nextWeek);
   expect(hours().scrollTop).not.toBe(615);
   expect(document.activeElement).toBe(nextWeek);
   fireEvent.click(container.querySelector<HTMLButtonElement>('button')!);

@@ -306,7 +306,8 @@ describe('zero execution', () => {
     fireEvent.click(bar.getByRole('button', { name: 'Agenda' }));
     fireEvent.click(bar.getByRole('button', { name: 'Month' }));
     fireEvent.click(bar.getByRole('button', { name: 'Date options' }));
-    const optionsDialog = within(document.querySelector<HTMLElement>('[role="dialog"]')!);
+    const optionsEl = document.querySelector<HTMLElement>('[role="dialog"]')!;
+    const optionsDialog = within(within(optionsEl.parentElement!).getByRole('dialog'));
     fireEvent.click(optionsDialog.getByRole('button', { name: 'Targets' }));
     fireEvent.click(optionsDialog.getByRole('checkbox', { name: 'Show done & dropped' }));
     rerender({ view: 'list' });

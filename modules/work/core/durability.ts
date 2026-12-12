@@ -1,4 +1,3 @@
-import { clonePlain } from './clone';
 import type { PlannerPort, RecoveryIntent } from './port';
 import type { QueuedWrite, UnconfirmedWrite } from './store';
 import { STATUS_IDS, type Settings } from './types';
@@ -132,7 +131,7 @@ function createHub(persistence: WorkPersistence, now: () => Date): Hub {
   function aggregate() {
     const claimedEntries = entriesClaimed || !stored;
     const claimedDrafts = draftsClaimed || !stored;
-    return clonePlain({
+    return structuredClone({
       schema: DURABLE_SCHEMA,
       savedAt: now().toISOString(),
       queued: [...(claimedEntries ? [] : stored!.queued), ...[...slots].flatMap((slot) => slot.queued)],

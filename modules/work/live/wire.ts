@@ -1,5 +1,4 @@
 import { parseReference } from '@hq/contracts';
-import { clonePlain } from '../core/clone';
 import type { HistoryEntry, PlannerError, Snapshot } from '../core/port';
 import {
   DATE_KIND_IDS, EDITABLE_FIELDS, HORIZON_IDS, HQ_REFERENCES_FEATURE, KIND_IDS, MOTIVATION_IDS, PRECISION_IDS,
@@ -258,7 +257,7 @@ const present = <T extends object>(value: T): Partial<T> =>
   Object.fromEntries(Object.entries(value).filter(([, v]) => v !== undefined)) as Partial<T>;
 const pick = (raw: Json, keys: readonly string[]): Json => {
   const out: Json = {};
-  for (const key of keys) if (raw[key] !== undefined) out[key] = clonePlain(raw[key]);
+  for (const key of keys) if (raw[key] !== undefined) out[key] = structuredClone(raw[key]);
   return out;
 };
 
@@ -288,14 +287,14 @@ export function canonicalFields<T extends NewItemFields | Record<string, unknown
     if (!(key in raw)) continue;
     const value = raw[key];
     if (key === 'next_steps' && Array.isArray(value)) {
-      out[key] = value.map((s: StepInput) => (isRecord(s) ? pick(s as unknown as Json, STEP_KEYS) : clonePlain(s)));
+      out[key] = value.map((s: StepInput) => (isRecord(s) ? pick(s as unknown as Json, STEP_KEYS) : structuredClone(s)));
     } else if (key === 'dates' && Array.isArray(value)) {
-      out[key] = value.map((d: DateInput) => (isRecord(d) ? pick(d as unknown as Json, DATE_KEYS) : clonePlain(d)));
+      out[key] = value.map((d: DateInput) => (isRecord(d) ? pick(d as unknown as Json, DATE_KEYS) : structuredClone(d)));
     } else if (key === 'references' && Array.isArray(value)) {
       const refs: unknown[] = [];
       for (const [i, ref] of (value as ReferenceInput[]).entries()) {
         if (!isRecord(ref) || ref.kind !== 'hq') {
-          refs.push(isRecord(ref) ? pick(ref as Json, URL_REFERENCE_KEYS) : clonePlain(ref));
+          refs.push(isRecord(ref) ? pick(ref as Json, URL_REFERENCE_KEYS) : structuredClone(ref));
           continue;
         }
         if (!hqEnabled) return { ok: false, error: { kind: 'invalid', errors: [{ field: 'references', message: `Reference ${i + 1} has an unknown kind.` }] } };
@@ -307,7 +306,7 @@ export function canonicalFields<T extends NewItemFields | Record<string, unknown
       }
       out[key] = refs;
     } else {
-      out[key] = clonePlain(value);
+      out[key] = structuredClone(value);
     }
   }
   return { ok: true, value: out as T };

@@ -59,14 +59,16 @@ describe('Calendar view control', () => {
     expect(container.querySelector('[role="group"][aria-label="Show date kinds"]')).toBeNull();
     expect(container.querySelector('[aria-label="Dates without a set day"]')).toBeNull();
     fireEvent.click(options);
-    const panel = document.querySelector<HTMLElement>('[role="dialog"][aria-label="Calendar date options"]')!;
+    const panelEl = document.querySelector<HTMLElement>('[role="dialog"]')!;
+    const panel = within(panelEl.parentElement!).getByRole('dialog', { name: 'Calendar date options' });
     fireEvent.click(within(panel).getByRole('button', { name: 'Events' }));
     expect(event()).toBeNull();
     fireEvent.keyDown(panel, { key: 'Escape' });
     expect(options.getAttribute('aria-expanded')).toBe('false');
     expect(options.textContent).toContain('1 kind hidden');
     fireEvent.click(options);
-    fireEvent.click(within(document.querySelector<HTMLElement>('[role="dialog"][aria-label="Calendar date options"]')!).getByRole('button', { name: 'Reset date options' }));
+    const reopened = within(document.querySelector<HTMLElement>('[role="dialog"]')!.parentElement!).getByRole('dialog', { name: 'Calendar date options' });
+    fireEvent.click(within(reopened).getByRole('button', { name: 'Reset date options' }));
     expect(event()).toBeTruthy();
     expect(options.textContent).toBe('Date options');
     expect(rec.writes()).toEqual([]);

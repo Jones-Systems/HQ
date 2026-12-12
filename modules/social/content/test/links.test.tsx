@@ -53,7 +53,11 @@ describe('Social draft references', () => {
     await findLinksRegion();
     s.recorded.clear();
     fireEvent.click(linksScope().getByRole('button', { name: 'Link to…' }));
-    const picker = await waitFor(() => document.querySelector<HTMLElement>('dialog, [role="dialog"]')!);
+    const picker = await waitFor(() => {
+      const el = document.querySelector<HTMLElement>('dialog, [role="dialog"]');
+      if (!el?.parentElement) throw new Error('picker not ready');
+      return within(el.parentElement).getByRole('dialog');
+    });
     const opt = await within(picker).findByRole('option', { name: /Notes on a slower posting rhythm/ });
     fireEvent.click(opt);
     await waitFor(() => linksScope().getByRole('button', { name: 'Undo' }));

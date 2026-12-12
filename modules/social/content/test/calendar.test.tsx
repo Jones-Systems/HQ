@@ -79,6 +79,15 @@ function expectNoExecution(recorded: RecordedPort) {
 /** A success dismisses after 8 s; the viewport then keeps it mounted for its exit animation (up to 320 ms). */
 const TOAST_EXIT = 400;
 const SUCCESS_EXPIRY = 8000 + TOAST_EXIT;
+const findDialog = (name?: string | RegExp) => waitFor(() => {
+  const el = document.querySelector<HTMLElement>('dialog, [role="dialog"]');
+  if (!el?.parentElement) throw new Error('dialog not ready');
+  return within(el.parentElement).getByRole('dialog', name ? { name } : undefined);
+});
+const getDialog = (name?: string | RegExp) => {
+  const el = document.querySelector<HTMLElement>('dialog, [role="dialog"]')!;
+  return within(el.parentElement!).getByRole('dialog', name ? { name } : undefined);
+};
 const toastList = () => document.querySelector<HTMLElement>('.hq-toast-list');
 const findToast = (name: string | RegExp) => waitFor(() => within(toastList()!).getByRole('group', { name }));
 const getToast = (name: string | RegExp) => within(toastList()!).getByRole('group', { name });
@@ -230,7 +239,7 @@ describe('Social content: calendar', () => {
 describe('Social calendar navigation and notification lifetime', () => {
   async function moveTo(title: string, day: string) {
     fireEvent.click(queryChip(new RegExp(`^${title}`))!);
-    const dialog = within(document.querySelector<HTMLElement>('[role="dialog"]')!);
+    const dialog = within(getDialog());
     fireEvent.change(dialog.getByLabelText('Planned date'), { target: { value: day } });
     await act(async () => { fireEvent.click(dialog.getByRole('button', { name: 'Move to date' })); });
   }
@@ -521,7 +530,7 @@ describe('Social calendar service-backed timeboxes', () => {
     fireEvent.click(await findChip(/^Autumn blend tasting notes/));
     recorded.clear();
     delay.mockImplementationOnce(() => new Promise<void>((resolve) => { release = resolve; }));
-    fireEvent.click(within(document.querySelector<HTMLElement>('[role="dialog"]')!).getByRole('button', { name: 'Clear date' }));
+    fireEvent.click(within(getDialog()).getByRole('button', { name: 'Clear date' }));
     showProject(null);
     showProject('fixture-project');
     expect(queryChip(/^Steeping times thread/)).toHaveProperty('disabled', true);
@@ -612,7 +621,7 @@ describe('Social calendar service-backed timeboxes', () => {
     await showView(user, 'Day');
     recorded.clear();
     fireEvent.doubleClick(document.querySelector('[data-time-day="2026-10-20"]')!, { clientY: 432 });
-    const picker = within(await waitFor(() => document.querySelector<HTMLElement>('dialog, [role="dialog"]')!));
+    const picker = within(await findDialog());
     expect(picker.getByText(/9:00 a\.m\. · 30 min/)).toBeTruthy();
     expect(picker.getByText(/Overlaps another planned draft/)).toBeTruthy();
     const plan = picker.getByRole('button', { name: 'Plan draft' });
@@ -1005,7 +1014,7 @@ describe('Social calendar: now, chips and drag feedback', () => {
     controls.failNext('snapshot', { kind: 'unavailable' });
     recorded.clear();
     fireEvent.click(await chipOf(/^Autumn blend tasting notes/));
-    const dialog = within(await waitFor(() => document.querySelector<HTMLElement>('dialog, [role="dialog"]')!));
+    const dialog = within(await findDialog());
     fireEvent.change(dialog.getByLabelText('Planned date'), { target: { value: '2026-10-28' } });
     fireEvent.click(dialog.getByRole('button', { name: 'Move to date' }));
     expect(await findToast(/^HQ could not confirm the result/)).toBeTruthy();
@@ -1096,7 +1105,7 @@ describe('Social calendar: now, chips and drag feedback', () => {
   it('shows the toolbar Undo compactly with its full accessible name', async () => {
     setup('calendar/2026-10');
     fireEvent.click(await chipOf(/^Autumn blend tasting notes/));
-    const dialog = within(await waitFor(() => document.querySelector<HTMLElement>('dialog, [role="dialog"]')!));
+    const dialog = within(await findDialog());
     fireEvent.change(dialog.getByLabelText('Planned date'), { target: { value: '2026-10-28' } });
     fireEvent.click(dialog.getByRole('button', { name: 'Move to date' }));
     const undo = await waitFor(() => getUndoBtn());

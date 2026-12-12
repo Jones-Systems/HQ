@@ -42,7 +42,7 @@ async function twoMoves() {
 
 async function settle() {
   // Let any second, wrongly dispatched undo reach the port before counting.
-  await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
+  await act(async () => { await new Promise((resolve) => setTimeout(resolve, 20)); });
 }
 
 const keys = userEvent.setup();
