@@ -7,16 +7,82 @@ import { uiDriver, SOURCE_PANEL as SOURCE_SECTION, SOURCE_ROW } from './ui.mjs';
 export async function localFolderScenario(context) {
   context.begin('local-folder-source');
   const ui = uiDriver(context), fixture = context.fixtures.local;
-  await context.domain('Design');
-  await ui.click('Refresh', 'section[aria-label="Project folders"]');
-  await context.until(() => ui.evaluate(`document.querySelectorAll('.hqp-tile-source').length === ${fixture.eligible.length}`), 'eligible local folder cards');
-  assert.deepEqual(await ui.evaluate(`[...document.querySelectorAll('.hqp-tile-source .hqp-tile-title')].map(e => e.textContent).sort()`), fixture.eligible);
-  const preview = await ui.evaluate(`window.hqServices.design.call('catalog.preview', {ref:${JSON.stringify({ digest: fixture.previewDigest, mediaType: 'image/png', bytes: context.fixtures.previewBytes })}}).then(r => r.ok ? {ok:true,bytes:Array.from(r.value)} : r)`);
+  const gallery = 'main section[aria-label="Project gallery"]';
+  const repositories = `${gallery} details.hqs-repositories`;
+  const folders = `${repositories}[open] section[aria-label="Project folders"]`;
+  const tiles = `[...document.querySelectorAll('${gallery} button.hqp-tile-source')]`;
+  const alpha = `${tiles}.find(tile => tile.querySelector('.hqp-tile-title')?.textContent === 'Alpha-preview')`;
+  const reveal = `element => {
+    if (!element?.checkVisibility({ opacityProperty: true, visibilityProperty: true })) return false;
+    element.scrollIntoView({ block: 'center', inline: 'nearest', behavior: 'instant' });
+    const r = element.getBoundingClientRect();
+    return r.width > 0 && r.height > 0 && element.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2));
+  }`;
+  async function activate(selector, label) {
+    const controls = `[...document.querySelectorAll('${selector}')].filter(el =>
+      (el.getAttribute('aria-label') ?? el.textContent.trim()) === ${JSON.stringify(label)} &&
+      !el.matches(':disabled, [aria-disabled="true"], [aria-busy="true"]') &&
+      el.checkVisibility({ opacityProperty: true, visibilityProperty: true }))`;
+    await context.until(() => ui.evaluate(`${controls}.length === 1`), `visible enabled ${label}`);
+    assert.equal(await ui.evaluate(`(() => {
+      const matches = ${controls};
+      if (matches.length !== 1 || !(${reveal})(matches[0])) return false;
+      if (!matches[0].matches('details[open] > summary')) matches[0].click();
+      return true;
+    })()`), true, `${label} reachable before activation`);
+  }
+  async function refreshFolders() {
+    await context.domain('Design');
+    await activate(`${repositories} > summary`, 'Repository folders');
+    await activate(`${folders} button`, 'Refresh');
+  }
+  async function checkCards(withPreview) {
+    assert.equal(await ui.evaluate(`(${reveal})(${alpha})`), true, 'Alpha-preview tile visible in the gallery');
+    await context.until(() => ui.evaluate(`${alpha}?.closest('.hqp-cell[data-visible="true"]') &&
+      ${tiles}.every(tile => tile.querySelector('.hqp-frame-empty, img.hqp-thumb'))`), 'local preview frames settled');
+    const cards = await ui.evaluate(`${tiles}.map(tile => ({
+      title: tile.querySelector('.hqp-tile-title').textContent,
+      images: tile.querySelectorAll('img').length,
+      empty: !!tile.querySelector('.hqp-frame-empty')
+    }))`);
+    assert.deepEqual(cards.map(card => card.title).sort(), fixture.eligible);
+    for (const card of cards) {
+      const expected = withPreview && card.title === 'Alpha-preview';
+      assert.equal(card.images, expected ? 1 : 0, `${card.title} image count`);
+      assert.equal(card.empty, !expected, `${card.title} empty frame`);
+    }
+  }
+
+  await refreshFolders();
+  await context.until(() => ui.evaluate(`${tiles}.length === ${fixture.eligible.length}`), 'eligible local folder cards');
+  const ref = { digest: fixture.previewDigest, mediaType: 'image/png', bytes: context.fixtures.previewBytes };
+  const preview = await ui.evaluate(`window.hqServices.design.call('catalog.preview', {ref:${JSON.stringify(ref)}}).then(r => r.ok ? {ok:true,bytes:Array.from(r.value)} : r)`);
   assert.equal(preview.ok, true);
-  assert.equal(`sha256:${sha256(Buffer.from(preview.bytes))}`, fixture.previewDigest);
+  const preloadBytes = Buffer.from(preview.bytes);
+  assert.deepEqual(preloadBytes, fixture.preview.png);
+  assert.equal(`sha256:${sha256(preloadBytes)}`, fixture.previewDigest);
+  await checkCards(true);
+  const { url, ...decoded } = await ui.evaluate(`(async () => {
+    const img = ${alpha}.querySelector('img.hqp-thumb');
+    await img.decode();
+    const width = img.naturalWidth, height = img.naturalHeight;
+    const canvas = document.createElement('canvas');
+    canvas.width = canvas.height = 1;
+    const ctx = canvas.getContext('2d');
+    ctx.drawImage(img, Math.floor(width / 2), Math.floor(height / 2), 1, 1, 0, 0, 1, 1);
+    return { url: img.currentSrc, width, height, centerRgba: [...ctx.getImageData(0, 0, 1, 1).data],
+      visible: img === ${alpha}.querySelector('img.hqp-thumb') && (${reveal})(img) };
+  })()`);
+  const data = /^data:(image\/png);base64,([A-Za-z0-9+/]+={0,2})$/.exec(url);
+  assert.ok(data, 'Alpha-preview displays a PNG data URL');
+  const bytes = Buffer.from(data[2], 'base64');
+  assert.ok(data[2] === bytes.toString('base64'), 'Alpha-preview data URL uses canonical base64');
+  const displayedPreview = { ...decoded, mediaType: data[1], bytes: bytes.length, digest: `sha256:${sha256(bytes)}` };
+  const { width, height, centerRgba } = fixture.preview;
+  assert.deepEqual(displayedPreview, { ...ref, width, height, centerRgba, visible: true });
   await context.capture('local-folder-catalog');
   await ui.sources();
-  await ui.click('Refresh Local projects', SOURCE_SECTION);
+  await activate(`${SOURCE_SECTION} button`, 'Refresh Local projects');
   const ready = await ui.sourceRow('Local projects', 'ready');
   const entries = (await ui.readSources('list')).filter(item => item.entry.rootId === fixture.rootId).map(item => item.entry);
   assert.deepEqual(entries.map(entry => entry.relativePath).sort(), fixture.eligible);
@@ -29,19 +95,19 @@ export async function localFolderScenario(context) {
   assert.deepEqual(await ui.sourceRow('Local projects', 'ready'), ready);
   assert.deepEqual((await ui.readSources('list')).filter(item => item.entry.rootId === fixture.rootId).map(item => item.entry), entries);
   await fixture.makeUnavailable();
-  await ui.click('Refresh Local projects', SOURCE_SECTION);
+  await activate(`${SOURCE_SECTION} button`, 'Refresh Local projects');
   const stale = await ui.sourceRow('Local projects', 'stale');
   assert.equal(stale.lastSuccessAt, ready.lastSuccessAt);
   assert.deepEqual((await ui.readSources('list')).filter(item => item.entry.rootId === fixture.rootId).map(item => item.entry), entries);
-  await context.domain('Design');
-  await ui.click('Refresh', 'section[aria-label="Project folders"]');
-  await context.until(() => ui.evaluate(`document.querySelector('section[aria-label="Project folders"] [role="alert"]')?.textContent.includes('Cached projects remain available')`), 'failed local refresh retains cards');
-  assert.deepEqual(await ui.evaluate(`[...document.querySelectorAll('.hqp-tile-source .hqp-tile-title')].map(e => e.textContent).sort()`), fixture.eligible);
+  await refreshFolders();
+  await context.until(() => ui.evaluate(`document.querySelector('${folders} [role="alert"]')?.textContent.includes('Cached projects remain available')`), 'failed local refresh retains cards');
+  await checkCards(false);
   await context.capture('local-folder-last-good');
   context.held({ scenario: 'HQ-07', eligible: fixture.eligible, previewDigest: fixture.previewDigest,
+    displayedPreview, noImagesAfterFailedRefresh: true,
     generationBeforeRestart: ready.generation, generationAfterRestart: ready.generation, lastGoodAfterFailure: true,
     selection: 'Harness-preseeded persisted root; native chooser untested',
-    heldEdge: 'Displayed preview image: modules/design/app/compose/bridged-workspace.ts readThumbnail always throws; catalog.preview bytes verified, no rendered thumbnail claim. Requires production-owner binding.',
+    heldEdge: 'Native folder chooser untested. HQ-07 remains held for release qualification.',
     negatives: ['symlink child', 'hidden/invalid segment', 'ordinary file', 'symlink preview', 'escaping .hq directory', 'bad raster bytes'] });
 }
 
