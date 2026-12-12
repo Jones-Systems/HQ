@@ -1,7 +1,7 @@
-import { useCallback, useEffect, useReducer, useRef, useState, type Dispatch } from 'react';
-import type { CanvasId, CanvasStoragePort, ProjectId } from '../contract.ts';
+import { useCallback, useLayoutEffect, useReducer, useRef, useState, type Dispatch } from 'react';
+import type { CanvasArrangement, CanvasId, CanvasStoragePort, ProjectId } from '../contract.ts';
 import { emptyArrangement } from '../arrangement.ts';
-import { decodeArrangement, loadArrangement, saveArrangement } from '../codec.ts';
+import { encodeArrangement, loadArrangement, saveArrangement } from '../codec.ts';
 import { createCanvasState, reduceCanvas, type CanvasAction, type CanvasSession, type CanvasState } from '../controller.ts';
 
 export type SaveStatus =
@@ -23,71 +23,137 @@ export interface CanvasDocument {
 
 export const AUTOSAVE_DELAY_MS = 400;
 
-/**
- * Load one canvas arrangement, keep it in the pure reducer, and autosave the
- * committed record. Only the arrangement document is written; a stored record
- * that cannot be edited safely is opened read-only and never overwritten.
- */
+interface Draft {
+  readonly base: string | null;
+  readonly arrangement: CanvasArrangement;
+  readonly status: SaveStatus;
+}
+
+interface Queue {
+  tail: Promise<void>;
+  draft?: Draft;
+}
+
+// A section can unmount and immediately reopen. Its last write must finish before the new editor reads its base.
+// The weak key also keeps two workspaces with identical project IDs completely independent.
+const queues = new WeakMap<CanvasStoragePort, Map<CanvasId, Queue>>();
+function documentQueue(storage: CanvasStoragePort, canvas: CanvasId): Queue {
+  let documents = queues.get(storage);
+  if (!documents) { documents = new Map(); queues.set(storage, documents); }
+  let queue = documents.get(canvas);
+  if (!queue) { queue = { tail: Promise.resolve() }; documents.set(canvas, queue); }
+  return queue;
+}
+
+function enqueue<T>(queue: Queue, operation: () => Promise<T>): Promise<T> {
+  const pending = queue.tail.then(operation);
+  queue.tail = pending.then(() => {}, () => {});
+  return pending;
+}
+
+type Editor = {
+  schedule: (arrangement: CanvasArrangement, retry?: boolean) => void;
+  close: () => void;
+};
+
+/** A writer owns its base for its entire lifetime, including writes finishing after navigation. */
+function createEditor(storage: CanvasStoragePort, queue: Queue, opened: CanvasArrangement, base: string | null,
+  update: (status: SaveStatus) => void): Editor {
+  let desired = opened;
+  let timer: ReturnType<typeof setTimeout> | null = null;
+  let generation = 0;
+  let active = true;
+  const flush = () => {
+    if (timer === null) return;
+    clearTimeout(timer);
+    timer = null;
+    const record = desired;
+    const turn = generation;
+    void enqueue(queue, async () => {
+      let status: SaveStatus;
+      try {
+        const result = await saveArrangement(storage, record, base);
+        if (result.status === 'conflict') status = { kind: 'conflict' };
+        else {
+          base = result.baseText;
+          status = { kind: 'saved' };
+        }
+      } catch (error) {
+        status = error instanceof Error && error.name === 'CanvasWriteConflictError'
+          ? { kind: 'conflict' }
+          : { kind: 'error', stage: 'save', message: error instanceof Error ? error.message : 'Could not save the canvas' };
+      }
+      if (status.kind === 'saved') delete queue.draft;
+      else queue.draft = { arrangement: record, base, status };
+      if (active && turn === generation) update(status);
+    });
+  };
+  return {
+    schedule(record, retry = false) {
+      if (!active || (!retry && desired === record)) return;
+      desired = record;
+      generation += 1;
+      update({ kind: 'pending' });
+      if (timer !== null) clearTimeout(timer);
+      timer = setTimeout(flush, AUTOSAVE_DELAY_MS);
+      if (retry) flush();
+    },
+    close() { active = false; flush(); },
+  };
+}
+
+/** Only committed arrangements are saved. A foreign, invalid or newer document cannot be edited or displayed as this one. */
 export function useCanvasDocument(storage: CanvasStoragePort, canvas: CanvasId, project: ProjectId, session?: CanvasSession): CanvasDocument {
   const [state, dispatch] = useReducer(reduceCanvas, undefined, () => createCanvasState(emptyArrangement(canvas, project), { readOnly: true }));
   const [status, setStatus] = useState<SaveStatus>({ kind: 'loading' });
-  const [attempt, setAttempt] = useState({ load: 0, save: 0 });
-  const base = useRef<{ text: string | null; arrangement: unknown } | null>(null);
+  const [attempt, reopen] = useReducer((count: number) => count + 1, 0);
+  const editor = useRef<Editor | null>(null);
   const initialSession = useRef(session);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     let current = true;
-    base.current = null;
+    const queue = documentQueue(storage, canvas);
     setStatus({ kind: 'loading' });
-    loadArrangement(storage, canvas).then((result) => {
+    dispatch({ type: 'load', arrangement: emptyArrangement(canvas, project), readOnly: true });
+    void enqueue(queue, () => loadArrangement(storage, canvas, project)).then((result) => {
       if (!current) return;
       if (result.status === 'read-only') {
-        const decoded = decodeArrangement(result.text);
-        const shown = decoded.ok ? decoded.arrangement : emptyArrangement(canvas, project);
-        dispatch({ type: 'load', arrangement: shown, readOnly: true });
         setStatus({ kind: 'read-only', message: result.message });
         return;
       }
-      const arrangement = result.status === 'loaded' ? result.arrangement : emptyArrangement(canvas, project);
-      base.current = { text: result.status === 'loaded' ? result.baseText : null, arrangement };
+      const stored = result.status === 'loaded' ? result.baseText : null;
+      const draft = queue.draft?.arrangement.projectId === project ? queue.draft : undefined;
+      const recover = draft && encodeArrangement(draft.arrangement) !== stored ? draft : null;
+      const arrangement = recover?.arrangement ?? (result.status === 'loaded' ? result.arrangement : emptyArrangement(canvas, project));
+      if (!recover) delete queue.draft;
+      editor.current = createEditor(storage, queue, arrangement, recover ? recover.base : stored, setStatus);
       dispatch({ type: 'load', arrangement });
       if (initialSession.current) dispatch({ type: 'restore-session', session: initialSession.current });
-      setStatus({ kind: 'saved' });
+      else dispatch({ type: 'fit', target: 'all' });
+      setStatus(recover && recover.base !== stored ? { kind: 'conflict' } : recover?.status ?? { kind: 'saved' });
     }, (error: unknown) => {
       if (current) setStatus({ kind: 'error', stage: 'load', message: error instanceof Error ? error.message : 'Could not load the canvas' });
     });
-    return () => { current = false; };
-  }, [storage, canvas, project, attempt.load]);
+    return () => {
+      current = false;
+      editor.current?.close();
+      editor.current = null;
+    };
+  }, [storage, canvas, project, attempt]);
 
   const committed = state.history.present;
-  const saving = useRef<Promise<void>>(Promise.resolve());
-  useEffect(() => {
-    if (!base.current || state.readOnly) return;
-    if (base.current.arrangement !== committed) setStatus({ kind: 'pending' });
-    let current = true;
-    const timer = setTimeout(() => {
-      // Saves run one at a time so each compares against what the previous save wrote,
-      // including an undo back to an earlier record while a save was in flight.
-      saving.current = saving.current.then(async () => {
-        const known = base.current;
-        if (!known) return;
-        if (known.arrangement === committed) { if (current) setStatus({ kind: 'saved' }); return; }
-        const result = await saveArrangement(storage, committed, known.text);
-        if (result.status === 'conflict') { if (current) setStatus({ kind: 'conflict' }); return; }
-        base.current = { text: result.baseText, arrangement: committed };
-        if (current) setStatus({ kind: 'saved' });
-      }).catch((error: unknown) => {
-        if (current) setStatus({ kind: 'error', stage: 'save', message: error instanceof Error ? error.message : 'Could not save the canvas' });
-      });
-    }, AUTOSAVE_DELAY_MS);
-    return () => { current = false; clearTimeout(timer); };
-  }, [storage, committed, state.readOnly, attempt.save]);
+  useLayoutEffect(() => {
+    if (!state.readOnly) editor.current?.schedule(committed);
+  }, [committed, state.readOnly]);
 
-  const stage = status.kind === 'error' ? status.stage : null;
+  // A toast may outlive the render which produced it. Retry can only save the current failed draft.
+  const latest = useRef({ status, committed });
+  latest.current = { status, committed };
   const retry = useCallback(() => {
-    if (stage === 'load') setAttempt((current) => ({ ...current, load: current.load + 1 }));
-    else if (stage === 'save') setAttempt((current) => ({ ...current, save: current.save + 1 }));
-  }, [stage]);
-
+    const current = latest.current;
+    if (current.status.kind !== 'error') return;
+    if (current.status.stage === 'load') reopen();
+    else editor.current?.schedule(current.committed, true);
+  }, []);
   return { state, dispatch, status, retry };
 }

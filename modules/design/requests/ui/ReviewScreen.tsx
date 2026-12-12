@@ -1,17 +1,19 @@
 import { InlineNotice, useToast } from '@hq/ui';
-import { useState, type ComponentType } from 'react';
+import { useId, useState, type ComponentType } from 'react';
 import { CLAIM_LEVELS, type ClaimJudgment, type CompareSlotProps, type ReturnedCandidate, type ReviewDecision } from '../src/contract.ts';
 import { CLAIM_LEVEL_LABELS, reviewCandidate } from '../src/review.ts';
 import type { RequestSession, SessionState } from '../src/session.ts';
 import { useSimulationLabel } from './context.ts';
 import { GuardedButton } from './GuardedButton.tsx';
-import { DECISION_LABELS, PROVENANCE_LABELS, holdReason, requestTitle, returnProvenance, utc } from './model.ts';
+import { DECISION_LABELS, PROVENANCE_LABELS, holdReason, returnProvenance, reviewTime } from './model.ts';
+import { ReturnPacket, ReturnTime, type SourceLabel } from './ReturnPacket.tsx';
 
 export interface ReviewScreenProps {
   readonly session: RequestSession;
   readonly state: SessionState;
   readonly candidate: ReturnedCandidate;
   readonly CompareSlot: ComponentType<CompareSlotProps>;
+  readonly sourceLabel?: SourceLabel;
   /** Offered after a Revise so the owner can go straight to the new linked draft. */
   readonly onOpenDraft?: () => void;
 }
@@ -30,9 +32,10 @@ const OUTCOMES: Readonly<Record<ReviewDecision, string>> = {
   reject: 'Recorded that you declined the result. No draft and no work was started.',
 };
 
-export function ReviewScreen({ session, state, candidate, CompareSlot, onOpenDraft }: ReviewScreenProps) {
+export function ReviewScreen({ session, state, candidate, CompareSlot, sourceLabel, onOpenDraft }: ReviewScreenProps) {
   const toast = useToast();
   const simulationLabel = useSimulationLabel();
+  const reasonId = useId();
   const [note, setNote] = useState('');
   const [judgments, setJudgments] = useState<Record<string, ClaimJudgment['judgment']>>({});
   const packet = state.packets.find((item) => item.packetId === candidate.packet.packetId);
@@ -40,16 +43,23 @@ export function ReviewScreen({ session, state, candidate, CompareSlot, onOpenDra
   const hold = holdReason(state);
   const disabled = hold !== null;
   const provenance = returnProvenance(candidate, simulationLabel);
+  const manual = provenance === 'owner-reported';
+  const claimLabels = manual ? {
+    ...CLAIM_LEVEL_LABELS,
+    'agent-reported': { title: 'Reported by you', meaning: 'Confirm or dispute each statement when you make a decision.' },
+  } : CLAIM_LEVEL_LABELS;
 
-  if (!packet || packet.authoringDigest !== candidate.packet.authoringDigest) {
+  if (!packet || packet.lineage.requestId !== state.requestId || packet.authoringDigest !== candidate.packet.authoringDigest) {
     return <section className="hqr-panel" aria-labelledby="hqr-review-title"><h2 id="hqr-review-title">Returned candidate</h2>
       <InlineNotice tone="danger" title="This return can't be reviewed here">
-        This candidate does not match a frozen packet of this request. It cannot be reviewed here.
+        This return does not match a frozen packet of this request.
       </InlineNotice></section>;
   }
 
+  const reviseHold = packet !== state.packets.at(-1) ? 'Only the latest packet can start a revision.'
+    : state.draft?.continuesFrom?.packetId !== packet.packetId ? 'No current draft continues this packet.' : null;
   const decide = async (decision: ReviewDecision) => {
-    if (hold) return;
+    if (hold || session.state !== state || (decision === 'revise' && reviseHold)) return;
     const list = Object.entries(judgments).map(([claimId, judgment]) => ({ claimId, judgment }) as ClaimJudgment);
     const event = await session.review(candidate, decision, note, list);
     if (event) {
@@ -71,42 +81,43 @@ export function ReviewScreen({ session, state, candidate, CompareSlot, onOpenDra
     }
   };
 
-  return <section className="hqr-panel" aria-labelledby="hqr-review-title">
+  return <section className="hqr-panel hqr-review" aria-labelledby="hqr-review-title">
     <header className="hqr-panel-header">
       <h2 id="hqr-review-title" tabIndex={-1}>Review returned candidate</h2>
-      <p className="hqr-muted">{requestTitle(state)} · For packet #{packet.lineage.sequence} · reported status <strong>{candidate.observedStatus}</strong> as of {utc(candidate.observedAt)}
-        {review.decision && <> · latest decision <strong>{review.decision}</strong></>}</p>
+      <ReturnPacket packet={packet} sourceLabel={sourceLabel} baseline={candidate.baselineVersionId} />
+      <p className="hqr-muted">{manual ? 'Recorded' : <>Reported <strong>{candidate.observedStatus}</strong></>} · <ReturnTime at={candidate.observedAt} />
+        {review.decision && <> · <strong>{DECISION_LABELS[review.decision]}</strong></>}</p>
     </header>
 
-    {candidate.provenance?.origin === 'owner-reported' && <InlineNotice tone="warning" title="Owner-reported" live="off">
-      Reported by you, outside HQ. It is not verified, and none of it counts as observed.</InlineNotice>}
+    {manual && <InlineNotice tone="info" title="Owner-reported" live="off">
+      You recorded this return from outside HQ. It remains unverified and doesn’t count as an observation.</InlineNotice>}
     {provenance === 'simulated' && <InlineNotice tone="info" title="Simulation" live="off">
-      This return was produced by the simulated receiver. Nothing was sent or run, and it is not native verification.</InlineNotice>}
+      This is a simulated return. Nothing was sent, run or verified.</InlineNotice>}
     <dl className="hqr-facts" aria-label="Provenance">
-      <dt>Source</dt><dd>{candidate.provenance?.origin === 'owner-reported' ? 'Owner-reported' : 'Connector'}{provenance === 'simulated' && ` · ${PROVENANCE_LABELS.simulated}`}</dd>
-      <dt>Host</dt><dd>{candidate.provenance?.host ?? 'not reported'}</dd>
-      <dt>Model</dt><dd>{candidate.provenance?.model ?? 'not reported'}</dd>
+      <dt>Source</dt><dd>{manual ? 'Owner-reported' : 'Connector'}{provenance === 'simulated' && ` · ${PROVENANCE_LABELS.simulated}`}</dd>
+      {(!manual || candidate.provenance?.host) && <><dt>Host</dt><dd>{candidate.provenance?.host ?? 'not reported'}</dd></>}
+      {(!manual || candidate.provenance?.model) && <><dt>Model</dt><dd>{candidate.provenance?.model ?? 'not reported'}</dd></>}
     </dl>
 
     {candidate.candidateVersionId === null
       ? <div className="hqr-compare" data-versionless="true">
-        <p>No comparable version was returned, so there is no before/after. The artifacts below are shown as returned.</p>
-        {candidate.evidence.length === 0 ? <p className="hqr-empty">No artifacts were returned.</p>
+        <p>No comparable version was returned.</p>
+        {candidate.evidence.length === 0 ? null
           : <ul className="hqr-list" aria-label="Returned artifacts">{candidate.evidence.map((item) => <li key={item.evidenceId}>
             <span className="hqr-badge hqr-badge-quiet">{item.kind}</span> {item.label}
           </li>)}</ul>}
       </div>
       : <div className="hqr-compare">
         <CompareSlot baselineVersionId={candidate.baselineVersionId} candidateVersionId={candidate.candidateVersionId}
-          label={`Before (${candidate.baselineVersionId}) and after (${candidate.candidateVersionId})`} />
+          label={`Before and after for ${packet.title} · Packet #${packet.lineage.sequence}`} />
       </div>}
 
     {CLAIM_LEVELS.map((level) => <div key={level} className="hqr-claims" data-level={level}>
-      <h3>{CLAIM_LEVEL_LABELS[level].title} <span className="hqr-muted">{review.claims[level].length}</span></h3>
-      <p className="hqr-hint">{CLAIM_LEVEL_LABELS[level].meaning}</p>
+      <h3>{claimLabels[level].title} <span className="hqr-muted">{review.claims[level].length}</span></h3>
+      {review.claims[level].length > 0 && <p className="hqr-hint">{claimLabels[level].meaning}</p>}
       {review.claims[level].length === 0 ? <p className="hqr-empty">None.</p> : <ul className="hqr-list">{review.claims[level].map((claim) => <li key={claim.claimId}>
         <p>{claim.text}</p>
-        {claim.judgment && <p className="hqr-muted">You {claim.judgment} this · originally {CLAIM_LEVEL_LABELS[claim.reportedLevel].title.toLowerCase()}</p>}
+        {claim.judgment && <p className="hqr-muted">You {claim.judgment} this · originally {claimLabels[claim.reportedLevel].title.toLowerCase()}</p>}
         <div className="hqr-inline" role="group" aria-label={`Judge claim: ${claim.text}`}>
           {(['confirmed', 'disputed'] as const).map((judgment) => <label key={judgment} className="hqr-check">
             <input type="checkbox" disabled={disabled} checked={judgments[claim.claimId] === judgment}
@@ -125,15 +136,16 @@ export function ReviewScreen({ session, state, candidate, CompareSlot, onOpenDra
       <textarea rows={3} value={note} disabled={disabled} onChange={(event) => setNote(event.target.value)} />
     </label>
     <div className="hqr-inline">
-      {DECISIONS.map((item) => <GuardedButton key={item.decision} unavailable={hold} variant={item.decision === 'accept' ? 'primary' : 'secondary'}
+      {DECISIONS.map((item) => <GuardedButton key={item.decision} reasonId={reasonId}
+        unavailable={hold ?? (item.decision === 'revise' ? reviseHold : null)} variant={item.decision === 'accept' ? 'primary' : 'secondary'}
         onClick={() => { void decide(item.decision); }}>{item.label}</GuardedButton>)}
     </div>
-    <p className="hqr-hint">Decisions are appended to this request's history. Revise starts a new linked draft and keeps all evidence. Reject records that you declined the result; it starts no draft and no work.</p>
+    <p className="hqr-hint" id={reasonId}>{hold ?? <>Your decision stays in the request history. {reviseHold ?? 'Revise starts a linked draft and keeps the evidence.'} Reject records your decision without starting a draft or running work.</>}</p>
 
     {review.history.length > 0 && <>
       <h3>Decision history</h3>
       <ol className="hqr-list">{review.history.map((event) => <li key={event.eventId}>
-        <strong>{event.decision}</strong> <span className="hqr-muted">{utc(event.at)}</span>{event.note && <> — {event.note}</>}
+        <strong>{DECISION_LABELS[event.decision]}</strong> <span className="hqr-muted">{reviewTime(event.at)}</span>{event.note && <> — {event.note}</>}
       </li>)}</ol>
     </>}
   </section>;

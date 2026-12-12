@@ -13,7 +13,16 @@
 .hq-reference-search-label { display: block; font: var(--hq-type-label); margin-bottom: var(--hq-space-xs); }
 .hq-reference-search { box-sizing: border-box; width: 100%; padding: var(--hq-space-sm) var(--hq-space-md); color: var(--hq-text); background: var(--hq-surface-raised); border: 1px solid var(--hq-border-control); border-radius: var(--hq-radius-md); font: var(--hq-type-body); }
 .hq-reference-search:focus-visible { outline: 2px solid var(--hq-focus); outline-offset: 2px; }
-.hq-reference-results { max-height: 45vh; overflow: auto; }
+.hq-link-picker .hq-dialog-body { min-width: 0; }
+.hq-link-picker .hq-dialog-description { overflow-wrap: anywhere; }
+.hq-reference-search-line { display: flex; justify-content: space-between; align-items: baseline; flex-wrap: wrap; gap: var(--hq-space-xs); }
+.hq-reference-search-line [role="status"] { font: var(--hq-type-small); color: var(--hq-text-muted); }
+/* Keep the search field under the pointer as asynchronous result pages arrive. */
+.hq-reference-tray { block-size: clamp(9rem, calc(100vh - 22rem), 20rem); overflow: auto; }
+.hq-reference-results { max-block-size: 100%; overflow: auto; overscroll-behavior: contain; scrollbar-gutter: stable; }
+.hq-reference-results .hq-reference-option { gap: 1px; padding-block: var(--hq-space-sm); }
+.hq-reference-option :is(.hq-reference-provenance, .hq-reference-freshness) { margin: 0; }
+.hq-reference-option .hq-reference-title { font: var(--hq-type-label); }
 .hq-reference-option { display: grid; gap: var(--hq-space-2xs); padding: var(--hq-space-md); border: 2px solid transparent; border-radius: var(--hq-radius-md); cursor: pointer; }
 .hq-reference-option[aria-selected="true"] { background: var(--hq-surface-selected); border-color: var(--hq-focus); }
 .hq-reference-option[aria-disabled="true"] { cursor: default; }

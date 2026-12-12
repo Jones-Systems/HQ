@@ -37,7 +37,7 @@ afterEach(() => {
 
 const user = () => userEvent.setup();
 const rail = () => within(screen.getByRole('navigation', { name: 'Domains' }));
-const workNav = () => within(screen.getByRole('navigation', { name: 'Work' }));
+const workNav = () => within(screen.getByRole('navigation', { name: 'Work sections' }));
 const main = () => screen.getByRole('main');
 const scroller = () => main().querySelector<HTMLElement>('.wd-scroll')!;
 const filters = () => within(screen.getByRole('group', { name: 'Filter planning' }));
@@ -61,7 +61,7 @@ async function roundTrip(check: () => Promise<void> | void) {
   await switchDomain('Design');
   expect(await screen.findByRole('navigation', { name: 'Design' })).toBeTruthy();
   await switchDomain('Social');
-  expect(screen.queryByRole('navigation', { name: 'Work' })).toBeNull();
+  expect(screen.queryByRole('navigation', { name: 'Work sections' })).toBeNull();
   await switchDomain('Work');
   const after = main().firstElementChild;
   expect(after).not.toBe(before);
@@ -97,6 +97,7 @@ describe('Work descriptor in the T0 registry', () => {
     await screen.findByRole('heading', { level: 2, name: 'Status board' });
 
     await user().click(workNav().getByRole('button', { name: 'List' }));
+    await user().click(filters().getByRole('button', { name: 'Filters' }));
     await user().selectOptions(filters().getByLabelText('Kind'), 'chore');
     await user().type(filters().getByLabelText('Search'), 'the');
     await user().click(await screen.findByRole('button', { name: 'Repaint the garden shed' }));

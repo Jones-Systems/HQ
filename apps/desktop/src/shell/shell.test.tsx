@@ -2,12 +2,13 @@ import { afterEach, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import type { HqServices } from '@hq/contracts/services';
 import type { Appearance } from '@hq/contracts';
+import { createObservedStatusStore } from '../services/observed-status';
 import { DataSourcesProvider } from '../settings/DataSources';
 import { AppearanceControl } from './AppearanceControl';
 import { PROJECT_SCOPE, ProjectSwitcher } from './ProjectSwitcher';
 import { Rail } from './Rail';
 import { SourcesStatus } from './SourcesStatus';
-import { destinationLabel } from './TopBar';
+import { destinationLabel, TopBar } from './TopBar';
 
 const original = window.hqServices;
 afterEach(() => { cleanup(); Object.defineProperty(window, 'hqServices', { configurable: true, value: original }); });
@@ -25,7 +26,9 @@ it('summarises every source on one top-bar button, shows the worst shape and ope
   const value = services(); const manage = vi.fn();
   render(<DataSourcesProvider><SourcesStatus onManage={manage} /></DataSourcesProvider>);
   const trigger = await screen.findByRole('button', { name: 'Data sources: Social: Set up · not checked; Work: Set up · not checked; Local Wiki: Index unavailable' });
-  expect(trigger.querySelector('.hq-status--warning')).toBeTruthy();
+  // Updated deliberately (was the warning half dot): an unreadable index is "unavailable", its own slashed ring, and the chip says which source.
+  expect(trigger.querySelector('.hq-status--unavailable')).toBeTruthy();
+  expect(trigger.querySelector('.shell-chip-label')?.textContent).toBe('Wiki unavailable');
   expect(trigger.getAttribute('aria-expanded')).toBe('false');
   fireEvent.click(trigger);
   expect(trigger.getAttribute('aria-expanded')).toBe('true');
@@ -49,6 +52,70 @@ it('closes the sources popover with Escape and returns focus to its button', asy
   fireEvent.click(trigger);
   fireEvent.click(screen.getByRole('button', { name: 'Manage in Settings' }));
   expect(manage).toHaveBeenCalledWith(null, trigger);
+});
+
+it('explains the source count and only rechecks the chosen source on request', async () => {
+  const call = vi.fn()
+    .mockResolvedValueOnce({ ok: true, value: { sources: [{ state: 'not-configured' }] } })
+    .mockResolvedValueOnce({ ok: true, value: { sources: [{ state: 'indexing' }] } });
+  const config = { status: vi.fn(async () => ({ configured: false, policy: 'ok', transport: null })), set: vi.fn() };
+  Object.defineProperty(window, 'hqServices', { configurable: true, value: { config, wikiAdmin: { call } } });
+  render(<DataSourcesProvider store={createObservedStatusStore()}>
+    <SourcesStatus onManage={vi.fn()} /><button>Next action</button>
+  </DataSourcesProvider>);
+  await screen.findByText('3 sources not set up');
+  const trigger = screen.getByRole('button', { name: /^Data sources: / });
+  fireEvent.click(trigger);
+  expect(call.mock.calls).toEqual([['status', {}]]);
+  fireEvent.click(screen.getByRole('button', { name: /^Recheck Local Wiki/ }));
+  await screen.findByText('Wiki indexing');
+  expect(call.mock.calls).toEqual([['status', {}], ['recheck', {}]]);
+  expect(config.status).toHaveBeenCalledTimes(2);
+  fireEvent.blur(screen.getByRole('button', { name: 'Manage in Settings' }), { relatedTarget: screen.getByText('Next action') });
+  expect(trigger.getAttribute('aria-expanded')).toBe('false');
+});
+
+it('keeps the open Design project separate from the local or recent menu and preserves both keyboard paths', async () => {
+  services();
+  const local = { id: 'hq-local', name: 'Local projects' };
+  const active = { id: 'island', name: 'Tideline' };
+  const source = { getSnapshot: () => [], currentId: () => null, subscribe: () => () => {} };
+  const store = createObservedStatusStore();
+  const select = vi.fn(); const browse = vi.fn();
+  const bar = (project: typeof local, sampleDestination: string | null = null) => <DataSourcesProvider store={store}>
+    <TopBar project={project} recentProjects={[active]} fallbackProject={local} domain="design" destination="review/canvas"
+      design={{ source, activeProject: active, sampleDestination }} settingsOpen={false} returnLabel={null}
+      appearance="system" storageAvailable onBack={vi.fn()} onSelectProject={select} onBrowseProjects={browse}
+      onManageSources={vi.fn()} onAppearance={vi.fn()} />
+  </DataSourcesProvider>;
+  const view = render(bar(local));
+  await screen.findByText('Wiki unavailable');
+  expect(screen.getAllByText(active.name)).toHaveLength(1);
+  const menu = screen.getByRole('button', { name: 'Local and recent projects' });
+  expect(menu.textContent).toBe('Local');
+  fireEvent.keyDown(menu, { key: 'ArrowDown' });
+  expect(document.activeElement).toBe(screen.getByRole('menuitemradio', { name: local.name, checked: true }));
+  fireEvent.keyDown(document.activeElement!, { key: 'Escape' });
+  expect(document.activeElement).toBe(menu);
+  expect(select).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole('button', { name: 'Change project (Tideline)' }));
+  expect(browse).toHaveBeenCalledOnce();
+  view.rerender(bar(active));
+  const recent = screen.getByRole('button', { name: 'Recent projects, current source: Tideline' });
+  expect(recent.textContent).toBe('Recent');
+  expect(screen.getByRole('button', { name: 'Change project (Tideline)' }).textContent).toBe(active.name);
+  fireEvent.keyDown(recent, { key: 'ArrowDown' });
+  fireEvent.keyDown(document.activeElement!, { key: 'ArrowDown' });
+  fireEvent.keyDown(document.activeElement!, { key: 'Enter' });
+  expect(select).toHaveBeenCalledWith(local);
+
+  view.rerender(bar(local, 'projects/projects'));
+  expect(screen.queryByRole('button', { name: /^Data sources/ })).toBeNull();
+  expect(screen.queryByRole('button', { name: 'Local and recent projects' })).toBeNull();
+  expect(screen.getByRole('button', { name: 'Change project (Tideline)' })).toBeTruthy();
+  expect(view.container.querySelector('.shell-sample')).toBeNull();
+  view.rerender(bar(local));
+  expect(screen.getByRole('button', { name: /^Data sources/ })).toBeTruthy();
 });
 
 it('lists the current, recent and fallback projects once, switches only on an explicit pick and says what each domain follows', () => {
@@ -109,9 +176,48 @@ it('offers every appearance as a radio with arrow keys, and a stepping button fo
   expect(change).toHaveBeenLastCalledWith('dark', true);
 });
 
-it('names a destination for the location crumb and hides home', () => {
-  expect(destinationLabel('home')).toBeNull();
-  expect(destinationLabel('status-board')).toBe('Status board');
-  expect(destinationLabel('cards/42?view=detail')).toBe('Cards');
-  expect(destinationLabel('')).toBeNull();
+it('names the location crumb with the module’s own section name and never shows route text', () => {
+  expect(destinationLabel('work', 'home')).toBeNull();
+  expect(destinationLabel('work', '')).toBeNull();
+  expect(destinationLabel('work', 'board')).toBe('Status board');
+  expect(destinationLabel('work', 'board/by-date')).toBe('By date');
+  expect(destinationLabel('work', 'item/cc02')).toBe('Card');
+  expect(destinationLabel('work', 'board?view=detail')).toBe('Status board');
+  expect(destinationLabel('social', 'channels')).toBe('Channels & accounts');
+  // A destination the module does not recognise has no crumb, rather than its slug dressed up as a title.
+  for (const domain of ['work', 'social', 'wiki'] as const) expect(destinationLabel(domain, 'some-unknown-slug/42')).toBeNull();
+});
+
+it('shows a visible control that folds and unfolds the rail, with a name that says what it will do', () => {
+  const onToggle = vi.fn();
+  const view = render(<Rail current="design" settingsOpen={false} compact={false} onNavigate={vi.fn()} onOpenSettings={vi.fn()} onToggle={onToggle} />);
+  fireEvent.click(screen.getByRole('button', { name: 'Collapse navigation' }));
+  expect(onToggle).toHaveBeenCalledOnce();
+  view.rerender(<Rail current="design" settingsOpen={false} compact onNavigate={vi.fn()} onOpenSettings={vi.fn()} onToggle={onToggle} />);
+  expect(screen.getByRole('button', { name: 'Expand navigation' })).toBeTruthy();
+  expect(screen.queryByRole('button', { name: 'Collapse navigation' })).toBeNull();
+});
+
+it('offers no fold control where the rail is fixed, and keeps it out of the domain arrow-key group', () => {
+  const view = render(<Rail current="design" settingsOpen={false} compact onNavigate={vi.fn()} onOpenSettings={vi.fn()} />);
+  expect(screen.queryByRole('button', { name: /navigation$/ })).toBeNull();
+  view.rerender(<Rail current="design" settingsOpen={false} compact onNavigate={vi.fn()} onOpenSettings={vi.fn()} onToggle={vi.fn()} />);
+  const nav = screen.getByRole('navigation', { name: 'Domains' });
+  expect(within(nav).queryByRole('button', { name: /navigation$/ })).toBeNull();
+});
+
+it('puts a shape on a domain whose source needs a look, names it for assistive technology, and leaves the label text alone', () => {
+  const view = render(<Rail current="design" settingsOpen={false} compact onNavigate={vi.fn()} onOpenSettings={vi.fn()}
+    attention={{ work: { tone: 'warning', word: 'Unreachable' }, wiki: { tone: 'info', word: 'Indexing' } }} />);
+  const nav = within(screen.getByRole('navigation', { name: 'Domains' }));
+  const work = nav.getByRole('button', { name: 'Work' });
+  expect(work.querySelector('.hq-status--warning')?.getAttribute('aria-hidden')).toBe('true');
+  expect(nav.getByRole('button', { name: 'Wiki' }).querySelector('.hq-status--info')).toBeTruthy();
+  // The word is the button's description, not part of its name or its text, and Design (no remote source) has no pip.
+  expect(work.textContent).toBe('Work');
+  expect(document.getElementById(work.getAttribute('aria-describedby')!)?.textContent).toBe('Work: Unreachable');
+  expect(nav.getByRole('button', { name: 'Design' }).querySelector('.shell-rail-pip')).toBeNull();
+  expect(nav.getByRole('button', { name: 'Social' }).hasAttribute('aria-describedby')).toBe(false);
+  view.rerender(<Rail current="design" settingsOpen={false} compact onNavigate={vi.fn()} onOpenSettings={vi.fn()} />);
+  expect(document.querySelector('.shell-rail-pip')).toBeNull();
 });

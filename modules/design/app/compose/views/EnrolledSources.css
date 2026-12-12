@@ -1,0 +1,41 @@
+.hqe-sources, .hqe-retry, .hqe-heading, .hqe-actions, .hqe-summary {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--hq-space-xs, 4px) var(--hq-space-sm, 8px);
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.hqe-sources { font-variant-numeric: tabular-nums; }
+/* A warm local cache says nothing about missing or offline enrollments. Keep per-source
+   freshness and all cache errors, omit the aggregate "up to date" / "cached" label. */
+.hqd-compose-frame:has(.hqe-sources[data-cache="warm"]) .discovery-cache { display: none; }
+.hqe-sources .hq-btn {
+  height: auto;
+  min-height: var(--hq-size-control-sm, 28px);
+  max-width: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.hqe-retry, .hqe-freshness { color: var(--hqd-text); font-weight: 500; }
+.hqe-heading { justify-content: space-between; }
+.hqe-heading > div { flex: 1 1 12rem; }
+.hqe-heading h2, .hqe-empty h2 { margin: 0; font: var(--hq-type-title); letter-spacing: var(--hq-type-title-tracking); }
+.hqe-heading span, .hqe-details time, .hqe-details figcaption, .hqe-details summary, .hqe-empty p {
+  color: var(--hqd-muted);
+  font: var(--hq-type-small);
+}
+.hqe-summary { margin-block: 12px; gap: var(--hq-space-lg, 16px); }
+.hqe-summary > div { flex: 1 1 18rem; min-width: 0; }
+.hqe-summary figure { width: min(12rem, 100%); margin: 0; }
+.hqe-summary figure .hqp-frame { height: auto; aspect-ratio: 8 / 5; }
+.hqe-summary figcaption { margin-top: 4px; }
+.hqe-details [role="alert"] { color: var(--hq-danger); }
+.hqe-details summary { width: fit-content; cursor: pointer; }
+.hqe-details summary:hover { color: var(--hqd-accent); }
+.hqe-details dl { grid-template-columns: min(35%, 8rem) minmax(0, 1fr); }
+.hqe-details dt { overflow-wrap: anywhere; }
+.hqe-details dd, .hqe-details code { font-family: var(--hq-font-family-mono, monospace); font-size: .75rem; }
+.hqs-project-panel:focus-visible { outline: 2px solid var(--hq-focus); outline-offset: 3px; }
+.hqd-compose-body.is-fill > .hqe-empty { min-width: 0; padding: var(--hq-space-xl) var(--hq-space-2xl); overflow: auto; }
+.hqe-empty p { max-width: 52ch; overflow-wrap: anywhere; }

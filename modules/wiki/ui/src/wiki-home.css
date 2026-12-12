@@ -14,13 +14,16 @@
   display: flex;
   flex-direction: column;
   gap: var(--hq-space-xl);
-  max-width: 980px;
+  max-width: 940px;
+  margin-inline: auto;
 }
 
 .wiki-view .wiki-home-head {
   display: flex;
-  flex-direction: column;
-  gap: var(--hq-space-2xs);
+  align-items: center;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: var(--hq-space-sm);
 }
 
 .wiki-view .wiki-home-title {
@@ -54,8 +57,8 @@
 .wiki-view .wiki-cards {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: var(--hq-space-lg);
-  align-items: start;
+  gap: var(--hq-space-md);
+  align-items: stretch;
 }
 
 .wiki-view .wiki-card {
@@ -65,15 +68,8 @@
   min-width: 0;
   padding: var(--hq-space-lg);
   border: 1px solid var(--hq-border);
-  border-radius: var(--hq-radius-lg);
-  background: var(--hq-surface-raised);
-  transition: border-color var(--hq-duration-fast) var(--hq-ease-standard), box-shadow var(--hq-duration-base) var(--hq-ease-standard), transform var(--hq-duration-base) var(--hq-ease-standard);
-}
-
-.wiki-view .wiki-card:hover {
-  border-color: var(--hq-border-strong);
-  box-shadow: var(--hq-shadow-overlay);
-  transform: translateY(-1px);
+  border-radius: var(--hq-radius-md);
+  background: var(--hq-surface);
 }
 
 .wiki-view .wiki-card--skeleton {
@@ -81,26 +77,20 @@
   min-height: 148px;
 }
 
-.wiki-view .wiki-card--skeleton:hover {
-  box-shadow: none;
-  transform: none;
-}
-
 .wiki-view .wiki-card-head {
   display: flex;
   align-items: center;
+  flex-wrap: wrap;
   justify-content: space-between;
-  gap: var(--hq-space-md);
+  gap: var(--hq-space-sm);
 }
 
 .wiki-view .wiki-card-title {
   min-width: 0;
   margin: 0;
-  overflow: hidden;
+  overflow-wrap: anywhere;
   font: var(--hq-type-title);
   letter-spacing: var(--hq-type-title-tracking);
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
 .wiki-view .wiki-card-count {
@@ -132,7 +122,8 @@
   display: flex;
   flex-wrap: wrap;
   gap: var(--hq-space-sm);
-  margin-top: var(--hq-space-xs);
+  margin-top: auto;
+  padding-top: var(--hq-space-xs);
 }
 
 .wiki-view .wiki-card-toggle[aria-expanded="true"] .wiki-card-chevron {
@@ -166,7 +157,8 @@
 }
 
 .wiki-view .wiki-card-details .wiki-row {
-  grid-template-columns: minmax(6.5rem, 8.5rem) minmax(0, 1fr);
+  grid-template-columns: minmax(0, 36%) minmax(0, 1fr);
+  overflow-wrap: anywhere;
 }
 
 .wiki-view .wiki-card-details .wiki-row dt {
@@ -194,7 +186,7 @@
 
 .wiki-view .wiki-recent-list {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 300px), 1fr));
   gap: var(--hq-space-sm);
   margin: 0;
   padding: 0;
@@ -249,7 +241,7 @@
 }
 
 .wiki-view .wiki-recent-folder {
-  flex: 1 1 0;
+  flex: 1 2 3ch;
   min-width: 0;
   overflow: hidden;
   color: var(--hq-text-muted);
@@ -274,8 +266,76 @@
   list-style: none;
 }
 
-@container (max-width: 759px) {
+@container (max-width: 619px) {
   .wiki-view .wiki-cards {
     grid-template-columns: minmax(0, 1fr);
   }
+}
+
+.wiki-view .wiki-setup {
+  display: grid;
+  justify-items: center;
+  align-items: safe center;
+  height: 100%;
+  padding: var(--hq-space-2xl);
+  overflow: auto;
+}
+
+.wiki-view .wiki-setup > * {
+  max-width: min(100%, 480px);
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.wiki-view .wiki-setup p {
+  margin: 0;
+  line-height: 1.5;
+}
+
+.wiki-view .wiki-setup [data-wiki-setup="unreachable"] {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--hq-space-sm);
+}
+
+.wiki-view .wiki-card-browse,
+.wiki-view .wiki-home-head .wiki-text-button {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--hq-space-xs);
+  color: var(--wiki-accent);
+}
+
+.wiki-view .wiki-home-head .wiki-text-button svg {
+  width: 15px;
+  height: 15px;
+}
+
+.wiki-view .wiki-home-progress,
+.wiki-view .wiki-index-detail,
+.wiki-view .wiki-index-note {
+  margin: 0;
+  font: var(--hq-type-small);
+  line-height: 1.5;
+  color: var(--wiki-muted);
+}
+
+.wiki-view .wiki-index-note {
+  display: flex;
+  gap: var(--hq-space-sm);
+  flex-wrap: wrap;
+  align-items: center;
+  margin: var(--hq-space-sm) 0;
+  padding-inline-start: var(--hq-space-sm);
+  border-inline-start: 2px solid var(--hq-border-strong);
+}
+
+.wiki-view .wiki-index-note p {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.wiki-view .wiki-index-note .wiki-text-button {
+  flex: none;
+  padding: 0;
 }

@@ -25,7 +25,8 @@ it('persists separate environments and switches opaque profiles without remote c
 it('enrolls an unsupported profile but rejects before launch even under native qualification flags', async () => {
   vi.stubEnv('HQ_USER_DATA_DIR', 'synthetic-owned-profile'); vi.stubEnv('HQ_QUALIFY_JONES', '1');
   const userData = await mkdtemp(join(tmpdir(), 'hq-jones-unsupported-')); roots.push(userData);
-  fake.call.mockImplementation(async (tool: string) => tool === 't3_environment_read' ? { environmentId: 'synthetic-environment', serverVersion: 'old' } : { projects: [{ id: 'synthetic-project', title: 'Project' }] });
+  fake.call.mockImplementation(async (tool: string) => tool === 't3_environment_read' ? { environmentId: 'synthetic-environment', serverVersion: 'old' }
+    : { projects: [{ id: 'synthetic-project', title: 'Project', createdAt: '2026-01-01T00:00:00Z', deletedAt: null }], nextCursor: null });
   fake.inspect.mockResolvedValue({ descriptor: { environmentId: 'synthetic-environment', serverVersion: 'old', jonesSource: { sha: 'old' } }, tools: { tools: [] } });
   const host = createJonesHost(userData);
   try {

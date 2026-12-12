@@ -1,7 +1,7 @@
 // Shared presentational pieces. Everything user-visible is a React text child.
 
 import { createElement as h, useEffect, type ReactElement, type ReactNode } from 'react';
-import type { PageKey, WikiError } from '../../contract/src/index.ts';
+import { pageKeyId, type PageKey, type WikiError } from '../../contract/src/index.ts';
 import type { ViewCtx } from './context.ts';
 import { describeError, namespaceLabel, pageName } from './format.ts';
 import { useResource, type Loaded } from './load.ts';
@@ -41,11 +41,11 @@ export function NamespaceBadge(props: { readonly namespace: string }): ReactElem
 }
 
 /** A navigation button for a page key. Never a link element: navigation is a request to the root. */
-export function PageButton(props: { readonly ctx: ViewCtx; readonly pageKey: PageKey; readonly label?: string }): ReactElement {
+export function PageButton(props: { readonly ctx: ViewCtx; readonly pageKey: PageKey; readonly label?: string; readonly returnKey?: string }): ReactElement {
   const { ctx, pageKey } = props;
   return h(
     'button',
-    { type: 'button', className: 'wiki-link', 'data-target': 'page', onClick: () => ctx.openPage(pageKey) },
+    { type: 'button', className: 'wiki-link', 'data-return-key': props.returnKey, 'data-target': 'page', onClick: () => ctx.openPage(pageKey) },
     props.label ?? pageKey.path,
     h('span', { className: 'wiki-ns' }, namespaceLabel(pageKey.namespace)),
   );
@@ -69,7 +69,7 @@ function Candidate(props: { readonly ctx: ViewCtx; readonly pageKey: PageKey }):
   }, [ctx.session, pageKey, page.value]);
   return h(
     'button',
-    { type: 'button', className: 'wiki-candidate', 'data-target': 'page', onClick: () => ctx.openPage(pageKey) },
+    { type: 'button', className: 'wiki-candidate', 'data-return-key': `candidate/${pageKeyId(pageKey)}`, 'data-target': 'page', onClick: () => ctx.openPage(pageKey) },
     h('span', { className: 'wiki-candidate-title' }, title),
     h('span', { className: 'wiki-candidate-meta' }, h('span', { className: 'wiki-ns' }, namespaceLabel(pageKey.namespace)), h('code', { className: 'wiki-path' }, pageKey.path)),
   );
@@ -93,6 +93,7 @@ export function Disambiguation(props: {
       {
         className: 'wiki-candidates',
         onKeyDown: (event) => {
+          if (event.altKey || event.ctrlKey || event.metaKey || event.nativeEvent.isComposing) return;
           const step = event.key === 'ArrowDown' ? 1 : event.key === 'ArrowUp' ? -1 : event.key === 'Home' ? 'first' : event.key === 'End' ? 'last' : null;
           if (step === null) return;
           event.preventDefault();

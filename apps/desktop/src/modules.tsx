@@ -13,7 +13,8 @@ const wiki = createWikiDomain({ getPort: () => window.hqServices?.wiki ?? null, 
 import { createDesignComposition } from '../../../modules/design/app/index.ts';
 import { desktopPreview, createJonesConnection, selectDesktopProject } from './interactive-runtime';
 import { createSourceAutoRefresh } from './source-auto-refresh';
-const jonesConnection = createJonesConnection(window.hqServices?.jonesCode);
+const jonesTransport = window.hqServices?.jonesCode;
+const jonesConnection = createJonesConnection(jonesTransport);
 void jonesConnection.refresh();
 window.addEventListener('hq-sources-changed', () => { void jonesConnection.refresh(); });
 // Re-reads due enrolled sources through the registry's own refresh route; a no-op without the native bridge.
@@ -22,9 +23,22 @@ sourceAutoRefresh.start();
 // Development only: a hot-reloaded copy of this module arms its own scheduler, so stop this one first.
 import.meta.hot?.dispose(() => sourceAutoRefresh.stop());
 export const { designDomain, designReferenceReads } = createDesignComposition({
+  ...(jonesTransport ? { handoff: {
+    call: jonesTransport.call.bind(jonesTransport), copy: (text: string) => navigator.clipboard.writeText(text),
+  } } : {}),
   preview: desktopPreview, runsConnection: jonesConnection.connection, onSelectProject: selectDesktopProject,
-  sources: { async list() { const result = await window.hqServices?.sources?.call('list', {}); if (!result?.ok) throw Error('Project sources unavailable'); return result.value; } },
-});
+  sources: {
+    async list() {
+      const result = await window.hqServices?.sources?.call('list', {});
+      if (!result?.ok) throw Error('Project sources unavailable');
+      return result.value;
+    },
+    subscribe(listener) {
+      window.addEventListener('hq-sources-changed', listener);
+      return () => window.removeEventListener('hq-sources-changed', listener);
+    },
+  },
+}, { projectFirst: true });
 
 export { DOMAIN_LABELS } from './domain-metadata';
 
@@ -33,7 +47,7 @@ export const MODULES: Readonly<Record<DomainId, ComponentType<ModulePort>>> = {
   design: designDomain.Component,
   social: SERVICE_DOMAINS.Social,
   work: SERVICE_DOMAINS.Work,
-  wiki: wiki.Component,
+  wiki: Object.assign(wiki.Component, { sourcesChanged: wiki.sourcesChanged }),
 };
 
 /** Module-area presentation per domain. 'fill' modules own their internal scrolling; all module mounts are unpadded. */

@@ -2,8 +2,8 @@ import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, it } from 'node:test';
-import type { StoragePort as T6StoragePort } from '../../../requests/src/contract.ts';
-import { bindWorkspace } from '../backing.ts';
+import type { Digest, StoragePort as T6StoragePort } from '../../../requests/src/contract.ts';
+import { bindWorkspace, type WorkspaceRecords } from '../backing.ts';
 import { canonicalBytes, NonCanonicalBytesError } from '../canonical.ts';
 import { createRequestsStoragePort, RequestsStorageScopeError } from '../requests.ts';
 import { crashSweep, makeDir, openAt, proveCleanup, removeDir } from './helpers.ts';
@@ -13,13 +13,13 @@ proveCleanup();
 
 const enc = (value: unknown) => canonicalBytes(value);
 
-async function withPort(run: (port: T6StoragePort, root: string) => Promise<void>): Promise<void> {
+async function withPort(run: (port: T6StoragePort, root: string, workspace: WorkspaceRecords) => Promise<void>): Promise<void> {
   const dir = makeDir();
   try {
     const root = join(dir, 'store');
     const { storage } = await openAt(root);
     try {
-      await run(storage.requests as T6StoragePort, root);
+      await run(storage.requests as T6StoragePort, root, storage.workspace);
     } finally {
       await storage.close();
     }
@@ -61,6 +61,13 @@ describe('requests adapter: create-only freeze', () => {
         await assert.rejects(port.readDocument('workspace', key), RequestsStorageScopeError, key);
         await assert.rejects(port.createDocument('workspace', key, enc({})), RequestsStorageScopeError, key);
       }
+      const drafts = port.draftDocuments!;
+      for (const key of ['design/requests/r1/packets/000001', 'design/requests/../draft', 'design/projects/r1/draft']) {
+        await assert.rejects(drafts.read(key), RequestsStorageScopeError, key);
+        await assert.rejects(drafts.write(key, enc({}), null), RequestsStorageScopeError, key);
+      }
+      await assert.rejects(drafts.write('design/requests/r1/draft', enc({}), undefined as never), RequestsStorageScopeError);
+      assert.deepEqual(await port.listDocuments('workspace', 'design/requests/'), []);
       await assert.rejects(port.listDocuments('workspace', 'design/'), RequestsStorageScopeError);
     });
   });
@@ -97,6 +104,184 @@ describe('requests adapter: create-only freeze', () => {
     } finally {
       removeDir(dir);
     }
+  });
+});
+
+describe('request draft document revisions across independent clients', () => {
+  it('rejects a writer overtaken after its base check and pins the version chosen in review', async () => {
+    await withPort(async (port, _root, workspace) => {
+      const context = newT6Context();
+      const { requestId, session: first } = await t6ReadyDraft(t6Store(port, context), context);
+      const key = `design/requests/${requestId}/draft`;
+      const attempts: (number | null | undefined)[] = [];
+      const secondPort = createRequestsStoragePort<Digest>({ workspace: {
+        ...workspace,
+        async putDocument(key, value, options) {
+          attempts.push(options?.expectedRevision);
+          if (attempts.length === 1) await first.flush();
+          return workspace.putDocument(key, value, options);
+        },
+      } });
+      const other = newT6Context();
+      const second = await t6Session(t6Store(secondPort, other), other, requestId);
+      first.edit({ type: 'set-title', title: 'Winner' });
+      second.edit({ type: 'set-title', title: 'Local alternative' });
+      const local = second.draftBytes();
+      await second.flushPending();
+      await second.flush();
+      assert.deepEqual(attempts, [2], 'three coalesced edits advanced the document just once after creation');
+      assert.equal(second.state.unknown, true);
+      assert.deepEqual(second.draftBytes(), local);
+      assert.deepEqual(await port.readDocument('workspace', key), first.draftBytes());
+      await second.reconcile();
+      const reviewed = second.state.conflictingDraft!;
+      assert.equal(reviewed.title, 'Winner');
+      await port.writeDocument('workspace', key, first.draftBytes()!);
+      first.edit({ type: 'set-title', title: 'Edit from the old base' });
+      await first.flush();
+      assert.equal(first.state.unknown, true, 'preflight cannot adopt a newer revision with the same bytes');
+      await second.useSavedDraft(reviewed);
+      assert.equal(second.state.conflictingDraft, null, 'same bytes at a later revision require a new choice');
+      assert.deepEqual(second.draftBytes(), local);
+      await second.reconcile();
+      await second.useSavedDraft(second.state.conflictingDraft!);
+      second.edit({ type: 'set-title', title: 'After review' });
+      await second.flush();
+      assert.deepEqual(attempts, [2, 4]);
+      assert.deepEqual(await port.readDocument('workspace', key), second.draftBytes());
+    });
+  });
+
+  it('cannot resurrect a draft when another client freezes before the delayed put', async () => {
+    await withPort(async (port, _root, workspace) => {
+      const context = newT6Context();
+      const { requestId, session } = await t6ReadyDraft(t6Store(port, context), context);
+      let attempts = 0;
+      const delayed = createRequestsStoragePort<Digest>({ workspace: {
+        ...workspace,
+        async putDocument(key, value, options) {
+          if (++attempts === 1) await session.freeze();
+          return workspace.putDocument(key, value, options);
+        },
+      } });
+      const editor = await t6Session(t6Store(delayed, context), context, requestId);
+      editor.edit({ type: 'set-title', title: 'Late edit' });
+      await editor.flush();
+      await editor.reconcile();
+      await editor.flushPending();
+      assert.equal(attempts, 1);
+      assert.equal(editor.state.draft?.title, 'Late edit');
+      assert.equal(editor.state.unknown, true);
+      assert.equal(session.state.draft?.origin, 'continuation');
+      session.edit({ type: 'set-intent', intent: 'Only in the continuation' });
+      await session.flush();
+      const reopened = await t6Store(port, context).open(requestId);
+      assert.equal(reopened.packets.length, 1);
+      assert.equal(reopened.packets[0]!.title, 'Tighten home heading');
+      assert.ok(Object.isFrozen(reopened.packets[0]));
+      assert.equal(reopened.draft?.intent, 'Only in the continuation');
+      assert.equal(reopened.draftDocumentRevision, 4);
+    });
+  });
+
+  it('preserves a competing save that beats freeze cleanup, including on recovery', async () => {
+    await withPort(async (port, _root, workspace) => {
+      const context = newT6Context();
+      const { requestId } = await t6ReadyDraft(t6Store(port, context), context);
+      const freezing = createRequestsStoragePort<Digest>({ workspace: {
+        ...workspace,
+        async putDocument(key, value, options) {
+          if (key.includes('/packets/')) {
+            const editor = await t6Session(t6Store(port, context), context, requestId);
+            editor.edit({ type: 'set-title', title: 'Concurrent save' });
+            await editor.flush();
+          }
+          return workspace.putDocument(key, value, options);
+        },
+      } });
+      const freezer = await t6Session(t6Store(freezing, context), context, requestId);
+      freezer.edit({ type: 'set-title', title: 'Frozen title' });
+      freezer.edit({ type: 'set-intent', intent: 'Included in the freeze' });
+      const packet = await freezer.freeze();
+      assert.equal(packet?.title, 'Frozen title');
+      assert.equal(freezer.state.unknown, true);
+      await freezer.reconcile();
+      const reopened = await t6Store(port, context).open(requestId);
+      assert.ok(reopened.readOnly);
+      assert.deepEqual(reopened.packets, [packet]);
+      assert.equal(reopened.draft?.title, 'Concurrent save');
+      assert.equal(reopened.draft?.intent, 'Included in the freeze');
+      assert.equal(reopened.draftDocumentRevision, 4);
+    });
+  });
+
+  it('retries a refusal explicitly and reconciles a lost reply without replaying or losing newer edits', async () => {
+    await withPort(async (port, _root, workspace) => {
+      const context = newT6Context();
+      const { requestId } = await t6ReadyDraft(t6Store(port, context), context);
+      const attempts: (number | null | undefined)[] = [];
+      const unreliable: WorkspaceRecords = {
+        ...workspace,
+        async putDocument(key, value, options) {
+          attempts.push(options?.expectedRevision);
+          if (attempts.length === 1) throw Object.assign(new Error('Unavailable'), { kind: 'unavailable' });
+          const receipt = await workspace.putDocument(key, value, options);
+          if (attempts.length === 2) {
+            editor.edit({ type: 'set-title', title: 'Typed while saving' });
+            context.scheduler.advance(400);
+            throw new Error('Lost reply');
+          }
+          return receipt;
+        },
+      };
+      const editor = await t6Session(t6Store(createRequestsStoragePort<Digest>({ workspace: unreliable }), context), context, requestId);
+      editor.edit({ type: 'set-title', title: 'First attempt' });
+      assert.equal(await editor.freeze(), null);
+      assert.equal(editor.state.unknown, false);
+      assert.equal(editor.state.save, 'error');
+      await editor.flushPending();
+      assert.equal(await editor.freeze(), null);
+      assert.deepEqual(attempts, [2]);
+      await editor.flush();
+      await editor.flushPending();
+      assert.equal(editor.state.unknown, true);
+      await editor.reconcile();
+      assert.equal(editor.state.unknown, false);
+      assert.equal(editor.state.save, 'error');
+      assert.equal(editor.state.draft?.title, 'Typed while saving');
+      assert.deepEqual(attempts, [2, 2]);
+      await editor.flush();
+      assert.deepEqual(attempts, [2, 2, 3]);
+      assert.equal(editor.state.save, 'saved');
+      assert.deepEqual(await port.readDocument('workspace', `design/requests/${requestId}/draft`), editor.draftBytes());
+    });
+  });
+
+  it('holds a mismatched acknowledgement even if a later revision contains identical bytes', async () => {
+    await withPort(async (port, _root, workspace) => {
+      const context = newT6Context();
+      const { requestId } = await t6ReadyDraft(t6Store(port, context), context);
+      const key = `design/requests/${requestId}/draft`;
+      let attempts = 0;
+      const mismatched = createRequestsStoragePort<Digest>({ workspace: {
+        ...workspace,
+        async putDocument(key, value, options) {
+          attempts++;
+          const receipt = await workspace.putDocument(key, value, options);
+          return { ...receipt, value: { unrelated: true } };
+        },
+      } });
+      const editor = await t6Session(t6Store(mismatched, context), context, requestId);
+      editor.edit({ type: 'set-title', title: 'Unconfirmed edit' });
+      await editor.flush();
+      assert.equal(editor.state.unknown, true);
+      await port.writeDocument('workspace', key, editor.draftBytes()!);
+      await editor.reconcile();
+      await editor.flush();
+      assert.equal(editor.state.unknown, true);
+      assert.equal(editor.state.conflictingDraft, null);
+      assert.equal(attempts, 1);
+    });
   });
 });
 

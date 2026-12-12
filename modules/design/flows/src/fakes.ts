@@ -6,18 +6,23 @@ export interface FakeFlowStorage extends FlowStoragePort {
 }
 
 export function createFakeFlowStorage(): FakeFlowStorage {
-  const documents = new Map<string, string>();
+  const documents = new Map<string, { value: string; revision: number }>();
   const writes: { namespace: string; key: string }[] = [];
   return {
     label: 'FAKE in-memory flow storage (not durable)',
     writes,
     async getDocument(namespace, key) {
       const value = documents.get(`${namespace}:${key}`);
-      return value === undefined ? undefined : JSON.parse(value);
+      return value === undefined ? undefined : { value: JSON.parse(value.value) as unknown, revision: value.revision };
     },
-    async putDocument(namespace, key, value) {
+    async putDocument(namespace, key, value, expectedRevision) {
+      const address = `${namespace}:${key}`;
+      const previous = documents.get(address);
+      if (expectedRevision !== undefined && expectedRevision !== (previous?.revision ?? null)) {
+        throw Object.assign(new Error('Flow storage revision conflict'), { code: 'conflict' });
+      }
+      documents.set(address, { value: JSON.stringify(value), revision: (previous?.revision ?? 0) + 1 });
       writes.push({ namespace, key });
-      documents.set(`${namespace}:${key}`, JSON.stringify(value));
     },
     async listKeys(namespace, prefix) {
       return [...documents.keys()].filter((key) => key.startsWith(`${namespace}:${prefix}`)).map((key) => key.slice(namespace.length + 1)).sort();

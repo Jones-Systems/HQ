@@ -4,8 +4,19 @@
 .hqd-page-heading { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; }
 .hqd-chrome .hqd-page-heading h1 { margin: 0; font: var(--hq-type-display, 600 24px/30px system-ui); letter-spacing: -.025em; }
 .hqd-chrome .hqd-page-heading p { margin: 6px 0 0; color: var(--hqd-muted); font-size: 13px; line-height: 1.5; max-width: 62ch; }
-.hqd-request-tabs { display: grid; gap: 4px; }
-.hqd-request-tabs > .hq-tabpanel { padding-block: 12px 0; }
+.hqd-request-page[data-mode="requests"] { grid-template-columns: minmax(0, 1fr); gap: 8px; }
+.hqd-request-page[data-mode="requests"] > .hq-status {
+  justify-self: start; height: auto; min-height: 20px; line-height: 1.4; white-space: normal;
+}
+.hqd-request-tabs { min-width: 0; overflow-wrap: anywhere; }
+.hqd-request-tabs > .hq-tabpanel { padding-block: 10px 0; }
+.hqd-request-tabs :is(.hq-btn, .hq-tab, .hq-status) {
+  max-width: 100%; height: auto; min-height: var(--hq-size-control-md); white-space: normal; overflow-wrap: anywhere; line-height: 1.4;
+}
+.hqd-request-tabs .hq-btn--sm { min-height: var(--hq-size-control-sm); }
+.hqd-request-tabs .hq-status { min-height: 20px; font-size: 12px; }
+.hqd-request-tabs .hqr-action { max-width: 100%; }
+.hqd-request-tabs .hqr-versions { padding: 4px; }
 
 /* A list beside the open request. Stacked (list on top, capped) while the page is narrow. */
 .hqd-request-layout { display: grid; gap: 16px; align-items: start; }
@@ -16,10 +27,34 @@
 .hqd-rail-loading { display: grid; gap: 8px; }
 .hqd-chrome .hqd-rail-empty { margin: 0; color: var(--hqd-muted); font-size: 12px; line-height: 1.5; }
 .hqd-request-detail { min-width: 0; }
+.hqd-request-detail:focus-visible { outline: 2px solid var(--hq-focus); outline-offset: 3px; }
 @container (min-width: 860px) {
   .hqd-request-layout { grid-template-columns: 296px minmax(0, 1fr); }
   .hqd-request-rail { position: sticky; top: 0; }
   .hqd-request-rail .hqr-request-list { max-height: none; overflow-y: visible; }
+}
+
+/* The project list and editor share a baseline. Runs retains the separate packet rail. */
+.hqd-request-tabs .hqd-request-rail {
+  grid-template-columns: minmax(0, 1fr); gap: 6px; padding: 0; background: transparent; border: 0; border-radius: 0;
+}
+.hqd-request-tabs .hqd-rail-head { flex-wrap: wrap; }
+.hqd-request-tabs .hqr-request-list { grid-template-columns: minmax(0, 1fr); }
+.hqd-request-tabs .hqr-request-row { grid-template-columns: minmax(0, 1fr); gap: 2px; padding: 7px 10px; line-height: 1.45; overflow-wrap: anywhere; }
+.hqd-request-tabs .hqr-request-row:focus-visible { outline: 2px solid var(--hq-focus); outline-offset: -2px; }
+.hqd-request-tabs .hqr-request-row-top { align-items: baseline; flex-wrap: wrap; gap: 4px 8px; }
+.hqd-request-tabs .hqr-request-title { flex: 1 1 9em; white-space: normal; overflow: visible; }
+@container (width < 860px) {
+  .hqd-request-tabs .hqd-request-layout { grid-template-columns: minmax(0, 1fr); gap: 10px; }
+  .hqd-request-tabs .hqr-request-list { max-height: clamp(5rem, 28dvh, 10rem); }
+}
+@container (460px <= width < 860px) {
+  .hqd-request-tabs .hqd-request-rail:has(.hqr-request-list):not(:has(.hqd-new-request)) {
+    grid-template-columns: minmax(0, 10rem) minmax(0, 1fr); gap: 12px; align-items: center;
+  }
+}
+@container (min-width: 860px) {
+  .hqd-request-tabs .hqd-request-rail { padding-inline-end: 16px; border-inline-end: 1px solid var(--hqd-line); }
 }
 
 /* New request: chosen from every saved version of the project. */
@@ -36,8 +71,21 @@
 .hqd-chrome .hqd-safety-note { font-size: 12px; }
 
 .hqd-request-section { display: grid; gap: 16px; }
+.hqd-draft-actions {
+  display: flex; flex-wrap: wrap; gap: 6px 8px; align-items: start; min-width: 0; max-width: 100%;
+}
+.hqd-plan-review, .hqd-share {
+  display: grid; gap: 4px; min-width: 0; max-width: 100%; justify-items: start;
+}
+.hqd-action-hint {
+  max-width: min(32ch, 100%); overflow-wrap: anywhere; font-size: 12px; line-height: 1.45; color: var(--hqd-muted);
+}
 .hqd-section-notice { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; padding: 12px 14px; border-radius: 8px; background: var(--hq-info-soft, var(--hqd-selected)); }
 .hqd-section-notice p { flex: 1 1 240px; margin: 0; font-size: 12px; line-height: 1.6; }
+
+.hqd-request-tabs .hqd-request-section { grid-template-columns: minmax(0, 1fr); gap: 10px; }
+.hqd-request-tabs .hqd-request-section > * { min-width: 0; }
+.hqd-request-tabs .hqd-section-notice { padding: 8px 10px; }
 
 /* Return provenance: four chips and one caveat. */
 .hqd-return-provenance { display: grid; gap: 6px; }

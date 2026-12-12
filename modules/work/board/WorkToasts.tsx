@@ -64,6 +64,11 @@ export function WorkToasts({ store, state, feedback }: { store: WorkStore; state
     };
 
     for (const item of toasts) {
+      // The sync indicator or recovery banner owns the one read-only Check.
+      // Retire its matching message when reconciliation finishes.
+      if (item.message === UNCONFIRMED_TOAST && state.unconfirmed.length === 0) {
+        feedback.dismiss(item.id); continue;
+      }
       const id = `${feedback.key}:${item.id}`;
       const canUndo = item.undoId !== undefined && undoable.has(item.undoId);
       const input = feedbackInput(item, canUndo, {
@@ -118,6 +123,7 @@ interface Handlers {
 function feedbackInput(item: WorkToast, canUndo: boolean, handlers: Handlers): ToastInput {
   const unknown = item.tone === 'unknown' || (item.tone === 'warning' && item.message === UNCONFIRMED_TOAST);
   const base = { duration: 8000, title: item.message, meta: item.meta ?? PLANNING_ONLY_META, onDismiss: handlers.dismissed };
+  if (item.message === UNCONFIRMED_TOAST) return { ...base, tone: 'unknown', duration: Infinity };
   if (unknown) {
     return { ...base, tone: 'unknown', duration: Infinity, action: { label: CHECK_LABEL, onAction: handlers.check } };
   }

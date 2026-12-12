@@ -8,6 +8,8 @@
   background: var(--hq-nav); border-right: 1px solid var(--hq-border);
 }
 .wd-main { grid-column: 3; display: flex; flex-direction: column; gap: var(--hq-space-sm); min-width: 0; min-height: 0; padding: 12px; overflow: auto; box-sizing: border-box; container-type: inline-size; }
+.wd-domain[data-hosted-nav] { grid-template-columns: minmax(0, 1fr); }
+.wd-domain[data-hosted-nav] > .wd-main { grid-column: 1; }
 .wd-side[hidden] { display: none; }
 .wd-nav-divider { grid-column: 2; position: relative; display: flex; }
 .wd-nav-divider .hq-splitter { flex: 1; }
@@ -61,30 +63,51 @@
 .wd-nav-label { min-width: 0; overflow-wrap: anywhere; }
 .wd-nav-trail { margin-inline-start: auto; display: inline-flex; align-items: center; gap: var(--hq-space-xs); }
 .wd-nav-group + .wd-nav-group { margin-top: var(--hq-space-md); }
-.wd-topbar { display: flex; align-items: center; flex-wrap: wrap; gap: var(--hq-space-sm); min-width: 0; }
-.wd-topbar-end { display: flex; flex-wrap: wrap; align-items: center; gap: var(--hq-space-xs); margin-inline-start: auto; }
-.wd-status { font: var(--hq-type-small); }
-.wd-capture { position: relative; flex: 1 1 260px; min-width: 0; max-width: 640px; }
-.wd-capture-field { display: flex; align-items: center; gap: var(--hq-space-xs); padding: var(--hq-space-2xs) var(--hq-space-xs); border: 1px solid var(--hq-border); border-radius: var(--hq-radius-md); background: var(--hq-surface); }
+/* The key hint and the count shared one trailing slot and read as one number ("g1" + "2" -> "12"). While a count is
+   shown the hint stays out of the way and returns on hover or keyboard focus, so a digit never sits against a count. */
+.wd-nav-key { transition: opacity var(--hq-duration-fast) var(--hq-ease-standard); }
+.wd-nav-trail:has(.wd-nav-count) .wd-nav-key { opacity: 0; }
+.wd-nav-item:hover .wd-nav-key, .wd-nav-item:focus-visible .wd-nav-key { opacity: 1; }
+/* Help and errors can change the height of the capture field during a press. Anchor every control to the first row. */
+.wd-topbar { display: flex; align-items: flex-start; flex-wrap: wrap; gap: var(--hq-space-sm); min-width: 0; flex: none; }
+.wd-topbar-end { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: var(--hq-space-xs); margin-inline-start: auto; min-width: 0; }
+.wd-topbar .hq-btn { height: auto; min-height: var(--hq-size-control-sm); padding-block: var(--hq-space-2xs); white-space: normal; overflow-wrap: anywhere; line-height: 1.35; }
+.wd-topbar .wd-filter-toggle { min-height: var(--hq-size-control-md, 32px); }
+/* The indicator is empty on a calm board and shows "Saved 10:42" after the first edit. Its slot is reserved from the start
+   so the filters and capture field do not move when that first edit lands (flow walk #11); only the longer Offline text,
+   which is rare and worth noticing, may grow it. */
+.wd-status { font: var(--hq-type-small); display: flex; align-items: center; justify-content: flex-end; min-inline-size: 7.75rem; min-block-size: var(--hq-size-control-md, 32px); }
+.wd-status .hq-indicator, .wd-topbar .hq-status { flex-wrap: wrap; height: auto; min-height: 20px; line-height: 1.4; white-space: normal; overflow-wrap: anywhere; }
+.wd-capture .wk-kbd { height: auto; min-height: 18px; line-height: 1.35; }
+.wd-capture { position: relative; flex: 1 1 310px; min-width: 0; max-width: 640px; }
+.wd-capture-field { display: flex; flex-wrap: wrap; align-items: center; gap: var(--hq-space-xs); padding: var(--hq-space-3xs) var(--hq-space-xs); border: 1px solid var(--hq-border); border-radius: var(--hq-radius-md); background: var(--hq-input-bg); }
 .wd-capture-field:focus-within { border-color: var(--hq-accent-text); }
-.wd-capture-input { min-width: 0; width: 100%; flex: 1; border: 0; padding: var(--hq-space-2xs); font: var(--hq-type-body); background: transparent; color: var(--hq-text); }
+.wd-capture-input { min-width: 0; flex: 1 1 9.5em; border: 0; padding: var(--hq-space-2xs); font: var(--hq-type-body); line-height: 1.4; background: transparent; color: var(--hq-text); }
+.wd-capture-input::placeholder, .wd-fchip-input::placeholder { color: var(--hq-text-muted); }
+.wd-capture-more { margin-inline-start: auto; }
 .wd-capture-pop { display: none; padding: var(--hq-space-xs); gap: var(--hq-space-xs); }
 .wd-capture:focus-within .wd-capture-pop, .wd-capture[data-alert="true"] .wd-capture-pop { display: grid; }
-.wd-capture-line { display: flex; flex-wrap: wrap; align-items: center; gap: var(--hq-space-xs); margin: 0; font: var(--hq-type-small); }
-.wd-capture-note { margin: 0; }
-.wd-filters { display: flex; flex: 1 1 440px; min-width: 0; }
-.wd-filter-set { display: flex; flex-wrap: wrap; align-items: center; gap: var(--hq-space-xs); min-width: 0; }
-.wd-filter-toggle { display: none; }
-.wd-fchip { display: inline-flex; align-items: center; min-width: 0; max-width: 100%; gap: var(--hq-space-2xs); border: 1px solid var(--hq-border); border-radius: var(--hq-radius-sm); background: var(--hq-surface); padding: var(--hq-space-2xs) var(--hq-space-xs); font: var(--hq-type-small); }
+.wd-capture-line { display: flex; flex-wrap: wrap; align-items: center; gap: var(--hq-space-xs); margin: 0; font: var(--hq-type-label); line-height: 1.4; overflow-wrap: anywhere; }
+.wd-capture-note { margin: 0; line-height: 1.4; }
+/* Keep capture, filters and sync on the first line. Expanded controls get the full width below, in flow. */
+.wd-filters { display: contents; }
+.wd-filter-toggle[data-active="true"] { background: var(--hq-selected-bg); color: var(--hq-selected-fg); }
+.wd-filter-count { color: inherit; font: inherit; font-weight: var(--hq-font-weight-semibold); }
+.wd-filter-set:not([hidden]) {
+  order: 1; flex: 1 0 100%; display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 16em), 1fr));
+  align-items: center; gap: var(--hq-space-xs); min-width: 0; font: var(--hq-type-small);
+}
+.wd-filter-clear { justify-self: start; }
+.wd-fchip { display: flex; align-items: center; min-width: 0; gap: var(--hq-space-2xs); border: 1px solid var(--hq-border); border-radius: var(--hq-radius-sm); background: var(--hq-input-bg); padding-inline: var(--hq-space-sm); }
 .wd-fchip[data-active="true"] { background: var(--hq-surface-sunken); border-color: var(--hq-border-strong); }
-.wd-fchip-label { color: var(--hq-text-muted); }
-.wd-fchip-select, .wd-fchip-input { min-width: 0; max-width: 140px; min-height: 24px; border: 0; background: transparent; color: var(--hq-text); font: inherit; }
-.wd-fchip-input { width: 120px; }
+.wd-fchip-label { color: var(--hq-text-muted); line-height: 1.35; overflow-wrap: anywhere; }
+.wd-fchip-select, .wd-fchip-input { min-width: 0; flex: 1 1 6em; min-height: var(--hq-size-control-md); padding: var(--hq-space-2xs); border: 0; background: transparent; color: var(--hq-text); font: inherit; line-height: 1.4; text-overflow: ellipsis; }
 .wd-fchip-clear { display: grid; place-items: center; min-width: 24px; min-height: 24px; border: 0; background: transparent; color: var(--hq-text); cursor: pointer; }
 .wd-fchip-clear svg { width: 14px; height: 14px; fill: none; stroke: currentColor; }
 .wd-example { position: relative; }
-.wd-example-tag { min-height: 24px; border: 1px solid var(--hq-border-strong); border-radius: var(--hq-radius-pill); background: var(--hq-surface-sunken); color: var(--hq-text); font: var(--hq-type-small); cursor: pointer; }
-.wd-example-pop { position: absolute; z-index: 10; inset-inline-end: 0; top: 100%; width: min(320px, 65vw); padding: var(--hq-space-sm); border: 1px solid var(--hq-border); border-radius: var(--hq-radius-sm); background: var(--hq-surface); font: var(--hq-type-small); color: var(--hq-text); overflow-wrap: anywhere; }
+.wd-example-tag { min-height: 26px; padding: var(--hq-space-2xs) var(--hq-space-sm); border: 1px solid var(--hq-border-strong); border-radius: var(--hq-radius-pill); background: var(--hq-surface-sunken); color: var(--hq-text); font: var(--hq-type-label); line-height: 1.35; cursor: pointer; }
+.wd-example-pop { position: absolute; z-index: 10; inset-inline-end: 0; top: 100%; width: min(320px, 65vw); padding: var(--hq-space-sm); border: 1px solid var(--hq-border); border-radius: var(--hq-radius-sm); background: var(--hq-surface); font: var(--hq-type-small); line-height: 1.4; color: var(--hq-text); overflow-wrap: anywhere; }
+.wd-example[data-open="false"] .wd-example-pop,
 .wd-example:not(:hover):not(:focus-within):not([data-open="true"]) .wd-example-pop { clip-path: inset(50%); width: 1px; height: 1px; overflow: hidden; padding: 0; }
 .wd-page { min-width: 0; min-height: 0; height: 100%; }
 .wd-detail-host { animation: hq-slide-end-in var(--hq-duration-slow) var(--hq-ease-spring); }
@@ -95,11 +118,8 @@
 .wd-nav-item:focus-visible, .wd-fchip-clear:focus-visible, .wd-example-tag:focus-visible { outline: 2px solid var(--hq-accent-text); outline-offset: 2px; }
 @container (max-width: 600px) {
   .wd-capture { max-width: none; flex-basis: 100%; }
-  .wd-filters { flex-basis: 100%; }
-  .wd-fchip--search { flex: 1 1 100%; }
-  .wd-fchip-input { max-width: none; width: 100%; }
-  .wd-capture-field { flex-wrap: wrap; }
-  .wd-capture-input { flex-basis: 100px; }
+  .wd-status:empty { display: none; }
+  .wd-topbar-end { max-width: 100%; }
 }
 @media (prefers-reduced-motion: reduce) { .wd-detail-host { animation: none; } }
 html[data-hq-motion="reduce"] .wd-detail-host { animation: none; }

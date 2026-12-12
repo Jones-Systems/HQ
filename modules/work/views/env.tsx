@@ -1,5 +1,5 @@
 import { createContext, useContext, useEffect, useLayoutEffect, useState, type RefObject } from 'react';
-import type { DateInput, Filters, Settings, SettingsResult, WorkState, WorkStore, WriteOutcome } from '../core';
+import type { DateInput, Filters, Item, Settings, SettingsResult, WorkState, WorkStore, WriteOutcome } from '../core';
 import type { Feedback } from '../board/feedback';
 import type { WorkDestination } from './meta';
 
@@ -62,9 +62,30 @@ export function pendingWord(state: WorkState, id: string): string | null {
   return state.pending.some((p) => touches(id)(p.write)) ? 'Saving…' : null;
 }
 
+export function planningPause(state: WorkState, id: string): string | null {
+  return pendingWord(state, id) ?? (state.connection.status === 'offline' && state.durable !== 'ok'
+    ? 'Planning paused while the Planner is offline.' : null);
+}
+
+/** Recheck the item that a menu, editor or drag actually started with. */
+export function planningBlock(state: WorkState, item: Item): string | null {
+  const pause = planningPause(state, item.id);
+  if (pause) return pause;
+  const latest = state.items.find((it) => it.id === item.id);
+  return latest?.revision === item.revision ? null : 'This item changed. Start again from its current dates.';
+}
+
 // View preferences (calendar month and layout, list sort, ...) survive T0's remount on a domain switch. They
 // stay in memory: there is no shell storage member for per-device preferences yet.
 const memory = new Map<string, unknown>();
+
+/** A deliberate jump from Weekly plan to the exact hours in Calendar. No Planner settings change. */
+export function rememberCalendarDay(day: string, mode: 'week' | 'day'): void {
+  memory.set('calendar.day', day);
+  memory.set('calendar.cursor', { year: Number(day.slice(0, 4)), month: Number(day.slice(5, 7)) });
+  memory.set('calendar.mode', mode);
+  memory.set('calendar.grid', mode);
+}
 
 export function useRemembered<T>(key: string, initial: T | (() => T)): [T, (next: T) => void] {
   const [value, setValue] = useState<T>(() => (memory.has(key) ? memory.get(key) as T

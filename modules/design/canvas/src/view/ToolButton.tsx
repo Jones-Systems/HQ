@@ -15,6 +15,8 @@ export interface ToolButtonProps {
    */
   readonly unavailable?: string | null;
   readonly expanded?: boolean;
+  /** A tool that stays on: reported as pressed to assistive technology. */
+  readonly pressed?: boolean;
   readonly haspopup?: 'dialog' | 'menu';
   /** Tooltip alignment against the button, so one near the right edge stays on screen. */
   readonly align?: 'start' | 'end';
@@ -33,7 +35,7 @@ const HOVER_DELAY_MS = MOTION_DURATIONS.slow;
  * Toolbar button with a tooltip that appears on hover and on keyboard focus and closes with Escape. An unavailable
  * action keeps its place and explains itself instead of disappearing or going silently dead.
  */
-export function ToolButton({ label, shortcut, icon, text, unavailable = null, expanded, haspopup, align = 'start', onClick }: ToolButtonProps) {
+export function ToolButton({ label, shortcut, icon, text, unavailable = null, expanded, pressed, haspopup, align = 'start', onClick }: ToolButtonProps) {
   const tipId = useId();
   const [open, setOpen] = useState(false);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -60,9 +62,11 @@ export function ToolButton({ label, shortcut, icon, text, unavailable = null, ex
     onKeyDown={(event: KeyboardEvent<HTMLElement>) => {
       if (event.key === 'Escape' && open) { event.stopPropagation(); hide(); }
     }}>
-    {icon !== undefined
-      ? <IconButton {...common} size="sm" label={label} title="" icon={icon} className="hq-canvas-tool-button" />
-      : <Button {...common} size="sm" variant="ghost" aria-label={label} className="hq-canvas-tool-button hq-canvas-tool-text">{text}</Button>}
+    {icon !== undefined && text === undefined
+      ? <IconButton {...common} size="sm" label={label} title="" icon={icon} pressed={pressed} className="hq-canvas-tool-button" />
+      : <Button {...common} size="sm" variant="ghost" aria-label={label} aria-pressed={pressed} className={icon === undefined ? 'hq-canvas-tool-button hq-canvas-tool-text' : 'hq-canvas-tool-button hq-canvas-tool-add'}>
+        {icon}{icon === undefined ? text : <span>{text}</span>}
+      </Button>}
     <span id={tipId} role="tooltip" className="hq-canvas-tip" aria-hidden={reason ? undefined : true}>{tip}</span>
   </span>;
 }

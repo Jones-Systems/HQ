@@ -1,7 +1,7 @@
-import { useEffect, useId, useMemo, useRef, useState } from 'react';
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { ModulePort } from '@hq/contracts';
 import { Button, Dialog, InlineNotice, Skeleton, Splitter, StateView, useToast, type ReferencePort, type ReturnContext } from '@hq/ui';
-import { BrandManager, SocialContent } from '../content';
+import { BrandManager, SocialContent, type WeekStart } from '../content';
 import { isActiveRun, isDirty, portErrorNotice, useSocialSession, workspaceSnapshot, type PortError, type SocialSessionState, type SocialWorkspacePort, type WorkspaceLoad } from '../core';
 import { PageHeader, SocialFrameContext, SocialIcon, SyncPill, shortTime, type SocialFrame, type SocialIconName } from '../ui';
 import { DELIVERED_LIMITS, WorkbenchSection, type Visibility } from '../workbench';
@@ -15,7 +15,14 @@ import { Sources } from './Sources';
 import { EXAMPLE_WORKSPACE_NOTE } from './workspace';
 import './nav.css';
 
+export interface SocialNavigation {
+  readonly domain: 'social';
+  readonly counts: ReturnType<typeof useNavCounts>;
+  readonly newDraft: () => void;
+}
+
 export interface SocialDomainProps extends ModulePort {
+  readonly presentNavigation?: (navigation: SocialNavigation) => () => void;
   readonly references?: ReferencePort;
   readonly returnContext?: ReturnContext;
   readonly port: SocialWorkspacePort;
@@ -24,6 +31,8 @@ export interface SocialDomainProps extends ModulePort {
   readonly now?: () => Date;
   readonly visibility?: Visibility;
   readonly pollIntervalMs?: number;
+  /** Use the shell's known Planner preference without reading Work data from Social. */
+  readonly weekStart?: WeekStart;
 }
 
 const SIDEBAR_KEY = 'hq.social.sidebar.v1';
@@ -152,14 +161,17 @@ function FirstLoad({ load, onRetry, title, example }: { readonly load: Workspace
           </InlineNotice>
         )}
       </header>
-      <div className="sx-grid sd-first-load-grid" aria-hidden="true">
-        {[0, 1, 2, 3].map((index) => (
-          <div key={index} className="sx-panel">
-            <Skeleton shape="text" width="40%" />
-            <Skeleton shape="text" lines={3} />
-          </div>
-        ))}
-      </div>
+      {/* The page's shape is for waiting. Under a failure notice it would promise content that is not coming. */}
+      {!failed && (
+        <div className="sx-grid sd-first-load-grid" aria-hidden="true">
+          {[0, 1, 2, 3].map((index) => (
+            <div key={index} className="sx-panel">
+              <Skeleton shape="text" width="40%" />
+              <Skeleton shape="text" lines={3} />
+            </div>
+          ))}
+        </div>
+      )}
     </div>
   );
 }
@@ -170,18 +182,19 @@ function FirstLoad({ load, onRetry, title, example }: { readonly load: Workspace
  * lives in the Social session for `context.id`; sidebar size is a local display preference. Rendering and
  * navigating make no execution call.
  */
-export function SocialDomain({ context, destination, navigate, port, example = false, now, visibility, pollIntervalMs, references, returnContext }: SocialDomainProps) {
+export function SocialDomain({ context, destination, navigate, port, example = false, now, visibility, pollIntervalMs, weekStart, references, returnContext, presentNavigation }: SocialDomainProps) {
   const { state, session } = useSocialSession(context.id);
   const id = useId();
   const domain = useRef<HTMLDivElement>(null);
   const main = useRef<HTMLDivElement>(null);
-  const [sidebar, setSidebar] = useState(readSidebar);
+  const [sidebar, setSidebar] = useState(presentNavigation ? DEFAULT_SIDEBAR : readSidebar);
   useEffect(() => {
+    if (presentNavigation) return;
     // CSSOM property assignment supports the shell CSP without injecting a style element.
     domain.current?.style.setProperty('--sd-side-width', `${sidebar.width}px`);
     try { localStorage.setItem(SIDEBAR_KEY, JSON.stringify(sidebar)); }
     catch { /* A blocked preference store must not prevent resizing. */ }
-  }, [sidebar]);
+  }, [sidebar, presentNavigation]);
   const resizeSidebar = (size: number) => setSidebar((current) => {
     const width = size < 80 ? 0 : Math.min(320, size);
     return { width, restored: width > 0 ? width : current.restored };
@@ -197,7 +210,16 @@ export function SocialDomain({ context, destination, navigate, port, example = f
   const brand = snapshot ? selectedBrand(snapshot, view.brand) : null;
   const link = snapshot ? projectLink(snapshot, brand, context) : null;
   const section = route?.section;
+  const calendar = section === 'calendar' && Boolean(snapshot);
+  const brandPicker = {
+    snapshot, value: brand?.id ?? 'all', link, unavailable: load.status === 'error',
+    onChoose: (value: string) => chooseBrand(session, value),
+  };
+  const manageBrands = () => setManaging(true);
   const counts = useNavCounts(state, brand?.id ?? null);
+  useLayoutEffect(() => presentNavigation?.({
+    domain: 'social', counts, newDraft: () => navigate('library/new'),
+  }), [presentNavigation, counts, navigate]);
 
   const check = useMemo(() => () => { void session.load(port); }, [session, port]);
   const frame = useMemo<SocialFrame>(() => ({
@@ -244,7 +266,7 @@ export function SocialDomain({ context, destination, navigate, port, example = f
       if (event.key !== 'n' && event.key !== 'N') return;
       if (event.metaKey || event.ctrlKey || event.altKey || event.defaultPrevented) return;
       const target = event.target as HTMLElement | null;
-      if (target?.closest('input, textarea, select, [contenteditable="true"], [role="dialog"], dialog')) return;
+      if (target?.closest('input, textarea, select, [contenteditable="true"], [role="dialog"], [role="menu"], dialog')) return;
       event.preventDefault();
       navigate('library/new');
     };
@@ -278,23 +300,20 @@ export function SocialDomain({ context, destination, navigate, port, example = f
 
   return (
     <SocialFrameContext.Provider value={frame}>
-      <div className="sd-domain" ref={domain}>
-        <aside className="sd-side" aria-label="Social workspace" hidden={sidebar.width === 0}>
-          <BrandSwitcher
-            snapshot={snapshot} value={brand ? brand.id : 'all'} link={link} unavailable={load.status === 'error'}
-            onChoose={(value) => chooseBrand(session, value)} onManage={() => setManaging(true)}
-          />
-          <nav className="sd-nav" aria-label="Social">
+      <div className="sd-domain" data-hosted-nav={presentNavigation ? '' : undefined} data-calendar={calendar || undefined} ref={domain}>
+        {!(calendar && presentNavigation) && <aside className="sd-side" aria-label="Social workspace" hidden={!presentNavigation && sidebar.width === 0}>
+          <BrandSwitcher {...brandPicker} onManage={manageBrands} />
+          {!presentNavigation && <nav className="sd-nav" aria-label="Social">
             {navList('main')}
             <p className="sd-group" id={`${id}-later`}>Later</p>
             <div role="group" aria-labelledby={`${id}-later`}>{navList('later')}</div>
-          </nav>
-          <p className="sd-side-foot">
+          </nav>}
+          {!calendar && <p className="sd-side-foot">
             {example ? 'Example workspace. Analysis runs on data you supply; nothing is collected or posted.'
               : 'Analysis runs on data you supply. Nothing is collected or posted automatically.'}
-          </p>
-        </aside>
-        <div className="sd-divider" onKeyDownCapture={(event) => {
+          </p>}
+        </aside>}
+        {!presentNavigation && <div className="sd-divider" onKeyDownCapture={(event) => {
           if (sidebar.width === 0 && event.key === 'ArrowRight') {
             event.preventDefault();
             event.stopPropagation();
@@ -303,7 +322,7 @@ export function SocialDomain({ context, destination, navigate, port, example = f
         }}>
           <Splitter label="Social sidebar" value={sidebar.width} min={0} max={320}
             onResize={resizeSidebar} onToggle={toggleSidebar} />
-        </div>
+        </div>}
 
         <div className="sd-main" ref={main} aria-busy={needsWorkspace && !snapshot ? true : undefined}>
           {returnContext && <p className="sd-return" role="note"><SocialIcon name="link" />Reference opened from {returnContext.label}.</p>}
@@ -333,14 +352,20 @@ export function SocialDomain({ context, destination, navigate, port, example = f
                   />
                 ) : (
                   <div className="sx-page sx-page--wide">
-                    <PageHeader
+                    {route.section === 'calendar' ? <h1 className="hq-sr-only" tabIndex={-1}>Calendar</h1> : <PageHeader
                       title={SECTION_LABELS[route.section]}
-                      description={route.section === 'calendar'
-                        ? 'Your editorial plan. Drag a draft to a day, or select it to move it with the keyboard.'
-                        : 'Drafts for every brand and channel, ready to shape, plan and check.'}
+                      description="Drafts for every brand and channel, ready to shape, plan and check."
                       actions={<Button variant="primary" onClick={() => navigate('library/new')}><SocialIcon name="plus" />New draft</Button>}
-                    />
-                    <SocialContent references={references} port={port} projectId={context.id} destination={destination} navigate={navigate} {...(now ? { now } : {})} />
+                    />}
+                    <SocialContent references={references} port={port} projectId={context.id} destination={destination} navigate={navigate}
+                      calendarTools={calendar ? {
+                        brand: brandPicker.value,
+                        picker: presentNavigation || sidebar.width === 0
+                          ? <aside className="sd-calendar-brand" aria-label="Social workspace"><BrandSwitcher {...brandPicker} /></aside>
+                          : null,
+                        manageBrands, openSettings: presentNavigation ? openSocialSettings : undefined,
+                      } : undefined}
+                      {...(now ? { now } : {})} {...(weekStart ? { weekStart } : {})} />
                   </div>
                 )}
           </div>

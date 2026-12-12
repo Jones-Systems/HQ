@@ -44,6 +44,10 @@ test('a title field that differs from the page title stays a property; more than
     fields: [{ name: 'title', value: 'Pricing, long form' }, ...Array.from({ length: 7 }, (_, i) => ({ name: `field-${i + 1}`, value: `value ${i + 1}` }))],
   };
   const app = await launch({ destination: PRICING, service: override(base, { getPage: () => Promise.resolve({ ok: true, value: many }) }) });
+  const details = one(app.container, '.wiki-details');
+  assert.equal(details.hasAttribute('open'), false);
+  await click(one(details, 'summary'));
+  assert.ok(details.contains(one(app.container, '.wiki-fields')));
   assert.equal(textOf(one(app.container, '.wiki-fields [data-field-name="title"] dd')), 'Pricing, long form');
   assert.equal(all(app.container, '.wiki-fields [data-field-name]').length, 6);
   const more = byText(app.container, '.wiki-fields button', 'Show all 8 properties');

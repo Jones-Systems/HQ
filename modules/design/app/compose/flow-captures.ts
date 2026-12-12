@@ -4,7 +4,7 @@
  * exact digest only. Bytes are re-hashed here; nothing is matched by route, title or recency.
  */
 import { useEffect, useMemo, useRef, useState } from 'react';
-import type { Screen, ScreenPreviewPort } from '../../flows/src/contract.ts';
+import type { Screen, ScreenId, ScreenPreviewPort } from '../../flows/src/contract.ts';
 import { sha256Hex } from './canonical.ts';
 import { imageDataUrl } from '../sections/references/images.ts';
 
@@ -32,42 +32,48 @@ export async function readCapture(read: CaptureReader, digest: string): Promise<
   } catch { return { status: 'unreadable' }; }
 }
 
-/** One serial reader per mounted view; verified data URLs obey the desktop image policy. */
-export function useFlowCapturePreviews(screens: readonly Screen[], read: CaptureReader | null): ScreenPreviewPort {
-  const [captures, setCaptures] = useState<ReadonlyMap<string, CaptureState>>(new Map());
-  const requested = useRef(new Set<string>());
-  const mounted = useRef(true);
-  const digests = useMemo(() => [...new Set(screens.map((screen) => screen.captureDigest).filter((digest): digest is string => digest !== undefined && DIGEST.test(digest)))].sort(), [screens]);
-  const wanted = digests.join(',');
+/** Only retain the active flow's captures, with the selected screen first. A late read cannot repopulate an older selection. */
+export function useFlowCapturePreviews(screens: readonly Screen[], read: CaptureReader | null, preferred?: ScreenId): ScreenPreviewPort {
+  const wanted = useMemo(() => {
+    const first = screens.find((screen) => screen.id === preferred)?.captureDigest;
+    return [...new Set([first, ...screens.map((screen) => screen.captureDigest)]
+      .filter((digest): digest is string => !!digest && DIGEST.test(digest)))].join(',');
+  }, [screens, preferred]);
+  const [snapshot, setSnapshot] = useState({ read, states: new Map<string, CaptureState>() });
+  const queue = useRef(Promise.resolve());
   useEffect(() => {
+    let current = true;
+    const requested = new Set(wanted ? wanted.split(',') : []);
+    const states = new Map<string, CaptureState>();
+    if (read === snapshot.read) {
+      for (const [digest, result] of snapshot.states) if (requested.has(digest)) states.set(digest, result);
+    }
+    if (read !== snapshot.read || states.size !== snapshot.states.size) setSnapshot({ read, states: new Map(states) });
     if (!read) return;
-    const pending = digests.filter((digest) => !requested.current.has(digest));
-    if (pending.length === 0) return;
-    for (const digest of pending) requested.current.add(digest);
-    setCaptures((previous) => new Map([...previous, ...pending.map((digest) => [digest, { status: 'loading' } as const] as const)]));
-    // Reads finish even when more screens arrive; only unmounting discards their results.
-    void (async () => {
-      for (const digest of pending) {
+    // One serial reader per view. Reordering or changing flows abandons the previous queue after its in-flight read.
+    queue.current = queue.current.then(async () => {
+      for (const digest of requested) {
+        if (!current) return;
+        if (states.has(digest)) continue;
         const state = await readCapture(read, digest);
-        if (!mounted.current) return;
-        setCaptures((previous) => new Map(previous).set(digest, state));
+        if (!current) return;
+        states.set(digest, state);
+        setSnapshot({ read, states: new Map(states) });
       }
-    })();
+    });
+    return () => { current = false; };
   }, [wanted, read]);
-  useEffect(() => {
-    mounted.current = true;
-    return () => { mounted.current = false; };
-  }, []);
+  const captures = snapshot.read === read ? snapshot.states : undefined;
   return useMemo((): ScreenPreviewPort => ({
     label: read ? 'Saved captures on this device' : 'Saved capture images unavailable',
     previewUrl(screen) {
-      const state = screen.captureDigest === undefined ? undefined : captures.get(screen.captureDigest);
+      const state = screen.captureDigest === undefined ? undefined : captures?.get(screen.captureDigest);
       return state?.status === 'ready' ? state.url : null;
     },
     unavailableReason(screen) {
       if (screen.captureDigest === undefined || !DIGEST.test(screen.captureDigest)) return CAPTURE_REASONS.none;
       if (!read) return CAPTURE_REASONS.unavailable;
-      const state = captures.get(screen.captureDigest);
+      const state = captures?.get(screen.captureDigest);
       return state === undefined || state.status === 'loading' ? CAPTURE_REASONS.loading : state.status === 'ready' ? '' : CAPTURE_REASONS[state.status];
     },
   }), [captures, read]);

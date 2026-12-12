@@ -1,6 +1,6 @@
 import {
   forwardRef, useEffect, useId, useLayoutEffect, useRef, useState,
-  type HTMLAttributes, type ReactNode, type Ref,
+  type HTMLAttributes, type InputHTMLAttributes, type ReactNode, type Ref,
 } from 'react';
 import { Button, FieldError, InlineNotice, Presence, StatusChip, StatusIndicator, fieldErrorProps, type ButtonProps } from '@hq/ui';
 import type { Failure } from './actions';
@@ -47,6 +47,25 @@ export function restartFlash(element: HTMLElement | null) {
   element.classList.add('hq-flash');
 }
 
+/** Run after the page has reset its scroll and focused the category heading. */
+export function focusSettingsRow(id: string) {
+  const row = document.getElementById(id);
+  if (!row) return;
+  const heading = row.getAttribute('role') === 'group' ? row : row.querySelector<HTMLElement>('h3') ?? row;
+  heading.tabIndex = -1;
+  heading.focus({ preventScroll: true });
+  row.scrollIntoView?.({ block: 'start' });
+}
+
+export function useTargetFocus(id: string | undefined, selected: boolean) {
+  useEffect(() => {
+    if (!selected || !id) return;
+    let active = true;
+    queueMicrotask(() => { if (active) focusSettingsRow(id); });
+    return () => { active = false; };
+  }, [id, selected]);
+}
+
 export interface RowProps {
   /** Landmark name; a named row is a region so deep links and tests can find it. */
   readonly region?: string;
@@ -70,6 +89,7 @@ export interface RowProps {
 
 /** Left copy (label, description, status) and a right control cluster; extra content opens inside the same row. */
 export function Row({ region, id, title, description, icon, status, statusInline, control, flash = 0, target, className, motionKey, children }: RowProps) {
+  useTargetFocus(id, Boolean(target));
   const element = useRef<HTMLElement>(null);
   const played = useRef(flash);
   useEffect(() => {
@@ -114,11 +134,14 @@ export function Disclosure({ open, id, label, children }: { open: boolean; id: s
   const inner = useRef<HTMLDivElement>(null);
   const wasOpen = useRef(open);
   useEffect(() => {
-    if (open && !wasOpen.current) inner.current?.querySelector<HTMLElement>(FIRST_FIELD)?.focus();
+    if (open && !wasOpen.current) {
+      const first = inner.current?.querySelector<HTMLElement>(FIRST_FIELD) ?? inner.current?.querySelector('button:not(.hq-btn--danger)');
+      if (first instanceof HTMLElement) first.focus();
+    }
     wasOpen.current = open;
   }, [open]);
   return <Presence show={open} motion="collapse" id={id} initial={false}>
-    <div ref={inner} className="settings-disclosure" role="group" aria-label={label}>{children}</div>
+    <div ref={inner} className="settings-disclosure" role="group" aria-label={label} inert={!open}>{children}</div>
   </Presence>;
 }
 
@@ -162,18 +185,50 @@ export const ActionButton = forwardRef<HTMLButtonElement, ActionButtonProps>(fun
     // @hq/ui's Button owns aria-busy for its own `busy`; `working` sets it by hand and clears it again.
     if (working) element.setAttribute('aria-busy', 'true'); else if (!busy) element.removeAttribute('aria-busy');
     if (!holding) { width.current = element.offsetWidth; element.style.removeProperty('min-width'); }
-    else if (width.current > 0) element.style.setProperty('min-width', `${width.current}px`);
+    else if (width.current > 0) element.style.setProperty('min-width', `min(100%, ${width.current}px)`);
   }, [holding, working, busy]);
   const setRef = (element: HTMLButtonElement | null) => {
     own.current = element;
     if (typeof forwarded === 'function') forwarded(element); else if (forwarded) forwarded.current = element;
   };
   return <span className="settings-guarded">
-    <Button {...rest} ref={setRef} busy={busy} className={className} aria-disabled={reason ? true : undefined} aria-describedby={reason ? reasonId : rest['aria-describedby']}
-      onClick={event => { if (reason) { event.preventDefault(); return; } onClick?.(event); }}>{children}</Button>
+    <Button {...rest} ref={setRef} busy={busy} className={className} aria-disabled={reason || working ? true : undefined} aria-describedby={reason ? reasonId : rest['aria-describedby']}
+      onClick={event => { if (reason || working) { event.preventDefault(); return; } onClick?.(event); }}>{children}</Button>
     {reason && <span id={reasonId} role="tooltip" className="settings-reason">{reason}</span>}
   </span>;
 });
+
+export interface ReasonCheckboxProps extends Omit<InputHTMLAttributes<HTMLInputElement>, 'type' | 'checked' | 'disabled' | 'onChange'> {
+  readonly checked: boolean;
+  /** Why the setting cannot change right now. Present means unavailable: the box stays focusable and says why. */
+  readonly reason?: string | null;
+  /**
+   * The id of a reason line the caller already shows on the row (a permanent `.settings-row-reason`). The box points at it
+   * and draws none of its own. Without it, the box draws its own line beside it.
+   */
+  readonly reasonId?: string;
+  readonly onCheckedChange: (checked: boolean) => void;
+}
+
+/**
+ * A checkbox that is never natively `disabled`: a disabled box cannot take focus and says nothing about why it is
+ * locked, which reads as a setting that is on and stuck. While unavailable it keeps focus, is `aria-disabled`, ignores
+ * the click and points at its reason (`aria-describedby`). The reason is always visible text, never a tooltip: a
+ * tooltip is hover-only and must not be the only place a locked control says why.
+ */
+export function ReasonCheckbox({ checked, reason, reasonId: shownReasonId, onCheckedChange, onClick, 'aria-describedby': describedBy, className, ...rest }: ReasonCheckboxProps) {
+  const ownReasonId = useId();
+  const reasonId = shownReasonId ?? ownReasonId;
+  const unavailable = Boolean(reason);
+  const described = [describedBy, unavailable ? reasonId : null].filter(Boolean).join(' ');
+  return <span className="settings-guarded">
+    <input {...rest} type="checkbox" checked={checked} className={cx(className, unavailable && 'is-unavailable')}
+      aria-disabled={unavailable || undefined} {...(described ? { 'aria-describedby': described } : {})}
+      onClick={event => { if (unavailable) { event.preventDefault(); return; } onClick?.(event); }}
+      onChange={event => { if (!unavailable) onCheckedChange(event.target.checked); }} />
+    {reason && !shownReasonId && <span id={reasonId} className="settings-reason-inline">{reason}</span>}
+  </span>;
+}
 
 /** The shared recheck/reindex glyph: it spins while `busy` and slows under reduced motion. */
 export function RotateLabel({ busy, label, busyLabel }: { busy: boolean; label: string; busyLabel: string }) {

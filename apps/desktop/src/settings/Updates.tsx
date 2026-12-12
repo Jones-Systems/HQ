@@ -2,7 +2,7 @@ import { useEffect, useId, useRef, useState } from 'react';
 import { InlineNotice, Skeleton, useToast } from '@hq/ui';
 import type { UpdateErrorCode, UpdatePhase, UpdateResult, UpdateStatus, UpdatesPort } from '@hq/contracts/updates';
 import { BUSY_REASON } from './actions';
-import { ActionButton, Panel, Row, SettingsHeading } from './parts';
+import { ActionButton, Panel, ReasonCheckbox, Row, SettingsHeading } from './parts';
 import './updates.css';
 
 type UpdateAction = 'check' | 'download' | 'cancel-download' | 'preferences' | 'schedule' | 'cancel-scheduled';
@@ -37,6 +37,10 @@ const ERROR_MESSAGES: Record<UpdateErrorCode, string> = {
 };
 
 const UNSUPPORTED = 'Updates aren’t available for this installation.';
+/** Said in words under each preference while it cannot change for a lasting reason; the hover/focus reason covers short waits. */
+/** Said once by the notice at the top of a category that is locked as a whole; each row then says only this. */
+const NOT_AVAILABLE = 'Not available';
+const UNKNOWN_SETTING = 'The update status is not confirmed. Use “Refresh update status” above, then change this.';
 const DONE_TOASTS: Partial<Record<UpdateAction, { title: string; description?: string }>> = {
   check: { title: 'Update check finished' },
   download: { title: 'Download started', description: 'You can keep working while it downloads.' },
@@ -88,6 +92,8 @@ export function Updates({ port = window.hqUpdates, headingId }: { port?: Updates
   const [loading, setLoading] = useState(Boolean(port));
   const [statusUnknown, setStatusUnknown] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
+  /** The failed action was a check, which is safe to repeat: the notice then offers Retry. */
+  const [retryCheck, setRetryCheck] = useState(false);
   const [pending, setPending] = useState<UpdateAction[]>([]);
   const lifecycle = useRef(0);
   const statusRevision = useRef(0);
@@ -156,6 +162,7 @@ export function Updates({ port = window.hqUpdates, headingId }: { port?: Updates
     inFlight.current.add(action);
     setPending([...inFlight.current]);
     setMessage(null);
+    setRetryCheck(false);
     try {
       const result = await invoke();
       if (lifecycle.current !== generation) return;
@@ -165,9 +172,10 @@ export function Updates({ port = window.hqUpdates, headingId }: { port?: Updates
         setStatusUnknown(false);
       }
       if (!result.ok && intent === latestIntent.current) {
+        // One surface for a failure: the notice at the top of the panel stays until the next action, with Retry where repeating is safe.
         setMessage(ERROR_MESSAGES[result.code]);
+        setRetryCheck(action === 'check' && result.code !== 'cancelled');
         if (result.code === 'cancelled') toast.info('Download cancelled', { description: 'No installation was scheduled.' });
-        else toast.error('Update action failed', { description: ERROR_MESSAGES[result.code], ...(action === 'check' ? { action: { label: 'Retry', onAction: () => void run('check', () => port!.check()) } } : {}) });
       } else if (result.ok && intent === latestIntent.current) {
         const candidate = result.status.candidate;
         if (action === 'check') toast.success(result.status.phase === 'available' && candidate ? `HQ ${candidate.version} is available` : 'No update available');
@@ -176,8 +184,7 @@ export function Updates({ port = window.hqUpdates, headingId }: { port?: Updates
     } catch {
       if (lifecycle.current === generation && intent === latestIntent.current) {
         setStatusUnknown(true);
-        setMessage('HQ could not confirm the result. Refresh the status before taking another action.');
-        toast.unknown("Couldn't confirm the update action", { description: 'HQ could not confirm the result. Nothing was retried.', action: { label: 'Check', onAction: () => refresh.current() } });
+        setMessage('HQ could not confirm the result. Nothing was retried. Refresh the status before taking another action.');
       }
     } finally {
       if (lifecycle.current === generation) {
@@ -193,7 +200,10 @@ export function Updates({ port = window.hqUpdates, headingId }: { port?: Updates
   // Unavailable actions stay visible and say why; the action that is running shows its own busy state instead.
   const unavailable = !supported ? UNSUPPORTED : loading ? 'Loading update status…' : statusUnknown ? 'Refresh the update status first.' : null;
   const reasonFor = (own: UpdateAction) => unavailable ?? (pending.some(action => action !== own) ? BUSY_REASON : null);
-  const cancelReason = !supported ? UNSUPPORTED : statusUnknown ? 'Refresh the update status first.' : pending.some(action => action !== 'download' && action !== 'cancel-download') ? BUSY_REASON : null;
+  // Preferences: unavailable like the buttons, plus the wait for their own save. A lasting reason is also written under the setting.
+  const preferenceReason = unavailable ?? (pending.includes('preferences') ? 'Saving…' : busy ? BUSY_REASON : null);
+  const preferenceNote = !supported ? NOT_AVAILABLE : statusUnknown ? UNKNOWN_SETTING : null;
+  const cancelReason =!supported ? UNSUPPORTED : statusUnknown ? 'Refresh the update status first.' : pending.some(action => action !== 'download' && action !== 'cancel-download') ? BUSY_REASON : null;
   const candidate = status?.candidate;
   const progress = status?.progress;
   const percentage = progress && progress.total > 0 ? Math.min(100, Math.max(0, Math.round(progress.received / progress.total * 100))) : undefined;
@@ -209,7 +219,12 @@ export function Updates({ port = window.hqUpdates, headingId }: { port?: Updates
         <p className="settings-row-note" role="status">Loading update status…</p>
       </Panel>}
       {(message || statusUnknown) && <InlineNotice tone={statusUnknown ? 'unknown' : 'danger'} title={statusUnknown ? 'Update result not confirmed' : 'Update action failed'}
-        actions={statusUnknown ? [{ label: 'Refresh update status', onAction: () => refresh.current(), busy: loading, busyLabel: 'Refreshing…' }] : []}>{message ?? 'Refresh the status before taking another action.'}</InlineNotice>}
+        actions={statusUnknown ? [{ label: 'Refresh update status', onAction: () => refresh.current(), busy: loading, busyLabel: 'Refreshing…' }]
+          : retryCheck && port ? [{ label: 'Retry', onAction: () => void run('check', () => port.check()), busy: checking, busyLabel: 'Checking…' }] : []}>{message ?? 'Refresh the status before taking another action.'}</InlineNotice>}
+
+      {status && !supported && <InlineNotice tone="info" title={UNSUPPORTED}>
+        The settings below are off and can’t be changed here. Release builds that support updates can check for them. The version, source revision and channel of this installation are shown as they are.
+      </InlineNotice>}
 
       {status && <>
         <Panel>
@@ -245,13 +260,15 @@ export function Updates({ port = window.hqUpdates, headingId }: { port?: Updates
           {status.recovery && <div className="updates-recovery" role="status"><h4>Recovery</h4><p>{status.recovery.message}</p><p className="updates-recovery-state">State: {status.recovery.state}</p></div>}
         </Panel>
 
-        <Panel role="group" aria-label="Update preferences">
+        <Panel id="settings-anchor-update-preferences" role="group" aria-label="Update preferences">
           <Row title={<label htmlFor={`${id}-automatic`}>Check for updates automatically</label>}
-            description={<><span id={`${id}-automatic-note`}>Check periodically while HQ is open. You can also check manually.</span>{status.preferences.automaticChecks && status.nextCheckAt && <> Next check: <Timestamp value={status.nextCheckAt} empty="Not scheduled" /></>}</>}
-            control={<input id={`${id}-automatic`} type="checkbox" aria-describedby={`${id}-automatic-note`} checked={status.preferences.automaticChecks} disabled={Boolean(unavailable) || busy} onChange={event => { const automaticChecks = event.target.checked; void run('preferences', () => port.setPreferences({ ...status.preferences, automaticChecks })); }} />} />
+            description={<><span id={`${id}-automatic-note`}>Check periodically while HQ is open. You can also check manually.</span>{supported && status.preferences.automaticChecks && status.nextCheckAt && <> Next check: <Timestamp value={status.nextCheckAt} empty="Not scheduled" /></>}{preferenceNote && <span id={`${id}-automatic-why`} className="settings-row-reason">{preferenceNote}</span>}</>}
+            control={<ReasonCheckbox id={`${id}-automatic`} aria-describedby={`${id}-automatic-note`} {...(preferenceNote ? { reasonId: `${id}-automatic-why` } : {})} checked={supported && status.preferences.automaticChecks} reason={preferenceReason}
+              onCheckedChange={automaticChecks => void run('preferences', () => port.setPreferences({ ...status.preferences, automaticChecks }))} />} />
           <Row title={<label htmlFor={`${id}-background`}>Download updates in the background</label>}
-            description={<span id={`${id}-background-note`}>Download available updates automatically. Installation still requires your choice of an exact update.</span>}
-            control={<input id={`${id}-background`} type="checkbox" aria-describedby={`${id}-background-note`} checked={status.preferences.backgroundDownload} disabled={Boolean(unavailable) || busy} onChange={event => { const backgroundDownload = event.target.checked; void run('preferences', () => port.setPreferences({ ...status.preferences, backgroundDownload })); }} />} />
+            description={<><span id={`${id}-background-note`}>Download available updates automatically. Installation still requires your choice of an exact update.</span>{preferenceNote && <span id={`${id}-background-why`} className="settings-row-reason">{preferenceNote}</span>}</>}
+            control={<ReasonCheckbox id={`${id}-background`} aria-describedby={`${id}-background-note`} {...(preferenceNote ? { reasonId: `${id}-background-why` } : {})} checked={supported && status.preferences.backgroundDownload} reason={preferenceReason}
+              onCheckedChange={backgroundDownload => void run('preferences', () => port.setPreferences({ ...status.preferences, backgroundDownload }))} />} />
         </Panel>
       </>}
     </>}

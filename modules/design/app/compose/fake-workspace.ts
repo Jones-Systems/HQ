@@ -69,7 +69,7 @@ import { bindFlowToProject, createProjectScreenPreviews, createProjectVersionsPr
 import { openAnnotationSession, type AnnotationTarget } from './annotation-session.ts';
 import { createProjectCompareCatalog } from './compare-catalog.ts';
 import { createProjectContentEvents } from './content-events.ts';
-import type { RevisionRead } from './revision-cache.ts';
+import { perProjectRevision, type RevisionRead } from './revision-cache.ts';
 
 export type { AnnotationTarget } from './annotation-session.ts';
 
@@ -345,7 +345,7 @@ export function createFakeWorkspace(fakeContentEvents = createProjectContentEven
 
   // --------------------------------------------------------------------- flows (T11)
 
-  const flowsFor = perProject(async (project): Promise<FlowsEnv> => {
+  const seedFlows = perProject(async (project) => {
     const env = await contentFor(project);
     if (!env.example) throw new Error('The synthetic checkout flow exists only for the example project');
     const version = (view: string) => env.content.versions.find((item) => item.viewId === `${project.id}-${view}`)!;
@@ -367,8 +367,18 @@ export function createFakeWorkspace(fakeContentEvents = createProjectContentEven
     const repository = createFlowRepository(createFakeFlowStorage());
     await repository.save(parsed.flow);
     const previews = createProjectScreenPreviews({ thumbnails: env.thumbnails, tag: FAKE_TAG });
-    const warm = await previews.warm(parsed.flow, env.content);
-    return { repository, flow: parsed.flow, binding: bindFlowToProject(parsed.flow, env.content), previews, warm };
+    return { repository, id: parsed.flow.id, previews };
+  });
+  const flowsFor = perProjectRevision(fakeContentEvents, async (project): Promise<FlowsEnv> => {
+    const { repository, id, previews } = await seedFlows(project);
+    const loaded = await repository.load(id);
+    if (loaded.status !== 'ok') throw new Error('The synthetic checkout flow is unavailable');
+    const env = await contentFor(project);
+    const storedContent = await env.repository.load(env.content.projectId);
+    const content = storedContent.status === 'ok' ? storedContent.content : env.content;
+    const flow = loaded.flow;
+    const warm = await previews.warm(flow, content);
+    return { repository, flow, binding: bindFlowToProject(flow, content), previews, warm };
   });
 
   // -------------------------------------------------------------------- canvas (T3)

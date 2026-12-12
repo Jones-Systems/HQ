@@ -5,10 +5,15 @@
 import type { CompareController, PanelRuntime } from '../controller.ts';
 import type { VersionSummary } from '../contract.ts';
 import type { PanelId } from '../ids.ts';
-import type { Panel } from '../model.ts';
-import { describeViewport, presetFor, sameViewport } from '../presets.ts';
+import { matchesPin, type Panel } from '../model.ts';
+import { describeViewport, parseViewport, presetFor, sameViewport } from '../presets.ts';
 
-export type CompareMode = 'side-by-side' | 'swipe';
+/**
+ * How the comparison is laid out. `side-by-side` is the strip of every pinned panel; `before-after` shows the baseline or the
+ * candidate one at a time; `swipe` layers one over the other behind a divider; `matrix` picks panels from a grid of the
+ * project's views and versions. The optional crossfade is local to a pair and never a fifth layout.
+ */
+export type CompareMode = 'side-by-side' | 'before-after' | 'swipe' | 'matrix';
 
 /** The divider's value is the share of the width, from the left, that still shows the baseline. */
 export const SWIPE_MIN = 0;
@@ -99,7 +104,7 @@ export interface ViewportMatchPlan {
 }
 
 function canFollow(follower: Panel, leader: Panel, version: VersionSummary | null): ViewportMatchPlan['via'] | null {
-  if (follower.source.kind === 'live-preview') return 'live';
+  if (follower.source.kind === 'live-preview') return parseViewport(leader.viewport) ? 'live' : null;
   const wanted = leader.viewport;
   const hasCapture = version?.captures.some((item) => sameViewport(item.viewport, wanted)) ?? false;
   return hasCapture && presetFor(wanted) !== null ? 'capture' : null;
@@ -124,4 +129,20 @@ export function applyViewportMatch(controller: CompareController, plan: Viewport
     const preset = presetFor(plan.leader.viewport);
     if (preset !== null) controller.applyPreset(plan.follower.id, preset.id);
   }
+}
+
+/** Only two distinct, resolved captures can share the derived preview. Content can extend below the viewport. */
+export function crossfadeReason(pair: SwipePair | null, runtime: ReadonlyMap<PanelId, PanelRuntime>): string | null {
+  if (pair === null || pair.baseline.source.kind !== 'static-capture' || pair.candidate.source.kind !== 'static-capture') {
+    return 'Choose a saved capture for both the baseline and the candidate.';
+  }
+  if (pair.baseline.source.versionId === pair.candidate.source.versionId) return 'Choose two different versions to crossfade.';
+  if (viewportsDiffer(pair)) return 'Choose captures with the same viewport and pixel ratio.';
+  for (const panel of [pair.baseline, pair.candidate]) {
+    const source = runtime.get(panel.id);
+    if (source?.status !== 'ready' || !source.imageSrc || !source.capture || !matchesPin(panel, source.capture)) {
+      return 'Both saved captures must be available before you can crossfade.';
+    }
+  }
+  return null;
 }

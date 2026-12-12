@@ -56,7 +56,8 @@ it('moves focus into a disclosure when it opens and back to its button on Escape
 
 it('enrolls a gallery once per activation, confirms with a toast and flashes nothing it did not change', async () => {
   let release!: (value: unknown) => void;
-  const call = vi.fn((route: string) => route === 'enrollGallery' ? new Promise(resolve => { release = resolve; }) : Promise.resolve({ ok: true, value: [] }));
+  let enrolled = false;
+  const call = vi.fn((route: string) => route === 'enrollGallery' ? new Promise(resolve => { release = resolve; }) : Promise.resolve({ ok: true, value: enrolled ? [gallery('ready')] : [] }));
   const store = mount({ sources: { call } });
   fireEvent.click(await screen.findByRole('button', { name: 'Enroll a gallery…' }));
   fireEvent.change(screen.getByLabelText('Gallery base URL'), { target: { value: 'https://example.com/gallery/' } });
@@ -67,7 +68,8 @@ it('enrolls a gallery once per activation, confirms with a toast and flashes not
   const local = screen.getByRole('button', { name: 'Choose local projects folder…' });
   expect(local.getAttribute('aria-disabled')).toBe('true');
   expect(document.getElementById(local.getAttribute('aria-describedby')!)?.textContent).toBe('Another action is in progress.');
-  await act(async () => { release({ ok: true, value: [] }); });
+  // A successful enrollment includes the saved source in the returned list.
+  await act(async () => { enrolled = true; release({ ok: true, value: [gallery('ready')] }); });
   await waitFor(() => expect(store.getSnapshot()).toEqual([expect.objectContaining({ tone: 'success', title: 'Gallery enrolled' })]));
 });
 
@@ -77,10 +79,11 @@ it('keeps a refused gallery in the form with its address, and says nothing was c
   const url = screen.getByLabelText('Gallery base URL') as HTMLInputElement;
   fireEvent.change(url, { target: { value: 'http://example.com/gallery/' } });
   fireEvent.click(screen.getByRole('button', { name: 'Enroll gallery' }));
-  await waitFor(() => expect(store.getSnapshot()).toHaveLength(1));
-  expect(store.getSnapshot()[0]).toMatchObject({ tone: 'danger', description: expect.stringContaining('nothing was changed') });
+  await waitFor(() => expect(url.getAttribute('aria-invalid')).toBe('true'));
+  // The form and its row carry the failure; a toast would only repeat it.
+  expect(store.getSnapshot()).toEqual([]);
+  expect(screen.getAllByText(/nothing was changed/i).length).toBeGreaterThan(0);
   expect(url.value).toBe('http://example.com/gallery/');
-  expect(url.getAttribute('aria-invalid')).toBe('true');
 });
 
 it('states why Jones actions are unavailable until a connection is saved and authorized', async () => {
@@ -109,4 +112,104 @@ it('keeps both sections and states why when native enrollment and Jones are miss
   }
   const authorize = screen.getByRole('button', { name: 'Authorize in browser…' });
   expect(document.getElementById(authorize.getAttribute('aria-describedby')!)?.textContent).toBe("Native Jones connection isn't available in this window.");
+});
+
+const gallery = (state: string) => ({
+  sourceId: 'gallery-1', kind: 'gallery', label: 'Studio', hostId: 'host', rootId: 'root',
+  state, generation: 1, lastSuccessAt: '2026-10-01T12:00:00Z',
+});
+
+it('does not announce a new enrollment when the picker returns a refreshed copy of the existing folder', async () => {
+  let generation = 1;
+  const store = mount({ sources: sourcesOk(route => {
+    if (route === 'chooseLocal') generation++;
+    return { ok: true, value: [{ ...gallery('ready'), sourceId: 'local-catalog', kind: 'local', label: 'Local', generation }] };
+  }) });
+  await screen.findByRole('button', { name: 'Refresh Local' });
+  await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Choose local projects folder…' })); });
+  expect(generation).toBe(2);
+  expect(store.getSnapshot()).toEqual([]);
+});
+
+it('reports a saved gallery whose catalog could not be read without claiming success', async () => {
+  let enrolled = false;
+  const store = mount({ sources: sourcesOk(route => {
+    if (route === 'enrollGallery') enrolled = true;
+    return { ok: true, value: enrolled ? [{ ...gallery('unavailable'), lastSuccessAt: null }] : [] };
+  }) });
+  fireEvent.click(await screen.findByRole('button', { name: 'Enroll a gallery…' }));
+  fireEvent.change(screen.getByLabelText('Gallery base URL'), { target: { value: 'https://example.test/gallery/' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Enroll gallery' }));
+  expect(await screen.findByText('Studio saved · Unavailable')).toBeTruthy();
+  expect(screen.getByRole('button', { name: 'Refresh Studio' })).toBeTruthy();
+  expect(store.getSnapshot()).toEqual([]);
+});
+
+it('keeps a failed refresh on its own source even when the bridge returned a successful status list', async () => {
+  let state = 'ready';
+  const sources = sourcesOk(route => {
+    if (route === 'refresh') state = 'stale';
+    return { ok: true, value: [gallery(state)] };
+  });
+  const store = mount({ sources });
+  const refresh = await screen.findByRole('button', { name: 'Refresh Studio' });
+  fireEvent.click(refresh);
+  expect(await screen.findByText("Couldn't refresh Studio")).toBeTruthy();
+  expect(screen.getByText('Stale')).toBeTruthy();
+  expect(screen.getByText(/Showing the previous catalog/)).toBeTruthy();
+  expect(store.getSnapshot()).toEqual([]);
+  expect(sources.call.mock.calls.filter(([route]) => route === 'refresh')).toEqual([['refresh', { sourceId: 'gallery-1' }]]);
+});
+
+it('keeps the catalog usable when Jones fails and retries only the failed read', async () => {
+  const sources = sourcesOk(() => ({ ok: true, value: [gallery('ready')] }));
+  const call = vi.fn().mockRejectedValueOnce(new Error('private details')).mockResolvedValue(jonesStatus('needs-authorization'));
+  mount({ sources, jonesCode: { call } });
+  await screen.findByText("Couldn't read the Jones connection");
+  expect(screen.getByRole('button', { name: 'Refresh Studio' }).hasAttribute('aria-disabled')).toBe(false);
+  const authorize = screen.getByRole('button', { name: 'Authorize in browser…' });
+  fireEvent.click(authorize);
+  expect(call).toHaveBeenCalledOnce();
+  fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+  await screen.findByText('Needs authorization');
+  await waitFor(() => expect(authorize.hasAttribute('aria-disabled')).toBe(false));
+  expect(call.mock.calls).toEqual([['jonesCode.status', {}], ['jonesCode.status', {}]]);
+  expect(sources.call).toHaveBeenCalledOnce();
+  expect(screen.queryByText('private details')).toBeNull();
+});
+
+it('marks a retained catalog as historical, blocks removal and recovers without replaying a write', async () => {
+  let failing = false;
+  const sources = sourcesOk(() => failing ? { ok: false, kind: 'unavailable' } : { ok: true, value: [gallery('ready')] });
+  mount({ sources });
+  const remove = await screen.findByRole('button', { name: 'Remove enrollment for Studio' });
+  failing = true;
+  act(() => { window.dispatchEvent(new Event('hq-sources-changed')); });
+  await screen.findByText('Last known');
+  fireEvent.click(remove);
+  expect(screen.queryByRole('button', { name: 'Remove enrollment' })).toBeNull();
+  failing = false;
+  fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+  await waitFor(() => expect(remove.hasAttribute('aria-disabled')).toBe(false));
+  expect(screen.queryByText('Last known')).toBeNull();
+  expect(sources.call.mock.calls.map(([route]) => route)).toEqual(['status', 'status', 'status']);
+});
+
+it('enrolls the active environment, independent of an unsaved connection draft', async () => {
+  const connected = jonesStatus('connected');
+  const jonesCode = { call: vi.fn(async (_route: string) => ({ ...connected, value: {
+    ...connected.value, profiles: [{ token: 'selected', active: true, label: 'Active studio' }],
+  } })) };
+  let enrolled = false;
+  const sources = sourcesOk(route => {
+    if (route === 'enrollJones') enrolled = true;
+    return { ok: true, value: enrolled ? [{ ...gallery('ready'), sourceId: 'jones-1', kind: 'jones', label: 'Active studio' }] : [] };
+  });
+  mount({ sources, jonesCode });
+  await screen.findByText('Connected');
+  fireEvent.click(screen.getByRole('button', { name: 'Save a connection…' }));
+  fireEvent.change(screen.getByLabelText('Environment label'), { target: { value: 'Unsaved' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Enroll Jones projects' }));
+  await waitFor(() => expect(sources.call).toHaveBeenCalledWith('enrollJones', { label: 'Active studio' }));
+  expect(jonesCode.call.mock.calls.every(([route]) => route === 'jonesCode.status')).toBe(true);
 });

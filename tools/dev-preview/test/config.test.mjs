@@ -65,6 +65,7 @@ test('the navigation table names every selector the tools depend on', () => {
 test('keys normalize names, aliases and single characters', () => {
   assert.equal(normalizeKey('enter'), 'Enter');
   assert.equal(normalizeKey('Esc'), 'Escape');
+  assert.equal(normalizeKey('f2'), 'F2');
   assert.equal(normalizeKey('pgdn'), 'PageDown');
   assert.equal(normalizeKey('k'), 'k');
   assert.equal(normalizeKey(' '), 'Space');
@@ -95,6 +96,16 @@ test('keyEvents builds a down/up pair with CDP modifier bits', () => {
   const [escape] = keyEvents('Escape');
   assert.equal(escape.type, 'rawKeyDown');
   assert.equal(keyEvents('Space')[0].key, ' ');
+  for (const [key, code] of [['F2', 113], ['F8', 119]]) {
+    const press = keyEvents(key);
+    assert.deepEqual(press.map(event => event.type), ['rawKeyDown', 'keyUp']);
+    for (const event of press) {
+      assert.equal(event.key, key);
+      assert.equal(event.code, key);
+      assert.equal(event.windowsVirtualKeyCode, code);
+      assert.equal(event.text, undefined);
+    }
+  }
 });
 
 test('media features validate names and values and accept pairs or an object', () => {

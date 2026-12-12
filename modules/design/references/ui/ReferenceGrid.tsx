@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useRef, useState, type KeyboardEvent } from 'react';
-import { Button, Skeleton, StatusChip, useListMotion } from '@hq/ui';
+import { useCallback, useEffect, useId, useRef, useState, type KeyboardEvent } from 'react';
+import { Button, IconButton, Skeleton, StatusChip, Tooltip, useListMotion } from '@hq/ui';
 import type { BlobDigest, ReferenceId } from '../src/contract.ts';
 import { gridFocusTarget, type LibraryViewModel, type ReferenceCard, type ReferenceTasteSubject } from './view-model.ts';
 
@@ -16,7 +16,10 @@ export interface ReferenceGridProps {
   readonly previewPending?: (digest: BlobDigest) => boolean;
   readonly onOpen: (id: ReferenceId) => void;
   readonly onUseInProject: (id: ReferenceId) => void;
+  readonly onShowProjects?: () => void;
   readonly onSendToTaste?: (subject: ReferenceTasteSubject) => void;
+  readonly onStar?: (id: ReferenceId, starred: boolean) => void;
+  readonly onVisible?: (ids: readonly ReferenceId[]) => void;
   readonly revealed?: RevealedReference | null;
   /** Registers each card's open button so the view can return focus to it when the lightbox closes. */
   readonly registerOpen: (id: ReferenceId, element: HTMLButtonElement | null) => void;
@@ -38,7 +41,9 @@ function columnCount(list: HTMLElement): number {
  * The card grid. Cards are one roving tab stop (arrow keys, Home and End move between them; Enter opens), so a long
  * library costs one Tab. New cards glide in through `useListMotion`; the first render staggers once.
  */
-export function ReferenceGrid({ view, previewUrl, previewPending, onOpen, onUseInProject, onSendToTaste, revealed, registerOpen }: ReferenceGridProps) {
+export function ReferenceGrid({
+  view, previewUrl, previewPending, onOpen, onUseInProject, onShowProjects, onSendToTaste, onStar, onVisible, revealed, registerOpen,
+}: ReferenceGridProps) {
   const ids = view.cards.map((card) => card.id);
   const listRef = useListMotion<HTMLUListElement>(ids);
   const [intro, setIntro] = useState(true);
@@ -53,6 +58,23 @@ export function ReferenceGrid({ view, previewUrl, previewPending, onOpen, onUseI
     const timer = window.setTimeout(() => setIntro(false), 800);
     return () => window.clearTimeout(timer);
   }, []);
+
+  useEffect(() => {
+    if (!onVisible || typeof IntersectionObserver === 'undefined') return;
+    const ids = new Map([...articles.current].map(([id, element]) => [element, id]));
+    const visible = new Set<ReferenceId>();
+    const observer = new IntersectionObserver((entries) => {
+      for (const entry of entries) {
+        const id = ids.get(entry.target as HTMLElement);
+        if (!id) continue;
+        if (entry.isIntersecting) visible.add(id);
+        else visible.delete(id);
+      }
+      onVisible([...visible]);
+    });
+    for (const element of ids.keys()) observer.observe(element);
+    return () => observer.disconnect();
+  }, [signature, onVisible]);
 
   // Scroll to a card the owner just saved and wash it once. Waits for the card to render; runs once per save.
   useEffect(() => {
@@ -83,57 +105,107 @@ export function ReferenceGrid({ view, previewUrl, previewPending, onOpen, onUseI
       <Card card={card} view={view} active={card.id === stop} flash={card.id === flashId}
         src={card.thumbnail === null ? null : previewUrl(card.thumbnail.digest)}
         pending={card.thumbnail !== null && previewPending?.(card.thumbnail.digest) === true}
-        onOpen={onOpen} onUseInProject={onUseInProject} onSendToTaste={onSendToTaste}
-        onFocusCard={setFocusId}
+        onOpen={onOpen} onUseInProject={onUseInProject} onShowProjects={onShowProjects} onSendToTaste={onSendToTaste}
+        onFocusCard={setFocusId} onStar={onStar}
         article={(element) => { if (element) articles.current.set(card.id, element); else articles.current.delete(card.id); }}
         openRef={(element) => registerOpen(card.id, element)} />
     </li>)}
   </ul>;
 }
 
-interface CardProps {
+interface CardProps extends Pick<ReferenceGridProps, 'onOpen' | 'onUseInProject' | 'onShowProjects' | 'onSendToTaste' | 'onStar'> {
   readonly card: ReferenceCard;
   readonly view: LibraryViewModel;
   readonly src: string | null;
   readonly pending: boolean;
   readonly active: boolean;
   readonly flash: boolean;
-  readonly onOpen: (id: ReferenceId) => void;
-  readonly onUseInProject: (id: ReferenceId) => void;
-  readonly onSendToTaste?: (subject: ReferenceTasteSubject) => void;
   readonly onFocusCard: (id: ReferenceId) => void;
   readonly article: (element: HTMLElement | null) => void;
   readonly openRef: (element: HTMLButtonElement | null) => void;
 }
 
-function Card({ card, view, src, pending, active, flash, onOpen, onUseInProject, onSendToTaste, onFocusCard, article, openRef }: CardProps) {
-  const project = view.currentProject;
+function Card({
+  card, view, src, pending, active, flash, onOpen, onUseInProject, onShowProjects, onSendToTaste, onStar, onFocusCard, article, openRef,
+}: CardProps) {
   // Only the card that holds the roving stop is reachable with Tab; the others are reached with the arrow keys.
   const tabIndex = active ? 0 : -1;
-  return <article ref={article} className={flash ? 'hq-refs-card hq-lift hq-press hq-flash' : 'hq-refs-card hq-lift hq-press'}
+  const sourceId = useId();
+  const portrait = card.thumbnail?.presentation === 'phone' || !!(card.thumbnail?.h && card.thumbnail.w && card.thumbnail.h > card.thumbnail.w);
+  return <article ref={article} className={flash ? 'hq-refs-card hq-flash' : 'hq-refs-card'}
+    data-portrait={portrait || undefined} onFocus={() => onFocusCard(card.id)}
     aria-current={card.selected ? 'true' : undefined} data-queued={card.queuedForTaste ? 'true' : undefined}>
-    <button ref={openRef} type="button" className="hq-refs-open" tabIndex={tabIndex} onFocus={() => onFocusCard(card.id)}
-      onClick={() => onOpen(card.id)} aria-label={`Show details for ${card.title}`}>
-      <Thumb key={src ?? 'none'} card={card} src={src} pending={pending} />
-      <div className="hq-refs-card-heading"><h3>{card.title}</h3>
-        <p className="hq-refs-source" title={card.sourceLabel}>{card.sourceLabel}</p></div>
-    </button>
+    <div className="hq-refs-card-top">
+      <button ref={openRef} type="button" className="hq-refs-open" tabIndex={tabIndex}
+        onClick={() => onOpen(card.id)} aria-label={`Show details for ${card.title}`} aria-describedby={sourceId}>
+        <Thumb key={src ?? 'none'} card={card} src={src} pending={pending} />
+        <div className="hq-refs-card-heading"><h3 title={card.title}>{card.title}</h3>
+          <p id={sourceId} className="hq-refs-source" title={card.sourceLabel}>
+            <strong>{card.origin}</strong> · {card.sourceLabel}
+          </p></div>
+      </button>
+      {onStar && <StarButton card={card} view={view} tabIndex={tabIndex} onStar={onStar} />}
+    </div>
     <div className="hq-refs-card-body">
       <EvidenceChips card={card} />
-      {card.caveat === null ? null : <p className="hq-refs-caveat">{card.caveat}</p>}
-      {card.tags.length === 0 ? null : <ul className="hq-refs-tags" aria-label="Tags">{card.tags.map((tag) => <li key={tag}>{tag}</li>)}</ul>}
+      <PatternTags card={card} compact />
     </div>
     <div className="hq-refs-card-footer">
-      {project !== null && card.usedInCurrentProject
-        ? <StatusChip tone="success" label={`Used in ${project.name}`} />
-        : <Button size="sm" variant="secondary" tabIndex={tabIndex} disabled={project === null || !view.canEdit}
-          onClick={() => onUseInProject(card.id)}>
-          {project === null ? 'Open a project to use' : `Use in ${project.name}`}
-        </Button>}
-      {onSendToTaste === undefined ? null : <Button size="sm" variant="ghost" tabIndex={tabIndex}
-        onClick={() => onSendToTaste({ id: card.id, title: card.title, detail: card.sourceLabel, imageUrl: src })}>Rate taste</Button>}
+      <UseActions compact card={card} view={view} src={src} tabIndex={tabIndex} onUseInProject={onUseInProject}
+        onShowProjects={onShowProjects} onSendToTaste={onSendToTaste} />
     </div>
   </article>;
+}
+
+export function StarButton({ card, view, tabIndex, onStar }: {
+  card: ReferenceCard; view: LibraryViewModel; tabIndex?: number; onStar: NonNullable<ReferenceGridProps['onStar']>;
+}) {
+  const hint = view.banner ?? (card.starred ? 'Remove from Starred' : 'Add to Starred');
+  return <Tooltip content={hint}><IconButton size="sm" className="hq-refs-star" tabIndex={tabIndex}
+    label={'Star ' + card.title} pressed={card.starred} icon={card.starred ? '★' : '☆'} title={hint}
+    aria-disabled={!view.canEdit} onClick={() => { if (view.canEdit) onStar(card.id, !card.starred); }} /></Tooltip>;
+}
+
+export function PatternTags({ card, compact, explore }: { card: ReferenceCard; compact?: boolean; explore?: (pattern: string) => void }) {
+  const tags = card.tags.filter((tag) => tag !== 'sample');
+  if (!tags.length) return null;
+  return <ul className="hq-refs-tags" aria-label={compact ? 'Tags' : 'Patterns'}>
+    {(compact ? tags.slice(0, 2) : tags).map((tag) => <li key={tag}>
+      {explore ? <Button size="sm" variant="ghost" aria-label={'Browse pattern ' + tag} onClick={() => explore(tag)}>{tag}</Button> : tag}
+    </li>)}
+    {compact && tags.length > 2 && <li>+{tags.length - 2}</li>}
+  </ul>;
+}
+
+export function UseActions({ card, view, src, tabIndex, compact, onUseInProject, onShowProjects, onSendToTaste }:
+  Pick<CardProps, 'card' | 'view' | 'src' | 'onUseInProject' | 'onShowProjects' | 'onSendToTaste'> & { tabIndex?: number; compact?: boolean }) {
+  const project = view.currentProject;
+  const action = project ? `Use in ${project.name}` : 'Open a project to use';
+  return <>
+    {project !== null && card.usedInCurrentProject
+      ? <StatusChip tone="success" label={`Used in ${project.name}`} />
+      : !project && onShowProjects ? <Button size="sm" tabIndex={tabIndex} onClick={onShowProjects}>Choose project</Button>
+      : <Tooltip content={view.banner ?? (project ? action : 'Choose a project in Projects first.')} disabled={!compact && view.canEdit && !!project}>
+        <Button size="sm" variant="secondary" tabIndex={tabIndex} disabled={!project}
+          aria-disabled={!view.canEdit || !project} aria-label={compact && project ? 'Use in project ' + project.name : action}
+          onClick={() => { if (project && view.canEdit) onUseInProject(card.id); }}>
+          {compact && project ? 'Use in project' : action}
+        </Button>
+      </Tooltip>}
+    {onSendToTaste && <Button size="sm" variant="ghost" tabIndex={tabIndex}
+      onClick={() => onSendToTaste({ id: card.id, title: card.title,
+        detail: card.origin === 'Link only' ? 'Link only · ' + card.sourceLabel : card.sourceLabel, imageUrl: src })}>Rate taste</Button>}
+  </>;
+}
+
+export function LinkPreview({ host, address }: { host: string; address?: string | null }) {
+  return <span className="hq-refs-link-preview">
+    <svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" aria-hidden="true">
+      <path d="M10 14l4-4m-7 2-2 2a4 4 0 0 0 5.7 5.7l3.3-3.3a4 4 0 0 0 0-5.7M17 12l2-2a4 4 0 0 0-5.7-5.7L10 7.6a4 4 0 0 0 0 5.7" />
+    </svg>
+    <strong>{host}</strong>
+    {address && <span className="hq-refs-address" dir="ltr">{address}</span>}
+  </span>;
 }
 
 /**
@@ -147,6 +219,7 @@ function Thumb({ card, src, pending }: { card: ReferenceCard; src: string | null
   const check = useCallback((image: HTMLImageElement | null) => {
     if (image && image.complete && image.naturalWidth > 0) setLoaded(true);
   }, []);
+  if (card.origin === 'Link only') return <div className="hq-refs-thumb"><LinkPreview host={card.sourceName} /></div>;
   if (src === null || failed) {
     return <div className="hq-refs-thumb" aria-busy={pending || undefined}>
       {pending ? <span className="hq-refs-thumb-skeleton"><Skeleton shape="block" height="100%" /></span>
@@ -163,7 +236,7 @@ function Thumb({ card, src, pending }: { card: ReferenceCard; src: string | null
 
 export function EvidenceChips({ card }: { card: ReferenceCard }) {
   return <p className="hq-refs-badges">
-    <StatusChip tone={card.isNativeExecution ? 'success' : 'neutral'} label={card.evidenceLabel} />
+    {card.evidenceLabel !== card.origin && <StatusChip tone={card.isNativeExecution ? 'success' : 'neutral'} label={card.evidenceLabel} />}
     <StatusChip tone={card.rights.publishable ? 'success' : card.rights.status === 'restricted' ? 'warning' : 'unknown'} label={card.rights.label} />
     {card.queuedForTaste ? <StatusChip tone="info" label="Queued for Taste" /> : null}
   </p>;

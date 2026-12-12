@@ -1,0 +1,11 @@
+.wv-schedule { overflow-wrap: anywhere; line-height: 1.4; }
+.wv-schedule .wv-picker { grid-template-columns: minmax(0, 1fr); gap: var(--hq-space-sm); }
+.wv-schedule .work-field-label { font: var(--hq-type-label); line-height: 1.4; }
+.wv-schedule .work-input { width: 100%; min-width: 0; box-sizing: border-box; padding-block: var(--hq-space-xs); line-height: 1.4; }
+.wv-schedule-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 11em), 1fr)); gap: var(--hq-space-sm); }
+.wv-schedule :is(.hq-dialog-title, .wv-check, .hq-meta) { line-height: 1.4; }
+.wv-schedule .hq-meta { font-size: var(--hq-font-size-sm); color: var(--hq-text-muted); }
+.wv-schedule .hq-dialog-actions, .wv-duration { display: flex; flex-wrap: wrap; gap: var(--hq-space-xs); }
+.wv-schedule .hq-btn { height: auto; min-height: var(--hq-size-control-md); line-height: 1.4; padding-block: var(--hq-space-2xs); white-space: normal; }
+.wv-duration .hq-btn { min-height: var(--hq-size-control-sm); }
+.wv-overlap { color: var(--hq-warning); font: var(--hq-type-label); line-height: 1.4; }

@@ -1,5 +1,5 @@
 import {
-  addDays, dateState, datedEntries, dayNum, HORIZONS, isOpen, periodBounds, plannerToday, stripDerived, normalizeFields,
+  addDays, dateState, datedEntries, dayNum, HORIZONS, isOpen, periodBounds, plannerToday, stripDerived, normalizeFields, wallTimeToInstant,
   type DateInput, type DateKind, type Horizon, type Item, type ItemPatch, type PlanningDate, type Settings,
 } from '../core';
 
@@ -50,6 +50,15 @@ export const GRID_SNAP_MINUTES = 15;
 
 export const clockMinutes = (time: string): number => Number(time.slice(0, 2)) * 60 + Number(time.slice(3));
 export const minuteClock = (minutes: number): string => `${String(Math.floor(minutes / 60)).padStart(2, '0')}:${String(minutes % 60).padStart(2, '0')}`;
+
+/** Match the grid's estimated 30-minute block when the Planner stores only a start. */
+export function planningInterval(date: DateInput) {
+  if (!date.time || !date.tz) return null;
+  const start = wallTimeToInstant(date.value, date.time, date.tz);
+  if (start === null) return null;
+  const end = date.end_time ? wallTimeToInstant(date.value, date.end_time, date.tz) : start + DEFAULT_TIMEBOX_MINUTES * 60_000;
+  return end === null ? null : { start, end };
+}
 
 function validDatePatch(item: Item, dateId: string | null, next: DateInput): ItemPatch | null {
   const patch = datesPatch(item, dateId, next);

@@ -1,6 +1,6 @@
 import { SecondaryPanel } from '../../ui/src/secondary-panels.tsx';
 import { useId } from 'react';
-import { IconButton } from '@hq/ui';
+import { Button, IconButton } from '@hq/ui';
 import type { CaptureId, SubjectId } from '../src/graph-contract.ts';
 import type { CaptureRow, GraphViewModel, SubjectRow } from './graph-view-model.ts';
 import './references.css';
@@ -9,6 +9,7 @@ export interface ReferenceGraphActions {
   readonly onSelectSubject: (id: SubjectId | null) => void;
   readonly onSelectCapture: (id: CaptureId) => void;
   readonly onPinCapture: (id: CaptureId) => void;
+  readonly onBrowseFlow?: (id: SubjectId) => void;
   readonly onReload: () => void;
 }
 
@@ -21,10 +22,10 @@ export function ReferenceGraphView(props: ReferenceGraphViewProps) {
   const { view } = props;
   const titleId = useId();
   const instructionId = useId();
+  const flow = view.flows.find((item) => item.id === view.detail?.subject.id);
   return <section className="hq-refs hq-graph" aria-labelledby={titleId}>
     <header className="hq-refs-header">
       <div className="hq-refs-heading">
-        <span className="eyebrow">Design</span>
         <h2 id={titleId}>Reference graph</h2>
         <p className="hq-refs-count">{view.rows.length} {view.rows.length === 1 ? 'subject' : 'subjects'}</p>
       </div>
@@ -37,7 +38,7 @@ export function ReferenceGraphView(props: ReferenceGraphViewProps) {
       ? <p id={instructionId} className="hq-refs-muted">Select a site, page, app, flow or screen.</p> : null}
     {view.emptyMessage !== null ? <p className="hq-refs-empty">{view.emptyMessage}</p> : <div className="hq-graph-body">
       <ul className="hq-graph-tree" aria-label="Sites, apps and their screens" aria-describedby={view.detail === null ? instructionId : undefined}>
-        {view.rows.map((row) => <li key={row.id} style={{ paddingLeft: `${row.depth * 16}px` }}><Row row={row} onSelectSubject={props.onSelectSubject} /></li>)}
+        {view.rows.map((row, index) => <li key={row.id + '-' + index} style={{ paddingLeft: `${row.depth * 16}px` }}><Row row={row} onSelectSubject={props.onSelectSubject} /></li>)}
       </ul>
       {view.detail === null ? null : <SecondaryPanel name="reference-graph-detail" label="Subject details" initial={340}><aside className="hq-refs-detail hq-graph-detail" aria-label="Subject details">
         <div className="hq-refs-detail-head">
@@ -50,8 +51,11 @@ export function ReferenceGraphView(props: ReferenceGraphViewProps) {
           }} />
         </div>
         <p className="hq-refs-muted">{view.detail.subject.kindLabel}{view.detail.subject.rating === null ? '' : ` · Rated ${view.detail.subject.rating} of 5`}</p>
-        <h4>Captures, newest first</h4>
-        {view.detail.captures.length === 0 ? <p className="hq-refs-muted">No captures yet.</p>
+        {flow && props.onBrowseFlow && <Button size="sm" onClick={() => props.onBrowseFlow?.(flow.id)}>
+          View flow · {flow.steps.length} {flow.steps.length === 1 ? 'screen' : 'screens'}
+        </Button>}
+        {(!flow || view.detail.captures.length > 0) && <h4>Captures, newest first</h4>}
+        {view.detail.captures.length === 0 ? flow ? null : <p className="hq-refs-muted">No captures yet.</p>
           : <ul className="hq-graph-captures">{view.detail.captures.map((capture) => <li key={capture.id}><CaptureItem capture={capture} {...props} /></li>)}</ul>}
         {view.detail.anchors.length === 0 ? null : <>
           <h4>Sections and elements</h4>

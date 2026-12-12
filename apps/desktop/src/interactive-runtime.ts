@@ -20,8 +20,10 @@ export const desktopPreview: PreviewTransport = {
 export async function deactivateDesktopPreview() { await desktopPreview.call('deactivate', {}); }
 export async function overlayDesktopPreview(hidden: boolean) { await desktopPreview.call('overlay', { hidden }); }
 export function createJonesConnection(transport: JonesTransport | undefined): { connection: RunsConnection; refresh(): Promise<void> } {
-  let current: JonesStatus = { state: 'not-configured', destinations: [], descriptor: { kind: 'jones-code', label: 'Jones Code', provenance: 'jones', modes: ['existing-thread'], qualification: { level: 'unqualified', reason: 'Jones Code is disconnected' } } };
+  const disconnected: JonesStatus = { state: 'not-configured', destinations: [], descriptor: { kind: 'jones-code', label: 'Jones Code', provenance: 'jones', modes: ['existing-thread'], qualification: { level: 'unqualified', reason: 'Jones Code is disconnected' } } };
+  let current = disconnected;
   let generation = 0;
+  let pending = 0;
   const getCatalog = (): HostCatalog => ({ schema: 'hq.design.host-catalog/v1', generation, complete: true, observedAt: new Date().toISOString(), destinations: current.destinations.filter(destination => destination.deliveryQualified) });
   async function invoke<R extends Parameters<JonesTransport['call']>[0]>(route: R, params: import('@hq/contracts/jones-code').JonesParams[R]) {
     if (!transport) throw Error('Jones Code is disconnected');
@@ -38,6 +40,15 @@ export function createJonesConnection(transport: JonesTransport | undefined): { 
     readEvidence: (query) => invoke('jonesCode.readEvidence', { locator: query.endpoint.locator, idempotencyKey: query.idempotencyKey, dispatchId: query.dispatchId, attemptId: query.attemptId, receiptId: query.receiptId }),
   };
   return { connection: { getCatalog, transports: { 'jones-code': port }, readback: { 'jones-code': port } },
-    async refresh() { if (!transport) return; const result = await transport.call('jonesCode.status', {}); if (result.ok) { current = result.value; generation++; } },
+    async refresh() {
+      if (!transport) return;
+      const ticket = ++pending;
+      let next = disconnected;
+      try {
+        const result = await transport.call('jonesCode.status', {});
+        if (result.ok) next = result.value;
+      } catch { /* A failed read cannot keep an earlier qualification alive. */ }
+      if (ticket === pending) { current = next; generation++; }
+    },
   };
 }

@@ -1,7 +1,7 @@
-import { useEffect, useId, useRef, useState, type FormEvent, type KeyboardEvent } from 'react';
+import { useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent } from 'react';
 import { Button, Dialog, StatusChip } from '@hq/ui';
 import {
-  DATE_KIND_LABEL, DATE_KINDS, DEFAULT_SETTINGS, LIMITS, plannerToday, STATUS_LABEL, STATUSES,
+  DATE_KIND_LABEL, DATE_KINDS, DEFAULT_SETTINGS, formatTime, LIMITS, plannerToday, STATUS_LABEL, STATUSES,
   type DateInput, type DateKind, type NewItemFields, type Status, type WorkState, type WorkStore,
 } from '../core';
 import { reportWrite } from '../board/actions';
@@ -10,6 +10,8 @@ import { DRAFT_LABEL, draftScopeNote, useDrafts, type DraftStore } from './draft
 import { ChipPicker } from '../detail/ChipPicker';
 import { landCapture } from './landing';
 import { suggestDate } from './suggest';
+import { WorkReviewContext } from '../references/review';
+import { checkReview, confirmsReview, reviewAvailability, type ReviewCapture } from './review';
 import '../theme';
 import '../board/feedback.css';
 import './capture.css';
@@ -26,15 +28,33 @@ export interface QuickCaptureProps {
   drafts: DraftStore;
   /** Inbox from the toolbar and the N shortcut; a column's own status from its Add a card. */
   initialStatus?: Status;
+  /** Expanding the toolbar into the full editor keeps its title and exact calendar date. */
+  seed?: { readonly text: string; readonly date: DateInput | null };
+  onConsumed?: () => void;
   now?: () => Date;
+  /** Only the mounted Work domain can attest the session and open the resulting card. */
+  reviewHost?: Pick<ReviewCapture, 'example' | 'openItem'>;
+}
+
+const REVIEW_SEED = { text: 'Review design request', date: null };
+
+export function QuickCapture(props: QuickCaptureProps) {
+  const host = useContext(WorkReviewContext);
+  if (!host?.request || !props.reviewHost) return <CaptureEditor {...props} />;
+  const target = host.request;
+  return <CaptureEditor key={JSON.stringify([host.project.id, target.projectId, target.entityId, target.sourceRevision, props.reviewHost.example])}
+    open onClose={host.close} store={props.store} state={props.state} drafts={props.drafts} feedback={props.feedback}
+    seed={REVIEW_SEED} now={props.now} review={{ host, target, ...props.reviewHost }} />;
 }
 
 /**
  * Quick capture (RV-2): a title-only capture into Inbox by default. No date is invented: a date-like word only
- * offers a Target, and the title is saved exactly as typed. Enter saves; Shift+Enter saves and keeps the dialog open.
+ * offers a Target, and the title is saved exactly as typed. Ordinary capture supports Enter and Shift+Enter.
+ * Linked reviews require explicit confirmation and never become sendable HQ drafts.
  * While the Planner is unreachable the user may explicitly keep the capture as an HQ draft instead (RW-10).
  */
-export function QuickCapture({ open, onClose, store, state, feedback, drafts, initialStatus = 'inbox', now }: QuickCaptureProps) {
+function CaptureEditor({ open, onClose, store, state, feedback, drafts, initialStatus = 'inbox', seed, onConsumed, now, review }:
+  QuickCaptureProps & { review?: ReviewCapture }) {
   const id = useId();
   const draftState = useDrafts(drafts);
   const draftBlocked = draftState.durability === 'loading' || draftState.durability === 'blocked';
@@ -48,12 +68,17 @@ export function QuickCapture({ open, onClose, store, state, feedback, drafts, in
   const [error, setError] = useState<string | null>(null);
   const [unavailable, setUnavailable] = useState(false);
   const [busy, setBusy] = useState(false);
+  const saving = useRef(false);
+  const mounted = useRef(false);
+  useLayoutEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
+  const availability = useMemo(() => review && !busy ? reviewAvailability(review, state) : null, [review, state, busy]);
+  const close = () => { if (!review || !saving.current) onClose(); };
 
   useEffect(() => {
     if (!open) return;
-    setTitle(''); setStatus(initialStatus); setDate(null); setAddingDate(false); setDateValue('');
+    setTitle(seed?.text ?? ''); setStatus(initialStatus); setDate(seed?.date ?? null); setAddingDate(false); setDateValue('');
     setError(null); setUnavailable(false);
-  }, [open, initialStatus]);
+  }, [open, initialStatus, seed]);
 
   const settings = state.confirmed?.settings ?? DEFAULT_SETTINGS;
   const today = plannerToday(settings, now?.());
@@ -61,15 +86,19 @@ export function QuickCapture({ open, onClose, store, state, feedback, drafts, in
   const suggestion = date ? null : suggestDate(title, today);
   useEffect(() => { if (!offline) setUnavailable(false); }, [offline]);
 
-  const fields = (): NewItemFields => ({ title, status, ...(date ? { dates: [date] } : {}) });
+  const fields = (): NewItemFields => ({ title, status, ...(date ? { dates: [date] } : {}),
+    ...(review ? { references: [{ kind: 'hq' as const, label: review.target.title, target: review.target }] } : {}),
+  });
 
   const reset = (keepOpen: boolean) => {
+    onConsumed?.();
     setTitle(''); setDate(null); setAddingDate(false); setDateValue(''); setError(null); setUnavailable(false);
     if (keepOpen) titleRef.current?.focus();
     else onClose();
   };
 
   const keepAsDraft = (keepOpen: boolean) => {
+    if (review) return;
     if (!title.trim()) { setError('A title is required.'); return; }
     if (busy) return;
     if (draftBlocked) { setError(draftScopeNote(draftState)); return; }
@@ -80,15 +109,29 @@ export function QuickCapture({ open, onClose, store, state, feedback, drafts, in
   };
 
   const save = async (keepOpen: boolean) => {
-    if (busy) return;
+    if (busy || saving.current || availability?.reason || availability?.matches) return;
     if (!title.trim()) { setError('A title is required.'); return; }
-    if (offline) { setUnavailable(true); return; }
+    if (!review && offline) { setUnavailable(true); return; }
+    saving.current = true;
     setBusy(true);
+    let submitted = false;
     try {
+      if (review) {
+        const reason = await checkReview(review, store, now);
+        if (!mounted.current) return;
+        if (reason) { setError(reason); return; }
+      }
       const from = titleRef.current?.getBoundingClientRect();
+      submitted = true;
       const outcome = await store.create(fields());
+      if (review && outcome.status === 'saved' && !confirmsReview(outcome.result.item, review.target)) {
+        feedback.push({ tone: 'warning', message: 'Check Work before trying again. The saved link could not be verified.' });
+        if (mounted.current) onClose();
+        return;
+      }
       if (outcome.status === 'failed' && outcome.error.kind === 'unavailable') {
-        setUnavailable(true);
+        if (review) setError('Planner is unreachable. Reconnect before saving this link.');
+        else setUnavailable(true);
         return;
       }
       if (outcome.status === 'failed' && outcome.error.kind === 'invalid') {
@@ -97,9 +140,23 @@ export function QuickCapture({ open, onClose, store, state, feedback, drafts, in
       }
       reportWrite(feedback, outcome, `Captured “${title.trim()}” to ${STATUS_LABEL[status]}`);
       if (outcome.status === 'failed') return;
+      if (review) {
+        if (!mounted.current) return;
+        onClose();
+        if (outcome.status === 'saved' && outcome.result.item) review.openItem(outcome.result.item.id);
+        return;
+      }
       if (outcome.status === 'saved' && status === 'inbox') landCapture(from, title.trim());
       reset(keepOpen);
+    } catch (cause) {
+      if (!review) throw cause;
+      if (!submitted) setError('Couldn’t check the saved request and Planner. No card was created.');
+      else {
+        feedback.push({ tone: 'warning', message: 'Save result unknown. Check Work before planning again.' });
+        if (mounted.current) onClose();
+      }
     } finally {
+      saving.current = false;
       setBusy(false);
     }
   };
@@ -107,11 +164,13 @@ export function QuickCapture({ open, onClose, store, state, feedback, drafts, in
   const onTitleKey = (event: KeyboardEvent<HTMLInputElement>) => {
     if (event.key !== 'Enter') return;
     event.preventDefault();
+    if (review) return;
     void (unavailable ? keepAsDraft(event.shiftKey) : save(event.shiftKey));
   };
 
   const onSubmit = (event: FormEvent) => {
     event.preventDefault();
+    if (review) return;
     void (unavailable ? keepAsDraft(false) : save(false));
   };
 
@@ -121,16 +180,35 @@ export function QuickCapture({ open, onClose, store, state, feedback, drafts, in
     setAddingDate(false);
   };
 
+  if (review && (availability?.reason || availability?.matches)) return (
+    <Dialog open onClose={close} title="Plan review" className="work-ui work-capture"
+      description={availability.reason ?? 'This request is already linked in Work.'}
+      actions={<Button onClick={close}>Close</Button>}>
+      {availability.matches?.map(item => <div key={item.id} className="work-review-match">
+        <span>{item.title} · {item.archived_at ? 'Archived' : STATUS_LABEL[item.status]}</span>
+        <Button size="sm" aria-label={`Open ${item.title}`} onClick={() => { close(); review.openItem(item.id); }}>Open card</Button>
+      </div>)}
+    </Dialog>
+  );
+
   return (
     <Dialog
       open={open}
-      onClose={onClose}
-      title="Capture"
-      description={`Adds to the top of ${STATUS_LABEL[status]}. Only a title is needed.`}
+      onClose={close}
+      title={review ? 'Plan review' : 'Capture'}
+      description={review ? 'Link this card to a Design request. The text and attachments stay in Design.'
+        : `Adds to the top of ${STATUS_LABEL[status]}. Only a title is needed.`}
       initialFocusRef={titleRef}
       className="work-ui work-capture hq-enter-scale"
     >
       <form className="work-capture-form" onSubmit={onSubmit} aria-describedby={`${id}-footer`}>
+        {review && <details className="work-review-link">
+          <summary><strong>{review.host.project.name}</strong><span>Link details</span></summary>
+          <dl>
+            <dt>Request ID</dt><dd>{review.target.entityId}</dd>
+            <dt>Saved revision</dt><dd>{review.target.sourceRevision}</dd>
+          </dl>
+        </details>}
         <label className="work-field" htmlFor={`${id}-title`}>
           <span className="work-field-label">Title</span>
           <input
@@ -138,6 +216,7 @@ export function QuickCapture({ open, onClose, store, state, feedback, drafts, in
             id={`${id}-title`}
             className="work-input"
             value={title}
+            readOnly={!!review && busy}
             maxLength={LIMITS.title}
             autoComplete="off"
             aria-invalid={error ? true : undefined}
@@ -151,11 +230,11 @@ export function QuickCapture({ open, onClose, store, state, feedback, drafts, in
         {suggestion && (
           <div className="work-suggestion" role="status">
             <span>‘{suggestion.word}’ looks like a date. Add {suggestion.label}? The title stays as typed.</span>
-            <Button size="sm" onClick={() => setDate(suggestion.date)}>Add date</Button>
+            <Button size="sm" disabled={!!review && busy} onClick={() => setDate(suggestion.date)}>Add date</Button>
           </div>
         )}
 
-        <div className="work-capture-row">
+        <div className="work-capture-row" inert={!!review && busy}>
           <div className="work-field">
             <span className="work-field-label">Status</span>
             <ChipPicker label="Status" value={status} options={STATUSES.map((option) => ({ id: option.id, label: option.label }))}
@@ -165,7 +244,7 @@ export function QuickCapture({ open, onClose, store, state, feedback, drafts, in
             <span className="work-field-label">Date</span>
             {date ? (
               <span className="work-capture-date">
-                <span>{DATE_KIND_LABEL[date.kind]} · {date.value}</span>
+                <span>{DATE_KIND_LABEL[date.kind]} · {date.value}{date.time && ` · ${formatTime(date.time)}`}{date.end_time && ` – ${formatTime(date.end_time)}`}</span>
                 <Button size="sm" variant="ghost" onClick={() => setDate(null)}>Remove date</Button>
               </span>
             ) : addingDate ? (
@@ -190,10 +269,12 @@ export function QuickCapture({ open, onClose, store, state, feedback, drafts, in
         )}
 
         <footer className="work-capture-foot">
-          <span className="hq-meta" id={`${id}-footer`}>{CAPTURE_FOOTER}{!unavailable && <> <kbd className="wk-kbd">↵</kbd> Save · <kbd className="wk-kbd">⇧↵</kbd> Save &amp; add another.</>}</span>
+          <span className="hq-meta" id={`${id}-footer`}>{CAPTURE_FOOTER}{!review && !unavailable && <> <kbd className="wk-kbd">↵</kbd> Save · <kbd className="wk-kbd">⇧↵</kbd> Save &amp; add another.</>}</span>
           <span className="work-capture-actions">
-            <Button variant="ghost" onClick={onClose}>Cancel</Button>
-            {unavailable
+            <Button variant="ghost" disabled={!!review && busy} onClick={close}>Cancel</Button>
+            {review
+              ? <Button variant="primary" busy={busy} busyLabel="Saving" onClick={() => void save(false)}>Create in Work</Button>
+              : unavailable
               ? <Button variant="primary" type="submit" aria-disabled={draftBlocked || busy} aria-describedby={`${id}-draft-reason`}>Keep as HQ draft</Button>
               : <Button variant="primary" type="submit" busy={busy} busyLabel="Saving">Save</Button>}
           </span>

@@ -21,7 +21,7 @@ import { createComparison } from '../../compare/src/model.ts';
 import { AnnotationController, loadAnnotations } from '../../annotations/src/controller.ts';
 import { annotationId } from '../../annotations/src/contract.ts';
 import type { VersionId } from '../../annotations/src/contract.ts';
-import { FakeClipboard } from '../../annotations/src/fakes.ts';
+import type { ClipboardPort } from '../../annotations/src/contract.ts';
 import { createProjectTasteContribution } from '../../taste/src/project-service.ts';
 import { projectId as tasteProjectId } from '../../taste/src/contract.ts';
 import { webCryptoSha256 } from '../../taste/src/web-digest.ts';
@@ -30,7 +30,7 @@ import { createProviderRegistry } from '../../canvas/src/providers.ts';
 import { createCanvasProviderAdapter } from './canvas-adapter.ts';
 import { createProjectVersionsProvider } from './project-versions.ts';
 import { canvasProjectIdFor, shellProjectIdFor, type ImportsEnv } from './fake-workspace.ts';
-import { createBridgedDiscovery, type InjectedDiscoverySource } from './bridged-discovery.ts';
+import { createBridgedDiscovery, type DiscoveryEnvironment, type InjectedDiscoverySource } from './bridged-discovery.ts';
 import { createWorkspaceThumbnailPort } from './thumbnail-port.ts';
 import { createProjectCompareCatalog } from './compare-catalog.ts';
 import type { EvidenceTag } from './labels.ts';
@@ -40,7 +40,7 @@ import { createDurableImportsEnv, createUnavailableImportsEnv } from './imports-
 import type { ImportSource } from '../../imports/src/contract.ts';
 import { perProjectRevision } from './revision-cache.ts';
 import { designFailure, designOperation, DesignOperationError, type DesignFailureContext } from './errors.ts';
-import { ANNOTATIONS_OPEN, openAnnotationSession } from './annotation-session.ts';
+import { ANNOTATIONS_OPEN, createReviewAnnotationStore, openAnnotationSession } from './annotation-session.ts';
 import type { LoadedContent } from '../../projects/src/repository.ts';
 
 /** Operation names are part of the backend contract (BACKEND-CONTRACT.md); views show them in the toast meta line. */
@@ -64,24 +64,35 @@ function unusableContent(loaded: Exclude<LoadedContent, { status: 'ok' }>, conte
 }
 
 export interface BridgedWorkspaceOptions {
+  readonly resume?: import('./project-resume.ts').ProjectResume;
+  readonly storageTag?: EvidenceTag;
   /** Shared change feed; writers outside this workspace (captures, Imports) notify it. */
   readonly contentEvents?: ProjectContentEvents;
+  readonly clipboard?: ClipboardPort;
   readonly discoverySources?: readonly InjectedDiscoverySource[];
+  readonly createDiscovery?: () => Promise<DiscoveryEnvironment>;
 }
 
 export function createBridgedWorkspace(documents: WorkspaceDocuments & Partial<Pick<WorkspaceRecords, 'getBlob'>>, options: BridgedWorkspaceOptions = {}) {
   const contentEvents = options.contentEvents ?? createProjectContentEvents();
-  const storageTag: EvidenceTag = Object.freeze({ status: 'workspace', text: DEVICE_STORAGE_LABEL });
+  const storageTag: EvidenceTag = options.storageTag ?? Object.freeze({ status: 'workspace', text: DEVICE_STORAGE_LABEL });
   const clock = { now: () => new Date().toISOString() };
   const ids = { next: (kind: 'project' | 'view' | 'version') => `${kind}-${globalThis.crypto.randomUUID()}` };
-  let discovery: ReturnType<typeof createBridgedDiscovery> | undefined;
+  let discovery: Promise<DiscoveryEnvironment> | undefined;
   let discoveryFailed = false;
   const discoveryEnv = () => {
     if (discovery === undefined) {
-      const attempt = options.discoverySources === undefined ? createBridgedDiscovery() : createBridgedDiscovery(undefined, { sources: options.discoverySources });
-      discovery = attempt;
+      if (options.createDiscovery) {
+        discovery = options.createDiscovery();
+      } else {
+        const attempt = options.discoverySources === undefined
+          ? createBridgedDiscovery()
+          : createBridgedDiscovery(undefined, { sources: options.discoverySources });
+        discovery = attempt;
+      }
+      const current = discovery;
       discoveryFailed = false;
-      attempt.then(undefined, () => { if (discovery === attempt) discoveryFailed = true; });
+      current.then(undefined, () => { if (discovery === current) discoveryFailed = true; });
     }
     return discovery;
   };
@@ -101,16 +112,25 @@ export function createBridgedWorkspace(documents: WorkspaceDocuments & Partial<P
   const projectsFor = perProjectRevision(contentEvents, async (_project) => {
     const { readPort } = await discoveryEnv();
     const registry = createProvisionalLocalRegistry({ storage: projectStorage, clock, ids });
-    const { controller, ready } = createProjectsSection({ registry: { ...registry, provenance: { kind: 'provisional-local', label: 'Projects saved on this device' } }, storage: projectStorage, thumbnails, catalog: readPort, clock, ids,
+    const { controller, ready } = createProjectsSection({ registry: storageTag.status === 'sample'
+      ? { ...registry, provenance: { kind: 'session', label: 'Session only' } } : registry,
+      storage: projectStorage, thumbnails, catalog: readPort, clock, ids,
       // Edits made in Projects reach every other reader of the project (Annotations, Compare, Taste, Requests).
       onContentChange: (changed) => contentEvents.notify(changed) });
-    try { await ready; } catch (error) { controller.dispose(); throw error; }
-    // Listening starts once the build succeeded, so a failed build that is rebuilt never leaves a second subscription.
-    contentEvents.subscribeAll((changed) => {
+    // A folder sync can finish while Continue is loading its counts. Subscribe before that read,
+    // and detach a failed build so a retry cannot leave two listeners behind.
+    const unsubscribe = contentEvents.subscribeAll((changed) => {
       let id: ReturnType<typeof projectId>;
       try { id = projectId(changed); } catch { return; }
+      if (!controller.getSnapshot().registry.projects.some(item => item.id === id)) {
+        void controller.refreshRegistry().catch(() => undefined);
+      }
       void controller.refreshContent(id).catch(() => undefined);
     });
+    try {
+      await ready;
+      if (storageTag.status === 'workspace') await options.resume?.attach(_project.id, controller, repository);
+    } catch (error) { unsubscribe(); controller.dispose(); throw error; }
     return controller;
   }, KEEP);
   const componentsFor = perProjectRevision(contentEvents, async () => new ComponentLibrary(createComponentsStorage(documents), webCryptoDigest), KEEP);
@@ -140,14 +160,22 @@ export function createBridgedWorkspace(documents: WorkspaceDocuments & Partial<P
     return controller;
   }, COMPARE_LOAD), KEEP);
   const store = createAnnotationsStorage(documents);
+  const clipboard: ClipboardPort = options.clipboard ?? {
+    adapter: 'real',
+    async writeText(text) {
+      if (!globalThis.navigator?.clipboard?.writeText) throw Error('Clipboard unavailable.');
+      await globalThis.navigator.clipboard.writeText(text);
+    },
+  };
   const annotationControllers = new Map<string, Promise<AnnotationController>>();
   const annotationsEnv = () => ({
     store,
     controllerFor(version: VersionId) {
       let controller = annotationControllers.get(version);
       if (!controller) {
-        const loading = loadAnnotations(store, version).then((loaded) => new AnnotationController(loaded, {
-          store, clipboard: new FakeClipboard(), ids: { adapter: 'real', next: () => annotationId(`ann-${globalThis.crypto.randomUUID()}`) },
+        const reviewStore = createReviewAnnotationStore(documents);
+        const loading = loadAnnotations(reviewStore, version).then((loaded) => new AnnotationController(loaded, {
+          store: reviewStore, clipboard, ids: { adapter: 'real', next: () => annotationId(`ann-${globalThis.crypto.randomUUID()}`) },
         }));
         controller = loading;
         annotationControllers.set(version, loading);

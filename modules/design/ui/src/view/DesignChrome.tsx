@@ -1,20 +1,27 @@
-import { useCallback, useEffect, useLayoutEffect, useReducer, useRef, useState, useSyncExternalStore, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent } from 'react';
+import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState, useSyncExternalStore, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent } from 'react';
+import { createPortal } from 'react-dom';
+import { useRegisteredCommands, useRegisterCommands, type HostCommand } from '@hq/ui';
 import type { ModulePort } from '@hq/contracts';
 import { DESIGN_NAV_IDS, type DesignLocation, type ShellContextPort } from '../../contract.ts';
 import type { DesignCore } from '../domain-core.ts';
 import { HOSTED_REGIONS, navTarget, ownsPalette, regionStop, resolveShortcut, rovingNext, shortcutHints, tabStops, type ChromeView } from '../focus.ts';
 import { crumbFor, resolveDesignRoute, subRoutesLookup } from '../nav-source.ts';
-import { formatDestination, isValidSub, NAV_LABELS, parseDestination, sameLocation } from '../navigation.ts';
+import { DesignHeaderContext, rememberChoice } from '../host-navigation.ts';
+import { formatDestination, NAV_LABELS, parseDestination, sameLocation } from '../navigation.ts';
 import { buildCommands, CLOSED_PALETTE, paletteReduce, type PaletteAction, type ProjectCandidate } from '../palette.ts';
 import { fitSidebar, maxSize, naturalSidebar, PANEL_BOUNDS, resolveLayout, setPanelSize, sidebarPadding, splitterKey, togglePanel, type PanelId, type PanelLayout } from '../panels.ts';
 import { cancelSwitch, confirmSwitch, INITIAL_GUARD, proposeSwitch, type GuardState } from '../project-guard.ts';
 import type { DesignRegistry } from '../registry.ts';
 import { sectionPayloadsFor } from '../section-payload.ts';
 import { chromeTheme } from '../theme.ts';
+import { InspectorSlotContext, type InspectorSlot } from '../inspector-slot.tsx';
 import { CommandPalette } from './CommandPalette.tsx';
 import { ProjectSwitchPrompt } from './ProjectSwitchPrompt.tsx';
 import { SectionOutlet, type SectionView } from './SectionOutlet.tsx';
 import './design-ui.css';
+
+/** Ids of Design's commands in the host's registry. The chrome treats any of them being listed as the host palette being live. */
+const HOST_COMMAND_PREFIX = 'design.';
 
 export interface DesignChromeProps {
   readonly port: ModulePort;
@@ -54,6 +61,7 @@ function guardReduce(state: GuardState, event: GuardEvent): GuardState {
 }
 
 export function DesignChrome({ port, shell, core, registry, projects, mac, useKitTheme = false, hosted = false }: DesignChromeProps) {
+  const header = useContext(DesignHeaderContext);
   const snapshot = useSyncExternalStore(shell.subscribe, shell.getSnapshot, shell.getSnapshot);
   const projectId = snapshot.context.id;
   useSyncExternalStore(core.sessions.subscribe, core.sessions.version, core.sessions.version);
@@ -105,7 +113,10 @@ export function DesignChrome({ port, shell, core, registry, projects, mac, useKi
   // a bare, restored, Back or reference destination is shown with that view but never rewritten to carry it.
   const route = resolveDesignRoute({ requested, registry, lastSection: session.lastSection, remembered: (sectionId) => payloads.view(projectId, sectionId) });
   const location: DesignLocation = route.location;
-  const view: ChromeView = { location, sectionsByNav, visible, squeezed: resolved.squeezed, lastSection: session.lastSection, hosted };
+  // One palette: when a shell hosts a command registry, Design's commands are listed in the shell's palette and Design shows none.
+  const registered = useRegisteredCommands();
+  const hostPalette = registered.some((command) => command.id.startsWith(HOST_COMMAND_PREFIX));
+  const view: ChromeView = { location, sectionsByNav, visible, squeezed: resolved.squeezed, lastSection: session.lastSection, hosted, hostPalette };
   const stops = tabStops(view);
   const activeSection = location.section === null ? undefined : registry.get(location.section);
 
@@ -121,16 +132,13 @@ export function DesignChrome({ port, shell, core, registry, projects, mac, useKi
   };
 
   const go = (target: DesignLocation) => {
-    const targetSection = target.section === null ? undefined : registry.get(target.section);
-    const sub = targetSection !== undefined && targetSection.nav === target.nav && isValidSub(target.sub, targetSection.subRoutes) ? target.sub : null;
-    if (target.section !== null) core.sessions.setLastSection(projectId, target.nav, target.section);
-    // Choosing a view is a user choice, so it is remembered. Bare, restored, Back and reference destinations never pass here.
-    if (sub !== null && targetSection !== undefined) payloads.setView(projectId, targetSection.id, sub);
-    const next: DesignLocation = sub === null ? { nav: target.nav, section: target.section } : { nav: target.nav, section: target.section, sub };
+    const next = rememberChoice(core.sessions, registry, projectId, target);
     if (!sameLocation(next, requested)) port.navigate(formatDestination(next));
   };
   const navigateSub = (sub: string | null) => {
-    if (activeSection !== undefined) go({ nav: location.nav, section: activeSection.id, sub });
+    if (activeSection === undefined) return;
+    if (sub === null) payloads.setView(projectId, activeSection.id, null);
+    go({ nav: location.nav, section: activeSection.id, sub });
   };
   const setPanels = (next: typeof session.panels) => {
     for (const panel of ['sidebar', 'inspector'] as const) {
@@ -216,13 +224,28 @@ export function DesignChrome({ port, shell, core, registry, projects, mac, useKi
       case 'propose-project': propose(action.projectId, action.label, 'palette'); break; // the prompt takes focus
     }
   };
-  const commands = palette.open ? buildCommands({
+  const commandList = buildCommands({
     ...view, currentProjectId: projectId, ...(projects ? { projects } : {}),
     sections: registry.sections.map((section) => ({
       id: section.id, title: section.title, nav: section.nav, commands: section.commands,
       ...(section.subRoutes === undefined ? {} : { subRoutes: section.subRoutes }),
     })),
-  }) : [];
+  });
+  const commands = palette.open ? commandList : [];
+  // A section and its old area can have the same name. The tree's explicit section is the unambiguous choice.
+  // Keep the distinct Review and Resources shortcuts, and every fixed mode and section-owned callback.
+  const hostedCommands = header ? commandList.filter(command => !DESIGN_NAV_IDS.some(nav =>
+    command.id === `nav:${nav}` && registry.byNav[nav].some(section => section.title === NAV_LABELS[nav]))) : commandList;
+  useRegisterCommands('design', hostedCommands.map((command): HostCommand => ({
+    id: `${HOST_COMMAND_PREFIX}${command.id}`, title: header && command.id === 'section:annotations' ? 'Open Feedback' : command.title,
+    group: 'Design', keywords: [...command.keywords], run: () => runAction(command.action),
+  })));
+
+  // The inspector's slot: a section with something to inspect draws it here, so there is one inspector, not two.
+  const [slotElement, setSlotElement] = useState<HTMLElement | null>(null);
+  const [claims, setClaims] = useState(0);
+  const claim = useCallback(() => { setClaims((count) => count + 1); return () => setClaims((count) => count - 1); }, []);
+  const slot = useMemo<InspectorSlot>(() => ({ element: slotElement, claim }), [slotElement, claim]);
 
   const confirmProject = (token: number) => {
     const result = confirmSwitch(guard, token);
@@ -240,7 +263,7 @@ export function DesignChrome({ port, shell, core, registry, projects, mac, useKi
     if (shortcut === null || shortcut.type === 'dismiss') return; // nothing open to dismiss
     // Hosted, the shell owns Mod+\ and any Mod+K that did not start inside Design: leave those events untouched.
     if (shortcut.type === 'host-nav-toggle') return;
-    if (shortcut.type === 'palette' && !ownsPalette(hosted, insideChrome)) return;
+    if (shortcut.type === 'palette' && !ownsPalette(hosted, insideChrome, hostPalette)) return;
     event.preventDefault();
     switch (shortcut.type) {
       case 'palette': openPalette(); break;
@@ -258,13 +281,13 @@ export function DesignChrome({ port, shell, core, registry, projects, mac, useKi
     const listener = (event: KeyboardEvent) => {
       const root = rootRef.current;
       const target = event.target;
-      if (!root) return;
-      const inside = target instanceof Node && root.contains(target);
+      if (!root || event.isComposing || root.closest('[hidden], [inert]') || document.querySelector('[aria-modal="true"]')) return;
+      const inside = target instanceof Node && (root.contains(target) || Boolean(header?.contains(target)));
       if (inside || target === document.body || target === document.documentElement) keyHandler.current(event, inside);
     };
     document.addEventListener('keydown', listener);
     return () => document.removeEventListener('keydown', listener);
-  }, []);
+  }, [header]);
 
   const roving = (event: ReactKeyboardEvent, ids: readonly string[], orientation: 'horizontal' | 'vertical') => {
     const current = focusedStop();
@@ -332,10 +355,10 @@ export function DesignChrome({ port, shell, core, registry, projects, mac, useKi
   // Commands and the panel toggles. Hosted, the sidebar toggle is gone with the sidebar.
   const toolPanels: readonly PanelId[] = hosted ? ['inspector'] : ['sidebar', 'inspector'];
   const tools = <div className="hqd-bar-tools">
-    <button type="button" {...stopProps('palette')} className="hqd-palette-button"
+    {!header && !hostPalette && <button type="button" {...stopProps('palette')} className="hqd-palette-button"
       aria-haspopup="dialog" aria-keyshortcuts={mac ? 'Meta+K' : 'Control+K'} onClick={openPalette}>
       <span>Commands</span><kbd>{mac ? '⌘K' : 'Ctrl K'}</kbd>
-    </button>
+    </button>}
     {toolPanels.map((panel) => <button key={panel} type="button"
       {...stopProps(`toggle:${panel}`)} className="hqd-icon-button"
       aria-pressed={visible[panel]} aria-controls={`hqd-${panel}`} aria-label={panel === 'sidebar' ? 'Sidebar' : 'Inspector'}
@@ -348,10 +371,20 @@ export function DesignChrome({ port, shell, core, registry, projects, mac, useKi
       </svg>
     </button>)}
   </div>;
-  const crumb = hosted ? crumbFor(route, registry) : [];
-  return <div className="hqd-chrome" data-hqd-chrome="" data-hqd-hosted={hosted ? '' : undefined} data-appearance={snapshot.appearance} style={style} ref={rootRef}>
+  const crumb = hosted && !header ? crumbFor(route, registry) : [];
+  // The shell's project switcher already supplies context. Section and view fit in one line beside it.
+  // Per-entry identifiers are opaque and belong to the section, not the title bar.
+  const sectionName = activeSection?.id === 'annotations' ? 'Feedback' : activeSection?.title ?? NAV_LABELS[location.nav];
+  const mode = activeSection?.subRoutes?.fixed.find((item) => item.id === route.sub)?.title;
+  return <InspectorSlotContext.Provider value={slot}><div className="hqd-chrome" data-hqd-chrome="" data-hqd-hosted={hosted ? '' : undefined} data-hqd-host-palette={hostPalette ? '' : undefined} data-appearance={snapshot.appearance} style={style} ref={rootRef}>
     {hosted
-      ? <header className="hqd-bar hqd-pagehead">
+      ? header ? createPortal(<>
+        <nav className="hqd-crumb" aria-label="Breadcrumb">
+          <ol><li title={sectionName} aria-current={mode ? undefined : 'page'}>{sectionName}</li>
+            {mode && <li title={mode} aria-current="page">{mode}</li>}</ol>
+        </nav>
+        {tools}
+      </>, header) : <header className="hqd-bar hqd-pagehead">
         <nav className="hqd-crumb" aria-label="Breadcrumb">
           <ol>{crumb.map((segment, index) => <li key={`${index}:${segment}`} title={segment}
             aria-current={index === crumb.length - 1 ? 'page' : undefined}>{segment}</li>)}</ol>
@@ -384,7 +417,7 @@ export function DesignChrome({ port, shell, core, registry, projects, mac, useKi
         </aside>}
       {!hosted && !resolved.squeezed.includes('sidebar') && splitter('sidebar')}
       <section {...stopProps('workspace')} className="hqd-workspace" tabIndex={0}
-        aria-label={activeSection ? activeSection.title : `${NAV_LABELS[location.nav]} workspace`} style={{ minWidth: 0 }}>
+        aria-label={activeSection ? header ? sectionName : activeSection.title : `${NAV_LABELS[location.nav]} workspace`} style={{ minWidth: 0 }}>
         {activeSection
           ? <SectionOutlet key={`${projectId}:${activeSection.id}`} section={activeSection} context={snapshot.context}
             appearance={snapshot.appearance}
@@ -401,8 +434,12 @@ export function DesignChrome({ port, shell, core, registry, projects, mac, useKi
         <aside id="hqd-inspector" {...stopProps('inspector')} className="hqd-inspector"
           style={{ width: resolved.inspector }} tabIndex={0} aria-label="Inspector">
           <h2 className="hqd-heading" title="Inspector">Inspector</h2>
+          <div className="hqd-inspector-slot" ref={setSlotElement} />
+          <details className="hqd-inspector-facts" open={claims === 0}>
+          <summary>About this workspace</summary>
           <dl className="hqd-facts">
-            <dt>Location</dt><dd>{NAV_LABELS[location.nav]}{activeSection ? ` / ${activeSection.title}` : ''}</dd>
+            <dt>Location</dt><dd>{header ? [sectionName, mode].filter(Boolean).join(' / ') :
+              [NAV_LABELS[location.nav], activeSection?.title].filter(Boolean).join(' / ')}</dd>
             <dt>Appearance</dt><dd>{snapshot.appearance === 'dark' ? 'Dark' : 'Light'} chrome; captures keep their own colours</dd>
             <dt>Chrome state</dt><dd>{persistence.status === 'ok' ? 'Saved locally' : persistence.status === 'held'
               ? <>Stored state is held ({persistence.reason}).{' '}
@@ -417,11 +454,12 @@ export function DesignChrome({ port, shell, core, registry, projects, mac, useKi
           <dl className="hqd-shortcuts">{shortcutHints(hosted).map((hint) => <div key={hint.keys}>
             <dt><kbd>{mac ? hint.keys.replaceAll('Mod', '⌘') : hint.keys.replaceAll('Mod', 'Ctrl')}</kbd></dt><dd>{hint.action}</dd>
           </div>)}</dl>
+          </details>
         </aside>}
     </div>
-    {palette.open && <CommandPalette commands={commands} state={palette} dispatch={paletteDispatch} run={runAction} close={closePalette} />}
+    {palette.open && !hostPalette && <CommandPalette commands={commands} state={palette} dispatch={paletteDispatch} run={runAction} close={closePalette} />}
     {guard.pending !== null && <ProjectSwitchPrompt proposal={guard.pending} currentName={snapshot.context.name}
       available={shell.requestProjectContext !== null} confirm={confirmProject}
       cancel={() => { guardDispatch({ type: 'cancel' }); afterCommit(() => focusStop('workspace')); }} />}
-  </div>;
+  </div></InspectorSlotContext.Provider>;
 }

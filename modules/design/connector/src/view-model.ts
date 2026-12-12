@@ -157,7 +157,8 @@ export function dispatchStatus(record: DispatchRecord): DispatchStatusView | nul
     stateLabel: copy.label,
     tone: attempt.variances.length > 0 ? 'danger' : copy.tone,
     explanation: copy.explanation,
-    reason: attempt.reason,
+    reason: attempt.state === 'held' && attempt.receipt?.provenance === 'jones' && attempt.receipt.reason === 'queued'
+      ? 'queued' : attempt.reason,
     attemptLabel: `Attempt ${attempt.ordinal}`,
     fake: record.destination.transport === 'fake-receiver' || attempt.receipt?.provenance === 'fake',
     varianceLabels: attempt.variances.map((variance) => VARIANCE_COPY[variance]),

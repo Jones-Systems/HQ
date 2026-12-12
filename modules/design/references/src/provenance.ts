@@ -1,5 +1,5 @@
 import type {
-  AppPlatform, BlobDigest, ClaimLevel, ImportSource, NativeExecutionEvidence, ReferenceId, ReferenceKind,
+  AppPlatform, BlobDigest, ClaimLevel, ImportSource, LibraryKind, NativeExecutionEvidence, ReferenceId, ReferenceKind,
   ReferenceRecord, ReferenceRights, ReferenceSource, RightsStatus, ValidationIssue,
 } from './contract.ts';
 import { APP_PLATFORMS, CLAIM_LEVELS, NATIVE_RUNTIMES, RIGHTS_STATUSES } from './contract.ts';
@@ -52,6 +52,17 @@ export function normalizeUrl(raw: string): string | null {
   return url.toString();
 }
 
+/** Bookmarks retain the destination fragment. Captures keep their original fragment-free identity. */
+export function normalizeLinkUrl(raw: string): string | null {
+  if (!isText(raw, 2048) || !/^https?:\/\/[^/\\?#\s]/iu.test(raw) || /[\\\s]/u.test(raw)) return null;
+  if (normalizeUrl(raw) === null || /^https?:\/\/[^/?#]*@/iu.test(raw)) return null;
+  const url = new URL(raw);
+  const secretKey = /^(?:(?:access[_-]?|refresh[_-]?|id[_-]?)?token|api[_-]?key|password|signature|x-amz-signature)$/iu;
+  const fragment = new URLSearchParams(url.hash.slice(1).replace(/^.*?\?/u, ''));
+  if ([...url.searchParams.keys(), ...fragment.keys()].some((key) => secretKey.test(key))) return null;
+  return url.href.length <= 2048 ? url.href : null;
+}
+
 export function normalizeSource(source: ImportSource | undefined, issues: ValidationIssue[]): ReferenceSource | null {
   if (source === undefined || source === null || typeof source !== 'object') {
     issues.push({ field: 'source', code: 'required' });
@@ -98,7 +109,7 @@ export function isMediaType(value: unknown): value is string {
  * app source. Screenshots, recordings and web prototypes cannot carry it.
  */
 export function validateNativeEvidence(
-  kind: ReferenceKind, source: ReferenceSource | null, raw: unknown, issues: ValidationIssue[],
+  kind: LibraryKind, source: ReferenceSource | null, raw: unknown, issues: ValidationIssue[],
 ): NativeExecutionEvidence | null {
   if (kind !== 'native') {
     if (raw !== undefined) issues.push({ field: 'nativeEvidence', code: `${kind}-cannot-claim-native-execution` });
@@ -140,8 +151,8 @@ export function validateRights(
   return { status: raw.status as RightsStatus, basis: raw.basis ?? null, attribution: raw.attribution ?? null, setBy, setAt };
 }
 
-export function isPublishPermitted(record: Pick<ReferenceRecord, 'rights'>): boolean {
-  return record.rights.status === 'permitted' && record.rights.basis !== null;
+export function isPublishPermitted(record: Pick<ReferenceRecord, 'rights'> & { kind?: LibraryKind }): boolean {
+  return record.kind !== 'link' && record.rights.status === 'permitted' && record.rights.basis !== null;
 }
 
 /**
@@ -150,7 +161,7 @@ export function isPublishPermitted(record: Pick<ReferenceRecord, 'rights'>): boo
  * so re-importing the same reference yields the same ID.
  */
 export async function deriveReferenceId(
-  source: ReferenceSource, kind: ReferenceKind, assetDigest: BlobDigest | null,
+  source: ReferenceSource, kind: LibraryKind, assetDigest: BlobDigest | null,
 ): Promise<ReferenceId> {
   const identitySource = source.kind === 'url'
     ? { kind: 'url', url: source.url }
@@ -159,7 +170,7 @@ export async function deriveReferenceId(
   return `ref_${digest}` as ReferenceId;
 }
 
-export type ExecutionClass = 'static-image' | 'recorded-media' | 'browser-prototype' | 'native-execution';
+export type ExecutionClass = 'link-only' | 'static-image' | 'recorded-media' | 'browser-prototype' | 'native-execution';
 
 export interface EvidenceDescription {
   readonly executionClass: ExecutionClass;
@@ -184,6 +195,8 @@ export function platformName(platform: AppPlatform): string {
 export function describeEvidence(record: Pick<ReferenceRecord, 'kind' | 'source' | 'nativeEvidence'>): EvidenceDescription {
   const subject = record.source.kind === 'app' ? `${platformName(record.source.platform)} app` : 'website';
   switch (record.kind) {
+    case 'link':
+      return { executionClass: 'link-only', isNativeExecution: false, label: 'Link only', caveat: 'Only the address was saved. No page or image was downloaded.' };
     case 'screenshot':
       return { executionClass: 'static-image', isNativeExecution: false, label: `Screenshot of ${subject}`, caveat: 'Static image — not native execution' };
     case 'recording':

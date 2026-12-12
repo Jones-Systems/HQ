@@ -70,23 +70,28 @@ function PickerSession({ projectId, port, existing = [], onClose, onSelect }: Li
   }, [active, id]);
   return <Dialog open onClose={onClose} title="Link to…" description={`Search references in project ${projectId}. Selection never starts work.`}
     initialFocusRef={inputRef} actions={<Button onClick={onClose}>Cancel</Button>} className="hq-link-picker">
-    <label className="hq-reference-search-label" htmlFor={`${id}-query`}>Search references</label>
+    <div className="hq-reference-search-line">
+      <label className="hq-reference-search-label" htmlFor={`${id}-query`}>Search references</label>
+      <span role="status" aria-live="polite">{status === 'loading' ? 'Searching…' : status === 'error' ? 'Search unavailable.'
+        : results.length ? `${results.length} ${results.length === 1 ? 'result' : 'results'}` : 'No references found.'}</span>
+    </div>
     <input ref={inputRef} id={`${id}-query`} className="hq-reference-search" role="combobox" autoComplete="off"
       aria-autocomplete="list" aria-expanded="true" aria-controls={`${id}-results`}
       aria-describedby={`${id}-hint`} aria-activedescendant={results[active] ? `${id}-option-${active}` : undefined}
       value={query} onChange={(event) => { setActive(-1); setQuery(event.target.value); }} onKeyDown={keyboard} />
     <p id={`${id}-hint`} className="hq-reference-freshness">Use ↑ and ↓ to browse, Enter to select, Escape to cancel.</p>
     {full && <p role="status">30-link limit reached. Unlink a reference before adding another.</p>}
-    <p role="status" aria-live="polite">{status === 'loading' ? 'Searching…' : status === 'error' ? 'Search unavailable.' : results.length ? `${results.length} results` : 'No references found.'}</p>
-    {status === 'error' && <><p role="alert">Could not search references. Existing links are unchanged.</p><Button onClick={() => { setRetry(retry + 1); inputRef.current?.focus(); }}>Retry search</Button></>}
-    <ul id={`${id}-results`} role="listbox" aria-label="Reference results" aria-busy={status === 'loading'} className="hq-reference-results">
-      {results.map((envelope, index) => <li key={referenceKey(envelope)} id={`${id}-option-${index}`} role="option"
-        aria-selected={index === active} aria-disabled={disabled(envelope)} className="hq-reference-option"
-        onMouseDown={(event) => event.preventDefault()} onClick={() => { setActive(index); choose(index); }}>
-        <span className="hq-reference-title">{envelope.title}</span>
-        <span className="hq-reference-provenance">{envelope.domain} · {envelope.kind} · {envelope.entityId} · Project {envelope.projectId}</span>
-        <span className="hq-reference-freshness">{selected.has(referenceKey(envelope)) ? 'Already linked' : 'Snapshot · Not resolved'}</span>
-      </li>)}
-    </ul>
+    <div className="hq-reference-tray">
+      {status === 'error' && <><p role="alert">Could not search references. Existing links are unchanged.</p><Button onClick={() => { setRetry(retry + 1); inputRef.current?.focus(); }}>Retry search</Button></>}
+      <ul id={`${id}-results`} role="listbox" aria-label="Reference results" aria-busy={status === 'loading'} className="hq-reference-results">
+        {results.map((envelope, index) => <li key={referenceKey(envelope)} id={`${id}-option-${index}`} role="option"
+          aria-selected={index === active} aria-disabled={disabled(envelope)} className="hq-reference-option"
+          onMouseDown={(event) => event.preventDefault()} onClick={() => { setActive(index); choose(index); }}>
+          <span className="hq-reference-title">{envelope.title}</span>
+          <span className="hq-reference-provenance">{envelope.domain} · {envelope.kind} · {envelope.entityId} · Project {envelope.projectId}</span>
+          <span className="hq-reference-freshness">{selected.has(referenceKey(envelope)) ? 'Already linked' : 'Snapshot · Not resolved'}</span>
+        </li>)}
+      </ul>
+    </div>
   </Dialog>;
 }

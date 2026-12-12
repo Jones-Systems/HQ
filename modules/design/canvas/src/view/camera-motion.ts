@@ -86,8 +86,8 @@ export function useCameraMotion(root: RefObject<HTMLElement | null>, camera: Cam
     if (!animation) return;
     running.current = animation;
     const done = () => { if (running.current === animation) running.current = null; };
-    animation.addEventListener('finish', done);
-    animation.addEventListener('cancel', done);
+    // Direct manipulation and unmount both cancel a glide, rejecting its completion promise.
+    void animation.finished?.then(done, done);
   }, [camera, ease]); // The viewport only shapes the path; a resize in the middle of a move must not restart it.
 
   useLayoutEffect(() => () => { running.current?.cancel(); }, []);

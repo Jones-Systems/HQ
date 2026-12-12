@@ -192,6 +192,7 @@ export async function startSession(options = {}) {
     let app;
     let cdp;
     let tap;
+    const nativeWindow = options.nativeWindow;
     let appLog = '';
     let viewport = { ...baseSize };
     let media = {};
@@ -240,14 +241,21 @@ export async function startSession(options = {}) {
     }
     const inPage = (fn, argument) => evaluate(`(${fn})(${JSON.stringify(argument)})`);
 
-    async function applyEmulation() {
-      await cdp.send('Emulation.setDeviceMetricsOverride', { width: viewport.width, height: viewport.height, deviceScaleFactor: 1, mobile: false });
+    async function applyEmulation(resize = false) {
+      if (!nativeWindow) {
+        await cdp.send('Emulation.setDeviceMetricsOverride', { width: viewport.width, height: viewport.height, deviceScaleFactor: 1, mobile: false });
+      } else if (resize) {
+        await nativeWindow.resize(viewport);
+        await until(() => inPage(size => innerWidth === size.width && innerHeight === size.height, viewport), 'native content resize', 4000);
+      }
       await cdp.send('Emulation.setEmulatedMedia', { features: Object.entries(media).map(([name, value]) => ({ name, value })) });
     }
 
     async function launch() {
       let endpoint;
-      const child = wrapped(electronBinary(repo), [desktopMain(repo), '--remote-debugging-address=127.0.0.1', '--remote-debugging-port=0', `--user-data-dir=${profile}`], { stdio: ['ignore', 'ignore', 'pipe'] });
+      const entry = nativeWindow?.entry ?? desktopMain(repo);
+      const child = wrapped(electronBinary(repo), [entry, '--remote-debugging-address=127.0.0.1', '--remote-debugging-port=0', `--user-data-dir=${profile}`],
+        { stdio: nativeWindow ? ['pipe', 'pipe', 'pipe'] : ['ignore', 'ignore', 'pipe'] });
       app = child;
       child.stderr.on('data', data => {
         appLog = (appLog + data).slice(-32_000);
@@ -266,7 +274,8 @@ export async function startSession(options = {}) {
       } catch (error) {
         throw new Error(`${error.message}; console: ${JSON.stringify(errors.slice(-5))}; log: ${appLog.slice(-1000)}`, { cause: error });
       }
-      await applyEmulation();
+      nativeWindow?.bind(child, page.id);
+      await applyEmulation(true);
     }
 
     async function stopApp() {
@@ -344,7 +353,7 @@ export async function startSession(options = {}) {
       async type(text) { await cdp.send('Input.insertText', { text }); return true; },
       async window(spec) {
         viewport = spec.reset ? { ...baseSize } : { width: spec.width, height: spec.height };
-        await applyEmulation();
+        await applyEmulation(true);
         return inPage(() => ({ width: innerWidth, height: innerHeight }), {});
       },
       async media(spec) {

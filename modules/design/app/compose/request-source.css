@@ -1,0 +1,66 @@
+/* A source and the two fields share a top and bottom edge when the editor has room for both. */
+.hqr-draft:has(.hqd-request-source) { container: request-draft / inline-size; }
+@container request-draft (min-width: 34rem) {
+  .hqr-draft .hqr-draft-compose { grid-template-columns: 29% minmax(0, 1fr); gap: 16px; }
+}
+.hqd-request-source {
+  display: grid; grid-template: minmax(0, 1fr) auto / minmax(0, 1fr); min-width: 0;
+  min-height: clamp(230px, 31dvh, 272px); align-content: stretch; justify-items: stretch;
+  gap: 6px; padding: 8px; font: inherit; color: var(--hqd-accent); background: var(--hqd-surface);
+  border-radius: var(--hq-radius-control, 8px); border: 1px solid var(--hqd-line); cursor: zoom-in;
+  overflow-wrap: anywhere; white-space: normal;
+}
+.hqd-request-source:hover:not([aria-disabled]) { border-color: var(--hqd-accent); }
+.hqd-request-source[aria-disabled] { color: var(--hqd-muted); cursor: default; }
+.hqd-request-source [role="status"] { align-self: center; line-height: 1.5; }
+.hqd-source-action {
+  display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+  font-size: 13px; font-weight: 600; line-height: 1.4;
+}
+.hqd-source-action svg { flex: none; }
+
+/* Fit the complete capture. The mark's containing block is the image itself, excluding any letterboxing. */
+.hqd-source-stage {
+  container-type: size; display: grid; place-items: center; min-width: 0; min-height: 0;
+  grid-template: minmax(0, 1fr) / minmax(0, 1fr);
+}
+.hqd-source-pixels { position: relative; display: block; }
+.hqd-source-pixels img { display: block; max-width: 100cqw; max-height: 100cqh; width: auto; height: auto; }
+.hqd-source-mark {
+  position: absolute; pointer-events: none; color: var(--hq-button-primary-bg, var(--accent));
+  box-shadow: 0 0 0 1.5px currentColor, 0 0 0 2.5px white; border-radius: 2px;
+}
+.hqd-source-mark[data-point] { box-shadow: none; }
+.hqd-source-mark[data-point]::before {
+  content: ""; position: absolute; inset: -3px; border-radius: 50%; background: currentColor; box-shadow: 0 0 0 1.5px white;
+}
+.hqd-source-mark > span {
+  position: absolute; bottom: calc(100% + 3px); left: 3px; box-sizing: border-box;
+  background: var(--hq-button-primary-bg, var(--accent)); color: var(--hq-button-primary-fg, var(--surface));
+  border-radius: 1em 1em 1em 0; padding: 0 4px; min-width: 1.7em; text-align: center;
+  font: 700 11px/1.7 var(--hq-font-family-sans, system-ui, sans-serif); box-shadow: 0 0 0 1px white;
+  white-space: nowrap;
+}
+.hqd-source-mark[data-right] > span { left: auto; right: calc(100% + 3px); border-radius: 1em 1em 0 1em; }
+.hqd-source-mark[data-top] > span { bottom: auto; top: 3px; border-radius: 0 1em 1em 1em; }
+.hqd-source-mark[data-top][data-right] > span { border-radius: 1em 0 1em 1em; }
+
+.hq-dialog-layer:has(> .hqd-source-inspect) { padding: 12px; grid-template-columns: minmax(0, 1fr); }
+.hq-dialog-layer[data-hq-motion="dialog"] > .hq-dialog.hqd-source-inspect { animation: none; }
+.hq-dialog.hqd-source-inspect {
+  width: min(1100px, 100%); height: min(960px, 100dvh - 24px); max-height: calc(100dvh - 24px);
+  padding: clamp(12px, 2vw, 20px); overflow-wrap: anywhere;
+  grid-template: auto minmax(calc(140px + 20dvh), 1fr) auto / minmax(0, 1fr);
+}
+.hqd-source-inspect .hq-dialog-body { display: grid; grid-template: minmax(130px, 1fr) auto / minmax(0, 1fr); min-height: 0; gap: 8px; }
+.hqd-source-inspect .hqd-source-stage {
+  padding: 8px;
+  background: var(--hq-canvas); border-radius: var(--hq-radius-control);
+}
+.hqd-source-inspect .hqd-source-caption { max-height: 20dvh; overflow: auto; padding: 4px; }
+.hqd-source-inspect .hqd-source-caption:focus-visible { outline: 2px solid var(--hq-focus); outline-offset: -2px; }
+.hqd-source-inspect .hqd-source-caption p { margin: 0; color: var(--hq-text-muted); max-width: none; }
+.hqd-source-caption ul { margin: 4px 0 0; padding: 0; list-style: none; }
+.hqd-source-caption strong { color: var(--hq-accent-strong); margin-inline-end: 6px; }
+.hqd-source-inspect .hq-dialog-actions { flex-wrap: wrap; }
+.hqd-source-inspect .hq-btn { white-space: normal; height: auto; min-height: var(--hq-size-control-md); max-width: 100%; }

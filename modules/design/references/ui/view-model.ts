@@ -1,10 +1,10 @@
 import type {
-  BlobDigest, ClaimLevel, CollectionId, LibraryState, ReferenceId, ReferenceRecord, RightsStatus,
+  BlobDigest, ClaimLevel, CollectionId, LibraryState, ReferenceId, ReferenceRecord, ReferenceTag, RightsStatus, ValidationIssue,
 } from '../src/contract.ts';
-import { usesForReference } from '../src/library.ts';
+import { MAX_TAGS, normalizeTags, STARRED_ID, usesForReference } from '../src/library.ts';
 import { describeEvidence, isPublishPermitted, platformName } from '../src/provenance.ts';
 import type { LibraryAccess } from '../src/service.ts';
-import { parseSearchText, searchReferences } from '../src/search.ts';
+import { parseSearchText, searchReferences, tagCounts } from '../src/search.ts';
 
 export interface ProjectRef {
   readonly id: string;
@@ -16,17 +16,22 @@ export interface CollectionItem {
   readonly name: string;
   readonly count: number;
   readonly selected: boolean;
+  readonly containsDetail: boolean;
 }
 
 export interface ReferenceCard {
   readonly id: ReferenceId;
   readonly title: string;
   readonly sourceLabel: string;
+  readonly sourceName: string;
+  readonly sourceKey: string;
+  readonly origin: 'Link only' | 'Sample' | 'Imported';
+  readonly starred: boolean;
   readonly evidenceLabel: string;
   readonly caveat: string | null;
   readonly isNativeExecution: boolean;
   readonly rights: { readonly status: RightsStatus; readonly label: string; readonly publishable: boolean };
-  readonly tags: readonly string[];
+  readonly tags: readonly ReferenceTag[];
   readonly capturedAt: string;
   readonly thumbnail: { readonly digest: BlobDigest; readonly w: number | null; readonly h: number | null; readonly presentation: ThumbnailPresentation } | null;
   readonly usedInCurrentProject: boolean;
@@ -36,9 +41,8 @@ export interface ReferenceCard {
 }
 
 /**
- * How a reference image sits in its card: `banner` fills a landscape website frame from the top;
- * `contained` and `phone` show the whole image at its own aspect ratio on a neutral matte, `phone`
- * inside a simple device outline. Presentation only: nothing implies the image is interactive.
+ * Layout hints for full, uncropped images on a neutral matte. A phone reserves a taller area.
+ * Presentation only. Nothing implies the image is interactive.
  */
 export type ThumbnailPresentation = 'banner' | 'contained' | 'phone';
 const PHONE_PLATFORMS: ReadonlySet<string> = new Set(['ios', 'android', 'watchos']);
@@ -54,6 +58,8 @@ export interface ReferenceDetail {
   readonly id: ReferenceId;
   readonly title: string;
   readonly notes: string;
+  readonly card: ReferenceCard;
+  readonly url: string | null;
   readonly provenance: readonly { readonly term: string; readonly value: string }[];
   readonly usedIn: readonly string[];
 }
@@ -63,6 +69,11 @@ export interface LibraryViewModel {
   readonly query: string;
   readonly collections: readonly CollectionItem[];
   readonly allSelected: boolean;
+  readonly filters: LibraryFilters;
+  readonly filtered: boolean;
+  readonly sources: readonly { key: string; name: string; count: number }[];
+  readonly patterns: readonly { tag: ReferenceTag; count: number }[];
+  readonly starCount: number;
   readonly cards: readonly ReferenceCard[];
   readonly detail: ReferenceDetail | null;
   readonly emptyMessage: string | null;
@@ -87,10 +98,47 @@ export interface LibraryViewOptions {
   readonly queuedForTaste?: Iterable<string>;
 }
 
+export interface LibraryFilters {
+  readonly type: 'all' | 'apps' | 'sites' | 'links';
+  readonly source: string;
+  readonly pattern: string;
+  readonly starred: boolean;
+  readonly inProject: boolean;
+}
+
+export const ALL_FILTERS: LibraryFilters = { type: 'all', source: '', pattern: '', starred: false, inProject: false };
+
+/** Patterns are ordinary searchable reference tags. Keep the seed's sample marker out of the editor. */
+export function parsePatterns(text: string, sample = false) {
+  const issues: ValidationIssue[] = [];
+  const tags = normalizeTags(text.split(',').map((part) => part.trim()).filter(Boolean), issues);
+  if (issues.length || tags.length > MAX_TAGS - Number(sample)) {
+    return { error: `Use up to ${MAX_TAGS - Number(sample)} comma-separated patterns of 1–48 characters. Start each with a letter or number.` };
+  }
+  if (tags.some((tag) => tag === 'sample')) return { error: '“Sample” is reserved for example references.' };
+  return { tags: sample ? [...tags, 'sample'] : tags };
+}
+
+export function writeIssue(code: string | undefined): string {
+  switch (code) {
+    case 'invalid-link': return 'Use a complete http:// or https:// address without credentials or access tokens.';
+    case 'unknown-write-effect':
+    case 'fenced': return 'Save unconfirmed. Reload the library to check what was saved before editing again.';
+    case 'read-only': return 'The library is read-only.';
+    case 'details-changed': return 'These details changed in another window. Copy your draft, then cancel to review the saved version.';
+    case 'collection-not-found':
+    case 'collection-unavailable':
+    case 'collection-tombstoned': return 'That collection is no longer available. Choose another one.';
+    case 'conflict': return 'The library changed. Check the latest details before saving again.';
+    default: return 'Could not save this change. Check the details and reload the library.';
+  }
+}
+
 export interface ViewSelection {
   readonly query: string;
   readonly collectionId: CollectionId | null;
   readonly selectedId: ReferenceId | null;
+  readonly filters?: LibraryFilters;
 }
 
 const RIGHTS_LABELS: Record<RightsStatus, string> = {
@@ -110,6 +158,15 @@ export function sourceLabel(record: Pick<ReferenceRecord, 'source'>): string {
   return `${source.appName} · ${platformName(source.platform)}${source.screen === null ? '' : ` · ${source.screen}`}`;
 }
 
+/** Group by canonical app or site identity, never by a potentially edited screen title. */
+function sourceGroup({ source }: ReferenceRecord) {
+  if (source.kind === 'url') {
+    const url = new URL(source.url);
+    return { key: url.origin, name: url.host };
+  }
+  return { key: `${source.platform}:${source.appId}`, name: `${source.appName} · ${platformName(source.platform)}` };
+}
+
 function bannerFor(access: LibraryAccess): string | null {
   switch (access.mode) {
     case 'writable': return null;
@@ -126,21 +183,46 @@ export function buildLibraryView(
   options: LibraryViewOptions = {},
 ): LibraryViewModel {
   const queued = new Set<string>(options.queuedForTaste ?? []);
-  const liveCollections = Object.values(state.collections).filter((collection) => collection.tombstonedAt === null)
+  const liveCollections = Object.values(state.collections).filter((collection) => collection.tombstonedAt === null && collection.id !== STARRED_ID)
     .sort((a, b) => a.name.localeCompare(b.name) || a.id.localeCompare(b.id));
   const collectionId = selection.collectionId !== null && liveCollections.some((item) => item.id === selection.collectionId)
     ? selection.collectionId : null;
   const live = (id: ReferenceId) => state.references[id]?.tombstonedAt === null;
+  const records = Object.values(state.references).filter((record) => record.tombstonedAt === null);
+  const favorites = state.collections[STARRED_ID];
+  const stars = new Set(favorites?.tombstonedAt === null ? favorites.referenceIds.filter(live) : []);
+  const inProject = new Set(Object.values(state.uses)
+    .filter((use) => use.tombstonedAt === null && use.projectId === currentProject?.id).map((use) => use.referenceId));
+  const groups = new Map<string, { key: string; name: string; count: number }>();
+  for (const record of records) {
+    const group = sourceGroup(record);
+    const entry = groups.get(group.key);
+    if (entry) entry.count += 1;
+    else groups.set(group.key, { ...group, count: 1 });
+  }
+  const sources = [...groups.values()].sort((a, b) => a.name.localeCompare(b.name) || a.key.localeCompare(b.key));
+  const filters = selection.filters ?? ALL_FILTERS;
   const query = parseSearchText(selection.query);
-  const results = searchReferences(state, { ...query, collectionId });
-  const cards = results.map((record): ReferenceCard => {
+  const results = searchReferences(state, { ...query, collectionId }).filter((record) => {
+    if (filters.type === 'apps' && record.source.kind !== 'app') return false;
+    if (filters.type === 'sites' && (record.source.kind !== 'url' || record.kind === 'link')) return false;
+    if (filters.type === 'links' && record.kind !== 'link') return false;
+    if (filters.source && sourceGroup(record).key !== filters.source) return false;
+    if (filters.pattern && !record.tags.some((tag) => tag === filters.pattern)) return false;
+    if (filters.starred && !stars.has(record.id)) return false;
+    return !filters.inProject || inProject.has(record.id);
+  });
+  const cardFor = (record: ReferenceRecord): ReferenceCard => {
     const evidence = describeEvidence(record);
-    const uses = usesForReference(state, record.id);
+    const group = sourceGroup(record);
     const image = record.asset !== null && record.asset.mediaType.startsWith('image/');
     return {
       id: record.id,
       title: record.title,
       sourceLabel: sourceLabel(record),
+      sourceKey: group.key, sourceName: group.name,
+      origin: record.kind === 'link' ? 'Link only' : record.tags.some((tag) => tag === 'sample') ? 'Sample' : 'Imported',
+      starred: stars.has(record.id),
       evidenceLabel: evidence.label,
       caveat: evidence.caveat,
       isNativeExecution: evidence.isNativeExecution,
@@ -148,23 +230,29 @@ export function buildLibraryView(
       tags: record.tags,
       capturedAt: record.capturedAt,
       thumbnail: image ? { digest: record.asset!.digest, w: record.asset!.w, h: record.asset!.h, presentation: thumbnailPresentation(record.source, record.asset!.w, record.asset!.h) } : null,
-      usedInCurrentProject: currentProject !== null && uses.some((use) => use.projectId === currentProject.id),
+      usedInCurrentProject: inProject.has(record.id),
       queuedForTaste: queued.has(record.id),
       selected: record.id === selection.selectedId,
     };
-  });
+  };
+  const cards = results.map(cardFor);
   const selected = selection.selectedId === null ? undefined : state.references[selection.selectedId];
-  const totalLive = Object.values(state.references).filter((record) => record.tombstonedAt === null).length;
+  const totalLive = records.length;
   return {
     totalLive,
     query: selection.query,
+    filters, sources, patterns: tagCounts(state).filter(({ tag }) => tag !== 'sample'), starCount: stars.size,
+    filtered: selection.query !== '' || collectionId !== null || filters.type !== 'all' || !!filters.source
+      || !!filters.pattern || filters.starred || filters.inProject,
     collections: liveCollections.map((collection) => ({
       id: collection.id, name: collection.name, selected: collection.id === collectionId,
       count: collection.referenceIds.filter(live).length,
+      containsDetail: selected !== undefined && collection.referenceIds.includes(selected.id),
     })),
     allSelected: collectionId === null,
     cards,
-    detail: selected === undefined || selected.tombstonedAt !== null ? null : detailFor(state, selected),
+    // Removing a star or membership can hide the open card. Keep its exact image and actions until Back.
+    detail: selected === undefined || selected.tombstonedAt !== null ? null : detailFor(state, selected, cardFor(selected)),
     emptyMessage: cards.length > 0 ? null
       : totalLive === 0 ? 'No references yet. Imported screenshots, recordings, prototypes and native captures appear here.'
         : 'No references match these filters.',
@@ -174,25 +262,31 @@ export function buildLibraryView(
   };
 }
 
-function detailFor(state: LibraryState, record: ReferenceRecord): ReferenceDetail {
+function detailFor(state: LibraryState, record: ReferenceRecord, card: ReferenceCard): ReferenceDetail {
   const evidence = describeEvidence(record);
   const provenance = [
     { term: 'Source', value: record.source.kind === 'url' ? record.source.url : sourceLabel(record) },
-    { term: 'Kind', value: record.kind },
+    { term: 'Kind', value: record.kind === 'link' ? 'Saved link' : record.kind },
     { term: 'Evidence', value: evidence.caveat === null ? evidence.label : `${evidence.label} — ${evidence.caveat}` },
-    { term: 'Captured', value: `${record.capturedAt} (${CLAIM_LABELS[record.capturedBy]})` },
+    { term: record.kind === 'link' ? 'Saved' : 'Captured', value: `${record.capturedAt} (${CLAIM_LABELS[record.capturedBy]})` },
     {
       term: 'Rights',
       value: `${RIGHTS_LABELS[record.rights.status]}${record.rights.basis === null ? '' : ` — ${record.rights.basis}`} (${CLAIM_LABELS[record.rights.setBy]})`,
     },
   ];
   if (record.rights.attribution !== null) provenance.push({ term: 'Attribution', value: record.rights.attribution });
-  if (record.asset !== null) provenance.push({ term: 'Asset', value: `${record.asset.mediaType}, ${record.asset.bytes} bytes` });
+  if (record.source.kind === 'app') provenance.push({ term: 'App ID', value: record.source.appId });
+  if (record.asset !== null) {
+    const { w, h, mediaType, bytes } = record.asset;
+    provenance.push({ term: 'Asset', value: `${mediaType}${w && h ? ` · ${w} × ${h}` : ''} · ${bytes} bytes` });
+    provenance.push({ term: 'Digest', value: record.asset.digest });
+  }
   if (record.nativeEvidence !== null) {
     provenance.push({ term: 'Build', value: `${record.nativeEvidence.buildRef} (${CLAIM_LABELS[record.nativeEvidence.claim]})` });
   }
   return {
-    id: record.id, title: record.title, notes: record.notes, provenance,
+    id: record.id, title: record.title, notes: record.notes, card, provenance,
+    url: record.source.kind === 'url' ? record.source.url : null,
     usedIn: usesForReference(state, record.id).map((use) => use.viewId === null ? use.projectId : `${use.projectId} / ${use.viewId}`),
   };
 }

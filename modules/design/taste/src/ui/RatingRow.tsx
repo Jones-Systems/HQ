@@ -14,8 +14,9 @@ const SAVED_VISIBLE_MS = 3200;
  * append-only journal, so passing over a step never rates it. A row shows "Saved" only after the snapshot read back
  * the new rating, never on a click alone.
  */
-export function RatingRow({ slot, name, disabled, onRate, labels, anchors }: {
+export function RatingRow({ slot, name, disabled, onRate, labels, anchors, sessionOnly }: {
   readonly slot: RatingSlot; readonly name: string; readonly disabled: boolean;
+  readonly sessionOnly?: boolean;
   readonly onRate: (value: RatingValue) => void;
   readonly labels?: Readonly<Record<RatingValue, string>>;
   readonly anchors?: readonly [string, string];
@@ -63,10 +64,14 @@ export function RatingRow({ slot, name, disabled, onRate, labels, anchors }: {
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
     const inputs = [...(scaleRef.current?.querySelectorAll<HTMLInputElement>('input[type="radio"]') ?? [])];
     const index = inputs.indexOf(document.activeElement as HTMLInputElement);
-    if (index < 0 || event.ctrlKey || event.metaKey || event.altKey) return;
-    if (event.key === 'Enter') {
+    if (index < 0 || event.ctrlKey || event.metaKey || event.altKey || event.shiftKey || event.nativeEvent.isComposing) return;
+    const score = RATING_VALUES.find((value) => String(value) === event.key);
+    if (event.key === 'Enter' || score !== undefined) {
       event.preventDefault();
-      if (!inputs[index]?.checked) inputs[index]?.click();
+      if (event.repeat) return;
+      const input = inputs[score !== undefined ? score - 1 : index];
+      input?.focus();
+      if (!input?.checked) input?.click();
       return;
     }
     const target = scaleFocusTarget(event.key, index, inputs.length);
@@ -86,7 +91,7 @@ export function RatingRow({ slot, name, disabled, onRate, labels, anchors }: {
         {RATING_VALUES.map((value) => <label key={value} className="taste-point hq-press" data-checked={current === value || undefined}
           title={labels?.[value]}>
           <input type="radio" name={name} value={value} checked={current === value}
-            aria-label={labels ? `${slot.label}: ${value}, ${labels[value]}` : `${slot.label}: ${value} of 5`}
+            aria-keyshortcuts={String(value)} aria-label={labels ? `${slot.label}: ${value}, ${labels[value]}` : `${slot.label}: ${value} of 5`}
             onChange={() => { refocus.current = value; onRate(value); }} />
           <span aria-hidden="true">{value}</span>
         </label>)}
@@ -94,7 +99,7 @@ export function RatingRow({ slot, name, disabled, onRate, labels, anchors }: {
       <span className="taste-scale-end">
         {anchors && <span className="taste-anchor" data-end="high" aria-hidden="true">{anchors[1]}</span>}
         {labels && current !== null && <span className="taste-seg-word" aria-hidden="true">{labels[current]}</span>}
-        {saved && <span className="taste-saved hq-enter-fade"><StatusIndicator tone="success" label="Saved" live={false} /></span>}
+        {saved && !sessionOnly && <span className="taste-saved hq-enter-fade"><StatusIndicator tone="success" label="Saved" live={false} /></span>}
       </span>
     </div>
     {slot.history.length > 0 && <span className="taste-history">Re-rated; earlier {previous}</span>}

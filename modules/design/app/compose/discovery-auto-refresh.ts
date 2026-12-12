@@ -31,6 +31,8 @@ export interface DiscoveryEnvLike {
   roots(): readonly unknown[];
   chooseRoot?: () => Promise<void>;
   forget?: () => Promise<void>;
+  subscribeRoots?: (listener: () => void) => () => void;
+  stopEnrollment?: () => void;
 }
 
 export type AutoRefreshedDiscovery<E> = E & { stopAutoRefresh(): void };
@@ -76,8 +78,16 @@ export function withDiscoveryAutoRefresh<E extends DiscoveryEnvLike>(env: E, pol
   };
 
   arm();
+  // Settings can replace a folder, and the first registry-backed root read may finish after mount.
+  const unsubscribe = env.subscribeRoots?.(reconcile);
   const overrides: PropertyDescriptorMap = {
-    stopAutoRefresh: { value: () => { disposed = true; disarm(); }, enumerable: true },
+    stopAutoRefresh: { value: () => {
+      if (disposed) return;
+      disposed = true;
+      unsubscribe?.();
+      disarm();
+      env.stopEnrollment?.();
+    }, enumerable: true },
   };
   // The prototype chain keeps the environment's live `service` getter (it is rebuilt on choose and forget) and keeps
   // `'chooseRoot' in env` true for the view. Only the operations the environment has are overridden.

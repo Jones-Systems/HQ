@@ -1,154 +1,238 @@
-import { Button } from '@hq/ui';
-import { useEffect, useState, useSyncExternalStore } from 'react';
-import type { CSSProperties, KeyboardEvent as ReactKeyboardEvent, ReactNode } from 'react';
-import type { AnnotationId, AnnotationRef } from '../contract.ts';
-import type { AnnotationController } from '../controller.ts';
+import { useEffect, useRef, useState, useSyncExternalStore, type KeyboardEvent, type ReactNode } from 'react';
+import type { AnnotationRef, SourceFrame } from '../contract.ts';
+import type { AnnotationController, ControllerSnapshot } from '../controller.ts';
+import type { DrawKind, Outcome, Tool } from '../editor.ts';
 import type { OverlayFrame } from '../geometry.ts';
-import type { AnchorStatus } from '../resolution.ts';
-import { AnnotationOverlay } from './AnnotationOverlay.tsx';
-import { AnnotationToolbar, toolForKey } from './AnnotationToolbar.tsx';
+import type { MarkTarget } from '../marks.ts';
+import { resolveForCapture, resolveForDisplay } from '../resolution.ts';
+import { AnnotationList } from './AnnotationList.tsx';
+import { AnnotationToolbar, ReviewButton, toolForKey } from './AnnotationToolbar.tsx';
+import { CaptureStage } from './CaptureStage.tsx';
+import { MarkInspector } from './MarkInspector.tsx';
+import './annotations.css';
 
-const STATUS_TEXT: Readonly<Record<AnchorStatus, string>> = {
-  exact: 'Anchored',
-  reflowed: 'Re-found at a new position',
-  changed: 'Element text changed',
-  'frame-mismatch': 'Different viewport width; shown at captured position',
-  missing: 'Not found in this render',
-  'other-version': 'Bound to another version',
-};
-
-function summary(annotation: AnnotationRef): string {
-  const { target } = annotation.anchor;
-  if (target.kind === 'text') return `“${target.quote.replace(/\s+/gu, ' ').trim()}”`;
-  if (target.kind === 'element') return target.path.split(' > ').slice(-2).join(' > ');
-  return annotation.kind[0]!.toUpperCase() + annotation.kind.slice(1);
-}
-
-export interface AnnotationListProps {
-  readonly annotations: readonly AnnotationRef[];
-  readonly revisit: ReadonlySet<string>;
-  readonly statuses: ReadonlyMap<string, AnchorStatus>;
-  readonly selectedId: string | null;
-  readonly readOnly: boolean;
-  readonly revisitOnly: boolean;
-  readonly onRevisitOnly: (value: boolean) => void;
-  readonly onSelect: (id: AnnotationId) => void;
-  readonly onNote: (id: AnnotationId, note: string) => void;
-  readonly onToggleRevisit: (id: AnnotationId) => void;
-  readonly onDelete: (id: AnnotationId) => void;
-}
-
-const row: CSSProperties = { display: 'grid', gridTemplateColumns: '28px 1fr auto', gap: 8, padding: 10, borderBottom: '1px solid var(--line)' };
-
-/** Edits locally and commits once on blur, so one note edit is one undo step. */
-function NoteField({ letter, note, readOnly, onCommit }: { letter: string; note: string; readOnly: boolean; onCommit: (note: string) => void }) {
-  const [draft, setDraft] = useState(note);
-  useEffect(() => setDraft(note), [note]);
-  return <textarea aria-label={`Note for ${letter}`} value={draft} readOnly={readOnly} rows={2} maxLength={4000}
-    onChange={(event) => setDraft(event.target.value)} onBlur={() => { if (draft !== note) onCommit(draft); }}
-    style={{ width: '100%', marginTop: 6, font: 'inherit', color: 'inherit', background: 'var(--hq-surface)', border: '1px solid var(--hq-border-control)', borderRadius: 7, padding: '7px 9px' }} />;
-}
-
-export function AnnotationList(props: AnnotationListProps) {
-  const visible = props.revisitOnly ? props.annotations.filter((a) => props.revisit.has(a.id)) : props.annotations;
-  return <section aria-label="Annotations" style={{ fontSize: 12 }}>
-    <label style={{ display: 'flex', gap: 6, padding: 10, color: 'var(--muted)' }}>
-      <input type="checkbox" checked={props.revisitOnly} onChange={(event) => props.onRevisitOnly(event.target.checked)} />
-      Show Revisit only
-    </label>
-    {visible.length === 0 ? <p style={{ padding: 10, margin: 0 }}>No annotations yet.</p> : null}
-    <ol style={{ listStyle: 'none', margin: 0, padding: 0 }}>
-      {visible.map((annotation) => {
-        const marked = props.revisit.has(annotation.id);
-        const status = props.statuses.get(annotation.id);
-        return <li key={annotation.id} data-letter={annotation.letter} aria-current={props.selectedId === annotation.id ? 'true' : undefined}
-          style={{ ...row, background: props.selectedId === annotation.id ? 'var(--selected)' : undefined }}>
-          <Button size="sm" type="button" onClick={() => props.onSelect(annotation.id)} aria-label={`Select annotation ${annotation.letter}`}>{annotation.letter}</Button>
-          <div style={{ minWidth: 0 }}>
-            <div style={{ overflowWrap: 'anywhere' }}><strong>{annotation.kind}</strong> {summary(annotation)}</div>
-            {status !== undefined && status !== 'exact' ? <div style={{ color: 'var(--muted)' }}>{STATUS_TEXT[status]}</div> : null}
-            <NoteField letter={annotation.letter} note={annotation.note} readOnly={props.readOnly} onCommit={(note) => props.onNote(annotation.id, note)} />
-          </div>
-          <div style={{ display: 'grid', gap: 4, alignContent: 'start' }}>
-            <Button size="sm" type="button" aria-pressed={marked} disabled={props.readOnly} onClick={() => props.onToggleRevisit(annotation.id)}>Revisit</Button>
-            <Button size="sm" type="button" disabled={props.readOnly} onClick={() => props.onDelete(annotation.id)}>Delete</Button>
-          </div>
-        </li>;
-      })}
-    </ol>
-  </section>;
-}
+export { AnnotationList, type AnnotationListProps } from './AnnotationList.tsx';
 
 export interface AnnotationsPanelProps {
   readonly controller: AnnotationController;
-  /** Current display frame of the preview/capture this panel overlays. */
   readonly overlayFrame: OverlayFrame;
-  /** The preview or capture surface, rendered beneath the overlay. */
+  /** Saved screens fit the image, pin every edit to this frame and share the controller's save queue. */
+  readonly sourceFrame?: SourceFrame;
+  readonly durable?: boolean;
+  readonly unavailable?: string;
   readonly children?: ReactNode;
+  readonly header?: ReactNode;
   readonly title?: string;
+  readonly copyText?: (text: string) => Promise<void>;
+  readonly onReviewStart?: () => void;
+  /** Composition supplies the local draft action. The annotations section knows nothing about sending work. */
+  readonly renderRequest?: (mark: AnnotationRef) => ReactNode;
+  /** Structured mockups have an editor of their own. Preserve the region they were drawn against. */
+  readonly mockup?: {
+    readonly summary: (mark: AnnotationRef) => string | null;
+    readonly action: (mark: AnnotationRef | undefined, disabled: string | undefined, select: (id: string) => void) => ReactNode;
+  };
 }
 
-/** Composition entry for root: toolbar, overlaid surface and list over one controller. */
-export function AnnotationsPanel({ controller, overlayFrame, children, title }: AnnotationsPanelProps) {
+export function AnnotationSaveState({ controller, snapshot, durable }: {
+  controller: AnnotationController; snapshot: ControllerSnapshot; durable: boolean;
+}) {
+  if (snapshot.readOnly) return <span role="status">Unsupported annotations · read-only</span>;
+  const { save } = snapshot;
+  const failed = save === 'failed' || save === 'unknown' || save === 'conflict';
+  const message = save === 'unknown' ? 'Save unconfirmed. Check before continuing.'
+    : save === 'conflict' ? 'Saved marks changed elsewhere. Copy your edits before reopening HQ.'
+    : save === 'failed' ? 'Changes could not be saved.'
+    : !durable ? 'Session only' : save === 'saving' ? 'Saving…' : save === 'dirty' ? 'Unsaved changes'
+    : save === 'saved' ? 'Saved on this device' : 'Saves on this device';
+  return <span role="status" className={failed ? 'hqa-error' : 'hqa-muted'}>{message}
+    {(save === 'unknown' || save === 'failed') && <ReviewButton onClick={() => void controller.save().catch(() => undefined)}>
+      {save === 'unknown' ? 'Check save' : 'Try again'}
+    </ReviewButton>}
+  </span>;
+}
+
+function rejection(outcome: Outcome | null): string {
+  if (outcome?.status !== 'rejected') return '';
+  switch (outcome.reason) {
+    case 'empty-gesture': return 'Drag between two different points.';
+    case 'stale-mark': return 'This mark changed. Select it again to edit.';
+    case 'invalid-anchor': return 'The mark could not be placed. Try a shorter stroke.';
+    case 'limit-reached': return 'This version has reached its mark limit.';
+    case 'unavailable': return 'Pick and Cite need a live preview.';
+    case 'nothing-to-undo':
+    case 'nothing-to-redo': return '';
+    default: return 'This change could not be applied to the selected capture.';
+  }
+}
+
+export function AnnotationsPanel(props: AnnotationsPanelProps) {
+  const { controller, overlayFrame, sourceFrame, unavailable, title } = props;
   const snapshot = useSyncExternalStore((listener) => controller.subscribe(listener), () => controller.snapshot, () => controller.snapshot);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [revisitOnly, setRevisitOnly] = useState(false);
-  const [copied, setCopied] = useState<'idle' | 'copied' | 'failed'>('idle');
-  const { editor, readOnly, resolved, pendingNote } = snapshot;
+  const [toolChoice, setToolChoice] = useState<Tool | null>('comment');
+  const [cancel, setCancel] = useState(0);
+  const [focusNote, setFocusNote] = useState(false);
+  const [copyState, setCopyState] = useState<'idle' | 'copied' | 'manual'>('idle');
+  const stage = useRef<HTMLDivElement>(null);
+  const rail = useRef<HTMLElement>(null);
+  const note = useRef<HTMLTextAreaElement>(null);
+  const { editor, resolved, pendingNote } = snapshot;
   const { document } = editor;
+  const { viewport, scroll } = overlayFrame;
+  const frame = sourceFrame ?? snapshot.frame;
+  const bounds = { ...scroll, width: viewport.w, height: viewport.h };
+  const tool = sourceFrame ? toolChoice : editor.tool;
+  const locked = snapshot.readOnly ? 'These annotations use an unsupported or invalid format and are read-only.'
+    : unavailable ?? (!frame || frame.versionId !== document.versionId ? 'The capture is unavailable.'
+      : snapshot.save === 'conflict' ? 'The stored annotations changed.' : snapshot.save === 'unknown' ? 'Check the last save first.' : undefined);
   const revisit = new Set<string>(document.revisit);
-  const statuses = new Map<string, AnchorStatus>(resolved.map((r) => [r.annotation.id, r.status]));
-  // Annotations without a resolution yet are shown at their stored geometry.
-  const shown = document.annotations.map((annotation) => resolved.find((r) => r.annotation === annotation)
-    ?? { annotation, status: 'exact' as const, rects: annotation.anchor.target.kind === 'element' ? [annotation.anchor.target.rect]
-      : annotation.anchor.target.kind === 'text' ? annotation.anchor.target.rects
-        : annotation.anchor.target.kind === 'region' ? [annotation.anchor.target.rect] : [],
-    points: annotation.anchor.target.kind === 'ink' ? annotation.anchor.target.points : [] });
+  const shown = document.annotations.map((mark) => sourceFrame ? resolveForCapture(mark, sourceFrame)
+    : resolved.find((r) => r.annotation === mark) ?? resolveForDisplay(mark, frame ?? mark.anchor));
+  const statuses = new Map(shown.map((item) => [item.annotation.id, item.status]));
+  const selected = document.annotations.find((mark) => mark.id === selectedId);
+  const mismatch = selected && statuses.get(selected.id) === 'other-version';
+  const summary = selected && props.mockup?.summary(selected);
+  const disabled = mismatch ? 'This mark belongs to a different capture.' : locked;
+  const failure = rejection(snapshot.lastOutcome);
 
+  useEffect(() => sourceFrame ? controller.autosave() : undefined, [controller, sourceFrame]);
   useEffect(() => {
-    void controller.refreshResolution();
-  }, [controller, document.annotations, snapshot.frame]);
+    if (!sourceFrame) void controller.refreshResolution();
+  }, [controller, document.annotations, snapshot.frame, sourceFrame]);
+  useEffect(() => {
+    if (focusNote && summary) {
+      rail.current?.querySelector<HTMLElement>('[data-mockup-summary]')?.focus({ preventScroll: true });
+      setFocusNote(false);
+    } else if (focusNote && note.current) {
+      if (selected) stage.current?.querySelector(`svg [data-letter="${selected.letter}"]`)?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
+      note.current.focus();
+      note.current.scrollIntoView?.({ block: 'nearest' });
+      setFocusNote(false);
+    }
+  }, [focusNote, selected, summary]);
+  useEffect(() => { setCopyState('idle'); }, [document]);
 
-  const onKeyDown = (event: ReactKeyboardEvent) => {
+  const selectTool = (next: Tool | null) => {
+    if (locked) return;
+    if (sourceFrame) setToolChoice(next);
+    else controller.selectTool(next);
+    if (next !== null) setSelectedId(null);
+  };
+  const done = () => {
+    setCancel((n) => n + 1);
+    setSelectedId(null);
+    setFocusNote(false);
+    stage.current?.focus();
+  };
+  const choose = (id: string, edit: boolean) => {
+    props.onReviewStart?.();
+    if (rail.current) rail.current.scrollTop = 0;
+    if (tool !== 'comment' && tool !== null) selectTool(null);
+    setSelectedId(id);
+    setFocusNote(edit);
+    if (!edit) stage.current?.focus({ preventScroll: true });
+  };
+  const draw = (kind: DrawKind, points: Parameters<AnnotationController['draw']>[1]) => {
+    if (locked || tool !== kind) return;
+    // Compare and Review can share the same controller. Use this surface's tool and frame at commit time.
+    if (sourceFrame) controller.selectTool(kind);
+    const result = controller.draw(kind, points, undefined, frame);
+    if (result.status === 'applied' && result.created) {
+      setRevisitOnly(false);
+      choose(result.created.id, kind === 'comment' || kind === 'label');
+    }
+  };
+  const reshape = (original: AnnotationRef, target: MarkTarget) => {
+    if (!locked && !props.mockup?.summary(original)) controller.reshape(original, target, frame);
+  };
+  const remove = () => {
+    if (selected && !disabled) { controller.remove(selected.id); done(); }
+  };
+  const onKeyDown = (event: KeyboardEvent) => {
+    if (!event.currentTarget.contains(event.target as Node) || event.defaultPrevented || event.nativeEvent.isComposing) return;
+    if (event.key === 'Escape') {
+      event.preventDefault();
+      if (tool === 'pick' || tool === 'cite') selectTool(null);
+      done();
+      return;
+    }
     const target = event.target as HTMLElement;
-    if (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA') return;
-    if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'z') {
+    if (locked || target.closest('textarea, input, select, [contenteditable=true]')) return;
+    const key = event.key.toLowerCase();
+    if ((event.metaKey || event.ctrlKey) && key === 'z') {
       event.preventDefault();
       if (event.shiftKey) controller.redo();
       else controller.undo();
       return;
     }
-    if (event.metaKey || event.ctrlKey || event.altKey) return;
-    if (event.key === 'Escape') return void controller.selectTool(null);
-    const tool = toolForKey(event.key);
-    if (tool !== undefined) controller.selectTool(editor.tool === tool ? null : tool);
+    if (event.metaKey || event.ctrlKey || event.altKey || event.repeat) return;
+    const next = toolForKey(key);
+    if (key === 'v' || next) {
+      event.preventDefault();
+      if ((next === 'pick' || next === 'cite') && (sourceFrame || !controller.canPickOrCite)) return;
+      selectTool(next && next !== tool ? next : null);
+      stage.current?.focus();
+    }
+  };
+  const copy = async () => {
+    const options = title ? { title } : undefined;
+    try {
+      if (props.copyText) await props.copyText(controller.exportText(options));
+      else if (controller.hasClipboard) await controller.copy(options);
+      else return setCopyState('manual');
+      setCopyState('copied');
+    } catch { setCopyState('manual'); }
   };
 
-  const copy = () => {
-    controller.copy(title === undefined ? undefined : { title }).then(() => setCopied('copied'), () => setCopied('failed'));
-  };
-
-  return <div onKeyDown={onKeyDown} style={{ display: 'grid', gridTemplateColumns: 'minmax(0,1fr) 280px', border: '1px solid var(--line)', borderRadius: 8, overflow: 'hidden' }}>
-    <div style={{ gridColumn: '1 / -1' }}>
-      <AnnotationToolbar tool={editor.tool} liveAvailable={controller.canPickOrCite} canUndo={editor.past.length > 0} canRedo={editor.future.length > 0}
-        readOnly={readOnly} pendingNote={pendingNote} onPendingNote={(note) => controller.setPendingNote(note)} onTool={(tool) => controller.selectTool(tool)}
-        onUndo={() => controller.undo()} onRedo={() => controller.redo()} onCopy={copy} />
-      {readOnly ? <p role="status" style={{ margin: 8 }}>These annotations use an unsupported or invalid format and are read-only.</p> : null}
-      <span role="status" aria-live="polite" style={{ position: 'absolute', width: 1, height: 1, overflow: 'hidden', clip: 'rect(0 0 0 0)' }}>
-        {copied === 'copied' ? 'Annotations copied' : copied === 'failed' ? 'Copy failed' : ''}
-      </span>
+  return <div className="hqa-review" style={{ minWidth: 0 }} onKeyDown={onKeyDown}>
+    {(props.header || sourceFrame) && <div className="hqa-heading">
+      {props.header}
+      {props.mockup?.action(selected, disabled, (id) => { setRevisitOnly(false); choose(id, false); })}
+      <AnnotationSaveState controller={controller} snapshot={snapshot} durable={!!props.durable} />
+    </div>}
+    <AnnotationToolbar tool={tool} liveAvailable={!sourceFrame && controller.canPickOrCite} canUndo={editor.past.length > 0}
+      canRedo={editor.future.length > 0} readOnly={!!locked} disabledReason={locked} editAfterPlacement={!!sourceFrame}
+      pendingNote={pendingNote} onPendingNote={(value) => controller.setPendingNote(value)}
+      onTool={(next) => { selectTool(next); stage.current?.focus(); }}
+      onUndo={() => controller.undo()} onRedo={() => controller.redo()} onCopy={copy} />
+    {failure && <div className="hqa-notice" role="alert">{failure}</div>}
+    {copyState !== 'idle' && <div className="hqa-notice" role="status">
+      {copyState === 'copied' ? 'Annotations copied' : <label>Copy the notes and locations manually
+        <textarea aria-label="Annotation export" readOnly rows={3} onFocus={(event) => event.currentTarget.select()}
+          value={controller.exportText(title ? { title } : undefined)} />
+      </label>}
+      <ReviewButton onClick={() => setCopyState('idle')}>Dismiss</ReviewButton>
+    </div>}
+    <div className="hqa-work">
+      <CaptureStage adaptive={!!sourceFrame} cancel={cancel} stage={stage} bounds={bounds} frame={overlayFrame} tool={tool} resolved={shown}
+        revisit={revisit} selectedId={selected?.id ?? null} selected={mismatch ? undefined : selected}
+        readOnly={!!locked} unavailable={unavailable} onDraw={draw} onReshape={reshape}
+        canReshape={(annotation) => !props.mockup?.summary(annotation)}
+        onErase={(point, radius, original) => {
+          if (locked) return;
+          if (sourceFrame) controller.selectTool('eraser');
+          if (controller.erase(point, radius, frame, original).status === 'applied') props.onReviewStart?.();
+        }}
+        onSelect={(id) => choose(id, false)} onEdit={() => setFocusNote(true)} onClearSelection={done} onDelete={remove}>
+        {props.children}
+      </CaptureStage>
+      <aside ref={rail} className="hqa-rail" aria-label="Review marks">
+        {selected && <MarkInspector key={selected.id} summary={summary} noteRef={note} mark={selected} bounds={bounds} locked={disabled}
+          revisit={revisit.has(selected.id)} onReshape={reshape} onDelete={remove} onDone={done}
+          onToggleRevisit={() => controller.toggleRevisit(selected.id)}
+          onNote={(id, value, group) => controller.setNote(id, value, group)}
+          onFinishNote={() => {
+            if (sourceFrame && controller.snapshot.save === 'dirty') void controller.save().catch(() => undefined);
+          }}>
+          {!disabled && props.renderRequest?.(selected)}
+        </MarkInspector>}
+        <AnnotationList compact summary={props.mockup?.summary} annotations={document.annotations} revisit={revisit} statuses={statuses}
+          selectedId={selected?.id ?? null} readOnly={!!locked} revisitOnly={revisitOnly} onRevisitOnly={setRevisitOnly}
+          onSelect={(id) => choose(id, true)} onNote={(id, value) => controller.setNote(id, value)}
+          onToggleRevisit={(id) => { props.onReviewStart?.(); controller.toggleRevisit(id); }} onDelete={(id) => controller.remove(id)} />
+      </aside>
     </div>
-    <div style={{ position: 'relative', minHeight: 240 }}>
-      {children}
-      <AnnotationOverlay frame={overlayFrame} tool={editor.tool} resolved={shown} revisit={revisit} selectedId={selectedId} readOnly={readOnly}
-        onDraw={(kind, points) => controller.draw(kind, points)}
-        onErase={(point, radius) => controller.erase(point, radius)} onSelect={setSelectedId} />
-    </div>
-    <aside style={{ borderLeft: '1px solid var(--line)', overflow: 'auto', background: 'var(--surface)' }}>
-      <AnnotationList annotations={document.annotations} revisit={revisit} statuses={statuses} selectedId={selectedId} readOnly={readOnly}
-        revisitOnly={revisitOnly} onRevisitOnly={setRevisitOnly} onSelect={setSelectedId}
-        onNote={(id, note) => controller.setNote(id, note)} onToggleRevisit={(id) => controller.toggleRevisit(id)}
-        onDelete={(id) => controller.remove(id)} />
-    </aside>
   </div>;
 }

@@ -61,7 +61,7 @@ function parsePanel(value: unknown): Panel | null {
   if (!record(value) || !exactKeys(value, ['id', 'role', 'source', 'viewport', 'presetId', 'width', 'scroll'])) return null;
   const id = parsePanelId(value.id);
   const source = parseSource(value.source);
-  const viewport = parseViewport(value.viewport);
+  const viewport = parseViewport(value.viewport, source?.kind);
   const scroll = parseScroll(value.scroll);
   const role = PANEL_ROLES.find((item) => item === value.role);
   const width = value.width;

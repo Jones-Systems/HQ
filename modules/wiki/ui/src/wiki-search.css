@@ -1,4 +1,4 @@
-/* Wiki search results page: live query field, repository chips, "Go to" matches, hits and the progress line. Scoped under
+/* Wiki search results page: repository chips, "Go to" matches, hits and the progress line. Scoped under
    .wiki-view; motion uses the shared duration, easing and stagger tokens. */
 
 .wiki-view .wiki-linklist,
@@ -13,7 +13,8 @@
   display: flex;
   flex-direction: column;
   gap: var(--hq-space-md);
-  max-width: 860px;
+  max-width: 800px;
+  margin-inline: auto;
 }
 
 .wiki-view .wiki-search-head {
@@ -35,38 +36,9 @@
   font: var(--hq-type-body);
 }
 
-.wiki-view .wiki-query {
-  position: relative;
-  display: flex;
-  align-items: center;
-}
-
-.wiki-view .wiki-query-icon {
-  position: absolute;
-  left: var(--hq-space-md);
-  width: 18px;
-  height: 18px;
-  color: var(--hq-text-muted);
-  pointer-events: none;
-}
-
-.wiki-view .wiki-query-input {
-  flex: 1 1 auto;
-  width: 100%;
-  min-height: var(--hq-size-control-lg);
-  padding: 0 var(--hq-space-md) 0 36px;
-  font: 400 15px/22px var(--hq-font-family-sans);
-  transition: border-color var(--hq-duration-fast) var(--hq-ease-standard);
-}
-
-.wiki-view .wiki-query-input:hover {
-  border-color: var(--hq-border-control-hover);
-}
-
-.wiki-view .wiki-query-input:focus-visible {
-  border-color: var(--hq-focus);
-  outline: 2px solid var(--hq-focus);
-  outline-offset: 1px;
+.wiki-view .wiki-exact {
+  color: var(--hq-accent-text);
+  font: var(--hq-type-small);
 }
 
 .wiki-view .wiki-repo-chips {
@@ -202,21 +174,14 @@
   border-bottom: 0;
 }
 
-/* The first eight hits rise in with a stagger when they appear; later swaps do not move. */
-.wiki-view .wiki-hit:nth-child(-n+8) {
-  animation: wiki-rise var(--hq-duration-slow) var(--hq-ease-enter) both;
+.wiki-view .wiki-hit:focus-within {
+  background: var(--hq-surface-hover);
 }
-
-.wiki-view .wiki-hit:nth-child(2) { animation-delay: var(--hq-motion-stagger); }
-.wiki-view .wiki-hit:nth-child(3) { animation-delay: calc(var(--hq-motion-stagger) * 2); }
-.wiki-view .wiki-hit:nth-child(4) { animation-delay: calc(var(--hq-motion-stagger) * 3); }
-.wiki-view .wiki-hit:nth-child(5) { animation-delay: calc(var(--hq-motion-stagger) * 4); }
-.wiki-view .wiki-hit:nth-child(6) { animation-delay: calc(var(--hq-motion-stagger) * 5); }
-.wiki-view .wiki-hit:nth-child(7) { animation-delay: calc(var(--hq-motion-stagger) * 6); }
-.wiki-view .wiki-hit:nth-child(8) { animation-delay: calc(var(--hq-motion-stagger) * 7); }
 
 .wiki-view .wiki-hit-title {
   align-self: flex-start;
+  max-width: 100%;
+  overflow-wrap: anywhere;
   color: var(--hq-text);
   font: var(--hq-type-title);
   letter-spacing: var(--hq-type-title-tracking);

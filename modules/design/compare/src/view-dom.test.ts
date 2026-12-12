@@ -52,7 +52,234 @@ afterEach(() => {
   cleanup();
   toastStore.dismiss();
   vi.restoreAllMocks();
+  vi.unstubAllGlobals();
   document.documentElement.removeAttribute('data-hq-motion');
+});
+
+describe('short comparison stages', () => {
+  it('fits a newly focused side before observer delivery, then refits on reflow without changing its pin', async () => {
+    let resize: (entries: { contentRect: { width: number; height: number } }[]) => void;
+    vi.stubGlobal('ResizeObserver', class {
+      readonly update: typeof resize;
+      constructor(update: typeof resize) { this.update = update; }
+      observe(target: Element) { if (target.classList.contains('cmp-stage')) resize = this.update; }
+      disconnect() {}
+    });
+    vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(580);
+    vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(106);
+    const { controller } = sample();
+    await show(controller, { mode: 'before-after', renderOverlay: ({ scale }) => String(scale) });
+    const saved = controller.getSnapshot().comparison;
+    const surface = () => document.querySelector<HTMLElement>('[data-before-after] .cmp-scroller')!;
+    surface().focus();
+    fireEvent.keyDown(surface(), { key: 'b' });
+    expect(document.activeElement).toBe(surface());
+    expect(panelEl('b').contains(surface())).toBe(true);
+    const height = () => Number.parseFloat(surface().style.height);
+    expect(height()).toBeGreaterThan(0);
+    expect(height()).toBeLessThanOrEqual(104);
+    act(() => resize([{ contentRect: { width: 540, height: 82 } }]));
+    expect(height()).toBeCloseTo(80);
+    expect(Number(surface().querySelector('.cmp-overlay')?.textContent)).toBeCloseTo(80 / phone.h);
+    const size = screen.getByLabelText('Capture size');
+    fireEvent.change(size, { target: { value: 'actual' } });
+    expect(screen.getByRole('group', { name: 'Pan Candidate at 100%' }).tabIndex).toBe(0);
+    act(() => resize([{ contentRect: { width: 540, height: 134 } }]));
+    expect(height()).toBe(phone.h);
+    fireEvent.change(size, { target: { value: 'fit' } });
+    expect(height()).toBeCloseTo(132);
+    expect(controller.getSnapshot().comparison).toBe(saved);
+  });
+
+  it('keeps pair instructions linked to each slider and returns focus from compact tips without changing the preview', async () => {
+    const { controller } = sample();
+    await show(controller, { mode: 'swipe' });
+    const saved = controller.getSnapshot().comparison;
+    for (const [label, instructions] of [['Swipe tips', /Drag the divider/], ['Crossfade tips', /Reduced motion is on/]] as const) {
+      if (label === 'Crossfade tips') fireEvent.click(button('Crossfade'));
+      const slider = sliderEl();
+      const tips = button(label);
+      expect(describedBy(slider)).toMatch(instructions);
+      tips.focus();
+      fireEvent.click(tips);
+      const dialog = screen.getByRole('dialog', { name: label });
+      expect(dialog.textContent).toBe(describedBy(slider));
+      fireEvent.keyDown(dialog, { key: 'Escape' });
+      expect(document.activeElement).toBe(tips);
+      expect(sliderEl()).toBe(slider);
+      fireEvent.keyDown(slider, { key: 'ArrowRight' });
+      expect(slider.getAttribute('aria-valuetext')).toContain('51%');
+    }
+    expect(controller.getSnapshot().comparison).toBe(saved);
+  });
+});
+
+describe('100% pair inspection', () => {
+  const stage = () => document.querySelector<HTMLElement>('.cmp-stage')!;
+  const page = () => stage().querySelector<HTMLElement>('.cmp-scroller')!;
+  const size = (value: 'actual' | 'fit') => fireEvent.change(screen.getByLabelText('Capture size'), { target: { value } });
+  const pan = (x: number, y: number) => { stage().scrollLeft = x; stage().scrollTop = y; };
+  const position = () => [stage().scrollLeft, stage().scrollTop, page().scrollTop];
+
+  it('carries the current pan through B, both edges of a peek and a blend, leaving each saved page at its own scroll', async () => {
+    const { controller, storage } = sample();
+    await show(controller, { mode: 'before-after' });
+    size('actual');
+    pan(74, 209);
+    fireEvent.scroll(page(), { target: { scrollTop: 345 } });
+    await act(async () => {
+      controller.scroll(b, { x: 0, y: 678 });
+      await controller.save();
+    });
+    const saved = controller.getSnapshot().comparison;
+    stage().focus();
+    fireEvent.keyDown(stage(), { key: 'b' });
+    expect(document.activeElement).toBe(stage());
+    expect(position()).toEqual([74, 209, 678]);
+    pan(101, 256);
+    fireEvent.keyDown(stage(), { key: ' ' });
+    expect(document.activeElement).toBe(stage());
+    expect(position()).toEqual([101, 256, 345]);
+    pan(108, 264);
+    fireEvent.keyUp(stage(), { key: ' ' });
+    expect(document.activeElement).toBe(stage());
+    expect(position()).toEqual([108, 264, 678]);
+    const fade = button('Crossfade');
+    fade.focus();
+    fireEvent.click(fade);
+    expect(position()).toEqual([108, 264, 678]);
+    pan(99, 211);
+    fireEvent.scroll(page(), { target: { scrollTop: 901 } });
+    fireEvent.click(fade);
+    expect(document.activeElement).toBe(fade);
+    expect(position()).toEqual([99, 211, 678]);
+    fireEvent.scroll(page());
+    expect(controller.getSnapshot().comparison).toBe(saved);
+    expect(controller.getSnapshot().dirty).toBe(false);
+    expect(storage.writes).toHaveLength(1);
+  });
+
+  it('retains separate Swipe pan and page offsets across Crossfade, then discards them for a new pin and Fit', async () => {
+    const { controller } = sample();
+    await show(controller, { mode: 'swipe' });
+    const original = controller.getSnapshot().comparison;
+    size('actual');
+    pan(79, 298);
+    page().scrollTop = 412;
+    fireEvent.click(button('Crossfade'));
+    expect(position()).toEqual([79, 298, 412]);
+    pan(116, 321);
+    page().scrollTop = 527;
+    fireEvent.click(button('Crossfade'));
+    expect(position()).toEqual([116, 321, 527]);
+    expect(controller.getSnapshot().comparison).toBe(original);
+    expect(controller.getSnapshot().dirty).toBe(false);
+    fireEvent.change(screen.getByLabelText('Candidate version'), { target: { value: 'home-v3' } });
+    await settle();
+    expect(position()).toEqual([0, 0, 0]);
+    pan(80, 220);
+    size('fit');
+    size('actual');
+    expect(position()).toEqual([0, 0, 0]);
+  });
+
+  it('drops the pan when the other pin changes viewport and never copies it to the mismatched side', async () => {
+    const { controller } = sample();
+    await show(controller, { mode: 'before-after' });
+    size('actual');
+    pan(56, 178);
+    act(() => controller.applyPreset(b, 'laptop'));
+    await settle();
+    expect(position()).toEqual([0, 0, 0]);
+    pan(102, 300);
+    fireEvent.keyDown(stage(), { key: 'b' });
+    expect(page().style.width).toBe('1440px');
+    expect(position()).toEqual([0, 0, 0]);
+  });
+});
+
+describe('responsive strip', () => {
+  function observeStrip() {
+    let measure: () => void;
+    vi.stubGlobal('ResizeObserver', class {
+      readonly update: () => void;
+      constructor(update: () => void) { this.update = update; }
+      observe(element: Element) { if (element.classList.contains('cmp-strip')) measure = this.update; }
+      disconnect() {}
+    });
+    return (width: number) => {
+      const strip = document.querySelector<HTMLElement>('.cmp-strip')!;
+      Object.defineProperty(strip, 'clientWidth', { configurable: true, value: width });
+      act(() => measure());
+      return strip;
+    };
+  }
+
+  it('fits both 520px panels to the measured strip, keeping scale and explicit resizes separate', async () => {
+    const measure = observeStrip();
+    const data = sampleCatalogData();
+    const panels = data.versions.slice(0, 2).map((version, i) => ({
+      id: i === 0 ? a : b, role: i === 0 ? 'baseline' as const : 'candidate' as const,
+      width: 520, source: staticSource(version.captures[1]), viewport: version.captures[1].viewport,
+    }));
+    const controller = createCompareController(createComparison(comparisonId('responsive'), projectId('sample-project'), panels),
+      { catalog: createFakeCatalog(data), captures: createFakeCaptureImages() });
+    await show(controller);
+    const saved = controller.getSnapshot().comparison;
+    const size = screen.getByLabelText('Capture size') as HTMLSelectElement;
+    const widths = () => [panelEl('a').style.width, panelEl('b').style.width];
+    measure(1160);
+    expect(widths()).toEqual(['574px', '574px']);
+    measure(648);
+    expect(widths()).toEqual(['318px', '318px']);
+    expect(screen.queryByRole('group', { name: 'Panel navigation' })).toBeNull();
+    fireEvent.change(size, { target: { value: 'actual' } });
+    expect(widths()).toEqual(['520px', '520px']);
+    expect(screen.getByRole('group', { name: 'Pan Candidate at 100%' }).tabIndex).toBe(0);
+    expect([...document.querySelectorAll<HTMLElement>('.cmp-source')].map((source) => source.style.transform))
+      .toEqual(['scale(1)', 'scale(1)']);
+    fireEvent.change(size, { target: { value: 'fit' } });
+    expect(screen.queryByRole('group', { name: 'Pan Candidate at 100%' })).toBeNull();
+    expect(controller.getSnapshot().comparison).toBe(saved);
+    expect(controller.getSnapshot().dirty).toBe(false);
+    const handle = screen.getByRole('separator', { name: 'Resize panel 1' });
+    fireEvent.keyDown(handle, { key: 'ArrowRight', shiftKey: true });
+    expect(widths()).toEqual(['382px', '318px']);
+    expect(handle.getAttribute('aria-valuenow')).toBe('382');
+    expect(size.value).toBe('custom');
+    expect(controller.getSnapshot().comparison.panels[1]).toBe(saved.panels[1]);
+    fireEvent.change(size, { target: { value: 'fit' } });
+    expect(widths()).toEqual(['318px', '318px']);
+    fireEvent.change(size, { target: { value: 'custom' } });
+    expect(widths()).toEqual(['382px', '520px']);
+  });
+
+  it('moves one panel at a time, follows free scrolling, and retires navigation when all panels fit', async () => {
+    const measure = observeStrip();
+    const { controller } = sample();
+    await show(controller);
+    const strip = measure(648);
+    const scroll = vi.fn();
+    Object.defineProperty(strip, 'scrollTo', { value: scroll });
+    Object.defineProperty(strip, 'scrollLeft', { value: 0, writable: true });
+    const next = button('Next panel');
+    const previous = button('Previous panel');
+    expect(previous.getAttribute('aria-disabled')).toBe('true');
+    fireEvent.click(previous);
+    expect(scroll).not.toHaveBeenCalled();
+    fireEvent.click(next);
+    expect(scroll).toHaveBeenCalledWith({ left: 330, behavior: 'auto' });
+    fireEvent.scroll(strip, { target: { scrollLeft: 330 } });
+    expect(next.getAttribute('aria-disabled')).toBe('true');
+    expect(screen.getByText('2–3 / 3')).toBeTruthy();
+    fireEvent.click(previous);
+    expect(scroll).toHaveBeenLastCalledWith({ left: 0, behavior: 'auto' });
+    fireEvent.scroll(strip, { target: { scrollLeft: 220 } });
+    expect(screen.getByText('2 / 3')).toBeTruthy();
+    measure(1160);
+    expect(screen.queryByRole('group', { name: 'Panel navigation' })).toBeNull();
+    expect(controller.getSnapshot().dirty).toBe(false);
+  });
 });
 
 describe('mode switching', () => {
@@ -152,6 +379,46 @@ describe('swipe divider', () => {
     expect(slider.getAttribute('aria-label')).toBe('Swipe divider between baseline and candidate');
     expect(slider.tabIndex).toBe(0);
     expect(describedBy(slider)).toMatch(/arrow keys/);
+  });
+
+  it('reveals the focused knob inside both local clips while keeping the mask exact and the page at its reading height', async () => {
+    const { controller, slider } = await swiping();
+    const saved = controller.getSnapshot().comparison;
+    fireEvent.change(screen.getByLabelText('Capture size'), { target: { value: 'actual' } });
+    const stage = slider.closest<HTMLElement>('.cmp-stage')!;
+    const page = slider.closest<HTMLElement>('.cmp-scroller')!;
+    const knob = slider.querySelector<HTMLElement>('.cmp-swipe-knob')!;
+    const candidate = document.querySelector<HTMLElement>('[data-layer="candidate"]')!;
+    // Simulate a document wider than its viewport, in a stage smaller than either one.
+    Object.defineProperties(stage, { clientWidth: { value: 160 }, clientHeight: { value: 150 }, clientLeft: { value: 0 }, clientTop: { value: 0 } });
+    Object.defineProperties(page, { clientWidth: { value: 390 }, scrollWidth: { value: 650 }, clientLeft: { value: 0 } });
+    vi.spyOn(stage, 'getBoundingClientRect').mockReturnValue(new DOMRect(70, 50, 160, 150));
+    vi.spyOn(page, 'getBoundingClientRect').mockImplementation(() => new DOMRect(82 - stage.scrollLeft, 58 - stage.scrollTop, 390, 844));
+    vi.spyOn(knob, 'getBoundingClientRect').mockImplementation(() => {
+      const box = page.getBoundingClientRect();
+      const x = Math.min(628, Math.max(22, Number(slider.getAttribute('aria-valuenow')) * 6.5));
+      return new DOMRect(box.left + x - page.scrollLeft - 16, box.top + 406, 32, 32);
+    });
+    slider.focus();
+    page.scrollTop = 340;
+    const check = (key: string, expected: number) => {
+      fireEvent.keyDown(slider, { key });
+      expect(document.activeElement).toBe(slider);
+      expect(candidate.style.clipPath).toBe(`inset(0 0 0 ${expected}%)`);
+      const box = knob.getBoundingClientRect();
+      expect(box.left).toBeGreaterThanOrEqual(Math.max(70, page.getBoundingClientRect().left) + 4);
+      expect(box.right).toBeLessThanOrEqual(Math.min(230, page.getBoundingClientRect().right) - 4);
+      expect(box.top).toBeGreaterThanOrEqual(54);
+      expect(box.bottom).toBeLessThanOrEqual(196);
+      expect(page.scrollTop).toBe(340);
+    };
+    check('End', 100);
+    stage.scrollLeft = 0;
+    check('ArrowLeft', 99);
+    check('Home', 0);
+    stage.scrollLeft = 150;
+    check('Home', 0);
+    expect(controller.getSnapshot().comparison).toBe(saved);
   });
 
   it('moves 1% on the arrow keys, 10% with Shift, and clamps at both ends', async () => {

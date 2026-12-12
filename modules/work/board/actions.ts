@@ -52,8 +52,12 @@ export function changeStatus(store: WorkStore, feedback: Feedback, item: Pick<It
 function reportUndo(feedback: Feedback, outcome: UndoOutcome, label: string): void {
   if (outcome.status === 'undone') feedback.push({ message: `Undone: ${label}`, meta: PLANNING_ONLY_META, tone: 'info' });
   else if (outcome.status === 'refused') feedback.push({ message: outcome.message, tone: 'warning' });
-  else if (outcome.status === 'unconfirmed') feedback.push({ message: UNCONFIRMED_TOAST, tone: 'warning' });
-  else if (outcome.status === 'failed') {
+  else if (outcome.status === 'unconfirmed') {
+    // A pending save and the Undo waiting on it can report the same lost reply.
+    if (!feedback.getState().some((toast) => toast.message === UNCONFIRMED_TOAST)) {
+      feedback.push({ message: UNCONFIRMED_TOAST, tone: 'warning' });
+    }
+  } else if (outcome.status === 'failed') {
     const message = failureMessage(outcome.error);
     if (message) feedback.push({ message: `Not undone. ${message}`, tone: 'warning' });
   }
@@ -64,9 +68,11 @@ export async function undoLatest(store: WorkStore, feedback: Feedback): Promise<
   const entry = store.getState().undo.at(-1);
   // Name the change in the words its own toast used; the core's entry label is generic.
   const label = entry && (feedback.getState().find((toast) => toast.undoId === entry.id)?.message ?? entry.label);
-  if (entry) feedback.dismissUndo(entry.id);
   const outcome = await store.undo();
-  if (entry) reportUndo(feedback, outcome, label!);
+  if (entry) {
+    if (!store.getState().undo.some((e) => e.id === entry.id)) feedback.dismissUndo(entry.id);
+    reportUndo(feedback, outcome, label!);
+  }
   return outcome;
 }
 

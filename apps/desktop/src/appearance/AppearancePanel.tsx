@@ -11,10 +11,10 @@ export function AppearancePanel({ headingId, appearance, onAppearanceChange, pal
   palette?: PaletteController; dark: boolean;
 }) {
   return <>
-    <SettingsHeading id={headingId} title="Appearance">Choose a light or dark workspace, or follow your device, and pick the colors HQ uses when it is dark. Captured designs, previews and artwork keep their own appearance.</SettingsHeading>
+    <SettingsHeading id={headingId} title="Appearance">Choose a theme or follow your device. Edit light and dark colors independently. Captures, previews and artwork keep their original colors.</SettingsHeading>
     <Panel>
-      <Row title="Color theme" description="System follows changes to your device’s appearance.">
-        <div className="theme-tiles-wrap"><ThemeTiles appearance={appearance} onChange={onAppearanceChange} {...(palette ? { colors: palette.colors } : {})} /></div>
+      <Row id="settings-anchor-theme" title="Color theme" description="System follows changes to your device’s appearance.">
+        <div className="theme-tiles-wrap"><ThemeTiles appearance={appearance} onChange={onAppearanceChange} {...(palette ? { colors: palette.colors, lightOverrides: palette.light.overrides } : {})} /></div>
       </Row>
     </Panel>
     {palette && <PaletteSettings palette={palette} dark={dark} />}

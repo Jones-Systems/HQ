@@ -2,17 +2,18 @@ import { expect, it, vi } from 'vitest';
 import { createReceiver, type Binding, type Ledger } from './receiver';
 import type { JonesHandoff } from '@hq/contracts/jones-code';
 const identity = { hostId: 'host', receiverId: 'receiver', fingerprint: 'fp' } as Binding['identity'];
+const existing = { threadId: 'thread-private', projectId: 'project-private', createdAt: '2026-01-01T00:00:00.000Z' };
 const handoff = { schema: 'hq.design.handoff/v1', dispatchId: 'dispatch', attemptId: 'attempt', idempotencyKey: 'attempt', packet: { packetId: 'packet', packetDigest: `sha256:${'a'.repeat(64)}` }, packetBody: { proposal: 'Change the heading' }, destination: { destinationId: 'destination', ...identity, threadRef: null, model: null }, fallback: 'forbidden', confirmedAt: '2026-01-01T00:00:00.000Z' } as JonesHandoff;
 const launchReply = (extra: Record<string, unknown> = {}) => ({ threadId: 'created', projectId: 'project-private', modelSelection: { instanceId: 'provider', model: 'model' }, runId: 'run', status: 'running', initialMessage: 'accepted', preparation: 'left_preparation', ...extra });
 const lookupReply = (extra: Record<string, unknown> = {}) => {
   const launched = extra.state === 'launched', claimed = extra.claimed === true;
   return { clientRequestId: 'attempt', state: 'absent', basis: launched ? 'receipt' : 'none', threadId: launched ? 'created' : null, requestDigest: claimed ? 'a'.repeat(64) : null, claimed, threadDeleted: false, initialMessage: 'unknown', runId: null, runStatus: null, preparation: 'not_applicable', workspace: null, reason: null, ...extra };
 };
-function fixture(mode: Binding['mode'] = 'new-thread') {
+function fixture(mode: Binding['mode'] = 'new-thread', overrides: Partial<Binding> = {}) {
   let ledger: Ledger = {}, session = 'session-a', failWrite = false;
-  const binding: Binding = { locator: 'destination', label: 'Fixture', mode, projectId: 'project-private', ...(mode === 'existing-thread' ? { threadId: 'thread-private' } : {}), identity, model: null };
+  const binding: Binding = { locator: 'destination', label: 'Fixture', mode, projectId: 'project-private', ...(mode === 'existing-thread' ? { threadId: existing.threadId, threadCreatedAt: existing.createdAt } : {}), identity, model: null, ...overrides };
   const call = vi.fn(async (tool: string, _params: Record<string, unknown>): Promise<unknown> => {
-    if (tool === 't3_thread_read') return { thread: { threadId: 'thread-private' }, items: [], recentRuns: [], hasMore: false };
+    if (tool === 't3_thread_read') return { thread: existing, items: [], recentRuns: [], hasMore: false };
     if (tool === 't3_queue_list') return { items: [], nextCursor: null };
     return launchReply();
   });
@@ -60,11 +61,50 @@ it('fences only new-thread in the original OAuth session', async () => {
   expect(await f.receiver.lookup('destination', 'attempt')).toMatchObject({ kind: 'unavailable' }); expect(f.call).toHaveBeenCalledTimes(count);
 });
 it('uses queue mode for existing threads and keeps absence nonauthoritative', async () => {
-  const f = fixture('existing-thread'); f.call.mockImplementation(async tool => tool === 't3_thread_send' ? { threadId: 'thread-private', runId: 'run', messageId: 'message', status: 'queued', delivery: 'queued' } : tool === 't3_queue_list' ? { items: [], nextCursor: null } : { thread: { threadId: 'thread-private' }, items: [], recentRuns: [], hasMore: false });
+  const f = fixture('existing-thread'); f.call.mockImplementation(async tool => tool === 't3_thread_send' ? { threadId: 'thread-private', runId: 'run', messageId: 'message', status: 'queued', delivery: 'queued' } : tool === 't3_queue_list' ? { items: [], nextCursor: null } : { thread: existing, items: [], recentRuns: [], hasMore: false });
   expect(await f.receiver.send('destination', handoff)).toMatchObject({ kind: 'held' });
-  expect(f.call.mock.calls.find(([tool]) => tool === 't3_thread_send')?.[1]).toMatchObject({ mode: 'queue', clientRequestId: 'attempt' });
+  expect(f.call.mock.calls.find(([tool]) => tool === 't3_thread_send')?.[1]).toMatchObject({ threadId: existing.threadId, expectedThreadCreatedAt: existing.createdAt, mode: 'queue', clientRequestId: 'attempt' });
   expect(await f.receiver.lookup('destination', 'attempt')).toEqual({ kind: 'not-found' });
   const count = f.call.mock.calls.length; expect(await f.receiver.fence('destination', 'attempt')).toMatchObject({ kind: 'unavailable' }); expect(f.call).toHaveBeenCalledTimes(count);
+});
+it.each([
+  { projectId: 'wrong-project' },
+  { createdAt: '2026-01-01T00:00:01.000Z' },
+  { createdAt: undefined },
+])('refuses a changed existing-thread identity before reserving or sending (%j)', async change => {
+  const f = fixture('existing-thread');
+  f.call.mockResolvedValue({ thread: { ...existing, ...change }, items: [], recentRuns: [], hasMore: false });
+  expect(await f.receiver.send('destination', handoff)).toMatchObject({ kind: 'rejected' });
+  expect(f.ledger()).toEqual({});
+  expect(f.call.mock.calls.map(([tool]) => tool)).toEqual(['t3_thread_read']);
+});
+it('keeps legacy unpinned existing-thread bindings closed for delivery', async () => {
+  const f = fixture('existing-thread', { threadCreatedAt: undefined });
+  expect(await f.receiver.send('destination', handoff)).toMatchObject({ kind: 'rejected' });
+  expect(f.call).not.toHaveBeenCalled();
+});
+it('never attributes a recycled thread’s queue or evidence to the original attempt', async () => {
+  const f = fixture('existing-thread');
+  f.call.mockImplementationOnce(async () => ({ thread: existing, items: [], recentRuns: [], hasMore: false }))
+    .mockResolvedValueOnce({ threadId: existing.threadId, runId: 'run', messageId: 'message', status: 'queued', delivery: 'queued' });
+  expect(await f.receiver.send('destination', handoff)).toMatchObject({ kind: 'held' });
+  f.call.mockClear();
+  f.call.mockResolvedValue({ thread: { ...existing, createdAt: '2026-01-02T00:00:00Z' },
+    items: [{ runId: 'run', sourceThreadId: existing.threadId, visibility: 'local', type: 'assistant_message',
+      text: 'Unrelated result', updatedAt: '2026-01-02T00:00:01Z' }], recentRuns: [], hasMore: false });
+  expect(await f.receiver.lookup('destination', 'attempt')).toMatchObject({ kind: 'unavailable' });
+  expect(await f.receiver.readEvidence('destination', 'attempt', { dispatchId: 'dispatch', attemptId: 'attempt', receiptId: 'jcs1:run' })).toMatchObject({ kind: 'unavailable' });
+  expect(f.call.mock.calls.map(([tool]) => tool)).toEqual(['t3_thread_read', 't3_thread_read']);
+});
+it('keeps the original existing-thread reservation after an uncertain queue reply', async () => {
+  const f = fixture('existing-thread');
+  f.call.mockImplementation(async tool => {
+    if (tool === 't3_thread_read') return { thread: existing, items: [], recentRuns: [], hasMore: false };
+    throw Error('timeout after write');
+  });
+  await expect(f.receiver.send('destination', handoff)).rejects.toThrow('timeout after write');
+  await expect(f.receiver.send('destination', handoff)).rejects.toThrow('already reserved');
+  expect(f.call.mock.calls.filter(([tool]) => tool === 't3_thread_send')).toHaveLength(1);
 });
 it.each(['not_applicable', 'left_preparation', 'in_progress', 'unscheduled', 'unknown_effect'])('preserves preparation state %s in a held launch', async preparation => {
   const f = fixture(); f.call.mockResolvedValue(launchReply({ initialMessage: 'pending', preparation }));
@@ -86,7 +126,7 @@ it('rejects contradictory no-effect and never upgrades a failed fence', async ()
 });
 it('maps queue markers and refuses ambiguous duplicate or overflowing observations', async () => {
   const f = fixture('existing-thread');
-  const thread = { threadId: 'thread-private' };
+  const thread = existing;
   f.call.mockImplementation(async tool => tool === 't3_thread_send' ? { threadId: 'thread-private', runId: 'run', messageId: 'message', status: 'queued', delivery: 'queued' } : { thread, items: [], recentRuns: [], hasMore: false });
   await f.receiver.send('destination', handoff);
   const text = `HQ-HANDOFF/1 attempt ${f.ledger().attempt!.wireDigest}\n${JSON.stringify(handoff)}`;

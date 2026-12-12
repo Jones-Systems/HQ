@@ -25,12 +25,24 @@
 /* Provenance stays visible without exposing source paths or implementation lanes. */
 .hqd-compose-frame { position: absolute; inset: 0; display: flex; flex-direction: column; }
 .hqd-compose-provenance {
-  flex: none; display: flex; gap: 8px; align-items: flex-start; padding: 8px 20px;
+  flex: none; display: flex; flex-wrap: wrap; gap: 4px 8px; align-items: center; padding: 3px 16px;
   color: var(--hqd-muted); border-bottom: 1px solid var(--hqd-line); background: var(--hqd-surface); font-size: 12px;
 }
+.hqd-compose-provenance:empty { display: none; }
+.hqd-compose-provenance [data-hqd-sample-note] + button { margin-inline-start: auto; }
+.hqd-data-details { width: min(21rem, 88vw); max-height: min(60vh, 32rem); overflow: auto; padding: 14px 16px; font: var(--hq-type-body); overflow-wrap: anywhere; }
+.hqd-data-details ul { margin: 6px 0 0; padding-inline-start: 17px; color: var(--hq-text-muted); line-height: 1.5; }
+.hqd-data-details li + li { margin-block-start: 6px; }
 .hqd-about-data { min-width: 0; margin-left: auto; }
+.hqd-sample-note { color: var(--hqd-muted); }
+.hqd-compose-provenance:has([data-hqd-sample-note]) { container: sample-banner / inline-size; }
+@container sample-banner (max-width: 42em) {
+  .hqd-sample-note > span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .hqd-sample-note::first-letter { text-transform: uppercase; }
+}
+.hqd-session-wait { margin: 24px; color: var(--hqd-muted); }
 /* The project a Review or Requests section works on; it leads the provenance row. */
-.hqd-project-scope { display: inline-flex; align-items: center; gap: 8px; min-width: 0; max-width: min(360px, 60%); padding: 1px 0; }
+.hqd-project-scope { display: inline-flex; align-items: center; gap: 8px; min-width: 0; max-width: min(520px, 100%); padding: 1px 0; }
 .hqd-project-scope-label { font: 500 11px/16px var(--hq-font-family-mono, ui-monospace, monospace); letter-spacing: .06em; text-transform: uppercase; }
 .hqd-project-scope-name { min-width: 0; overflow: hidden; color: var(--hqd-text); font-weight: 600; white-space: nowrap; text-overflow: ellipsis; }
 .hqd-project-scope-change {
@@ -52,3 +64,12 @@
 
 /* The Requests and Runs page (`.hqd-request-*`, `.hqd-page-heading`, `.hqd-empty-state`, `.hqd-section-notice` and the
  * return chips) is styled by sections/requests/request-page.css, which loads with those sections. */
+
+/* The interactive panel under Projects stands apart from the gallery above it. */
+.hqd-compose-body > .hqw-panel { margin-top: 28px; }
+
+/* An empty view says why and offers the one next step, left-aligned in the place its content will be. */
+.hqd-chrome .hqd-empty-guide { display: grid; justify-items: start; gap: var(--hq-space-sm, 8px); max-width: 60ch; padding: var(--hq-space-lg, 16px); border: 1px dashed var(--hqd-line); border-radius: var(--hq-radius-md, 8px); }
+.hqd-chrome .hqd-empty-guide p { margin: 0; }
+.hqd-chrome .hqd-empty-guide p + p { color: var(--hqd-muted); }
+.hqd-chrome .hqd-empty-hint { color: var(--hqd-muted); }

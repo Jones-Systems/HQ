@@ -1,4 +1,5 @@
-import { StorageConflictError, type ImportId, type ImportSource, type ProjectId, type RecordId } from './contract.ts';
+import { StorageConflictError, type ImportId, type ImportSource, type ProjectId, type RecordId, type VersionId, type ViewId } from './contract.ts';
+import { checkPng } from './media.ts';
 import { createBundle, createDraftBackup, serializeBundle, type Bundle, type BundleCoverage, type BundleKind } from './bundle.ts';
 import {
   applyImport, listImports, listOpenConflicts, planImport, resolveConflict, StoredSchemaError, undoImport,
@@ -8,13 +9,14 @@ import {
 /**
  * Framework-free controller for the Imports surface. Root injects the
  * capabilities; a missing capability is shown as unavailable, never faked.
- * Everything added for the Choose → Review → Done flow is view state: it
- * describes what the surface shows and says, and never changes what the
- * importer plans, writes or undoes.
+ * A change to the selection always goes through the importer again. A
+ * displayed subset is never applied by splicing an existing atomic batch.
  */
 export interface ImportsCapabilities {
   /** Desktop file/URL selection. Absent until root qualifies a picker. */
   readonly pickSource?: () => Promise<ImportSource | null>;
+  /** Optional local conversion of explicitly selected images. Also requires the regular picker. */
+  readonly convertImages?: (files: readonly File[]) => Promise<ImportSource | null>;
   /** Saves bundle bytes to an owner-chosen location. Absent until qualified. */
   readonly saveBundle?: (bytes: Uint8Array, suggestedName: string, kind: BundleKind) => Promise<boolean>;
 }
@@ -25,6 +27,11 @@ export interface ImportsControllerOptions {
    * that happened. Display timing only: the importer runs and commits exactly as before. Default 0 (off).
    */
   readonly minBusyMs?: number;
+  /** Check the current project and host capability immediately before picking or writing. */
+  readonly checkAccess?: (action: 'choose' | 'apply' | 'undo' | 'resolve') => Promise<void>;
+  /** Produce a small local preview without exposing source buffers in view state. */
+  readonly preview?: (bytes: Uint8Array) => Promise<string | null>;
+  readonly exportHeld?: boolean;
 }
 
 export type Tone = 'neutral' | 'positive' | 'attention' | 'critical';
@@ -46,6 +53,21 @@ export interface PlanSummary {
   readonly canApply: boolean;
 }
 
+export interface ScreenChoice {
+  readonly key: string;
+  readonly included: boolean;
+  readonly width: number;
+  readonly height: number;
+  readonly bytes: number;
+  readonly preview: string | null;
+  readonly conversion?: 'JPEG' | 'WebP';
+}
+
+export interface ImportedScreen {
+  readonly viewId: ViewId;
+  readonly versionId: VersionId;
+}
+
 export interface HistoryRow {
   readonly importId: ImportId;
   readonly importedAt: string;
@@ -55,6 +77,7 @@ export interface HistoryRow {
 
 export interface ConflictRow {
   readonly recordId: RecordId;
+  readonly importId: ImportId;
   readonly itemKey: string;
   readonly label: string;
 }
@@ -73,10 +96,11 @@ export interface AppliedImport {
   readonly importedAt: string;
   readonly counts: { readonly items: number; readonly created: number; readonly updated: number; readonly unchanged: number; readonly conflicts: number };
   readonly rows: readonly PlanRow[];
+  readonly firstScreen?: ImportedScreen;
 }
 
 export type ImportsStep = 'choose' | 'review' | 'done';
-export type BusyAction = 'choose' | 'apply' | 'undo' | 'resolve' | 'export' | 'check';
+export type BusyAction = 'choose' | 'review' | 'apply' | 'undo' | 'resolve' | 'export' | 'check';
 /** The part of the screen an outcome belongs to; a problem shows as an inline notice there. */
 export type OutcomeWhere = 'choose' | 'review' | 'done' | 'conflicts' | 'history' | 'export';
 
@@ -103,6 +127,7 @@ export interface ImportsOutcome {
 export interface ImportsState {
   readonly status: 'idle' | 'busy' | 'planned' | 'applied' | 'rejected' | 'error';
   readonly summary: PlanSummary | null;
+  readonly screens: readonly ScreenChoice[];
   readonly message: string | null;
   /**
    * What was thrown when `status` is `error`, as thrown, so a view can read the typed failure behind `message`.
@@ -227,9 +252,9 @@ export function formatRelativeTime(iso: string, nowMs: number): string {
   return `${at.getUTCDate()} ${MONTHS[at.getUTCMonth()]}${sameYear ? '' : ` ${at.getUTCFullYear()}`}`;
 }
 
-/** "2 screens" when every item is a PNG, otherwise "4 items". */
+/** Filenames keep their original extension even when the stored image is PNG. */
 export function describeItemCount(count: number, keys: readonly string[]): string {
-  const screens = keys.length > 0 && keys.every((key) => key.toLowerCase().endsWith('.png'));
+  const screens = keys.length > 0 && keys.every((key) => /\.(png|jpe?g|webp)$/iu.test(key));
   const noun = screens ? 'screen' : 'item';
   return `${count} ${noun}${count === 1 ? '' : 's'}`;
 }
@@ -255,7 +280,9 @@ export interface ImportsController {
   /** Each outcome as it happens, once, so a toast is never missed or repeated when updates batch. */
   onOutcome(listener: (outcome: ImportsOutcome) => void): () => void;
   refresh(): Promise<void>;
-  choose(): Promise<void>;
+  choose(files?: readonly File[]): Promise<void>;
+  /** A null key changes the whole selection. No file is picked or written here. */
+  setIncluded(key: string | null, included: boolean): Promise<void>;
   apply(): Promise<void>;
   undo(id: ImportId): Promise<void>;
   resolve(recordId: RecordId, choice: ConflictChoice): Promise<void>;
@@ -277,19 +304,45 @@ type Unconfirmed =
   | { readonly action: 'resolve'; readonly recordId: RecordId };
 
 /** The store said no and wrote nothing. Anything else thrown during a write leaves the result unknown. */
-const isDefiniteFailure = (error: unknown): boolean => error instanceof StorageConflictError || error instanceof StoredSchemaError;
+const isDefiniteFailure = (error: unknown): boolean => error instanceof StorageConflictError || error instanceof StoredSchemaError
+  || (error instanceof Error && 'outcome' in error && error.outcome === 'no-effect');
 
 const errorText = (error: unknown): string => (error instanceof Error ? error.message : 'Unexpected failure');
 
+async function screenChoices(source: ImportSource, preview: ImportsControllerOptions['preview']): Promise<readonly ScreenChoice[]> {
+  if (source.kind !== 'hq.files' || source.version !== 1 || !source.items.every((item) => item.payload.kind === 'png')) return [];
+  const screens: ScreenChoice[] = [];
+  // The planner has accepted this source. Decode one at a time and keep only small presentation images.
+  for (const item of source.items) {
+    if (item.payload.kind !== 'png') return [];
+    const { bytes } = item.payload;
+    const image = checkPng(bytes);
+    if (!image.ok) return [];
+    const thumbnail = preview ? await preview(bytes) : null;
+    const converted = item.provenance?.note?.match(/^Converted from (JPEG|WebP) to PNG\./u)?.[1];
+    screens.push({
+      key: item.key, included: true, width: image.value.w, height: image.value.h, bytes: bytes.length,
+      preview: thumbnail?.startsWith('data:image/png;base64,') ? thumbnail : null,
+      ...(converted === 'JPEG' || converted === 'WebP' ? { conversion: converted } : {}),
+    });
+  }
+  return screens;
+}
+
 export function createImportsController(deps: ImportDeps, project: ProjectId, capabilities: ImportsCapabilities = {}, options: ImportsControllerOptions = {}): ImportsController {
   let state: ImportsState = {
-    status: 'idle', summary: null, message: null, cause: null, history: [], conflicts: [],
+    status: 'idle', summary: null, screens: [], message: null, cause: null, history: [], conflicts: [],
     exportChoice: 'backup', confirmPrivate: false, lastExport: null,
     canPick: capabilities.pickSource !== undefined, canSave: capabilities.saveBundle !== undefined,
     busyAction: null, busyId: null, applied: null, outcome: null,
   };
   let plan: ImportPlan | null = null;
+  let selection: ImportSource | null = null;
+  let reviewing: Promise<void> | undefined;
+  const conflictScreens = new Map<RecordId, ImportedScreen>();
   let unconfirmed: Unconfirmed | null = null;
+  const blocked = () => state.status === 'busy' || unconfirmed !== null;
+  let historyRead = 0;
   let sequence = 0;
   const minBusyMs = options.minBusyMs ?? 0;
   const listeners = new Set<() => void>();
@@ -300,6 +353,7 @@ export function createImportsController(deps: ImportDeps, project: ProjectId, ca
   };
   const idle = { busyAction: null, busyId: null } as const;
   const begin = (action: BusyAction, id: string | null = null, patch: Partial<ImportsState> = {}): number => {
+    if (action === 'apply' || action === 'undo' || action === 'resolve') ++historyRead;
     set({ ...patch, status: 'busy', busyAction: action, busyId: id, outcome: null });
     return Date.now();
   };
@@ -317,37 +371,104 @@ export function createImportsController(deps: ImportDeps, project: ProjectId, ca
   /** A failed read or a definite refusal says nothing was written; a failed write of unknown result offers Check. */
   const fail = (error: unknown, where: OutcomeWhere, titles: { readonly failed: string; readonly unknown: string }, write: Unconfirmed | null = null): void => {
     const text = describeFailure(error);
+    unconfirmed = write !== null && !isDefiniteFailure(error) ? write : null;
     set({ status: 'error', message: text, cause: error, ...idle });
-    if (write !== null && !isDefiniteFailure(error)) {
-      unconfirmed = write;
+    if (unconfirmed !== null) {
       publish({ tone: 'unknown', where, title: titles.unknown, detail: `${text}. HQ could not confirm whether the change was written.`, checkable: true,
-        ...(write.action === 'resolve' ? {} : { importId: write.importId }) });
+        ...(unconfirmed.action === 'resolve' ? {} : { importId: unconfirmed.importId }) });
     } else {
-      unconfirmed = null;
-      publish({ tone: 'danger', where, title: titles.failed, detail: `${text}. Nothing was changed.` });
+      const detail = /Nothing was (changed|imported|written)\.$/u.test(text) ? text : `${text.replace(/\.+$/u, '')}. Nothing was changed.`;
+      publish({ tone: 'danger', where, title: titles.failed, detail });
+    }
+  };
+  const canWrite = async (action: 'apply' | 'undo' | 'resolve', where: OutcomeWhere, title: string) => {
+    try { await options.checkAccess?.(action); return true; }
+    catch (error) {
+      fail(error, where, { failed: title, unknown: title });
+      return false;
     }
   };
   /** Reading the history failed; what was just written is unaffected, so the surface keeps its step and says so in place. */
   const historyFailed = (error: unknown): void => {
     const text = describeFailure(error);
     set({ message: text, cause: error });
-    publish({ tone: 'danger', where: 'history', title: "Couldn't load the import history", detail: `${text}. Nothing was changed.` });
+    publish({ tone: 'danger', where: 'history', title: "Couldn't load the import history", detail: text });
   };
 
 
   async function refresh(): Promise<void> {
+    const read = ++historyRead;
     const [history, conflicts] = await Promise.all([listImports(deps), listOpenConflicts(deps)]);
+    if (read !== historyRead) return;
+    const here = history.filter((entry) => entry.manifest.projectId === project);
+    const ids = new Set(here.map((entry) => entry.manifest.importId));
     set({
-      history: history.filter((entry) => entry.manifest.projectId === project).map((entry) => ({
-        importId: entry.manifest.importId, importedAt: entry.manifest.importedAt, undone: entry.undone,
-        label: `${entry.manifest.counts.items} items · ${entry.manifest.counts.created} new · ${entry.manifest.counts.updated} updated · ${entry.manifest.counts.conflicts} conflicts`,
+      history: here.map(({ manifest, undone }) => {
+        const { items, created, updated, conflicts } = manifest.counts;
+        const label = `${items} ${items === 1 ? 'item' : 'items'} · ${created} new · ${updated} updated · ${conflicts} ${conflicts === 1 ? 'conflict' : 'conflicts'}`;
+        return { importId: manifest.importId, importedAt: manifest.importedAt, undone, label };
+      }),
+      conflicts: conflicts.filter((conflict) => ids.has(conflict.importId)).map((conflict) => ({
+        recordId: conflict.recordId, importId: conflict.importId, itemKey: conflict.itemKey,
+        label: `${conflict.incoming.title} changed at its source after you edited it`,
       })),
-      conflicts: conflicts.map((conflict) => ({ recordId: conflict.recordId, itemKey: conflict.itemKey, label: `${conflict.incoming.title} changed at its source after you edited it` })),
     });
   }
   const refreshQuietly = async (): Promise<void> => {
-    try { await refresh(); } catch (error) { historyFailed(error); }
+    const read = historyRead + 1;
+    try { await refresh(); } catch (error) { if (read === historyRead) historyFailed(error); }
   };
+
+  const finish = (current: ImportPlan) => {
+    const summary = summarizePlan(current);
+    const { importId, importedAt, counts, records } = current.manifest;
+    const first = records.find((record) => record.action === 'created' || record.action === 'updated');
+    const firstScreen = first && state.screens.length > 0 ? { viewId: first.viewId, versionId: first.versionId } : undefined;
+    conflictScreens.clear();
+    if (state.screens.length) {
+      for (const { action, recordId, viewId, versionId } of records) {
+        if (action === 'conflict') conflictScreens.set(recordId, { viewId, versionId });
+      }
+    }
+    selection = null;
+    set({
+      status: 'applied', message: 'Import applied.', summary: { ...summary, canApply: false }, ...idle,
+      screens: state.screens.filter((screen) => screen.included),
+      applied: { importId, importedAt, counts, rows: summary.rows, ...(firstScreen ? { firstScreen } : {}) },
+    });
+    return summary;
+  };
+
+  const review = (result: ImportPlan | Rejection, screens: readonly ScreenChoice[]) => {
+    plan = result.ok ? result : null;
+    set({ status: result.ok ? 'planned' : 'rejected', summary: summarizePlan(result), screens, applied: null, ...idle });
+    if (!result.ok) publish({ tone: 'danger', where: 'review', title: "Couldn't import these files", detail: describeRejection(result) });
+  };
+
+  const empty: PlanSummary = { headline: 'Select at least one screen to import.', detail: '', rows: [], canApply: false };
+  // Keep at most one planner in flight. Rapid changes update the checkboxes immediately. Only the
+  // latest selection can publish a result or enable Apply, even if an obsolete read fails.
+  async function reviewSelection(source: ImportSource) {
+    for (;;) {
+      const screens = state.screens;
+      const selected = new Set(screens.filter((screen) => screen.included).map((screen) => screen.key));
+      if (!selected.size) {
+        set({ status: 'planned', summary: empty, ...idle });
+        return;
+      }
+      const items = source.items.filter((item) => selected.has(item.key));
+      try {
+        const result = await planImport(deps, { projectId: project, source: { ...source, items } });
+        if (screens !== state.screens) continue;
+        review(result, screens);
+      } catch (error) {
+        if (screens !== state.screens) continue;
+        set({ summary: { ...empty, headline: 'Change your selection to check it again.' } });
+        fail(error, 'review', { failed: "Couldn't check the selection", unknown: "Couldn't check the selection" });
+      }
+      return;
+    }
+  }
 
   return {
     getState: () => state,
@@ -360,8 +481,11 @@ export function createImportsController(deps: ImportDeps, project: ProjectId, ca
       return () => outcomeListeners.delete(listener);
     },
     async refresh() {
+      if (state.status === 'busy') return;
+      const read = historyRead + 1;
       try { await refresh(); }
       catch (error) {
+        if (read !== historyRead || state.busyAction !== null) return;
         // A read failure must not clear an earlier write's unknown-result Check target.
         set({ status: 'error' });
         if (unconfirmed === null) historyFailed(error);
@@ -373,41 +497,57 @@ export function createImportsController(deps: ImportDeps, project: ProjectId, ca
         }
       }
     },
-    async choose() {
+    async choose(files) {
+      if (blocked()) return;
       if (capabilities.pickSource === undefined) { set({ message: 'File selection is unavailable in this build.' }); return; }
+      if (files && (!files.length || !capabilities.convertImages)) return;
       const startedAt = begin('choose', null, { message: null });
       try {
-        const source = await capabilities.pickSource();
+        if (options.checkAccess) await options.checkAccess('choose');
+        const source = files ? await capabilities.convertImages!(files) : await capabilities.pickSource();
         if (source === null) { set({ status: 'idle', ...idle }); return; }
         const result = await planImport(deps, { projectId: project, source });
+        const screens = result.ok ? await screenChoices(source, options.preview) : [];
         await hold(startedAt);
-        plan = result.ok ? result : null;
-        set({ status: result.ok ? 'planned' : 'rejected', summary: summarizePlan(result), applied: null, ...idle });
-        if (!result.ok) publish({ tone: 'danger', where: 'review', title: "Couldn't import these files", detail: describeRejection(result) });
+        selection = screens.length > 0 ? source : null;
+        review(result, screens);
       } catch (error) { fail(error, 'choose', { failed: "Couldn't read the files", unknown: "Couldn't read the files" }); }
     },
+    async setIncluded(key, included) {
+      if ((blocked() && state.busyAction !== 'review') || selection === null || state.applied !== null) return;
+      const screens = state.screens.map((screen) => key === null || screen.key === key ? { ...screen, included } : screen);
+      if (!screens.some((screen, index) => screen.included !== state.screens[index]?.included)) return;
+      plan = null;
+      if (state.busyAction === 'review') {
+        set({ screens });
+        return reviewing;
+      }
+      begin('review', null, { screens, summary: { ...empty, headline: 'Checking selection…' }, message: null });
+      reviewing = reviewSelection(selection);
+      return reviewing;
+    },
     async apply() {
-      if (plan === null || plan.noop) return;
+      if (blocked() || plan === null || plan.noop) return;
       const current = plan;
       plan = null;
       const importId = current.manifest.importId;
       const startedAt = begin('apply', importId);
+      if (options.checkAccess && !await canWrite('apply', 'review', "Couldn't start the import")) { plan = current; return; }
       try {
         await applyImport(deps, current);
         await hold(startedAt);
       } catch (error) {
         fail(error, 'review', { failed: "Couldn't apply the import", unknown: 'Import result unknown' }, { action: 'apply', importId, plan: current });
         // A definite refusal wrote nothing, so the same plan can be reviewed and applied again.
-        if (unconfirmed === null) { plan = current; set({ status: 'planned' }); }
+        if (unconfirmed === null) {
+          plan = current;
+          if (error instanceof StorageConflictError || error instanceof StoredSchemaError) set({ status: 'planned' });
+        }
         return;
       }
-      const summary = summarizePlan(current);
+      const summary = finish(current);
       const { counts } = current.manifest;
       const landed = summary.rows.filter((row) => row.kind === 'new' || row.kind === 'update');
-      set({
-        status: 'applied', message: 'Import applied.', summary: { ...summary, canApply: false }, ...idle,
-        applied: { importId, importedAt: current.manifest.importedAt, counts, rows: summary.rows },
-      });
       publish({
         tone: 'success', where: 'done', importId, undoable: true,
         title: landed.length === 0 ? 'Import applied' : `Imported ${describeItemCount(landed.length, landed.map((row) => row.key))}`,
@@ -416,7 +556,10 @@ export function createImportsController(deps: ImportDeps, project: ProjectId, ca
       await refreshQuietly();
     },
     async undo(id) {
+      if (blocked() || !(state.applied?.importId === id || state.history.some((entry) => entry.importId === id))
+        || state.history.some((entry) => entry.importId === id && entry.undone)) return;
       const startedAt = begin('undo', id);
+      if (options.checkAccess && !await canWrite('undo', 'history', "Couldn't undo the import")) return;
       try {
         const result = await undoImport(deps, id);
         await hold(startedAt);
@@ -433,17 +576,25 @@ export function createImportsController(deps: ImportDeps, project: ProjectId, ca
       } catch (error) { fail(error, 'history', { failed: "Couldn't undo the import", unknown: 'Undo result unknown' }, { action: 'undo', importId: id }); }
     },
     async resolve(recordId, choice) {
+      if (blocked() || !state.conflicts.some((entry) => entry.recordId === recordId)) return;
       const startedAt = begin('resolve', recordId);
+      if (options.checkAccess && !await canWrite('resolve', 'conflicts', "Couldn't resolve the conflict")) return;
       try {
-        await resolveConflict(deps, recordId, choice);
+        const resolved = await resolveConflict(deps, recordId, choice);
         await hold(startedAt);
         const message = choice === 'keep-current' ? 'Kept your version.' : 'Took the incoming version.';
-        set({ status: 'idle', message, ...idle });
+        // A conflict-only run has no new screen in Projects until Take incoming is confirmed.
+        const screen = choice === 'take-incoming' ? conflictScreens.get(recordId) : undefined;
+        const applied = state.applied;
+        set({ status: 'idle', message, ...idle,
+          ...(screen && applied?.importId === resolved.importId && !applied.firstScreen
+            ? { applied: { ...applied, firstScreen: screen } } : {}) });
         publish({ tone: 'success', where: 'conflicts', title: message, detail: 'The conflict is resolved. Both versions stay in the record history.' });
         await refreshQuietly();
       } catch (error) { fail(error, 'conflicts', { failed: "Couldn't resolve the conflict", unknown: 'Conflict result unknown' }, { action: 'resolve', recordId }); }
     },
     async check() {
+      if (state.status === 'busy') return;
       const target = unconfirmed;
       if (target === null) { await refreshQuietly(); return; }
       /** What Check found settles the question, so the "unknown" toast that offered Check can go. */
@@ -455,12 +606,8 @@ export function createImportsController(deps: ImportDeps, project: ProjectId, ca
         if (target.action === 'apply') {
           const landed = history.some((entry) => entry.importId === target.importId);
           if (landed) {
-            const summary = summarizePlan(target.plan);
             unconfirmed = null;
-            set({
-              status: 'applied', summary: { ...summary, canApply: false }, ...idle,
-              applied: { importId: target.importId, importedAt: target.plan.manifest.importedAt, counts: target.plan.manifest.counts, rows: summary.rows },
-            });
+            finish(target.plan);
             reconcile({ tone: 'success', where: 'done', title: 'The import had landed', detail: 'HQ found it in the history. Nothing needs repeating.', importId: target.importId, undoable: true });
           } else {
             unconfirmed = null;
@@ -490,15 +637,17 @@ export function createImportsController(deps: ImportDeps, project: ProjectId, ca
       }
     },
     reset() {
-      if (state.status === 'busy') return;
+      if (blocked()) return;
       plan = null;
-      unconfirmed = null;
-      set({ status: 'idle', summary: null, applied: null, outcome: null, ...idle });
+      selection = null;
+      conflictScreens.clear();
+      set({ status: 'idle', summary: null, screens: [], applied: null, outcome: null, message: null, ...idle });
     },
-    dismissOutcome() { set({ outcome: null }); },
+    dismissOutcome() { if (!blocked()) set({ outcome: null }); },
     setExportChoice(kind) { set({ exportChoice: kind, confirmPrivate: false }); },
     setConfirmPrivate(value) { set({ confirmPrivate: value }); },
     async exportNow() {
+      if (blocked() || options.exportHeld) return null;
       const kind = state.exportChoice;
       if (kind === 'draft-backup' && !state.confirmPrivate) {
         set({ message: 'Confirm that the draft backup stays private.' });

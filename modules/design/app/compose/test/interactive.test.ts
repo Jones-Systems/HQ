@@ -2,9 +2,16 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { CaptureRecord, PreviewSession, PreviewTransport, PreviewParams, PreviewValues } from '@hq/contracts/preview';
 import type { CatalogEntry } from '@hq/contracts/catalog';
-import { findPreview, openPreviewSource, previewGroups, previewIdentity, previewKey, previewUnavailableReason, type PreviewBookmarkStore } from '../preview-navigation.ts';
+import { findPreview, flowScreenLocation, openPreviewSource, previewGroups, previewIdentity, previewKey, previewRoute, previewUnavailableReason, previewViewport, type PreviewBookmarkStore } from '../preview-navigation.ts';
+import { anchorMatches, captureMatches } from '../interactive-workspace.ts';
+import { flowScreenReason } from '../interactive-authoring.ts';
 import type { InteractiveCatalogItem } from '../runtime-ports.ts';
 import { interactiveTarget } from '../runtime-ports.ts';
+import { createBoardConnectPort } from '../board-connect-port.ts';
+import { bindFlowToProject, PROJECT_VERSIONS_PROVIDER_ID } from '../project-versions.ts';
+import type { Placement } from '../../../canvas/src/contract.ts';
+import { flowVersionLocation } from '../capture-location.ts';
+import { projectRegistry, registerProject } from '../screen-versions.ts';
 import { createDesignWorkspace } from '../workspace.ts';
 import { createBridgeWorkspaceDocuments } from '../bridge-documents.ts';
 import { createTransportDouble } from './bridge-double.ts';
@@ -30,6 +37,9 @@ function fixture(connection?: RunsConnection, previewBookmark?: PreviewBookmarkS
   let session: PreviewSession = { sessionId: 'fixture-session', versionId: 'unset', generation: 0, route: '/document.html', state: '',
     viewport: { w: 1024, h: 720, dpr: 1 }, contentSize: { w: 1024, h: 720 }, status: 'open', pickQualified: true };
   let captures = 0;
+  let selectedItem = item;
+  let scroll = { x: 0, y: 0 };
+  let blockNavigation = false;
   let stale = false;
   let loseCaptureReply = false;
   let opening: Promise<void> | null = null;
@@ -38,7 +48,7 @@ function fixture(connection?: RunsConnection, previewBookmark?: PreviewBookmarkS
   let queued: PreviewValues['events']['events'] = [];
   let modeStale: 'never' | 'generation' | 'always' = 'never';
   let markFailure: string | undefined;
-  const capture = (): CaptureRecord => ({ ...session, captureId: `fixture-capture-${++captures}`, scroll: { x: 0, y: 0 }, captureDigest: session.route.includes('workout') ? `sha256:${'b'.repeat(64)}` : digest,
+  const capture = (): CaptureRecord => ({ ...session, captureId: `fixture-capture-${++captures}`, scroll, captureDigest: session.route.includes('workout') ? `sha256:${'b'.repeat(64)}` : digest,
     capturedAt: '2026-01-01T00:00:00Z' });
   const preview: PreviewTransport = {
     async call<R extends keyof PreviewParams>(route: R, params: PreviewParams[R]) {
@@ -48,8 +58,15 @@ function fixture(connection?: RunsConnection, previewBookmark?: PreviewBookmarkS
       }
       if (route === 'status' && markFailure) { const reason = markFailure; markFailure = undefined; return { ok: false as const, kind: 'stale' as const, reason }; }
       let value: PreviewValues[keyof PreviewValues];
-      if (route === 'open') { enteredOpen?.(); if (opening) await opening; session = { ...session, versionId: (params as PreviewParams['open']).versionId }; value = session; }
+      if (route === 'open') {
+        enteredOpen?.(); if (opening) await opening;
+        const { versionId, viewport, url } = params as PreviewParams['open'];
+        const start = new URL(url);
+        session = { ...session, versionId, viewport, contentSize: { w: viewport.w + scroll.x, h: viewport.h + scroll.y }, route: start.pathname + start.search, state: start.hash };
+        value = session;
+      }
       else if (route === 'navigate') {
+        if (blockNavigation) { blockNavigation = false; return { ok: false as const, kind: 'blocked' as const, reason: 'navigation' }; }
         const url = new URL((params as PreviewParams['navigate']).route, 'https://example.com');
         session = { ...session, route: url.pathname + url.search, state: url.hash, generation: session.generation + 1 }; value = session;
       } else if (route === 'capture') {
@@ -64,9 +81,15 @@ function fixture(connection?: RunsConnection, previewBookmark?: PreviewBookmarkS
       return { ok: true as const, value: value as PreviewValues[R] };
     },
   };
-  const workspace = createDesignWorkspace(records, { previewBookmark, preview, sources: { async list() { return [item]; } },
+  const workspace = createDesignWorkspace(records, { previewBookmark, preview, sources: { async list() { return [selectedItem]; } },
     onSelectProject: (project) => selected.push(project), runsConnection: connection });
   return { d, records, workspace, ui: workspace.interactive, calls, selected, stale: () => { stale = true; },
+    changeSource: (next: InteractiveCatalogItem) => { selectedItem = next; },
+    scrollTo: (x: number, y: number) => {
+      scroll = { x, y };
+      session = { ...session, contentSize: { w: session.viewport.w + x, h: session.viewport.h + y } };
+    },
+    blockNextNavigation: () => { blockNavigation = true; },
     loseCaptureReply: () => { loseCaptureReply = true; },
     /** The host could not keep a mark the user made and reports it once on the next status read. */
     failMark: (reason: string) => { markFailure = reason; },
@@ -111,6 +134,94 @@ test('catalog selection opens the full document only after explicit Open and bin
   await f.ui.place({ x: 20, y: 40, width: 800, height: 420 }, false);
   assert.deepEqual(f.calls.at(-1)?.params, { sessionId: 'fixture-session', rect: { x: 20, y: 40, width: 800, height: 420 }, visible: false });
   await f.ui.close(); assert.equal(f.calls.at(-1)?.route, 'close');
+});
+
+test('binding uses the complete historical live location without folding arbitrary flow labels into the route', () => {
+  assert.equal(flowVersionLocation({ route: '/a?test=x', state: JSON.stringify('#total') }), '/a?test=x#total');
+  assert.equal(flowVersionLocation({ route: '/a#total', state: JSON.stringify('#total') }), '/a#total');
+  assert.equal(flowVersionLocation({ route: '/a', state: 'expanded' }), '/a');
+});
+
+test('a linked site keeps a single saved-project ID through capture, playback, reopening and an unsent request', async () => {
+  const f = fixture();
+  const project = await registerProject(f.records, 'saved-store', 'Shop');
+  await f.workspace.projectPreviews!.save(project, 'https://example.com/document.html', 'revision1', null);
+  await f.ui.refresh();
+  const site = f.ui.snapshot().items.find(item => item.project?.id === project.id)!;
+  assert.notEqual(String(site.entry.sourceProjectId), project.id);
+  assert.equal(f.calls.length, 0);
+  assert.ok(await openPreviewSource(f.ui, previewIdentity(site)));
+  assert.equal(f.selected.at(-1)?.id, project.id);
+  assert.equal(f.workspace.activeProject.current()?.id, project.id);
+  await f.ui.capture();
+  await f.ui.addScreen();
+  const flow = f.ui.snapshot().flow!;
+  assert.equal(f.ui.snapshot().error, null);
+  assert.equal(String(flow.projectId), project.id);
+  assert.equal(flow.screens[0]?.versionId, f.ui.snapshot().version);
+  const id = await f.ui.createProposal('Move this action below the offer');
+  assert.ok(id);
+  await f.ui.close();
+  const reopened = createDesignWorkspace(f.records);
+  const content = await reopened.readContent(project);
+  assert.equal(content.versions.length, 1);
+  assert.equal(content.links[0]?.sourceProjectId, site.entry.sourceProjectId);
+  assert.deepEqual((await projectRegistry(f.records).list()).map(row => row.id), [project.id]);
+  const draft = await reopened.closure.requests.open(id);
+  assert.equal(String(draft.state.draft?.sources[0]?.projectId), project.id);
+  assert.equal(draft.state.sends.length, 0);
+  assert.equal(bindFlowToProject(flow, content).screens[0]?.binding, 'exact');
+});
+
+test('an external source joins Projects on its first saved capture', async () => {
+  const f = fixture();
+  await open(f);
+  assert.equal((await projectRegistry(f.records).list()).length, 0);
+  await f.ui.capture();
+  await f.ui.capture();
+  const registered = await projectRegistry(f.records).list();
+  assert.equal(registered.length, 1);
+  assert.equal(String(registered[0]!.id), entry.sourceProjectId);
+});
+
+test('a restored Jones target cannot open a listener on this device, even when paired', () => {
+  const target = (launchUrl: string, sourceKind: string) => interactiveTarget({
+    ...item, project: { id: 'local', name: 'Fixture' },
+    entry: { ...entry, metadata: { ...entry.metadata, sourceKind, launchUrl } },
+  });
+  for (const url of ['http://127.1:3500/', 'https://shop.localhost./', 'https://[::ffff:127.0.0.1]/', 'https://ip6-loopback/']) {
+    assert.equal(target(url, 'jones-project'), null);
+  }
+  assert.equal(target('https://example.org/app', 'jones-project')?.url, 'https://example.org/app');
+  assert.equal(target('http://localhost:3500/', 'manual')?.url, 'http://localhost:3500/');
+});
+
+test('pairing redirects only future captures and a refreshed destination closes the previous session without launching', async () => {
+  const f = fixture();
+  const saved = await registerProject(f.records, 'workspace-shop', entry.displayName);
+  const separate = { id: String(entry.sourceProjectId), name: entry.displayName };
+  await open(f);
+  await f.ui.capture();
+  const original = await f.workspace.readContent(separate);
+  assert.equal(original.versions.length, 1);
+  const sites = f.workspace.projectPreviews!;
+  await sites.saveBinding(f.ui.snapshot().selected!, saved.id);
+  await f.ui.refresh();
+  assert.equal(f.ui.snapshot().session, null);
+  assert.equal(f.ui.snapshot().capture, null);
+  assert.equal(f.calls.filter(call => call.route === 'open').length, 1);
+  assert.ok(await openPreviewSource(f.ui, previewIdentity(item)));
+  assert.equal(f.selected.at(-1)?.id, saved.id);
+  await f.ui.navigate('/new-page');
+  await f.ui.capture();
+  const paired = await f.workspace.readContent(saved);
+  assert.deepEqual(paired.versions.map(version => version.capture.route), ['/new-page']);
+  await sites.saveBinding(f.ui.snapshot().selected!, null);
+  await f.ui.refresh();
+  assert.equal(f.ui.snapshot().capture, null);
+  assert.equal(f.ui.snapshot().session, null);
+  assert.deepEqual(await f.workspace.readContent(saved), paired);
+  assert.deepEqual(await f.workspace.readContent(separate), original);
 });
 
 test('stills, held sources, unsafe URLs and missing capabilities stay unavailable', async () => {
@@ -379,3 +490,325 @@ test('missing or unavailable Resume retains the opaque bookmark and never select
     assert.match(previewUnavailableReason(findPreview(ui.snapshot().items, saved)), /not in|offline/);
   }
 });
+
+test('adding a third captured screen preserves a board link after reloading the saved flow', async () => {
+  const f = fixture();
+  await open(f);
+  assert.ok(f.workspace.bridged);
+  const project = { id: String(entry.sourceProjectId), name: entry.displayName };
+  await f.ui.capture(); await f.ui.addScreen();
+  const first = f.ui.snapshot().version!;
+  await f.ui.navigate('/workout#details');
+  await f.ui.capture(); await f.ui.addScreen();
+  const second = f.ui.snapshot().version!;
+  const env = await f.workspace.flowsFor(project, { revision: f.workspace.contentEvents.revision(project.id) });
+  const board = createBoardConnectPort({
+    isScreen: () => true,
+    readContent: () => f.workspace.readContent(project),
+    flows: async () => ({ repository: env.repository, list: async () => env.flows }),
+    changed: () => f.workspace.contentEvents.notify(project.id),
+    open: () => {},
+    newId: () => 'hotspot-board-link',
+  });
+  const placed = (revision: string) => ({ ref: { providerId: PROJECT_VERSIONS_PROVIDER_ID, revision } }) as Placement;
+  const linked = await board.link(placed(first), placed(second));
+  assert.equal(linked.status, 'linked');
+  const refreshed = await f.workspace.flowsFor(project, { revision: f.workspace.contentEvents.revision(project.id) });
+  assert.equal(refreshed.flows[0]?.hotspots[0]?.id, 'hotspot-board-link');
+  await f.ui.navigate('/checkout');
+  await f.ui.capture(); await f.ui.addScreen();
+  const third = f.ui.snapshot().version!;
+  assert.equal(f.ui.snapshot().error, null);
+  const reopened = createDesignWorkspace(f.records);
+  assert.ok(reopened.bridged);
+  const saved = (await reopened.flowsFor(project)).flows[0]!;
+  assert.deepEqual(saved.screens.map((screen) => screen.versionId), [first, second, third]);
+  assert.deepEqual(saved.hotspots.map((hotspot) => hotspot.id), ['hotspot-board-link']);
+});
+
+test('history commits only observed same-site pages, preserves queries and sections, and drops a superseded forward branch', async () => {
+  const f = fixture(); await open(f);
+  await f.ui.navigate('?tab=details#first');
+  await f.ui.navigate('#second');
+  const history = ['/document.html', '/document.html?tab=details#first', '/document.html?tab=details#second'];
+  assert.deepEqual(f.ui.snapshot().history, history);
+  f.blockNextNavigation(); await f.ui.back();
+  assert.match(f.ui.snapshot().error!, /blocked/u);
+  assert.deepEqual(f.ui.snapshot().history, history);
+  assert.deepEqual(f.ui.snapshot().forwardHistory, []);
+  await f.ui.back();
+  assert.deepEqual(f.ui.snapshot().forwardHistory, history.slice(2));
+  await f.ui.forward();
+  assert.deepEqual(f.ui.snapshot().history, history);
+  await f.ui.back(); await f.ui.navigate('/next');
+  assert.deepEqual(f.ui.snapshot().forwardHistory, []);
+  const calls = f.calls.length;
+  for (const route of ['//elsewhere.invalid', '/\\elsewhere.invalid', 'https://example.com/', 'relative', '/a\nb', '/' + 'x'.repeat(2048)]) {
+    assert.equal(previewRoute(route, { route: '/here' }), null);
+    await f.ui.navigate(route);
+  }
+  assert.equal(f.calls.length, calls, 'invalid destinations never reach the host');
+  await f.ui.close();
+});
+
+test('resizing reopens the observed path at the new viewport and Resume never persists an address or crosses revisions', async () => {
+  const saved: unknown[] = [];
+  const f = fixture(undefined, { read: () => null, write: (value) => saved.push(value) });
+  await open(f);
+  await f.ui.navigate('/get-started?step=2#layout');
+  await f.ui.capture();
+  const original = f.ui.snapshot().version;
+  const history = f.ui.snapshot().history;
+  const tablet = previewViewport('tablet')!;
+  await f.ui.resize(tablet);
+  assert.equal(f.ui.snapshot().error, null);
+  assert.equal(f.ui.snapshot().capture, null);
+  assert.deepEqual(f.ui.snapshot().history, history);
+  const opens = () => f.calls.filter((call) => call.route === 'open').map(({ params }) => params as PreviewParams['open']);
+  assert.equal(opens().length, 2);
+  assert.equal(opens()[1]?.url, 'https://example.com/get-started?step=2#layout');
+  assert.deepEqual(opens()[1]?.viewport, { w: 768, h: 1024, dpr: 1 });
+  await f.ui.resize(tablet);
+  assert.equal(opens().length, 2, 'a matching size leaves the page alone');
+  await f.ui.capture(); assert.notEqual(f.ui.snapshot().version, original);
+  await f.ui.close();
+  assert.equal(await openPreviewSource(f.ui, previewIdentity(item), true), true);
+  assert.equal(opens()[2]?.url, opens()[1]?.url);
+  assert.deepEqual(opens()[2]?.viewport, tablet);
+  await f.ui.close();
+  f.changeSource({ ...item, entry: { ...entry, revision: 'second-revision' } });
+  await f.ui.refresh();
+  assert.equal(await openPreviewSource(f.ui, previewIdentity(item), true), true);
+  assert.equal(opens().at(-1)?.url, entry.metadata.launchUrl);
+  assert.deepEqual(opens().at(-1)?.viewport, previewViewport('desktop'));
+  for (const bookmark of saved) assert.deepEqual(bookmark, previewIdentity(item));
+  await f.ui.close();
+});
+
+test('flow links include each hash exactly once, retain exact version bindings and reject duplicate locations', async () => {
+  const f = fixture(); await open(f);
+  const prefix = '/guide?tab=account';
+  for (const hash of ['#overview', '#billing']) {
+    await f.ui.navigate(prefix + hash); await f.ui.capture(); await f.ui.addScreen();
+    assert.equal(f.ui.snapshot().error, null);
+    const screen = f.ui.snapshot().flow!.screens.at(-1)!;
+    assert.equal(screen.route, prefix + hash);
+    assert.equal(screen.route + JSON.parse(screen.state), prefix + hash, 'matches the existing Open live caller');
+    assert.equal(flowScreenLocation(screen), prefix + hash);
+    assert.equal(flowScreenLocation({ route: prefix, state: JSON.stringify(hash) }), prefix + hash, 'legacy split hash');
+    assert.equal(flowScreenLocation({ route: screen.route, state: JSON.stringify(hash) }), null, 'do not double a fragment');
+  }
+  const { capture, version, flow } = f.ui.snapshot();
+  assert.ok(capture && version && flow);
+  const legacy = { ...flow, screens: flow.screens.map((screen) => ({ ...screen, route: prefix, state: JSON.stringify('#billing') })) };
+  assert.match(flowScreenReason(legacy, capture, version)!, /already/u);
+  await f.ui.addScreen();
+  assert.match(f.ui.snapshot().error!, /already/u);
+  assert.equal(f.ui.snapshot().flow!.screens.length, 2);
+  const reopened = createDesignWorkspace(f.records);
+  assert.ok(reopened.bridged);
+  const project = { id: String(entry.sourceProjectId), name: entry.displayName };
+  const { content } = await reopened.contentFor(project);
+  const { flows } = await reopened.flowsFor(project);
+  assert.deepEqual(bindFlowToProject(flows[0]!, content).screens.map((screen) => screen.binding), ['exact', 'exact']);
+  await f.ui.close();
+});
+
+test('point and reversed region comments save on the captured scroll frame and only checked marks enter the unsent request', async () => {
+  const f = fixture(); await open(f);
+  f.scrollTo(11, 380);
+  await f.ui.navigate('/pricing#plans'); await f.ui.capture();
+  const { capture, version, session } = f.ui.snapshot();
+  assert.ok(capture && version && session);
+  assert.equal(captureMatches(capture, { ...session, status: 'crashed' }), false);
+  const saved = await createDesignWorkspace(f.records).readContent({ id: String(entry.sourceProjectId), name: entry.displayName });
+  const metadata = saved.versions.find((item) => String(item.id) === version)?.capture;
+  assert.deepEqual(metadata?.scroll, { x: 11, y: 380 });
+  assert.deepEqual(metadata?.contentSize, capture.contentSize);
+  assert.equal(metadata?.capturedAt, capture.capturedAt);
+  const first = await f.ui.comment(version, 'label', [{ x: 20, y: 452 }], 'Tighten this gap');
+  const box = await f.ui.comment(version, 'box', [{ x: 301, y: 520 }, { x: 55, y: 401 }], 'Simplify this row');
+  assert.ok(first && box);
+  assert.deepEqual(first.anchor.target, { kind: 'region', rect: { x: 20, y: 452, width: 0, height: 0 } });
+  assert.deepEqual(box.anchor.target, { kind: 'region', rect: { x: 55, y: 401, width: 246, height: 119 } });
+  assert.equal(anchorMatches(first.anchor, capture, version), true);
+  assert.equal(anchorMatches(first.anchor, { ...capture, scroll: { x: 11, y: 381 } }, version), false);
+  await f.ui.editMark(version, (editor) => editor.setNote(box.id, 'Use a single heading'));
+  await f.ui.editMark(version, (editor) => editor.remove(first.id));
+  await f.ui.editMark(version, (editor) => editor.undo());
+  const annotations = await loadAnnotations(createAnnotationsStorage(f.records), versionId(version));
+  assert.deepEqual(annotations.document.annotations.map((mark) => mark.note), ['Tighten this gap', 'Use a single heading']);
+  const requestId = await f.ui.createProposal('  Improve the plan comparison  ', { version, annotationIds: [box.id] });
+  assert.ok(requestId);
+  const { state } = await createDesignWorkspace(f.records).closure.requests.open(requestId);
+  assert.deepEqual(state.draft?.destination, { kind: 'unassigned' });
+  assert.equal(state.draft?.intent, 'Improve the plan comparison');
+  assert.equal(state.draft?.sources[0]?.versionId, version);
+  assert.equal(state.draft?.sources[0]?.sourceRevision, entry.revision);
+  assert.deepEqual(state.draft?.annotations.map((annotation) => annotation.id), [box.id]);
+  assert.equal(state.draft?.annotations[0]?.note, 'Use a single heading');
+  assert.equal(state.draft?.evidence[0]?.label, '/pricing#plans');
+  assert.equal(state.draft?.evidence[0]?.digest, capture.captureDigest);
+  assert.deepEqual(state.draft?.attachments, []);
+  assert.deepEqual(state.packets, []);
+  assert.deepEqual(state.sends, []);
+  await f.ui.close();
+});
+
+test('bad geometry, stale versions and missing selected comments fail before a request is created', async () => {
+  const f = fixture(); await open(f); await f.ui.capture();
+  const { version } = f.ui.snapshot();
+  assert.ok(version);
+  assert.equal(await f.ui.comment(version, 'label', [{ x: -1, y: 30 }], 'Outside'), undefined);
+  assert.equal(await f.ui.comment(version, 'box', [{ x: 2, y: 5 }, { x: 2, y: 15 }], 'Too small'), undefined);
+  assert.equal(await f.ui.comment(version, 'label', [{ x: 10, y: 20 }], '  '), undefined);
+  assert.equal(await f.ui.createProposal('Revise', { version, annotationIds: ['absent'] }), undefined);
+  assert.match(f.ui.snapshot().error!, /comments changed/u);
+  await f.ui.navigate('/different#page'); await f.ui.capture();
+  assert.equal(await f.ui.comment(version, 'label', [{ x: 10, y: 30 }], 'Old spot'), undefined);
+  assert.equal(await f.ui.createProposal('Stale', { version, annotationIds: [] }), undefined);
+  assert.deepEqual(f.ui.snapshot().annotations?.snapshot.editor.document.annotations, []);
+  assert.deepEqual(await f.workspace.closure.requests.store.listRequests(), []);
+  await f.ui.close();
+});
+
+test('a failed request flush holds further saves and never reports success or creates a replacement', async () => {
+  const f = fixture(); await open(f); await f.ui.capture();
+  let puts = 0;
+  f.d.failWith((route) => {
+    if (route === 'event.read') return { ok: true, value: { events: [], status: { state: 'ok' } } };
+    if (route === 'doc.put' && ++puts === 2) return { ok: false, kind: 'unavailable' };
+    return undefined;
+  });
+  assert.equal(await f.ui.createProposal('Use less padding'), undefined);
+  assert.equal(f.ui.snapshot().held, true);
+  assert.match(f.ui.snapshot().error!, /unresolved/u);
+  assert.equal(f.ui.snapshot().notice, null);
+  assert.equal(await f.ui.createProposal('Use less padding'), undefined);
+  assert.equal(puts, 2);
+  assert.equal((await f.workspace.closure.requests.store.listRequests()).length, 1);
+  await f.ui.close();
+});
+
+test('leaving during source selection cancels resume before any host open', async () => {
+  const f = fixture(); await f.ui.refresh();
+  let enter!: () => void, release!: () => void;
+  const entered = new Promise<void>((resolve) => { enter = resolve; });
+  const pending = new Promise<void>((resolve) => { release = resolve; });
+  f.d.failWith((route) => {
+    if (route !== 'doc.get') return undefined;
+    enter();
+    return pending.then(() => ({ ok: true, value: null }));
+  });
+  const resume = openPreviewSource(f.ui, previewIdentity(item), true);
+  await entered;
+  await f.ui.deactivate();
+  release();
+  assert.equal(await resume, false);
+  assert.equal(f.ui.snapshot().session, null);
+  assert.equal(f.calls.length, 0);
+});
+
+async function savedComment() {
+  const f = fixture(); await open(f); await f.ui.capture();
+  const version = f.ui.snapshot().version!;
+  const mark = await f.ui.comment(version, 'label', [{ x: 10, y: 10 }], 'Saved note');
+  assert.ok(mark);
+  const controller = f.ui.snapshot().annotations!;
+  const call = f.d.transport.call;
+  const other = createAnnotationsStorage(createBridgeWorkspaceDocuments({ call }));
+  const operations: string[] = [];
+  const send: typeof call = (route, params) => {
+    operations.push(route);
+    return call(route, params);
+  };
+  f.d.transport.call = send;
+  return { ui: f.ui, d: f.d, version, mark, controller, other, operations, send };
+}
+
+const failedSave = ['doc.get', 'doc.put', 'doc.get'];
+
+test('a lost comment save accepts only an identical readback and holds a different document', async () => {
+  const { ui, d, version, mark, controller, other, operations, send } = await savedComment();
+  let puts = 0;
+  d.transport.call = async (route, params) => {
+    if (route !== 'doc.put') return send(route, params);
+    if (++puts === 2) await other.save({ ...controller.snapshot.editor.document, revisit: [mark.id] });
+    await send(route, params);
+    throw new Error('Lost comment save response');
+  };
+  await ui.saveAnnotations();
+  assert.equal(ui.snapshot().error, null);
+  assert.deepEqual(operations, [], 'a clean save needs no write or readback');
+  assert.equal(await ui.editMark(version, (editor) => editor.setNote(mark.id, 'Confirmed note')), true);
+  assert.equal(ui.snapshot().error, null);
+  assert.equal(ui.snapshot().held, false);
+  assert.equal(controller.snapshot.save, 'saved');
+  assert.deepEqual(await other.load(versionId(version)), controller.snapshot.editor.document);
+  await ui.saveAnnotations();
+  assert.equal(ui.snapshot().error, null);
+  assert.deepEqual(operations, failedSave, 'base check, failed write and one readback leave a clean controller');
+
+  assert.equal(await ui.editMark(version, (editor) => editor.setNote(mark.id, 'New note')), undefined);
+  assert.equal(ui.snapshot().held, true);
+  assert.match(ui.snapshot().error!, /unresolved/u);
+  assert.equal(ui.snapshot().notice, null);
+  await ui.saveAnnotations();
+  assert.equal(await ui.editMark(version, (editor) => editor.remove(mark.id)), undefined);
+  assert.deepEqual(operations, [...failedSave, ...failedSave], 'two real writes, one readback each and no fallback or replay');
+  assert.deepEqual(await other.load(versionId(version)), { ...controller.snapshot.editor.document, revisit: [mark.id] });
+  await ui.close();
+});
+
+test('a concurrent comment edit before the base check holds without a write or a fallback read', async () => {
+  const { ui, version, mark, controller, other, operations } = await savedComment();
+  await other.save({ ...controller.snapshot.editor.document, revisit: [mark.id] });
+  assert.equal(await ui.editMark(version, (editor) => editor.toggleRevisit(mark.id)), undefined);
+  assert.equal(controller.snapshot.save, 'conflict');
+  assert.equal(ui.snapshot().held, true);
+  await ui.saveAnnotations();
+  assert.deepEqual(operations, ['doc.get']);
+  await ui.close();
+});
+
+for (const refusal of ['conflict', 'unavailable']) {
+  test(`a concurrent writer's identical comment cannot confirm a refused save (${refusal})`, async () => {
+    const { ui, d, version, mark, controller, other, operations, send } = await savedComment();
+    d.transport.call = async (route, params) => {
+      if (route === 'doc.put') {
+        await other.save(controller.snapshot.editor.document);
+        if (refusal === 'unavailable') d.failWith((next) => next === 'doc.put' ? { ok: false, kind: refusal } : undefined);
+      }
+      return send(route, params);
+    };
+    assert.equal(await ui.editMark(version, (editor) => editor.toggleRevisit(mark.id)), undefined);
+    assert.equal(ui.snapshot().held, true);
+    await ui.saveAnnotations();
+    assert.deepEqual(operations, failedSave);
+    assert.equal(d.documents.get(`design/annotations/${version}`)?.revision, 2, 'the competing save was not overwritten');
+    await ui.close();
+  });
+}
+
+for (const cause of ['an unavailable readback', 'a later identical revision', 'a newer local edit']) {
+  test(`a lost comment reply with ${cause} holds without a second lookup or write`, async () => {
+    const { ui, d, version, mark, controller, other, operations, send } = await savedComment();
+    d.transport.call = async (route, params) => {
+      const result = await send(route, params);
+      if (route !== 'doc.put') return result;
+      if (cause === 'an unavailable readback') d.failWith((next) => next === 'doc.get' ? { ok: false, kind: 'unavailable' } : undefined);
+      if (cause === 'a later identical revision') await other.save(controller.snapshot.editor.document);
+      if (cause === 'a newer local edit') controller.toggleRevisit(mark.id);
+      throw new Error('Lost comment save response');
+    };
+    assert.equal(await ui.editMark(version, (editor) => editor.setNote(mark.id, 'Pending')), undefined);
+    assert.equal(ui.snapshot().held, true);
+    assert.equal(ui.snapshot().notice, null);
+    d.failWith(null);
+    await ui.saveAnnotations();
+    assert.deepEqual(operations, failedSave);
+    assert.deepEqual(controller.snapshot.editor.document.revisit, cause === 'a newer local edit' ? [mark.id] : []);
+    assert.deepEqual(await other.load(versionId(version)), { ...controller.snapshot.editor.document, revisit: [] });
+    await ui.close();
+  });
+}

@@ -45,10 +45,15 @@ function PropControl({ name, spec, value, overridden, onChange, onReset }: {
   const describedBy = [hint === '' ? null : hintId, error === null ? null : errorId].filter((part) => part !== null).join(' ') || undefined;
   let control;
   switch (spec.kind) {
-    case 'string':
-      control = <input id={id} type="text" value={draft ?? String(value ?? '')} aria-describedby={describedBy} {...invalid}
-        onChange={(event) => apply(event.target.value, event.target.value)} onKeyDown={(event) => { if (event.key === 'Escape') revert(); }} />;
+    case 'string': {
+      const text = draft ?? String(value ?? '');
+      control = spec.maxLength === undefined || spec.maxLength > 80
+        ? <textarea id={id} rows={2} value={text} aria-describedby={describedBy} {...invalid}
+          onChange={(event) => apply(event.target.value, event.target.value)} onKeyDown={(event) => { if (event.key === 'Escape') revert(); }} />
+        : <input id={id} type="text" value={text} aria-describedby={describedBy} {...invalid}
+          onChange={(event) => apply(event.target.value, event.target.value)} onKeyDown={(event) => { if (event.key === 'Escape') revert(); }} />;
       break;
+    }
     case 'number':
       control = <input id={id} type="number" value={draft ?? String(value ?? spec.default)} min={spec.min} max={spec.max} step={spec.step}
         aria-describedby={describedBy} {...invalid}
@@ -84,7 +89,7 @@ function PropControl({ name, spec, value, overridden, onChange, onReset }: {
       <FieldError id={errorId}>{error}</FieldError>
     </div>
     {resettable
-      ? <button type="button" className="hqc-link" onClick={() => { revert(); onReset(); }} aria-label={`Reset ${name}`}>Reset</button>
+      ? <button type="button" className="hqc-link" onClick={() => { revert(); if (overridden) onReset(); }} aria-label={`Reset ${name}`}>Reset</button>
       : <span className="hqc-link-slot" aria-hidden="true" />}
   </div>;
 }
@@ -95,15 +100,16 @@ function PropControl({ name, spec, value, overridden, onChange, onReset }: {
  * full props table and what each variant sets.
  */
 export function PropsPanel({ source, variants, variantId, overrides, resolved, onOverrides }: PropsPanelProps) {
+  const [resetKey, setResetKey] = useState(0);
   const entries = Object.entries(source.props);
   const overriddenCount = Object.keys(overrides).length;
   return <section className="hqc-panel hqc-controls" aria-label="Props">
     <header className="hqc-panel-head">
       <h2>Controls</h2>
       <span className="hqc-mono hqc-meta">r{source.revision} · {source.digest.slice(7, 17)}…</span>
-      {overriddenCount === 0 ? null : <Button size="sm" variant="ghost" onClick={() => onOverrides({})}>Reset all</Button>}
+      {overriddenCount === 0 ? null : <Button size="sm" variant="ghost" onClick={() => { setResetKey((key) => key + 1); onOverrides({}); }}>Reset all</Button>}
     </header>
-    {entries.length === 0 ? <p className="hqc-note">This component declares no props.</p> : <div className="hqc-props">
+    {entries.length === 0 ? <p className="hqc-note">This component declares no props.</p> : <div className="hqc-props" key={resetKey}>
       {entries.map(([name, spec]) => <PropControl
         key={`${variantId ?? 'base'}:${name}`}
         name={name}
@@ -119,6 +125,7 @@ export function PropsPanel({ source, variants, variantId, overrides, resolved, o
     </div>}
     <details className="hqc-spec">
       <summary>Spec</summary>
+      <div className="hqc-spec-source hqc-mono">{source.componentId} · r{source.revision}<br />{source.digest}</div>
       <div className="hqc-spec-body">
         <table className="hqc-spec-table">
           <caption>Props</caption>
@@ -144,6 +151,6 @@ export function PropsPanel({ source, variants, variantId, overrides, resolved, o
         </table>}
       </div>
     </details>
-    <p className="hqc-note">Source r{source.revision} is read-only here; variants and overrides never change it.</p>
+    <p className="hqc-note">Source r{source.revision} is read-only. Variants and overrides never change it.</p>
   </section>;
 }

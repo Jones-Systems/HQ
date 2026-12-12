@@ -43,9 +43,11 @@
       "roots": [
         "apps/desktop/electron/catalog-host.ts",
         "apps/desktop/electron/sources",
-        "packages/contracts/src/catalog.ts"
+        "packages/contracts/src/catalog.ts",
+        "apps/desktop/electron/screen-folders.ts",
+        "apps/desktop/electron/studio-builds"
       ],
-      "sha256": "c771842f8f6ed3552a49f4bd6771d017e2ac1e6e54fdc082b69cfcf518081c38"
+      "sha256": "355a2325f06d71312345efaec844b033d3df64a4f8d136f60ce84ac2685ea9ae"
     },
     {
       "id": "design-store-compare",
@@ -53,9 +55,23 @@
         "apps/desktop/electron/design-host.ts",
         "packages/design-store/src",
         "modules/design/app/storage",
-        "modules/design/compare/src"
+        "modules/design/compare/src",
+        "modules/design/app/compose/project-previews.ts",
+        "modules/design/app/compose/screen-library.ts",
+        "modules/design/app/compose/screen-versions.ts",
+        "modules/design/app/compose/visual-edits.ts",
+        "modules/design/canvas/src/codec.ts",
+        "modules/design/canvas/src/contract.ts",
+        "modules/design/flows/src/contract.ts",
+        "modules/design/projects/src/content.ts",
+        "modules/design/references/src/links.ts",
+        "modules/design/references/src/persist.ts",
+        "modules/design/app/compose/source-binding.ts",
+        "modules/design/app/compose/capture-persistence.ts",
+        "modules/design/app/compose/interactive-drafts.ts",
+        "modules/design/app/compose/screen-order.ts"
       ],
-      "sha256": "e1a81bd78f8b86b989ffd307d6e247b8b15b0479a3c84a6731aa8d2b514ec800"
+      "sha256": "706e1271edd46c07f234ec226312a659db928505020325503bff20f1d151b99f"
     },
     {
       "id": "jones-profiles-credentials",
@@ -63,7 +79,7 @@
         "apps/desktop/electron/jones-code",
         "packages/contracts/src/jones-code.ts"
       ],
-      "sha256": "51b63bf42d3d3316e5a36004c6e22c9e521dc9f8415145f64ce26077cd4c190b"
+      "sha256": "add79ca7ce0e36626f0bfc1a58f72cf50bd4bcadcbcfd6e4123b5cafa67397dc"
     },
     {
       "id": "service-config",
@@ -71,7 +87,7 @@
         "apps/desktop/electron/service-config.ts",
         "packages/contracts/src/services.ts"
       ],
-      "sha256": "891f9e186c1039ab8d5b28f1ebe047af8b143e31bf3b6a90df96cb00384269e8"
+      "sha256": "628498c58ead41c5220de9f224ea7f7eaae161dd04ee7962ecf1739c79db6a9d"
     },
     {
       "id": "renderer-storage",
@@ -86,9 +102,17 @@
         "modules/social/content/Library.tsx",
         "modules/social/nav/SocialDomain.tsx",
         "modules/social/workbench/ToolWorkbench.tsx",
-        "modules/wiki/ui/src/view.ts"
+        "modules/wiki/ui/src/view.ts",
+        "apps/desktop/src/appearance/light-palette.ts",
+        "apps/desktop/src/appearance/palette-state.ts",
+        "apps/desktop/src/shell/recent-projects.ts",
+        "apps/desktop/src/state.ts",
+        "modules/design/ui/src/session.ts",
+        "modules/wiki/ui/src/session.ts",
+        "modules/design/app/compose/project-resume.ts",
+        "modules/design/app/compose/screen-places.ts"
       ],
-      "sha256": "bbdfc94b47715e20186796dc0f890885147fa2d34828033e02189a608001f0eb"
+      "sha256": "9c3a5756999cc1493ee8d7594db49f0d16f481f9b1d12cad706bafec44cb7f6e"
     },
     {
       "id": "crash-log",
@@ -111,7 +135,7 @@
         "modules/work/live/wire.ts",
         "packages/contracts/src/index.ts"
       ],
-      "sha256": "70c2a413eddee2abbbc5ba8ab2ad327ba45b9155cb59f2c033158f9eaee13eba"
+      "sha256": "292c82bc4e3242abdaee68efdbcd033a38c8b6eb6a8793028d0ec90e074f2924"
     }
   ],
   "nonProfileSources": [

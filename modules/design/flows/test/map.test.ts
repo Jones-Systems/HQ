@@ -12,6 +12,24 @@ describe('flow map layout', () => {
     assert.deepEqual(map.nodes.filter((node) => node.isStart).map((node) => node.screenId), ['cart']);
   });
 
+  it('fits five linked steps at 75% in a 600px Board while keeping Canvas geometry and edge anchors intact', () => {
+    const flow = checkout();
+    const chain = { ...flow, hotspots: flow.screens.slice(1).map((screen, n) => ({
+      ...flow.hotspots[n]!, screenId: flow.screens[n]!.id,
+      transition: { ...flow.hotspots[n]!.transition, target: { kind: 'screen' as const, screenId: screen.id } },
+    })) };
+    const board = layoutFlowMap(chain, 'compact');
+    const canvas = layoutFlowMap(chain);
+    assert.equal(canvas.nodeWidth, NODE_WIDTH);
+    assert.ok(board.width * 0.75 <= 600 && board.width < canvas.width);
+    assert.deepEqual(board.nodes.map(node => node.column), [0, 1, 2, 3, 4]);
+    assert.deepEqual(board.edges.map(edge => edge.resolution), canvas.edges.map(edge => edge.resolution));
+    for (const [n, edge] of board.edges.entries()) {
+      assert.equal(edge.segment?.x1, board.nodes[n]!.x + board.nodeWidth);
+      assert.equal(edge.segment?.x2, board.nodes[n + 1]!.x);
+    }
+  });
+
   it('anchors every resolved edge on its source and target node edges, forward or backward', () => {
     for (const flow of [checkout(), ...Array.from({ length: 100 }, (_, n) => randomFlow(n + 1))]) {
       const map = layoutFlowMap(flow);

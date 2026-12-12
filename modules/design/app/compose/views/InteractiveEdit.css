@@ -1,0 +1,156 @@
+/* The native preview fence recognises the shared dialog. Keep the saved image still as it opens. */
+.hq-dialog-layer:has(> .hqw-edit) { padding: 0; grid-template-columns: minmax(0, 1fr); }
+.hq-dialog-layer[data-hq-motion="dialog"] > .hq-dialog.hqw-edit { animation: none; }
+.hq-dialog.hqw-edit {
+  container: visual-edit / inline-size;
+  --hqw-edit-pad-x: var(--hq-space-lg);
+  --hqw-edit-pad-y: var(--hq-space-md);
+  width: min(1360px, 100vw - 32px - var(--hqw-edit-side, 0px));
+  margin-right: var(--hqw-edit-side, 0px);
+  height: min(920px, 100dvh - 32px);
+  max-height: 100dvh;
+  grid-template: auto minmax(0, 1fr) auto / minmax(0, 1fr);
+  gap: 0;
+  padding: 0;
+  overflow: hidden;
+}
+.hqw-edit .hq-dialog-title, .hqw-edit .hq-dialog-actions, .hqw-edit-help, .hqw-edit-toolbar, .hqw-edit-heading {
+  display: flex; align-items: center; min-width: 0; gap: var(--hq-space-sm);
+}
+.hqw-edit .hq-dialog-title, .hqw-edit .hq-dialog-actions { padding: var(--hqw-edit-pad-y) var(--hqw-edit-pad-x); }
+.hqw-edit .hq-dialog-title { border-bottom: 1px solid var(--hq-border); white-space: nowrap; }
+.hqw-edit .hq-dialog-title span, .hqw-edit .hq-dialog-actions > span, .hqw-edit-help, .hqw-edit-heading span {
+  color: var(--hq-text-muted); font: var(--hq-type-small); letter-spacing: normal; font-variant-numeric: tabular-nums;
+}
+.hqw-edit .hq-dialog-title .hqw-edit-local {
+  background: var(--hq-accent-soft); color: var(--hq-accent-on-soft); padding: 2px 6px; border-radius: var(--hq-radius-chip);
+}
+.hqw-edit-route { margin-left: auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.hqw-edit .hq-dialog-actions {
+  box-sizing: border-box; border-top: 1px solid var(--hq-border); flex-wrap: wrap; align-content: center;
+  padding-right: calc(var(--hqw-edit-pad-x) + var(--hqw-edit-footer-right, 0px));
+  padding-bottom: calc(var(--hqw-edit-pad-y) + var(--hqw-edit-footer-bottom, 0px));
+  /* A two-line confirmation fits without changing the image scale between Save and reopen. */
+  min-height: max(72px, var(--hqw-edit-footer-height, 0px));
+}
+.hqw-edit .hq-dialog-actions > span { flex: 1 1 10em; overflow-wrap: anywhere; max-height: 4lh; overflow: auto; }
+.hqw-edit .hq-dialog-actions .hq-btn {
+  height: auto; min-height: var(--hq-size-control-md); max-width: 100%; white-space: normal;
+  padding-block: var(--hq-space-2xs); overflow-wrap: anywhere;
+}
+.hqw-edit .hq-dialog-actions [role="alert"] { color: var(--hq-danger); }
+.hqw-edit .hq-dialog-body, .hqw-edit-layout, .hqw-edit-stage { min-height: 0; min-width: 0; }
+.hqw-edit-layout {
+  display: grid; height: 100%; grid-template-columns: minmax(0, 1fr) clamp(284px, 24%, 320px);
+  grid-template-rows: minmax(0, 1fr);
+}
+.hqw-edit-stage { display: grid; grid-template: auto minmax(0, 1fr) auto / minmax(0, 1fr); }
+.hqw-edit-toolbar {
+  gap: var(--hq-space-2xs); padding: var(--hq-space-sm) var(--hq-space-md); flex-wrap: wrap;
+  border-bottom: 1px solid var(--hq-border-subtle);
+}
+.hqw-edit-toolbar .hq-field { width: 112px; }
+.hqw-edit-toolbar .hq-segmented { margin-left: auto; }
+.hqw-edit-help {
+  height: calc(2lh + 16px); overflow: auto; padding: var(--hq-space-sm) var(--hq-space-md);
+  border-top: 1px solid var(--hq-border-subtle);
+}
+.hqw-edit-help button { margin-left: auto; flex: none; }
+.hqw-edit-help [data-clipped] { color: var(--hq-warning); }
+
+/* Fit reserves this 16px gutter on all four sides for the corner targets. At actual size the
+   board can overflow in either direction. Auto margins leave both scroll origins reachable. */
+.hqw-edit-scroller {
+  display: flex; min-height: 0; min-width: 0; padding: 16px; overflow: auto; overscroll-behavior: contain;
+  background: var(--hq-surface-sunken);
+}
+.hqw-edit .hqw-edit-board {
+  position: relative; display: block; flex: none; margin: auto; padding: 0; border: 0; border-radius: 0;
+  max-width: none; min-height: 0; background: transparent; box-shadow: 0 0 0 1px var(--hq-border-strong), var(--hq-elev-1);
+  cursor: default; user-select: none; touch-action: none;
+}
+.hqw-edit-board img:not([hidden]) { display: block; width: 100%; height: 100%; object-fit: contain; pointer-events: none; }
+.hqw-edit-board[data-selecting][aria-disabled="false"] { cursor: crosshair; }
+.hqw-edit-board:focus-visible { outline: 2px solid var(--hq-focus); outline-offset: 4px; }
+.hqw-edit-selection, .hqw-edit-source, .hqw-edit-cursor, .hqw-edit-clip, .hqw-edit-selection > [data-adjust] {
+  display: block; position: absolute;
+}
+.hqw-edit-source, .hqw-edit-cursor, .hqw-edit-clip { pointer-events: none; }
+.hqw-edit-source { outline: 1px dashed var(--hq-accent); box-shadow: 0 0 0 1px var(--hq-on-accent); }
+.hqw-edit-cursor {
+  width: 12px; height: 12px; transform: translate(-50%, -50%); border: 2px solid var(--hq-on-accent);
+  background: var(--hq-focus); border-radius: 50%; box-shadow: 0 0 0 1px var(--hq-focus);
+}
+.hqw-edit-board:not(:focus-visible) .hqw-edit-cursor { visibility: hidden; }
+.hqw-edit-selection { cursor: move; outline: 2px solid var(--hq-accent); box-shadow: 0 0 0 3px var(--hq-on-accent); }
+.hqw-edit-clip { inset: 0; overflow: clip; }
+.hqw-edit-patch {
+  display: flex; align-items: center; transform-origin: top left; overflow: hidden; forced-color-adjust: none;
+  font-family: system-ui, sans-serif; line-height: 1.2; letter-spacing: normal; white-space: pre-wrap; overflow-wrap: anywhere;
+}
+.hqw-edit-patch > span { width: 100%; flex: none; }
+.hqw-edit-selection > [data-adjust] { display: flex; width: 20px; height: 20px; cursor: nwse-resize; }
+.hqw-edit-selection > [data-adjust]::after {
+  content: ""; box-sizing: border-box; width: 9px; height: 9px;
+  border-radius: 2px; background: var(--hq-on-accent); border: 2px solid var(--hq-accent);
+}
+.hqw-edit-selection > [data-adjust^="n"] { top: -16px; align-items: end; }
+.hqw-edit-selection > [data-adjust^="s"] { bottom: -16px; }
+.hqw-edit-selection > [data-adjust$="w"] { left: -16px; justify-content: end; }
+.hqw-edit-selection > [data-adjust$="e"] { right: -16px; }
+.hqw-edit-selection > :is([data-adjust="ne"], [data-adjust="sw"]) { cursor: nesw-resize; }
+/* Let the user judge the patch without guides while working in the inspector. */
+.hqw-edit-board:not(:hover, :focus) .hqw-edit-selection { outline: none; box-shadow: none; }
+.hqw-edit-board:not(:hover, :focus) :is(.hqw-edit-source, .hqw-edit-selection > [data-adjust]) { visibility: hidden; }
+
+.hqw-edit form { min-width: 0; min-height: 0; overflow: auto; overscroll-behavior: contain; border-left: 1px solid var(--hq-border); }
+.hqw-edit fieldset, .hqw-edit-type, .hqw-edit-pair, .hqw-edit-position, .hqw-edit-align, .hqw-edit-contrast {
+  display: grid; min-width: 0; align-content: start; gap: var(--hq-space-sm);
+}
+.hqw-edit fieldset { margin: 0; padding: var(--hq-space-lg); border: 0; gap: var(--hq-space-md); grid-template-columns: minmax(0, 1fr); }
+.hqw-edit-type, .hqw-edit-pair { align-items: start; }
+.hqw-edit .hq-field { grid-template-columns: minmax(0, 1fr); overflow-wrap: anywhere; }
+.hqw-edit .hq-field-control { min-width: 0; }
+.hqw-edit .hq-field-input { min-height: 0; font-variant-numeric: tabular-nums; }
+.hqw-edit textarea.hq-field-input { min-height: 2lh; }
+.hqw-edit-type { grid-template-columns: minmax(55px, 0.7fr) minmax(96px, 1.3fr) minmax(84px, 1fr); gap: var(--hq-space-xs); }
+.hqw-edit-align, .hqw-edit-contrast { gap: var(--hq-space-2xs); }
+.hqw-edit-align .hq-segmented-item { padding-inline: 0; }
+.hqw-edit-align svg { width: 18px; height: 18px; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; fill: none; }
+.hqw-edit-pair { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.hqw-edit-color { position: relative; min-width: 0; }
+.hqw-edit-color .hq-btn--icon { position: absolute; top: -5px; right: 0; min-height: 24px; }
+.hqw-edit-color .hq-field-input { font: var(--hq-type-small); font-family: var(--hq-font-family-mono); }
+.hqw-edit-color .hq-field-control { padding-right: 4px; }
+.hqw-edit-color input[type="color"] {
+  display: block; width: 24px; height: 24px; border: 1px solid var(--hq-border-control); border-radius: var(--hq-radius-sm);
+  padding: 0; background: none; overflow: hidden; cursor: pointer;
+}
+.hqw-edit-color input::-webkit-color-swatch-wrapper { padding: 0; }
+.hqw-edit-color input::-webkit-color-swatch { border: 0; }
+.hqw-edit-contrast span:last-child { line-height: var(--hq-size-control-md); font-variant-numeric: tabular-nums; }
+.hqw-edit-position { border-block: 1px solid var(--hq-border); padding-block: var(--hq-space-md); }
+.hqw-edit-heading { font: var(--hq-type-body-strong); justify-content: space-between; flex-wrap: wrap; }
+.hqw-edit-position .hq-btn { justify-self: start; }
+.hqw-edit-summary { display: flex; align-items: center; gap: var(--hq-space-sm); }
+.hqw-edit-summary span:first-child {
+  display: grid; place-items: center; flex: none; width: 32px; height: 28px; border-radius: var(--hq-radius-sm);
+  font: var(--hq-type-body-strong); box-shadow: inset 0 0 0 1px var(--hq-border-control);
+}
+.hqw-edit-summary span:last-child { min-width: 0; max-height: 4lh; overflow: auto; white-space: pre-wrap; }
+@media (max-width: 960px), (max-height: 640px) {
+  .hq-dialog.hqw-edit {
+    --hqw-edit-pad-x: var(--hq-space-md);
+    --hqw-edit-pad-y: var(--hq-space-sm);
+    width: calc(100vw - 16px - var(--hqw-edit-side, 0px)); height: calc(100dvh - 16px);
+  }
+  .hqw-edit fieldset { gap: var(--hq-space-sm); padding: var(--hq-space-sm) var(--hq-space-md); }
+  .hqw-edit-position { padding-block: var(--hq-space-sm); }
+  .hqw-edit-help { height: calc(3lh + 16px); }
+}
+@container visual-edit (max-width: 664px) {
+  .hqw-edit-layout { grid-template-columns: minmax(0, 1fr); grid-template-rows: max(300px, 60%) auto; overflow: auto; }
+  .hqw-edit form { border-left: none; border-top: 1px solid var(--hq-border); overflow: visible; }
+  .hqw-edit .hq-dialog-title .hqw-edit-route, .hqw-edit .hq-dialog-title span:last-child { display: none; }
+  .hqw-edit-toolbar .hq-segmented-item { padding-inline: var(--hq-space-xs); }
+}

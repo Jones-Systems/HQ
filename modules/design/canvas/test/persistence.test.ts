@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { canvasId, type CanvasArrangement } from '../src/contract.ts';
+import { canvasId, type CanvasArrangement, type CanvasStoragePort } from '../src/contract.ts';
 import {
   arrangementKey, canonicalJson, decodeArrangement, encodeArrangement, loadArrangement, saveArrangement,
 } from '../src/codec.ts';
@@ -66,6 +66,47 @@ test('a stale base is reported as a conflict and nothing is written', async () =
   const result = await saveArrangement(storage, { ...sampleArrangement(), grid: { size: 4, snap: false } }, saved.status === 'saved' ? saved.baseText : null);
   assert.equal(result.status, 'conflict');
   assert.equal(storage.writes.length, before);
+});
+
+function failingWrite(error: Error, readback: string | null | Error) {
+  const calls: string[] = [];
+  const storage: CanvasStoragePort = {
+    async readDocument() {
+      calls.push('read');
+      if (calls.length === 1) return null;
+      if (readback instanceof Error) throw readback;
+      return readback;
+    },
+    async writeDocument() { calls.push('write'); throw error; },
+  };
+  return { storage, calls };
+}
+
+test('a refused write never claims identical bytes saved by another window', async () => {
+  const arrangement = sampleArrangement();
+  const next = encodeArrangement(arrangement);
+  for (const reason of ['revision-changed', 'no-read-token']) {
+    const refusal = Object.assign(new Error('Write refused'), { name: 'CanvasWriteConflictError', reason });
+    const { storage, calls } = failingWrite(refusal, next);
+    await assert.rejects(saveArrangement(storage, arrangement, null), (error: unknown) => error === refusal);
+    assert.deepEqual(calls, ['read', 'write'], reason);
+  }
+});
+
+test('an uncertain write is reconciled with one readback and no replay', async () => {
+  const arrangement = sampleArrangement();
+  const next = encodeArrangement(arrangement);
+  const other = encodeArrangement({ ...arrangement, grid: { size: 16, snap: false } });
+  const lost = new Error('Lost acknowledgement');
+  const unavailable = new Error('Readback unavailable');
+  for (const observed of [next, other, null, unavailable]) {
+    const { storage, calls } = failingWrite(lost, observed);
+    const saving = saveArrangement(storage, arrangement, null);
+    if (observed === next) assert.deepEqual(await saving, { status: 'saved', baseText: next });
+    else if (observed === other) assert.deepEqual(await saving, { status: 'conflict', currentText: other });
+    else await assert.rejects(saving, (error: unknown) => error === (observed ?? lost));
+    assert.deepEqual(calls, ['read', 'write', 'read']);
+  }
 });
 
 test('a future schema opens read-only, is never rewritten, and the canvas refuses edits', async () => {

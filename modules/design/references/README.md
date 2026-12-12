@@ -1,12 +1,40 @@
 # Design references (T8 / HQD-07)
 
-Reference library for websites and native apps: collections, stable IDs,
-provenance, rights flags, search and tags, and explicit "use in project" links.
+Reference library for websites, apps and saved links. The library tracks stable IDs,
+sources, rights, notes, patterns, collections, stars and explicit project use.
 Plan: `spec.hq-design#task.references.001`, tests `spec.hq-design#test.references.001`.
 
-Status: independent first deliverable over labelled fake ports. Not integrated
-into the desktop shell, not connected to the real store, and not proof of any
-real capture or native runtime.
+The Design section in [View.tsx](../app/sections/references/View.tsx) supplies workspace
+storage, verified image reads and the screenshot queue. The standalone review harness
+uses labelled in-memory fakes. Desktop storage and capture require separate verification.
+
+## Browse and save
+
+- **Save link** stores the HTTP(S) address, an owner-supplied or derived title and
+  optional notes, patterns and collection membership. The address is inert. HQ makes
+  no page request and copies no third-party image. A user can copy the address or
+  choose a permitted local screenshot, review its source, then import it separately.
+- Dropping a single link in the active library opens the same review. HQ reads
+  `text/uri-list` only, up to 4,096 characters and 32 lines. A file takes the
+  screenshot path instead. No write occurs until the user chooses **Save link**.
+- `saveLink` stores the URL, save time, title, notes, tags and tombstone separately
+  from captures. The combined library view uses the `link` kind and labels its time
+  **Saved**. Repeated saves preserve that time and existing details. The same source
+  can have both a bookmark and distinct captured images. Capture imports reject
+  `link`. Graph adoption and both v1 export modes omit bookmarks explicitly.
+- Patterns use reference tags. Starred membership uses the reserved collection
+  `col_hq-starred-v1` independently of named collections. A published export omits
+  stars, link-only records, private notes and project use. The `sample` marker is
+  kept on the provided example records and excluded from the pattern editor.
+- Search, type, source, pattern, project, star and collection filters compose.
+  Opening a source or pattern from details offers a return to the previous results
+  and item. The workspace library instance retains browse context across section
+  changes. Unsaved text drafts last only while the library panel stays mounted.
+- The viewer fits complete screens, supports actual-size panning and steps with the
+  left and right arrows. Escape closes it. The flow picker follows the graph's live
+  screen order and displays each screen's latest live capture. Pinning records that
+  exact capture. Library actions use the existing project links and optional Taste
+  handoff.
 
 ## Layout
 
@@ -17,6 +45,8 @@ real capture or native runtime.
 - `src/search.ts` — free-text and structured search (`tag:`, `kind:`, `is:publishable`).
 - `src/export.ts` — `hq.design.references-export/v1` with publishable/internal modes.
 - `src/persist.ts` — strict `hq.design.references/v1` document validation.
+- `src/links.ts` — saved addresses, strict overlay validation and the combined library view.
+- `src/library-documents.ts` — routes a mutation to one workspace document.
 - `src/service.ts` — `ReferenceLibrary`: serialized CAS commits over injected ports.
 - `src/envelope.ts` — `ReferenceEnvelope` for a use-in-project link.
 - `src/fakes.ts` — `fake:`-labelled ports for tests and previews. Not exported from `src/index.ts`.
@@ -31,12 +61,13 @@ real capture or native runtime.
 ## Invariants
 
 - **Stable ID.** `ref_` + SHA-256 of the JCS identity `{v, source, kind, asset digest}`.
-  The source is a normalized URL (lowercase scheme/host, no default port or fragment;
-  credentials rejected) or `{platform, appId, screen}`. Titles, notes, capture time and
+  The source is a normalized URL or `{platform, appId, screen}`. URL identity rejects
+  credentials, lowercases the scheme and host and removes the default port. Captures
+  drop the fragment, while bookmarks preserve it. Titles, notes, capture time and
   app display names never participate. Re-importing the same identity keeps the ID and
   never overwrites title, notes, tags, rights or capture provenance; an identical
   repeat writes nothing. A tombstoned match stays tombstoned until explicitly restored.
-- **Evidence.** `kind` is capture provenance. The execution label is derived, never
+- **Evidence.** `kind` describes provenance. The execution label is derived, never
   supplied. Only `native` references with an app source and validated native evidence
   are native execution. A screenshot, recording or web prototype that claims native
   evidence is rejected at import and at document load.
@@ -48,11 +79,25 @@ real capture or native runtime.
   for restore. The storage port has no blob deletion.
 - **Use in project.** A link is data only. Repeating the same link returns the existing
   one; it never sends, launches or navigates.
-- **Persistence.** One workspace document (`design/references/library`) committed with
-  compare-and-swap. A conflict is a known no-effect and is reapplied once on reloaded
-  state. A thrown write is an unknown effect: the library fences writes until `reload()`
-  reads authoritative state. A newer schema or an invalid document opens read-only and is
-  never repaired or written.
+- **Compatibility.** `design/references/library` stays a strict `hq.design.references/v1`
+  document. Prior readers still see screenshots, recordings, web prototypes, native
+  references, their rights, collections and project uses. No bookmark ID enters this key.
+  The combined `ReferenceLibrary.state` is a view and must never be stored as that document.
+- **Bookmark storage.** `design/references/links` (`hq.design.reference-links/v1`) owns
+  bookmarks, their project uses and their membership in existing collections. A named
+  collection created with a bookmark and a new Starred collection live entirely here,
+  even when captures are added or the first member leaves. A collection already in
+  the v1 library keeps its metadata and capture membership there.
+- **Writes.** Each mutation commits one document by compare-and-swap. Saving and
+  filing a URL together takes one write. A request that would change both keys returns
+  `split-write` before storing bytes or documents. For example, first import a new
+  capture, then add the saved capture to a collection created with a bookmark.
+  A known conflict reloads both keys and retries once. A thrown document write blocks
+  further writes to both keys until `reload()` reads authoritative state.
+- **Recovery.** A missing key starts empty. An invalid document, newer schema, ID
+  collision or dangling membership makes the service read-only. Valid captures remain
+  visible if the bookmark document is invalid. Nothing is auto-migrated or repaired,
+  including a v1 document containing the unshipped `link` kind.
 
 ## Reference graph (`hq.design.reference-graph/v1`)
 
@@ -136,8 +181,8 @@ node_modules/.bin/tsc -p modules/design/references/tsconfig.json
 npx vitest run --config modules/design/references/vitest.config.ts
 ```
 
-The rendered checks use `react-dom/server` markup. They prove rendered structure and
-labels, not browser layout, interaction or Electron capture.
+The rendered checks use server markup and happy-dom interaction tests. Browser layout,
+appearance, platform file selection and Electron capture still need separate verification.
 
 ## Integration notes
 

@@ -5,14 +5,16 @@ import { PortFailure, type SocialWorkspacePort } from '../../../../modules/socia
 import type { ModulePort } from '@hq/contracts';
 import type { HqServices, ServiceConfigStatus, ServiceDomain } from '@hq/contracts/services';
 import { createWorkExportClient } from './work-export';
-import { WorkModule, setWorkSessionPort, examplePlanner } from '@hq/work';
-import { SocialDomain, createExampleWorkspace } from '../../../../modules/social/nav';
+import { WorkModule, setWorkSessionPort, examplePlanner, type WorkModuleProps } from '@hq/work';
+import { useKnownWeekStart } from '../../../../modules/work/nav/session';
+import { SocialDomain, createExampleWorkspace, type SocialDomainProps } from '../../../../modules/social/nav';
 import { createLiveSocialPort } from '../../../../modules/social/live';
 import { registerWorkDurability } from '../../../../modules/work/core';
 import { WORKSPACE_SCOPE } from '../references';
 import { bridgeTransport, createPlannerLive, isWorkLocalBridge, workLocalPersistence } from '../../../../modules/work/live';
-import { serviceStatus, UNAVAILABLE, type SourceStatus } from './data-source-status';
-import { describe, observeSocial, observeWork, useObservedStatus } from './observed-status';
+import { CHECKING, LEVEL_TONE, serviceStatus, UNAVAILABLE, type SourceStatus } from './data-source-status';
+import { describe, observeSocial, observeWork, useObservedStatus, useStatusNow } from './observed-status';
+import { useOptionalDataSources } from '../settings/DataSources';
 import './service-domain.css';
 
 type Services = Pick<HqServices, 'social' | 'work'> & Partial<Pick<HqServices, 'workLocal'>> & { config: Pick<HqServices['config'], 'status'> };
@@ -42,16 +44,25 @@ export async function selectService(services: Services | undefined, domain: Serv
 
 type DomainName = 'Work' | 'Social';
 const openSettings = (domain: DomainName) => window.dispatchEvent(new CustomEvent('hq-open-settings', { detail: { source: domain.toLowerCase() } }));
-/** The same `describe` the Sources popover and Settings read, over the configuration this domain was chosen from. */
+/** The same `describe` the Sources popover and Settings read, over the configuration this domain was chosen from. Draws nothing while the source is fine. */
 function StatusStrip({ domain, choice }: { domain: DomainName; choice: ServiceChoice }) {
   const source = domain === 'Work' ? 'work' : 'social';
   const observed = useObservedStatus(source);
-  const wording = describe(source, { config: choice.config, observed: choice.selection === 'live' ? observed : null });
+  const now = useStatusNow();
+  const sources = useOptionalDataSources();
   const selection = choice.selection;
+  // A check in progress reads the same everywhere: the strip joins the popover and Settings in saying so.
+  const checking = selection === 'live' && sources?.statuses[source].text === CHECKING.text;
+  const wording = checking ? describe(source, { config: CHECKING, observed: null, now })
+    : describe(source, { config: choice.config, observed: selection === 'live' ? observed : null, now });
+  // An old answer offers the one thing that settles it: check now. Everything else keeps the way into Settings.
+  const action = wording.stale && !checking && sources ? { label: 'Check', onAction: () => { void sources.check(source); } }
+    : { label: selection === 'example' ? 'Set up' : 'Settings', onAction: () => openSettings(domain) };
+  // A domain that is ready has nothing to say: no row, so the module gets the room. Everything else, including an address
+  // nothing has answered yet, is one 28 px line: shape and word, what is known, one action.
+  if (wording.level === 'ready') return null;
   return <div className="service-status" title={RELOAD_NOTE}>
-    <span className="service-status-name">{domain}</span>
-    <StatusIndicator tone={wording.indicator} label={wording.label} detail={wording.detail || undefined}
-      action={{ label: selection === 'example' ? 'Set up' : 'Settings', onAction: () => openSettings(domain) }} />
+    <StatusIndicator tone={LEVEL_TONE[wording.level]} label={wording.label} detail={wording.detail || undefined} busy={checking} action={action} />
   </div>;
 }
 function Surface({ domain, choice, children }: { domain: DomainName; choice: ServiceChoice; children?: ReactNode }) {
@@ -108,10 +119,12 @@ export function createServiceDomains(getServices: () => Services | undefined, ex
     return { choice, port };
   }
   const getSocial = (projectId: string = workspaceScope) => socialChoice ??= chooseSocial(projectId);
-  function Social(props: ModulePort) {
+  function Social(props: ModulePort & Pick<SocialDomainProps, 'presentNavigation'>) {
+    const weekStart = useKnownWeekStart(props.context.id);
     const [choice, setChoice] = useState<Awaited<ReturnType<typeof chooseSocial>> | null>(null);
     useEffect(() => { let mounted = true; void getSocial(props.context.id).then(value => { if (mounted) setChoice(value); }); return () => { mounted = false; }; }, []);
-    return choice ? <Surface domain="Social" choice={choice.choice}>{choice.port && <SocialDomain {...props} port={choice.port} example={choice.choice.selection === 'example'} />}</Surface> : <Connecting domain="Social" />;
+    return choice ? <Surface domain="Social" choice={choice.choice}>{choice.port && <SocialDomain {...props}
+      port={choice.port} example={choice.choice.selection === 'example'} weekStart={weekStart} />}</Surface> : <Connecting domain="Social" />;
   }
   async function chooseWork() {
     const services = getServices();
@@ -137,7 +150,7 @@ export function createServiceDomains(getServices: () => Services | undefined, ex
     if (port) setWorkSessionPort(port, { example: choice.selection === 'example', ...(recovery ? { recovery } : {}) });
     return choice;
   }
-  function Work(props: ModulePort) {
+  function Work(props: WorkModuleProps) {
     const [choice, setChoice] = useState<ServiceChoice | null>(null);
     useEffect(() => { let mounted = true; workMounted ??= mountWork(); void workMounted.then(value => { if (mounted) setChoice(value); }); return () => { mounted = false; }; }, []);
     return choice ? <Surface domain="Work" choice={choice}>{choice.selection !== 'unavailable' && <WorkModule {...props} workExport={workExport} />}</Surface> : <Connecting domain="Work" />;

@@ -1,7 +1,7 @@
 /**
  * Design-scoped active project. Opening a project in Projects scopes Review (Canvas, Compare, Annotations)
- * and Requests/Runs to it for the composition's lifetime; until then they use the shell context. It records
- * nothing durable: a reload starts from the shell context again, as the Projects session does.
+ * and Requests/Runs to it for the composition's lifetime; until then they use the shell context. On desktop a
+ * separately validated Continue hint can restore the registered project without opening a source.
  */
 import type { ProjectContext } from '@hq/contracts';
 

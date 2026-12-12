@@ -3,8 +3,24 @@
  * identifier, or creates a transition: titles, IDs, versions and capture digests stay as stored.
  */
 import type { FlowDocument, HotspotId, Screen, ScreenId } from './contract.ts';
-import { deriveEdges, indexFlow, screenDepths, type FlowEdge } from './edges.ts';
+import type { EdgeResolution, FlowEdge } from './edges.ts';
 import type { PlayerState, PlayerStep } from './player.ts';
+
+/** Stable DOM attribute describing where an edge goes; the map and player emit the same value. */
+export function edgeTargetAttribute(resolution: EdgeResolution): string {
+  switch (resolution.status) {
+    case 'ok': return `screen:${resolution.to}`;
+    case 'back': return 'back';
+    case 'exit': return `exit:${resolution.url}`;
+    case 'broken': return `broken:${resolution.reason}`;
+  }
+}
+
+/** A, B, C … for the nth hotspot on a screen, then AA, AB … so a screen with many still has a distinct mark for each. */
+export function hotspotLetter(at: number): string {
+  const base = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ';
+  return at < 26 ? base.charAt(at) : `${base.charAt(Math.floor(at / 26) - 1)}${base.charAt(at % 26)}`;
+}
 
 /** Query keys that commonly name a screen inside a single-page prototype. */
 const SCREEN_KEYS = ['screen', 'page', 'view', 'step', 'tab'];
@@ -49,19 +65,9 @@ export function screenName(screen: Screen): string {
   return state && state.startsWith('#') && state.length > 1 ? `${name} ${humanize(state.slice(1))}`.trim() : name;
 }
 
-/**
- * Screens in a readable order: the start screen, then screens its links reach (by depth, then saved
- * order), then every other screen in saved order. Ordering is presentation, never a link.
- */
+/** The author's order is independent of the start screen and the paths through the graph. */
 export function screenSequence(flow: FlowDocument): readonly Screen[] {
-  const index = indexFlow(flow);
-  const depth = screenDepths(flow, index, deriveEdges(flow, index));
-  const saved = new Map(flow.screens.map((screen, position) => [screen.id, position]));
-  return [...flow.screens].sort((a, b) => {
-    const da = depth.get(a.id) ?? Number.POSITIVE_INFINITY;
-    const db = depth.get(b.id) ?? Number.POSITIVE_INFINITY;
-    return da === db ? saved.get(a.id)! - saved.get(b.id)! : da - db;
-  });
+  return flow.screens;
 }
 
 /** Unique display names; repeated names gain their position in the sequence. */
@@ -195,7 +201,7 @@ export function playerNotice(state: PlayerState): PlayerNoticeView | null {
   const outcome = state.steps.at(-1)?.outcome;
   switch (outcome?.kind) {
     case 'broken': return { tone: 'danger', title: 'Broken target reported, not followed', detail: outcome.detail };
-    case 'back-unavailable': return { tone: 'info', title: 'Back unavailable: no previous screen', detail: 'Back follows the links you opened. Previous and Next step through the screen list.' };
+    case 'back-unavailable': return { tone: 'info', title: 'Back unavailable', detail: 'This link needs a previous screen in link history. Use the filmstrip to choose a screen.' };
     case 'exit': return { tone: 'info', title: 'Leaves the prototype, not opened', detail: outcome.url };
     default: return null;
   }

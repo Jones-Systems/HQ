@@ -1,5 +1,5 @@
 export {
-  animateElement, MOTION_DURATIONS, MOTION_EASINGS, motionDuration, prefersReducedMotion, REDUCED_MOTION_ATTRIBUTE, useReducedMotion,
+  animateElement, fadeDuration, HQ_DELAYS, MOTION_DURATIONS, MOTION_EASINGS, MOTION_FADE_FLOOR_REDUCED_MS, MOTION_INVARIANTS, motionDuration, prefersReducedMotion, REDUCED_MOTION_ATTRIBUTE, useReducedMotion,
   type MotionDuration, type MotionEasing, type MotionOptions,
 } from './motion';
 export { Presence, PRESENCE_MOTIONS, usePresence, type PresenceMotion, type PresenceOptions, type PresencePhase, type PresenceProps, type PresenceState } from './Presence';

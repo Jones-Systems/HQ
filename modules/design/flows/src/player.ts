@@ -51,7 +51,7 @@ export interface Player {
   readonly index: FlowIndex;
   readonly edges: readonly FlowEdge[];
   readonly evidence: WebApproximation;
-  initial(): PlayerState;
+  initial(screenId?: ScreenId): PlayerState;
   reduce(state: PlayerState, action: PlayerAction): PlayerState;
   hotspotsOn(screenId: ScreenId): readonly Hotspot[];
   hitTest(screenId: ScreenId, point: Point): Hotspot | null;
@@ -117,7 +117,7 @@ export function createPlayer(flow: FlowDocument): Player {
 
   return {
     flow, index, edges, evidence,
-    initial: () => start(EMPTY, flow.start),
+    initial: (screenId = flow.start) => start(EMPTY, screenId),
     hotspotsOn: (screenId) => hotspotsByScreen.get(screenId) ?? [],
     hitTest,
     edgeFor: (hotspotId) => edgesById.get(hotspotId),

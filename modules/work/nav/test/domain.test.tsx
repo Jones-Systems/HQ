@@ -5,6 +5,7 @@ import { isDestination, parseProjectContext, type ModulePort } from '@hq/contrac
 import { EXAMPLE_SETTINGS, PLANNER_PORT_KEYS, type Item, type PlannerPort } from '../../core';
 import { VIEW_TODAY, viewItems } from '../../views/fixtures';
 import { EXAMPLE_NOTE, examplePlanner, NAV_ITEMS, resetWorkSessions, setWorkSessionPort, WorkDomain, workSession } from '..';
+import type { WorkNavigation } from '../WorkDomain';
 import { fixedNow, installPlanner, uninstallPlanner, type RecordedPlanner } from './support';
 
 /** ac.work-domain.001: one shared session, honest labels, Work destinations, scoped capture and zero writes on navigation. */
@@ -35,6 +36,29 @@ const workNav = () => within(screen.getByRole('navigation', { name: 'Work' }));
 const session = () => workSession(CONTEXT.id);
 
 describe('the Work session', () => {
+  it('gives the host the page behind a card and releases the live actions on unmount', async () => {
+    const host: { current?: WorkNavigation } = {};
+    const presentNavigation = (value: WorkNavigation) => {
+      host.current = value;
+      return () => { delete host.current; };
+    };
+    const props = { ...port('board/plan/weekly'), now: fixedNow, presentNavigation };
+    const view = render(<WorkDomain {...props} />);
+    await waitFor(() => expect(host.current?.counts.board).toEqual({ count: 2, words: '2 in Inbox' }));
+    expect(view.container.querySelector('.wd-side, .wd-nav-divider')).toBeNull();
+    expect(host.current?.page).toBe('week');
+    view.rerender(<WorkDomain {...props} destination="item/ex-library" />);
+    await screen.findByRole('textbox', { name: 'Card title' });
+    expect(host.current?.page).toBe('week');
+    view.rerender(<WorkDomain {...props} destination="board/plan/custom" />);
+    expect(host.current?.page).toBe('plan');
+    expect(screen.getByText('Custom list unavailable')).toBeTruthy();
+    view.unmount();
+    expect(host.current).toBeUndefined();
+    expect(recorded.writes()).toEqual([]);
+    expect(recorded.execution()).toEqual([]);
+  });
+
   it('is one module-level store shared by board, views, detail and capture, and a remount reuses it', async () => {
     const first = render(<WorkDomain {...port('home')} now={fixedNow} />);
     await screen.findByRole('heading', { level: 2, name: 'Status board' });
@@ -85,6 +109,12 @@ describe('labels', () => {
     expect(screen.getByRole('note', { name: '' }).textContent).toContain(EXAMPLE_NOTE);
     expect(EXAMPLE_NOTE).toMatch(/fictional/iu);
     expect(EXAMPLE_NOTE).toMatch(/this session only/iu);
+    const example = screen.getByRole('button', { name: 'Example data' });
+    fireEvent.click(example);
+    expect(example.getAttribute('aria-expanded')).toBe('true');
+    fireEvent.keyDown(example, { key: 'Escape' });
+    expect(example.getAttribute('aria-expanded')).toBe('false');
+    expect(screen.getByRole('note', { name: '' }).textContent).toContain(EXAMPLE_NOTE);
     expect(screen.getByText('Planner items aren’t project-scoped · showing all planning')).toBeTruthy();
     const filters = within(screen.getByRole('group', { name: 'Filter planning' }));
     expect(filters.getByLabelText('Area label').getAttribute('aria-describedby')).toBeTruthy();
@@ -124,24 +154,61 @@ describe('destinations and navigation', () => {
       const props = port(destination);
       const view = render(<WorkDomain {...props} now={fixedNow} />);
       await act(async () => {});
+      if (destination === 'calendar/2026-11') {
+        expect(await screen.findByRole('heading', { level: 2, name: /November 2026/ })).toBeTruthy();
+        expect(view.container.querySelector('[data-day="2026-11-15"]')).toBeTruthy();
+      }
       expect(props.navigate).not.toHaveBeenCalled();
       view.unmount();
     }
     expect(recorded.writes()).toHaveLength(0);
   });
 
-  it('renders lists as By date, a reserved plan board as proposed and an unknown page honestly', async () => {
+  it('renders lists as By date, built-in Weekly plan with real items and custom lists as unavailable', async () => {
     const props = port('lists');
     const view = render(<WorkDomain {...props} now={fixedNow} />);
     expect(await screen.findByRole('region', { name: /^Today, / })).toBeTruthy();
     expect(workNav().getByRole('button', { name: 'By date' }).getAttribute('aria-current')).toBe('page');
     view.rerender(<WorkDomain {...props} destination="board/plan/weekly" now={fixedNow} />);
-    expect(screen.getByText('Proposed — not available')).toBeTruthy();
+    expect(await screen.findByRole('heading', { name: 'Weekly plan', level: 2 })).toBeTruthy();
+    expect(view.container.querySelector('[data-plan-item]')).toBeTruthy();
+    expect(workNav().getByRole('button', { name: 'Weekly plan' }).getAttribute('aria-current')).toBe('page');
+    view.rerender(<WorkDomain {...props} destination="board/plan/custom" now={fixedNow} />);
+    expect(screen.getByText('Custom list unavailable')).toBeTruthy();
+    await user().click(screen.getByRole('button', { name: 'Open Weekly plan' }));
+    expect(props.navigate).toHaveBeenCalledWith('board/week');
     view.rerender(<WorkDomain {...props} destination="nowhere" now={fixedNow} />);
     expect(screen.getByText('This Work page doesn\'t exist')).toBeTruthy();
     await user().click(screen.getByRole('button', { name: 'Open the board' }));
     expect(props.navigate).toHaveBeenCalledWith('board');
     expect(recorded.writes()).toHaveLength(0);
+  });
+
+  it('shares a weekly time change with Calendar, card detail and Undo through the same Planner session', async () => {
+    const props = port('board/plan/weekly');
+    const view = render(<WorkDomain {...props} now={fixedNow} />);
+    const edit = await screen.findByRole('button', { name: 'Set time for “Sort the old postcards”' });
+    fireEvent.click(edit);
+    const dialog = within(await screen.findByRole('dialog'));
+    fireEvent.change(dialog.getByLabelText('Start time'), { target: { value: '13:15' } });
+    expect(recorded.writes()).toEqual([]);
+    fireEvent.click(dialog.getByRole('button', { name: 'Schedule' }));
+    await waitFor(() => expect(session().store.getState().undo).toHaveLength(1));
+    expect(recorded.writes()[0]!.args.slice(0, 3)).toMatchObject(['ex-postcards', 1, {
+      dates: [{ precision: 'day', kind: 'target', value: VIEW_TODAY, time: '13:15', end_time: '13:45', tz: EXAMPLE_SETTINGS.default_tz }],
+    }]);
+    fireEvent.click(screen.getByRole('button', { name: 'View hours' }));
+    expect(props.navigate).toHaveBeenCalledExactlyOnceWith('calendar');
+    view.rerender(<WorkDomain {...props} destination="calendar" now={fixedNow} />);
+    const event = await screen.findByRole('button', { name: /^Sort the old postcards, 1:15 p\.m\.–1:45 p\.m\./ });
+    fireEvent.click(event);
+    expect(props.navigate).toHaveBeenLastCalledWith('item/ex-postcards');
+    expect(recorded.writes()).toHaveLength(1);
+    fireEvent.click(screen.getByRole('button', { name: 'Undo last change' }));
+    await waitFor(() => expect(recorded.writes()).toHaveLength(2));
+    expect(recorded.writes().map((call) => call.method)).toEqual(['patch', 'patch']);
+    expect(recorded.writes()[1]!.args.slice(0, 3)).toEqual(['ex-postcards', 2, { dates: [] }]);
+    expect(recorded.execution()).toEqual([]);
   });
 
   it('opens item/<id> over the last page and closes back to it', async () => {
@@ -318,6 +385,7 @@ describe('collapsible Work panels', () => {
     const props = port('board');
     const view = render(<WorkDomain {...props} now={fixedNow} />);
     await screen.findByRole('heading', { level: 2, name: 'Status board' });
+    fireEvent.click(screen.getByRole('button', { name: 'Filters', expanded: false }));
     fireEvent.change(screen.getByRole('combobox', { name: 'Kind' }), { target: { value: 'chore' } });
     view.rerender(<WorkDomain {...props} destination="list" now={fixedNow} />);
     expect(screen.getByRole('combobox', { name: 'Kind' })).toHaveProperty('value', 'chore');

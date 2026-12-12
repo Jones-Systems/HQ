@@ -1,5 +1,5 @@
 import { Button, InlineNotice, useAsyncAction } from '@hq/ui';
-import { useState, useSyncExternalStore, type ComponentType } from 'react';
+import { useState, useSyncExternalStore, type ComponentType, type ReactElement } from 'react';
 import type {
   CandidateId, CompareSlotProps, DispatchSlot, HandoffStatusPort, NavigationPort, ReturnedCandidate, ReturnsPort,
 } from '../src/contract.ts';
@@ -10,6 +10,7 @@ import { DraftEditor, type DestinationOffer } from './DraftEditor.tsx';
 import { stepProgress } from './model.ts';
 import { PacketHistory } from './PacketHistory.tsx';
 import { RequestStepper } from './RequestStepper.tsx';
+import { versionName } from './ReturnPacket.tsx';
 import { ReturnsInbox } from './ReturnsInbox.tsx';
 import { ReviewScreen } from './ReviewScreen.tsx';
 import { RunsView } from './RunsView.tsx';
@@ -44,12 +45,14 @@ export interface RequestsViewProps {
   readonly simulationLabel?: string | null;
   readonly sourceLabel?: (versionId: string) => string | null;
   readonly focusTitle?: boolean;
+  /** The host owns destination review and Work planning. Neither starts a send. */
+  readonly reviewActions?: ReactElement | null;
 }
 
 /** The request lifecycle surface: draft, clarify, freeze, review. */
 export function RequestsView({
   session, CompareSlot, dispatch = null, candidate: supplied = null, statusPort = null, returnsPort = null, navigation = null, now, newId,
-  showReturns = true, showRuns = true, onOpenReturned, destinationOffer = null, simulationLabel = null, sourceLabel, focusTitle = false,
+  showReturns = true, showRuns = true, onOpenReturned, destinationOffer = null, simulationLabel = null, sourceLabel, focusTitle = false, reviewActions,
 }: RequestsViewProps) {
   const state = useSyncExternalStore((listener) => session.subscribe(listener), () => session.state, () => session.state);
   const [selected, setSelected] = useState<CandidateId | null>(null);
@@ -57,12 +60,20 @@ export function RequestsView({
   const retrySave = useAsyncAction(() => session.flush(), { error: "Couldn't save the draft" });
   const clock = now ?? new Date().toISOString();
   const candidate = supplied ?? state.candidates.find((item) => item.candidateId === selected) ?? null;
+  const sources = state.draft?.sources;
+  const source = sources?.length === 1 ? sources[0] : null;
   const progress = stepProgress(state, candidate);
   const waiting = unreviewedCount(session.inbox);
   const openRuns = navigation ? () => { navigation.navigate({ type: 'open-runs', requestId: state.requestId }); } : undefined;
   return <SimulationLabelContext.Provider value={simulationLabel}>
     <div className="hqr-root">
-      <RequestStepper progress={progress} />
+      <div className="hqr-context">
+        {!candidate && sources && sources.length > 0 && <p className="hqr-source">
+          <span className="hqr-muted">Source</span>{' '}
+          <strong>{source ? sourceLabel?.(source.versionId) || versionName(source.versionId) : `${sources.length} versions`}</strong>
+        </p>}
+        {reviewActions ?? <RequestStepper progress={progress} />}
+      </div>
       {state.readOnly && <InlineNotice tone="info" live="off" title="Opened read-only">{state.readOnly} Nothing will be changed.</InlineNotice>}
       {state.unknown && <InlineNotice tone="unknown" title="Outcome unknown"
         actions={[{ label: 'Reconcile', onAction: () => { void reconcile.run(); }, busy: reconcile.pending, busyLabel: 'Reconciling' }]}>
@@ -73,17 +84,19 @@ export function RequestsView({
         {state.error} Your changes are still on screen.
       </InlineNotice>}
       {state.recovered.length > 0 && <InlineNotice tone="info" live="off" title="Recovered after a restart">{state.recovered.join(' ')}</InlineNotice>}
-      {candidate && <ReviewScreen session={session} state={state} candidate={candidate} CompareSlot={CompareSlot} />}
+      {candidate && <ReviewScreen key={JSON.stringify([state.requestId, candidate.packet.authoringDigest, candidate.candidateId])}
+        session={session} state={state} candidate={candidate} CompareSlot={CompareSlot} sourceLabel={sourceLabel} />}
       {showReturns && (state.packets.length > 0 || state.candidates.length > 0) && <ReturnsInbox session={session} state={state} returnsPort={returnsPort}
-        navigation={navigation} selectedCandidateId={candidate?.candidateId ?? null} onSelect={setSelected} />}
+        navigation={navigation} selectedCandidateId={candidate?.candidateId ?? null} onSelect={setSelected} sourceLabel={sourceLabel} />}
       {!showReturns && onOpenReturned && state.candidates.length > 0 && <div className="hqr-returned-summary">
         <p><strong>Returned work</strong> <span className="hqr-muted">{state.candidates.length} in total · {waiting} awaiting review</span></p>
         <Button type="button" onClick={onOpenReturned}>Review returned work</Button>
       </div>}
-      {state.draft
-        ? <DraftEditor session={session} state={state} draft={state.draft} newId={newId} destinationOffer={destinationOffer}
+      {state.draft ? <div className="hqr-draft">
+        <DraftEditor session={session} state={state} draft={state.draft} newId={newId} destinationOffer={destinationOffer}
+          freezeProgress={reviewActions ? progress : null}
           sourceLabel={sourceLabel} onOpenRuns={openRuns} focusTitle={focusTitle} />
-        : <p className="hqr-empty">No editable draft.</p>}
+      </div> : <p className="hqr-empty">No editable draft.</p>}
       <PacketHistory session={session} state={state} dispatch={dispatch} now={clock} navigation={navigation} />
       {showRuns && state.packets.length > 0 && <RunsView session={session} statusPort={statusPort} navigation={navigation} now={clock}
         simulationLabel={simulationLabel} />}
@@ -94,8 +107,8 @@ export function RequestsView({
 /** Labelled placeholder until root wires the compare section's slot. */
 export function CompareSlotFake({ baselineVersionId, candidateVersionId, label }: CompareSlotProps) {
   return <figure className="hqr-compare-fake" data-fake="labelled-fake" aria-label={label}>
-    <div><span className="hqr-badge hqr-badge-quiet">Before</span> <code>{baselineVersionId}</code></div>
-    <div><span className="hqr-badge hqr-badge-quiet">After</span> <code>{candidateVersionId}</code></div>
+    <div><span className="hqr-badge hqr-badge-quiet">Before</span> {versionName(baselineVersionId)}</div>
+    <div><span className="hqr-badge hqr-badge-quiet">After</span> {versionName(candidateVersionId)}</div>
     <figcaption>Compare slot placeholder (labelled fake) — the compare section renders the real before/after.</figcaption>
   </figure>;
 }

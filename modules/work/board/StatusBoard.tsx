@@ -16,7 +16,7 @@ import { ChevronIcon } from './icons';
 import { BOARD_KEYS_TEXT, KeyboardHint } from './KeyboardHint';
 import { boardColumns, cardKey, describeDrop, describeMove, resolveMove, type MoveIntent } from './moves';
 import { StatusTabs } from './StatusTabs';
-import { SaveState } from './SyncStatus';
+import { SaveState, UnavailableState } from './SyncStatus';
 import { useBoardDrag } from './useBoardDrag';
 import '../theme';
 import './board.css';
@@ -123,7 +123,7 @@ export function StatusBoard(props: StatusBoardProps) {
       <>
         <PageHeader title="Status board" />
         {state.load === 'unavailable'
-          ? <StateView state="unavailable" title="Planner service unreachable" description="No planning snapshot has loaded yet, so nothing is shown. Nothing was changed." action={{ label: 'Try again', onAction: () => void store.load() }} />
+          ? <UnavailableState store={store} description="No planning snapshot has loaded yet, so nothing is shown. Nothing was changed." />
           : <BoardSkeleton />}
       </>
     );

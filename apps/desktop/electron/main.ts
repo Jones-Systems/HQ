@@ -18,12 +18,14 @@ import { openServiceConfig } from './service-config.js';
 import { wikiAdminIpcHandler } from './wiki-admin.js';
 import { createWikiBridge, openEmittedWiki, wikiIpcHandler } from './wiki-host.js';
 import { catalogPersistence, createCatalogHost } from './catalog-host.js';
+import { createScreenFolderHost } from './screen-folders.js';
 import { createSaveDialog } from './save-dialog.js';
 import { createWorkExport } from './work-export.js';
 import { createWorkLocal } from './work-local.js';
 import { createProductionDesignHost } from './design-host-production.js';
 import { createImportPickWiring } from './import-pick-wiring.js';
 import { attachRendererRecovery, createCrashLog, registerCrashLogging } from './crash-handling.js';
+import { createQuitGuard } from './quit-guard.js';
 
 interface BootstrapContext {
   readonly record: InstallationRecord;
@@ -57,9 +59,11 @@ const updatePort = {
 const shellHealth = createShellHealthGate(async () => {
   if (!bootstrap) return;
   if (!await bootstrap.markRendererReady()) throw Error('HQ startup health is incomplete.');
+  if (quit.shuttingDown) return;
   // First adoption changes the installation record from legacy to this build at health.
   unsubscribeUpdates();
   await updates.dispose();
+  if (quit.shuttingDown) return;
   updates = createUpdateHost(updateOptions());
   unsubscribeUpdates = updates.subscribe(status => { for (const listener of updateListeners) listener(status); });
   updates.start();
@@ -92,36 +96,35 @@ if (markShutdown) {
   app.once('will-quit', () => markShutdown('will-quit'));
   app.once('quit', () => markShutdown('quit'));
 }
-let closing = false;
-let closed = false;
-app.on('before-quit', (event) => {
-  if (!ownsInstance || closed) return;
-  event.preventDefault();
-  if (closing) return;
-  closing = true;
-  markShutdown?.('barrier-started');
-  void (async () => {
-    const results = await Promise.allSettled([preview.closeAll(), design.close(), wiki.close()]);
-    markShutdown?.('domains-settled');
-    try { await updates.dispose(); } catch { /* The lease stays held until every domain drain has settled. */ }
-    updateBridge?.dispose();
-    unsubscribeUpdates();
-    updateListeners.clear();
-    await bootstrap?.dispose();
-    closed = true;
-    markShutdown?.('barrier-complete');
-    if (results.some(result => result.status === 'rejected')) app.exit(1);
-    else app.quit();
-  })().catch(() => { app.exit(1); });
-});
 const builtUrl = new URL('../dist/index.html', import.meta.url).href;
 let mainWindow: BrowserWindow | undefined;
 const preview = createPreviewHost({ window: () => mainWindow, putBlob: async (bytes, expectedDigest) => (await design.call('blob.put', { bytes, expectedDigest })).ok, ...(CAPTURE_RECEIPTS_ENABLED ? { persistReceipt: createCaptureReceiptPersister(design.receiptBacking()) } : {}) });
 const developmentUrl = validateDevelopmentUrl(process.env.HQ_DEV_SERVER_URL, app.isPackaged);
+const quit = createQuitGuard({
+  progress: markShutdown,
+  window: () => mainWindow,
+  closePreviews: () => preview.closeAll(),
+  closeDesign: () => design.close(),
+  closeWiki: () => wiki.close(),
+  disposeUpdates: () => updates.dispose(),
+  disconnect() {
+    updateBridge?.dispose();
+    unsubscribeUpdates();
+    updateListeners.clear();
+  },
+  release: async () => { await bootstrap?.dispose(); },
+  finish(failed) {
+    if (failed) process.exitCode = 1;
+    app.quit();
+  },
+});
+if (ownsInstance) app.on('before-quit', quit.beforeQuit);
 
 async function createWindow(): Promise<void> {
+  if (quit.shuttingDown || mainWindow) return;
   const window = createMainWindow();
   mainWindow = window;
+  quit.watch(window, () => { mainWindow = undefined; });
   if (markShutdown) {
     markShutdown('renderer-created');
     window.webContents.once('render-process-gone', () => markShutdown('renderer-gone'));
@@ -130,7 +133,6 @@ async function createWindow(): Promise<void> {
   window.webContents.on('did-start-loading', () => { void preview.closeAll(); });
   window.webContents.on('render-process-gone', () => { void preview.closeAll(); });
   attachRendererRecovery(window, crashLog, dialog);
-  window.on('close', () => { void preview.closeAll(); });
   window.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
   window.webContents.on('will-navigate', (event) => event.preventDefault());
   window.webContents.on('will-redirect', (event) => event.preventDefault());
@@ -140,11 +142,20 @@ async function createWindow(): Promise<void> {
 }
 
 if (ownsInstance) app.whenReady().then(async () => {
+  if (quit.shuttingDown) return;
   const config = await openServiceConfig(app.getPath('userData'));
+  if (quit.shuttingDown) return;
   const services = createServices(config);
   const workLocal = createWorkLocal({ root: app.getPath('userData'), endpoint: () => config.get('work') });
   const catalog = createCatalogHost(catalogPersistence(app.getPath('userData')), async replacing => {
     const result = await dialog.showOpenDialog({ title: replacing ? 'Replace selected catalog directory' : 'Choose catalog directory', buttonLabel: replacing ? 'Replace directory' : 'Choose directory', properties: ['openDirectory'] });
+    return result.canceled ? null : result.filePaths[0] ?? null;
+  });
+  const screenFolders = createScreenFolderHost(app.getPath('userData'), async () => {
+    const result = await dialog.showOpenDialog({
+      title: 'Add a screen folder', buttonLabel: 'Add folder', properties: ['openDirectory'],
+      message: 'Choose a folder of PNGs or projects with .hq/screens or .hq/builds. HQ will check this folder for updates.',
+    });
     return result.canceled ? null : result.filePaths[0] ?? null;
   });
   const jones = createJonesHost(app.getPath('userData'));
@@ -174,7 +185,15 @@ if (ownsInstance) app.whenReady().then(async () => {
   handleDomain(CHANNELS.social, (event, route: unknown, params: unknown) => authorized(event) ? services.social(route, params) : { ok: false, kind: 'unavailable' });
   handleDomain(CHANNELS.work, (event, route: unknown, params: unknown) => authorized(event) ? (route === 'export' ? exportWork(params) : services.work(route, params)) : { ok: false, kind: 'unavailable' });
   handleDomain(CHANNELS.workLocal, (event, route: unknown, params: unknown) => authorized(event) ? workLocal.call(route, params) : { ok: false, kind: 'unavailable' });
-  handleDomain(CHANNELS.design, async (event, route: unknown, params: unknown) => authorized(event) ? (typeof route === 'string' && route.startsWith('jonesCode.') ? jones.call(route, params) : typeof route === 'string' && route.startsWith('catalog.') ? (await design.ready() ? catalog.call(route, params) : { ok: false, kind: 'unavailable' }) : design.call(route, params)) : { ok: false, kind: 'unavailable' });
+  handleDomain(CHANNELS.design, async (event, route: unknown, params: unknown) => {
+    if (!authorized(event) || typeof route !== 'string') return { ok: false, kind: 'unavailable' };
+    if (route.startsWith('jonesCode.')) return jones.call(route, params);
+    if (route.startsWith('catalog.') || route.startsWith('studio.')) {
+      if (!await design.ready() || !authorized(event)) return { ok: false, kind: 'unavailable' };
+      return route.startsWith('studio.') ? screenFolders.call(route, params) : catalog.call(route, params);
+    }
+    return design.call(route, params);
+  });
   handleDomain(CHANNELS.config, (event, route: unknown, params: unknown) => {
     if (!authorized(event)) return { configured: false, policy: 'rejected', transport: null };
     if (route === 'set') return config.set(params);
@@ -191,6 +210,7 @@ if (ownsInstance) app.whenReady().then(async () => {
     if (BrowserWindow.getAllWindows().length === 0) void createWindow();
   });
 }).catch(() => {
+  if (quit.shuttingDown) return;
   console.error('HQ could not start.');
   app.exit(1);
 });

@@ -13,13 +13,14 @@ export const DEFAULT_STATE: ShellState = {
   domain: 'design', destinations: { design: 'home', social: 'home', work: 'home', wiki: 'home' },
 };
 export const APPEARANCE_KEY = 'hq.appearance.v1';
-export const RAIL_KEY = 'hq.rail.v1';
+export const RAIL_KEY = 'hq.rail.v2';
+const PREVIOUS_RAIL_KEY = 'hq.rail.v1';
 export const RAIL_MIN = 64;
 export const RAIL_MAX = 280;
-/** The icon rail: icon over label at the minimum width. */
-export const RAIL_DEFAULT = RAIL_MIN;
-/** Width restored when a never-widened compact rail is toggled open. */
-export const RAIL_EXPANDED_DEFAULT = 200;
+/** A readable tree or a compact strip. Narrow windows never commit their automatic fold. */
+export const RAIL_DEFAULT = 232;
+export const RAIL_EXPANDED_MIN = 176;
+export const RAIL_EXPANDED_DEFAULT = RAIL_DEFAULT;
 export const RAIL_COMPACT_MAX = 95;
 /** The pre-icon-rail default, saved on every launch whether chosen or not; read as unset. */
 const LEGACY_RAIL_DEFAULT = 160;
@@ -29,8 +30,10 @@ export function cycleAppearance(appearance: Appearance): Appearance {
 }
 export function resizeRail(state: RailState, value: number): RailState {
   if (!Number.isFinite(value)) return state;
-  const width = Math.round(Math.max(RAIL_MIN, Math.min(RAIL_MAX, value)));
-  return { width, expanded: width > RAIL_COMPACT_MAX ? width : state.expanded };
+  const next = Math.round(value);
+  if (next <= RAIL_COMPACT_MAX) return { width: RAIL_MIN, expanded: state.expanded };
+  const width = Math.max(RAIL_EXPANDED_MIN, Math.min(RAIL_MAX, next));
+  return { width, expanded: width };
 }
 export function toggleRail(state: RailState): RailState {
   return { ...state, width: state.width <= RAIL_COMPACT_MAX ? state.expanded : RAIL_MIN };
@@ -38,13 +41,17 @@ export function toggleRail(state: RailState): RailState {
 export function readRail(storage: StoragePort): RailState {
   const fallback = { width: RAIL_DEFAULT, expanded: RAIL_EXPANDED_DEFAULT };
   try {
-    const value: unknown = JSON.parse(storage.getItem(RAIL_KEY) ?? 'null');
+    const saved = storage.getItem(RAIL_KEY);
+    const value: unknown = JSON.parse(saved ?? storage.getItem(PREVIOUS_RAIL_KEY) ?? 'null');
     if (!value || typeof value !== 'object') return fallback;
     const { width, expanded } = value as Partial<RailState>;
     if (typeof width !== 'number' || !Number.isFinite(width) || width < RAIL_MIN || width > RAIL_MAX
       || typeof expanded !== 'number' || !Number.isFinite(expanded) || expanded <= RAIL_COMPACT_MAX || expanded > RAIL_MAX) return fallback;
-    if (width === LEGACY_RAIL_DEFAULT && expanded === LEGACY_RAIL_DEFAULT) return fallback;
-    return { width: Math.round(width), expanded: Math.round(expanded) };
+    // Old releases wrote their defaults on every launch. V2 distinguishes a deliberate 64 / 200 fold now.
+    if (saved === null && ((width === LEGACY_RAIL_DEFAULT && expanded === LEGACY_RAIL_DEFAULT)
+      || (width === RAIL_MIN && expanded === 200))) return fallback;
+    if (width <= RAIL_COMPACT_MAX) return { width: RAIL_MIN, expanded: Math.max(RAIL_EXPANDED_MIN, Math.round(expanded)) };
+    return resizeRail(fallback, width);
   } catch { return fallback; }
 }
 export const navigationKey = (projectId: string): string => `hq.navigation.v1:${encodeURIComponent(projectId)}`;

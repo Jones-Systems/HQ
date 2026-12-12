@@ -9,7 +9,7 @@ import './social-ui.css';
 export { ChannelBadge, CHANNEL_MARKS } from './ChannelBadge';
 export { EmptyState } from './EmptyState';
 export {
-  longTime, PageHeader, shortTime, SocialFrameContext, syncState, SyncPill, useSocialFrame,
+  FrameNotice, longTime, PageHeader, shortTime, SocialFrameContext, syncState, SyncPill, useSocialFrame,
   type PageHeaderProps, type SocialFrame, type SyncTone,
 } from './frame';
 export { SocialIcon, type SocialIconName } from './icons';

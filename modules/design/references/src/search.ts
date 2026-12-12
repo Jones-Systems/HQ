@@ -1,5 +1,5 @@
-import type { CollectionId, LibraryState, ReferenceKind, ReferenceRecord, ReferenceTag } from './contract.ts';
-import { REFERENCE_KINDS } from './contract.ts';
+import type { CollectionId, LibraryKind, LibraryState, ReferenceRecord, ReferenceTag } from './contract.ts';
+import { LIBRARY_KINDS } from './contract.ts';
 import { normalizeTag } from './library.ts';
 import { describeEvidence, isOneOf, isPublishPermitted, platformName } from './provenance.ts';
 
@@ -9,7 +9,7 @@ export interface ReferenceQuery {
   /** Every listed tag must be present. */
   readonly tags?: readonly ReferenceTag[];
   /** Any listed kind matches. */
-  readonly kinds?: readonly ReferenceKind[];
+  readonly kinds?: readonly LibraryKind[];
   readonly collectionId?: CollectionId | null;
   readonly publishableOnly?: boolean;
   readonly includeTombstoned?: boolean;
@@ -21,7 +21,7 @@ export interface ReferenceQuery {
  */
 export function parseSearchText(input: string): ReferenceQuery {
   const tags: ReferenceTag[] = [];
-  const kinds: ReferenceKind[] = [];
+  const kinds: LibraryKind[] = [];
   const terms: string[] = [];
   let publishableOnly = false;
   for (const token of input.trim().split(/\s+/u)) {
@@ -30,8 +30,8 @@ export function parseSearchText(input: string): ReferenceQuery {
     if (lower.startsWith('tag:')) {
       const tag = normalizeTag(token.slice(4));
       if (tag !== null) tags.push(tag);
-    } else if (lower.startsWith('kind:') && isOneOf(REFERENCE_KINDS, lower.slice(5))) {
-      kinds.push(lower.slice(5) as ReferenceKind);
+    } else if (lower.startsWith('kind:') && isOneOf(LIBRARY_KINDS, lower.slice(5))) {
+      kinds.push(lower.slice(5) as LibraryKind);
     } else if (lower === 'is:publishable') {
       publishableOnly = true;
     } else {
