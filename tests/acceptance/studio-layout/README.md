@@ -57,7 +57,10 @@ versions in Compare and the held Components preview. It repeats the rail
 journey in the same renderer and sample. `projects-return` measures the gallery
 revisit. The final `projects` row measures rebuilding the sample via the
 original offer after Leave sample. Each narrow sheet opening has its own
-`sheet-*` row. Destination timings exclude sheet and disclosure setup.
+`sheet-*` row. Destination timings exclude sheet and navigation setup.
+The timed `flow-player` visits still target the enabled Next button with a
+populated stage. They leave Playback details closed and collect no disclosure
+steps, extra key events or PNGs.
 
 Read `runs[].views[]` in `report.json` (`hq.studio-entry-timing/v1`) by `id`
 and `visit` (`fresh` or `repeat`). On the renderer clock, `firstMs` and
@@ -70,6 +73,45 @@ also requires the layout checks below, including the 160 ms observation window.
 These are frame samples. They do not measure pixel presentation or set a speed
 threshold. Check missing measurements, findings and the closure receipt before
 comparing runs.
+
+## Playback details
+
+The default and `--detail` matrices keep the original `flow-player` view,
+timings and PNG before opening the disclosure. In each profile, inspect
+`stable.controls.watched` on that view. The summary stays in the census even
+when it starts below the viewport at 200% text. Chromium can return nonzero
+rectangles for a closed body. The census excludes a control on that basis
+only when `checkVisibility()` returns false and the control is outside the
+first direct summary of a closed HTML details ancestor. This rule also
+applies to the timing census. Rendered controls still undergo hit testing.
+The control list contributes to the stability calculation, so compare
+revisions with the same driver.
+
+Read `runs[].playbackDetails` alongside `runs[].keyboard`. The opening click
+may scroll the summary into view. The pointer stays at those coordinates.
+Tab visits Restart, Rate this flow, Capture details and Playback history in
+order. Shift+Tab retraces the path. Enter closes the disclosure only after
+focus returns to the original summary. The driver leaves scrolling and focus
+to the app and browser throughout the keyboard sequence. It checks that the
+flow, screen, history length, rating queue marker and nested disclosures
+remain unchanged.
+
+In a complete run, each of the ten `stops` has a PNG and a settled
+`watched` record for its `target`. The summary is also recorded when focus
+is elsewhere so you can inspect any tooltip at the pointer. The focused
+target must be in the census, rendered, wholly inside every clipping
+boundary and have five true `hits` in order (center, upper left, upper right,
+lower left, lower right). The inset points are at 20% and 80% of width and
+25% and 75% of height. A miss blocks the journey, including on the focused
+summary before and after collapse. These additional samples use the same
+stability window. Their `stableMs` starts after input and is separate from
+the original view measurements.
+
+For a portable negative control, run
+`node --test tests/acceptance/studio-layout/measure.test.mjs` from the root
+with the locked dependencies. It supplies synthetic visibility and hit
+results in an isolated DOM and requires a covered button in an open
+disclosure to remain a suspect. Only the native matrices exercise Chromium.
 
 ## Inspect an exact area of a comparison
 

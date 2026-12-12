@@ -106,7 +106,7 @@ export function armClick(measure, { selector, content = [], label, ...options })
   window.addEventListener('click', dispatch, { capture: true, once: true });
 }
 
-export async function measure({ ready, subject, images, slots, minimum = 1, busy, absent, triggered, usable }) {
+export async function measure({ ready, subject, images, slots, minimum = 1, busy, absent, triggered, usable, watch }) {
   const start = performance.now();
   const binding = window[Symbol.for('hq.studio-layout')];
   const all = (selector, root = document) => [...root.querySelectorAll(selector)];
@@ -118,23 +118,38 @@ export async function measure({ ready, subject, images, slots, minimum = 1, busy
   const name = el => el && (el.getAttribute('aria-label') || el.getAttribute('title') || el.innerText || el.tagName)
     .trim().replace(/\s+/g, ' ').slice(0, 64);
   const tag = el => el && (el.classList[0] || el.localName);
+  // Chromium can keep nonzero boxes behind a closed ::details-content. A nested
+  // summary can itself be inside the hidden body of an outer disclosure.
+  function hiddenInClosedDetails(el) {
+    const closed = 'details:not([open])';
+    let ancestor = el.parentElement?.closest(closed);
+    if (!ancestor || el.checkVisibility() !== false) return false;
+    while (ancestor) {
+      if (ancestor instanceof HTMLElement) {
+        const summary = [...ancestor.children].find(child => child instanceof HTMLElement && child.localName === 'summary');
+        if (!summary?.contains(el)) return true;
+      }
+      ancestor = ancestor.parentElement?.closest(closed);
+    }
+    return false;
+  }
   const controls = 'button,a[href],input,select,textarea,summary,[role=button],[role=slider],[role=option],[role=separator]';
   const landmarks = '#hq-content,main,.hqd-compose-body,.hqp-scroller,.hqp-information,.hq-canvas,.hq-canvas-toolbar,'
     + '.hq-canvas-item,.hqd-flow-library__bar,[data-stage],[data-screen],[data-flow-board],[data-node],.cmp-toolbar,'
     + '.cmp-panel,.cmp-stage,.cmp-sizer,.hqc-library,.hqc-preview,.hqc-inspector,.settings-scroll,[role=dialog]';
 
   // Intersect each axis with the actual clipping ancestors, preserving scrollable and hard clips separately.
-  function exposure(el, r, imageBox) {
+  function exposure(el, r, imageBox, tolerance = 1) {
     let { left, top, right, bottom } = r;
     const clips = [];
     function cut(x, y, endX, endY, modeX, modeY, owner) {
       const flags = [];
-      if (modeX !== 'visible' && (left < x - 1 || right > endX + 1)) {
+      if (modeX !== 'visible' && (left < x - tolerance || right > endX + tolerance)) {
         left = Math.max(left, x);
         right = Math.min(right, endX);
         flags.push('x-' + modeX);
       }
-      if (modeY !== 'visible' && (top < y - 1 || bottom > endY + 1)) {
+      if (modeY !== 'visible' && (top < y - tolerance || bottom > endY + tolerance)) {
         top = Math.max(top, y);
         bottom = Math.min(bottom, endY);
         flags.push('y-' + modeY);
@@ -157,18 +172,40 @@ export async function measure({ ready, subject, images, slots, minimum = 1, busy
     return { visible, fraction, clips };
   }
 
-  function inspectControl(el) {
+  function inspectControl(el, { hits, tolerance } = {}) {
     const r = rect(el);
-    const view = exposure(el, r);
+    const view = exposure(el, r, undefined, tolerance);
     const blocked = [];
     let centerHit;
     for (const [x, y] of [[.5, .5], [.2, .25], [.8, .25], [.2, .75], [.8, .75]]) {
       const hit = document.elementFromPoint(r.x + x * r.width, r.y + y * r.height);
       const reached = el.contains(hit);
+      hits?.push(reached);
       centerHit ??= reached;
       if (!reached) blocked.push(tag(hit) ?? 'outside');
     }
     return { name: name(el), tag: tag(el), box: box(r), ...view, centerHit, missed: blocked.length, by: [...new Set(blocked)] };
+  }
+
+  // Keep positive evidence for the requested controls, even when there are no suspects.
+  function watchControls(buttons) {
+    const result = {};
+    for (const [id, selector] of Object.entries(watch)) {
+      const matches = all(selector);
+      if (matches.length !== 1) {
+        result[id] = { count: matches.length };
+        continue;
+      }
+      const el = matches[0];
+      const hits = [];
+      result[id] = {
+        label: el.textContent.trim().replace(/\s+/g, ' ').slice(0, 64),
+        focused: document.activeElement === el, inspected: buttons.includes(el), rendered: el.checkVisibility(),
+        cssVisible: el.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true }),
+        ...inspectControl(el, { hits, tolerance: 0 }), hits,
+      };
+    }
+    return result;
   }
 
   function imageFit(img) {
@@ -198,7 +235,7 @@ export async function measure({ ready, subject, images, slots, minimum = 1, busy
 
   function snapshot(target, parts, pictures, buttons) {
     const focus = document.activeElement;
-    const suspects = buttons.map(inspectControl).filter(c => c.missed || c.clips.length);
+    const suspects = buttons.map(el => inspectControl(el)).filter(c => c.missed || c.clips.length);
     const labels = [];
     for (const el of all('button,button span,label,h1,h2,h3,summary,.hq-nav-label,.hqp-tile-title,.hq-canvas-caption', scope())) {
       if (!present(el) || el.clientWidth <= 2 || !el.textContent.trim()) continue;
@@ -212,7 +249,7 @@ export async function measure({ ready, subject, images, slots, minimum = 1, busy
       text: binding.text(target.closest('[role=dialog],.settings-page,.hqd-compose-frame') ?? scope()),
       outerOverflow: [document.documentElement.scrollWidth - innerWidth, document.documentElement.scrollHeight - innerHeight],
       parts: parts.map(el => ({ tag: tag(el), box: box(rect(el)), ...exposure(el, rect(el)) })),
-      controls: { inspected: buttons.length, suspects }, labels,
+      controls: { inspected: buttons.length, suspects, ...(watch && { watched: watchControls(buttons) }) }, labels,
       expectedImages: images ? (slots ? all(slots).length : minimum) : undefined,
       images: pictures.map(imageFit),
     };
@@ -230,6 +267,7 @@ export async function measure({ ready, subject, images, slots, minimum = 1, busy
     if (target && (!absent || !all(absent).some(present)) && document.querySelector('[data-hqd-sample]')) {
       const parts = all(landmarks + (subject ? ',' + subject : '')).filter(present);
       const buttons = all(controls, scope()).filter(el => present(el) && !el.closest('[inert]')
+        && !hiddenInClosedDetails(el)
         && !el.matches(':disabled,[aria-disabled=true],.shell-skip:not(:focus),[data-folded]'));
       const pictures = images ? all(images) : [];
       const finite = document.getAnimations().filter(a => a.playState === 'running' && Number.isFinite(a.effect?.getComputedTiming().endTime));

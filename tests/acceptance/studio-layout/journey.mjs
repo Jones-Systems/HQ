@@ -14,6 +14,14 @@ const sheet = '.shell-tree-sheet';
 const toggle = '.shell-rail-toggle[aria-label="Open navigation"]';
 const radio = '[data-flow-modes] [role=radio][aria-checked=true]';
 const stage = '[data-player] [data-stage]';
+const playback = '[data-player] .hqd-flows__footer details.hqd-flows__more';
+const playbackControls = {
+  summary: playback + ' > summary:first-of-type',
+  restart: playback + ' button[data-player-restart]',
+  rate: playback + ' button[data-rate-flow]',
+  capture: playback + ' details[data-capture-details] > summary:first-of-type',
+  history: playback + ' details[data-player-history] > summary:first-of-type',
+};
 const compare = '[aria-label="Comparison mode"] button';
 const slider = '.cmp-swipe-divider';
 const amount = '.cmp-fade input[aria-label="Crossfade amount"]';
@@ -84,7 +92,7 @@ export async function journey({ session, run, renderer, capture, guard, timing, 
       guard();
       await session.eval('(' + armClick + ')(' + measure + ',' + JSON.stringify(observation) + ')');
     }
-    await session.click(spec);
+    return session.click(spec);
   }
 
   async function key(key, mods = []) {
@@ -247,8 +255,82 @@ export async function journey({ session, run, renderer, capture, guard, timing, 
     requireState(inDesign, 'Sheet did not focus Design');
   });
 
+  async function playbackDetails() {
+    const order = ['summary', 'restart', 'rate', 'capture', 'history'];
+    const state = () => read(selector => {
+      const details = document.querySelector(selector);
+      const player = details?.closest('[data-player]');
+      return {
+        open: details?.open, flow: player?.dataset.player, screen: player?.dataset.current,
+        steps: details?.querySelectorAll('[data-player-history] [data-step]').length,
+        queued: details?.querySelector('[data-rate-flow]')?.hasAttribute('data-queued'),
+        nestedOpen: details?.querySelectorAll('details[open]').length,
+      };
+    }, playback);
+    const before = await state();
+    const proof = { before, stops: [] };
+    run.playbackDetails = proof;
+    const labels = {
+      summary: 'Playback details', restart: 'Restart', rate: 'Rate this flow',
+      capture: 'Capture details', history: 'Playback history (' + before.steps + ')',
+    };
+    const closed = watched => watched?.summary?.inspected && watched.summary.rendered
+      && order.slice(1).every(id => watched[id]?.rendered === false && watched[id].inspected === false);
+    requireState(before.open === false && before.flow && before.screen && before.steps > 0
+      && before.queued === false && before.nestedOpen === 0 && closed(run.views.at(-1).stable?.controls.watched),
+      'Expected the closed Playback details opener and hidden body in the Player snapshot');
+
+    // Only this pointer action may scroll the opener. Keep the pointer here while
+    // the keyboard moves focus and the disclosure changes height.
+    proof.pointer = await click(playbackControls.summary, labels.summary);
+    const misses = [];
+    async function stop(action, id, open = true) {
+      const triggered = await read(() => performance.now());
+      const sample = await read(measure, {
+        triggered, busy: BUSY.selectors.join(','), ready: playback + (open ? '[open]' : ':not([open])'),
+        watch: open ? { summary: playbackControls.summary, [id]: playbackControls[id] } : playbackControls,
+      });
+      const frame = sample.stable ?? sample.last;
+      const watched = frame?.controls.watched;
+      const control = watched?.[id];
+      const current = await state();
+      const row = {
+        id: 'playback-' + action, target: id, ...current, focus: frame?.focus, watched,
+        stableMs: sample.stableMs, pending: sample.pending,
+      };
+      proof.stops.push(row);
+      await capture(row);
+      requireState(sample.stable && current.open === open && control?.focused && control.label === labels[id],
+        'Expected settled focus on ' + labels[id] + ' at ' + action);
+      requireState(current.flow === before.flow && current.screen === before.screen && current.steps === before.steps
+        && current.queued === false && current.nestedOpen === 0, 'Playback or rating changed at ' + action);
+      if (!open) requireState(closed(watched), 'Playback details body still exposed after Enter');
+      // Preserve both return and collapse evidence when the focused summary is covered.
+      if (!control.inspected || !control.rendered || !control.cssVisible || control.fraction !== 100
+        || control.clips.length || !control.centerHit || control.hits.length !== 5 || !control.hits.every(Boolean)) {
+        misses.push(action);
+      }
+    }
+
+    await stop('open', 'summary');
+    await remember();
+    for (const id of order.slice(1)) {
+      await key('Tab');
+      await stop('tab-' + id, id);
+    }
+    for (const id of order.slice(0, -1).reverse()) {
+      await key('Tab', ['shift']);
+      await stop('back-' + id, id);
+    }
+    requireState(await restored() && await focused(playbackControls.summary), 'Shift+Tab lost the Playback details opener');
+    await key('Enter');
+    await stop('closed', 'summary', false);
+    requireState(await restored(), 'Enter lost the original Playback details opener');
+    requireState(!misses.length, 'Hidden, clipped or obstructed Playback details controls at ' + misses.join(', '));
+  }
+
   await group('flow-player', async () => {
-    await view('flow-player', () => navigate('flows'), stage, { images: stage + ' img' });
+    await view('flow-player', () => navigate('flows'), stage, { images: stage + ' img', watch: playbackControls });
     const startNameFits = await read(() => {
       const marker = document.querySelector('[data-player] .hqd-flows__thumb-tag.is-start');
       const name = marker?.closest('button')?.querySelector('strong');
@@ -261,6 +343,7 @@ export async function journey({ session, run, renderer, capture, guard, timing, 
         && lines[0].left >= box.left - 1 && marker.getBoundingClientRect().width > 0;
     });
     requireState(startNameFits, 'The first step must show Home on one line beside or above Start');
+    await group('playback-details', playbackDetails);
     await click(radio, 'Player');
     await tabTo(stage);
     const before = await attr('[data-player]', 'data-current');
