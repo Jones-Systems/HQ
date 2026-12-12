@@ -7,8 +7,11 @@ import { DEFAULT_LIMITS } from '../../../projects/src/controller.ts';
 import { projectId } from '../../../projects/src/ids.ts';
 import { PROVISIONAL_REGISTRY_KEY, PROVISIONAL_REGISTRY_SCHEMA } from '../../../projects/src/registry.ts';
 import { contentKey } from '../../../projects/src/repository.ts';
-import { PROJECTS_KEY_ROOT } from '../../storage/index.ts';
+import { memoryFor } from '../../../projects/src/session.ts';
+import { PROJECTS_KEY_ROOT, toJson } from '../../storage/index.ts';
 import { createBridgeWorkspaceDocuments } from '../bridge-documents.ts';
+import { createSampleDiscovery } from '../bridged-discovery.ts';
+import { createProjectResume } from '../project-resume.ts';
 import { captureKey, createCaptureCache } from '../canvas-load-cache.ts';
 import { designFeedback } from '../errors.ts';
 import { createInteractiveWorkspace } from '../interactive-workspace.ts';
@@ -78,6 +81,121 @@ async function captureOnce({ ui }: Pick<ReturnType<typeof fixture>, 'ui'>, sourc
 }
 
 const saved = async (f: ReturnType<typeof fixture>) => (await f.workspace.contentFor({ id: sourceProject, name: entry.displayName })).content;
+
+test('Continue follows the last confirmed website capture, even a duplicate of an older revision', async () => {
+  const f = fixture(null);
+  const shell = { id: 'hq-local', name: 'Local' };
+  const target = await registerProject(f.records, 'saved-site', 'Unpublished shop');
+  const prefs = new Map<string, string>();
+  const reopen = () => createDesignWorkspace(f.records, { preview: f.preview, onSelectProject: () => undefined }, {
+    createDiscovery: createSampleDiscovery,
+    resume: createProjectResume({ getItem: key => prefs.get(key) ?? null, setItem: (key, value) => { prefs.set(key, value); } }),
+  });
+  const workspace = reopen();
+  const controller = await workspace.projectsFor(shell);
+  const ui = workspace.interactive;
+  const address = 'https://example.org/document.html';
+  const captureSite = async (revision: string) => {
+    const sites = workspace.projectPreviews!;
+    await sites.save(target, address, revision, (await sites.read()).revision);
+    await ui.refresh();
+    const site = ui.snapshot().items[0]!;
+    assert.notEqual(site.entry.sourceProjectId, target.id);
+    await ui.select(site);
+    await ui.open();
+    await ui.capture();
+    assert.equal(ui.snapshot().error, null);
+    const id = ui.snapshot().version!;
+    assert.ok(id);
+    assert.notEqual(id, ui.snapshot().session?.versionId);
+    await ui.close();
+    return id;
+  };
+  const original = await captureSite('first-build');
+  const newer = await captureSite('next-build');
+  assert.notEqual(original, newer);
+  assert.equal(await captureSite('first-build'), original);
+  assert.equal(controller.getSnapshot().session.screen, 'gallery');
+  assert.equal(controller.getSnapshot().session.activeProjectId, target.id);
+  const content = await workspace.readContent(target);
+  assert.equal(content.versions.length, 2);
+  const choice = { viewId: content.views[0]!.id, versionId: original };
+  assert.deepEqual(memoryFor(controller.getSnapshot().session, target.id).selection, choice);
+  assert.doesNotMatch(JSON.stringify([...prefs]), /Unpublished|example\.org|document\.html|first-build|next-build/);
+  controller.dispose();
+
+  const next = await reopen().projectsFor(shell);
+  const { session, summaries } = next.getSnapshot();
+  assert.equal(session.screen, 'gallery');
+  assert.deepEqual(memoryFor(session, target.id).selection, choice);
+  assert.equal(summaries.get(target.id)?.versionCount, 2);
+  assert.equal(summaries.get(target.id)?.cover, undefined);
+  next.dispose();
+
+  // A damaged replacement that reuses the IDs and image but changes the saved revision is not the original frame.
+  await f.records.putDocument(PROJECTS_KEY_ROOT + contentKey(target.id), toJson({ ...content,
+    versions: content.versions.map(version => version.id === original
+      ? { ...version, capture: { ...version.capture, sourceRevision: 'different' } } : version) }));
+  const changed = await reopen().projectsFor(shell);
+  assert.deepEqual(memoryFor(changed.getSnapshot().session, target.id).selection, { ...choice, versionId: null });
+  changed.dispose();
+});
+
+test('a source becomes eligible for Continue only after its own project and version are saved', async () => {
+  const f = fixture(png(30));
+  const prefs = new Map<string, string>();
+  const resume = createProjectResume({ getItem: key => prefs.get(key) ?? null, setItem: (key, value) => { prefs.set(key, value); } });
+  const workspace = createDesignWorkspace(f.records, { preview: f.preview, sources: { list: async () => [item] },
+    onSelectProject: () => undefined }, { resume, createDiscovery: createSampleDiscovery });
+  const controller = await workspace.projectsFor({ id: 'shell', name: 'Local' });
+  const ui = workspace.interactive;
+  await ui.refresh(); await ui.select(item); await ui.open();
+  assert.equal(resume.has('shell'), false);
+  f.fail((route, key) => route === 'doc.put' && key === versionKey ? { ok: false, kind: 'unavailable' } : undefined);
+  await ui.capture();
+  assert.equal(ui.snapshot().failure?.kind, 'unavailable');
+  assert.equal(resume.has('shell'), false);
+  f.fail(null);
+  await ui.capture();
+  assert.equal(ui.snapshot().error, null);
+  assert.equal(resume.verifiedProject(controller)?.id, sourceProject);
+  assert.equal(memoryFor(controller.getSnapshot().session, projectId(sourceProject)).selection.versionId, ui.snapshot().version);
+  await ui.close();
+  controller.dispose();
+});
+
+test('a save acknowledged after deactivation belongs to its original scope even before Projects mounts', async () => {
+  const f = fixture(null);
+  const written = Promise.withResolvers<void>();
+  const release = Promise.withResolvers<void>();
+  const records: typeof f.records = { ...f.records, async putDocument(key, value, options) {
+    const receipt = await f.records.putDocument(key, value, options);
+    if (key === versionKey) { written.resolve(); await release.promise; }
+    return receipt;
+  } };
+  const prefs = new Map<string, string>();
+  const resume = createProjectResume({ getItem: key => prefs.get(key) ?? null, setItem: (key, value) => { prefs.set(key, value); } });
+  resume.bindScope('original');
+  const workspace = createDesignWorkspace(records, { preview: f.preview, sources: { list: async () => [item] },
+    onSelectProject: () => undefined }, { resume, createDiscovery: createSampleDiscovery });
+  const ui = workspace.interactive;
+  await ui.refresh(); await ui.select(item); await ui.open();
+  const saving = ui.capture();
+  await written.promise;
+  await ui.deactivate();
+  resume.bindScope('other');
+  assert.equal(resume.has('original'), false);
+  release.resolve();
+  await saving;
+  assert.equal(ui.snapshot().session, null);
+  assert.equal(resume.has('other'), false);
+  const controller = await workspace.projectsFor({ id: 'original', name: 'Local' });
+  const { session } = controller.getSnapshot();
+  assert.equal(session.screen, 'gallery');
+  assert.equal(session.activeProjectId, sourceProject);
+  assert.equal(memoryFor(session, projectId(sourceProject)).selection.versionId, (await saved(f)).versions[0]!.id);
+  controller.dispose();
+});
 
 test('a saved live capture carries a thumbnail when its stored PNG qualifies, and Projects can resolve it', async () => {
   const bytes = png(11, 64, 40);

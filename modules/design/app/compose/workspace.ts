@@ -54,6 +54,7 @@ export function createDesignWorkspace(documents: WorkspaceRecords | null, ports:
   const handoff = documents && !options.storageTag ? ports.handoff ?? null : null;
   const projectPreviews = documents && ports.preview && !options.storageTag
     ? createProjectPreviews(documents, ports.sources) : null;
+  const resume = documents && (!options.storageTag || options.storageTag.status === 'workspace') ? options.resume : undefined;
   const activeProject = createActiveProjectStore();
   const interactive = createInteractiveWorkspace(documents, closure.requests, {
     ...ports,
@@ -62,7 +63,7 @@ export function createDesignWorkspace(documents: WorkspaceRecords | null, ports:
       activeProject.set({ id: project.id, name: project.label });
       ports.onSelectProject?.(project);
     } } : {}),
-  }, contentEvents);
+  }, contentEvents, resume?.prepareCapture);
   const tasteQueue = createHandoffQueue();
   const screenLibrary = documents && ports.screenLibrary && !options.storageTag
     ? createScreenLibrary(ports.screenLibrary, documents, contentEvents) : null;
@@ -75,6 +76,7 @@ export function createDesignWorkspace(documents: WorkspaceRecords | null, ports:
     contentEvents,
     ...(sources && !options.storageTag ? { createDiscovery: () => createEnrolledDiscovery(sources) } : {}),
     ...options,
+    resume,
   });
   const canvasFor = withCanvasReferences(bridged.canvasFor, async () => {
     // The section memoizes its first open, including a rejected read. A Canvas retry needs a fresh reader
@@ -92,6 +94,6 @@ export function createDesignWorkspace(documents: WorkspaceRecords | null, ports:
   const repositoryFor = async (_project: ProjectContext) => repository;
   // Compare gets the stored capture bytes (the bridged controller has no image port), so versions with provenance can be shown.
   const compareFor = createCaptureAwareCompareFor({ documents, contentEvents, repositoryFor });
-  return { ...bridged, resume: options.resume, canvasFor, discoveryEnv, compareFor, handoff, closure, interactive, activeProject, tasteQueue, screenLibrary, projectPreviews, readContent: freshContent(bridged.contentFor) };
+  return { ...bridged, resume, canvasFor, discoveryEnv, compareFor, handoff, closure, interactive, activeProject, tasteQueue, screenLibrary, projectPreviews, readContent: freshContent(bridged.contentFor) };
 }
 export type DesignWorkspace = ReturnType<typeof createDesignWorkspace>;

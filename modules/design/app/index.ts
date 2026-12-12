@@ -68,25 +68,37 @@ export function createDesignComposition(ports: DesignRuntimePorts = {}, { projec
       publish(destination);
     },
   };
-  let lastScope: string | undefined;
+  let mountedScope: string | undefined;
+  let restoredScope: string | undefined;
   function SessionChrome(props: ModulePort) {
     const route = useSyncExternalStore(designNavigation.subscribe, designNavigation.getSnapshot, designNavigation.getSnapshot);
     const current = sample;
     const shown = useDesignWorkspace();
     const scope = props.context.id;
-    const [restoring, setRestoring] = useState(() => !!resume && !current && lastScope !== scope && resume.has(scope));
+    const [restoring, setRestoring] = useState(() => !!resume && !current && restoredScope !== scope && resume.has(scope));
     useLayoutEffect(() => {
       if (current || !resume || !workspace.bridged) return;
-      if (lastScope !== undefined && lastScope !== scope) workspace.activeProject.set(null);
-      lastScope = scope;
-      if (!restoring) return;
+      resume.bindScope(scope);
+      if (mountedScope !== undefined && mountedScope !== scope) {
+        restoredScope = undefined;
+        workspace.activeProject.set(null);
+      }
+      mountedScope = scope;
+      if (!restoring) {
+        restoredScope = scope;
+        return;
+      }
+      // A domain switch can unmount this effect while the shared controller is still loading.
+      // Only the mount that consumes its result may mark the scope as restored.
       let live = true;
       void workspace.projectsFor(props.context).then(controller => {
-        if (live && workspace.activeProject.current() === null) workspace.activeProject.set(resume.verifiedProject(controller));
+        if (!live) return;
+        if (workspace.activeProject.current() === null) workspace.activeProject.set(resume.verifiedProject(controller));
+        restoredScope = scope;
       }, () => { /* Projects has its own retry state if its local store failed. */ })
         .finally(() => { if (live) setRestoring(false); });
       return () => { live = false; };
-    }, [scope, restoring, current]);
+    }, [scope, current]);
     const destination = route.sampleDestination ?? props.destination;
     useLayoutEffect(() => {
       if (destination !== 'review/canvas') cancelPlacement(shown);
@@ -107,7 +119,8 @@ export function createDesignComposition(ports: DesignRuntimePorts = {}, { projec
     return createElement(current.Component, { ...props, destination: route.sampleDestination ?? props.destination,
       navigate(next) { if (sample === current) publish(next); } });
   }
-  const Component: ComponentType<ModulePort> = (props) => createElement(DesignSessionProvider, { session, durable: workspace }, createElement(SessionChrome, props));
+  const Component: ComponentType<ModulePort> = (props) => createElement(DesignSessionProvider, { session, durable: workspace },
+    createElement(SessionChrome, { ...props, key: resume ? props.context.id : undefined }));
   // Optional capability on the actual module entry. The restricted browser composition supplies no such entry.
   const composed: DesignDomain<ComponentType<ModulePort>> = { ...domain, Component: Object.assign(Component, { designNavigation, designQuickOpen }) };
   const flush = createDeactivate(composed);
