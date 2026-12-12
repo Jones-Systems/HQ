@@ -1,6 +1,6 @@
 # Settings › shell and data-source categories
 
-Purpose: the Settings page itself (header, grouped category navigation, content region) and its four **Data sources** categories: Overview, Social & Work, Local Wiki and Projects & Jones. [Appearance](settings-appearance.md) and [Updates](settings-updates.md) are the **App** group and have their own entries. Design: [HQ Settings design](../design/settings/hq-settings-design-20261103.md); captures: [after-20261103 evidence](../design/settings/evidence/after-20261103/README.md).
+Purpose: the Settings page itself (header, grouped category navigation, content region) and its four **Data sources** categories: Overview, Social & Work, Local Wiki and Projects & Jones. [Appearance](settings-appearance.md) and [Updates](settings-updates.md) are the **App** group and have their own entries. Design: [HQ Settings design](../design/settings/hq-settings-design-20261103.md); captures: the after-20261103 evidence index (`docs/design/settings/evidence/after-20261103/README.md`, not present in this repository: capture trees were excluded).
 
 ## Entry points and ownership
 

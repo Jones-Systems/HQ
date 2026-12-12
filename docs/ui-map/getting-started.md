@@ -7,7 +7,7 @@ be hidden with Undo, and reopens from the command palette.
 | Item | Detail |
 | --- | --- |
 | Source | `apps/desktop/src/onboarding/` (`GettingStarted.tsx`, `onboarding-state.ts`, `onboarding.css`); exported from `onboarding/index.ts` |
-| Mounted by | The shell, as a direct child of the workspace column between the module and the footer, inside `DataSourcesProvider` |
+| Mounted by | The shell, as a direct child of the workspace column after the module (the shell renders no footer at this head), inside `DataSourcesProvider` |
 | Reads | `useDataSources()` (Social, Work and Wiki status) and the shell's `StoragePort`; stores `hq.onboarding.v1` |
 | Events in | `hq-show-welcome` reopens; `hq-open-command-palette` (and Ctrl/⌘K) marks the palette step used |
 | Events out | `hq-open-settings` with `detail.source` of `work`, `social` or `wiki`; `hq-open-command-palette` |
