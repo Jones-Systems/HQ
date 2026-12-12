@@ -8,21 +8,23 @@ import type { McpClient } from './wire.js';
 
 interface ProjectRef { readonly projectId: string; readonly projectCreatedAt?: string }
 interface ThreadRef extends ProjectRef { readonly threadId: string; readonly threadCreatedAt?: string }
-interface Slot extends ThreadRef {
+interface SlotBinding extends ThreadRef {
   readonly threadCreatedAt: string;
-  readonly revision: number;
-  readonly status: 'ready' | 'routing';
   readonly updatedAt: string;
 }
+type Slot = { readonly revision: number } & (
+  | { readonly status: 'ready' | 'routing'; readonly binding: SlotBinding }
+  | { readonly status: 'unbound' | 'needs_reset'; readonly binding: SlotBinding | null }
+);
 interface ReviewPin extends ThreadRef {
   readonly environmentId: string;
   readonly serverVersion: string;
+  readonly projectCreatedAt: string;
   readonly threadCreatedAt: string;
-  readonly slot: Slot | null;
+  readonly slot: Slot;
   readonly displayDigest: string;
 }
 interface Reviewed { readonly pin: ReviewPin; readonly target: JonesReviewTarget }
-type InactiveDispatcher = 'unavailable' | 'unbound' | 'needs_reset';
 type ReviewTool = 't3_environment_read' | 't3_dispatcher_get' | 't3_project_read' | 't3_thread_read';
 interface ReviewScope {
   readonly client: McpClient;
@@ -45,9 +47,10 @@ function checkBinding(binding: Binding, identity: ReturnType<typeof environmentI
     || binding.identity.receiverId !== receiverId(identity.hostId, binding.mode, id)) throw Error('Saved identity changed');
 }
 
-function sameSlot(a: Slot, b: Slot) {
-  return a.revision === b.revision && a.status === b.status && a.updatedAt === b.updatedAt
-    && a.projectId === b.projectId && a.threadId === b.threadId && a.threadCreatedAt === b.threadCreatedAt;
+function sameSlot(a: Slot, b: Slot | null) {
+  return b !== null && a.revision === b.revision && a.status === b.status
+    && a.binding?.updatedAt === b.binding?.updatedAt && a.binding?.projectId === b.binding?.projectId
+    && a.binding?.threadId === b.binding?.threadId && a.binding?.threadCreatedAt === b.binding?.threadCreatedAt;
 }
 
 // A review is a fresh read of the active connection. It never refreshes delivery
@@ -71,32 +74,36 @@ async function openReview(scope: ReviewScope) {
   scope.confirmHost(identity.hostId);
   const environmentLabel = displayLabel(start.label ?? scope.profile.label);
 
-  async function finish() {
+  async function finish(slot: Slot | null) {
+    const stable = slot !== null && sameSlot(slot, await dispatcher());
     const end = await read('t3_environment_read', {});
     if (!scope.current() || !liveRead(end, environmentId) || !matchingEnvironment(end, descriptor)
       || displayLabel(end.label ?? scope.profile.label) !== environmentLabel) throw Error('Environment changed');
+    return stable;
   }
 
-  async function dispatcher(): Promise<Slot | InactiveDispatcher> {
-    const result = await read('t3_dispatcher_get', {});
+  async function dispatcher(): Promise<Slot | null> {
+    const result = await read('t3_dispatcher_get', {}).catch(() => null);
     if (!liveRead(result, environmentId) || result.slot !== 'primary' || !Number.isSafeInteger(result.revision)
-      || Number(result.revision) < 0) return 'unavailable';
-    if (result.status === 'unbound' || result.status === 'needs_reset') return result.status;
-    const binding = result.binding;
-    if ((result.status !== 'ready' && result.status !== 'routing') || result.issueReason != null
-      || !record(binding) || !jonesId(binding.projectId) || !jonesId(binding.threadId)
-      || !timestamp(binding.threadCreatedAt) || !timestamp(binding.updatedAt)) return 'unavailable';
-    return { status: result.status, revision: Number(result.revision), updatedAt: binding.updatedAt,
-      projectId: binding.projectId, threadId: binding.threadId, threadCreatedAt: binding.threadCreatedAt };
+      || Number(result.revision) < 0) return null;
+    const { status, binding } = result;
+    const revision = Number(result.revision);
+    if ((status === 'unbound' || status === 'needs_reset') && binding === null) return { status, revision, binding };
+    if ((status !== 'ready' && status !== 'routing' && status !== 'needs_reset')
+      || (status !== 'needs_reset' && result.issueReason != null)
+      || !liveRead(binding, environmentId) || !jonesId(binding.projectId) || !jonesId(binding.threadId)
+      || !timestamp(binding.threadCreatedAt) || !timestamp(binding.updatedAt)) return null;
+    return { status, revision, binding: { updatedAt: binding.updatedAt, projectId: binding.projectId,
+      threadId: binding.threadId, threadCreatedAt: binding.threadCreatedAt } };
   }
 
-  const projects = new Map<string, Promise<ProjectRef & { label: string }>>();
+  const projects = new Map<string, Promise<Required<ProjectRef> & { label: string }>>();
   async function project(ref: ProjectRef) {
     let entry = projects.get(ref.projectId);
     if (!entry) {
       entry = read('t3_project_read', { projectId: ref.projectId }).then(value => {
         if (!liveRead(value, environmentId) || value.id !== ref.projectId || value.deletedAt != null || value.archivedAt != null
-          || (value.createdAt !== undefined && !timestamp(value.createdAt))) throw Error('Invalid project');
+          || !timestamp(value.createdAt)) throw Error('Invalid project');
         return { projectId: ref.projectId, projectCreatedAt: value.createdAt, label: displayLabel(value.title) };
       });
       projects.set(ref.projectId, entry);
@@ -106,7 +113,10 @@ async function openReview(scope: ReviewScope) {
     return result;
   }
 
-  async function thread(ref: ThreadRef, slot: Slot | null, token: string): Promise<Reviewed> {
+  async function thread(ref: ThreadRef, slot: Slot, token: string = randomUUID()): Promise<Reviewed> {
+    const primary = slot.binding?.threadId === ref.threadId;
+    if (primary && (slot.status !== 'ready' || slot.binding.projectId !== ref.projectId
+      || slot.binding.threadCreatedAt !== ref.threadCreatedAt)) throw Error('Dispatcher changed');
     const owner = await project(ref);
     // thread_read has no metadata-only view. Discard the bounded page, runs and wire links.
     const value = await read('t3_thread_read', { threadId: ref.threadId, historySource: 'live', view: 'messages',
@@ -122,21 +132,12 @@ async function openReview(scope: ReviewScope) {
     const pin: ReviewPin = { environmentId, serverVersion, projectId: ref.projectId, projectCreatedAt: owner.projectCreatedAt,
       threadId: ref.threadId, threadCreatedAt: item.createdAt, slot,
       displayDigest: hash(JSON.stringify([environmentLabel, owner.label, title])) };
-    const target: JonesReviewTarget = slot
+    const target: JonesReviewTarget = primary && slot.status === 'ready'
       ? { ...metadata, kind: 'dispatcher', slotRevision: slot.revision, slotStatus: slot.status }
       : { ...metadata, kind: 'thread', slotRevision: null, slotStatus: null };
     return { pin, target };
   }
-  async function primary(expected?: ReviewPin, token: string = randomUUID()): Promise<Reviewed | InactiveDispatcher> {
-    const before = await dispatcher();
-    if (typeof before === 'string') return before;
-    if (expected && (!expected.slot || !sameSlot(expected.slot, before))) throw Error('Dispatcher changed');
-    const reviewed = await thread(expected ?? before, before, token);
-    const after = await dispatcher();
-    if (typeof after === 'string' || !sameSlot(before, after)) throw Error('Dispatcher changed');
-    return reviewed;
-  }
-  return { environmentId, serverVersion, environmentLabel, fingerprint: identity.fingerprint, primary, project, thread, finish };
+  return { environmentId, serverVersion, environmentLabel, fingerprint: identity.fingerprint, dispatcher, project, thread, finish };
 }
 
 export function createReviewLookup() {
@@ -150,23 +151,28 @@ export function createReviewLookup() {
     async targets(scope: ReviewScope, selected?: ThreadRef & { fingerprint: string }): Promise<JonesReviewTargets> {
       const review = await openReview(scope);
       const { environmentLabel } = review;
+      // An ordinary thread can become Dispatcher. Fence every review token with
+      // the primary slot, including a confirmed absence of a binding.
+      const slot = await review.dispatcher();
       if (selected) {
-        if (review.fingerprint !== selected.fingerprint || !timestamp(selected.threadCreatedAt)) throw Error('Selection changed');
-        const reviewed = await review.thread(selected, null, randomUUID());
-        await review.finish();
-        if (reviewed.target.kind !== 'thread') throw Error('Invalid selection');
+        if (!slot || slot.binding?.threadId === selected.threadId || review.fingerprint !== selected.fingerprint
+          || !timestamp(selected.threadCreatedAt)) throw Error('Selection changed');
+        const reviewed = await review.thread(selected, slot);
+        if (!(await review.finish(slot)) || reviewed.target.kind !== 'thread') throw Error('Invalid selection');
         remember(reviewed);
         return { environmentLabel, dispatcher: null, dispatcherStatus: 'not-requested', threads: [reviewed.target], projects: [], unavailableCount: 0 };
       }
 
       const saved: (Reviewed | (ProjectRef & { label: string }))[] = [];
       let unavailableCount = 0;
+      const bindings = scope.bindings.filter(binding => binding.mode === 'new-thread' || binding.threadId !== slot?.binding?.threadId);
       // Limit concurrent reads even when the active profile has many saved destinations.
-      for (let index = 0; index < scope.bindings.length; index += 4) {
-        const batch = scope.bindings.slice(index, index + 4);
+      for (let index = 0; index < bindings.length; index += 4) {
+        const batch = bindings.slice(index, index + 4);
         const results = await Promise.allSettled(batch.map(async binding => {
           if (binding.mode === 'new-thread') return review.project(binding);
-          return review.thread({ ...binding, threadId: binding.threadId! }, null, randomUUID());
+          if (!slot) throw Error('Dispatcher unavailable');
+          return review.thread({ ...binding, threadId: binding.threadId! }, slot);
         }));
         for (const result of results) {
           if (result.status === 'rejected') { unavailableCount++; continue; }
@@ -174,19 +180,21 @@ export function createReviewLookup() {
         }
       }
 
-      const primary = await review.primary().catch(() => 'unavailable' as const);
-      await review.finish();
+      const primary = slot?.status === 'ready' ? await review.thread(slot.binding, slot).catch(() => null) : null;
+      const stable = await review.finish(slot);
       const threads: JonesReviewTargets['threads'][number][] = [];
       const projects: JonesSelection[] = [];
       for (const value of saved) {
         if (!('target' in value)) projects.push(scope.projectChoice(value, value.label, review.fingerprint));
         else if (value.target.kind === 'thread') {
+          if (!stable) { unavailableCount++; continue; }
           remember(value);
           threads.push(value.target);
         }
       }
       const base = { environmentLabel, threads, projects, unavailableCount };
-      if (typeof primary === 'string') return { ...base, dispatcher: null, dispatcherStatus: primary };
+      if (!stable || !slot) return { ...base, dispatcher: null, dispatcherStatus: 'unavailable' };
+      if (!primary) return { ...base, dispatcher: null, dispatcherStatus: slot.status === 'ready' ? 'unavailable' : slot.status };
       if (primary.target.kind !== 'dispatcher') throw Error('Invalid Dispatcher');
       remember(primary);
       return { ...base, dispatcher: primary.target, dispatcherStatus: primary.target.slotStatus };
@@ -197,10 +205,10 @@ export function createReviewLookup() {
       try {
         const review = await openReview(scope);
         if (review.environmentId !== pin.environmentId || review.serverVersion !== pin.serverVersion) throw Error('Environment changed');
-        const current = pin.slot ? await review.primary(pin, token) : await review.thread(pin, null, token);
-        if (typeof current === 'string') throw Error('Dispatcher unavailable');
-        await review.finish();
-        if (pins.get(token) !== pin || current.pin.displayDigest !== pin.displayDigest) throw Error('Review target changed');
+        if (!sameSlot(pin.slot, await review.dispatcher())) throw Error('Dispatcher changed');
+        const current = await review.thread(pin, pin.slot, token);
+        if (!(await review.finish(pin.slot)) || pins.get(token) !== pin
+          || current.pin.displayDigest !== pin.displayDigest) throw Error('Review target changed');
         return current.target;
       } catch (error) {
         pins.delete(token);

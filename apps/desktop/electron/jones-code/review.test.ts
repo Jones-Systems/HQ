@@ -127,15 +127,14 @@ it('rejects a replacement environment after restart before either project reader
   expect(tools()).toEqual(['t3_environment_read', 't3_environment_read']);
 });
 
-it.each(['ready', 'routing'])('confirms a %s primary twice and returns only display data and an encoded link', async status => {
-  const { ok, state } = await fixture();
-  state.slot.status = status;
+it('confirms a ready primary twice and returns only display data and an encoded link', async () => {
+  const { ok } = await fixture();
   const result = await ok('jonesCode.reviewTargets', {});
   const target = result.dispatcher!;
   expect(result).toEqual({
-    environmentLabel: 'Studio', dispatcherStatus: status, projects: [], threads: [], unavailableCount: 0,
+    environmentLabel: 'Studio', dispatcherStatus: 'ready', projects: [], threads: [], unavailableCount: 0,
     dispatcher: { kind: 'dispatcher', title: thread.title, projectLabel: 'Website', environmentLabel: 'Studio',
-      slotRevision: 7, slotStatus: status, threadCreatedAt: thread.createdAt,
+      slotRevision: 7, slotStatus: 'ready', threadCreatedAt: thread.createdAt,
       link: 't3-thread://v2/environment%3Aone/thread%3Aone', token: expect.any(String) },
   });
   expect(fake.call.mock.calls.map(([tool, args]) => [tool, args])).toEqual([
@@ -149,6 +148,28 @@ it.each(['ready', 'routing'])('confirms a %s primary twice and returns only disp
   expect(await ok('jonesCode.status', {})).toMatchObject({ destinations: [], descriptor: { modes: [], qualification: { level: 'unqualified' } } });
   expect(fake.write).not.toHaveBeenCalled();
   expect(fake.openExternal).not.toHaveBeenCalled();
+});
+
+it.each(['ready', 'routing', 'needs_reset'])('never issues an ordinary saved or browsed token for the %s Dispatcher', async status => {
+  const { host, ok, state } = await fixture();
+  async function browse() {
+    const [owner] = await ok('jonesCode.projects', {});
+    const [choice] = await ok('jonesCode.listThreads', { token: owner!.token });
+    return choice!.token;
+  }
+  await ok('jonesCode.bind', { token: await browse(), label: 'Saved title', mode: 'existing-thread' });
+  const threadToken = await browse();
+  state.slot.status = status;
+  fake.call.mockClear();
+  fake.write.mockClear();
+  const result = await ok('jonesCode.reviewTargets', {});
+  expect(result).toMatchObject({ dispatcherStatus: status, threads: [], unavailableCount: 0 });
+  if (status === 'ready') expect(result.dispatcher).toMatchObject({ kind: 'dispatcher', slotRevision: 7 });
+  else expect(result.dispatcher).toBeNull();
+  expect(await host.call('jonesCode.reviewTargets', { threadToken })).toEqual(unavailable);
+  expect(tools().filter(name => name === 't3_thread_read')).toHaveLength(status === 'ready' ? 1 : 0);
+  expect(fake.openExternal).not.toHaveBeenCalled();
+  expect(fake.write).not.toHaveBeenCalled();
 });
 
 it('opens only the exact freshly verified desktop target without a prompt or network redirect', async () => {
@@ -176,7 +197,18 @@ it('does not open a replaced Dispatcher or fall back after an uncertain desktop 
 });
 
 it.each([
-  { status: 'unbound', binding: null }, { status: 'needs_reset' }, { status: 'unknown' }, { slot: 'secondary' },
+  { status: 'unbound', binding: null }, { status: 'needs_reset' }, { status: 'routing' },
+])('reports %j without offering a destination or reading thread history', async change => {
+  const { ok, state } = await fixture();
+  Object.assign(state.slot, change);
+  expect(await ok('jonesCode.reviewTargets', {})).toEqual({
+    dispatcher: null, dispatcherStatus: change.status, environmentLabel: 'Studio', threads: [], projects: [], unavailableCount: 0,
+  });
+  expect(tools()).toEqual(['t3_environment_read', 't3_dispatcher_get', 't3_dispatcher_get', 't3_environment_read']);
+});
+
+it.each([
+  { status: 'unknown' }, { slot: 'secondary' },
   { revision: -1 }, { revision: 1.5 }, { issueReason: 'run_failed' }, { binding: null },
   { binding: { ...binding, threadCreatedAt: 'not-a-time' } }, { binding: { ...binding, updatedAt: '2026-02-30T00:00:00Z' } },
   { binding: { ...binding, threadId: '..' } },
@@ -202,8 +234,9 @@ it('withholds a Dispatcher that changes while reading and never trusts a stale s
 
 it.each([
   ['env', { environmentId: 'another' }], ['descriptor', { serverVersion: 'different' }],
-  ['slot', { revision: 8 }], ['slot', { status: 'needs_reset' }], ['slot', { binding: { ...binding, threadId: 'replacement' } }],
-  ['project', { id: 'other' }], ['project', { createdAt: changed }], ['project', { archivedAt: changed }],
+  ['slot', { revision: 8 }], ['slot', { status: 'routing' }], ['slot', { status: 'needs_reset' }],
+  ['slot', { binding: { ...binding, threadId: 'replacement' } }], ['slot', { binding: { ...binding, threadCreatedAt: changed } }],
+  ['project', { id: 'other' }], ['project', { createdAt: changed }], ['project', { createdAt: undefined }], ['project', { archivedAt: changed }],
   ['thread', { threadId: 'other' }], ['thread', { projectId: 'other' }], ['thread', { createdAt: changed }],
   ['thread', { createdAt: undefined }], ['thread', { settled: true }], ['thread', { title: 'Renamed' }],
 ] as const)('fails recheck when %s changes to %j', async (field, change) => {
@@ -254,7 +287,7 @@ it('uses only exact saved thread bindings and preserves creation pins across res
   const [projectChoice] = await ok('jonesCode.projects', {});
   const [choice] = await ok('jonesCode.listThreads', { token: projectChoice!.token });
   await ok('jonesCode.bind', { token: choice!.token, label: 'Saved title', mode: 'existing-thread' });
-  state.slot.status = 'needs_reset';
+  state.slot = { ...slot, status: 'needs_reset', binding: { ...binding, threadId: 'thread:other' } };
   const restored = createJonesHost('in-memory');
   fake.write.mockClear();
   expect(await restored.call('jonesCode.reviewTargets', {})).toMatchObject({ ok: true, value: {
@@ -275,7 +308,7 @@ it('pins a legacy saved thread on its first live review without rewriting it', a
   await ok('jonesCode.bind', { token: choice!.token, label: 'Saved title', mode: 'existing-thread' });
   const saved = [...fake.data].find(([key]) => key.endsWith('/configuration.json'))![1] as { bindings: Record<string, unknown>[] };
   delete saved.bindings[0]!.threadCreatedAt;
-  state.slot.status = 'unbound';
+  state.slot = { ...slot, status: 'unbound', binding: null };
   const restored = createJonesHost('in-memory');
   fake.write.mockClear();
   const result = await restored.call('jonesCode.reviewTargets', {});
@@ -307,18 +340,66 @@ it('allows a saved project to select an exact same-title thread without creating
   const threadToken = choices[1]!.token;
   expect(await host.call('jonesCode.bind', { token: threadToken, label: 'No', mode: 'existing-thread' })).toEqual(unavailable);
   expect(await host.call('jonesCode.reviewTargets', { threadToken: projectToken })).toEqual(unavailable);
+  const beforeResolve = tools().length;
   const resolved = await ok('jonesCode.reviewTargets', { threadToken });
   const target = resolved.threads[0]!;
   expect(resolved.dispatcherStatus).toBe('not-requested');
   expect(target).toMatchObject({ kind: 'thread', link: 't3-thread://v2/environment%3Aone/thread%3Atwo' });
   expect(JSON.stringify(resolved)).not.toMatch(/project-in-main|do-not-|Never expose|https:|accessToken|locator/);
   expect(await ok('jonesCode.verifyReviewTarget', { token: target.token })).toEqual(target);
+  const checkedRead = ['t3_environment_read', 't3_dispatcher_get', 't3_project_read', 't3_thread_read', 't3_dispatcher_get', 't3_environment_read'];
+  expect(tools().slice(beforeResolve)).toEqual([...checkedRead, ...checkedRead]);
   state.thread.createdAt = changed;
   expect(await host.call('jonesCode.reviewTargets', { threadToken })).toEqual(unavailable);
   expect(await host.call('jonesCode.verifyReviewTarget', { token: target.token })).toEqual(unavailable);
-  expect(tools().filter(name => name === 't3_dispatcher_get')).toHaveLength(1);
   expect(tools().every(name => ['t3_environment_read', 't3_dispatcher_get', 't3_project_read', 't3_thread_list', 't3_thread_read'].includes(name))).toBe(true);
   expect(fake.write).not.toHaveBeenCalled();
+});
+
+it('rejects a saved thread promoted during lookup, before copy verification or during open', async () => {
+  const { ok, host, state } = await fixture();
+  const [owner] = await ok('jonesCode.projects', {});
+  const [choice] = await ok('jonesCode.listThreads', { token: owner!.token });
+  await ok('jonesCode.bind', { token: choice!.token, label: 'Saved', mode: 'existing-thread' });
+  const unbound = { ...slot, status: 'unbound', binding: null };
+  state.slot = unbound;
+  fake.write.mockClear();
+  const promote = () => { state.slot = { ...slot }; };
+  state.onThread = promote;
+  expect(await ok('jonesCode.reviewTargets', {})).toMatchObject({
+    dispatcher: null, dispatcherStatus: 'unavailable', threads: [], unavailableCount: 1,
+  });
+  state.slot = unbound;
+  state.onThread = undefined;
+  const [beforeCopy] = (await ok('jonesCode.reviewTargets', {})).threads;
+  promote();
+  expect(await host.call('jonesCode.verifyReviewTarget', { token: beforeCopy!.token })).toEqual(unavailable);
+  state.slot = unbound;
+  expect(await host.call('jonesCode.openReviewTarget', { token: beforeCopy!.token })).toEqual(unavailable);
+  const [beforeOpen] = (await ok('jonesCode.reviewTargets', {})).threads;
+  expect(await ok('jonesCode.verifyReviewTarget', { token: beforeOpen!.token })).toEqual(beforeOpen);
+  state.onThread = promote;
+  expect(await host.call('jonesCode.openReviewTarget', { token: beforeOpen!.token })).toEqual(unavailable);
+  expect(fake.openExternal).not.toHaveBeenCalled();
+  expect(fake.write).not.toHaveBeenCalled();
+  expect(tools()).not.toContain('t3_thread_send');
+});
+
+it('rechecks the full slot around a browsed thread and refuses an unreadable or changed slot', async () => {
+  const { ok, host, state } = await fixture();
+  const [owner] = await ok('jonesCode.projects', {});
+  const [choice] = await ok('jonesCode.listThreads', { token: owner!.token });
+  const selection = { threadToken: choice!.token };
+  state.slot = { ...slot, binding: { ...binding, threadId: 'other' } };
+  const [ordinary] = (await ok('jonesCode.reviewTargets', selection)).threads;
+  expect(ordinary!.kind).toBe('thread');
+  state.slot.binding = { ...binding, threadId: 'other', updatedAt: changed };
+  expect(await host.call('jonesCode.openReviewTarget', { token: ordinary!.token })).toEqual(unavailable);
+  state.onThread = () => { state.slot.revision = 8; };
+  expect(await host.call('jonesCode.reviewTargets', selection)).toEqual(unavailable);
+  state.slot = { ...slot, status: 'ready', binding: null };
+  expect(await host.call('jonesCode.reviewTargets', selection)).toEqual(unavailable);
+  expect(fake.openExternal).not.toHaveBeenCalled();
 });
 
 it('drops in-flight results and all prior choices when the active profile changes and changes back', async () => {
@@ -337,7 +418,8 @@ it('drops in-flight results and all prior choices when the active profile change
 });
 
 it('accepts only current server choices and invalidates review pins on reauthorization', async () => {
-  const { ok, host } = await fixture();
+  const { ok, host, state } = await fixture();
+  state.slot = { ...slot, status: 'unbound', binding: null };
   const [projectChoice] = await ok('jonesCode.projects', {});
   const [choice] = await ok('jonesCode.listThreads', { token: projectChoice!.token });
   const threadToken = choice!.token;
