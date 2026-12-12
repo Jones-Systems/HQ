@@ -92,14 +92,15 @@ export function FlowStoryboards({ flow, previews, onShow, current }: FlowModeVie
   const index = useMemo(() => indexFlow(flow), [flow]);
   const edges = useMemo(() => deriveEdges(flow, index), [flow, index]);
   const lost = useMemo(() => new Set(unreachableScreens(flow, index, edges).map((screen) => screen.id)), [flow, index, edges]);
-  return h('ol', { className: 'hqd-flows__cards hq-stagger', 'aria-label': 'Storyboards', 'data-storyboard': true },
+  return h('ol', { className: 'hqd-flows__cards', 'aria-label': 'Storyboards', 'data-storyboard': true },
     sequence.map((screen, n) => {
       const name = names.get(screen.id) ?? screen.title;
       const preview = previews.previewUrl(screen);
       return h('li', { key: screen.id, className: 'hqd-flows__card', 'data-current': screen.id === current ? 'true' : undefined, 'data-screen': screen.id },
-        h('button', { type: 'button', className: 'hqd-flows__card-open hq-lift', onClick: () => onShow(screen.id), 'aria-label': `${n + 1}. ${name}. Open in the player` },
+        h('button', { type: 'button', className: 'hqd-flows__card-open', 'aria-current': screen.id === current ? 'step' : undefined,
+          onClick: () => onShow(screen.id), 'aria-label': `${n + 1}. ${name}. Open in the player` },
           h('span', { className: 'hqd-flows__card-image', 'aria-hidden': true },
-            preview ? h('img', { src: preview, alt: '', draggable: false, style: { aspectRatio: `${screen.viewport.w} / ${screen.viewport.h}` } })
+            preview ? h('img', { src: preview, 'data-hq-content': 'captured', alt: '', draggable: false, style: { aspectRatio: `${screen.viewport.w} / ${screen.viewport.h}` } })
               : h('span', { className: 'hqd-flows__muted' }, previews.unavailableReason?.(screen) ?? 'No image')),
           h('span', { className: 'hqd-flows__card-head' },
             h('span', { className: 'hqd-flows__thumb-n' }, `${n + 1}`),
@@ -122,10 +123,12 @@ export function FlowOutline({ flow, onShow, current }: Pick<FlowModeViewProps, '
     sequence.map((screen, n) => {
       const name = names.get(screen.id) ?? screen.title;
       const depth = depths.get(screen.id);
-      return h('li', { key: screen.id, className: 'hqd-flows__outline-item', 'data-current': screen.id === current ? 'true' : undefined, 'data-depth': depth ?? 'none' },
+      return h('li', { key: screen.id, className: 'hqd-flows__outline-item', 'data-screen': screen.id,
+        'data-current': screen.id === current ? 'true' : undefined, 'data-depth': depth ?? 'none' },
         h('div', { className: 'hqd-flows__outline-head' },
           h('span', { className: 'hqd-flows__thumb-n' }, `${n + 1}`),
-          h('button', { type: 'button', className: 'hqd-flows__link-go', onClick: () => onShow(screen.id), title: `Open ${name} in the player` }, name),
+          h('button', { type: 'button', className: 'hqd-flows__link-go', 'aria-current': screen.id === current ? 'step' : undefined,
+            onClick: () => onShow(screen.id), title: `Open ${name} in the player` }, name),
           screen.id === flow.start ? h('span', { className: 'hqd-flows__thumb-tag is-start' }, 'Start')
             : depth === undefined && flow.hotspots.length > 0 ? h('span', { className: 'hqd-flows__thumb-tag' }, 'No link to here') : null,
           h('span', { className: 'hqd-flows__muted', title: screen.route }, routeName(screen.route))),
