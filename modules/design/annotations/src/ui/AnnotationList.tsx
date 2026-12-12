@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useId, useState } from 'react';
 import type { AnnotationId, AnnotationRef } from '../contract.ts';
 import type { AnchorStatus } from '../resolution.ts';
 import { LIMITS } from '../validate.ts';
@@ -39,6 +39,7 @@ function NoteField({ letter, note, readOnly, onCommit }: { letter: string; note:
 }
 
 export function AnnotationList(props: AnnotationListProps) {
+  const listId = useId();
   const visible = props.revisitOnly ? props.annotations.filter((a) => props.revisit.has(a.id)) : props.annotations;
   return <section className="hqa-list" aria-label="Annotations">
     <div className="hqa-row hqa-count">
@@ -54,13 +55,15 @@ export function AnnotationList(props: AnnotationListProps) {
     <ol>
       {visible.map((annotation) => {
         const marked = props.revisit.has(annotation.id);
+        const description = `${listId}-${annotation.letter}`;
         const status = props.statuses.get(annotation.id);
         const locked = props.readOnly || status === 'other-version' ? 'This mark is read-only.' : undefined;
         return <li key={annotation.id} data-letter={annotation.letter} aria-current={props.selectedId === annotation.id ? 'true' : undefined}>
           <div className="hqa-row">
-            <ReviewButton className="hqa-item" onClick={() => props.onSelect(annotation.id)} aria-label={`Select annotation ${annotation.letter}`}>
+            <ReviewButton className="hqa-item" onClick={() => props.onSelect(annotation.id)}
+              aria-label={`Select annotation ${annotation.letter}`} aria-describedby={description}>
               <span className="hqa-letter">{annotation.letter}</span>
-              <span className="hqa-item-text">{props.compact && annotation.note.trim() ? annotation.note : markSummary(annotation)}</span>
+              <span className="hqa-item-text" id={description}>{props.compact && annotation.note.trim() ? annotation.note : markSummary(annotation)}</span>
             </ReviewButton>
             {(!props.compact || props.selectedId !== annotation.id) && <ReviewButton aria-pressed={marked} reason={locked}
               title="Flag for a second look" variant={marked ? 'secondary' : 'ghost'} onClick={() => props.onToggleRevisit(annotation.id)}>Revisit</ReviewButton>}

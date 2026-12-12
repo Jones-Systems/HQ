@@ -6,7 +6,7 @@ import { FakeClipboard, MemoryAnnotationStore, SequentialIds } from '../src/fake
 import { AnnotationsPanel } from '../src/ui/AnnotationsPanel.tsx';
 import { V1, frame } from './fixtures.ts';
 
-afterEach(() => { cleanup(); vi.restoreAllMocks(); });
+afterEach(() => { cleanup(); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 
 async function mount(unavailable?: string) {
   const store = new MemoryAnnotationStore();
@@ -27,6 +27,79 @@ const overlay = () => screen.getByTestId('annotation-overlay');
 const pointer = (clientX: number, clientY: number) => ({ button: 0, pointerId: 5, clientX, clientY });
 
 describe('review input on a synthetic screen', () => {
+  it('keeps one active tool across overflow, keyboard selection and returning to a wider review', async () => {
+    let resizeTools: (width: number) => void;
+    vi.stubGlobal('ResizeObserver', class {
+      readonly measure: () => void;
+      constructor(measure: () => void) { this.measure = measure; }
+      observe(node: Element) {
+        if (node.getAttribute('role') !== 'toolbar') return;
+        resizeTools = (width) => {
+          Object.defineProperty(node, 'clientWidth', { configurable: true, value: width });
+          this.measure();
+        };
+      }
+      disconnect() {}
+    });
+    const { marks } = await mount();
+    const stage = screen.getByRole('group', { name: 'Mark capture' });
+    const tools = screen.getByRole('toolbar', { name: 'Annotation tools' });
+    act(() => resizeTools(480));
+    const trigger = button('More tools');
+    expect(button('Comment').getAttribute('aria-pressed')).toBe('true');
+    expect(screen.queryByRole('button', { name: 'Box' })).toBeNull();
+    fireEvent.keyDown(button('Move'), { key: 'ArrowRight' });
+    expect(document.activeElement).toBe(trigger);
+    fireEvent.click(trigger);
+    expect(screen.getByRole('dialog', { name: 'More annotation tools' }).id).toBe(trigger.getAttribute('aria-controls'));
+    expect(document.activeElement).toBe(button('Label'));
+    for (const label of ['Pick element', 'Cite text']) {
+      expect(button(label).hasAttribute('disabled')).toBe(true);
+      expect(button(label).getAttribute('aria-description')).toContain('live preview');
+    }
+    fireEvent.keyDown(button('Label'), { key: 'ArrowDown' });
+    expect(document.activeElement).toBe(button('Box'));
+    fireEvent.keyDown(button('Box'), { key: 'Escape' });
+    expect(trigger.getAttribute('aria-expanded')).toBe('false');
+    expect(document.activeElement).toBe(trigger);
+    fireEvent.click(trigger);
+    fireEvent.click(button('Box'));
+    expect(document.activeElement).toBe(stage);
+    expect(button('More tools, Box selected').getAttribute('aria-expanded')).toBe('false');
+    expect(button('Comment').getAttribute('aria-pressed')).toBe('false');
+    fireEvent.keyDown(stage, { key: 'a' });
+    expect(button('More tools, Arrow selected')).toBe(trigger);
+    act(() => resizeTools(1800));
+    expect(tools.querySelectorAll('[aria-pressed="true"]')).toHaveLength(1);
+    expect(button('Arrow').getAttribute('aria-pressed')).toBe('true');
+    expect(marks()).toHaveLength(0);
+  });
+
+  it('finishes a multiline note from the keyboard and returns to the capture with the same mark and undo group', async () => {
+    const { marks, flush } = await mount();
+    const stage = screen.getByRole('group', { name: 'Mark capture' });
+    fireEvent.keyDown(stage, { key: 'Enter' });
+    const note = screen.getByLabelText('Note for A');
+    const anchor = marks()[0]!.anchor;
+    fireEvent.change(note, { target: { value: 'First line' } });
+    expect(fireEvent.keyDown(note, { key: 'Enter' })).toBe(true);
+    expect(document.activeElement).toBe(note);
+    fireEvent.change(note, { target: { value: 'First line\nMake this easier to find' } });
+    fireEvent.keyDown(note, { key: 'Enter', metaKey: true });
+    expect(document.activeElement).toBe(stage);
+    expect(screen.queryByLabelText('Note for A')).toBeNull();
+    const item = button('Select annotation A');
+    expect(document.getElementById(item.getAttribute('aria-describedby')!)?.textContent).toBe('First line\nMake this easier to find');
+    fireEvent.click(item);
+    expect(document.activeElement).toBe(screen.getByLabelText('Note for A'));
+    fireEvent.keyDown(screen.getByLabelText('Note for A'), { key: 'Enter', ctrlKey: true });
+    expect(document.activeElement).toBe(stage);
+    fireEvent.click(button('Undo'));
+    expect(marks()).toHaveLength(1);
+    expect(marks()[0]).toMatchObject({ anchor, note: '' });
+    await flush();
+  });
+
   it('anchors the release sample at half zoom, edits a note, drags the badge and resizes from a corner', async () => {
     const { marks, store, flush } = await mount();
     const svg = overlay();

@@ -184,7 +184,8 @@ export function AnnotationsPanel(props: AnnotationsPanelProps) {
     </div>}
     <AnnotationToolbar tool={tool} liveAvailable={!sourceFrame && controller.canPickOrCite} canUndo={editor.past.length > 0}
       canRedo={editor.future.length > 0} readOnly={!!locked} disabledReason={locked} editAfterPlacement={!!sourceFrame}
-      pendingNote={pendingNote} onPendingNote={(value) => controller.setPendingNote(value)} onTool={selectTool}
+      pendingNote={pendingNote} onPendingNote={(value) => controller.setPendingNote(value)}
+      onTool={(next) => { selectTool(next); stage.current?.focus(); }}
       onUndo={() => controller.undo()} onRedo={() => controller.redo()} onCopy={copy} />
     {failure && <div className="hqa-notice" role="alert">{failure}</div>}
     {copyState !== 'idle' && <div className="hqa-notice" role="status">

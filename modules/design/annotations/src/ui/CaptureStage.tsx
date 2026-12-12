@@ -4,6 +4,7 @@ import type { OverlayFrame } from '../geometry.ts';
 import { changeMark, isMark, within } from '../marks.ts';
 import { AnnotationOverlay, type OverlayProps } from './AnnotationOverlay.tsx';
 import { TOOL_SPECS } from './AnnotationToolbar.tsx';
+import { ReviewIcon } from './ReviewIcon.tsx';
 
 interface CaptureStageProps extends OverlayProps {
   readonly adaptive: boolean;
@@ -87,8 +88,9 @@ export function CaptureStage(props: CaptureStageProps) {
     setCursor(null);
   };
   const caption = unavailable ?? (readOnly ? 'Review only' : start ? 'Move to the other end and press Enter.'
-    : movable ? 'Drag the mark to move it. Use the arrow keys for small changes.'
+    : movable ? 'Drag or use arrow keys to move the mark.'
     : TOOL_SPECS.find((item) => item.tool === tool)?.hint ?? 'Select a mark to move or edit it.');
+  const coordinates = cursor && !movable ? `${Math.round(cursor.x)}, ${Math.round(cursor.y)} px` : '';
   return <div className="hqa-stage">
     <div className="hqa-guidance">
       <span id={hint}>{caption}</span>
@@ -96,6 +98,17 @@ export function CaptureStage(props: CaptureStageProps) {
         <option value="fit">Fit · {Math.round(fit * 100)}%</option>
         {[0.5, 0.75, 1, 1.5, 2].map((s) => <option key={s} value={s}>{s * 100}%</option>)}
       </select>}
+      <details className="hqa-keys">
+        <summary aria-label={coordinates ? `Keyboard controls · ${coordinates}` : 'Keyboard controls'}>
+          <ReviewIcon name="keyboard" />
+          <span>{coordinates || 'Keyboard controls'}</span>
+          <ReviewIcon name="down" />
+        </summary>
+        <div id={help}>Focus the screen and use arrows to move by 1 px, or Shift + arrows for 10 px.
+          Enter places a point or edits a selection. Shift + Enter starts a region. For shapes, press Enter at each end.
+          Delete removes a selection. Esc cancels. M comments, V moves, L labels, B draws a box, A draws an arrow, I draws ink and E erases.
+          In a note, press ⌘ + Enter or Ctrl + Enter to finish editing.</div>
+      </details>
     </div>
     <div className="hqa-scroller" ref={stage} tabIndex={0} role="group" aria-label="Mark capture" aria-describedby={`${hint} ${help}`}
       onKeyDown={onKeyDown} onPointerDownCapture={(event) => {
@@ -112,11 +125,5 @@ export function CaptureStage(props: CaptureStageProps) {
         {!unavailable && <AnnotationOverlay {...props} key={`${tool}-${zoom}-${props.cancel}`} frame={{ ...frame, zoom }} cursor={movable ? null : cursor} />}
       </div>
     </div>
-    <details className="hqa-keys">
-      <summary>Keyboard controls{cursor && !movable ? ` · ${Math.round(cursor.x)}, ${Math.round(cursor.y)} px` : ''}</summary>
-      <div id={help}>Focus the screen and use arrows to move by 1 px, or Shift + arrows for 10 px.
-        Enter places a point or edits a selection. Shift + Enter starts a region. For shapes, press Enter at each end.
-        Delete removes a selection. Esc cancels. M comments, V moves, L labels, B draws a box, A draws an arrow, I draws ink and E erases.</div>
-    </details>
   </div>;
 }
