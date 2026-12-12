@@ -129,6 +129,36 @@ updates, both sizes of flow authoring and all 74 layout views completed.
 Direct editing reached the nested editor, but the metadata check omitted
 the review selector. Supplying it in a separate diagnostic passed all 13
 steps at each width. The checked driver retains all five identity fields.
+
+On macOS at `6cbd8dce`, both update and flow creation trials passed.
+The narrow scheduled card still lost six of 17 sampled points to a
+confirmation. At `4313e78c`, checked direct editing and flow creation
+passed at both sizes on Linux. In that run the notification intercepted
+one Edit time point and three Plan for points. The receipt test read
+a packet before the deferred view finished opening. Waiting for the
+original action to settle kept the exact packet assertions intact.
+
+At `358b07da` the four size and theme combinations on macOS passed
+324 schedule and confirmation hit checks. Both authoring runs passed
+all 72 footer targets and 16 saved link transitions. Direct edits survived
+restart at both sizes and the 15 planning steps passed. On Linux the two
+review runs passed 162 hit checks and 3,442 distinct tests passed. A
+stylesheet import had changed a file tracked for storage compatibility.
+Loading it alongside the shell styles restored the reviewed source and
+all seven required checks passed at `1420ab35`.
+
+Separate narrow diagnostics found expanded notification history over the
+scheduled card, clipped confirmation text at twice the label size and
+a transient notification over the playback explanation. Check focus with
+F8, readable status and controls in both history states, preservation of
+a manual scroll and clearance around the saved screen description. Also
+check the full replacement identifier by keyboard and confirm that dropping
+a source link requires a separate save.
+
+The integration owner keeps synthetic captures in private evidence.
+Only inspected examples move to ignored PR media staging in the task
+checkout. Remove the staging copies after upload and reader verification.
+Keep the original run reports and image digests separate from publication.
 <!-- codex-section:end id="worknote.hq-studio#test.baseline.001" -->
 
 <!-- codex-section:begin id="worknote.hq-studio#choice.request-actions.001" -->
