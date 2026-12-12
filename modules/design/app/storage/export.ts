@@ -1,7 +1,7 @@
 /**
  * Privacy-projected export of frozen requests, bound to the v1 packet shape as it stands at requests
- * head 837bb9d7c6e4fab258cb42835abf7e1395004a1b. Revision checks affect draft writes only. Packet, freeze
- * and review schemas remain unchanged. DISABLED by default and fail-closed.
+ * head 2c81e8cd6c399c6aef65809caa16bef0970cfc1e. Draft recovery and create-only reservation preserve the
+ * packet, freeze and review schemas. DISABLED by default and fail-closed.
  *
  * Why a projection and not just "export the workspace namespace": a freeze record holds the packet
  * AND the consumed draft (recoverable local history, including unselected attachment candidates)
@@ -17,7 +17,7 @@ import { canonicalBytes } from './canonical.ts';
 import { NamespaceClassError, type WorkspaceReader } from './backing.ts';
 
 export const REQUESTS_PACKET_PIN = Object.freeze({
-  requestsHead: '837bb9d7c6e4fab258cb42835abf7e1395004a1b',
+  requestsHead: '2c81e8cd6c399c6aef65809caa16bef0970cfc1e',
   packetSchema: 'hq.design.decision-packet/v1',
   freezeSchema: 'hq.design.request-freeze/v1',
   reviewEventSchema: 'hq.design.request-review-event/v1',
