@@ -4,7 +4,7 @@
 import { createRequire } from 'node:module';
 import type * as HappyDom from 'happy-dom';
 
-// Loading happy-dom's pre-bundled CJS entry avoids resolving hundreds of separate ESM files per worker.
+// Loading happy-dom synchronously via Node's require(esm) avoids async ESM loader graph overhead per worker.
 const { Window } = createRequire(import.meta.url)('happy-dom') as typeof HappyDom;
 
 const win = new Window({ url: 'http://127.0.0.1/', width: 1024, height: 768 });

@@ -215,11 +215,11 @@ describe('structural bounds and hostile input', () => {
 
   test('balanced brackets, line breaks and long heading space runs stay linear', () => {
     const inputs = [
-      '[ '.repeat(10_000) + '] '.repeat(10_000),
-      '[d]: d.md\n\n' + '[ '.repeat(10_000) + '] '.repeat(10_000),
-      'a\n'.repeat(100_000),
-      'a \t\n'.repeat(60_000),
-      '# a' + ' '.repeat(100_000) + '#b',
+      '[ '.repeat(20_000) + '] '.repeat(20_000),
+      '[d]: d.md\n\n' + '[ '.repeat(20_000) + '] '.repeat(20_000),
+      'a\n'.repeat(250_000),
+      'a \t\n'.repeat(150_000),
+      '# a' + ' '.repeat(1_000_000) + '#b',
     ];
     for (const input of inputs) {
       const started = Date.now();
