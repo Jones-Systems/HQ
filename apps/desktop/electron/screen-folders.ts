@@ -53,7 +53,7 @@ async function scanFolder(folder: SelectedFolder): Promise<FolderIndex> {
     collections: projects.map(project => ({
       id: project.id, folderId: folder.id, title: project.title,
       screens: project.builds.flatMap(build => build.screens.map(screen => ({
-        id: screen.id, key: screen.viewId, title: screen.title, route: screen.route, build: build.title,
+        id: screen.id, key: screen.viewId, title: screen.title, route: screen.route, build: build.title, buildId: build.id,
         width: screen.w, height: screen.h, viewport: screen.viewport, digest: screen.digest, bytes: screen.bytes,
         ...(build.sourceRevision ? { revision: build.sourceRevision } : {}),
       }))),

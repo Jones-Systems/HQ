@@ -113,13 +113,15 @@ export interface ScreenFolder {
   readonly state: 'ready' | 'partial' | 'unavailable';
 }
 export interface BuildScreen {
-  /** Ephemeral read handle. The digest names the exact bytes observed during enumeration. */
+  /** Studio keeps this ID stable per build and screen. Read access requires a current scan and its exact digest. */
   readonly id: string;
   /** Logical screen identity shared by successive builds of the same view. */
   readonly key: string;
   readonly title: string;
   readonly route: string;
   readonly build: string;
+  /** Opaque group in the host's oldest-to-newest build list. Single-image feeds may omit it. */
+  readonly buildId?: string;
   readonly viewport?: { readonly w: number; readonly h: number; readonly dpr: number };
   readonly revision?: string;
   readonly width: number;

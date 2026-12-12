@@ -1,26 +1,31 @@
 import { useEffect, useId, useRef, useState, useSyncExternalStore } from 'react';
 import type { BuildScreen, ScreenCollection } from '@hq/contracts/catalog';
 import type { ProjectsController } from '../../../projects/src/controller.ts';
-import type { ProjectRecord } from '../../../projects/src/contract.ts';
+import type { PreviewRef, ProjectRecord } from '../../../projects/src/contract.ts';
 import { ActionButton } from '../../../projects/src/views/controls.ts';
 import { imageDataUrl } from '../../sections/references/images.ts';
 import type { ScreenLibraryController } from '../screen-library.ts';
+import { folderCover } from '../screen-versions.ts';
 import './screen-folders.css';
 
 type SourceProps = { readonly controller: ProjectsController; readonly library: ScreenLibraryController };
 
-function Cover({ library, screen }: Pick<SourceProps, 'library'> & { screen: BuildScreen }) {
+function Cover({ library, screen }: Pick<SourceProps, 'library'> & { screen?: BuildScreen | PreviewRef }) {
   const [src, setSrc] = useState<string>();
+  const readId = screen && 'id' in screen ? screen.id : undefined;
   useEffect(() => {
+    if (!screen) return;
     let current = true;
     void library.preview(screen).then(async bytes => {
       if (!current) return;
-      if (screen.bytes < 256 * 1024 || !globalThis.createImageBitmap || !globalThis.OffscreenCanvas) {
+      const width = 'id' in screen ? screen.width : screen.w;
+      const height = 'id' in screen ? screen.height : screen.h;
+      if (screen.bytes < 256 * 1024 || !width || !height || !globalThis.createImageBitmap || !globalThis.OffscreenCanvas) {
         setSrc(imageDataUrl(bytes, 'image/png'));
         return;
       }
-      const scale = Math.min(1, 280 / Math.max(screen.width, screen.height));
-      const canvas = new OffscreenCanvas(Math.max(1, Math.round(screen.width * scale)), Math.max(1, Math.round(screen.height * scale)));
+      const scale = Math.min(1, 280 / Math.max(width, height));
+      const canvas = new OffscreenCanvas(Math.max(1, Math.round(width * scale)), Math.max(1, Math.round(height * scale)));
       const context = canvas.getContext('2d');
       if (!context) return;
       const bitmap = await createImageBitmap(new Blob([new Uint8Array(bytes)], { type: 'image/png' }));
@@ -29,7 +34,7 @@ function Cover({ library, screen }: Pick<SourceProps, 'library'> & { screen: Bui
       if (current) setSrc(imageDataUrl(new Uint8Array(thumbnail), 'image/png'));
     }).catch(() => { if (current) setSrc(undefined); });
     return () => { current = false; };
-  }, [screen.id, screen.digest, library]);
+  }, [readId, screen?.digest, library]);
   return <div className="hqs-cover" aria-hidden="true">
     {src ? <img src={src} alt="" /> : <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="1.5">
       <rect x="4" y="3" width="16" height="18" rx="3" /><path d="M4 15l5-4 4 3 3-2 4 4" /><circle cx="14" cy="8" r="1" />
@@ -37,16 +42,16 @@ function Cover({ library, screen }: Pick<SourceProps, 'library'> & { screen: Bui
   </div>;
 }
 
-function Collection({ collection, controller, library, projects, connected, busy }: SourceProps & {
+function Collection({ collection, controller, library, projects, connected, savedCover, busy }: SourceProps & {
   collection: ScreenCollection; projects: readonly ProjectRecord[]; connected: string | undefined; busy: boolean;
+  savedCover?: PreviewRef;
 }) {
   const [target, setTarget] = useState('');
   const [naming, setNaming] = useState(false);
   const [name, setName] = useState(collection.title);
   const destination = projects.find(record => record.id === connected);
   const views = new Set(collection.screens.map(screen => screen.key));
-  const latestBuild = collection.screens.at(-1)!.build;
-  const latest = collection.screens.find(screen => screen.build === latestBuild)!;
+  const latest = connected ? savedCover : folderCover(collection);
   const count = views.size;
   const busyReason = busy ? 'A folder update is in progress.' : undefined;
   const connect = async () => {
@@ -55,7 +60,7 @@ function Collection({ collection, controller, library, projects, connected, busy
     if (project) controller.openProject(project.id);
   };
   return <li className="hqs-row">
-    <Cover key={latest.digest} screen={latest} library={library} />
+    <Cover key={latest?.digest} screen={latest} library={library} />
     <div className="hqs-description">
       {naming && !connected
         ? <input aria-label="Project name" maxLength={160} value={name} onChange={event => setName(event.target.value)} />
@@ -143,7 +148,7 @@ export function ScreenFolders({ library, controller }: SourceProps) {
             {folder.state === 'ready' && !collections.some(item => item.folderId === folder.id)
               && <p>No PNGs found. Save screen builds in <code>.hq/builds/&lt;version&gt;/</code> and refresh.</p>}
             {items.length > 0 && <ul>{items.map(collection => <Collection key={collection.id}
-              library={library} controller={controller} collection={collection} projects={registry.projects} busy={busy}
+              library={library} controller={controller} collection={collection} projects={registry.projects} busy={busy} savedCover={view.covers.get(collection.id)}
               connected={view.subscriptions.find(item => item.folderId === collection.folderId && item.collectionId === collection.id)?.projectId} />)}</ul>}
           </section>;
         })}

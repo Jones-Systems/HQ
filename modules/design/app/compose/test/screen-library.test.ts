@@ -1,14 +1,16 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import type { BuildScreen, ScreenCollection, ScreenLibraryParams, ScreenLibraryTransport, ScreenLibraryValues, SourceResult } from '@hq/contracts/catalog';
+import { summarize } from '../../../projects/src/content.ts';
 import { ProjectContentRepository } from '../../../projects/src/repository.ts';
 import { systemClock, type ProjectRecord } from '../../../projects/src/contract.ts';
 import { createProjectsStorage } from '../../storage/index.ts';
 import { createBridgeWorkspaceDocuments, DesignBridgeError } from '../bridge-documents.ts';
 import { createBridgedWorkspace } from '../bridged-workspace.ts';
 import { createProjectContentEvents } from '../content-events.ts';
+import { screenTarget, walkthroughs } from '../screen-actions.ts';
 import { createScreenLibrary } from '../screen-library.ts';
-import { projectRegistry, registerProject } from '../screen-versions.ts';
+import { folderCover, projectRegistry, registerProject } from '../screen-versions.ts';
 import { createMemoryTransport } from '../sample/memory-transport.ts';
 import { dataUrl, digestOf, png } from './content-fixtures.ts';
 
@@ -21,11 +23,13 @@ function fixture() {
   const content = new ProjectContentRepository(createProjectsStorage(records), systemClock);
   const events = createProjectContentEvents();
   const files = new Map<string, Uint8Array>();
-  function screen(key: string, seed: number, build = 'First release'): BuildScreen {
+  function screen(key: string, seed: number, build = 'First release', id = key): BuildScreen {
     const bytes = png(seed);
-    const id = key + '-' + seed;
     files.set(id, bytes);
     return { id, key, title: key, route: '/' + key, build, revision: 'r' + seed, width: 32, height: 20, bytes: bytes.length, digest: digestOf(bytes) };
+  }
+  function release(key: string, seed: number, buildId: string): BuildScreen {
+    return { ...screen(key, seed, 'Review', key + '-' + buildId), buildId, revision: 'same-revision', viewport: { w: 32, h: 20, dpr: 1 } };
   }
   const first = screen('Cart', 1);
   const second = screen('Checkout', 2);
@@ -45,15 +49,121 @@ function fixture() {
     },
   };
   const open = (storage = records) => createScreenLibrary(source, storage, events);
-  const versions = async (project: ProjectRecord) => {
+  const load = async (project: ProjectRecord) => {
     const result = await content.load(project.id);
     assert.equal(result.status, 'ok');
-    return result.content.versions;
+    return result.content;
   };
-  return { screen, events, versions, records, files, memory, index, first, second, open, reads: () => reads };
+  const versions = async (project: ProjectRecord) => (await load(project)).versions;
+  return { screen, release, events, load, versions, records, files, memory, index, first, second, open, reads: () => reads };
 }
 
 describe('screen folders and saved project versions', () => {
+  it('keeps ci-10 ahead of late ci-2 in Projects, the folder cover and Play, then advances without moving a saved pin', async () => {
+    const f = fixture();
+    const cart = f.release('Cart', 10, 'group-a'), checkout = f.release('Checkout', 11, 'group-a');
+    const row = { ...f.index.collections[0]!, screens: [cart, checkout] };
+    f.index.collections[0] = row;
+    const library = f.open();
+    await library.refresh();
+    const project = await library.connect(library.snapshot().collections[0]!);
+    assert.ok(project);
+    const original = await f.load(project);
+    const [first, second] = original.versions;
+    const pinned = walkthroughs(screenTarget(project, original, second!.id)!, [], 'pinned')[0]!.flow;
+    const writes = f.memory.writes();
+    const late = [f.release('Cart', 2, 'group-z'), f.release('Checkout', 3, 'group-z')];
+    f.index.collections[0] = { ...row, screens: [...late, cart, checkout] };
+    const reopened = f.open();
+    await reopened.refresh();
+    await reopened.refresh();
+    assert.equal(reopened.snapshot().added, 0);
+    assert.equal(reopened.snapshot().problem, null);
+    assert.equal(f.memory.writes(), writes);
+    assert.equal(f.reads(), 2);
+    assert.equal(f.events.revision(project.id), 1);
+    assert.equal(folderCover(reopened.snapshot().collections[0]!)?.id, cart.id);
+    assert.equal(reopened.snapshot().covers.get(row.id)?.digest, cart.digest);
+    const unchanged = await f.load(project);
+    assert.deepEqual(unchanged, original);
+    assert.equal(summarize(unchanged).cover?.digest, checkout.digest);
+    const quick = walkthroughs(screenTarget(project, unchanged, second!.id)!, [], 'quick')[0]!;
+    assert.deepEqual(quick.flow.screens.map(step => step.versionId), [first!.id, second!.id]);
+
+    const next = f.release('Cart', 12, 'group-b');
+    f.index.collections[0] = { ...row, screens: [...late, cart, checkout, next] };
+    await reopened.refresh();
+    assert.equal(reopened.snapshot().added, 1);
+    const advanced = await f.load(project);
+    assert.deepEqual(advanced.versions.slice(0, 2), original.versions);
+    assert.equal(advanced.versions[2]?.ordinal, 2);
+    assert.equal(summarize(advanced).cover?.digest, next.digest);
+    const target = screenTarget(project, advanced, second!.id)!;
+    assert.equal(walkthroughs(target, [], 'new')[0]?.flow.screens[0]?.captureDigest, next.digest);
+    const saved = walkthroughs(target, [pinned], 'other')[0]!;
+    assert.equal(saved.saved, true);
+    assert.equal(saved.flow.screens[0]?.captureDigest, cart.digest);
+  });
+
+  it('anchors each view separately when an arriving build advances one screen and predates another', async () => {
+    const f = fixture();
+    const early = f.release('Cart', 1, 'early'), recent = f.release('Checkout', 10, 'recent');
+    const row = { ...f.index.collections[0]!, screens: [early, recent] };
+    f.index.collections[0] = row;
+    const library = f.open();
+    await library.refresh();
+    const project = await library.connect(library.snapshot().collections[0]!);
+    assert.ok(project);
+    const newer = f.release('Cart', 2, 'middle'), older = f.release('Checkout', 3, 'middle');
+    f.index.collections[0] = { ...row, screens: [early, newer, older, recent] };
+    await library.refresh();
+    assert.deepEqual((await f.versions(project)).map(item => item.capture.captureDigest), [early.digest, recent.digest, newer.digest]);
+    assert.equal(library.snapshot().covers.get(row.id)?.digest, recent.digest);
+    assert.equal(f.reads(), 3);
+  });
+
+  it('holds an unplaced release across offline and partial scans, then accepts corrected pixels at the saved slot', async () => {
+    const f = fixture();
+    const early = f.release('Cart', 1, 'early'), head = f.release('Cart', 10, 'saved');
+    const row = { ...f.index.collections[0]!, screens: [early, head] };
+    f.index.collections[0] = row;
+    const library = f.open();
+    await library.refresh();
+    const project = await library.connect(library.snapshot().collections[0]!);
+    assert.ok(project);
+    const original = await f.versions(project);
+    const writes = f.memory.writes();
+    f.index.collections.length = 0;
+    f.index.folders[0]!.state = 'unavailable';
+    f.files.delete(head.id);
+    const reopened = f.open();
+    await reopened.refresh();
+    assert.deepEqual(await f.versions(project), original);
+    const late = f.release('Cart', 2, 'late');
+    for (const state of ['partial', 'ready']) {
+      f.index.collections[0] = { ...row, screens: state === 'partial' ? [early, late] : [late] };
+      f.index.folders[0]!.state = state;
+      await reopened.refresh();
+      assert.ok(reopened.snapshot().problem);
+      assert.equal(reopened.snapshot().added, 0);
+      assert.deepEqual(await reopened.preview(reopened.snapshot().covers.get(row.id)!), png(10));
+    }
+    assert.equal(f.reads(), 2);
+    assert.equal(f.memory.writes(), writes);
+    const pixels = png(20);
+    const corrected = { ...head, digest: digestOf(pixels), bytes: pixels.length, route: '/updated' };
+    f.files.set(head.id, pixels);
+    f.index.collections[0] = { ...row, screens: [early, late, corrected] };
+    await reopened.refresh();
+    assert.equal(reopened.snapshot().problem, null);
+    assert.equal(reopened.snapshot().added, 1);
+    assert.equal(reopened.snapshot().covers.get(row.id)?.digest, corrected.digest);
+    const saved = await f.versions(project);
+    assert.deepEqual(saved.slice(0, 2), original);
+    assert.equal(saved[2]?.capture.captureDigest, corrected.digest);
+    assert.deepEqual(await f.records.getBlob(head.digest), png(10));
+  });
+
   it('starts a fresh project after Stop syncing and keeps the legacy versions, feedback and other subscriptions', async () => {
     const f = fixture();
     f.index.collections.push({ ...f.index.collections[0]!, id: 'sibling' });
@@ -74,6 +184,7 @@ describe('screen folders and saved project versions', () => {
     const unrelated = await f.versions(sibling);
 
     await library.disconnect(row);
+    assert.equal(library.snapshot().covers.has(row.id), false);
     const changed = f.screen('Cart', 3);
     f.index.collections[0] = { ...row, screens: [changed, f.second] };
     const next = f.open();
@@ -225,9 +336,15 @@ describe('screen folders and saved project versions', () => {
     assert.equal(f.memory.writes(), writes);
     assert.equal(f.reads(), 2, 'the application skips unchanged image reads');
     assert.equal(f.events.revision(project.id), 1);
-    const newest = f.screen('Cart', 3, 'Second release');
+    const newest = f.screen('Cart', 3, 'Second release', 'next-cart');
     f.index.collections[0] = { ...f.index.collections[0]!, screens: [newest, f.second] };
     await reopened.refresh();
+    assert.ok(reopened.snapshot().problem);
+    assert.deepEqual(await f.versions(project), versions);
+    assert.equal(f.memory.writes(), writes);
+    f.index.collections[0] = { ...f.index.collections[0]!, screens: [f.first, f.second, newest] };
+    await reopened.refresh();
+    assert.equal(reopened.snapshot().problem, null);
     const all = await f.versions(project);
     assert.deepEqual(all.slice(0, 2), versions);
     assert.equal(all.length, 3);

@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { createHash } from 'node:crypto';
 import type { ScreenLibrary, SourceResult } from '@hq/contracts/catalog';
+import { syntheticPng } from '../../../modules/design/projects/fakes/index.ts';
 import { createScreenFolderHost, type SelectedFolder } from './screen-folders';
 
 const owned: string[] = [];
@@ -31,6 +32,31 @@ function library(result: SourceResult<unknown>): ScreenLibrary {
   if (!result.ok || !result.value) throw Error('Missing screen library');
   return result.value as ScreenLibrary;
 }
+
+it('projects late releases in reader order with stable opaque groups even when every title repeats', async () => {
+  const { home, first, choose } = await fixture();
+  const host = createScreenFolderHost(home, choose);
+  async function publish(run: number) {
+    const path = join(first, '.hq', 'builds', 'ci-' + run);
+    await mkdir(path, { recursive: true });
+    await writeFile(join(path, 'manifest.json'), JSON.stringify({ title: 'Review', sourceRevision: 'r' + run }));
+    await writeFile(join(path, 'Home.png'), syntheticPng(run));
+    await writeFile(join(path, 'Order.png'), syntheticPng(run + 1));
+  }
+  await publish(10);
+  const head = library(await host.call('studio.choose', {})).collections[0]!.screens;
+  await publish(2);
+  const screens = library(await host.call('studio.list', {})).collections[0]!.screens;
+  expect(screens.map(screen => [screen.build, screen.revision])).toEqual([
+    ['Review', 'r2'], ['Review', 'r2'], ['Review', 'r10'], ['Review', 'r10'],
+  ]);
+  expect(screens.slice(2)).toEqual(head);
+  expect(screens[0]!.key).toBe(head[0]!.key);
+  expect(screens[0]!.buildId).not.toBe(head[0]!.buildId);
+  expect(screens.map(screen => screen.buildId)).toEqual([screens[0]!.buildId, screens[0]!.buildId, head[0]!.buildId, head[0]!.buildId]);
+  for (const screen of screens) expect(screen.buildId).toMatch(/^studio-build-[0-9a-f]{64}$/u);
+  expect(JSON.stringify(screens)).not.toMatch(/ci-|private-first|\.png/u);
+});
 
 it('remembers distinct native selections, discloses no folder path and duplicates no selection on reopen', async () => {
   const { open, host, choose, home, second } = await fixture();
