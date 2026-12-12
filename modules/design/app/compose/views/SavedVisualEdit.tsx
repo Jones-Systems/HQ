@@ -70,6 +70,13 @@ export function SavedVisualEdit({ session, selected, disabled: reason, claimVisu
       || (edit.mark !== undefined && !editor.document.annotations.includes(edit.mark));
   }
 
+  function returnToMark() {
+    const id = applied.current;
+    applied.current = null;
+    setDraft(null);
+    if (id) select(id);
+  }
+
   async function commit(note: string, { x, y, width, height }: Rect) {
     if (!draft || disabled || stale(draft) || applied.current) return false;
     const tool = controller.snapshot.editor.tool;
@@ -85,10 +92,10 @@ export function SavedVisualEdit({ session, selected, disabled: reason, claimVisu
       return false;
     }
     applied.current = id;
-    // The edit is now a single entry in the shared history. Let the panel show its real
-    // save or recovery state even when the write failed. Never apply the same edit twice.
-    await controller.save().catch(() => undefined);
-    return true;
+    if (await controller.save().catch(() => undefined) === 'saved') return true;
+    // The edit is already in shared history. Its controller and the desktop review
+    // guard now own recovery. Do not report success or apply this mark a second time.
+    return 'review' as const;
   }
 
   const changed = draft && stale(draft);
@@ -99,7 +106,6 @@ export function SavedVisualEdit({ session, selected, disabled: reason, claimVisu
     {draft && <VisualEditDialog session={draft} commit={commit}
       hold={changed ? changedMessage : disabled ?? null}
       error={error} abandoned={false} hint="Saves a local mark. The original capture stays unchanged."
-      onClose={() => setDraft(null)}
-      onSaved={() => { setDraft(null); if (applied.current) select(applied.current); }} />}
+      onClose={returnToMark} onSaved={returnToMark} />}
   </>;
 }
