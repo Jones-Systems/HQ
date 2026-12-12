@@ -45,8 +45,8 @@ disposable run directory. Keep evidence private.
 ## Detailed editing journey
 
 Run this separately under the same prerequisites and evidence rules. Choose
-at most one of `--edit`, `--visual` and `--review`. Omit all three for the
-original 15-step smoke, including comments and refresh.
+at most one of `--edit`, `--visual`, `--direct` and `--review`. Omit all four
+for the original 15-step smoke, including comments and refresh.
 
 ```sh
 node tests/acceptance/studio-board/run.mjs --edit --evidence "$HOME/hq-evidence/studio-board" --size 1440x900 --theme light
@@ -68,6 +68,36 @@ For this run look for `hq.studio-board-edit/v1` in `report.json`. Compare
 `created` with its adjusted rectangle in `saved.flows`. Check `play` and
 `replay` for both pointer positions and the `entered`, `navigated` history.
 Review the numbered editor, miss, destination and reopened board screenshots.
+
+## Direct editing from Canvas
+
+Run each size and theme separately with the same private evidence and desktop
+prerequisites. The native keyboard driver must support F2.
+
+```sh
+node tests/acceptance/studio-board/run.mjs --direct --evidence "$HOME/hq-evidence/studio-direct" --size 1440x900 --theme light
+node tests/acceptance/studio-board/run.mjs --direct --evidence "$HOME/hq-evidence/studio-direct" --size 760x560 --theme dark
+```
+
+After placing Harbor and Crossings, the runner pans Crossings partway off
+Canvas and checks that its F2 editor stays inside the board. Enter saves
+**Midday boats** once. Escape cancels another rename. A marquee selects the
+two frames for **Group** and **Ungroup** in the selection strip. Two toolbar
+Undos must restore the group and then the exact renamed arrangement. Each
+edit advances only the board revision.
+
+A plain click narrows the selection to Crossings. Tab and Enter open
+**Visual edit** directly. The runner saves **Pier 4** over the midday row,
+tabs to **Back to canvas** and presses Escape. Focus must return to
+**Visual edit** with the same frame selected. After restarting HQ, it checks
+the saved selection and label, dismisses a fresh mockup and reopens mark A.
+The journey uses no player, Planner, live site, request or send.
+
+In the `hq.studio-board-direct/v1` report, inspect `caption`, `hits`, `tabs`
+and the numbered screenshots at both widths. Compare `placed`, `renamed`,
+`grouped`, `ungrouped` and `undos` with `saved.board`. Check `comment` against the one
+record in `saved.marks` and the original Crossings pixels in `decoded`.
+`saved.flows`, `saved.requests`, `saved.outbox` and `saved.receipts` must be empty.
 
 ## Visual edit from the player
 
