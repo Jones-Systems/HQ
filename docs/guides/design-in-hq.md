@@ -4,6 +4,12 @@ Open **Design → Projects** on desktop. Choose **All projects** to return to th
 For screenshots, click **Add screen folder**. For a website, open its project or click **New project**.
 With no saved projects, try **Explore the sample workspace**.
 
+To browse repositories, open **Repository folders** and choose their parent
+folder. HQ shows each eligible project's `.hq/preview.png` after a successful
+scan. If a folder goes offline, its name can remain visible without an image.
+Use **Refresh** when the folder is available again. Use **Add screen folder**
+to bring in editable screen versions.
+
 ## Bring in two screens
 
 Ask whoever builds your app for a [screen build folder](../design/studio-builds.md#publish-from-an-apps-build-script). Follow along with any two screens. This example uses Tideline, a ferry app.

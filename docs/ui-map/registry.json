@@ -5306,7 +5306,10 @@
     "modules/design/app/compose/views/EnrolledSourceDetails.tsx",
     "modules/design/app/compose/views/EnrolledSources.tsx",
     "modules/design/app/compose/views/EnrolledPreview.tsx",
-    "modules/design/app/compose/views/EnrolledSources.css"
+    "modules/design/app/compose/views/EnrolledSources.css",
+    "modules/design/projects/src/contract.ts",
+    "modules/design/projects/src/gallery.ts",
+    "modules/design/app/compose/enrolled-catalog-service.ts"
    ],
    "selectors": [
     {
@@ -5445,7 +5448,8 @@
     "Opening a source checks its last verified identity. Apply or cancel a pending capture destination before opening another preview",
     "The featured cover and grid adapt to available width and text size. Featured artwork uses the thumbnail reader and keeps the original aspect ratio",
     "An available screen collection leads the empty gallery with Add & sync. New project keeps the same place when source results arrive",
-    "The sample workspace offers a fictional walkthrough with a thumbnail at both wide and narrow widths"
+    "The sample workspace offers a fictional walkthrough with a thumbnail at both wide and narrow widths",
+    "Saved covers use workspace bytes. A local card needs a verified preview from the current folder scan. A failed refresh can retain the project name while withdrawing its image"
    ],
    "keyboard": [
     "Arrow keys, Home/End and Page Up/Down move among tiles. Enter opens",
@@ -5756,7 +5760,11 @@
     "apps/desktop/electron/main.ts",
     "apps/desktop/electron/catalog-host.ts",
     "modules/design/app/compose/views/EnrolledSourceDetails.tsx",
-    "modules/design/app/compose/views/EnrolledSources.tsx"
+    "modules/design/app/compose/views/EnrolledSources.tsx",
+    "modules/design/app/compose/enrolled-catalog-service.ts",
+    "modules/design/app/compose/catalog-read-port.ts",
+    "modules/design/projects/src/loader.ts",
+    "modules/design/projects/src/views/frame.ts"
    ],
    "selectors": [
     {
@@ -5815,7 +5823,8 @@
     "Refresh and Forget folder require a root and an idle operation. Forget clears the catalog and leaves files in place. Screen subscriptions have separate roots",
     "Source information shows the root, revision and last successful read when available",
     "Scan newer complete builds first within the read budget. After Stop syncing, choosing New project reserves a fresh destination and leaves earlier captures alone",
-    "With no enrolled projects or local root, Reload saved sources moves into Repository folders. Failed reads keep retry controls visible"
+    "With no enrolled projects or local root, Reload saved sources moves into Repository folders. Failed reads keep retry controls visible",
+    "Refresh verifies local card images. Replacing or forgetting a folder withdraws its previews, including in-flight reads. Seeing a preview does not import it or enable launch"
    ],
    "keyboard": [],
    "shared": [
@@ -7706,7 +7715,8 @@
     "In the portrait library, capture details follow the controls and links directly so a save confirmation can use the lower corner. Playback details shows the Restart shortcut inline so it cannot cover the summary"
    ],
    "keyboard": [
-    "Left goes back and Right advances. R restarts, H toggles links, C comments, F toggles focus. The filmstrip has one tab stop. In Playback details, Shift+Tab returns to the summary. Enter or Space closes it and keeps the focused summary in view"
+    "Left goes back and Right advances. R restarts, H toggles links, C comments, F toggles focus. The filmstrip has one tab stop. In Playback details, Shift+Tab returns to the summary. Enter or Space closes it and keeps the focused summary in view",
+    "Nested summaries show an inset keyboard focus outline inside the scrolling details"
    ],
    "shared": [],
    "covers": [

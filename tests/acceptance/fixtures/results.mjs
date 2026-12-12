@@ -24,7 +24,7 @@ export function scenarioGaps() {
   return SCENARIOS.map(id => id === 'remote-gallery-distinct-host'
     ? row(id, 'held', [{ id: 'actual-distinct-host-process-and-forward', status: 'held' }], ['HQ-09H: no distinct-host binding supplied for this invocation.'])
     : id === 'local-folder-source'
-      ? row(id, 'held', [{ id: 'rendered-thumbnail-binding', status: 'held' }], ['HQ-07: displayed image and native chooser remain release obligations; catalog.preview bytes alone cannot pass this row.'])
+      ? row(id, 'held', [{ id: 'native-folder-chooser', status: 'held' }], ['HQ-07: native chooser untested. Selected mode checks the rendered image for a preseeded root.'])
     : (SELECTED_SCENARIOS.includes(id) || NATIVE_RESTART_SCENARIOS.includes(id))
       ? row(id, 'unmeasured', [{ id: 'selected-native-execution', status: 'unmeasured' }], ['Scenario source exists; this invocation has not measured it.'])
       : row(id, 'gap', [{ id: 'integrated-scenario-implementation-and-binding', status: 'gap' }],
