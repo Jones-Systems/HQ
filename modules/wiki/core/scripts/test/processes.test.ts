@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { once } from 'node:events';
+import { EventEmitter, once } from 'node:events';
 import { test } from 'node:test';
 import { createNodeGitObjectSource } from '../../src/index.ts';
 import { createBareRepo, profileFor } from '../../test/support.ts';
@@ -52,7 +52,8 @@ test('failure and cancellation close only owned children and prevent further lau
   const child = owner.options.spawn!(process.execPath, ['-e', 'process.stdin.resume()'], spawnOptions);
   const other = peer.options.spawn!(process.execPath, ['-e', 'process.stdin.resume()'], spawnOptions);
   try {
-    await Promise.all([once(child as NodeJS.EventEmitter, 'spawn'), once(other as NodeJS.EventEmitter, 'spawn')]);
+    assert.ok(child instanceof EventEmitter && other instanceof EventEmitter);
+    await Promise.all([once(child, 'spawn'), once(other, 'spawn')]);
     await owner.close();
     assert.equal(owner.figures().closed, 1);
     assert.equal(owner.figures().active, 0);

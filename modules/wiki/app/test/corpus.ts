@@ -2,15 +2,16 @@
 // repository per namespace with a single commit (fixed identity and dates, isolated Git config), plus a few non-page
 // tree entries. The tests then read it only through the core's committed-object adapter. Synthetic content only.
 
-import { execFileSync } from 'node:child_process';
-import { mkdirSync, readFileSync, readdirSync, statSync } from 'node:fs';
+import { readFileSync, readdirSync, statSync } from 'node:fs';
 import { dirname, join, relative, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { WikiNamespace } from '../../contract/src/index.ts';
+import { createBareRepo, git } from '../../core/test/bare-repo.ts';
+
+export { FIXED_EPOCH } from '../../core/test/bare-repo.ts';
 
 export const CORPUS_ROOT = join(dirname(fileURLToPath(import.meta.url)), '..', 'fixtures', 'corpus');
 export const REMOTE = 'https://example.invalid/synthetic/wiki.git';
-export const FIXED_EPOCH = 1767323045; // 2026-01-02T03:04:05Z
 export const FIXED_ISO = '2026-01-02T03:04:05Z';
 export const CLOCK_MS = Date.UTC(2026, 0, 3, 4, 5, 6, 250);
 
@@ -18,26 +19,6 @@ export interface TreeFile {
   readonly path: string;
   readonly content: Uint8Array;
   readonly mode: '100644' | '120000';
-}
-
-function env(): NodeJS.ProcessEnv {
-  return {
-    PATH: process.env['PATH'] ?? '',
-    HOME: '/nonexistent',
-    GIT_CONFIG_NOSYSTEM: '1',
-    GIT_CONFIG_GLOBAL: '/dev/null',
-    GIT_TERMINAL_PROMPT: '0',
-    GIT_AUTHOR_NAME: 'Synthetic Author',
-    GIT_AUTHOR_EMAIL: 'author@example.invalid',
-    GIT_COMMITTER_NAME: 'Synthetic Committer',
-    GIT_COMMITTER_EMAIL: 'committer@example.invalid',
-    GIT_AUTHOR_DATE: `${FIXED_EPOCH} +0000`,
-    GIT_COMMITTER_DATE: `${FIXED_EPOCH} +0000`,
-  };
-}
-
-function git(args: readonly string[], input?: Uint8Array): string {
-  return execFileSync('git', [...args], { env: env(), encoding: 'utf8', ...(input === undefined ? {} : { input }) }).trim();
 }
 
 /** Every regular file below `dir`, as `/`-separated paths relative to it, sorted. */
@@ -54,22 +35,6 @@ export function readFixtureTree(dir: string): TreeFile[] {
   return files;
 }
 
-interface Node {
-  readonly files: Map<string, { mode: string; oid: string }>;
-  readonly gitlinks: Map<string, string>;
-  readonly dirs: Map<string, Node>;
-}
-
-const node = (): Node => ({ files: new Map(), gitlinks: new Map(), dirs: new Map() });
-
-function writeTree(gitDir: string, tree: Node): string {
-  const lines: string[] = [];
-  for (const [name, entry] of tree.files) lines.push(`${entry.mode} blob ${entry.oid}\t${name}`);
-  for (const [name, oid] of tree.gitlinks) lines.push(`160000 commit ${oid}\t${name}`);
-  for (const [name, child] of tree.dirs) lines.push(`040000 tree ${writeTree(gitDir, child)}\t${name}`);
-  return git([`--git-dir=${gitDir}`, 'mktree', '--missing'], Buffer.from(lines.join('\n') + '\n'));
-}
-
 export interface CommittedRepo {
   readonly gitDir: string;
   readonly commit: string;
@@ -77,32 +42,7 @@ export interface CommittedRepo {
 
 /** One bare repository with a single commit on `main`. `gitlinks` are submodule-style entries with made-up ids. */
 export function commitRepo(root: string, name: string, files: readonly TreeFile[], gitlinks: readonly string[] = []): CommittedRepo {
-  const gitDir = join(root, `${name}.git`);
-  mkdirSync(gitDir, { recursive: true });
-  git(['init', '--bare', '--quiet', '--initial-branch=main', gitDir]);
-  git([`--git-dir=${gitDir}`, 'config', 'remote.origin.url', REMOTE]);
-  const top = node();
-  const place = (path: string, apply: (target: Node, leaf: string) => void): void => {
-    const segments = path.split('/');
-    let current = top;
-    for (const segment of segments.slice(0, -1)) {
-      let child = current.dirs.get(segment);
-      if (child === undefined) {
-        child = node();
-        current.dirs.set(segment, child);
-      }
-      current = child;
-    }
-    apply(current, segments[segments.length - 1] as string);
-  };
-  for (const file of files) {
-    const oid = git([`--git-dir=${gitDir}`, 'hash-object', '-w', '--stdin'], file.content);
-    place(file.path, (target, leaf) => target.files.set(leaf, { mode: file.mode, oid }));
-  }
-  for (const path of gitlinks) place(path, (target, leaf) => target.gitlinks.set(leaf, 'c'.repeat(40)));
-  const tree = writeTree(gitDir, top);
-  const commit = git([`--git-dir=${gitDir}`, 'commit-tree', tree, '-m', 'synthetic fixture'], undefined);
-  git([`--git-dir=${gitDir}`, 'update-ref', 'refs/heads/main', commit]);
+  const { gitDir, commit } = createBareRepo(root, name, { files, gitlinks, remote: REMOTE, message: 'synthetic fixture' });
   return { gitDir, commit };
 }
 

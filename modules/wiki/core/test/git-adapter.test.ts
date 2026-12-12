@@ -11,7 +11,7 @@ import { MAX_PAGE_BLOB_BYTES } from '../../contract/src/index.ts';
 import { createMemoryIndexStore, createNodeGitObjectSource as createSource, createWikiHost, parseLsTree, type GitExec, type GitExecOptions, type NodeGitOptions, type SourceResult } from '../src/index.ts';
 import type { GitBatchChild, GitSpawn, GitSpawnOptions, NodeGitObjectSource } from '../src/node-git-source.ts';
 import { createScratch, type Scratch } from './scratch.ts';
-import { REMOTE, clock, createBareRepo, fingerprintTree, isolatedGitEnv, must, profileFor, writeExecutable } from './support.ts';
+import { REMOTE, clock, createBareRepo, fingerprintTree, isolatedGitEnv, must, profileFor, sha1Blob, writeExecutable } from './support.ts';
 
 let scratch: Scratch;
 const opened: NodeGitObjectSource[] = [];
@@ -553,6 +553,9 @@ describe('batched blob reads against real Git', () => {
     assert.ok(listing.ok);
     if (!listing.ok) return;
     assert.equal(listing.value.entries.length, files.length);
+    // Check the import against the input bytes before using the repository as the read oracle.
+    const expected = new Map(files.map(({ path, content }) => [path, sha1Blob(content)]));
+    for (const entry of listing.value.entries) assert.equal(entry.oid, expected.get(entry.path), entry.path);
     const check = (path: string, oid: string, result: Awaited<ReturnType<typeof source.readBlob>>) => {
       assert.ok(result.ok, `${path} was read`);
       if (!result.ok) return;
