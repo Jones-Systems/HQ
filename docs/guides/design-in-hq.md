@@ -74,7 +74,7 @@ Without a verified destination, choose **Copy review text only → Freeze and co
 
 ## Compare the next build
 
-Keep filenames stable under `Tideline/.hq/builds/sailing-2/`. In **Projects → All projects**, click **Refresh screens** and reopen Tideline. The flow and marks stay on the original versions.
+Keep filenames stable under `Tideline/.hq/builds/sailing-2/`. Use increasing build numbers such as `sailing-2` and `sailing-10`. HQ can recognize a later release even after the source removes the previous folder. If HQ cannot verify the order, reconnect the previous build and refresh once. In **Projects → All projects**, click **Refresh screens** and reopen Tideline. The flow and marks stay on the original versions.
 
 1. Choose **Compare → Side by side**. Use **Add panel** or each panel's **Version** menu to show both Crossings versions.
 2. In **Details → Role**, set the earlier one to **Baseline**, the later one to **Candidate** and any others to **Reference**. Choose **Swipe** and drag the divider across the time.

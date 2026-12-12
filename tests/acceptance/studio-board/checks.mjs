@@ -45,7 +45,7 @@ async function bytesOf({ id, digest }) {
 // Independently derive the deterministic project, view and version identities.
 // These vectors are JSON arrays of strings and the viewport in sorted key order.
 const idFor = (kind, parts) => kind + '-' + sha256(JSON.stringify(parts)).slice(7);
-export async function readSource(ui, fixture) {
+export async function readSource(ui, fixture, retired) {
   const result = await ui.probe(() => window.hqServices.studio.call('studio.list', {}));
   assert.equal(result.ok, true);
   const { folders, collections } = result.value;
@@ -53,7 +53,8 @@ export async function readSource(ui, fixture) {
     assert.deepEqual([folders, collections], [[], []]);
     return;
   }
-  const { folderId, screens } = fixture;
+  const { folderId } = fixture;
+  const screens = retired ? fixture.builds[1].screens : fixture.screens;
   assert.deepEqual(folders, [{ id: folderId, label: 'Folder 1', state: 'ready' }]);
   assert.equal(collections.length, 1);
   const [collection] = collections;
@@ -64,8 +65,14 @@ export async function readSource(ui, fixture) {
   const collectionId = idFor('studio-project', [folderId, projectName]);
   assert.equal(collection.id, collectionId);
   const projectId = idFor('project', [folderId, collectionId]);
-  const versions = [];
-  const orders = [];
+  if (retired) {
+    assert.equal(retired.projectId, projectId);
+    assert.equal(retired.versions.length, 2);
+    assert.equal(screens.length, 1);
+    assert.equal(screens[0].file, fixture.builds[0].screens[1].file);
+  }
+  const versions = retired ? [...retired.versions] : [];
+  const orders = retired ? [...retired.orders] : [];
   for (const [i, source] of collection.screens.entries()) {
     const { title, route, build, digest, bytes, sourceRevision, rgba } = screens[i];
     const { id, key } = source;

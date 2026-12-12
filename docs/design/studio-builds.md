@@ -193,6 +193,21 @@ screen precedes that saved head, appending it as the latest would promote
 older history. List position orders just this refresh. If the saved head is
 absent, the list alone cannot establish its relation to an arriving release.
 
+For releases, HQ keeps the build ID and screen handle with the immutable
+version ID in a project, folder and collection scoped record. Before advancing
+a missing head, the renderer checks the saved handle against the pinned
+version. The desktop checks the same project and filename and compares the
+two build IDs using the scanner's natural order. No path is reopened. A
+later verified build can advance the view after the source removes the old
+release. An unverified order leaves the saved version in place. Reconnect
+the original release to recover ordering for an older workspace.
+
+The order record is revision checked and saved before the content update.
+After an interrupted write only entries matching saved heads can be used.
+The next change can discard obsolete entries after the content revision
+advances. Walkthroughs and comments continue to point to their original
+versions.
+
 ### Build metadata
 
 An optional UTF-8 `manifest.json` beside the PNGs can supply a build title and

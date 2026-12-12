@@ -5721,7 +5721,8 @@
     "apps/desktop/electron/main.ts",
     "apps/desktop/electron/preload.cts",
     "apps/desktop/electron/screen-folders.ts",
-    "packages/contracts/src/catalog.ts"
+    "packages/contracts/src/catalog.ts",
+    "modules/design/app/compose/screen-order.ts"
    ],
    "selectors": [
     {
@@ -5795,7 +5796,8 @@
     "Expand Screen folders for counts and thumbnails. Search the collections or show six more results at a time. Add & sync binds a collection to a chosen or newly created project. Equal names do not auto-link",
     "The subscription is saved before import. Refresh verifies images and version identity, skips duplicates and can report empty, partial or unavailable results. Refresh to reconcile failures. Mount, focus, visibility changes and a five-minute interval with folders can discover later versions",
     "Stop syncing removes the subscription. Forget folder removes access and its subscriptions. Both retain saved work",
-    "Newer complete builds take priority within the scan budget. Sync skips older releases discovered late and reports when it cannot establish the order. Identical release titles keep separate cover images."
+    "Newer complete builds take priority within the scan budget. Sync skips older releases discovered late and reports when it cannot establish the order. Identical release titles keep separate cover images.",
+    "After a build rotates out, the next release advances only with a verified order for the same project and filename"
    ],
    "keyboard": [
     "Tab through folder controls, search, destination and actions. Activate Add & sync explicitly"

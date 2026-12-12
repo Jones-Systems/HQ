@@ -96,6 +96,10 @@ and saved captures in their existing record and blob formats.
   filename stable across builds for the same screen. A new source revision
   identifies the code to discuss. A loose image without one can still be
   arranged or annotated. Never invent a revision for a change request.
+- The newest complete builds take priority within the read budget. Use
+  the same natural order when older folders rotate out. Check the saved
+  handle against immutable content and the exact project and filename.
+  If ordering is unknown, keep the saved version and explain the hold.
 - A selected version can start a saved flow or a quick walkthrough. Quick
   playback uses that version and the latest screen in each other view.
   Saving the walkthrough makes those choices explicit. Outline, map,

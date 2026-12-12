@@ -90,7 +90,7 @@ async function compare(ui, project) {
   await gallery(ui);
 }
 
-export async function journey({ ui, root, report, evidence, signal }) {
+export async function journey({ ui, root, report, evidence, signal, rotate }) {
   function step(name) {
     signal.throwIfAborted();
     report.steps.push({ name, at: new Date().toISOString() });
@@ -108,6 +108,10 @@ export async function journey({ ui, root, report, evidence, signal }) {
 
   step('Publish the revised timetable while HQ is closed');
   await fixture.revise();
+  if (rotate) {
+    step('Move the original build outside the selected root before reopening');
+    await rename(join(root, 'selected', projectName, '.hq', 'builds', 'sailing-1'), join(root, 'retired'));
+  }
   step('Observe automatic import on startup');
   await ui.launch();
   // Require the app's own completed scan and durable write before any click or studio.list probe.
@@ -116,7 +120,7 @@ export async function journey({ ui, root, report, evidence, signal }) {
   const after = report.updated = await readWork(ui);
   await ui.visible(`.hqp-tile[data-key="workspace:${project.projectId}"] .hqp-tile-meta`, '2 views · 3 versions');
   await ui.shot('automatic-import', { reveal: status });
-  const revised = await readSource(ui, fixture);
+  const revised = await readSource(ui, fixture, rotate ? project : undefined);
   assert.deepEqual(revised.versions.slice(0, 2), project.versions);
   assert.notEqual(revised.versions[2].rgba, project.versions[1].rgba, 'Expected different timetable pixels');
   const content = await checkProject(ui, after, revised);

@@ -17,6 +17,11 @@ one new version and show the updated count before the driver opens the project.
 The driver selects both versions in Compare, restarts with the same builds,
 then moves the selected folder offline and replays the original pins.
 
+Run a second time with `--rotate` after the evidence directory. This moves
+the first release outside the selected folder while HQ is closed. The new
+capture must still arrive automatically. The test compares the original
+saved bytes and verifies both the release order and the pinned walkthrough.
+
 Require exit zero, a passing `report.json`, successful cleanup, matching build
 digests and a complete `.closure.json` in the printed evidence directory.
 The 150-second guard stops further actions at operation boundaries. Cleanup

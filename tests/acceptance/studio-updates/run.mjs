@@ -25,9 +25,10 @@ function source(head) {
 }
 
 async function run([flag, head, output, parent, ...extra]) {
-  assert(flag === '--run' && /^[a-f0-9]{40}$/.test(head) && output === '--evidence' && !extra.length
+  const rotate = extra.length === 1 && extra[0] === '--rotate';
+  assert(flag === '--run' && /^[a-f0-9]{40}$/.test(head) && output === '--evidence' && (!extra.length || rotate)
     && parent && isAbsolute(parent) && resolve(parent) === parent && !contains(repo, parent) && !contains(parent, repo),
-    'Usage: node tests/acceptance/studio-updates/run.mjs --run HEAD_SHA --evidence PRIVATE_ABSOLUTE_DIR');
+    'Usage: node tests/acceptance/studio-updates/run.mjs --run HEAD_SHA --evidence PRIVATE_ABSOLUTE_DIR [--rotate]');
   assert.equal(process.version, 'v24.19.0');
   const directory = await lstat(parent);
   assert(directory.isDirectory() && directory.uid === process.getuid() && !(directory.mode & 0o077),
@@ -38,7 +39,7 @@ async function run([flag, head, output, parent, ...extra]) {
   const problems = await checkPrerequisites(repo, { mode: 'example' });
   if (problems.length) throw new PrerequisiteError(problems);
   const report = {
-    schema: 'hq.studio-updates/v1', source: source(head), node: process.version, platform: process.platform,
+    schema: 'hq.studio-updates/v1', source: source(head), rotate, node: process.version, platform: process.platform,
     startedAt: new Date().toISOString(), outcome: 'failed', steps: [], launches: [], shots: [], decoded: [],
   };
   const scratchParent = join(repo, '.t3/acceptance-scratch');
@@ -60,7 +61,7 @@ async function run([flag, head, output, parent, ...extra]) {
       signal.throwIfAborted();
       runtime = await createRuntime(scratchParent);
       ui = await desktop({ repo, runtime, size: { width: 1440, height: 900 }, theme: 'light', evidence, report, signal });
-      await journey({ ui, root: runtime.root, report, evidence, signal });
+      await journey({ ui, root: runtime.root, report, evidence, signal, rotate });
       signal.throwIfAborted();
       report.outcome = 'passed';
     } catch (error) {
