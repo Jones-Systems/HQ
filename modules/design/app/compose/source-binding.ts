@@ -4,7 +4,7 @@ import { parseProjectId } from '../../projects/src/ids.ts';
 import { isBoundedText } from '../../discovery/src/contract.ts';
 import { sameCanonical } from './canonical.ts';
 import { previewIdentity, previewKey } from './preview-navigation.ts';
-import { interactiveTarget, type InteractiveCatalogItem, type InteractiveCatalogPort } from './runtime-ports.ts';
+import { catalogProject, interactiveTarget, type InteractiveCatalogItem, type InteractiveCatalogPort } from './runtime-ports.ts';
 import { projectRegistry } from './screen-versions.ts';
 
 const KEY = 'design/projects/source-bindings';
@@ -53,7 +53,7 @@ export function samePreviewSource(a: InteractiveCatalogItem, b: InteractiveCatal
 }
 
 export function matchesPreview(expected: InteractiveCatalogItem, current: InteractiveCatalogItem | null): current is InteractiveCatalogItem {
-  return !!current && !!interactiveTarget(current) && samePreviewSource(expected, current) && expected.project?.id === current.project?.id;
+  return !!current && !!interactiveTarget(current) && samePreviewSource(expected, current) && catalogProject(expected).id === catalogProject(current).id;
 }
 
 export interface CaptureDestination {

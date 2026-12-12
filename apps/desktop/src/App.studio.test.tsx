@@ -34,7 +34,6 @@ beforeEach(() => {
   window.localStorage.clear();
   vi.stubGlobal('crypto', webcrypto);
   vi.stubGlobal('matchMedia', vi.fn(() => ({ matches: false, addEventListener() {}, removeEventListener() {} })));
-  vi.stubGlobal('ResizeObserver', undefined);
 });
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); window.localStorage.clear(); });
 
@@ -55,7 +54,7 @@ it('opens a linked website in one gesture and keeps its saved project detail mou
         session = { sessionId: 'tide-preview', versionId: request.versionId, viewport: request.viewport,
           generation: 1, route: '/tide', state: '', contentSize: { w: 1280, h: 900 }, status: 'open', pickQualified: false };
       }
-      const value = route === 'open' || route === 'status' ? session : route === 'events' ? { after: 0, events: [] } : null;
+      const value = route === 'open' || route === 'status' || route === 'place' ? session : route === 'events' ? { after: 0, events: [] } : null;
       return { ok: true, value: value as PreviewValues[R] };
     },
   };

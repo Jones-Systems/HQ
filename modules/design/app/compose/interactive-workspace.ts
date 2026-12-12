@@ -337,10 +337,12 @@ export function createInteractiveWorkspace(records: WorkspaceRecords | null, req
     if (state.session?.sessionId === session.sessionId) observe(observed, direction);
   }
 
-  async function currentCapture(version: string | null) {
+  async function currentCapture(version: string | null, checkDestination = true) {
     const session = state.session;
     if (!session || !version || !state.capture || !state.selected) return null;
-    await ports.sources?.validate?.(state.selected);
+    // Editing an existing mark only touches its saved version. Recheck the
+    // project binding before creating new marks, flows or request drafts.
+    if (checkDestination) await ports.sources?.validate?.(state.selected);
     if (state.session?.sessionId !== session.sessionId) return null;
     const latest = await call('status', { sessionId: session.sessionId });
     if (state.session?.sessionId !== session.sessionId) return null;
@@ -479,7 +481,7 @@ export function createInteractiveWorkspace(records: WorkspaceRecords | null, req
       return capture;
     }),
     saveAnnotations: (version = state.version) => action(async () => {
-      const current = await currentCapture(version);
+      const current = await currentCapture(version, false);
       const controller = state.annotations;
       if (!current || !controller?.snapshot.frame || !anchorMatches(controller.snapshot.frame, current.capture, version)) {
         throw new Error('Capture the current page to save its comments.');
@@ -488,7 +490,7 @@ export function createInteractiveWorkspace(records: WorkspaceRecords | null, req
       update({ notice: 'Annotations saved on this device.' });
     }),
     editMark: (version: string, edit: (controller: AnnotationController) => Outcome) => action(async () => {
-      const current = await currentCapture(version);
+      const current = await currentCapture(version, false);
       const controller = state.annotations;
       if (!current || !controller?.snapshot.frame || !anchorMatches(controller.snapshot.frame, current.capture, version)) {
         throw new Error('The capture changed. Check the new capture before editing.');
