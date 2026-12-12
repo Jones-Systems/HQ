@@ -1,10 +1,14 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
-import { createFixturePlanner, createWorkStore, MAX_REMEMBERED_REQUESTS, REPLAY_FEATURE } from '../../core';
+import {
+  createFixturePlanner, createWorkStore, DURABLE_SCOPE_NOTE, MAX_REMEMBERED_REQUESTS, REPLAY_FEATURE,
+  UNCONFIRMED_SCOPE_NOTE, type WorkPersistence,
+} from '../../core';
+import { memoryPersistence } from '../../core/test/queue-support';
 import { createPlannerLive } from '../../live';
 import { fixtureTransport } from '../../live/test/support';
 import { createFeedback } from '../feedback';
-import { APPLY_LABEL } from '../SyncStatus';
+import { APPLY_LABEL, SyncBanners, SyncIndicator, TopBarStatus } from '../SyncStatus';
 import { boardItems, clock, counter } from './fixtures';
 import { Host } from './host';
 
@@ -14,16 +18,21 @@ import { Host } from './host';
 
 afterEach(cleanup);
 
-async function setup() {
+async function setupStore(persistence?: WorkPersistence) {
   const now = clock();
   const fixture = createFixturePlanner({ items: boardItems(), now, newId: counter('item-'), features: [REPLAY_FEATURE] });
   const wire = fixtureTransport(fixture);
   const planner = createPlannerLive(wire.transport);
-  const store = createWorkStore(planner.port, { now, newRequestId: counter('req-'), recovery: planner.recovery });
+  const store = createWorkStore(planner.port, { now, newRequestId: counter('req-'), recovery: planner.recovery, persistence });
   await store.load();
-  render(<Host store={store} feedback={createFeedback()} />);
   const modes = () => wire.calls.filter((c) => c.route === 'replay').map((c) => (c.params as { mode: string }).mode);
   return { fixture, wire, store, modes, device: fixture.port };
+}
+
+async function setup() {
+  const context = await setupStore();
+  render(<Host store={context.store} feedback={createFeedback()} />);
+  return context;
 }
 
 const card = (id: string) => document.querySelector<HTMLElement>(`[data-card-id="${id}"]`)!;
@@ -31,12 +40,45 @@ const unconfirmed = () => screen.getByRole('region', { name: 'Unconfirmed change
 const checkNow = () => act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Check now' })); });
 
 describe('Check now and Apply', () => {
+  it.each([
+    { durable: 'ok', note: DURABLE_SCOPE_NOTE },
+    { durable: 'off', note: UNCONFIRMED_SCOPE_NOTE },
+    { durable: 'failed', note: 'Changes may not be saved on this device. Copy your edits before closing HQ.' },
+  ])('shows the $durable storage notice after a lost response and leaves Check in the top bar', async ({ durable, note }) => {
+    const storage = memoryPersistence();
+    storage.control.failSave = durable === 'failed';
+    const { store, wire, modes } = await setupStore(durable === 'off' ? undefined : storage.persistence);
+    wire.next('create', 'lose-response');
+    await store.create({ title: 'Oil the gate' });
+    const state = store.getState();
+    expect(state.durable).toBe(durable);
+    render(
+      <TopBarStatus>
+        <SyncIndicator store={store} state={state} />
+        <SyncBanners store={store} state={state} />
+      </TopBarStatus>,
+    );
+    const banner = unconfirmed();
+    expect(within(banner).getByText(note)).toBeTruthy();
+    if (durable !== 'ok') expect(banner.textContent).not.toContain(DURABLE_SCOPE_NOTE);
+    if (durable !== 'off') expect(banner.textContent).not.toContain(UNCONFIRMED_SCOPE_NOTE);
+    expect(screen.queryByRole('button', { name: 'Check now' })).toBeNull();
+    expect(modes()).toEqual([]);
+    const check = screen.getByRole('button', { name: 'Check' });
+    expect(screen.getByRole('status').contains(check)).toBe(true);
+    await act(async () => { fireEvent.click(check); });
+    expect(modes()).toEqual(['lookup']);
+    expect(wire.calls.filter((c) => c.route === 'create')).toHaveLength(1);
+  });
+
   it('Check confirms a write that had landed by lookup alone; nothing is re-sent', async () => {
     const { wire, store, modes } = await setup();
     wire.next('move', 'lose-response');
     await act(async () => { await store.move('it-kite', 'considering', { place: 'top' }); });
     expect(within(card('it-kite')).getByText('Unconfirmed')).toBeTruthy();
     expect(within(unconfirmed()).getByText(/Check asks the Planner whether it was saved; nothing is re-sent/)).toBeTruthy();
+    expect(within(unconfirmed()).getByRole('button', { name: 'Check now' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Check' })).toBeNull();
     expect(screen.queryByRole('button', { name: APPLY_LABEL })).toBeNull();
     await checkNow();
     expect(modes()).toEqual(['lookup']);

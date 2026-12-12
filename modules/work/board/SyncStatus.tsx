@@ -1,7 +1,7 @@
 import { createContext, useContext, type ReactNode } from 'react';
 import { Button, InlineNotice, StateView, StatusChip, StatusIndicator, type StatusTone } from '@hq/ui';
 import {
-  formatClock, STATUS_LABEL, UNCONFIRMED_SCOPE_NOTE,
+  DURABLE_SCOPE_NOTE, formatClock, STATUS_LABEL, UNCONFIRMED_SCOPE_NOTE,
   type UnconfirmedWrite, type WorkState, type WorkStore, type WriteOp,
 } from '../core';
 import { useRetry } from './useRetry';
@@ -19,6 +19,12 @@ import './feedback.css';
 export const OFFLINE_BANNER = 'Planner service unreachable · changes paused';
 export const POSSIBLY_SAVED_NOTE = 'A similar item appeared since. It may be this change, but that is not proof either way.';
 export const APPLY_LABEL = 'Apply: save it now';
+
+const UNCONFIRMED_SCOPE: Record<WorkState['durable'], string> = {
+  ok: DURABLE_SCOPE_NOTE,
+  off: UNCONFIRMED_SCOPE_NOTE,
+  failed: 'Changes may not be saved on this device. Copy your edits before closing HQ.',
+};
 
 const READ_BACK = 'Read the board back to see whether it was saved; nothing will be sent for it.';
 
@@ -212,7 +218,7 @@ export function SyncBanners({ store, state }: { store: WorkStore; state: WorkSta
             actions={state.held || (inBar && syncIndicator(state)?.action?.kind === 'check')
               ? [] : [{ label: check.checking ? 'Checking…' : 'Check now', onAction: check.retry }]}
           >
-            {UNCONFIRMED_SCOPE_NOTE}
+            {UNCONFIRMED_SCOPE[state.durable]}
           </InlineNotice>
           <ul className="work-unconfirmed-list">
             {state.unconfirmed.map((entry) => <UnconfirmedRow key={entry.requestId} entry={entry} store={store} state={state} />)}
