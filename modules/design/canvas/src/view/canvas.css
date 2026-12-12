@@ -100,6 +100,21 @@
 .hq-canvas-selection-actions { order: -1; padding-inline-end: var(--hq-space-sm); border-inline-end: 1px solid var(--hq-border); }
 .hq-canvas-selection-actions .hq-btn { gap: var(--hq-space-2xs); padding-inline: var(--hq-space-sm); }
 .hq-canvas-selection-actions svg { width: 15px; height: 15px; }
+/* Give the confirmation and the ordinary readout the same wrapping point and row height. */
+.hq-canvas-context {
+  display: flex; align-items: center; gap: var(--hq-space-sm); flex: 1 1 180px; min-width: 0; min-height: max(32px, var(--hq-size-control-sm));
+}
+.hq-canvas-placement { max-width: 100%; min-width: 0; margin-inline-start: auto; }
+.hq-canvas-placement .hq-toast {
+  width: 100%; gap: var(--hq-space-2xs); padding: 0; background: transparent; box-shadow: none; font: var(--hq-type-meta);
+}
+.hq-canvas-placement .hq-toast-text { display: block; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.hq-canvas-placement .hq-btn { flex: none; }
+.hq-canvas-placement .hq-btn:not(.hq-btn--icon) {
+  max-width: calc(100% - var(--hq-size-control-sm) - 2 * var(--hq-space-2xs));
+  min-height: max(1lh, var(--hq-size-control-sm)); height: auto; padding-inline: var(--hq-space-xs);
+  white-space: normal; overflow-wrap: anywhere;
+}
 .hq-canvas-readout, .hq-canvas-hint {
   min-width: 0; white-space: nowrap; text-overflow: ellipsis; overflow: hidden; color: var(--hq-text-muted); font: var(--hq-type-meta);
 }

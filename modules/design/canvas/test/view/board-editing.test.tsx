@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { toastStore } from '@hq/ui';
 import { arrangementKey, decodeArrangement, encodeArrangement } from '../../src/codec.ts';
 import type { ConnectPort } from '../../src/connect.ts';
@@ -15,6 +15,7 @@ afterEach(() => { cleanup(); toastStore.dismiss(); vi.restoreAllMocks(); });
 
 const seeded = () => createFakeStorage({ [arrangementKey(CANVAS)]: encodeArrangement(sampleArrangement()) });
 const surface = () => screen.getByRole('application');
+const toolbarUndo = () => within(screen.getByRole('toolbar', { name: 'Canvas tools' })).getByRole('button', { name: 'Undo' });
 const card = (id: string) => document.querySelector<HTMLElement>(`[data-node-id="${id}"]`)!;
 const press = (key: string, extra: KeyboardEventInit = {}) => fireEvent.keyDown(surface(), { key, ...extra });
 const mod = detectPlatform() === 'mac' ? { metaKey: true } : { ctrlKey: true };
@@ -29,7 +30,7 @@ function mount(storage: CanvasStoragePort = seeded()) {
   registry.register(provider);
   const ids = createSequentialIds();
   const view = render(<CanvasWorkspace storage={storage} registry={registry} ids={ids} projectId={PROJECT} canvasId={CANVAS} />);
-  return { ...view, provider };
+  return { ...view, provider, ids };
 }
 
 describe('working directly on the board', () => {
@@ -57,11 +58,15 @@ describe('working directly on the board', () => {
     const actions = within(screen.getByRole('group', { name: 'Screen actions' }));
     expect(actions.getByRole('button', { name: 'Comment' })).toBeTruthy();
     expect(actions.getByRole('button', { name: 'Link from here' })).toBeTruthy();
+    const placement = screen.getByRole('group', { name: 'Added 3 versions' });
+    expect(placement.closest('.hq-canvas-status')).not.toBeNull();
+    expect(placement.closest('.hq-canvas-selection-actions, .hq-canvas-stage, .hq-canvas-toolbar')).toBeNull();
+    expect(toastStore.getSnapshot()).toHaveLength(0);
     fireEvent.click(actions.getByRole('button', { name: 'Play from here' }));
     expect(play).toHaveBeenCalledWith('version-2');
     expect(connect.prepare).not.toHaveBeenCalled();
     expect(connect.link).not.toHaveBeenCalled();
-    fireEvent.click(screen.getByRole('button', { name: 'Undo' }));
+    fireEvent.click(within(placement).getByRole('button', { name: 'Undo' }));
     expect(board.queryAllByRole('button')).toHaveLength(0);
   });
 
@@ -106,20 +111,64 @@ describe('working directly on the board', () => {
     if (alreadyPlaced) {
       expect(screen.getByRole('group', { name: 'Artboard Desktop' })).toBeTruthy();
       expect(card(A).getAttribute('aria-pressed')).toBe('true');
+      expect(document.querySelector('.hq-canvas-placement')).toBeNull();
     }
     expect(screen.getByRole('button', { name: 'Home v1' }).getAttribute('aria-pressed')).toBe('true');
     if (!alreadyPlaced) {
-      fireEvent.click(screen.getByRole('button', { name: 'Undo' }));
+      expect(screen.getByRole('group', { name: 'Added “Home v1” to the board' })).toBeTruthy();
+      fireEvent.click(toolbarUndo());
       expect(surface().querySelectorAll('[data-node-id]')).toHaveLength(0);
+      expect(document.querySelector('.hq-canvas-placement')).toBeNull();
     }
   });
+
+  it('explains placement beside a full artboard and returns focus on Escape without consuming Undo', async () => {
+    const base = sampleArrangement();
+    const full = { ...base, items: base.items.map(item => item.id === A
+      ? { ...item, frame: { x: 40, y: 40, width: 920, height: 720 } } : item) };
+    mount(createFakeStorage({ [arrangementKey(CANVAS)]: encodeArrangement(full) }));
+    await screen.findByRole('button', { name: 'Home v1' });
+    clickFrame(A);
+    fireEvent.click(screen.getByRole('button', { name: 'Add item' }));
+    const chooser = within(screen.getByRole('dialog', { name: 'Add item' }));
+    fireEvent.click(chooser.getByRole('button', { name: /Home v1/ }));
+    const message = 'No room in Desktop. Added “Home v1” beside it.';
+    const notice = screen.getByRole('group', { name: message });
+    expect(document.querySelector('[data-hq-canvas-live]')?.textContent).toBe(message);
+    const added = card('fake-item-1');
+    expect(document.activeElement).toBe(added);
+    const action = within(notice).getByRole('button', { name: 'Undo' });
+    act(() => action.focus());
+    fireEvent.keyDown(action, { key: 'Escape' });
+    expect(notice.isConnected).toBe(false);
+    expect(document.activeElement).toBe(added);
+    press('z', mod);
+    expect(added.isConnected).toBe(false);
+    expect(card(A)).not.toBeNull();
+  });
+
+  it('does not attach a rejected copy’s Undo to the next edit', async () => {
+    const { ids } = mount();
+    await screen.findByRole('button', { name: 'Home v1' });
+    clickFrame(A);
+    vi.spyOn(ids, 'next').mockReturnValueOnce(A);
+    press('d', mod);
+    expect(surface().querySelectorAll('.hq-canvas-item')).toHaveLength(3);
+    const left = card(A).style.left;
+    press('ArrowRight');
+    expect(card(A).style.left).not.toBe(left);
+    expect(document.querySelector('.hq-canvas-placement')).toBeNull();
+    expect(toastStore.getSnapshot()).toHaveLength(0);
+  });
+
   it('starts from the latest exact pins and undoes and redoes the entire placement as one step', async () => {
     mount(createFakeStorage());
     fireEvent.click(await screen.findByRole('button', { name: 'Add latest versions (2)' }));
     expect(screen.getByRole('button', { name: 'Home v2' }).getAttribute('aria-pressed')).toBe('true');
     expect(screen.getByRole('button', { name: 'Pricing v7' })).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Home v1' })).toBeNull();
-    fireEvent.click(screen.getByRole('button', { name: 'Undo' }));
+    expect(screen.getByRole('group', { name: 'Added 2 versions' })).toBeTruthy();
+    fireEvent.click(toolbarUndo());
     expect(screen.getByRole('button', { name: 'Choose versions' })).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Redo' }));
     expect(surface().querySelectorAll('[data-node-id]')).toHaveLength(2);
@@ -168,7 +217,7 @@ describe('working directly on the board', () => {
     expect(screen.getByRole('group', { name: 'Artboard Group 2' })).toBeTruthy();
     press('d', mod);
     expect(surface().querySelectorAll('.hq-canvas-item')).toHaveLength(5);
-    fireEvent.click(screen.getByRole('button', { name: 'Undo' }));
+    fireEvent.click(toolbarUndo());
     expect(surface().querySelectorAll('.hq-canvas-item')).toHaveLength(3);
     clickFrame(A);
     clickFrame(B, true);
