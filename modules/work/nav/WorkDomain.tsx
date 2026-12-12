@@ -233,7 +233,7 @@ export function WorkDomain({ context, destination, navigate, now, pollMs, refere
         {navWidth === 0 && <button type="button" className="wd-nav-restore" aria-label="Show Work navigation" title="Show Work navigation" onClick={() => resizeNav(restoreWidth)}>›</button>}
       </div>}
       <div className="wd-main">
-        {returnContext && !presentNavigation && <p className="hq-meta">From {returnContext.label}</p>}
+        {returnContext && !presentNavigation && <p className="hq-meta">From {returnContext.label} · {returnContext.to.domain} · {returnContext.to.destination}</p>}
         <h1 className="hq-sr-only">Work · {page ? PAGE_LABELS[page.page] : 'Unknown page'}</h1>
         <div className="wd-topbar">
           <ToolbarCapture ref={captureRef} session={session} state={state} {...(now ? { now } : {})} onMore={openCapture} />
