@@ -2,7 +2,7 @@ import { createPortal } from 'react-dom';
 import { useClaimInspector, useInspectorSlot } from '../../../ui/src/inspector-slot.tsx';
 import { SecondaryBar, SecondaryPanel } from '../../../ui/src/secondary-panels.tsx';
 import { useCallback, useEffect, useId, useMemo, useReducer, useRef, useState, type ReactNode } from 'react';
-import { Button, Dialog, Portal, StatusIndicator, Tooltip, useToast } from '@hq/ui';
+import { Button, Dialog, Portal, StatusIndicator, Toast, TOAST_AUTO_DISMISS_MS, Tooltip, useToast } from '@hq/ui';
 import type { ConnectPort, RetargetChoices } from '../connect.ts';
 import { artboardId, type CanvasId, type CanvasItemId, type CanvasItemRef, type CanvasStoragePort, type IdPort, type ProjectId } from '../contract.ts';
 import { layoutRoots } from '../arrangement.ts';
@@ -14,7 +14,7 @@ import type { ProviderRegistry } from '../providers.ts';
 import { CanvasView, detectPlatform, faceBody, type BoardBead, type CanvasItemRenderer } from './CanvasView.tsx';
 import { ConnectHotspot } from './ConnectHotspot.tsx';
 import { Inspector, type LinkInspection } from './Inspector.tsx';
-import { AddItemPanel, Toolbar, duplicateSelection, placeBatch } from './Toolbar.tsx';
+import { AddItemPanel, Toolbar, duplicateSelection, placeBatch, type ToolbarProps } from './Toolbar.tsx';
 import type { SelectionTools } from './ArrangeControls.tsx';
 import { useCanvasDocument, type SaveStatus } from './useCanvasDocument.ts';
 import { useConnect, type RetargetOffer } from './useConnect.ts';
@@ -154,8 +154,6 @@ export function CanvasWorkspace<Flow extends CanvasFlowChip = CanvasFlowChip>({ 
   const slot = useInspectorSlot();
   useClaimInspector(slot, true);
   const toast = useToast();
-  const placementToast = useId();
-  useEffect(() => () => toast.dismiss(placementToast), [toast, placementToast]);
   const arrangement = visibleArrangement(state);
   const stateRef = useRef(state);
   stateRef.current = state;
@@ -260,25 +258,29 @@ export function CanvasWorkspace<Flow extends CanvasFlowChip = CanvasFlowChip>({ 
     }
   }, [status.kind, toast, retry]);
 
-  // The toast binds to the committed arrangement history for this placement or batch of copies.
-  const pendingPlacement = useRef<{ title: string; count: number; beside?: string; before: CanvasState['history'] } | null>(null);
-  const placed = (notice: { readonly title: string; readonly count: number; readonly beside?: string }) => {
-    pendingPlacement.current = { ...notice, before: state.history };
+  // Confirm only the next commit from this snapshot. A rejected batch must not claim the next edit.
+  const [placement, setPlacement] = useState<{ before: CanvasState['history']; message: string } | null>(null);
+  const placementNotice = useRef<HTMLDivElement>(null);
+  const placed: NonNullable<ToolbarProps['onPlaced']> = ({ title, count, beside }) => {
+    const message = beside !== undefined ? `No room in ${beside}. Added “${title}” beside it.`
+      : count === 1 ? `Added “${title}” to the board` : `Added ${title}`;
+    setPlacement(count > 0 ? { before: state.history, message } : null);
   };
+  const confirmed = placement && !linking.canUndo && state.history !== placement.before
+    && state.history.past.at(-1) === placement.before.present ? placement : null;
   useEffect(() => {
-    const notice = pendingPlacement.current;
-    if (notice === null) return;
-    pendingPlacement.current = null;
-    const { title, count, beside, before } = notice;
-    const history = state.history;
-    if (count < 1 || history === before || history.past.at(-1) !== before.present) return;
+    if (!placement) return;
+    if (!confirmed) { setPlacement(null); return; }
     const selected = stage.current?.querySelector<HTMLElement>('.hq-canvas [data-node-id][tabindex="0"]');
     selected?.focus({ preventScroll: true });
-    toast.show({ id: placementToast, tone: 'success', title: beside !== undefined ? `Added “${title}” beside ${beside} (no room inside)` : count === 1 ? `Added “${title}” to the board` : `Added ${title}`,
-      action: { label: 'Undo', onAction: () => {
-        if (!linking.undoPlacement(history)) toast.show({ tone: 'info', title: 'This placement’s Undo has expired.' });
-      } } });
-  }, [state.history, linking.undoPlacement, toast, placementToast]);
+    announce(confirmed.message);
+  }, [placement, confirmed, announce]);
+  const dismissPlacement = () => {
+    if (placementNotice.current?.contains(document.activeElement)) {
+      stage.current?.querySelector<HTMLElement>('.hq-canvas[tabindex="0"], .hq-canvas [data-node-id][tabindex="0"]')?.focus({ preventScroll: true });
+    }
+    setPlacement(null);
+  };
 
   useEffect(() => {
     if (!incoming || status.kind === 'loading' || state.gesture || state.viewport.width <= 0 || state.viewport.height <= 0) return;
@@ -309,6 +311,7 @@ export function CanvasWorkspace<Flow extends CanvasFlowChip = CanvasFlowChip>({ 
   const from = placements.get(state.selection[0] ?? '');
   const to = placements.get(state.selection[1] ?? '');
   const reviewing = !linking.linking && !linking.preparing && !linking.armed && !linking.choice && !linking.offer && !linking.hotspot;
+  const showPlacement = confirmed && reviewing && !state.gesture;
   const selectedScreen = reviewing && from && !from.hidden && !selectedLink && !state.gesture && state.selection.length === 1 ? from : null;
   const reviewActions = selectedScreen ? renderSelectionActions?.(selectedScreen.ref, focusedFlow) : null;
   const orderLabel = focused && selectedScreen && sourceBeads?.find((bead) => bead.flow === focused.chip.id
@@ -375,7 +378,7 @@ export function CanvasWorkspace<Flow extends CanvasFlowChip = CanvasFlowChip>({ 
 
   return <div className="hq-canvas-workspace" onKeyDownCapture={(event) => {
     if (event.nativeEvent.isComposing || event.target instanceof HTMLInputElement || event.target instanceof HTMLTextAreaElement) return;
-    if (linking.hotspot || linking.choice) return;
+    if (linking.hotspot || linking.choice || placementNotice.current?.contains(event.target as Node)) return;
     if (event.key === 'Escape' && linking.preparing) {
       event.preventDefault(); event.stopPropagation(); linking.cancelPreparation(); return;
     }
@@ -452,13 +455,24 @@ export function CanvasWorkspace<Flow extends CanvasFlowChip = CanvasFlowChip>({ 
     <div className="hq-canvas-status" data-status={status.kind}>
       <SaveState status={status} retry={retry} />
       {screenActions}
-      {readout && <span className="hq-canvas-readout" aria-hidden="true" title={readout}>{readout}</span>}
       {linking.keyboard && <Button size="sm" variant="ghost" onClick={() => {
         linking.view?.onCancel();
         stage.current?.querySelector<HTMLElement>('.hq-canvas')?.focus({ preventScroll: true });
       }}>Cancel link</Button>}
-      {(!screenActions || (createFlow && state.selection.length > 1)) && <span className="hq-canvas-hint">{state.gesture?.kind === 'resize' ? 'Shift keeps proportions · Esc cancels'
-        : state.gesture?.kind === 'move' ? `Hold ${platform === 'mac' ? '⌘' : 'Ctrl'} to ignore snapping`
+      <div className="hq-canvas-context">
+        {confirmed && <div className="hq-canvas-placement" ref={placementNotice} hidden={!showPlacement}
+          role="group" aria-label={confirmed.message} title={confirmed.message}>
+          <Toast key={state.editSequence} message={confirmed.message} autoDismissMs={TOAST_AUTO_DISMISS_MS} onDismiss={dismissPlacement}
+            action={{ label: 'Undo', onAction: () => {
+              const undone = linking.undoPlacement(state.history);
+              setPlacement(null);
+              stage.current?.querySelector<HTMLElement>('.hq-canvas')?.focus({ preventScroll: true });
+              announce(undone ? 'Placement undone.' : 'This placement’s Undo has expired.');
+            } }} />
+        </div>}
+        {!showPlacement && readout && <span className="hq-canvas-readout" aria-hidden="true" title={readout}>{readout}</span>}
+        {!showPlacement && (!screenActions || (createFlow && state.selection.length > 1)) && <span className="hq-canvas-hint">{state.gesture?.kind === 'resize' ? 'Shift keeps proportions · Esc cancels'
+          : state.gesture?.kind === 'move' ? `Hold ${platform === 'mac' ? '⌘' : 'Ctrl'} to ignore snapping`
           : linking.preparing ? 'Opening flow · Esc to cancel'
           : linking.keyboard ? !linking.view?.valid.length ? 'Place another saved screen to link to · Esc to cancel'
             : connectPort?.prepare ? 'Click a screen, or choose with arrows and press Enter' : 'Flow link · Tab or arrows to choose · Enter to continue · Esc to cancel'
@@ -468,8 +482,9 @@ export function CanvasWorkspace<Flow extends CanvasFlowChip = CanvasFlowChip>({ 
           : linking.canLinkPair ? 'C to set a flow hotspot · Shift + C for board only'
           : tools.link ? 'Shift + C to link on the board only · Shift + 2 to fit'
           : state.selection.length === 1 && from && linking.enabled && connectPort?.canConnect(from) ? 'C to link in a flow · F2 to name · Shift + 2 to fit'
-            : state.selection.length > 1 ? `${state.selection.length} selected · Shift + 2 to fit`
-              : state.selection.length === 1 ? 'F2 to name · Shift + 2 to fit' : 'Space + drag to pan · Shift + 1 to fit'}</span>}
+          : state.selection.length > 1 ? `${state.selection.length} selected · Shift + 2 to fit`
+          : state.selection.length === 1 ? 'F2 to name · Shift + 2 to fit' : 'Space + drag to pan · Shift + 1 to fit'}</span>}
+      </div>
     </div>
     <div className="hq-sr-only" role="status" aria-live="polite" data-hq-canvas-live>{spoken}</div>
   </div>;

@@ -8,6 +8,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { Dialog, ToastViewport, toastStore } from '@hq/ui';
 import { encodeArrangement, arrangementKey } from '../../src/codec.ts';
 import type { ActionResult } from '../../src/action-log.ts';
@@ -682,36 +683,71 @@ describe('one Undo across the board and the flows', () => {
   });
 });
 
-describe('placement toast Undo', () => {
-  it('keeps one current placement notice and binds its Undo to the last action', async () => {
+describe('Canvas placement confirmation', () => {
+  const undoPlacement = () => within(screen.getByRole('group', { name: /^Added / })).getByRole('button', { name: 'Undo' });
+
+  it('keeps one notice in the status bar and undoes only the latest copy from the keyboard', async () => {
+    const shell = render(<ToastViewport compactConfirmations />);
+    const user = userEvent.setup();
     setup();
     await ready();
     for (const id of [A, B]) {
       select(id);
       fireEvent.click(screen.getByRole('button', { name: 'Duplicate' }));
     }
-    const placements = toastStore.getSnapshot().filter(item => item.title.includes('to the board'));
-    expect(placements).toHaveLength(1);
-    expect(placedNode('item-2')).not.toBeNull();
-    act(() => placements[0]!.action!.onAction());
+    const notice = screen.getByRole('group', { name: 'Added “Copy” to the board' });
+    expect(notice.closest('.hq-canvas-status')).not.toBeNull();
+    const action = within(notice).getByRole('button', { name: 'Undo' });
+    expect(action.tabIndex).toBe(0);
+    expect(toasts()).toEqual([]);
+    expect(shell.container.querySelector('.hq-toast')).toBeNull();
+    expect(live()).toBe('Added “Copy” to the board');
+    expect(document.activeElement).toBe(placedNode('item-2'));
+    act(() => action.focus());
+    await user.keyboard('{Enter}');
     expect(placedNode('item-2')).toBeNull();
     expect(placedNode('item-1')).not.toBeNull();
+    expect(document.activeElement).toBe(surface());
+    expect(live()).toBe('Placement undone.');
+    expect(notice.isConnected).toBe(false);
   });
 
-  it('expires when a newer arrangement edit is present', async () => {
+  it('retires the old action on a newer edit, even when that edit is undone', async () => {
     setup();
     await ready();
     select(A);
     fireEvent.click(screen.getByRole('button', { name: 'Duplicate' }));
-    const toast = toastStore.getSnapshot().find((item) => item.title === 'Added “Copy” to the board')!;
+    const action = undoPlacement();
     const original = placedNode('item-1')!.style.left;
+    fireEvent.pointerDown(action, { button: 0 });
     press('ArrowRight');
     const moved = placedNode('item-1')!.style.left;
     expect(moved).not.toBe(original);
 
-    act(() => toast.action!.onAction());
+    expect(action.isConnected).toBe(false);
+    expect(screen.queryByRole('group', { name: /^Added / })).toBeNull();
+    fireEvent.click(action);
     expect(placedNode('item-1')!.style.left).toBe(moved);
-    expect(toasts()).toContain('This placement’s Undo has expired.');
+    press('z', { ctrlKey: true });
+    expect(placedNode('item-1')!.style.left).toBe(original);
+    expect(screen.queryByRole('group', { name: /^Added / })).toBeNull();
+  });
+
+  it('defers to a newer saved-flow action even when the arrangement is unchanged', async () => {
+    const { calls } = setup();
+    await ready();
+    select(A);
+    fireEvent.click(screen.getByRole('button', { name: 'Duplicate' }));
+    const action = undoPlacement();
+    select(A);
+    press('c');
+    press('Enter');
+    await waitFor(() => expect(toasts()).toEqual(['Linked Home v1 → Home v2 in Checkout']));
+    expect(action.isConnected).toBe(false);
+    press('z', { ctrlKey: true });
+    await waitFor(() => expect(calls.undo).toEqual([1]));
+    expect(placedNode('item-1')).not.toBeNull();
+    expect(screen.queryByRole('group', { name: /^Added / })).toBeNull();
   });
 
   it('undoes all copies from a single action', async () => {
@@ -720,11 +756,11 @@ describe('placement toast Undo', () => {
     select(A);
     select(B, true);
     fireEvent.click(screen.getByRole('button', { name: 'Duplicate' }));
-    const toast = toastStore.getSnapshot().find((item) => item.title === 'Added 2 copies')!;
+    expect(live()).toBe('Added 2 copies');
     expect(placedNode('item-1')).not.toBeNull();
     expect(placedNode('item-2')).not.toBeNull();
 
-    act(() => toast.action!.onAction());
+    fireEvent.click(undoPlacement());
     expect(placedNode('item-1')).toBeNull();
     expect(placedNode('item-2')).toBeNull();
     expect(placedNode(A)).not.toBeNull();
