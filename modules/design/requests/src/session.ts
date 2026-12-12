@@ -31,6 +31,7 @@ async function freezeHistoryDigest(snapshot: RequestSnapshot) {
   return digestOf({
     packets: snapshot.packets.map(packet => packet.authoringDigest),
     history: snapshot.history, continuations: snapshot.continuations, reviews: snapshot.reviews,
+    competingRevision: snapshot.competingRevision ?? null,
     candidates: Object.fromEntries(snapshot.candidates.map(candidate => [candidate.candidateId, candidate])),
   });
 }

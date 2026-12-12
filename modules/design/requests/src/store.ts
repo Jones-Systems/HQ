@@ -39,6 +39,8 @@ export interface RequestSnapshot {
   readonly continuations: readonly RequestDraft[];
   /** A durable review whose checked input was superseded before replacement. */
   readonly revisionConflict?: ReviewEventId;
+  /** The first saved version reconstructed from the competing review's checked input. */
+  readonly competingRevision?: CompetingRevision;
   /** A verified competing edit or revision during freeze, never a validation error. */
   readonly freezeConflict?: boolean;
   readonly reviews: readonly ReviewEvent[];
@@ -243,14 +245,32 @@ async function checkHistory(storage: StoragePort, records: readonly FreezeRecord
   return { latest, parentRevision };
 }
 
-// checkHistory linked the consumed continuation or revision to the parent
-// packet. Only the immediate CAS successor from that exact input proves the race.
-async function matchesCompetingRevision(input: RequestDraft, { event, candidate, base }: Revision,
-  document: { readonly bytes: Uint8Array; readonly revision: number }): Promise<boolean> {
+interface CompetingRevision {
+  readonly draft: RequestDraft;
+  readonly draftDocumentRevision: number;
+}
+
+// checkHistory linked the consumed draft to the parent packet. Reconstruct
+// the first revision independently of any edits made before Freeze finished.
+async function competingRevisionFor(input: RequestDraft, { event, candidate, base }: Revision,
+  stored: RequestDraft, document: { readonly bytes: Uint8Array; readonly revision: number }): Promise<CompetingRevision | null> {
   if (input.origin === 'initial' || !base || base.revision === null
-    || document.revision !== base.revision + 1 || base.input !== await digestOf(input)) return false;
-  const expected = await revisionFor(input, event, candidate);
-  return bytesEqual(document.bytes, canonicalBytes(expected));
+    || !Number.isSafeInteger(document.revision) || document.revision <= base.revision
+    || base.input !== await digestOf(input)) return null;
+  const draft = await revisionFor(input, event, candidate);
+  const draftDocumentRevision = base.revision + 1;
+  const saves = document.revision - draftDocumentRevision;
+  if (saves === 0) {
+    if (!bytesEqual(document.bytes, canonicalBytes(draft))) return null;
+  } else {
+    // A later save can batch multiple edits. A revision starts at edit zero,
+    // and every subsequent save must account for at least one edit. This
+    // permits read-only comparison, never an acknowledgement of those edits.
+    if (!sameDraftIdentity(stored, draft) || stored.revision < saves
+      || canonicalize(stored.sources) !== canonicalize(draft.sources)
+      || !bytesEqual(document.bytes, canonicalBytes(stored))) return null;
+  }
+  return { draft, draftDocumentRevision };
 }
 
 /**
@@ -405,10 +425,10 @@ export class RequestStore {
     if (stored && consumed && !sameDraftIdentity(stored, consumed.consumedDraft)) {
       problems.push('The stored draft identity does not match the frozen request.');
     }
-    let competingRevision = false;
+    let competingRevision: CompetingRevision | null = null;
     if (stored && !consumed && !linkedToHead(stored, head?.continuation, reviews)) {
       if (!problems.length && head && !latest && document && parentRevision && parentRevision.event.revisionDraftId === stored.draftId) {
-        competingRevision = await guard('Revision', () => matchesCompetingRevision(head.consumedDraft, parentRevision, document), false);
+        competingRevision = await guard('Revision', () => competingRevisionFor(head.consumedDraft, parentRevision, stored, document), null);
       }
       problems.push(competingRevision
         ? 'Another editor revised the draft during freeze. The saved revision and frozen packet were kept.'
@@ -473,7 +493,8 @@ export class RequestStore {
       continuations: records.map(record => record.continuation),
       ...(head ? { continuation: head.continuation } : {}),
       ...(revisionConflict ? { revisionConflict } : {}),
-      freezeConflict: problems.length === 1 && (competingRevision || Boolean(competingEdit && consumed === head)),
+      ...(competingRevision ? { competingRevision } : {}),
+      freezeConflict: problems.length === 1 && (competingRevision !== null || Boolean(competingEdit && consumed === head)),
       ...(draftDocumentRevision === undefined ? {} : { draftDocumentRevision }),
       history: records.map((record) => record.consumedDraft), reviews, candidates, sends, handoff, readOnly, recovered,
     };

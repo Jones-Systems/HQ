@@ -200,21 +200,36 @@ test('Quit can recover edits to the continuation replaced by Revise and then fro
 });
 
 test.each([
-  { role: 'freezer', priorRevision: false }, { role: 'reviser', priorRevision: false },
-  { role: 'freezer', priorRevision: true }, { role: 'reviser', priorRevision: true },
-])('Quit stays guarded for the $role until explicit recovery after overlapping Freeze and Revise (prior revision $priorRevision)', async ({ role, priorRevision }) => {
+  { role: 'freezer', priorRevision: false, race: 'normal' },
+  { role: 'reviser', priorRevision: false, race: 'normal' },
+  { role: 'freezer', priorRevision: true, race: 'normal' },
+  { role: 'reviser', priorRevision: true, race: 'normal' },
+  { role: 'reviser', priorRevision: true, race: 'lost receipt' },
+  { role: 'freezer', priorRevision: true, race: 'later edit' },
+])('Quit stays guarded for the $role after Freeze and Revise ($race, prior revision $priorRevision)', async ({ role, priorRevision, race }) => {
   const e = env();
   // This single request starts at document revision one on create.
   let revision = 1;
+  const winningRevision = priorRevision ? 6 : 5;
+  let arrive!: () => void, release!: () => void;
+  const arrived = new Promise<void>(resolve => { arrive = resolve; });
+  const released = new Promise<void>(resolve => { release = resolve; });
+  let laterSave: Promise<void> | undefined;
   const draftDocuments: DraftDocumentPort = {
     async read(key) {
       const bytes = e.storage.peek('workspace', key);
       return bytes && { bytes, revision };
     },
     async write(key, bytes, expected) {
+      if (race === 'later edit' && expected === winningRevision) {
+        arrive();
+        await released;
+      }
       if (expected !== revision) throw Object.assign(new Error('Stale draft'), { kind: 'conflict' });
       await e.storage.writeDocument('workspace', key, bytes);
-      return ++revision;
+      revision++;
+      if (race === 'lost receipt' && revision === winningRevision) throw new Error('Lost reply after commit');
+      return revision;
     },
   };
   Object.assign(e.storage, { draftDocuments });
@@ -235,12 +250,22 @@ test.each([
   const create = e.storage.createDocument.bind(e.storage);
   vi.spyOn(e.storage, 'createDocument').mockImplementationOnce(async (ns, key, bytes) => {
     await reviser.review(candidate(linkOf(reviser.state.packets[0]!)), 'revise');
+    if (race === 'later edit') {
+      reviser.edit({ type: 'set-intent', intent: 'Later text from the reviser' });
+      laterSave = reviser.flushPending();
+      await Promise.race([arrived, laterSave]);
+      expect(reviser.state.save).toBe('saving');
+    }
     return create(ns, key, bytes);
   });
   await act(async () => { await freezer.freeze(); });
   expect(freezer.state.packets).toHaveLength(2);
-  const winner = reviser.draftBytes()!;
-  if (role === 'reviser') {
+  let winner = stored()!;
+  expect(revision).toBe(winningRevision);
+  if (race === 'lost receipt') {
+    expect(reviser.state.unknown).toBe(true);
+    expect(reviser.draftBytes()).toEqual(winner);
+  } else if (role === 'reviser') {
     type('Unsaved edit made by the winning reviser');
     expect(closePrevented()).toBe(true);
     await act(async () => { await session.flushPending(); });
@@ -248,7 +273,7 @@ test.each([
     expect(session.state.draft?.intent).toBe('Unsaved edit made by the winning reviser');
   }
   const local = new TextDecoder().decode(session.draftBytes()!);
-  expect(session.draftBytes()).not.toEqual(winner);
+  if (race !== 'lost receipt') expect(session.draftBytes()).not.toEqual(winner);
   expect(closePrevented()).toBe(true);
   view.unmount();
   const again = await mount();
@@ -266,15 +291,26 @@ test.each([
   await again.view.findByText(/Local draft copied/u);
   expect(copy.mock.calls).toEqual([[local]]);
   expect(closePrevented()).toBe(true);
-  // Inspection matches, but the final read reports identical bytes at a later revision.
-  const read = draftDocuments.read;
-  vi.spyOn(draftDocuments, 'read').mockImplementationOnce(read)
-    .mockResolvedValueOnce({ bytes: winner, revision: revision + 1 });
+  if (race === 'later edit') {
+    // A real conditional save that began before Freeze now completes.
+    release();
+    await laterSave;
+    expect(revision).toBe(winningRevision + 1);
+    expect(stored()).not.toEqual(winner);
+    winner = reviser.draftBytes()!;
+    expect(stored()).toEqual(winner);
+  } else {
+    // Inspection matches, but the final read reports identical bytes at a later revision.
+    const read = draftDocuments.read;
+    vi.spyOn(draftDocuments, 'read').mockImplementationOnce(read)
+      .mockResolvedValueOnce({ bytes: winner, revision: revision + 1 });
+  }
   await discard();
   expect(session.state.draftRecovery).toBeNull();
   expect(new TextDecoder().decode(session.draftBytes()!)).toBe(local);
   expect(closePrevented()).toBe(true);
   await review();
+  if (race === 'later edit') expect(session.state.draftRecovery?.saved.intent).toBe('Later text from the reviser');
   await discard();
   expect(closePrevented()).toBe(false);
   expect(session.draftBytes()).toEqual(winner);
@@ -284,7 +320,7 @@ test.each([
   expect(reopened.view.getByText('Opened read-only')).toBeTruthy();
   expect((reopened.field as HTMLTextAreaElement).disabled).toBe(true);
   expect(closePrevented()).toBe(false);
-  expect(revision).toBe(priorRevision ? 6 : 5);
+  expect(revision).toBe(winningRevision + (race === 'later edit' ? 1 : 0));
   expect(call).not.toHaveBeenCalled();
   expect(e.dispatch.calls).toEqual([]);
 });

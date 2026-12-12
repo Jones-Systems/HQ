@@ -292,6 +292,10 @@ describe('request draft document revisions across independent clients', () => {
       for (const observed of [
         { ...winner, bytes: enc({ ...choice.saved, intent: 'Different text at the same revision' }) },
         { ...winner, revision: winner.revision + 1 },
+        { revision: winner.revision + 2, bytes: enc({ ...choice.saved, revision: 1 }) },
+        { revision: winner.revision + 1, bytes: enc({ ...choice.saved, revision: 1, createdAt: first.frozenAt }) },
+        { revision: winner.revision + 1, bytes: enc({ ...choice.saved, revision: 1,
+          sources: choice.saved.sources.map(source => ({ ...source, projectId: 'another-project' })) }) },
       ]) {
         const changed = await t6Store({ ...freezing, draftDocuments: {
           ...freezing.draftDocuments!, read: async () => observed,
@@ -356,6 +360,91 @@ describe('request draft document revisions across independent clients', () => {
       assert.equal(reviser.editable, false);
       assert.deepEqual(reviser.draftBytes(), winner.bytes);
       assert.deepEqual(await port.draftDocuments!.read(key), winner);
+    });
+  }
+
+  it('offers the saved Revise after a lost receipt and a concurrent Freeze', () => finishRace('receipt'));
+  it('refreshes a stale Freeze choice when a pending edit commits', () => finishRace('edit'));
+
+  async function finishRace(race: 'receipt' | 'edit') {
+    await withPort(async port => {
+      const context = newT6Context();
+      const { requestId, session } = await t6ReadyDraft(t6Store(port, context), context);
+      const first = (await session.freeze())!;
+      const returned = connectorReturn(linkOf(first));
+      assert.ok(await session.review(returned, 'revise'));
+      session.edit({ type: 'set-intent', intent: 'Reviewed revision' });
+      await session.flush();
+      const key = `design/requests/${requestId}/draft`;
+      const documents = port.draftDocuments!;
+      const input = (await documents.read(key))!;
+      const attempts: (number | null)[] = [];
+      let arrive!: () => void, release!: () => void;
+      const arrived = new Promise<void>(resolve => { arrive = resolve; });
+      const released = new Promise<void>(resolve => { release = resolve; });
+      let editing: Promise<void> | undefined;
+      const reviser = await t6Session(t6Store({ ...port, draftDocuments: {
+        read: name => documents.read(name),
+        async write(name, bytes, revision) {
+          attempts.push(revision);
+          if (revision === input.revision + 1) {
+            arrive();
+            await released;
+          }
+          const saved = await documents.write(name, bytes, revision);
+          if (race === 'receipt') throw new Error('Reply lost after write');
+          return saved;
+        },
+      } }, context), context, requestId);
+      const freezer = await t6Session(t6Store({ ...port, async createDocument(ns, name, bytes) {
+        if (name.endsWith('/packets/000002')) {
+          assert.ok(await reviser.review(returned, 'revise'));
+          if (race === 'edit') {
+            reviser.edit({ type: 'set-title', title: 'Two edits' });
+            reviser.edit({ type: 'set-intent', intent: 'One more saved change' });
+            editing = reviser.flushPending();
+            await Promise.race([arrived, editing]);
+            assert.equal(reviser.state.save, 'saving');
+          }
+        }
+        return port.createDocument(ns, name, bytes);
+      } }, context), context, requestId);
+      assert.ok(await freezer.freeze());
+      const held = race === 'receipt' ? reviser : freezer;
+      const local = held.draftBytes();
+      const winner = (await documents.read(key))!;
+      assert.equal(winner.revision, input.revision + 1);
+      assert.equal(held.state.unknown, true);
+      await held.reconcile();
+      const choice = held.state.draftRecovery;
+      assert.ok(choice?.readOnly && choice.unconfirmed);
+      assert.deepEqual(enc(choice.saved), winner.bytes);
+      if (race === 'receipt') {
+        assert.deepEqual(local, winner.bytes);
+      } else {
+        release();
+        await editing;
+        assert.equal(reviser.state.save, 'saved');
+        await held.useSavedDraft(choice.saved);
+        assert.equal(held.state.unknown, true);
+        assert.deepEqual(held.draftBytes(), local);
+        assert.equal(held.state.draftRecovery, null);
+        await held.reconcile();
+      }
+      const reviewed = held.state.draftRecovery;
+      assert.ok(reviewed?.readOnly);
+      const final = (await documents.read(key))!;
+      assert.deepEqual(enc(reviewed.local), local);
+      assert.deepEqual(enc(reviewed.saved), final.bytes);
+      assert.equal(final.revision, input.revision + (race === 'edit' ? 2 : 1));
+      if (race === 'edit') assert.equal(reviewed.saved.intent, 'One more saved change');
+      await held.useSavedDraft(reviewed.saved);
+      assert.equal(held.state.unknown, false);
+      assert.equal(held.editable, false);
+      assert.deepEqual(held.draftBytes(), final.bytes);
+      assert.deepEqual((await t6Store(port, context).open(requestId)).draftBytes, final.bytes);
+      assert.deepEqual(await documents.read(key), final);
+      assert.deepEqual(attempts, race === 'edit' ? [input.revision, input.revision + 1] : [input.revision]);
     });
   }
 

@@ -63,11 +63,16 @@ export function relatedDraft(snapshot: RequestSnapshot, local: RequestDraft, pac
     if (!snapshot.freezeConflict || !consumed) return false;
     if (confirmedWinner) return true;
     if (draft.draftId === consumed.draftId) return sameBinding(draft, consumed);
-    // The freezer can discard only the unconfirmed continuation of the
-    // exact input that the competing revision replaced.
-    return draft.origin === 'revision' && confirmed.draftDocumentRevision !== undefined
-      && snapshot.draftDocumentRevision === confirmed.draftDocumentRevision + 1
-      && sameDraft(confirmed.draft, consumed) && sameDraft(local, continuation ?? null);
+    const winner = snapshot.competingRevision;
+    if (!winner || confirmed.draftDocumentRevision === undefined) return false;
+    // An edit may already have replaced the winning version in storage.
+    // Compare each editor to that original decision, not to a later edit.
+    if (sameVersion(winner, confirmed) && sameBinding(local, winner.draft)) return true;
+    if (winner.draftDocumentRevision !== confirmed.draftDocumentRevision + 1 || !sameDraft(confirmed.draft, consumed)) return false;
+    // The freezer holds the new continuation. A reviser whose write receipt
+    // was lost must hold the exact attempted revision instead.
+    return sameDraft(local, continuation ?? null)
+      || (attempted !== null && sameVersion(winner, attempted) && sameDraft(local, winner.draft));
   }
   if (!continuation || !linkedToHead(draft, continuation, snapshot.reviews)) return false;
   // A concurrent save may share the revision input's edited sources, even
