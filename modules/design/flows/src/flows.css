@@ -177,6 +177,7 @@
 .hqd-flows__more[open]::details-content { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--hq-space-sm); padding: 4px; }
 .hqd-flows__more > summary { min-height: 24px; }
 .hqd-flows__more :is(summary, button) { scroll-margin-block: 4px; }
+.hqd-flows__more summary:focus-visible { outline-offset: -3px; }
 .hqd-flows__more .hq-btn { white-space: normal; height: auto; min-height: var(--hq-size-control-sm); }
 .hqd-flows__more .hqd-flows__rate { margin: 0; }
 .hqd-flows__evidence { display: flex; align-items: baseline; gap: var(--hq-space-xs); margin: 0; color: var(--hq-text-muted); font: var(--hq-type-small); }
