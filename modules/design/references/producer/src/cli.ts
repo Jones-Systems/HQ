@@ -2,7 +2,7 @@
  * Local command line: `node producer/src/cli.ts <config.json>`. Prints aggregate counts and digests
  * only; errors print a stable code and a field path inside a source document, never a file path.
  */
-import { promises as fs } from 'node:fs';
+import { promises as fs, realpathSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseConfig } from './config.ts';
@@ -32,6 +32,17 @@ export async function runCli(argv: readonly string[], io: CliIo = process): Prom
   }
 }
 
-if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+function isDirectEntry(): boolean {
+  const entry = process.argv[1];
+  if (!entry) return false;
+  const self = fileURLToPath(import.meta.url);
+  try {
+    return realpathSync(entry) === realpathSync(self);
+  } catch {
+    return path.resolve(entry) === self;
+  }
+}
+
+if (isDirectEntry()) {
   process.exitCode = await runCli(process.argv.slice(2));
 }

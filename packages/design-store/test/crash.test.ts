@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { describe, it, type TestContext } from 'node:test';
 import type { BlobDigest, DocumentKey, JsonValue, StoragePort, StreamId } from '../src/contract.ts';
 import { createFaultInjectingFs } from '../src/fault-fs.ts';
-import type { StoreFs } from '../src/fs.ts';
+import { nodeFs, type StoreFs } from '../src/fs.ts';
 import { documentKey, streamId } from '../src/ids.ts';
 import { canonicalize, digestOfBytes } from '../src/jcs.ts';
 import type { OpenFileStoreOptions } from '../src/open.ts';
@@ -240,5 +240,55 @@ describe('kill during commit leaves the old or the new state, never a mix (fault
       await store.putDocument(WORKSPACE, key('first'), 1);
       await store.close();
     });
+  });
+
+  it('recovery exercises real fsync and handles real fsync errors without partial state', async (t) => {
+    const scenario = scenarios['multi-document transaction (put, put, delete, create)'] as Scenario;
+    const base = scratch(t);
+    const seed = join(base, 'seed');
+    const seeded = await open(seed, { fs: nodeFs });
+    await scenario.setup(seeded.store);
+    await seeded.store.close();
+    const expectedNewRoot = await copyClosedStoreTo(seed, join(base, 'expected'));
+    const traceFs = createFaultInjectingFs(nodeFs);
+    await runCrashing(expectedNewRoot, traceFs, scenario.act);
+    const expectedNew = canonicalize(await (async () => {
+      const { store } = await open(expectedNewRoot, { fs: nodeFs });
+      try { return await scenario.observe(store); } finally { await store.close(); }
+    })());
+    const commitIdx = traceFs.trace.findIndex((entry) => entry.op === 'rename' && (entry.to ?? '').endsWith('.commit'));
+    assert.ok(commitIdx >= 0, 'expected a .commit manifest rename in trace');
+
+    // Crash right after the manifest commit point so recovery has real staged writes to apply and sync.
+    const crashedRoot = await copyClosedStoreTo(seed, join(base, 'crashed'));
+    const crashFs = createFaultInjectingFs(nodeFs, { crashAt: commitIdx + 1 });
+    await runCrashing(crashedRoot, crashFs, scenario.act);
+    assert.equal(crashFs.crashed, true);
+
+    // Inject a real fsyncDir error during recovery over nodeFs and verify it fails closed without corrupting recovery.
+    let failedOnce = false;
+    const failingSyncFs: StoreFs = {
+      ...nodeFs,
+      async fsyncDir(path) {
+        if (!failedOnce) {
+          failedOnce = true;
+          throw Object.assign(new Error('simulated EIO on fsyncDir'), { code: 'EIO' });
+        }
+        return nodeFs.fsyncDir(path);
+      },
+    };
+    await assert.rejects(open(crashedRoot, { fs: failingSyncFs }), /EIO/);
+    assert.equal(failedOnce, true, 'recovery must invoke real fsyncDir');
+
+    // A subsequent open with real nodeFs finishes recovery cleanly with exact new state and real fsyncs.
+    const recoveryTrace = createFaultInjectingFs(nodeFs);
+    const recovered = await open(crashedRoot, { fs: recoveryTrace });
+    try {
+      assert.equal(recovered.store.health().pendingRecovery, false);
+      assert.ok(recoveryTrace.trace.some((entry) => entry.op === 'fsyncDir'), 'recovery called real fsyncDir');
+      assert.equal(canonicalize(await scenario.observe(recovered.store)), expectedNew);
+    } finally {
+      await recovered.store.close();
+    }
   });
 });

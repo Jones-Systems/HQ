@@ -133,7 +133,7 @@ export function syntheticPng(seed: number, width = 32, height = 20): Uint8Array 
   const hue = (seed * 47) % 360;
   const cacheKey = `${hue}:${width}x${height}`;
   const cached = PNG_CACHE.get(cacheKey);
-  if (cached) return cached;
+  if (cached) return new Uint8Array(cached);
   const rgb = (h: number, l: number): [number, number, number] => {
     const a = 0.45 * Math.min(l, 1 - l);
     const f = (n: number) => { const k = (n + h / 30) % 12; return Math.round(255 * (l - a * Math.max(-1, Math.min(k - 3, 9 - k, 1)))); };
@@ -190,24 +190,15 @@ export function syntheticPng(seed: number, width = 32, height = 20): Uint8Array 
   png.set(idat, 8 + ihdr.length);
   png.set(iend, 8 + ihdr.length + idat.length);
   PNG_CACHE.set(cacheKey, png);
-  return png;
+  return new Uint8Array(png);
 }
 
-const PREVIEW_REF_CACHE = new WeakMap<Uint8Array, Map<string, PreviewRef>>();
-
 export async function previewRefFor(bytes: Uint8Array, mediaType = 'image/png', w?: number, h?: number): Promise<PreviewRef> {
-  const metaKey = `${mediaType}:${w ?? ''}:${h ?? ''}`;
-  const cached = PREVIEW_REF_CACHE.get(bytes)?.get(metaKey);
-  if (cached) return cached;
   const digest = new Uint8Array(await globalThis.crypto.subtle.digest('SHA-256', bytes as Uint8Array<ArrayBuffer>));
-  const ref: PreviewRef = {
+  return {
     digest: `sha256:${Array.from(digest, (byte) => byte.toString(16).padStart(2, '0')).join('')}`,
     mediaType, bytes: bytes.byteLength, ...(w ? { w } : {}), ...(h ? { h } : {}),
   };
-  let byMeta = PREVIEW_REF_CACHE.get(bytes);
-  if (!byMeta) { byMeta = new Map(); PREVIEW_REF_CACHE.set(bytes, byMeta); }
-  byMeta.set(metaKey, ref);
-  return ref;
 }
 
 // --------------------------------------------------------------- thumbnails
@@ -286,6 +277,20 @@ export function syntheticCatalogEntry(index: number, options: {
 
 const KINDS: readonly ViewKind[] = ['page', 'screen', 'component', 'prototype'];
 
+const SEED_THUMBNAIL_CACHE = new Map<number, { readonly bytes: Uint8Array; readonly ref: PreviewRef }>();
+
+async function seededThumbnail(seed: number): Promise<{ readonly bytes: Uint8Array; readonly ref: PreviewRef }> {
+  const hue = (seed * 47) % 360;
+  let entry = SEED_THUMBNAIL_CACHE.get(hue);
+  if (!entry) {
+    const bytes = syntheticPng(seed);
+    const ref = await previewRefFor(bytes, 'image/png', 32, 20);
+    entry = { bytes, ref };
+    SEED_THUMBNAIL_CACHE.set(hue, entry);
+  }
+  return { bytes: new Uint8Array(entry.bytes), ref: { ...entry.ref } };
+}
+
 /**
  * Seeds `count` synthetic projects (provisional registry document + one
  * content document each) with 1-3 views and 1-3 versions per view, each
@@ -307,8 +312,7 @@ export async function seedSyntheticWorkspace(storage: SpyStorage, thumbnails: Fa
       const view = viewId(`fake-view-${index + 1}-${v + 1}`);
       content = addView(content, { id: view, title: `View ${v + 1}`, kind: KINDS[(index + v) % KINDS.length]! }, now);
       for (let r = 0; r < 1 + ((index + v) % 3); r += 1) {
-        const bytes = syntheticPng(index * 7 + v * 3 + r);
-        const ref = await previewRefFor(bytes, 'image/png', 32, 20);
+        const { bytes, ref } = await seededThumbnail(index * 7 + v * 3 + r);
         thumbnails.add(ref, bytes);
         content = addVersion(content, {
           id: versionId(`fake-version-${index + 1}-${v + 1}-${r + 1}`), viewId: view, label: `Version ${r + 1}`,

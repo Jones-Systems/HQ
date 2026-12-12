@@ -14,11 +14,24 @@ const runSubprocess = (...args: string[]) => spawnSync(process.execPath, [cli, .
 async function runInProcess(...args: string[]): Promise<{ status: number; stdout: string; stderr: string }> {
   let stdout = '';
   let stderr = '';
-  const status = await runCli(args, {
-    stdout: { write: (chunk: string) => { stdout += chunk; } },
-    stderr: { write: (chunk: string) => { stderr += chunk; } },
-  });
-  return { status, stdout, stderr };
+  let leakedStdout = '';
+  let leakedStderr = '';
+  const origStdoutWrite = process.stdout.write;
+  const origStderrWrite = process.stderr.write;
+  process.stdout.write = ((chunk: string | Uint8Array) => { leakedStdout += String(chunk); return true; }) as typeof process.stdout.write;
+  process.stderr.write = ((chunk: string | Uint8Array) => { leakedStderr += String(chunk); return true; }) as typeof process.stderr.write;
+  try {
+    const status = await runCli(args, {
+      stdout: { write: (chunk: string) => { stdout += chunk; } },
+      stderr: { write: (chunk: string) => { stderr += chunk; } },
+    });
+    assert.equal(leakedStdout, '', 'runCli must not write directly to process.stdout');
+    assert.equal(leakedStderr, '', 'runCli must not write directly to process.stderr');
+    return { status, stdout, stderr };
+  } finally {
+    process.stdout.write = origStdoutWrite;
+    process.stderr.write = origStderrWrite;
+  }
 }
 
 /** A gallery where every free-text value, file name and directory name carries a sentinel. */
@@ -69,7 +82,7 @@ describe('command line', () => {
     const built = await sentinelGallery();
     await fs.rm(path.join(built.root, 'A', 'release.json'));
     await write(path.join(built.root, 'A', 'release.json'), json({ schema: 'hq.producer.gallery-release/v9', release: 'A', generation: 1, catalog: 'SENTINEL-catalog.json', catalogDigest: 'SENTINEL' }));
-    const result = await runInProcess(built.config);
+    const result = runSubprocess(built.config);
     assert.equal(result.status, 1);
     assert.equal(result.stdout, '');
     assert.doesNotMatch(result.stderr, /sentinel/iu);
@@ -104,7 +117,21 @@ describe('command line', () => {
     await fs.writeFile(path.join(built.root, 'A', 'images', 'home.png'), png('x'));
     await fs.chmod(path.join(built.root, 'A', 'images', 'home.png'), 0);
     const result = runSubprocess(built.config);
+    assert.equal(result.status, 1);
+    assert.equal(result.stdout, '');
     assert.doesNotMatch(result.stderr, /sentinel/iu);
     assert.doesNotMatch(result.stderr, /\bat\s.*\(.*:\d+:\d+\)/u);
+  });
+
+  test('runs normally when invoked through a symbolic link', async () => {
+    const built = await sentinelGallery();
+    const linkedCli = path.join(built.base, 'linked-cli.ts');
+    await fs.symlink(cli, linkedCli);
+    const result = spawnSync(process.execPath, [linkedCli, built.config], { encoding: 'utf8', timeout: 60_000 });
+    assert.equal(result.status, 0, result.stderr);
+    assert.equal(result.stderr, '');
+    const report = JSON.parse(result.stdout) as { ok: boolean; sources: { status: string }[] };
+    assert.equal(report.ok, true);
+    assert.equal(report.sources[0]?.status, 'written');
   });
 });

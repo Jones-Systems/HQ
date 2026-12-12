@@ -1,3 +1,4 @@
+// @vitest-environment node
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import { assessmentId, clientEventId, exampleId, projectId, subjectId, type TasteClientPort, type TasteSnapshot, type TasteSubject } from '../../src/contract.ts';

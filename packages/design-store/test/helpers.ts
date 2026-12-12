@@ -51,17 +51,31 @@ export const faultSweepFs: StoreFs = {
   },
 };
 
-/** Runs async work over `items` with bounded concurrency. */
+/**
+ * Runs async work over `items` with bounded concurrency. Stops assigning new work on the first
+ * failure and waits for all active workers (including spawned children) to settle before rethrowing.
+ */
 export async function runBounded<T>(items: readonly T[], concurrency: number, work: (item: T) => Promise<void>): Promise<void> {
   let next = 0;
+  let failed = false;
+  let firstError: unknown;
   const workers = Array.from({ length: Math.min(concurrency, items.length) }, async () => {
-    while (next < items.length) {
+    while (!failed && next < items.length) {
       const index = next;
       next += 1;
-      await work(items[index]!);
+      try {
+        await work(items[index]!);
+      } catch (error) {
+        if (!failed) {
+          failed = true;
+          firstError = error;
+        }
+        return;
+      }
     }
   });
-  await Promise.all(workers);
+  await Promise.allSettled(workers);
+  if (failed) throw firstError;
 }
 
 /** LABELLED FAKE clock: deterministic, one second per call. */

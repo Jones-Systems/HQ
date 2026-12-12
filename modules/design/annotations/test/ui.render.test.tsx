@@ -1,3 +1,4 @@
+// @vitest-environment node
 // React server-render checks of markup and attributes. No DOM or layout runs
 // here, so these are not rendered-geometry or interaction evidence.
 import { renderToStaticMarkup } from 'react-dom/server';
