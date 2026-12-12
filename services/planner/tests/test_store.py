@@ -495,6 +495,93 @@ class ExportImport(StoreTestCase):
         self.assertEqual(self.store.export()["items"], before["items"])
         self.assertEqual(self.store.list_backups(), [])
 
+    def test_each_invalid_item_alone_is_reported_and_changes_nothing(self):
+        # One defect per file, so a check that stops recording its problem
+        # cannot hide behind another defect in the same import.
+        self.seed()
+        before = self.store.export()
+        valid = before["items"][0]
+        cases = {
+            "not an object": (["not an item"], "Item 1: not an object."),
+            "unknown field": ([{**valid, "x": 1}], "Item 1: unknown field(s) x."),
+            "invalid status": ([{**valid, "status": "launched"}], "Item 1: "),
+            "malformed id": ([{**valid, "id": "bad id"}], "Item 1: missing, malformed or duplicate id."),
+            "missing id": ([{k: v for k, v in valid.items() if k != "id"}],
+                           "Item 1: missing, malformed or duplicate id."),
+            "duplicate id": ([valid, {**valid, "title": "Copy"}], "Item 2: missing, malformed or duplicate id."),
+            "revision too large": ([{**valid, "revision": 2**53 + 1}],
+                                   "Item 1: revision/position must be whole numbers."),
+            "position too large": ([{**valid, "position": 2**53 + 1}],
+                                   "Item 1: revision/position must be whole numbers."),
+            "position too small": ([{**valid, "position": -(2**53) - 1}],
+                                   "Item 1: revision/position must be whole numbers."),
+            "created_at": ([{**valid, "created_at": "yesterday"}],
+                           "Item 1: created_at/updated_at must be UTC timestamps."),
+            "archived_at": ([{**valid, "archived_at": "yesterday"}],
+                            "Item 1: archived_at/reviewed_at must be UTC timestamps or null."),
+            "is_example": ([{**valid, "is_example": "yes"}], "Item 1: is_example must be true or false."),
+        }
+        for label, (items, problem) in cases.items():
+            with self.subTest(label):
+                data = json.loads(json.dumps({**before, "items": items, "history": []}))
+                with self.assertRaises(StoreError) as caught:
+                    self.store.import_data(data, "replace", "replace")
+                self.assertEqual((caught.exception.status, caught.exception.code), (422, "invalid_import"))
+                problems = caught.exception.extra["problems"]
+                self.assertEqual(len(problems), 1, problems)
+                self.assertTrue(problems[0].startswith(problem), problems)
+        self.assertEqual(self.store.export()["items"], before["items"])
+        self.assertEqual(self.store.list_backups(), [])
+
+    def test_each_invalid_item_reports_only_its_first_problem(self):
+        self.seed()
+        before = self.store.export()
+        valid = before["items"][0]
+        cases = {
+            "unknown field before status": ({**valid, "x": 1, "status": "launched"}, "unknown field(s) x."),
+            "unhashable id before revision": ({**valid, "id": ["not", "hashable"], "revision": 0},
+                                              "missing, malformed or duplicate id."),
+            "revision before timestamps": ({**valid, "revision": 0, "created_at": "yesterday"},
+                                           "revision/position must be whole numbers."),
+            "archived_at before is_example": ({**valid, "archived_at": "yesterday", "is_example": "yes"},
+                                              "archived_at/reviewed_at must be UTC timestamps or null."),
+        }
+        for label, (item, problem) in cases.items():
+            with self.subTest(label):
+                data = json.loads(json.dumps({**before, "items": [item], "history": []}))
+                with self.assertRaises(StoreError) as caught:
+                    self.store.import_data(data, "replace", "replace")
+                self.assertEqual(caught.exception.extra["problems"], [f"Item 1: {problem}"])
+        self.assertEqual(self.store.export()["items"], before["items"])
+
+    def test_revision_and_position_bounds_are_inclusive(self):
+        self.seed()
+        data = self.store.export()
+        data["history"] = []
+        data["items"] = [{**data["items"][0], "revision": 2**53, "position": 2**53},
+                         {**data["items"][1], "position": -(2**53)}]
+        self.store.import_data(data, "replace", "replace")
+        stored = {i["id"]: i for i in self.store.export()["items"]}
+        self.assertEqual(stored[data["items"][0]["id"]]["position"], 2**53)
+        self.assertEqual(stored[data["items"][1]["id"]]["position"], -(2**53))
+
+    def test_items_imported_without_an_example_flag_are_not_examples(self):
+        self.seed()
+        data = self.store.export()
+        for item in data["items"]:
+            del item["is_example"]
+        self.store.import_data(data, "replace", "replace")
+        self.assertEqual([i["is_example"] for i in self.store.export()["items"]], [False, False])
+
+    def test_a_replayed_import_returns_the_first_answer_without_another_backup(self):
+        self.seed()
+        data = self.store.export()
+        first = self.store.import_data(data, "replace", "replace", "import-request-01", "bytes")
+        self.assertFalse(first[2])
+        again = self.store.import_data(data, "replace", "replace", "import-request-01", "bytes")
+        self.assertEqual((again[1], again[2]), (first[1], True))
+        self.assertEqual(len(self.store.list_backups()), 1)
+
     def test_malformed_history_id_and_huge_revision_are_rejected_cleanly(self):
         self.seed()
         before = self.store.export()
