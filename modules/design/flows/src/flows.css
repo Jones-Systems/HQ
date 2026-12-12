@@ -31,36 +31,46 @@
   display: flex; flex-direction: column; gap: var(--hq-space-sm); min-width: 0;
   color: var(--hq-text); font: var(--hq-type-body);
 }
-.hqd-flow-library[data-layout="player"], .hqd-compose-body > .hqd-flows[data-flow-mode="player"] { min-height: 100%; }
+.hqd-compose-body > .hqd-flows[data-flow-mode="player"] { min-height: 100%; }
+.hqd-flow-library[data-layout="player"] { height: 100%; }
 .hqd-flow-library__bar, .hqd-flow-library__authoring {
   display: flex; align-items: center; flex-wrap: wrap; gap: var(--hq-space-sm); min-width: 0;
 }
-.hqd-flow-library__authoring { justify-content: flex-end; }
-.hqd-flow-library__bar > :first-child { flex: 1 1 130px; min-width: 0; margin-inline-end: auto; }
-.hqd-flow-library__bar > .hq-field { max-width: 420px; }
-.hqd-flow-library__bar .hqd-flows__modes { flex: none; max-width: 100%; }
-.hqd-flow-library__bar .hq-segmented { flex: none; }
+.hqd-flow-library__bar { flex: none; }
+.hqd-flow-library__bar > :first-child, .hqd-flow-library__authoring { flex: 1 1 156px; min-width: 0; }
+.hqd-flow-library__bar .hq-field-control { max-width: 420px; }
+.hqd-flow-library__authoring { justify-content: flex-end; max-width: 100%; }
+.hqd-flow-library__authoring .hq-btn { flex: none; max-width: 100%; white-space: normal; overflow-wrap: anywhere; }
+.hqd-flow-library__bar :is(.hq-btn, .hq-segmented-item), .hqd-flow-library .hqd-flows__rate {
+  height: auto; min-height: var(--hq-size-control-sm); padding-block: var(--hq-space-3xs);
+}
+.hqd-flow-library__bar .hqd-flows__modes {
+  flex: none; max-width: 100%; box-sizing: border-box; overflow-x: auto; margin: -4px; padding: 4px;
+}
+.hqd-flow-library__bar .hq-segmented { flex: 1 0 auto; }
 .hqd-flow-library__bar .hq-select-input {
-  background: transparent; color: inherit; border: 0; min-height: 0; padding: 0 var(--hq-space-xl) 0 var(--hq-space-xs);
+  background: transparent; color: inherit; border: 0; min-height: 1lh; padding: 0 var(--hq-space-lg) 0 var(--hq-space-3xs);
   width: 100%; text-overflow: ellipsis; font: var(--hq-type-heading);
 }
 .hqd-flow-library__authoring > .hq-notice { flex: 0 0 100%; order: 1; min-width: 0; }
-.hqd-flow-library__bar .hqd-flows__title { white-space: nowrap; text-overflow: ellipsis; overflow: hidden; }
-@container hqd-flow-library (width > 620px) {
-  .hqd-flow-library__bar:has(.hqd-flows__modes) {
-    display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); column-gap: var(--hq-space-md);
-  }
-  .hqd-flow-library__bar > :first-child { width: 100%; }
-}
-@container hqd-flow-library (max-width: 760px) {
-  .hqd-flow-library__bar .hq-segmented-item { padding-inline: 4px; font-size: 12px; }
+.hqd-flow-library__bar .hqd-flows__title { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+@container hqd-flow-library (max-width: 1024px) {
+  /* Keep the picker and authoring together. The switch takes its own row when its labels need the space. */
+  .hqd-flow-library__bar, .hqd-flow-library__authoring { gap: var(--hq-space-xs); }
+  .hqd-flow-library__authoring { flex: none; }
+  .hqd-flow-library__bar .hqd-flows__modes { order: 1; flex: 1 0 auto; }
+  .hqd-flow-library__bar .hq-segmented-item { padding-inline: var(--hq-space-3xs); }
 }
 @container hqd-flow-library (max-width: 620px) {
-  .hqd-flow-library__bar .hqd-flows__modes { order: 1; flex-basis: 100%; overflow-x: auto; padding-block: 3px; }
-  .hqd-flow-library__bar .hq-segmented { flex-grow: 1; }
+  .hqd-flow-library__bar .hqd-flows__modes { flex-basis: 100%; }
 }
 .hqd-flows__preview { margin-top: var(--hq-space-xl); scroll-margin-top: var(--hq-space-lg); }
 .hqd-flows[data-flow-mode="player"], .hqd-flows--focused { flex: 1 0 auto; }
+.hqd-flow-library > .hqd-flows[data-flow-mode="player"] { flex: 1 0 168px; margin: -4px; }
+.hqd-flow-library > .hqd-flows[data-flow-mode="player"], .hqd-flows__focus .hqd-flows--focused {
+  /* Measure the space left after the heading wraps. Keep a gutter for keyboard focus. */
+  container-type: size; box-sizing: border-box; overflow: auto; padding: 4px; scrollbar-width: thin;
+}
 .hqd-flows__focus .hq-dialog-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .hqd-flows--focused { height: 100%; }
 /* Keep the kit's scrim, focus trap and dismissal semantics. Captures never fade in with a dialog. */
@@ -78,7 +88,7 @@
 .hqd-flows__title-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--hq-space-sm); min-width: 0; }
 .hqd-flows__title { margin: 0; min-width: 0; font: var(--hq-type-title); letter-spacing: var(--hq-type-title-tracking); overflow-wrap: anywhere; }
 .hqd-flows__chip {
-  display: inline-flex; align-items: center; height: 20px; padding: 0 var(--hq-space-sm); border-radius: var(--hq-radius-pill);
+  display: inline-flex; align-items: center; min-height: 20px; padding: 0 var(--hq-space-sm); border-radius: var(--hq-radius-pill);
   background: var(--hq-surface-sunken); box-shadow: inset 0 0 0 1px var(--hq-border); color: var(--hq-text-muted); font: var(--hq-type-label);
 }
 .hqd-flows__counts { color: var(--hq-text-muted); font: var(--hq-type-small); }
@@ -211,6 +221,7 @@
   .hqd-flows__thumb { height: 34px; }
   .hqd-flows__thumb-image img { height: 26px; }
   .hqd-flows__slide { inset: var(--hq-space-xs); }
+  :is(.hqd-flow-library, .hqd-flows__focus) .hqd-flows__slide { inset: var(--hq-space-2xs); }
 }
 
 /* Hotspots keep their geometry inline. Their look is overlay chrome on top of an unchanged capture, so the colours do not
@@ -256,8 +267,7 @@
 .hqd-flows__history { display: grid; gap: 2px; margin: var(--hq-space-xs) 0 0; padding-inline-start: 18px; font: var(--hq-type-small); }
 .hqd-flows__history em { font-style: normal; }
 
-/* On a tall screen the space on either side of the capture can hold the strip and tools.
-   Equal side columns keep the capture centred as the selected step and its actions change. */
+/* Equal side columns centre the capture. In focus mode the filmstrip is absent. */
 @container hqd-flows (min-width: 560px) {
   .hqd-flows__player[data-player-layout="portrait"] {
     --hqd-flow-side: clamp(158px, 21%, 220px);
@@ -266,9 +276,20 @@
     grid-template-areas: "strip stage tools" "strip stage notice" "strip stage links" "strip stage info";
     column-gap: var(--hq-space-md);
   }
+  @media (max-height: 650px) {
+    .hqd-flow-library .hqd-flows__player[data-player-layout="portrait"] { --hqd-flow-side: clamp(158px, 31%, 220px); }
+  }
+  .hqd-flows__focus .hqd-flows__player[data-player-layout="portrait"] {
+    grid-template-columns: minmax(0, 1fr) clamp(210px, 34%, 320px);
+    grid-template-areas: "stage tools" "stage notice" "stage links" "stage info";
+  }
   [data-player-layout="portrait"] .hqd-flows__stage { grid-area: stage; min-height: min(320px, 60dvh); }
   [data-player-layout="portrait"] .hqd-flows__filmstrip {
     grid-area: strip; min-height: 0; contain: size; overflow: hidden auto;
+  }
+  /* The tools and disclosures can be taller than the viewport. Scroll them alongside the fitted capture. */
+  :is(.hqd-flow-library, .hqd-flows__focus) [data-player-layout="portrait"] :is(.hqd-flows__stage, .hqd-flows__filmstrip) {
+    position: sticky; top: 4px; align-self: start; box-sizing: border-box; min-height: 0; height: 100cqh;
   }
   [data-player-layout="portrait"] .hqd-flows__strip { flex-direction: column; width: 100%; }
   [data-player-layout="portrait"] .hqd-flows__thumb {
@@ -281,12 +302,18 @@
   }
   [data-player-layout="portrait"] .hqd-flows__thumb-tag { margin-inline-start: auto; }
   [data-player-layout="portrait"] .hqd-flows__toolbar {
-    grid-area: tools; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); padding-top: 3px;
+    grid-area: tools; align-content: start; padding-top: 4px;
   }
-  [data-player-layout="portrait"] .hqd-flows__position { grid-column: 1 / -1; justify-content: space-between; padding-block: var(--hq-space-xs); }
-  [data-player-layout="portrait"] .hqd-flows__position strong { font: var(--hq-type-title); }
-  [data-player-layout="portrait"] .hqd-flows__tool { min-height: 32px; height: auto; padding-inline: 4px; white-space: normal; }
-  [data-player-layout="portrait"] :is([data-player-comment], [data-player-restart]) { grid-column: 1 / -1; }
+  [data-player-layout="portrait"] .hqd-flows__position {
+    flex: 0 0 100%; flex-wrap: wrap; row-gap: 0; justify-content: space-between; padding-block: var(--hq-space-xs);
+  }
+  [data-player-layout="portrait"] .hqd-flows__position strong {
+    font: var(--hq-type-title); white-space: normal; overflow-wrap: anywhere;
+  }
+  [data-player-layout="portrait"] .hqd-flows__tool {
+    flex: 1 0 auto; max-width: 100%; min-height: 32px; height: auto; padding-inline: 4px; white-space: normal; overflow-wrap: anywhere;
+  }
+  [data-player-layout="portrait"] :is([data-player-comment], [data-player-restart]) { flex-basis: 100%; }
   [data-player-layout="portrait"] .hqd-flows__notice { grid-area: notice; overflow-wrap: anywhere; }
   [data-player-layout="portrait"] .hqd-flows__link-row {
     grid-area: links; contain: size; min-height: 80px; flex-direction: column; align-items: stretch; overflow: hidden auto;
@@ -302,7 +329,7 @@
   [data-player-layout="portrait"] .hqd-flows__source { display: grid; }
   [data-player-layout="portrait"] .hqd-flows__evidence { font: var(--hq-type-meta); }
   [data-player-layout="portrait"] .hqd-flows__evidence::before { display: none; }
-  [data-player-layout="portrait"] .hqd-flows__more[open]::details-content { max-height: 34dvh; overflow: auto; scrollbar-width: thin; }
+  [data-player-layout="portrait"] .hqd-flows__more { overflow-wrap: anywhere; }
   [data-player-layout="portrait"] .hqd-flows__facts { grid-template-columns: minmax(0, 1fr); }
 }
 
@@ -361,7 +388,8 @@
 
 /* ---------- Views of one flow: switcher, Storyboards, Outline, Board ---------- */
 .hqd-flows__modes { display: flex; min-width: 0; }
-.hqd-flows__cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: var(--hq-space-md); margin: 0; padding: 0; list-style: none; min-width: 0; }
+.hqd-flows__cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 220px), 1fr)); gap: var(--hq-space-md); margin: 0; padding: 0; list-style: none; min-width: 0; }
+.hqd-flows__cards, .hqd-flows__outline, .hqd-flows__band { overflow-wrap: anywhere; }
 .hqd-flows__card {
   display: grid; align-content: start; gap: var(--hq-space-sm); min-width: 0; padding: var(--hq-space-sm); border-radius: var(--hq-radius-lg, 10px);
   background: var(--hq-surface-raised); box-shadow: inset 0 0 0 1px var(--hq-border);

@@ -12,6 +12,26 @@ import { checkout } from './fixtures.ts';
 
 const player = () => renderToStaticMarkup(h(FlowsWorkspace, { flow: checkout(), mode: 'player' }));
 
+describe('saved-flow reflow styles', () => {
+  const css = readFileSync(new URL('../src/flows.css', import.meta.url), 'utf8');
+
+  it('lets the mode switch wrap as a unit without squeezing Edit and New below their labels', () => {
+    assert.match(css, /\.hqd-flow-library__bar,\s*\.hqd-flow-library__authoring\s*\{[^}]*flex-wrap:\s*wrap/u);
+    assert.doesNotMatch(css, /\.hqd-flow-library__bar[^{]*\{[^}]*grid-template-columns:\s*minmax\(0, 1fr\) auto minmax\(0, 1fr\)/u);
+    assert.match(css, /\.hqd-flow-library__authoring \.hq-btn\s*\{[^}]*flex:\s*none/u);
+    assert.match(css, /\.hqd-flow-library__bar [^{]*\.hq-segmented-item[^{]*\{[^}]*height:\s*auto/u);
+  });
+
+  it('bounds the portrait stage to the player viewport even when the tools need more height', () => {
+    assert.match(css, /\.hqd-flow-library\[data-layout="player"\]\s*\{\s*height:\s*100%/u);
+    assert.match(css, /\.hqd-flow-library > \.hqd-flows\[data-flow-mode="player"\][^{]*\{[^}]*container-type:\s*size;[^}]*overflow:\s*auto/u);
+    const stage = css.match(/\[data-player-layout="portrait"\] [^{]*\.hqd-flows__stage[^{]*\{([^}]*100cqh[^}]*)\}/u)?.[1] ?? '';
+    assert.match(stage, /position:\s*sticky/u);
+    assert.match(stage, /min-height:\s*0;/u);
+    assert.match(stage, /height:\s*100cqh/u);
+  });
+});
+
 describe('saved-flow playback', () => {
   const flow = checkout();
   const previews = { label: 'Fixture', previewUrl: () => 'blob:screen' };

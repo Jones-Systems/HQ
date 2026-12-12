@@ -252,7 +252,7 @@ function FlowLibrary({ context, navigate, workspace, state, surface, sub, subExp
   return <div ref={library} className="hqd-flow-library" data-layout={flow ? mode : 'empty'}>
     <div className="hqd-flow-library__bar">
       {flows.length + elsewhere.length > 1 || (!flow && flows.length + elsewhere.length > 0)
-        ? <Select label="Saved flows" hideLabel size="sm" value={flow?.id ?? ''} placeholder="Choose a flow" description={hold} onChange={(event) => void selectFlow(event.currentTarget.value)}>
+        ? <Select label="Saved flows" hideLabel size="sm" value={flow?.id ?? ''} title={flow?.title} placeholder="Choose a flow" description={hold} onChange={(event) => void selectFlow(event.currentTarget.value)}>
           {flows.map((item) => <option key={item.id} value={item.id}>{item.title} · {screensText(item.screens.length)}</option>)}
           {elsewhere.length > 0 && <optgroup label="Switch project">
             {elsewhere.map(other => <option key={other.id} value={other.id} disabled={!!hold}>

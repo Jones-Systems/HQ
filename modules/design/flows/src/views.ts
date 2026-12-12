@@ -459,7 +459,7 @@ export function PrototypePlayerView({ player, state, dispatch, filmstrip, flowDe
       h('ol', { 'aria-label': 'Prototype steps', className: 'hqd-flows__history' },
         state.steps.map((step) => h('li', { key: step.index, 'data-step': step.index, 'data-step-outcome': step.outcome.kind, 'data-evidence': step.evidence.kind },
           stepText(step, player.index, names), ' ', h('em', { className: 'hqd-flows__muted' }, `(${step.evidence.label})`))))));
-  const portrait = !focused && filmstrip && screen && screen.viewport.h > screen.viewport.w;
+  const portrait = filmstrip && screen && screen.viewport.h > screen.viewport.w;
   const content = h('section', { className: 'hqd-flows__player', 'aria-label': `${player.flow.title} prototype player`,
     'data-player-layout': portrait ? 'portrait' : 'standard',
     'data-player': player.flow.id, 'data-current': state.current ?? '', onKeyDown },
