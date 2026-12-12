@@ -1,21 +1,34 @@
 /**
- * React server-render checks. These prove component output and semantics, not
- * browser layout, scrolling or image decoding.
+ * Server rendering and a synthetic DOM exercise component output and ownership.
+ * Browser layout, painting and image decoding need the renderer.
  */
 import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
-import { createElement } from 'react';
+import { act, createElement } from 'react';
 import { renderToString } from 'react-dom/server';
+import { Window } from 'happy-dom';
 import { createProjectsController } from '../src/controller.ts';
+import { galleryMetrics } from '../src/grid.ts';
 import { createProvisionalLocalRegistry } from '../src/registry.ts';
 import { ProjectsSection } from '../src/views/section.ts';
 import { contentKey } from '../src/repository.ts';
 import { projectId, versionId, viewId } from '../src/ids.ts';
 import {
-  createFakeCatalog, createFakeClock, createFakeThumbnailPort, createSpyStorage, seedSyntheticWorkspace, sequentialIds, syntheticCatalogEntry,
+  createFakeCatalog, createFakeClock, createFakeThumbnailPort, createSpyStorage, previewRefFor, seedSyntheticWorkspace,
+  sequentialIds, syntheticCatalogEntry, syntheticPng,
 } from '../fakes/index.ts';
 
-const settle = () => new Promise((resolve) => setImmediate(resolve));
+async function open(controller: ReturnType<typeof createProjectsController>, id: ReturnType<typeof projectId>) {
+  controller.openProject(id);
+  if (controller.getSnapshot().active?.status !== 'loading') return;
+  await new Promise<void>((resolve) => {
+    const unsubscribe = controller.subscribe(() => {
+      if (controller.getSnapshot().active?.status === 'loading') return;
+      unsubscribe();
+      resolve();
+    });
+  });
+}
 
 async function render(prepare?: (controller: ReturnType<typeof createProjectsController>, ids: ReturnType<typeof projectId>[]) => Promise<void> | void) {
   const storage = createSpyStorage();
@@ -35,7 +48,7 @@ async function render(prepare?: (controller: ReturnType<typeof createProjectsCon
   return renderToString(createElement(ProjectsSection, { controller }));
 }
 
-describe('rendered projects section (server render)', () => {
+describe('rendered projects section (server render)', { timeout: 10_000 }, () => {
   test('gallery labels device-local projects and marks source entries read-only with host and freshness', async () => {
     const html = await render();
     assert.match(html, /data-registry="provisional-local"/u);
@@ -58,8 +71,7 @@ describe('rendered projects section (server render)', () => {
 
   test('project detail shows several views, versions, selection and collapse', async () => {
     const html = await render(async (controller, ids) => {
-      controller.openProject(ids[2]!);
-      await settle();
+      await open(controller, ids[2]!);
       controller.select(viewId('fake-view-3-1'), versionId('fake-version-3-1-2'));
       controller.toggleView(viewId('fake-view-3-2'));
     });
@@ -77,11 +89,116 @@ describe('rendered projects section (server render)', () => {
 
   test('a future-schema project opens read-only with an explanation', async () => {
     const html = await render(async (controller) => {
-      controller.openProject(projectId('future-project'));
-      await settle();
+      await open(controller, projectId('future-project'));
     });
     assert.match(html, /Read-only/u);
     assert.match(html, /newer format \(hq\.design\.project-content\/v7\); opened read-only/u);
     assert.match(html, /Not in registry/u);
   });
+});
+
+test('mounted gallery prioritizes the viewport, hands off pending reads and honors zero retention on return', { timeout: 10_000 }, async (t) => {
+  const storage = createSpyStorage();
+  const thumbnails = createFakeThumbnailPort();
+  thumbnails.mode = 'manual';
+  const clock = createFakeClock();
+  const { projectIds } = await seedSyntheticWorkspace(storage, thumbnails, 1, { clock, namePrefix: 'Atlas' });
+  const sources = await Promise.all([0, 2, 3, 4, 5, 6].map(async (index) => {
+    const bytes = syntheticPng(index + 1);
+    const preview = await previewRefFor(bytes);
+    thumbnails.add(preview, bytes);
+    return syntheticCatalogEntry(index, { displayName: `Atlas ${index}`, preview });
+  }));
+  const controller = createProjectsController({
+    registry: createProvisionalLocalRegistry({ storage, clock, ids: sequentialIds() }), storage, thumbnails, clock,
+    catalog: createFakeCatalog(sources), limits: { thumbnailConcurrency: 1, retainThumbnails: 0 },
+  });
+  await controller.start();
+  await open(controller, projectIds[0]!);
+  controller.backToGallery();
+  controller.setGalleryFilters({ groupBy: 'none' });
+  const rows = controller.getSnapshot().gallery[0]!.items;
+  const metrics = galleryMetrics(240 - 12, true, { width: 13, height: 20 });
+  const pitch = metrics.tileHeight + metrics.gap;
+  controller.setGalleryScroll(pitch);
+
+  const win = new Window();
+  let measureGrid: () => void = () => assert.fail('grid was not observed');
+  class SyntheticResizeObserver {
+    readonly measure: () => void;
+    constructor(measure: () => void) { this.measure = measure; }
+    observe(node: Element) { if (node.classList.contains('hqp-scroller')) measureGrid = this.measure; }
+    disconnect() {}
+  }
+  const globals = {
+    window: win, document: win.document, HTMLElement: win.HTMLElement,
+    ResizeObserver: SyntheticResizeObserver, IS_REACT_ACT_ENVIRONMENT: true,
+  };
+  const prior = Object.keys(globals).map((key) => [key, Object.getOwnPropertyDescriptor(globalThis, key)] as const);
+  for (const [key, value] of Object.entries(globals)) Object.defineProperty(globalThis, key, { configurable: true, value });
+  const { createRoot } = await import('react-dom/client');
+  const host = document.createElement('div');
+  document.body.append(host);
+  const root = createRoot(host);
+  t.after(async () => {
+    try {
+      await act(async () => { root.unmount(); });
+      controller.dispose();
+      await win.happyDOM.close();
+    } finally {
+      for (const [key, descriptor] of prior) {
+        if (descriptor) Object.defineProperty(globalThis, key, descriptor);
+        else Reflect.deleteProperty(globalThis, key);
+      }
+    }
+  });
+  const section = createElement(ProjectsSection, {
+    controller, gallery: { initialViewport: { width: 240, height: 240 }, maxPrefetch: 3, onOpenSource: () => {} },
+  });
+  const visible = () => host.querySelector<HTMLButtonElement>('[data-visible="true"] button[data-key]')!;
+  const resize = (size: number) => act(async () => {
+    const grid = host.querySelector('.hqp-scroller')!;
+    for (const property of ['clientWidth', 'clientHeight']) Object.defineProperty(grid, property, { configurable: true, value: size });
+    measureGrid();
+  });
+  await act(async () => { root.render(section); });
+  assert.equal(thumbnails.requested.length, 0, 'no provisional reads before measurement');
+  await resize(240);
+  const first = rows[1]!.thumbnail!;
+  assert.match(visible().textContent ?? '', /Continue/u);
+  assert.deepEqual(thumbnails.requested, [first.digest], 'the preceding overscan row cannot take the only slot');
+  await act(async () => { controller.setGalleryScroll(2 * pitch); });
+  assert.deepEqual(thumbnails.aborted, [], 'the old visible row is still a prefetch');
+  await act(async () => { controller.setGalleryScroll(3 * pitch); });
+  const current = rows[3]!.thumbnail!;
+  assert.deepEqual(thumbnails.aborted, [first.digest]);
+  assert.deepEqual(thumbnails.requested, [first.digest, current.digest], 'the new visible row overtakes queued prefetches');
+  const tile = visible();
+  tile.focus();
+  await act(async () => {
+    let release: (() => void) | undefined;
+    try {
+      await new Promise<void>((resolve, reject) => {
+        release = controller.thumbnails.subscribe(current, 'visible', (state) => {
+          if (state.status === 'ready') resolve();
+          if (state.status === 'error') reject(new Error(state.reason));
+        });
+        thumbnails.resolveAll();
+      });
+    } finally { release?.(); }
+  });
+  assert.ok(tile.querySelector('img'));
+  assert.equal(document.activeElement, tile);
+  await resize(0);
+  const { retained, running, queued } = controller.thumbnails.stats();
+  assert.deepEqual({ retained, running, queued }, { retained: 0, running: 0, queued: 0 });
+  await resize(240);
+  assert.equal(visible().dataset.key, tile.dataset.key);
+  assert.equal(visible().querySelector('img'), null, 'the renderer must not resurrect an evicted URL while the new read is pending');
+  assert.equal(thumbnails.requested.at(-1), current.digest);
+  const reads = thumbnails.requested.length;
+  await act(async () => { root.render(null); });
+  assert.equal(thumbnails.requested.length, reads, 'leaving a busy gallery discards its queued prefetches');
+  assert.equal(controller.thumbnails.stats().running, 0);
+  assert.equal(controller.thumbnails.stats().queued, 0);
 });

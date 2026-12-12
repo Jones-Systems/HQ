@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
+import type { PreviewRef } from '../src/contract.ts';
 import { buildGalleryItems, DEFAULT_GALLERY_FILTERS, queryGallery, type GalleryFilters, type GalleryItem } from '../src/gallery.ts';
 import { galleryKeyTarget, galleryMetrics, layoutGrid, planThumbnails, visibleBlocks } from '../src/grid.ts';
-import { createThumbnailLoader, LazyLoader, verifiedDataUrl, type LoadState } from '../src/loader.ts';
+import { createThumbnailLoader, LazyLoader, verifiedDataUrl, type LoadState, type ThumbnailLoader } from '../src/loader.ts';
 import { hostId, projectId, sourceProjectId } from '../src/ids.ts';
 import type { ProjectSummary } from '../src/content.ts';
 import { swapPrefetch } from '../src/views/hooks.ts';
@@ -152,9 +153,16 @@ describe('virtual grid', () => {
   });
 });
 
-describe('lazy loader', () => {
-  const tick = () => new Promise((resolve) => setImmediate(resolve));
+async function releasedRead(loader: ThumbnailLoader, ref: PreviewRef) {
+  let release: (() => void) | undefined;
+  try {
+    return await new Promise<LoadState<string>>((resolve) => {
+      release = loader.subscribe(ref, 'visible', (state) => { if (state.status !== 'pending') resolve(state); });
+    });
+  } finally { release?.(); }
+}
 
+describe('lazy loader', { timeout: 10_000 }, () => {
   test('duplicate digests fetch once and abort only after every subscriber cancels', async () => {
     const port = createFakeThumbnailPort();
     port.mode = 'manual';
@@ -168,24 +176,88 @@ describe('lazy loader', () => {
     first();
     assert.equal(port.aborted.length, 0, 'one subscriber remains');
     second();
-    await tick();
     assert.deepEqual(port.aborted, [ref.digest]);
   });
 
   test('visible requests run before prefetch and concurrency is bounded', async () => {
     const order: string[] = [];
-    const resolvers: Array<() => void> = [];
     const loader = new LazyLoader<string>({ concurrency: 1, retain: 0 });
-    const load = (key: string) => () => new Promise<string>((resolve) => { order.push(key); resolvers.push(() => resolve(key)); });
-    loader.subscribe({ key: 'running', priority: 'prefetch', load: load('running') }, () => {});
-    loader.subscribe({ key: 'later-prefetch', priority: 'prefetch', load: load('later-prefetch') }, () => {});
-    loader.subscribe({ key: 'visible', priority: 'visible', load: load('visible') }, () => {});
+    const request = (key: string, priority: 'visible' | 'prefetch') => new Promise<void>((resolve, reject) => {
+      loader.subscribe({ key, priority, load: async () => { order.push(key); return key; } }, (state) => {
+        if (state.status === 'ready') resolve();
+        if (state.status === 'error') reject(new Error(state.reason));
+      });
+    });
+    const done = Promise.all([request('running', 'prefetch'), request('later-prefetch', 'prefetch'), request('visible', 'visible')]);
     assert.equal(loader.stats().running, 1);
-    resolvers.shift()!();
-    await tick();
-    resolvers.shift()!();
-    await tick();
+    assert.deepEqual(order, ['running']);
+    await done;
     assert.deepEqual(order, ['running', 'visible', 'later-prefetch']);
+  });
+
+  test('releasing a large tab drops the queued reads and uses the latest visible subscribers at refill', async () => {
+    const loader = new LazyLoader<string>({ concurrency: 2, retain: 0 });
+    const started: string[] = [];
+    const load = (key: string) => async () => { started.push(key); return key; };
+    const leaving = Array.from({ length: 500 }, (_, index) => {
+      const key = String(index);
+      return loader.subscribe({ key, priority: 'visible', load: load(key) }, () => assert.fail('released tab received a result'));
+    });
+    assert.equal(loader.stats().queued, 498);
+    for (const release of leaving) release();
+    assert.deepEqual(started, ['0', '1'], 'cancelling one read must not start another obsolete read');
+    assert.equal(loader.stats().aborted, 2);
+    assert.equal(loader.stats().queued, 0);
+
+    const done = ['a', 'b', 'c'].map((key) => new Promise<void>((resolve) => {
+      loader.subscribe({ key, priority: 'prefetch', load: load(key) }, () => resolve());
+    }));
+    const visible = (key: string) => loader.subscribe({ key, priority: 'visible', load: load(key) }, () => {});
+    const demote = visible('a');
+    visible('b');
+    visible('c');
+    demote();
+    await Promise.all(done);
+    assert.deepEqual(started, ['0', '1', 'b', 'c', 'a']);
+    assert.equal(loader.stats().completed, 3);
+  });
+
+  test('released failures can recover without displacing retained images or leaking a stale success', async () => {
+    const port = createFakeThumbnailPort();
+    const loader = createThumbnailLoader(port, { concurrency: 1, retain: 1, maxBytesPerItem: 1 << 20 });
+    const first = await previewRefFor(syntheticPng(4));
+    const second = await previewRefFor(syntheticPng(5));
+    port.add(first, syntheticPng(4));
+    assert.equal((await releasedRead(loader, first)).status, 'ready');
+    assert.equal((await releasedRead(loader, { ...first, mediaType: 'image/svg+xml' })).status, 'error');
+    assert.equal((await releasedRead(loader, second)).status, 'error');
+    assert.equal(loader.peek(second), undefined);
+    assert.equal(loader.peek(first)?.status, 'ready');
+    assert.equal(loader.stats().retained, 1);
+    port.add(second, syntheticPng(5));
+    assert.equal((await releasedRead(loader, second)).status, 'ready');
+    assert.equal(loader.peek(first), undefined);
+    assert.equal(loader.stats().retained, 1);
+    assert.deepEqual(port.requested, [first.digest, second.digest, second.digest]);
+  });
+
+  test('inactive data URLs obey the byte budget across tab returns, independent of the item limit', async () => {
+    const port = createFakeThumbnailPort();
+    const images = await Promise.all([6, 7, 8].map(async (seed) => {
+      const bytes = syntheticPng(seed);
+      const ref = await previewRefFor(bytes);
+      port.add(ref, bytes);
+      return ref;
+    }));
+    const [a, b, c] = images;
+    const urlBytes = 'data:image/png;base64,'.length + 4 * Math.ceil(a!.bytes / 3);
+    const loader = createThumbnailLoader(port, { concurrency: 1, retain: 200, maxBytesPerItem: 1 << 20, maxRetainedBytes: 2 * urlBytes });
+    for (const ref of [a!, b!, a!, c!]) assert.equal((await releasedRead(loader, ref)).status, 'ready');
+    assert.deepEqual(port.requested, images.map((ref) => ref.digest), 'the second visit reused the retained image');
+    assert.equal(loader.stats().retained, 2);
+    assert.equal(loader.peek(a!)?.status, 'ready');
+    assert.equal(loader.peek(b!), undefined, 'the least recently used image was evicted');
+    assert.equal(loader.peek(c!)?.status, 'ready');
   });
 
   test('oversized or unsupported previews fail without a transport call; mismatched bytes are rejected', async () => {
@@ -211,12 +283,10 @@ describe('lazy loader', () => {
     const first = swapPrefetch(loader, [a!, b!], []);
     assert.deepEqual(port.requested, [a!.digest, b!.digest]);
     const second = swapPrefetch(loader, [b!, c!], first);
-    await tick();
     assert.deepEqual(port.requested, [a!.digest, b!.digest, c!.digest], 'the overlapping digest is not re-requested');
     assert.deepEqual(port.aborted, [a!.digest], 'only the digest that left the window is aborted');
     assert.deepEqual([loader.stats().started, loader.stats().aborted], [3, 1]);
     swapPrefetch(loader, [], second);
-    await tick();
     assert.deepEqual([...port.aborted].sort(), [a!.digest, b!.digest, c!.digest].sort());
   });
 
@@ -224,10 +294,11 @@ describe('lazy loader', () => {
     let resolve: (value: string) => void = () => {};
     const loader = new LazyLoader<string>({ concurrency: 1, retain: 5 });
     const seen: LoadState<string>[] = [];
-    const release = loader.subscribe({ key: 'k', priority: 'visible', load: () => new Promise((done) => { resolve = done; }) }, (state) => seen.push(state));
+    const result = new Promise<string>((done) => { resolve = done; });
+    const release = loader.subscribe({ key: 'k', priority: 'visible', load: () => result }, (state) => seen.push(state));
     release();
     resolve('late');
-    await tick();
+    await result;
     assert.equal(seen.length, 0);
     assert.equal(loader.peek('k'), undefined);
     assert.equal(loader.stats().aborted, 1);
