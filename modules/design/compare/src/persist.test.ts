@@ -21,6 +21,19 @@ describe('hq.design.comparison/v1 layout document', () => {
     if (parsed.status === 'ok') expect(serializeComparison(parsed.state)).toBe(raw);
   });
 
+  it('reopens tall imported PNGs and build DPRs without relaxing live viewport limits', () => {
+    for (const viewport of [{ w: 400, h: 32_768, dpr: 1 }, { w: 320, h: 640, dpr: 16 }]) {
+      const saved = JSON.parse(serializeComparison(state));
+      Object.assign(saved.panels[0], { viewport, presetId: null });
+      expect(parseComparison(JSON.stringify(saved)).status).toBe('ok');
+      Object.assign(saved.panels[1], { viewport, presetId: null });
+      expect(parseComparison(JSON.stringify(saved)).status).toBe('invalid');
+    }
+    const oversized = JSON.parse(serializeComparison(state));
+    Object.assign(oversized.panels[0], { viewport: { w: 32_769, h: 40, dpr: 1 }, presetId: null });
+    expect(parseComparison(JSON.stringify(oversized)).status).toBe('invalid');
+  });
+
   it('rejects moving version aliases, unknown fields and malformed values', () => {
     const doc = JSON.parse(serializeComparison(state));
     const variants: Array<(value: any) => void> = [

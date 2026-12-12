@@ -7,6 +7,7 @@ import { toastStore } from '@hq/ui';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { createElement } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { OverlayFrame, StaticCapture } from './contract.ts';
 import { createCompareController, type CompareController } from './controller.ts';
 import { createFakeCaptureImages, createFakeCatalog, createFakePreview, createFakeStorage, sampleCatalogData } from './fakes.ts';
 import { comparisonId, panelId, projectId, versionId } from './ids.ts';
@@ -201,6 +202,55 @@ describe('optional crossfade', () => {
   const amount = () => screen.getByRole('slider', { name: 'Crossfade amount' }) as HTMLInputElement;
   const sources = () => [...document.querySelectorAll<HTMLImageElement>('.cmp-capture')].map((image) => image.src);
 
+  it('selects exact imported stills with repeated labels and unknown times across all four layouts and crossfade', async () => {
+    const data = sampleCatalogData();
+    const versions = data.versions.slice(0, 3).map((version, index) => {
+      const { captureId, captureDigest, versionId, viewport } = version.captures[0];
+      const capture: StaticCapture = { kind: 'static-capture', captureId, captureDigest, versionId, viewport,
+        origin: 'imported', fixture: false, route: '/home?tab=1', state: '#cart', mediaType: 'image/png' };
+      return { ...version, label: 'Preview', ordinal: index + 1, captures: [capture] };
+    });
+    const preview = createFakePreview();
+    const controller = createCompareController(createComparison(comparisonId('imports'), projectId('sample-project'), [
+      { id: a, role: 'baseline', source: staticSource(versions[0].captures[0]), viewport: phone },
+      { id: b, role: 'candidate', source: liveSource(data.versions[3]), viewport: phone },
+    ]), { catalog: createFakeCatalog({ ...data, versions: [...versions, data.versions[3]] }), preview, captures: createFakeCaptureImages() });
+    await show(controller);
+    const selects = screen.getAllByLabelText('Version') as HTMLSelectElement[];
+    expect([...selects[0].options].slice(0, 3).map((item) => item.textContent)).toEqual(
+      [1, 2, 3].map((ordinal) => `Home · v${ordinal} · Preview · Imported PNG`));
+    fireEvent.change(selects[1], { target: { value: 'home-v2' } });
+    await settle();
+    expect(controller.getSnapshot().comparison.panels[1].source).toEqual(staticSource(versions[1].captures[0]));
+    expect(document.querySelectorAll('[data-capture-origin="imported"]')).toHaveLength(2);
+    const first = document.querySelector<HTMLElement>('[data-panel-id="a"]')!;
+    fireEvent.click(within(first).getByRole('button', { name: /Details/ }));
+    expect(first.querySelector('[data-evidence="imported-capture"]')?.textContent).toContain('capture time unknown');
+    expect(first.querySelector('.cmp-route')?.textContent).toBe('/home?tab=1#cart');
+    expect(within(first).getByLabelText('Source').querySelector<HTMLOptionElement>('[value="live-preview"]')?.disabled).toBe(true);
+    const original = sources();
+    expect(original).toHaveLength(2);
+    fireEvent.click(button('Matrix'));
+    expect(document.querySelector('[data-version="home-v2"]')?.textContent).toContain('v2 · Preview · Imported PNG');
+    fireEvent.click(button('Before / after'));
+    expect(sources()).toEqual([original[0]]);
+    fireEvent.click(side(/^After/));
+    expect(sources()).toEqual([original[1]]);
+    fireEvent.click(button('Swipe'));
+    expect(sources()).toEqual(original);
+    fireEvent.click(button('Crossfade'));
+    expect(amount().value).toBe('50');
+    expect(sources()).toEqual(original);
+    expect(document.querySelectorAll('[data-capture-origin="imported"]')).toHaveLength(2);
+    expect(document.querySelector('[data-layer="candidate"]')?.getAttribute('data-version-id')).toBe('home-v2');
+    fireEvent.change(screen.getByLabelText('Candidate version'), { target: { value: 'home-v3' } });
+    await settle();
+    expect(button('Crossfade').getAttribute('aria-pressed')).toBe('false');
+    expect(controller.getSnapshot().comparison.panels[1].source).toEqual(staticSource(versions[2].captures[0]));
+    expect(sources()[1]).not.toBe(original[1]);
+    expect(sources()[0]).toBe(original[0]);
+  });
+
   it('keeps exact sources and annotation slots in the default view and supports manual blends with reduced motion', async () => {
     const controller = sample();
     const tools: boolean[] = [];
@@ -326,6 +376,29 @@ describe('optional crossfade', () => {
 });
 
 describe('version choices and frame size', () => {
+  it('uses the captured scroll for document overlays without stretching a viewport shot or scrolling into missing pixels', async () => {
+    const data = sampleCatalogData();
+    const scroll = { x: 12.5, y: 300.25 };
+    const contentSize = { width: 450, height: 3000 };
+    const capturedAt = '2026-01-01T01:02:03Z';
+    const capture = { ...data.versions[0].captures[0], fixture: false, scroll, contentSize, capturedAt };
+    const version = { ...data.versions[0], captures: [capture] };
+    const controller = createCompareController(createComparison(comparisonId('viewport'), projectId('sample-project'), [
+      { id: a, role: 'baseline', source: staticSource(capture), viewport: phone },
+    ]), { catalog: createFakeCatalog({ ...data, versions: [version] }), captures: {
+      async readCapture() { return { src: 'data:image/png;base64,AA==', imageSize: { width: phone.w, height: phone.h } }; },
+    } });
+    const frames: OverlayFrame[] = [];
+    await show(controller, { renderOverlay: (frame) => { frames.push(frame); return null; } });
+    expect(frames.at(-1)).toMatchObject({ versionId: 'home-v1', scroll, contentSize, capturedAt, captureDigest: capture.captureDigest });
+    expect(document.querySelector<HTMLElement>('.cmp-overlay')?.style.transform).toBe('translate(-12.5px, -300.25px)');
+    expect(document.querySelector<HTMLElement>('.cmp-source')?.style.height).toBe('844px');
+    expect(document.querySelector<HTMLImageElement>('.cmp-capture')?.height).toBe(844);
+    act(() => controller.scroll(a, { x: 40, y: 90 }));
+    expect(controller.getSnapshot().comparison.panels[0].scroll).toEqual({ x: 0, y: 0 });
+    expect(frames.at(-1)?.scroll).toEqual(scroll);
+  });
+
   it('disambiguates same-day choices by view and exact id and prevents adding a missing capture without a preview', async () => {
     const data = sampleCatalogData();
     const versions = data.versions.map((v, i) => ({ ...v, label: 'First pass', createdAt: data.versions[0].createdAt,

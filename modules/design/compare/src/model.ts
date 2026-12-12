@@ -5,7 +5,7 @@
 import type { ContentSize, ScrollPosition, StaticCapture, VersionSummary, Viewport } from './contract.ts';
 import type { CaptureId, ComparisonId, PanelId, ProjectId, VersionId } from './ids.ts';
 import { clampScroll, clampWidth, DEFAULT_PANEL_WIDTH, mapScroll, scrollRange } from './geometry.ts';
-import { presetById, presetFor, sameViewport } from './presets.ts';
+import { parseViewport, presetById, presetFor, sameViewport } from './presets.ts';
 
 /** A panel always names one exact version. There is no "latest" source kind. */
 export type PanelSource =
@@ -69,6 +69,18 @@ function makePanel(init: PanelInit): Panel {
 
 export function staticSource(capture: StaticCapture): PanelSource {
   return { kind: 'static-capture', versionId: capture.versionId, captureId: capture.captureId, captureDigest: capture.captureDigest };
+}
+
+/** The pin identifies both the version and its exact capture at the saved viewport. */
+export function matchesPin(panel: Panel, capture: StaticCapture): boolean {
+  const { source } = panel;
+  return source.kind === 'static-capture' && source.versionId === capture.versionId && source.captureId === capture.captureId
+    && source.captureDigest === capture.captureDigest && sameViewport(panel.viewport, capture.viewport);
+}
+
+/** Imported files provide a still image only, even when selected in a panel that was previously live. */
+export function isImported(version: VersionSummary): boolean {
+  return version.captures.some((capture) => capture.origin === 'imported');
 }
 
 export function liveSource(version: VersionSummary): PanelSource {
@@ -176,28 +188,29 @@ export function selectCapture(state: ComparisonState, id: PanelId, capture: Stat
   if (index === -1) return fail(state, 'unknown-panel');
   const panel = state.panels[index];
   const source = staticSource(capture);
-  if (panel.source.kind === 'static-capture' && panel.source.versionId === capture.versionId && panel.source.captureId === capture.captureId
-    && panel.source.captureDigest === capture.captureDigest && sameViewport(panel.viewport, capture.viewport)) return ok(state);
+  if (matchesPin(panel, capture)) return ok(state);
   return ok(replacePanel(state, index, {
     ...panel, source, viewport: capture.viewport, presetId: presetFor(capture.viewport)?.id ?? null, scroll: ORIGIN,
   }));
 }
 
 /**
- * Bind a panel to an exact version, keeping its source mode. In static mode the
+ * Bind a panel to an exact version, keeping its source mode when available. In static mode the
  * capture at the panel's current viewport is preferred, else the version's first capture.
  */
 export function selectVersion(state: ComparisonState, id: PanelId, version: VersionSummary, mode?: PanelSource['kind']): Outcome {
   const index = indexOf(state, id);
   if (index === -1) return fail(state, 'unknown-panel');
   const panel = state.panels[index];
-  const kind = mode ?? panel.source.kind;
+  const kind = isImported(version) ? 'static-capture' : mode ?? panel.source.kind;
   if (kind === 'live-preview') {
     const source = liveSource(version);
     const current = panel.source;
     if (current.kind === 'live-preview' && source.kind === 'live-preview' && current.versionId === source.versionId
       && current.route === source.route && current.state === source.state) return ok(state);
-    return ok(replacePanel(state, index, { ...panel, source, scroll: ORIGIN }));
+    const fallback = parseViewport(panel.viewport) === null ? presetById('phone') : null;
+    return ok(replacePanel(state, index, { ...panel, source, scroll: ORIGIN,
+      ...(fallback ? { viewport: fallback.viewport, presetId: fallback.id } : {}) }));
   }
   const captures = version.captures;
   if (captures.some((capture) => capture.versionId !== version.versionId)) return fail(state, 'capture-version-mismatch');
@@ -222,6 +235,7 @@ export function matchViewports(state: ComparisonState, leaderId: PanelId): Outco
   let next = state;
   for (const panel of state.panels) {
     if (panel.id === leaderId || sameViewport(panel.viewport, leader.viewport)) continue;
+    if (parseViewport(leader.viewport) === null) { skipped.push(panel.id); continue; }
     const outcome = setViewport(next, panel.id, leader.viewport);
     if (outcome.ok) next = outcome.state;
     else skipped.push(panel.id);

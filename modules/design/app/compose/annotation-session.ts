@@ -10,7 +10,7 @@ import { splitCaptureLocation } from './capture-location.ts';
  *     which is based on which, or what a mark belongs to; marks always carry the exact version id.
  * Only a version that names its capture by digest can be annotated: an annotation anchor requires one.
  */
-import type { ProjectContent, VersionRecord } from '../../projects/src/content.ts';
+import type { CaptureBinding, ProjectContent, VersionRecord } from '../../projects/src/content.ts';
 import { versionId as annotationVersionId, type SourceFrame, type VersionId as AnnotationVersionId } from '../../annotations/src/contract.ts';
 import type { AnnotationController } from '../../annotations/src/controller.ts';
 import { designFailure, DesignOperationError, type DesignFailureContext } from './errors.ts';
@@ -22,9 +22,11 @@ export const ANNOTATIONS_OPEN: DesignFailureContext = { section: 'annotations', 
 const MAX_DEFAULT_PROBES = 20;
 const MAX_CHOICES = 200;
 
+export type SavedCaptureFrame = SourceFrame & Pick<CaptureBinding, 'contentSize' | 'capturedAt'>;
+
 export interface AnnotationTarget {
   readonly version: AnnotationVersionId;
-  readonly frame: SourceFrame;
+  readonly frame: SavedCaptureFrame;
   /** Verified thumbnail of the version, or null when it has none or none was read. A thumbnail, not the capture. */
   readonly thumbnailUrl: string | null;
   /** The stored capture image as a verified `data:` URL, or null when its bytes are not stored on this device. */
@@ -73,10 +75,15 @@ const digestOf = (version: VersionRecord): string | null => {
 };
 
 /** Live frames keep the path and search in `route` and the hash in `state`; a saved version stores them joined. */
-export function frameFor(version: VersionRecord, digest: string): SourceFrame {
+export function frameFor(version: VersionRecord, digest: string): SavedCaptureFrame {
   const id = annotationVersionId(version.id);
+  const { route, viewport, scroll, contentSize, capturedAt } = version.capture;
   return {
-    versionId: id, ...splitCaptureLocation(version.capture.route), viewport: version.capture.viewport, scroll: { x: 0, y: 0 }, captureDigest: digest,
+    versionId: id, ...splitCaptureLocation(route), viewport, captureDigest: digest,
+    // SourceFrame requires an origin. Legacy images keep their local coordinate system.
+    scroll: scroll ?? { x: 0, y: 0 },
+    ...(contentSize ? { contentSize } : {}),
+    ...(capturedAt ? { capturedAt } : {}),
   };
 }
 

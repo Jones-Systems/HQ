@@ -55,6 +55,44 @@ describe('project content', () => {
     assert.doesNotThrow(() => assertAppendOnly(first, second));
   });
 
+  test('round-trips optional capture facts in v1 without supplying or rewriting legacy observations', () => {
+    const binding = { ...capture('/'), captureDigest: `sha256:${'a'.repeat(64)}` };
+    const legacy = addVersion(twoViews(), { id: versionId('old'), viewId: HOME, label: 'Old', capture: binding, origin: 'owner-created' }, NOW);
+    const prior = JSON.stringify(legacy.versions[0]);
+    const observed = { ...binding, scroll: { x: 4.25, y: 117.5 }, contentSize: { w: 1500, h: 2250 },
+      capturedAt: '2025-12-31T23:59:58.123456Z' };
+    const extended = addVersion(legacy, { id: versionId('new'), viewId: HOME, label: 'New', capture: observed, origin: 'owner-created' }, NOW);
+    const read = parseProjectContent(JSON.parse(JSON.stringify(extended)));
+    assert.equal(read.status, 'ok');
+    assert.equal(JSON.stringify(read.content.versions[0]), prior);
+    assert.deepEqual(read.content.versions[1]!.capture, observed);
+    const saved = read.content.versions[1]!.capture;
+    assert.ok(Object.isFrozen(saved.scroll) && Object.isFrozen(saved.contentSize));
+    assert.doesNotThrow(() => assertAppendOnly(legacy, read.content));
+    assert.throws(() => assertAppendOnly(read.content, { ...read.content, versions: [
+      read.content.versions[0]!, { ...read.content.versions[1]!, capture: { ...saved, capturedAt: NOW } },
+    ] }), VersionMutationError);
+  });
+
+  test('accepts partial observations but refuses invalid timestamps, shapes, ranges and unbound metadata', () => {
+    const base = capture('/');
+    const bound = { ...base, captureDigest: `sha256:${'b'.repeat(64)}` };
+    const document = addVersion(twoViews(), { id: versionId('one'), viewId: HOME, label: 'One', capture: bound, origin: 'owner-created' }, NOW);
+    const parse = (binding: unknown) => parseProjectContent({ ...document, versions: [{ ...document.versions[0], capture: binding }] });
+    for (const facts of [{ capturedAt: NOW }, { contentSize: { w: 1440, h: 1900 } }, { scroll: { x: 0, y: 20 } }]) {
+      const result = parse({ ...bound, ...facts });
+      assert.equal(result.status, 'ok');
+      assert.deepEqual(result.content.versions[0]!.capture, { ...bound, ...facts });
+      assert.equal(parse({ ...base, ...facts }).status, 'invalid');
+    }
+    for (const bad of [
+      { capturedAt: '2025-02-29T00:00:00Z' }, { capturedAt: '2026-01-01' }, { capturedAt: 0 }, { capturedAt: null },
+      { contentSize: { w: 0, h: 900 } }, { contentSize: { w: 1440, h: Infinity } }, { contentSize: { w: 1440, h: 900, dpr: 2 } },
+      { contentSize: { w: 1440, h: 900 }, scroll: { x: 0, y: 200 } }, { scroll: { x: 0, y: -1 } },
+      { scroll: { x: NaN, y: 1 } }, { scroll: { x: 0, y: 0, extra: true } }, { scroll: { y: 0 } }, { extent: 'full' },
+    ]) assert.equal(parse({ ...bound, ...bad }).status, 'invalid', JSON.stringify(bad));
+  });
+
   test('append-only guard refuses edited, removed or reordered versions', () => {
     let content = addVersion(twoViews(), { id: versionId('v-1'), viewId: HOME, label: 'First', capture: capture('/'), origin: 'owner-created' }, NOW);
     content = addVersion(content, { id: versionId('v-2'), viewId: HOME, label: 'Second', capture: capture('/'), origin: 'owner-created' }, NOW);

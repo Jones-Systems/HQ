@@ -8,6 +8,7 @@ import type { PanelRole, PanelSource } from './model.ts';
 import { describeViewport } from './presets.ts';
 
 export type EvidenceClass =
+  | 'imported-capture' | 'sample-capture'
   | 'browser-capture' | 'native-device-capture' | 'native-simulator-capture'
   | 'live-preview' | 'live-preview-fake' | 'unresolved';
 
@@ -23,12 +24,19 @@ export interface SourceLabel {
 export const ROLE_LABELS: Readonly<Record<PanelRole, string>> = { baseline: 'Baseline', candidate: 'Candidate', reference: 'Reference' };
 
 const ORIGIN_TEXT: Readonly<Record<StaticCapture['origin'], { evidence: EvidenceClass; text: string }>> = {
+  'sample': { evidence: 'sample-capture', text: 'Sample capture' },
+  'imported': { evidence: 'imported-capture', text: 'Imported PNG' },
   'browser': { evidence: 'browser-capture', text: 'Browser capture' },
   'native-device': { evidence: 'native-device-capture', text: 'Native device capture' },
   'native-simulator': { evidence: 'native-simulator-capture', text: 'Native simulator capture' },
 };
 
-export function formatCapturedAt(iso: string): string {
+export function captureOriginLabel(capture: StaticCapture): string {
+  return capture.fixture ? 'Sample capture' : ORIGIN_TEXT[capture.origin].text;
+}
+
+export function formatCapturedAt(iso?: string): string {
+  if (iso === undefined) return 'capture time unknown';
   const date = new Date(iso);
   if (Number.isNaN(date.getTime())) return 'capture time unknown';
   return `${date.toISOString().slice(0, 16).replace('T', ' ')} UTC`;
@@ -41,6 +49,7 @@ export function labelStatic(capture: StaticCapture | null): SourceLabel {
   const origin = ORIGIN_TEXT[capture.origin];
   const caveats: string[] = ['Frozen bytes: shows the version as captured, not as it renders now.'];
   if (capture.origin === 'browser') caveats.push('Browser capture; not native evidence.');
+  if (capture.origin === 'imported') caveats.push('The source device and rendering environment are unverified.');
   if (capture.origin === 'native-simulator') caveats.push('Simulator capture; not device evidence.');
   if (capture.fixture) caveats.push('Synthetic fixture.');
   return {

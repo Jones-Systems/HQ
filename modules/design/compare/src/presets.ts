@@ -23,12 +23,15 @@ export const VIEWPORT_PRESETS: readonly ViewportPreset[] = Object.freeze(
 export const MAX_VIEWPORT_EDGE = 10_000;
 export const MAX_DPR = 8;
 
-export function parseViewport(value: unknown): Viewport | null {
+export function parseViewport(value: unknown, kind: 'static-capture' | 'live-preview' = 'live-preview'): Viewport | null {
   if (typeof value !== 'object' || value === null || Array.isArray(value)) return null;
   const { w, h, dpr, ...rest } = value as Record<string, unknown>;
   if (Object.keys(rest).length > 0) return null;
-  const edge = (n: unknown): n is number => Number.isInteger(n) && (n as number) >= 1 && (n as number) <= MAX_VIEWPORT_EDGE;
-  if (!edge(w) || !edge(h) || typeof dpr !== 'number' || !Number.isFinite(dpr) || dpr <= 0 || dpr > MAX_DPR) return null;
+  // PNG imports can be 32,768 px wide or tall. A build manifest can specify a DPR up to 16.
+  const maxEdge = kind === 'static-capture' ? 32_768 : MAX_VIEWPORT_EDGE;
+  const maxDpr = kind === 'static-capture' ? 16 : MAX_DPR;
+  const edge = (n: unknown): n is number => Number.isInteger(n) && (n as number) >= 1 && (n as number) <= maxEdge;
+  if (!edge(w) || !edge(h) || typeof dpr !== 'number' || !Number.isFinite(dpr) || dpr <= 0 || dpr > maxDpr) return null;
   return { w, h, dpr };
 }
 

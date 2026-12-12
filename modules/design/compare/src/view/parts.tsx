@@ -1,10 +1,11 @@
 /** Pieces the side-by-side panels and the swipe stage share. */
 import { Button, InlineNotice, Skeleton, type ButtonProps } from '@hq/ui';
 import { useId, useLayoutEffect, useState, type ReactNode } from 'react';
-import type { OverlayFrame, PreviewSession, SyntheticBlock, VersionSummary, Viewport, ViewSummary } from '../contract.ts';
+import type { OverlayFrame, PreviewSession, StaticCapture, SyntheticBlock, VersionSummary, Viewport, ViewSummary } from '../contract.ts';
 import type { PanelRuntime } from '../controller.ts';
 import { fitScale, stageScale } from '../geometry.ts';
-import type { Panel } from '../model.ts';
+import { captureOriginLabel } from '../labels.ts';
+import { matchesPin, type Panel } from '../model.ts';
 
 export const chain = (...names: ReadonlyArray<string | false | null | undefined>): string => names.filter(Boolean).join(' ');
 
@@ -34,14 +35,25 @@ export function Chevron({ open }: { readonly open: boolean }) {
     strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" data-open={open}><path d="m4 6 4 4 4-4" /></svg>;
 }
 
+export function CaptureTag({ capture }: { readonly capture?: StaticCapture | null }) {
+  if (!capture) return null;
+  return <span className="cmp-chip cmp-origin" data-capture-origin={capture.fixture ? 'sample' : capture.origin}>
+    {captureOriginLabel(capture)}
+  </span>;
+}
+
 /** Display-only names. Many views share a “First pass”, sometimes even the same creation date. */
 export function labelVersions(versions: readonly VersionSummary[], views: readonly ViewSummary[] = []): readonly VersionSummary[] {
   const names = new Map(views.map((view) => [view.viewId, view.name]));
   const counts = new Map<string, number>();
   for (const { label } of versions) counts.set(label, (counts.get(label) ?? 0) + 1);
-  const labels = versions.map(({ label, viewId, createdAt }) => {
-    if (counts.get(label) === 1) return label;
+  const labels = versions.map(({ label, viewId, createdAt, ordinal, captures }) => {
     const name = names.get(viewId);
+    if (ordinal !== undefined) {
+      const origin = captures.length === 1 ? ` · ${captureOriginLabel(captures[0]!)}` : '';
+      return `${name && name !== label ? `${name} · ` : ''}v${ordinal} · ${label}${origin}`;
+    }
+    if (counts.get(label) === 1) return label;
     return name ? `${name} · ${label}` : `${label} (${createdAt.slice(0, 10)})`;
   });
   counts.clear();
@@ -118,14 +130,22 @@ export function useStageScale(viewport: Viewport, panelWidth: number, actualSize
 
 /** The exact frame an overlay slot is handed: source CSS pixels plus the fit scale. Null until the panel has content. */
 export function buildFrame(panel: Panel, runtime: PanelRuntime | undefined, scale: number): OverlayFrame | null {
-  const content = runtime?.contentSize ?? null;
-  if (runtime?.version == null || content === null) return null;
+  if (runtime?.status !== 'ready' || runtime.version?.versionId !== panel.source.versionId) return null;
+  const capture = runtime.capture;
+  if (panel.source.kind === 'static-capture' && (!capture || !matchesPin(panel, capture))) return null;
+  const size = runtime.imageSize;
+  // Legacy records only need a local drawing box. This fallback never becomes a document measurement.
+  const content = runtime.contentSize ?? (size && {
+    width: size.width + (capture?.scroll?.x ?? 0), height: size.height + (capture?.scroll?.y ?? 0),
+  });
+  if (!content) return null;
   return {
     panelId: panel.id, versionId: panel.source.versionId, sourceKind: panel.source.kind,
     route: panel.source.kind === 'live-preview' ? panel.source.route : (runtime.capture?.route ?? runtime.version.route),
     state: panel.source.kind === 'live-preview' ? panel.source.state : (runtime.capture?.state ?? runtime.version.state),
-    viewport: panel.viewport, scroll: panel.scroll, contentSize: content, scale,
+    viewport: panel.viewport, scroll: capture?.scroll ?? panel.scroll, contentSize: content, scale,
     captureDigest: panel.source.kind === 'static-capture' ? panel.source.captureDigest : null,
+    ...(capture?.capturedAt ? { capturedAt: capture.capturedAt } : {}),
   };
 }
 
@@ -137,9 +157,9 @@ export function Surface({ panel, runtime, frame, renderHostSurface, label }: {
   readonly renderHostSurface?: (session: PreviewSession, frame: OverlayFrame) => ReactNode;
   readonly label: string;
 }) {
-  const content = runtime.contentSize!;
+  const content = runtime.imageSize ?? frame.contentSize;
   if (panel.source.kind === 'static-capture' && runtime.imageSrc != null) {
-    return <img className="cmp-capture" src={runtime.imageSrc} width={content.width} height={content.height}
+    return <img className="cmp-capture" src={runtime.imageSrc} width={content.width} height={content.height} style={content}
       alt={`Static capture of ${label}`} draggable={false} />;
   }
   if (runtime.session == null) return null;
