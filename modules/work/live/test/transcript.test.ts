@@ -162,6 +162,125 @@ describe('golden recovery mapping through the replay route', () => {
   });
 });
 
+describe('refusals and edge answers (exchanges 28-38)', () => {
+  const create = exchange('03-create');
+  const errorsOf = (ex: Exchange) => (ex.response.body as { errors: unknown }).errors;
+
+  it('28-29: a missing item returns 404 and a failed write frees its request ID', async () => {
+    const read = exchange('28-item-not-found');
+    expect(encodeCall('item', { id: 'missing001' })).toEqual({ method: read.request.method, path: read.request.path, body: '', requestIdHeader: null });
+    expect(read.response.status).toBe(404);
+    expect(decodeItemBody(read.response.body)).toBeNull();
+    const t = strictTransport([{ exchange: exchange('01-version') }, { exchange: exchange('29-mutation-not-found') }]);
+    const { port, ledger } = createPlannerLive(t.transport);
+    await port.version();
+    expect(await failure(port.setArchived('missing001', 1, true, 'contract-missing'))).toEqual({ kind: 'not_found' });
+    expect(ledger.intent('contract-missing')).toBeNull();
+    expect(t.remaining()).toBe(0);
+  });
+
+  it('30: local and remote validation report the same invalid HQ target', async () => {
+    const ex = exchange('30-reference-target-validation');
+    // parseReference rejects a version-2 target before anything is sent, so the recorded request bytes are not reproduced.
+    const local = strictTransport([{ exchange: exchange('01-version') }]);
+    const refusing = createPlannerLive(local.transport);
+    await refusing.port.version();
+    expect(await failure(refusing.port.create(fieldsOf(ex) as never, 'contract-target'))).toEqual({ kind: 'invalid', errors: errorsOf(ex) });
+    expect(local.calls.map((call) => call.route)).toEqual(['version']);
+    const t = strictTransport([{ exchange: exchange('01-version') }, { route: 'create', respond: answer(ex) }]);
+    const { port, ledger } = createPlannerLive(t.transport);
+    await port.version();
+    expect(await failure(port.create(fieldsOf(create) as never, 'contract-target'))).toEqual({ kind: 'invalid', errors: errorsOf(ex) });
+    expect(ledger.intent('contract-target')).toBeNull();
+    expect(t.remaining()).toBe(0);
+  });
+
+  it('31: a settings value out of range is sent as recorded and the 400 maps to invalid', async () => {
+    const ex = exchange('31-settings-validation');
+    const t = strictTransport([{ exchange: exchange('01-version') }, { exchange: ex }]);
+    const { port, ledger } = createPlannerLive(t.transport);
+    await port.version();
+    expect(await failure(port.updateSettings({ stale_days: 0 } as Settings, 'contract-bad-settings'))).toEqual({ kind: 'invalid', errors: errorsOf(ex) });
+    expect(ledger.intent('contract-bad-settings')).toBeNull();
+    expect(t.remaining()).toBe(0);
+  });
+
+  // Exchanges 32 and 33 refuse the same patch, for a missing X-Planning-Request header and a wrong content type. The
+  // recorded bytes and X-Request-Id are reproduced; the headers a bridge adds are not part of the typed call.
+  it.each([
+    ['32-missing-planning-header', { kind: 'unavailable', reason: 'refused' }],
+    ['33-unsupported-media-type', { kind: 'invalid', errors: [{ field: 'body', message: 'Send application/json.' }] }],
+  ])('%s: a refused patch is a no-effect failure and frees its ID', async (name, expected) => {
+    const t = strictTransport([{ exchange: exchange('01-version') }, { exchange: exchange(name) }]);
+    const { port, ledger } = createPlannerLive(t.transport);
+    await port.version();
+    expect(await failure(port.patch(ID, 6, { title: 'Refused' }, 'contract-refused'))).toEqual(expected);
+    expect(ledger.intent('contract-refused')).toBeNull();
+    expect(t.remaining()).toBe(0);
+  });
+
+  it('34: a refused Host on a read is unavailable', async () => {
+    const t = strictTransport([{ exchange: exchange('34-bad-host') }]);
+    const { port } = createPlannerLive(t.transport);
+    expect(await failure(port.version())).toEqual({ kind: 'unavailable', reason: 'refused' });
+    expect(t.remaining()).toBe(0);
+  });
+
+  it('35: a body over the limit maps to invalid with no effect', async () => {
+    // The recorded request declares a length without sending a body, which a typed create cannot produce.
+    const t = strictTransport([{ exchange: exchange('01-version') }, { route: 'create', respond: answer(exchange('35-body-too-large')) }]);
+    const { port, ledger } = createPlannerLive(t.transport);
+    await port.version();
+    expect(await failure(port.create(fieldsOf(create) as never, 'contract-large'))).toEqual({ kind: 'invalid', errors: [{ field: 'body', message: 'Request body is too large.' }] });
+    expect(ledger.intent('contract-large')).toBeNull();
+    expect(t.remaining()).toBe(0);
+  });
+
+  const requestId = 'contract-create';
+  const intent = (sentAfterVersion: number, fields = fieldsOf(create)) => ({
+    v: 1, requestId, sentAfterVersion, call: { route: 'create', params: { requestId, fields } },
+  });
+
+  it('36: a refused lookup stays unknown when the store is at or ahead of the baseline', async () => {
+    // Work can only replay writes. Supply the recorded refusal for the unsupported GET target.
+    const t = strictTransport([
+      { exchange: exchange('01-version') },
+      { route: 'replay', respond: answer(exchange('36-replay-not-replayable')) },
+      { exchange: exchange('26-version') },
+    ]);
+    const { port, recovery, ledger } = createPlannerLive(t.transport);
+    await port.version();
+    expect(recovery.adoptIntent!(intent(0))).toBe(true);
+    expect(await failure(recovery.check(requestId))).toEqual({ kind: 'unknown', requestId });
+    expect(t.calls.map((call) => call.route)).toEqual(['version', 'replay', 'version']);
+    expect(t.calls[1]!.params).toMatchObject({ mode: 'lookup', requestId, sentAfterVersion: 0 });
+    expect(ledger.unresolved()).toEqual([requestId]);
+  });
+
+  it('37: a refused lookup reports store_changed after one version read confirms a lower version', async () => {
+    const t = strictTransport([
+      { exchange: exchange('01-version') },
+      { exchange: exchange('37-replay-unobserved-version') },
+      { exchange: exchange('26-version') },
+    ]);
+    const { port, recovery, ledger } = createPlannerLive(t.transport);
+    await port.version();
+    expect(recovery.adoptIntent!(intent(99))).toBe(true);
+    expect(await failure(recovery.check(requestId))).toEqual({ kind: 'replay_indeterminate', requestId, reason: 'store_changed' });
+    expect(t.calls.map((call) => call.route)).toEqual(['version', 'replay', 'version']);
+    expect(ledger.unresolved()).toEqual([requestId]);
+  });
+
+  it('38: reuse of an ID with different fields is rejected without probing the version', async () => {
+    const t = strictTransport([{ exchange: exchange('01-version') }, { exchange: exchange('38-replay-id-reuse') }]);
+    const { port, recovery } = createPlannerLive(t.transport);
+    await port.version();
+    expect(recovery.adoptIntent!(intent(0, { title: 'Different' }))).toBe(true);
+    expect(await failure(recovery.check(requestId))).toEqual({ kind: 'request_id_reused' });
+    expect(t.calls.map((call) => call.route)).toEqual(['version', 'replay']);
+  });
+});
+
 describe('the closed route list', () => {
   const WORK_PATHS = [
     /^GET \/api\/state$/u, /^GET \/api\/version$/u, /^GET \/api\/items\/[A-Za-z0-9_-]+$/u, /^GET \/api\/items\/[A-Za-z0-9_-]+\/history$/u,
@@ -169,13 +288,16 @@ describe('the closed route list', () => {
     /^PUT \/api\/settings$/u, /^POST \/api\/requests\/replay$/u,
   ];
   const isWorkPath = (method: string, path: string) => WORK_PATHS.some((p) => p.test(`${method} ${path}`));
-  const BATCH_OR_TRANSFER = ['15-batch-dry-run', '16-batch', '18-import-validation', '27-export'];
+  const BATCH_OR_TRANSFER = [
+    '15-batch-dry-run', '16-batch', '18-import-validation', '27-export',
+    '39-import-confirmation-required', '40-import-merge', '41-examples', '42-examples-present',
+  ];
 
   it('has exactly the eleven Work routes plus replay', () => {
     expect(WORK_ROUTES).toEqual(['state', 'version', 'item', 'history', 'create', 'patch', 'move', 'archive', 'restore', 'reviewed', 'settings', 'replay']);
   });
 
-  it('cannot reach batch, import or export, and covers every other recorded exchange', () => {
+  it('cannot reach batch, import, export or examples, and covers every other recorded exchange', () => {
     for (const name of exchangeNames()) {
       const { method, path } = exchange(name).request;
       expect([name, isWorkPath(method, path)]).toEqual([name, !BATCH_OR_TRANSFER.includes(name)]);
