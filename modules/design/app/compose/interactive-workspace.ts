@@ -10,10 +10,10 @@ import { CAPTURE_ACCEPT, persistCapture } from './capture-persistence.ts';
 import { jcsDigest } from '../../flows/src/jcs.ts';
 import { writeFlowRevision } from './flow-write.ts';
 import { createFlowRepository } from '../../flows/src/repository.ts';
-import { flowId, type FlowDocument } from '../../flows/src/contract.ts';
+import type { FlowDocument } from '../../flows/src/contract.ts';
 import { createFlowsStorage, createAnnotationsStorage, isStoreErrorCode, type WorkspaceRecords } from '../storage/index.ts';
 import type { RequestsEnvironment } from '../sections/requests/env.ts';
-import { appendCapturedScreen, savePreviewRequest, type ProposalSelection } from './interactive-authoring.ts';
+import { appendCapturedScreen, loadInteractiveFlow, savePreviewRequest, type ProposalSelection } from './interactive-authoring.ts';
 import type { DesignRuntimePorts, InteractiveCatalogItem } from './runtime-ports.ts';
 import { sameCanonical } from './canonical.ts';
 import { DesignBridgeError } from './bridge-documents.ts';
@@ -389,7 +389,7 @@ export function createInteractiveWorkspace(records: WorkspaceRecords | null, req
       update({ selected, flow: null, bookmark });
       const project = catalogProject(selected);
       ports.onSelectProject?.({ id: project.id, label: project.name, navigation: 'preserve-design' });
-      const existing = await flows?.load(flowId(`interactive-${selected.entry.sourceProjectId}`));
+      const existing = flows ? (await loadInteractiveFlow(flows, selected)).loaded : undefined;
       if (epoch !== lifecycle) return;
       if (existing && existing.status !== 'ok' && existing.status !== 'missing') throw new Error('Saved interactive flow is invalid or unsupported; it was not replaced.');
       const flow = existing?.status === 'ok' && String(existing.flow.projectId) === project.id ? existing.flow : null;
@@ -535,14 +535,13 @@ export function createInteractiveWorkspace(records: WorkspaceRecords | null, req
       const bound = await currentCapture(version);
       if (!bound || !flows) throw new Error('Capture the current frame before adding a screen.');
       const { capture, selected } = bound;
-      const id = flowId(`interactive-${selected.entry.sourceProjectId}`);
-      const loaded = await flows.load(id);
+      const { id, loaded } = await loadInteractiveFlow(flows, selected);
       if (loaded.status !== 'ok' && loaded.status !== 'missing') throw new Error('Saved interactive flow is invalid or unsupported. It was not replaced.');
       const current = loaded.status === 'ok' ? loaded.flow : null;
       if (current && String(current.projectId) !== catalogProject(selected).id) throw new Error('Saved interactive flow belongs to a different project.');
       if (state.capture !== capture) throw new Error('The capture changed. Check the current screen before adding it.');
       update({ flow: current });
-      const flow = appendCapturedScreen(current, selected, capture, bound.version, next('screen'));
+      const flow = appendCapturedScreen(current, selected, capture, bound.version, next('screen'), id);
       const digest = await jcsDigest(flow);
       if (state.capture !== capture) throw new Error('The capture changed. Check the current screen before adding it.');
       // Flows read the project's saved flows; tell them after the write, and after one whose result is unknown.

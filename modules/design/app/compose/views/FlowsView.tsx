@@ -4,7 +4,7 @@ import { animateElement, Button, Dialog, InlineNotice, Portal, Select, useReduce
 import { itemIdOf, itemSub } from '../../../ui/src/navigation.ts';
 import type { DesignSectionProps } from '../../../ui/contract.ts';
 import type { FlowDocument, Screen, ScreenId } from '../../../flows/src/contract.ts';
-import { flowId } from '../../../flows/src/contract.ts';
+import { loadInteractiveFlow } from '../interactive-authoring.ts';
 import { FlowsWorkspace, parseFlowMode, type FlowMode, type FlowsUi } from '../../../flows/src/views.ts';
 import '../../../flows/src/flows.css';
 import '../../../flows/src/flow-authoring.css';
@@ -147,7 +147,7 @@ function FlowLibrary({ context, navigate, workspace, state, surface, sub, subExp
     const candidates = live.items.filter((item) => catalogProject(item).id !== context.id && interactiveTarget(item) !== null);
     void Promise.all(candidates.map(async (item) => {
       try {
-        const loaded = await repository.load(flowId(`interactive-${item.entry.sourceProjectId}`));
+        const { loaded } = await loadInteractiveFlow(repository, item);
         return loaded.status === 'ok' && String(loaded.flow.projectId) === catalogProject(item).id && loaded.flow.screens.length > 0 ? { item, flow: loaded.flow } : null;
       } catch { return null; }
     })).then((found) => { if (current) setElsewhere(found.filter((entry) => entry !== null)); });

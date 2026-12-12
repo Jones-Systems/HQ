@@ -1,13 +1,30 @@
 import type { CaptureRecord } from '@hq/contracts/preview';
 import type { AnnotationRef } from '../../annotations/src/contract.ts';
-import { FLOW_SCHEMA, flowId, projectId, screenId, versionId, type FlowDocument } from '../../flows/src/contract.ts';
+import { FLOW_SCHEMA, flowId, projectId, screenId, versionId, type FlowDocument, type FlowId } from '../../flows/src/contract.ts';
 import { routeName } from '../../flows/src/presentation.ts';
 import { parseFlow } from '../../flows/src/model.ts';
 import { LIMITS, parseAnnotationRef, parseEvidenceRef, parseSourceRef } from '../../requests/src/validate.ts';
 import type { RequestsEnvironment } from '../sections/requests/env.ts';
-import { sameCanonical } from './canonical.ts';
+import type { FlowRepository } from '../../flows/src/repository.ts';
+import { authoringDigest, sameCanonical } from './canonical.ts';
 import { flowScreenLocation } from './preview-navigation.ts';
 import { catalogProject, type InteractiveCatalogItem } from './runtime-ports.ts';
+
+/** Keep existing flows on their original keys. A new pairing gets its own flow
+ * even when another project already has a walkthrough of the same source. */
+export async function loadInteractiveFlow(repository: Pick<FlowRepository, 'load'>, item: InteractiveCatalogItem) {
+  const { hostId, rootId, sourceProjectId } = item.entry;
+  const project = catalogProject(item).id;
+  const original = flowId(`interactive-${sourceProjectId}`);
+  const existing = await repository.load(original);
+  if (existing.status === 'ok' ? String(existing.flow.projectId) === project
+    : existing.status !== 'missing' || project === String(sourceProjectId)) {
+    return { id: original, loaded: existing };
+  }
+  const digest = await authoringDigest({ hostId, rootId, sourceProjectId, project });
+  const id = flowId(`interactive-project-${digest.slice(7)}`);
+  return { id, loaded: await repository.load(id) };
+}
 
 export function flowScreenReason(flow: FlowDocument | null, capture: CaptureRecord, version: string): string | null {
   const location = capture.route + capture.state;
@@ -20,8 +37,7 @@ export function flowScreenReason(flow: FlowDocument | null, capture: CaptureReco
 
 /** The project binding compares the complete location. Flows appends the decoded state, so never repeat the fragment. */
 export function appendCapturedScreen(current: FlowDocument | null, selected: InteractiveCatalogItem, capture: CaptureRecord,
-  version: string, newId: string): FlowDocument {
-  const source = selected.entry.sourceProjectId;
+  version: string, newId: string, id: FlowId): FlowDocument {
   if (current && String(current.projectId) !== catalogProject(selected).id) throw new Error('Saved interactive flow belongs to a different project.');
   const blocked = flowScreenReason(current, capture, version);
   if (blocked) throw new Error(blocked);
@@ -36,7 +52,7 @@ export function appendCapturedScreen(current: FlowDocument | null, selected: Int
     ? routes.map((entry) => entry !== declaration || entry.states.includes(state) ? entry : { ...entry, states: [...entry.states, state] })
     : [...routes, { route, states: [state] }];
   // Reject bad input before attempting a write. A validation error is a known no-effect, not an uncertain save.
-  const result = parseFlow({ schema: FLOW_SCHEMA, id: flowId(`interactive-${source}`), projectId: projectId(catalogProject(selected).id),
+  const result = parseFlow({ schema: FLOW_SCHEMA, id, projectId: projectId(catalogProject(selected).id),
     title: current?.title ?? `${selected.entry.displayName} flow`, platform: current?.platform ?? 'web',
     start: current?.start ?? screen.id, routes: nextRoutes, screens: [...(current?.screens ?? []), screen], hotspots: current?.hotspots ?? [] });
   if (!result.ok) throw new Error('This screen cannot be saved in the flow. The existing flow is unchanged.');

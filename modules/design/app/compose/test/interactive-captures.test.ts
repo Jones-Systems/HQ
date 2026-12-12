@@ -314,7 +314,8 @@ test('an external pairing uses only its saved ID and changing the pairing invali
   assert.ok(version);
   assert.ok(await ui.comment(version, 'label', [{ x: 10, y: 10 }], 'Only in the second project'));
   await ui.addScreen();
-  assert.equal(String(ui.snapshot().flow?.projectId), second.id);
+  const secondFlow = ui.snapshot().flow;
+  assert.equal(String(secondFlow?.projectId), second.id);
   assert.equal((await f.workspace.readContent(first)).versions.length, 0);
   assert.equal((await f.workspace.readContent(second)).links[0]?.sourceProjectId, sourceProject);
   paired = { ...item, project: first };
@@ -327,6 +328,15 @@ test('an external pairing uses only its saved ID and changing the pairing invali
   assert.notEqual(ui.snapshot().version, version);
   assert.equal(ui.snapshot().annotations?.snapshot.editor.document.annotations.length, 0);
   assert.equal(ui.snapshot().flow, null);
+  await ui.addScreen();
+  assert.equal(ui.snapshot().error, null);
+  assert.equal(String(ui.snapshot().flow?.projectId), first.id);
+  assert.notEqual(ui.snapshot().flow?.id, secondFlow?.id);
+  assert.equal(ui.snapshot().flow?.screens[0]?.versionId, ui.snapshot().version);
+  paired = { ...item, project: second };
+  await ui.refresh();
+  await ui.select(ui.snapshot().items[0]!);
+  assert.deepEqual(ui.snapshot().flow, secondFlow, 'returning to the original pairing reopens its exact walkthrough');
   assert.equal((await f.workspace.readContent(first)).versions.length, 1);
   assert.deepEqual((await projectRegistry(f.records).list()).map(row => row.id), [first.id, second.id]);
   paired = { ...item, project: { id: 'missing', name: entry.displayName } };
