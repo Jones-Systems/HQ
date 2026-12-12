@@ -356,7 +356,7 @@ describe('hosted chrome', () => {
     await screen.findByRole('button', { name: 'Choose swipe' });
     expect(lastProps()).toEqual({ sectionId: 'compare', sub: 'matrix', subExplicit: false });
     expect(crumbOf()).toEqual(['Review', 'Compare', 'Matrix']);
-    await new Promise((done) => { setTimeout(done, 20); });
+    await new Promise((done) => { setTimeout(done, 0); });
     expect(navigated).toEqual([]);
     domain.deactivate();
     expect(storage.writes).toEqual([]);

@@ -15,7 +15,19 @@ const LABELS: Readonly<Record<RatingValue, string>> = { 1: 'Strongly dislike', 2
 afterEach(cleanup);
 
 const overall = (value: RatingValue) => screen.getByRole('radio', { name: `Overall: ${value}, ${LABELS[value]}` }) as HTMLInputElement;
-const checked = () => ([1, 2, 3, 4, 5] as const).filter((value) => overall(value).checked);
+const checked = () => {
+  const byValue = new Map<RatingValue, HTMLInputElement>();
+  for (const radio of screen.getAllByRole('radio') as HTMLInputElement[]) {
+    const label = radio.getAttribute('aria-label') ?? '';
+    for (const value of [1, 2, 3, 4, 5] as const) {
+      if (label === `Overall: ${value}, ${LABELS[value]}`) byValue.set(value, radio);
+    }
+  }
+  return ([1, 2, 3, 4, 5] as const).filter((value) => {
+    const radio = byValue.get(value) ?? overall(value);
+    return radio.checked;
+  });
+};
 const rated = (scope: typeof GENERAL | typeof PROJECT_A, id: string, value: RatingValue): TasteEvent => ({
   type: 'assessment.recorded', assessmentId: assessmentId(id), scope, subject: subject(SHARED), judgment: 'liking',
   target: { kind: 'overall' }, value, supersedes: null,

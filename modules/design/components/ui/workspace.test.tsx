@@ -24,14 +24,33 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-async function seed() {
-  const library = new ComponentLibrary(createMemoryStorage(), webCryptoDigest);
+type SeedTemplate = {
+  readonly snapshot: ReadonlyArray<readonly [string, string]>;
+  readonly button: Awaited<ReturnType<ComponentLibrary['saveSource']>>;
+  readonly buttonVariants: Awaited<ReturnType<ComponentLibrary['saveVariants']>>;
+};
+let seedTemplatePromise: Promise<SeedTemplate> | null = null;
+
+async function buildSeedTemplate(): Promise<SeedTemplate> {
+  const storage = createMemoryStorage();
+  const library = new ComponentLibrary(storage, webCryptoDigest);
   const button = await library.saveSource(SYNTHETIC_BUTTON);
   const buttonVariants = await library.saveVariants(button, { componentId: button.componentId, sourceRevision: 1, variants: SYNTHETIC_BUTTON_VARIANTS });
   const card = await library.saveSource(SYNTHETIC_CARD);
   await library.saveVariants(card, { componentId: card.componentId, sourceRevision: 1, variants: SYNTHETIC_CARD_VARIANTS });
   await library.saveDesignSystem(SYNTHETIC_SYSTEM);
   await library.saveMotionStudy(SYNTHETIC_MOTION);
+  const keys = await storage.listKeys('workspace', '');
+  const snapshot = keys.map((key) => [key, storage.raw(key)!] as const);
+  return { snapshot, button, buttonVariants };
+}
+
+async function seed() {
+  seedTemplatePromise ??= buildSeedTemplate();
+  const { snapshot, button, buttonVariants } = await seedTemplatePromise;
+  const storage = createMemoryStorage();
+  for (const [key, json] of snapshot) storage.tamper(key, json);
+  const library = new ComponentLibrary(storage, webCryptoDigest);
   return { library, button, buttonVariants };
 }
 

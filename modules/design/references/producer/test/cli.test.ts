@@ -6,10 +6,20 @@ import path from 'node:path';
 import { describe, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { AT, buildGallery, json, pointTo, png, tmp, write } from './fixtures.ts';
+import { runCli } from '../src/cli.ts';
 import { CONFIG_SCHEMA } from '../src/config.ts';
 
 const cli = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', 'src', 'cli.ts');
-const run = (...args: string[]) => spawnSync(process.execPath, [cli, ...args], { encoding: 'utf8', timeout: 60_000 });
+const runSubprocess = (...args: string[]) => spawnSync(process.execPath, [cli, ...args], { encoding: 'utf8', timeout: 60_000 });
+async function runInProcess(...args: string[]): Promise<{ status: number; stdout: string; stderr: string }> {
+  let stdout = '';
+  let stderr = '';
+  const status = await runCli(args, {
+    stdout: { write: (chunk: string) => { stdout += chunk; } },
+    stderr: { write: (chunk: string) => { stderr += chunk; } },
+  });
+  return { status, stdout, stderr };
+}
 
 /** A gallery where every free-text value, file name and directory name carries a sentinel. */
 async function sentinelGallery() {
@@ -33,7 +43,7 @@ async function sentinelGallery() {
 describe('command line', () => {
   test('prints aggregates and digests, and nothing from the source or the configuration', async () => {
     const built = await sentinelGallery();
-    const result = run(built.config);
+    const result = runSubprocess(built.config);
     assert.equal(result.status, 0, result.stderr);
     assert.equal(result.stderr, '');
     assert.doesNotMatch(result.stdout, /sentinel/iu);
@@ -49,8 +59,8 @@ describe('command line', () => {
 
   test('a second run reports unchanged with the same digest', async () => {
     const built = await sentinelGallery();
-    const first = JSON.parse(run(built.config).stdout);
-    const second = JSON.parse(run(built.config).stdout);
+    const first = JSON.parse((await runInProcess(built.config)).stdout);
+    const second = JSON.parse((await runInProcess(built.config)).stdout);
     assert.equal(second.sources[0].status, 'unchanged');
     assert.equal(second.sources[0].internalDigest, first.sources[0].internalDigest);
   });
@@ -59,7 +69,7 @@ describe('command line', () => {
     const built = await sentinelGallery();
     await fs.rm(path.join(built.root, 'A', 'release.json'));
     await write(path.join(built.root, 'A', 'release.json'), json({ schema: 'hq.producer.gallery-release/v9', release: 'A', generation: 1, catalog: 'SENTINEL-catalog.json', catalogDigest: 'SENTINEL' }));
-    const result = run(built.config);
+    const result = await runInProcess(built.config);
     assert.equal(result.status, 1);
     assert.equal(result.stdout, '');
     assert.doesNotMatch(result.stderr, /sentinel/iu);
@@ -72,7 +82,7 @@ describe('command line', () => {
     const bad = path.join(base, 'SENTINEL-bad.json');
     await write(bad, '{"schema":"SENTINEL-SCHEMA","outputRoot":"SENTINEL-OUT","sources":[]}');
     for (const args of [[bad], [path.join(base, 'SENTINEL-missing.json')], [], [bad, 'extra']]) {
-      const result = run(...args);
+      const result = await runInProcess(...args);
       assert.notEqual(result.status, 0);
       assert.equal(result.stdout, '');
       assert.doesNotMatch(result.stderr, /sentinel/iu);
@@ -84,7 +94,7 @@ describe('command line', () => {
     const built = await sentinelGallery();
     const link = path.join(built.base, 'link.json');
     await fs.symlink(built.config, link);
-    const result = run(link);
+    const result = await runInProcess(link);
     assert.equal(result.status, 1);
     assert.equal(JSON.parse(result.stderr).code, 'config-unreadable');
   });
@@ -93,7 +103,7 @@ describe('command line', () => {
     const built = await sentinelGallery();
     await fs.writeFile(path.join(built.root, 'A', 'images', 'home.png'), png('x'));
     await fs.chmod(path.join(built.root, 'A', 'images', 'home.png'), 0);
-    const result = run(built.config);
+    const result = runSubprocess(built.config);
     assert.doesNotMatch(result.stderr, /sentinel/iu);
     assert.doesNotMatch(result.stderr, /\bat\s.*\(.*:\d+:\d+\)/u);
   });

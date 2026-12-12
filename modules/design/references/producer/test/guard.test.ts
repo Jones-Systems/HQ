@@ -9,13 +9,16 @@ const producer = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..'
 const references = path.resolve(producer, '..');
 
 async function files(dir: string, accept: (name: string) => boolean, skip: (full: string) => boolean = () => false): Promise<string[]> {
+  const entries = await fs.readdir(dir, { withFileTypes: true });
+  const nested: Promise<string[]>[] = [];
   const out: string[] = [];
-  for (const entry of await fs.readdir(dir, { withFileTypes: true })) {
+  for (const entry of entries) {
     const full = path.join(dir, entry.name);
     if (entry.name === 'node_modules' || skip(full)) continue;
-    if (entry.isDirectory()) out.push(...await files(full, accept, skip));
+    if (entry.isDirectory()) nested.push(files(full, accept, skip));
     else if (accept(entry.name)) out.push(full);
   }
+  for (const list of await Promise.all(nested)) out.push(...list);
   return out.sort();
 }
 
@@ -83,11 +86,21 @@ describe('nothing in the app reaches the producer', () => {
   test('the repository sources outside the references module do not import it either', async () => {
     const root = path.resolve(references, '..', '..', '..');
     const skip = (full: string): boolean => full === references || /[\\/](\.git|dist|out|build|\.playwright-mcp|\.t3)$/u.test(full);
-    for (const top of ['src', 'apps', 'packages', 'modules']) {
+    const lists = await Promise.all(['src', 'apps', 'packages', 'modules'].map(async (top) => {
       const dir = path.join(root, top);
-      if (!await fs.stat(dir).then((stat) => stat.isDirectory(), () => false)) continue;
-      for (const file of await files(dir, SOURCE, skip)) {
-        for (const spec of specifiers(await fs.readFile(file, 'utf8'))) {
+      return (await fs.stat(dir).then((stat) => stat.isDirectory(), () => false)) ? files(dir, SOURCE, skip) : [];
+    }));
+    const allFiles = lists.flat();
+    const BATCH = 32;
+    for (let i = 0; i < allFiles.length; i += BATCH) {
+      const batch = allFiles.slice(i, i + BATCH);
+      const texts = await Promise.all(batch.map((file) => fs.readFile(file, 'utf8')));
+      for (let j = 0; j < batch.length; j += 1) {
+        const text = texts[j]!;
+        // Outside references/, any import resolving into design/references/producer must mention 'producer'.
+        if (!text.includes('producer')) continue;
+        const file = batch[j]!;
+        for (const spec of specifiers(text)) {
           assert.equal(/design\/references\/producer/u.test(path.resolve(path.dirname(file), spec).split(path.sep).join('/')), false, `${path.relative(root, file)} imports ${spec}`);
         }
       }

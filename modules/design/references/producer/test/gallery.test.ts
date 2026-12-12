@@ -102,9 +102,7 @@ describe('schema, version and digest checks abort with no output', () => {
   ];
   for (const [name, options, code] of cases) {
     test(`rejects ${name}`, async () => {
-      const { config, root, out } = await galleryConfig();
-      await fs.rm(path.join(root, 'A'), { recursive: true });
-      await buildGallery(root, options);
+      const { config, out } = await galleryConfig({}, options);
       await rejects(runProducer(config), code);
       assert.equal(await exists(out), false);
     });
@@ -130,36 +128,28 @@ describe('containment: traversal, links, regular files, byte caps', () => {
 
   for (const rel of ['../outside.png', 'images/../../outside.png', '/etc/hostname', 'images\\x.png', 'images//x.png', './x.png', '']) {
     test(`rejects the image path ${JSON.stringify(rel)}`, async () => {
-      const { config, root, out } = await galleryConfig();
-      await fs.rm(path.join(root, 'A'), { recursive: true });
-      await buildGallery(root, { entries: entriesWith(imageAt(rel)) });
+      const { config, out } = await galleryConfig({}, { entries: entriesWith(imageAt(rel)) });
       await rejects(runProducer(config), 'unsafe-path');
       assert.equal(await exists(out), false);
     });
   }
 
   test('rejects an image that is a symbolic link, even to a file inside the release', async () => {
-    const { config, root, out } = await galleryConfig();
-    await fs.rm(path.join(root, 'A'), { recursive: true });
-    await buildGallery(root, { entries: (images) => entriesWith({ ...images.home, path: 'images/link.png' })() });
+    const { config, root, out } = await galleryConfig({}, { entries: (images) => entriesWith({ ...images.home, path: 'images/link.png' })() });
     await fs.symlink('home.png', path.join(root, 'A', 'images', 'link.png'));
     await rejects(runProducer(config), 'symlink-rejected');
     assert.equal(await exists(out), false);
   });
 
   test('rejects an image reached through a symbolic link directory', async () => {
-    const { config, root } = await galleryConfig();
-    await fs.rm(path.join(root, 'A'), { recursive: true });
-    await buildGallery(root, { entries: (images) => entriesWith({ ...images.home, path: 'alias/home.png' })() });
+    const { config, root } = await galleryConfig({}, { entries: (images) => entriesWith({ ...images.home, path: 'alias/home.png' })() });
     await fs.symlink('images', path.join(root, 'A', 'alias'));
     await rejects(runProducer(config), 'symlink-rejected');
   });
 
   test('rejects an image that is a directory and never reads outside the root', async () => {
-    const { config, root, base, out } = await galleryConfig();
+    const { config, root, base, out } = await galleryConfig({}, { entries: () => entriesWith({ path: 'images/dir.png', sha256: sha('x'), bytes: 1, mediaType: 'image/png' })() });
     await write(path.join(base, 'secret.png'), png('secret'));
-    await fs.rm(path.join(root, 'A'), { recursive: true });
-    await buildGallery(root, { entries: () => entriesWith({ path: 'images/dir.png', sha256: sha('x'), bytes: 1, mediaType: 'image/png' })() });
     await fs.mkdir(path.join(root, 'A', 'images', 'dir.png'));
     await rejects(runProducer(config), 'not-regular-file');
     assert.equal(await exists(out), false);
@@ -186,9 +176,7 @@ describe('containment: traversal, links, regular files, byte caps', () => {
   });
 
   test('a size that disagrees with the catalog is hash-invalid', async () => {
-    const { config, root } = await galleryConfig();
-    await fs.rm(path.join(root, 'A'), { recursive: true });
-    await buildGallery(root, { entries: (images) => entriesWith({ ...images.home, bytes: 9999 })() });
+    const { config } = await galleryConfig({}, { entries: (images) => entriesWith({ ...images.home, bytes: 9999 })() });
     const [source] = (await runProducer(config)).sources;
     assert.equal(source!.tallies['blobs-hash-invalid'], 1);
   });

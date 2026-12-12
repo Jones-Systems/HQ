@@ -31,12 +31,13 @@ async function editor(sessionOnly = false, handoff?: RequestsSectionProps['hando
   };
   const notices = createToastStore();
   const mount = async () => {
-    const view = render(<ToastStoreProvider store={notices}>
+    const view = await act(async () => render(<ToastStoreProvider store={notices}>
       <RequestsWorkbench mode="requests" ports={ports} compareSlot={CompareSlotFake}>
         {current => <RequestsSection env={requests} session={current} {...(handoff ? { handoff } : {})} />}
       </RequestsWorkbench>
-    </ToastStoreProvider>);
-    const field = await view.findByRole('textbox', { name: 'What should change' });
+    </ToastStoreProvider>));
+    const field = view.queryByRole('textbox', { name: 'What should change' })
+      ?? await view.findByRole('textbox', { name: 'What should change' });
     return { view, field, type: (value: string) => fireEvent.change(field, { target: { value } }) };
   };
   return { e, session, notices, mount, stored: () => e.storage.peek('workspace', draftKeyOf(requestId)), ...await mount() };
@@ -278,8 +279,12 @@ test.each([
   view.unmount();
   const again = await mount();
   const review = async () => {
-    fireEvent.click(again.view.getByRole('button', { name: 'Reconcile' }));
-    fireEvent.click(await again.view.findByRole('button', { name: 'Review saved version' }));
+    await act(async () => {
+      fireEvent.click(again.view.getByRole('button', { name: 'Reconcile' }));
+    });
+    const reviewButton = again.view.queryByRole('button', { name: 'Review saved version' })
+      ?? await again.view.findByRole('button', { name: 'Review saved version' });
+    fireEvent.click(reviewButton);
   };
   const discard = async () => act(async () => {
     fireEvent.click(again.view.getByRole('button', { name: 'Discard my edits and use saved version' }));

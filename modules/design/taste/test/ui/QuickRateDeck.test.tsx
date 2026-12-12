@@ -65,16 +65,14 @@ function mount(client: TasteClientPort, initial: readonly TasteQueueItem[], with
   }
   const panel = <TastePanel client={client} subject={subject} projectId={PROJECT} projectName="Synthetic A" newId={(() => { let n = 0; return () => `id-${(n += 1)}`; })()} />;
   const view = render(<ToastStoreProvider store={toasts}>{withQueue ? <Owner>{panel}</Owner> : panel}</ToastStoreProvider>);
-  // Finish the real exit animation once it starts. Keep the slow-owner case on its natural timeline.
-  if (!keep) {
-    const exits = new MutationObserver(() => {
-      const card = view.container.querySelector('.taste-deck-card[data-leaving]');
-      const exit = card?.getAnimations().at(-1);
-      if (exit?.playState === 'running') exit.finish();
-    });
-    exits.observe(view.container, { subtree: true, attributeFilter: ['data-leaving'] });
-    onTestFinished(() => exits.disconnect());
-  }
+  // Finish the real exit animation once it starts so tests don't wait 240ms of wall clock.
+  const exits = new MutationObserver(() => {
+    const card = view.container.querySelector('.taste-deck-card[data-leaving]');
+    const exit = card?.getAnimations().at(-1);
+    if (exit?.playState === 'running') exit.finish();
+  });
+  exits.observe(view.container, { subtree: true, attributeFilter: ['data-leaving'] });
+  onTestFinished(() => exits.disconnect());
   return { rated, skipped, toasts, view };
 }
 
@@ -229,10 +227,15 @@ describe('QuickRateDeck keyboard', () => {
     fireKey('ArrowRight');
     await waitFor(() => expect(rated).toEqual([PRICING]));
     // The owner has not caught up: the saved card is still first, and the next key must not rate it again.
-    fireKey('ArrowRight');
-    fireKey('ArrowDown');
-    // Long enough for a second fly-off (240ms) to finish and call the owner, if the deck wrongly started one.
-    await new Promise((resolve) => setTimeout(resolve, 500));
+    vi.useFakeTimers();
+    try {
+      fireKey('ArrowRight');
+      fireKey('ArrowDown');
+      // Advance past a second fly-off (240ms) to prove no second action or animation started.
+      await vi.advanceTimersByTimeAsync(500);
+    } finally {
+      vi.useRealTimers();
+    }
     expect(submit).toHaveBeenCalledTimes(1);
     expect(rated).toEqual([PRICING]);
     expect(skipped).toEqual([]);
@@ -279,7 +282,7 @@ describe('QuickRateDeck keyboard', () => {
     const field = document.createElement('textarea');
     deck().appendChild(field);
     fireEvent.keyDown(field, { key: 's' });
-    await new Promise((resolve) => setTimeout(resolve, 20));
+    await new Promise((resolve) => setTimeout(resolve, 0));
     expect(submit).not.toHaveBeenCalled();
   });
 
@@ -292,7 +295,7 @@ describe('QuickRateDeck keyboard', () => {
     await screen.findByText('Ratings are paused while the journal is read-only.');
     fireKey('ArrowRight');
     fireEvent.click(screen.getByRole('button', { name: 'Like, rating 4' }));
-    await new Promise((resolve) => setTimeout(resolve, 20));
+    await new Promise((resolve) => setTimeout(resolve, 0));
     expect(client.submit).not.toHaveBeenCalled();
   });
 });
@@ -367,7 +370,7 @@ describe('QuickRateDeck outcomes', () => {
     // Nothing else can be rated, by key or by button, while this one is unconfirmed.
     fireKey('ArrowLeft');
     fireEvent.click(screen.getByRole('button', { name: 'Love, rating 5' }));
-    await new Promise((resolve) => setTimeout(resolve, 20));
+    await new Promise((resolve) => setTimeout(resolve, 0));
     expect(submit).toHaveBeenCalledTimes(1);
   });
 

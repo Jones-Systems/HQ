@@ -108,47 +108,106 @@ function crc32(bytes: Uint8Array): number {
   return (crc ^ 0xffffffff) >>> 0;
 }
 
-function u32(value: number): number[] { return [(value >>> 24) & 255, (value >>> 16) & 255, (value >>> 8) & 255, value & 255]; }
-
-function chunk(type: string, data: Uint8Array): number[] {
-  const body = new Uint8Array([...type].map((char) => char.charCodeAt(0)).concat(...data));
-  return [...u32(data.length), ...body, ...u32(crc32(body))];
+function writeU32(out: Uint8Array, offset: number, value: number): void {
+  out[offset] = (value >>> 24) & 255;
+  out[offset + 1] = (value >>> 16) & 255;
+  out[offset + 2] = (value >>> 8) & 255;
+  out[offset + 3] = value & 255;
 }
+
+function pngChunk(type: string, data: Uint8Array): Uint8Array {
+  const body = new Uint8Array(4 + data.length);
+  for (let i = 0; i < 4; i += 1) body[i] = type.charCodeAt(i);
+  body.set(data, 4);
+  const out = new Uint8Array(8 + body.length);
+  writeU32(out, 0, data.length);
+  out.set(body, 4);
+  writeU32(out, 4 + body.length, crc32(body));
+  return out;
+}
+
+const PNG_CACHE = new Map<string, Uint8Array>();
 
 /** A small valid RGB PNG with a two-tone diagonal pattern (stored deflate, no compression library). */
 export function syntheticPng(seed: number, width = 32, height = 20): Uint8Array {
   const hue = (seed * 47) % 360;
-  const rgb = (h: number, l: number): number[] => {
+  const cacheKey = `${hue}:${width}x${height}`;
+  const cached = PNG_CACHE.get(cacheKey);
+  if (cached) return cached;
+  const rgb = (h: number, l: number): [number, number, number] => {
     const a = 0.45 * Math.min(l, 1 - l);
     const f = (n: number) => { const k = (n + h / 30) % 12; return Math.round(255 * (l - a * Math.max(-1, Math.min(k - 3, 9 - k, 1)))); };
     return [f(0), f(8), f(4)];
   };
   const [light, dark] = [rgb(hue, 0.78), rgb(hue, 0.5)];
-  const raw: number[] = [];
+  const rowBytes = 1 + width * 3;
+  const raw = new Uint8Array(height * rowBytes);
+  const half = (width + height) / 2;
+  let pos = 0;
   for (let y = 0; y < height; y += 1) {
-    raw.push(0);
-    for (let x = 0; x < width; x += 1) raw.push(...(x + y < (width + height) / 2 ? light! : dark!));
+    raw[pos++] = 0;
+    for (let x = 0; x < width; x += 1) {
+      const c = x + y < half ? light : dark;
+      raw[pos++] = c[0];
+      raw[pos++] = c[1];
+      raw[pos++] = c[2];
+    }
   }
   let adlerA = 1;
   let adlerB = 0;
-  for (const byte of raw) { adlerA = (adlerA + byte) % 65521; adlerB = (adlerB + adlerA) % 65521; }
-  const deflate: number[] = [0x78, 0x01];
-  for (let offset = 0; offset < raw.length || offset === 0; offset += 65535) {
-    const block = raw.slice(offset, offset + 65535);
-    const last = offset + 65535 >= raw.length ? 1 : 0;
-    deflate.push(last, block.length & 255, block.length >>> 8, ~block.length & 255, (~block.length >>> 8) & 255, ...block);
+  for (let i = 0; i < raw.length; i += 1) {
+    adlerA = (adlerA + raw[i]!) % 65521;
+    adlerB = (adlerB + adlerA) % 65521;
   }
-  deflate.push(...u32(((adlerB << 16) | adlerA) >>> 0));
-  const header = new Uint8Array([...u32(width), ...u32(height), 8, 2, 0, 0, 0]);
-  return new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10, ...chunk('IHDR', header), ...chunk('IDAT', new Uint8Array(deflate)), ...chunk('IEND', new Uint8Array())]);
+  const blockCount = Math.max(1, Math.ceil(raw.length / 65535));
+  const deflate = new Uint8Array(2 + blockCount * 5 + raw.length + 4);
+  let d = 0;
+  deflate[d++] = 0x78;
+  deflate[d++] = 0x01;
+  for (let offset = 0; offset < raw.length || offset === 0; offset += 65535) {
+    const end = Math.min(offset + 65535, raw.length);
+    const len = end - offset;
+    deflate[d++] = end >= raw.length ? 1 : 0;
+    deflate[d++] = len & 255;
+    deflate[d++] = len >>> 8;
+    deflate[d++] = ~len & 255;
+    deflate[d++] = (~len >>> 8) & 255;
+    deflate.set(raw.subarray(offset, end), d);
+    d += len;
+  }
+  writeU32(deflate, d, ((adlerB << 16) | adlerA) >>> 0);
+  const header = new Uint8Array(13);
+  writeU32(header, 0, width);
+  writeU32(header, 4, height);
+  header[8] = 8;
+  header[9] = 2;
+  const ihdr = pngChunk('IHDR', header);
+  const idat = pngChunk('IDAT', deflate);
+  const iend = pngChunk('IEND', new Uint8Array(0));
+  const png = new Uint8Array(8 + ihdr.length + idat.length + iend.length);
+  png.set([137, 80, 78, 71, 13, 10, 26, 10], 0);
+  png.set(ihdr, 8);
+  png.set(idat, 8 + ihdr.length);
+  png.set(iend, 8 + ihdr.length + idat.length);
+  PNG_CACHE.set(cacheKey, png);
+  return png;
 }
 
+const PREVIEW_REF_CACHE = new WeakMap<Uint8Array, Map<string, PreviewRef>>();
+
 export async function previewRefFor(bytes: Uint8Array, mediaType = 'image/png', w?: number, h?: number): Promise<PreviewRef> {
+  const metaKey = `${mediaType}:${w ?? ''}:${h ?? ''}`;
+  const cached = PREVIEW_REF_CACHE.get(bytes)?.get(metaKey);
+  if (cached) return cached;
   const digest = new Uint8Array(await globalThis.crypto.subtle.digest('SHA-256', bytes as Uint8Array<ArrayBuffer>));
-  return {
+  const ref: PreviewRef = {
     digest: `sha256:${Array.from(digest, (byte) => byte.toString(16).padStart(2, '0')).join('')}`,
     mediaType, bytes: bytes.byteLength, ...(w ? { w } : {}), ...(h ? { h } : {}),
   };
+  let byMeta = PREVIEW_REF_CACHE.get(bytes);
+  if (!byMeta) { byMeta = new Map(); PREVIEW_REF_CACHE.set(bytes, byMeta); }
+  byMeta.set(metaKey, ref);
+  return ref;
 }
 
 // --------------------------------------------------------------- thumbnails

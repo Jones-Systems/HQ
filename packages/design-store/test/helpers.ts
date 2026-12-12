@@ -1,8 +1,10 @@
 import { cpSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from 'node:fs';
+import { cp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { TestContext } from 'node:test';
 import type { Clock, NamespaceConfig, NamespaceId } from '../src/contract.ts';
+import { nodeFs, type StoreFs } from '../src/fs.ts';
 import { sha256Hex } from '../src/jcs.ts';
 import { openFileStore, type OpenFileStoreOptions } from '../src/open.ts';
 
@@ -16,8 +18,8 @@ process.once('exit', () => {
 export function scratch(t: TestContext): string {
   const dir = mkdtempSync(join(tmpdir(), 'hq-design-store-test-'));
   created.add(dir);
-  t.after(() => {
-    rmSync(dir, { recursive: true, force: true });
+  t.after(async () => {
+    await rm(dir, { recursive: true, force: true });
     created.delete(dir);
   });
   return dir;
@@ -28,6 +30,38 @@ export function copyClosedStore(t: TestContext, seed: string, label: string): st
   const root = join(scratch(t), label);
   cpSync(seed, root, { recursive: true, preserveTimestamps: true });
   return root;
+}
+
+/** Copy a closed fixture into a specific target path inside an existing scratch directory. */
+export async function copyClosedStoreTo(seed: string, target: string, preserveTimestamps = false): Promise<string> {
+  await cp(seed, target, { recursive: true, preserveTimestamps });
+  return target;
+}
+
+/**
+ * Real-filesystem StoreFs for fault-injection sweeps where fsync ordering is verified by
+ * trace and process-kill atomicity is modeled by `createFaultInjectingFs` (not power loss).
+ * Every `fsyncFile`/`fsyncDir` call still passes through the fault injector as a crash point.
+ */
+export const faultSweepFs: StoreFs = {
+  ...nodeFs,
+  async fsyncFile() {},
+  async fsyncDir() {
+    return true;
+  },
+};
+
+/** Runs async work over `items` with bounded concurrency. */
+export async function runBounded<T>(items: readonly T[], concurrency: number, work: (item: T) => Promise<void>): Promise<void> {
+  let next = 0;
+  const workers = Array.from({ length: Math.min(concurrency, items.length) }, async () => {
+    while (next < items.length) {
+      const index = next;
+      next += 1;
+      await work(items[index]!);
+    }
+  });
+  await Promise.all(workers);
 }
 
 /** LABELLED FAKE clock: deterministic, one second per call. */
