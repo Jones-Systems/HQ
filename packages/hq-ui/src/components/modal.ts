@@ -1,4 +1,4 @@
-import { useLayoutEffect, useState, type KeyboardEvent as ReactKeyboardEvent, type RefObject } from 'react';
+import { useEffect, useLayoutEffect, useState, type KeyboardEvent as ReactKeyboardEvent, type RefObject } from 'react';
 
 const FOCUSABLE = [
   'a[href]', 'button:not([disabled])', 'input:not([disabled]):not([type="hidden"])', 'select:not([disabled])',
@@ -54,11 +54,21 @@ export function useModalFocus(open: boolean, panelRef: RefObject<HTMLElement | n
       if (event.target instanceof Node && !containsWithPopovers(panel, event.target)) (focusableWithin(panel)[0] ?? panel).focus();
     };
     document.addEventListener('focusin', keepFocus);
+    return () => document.removeEventListener('focusin', keepFocus);
+  }, [open, initialFocusRef, panelRef]);
+
+  // React can restore the previous selection during deletion. Wait for the DOM
+  // commit before returning focus, and respect a new destination's own focus.
+  useEffect(() => {
+    if (!open || !opener) return;
+    const panel = panelRef.current;
     return () => {
-      document.removeEventListener('focusin', keepFocus);
-      if (opener?.isConnected) opener.focus();
+      const active = document.activeElement;
+      if (opener.isConnected && (!active || active === document.body || containsWithPopovers(panel, active))) {
+        opener.focus({ preventScroll: true });
+      }
     };
-  }, [open, opener, initialFocusRef, panelRef]);
+  }, [open, opener, panelRef]);
   return generation;
 }
 

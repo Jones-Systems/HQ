@@ -105,6 +105,27 @@ describe('Dialog presence', () => {
     expect(reopened.value).toBe('Original');
   });
 
+  it('returns focus when Escape removes the entire viewer and its focused child', () => {
+    function Gallery() {
+      const [open, setOpen] = useState(false);
+      return <>
+        <button onClick={() => setOpen(true)}>View flow</button>
+        {open && <Dialog title="Review" open onClose={() => setOpen(false)}>
+          <button>Next screen</button>
+        </Dialog>}
+      </>;
+    }
+    render(<Gallery />);
+    const trigger = screen.getByRole('button', { name: 'View flow' });
+    trigger.focus();
+    fireEvent.click(trigger);
+    const step = screen.getByRole('button', { name: 'Next screen' });
+    expect(document.activeElement).toBe(step);
+    fireEvent.keyDown(step, { key: 'Escape' });
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(document.activeElement).toBe(trigger);
+  });
+
   it('restores focus to the opener of each opening while a previous exit is pending', async () => {
     const user = userEvent.setup();
     function TwoOpeners() {
