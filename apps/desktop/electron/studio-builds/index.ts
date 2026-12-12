@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 import type { Dirent } from 'node:fs';
+import { basename, dirname } from 'node:path';
 import {
   checkDirectory, child, entries, inspect, issueOf, readTarget, Refusal, segment, selectedRoot, STUDIO_BUILD_LIMITS as limits,
   type Budget, type Directory, type FileTarget, type StudioBuildIssue,
@@ -53,6 +54,7 @@ interface Location { target: FileTarget; digest: string }
 const sha256 = (value: Uint8Array | string) => createHash('sha256').update(value).digest('hex');
 const opaque = (kind: string, ...parts: string[]) => 'studio-' + kind + '-' + sha256(JSON.stringify(parts));
 const digestOf = (bytes: Uint8Array) => 'sha256:' + sha256(bytes);
+const isBuildsFolder = (path: string) => basename(path) === 'builds' && basename(dirname(path)) === '.hq';
 
 async function json(folder: Directory, name: string, budget: Budget): Promise<unknown> {
   const bytes = await readTarget(await inspect(folder, [name], limits.metadataBytes, budget));
@@ -64,6 +66,12 @@ async function scan(root: StudioBuildRoot, directory: Directory, budget: Budget)
   const projects: StudioProject[] = [];
   const locations = new Map<string, Location>();
   const issues = new Set<StudioBuildIssue>();
+  // Classify the canonical selection by spelling alone. Never open its parent.
+  const buildsOnly = isBuildsFolder(directory.path);
+  const singleBuild = isBuildsFolder(dirname(directory.path));
+  const standardSelection = buildsOnly || singleBuild;
+  const isRelease = (kind: StudioBuild['kind']) => singleBuild || kind === 'build';
+
   async function attempt<T>(work: () => Promise<T>, optional = false): Promise<T | undefined> {
     try { return await work(); }
     catch (error) {
@@ -76,13 +84,20 @@ async function scan(root: StudioBuildRoot, directory: Directory, budget: Budget)
   async function project(base: Directory, name: string, direct?: Dirent[]) {
     const projectId = opaque('project', root.id, name);
     const builds: StudioBuild[] = [];
+    const history: StudioBuild[] = [];
 
     async function add(kind: StudioBuild['kind'], folder: Directory, key: string, input: BuildInput) {
       const id = opaque('build', projectId, kind, key);
       const screens: StudioScreen[] = [];
+      // A rejected release must also revoke previously known read handles.
+      const pending = new Map<string, Location>();
       for (const item of input.screens) {
-        if (budget.files <= 0) { issues.add('limit'); break; }
-        await attempt(async () => {
+        if (budget.files <= 0) {
+          if (isRelease(kind)) throw new Refusal('limit');
+          issues.add('limit');
+          break;
+        }
+        const read = async () => {
           const target = await inspect(folder, item.path, limits.pngBytes, budget);
           const bytes = await readTarget(target);
           const { w, h } = pngSize(bytes);
@@ -96,59 +111,95 @@ async function scan(root: StudioBuildRoot, directory: Directory, budget: Budget)
             route: item.route ?? '/', viewport: item.viewport ?? { w, h, dpr: 1 },
             digest, mediaType: 'image/png', bytes: bytes.length, w, h,
           });
-          locations.set(screenId, { target, digest });
-        });
+          pending.set(screenId, { target, digest });
+        };
+        if (isRelease(kind)) await read();
+        else await attempt(read);
       }
-      if (screens.length) builds.push({ id, kind, title: input.title ?? label(key) ?? 'Screens', screens,
+      for (const [screenId, location] of pending) locations.set(screenId, location);
+      const destination = kind === 'build' ? history : builds;
+      if (screens.length) destination.push({ id, kind, title: input.title ?? label(key) ?? 'Screens', screens,
         ...(input.sourceRevision ? { sourceRevision: input.sourceRevision } : {}) });
     }
 
     async function pngFolder(kind: StudioBuild['kind'], folder: Directory, key: string, contents?: Dirent[]) {
       const files = contents ?? await entries(folder, budget);
+      const release = isRelease(kind);
       const names: string[] = [];
       for (const file of files) {
         if (file.name.startsWith('.') || !/\.png$/i.test(file.name)) continue;
         if (segment(file.name) && file.isFile()) names.push(file.name);
+        else if (release) throw new Refusal('unsafe-entry');
         else issues.add('unsafe-entry');
       }
-      const manifest = files.some(file => file.name === 'manifest.json')
-        ? await attempt(async () => folderBuild(names, directory.path, await json(folder, 'manifest.json', budget)))
-        : undefined;
+      const hasManifest = files.some(file => file.name === 'manifest.json');
+      if (release && names.length + Number(hasManifest) > budget.files) throw new Refusal('limit');
+      let manifest: BuildInput | undefined;
+      if (hasManifest) {
+        const read = async () => folderBuild(names, directory.path, await json(folder, 'manifest.json', budget));
+        manifest = release ? await read() : await attempt(read);
+      }
+      if (release && !names.length) throw new Refusal('missing-file');
       await add(kind, folder, key, manifest ?? folderBuild(names, directory.path));
     }
 
-    if (direct) await pngFolder('folder', base, '', direct);
-    const hq = await attempt(() => child(base, '.hq'), true);
-    if (hq) {
-      const screens = await attempt(() => child(hq, 'screens'), true);
-      if (screens) await attempt(() => pngFolder('screens', screens, ''));
-      const versions = await attempt(() => child(hq, 'builds'), true);
-      if (versions) {
-        for (const entry of await attempt(() => entries(versions, budget)) ?? []) {
-          if (entry.name.startsWith('.')) continue;
-          if (entry.isSymbolicLink()) issues.add('unsafe-entry');
-          if (entry.isDirectory()) await attempt(async () => pngFolder('build', await child(versions, entry.name), entry.name));
+    const hq = standardSelection ? undefined : await attempt(() => child(base, '.hq'), true);
+    const versions = buildsOnly ? base : hq && await attempt(() => child(hq, 'builds'), true);
+    const releases = versions && (buildsOnly ? direct : await attempt(() => entries(versions, budget)));
+    const remaining = (releases ?? []).filter(entry => {
+      if (entry.name.startsWith('.')) return false;
+      if (entry.isSymbolicLink()) issues.add('unsafe-entry');
+      return entry.isDirectory();
+    });
+
+    // entries() sorts by natural build ID. Spend the budget from the newest end.
+    async function nextRelease() {
+      if (!versions || !remaining.length) return false;
+      if (budget.files <= 0 || budget.entries <= 0) { issues.add('limit'); return false; }
+      const { name } = remaining.pop()!;
+      await attempt(async () => pngFolder('build', await child(versions, name), name));
+      return remaining.length > 0;
+    }
+
+    async function finish() {
+      if (direct && !buildsOnly) await attempt(() => pngFolder('folder', base, '', direct));
+      if (hq) {
+        const screens = await attempt(() => child(hq, 'screens'), true);
+        if (screens) await attempt(() => pngFolder('screens', screens, ''));
+      }
+      builds.push(...history.reverse());
+      const data = standardSelection ? undefined : await attempt(() => child(base, 'data'), true);
+      if (data) {
+        const collection = await attempt(() => json(data, 'collection.json', budget), true);
+        if (collection !== undefined) {
+          const gallery = await attempt(async () => galleryBuilds(collection, directory.path, issue => issues.add(issue)));
+          if (gallery) for (const [id, build] of gallery) await add('gallery', base, id, build);
         }
       }
+      if (builds.length) projects.push({ id: projectId, rootId: root.id, title: label(name) ?? root.label, builds });
     }
-    const data = await attempt(() => child(base, 'data'), true);
-    if (data) {
-      const collection = await attempt(() => json(data, 'collection.json', budget), true);
-      if (collection !== undefined) {
-        const gallery = await attempt(async () => galleryBuilds(collection, directory.path, issue => issues.add(issue)));
-        if (gallery) for (const [id, build] of gallery) await add('gallery', base, id, build);
-      }
-    }
-    if (builds.length) projects.push({ id: projectId, rootId: root.id, title: label(name) ?? root.label, builds });
+    const hasHistory = await nextRelease();
+    return { nextRelease, hasHistory, finish };
   }
 
+  if (singleBuild && !segment(basename(directory.path))) throw new Refusal('unsafe-entry');
   const contents = await entries(directory, budget);
-  await project(directory, '', contents);
-  for (const entry of contents) {
+  const sources = [await project(directory, '', contents)];
+  if (!standardSelection) for (const entry of contents) {
     if (entry.name.startsWith('.')) continue;
     if (entry.isSymbolicLink()) issues.add('unsafe-entry');
-    if (entry.isDirectory()) await attempt(async () => project(await child(directory, entry.name), entry.name));
+    if (!entry.isDirectory()) continue;
+    const source = await attempt(async () => project(await child(directory, entry.name), entry.name));
+    if (source) sources.push(source);
   }
+  // Give each project a turn before reading another project's older history.
+  let round = sources.filter(source => source.hasHistory);
+  while (round.length) {
+    const next = [];
+    for (const source of round) if (await source.nextRelease()) next.push(source);
+    round = next;
+  }
+  for (const source of sources) await source.finish();
   await checkDirectory(directory);
   return { projects, locations, issues: [...issues] };
 }
