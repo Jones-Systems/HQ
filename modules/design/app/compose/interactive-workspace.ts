@@ -6,27 +6,20 @@ import type { Outcome } from '../../annotations/src/editor.ts';
 import { LIMITS as ANNOTATION_LIMITS } from '../../annotations/src/validate.ts';
 import { annotationId, versionId as annotationVersionId } from '../../annotations/src/contract.ts';
 import { AnnotationController, loadAnnotations } from '../../annotations/src/controller.ts';
-import { ProjectContentRepository } from '../../projects/src/repository.ts';
-import { addView, addVersion, linkSource } from '../../projects/src/content.ts';
-import { projectId, viewId, versionId, sourceProjectId } from '../../projects/src/ids.ts';
+import { CAPTURE_ACCEPT, persistCapture } from './capture-persistence.ts';
 import { jcsDigest } from '../../flows/src/jcs.ts';
 import { writeFlowRevision } from './flow-write.ts';
 import { createFlowRepository } from '../../flows/src/repository.ts';
 import { flowId, type FlowDocument } from '../../flows/src/contract.ts';
-import { createProjectsStorage, createFlowsStorage, createAnnotationsStorage, isStoreErrorCode, type WorkspaceRecords } from '../storage/index.ts';
+import { createFlowsStorage, createAnnotationsStorage, isStoreErrorCode, type WorkspaceRecords } from '../storage/index.ts';
 import type { RequestsEnvironment } from '../sections/requests/env.ts';
 import { appendCapturedScreen, savePreviewRequest, type ProposalSelection } from './interactive-authoring.ts';
 import type { DesignRuntimePorts, InteractiveCatalogItem } from './runtime-ports.ts';
-import { authoringDigest, sameCanonical } from './canonical.ts';
+import { sameCanonical } from './canonical.ts';
 import { DesignBridgeError } from './bridge-documents.ts';
 import { catalogProject, interactiveTarget } from './runtime-ports.ts';
 import { createProjectContentEvents, type ProjectContentEvents } from './content-events.ts';
-import { designFailure, designFailureOf, DesignOperationError, isDesignFailure, toDesignOperationError, type DesignFailure, type DesignFailureContext } from './errors.ts';
-import { registerProject } from './screen-versions.ts';
-import { captureThumbnailRef } from './capture-thumbnail.ts';
-
-/** Operation names are part of the backend contract (BACKEND-CONTRACT.md). */
-const CAPTURE_ACCEPT: DesignFailureContext = { section: 'captures', operation: 'captures.accept', action: 'save the capture', write: true };
+import { designFailure, designFailureOf, DesignOperationError, isDesignFailure, toDesignOperationError, type DesignFailure } from './errors.ts';
 
 export interface InteractiveSnapshot {
   readonly bookmark: PreviewIdentity | null;
@@ -99,7 +92,6 @@ export function createInteractiveWorkspace(records: WorkspaceRecords | null, req
   contentEvents: ProjectContentEvents = createProjectContentEvents()) {
   const listeners = new Set<() => void>();
   const agentListeners = new Set<(event: AgentEvent) => void>();
-  const repository = records ? new ProjectContentRepository(createProjectsStorage(records), requests.clock) : null;
   const flows = records ? createFlowRepository(createFlowsStorage(records)) : null;
   const bookmarkStore = ports.previewBookmark ?? rendererPreviewBookmark;
   let state: InteractiveSnapshot = { bookmark: bookmarkStore.read(), items: [], selected: null, session: null, capture: null, version: null, image: null, annotations: null, flow: null,
@@ -210,38 +202,19 @@ export function createInteractiveWorkspace(records: WorkspaceRecords | null, req
     const epoch = lifecycle;
     const session = state.session;
     const selected = state.selected;
-    if (!repository) throw new DesignOperationError(designFailure('unavailable', CAPTURE_ACCEPT, { reason: 'no-storage' }));
+    if (!records) throw new DesignOperationError(designFailure('unavailable', CAPTURE_ACCEPT, { reason: 'no-storage' }));
     if (!session || !selected || !captureMatches(capture, session) || !/^sha256:[0-9a-f]{64}$/u.test(capture.captureDigest)) {
       throw new DesignOperationError(designFailure('stale', CAPTURE_ACCEPT, { reason: 'capture-changed',
         description: 'The page changed after it was captured. Capture it again.' }));
     }
-    // Host session identity stays native. Saved versions identify immutable capture frames, including empty state and scroll.
-    const binding = { sourceProjectId: String(selected.entry.sourceProjectId), sourceRevision: selected.entry.revision ?? null,
-      route: capture.route, state: capture.state, viewport: capture.viewport, scroll: capture.scroll, captureDigest: capture.captureDigest };
-    const savedVersion = versionId(`capture-${(await authoringDigest(binding)).slice('sha256:'.length)}`);
-    const project = catalogProject(selected);
-    const vid = viewId(`interactive-${selected.entry.sourceProjectId}`);
-    // The host stored the PNG under its digest before it returned the record. Its size is not in the record, so the
-    // thumbnail is described from the stored bytes, and only when they qualify; otherwise the version has none.
-    const thumbnail = await captureThumbnailRef(records ? (digest) => records.getBlob(digest) : null, capture.captureDigest);
-    // Readers re-read after any attempt: success, a definite failure (their cache may be stale) or an unknown outcome.
+    let savedVersion: string;
     try {
-      await repository.update(projectId(project.id), (content, now) => {
-        if (content.versions.some((version) => version.id === savedVersion)) return content;
-        let nextContent = linkSource(content, sourceProjectId(selected.entry.sourceProjectId), selected.entry.revision ?? null, now);
-        if (!nextContent.views.some((view) => view.id === vid)) nextContent = addView(nextContent, { id: vid, title: project.name, kind: 'prototype' }, now);
-        return addVersion(nextContent, { id: savedVersion, viewId: vid, label: `Live capture ${capture.route}`.slice(0, 300),
-          origin: 'owner-created', capture: { route: capture.route + capture.state, viewport: capture.viewport, captureDigest: capture.captureDigest,
-            contentSize: capture.contentSize, scroll: capture.scroll, capturedAt: capture.capturedAt,
-            ...(selected.entry.revision ? { sourceRevision: selected.entry.revision } : {}) },
-          ...(thumbnail ? { thumbnail } : {}) }, now);
-      });
-      // A captured external project joins the same gallery as projects created here. Browsing alone never registers it.
-      if (records) await registerProject(records, project.id, project.name);
+      savedVersion = await persistCapture(records, requests.clock, selected, capture);
     } catch (error) {
       throw toDesignOperationError(error, CAPTURE_ACCEPT);
     } finally {
-      contentEvents.notify(project.id);
+      // Even an unconfirmed write or a duplicate frame can leave readers with stale project data.
+      contentEvents.notify(catalogProject(selected).id);
     }
     if (epoch !== lifecycle) return false;
     if (!state.session || !captureMatches(capture, state.session)) throw new Error('The preview changed. Capture the page again.');
@@ -379,8 +352,20 @@ export function createInteractiveWorkspace(records: WorkspaceRecords | null, req
       const items = await ports.sources.list();
       if (state.selected) {
         const selected = items.find((item) => item.entry.sourceProjectId === state.selected?.entry.sourceProjectId && item.entry.hostId === state.selected.entry.hostId) ?? null;
-        if (!selected || catalogProject(selected).id !== catalogProject(state.selected).id || selected.entry.revision !== state.selected.entry.revision || JSON.stringify(selected.entry.metadata) !== JSON.stringify(state.selected.entry.metadata)
-          || !interactiveTarget(selected)) await close();
+        // Refresh can resolve the first registration to the same project while the preview is still open.
+        if (!selected || catalogProject(selected).id !== catalogProject(state.selected).id) {
+          try { await close(); }
+          catch {
+            operationHeld = true;
+            update({ held: true });
+            throw new Error('The project changed and the previous preview could not close. Reopen the workspace before capturing again.');
+          }
+          flowWritable = false;
+          update({ items, selected: null, flow: null, resumePage: null });
+          return;
+        }
+        if (!interactiveTarget(selected) || previewSourceKey(selected) !== previewSourceKey(state.selected)
+          || !sameCanonical(selected.entry.metadata, state.selected.entry.metadata)) await close();
         update({ selected });
       }
       update({ items });
@@ -389,7 +374,7 @@ export function createInteractiveWorkspace(records: WorkspaceRecords | null, req
       const epoch = await close();
       if (epoch !== lifecycle) return;
       const selected = state.items.find((candidate) => candidate.entry.sourceProjectId === item.entry.sourceProjectId && candidate.entry.hostId === item.entry.hostId);
-      if (!selected) throw new Error('Source selection is stale. Refresh the catalog.');
+      if (!selected || catalogProject(selected).id !== catalogProject(item).id) throw new Error('Source selection is stale. Refresh the catalog.');
       if (!interactiveTarget(selected)) throw new Error('This source has no available interactive presentation.');
       flowWritable = false;
       const bookmark = previewIdentity(selected);
@@ -400,8 +385,9 @@ export function createInteractiveWorkspace(records: WorkspaceRecords | null, req
       const existing = await flows?.load(flowId(`interactive-${selected.entry.sourceProjectId}`));
       if (epoch !== lifecycle) return;
       if (existing && existing.status !== 'ok' && existing.status !== 'missing') throw new Error('Saved interactive flow is invalid or unsupported; it was not replaced.');
-      flowWritable = existing?.status === 'ok' || existing?.status === 'missing';
-      update({ flow: existing?.status === 'ok' ? existing.flow : null });
+      const flow = existing?.status === 'ok' && String(existing.flow.projectId) === project.id ? existing.flow : null;
+      flowWritable = flow !== null || existing?.status === 'missing';
+      update({ flow });
       return true;
     }),
     open: (viewport?: PreviewViewport) => action(() => open(viewport)),

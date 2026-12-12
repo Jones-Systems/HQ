@@ -5,7 +5,8 @@ import { systemClock, type PreviewRef, type ProjectRecord } from '../../projects
 import { projectId, versionId, viewId } from '../../projects/src/ids.ts';
 import { createProvisionalLocalRegistry } from '../../projects/src/registry.ts';
 import { ProjectContentRepository } from '../../projects/src/repository.ts';
-import { createProjectsStorage, type WorkspaceRecords } from '../storage/index.ts';
+import { createProjectsStorage, type WorkspaceDocuments, type WorkspaceRecords } from '../storage/index.ts';
+import { DesignBridgeError } from './bridge-documents.ts';
 import { authoringDigest, sha256Hex } from './canonical.ts';
 import { captureThumbnailRef } from './capture-thumbnail.ts';
 import type { ProjectContentEvents } from './content-events.ts';
@@ -23,30 +24,53 @@ export async function readScreenBytes(source: ScreenLibraryTransport, screen: Bu
   return response.value;
 }
 
-/** Publish the original and a bounded preview before a project version can point at either one. */
-async function saveImage(records: WorkspaceRecords, source: ScreenLibraryTransport, screen: BuildScreen): Promise<PreviewRef> {
-  const pixels = await readScreenBytes(source, screen);
-  const original = await captureThumbnailRef(async () => pixels, screen.digest, MAX_BYTES);
-  if (!original || original.w !== screen.width || original.h !== screen.height) throw Error('Screen dimensions changed.');
+/** A build supplies new bytes. The live host has already stored its original under the capture digest. */
+async function savePng(records: WorkspaceRecords, pixels: Uint8Array, digest: string, build?: BuildScreen): Promise<PreviewRef | undefined> {
+  const original = await captureThumbnailRef(async () => pixels, digest, MAX_BYTES);
+  if (!original || (build && (original.w !== build.width || original.h !== build.height))) {
+    if (build) throw Error('Screen dimensions changed.');
+    return undefined;
+  }
   const small = original.bytes <= DEFAULT_LIMITS.maxThumbnailBytes;
   const preview = small ? null : await pngThumbnail(pixels);
-  if (!small && !preview) throw Error('This image cannot be previewed. Save it as a standard PNG and refresh.');
-  const blob = await records.putBlob(pixels);
-  if (blob.digest !== screen.digest || blob.bytes !== screen.bytes) throw Error('The stored image could not be verified.');
+  if (!small && !preview) return undefined;
+  if (build) {
+    const blob = await records.putBlob(pixels);
+    if (blob.digest !== digest || blob.bytes !== build.bytes) throw Error('The stored image could not be verified.');
+  }
   if (!preview) return original;
-  const thumb = await records.putBlob(preview.bytes);
-  return { digest: thumb.digest, bytes: thumb.bytes, mediaType: 'image/png', w: preview.w, h: preview.h };
+  const expected = 'sha256:' + await sha256Hex(preview.bytes);
+  try {
+    const thumb = await records.putBlob(preview.bytes);
+    if (thumb.digest !== expected || thumb.bytes !== preview.bytes.length) throw new DesignBridgeError('unknown');
+  } catch (error) {
+    if (!(error instanceof DesignBridgeError && error.kind === 'unknown')) throw error;
+    const stored = await records.getBlob(expected).catch(() => null);
+    if (stored?.length !== preview.bytes.length || !stored.every((byte, i) => byte === preview.bytes[i])) throw error;
+  }
+  return { digest: expected, bytes: preview.bytes.length, mediaType: 'image/png', w: preview.w, h: preview.h };
+}
+
+export async function liveCaptureThumbnail(records: WorkspaceRecords, digest: string) {
+  const pixels = await records.getBlob(digest).catch(() => null);
+  return pixels ? savePng(records, pixels, digest) : undefined;
+}
+
+async function saveImage(records: WorkspaceRecords, source: ScreenLibraryTransport, screen: BuildScreen): Promise<PreviewRef> {
+  const thumbnail = await savePng(records, await readScreenBytes(source, screen), screen.digest, screen);
+  if (!thumbnail) throw Error('This image cannot be previewed. Save it as a standard PNG and refresh.');
+  return thumbnail;
 }
 
 /** Use the same registry and opaque ID for the gallery, captures and inspection. Never merge by name. */
-export function projectRegistry(records: WorkspaceRecords, fixedId?: string) {
+export function projectRegistry(records: WorkspaceDocuments, fixedId?: string) {
   return createProvisionalLocalRegistry({
     storage: createProjectsStorage(records), clock: systemClock,
     ids: { next: () => fixedId ?? `project-${globalThis.crypto.randomUUID()}` },
   });
 }
 
-export async function registerProject(records: WorkspaceRecords, id: string, name: string): Promise<ProjectRecord> {
+export async function registerProject(records: WorkspaceDocuments, id: string, name: string): Promise<ProjectRecord> {
   const registry = projectRegistry(records, projectId(id));
   const existing = (await registry.list()).find(record => record.id === id);
   if (existing) return existing;
