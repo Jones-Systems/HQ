@@ -16,6 +16,7 @@ import {
 } from './routes';
 import { useWorkUi, workSession, type CaptureDraft, type WorkUi } from './session';
 import { useCssVars, useRemembered } from '../views/env';
+import { focusedOpener, focusOpener, readOffsets, restoreOffsets } from '../views/working-position';
 import { TopBarStatus } from '../board/SyncStatus';
 import { BarStatus, ExampleMarker, FilterBar } from './TopBar';
 import { WorkNav, type NavCounts } from './WorkNav';
@@ -109,6 +110,49 @@ export function WorkDomain({ context, destination, navigate, now, pollMs, refere
   const itemId = route?.kind === 'item' ? route.itemId : null;
   const pageKey = page ? pageDestination(page) : 'unknown';
   const activePage = page?.page === 'plan' && page.planId === 'weekly' ? 'week' : page?.page;
+  const closing = useRef(false);
+  const closeItem = () => {
+    closing.current = true;
+    navigate(view.lastPage);
+  };
+
+  // A month link seeds Calendar once. Returning to a card over its Week or Day must not replay the link.
+  const [resumedMonth, setResumedMonth] = useState(() => itemId && !returnContext && page?.page === 'calendar' && page.month
+    && ui.position.scroll?.itemId === itemId && ui.position.scroll.page === pageKey ? pageKey : null);
+
+  const last = useRef({ page: pageKey, itemId });
+  useLayoutEffect(() => {
+    const root = rootRef.current;
+    if (!root) return;
+    // Take the final offsets while the scrollers still exist, even if the last scroll event hasn't fired.
+    return () => {
+      const offsets = readOffsets(root);
+      ui.position.scroll = offsets ? { ...last.current, offsets } : undefined;
+    };
+  }, [ui]);
+
+  const ready = state.confirmed !== null;
+  useLayoutEffect(() => {
+    const root = rootRef.current;
+    if (!root || !ready) return;
+    const { scroll, opener } = ui.position;
+    // Let useWidth commit the measured layout before restoring beneath a possible modal sheet.
+    if (scroll && !areaWidth && Math.round(areaRef.current?.getBoundingClientRect().width ?? 0) > 0) return;
+    ui.position.scroll = undefined;
+    if (scroll && !returnContext && scroll.page === pageKey && scroll.itemId === itemId) {
+      restoreOffsets(root, scroll.offsets);
+      if (!sheet && opener && opener.itemId === itemId) focusOpener(root, opener);
+    }
+    if (closing.current && !itemId && last.current.page === pageKey && opener && last.current.itemId === opener.itemId) {
+      focusOpener(root, opener);
+    }
+    if (resumedMonth && (pageKey !== resumedMonth || (last.current.itemId && !itemId && !closing.current))) {
+      setResumedMonth(null);
+    }
+    if (opener && (opener.itemId !== itemId || last.current.page !== pageKey || returnContext)) ui.position.opener = undefined;
+    last.current = { page: pageKey, itemId };
+    closing.current = false;
+  }, [ui, pageKey, itemId, returnContext, ready, resumedMonth, areaWidth, sheet]);
 
   // The last page is session state, so `item/<id>` opens over it. Remembering it never writes.
   useEffect(() => {
@@ -125,7 +169,10 @@ export function WorkDomain({ context, destination, navigate, now, pollMs, refere
   }), [presentNavigation, activePage, counts, openCapture, store, feedback]);
 
   const links = {
-    openItem: (id: string) => navigate(itemDestination(id)),
+    openItem: (id: string) => {
+      ui.position.opener = focusedOpener(rootRef.current, id);
+      navigate(itemDestination(id));
+    },
     editDate: (id: string) => navigate(itemDestination(id)),
     capture: ({ date }: { date?: DateInput }) => {
       ui.setCapture({ date: date ?? null });
@@ -156,7 +203,7 @@ export function WorkDomain({ context, destination, navigate, now, pollMs, refere
     );
   } else if (activePage && isPlanningView(activePage)) {
     body = <PlanningViews store={store} view={activePage} feedback={feedback} filters={view.filters} {...(now ? { now } : {})}
-      {...(page.page === 'calendar' && page.month ? { calendarMonth: page.month } : {})} pollMs={VIEWS_POLL_MS} {...links} />;
+      {...(page.page === 'calendar' && page.month && pageKey !== resumedMonth ? { calendarMonth: page.month } : {})} pollMs={VIEWS_POLL_MS} {...links} />;
   } else if (page.page === 'settings') {
     body = <><SettingsPage settings={state.confirmed?.settings ?? null} loading={state.confirmed === null} /><WorkExport key={context.id} port={workExport} /></>;
   } else {
@@ -172,7 +219,7 @@ export function WorkDomain({ context, destination, navigate, now, pollMs, refere
   const cardDetail = itemId ? <CardDetail
     projectId={context.id} {...(references ? { references } : {})}
     store={store} state={state} feedback={feedback} itemId={itemId} detail={detail} {...(now ? { now } : {})}
-    onClose={() => navigate(view.lastPage)}
+    onClose={closeItem}
   /> : null;
 
   return (
@@ -195,7 +242,7 @@ export function WorkDomain({ context, destination, navigate, now, pollMs, refere
         </div>
         <DraftsPanel drafts={drafts} store={store} feedback={feedback} />
         <div ref={areaRef} className={`wd-workarea${itemId && !sheet ? ' wd-workarea--detail' : ''}`}>
-          <div className="wd-page" inert={Boolean(itemId && sheet)}><ScrollArea ui={ui} pageKey={pageKey} ready={state.confirmed !== null}>{body}</ScrollArea></div>
+          <div className="wd-page" inert={Boolean(itemId && sheet)}><ScrollArea ui={ui} pageKey={pageKey} ready={ready}>{body}</ScrollArea></div>
           {itemId && !sheet && <>
             <div className="wd-detail-divider">
               <Splitter label="Work detail width" value={detailWidth} min={0} max={640} side="end" onResize={resizeDetail} onToggle={() => resizeDetail(detailWidth === 0 ? detailRestore : 0)} />
@@ -205,7 +252,7 @@ export function WorkDomain({ context, destination, navigate, now, pollMs, refere
             {cardDetail}
             </div>
           </>}
-          {itemId && sheet && <DetailSheet label="Card details" onClose={() => navigate(view.lastPage)}>{cardDetail}</DetailSheet>}
+          {itemId && sheet && <DetailSheet label="Card details" onClose={closeItem}>{cardDetail}</DetailSheet>}
         </div>
       </div>
 

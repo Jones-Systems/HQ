@@ -445,6 +445,7 @@ export function CalendarView({ initialMonth }: { initialMonth?: string } = {}) {
       ref={root}
       className="wv-cal"
       data-mode={mode}
+      data-time-range={timed ? `${mode}/${days[0]}/${settings.default_tz}` : undefined}
       onDragOver={trackOver}
       onDragEnd={() => { takeDrag(); }}
       onKeyDown={(event) => {
