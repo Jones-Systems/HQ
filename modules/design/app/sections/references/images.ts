@@ -83,7 +83,7 @@ export const decodeImage: ImageDecoder = async (bytes, mediaType) => {
   } finally { image.removeAttribute('src'); }
 };
 
-async function inspect(bytes: Uint8Array, mediaType: string, decode: ImageDecoder): Promise<{ mediaType: ImageType; dimensions: ImageDimensions }> {
+export async function inspectImage(bytes: Uint8Array, mediaType: string, decode: ImageDecoder = decodeImage): Promise<{ mediaType: ImageType; dimensions: ImageDimensions }> {
   if (bytes.length === 0 || bytes.length > MAX_IMAGE_BYTES) throw new Error('Images must be no larger than 16 MiB.');
   const header = imageHeader(bytes);
   if (mediaType !== '' && mediaType !== header.mediaType) throw new Error('The image contents do not match its file type.');
@@ -101,7 +101,7 @@ export async function readSelectedImage(file: SelectedImageFile, decode: ImageDe
   if (!['', 'image/png', 'image/jpeg', 'image/webp'].includes(file.type)) throw new Error('Choose a PNG, JPEG or WebP image.');
   const bytes = new Uint8Array(await file.arrayBuffer());
   if (bytes.length !== file.size) throw new Error('The selected file changed while reading. Choose it again.');
-  const { mediaType, dimensions } = await inspect(bytes, file.type, decode);
+  const { mediaType, dimensions } = await inspectImage(bytes, file.type, decode);
   if (!Number.isFinite(file.lastModified) || file.lastModified <= 0 || !Number.isFinite(new Date(file.lastModified).getTime())) {
     throw new Error('This image has no valid capture date.');
   }
@@ -114,8 +114,9 @@ export async function readImagePreview(asset: AssetRef, readBlob: (digest: BlobD
   try {
     const bytes = await readBlob(asset.digest);
     if (bytes === null || bytes.length !== asset.bytes || `sha256:${await sha256Hex(bytes)}` !== asset.digest) return null;
-    const { mediaType, dimensions } = await inspect(bytes, asset.mediaType, decode);
-    if (dimensions.w !== asset.w || dimensions.h !== asset.h) return null;
+    const { mediaType, dimensions } = await inspectImage(bytes, asset.mediaType, decode);
+    // Packet producers may omit either dimension. Still verify the header against the decoder and every declared value.
+    if ((asset.w !== null && dimensions.w !== asset.w) || (asset.h !== null && dimensions.h !== asset.h)) return null;
     return imageDataUrl(bytes, mediaType);
   } catch { return null; }
 }
@@ -132,6 +133,14 @@ export async function readThumbnail(file: SelectedImageFile, edge = 96): Promise
     if (!['', 'image/png', 'image/jpeg', 'image/webp'].includes(file.type)) return null;
     const bytes = new Uint8Array(await file.arrayBuffer());
     if (bytes.length !== file.size) return null;
+    return thumbnailFromBytes(bytes, edge);
+  } catch { return null; }
+}
+
+/** Render the exact bytes under review without reopening the selected file. */
+export async function thumbnailFromBytes(bytes: Uint8Array, edge: number): Promise<string | null> {
+  try {
+    if (typeof globalThis.createImageBitmap !== 'function' || typeof document === 'undefined' || bytes.length > MAX_IMAGE_BYTES) return null;
     const { mediaType, dimensions } = imageHeader(bytes);
     if (!validDimensions(dimensions)) return null;
     const scale = Math.min(1, edge / Math.max(dimensions.w, dimensions.h));

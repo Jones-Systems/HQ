@@ -5,6 +5,7 @@ import { isOpaqueId } from '../../../references/src/provenance.ts';
 import { isIsoTime } from '../../../references/src/provenance.ts';
 import type { CompareSlot, SectionClock, SectionIds } from '../requests/env.ts';
 import { readImagePreview, readSelectedImage, type ImageDecoder, type SelectedImageFile } from './images.ts';
+import { createPacketIntake } from './packet-intake.ts';
 
 export interface ScreenshotDetails {
   readonly title: string;
@@ -30,6 +31,7 @@ export interface ReferencesEnvironmentOptions {
 export interface ReferencesEnvironment {
   readonly library: ReferenceLibrary;
   readonly graph: ReferenceGraph;
+  readonly packetIntake: ReturnType<typeof createPacketIntake>;
   readonly compareSlot: CompareSlot;
   readonly previewUrl: (digest: BlobDigest) => string | null;
   readonly previewImage: ((asset: AssetRef) => Promise<string | null>) | null;
@@ -49,7 +51,7 @@ export async function createReferencesEnvironment(options: ReferencesEnvironment
   const library = await ReferenceLibrary.open({ ...options, ids });
   const graph = await ReferenceGraph.open(options);
   return {
-    library, graph,
+    library, graph, packetIntake: createPacketIntake(graph, library, options),
     compareSlot: options.compareSlot,
     previewUrl: options.previewUrl,
     previewImage: options.readBlob === undefined ? null : (asset) => readImagePreview(asset, options.readBlob!, options.imageDecoder),
