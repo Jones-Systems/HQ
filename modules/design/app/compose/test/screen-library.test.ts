@@ -4,13 +4,16 @@ import type { BuildScreen, ScreenCollection, ScreenLibraryParams, ScreenLibraryT
 import { ProjectContentRepository } from '../../../projects/src/repository.ts';
 import { systemClock, type ProjectRecord } from '../../../projects/src/contract.ts';
 import { createProjectsStorage } from '../../storage/index.ts';
-import { createBridgeWorkspaceDocuments } from '../bridge-documents.ts';
+import { createBridgeWorkspaceDocuments, DesignBridgeError } from '../bridge-documents.ts';
 import { createBridgedWorkspace } from '../bridged-workspace.ts';
 import { createProjectContentEvents } from '../content-events.ts';
 import { createScreenLibrary } from '../screen-library.ts';
 import { projectRegistry, registerProject } from '../screen-versions.ts';
 import { createMemoryTransport } from '../sample/memory-transport.ts';
 import { dataUrl, digestOf, png } from './content-fixtures.ts';
+
+const subscriptions = 'design/projects/screen-subscriptions';
+const legacyId = (row: ScreenCollection) => 'project-' + digestOf(Buffer.from(JSON.stringify([row.folderId, row.id]))).slice(7);
 
 function fixture() {
   const memory = createMemoryTransport();
@@ -41,7 +44,7 @@ function fixture() {
       return { ok: true, value: structuredClone(index) as unknown as ScreenLibraryValues[R] };
     },
   };
-  const open = () => createScreenLibrary(source, records, events);
+  const open = (storage = records) => createScreenLibrary(source, storage, events);
   const versions = async (project: ProjectRecord) => {
     const result = await content.load(project.id);
     assert.equal(result.status, 'ok');
@@ -51,6 +54,159 @@ function fixture() {
 }
 
 describe('screen folders and saved project versions', () => {
+  it('starts a fresh project after Stop syncing and keeps the legacy versions, feedback and other subscriptions', async () => {
+    const f = fixture();
+    f.index.collections.push({ ...f.index.collections[0]!, id: 'sibling' });
+    const library = f.open();
+    await library.refresh();
+    const row = library.snapshot().collections[0]!;
+    const p = await library.connect(row, undefined, 'P');
+    assert.ok(p);
+    assert.equal(p.id, legacyId(row));
+    const original = await f.versions(p);
+    const session = await createBridgedWorkspace(f.records).annotationSessionFor(p, { selection: original[1]!.id });
+    assert.ok(session);
+    session.controller.selectTool('comment');
+    session.controller.draw('comment', [{ x: 4, y: 3 }], 'Keep this on P');
+    await session.controller.save();
+    const sibling = await library.connect(library.snapshot().collections[1]!, undefined, 'Q');
+    assert.ok(sibling);
+    const unrelated = await f.versions(sibling);
+
+    await library.disconnect(row);
+    const changed = f.screen('Cart', 3);
+    f.index.collections[0] = { ...row, screens: [changed, f.second] };
+    const next = f.open();
+    await next.refresh();
+    const q = await next.connect(next.snapshot().collections[0]!, undefined, 'Q');
+    assert.ok(q);
+    assert.equal(q.name, 'Q');
+    assert.notEqual(q.id, p.id);
+    assert.notEqual(q.id, sibling.id);
+    const saved = await f.versions(q);
+    assert.deepEqual(saved.map(version => version.capture.captureDigest), [changed.digest, f.second.digest]);
+    assert.notEqual(saved[1]!.id, original[1]!.id, 'even identical pixels have distinct feedback anchors');
+    const writes = f.memory.writes();
+    const reopened = f.open();
+    await reopened.refresh();
+    assert.equal(f.memory.writes(), writes);
+    assert.deepEqual(reopened.snapshot().subscriptions, [
+      { folderId: row.folderId, collectionId: 'sibling', projectId: sibling.id },
+      { folderId: row.folderId, collectionId: row.id, projectId: q.id },
+    ]);
+    assert.deepEqual(await f.versions(p), original);
+    assert.deepEqual(await f.versions(sibling), unrelated);
+    const workspace = createBridgedWorkspace(f.records);
+    const prior = await workspace.annotationSessionFor(p, { selection: original[1]!.id });
+    const current = await workspace.annotationSessionFor(q, { selection: saved[1]!.id });
+    assert.equal(prior?.controller.snapshot.editor.document.annotations[0]?.note, 'Keep this on P');
+    assert.deepEqual(current?.controller.snapshot.editor.document.annotations, []);
+
+    const connected = reopened.snapshot().collections[0]!;
+    await reopened.disconnect(connected);
+    assert.equal((await reopened.connect(connected, p.id))?.id, p.id);
+    const resumed = await f.versions(p);
+    assert.deepEqual(resumed.slice(0, 2), original);
+    assert.equal(resumed[2]!.viewId, original[0]!.viewId);
+    assert.deepEqual(await f.versions(q), saved);
+  });
+
+  it('keeps same-name creations distinct even with unchanged content and an unbound legacy project', async () => {
+    const f = fixture();
+    const library = f.open();
+    await library.refresh();
+    const row = library.snapshot().collections[0]!;
+    const legacy = await registerProject(f.records, legacyId(row), row.title);
+    const created = await library.connect(row);
+    assert.ok(created);
+    await library.disconnect(row);
+    const repeated = await library.connect(row);
+    assert.ok(repeated);
+    assert.equal(new Set([legacy.id, created.id, repeated.id]).size, 3);
+    assert.deepEqual(await f.versions(legacy), []);
+  });
+
+  it('reserves the destination before a competing window can create a losing project or import into the winner', async () => {
+    const f = fixture();
+    const winner = f.open();
+    await winner.refresh();
+    const row = winner.snapshot().collections[0]!;
+    const p = await winner.connect(row, undefined, 'P');
+    assert.ok(p);
+    await winner.disconnect(row);
+    const racing = f.open({ ...f.records, async putDocument(key, value, options) {
+      if (key === subscriptions) await winner.connect(row, undefined, 'Q');
+      return f.records.putDocument(key, value, options);
+    } });
+    await racing.refresh();
+    const stale = racing.snapshot().collections[0]!;
+    assert.equal(await racing.connect(stale, undefined, 'Losing project'), undefined);
+    assert.equal(await racing.connect(stale, undefined, 'Retry'), undefined);
+    await racing.refresh();
+    const projects = await projectRegistry(f.records).list();
+    assert.deepEqual(projects.map(project => project.name), ['P', 'Q']);
+    assert.equal(racing.snapshot().subscriptions[0]?.projectId, projects[1]!.id);
+    assert.equal((await f.versions(projects[1]!)).length, 2);
+  });
+
+  for (const lost of ['reservation', 'registration', 'confirmation', 'versions']) {
+    it(`resumes the same new project on reopening after losing the ${lost} reply`, async () => {
+      const f = fixture();
+      const first = f.open();
+      await first.refresh();
+      const row = first.snapshot().collections[0]!;
+      const p = await first.connect(row, undefined, 'P');
+      assert.ok(p);
+      const original = await f.versions(p);
+      await first.disconnect(row);
+      let reserved = false;
+      const interrupted = f.open({ ...f.records, async putDocument(key, value, options) {
+        const result = await f.records.putDocument(key, value, options);
+        const stage = key === subscriptions ? (reserved ? 'confirmation' : 'reservation')
+          : key.endsWith('/provisional-registry') ? 'registration' : 'versions';
+        if (key === subscriptions) reserved = true;
+        if (stage === lost) throw new DesignBridgeError('unknown');
+        return result;
+      } });
+      await interrupted.refresh();
+      assert.equal(await interrupted.connect(interrupted.snapshot().collections[0]!, undefined, 'Q'), undefined);
+      assert.ok(interrupted.snapshot().problem);
+      const reopened = f.open();
+      await reopened.refresh();
+      assert.equal(reopened.snapshot().problem, null);
+      const projects = await projectRegistry(f.records).list();
+      assert.deepEqual(projects.map(project => project.name), ['P', 'Q']);
+      const q = projects[1]!;
+      assert.deepEqual((await f.records.getDocument(subscriptions))?.value, {
+        version: 1, items: [{ folderId: row.folderId, collectionId: row.id, projectId: q.id }],
+      });
+      assert.equal((await f.versions(q)).length, 2);
+      assert.deepEqual(await f.versions(p), original);
+      const writes = f.memory.writes();
+      await reopened.refresh();
+      assert.equal(f.memory.writes(), writes);
+    });
+  }
+
+  it('does not publish a refresh to the old project if another window stops syncing during an image read', async () => {
+    const f = fixture();
+    const library = f.open();
+    await library.refresh();
+    const row = library.snapshot().collections[0]!;
+    const p = await library.connect(row);
+    assert.ok(p);
+    const original = await f.versions(p);
+    f.index.collections[0] = { ...row, screens: [f.screen('Cart', 3)] };
+    const refreshing = f.open({ ...f.records, async putBlob(bytes, options) {
+      await library.disconnect(row);
+      return f.records.putBlob(bytes, options);
+    } });
+    await refreshing.refresh();
+    assert.ok(refreshing.snapshot().problem);
+    assert.deepEqual(library.snapshot().subscriptions, []);
+    assert.deepEqual(await f.versions(p), original);
+  });
+
   it('discovers without writing, saves on explicit connection and keeps the original anchors after two refreshes and a reopen', async () => {
     const f = fixture();
     const library = f.open();

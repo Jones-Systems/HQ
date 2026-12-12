@@ -70,15 +70,19 @@ export function projectRegistry(records: WorkspaceDocuments, fixedId?: string) {
   });
 }
 
+export const screenProjectName = (name: string) => short(name) || 'Untitled project';
+
 export async function registerProject(records: WorkspaceDocuments, id: string, name: string): Promise<ProjectRecord> {
   const registry = projectRegistry(records, projectId(id));
   const existing = (await registry.list()).find(record => record.id === id);
   if (existing) return existing;
-  return registry.create({ name: short(name) || 'Untitled project' });
+  return registry.create({ name: screenProjectName(name) });
 }
 
-export async function collectionProjectId(collection: ScreenCollection) {
-  const hash = await authoringDigest([collection.folderId, collection.id]);
+/** The initial subscription keeps the original ID. Stopping sync advances the revision before another reservation. */
+export async function collectionProjectId(collection: ScreenCollection, revision: number | null = null) {
+  const key = [collection.folderId, collection.id];
+  const hash = await authoringDigest(revision === null ? key : [...key, revision]);
   return projectId('project-' + hash.slice(7));
 }
 
@@ -92,7 +96,7 @@ async function screenIds(project: string, collection: ScreenCollection, screen: 
 
 /** One compare-and-swap per collection. A read failure cannot expose a partly written build. */
 export async function syncScreens(records: WorkspaceRecords, events: ProjectContentEvents, source: ScreenLibraryTransport,
-  collection: ScreenCollection, project: ProjectRecord) {
+  collection: ScreenCollection, project: ProjectRecord, checkDestination?: () => Promise<void>) {
   const repository = new ProjectContentRepository(createProjectsStorage(records), systemClock);
   const loaded = await repository.load(project.id);
   if (loaded.status !== 'ok') throw Error('This project cannot be edited.');
@@ -112,6 +116,7 @@ export async function syncScreens(records: WorkspaceRecords, events: ProjectCont
     } });
   }
   if (!fresh.length) return 0;
+  await checkDestination?.();
   try {
     await repository.update(project.id, (content, now) => {
       let next = content;
