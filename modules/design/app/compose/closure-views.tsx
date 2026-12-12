@@ -12,6 +12,8 @@ import { NO_SOURCE_REVISION_REASON } from '../../requests/ui/model.ts';
 import type { SourceVersionChoice } from '../../requests/ui/SourceVersionPicker.tsx';
 import { RequestsWorkbench, type RequestContext, type WorkbenchPorts } from '../sections/requests/Workbench.tsx';
 import { useDesignProject, useDesignWorkspace } from './workspace-context.tsx';
+import { resolveDesignProject } from './active-project.ts';
+import { openRequestSection, requestInProject, useRequestTarget } from './request-navigation.ts';
 import { ProjectScope } from './views/ProjectScope.tsx';
 import { useProjectContentRevision } from './content-revision.ts';
 import { SectionFrame } from './views/SectionFrame.tsx';
@@ -28,9 +30,12 @@ function RequestPicker({ props, mode, children }: {
   const workspace = useDesignWorkspace();
   const project = useDesignProject(props.context);
   const env = workspace.closure.requests;
+  const target = useRequestTarget(env, mode);
   const revision = useProjectContentRevision(workspace, project.id);
-  const { state, navigate } = props;
+  const { state, navigate, context } = props;
+  const currentProject = () => resolveDesignProject(context, workspace.activeProject.current()).id === project.id;
   const ports = useMemo<WorkbenchPorts>(() => ({
+    projectId: project.id,
     sessionOnly: workspace.storageTag.status === 'sample',
     loadRequests: () => projectRequests(env, project.id),
     // Versions are read again each time, so one added in Projects appears without a reload.
@@ -59,18 +64,21 @@ function RequestPicker({ props, mode, children }: {
     readSelected: () => { const selected = state.read(); return typeof selected === 'string' ? selected : null; },
     writeSelected: (requestId) => state.write(requestId),
     openProjects: () => navigate({ nav: 'projects', section: 'projects' }),
-    openRequests: () => navigate({ nav: 'requests', section: 'requests' }),
-    openRuns: () => navigate({ nav: 'runs', section: 'connector' }),
-  }), [env, project, workspace, state, navigate, revision, mode]);
-  return <RequestsWorkbench contentRevision={revision} mode={mode} ports={ports} compareSlot={env.compareSlot}>{children}</RequestsWorkbench>;
+    openRequests: (session, packet) => {
+      if (currentProject()) openRequestSection(env, navigate, 'requests', project.id, session, packet);
+    },
+    openRuns: (session, packet) => {
+      if (currentProject()) openRequestSection(env, navigate, 'runs', project.id, session, packet);
+    },
+  }), [env, project, workspace, state, navigate, context, revision, mode]);
+  return <RequestsWorkbench contentRevision={revision} mode={mode} target={target} ports={ports} compareSlot={env.compareSlot}>{children}</RequestsWorkbench>;
 }
 
 async function projectRequests(env: RequestsEnvironment, projectId: string) {
   const sessions: RequestSession[] = [];
   for (const id of await env.store.listRequests()) {
     const session = await env.open(id);
-    const sources = session.state.draft?.sources ?? session.state.packets.at(-1)?.sources ?? [];
-    if (sources.length > 0 && sources.every((source) => source.projectId === projectId)) sessions.push(session);
+    if (requestInProject(session.state, projectId)) sessions.push(session);
   }
   return sessions;
 }
@@ -83,7 +91,7 @@ export function mountRequests(Section: ComponentType<RequestsSectionProps>): Com
       <RequestPicker key={project.id} props={props} mode="requests">{(session, context) => <Section env={workspace.closure.requests} session={session}
         {...(workspace.handoff ? { handoff: { port: workspace.handoff, name: project.name, content: () => workspace.readContent(project) } } : {})}
         example={!workspace.bridged} focusTitle={context.focusTitle} sourceLabel={context.sourceLabel} onOpenReturned={context.openReturned}
-        navigation={{ navigate: (intent) => { if (intent.type === 'open-runs') props.navigate({ nav: 'runs', section: 'connector' }); } }} />}</RequestPicker>
+        navigation={context.navigation} returnPacket={context.packet} />}</RequestPicker>
     </SectionFrame>;
   });
 }
@@ -94,8 +102,8 @@ export function mountRuns(Section: ComponentType<RunsSectionProps>): ComponentTy
     const env = use(workspace.closure.runs());
     const project = useDesignProject(props.context);
     return <SectionFrame lane="Runs" entry="app/sections/runs/View.tsx" tags={[workspace.storageTag]} scope={<ProjectScope project={project} navigate={props.navigate} />}>
-      <RequestPicker key={project.id} props={props} mode="runs">{(session) => <Section env={env} session={session} now={workspace.closure.requests.clock.now()}
-        onOpenRequests={() => props.navigate({ nav: 'requests', section: 'requests' })} />}</RequestPicker>
+      <RequestPicker key={project.id} props={props} mode="runs">{(session, context) => <Section env={env} session={session} now={workspace.closure.requests.clock.now()}
+        initialPacket={context.packet} onOpenRequests={context.openRequests} />}</RequestPicker>
     </SectionFrame>;
   });
 }
