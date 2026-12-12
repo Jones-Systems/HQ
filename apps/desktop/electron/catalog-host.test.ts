@@ -8,8 +8,7 @@ import { EMPTY_CATALOG, reduceCatalog } from '../../../modules/design/discovery/
 import type { CatalogSnapshot, RootId, PreviewRef } from '@hq/contracts/catalog';
 import type { DesignStorageResult } from '@hq/contracts/services';
 const tmpBase = realpath(tmpdir());
-async function makeFixture() {
-  const home = await mkdtemp(join(await tmpBase, 'hq-catalog-'));
+async function makeFixture(home: string) {
   const a = join(home, 'a'), b = join(home, 'b'); await Promise.all([mkdir(a), mkdir(b)]);
   const persistence = catalogPersistence(join(home, 'config'));
   let selected: string | null = a;
@@ -19,9 +18,9 @@ async function makeFixture() {
   return { home, a, b, host, persistence, chooseCalls, select(path: string | null) { selected = path; } };
 }
 async function withFixture<T>(run: (f: Awaited<ReturnType<typeof makeFixture>>) => Promise<T>): Promise<T> {
-  const f = await makeFixture();
-  try { return await run(f); }
-  finally { await rm(f.home, { recursive: true, force: true }); }
+  const home = await mkdtemp(join(await tmpBase, 'hq-catalog-'));
+  try { return await run(await makeFixture(home)); }
+  finally { await rm(home, { recursive: true, force: true }); }
 }
 function value<T>(result: DesignStorageResult<unknown>): T { expect(result.ok).toBe(true); if (!result.ok) throw Error('Unavailable fixture'); return result.value as T; }
 const roots = (host: ReturnType<typeof createCatalogHost>) => host.call('catalog.roots', {});

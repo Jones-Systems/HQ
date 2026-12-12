@@ -36,16 +36,15 @@ function png(width: number, height: number, seed = 0): Uint8Array {
 class FakeWindow extends EventEmitter implements ImportPickWindow { isDestroyed() { return false; } }
 
 async function withFixture<T>(run: (f: Awaited<ReturnType<typeof makeFixture>>) => Promise<T>): Promise<T> {
-  const f = await makeFixture();
-  try { return await run(f); }
-  finally {
-    for (const host of f.hosts.splice(0).reverse()) await host.close().catch(() => undefined);
-    await rm(f.dir, { recursive: true, force: true });
-  }
-}
-async function makeFixture() {
   const dir = await mkdtemp(join(tmpdir(), 'hq-imports-e2e-'));
   const hosts: { close(): Promise<void> }[] = [];
+  try { return await run(await makeFixture(dir, hosts)); }
+  finally {
+    for (const host of hosts.splice(0).reverse()) await host.close().catch(() => undefined);
+    await rm(dir, { recursive: true, force: true });
+  }
+}
+async function makeFixture(dir: string, hosts: { close(): Promise<void> }[]) {
   const files = join(dir, 'chosen');
   await mkdir(files);
   const chosen: string[] = [];

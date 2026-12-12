@@ -43,9 +43,10 @@ it.concurrent('initializes and upgrades only the supplied Wiki home, indexing co
   expect((await readdir(join(home, 'wiki/index-v1'))).length).toBe(2);
   const result = await runtime.call('search', [{ query: 'quokkaharbor' }]);
   expect(result).toMatchObject({ ok: true }); expect(JSON.stringify(result)).toContain('Retry Policy');
-  expect(JSON.stringify(await runtime.call('listSources', []))).not.toContain(root);
-  expect(JSON.stringify(await runtime.call('listSources', []))).not.toContain(sharedCorpusRoot);
-  expect(JSON.stringify(await runtime.call('listSources', []))).not.toContain('example.invalid');
+  const listed = JSON.stringify(await runtime.call('listSources', []));
+  expect(listed).not.toContain(root);
+  expect(listed).not.toContain(sharedCorpusRoot);
+  expect(listed).not.toContain('example.invalid');
   for (const [method, args] of [['refresh', []], ['migrate', []], ['listSources', [{}]], ['search', [{ query: 'x', gitDir: root }]], ['getPage', [{ key: { namespace: 'bl', path: '../secret' } }]]] as const) {
     expect(await runtime.call(method, args)).toMatchObject({ ok: false, error: { code: 'invalid-input' } });
   }

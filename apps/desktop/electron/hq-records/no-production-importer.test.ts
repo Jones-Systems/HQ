@@ -17,7 +17,7 @@ const testExtension = /\.(?:test|spec)\.[cm]?[jt]sx?$/u;
 const ASCII_PATH_HEX = '(?:2[d-fD-F]|4[1-9a-fA-F]|5[0-9aA]|6[1-9a-fA-F]|7[0-9aA])';
 const RECORDS_ESCAPE = new RegExp(`\\\\(?:u00${ASCII_PATH_HEX}|u\\{0*${ASCII_PATH_HEX}\\}|x${ASCII_PATH_HEX}|(?:0?5[5-7]|1[0-7][0-7])|[\\r\\n\\u2028\\u2029]|[hqeco])`);
 const REQUIRE_TOKEN = /\brequire\b/;
-const DYNAMIC_IMPORT = /\bimport\s*(?:\(|\/\*|\/\/|<!--|\.\s*(?:defer|source|\/\*|\/\/|<!--))/;
+const DYNAMIC_IMPORT = /\bimport\s*(?:\(|\/\*|\/\/|<!--|-->|\.\s*(?:defer|source|\/\*|\/\/|<!--|-->))/;
 function mayImportRecords(path: string, source: string): boolean {
   return path.startsWith(records + sep)
     || /\.(?:html|vue|svelte)$/u.test(path)
@@ -160,7 +160,9 @@ it('recognizes static, re-export, dynamic, CommonJS and type imports without mis
     "import { x } from './hq-\\\nrecords/canonical.js';",
     "const mod = requ\\u0069re('./hq-' + 'records/canonical.js');",
     "const mod = import/* comment */('./hq-' + 'records/canonical.js');",
+    "const m = import\n--> comment\n('./hq-' + 'records/keys.js');",
     "const mod = import.defer('./hq-' + 'records/keys.js');",
+    "const mod = import.\n--> comment\ndefer('./hq-' + 'records/keys.js');",
     "const mod = require/* comment */.resolve('./hq-' + 'records/keys.js');",
     "const mod = (require)('./hq-' + 'records/keys.js');",
     "const mod = require?.('./hq-' + 'records/keys.js');",
