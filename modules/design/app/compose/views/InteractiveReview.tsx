@@ -1,0 +1,233 @@
+import { useState } from 'react';
+import { Button } from '@hq/ui';
+import type { AnnotationRef } from '../../../annotations/src/contract.ts';
+import { LIMITS as ANNOTATION_LIMITS } from '../../../annotations/src/validate.ts';
+import { screenName } from '../../../flows/src/presentation.ts';
+import { LIMITS } from '../../../requests/src/validate.ts';
+import type { DesignSectionProps } from '../../../ui/contract.ts';
+import { itemSub } from '../../../ui/src/navigation.ts';
+import { surfaceProps } from '../../../ui/src/theme.ts';
+import { flowScreenReason } from '../interactive-authoring.ts';
+import { anchorMatches, previewSourceKey, type InteractiveSnapshot } from '../interactive-workspace.ts';
+import { describePreviewError } from '../preview-frame.ts';
+import { flowScreenLocation } from '../preview-navigation.ts';
+import { catalogProject } from '../runtime-ports.ts';
+import { useDesignWorkspace } from '../workspace-context.tsx';
+import { InteractiveAction } from './InteractiveAction.tsx';
+
+interface ReviewProps {
+  readonly snapshot: InteractiveSnapshot;
+  readonly navigate: DesignSectionProps['navigate'];
+  readonly onBrowse: () => void;
+}
+
+export function CapturedFlow({ snapshot, navigate, onBrowse }: ReviewProps) {
+  const workspace = useDesignWorkspace();
+  const { flow, selected, session } = snapshot;
+  if (!flow || !selected || String(flow.projectId) !== String(selected.entry.sourceProjectId)) return null;
+  const openFlow = () => {
+    workspace.activeProject.set(catalogProject(selected));
+    navigate({ nav: 'resources', section: 'flows', sub: itemSub(flow.id) });
+  };
+  return <section aria-label="Captured flow" className="hqw-stack hqw-flow">
+    <div className="hqw-actions">
+      <strong>{flow.screens.length} {flow.screens.length === 1 ? 'screen' : 'screens'}</strong>
+      <Button size="sm" variant="ghost" onClick={openFlow}>Open flow</Button>
+    </div>
+    <details>
+      <summary>{flow.title}</summary>
+      <ol>{flow.screens.map((screen) => {
+        const location = flowScreenLocation(screen);
+        return <li key={screen.id}>
+          {session && location
+            ? <Button size="sm" variant="ghost" title={location} disabled={snapshot.busy || snapshot.held}
+              onClick={() => { void workspace.interactive.navigate(location); onBrowse(); }}>{screenName(screen)}</Button>
+            : <span>{screenName(screen)}</span>}
+          <span className="hqw-muted">{screen.viewport.w} × {screen.viewport.h}</span>
+        </li>;
+      })}</ol>
+    </details>
+  </section>;
+}
+
+function markLabel(mark: AnnotationRef) {
+  const { target } = mark.anchor;
+  if (target.kind === 'text') return '“' + target.quote + '”';
+  if (target.kind === 'element') return target.path;
+  return mark.kind === 'label' ? 'Point' : mark.kind === 'box' ? 'Region' : 'Drawing';
+}
+
+/** Show the whole quoted context that Requests stores, including text on each side of a selection. */
+function IncludedComment({ mark }: { mark: AnnotationRef }) {
+  const { target } = mark.anchor;
+  return <div>
+    <p><strong>{mark.letter}</strong> · {mark.note || (target.kind === 'text' ? 'Selected text' : target.kind === 'element' ? 'Picked element' : markLabel(mark))}</p>
+    {target.kind === 'text' ? <p className="hqw-note">{target.prefix}<mark>{target.quote}</mark>{target.suffix}</p>
+      : target.kind === 'element' ? <code>{target.path}</code>
+      : target.kind === 'region' ? <p className="hqw-muted">
+          {mark.kind === 'label' ? 'Point' : 'Region'} at {Math.round(target.rect.x)}, {Math.round(target.rect.y)}
+          {mark.kind === 'box' && <> · {Math.round(target.rect.width)} × {Math.round(target.rect.height)}</>}
+        </p> : null}
+  </div>;
+}
+
+export interface PreviewDraft {
+  readonly source: string;
+  readonly version: string | null;
+  readonly text: string;
+}
+
+export function InteractiveReview({ snapshot, navigate, onBrowse, onMark, draft, setDraft }: ReviewProps & {
+  readonly onMark: () => void;
+  readonly draft: PreviewDraft | null;
+  readonly setDraft: (draft: PreviewDraft | null) => void;
+}) {
+  const workspace = useDesignWorkspace();
+  const { interactive } = workspace;
+  const { capture, image, version, annotations, selected, flow } = snapshot;
+  const [excluded, setExcluded] = useState<readonly string[]>([]);
+  const [editing, setEditing] = useState<{ mark: AnnotationRef; note: string } | null>(null);
+  const [receipt, setReceipt] = useState<{ id: string; version: string } | null>(null);
+  const [revisitOnly, setRevisitOnly] = useState(false);
+  if (!selected) return null;
+
+  const editor = annotations?.snapshot.editor;
+  const all = editor?.document.annotations ?? [];
+  const marks = all.filter(({ anchor }) => anchorMatches(anchor, capture, version));
+  const omitted = new Set(excluded);
+  const included = marks.filter((mark) => !omitted.has(mark.id));
+  const statuses = new Map(annotations?.snapshot.resolved.map((result) => [result.annotation.id, result.status] as const));
+  const revisits = new Set(editor?.document.revisit);
+  const visible = revisitOnly && marks.some((mark) => revisits.has(mark.id)) ? marks.filter((mark) => revisits.has(mark.id)) : marks;
+  const changing = editing && marks.includes(editing.mark) ? editing : null;
+  const source = previewSourceKey(selected);
+  const proposal = draft?.source === source ? draft.text : '';
+  const needsReview = !!proposal && !!draft?.version && draft.version !== version;
+  const unavailable = snapshot.held ? 'Check the previous action before continuing.'
+    : snapshot.busy ? 'Wait for the current action to finish.' : null;
+  const needCapture = unavailable ?? (!capture || !version ? 'Capture the page first.' : null);
+  const readOnly = needCapture ?? (annotations?.snapshot.readOnly ? 'Saved comments are read-only.' : null);
+  const existingScreen = capture && version ? flowScreenReason(flow, capture, version) : null;
+  const saveReason = needCapture ?? (!selected.entry.revision ? 'This source needs a revision to save a request.'
+    : changing ? 'Save or cancel your comment edit first.'
+    : needsReview ? 'Confirm the description for this capture.'
+    : !proposal.trim() ? 'Describe the change first.'
+    : included.length > LIMITS.list ? 'Choose up to ' + LIMITS.list + ' comments.' : null);
+
+  const save = async () => {
+    if (!version || saveReason) return;
+    const id = await interactive.createProposal(proposal, { version, annotationIds: included.map((mark) => mark.id) });
+    if (id) { setDraft(null); setReceipt({ id, version }); }
+  };
+  const openRequests = () => {
+    workspace.activeProject.set(catalogProject(selected));
+    navigate({ nav: 'requests', section: 'requests' });
+  };
+  const saveEdit = async () => {
+    if (version && changing && await interactive.editMark(version, (controller) => controller.setNote(changing.mark.id, changing.note))) setEditing(null);
+  };
+
+  return <>
+    <section className="hqw-section" aria-label="Capture">
+      <div className="hqw-actions">
+        <h3>{capture ? 'Saved capture' : 'Review'}</h3>
+        <span className="hqw-spacer" />
+        <Button size="sm" variant="ghost" className="hqw-return" onClick={onBrowse}>Back to preview</Button>
+      </div>
+      {capture ? <div className="hqw-summary">
+        {image && <img className="hqw-thumb" {...surfaceProps('capture')} src={image} alt={'Capture of ' + capture.route + capture.state} />}
+        <div>
+          <p>{capture.route}{capture.state}</p>
+          <p className="hqw-muted">{capture.viewport.w} × {capture.viewport.h} · <code title={capture.captureDigest}>{capture.captureDigest.slice(7, 19)}</code></p>
+        </div>
+      </div> : <p className="hqw-muted">Capture a page to add it to a flow or save a change request. Comment lets you mark a point or area.</p>}
+      <div className="hqw-actions">
+        {capture && <InteractiveAction reason={readOnly ?? (!image ? 'Capture again to load the image.' : null)} onClick={onMark}>Mark capture</InteractiveAction>}
+        <InteractiveAction reason={needCapture ?? existingScreen} onClick={() => void interactive.addScreen(version)}>Add screen to flow</InteractiveAction>
+      </div>
+      {existingScreen && <p className="hqw-muted">{existingScreen}</p>}
+      <CapturedFlow snapshot={snapshot} navigate={navigate} onBrowse={onBrowse} />
+    </section>
+    {all.length > marks.length && <p role="status" className="hqw-muted">Comments on another capture are kept separately and excluded here.</p>}
+    {version && editor && (marks.length > 0 || editor.future.length > 0 || annotations?.snapshot.readOnly) &&
+      <section className="hqw-section" aria-label="Annotations">
+        <div className="hqw-actions">
+          <h3>Comments · {marks.length}</h3>
+          <span className="hqw-spacer" />
+          <InteractiveAction variant="ghost" reason={readOnly ?? (changing ? 'Finish your edit first.' : !editor.past.length ? 'No edits to undo.' : null)}
+            onClick={() => void interactive.editMark(version, (controller) => controller.undo())}>Undo</InteractiveAction>
+          <InteractiveAction variant="ghost" reason={readOnly ?? (changing ? 'Finish your edit first.' : !editor.future.length ? 'No edits to redo.' : null)}
+            onClick={() => void interactive.editMark(version, (controller) => controller.redo())}>Redo</InteractiveAction>
+        </div>
+        {annotations?.snapshot.readOnly && <p role="status" className="hqw-muted">These comments are read-only. Their saved format could not be opened.</p>}
+        {marks.length > 0 && <p className="hqw-muted">Checked comments go into the request.</p>}
+        {marks.some((mark) => revisits.has(mark.id)) && <label className="hqw-check">
+          <input type="checkbox" checked={revisitOnly} disabled={!!changing} onChange={(event) => setRevisitOnly(event.target.checked)} />Only comments marked to revisit</label>}
+        <ol className="hqw-marks">{visible.map((mark) => {
+          const status = statuses.get(mark.id);
+          return <li className="hqw-stack" key={mark.id}>
+            <label className="hqw-check">
+              <input type="checkbox" aria-label={'Include ' + mark.letter} checked={!omitted.has(mark.id)} disabled={!!unavailable}
+                onChange={({ target }) => setExcluded((ids) => target.checked ? ids.filter((id) => id !== mark.id) : [...ids, mark.id])} />
+              <strong>{mark.letter}</strong><span>{markLabel(mark)}</span>
+            </label>
+            {status && <p className="hqw-muted">Anchor · {status}</p>}
+            {changing?.mark === mark ? <>
+              <textarea aria-label={'Note for ' + mark.letter} autoFocus rows={2} maxLength={ANNOTATION_LIMITS.note} value={changing.note}
+                disabled={!!readOnly} onChange={(event) => setEditing({ mark, note: event.target.value })} />
+              <div className="hqw-actions">
+                <InteractiveAction reason={readOnly} onClick={() => void saveEdit()}>Save edit</InteractiveAction>
+                <Button size="sm" variant="ghost" disabled={snapshot.busy} onClick={() => setEditing(null)}>Cancel</Button>
+              </div>
+            </> : <>
+              {mark.note && <p className="hqw-note">{mark.note}</p>}
+              {!annotations?.snapshot.readOnly && <div className="hqw-actions">
+                <Button size="sm" variant="ghost" disabled={!!readOnly || !!changing}
+                  onClick={() => setEditing({ mark, note: mark.note })}>{mark.note ? 'Edit' : 'Add note'}</Button>
+                <Button size="sm" variant="ghost" aria-pressed={revisits.has(mark.id)} disabled={!!readOnly || !!changing}
+                  onClick={() => void interactive.editMark(version, (controller) => controller.toggleRevisit(mark.id))}>Revisit</Button>
+                <Button size="sm" variant="danger-ghost" disabled={!!readOnly || !!changing}
+                  onClick={() => void interactive.editMark(version, (controller) => controller.remove(mark.id))}>Remove</Button>
+              </div>}
+            </>}
+          </li>;
+        })}</ol>
+        {marks.some((mark) => mark.kind === 'pick' || mark.kind === 'cite') && <div className="hqw-actions">
+          <InteractiveAction variant="ghost" reason={needCapture} onClick={() => void interactive.resolve(version)}>Check anchors</InteractiveAction>
+        </div>}
+      </section>}
+    <section className="hqw-section" aria-label="Change request">
+      <h3>Change request</h3>
+      <textarea aria-label="Change proposal" placeholder="Describe the change you want" rows={3} maxLength={LIMITS.intent}
+        value={proposal} disabled={!!unavailable} onChange={(event) => {
+          setDraft({ source, version: needsReview ? draft!.version : version, text: event.target.value });
+          setReceipt(null);
+        }} />
+      {needsReview && capture && <div className="hqw-stack">
+        <p role="status">The capture changed. Check the description before using it here.</p>
+        <div className="hqw-actions"><Button size="sm" disabled={!!unavailable} onClick={() => setDraft({ source, version, text: proposal })}>Use for this capture</Button>
+          <Button size="sm" variant="ghost" onClick={() => setDraft(null)}>Clear</Button></div>
+      </div>}
+      {capture && version && <details className="hqw-includes">
+        <summary>Includes capture reference + {included.length} {included.length === 1 ? 'comment' : 'comments'}</summary>
+        <p>{selected.entry.displayName} · {selected.entry.revision ?? 'Revision unavailable'}</p>
+        <p>{capture.route}{capture.state} · {capture.viewport.w} × {capture.viewport.h}</p>
+        <code>{version}</code>
+        <code>{capture.captureDigest}</code>
+        {included.map((mark) => <IncludedComment key={mark.id} mark={mark} />)}
+      </details>}
+      <p className="hqw-muted">Save a local draft without attaching the image. Nothing is sent.</p>
+      <div className="hqw-actions">
+        <InteractiveAction variant="primary" reason={saveReason} onClick={() => void save()}>Save unsent request</InteractiveAction>
+        <Button size="sm" variant="ghost" onClick={openRequests}>Open Requests</Button>
+      </div>
+      {receipt && receipt.version === version && <p role="status">Saved an unsent request · <code title={receipt.id}>{receipt.id.slice(-8)}</code></p>}
+      {snapshot.error && <p className="hqw-error">{describePreviewError(snapshot.error)}</p>}
+    </section>
+    <section className="hqw-section" aria-label="Source">
+      <h3>{selected.entry.displayName}</h3>
+      <p className="hqw-muted">{selected.hostLabel} · {selected.freshness}</p>
+      <code>{selected.entry.sourceProjectId}</code>
+    </section>
+  </>;
+}
