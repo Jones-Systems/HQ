@@ -24,6 +24,7 @@ import { createWorkLocal } from './work-local.js';
 import { createProductionDesignHost } from './design-host-production.js';
 import { createImportPickWiring } from './import-pick-wiring.js';
 import { attachRendererRecovery, createCrashLog, registerCrashLogging } from './crash-handling.js';
+import { createQuitGuard } from './quit-guard.js';
 
 interface BootstrapContext {
   readonly record: InstallationRecord;
@@ -57,9 +58,11 @@ const updatePort = {
 const shellHealth = createShellHealthGate(async () => {
   if (!bootstrap) return;
   if (!await bootstrap.markRendererReady()) throw Error('HQ startup health is incomplete.');
+  if (quit.shuttingDown) return;
   // First adoption changes the installation record from legacy to this build at health.
   unsubscribeUpdates();
   await updates.dispose();
+  if (quit.shuttingDown) return;
   updates = createUpdateHost(updateOptions());
   unsubscribeUpdates = updates.subscribe(status => { for (const listener of updateListeners) listener(status); });
   updates.start();
@@ -81,37 +84,37 @@ const save = createSaveDialog(async request => {
 const importPick = createImportPickWiring({ window: () => mainWindow, showOpenDialog: (window, options) => dialog.showOpenDialog(window, options) });
 const design = createProductionDesignHost({ profileDir: () => app.getPath('userData'), save, pick: importPick });
 const wiki = createWikiBridge(() => openEmittedWiki(app.getPath('userData')));
-let closing = false;
-let closed = false;
-app.on('before-quit', (event) => {
-  if (!ownsInstance || closed) return;
-  event.preventDefault();
-  if (closing) return;
-  closing = true;
-  void (async () => {
-    const results = await Promise.allSettled([preview.closeAll(), design.close(), wiki.close()]);
-    try { await updates.dispose(); } catch { /* The lease stays held until every domain drain has settled. */ }
-    updateBridge?.dispose();
-    unsubscribeUpdates();
-    updateListeners.clear();
-    await bootstrap?.dispose();
-    closed = true;
-    if (results.some(result => result.status === 'rejected')) app.exit(1);
-    else app.quit();
-  })().catch(() => { app.exit(1); });
-});
 const builtUrl = new URL('../dist/index.html', import.meta.url).href;
 let mainWindow: BrowserWindow | undefined;
 const preview = createPreviewHost({ window: () => mainWindow, putBlob: async (bytes, expectedDigest) => (await design.call('blob.put', { bytes, expectedDigest })).ok, ...(CAPTURE_RECEIPTS_ENABLED ? { persistReceipt: createCaptureReceiptPersister(design.receiptBacking()) } : {}) });
 const developmentUrl = validateDevelopmentUrl(process.env.HQ_DEV_SERVER_URL, app.isPackaged);
+const quit = createQuitGuard({
+  window: () => mainWindow,
+  closePreviews: () => preview.closeAll(),
+  closeDesign: () => design.close(),
+  closeWiki: () => wiki.close(),
+  disposeUpdates: () => updates.dispose(),
+  disconnect() {
+    updateBridge?.dispose();
+    unsubscribeUpdates();
+    updateListeners.clear();
+  },
+  release: async () => { await bootstrap?.dispose(); },
+  finish(failed) {
+    if (failed) process.exitCode = 1;
+    app.quit();
+  },
+});
+if (ownsInstance) app.on('before-quit', quit.beforeQuit);
 
 async function createWindow(): Promise<void> {
+  if (quit.shuttingDown || mainWindow) return;
   const window = createMainWindow();
   mainWindow = window;
+  quit.watch(window, () => { mainWindow = undefined; });
   window.webContents.on('did-start-loading', () => { void preview.closeAll(); });
   window.webContents.on('render-process-gone', () => { void preview.closeAll(); });
   attachRendererRecovery(window, crashLog, dialog);
-  window.on('close', () => { void preview.closeAll(); });
   window.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
   window.webContents.on('will-navigate', (event) => event.preventDefault());
   window.webContents.on('will-redirect', (event) => event.preventDefault());
@@ -121,7 +124,9 @@ async function createWindow(): Promise<void> {
 }
 
 if (ownsInstance) app.whenReady().then(async () => {
+  if (quit.shuttingDown) return;
   const config = await openServiceConfig(app.getPath('userData'));
+  if (quit.shuttingDown) return;
   const services = createServices(config);
   const workLocal = createWorkLocal({ root: app.getPath('userData'), endpoint: () => config.get('work') });
   const catalog = createCatalogHost(catalogPersistence(app.getPath('userData')), async replacing => {
@@ -187,6 +192,7 @@ if (ownsInstance) app.whenReady().then(async () => {
     if (BrowserWindow.getAllWindows().length === 0) void createWindow();
   });
 }).catch(() => {
+  if (quit.shuttingDown) return;
   console.error('HQ could not start.');
   app.exit(1);
 });
