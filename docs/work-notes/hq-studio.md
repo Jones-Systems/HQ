@@ -218,6 +218,20 @@ The input digest resolved the reviewed-text substitution case. A legacy
 revision reconstructed with a later clock may open read-only (P2).
 Retain its bytes and defer changes to historic identity checks.
 
+At `febcc680`, the Mac build, three typechecks, 301 focused tests and
+seven desktop journeys passed. A trusted Quit was paused 3.2 ms after
+the last visual character. There were no automatic writes, one explicit
+Save and an exact restart match. Both sizes passed review and visual
+editing. All 162 scheduled-card hits landed. The Archive footer needed
+scrolling. The synthetic Planner used Python 3.13.17. This saved-screen
+test does not simulate a changing live page.
+
+At `10fd32d0`, a competing revision must match the exact continuation,
+its input digest and the next storage revision. Choosing the saved copy
+checks history again without retrying a write. The frozen packet and
+competing revision remain intact and read-only. Exercise both the
+independent-client store and the mounted Quit and remount cases.
+
 The integration owner keeps synthetic captures in private evidence.
 Only inspected examples move to ignored PR media staging in the task
 checkout. Remove the staging copies after upload and reader verification.

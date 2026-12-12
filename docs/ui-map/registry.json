@@ -10173,7 +10173,8 @@
     "modules/design/app/sections/requests/handoff.ts",
     "modules/design/requests/ui/DraftConflict.tsx",
     "modules/design/requests/src/session.ts",
-    "modules/design/requests/src/draft-save.ts"
+    "modules/design/requests/src/draft-save.ts",
+    "modules/design/requests/src/store.ts"
    ],
    "selectors": [
     {
@@ -10264,7 +10265,8 @@
     "A manual handoff requires an unassigned request without selected attachments or prior delivery. Bound destinations and existing receipts belong in Runs",
     "The list and editor identify the saved view and version. Displayed save times include the Eastern zone abbreviation",
     "A conflict preserves both texts for review. Choosing the newer draft never retries a write whose outcome is unknown",
-    "If another editor has revised and frozen this request, review both drafts before discarding local changes. A later change to the saved draft invalidates that choice"
+    "If another editor has revised and frozen this request, review both drafts before discarding local changes. A later change to the saved draft invalidates that choice",
+    "When another editor wins Revise while Freeze is saving, compare the local continuation with the saved revision. Choosing the saved revision leaves both records read-only. Changed history requires another review"
    ],
    "keyboard": [],
    "shared": [
