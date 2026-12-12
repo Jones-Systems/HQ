@@ -15,19 +15,19 @@ import { journey } from './journey.mjs';
 import { desktop } from './native.mjs';
 
 const usage = 'node tests/acceptance/studio-board/run.mjs --evidence ABSOLUTE_DIR '
-  + '[--size 1440x900|760x560] [--theme light|dark]';
+  + '[--size 1440x900|760x560] [--theme light|dark] [--edit]';
 const repo = resolve(fileURLToPath(new URL('../../../', import.meta.url)));
 
 function options(args) {
   const string = { type: 'string' };
   const { values, tokens } = parseArgs({ args, tokens: true, options: {
-    evidence: string, size: string, theme: string,
+    evidence: string, size: string, theme: string, edit: { type: 'boolean' },
   } });
   const { evidence: parent, size = '1440x900', theme = 'light' } = values;
   if (!parent || !isAbsolute(parent) || resolve(parent) !== parent || contains(repo, parent)
     || contains(parent, repo) || tokens.length !== Object.keys(values).length
     || !['1440x900', '760x560'].includes(size) || !THEMES.includes(theme)) throw new Error(usage);
-  return { parent, size: parseSize(size), theme };
+  return { parent, size: parseSize(size), theme, edit: values.edit };
 }
 
 function source() {
@@ -39,9 +39,9 @@ function source() {
   return { head: git('rev-parse', 'HEAD'), branch: git('rev-parse', '--abbrev-ref', 'HEAD') };
 }
 
-async function run({ parent, size, theme }) {
+async function run({ parent, size, theme, edit }) {
   const report = {
-    schema: 'hq.studio-board-acceptance/v1', startedAt: new Date().toISOString(),
+    schema: edit ? 'hq.studio-board-edit/v1' : 'hq.studio-board-acceptance/v1', startedAt: new Date().toISOString(),
     platform: process.platform, node: process.version, size, theme,
     steps: [], launches: [], fits: [], decoded: [], shots: [], outcome: 'failed',
   };
@@ -92,7 +92,8 @@ async function run({ parent, size, theme }) {
       });
       runtime = await createRuntime(scratchParent);
       ui = await desktop({ repo, runtime, size, theme, evidence, report, signal });
-      await journey({ ui, root: runtime.root, report, step, evidence });
+      const selected = edit ? (await import('./edit.mjs')).editJourney : journey;
+      await selected({ ui, root: runtime.root, report, step, evidence });
       signal.throwIfAborted();
       report.outcome = 'passed';
     } catch (error) {
