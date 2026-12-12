@@ -117,8 +117,8 @@ test('an address-only repeat opens the original link, while different annotation
   change(edited.getByLabelText('Notes (optional)'), 'Keep this draft');
   await click(edited.getByRole('button', { name: 'Save link' }));
   expect((edited.getByLabelText('Notes (optional)') as HTMLTextAreaElement).value).toBe('Keep this draft');
-  await click(edited.getByRole('button', { name: 'View saved link' }));
-  expect(within(view.getByRole('dialog')).getByText('Saved notes')).toBeTruthy();
+  await click(await edited.findByRole('button', { name: 'View saved link' }));
+  expect(within(await view.findByRole('dialog', { name: 'Original title' })).getByText('Saved notes')).toBeTruthy();
   expect(Object.values(env.library.state.references)).toEqual(before);
   expect(writes()).toBe(originalWrites);
   expect(ports.storage.blobs.size).toBe(0);

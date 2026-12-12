@@ -59,7 +59,7 @@ describe('saved screen review entry', () => {
     const picker = await open();
     expect(picker.value).toBe('newer');
     await act(async () => { fireEvent.change(picker, { target: { value: 'keep' } }); });
-    expect(screen.getByRole<HTMLSelectElement>('combobox', { name: 'Annotation version' }).value).toBe('keep');
+    await waitFor(() => expect(screen.getByRole<HTMLSelectElement>('combobox', { name: 'Annotation version' }).value).toBe('keep'));
     expect(JSON.stringify([...prefs])).not.toMatch(/private-page|Alpha|Version keep/);
     cleanup();
     expect((await open(beta)).value).toBe('different');
@@ -149,14 +149,24 @@ it('saves, reopens and updates a visual edit on the exact version without a runn
   vi.spyOn(HTMLElement.prototype, 'scrollIntoView').mockImplementation(() => {});
   const { panel, workspace, digest, documents } = await fixture();
   const original = dataUrl(png(3));
-  await act(async () => { render(<Portal>
-    <Dialog title="Board review" open onClose={() => undefined}>
-      <button>Back to canvas</button>
-      {panel('v3', digest)}
-    </Dialog>
-  </Portal>); });
-  const image = (await screen.findByLabelText('Saved capture')).querySelector('img')!;
-  expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Visual edit' }).disabled).toBe(true);
+  // The data URL can finish loading before the async review commits. Release its load event explicitly.
+  const holdCapture = (event: Event) => {
+    if (event.target instanceof HTMLImageElement && event.target.closest('[aria-label="Saved capture"]')) event.stopPropagation();
+  };
+  document.addEventListener('load', holdCapture, true);
+  let image: HTMLImageElement;
+  try {
+    await act(async () => { render(<Portal>
+      <Dialog title="Board review" open onClose={() => undefined}>
+        <button>Back to canvas</button>
+        {panel('v3', digest)}
+      </Dialog>
+    </Portal>); });
+    image = (await screen.findByLabelText('Saved capture')).querySelector('img')!;
+    expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Visual edit' }).disabled).toBe(true);
+  } finally {
+    document.removeEventListener('load', holdCapture, true);
+  }
   fireEvent.load(image);
   const { modal, stage } = openMockup('Visual edit', original);
   for (const key of ['Enter', 'ArrowRight', 'ArrowDown', 'Enter']) fireEvent.keyDown(stage, { key, shiftKey: true });

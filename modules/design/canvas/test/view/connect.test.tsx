@@ -4,8 +4,7 @@
  * which flow gets the link, what is said, and the one Undo that covers the arrangement and the link written elsewhere.
  * The link itself is written by the host's port; here it is a fake that records what it was asked.
  */
-import { readFileSync } from 'node:fs';
-import { URL } from 'node:url';
+import hotspotStyles from '../../src/view/connect.css?raw';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { Dialog, ToastViewport, toastStore } from '@hq/ui';
@@ -133,7 +132,6 @@ describe('placing a saved-flow hotspot', () => {
 
   it('allows each numeric control to shrink inside its own field, including the shared input wrapper', () => {
     const { draft, save } = staged({ label: 'A long link label '.repeat(30) });
-    const hotspotStyles = readFileSync(new URL('../../src/view/connect.css', import.meta.url), 'utf8');
     render(<><style>{hotspotStyles}</style><ConnectHotspot draft={draft} preview={null} onCancel={vi.fn()} onSave={save} /></>);
     for (const name of ['X', 'Y', 'Width', 'Height']) {
       const input = screen.getByRole('spinbutton', { name });
