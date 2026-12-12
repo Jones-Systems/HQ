@@ -13,12 +13,13 @@ import type {
 } from './contract.ts';
 import { rectFromPoints, targetDistance } from './geometry.ts';
 import { letterForIndex } from './letters.ts';
-import { LIMITS, kindMatchesTarget, parseTarget } from './validate.ts';
+import { isMark, sameCapture, type MarkTarget } from './marks.ts';
+import { LIMITS, kindMatchesTarget, parseAnchor, parseTarget } from './validate.ts';
 
 /** Pick and Cite are separate tools; there is no combined "select" tool. */
-export const TOOLS = ['pick', 'cite', 'ink', 'box', 'arrow', 'label', 'eraser'] as const;
+export const TOOLS = ['comment', 'pick', 'cite', 'ink', 'box', 'arrow', 'label', 'eraser'] as const;
 export type Tool = (typeof TOOLS)[number];
-export type DrawKind = 'ink' | 'box' | 'arrow' | 'label';
+export type DrawKind = 'comment' | 'ink' | 'box' | 'arrow' | 'label';
 
 /** Eraser removes drawn marks only; picks and citations are deleted explicitly. */
 export const ERASABLE_KINDS: readonly AnnotationKind[] = ['ink', 'box', 'arrow', 'label'];
@@ -34,6 +35,8 @@ export interface HistoryEntry {
   readonly label: string;
   readonly before: Snapshot;
   readonly after: Snapshot;
+  /** A single focus session can publish each keystroke while retaining one undo step. */
+  readonly group?: symbol;
 }
 
 export interface EditorState {
@@ -47,8 +50,9 @@ export type EditorAction =
   | { readonly type: 'select-tool'; readonly tool: Tool | null }
   | { readonly type: 'agent-event'; readonly id: AnnotationId; readonly event: AgentEvent; readonly frame: SourceFrame; readonly note?: string }
   | { readonly type: 'draw'; readonly id: AnnotationId; readonly kind: DrawKind; readonly points: readonly Point[]; readonly frame: SourceFrame; readonly note?: string }
-  | { readonly type: 'erase'; readonly point: Point; readonly radius: number; readonly frame: SourceFrame }
-  | { readonly type: 'set-note'; readonly id: AnnotationId; readonly note: string }
+  | { readonly type: 'erase'; readonly point: Point; readonly radius: number; readonly frame: SourceFrame; readonly original?: AnnotationRef }
+  | { readonly type: 'reshape'; readonly original: AnnotationRef; readonly target: MarkTarget; readonly frame: SourceFrame }
+  | { readonly type: 'set-note'; readonly id: AnnotationId; readonly note: string; readonly group?: symbol }
   | { readonly type: 'delete'; readonly id: AnnotationId }
   | { readonly type: 'toggle-revisit'; readonly id: AnnotationId }
   | { readonly type: 'undo' }
@@ -57,6 +61,7 @@ export type EditorAction =
 export type RejectReason =
   | 'tool-mismatch'
   | 'version-mismatch'
+  | 'stale-mark'
   | 'invalid-anchor'
   | 'empty-gesture'
   | 'duplicate-id'
@@ -96,9 +101,13 @@ function reject(state: EditorState, reason: RejectReason): Transition {
 }
 
 /** Applies an edit and records it; history never rewinds the letter cursor. */
-function commit(state: EditorState, label: string, next: AnnotationDocument, outcome: Outcome): Transition {
-  const entry: HistoryEntry = { label, before: snapshot(state.document), after: snapshot(next) };
-  const past = [...state.past, entry].slice(-HISTORY_LIMIT);
+function commit(state: EditorState, label: string, next: AnnotationDocument, outcome: Outcome, group?: symbol): Transition {
+  const previous = state.past.at(-1);
+  const join = group !== undefined && previous !== undefined && previous.group === group && previous.label === label && !state.future.length;
+  const entry: HistoryEntry = {
+    label, before: join ? previous.before : snapshot(state.document), after: snapshot(next), ...(group ? { group } : {}),
+  };
+  const past = [...(join ? state.past.slice(0, -1) : state.past), entry].slice(-HISTORY_LIMIT);
   return { state: { ...state, document: next, past, future: [] }, outcome };
 }
 
@@ -123,6 +132,8 @@ function drawTarget(kind: DrawKind, points: readonly Point[]): AnchorTarget | nu
       return { kind: 'ink', points: points.map((p) => ({ x: p.x, y: p.y })) };
     case 'arrow':
       return first.x === last.x && first.y === last.y ? null : { kind: 'ink', points: [{ x: first.x, y: first.y }, { x: last.x, y: last.y }] };
+    case 'comment':
+      return { kind: 'region', rect: rectFromPoints(first, last) };
     case 'box': {
       const rect = rectFromPoints(first, last);
       return rect.width < 1 && rect.height < 1 ? null : { kind: 'region', rect };
@@ -136,12 +147,12 @@ function create(state: EditorState, id: AnnotationId, kind: AnnotationKind, anch
   const { document } = state;
   if (anchor.versionId !== document.versionId) return reject(state, 'version-mismatch');
   // Re-validate through the persisted-format parser so nothing unstorable enters state.
-  const target = parseTarget(anchor.target);
-  if (target === null || !kindMatchesTarget(kind, target)) return reject(state, 'invalid-anchor');
+  const parsed = parseAnchor(anchor);
+  if (parsed === null || !kindMatchesTarget(kind, parsed.target)) return reject(state, 'invalid-anchor');
   if (note.length > LIMITS.note) return reject(state, 'note-too-long');
   if (document.annotations.length >= LIMITS.annotations) return reject(state, 'limit-reached');
   if (document.annotations.some((a) => a.id === id)) return reject(state, 'duplicate-id');
-  const annotation: AnnotationRef = { id, letter: letterForIndex(document.nextLetterIndex), anchor: { ...anchor, target }, note, kind };
+  const annotation: AnnotationRef = { id, letter: letterForIndex(document.nextLetterIndex), anchor: parsed, note, kind };
   const next: AnnotationDocument = {
     ...document,
     nextLetterIndex: document.nextLetterIndex + 1,
@@ -171,14 +182,31 @@ export function reduce(state: EditorState, action: EditorAction): Transition {
       if (action.frame.versionId !== document.versionId) return reject(state, 'version-mismatch');
       const target = drawTarget(action.kind, action.points);
       if (target === null) return reject(state, 'empty-gesture');
-      return create(state, action.id, action.kind, anchorFrom(action.frame, target), action.note ?? '');
+      return create(state, action.id, action.kind === 'comment' ? 'box' : action.kind, anchorFrom(action.frame, target), action.note ?? '');
+    }
+
+    case 'reshape': {
+      const { original, frame } = action;
+      if (frame.versionId !== document.versionId) return reject(state, 'version-mismatch');
+      // A gesture starts against one immutable mark. Ignore a delayed release after undo, replacement or navigation.
+      if (!document.annotations.includes(original) || !sameCapture(original.anchor, frame)) return reject(state, 'stale-mark');
+      const target = parseTarget(action.target);
+      if (!target || !isMark(target) || !kindMatchesTarget(original.kind, target)) return reject(state, 'invalid-anchor');
+      if (JSON.stringify(original.anchor.target) === JSON.stringify(target)) return { state, outcome: { status: 'noop' } };
+      const changed = { ...original, anchor: { ...original.anchor, target } };
+      return commit(state, `edit ${original.letter}`, {
+        ...document, annotations: document.annotations.map((mark) => mark === original ? changed : mark),
+      }, { status: 'applied' });
     }
 
     case 'erase': {
       if (state.tool !== 'eraser') return reject(state, 'tool-mismatch');
       if (action.frame.versionId !== document.versionId) return reject(state, 'version-mismatch');
+      // The badge and label are offset from the source point. An explicit hit must never fall through
+      // to an overlapping mark (or erase a replacement that arrived during the gesture).
       const hit = new Set(document.annotations
-        .filter((a) => ERASABLE_KINDS.includes(a.kind) && targetDistance(action.point, a.anchor.target) <= action.radius)
+        .filter((a) => ERASABLE_KINDS.includes(a.kind) && sameCapture(a.anchor, action.frame)
+          && (action.original ? a === action.original : targetDistance(action.point, a.anchor.target) <= action.radius))
         .map((a) => a.id));
       if (hit.size === 0) return { state, outcome: { status: 'noop' } };
       const next: AnnotationDocument = {
@@ -198,7 +226,7 @@ export function reduce(state: EditorState, action: EditorAction): Transition {
         ...document,
         annotations: document.annotations.map((a) => (a.id === action.id ? { ...a, note: action.note } : a)),
       };
-      return commit(state, `note ${current.letter}`, next, { status: 'applied' });
+      return commit(state, `note ${current.letter}`, next, { status: 'applied' }, action.group);
     }
 
     case 'delete': {
