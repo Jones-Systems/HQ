@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { mkdir, open, readFile, realpath, rename, stat, unlink } from 'node:fs/promises';
+import { access, constants, mkdir, open, readFile, realpath, rename, stat, unlink } from 'node:fs/promises';
 import { isAbsolute, join } from 'node:path';
 import type { CatalogRoot, CatalogSnapshot, IsoTime, PreviewRef, RootId } from '@hq/contracts/catalog';
 import type { DesignStorageResult } from '@hq/contracts/services';
@@ -74,6 +74,7 @@ export function createCatalogHost(persistence: CatalogPersistence, choose: Choos
   const roots = (value: CatalogConfig): readonly CatalogRoot[] => value.root ? [{ rootId: value.root.rootId, label: value.root.label }] : [];
   async function checkRoot(root: NonNullable<CatalogConfig['root']>) {
     if (await realpath(root.path) !== root.canonical || !(await stat(root.canonical)).isDirectory()) throw Error('Selected root unavailable');
+    await access(root.canonical, constants.R_OK | constants.X_OK);
   }
   return {
     async call(route: unknown, params: unknown, purpose: 'design' | 'inventory' = 'design'): Promise<DesignStorageResult<unknown>> {
@@ -134,11 +135,15 @@ export function createCatalogHost(persistence: CatalogPersistence, choose: Choos
         }
         if (route === 'catalog.preview') {
           const captured = await gate.exclusive(async () => { await load(); if (!reader) throw Error('Preview unavailable'); await checkRoot(reader.root); return reader; });
-          const bytes = await captured.built.preview(params.ref as unknown as PreviewRef, new AbortController().signal);
+          // Check the root again even when a file disappears mid-read. Only a
+          // failure under a still-authorized reader is confined to one image.
+          const bytes = await captured.built.preview(params.ref as unknown as PreviewRef, new AbortController().signal)
+            .catch(() => null);
           return await gate.exclusive(async () => {
             await load();
             if (reader !== captured || captured.epoch !== epoch) return unavailable();
             await checkRoot(captured.root);
+            if (bytes === null) return { ok: false, kind: 'conflict' };
             return { ok: true, value: bytes };
           });
         }

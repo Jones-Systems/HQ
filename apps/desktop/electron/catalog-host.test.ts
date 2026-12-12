@@ -59,6 +59,11 @@ it('retains the reader for an unchanged choice but never uses a Settings scan fo
   const latest = await snapshot(f.host);
   expect(latest.entries[1]!.previews).toEqual([ref]);
   expect((await read()).ok).toBe(true);
+  const bytes = await readFile(image('beta'));
+  await rm(image('beta'));
+  expect(await read()).toEqual({ ok: false, kind: 'conflict' });
+  await writeFile(image('beta'), bytes);
+  expect((await read()).ok).toBe(true);
   await rm(alias);
   await symlink(f.b, alias);
   expect(await read()).toEqual({ ok: false, kind: 'unavailable' });
@@ -101,6 +106,25 @@ it('canonical retargeting is refused until an explicit reselection', async () =>
   await rm(link); await symlink(f.b, link);
   expect(await f.host.call('catalog.snapshot', {})).toEqual({ ok: false, kind: 'unavailable' });
   await f.host.call('catalog.chooseRoot', {}); expect(value<{ rootId: string }[]>(await roots(f.host))[0]!.rootId).not.toBe(old[0]!.rootId);
+});
+it('treats a failed file read as loss of the reader if the selected alias moved during it', async () => {
+  const f = await fixture();
+  const alias = join(f.home, 'changing');
+  await symlink(f.a, alias);
+  const ref = { digest: 'sha256:' + 'a'.repeat(64), mediaType: 'image/png', bytes: 8 } as PreviewRef;
+  const host = createCatalogHost(f.persistence, async () => alias, async (path, options, signal) => ({
+    ...await buildLocalDirectorySnapshot(path, options, signal),
+    async preview() {
+      await rm(alias);
+      await symlink(f.b, alias);
+      throw new Error('file is gone');
+    },
+  }));
+  value(await host.call('catalog.chooseRoot', {}));
+  await snapshot(host);
+  const selected = await f.persistence.read();
+  expect(await host.call('catalog.preview', { ref })).toEqual({ ok: false, kind: 'unavailable' });
+  expect(await f.persistence.read()).toEqual(selected);
 });
 it('stale scans and preview readers are refused after replacement or forget', async () => {
   const f = await fixture(); let finish!: () => void, started!: () => void;

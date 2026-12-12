@@ -10,7 +10,7 @@ import { TEXT_FORMAT } from '../storage/index.ts';
 import { CACHED_TAG, SAMPLE_TAG, SYNTHETIC_TAG } from './labels.ts';
 import { createCachedCatalogReadPort, type CachedCatalogReadPort } from './catalog-read-port.ts';
 import type { InteractiveCatalogPort } from './runtime-ports.ts';
-import { composeEnrolledCatalog } from './enrolled-catalog-service.ts';
+import { composeEnrolledCatalog, PreviewFileConflict } from './enrolled-catalog-service.ts';
 
 const clock: ClockPort = { now: () => Date.now(), setTimeout: (fn, ms) => globalThis.setTimeout(fn, ms),
   clearTimeout: (handle) => globalThis.clearTimeout(handle as ReturnType<typeof setTimeout>) };
@@ -38,7 +38,12 @@ function localBridge(transport: DesignServiceTransport | undefined, afterWrite?:
   async function call<R extends DesignServiceRoute>(route: R, params: DesignServiceParams[R]): Promise<DesignServiceValues[R]> {
     if (!transport) throw new Error('Project folders require the desktop catalog connection.');
     const result = await transport.call(route, params);
-    if (!result.ok) throw new Error(`Project catalog: ${result.kind}`);
+    if (!result.ok) {
+      if (route === 'catalog.preview' && result.kind === 'conflict') {
+        throw new PreviewFileConflict('Project preview changed since the last scan');
+      }
+      throw new Error(`Project catalog: ${result.kind}`);
+    }
     return result.value;
   }
   const scope = (key: string) => { if (key !== CATALOG_CACHE_KEY) throw new Error('Unsupported catalog cache key'); };

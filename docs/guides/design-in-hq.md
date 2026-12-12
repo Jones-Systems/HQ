@@ -8,7 +8,8 @@ To browse repositories, open **Repository folders** and choose their parent
 folder. Place a PNG, JPEG or WebP image of up to 2 MiB in each project as
 `.hq/preview.png`, `.hq/preview.jpg`, `.hq/preview.jpeg` or `.hq/preview.webp`.
 HQ uses the first supported file in that order. If sources change in Settings
-or a folder goes offline, names can remain without images. Use **Refresh** in
+or HQ detects that a folder has gone offline, names can remain without
+images. If one image changes, only that preview needs a new scan. Use **Refresh** in
 **Repository folders** to check the files again. Use **Add screen folder**
 to bring in editable screen versions.
 

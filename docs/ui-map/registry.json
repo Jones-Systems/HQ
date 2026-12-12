@@ -5825,7 +5825,7 @@
     "Source information shows the root, revision and last successful read when available",
     "Scan newer complete builds first within the read budget. After Stop syncing, choosing New project reserves a fresh destination and leaves earlier captures alone",
     "With no enrolled projects or local root, Reload saved sources moves into Repository folders. Failed reads keep retry controls visible",
-    "Refresh verifies local card images. A source change, failed scan, replacement or removal withdraws prior previews, including pending reads, even if removal is unconfirmed. Only a successful Design scan can supply them again. Cancel or reselect the same folder through another path to keep its reader. An image grants no import or launch"
+    "Refresh verifies local card images. A source change, failed scan, replacement or removal withdraws prior previews, including pending reads, even if removal is unconfirmed. Loss of folder access clears the current scan’s images. A single changed file leaves other cards intact. Only a successful Design scan can supply previews again. Cancel or reselect the same folder through another path to keep its reader. An image grants no import or launch"
    ],
    "keyboard": [],
    "shared": [

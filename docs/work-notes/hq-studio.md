@@ -328,6 +328,14 @@ the visible image on settlement, check the current root and never replay
 the mutation. Reselecting an alias for the same folder retains the reader
 with checks against the new path. Retargeting that alias must fail closed.
 
+A later lookup can reveal that a previously selected folder is no longer
+accessible. Check the folder before and after a file read. Only a file
+conflict under a still-valid reader is local to one tile. If the reader
+is lost, clear that scan's images and ignore stale failures from previous
+scans. Keep an identical workspace cover. Each Projects controller has
+its own dispatch limit, so unresolved reads may overlap across controllers
+when switching projects.
+
 The integration owner keeps synthetic captures in private evidence.
 Only inspected examples move to ignored PR media staging in the task
 checkout. Remove the staging copies after upload and reader verification.

@@ -1,6 +1,6 @@
 import type { CatalogRoot } from '@hq/contracts/catalog';
 import { LOCAL_HOST_ID } from '../../discovery/src/adapters/local-directory.ts';
-import { isoFromMs, type CacheStoragePort, type ClockPort, type SourceAdapter } from '../../discovery/src/contract.ts';
+import { isoFromMs, type CacheStoragePort, type ClockPort, type PreviewRef, type SourceAdapter } from '../../discovery/src/contract.ts';
 import { DEFAULT_REFRESH_POLICY, DiscoveryService, type DiscoveryOptions, type DiscoveryState, type RefreshReport } from '../../discovery/src/discovery.ts';
 import { CATALOG_CACHE_KEY, serializeCatalogCache } from '../../discovery/src/cache.ts';
 import { EMPTY_CATALOG } from '../../discovery/src/catalog.ts';
@@ -16,6 +16,9 @@ interface LocalBridge {
   readonly readPreview: SourceAdapter['readPreview'];
   readonly cache: CacheStoragePort;
 }
+
+/** One file no longer matches the scan, but the folder is still authorized. */
+export class PreviewFileConflict extends Error {}
 
 type Registry = InteractiveCatalogPort & { subscribe?(listener: () => void): () => void };
 
@@ -109,6 +112,20 @@ class CatalogService extends DiscoveryService {
     return report;
   }
 
+  async readGalleryPreview(read: SourceAdapter['readPreview'], ref: PreviewRef, signal: AbortSignal) {
+    const scan = this.#scan;
+    signal.throwIfAborted();
+    try { return await read(ref, signal); }
+    catch (error) {
+      // A lost reader invalidates its other visible and retained tiles too.
+      // A late reply belongs to the instance and scan that dispatched it.
+      if (this.#readable && scan === this.#scan && !(error instanceof PreviewFileConflict)) {
+        this.withdrawPreviews();
+      }
+      throw error;
+    }
+  }
+
   withdrawPreviews() {
     const scan = ++this.#scan;
     this.#readable = false;
@@ -132,7 +149,8 @@ export function composeEnrolledCatalog({ call, cache, clock, adapter, readPrevie
   let stopped = false;
   let unsubscribe: (() => void) | undefined;
   let pending: Promise<void>;
-  const { readPort, publish } = createProjectedCatalogReadPort(readRegistry, () => pending, readPreview);
+  const { readPort, publish } = createProjectedCatalogReadPort(readRegistry, () => pending,
+    (ref, signal) => service.readGalleryPreview(readPreview, ref, signal));
   const emit = () => publish(service.getState(), listed.status, localUnavailable,
     stopped || localUnavailable ? undefined : service.readableRoot);
   const adapterLabels: Record<string, { label: string; fake: boolean }> = {

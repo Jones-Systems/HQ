@@ -25,13 +25,15 @@ async function item(kind: 'gallery-index' | 'jones-project', root = 'root'): Pro
   };
 }
 
-function desktop(preview?: Awaited<ReturnType<typeof fixturePreview>>) {
+type FixtureImage = Awaited<ReturnType<typeof fixturePreview>>;
+function desktop(preview?: FixtureImage, sibling?: FixtureImage) {
   const state = {
     root: '', path: 'local', forgetCalls: 0, loseForgetReply: false,
+    previewFailure: undefined as 'conflict' | 'unavailable' | undefined,
     beforeReply: undefined as (() => void) | undefined, offline: false,
     scans: 0, failScan: false, reads: 0, previewGate: undefined as (() => Promise<void>) | undefined, cache: null as { text: string } | null,
   };
-  const transport = { async call(route: string, input: { value?: { text: string } }) {
+  const transport = { async call(route: string, input: { value?: { text: string }; ref?: { digest: string } }) {
     if (state.offline) return { ok: false, kind: 'unavailable' };
     if (route === 'catalog.chooseRoot') state.root = 'chosen';
     if (route === 'catalog.forget') {
@@ -46,14 +48,18 @@ function desktop(preview?: Awaited<ReturnType<typeof fixturePreview>>) {
     if (route === 'cache.put') { state.cache = input.value!; return { ok: true, value: {} }; }
     if (route === 'catalog.preview' && preview) {
       state.reads++;
-      assert.deepEqual(input, { ref: preview.ref });
+      const target = sibling && input.ref?.digest === sibling.ref.digest ? sibling : preview;
+      assert.deepEqual(input, { ref: target.ref });
+      const failure = state.previewFailure;
       await state.previewGate?.();
-      return { ok: true, value: preview.bytes };
+      return failure ? { ok: false, kind: failure } : { ok: true, value: target.bytes };
     }
     if (route === 'catalog.snapshot') {
       if (state.failScan) return { ok: false, kind: 'unavailable' };
       const snapshot = await fixtureSnapshot(LOCAL_HOST_ID, ++state.scans, [{ root: state.root, path: state.path, name: 'Shared title',
-        previews: preview ? [preview.ref] : [] }]);
+        previews: preview ? [preview.ref] : [] },
+        ...(sibling ? [{ root: state.root, path: 'sibling', name: 'Sibling', previews: [sibling.ref] }] : []),
+      ]);
       state.beforeReply?.();
       return { ok: true, value: { ...snapshot, entries: snapshot.entries.map(entry => ({ ...entry, metadata: {} })) } };
     }
@@ -261,6 +267,68 @@ it('does not reauthorize a late scan after Settings invalidates the reader, or a
   await env.readPort.reload();
   await assert.rejects(read(), /current folder preview/);
   assert.equal(state.reads, 1);
+});
+
+it('withdraws the current folder on reader loss without clearing saved covers or a newer scan', async (t) => {
+  const a = await fixturePreview('first local card'), b = await fixturePreview('second local card');
+  const { state, transport } = desktop(a, b);
+  const env = await createEnrolledDiscovery(sources(async () => []), transport);
+  t.after(() => env.service.dispose());
+  await env.readPort.load();
+  await env.chooseRoot();
+  const options = { storage: createSpyStorage(), clock: createFakeClock(), ids: sequentialIds('scope') };
+  const blobs = createFakeThumbnailPort();
+  blobs.add(a.ref, a.bytes);
+  const { controller, ready } = createProjectsSection({ ...options, registry: createProvisionalLocalRegistry(options),
+    thumbnails: blobs, catalog: env.readPort });
+  t.after(() => controller.dispose());
+  await ready;
+  const gallery = controller.thumbnails;
+  const first = () => controller.getSnapshot().gallery.flatMap(group => group.items)
+    .find(tile => tile.kind === 'source' && tile.thumbnail?.digest === a.ref.digest)!.thumbnail!;
+  const second = () => env.readPort.readPreview!(env.readPort.current().find(row => row.previews[0]?.digest === b.ref.digest)!,
+    new AbortController().signal);
+  async function retain(ref: ReturnType<typeof first>) {
+    let release!: () => void;
+    const result = await new Promise<string>(resolve => {
+      release = gallery.subscribe(ref, 'visible', value => { if (value.status !== 'pending') resolve(value.status); });
+    });
+    release();
+    assert.equal(result, 'ready');
+  }
+  const original = first();
+  await retain(a.ref);
+  await retain(original);
+  state.previewFailure = 'conflict';
+  await assert.rejects(second(), /changed since the last scan/);
+  assert.equal(gallery.peek(original)?.status, 'ready', 'a single changed file does not revoke the folder');
+
+  state.previewFailure = 'unavailable';
+  let started!: () => void, resume!: () => void;
+  const entered = new Promise<void>(resolve => { started = resolve; });
+  state.previewGate = () => new Promise<void>(resolve => { resume = resolve; started(); });
+  const oldFailure = second();
+  await entered;
+  state.previewGate = undefined;
+  state.previewFailure = undefined;
+  await env.refresh();
+  const fresh = first();
+  await retain(fresh);
+  resume();
+  await assert.rejects(oldFailure, /unavailable/);
+  assert.equal(gallery.peek(fresh)?.status, 'ready', 'late failure cannot retire the newer reader');
+
+  state.previewFailure = 'unavailable';
+  await assert.rejects(second(), /unavailable/);
+  assert.equal(gallery.peek(fresh), undefined);
+  assert.equal(gallery.peek(a.ref)?.status, 'ready');
+  const reads = state.reads;
+  await assert.rejects(second(), /current folder preview/);
+  assert.equal(state.reads, reads, 'no automatic replay after losing the reader');
+  assert.deepEqual(blobs.requested, [a.ref.digest]);
+  state.previewFailure = undefined;
+  await env.refresh();
+  await retain(first());
 });
 
 it('loads only a current scanned tile through the folder reader and withdraws it without deleting cached names', async (t) => {
