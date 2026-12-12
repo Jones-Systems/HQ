@@ -108,7 +108,7 @@ export const MODIFIERS = Object.freeze({ alt: 1, ctrl: 2, meta: 4, shift: 8 });
 const MODIFIER_ALIASES = Object.freeze({ control: 'ctrl', cmd: 'meta', command: 'meta', option: 'alt', opt: 'alt' });
 const KEY_CODES = Object.freeze({
   Enter: 13, Escape: 27, Tab: 9, ArrowDown: 40, ArrowUp: 38, ArrowLeft: 37, ArrowRight: 39,
-  Backspace: 8, Space: 32, Home: 36, End: 35, Delete: 46, PageDown: 34, PageUp: 33,
+  Backspace: 8, Space: 32, Home: 36, End: 35, Delete: 46, PageDown: 34, PageUp: 33, F2: 113,
 });
 const KEY_ALIASES = Object.freeze({
   esc: 'Escape', return: 'Enter', del: 'Delete', up: 'ArrowUp', down: 'ArrowDown', left: 'ArrowLeft', right: 'ArrowRight',
