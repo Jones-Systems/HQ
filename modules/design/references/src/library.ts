@@ -1,13 +1,13 @@
 import type {
-  AssetRef, BlobDigest, ClaimLevel, CollectionId, LibraryKind, LibraryState, ProjectId, ReferenceCollection, ReferenceId,
-  ReferenceImportCandidate, ReferenceRecord, ReferenceRights, ReferenceTag, ReferenceUse,
+  AssetRef, BlobDigest, ClaimLevel, CollectionId, LibraryState, ProjectId, ReferenceCollection, ReferenceId,
+  ReferenceImportCandidate, ReferenceKind, ReferenceRecord, ReferenceRights, ReferenceTag, ReferenceUse,
   ReferenceUseId, ValidationIssue, ViewId,
 } from './contract.ts';
-import { CLAIM_LEVELS, LIBRARY_KINDS, LIBRARY_SCHEMA } from './contract.ts';
+import { CLAIM_LEVELS, LIBRARY_SCHEMA, REFERENCE_KINDS } from './contract.ts';
 import { sha256Hex } from './jcs.ts';
 import {
   deriveReferenceId, isBlobDigest, isIsoTime, isMediaType, isOneOf, isOpaqueId, isText, mediaTypeFitsKind,
-  normalizeLinkUrl, normalizeSource, validateNativeEvidence, validateRights,
+  normalizeSource, validateNativeEvidence, validateRights,
 } from './provenance.ts';
 
 export const MAX_TAGS = 32;
@@ -59,16 +59,10 @@ export async function prepareImport(
 ): Promise<{ ok: true; prepared: PreparedImport } | { ok: false; issues: readonly ValidationIssue[] }> {
   const issues: ValidationIssue[] = [];
   if (candidate === null || typeof candidate !== 'object') return { ok: false, issues: [{ field: '', code: 'invalid' }] };
-  const kindOk = isOneOf(LIBRARY_KINDS, candidate.kind);
+  const kindOk = isOneOf(REFERENCE_KINDS, candidate.kind);
   if (!kindOk) issues.push({ field: 'kind', code: 'unsupported-kind' });
-  const kind = (kindOk ? candidate.kind : 'screenshot') as LibraryKind;
-  let source = normalizeSource(candidate.source, issues);
-  if (kind === 'link') {
-    const url = candidate.source?.kind === 'url' ? normalizeLinkUrl(candidate.source.url) : null;
-    if (url === null) issues.push({ field: 'source', code: 'invalid-link' });
-    else source = { kind: 'url', url };
-    if (candidate.rights?.status === 'permitted') issues.push({ field: 'rights', code: 'link-only' });
-  }
+  const kind = (kindOk ? candidate.kind : 'screenshot') as ReferenceKind;
+  const source = normalizeSource(candidate.source, issues);
   if (!isIsoTime(candidate.capturedAt)) issues.push({ field: 'capturedAt', code: 'invalid-time' });
   if (!isOneOf(CLAIM_LEVELS, candidate.capturedBy)) issues.push({ field: 'capturedBy', code: 'invalid' });
   if (!isText(candidate.title, 300)) issues.push({ field: 'title', code: 'invalid' });
@@ -86,8 +80,6 @@ export async function prepareImport(
   const raw = candidate.asset;
   if (raw === undefined) {
     if (kindOk && (kind === 'screenshot' || kind === 'recording')) issues.push({ field: 'asset', code: 'required-for-kind' });
-  } else if (kind === 'link') {
-    issues.push({ field: 'asset', code: 'link-only' });
   } else if (!isMediaType(raw.mediaType)) {
     issues.push({ field: 'asset.mediaType', code: 'invalid' });
   } else {
@@ -153,6 +145,7 @@ function importDifferences(existing: ReferenceRecord, incoming: ReferenceRecord)
   if (existing.title !== incoming.title) differences.push('title');
   if (existing.notes !== incoming.notes) differences.push('notes');
   if (existing.tags.join('\u0000') !== incoming.tags.join('\u0000')) differences.push('tags');
+  if (existing.kind === 'link') return differences;
   if (!sameRights(existing.rights, incoming.rights)) differences.push('rights');
   if (existing.capturedAt !== incoming.capturedAt) differences.push('capturedAt');
   if (existing.capturedBy !== incoming.capturedBy) differences.push('capturedBy');
@@ -182,6 +175,7 @@ export function applyImport(state: LibraryState, prepared: PreparedImport, now: 
     const next = { ...state, references: { ...state.references, [incoming.id]: { ...incoming, importedAt: now, lastImportedAt: now } } };
     return { ok: true, state: addMemberships(next, incoming.id, prepared.collectionIds), status: 'created', id: incoming.id, differences: [] };
   }
+  if (existing.kind !== incoming.kind) return fail('reference-id-conflict');
   const differences = importDifferences(existing, incoming);
   if (existing.tombstonedAt !== null) return { ok: true, state, status: 'tombstoned', id: existing.id, differences };
   const withMembership = addMemberships(state, existing.id, prepared.collectionIds);
@@ -236,13 +230,13 @@ export function setTags(state: LibraryState, id: ReferenceId, raw: readonly stri
   return { ok: true, value: putReference(state, { ...found.value, tags }) };
 }
 
-/** Owner decision on rights. Only this path records `owner-judged`. */
+/** Owner decision on capture rights. A saved address has no asset to license. */
 export function setRights(
   state: LibraryState, id: ReferenceId, raw: { status: string; basis?: string; attribution?: string }, now: string,
 ): Result<LibraryState> {
   const found = liveReference(state, id);
   if (!found.ok) return found;
-  if (found.value.kind === 'link' && raw.status === 'permitted') return fail('link-only');
+  if (found.value.kind === 'link') return fail('link-only');
   const issues: ValidationIssue[] = [];
   const rights = validateRights(raw, 'owner-judged', now, issues);
   if (issues.length > 0) return fail(issues[0]!.code);

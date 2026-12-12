@@ -14,13 +14,11 @@ uses labelled in-memory fakes. Desktop storage and capture require separate veri
   optional notes, patterns and collection membership. The address is inert. HQ makes
   no page request and copies no third-party image. A user can copy the address or
   choose a permitted local screenshot, review its source, then import it separately.
-- A bookmark uses the `link` library kind with a null asset and no native evidence.
-  The save time occupies the existing timestamp field and is shown as **Saved**.
-  Repeated saves preserve that time and existing details. The same source can have
-  both a link and distinct captured images. Graph adoption skips bookmarks explicitly.
-  The workspace document retains its v1 fields and key. Older readers with a closed
-  four-kind allowlist reject a library containing a link. Update those readers before
-  sharing such a library between builds.
+- `saveLink` stores the URL, save time, title, notes, tags and tombstone separately
+  from captures. The combined library view uses the `link` kind and labels its time
+  **Saved**. Repeated saves preserve that time and existing details. The same source
+  can have both a bookmark and distinct captured images. Capture imports reject
+  `link`. Graph adoption and both v1 export modes omit bookmarks explicitly.
 - Patterns use reference tags. Starred membership uses the reserved collection
   `col_hq-starred-v1` independently of named collections. A published export omits
   stars, link-only records, private notes and project use. The `sample` marker is
@@ -44,6 +42,8 @@ uses labelled in-memory fakes. Desktop storage and capture require separate veri
 - `src/search.ts` — free-text and structured search (`tag:`, `kind:`, `is:publishable`).
 - `src/export.ts` — `hq.design.references-export/v1` with publishable/internal modes.
 - `src/persist.ts` — strict `hq.design.references/v1` document validation.
+- `src/links.ts` — saved addresses, strict overlay validation and the combined library view.
+- `src/library-documents.ts` — routes a mutation to one workspace document.
 - `src/service.ts` — `ReferenceLibrary`: serialized CAS commits over injected ports.
 - `src/envelope.ts` — `ReferenceEnvelope` for a use-in-project link.
 - `src/fakes.ts` — `fake:`-labelled ports for tests and previews. Not exported from `src/index.ts`.
@@ -76,11 +76,25 @@ uses labelled in-memory fakes. Desktop storage and capture require separate veri
   for restore. The storage port has no blob deletion.
 - **Use in project.** A link is data only. Repeating the same link returns the existing
   one; it never sends, launches or navigates.
-- **Persistence.** One workspace document (`design/references/library`) committed with
-  compare-and-swap. A conflict is a known no-effect and is reapplied once on reloaded
-  state. A thrown write is an unknown effect: the library fences writes until `reload()`
-  reads authoritative state. A newer schema or an invalid document opens read-only and is
-  never repaired or written.
+- **Compatibility.** `design/references/library` stays a strict `hq.design.references/v1`
+  document. Prior readers still see screenshots, recordings, web prototypes, native
+  references, their rights, collections and project uses. No bookmark ID enters this key.
+  The combined `ReferenceLibrary.state` is a view and must never be stored as that document.
+- **Bookmark storage.** `design/references/links` (`hq.design.reference-links/v1`) owns
+  bookmarks, their project uses and their membership in existing collections. A named
+  collection created with a bookmark and a new Starred collection live entirely here,
+  even when captures are added or the first member leaves. A collection already in
+  the v1 library keeps its metadata and capture membership there.
+- **Writes.** Each mutation commits one document by compare-and-swap. Saving and
+  filing a URL together takes one write. A request that would change both keys returns
+  `split-write` before storing bytes or documents. For example, first import a new
+  capture, then add the saved capture to a collection created with a bookmark.
+  A known conflict reloads both keys and retries once. A thrown document write blocks
+  further writes to both keys until `reload()` reads authoritative state.
+- **Recovery.** A missing key starts empty. An invalid document, newer schema, ID
+  collision or dangling membership makes the service read-only. Valid captures remain
+  visible if the bookmark document is invalid. Nothing is auto-migrated or repaired,
+  including a v1 document containing the unshipped `link` kind.
 
 ## Reference graph (`hq.design.reference-graph/v1`)
 

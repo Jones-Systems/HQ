@@ -51,10 +51,14 @@ export async function exportReferences(state: LibraryState, options: ExportOptio
   const selection = selectIds(state, options);
   const references: ExportedReference[] = [];
   const excluded: { id: ReferenceId; reason: ExclusionReason }[] = [];
+  let omittedLinks = false;
   for (const record of Object.values(state.references).sort((a, b) => a.id.localeCompare(b.id))) {
     if (selection !== null && !selection.has(record.id)) continue;
     if (record.tombstonedAt !== null) { excluded.push({ id: record.id, reason: 'tombstoned' }); continue; }
     if (publishable && !isPublishPermitted(record)) { excluded.push({ id: record.id, reason: 'rights-not-permitted' }); continue; }
+    // The v1 export describes captures. Keep the view's bookmark placeholders
+    // out of internal exports too, especially its display-only timestamp.
+    if (record.kind === 'link') { omittedLinks = true; continue; }
     const { executionClass, isNativeExecution } = describeEvidence(record);
     const { notes, ...rest } = record;
     references.push({ ...rest, ...(publishable ? {} : { notes }), evidence: { executionClass, isNativeExecution } });
@@ -75,6 +79,7 @@ export async function exportReferences(state: LibraryState, options: ExportOptio
     ? ['notes', 'uses', 'tombstoned-collections', 'tombstoned-references']
     : ['tombstoned-collections', 'tombstoned-references'];
   if (publishable && state.collections[STARRED_ID]) omitted.push('starred-membership');
+  if (omittedLinks) omitted.push('saved-links');
   const body = { schema: EXPORT_SCHEMA, mode: options.mode, references, collections, uses, blobs, excluded, omitted };
   return { ...body, authoringDigest: await jcsDigest(body) };
 }
