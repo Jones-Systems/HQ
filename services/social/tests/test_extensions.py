@@ -6,6 +6,7 @@ from support import ServiceTestCase, ROOT
 
 
 class Extensions(ServiceTestCase):
+    shared_harness = True
     service_options = {'start_runs': False}
 
     def test_authored_extension_exchanges(self):
@@ -64,6 +65,7 @@ class Extensions(ServiceTestCase):
 
 
 class Publishing(ServiceTestCase):
+    shared_harness = True
     service_options = {'start_runs': False, 'publishing': 'simulator'}
 
     def request(self):
@@ -105,6 +107,7 @@ class Publishing(ServiceTestCase):
 
 
 class SourceShapes(ServiceTestCase):
+    shared_harness = True
     service_options = {'start_runs': False}
 
     def test_all_closed_kinds_accept_their_top_level_shape(self):

@@ -20,6 +20,9 @@ jobs:
     timeout-minutes: 6
     env:
       PYTHONDONTWRITEBYTECODE: '1'
+      # The runner's tmpfs, root-owned and sticky like /tmp; each test creates a private 0700
+      # mkdtemp directory here and removes it on cleanup, avoiding disk fsync stalls.
+      TMPDIR: /dev/shm
     steps:
       - name: Check out candidate
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

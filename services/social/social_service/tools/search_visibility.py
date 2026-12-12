@@ -9,8 +9,8 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Any
 
-from ._common import (any_text, check_input, contains_term, fold, need_list, need_object, normalize_url, optional_text,
-                      ratio, short_text, url_list)
+from ._common import (any_text, check_input, compile_terms, fold, match_compiled, need_list, need_object, normalize_url,
+                      optional_text, ratio, short_text, url_list)
 
 QUERIES_MAX = 200
 ENTITIES_MAX = 100
@@ -75,6 +75,8 @@ def run(data: dict[str, Any], *, now: datetime) -> dict[str, Any]:
     engines: dict[str, dict[str, Any]] = {}
     citations: dict[str, int] = {}
     mentions = {fold(entity['name']): {'answers': 0, 'queries': set()} for entity in entities}
+    mention_keys = list(mentions)
+    compiled_mentions = compile_terms(mention_keys, mention_keys)
     outside = 0
     without_text = 0
     for index, entry in enumerate(raw_answers):
@@ -84,17 +86,19 @@ def run(data: dict[str, Any], *, now: datetime) -> dict[str, Any]:
         engine = short_text(answer.get('engine'), f'{label}: engine', ENGINE_MAX)
         cited = list(dict.fromkeys(url_list([] if answer.get('cited') is None else answer['cited'], f'{label}: cited', CITED_MAX, normalized)))
         text = None if answer.get('text') is None else any_text(answer['text'], f'{label}: text', 20_000)
-        slot = by_query.get(fold(query))
+        folded_query = fold(query)
+        slot = by_query.get(folded_query)
         if slot is None:
             outside += 1
             continue
-        engine_slot = engines.setdefault(fold(engine), {'engine': engine, 'answers': 0, 'answers_with_citations': 0})
+        folded_engine = fold(engine)
+        engine_slot = engines.setdefault(folded_engine, {'engine': engine, 'answers': 0, 'answers_with_citations': 0})
         if len(engines) > ENGINES_MAX:
             raise ValueError(f'answers may name at most {ENGINES_MAX} different engines')
         engine_slot['answers'] += 1
         engine_slot['answers_with_citations'] += 1 if cited else 0
         slot['answers'] += 1
-        slot['engines'][fold(engine)] = engine
+        slot['engines'][folded_engine] = engine
         if any(url in inventory for url in cited):
             slot['cited_inventory'] += 1
         for url in cited:
@@ -103,10 +107,10 @@ def run(data: dict[str, Any], *, now: datetime) -> dict[str, Any]:
             without_text += 1
         else:
             folded = fold(text)
-            for key, slot_mentions in mentions.items():
-                if contains_term(folded, key):
-                    slot_mentions['answers'] += 1
-                    slot_mentions['queries'].add(fold(query))
+            for key in match_compiled(folded, compiled_mentions):
+                slot_mentions = mentions[key]
+                slot_mentions['answers'] += 1
+                slot_mentions['queries'].add(folded_query)
 
     covered = sum(1 for slot in by_query.values() if slot['cited_inventory'] > 0)
     listed = sorted(citations.items(), key=lambda pair: (-pair[1], pair[0]))

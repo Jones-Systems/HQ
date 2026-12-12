@@ -46,7 +46,7 @@ class ListenerBurst(ScratchTestCase):
                 connection.connect()
                 connections.append(connection)
 
-            thread = threading.Thread(target=server.serve_forever, kwargs={'poll_interval': 0.05}, daemon=True)
+            thread = threading.Thread(target=server.serve_forever, kwargs={'poll_interval': 0.002}, daemon=True)
             thread.start()
             try:
                 for connection in connections:
@@ -62,6 +62,9 @@ class ListenerBurst(ScratchTestCase):
 
 
 class Endpoint(ServiceTestCase):
+    shared_harness = True
+    service_options = {'start_runs': False}
+
     def assertRefused(self, reply, status, message):
         self.assertEqual((reply.status, reply.json), (status, {'error': message}))
 
@@ -531,7 +534,7 @@ class IPv6Loopback(ServiceTestCase):
         import http.client
         server = create_server(self.service, '::1', 0)
         port = server.server_address[1]
-        thread = threading.Thread(target=server.serve_forever, kwargs={'poll_interval': 0.05}, daemon=True)
+        thread = threading.Thread(target=server.serve_forever, kwargs={'poll_interval': 0.002}, daemon=True)
         thread.start()
         self.addCleanup(server.server_close)
         self.addCleanup(server.shutdown)

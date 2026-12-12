@@ -126,6 +126,10 @@ class Schema(StoreCase):
 
 
 class Drafts(StoreCase):
+    def setUp(self):
+        super().setUp()
+        self.store._db.execute('PRAGMA synchronous = NORMAL')
+
     def test_create_starts_at_version_one(self):
         created = self.save(title='New', channel='X', planned_date='2026-10-22', archived=1)
         self.assertEqual(created['version'], 1)
@@ -207,6 +211,10 @@ class Drafts(StoreCase):
 
 
 class Runs(StoreCase):
+    def setUp(self):
+        super().setUp()
+        self.store._db.execute('PRAGMA synchronous = NORMAL')
+
     def insert(self, run_id, created='2026-01-15T12:00:00+00:00'):
         return self.store.insert_run(run_id, 'x-studio', False, created)
 

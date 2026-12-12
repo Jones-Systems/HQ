@@ -11,6 +11,8 @@ def link(entity):
 
 
 class Persistence(ServiceTestCase):
+    service_options = {'fast_sync': False}
+
     def snapshot(self):
         return {key: value for key, value in self.get('/api/workspace').json.items() if key != 'csrf'}
 

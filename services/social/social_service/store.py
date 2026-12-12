@@ -85,9 +85,10 @@ class Store:
             self._db.execute('PRAGMA journal_mode = WAL')
             self._db.execute('PRAGMA synchronous = FULL')
             self._migrate()
-            with self._transaction():
-                self._db.execute('INSERT OR IGNORE INTO brands (id, name, project_id) VALUES (?, ?, NULL)',
-                                 (DEFAULT_BRAND_ID, DEFAULT_BRAND_NAME))
+            if self._db.execute('SELECT 1 FROM brands WHERE id = ?', (DEFAULT_BRAND_ID,)).fetchone() is None:
+                with self._transaction():
+                    self._db.execute('INSERT OR IGNORE INTO brands (id, name, project_id) VALUES (?, ?, NULL)',
+                                     (DEFAULT_BRAND_ID, DEFAULT_BRAND_NAME))
         except sqlite3.Error as exc:
             self._db.close()
             raise StoreError(f'The data directory could not be opened: {exc}') from exc
@@ -226,10 +227,13 @@ class Store:
 
     def interrupt_active(self, finished_at: str) -> int:
         """Mark every queued or running run interrupted. Nothing is retried."""
-        with self._transaction():
-            cursor = self._db.execute(
-                "UPDATE runs SET status = 'interrupted', error = ?, finished_at = ?"
-                " WHERE status IN ('queued', 'running')", (MESSAGES['interrupted'], finished_at))
+        with self._lock:
+            if self._db.execute("SELECT 1 FROM runs WHERE status IN ('queued', 'running') LIMIT 1").fetchone() is None:
+                return 0
+            with self._transaction():
+                cursor = self._db.execute(
+                    "UPDATE runs SET status = 'interrupted', error = ?, finished_at = ?"
+                    " WHERE status IN ('queued', 'running')", (MESSAGES['interrupted'], finished_at))
         return cursor.rowcount
 
     def set_brand_project(self, identifier, project):

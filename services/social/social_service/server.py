@@ -207,6 +207,7 @@ def make_handler(app: SocialApp) -> type[BaseHTTPRequestHandler]:
         sys_version = ''
         protocol_version = 'HTTP/1.1'
         timeout = 30
+        disable_nagle_algorithm = True
 
         def _headers(self) -> dict[str, str]:
             headers: dict[str, str] = {}

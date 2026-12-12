@@ -26,6 +26,10 @@ START = datetime(2026, 1, 15, 12, 0, 0, tzinfo=timezone.utc)
 sys.path.insert(0, str(ROOT))
 
 
+def scratch_root() -> str | None:
+    return os.environ.get('TMPDIR') or ('/tmp' if os.path.isdir('/tmp') else None)
+
+
 def serve(data_dir):
     """Run one disposable service: counter ids, a one-second-per-call clock, a fixed token, a contract worker."""
     from social_service.server import create_server
@@ -35,12 +39,12 @@ def serve(data_dir):
         Path(data_dir), token=TOKEN, timezones=True,
         new_id=lambda: f'{next(ids):032x}',
         clock=lambda: START + timedelta(seconds=next(ticks)),
-        worker_command=[sys.executable, '-B', str(CONTRACT / 'contract_worker.py')])
+        worker_command=[sys.executable, '-S', '-B', str(CONTRACT / 'contract_worker.py')])
     server = create_server(service, '127.0.0.1', 0, ('localhost',))
     signal.signal(signal.SIGTERM, lambda *_: threading.Thread(target=server.shutdown, daemon=True).start())
     print(server.server_address[1], flush=True)
     try:
-        server.serve_forever(poll_interval=0.05)
+        server.serve_forever(poll_interval=0.005)
     finally:
         server.server_close()
         service.close()
@@ -54,7 +58,7 @@ def service():
         raise KeyboardInterrupt
 
     signal.signal(signal.SIGTERM, cancel)
-    scratch = Path(tempfile.mkdtemp(prefix='hq-social-', dir='/tmp' if os.path.isdir('/tmp') else None))
+    scratch = Path(tempfile.mkdtemp(prefix='hq-social-', dir=scratch_root()))
     process = None
     try:
         data = scratch / 'data'
@@ -114,7 +118,7 @@ def capture():
                 run = call('poll', 'GET', f'/api/runs/{run_id}', record=False)
                 if run['status'] in ('succeeded', 'failed', 'interrupted'):
                     return run
-                threading.Event().wait(0.01)
+                threading.Event().wait(0.002)
             raise AssertionError('Run did not finish')
 
         call('01-workspace-empty', 'GET', '/api/workspace')
