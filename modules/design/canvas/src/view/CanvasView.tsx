@@ -2,8 +2,8 @@ import {
   isValidElement, memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState,
   type CSSProperties, type Dispatch, type ReactNode, type PointerEvent as ReactPointerEvent,
 } from 'react';
-import type { CanvasItemDescriptor, NodeId, Placement, Point, Rect } from '../contract.ts';
-import { handlesKey, visibleArrangement, type CanvasAction, type CanvasState } from '../controller.ts';
+import type { Artboard, CanvasItemDescriptor, NodeId, Placement, Point, Rect } from '../contract.ts';
+import { DRAG_THRESHOLD_PX, handlesKey, visibleArrangement, type CanvasAction, type CanvasState } from '../controller.ts';
 import { edgeAnchor, type ConnectView, type NavigationBead } from '../connect.ts';
 import { ensureVisible, intersects, screenToWorld, visibleWorld, worldToScreen } from '../geometry.ts';
 import { keyCommand, type Platform } from '../input.ts';
@@ -14,6 +14,7 @@ import { RESIZE_HANDLES } from '../snap.ts';
 import { LabelInput } from './LabelInput.tsx';
 import { cameraStyle, useCameraMotion } from './camera-motion.ts';
 import { cardDetail, layoutLabels } from './label-layout.ts';
+import './caption-editor.css';
 
 /**
  * What a renderer draws inside the frame: a node for the body alone, or a body with the caption's second line. The
@@ -172,7 +173,11 @@ const isFace = (value: ReactNode | CanvasItemFace): value is CanvasItemFace =>
 /** The body of a renderer's output, for callers that draw it outside the frame, such as the inspector's preview. */
 export const faceBody = (drawn: ReactNode | CanvasItemFace): ReactNode => (isFace(drawn) ? drawn.body : drawn);
 
-const hasModifier = (event: ReactPointerEvent) => event.shiftKey || event.altKey || event.ctrlKey || event.metaKey;
+const hasModifier = (event: Pick<MouseEvent, 'shiftKey' | 'altKey' | 'ctrlKey' | 'metaKey'>) =>
+  event.shiftKey || event.altKey || event.ctrlKey || event.metaKey;
+
+const DOUBLE_TAP_MS = 400;
+const DOUBLE_TAP_RADIUS_PX = 20;
 
 function screenRect(state: CanvasState, frame: Rect): Rect {
   const origin = worldToScreen(state.camera, frame);
@@ -180,6 +185,37 @@ function screenRect(state: CanvasState, frame: Rect): Rect {
 }
 
 const px = (rect: Rect) => ({ left: rect.x, top: rect.y, width: rect.width, height: rect.height });
+
+type LabelPosition = 'caption' | 'below' | 'inset' | 'outline' | 'artboard';
+
+function labelPosition(node: Placement | Artboard, zoom: number, captions: ReadonlySet<string>, focus: CanvasViewProps['focus']): LabelPosition {
+  if (!('ref' in node)) return 'artboard';
+  if (focus && !focus.inside.has(node.id)) return 'outline';
+  const detail = cardDetail(node.frame, zoom);
+  if (detail === 'full') return 'caption';
+  // A compact title withheld by layoutLabels would overlap another mark. Use the selected card's lower edge.
+  return detail === 'compact' && !captions.has(node.id) ? 'inset' : 'below';
+}
+
+// The editor is a sibling of the scaled world. Even a tiny or collision-suppressed label gets a usable field.
+function labelEditorRect(state: CanvasState, frame: Rect, position: LabelPosition): Rect {
+  const box = screenRect(state, frame);
+  const { viewport } = state;
+  const inset = Math.min(4, viewport.width / 4, viewport.height / 4);
+  const preferredWidth = position === 'artboard' ? 220 : Math.max(position === 'inset' ? 112 : 160, box.width);
+  const width = Math.min(preferredWidth, 360, viewport.width - 2 * inset);
+  const height = Math.min(32, viewport.height - 2 * inset);
+  const bottom = box.y + box.height;
+  const top = position === 'artboard' ? box.y - height - 6
+    : position === 'outline' ? box.y + (box.height - height) / 2
+      : position === 'below' ? bottom + 2 : bottom - height - 4;
+  const left = position === 'outline' ? box.x + (box.width - width) / 2 : box.x;
+  return {
+    x: Math.max(inset, Math.min(left, viewport.width - width - inset)),
+    y: Math.max(inset, Math.min(top, viewport.height - height - inset)),
+    width, height,
+  };
+}
 
 /** A frame in world units for the overlay. CSS turns these and the camera into screen positions, so it follows a camera move. */
 const frameVars = (frame: Rect) => ({
@@ -232,9 +268,11 @@ export function CanvasView({ state, dispatch, registry, registryVersion = 0, pla
   const root = useRef<HTMLDivElement>(null);
   const spaceHeld = useRef(false);
   const spacePanned = useRef(false);
-  const lastPress = useRef<NodeId | null>(null);
+  const lastPress = useRef<(Point & { id: NodeId }) | null>(null);
+  const lastTap = useRef<(Point & { id: NodeId; time: number }) | null>(null);
   const pointer = useRef<number | null>(null);
   const [renameId, setRenameId] = useState<NodeId | null>(null);
+  const restoreAfterRename = useRef<NodeId | null>(null);
   const linkingPointer = useRef(false);
   const noSnap = useRef(false);
   const stateRef = useRef(state);
@@ -284,6 +322,16 @@ export function CanvasView({ state, dispatch, registry, registryVersion = 0, pla
   }, [dispatch, settleCamera]);
 
   // Keep DOM focus on the node that holds canvas focus.
+  useLayoutEffect(() => {
+    const board = root.current;
+    const id = restoreAfterRename.current;
+    if (!board || !id || renameId) return;
+    restoreAfterRename.current = null;
+    // The inspector and screen readers should receive the updated accessible name on focus.
+    const target = board.querySelector<HTMLElement>(`[data-node-id="${CSS.escape(id)}"]`);
+    (target ?? board).focus({ preventScroll: true });
+  }, [renameId]);
+
   useEffect(() => {
     const element = root.current;
     if (!element || !element.contains(document.activeElement) || document.activeElement instanceof HTMLInputElement) return;
@@ -309,12 +357,22 @@ export function CanvasView({ state, dispatch, registry, registryVersion = 0, pla
     [camera.zoom, visibleItems, arrangement.artboards, beads, stubs, links]);
   const memberships = useMemo(() => new Map(beads.map((item) => [item.placement.id, item.beads.map(beadName).join('; ')])), [beads]);
 
+  const position = renaming && labelPosition(renaming, camera.zoom, marks.captions, focus);
+  const clearTaps = () => {
+    lastPress.current = null;
+    lastTap.current = null;
+  };
+
   const startRename = (id: NodeId | null) => {
     const node = id ? nodes.get(id) : null;
-    if (!node || node.locked || state.readOnly || state.gesture || ('hidden' in node && node.hidden)) return;
+    if (!node || node.locked || state.readOnly || renaming || connect?.armed || connect?.from || ('hidden' in node && node.hidden)) return;
+    clearTaps();
+    const live = settle() ?? camera;
     dispatch({ type: 'select', ids: [node.id] });
-    dispatch({ type: 'focus', id: node.id });
-    dispatch({ type: 'camera', camera: ensureVisible(camera, state.viewport, node.frame, 42) });
+    if (node.id !== state.focusId) dispatch({ type: 'focus', id: node.id });
+    // Reframing a visible, highly zoomed card at its top-left would move the caption out from under the pointer.
+    const visible = 'ref' in node && intersects(node.frame, visibleWorld(live, state.viewport));
+    dispatch({ type: 'camera', camera: visible ? live : ensureVisible(live, state.viewport, node.frame, 42) });
     setRenameId(node.id);
   };
 
@@ -363,15 +421,25 @@ export function CanvasView({ state, dispatch, registry, registryVersion = 0, pla
     dispatch({ type: 'camera', camera: next });
   };
 
+  const trackPress = (event: ReactPointerEvent) => {
+    const press = lastPress.current;
+    if (press && (hasModifier(event) || Math.hypot(event.clientX - press.x, event.clientY - press.y) >= DRAG_THRESHOLD_PX)) clearTaps();
+    return lastPress.current;
+  };
+
   const onPointerDown = (event: ReactPointerEvent<HTMLDivElement>) => {
     if (event.button !== 0 && event.button !== 1) return;
-    if (pointer.current !== null && pointer.current !== event.pointerId) return;
+    lastPress.current = null;
+    if (pointer.current !== null && pointer.current !== event.pointerId) { lastTap.current = null; return; }
+    // Native blur follows pointerdown, but the reducer rejects edits once the next gesture has begun.
+    if (renaming) event.currentTarget.querySelector<HTMLInputElement>('.hq-canvas-rename input')?.blur();
     const hit = (event.target as HTMLElement).closest<HTMLElement>('[data-node-id], [data-label-for]');
     const target = (hit?.dataset.nodeId ?? hit?.dataset.labelFor ?? null) as NodeId | null;
     const pan = event.button === 1 || spaceHeld.current;
+    const canRename = target !== null && !pan && !hasModifier(event) && !connect?.armed && !connect?.from;
+    if (event.pointerType !== 'touch' || !canRename) lastTap.current = null;
     if (!pan && !target && connect?.from) { connect.onCancel(); return; }
     if (spaceHeld.current) spacePanned.current = true;
-    lastPress.current = pan ? null : target;
     const handle = RESIZE_HANDLES.find((name) => name === (event.target as HTMLElement).dataset.resizeHandle);
     const selectedId = state.selection[0];
     if (handle && selectedId && !pan) {
@@ -399,6 +467,11 @@ export function CanvasView({ state, dispatch, registry, registryVersion = 0, pla
       return;
     }
     if (!pan) onSelectLink?.(null);
+    if (canRename) {
+      lastPress.current = { id: target, x: event.clientX, y: event.clientY };
+      // A compatibility mousedown after the second touch could blur the newly focused input.
+      if (lastTap.current?.id === target && event.timeStamp - lastTap.current.time < DOUBLE_TAP_MS) event.preventDefault();
+    }
     pointer.current = event.pointerId;
     event.currentTarget.setPointerCapture(event.pointerId);
     if (pan) event.preventDefault();
@@ -407,6 +480,14 @@ export function CanvasView({ state, dispatch, registry, registryVersion = 0, pla
     dispatch({ type: 'pointer-down', point: point(event), target, pan, modified: hasModifier(event),
       toggle: event.shiftKey || (platform === 'mac' ? event.metaKey : event.ctrlKey),
       ...(hit === event.target && hit?.classList.contains('hq-canvas-artboard') ? { interior: true } : {}) });
+  };
+
+  const cancelPointer = (event: ReactPointerEvent) => {
+    if (pointer.current !== event.pointerId) return;
+    clearTaps();
+    pointer.current = null;
+    if (linkingPointer.current) { linkingPointer.current = false; connect?.onCancel(); return; }
+    dispatch({ type: 'pointer-cancel' });
   };
 
   const selected = useMemo(() => new Set<string>(state.selection), [state.selection]);
@@ -432,16 +513,18 @@ export function CanvasView({ state, dispatch, registry, registryVersion = 0, pla
     style={cameraStyle(camera, { '--hq-canvas-grid': String(gridStep) })}
     onPointerDown={onPointerDown}
     onDoubleClick={(event) => {
-      if (event.button !== 0 || connect?.from) return;
+      if (event.button !== 0 || connect?.from || state.gesture || pointer.current !== null) return;
       const link = (event.target as Element).closest('[data-link-id]');
       if (link) { editLink(link.getAttribute('data-link-id')); return; }
-      if (connect?.armed) return;
+      if (connect?.armed || hasModifier(event)) return;
       const hit = (event.target as Element).closest<HTMLElement>('[data-node-id], [data-label-for]');
       // Pointer capture can retarget a click to the surface, so retain the original pressed frame.
-      startRename(((hit?.dataset.nodeId ?? hit?.dataset.labelFor) as NodeId | undefined) ?? lastPress.current);
+      const id = (hit?.dataset.nodeId ?? hit?.dataset.labelFor) as NodeId | undefined;
+      startRename(id ?? (event.target === root.current ? lastPress.current?.id ?? null : null));
     }}
     onPointerMove={(event) => {
       if (pointer.current !== event.pointerId) return;
+      trackPress(event);
       if (linkingPointer.current) { connect?.onPointerMove(screenToWorld(stateRef.current.camera, point(event))); return; }
       if (!stateRef.current.gesture) return;
       const move = motion(event);
@@ -455,19 +538,19 @@ export function CanvasView({ state, dispatch, registry, registryVersion = 0, pla
       dispatch(stateRef.current.gesture?.kind === 'press'
         ? { type: 'pointer-up', ...motion(event), modified: hasModifier(event) }
         : { type: 'pointer-up' });
+      const press = trackPress(event);
+      // Touch devices do not consistently synthesize dblclick. Only pair taps on the same stationary target.
+      if (press && event.pointerType === 'touch') {
+        const previous = lastTap.current;
+        if (previous?.id === press.id && event.timeStamp - previous.time < DOUBLE_TAP_MS
+          && Math.hypot(press.x - previous.x, press.y - previous.y) <= DOUBLE_TAP_RADIUS_PX) {
+          lastTap.current = null;
+          startRename(press.id);
+        } else lastTap.current = { ...press, time: event.timeStamp };
+      }
     }}
-    onPointerCancel={(event) => {
-      if (pointer.current !== event.pointerId) return;
-      pointer.current = null;
-      if (linkingPointer.current) { linkingPointer.current = false; connect?.onCancel(); return; }
-      dispatch({ type: 'pointer-cancel' });
-    }}
-    onLostPointerCapture={(event) => {
-      if (pointer.current !== event.pointerId) return;
-      pointer.current = null;
-      if (linkingPointer.current) { linkingPointer.current = false; connect?.onCancel(); return; }
-      dispatch({ type: 'pointer-cancel' });
-    }}
+    onPointerCancel={cancelPointer}
+    onLostPointerCapture={cancelPointer}
     onFocus={(event) => {
       if (event.target === root.current) { if (stateRef.current.focusId !== null) dispatch({ type: 'focus', id: null }); return; }
       const id = (event.target as HTMLElement).dataset.nodeId as NodeId | undefined;
@@ -479,7 +562,11 @@ export function CanvasView({ state, dispatch, registry, registryVersion = 0, pla
       if (event.key === 'Enter' && !event.repeat && !event.ctrlKey && !event.metaKey && !event.altKey && !event.shiftKey && editLink(selectedLinkId)) {
         event.preventDefault(); return;
       }
-      if (event.key === 'F2' && state.selection.length === 1) { event.preventDefault(); startRename(state.selection[0]!); return; }
+      if (event.key === 'F2' && state.selection.length === 1 && !state.gesture && pointer.current === null) {
+        event.preventDefault();
+        startRename(state.selection[0]!);
+        return;
+      }
       if (event.key === ' ' && !event.shiftKey && !event.metaKey && !event.altKey && !event.ctrlKey) {
         event.preventDefault();
         if (!event.repeat) { spaceHeld.current = true; spacePanned.current = false; }
@@ -508,13 +595,14 @@ export function CanvasView({ state, dispatch, registry, registryVersion = 0, pla
       {links.length + stubs.length > 0 && <LinkLayer links={links} stubs={stubs} pills={marks.pills} selectedId={selectedLinkId} focus={focus?.flow ?? null} />}
       {arrangement.artboards.map((board) => <div
         key={board.id} className="hq-canvas-artboard" data-node-id={board.id} data-selected={selected.has(board.id) || undefined}
+        data-renaming={board.id === renameId || undefined}
         role="group" aria-label={`Artboard ${board.name}`} tabIndex={state.focusId === board.id ? 0 : -1}
         title={board.name} style={px(board.frame)}>{marks.titles.has(board.id) && <span className="hq-canvas-artboard-name"
           style={{ maxWidth: marks.titles.get(board.id)! / camera.zoom }}>{board.name}</span>}</div>)}
       {drawn.map((item) => <ItemShell key={item.id} enter={animate && visibleItems.length <= 80} item={item} selected={selected.has(item.id)} dragging={draggingIds.has(item.id)}
         registry={registry} registryVersion={registryVersion} renderers={renderers}
         detail={cardDetail(item.frame, camera.zoom)} caption={marks.captions.has(item.id)} narrow={item.frame.width * camera.zoom < 176}
-        membership={memberships.get(item.id)}
+        membership={memberships.get(item.id)} editing={item.id === renameId}
         tabIndex={state.focusId === item.id ? 0 : -1} outside={focus !== undefined && !focus.inside.has(item.id)} />)}
       {connect !== undefined && connect.from !== null && <ConnectLayer view={connect} items={visibleItems} />}
       {beads.map((item) => marks.steps.has(item.placement.id) && <BeadRow key={item.placement.id} item={item} zoom={camera.zoom} focus={focus?.flow} />)}
@@ -556,23 +644,24 @@ export function CanvasView({ state, dispatch, registry, registryVersion = 0, pla
         width: Math.abs(marquee.current.x - marquee.origin.x), height: Math.abs(marquee.current.y - marquee.origin.y),
       }))} />}
     </div>
-    {renaming && <div className="hq-canvas-rename" style={frameVars(renaming.frame)}>
+    {renaming && position && <div className="hq-canvas-rename" data-rename-at={position}
+      style={px(labelEditorRect(state, renaming.frame, position))}>
       <LabelInput key={renaming.id} inline label={'ref' in renaming ? 'Rename frame' : 'Rename artboard'}
         value={'ref' in renaming ? nodeLabel(registry.describe(renaming.ref), renaming) : renaming.name} allowEmpty={'ref' in renaming}
         onCommit={(name) => dispatch({ type: 'edit', edit: { kind: 'rename', id: renaming.id, name } })}
         onFinish={(restore) => {
+          restoreAfterRename.current = restore ? renaming.id : null;
           setRenameId(null);
-          if (restore) root.current?.querySelector<HTMLElement>(`[data-node-id="${CSS.escape(renaming.id)}"]`)?.focus({ preventScroll: true });
         }} />
     </div>}
   </div>;
 }
 
 /** One placed item. `enter` is read once, when the item first mounts, so it never replays on later renders. */
-const ItemShell = memo(function ItemShell({ item, selected, dragging, tabIndex, enter, outside, registry, registryVersion, renderers, detail, caption, narrow, membership }: {
+const ItemShell = memo(function ItemShell({ item, selected, dragging, tabIndex, enter, outside, registry, registryVersion, renderers, detail, caption, narrow, membership, editing }: {
   item: Placement; selected: boolean; dragging: boolean; tabIndex: 0 | -1; enter: boolean; outside: boolean;
   registry: ProviderRegistry; registryVersion: number; renderers: Readonly<Record<string, CanvasItemRenderer>>;
-  detail: ReturnType<typeof cardDetail>; caption: boolean; narrow: boolean; membership?: string;
+  detail: ReturnType<typeof cardDetail>; caption: boolean; narrow: boolean; membership?: string; editing: boolean;
 }) {
   const [entering] = useState(enter);
   const description = useMemo(() => registry.describe(item.ref), [registry, registryVersion, item.ref]);
@@ -580,9 +669,10 @@ const ItemShell = memo(function ItemShell({ item, selected, dragging, tabIndex, 
   const short = narrow && !item.label && description.status === 'ready' && description.descriptor.kind === 'view-version'
     ? label.split(' · ')[0] : label;
   return <>
-    {caption && !outside && <span className="hq-canvas-small-label" aria-hidden="true" title={label} data-label-for={item.id} data-selected={selected || undefined}
+    {caption && !outside && !editing && <span className="hq-canvas-small-label" aria-hidden="true" title={label} data-label-for={item.id} data-selected={selected || undefined}
       style={{ left: item.frame.x, top: item.frame.y + item.frame.height, width: item.frame.width }}>{short}</span>}
     <div className={entering ? 'hq-canvas-item hq-canvas-land' : 'hq-canvas-item'} data-node-id={item.id} data-selected={selected || undefined}
+      data-renaming={editing || undefined}
       data-locked={item.locked || undefined} data-dragging={dragging || undefined} data-outside={outside || undefined} role="button" aria-pressed={selected}
       aria-label={label} aria-description={membership} title={membership ? `${label} · ${membership}` : label} tabIndex={tabIndex} style={px(item.frame)}>
       {outside ? <div className="hq-canvas-outline-card"><span>{detail === 'full' ? label : short}</span></div>
