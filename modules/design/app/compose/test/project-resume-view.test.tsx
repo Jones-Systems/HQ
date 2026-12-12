@@ -84,9 +84,12 @@ it('pagehide and unmount flush the latest board position before the debounce exp
     sub: null, subExplicit: false, navigateSub: () => undefined, navigate: vi.fn(),
     proposeProjectSwitch: () => undefined, onCommand: () => () => undefined, surface: surfaceProps,
   };
-  const mounted = render(<DesignWorkspaceContext.Provider value={workspace}>
-    <Suspense fallback={null}><CanvasView {...props} /></Suspense>
-  </DesignWorkspaceContext.Provider>);
+  let mounted!: ReturnType<typeof render>;
+  await act(async () => {
+    mounted = render(<DesignWorkspaceContext.Provider value={workspace}>
+      <Suspense fallback={null}><CanvasView {...props} /></Suspense>
+    </DesignWorkspaceContext.Provider>);
+  });
   await screen.findByRole('button', { name: 'Zoom 80%, reset to 100%' });
   save.mockClear();
   fireEvent.click(screen.getByRole('button', { name: 'Zoom in' }));
