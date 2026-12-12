@@ -62,7 +62,7 @@ async function json(folder: Directory, name: string, budget: Budget): Promise<un
   catch { throw new Refusal('invalid-metadata'); }
 }
 
-async function scan(root: StudioBuildRoot, directory: Directory, budget: Budget) {
+async function discover(root: StudioBuildRoot, directory: Directory, budget: Budget) {
   const projects: StudioProject[] = [];
   const locations = new Map<string, Location>();
   const issues = new Set<StudioBuildIssue>();
@@ -81,9 +81,8 @@ async function scan(root: StudioBuildRoot, directory: Directory, budget: Budget)
     }
   }
 
-  async function project(base: Directory, name: string, direct?: Dirent[]) {
-    const projectId = opaque('project', root.id, name);
-    const builds: StudioBuild[] = [];
+  async function startProject(base: Directory, projectId: string, builds: StudioBuild[], direct?: Dirent[]) {
+    await checkDirectory(base);
     const history: StudioBuild[] = [];
 
     async function add(kind: StudioBuild['kind'], folder: Directory, key: string, input: BuildInput) {
@@ -176,38 +175,63 @@ async function scan(root: StudioBuildRoot, directory: Directory, budget: Budget)
           if (gallery) for (const [id, build] of gallery) await add('gallery', base, id, build);
         }
       }
-      if (builds.length) projects.push({ id: projectId, rootId: root.id, title: label(name) ?? root.label, builds });
     }
     const hasHistory = await nextRelease();
     return { nextRelease, hasHistory, finish };
   }
 
+  function source(base: Directory, name: string, direct?: Dirent[]) {
+    // Main pins the selection itself. A child can be replaced without changing that selection.
+    const { dev, ino, birthtimeNs } = base.stat;
+    const id = base.parent
+      ? opaque('project', root.id, name, String(dev), String(ino), String(birthtimeNs))
+      : opaque('project', root.id, name);
+    const builds: StudioBuild[] = [];
+    projects.push({ id, rootId: root.id, title: label(name) ?? root.label, builds });
+    return { id, start: () => attempt(() => startProject(base, id, builds, direct)) };
+  }
+
   if (singleBuild && !segment(basename(directory.path))) throw new Refusal('unsafe-entry');
   const contents = await entries(directory, budget);
-  const sources = [await project(directory, '', contents)];
+  const sources = [source(directory, '', contents)];
   if (!standardSelection) for (const entry of contents) {
     if (entry.name.startsWith('.')) continue;
     if (entry.isSymbolicLink()) issues.add('unsafe-entry');
     if (!entry.isDirectory()) continue;
-    const source = await attempt(async () => project(await child(directory, entry.name), entry.name));
-    if (source) sources.push(source);
+    const base = await attempt(() => child(directory, entry.name));
+    if (base) sources.push(source(base, entry.name));
   }
-  // Give each project a turn before reading another project's older history.
-  let round = sources.filter(source => source.hasHistory);
+  async function result() {
+    await checkDirectory(directory);
+    return { projects: projects.filter(project => project.builds.length), locations, issues: [...issues] };
+  }
+  return { sources, result };
+}
+
+type Discovery = Awaited<ReturnType<typeof discover>>;
+type ProjectSource = Discovery['sources'][number];
+
+async function scan(sources: readonly ProjectSource[]) {
+  const active = [];
+  for (const source of sources) {
+    const started = await source.start();
+    if (started) active.push(started);
+  }
+  // Give each project in this group a turn before reading another project's older history.
+  let round = active.filter(source => source.hasHistory);
   while (round.length) {
     const next = [];
     for (const source of round) if (await source.nextRelease()) next.push(source);
     round = next;
   }
-  for (const source of sources) await source.finish();
-  await checkDirectory(directory);
-  return { projects, locations, issues: [...issues] };
+  for (const source of active) await source.finish();
 }
 
 export class StudioBuildLibrary {
   readonly #roots: StudioBuildRoot[];
   readonly #pinned = new Map<string, Directory>();
   readonly #locations = new Map<string, Location>();
+  #previousFirstId: string | undefined;
   #serial = Promise.resolve();
 
   constructor(roots: readonly StudioBuildRoot[]) {
@@ -228,17 +252,45 @@ export class StudioBuildLibrary {
     return next;
   }
 
-  list(): Promise<StudioBuildList> {
+  async #discover(root: StudioBuildRoot, budget: Budget) {
+    try {
+      const directory = this.#pinned.get(root.id) ?? await selectedRoot(root.path);
+      this.#pinned.set(root.id, directory);
+      return await discover(root, directory, budget);
+    } catch (error) { return { error }; }
+  }
+
+  /** Preferences schedule observed projects only. The result stays in selection and natural folder order. */
+  list(preferred?: readonly string[]): Promise<StudioBuildList> {
+    const priority = new Set(preferred);
     return this.#run(async () => {
       const roots: StudioRootStatus[] = [], projects: StudioProject[] = [];
       const budget: Budget = { ...limits };
       this.#locations.clear();
+      const discovered = new Map<string, Discovery | { error: unknown }>();
+      if (priority.size) {
+        const matches = new Map<string, ProjectSource>();
+        for (const root of this.#roots) {
+          const found = await this.#discover(root, budget);
+          discovered.set(root.id, found);
+          if ('error' in found) continue;
+          for (const source of found.sources) if (priority.has(source.id)) matches.set(source.id, source);
+          if (matches.size === priority.size) break;
+        }
+        const subscribed = [...priority].flatMap(id => matches.get(id) ?? []);
+        // Rotate only matching subscriptions. A large head can fill an entire refresh.
+        const offset = subscribed.findIndex(source => source.id === this.#previousFirstId) + 1;
+        const turns = [...subscribed.slice(offset), ...subscribed.slice(0, offset)];
+        this.#previousFirstId = turns[0]?.id;
+        await scan(turns);
+      }
       for (const root of this.#roots) {
         const { id, label } = root;
         try {
-          const directory = this.#pinned.get(id) ?? await selectedRoot(root.path);
-          this.#pinned.set(id, directory);
-          const result = await scan(root, directory, budget);
+          const found = discovered.get(id) ?? await this.#discover(root, budget);
+          if ('error' in found) throw found.error;
+          await scan(found.sources.filter(source => !priority.has(source.id)));
+          const result = await found.result();
           projects.push(...result.projects);
           for (const [key, location] of result.locations) this.#locations.set(key, location);
           roots.push({ id, label, state: result.issues.length ? 'partial' : result.projects.length ? 'ready' : 'empty',
