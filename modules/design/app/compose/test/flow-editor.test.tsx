@@ -220,7 +220,8 @@ describe('Flows workspace with stored project versions', () => {
     fireEvent.change(within(editor).getByLabelText('X'), { target: { value: '48' } });
     fireEvent.change(within(editor).getByLabelText('Link name'), { target: { value: 'Try again' } });
     fireEvent.change(within(editor).getByLabelText('Destination'), { target: { value: `screen:${ids[0]}` } });
-    action('Create flow');
+    // The confirmed write refreshes the saved library through Suspense.
+    await act(async () => { action('Create flow'); });
     await waitFor(() => expect(current()).toBe(ids[1]));
     const [created] = await repository.listForProject(project);
     expect(created!.title).toBe('Enroll');
@@ -230,17 +231,22 @@ describe('Flows workspace with stored project versions', () => {
       label: 'Try again', screenId: ids[1], rect: { x: 48, y: 80, width: 200, height: 100 },
       transition: { target: { kind: 'screen', screenId: ids[0] } },
     });
-    key('h');
+    await act(async () => { key('h'); });
     expect(button('Links').getAttribute('aria-pressed')).toBe('true');
-    fireEvent.click(stage().querySelector('[data-edge-id]')!);
-    expect(current()).toBe(ids[0]);
-    fireEvent.click(button('Back'));
-    expect(current()).toBe(ids[1]);
+    const link = stage().querySelector<HTMLButtonElement>('button[data-edge-id]')!;
+    expect(link.dataset.edgeId).toBe(created!.hotspots[0]!.id);
+    expect(link.dataset.from).toBe(ids[1]);
+    expect(link.dataset.to).toBe(`screen:${ids[0]}`);
+    await act(async () => { fireEvent.click(link); });
+    await waitFor(() => expect(current()).toBe(ids[0]));
+    await act(async () => { fireEvent.click(button('Back')); });
+    await waitFor(() => expect(current()).toBe(ids[1]));
     await act(async () => { fireEvent.click(button('Edit flow')); });
     const edit = await screen.findByRole('dialog', { name: 'Edit flow' });
     fireEvent.click(within(edit).getByRole('button', { name: 'Remove link' }));
-    fireEvent.click(within(edit).getByRole('button', { name: 'Save changes' }));
-    fireEvent.click(await screen.findByRole('button', { name: 'Undo edit' }));
+    await act(async () => { fireEvent.click(within(edit).getByRole('button', { name: 'Save changes' })); });
+    const undo = await screen.findByRole('button', { name: 'Undo edit' });
+    await act(async () => { fireEvent.click(undo); });
     await waitFor(async () => expect(await repository.load(created!.id)).toMatchObject({ status: 'ok', revision: 3, flow: created }));
     await waitFor(() => expect(screen.queryByRole('button', { name: 'Undo edit' })).toBeNull());
   });
