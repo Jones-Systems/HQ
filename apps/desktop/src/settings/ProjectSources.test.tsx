@@ -77,10 +77,11 @@ it('keeps a refused gallery in the form with its address, and says nothing was c
   const url = screen.getByLabelText('Gallery base URL') as HTMLInputElement;
   fireEvent.change(url, { target: { value: 'http://example.com/gallery/' } });
   fireEvent.click(screen.getByRole('button', { name: 'Enroll gallery' }));
-  await waitFor(() => expect(store.getSnapshot()).toHaveLength(1));
-  expect(store.getSnapshot()[0]).toMatchObject({ tone: 'danger', description: expect.stringContaining('nothing was changed') });
+  await waitFor(() => expect(url.getAttribute('aria-invalid')).toBe('true'));
+  // The form and its row carry the failure; a toast would only repeat it.
+  expect(store.getSnapshot()).toEqual([]);
+  expect(screen.getAllByText(/nothing was changed/i).length).toBeGreaterThan(0);
   expect(url.value).toBe('http://example.com/gallery/');
-  expect(url.getAttribute('aria-invalid')).toBe('true');
 });
 
 it('states why Jones actions are unavailable until a connection is saved and authorized', async () => {

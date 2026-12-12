@@ -45,7 +45,8 @@ const findCard = () => screen.findByRole('region', { name: 'Welcome to HQ' });
 const pill = () => screen.queryByRole('button', { name: /^Getting started · \d\/5$/ });
 const item = (name: string) => screen.getByRole('button', { name }).closest('li') as HTMLLIElement;
 const live = () => document.querySelector('.gs-anchor > [role="status"]')!.textContent;
-const settled = () => screen.findByText('Not set up');
+/** The sources have been read: the Wiki step now says what to do instead of "Checking…". */
+const settled = () => screen.findByText('Point HQ at a local repository');
 const event = (name: string, detail?: unknown) => act(() => { window.dispatchEvent(new CustomEvent(name, { detail })); });
 
 beforeEach(() => {
@@ -71,27 +72,29 @@ afterEach(() => {
 });
 
 describe('first run', () => {
-  it('opens a calm, non-modal welcome card with the four domains and the checklist', async () => {
+  it('opens a calm, non-modal welcome tray with the checklist and progress drawn as steps', async () => {
     const view = mount();
     const panel = await findCard();
     await settled();
     expect(within(panel).getByRole('heading', { level: 2, name: 'Welcome to HQ' })).toBeTruthy();
     expect(panel.textContent).toContain("Design, Social, Work and Wiki in one place. Here's how to get set up.");
-    expect(within(panel).getAllByRole('heading').map(heading => heading.textContent)).toEqual(['Welcome to HQ', "What's in HQ", 'Get set up']);
+    expect(within(panel).getAllByRole('heading').map(heading => heading.textContent)).toEqual(['Welcome to HQ', 'Get set up']);
 
-    const [domains, checklist] = within(panel).getAllByRole('list');
-    expect(within(domains!).getAllByRole('listitem').map(row => row.querySelector('strong')!.textContent)).toEqual(['Design', 'Social', 'Work', 'Wiki']);
-    expect(within(domains!).getAllByText('Sample data · set up to use your own')).toHaveLength(2);
-    expect(within(domains!).getByText('Local, on this device')).toBeTruthy();
-    expect(within(domains!).getByText('Not set up')).toBeTruthy();
-    expect(within(domains!).getByText('Projects, references and live design work')).toBeTruthy();
-
+    // Updated deliberately: the card used to list the four domains and their status; the rail and the Sources
+    // popover already do, so the docked tray keeps only the steps.
+    const [checklist] = within(panel).getAllByRole('list');
     expect(within(checklist!).getAllByRole('button').map(button => button.textContent)).toEqual([
-      'Take a look around with sample data', 'Connect Work (Planner)', 'Connect Social', 'Add a Wiki repository', expect.stringMatching(/^Jump anywhere with (⌘K|Ctrl K)$/),
+      // The first unfinished step is the active one: it carries its one main button.
+      'Take a look around with sample data', 'Open Social', 'Connect Work (Planner)', 'Connect Social', 'Add a Wiki repository', expect.stringMatching(/^Jump anywhere with (⌘K|Ctrl K)$/),
     ]);
     expect(within(panel).getByText('0 of 5')).toBeTruthy();
-    const bar = within(panel).getByRole('progressbar');
-    expect([bar.getAttribute('aria-valuenow'), bar.getAttribute('aria-valuemax'), bar.getAttribute('aria-valuetext')]).toEqual(['0', '5', '0 of 5 done']);
+    // Progress is five still segments, not a ring or a bar: nothing here can be mistaken for a loading indicator.
+    expect(within(panel).queryByRole('progressbar')).toBeNull();
+    expect(panel.querySelector('.gs-ring, .gs-bar, .hq-spinner, [role="progressbar"]')).toBeNull();
+    const steps = panel.querySelectorAll('.gs-steps .gs-step');
+    expect(steps).toHaveLength(5);
+    expect(panel.querySelector('.gs-steps')!.getAttribute('aria-hidden')).toBe('true');
+    expect(panel.querySelectorAll('.gs-step[data-done]')).toHaveLength(0);
 
     // Non-modal: it takes no focus, traps none and claims no dialog semantics.
     expect(document.querySelector('[aria-modal]')).toBeNull();
@@ -105,11 +108,11 @@ describe('first run', () => {
     mount();
     const panel = await findCard();
     expect(within(panel).getAllByRole('button').map(button => button.getAttribute('aria-label') ?? button.textContent)).toEqual([
-      'Collapse getting started', 'Take a look around with sample data', 'Connect Work (Planner)', 'Connect Social', 'Add a Wiki repository',
+      'Collapse getting started', 'Take a look around with sample data', 'Open Social', 'Connect Work (Planner)', 'Connect Social', 'Add a Wiki repository',
       expect.stringMatching(/^Jump anywhere/), 'Hide',
     ]);
     expect(panel.tagName).toBe('SECTION');
-    expect(within(panel).getAllByRole('list').map(list => list.tagName)).toEqual(['UL', 'OL']);
+    expect(within(panel).getAllByRole('list').map(list => list.tagName)).toEqual(['OL']);
   });
 
   it('treats unreadable or malformed storage as a first launch', async () => {
@@ -237,6 +240,22 @@ describe('hide, collapse and reopen', () => {
     expect(view.storage.state().state).toBe('collapsed');
   });
 
+  it('rests as the pill in a domain that fills the workspace, even when it is wide, and opens on request for this session only', async () => {
+    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue({ width: 1400, height: 400, x: 0, y: 0, top: 0, left: 0, right: 1400, bottom: 400, toJSON: () => ({}) });
+    const view = mount({ storage: memory({ state: 'open' }), fill: true });
+    await act(async () => {});
+    expect(card()).toBeNull();
+    expect(view.storage.state().state).toBe('open');
+    fireEvent.click(screen.getByRole('button', { name: /^Getting started · 0\/5$/ }));
+    expect(await findCard()).toBeTruthy();
+    // Moving to a domain that does not fill the workspace shows the stored state again; filling again forgets the request.
+    view.update({ fill: false });
+    expect(await findCard()).toBeTruthy();
+    view.update({ fill: true });
+    await waitFor(() => expect(card()).toBeNull());
+    expect(view.storage.state().state).toBe('open');
+  });
+
   it('forgets an earlier request to open the card when the workspace crosses the narrow threshold', async () => {
     let width = 1200; let remeasure = () => {};
     vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(() => ({ width, height: 400, x: 0, y: 0, top: 0, left: 0, right: width, bottom: 400, toJSON: () => ({}) }));
@@ -294,15 +313,21 @@ describe('checklist', () => {
     expect(view.storage.state().visited).toEqual({ design: true, social: true });
   });
 
-  it('marks a configured data source done without announcing what was already true at launch', async () => {
+  // Updated deliberately (was: a saved address ticks the step at once, silently): a step is done only when its outcome holds,
+  // so a saved address nothing has answered is not done, and the tick arrives, announced, when the service answers.
+  it('does not tick a saved address until the service has answered, and announces the tick when it does', async () => {
     world.work = HTTPS;
     mount();
     const panel = await findCard();
+    await waitFor(() => expect(within(panel).getByText('Set up · not checked yet')).toBeTruthy());
+    expect(item('Connect Work (Planner)').dataset.done).toBeUndefined();
+    expect(within(panel).getByText('0 of 5')).toBeTruthy();
+    act(() => { observedStatus.record('work', 'reachable'); });
     await waitFor(() => expect(item('Connect Work (Planner)').dataset.done).toBe('true'));
-    expect(within(panel).getByText('Set up · not checked')).toBeTruthy();
     expect(item('Connect Social').dataset.done).toBeUndefined();
     expect(within(panel).getByText('1 of 5')).toBeTruthy();
-    expect(live()).toBe('');
+    expect(panel.querySelectorAll('.gs-step[data-done]')).toHaveLength(1);
+    await waitFor(() => expect(live()).toBe('Connect Work (Planner): done. 1 of 5 complete.'));
   });
 
   it('announces and flashes a step the moment its source gets set up', async () => {
@@ -310,6 +335,7 @@ describe('checklist', () => {
     await findCard(); await settled();
     expect(item('Connect Work (Planner)').dataset.done).toBeUndefined();
     world.work = HTTPS; world.wiki = ['ready'];
+    observedStatus.record('work', 'reachable');
     event('hq-connections-changed');
     await waitFor(() => expect(item('Connect Work (Planner)').dataset.done).toBe('true'));
     expect(item('Add a Wiki repository').dataset.done).toBe('true');
@@ -322,7 +348,10 @@ describe('checklist', () => {
     world.work = HTTPS;
     mount({ extra: <Recheck /> });
     await findCard();
+    act(() => { observedStatus.record('work', 'reachable'); });
     await waitFor(() => expect(item('Connect Work (Planner)').dataset.done).toBe('true'));
+    // The tick that came from the first answer is announced once; a recheck announces nothing more.
+    await waitFor(() => expect(live()).toBe('Connect Work (Planner): done. 1 of 5 complete.'));
     let finish!: () => void;
     const pending = new Promise<void>(resolve => { finish = resolve; });
     const call = window.hqServices!.work.call;
@@ -333,23 +362,25 @@ describe('checklist', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Recheck Work' }));
     await waitFor(() => expect(item('Connect Work (Planner)').textContent).toContain('Checking…'));
     expect(item('Connect Work (Planner)').dataset.done).toBe('true');
-    expect(live()).toBe('');
+    expect(live()).toBe('Connect Work (Planner): done. 1 of 5 complete.');
     await act(async () => { finish(); });
     await waitFor(() => expect(screen.getAllByText(/^Reachable · Planner API 2 · observed /).length).toBeGreaterThan(0));
     expect(item('Connect Work (Planner)').dataset.done).toBe('true');
-    expect(live()).toBe('');
+    expect(live()).toBe('Connect Work (Planner): done. 1 of 5 complete.');
   });
 
-  it('says so, inline, when a set-up source does not answer, and keeps the configured step ticked', async () => {
+  // Updated deliberately (was: the configured step stays ticked): a source that did not answer is not connected, so it is not
+  // done, and the step says "Set up · unreachable" in words.
+  it('says so, inline, when a set-up source does not answer, and does not tick its step', async () => {
     world.work = HTTPS; world.workReachable = false;
     mount({ extra: <Recheck /> });
     await findCard();
-    await waitFor(() => expect(item('Connect Work (Planner)').dataset.done).toBe('true'));
+    await waitFor(() => expect(screen.getAllByText('Set up · not checked yet').length).toBeGreaterThan(0));
     fireEvent.click(screen.getByRole('button', { name: 'Recheck Work' }));
     const notice = await screen.findByText('Work is unreachable');
     expect(notice.closest('.hq-notice')).toBeTruthy();
-    expect(item('Connect Work (Planner)').dataset.done).toBe('true');
-    expect(within(item('Connect Work (Planner)')).getByText(/Unreachable · check the address in Data sources/)).toBeTruthy();
+    expect(item('Connect Work (Planner)').dataset.done).toBeUndefined();
+    expect(within(item('Connect Work (Planner)')).getByText('Set up · unreachable')).toBeTruthy();
 
     const opened = vi.fn();
     window.addEventListener('hq-open-settings', opened);
@@ -382,6 +413,8 @@ describe('checklist', () => {
 describe('finishing', () => {
   const nearlyDone = () => {
     world.social = HTTPS; world.work = HTTPS; world.wiki = ['ready'];
+    // Connected means the last answer was reachable, so both services have answered.
+    observedStatus.record('social', 'reachable'); observedStatus.record('work', 'reachable');
     return memory({ visited: { social: true, work: true } });
   };
 
@@ -418,6 +451,7 @@ describe('finishing', () => {
 
   it('does not celebrate a profile that was already complete when it launched', async () => {
     world.social = HTTPS; world.work = HTTPS; world.wiki = ['ready'];
+    observedStatus.record('social', 'reachable'); observedStatus.record('work', 'reachable');
     mount({ storage: memory({ visited: { social: true, work: true }, used: { palette: true } }) });
     const panel = await findCard();
     await waitFor(() => expect(within(panel).getByText('5 of 5')).toBeTruthy());
@@ -433,5 +467,46 @@ describe('finishing', () => {
     expect(finished.className).toContain('hq-flash');
     expect(card()).toBeNull();
     expect(storage.state().celebrated).toBe(true);
+  });
+});
+
+describe('docked in the layout', () => {
+  it('is a row of the workspace column after the page, never positioned over it, open or folded', async () => {
+    const { container } = render(<>
+      <ToastViewport hotkey={null} />
+      <div className="workspace"><main>Page</main>
+        <DataSourcesProvider config={config}><GettingStarted storage={memory()} domain="design" settingsOpen={false} onNavigate={vi.fn()} /></DataSourcesProvider>
+      </div>
+    </>);
+    await findCard();
+    const column = container.querySelector('.workspace')!;
+    const dock = container.querySelector('.gs-anchor')!;
+    expect(dock.parentElement).toBe(column);
+    expect(Array.from(column.children).map(child => child.tagName === 'MAIN' ? 'main' : child.className)).toEqual(['main', 'gs-anchor']);
+    fireEvent.click(screen.getByRole('button', { name: 'Collapse getting started' }));
+    await screen.findByRole('button', { name: /^Getting started · \d\/5$/ });
+    expect(container.querySelector('.gs-anchor')).toBe(dock);
+    expect(dock.parentElement).toBe(column);
+  });
+
+  it.each([[1376, 'open'], [696, 'collapsed']] as const)('in a %ipx workspace it rests %s and still takes its own room', async (width, rests) => {
+    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue({ width, height: 400, x: 0, y: 0, top: 0, left: 0, right: width, bottom: 400, toJSON: () => ({}) });
+    mount({ storage: memory({ state: 'open' }) });
+    await act(async () => {});
+    if (rests === 'open') expect(card()).not.toBeNull(); else expect(card()).toBeNull();
+    expect(document.querySelector('.gs-anchor')).not.toBeNull();
+    expect(document.querySelector('.gs-anchor')!.hasAttribute('hidden')).toBe(false);
+  });
+
+  it('is reopenable from the palette command after it was hidden, and Hide leaves no room taken', async () => {
+    const view = mount({ storage: memory({ state: 'open' }) });
+    await findCard();
+    fireEvent.click(screen.getByRole('button', { name: 'Hide' }));
+    await waitFor(() => expect(card()).toBeNull());
+    expect(pill()).toBeNull();
+    expect(document.querySelector('.gs-card, .gs-pill')).toBeNull();
+    event('hq-show-welcome');
+    expect(await findCard()).toBeTruthy();
+    expect(view.storage.state().state).toBe('open');
   });
 });

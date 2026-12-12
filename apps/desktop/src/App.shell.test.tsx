@@ -27,6 +27,30 @@ it('starts on the compact icon rail with the project, location and skip link in 
   expect(document.activeElement?.contains(screen.getByRole('main'))).toBe(true);
 });
 
+it('folds and unfolds the rail from a visible control, remembers the width and keeps focus on the control', () => {
+  media();
+  render(<App />);
+  const rail = screen.getByRole('complementary', { name: 'HQ navigation' });
+  const expand = within(rail).getByRole('button', { name: 'Expand navigation' });
+  expand.focus();
+  fireEvent.click(expand);
+  expect(rail.className).not.toContain('is-compact');
+  expect(screen.getByRole('separator', { name: 'Primary navigation width' }).getAttribute('aria-valuenow')).toBe('200');
+  const collapse = within(rail).getByRole('button', { name: 'Collapse navigation' });
+  expect(document.activeElement).toBe(collapse);
+  expect(collapse.textContent).toContain('Collapse');
+  fireEvent.click(collapse);
+  expect(rail.className).toContain('is-compact');
+  expect(JSON.parse(window.localStorage.getItem(RAIL_KEY)!)).toEqual({ width: 64, expanded: 200 });
+  expect(document.activeElement).toBe(within(rail).getByRole('button', { name: 'Expand navigation' }));
+});
+
+it('shows no fold control in a narrow window, where the rail cannot change', () => {
+  media(['(max-width: 999px)']);
+  render(<App />);
+  expect(within(screen.getByRole('complementary', { name: 'HQ navigation' })).queryByRole('button', { name: /navigation$/ })).toBeNull();
+});
+
 it('keeps the rail compact in narrow windows without touching the saved width', () => {
   media(['(max-width: 999px)']);
   window.localStorage.setItem(RAIL_KEY, JSON.stringify({ width: 220, expanded: 220 }));
@@ -38,13 +62,15 @@ it('keeps the rail compact in narrow windows without touching the saved width', 
 
 it('names the location and what the project means in each domain', () => {
   media();
-  window.localStorage.setItem(navigationKey('hq-local'), JSON.stringify({ ...DEFAULT_STATE, domain: 'work', destinations: { ...DEFAULT_STATE.destinations, work: 'status-board' } }));
+  window.localStorage.setItem(navigationKey('hq-local'), JSON.stringify({ ...DEFAULT_STATE, domain: 'work', destinations: { ...DEFAULT_STATE.destinations, work: 'board' } }));
   render(<App />);
   const banner = within(screen.getByRole('banner', { name: 'HQ workspace' }));
   expect(banner.getByText('Status board').getAttribute('aria-current')).toBe('location');
   expect(banner.getByText('Work isn’t project-scoped')).toBeTruthy();
   fireEvent.click(screen.getByRole('button', { name: 'Settings' }));
-  expect(banner.getByText('Settings').getAttribute('aria-current')).toBe('location');
+  // Updated deliberately (was: "Settings" is the location): the crumb is now "Settings › <Category>", so the category is the leaf.
+  expect(banner.getByText('Settings')).toBeTruthy();
+  expect(banner.getByText('Overview').getAttribute('aria-current')).toBe('location');
   expect(banner.queryByText('Status board')).toBeNull();
 });
 

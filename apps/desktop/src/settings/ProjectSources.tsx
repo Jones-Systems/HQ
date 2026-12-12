@@ -182,7 +182,7 @@ export function ProjectSources({ headingId }: { headingId?: string }) {
     <div className="settings-subheading"><h3>Project sources</h3><p>Local folders, galleries and Jones projects HQ can read.</p></div>
     <Panel aria-label="Project sources" role="group" busy={loading}>
       <Presence show={!sources} motion="collapse" initial={false}><div className="settings-row-notice"><InlineNotice variant="bar" tone="warning" live="off" title={NO_SOURCES} /></div></Presence>
-      <Row icon="projects" title="Local projects folder" description="Read project folders from this device."
+      <Row id="settings-anchor-projects-folder" icon="projects" title="Local projects folder" description="Read project folders from this device."
         control={<ActionButton size="sm" busy={actions.pendingId === 'local'} busyLabel="Choosing" reason={lock('local', sourceReason)} onClick={() => void chooseLocal()}>Choose local projects folder…</ActionButton>}>
         <FailureNotice failure={actions.failures.local} onDismiss={() => actions.dismiss('local')} />
       </Row>
@@ -228,7 +228,7 @@ export function ProjectSources({ headingId }: { headingId?: string }) {
     <div className="settings-subheading"><h3>Jones change requests</h3><p>Connect explicitly in your browser. Credentials stay in protected native storage. Delivery stays unavailable until native qualification.</p></div>
     <Panel aria-label="Jones change requests" role="group" busy={loading}>
       <Presence show={!jones} motion="collapse" initial={false}><div className="settings-row-notice"><InlineNotice variant="bar" tone="warning" live="off" title={NO_JONES} /></div></Presence>
-      <Row icon="jones" title="Connection" statusInline
+      <Row id="settings-anchor-jones" icon="jones" title="Connection" statusInline
         status={loading ? <Skeleton width="72px" /> : jonesChip && <ChipBadge chip={jonesChip} />}
         description={loading ? <Skeleton width="50%" /> : <>{qualification?.level === 'qualified' ? 'Qualified for delivery.' : 'Delivery is not qualified yet.'}{status?.state === 'connected' ? ' Authorized in your browser.' : ''}</>}
         flash={actions.flashes.connection ?? 0}

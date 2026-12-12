@@ -89,6 +89,13 @@
 
 /* Unavailable actions say why on hover and keyboard focus. */
 .settings-guarded { position: relative; display: inline-flex; }
+/* A lasting reason a setting cannot change, written under its description so it never depends on hover. */
+.settings-row-reason { display: block; margin-top: var(--hq-space-2xs); color: var(--hq-text-muted); font: var(--hq-type-small); }
+.settings-row input[type="checkbox"].is-unavailable { opacity: 0.55; cursor: not-allowed; }
+/* The reason a locked box draws itself when its row shows none: plain text beside it, not a tooltip. */
+.settings-reason-inline { margin-inline-start: var(--hq-space-sm); color: var(--hq-text-muted); font: var(--hq-type-small); }
+.settings-row-reason::before { content: "⊘ "; }
+@media (forced-colors: active) { .settings-row input[type="checkbox"].is-unavailable { opacity: 1; accent-color: GrayText; } .settings-row-reason, .settings-reason-inline { color: CanvasText; } }
 .settings-reason { position: absolute; z-index: 5; right: 0; top: calc(100% + var(--hq-space-xs)); width: max-content; max-width: 260px; padding: var(--hq-space-2xs) var(--hq-space-sm); box-sizing: border-box; border: 1px solid var(--hq-border-strong); border-radius: var(--hq-radius-sm); background: var(--hq-surface-overlay); box-shadow: var(--hq-shadow-raised); color: var(--hq-text); font: var(--hq-type-small); white-space: normal; text-align: left; pointer-events: none; opacity: 0; visibility: hidden; transition: opacity var(--hq-duration-fast) var(--hq-ease-standard), visibility 0s linear var(--hq-duration-fast); }
 .settings-guarded:hover > .settings-reason, .settings-guarded:focus-within > .settings-reason { opacity: 1; visibility: visible; transition-delay: 0s; }
 
@@ -113,3 +120,6 @@
   .settings-categories button[aria-current="page"] { outline: 2px solid Highlight; outline-offset: -2px; }
   .settings-reason { border-color: CanvasText; }
 }
+
+/* A small heading between Overview's groups ("Data sources", then "App"). */
+.settings-subheading { margin: var(--hq-space-xl) 0 var(--hq-space-sm); color: var(--hq-text-subtle); font: var(--hq-type-eyebrow); letter-spacing: var(--hq-type-eyebrow-tracking); text-transform: uppercase; }

@@ -64,6 +64,37 @@ it('keeps a stored light appearance, leaves light tokens generated, and still ed
   expect(token('--hq-artwork-matte')).toBe('');
 });
 
+it('keeps the Appearance page the same height in light and dark: both sentences stay, one is hidden', () => {
+  systemDark(true); window.localStorage.setItem('hq.appearance.v1', 'light');
+  render(<App />);
+  const settings = openAppearance();
+  const note = () => settings.querySelector<HTMLElement>('.palette-note')!;
+  const lines = () => [...note().querySelectorAll<HTMLElement>('.palette-note-line')].map(line => ({ text: line.textContent, hidden: line.getAttribute('aria-hidden') === 'true' }));
+  expect(lines()).toEqual([
+    { text: expect.stringContaining('HQ is light right now'), hidden: false },
+    { text: expect.stringContaining('HQ is dark right now'), hidden: true },
+  ]);
+  fireEvent.click(within(within(settings).getByRole('radiogroup', { name: 'Color theme' })).getByRole('radio', { name: 'Dark' }));
+  expect(lines().map(line => line.hidden)).toEqual([true, false]);
+  expect(lines()).toHaveLength(2);
+  // Only the sentence that applies is exposed to assistive technology.
+  expect(within(settings).getByText(/HQ is dark right now/, { ignore: '[aria-hidden="true"]' })).toBeTruthy();
+});
+
+it('keeps the colour reset available to focus and says why it cannot run until a colour is edited', () => {
+  systemDark(true); window.localStorage.clear();
+  render(<App />);
+  const settings = openColors(openAppearance());
+  const reset = within(settings).getByRole('button', { name: 'Reset Warm Graphite' });
+  expect(reset.hasAttribute('disabled')).toBe(false);
+  expect(reset.getAttribute('aria-disabled')).toBe('true');
+  expect(document.getElementById(reset.getAttribute('aria-describedby')!)?.textContent).toBe('Warm Graphite has no edits to reset. Change a color below first.');
+  fireEvent.click(reset);
+  expect(within(settings).queryByRole('button', { name: 'Restore original colors' })).toBeNull();
+  fireEvent.change(within(settings).getByRole('textbox', { name: 'Primary button hex value' }), { target: { value: '#12ab34' } });
+  expect(within(settings).getByRole('button', { name: 'Reset Warm Graphite' }).getAttribute('aria-disabled')).toBeNull();
+});
+
 it('edits a colour by picker and hex, keeps the last good value for partial or invalid hex, and resets', () => {
   systemDark(true); window.localStorage.clear();
   render(<App />);
@@ -100,6 +131,22 @@ it('shows low contrast beside a valid custom colour without rewriting it', () =>
   expect(within(within(settings).getByRole('group', { name: /^Text · Edited/ })).getByText(/Low contrast 1\.0:1, needs 4\.5:1/)).toBeTruthy();
 });
 
+it('says how well each colour reads, in a word: AAA or AA, or a warning with a shape and what it needs', () => {
+  systemDark(true); window.localStorage.clear();
+  render(<App />);
+  const settings = openColors(openAppearance());
+  const notes = Array.from(settings.querySelectorAll('.palette-contrast:not(.is-low)')).map(node => node.textContent ?? '');
+  expect(notes.length).toBeGreaterThan(5);
+  // Every passing pair carries its ratio and a word; text pairs read AAA or AA, edges and indicators read "Meets 3:1".
+  for (const note of notes) expect(note).toMatch(/^\d+\.\d:1 · (AAA|AA|Meets 3:1)/);
+  expect(notes.some(note => / · AAA/.test(note) || / · AA/.test(note))).toBe(true);
+  const hex = within(settings).getByRole('textbox', { name: 'Text hex value' });
+  fireEvent.change(hex, { target: { value: '#4A4540' } });
+  const low = within(within(settings).getByRole('group', { name: /^Text · Edited/ })).getByText(/Low contrast/).closest('.palette-contrast')!;
+  expect(low.classList.contains('is-low')).toBe(true);
+  expect(low.textContent).toMatch(/^Low contrast 1\.0:1, needs 4\.5:1/);
+});
+
 it('restores per-preset edits after restart and keeps other presets untouched', () => {
   systemDark(true); window.localStorage.clear();
   const first = render(<App />);
@@ -113,7 +160,8 @@ it('restores per-preset edits after restart and keeps other presets untouched', 
   render(<App />);
   expect(token('--hq-nav')).toBe('#202020');
   settings = openAppearance();
-  expect(within(settings).getByRole('radio', { name: /Warm Graphite/ }).textContent).toContain('Edited');
+  // Updated deliberately (was the bare word "Edited"): the card now says how many colors were changed, and which palette is the default.
+  expect(within(settings).getByRole('radio', { name: /Warm Graphite/ }).textContent).toMatch(/Default · .*\d+ colors? edited/);
   fireEvent.click(within(settings).getByRole('radio', { name: /Warm Graphite/ }));
   expect(token('--hq-nav')).toBe('#101010');
   fireEvent.click(within(settings).getByRole('radio', { name: /Harbor/ }));

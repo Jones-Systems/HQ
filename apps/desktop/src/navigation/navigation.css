@@ -15,13 +15,34 @@
   background: var(--hq-surface-overlay); color: var(--hq-text); box-shadow: var(--hq-shadow-overlay);
   font: var(--hq-type-body);
 }
+/* Opening scales the card in (hq-enter-scale on the card). Closing now mirrors it: the scrim fades with the layer
+   (Presence "fade") while the card drops back and shrinks a little, transform only. Distances, scales and durations are
+   tokens, so the exit collapses to nothing under reduced motion. */
+@keyframes hq-palette-out { to { transform: translateY(calc(-1 * var(--hq-motion-distance-sm))) scale(var(--hq-motion-scale-enter)); } }
+.hq-palette-layer[data-hq-presence="exit"] > .hq-palette { animation: hq-palette-out var(--hq-duration-base) var(--hq-ease-exit) both; }
+.hq-palette-inputrow {
+  display: flex; align-items: center; gap: var(--hq-space-sm); flex: none; padding-inline-start: 16px;
+  border-bottom: 1px solid var(--hq-border);
+}
+.hq-palette-inputrow:focus-within { border-bottom-color: var(--hq-focus); box-shadow: 0 1px 0 var(--hq-focus); }
 .hq-palette-input {
-  box-sizing: border-box; flex: none; width: 100%; padding: 14px 16px 13px;
-  border: 0; border-bottom: 1px solid var(--hq-border); border-radius: 0; outline: 0;
+  box-sizing: border-box; flex: 1 1 auto; min-width: 0; padding: 14px 16px 13px 0;
+  border: 0; border-radius: 0; outline: 0;
   background: transparent; color: inherit; font: var(--hq-type-title); letter-spacing: var(--hq-type-title-tracking);
 }
 .hq-palette-input::placeholder { color: var(--hq-text-subtle); }
-.hq-palette-input:focus-visible { border-bottom-color: var(--hq-focus); box-shadow: 0 1px 0 var(--hq-focus); }
+/* The page the input is filtering ("Dark palette"): a chip before the field, so what is being searched is never a guess. */
+.hq-palette-scope {
+  flex: none; padding: 2px var(--hq-space-sm); border-radius: var(--hq-radius-pill);
+  background: var(--hq-accent-soft); color: var(--hq-accent-text); font: var(--hq-type-label);
+}
+.hq-palette-note { flex: none; margin: 0; padding: 6px 16px; border-bottom: 1px solid var(--hq-border); color: var(--hq-text-muted); font: var(--hq-type-small); }
+/* Nothing matched: what was searched, and what could not be. Text only, no illustration. */
+.hq-palette-empty { flex: none; padding: var(--hq-space-md) 16px; border-bottom: 1px solid var(--hq-border); }
+.hq-palette-empty p { margin: 0; color: var(--hq-text-muted); font: var(--hq-type-small); }
+.hq-palette-empty p + p { margin-top: 2px; }
+.hq-palette-empty .hq-palette-empty-title { color: var(--hq-text); font: var(--hq-type-label); }
+.hq-palette-empty .hq-palette-empty-gap::before { content: "◌ "; }
 .hq-palette-list { flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 4px 6px 8px; }
 .hq-palette-group-label {
   padding: 10px 10px 4px; color: var(--hq-text-subtle);
@@ -32,13 +53,44 @@
   border-radius: var(--hq-radius-control); cursor: default;
 }
 .hq-palette-option[aria-selected="true"] { background: var(--hq-surface-selected); color: var(--hq-text-selected); }
-@media (forced-colors: active) { .hq-palette-option[aria-selected="true"] { outline: 2px solid Highlight; outline-offset: -2px; } }
+/* A command that opens a page ends with a chevron; a palette row shows its five colours and a tag. */
+.hq-palette-chevron { flex: none; margin-inline-start: auto; color: var(--hq-text-subtle); }
+.hq-palette-detail + .hq-palette-chevron { margin-inline-start: var(--hq-space-sm); }
+.hq-palette-swatches { display: inline-grid; flex: none; grid-template-columns: repeat(5, 12px); gap: 2px; }
+.hq-palette-swatches i { display: block; width: 12px; height: 12px; border-radius: 3px; box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.3); forced-color-adjust: none; }
+.hq-palette-tag { flex: none; margin-inline-start: auto; padding: 0 var(--hq-space-xs); border: 1px solid var(--hq-border-strong); border-radius: var(--hq-radius-xs); color: var(--hq-text-muted); font: var(--hq-type-meta); }
+.hq-palette-detail + .hq-palette-tag { margin-inline-start: var(--hq-space-sm); }
+.hq-palette-option[aria-selected="true"] .hq-palette-tag { color: inherit; border-color: currentColor; }
+/* The list loading a slow search: one still line, replaced in place by the results. */
+.hq-palette-pending { padding: 8px 10px; color: var(--hq-text-muted); font: var(--hq-type-small); }
+/* Going into or back from a page slides the list a short way from the side it arrived; reduced motion makes it instant. */
+@keyframes hq-palette-page-in { from { opacity: 0; transform: translateX(var(--hq-motion-distance-md)); } }
+@keyframes hq-palette-page-out { from { opacity: 0; transform: translateX(calc(-1 * var(--hq-motion-distance-md))); } }
+.hq-palette-list[data-page-motion="in"] { animation: hq-palette-page-in var(--hq-duration-base) var(--hq-ease-enter) both; }
+.hq-palette-list[data-page-motion="out"] { animation: hq-palette-page-out var(--hq-duration-base) var(--hq-ease-enter) both; }
+/* Forced colours: the panel keeps its edge, the active row is the system highlight (never colour alone: it keeps its outline). */
+@media (forced-colors: active) {
+  .hq-palette { border: 1px solid CanvasText; }
+  .hq-palette-inputrow, .hq-palette-note, .hq-palette-empty, .hq-palette-status { border-color: CanvasText; }
+  .hq-palette-option[aria-selected="true"] { background: Highlight; color: HighlightText; outline: 2px solid Highlight; outline-offset: -2px; }
+  .hq-palette-option[aria-selected="true"] .hq-palette-detail, .hq-palette-option[aria-selected="true"] .hq-palette-title { color: HighlightText; opacity: 1; }
+  .hq-palette-scope { border: 1px solid CanvasText; background: Canvas; color: CanvasText; }
+  .hq-palette-option[aria-disabled="true"]:not([aria-selected="true"]) .hq-palette-title { color: GrayText; }
+  .hq-palette-option[aria-disabled="true"] .hq-palette-reason { color: CanvasText; }
+  .hq-palette-option[aria-disabled="true"][aria-selected="true"] .hq-palette-reason { color: HighlightText; }
+  .hq-palette kbd { border-color: CanvasText; color: CanvasText; background: Canvas; }
+}
 .hq-palette-title { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .hq-palette-detail {
   flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
   color: var(--hq-text-muted); font: var(--hq-type-small);
 }
 .hq-palette-option[aria-selected="true"] .hq-palette-detail { color: inherit; opacity: 0.8; }
+/* A command that is listed but cannot run: muted title, and the reason in place of the detail. */
+.hq-palette-option[aria-disabled="true"] .hq-palette-title { color: var(--hq-text-muted); }
+.hq-palette-option[aria-disabled="true"][aria-selected="true"] .hq-palette-title { color: inherit; opacity: 0.85; }
+.hq-palette-reason { flex: 1 1 auto; }
+.hq-palette-reason::before { content: "⊘ "; }
 .hq-palette-keys { display: inline-flex; flex: none; gap: 3px; margin-inline-start: auto; }
 .hq-palette-detail + .hq-palette-keys { margin-inline-start: var(--hq-space-sm); }
 .hq-palette-title:only-child { flex: 1 1 auto; }
@@ -65,24 +117,24 @@
 :root[data-hq-motion="reduce"] .hq-palette-searching::before { animation: none; }
 
 /* ---------- Back pill ---------- */
-/* A zero-height anchor: the pill overlays the top of the workspace and never pushes the page down. */
-.hq-return-anchor { position: relative; flex: none; height: 0; z-index: var(--hq-z-sticky); }
-.hq-return-anchor[hidden] { display: none; }
-.hq-return-row { position: absolute; inset-inline: 0; top: var(--hq-space-sm); display: flex; justify-content: center; pointer-events: none; padding-inline: var(--hq-space-lg); }
+/* An in-flow control in the title bar. It shares the row with the project and the crumbs and shrinks before they do,
+   so it never sits over a module's header. */
 .hq-return-pill {
-  pointer-events: auto; display: inline-flex; align-items: center; gap: var(--hq-space-xs); max-width: min(420px, 100%); box-sizing: border-box; height: 28px; padding: 0 6px 0 10px;
-  border: 1px solid var(--hq-border-strong); border-radius: var(--hq-radius-pill);
-  background: var(--hq-surface-overlay); color: var(--hq-text); box-shadow: var(--hq-shadow-overlay);
+  display: inline-flex; align-items: center; gap: var(--hq-space-xs); flex: 0 1 auto; min-width: 0; max-width: 280px; box-sizing: border-box;
+  height: var(--hq-size-control-sm); min-height: 0; padding: 0 var(--hq-space-xs) 0 var(--hq-space-sm);
+  border: 0; border-radius: var(--hq-radius-pill); background: var(--hq-accent-soft); color: var(--hq-accent-text);
   font: var(--hq-type-label); cursor: pointer;
   transition: background-color var(--hq-duration-fast) var(--hq-ease-standard), transform var(--hq-duration-fast) var(--hq-ease-standard);
 }
-.hq-return-pill:hover { background: var(--hq-control-hover); }
+.hq-return-pill[hidden] { display: none; }
+.hq-return-pill:hover { background: color-mix(in srgb, var(--hq-accent-soft), var(--hq-accent) 14%); }
 .hq-return-pill:active { transform: scale(var(--hq-motion-scale-press)); transition-duration: var(--hq-duration-instant); }
 .hq-return-pill:focus-visible { outline: var(--hq-size-focus-width) solid var(--hq-focus); outline-offset: var(--hq-size-focus-offset); }
 .hq-return-arrow { flex: none; width: 14px; height: 14px; }
 .hq-return-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .hq-return-keys { display: inline-flex; flex: none; gap: 2px; margin-inline-start: 2px; }
-@media (max-width: 640px) { .hq-return-keys { display: none; } }
+@media (max-width: 959px) { .hq-return-keys { display: none; } .hq-return-pill { max-width: 180px; } }
+@media (forced-colors: active) { .hq-return-pill { background: ButtonFace; color: ButtonText; border: 1px solid ButtonText; } }
 
 /* Palette hands focus to the workspace after a command. It is a focus target, not a control: no ring over the whole page. */
 main[tabindex="-1"]:focus, [role="main"][tabindex="-1"]:focus { outline: none; }

@@ -25,7 +25,9 @@ it('summarises every source on one top-bar button, shows the worst shape and ope
   const value = services(); const manage = vi.fn();
   render(<DataSourcesProvider><SourcesStatus onManage={manage} /></DataSourcesProvider>);
   const trigger = await screen.findByRole('button', { name: 'Data sources: Social: Set up · not checked; Work: Set up · not checked; Local Wiki: Index unavailable' });
-  expect(trigger.querySelector('.hq-status--warning')).toBeTruthy();
+  // Updated deliberately (was the warning half dot): an unreadable index is "unavailable", its own slashed ring, and the chip says which source.
+  expect(trigger.querySelector('.hq-status--unavailable')).toBeTruthy();
+  expect(trigger.querySelector('.shell-chip-label')?.textContent).toBe('Wiki unavailable');
   expect(trigger.getAttribute('aria-expanded')).toBe('false');
   fireEvent.click(trigger);
   expect(trigger.getAttribute('aria-expanded')).toBe('true');
@@ -109,9 +111,48 @@ it('offers every appearance as a radio with arrow keys, and a stepping button fo
   expect(change).toHaveBeenLastCalledWith('dark', true);
 });
 
-it('names a destination for the location crumb and hides home', () => {
-  expect(destinationLabel('home')).toBeNull();
-  expect(destinationLabel('status-board')).toBe('Status board');
-  expect(destinationLabel('cards/42?view=detail')).toBe('Cards');
-  expect(destinationLabel('')).toBeNull();
+it('names the location crumb with the module’s own section name and never shows route text', () => {
+  expect(destinationLabel('work', 'home')).toBeNull();
+  expect(destinationLabel('work', '')).toBeNull();
+  expect(destinationLabel('work', 'board')).toBe('Status board');
+  expect(destinationLabel('work', 'board/by-date')).toBe('By date');
+  expect(destinationLabel('work', 'item/cc02')).toBe('Card');
+  expect(destinationLabel('work', 'board?view=detail')).toBe('Status board');
+  expect(destinationLabel('social', 'channels')).toBe('Channels & accounts');
+  // A destination the module does not recognise has no crumb, rather than its slug dressed up as a title.
+  for (const domain of ['work', 'social', 'wiki'] as const) expect(destinationLabel(domain, 'some-unknown-slug/42')).toBeNull();
+});
+
+it('shows a visible control that folds and unfolds the rail, with a name that says what it will do', () => {
+  const onToggle = vi.fn();
+  const view = render(<Rail current="design" settingsOpen={false} compact={false} onNavigate={vi.fn()} onOpenSettings={vi.fn()} onToggle={onToggle} />);
+  fireEvent.click(screen.getByRole('button', { name: 'Collapse navigation' }));
+  expect(onToggle).toHaveBeenCalledOnce();
+  view.rerender(<Rail current="design" settingsOpen={false} compact onNavigate={vi.fn()} onOpenSettings={vi.fn()} onToggle={onToggle} />);
+  expect(screen.getByRole('button', { name: 'Expand navigation' })).toBeTruthy();
+  expect(screen.queryByRole('button', { name: 'Collapse navigation' })).toBeNull();
+});
+
+it('offers no fold control where the rail is fixed, and keeps it out of the domain arrow-key group', () => {
+  const view = render(<Rail current="design" settingsOpen={false} compact onNavigate={vi.fn()} onOpenSettings={vi.fn()} />);
+  expect(screen.queryByRole('button', { name: /navigation$/ })).toBeNull();
+  view.rerender(<Rail current="design" settingsOpen={false} compact onNavigate={vi.fn()} onOpenSettings={vi.fn()} onToggle={vi.fn()} />);
+  const nav = screen.getByRole('navigation', { name: 'Domains' });
+  expect(within(nav).queryByRole('button', { name: /navigation$/ })).toBeNull();
+});
+
+it('puts a shape on a domain whose source needs a look, names it for assistive technology, and leaves the label text alone', () => {
+  const view = render(<Rail current="design" settingsOpen={false} compact onNavigate={vi.fn()} onOpenSettings={vi.fn()}
+    attention={{ work: { tone: 'warning', word: 'Unreachable' }, wiki: { tone: 'info', word: 'Indexing' } }} />);
+  const nav = within(screen.getByRole('navigation', { name: 'Domains' }));
+  const work = nav.getByRole('button', { name: 'Work' });
+  expect(work.querySelector('.hq-status--warning')?.getAttribute('aria-hidden')).toBe('true');
+  expect(nav.getByRole('button', { name: 'Wiki' }).querySelector('.hq-status--info')).toBeTruthy();
+  // The word is the button's description, not part of its name or its text, and Design (no remote source) has no pip.
+  expect(work.textContent).toBe('Work');
+  expect(document.getElementById(work.getAttribute('aria-describedby')!)?.textContent).toBe('Work: Unreachable');
+  expect(nav.getByRole('button', { name: 'Design' }).querySelector('.shell-rail-pip')).toBeNull();
+  expect(nav.getByRole('button', { name: 'Social' }).hasAttribute('aria-describedby')).toBe(false);
+  view.rerender(<Rail current="design" settingsOpen={false} compact onNavigate={vi.fn()} onOpenSettings={vi.fn()} />);
+  expect(document.querySelector('.shell-rail-pip')).toBeNull();
 });

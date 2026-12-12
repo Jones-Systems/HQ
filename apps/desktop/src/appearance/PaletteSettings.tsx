@@ -1,6 +1,6 @@
 import { useEffect, useId, useRef, useState, type CSSProperties, type KeyboardEvent } from 'react';
 import {
-  Button, PALETTE_IDS, PALETTE_PRESETS, PALETTE_ROLE_INFO, PALETTE_ROLES, normalizeHex, paletteTokens, weakestContrast,
+  Button, DEFAULT_PALETTE_ID, PALETTE_IDS, PALETTE_PRESETS, PALETTE_ROLE_INFO, PALETTE_ROLES, normalizeHex, paletteTokens, weakestContrast,
   type PaletteColors, type PaletteId, type PaletteRole,
 } from '@hq/ui';
 import { isEdited } from './palette-state';
@@ -9,8 +9,9 @@ import { ActionButton, Disclosure, Icon, Panel, Row, useDisclosure } from '../se
 import './appearance.css';
 
 const PRIMARY_GROUPS = ['Backgrounds', 'Buttons and accent', 'Selection', 'Text'] as const;
-const SWATCH_ROLES = ['canvas', 'surface', 'selected', 'accent', 'text'] as const satisfies readonly PaletteRole[];
+const SWATCH_ROLES = ['canvas', 'surface', 'raised', 'accent', 'text'] as const satisfies readonly PaletteRole[];
 const roleLabel = (role: PaletteRole | 'white') => role === 'white' ? 'white text' : PALETTE_ROLE_INFO[role].label.toLowerCase();
+const editedCount = (overrides: Readonly<Record<string, string | undefined>>) => Object.keys(overrides).length;
 const ratio = (value: number) => `${(Math.floor(value * 10) / 10).toFixed(1)}:1`;
 
 function ContrastNote({ colors, role, id }: { colors: PaletteColors; role: PaletteRole; id: string }) {
@@ -18,8 +19,11 @@ function ContrastNote({ colors, role, id }: { colors: PaletteColors; role: Palet
   if (!weakest) return null;
   const other = weakest.fg === role ? weakest.on : weakest.fg;
   const pair = `Lowest contrast with ${roleLabel(other)}`;
+  // A passing pair says how well, in a word: AAA for text at 7:1 or more, AA for text that clears 4.5:1, "Meets 3:1" for edges and
+  // indicators, which have no AA/AAA level. A failing one keeps its warning (a ▲ before the words, so colour is never the only cue).
+  const word = weakest.min >= 4.5 ? (weakest.ratio >= 7 ? 'AAA' : 'AA') : `Meets ${weakest.min}:1`;
   return weakest.pass
-    ? <span id={id} className="palette-contrast" title={pair}>{ratio(weakest.ratio)}<span className="hq-sr-only"> {pair}</span></span>
+    ? <span id={id} className="palette-contrast" title={pair}>{ratio(weakest.ratio)} · {word}<span className="hq-sr-only"> {pair}</span></span>
     : <span id={id} className="palette-contrast is-low" title={pair}>Low contrast {ratio(weakest.ratio)}, needs {weakest.min}:1<span className="hq-sr-only"> {pair}</span></span>;
 }
 
@@ -99,8 +103,12 @@ export function PaletteSettings({ palette, dark }: { palette: PaletteController;
     palette.select(next); cards.current.get(next)?.focus();
   };
   return <Panel className="palette-settings">
-    <Row title="Dark palette" description="Used whenever HQ is dark. Every palette has the same buttons and selection; only the colors change. Light mode keeps the standard light colors.">
-      {!dark && <p className="palette-note settings-row-note">HQ is light right now. Choose Dark, or System on a dark device, to see this palette across HQ.</p>}
+    <Row id="settings-anchor-dark-palette" title="Dark palette" description="Used whenever HQ is dark. Every palette has the same buttons and selection; only the colors change. Light mode keeps the standard light colors.">
+      {/* Both sentences always occupy the same cell, so the page keeps its height when the theme flips between light and dark. */}
+      <p className="palette-note settings-row-note">
+        <span className="palette-note-line" {...(dark ? { 'aria-hidden': true } : {})}>HQ is light right now. Choose Dark, or System on a dark device, to see this palette across HQ.</span>
+        <span className="palette-note-line" {...(dark ? {} : { 'aria-hidden': true })}>HQ is dark right now, so this palette is showing across HQ.</span>
+      </p>
     </Row>
     <div className="palette-body">
       <div className="palette-presets" role="radiogroup" aria-label="Dark palette" onKeyDown={onKeyDown}>
@@ -114,7 +122,9 @@ export function PaletteSettings({ palette, dark }: { palette: PaletteController;
             <span className="palette-swatches" aria-hidden="true">{SWATCH_ROLES.map(role => <i key={role} style={{ background: colors[role] }} />)}</span>
             <span className="palette-card-copy">
               <strong>{item.name}</strong>
-              <small>{selected ? 'Selected' : item.description}{isEdited(palette.state, id) ? ' · Edited' : ''}</small>
+              <small>{item.description}</small>
+              <small className="palette-card-tags">{[id === DEFAULT_PALETTE_ID ? 'Default' : null, selected ? 'Selected' : null,
+                editedCount(palette.state.overrides[id]) > 0 ? `${editedCount(palette.state.overrides[id])} ${editedCount(palette.state.overrides[id]) === 1 ? 'color' : 'colors'} edited` : null].filter(Boolean).join(' · ')}</small>
             </span>
           </button>;
         })}
@@ -122,7 +132,7 @@ export function PaletteSettings({ palette, dark }: { palette: PaletteController;
       <PalettePreview colors={palette.colors} />
       {!palette.saved && <p className="palette-save-failed" role="alert">Palette changes apply now but could not be saved. Local storage is unavailable, so they will be lost when HQ restarts.</p>}
     </div>
-    <Row title="Customize colors" description={edited ? `${preset.name} has your edits.` : `Fine-tune every color of ${preset.name}.`}
+    <Row id="settings-anchor-customize" title="Customize colors" description={edited ? `${preset.name} has your edits.` : `Fine-tune every color of ${preset.name}.`}
       control={<ActionButton ref={customize.trigger} size="sm" variant="ghost" aria-expanded={customizing} aria-controls="palette-editor" onClick={customize.toggle}>
         <span>{customizing ? 'Hide colors' : 'Customize colors'}</span><Icon name="chevron" className="settings-chevron" />
       </ActionButton>}>
@@ -130,7 +140,7 @@ export function PaletteSettings({ palette, dark }: { palette: PaletteController;
         <section className="palette-editor" aria-label={`${preset.name} colors`}>
           <div className="palette-editor-head">
             <h4>{preset.name} colors</h4>
-            <Button size="sm" disabled={!edited} onClick={() => setConfirmReset(true)}>Reset {preset.name}</Button>
+            <ActionButton size="sm" reason={edited ? null : preset.name + ' has no edits to reset. Change a color below first.'} onClick={() => setConfirmReset(true)}>Reset {preset.name}</ActionButton>
           </div>
           {confirmReset && <div className="palette-confirm" role="group" aria-label={`Confirm reset of ${preset.name}`}>
             <p>Restore {preset.name} to its original colors? Edits to other palettes stay.</p>

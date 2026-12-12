@@ -17,7 +17,8 @@ Purpose: choose Light, Dark or System, and choose or edit the dark palette HQ us
 - Inert preview using the selected palette through `data-hq-token-scope`.
 - Customize colors: a disclosure row below the preview (`aria-expanded`, `aria-controls="palette-editor"`; label `Customize colors` / `Hide colors`). Closed by default; open when the selected preset has edits, and it opens when you switch to an edited preset. Inside, the colour editor for the selected palette: Backgrounds, Buttons and accent, Selection and Text groups always open; `More colors` expands hover, pressed, disabled, focus and status roles. Each row has a colour picker, hex field, contrast ratio or `Low contrast … needs …` note, and Reset when edited.
 - Invalid hex: field marked invalid, message names the colour still in use.
-- Reset palette: inline confirmation; other palettes keep their edits.
+- Reset palette: inline confirmation; other palettes keep their edits. With nothing edited the Reset button stays focusable and `aria-disabled`, and says why on hover and focus.
+- A note says whether HQ is light or dark right now; both sentences always occupy the same cell, so switching theme does not move the page.
 - Storage failure: alert beside the editor plus the shell's storage notice; changes apply for the session.
 
 ## Contracts and consumers

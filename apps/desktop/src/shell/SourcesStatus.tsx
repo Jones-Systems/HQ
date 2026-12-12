@@ -1,8 +1,9 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import { usePresence } from '@hq/ui';
-import { Connections, SOURCE_TONES } from '../Connections';
+import { Connections } from '../Connections';
 import { useDataSources } from '../settings/DataSources';
-import { SOURCE_NAMES, worstSource, type DataSource } from '../services/data-source-status';
+import { SOURCE_NAMES, type DataSource } from '../services/data-source-status';
+import { summarizeSources } from '../services/attention';
 import { ShellIcon } from './icons';
 
 export interface SourcesStatusProps {
@@ -22,8 +23,8 @@ export function SourcesStatus({ onManage }: SourcesStatusProps) {
   const root = useRef<HTMLDivElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
   const presence = usePresence<HTMLDivElement>(open, { motion: 'drop' });
-  const worst = worstSource(statuses);
-  const summary = (Object.keys(statuses) as DataSource[]).map((source) => `${SOURCE_NAMES[source]}: ${statuses[source].text}`).join('; ');
+  const summary = summarizeSources(statuses);
+  const full = (Object.keys(statuses) as DataSource[]).map((source) => `${SOURCE_NAMES[source]}: ${statuses[source].text}`).join('; ');
 
   const close = (refocus: boolean) => { setOpen(false); if (refocus) trigger.current?.focus(); };
   useEffect(() => {
@@ -41,10 +42,11 @@ export function SourcesStatus({ onManage }: SourcesStatusProps) {
 
   return (
     <div ref={root} className="shell-sources">
-      <button ref={trigger} type="button" className="shell-chip" aria-label={`Data sources: ${summary}`} title={summary}
+      <button ref={trigger} type="button" className="shell-chip" aria-label={`Data sources: ${full}`} title={full}
         aria-expanded={open} aria-controls={open ? panelId : undefined} onClick={() => (open ? close(false) : setOpen(true))}>
-        <span className={`hq-status hq-status--${SOURCE_TONES[worst.tone]}`} aria-hidden="true"><span className="hq-status-shape" /></span>
-        <span className="shell-chip-label">Sources</span>
+        <span className={`hq-status hq-status--${summary.tone}`} aria-hidden="true"><span className="hq-status-shape" /></span>
+        <span className="shell-chip-label">{summary.sentence}</span>
+        <span className="shell-chip-count" aria-hidden="true">{summary.count}</span>
         <ShellIcon name="chevron" className="shell-chevron" />
       </button>
       {presence.mounted && (
