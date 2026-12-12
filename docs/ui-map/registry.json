@@ -952,7 +952,8 @@
    "states": [
     "Reference Back restores the saved shell frame. A missing target can leave a read-only notice. Explicit domain navigation clears the trail",
     "Settings Back closes Settings first and reveals any existing reference return. Leaving plays an exit motion unless unmounted",
-    "Plan review saves a return to the exact project request while Work captures the card. Back supplies the request for revalidation. Opening a linked request from Work records the originating item instead. A mismatched project leaves a read-only snapshot"
+    "Plan review saves a return to the exact project request while Work captures the card. Back supplies the request for revalidation. Opening a linked request from Work records the originating item instead. A mismatched project leaves a read-only snapshot",
+    "In compact windows the source switcher and status shorten to leave room for the return label"
    ],
    "keyboard": [
     "Alt+← (⌘[ on macOS) while shown; ignored inside text fields, open modal dialogs and when a module already handled the key"
@@ -3355,7 +3356,8 @@
     "The caller remains mounted while feedback loads. Review pins project, version and capture digest",
     "An absent or mismatched capture blocks markup. Read failures offer retry. A matching screen provides saved annotations and the explicit draft action",
     "Return to the calling project, board or flow with its selection. Back to playback resumes a walkthrough. Open in Requests leaves the section separately",
-    "A verified saved screen supports a local visual edit and exact-version draft with no open website. An unavailable or incorrectly sized image cannot save a mockup"
+    "A verified saved screen supports a local visual edit and exact-version draft with no open website. An unavailable or incorrectly sized image cannot save a mockup",
+    "Nested visual editing keeps the action row clear of confirmation notices as they appear and expire"
    ],
    "keyboard": [
     "Tab within the dialog. Escape or the caller’s return control closes it"
@@ -4139,13 +4141,17 @@
     {
      "kind": "text",
      "value": "Open card"
+    },
+    {
+     "kind": "text",
+     "value": "Link details"
     }
    ],
    "states": [
     "Expanding an idle toolbar preserves its title, day or week and any time range. Board add starts with the column status",
     "Title is required. Choose status, accept a suggested date or add a day and kind. Saving to HQ drafts when offline is a separate choice",
     "An unconfirmed submission goes to Work recovery for Check",
-    "Linked mode offers existing cards, an unavailable reason or a neutral title and explicit Create in Work. The dialog shows the project and request identifier and excludes Design text and attachments"
+    "Linked mode offers existing cards, an unavailable reason or a neutral title and explicit Create in Work. The dialog names the project and keeps the exact request ID and saved revision under Link details. Design text and attachments stay private"
    ],
    "keyboard": [
     "In ordinary Capture, Enter saves and Shift+Enter saves and adds another. Linked mode requires the confirmation button. Escape closes an idle dialog"
@@ -5308,7 +5314,8 @@
     "Featured and grid layouts load visible covers first. Continue checks up to 16 recent projects against the registry before restoring a choice. Restore checks that the view belongs to the project and the version belongs to the view. It opens no website",
     "Opening a source checks its last verified identity. Apply or cancel a pending capture destination before opening another preview",
     "The featured cover and grid adapt to available width and text size. Featured artwork uses the thumbnail reader and keeps the original aspect ratio",
-    "An available screen collection leads the empty gallery with Add & sync. New project keeps the same place when source results arrive"
+    "An available screen collection leads the empty gallery with Add & sync. New project keeps the same place when source results arrive",
+    "The sample workspace offers a fictional walkthrough with a thumbnail at both wide and narrow widths"
    ],
    "keyboard": [
     "Arrow keys, Home/End and Page Up/Down move among tiles. Enter opens",
@@ -7538,7 +7545,8 @@
     "Portrait playback and standard playback share Back or Previous, Next, Restart, playback details and a history disclosure",
     "The compact saved-screen player shares a single project and return bar with annotation review",
     "Portrait playback fits the available height below the header. Its controls scroll independently",
-    "Play from here starts on the selected version. Resume is a separate choice when a saved position is available."
+    "Play from here starts on the selected version. Resume is a separate choice when a saved position is available.",
+    "The Start marker moves beneath the screen name when a narrow portrait step list has enlarged text"
    ],
    "keyboard": [
     "Left goes back and Right advances. R restarts, H toggles links, C comments, F toggles focus. The filmstrip has one tab stop"
@@ -10646,7 +10654,8 @@
     "Back, Forward and Go navigate within the site. Resize preview reopens the current route at Phone, Tablet, Desktop or Wide. In-session page history is separate from the bookmark",
     "The stage fits at up to 100%. Review sits beside it at 1180 px or when a narrower stage retains enough scale. Out-of-view, hidden, editing and overlay states hide the native surface",
     "Browse is the default. Pick and Cite require both a qualified session and agent support. The desktop host gates normal enablement on macOS. Crashes require close and reopen. Unknown outcomes hold further operations",
-    "Unsent review and comment text belongs to its exact capture. The sample and missing revisions keep drafts in memory. Conflicts and uncertain writes preserve text for recovery"
+    "Unsent review and comment text belongs to its exact capture. The sample and missing revisions keep drafts in memory. Conflicts and uncertain writes preserve text for recovery",
+    "The visual editor reserves space for visible notifications so that Save and Undo remain separate targets"
    ],
    "keyboard": [
     "Tab through source, viewport and open controls. Enter submits the route and Escape restores it",
