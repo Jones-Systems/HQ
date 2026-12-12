@@ -34,6 +34,41 @@ function versionName(version: ProjectScreen) {
   return version.ordinal ? `v${version.ordinal} · ${version.versionLabel ?? version.versionId}` : version.label;
 }
 
+function fitAroundNotifications(dialog: HTMLElement, stack: HTMLElement) {
+  // Keep short confirmations from moving hit targets as they expire. Expanded stacks can collapse again.
+  let reserved = 0;
+  function fit() {
+    const box = stack.getBoundingClientRect();
+    const occupied = box.height > 0 ? Math.ceil(window.innerHeight - box.top) : 0;
+    const compact = occupied <= window.innerHeight / 3;
+    const beside = !compact && box.left >= 320;
+    if (compact) reserved = Math.max(reserved, occupied);
+    const bottom = beside ? 0 : Math.max(reserved, occupied);
+    const right = beside ? Math.ceil(window.innerWidth - box.left) : 0;
+    if (dialog.style.getPropertyValue('--hqd-flow-bottom') === `${bottom}px` &&
+        dialog.style.getPropertyValue('--hqd-flow-right') === `${right}px`) return;
+    dialog.style.setProperty('--hqd-flow-bottom', `${bottom}px`);
+    dialog.style.setProperty('--hqd-flow-right', `${right}px`);
+    const active = document.activeElement;
+    if (active instanceof HTMLElement && dialog.contains(active)) active.scrollIntoView?.({ block: 'nearest' });
+  }
+  function resize() { reserved = 0; fit(); }
+  // F8 targets the shell's Undo outside the portal. Keep the kit's focus trap for every other destination.
+  function allowNotificationFocus(event: FocusEvent) {
+    if (event.target instanceof Node && stack.contains(event.target) && !dialog.closest('[inert]')) event.stopPropagation();
+  }
+  fit();
+  const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(fit);
+  observer?.observe(stack);
+  window.addEventListener('resize', resize);
+  document.body.addEventListener('focusin', allowNotificationFocus);
+  return () => {
+    observer?.disconnect();
+    window.removeEventListener('resize', resize);
+    document.body.removeEventListener('focusin', allowNotificationFocus);
+  };
+}
+
 function VersionPicker({ versions, draft, add }: {
   readonly versions: readonly ProjectScreen[];
   readonly draft: FlowDraft;
@@ -103,6 +138,11 @@ export function FlowEditor({ initial, original, initialScreen, versions, readCap
   const [error, setError] = useState<Exclude<FlowSaveResult, { status: 'saved' }> | null>(null);
   const writing = useRef(false);
   const list = useRef<HTMLOListElement>(null);
+  const body = useRef<HTMLDivElement>(null);
+  const keep = useRef<HTMLButtonElement>(null);
+  const cancelButton = useRef<HTMLButtonElement>(null);
+  const saveButton = useRef<HTMLButtonElement>(null);
+  const beforeDiscard = useRef<HTMLElement | null>(null);
   const screen = draft.screens.find((item) => item.id === selection.screen) ?? draft.screens[0];
   const position = screen ? draft.screens.indexOf(screen) : -1;
   const links = draft.hotspots.filter((item) => item.screenId === screen?.id);
@@ -120,7 +160,22 @@ export function FlowEditor({ initial, original, initialScreen, versions, readCap
     return version && version.projectId === draft.projectId && samePin(item, version) ? version : undefined;
   };
   useLayoutEffect(() => {
-    list.current?.querySelector('[aria-current="step"]')?.scrollIntoView?.({ block: 'nearest' });
+    const dialog = body.current?.closest<HTMLElement>('.hqd-flow-editor');
+    const stack = document.querySelector<HTMLElement>('.hq-toast-viewport');
+    if (dialog && stack) return fitAroundNotifications(dialog, stack);
+  }, []);
+  useLayoutEffect(() => {
+    if (discard) keep.current?.focus();
+    else if (beforeDiscard.current) {
+      const previous = beforeDiscard.current;
+      beforeDiscard.current = null;
+      (previous.isConnected ? previous : cancelButton.current)?.focus();
+    } else if (blocked) cancelButton.current?.focus();
+  }, [discard, blocked]);
+  useLayoutEffect(() => {
+    // In the single-column layout the outer scroller must stay on the focused control.
+    const options = { block: 'nearest', container: 'nearest' } as const;
+    list.current?.querySelector('[aria-current="step"]')?.scrollIntoView?.(options);
   }, [screen?.id, position]);
 
   const select = (next: Selection) => {
@@ -145,12 +200,19 @@ export function FlowEditor({ initial, original, initialScreen, versions, readCap
   };
   const cancel = () => {
     if (writing.current) return;
-    if (dirty && !blocked) { setDiscard(!discard); return; }
+    if (discard) { setDiscard(false); return; }
+    if (dirty && !blocked) {
+      const active = document.activeElement;
+      beforeDiscard.current = active instanceof HTMLElement && body.current?.contains(active) ? active : cancelButton.current;
+      setDiscard(true);
+      return;
+    }
     onClose();
   };
   const save = async () => {
-    if (!screen || writing.current || problem || !checked.ok) return;
+    if (!screen || writing.current || discard || problem || !checked.ok) return;
     writing.current = true;
+    saveButton.current?.focus();
     setSaving(true);
     const result = await onSave(checked.flow, screen.id);
     if (result.status !== 'saved') {
@@ -160,27 +222,32 @@ export function FlowEditor({ initial, original, initialScreen, versions, readCap
     }
   };
   const keyDown = (event: KeyboardEvent) => {
-    if (!event.metaKey && !event.ctrlKey || event.altKey || event.shiftKey) return;
-    if (event.key === 'Enter') { event.preventDefault(); void save(); }
-    if (event.key.toLowerCase() === 'z' && !(event.target instanceof HTMLInputElement)) {
+    if (event.defaultPrevented || event.nativeEvent.isComposing || (!event.metaKey && !event.ctrlKey) || event.altKey || event.shiftKey) return;
+    if (event.key === 'Enter') {
       event.preventDefault();
+      event.stopPropagation();
+      if (!event.repeat) void save();
+    }
+    if (!discard && event.key.toLowerCase() === 'z' && !(event.target instanceof HTMLInputElement)) {
+      event.preventDefault();
+      event.stopPropagation();
       undo();
     }
   };
   const actions = discard ? <>
     <span role="alert">Discard your changes?</span>
-    <Button size="sm" onClick={() => setDiscard(false)}>Keep editing</Button>
+    <Button ref={keep} size="sm" onClick={cancel}>Keep editing</Button>
     <Button size="sm" variant="danger" onClick={onClose}>Discard changes</Button>
   </> : <>
     <FlowAction reason={blocked || (saving ? 'Saving changes.' : history.length ? null : 'There are no changes to undo.')} onClick={undo}>Undo</FlowAction>
     <span className="hqd-flow-editor__message" role={error ? 'alert' : 'status'}>{error?.reason || (!checked.ok && dirty ? checked.reason : null)}</span>
-    <FlowAction reason={saving ? 'Saving changes.' : null} onClick={cancel}>{blocked ? 'Close' : 'Cancel'}</FlowAction>
-    <FlowAction variant="primary" reason={problem} busy={saving} busyLabel="Saving" onClick={() => void save()}>{label}</FlowAction>
+    <FlowAction ref={cancelButton} reason={saving ? 'Saving changes.' : null} onClick={cancel}>{blocked ? 'Close' : 'Cancel'}</FlowAction>
+    <FlowAction ref={saveButton} variant="primary" reason={problem} busy={saving} busyLabel="Saving" onClick={() => void save()}>{label}</FlowAction>
   </>;
 
-  return <Portal>
+  return <Portal><div onKeyDown={keyDown}>
     <Dialog open title={editing ? 'Edit flow' : 'New flow'} className="hqd-flow-editor" onClose={cancel} dismissOnScrim={false} actions={actions}>
-      <div className="hqd-flow-editor__body" onKeyDown={keyDown} onBlur={() => { group.current = undefined; }} inert={saving || !!blocked || discard}>
+      <div ref={body} className="hqd-flow-editor__body" onBlur={() => { group.current = undefined; }} inert={saving || !!blocked || discard}>
         <div className="hqd-flow-editor__fields">
           <TextField label="Flow name" multiline={false} size="sm" value={draft.title} maxLength={300} placeholder="Name this flow"
             onChange={(event) => change({ ...draft, title: event.currentTarget.value }, selection.screen, selection.link, 'title')} />
@@ -238,5 +305,5 @@ export function FlowEditor({ initial, original, initialScreen, versions, readCap
         </div>}
       </div>
     </Dialog>
-  </Portal>;
+  </div></Portal>;
 }
