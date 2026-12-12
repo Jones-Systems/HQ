@@ -1,13 +1,12 @@
 import { createConnectorController, type ConnectorController } from '../../../connector/src/controller.ts';
-import { latestAttempt } from '../../../connector/src/dispatch.ts';
+import { bindDestination, latestAttempt, sameBinding, type DestinationBinding } from '../../../connector/src/dispatch.ts';
 import { intakeEvidence, type EvidenceEntry } from '../../../connector/src/evidence.ts';
 import { createFakeReceiver, syntheticCatalog, syntheticDestination, syntheticEvidence, syntheticIdentity } from '../../../connector/src/fakes.ts';
-import { evaluateDestination, transportQualifies } from '../../../connector/src/eligibility.ts';
+import { evaluateDestination } from '../../../connector/src/eligibility.ts';
 import { readbackEvidence } from '../../../connector/src/evidence-feed.ts';
-import type { EvidenceReadbackRegistry, TransportRegistry } from '../../../connector/src/contract.ts';
-import { HOST_CATALOG_SCHEMA, findDestination, type HostCatalog } from '../../../connector/src/host-catalog.ts';
-import { brandId, type DispatchId } from '../../../connector/src/ids.ts';
-import { dispatchLifecycle } from '../../../connector/src/lifecycle.ts';
+import type { EvidenceReadbackRegistry, TransportDescriptor, TransportPort, TransportRegistry } from '../../../connector/src/contract.ts';
+import { HOST_CATALOG_SCHEMA, findDestination, type Destination, type HostCatalog } from '../../../connector/src/host-catalog.ts';
+import { brandId, isIdText, type DispatchId } from '../../../connector/src/ids.ts';
 import { createOutbox, type Outbox, type SubmitResult } from '../../../connector/src/outbox.ts';
 import {
   HANDOFF_STATUS_SCHEMA, type DecisionPacket, type HandoffStatus, type PacketId, type ReturnedCandidate,
@@ -15,6 +14,7 @@ import {
 import { RequestSession } from '../../../requests/src/session.ts';
 import { parseReturnedCandidate } from '../../../requests/src/validate.ts';
 import type { RunsEnvironmentOptions } from './env.ts';
+import { matchesSend, projectEvidence } from './pipeline-evidence.ts';
 import { toConnectorPacket, verifyPacket } from './verify-packet.ts';
 
 export const DISCONNECTED_LABEL = 'Not connected — nothing sent';
@@ -58,7 +58,7 @@ function candidateFrom(entry: EvidenceEntry, packet: DecisionPacket): ReturnedCa
   return parseReturnedCandidate({
     candidateId: id,
     packet: { packetId: packet.packetId, authoringDigest: packet.authoringDigest },
-    baselineVersionId: packet.sources[0]!.versionId,
+    baselineVersionId: evidence.candidate.sourceVersionId ?? packet.sources[0]!.versionId,
     candidateVersionId: null,
     claims: [{
       claimId: `${id}.claim`, text: `${label}. ${evidence.candidate.summary}`,
@@ -72,6 +72,13 @@ function candidateFrom(entry: EvidenceEntry, packet: DecisionPacket): ReturnedCa
       ...(evidence.execution.model ? { model: `${evidence.execution.model.provider}/${evidence.execution.model.model}` } : {}),
     },
   });
+}
+
+function qualifiedJones(descriptor: TransportDescriptor) {
+  return descriptor.kind === 'jones-code' && descriptor.provenance === 'jones'
+    && descriptor.qualification.level === 'qualified' && typeof descriptor.qualification.evidenceRef === 'string'
+    && descriptor.qualification.evidenceRef.trim().length > 0
+    && (descriptor.modes === undefined || (Array.isArray(descriptor.modes) && descriptor.modes.includes('existing-thread')));
 }
 
 export async function createRunsPipeline(
@@ -88,59 +95,101 @@ export async function createRunsPipeline(
   const exampleCatalog: HostCatalog = Object.freeze({
     ...syntheticCatalog(), destinations: Object.freeze([exampleDestination]),
   });
-  const getCatalog = () => mode === 'example' ? exampleCatalog : options.connection?.getCatalog() ?? emptyCatalog;
-  let transports: TransportRegistry = {};
-  if (mode === 'example') {
+  function getCatalog(): HostCatalog {
+    if (mode === 'example') return exampleCatalog;
+    const catalog = options.connection?.getCatalog() ?? emptyCatalog;
+    if (catalog.schema !== HOST_CATALOG_SCHEMA) return emptyCatalog;
+    const seen = new Set<string>();
+    const ambiguous = new Set<string>();
+    for (const { destinationId } of catalog.destinations) {
+      if (seen.has(destinationId)) ambiguous.add(destinationId);
+      seen.add(destinationId);
+    }
+    const destinations = catalog.destinations.filter(item => !ambiguous.has(item.destinationId)
+      && item.mode === 'existing-thread' && isIdText(item.threadRef) && item.endpoint.transport === 'jones-code'
+      && (!('deliveryQualified' in item) || item.deliveryQualified === true));
+    return { ...catalog, destinations };
+  }
+  let selected: { session: RequestSession; packet: DecisionPacket } | null = null;
+  let confirmation: DestinationBinding | null = null;
+  let generation = 0;
+  let submitting = false;
+
+  function currentDestination(binding: DestinationBinding): Destination | null {
+    const destination = findDestination(getCatalog(), binding.destinationId);
+    return destination && sameBinding(binding, bindDestination(destination))
+      && evaluateDestination(destination, transports).eligible ? destination : null;
+  }
+
+  function exampleReceiver() {
     const receiver = createFakeReceiver({ clock, identity: syntheticIdentity() });
     // A fresh example receiver has no durable ledger; absence cannot clear an unknown effect.
     receiver.setLookupMode('absence-only');
-    transports = { 'fake-receiver': receiver };
-  } else {
-    const port = options.connection?.transports['jones-code'];
-    if (transportQualifies(port, 'jones-code') && port.descriptor.provenance === 'jones'
-      && port.descriptor.qualification.level === 'qualified') transports = { 'jones-code': port };
+    return receiver;
   }
-  const readback: EvidenceReadbackRegistry = {};
+  const port = mode === 'example' ? exampleReceiver() : options.connection?.transports['jones-code'];
+  // Qualification can change while the panel is open or while the outbox probes identity.
+  const guardedPort: TransportPort | undefined = port && {
+    get descriptor() { return port.descriptor; },
+    async identify(endpoint, signal) {
+      if (!confirmation || !currentDestination(confirmation)) throw new Error('Confirmation no longer valid.');
+      const identity = await port.identify(endpoint, signal);
+      if (!confirmation || !currentDestination(confirmation)) throw new Error('Confirmation no longer valid.');
+      return identity;
+    },
+    lookup: (query, signal) => port.lookup(query, signal),
+    async send(handoff, endpoint, signal) {
+      if (!confirmation || !currentDestination(confirmation)) {
+        return { kind: 'rejected', reason: 'Confirmation cancelled or destination changed before send.' };
+      }
+      return port.send(handoff, endpoint, signal);
+    },
+  };
+  const transports: TransportRegistry = {
+    get 'jones-code'() { return mode === 'production' && guardedPort && qualifiedJones(guardedPort.descriptor) ? guardedPort : undefined; },
+    'fake-receiver': mode === 'example' ? guardedPort : undefined,
+  };
   const evidencePort = options.connection?.readback?.['jones-code'];
-  if (transports['jones-code'] && evidencePort?.descriptor.kind === 'jones-code'
-    && evidencePort.descriptor.provenance === 'jones' && evidencePort.descriptor.qualification.level === 'qualified'
-    && evidencePort.descriptor.qualification.evidenceRef.trim()) {
-    Object.assign(readback, { 'jones-code': evidencePort });
-  }
+  const readback: EvidenceReadbackRegistry = {
+    get 'jones-code'() {
+      return transports['jones-code'] && evidencePort && qualifiedJones(evidencePort.descriptor) ? evidencePort : undefined;
+    },
+  };
   const outbox = createOutbox({
     store: options.outboxStore, clock, transports, sessionId: options.ids.next('connector-session'), verifyPacket,
   });
   await outbox.recover();
-  let selected: RequestSession | null = null;
-  let submitting = false;
 
   const refused = (reason: string): SubmitResult =>
     ({ outcome: 'refused', code: 'packet-invalid', reason, dispatchId: null });
 
-  async function readState(session: RequestSession) {
+  const canReadEvidence = (binding: DestinationBinding) =>
+    !!currentDestination(binding) && (mode === 'example' || !!readback['jones-code']);
+
+  async function readState(session: RequestSession, only?: PacketId) {
     const statuses = new Map<PacketId, HandoffStatus>();
-    const candidates: ReturnedCandidate[] = [];
-    const records = await outbox.list();
+    const candidates: { candidate: ReturnedCandidate; binding: DestinationBinding }[] = [];
     for (const packet of session.state.packets) {
-      const record = records.find((item) => item.packet.packetId === packet.packetId
-        && item.packet.packetDigest === packet.authoringDigest
-        && packet.destination.kind === 'existing-thread'
-        && item.destination.destinationId === packet.destination.destinationId);
-      if (!record) continue;
-      const dispatchId = record.dispatchId;
-      const destination = findDestination(getCatalog(), record.destination.destinationId);
+      if (only && packet.packetId !== only) continue;
+      const send = session.state.sends.find(item => item.packet.packetId === packet.packetId);
+      if (!send || packet.destination.kind !== 'existing-thread' || packet.lineage.requestId !== session.state.requestId) continue;
+      const destination = findDestination(getCatalog(), brandId('DestinationId', packet.destination.destinationId));
+      if (!destination) continue;
+      const dispatchId = await outbox.dispatchIdFor(await toConnectorPacket(packet), destination);
+      const record = await outbox.get(dispatchId);
+      if (!record || record.dispatchId !== dispatchId || !matchesSend(packet, send, record)) continue;
       const label = record.destination.transport === 'fake-receiver' ? SIMULATION_LABEL : AGENT_REPORTED_LABEL;
       const entries = await options.evidenceStore.listByDispatch(dispatchId);
-      const lifecycle = dispatchLifecycle(record, entries, { catalogDestination: destination ?? undefined });
+      const { state, completed } = await projectEvidence(packet, record, entries, destination, canReadEvidence(record.destination));
       const attempt = latestAttempt(record);
       const receipt = attempt?.receipt;
       const model = record.destination.model;
       const status: HandoffStatus = {
         schema: HANDOFF_STATUS_SCHEMA,
         packet: { packetId: packet.packetId, authoringDigest: packet.authoringDigest },
-        state: lifecycle.stage,
-        observedAt: lifecycle.updatedAt ?? record.updatedAt,
-        destination: { destinationId: record.destination.destinationId, label: record.destination.transport === 'fake-receiver' ? SIMULATION_LABEL : destination?.label ?? record.destination.destinationId },
+        state,
+        observedAt: attempt?.updatedAt ?? record.updatedAt,
+        destination: { destinationId: record.destination.destinationId, label: record.destination.transport === 'fake-receiver' ? SIMULATION_LABEL : destination.label },
         pinned: { host: record.destination.hostId, ...(model ? { model: `${model.provider}/${model.model}` } : {}) },
         actual: {
           ...(receipt ? { host: receipt.observedHostId } : {}),
@@ -149,49 +198,83 @@ export async function createRunsPipeline(
         detail: label,
       };
       statuses.set(packet.packetId, status);
-      const ignored = new Set(lifecycle.evidence.ignored.map((item) => item.evidenceId));
-      for (const entry of entries) {
-        if (ignored.has(entry.evidence.evidenceId)
-          || entry.evidence.execution.status !== 'completed') continue;
-        candidates.push(candidateFrom(entry, packet));
-      }
+      if (completed) candidates.push({ candidate: candidateFrom(completed, packet), binding: record.destination });
     }
     return { statuses, candidates };
   }
 
-  async function refresh(session: RequestSession): Promise<void> {
+  async function refresh(session: RequestSession, revision: number): Promise<void> {
+    if (revision !== generation) return;
     const { statuses, candidates } = await readState(session);
+    if (revision !== generation) return;
     // These lane readback methods serialize writes without replacing an unsaved editor draft.
-    await session.refreshHandoff({ read: async (link) => statuses.get(link.packetId) ?? null });
-    await session.refreshReturns({ list: async () => candidates });
+    await session.refreshHandoff({ read: async (link) => revision === generation ? statuses.get(link.packetId) ?? null : null });
+    // A previously saved failed or cancelled status can refuse a later terminal change.
+    if (candidates.length === 0 || revision !== generation) return;
+    await session.refreshReturns({
+      async list() {
+        if (revision !== generation) return [];
+        return candidates.filter(({ candidate, binding }) => canReadEvidence(binding) && session.state.statuses.some(status =>
+          status.state === 'returned' && status.packet.packetId === candidate.packet.packetId
+          && status.packet.authoringDigest === candidate.packet.authoringDigest
+          && status.destination?.destinationId === binding.destinationId)).map(item => item.candidate);
+      },
+    });
+  }
+
+  async function selectedDispatch(dispatchId: DispatchId, revision: number) {
+    const selection = selected;
+    if (!selection) return null;
+    const { session, packet } = selection;
+    const send = session.state.sends.find(item => item.packet.packetId === packet.packetId);
+    const stored = await options.outboxStore.get(dispatchId);
+    if (!stored || !send || stored.record.dispatchId !== dispatchId || !matchesSend(packet, send, stored.record)) return null;
+    const destination = currentDestination(stored.record.destination);
+    if (!destination || await outbox.dispatchIdFor(stored.record.packet, destination) !== dispatchId) return null;
+    return revision === generation && selection === selected ? stored : null;
   }
 
   // Every controller confirmation uses this facade, including confirmations initiated by the panel.
   const guarded: Outbox = {
     ...outbox,
     // Only the example lacks a durable receiver ledger; production reconciliation uses qualified lookup.
-    reconcile: mode === 'example' ? async () => outbox.recover() : outbox.reconcile,
+    async reconcile(dispatchId) {
+      if (mode === 'example') return outbox.recover();
+      if (!dispatchId || !await selectedDispatch(dispatchId, generation)) return [];
+      return outbox.reconcile(dispatchId);
+    },
     async submit(request) {
-      const session = selected;
-      if (submitting || !session) return refused('Select a request before confirming.');
+      const revision = generation;
+      const binding = confirmation;
+      if (submitting || !selected || !binding) return refused('Select a request before confirming.');
+      const { session, packet } = selected;
+      const stillConfirmed = () => generation === revision && confirmation === binding && currentDestination(binding);
       submitting = true;
       try {
-        const destination = findDestination(getCatalog(), request.destination.destinationId);
-        if (!destination || destination.mode !== 'existing-thread'
-          || !evaluateDestination(destination, transports).eligible || !await verifyPacket(request.packet)) {
+        if (packet.packetId !== request.packet.packetId || packet.authoringDigest !== request.packet.packetDigest
+          || packet.destination.kind !== 'existing-thread' || packet.destination.destinationId !== binding.destinationId
+          || !sameBinding(binding, bindDestination(request.destination)) || !await verifyPacket(request.packet)) {
           return refused('Only a verified packet for a qualified existing-thread destination is allowed.');
         }
+        if (!stillConfirmed()) return refused('The confirmation was cancelled or its destination changed.');
         const snapshot = await options.requests.store.open(session.state.requestId);
-        const packet = snapshot.packets.find((item) => item.packetId === request.packet.packetId);
-        if (!packet || packet.authoringDigest !== request.packet.packetDigest
-          || packet.destination.kind !== 'existing-thread' || packet.destination.destinationId !== destination.destinationId) {
+        const head = snapshot.packets.at(-1);
+        const destination = stillConfirmed();
+        if (!destination || !head || head.packetId !== packet.packetId || head.authoringDigest !== packet.authoringDigest) {
           return refused('The selected frozen packet does not match this request and destination.');
         }
         let pending: Promise<SubmitResult> | null = null;
         // RequestSession writes the T6 record before invoking this synchronous handoff callback.
         // The awaited T12 work remains here; a void DispatchSlot never stands in for a receipt.
         const handed = await session.send({
-          requestSend: () => { pending = outbox.submit({ ...request, destination }); },
+          requestSend: (link, sent) => {
+            if (!stillConfirmed() || link.packetId !== packet.packetId || link.authoringDigest !== packet.authoringDigest
+              || !sent || sent.destinationId !== destination.destinationId
+              || !session.state.sends.some(item => item.sendId === sent.sendId && item.packet.packetId === packet.packetId)) {
+              throw new Error('The confirmed request changed.');
+            }
+            pending = outbox.submit({ ...request, destination });
+          },
         }, packet.packetId, destination.destinationId);
         if (handed === 'blocked') return refused(session.state.error ?? 'The request cannot be sent.');
         if (handed === 'unknown' || !pending) return {
@@ -200,7 +283,7 @@ export async function createRunsPipeline(
         };
         const result: SubmitResult = await pending;
         // The outbox result is durable; a failed lane read-back must not relabel it unknown. Refresh re-reads it.
-        await refresh(session).catch(() => undefined);
+        await refresh(session, revision).catch(() => undefined);
         return result;
       } catch (error) {
         return {
@@ -209,15 +292,46 @@ export async function createRunsPipeline(
           reason: `Outcome unknown. Read saved state; do not resend. ${error instanceof Error ? error.message : String(error)}`,
         };
       } finally {
+        confirmation = null;
         submitting = false;
       }
     },
   };
-  const controller = createConnectorController({
+  const connector = createConnectorController({
     outbox: guarded, transports, clock, evidence: options.evidenceStore, getCatalog,
-    readEvidence: (dispatchId) => readbackEvidence({ outbox: options.outboxStore, evidence: options.evidenceStore, readback, clock }, dispatchId),
+    readEvidence(dispatchId) {
+      const revision = generation;
+      return readbackEvidence({
+        outbox: { get: async id => id === dispatchId ? selectedDispatch(id, revision) : null },
+        evidence: options.evidenceStore, readback, clock,
+      }, dispatchId);
+    },
     newConfirmationId: () => options.ids.next('confirmation'),
   });
+  function invalidate() {
+    generation++;
+    confirmation = null;
+  }
+  const controller: ConnectorController = {
+    ...connector,
+    cancel() { invalidate(); connector.cancel(); },
+    setPacket(packet) {
+      invalidate();
+      if (!packet || !selected || packet.packetId !== selected.packet.packetId || packet.packetDigest !== selected.packet.authoringDigest) {
+        selected = null;
+      }
+      return connector.setPacket(packet);
+    },
+    select(id) { invalidate(); return connector.select(id); },
+    requestSend() {
+      if (!selected || submitting || connector.view().busy) return;
+      const id = connector.view().selectedId;
+      const destination = id && findDestination(getCatalog(), id);
+      if (!destination || !currentDestination(bindDestination(destination))) return;
+      confirmation = structuredClone(bindDestination(destination));
+      connector.requestSend();
+    },
+  };
 
   return {
     controller, mode,
@@ -233,32 +347,38 @@ export async function createRunsPipeline(
       return session.freeze();
     },
     async selectPacket(session, packetId) {
+      controller.cancel();
       if (submitting || controller.view().busy) throw new Error('Wait for the pending confirmation.');
+      const revision = generation;
+      selected = null;
       const packet = session.state.packets.find((item) => item.packetId === packetId);
       if (!packet) throw new Error('Unknown frozen packet.');
-      selected = session;
-      await controller.setPacket(await toConnectorPacket(packet));
-      if (packet.destination.kind === 'existing-thread') await controller.select(brandId('DestinationId', packet.destination.destinationId));
+      const input = await toConnectorPacket(packet);
+      if (revision !== generation) return;
+      await connector.setPacket(input);
+      if (revision !== generation) return;
+      if (packet.destination.kind === 'existing-thread') await connector.select(brandId('DestinationId', packet.destination.destinationId));
+      if (revision === generation) selected = { session, packet };
     },
     confirm: () => controller.confirm(),
     async readStatus(session, packetId) {
-      return (await readState(session)).statuses.get(packetId) ?? null;
+      return (await readState(session, packetId)).statuses.get(packetId) ?? null;
     },
     async refresh(session) {
-      await controller.checkStatus();
-      await refresh(session);
-      await controller.refresh();
+      if (selected && selected.session !== session) return;
+      const revision = generation;
+      if (selected?.session === session) await controller.checkStatus();
+      await refresh(session, revision);
+      if (revision === generation) await controller.refresh();
     },
     async simulateReturn(session, dispatchId) {
-      if (mode !== 'example') return null;
-      const record = await outbox.get(dispatchId);
+      if (mode !== 'example' || !selected || selected.session !== session) return null;
+      const revision = generation;
+      const { packet } = selected;
+      const record = (await selectedDispatch(dispatchId, revision))?.record;
       const attempt = record ? latestAttempt(record) : null;
-      if (!record || attempt?.state !== 'accepted' || !attempt.receipt
-        || record.destination.destinationId !== exampleDestination.destinationId || attempt.receipt.provenance !== 'fake') return null;
-      const snapshot = await options.requests.store.open(session.state.requestId);
-      const packet = snapshot.packets.find((item) => item.packetId === record.packet.packetId
-        && item.authoringDigest === record.packet.packetDigest);
-      if (!packet) return null;
+      if (!record || attempt?.state !== 'accepted' || attempt.receipt?.status !== 'accepted'
+        || attempt.receipt.idempotencyKey !== attempt.idempotencyKey || attempt.receipt.provenance !== 'fake') return null;
       const raw = syntheticEvidence({
         dispatchId, attemptId: attempt.attemptId, receipt: attempt.receipt, packet: record.packet,
         model: attempt.receipt.observedModel, evidenceId: `${dispatchId}.return`,
@@ -267,12 +387,19 @@ export async function createRunsPipeline(
       const result = await intakeEvidence({ outbox: options.outboxStore, evidence: options.evidenceStore, clock }, {
         ...raw, candidate: { ...raw.candidate, summary: SIMULATION_LABEL, artifacts: [] },
       });
-      if (!result.ok) return null;
-      await refresh(session);
+      if (!result.ok || revision !== generation) return null;
+      await refresh(session, revision);
+      if (revision !== generation) return null;
       await controller.refresh();
+      if (revision !== generation) return null;
       return session.state.candidates.find((item) => item.candidateId === candidateFrom(result.entry, packet).candidateId) ?? null;
     },
     reportOwnerReturn: (session, input) => session.reportReturn(input),
-    review: (session, ...args) => session.review(...args),
+    async review(session, candidate, ...args) {
+      // Session review can also create a candidate. The pipeline only reviews a return already in this inbox.
+      const saved = session.state.candidates.find(item => item.candidateId === candidate.candidateId
+        && item.packet.packetId === candidate.packet.packetId && item.packet.authoringDigest === candidate.packet.authoringDigest);
+      return saved ? session.review(saved, ...args) : null;
+    },
   };
 }
