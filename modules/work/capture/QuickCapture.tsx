@@ -196,16 +196,19 @@ function CaptureEditor({ open, onClose, store, state, feedback, drafts, initialS
       open={open}
       onClose={close}
       title={review ? 'Plan review' : 'Capture'}
-      description={review ? 'Create a linked Work card. Your request text and attachments stay in Design.'
+      description={review ? 'Link this card to a Design request. The text and attachments stay in Design.'
         : `Adds to the top of ${STATUS_LABEL[status]}. Only a title is needed.`}
       initialFocusRef={titleRef}
       className="work-ui work-capture hq-enter-scale"
     >
       <form className="work-capture-form" onSubmit={onSubmit} aria-describedby={`${id}-footer`}>
-        {review && <div className="work-review-link">
-          <strong>{review.host.project.name}</strong>
-          <span>Design request · {review.target.entityId}</span>
-        </div>}
+        {review && <details className="work-review-link">
+          <summary><strong>{review.host.project.name}</strong><span>Link details</span></summary>
+          <dl>
+            <dt>Request ID</dt><dd>{review.target.entityId}</dd>
+            <dt>Saved revision</dt><dd>{review.target.sourceRevision}</dd>
+          </dl>
+        </details>}
         <label className="work-field" htmlFor={`${id}-title`}>
           <span className="work-field-label">Title</span>
           <input

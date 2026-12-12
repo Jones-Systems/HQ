@@ -42,7 +42,11 @@ it('requires the explicit Create button and opens only a confirmed linked card, 
   const { openItem, consumed, close, host } = capture(env);
   const title = screen.getByRole('textbox', { name: 'Title' }) as HTMLInputElement;
   expect(title.value).toBe('Review design request');
-  expect(screen.getByText(project.name)).toBeTruthy();
+  const details = screen.getByText(project.name).closest('details')!;
+  expect(details.open).toBe(false);
+  expect(details.querySelector('summary')!.textContent).not.toContain(request.entityId);
+  expect(Array.from(details.querySelectorAll('dd'), node => node.textContent)).toEqual([request.entityId, request.sourceRevision]);
+  expect(details.textContent).not.toContain(resolution.latestTitle);
   fireEvent.change(title, { target: { value: 'Review checkout on Friday' } });
   fireEvent.keyDown(title, { key: 'Enter' });
   fireEvent.keyDown(title, { key: 'Enter', shiftKey: true });

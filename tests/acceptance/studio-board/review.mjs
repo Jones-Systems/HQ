@@ -102,7 +102,12 @@ async function reviewJourney(context, work, initial, signal) {
     report.draft = { requestId, draftId, revision, source: draft.sources[0] };
     await ui.click(plan, 'Plan review');
     await ui.visible('.work-review-link strong', projectName);
-    await ui.visible('.work-review-link span', 'Design request · ' + requestId);
+    await ui.visible('.work-review-link:not([open]) summary span', 'Link details');
+    await ui.click('.work-review-link summary');
+    await ui.visible('.work-review-link[open] dd', requestId);
+    await ui.visible('.work-review-link[open] dd', target.sourceRevision);
+    await ui.click('.work-review-link summary');
+    await ui.visible('.work-review-link:not([open]) summary strong', projectName);
     await ui.visible(create, 'Create in Work');
     await ui.wait('neutral review title', expected =>
       document.querySelector('.work-capture-form input.work-input')?.value === expected, title);
