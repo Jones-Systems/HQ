@@ -46,7 +46,7 @@ export function InteractiveEdit({ session, snapshot, onClose, onSaved }: EditPro
       ? await interactive.editMark(version, (controller) => controller.snapshot.editor.document.annotations.includes(mark)
         ? controller.setNote(mark.id, note) : { status: 'rejected', reason: 'stale-mark' })
       : await interactive.comment(version, 'box', [{ x, y }, { x: x + width, y: y + height }], note);
-    return saved;
+    return Boolean(saved);
   }
   return <VisualEditDialog session={session} commit={commit} onClose={onClose} onSaved={onSaved}
     hold={blocked} abandoned={!!stale || snapshot.held} error={snapshot.error ? describePreviewError(snapshot.error) : null}
@@ -59,7 +59,7 @@ interface DialogProps extends Pick<EditProps, 'onClose' | 'onSaved'> {
   readonly abandoned: boolean;
   readonly error: string | null;
   readonly hint: string;
-  readonly commit: (note: string, source: Rect) => Promise<boolean | undefined>;
+  readonly commit: (note: string, source: Rect) => Promise<boolean>;
 }
 
 export function VisualEditDialog({ session, commit, onClose, onSaved, hold, error, hint, abandoned }: DialogProps) {
