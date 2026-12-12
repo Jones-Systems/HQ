@@ -6,7 +6,7 @@ import { ROLE_LABELS } from '../labels.ts';
 import { describeViewport } from '../presets.ts';
 import { Crossfade } from './Crossfade.tsx';
 import type { PanelActions } from './ComparePanel.tsx';
-import { buildFrame, CaptureTag, chain, PendingStage, Surface, useStageScale, VersionSelect } from './parts.tsx';
+import { buildFrame, chain, PendingStage, SourceTag, Surface, useStageScale, VersionSelect } from './parts.tsx';
 import {
   clampSwipe, describeMismatch, NO_MATCH_REASON, SWIPE_DEFAULT, SWIPE_MAX, SWIPE_MIN, swipeClip, swipeKeyValue, swipeValueAt, swipeValueText,
   viewportsDiffer, type SwipePair, type ViewportMatchPlan,
@@ -160,17 +160,18 @@ export function SwipeStage({
       label={`the ${ROLE_LABELS[waiting.panel.role].toLowerCase()}`} />;
   }
 
-  const frame = differ ? body : <div className="cmp-stage" ref={stage}>{body}</div>;
+  const frame = differ ? body : <div className="cmp-stage" ref={stage} tabIndex={actualSize ? 0 : undefined}
+    role={actualSize ? 'group' : undefined} aria-label={actualSize ? 'Pan comparison at 100%' : undefined}>{body}</div>;
   return <div className="cmp-swipe" role="group" aria-label={`${crossfade ? 'Crossfade' : 'Swipe'} ${baselineLabel} against ${candidateLabel}`}>
     <div className="cmp-swipe-head">
       <div className="cmp-swipe-side">
         <span className="cmp-role cmp-role-baseline">Baseline</span>
         <VersionSelect label="Baseline version" panel={baseline} runtime={baselineRuntime} choices={baselineChoices}
           onSelect={(id) => { onEndCrossfade?.(); baselineActions.selectVersion(id, baseline.source.kind); }} />
-        <CaptureTag capture={baselineRuntime?.capture} />
+        <SourceTag panel={baseline} runtime={baselineRuntime} />
       </div>
       <div className="cmp-swipe-side cmp-swipe-side-end">
-        <CaptureTag capture={candidateRuntime?.capture} />
+        <SourceTag panel={candidate} runtime={candidateRuntime} />
         <VersionSelect label="Candidate version" panel={candidate} runtime={candidateRuntime} choices={candidateChoices}
           onSelect={(id) => { onEndCrossfade?.(); candidateActions.selectVersion(id, candidate.source.kind); }} />
         <span className="cmp-role cmp-role-candidate">Candidate</span>

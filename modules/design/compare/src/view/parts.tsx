@@ -1,7 +1,7 @@
 /** Pieces the side-by-side panels and the swipe stage share. */
 import { Button, InlineNotice, Skeleton, type ButtonProps } from '@hq/ui';
 import { useId, useLayoutEffect, useState, type ReactNode } from 'react';
-import type { OverlayFrame, PreviewSession, StaticCapture, SyntheticBlock, VersionSummary, Viewport, ViewSummary } from '../contract.ts';
+import type { OverlayFrame, PreviewQualification, PreviewSession, SyntheticBlock, VersionSummary, Viewport, ViewSummary } from '../contract.ts';
 import type { PanelRuntime } from '../controller.ts';
 import { fitScale, stageScale } from '../geometry.ts';
 import { captureOriginLabel } from '../labels.ts';
@@ -35,23 +35,32 @@ export function Chevron({ open }: { readonly open: boolean }) {
     strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" data-open={open}><path d="m4 6 4 4 4-4" /></svg>;
 }
 
-export function CaptureTag({ capture }: { readonly capture?: StaticCapture | null }) {
-  if (!capture) return null;
+export function SourceTag({ panel, runtime, qualification }: {
+  readonly panel: Panel;
+  readonly runtime: PanelRuntime | undefined;
+  readonly qualification?: PreviewQualification;
+}) {
+  if (panel.source.kind === 'live-preview') {
+    const live = runtime?.qualification ?? qualification;
+    if (live === 'labelled-fake') return <span className="cmp-chip cmp-chip-fake">Fake preview</span>;
+    return <span className="cmp-chip">{runtime?.status === 'unavailable' ? 'Preview unavailable' : 'Live preview'}</span>;
+  }
+  const capture = runtime?.capture;
+  if (!capture) return <span className="cmp-chip">Static capture</span>;
   return <span className="cmp-chip cmp-origin" data-capture-origin={capture.fixture ? 'sample' : capture.origin}>
     {captureOriginLabel(capture)}
   </span>;
 }
 
-/** Display-only names. Many views share a “First pass”, sometimes even the same creation date. */
-export function labelVersions(versions: readonly VersionSummary[], views: readonly ViewSummary[] = []): readonly VersionSummary[] {
+/** The menu includes capture origin. The selected title has its own adjacent provenance label. */
+export function labelVersions(versions: readonly VersionSummary[], views: readonly ViewSummary[] = []) {
   const names = new Map(views.map((view) => [view.viewId, view.name]));
   const counts = new Map<string, number>();
   for (const { label } of versions) counts.set(label, (counts.get(label) ?? 0) + 1);
-  const labels = versions.map(({ label, viewId, createdAt, ordinal, captures }) => {
+  const labels = versions.map(({ label, viewId, createdAt, ordinal }) => {
     const name = names.get(viewId);
     if (ordinal !== undefined) {
-      const origin = captures.length === 1 ? ` · ${captureOriginLabel(captures[0]!)}` : '';
-      return `${name && name !== label ? `${name} · ` : ''}v${ordinal} · ${label}${origin}`;
+      return `${name && name !== label ? `${name} · ` : ''}v${ordinal} · ${label}`;
     }
     if (counts.get(label) === 1) return label;
     return name ? `${name} · ${label}` : `${label} (${createdAt.slice(0, 10)})`;
@@ -59,9 +68,11 @@ export function labelVersions(versions: readonly VersionSummary[], views: readon
   counts.clear();
   for (const label of labels) counts.set(label, (counts.get(label) ?? 0) + 1);
   return versions.map((version, i) => {
-    const label = labels[i]!;
-    if (counts.get(label) !== 1) return { ...version, label: `${label} · ${version.versionId}` };
-    return label === version.label ? version : { ...version, label };
+    const title = labels[i]!;
+    const shortLabel = counts.get(title) === 1 ? title : `${title} · ${version.versionId}`;
+    const origin = version.ordinal !== undefined && version.captures.length === 1
+      ? captureOriginLabel(version.captures[0]!) : null;
+    return { ...version, shortLabel, origin, label: origin ? `${shortLabel} · ${origin}` : shortLabel };
   });
 }
 
@@ -81,7 +92,7 @@ export function flattenVersions(byView: ReadonlyMap<string, readonly VersionSumm
 export function VersionSelect({ panel, runtime, choices, onSelect, className, label = 'Version' }: {
   readonly panel: Panel;
   readonly runtime: PanelRuntime | undefined;
-  readonly choices: readonly VersionSummary[];
+  readonly choices: readonly (VersionSummary & { readonly shortLabel?: string })[];
   readonly onSelect: (versionId: string) => void;
   readonly className?: string;
   readonly label?: string;
@@ -90,8 +101,9 @@ export function VersionSelect({ panel, runtime, choices, onSelect, className, la
   const staticMode = panel.source.kind === 'static-capture';
   const title = known?.label ?? runtime?.version?.label ?? 'Unavailable version';
   return <label className={chain('cmp-version', className)}>
-    <span className="hq-sr-only">{label}</span>
-    <select title={title.endsWith(panel.source.versionId) ? title : `${title} · ${panel.source.versionId}`}
+    <span className="cmp-version-title" aria-hidden="true">{known?.shortLabel ?? title}</span>
+    <Chevron open={false} />
+    <select aria-label={label} title={title.endsWith(panel.source.versionId) ? title : `${title} · ${panel.source.versionId}`}
       value={panel.source.versionId} onChange={(event) => onSelect(event.target.value)}>
       {!known && <option value={panel.source.versionId}>{runtime?.version?.label ?? 'Unavailable version'}</option>}
       {choices.map((item) => {

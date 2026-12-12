@@ -6,7 +6,7 @@ import { MAX_PANEL_WIDTH, MIN_PANEL_WIDTH } from '../geometry.ts';
 import { labelSource, ROLE_LABELS } from '../labels.ts';
 import { isImported, type Panel, type PanelRole } from '../model.ts';
 import { describeViewport, VIEWPORT_PRESETS } from '../presets.ts';
-import { ActionButton, buildFrame, CaptureTag, chain, Chevron, PendingStage, Surface, useStageScale, VersionSelect } from './parts.tsx';
+import { ActionButton, buildFrame, chain, Chevron, PendingStage, SourceTag, Surface, useStageScale, VersionSelect } from './parts.tsx';
 
 export interface PanelSlots {
   /** Shell-owned overlay state; native views must not cover HQ dialogs or menus. */
@@ -39,6 +39,8 @@ export interface ComparePanelProps extends PanelSlots {
   readonly preview: { readonly qualification: PreviewQualification; readonly label: string } | null;
   readonly canRemove: boolean;
   readonly actualSize?: boolean;
+  readonly displayWidth?: number;
+  readonly onResizePanel?: (id: string) => void;
   /** Before / after uses the whole stage for either side, independent of strip widths. */
   readonly fullFrame?: boolean;
   /** False once the comparison holds its maximum number of panels. */
@@ -51,7 +53,7 @@ const KEY_STEP_LARGE = 64;
 /** Programmatic scroll echoes within this many layout pixels are not re-dispatched. */
 const ECHO_TOLERANCE = 1.5;
 
-export function ComparePanel({ panel, index, runtime, versions, preview, canRemove, canAdd = true, actualSize = false, fullFrame = false, actions, renderOverlay, renderHostSurface, overlaysOpen = false, rendererZoomFactor = 1, onHostSurfacePlacement }: ComparePanelProps) {
+export function ComparePanel({ panel, index, runtime, versions, preview, canRemove, canAdd = true, actualSize = false, displayWidth = panel.width, onResizePanel, fullFrame = false, actions, renderOverlay, renderHostSurface, overlaysOpen = false, rendererZoomFactor = 1, onHostSurfacePlacement }: ComparePanelProps) {
   const scroller = useRef<HTMLDivElement>(null);
   const echo = useRef<{ left: number; top: number } | null>(null);
   const drag = useRef<{ startX: number; startWidth: number } | null>(null);
@@ -60,7 +62,7 @@ export function ComparePanel({ panel, index, runtime, versions, preview, canRemo
   const [leaving, setLeaving] = useState(false);
   // The panel leaves the comparison once its exit has played; under reduced motion that is at once.
   const presence = usePresence<HTMLElement>(!leaving, { motion: 'fade', initial: false, onExited: actions.removePanel });
-  const { stage, scale } = useStageScale(panel.viewport, panel.width, actualSize);
+  const { stage, scale } = useStageScale(panel.viewport, displayWidth, actualSize);
   const content = runtime?.imageSize ?? runtime?.contentSize ?? null;
   const capture = runtime?.capture;
   const offset = capture?.scroll;
@@ -133,20 +135,24 @@ export function ComparePanel({ panel, index, runtime, versions, preview, canRemo
     actions.scroll({ x: element.scrollLeft / scale, y: element.scrollTop / scale });
   };
 
+  const resize = (width: number) => {
+    onResizePanel?.(panel.id);
+    actions.resize(width);
+  };
   const onHandleKey = (event: KeyboardEvent<HTMLDivElement>) => {
     const step = event.shiftKey ? KEY_STEP_LARGE : KEY_STEP;
-    if (event.key === 'ArrowLeft') actions.resize(panel.width - step);
-    else if (event.key === 'ArrowRight') actions.resize(panel.width + step);
+    if (event.key === 'ArrowLeft') resize(displayWidth - step);
+    else if (event.key === 'ArrowRight') resize(displayWidth + step);
     else return;
     event.preventDefault();
   };
   const onPointerDown = (event: PointerEvent<HTMLDivElement>) => {
     event.currentTarget.setPointerCapture?.(event.pointerId);
-    drag.current = { startX: event.clientX, startWidth: panel.width };
+    drag.current = { startX: event.clientX, startWidth: displayWidth };
     setDragging(true);
   };
   const onPointerMove = (event: PointerEvent<HTMLDivElement>) => {
-    if (drag.current !== null) actions.resize(drag.current.startWidth + event.clientX - drag.current.startX);
+    if (drag.current !== null) resize(drag.current.startWidth + event.clientX - drag.current.startX);
   };
   const endDrag = () => { drag.current = null; setDragging(false); };
 
@@ -171,22 +177,20 @@ export function ComparePanel({ panel, index, runtime, versions, preview, canRemo
 
   const choices = versions ?? (runtime?.version != null ? [runtime.version] : []);
   const staticViewports = new Set((runtime?.version?.captures ?? []).map((item) => `${item.viewport.w}x${item.viewport.h}@${item.viewport.dpr}`));
-  const fake = panel.source.kind === 'live-preview' && label.evidence === 'live-preview-fake';
   const liveUnavailable = preview === null || (runtime?.version != null && isImported(runtime.version));
 
   return <section className="cmp-panel" data-preview-status={status} data-panel-id={panel.id} data-role={panel.role}
     data-source-kind={panel.source.kind} data-version-id={panel.source.versionId} data-hq-motion-key={panel.id} data-leaving={leaving || undefined}
-    aria-labelledby={titleId} style={fullFrame ? undefined : { width: panel.width, flexBasis: panel.width }} ref={presence.ref} {...presence.props}>
+    aria-labelledby={titleId} style={fullFrame ? undefined : { width: displayWidth, flexBasis: displayWidth }} ref={presence.ref} {...presence.props}>
     <header className="cmp-panel-header">
       <h2 id={titleId} className="hq-sr-only">{ROLE_LABELS[panel.role]} {versionLabel}</h2>
       <div className="cmp-header-row">
         <span className={`cmp-role cmp-role-${panel.role}`}>{ROLE_LABELS[panel.role]}</span>
         <VersionSelect panel={panel} runtime={runtime} choices={choices} onSelect={(id) => actions.selectVersion(id, panel.source.kind)} />
         <span className="cmp-frame-tags">
-          <CaptureTag capture={capture} />
+          <SourceTag panel={panel} runtime={runtime} qualification={preview?.qualification} />
           <span className="cmp-chip cmp-viewport" title="Viewport in CSS pixels and device pixel ratio">{describeViewport(panel.viewport)}</span>
         </span>
-        {fake && <span className="cmp-chip cmp-chip-fake">Fake preview</span>}
         <Button size="sm" variant="ghost" className="cmp-details-toggle" aria-expanded={detailsOpen}
           aria-controls={detailsOpen ? detailsId : undefined} onClick={() => setDetailsOpen((open) => !open)}>
           Details <Chevron open={detailsOpen} />
@@ -236,9 +240,10 @@ export function ComparePanel({ panel, index, runtime, versions, preview, canRemo
         </div>
       </Presence>
     </header>
-    <div className="cmp-stage" ref={stage}>{body}</div>
+    <div className="cmp-stage" ref={stage} tabIndex={actualSize ? 0 : undefined}
+      role={actualSize ? 'group' : undefined} aria-label={actualSize ? `Pan ${ROLE_LABELS[panel.role]} at 100%` : undefined}>{body}</div>
     {!fullFrame && <div className={chain('cmp-resize', dragging && 'is-dragging')} role="separator" aria-orientation="vertical" tabIndex={0}
-      aria-label={`Resize panel ${index + 1}`} aria-valuenow={panel.width} aria-valuemin={MIN_PANEL_WIDTH} aria-valuemax={MAX_PANEL_WIDTH}
-      onKeyDown={onHandleKey} onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={endDrag} onPointerCancel={endDrag} />}
+      aria-label={`Resize panel ${index + 1}`} aria-valuenow={displayWidth} aria-valuemin={MIN_PANEL_WIDTH} aria-valuemax={MAX_PANEL_WIDTH}
+      onKeyDown={onHandleKey} onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={endDrag} onPointerCancel={endDrag} onLostPointerCapture={endDrag} />}
   </section>;
 }
