@@ -5,8 +5,8 @@ import { tmpdir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
 import { test } from 'node:test';
 import { crc32, deflateSync } from 'node:zlib';
-import { produceBuild, run } from '../produce.mjs';
-import { files, StudioBuildLibrary } from '../studio.mjs';
+import { produceBuild, run } from '../../tools/studio-builds/produce.mjs';
+import { files, StudioBuildLibrary } from '../../tools/studio-builds/studio.mjs';
 
 const limits = files.STUDIO_BUILD_LIMITS;
 

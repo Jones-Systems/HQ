@@ -92,11 +92,11 @@ JS
 ~~~
 
 For an isolated check with automatic fixture cleanup, run the
-[producer and reader tests](../../tools/studio-builds/test/produce.test.mjs)
+[producer and reader tests](../../tests/acceptance/studio-builds.test.mjs)
 from the HQ checkout.
 
 ~~~sh
-node --test --test-concurrency=1 tools/studio-builds/test/produce.test.mjs
+node --test --test-concurrency=1 tests/acceptance/studio-builds.test.mjs
 ~~~
 
 ## Main-process use
