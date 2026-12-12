@@ -348,6 +348,26 @@ handler below the adapter's cancellation boundary. Bind decoded images and
 outstanding requests to the scan that authorized them. A failure from a
 retired scan cannot clear a new one.
 
+At `e83bd98a`, a Linux check mounted the gallery against a real directory
+and retargeted its alias. The next lookup cleared the cached image, a late
+reply could not restore it, and the identical saved cover survived. These
+checks distinguished the fix from `07c6a5a3`. All 483 repository tests in
+that Linux run passed. On Apple Silicon, 129 tests, checkpoint and routine
+passed. The selected run had 14 passing rows, two holds and six gaps. Moving
+the folder removed its preview on the next lookup without another refresh.
+The metadata could still say Fresh after the image disappeared.
+
+At `8af67734`, the enrolled catalog test also exercises loss from Discovery.
+A conflict on one file leaves the sibling alone. Losing the reader clears
+the Projects tile, keeps an identical saved cover, and rejects the old
+reference even after the next scan. All seven required hosted checks passed
+with 10,007 test executions and no test skips. Foundation took 232 seconds
+(290 including queueing). The Design batch took 142 seconds (210 including
+queueing). Both exceeded the two-minute target and stayed below the
+390-second limit. Five optional jobs skipped. See the
+[acceptance guide](../../tests/acceptance/README.md#selected-t7-scenarios)
+for the distinction between measured rows and full qualification.
+
 The integration owner keeps synthetic captures in private evidence.
 Only inspected examples move to ignored PR media staging in the task
 checkout. Remove the staging copies after upload and reader verification.

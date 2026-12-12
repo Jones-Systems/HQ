@@ -35,10 +35,13 @@ It is **not** full `hq-electron-acceptance` or final application acceptance.
 node tests/acceptance/run.mjs
 ```
 
-Full mode returns nonzero while integration gaps remain. It includes the selected
-Work and source scenarios below, with every other reserved row still explicit.
-Reference round trips and other unimplemented journeys remain gaps. A missing
-binary/display/namespace capability also fails.
+Full mode runs the selected scenarios, including reference round trips, Social
+recovery, the Wiki corpus and Work restarts. It requires every reserved row
+to pass. Import and export, capability closure, preview qualification,
+component containment, new-thread qualification and the integrated scenario
+catalog still have gaps. The native folder chooser remains held. Without a
+distinct-host binding, that gallery check is held too. Any gap, hold or
+missing binary, display or namespace capability makes the run nonzero.
 Final acceptance requires T1's exact assembled candidate and a fresh build.
 
 Each invocation allocates a unique profile and temporary root under
@@ -343,20 +346,23 @@ build binding, native admission and all existing qualification gates still apply
 
 ## Selected T7 scenarios
 
-After a fresh build and serial execution admission on the bound Linux or macOS host:
+Use the fresh Mini build required by the [recovery scenarios](#recovery-scenario-source-val-s).
+Run `--checkpoint` first and take fresh serial admission before proceeding.
 
 ```sh
 node tests/acceptance/run.mjs --selected
 ```
 
-This runs the existing shell baseline (HQ-01) and HQ-02/03/07/09. Reports replace
-rows by ID, never append a passing duplicate beside an old GAP. `--selected`
-evaluates only that named subset plus shell prerequisites; it cannot confer full
-acceptance. It currently remains nonzero because HQ-07 has the native chooser hold
-below. `--checkpoint` retains its limited shell-only success semantics and does
-not launch Planner or the new source fixtures. Native evidence is retained outside tracked source; the scoped qualification
-record is in `docs/evidence/hq-integration/acceptance/t7-scenarios-source.md`.
-Historical checkpoint JSON files remain historical.
+This runs the shell baseline (HQ-01), HQ-02/03/07/09, the recovery scenarios
+and the native restart checks. Results replace the original rows by ID.
+Any observed failure fails the run. The selected gate requires the shell and
+HQ-02/03/07/09, plus HQ-09H when bound. Inspect the recovery rows and
+`nativeRestartOutcome` separately. HQ-07 still returns a hold for native
+folder selection, so the selected command exits nonzero even when all
+measured checks pass. `--checkpoint` exercises the shell alone and does
+not start Planner or the source fixtures. Retain native evidence outside
+tracked source. The [original scenario record](../../docs/evidence/hq-integration/acceptance/t7-scenarios-source.md)
+and older checkpoint files describe their own revisions.
 
 | Scenario / result row | Action and direct oracle | Boundary |
 | --- | --- | --- |
@@ -374,9 +380,9 @@ rasters leave eligible projects listed without an image. Check that a Settings
 refresh and a cold restart each leave cached names without stale images.
 Refresh the Design folder again, verify the same decoded image and take the
 root offline. The failed refresh must remove that visible image while keeping
-the project names in the same renderer. The
-fixture cannot exercise the native chooser. Keep the row held for release
-qualification even when the rendered checks pass.
+the project names in the same renderer. The fixture cannot exercise the
+native chooser. Keep the row held for release qualification even when the
+rendered checks pass.
 
 Each scenario saves first-failure evidence and bounded timings; independent
 scenarios can continue, but none is retried to green. Reports preserve ledgers,
