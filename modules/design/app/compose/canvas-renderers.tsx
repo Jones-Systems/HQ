@@ -4,7 +4,7 @@
  * so a frame shows a skeleton while it loads and a labelled fallback when there is nothing to draw. The canvas adds
  * the caption, so a renderer never draws over its own capture.
  */
-import { useEffect, useSyncExternalStore } from 'react';
+import { useCallback, useEffect, useSyncExternalStore } from 'react';
 import { Skeleton } from '@hq/ui';
 import type { DesignSectionProps } from '../../ui/contract.ts';
 import type { CanvasItemRenderer } from '../../canvas/src/view/index.ts';
@@ -15,7 +15,8 @@ import { PROJECT_VERSIONS_PROVIDER_ID } from './project-versions.ts';
 
 function useLoaded<T>(cache: LoadCache<T>, key: string): Loaded<T> {
   useEffect(() => { cache.want(key); }, [cache, key]);
-  return useSyncExternalStore(cache.subscribe, () => cache.peek(key), () => cache.peek(key));
+  const subscribe = useCallback((listener: () => void) => cache.subscribeKey?.(key, listener) ?? cache.subscribe(listener), [cache, key]);
+  return useSyncExternalStore(subscribe, () => cache.peek(key), () => cache.peek(key));
 }
 
 function Placeholder({ text }: { text: string }) {

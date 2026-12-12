@@ -1,9 +1,11 @@
-import { useEffect, useState, type Dispatch, type ReactNode } from 'react';
+import { useEffect, useState, type Dispatch } from 'react';
 import type { NodeId, Rect } from '../contract.ts';
-import type { Alignment, ZOrder } from '../arrangement.ts';
+import type { ZOrder } from '../arrangement.ts';
 import type { ArrangementEdit, CanvasAction } from '../controller.ts';
 import type { InspectorModel } from '../inspector.ts';
 import type { ResolvedLink } from '../links.ts';
+import { ArrangeControls, type SelectionTools } from './ArrangeControls.tsx';
+import { LabelInput } from './LabelInput.tsx';
 
 interface InspectorProps {
   readonly model: InspectorModel;
@@ -13,9 +15,8 @@ interface InspectorProps {
   readonly readOnly: boolean;
   /** Hidden placements, offered for re-showing when nothing is selected. */
   readonly hiddenIds: readonly string[];
-  /** The selected item's capture or summary, drawn small above its facts. Optional: root supplies it. */
-  readonly preview?: ReactNode;
   readonly dispatch: Dispatch<CanvasAction>;
+  readonly tools?: SelectionTools;
   /** Links drawn on the board, and what to do with them. Without `links` the inspector has no link sections. */
   readonly links?: LinkInspection;
   /** The region's name. Inside the chrome's inspector panel it is "Selection", so the panel's own name isn't repeated. */
@@ -56,22 +57,30 @@ function ItemLinks({ id, inspection }: { id: string; inspection: LinkInspection 
 }
 
 /** A selected link on its own: what it is, where it goes, and where it is edited. It has no frame to change here. */
-function LinkPanel({ item, inspection, label }: { item: ResolvedLink; inspection: LinkInspection; label: string }) {
-  const { link } = item;
+function LinkPanel({ item, inspection, label, dispatch, readOnly }: {
+  item: ResolvedLink; inspection: LinkInspection; label: string; dispatch: Dispatch<CanvasAction>; readOnly: boolean;
+}) {
+  const { link, connection } = item;
+  const change = (name: string | null) => {
+    if (connection) dispatch({ type: 'edit', edit: { kind: 'connection', from: connection.from, to: connection.to, label: name } });
+  };
   return <section className="hq-inspector" aria-label={label} data-inspecting="link">
-    <h2>{link.label}</h2>
-    <dl>
+    <h2>{connection ? 'Board link' : link.label}</h2>
+    {connection ? <label className="hq-inspector-field is-wide"><span>Label</span>
+      <LabelInput key={`${link.id}:${link.label}`} label="Link label" value={link.label} disabled={readOnly} onCommit={change} />
+    </label> : <dl>
       <Row label="Kind" value={KIND_TEXT[link.kind]} />
       {link.step !== undefined && <Row label="Step" value={String(link.step)} />}
       {link.group && <Row label="Flow" value={link.group} />}
-    </dl>
+    </dl>}
     <h3>Between</h3>
     <ul className="hq-inspector-links" aria-label="Link ends">
       <li><button type="button" onClick={() => inspection.onSelectNode(item.from.id)}><span>{inspection.titleOf(item.from.id)}</span><small>from</small></button></li>
       <li><button type="button" onClick={() => inspection.onSelectNode(item.to.id)}><span>{inspection.titleOf(item.to.id)}</span><small>to</small></button></li>
     </ul>
-    <p className="hq-inspector-hint">This link comes from the saved flow, so it can’t be edited on the board. Moving either screen moves the link with it.</p>
+    <p className="hq-inspector-hint">{connection ? 'Only on this board. Saved flows stay unchanged.' : 'This link comes from the saved flow, so it can’t be edited on the board. Moving either screen moves the link with it.'}</p>
     <div className="hq-inspector-actions"><div>
+      {connection && <button type="button" disabled={readOnly} onClick={() => { change(null); inspection.onSelectLink(null); }}>Remove link</button>}
       {link.open && <button type="button" onClick={link.open}>Open in Flows</button>}
       <button type="button" onClick={() => inspection.onSelectLink(null)}>Deselect</button>
     </div></div>
@@ -94,8 +103,15 @@ function NumberField({ label, value, disabled, min, onCommit }: { label: string;
     <input inputMode="decimal" value={text} disabled={disabled} aria-label={label}
       onChange={(event) => setText(event.target.value)} onBlur={commit}
       onKeyDown={(event) => {
-        if (event.key === 'Enter') commit();
+        if (event.nativeEvent.isComposing) return;
+        if (event.key === 'Enter') event.currentTarget.blur();
         if (event.key === 'Escape') setText(String(round(value)));
+        if (event.key === 'ArrowUp' || event.key === 'ArrowDown') {
+          event.preventDefault();
+          const step = (event.key === 'ArrowUp' ? 1 : -1) * (event.shiftKey ? 10 : 1);
+          const current = Number(text);
+          setText(String(round(Math.max(min ?? -Infinity, (Number.isFinite(current) ? current : value) + step))));
+        }
       }} />
   </label>;
 }
@@ -110,7 +126,6 @@ function FrameFields({ id, frame, disabled, edit }: { id: string; frame: Rect; d
   </div>;
 }
 
-const ALIGNMENTS: readonly [Alignment, string][] = [['left', 'Left'], ['center', 'Center'], ['right', 'Right'], ['top', 'Top'], ['middle', 'Middle'], ['bottom', 'Bottom']];
 const ORDERS: readonly [ZOrder, string][] = [['front', 'To front'], ['forward', 'Forward'], ['backward', 'Backward'], ['back', 'To back']];
 
 function Row({ label, value }: { label: string; value: string }) {
@@ -118,18 +133,18 @@ function Row({ label, value }: { label: string; value: string }) {
 }
 
 /** Inspector of useful canvas properties. Source identity is read-only; only arrangement fields edit. */
-export function Inspector({ model, selection, gridSize, gridSnap, readOnly, hiddenIds, preview, dispatch, links, label = 'Inspector' }: InspectorProps) {
+export function Inspector({ model, selection, gridSize, gridSnap, readOnly, hiddenIds, dispatch, links, tools, label = 'Inspector' }: InspectorProps) {
   const edit = (change: ArrangementEdit) => dispatch({ type: 'edit', edit: change });
   const ids = [...selection];
 
-  if (model.kind === 'empty' && links?.selected) return <LinkPanel item={links.selected} inspection={links} label={label} />;
+  if (model.kind === 'empty' && links?.selected) return <LinkPanel item={links.selected} inspection={links} label={label} dispatch={dispatch} readOnly={readOnly} />;
 
   if (model.kind === 'empty') {
     return <section className="hq-inspector" aria-label={label}>
       <h2>Canvas</h2>
       <dl><Row label="Items" value={String(model.itemCount)} /><Row label="Artboards" value={String(model.artboardCount)} />
         {links && links.all.length > 0 && <Row label="Links" value={String(links.all.length)} />}</dl>
-      <p className="hq-inspector-hint">{links && links.all.length > 0 ? 'Select an item or a link to see its source and where it leads.' : 'Select an item to see its capture, source and frame.'}</p>
+      <p className="hq-inspector-hint">{links && links.all.length > 0 ? 'Select an item or a link to see its source and where it leads.' : 'Drag across frames to select several. Double-click a frame to name it.'}</p>
       <fieldset disabled={readOnly}>
         <legend>Grid</legend>
         <label className="hq-inspector-check"><input type="checkbox" checked={gridSnap} onChange={(event) => edit({ kind: 'grid', grid: { snap: event.target.checked } })} /> Snap to grid</label>
@@ -137,18 +152,33 @@ export function Inspector({ model, selection, gridSize, gridSnap, readOnly, hidd
       </fieldset>
       {hiddenIds.length > 0 && <button type="button" disabled={readOnly}
         onClick={() => edit({ kind: 'hide', ids: hiddenIds, hidden: false })}>Show {hiddenIds.length} hidden item{hiddenIds.length === 1 ? '' : 's'}</button>}
+      <details className="hq-inspector-more">
+        <summary>Board shortcuts</summary>
+        <dl>
+          <Row label="Pan" value="Space + drag" />
+          <Row label="Extend selection" value="Shift + click or drag" />
+          <Row label="Rename" value="F2 or double-click" />
+          <Row label="Duplicate" value="⌘ / Ctrl + D" />
+          <Row label="Group" value="⌘ / Ctrl + G" />
+          <Row label="Ungroup" value="Shift + ⌘ / Ctrl + G" />
+          <Row label="Link on board" value="Select two, Shift + C" />
+          <Row label="Move 1 / 10" value="Arrows / Shift + arrows" />
+          <Row label="Resize" value="⌘ / Ctrl + arrows" />
+          <Row label="Keep proportions" value="Shift + corner drag" />
+          <Row label="Ignore snapping" value="Hold ⌘ / Ctrl while dragging" />
+          <Row label="Fit all / selection" value="Shift + 1 / 2" />
+        </dl>
+      </details>
     </section>;
   }
 
   const arrange = <fieldset disabled={readOnly} className="hq-inspector-actions">
     <legend>Arrange</legend>
-    {model.kind === 'multiple' && <div role="group" aria-label="Align">
-      {ALIGNMENTS.map(([alignment, text]) => <button key={alignment} type="button" onClick={() => edit({ kind: 'align', ids, alignment })}>Align {text.toLowerCase()}</button>)}
-    </div>}
-    {model.kind === 'multiple' && model.canDistribute && <div role="group" aria-label="Distribute">
-      <button type="button" onClick={() => edit({ kind: 'distribute', ids, axis: 'horizontal' })}>Distribute horizontally</button>
-      <button type="button" onClick={() => edit({ kind: 'distribute', ids, axis: 'vertical' })}>Distribute vertically</button>
-    </div>}
+    <ArrangeControls selection={selection} dispatch={dispatch} tools={tools ?? {
+      canAlign: model.kind === 'multiple' && model.canAlign,
+      canDistribute: model.kind === 'multiple' && model.canDistribute,
+      canSpace: model.kind === 'multiple' && model.locked === false,
+    }} />
     <div role="group" aria-label="Layer order">
       {ORDERS.map(([order, text]) => <button key={order} type="button" onClick={() => edit({ kind: 'reorder', ids, order })}>{text}</button>)}
     </div>
@@ -173,9 +203,8 @@ export function Inspector({ model, selection, gridSize, gridSnap, readOnly, hidd
     return <section className="hq-inspector" aria-label={label}>
       <h2>Artboard</h2>
       <label className="hq-inspector-field is-wide"><span>Name</span>
-        <input key={`${model.id}:${model.name}`} defaultValue={model.name} disabled={readOnly} aria-label="Artboard name"
-          onBlur={(event) => edit({ kind: 'rename-artboard', id: model.id, name: event.target.value })}
-          onKeyDown={(event) => { if (event.key === 'Enter') event.currentTarget.blur(); }} />
+        <LabelInput key={`${model.id}:${model.name}`} value={model.name} disabled={readOnly || model.locked} label="Artboard name"
+          onCommit={(name) => edit({ kind: 'rename', id: model.id, name })} />
       </label>
       <FrameFields id={model.id} frame={model.frame} disabled={readOnly || model.locked} edit={edit} />
       <dl><Row label="Contains" value={`${model.childCount} item${model.childCount === 1 ? '' : 's'}`} /></dl>
@@ -189,17 +218,12 @@ export function Inspector({ model, selection, gridSize, gridSnap, readOnly, hidd
   const viewport = model.details.find((detail) => detail.label === 'Viewport');
   const more = model.details.filter((detail) => detail !== viewport);
   return <section className="hq-inspector" aria-label={label}>
-    {preview && <div className="hq-inspector-preview">{preview}</div>}
-    <h2>{model.title}</h2>
+    <h2>Frame</h2>
+    <label className="hq-inspector-field is-wide"><span>Label</span>
+      <LabelInput key={`${model.id}:${model.label ?? model.title}`} value={model.label ?? model.title} disabled={readOnly || model.locked}
+        label="Frame label" allowEmpty onCommit={(name) => edit({ kind: 'rename', id: model.id, name })} />
+    </label>
     {model.sourceMessage && <p className="hq-inspector-warning" role="status">{model.sourceMessage}. The placement is kept.</p>}
-    <dl>
-      <Row label="Provider" value={model.providerLabel ?? model.ref.providerId} />
-      <Row label="Viewport" value={viewport?.value ?? (model.intrinsicSize ? `${model.intrinsicSize.width} × ${model.intrinsicSize.height}` : 'Unknown')} />
-      <Row label="Pinned revision" value={model.ref.revision} />
-      <Row label="Provenance" value={model.provenance ?? 'Unknown'} />
-      {model.artboardName && <Row label="Artboard" value={model.artboardName} />}
-    </dl>
-    {links && <ItemLinks id={model.id} inspection={links} />}
     <FrameFields id={model.id} frame={model.frame} disabled={readOnly || model.locked} edit={edit} />
     <fieldset disabled={readOnly}>
       <label className="hq-inspector-check"><input type="checkbox" checked={model.locked} onChange={(event) => edit({ kind: 'lock', ids, locked: event.target.checked })} /> Locked</label>
@@ -208,9 +232,18 @@ export function Inspector({ model, selection, gridSize, gridSnap, readOnly, hidd
         onClick={() => edit({ kind: 'set-frame', id: model.id, frame: { width: model.intrinsicSize!.width, height: model.intrinsicSize!.height } })}>Reset to intrinsic size</button>}
     </fieldset>
     {arrange}
+    {links && <ItemLinks id={model.id} inspection={links} />}
+    <dl>
+      {model.artboardName && <Row label="Artboard" value={model.artboardName} />}
+      <Row label="Provenance" value={model.provenance ?? 'Unknown'} />
+    </dl>
     <details className="hq-inspector-more">
       <summary>Source details</summary>
       <dl>
+        <Row label="Source" value={model.title} />
+        <Row label="Provider" value={model.providerLabel ?? model.ref.providerId} />
+        <Row label="Viewport" value={viewport?.value ?? (model.intrinsicSize ? `${model.intrinsicSize.width} × ${model.intrinsicSize.height}` : 'Unknown')} />
+        <Row label="Pinned revision" value={model.ref.revision} />
         <Row label="Kind" value={model.itemKind ?? 'Unknown'} />
         <Row label="Entity" value={model.ref.entityId} />
         {model.intrinsicSize && <Row label="Intrinsic size" value={`${model.intrinsicSize.width} × ${model.intrinsicSize.height}`} />}

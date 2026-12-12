@@ -24,6 +24,7 @@ export type LogOutcome = { readonly kind: 'undid' | 'redid'; readonly action: Lo
 
 export interface ActionLog {
   push(action: LoggedAction): void;
+  clearRedo(): void;
   /** Whether the newest thing that happened was a log entry rather than an arrangement edit. */
   canUndo(arrangementEdits: number): boolean;
   /** Whether the entry just undone is the next thing to redo, with no arrangement redo ahead of it. */
@@ -52,6 +53,7 @@ export function createActionLog(): ActionLog {
   }
 
   return {
+    clearRedo() { undone = []; },
     push(action) {
       done = [...done, action].slice(-ACTION_LOG_LIMIT);
       // A new edit ends the redo line, as it does in the arrangement's own history.

@@ -4,14 +4,17 @@ import { SecondaryBar, SecondaryPanel } from '../../../ui/src/secondary-panels.t
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState, type ReactNode } from 'react';
 import { Button, StatusIndicator, useToast } from '@hq/ui';
 import type { ConnectPort, RetargetChoices } from '../connect.ts';
-import type { CanvasId, CanvasStoragePort, IdPort, ProjectId } from '../contract.ts';
+import { artboardId, type CanvasId, type CanvasItemId, type CanvasStoragePort, type IdPort, type ProjectId } from '../contract.ts';
+import { layoutRoots } from '../arrangement.ts';
+import { versionChoices } from '../placement.ts';
 import { serializeSession, visibleArrangement, type CanvasSession, type CanvasState } from '../controller.ts';
 import { fallbackTitle, inspect } from '../inspector.ts';
-import { flowChipStates, resolveBeads, resolveLinks, resolveStubs, type CanvasBead, type CanvasFlowChip, type CanvasLink, type CanvasStub } from '../links.ts';
+import { connectionId, flowChipStates, resolveBeads, resolveLinks, resolveStubs, type CanvasBead, type CanvasFlowChip, type CanvasLink, type CanvasStub } from '../links.ts';
 import type { ProviderRegistry } from '../providers.ts';
-import { CanvasView, detectPlatform, faceBody, type CanvasItemRenderer } from './CanvasView.tsx';
+import { CanvasView, detectPlatform, type CanvasItemRenderer } from './CanvasView.tsx';
 import { Inspector, type LinkInspection } from './Inspector.tsx';
-import { Toolbar } from './Toolbar.tsx';
+import { AddItemPanel, Toolbar, duplicateSelection, placeBatch } from './Toolbar.tsx';
+import type { SelectionTools } from './ArrangeControls.tsx';
 import { useCanvasDocument, type SaveStatus } from './useCanvasDocument.ts';
 import { useConnect, type RetargetOffer } from './useConnect.ts';
 import type { RetargetChoice } from '../connect.ts';
@@ -28,6 +31,7 @@ export interface CanvasWorkspaceProps {
   /** Restored camera/selection after a domain switch (keep-alive). */
   readonly session?: CanvasSession;
   readonly onSessionChange?: (session: CanvasSession) => void;
+  readonly onOpenProjects?: () => void;
   /**
    * Links between screens, derived from a saved flow. Drawn between the placed items they join, selectable, and listed
    * in the inspector. They are never stored with the arrangement, and one whose end isn't on the board is left out.
@@ -41,7 +45,7 @@ export interface CanvasWorkspaceProps {
   readonly flows?: readonly CanvasFlowChip[];
   /**
    * How a link made on the board is written (into a saved flow, by the host). Absent when the board can't link, and the
-   * board then shows no link tool. The board stores nothing of a link itself.
+   * board then shows no saved-flow tool. A board-only connection never uses this port.
    */
   readonly connect?: ConnectPort;
 }
@@ -126,9 +130,15 @@ function SaveState({ status, retry }: { status: SaveStatus; retry: () => void })
  * Canvas workspace: toolbar, surface, inspector and save status. Root mounts
  * this with injected storage, providers and ids; it imports no other section.
  */
-export function CanvasWorkspace({ projectId, canvasId, storage, registry, ids, renderers, banner, session, onSessionChange, links: sourceLinks, beads: sourceBeads, stubs: sourceStubs, flows: sourceFlows, connect: connectPort }: CanvasWorkspaceProps) {
+export function CanvasWorkspace({ projectId, canvasId, storage, registry, ids, renderers, banner, session, onSessionChange, onOpenProjects, links: sourceLinks, beads: sourceBeads, stubs: sourceStubs, flows: sourceFlows, connect: connectPort }: CanvasWorkspaceProps) {
   const { state, dispatch: rawDispatch, status, retry } = useCanvasDocument(storage, canvasId, projectId, session);
   const registryVersion = useRegistryVersion(registry);
+  const catalog = useMemo(() => registry.catalog(projectId), [registry, projectId, registryVersion]);
+  const empty = !state.history.present.items.length && !state.history.present.artboards.length && !state.readOnly;
+  const choices = useMemo(() => empty ? versionChoices(state.history.present, catalog.flatMap((group) => group.items)) : null, [empty, catalog, state.history.present]);
+  const [choosing, setChoosing] = useState(false);
+  const stage = useRef<HTMLDivElement>(null);
+  useEffect(() => { if (!empty) setChoosing(false); }, [empty]);
   const platform = useMemo(detectPlatform, []);
   // Hosted in the Design chrome, the inspector is the chrome's one panel (and it is simply absent while that is hidden);
   // on its own, the canvas keeps a panel beside the surface.
@@ -141,22 +151,36 @@ export function CanvasWorkspace({ projectId, canvasId, storage, registry, ids, r
   const [spoken, setSpoken] = useState('');
   const announce = useCallback((text: string) => setSpoken((previous) => (previous === text ? `${text}\u00a0` : text)), []);
   const visible = useMemo(() => arrangement.items.filter((item) => !item.hidden), [arrangement]);
-  const nameOf = (id: string) => {
-    const placement = arrangement.items.find((item) => item.id === id);
+  const placements = useMemo(() => new Map(state.history.present.items.map((item) => [item.id as string, item])), [state.history.present.items]);
+  const titleOf = useCallback((id: string) => {
+    const placement = placements.get(id);
     if (!placement) return id;
+    if (placement.label) return placement.label;
     const description = registry.describe(placement.ref);
     return description.status === 'ready' ? description.descriptor.title : fallbackTitle(placement.ref);
-  };
+  }, [placements, registry, registryVersion]);
   // Toasts and announcements name a card by its view, not its full caption ("Cart (mobile)", not "Cart (mobile) · First pass (sample)").
-  const shortName = (id: string) => nameOf(id).split(' · ')[0] ?? nameOf(id);
-  const linking = useConnect({ port: connectPort, state, stateRef, dispatch: rawDispatch, placements: visible, titleOf: shortName, announce });
+  const shortName = (id: string) => titleOf(id).split(' · ')[0] ?? titleOf(id);
+  const [linkId, setLinkId] = useState<string | null>(null);
+  const linkOnBoard = useCallback((from: CanvasItemId, to: CanvasItemId) => {
+    const current = stateRef.current;
+    if (current.readOnly || current.gesture || from === to) return;
+    const board = current.history.present;
+    if (![from, to].every((id) => board.items.some((item) => item.id === id && !item.hidden))) return;
+    const existing = board.connections?.find((link) => link.from === from && link.to === to);
+    if (!existing) rawDispatch({ type: 'edit', edit: { kind: 'connection', from, to, label: 'Continue' } });
+    rawDispatch({ type: 'select', ids: [] });
+    setLinkId(connectionId({ from, to }));
+    announce(`${existing ? 'Selected' : 'Added'} board link from ${titleOf(from)} to ${titleOf(to)}. Saved flows are unchanged.`);
+  }, [announce, titleOf]);
+  const linking = useConnect({ port: connectPort, state, stateRef, dispatch: rawDispatch, placements: visible, titleOf: shortName, announce, linkOnBoard });
   // One Undo covers the arrangement and the links written into flows: every dispatch from the surface and toolbar goes through it.
   const dispatch = linking.dispatch;
   const model = useMemo(() => inspect(arrangement, state.selection, registry), [arrangement, state.selection, registry, registryVersion]);
 
   useEffect(() => {
-    if (status.kind !== 'loading') onSessionChange?.(serializeSession(state));
-  }, [state.camera, state.selection, state.focusId, status.kind]);
+    if (status.kind !== 'loading' && !state.gesture && !state.readOnly) onSessionChange?.(serializeSession(state));
+  }, [state.camera, state.selection, state.focusId, state.gesture, state.readOnly]);
 
   // Links follow their frames, so a drag moves them. One thing is selected at a time: a link, or items.
   const resolved = useMemo(() => resolveLinks(arrangement, sourceLinks ?? []), [arrangement, sourceLinks]);
@@ -173,16 +197,14 @@ export function CanvasWorkspace({ projectId, canvasId, storage, registry, ids, r
   const focused = chipStates.find((item) => item.chip.id === focusedFlow) ?? null;
   const focus = useMemo(() => (focused === null ? undefined : { flow: focused.chip.id, inside: new Set(focused.cards) }), [focused]);
   useEffect(() => { if (focusedFlow !== null && focused === null) setFocusedFlow(null); }, [focusedFlow, focused]);
-  const [linkId, setLinkId] = useState<string | null>(null);
-  const selectedLink = resolved.find((item) => item.link.id === linkId) ?? null;
-  useEffect(() => { if (state.selection.length > 0) setLinkId(null); }, [state.selection]);
-  const titleOf = (id: string) => {
-    const placement = arrangement.items.find((item) => item.id === id);
-    if (!placement) return id;
-    const description = registry.describe(placement.ref);
-    return description.status === 'ready' ? description.descriptor.title : fallbackTitle(placement.ref);
-  };
-  const inspection: LinkInspection | undefined = sourceLinks === undefined ? undefined : {
+  const selectedLink = !state.selection.length && linkId ? resolved.find((item) => item.link.id === linkId) ?? null : null;
+  useEffect(() => { if (linkId && !selectedLink) setLinkId(null); }, [linkId, selectedLink]);
+  const connection = selectedLink?.connection;
+  const deleteLink = connection ? () => {
+    dispatch({ type: 'edit', edit: { kind: 'connection', from: connection.from, to: connection.to, label: null } });
+    setLinkId(null);
+  } : undefined;
+  const inspection: LinkInspection = {
     all: resolved, selected: selectedLink, titleOf,
     onSelectLink: (id) => { setLinkId(id); if (id !== null) dispatch({ type: 'select', ids: [] }); },
     onSelectNode: (id) => { setLinkId(null); dispatch({ type: 'select', ids: [id] }); dispatch({ type: 'focus', id }); },
@@ -217,45 +239,99 @@ export function CanvasWorkspace({ projectId, canvasId, storage, registry, ids, r
     pendingPlacement.current = null;
     const { title, count, beside, before } = notice;
     const history = state.history;
-    if (count < 1 || history === before || history.past.at(-count) !== before.present) return;
+    if (count < 1 || history === before || history.past.at(-1) !== before.present) return;
+    const selected = stage.current?.querySelector<HTMLElement>('.hq-canvas [data-node-id][tabindex="0"]');
+    selected?.focus({ preventScroll: true });
     toast.show({ tone: 'success', title: beside !== undefined ? `Added “${title}” beside ${beside} (no room inside)` : count === 1 ? `Added “${title}” to the board` : `Added ${title}`,
       description: 'Selected and in view. Drag to place it.',
       action: { label: 'Undo', onAction: () => {
-        if (!linking.undoPlacement(history, count)) toast.show({ tone: 'info', title: 'This placement’s Undo has expired.' });
+        if (!linking.undoPlacement(history)) toast.show({ tone: 'info', title: 'This placement’s Undo has expired.' });
       } } });
   }, [state.history, linking.undoPlacement, toast]);
 
-  // The selected item's capture, drawn small by the same renderer as its frame.
-  const preview = useMemo(() => {
-    if (model.kind !== 'item') return null;
-    const placement = arrangement.items.find((item) => item.id === model.id);
-    const description = placement ? registry.describe(placement.ref) : null;
-    const renderer = placement ? renderers?.[placement.ref.providerId] : undefined;
-    return placement && description?.status === 'ready' && renderer ? faceBody(renderer(description.descriptor, placement)) : null;
-  }, [model, arrangement, registry, renderers, registryVersion]);
+  const duplicate = () => duplicateSelection(state, dispatch, ids, placed);
+  const roots = useMemo(() => layoutRoots(state.history.present, state.selection), [state.history.present, state.selection]);
+  const editable = roots.every((node) => !node.locked);
+  const from = placements.get(state.selection[0] ?? '');
+  const to = placements.get(state.selection[1] ?? '');
+  const linkTitle = useMemo(() => from && to && state.selection.length === 2
+    ? `${titleOf(from.id)} → ${titleOf(to.id)} · Board only` : '', [from, to, state.selection.length, titleOf]);
+  const board = roots.length === 1 && roots[0] && 'name' in roots[0] ? roots[0] : null;
+  const tools: SelectionTools = {
+    canAlign: (roots.length >= 2 && roots.some((node) => !node.locked)) || (model.kind === 'item' && !!model.artboardName && !model.locked),
+    canDistribute: roots.length >= 3 && editable,
+    canSpace: roots.length >= 2 && editable,
+    ...(roots.length >= 2 && editable && roots.every((node) => 'ref' in node && !node.hidden) ? {
+      group: () => dispatch({ type: 'edit', edit: { kind: 'group', ids: state.selection, id: artboardId(ids.next('artboard')), name: `Group ${arrangement.artboards.length + 1}` } }),
+    } : {}),
+    ...(board && !board.locked && state.history.present.items.some((item) => item.artboardId === board.id) ? {
+      ungroup: () => dispatch({ type: 'edit', edit: { kind: 'ungroup', id: board.id } }),
+    } : {}),
+    ...(state.selection.length === 2 && from && to && !from.hidden && !to.hidden ? {
+      link: () => linkOnBoard(from.id, to.id), linkTitle,
+    } : {}),
+  };
 
   const inspector = <Inspector model={model} selection={state.selection} gridSize={arrangement.grid.size} gridSnap={arrangement.grid.snap}
-    readOnly={state.readOnly} hiddenIds={arrangement.items.filter((item) => item.hidden).map((item) => item.id)} preview={preview} dispatch={dispatch}
-    {...(inspection ? { links: inspection } : {})} {...(slot !== undefined ? { label: 'Selection' } : {})} />;
+    readOnly={state.readOnly} hiddenIds={arrangement.items.filter((item) => item.hidden).map((item) => item.id)} tools={tools} dispatch={dispatch}
+    links={inspection} {...(slot !== undefined ? { label: 'Selection' } : {})} />;
 
   return <div className="hq-canvas-workspace" onKeyDownCapture={(event) => {
+    if (event.nativeEvent.isComposing || event.target instanceof HTMLInputElement || event.target instanceof HTMLTextAreaElement) return;
+    if (event.key === 'Escape' && choosing) { event.preventDefault(); event.stopPropagation(); setChoosing(false); return; }
     // Escape leaves focus first, unless a link is being made (that Escape cancels the link).
-    if (event.key === 'Escape' && focusedFlow !== null && !linking.linking && !linking.armed && !linking.choice) { event.stopPropagation(); event.preventDefault(); setFocusedFlow(null); announce('Left focus.'); }
+    if (event.key === 'Escape' && focusedFlow !== null && !state.gesture && !linking.linking && !linking.armed && !linking.choice && !linking.offer) {
+      event.stopPropagation(); event.preventDefault(); setFocusedFlow(null); announce('Left focus.'); return;
+    }
+    if (state.readOnly || state.gesture || linking.linking || !(event.target as Element).closest('.hq-canvas')) return;
+    const mod = platform === 'mac' ? event.metaKey : event.ctrlKey;
+    const key = event.key.toLowerCase();
+    const command = mod && !event.altKey && key === 'd' && !event.shiftKey && state.selection.length ? duplicate
+      : mod && !event.altKey && key === 'g' ? (event.shiftKey ? tools.ungroup : tools.group)
+        : !mod && !event.altKey && event.shiftKey && key === 'c' ? tools.link
+          : key === 'delete' || key === 'backspace' ? deleteLink : undefined;
+    if (command) { event.preventDefault(); event.stopPropagation(); if (!event.repeat) command(); }
   }}>
     <SecondaryBar name="canvas-tools" label="Canvas tools"><Toolbar state={state} dispatch={dispatch} registry={registry} projectId={projectId} ids={ids} platform={platform} onPlaced={placed}
+      tools={tools} inspectorVisible={!!slot?.element} catalog={catalog} onDuplicate={duplicate} {...(deleteLink ? { onDeleteLink: deleteLink } : {})}
       extraUndo={linking.canUndo} extraRedo={linking.canRedo}
       {...(chipStates.length > 0 ? { flows: { chips: chipStates.map((item) => ({ id: item.chip.id, title: item.chip.title, placed: item.placed, total: item.total, issues: item.chip.issues, focused: item.chip.id === focusedFlow, ...(item.chip.open ? { open: item.chip.open } : {}) })), onFocus: (id: string) => { setFocusedFlow(id === focusedFlow ? null : id); announce(id === focusedFlow ? 'Left focus.' : `Focused on ${chipStates.find((item) => item.chip.id === id)?.chip.title ?? 'the flow'}. Escape leaves focus.`); } } } : {})} {...(linking.enabled ? { linkTool: { armed: linking.armed, onToggle: linking.toggleArmed } } : {})} /></SecondaryBar>
     {focused !== null && <div className="hq-canvas-focus-banner" role="status"><strong>Focused on {focused.chip.title}</strong><span> · {focused.total} {focused.total === 1 ? 'screen' : 'screens'} · Esc to leave</span></div>}
     {banner && <div className="hq-canvas-banner">{banner}</div>}
     <div className="hq-canvas-body">
-      <CanvasView state={state} dispatch={dispatch} registry={registry} platform={platform} renderers={renderers} settled={status.kind !== 'loading'}
-        links={resolved} beads={beads} stubs={stubs} {...(linking.view ? { connect: linking.view } : {})} {...(focus ? { focus } : {})} selectedLinkId={selectedLink?.link.id ?? null} onSelectLink={setLinkId} />
-      {linking.offer !== null && <RetargetPanel offer={linking.offer} onApply={linking.applyRetarget} onCancel={linking.cancelRetarget} />}
-      {linking.choice !== null && <FlowChooser choice={linking.choice} titleOf={nameOf} onChoose={linking.choose} onCancel={linking.cancelChoice} />}
+      <div className="hq-canvas-stage" ref={stage}>
+        <CanvasView state={state} dispatch={dispatch} registry={registry} registryVersion={registryVersion} platform={platform} renderers={renderers} settled={status.kind !== 'loading'}
+          links={resolved} beads={beads} stubs={stubs} {...(linking.view ? { connect: linking.view } : {})} {...(focus ? { focus } : {})} selectedLinkId={selectedLink?.link.id ?? null} onSelectLink={setLinkId} />
+        {empty && choices && <section className="hq-canvas-empty" data-choosing={choosing || undefined} aria-label="Start a board"
+          onKeyDown={(event) => { if (event.key === 'Escape') { event.stopPropagation(); setChoosing(false); } }}>
+          {choosing ? <>
+            <div className="hq-canvas-empty-header"><h2>Choose versions</h2><Button size="sm" variant="ghost" onClick={() => setChoosing(false)}>Cancel</Button></div>
+            <AddItemPanel catalog={catalog} state={state} onPick={(item) => placeBatch(state, dispatch, ids, [item], placed)}
+              onBatch={(items) => placeBatch(state, dispatch, ids, items, placed)} />
+          </> : <>
+            <h2>{choices.latest.length ? 'Start with project views' : 'Start a board'}</h2>
+            <p>{choices.latest.length ? 'Place the newest version of each view, or pick revisions to compare.' : 'Add a version from Projects or use the toolbar to add an artboard.'}</p>
+            <div className="hq-canvas-start-actions">
+              {choices.latest.length > 0 && <Button variant="primary" size="sm" onClick={() => placeBatch(state, dispatch, ids, choices.latest, placed)}>Add latest versions ({choices.latest.length})</Button>}
+              {!choices.latest.length && onOpenProjects && <Button variant="primary" size="sm" onClick={onOpenProjects}>Open Projects</Button>}
+              {catalog.some((group) => group.items.length > 0) && <Button variant="ghost" size="sm" onClick={() => setChoosing(true)}>{choices.latest.length ? 'Choose versions' : 'Browse items'}</Button>}
+            </div>
+          </>}
+        </section>}
+        {linking.offer !== null && <RetargetPanel offer={linking.offer} onApply={linking.applyRetarget} onCancel={linking.cancelRetarget} />}
+        {linking.choice !== null && <FlowChooser choice={linking.choice} titleOf={titleOf} onChoose={linking.choose} onCancel={linking.cancelChoice} />}
+      </div>
       {slot === undefined ? <SecondaryPanel name="canvas-inspector" label="Canvas inspector" initial={256}>{inspector}</SecondaryPanel>
         : slot.element === null ? null : createPortal(inspector, slot.element)}
     </div>
-    <div className="hq-canvas-status" data-status={status.kind}><SaveState status={status} retry={retry} /></div>
+    <div className="hq-canvas-status" data-status={status.kind}>
+      <SaveState status={status} retry={retry} />
+      <span className="hq-canvas-hint">{state.gesture?.kind === 'resize' ? 'Shift keeps proportions · Esc cancels'
+        : state.gesture?.kind === 'move' ? `Hold ${platform === 'mac' ? '⌘' : 'Ctrl'} to ignore snapping`
+          : selectedLink ? (connection ? 'Board link · Delete to remove' : 'Saved flow link')
+            : state.selection.length > 1 ? `${state.selection.length} selected · Shift + 2 to fit`
+              : state.selection.length === 1 ? 'F2 to name · Shift + 2 to fit' : 'Space + drag to pan · Shift + 1 to fit'}</span>
+    </div>
     <div className="hq-sr-only" role="status" aria-live="polite" data-hq-canvas-live>{spoken}</div>
   </div>;
 }

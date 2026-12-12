@@ -6,6 +6,7 @@
 export * from './contract.ts';
 export * from './geometry.ts';
 export * from './arrangement.ts';
+export * from './copies.ts';
 export * from './snap.ts';
 export * from './history.ts';
 export * from './input.ts';

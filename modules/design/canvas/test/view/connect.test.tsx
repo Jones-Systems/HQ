@@ -173,6 +173,24 @@ describe('which flow, and what can go wrong', () => {
     expect(live()).toBe('Nothing was linked.');
   });
 
+  it('offers a separate board-only link after a missing flow and waits for an explicit choice', async () => {
+    const { calls } = setup({ result: () => ({ status: 'not-in-a-flow', message: 'This screen has no flow.' }) });
+    await ready();
+    select(A);
+    press('c');
+    press('Enter');
+    await waitFor(() => expect(toasts()).toContain('This screen has no flow.'));
+    expect(surface().querySelector('.hq-canvas-link')).toBeNull();
+    const notice = toastStore.getSnapshot().find((item) => item.title === 'This screen has no flow.')!;
+    expect(notice.action?.label).toBe('Link on board');
+    act(() => notice.action!.onAction());
+    expect(surface().querySelector('.hq-canvas-link')).not.toBeNull();
+    expect(calls.link).toHaveLength(1);
+    fireEvent.click(screen.getByRole('button', { name: 'Undo' }));
+    expect(surface().querySelector('.hq-canvas-link')).toBeNull();
+    expect(calls.undo).toHaveLength(0);
+  });
+
   it('says why when the screen is in no flow, or the write is refused, and does not claim a link', async () => {
     const results: ConnectResult[] = [
       { status: 'not-in-a-flow', message: 'Home v1 isn’t in a flow yet. Add it to one in Flows, then link it here.' },
@@ -234,6 +252,20 @@ describe('one Undo across the board and the flows', () => {
     expect(placedNode(B)!.style.left).toBe(original);
     press('z', { ctrlKey: true, shiftKey: true });
     expect(placedNode(B)!.style.left).toBe(moved);
+  });
+
+  it('ends the flow redo path when a new board edit starts a branch', async () => {
+    const { calls } = await linkOnce();
+    fireEvent.click(undoButton());
+    await waitFor(() => expect(live()).toBe('Undid: linked Home v1 to Home v2'));
+    select(B);
+    press('ArrowRight');
+    fireEvent.click(undoButton());
+    expect(screen.getByRole('button', { name: 'Redo' }).getAttribute('aria-disabled')).toBeNull();
+    const left = placedNode(B)!.style.left;
+    fireEvent.click(screen.getByRole('button', { name: 'Redo' }));
+    expect(placedNode(B)!.style.left).not.toBe(left);
+    expect(calls.redo).toEqual([]);
   });
 
   it('the toast’s Undo undoes its own link', async () => {
