@@ -37,7 +37,7 @@ afterEach(() => {
 
 const user = () => userEvent.setup();
 const rail = () => within(screen.getByRole('navigation', { name: 'Domains' }));
-const workNav = () => within(screen.getByRole('navigation', { name: 'Work' }));
+const workNav = () => within(screen.getByRole('navigation', { name: 'Work sections' }));
 const main = () => screen.getByRole('main');
 const scroller = () => main().querySelector<HTMLElement>('.wd-scroll')!;
 const filters = () => within(screen.getByRole('group', { name: 'Filter planning' }));
@@ -61,7 +61,7 @@ async function roundTrip(check: () => Promise<void> | void) {
   await switchDomain('Design');
   expect(await screen.findByRole('navigation', { name: 'Design' })).toBeTruthy();
   await switchDomain('Social');
-  expect(screen.queryByRole('navigation', { name: 'Work' })).toBeNull();
+  expect(screen.queryByRole('navigation', { name: 'Work sections' })).toBeNull();
   await switchDomain('Work');
   const after = main().firstElementChild;
   expect(after).not.toBe(before);

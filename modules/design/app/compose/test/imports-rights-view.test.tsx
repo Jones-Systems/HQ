@@ -16,6 +16,7 @@ import { listRecords } from '../../../imports/src/importer.ts';
 import { projectId as importsProjectId } from '../../../imports/src/contract.ts';
 import * as imageTools from '../../sections/references/images.ts';
 import { createTransportDouble } from './bridge-double.ts';
+import { withDesktopCatalog } from './content-fixtures.ts';
 import { createImportsDouble } from './imports-bridge-double.ts';
 
 beforeEach(() => vi.stubGlobal('crypto', webcrypto));
@@ -92,6 +93,7 @@ it.each(['licensed', 'permission', 'public-domain'] as const)('permits an explic
 const active = { id: 'current-design', name: 'Current Design' };
 function realPickerFixture(access: () => unknown = () => enabled) {
   const double = createImportsDouble();
+  vi.stubGlobal('hqServices', { design: withDesktopCatalog(double.transport) });
   double.failWith((route) => route === 'design.capabilities' ? { ok: true, value: access() } : undefined);
   double.setPick({ status: 'picked', files: [
     { name: 'First.png', mediaType: 'image/png', bytes: syntheticPng(41) },

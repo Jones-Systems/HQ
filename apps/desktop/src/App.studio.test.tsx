@@ -4,6 +4,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testi
 import { createDesignComposition } from '../../../modules/design/app/index.ts';
 import { createBridgeWorkspaceDocuments } from '../../../modules/design/app/compose/bridge-documents.ts';
 import { createMemoryTransport } from '../../../modules/design/app/compose/sample/memory-transport.ts';
+import { withDesktopCatalog } from '../../../modules/design/app/compose/test/content-fixtures.ts';
 import { SAMPLE_PROJECT } from '../../../modules/design/app/compose/sample/index.ts';
 import { PresentationShell } from './PresentationShell';
 import { navigationKey } from './state';
@@ -14,12 +15,7 @@ const stored = () => JSON.parse(window.localStorage.getItem(navigationKey('hq-lo
 
 async function mount() {
   const memory = createMemoryTransport();
-  const design = {
-    call: async (route: string, params: unknown) => route === 'catalog.roots'
-      ? { ok: true, value: [] }
-      : (memory.transport as { call: (route: string, params: unknown) => Promise<unknown> }).call(route, params),
-  };
-  vi.stubGlobal('hqServices', { design });
+  vi.stubGlobal('hqServices', { design: withDesktopCatalog(memory.transport) });
   const { designDomain, designNavigation } = createDesignComposition({
     documents: createBridgeWorkspaceDocuments(memory.transport), sources: { list: async () => [] },
   }, { projectFirst: true });
