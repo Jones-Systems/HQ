@@ -191,6 +191,9 @@ export function InteractivePanel({ context: shell, navigate }: Pick<DesignSectio
     setProblem('');
     try {
       const enrolled = await projectPreviews.saveBinding(source, projectId);
+      // Refresh invalidates the prior selection. Keep the verified source’s
+      // picker mounted while the new destination is checked and selected.
+      setRepair(enrolled);
       await interactive.refresh();
       if (!panel.current) return;
       const latest = interactive.snapshot();
@@ -200,9 +203,9 @@ export function InteractivePanel({ context: shell, navigate }: Pick<DesignSectio
         setProblem('The destination was saved. Refresh sources to check it before opening.');
         return;
       }
-      setRepair(null);
       setChoice(null);
       await interactive.select(item);
+      setRepair(null);
     } catch {
       setChoice(null);
       setProblem('Couldn’t confirm the change. Check the current destination before trying again.');

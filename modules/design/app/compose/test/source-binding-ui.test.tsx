@@ -49,6 +49,7 @@ it('shows the exact selection, applies a choice only on confirmation and recheck
   };
   const linked = async (id: string) => {
     await waitFor(() => {
+      expect(screen.getByRole('combobox', { name: 'Save captures to' })).toBe(destination);
       expect(destination.value).toBe(id);
       expect(workspace.activeProject.current()?.id).toBe(id || entry.sourceProjectId);
       expect(button('Open live preview').disabled).toBe(false);
