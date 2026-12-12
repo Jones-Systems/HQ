@@ -6,11 +6,9 @@ import type { DesignStorageResult } from '@hq/contracts/services';
 import { jsonStore, type JsonStore } from '../jones-code/storage.js';
 import { boundedResponse, type FetchPort } from '../jones-code/wire.js';
 import { hash } from '../jones-code/receiver.js';
-import { previewTarget } from '../preview/policy.js';
 import { keys, record } from '../services.js';
 import type { GenerationConsumer } from './generations/index.js';
-interface Source extends SourceStatus { readonly base?: string; readonly snapshot?: CatalogSnapshot; readonly active: boolean }
-interface State { readonly schema: 'hq.sources/v2'; readonly sources: readonly Source[] }
+import { boundedRegistry, galleryBase, MAX_ACTIVE, MAX_REGISTRY_BYTES, mergeSnapshot, restoreRegistry, withoutInventory, type Source, type State } from './registry.js';
 export interface RegistryMappers {
   gallery(input: { manifestBytes: Uint8Array; files: Record<string, Uint8Array>; baseUrl: string; complete: boolean }, context: unknown): Promise<CatalogSnapshot>;
   jones(input: unknown, context: unknown, coverage: { complete: boolean }): Promise<CatalogSnapshot>;
@@ -46,16 +44,44 @@ export function createSourceHost(options: {
   async function load(): Promise<State> {
     if (state) return state;
     const saved = await store.read();
-    if (saved && (saved.schema !== 'hq.sources/v2' || !Array.isArray(saved.sources) || saved.sources.length > 32 || saved.sources.some(s => !Number.isSafeInteger(s.generation) || s.generation < 0))) throw Error('Registry unavailable');
-    const legacy = !saved ? await preserveLegacyCatalog(options.userData) : null;
+    if (saved !== null) {
+      state = restoreRegistry(saved);
+      return state;
+    }
+    const legacy = await preserveLegacyCatalog(options.userData);
     const migrated: Source[] = legacy && record(legacy.root) && typeof legacy.root.rootId === 'string' ? [{ sourceId: 'local-catalog', kind: 'local', label: 'Local projects', hostId: 'laptop-local', rootId: legacy.root.rootId, state: 'not-configured', generation: Number(legacy.generation), lastSuccessAt: null, active: true }] : [];
-    state = saved ?? { schema: 'hq.sources/v2', sources: migrated };
-    if (!saved) await store.write(state);
-    return state;
+    return persist({ schema: 'hq.sources/v2', sources: migrated });
   }
-  async function persist(next: State) { await store.write(next); state = next; }
+  async function persist(candidate: State) {
+    const next = boundedRegistry(candidate);
+    if (Buffer.byteLength(JSON.stringify(next)) > MAX_REGISTRY_BYTES) throw Error('Registry oversized');
+    try { await store.write(next); }
+    catch (error) { state = undefined; throw error; }
+    state = next;
+    return next;
+  }
   async function replace(source: Source) { const current = await load(); await persist({ ...current, sources: [...current.sources.filter(s => s.sourceId !== source.sourceId), source] }); }
-  const statuses = (): SourceStatus[] => (state?.sources ?? []).filter(s => s.active).map(({ sourceId, kind, label, hostId, rootId, state, generation, lastSuccessAt, detail }) => ({ sourceId, kind, label, hostId, rootId, state, generation, lastSuccessAt, ...(detail ? { detail } : {}) }));
+  function selectedRoot(result: DesignStorageResult<unknown>): string | null {
+    if (!result.ok || !Array.isArray(result.value) || result.value.length > 1) throw Error('Unknown local selection');
+    if (!result.value.length) return null;
+    const root: unknown = result.value[0];
+    if (!record(root) || typeof root.rootId !== 'string' || !root.rootId) throw Error('Unknown local selection');
+    return root.rootId;
+  }
+  const localRoot = async () => selectedRoot(await options.catalog.call('catalog.roots', {}));
+  async function visibleSources() {
+    const active = (await load()).sources.filter(s => s.active);
+    const local = active.find(s => s.kind === 'local');
+    // Design can independently replace or forget the shared native selection.
+    if (local && (await localRoot().catch(() => null)) !== local.rootId) {
+      return active.map(s => s === local ? withoutInventory(s, 'Check the selected local projects folder.') : s);
+    }
+    return active;
+  }
+  async function statuses(): Promise<SourceStatus[]> {
+    return (await visibleSources()).map(({ sourceId, kind, label, hostId, rootId, state, generation, lastSuccessAt, detail }) =>
+      ({ sourceId, kind, label, hostId, rootId, state, generation, lastSuccessAt, ...(detail ? { detail } : {}) }));
+  }
   async function bytes(url: URL) {
     const response = await (options.fetch ?? fetch)(url, { redirect: 'error', signal: AbortSignal.timeout(20000), headers: { accept: 'application/json' } });
     if (!response.ok) { await response.body?.cancel(); throw Error('Gallery unavailable'); }
@@ -63,18 +89,16 @@ export function createSourceHost(options: {
   }
   async function refresh(source: Source) {
     if (source.generation === Number.MAX_SAFE_INTEGER) throw Error('Generation exhausted');
-    const next: Source = { ...source, generation: source.kind === 'local' ? source.generation : source.generation + 1, state: source.snapshot ? 'stale' : 'unavailable' };
+    const cached = source.snapshot && source.state !== 'unavailable';
+    const next: Source = { ...source, generation: source.kind === 'local' ? source.generation : source.generation + 1,
+      state: cached ? 'stale' : 'unavailable', detail: cached ? 'Refresh incomplete. Showing the last successful catalog.' : 'No catalog available.' };
     await replace(next);
+    let snapshot: CatalogSnapshot;
     try {
-      let snapshot: CatalogSnapshot; let rootId = source.rootId;
       if (source.kind === 'local') {
-        const before = await options.catalog.call('catalog.roots', {});
-        if (!before.ok || !Array.isArray(before.value) || before.value.length !== 1) throw Error('Local root unavailable');
-        rootId = String((before.value[0] as { rootId: string }).rootId);
+        if (await localRoot() !== source.rootId) throw Error('Local selection changed');
         const value = await options.catalog.call('catalog.snapshot', {}); if (!value.ok) throw Error('Local source unavailable'); snapshot = value.value as CatalogSnapshot;
-        if (snapshot.generation <= source.generation) throw Error('Generation mismatch');
-        const after = await options.catalog.call('catalog.roots', {});
-        if (!after.ok || !Array.isArray(after.value) || (after.value[0] as { rootId?: string } | undefined)?.rootId !== rootId) throw Error('Local selection changed');
+        if (await localRoot() !== source.rootId) throw Error('Local selection changed');
       } else {
         const context = { hostId: source.hostId, rootId: source.rootId, generation: next.generation, observedAt: new Date().toISOString(), hostFingerprint: `sha256:${hash(source.hostId)}` };
         const mappers = await (options.mappers ?? emittedMappers)();
@@ -88,20 +112,23 @@ export function createSourceHost(options: {
           for (const path of selected) { const part = await bytes(new URL(path, base)); total += part.length; if (total > 16 * 1024 * 1024) throw Error('Registry oversized'); files[path] = part; }
           snapshot = await mappers.gallery({ manifestBytes, files, baseUrl: base.href, complete: selected.includes('data/gallery-index.json') && selected.every(path => files[path] !== undefined) }, context);
         } else {
-          const identity = await options.jones.environment(source.hostId); if (identity.hostId !== source.hostId) throw Error('Host identity changed');
+          const identity = await options.jones.environment(source.hostId);
+          if (identity.hostId !== source.hostId || (source.snapshot?.hostFingerprint && source.snapshot.hostFingerprint !== identity.fingerprint)) {
+            return replace({ ...next, state: 'unavailable', detail: 'Jones identity changed. Reconnect the enrolled environment.' });
+          }
           const value = await options.jones.projects(source.hostId);
           snapshot = await mappers.jones(value, { ...context, hostFingerprint: identity.fingerprint }, { complete: record(value) && value.nextCursor === null });
+          if (snapshot.hostFingerprint !== undefined && snapshot.hostFingerprint !== identity.fingerprint) throw Error('Host identity changed');
+          snapshot = { ...snapshot, hostFingerprint: identity.fingerprint };
         }
       }
-      if (!snapshot.complete && source.snapshot) {
-        const merged = new Map(source.snapshot.entries.map(entry => [entry.sourceProjectId, entry]));
-        for (const entry of snapshot.entries) merged.set(entry.sourceProjectId, entry);
-        snapshot = { ...snapshot, entries: [...merged.values()] };
-      }
-      await replace({ ...next, rootId, snapshot, generation: snapshot.generation, state: snapshot.complete ? 'ready' : 'partial', lastSuccessAt: snapshot.observedAt, detail: snapshot.complete ? undefined : 'Partial inventory; prior entries retained' });
+      snapshot = mergeSnapshot(next, snapshot);
     } catch {
-      await replace({ ...next, state: source.snapshot ? 'stale' : 'unavailable', detail: 'Refresh unavailable; last successful catalog retained' });
+      // The reservation already records the failed attempt and any safe last-good inventory.
+      return;
     }
+    await replace({ ...next, snapshot, generation: snapshot.generation, state: snapshot.complete ? 'ready' : 'partial',
+      lastSuccessAt: snapshot.observedAt, detail: snapshot.complete ? undefined : 'Partial inventory. Refresh to check for more projects.' });
   }
   return {
     ...(generations ? { generations: {
@@ -120,38 +147,55 @@ export function createSourceHost(options: {
       if (!valid) return { ok: false, kind: 'invalid' };
       return exclusive(async () => {
         try {
-          await load();
+          const { sources } = await load();
           if (route === 'list') {
             const entries: SourceCatalogItem[] = [];
-            for (const source of state!.sources) if (source.active && source.snapshot) for (const entry of source.snapshot.entries) entries.push({ entry, hostLabel: source.label, freshness: source.state });
-            return { ok: true, value: entries };
+            for (const source of await visibleSources()) {
+              if (!source.snapshot || !['ready', 'partial', 'stale'].includes(source.state)) continue;
+              // The interactive picker disables offline items. Preserve the verified
+              // metadata for cached display without offering a stale launch.
+              const freshness = source.state === 'stale' ? 'offline' : source.state;
+              for (const entry of source.snapshot.entries) entries.push({ entry, hostLabel: source.label, freshness });
+            }
+            return { ok: true, value: structuredClone(entries) };
           }
-          if (route === 'status') return { ok: true, value: statuses() };
+          if (route === 'status') return { ok: true, value: await statuses() };
+          const full = sources.filter(s => s.active).length >= MAX_ACTIVE;
           if (route === 'chooseLocal') {
-            const chosen = await options.catalog.call('catalog.chooseRoot', {});
-            if (!chosen.ok) return { ok: false, kind: 'unavailable' };
-            const roots = chosen.value as { rootId: string; label: string }[];
-            if (roots.length) {
-              const previous = state!.sources.find(s => s.kind === 'local');
-              const source: Source = { sourceId: 'local-catalog', kind: 'local', label: 'Local projects', hostId: 'laptop-local', rootId: roots[0]!.rootId, state: 'not-configured', generation: previous?.generation ?? 0, lastSuccessAt: previous?.lastSuccessAt ?? null, active: true, ...(previous?.snapshot ? { snapshot: previous.snapshot } : {}) };
-              await replace(source); await refresh(source);
+            const previous = sources.find(s => s.kind === 'local');
+            if (full && !previous?.active) return { ok: false, kind: 'invalid' };
+            const rootId = selectedRoot(await options.catalog.call('catalog.chooseRoot', {}));
+            if (rootId) {
+              await refresh(previous?.active && previous.rootId === rootId ? previous : {
+                sourceId: 'local-catalog', kind: 'local', label: 'Local projects', hostId: 'laptop-local', rootId,
+                state: 'not-configured', generation: previous?.generation ?? 0, lastSuccessAt: null, active: true,
+              });
             }
           } else if (route === 'enrollGallery' || route === 'enrollJones') {
-            if (typeof p.label !== 'string' || !p.label.trim() || p.label.length > 160 || state!.sources.filter(s => s.active).length >= 32) return { ok: false, kind: 'invalid' };
+            if (typeof p.label !== 'string' || !p.label.trim() || p.label.length > 160) return { ok: false, kind: 'invalid' };
             let base: string | undefined; let hostId: string;
             if (route === 'enrollGallery') {
-              const target = previewTarget(p.baseUrl); if (!target || !target.pathname.endsWith('/') || target.search || target.hash) return { ok: false, kind: 'invalid' };
+              const target = galleryBase(p.baseUrl); if (!target) return { ok: false, kind: 'invalid' };
               base = target.href; hostId = `gallery:${randomUUID()}`;
             } else hostId = (await options.jones.environment()).hostId;
-            const previous = state!.sources.find(s => route === 'enrollGallery' ? s.kind === 'gallery' && s.base === base : s.kind === 'jones' && s.hostId === hostId);
-            const source: Source = previous ? { ...previous, label: p.label, active: true } : { sourceId: randomUUID(), kind: route === 'enrollGallery' ? 'gallery' : 'jones', label: p.label, hostId, rootId: randomUUID(), generation: 0, lastSuccessAt: null, state: 'not-configured', active: true, ...(base ? { base } : {}) };
-            await replace(source); await refresh(source);
+            const previous = sources.find(s => route === 'enrollGallery' ? s.kind === 'gallery' && s.base === base : s.kind === 'jones' && s.hostId === hostId);
+            if (full && !previous?.active) return { ok: false, kind: 'invalid' };
+            await refresh(previous ? { ...previous, label: p.label, active: true } : {
+              sourceId: randomUUID(), kind: route === 'enrollGallery' ? 'gallery' : 'jones', label: p.label,
+              hostId, rootId: randomUUID(), generation: 0, lastSuccessAt: null, state: 'not-configured', active: true, ...(base ? { base } : {}),
+            });
           } else {
-            const source = state!.sources.find(s => s.sourceId === p.sourceId && s.active); if (!source) return { ok: false, kind: 'stale' };
+            const source = sources.find(s => s.sourceId === p.sourceId && s.active); if (!source) return { ok: false, kind: 'stale' };
             if (route === 'refresh') await refresh(source);
-            else { if (source.kind === 'local') { const forgotten = await options.catalog.call('catalog.forget', {}); if (!forgotten.ok) return { ok: false, kind: 'unavailable' }; } await replace({ ...source, active: false }); }
+            else {
+              if (source.kind === 'local' && await localRoot() === source.rootId) {
+                const forgotten = await options.catalog.call('catalog.forget', {});
+                if (!forgotten.ok) return { ok: false, kind: 'unavailable' };
+              }
+              await replace({ ...source, active: false });
+            }
           }
-          return { ok: true, value: statuses() };
+          return { ok: true, value: await statuses() };
         } catch { return { ok: false, kind: 'unavailable' }; }
       });
     },
