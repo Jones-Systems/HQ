@@ -5759,6 +5759,7 @@
     "modules/design/app/compose/discovery-auto-refresh.ts",
     "apps/desktop/electron/main.ts",
     "apps/desktop/electron/catalog-host.ts",
+    "apps/desktop/electron/sources/host.ts",
     "modules/design/app/compose/views/EnrolledSourceDetails.tsx",
     "modules/design/app/compose/views/EnrolledSources.tsx",
     "modules/design/app/compose/enrolled-catalog-service.ts",
@@ -5824,7 +5825,7 @@
     "Source information shows the root, revision and last successful read when available",
     "Scan newer complete builds first within the read budget. After Stop syncing, choosing New project reserves a fresh destination and leaves earlier captures alone",
     "With no enrolled projects or local root, Reload saved sources moves into Repository folders. Failed reads keep retry controls visible",
-    "Refresh verifies local card images. Replacing or forgetting a folder withdraws its previews, including in-flight reads. Seeing a preview does not import it or enable launch"
+    "Refresh verifies local card images. A source change, failed scan, replacement or removal withdraws prior previews, including pending reads. Only a successful Design scan can supply them again. Cancel or reselect the same folder to keep the selection. An image grants no import or launch"
    ],
    "keyboard": [],
    "shared": [

@@ -31,15 +31,20 @@ export async function localFolderScenario(context) {
       return true;
     })()`), true, `${label} reachable before activation`);
   }
-  async function refreshFolders() {
+  async function showFolders() {
     await context.domain('Design');
     await activate(`${repositories} > summary`, 'Repository folders');
+  }
+  async function refreshFolders() {
+    await showFolders();
     await activate(`${folders} button`, 'Refresh');
   }
   async function checkCards(withPreview) {
+    await context.until(() => ui.evaluate(`${tiles}.length === ${fixture.eligible.length}`), 'cached local folder cards');
     assert.equal(await ui.evaluate(`(${reveal})(${alpha})`), true, 'Alpha-preview tile visible in the gallery');
     await context.until(() => ui.evaluate(`${alpha}?.closest('.hqp-cell[data-visible="true"]') &&
-      ${tiles}.every(tile => tile.querySelector('.hqp-frame-empty, img.hqp-thumb'))`), 'local preview frames settled');
+      ${tiles}.every(tile => tile.querySelector('.hqp-frame-empty, img.hqp-thumb')) &&
+      !!${alpha}?.querySelector('img.hqp-thumb') === ${withPreview}`), 'local preview frames settled');
     const cards = await ui.evaluate(`${tiles}.map(tile => ({
       title: tile.querySelector('.hqp-tile-title').textContent,
       images: tile.querySelectorAll('img').length,
@@ -61,25 +66,29 @@ export async function localFolderScenario(context) {
   const preloadBytes = Buffer.from(preview.bytes);
   assert.deepEqual(preloadBytes, fixture.preview.png);
   assert.equal(`sha256:${sha256(preloadBytes)}`, fixture.previewDigest);
-  await checkCards(true);
-  const { url, ...decoded } = await ui.evaluate(`(async () => {
-    const img = ${alpha}.querySelector('img.hqp-thumb');
-    await img.decode();
-    const width = img.naturalWidth, height = img.naturalHeight;
-    const canvas = document.createElement('canvas');
-    canvas.width = canvas.height = 1;
-    const ctx = canvas.getContext('2d');
-    ctx.drawImage(img, Math.floor(width / 2), Math.floor(height / 2), 1, 1, 0, 0, 1, 1);
-    return { url: img.currentSrc, width, height, centerRgba: [...ctx.getImageData(0, 0, 1, 1).data],
-      visible: img === ${alpha}.querySelector('img.hqp-thumb') && (${reveal})(img) };
-  })()`);
-  const data = /^data:(image\/png);base64,([A-Za-z0-9+/]+={0,2})$/.exec(url);
-  assert.ok(data, 'Alpha-preview displays a PNG data URL');
-  const bytes = Buffer.from(data[2], 'base64');
-  assert.ok(data[2] === bytes.toString('base64'), 'Alpha-preview data URL uses canonical base64');
-  const displayedPreview = { ...decoded, mediaType: data[1], bytes: bytes.length, digest: `sha256:${sha256(bytes)}` };
-  const { width, height, centerRgba } = fixture.preview;
-  assert.deepEqual(displayedPreview, { ...ref, width, height, centerRgba, visible: true });
+  async function displayedCard() {
+    await checkCards(true);
+    const { url, ...decoded } = await ui.evaluate(`(async () => {
+      const img = ${alpha}.querySelector('img.hqp-thumb');
+      await img.decode();
+      const width = img.naturalWidth, height = img.naturalHeight;
+      const canvas = document.createElement('canvas');
+      canvas.width = canvas.height = 1;
+      const ctx = canvas.getContext('2d');
+      ctx.drawImage(img, Math.floor(width / 2), Math.floor(height / 2), 1, 1, 0, 0, 1, 1);
+      return { url: img.currentSrc, width, height, centerRgba: [...ctx.getImageData(0, 0, 1, 1).data],
+        visible: img === ${alpha}.querySelector('img.hqp-thumb') && (${reveal})(img) };
+    })()`);
+    const data = /^data:(image\/png);base64,([A-Za-z0-9+/]+={0,2})$/.exec(url);
+    assert.ok(data, 'Alpha-preview displays a PNG data URL');
+    const bytes = Buffer.from(data[2], 'base64');
+    assert.ok(data[2] === bytes.toString('base64'), 'Alpha-preview data URL uses canonical base64');
+    const displayedPreview = { ...decoded, mediaType: data[1], bytes: bytes.length, digest: `sha256:${sha256(bytes)}` };
+    const { width, height, centerRgba } = fixture.preview;
+    assert.deepEqual(displayedPreview, { ...ref, width, height, centerRgba, visible: true });
+    return displayedPreview;
+  }
+  const displayedPreview = await displayedCard();
   await context.capture('local-folder-catalog');
   await ui.sources();
   await activate(`${SOURCE_SECTION} button`, 'Refresh Local projects');
@@ -90,21 +99,37 @@ export async function localFolderScenario(context) {
   assert.ok(ready.generation > fixture.generation);
   const persisted = JSON.parse(await readFile(join(context.profile, 'design-catalog.json'), 'utf8'));
   assert.equal(persisted.generation, ready.generation);
+  await showFolders();
+  await checkCards(false);
   await context.restartApp();
+  await showFolders();
+  await checkCards(false);
+  await context.capture('local-folder-cached');
   await ui.sources();
   assert.deepEqual(await ui.sourceRow('Local projects', 'ready'), ready);
   assert.deepEqual((await ui.readSources('list')).filter(item => item.entry.rootId === fixture.rootId).map(item => item.entry), entries);
+  // A cold placeholder is insufficient. Make the image visible again, then
+  // withdraw its source with the same Design view and document still alive.
+  await refreshFolders();
+  assert.deepEqual(await displayedCard(), displayedPreview);
+  await context.capture('local-folder-reloaded');
+  const renderer = await ui.evaluate('performance.timeOrigin');
   await fixture.makeUnavailable();
+  await activate(`${folders} button`, 'Refresh');
+  await context.until(() => ui.evaluate(`document.querySelector('${folders} [role="alert"]')?.textContent.includes('Cached projects remain available')`), 'failed local refresh retains cards');
+  await checkCards(false);
+  assert.equal(await ui.evaluate('performance.timeOrigin'), renderer);
+  await context.capture('local-folder-last-good');
+  await ui.sources();
   await activate(`${SOURCE_SECTION} button`, 'Refresh Local projects');
   const stale = await ui.sourceRow('Local projects', 'stale');
   assert.equal(stale.lastSuccessAt, ready.lastSuccessAt);
   assert.deepEqual((await ui.readSources('list')).filter(item => item.entry.rootId === fixture.rootId).map(item => item.entry), entries);
-  await refreshFolders();
-  await context.until(() => ui.evaluate(`document.querySelector('${folders} [role="alert"]')?.textContent.includes('Cached projects remain available')`), 'failed local refresh retains cards');
+  await showFolders();
   await checkCards(false);
-  await context.capture('local-folder-last-good');
   context.held({ scenario: 'HQ-07', eligible: fixture.eligible, previewDigest: fixture.previewDigest,
-    displayedPreview, noImagesAfterFailedRefresh: true,
+    displayedPreview, noImagesAfterInventoryRefresh: true, cachedWithoutImage: true,
+    displayedBeforeFailureInSameRenderer: true, noImagesAfterFailedRefresh: true,
     generationBeforeRestart: ready.generation, generationAfterRestart: ready.generation, lastGoodAfterFailure: true,
     selection: 'Harness-preseeded persisted root; native chooser untested',
     heldEdge: 'Native folder chooser untested. HQ-07 remains held for release qualification.',

@@ -266,8 +266,9 @@ passed. The lost-reply and intervening-save cases failed individually on
 `05a1ba8b` and passed after the repair. Both editors can compare the new
 saved version. Choosing stale evidence keeps the local text. Neither
 recovery writes to storage or sends a request. A separate review confirmed
-both cases in source. The lost-reply test exercises Quit from Requests.
-Immediate Quit from Returned remains unverified (P2).
+both cases in source. These checks used two file-store clients and
+mounted UI. Concurrent native windows and immediate Quit from Returned
+after a lost reply remain unverified (P2).
 
 On Apple Silicon at `05a1ba8b`, both update modes, Planning, Media and
 the two board journeys at both widths passed. The 74-view and 119-view
@@ -282,14 +283,7 @@ observed click medians of 60 ms on entry and 22 ms on return came from
 those failed timing runs. A previous failed import notice could remain
 beside a successful import. The media itself persisted.
 
-At `8302e7bf` on Linux, both reported recovery races failed on the parent
-and passed on the candidate. The five typechecks, desktop build, 1,268
-distinct tests and three Electron journeys passed. The operator tested two
-clients against the file store and mounted the recovery UI. Concurrent
-native windows and immediate Quit from Returned after a lost reply remain
-unmeasured.
-
-The separate four-domain checkpoint passed on the same revision. The
+The separate four-domain checkpoint passed at `8302e7bf`. The
 routine failed while looking for Check now in the banner. With that
 selector corrected, it expected an offline project in the interactive picker. A diagnostic run targeting
 the top bar and the read-only card passed. It also showed that Work
@@ -297,6 +291,30 @@ described a restored record as session-only. The updated routine checks
 the device notice after restart, the single lookup and the offline
 card after a visible reload. It still verifies the original request
 bytes, gallery hashes and removal across restart.
+
+At `651dc74e` the Linux routine passed, including the explicit single
+lookup and offline read-only card. On Apple Silicon 193 layout views and
+300 focus hit tests passed across normal and detailed profiles. The two
+timing runs recorded 102 observations. Median time to a usable control
+was 54.65 ms on first visit and 16.05 ms on return, compared with 320.05
+and 16.45 at `986d1296`. Changes in the driver limit this comparison.
+The nested summary focus ring still clipped. An inset outline fixed it
+in a separate diagnostic.
+
+At `2f2adaea` six Linux typechecks, 1,801 tests, build, checkpoint,
+routine, layout and compact review passed. The focused outline check
+passed at both text sizes. On Apple Silicon the selected run reported
+14 passes, two holds and six gaps. The native picker and distinct-host
+gallery remain held. The trial verified decoded pixels, but restarted
+before checking an unavailable folder. The renderer height was 788 px.
+The old report incorrectly assumed 900 px.
+
+A second inventory scan could authorize the same digest for a different
+project while Design retained the earlier card. Keep inventory scans
+separate from Design image reads. Withdraw previews on source invalidation
+even when the root stays the same, and reserve each dispatched read's
+slot until the transport replies. Check a moved image, a delayed reply,
+an unchanged selection, and image disappearance without a restart.
 
 The integration owner keeps synthetic captures in private evidence.
 Only inspected examples move to ignored PR media staging in the task

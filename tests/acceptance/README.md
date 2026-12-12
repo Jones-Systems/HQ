@@ -370,8 +370,11 @@ HQ-07 seeds the root in an isolated profile. It opens Repository folders
 and activates the visible Refresh control. The test checks both the preload
 response and the actual Alpha-preview card. It decodes that image and checks
 its media type, byte length, SHA-256, dimensions and a known pixel. Invalid
-rasters leave eligible projects listed without an image. Taking the root
-offline must withdraw the image and preserve the last good names. The
+rasters leave eligible projects listed without an image. Check that a Settings
+refresh and a cold restart each leave cached names without stale images.
+Refresh the Design folder again, verify the same decoded image and take the
+root offline. The failed refresh must remove that visible image while keeping
+the project names in the same renderer. The
 fixture cannot exercise the native chooser. Keep the row held for release
 qualification even when the rendered checks pass.
 

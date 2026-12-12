@@ -45,7 +45,7 @@ const scratchParent = join(repo, '.t3/acceptance-scratch');
 let evidenceRun;
 let evidence;
 const startedAt = performance.now();
-const report = { schema: 'hq-electron-acceptance/v1', head: execFileSync('git', ['rev-parse', 'HEAD'], { cwd: repo, encoding: 'utf8' }).trim(), mode: galleryOnly ? 'distinct-host-gallery' : checkpoint ? 'shell-checkpoint' : routine ? 'routine-journeys' : selected ? 'selected-scenarios' : 'full', sourceDirty: execFileSync('git', ['status', '--porcelain'], { cwd: repo, encoding: 'utf8' }).trim().length > 0, platform: process.platform, nodeVersion: process.version, viewport: { width: 1280, height: 900 }, checks: [], gaps: [], rows: scenarioGaps(), timings: {}, outcome: 'failed' };
+const report = { schema: 'hq-electron-acceptance/v1', head: execFileSync('git', ['rev-parse', 'HEAD'], { cwd: repo, encoding: 'utf8' }).trim(), mode: galleryOnly ? 'distinct-host-gallery' : checkpoint ? 'shell-checkpoint' : routine ? 'routine-journeys' : selected ? 'selected-scenarios' : 'full', sourceDirty: execFileSync('git', ['status', '--porcelain'], { cwd: repo, encoding: 'utf8' }).trim().length > 0, platform: process.platform, nodeVersion: process.version, viewport: null, rendererViewports: [], checks: [], gaps: [], rows: scenarioGaps(), timings: {}, outcome: 'failed' };
 let runtime;
 let cdp;
 let fixtures;
@@ -143,6 +143,9 @@ try {
     cdp = await connect(pages.webSocketDebuggerUrl, runtime);
     await until(() => cdp.evaluate(`!!document.querySelector('nav[aria-label="Domains"] button')`), 'HQ shell');
     (report.timings.electronLaunchMs ??= []).push(Math.round(performance.now() - launchStarted));
+    const viewport = await cdp.evaluate('({ width: innerWidth, height: innerHeight })');
+    report.viewport ??= viewport;
+    report.rendererViewports.push(viewport);
     return stop;
   }
   async function domain(label) {
