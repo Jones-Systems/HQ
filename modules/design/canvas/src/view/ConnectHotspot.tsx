@@ -1,5 +1,5 @@
-import { useId, useRef, useState, type KeyboardEvent, type PointerEvent, type ReactNode } from 'react';
-import { Button, Dialog, Portal, TextField } from '@hq/ui';
+import { useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent, type PointerEvent, type ReactNode } from 'react';
+import { Button, focusableWithin, Portal, Presence, TextField } from '@hq/ui';
 import type { ConnectOutcome, HotspotDraft } from '../connect.ts';
 import type { Point, Rect } from '../contract.ts';
 import './connect.css';
@@ -23,11 +23,66 @@ function point(event: PointerEvent<HTMLDivElement>): Point | null {
   return { x: (event.clientX - box.left) / box.width, y: (event.clientY - box.top) / box.height };
 }
 
+/** A short stack reserves space below the editor even as confirmations expire. Tall stacks need their own column. */
+function fitAroundNotifications(panel: HTMLElement, notifications: HTMLElement) {
+  let bottom = 0;
+  function fit() {
+    const box = notifications.getBoundingClientRect();
+    const occupied = box.height > 0 ? Math.ceil(window.innerHeight - box.top) : 0;
+    const beside = occupied > window.innerHeight / 3 && box.left >= 320;
+    if (!beside) bottom = Math.max(bottom, occupied);
+    panel.style.setProperty('--hotspot-bottom', `${beside ? 0 : bottom}px`);
+    panel.style.setProperty('--hotspot-right', `${beside ? Math.ceil(window.innerWidth - box.left) : 0}px`);
+  }
+  function resize() { bottom = 0; fit(); }
+  fit();
+  const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(fit);
+  observer?.observe(notifications);
+  window.addEventListener('resize', resize);
+  return () => {
+    observer?.disconnect();
+    window.removeEventListener('resize', resize);
+  };
+}
+
+/** The shell's F8 destination lives outside the portal. The kit Dialog would immediately pull focus back. */
+function useHotspotDialog() {
+  const panel = useRef<HTMLDivElement>(null);
+  const plane = useRef<HTMLDivElement>(null);
+  const [opener] = useState(() => typeof document === 'undefined' ? null : document.activeElement);
+  useLayoutEffect(() => {
+    const dialog = panel.current;
+    if (!dialog) return;
+    const notifications = document.querySelector<HTMLElement>('.hq-toast-viewport');
+    const stopFitting = notifications && fitAroundNotifications(dialog, notifications);
+    plane.current?.focus();
+    function keepFocus(event: FocusEvent) {
+      const target = event.target;
+      if (!(target instanceof Element) || notifications?.contains(target) || target.closest('[aria-modal="true"], dialog[open]')) return;
+      plane.current?.focus();
+    }
+    document.addEventListener('focusin', keepFocus);
+    return () => {
+      document.removeEventListener('focusin', keepFocus);
+      stopFitting?.();
+    };
+  }, []);
+  useEffect(() => () => {
+    if (opener instanceof HTMLElement && opener.isConnected && (!document.activeElement || document.activeElement === document.body)) {
+      opener.focus({ preventScroll: true });
+    }
+  }, [opener]);
+  return { panel, plane };
+}
+
 /** A draft stays local until Save. A cancelled stroke leaves the last accepted rectangle intact. */
 export function ConnectHotspot({ draft, preview, onCancel, onSave }: HotspotProps) {
   const { w, h } = draft.viewport;
   const id = useId();
-  const plane = useRef<HTMLDivElement>(null);
+  const { panel, plane } = useHotspotDialog();
+  const cancelButton = useRef<HTMLButtonElement>(null);
+  const submitButton = useRef<HTMLButtonElement>(null);
+  const status = useRef<HTMLParagraphElement>(null);
   const [ratio, setRatio] = useState(w / h);
   const [rect, setRect] = useState(draft.initial);
   const [stroke, setStroke] = useState<{ pointer: number; from: Point; area: Rect | null } | null>(null);
@@ -40,6 +95,13 @@ export function ConnectHotspot({ draft, preview, onCancel, onSave }: HotspotProp
   const problem = draft.problem(shown);
   const locked = busy || !!notice?.blocked;
   const canSave = !locked && !problem && !stroke && (!draft.editing || !same(draft.initial, rect));
+  useLayoutEffect(() => {
+    if (!notice) return;
+    status.current?.scrollIntoView?.({ block: 'nearest' });
+    if (notice.blocked && (document.activeElement === document.body || document.activeElement === submitButton.current)) {
+      cancelButton.current?.focus();
+    }
+  }, [notice]);
   const place = (box: Rect) => ({
     left: `${box.x / w * 100}%`, top: `${box.y / h * 100}%`,
     width: `${box.width / w * 100}%`, height: `${box.height / h * 100}%`,
@@ -79,6 +141,7 @@ export function ConnectHotspot({ draft, preview, onCancel, onSave }: HotspotProp
   async function save() {
     if (!canSave || saving.current) return;
     saving.current = true;
+    submitButton.current?.focus();
     setBusy(true);
     setNotice(null);
     try {
@@ -93,13 +156,32 @@ export function ConnectHotspot({ draft, preview, onCancel, onSave }: HotspotProp
   }
 
   function onKey(event: KeyboardEvent<HTMLDivElement>) {
-    if (event.nativeEvent.isComposing || locked || stroke || event.altKey) return;
+    if (event.defaultPrevented || event.nativeEvent.isComposing || !event.currentTarget.contains(event.target as Node)) return;
+    if (event.key === 'Escape') {
+      event.preventDefault();
+      event.stopPropagation();
+      if (stroke) setStroke(null);
+      else if (!event.repeat) cancel();
+      return;
+    }
+    if (event.key === 'Tab') {
+      const stops = focusableWithin(event.currentTarget);
+      const first = stops[0];
+      const last = stops.at(-1);
+      if (event.shiftKey ? event.target === first || event.target === event.currentTarget : event.target === last) {
+        event.preventDefault();
+        (event.shiftKey ? last : first)?.focus();
+      }
+      return;
+    }
+    if (event.altKey) return;
     if ((event.metaKey || event.ctrlKey) && event.key === 'Enter') {
       event.preventDefault();
+      event.stopPropagation();
       if (!event.repeat) void save();
       return;
     }
-    if (event.target !== plane.current) return;
+    if (locked || stroke || event.target !== plane.current) return;
     if (event.metaKey || event.ctrlKey) {
       if (event.key.toLowerCase() !== 'z') return;
       event.preventDefault();
@@ -124,15 +206,8 @@ export function ConnectHotspot({ draft, preview, onCancel, onSave }: HotspotProp
   }
 
   const cancel = () => { if (!saving.current) onCancel(); };
-  return <Portal><Dialog open title={draft.editing ? 'Edit hotspot' : 'Set hotspot'} onClose={cancel} initialFocusRef={plane}
-    className="hq-canvas-hotspot" dismissOnScrim={false}
-    description={<>{draft.sourceTitle} → {draft.targetTitle} · {draft.flowTitle}</>}
-    actions={<>
-      <Button size="sm" variant="ghost" disabled={busy} onClick={cancel}>{notice?.blocked ? 'Close' : 'Cancel'}</Button>
-      <Button size="sm" variant="primary" busy={busy} busyLabel="Saving" disabled={!canSave && !busy}
-        aria-describedby={`${id}-notice`} onClick={() => void save()}>{draft.editing ? 'Save hotspot' : 'Save link'}</Button>
-    </>}>
-    <div className="hq-canvas-hotspot-editor" onKeyDown={onKey}>
+  const editor = (
+    <div className="hq-dialog-body hq-canvas-hotspot-editor">
       <div className="hq-canvas-hotspot-well">
         <div ref={plane} tabIndex={0} role="group" aria-label={`Hotspot on ${draft.sourceTitle}`}
           aria-describedby={`${id}-help ${id}-position ${id}-notice`} data-hotspot-surface={draft.sourceVersion}
@@ -172,10 +247,25 @@ export function ConnectHotspot({ draft, preview, onCancel, onSave }: HotspotProp
         <span id={`${id}-position`} className="hq-sr-only" aria-live="polite">
           {keys.every((key) => Number.isFinite(rect[key])) && `X ${rect.x}, Y ${rect.y}, width ${rect.width}, height ${rect.height} pixels.`}
         </span>
-        <p id={`${id}-notice`} role="status" data-error={!!(notice || problem) || undefined}>
+        <p ref={status} id={`${id}-notice`} role="status" data-error={!!(notice || problem) || undefined}>
           {notice?.message ?? problem ?? (draft.areas.length > 0 ? 'Dashed areas belong to other links.' : '')}
         </p>
       </div>
     </div>
-  </Dialog></Portal>;
+  );
+  return <Portal><Presence show motion="dialog" className="hq-dialog-layer hq-canvas-hotspot-layer">
+    <div className="hq-dialog-scrim" aria-hidden="true" onMouseDown={(event) => event.preventDefault()} />
+    <div ref={panel} className="hq-dialog hq-canvas-hotspot" role="dialog" aria-modal="true" tabIndex={-1}
+      aria-labelledby={`${id}-title`} aria-describedby={`${id}-description`} onKeyDown={onKey}>
+      <h2 className="hq-dialog-title" id={`${id}-title`}>{draft.editing ? 'Edit hotspot' : 'Set hotspot'}</h2>
+      <p className="hq-dialog-description" id={`${id}-description`}>{draft.sourceTitle} → {draft.targetTitle} · {draft.flowTitle}</p>
+      {editor}
+      <div className="hq-dialog-actions">
+        <Button ref={cancelButton} size="sm" variant="ghost" disabled={busy} onClick={cancel}>{notice?.blocked ? 'Close' : 'Cancel'}</Button>
+        <Button ref={submitButton} size="sm" variant="primary" busy={busy} busyLabel="Saving" disabled={!canSave && !busy}
+          aria-keyshortcuts="Control+Enter Meta+Enter" aria-describedby={`${id}-notice`}
+          onClick={() => void save()}>{draft.editing ? 'Save hotspot' : 'Save link'}</Button>
+      </div>
+    </div>
+  </Presence></Portal>;
 }

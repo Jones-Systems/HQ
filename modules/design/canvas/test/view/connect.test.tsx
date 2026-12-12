@@ -4,9 +4,11 @@
  * which flow gets the link, what is said, and the one Undo that covers the arrangement and the link written elsewhere.
  * The link itself is written by the host's port; here it is a fake that records what it was asked.
  */
+import { readFileSync } from 'node:fs';
+import { URL } from 'node:url';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { toastStore } from '@hq/ui';
+import { Dialog, ToastViewport, toastStore } from '@hq/ui';
 import { encodeArrangement, arrangementKey } from '../../src/codec.ts';
 import type { ActionResult } from '../../src/action-log.ts';
 import type { ConnectPort, ConnectPreparation, ConnectResult, HotspotDraft } from '../../src/connect.ts';
@@ -15,9 +17,10 @@ import type { CanvasLink } from '../../src/links.ts';
 import { createFakeStorage } from '../../src/fakes.ts';
 import { createProviderRegistry } from '../../src/providers.ts';
 import { CanvasWorkspace, type CanvasWorkspaceProps } from '../../src/view/CanvasWorkspace.tsx';
+import { ConnectHotspot } from '../../src/view/ConnectHotspot.tsx';
 import { A, B, C, CANVAS, PROJECT, VIEWS, sampleArrangement, sampleProvider } from '../fixtures.ts';
 
-afterEach(() => { cleanup(); toastStore.dismiss(); document.body.replaceChildren(); vi.restoreAllMocks(); });
+afterEach(() => { cleanup(); toastStore.dismiss(); document.body.replaceChildren(); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 
 interface Calls { readonly link: [string, string, string | undefined][]; readonly undo: number[]; readonly redo: number[] }
 
@@ -92,6 +95,121 @@ describe('placing a saved-flow hotspot', () => {
     press('Enter');
     return screen.findByRole('dialog', { name: 'Set hotspot' });
   }
+
+  it('reserves the visible stack before interaction, including disclosure and expanded notices', async () => {
+    const { draft, save } = staged({ editing: true });
+    toastStore.show({ tone: 'success', title: 'Placed', duration: Infinity });
+    toastStore.show({ tone: 'success', title: 'Linked', duration: Infinity });
+    render(<ToastViewport compactConfirmations />);
+    const stack = screen.getByRole('region', { name: 'Notifications (F8)' });
+    const bounds = vi.spyOn(stack, 'getBoundingClientRect');
+    bounds.mockReturnValue(new DOMRect(window.innerWidth - 360, window.innerHeight - 100, 344, 84));
+    let measure!: () => void;
+    const disconnected = vi.fn();
+    vi.stubGlobal('ResizeObserver', class {
+      readonly callback: () => void;
+      constructor(callback: () => void) { this.callback = callback; }
+      observe(target: Element) { if (target === stack) measure = this.callback; }
+      disconnect() { disconnected(); }
+    });
+    const { unmount } = render(<ConnectHotspot draft={draft} preview={null} onCancel={vi.fn()} onSave={save} />);
+    const editor = screen.getByRole('dialog', { name: 'Edit hotspot' });
+    const inset = (edge: string) => editor.style.getPropertyValue(`--hotspot-${edge}`);
+    expect(inset('bottom')).toBe('100px');
+    bounds.mockReturnValue(new DOMRect(window.innerWidth - 360, window.innerHeight - 70, 344, 54));
+    measure();
+    expect(inset('bottom')).toBe('100px');
+    fireEvent.click(within(stack).getByRole('button', { name: '1 more notification' }));
+    bounds.mockReturnValue(new DOMRect(window.innerWidth - 360, window.innerHeight / 2, 344, window.innerHeight / 2 - 16));
+    measure();
+    expect(inset('right')).toBe('360px');
+    expect(inset('bottom')).toBe('0px');
+    fireEvent.change(within(editor).getByLabelText('X'), { target: { value: '22' } });
+    await act(async () => { fireEvent.click(within(editor).getByRole('button', { name: 'Save hotspot' })); });
+    expect(save).toHaveBeenCalledExactlyOnceWith({ ...draft.initial, x: 22 });
+    unmount();
+    expect(disconnected).toHaveBeenCalledOnce();
+  });
+
+  it('allows each numeric control to shrink inside its own field, including the shared input wrapper', () => {
+    const { draft, save } = staged({ label: 'A long link label '.repeat(30) });
+    const hotspotStyles = readFileSync(new URL('../../src/view/connect.css', import.meta.url), 'utf8');
+    render(<><style>{hotspotStyles}</style><ConnectHotspot draft={draft} preview={null} onCancel={vi.fn()} onSave={save} /></>);
+    for (const name of ['X', 'Y', 'Width', 'Height']) {
+      const input = screen.getByRole('spinbutton', { name });
+      expect(getComputedStyle(input.closest('.hq-field-control')!).minWidth).toMatch(/^0(px)?$/);
+      expect(getComputedStyle(input).width).toBe('100%');
+    }
+  });
+
+  it('lets F8 visit notifications and return to the same field without releasing the board or closing the editor', async () => {
+    const { prepare, save } = staged();
+    const undo = vi.fn();
+    toastStore.show({ tone: 'success', title: 'Placed', action: { label: 'Undo', onAction: undo } });
+    toastStore.show({ tone: 'success', title: 'Linked', action: { label: 'Undo', onAction: vi.fn() } });
+    render(<ToastViewport compactConfirmations />);
+    setup({ prepare });
+    const dialog = await open();
+    const field = within(dialog).getByLabelText('Width');
+    const stack = screen.getByRole('region', { name: 'Notifications (F8)' });
+    field.focus();
+    fireEvent.keyDown(field, { key: 'F8' });
+    const latest = within(stack).getByRole('button', { name: 'Undo' });
+    expect(document.activeElement).toBe(latest);
+    fireEvent.keyDown(latest, { key: 'F8' });
+    expect(document.activeElement).toBe(field);
+    const more = within(stack).getByRole('button', { name: '1 more notification' });
+    more.focus();
+    fireEvent.click(more);
+    fireEvent.keyDown(more, { key: 'Escape' });
+    expect(more.getAttribute('aria-expanded')).toBe('false');
+    fireEvent.click(more);
+    const earlier = within(stack).getByRole('group', { name: 'Placed' });
+    fireEvent.click(within(earlier).getByRole('button', { name: 'Undo' }));
+    expect(undo).toHaveBeenCalledOnce();
+    act(() => surface().focus());
+    expect(dialog.contains(document.activeElement)).toBe(true);
+    expect(save).not.toHaveBeenCalled();
+  });
+
+  it('yields focus to a later modal and resumes editing when it closes', async () => {
+    const { prepare } = staged();
+    setup({ prepare });
+    const dialog = await open();
+    const field = within(dialog).getByLabelText('Y');
+    field.focus();
+    const alert = render(<Dialog open role="alertdialog" title="Review changes" onClose={vi.fn()}><button>Review</button></Dialog>);
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Review' }));
+    alert.unmount();
+    expect(document.activeElement).toBe(field);
+  });
+
+  it('cancels a stroke before the dialog, wraps Tab through the footer and submits only a deliberate shortcut', async () => {
+    const { prepare, save } = staged();
+    setup({ prepare });
+    const dialog = await open();
+    const plane = within(dialog).getByRole('group', { name: 'Hotspot on Home v1' });
+    const submit = within(dialog).getByRole('button', { name: 'Save link' });
+    vi.spyOn(plane, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 200, 100));
+    const point = { pointerId: 1, button: 0, isPrimary: true, clientX: 120, clientY: 40 };
+    fireEvent.pointerDown(plane, point);
+    fireEvent.keyDown(plane, { key: 'Escape' });
+    fireEvent.pointerUp(plane, point);
+    fireEvent.keyDown(plane, { key: 'Tab', shiftKey: true });
+    expect(document.activeElement).toBe(submit);
+    fireEvent.keyDown(submit, { key: 'Tab' });
+    expect(document.activeElement).toBe(plane);
+    const field = within(dialog).getByLabelText('Height');
+    field.focus();
+    fireEvent.change(field, { target: { value: '32' } });
+    fireEvent.keyDown(field, { key: 'Enter', metaKey: true, repeat: true });
+    fireEvent.keyDown(field, { key: 'Enter', ctrlKey: true, isComposing: true });
+    expect(save).not.toHaveBeenCalled();
+    fireEvent.keyDown(field, { key: 'Enter', metaKey: true });
+    await waitFor(() => expect(dialog.isConnected).toBe(false));
+    expect(save).toHaveBeenCalledExactlyOnceWith({ x: 30, y: 50, width: 80, height: 32 });
+    expect(surface().contains(document.activeElement)).toBe(true);
+  });
 
   it('groups review actions for one pin and lets a destination click open a draft without writing', async () => {
     const { prepare, save } = staged();
@@ -283,6 +401,7 @@ describe('placing a saved-flow hotspot', () => {
     fireEvent.click(button);
     await within(dialog).findByText('Review the current flow.');
     expect(button.disabled).toBe(true);
+    expect(document.activeElement).toBe(within(dialog).getByRole('button', { name: 'Close' }));
     fireEvent.keyDown(within(dialog).getByLabelText('Y'), { key: 'Enter', ctrlKey: true });
     expect(save).toHaveBeenCalledTimes(1);
     fireEvent.click(within(dialog).getByRole('button', { name: 'Close' }));
