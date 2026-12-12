@@ -151,9 +151,12 @@ export async function journey({ ui, root, report, evidence, signal, rotate }) {
   step('Reopen with the enrolled folder offline and replay both original pins');
   await rename(join(root, 'selected'), join(root, 'offline'));
   await ui.launch();
-  await ui.visible(status, 'Some screens couldn’t be read. Open screen folders for details.');
+  await ui.visible(status, 'A sync source is missing or has changed. Open screen folders to review it.');
   await ui.click('.hqs-disclose');
   await ui.visible('.hqs-folder [role="status"]', 'This folder has moved or is offline. Reconnect it and refresh.');
+  await ui.visible('.hqs-folder .hqs-head p', `Sync paused for ${projectName}. The original collection is missing or changed. Restore it and refresh, or connect the replacement separately.`);
+  await ui.visible('.hqs-folder button', 'Stop syncing');
+  assert.deepEqual(await readWork(ui), after, 'Offline discovery must preserve the exact project and pins');
   await ui.shot('offline-folder', { reveal: '.hqs-folder' });
   await history(ui, revised);
   await checkProject(ui, await readWork(ui), revised);
