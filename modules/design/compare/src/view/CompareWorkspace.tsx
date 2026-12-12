@@ -7,7 +7,7 @@ import { parseVersionId } from '../ids.ts';
 import { baselineOf, MAX_PANELS, type Panel } from '../model.ts';
 import { parseViewport, sameViewport } from '../presets.ts';
 import { ComparePanel, type PanelActions, type PanelSlots } from './ComparePanel.tsx';
-import { ActionButton, chain, flattenVersions, labelVersions } from './parts.tsx';
+import { ActionButton, chain, flattenVersions, labelVersions, localScroll } from './parts.tsx';
 import { SwipeStage } from './SwipeStage.tsx';
 import { BeforeAfter, BeforeAfterControls, CompareMatrix, pairAvailability, type BeforeAfterSide } from './modes.tsx';
 import { PANEL_GAP, stripNavigation, usePanelStrip } from './strip.ts';
@@ -197,6 +197,17 @@ export function CompareWorkspace({ controller, title = 'Compare', renderTools, o
   const pair = availability.ok ? availability.pair : null;
   const pairLayout = effective === 'before-after' || effective === 'swipe';
   const fadeReason = crossfadeReason(pair, snapshot.runtime);
+  // The panel objects change on document scroll. Only the ordered pins and their geometry own the outer pan.
+  const left = beforeAfter.ok ? beforeAfter.pair.baseline : null;
+  const right = beforeAfter.ok ? beforeAfter.pair.candidate : null;
+  const leftRuntime = left && snapshot.runtime.get(left.id);
+  const rightRuntime = right && snapshot.runtime.get(right.id);
+  const compatible = left?.source.kind === 'static-capture' && right?.source.kind === 'static-capture'
+    && leftRuntime?.status === 'ready' && rightRuntime?.status === 'ready' && sameViewport(left.viewport, right.viewport);
+  const panRef = useMemo(() => localScroll(actualSize && compatible), [
+    controller, effective, actualSize, compatible, left?.id, left?.source, left?.viewport, leftRuntime?.imageSize,
+    right?.id, right?.source, right?.viewport, rightRuntime?.imageSize,
+  ]);
   // Invalidate synchronously. A route or source change must never play a frame of the next pair.
   const crossfade = pairLayout && fadeReason === null && blend?.controller === controller
     && blend.mode === effective && blend.panels === panels;
@@ -226,7 +237,7 @@ export function CompareWorkspace({ controller, title = 'Compare', renderTools, o
       </>}
     </div>;
   } else if (effective === 'before-after' && !crossfade && beforeAfter.ok) {
-    content = <BeforeAfter pair={beforeAfter.pair} side={side} onSide={setSide} renderPanel={(panel) => <PanelSlot controller={controller} panel={panel} actualSize={actualSize} fullFrame
+    content = <BeforeAfter pair={beforeAfter.pair} side={side} onSide={setSide} renderPanel={(panel) => <PanelSlot controller={controller} panel={panel} actualSize={actualSize} panRef={panRef} fullFrame
       index={panels.indexOf(panel)} runtime={snapshot.runtime.get(panel.id)} versions={choicesFor(panel)} preview={snapshot.preview}
       canRemove={panels.length > 1} canAdd={panels.length < MAX_PANELS} renderOverlay={renderOverlay} renderHostSurface={renderHostSurface}
       overlaysOpen={overlaysOpen} rendererZoomFactor={rendererZoomFactor} onHostSurfacePlacement={onHostSurfacePlacement} />} />;
@@ -234,7 +245,8 @@ export function CompareWorkspace({ controller, title = 'Compare', renderTools, o
     content = <SwipeSlot controller={controller} pair={pair} baselineRuntime={snapshot.runtime.get(pair.baseline.id)}
       candidateRuntime={snapshot.runtime.get(pair.candidate.id)} baselineChoices={choicesFor(pair.baseline) ?? []} candidateChoices={choicesFor(pair.candidate) ?? []}
       value={swipe} onChange={setSwipe} matchPlan={matchPlan} onMatch={() => { if (matchPlan !== null) applyViewportMatch(controller, matchPlan); }}
-      actualSize={actualSize} onEndCrossfade={crossfade ? () => setBlend(null) : undefined} />;
+      actualSize={actualSize} panRef={panRef} documentStart={effective === 'before-after' ? (side === 'before' ? pair.baseline : pair.candidate).scroll : undefined}
+      onEndCrossfade={crossfade ? () => setBlend(null) : undefined} />;
   } else {
     content = <div className="cmp-strip" ref={layout.strip} style={{ gap: PANEL_GAP }}>
       {panels.map((panel, index) => <PanelSlot key={panel.id} controller={controller} panel={panel} index={index} actualSize={actualSize}

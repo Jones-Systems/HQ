@@ -1,7 +1,7 @@
 /** Pieces the side-by-side panels and the swipe stage share. */
 import { Button, InlineNotice, Popover, Skeleton, type ButtonProps } from '@hq/ui';
-import { useId, useLayoutEffect, useState, type ReactNode } from 'react';
-import type { OverlayFrame, PreviewQualification, PreviewSession, SyntheticBlock, VersionSummary, Viewport, ViewSummary } from '../contract.ts';
+import { useCallback, useId, useLayoutEffect, useState, type ReactNode, type RefCallback } from 'react';
+import type { OverlayFrame, PreviewQualification, PreviewSession, ScrollPosition, SyntheticBlock, VersionSummary, Viewport, ViewSummary } from '../contract.ts';
 import type { PanelRuntime } from '../controller.ts';
 import { fitScale, stageScale } from '../geometry.ts';
 import { captureOriginLabel } from '../labels.ts';
@@ -132,10 +132,33 @@ export function Synthetic({ blocks }: { readonly blocks: readonly SyntheticBlock
   }}>{block.text}</div>)}</>;
 }
 
+/** Read before the old node leaves, even when a swap beats the browser's scroll event. */
+export function localScroll(remember: boolean, initial?: ScrollPosition): RefCallback<HTMLDivElement> {
+  let { x, y } = initial ?? { x: 0, y: 0 };
+  return (node) => {
+    if (!node) return;
+    node.scrollLeft = x;
+    node.scrollTop = y;
+    if (!remember) return;
+    // A larger stage can clamp one axis. Keep the requested offset until the reader moves it.
+    const left = node.scrollLeft;
+    const top = node.scrollTop;
+    return () => {
+      if (node.scrollLeft !== left) x = node.scrollLeft;
+      if (node.scrollTop !== top) y = node.scrollTop;
+    };
+  };
+}
+
 /** Measure the stage after its controls wrap. Fit the viewport, leaving longer pages scrollable inside it. */
-export function useStageScale(viewport: Viewport, panelWidth: number, actualSize: boolean) {
+export function useStageScale(viewport: Viewport, panelWidth: number, actualSize: boolean, panRef?: RefCallback<HTMLDivElement>) {
   const [element, setElement] = useState<HTMLDivElement | null>(null);
   const [size, setSize] = useState<{ width: number; height: number } | null>(null);
+  const stage = useCallback((node: HTMLDivElement | null) => {
+    setElement(node);
+    const detach = panRef?.(node);
+    if (typeof detach === 'function') return () => { detach(); setElement(null); };
+  }, [panRef]);
   useLayoutEffect(() => {
     if (element === null) return;
     const measure = (contentWidth: number, contentHeight: number) => {
@@ -159,7 +182,7 @@ export function useStageScale(viewport: Viewport, panelWidth: number, actualSize
     return () => observer.disconnect();
   }, [element]);
   const scale = actualSize ? 1 : size === null ? fitScale(panelWidth, viewport) : stageScale(viewport, size);
-  return { stage: setElement, scale };
+  return { stage, scale };
 }
 
 /** The exact frame an overlay slot is handed: source CSS pixels plus the fit scale. Null until the panel has content. */
