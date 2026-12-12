@@ -12,18 +12,20 @@ const sourceExtension = /\.(?:[cm]?[jt]sx?|html|vue|svelte)$/u;
 const testExtension = /\.(?:test|spec)\.[cm]?[jt]sx?$/u;
 // Exact lexical pre-filter: a file outside `hq-records/` can only import from `hq-records` if it is markup,
 // contains `hq-records` (allowing regex-common identity escapes `\-`, `\d`, `\s`), uses an escape that can
-// decode to a letter/path character in `hq-records`/`require` or split a string across lines, or calls dynamic
-// `import(...)`/`require(...)` (which allow `+` string concatenation).
+// decode to a letter/path character in `hq-records`/`require` or split a string across lines, or contains any
+// `require` reference or dynamic `import(...)` / `import.{defer,source}(...)` call (which allow `+` concatenation).
 const ASCII_PATH_HEX = '(?:2[d-fD-F]|4[1-9a-fA-F]|5[0-9aA]|6[1-9a-fA-F]|7[0-9aA])';
 const RECORDS_ESCAPE = new RegExp(`\\\\(?:u00${ASCII_PATH_HEX}|u\\{0*${ASCII_PATH_HEX}\\}|x${ASCII_PATH_HEX}|(?:0?5[5-7]|1[0-7][0-7])|[\\r\\n\\u2028\\u2029]|[hqeco])`);
-const DYNAMIC_CALL = /\b(?:import|require)\s*(?:\(|\/\*|\/\/|\.\s*(?:resolve\s*(?:\(|\/\*|\/\/)|\/\*|\/\/))/;
+const REQUIRE_TOKEN = /\brequire\b/;
+const DYNAMIC_IMPORT = /\bimport\s*(?:\(|\/\*|\/\/|<!--|\.\s*(?:defer|source|\/\*|\/\/|<!--))/;
 function mayImportRecords(path: string, source: string): boolean {
   return path.startsWith(records + sep)
     || /\.(?:html|vue|svelte)$/u.test(path)
     || source.includes('hq-records')
     || /hq\\?-recor\\?d\\?s/.test(source)
     || RECORDS_ESCAPE.test(source)
-    || DYNAMIC_CALL.test(source);
+    || REQUIRE_TOKEN.test(source)
+    || DYNAMIC_IMPORT.test(source);
 }
 
 function sourceFiles(directory: string): string[] {
@@ -158,7 +160,14 @@ it('recognizes static, re-export, dynamic, CommonJS and type imports without mis
     "import { x } from './hq-\\\nrecords/canonical.js';",
     "const mod = requ\\u0069re('./hq-' + 'records/canonical.js');",
     "const mod = import/* comment */('./hq-' + 'records/canonical.js');",
+    "const mod = import.defer('./hq-' + 'records/keys.js');",
     "const mod = require/* comment */.resolve('./hq-' + 'records/keys.js');",
+    "const mod = (require)('./hq-' + 'records/keys.js');",
+    "const mod = require?.('./hq-' + 'records/keys.js');",
+    "const mod = require<unknown>('./hq-' + 'records/keys.js');",
+    "const mod = module?.require?.('./hq-' + 'records/canonical.js');",
+    "const mod = require.resolve?.('./hq-' + 'records/keys.js');",
+    "const mod = (require.resolve)('./hq-' + 'records/keys.js');",
   ]) {
     expect(mayImportRecords(join(repo, 'apps/fixture.ts'), planted), planted).toBe(true);
     expect(importSpecifiers('fixture.ts', planted).some(specifier => isRecordsImport(join(repo, 'apps/fixture.ts'), specifier)), planted).toBe(true);

@@ -110,8 +110,12 @@ it.concurrent('imports complete native profiles with single-use tokens, CAS and 
   // Saving returns at once; the new source is indexed in the background.
   expect(saved).toMatchObject({ ok: true, value: { sources: [{ namespace: 'bl', state: 'indexing' }, { namespace: 'appdev', state: 'not-configured' }] } });
   await runtime.whenIdle();
-  expect(await runtime.admin('status', {})).toMatchObject({ ok: true, value: { sources: [{ namespace: 'bl', state: 'ready' }, { namespace: 'appdev', state: 'not-configured' }] } });
+  const readyStatus = await runtime.admin('status', {});
+  expect(readyStatus).toMatchObject({ ok: true, value: { sources: [{ namespace: 'bl', state: 'ready' }, { namespace: 'appdev', state: 'not-configured' }] } });
   expect(JSON.stringify(saved)).not.toContain(root);
+  expect(JSON.stringify(saved)).not.toContain(sharedCorpusRoot);
+  expect(JSON.stringify(readyStatus)).not.toContain(root);
+  expect(JSON.stringify(readyStatus)).not.toContain(sharedCorpusRoot);
   expect(await runtime.admin('saveSource', { token: imported.value.token, expectedRevision: initial.value.revision })).toEqual({ ok: false, kind: 'invalid' });
   const next = await runtime.admin('importProfile', {}, profilePath) as { ok: true; value: { token: string } };
   expect(await runtime.admin('saveSource', { token: next.value.token, expectedRevision: initial.value.revision })).toEqual({ ok: false, kind: 'conflict' });
