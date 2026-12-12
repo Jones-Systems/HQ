@@ -38,27 +38,29 @@ export function advancedVersion(current: DraftVersion, base: DraftVersion, attem
     || current.draft.revision > attempted.draft.revision;
 }
 
-/** A different draft ID needs a verified freeze or revision linking it to this exact draft. */
+/** Check the local editor at its own packet, even if a later freeze consumed a revision instead. */
 export function relatedDraft(snapshot: RequestSnapshot, local: RequestDraft, packets: readonly DecisionPacket[]): boolean {
   const { draft, history, continuation } = snapshot;
   if (!draft || snapshot.requestId !== local.requestId || !sameSources(draft, local)
     || packets.some((packet, index) => packet.authoringDigest !== snapshot.packets[index]?.authoringDigest)) return false;
+  if (!snapshot.packets.length) return !snapshot.readOnly && sameBinding(draft, local);
+
+  // The store checked every freeze, candidate and review on this chain. An
+  // editor can still own the original continuation or any intervening revision.
+  if (packets.length) {
+    const origin = snapshot.continuations[packets.length - 1];
+    if (!origin || !linkedToHead(local, origin, snapshot.reviews)) return false;
+  } else if (!history[0] || !sameBinding(local, history[0])) return false;
   if (snapshot.readOnly) {
     // Both the saved edit and packet survived. Adopting this snapshot must leave it read-only.
     const consumed = history.at(-1);
-    return !!(snapshot.freezeConflict && consumed && continuation && sameBinding(draft, consumed)
-      && (sameBinding(local, consumed) || sameBinding(local, continuation)));
+    return !!(snapshot.freezeConflict && consumed && sameBinding(draft, consumed));
   }
-  if (!snapshot.packets.length) return sameBinding(draft, local);
   if (!continuation || !linkedToHead(draft, continuation, snapshot.reviews)) return false;
-  const consumed = history.some(item => sameBinding(item, local));
-  if (draft.origin === 'continuation') {
-    return sameBinding(draft, local) || (consumed && sameBinding(draft, continuation));
-  }
-  const revision = [...snapshot.reviews].reverse().find(event => event.decision === 'revise');
-  return !!revision && revision.eventId === draft.review?.reviewEventId
-    && snapshot.candidates.some(item => item.candidateId === revision.candidateId && canonicalize(item.packet) === canonicalize(revision.packet))
-    && (consumed || linkedToHead(local, continuation, snapshot.reviews));
+  // A concurrent save may share the revision input's edited sources, even
+  // when they differ from the sources originally frozen into this packet.
+  if (snapshot.revisionConflict && packets.length === snapshot.packets.length) return true;
+  return draft.origin === 'revision' || sameBinding(draft, local) || sameBinding(draft, continuation);
 }
 
 export function saveFailure(error: unknown): 'conflict' | 'refused' | 'unknown' {

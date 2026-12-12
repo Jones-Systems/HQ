@@ -366,6 +366,115 @@ describe('request draft document revisions across independent clients', () => {
     });
   });
 
+  it('a save between the final draft check and Revise append wins through restart, stale review and discard', async () => {
+    await withPort(async port => {
+      const context = newT6Context();
+      const { requestId, session: writer } = await t6ReadyDraft(t6Store(port, context), context);
+      const packet = (await writer.freeze())!;
+      const key = `design/requests/${requestId}/draft`;
+      const drafts = port.draftDocuments!;
+      const attempts: (number | null)[] = [];
+      let appends = 0;
+      const racing: T6StoragePort = {
+        ...port,
+        async appendEvent(ns, stream, bytes) {
+          if (++appends === 1) {
+            writer.edit({ type: 'set-intent', intent: 'Saved by the other editor' });
+            await writer.flush();
+          }
+          await port.appendEvent(ns, stream, bytes);
+        },
+        draftDocuments: {
+          read: drafts.read,
+          async write(key, bytes, revision) {
+            attempts.push(revision);
+            return drafts.write(key, bytes, revision);
+          },
+        },
+      };
+      const editor = await t6Session(t6Store(racing, context), context, requestId);
+      const checked = editor.state.draft!;
+      const returned = connectorReturn(linkOf(packet));
+      const decision = (await editor.review(returned, 'revise'))!;
+      const local = editor.draftBytes();
+      assert.equal(editor.state.draft?.draftId, decision.revisionDraftId);
+      assert.equal(editor.state.draft?.intent, checked.intent);
+      assert.equal(editor.state.unknown, true);
+      assert.equal(editor.state.save, 'error');
+      assert.deepEqual(attempts, [3]);
+      const winner = { revision: 4, bytes: writer.draftBytes() };
+      assert.deepEqual(await drafts.read(key), winner);
+
+      const reopened = await t6Store(racing, context).open(requestId);
+      assert.deepEqual(reopened.reviews, [decision]);
+      assert.equal(reopened.revisionConflict, decision.eventId);
+      assert.deepEqual(reopened.draft, writer.state.draft);
+      assert.deepEqual(reopened.recovered, []);
+      assert.equal(reopened.readOnly, null);
+      await editor.reconcile();
+      await editor.flushPending();
+      const stale = editor.state.draftRecovery!;
+      assert.deepEqual(stale.saved, writer.state.draft);
+      assert.equal(stale.local.createdAt, decision.at);
+      assert.equal(stale.local.updatedAt, decision.at);
+      assert.equal(editor.state.unknown, true);
+      assert.deepEqual(editor.draftBytes(), local);
+      assert.deepEqual(await drafts.read(key), winner);
+      writer.edit({ type: 'set-title', title: 'Newer again' });
+      await writer.flush();
+      await editor.useSavedDraft(stale.saved);
+      assert.equal(editor.state.unknown, true);
+      assert.deepEqual(editor.draftBytes(), local);
+      await editor.reconcile();
+      await editor.useSavedDraft(editor.state.conflictingDraft!);
+      assert.equal(editor.state.unknown, false);
+      assert.equal(editor.state.save, 'saved');
+      assert.deepEqual(editor.draftBytes(), writer.draftBytes());
+      assert.deepEqual(await drafts.read(key), { revision: 5, bytes: writer.draftBytes() });
+      assert.deepEqual(attempts, [3], 'only the rejected conditional replacement was attempted');
+      assert.equal(appends, 1);
+
+      // The conflict neither replays nor permanently locks the winning draft.
+      const next = (await editor.review(returned, 'revise'))!;
+      assert.notEqual(next.revisionDraftId, decision.revisionDraftId);
+      const fresh = await t6Store(racing, context).open(requestId);
+      assert.deepEqual(fresh.reviews, [decision, next]);
+      assert.equal(fresh.revisionConflict, undefined);
+      assert.equal(fresh.draft?.draftId, next.revisionDraftId);
+      assert.equal(fresh.draft?.title, 'Newer again');
+      assert.equal(fresh.draft?.intent, 'Saved by the other editor');
+      assert.deepEqual(fresh.sends, []);
+      assert.deepEqual(attempts, [3, 5]);
+    });
+  });
+
+  it('a lost Revise reply cannot replay against identical input bytes written at a later revision', async () => {
+    await withPort(async port => {
+      const context = newT6Context();
+      const { requestId, session } = await t6ReadyDraft(t6Store(port, context), context);
+      const packet = (await session.freeze())!;
+      const key = `design/requests/${requestId}/draft`;
+      const original = session.draftBytes()!;
+      const editor = await t6Session(t6Store({
+        ...port,
+        async appendEvent(ns, stream, bytes) {
+          await port.writeDocument('workspace', key, original);
+          await port.appendEvent(ns, stream, bytes);
+          throw new Error('Lost decision reply');
+        },
+      }, context), context, requestId);
+      assert.equal(await editor.review(connectorReturn(linkOf(packet)), 'revise'), null);
+      await editor.reconcile();
+      assert.equal(editor.state.unknown, true);
+      assert.equal(editor.state.draftRecovery!.documentRevision, 4);
+      assert.equal(editor.state.conflictingDraft, null);
+      await editor.useSavedDraft(editor.state.draftRecovery!.saved);
+      assert.equal(editor.state.unknown, false);
+      assert.equal(editor.state.reviews.length, 1);
+      assert.deepEqual(await port.draftDocuments!.read(key), { bytes: original, revision: 4 });
+    });
+  });
+
   it('drains a suspended save and later typing before Revise, then recovers the exact replacement at the event time', async () => {
     await withPort(async port => {
       const context = newT6Context();

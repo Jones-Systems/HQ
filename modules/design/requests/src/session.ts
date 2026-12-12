@@ -21,7 +21,10 @@ export interface DraftRecovery {
   readonly documentRevision: number | undefined;
   readonly readOnly: string | null;
   readonly unconfirmed: boolean;
+  readonly revisionConflict?: RequestSnapshot['revisionConflict'];
 }
+
+const REVISION_CONFLICT = 'Revise could not verify the original draft. The review was recorded and the saved draft was kept.';
 
 export interface SessionState {
   readonly requestId: RequestId;
@@ -92,7 +95,8 @@ export class RequestSession {
       candidates: snapshot.candidates, sends: snapshot.sends, statuses: snapshot.handoff, handedOff: [], readbackNotes: [],
       save: 'saved', savedAt: null, busy: null, error: null,
       blockers: snapshot.draft ? freezeBlockers(snapshot.draft, snapshot.packets.at(-1) ?? null) : [],
-      readOnly: snapshot.readOnly, unknown: false, recovered: snapshot.recovered,
+      readOnly: snapshot.readOnly, unknown: false,
+      recovered: snapshot.revisionConflict ? [...snapshot.recovered, REVISION_CONFLICT] : snapshot.recovered,
     };
   }
 
@@ -452,15 +456,16 @@ export class RequestSession {
         return;
       }
       const identical = sameDraft(stored, local);
-      if (!attempted && !snapshot.readOnly && (identical || this.value.save === 'saved'
+      if (!attempted && !snapshot.readOnly && !snapshot.revisionConflict && (identical || this.value.save === 'saved'
         || snapshot.history.some(draft => sameDraft(draft, local)))) {
         this.adopt(snapshot);
         return;
       }
       const draftRecovery = deepFreeze({ local, saved: stored, documentRevision: snapshot.draftDocumentRevision,
-        readOnly: snapshot.readOnly, unconfirmed: !!attempted });
+        readOnly: snapshot.readOnly, unconfirmed: !!attempted, revisionConflict: snapshot.revisionConflict });
       this.set({ draftRecovery, conflictingDraft: identical ? null : stored,
-        error: attempted ? 'The original save is unconfirmed. Review the current saved version before discarding your edits.'
+        error: snapshot.revisionConflict ? `${REVISION_CONFLICT} Review the saved version before discarding your edits.`
+          : attempted ? 'The original save is unconfirmed. Review the current saved version before discarding your edits.'
           : 'A different version was saved. Review it before replacing your local edits.' });
     });
   }
@@ -473,6 +478,7 @@ export class RequestSession {
         || choice.local !== this.value.draft || !this.value.unknown) return;
       const snapshot = await this.store.open(this.value.requestId, 'inspect');
       if (snapshot.readOnly !== choice.readOnly || snapshot.draftDocumentRevision !== choice.documentRevision
+        || snapshot.revisionConflict !== choice.revisionConflict
         || !sameDraft(snapshot.draft, reviewed) || !relatedDraft(snapshot, choice.local, this.value.packets)
         || !await this.store.matchesDraft(reviewed, choice.documentRevision)) {
         this.set({ draftRecovery: null, conflictingDraft: null, error: 'The saved version changed again. Reconcile to review it.' });

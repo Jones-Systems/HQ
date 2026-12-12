@@ -5,8 +5,9 @@ import { afterEach, expect, test, vi } from 'vitest';
 import { RequestsSection, type RequestsSectionProps } from '../../app/sections/requests/View.tsx';
 import { RequestsWorkbench, type WorkbenchPorts } from '../../app/sections/requests/Workbench.tsx';
 import type { RequestsEnvironment } from '../../app/sections/requests/env.ts';
+import { linkOf } from '../src/draft.ts';
 import { CompareSlotFake } from '../ui/RequestsView.tsx';
-import { draftKeyOf, env, readyDraft } from './fixtures.ts';
+import { candidate, draftKeyOf, env, readyDraft } from './fixtures.ts';
 
 afterEach(() => { cleanup(); vi.useRealTimers(); vi.restoreAllMocks(); });
 
@@ -169,6 +170,33 @@ test('reviewing a conflict keeps local edits until the saved version is explicit
   expect((field as HTMLTextAreaElement).value).toBe('Competing text');
   expect(closePrevented()).toBe(false);
   expect(save).not.toHaveBeenCalled();
+});
+
+test('Quit can recover edits to the continuation replaced by Revise and then frozen by another editor', async () => {
+  const { e, session, view } = await editor();
+  await act(async () => { await session.freeze(); });
+  const other = await e.open(session.state.requestId);
+  fireEvent.change(view.getByRole('textbox', { name: 'What should change' }), { target: { value: 'Only in the first continuation' } });
+  const local = session.draftBytes();
+  const event = await other.review(candidate(linkOf(other.state.packets[0]!)), 'revise');
+  const second = await other.freeze();
+  expect(second?.lineage.draft.draftId).toBe(event!.revisionDraftId);
+  const write = vi.spyOn(e.storage, 'writeDocument');
+  await act(async () => { await session.flushPending(); });
+  expect(closePrevented()).toBe(true);
+  fireEvent.click(view.getByRole('button', { name: 'Reconcile' }));
+  fireEvent.click(await view.findByRole('button', { name: 'Review saved version' }));
+  expect(view.getByRole('dialog').textContent).toContain('Only in the first continuation');
+  expect(session.draftBytes()).toEqual(local);
+  expect(closePrevented()).toBe(true);
+  await act(async () => {
+    fireEvent.click(view.getByRole('button', { name: 'Discard my edits and use saved version' }));
+    await session.flushPending();
+  });
+  expect(closePrevented()).toBe(false);
+  expect(session.draftBytes()).toEqual(other.draftBytes());
+  expect(write).not.toHaveBeenCalled();
+  expect(e.dispatch.calls).toEqual([]);
 });
 
 test('a competing freeze keeps Quit guarded through remount, copying and a stale review until a fresh discard', async () => {

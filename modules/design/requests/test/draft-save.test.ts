@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { linkOf } from '../src/draft.ts';
 import { canonicalBytes } from '../src/jcs.ts';
-import { draftKeyOf, env, readyDraft, source } from './fixtures.ts';
+import { candidate, draftKeyOf, env, readyDraft, source } from './fixtures.ts';
 
 test('a queued drain and a late debounce cannot retry a refused save', async () => {
   const e = env();
@@ -178,4 +179,57 @@ test('a competing freeze needs the exact consumed draft and continuation binding
   assert.equal(session.state.unknown, true);
   assert.deepEqual(session.draftBytes(), local);
   assert.equal(e.storage.calls.filter(call => call.op === 'write').length, writes);
+});
+
+test('an intervening revision remains reviewable across later revisions, freezes and a stale choice', async () => {
+  const e = env();
+  const { session: writer, requestId } = await readyDraft(e);
+  const first = (await writer.freeze())!;
+  const original = candidate(linkOf(first));
+  const r1 = (await writer.review(original, 'revise'))!;
+  const local = (await e.restart(requestId)).session;
+  local.edit({ type: 'set-intent', intent: 'Only in revision one' });
+  const edits = local.draftBytes();
+  const r2 = (await writer.review(candidate(linkOf(first), 'cand-2'), 'revise'))!;
+  assert.notEqual(r1.revisionDraftId, r2.revisionDraftId);
+  await local.flushPending();
+  await local.reconcile();
+  const stale = local.state.draftRecovery!.saved;
+  assert.equal(stale.draftId, r2.revisionDraftId);
+  const second = (await writer.freeze())!;
+  assert.equal(second.lineage.draft.draftId, r2.revisionDraftId);
+  const r3 = (await writer.review(candidate(linkOf(second), 'cand-3'), 'revise'))!;
+  const before = e.storage.calls.length;
+  await local.useSavedDraft(stale);
+  assert.equal(local.state.unknown, true);
+  assert.deepEqual(local.draftBytes(), edits);
+  await local.reconcile();
+  const reviewed = local.state.conflictingDraft!;
+  assert.equal(reviewed.draftId, r3.revisionDraftId);
+  assert.deepEqual(local.draftBytes(), edits);
+
+  // The packet digest does not cover the continuation ID. The original
+  // revision must still be linked to that exact continuation and candidate.
+  const key = `design/requests/${requestId}/packets/000001`;
+  const bytes = e.storage.peek('workspace', key)!;
+  const record = JSON.parse(new TextDecoder().decode(bytes));
+  record.continuation.draftId = 'another-continuation';
+  e.storage.corrupt('workspace', key, canonicalBytes(record));
+  await local.useSavedDraft(reviewed);
+  assert.equal(local.state.unknown, true);
+  assert.deepEqual(local.draftBytes(), edits);
+  e.storage.corrupt('workspace', key, bytes);
+  const candidateKey = `design/requests/${requestId}/candidates/${original.candidateId}`;
+  e.storage.corrupt('workspace', candidateKey, canonicalBytes({ ...original, observedStatus: 'changed' }));
+  await local.reconcile();
+  assert.equal(local.state.conflictingDraft, null);
+  assert.deepEqual(local.draftBytes(), edits);
+  e.storage.corrupt('workspace', candidateKey, canonicalBytes(original));
+  await local.reconcile();
+  await local.useSavedDraft(local.state.draftRecovery!.saved);
+  assert.equal(local.state.unknown, false);
+  assert.equal(local.state.save, 'saved');
+  assert.deepEqual(local.draftBytes(), writer.draftBytes());
+  assert.deepEqual(e.storage.calls.slice(before).filter(call => ['create', 'write', 'event'].includes(call.op)), []);
+  assert.deepEqual(e.dispatch.calls, []);
 });
