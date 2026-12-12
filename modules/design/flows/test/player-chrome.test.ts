@@ -7,7 +7,7 @@ import { readFileSync } from 'node:fs';
 import { describe, it } from 'node:test';
 import { createElement as h, type KeyboardEvent } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { hotspotLetter, stepKeys, stepMotion, FlowsWorkspace } from '../src/views.ts';
+import { hotspotLetter, stepKeys, stepMotion, FlowsWorkspace, type FlowsUi } from '../src/views.ts';
 import { checkout } from './fixtures.ts';
 
 const player = () => renderToStaticMarkup(h(FlowsWorkspace, { flow: checkout(), mode: 'player' }));
@@ -36,6 +36,23 @@ describe('saved-flow playback', () => {
   const flow = checkout();
   const previews = { label: 'Fixture', previewUrl: () => 'blob:screen' };
   const ui = { review: () => h('div'), focus: () => h('div') };
+
+  it('keeps Restart help inline in Playback details and on the button when it is in the toolbar', () => {
+    const hints: string[] = [];
+    const action: NonNullable<FlowsUi['action']> = (props) => {
+      if (props['data-player-restart']) {
+        assert.equal(props['aria-keyshortcuts'], 'R');
+        hints.push(props.hint);
+      }
+      return h('button', null, props.children);
+    };
+    const props = { flow, previews, ui: { ...ui, action } };
+    const saved = renderToStaticMarkup(h(FlowsWorkspace, { ...props, library: 'saved' }));
+    assert.match(saved, /<summary>Playback details<\/summary>.*R Restart/su);
+    assert.deepEqual(hints, ['']);
+    renderToStaticMarkup(h(FlowsWorkspace, props));
+    assert.deepEqual(hints, ['', 'Restart at the start screen (R)']);
+  });
 
   it('keeps the filmstrip and direct actions outside the closed disclosure, with one rating and restart inside', () => {
     const markup = renderToStaticMarkup(h(FlowsWorkspace, { flow, previews, ui, library: 'saved', onRate: () => {}, onModeChange: () => {} }));

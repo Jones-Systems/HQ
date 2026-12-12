@@ -261,6 +261,27 @@ edits and recheck the full saved version before a reviewed discard.
 Test a lost receipt, a real intervening save and refusal of mismatched
 source, timestamp or edit history. Never replay either operation.
 
+At `8302e7bf`, 1,268 Linux tests, the build and three desktop journeys
+passed. The lost-reply and intervening-save cases failed individually on
+`05a1ba8b` and passed after the repair. Both editors can compare the new
+saved version. Choosing stale evidence keeps the local text. Neither
+recovery writes to storage or sends a request. A separate review confirmed
+both cases in source. The lost-reply test exercises Quit from Requests.
+Immediate Quit from Returned remains unverified (P2).
+
+On Apple Silicon at `05a1ba8b`, both update modes, Planning, Media and
+the two board journeys at both widths passed. The 74-view and 119-view
+matrices and both timing invocations failed. All 36 apparent misses were
+descendants of closed native disclosures. Chromium retained their boxes
+while reporting them hidden. Opening Playback details exposed a separate
+interaction problem. The Restart hint obscured the summary, and closing
+with enlarged text left the focused summary below the viewport. Keep
+the shortcut inline, bring only the still-focused summary into view and
+verify both closed and open states, including pointer hit tests. The
+observed click medians of 60 ms on entry and 22 ms on return came from
+those failed timing runs. A previous failed import notice could remain
+beside a successful import. The media itself persisted.
+
 The integration owner keeps synthetic captures in private evidence.
 Only inspected examples move to ignored PR media staging in the task
 checkout. Remove the staging copies after upload and reader verification.

@@ -7701,12 +7701,12 @@
     "Portrait playback and standard playback share Back or Previous, Next, Restart, playback details and a history disclosure",
     "The compact saved-screen player shares a single project and return bar with annotation review",
     "Portrait playback fits the available height below the header. Its controls scroll independently",
-    "Play from here starts on the selected version. Resume is a separate choice when a saved position is available.",
+    "Play from here starts on the selected version. Resume is a separate choice when a saved position is available",
     "In narrow portrait lists the Start marker moves below the first title, keeping short names on a single line even when only the labels grow",
-    "In the portrait library, capture details follow the controls and links directly so a save confirmation can use the lower corner"
+    "In the portrait library, capture details follow the controls and links directly so a save confirmation can use the lower corner. Playback details shows the Restart shortcut inline so it cannot cover the summary"
    ],
    "keyboard": [
-    "Left goes back and Right advances. R restarts, H toggles links, C comments, F toggles focus. The filmstrip has one tab stop"
+    "Left goes back and Right advances. R restarts, H toggles links, C comments, F toggles focus. The filmstrip has one tab stop. In Playback details, Shift+Tab returns to the summary. Enter or Space closes it and keeps the focused summary in view"
    ],
    "shared": [],
    "covers": [

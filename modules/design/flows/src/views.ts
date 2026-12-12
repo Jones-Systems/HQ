@@ -10,7 +10,7 @@
  */
 import {
   createElement as h, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState,
-  type CSSProperties, type KeyboardEvent, type MouseEvent, type ReactElement, type ReactNode,
+  type CSSProperties, type KeyboardEvent, type MouseEvent, type ReactElement, type ReactNode, type SyntheticEvent,
 } from 'react';
 import type { FlowDocument, HotspotId, Screen, ScreenId, ScreenPreviewPort } from './contract.ts';
 import { rectStyle } from './authoring.ts';
@@ -319,6 +319,16 @@ export function stepKeys(order: readonly ScreenId[], current: ScreenId | null, s
   };
 }
 
+// The closing disclosure can shrink the scrolling player twice, once on toggle
+// and again when the native details animation ends. Never scroll a later focus.
+function revealClosedSummary({ currentTarget: details, target }: SyntheticEvent<HTMLDetailsElement>) {
+  if (target !== details || details.open) return;
+  const summary = details.firstElementChild;
+  if (summary && details.ownerDocument.activeElement === summary) {
+    summary.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
+  }
+}
+
 export interface PrototypePlayerViewProps {
   readonly player: Player;
   readonly filmstrip?: ReactNode;
@@ -436,9 +446,15 @@ export function PrototypePlayerView({ player, state, dispatch, filmstrip, flowDe
       : h('p', { role: notice.tone === 'danger' ? 'alert' : 'status', className: 'hqd-flows__muted', 'data-tone': notice.tone },
         notice.detail === undefined ? notice.title : `${notice.title}: ${notice.detail}`));
 
-  const restartButton = control('data-player-restart', ui?.action ? 'Restart' : 'Start', 'R', 'Restart at the start screen (R)', restart);
+  // In the disclosure the shortcut is already printed below Restart. A hover
+  // tooltip there can cover the summary as the controls scroll under the pointer.
+  const restartHint = flowDetails && !focused ? '' : 'Restart at the start screen (R)';
+  const restartButton = control('data-player-restart', ui?.action ? 'Restart' : 'Start', 'R', restartHint, restart);
   const shortcuts = h('p', { className: 'hqd-flows__keys' }, '← → Step · R Restart', linked ? ' · H Links' : '', ui?.review ? ' · C Comment' : '', ui?.focus ? ' · F Focus' : '');
-  const details = focused ? shortcuts : h('details', { className: 'hqd-flows__disclosure hqd-flows__more' },
+  const details = focused ? shortcuts : h('details', {
+    className: 'hqd-flows__disclosure hqd-flows__more',
+    onToggle: revealClosedSummary, onTransitionEnd: revealClosedSummary,
+  },
     h('summary', null, 'Playback details'),
     flowDetails ? h('div', { className: 'hqd-flows__actions' }, restartButton, flowDetails) : null,
     shortcuts,
