@@ -1,7 +1,8 @@
 import { DESIGN_HELD_FEATURES as RENDERER_HELD_FEATURES } from '../../../modules/design/app/compose/capabilities.ts';
 import { DESIGN_HELD_FEATURES } from './design-host';
 import { afterEach, expect, it, vi } from 'vitest';
-import { mkdtemp, mkdir, rm } from 'node:fs/promises';
+import { mkdtemp, realpath, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { createDesignHost, DESIGN_VALUE_CAP, DOCUMENT_ROOTS, TASTE_JOURNAL_KEY, type DesignStore } from './design-host';
@@ -106,8 +107,7 @@ it('close waits for an admitted write and is idempotent during an in-flight open
   await Promise.resolve(); resolve(store); await put; await closing; expect(store.close).toHaveBeenCalledTimes(1);
 });
 it('real emitted T9 store: unconditional overwrites, null-existing conflict, stale numeric conflict, persistence', async () => {
-  await mkdir('.t3/shared-host', { recursive: true });
-  const root = await mkdtemp(join(process.cwd(), '.t3/shared-host/real-store-')); dirs.push(root);
+  const root = await mkdtemp(join(await realpath(tmpdir()), 'hq-real-store-')); dirs.push(root);
   const module = await import(/* @vite-ignore */ pathToFileURL(join(process.cwd(), 'apps/desktop/dist-electron/design-host/modules/design/app/storage/node.js')).href) as { openDesignStorage(options: { root: string; readOnly?: boolean }): Promise<DesignStore> };
   const host = createDesignHost(() => module.openDesignStorage({ root }));
   const key = 'design/components/example';

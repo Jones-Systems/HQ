@@ -45,13 +45,14 @@ export class GenerationStore {
     requireGeneration(typeof process.getuid === 'function', 'store_unavailable');
     return process.getuid();
   }
-  private async directory(path: string): Promise<void> {
+  private async directory(path: string, syncParent = true): Promise<boolean> {
     let created = false;
     try { await fs.mkdir(path, { mode: 0o700 }); created = true; }
     catch (error) { if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error; }
     const info = await fs.lstat(path);
     requireGeneration(info.isDirectory() && !info.isSymbolicLink() && info.uid === this.uid() && (info.mode & 0o7777) === 0o700, 'store_unavailable');
-    if (created) await this.syncDirectory(dirname(path));
+    if (created && syncParent) await this.syncDirectory(dirname(path));
+    return created;
   }
   private async prepare(): Promise<void> {
     this.check();
@@ -68,7 +69,8 @@ export class GenerationStore {
       requireGeneration(info.isDirectory() && !info.isSymbolicLink(), 'store_unavailable');
     }
     await this.directory(this.root);
-    for (const name of ['blobs', 'manifests', 'roots', 'staging']) await this.directory(join(this.root, name));
+    const created = await Promise.all(['blobs', 'manifests', 'roots', 'staging'].map(name => this.directory(join(this.root, name), false)));
+    if (created.some(Boolean)) await this.syncDirectory(this.root);
   }
   private async syncDirectory(path: string): Promise<void> {
     const handle = await fs.open(path, fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW | fs.constants.O_DIRECTORY);
@@ -116,8 +118,8 @@ export class GenerationStore {
       await fs.rename(temporary, path);
       renamed = true;
       await this.hooks.afterRename?.(kind);
-      await this.syncDirectory(dirname(path));
-      if (dirname(path) !== join(this.root, 'staging')) await this.syncDirectory(join(this.root, 'staging'));
+      const dir = dirname(path), staging = join(this.root, 'staging');
+      await (dir === staging ? this.syncDirectory(dir) : Promise.all([this.syncDirectory(dir), this.syncDirectory(staging)]));
     } catch (error) {
       if (renamed) this.poisoned = true;
       this.fail(error);
@@ -183,7 +185,6 @@ export class GenerationStore {
       await this.prepare();
       validateManifest(bytes, refFor(binding, identity), binding);
       await this.directory(join(this.root, 'manifests', identity.rootId));
-      await this.syncDirectory(join(this.root, 'manifests'));
       await this.atomic(this.manifestPath(identity), bytes, identity.manifestSha256, 'manifest');
     } catch (error) { this.fail(error); }
   }

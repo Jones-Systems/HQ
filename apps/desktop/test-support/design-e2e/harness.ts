@@ -11,6 +11,7 @@
  * Tests import this file; test-support/tsconfig.json checks it without emitting production output.
  * Everything is synthetic: each run owns a unique directory under `os.tmpdir()` and removes it on close.
  */
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { existsSync } from 'node:fs';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -117,6 +118,11 @@ function createTransport(dispatch: Dispatch): InProcessTransport {
   };
 }
 
+const windowContext = new AsyncLocalStorage<{ transport: InProcessTransport }>();
+let activeWindowRuns = 0;
+let savedHadWindow = false;
+let savedPriorWindow: unknown = undefined;
+
 /**
  * Creates the harness, runs `run`, then closes everything and asserts the temp directory is gone.
  * The current window's transport is installed as `window.hqServices.design` for the duration, because
@@ -127,7 +133,11 @@ export async function withDesignE2E<T>(run: (e2e: DesignE2E) => Promise<T>, opti
   const storeRoot = join(dir, 'design-store');
   const hosts: DesignHost[] = [];
   const globals = globalThis as unknown as { window?: unknown };
-  const hadWindow = Object.hasOwn(globals, 'window'), priorWindow = globals.window;
+  if (activeWindowRuns++ === 0) {
+    savedHadWindow = Object.hasOwn(globals, 'window');
+    savedPriorWindow = globals.window;
+    globals.window = { hqServices: { get design() { return windowContext.getStore()?.transport; } } };
+  }
   let closed = false;
 
   const newWindow = (dispatch: Dispatch): E2EWindow => {
@@ -137,6 +147,7 @@ export async function withDesignE2E<T>(run: (e2e: DesignE2E) => Promise<T>, opti
     if (!workspace.bridged) throw new Error('The harness requires the durable (bridged) composition');
     return { transport, records, workspace };
   };
+  const box: { transport: InProcessTransport } = { transport: undefined as unknown as InProcessTransport };
   const start = (open: DesignE2EOptions) => {
     // The default store: imports and export stay disabled, exactly as main.ts opens it.
     const host = createDesignHost(() => openDesignStorage({ root: storeRoot, ...(open.readOnly ? { readOnly: true } : {}) }) as unknown as Promise<DesignStore>);
@@ -150,7 +161,7 @@ export async function withDesignE2E<T>(run: (e2e: DesignE2E) => Promise<T>, opti
       return host.call(route, params);
     };
     const window = newWindow(dispatch);
-    globals.window = { hqServices: { design: window.transport } };
+    box.transport = window.transport;
     return { host, window, dispatch };
   };
   let state = start(options);
@@ -171,12 +182,14 @@ export async function withDesignE2E<T>(run: (e2e: DesignE2E) => Promise<T>, opti
       const failures: unknown[] = [];
       for (const host of [...hosts].reverse()) { try { await host.close(); } catch (error) { failures.push(error); } }
       try { await rm(dir, { recursive: true, force: true }); } catch (error) { failures.push(error); }
-      if (hadWindow) globals.window = priorWindow; else delete globals.window;
+      if (--activeWindowRuns === 0) {
+        if (savedHadWindow) globals.window = savedPriorWindow; else delete globals.window;
+      }
       if (failures.length > 0) throw new AggregateError(failures, 'Design E2E cleanup failed');
     },
   };
   try {
-    return await run(e2e);
+    return await windowContext.run(box, () => run(e2e));
   } finally {
     await e2e.close();
     if (existsSync(dir)) throw new Error(`Design E2E temp directory was not removed: ${dir}`);

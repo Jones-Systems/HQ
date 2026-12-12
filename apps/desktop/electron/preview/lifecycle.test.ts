@@ -1047,21 +1047,36 @@ function supplierSources(directory: string): string[] {
 function astNode(value: unknown): value is Node { return value !== null && typeof value === 'object' && 'type' in value && typeof value.type === 'string'; }
 function visitSupplier(node: Node, visitor: (node: Node) => void) {
   visitor(node);
-  for (const value of Object.values(node)) {
-    if (Array.isArray(value)) { for (const child of value) if (astNode(child)) visitSupplier(child, visitor); }
+  for (const key in node) {
+    const value = (node as unknown as Record<string, unknown>)[key];
+    if (Array.isArray(value)) { for (let i = 0; i < value.length; i++) if (astNode(value[i])) visitSupplier(value[i], visitor); }
     else if (astNode(value)) visitSupplier(value, visitor);
   }
 }
 function astName(node: Node): string | undefined { return node.type === 'Identifier' ? node.name : node.type === 'Literal' && typeof node.value === 'string' ? node.value : undefined; }
+// Exact lexical pre-filter: a file cannot name `createPreviewHost` or import `./preview/host` without either
+// matching one of the literal/regex-safe forms or using an escape sequence that can spell a character in
+// `createPreviewHost`, `/host`, or `require` (or split a string literal across lines).
+const ASCII_PATH_HEX = '(?:2[d-fD-F]|4[1-9a-fA-F]|5[0-9aA]|6[1-9a-fA-F]|7[0-9aA])';
+const PREVIEW_ESCAPE = new RegExp(`\\\\(?:u00${ASCII_PATH_HEX}|u\\{0*${ASCII_PATH_HEX}\\}|x${ASCII_PATH_HEX}|(?:0?5[5-7]|1[0-7][0-7])|[\\r\\n\\u2028\\u2029]|[hoceaPiH])`);
+const hostSourceStem = hostSource.slice(0, -3);
+function mayReferencePreviewHost(source: string, path: string): boolean {
+  return path.startsWith(hostSourceStem)
+    || source.includes('createPreviewHost')
+    || /(?:\/|\\\\)ho\\?st/.test(source)
+    || /createPrevie\\?wHo\\?st/.test(source)
+    || PREVIEW_ESCAPE.test(source);
+}
 // Deliberately a closed syntactic seam: only named imports and direct calls are supported.
 // Binding escapes, namespace/re-export/dynamic suppliers and unsupported uses fail; this is not general dataflow analysis.
 function constructorSuppliers(source: string, path: string) {
   const violations: string[] = [], permitted = new Set<Node>(), names = new Set(['createPreviewHost']);
   let calls = 0;
+  if (!mayReferencePreviewHost(source, path)) return { violations, calls };
   const lang = /\.d\.[cm]?ts$/u.test(path) ? 'dts' : /\.[cm]?tsx?$/u.test(path) ? (path.endsWith('x') ? 'tsx' : 'ts') : 'jsx';
   const tree = parseAst(source, { lang, sourceType: 'unambiguous' }, path);
   const isHost = (specifier: Node) => specifier.type === 'Literal' && typeof specifier.value === 'string'
-    && specifier.value.startsWith('.') && resolve(dirname(path), specifier.value.replace(/\.[cm]?[jt]sx?$/u, '')) === hostSource.slice(0, -3);
+    && specifier.value.startsWith('.') && resolve(dirname(path), specifier.value.replace(/\.[cm]?[jt]sx?$/u, '')) === hostSourceStem;
   visitSupplier(tree, node => {
     if (node.type === 'ImportDeclaration') {
       for (const specifier of node.specifiers) {
@@ -1118,6 +1133,14 @@ it('guards the constructor supplier seam with named-alias, binding-escape and in
     'export { createPreviewHost as make } from "./preview/host.js";',
     'export * from "./preview/host.js";',
     'import { createPreviewHost as make } from "./preview/host.js"; export { make };',
+    'import { createPreview\\u0048ost as make } from "./preview/host.js"; make(options, "full");',
+    'import { createPreview\\u{48}ost } from "./preview/host.js"; createPreviewHost(options, "full");',
+    'import * as preview from "./preview/\\x68ost.js"; preview.createPreviewHost(options);',
+    'import * as preview from "./preview/\\150ost.js"; preview.createPreviewHost(options);',
+    'import * as preview from "./preview/h\\ost.js"; preview.createPreviewHost(options);',
+    'import * as preview from "./preview/ho\\st.js"; preview.createPreviewHost(options);',
+    'import * as preview from "./preview/h\\\nost.js"; preview.createPreviewHost(options);',
+    'const mod = requ\\u0069re("./preview/host.js"); mod.createPreviewHost(options);',
   ]) expect(constructorSuppliers(source, path).violations.length, source).toBeGreaterThan(0);
 });
 

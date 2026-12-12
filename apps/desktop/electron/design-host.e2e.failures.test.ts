@@ -58,7 +58,7 @@ function observedFailure(error: unknown, context: DesignFailureContext) {
 }
 const sha = (bytes: Uint8Array): BlobDigest => `sha256:${createHash('sha256').update(bytes).digest('hex')}` as BlobDigest;
 
-describe('conflict: a lost compare-and-swap is `conflict` for every writer', () => {
+describe.concurrent('conflict: a lost compare-and-swap is `conflict` for every writer', () => {
   it('create-only and stale numeric revisions on a raw document', async () => {
     await withDesignE2E(async (e2e) => {
       const { records } = e2e.window;
@@ -180,7 +180,7 @@ describe('conflict: a lost compare-and-swap is `conflict` for every writer', () 
   });
 });
 
-describe('invalid: the host refuses oversize values and blobs, and keys outside the roots', () => {
+describe.concurrent('invalid: the host refuses oversize values and blobs, and keys outside the roots', () => {
   it('refuses a document value over the cap as invalid and accepts one exactly at it', async () => {
     await withDesignE2E(async (e2e) => {
       const { records, transport } = e2e.window;
@@ -213,8 +213,9 @@ describe('invalid: the host refuses oversize values and blobs, and keys outside 
       expect(hostRefusal).toEqual({ ok: false, kind: 'invalid' });
       expect(existsSync(e2e.storeRoot)).toBe(false);
       const atCap = new Uint8Array(DESIGN_BLOB_CAP).fill(7);
-      expect(await records.putBlob(atCap)).toEqual({ digest: sha(atCap), bytes: DESIGN_BLOB_CAP });
-      expect((await records.getBlob(sha(atCap)))?.byteLength).toBe(DESIGN_BLOB_CAP);
+      const atCapDigest = sha(atCap);
+      expect(await records.putBlob(atCap)).toEqual({ digest: atCapDigest, bytes: DESIGN_BLOB_CAP });
+      expect((await records.getBlob(atCapDigest))?.byteLength).toBe(DESIGN_BLOB_CAP);
     });
   });
 
@@ -265,7 +266,7 @@ describe('invalid: the host refuses oversize values and blobs, and keys outside 
   });
 });
 
-describe('disabled: routes that are off in the default store keep their reason through the bridge', () => {
+describe.concurrent('disabled: routes that are off in the default store keep their reason through the bridge', () => {
   const exportedAt = '2026-01-01T00:00:00Z';
   const routes = [
     ['export.preview', { exportedAt }], ['export.save', { exportedAt }], ['import.status', {}], ['storage.diagnostics', {}],
@@ -295,7 +296,7 @@ describe('disabled: routes that are off in the default store keep their reason t
   });
 });
 
-describe('unavailable: a closed host refuses reads and writes without touching storage', () => {
+describe.concurrent('unavailable: a closed host refuses reads and writes without touching storage', () => {
   it('classifies a read after close() as unavailable and a write after close() as unavailable (not unknown), and nothing was written', async () => {
     await withDesignE2E(async (e2e) => {
       const { records } = e2e.window;
@@ -331,7 +332,7 @@ describe('unavailable: a closed host refuses reads and writes without touching s
   });
 });
 
-describe('unknown: a write whose reply is lost', () => {
+describe.concurrent('unknown: a write whose reply is lost', () => {
   it('doc.put: the write landed but the reply was lost, so the renderer reports unknown and a read-back finds it', async () => {
     await withDesignE2E(async (e2e) => {
       const { records, transport } = e2e.window;
@@ -397,7 +398,7 @@ describe('unknown: a write whose reply is lost', () => {
   });
 });
 
-describe('read-only and damaged data', () => {
+describe.concurrent('read-only and damaged data', () => {
   it('a read-only store refuses every write as read-only and still reads', async () => {
     await withDesignE2E(async (e2e) => {
       await e2e.window.records.putDocument('design/projects/kept', { n: 1 });

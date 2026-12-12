@@ -1,4 +1,4 @@
-import { afterEach, expect, it } from 'vitest';
+import { expect, it } from 'vitest';
 import { mkdtemp, readFile, realpath, rm, unlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -10,8 +10,7 @@ import { GenerationStore } from './store.js';
 import { fileRoute, manifestRoute, rootRoute } from './paths.js';
 import type { GenerationBinding, GenerationHealth, GenerationManifest, GenerationRef } from './types.js';
 
-const roots: string[] = [];
-afterEach(async () => { await Promise.all(roots.splice(0).map(root => rm(root, { recursive: true, force: true }))); });
+const tmpBase = realpath(tmpdir());
 const binding: GenerationBinding = { origin: 'http://127.0.0.1:43210', publisherId: 'consumer-publisher', hostId: 'consumer-host',
   rootId: 'consumer-root', bindingRevision: 'revision-one', scopeDigest: 'a'.repeat(64), consistencyMode: 'observed-files-v1' };
 function vector(sequence = '1', text = 'retained offline bytes', epoch = '1', mutate?: (manifest: GenerationManifest) => void) {
@@ -57,8 +56,13 @@ function publisher(initial = vector()) {
   };
   return { remote, fetcher };
 }
-async function fixture(initial = vector()) {
-  const root = await mkdtemp(join(await realpath(tmpdir()), 'hq-generation-consumer-')); roots.push(root);
+async function withFixture<T>(run: (f: Awaited<ReturnType<typeof makeFixture>>) => Promise<T>, initial = vector()): Promise<T> {
+  const f = await makeFixture(initial);
+  try { return await run(f); }
+  finally { await rm(f.root, { recursive: true, force: true }); }
+}
+async function makeFixture(initial = vector()) {
+  const root = await mkdtemp(join(await tmpBase, 'hq-generation-consumer-'));
   const { remote, fetcher } = publisher(initial);
   const consumer = createGenerationConsumer({ storeRoot: root, binding, fetch: fetcher });
   return { root, remote, fetcher, consumer, pointer: join(root, 'roots', binding.rootId + '.json') };
@@ -69,8 +73,9 @@ function deferred<T>() {
   return { promise, resolve };
 }
 
-it('activates complete required files, reports observation health and refetches zero files when current', async () => {
-  const v = vector('9007199254740993', 'retained offline bytes', '9007199254740995'), f = await fixture(v);
+it.concurrent('activates complete required files, reports observation health and refetches zero files when current', async () => {
+  const v = vector('9007199254740993', 'retained offline bytes', '9007199254740995');
+  await withFixture(async f => {
   expect(await f.consumer.refresh()).toEqual({ status: 'activated', generation: v.identity, previous: null,
     health: { ...v.health, matchesRef: true } });
   expect(f.remote.calls).toEqual([rootRoute(binding.rootId) + '/ref.json', rootRoute(binding.rootId) + '/health.json',
@@ -85,22 +90,24 @@ it('activates complete required files, reports observation health and refetches 
   expect(await f.consumer.readFile('unselected.txt')).toEqual({ ok: false, reason: 'unavailable' });
   expect(await f.consumer.readFile('absent.txt')).toEqual({ ok: false, reason: 'not_in_generation' });
   expect(await f.consumer.readFile('../page.txt')).toEqual({ ok: false, reason: 'invalid_path' });
+  }, v);
 });
-it('acquires the union of presentation dependencies once before making static content current', async () => {
+it.concurrent('acquires the union of presentation dependencies once before making static content current', async () => {
   const v = vector('1', 'static entry', '1', value => {
     value.presentations = [{ id: 'static-page', kind: 'static', entry_path: 'page.txt', preview_path: 'unselected.txt',
       dependency_mode: 'entire-eligible-tree', required_paths: ['page.txt', 'unselected.txt'] },
     { id: 'independent-preview', kind: 'file', entry_path: 'unselected.txt', preview_path: null,
       dependency_mode: 'independent-file', required_paths: ['unselected.txt'] }];
   });
-  const f = await fixture(v);
+  await withFixture(async f => {
   expect(await f.consumer.refresh()).toMatchObject({ status: 'activated' });
   expect(f.remote.calls.filter(path => path.includes('/files/'))).toEqual([
     fileRoute(v.identity, 'page.txt'), fileRoute(v.identity, 'unselected.txt')]);
   expect(await f.consumer.readFile('unselected.txt')).toEqual({ ok: true, bytes: v.unused, mediaType: 'text/plain' });
+  }, v);
 });
-it('retains last-good pointer bytes for remote binding, ordering, inventory and dependency holds', async () => {
-  const f = await fixture(vector('4')); await f.consumer.refresh();
+it.concurrent('retains last-good pointer bytes for remote binding, ordering, inventory and dependency holds', () => withFixture(async f => {
+  await f.consumer.refresh();
   const before = await readFile(f.pointer), lastGood = await f.consumer.current();
   const cases: [ReturnType<typeof vector>, string][] = [
     [vector('3'), 'sequence_regression'], [vector('4', 'different digest'), 'equal_sequence_digest_mismatch'],
@@ -118,9 +125,9 @@ it('retains last-good pointer bytes for remote binding, ordering, inventory and 
     expect(await readFile(f.pointer), reason).toEqual(before);
     expect(await f.consumer.readFile('page.txt')).toMatchObject({ ok: true });
   }
-});
-it('holds on missing, mismatched or oversized pinned bytes with the pointer unchanged', async () => {
-  const f = await fixture(); await f.consumer.refresh();
+}, vector('4')));
+it.concurrent('holds on missing, mismatched or oversized pinned bytes with the pointer unchanged', () => withFixture(async f => {
+  await f.consumer.refresh();
   const before = await readFile(f.pointer), lastGood = await f.consumer.current();
   f.remote.active = vector('2', 'next-content');
   for (const [response, reason] of [[new Response(null, { status: 404 }), 'generation_missing'],
@@ -132,9 +139,9 @@ it('holds on missing, mismatched or oversized pinned bytes with the pointer unch
   f.remote.intercept = path => path.endsWith('/manifest.json') ? new Response(null, { status: 404 }) : undefined;
   expect(await f.consumer.refresh()).toMatchObject({ status: 'held', reason: 'generation_missing' });
   expect(await readFile(f.pointer)).toEqual(before);
-});
-it('preserves pointer bytes for noncanonical documents, HTTP errors and transport failure', async () => {
-  const f = await fixture(); await f.consumer.refresh();
+}));
+it.concurrent('preserves pointer bytes for noncanonical documents, HTTP errors and transport failure', () => withFixture(async f => {
+  await f.consumer.refresh();
   const before = await readFile(f.pointer), lastGood = await f.consumer.current();
   for (const [response, reason] of [[new Response(new TextDecoder().decode(canonicalJson(f.remote.active.ref)) + '\n'), 'invalid_json'],
     [new Response(null, { status: 503 }), 'http_status'], [new Response('x', { headers: { 'content-length': '65537' } }), 'response_too_large']] as const) {
@@ -145,9 +152,11 @@ it('preserves pointer bytes for noncanonical documents, HTTP errors and transpor
   f.remote.offline = true;
   expect(await f.consumer.refresh()).toEqual({ status: 'held', reason: 'transport_unavailable', lastGood });
   expect(await readFile(f.pointer)).toEqual(before);
-});
-it('serves retained bytes after restart while offline and verifies them on each read', async () => {
-  const v = vector(), f = await fixture(v); await f.consumer.refresh(); f.remote.offline = true;
+}));
+it.concurrent('serves retained bytes after restart while offline and verifies them on each read', async () => {
+  const v = vector();
+  await withFixture(async f => {
+  await f.consumer.refresh(); f.remote.offline = true;
   const restarted = createGenerationConsumer({ storeRoot: f.root, binding, fetch: f.fetcher });
   expect(await restarted.current()).toEqual(v.identity);
   expect(await restarted.refresh()).toMatchObject({ status: 'held', reason: 'transport_unavailable', lastGood: v.identity });
@@ -157,9 +166,10 @@ it('serves retained bytes after restart while offline and verifies them on each 
   expect(await restarted.readFile('page.txt')).toEqual({ ok: false, reason: 'blob_mismatch' });
   await unlink(blob);
   expect(await restarted.readFile('page.txt')).toEqual({ ok: false, reason: 'unavailable' });
+  }, v);
 });
-it('holds on stored binding differences without rebinding or serving mismatched data', async () => {
-  const f = await fixture(); await f.consumer.refresh(); const before = await readFile(f.pointer);
+it.concurrent('holds on stored binding differences without rebinding or serving mismatched data', () => withFixture(async f => {
+  await f.consumer.refresh(); const before = await readFile(f.pointer);
   const rebound = createGenerationConsumer({ storeRoot: f.root, binding: { ...binding, bindingRevision: 'revision-two' }, fetch: f.fetcher });
   const count = f.remote.calls.length;
   expect(await rebound.refresh()).toMatchObject({ status: 'held', reason: 'binding_mismatch' });
@@ -167,9 +177,9 @@ it('holds on stored binding differences without rebinding or serving mismatched 
   expect(await readFile(f.pointer)).toEqual(before);
   expect(await rebound.current()).toBeNull();
   expect(await rebound.readFile('page.txt')).toEqual({ ok: false, reason: 'unavailable' });
-});
-it('coalesces a burst to one in-flight pass and one follow-up with shared queued results', async () => {
-  const f = await fixture(), entered = deferred<void>(), release = deferred<Response>();
+}));
+it.concurrent('coalesces a burst to one in-flight pass and one follow-up with shared queued results', () => withFixture(async f => {
+  const entered = deferred<void>(), release = deferred<Response>();
   let refs = 0;
   f.remote.intercept = path => {
     if (path.endsWith('/ref.json') && ++refs === 1) { entered.resolve(); return release.promise; }
@@ -187,9 +197,9 @@ it('coalesces a burst to one in-flight pass and one follow-up with shared queued
     expect(f.remote.calls.filter(path => path.endsWith('/ref.json'))).toHaveLength(2);
     expect(f.remote.calls.filter(path => path.includes('/files/'))).toHaveLength(1);
   } finally { release.resolve(new Response(null, { status: 503 })); await Promise.allSettled(pending); }
-});
-it('rejects a late acquisition superseded by a second instance and preserves the newer bytes', async () => {
-  const f = await fixture(), stale = vector('2', 'stale bytes'), newest = vector('3', 'newest bytes');
+}));
+it.concurrent('rejects a late acquisition superseded by a second instance and preserves the newer bytes', () => withFixture(async f => {
+  const stale = vector('2', 'stale bytes'), newest = vector('3', 'newest bytes');
   await f.consumer.refresh();
   const slowRemote = publisher(stale), entered = deferred<void>(), release = deferred<Response>();
   slowRemote.remote.intercept = path => { if (path.includes('/files/')) { entered.resolve(); return release.promise; } return undefined; };
@@ -206,7 +216,7 @@ it('rejects a late acquisition superseded by a second instance and preserves the
     expect(await readFile(f.pointer)).toEqual(before);
     expect(await slow.readFile('page.txt')).toEqual({ ok: true, bytes: newest.content, mediaType: 'text/plain' });
   } finally { release.resolve(new Response(null, { status: 503 })); await pending; }
-});
+}));
 
 function rebindVector(target: GenerationBinding, sequence: string) {
   const v = vector(sequence, 'retained offline bytes', '1', manifest => { manifest.binding_revision = target.bindingRevision; });
@@ -214,8 +224,10 @@ function rebindVector(target: GenerationBinding, sequence: string) {
   v.health.binding_revision = target.bindingRevision;
   return v;
 }
-it('BQ-6/7 keeps default equality and opts into serving last-good while the publisher revision is pending', async () => {
-  const old = vector('9007199254740993'), f = await fixture(old); await f.consumer.refresh();
+it.concurrent('BQ-6/7 keeps default equality and opts into serving last-good while the publisher revision is pending', async () => {
+  const old = vector('9007199254740993');
+  await withFixture(async f => {
+  await f.consumer.refresh();
   const nextBinding = { ...binding, bindingRevision: 'revision-two' };
   const ordinary = createGenerationConsumer({ storeRoot: f.root, binding: nextBinding, fetch: f.fetcher });
   expect(await ordinary.serving()).toEqual({ status: 'held', reason: 'binding_mismatch', lastGood: old.identity });
@@ -235,38 +247,44 @@ it('BQ-6/7 keeps default equality and opts into serving last-good while the publ
     served: { bindingRevision: nextBinding.bindingRevision, origin: nextBinding.origin } });
   expect(await createGenerationConsumer({ storeRoot: f.root, binding: nextBinding, fetch: f.fetcher }).current()).toEqual(next.identity);
   expect(JSON.parse(await readFile(f.pointer, 'utf8'))).toEqual({ schema: 'hq-generation-pointer/v1', binding: nextBinding, generation: next.identity });
+  }, old);
 });
-it('BQ-7 collapses several accepted binding revisions into one activation', async () => {
-  const f = await fixture(); await f.consumer.refresh();
+it.concurrent('BQ-7 collapses several accepted binding revisions into one activation', () => withFixture(async f => {
+  await f.consumer.refresh();
   const nextBinding = { ...binding, bindingRevision: 'revision-three' };
   const next = rebindVector(nextBinding, '3'); f.remote.active = next;
   const consumer = createGenerationConsumer({ storeRoot: f.root, binding: nextBinding, fetch: f.fetcher, rebind: 'same-scope-v1' });
   expect(await consumer.refresh()).toMatchObject({ status: 'activated', previous: vector().identity, generation: next.identity });
   expect(await consumer.refresh()).toMatchObject({ status: 'current', generation: next.identity });
   expect(await consumer.serving()).toMatchObject({ status: 'active', served: { bindingRevision: 'revision-three' } });
+}));
+it.concurrent('BQ-7 retains a pending rebind before pointer rename and recovers the committed binding after uncertainty', async () => {
+  await Promise.all((['before', 'after'] as const).map(async boundary => {
+    const old = vector();
+    await withFixture(async f => {
+      await f.consumer.refresh();
+      const target = { ...binding, bindingRevision: 'revision-two' }, next = rebindVector(target, '2'); f.remote.active = next;
+      const fail = async (kind: string) => { if (kind === 'pointer') throw Error('synthetic pointer durability failure'); };
+      const store = new GenerationStore(f.root, boundary === 'before' ? { beforeRename: fail } : { afterRename: fail });
+      const options = { storeRoot: f.root, binding: target, fetch: f.fetcher, rebind: 'same-scope-v1' as const };
+      const consumer = createGenerationConsumerWithStore(options, store), before = await readFile(f.pointer);
+      expect(await consumer.refresh()).toMatchObject({ status: 'held', reason: boundary === 'before' ? 'store_unavailable' : 'store_uncertain', lastGood: old.identity });
+      const restarted = createGenerationConsumer(options);
+      expect(await restarted.serving()).toMatchObject({ status: boundary === 'before' ? 'rebind_pending' : 'active',
+        generation: boundary === 'before' ? old.identity : next.identity });
+      if (boundary === 'before') expect(await readFile(f.pointer)).toEqual(before);
+      else {
+        expect(await consumer.serving()).toMatchObject({ status: 'held', reason: 'store_uncertain' });
+        expect(await consumer.readFile('page.txt')).toEqual({ ok: false, reason: 'store_uncertain' });
+      }
+      expect(await restarted.readFile('page.txt')).toEqual({ ok: true, bytes: old.content, mediaType: 'text/plain' });
+    }, old);
+  }));
 });
-it('BQ-7 retains a pending rebind before pointer rename and recovers the committed binding after uncertainty', async () => {
-  for (const boundary of ['before', 'after'] as const) {
-    const old = vector(), f = await fixture(old); await f.consumer.refresh();
-    const target = { ...binding, bindingRevision: 'revision-two' }, next = rebindVector(target, '2'); f.remote.active = next;
-    const fail = async (kind: string) => { if (kind === 'pointer') throw Error('synthetic pointer durability failure'); };
-    const store = new GenerationStore(f.root, boundary === 'before' ? { beforeRename: fail } : { afterRename: fail });
-    const options = { storeRoot: f.root, binding: target, fetch: f.fetcher, rebind: 'same-scope-v1' as const };
-    const consumer = createGenerationConsumerWithStore(options, store), before = await readFile(f.pointer);
-    expect(await consumer.refresh()).toMatchObject({ status: 'held', reason: boundary === 'before' ? 'store_unavailable' : 'store_uncertain', lastGood: old.identity });
-    const restarted = createGenerationConsumer(options);
-    expect(await restarted.serving()).toMatchObject({ status: boundary === 'before' ? 'rebind_pending' : 'active',
-      generation: boundary === 'before' ? old.identity : next.identity });
-    if (boundary === 'before') expect(await readFile(f.pointer)).toEqual(before);
-    else {
-      expect(await consumer.serving()).toMatchObject({ status: 'held', reason: 'store_uncertain' });
-      expect(await consumer.readFile('page.txt')).toEqual({ ok: false, reason: 'store_uncertain' });
-    }
-    expect(await restarted.readFile('page.txt')).toEqual({ ok: true, bytes: old.content, mediaType: 'text/plain' });
-  }
-});
-it('BQ-8 revalidates and CAS-rewrites only the origin while returning current', async () => {
-  const old = vector(), f = await fixture(old); await f.consumer.refresh();
+it.concurrent('BQ-8 revalidates and CAS-rewrites only the origin while returning current', async () => {
+  const old = vector();
+  await withFixture(async f => {
+  await f.consumer.refresh();
   const target = { ...binding, origin: 'http://127.0.0.1:43211' };
   const origins: string[] = [];
   const fetcher: FetchPort = async (url, options) => { origins.push(String(url)); return f.fetcher(url, options); };
@@ -280,9 +298,10 @@ it('BQ-8 revalidates and CAS-rewrites only the origin while returning current', 
   expect(JSON.parse(await readFile(f.pointer, 'utf8'))).toEqual({ schema: 'hq-generation-pointer/v1', binding: target, generation: old.identity });
   expect(await createGenerationConsumer(options).serving()).toEqual({ status: 'active', generation: old.identity,
     served: { bindingRevision: binding.bindingRevision, origin: target.origin } });
+  }, old);
 });
-it('BQ-8 rejects non-rebindable changes and invalid opt-in values without touching the pointer', async () => {
-  const f = await fixture(); await f.consumer.refresh(); const before = await readFile(f.pointer), calls = f.remote.calls.length;
+it.concurrent('BQ-8 rejects non-rebindable changes and invalid opt-in values without touching the pointer', () => withFixture(async f => {
+  await f.consumer.refresh(); const before = await readFile(f.pointer), calls = f.remote.calls.length;
   for (const change of [{ scopeDigest: 'f'.repeat(64) }, { consistencyMode: 'producer-complete-v1' as const },
     { hostId: 'different-host' }, { publisherId: 'different-publisher' }]) {
     const consumer = createGenerationConsumer({ storeRoot: f.root, binding: { ...binding, ...change }, fetch: f.fetcher, rebind: 'same-scope-v1' });
@@ -294,9 +313,11 @@ it('BQ-8 rejects non-rebindable changes and invalid opt-in values without touchi
   for (const rebind of [null, true, '', 'all']) {
     expect(() => createGenerationConsumer({ storeRoot: f.root, binding, rebind: rebind as 'same-scope-v1' })).toThrow(TypeError);
   }
-});
-it('BQ-9 separates transport availability from pending rebind state and retained offline bytes', async () => {
-  const old = vector(), f = await fixture(old); await f.consumer.refresh();
+}));
+it.concurrent('BQ-9 separates transport availability from pending rebind state and retained offline bytes', async () => {
+  const old = vector();
+  await withFixture(async f => {
+  await f.consumer.refresh();
   const before = await readFile(f.pointer), target = { ...binding, origin: 'http://127.0.0.1:43211' };
   for (const fault of ['404', 'timeout', 'refused']) {
     const fetcher: FetchPort = async () => {
@@ -309,9 +330,9 @@ it('BQ-9 separates transport availability from pending rebind state and retained
     expect(await readFile(f.pointer)).toEqual(before);
     expect(await consumer.readFile('page.txt')).toEqual({ ok: true, bytes: old.content, mediaType: 'text/plain' });
   }
+  }, old);
 });
-it('BQ-10 reports empty locally with no fetch and keeps the legacy consumer interface usable', async () => {
-  const f = await fixture();
+it.concurrent('BQ-10 reports empty locally with no fetch and keeps the legacy consumer interface usable', () => withFixture(async f => {
   expect(await f.consumer.serving()).toEqual({ status: 'empty' }); expect(f.remote.calls).toEqual([]);
   const fake: import('./types.js').GenerationConsumer = {
     async refresh() { return { status: 'held', reason: 'transport_unavailable', lastGood: null }; },
@@ -319,4 +340,4 @@ it('BQ-10 reports empty locally with no fetch and keeps the legacy consumer inte
     async readFile() { return { ok: false, reason: 'unavailable' }; }
   };
   expect(await fake.current()).toBeNull(); expect('serving' in fake).toBe(false);
-});
+}));

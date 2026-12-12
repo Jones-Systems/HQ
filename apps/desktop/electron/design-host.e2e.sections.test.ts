@@ -61,7 +61,7 @@ const stored = async (window: E2EWindow, key: string) => {
   return document;
 };
 
-describe('Projects', () => {
+describe.concurrent('Projects', () => {
   it('creates a project, adds and renames a view, appends a version with a thumbnail, and keeps all of it across close and reopen', async () => {
     await withDesignE2E(async (e2e) => {
       const first = await e2e.window.workspace.projectsFor(SHELL_PROJECT);
@@ -119,7 +119,7 @@ describe('Projects', () => {
   });
 });
 
-describe('Components', () => {
+describe.concurrent('Components', () => {
   it('saves source revisions, variants, a design system, a motion study and project membership, and reads them back after reopen', async () => {
     await withDesignE2E(async (e2e) => {
       const library = await e2e.window.workspace.componentsFor(SHELL_PROJECT);
@@ -154,7 +154,7 @@ describe('Components', () => {
   });
 });
 
-describe('Flows', () => {
+describe.concurrent('Flows', () => {
   it('saves flows, overwrites one, and lists and loads them for the project after reopen', async () => {
     await withDesignE2E(async (e2e) => {
       const { repository } = await e2e.window.workspace.flowsFor(SHELL_PROJECT);
@@ -181,7 +181,7 @@ describe('Flows', () => {
   });
 });
 
-describe('Compare', () => {
+describe.concurrent('Compare', () => {
   it('saves a comparison, loads it through the composed controller after reopen, and resaves it', async () => {
     await withDesignE2E(async (e2e) => {
       const id = comparisonId(`${SHELL_PROJECT.id}-compare`);
@@ -229,7 +229,7 @@ describe('Compare', () => {
   });
 });
 
-describe('Annotations', () => {
+describe.concurrent('Annotations', () => {
   it('saves a mark with its note and loads it after reopen', async () => {
     await withDesignE2E(async (e2e) => {
       const version = annotationVersionId('version-synthetic');
@@ -254,7 +254,7 @@ describe('Annotations', () => {
   });
 });
 
-describe('Canvas', () => {
+describe.concurrent('Canvas', () => {
   it('saves an arrangement through the one-shot read token and loads it after reopen', async () => {
     await withDesignE2E(async (e2e) => {
       const env = await e2e.window.workspace.canvasFor(SHELL_PROJECT);
@@ -279,7 +279,7 @@ describe('Canvas', () => {
   });
 });
 
-describe('References', () => {
+describe.concurrent('References', () => {
   const screenshot = (overrides: Record<string, unknown> = {}) => ({
     kind: 'screenshot', source: { kind: 'url' as const, url: 'https://example.com/pricing' }, capturedAt: '2026-02-01T10:00:00.000Z',
     capturedBy: 'owner-judged', title: 'Example pricing page', tags: ['pricing'], asset: { bytes: PNG, mediaType: 'image/png', w: 1, h: 1 }, ...overrides,
@@ -330,7 +330,7 @@ describe('References', () => {
   });
 });
 
-describe('Requests', () => {
+describe.concurrent('Requests', () => {
   it('keeps a request draft, its frozen packet and review events (design/requests/*) across reopen', async () => {
     await withDesignE2E(async (e2e) => {
       const requests = e2e.window.workspace.closure.requests;
@@ -379,7 +379,7 @@ describe('Requests', () => {
   });
 });
 
-describe('Connector', () => {
+describe.concurrent('Connector', () => {
   it('keeps the outbox dispatch (revision CAS) and result evidence across reopen', async () => {
     await withDesignE2E(async (e2e) => {
       const { outboxStore, evidenceStore } = e2e.window.workspace.closure;
@@ -417,7 +417,7 @@ describe('Connector', () => {
   });
 });
 
-describe('Discovery cache', () => {
+describe.concurrent('Discovery cache', () => {
   it('writes and reads the exact catalog key through cache.put and cache.get, and the discovery adapter sees it after reopen', async () => {
     await withDesignE2E(async (e2e) => {
       const discovery = await e2e.window.workspace.discoveryEnv();
@@ -437,7 +437,7 @@ describe('Discovery cache', () => {
   });
 });
 
-describe('Taste journal', () => {
+describe.concurrent('Taste journal', () => {
   it('round-trips the exact journal key with create-only then CAS writes, across reopen', async () => {
     await withDesignE2E(async (e2e) => {
       expect(TASTE_JOURNAL_KEY).toBe('design/taste/journal.v1');

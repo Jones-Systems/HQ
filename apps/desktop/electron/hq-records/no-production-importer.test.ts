@@ -1,5 +1,5 @@
 import { readdirSync, readFileSync } from 'node:fs';
-import { dirname, join, relative, resolve } from 'node:path';
+import { dirname, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { Node } from '@oxc-project/types';
 import { parseAst } from 'rolldown/parseAst';
@@ -10,6 +10,21 @@ const records = join(repo, 'apps/desktop/electron/hq-records');
 const generated = new Set(['node_modules', '.git', 'dist', 'dist-electron', 'dist-design-host', 'dist-wiki-host', 'coverage', '.cache']);
 const sourceExtension = /\.(?:[cm]?[jt]sx?|html|vue|svelte)$/u;
 const testExtension = /\.(?:test|spec)\.[cm]?[jt]sx?$/u;
+// Exact lexical pre-filter: a file outside `hq-records/` can only import from `hq-records` if it is markup,
+// contains `hq-records` (allowing regex-common identity escapes `\-`, `\d`, `\s`), uses an escape that can
+// decode to a letter/path character in `hq-records`/`require` or split a string across lines, or calls dynamic
+// `import(...)`/`require(...)` (which allow `+` string concatenation).
+const ASCII_PATH_HEX = '(?:2[d-fD-F]|4[1-9a-fA-F]|5[0-9aA]|6[1-9a-fA-F]|7[0-9aA])';
+const RECORDS_ESCAPE = new RegExp(`\\\\(?:u00${ASCII_PATH_HEX}|u\\{0*${ASCII_PATH_HEX}\\}|x${ASCII_PATH_HEX}|(?:0?5[5-7]|1[0-7][0-7])|[\\r\\n\\u2028\\u2029]|[hqeco])`);
+const DYNAMIC_CALL = /\b(?:import|require)\s*(?:\(|\/\*|\/\/|\.\s*(?:resolve\s*(?:\(|\/\*|\/\/)|\/\*|\/\/))/;
+function mayImportRecords(path: string, source: string): boolean {
+  return path.startsWith(records + sep)
+    || /\.(?:html|vue|svelte)$/u.test(path)
+    || source.includes('hq-records')
+    || /hq\\?-recor\\?d\\?s/.test(source)
+    || RECORDS_ESCAPE.test(source)
+    || DYNAMIC_CALL.test(source);
+}
 
 function sourceFiles(directory: string): string[] {
   return readdirSync(directory, { withFileTypes: true }).flatMap(entry => {
@@ -65,8 +80,9 @@ function importSpecifiers(path: string, source: string): string[] {
           && (callee.property.name === 'require'
             || (callee.object.type === 'Identifier' && callee.object.name === 'require' && callee.property.name === 'resolve')))) add(node.arguments[0]);
     }
-    for (const value of Object.values(node)) {
-      if (Array.isArray(value)) { for (const child of value) if (isNode(child)) visit(child); }
+    for (const key in node) {
+      const value = (node as unknown as Record<string, unknown>)[key];
+      if (Array.isArray(value)) { for (let i = 0; i < value.length; i++) if (isNode(value[i])) visit(value[i]); }
       else if (isNode(value)) visit(value);
     }
   }
@@ -132,6 +148,21 @@ it('recognizes static, re-export, dynamic, CommonJS and type imports without mis
   ].join('\n'))).toEqual(['./hq-records/canonical.js', './hq-records/canonical.js', './hq-records/keys.js']);
   expect(importSpecifiers('fixture.tsx', 'const view = <div title="hq-records/text.js">{import("./hq-records/keys.js")}</div>;'))
     .toEqual(['./hq-records/keys.js']);
+  for (const planted of [
+    "import { x } from './hq-\\u0072ecords/canonical.js';",
+    "import { x } from './hq-\\u{72}ecords/canonical.js';",
+    "import { x } from './hq-\\x72ecords/canonical.js';",
+    "import { x } from './hq-\\162ecords/canonical.js';",
+    "import { x } from './\\hq-records/canonical.js';",
+    "import { x } from './hq\\-recor\\d\\s/canonical.js';",
+    "import { x } from './hq-\\\nrecords/canonical.js';",
+    "const mod = requ\\u0069re('./hq-' + 'records/canonical.js');",
+    "const mod = import/* comment */('./hq-' + 'records/canonical.js');",
+    "const mod = require/* comment */.resolve('./hq-' + 'records/keys.js');",
+  ]) {
+    expect(mayImportRecords(join(repo, 'apps/fixture.ts'), planted), planted).toBe(true);
+    expect(importSpecifiers('fixture.ts', planted).some(specifier => isRecordsImport(join(repo, 'apps/fixture.ts'), specifier)), planted).toBe(true);
+  }
 });
 
 it('admits only the exact capture receipt composition importer under apps, modules or packages', () => {
@@ -140,7 +171,9 @@ it('admits only the exact capture receipt composition importer under apps, modul
   expect(files.length).toBeGreaterThan(0);
   for (const path of files) {
     if (dirname(path) === records) continue;
-    for (const specifier of importSpecifiers(path, readFileSync(path, 'utf8'))) {
+    const source = readFileSync(path, 'utf8');
+    if (!mayImportRecords(path, source)) continue;
+    for (const specifier of importSpecifiers(path, source)) {
       if (isRecordsImport(path, specifier) && !permittedReceiptImport(path, specifier)) violations.push(`${relative(repo, path)} -> ${specifier}`);
     }
   }
