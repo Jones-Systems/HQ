@@ -4,11 +4,12 @@ import {
 } from 'react';
 import type { ProjectId } from './contract.ts';
 import {
-  createImportsController, deriveStep, describeFailure, describeCounts, describeItemCount, EXPORT_CHOICES, formatExactTime, formatRelativeTime, IMPORT_STEPS,
+  createImportsController, deriveStep, describeFailure, describeCounts, describeItemCount, describeLanded, EXPORT_CHOICES, formatExactTime, formatRelativeTime, IMPORT_STEPS,
   type ImportsCapabilities, type ImportsController, type ImportsControllerOptions, type ImportsOutcome, type ImportsState, type ImportsStep,
   type OutcomeWhere, type PlanKind, type PlanRow,
 } from './controller.ts';
 import type { ImportDeps } from './importer.ts';
+import { ImagePicker, ScreenReview, type ImageWorkflow } from './ScreenReview.ts';
 
 /**
  * Imports surface: Choose → Review → Done, with history and export beside it. Written with createElement so Node can
@@ -96,7 +97,8 @@ const PLAIN_KIT: ImportsKit = {
 // ---------------------------------------------------------------------------
 
 export interface ImportsActions {
-  readonly choose: () => void;
+  readonly choose: (files?: readonly File[]) => void;
+  readonly setIncluded?: ImportsController['setIncluded'];
   readonly apply: () => void;
   readonly undo: ImportsController['undo'];
   readonly resolve: ImportsController['resolve'];
@@ -224,7 +226,7 @@ function NoticeSlot({ kit, where, state, actions }: NoticeSlotProps): ReactEleme
     held === null ? null : h(kit.InlineNotice, {
       tone: held.tone, title: held.title,
       actions: held.checkable === true && actions.check !== undefined ? [{ label: 'Check', onAction: actions.check, busy: checking, busyLabel: 'Checking' }] : [],
-      ...(actions.dismiss === undefined ? {} : { onDismiss: actions.dismiss }),
+      ...(held.checkable || actions.dismiss === undefined ? {} : { onDismiss: actions.dismiss }),
     }, state.cause !== null && state.outcome?.seq === held.seq
       ? `${held.detail}${held.detail.includes(describeFailure(state.cause)) ? '' : ` ${describeFailure(state.cause)}`}`
       : held.detail));
@@ -235,7 +237,7 @@ const PLAN_NOTES: Readonly<Record<PlanKind, string>> = {
   new: 'Will be added', update: 'Source changed; the record is updated', skip: 'Already up to date', conflict: 'Your edits are kept; decide after applying', rejected: '',
 };
 const DONE_NOTES: Readonly<Record<PlanKind, string>> = {
-  new: 'Added', update: 'Updated', skip: 'Left as it was', conflict: 'Your edits kept; decision pending', rejected: '',
+  new: 'Added', update: 'Updated', skip: 'Left as it was', conflict: 'Your edits were kept during import', rejected: '',
 };
 /** Undo keeps anything edited since, so an undone row says "Undone" and never claims a removal. */
 const UNDONE_NOTES: Readonly<Record<PlanKind, string>> = { ...DONE_NOTES, new: 'Undone', update: 'Undone' };
@@ -293,10 +295,11 @@ export interface ImportsViewProps {
   readonly crossLink?: ImportsCrossLink;
   /** The caller's rights statement, shown under the title and above the steps. */
   readonly rights?: ReactNode;
+  readonly workflow?: ImageWorkflow;
 }
 
 /** Stateless over the controller's state; rendered in tests with react-dom/server. */
-export function ImportsView({ state, actions, kit = PLAIN_KIT, now = Date.now(), crossLink, rights }: ImportsViewProps): ReactElement {
+export function ImportsView({ state, actions, kit = PLAIN_KIT, now = Date.now(), crossLink, rights, workflow }: ImportsViewProps): ReactElement {
   const busy = state.status === 'busy';
   const busyAction = busy ? state.busyAction : null;
   const step = deriveStep(state);
@@ -309,6 +312,12 @@ export function ImportsView({ state, actions, kit = PLAIN_KIT, now = Date.now(),
   const historyOrder = useMemo(() => state.history.map((entry) => entry.importId), [state.history]);
   const timeline = kit.useListMotion<HTMLOListElement>(historyOrder);
   const awaitingCheck = state.outcome?.tone === 'unknown' && state.outcome.checkable === true;
+  const [opening, setOpening] = useState(false);
+  const locked = busy || awaitingCheck || opening;
+  const writeBlocked = locked || Boolean(workflow?.writeReason);
+  const screens = workflow && state.screens.length > 0;
+  // Swap project steps immediately. An exiting picker must not stay focusable, or fade a capture behind it.
+  const Stage = workflow ? PLAIN_KIT.Presence : kit.Presence;
   const rejected = summary !== null && summary.rows.some((row) => row.kind === 'rejected');
   const appliedEntry = state.applied === null ? undefined : state.history.find((entry) => entry.importId === state.applied?.importId);
   const appliedUndone = appliedEntry?.undone === true;
@@ -319,56 +328,75 @@ export function ImportsView({ state, actions, kit = PLAIN_KIT, now = Date.now(),
   useEffect(() => {
     if (previousStep.current === step) return;
     previousStep.current = step;
-    root.current?.querySelector<HTMLElement>(`[data-step-heading="${step}"]`)?.focus({ preventScroll: true });
+    root.current?.querySelector<HTMLElement>(`[data-step-heading="${step}"]`)?.focus();
   }, [step]);
 
-  const choosePanel = h(kit.Presence, { key: 'choose', show: step === 'choose', motion: 'rise', as: 'section', className: 'hqd-imports__panel hqd-imports__drop', 'aria-labelledby': 'hqd-imports-choose' },
+  const choosePanel = workflow ? h(Stage, { key: 'choose', show: step === 'choose', as: 'section', className: 'hqd-imports__panel', 'aria-labelledby': 'hqd-imports-choose' },
+    h('h3', { id: 'hqd-imports-choose', tabIndex: -1, 'data-step-heading': 'choose' }, 'Choose files to import'),
+    h(ImagePicker, { workflow, rights: step === 'choose' ? rights : null, choose: actions.choose, busy: busyAction === 'choose', blocked: locked || !state.canPick }),
+    slot('choose'))
+  : h(kit.Presence, { key: 'choose', show: step === 'choose', motion: 'rise', as: 'section', className: 'hqd-imports__panel hqd-imports__drop', 'aria-labelledby': 'hqd-imports-choose' },
     h('span', { className: 'hqd-imports__drop-icon', 'aria-hidden': true }, icon('upload', 'hqd-imports__icon hqd-imports__icon--lg')),
     h('h3', { id: 'hqd-imports-choose', tabIndex: -1, 'data-step-heading': 'choose' }, 'Choose files to import'),
     h('p', { className: 'hqd-imports__hint' }, 'PNG screens, MP4 or WebM recordings, HTML bundles and URLs.'),
-    h('button', { type: 'button', onClick: busyAction === 'choose' ? undefined : actions.choose, disabled: !state.canPick, 'aria-busy': busyAction === 'choose' || undefined,
+    h('button', { type: 'button', onClick: locked ? undefined : () => actions.choose(), disabled: !state.canPick || (locked && busyAction !== 'choose'), 'aria-busy': busyAction === 'choose' || undefined,
       'aria-describedby': state.canPick ? undefined : 'hqd-imports-pick-unavailable' }, ...(busyAction === 'choose' ? [spinner(), 'Reading files'] : ['Choose files…'])),
     state.canPick
       ? h('p', { className: 'hqd-imports__meta' }, 'Drag and drop is not available in this build.')
       : h('p', { id: 'hqd-imports-pick-unavailable', className: 'hqd-imports__unavailable' }, 'File selection is unavailable in this build.'),
     slot('choose'));
 
-  const reviewPanel = h(kit.Presence, { key: 'review', show: step === 'review', motion: 'rise', as: 'section', className: 'hqd-imports__panel', 'aria-labelledby': 'hqd-imports-review' },
+  const reviewPanel = h(Stage, { key: 'review', show: step === 'review', motion: 'rise', as: 'section', className: 'hqd-imports__panel', 'aria-labelledby': 'hqd-imports-review' },
     h('h3', { id: 'hqd-imports-review', tabIndex: -1, 'data-step-heading': 'review' }, 'Review the import'),
+    workflow && step === 'review' ? rights : null,
     // A rejection says what is wrong in the notice below, so its words are not repeated here.
-    summary === null || rejected ? null : h('p', { className: 'hqd-imports__headline', role: 'status' }, summary.headline),
+    summary === null || rejected || (screens && summary.canApply) ? null : h('p', { className: 'hqd-imports__headline', role: 'status' }, summary.headline),
     summary === null || summary.detail === '' || rejected ? null : h('p', { className: 'hqd-imports__detail' }, summary.detail),
     slot('review'),
-    summary === null || summary.rows.length === 0 ? null : planRows(summary.rows, PLAN_NOTES, 'Import preview'),
+    screens && workflow && actions.setIncluded && !rejected
+      ? h(ScreenReview, { workflow, screens: state.screens, rows: summary?.rows ?? [], blocked: locked && busyAction !== 'review', setIncluded: actions.setIncluded })
+      : summary === null || summary.rows.length === 0 ? null : planRows(summary.rows, PLAN_NOTES, 'Import preview'),
     h(kit.Presence, { show: busyAction === 'apply', motion: 'collapse', className: 'hqd-imports__progress-slot' },
       h('div', { className: 'hqd-imports__progress', role: 'progressbar', 'aria-label': 'Importing', 'aria-busy': true }, h('span', null)),
       h(kit.StatusIndicator, { tone: 'neutral', busy: true, label: 'Importing', detail: summary === null ? undefined : `${summary.rows.length} items`, live: true })),
     h('div', { className: 'hqd-imports__actions' },
-      actionButton({ label: 'Choose different files', busyLabel: 'Choose different files', busy: false, blocked: busy, variant: 'ghost', onClick: actions.reset ?? (() => {}) }),
+      actionButton({ label: 'Choose different files', busyLabel: 'Choose different files', busy: false, blocked: locked, variant: 'ghost', onClick: actions.reset ?? (() => {}) }),
       state.applied !== null || (summary !== null && summary.canApply)
-        ? actionButton({ label: state.applied !== null ? 'Imported' : 'Apply import', busyLabel: 'Importing', busy: busyAction === 'apply', blocked: busy || awaitingCheck || state.applied !== null, variant: 'primary', onClick: actions.apply, done: state.applied !== null })
+        ? actionButton({ label: state.applied !== null ? 'Imported' : 'Apply import', busyLabel: 'Importing', busy: busyAction === 'apply', blocked: writeBlocked || Boolean(workflow?.pickerReason) || state.applied !== null, variant: 'primary', onClick: actions.apply, done: state.applied !== null })
         : null));
 
   const applied = state.applied;
   const appliedKeys = applied === null ? [] : applied.rows.filter((row) => row.kind === 'new' || row.kind === 'update').map((row) => row.key);
-  const donePanel = h(kit.Presence, { key: 'done', show: step === 'done', motion: 'rise', as: 'section', className: 'hqd-imports__panel hqd-imports__done', 'aria-labelledby': 'hqd-imports-done' },
+  const viewInProjects = workflow?.viewInProjects;
+  const firstScreen = applied?.firstScreen;
+  const pending = workflow && applied && state.conflicts.some((entry) => entry.importId === applied.importId);
+  const donePanel = h(Stage, { key: 'done', show: step === 'done', motion: 'rise', as: 'section', className: 'hqd-imports__panel hqd-imports__done', 'aria-labelledby': 'hqd-imports-done' },
     h('div', { className: 'hqd-imports__done-head' },
       h('span', { className: 'hqd-imports__done-mark hq-enter-scale', 'data-undone': appliedUndone, 'aria-hidden': true }, icon(appliedUndone ? 'skip' : 'check', 'hqd-imports__icon hqd-imports__icon--lg')),
       h('div', null,
         h('h3', { id: 'hqd-imports-done', tabIndex: -1, 'data-step-heading': 'done' },
-          applied === null || appliedKeys.length === 0 ? (appliedUndone ? 'Import undone' : 'Import applied')
+          applied === null || appliedKeys.length === 0 ? (appliedUndone ? 'Import undone' : pending ? 'Review conflicts' : 'Import applied')
             : appliedUndone ? `Undid the import of ${describeItemCount(appliedKeys.length, appliedKeys)}` : `Imported ${describeItemCount(appliedKeys.length, appliedKeys)}`),
-        applied === null ? null : h('p', { className: 'hqd-imports__detail' }, describeCounts(applied.counts)))),
-    applied === null ? null : h('p', { className: 'hqd-imports__done-status' },
+        applied === null ? null : h('p', { className: 'hqd-imports__detail' }, workflow ? describeLanded(applied.counts) : describeCounts(applied.counts)))),
+    pending && !appliedUndone ? h('p', { className: 'hqd-imports__hint' }, 'Your edits are safe. Choose which versions to keep under Conflicts below.') : null,
+    workflow && viewInProjects && firstScreen ? h('div', { className: 'hqd-imports__destination' },
+      h('p', null, 'Find your screens in ', h('strong', null, workflow.name), '.'),
+      actionButton({ label: 'View in Projects', busyLabel: 'Opening Projects', busy: opening, blocked: locked, variant: 'primary',
+        onClick: () => {
+          setOpening(true);
+          void viewInProjects(firstScreen).finally(() => setOpening(false));
+        } })) : null,
+    applied === null || workflow ? null : h('p', { className: 'hqd-imports__done-status' },
       h(kit.StatusIndicator, { tone: appliedUndone ? 'neutral' : 'success', label: appliedUndone ? 'Undone' : 'Applied', live: false,
         detail: h('time', { dateTime: applied.importedAt, title: formatExactTime(applied.importedAt) }, formatRelativeTime(applied.importedAt, now)) })),
     slot('done'),
     applied === null || applied.rows.length === 0 ? null : planRows(applied.rows, appliedUndone ? UNDONE_NOTES : DONE_NOTES, appliedUndone ? 'What was undone' : 'What landed'),
+    workflow && !workflow.example ? h('p', { className: 'hqd-imports__hint' }, 'Undo changes import records. Saved screen versions stay in Projects.') : null,
     h('div', { className: 'hqd-imports__actions' },
       applied === null || appliedUndone ? null : actionButton({
-        label: 'Undo import', busyLabel: 'Undoing', busy: busyAction === 'undo' && state.busyId === applied.importId, blocked: busy, variant: 'secondary', onClick: () => void actions.undo(applied.importId),
+        label: 'Undo import', busyLabel: 'Undoing', busy: busyAction === 'undo' && state.busyId === applied.importId, blocked: writeBlocked, variant: 'secondary', onClick: () => void actions.undo(applied.importId),
       }),
-      actionButton({ label: 'Import more', busyLabel: 'Import more', busy: false, blocked: busy, variant: 'primary', onClick: actions.reset ?? (() => {}) })));
+      actionButton({ label: 'Import more', busyLabel: 'Import more', busy: false, blocked: locked, variant: viewInProjects && firstScreen ? 'ghost' : 'primary', onClick: actions.reset ?? (() => {}) })));
 
   const conflicts = state.conflicts.length === 0 ? null : h('section', { key: 'conflicts', className: 'hqd-imports__panel hqd-imports__conflicts hq-enter-rise', 'aria-labelledby': 'hqd-imports-conflicts' },
     h('div', { className: 'hqd-imports__panel-head' },
@@ -378,8 +406,8 @@ export function ImportsView({ state, actions, kit = PLAIN_KIT, now = Date.now(),
     h('ul', { className: 'hqd-imports__rows' }, state.conflicts.map((conflict) => {
       const resolving = busyAction === 'resolve' && state.busyId === conflict.recordId;
       const choice = (value: 'keep-current' | 'take-incoming', text: string, busyText: string) => h('button', {
-        type: 'button', 'aria-busy': resolving || undefined, disabled: busy && !resolving ? true : undefined,
-        onClick: busy ? undefined : () => void actions.resolve(conflict.recordId, value),
+        type: 'button', 'aria-busy': resolving || undefined, disabled: writeBlocked && !resolving ? true : undefined,
+        onClick: writeBlocked ? undefined : () => void actions.resolve(conflict.recordId, value),
       }, ...(resolving ? [spinner(), busyText] : [text]));
       return h('li', { key: conflict.recordId, className: 'hqd-imports__row hqd-imports__row--conflict', 'data-kind': 'conflict' },
         h('span', { className: 'hqd-imports__row-main' },
@@ -393,7 +421,7 @@ export function ImportsView({ state, actions, kit = PLAIN_KIT, now = Date.now(),
     h('h3', { id: 'hqd-imports-history' }, 'History'),
     slot('history'),
     state.history.length === 0
-      ? h('p', { className: 'hqd-imports__hint' }, 'No imports yet. Imports you apply appear here, with Undo.')
+      ? h('p', { className: 'hqd-imports__hint' }, workflow ? 'Imports for this project will appear here.' : 'No imports yet. Imports you apply appear here, with Undo.')
       : h('ol', { className: 'hqd-imports__timeline', ref: timeline }, state.history.map((entry) => {
         const undoing = busyAction === 'undo' && state.busyId === entry.importId;
         return h('li', { key: entry.importId, className: cx('hqd-imports__entry', flashId === entry.importId && 'hq-flash'), 'data-hq-motion-key': entry.importId, 'data-undone': entry.undone },
@@ -404,7 +432,7 @@ export function ImportsView({ state, actions, kit = PLAIN_KIT, now = Date.now(),
               entry.undone ? h(kit.StatusIndicator, { tone: 'neutral', label: 'Undone', live: false }) : null),
             h('p', { className: 'hqd-imports__entry-label' }, entry.undone ? h('s', null, entry.label) : entry.label),
             entry.undone ? null : actionButton({
-              label: 'Undo', busyLabel: 'Undoing', busy: undoing, blocked: busy, variant: 'ghost', small: true,
+              label: 'Undo', busyLabel: 'Undoing', busy: undoing, blocked: writeBlocked, variant: 'ghost', small: true,
               ariaLabel: `Undo import from ${entry.importedAt}`, onClick: () => void actions.undo(entry.importId),
             })));
       })));
@@ -438,20 +466,27 @@ export function ImportsView({ state, actions, kit = PLAIN_KIT, now = Date.now(),
         h('dt', null, 'Left out'), h('dd', null, lastExport.coverage.omitted.length === 0 ? 'Nothing'
           : h('ul', { className: 'hqd-imports__chips' }, lastExport.coverage.omitted.map((item) => h('li', { key: item.namespace }, `${item.namespace}: ${item.reason.replaceAll('-', ' ')}`)))))));
 
-  return h('section', { ref: root, className: 'hqd-imports', 'aria-labelledby': 'hqd-imports-title', 'aria-busy': busy },
-    h('header', { className: 'hqd-imports__header' },
+  const link = crossLink === undefined ? null : h('p', { className: 'hqd-imports__crosslink' }, `${crossLink.lead} `,
+    h('button', { type: 'button', className: 'hqd-imports__link', onClick: crossLink.onOpen, disabled: locked }, crossLink.label));
+  return h('section', { ref: root, className: 'hqd-imports', 'data-project-images': workflow ? '' : undefined, 'aria-labelledby': 'hqd-imports-title', 'aria-busy': busy },
+    workflow ? h('header', { className: 'hqd-imports__header' },
+      h('h2', { id: 'hqd-imports-title' }, 'Import screens'), h(Stepper, { step }))
+    : h('header', { className: 'hqd-imports__header' },
       h('h2', { id: 'hqd-imports-title' }, 'Import and export'),
       h('p', null, 'Bring in design files you have the rights to use. Re-importing never overwrites your edits.'),
-      crossLink === undefined ? null : h('p', { className: 'hqd-imports__crosslink' }, `${crossLink.lead} `,
-        h('button', { type: 'button', className: 'hqd-imports__link', onClick: crossLink.onOpen }, crossLink.label))),
+      link),
     h('div', { className: 'hqd-imports__layout' },
       h('div', { className: 'hqd-imports__flow' },
-        rights ?? null,
-        h(Stepper, { step }),
+        workflow ? null : rights,
+        workflow ? null : h(Stepper, { step }),
+        workflow && step !== 'choose' && (workflow.writeReason || workflow.pickerReason)
+          ? h('p', { role: 'status', className: 'hqd-imports__unavailable' }, workflow.writeReason ?? workflow.pickerReason) : null,
         h('div', { className: 'hqd-imports__stage' }, choosePanel, reviewPanel, donePanel),
+        workflow?.retry ? h('button', { type: 'button', className: 'hqd-imports__link', disabled: locked, onClick: workflow.retry }, 'Check availability again') : null,
         conflicts),
       history,
-      exportSection));
+      workflow ? h('div', { className: 'hqd-imports__aside' }, link,
+        h('p', { className: 'hqd-imports__hint' }, 'Backup and export are unavailable in this build.')) : exportSection));
 }
 
 // ---------------------------------------------------------------------------
@@ -467,8 +502,9 @@ export interface ImportsPanelProps {
   /** The F1 primitives from `@hq/ui`. Without them the surface renders with no motion and no toasts. */
   readonly kit?: ImportsKit;
   readonly crossLink?: ImportsCrossLink;
+  readonly workflow?: ImageWorkflow;
   /** Rights controls stay locked while a write is busy or awaits reconciliation. */
-  readonly renderRights?: (locked: boolean) => ReactNode;
+  readonly renderRights?: (locked: boolean, reset: () => void, step: ImportsStep) => ReactNode;
 }
 
 const MINUTE_MS = 60_000;
@@ -486,15 +522,28 @@ function useClock(active: boolean): number {
 }
 
 /** Container: binds the controller to the view. Root injects deps/capabilities. */
-export function ImportsPanel({ deps, projectId, capabilities, options, kit = PLAIN_KIT, crossLink, renderRights }: ImportsPanelProps): ReactElement {
+export function ImportsPanel({ deps, projectId, capabilities, options, kit = PLAIN_KIT, crossLink, renderRights, workflow }: ImportsPanelProps): ReactElement {
   const controller = useMemo(() => createImportsController(deps, projectId, capabilities, options), [deps, projectId, capabilities, options]);
   const state = useSyncExternalStore(controller.subscribe, controller.getState, controller.getState);
   const toast = kit.useToast();
   const now = useClock(state.history.length > 0 || state.applied !== null);
-  useEffect(() => { void controller.refresh(); }, [controller]);
-  useEffect(() => controller.onOutcome((outcome) => announceOutcome(outcome, toast, controller)), [controller, toast]);
+  const canReadHistory = !workflow?.writeReason;
+  useEffect(() => { if (canReadHistory) void controller.refresh(); }, [controller, canReadHistory]);
+  useEffect(() => {
+    const undoIds = new Set<string>();
+    const unsubscribe = controller.onOutcome((outcome) => {
+      if (outcome.undoable && outcome.importId) undoIds.add(applyToastId(outcome.importId));
+      announceOutcome(outcome, toast, controller);
+    });
+    return () => {
+      unsubscribe();
+      for (const id of undoIds) toast.dismiss(id);
+      if (controller.getState().outcome?.checkable) toast.dismiss(UNKNOWN_TOAST_ID);
+    };
+  }, [controller, toast]);
   const actions = useMemo<ImportsActions>(() => ({
-    choose: () => void controller.choose(),
+    choose: (files) => void controller.choose(files),
+    setIncluded: controller.setIncluded,
     apply: () => void controller.apply(),
     undo: controller.undo,
     resolve: controller.resolve,
@@ -505,6 +554,6 @@ export function ImportsPanel({ deps, projectId, capabilities, options, kit = PLA
     check: () => void controller.check(),
     dismiss: controller.dismissOutcome,
   }), [controller]);
-  const rights = renderRights?.(state.status === 'busy' || state.status === 'error' || state.outcome?.tone === 'unknown');
-  return h(ImportsView, { state, actions, kit, now, ...(crossLink === undefined ? {} : { crossLink }), ...(rights === undefined ? {} : { rights }) });
+  const rights = renderRights?.(state.status === 'busy' || state.outcome?.tone === 'unknown', controller.reset, deriveStep(state));
+  return h(ImportsView, { state, actions, kit, now, ...(workflow ? { workflow } : {}), ...(crossLink === undefined ? {} : { crossLink }), ...(rights === undefined ? {} : { rights }) });
 }
