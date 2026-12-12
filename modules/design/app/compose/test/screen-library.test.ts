@@ -222,8 +222,12 @@ describe('screen folders and saved project versions', () => {
     await initial.refresh();
     const project = await initial.connect(initial.snapshot().collections[0]!);
     assert.ok(project);
+    let attempts = 0;
     const losing = f.open({ ...f.records, async putDocument(key, value, options) {
-      if (key.includes('/content/')) throw new DesignBridgeError('unavailable');
+      if (key.includes('/content/')) {
+        attempts++;
+        if (attempts === 1) throw new DesignBridgeError('unavailable');
+      }
       return f.records.putDocument(key, value, options);
     } });
     const winning = f.open({ ...f.records, async putDocument(key, value, options) {
@@ -236,11 +240,15 @@ describe('screen folders and saved project versions', () => {
     const winner = f.named('Cart', 10);
     f.index.collections[0] = { ...row, screens: [winner] };
     await winning.refresh();
+    assert.equal(attempts, 1, 'The interrupted window must wait for an explicit refresh');
     assert.ok(losing.snapshot().problem);
     assert.equal(winning.snapshot().added, 1);
+    assert.deepEqual((await f.versions(project)).map(version => version.capture.captureDigest),
+      [row.screens[0]!.digest, winner.digest]);
     const later = f.named('Cart', 11);
     f.index.collections[0] = { ...row, screens: [f.named('Cart', 8), later] };
     await losing.refresh();
+    assert.equal(attempts, 2, 'One new write after the interrupted window reconnects');
     assert.equal(losing.snapshot().problem, null);
     assert.equal(losing.snapshot().added, 1);
     assert.deepEqual((await f.versions(project)).map(version => version.capture.captureDigest),
