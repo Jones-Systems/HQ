@@ -4,7 +4,7 @@
  * replaces every card outside it with a dashed outline and its name. Session-only: nothing here is stored or written.
  */
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { arrangementKey, encodeArrangement } from '../../src/codec.ts';
 import { createFakeStorage } from '../../src/fakes.ts';
 import type { CanvasFlowChip, CanvasLink } from '../../src/links.ts';
@@ -30,7 +30,7 @@ function setup(flows: readonly CanvasFlowChip[] = [checkout, pricing]) {
   return { ...view, storage };
 }
 const ready = () => waitFor(() => expect(document.querySelector(`[data-node-id="${A}"]`)).not.toBeNull());
-const chip = (name: RegExp) => screen.getByRole('button', { name });
+const chip = (name: RegExp) => within(screen.getByRole('group', { name: 'Flows' })).getByRole('button', { name });
 const card = (id: string) => document.querySelector<HTMLElement>(`[data-node-id="${id}"]`)!;
 
 describe('flow chips', () => {
@@ -38,6 +38,7 @@ describe('flow chips', () => {
     setup();
     await ready();
     const checkoutChip = chip(/^Checkout, 2 of 3 screens placed, 1 broken link/);
+    expect(screen.getByRole('button', { name: 'Checkout · Continue' })).not.toBe(checkoutChip);
     expect(checkoutChip.textContent).toContain('2 of 3 placed');
     expect(checkoutChip.textContent).toContain('⚠ 1');
     expect(chip(/^Pricing tour, 1 of 1 screens placed\./).textContent).not.toContain('⚠');
