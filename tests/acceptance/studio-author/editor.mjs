@@ -44,6 +44,26 @@ export async function selectPair(ui, project, items, report) {
   return before;
 }
 
+// The fixture's action nearly fills its button. Even a single overlapping
+// letter can hide the start of “Review sailing” at 760 px.
+async function checkLinkLetter(ui) {
+  const badge = await ui.probe(sel => {
+    const source = document.querySelector(sel);
+    const link = source.querySelector('.hqd-flow-drawing__link[data-selected="true"]');
+    const letter = link.querySelector('b');
+    return { source: source.getBoundingClientRect().toJSON(), link: link.getBoundingClientRect().toJSON(),
+      letter: letter.getBoundingClientRect().toJSON(), text: letter.innerText };
+  }, editor + ' [data-flow-drawing]');
+  const { source, link, letter, text } = badge;
+  assert.equal(text, 'A');
+  assert(letter.width > 0 && letter.height > 0 && link.width > 0 && link.height > 0);
+  assert(letter.left >= source.left - 0.5 && letter.right <= source.right + 0.5
+    && letter.top >= source.top - 0.5 && letter.bottom <= source.bottom + 0.5,
+    'The link letter must fit inside the capture');
+  assert(letter.bottom <= link.top + 0.5 || letter.top >= link.bottom - 0.5,
+    'The link letter must leave the illustrated button readable');
+}
+
 async function readLink(ui) {
   return ui.probe(({ links, bounds }) => {
     const panel = document.querySelector(links);
@@ -88,6 +108,7 @@ async function addLink(ui, from, to, label) {
   }
   await ui.press('Tab');
   assert.deepEqual(await readLink(ui), { ...initial, label, rect: artwork });
+  await checkLinkLetter(ui);
   return { id, label, screenId: from.id, rect: artwork,
     transition: { target: { kind: 'screen', screenId: to.id }, animation: 'instant', durationMs: 0 } };
 }
@@ -267,6 +288,7 @@ export async function replaceVersion({ ui, report }, project, before) {
   await ui.visible(replace + ' details:not([open]) summary:focus', 'Version ID');
   await order(ui, screens, flow.start);
   await pixels(ui, drawing(flow.start), next);
+  await checkLinkLetter(ui);
   await ui.shot('replacement-draft', { reveal: selector });
   await checkFooter(ui, report, 'replacement');
   const work = await save(ui, 'Save changes', before);

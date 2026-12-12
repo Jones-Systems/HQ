@@ -19,7 +19,9 @@ the first default rectangle `(78, 550, 234, 44)` with the next step as its
 destination. The runner selects the contents of each number field and types
 the illustrated button's bounds `(22, 579, 346, 59)` in source pixels. Both
 [fixture images](../studio-board/fixture.mjs) use that rectangle. The return
-link is named **Visit Harbor** on the **Review sailing** artwork.
+link is named **Visit Harbor** on the **Review sailing** artwork. After
+editing each rectangle and replacing the start screen, the letter must
+stay inside the capture and outside the illustrated button.
 
 Immediately after creation the runner opens **Edit flow** and moves the
 first step later. With the original **Saved “Plan an island day” in Flows**

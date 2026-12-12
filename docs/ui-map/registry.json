@@ -3205,6 +3205,10 @@
     {
      "kind": "text",
      "value": "Version ID"
+    },
+    {
+     "kind": "class",
+     "value": "hqd-flow-drawing__link"
     }
    ],
    "states": [
@@ -3213,7 +3217,8 @@
     "New or changed rectangles need positive size within the viewport. Scrim dismissal is off. Saving and discard confirmation suspend body edits",
     "F8 reaches the notification actions. Keep editing returns focus to the preceding field or Cancel. Confirmation blocks Save while the editor is waiting for the discard choice",
     "Tab from the replacement picker to Version ID. Enter reveals or hides the exact saved ID without saving the flow",
-    "Opening Version ID brings the wrapped identifier into view and keeps focus on the disclosure"
+    "Opening Version ID brings the wrapped identifier into view and keeps focus on the disclosure",
+    "The letter sits outside the link outline when space allows so the button underneath stays legible. The outline and pointer targets keep their source coordinates"
    ],
    "keyboard": [
     "Tab through link and destination controls. X, Y, Width and Height provide a keyboard alternative to dragging. Cancel or Escape can prompt before discarding"
@@ -8109,6 +8114,10 @@
     {
      "kind": "text",
      "value": "Version ID"
+    },
+    {
+     "kind": "class",
+     "value": "hqd-flow-drawing__link"
     }
    ],
    "states": [
@@ -8120,7 +8129,8 @@
     "Earlier and Later reorder the selection. Set as start and Remove screen each have a full row to keep the two actions separate",
     "The editor keeps actions clear of notifications and scrolls the steps separately where space permits. Save keeps its position as brief confirmations expire",
     "The selected step announces the version and label. Version ID reveals the complete identifier and follows both replacement and Undo",
-    "A narrow screen order pane scrolls to reveal the identifier as soon as Version ID opens"
+    "A narrow screen order pane scrolls to reveal the identifier as soon as Version ID opens",
+    "The editor positions each link letter above or below the rectangle using the available space in the fitted image. The letter is decorative and does not enlarge the target"
    ],
    "keyboard": [
     "Mod+Enter saves. Mod+Z outside an input undoes a draft edit. Cancel on a dirty draft offers Keep editing or Discard changes"

@@ -29,6 +29,19 @@ interface Stroke {
   readonly preview: Rect | null;
 }
 
+/** Put the letter on the roomier side of the outline. A full-height link has
+ * no outside space, so clamp the offset to the visible image in that case. */
+function letterStyle(rect: Rect, viewport: Screen['viewport']) {
+  const above = rect.y / viewport.h;
+  const below = Math.max(0, 1 - (rect.y + rect.height) / viewport.h);
+  return {
+    ...(rect.x <= viewport.w / 2 ? { left: 0 } : { right: 0 }),
+    ...(above >= below
+      ? { top: 0, translate: `0 max(-100%, ${-100 * above}cqh)` }
+      : { bottom: 0, translate: `0 min(100%, ${100 * below}cqh)` }),
+  };
+}
+
 /** Pointer drawing and the four number fields edit exactly the same rectangle in source CSS pixels. */
 function LinkSurface({ screen, previews, links, active, onSelect, onDraw }: Pick<LinkEditorProps, 'screen' | 'previews' | 'links' | 'onSelect'> & {
   readonly active: Hotspot | undefined;
@@ -72,7 +85,7 @@ function LinkSurface({ screen, previews, links, active, onSelect, onDraw }: Pick
           : <span className="hqd-flow-drawing__missing">{previews.unavailableReason?.(screen) || 'No saved image'}</span>}
         {links.map((item, i) => fitsScreen(item.rect, viewport) && <span key={item.id} aria-hidden="true"
           className="hqd-flow-drawing__link" data-selected={active === item} style={rectStyle(item.rect, viewport)}>
-          <b>{hotspotLetter(i)}</b>
+          <b style={letterStyle(item.rect, viewport)}>{hotspotLetter(i)}</b>
         </span>)}
         {stroke?.preview && <span className="hqd-flow-drawing__link is-drawing" style={rectStyle(stroke.preview, viewport)} />}
       </div>
