@@ -3968,8 +3968,7 @@
    "status": "built",
    "doc": "surfaces-design.md#design-sample-workspace",
    "entry": [
-    "Projects → Explore the sample workspace (offered when there are no projects)",
-    "opens by itself when the project registry is readable and empty"
+    "Projects → Explore the sample workspace (offered when there are no saved projects)"
    ],
    "destinations": [],
    "sources": [
@@ -4004,7 +4003,7 @@
    ],
    "states": [
     "a fictional small-batch tea shop with pages, two saved flows, a populated board, two comparable versions, components and references; it runs the production code over an in-memory store, so nothing is read from or written to a real workspace",
-    "labelled as a sample wherever the workspace is tagged; it lives in this session only and leaving it returns to the real (empty) registry"
+    "labelled as a sample wherever the workspace is tagged; it lives in this session only and leaving it restores the real project gallery"
    ],
    "keyboard": [],
    "shared": [

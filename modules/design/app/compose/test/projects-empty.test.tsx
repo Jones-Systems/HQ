@@ -38,8 +38,7 @@ async function mountProjects(options: { readonly withProject?: boolean } = {}) {
   }
   const workspace = createDesignWorkspace(documents);
   const entered: string[] = [];
-  // `documents: null` keeps the session from opening the sample by itself, so the offer is what's under test.
-  const session = { ...createDesignSession({ documents: null }), enterSample: () => { entered.push('sample'); } };
+  const session = { ...createDesignSession(), enterSample: () => { entered.push('sample'); } };
   await act(async () => {
     render(<DesignSessionContext.Provider value={session}>
       <DesignWorkspaceContext.Provider value={workspace}>

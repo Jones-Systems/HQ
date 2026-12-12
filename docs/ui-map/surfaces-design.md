@@ -170,11 +170,11 @@ Existing detailed notes: [design-chrome.md](design-chrome.md), [design-chrome-in
 
 `design.sample-workspace` · status **built** · evidence unverified
 
-- **Entry points:** Projects → Explore the sample workspace (offered when there are no projects); opens by itself when the project registry is readable and empty
+- **Entry points:** Projects → Explore the sample workspace (offered when there are no saved projects)
 - **Destinations:** —
 - **Source:** [`index.ts`](../../modules/design/app/compose/sample/index.ts), [`larkspur.ts`](../../modules/design/app/compose/sample/larkspur.ts), [`design-session.tsx`](../../modules/design/app/compose/design-session.tsx), [`labels.ts`](../../modules/design/app/compose/labels.ts), [`ProjectsView.tsx`](../../modules/design/app/compose/views/ProjectsView.tsx)
 - **Selectors:** text `Larkspur Tea Co.`; text `Sample workspace — fictional, kept in memory for this session only`; text `Explore the sample workspace`
-- **States:** a fictional small-batch tea shop with pages, two saved flows, a populated board, two comparable versions, components and references; it runs the production code over an in-memory store, so nothing is read from or written to a real workspace; labelled as a sample wherever the workspace is tagged; it lives in this session only and leaving it returns to the real (empty) registry
+- **States:** a fictional small-batch tea shop with pages, two saved flows, a populated board, two comparable versions, components and references; it runs the production code over an in-memory store, so nothing is read from or written to a real workspace; labelled as a sample wherever the workspace is tagged; it lives in this session only and leaving it restores the real project gallery
 - **Keyboard:** —
 - **Shared components:** Button
 - **Evidence:** entry points, states and selectors derived from source (no check run): `unverified`

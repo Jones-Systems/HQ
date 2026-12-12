@@ -6,7 +6,7 @@ import { loadArrangement } from '../../../canvas/src/codec.ts';
 import { projectId as projectsProjectId } from '../../../projects/src/ids.ts';
 import { createBridgeWorkspaceDocuments } from '../bridge-documents.ts';
 import { createWorkspaceCaptureImages } from '../compare-catalog.ts';
-import { createDesignSession, workspaceHasNoProjects } from '../design-session.tsx';
+import { createDesignSession } from '../design-session.tsx';
 import { SAMPLE_TAG } from '../labels.ts';
 import { createMemoryTransport } from '../sample/memory-transport.ts';
 import { DiscoveryView } from '../views/DiscoveryView.tsx';
@@ -110,11 +110,12 @@ describe('sample workspace', () => {
 
   it('never calls the owner\'s store: sample writes stay in memory', async () => {
     const owner = createTransportDouble();
-    const ownerDocuments = createBridgeWorkspaceDocuments(owner.transport);
-    const session = createDesignSession({ documents: ownerDocuments });
-    await session.decided;
-    owner.calls.length = 0;
-    session.enterSample();
+    const session = createDesignSession();
+    const durable = createDesignWorkspace(createBridgeWorkspaceDocuments(owner.transport));
+    const Body = () => <p>{useDesignWorkspace().storageTag.text}</p>;
+    render(<DesignSessionProvider session={session} durable={durable}><Body /></DesignSessionProvider>);
+    await act(async () => { session.enterSample(); await session.sample(); });
+    assert.ok(screen.getByText(SAMPLE_TAG.text));
     const { memory } = await session.sample();
     assert.ok(memory.writes() > 20, 'the sample was seeded into memory');
     assert.equal(owner.calls.filter((call) => WRITE_ROUTES.includes(call.route)).length, 0, 'nothing was written to the owner\'s store');
@@ -124,12 +125,16 @@ describe('sample workspace', () => {
 });
 
 describe('session', () => {
-  it('opens the sample for a workspace with no project, remembers leaving it, and never pulls the owner back in', async () => {
+  it('stays in the real workspace until the user chooses a sample and never pulls them back in', async () => {
     const owner = createTransportDouble();
-    const ownerDocuments = createBridgeWorkspaceDocuments(owner.transport);
-    assert.equal(await workspaceHasNoProjects(ownerDocuments), true);
-    const session = createDesignSession({ documents: ownerDocuments });
-    assert.equal(await session.decided, 'sample');
+    const session = createDesignSession();
+    const durable = createDesignWorkspace(createBridgeWorkspaceDocuments(owner.transport));
+    const Body = () => <p>{useDesignWorkspace() === durable ? 'My projects' : 'Sample'}</p>;
+    const view = render(<DesignSessionProvider session={session} durable={durable}><Body /></DesignSessionProvider>);
+    assert.ok(screen.getByText('My projects'));
+    assert.equal(session.mode(), 'durable');
+    view.unmount();
+    session.enterSample();
     assert.equal(session.mode(), 'sample');
     const seen: string[] = [];
     session.subscribe(() => seen.push(session.mode()));
@@ -150,25 +155,31 @@ describe('session', () => {
     const registry = createProvisionalLocalRegistry({ storage: createProjectsStorage(ownerDocuments), clock: { now: () => '2026-01-01T00:00:00Z' }, ids: { next: () => 'mine' } });
     await registry.create({ name: 'My project' });
     assert.equal(projectsProjectId('mine'), 'mine');
-    const withProject = createDesignSession({ documents: ownerDocuments });
-    assert.equal(await withProject.decided, 'durable');
 
     const broken = createTransportDouble();
     broken.failWith(() => ({ ok: false, kind: 'unavailable' }));
-    assert.equal(await createDesignSession({ documents: createBridgeWorkspaceDocuments(broken.transport) }).decided, 'durable', 'an unreadable store is not mistaken for an empty one');
-    assert.equal(await createDesignSession({ documents: null }).decided, 'durable');
+    for (const data of [ownerDocuments, createBridgeWorkspaceDocuments(broken.transport), null]) {
+      const durable = createDesignWorkspace(data);
+      const session = createDesignSession();
+      const Body = () => <p>{useDesignWorkspace() === durable ? 'My projects' : 'Sample'}</p>;
+      const view = render(<DesignSessionProvider session={session} durable={durable}><Body /></DesignSessionProvider>);
+      assert.ok(screen.getByText('My projects'));
+      assert.equal(session.mode(), 'durable');
+      view.unmount();
+    }
+    assert.deepEqual(broken.calls, [], 'choosing a workspace does not depend on a registry read');
   });
 });
 
 describe('sample label in the section frame', () => {
   it('shows the sample chip, what it means and a Leave sample button, and leaving removes them', async () => {
-    const owner = createTransportDouble();
-    const session = createDesignSession({ documents: createBridgeWorkspaceDocuments(owner.transport) });
+    const session = createDesignSession();
+    session.enterSample();
     // The frame takes its tag from the workspace in force, as the real sections do.
     const Frame = () => <SectionFrame lane="test" entry="test" tags={[useDesignWorkspace().storageTag]}><p>Body</p></SectionFrame>;
     await act(async () => {
       render(<DesignSessionProvider session={session} durable={createDesignWorkspace(null)}><Frame /></DesignSessionProvider>);
-      assert.equal(await session.decided, 'sample');
+      assert.equal(session.mode(), 'sample');
       await session.sample();
     });
     await screen.findByText('Body');
@@ -196,14 +207,13 @@ it('opens sample Projects and Discovery without calling the desktop catalog thro
   const descriptor = Object.getOwnPropertyDescriptor(window, 'hqServices');
   Object.defineProperty(window, 'hqServices', { configurable: true, value: { design: owner.transport } });
   try {
-    const session = createDesignSession({ documents: null });
+    const session = createDesignSession();
     const durable = createDesignWorkspace(null);
     session.enterSample();
     const pane = (which: 'projects' | 'discovery') => <DesignSessionProvider session={session} durable={durable}>
       <Suspense fallback={null}>{session.mode() === 'sample' &&
         (which === 'projects' ? <ProjectsView {...sectionProps} /> : <DiscoveryView {...sectionProps} />)}</Suspense>
     </DesignSessionProvider>;
-    await session.decided;
     await session.sample();
     let view!: ReturnType<typeof render>;
     await act(async () => { view = render(pane('projects')); });
@@ -221,7 +231,7 @@ it('opens sample Projects and Discovery without calling the desktop catalog thro
 });
 
 it('preserves the owner Taste queue while sample Taste uses its own project and discards its queue on exit', async () => {
-  const session = createDesignSession({ documents: null });
+  const session = createDesignSession();
   const durable = createDesignWorkspace(null);
   durable.tasteQueue.add({ id: 'same', kind: 'reference', label: 'Owner reference', from: 'references' });
   session.enterSample();
@@ -237,7 +247,6 @@ it('preserves the owner Taste queue while sample Taste uses its own project and 
       <QueueContents />
       <Suspense fallback={null}>{session.mode() === 'sample' && <TasteSourcesView {...sectionProps} />}</Suspense>
     </DesignSessionProvider>);
-    await session.decided;
     await workspace.contentFor(SAMPLE_PROJECT);
   });
   const versions = await screen.findByRole('combobox', { name: 'Version to rate' }) as HTMLSelectElement;
@@ -272,18 +281,18 @@ it('rejects competing sample creates and updates at the same revision', async ()
 });
 
 
-it('defers the empty-registry read and builds the sample once on Design entry', async () => {
-  const owner = createTransportDouble();
+it('does no setup before the explicit sample action and seeds it once per visit', async () => {
   let builds = 0;
-  const session = createDesignSession({ documents: createBridgeWorkspaceDocuments(owner.transport), build: () => {
+  const session = createDesignSession({ build: () => {
     builds += 1;
     return createSampleWorkspace();
   } });
   await Promise.resolve();
-  assert.equal(owner.calls.length, 0);
   assert.equal(builds, 0);
-  assert.equal(await session.decided, 'sample');
-  assert.equal(await session.decided, 'sample');
+  assert.equal(session.mode(), 'durable');
+  session.enterSample();
+  session.enterSample();
+  assert.equal(session.mode(), 'sample');
   assert.equal((await session.sample()).workspace.activeProject.current()?.id, SAMPLE_PROJECT.id);
   assert.equal(builds, 1);
 });

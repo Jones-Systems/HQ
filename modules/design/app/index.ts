@@ -11,8 +11,7 @@
  *
  * Each composition keeps chrome state across mounts. Desktop supplies enrolled source catalogs,
  * host-owned preview surfaces and an optional qualified Runs connection. Missing capabilities stay
- * unavailable. The unbridged workspace keeps its explicit in-memory example labels. A workspace with no project
- * opens the labelled, session-only sample instead of a blank board; leaving it is remembered for the session.
+ * unavailable. The unbridged workspace keeps its explicit in-memory example labels. The fictional sample opens only by explicit choice.
  * Chrome storage uses guarded localStorage; navigation and deactivation never dispatch work.
  */
 import { createElement, useState, type ComponentType } from 'react';
@@ -37,8 +36,7 @@ export function createDesignComposition(ports: DesignRuntimePorts = {}) {
   const workspace = createDesignWorkspace(documents, ports);
   const referenceReads = createDesignReferenceReads(documents);
   const domain = createProductionDesignDomain({ storage: guardedLocalStorage() });
-  // The owner's workspace, or the labelled session-only sample (opened by choice, or when there is no project yet).
-  const session = createDesignSession({ documents });
+  const session = createDesignSession();
   const sampleChrome = new WeakMap<DesignWorkspace, { readonly domain: typeof domain; destination: string }>();
   function SampleChrome(props: ModulePort) {
     const sample = useDesignWorkspace();
