@@ -1,10 +1,11 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { newQueueItem, remainingBatch } from '../../app/sections/references/queue.ts';
-import { LIBRARY_DOCUMENT_KEY } from '../src/contract.ts';
+import { LIBRARY_DOCUMENT_KEY, LINKS_DOCUMENT_KEY, LINKS_SCHEMA } from '../src/contract.ts';
 import { fakePorts } from '../src/fakes.ts';
 import { planFlatAdoption } from '../src/graph-flat.ts';
-import { STARRED_ID } from '../src/library.ts';
+import { emptyLibrary, STARRED_ID } from '../src/library.ts';
+import { parseLinkDocument, type LinkDocument } from '../src/links.ts';
 import { parseLibraryDocument } from '../src/persist.ts';
 import { describeEvidence, normalizeLinkUrl } from '../src/provenance.ts';
 import { ReferenceLibrary } from '../src/service.ts';
@@ -23,9 +24,17 @@ test('a link is a durable, fragment-specific bookmark with no image, execution, 
   const saved = await library.saveLink({ url: ' HTTPS://EXAMPLE.TEST:443/discover?mode=ios#checkout ', notes: 'Compare later', tags: ['Checkout'] });
   assert.ok(saved.status === 'created');
   assert.deepEqual(ports.storage.operations, [
+    { op: 'readDocument', namespace: 'workspace', key: LINKS_DOCUMENT_KEY },
     { op: 'readDocument', namespace: 'workspace', key: LIBRARY_DOCUMENT_KEY },
-    { op: 'writeDocument', namespace: 'workspace', key: LIBRARY_DOCUMENT_KEY },
+    { op: 'readDocument', namespace: 'workspace', key: LIBRARY_DOCUMENT_KEY },
+    { op: 'writeDocument', namespace: 'workspace', key: LINKS_DOCUMENT_KEY },
   ]);
+  assert.equal(await ports.storage.readDocument('workspace', LIBRARY_DOCUMENT_KEY), null);
+  assert.deepEqual((await ports.storage.readDocument('workspace', LINKS_DOCUMENT_KEY))?.value, {
+    schema: LINKS_SCHEMA, collections: {}, memberships: {}, uses: {},
+    links: { [saved.id]: { url: savedUrl, title: 'example.test/discover', notes: 'Compare later', tags: ['checkout'],
+      savedAt: ports.clock.now(), tombstonedAt: null } },
+  });
   const original = library.state.references[saved.id]!;
   assert.deepEqual(original.source, { kind: 'url', url: savedUrl });
   assert.equal(original.title, 'example.test/discover');
@@ -65,20 +74,26 @@ test('invalid addresses and forged link evidence fail before storage and on docu
     assert.equal((await library.saveLink({ url })).status, 'rejected');
   }
   assert.equal((await library.importReference(screenshot({ kind: 'link' }))).status, 'rejected');
+  assert.equal((await library.importReference(screenshot({ kind: 'link', asset: undefined }))).status, 'rejected');
   assert.equal((await library.importReference(appScreenshot({ kind: 'link', asset: undefined }))).status, 'rejected');
   assert.equal(writes(ports), 0);
   assert.equal(ports.storage.blobs.size, 0);
   const saved = await library.saveLink({ url: savedUrl });
   assert.ok(saved.status === 'created');
   const link = library.state.references[saved.id]!;
+  assert.deepEqual(parseLibraryDocument(library.state), { status: 'invalid', path: `$.references.${link.id}.kind` });
+  const doc = (await ports.storage.readDocument('workspace', LINKS_DOCUMENT_KEY))!.value as LinkDocument;
   for (const alteration of [
     { asset: { mediaType: 'image/png', digest: 'sha256:' + 'a'.repeat(64), bytes: 5, w: 4, h: 4, durationMs: null } },
-    { source: { kind: 'url', url: 'https://example.test/?password=example' } },
+    { url: 'https://example.test/?password=example' },
+    { url: 'https://example.test/changed' },
+    { capturedBy: 'observed' },
+    { tags: ['bad!'] },
     { rights: { ...link.rights, status: 'permitted', basis: 'Unverified' } },
     { nativeEvidence: { platform: 'ios', runtime: 'device', buildRef: 'build', claim: 'observed' } },
   ]) {
-    const tampered = { ...library.state, references: { [saved.id]: { ...link, ...alteration } } };
-    assert.equal(parseLibraryDocument(tampered).status, 'invalid');
+    const tampered = { ...doc, links: { [saved.id]: { ...doc.links[saved.id], ...alteration } } };
+    assert.equal((await parseLinkDocument(tampered, emptyLibrary())).status, 'invalid');
   }
 });
 

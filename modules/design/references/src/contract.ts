@@ -19,8 +19,10 @@ export type BlobDigest = Brand<'BlobDigest'>;
 export type ReferenceTag = Brand<'ReferenceTag'>;
 
 export const LIBRARY_SCHEMA = 'hq.design.references/v1' as const;
+export const LINKS_SCHEMA = 'hq.design.reference-links/v1' as const;
 export const EXPORT_SCHEMA = 'hq.design.references-export/v1' as const;
 export const LIBRARY_DOCUMENT_KEY = 'design/references/library';
+export const LINKS_DOCUMENT_KEY = 'design/references/links';
 
 /** How the reference was captured. This is provenance, never an execution claim. */
 export const REFERENCE_KINDS = ['screenshot', 'recording', 'web-prototype', 'native'] as const;
@@ -130,6 +132,7 @@ export interface ReferenceUse {
   readonly tombstonedAt: string | null;
 }
 
+/** Combined service view. Only its capture projection is a persisted v1 library. */
 export interface LibraryState {
   readonly schema: typeof LIBRARY_SCHEMA;
   readonly references: Readonly<Record<string, ReferenceRecord>>;

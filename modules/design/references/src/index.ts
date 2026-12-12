@@ -2,7 +2,7 @@
 export type * from './contract.ts';
 export {
   APP_PLATFORMS, CLAIM_LEVELS, EXPORT_SCHEMA, LIBRARY_DOCUMENT_KEY, LIBRARY_KINDS, LIBRARY_SCHEMA, NATIVE_RUNTIMES, REFERENCE_KINDS,
-  RIGHTS_STATUSES,
+  LINKS_DOCUMENT_KEY, LINKS_SCHEMA, RIGHTS_STATUSES,
 } from './contract.ts';
 export type { EvidenceDescription, ExecutionClass } from './provenance.ts';
 export { describeEvidence, deriveReferenceId, isPublishPermitted, normalizeLinkUrl, normalizeUrl } from './provenance.ts';
