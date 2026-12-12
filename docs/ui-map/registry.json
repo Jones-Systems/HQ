@@ -8161,6 +8161,21 @@
     {
      "kind": "class",
      "value": "hq-canvas-rename"
+    },
+    {
+     "kind": "name",
+     "value": "Group",
+     "role": "button"
+    },
+    {
+     "kind": "name",
+     "value": "Ungroup",
+     "role": "button"
+    },
+    {
+     "kind": "name",
+     "value": "Selection actions",
+     "role": "group"
     }
    ],
    "states": [
@@ -8175,7 +8190,8 @@
     "Select saved screens and use Create flow or Shift+F to edit their exact versions in selection order. Saving leaves board links intact",
     "A plain click selects a single screen on release. Dragging a selected screen keeps the selection together. A focused flow controls Play from here.",
     "Placement feedback appears in the board status bar. Undo applies to that placement only. Escape dismisses the focused notice and a newer edit retires it",
-    "Double-click a frame or caption, press F2 on a selection, or double-tap to edit the name in place. Enter or leaving the field commits once. Escape cancels and returns focus to the board"
+    "Double-click a frame or caption, press F2 on a selection, or double-tap to edit the name in place. Enter or leaving the field commits once. Escape cancels and returns focus to the board",
+    "The selection strip wraps to show Group for two or more editable cards and Ungroup for a populated unlocked artboard. Cmd+G and Cmd+Shift+G use the same actions outside text fields (Ctrl on other platforms)"
    ],
    "keyboard": [
     "Space+drag pans. Shift extends. Arrows move 1 px or 10 with Shift. Mod+arrows resize. F2 renames",
