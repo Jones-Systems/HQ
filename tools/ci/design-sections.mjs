@@ -264,6 +264,7 @@ export function executeAsync(command, extraEnv, {
       }
       if (result.spawnError || cleanupError) {
         destroyStdio();
+        if (cleanupError) child.unref();
       } else {
         await waitForStdioDrain();
       }
@@ -387,14 +388,14 @@ export async function runSectionsAsync(sections, {
   const pool = new SlotPool(concurrency);
   const abortController = new AbortController();
   let failed = false;
-  let signalError = null;
+  let fatalError = null;
   let nextIndex = 0;
 
   const parentSignalHandlers = [];
   if (signalTarget && typeof signalTarget.on === 'function' && typeof signalTarget.off === 'function') {
     for (const parentSignal of ['SIGINT', 'SIGTERM']) {
       const handler = () => {
-        if (!signalError) signalError = new Error(`batch terminated by ${parentSignal}`);
+        if (!fatalError) fatalError = new Error(`batch terminated by ${parentSignal}`);
         abortController.abort();
       };
       parentSignalHandlers.push([parentSignal, handler]);
@@ -424,8 +425,8 @@ export async function runSectionsAsync(sections, {
         }
         if (result.output) lines.push(result.output);
         if (result.signal) {
-          if (!signalError) {
-            signalError = new Error(`${section.id}: terminated by ${result.signal}`);
+          if (!fatalError) {
+            fatalError = new Error(`${section.id}: terminated by ${result.signal}`);
             abortController.abort();
           }
           break;
@@ -448,7 +449,6 @@ export async function runSectionsAsync(sections, {
   }
 
   const workerCount = Math.min(concurrency, ordered.length);
-  let workerError = null;
   try {
     await Promise.allSettled(Array.from({ length: workerCount }, async () => {
       try {
@@ -458,7 +458,7 @@ export async function runSectionsAsync(sections, {
           await runOne(ordered[index]);
         }
       } catch (error) {
-        if (!workerError) workerError = error;
+        if (!fatalError) fatalError = error;
         abortController.abort();
       }
     }));
@@ -466,8 +466,7 @@ export async function runSectionsAsync(sections, {
     for (const [parentSignal, handler] of parentSignalHandlers) signalTarget.off(parentSignal, handler);
   }
 
-  if (signalError) throw signalError;
-  if (workerError) throw workerError;
+  if (fatalError) throw fatalError;
   return failed ? 1 : 0;
 }
 

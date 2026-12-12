@@ -347,7 +347,8 @@ test('async batch execution bounds total slots, isolates scratch dirs, groups ou
               setTimeout(() => { peerSettled = true; resolve(); }, 30);
             }, { once: true });
           });
-          return { status: 0, signal: null, output: '' };
+          // Returning SIGTERM from an aborted peer must not mask the originating worker exception.
+          return { status: null, signal: 'SIGTERM', output: '' };
         }
         crashTriggered = true;
         throw new Error('simulated ENOSPC');
