@@ -1013,6 +1013,10 @@
     {
      "kind": "class",
      "value": "wv-topline"
+    },
+    {
+     "kind": "class",
+     "value": "hq-canvas-status"
     }
    ],
    "states": [
@@ -1022,7 +1026,8 @@
     "switching domain clears the previous domain's transient toasts; kept: unknown and loading results, toasts with an action (Undo, Retry, Check), toasts raised in Settings and the shell's own",
     "a service-status change is not toasted for the domain whose own status line is on screen",
     "Passive confirmations pass pointer input through. Earlier Undo actions remain accessible through the notification disclosure",
-    "Desktop Weekly plan uses its scope row for Work confirmations and expanded history while the week is active and unobstructed. Notification identity, timers, F8, dismissal and earlier actions stay with this viewport"
+    "Desktop Weekly plan uses its scope row for Work confirmations and expanded history while the week is active and unobstructed. Notification identity, timers, F8, dismissal and earlier actions stay with this viewport",
+    "In the desktop Canvas the floating notices sit above the action row as its buttons wrap. A modal or Settings restores the ordinary notification position"
    ],
    "keyboard": [
     "F8 moves focus into the newest active toast and back out"
@@ -8171,7 +8176,8 @@
     "modules/design/app/compose/views/BoardFlow.tsx",
     "modules/design/canvas/src/view/caption-editor.css",
     "modules/design/app/compose/views/ScreenActions.tsx",
-    "modules/design/app/compose/views/SavedVisualEdit.tsx"
+    "modules/design/app/compose/views/SavedVisualEdit.tsx",
+    "apps/desktop/src/shell/shell.css"
    ],
    "selectors": [
     {
@@ -8338,6 +8344,10 @@
     {
      "kind": "class",
      "value": "hq-canvas-screen-actions"
+    },
+    {
+     "kind": "class",
+     "value": "hq-canvas-status"
     }
    ],
    "states": [
@@ -8354,7 +8364,8 @@
     "Placement feedback appears in the board status bar. Undo applies to that placement only. Escape dismisses the focused notice and a newer edit retires it",
     "Double-click a frame or caption, press F2 on a selection, or double-tap to edit the name in place. Enter or leaving the field commits once. Escape cancels and returns focus to the board",
     "The selection strip wraps to show Group for two or more editable cards and Ungroup for a populated unlocked artboard. Cmd+G and Cmd+Shift+G use the same actions outside text fields (Ctrl on other platforms)",
-    "Visual edit on a single saved screen opens a new local mockup against that exact capture. Comment opens the ordinary review instead"
+    "Visual edit on a single saved screen opens a new local mockup against that exact capture. Comment opens the ordinary review instead",
+    "After placing a reference, the earlier Rate taste action stays above the board status. Undo in the status row removes the placement and leaves the reference in the library"
    ],
    "keyboard": [
     "Space+drag pans. Shift extends. Arrows move 1 px or 10 with Shift. Mod+arrows resize. F2 renames",

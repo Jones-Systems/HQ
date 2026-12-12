@@ -293,6 +293,21 @@
 .workspace > main[hidden], .workspace > [hidden] { display: none !important; }
 .shell-reference-notice { flex: none; }
 
+/* A saved reference can still offer Rate taste when the board offers Undo.
+   Follow the wrapping action row. An open dialog owns its own clearance. */
+@supports (bottom: anchor(top)) and (height: anchor-size(height)) {
+  .shell .hq-canvas-workspace > .hq-canvas-status {
+    anchor-name: --hq-canvas-actions;
+  }
+  body:not(:has([aria-modal="true"], dialog[open]))
+    .shell:has(> .workspace:not([inert]) > main:not([hidden]) .hq-canvas-status)
+    > .hq-toast-viewport--compact {
+    position-anchor: --hq-canvas-actions;
+    bottom: max(var(--hq-space-lg), calc(anchor(top, 0px) + var(--hq-space-sm)));
+    max-height: calc(100dvh - anchor-size(height, 0px) - 2 * var(--hq-space-lg));
+  }
+}
+
 /* Keep the category actions, status and roving keys on one row with the Settings title. */
 .shell > .workspace .settings-page { display: grid; grid-template-columns: auto minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); }
 .shell .settings-header { height: 46px; padding-inline: var(--hq-space-lg) var(--hq-space-sm); border: 0; background: transparent; }
