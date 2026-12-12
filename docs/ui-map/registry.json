@@ -8905,12 +8905,21 @@
     {
      "kind": "attr",
      "value": "data-version-id"
+    },
+    {
+     "kind": "class",
+     "value": "cmp-swipe-divider"
+    },
+    {
+     "kind": "class",
+     "value": "cmp-tips"
     }
    ],
    "states": [
     "Choose one baseline and one candidate. Missing, ambiguous or unlayerable hosted pairs fall back to Side by side",
     "The divider reveals the two layers. Mismatched viewports show a warning and offer Match viewports only when a compatible size is available. Loading and missing images can block the stage",
-    "Baseline and Candidate version selectors change the pair. Fit measures the stage after controls wrap. At 100% the pair has its own focusable pan region"
+    "Baseline and Candidate version selectors change the pair. Fit measures the stage after controls wrap. At 100% the pair has its own focusable pan region",
+    "Keyboard instructions accompany the slider. The toolbar and previews fit the remaining height as text size changes"
    ],
    "keyboard": [
     "Drag the divider or use arrows, Shift+arrows, Page Up/Down and Home/End"
@@ -9110,7 +9119,8 @@
     "modules/design/annotations/src/resolution.ts",
     "modules/design/app/compose/views/SavedVisualEdit.tsx",
     "modules/design/app/compose/views/InteractiveEdit.tsx",
-    "modules/design/app/compose/visual-edits.ts"
+    "modules/design/app/compose/visual-edits.ts",
+    "modules/design/app/compose/screen-places.ts"
    ],
    "selectors": [
     {
@@ -9244,7 +9254,8 @@
     "Session-only, dirty, saving, saved, read-only, failed, conflict and unknown saves have separate guidance. Check save handles an unconfirmed result",
     "Review, Drawing and Live preview tools share a toolbar. Narrow layouts put secondary tools under More tools. A saved mark opens a focused note and coordinate inspector. Live preview notes use inline editing",
     "Saved live marks retain capture geometry and version scope. A changed image cannot silently inherit another version’s notes",
-    "Select a saved mockup to inspect its change details or reopen it. Edit the proposed box in the mockup editor. The original region stays fixed"
+    "Select a saved mockup to inspect its change details or reopen it. Edit the proposed box in the mockup editor. The original region stays fixed",
+    "A deliberate version choice or review gesture remembers the exact project and verified capture. An idle first visit can follow newly saved screens"
    ],
    "keyboard": [
     "M comment, V move, L label, B box, A arrow, I ink, E erase. Mod+Z undoes and Mod+Shift+Z redoes",
@@ -16189,7 +16200,9 @@
     "modules/design/app/compose/views/ScreenActions.tsx",
     "modules/design/app/compose/views/ScreenPlayback.tsx",
     "modules/design/app/compose/screen-actions.ts",
-    "modules/design/flows/src/views.ts"
+    "modules/design/flows/src/views.ts",
+    "modules/design/app/compose/screen-places.ts",
+    "modules/design/app/compose/project-resume.ts"
    ],
    "selectors": [
     {
@@ -16224,7 +16237,8 @@
    "states": [
     "Requires a saved capture. Play in flow selects between matching saved flows at the exact step. Otherwise Quick play pins the chosen version and uses the latest eligible screens from other views",
     "Save as flow → Flow name → Save flow persists a quick walkthrough. Stale or uncertain results lock resubmission. Failed loading offers Try again",
-    "Comment opens a pinned review. Back to playback resumes it. Closing the walkthrough returns to the original selection"
+    "Comment opens a pinned review. Back to playback resumes it. Closing the walkthrough returns to the original selection",
+    "Play from here always opens the requested version. When an earlier session of the same walkthrough reached a different step, Resume offers that step only after checking its identity, version and capture"
    ],
    "keyboard": [
     "Tab through dialog controls. Left and Right step through the player. C opens review when available"
@@ -16283,11 +16297,20 @@
     {
      "kind": "text",
      "value": "Save hotspot"
+    },
+    {
+     "kind": "class",
+     "value": "hq-canvas-hotspot-controls"
+    },
+    {
+     "kind": "class",
+     "value": "hq-canvas-hotspot-layer"
     }
    ],
    "states": [
     "Drag or click to position an area. Other links appear as dashed areas. A missing preview still allows pixel fields",
-    "Save link or Save hotspot checks the draft and source. A changed or uncertain result blocks another save until reconciled. Cancel leaves the draft unapplied"
+    "Save link or Save hotspot checks the draft and source. A changed or uncertain result blocks another save until reconciled. Cancel leaves the draft unapplied",
+    "Numeric fields shrink to the panel width. The footer keeps Save and Cancel clear of notifications. F8 moves focus to available notifications"
    ],
    "keyboard": [
     "Arrows move, Shift+arrows resize, Ctrl/⌘Z and Ctrl/⌘Shift+Z undo and redo area edits on the surface"

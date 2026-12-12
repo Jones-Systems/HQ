@@ -2,7 +2,9 @@
 
 One Electron desktop workspace for Design, Social, Work and Wiki. The shared shell mounts each independently owned domain module through the module ports below. Backend service source lives in [`services/`](services/README.md) (Planner) and the agent CLI in [`tools/hq-cli`](tools/hq-cli/README.md); neither is installed or started by the desktop commands here.
 
-UI contributors: start with the [UI map](docs/ui-map/README.md) for every surface's entry points, owning files, selectors and states, synthetic verification recipes and the maintained shared guidance route.
+Start with [Review a design in HQ](docs/guides/design-in-hq.md) to bring in your own project, play a walkthrough, mark a screen and schedule a review. The [screen build guide](docs/design/studio-builds.md) explains how to publish updates into a folder HQ can read.
+
+UI contributors can start with the [UI map](docs/ui-map/README.md) for every surface's entry points, owning files, selectors and states, synthetic verification recipes and the maintained shared guidance route.
 
 Requires Node.js 22.18+ (the `engines` floor; CI uses Node 24.19) and npm. Run all commands from the repository root; there is one npm workspace install and lockfile.
 
