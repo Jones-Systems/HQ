@@ -8,11 +8,12 @@ import type { BlobDigest } from '../src/contract.ts';
 import { sha256Hex } from '../src/jcs.ts';
 import type { CaptureId, GraphCaptureCandidate } from '../src/graph-contract.ts';
 import { deriveSubjectId } from '../src/graph-identity.ts';
+import { applyPrepared } from '../src/graph-import.ts';
 import { capturesOfSubject } from '../src/graph-ops.ts';
 import type { ReferenceGraph } from '../src/graph-service.ts';
 import { GRAPH_DOCUMENT_KEY } from '../src/graph-contract.ts';
 import type { ReferencePacket } from '../src/packet.ts';
-import { buildBundle, bundleMatchesPacket, parsePacket } from '../src/packet.ts';
+import { buildBundle, bundleMatchesPacket, packetDigestOf, parsePacket, preparePacketAdoption } from '../src/packet.ts';
 import { HQ_RIGHTS_VOCABULARY, STUDY_RIGHTS_VOCABULARY } from '../src/rights.ts';
 import { bytes } from './fixtures.ts';
 import { appTree, openGraph, pageCapture, PERMITTED, websiteTree, writes } from './graph-fixtures.ts';
@@ -171,6 +172,7 @@ describe('strict closed-shape validation and digest checks', () => {
     ['an unknown mode', (p) => { p.mode = 'draft'; }, /^\$\.mode$/u],
     ['a wrong schema name', (p) => { p.schema = 'hq.design.reference-graph/v1'; }, /^\$\.schema$/u],
     ['out-of-order captures', (p) => { p.captures.reverse(); }, /^\$\.captures$/u],
+    ['out-of-order anchor IDs', (p) => { p.anchors.reverse(); }, /^\$\.anchors$/u],
     ['a duplicated anchor', (p) => { p.anchors.push(p.anchors[p.anchors.length - 1]); }, /^\$\.anchors$/u],
     ['a changed omission list', (p) => { p.omitted = []; }, /^\$\.omitted$/u],
     ['a blob list that does not match the captures', (p) => { p.blobs.pop(); }, /^\$\.blobs$/u],
@@ -227,6 +229,78 @@ describe('idempotent adoption', () => {
     for (const [digest, blob] of source.ports.storage.blobs) blobs.set(digest, blob.bytes);
     return { source, packet, blobs };
   }
+
+  async function nestedPacket() {
+    // Anchor IDs exclude parent links. Pick the earlier section as the child to force a forward link on export.
+    const baseline = await openGraph();
+    assert.equal((await baseline.graph.importTree(websiteTree())).ok, true);
+    const { packet: original } = await exported(baseline.graph, 'internal');
+    const [child, root] = original.anchors.filter((anchor) => anchor.kind === 'section');
+    assert.ok(child && root && child.id < root.id);
+    const anchors = [
+      { key: root.key, kind: 'section', label: 'Root' },
+      { key: child.key, kind: 'section', label: 'Group', parentKey: root.key },
+      { key: 'link', kind: 'element', label: 'Link', parentKey: child.key, rect: { x: 0, y: 0, w: 0.2, h: 0.1 } },
+    ];
+    const source = await openGraph();
+    const imported = await source.graph.importTree(websiteTree({
+      pages: ['', 'other'].map((path) => ({
+        title: path || 'Home', url: `https://example.com/${path}`, captures: [pageCapture('home', { anchors, rights: PERMITTED })],
+      })),
+    }));
+    assert.equal(imported.ok, true);
+    const { packet } = await exported(source.graph, 'publishable');
+    assert.equal(packet.anchors.find((anchor) => anchor.id === child.id)?.parentId, root.id);
+    const blobs = new Map<BlobDigest, Uint8Array>([[child.assetDigest, bytes('home')]]);
+    return { packet, blobs, child, root };
+  }
+
+  test('preflight and adoption keep child-first packet links scoped to each exact capture', async () => {
+    const { packet, blobs } = await nestedPacket();
+    const original = clone(packet);
+    const { graph, ports } = await openGraph();
+    const now = ports.clock.now();
+    const projected = applyPrepared(graph.state, preparePacketAdoption(packet, now), new Set(blobs.keys()), now);
+    assert.equal(projected.ok, true);
+    assert.equal(writes(ports), 0);
+    const first = await graph.adoptPacket(packet, { blobs });
+    assert.deepEqual(first.ok && first.anchors, { created: 6, existing: 0 });
+    assert.equal(first.ok && first.packetDigest, original.packetDigest);
+    assert.deepEqual(packet, original);
+    assert.equal((await graph.reload()).mode, 'writable');
+    assert.deepEqual(graph.state.anchors, projected.ok && projected.state.anchors);
+    for (const anchor of original.anchors) {
+      assert.deepEqual(graph.state.anchors[anchor.id], { ...anchor, createdAt: now });
+    }
+    const repeat = await graph.adoptPacket(original, { blobs });
+    assert.equal(repeat.ok && repeat.status, 'unchanged');
+    assert.deepEqual(repeat.ok && repeat.anchors, { created: 0, existing: 6 });
+    assert.equal(writes(ports), 1);
+    assert.equal(ports.storage.operations.filter((op) => op.op === 'putBlob').length, 1);
+  });
+
+  test('missing, cyclic, cross-capture and invalid section parents fail before media or graph writes', async () => {
+    const { packet, blobs, child, root } = await nestedPacket();
+    const { packetDigest, ...body } = packet;
+    const other = packet.anchors.find((anchor) => anchor.captureId !== root.captureId && anchor.parentId === null)!;
+    const element = packet.anchors.find((anchor) => anchor.captureId === root.captureId && anchor.kind === 'element')!;
+    const { graph, ports } = await openGraph();
+    for (const anchors of [
+      packet.anchors.filter((anchor) => anchor.id !== root.id),
+      ...[child.id, root.id, other.id].map((parentId) =>
+        packet.anchors.map((anchor) => anchor.id === root.id ? { ...anchor, parentId } : anchor)),
+      packet.anchors.map((anchor) => anchor.id === root.id ? { ...anchor, parentId: element.id }
+        : anchor.id === element.id ? { ...anchor, parentId: null } : anchor),
+    ]) {
+      const changed = { ...body, anchors };
+      const digest = await packetDigestOf(changed);
+      assert.notEqual(digest, packetDigest);
+      const result = await graph.adoptPacket({ ...changed, packetDigest: digest }, { blobs });
+      assert.ok(!result.ok && result.status === 'invalid');
+      assert.match(result.path, /\.parentId$/u);
+    }
+    assert.deepEqual(ports.storage.operations.filter((op) => op.op === 'putBlob' || op.op === 'writeDocument'), []);
+  });
 
   test('adoption into an empty workspace creates the subjects, captures and anchors once', async () => {
     const { packet, blobs } = await exportedPacket();
