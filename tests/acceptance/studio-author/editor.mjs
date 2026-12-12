@@ -248,6 +248,21 @@ export async function replaceVersion({ ui, report }, project, before) {
   await ui.visible(replace + ' details:not([open]) summary:focus', 'Version ID');
   await ui.press('Enter');
   await ui.visible(replace + ' details[open] code', next.id);
+  // Read wrapped lines without a click or a screenshot helper centering the element.
+  await ui.wait('Focused disclosure and every version ID line visible together', selector => {
+    const details = document.querySelector(selector);
+    const summary = details?.querySelector('summary:focus');
+    const code = details?.querySelector('code');
+    if (!summary || !code) return false;
+    const range = document.createRange();
+    range.selectNodeContents(code);
+    const lines = [...range.getClientRects()];
+    const clear = (el, box) => box.width > 0 && box.height > 0 &&
+      [box.left + 1, box.right - 1].every(x => [box.top + 1, box.bottom - 1].every(y =>
+        el.contains(document.elementFromPoint(x, y))));
+    return clear(summary, summary.getBoundingClientRect()) && lines.length > 0 && lines.every(box => clear(code, box));
+  }, replace + ' details[open]');
+  await ui.shot('replacement-version-id');
   await ui.press('Enter');
   await ui.visible(replace + ' details:not([open]) summary:focus', 'Version ID');
   await order(ui, screens, flow.start);

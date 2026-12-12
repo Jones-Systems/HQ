@@ -35,8 +35,9 @@ uses the existing subscription. The saved flow must still show the old
 timetable until **Edit flow → Replace version → Save changes**. The runner
 checks the focused, enabled replacement picker and selects the new option
 through its DOM input and change events. It checks the step and label,
-tabs to **Version ID** and uses Enter to verify the full new identifier
-before collapsing it. Native folder and dropdown menu interaction are
+tabs to **Version ID** and uses Enter to expand it. The focused control and
+every line of the new identifier must be visible together before the driver
+takes a screenshot or scrolls. A second Enter collapses the identifier. Native folder and dropdown menu interaction are
 outside this check. The runner checks both footer buttons
 again before saving the replacement. The confirmation may have expired by
 this second check.

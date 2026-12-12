@@ -124,7 +124,9 @@ function ReplaceVersion({ draft, screen, current, versions, change }: {
         </option>)}
       </Select>
       <p role="status">Step {draft.screens.indexOf(screen) + 1} · {versionName(current)}</p>
-      <details>
+      <details onToggle={({ currentTarget }) => {
+        if (currentTarget.open) currentTarget.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+      }}>
         <summary tabIndex={0}>Version ID</summary>
         <code>{current.versionId}</code>
       </details>
