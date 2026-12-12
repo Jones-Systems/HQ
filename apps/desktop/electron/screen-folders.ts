@@ -5,6 +5,7 @@ import type { ScreenCollection, ScreenFolder, ScreenLibrary, SourceResult } from
 import { jsonStore } from './jones-code/storage.js';
 import { ReadersWriterGate } from './readers-writer-gate.js';
 import { keys, record } from './services.js';
+import { StudioBuildLibrary } from './studio-builds/index.js';
 
 export interface SelectedFolder { readonly id: string; readonly label: string; readonly path: string }
 interface SavedFolder extends SelectedFolder { readonly identity: string }
@@ -43,9 +44,27 @@ function parseFolders(raw: unknown): SavedFolder[] {
   });
 }
 
+async function scanFolder(folder: SelectedFolder): Promise<FolderIndex> {
+  const library = new StudioBuildLibrary([folder]);
+  const { roots, projects } = await library.list();
+  const state = roots[0]?.state;
+  return {
+    state: state === 'ready' || state === 'empty' ? 'ready' : state === 'partial' ? 'partial' : 'unavailable',
+    collections: projects.map(project => ({
+      id: project.id, folderId: folder.id, title: project.title,
+      screens: project.builds.flatMap(build => build.screens.map(screen => ({
+        id: screen.id, key: screen.viewId, title: screen.title, route: screen.route, build: build.title,
+        width: screen.w, height: screen.h, viewport: screen.viewport, digest: screen.digest, bytes: screen.bytes,
+        ...(build.sourceRevision ? { revision: build.sourceRevision } : {}),
+      }))),
+    })),
+    read: (id, digest) => library.read(id, digest),
+  };
+}
+
 /** A folder grants read access to declared screen output only. The selection never goes through the renderer. */
 export function createScreenFolderHost(userData: string, choose: () => Promise<string | null>,
-  scan: (folder: SelectedFolder) => Promise<FolderIndex>) {
+  scan: (folder: SelectedFolder) => Promise<FolderIndex> = scanFolder) {
   const store = jsonStore<unknown>(userData, 'design-screen-folders.json');
   const gate = new ReadersWriterGate();
   let choosing = false;

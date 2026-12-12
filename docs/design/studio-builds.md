@@ -54,12 +54,17 @@ use natural order, so 2 precedes 10. Direct PNGs form a `folder` build,
 File extensions are case insensitive. Hidden files are ignored.
 
 An optional UTF-8 `manifest.json` beside the PNGs can supply a build title and
-ordered screen descriptions. The schema field may be omitted.
+ordered screen descriptions. The optional `sourceRevision` names the source
+revision for changes against this build. Use up to 128 ASCII letters, digits,
+periods, underscores or hyphens, starting with a letter or digit. Omit it
+when the revision is unknown. HQ never infers a commit from a directory name.
+The schema field may be omitted.
 
 ~~~json
 {
   "schema": "hq.studio-build/v1",
   "title": "Release candidate",
+  "sourceRevision": "9b9c032",
   "screens": [
     {
       "file": "Home.png",

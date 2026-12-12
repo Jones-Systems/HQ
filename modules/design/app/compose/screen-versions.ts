@@ -61,7 +61,7 @@ export async function collectionProjectId(collection: ScreenCollection) {
 async function screenIds(project: string, collection: ScreenCollection, screen: BuildScreen) {
   const view = viewId('screen-' + (await authoringDigest([project, collection.folderId, collection.id, screen.key])).slice(7));
   const id = versionId('build-' + (await authoringDigest([
-    view, screen.build, screen.route, screen.revision ?? null, screen.digest,
+    view, screen.id, screen.route, screen.viewport ?? null, screen.revision ?? null, screen.digest,
   ])).slice(7));
   return { view, id };
 }
@@ -82,7 +82,7 @@ export async function syncScreens(records: WorkspaceRecords, events: ProjectCont
     fresh.push({ title: short(screen.title) || 'Screen', version: {
       id, viewId: view, label: short(screen.build) || 'Saved screen', origin: 'imported', thumbnail,
       capture: {
-        route: screen.route, viewport: { w: screen.width, h: screen.height, dpr: 1 }, captureDigest: screen.digest,
+        route: screen.route, viewport: screen.viewport ?? { w: screen.width, h: screen.height, dpr: 1 }, captureDigest: screen.digest,
         ...(screen.revision ? { sourceRevision: short(screen.revision) } : {}),
       },
     } });

@@ -11,7 +11,7 @@ export interface ScreenInput {
   digest?: string;
 }
 
-export interface BuildInput { title?: string; screens: ScreenInput[] }
+export interface BuildInput { title?: string; sourceRevision?: string; screens: ScreenInput[] }
 
 export function label(value: unknown): string | undefined {
   return typeof value === 'string' && value.length > 0 && value.length <= 160 && value.trim() === value
@@ -64,11 +64,16 @@ export function folderBuild(names: string[], root: string, manifest?: unknown): 
   const screens = new Map<string, ScreenInput & { order: number }>();
   for (const name of names) screens.set(name, { key: name, path: [name], order: Infinity });
   let title: string | undefined;
+  let sourceRevision: string | undefined;
   if (manifest !== undefined) {
     const data = record(manifest);
     requireValid(data.schema === undefined || data.schema === 'hq.studio-build/v1');
     title = label(data.title);
     requireValid(data.title === undefined || title);
+    if (data.sourceRevision !== undefined) {
+      requireValid(typeof data.sourceRevision === 'string' && /^[a-zA-Z0-9][a-zA-Z0-9._-]{0,127}$/u.test(data.sourceRevision));
+      sourceRevision = data.sourceRevision;
+    }
     for (const [index, raw] of list(data.screens === undefined ? [] : data.screens).entries()) {
       const row = record(raw);
       requireValid(typeof row.file === 'string' && segment(row.file) && /\.png$/i.test(row.file));
@@ -79,7 +84,7 @@ export function folderBuild(names: string[], root: string, manifest?: unknown): 
       Object.assign(screen, details(row, root), { order });
     }
   }
-  return { ...(title ? { title } : {}), screens: [...screens.values()].sort((a, b) => a.order - b.order || natural(a.key, b.key)) };
+  return { ...(title ? { title } : {}), ...(sourceRevision ? { sourceRevision } : {}), screens: [...screens.values()].sort((a, b) => a.order - b.order || natural(a.key, b.key)) };
 }
 
 function galleryId(value: unknown): string {

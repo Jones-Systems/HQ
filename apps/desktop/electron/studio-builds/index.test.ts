@@ -91,7 +91,7 @@ it('groups projects, builds and logical views independently of titles, order and
   const build = 'Project2/.hq/builds/r2';
   await put(dir, build + '/Start.png', png(2));
   for (const name of ['a10', 'a2', 'End']) await put(dir, build + '/' + name + '.png');
-  await put(dir, build + '/manifest.json', JSON.stringify({ schema: 'hq.studio-build/v1', title: 'Preview', screens: [
+  await put(dir, build + '/manifest.json', JSON.stringify({ schema: 'hq.studio-build/v1', title: 'Preview', sourceRevision: '9b9c032', screens: [
     { file: 'End.png', order: 2 }, { file: 'Start.png', title: 'Welcome', route: '/sign-in', viewport: { w: 1, h: 1, dpr: 2 }, order: 1 },
   ] }));
   await put(dir, 'Project2/ignored.png');
@@ -101,6 +101,7 @@ it('groups projects, builds and logical views independently of titles, order and
   expect(result.projects.map(p => p.title)).toEqual(['Project2', 'Project10']);
   const builds = result.projects[0]!.builds;
   expect(builds.map(b => [b.kind, b.title])).toEqual([['screens', 'Screens'], ['build', 'Preview'], ['build', 'r10']]);
+  expect(builds[1]!.sourceRevision).toBe('9b9c032');
   expect(builds[1]!.screens.map(s => s.title)).toEqual(['Welcome', 'End', 'a2', 'a10']);
   expect(builds[1]!.screens[0]).toMatchObject({ route: '/sign-in', viewport: { w: 1, h: 1, dpr: 2 }, w: 2, h: 1 });
   expect(new Set(builds.map(b => b.screens[0]!.viewId)).size).toBe(1);

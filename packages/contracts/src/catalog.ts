@@ -114,6 +114,7 @@ export interface BuildScreen {
   readonly title: string;
   readonly route: string;
   readonly build: string;
+  readonly viewport?: { readonly w: number; readonly h: number; readonly dpr: number };
   readonly revision?: string;
   readonly width: number;
   readonly height: number;

@@ -17,6 +17,7 @@ import { openServiceConfig } from './service-config.js';
 import { wikiAdminIpcHandler } from './wiki-admin.js';
 import { createWikiBridge, openEmittedWiki, wikiIpcHandler } from './wiki-host.js';
 import { catalogPersistence, createCatalogHost } from './catalog-host.js';
+import { createScreenFolderHost } from './screen-folders.js';
 import { createSaveDialog } from './save-dialog.js';
 import { createWorkExport } from './work-export.js';
 import { createWorkLocal } from './work-local.js';
@@ -127,6 +128,13 @@ if (ownsInstance) app.whenReady().then(async () => {
     const result = await dialog.showOpenDialog({ title: replacing ? 'Replace selected catalog directory' : 'Choose catalog directory', buttonLabel: replacing ? 'Replace directory' : 'Choose directory', properties: ['openDirectory'] });
     return result.canceled ? null : result.filePaths[0] ?? null;
   });
+  const screenFolders = createScreenFolderHost(app.getPath('userData'), async () => {
+    const result = await dialog.showOpenDialog({
+      title: 'Add a screen folder', buttonLabel: 'Add folder', properties: ['openDirectory'],
+      message: 'Choose a folder of PNGs or projects with .hq/screens or .hq/builds. HQ will check this folder for updates.',
+    });
+    return result.canceled ? null : result.filePaths[0] ?? null;
+  });
   const jones = createJonesHost(app.getPath('userData'));
   const sources = createSourceHost({ userData: app.getPath('userData'), catalog, jones });
   const generationSources = createGenerationSourcesHost({ userData: app.getPath('userData') });
@@ -154,7 +162,15 @@ if (ownsInstance) app.whenReady().then(async () => {
   handleDomain(CHANNELS.social, (event, route: unknown, params: unknown) => authorized(event) ? services.social(route, params) : { ok: false, kind: 'unavailable' });
   handleDomain(CHANNELS.work, (event, route: unknown, params: unknown) => authorized(event) ? (route === 'export' ? exportWork(params) : services.work(route, params)) : { ok: false, kind: 'unavailable' });
   handleDomain(CHANNELS.workLocal, (event, route: unknown, params: unknown) => authorized(event) ? workLocal.call(route, params) : { ok: false, kind: 'unavailable' });
-  handleDomain(CHANNELS.design, async (event, route: unknown, params: unknown) => authorized(event) ? (typeof route === 'string' && route.startsWith('jonesCode.') ? jones.call(route, params) : typeof route === 'string' && route.startsWith('catalog.') ? (await design.ready() ? catalog.call(route, params) : { ok: false, kind: 'unavailable' }) : design.call(route, params)) : { ok: false, kind: 'unavailable' });
+  handleDomain(CHANNELS.design, async (event, route: unknown, params: unknown) => {
+    if (!authorized(event) || typeof route !== 'string') return { ok: false, kind: 'unavailable' };
+    if (route.startsWith('jonesCode.')) return jones.call(route, params);
+    if (route.startsWith('catalog.') || route.startsWith('studio.')) {
+      if (!await design.ready() || !authorized(event)) return { ok: false, kind: 'unavailable' };
+      return route.startsWith('studio.') ? screenFolders.call(route, params) : catalog.call(route, params);
+    }
+    return design.call(route, params);
+  });
   handleDomain(CHANNELS.config, (event, route: unknown, params: unknown) => {
     if (!authorized(event)) return { configured: false, policy: 'rejected', transport: null };
     if (route === 'set') return config.set(params);

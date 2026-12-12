@@ -33,6 +33,7 @@ export interface StudioBuild {
   readonly id: string;
   readonly title: string;
   readonly kind: 'folder' | 'screens' | 'build' | 'gallery';
+  readonly sourceRevision?: string;
   readonly screens: readonly StudioScreen[];
 }
 export interface StudioScreen {
@@ -98,7 +99,8 @@ async function scan(root: StudioBuildRoot, directory: Directory, budget: Budget)
           locations.set(screenId, { target, digest });
         });
       }
-      if (screens.length) builds.push({ id, kind, title: input.title ?? label(key) ?? 'Screens', screens });
+      if (screens.length) builds.push({ id, kind, title: input.title ?? label(key) ?? 'Screens', screens,
+        ...(input.sourceRevision ? { sourceRevision: input.sourceRevision } : {}) });
     }
 
     async function pngFolder(kind: StudioBuild['kind'], folder: Directory, key: string, contents?: Dirent[]) {
