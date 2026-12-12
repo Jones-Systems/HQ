@@ -69,7 +69,7 @@
         "modules/design/app/compose/source-binding.ts",
         "modules/design/app/compose/capture-persistence.ts"
       ],
-      "sha256": "952e6a2b559a2ebc1b1cf577077dea6892429d44664ee7da7fea89b4ff8782e8"
+      "sha256": "2db9f7b9d36cc47221390eccea71581eb0427bf7e952f564e221150bb3a90180"
     },
     {
       "id": "jones-profiles-credentials",
@@ -109,7 +109,7 @@
         "modules/wiki/ui/src/session.ts",
         "modules/design/app/compose/project-resume.ts"
       ],
-      "sha256": "86566dee9f8c6615583fb921fb1570ab72a7356eb3f3f89c3a6629e3047ac868"
+      "sha256": "ed032a3870caddb14e68fbf71bbad4a9c34f04e27ec3329979e6a06179558b93"
     },
     {
       "id": "crash-log",
