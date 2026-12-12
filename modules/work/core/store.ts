@@ -72,7 +72,12 @@ export type UndoAction =
   | { type: 'archive'; itemId: string; archived: boolean }
   | { type: 'create'; itemId: string };
 
-export interface UndoEntry { id: string; label: string; at: string; action: UndoAction }
+export interface UndoEntry {
+  id: string;
+  label: string;
+  at: string;
+  action: UndoAction | { type: 'scheduling'; itemId: string };
+}
 
 export interface Conflict { itemId: string; requestId: string; current: Item; attempted: WriteOp }
 export interface Notice { id: string; tone: 'info' | 'warning' | 'danger'; text: string }
@@ -151,6 +156,7 @@ export type WriteOutcome<R = WriteResult> =
 
 export type UndoOutcome =
   | { status: 'undone' }
+  | { status: 'in_progress' }
   | { status: 'refused'; message: string }
   | { status: 'empty' }
   | Exclude<WriteOutcome, { status: 'saved' }>;
@@ -267,6 +273,9 @@ export function createWorkStore(port: PlannerPort, options: WorkStoreOptions = {
   const slot = persistence ? attachDurability(persistence, now) : null;
   const listeners = new Set<() => void>();
   const chains = new Map<string, Promise<unknown>>();
+  const pendingSchedules = new Map<string, Promise<WriteOutcome>>();
+  const undoing = new Set<string>();
+  let undoHistory: UndoEntry[] = [];
   /** The connection is the single truth; the offline flag is read from it. */
   let connection: ConnectionState = { status: 'connecting' };
   let savedAt: string | null = null;
@@ -556,7 +565,7 @@ export function createWorkStore(port: PlannerPort, options: WorkStoreOptions = {
       const action = onSaved?.(result) ?? null;
       if (!action) return { status: 'saved', result };
       const entry: UndoEntry = { id: localId('undo'), label: label ?? 'Change', at: stamp(), action };
-      set({ undo: [...state.undo, entry].slice(-UNDO_LIMIT) });
+      setUndo([...undoHistory, entry]);
       return { status: 'saved', result, undoId: entry.id };
     } catch (reason) {
       const error = plannerErrorOf(reason, requestId);
@@ -571,6 +580,7 @@ export function createWorkStore(port: PlannerPort, options: WorkStoreOptions = {
   // ----------------------------------------------------------- offline queue
 
   const hasQueued = (target: string) => state.queued.some((q) => queueTarget(q.write) === target);
+  const hasUnconfirmed = (id: string) => state.unconfirmed.some(({ write }) => targetOf(write) === id);
 
   /**
    * Sends a write that may be queued. It is queued without sending while the Planner is offline or while its target
@@ -610,7 +620,11 @@ export function createWorkStore(port: PlannerPort, options: WorkStoreOptions = {
   const localInvalid = (errors: { field: string; message: string }[]): WriteOutcome => ({ status: 'failed', error: { kind: 'invalid', errors } });
 
   function patchItem(id: string, patch: ItemPatch, expectedRevision?: number): Promise<WriteOutcome> {
-    return serial(id, async () => {
+    // Reserve the gesture before its optimistic date can be seen, even when serial() has to wait.
+    const schedule: UndoEntry | undefined = patch?.dates !== undefined
+      ? { id: localId('undo'), label: 'Edited Dates', at: stamp(), action: { type: 'scheduling', itemId: id } }
+      : undefined;
+    const save = serial<WriteOutcome>(id, async () => {
       // A non-object patch falls through to the field validation, which refuses it; `in` would throw on it.
       if (typeof patch === 'object' && patch !== null && 'status' in patch) return localInvalid([{ field: 'status', message: 'Status changes use move.' }]);
       const normalized = normalizeFields(patch, { creating: false, features: features() });
@@ -621,17 +635,35 @@ export function createWorkStore(port: PlannerPort, options: WorkStoreOptions = {
       // newer revision (or a write still awaiting resolution) while waiting in serial().
       if (expectedRevision !== undefined) {
         if (item.revision !== expectedRevision) return { status: 'failed', error: { kind: 'revision_conflict', current: item } };
-        if (hasQueued(id) || state.unconfirmed.some(({ write }) => 'id' in write && write.id === id)) {
+        if (hasQueued(id) || hasUnconfirmed(id)) {
           return localInvalid([{ field: 'dates', message: 'Resolve the previous change before editing this item.' }]);
         }
       }
       const body = normalized.value as ItemPatch;
       const fields = Object.keys(body) as PatchField[];
       const before = Object.fromEntries(fields.map((f) => [f, writable(f, item[f])]));
-      return submit(id, { op: 'patch', id, revision: item.revision, patch: body }, () => projectedItem(id) ?? item, (result) => {
-        if (!result.changed.length || !result.item) return null;
+      const write: WriteOp = { op: 'patch', id, revision: item.revision, patch: body };
+      const seen = () => projectedItem(id) ?? item;
+      const label = `Edited ${fields.map((f) => FIELD_LABEL[f]).join(', ')}`;
+      const inverse = (result: WriteResult): UndoAction | null => {
+        if (!result.changed.length || result.item?.id !== id) return null;
         return { type: 'patch', itemId: id, before, after: Object.fromEntries(fields.map((f) => [f, writable(f, result.item![f])])) };
-      }, `Edited ${fields.map((f) => FIELD_LABEL[f]).join(', ')}`);
+      };
+      if (!schedule) return submit(id, write, seen, inverse, label);
+      const outcome = await submit(id, write, seen);
+      if (outcome.status !== 'saved') return outcome;
+      const action = inverse(outcome.result);
+      if (!action || !undoHistory.includes(schedule)) return outcome;
+      setUndo(undoHistory.map((e) => e === schedule ? { ...schedule, label, action } : e));
+      // A shortcut already claimed this edit. Don't offer a second Undo in its success toast.
+      return undoing.has(schedule.id) ? outcome : { ...outcome, undoId: schedule.id };
+    });
+    if (!schedule) return save;
+    pendingSchedules.set(schedule.id, save);
+    setUndo([...undoHistory, schedule]);
+    return save.finally(() => {
+      pendingSchedules.delete(schedule.id);
+      if (!undoing.has(schedule.id) && undoHistory.includes(schedule)) forgetUndo(schedule.id);
     });
   }
 
@@ -659,13 +691,50 @@ export function createWorkStore(port: PlannerPort, options: WorkStoreOptions = {
 
   // ---------------------------------------------------------------- undo
 
-  async function runUndo(entry: UndoEntry): Promise<UndoOutcome> {
-    const { action } = entry;
-    return serial(action.itemId, async () => {
-      if (hasQueued(action.itemId)) return { status: 'refused', message: 'Not undone: this item has changes queued on this device.' };
+  function setUndo(entries: UndoEntry[]) {
+    // A failed or immediately reversed schedule must not evict the oldest saved edit.
+    const oldest = entries.filter((e) => e.action.type !== 'scheduling' && !undoing.has(e.id)).at(-UNDO_LIMIT);
+    undoHistory = oldest ? entries.slice(entries.indexOf(oldest)) : entries;
+    set({ undo: undoHistory.slice(-UNDO_LIMIT) });
+  }
+
+  function forgetUndo(id: string) {
+    setUndo(undoHistory.filter((entry) => entry.id !== id));
+  }
+
+  function undoBlock(id: string): string | undefined {
+    if (state.held) return 'Not undone: Planner writes are paused.';
+    if (hasUnconfirmed(id)) return 'Check the unconfirmed change to this item before undoing.';
+    if (hasQueued(id)) return 'Not undone: this item has changes queued on this device.';
+  }
+
+  async function runUndo(entryId?: string): Promise<UndoOutcome> {
+    const entry = entryId === undefined ? state.undo.at(-1) : state.undo.find((e) => e.id === entryId);
+    if (!entry) return { status: 'empty' };
+    const { itemId } = entry.action;
+    if (undoing.has(entry.id)) return { status: 'in_progress' };
+    const blocked = undoBlock(itemId);
+    if (blocked) return { status: 'refused', message: blocked };
+    if (entryId !== undefined && state.undo.some((e) => e.action.itemId === itemId && e.id !== entry.id
+      && (e.action.type === 'scheduling' || undoing.has(e.id)))) {
+      return { status: 'refused', message: 'Wait for the current change to this item before undoing.' };
+    }
+    // Keep the claimed entry in place through both writes. A second shortcut must not reach an older Create.
+    undoing.add(entry.id);
+    const schedule = pendingSchedules.get(entry.id);
+    return serial<UndoOutcome>(itemId, async () => {
+      const saved = schedule && await schedule;
+      if (saved && saved.status !== 'saved') return saved;
+      const action = undoHistory.find((e) => e.id === entry.id)?.action;
+      if (!action || action.type === 'scheduling') return { status: 'refused', message: 'There was no saved change to undo.' };
+      const reason = undoBlock(itemId);
+      if (reason) return { status: 'refused', message: reason };
       for (let attempt = 0; attempt < 2; attempt += 1) {
         const current = confirmedItem(action.itemId);
         if (!current) return { status: 'refused', message: 'Not undone: the item is no longer available.' };
+        if (saved && current.revision !== saved.result.item?.revision) {
+          return { status: 'refused', message: 'Not undone: the item changed after scheduling.' };
+        }
         let write: WriteOp;
         if (action.type === 'patch') {
           const changed = (Object.keys(action.after) as PatchField[]).filter((f) => !sameValue(writable(f, current[f]), action.after[f]));
@@ -681,8 +750,8 @@ export function createWorkStore(port: PlannerPort, options: WorkStoreOptions = {
         }
         const outcome = await dispatchWrite(write);
         if (outcome.status === 'saved') return { status: 'undone' };
-        // A stale local revision: re-check the swap against the current item once.
-        if (outcome.status === 'failed' && outcome.error.kind === 'revision_conflict' && attempt === 0) {
+        // An early Undo is pinned to the save reply. Only an ordinary Undo may re-check a stale swap.
+        if (!saved && outcome.status === 'failed' && outcome.error.kind === 'revision_conflict' && attempt === 0) {
           set({ conflicts: state.conflicts.filter((c) => c.itemId !== action.itemId) });
           continue;
         }
@@ -692,15 +761,10 @@ export function createWorkStore(port: PlannerPort, options: WorkStoreOptions = {
         return outcome;
       }
       return { status: 'refused', message: 'Not undone: the item keeps changing; nothing was changed.' };
+    }).finally(() => {
+      undoing.delete(entry.id);
+      forgetUndo(entry.id);
     });
-  }
-
-  function take(entryId?: string): UndoEntry | null {
-    const index = entryId === undefined ? state.undo.length - 1 : state.undo.findIndex((e) => e.id === entryId);
-    if (index < 0) return null;
-    const entry = state.undo[index]!;
-    set({ undo: state.undo.filter((_, i) => i !== index) });
-    return entry;
   }
 
   // -------------------------------------------------------- reconciliation
@@ -1155,15 +1219,9 @@ export function createWorkStore(port: PlannerPort, options: WorkStoreOptions = {
     history: (id: string) => port.history(id),
 
     /** Ctrl/⌘+Z: consumes the newest entry. */
-    async undo(): Promise<UndoOutcome> {
-      const entry = take();
-      return entry ? runUndo(entry) : { status: 'empty' };
-    },
+    undo: (): Promise<UndoOutcome> => runUndo(),
     /** A toast's Undo: consumes that entry if Ctrl/⌘+Z has not already. */
-    async undoEntry(entryId: string): Promise<UndoOutcome> {
-      const entry = take(entryId);
-      return entry ? runUndo(entry) : { status: 'empty' };
-    },
+    undoEntry: (entryId: string): Promise<UndoOutcome> => runUndo(entryId),
 
     reconcile,
     /** The explicit Check of one unconfirmed write: a lookup only. */
