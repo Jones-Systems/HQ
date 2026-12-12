@@ -196,6 +196,7 @@ describe('Calendar moves', () => {
     await user.click(screen.getByRole('button', { name: 'Next month' }));
     expect(screen.getByRole('heading', { level: 2, name: /December/ })).toBeTruthy();
     const band = screen.getByRole('region', { name: 'Dates without a set day' });
+    expect(within(band).getByText('This month, no set day')).toBeTruthy();
     expect(within(band).getByRole('button', { name: /^Finish the patchwork quilt, Target/ })).toBeTruthy();
     expect(container.querySelector('.wv-month')!.textContent).not.toContain('Finish the patchwork quilt');
     // Coarse dates have no day moves.

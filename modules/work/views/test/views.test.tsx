@@ -20,12 +20,12 @@ afterEach(() => {
 const VIEW_PROOF: Record<string, string[]> = {
   glance: ['Good morning', 'Now', 'Next 21 days', 'Inbox', 'Worth a look', 'Recently changed'],
   list: ['Repaint the garden shed', 'Draft the spring market stall list', 'Tune up the old bicycle'],
-  calendar: ['October', 'This month, no set day', 'Unscheduled', 'Outside this month'],
+  calendar: ['October', 'Date options', 'Unscheduled', 'Outside this month'],
   timeline: ['No horizon', 'Someday', 'Q4 2026'],
   review: ['Gentle prompts. Nothing changes until you choose an action.', 'Sort the Inbox', 'Overdue deadlines', 'Targets that have passed', 'Active but quiet', 'Horizon and date disagree', 'No “why” yet'],
   archive: ['Copy out the old recipe cards', 'Restore'],
   'by-date': ['Today', 'This week', 'Later', 'Undated'],
-  week: ['Weekly plan', 'Week of', 'This week, no day', 'Overdue deadlines'],
+  week: ['Weekly plan', 'Week of', 'Oct 18 – 24, 2026', 'This week, no day', '1 overdue'],
 };
 
 describe.each(['light', 'dark'] as const)('views in %s chrome', (theme) => {
@@ -305,6 +305,7 @@ describe('zero execution', () => {
     await user.click(screen.getByRole('button', { name: 'Next month' }));
     await user.click(screen.getByRole('button', { name: 'Agenda' }));
     await user.click(screen.getByRole('button', { name: 'Month' }));
+    await user.click(screen.getByRole('button', { name: 'Date options' }));
     await user.click(screen.getByRole('button', { name: 'Targets' }));
     await user.click(screen.getByRole('checkbox', { name: 'Show done & dropped' }));
     rerender({ view: 'list' });

@@ -93,6 +93,7 @@ describe('Work-level Ctrl/⌘+Z', () => {
     await screen.findByRole('textbox', { name: 'Card title' });
     const before = await twoMoves();
     const keys = userEvent.setup();
+    await keys.click(within(screen.getByRole('group', { name: 'Filter planning' })).getByRole('button', { name: 'Filters' }));
 
     for (const target of [
       screen.getByRole('textbox', { name: 'Capture to Inbox' }),

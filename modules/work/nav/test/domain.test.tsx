@@ -109,6 +109,12 @@ describe('labels', () => {
     expect(screen.getByRole('note', { name: '' }).textContent).toContain(EXAMPLE_NOTE);
     expect(EXAMPLE_NOTE).toMatch(/fictional/iu);
     expect(EXAMPLE_NOTE).toMatch(/this session only/iu);
+    const example = screen.getByRole('button', { name: 'Example data' });
+    fireEvent.click(example);
+    expect(example.getAttribute('aria-expanded')).toBe('true');
+    fireEvent.keyDown(example, { key: 'Escape' });
+    expect(example.getAttribute('aria-expanded')).toBe('false');
+    expect(screen.getByRole('note', { name: '' }).textContent).toContain(EXAMPLE_NOTE);
     expect(screen.getByText('Planner items aren’t project-scoped · showing all planning')).toBeTruthy();
     const filters = within(screen.getByRole('group', { name: 'Filter planning' }));
     expect(filters.getByLabelText('Area label').getAttribute('aria-describedby')).toBeTruthy();
@@ -379,6 +385,7 @@ describe('collapsible Work panels', () => {
     const props = port('board');
     const view = render(<WorkDomain {...props} now={fixedNow} />);
     await screen.findByRole('heading', { level: 2, name: 'Status board' });
+    fireEvent.click(screen.getByRole('button', { name: 'Filters', expanded: false }));
     fireEvent.change(screen.getByRole('combobox', { name: 'Kind' }), { target: { value: 'chore' } });
     view.rerender(<WorkDomain {...props} destination="list" now={fixedNow} />);
     expect(screen.getByRole('combobox', { name: 'Kind' })).toHaveProperty('value', 'chore');

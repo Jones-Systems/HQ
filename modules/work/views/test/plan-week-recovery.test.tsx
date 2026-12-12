@@ -65,11 +65,16 @@ describe('Plan week source recovery', () => {
       };
       drag(1);
       expect(first.hasAttribute('data-over')).toBe(true);
+      const preview = document.querySelector('.wv-plan-ghost')!;
+      expect(preview.textContent).toContain(item.title);
+      expect(preview.textContent).toContain('2026-10-21');
+      expect(preview.querySelector('button, [id], [data-plan-item]')).toBeNull();
       fireEvent.keyDown(window, { key: 'Escape' });
       fireEvent.pointerUp(window, { pointerId: 1, clientX: 440, clientY: 240 });
       fireEvent.click(title, { detail: 1 });
       expect(openItem).not.toHaveBeenCalled();
       expect(first.hasAttribute('data-over')).toBe(false);
+      expect(container.querySelector('.wv-week-board')!.hasAttribute('data-wk-dragging')).toBe(false);
       expect(document.querySelector('.wv-plan-ghost')).toBeNull();
       drag(2);
       hit.mockReturnValue(last);
@@ -80,6 +85,39 @@ describe('Plan week source recovery', () => {
       expect(rec.writes()[0]!.args[2]).toMatchObject({ dates: [{ kind: 'target', value: '2026-10-23' }] });
       expect(openItem).not.toHaveBeenCalled();
     } finally { hit.mockRestore(); }
+  });
+
+  it('navigates cards and previews duration choices from the keyboard without saving or opening detail', async () => {
+    const openItem = vi.fn();
+    const { container, rec } = await setup({ view: 'week', openItem });
+    const shortcuts = screen.getByRole('button', { name: 'Weekly planning shortcuts' });
+    fireEvent.click(shortcuts);
+    const help = screen.getByRole('dialog', { name: 'Weekly planning shortcuts' });
+    expect(help.textContent).toContain(DEFAULT_SETTINGS.default_tz);
+    fireEvent.keyDown(help, { key: 'Escape' });
+    expect(document.activeElement).toBe(shortcuts);
+    const [first, second] = container.querySelectorAll<HTMLElement>('[data-plan-item]');
+    const title = first!.querySelector<HTMLButtonElement>('.wv-row .wv-link')!;
+    title.focus();
+    fireEvent.keyDown(title, { key: 'ArrowDown' });
+    expect(document.activeElement).toBe(second);
+    fireEvent.keyDown(second!, { key: 'ArrowUp' });
+    expect(document.activeElement).toBe(first);
+    fireEvent.keyDown(first!, { key: 'p' });
+    const option = screen.getByRole('menuitem', { name: 'Choose date, time & kind…' });
+    fireEvent.keyDown(option, { key: 'PageDown' });
+    expect(container.querySelector('[data-plan-zone="2026-10-21"]')).toBeTruthy();
+    fireEvent.keyDown(option, { key: 'Escape' });
+    fireEvent.keyDown(title, { key: 's' });
+    const dialog = within(await screen.findByRole('dialog'));
+    fireEvent.click(dialog.getByRole('button', { name: '45 min' }));
+    expect(dialog.getByLabelText('Minutes')).toHaveProperty('value', '45');
+    expect(dialog.getByText(/9 AM – 9:45 AM/)).toBeTruthy();
+    fireEvent.click(dialog.getByRole('button', { name: 'No end time' }));
+    expect(dialog.getByLabelText('Minutes')).toHaveProperty('value', '');
+    fireEvent.click(dialog.getByRole('button', { name: 'Cancel' }));
+    expect(openItem).not.toHaveBeenCalled();
+    expect(rec.writes()).toEqual([]);
   });
 
   it('keyboard planning makes one patch and Undo restores the undated item', async () => {
@@ -147,12 +185,17 @@ describe('Plan week source recovery', () => {
     const capture = vi.fn(); const openItem = vi.fn(); const navigate = vi.fn();
     const { rec, container, rerender } = await setup({ view: 'week', capture, openItem, navigate });
     fireEvent.click(screen.getByRole('button', { name: 'Sort the old postcards' }));
-    expect(openItem).toHaveBeenCalledWith('ex-postcards');
+    expect(openItem).toHaveBeenCalledExactlyOnceWith('ex-postcards');
+    fireEvent.click(container.querySelector('[data-plan-item="ex-library"]')!);
+    expect(openItem).toHaveBeenLastCalledWith('ex-library');
     fireEvent.click(screen.getByRole('button', { name: 'Next week' }));
     const thursday = container.querySelector<HTMLElement>('[data-plan-zone="2026-10-29"]')!;
     fireEvent.click(within(thursday).getByRole('button', { name: /^Capture for/ }));
     expect(capture).toHaveBeenCalledExactlyOnceWith({ date: { kind: 'target', precision: 'day', value: '2026-10-29' } });
     const header = within(thursday).getByRole('button', { name: 'Thu, Oct 29' });
+    fireEvent.keyDown(header, { key: 'Enter', shiftKey: true });
+    expect(capture).toHaveBeenCalledTimes(2);
+    expect(capture).toHaveBeenLastCalledWith({ date: { kind: 'target', precision: 'day', value: '2026-10-29' } });
     fireEvent.click(header, { detail: 1 });
     expect(navigate).not.toHaveBeenCalled();
     fireEvent.doubleClick(header);
@@ -193,6 +236,8 @@ describe('Plan week source recovery', () => {
     await act(async () => { await store.poll(); });
     const setTime = () => screen.getByRole('button', { name: /Set time for/ });
     expect(setTime()).toHaveProperty('disabled', true);
+    fireEvent.keyDown(container.querySelector('[data-plan-item]')!, { key: 's' });
+    expect(screen.queryByRole('dialog')).toBeNull();
     fireEvent.keyDown(container.querySelector('[data-plan-item]')!, { key: 'ArrowRight', altKey: true });
     expect(screen.getByText(/Planning paused while the Planner is offline/)).toBeTruthy();
     faults.readsUnavailable(false);
