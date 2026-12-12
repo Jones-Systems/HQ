@@ -87,8 +87,10 @@ describe('sample workspace', () => {
       assert.deepEqual([...first.png], [...second.png], `${id} renders the same bytes every time`);
       assert.deepEqual([...first.png.subarray(0, 8)], [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a], `${id} is a PNG`);
     }
-    const thumb = renderThumbnail('home-v1');
-    assert.ok(Math.max(thumb.width, thumb.height) <= 240);
+    const cover = renderThumbnail('home-v1');
+    assert.deepEqual([cover.width, cover.height], SCENES['home-v1'].scale === 1 ? [896, 560] : [512, 320]);
+    const compact = renderThumbnail('home-v1', 240);
+    assert.deepEqual([compact.width, compact.height], [240, 150]);
   });
 
   it('serves the stored capture bytes to Compare and refuses bytes that do not match the digest', async () => {

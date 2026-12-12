@@ -124,16 +124,35 @@ export function kindTabs(content: ProjectContent): readonly KindTab[] {
 /** The tab a filter selects. Several kinds at once (never produced by the tabs) read as "All". */
 export const activeKind = (filters: DetailFilters): ViewKind | null => (filters.kinds.length === 1 ? filters.kinds[0]! : null);
 
+/** Quick Open needs views where any version can be revealed without clearing the filters. */
 export function visibleViews(content: ProjectContent, filters: DetailFilters): readonly ViewRecord[] {
   const needle = filters.query.trim().toLocaleLowerCase();
   return content.views.filter((view) => (filters.kinds.length === 0 || filters.kinds.includes(view.kind))
     && (needle === '' || view.title.toLocaleLowerCase().includes(needle)));
 }
 
-/** Tabs and search are offered when there are at least two kinds, or enough views to search; active filters stay. */
+/** Matching the view shows its whole history. A version match narrows the history without renumbering it. */
+export function visibleViewGroups(content: ProjectContent, filters: DetailFilters) {
+  const needle = filters.query.trim().toLocaleLowerCase();
+  const byView = new Map<ViewRecord['id'], VersionRecord[]>();
+  for (const version of content.versions) {
+    const group = byView.get(version.viewId);
+    if (group) group.push(version);
+    else byView.set(version.viewId, [version]);
+  }
+  return visibleViews(content, { ...filters, query: '' }).flatMap((view) => {
+    const history = byView.get(view.id) ?? [];
+    const all = !needle || view.title.toLocaleLowerCase().includes(needle);
+    const versions = all ? history : history.filter((version) =>
+      version.label.toLocaleLowerCase().includes(needle) || `v${version.ordinal}` === needle);
+    return all || versions.length ? [{ view, versions, total: history.length }] : [];
+  });
+}
+
+/** Keep active filters available even if the project shrinks. */
 export function detailFilterControls(content: ProjectContent, filters: DetailFilters): { readonly tabs: boolean; readonly search: boolean } {
   const kinds = new Set(content.views.map((view) => view.kind)).size;
-  return { tabs: kinds >= 2 || filters.kinds.length > 0, search: content.views.length >= 4 || filters.query.trim() !== '' };
+  return { tabs: kinds >= 2 || filters.kinds.length > 0, search: content.views.length >= 4 || content.versions.length >= 4 || filters.query.trim() !== '' };
 }
 
 /** The tab to focus after an arrow, Home or End key press, or null for any other key. */

@@ -205,7 +205,14 @@ test('mounted gallery prioritizes the viewport, hands off pending reads and hono
       });
     } finally { release?.(); }
   });
-  assert.ok(tile.querySelector('img'));
+  const image = tile.querySelector('img');
+  assert.ok(image);
+  assert.equal(image.hasAttribute('width'), false, 'a dimensionless reference cannot supply a raster width');
+  Object.defineProperties(image, { naturalWidth: { value: 32 }, naturalHeight: { value: 20 } });
+  await act(async () => { image.dispatchEvent(new win.Event('load') as unknown as Event); });
+  assert.equal(image.getAttribute('width'), '32');
+  assert.equal(image.getAttribute('height'), '20');
+  assert.equal(tile.querySelector<HTMLElement>('.hqp-frame')?.style.getPropertyValue('--hqp-raster-width'), '32px');
   assert.equal(document.activeElement, tile);
   await resize(0);
   const { retained, running, queued } = controller.thumbnails.stats();

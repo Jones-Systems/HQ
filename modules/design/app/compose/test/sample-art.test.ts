@@ -4,6 +4,7 @@ import { inflateSync } from 'node:zlib';
 import type { Hotspot, Viewport } from '../../../flows/src/contract.ts';
 import { validateFlow } from '../../../flows/src/model.ts';
 import { summarize } from '../../../projects/src/content.ts';
+import { DEFAULT_LIMITS } from '../../../projects/src/controller.ts';
 import { createBridgeWorkspaceDocuments } from '../bridge-documents.ts';
 import { bindFlowToProject } from '../project-versions.ts';
 import { createSampleWorkspace, SAMPLE_PROJECT } from '../sample/index.ts';
@@ -72,8 +73,27 @@ test('Larkspur artwork in the seeded session', async (t) => {
     const cover = summarize(content).cover;
     assert.ok(cover);
     assert.equal(cover.digest, second.thumbnail?.digest);
-    const { w, h } = dimensions(await read(cover.digest));
-    assert.ok(w > h && w <= 240);
+    assert.deepEqual(dimensions(await read(cover.digest)), { w: 512, h: 320 }, 'bounded software cover');
+  });
+
+  await t.test('every version has a separate thumbnail with accurate dimensions within the gallery budget', async () => {
+    let urlBytes = 0;
+    for (const version of content.versions) {
+      const { thumbnail, capture } = version;
+      assert.ok(thumbnail && capture.captureDigest);
+      assert.notEqual(thumbnail.digest, capture.captureDigest);
+      const png = await read(thumbnail.digest);
+      assert.equal(png.byteLength, thumbnail.bytes);
+      assert.ok(thumbnail.bytes <= DEFAULT_LIMITS.maxThumbnailBytes);
+      const { w, h } = dimensions(png);
+      assert.deepEqual({ w, h }, { w: thumbnail.w, h: thumbnail.h });
+      const full = dimensions(await read(capture.captureDigest));
+      assert.ok(w < full.w && h < full.h);
+      assert.ok(Math.abs(w - h * capture.viewport.w / capture.viewport.h) <= 0.5);
+      if (capture.viewport.w < capture.viewport.h) assert.deepEqual({ w, h }, { w: 296, h: 640 });
+      urlBytes += 'data:image/png;base64,'.length + 4 * Math.ceil(png.byteLength / 3);
+    }
+    assert.ok(urlBytes <= 64 * 1024 * 1024);
   });
 
   await t.test('each mobile and desktop link sits on the control in its pinned capture', async () => {

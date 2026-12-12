@@ -6,6 +6,7 @@ import { Window } from 'happy-dom';
 import { createProjectsController } from '../src/controller.ts';
 import { versionId, viewId } from '../src/ids.ts';
 import { createProvisionalLocalRegistry } from '../src/registry.ts';
+import { visibleViews } from '../src/view-model.ts';
 import { ProjectsSection, type ProjectsSectionProps } from '../src/views/section.ts';
 import {
   createFakeCatalog, createFakeClock, createFakeThumbnailPort, createSpyStorage, previewRefFor,
@@ -108,6 +109,49 @@ test('keyboard navigation mounts the distant card and restores focus after expli
   assert.equal(controller.getSnapshot().session.gallery.scroll, scroll);
   assert.match(document.activeElement?.textContent ?? '', /Continue/u);
   assert.equal(storage.writes().length, 0);
+});
+
+test('browsing and filtering a history keeps exact version numbers, selection and action targets', async (t) => {
+  const calls: string[] = [];
+  const { host, controller, button, click, press } = await mount(t, 3, {
+    gallery: { initialViewport: { width: 1172, height: 720 } },
+    actions: { play: (id) => calls.push(id) },
+  });
+  await click(host.querySelector<HTMLButtonElement>('button[data-key="workspace:fake-project-3"]')!);
+  const cards = () => [...host.querySelectorAll<HTMLButtonElement>('[data-view="fake-view-3-1"] button[data-version]')];
+  const [first, middle, last] = cards();
+  assert.ok(first && middle && last);
+  assert.equal(last.querySelector('.hqp-latest')?.textContent, 'Latest');
+  await press(first, 'End');
+  assert.equal(document.activeElement, last);
+  await press(last, 'ArrowLeft');
+  assert.equal(document.activeElement, middle);
+  assert.equal(host.querySelector('.hqp-version-actions'), null);
+  await click(middle);
+  assert.equal(middle.querySelector('.hqp-version-meta')?.textContent, '1280×800 @ 2x · Example');
+  await press(middle, 'ArrowRight');
+  assert.equal(document.activeElement, last);
+  assert.equal(middle.getAttribute('aria-pressed'), 'true', 'focus alone never changes the selection');
+  await press(last, 'Home');
+  assert.equal(document.activeElement, first);
+
+  const filters = { query: ' V2 ', kinds: ['component'] } as const;
+  await act(async () => { controller.setDetailFilters(filters); });
+  assert.equal(host.querySelectorAll('button[data-version]').length, 1);
+  assert.equal(cards()[0]?.dataset.version, 'fake-version-3-1-2');
+  assert.equal(host.querySelector('.hqp-view-meta .hqp-count')?.textContent, '1 of 3 versions');
+  assert.equal(host.querySelector('.hqp-latest'), null, 'a filtered result cannot become the latest version');
+  const { active } = controller.getSnapshot();
+  assert.ok(active?.status === 'ready');
+  assert.deepEqual(visibleViews(active.content, filters), [], 'Quick Open must clear a version-only filter before revealing a sibling');
+  await act(async () => { controller.setDetailFilters({ query: 'version 3' }); });
+  assert.equal(cards()[0]?.dataset.version, 'fake-version-3-1-3');
+  assert.equal(host.querySelector('.hqp-version-actions'), null);
+  await act(async () => { controller.setDetailFilters({ query: 'View 1' }); });
+  assert.equal(cards().length, 3);
+  assert.deepEqual(calls, []);
+  await click(button('Play'));
+  assert.deepEqual(calls, ['fake-version-3-1-2']);
 });
 
 test('a pair fills the row and filtering to one project retains focus and selection on return', async (t) => {
