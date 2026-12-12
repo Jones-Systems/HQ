@@ -14,19 +14,8 @@ const LABELS: Readonly<Record<RatingValue, string>> = { 1: 'Strongly dislike', 2
 
 afterEach(cleanup);
 
-const OVERALL_LABELS = new Map<string, RatingValue>(([1, 2, 3, 4, 5] as const).map((value) => [`Overall: ${value}, ${LABELS[value]}`, value]));
 const overall = (value: RatingValue) => screen.getByRole('radio', { name: `Overall: ${value}, ${LABELS[value]}` }) as HTMLInputElement;
-const checked = () => {
-  const byValue = new Map<RatingValue, HTMLInputElement>();
-  for (const radio of screen.getAllByRole('radio') as HTMLInputElement[]) {
-    const value = OVERALL_LABELS.get(radio.getAttribute('aria-label') ?? '');
-    if (value === undefined) continue;
-    expect(byValue.has(value), `duplicate radio for Overall ${value}`).toBe(false);
-    byValue.set(value, radio);
-  }
-  expect(byValue.size, 'expected all 5 Overall rating radios').toBe(5);
-  return ([1, 2, 3, 4, 5] as const).filter((value) => byValue.get(value)!.checked);
-};
+const checked = () => ([1, 2, 3, 4, 5] as const).filter((value) => overall(value).checked);
 const rated = (scope: typeof GENERAL | typeof PROJECT_A, id: string, value: RatingValue): TasteEvent => ({
   type: 'assessment.recorded', assessmentId: assessmentId(id), scope, subject: subject(SHARED), judgment: 'liking',
   target: { kind: 'overall' }, value, supersedes: null,

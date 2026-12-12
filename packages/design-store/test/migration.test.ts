@@ -5,6 +5,7 @@ import { describe, it, type TestContext } from 'node:test';
 import type { DocumentKey, JsonValue, Migration, StoragePort } from '../src/contract.ts';
 import { isStoreError } from '../src/errors.ts';
 import { createFaultInjectingFs } from '../src/fault-fs.ts';
+import { nodeFs, type StoreFs } from '../src/fs.ts';
 import { documentKey, streamId } from '../src/ids.ts';
 import { canonicalize } from '../src/jcs.ts';
 import { bytes, copyClosedStoreTo, faultSweepFs, liveGenerationDir, open, runBounded, scratch, treeContent, WORKSPACE } from './helpers.ts';
@@ -172,5 +173,69 @@ describe('schema migrations', () => {
     });
     t.diagnostic(`${points} migration crash points`);
     assert.ok(points > 20);
+  });
+
+  it('resumed migration recovery removes the migration marker and fsyncs root over real nodeFs', async (t) => {
+    const base = scratch(t);
+    const seed = await seedV1(t);
+    const traceRoot = await copyClosedStoreTo(seed, join(base, 'trace'));
+    const traceFs = createFaultInjectingFs(nodeFs);
+    const traced = await open(traceRoot, { schemaVersion: 2, migrations: [renameTitle], fs: traceFs });
+    await traced.store.close();
+    // Locate the marker commit (v1 interrupted) and the CURRENT switch (v2 interrupted before marker removal).
+    const markerRenameIdx = traceFs.trace.findIndex((entry) => entry.op === 'rename' && (entry.to ?? '').endsWith('MIGRATION.json'));
+    const currentRenameIdx = traceFs.trace.findIndex((entry) => entry.op === 'rename' && (entry.to ?? '').endsWith('CURRENT'));
+    assert.ok(markerRenameIdx >= 0 && currentRenameIdx > markerRenameIdx);
+
+    // 1. Crash after MIGRATION.json is written (still on v1), then fail real fsyncDir on root during recovery.
+    const interruptedV1 = await copyClosedStoreTo(seed, join(base, 'interrupted-v1'));
+    const crashV1 = createFaultInjectingFs(nodeFs, { crashAt: markerRenameIdx + 2 });
+    await assert.rejects(open(interruptedV1, { schemaVersion: 2, migrations: [renameTitle], fs: crashV1 }));
+    assert.equal(crashV1.crashed, true);
+    assert.equal(existsSync(join(interruptedV1, 'MIGRATION.json')), true);
+
+    let failedRootSync = false;
+    const failingSyncFs: StoreFs = {
+      ...nodeFs,
+      async fsyncDir(dir) {
+        if (dir === interruptedV1 && !failedRootSync) {
+          failedRootSync = true;
+          throw Object.assign(new Error('simulated EIO on root fsyncDir'), { code: 'EIO' });
+        }
+        return nodeFs.fsyncDir(dir);
+      },
+    };
+    await assert.rejects(open(interruptedV1, { schemaVersion: 2, migrations: [renameTitle], fs: failingSyncFs }), /EIO/);
+    assert.equal(failedRootSync, true, 'resumed migration recovery must fsync root after removing MIGRATION.json');
+
+    // A subsequent open over real nodeFs completes migration cleanly to v2.
+    const finished = await open(interruptedV1, { schemaVersion: 2, migrations: [renameTitle], fs: nodeFs });
+    try {
+      assert.equal(existsSync(join(interruptedV1, 'MIGRATION.json')), false);
+      assert.deepEqual(await projects(finished.store), { 'projects/a': { title: 'Alpha' }, 'projects/b': { title: 'Beta' } });
+    } finally {
+      await finished.store.close();
+    }
+
+    // 2. Crash after CURRENT switched to v2 but before MIGRATION.json was removed; verify real unlink + fsyncDir(root).
+    const interruptedV2 = await copyClosedStoreTo(seed, join(base, 'interrupted-v2'));
+    const crashV2 = createFaultInjectingFs(nodeFs, { crashAt: currentRenameIdx + 2 });
+    await assert.rejects(open(interruptedV2, { schemaVersion: 2, migrations: [renameTitle], fs: crashV2 }));
+    assert.equal(crashV2.crashed, true);
+    assert.equal(existsSync(join(interruptedV2, 'MIGRATION.json')), true);
+
+    const recoveryFs = createFaultInjectingFs(nodeFs);
+    const recoveredV2 = await open(interruptedV2, { schemaVersion: 2, migrations: [renameTitle], fs: recoveryFs });
+    try {
+      assert.equal(recoveredV2.report.migration, null);
+      assert.equal(existsSync(join(interruptedV2, 'MIGRATION.json')), false);
+      assert.deepEqual(await projects(recoveredV2.store), { 'projects/a': { title: 'Alpha' }, 'projects/b': { title: 'Beta' } });
+      const unlinkIdx = recoveryFs.trace.findIndex((entry) => entry.op === 'unlink' && entry.path.endsWith('MIGRATION.json'));
+      const syncIdx = recoveryFs.trace.findIndex((entry, i) => i > unlinkIdx && entry.op === 'fsyncDir' && entry.path === interruptedV2);
+      assert.ok(unlinkIdx >= 0, 'recovery unlinked MIGRATION.json');
+      assert.ok(syncIdx > unlinkIdx, 'recovery called real fsyncDir on root after unlinking MIGRATION.json');
+    } finally {
+      await recoveredV2.store.close();
+    }
   });
 });
