@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { createSyntheticService } from '../fixtures/synthetic.ts';
 import { dom } from './dom.ts';
-import { fakeClock, flush, historyLabels, options, press, resultsInput, searchInput, tap } from './chrome.ts';
+import { backButton, fakeClock, filterChip, flush, historyLabels, options, press, resultsInput, searchInput, tap } from './chrome.ts';
 import { one, textOf, typeInto } from './render.ts';
 import { launch, spy, validating, type Launched } from './support.ts';
 
@@ -208,7 +208,9 @@ test('on the results page typing updates the results after 200 ms and replaces t
       await clock.advance(100);
     }
     await typeInto(resultsInput(app.container), 'cash');
-    assert.equal(searchInput(app.container).value, 'cash', 'the top-bar field shows the same text');
+    assert.equal(searchInput(app.container).value, 'cash');
+    assert.equal(searchInput(app.container), resultsInput(app.container));
+    assert.equal(app.container.querySelectorAll('input[type="search"]').length, 1);
     assert.deepEqual(app.requested, [], 'still typing: the shell has been asked for nothing');
     assert.equal(textOf(one(app.container, 'h1')), 'Results for “pricing”', 'and the results have not moved yet');
 
@@ -269,4 +271,47 @@ test('the results page ArrowDown moves from the field to the first hit and Arrow
   await press(first, 'ArrowUp');
   assert.equal(dom.document.activeElement, resultsInput(app.container) as unknown);
   await app.unmount();
+});
+
+test('an edit retires old suggestions immediately, including the active keyboard destination', async () => {
+  const app = await launch();
+  const clock = fakeClock();
+  try {
+    const field = searchInput(app.container);
+    await suggest(app, clock, 'pricing');
+    await press(field, 'ArrowDown');
+    await typeInto(field, 'cash');
+    assert.deepEqual(kinds(app.container), ['all']);
+    await press(field, 'ArrowDown');
+    await clock.advance(150);
+    assert.equal(one(app.container, '[role="option"][aria-selected="true"]').dataset.kind, 'all', 'late hits do not move the selected target');
+    await press(field, 'Enter');
+    assert.deepEqual(app.requested, ['search?q=cash']);
+  } finally {
+    clock.restore();
+    await app.unmount();
+  }
+});
+
+test('following a live result before the idle commit restores the query, scope and keyboard position on Back', async () => {
+  const app = await launch({ destination: 'search?q=pricing' });
+  const clock = fakeClock();
+  try {
+    await tap(filterChip(app.container, 'appdev'));
+    await typeInto(resultsInput(app.container), 'cash');
+    await clock.advance(200);
+    await press(resultsInput(app.container), 'ArrowDown');
+    const hit = one(app.container, '.wiki-hit-title');
+    assert.equal(dom.document.activeElement, hit as unknown);
+    await tap(hit);
+    assert.deepEqual(app.requested, ['page/bl/lessons/cash-flow.md']);
+    await tap(backButton(app.container));
+    assert.equal(app.shell(), 'search?q=cash');
+    assert.equal(resultsInput(app.container).value, 'cash');
+    assert.equal(filterChip(app.container, 'appdev').getAttribute('aria-pressed'), 'false');
+    assert.equal(dom.document.activeElement, one(app.container, '.wiki-hit-title') as unknown);
+  } finally {
+    clock.restore();
+    await app.unmount();
+  }
 });

@@ -18,8 +18,8 @@ export const recentButtons = (container: ParentNode): HTMLButtonElement[] => all
 /** The top bar's search field (the combobox). */
 export const searchInput = (container: ParentNode): HTMLInputElement => one(container, 'header input[name="q"]') as HTMLInputElement;
 export const searchForm = (container: ParentNode): HTMLElement => one(container, 'header form[role="search"]');
-/** The results page's own query field. */
-export const resultsInput = (container: ParentNode): HTMLInputElement => one(container, 'input[name="results-query"]') as HTMLInputElement;
+/** The same field becomes the live query on the results page. */
+export const resultsInput = (container: ParentNode): HTMLInputElement => one(container, 'header input[name="q"][role="searchbox"]') as HTMLInputElement;
 /** A repository filter chip on the results page: a namespace, or `all`. */
 export const filterChip = (container: ParentNode, repo: string): HTMLButtonElement => one(container, `.wiki-repo-chips button[data-repo="${repo}"]`) as HTMLButtonElement;
 export const options = (container: ParentNode): HTMLElement[] => all(container, '[role="listbox"] [role="option"]');

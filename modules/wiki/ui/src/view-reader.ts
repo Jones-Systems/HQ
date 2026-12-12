@@ -1,20 +1,26 @@
 // Reader: title and text lead; properties, provenance and the page's links stay one glance away. Pages come from the
 // session cache (instant Back), a failure keeps what loaded, and every problem shows in place with a way forward.
 
-import { createElement as h, useEffect, useMemo, useRef, useState, type ReactElement } from 'react';
-import type { Page, PageField, PageKey, RawReason, WikiError } from '../../contract/src/index.ts';
+import { Fragment, createElement as h, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactElement, type RefObject } from 'react';
+import type { BacklinkResult, Page, PageField, PageKey, RawReason, WikiError } from '../../contract/src/index.ts';
 import type { ViewCtx } from './context.ts';
+import { pageDestination } from './destinations.ts';
 import { ErrorNotice, Notice, Skeleton } from './feedback.ts';
 import { describeError, folderParts, isOutage, namespaceLabel, pageName, shortCommit } from './format.ts';
-import { useResource } from './load.ts';
+import { Icon } from './icons.ts';
+import { useResource, type Resource } from './load.ts';
 import { useOutageToasts } from './outage.ts';
 import { documentHeadings, sameText, type DocumentHeadings } from './reader-model.ts';
 import { recoveryActions } from './recovery.ts';
 import { renderDocument } from './render-ast.ts';
 import { backlinksResource, pageId, pageResource } from './resources.ts';
+import { useIndexChange } from './status.ts';
+import { GRAPH_BATCH, PageGraph, type GraphState } from './view-graph.ts';
 import { BacklinksSection, OutLinksSection } from './view-links.ts';
 import { Outline } from './view-outline.ts';
 import { PreviewProvider } from './view-preview.ts';
+import { IndexNote } from './view-status.ts';
+import { WorkPanel } from './view-work.ts';
 
 const RAW_EXPLANATIONS: Readonly<Record<RawReason, string>> = {
   'frontmatter-unsupported': 'The frontmatter uses syntax this reader cannot represent safely, so the file is shown verbatim.',
@@ -61,6 +67,7 @@ function PageDetails(props: { readonly page: Page }): ReactElement {
     'details',
     { className: 'wiki-details' },
     h('summary', null, 'Page details'),
+    h(Properties, { fields: page.fields, title: page.title }),
     h(
       'dl',
       { className: 'wiki-provenance', 'aria-label': 'Provenance' },
@@ -90,14 +97,22 @@ function PageHeader(props: { readonly ctx: ViewCtx; readonly page: Page }): Reac
       folder === '' ? null : h('code', { className: 'wiki-meta-folder' }, folder),
       h('span', { className: 'wiki-meta-commit' }, 'Commit ', h('code', { title: page.commit }, page.commit.slice(0, 7))),
     ),
-    h(Properties, { fields: page.fields, title: page.title }),
     h(PageDetails, { page }),
   );
 }
 
 function Content(props: { readonly ctx: ViewCtx; readonly page: Page; readonly headings: DocumentHeadings | null }): ReactElement {
   const { content } = props.page;
-  if (content.state === 'parsed') return renderDocument(content.ast, props.ctx, props.headings ?? documentHeadings(content.ast, props.page.title));
+  if (content.state === 'parsed') {
+    const headings = props.headings ?? documentHeadings(content.ast, props.page.title);
+    if (content.ast.children.every((block) => block === headings.skipped)) {
+      return h('div', { className: 'wiki-content wiki-parsed', 'data-content': 'parsed' },
+        h(Notice, { tone: 'neutral', variant: 'empty', title: 'This page has no body text', live: 'off',
+          actions: [{ label: 'Browse topics', onAction: () => props.ctx.openTopics(props.page.key.namespace) }] },
+        'Page details and any links are still available.'));
+    }
+    return renderDocument(content.ast, props.ctx, headings);
+  }
   return h(
     'div',
     { className: 'wiki-content wiki-raw', 'data-content': 'raw', 'data-raw-reason': content.reason },
@@ -144,13 +159,98 @@ function PageProblem(props: { readonly ctx: ViewCtx; readonly pageKey: PageKey; 
   );
 }
 
+function ReaderTools(props: {
+  readonly ctx: ViewCtx;
+  readonly page: Page;
+  readonly backlinks: Resource<BacklinkResult>;
+  readonly outline: boolean;
+  readonly scope: RefObject<HTMLElement | null>;
+  readonly jump: (selector: string, button: HTMLElement) => void;
+}): ReactElement {
+  const { ctx, page, backlinks, scope } = props;
+  const id = useId();
+  const origin = pageDestination(page.key);
+  const lookup = origin !== null && origin.length <= 512 ? ctx.findWork : null;
+  const [graph, setGraph] = useState<GraphState | null>(() => ctx.place.graph ?? null);
+  const [work, setWork] = useState(false);
+  const graphButton = useRef<HTMLButtonElement | null>(null);
+  const workButton = useRef<HTMLButtonElement | null>(null);
+  const offset = useRef<number | null>(null);
+  const panel = graph ? 'graph' : work ? 'work' : null;
+  const changeGraph = (next: GraphState | null): void => {
+    if (next === null) delete ctx.place.graph;
+    else ctx.place.graph = { ...next, origin: offset.current ?? ctx.place.graph?.origin ?? 0 };
+    setGraph(next);
+  };
+  const toggle = (next: 'graph' | 'work'): void => {
+    const scroller = scope.current?.closest<HTMLElement>('.wiki-scroll');
+    const closing = panel === next;
+    offset.current ??= ctx.place.graph?.origin ?? scroller?.scrollTop ?? 0;
+    changeGraph(!closing && next === 'graph' ? { filter: '', limit: GRAPH_BATCH } : null);
+    setWork(!closing && next === 'work');
+    if (closing) {
+      (next === 'graph' ? graphButton : workButton).current?.focus({ preventScroll: true });
+    }
+  };
+  useLayoutEffect(() => {
+    // Back restores the selected node and the reading position itself.
+    if (offset.current === null) return;
+    if (panel === null) {
+      const scroller = scope.current?.closest<HTMLElement>('.wiki-scroll');
+      if (scroller) scroller.scrollTop = offset.current;
+      offset.current = null;
+      return;
+    }
+    const body = scope.current?.querySelector<HTMLElement>(panel === 'graph' ? '.wiki-graph' : '.wiki-work');
+    body?.scrollIntoView?.({ block: 'start' });
+    if (panel === 'graph') (body?.querySelector<HTMLElement>('input, .wiki-graph-node') ?? body)?.focus({ preventScroll: true });
+  }, [panel, scope]);
+  const jump = (label: string, selector: string): ReactElement =>
+    h('button', { type: 'button', className: 'wiki-rail-jump', 'data-section': selector, onClick: (event) => props.jump(selector, event.currentTarget) }, label);
+  return h(Fragment, null,
+    h('nav', { className: 'wiki-reader-tools', 'aria-label': 'Page navigation' },
+      h('button', { type: 'button', ref: graphButton, 'aria-expanded': graph !== null, 'aria-controls': graph ? id : undefined, onClick: () => toggle('graph') },
+        h(Icon, { name: 'graph' }), 'Page graph'),
+      props.outline ? jump('Contents', '.wiki-outline') : null,
+      jump('Backlinks', '.wiki-backlinks'),
+      jump('Links', '.wiki-outlinks'),
+      lookup ? h('button', { type: 'button', ref: workButton, 'aria-expanded': work, 'aria-controls': work ? id : undefined, onClick: () => toggle('work') }, 'Find in Work') : null,
+    ),
+    graph ? h(PageGraph, { id, ctx, page, backlinks, state: graph, change: (next) => next === null ? toggle('graph') : changeGraph(next) }) : null,
+    work && lookup && origin ? h(WorkPanel, { id, lookup, destination: origin, close: () => toggle('work') }) : null,
+  );
+}
+
 function ReaderPage(props: { readonly ctx: ViewCtx; readonly pageKey: PageKey }): ReactElement {
   const { ctx, pageKey } = props;
   const page = useResource(pageResource(ctx.service, pageKey), ctx.cache);
   const backlinks = useResource(backlinksResource(ctx.service, pageKey), ctx.cache);
   const retryPage = useOutageToasts(ctx, page);
+  const reload = (): void => { page.retry(); backlinks.retry(); };
+  useIndexChange(ctx, [pageKey.namespace], reload);
   const scope = useRef<HTMLDivElement | null>(null);
+  const rail = useRef<HTMLElement | null>(null);
+  useLayoutEffect(() => {
+    if (rail.current && ctx.place.railScroll) rail.current.scrollTop = ctx.place.railScroll;
+  }, [ctx.place, page.value, backlinks.value]);
+  const jump = (selector: string, button: HTMLElement): void => {
+    const scroller = button.closest<HTMLElement>('.wiki-scroll');
+    const section = scroller?.querySelector<HTMLElement>(selector);
+    if (!section || !scroller) return;
+    ctx.place.reading = { section: selector, offset: scroller.scrollTop };
+    section.scrollIntoView?.({ block: 'start' });
+    (section.querySelector<HTMLElement>('button') ?? section).focus({ preventScroll: true });
+  };
+  const resume = (): void => {
+    const scroller = scope.current?.closest<HTMLElement>('.wiki-scroll');
+    if (!scroller) return;
+    const reading = ctx.place.reading;
+    scroller.scrollTop = reading?.offset ?? 0;
+    const button = reading && scope.current?.querySelector<HTMLElement>(`.wiki-rail-jump[data-section="${reading.section}"]`);
+    (button ?? scope.current?.querySelector<HTMLElement>('.wiki-page-title'))?.focus({ preventScroll: true });
+  };
   const value = page.value;
+  const source = ctx.status?.rows.find((row) => row.namespace === pageKey.namespace)?.source;
   // When the Wiki is unreachable the page's own notice says so once; the rail does not repeat it.
   const quiet = page.error !== null && isOutage(page.error) && backlinks.error !== null && isOutage(backlinks.error);
 
@@ -174,6 +274,12 @@ function ReaderPage(props: { readonly ctx: ViewCtx; readonly pageKey: PageKey })
       'div',
       { className: 'wiki-article-body', 'data-enter': rise.current ? 'rise' : undefined },
       h(PageHeader, { ctx, page: value }),
+      h(IndexNote, { ctx, scope: [pageKey.namespace] }),
+      source && value.commit !== source.commit && value.commit !== source.freshness.graph.indexedCommit && page.error === null
+        ? h('div', { className: 'wiki-index-note', role: 'status' }, 'This page and the local repository are at different revisions.',
+            h('button', { type: 'button', className: 'wiki-text-button', disabled: page.refreshing, onClick: reload }, page.refreshing ? 'Reloading…' : 'Reload page'))
+        : null,
+      h(ReaderTools, { ctx, page: value, backlinks, scope, jump, outline: (headings?.outline.length ?? 0) > 0 }),
       h(Content, { ctx, page: value, headings }),
     );
   } else if (page.status === 'error' && page.error !== null) {
@@ -202,7 +308,8 @@ function ReaderPage(props: { readonly ctx: ViewCtx; readonly pageKey: PageKey })
         ),
         h(
           'aside',
-          { className: 'wiki-rail', 'aria-label': 'Page context' },
+          { className: 'wiki-rail', 'aria-label': 'Page context', ref: rail, onScroll: (event) => { ctx.place.railScroll = event.currentTarget.scrollTop; } },
+          value === undefined ? null : h('button', { type: 'button', className: 'wiki-text-button wiki-resume', onClick: resume }, 'Back to reading'),
           headings === null ? null : h(Outline, { items: headings.outline, scope }),
           h(BacklinksSection, { ctx, current: pageKey, backlinks, quiet }),
           value === undefined ? null : h(OutLinksSection, { ctx, links: value.outLinks }),

@@ -1,7 +1,7 @@
 // "On this page": the h2/h3 outline of a parsed page. Activating an item scrolls to its heading (smoothly, or at once
 // under reduced motion) and the section being read is highlighted as the reader scrolls.
 
-import { createElement as h, useCallback, useEffect, useState, type ReactElement, type RefObject } from 'react';
+import { createElement as h, useCallback, useEffect, useMemo, useState, type ReactElement, type RefObject } from 'react';
 import type { OutlineItem } from './reader-model.ts';
 
 /** The OS preference or the shell's override (`<html data-hq-motion="reduce">`). */
@@ -18,54 +18,53 @@ const headingIn = (scope: HTMLElement, id: string): HTMLElement | null => scope.
 
 /**
  * The id of the last heading at or above the reading line (the top third of the scroller), or null above the first.
- * Without IntersectionObserver nothing is highlighted and the outline still works.
+ * Read the current positions by binary search so a large jump can skip any number of headings.
  */
 function useActiveHeading(ids: readonly string[], scope: RefObject<HTMLElement | null>): readonly [string | null, (id: string) => void] {
   const [active, setActive] = useState<string | null>(null);
-  const key = ids.join('\u0000');
   useEffect(() => {
     const root = scope.current;
-    if (root === null || ids.length === 0 || typeof IntersectionObserver === 'undefined') return undefined;
-    const states = new Map<string, 'above' | 'in' | 'below'>();
-    const scroller = root.closest<HTMLElement>('.wiki-scroll');
-    const observer = new IntersectionObserver(
-      (entries) => {
-        for (const entry of entries) {
-          const top = entry.rootBounds === null ? 0 : entry.rootBounds.top;
-          states.set(entry.target.id, entry.isIntersecting ? 'in' : entry.boundingClientRect.top < top ? 'above' : 'below');
-        }
-        let current: string | null = null;
-        for (const id of ids) {
-          const state = states.get(id);
-          if (state === 'in' || state === 'above') current = id;
-        }
-        setActive(current);
-      },
-      { root: scroller, rootMargin: '0px 0px -66% 0px' },
-    );
-    for (const id of ids) {
-      const element = headingIn(root, id);
-      if (element !== null) observer.observe(element);
-    }
-    return () => observer.disconnect();
-    // `key` names the ids; `ids` itself is rebuilt with every page object.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [key, scope]);
+    const scroller = root?.closest<HTMLElement>('.wiki-scroll');
+    if (!root || !scroller || ids.length === 0) return undefined;
+    const included = new Set(ids);
+    const headings = Array.from(root.querySelectorAll<HTMLElement>('.wiki-parsed .wiki-heading[id]'))
+      .filter((element) => included.has(element.id));
+    const update = (): void => {
+      if (scroller.clientHeight === 0) return;
+      const line = scroller.getBoundingClientRect().top + scroller.clientHeight / 3;
+      let start = 0;
+      let end = headings.length;
+      while (start < end) {
+        const middle = Math.floor((start + end) / 2);
+        if (headings[middle]!.getBoundingClientRect().top <= line) start = middle + 1;
+        else end = middle;
+      }
+      const bottom = scroller.scrollTop > 0 && scroller.scrollTop + scroller.clientHeight >= scroller.scrollHeight - 1;
+      setActive(headings[bottom ? headings.length - 1 : start - 1]?.id ?? null);
+    };
+    update();
+    scroller.addEventListener('scroll', update, { passive: true });
+    const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(update);
+    observer?.observe(scroller);
+    observer?.observe(root);
+    return () => {
+      scroller.removeEventListener('scroll', update);
+      observer?.disconnect();
+    };
+  }, [ids, scope]);
   return [active, setActive];
 }
 
 export function Outline(props: { readonly items: readonly OutlineItem[]; readonly scope: RefObject<HTMLElement | null> }): ReactElement | null {
   const { items, scope } = props;
-  const [active, setActive] = useActiveHeading(
-    items.map((item) => item.id),
-    scope,
-  );
+  const ids = useMemo(() => items.map((item) => item.id), [items]);
+  const [active, setActive] = useActiveHeading(ids, scope);
   const go = useCallback(
     (id: string) => {
       const root = scope.current;
       const target = root === null ? null : headingIn(root, id);
       if (target === null) return;
-      target.scrollIntoView({ behavior: reducedMotion() ? 'auto' : 'smooth', block: 'start' });
+      target.scrollIntoView?.({ behavior: reducedMotion() ? 'auto' : 'smooth', block: 'start' });
       // Keyboard users land on the heading; the scroll above already moved the page.
       target.focus({ preventScroll: true });
       setActive(id);
@@ -79,7 +78,16 @@ export function Outline(props: { readonly items: readonly OutlineItem[]; readonl
     h('h3', { className: 'wiki-rail-title' }, 'On this page'),
     h(
       'ol',
-      { className: 'wiki-outline-list' },
+      { className: 'wiki-outline-list', onKeyDown: (event) => {
+        if (event.altKey || event.ctrlKey || event.metaKey || event.nativeEvent.isComposing) return;
+        const links = Array.from(event.currentTarget.querySelectorAll<HTMLButtonElement>('.wiki-outline-link'));
+        const index = links.findIndex((link) => link === event.target);
+        const next = event.key === 'Home' ? 0 : event.key === 'End' ? links.length - 1
+          : event.key === 'ArrowDown' ? index + 1 : event.key === 'ArrowUp' ? index - 1 : null;
+        if (index < 0 || next === null) return;
+        event.preventDefault();
+        links[next]?.focus();
+      } },
       items.map((item) =>
         h(
           'li',

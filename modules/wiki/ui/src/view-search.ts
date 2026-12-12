@@ -1,16 +1,18 @@
-// Search results: a live query field (synced with the top bar), the repository filter, exact name matches, and hits with
+// Search results: one live query in the top bar, the repository filter, exact name matches, and hits with
 // the matched words marked. Typing updates the results after a short pause; the destination is recorded by replacing the
 // current history entry once typing stops, so typing never fills history.
 
 import { createElement as h, useEffect, useRef, useState, type KeyboardEvent, type ReactElement } from 'react';
-import { clampQuery, pageKeyEquals, type PageKey, type SearchHit, type SearchResult, type WikiNamespace } from '../../contract/src/index.ts';
+import { pageKeyEquals, pageKeyId, type SearchResult, type WikiNamespace } from '../../contract/src/index.ts';
 import { pageTitle, RepoBadge, useOutageSignals } from './chrome.ts';
 import { Disambiguation } from './common.ts';
 import type { ViewCtx } from './context.ts';
 import { ErrorNotice, Notice, Skeleton, type NoticeAction } from './feedback.ts';
 import { errorRecovery, folderParts, namespaceLabel } from './format.ts';
 import { Icon } from './icons.ts';
-import { COMMIT_IDLE_MS, highlight, LIVE_DEBOUNCE_MS, usableQuery, useDebounced, useSearchData, type AliasMatch } from './search-data.ts';
+import { COMMIT_IDLE_MS, draftProblem, highlight, LIVE_DEBOUNCE_MS, usableQuery, useDebounced, useSearchData, type AliasMatch } from './search-data.ts';
+import { useIndexChange } from './status.ts';
+import { IndexNote } from './view-status.ts';
 
 function Chips(props: {
   readonly repos: readonly WikiNamespace[];
@@ -29,9 +31,8 @@ function Chips(props: {
   );
 }
 
-function GoTo(props: { readonly ctx: ViewCtx; readonly query: string; readonly matches: readonly AliasMatch[]; readonly hits: readonly SearchHit[] }): ReactElement {
+function GoTo(props: { readonly ctx: ViewCtx; readonly query: string; readonly matches: readonly AliasMatch[] }): ReactElement {
   const { ctx, matches } = props;
-  const titleOf = (key: PageKey): string => props.hits.find((hit) => pageKeyEquals(hit.key, key))?.title ?? pageTitle(ctx.session, key);
   return h(
     'div',
     { className: 'wiki-alias-matches', 'data-section': 'alias-matches' },
@@ -41,9 +42,9 @@ function GoTo(props: { readonly ctx: ViewCtx; readonly query: string; readonly m
         const key = match.resolution.target;
         return h(
           'button',
-          { key: match.namespace, type: 'button', className: 'wiki-goto', 'data-target': 'page', onClick: () => ctx.openPage(key) },
+          { key: match.namespace, type: 'button', className: 'wiki-goto', 'data-return-key': `alias/${pageKeyId(key)}`, 'data-target': 'page', onClick: () => ctx.openPage(key) },
           h(Icon, { name: 'page', className: 'wiki-goto-icon' }),
-          h('span', { className: 'wiki-goto-title' }, titleOf(key)),
+          h('span', { className: 'wiki-goto-title' }, pageTitle(ctx.session, key)),
           h(RepoBadge, { namespace: key.namespace }),
           h('span', { className: 'wiki-hit-folder' }, folderParts(key.path).join(' / ')),
           h(Icon, { name: 'forward', className: 'wiki-goto-arrow' }),
@@ -59,9 +60,9 @@ function Hits(props: {
   readonly result: SearchResult;
   readonly query: string;
   readonly busy: boolean;
-  readonly focusField: () => void;
+  readonly exact: ReadonlySet<string>;
 }): ReactElement {
-  const { ctx, result } = props;
+  const { ctx, result, exact } = props;
   const list = useRef<HTMLOListElement | null>(null);
   const [active, setActive] = useState(0);
   const titles = (): HTMLElement[] => Array.from(list.current?.querySelectorAll<HTMLElement>('.wiki-hit-title') ?? []);
@@ -70,6 +71,7 @@ function Hits(props: {
     titles()[to]?.focus();
   };
   const onKeyDown = (event: KeyboardEvent<HTMLElement>): void => {
+    if (event.altKey || event.ctrlKey || event.metaKey || event.nativeEvent.isComposing) return;
     const at = titles().indexOf(event.target as HTMLElement);
     if (at < 0) return;
     if (event.key === 'ArrowDown') {
@@ -77,7 +79,7 @@ function Hits(props: {
       move(Math.min(titles().length - 1, at + 1));
     } else if (event.key === 'ArrowUp') {
       event.preventDefault();
-      if (at === 0) props.focusField();
+      if (at === 0) ctx.focusSearch();
       else move(at - 1);
     } else if (event.key === 'Home') {
       event.preventDefault();
@@ -95,15 +97,18 @@ function Hits(props: {
     h(
       'ol',
       { className: 'wiki-hits', ref: list, onKeyDown },
-      result.hits.map((hit, index) =>
-        h(
+      result.hits.map((hit, index) => {
+        const id = pageKeyId(hit.key);
+        return h(
           'li',
-          { key: `${hit.key.namespace}/${hit.key.path}`, className: 'wiki-hit', 'data-score': hit.score.toFixed(2), 'data-namespace': hit.key.namespace },
-          h('button', { type: 'button', className: 'wiki-link wiki-hit-title', 'data-target': 'page', tabIndex: index === current ? 0 : -1, onFocus: () => setActive(index), onClick: () => ctx.openPage(hit.key) }, ...highlight(hit.title, props.query)),
-          h('div', { className: 'wiki-hit-meta' }, h(RepoBadge, { namespace: hit.key.namespace }), folderParts(hit.key.path).length === 0 ? null : h('span', { className: 'wiki-hit-folder' }, folderParts(hit.key.path).join(' / '))),
+          { key: id, className: 'wiki-hit', 'data-match': exact.has(id) ? 'exact' : undefined, 'data-score': hit.score.toFixed(2), 'data-namespace': hit.key.namespace },
+          h('button', { type: 'button', className: 'wiki-link wiki-hit-title', 'data-return-key': `hit/${id}`, 'data-target': 'page', tabIndex: index === current ? 0 : -1, onFocus: () => setActive(index), onClick: () => ctx.openPage(hit.key) }, ...highlight(hit.title, props.query)),
+          h('div', { className: 'wiki-hit-meta' }, h(RepoBadge, { namespace: hit.key.namespace }),
+            exact.has(id) ? h('span', { className: 'wiki-exact' }, 'Exact name') : null,
+            folderParts(hit.key.path).length === 0 ? null : h('span', { className: 'wiki-hit-folder' }, folderParts(hit.key.path).join(' / '))),
           hit.snippet === '' ? null : h('p', { className: 'wiki-snippet' }, ...highlight(hit.snippet, props.query)),
-        ),
-      ),
+        );
+      }),
     ),
   );
 }
@@ -114,17 +119,12 @@ export function SearchView(props: {
   readonly query: string;
   /** What the field holds (shared with the top bar). */
   readonly draft: string;
-  readonly setDraft: (draft: string) => void;
   readonly repos: readonly WikiNamespace[];
   readonly allRepos: readonly WikiNamespace[];
   readonly toggleRepo: (namespace: WikiNamespace) => void;
   readonly selectAllRepos: () => void;
-  /** Goes back one entry, or null at the start. */
-  readonly onBack: (() => void) | null;
 }): ReactElement {
   const { ctx, query, draft, repos } = props;
-  const field = useRef<HTMLInputElement | null>(null);
-  const root = useRef<HTMLElement | null>(null);
   const openSearch = useRef(ctx.openSearch);
   openSearch.current = ctx.openSearch;
 
@@ -148,11 +148,20 @@ export function SearchView(props: {
     return () => clearTimeout(timer);
   }, [typed, query]);
 
-  const searching = repos.length > 0 && usableQuery(live) !== null;
+  const searching = repos.length > 0 && typed !== null && usableQuery(live) !== null;
   const data = useSearchData(ctx, searching ? live : null, repos);
   const { search, result } = data;
-  const busy = data.outdated || search.refreshing;
-  const signals = useOutageSignals(ctx, { error: search.error, refreshing: busy || search.status === 'loading', hasContent: result !== undefined });
+  useIndexChange(ctx, repos, data.retry);
+  const busy = search.status === 'loading' || search.refreshing;
+  // An exact hit has one destination and one button. Keep a separate shortcut only for an alias outside
+  // the ranked results, or a choice between several pages.
+  const exact = new Set<string>();
+  const shortcuts = data.matches.filter(({ resolution }) => {
+    if (resolution.status !== 'resolved' || data.outdated || !result?.hits.some((hit) => pageKeyEquals(hit.key, resolution.target))) return true;
+    exact.add(pageKeyId(resolution.target));
+    return false;
+  });
+  const signals = useOutageSignals(ctx, { error: search.error, refreshing: busy, hasContent: result !== undefined });
   const retry = (): void => {
     signals.noteRetry();
     data.retry();
@@ -165,7 +174,7 @@ export function SearchView(props: {
     for (const step of errorRecovery(error)) {
       if (step === 'retry') actions.push({ label: 'Retry', onAction: retry, busy, busyLabel: 'Retrying', icon: 'refresh' });
       else if (step === 'settings' && ctx.openSettings !== null) actions.push({ label: 'Wiki settings', onAction: ctx.openSettings, icon: 'settings' });
-      else if (step === 'back' && props.onBack !== null) actions.push({ label: 'Back', onAction: props.onBack });
+      else if (step === 'back' && ctx.back !== null) actions.push({ label: 'Back', onAction: ctx.back });
     }
     return actions;
   };
@@ -182,42 +191,21 @@ export function SearchView(props: {
 
   return h(
     'section',
-    { ref: root, className: 'wiki-search', 'aria-label': 'Search results' },
+    { className: 'wiki-search', 'aria-label': 'Search results' },
     h(
       'header',
       { className: 'wiki-search-head' },
-      h('h1', { className: 'wiki-section-title' }, `Results for “${live}”`),
-      summary === null || result === undefined ? null : h('p', { className: 'wiki-summary', 'data-total': result.totalHits, 'data-truncated': String(result.truncated) }, summary),
-    ),
-    h(
-      'div',
-      { className: 'wiki-query' },
-      h(Icon, { name: 'search', className: 'wiki-query-icon' }),
-      h('input', {
-        ref: field,
-        type: 'search',
-        name: 'results-query',
-        className: 'wiki-input wiki-query-input',
-        'aria-label': 'Search query',
-        placeholder: 'Search titles, aliases and text',
-        autoComplete: 'off',
-        spellCheck: false,
-        value: draft,
-        onChange: (event) => props.setDraft(clampQuery(event.target.value)),
-        onKeyDown: (event) => {
-          if (event.key === 'ArrowDown') {
-            event.preventDefault();
-            root.current?.querySelector<HTMLElement>('.wiki-hit-title')?.focus();
-          } else if (event.key === 'Enter') {
-            event.preventDefault();
-            if (typed !== null) openSearch.current(typed, { replace: true });
-          }
-        },
-      }),
+      h('h1', { className: 'wiki-section-title' }, typed === null ? 'Search' : `Results for “${live}”`),
+      summary === null || result === undefined ? null : h('p', { className: 'wiki-summary', role: 'status', 'data-total': result.totalHits, 'data-truncated': String(result.truncated) }, summary),
     ),
     h(Chips, { repos, allRepos: props.allRepos, toggle: props.toggleRepo, selectAll: props.selectAllRepos }),
+    h(IndexNote, { ctx, scope: repos }),
     repos.length > 0 ? null : h('p', { className: 'wiki-empty', role: 'status', 'data-state': 'no-repositories' }, 'Choose at least one repository to search.'),
-    searching && data.matches.length > 0 ? h(GoTo, { ctx, query: live, matches: data.matches, hits: result?.hits ?? [] }) : null,
+    typed === null && repos.length > 0
+      ? h(Notice, { tone: 'neutral', variant: 'empty', title: 'Search titles, aliases and text', live: 'polite',
+          actions: [{ label: 'Edit search', onAction: ctx.focusSearch, icon: 'search' }] }, draftProblem(draft))
+      : null,
+    searching && shortcuts.length > 0 ? h(GoTo, { ctx, query: live, matches: shortcuts }) : null,
     searching && data.matchError !== null ? h(ErrorNotice, { error: data.matchError, what: 'name lookup', variant: 'bar', actions: [{ label: 'Retry', onAction: retry, icon: 'refresh' }] }) : null,
     !searching
       ? null
@@ -235,6 +223,7 @@ export function SearchView(props: {
         : h(
             'div',
             { className: 'wiki-ready', 'data-state': 'ready' },
+            data.outdated && busy ? h('p', { className: 'wiki-muted', role: 'status' }, `Searching… Showing results for “${result.query}” until then.`) : null,
             search.error === null
               ? null
               : h(
@@ -246,7 +235,7 @@ export function SearchView(props: {
                     data: { 'data-state': 'error', 'data-code': search.error.code, 'data-reason': search.error.reason },
                     actions: failureActions(),
                   },
-                  'Showing the last results.',
+                  `Showing the last results for “${result.query}”.`,
                 ),
             result.hits.length === 0
               ? h(
@@ -257,11 +246,11 @@ export function SearchView(props: {
                     title: `No pages match “${result.query}”`,
                     live: 'polite',
                     data: { 'data-state': 'empty' },
-                    actions: filtered ? [{ label: 'Search all repositories', onAction: props.selectAllRepos, icon: 'search' }] : [],
+                    actions: filtered ? [{ label: 'Search all repositories', onAction: props.selectAllRepos, icon: 'search' }] : [{ label: 'Edit search', onAction: ctx.focusSearch, icon: 'search' }],
                   },
                   filtered ? 'Only some repositories are searched.' : 'Try fewer words.',
                 )
-              : h(Hits, { ctx, result, query: live, busy, focusField: () => field.current?.focus() }),
+              : h(Hits, { ctx, result, query: result.query, busy, exact }),
           ),
   );
 }

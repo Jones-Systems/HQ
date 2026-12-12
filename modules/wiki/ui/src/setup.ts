@@ -33,7 +33,8 @@ export interface WikiSetupGateProps {
 const WHERE = 'Settings › Data sources › Local Wiki';
 
 function Frame(props: { readonly appearance: 'light' | 'dark'; readonly children?: ReactNode }): ReactElement {
-  return h('div', { className: 'wiki-view', role: 'region', 'aria-label': 'Wiki', 'data-appearance': props.appearance === 'dark' ? 'dark' : 'light' }, props.children);
+  return h('div', { className: 'wiki-view', role: 'region', 'aria-label': 'Wiki', 'data-appearance': props.appearance === 'dark' ? 'dark' : 'light' },
+    h('div', { className: 'wiki-setup' }, props.children));
 }
 
 function SettingsButton(props: { readonly openSettings: (() => void) | null; readonly primary: boolean }): ReactElement | null {
@@ -62,7 +63,10 @@ export function WikiSetupGate(props: WikiSetupGateProps): ReactElement {
       current = false;
     };
   }, [service, round]);
-  const again = () => setRound((value) => value + 1);
+  const again = (): void => {
+    setState(null);
+    setRound((value) => value + 1);
+  };
 
   if (state === null) {
     return h(Frame, { appearance: props.appearance },
@@ -79,8 +83,8 @@ export function WikiSetupGate(props: WikiSetupGateProps): ReactElement {
           'article',
           { className: 'wiki-card' },
           h('header', { className: 'wiki-card-head' }, h('h2', { className: 'wiki-card-title' }, 'Set up the Wiki')),
-          h('p', null, 'No Wiki repository is set up on this device yet, so there is nothing to read or search.'),
-          h('p', { className: 'wiki-muted' }, `Add a repository in ${WHERE}.`),
+          h('p', null, 'Connect a local repository to browse pages, search their text and follow links. Wiki reads your files without editing them.'),
+          h('p', { className: 'wiki-muted' }, `Add a repository in ${WHERE}, then return here and check again.`),
           h('div', { className: 'wiki-actions' }, h(SettingsButton, { openSettings, primary: true }), h('button', { type: 'button', className: 'wiki-button', onClick: again }, 'Check again')),
         ),
       ),
@@ -96,6 +100,7 @@ export function WikiSetupGate(props: WikiSetupGateProps): ReactElement {
         { className: 'wiki-notice', role: 'status', 'data-wiki-setup': 'unreachable', 'data-code': error.code, 'data-reason': error.reason },
         h('strong', null, describeError(error).title),
         h('p', null, error.message),
+        h('p', { className: 'wiki-muted' }, 'Try again when the local Wiki is running. Your repository settings are unchanged.'),
         h('div', { className: 'wiki-actions' }, h('button', { type: 'button', className: 'wiki-button', onClick: again }, 'Try again'), h(SettingsButton, { openSettings, primary: false })),
       ),
     );

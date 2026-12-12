@@ -7,7 +7,7 @@ import { NAMESPACES, type PageKey, type WikiNamespace, type WikiService } from '
 import { createWikiCache, type WikiCache } from './cache.ts';
 import { buildCrumbs, isTextTarget, shownOf, useSessionTick } from './chrome.ts';
 import { Disambiguation } from './common.ts';
-import type { ViewCtx, WikiHostAffordances, WikiToastPort } from './context.ts';
+import type { ViewCtx, WikiHostAffordances, WikiToastPort, WikiWorkLookup } from './context.ts';
 import { HOME, pageDestination, resolveDestination, searchDestination, topicsDestination } from './destinations.ts';
 import { Notice } from './feedback.ts';
 import { currentEntry, initialNav, navReducer, shellRequestFor, type HistoryEntry } from './history.ts';
@@ -23,6 +23,7 @@ import { TopBar } from './view-topbar.ts';
 import { TopicsView } from './view-topics.ts';
 
 export interface WikiViewProps {
+  readonly findWork?: WikiWorkLookup | null;
   /** `home`, `page/<ns>/<path>`, `search?q=…` or `topics/<ns>`. Anything else shows home with a notice. */
   readonly destination: string;
   readonly appearance: 'light' | 'dark';
@@ -42,8 +43,6 @@ interface WikiRuntime {
 const RESTORE_MS = 1500;
 /** How long focus waits for a newly shown view's heading to appear. */
 const HEADING_MS = 4000;
-
-const scrollId = (index: number, entry: HistoryEntry): string => `${index}\u0000${entry.destination}\u0000${entry.ambiguity?.label ?? ''}`;
 
 function WikiRoot(props: WikiViewProps & { readonly runtime: WikiRuntime }): ReactElement {
   const { runtime } = props;
@@ -73,12 +72,21 @@ function WikiRoot(props: WikiViewProps & { readonly runtime: WikiRuntime }): Rea
 
   // Re-sync with the shell: a changed `destination` prop is either the echo of our own request or an external navigation.
   const entry = currentEntry(nav);
-  const here = scrollId(nav.index, entry);
-  const hereRef = useRef(here);
-  hereRef.current = here;
-  if (nav.seenProp !== destination) {
-    if (main.current !== null) session.saveScroll(here, main.current.scrollTop);
-    dispatch({ type: 'prop', destination });
+  const place = session.place(entry);
+  // A shell echo can arrive before the old main element unmounts. Its scroll offset belongs to the old visit.
+  if (nav.seenProp !== destination) dispatch({ type: 'prop', destination });
+
+  const resolved = resolveDestination(entry.destination);
+  const shown = shownOf(entry);
+  const contentKey = entry.ambiguity !== undefined ? `ambiguity:${nav.index}` : resolved.view === 'page' ? `page:${pageId(resolved.key)}` : resolved.view === 'topics' ? `topics:${resolved.namespace}` : resolved.view;
+  const onSearchPage = entry.ambiguity === undefined && resolved.view === 'search';
+  const [draft, setDraft] = useState(() => (shown.view === 'search' ? shown.query : ''));
+  const [syncedTo, setSyncedTo] = useState(entry);
+  if (syncedTo !== entry) {
+    setSyncedTo(entry);
+    if (shown.view === 'search') {
+      if (usableQuery(draft) !== shown.query) setDraft(shown.query);
+    } else if (draft !== '') setDraft('');
   }
 
   const request = (target: HistoryEntry): void => {
@@ -90,17 +98,31 @@ function WikiRoot(props: WikiViewProps & { readonly runtime: WikiRuntime }): Rea
       // The shell refusing a request must not break in-session navigation.
     }
   };
-  const remember = (): number => {
-    const top = main.current === null ? 0 : main.current.scrollTop;
-    session.saveScroll(here, top);
-    return top;
+  const remember = (): void => {
+    const region = main.current;
+    if (region === null) return;
+    place.scrollTop = region.scrollTop;
+    const focused = region.ownerDocument.activeElement;
+    const key = focused && region.contains(focused) ? focused.getAttribute('data-return-key') : null;
+    if (key !== null) place.focusKey = key;
+    else delete place.focusKey;
+    if (onSearchPage) place.repos = repos;
   };
   const go = (target: HistoryEntry, replace = false): void => {
-    const top = remember();
+    remember();
     request(target);
-    // A fresh entry starts at the top; a replaced one (search as you type) keeps its place.
-    session.saveScroll(scrollId(replace ? nav.index : nav.index + 1, target), replace ? top : 0);
-    dispatch({ type: replace ? 'replace' : 'go', entry: target });
+    if (replace) {
+      session.place(target).scrollTop = place.scrollTop;
+      dispatch({ type: 'replace', entry: target });
+      return;
+    }
+    const typed = onSearchPage ? usableQuery(draft) : null;
+    const previous = typed === null ? null : searchDestination(typed);
+    if (previous !== null && previous !== entry.destination) {
+      const from = { destination: previous };
+      Object.assign(session.place(from), place);
+      dispatch({ type: 'go', entry: target, from });
+    } else dispatch({ type: 'go', entry: target });
   };
   const goTo = (target: string | null, replace = false): void => {
     if (target === null) setNotice({ message: 'That link cannot be opened.', index: nav.index });
@@ -108,70 +130,74 @@ function WikiRoot(props: WikiViewProps & { readonly runtime: WikiRuntime }): Rea
   };
   const move = (index: number): void => {
     const target = nav.entries[index];
-    if (target === undefined) return;
+    if (target === undefined || index === nav.index) return;
+    setHistoryOpen(false);
+    setSidebarOpen(false);
     remember();
+    const scope = session.place(target).repos;
+    if (scope !== undefined) setRepos(() => scope);
     request(target);
     dispatch({ type: 'jump', index });
   };
 
+  const status = useWikiStatus(runtime);
   const ctx: ViewCtx = {
     service,
+    status,
     cache: runtime.cache,
     session,
+    place,
+    findWork: props.findWork ?? null,
+    back: nav.index > 0 ? () => move(nav.index - 1) : null,
+    focusSearch: () => {
+      refs.input.current?.focus();
+      refs.input.current?.select();
+    },
     toast: runtime.toast,
     openSettings: runtime.openSettings,
     openHome: () => go({ destination: HOME }),
     openPage: (key: PageKey) => goTo(pageDestination(key)),
-    openSearch: (query: string, options?: { readonly replace?: boolean }) => goTo(searchDestination(query), options?.replace === true),
-    openTopics: (namespace: WikiNamespace) => goTo(topicsDestination(namespace)),
+    openSearch: (query, options) => {
+      const namespace = options?.namespace;
+      if (namespace !== undefined) setRepos(() => [namespace]);
+      else if (!onSearchPage && repos.length === 0) setRepos(() => NAMESPACES);
+      goTo(searchDestination(query), options?.replace === true);
+    },
+    openTopics: (namespace: WikiNamespace, topicId) => {
+      const destination = topicsDestination(namespace);
+      if (destination === null || topicId === undefined) return goTo(destination);
+      const target = { destination };
+      session.place(target).topicId = topicId;
+      go(target);
+    },
     openAmbiguity: (label, candidates) => go({ destination: entry.destination, ambiguity: { label, candidates } }),
   };
-  const status = useWikiStatus(ctx);
-
-  const resolved = resolveDestination(entry.destination);
-  const shown = shownOf(entry);
-  const contentKey = entry.ambiguity !== undefined ? `ambiguity:${nav.index}` : resolved.view === 'page' ? `page:${pageId(resolved.key)}` : resolved.view === 'topics' ? `topics:${resolved.namespace}` : resolved.view;
-  const onSearchPage = entry.ambiguity === undefined && resolved.view === 'search';
-
-  // The search field and the results page share one draft. It follows the destination when that changes, except when
-  // the change is the page recording what was typed.
-  const [draft, setDraft] = useState(() => (shown.view === 'search' ? shown.query : ''));
-  const [syncedTo, setSyncedTo] = useState(here);
-  if (syncedTo !== here) {
-    setSyncedTo(here);
-    if (shown.view === 'search') {
-      if (usableQuery(draft) !== shown.query) setDraft(shown.query);
-    } else if (draft !== '') setDraft('');
-  }
 
   const toggleRepo = (namespace: WikiNamespace): void =>
     setRepos((previous) => (previous.includes(namespace) ? previous.filter((item) => item !== namespace) : NAMESPACES.filter((item) => item === namespace || previous.includes(item))));
   const selectAllRepos = (): void => setRepos(() => NAMESPACES);
 
-  const closeSidebar = (focusBrowse: boolean): void => {
+  const closeSidebar = (): void => {
     setSidebarOpen(false);
-    if (focusBrowse) refs.browse.current?.focus();
+    refs.browse.current?.focus();
   };
 
   // Shortcuts live on the window only while the Wiki is mounted, and only act while it is visible.
-  const keys = useRef({ back: () => {}, forward: () => {}, canBack: false, canForward: false, historyOpen: false, sidebarOpen: false, closeHistory: () => {}, closeSidebar: () => {} });
+  const keys = useRef({ historyOpen: false, sidebarOpen: false, closeHistory: () => {}, closeSidebar: () => {} });
   keys.current = {
-    back: () => move(nav.index - 1),
-    forward: () => move(nav.index + 1),
-    canBack: nav.index > 0,
-    canForward: nav.index < nav.entries.length - 1,
     historyOpen,
     sidebarOpen,
     closeHistory: () => {
       setHistoryOpen(false);
       refs.history.current?.focus();
     },
-    closeSidebar: () => closeSidebar(true),
+    closeSidebar,
   };
   useEffect(() => {
     const onKey = (event: KeyboardEvent): void => {
       const root = rootEl.current;
-      if (root === null || root.closest('[hidden]') !== null || event.defaultPrevented || event.isComposing) return;
+      if (root === null || root.closest('[hidden], [inert]') !== null || event.defaultPrevented || event.isComposing) return;
+      if (event.target instanceof Element && event.target.closest('dialog, [role="dialog"], [aria-modal="true"]') !== null && !root.contains(event.target)) return;
       const k = keys.current;
       const typing = isTextTarget(event.target);
       if (event.key === 'Escape') {
@@ -184,6 +210,8 @@ function WikiRoot(props: WikiViewProps & { readonly runtime: WikiRuntime }): Rea
         }
       } else if (event.key === '/' && !event.ctrlKey && !event.metaKey && !event.altKey && !typing) {
         event.preventDefault();
+        if (k.sidebarOpen) k.closeSidebar();
+        if (k.historyOpen) k.closeHistory();
         refs.input.current?.focus();
         refs.input.current?.select();
       }
@@ -194,9 +222,20 @@ function WikiRoot(props: WikiViewProps & { readonly runtime: WikiRuntime }): Rea
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // Opening the narrow overlay moves focus into it.
+  // A resize can turn the drawer into a persistent sidebar while it is open.
   useEffect(() => {
-    if (sidebarOpen) rootEl.current?.querySelector<HTMLElement>('.wiki-sidebar button')?.focus();
+    const root = rootEl.current;
+    if (!sidebarOpen || !root) return undefined;
+    root.querySelector<HTMLElement>('.wiki-sidebar [aria-current="page"], .wiki-sidebar [data-within="true"]')?.focus();
+    if (!root.querySelector('.wiki-sidebar')?.contains(root.ownerDocument.activeElement)) {
+      root.querySelector<HTMLElement>('.wiki-sidebar button')?.focus();
+    }
+    if (typeof ResizeObserver === 'undefined') return undefined;
+    const observer = new ResizeObserver(([entry]) => {
+      if (entry && entry.contentRect.width >= 840) setSidebarOpen(false);
+    });
+    observer.observe(root);
+    return () => observer.disconnect();
   }, [sidebarOpen]);
 
   // After navigating, focus moves to the new view's heading (never on first mount). While the view is still loading its
@@ -217,11 +256,20 @@ function WikiRoot(props: WikiViewProps & { readonly runtime: WikiRuntime }): Rea
       if (!heading.hasAttribute('tabindex')) heading.setAttribute('tabindex', '-1');
       heading.focus({ preventScroll: true });
     };
-    const first = (): HTMLElement | null => region.querySelector<HTMLElement>('h1, h2');
+    const first = (): HTMLElement | null => region.querySelector<HTMLElement>('h1:not([data-provisional]), h2');
+    const restore = (): void => {
+      const control = place.focusKey === undefined ? undefined : Array.from(region.querySelectorAll<HTMLElement>('[data-return-key]'))
+        .find((item) => item.dataset.returnKey === place.focusKey);
+      if (control !== undefined) control.focus({ preventScroll: true });
+      else {
+        const heading = first();
+        if (heading !== null) focusIn(heading);
+      }
+    };
     const found = first();
     if (found !== null) {
       label(found);
-      focusIn(found);
+      restore();
       return undefined;
     }
     region.focus({ preventScroll: true });
@@ -230,7 +278,7 @@ function WikiRoot(props: WikiViewProps & { readonly runtime: WikiRuntime }): Rea
       if (heading === null) return;
       observer.disconnect();
       label(heading);
-      if (region.ownerDocument.activeElement === region) focusIn(heading);
+      if (region.ownerDocument.activeElement === region) restore();
     });
     observer.observe(region, { childList: true, subtree: true });
     const timer = setTimeout(() => observer.disconnect(), HEADING_MS);
@@ -245,8 +293,8 @@ function WikiRoot(props: WikiViewProps & { readonly runtime: WikiRuntime }): Rea
   // Back and Forward bring the saved scroll position back once the content is tall enough to reach it.
   useEffect(() => {
     const region = main.current;
-    const target = session.scrollFor(here) ?? 0;
-    if (region === null || target <= 0) return undefined;
+    const target = place.scrollTop;
+    if (region === null) return undefined;
     const apply = (): boolean => {
       if (region.scrollHeight - region.clientHeight < target) return false;
       region.scrollTop = target;
@@ -263,7 +311,7 @@ function WikiRoot(props: WikiViewProps & { readonly runtime: WikiRuntime }): Rea
       clearTimeout(timer);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [here, contentKey]);
+  }, [place, contentKey]);
 
   let body: ReactElement;
   if (entry.ambiguity !== undefined) {
@@ -271,7 +319,7 @@ function WikiRoot(props: WikiViewProps & { readonly runtime: WikiRuntime }): Rea
   } else if (resolved.view === 'page') {
     body = h(ReaderView, { ctx, pageKey: resolved.key });
   } else if (resolved.view === 'search') {
-    body = h(SearchView, { ctx, query: resolved.query, draft, setDraft, repos, allRepos: NAMESPACES, toggleRepo, selectAllRepos, onBack: nav.index > 0 ? () => move(nav.index - 1) : null });
+    body = h(SearchView, { ctx, query: resolved.query, draft, repos, allRepos: NAMESPACES, toggleRepo, selectAllRepos });
   } else if (resolved.view === 'topics') {
     body = h(TopicsView, { ctx, namespace: resolved.namespace });
   } else {
@@ -294,8 +342,8 @@ function WikiRoot(props: WikiViewProps & { readonly runtime: WikiRuntime }): Rea
     h(
       'div',
       { className: 'wiki-frame' },
-      h(Sidebar, { ctx, id: sidebarId, status, shown, open: sidebarOpen, onChoose: () => setSidebarOpen(false) }),
-      sidebarOpen ? h('button', { type: 'button', className: 'wiki-scrim', 'aria-label': 'Close navigation', tabIndex: -1, onClick: () => closeSidebar(true) }) : null,
+      h(Sidebar, { ctx, id: sidebarId, status, shown, open: sidebarOpen, onClose: closeSidebar }),
+      sidebarOpen ? h('div', { className: 'wiki-scrim', 'aria-hidden': true, title: 'Close navigation', onClick: closeSidebar }) : null,
       h(TopBar, {
         ctx,
         crumbs: buildCrumbs(shown, session, ctx),
@@ -313,7 +361,11 @@ function WikiRoot(props: WikiViewProps & { readonly runtime: WikiRuntime }): Rea
         setHistoryOpen,
         sidebarOpen,
         sidebarId,
-        onBrowse: () => (sidebarOpen ? closeSidebar(true) : setSidebarOpen(true)),
+        onBrowse: () => {
+          setHistoryOpen(false);
+          if (sidebarOpen) closeSidebar();
+          else setSidebarOpen(true);
+        },
         refs,
       }),
       notice !== null && notice.index === nav.index
@@ -322,11 +374,11 @@ function WikiRoot(props: WikiViewProps & { readonly runtime: WikiRuntime }): Rea
       h(
         'main',
         {
-          key: contentKey,
+          key: `${nav.index}/${contentKey}`,
           className: 'wiki-main wiki-scroll wiki-enter',
           ref: main,
           tabIndex: -1,
-          onScroll: (event) => session.saveScroll(hereRef.current, event.currentTarget.scrollTop),
+          onScroll: (event) => { place.scrollTop = event.currentTarget.scrollTop; },
         },
         body,
       ),

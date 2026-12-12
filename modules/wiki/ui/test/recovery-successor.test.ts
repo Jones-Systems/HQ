@@ -29,6 +29,7 @@ test('provider backlink excerpt is inert and does not read the source page', asy
   const { service, calls } = spy();
   const noop = () => {};
   const ctx: ViewCtx = { service, cache: createWikiCache(), session: createWikiSession(), toast: null, openSettings: null,
+    place: { scrollTop: 0 }, back: null, focusSearch: noop,
     openHome: noop, openPage: noop, openSearch: noop, openTopics: noop, openAmbiguity: noop };
   const entry: BacklinkEntry = { source: key('bl', 'lessons/source.md'), title: 'Source', via: ['body', 'related'], excerpt: '<script>inert</script> mention' };
   const m = await mount(BacklinkPreview, { ctx, entry, current: key('bl', 'lessons/target.md') });
