@@ -140,7 +140,8 @@ export function sameDraftIdentity(a: RequestDraft, b: RequestDraft): boolean {
 }
 
 /** Edits preserve the identity assigned by the originating freeze or review. */
-export function linkedToHead(draft: RequestDraft, continuation: RequestDraft, reviews: readonly ReviewEvent[]): boolean {
+export function linkedToHead(draft: RequestDraft, continuation: RequestDraft | undefined, reviews: readonly ReviewEvent[]): boolean {
+  if (!continuation) return draft.origin === 'initial' && draft.continuesFrom === null && draft.review === null;
   if (draft.origin === 'continuation') return sameDraftIdentity(draft, continuation);
   if (draft.requestId !== continuation.requestId || canonicalize(draft.continuesFrom) !== canonicalize(continuation.continuesFrom)) return false;
   return draft.origin === 'revision' && reviews.some(event => event.decision === 'revise'

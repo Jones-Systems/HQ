@@ -2,9 +2,10 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { ClaimId } from '../src/contract.ts';
 import { linkOf } from '../src/draft.ts';
-import { canonicalBytes } from '../src/jcs.ts';
+import { exportRequests } from '../src/export.ts';
+import { canonicalBytes, digestOf } from '../src/jcs.ts';
 import { reviewCandidate } from '../src/review.ts';
-import { candidate, env, evidence, readyDraft } from './fixtures.ts';
+import { candidate, env, evidence, readyDraft, source } from './fixtures.ts';
 
 const packetKey = (requestId: string) => `design/requests/${requestId}/packets/000001`;
 const draftKey = (requestId: string) => `design/requests/${requestId}/draft`;
@@ -101,6 +102,69 @@ test('an interrupted revise is rebuilt to the same draft on reopen', async () =>
   assert.deepEqual(session.draftBytes(), replacement);
   assert.deepEqual(session.state.reviews, [event]);
   assert.deepEqual(e.dispatch.calls, []);
+});
+
+test('a byte-only port preserves a competing save even with identical draft identity, edit count and timestamps', async () => {
+  const { e, session, requestId, returned } = await frozen();
+  const key = draftKey(requestId);
+  session.edit({ type: 'add-source', source: source('another-source') });
+  await session.flush();
+  const winner = canonicalBytes({ ...session.state.draft, title: 'Different bytes at the same edit count' });
+  const append = e.storage.appendEvent.bind(e.storage);
+  e.storage.appendEvent = async (...args) => {
+    e.storage.corrupt('workspace', key, winner);
+    return append(...args);
+  };
+  const before = e.storage.calls.length;
+  const event = (await session.review(returned, 'revise'))!;
+  const proposed = session.draftBytes();
+  assert.equal(session.state.unknown, true);
+  assert.equal(session.state.draft!.draftId, event.revisionDraftId);
+  const { session: reopened } = await e.restart(requestId);
+  assert.deepEqual(reopened.draftBytes(), winner);
+  assert.match(reopened.state.recovered.join(' '), /saved draft was kept/u);
+  await session.reconcile();
+  assert.deepEqual(session.draftBytes(), proposed);
+  assert.equal(session.state.unknown, true);
+  await session.useSavedDraft(session.state.draftRecovery!.saved);
+  assert.deepEqual(session.draftBytes(), winner);
+  assert.equal(session.state.save, 'saved');
+  assert.deepEqual(session.state.reviews, [event]);
+  assert.equal(e.storage.calls.slice(before).filter(call => call.op === 'write').length, 0);
+});
+
+test('the checked input stays private and a missing or corrupted binding cannot authorize legacy replay', async () => {
+  const { e, session, requestId, returned } = await frozen();
+  session.edit({ type: 'set-intent', intent: 'Private pre-revision edit' });
+  await session.flush();
+  const original = session.draftBytes();
+  const fingerprint = await digestOf(session.state.draft);
+  e.storage.crashAt({ op: 'write', stage: 'rename' });
+  const event = (await session.review(returned, 'revise'))!;
+  const pending = session.draftBytes();
+  e.storage.restart();
+  const base = `design/requests/${requestId}/bases/${event.revisionDraftId}`;
+  const bytes = e.storage.peek('workspace', base)!;
+  assert.ok(new TextDecoder().decode(bytes).includes(fingerprint));
+  const read = e.storage.readDocument.bind(e.storage);
+  const before = e.storage.calls.length;
+  for (const damaged of [null, canonicalBytes({ input: fingerprint, revision: null })]) {
+    e.storage.readDocument = async (ns, key) => key === base ? damaged : read(ns, key);
+    await session.reconcile();
+    assert.equal(session.state.unknown, true);
+    assert.ok(!session.state.draftRecovery);
+    assert.deepEqual(session.draftBytes(), pending);
+    assert.deepEqual(e.storage.peek('workspace', draftKey(requestId)), original);
+  }
+  assert.equal(e.storage.calls.slice(before).some(call => call.op === 'write'), false);
+  e.storage.readDocument = read;
+  const snapshot = await e.store.open(requestId);
+  assert.deepEqual(snapshot.draftBytes, pending);
+  const exported = await exportRequests([snapshot], e.storage, e.clock.now());
+  const text = new TextDecoder().decode(exported.bytes);
+  assert.equal(text.includes('Private pre-revision edit'), false);
+  assert.equal(text.includes(fingerprint.slice('sha256:'.length)), false);
+  assert.deepEqual(exported.bundle.requests[0]!.reviews, [event]);
 });
 
 test('Revise will neither retry a refused save nor append a decision after an uncertain save', async () => {

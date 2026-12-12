@@ -54,6 +54,32 @@ test('a request stored by the v1 release opens unchanged and the open writes not
   assert.deepEqual(writes, [], 'opening a v1 request is read-only');
 });
 
+test('interrupted v1 revisions recover at the recorded time only from the exact original continuation', async () => {
+  const record = parseFreezeRecord(JSON.parse(GOLDEN_V1_FREEZE));
+  const requestId = record.packet.lineage.requestId;
+  const storage = new CrashingStorageFake();
+  const root = `design/requests/${requestId}`;
+  await storage.createDocument('workspace', `${root}/packets/000001`, encode(GOLDEN_V1_FREEZE));
+  await storage.createDocument('workspace', `${root}/candidates/cand-1`, encode(GOLDEN_V1_CANDIDATE));
+  await storage.appendEvent('workspace', `${root}/review`, encode(GOLDEN_V1_EVENT));
+  await storage.createDocument('workspace', `${root}/draft`, canonicalBytes(record.continuation));
+  const store = new RequestStore({ storage, clock: new StepClockFake(), ids: new SequentialIdsFake() });
+  const snapshot = await store.open(requestId);
+  assert.equal(snapshot.readOnly, null);
+  assert.equal(text(snapshot.draftBytes!), GOLDEN_V1_REVISION_DRAFT);
+  // The fresh sequential fake starts again at the legacy event's ID.
+  await assert.rejects(store.recordReview({ requestId, decision: 'revise', candidate: snapshot.candidates[0]!,
+    active: snapshot.draft }), /review identity is already in use/u);
+  assert.equal((await store.open(requestId)).readOnly, null);
+  assert.deepEqual((await store.open(requestId)).recovered, []);
+  const edited = canonicalBytes({ ...record.continuation, intent: 'An edit with no recorded input fingerprint', revision: 1 });
+  storage.corrupt('workspace', `${root}/draft`, edited);
+  const ambiguous = await store.open(requestId);
+  assert.equal(ambiguous.revisionConflict, snapshot.reviews[0]!.eventId);
+  assert.deepEqual(ambiguous.draftBytes, edited);
+  assert.equal(storage.calls.filter(call => call.op === 'write').length, 1);
+});
+
 // Enum and shape changes.
 
 test('the review decision enum only grew: the first three keep their values and order', () => {
