@@ -58,6 +58,9 @@ it('keeps the help row in flow from the press on Set time through release, witho
 
 it('keeps the neighbouring filters aligned through release and lets Search take focus', async () => {
   const { input, form, help, recorded } = await mount();
+  const filters = screen.getByRole('button', { name: 'Filters' });
+  await userEvent.setup().click(filters);
+  expect(filters.getAttribute('aria-expanded')).toBe('true');
   const search = screen.getByRole('searchbox', { name: 'Search' });
   const releases: string[] = [];
   search.addEventListener('pointerup', () => releases.push(getComputedStyle(form.parentElement!).alignItems));
