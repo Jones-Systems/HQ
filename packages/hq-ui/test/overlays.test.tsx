@@ -2,7 +2,7 @@ import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event';
 import { createRef, useState, type RefCallback } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { Button, Dialog, Menu, Popover, Sheet, Tooltip, computeFloatingPosition } from '../src';
+import { Button, Dialog, Menu, Popover, Portal, Sheet, Tooltip, computeFloatingPosition } from '../src';
 import { mergeRefs } from '../src/components/internal';
 import { installExitAnimations, type FakeAnimationEngine } from './support/animations';
 
@@ -53,6 +53,60 @@ describe('computeFloatingPosition', () => {
   it('places beside the anchor for left and right', () => {
     expect(computeFloatingPosition(anchor, box, viewport, 'right-start', { offset: 6 })).toEqual({ x: 186, y: 100, placement: 'right-start' });
     expect(computeFloatingPosition({ ...anchor, left: 700 }, box, viewport, 'right').placement).toBe('left-center');
+  });
+});
+
+describe('nested modal focus', () => {
+  it('gives a portalled editor exclusive focus, then restores its exact opener in the review', async () => {
+    const user = userEvent.setup();
+    const exit = vi.fn();
+    function Review() {
+      const [editing, setEditing] = useState(false);
+      return <>
+        <Button>Outside</Button>
+        <Dialog title="Review" open onClose={exit}>
+          <Button>Back to canvas</Button>
+          <Button onClick={() => setEditing(true)}>Visual edit</Button>
+          {editing && <Portal>
+            <Dialog title="Edit" open onClose={() => setEditing(false)}>
+              <textarea aria-label="Replacement" />
+              <Button>Save</Button>
+            </Dialog>
+          </Portal>}
+        </Dialog>
+      </>;
+    }
+    render(<Review />);
+    const parent = screen.getByRole('dialog', { name: 'Review' });
+    const opener = screen.getByRole('button', { name: 'Visual edit' });
+    await user.click(opener);
+    const field = screen.getByRole('textbox');
+    expect(parent.hasAttribute('inert')).toBe(true);
+    expect(document.activeElement).toBe(field);
+    await user.type(field, 'On Friday');
+    expect((field as HTMLTextAreaElement).value).toBe('On Friday');
+    await user.tab({ shift: true });
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Save' }));
+    await user.tab();
+    expect(document.activeElement).toBe(field);
+    screen.getByRole('button', { name: 'Outside' }).focus();
+    expect(document.activeElement).toBe(field);
+    await user.keyboard('{Escape}');
+    expect(exit).not.toHaveBeenCalled();
+    expect(parent.hasAttribute('inert')).toBe(false);
+    expect(document.activeElement).toBe(opener);
+    await user.keyboard('{Escape}');
+    expect(exit).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps the child active when a sheet and its editor mount together and the parent unmounts', () => {
+    const { unmount } = render(<Sheet title="Setup" open onClose={() => {}}>
+      <Portal><Dialog title="Details" open onClose={() => {}}><input aria-label="Name" /></Dialog></Portal>
+    </Sheet>);
+    expect(document.activeElement).toBe(screen.getByRole('textbox'));
+    unmount();
+    render(<Dialog title="Another project" open onClose={() => {}}><Button>Done</Button></Dialog>);
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Done' }));
   });
 });
 

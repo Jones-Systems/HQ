@@ -2,7 +2,7 @@ import { useId, useRef, type KeyboardEvent, type ReactNode, type RefObject } fro
 import { usePresence } from '../motion/Presence';
 import { IconButton } from './Button';
 import { cx } from './cx';
-import { handleModalKeyDown, useModalFocus } from './modal';
+import { handleModalKeyDown, ModalParent, useModalFocus } from './modal';
 
 export interface SheetProps {
   readonly open: boolean;
@@ -46,20 +46,22 @@ export function Sheet({
   const leaving = !open;
 
   return (
-    <div ref={presence.ref} {...presence.props} className="hq-sheet-layer" data-hq-overlay="open"
-      inert={leaving || undefined} aria-hidden={leaving || undefined}>
-      <div className="hq-sheet-scrim" aria-hidden="true" onMouseDown={(event) => event.preventDefault()}
-        onClick={dismissOnScrim ? () => onCloseRef.current() : undefined} />
-      <div ref={panelRef} role="dialog" aria-modal="true" aria-labelledby={`${id}-title`} aria-describedby={description ? `${id}-description` : undefined}
-        tabIndex={-1} className={cx('hq-sheet', `hq-sheet--${side}`, className)} onKeyDown={onKeyDown}>
-        <header className="hq-sheet-header">
-          <h2 id={`${id}-title`} className="hq-sheet-title">{title}</h2>
-          {!hideClose && <IconButton label="Close" size="sm" icon={CLOSE_ICON} onClick={() => onCloseRef.current()} />}
-        </header>
-        {description && <p id={`${id}-description`} className="hq-sheet-description">{description}</p>}
-        {children && <div className="hq-sheet-body">{children}</div>}
-        {actions && <footer className="hq-sheet-actions">{actions}</footer>}
+    <ModalParent.Provider value={panelRef}>
+      <div ref={presence.ref} {...presence.props} className="hq-sheet-layer" data-hq-overlay="open"
+        inert={leaving || undefined} aria-hidden={leaving || undefined}>
+        <div className="hq-sheet-scrim" aria-hidden="true" onMouseDown={(event) => event.preventDefault()}
+          onClick={dismissOnScrim ? () => onCloseRef.current() : undefined} />
+        <div ref={panelRef} role="dialog" aria-modal="true" aria-labelledby={`${id}-title`} aria-describedby={description ? `${id}-description` : undefined}
+          tabIndex={-1} className={cx('hq-sheet', `hq-sheet--${side}`, className)} onKeyDown={onKeyDown}>
+          <header className="hq-sheet-header">
+            <h2 id={`${id}-title`} className="hq-sheet-title">{title}</h2>
+            {!hideClose && <IconButton label="Close" size="sm" icon={CLOSE_ICON} onClick={() => onCloseRef.current()} />}
+          </header>
+          {description && <p id={`${id}-description`} className="hq-sheet-description">{description}</p>}
+          {children && <div className="hq-sheet-body">{children}</div>}
+          {actions && <footer className="hq-sheet-actions">{actions}</footer>}
+        </div>
       </div>
-    </div>
+    </ModalParent.Provider>
   );
 }

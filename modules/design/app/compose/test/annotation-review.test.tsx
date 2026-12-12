@@ -3,6 +3,7 @@ import { webcrypto } from 'node:crypto';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Suspense } from 'react';
+import { Dialog, Portal } from '@hq/ui';
 import { AnnotationsView, SavedScreenReview, type SavedScreenReviewProps } from '../views/AnnotationsView.tsx';
 import { DesignWorkspaceContext } from '../workspace-context.tsx';
 import { createProjectResume } from '../project-resume.ts';
@@ -148,13 +149,21 @@ it('saves, reopens and updates a visual edit on the exact version without a runn
   vi.spyOn(HTMLElement.prototype, 'scrollIntoView').mockImplementation(() => {});
   const { panel, workspace, digest, documents } = await fixture();
   const original = dataUrl(png(3));
-  await act(async () => { render(panel('v3', digest)); });
+  await act(async () => { render(<Portal>
+    <Dialog title="Board review" open onClose={() => undefined}>
+      <button>Back to canvas</button>
+      {panel('v3', digest)}
+    </Dialog>
+  </Portal>); });
   const image = (await screen.findByLabelText('Saved capture')).querySelector('img')!;
   expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Visual edit' }).disabled).toBe(true);
   fireEvent.load(image);
   const { modal, stage } = openMockup('Visual edit', original);
   for (const key of ['Enter', 'ArrowRight', 'ArrowDown', 'Enter']) fireEvent.keyDown(stage, { key, shiftKey: true });
-  fireEvent.change(modal.getByLabelText('Replacement text'), { target: { value: 'Review' } });
+  const replacement = modal.getByLabelText('Replacement text');
+  replacement.focus();
+  expect(document.activeElement).toBe(replacement);
+  fireEvent.change(replacement, { target: { value: 'Review' } });
   fireEvent.change(modal.getByLabelText('Width'), { target: { value: '112' } });
   fireEvent.keyDown(stage, { key: 'ArrowLeft', shiftKey: true });
   await act(async () => { fireEvent.click(modal.getByRole('button', { name: 'Save visual edit' })); });

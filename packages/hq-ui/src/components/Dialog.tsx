@@ -1,7 +1,7 @@
 import { useId, useRef, type KeyboardEvent, type ReactNode, type RefObject } from 'react';
 import { usePresence } from '../motion/Presence';
 import { cx } from './cx';
-import { handleModalKeyDown, useModalFocus } from './modal';
+import { handleModalKeyDown, ModalParent, useModalFocus } from './modal';
 
 export { focusableWithin } from './modal';
 
@@ -43,30 +43,32 @@ export function Dialog({
   const leaving = !open;
 
   return (
-    <div ref={presence.ref} {...presence.props} className="hq-dialog-layer" inert={leaving || undefined} aria-hidden={leaving || undefined}>
-      {/* preventDefault on mousedown keeps focus in the panel, so Escape still works after a scrim click. */}
-      <div
-        className="hq-dialog-scrim"
-        aria-hidden="true"
-        onMouseDown={(event) => event.preventDefault()}
-        onClick={dismissOnScrim ? () => onCloseRef.current() : undefined}
-      />
-      <div
-        key={opening}
-        ref={panelRef}
-        role={role}
-        aria-modal="true"
-        aria-labelledby={`${id}-title`}
-        aria-describedby={description ? `${id}-description` : undefined}
-        tabIndex={-1}
-        className={cx('hq-dialog', className)}
-        onKeyDown={onKeyDown}
-      >
-        <h2 id={`${id}-title`} className="hq-dialog-title">{title}</h2>
-        {description && <p id={`${id}-description`} className="hq-dialog-description">{description}</p>}
-        {children && <div className="hq-dialog-body">{children}</div>}
-        {actions && <div className="hq-dialog-actions">{actions}</div>}
+    <ModalParent.Provider value={panelRef}>
+      <div ref={presence.ref} {...presence.props} className="hq-dialog-layer" inert={leaving || undefined} aria-hidden={leaving || undefined}>
+        {/* preventDefault on mousedown keeps focus in the panel, so Escape still works after a scrim click. */}
+        <div
+          className="hq-dialog-scrim"
+          aria-hidden="true"
+          onMouseDown={(event) => event.preventDefault()}
+          onClick={dismissOnScrim ? () => onCloseRef.current() : undefined}
+        />
+        <div
+          key={opening}
+          ref={panelRef}
+          role={role}
+          aria-modal="true"
+          aria-labelledby={`${id}-title`}
+          aria-describedby={description ? `${id}-description` : undefined}
+          tabIndex={-1}
+          className={cx('hq-dialog', className)}
+          onKeyDown={onKeyDown}
+        >
+          <h2 id={`${id}-title`} className="hq-dialog-title">{title}</h2>
+          {description && <p id={`${id}-description`} className="hq-dialog-description">{description}</p>}
+          {children && <div className="hq-dialog-body">{children}</div>}
+          {actions && <div className="hq-dialog-actions">{actions}</div>}
+        </div>
       </div>
-    </div>
+    </ModalParent.Provider>
   );
 }

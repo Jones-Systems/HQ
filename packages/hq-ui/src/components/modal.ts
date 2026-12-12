@@ -1,9 +1,41 @@
-import { useEffect, useLayoutEffect, useState, type KeyboardEvent as ReactKeyboardEvent, type RefObject } from 'react';
+import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type RefObject } from 'react';
 
 const FOCUSABLE = [
   'a[href]', 'button:not([disabled])', 'input:not([disabled]):not([type="hidden"])', 'select:not([disabled])',
   'textarea:not([disabled])', 'iframe', '[tabindex]:not([tabindex="-1"])', '[contenteditable="true"]',
 ].join(',');
+
+type PanelRef = RefObject<HTMLElement | null>;
+export const ModalParent = createContext<PanelRef | null>(null);
+
+interface ModalLayer { panel: HTMLElement; parent: PanelRef | null }
+const layers = new WeakMap<Document, ModalLayer[]>();
+
+function ownsFocus(panel: HTMLElement) {
+  return layers.get(panel.ownerDocument)?.at(-1)?.panel === panel;
+}
+
+/** A child may live in a portal next to its parent, or mount in the same commit before the parent's effect. */
+function registerModal(panel: HTMLElement, panelRef: PanelRef, parent: PanelRef | null) {
+  const doc = panel.ownerDocument;
+  const stack = layers.get(doc) ?? [];
+  layers.set(doc, stack);
+  const layer = { panel, parent };
+  const child = stack.findIndex(entry => entry.parent === panelRef || panel.contains(entry.panel));
+  stack.splice(child < 0 ? stack.length : child, 0, layer);
+  function sync() {
+    const active = stack.at(-1)?.panel;
+    // Never put an inline child inside an inert ancestor. Portal siblings can be suspended completely.
+    for (const entry of stack) entry.panel.toggleAttribute('inert', !!active && !entry.panel.contains(active));
+  }
+  sync();
+  return () => {
+    stack.splice(stack.indexOf(layer), 1);
+    panel.removeAttribute('inert');
+    sync();
+    if (!stack.length) layers.delete(doc);
+  };
+}
 
 const popoverAnchors = new WeakMap<HTMLElement, RefObject<HTMLElement | null>>();
 
@@ -36,6 +68,9 @@ export function focusableWithin(root: HTMLElement): HTMLElement[] {
  * the opening even if the previous panel is still animating out.
  */
 export function useModalFocus(open: boolean, panelRef: RefObject<HTMLElement | null>, initialFocusRef?: RefObject<HTMLElement | null>): number {
+  const parent = useContext(ModalParent);
+  const initial = useRef(initialFocusRef);
+  initial.current = initialFocusRef;
   const [previous, setOpening] = useState({ open: false, generation: 0, opener: null as HTMLElement | null });
   let opening = previous;
   if (open !== previous.open) {
@@ -49,13 +84,20 @@ export function useModalFocus(open: boolean, panelRef: RefObject<HTMLElement | n
     if (!open) return;
     const panel = panelRef.current;
     if (!panel) return;
-    (initialFocusRef?.current ?? focusableWithin(panel)[0] ?? panel).focus();
+    const release = registerModal(panel, panelRef, parent);
+    const doc = panel.ownerDocument;
+    if (ownsFocus(panel)) (initial.current?.current ?? focusableWithin(panel)[0] ?? panel).focus();
     const keepFocus = (event: FocusEvent) => {
-      if (event.target instanceof Node && !containsWithPopovers(panel, event.target)) (focusableWithin(panel)[0] ?? panel).focus();
+      if (ownsFocus(panel) && event.target instanceof Node && !containsWithPopovers(panel, event.target)) {
+        (focusableWithin(panel)[0] ?? panel).focus();
+      }
     };
-    document.addEventListener('focusin', keepFocus);
-    return () => document.removeEventListener('focusin', keepFocus);
-  }, [open, initialFocusRef, panelRef]);
+    doc.addEventListener('focusin', keepFocus);
+    return () => {
+      doc.removeEventListener('focusin', keepFocus);
+      release();
+    };
+  }, [open, panelRef, parent]);
 
   // React can restore the previous selection during deletion. Wait for the DOM
   // commit before returning focus, and respect a new destination's own focus.
@@ -77,13 +119,14 @@ export function useModalFocus(open: boolean, panelRef: RefObject<HTMLElement | n
  * the panel. Returns true when the key was consumed.
  */
 export function handleModalKeyDown(event: ReactKeyboardEvent<HTMLElement>, panel: HTMLElement | null, close: () => void): boolean {
+  if (!panel || !ownsFocus(panel)) return false;
   if (event.key === 'Escape') {
     if (event.defaultPrevented) return true;
     event.stopPropagation();
     close();
     return true;
   }
-  if (event.key !== 'Tab' || !panel) return false;
+  if (event.key !== 'Tab' || event.defaultPrevented) return false;
   const items = focusableWithin(panel);
   if (items.length === 0) { event.preventDefault(); return true; }
   const first = items[0]!;
