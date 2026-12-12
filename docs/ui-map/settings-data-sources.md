@@ -6,9 +6,9 @@ Purpose: the Settings page itself (header, grouped category navigation, content 
 
 - Rail or Navigation sheet → Settings, Ctrl/⌘+, the command palette, top-bar Sources, Getting started, Wiki setup and the Social or Work status banners can open the page. The `hq-open-settings` event accepts `social`, `work`, `wiki` or `appearance` in `detail.source`. The page and its categories live in [`ServiceSettings.tsx`](../../apps/desktop/src/ServiceSettings.tsx); each category is a file under [`settings/`](../../apps/desktop/src/settings).
 - Target mapping: `social` and `work` open **Social & Work** with that row outlined and scrolled into view; `wiki` opens **Local Wiki**; `appearance` opens **Appearance**; no target opens **Overview**. Element ids `settings-social`, `settings-work` and `settings-wiki` are kept for those targets.
-- Search for [Settings places](../../apps/desktop/src/settings/places.ts) including Projects & Jones and Updates. A named row such as Local projects folder, Jones connection, Wiki repositories or Update preferences scrolls into view, takes focus and flashes once when present.
-- Back in the title bar returns to the mounted domain. Escape closes Settings outside editable fields and selects.
-- Status comes from the shell's observed data-source store (`useDataSources()` in [`settings/DataSources.tsx`](../../apps/desktop/src/settings/DataSources.tsx), owned by another lane and consumed unchanged). Project-source and Jones status are read locally by [`settings/project-status.ts`](../../apps/desktop/src/settings/project-status.ts).
+- Search for [Settings places](../../apps/desktop/src/settings/places.ts) including Projects & Jones and Updates. A named row such as Local projects folder, Jones connection, Wiki repositories or Update preferences scrolls into view, takes focus and flashes when present. Selecting the same destination again repeats the request.
+- Back in the title bar returns to the mounted domain. Focus returns to the opener where possible, including the rail Settings button for a dismissed sheet or a restored Wiki settings row. Escape closes Settings outside editable fields and selects.
+- Status comes from the shell's observed data-source store (`useDataSources()` in [`settings/DataSources.tsx`](../../apps/desktop/src/settings/DataSources.tsx), including observed status changes). Project-source and Jones status are read locally by [`settings/project-status.ts`](../../apps/desktop/src/settings/project-status.ts).
 
 ## Shell
 
@@ -29,10 +29,10 @@ Purpose: the Settings page itself (header, grouped category navigation, content 
 
 | Category | What it shows | Notable states |
 | --- | --- | --- |
-| Overview | One row per source (Social, Work, Local Wiki, Project sources, Jones requests) with a status chip, one line of detail and **Manage**, which opens the category (and row) that fixes it. **Recheck all** checks Social, Work and Local Wiki in turn and refreshes project status. | Skeleton chips while project status loads; toast "Rechecked all data sources" (and "N of 3 need attention"). |
-| Social & Work | A row per service: Check connection (one read-only request) and Change address (disclosure with the new base URL). | No address: "Sample data · not set up". Rejected saved address: warning bar. A rejected save keeps the typed value, marks the field invalid and says HQ cleared the previous address. Without the native bridge: panel notice and every action unavailable with the reason. |
-| Local Wiki | Setup guide while nothing is set up (import a profile, choose the repository, save); then a row per repository (BusinessLessons, App Development) with Reindex, Change repository… and Remove… (inline confirmation). Heading actions: Import source profile…, Recheck. | While indexing, the status is read every 2 seconds until nothing is indexing, Settings closes, or 2 minutes pass; then "Still indexing · not updating" with Check. A finished run toasts "<name> reindexed". A failed first load shows a full-panel unavailable state with Try again. |
-| Projects & Jones | **Project sources:** local projects folder, gallery enrollment (stacked Gallery label / Gallery base URL fields), enrolled rows with Refresh and Remove…. **Jones change requests:** connection (Authorize in browser…, Save a connection…), saved environment, projects and threads, destinations. | Jones actions name what is missing first ("Save a Jones connection first.", "Authorize in your browser first."). A failed read shows a retryable bar and keeps what loaded earlier. |
+| Overview | One row per source (Social, Work, Local Wiki, Project sources, Jones requests) with a status chip, one line of detail and **Manage**, which opens the category (and row) that fixes it. **Recheck all** checks Social, Work and Local Wiki in turn and refreshes project status. | The attention count depends on available results. Interrupted and failed reads have separate notices. The App group also shows [Getting started](getting-started.md) progress and Show or Hide. |
+| Social & Work | A row per service: Check connection (one read-only request) and Change address (disclosure with the new base URL). | No address: "Sample data · not set up". Rejected saved address: warning bar. Invalid input is flagged before saving and leaves configuration unchanged. A rejected save warns that the service is unavailable this session. Reload HQ after saving a new address. Without the native bridge: panel notice and every action unavailable with the reason. |
+| Local Wiki | Setup guide while nothing is set up (import a profile, choose the repository, save); then a row per repository (BusinessLessons, App Development) with Reindex, Change repository… and Remove… (inline confirmation). Heading actions: Import source profile…, Recheck. | While indexing, the status is read every 2 seconds until nothing is indexing, Settings closes, or 2 minutes pass; then "Still indexing · not updating" with Check. A finished run toasts "<name> reindexed". A failed first load offers Try again. A later failure can retain last known repositories with an out-of-date warning. |
+| Projects & Jones | **Project sources:** local projects folder, gallery enrollment (stacked Gallery label / Gallery base URL fields), enrolled rows with Refresh and Remove…. **Jones change requests:** connection (Authorize in browser…, Save a connection…), saved environment, projects and threads, destinations. | Jones actions name what is missing first ("Save a Jones connection first.", "Authorize in your browser first."). The catalog and Jones connection each keep their last result and offer separate retries. Check status can re-read an authorizing or unavailable connection. |
 
 ### One local catalog, separate sources
 
@@ -41,14 +41,22 @@ Purpose: the Settings page itself (header, grouped category navigation, content 
 [catalog root](../../apps/desktop/electron/catalog-host.ts). Cancel returns any
 existing root. Design skips an unchanged selection. The
 [Settings enrollment path](../../apps/desktop/electron/sources/host.ts) can still enroll or refresh it.
-Removing that enrollment also forgets the catalog root. Check the source state
+Removing the local enrollment also forgets the root if it still matches. Check the source state
 afterward. A folder label alone does not establish a new selection or a fresh scan.
+
+Gallery and Jones enrollment make [catalog snapshots](surfaces-design.md#design-enrolled-project-catalog)
+available to Projects and Discovery. Refresh the enrollment here to request
+new source data. Discovery can reread what is already stored. A retained row
+does not establish that the site can be opened. Pairing a [capture destination](surfaces-design.md#design-capture-destination)
+is a separate choice in Interactive project.
 
 [Screen subscriptions](surfaces-design.md#design-screen-folders) use their own
 picker. [Website links](surfaces-design.md#design-project-website) belong to
 saved Design projects. Reading Jones projects, enrolling them as sources and
 saving a request destination are different actions. [Runs](surfaces-design.md#design-runs)
-uses delivery-qualified destinations. Configuration alone sends nothing.
+uses delivery-qualified destinations. [Review handoff](surfaces-design.md#design-review-handoff)
+checks the current Dispatcher slot or an existing thread separately. Configuration
+alone sends nothing.
 
 ## Checks
 
@@ -58,4 +66,4 @@ Unit and App journeys: `apps/desktop/src/ServiceSettings.test.tsx` (navigation, 
 
 The SET-V recovery composes the retained accepted redesign onto shell source `367cfb2159b85927bd04720c57d809e0970640ed`. All results and capture descriptions above are historical. No builds, tests, app launches or captures ran for this candidate. Layout, gutters, narrow states, text stress, keyboard, accessibility, reduced motion, light/dark/system, native behavior and gallery completion remain **unverified** at this head. Historical capture trees were deliberately excluded; no presentation was exported.
 
-Settings keeps the shell observed-status store unchanged. Reachable/Unreachable chips consume its structured label, indicator and timestamp detail; check feedback uses the label rather than timestamp-bearing text. Planner-health wording in `DataSources.tsx` and `services/data-source-status.ts` stays with SHL. The UI-map index and composition test also remain shell-owned; see the recovery receipt for exact integration hunks.
+At that checkpoint Settings kept the shell observed-status store unchanged. Reachable/Unreachable chips consume its structured label, indicator and timestamp detail; check feedback uses the label rather than timestamp-bearing text. Planner-health wording in `DataSources.tsx` and `services/data-source-status.ts` stays with SHL. The UI-map index and composition test also remain shell-owned; see the recovery receipt for exact integration hunks.

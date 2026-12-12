@@ -20,7 +20,7 @@ Choose Light, Dark or System and edit light colors separately from dark presets.
 - Reset palette: inline confirmation; other palettes keep their edits. With nothing edited the Reset button stays focusable and `aria-disabled`, and says why on hover and focus.
 - A note says whether HQ is light or dark right now; both sentences always occupy the same cell, so switching theme does not move the page.
 - **Edit light colors** opens `light-editor`. The same role groups, picker, hex validation and contrast feedback apply. A single reset returns a role to the authored tokens. Restore light colors clears light overrides after confirmation, leaving dark edits intact. [Light palette storage](../../apps/desktop/src/appearance/light-palette.ts) uses `hq.palette.light.v1`.
-- A failed write leaves changes in memory and warns in the editor and title bar.
+- Light and dark writes have separate alerts. A failed write leaves that editor’s changes in the session. Resetting one role returns focus to its hex input. Escape dismisses an open reset confirmation before closing the editor. Changing dark presets replaces the prior preset’s draft fields and confirmation while keeping the selecting radio focused.
 
 ## Contracts and consumers
 

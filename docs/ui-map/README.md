@@ -5,9 +5,20 @@ Start here before changing HQ UI. Use the surface cards to trace an entry point 
 and [layout guide](https://github.com/Jones-Systems/Frontend-Development/blob/main/docs/guides/website-layout-and-verification.md).
 Those links require access to that private repository; its content is not copied here.
 
-**Source inventory.** The current pass follows the desktop implementation through `e89a0897` from the `0eb8d953` map baseline. Current journeys are unverified. Earlier observations apply only to their named candidates. See [Evidence](#evidence).
+**Source inventory.** This pass follows the integrated desktop source through `bc08b31e`. It extends the `d8dc80c6` inventory of `e89a0897`. Current journeys are unverified. Earlier observations apply only to their named candidates. See [Evidence](#evidence).
 
 First identify the host. [Desktop navigation](navigation.md) owns the shared rail. The [restricted browser preview](surfaces-shell.md#restricted-browser-preview) starts in Work and substitutes unavailable pages for Design and Wiki. The opt-in [Design sample](surfaces-design.md#design-sample-workspace) is an in-memory project experience. The [live workbench](design-chrome-interactive.md#live-preview-workbench) needs a supported desktop host and a usable source. A saved website address alone establishes neither hosting nor availability.
+
+## Follow a project through HQ
+
+| Start | Continue | Check before proceeding |
+| --- | --- | --- |
+| [Projects & Jones](settings-data-sources.md#one-local-catalog-separate-sources) | Inspect the [enrolled catalog](surfaces-design.md#design-enrolled-project-catalog), then choose a [capture destination](surfaces-design.md#design-capture-destination) | A saved snapshot can outlive access to its source. Confirm the destination before opening a preview. |
+| [Quick Open](navigation.md#find-saved-work) | Pick a version, [place it or play it](design-core.md#work-from-a-saved-screen), then inspect the [flow map](surfaces-design.md#design-flows-board-view) | Check the version and image before adding marks or changing a saved flow. |
+| [Live capture](design-chrome-interactive.md#live-preview-workbench) | Try a [visual edit](surfaces-design.md#design-visual-edit), compare versions and prepare a draft | A mockup is a comment on saved pixels. The website stays unchanged. |
+| [Requests](design-core.md#review-a-request) | [Plan review in Work](work.md#plan-a-design-review), [review a handoff](surfaces-design.md#design-review-handoff) or [record a return](surfaces-design.md#design-returned-work) | Each has its own confirmation and recovery path. Navigation, copying and recording a return never establish delivery. |
+| [Inspiration](references.md#bring-in-a-packet) | Check a local packet, inspect a reference and [rate a design](references.md#rate-a-design) | Check permission, project and rating scope separately. |
+| [Work](work.md#plan-a-week) or [Social](social-calendar.md#calendar-to-library) | Schedule a card or draft, open its details and return | The same time grid serves different stores and capabilities. |
 
 ## Index
 
@@ -31,20 +42,20 @@ First identify the host. [Desktop navigation](navigation.md) owns the shared rai
 
 | Note | Known entry points | Coverage |
 | --- | --- | --- |
-| [References library and composed section](references.md) | Inspiration → References, saved links, screenshots, collections and lightbox | Composed and harness paths, earlier synthetic observations |
+| [References library and composed section](references.md) | Inspiration → References, local packet import, saved links, screenshots, collections, lightbox and Taste | Composed and harness paths, earlier synthetic observations |
 | [Reference graph](reference-graph.md) | Populated graph, subject details, ordered flow viewer, standalone and combined fixtures | Empty and partial states, earlier fixture checks |
-| [Design core screens](design-core.md) | Projects, folders, website binding, Canvas, Flows, Compare, Feedback, Requests and Runs | Source paths, selection and action boundaries |
-| [Design routes and hosted chrome](design-chrome.md) | Rail, palette, section, layout and item destinations | Route precedence, session state and standalone controls |
-| [Interactive controls](design-chrome-interactive.md) | Projects or Flows → preview, mark, review and prepare an unsent request | Desktop prerequisites and historical observations |
+| [Design core screens](design-core.md) | Projects, folders, saved screens, Canvas, Flows, Compare, Feedback, Requests, returns and Runs | Source paths, selection and action boundaries |
+| [Design routes and hosted chrome](design-chrome.md) | Rail, Quick Open, saved selection, layout and item destinations | Route precedence, session state and standalone controls |
+| [Interactive controls](design-chrome-interactive.md) | Projects or Flows → pair, preview, mark, mock up and prepare an unsent request | Desktop prerequisites and historical observations |
 | [Shared disclosure navigation](navigation.md) | Desktop rail, narrow Navigation and kit exports | Mounted consumers and independent kit variants |
 | [Shared panels](panels.md) | Settings, Design, shell splitters and separate kit fixtures | Ownership and unverified layouts |
-| [Work presentation](work.md) | Board, Weekly plan, Calendar, capture and recovery | Planning effects and earlier fixture observations |
+| [Work presentation](work.md) | Board, Weekly plan, Calendar, Design review, capture and recovery | Planning effects and earlier fixture observations |
 | [Social calendar and empty state](social-calendar.md) | Calendar to Library, planning and recovery dialogs | Capability checks and earlier fixture observations |
 | [Settings appearance](settings-appearance.md) | Appearance, preset picker, dark and light overrides | Selection, contrast and reset |
 | [Settings data sources](settings-data-sources.md) | Settings, source status, category and named row commands | Setup, recovery and local source controls |
 | [Settings updates](settings-updates.md) | Updates category and named settings commands | Source behavior and limits of native evidence |
 | [Wiki reading and discovery](wiki.md) | Rail, Go to, search, reader, graph, Work references | Status checks, scoped history and return paths |
-| [Getting started panel](getting-started.md) | First launch, palette or `hq-show-welcome` | Current source and historical captures |
+| [Getting started panel](getting-started.md) | First launch, rail, Settings Overview, palette or `hq-show-welcome` | Current source and historical captures |
 
 The cards describe the current source paths. Use the detailed notes for fixture prerequisites, recovery points and the scope of earlier observations.
 
@@ -154,7 +165,7 @@ Native Electron and real-store/preload journeys remain unverified here.
 
 ## Explicit non-claims
 
-- No card, selector or registry entry was exercised against the running app for this map; evidence states are unchanged from what was recorded. A selector check proves a string exists in source, not that the element renders or is reachable.
+- No card, selector or registry entry was exercised against the running app for this map; new journeys are unverified and earlier results remain historical. A selector check proves a string exists in source, not that the element renders or is reachable.
 - Native Electron journeys, real stores, the preload bridge, assistive-technology behaviour and layout at any width are not claimed by the map unless an evidence entry says so.
 - The map does not describe visual design; layout designs live in `docs/design/` and module design notes.
 - Prose in `states`, `entry` and `keyboard` was read from source and is reviewed, not enforced; only the items in [Keeping the map current](#keeping-the-map-current) are checked.

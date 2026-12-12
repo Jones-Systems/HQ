@@ -14,6 +14,14 @@ and Day page from the chosen day. Social defaults to Sunday here. Its optional
 `weekStart` prop can request Monday, but the desktop wrapper supplies no
 override. The grid displays the computer zone. A saved slot retains its own zone.
 
+In the compact toolbar, check the brand, count for the range, **No posting**,
+save or Undo state and sync status. **New draft** opens Library. **Calendar
+options** groups Open Library, Manage brands when available, and Calendar
+shortcuts. In Month, look for boundary and single timed draft hints as space
+allows. In empty Agenda, **Choose a date** returns to Month and targets a day
+for keyboard navigation. Collapse the undated tray and restore it with **Show
+undated drafts**. Check brand filtering and offline guidance before dragging.
+
 | Start here | Result | What can change |
 | --- | --- | --- |
 | Month + or Shift+Enter on a day number | [Plan a draft](surfaces-overlays.md#social-plan-a-draft) with a day | Choose an undated draft and confirm Plan draft, or open Library |

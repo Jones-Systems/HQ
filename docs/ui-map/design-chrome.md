@@ -42,6 +42,13 @@ section choice can record a section and view through
 `navigateSub`. Flow screen memory also records project, flow and screen.
 A sample has a separate in-memory navigation source until Leave sample.
 
+The [project resume preference](../../modules/design/app/compose/project-resume.ts)
+uses `hq.design.continue.v1:` with a scope id. Projects checks the local
+registry, view and version before offering **Continue**. Canvas keeps camera
+and selection under `hq.design.board-position.v1:` per project. Neither opens
+a preview. [Resume preview](design-chrome-interactive.md#project-to-preview-navigation)
+uses a separate source bookmark.
+
 ## Section payload
 
 [section-payload.ts](../../modules/design/ui/src/section-payload.ts) is the one
@@ -87,6 +94,10 @@ sidebar toggle drop out of tab order because those controls are absent.
 - The shell header receives a breadcrumb with the section name and optional
   fixed mode, plus Inspector. Opaque item ids stay out of that title. A hosted
   frame with no header slot uses a local page head.
+- [SectionFrame](../../modules/design/app/compose/views/SectionFrame.tsx) puts
+  **About data** in a popover when the header slot is available. Inline
+  details serve the standalone section. Sample and other provenance badges
+  remain visible in the section.
 - F6 and Shift+F6 cycle workspace and visible inspector. Alt+1…5 selects a
   registry area and focuses the workspace. Mod+backslash reaches the shell.
   Mod+Shift+backslash toggles Inspector. New desktop layouts start closed.

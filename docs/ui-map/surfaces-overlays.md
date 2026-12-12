@@ -37,7 +37,7 @@ Each card is a surface. Fields: **Entry points** (how a user or another surface 
 - **Entry points:** Below 1000 px, Open navigation, Ctrl/⌘+\ or activate the current compact domain · Right on a compact domain reveals its branch
 - **Source:** [`Rail.tsx`](../../apps/desktop/src/shell/Rail.tsx), [`PresentationShell.tsx`](../../apps/desktop/src/PresentationShell.tsx), [`Sheet.tsx`](../../packages/hq-ui/src/components/Sheet.tsx), [`shell.css`](../../apps/desktop/src/shell/shell.css)
 - **Selectors:** name `Navigation` (dialog); text `Open navigation`; class `shell-tree-sheet`; class `hq-sheet-scrim`; attr `data-hq-overlay`
-- **States:** The start-side sheet shows full domain lists and Settings while the permanent rail, top bar and workspace are inert. Choosing a page closes the sheet and moves focus to the workspace. Settings has its own return target. A wider window dismisses the sheet without replacing the saved width
+- **States:** The start-side sheet shows full domain lists and Settings while the permanent rail, top bar and workspace are inert. Choosing a page closes the sheet and moves focus to the workspace. Settings has its own return target. A wider window dismisses the sheet without replacing the saved width. The active Work or Social branch carries live counts and context. The active Wiki can supply its own repository status and recent pages
 - **Keyboard:** Focus starts on the requested or current domain. Tab stays inside. Escape closes and restores focus
 - **Shared components:** Sheet, DisclosureNav
 - **Evidence:** entry points, states and selectors derived from source (no check run): `unverified`
@@ -78,6 +78,18 @@ Each card is a surface. Fields: **Entry points** (how a user or another surface 
 - **Shared components:** Portal, Dialog
 - **Evidence:** entry points, states and selectors derived from source (no check run): `unverified`
 
+### Canvas hotspot editor
+
+`overlay.canvas-hotspot` · status **built** · evidence unverified
+
+- **Entry points:** Canvas → Link screens → select target and source flow → Set hotspot · Select a saved flow link → Enter, double-click or Inspector → Edit hotspot
+- **Source:** [`ConnectHotspot.tsx`](../../modules/design/canvas/src/view/ConnectHotspot.tsx), [`CanvasWorkspace.tsx`](../../modules/design/canvas/src/view/CanvasWorkspace.tsx), [`useConnect.ts`](../../modules/design/canvas/src/view/useConnect.ts), [`board-connect-port.ts`](../../modules/design/app/compose/board-connect-port.ts)
+- **Selectors:** text `Set hotspot`, text `Edit hotspot`, attr `data-hotspot-surface`, text `Link area in pixels`, text `Save link`, text `Save hotspot`
+- **States:** Drag or click to position an area. Other links appear as dashed areas. A missing preview still allows pixel fields. Save link or Save hotspot checks the draft and source. A changed or uncertain result blocks another save until reconciled. Cancel leaves the draft unapplied
+- **Keyboard:** Arrows move, Shift+arrows resize, Ctrl/⌘Z and Ctrl/⌘Shift+Z undo and redo area edits on the surface
+- **Shared components:** Portal, Dialog, TextField
+- **Evidence:** Draw and type an area, undo, save, reopen and check a competing change: `unverified`
+
 ### Canvas flow and link target choosers
 
 `overlay.canvas-link-choosers` · status **built** · evidence unverified
@@ -89,15 +101,27 @@ Each card is a surface. Fields: **Entry points** (how a user or another surface 
 - **Keyboard:** The first choice takes focus. Tab to another choice or address. Escape or Cancel exits without applying a choice
 - **Evidence:** entry points, states and selectors derived from source (no check run): `unverified`
 
+### Saved screen walkthrough
+
+`overlay.walkthrough` · status **built** · evidence unverified
+
+- **Entry points:** Projects → selected version → Play · Canvas → select a saved screen → Play from here
+- **Source:** [`ScreenActions.tsx`](../../modules/design/app/compose/views/ScreenActions.tsx), [`ScreenPlayback.tsx`](../../modules/design/app/compose/views/ScreenPlayback.tsx), [`screen-actions.ts`](../../modules/design/app/compose/screen-actions.ts), [`views.ts`](../../modules/design/flows/src/views.ts)
+- **Selectors:** class `hqd-walkthrough`, name `Play in flow`, text `Quick play`, text `Save as flow`, name `Flow name`, text `Back to playback`, text `Opening walkthrough…`
+- **States:** Requires a saved capture. Play in flow selects between matching saved flows at the exact step. Otherwise Quick play pins the chosen version and uses the latest eligible screens from other views. Save as flow → Flow name → Save flow persists a quick walkthrough. Stale or uncertain results lock resubmission. Failed loading offers Try again. Comment opens a pinned review. Back to playback resumes it. Closing the walkthrough returns to the original selection
+- **Keyboard:** Tab through dialog controls. Left and Right step through the player. C opens review when available
+- **Shared components:** Dialog, Portal, SavedScreenReview
+- **Evidence:** Play an older version through both entry points, comment, return, then save a quick walkthrough: `unverified`
+
 ### Design saved screen review dialog
 
 `overlay.screen-review` · status **built** · evidence unverified
 
-- **Entry points:** Flows → Player → Comment or C on a captured screen
-- **Source:** [`FlowsView.tsx`](../../modules/design/app/compose/views/FlowsView.tsx), [`ScreenReviewDialog.tsx`](../../modules/design/app/compose/views/ScreenReviewDialog.tsx), [`AnnotationsView.tsx`](../../modules/design/app/compose/views/AnnotationsView.tsx), [`screen-review-dialog.css`](../../modules/design/app/compose/views/screen-review-dialog.css)
-- **Selectors:** class `hqd-screen-review`; class `hqd-review-return`; name `Back to flow` (button); text `Opening review`; text `The saved version does not match this screen`
-- **States:** The shared portal keeps the calling flow mounted while feedback loads. The embedded screen is pinned by project, version and capture digest. An absent or mismatched capture blocks markup. Read failures offer retry. A matching screen provides saved annotations and the explicit draft action. Back to flow closes the dialog and retains the flow position and selection. Open in Requests leaves the section separately
-- **Keyboard:** Tab within the dialog. Escape or Back to flow closes it
+- **Entry points:** Flows → Player → Comment or C on a captured screen · Projects → selected version → Annotate or Canvas → selected saved screen → Comment · Walkthrough → Comment opens embedded review
+- **Source:** [`FlowsView.tsx`](../../modules/design/app/compose/views/FlowsView.tsx), [`ScreenReviewDialog.tsx`](../../modules/design/app/compose/views/ScreenReviewDialog.tsx), [`AnnotationsView.tsx`](../../modules/design/app/compose/views/AnnotationsView.tsx), [`screen-review-dialog.css`](../../modules/design/app/compose/views/screen-review-dialog.css), [`ScreenActions.tsx`](../../modules/design/app/compose/views/ScreenActions.tsx), [`CanvasView.tsx`](../../modules/design/app/compose/views/CanvasView.tsx), [`ProjectsView.tsx`](../../modules/design/app/compose/views/ProjectsView.tsx), [`ScreenPlayback.tsx`](../../modules/design/app/compose/views/ScreenPlayback.tsx)
+- **Selectors:** class `hqd-screen-review`, class `hqd-review-return`, name `Back to flow` (button), text `Opening review`, text `The saved version does not match this screen`, text `Back to playback`, text `Play from here`
+- **States:** The caller remains mounted while feedback loads. Review pins project, version and capture digest. An absent or mismatched capture blocks markup. Read failures offer retry. A matching screen provides saved annotations and the explicit draft action. Return to the calling project, board or flow with its selection. Back to playback resumes a walkthrough. Open in Requests leaves the section separately
+- **Keyboard:** Tab within the dialog. Escape or the caller’s return control closes it
 - **Shared components:** Portal, Dialog, Button
 - **Evidence:** entry points, states and selectors derived from source (no check run): `unverified`
 
@@ -107,8 +131,8 @@ Each card is a surface. Fields: **Entry points** (how a user or another surface 
 
 - **Entry points:** References → open a result card · Saved link → View saved link · Previous or Next reference
 - **Source:** [`ReferenceLightbox.tsx`](../../modules/design/references/ui/ReferenceLightbox.tsx), [`ReferenceGrid.tsx`](../../modules/design/references/ui/ReferenceGrid.tsx), [`references.css`](../../modules/design/references/ui/references.css), [`ScreenViewer.tsx`](../../modules/design/references/ui/ScreenViewer.tsx), [`ReferenceLibraryPanel.tsx`](../../modules/design/references/ui/ReferenceLibraryPanel.tsx), [`ReferenceLibraryView.tsx`](../../modules/design/references/ui/ReferenceLibraryView.tsx)
-- **Selectors:** class `hq-refs-lightbox`; text `Close reference details`; name `Previous reference` (button); name `Next reference` (button); name `Reference details`; attr `data-presentation`; text `Hide details`; text `Actual size`; attr `data-zoomed`; attr `data-focused`; name `Edit reference` (form); name `Save details` (button); text `Copy address`
-- **States:** The modal opens on a heading with preserved image or loading, unavailable and link-only states. Hide details enlarges the stage. Actual size adds a focusable pan region. Fit image returns to the fitted view. Inspect provenance, rights and usage, star, use in project, queue for Taste, manage collections or edit title, notes and patterns. Failed writes keep the draft. Link-only entries offer copy and separate screenshot import. Moving within results resets the detail scroll and focuses the heading or count. Closing attempts to restore the source card. Filter changes can remove it
+- **Selectors:** class `hq-refs-lightbox`, text `Close reference details`, name `Previous reference` (button), name `Next reference` (button), name `Reference details`, attr `data-presentation`, text `Hide details`, text `Actual size`, attr `data-zoomed`, attr `data-focused`, name `Edit reference` (form), name `Save details` (button), text `Copy address`, text `Show address`, text `Edit details`, text `Full size image. Scroll or use arrow keys to pan.`
+- **States:** The modal opens on a heading with preserved image or loading, unavailable and link-only states. Hide details enlarges the stage. Actual size adds a focusable pan region. Fit image returns to the fitted view. Inspect provenance, rights and usage, star, use in project, queue for Taste, manage collections or edit title, notes and patterns. Failed writes keep the draft. Link-only entries offer copy and separate screenshot import. Moving within results resets the detail scroll and focuses the heading or count. Closing attempts to restore the source card. Filter changes can remove it. The inspector stays mounted while hidden. Unsaved detail edits can survive stepping and closing within the same mounted library. A missing clipboard callback offers Show address
 - **Keyboard:** Left/Right navigate outside text, selection and zoomed controls. Arrows pan a focused full-size image. Escape closes the dialog
 - **Shared components:** Dialog, PreservedContent, Button
 - **Evidence:** lightbox open, Previous/Next, Escape and body scroll (no check recorded for this component): `unverified` — the 2026-10-21 checks in references.md predate this lightbox, which was added on 2026-11-03; native, current head: `unverified`
@@ -121,7 +145,7 @@ Each card is a surface. Fields: **Entry points** (how a user or another surface 
 - **Entry points:** References → a single Flow button or Browse flows picker · Reference graph → flow subject → View flow
 - **Source:** [`ReferenceFlowViewer.tsx`](../../modules/design/references/ui/ReferenceFlowViewer.tsx), [`ReferenceGraphPanel.tsx`](../../modules/design/references/ui/ReferenceGraphPanel.tsx), [`ReferenceGraphView.tsx`](../../modules/design/references/ui/ReferenceGraphView.tsx), [`graph-view-model.ts`](../../modules/design/references/ui/graph-view-model.ts), [`ScreenViewer.tsx`](../../modules/design/references/ui/ScreenViewer.tsx)
 - **Selectors:** class `hq-refs-flow-picker`; name `Browse flows` (combobox); name `Flow screens` (list); name `Flow details` (complementary); name `Previous screen` (button); name `Next screen` (button); name `Close flow` (button); text `This step has no saved capture`; text `Reload graph`
-- **States:** Available for app flows with declared screens. The viewer follows their order and shows each screen’s latest available record. Missing capture, loading and unavailable preview are distinct. Jump to a numbered step, hide details or view a full-size image. Details show provenance, availability, evidence, rights and project pin status. Graph errors offer reload. The viewer browses reference captures only. It has no editable hotspot graph or live playback
+- **States:** Available for app flows with declared screens. The viewer follows their order and shows each screen’s latest available record. Missing capture, loading and unavailable preview are distinct. Jump to a numbered step, hide details or view a full-size image. Details show provenance, availability, evidence, rights and project pin status. Graph errors offer reload. The viewer browses reference captures only. It has no editable hotspot graph or live playback. Hiding details preserves the mounted inspector. Changing steps resets its content position and moves focus to the heading or counter
 - **Keyboard:** Left/Right or Previous and Next move within bounds. Zoomed image focus uses arrows for panning. Escape closes
 - **Shared components:** Dialog, PreservedContent, StatusChip
 - **Evidence:** entry points, states and selectors derived from source (no check run): `unverified`
@@ -130,11 +154,11 @@ Each card is a surface. Fields: **Entry points** (how a user or another surface 
 
 `overlay.link-picker` · status **built** · evidence unverified
 
-- **Entry points:** Social draft links ("Link to…"); Work card detail HQ links
-- **Source:** [`LinkPicker.tsx`](../../packages/hq-ui/src/references/LinkPicker.tsx), [`DraftLinks.tsx`](../../modules/social/content/DraftLinks.tsx), [`HqLinks.tsx`](../../modules/work/detail/HqLinks.tsx)
-- **Selectors:** text `Link to…`; text `Selection never starts work`
-- **States:** search references in the current project; selection never starts work; unavailable when no reference port is supplied
-- **Keyboard:** Dialog focus trap; Escape closes
+- **Entry points:** Social draft → Link to… · Work card detail → HQ links → Link to…
+- **Source:** [`LinkPicker.tsx`](../../packages/hq-ui/src/references/LinkPicker.tsx), [`DraftLinks.tsx`](../../modules/social/content/DraftLinks.tsx), [`HqLinks.tsx`](../../modules/work/detail/HqLinks.tsx), [`references.css`](../../packages/hq-ui/src/references/references.css)
+- **Selectors:** text `Link to…`, text `Selection never starts work`, class `hq-reference-tray`, text `Retry search`, name `Search references`, name `Reference results`, class `hq-reference-search-line`, text `Already linked`
+- **States:** A reference port enables search in the current project. Selecting a result starts no work. A results tray reserves space below search as matches or a retry notice arrive. Retry search refocuses the field. Up to 30 results with project and provenance. An existing link or the 30-link limit disables selection
+- **Keyboard:** Up and Down wrap through results. Enter chooses the active eligible row. Tab stays inside the dialog. Escape closes
 - **Evidence:** entry points, states and selectors derived from source (no check run): `unverified`
 
 ### Discovery project details panel
@@ -152,8 +176,8 @@ Each card is a surface. Fields: **Entry points** (how a user or another surface 
 
 `overlay.social-manage-brands` · status **built** · evidence unverified
 
-- **Entry points:** Social brand controls → Manage in the desktop header row or standalone sidebar
-- **Source:** [`SocialDomain.tsx`](../../modules/social/nav/SocialDomain.tsx), [`BrandSwitcher.tsx`](../../modules/social/nav/BrandSwitcher.tsx), [`BrandManager.tsx`](../../modules/social/content/BrandManager.tsx), [`shell.css`](../../apps/desktop/src/shell/shell.css)
+- **Entry points:** Social brand controls → Manage in the desktop header row or standalone sidebar · Social Calendar → Calendar options → Manage brands when the domain supplies tools
+- **Source:** [`SocialDomain.tsx`](../../modules/social/nav/SocialDomain.tsx), [`BrandSwitcher.tsx`](../../modules/social/nav/BrandSwitcher.tsx), [`BrandManager.tsx`](../../modules/social/content/BrandManager.tsx), [`shell.css`](../../apps/desktop/src/shell/shell.css), [`Calendar.tsx`](../../modules/social/content/Calendar.tsx)
 - **Selectors:** text `Manage brands`; name `Brands` (list); text `Built in`
 - **States:** open only when a workspace snapshot exists; paused message when the Social service is unreachable ("Changes are paused; your text is kept.")
 - **Keyboard:** Dialog focus trap; Close button; Escape
@@ -222,11 +246,11 @@ Each card is a surface. Fields: **Entry points** (how a user or another surface 
 
 `overlay.work-capture` · status **built** · evidence unverified
 
-- **Entry points:** Work → Status or date… or N outside typing · Board column add
-- **Source:** [`QuickCapture.tsx`](../../modules/work/capture/QuickCapture.tsx), [`capture.css`](../../modules/work/capture/capture.css), [`ToolbarCapture.tsx`](../../modules/work/nav/ToolbarCapture.tsx), [`keys.ts`](../../modules/work/nav/keys.ts), [`WorkDomain.tsx`](../../modules/work/nav/WorkDomain.tsx)
-- **Selectors:** text `Capture`; name `Quick capture` (group); text `Capture to Inbox…`; attr `data-wk-capture-target`; class `work-capture`; text `Status or date…`; text `Keep as HQ draft`; text `Remove date`
-- **States:** Expanding an idle toolbar preserves its title, day or week and any time range. Board add starts with the column status. Title is required. Choose status, accept a suggested date or add a day and kind. Saving to HQ drafts when offline is a separate choice. An unconfirmed submission goes to Work recovery for Check
-- **Keyboard:** N opens; Escape closes; submit with Enter in the title field
+- **Entry points:** Work → Status or date… or N outside typing · Board column add · Design Requests → Plan review
+- **Source:** [`QuickCapture.tsx`](../../modules/work/capture/QuickCapture.tsx), [`capture.css`](../../modules/work/capture/capture.css), [`ToolbarCapture.tsx`](../../modules/work/nav/ToolbarCapture.tsx), [`keys.ts`](../../modules/work/nav/keys.ts), [`WorkDomain.tsx`](../../modules/work/nav/WorkDomain.tsx), [`review.ts`](../../modules/work/capture/review.ts)
+- **Selectors:** text `Capture`, name `Quick capture` (group), text `Capture to Inbox…`, attr `data-wk-capture-target`, class `work-capture`, text `Status or date…`, text `Keep as HQ draft`, text `Remove date`, text `Plan review`, class `work-review-link`, class `work-review-match`, text `Create in Work`, text `Open card`
+- **States:** Expanding an idle toolbar preserves its title, day or week and any time range. Board add starts with the column status. Title is required. Choose status, accept a suggested date or add a day and kind. Saving to HQ drafts when offline is a separate choice. An unconfirmed submission goes to Work recovery for Check. Linked mode offers existing cards, an unavailable reason or a neutral title and explicit Create in Work. The dialog shows the project and request identifier and excludes Design text and attachments
+- **Keyboard:** In ordinary Capture, Enter saves and Shift+Enter saves and adds another. Linked mode requires the confirmation button. Escape closes an idle dialog
 - **Shared components:** Dialog, Button
 - **Evidence:** entry points, states and selectors derived from source (no check run): `unverified`
 
@@ -247,8 +271,8 @@ Each card is a surface. Fields: **Entry points** (how a user or another surface 
 
 - **Entry points:** Calendar → drop an Unscheduled item onto a day or time · Calendar → Schedule → Pick another day… or Set day & time…, or a day chip → Edit date & time… · Weekly plan → Set time, Edit time or Plan for… → Choose date, time & kind…
 - **Source:** [`Calendar.tsx`](../../modules/work/views/Calendar.tsx), [`calendar.css`](../../modules/work/views/calendar.css), [`ScheduleDialog.tsx`](../../modules/work/views/ScheduleDialog.tsx), [`PlanWeek.tsx`](../../modules/work/views/PlanWeek.tsx), [`schedule.css`](../../modules/work/views/schedule.css), [`moves.ts`](../../modules/work/views/moves.ts)
-- **Selectors:** text `Add to ${dayText(dropChoice.day)} as…`; class `wv-kind-choice`; class `wv-picker`; name `Kind of date` (group); text `Set time`; text `Start time`; text `Minutes`; text `No end time`; text `Overlaps another planned time.`; text `Save date`
-- **States:** Add to [day] as… shows the proposed day and any time range. Choosing a kind commits the drop. Target is highlighted. A blocked drop explains why. Schedule or Edit date for… offers Day, kind and optional Set time. The zone comes from the entry or Planner. Blank Minutes leaves the end unset. The editor preserves the note and other dates. A week-only date becomes a day on save. Unchanged or blocked edits and invalid durations cannot submit. The end must precede midnight. An overlap warns and still allows saving. Cancel discards the proposal
+- **Selectors:** text `Add to ${dayText(dropChoice.day)} as…`, class `wv-kind-choice`, class `wv-picker`, name `Kind of date` (group), text `Set time`, text `Start time`, text `Minutes`, text `No end time`, text `Overlaps another planned time.`, text `Save date`, name `Duration`, text `Change the date, kind or time to save.`
+- **States:** Add to [day] as… shows the proposed day and any time range. Choosing a kind commits the drop. Target is highlighted. A blocked drop explains why. Schedule or Edit date for… offers Day, kind and optional Set time. The zone comes from the entry or Planner. Blank Minutes leaves the end unset. The editor preserves the note and other dates. A week-only date becomes a day on save. Unchanged or blocked edits and invalid durations cannot submit. The end must precede midnight. An overlap warns and still allows saving. Cancel discards the proposal. Duration presets include No end time. An unchanged proposal asks for a date, kind or time change
 - **Keyboard:** Enter in a date, time or duration field submits an eligible edit · Escape or Cancel closes the dialog
 - **Shared components:** Dialog, Button
 - **Evidence:** entry points, states and selectors derived from source (no check run): `unverified`
@@ -257,10 +281,10 @@ Each card is a surface. Fields: **Entry points** (how a user or another surface 
 
 `overlay.wiki-browse` · status **built** · evidence unverified
 
-- **Entry points:** Wiki → Browse at a container width of 839 px or less
+- **Entry points:** Standalone Wiki → Browse at a container width of 839 px or less. Desktop uses the shell Navigation sheet instead
 - **Source:** [`view.ts`](../../modules/wiki/ui/src/view.ts), [`view-topbar.ts`](../../modules/wiki/ui/src/view-topbar.ts), [`view-sidebar.ts`](../../modules/wiki/ui/src/view-sidebar.ts), [`wiki-chrome.css`](../../modules/wiki/ui/src/wiki-chrome.css)
 - **Selectors:** name `Browse` (button); name `Close navigation` (button); class `wiki-sidebar`; class `wiki-scrim`; attr `data-sidebar`; attr `data-within`; attr `data-side`
-- **States:** The same navigation sits inline above the breakpoint. In the drawer, focus goes to a current or containing row or the first button. Home, repositories with status, up to eight recent pages and an optional Wiki settings link share the drawer. Duplicate recent titles include scope. Choose a destination, press Close navigation or activate the scrim to dismiss it
+- **States:** Standalone navigation sits inline above the breakpoint. In the drawer focus goes to a current or containing row or the first button. Home, repositories with status, up to eight recent pages and an optional Wiki settings link share the drawer. Duplicate recent titles include scope. Choose a destination, press Close navigation or activate the scrim to dismiss it
 - **Keyboard:** Tab and Shift+Tab wrap among drawer buttons. Escape closes it. / moves to search outside typing
 - **Evidence:** entry points, states and selectors derived from source (no check run): `unverified`
 
