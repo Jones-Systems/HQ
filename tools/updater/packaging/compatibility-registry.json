@@ -47,7 +47,7 @@
         "apps/desktop/electron/screen-folders.ts",
         "apps/desktop/electron/studio-builds"
       ],
-      "sha256": "cef7bddafaa8e235836f1da5a848fa7c74940d3a12ec8c1c72b2d0411f44cdc9"
+      "sha256": "355a2325f06d71312345efaec844b033d3df64a4f8d136f60ce84ac2685ea9ae"
     },
     {
       "id": "design-store-compare",
@@ -71,7 +71,7 @@
         "modules/design/app/compose/interactive-drafts.ts",
         "modules/design/app/compose/screen-order.ts"
       ],
-      "sha256": "257dab3bc0b00793fb65a40a54d8784113336907a9b0e3b766009196a4b48dd0"
+      "sha256": "706e1271edd46c07f234ec226312a659db928505020325503bff20f1d151b99f"
     },
     {
       "id": "jones-profiles-credentials",
