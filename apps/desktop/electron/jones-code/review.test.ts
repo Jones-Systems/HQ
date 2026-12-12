@@ -16,6 +16,10 @@ vi.mock('./oauth', () => ({
 }));
 vi.mock('./wire', () => ({ createMcpClient: () => ({ call: fake.call, inspect: fake.inspect }) }));
 import { createJonesHost } from './host';
+import { environmentIdentity, receiverId, hash } from './identity';
+import { canonical, createReceiver, type Binding, type Ledger } from './receiver';
+import type { JonesHandoff } from '@hq/contracts/jones-code';
+import { createReviewLookup, liveReviewTarget } from './review';
 
 const env = { environmentId: 'environment:one', label: 'Studio', serverVersion: 'fixture' };
 const project = { id: 'project-in-main', title: 'Website', createdAt: '2026-01-01T00:00:00.000Z' };
@@ -443,4 +447,86 @@ it('rejects caller-supplied routes, IDs and forged choices before any MCP read',
   expect(await host.call('jonesCode.reviewTargets', { threadToken: 'forged' })).toEqual(unavailable);
   expect(fake.call).not.toHaveBeenCalled();
   expect(fake.write).not.toHaveBeenCalled();
+});
+
+async function reviewedDelivery(direct = false) {
+  const { state } = await fixture();
+  if (direct) state.slot = { ...state.slot, status: 'unbound', binding: null };
+  const host = environmentIdentity(env);
+  const model = { provider: thread.providerInstanceId, model: thread.model };
+  const saved: Binding = {
+    locator: 'destination:659debef-b92a-40d1-9b32-932b55e6aaeb', label: 'Fixture', ...binding,
+    mode: 'existing-thread', projectCreatedAt: project.createdAt, model,
+    identity: { ...host, receiverId: receiverId(host.hostId, 'existing-thread', thread.threadId) },
+  };
+  let eligible = true;
+  const scope = {
+    profile: { label: 'Studio' }, bindings: [saved], current: () => true, canDeliver: () => eligible,
+    client: { call: fake.call, inspect: fake.inspect }, confirmHost: () => {}, projectChoice: () => { throw Error(); },
+  };
+  const targets = await createReviewLookup().targets(scope);
+  const target = direct ? targets.threads[0]! : targets.dispatcher!;
+  expect(target.delivery?.model).toEqual(model);
+  function envelope(flags: string, attachments: unknown[] = []) {
+    const destinationId = target.delivery!.prefix + flags;
+    const packet = {
+      schema: 'hq.design.decision-packet/v1', packetId: 'packet', title: 'Move the label',
+      destination: { kind: 'existing-thread', destinationId, label: 'Studio' }, attachments,
+    };
+    const packetDigest = 'sha256:' + hash(canonical(packet));
+    return {
+      schema: 'hq.design.handoff/v1', dispatchId: 'dispatch', attemptId: 'attempt', idempotencyKey: 'attempt',
+      packet: { packetId: packet.packetId, packetDigest }, packetBody: { ...packet, authoringDigest: packetDigest },
+      destination: { destinationId, ...saved.identity, threadRef: saved.identity.receiverId, model },
+      fallback: 'forbidden', confirmedAt: changed,
+    } as unknown as JonesHandoff;
+  }
+  const sends = vi.fn(async () => ({ threadId: thread.threadId, messageId: 'message', runId: 'run', delivery: 'queued', status: 'queued' }));
+  let ledger: Ledger = {};
+  const messages: string[] = [];
+  const checked = createReceiver({
+    client: async () => ({ call: async (tool, params) => {
+      if (tool === 't3_thread_read') return { thread: { ...thread }, items: [], recentRuns: [], hasMore: false };
+      if (tool !== 't3_thread_send') throw Error('unexpected tool');
+      expect(params).toMatchObject({ expectedThreadCreatedAt: thread.createdAt, mode: 'queue', threadId: thread.threadId });
+      messages.push(String(params.message));
+      return sends();
+    } }),
+    binding: async () => saved, sessionLabel: async () => 'fixture',
+    ledger: { read: async () => ledger, write: async value => { ledger = value; } },
+  });
+  return { state, messages, sends, envelope, revoke: () => { eligible = false; },
+    send: (value: JonesHandoff) => checked.send(saved.locator, value, {
+      current: scope.canDeliver, check: selected => liveReviewTarget(scope, selected),
+    }) };
+}
+
+it('reserves a single reviewed Dispatcher handoff and preserves both instructions and queue status', async () => {
+  const f = await reviewedDelivery();
+  expect(f.sends).not.toHaveBeenCalled();
+  expect(await f.send(f.envelope('11'))).toMatchObject({ kind: 'held', receipt: { reason: 'queued' } });
+  expect(f.messages[0]).toMatch(/Dispatcher.*approval[\s\S]*external feedback[\s\S]*remove data[\s\S]*Move the label/);
+  await expect(f.send(f.envelope('11'))).rejects.toThrow(/already reserved/);
+  expect(f.sends).toHaveBeenCalledTimes(1);
+});
+
+it.each(['slot', 'model', 'identity', 'qualification', 'digest', 'attachments', 'external direct', 'while verifying'])(
+  'blocks reviewed delivery when %s is unsafe', async change => {
+    const f = await reviewedDelivery(change === 'external direct');
+    const value = f.envelope('10', change === 'attachments' ? [{}] : []);
+    if (change === 'slot') f.state.slot.revision = 8;
+    if (change === 'model') f.state.thread.model = 'changed';
+    if (change === 'identity') f.state.thread.createdAt = changed;
+    if (change === 'qualification') f.revoke();
+    if (change === 'while verifying') f.state.onThread = () => { f.state.slot.revision = 9; };
+    if (change === 'digest') Object.assign(value.packetBody as object, { title: 'Unreviewed edit' });
+    expect(await f.send(value)).toMatchObject({ kind: 'rejected' });
+    expect(f.sends).not.toHaveBeenCalled();
+  });
+
+it('uses a reviewed direct thread only when an internal route is stable', async () => {
+  const f = await reviewedDelivery(true);
+  expect(await f.send(f.envelope('00'))).toMatchObject({ kind: 'held' });
+  expect(f.messages[0]).toContain('Origin: my feedback.');
+  expect(f.messages[0]).not.toContain('Suggest a coding thread');
 });

@@ -10,7 +10,7 @@ import { authorizeJones, type Credential } from './oauth.js';
 import { createMcpClient, type McpClient } from './wire.js';
 import { createReceiver, validHandoff, type Binding, type Ledger } from './receiver.js';
 import { environmentIdentity, jonesId, liveRead, receiverId, safeLabel as label, timestamp } from './identity.js';
-import { createReviewLookup } from './review.js';
+import { createReviewLookup, liveReviewTarget } from './review.js';
 import { readProjectInventory } from './projects.js';
 import { probeCompatibility, type Compatibility, type DeliveryMode } from './compatibility.js';
 import { JONES_EXISTING_THREAD_QUALIFIED, JONES_NEW_THREAD_QUALIFIED } from './status.js';
@@ -140,6 +140,20 @@ function createJonesConnectionHost(userData: string) {
     if (!current()) throw Error('Profile changed');
     return inventory;
   }
+  async function reviewScope(profile: Profile, active: () => boolean, epoch = generation) {
+    const connection = await getClient();
+    if (!config || config.base !== profile.base) throw Error('Profile mismatch');
+    const settings = config;
+    const current = () => settings === config && active() && epoch === generation && connection === client && state === 'connected'
+      && !!credential && credential.expiresAt > Date.now();
+    return {
+      canDeliver: () => current() && qualifiedModes().includes('existing-thread'),
+      client: connection, profile, bindings: config.bindings, current, confirmHost,
+      projectChoice: (project: { projectId: string; projectCreatedAt?: string }, title: string, fingerprint: string) =>
+        choice(reviewSelections, { kind: 'project', id: project.projectId, projectId: project.projectId,
+          projectCreatedAt: project.projectCreatedAt, model: null, fingerprint, epoch }, title),
+    };
+  }
   return {
     environment, projects, invalidateSelections,
     async projectChoices(profile: Profile, active: () => boolean): Promise<JonesSelection[]> {
@@ -155,16 +169,7 @@ function createJonesConnectionHost(userData: string) {
     },
     async review(route: 'jonesCode.reviewTargets' | 'jonesCode.verifyReviewTarget', params: Record<string, unknown>, profile: Profile, active: () => boolean) {
       const epoch = generation;
-      const connection = await getClient();
-      if (!config || config.base !== profile.base) throw Error('Profile mismatch');
-      const current = () => active() && epoch === generation && connection === client && state === 'connected'
-        && !!credential && credential.expiresAt > Date.now();
-      const scope = {
-        client: connection, profile, bindings: config.bindings, current, confirmHost,
-        projectChoice: (project: { projectId: string; projectCreatedAt?: string }, title: string, fingerprint: string) =>
-          choice(reviewSelections, { kind: 'project', id: project.projectId, projectId: project.projectId,
-            projectCreatedAt: project.projectCreatedAt, model: null, fingerprint, epoch }, title),
-      };
+      const scope = await reviewScope(profile, active, epoch);
       if (route === 'jonesCode.verifyReviewTarget') return reviews.verify(scope, String(params.token));
       if (params.threadToken === undefined) return reviews.targets(scope);
       const token = String(params.threadToken);
@@ -172,7 +177,7 @@ function createJonesConnectionHost(userData: string) {
       if (!selected || selected.kind !== 'thread' || selected.epoch !== epoch) throw Error('Selection unavailable');
       return reviews.targets(scope, { ...selected, threadId: selected.id });
     },
-    async call(route: unknown, params: unknown): Promise<JonesResult<unknown>> {
+    async call(route: unknown, params: unknown, selection?: { profile: Profile; active(): boolean }): Promise<JonesResult<unknown>> {
       if (!record(params) || typeof route !== 'string') return { ok: false, kind: 'invalid' };
       const empty = ['jonesCode.status', 'jonesCode.authorize'].includes(route);
       if (empty && !keys(params, [])) return { ok: false, kind: 'invalid' };
@@ -255,6 +260,17 @@ function createJonesConnectionHost(userData: string) {
           const binding = config?.bindings.find(b => b.locator === locator);
           await refreshCompatibility(true);
           if (!binding || !qualifiedModes().includes(binding.mode)) return { ok: true, value: { kind: 'rejected', reason: 'This environment is not qualified for delivery' } };
+          if (binding.mode === 'existing-thread') {
+            if (!selection?.active() || !params.handoff.destination.destinationId.startsWith('review-v1:')) {
+              return { ok: true, value: { kind: 'rejected', reason: 'Review the current destination before sending.' } };
+            }
+            const scope = await reviewScope(selection.profile, selection.active);
+            return { ok: true, value: await receiver.send(locator, params.handoff, {
+              current: scope.canDeliver,
+              check: candidate => candidate === binding ? liveReviewTarget(scope, candidate) : Promise.resolve(null),
+            }) };
+          }
+          if (params.handoff.destination.destinationId !== locator) return { ok: false, kind: 'invalid' };
           return { ok: true, value: await receiver.send(locator, params.handoff) };
         }
         if (route === 'jonesCode.fence') { await refreshCompatibility(true); if (!qualifiedModes().includes('new-thread')) return { ok: false, kind: 'unavailable', reason: compatibility.reason }; }
@@ -376,6 +392,10 @@ export function createJonesHost(userData: string) {
             return { ok: true, value: { requested: true } };
           }
           return configuration === current ? { ok: true, value } : { ok: false, kind: 'unavailable' };
+        }
+        if (route === 'jonesCode.send') {
+          const current = await selected();
+          return current.connection.call(route, params, current);
         }
         let target: ReturnType<typeof createJonesConnectionHost>;
         if (typeof params.locator === 'string' && route !== 'jonesCode.listThreads') {

@@ -15,7 +15,13 @@ export interface JonesDescriptor { readonly kind: 'jones-code'; readonly label: 
 export interface JonesDestination { readonly deliveryQualified: boolean; readonly deliveryReason: string; readonly destinationId: Id<'DestinationId'>; readonly label: string; readonly endpoint: { readonly transport: 'jones-code'; readonly locator: string }; readonly mode: 'existing-thread' | 'new-thread'; readonly identity: JonesIdentity; readonly threadRef?: Id<'ThreadRef'>; readonly model?: JonesModel; readonly freshness: { readonly status: 'fresh' | 'stale'; readonly lastSuccessAt: string | null; readonly generation: number }; readonly status: 'reachable' | 'unknown' }
 export interface JonesStatus { readonly state: 'not-configured' | 'needs-authorization' | 'authorizing' | 'connected' | 'unavailable'; readonly descriptor: JonesDescriptor; readonly destinations: readonly JonesDestination[]; readonly profiles?: readonly { readonly token: string; readonly label: string; readonly active: boolean }[] }
 export interface JonesSelection { readonly token: string; readonly label: string; readonly kind: 'project' | 'thread' }
-/** Display metadata only. Recheck the opaque token immediately before using the link. */
+/** Present only for a qualified, model-pinned, saved existing thread.
+ * This is an identity for review, never permission to send. */
+export interface JonesReviewDelivery {
+  readonly prefix: string;
+  readonly model: JonesModel;
+}
+/** Recheck the opaque token immediately before using the link or freezing a delivery. */
 export type JonesReviewTarget = {
   readonly token: string;
   readonly title: string;
@@ -23,6 +29,7 @@ export type JonesReviewTarget = {
   readonly environmentLabel: string;
   readonly threadCreatedAt: string;
   readonly link: `t3-thread://v2/${string}/${string}`;
+  readonly delivery?: JonesReviewDelivery;
 } & (
   | { readonly kind: 'dispatcher'; readonly slotRevision: number; readonly slotStatus: 'ready' | 'routing' }
   | { readonly kind: 'thread'; readonly slotRevision: null; readonly slotStatus: null }

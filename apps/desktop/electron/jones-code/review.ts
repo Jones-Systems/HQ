@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import type { JonesReviewTarget, JonesReviewTargets, JonesSelection } from '@hq/contracts/jones-code';
+import type { JonesReviewDelivery, JonesReviewTarget, JonesReviewTargets, JonesSelection } from '@hq/contracts/jones-code';
 import { record } from '../services.js';
 import { matchingEnvironment } from './compatibility.js';
 import { environmentIdentity, hash, jonesId, liveRead, receiverId, safeLabel, timestamp } from './identity.js';
@@ -30,6 +30,7 @@ interface ReviewScope {
   readonly client: McpClient;
   readonly profile: { readonly hostId?: string; readonly label: string };
   readonly bindings: readonly Binding[];
+  readonly canDeliver?: () => boolean;
   current(): boolean;
   confirmHost(hostId: string): void;
   projectChoice(project: ProjectRef, label: string, fingerprint: string): JonesSelection;
@@ -53,8 +54,25 @@ function sameSlot(a: Slot, b: Slot | null) {
     && a.binding?.threadId === b.binding?.threadId && a.binding?.threadCreatedAt === b.binding?.threadCreatedAt;
 }
 
-// A review is a fresh read of the active connection. It never refreshes delivery
-// qualification, persists a binding or uses a delivery locator.
+// The destination ID keeps the v1 packet opaque. Its suffix freezes the two
+// policy choices while the digest binds the live slot, recipient and model.
+function deliveryFor(scope: ReviewScope, pin: ReviewPin, item: Record<string, unknown>, primary: boolean): JonesReviewDelivery | undefined {
+  if (!scope.current() || !scope.canDeliver?.()) return;
+  const matches = scope.bindings.filter(b => b.mode === 'existing-thread' && b.projectId === pin.projectId &&
+    b.threadId === pin.threadId && b.projectCreatedAt === pin.projectCreatedAt && b.threadCreatedAt === pin.threadCreatedAt);
+  if (matches.length !== 1) return;
+  const { locator, identity, model } = matches[0]!;
+  if (!/^destination:[a-f0-9-]{36}$/.test(locator) || !model || !safeLabel(model.provider, 120) ||
+    !safeLabel(model.model, 120) || item.providerInstanceId !== model.provider || item.model !== model.model) return;
+  const digest = hash(JSON.stringify([locator, identity.hostId, identity.receiverId, identity.fingerprint,
+    pin.environmentId, pin.serverVersion, pin.projectId, pin.projectCreatedAt, pin.threadId, pin.threadCreatedAt,
+    pin.displayDigest, pin.slot.revision, pin.slot.status, pin.slot.binding?.updatedAt, pin.slot.binding?.projectId,
+    pin.slot.binding?.threadId, pin.slot.binding?.threadCreatedAt, model.provider, model.model]));
+  return { prefix: `review-v1:${locator}:${primary ? 'dispatcher' : 'thread'}:${digest}:`, model };
+}
+
+// Reviewing only reads the active connection. It never grants qualification
+// or creates a binding.
 async function openReview(scope: ReviewScope) {
   const signal = AbortSignal.timeout(20_000);
   const read = async (tool: ReviewTool, args: Record<string, unknown>) => {
@@ -135,9 +153,24 @@ async function openReview(scope: ReviewScope) {
     const target: JonesReviewTarget = primary && slot.status === 'ready'
       ? { ...metadata, kind: 'dispatcher', slotRevision: slot.revision, slotStatus: slot.status }
       : { ...metadata, kind: 'thread', slotRevision: null, slotStatus: null };
-    return { pin, target };
+    const delivery = deliveryFor(scope, pin, item, primary);
+    return { pin, target: delivery ? { ...target, delivery } : target };
   }
   return { environmentId, serverVersion, environmentLabel, fingerprint: identity.fingerprint, dispatcher, project, thread, finish };
+}
+
+/** Check the original binding again immediately before the transport call.
+ * Active-profile and slot changes invalidate an earlier approval, even when
+ * another thread happens to have exactly the same title. */
+export async function liveReviewTarget(scope: ReviewScope, binding: Binding): Promise<JonesReviewTarget | null> {
+  if (!scope.canDeliver?.() || !scope.bindings.includes(binding) || !binding.threadId ||
+    !binding.projectCreatedAt || !binding.threadCreatedAt) return null;
+  const review = await openReview(scope);
+  const slot = await review.dispatcher();
+  if (!slot) return null;
+  const { target } = await review.thread({ ...binding, threadId: binding.threadId }, slot);
+  if (!target.delivery || !await review.finish(slot) || !scope.current() || !scope.canDeliver()) return null;
+  return target;
 }
 
 export function createReviewLookup() {
