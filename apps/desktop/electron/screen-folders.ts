@@ -1,0 +1,143 @@
+import { randomUUID } from 'node:crypto';
+import { realpath, stat } from 'node:fs/promises';
+import { isAbsolute } from 'node:path';
+import type { ScreenCollection, ScreenFolder, ScreenLibrary, SourceResult } from '@hq/contracts/catalog';
+import { jsonStore } from './jones-code/storage.js';
+import { ReadersWriterGate } from './readers-writer-gate.js';
+import { keys, record } from './services.js';
+
+export interface SelectedFolder { readonly id: string; readonly label: string; readonly path: string }
+interface SavedFolder extends SelectedFolder { readonly identity: string }
+export interface FolderIndex {
+  readonly collections: readonly ScreenCollection[];
+  readonly state: ScreenFolder['state'];
+  read(id: string, digest: string): Promise<Uint8Array>;
+}
+interface Reader { readonly folder: SavedFolder; readonly index: FolderIndex; readonly digest: string }
+const MAX_FOLDERS = 8;
+const MAX_SCREENS = 1200;
+const MAX_IMAGE = 16 * 1024 * 1024;
+const unavailable = { ok: false, kind: 'unavailable' } as const;
+const invalid = { ok: false, kind: 'invalid' } as const;
+const stale = { ok: false, kind: 'stale' } as const;
+const validId = (id: unknown): id is string => typeof id === 'string' && /^[0-9a-f-]{36}$/u.test(id);
+
+async function identity(path: string) {
+  if (await realpath(path) !== path) throw Error('Folder changed');
+  const info = await stat(path, { bigint: true });
+  if (!info.isDirectory()) throw Error('Folder unavailable');
+  return `${info.dev}:${info.ino}:${info.birthtimeNs}`;
+}
+
+function parseFolders(raw: unknown): SavedFolder[] {
+  if (raw === null) return [];
+  if (!record(raw) || !keys(raw, ['version', 'folders']) || raw.version !== 1 || !Array.isArray(raw.folders)
+    || raw.folders.length > MAX_FOLDERS) throw Error('Invalid folder list');
+  const seen = new Set<string>();
+  return raw.folders.map((folder: unknown) => {
+    if (!record(folder) || !keys(folder, ['id', 'label', 'path', 'identity']) || !validId(folder.id) || seen.has(folder.id)
+      || typeof folder.path !== 'string' || !isAbsolute(folder.path) || typeof folder.identity !== 'string'
+      || typeof folder.label !== 'string' || !/^Folder [1-8]$/u.test(folder.label)) throw Error('Invalid folder');
+    seen.add(folder.id);
+    return { id: folder.id, label: folder.label, path: folder.path, identity: folder.identity };
+  });
+}
+
+/** A folder grants read access to declared screen output only. The selection never goes through the renderer. */
+export function createScreenFolderHost(userData: string, choose: () => Promise<string | null>,
+  scan: (folder: SelectedFolder) => Promise<FolderIndex>) {
+  const store = jsonStore<unknown>(userData, 'design-screen-folders.json');
+  const gate = new ReadersWriterGate();
+  let choosing = false;
+  let readers = new Map<string, Reader>();
+
+  async function list(folders: SavedFolder[]): Promise<ScreenLibrary> {
+    const status: ScreenFolder[] = [];
+    const collections: ScreenCollection[] = [];
+    const next = new Map<string, Reader>();
+    const knownCollections = new Set<string>();
+    for (const folder of folders) {
+      const { id, label } = folder;
+      try {
+        if (await identity(folder.path) !== folder.identity) throw Error('Folder changed');
+        const index = await scan(folder);
+        if (await identity(folder.path) !== folder.identity) throw Error('Folder changed');
+        let state = index.state;
+        if (state !== 'unavailable') for (const collection of index.collections) {
+          const ids = new Set(collection.screens.map(screen => screen.id));
+          if (collection.folderId !== id || knownCollections.has(collection.id) || ids.size !== collection.screens.length
+            || next.size + ids.size > MAX_SCREENS || ids.size === 0 || collection.screens.some(screen =>
+              next.has(screen.id) || screen.bytes < 1 || screen.bytes > MAX_IMAGE)) {
+            state = 'partial';
+            continue;
+          }
+          knownCollections.add(collection.id);
+          collections.push(collection);
+          for (const screen of collection.screens) next.set(screen.id, { folder, index, digest: screen.digest });
+        }
+        status.push({ id, label, state });
+      } catch { status.push({ id, label, state: 'unavailable' }); }
+    }
+    readers = next;
+    return { folders: status, collections };
+  }
+
+  async function call(route: unknown, params: unknown): Promise<SourceResult<unknown>> {
+    if (!record(params)) return invalid;
+    try {
+      if (route === 'studio.image') {
+        if (!keys(params, ['id', 'digest']) || typeof params.id !== 'string' || params.id.length > 256
+          || typeof params.digest !== 'string' || !/^sha256:[a-f0-9]{64}$/u.test(params.digest)) return invalid;
+        const { id, digest } = params;
+        return await gate.shared<SourceResult<Uint8Array>>(async () => {
+          const item = readers.get(id);
+          if (!item || item.digest !== digest || await identity(item.folder.path) !== item.folder.identity) return stale;
+          const bytes = await item.index.read(id, digest);
+          if (bytes.byteLength > MAX_IMAGE || await identity(item.folder.path) !== item.folder.identity) return stale;
+          return { ok: true, value: bytes };
+        });
+      }
+      if (route === 'studio.choose') {
+        if (!keys(params, [])) return invalid;
+        if (choosing) return unavailable;
+        choosing = true;
+        try {
+          const selected = await choose();
+          if (selected === null) return { ok: true, value: null };
+          if (!isAbsolute(selected)) return unavailable;
+          const path = await realpath(selected);
+          const key = await identity(path);
+          return await gate.exclusive<SourceResult<ScreenLibrary>>(async () => {
+            const folders = parseFolders(await store.read());
+            const existing = folders.find(folder => folder.path === path || folder.identity === key);
+            if (existing && (existing.path !== path || existing.identity !== key)) return stale;
+            if (!existing) {
+              if (folders.length >= MAX_FOLDERS) return unavailable;
+              const label = Array.from({ length: MAX_FOLDERS }, (_, i) => `Folder ${i + 1}`)
+                .find(label => !folders.some(folder => folder.label === label))!;
+              folders.push({ id: randomUUID(), label, path, identity: key });
+              readers.clear();
+              await store.write({ version: 1, folders });
+            }
+            return { ok: true, value: await list(folders) };
+          });
+        } finally { choosing = false; }
+      }
+      if (route === 'studio.list' && keys(params, [])) {
+        return await gate.exclusive(async () => ({ ok: true as const, value: await list(parseFolders(await store.read())) }));
+      }
+      if (route === 'studio.forget' && keys(params, ['folderId']) && validId(params.folderId)) {
+        return await gate.exclusive<SourceResult<ScreenLibrary>>(async () => {
+          const previous = parseFolders(await store.read());
+          const folders = previous.filter(folder => folder.id !== params.folderId);
+          if (folders.length === previous.length) return stale;
+          readers.clear();
+          await store.write({ version: 1, folders });
+          return { ok: true, value: await list(folders) };
+        });
+      }
+      return invalid;
+    } catch { return unavailable; }
+  }
+  return { call };
+}

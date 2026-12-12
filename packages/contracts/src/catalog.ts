@@ -99,3 +99,49 @@ export interface SourceValues {
 }
 export type SourceResult<T> = { readonly ok: true; readonly value: T } | { readonly ok: false; readonly kind: 'invalid' | 'unavailable' | 'stale' };
 export interface SourceTransport { call<R extends keyof SourceParams>(route: R, params: SourceParams[R]): Promise<SourceResult<SourceValues[R]>> }
+
+/** Native-selected folders. File locations and directory handles stay in the main process. */
+export interface ScreenFolder {
+  readonly id: string;
+  readonly label: string;
+  readonly state: 'ready' | 'partial' | 'unavailable';
+}
+export interface BuildScreen {
+  /** Ephemeral read handle. The digest names the exact bytes observed during enumeration. */
+  readonly id: string;
+  /** Logical screen identity shared by successive builds of the same view. */
+  readonly key: string;
+  readonly title: string;
+  readonly route: string;
+  readonly build: string;
+  readonly revision?: string;
+  readonly width: number;
+  readonly height: number;
+  readonly bytes: number;
+  readonly digest: string;
+}
+export interface ScreenCollection {
+  readonly id: string;
+  readonly folderId: string;
+  readonly title: string;
+  readonly screens: readonly BuildScreen[];
+}
+export interface ScreenLibrary {
+  readonly folders: readonly ScreenFolder[];
+  readonly collections: readonly ScreenCollection[];
+}
+export interface ScreenLibraryParams {
+  readonly 'studio.list': Record<string, never>;
+  readonly 'studio.choose': Record<string, never>;
+  readonly 'studio.forget': { readonly folderId: string };
+  readonly 'studio.image': { readonly id: string; readonly digest: string };
+}
+export interface ScreenLibraryValues {
+  readonly 'studio.list': ScreenLibrary;
+  readonly 'studio.choose': ScreenLibrary | null;
+  readonly 'studio.forget': ScreenLibrary;
+  readonly 'studio.image': Uint8Array;
+}
+export interface ScreenLibraryTransport {
+  call<R extends keyof ScreenLibraryParams>(route: R, params: ScreenLibraryParams[R]): Promise<SourceResult<ScreenLibraryValues[R]>>;
+}
