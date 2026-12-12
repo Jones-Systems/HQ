@@ -16,13 +16,13 @@ import { openRunnerEvidence } from '../evidence-runner.mjs';
 import { journey } from './journey.mjs';
 
 const usage = 'node tests/acceptance/studio-layout/run.mjs --run HEAD_SHA --evidence PRIVATE_DIR '
-  + '[--repo BUILT_CHECKOUT] [--profiles desktop,narrow,reflow] [--desktop 1440x900] [--narrow 760x560] [--reduced-motion]';
+  + '[--repo BUILT_CHECKOUT] [--timing] [--profiles desktop,narrow,reflow] [--desktop 1440x900] [--narrow 760x560] [--reduced-motion]';
 
 function options(args) {
   const string = { type: 'string' };
   const { values, tokens } = parseArgs({ args, tokens: true, options: {
     run: string, evidence: string, repo: string, profiles: string, desktop: string, narrow: string,
-    'reduced-motion': { type: 'boolean' },
+    'reduced-motion': { type: 'boolean' }, timing: { type: 'boolean' },
   } });
   const { run: head, evidence: parent, repo = TOOL_REPO, profiles = 'desktop,narrow,reflow' } = values;
   const desktop = parseSize(values.desktop ?? '1440x900');
@@ -33,7 +33,7 @@ function options(args) {
     && [TOOL_REPO, repo].every(root => !contains(root, parent) && !contains(parent, root))
     && desktop.width >= 1000 && narrow.width < 1000 && names.length === new Set(names).size
     && names.every(name => ['desktop', 'narrow', 'reflow'].includes(name)), usage);
-  return { repo, head, parent, cases: names.map(name => ({
+  return { repo, head, parent, timing: values.timing, cases: names.map(name => ({
     name, size: name === 'desktop' ? desktop : narrow, theme: name === 'desktop' ? 'light' : 'dark',
     reduced: name !== 'desktop' || Boolean(values['reduced-motion']), textScale: name === 'reflow' ? 2 : 1,
   })) };
@@ -69,8 +69,11 @@ function summary(report) {
   for (const run of report.runs) {
     lines.push([run.name, run.outcome, 'launch', run.launchMs ?? '?', 'ms'].join(' '));
     for (const item of run.views) {
-      lines.push([item.id, item.png ?? '-', 'ready/stable ms', item.firstMs ?? '-', item.stableMs ?? '-',
-        ...(item.notes ?? []), item.error ?? ''].join(' ').trim());
+      const times = item.visit
+        ? [item.visit, 'invocation to click/usable/stable ms', item.invocationToDispatchMs?.toFixed(1) ?? '-',
+          item.firstMs?.toFixed(1) ?? '-', item.stableMs?.toFixed(1) ?? '-', 'click to usable ms', item.dispatchToUsableMs?.toFixed(1) ?? '-']
+        : [item.png ?? '-', 'ready/stable ms', item.firstMs ?? '-', item.stableMs ?? '-'];
+      lines.push([item.id, ...times, ...(item.notes ?? []), item.error ?? ''].join(' ').trim());
     }
     for (const block of run.blocked) lines.push('Blocked ' + block.group + ' ' + block.reason);
     if (run.console?.length) lines.push('Renderer diagnostics in report.json');
@@ -81,7 +84,7 @@ function summary(report) {
   return lines.join('\n') + '\n';
 }
 
-async function runMatrix({ repo, head, parent, cases }) {
+async function runMatrix({ repo, head, parent, cases, timing }) {
   assert.equal(process.version, 'v24.19.0');
   process.umask(0o077);
   // Only the CLI process and its children inherit this environment. Dev preview supplies the private home and profile.
@@ -98,7 +101,7 @@ async function runMatrix({ repo, head, parent, cases }) {
   const renderer = pathToFileURL(desktopRenderer(repo)).href;
   const started = performance.now();
   const report = {
-    schema: 'hq.studio-layout/v1', startedAt: new Date().toISOString(), candidate, driver, cases,
+    schema: timing ? 'hq.studio-entry-timing/v1' : 'hq.studio-layout/v1', startedAt: new Date().toISOString(), candidate, driver, cases,
     platform: process.platform, node: process.version, outcome: 'failed', runs: [],
   };
   const controller = new AbortController();
@@ -171,7 +174,7 @@ async function runMatrix({ repo, head, parent, cases }) {
           item.png = name;
           item.sha256 = createHash('sha256').update(bytes).digest('hex');
         }
-        await journey({ session, run, renderer, capture, guard });
+        await journey({ session, run, renderer, capture, guard, timing });
         assert.equal(await profileIdentity(session.runtimeRoot), identity);
         assert.deepEqual(await session.ledger(), { work: [], social: [] });
         run.console = (await session.errors()).entries;

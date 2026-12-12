@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { BUSY } from '../../../tools/dev-preview/config.mjs';
 import { findInPage } from '../../../tools/dev-preview/page.mjs';
 import { until } from '../runtime.mjs';
-import { bindPage, measure } from './measure.mjs';
+import { armClick, bindPage, measure } from './measure.mjs';
 
 const offer = '.hqp-gallery .hqp-sample-offer button';
 const tile = '[data-hqd-sample] .hqp-tile[aria-label="Larkspur Tea Co. (sample)"]';
@@ -51,7 +51,7 @@ function annotate(item, run) {
   if (run.textScale === 2 && (!stable.text || Math.abs(stable.text.applied - 2 * stable.text.base) > .1)) flag('text-scale');
 }
 
-export async function journey({ session, run, renderer, capture, guard }) {
+export async function journey({ session, run, renderer, capture, guard, timing }) {
   const evaluate = (fn, ...args) => session.eval('(' + fn + ')(...' + JSON.stringify(args) + ')');
   await session.wait({ selector: offer, timeout: 12_000 });
   run.timeOrigin = await evaluate(bindPage, { renderer, textScale: run.textScale });
@@ -75,10 +75,14 @@ export async function journey({ session, run, renderer, capture, guard }) {
       throw error;
     }
   }
-  async function click(selector, text) {
+  async function click(selector, text, observation) {
     const spec = { selector, text };
     const found = await read(findInPage, { ...spec, act: true });
     requireState(found.count === 1 && !found.disabled && found.hit, 'Unavailable ' + (text || selector) + ' ' + JSON.stringify(found));
+    if (observation) {
+      guard();
+      await session.eval('(' + armClick + ')(' + measure + ',' + JSON.stringify(observation) + ')');
+    }
     await session.click(spec);
   }
 
@@ -113,13 +117,17 @@ export async function journey({ session, run, renderer, capture, guard }) {
     item.beforeScroll = scroll;
     await action();
     Object.assign(item, await read(measure, { triggered, ready, busy: BUSY.selectors.join(','), ...options }));
+    await inspect(item);
+  }
+
+  async function inspect(item) {
     const state = await session.pageState();
     assert.deepEqual([state.viewport, state.scheme, state.theme, state.reducedMotion], [run.size, run.theme, run.theme, run.reduced]);
     run.media = { size: state.viewport, scheme: state.scheme, theme: state.theme, reduced: state.reducedMotion };
     await read(() => true);
     annotate(item, run);
-    await capture(item);
-    requireState(item.first && (item.stable || item.last), 'Did not reach ' + id);
+    if (!timing) await capture(item);
+    requireState(item.first && (item.stable || item.last), 'Did not reach ' + item.id);
   }
 
   // Continue independent sections after a known UI miss. Transport, isolation and evidence errors stop the session.
@@ -133,18 +141,21 @@ export async function journey({ session, run, renderer, capture, guard }) {
       const item = run.views.length > length ? run.views.at(-1) : null;
       if (item) item.error = error.message;
       await read(() => true);
-      if (!item?.png) {
+      if (!timing && !item?.png) {
         block.id = 'blocked-' + name;
         await capture(block);
       }
     }
   }
 
-  async function navigate(section) {
+  async function destinationFor(section, openSheet) {
     if (run.size.width < 1000) {
-      await click(toggle);
-      await waitFor(() => visible(sheet + ' .hq-nav-destination'), 'navigation sheet');
-      await session.settle({ timeout: 1500 });
+      if (openSheet) await openSheet();
+      else {
+        await click(toggle);
+        await waitFor(() => visible(sheet + ' .hq-nav-destination'), 'navigation sheet');
+        await session.settle({ timeout: 1500 });
+      }
     }
     const destination = '.hq-nav-destination[data-hq-nav-id="section:' + section + '"]';
     if (section === 'components' && !(await visible(destination))) {
@@ -152,14 +163,59 @@ export async function journey({ session, run, renderer, capture, guard }) {
       await waitFor(() => visible(destination), 'Inspiration destinations');
       await session.settle({ timeout: 1500 });
     }
-    await click(destination);
+    return destination;
   }
+  const navigate = async section => click(await destinationFor(section));
 
   async function dismiss(selector, expected) {
     await key('Escape');
     await waitFor(async () => !await visible(selector), 'close ' + selector);
     await waitFor(expected ?? restored, 'focus return from ' + selector);
     run.keyboard.at(-1).returnedFrom = selector;
+  }
+
+  if (timing) {
+    async function entry(visit, id, selector, ready, options, text) {
+      const item = { id, visit, selector, ready, ...options, notes: [] };
+      run.views.push(item);
+      await click(selector, text, { selector, ready, busy: BUSY.selectors.join(','), ...options });
+      Object.assign(item, await read(() => window[Symbol.for('hq.studio-layout')].takeClick()));
+      await inspect(item);
+    }
+    const projects = visit => entry(visit, 'projects', offer, tile, { images: tile + ' img' }, 'Explore the sample workspace');
+    await group('sample', () => projects('fresh'));
+    if (run.blocked.length) return;
+    for (const visit of ['fresh', 'repeat']) {
+      async function section(name, id, ready, options) {
+        await group(visit + '-' + id, async () => {
+          const selector = await destinationFor(name, async () => {
+            await entry(visit, 'sheet-' + id, toggle, sheet + ' .hq-nav-destination');
+            requireState(await focused(sheet + ' [data-rail-item=design]'), 'Sheet did not focus Design');
+          });
+          await entry(visit, id, selector, ready, { ...options, absent: sheet });
+        });
+      }
+      if (visit === 'repeat') await section('projects', 'projects-return', tile, { images: tile + ' img' });
+      await section('canvas', 'canvas', '.hq-canvas-toolbar button[aria-label="Fit all"]',
+        { content: [canvas + '[data-node-id]'], images: canvasImages });
+      await section('flows', 'flow-player', '[data-player][data-current] button[data-player-next]',
+        { content: [stage + ' [data-screen]'], images: stage + ' img' });
+      await section('compare', 'compare-strip', compare, {
+        label: 'Before / after', images: '.cmp-strip img', minimum: 2,
+        content: ['.cmp-strip [data-role=baseline][data-version-id="larkspur-tea-co-home-first-pass"]',
+          '.cmp-strip [data-role=candidate][data-version-id="larkspur-tea-co-home-bolder-hero"]'],
+      });
+      await section('components', 'components', '.hqc-library input[type=search]',
+        { content: [held, '.hqc-lib-item', '.hqc-controls'], subject: '.hqc-controls' });
+    }
+    // A rail return keeps the sample alive. Repeat the original offer separately to include sample creation.
+    await group('repeat-sample', async () => {
+      await click('[data-hqd-sample] button', 'Leave sample');
+      await waitFor(() => visible(offer), 'sample offer');
+      await projects('repeat');
+    });
+    await read(() => true);
+    return;
   }
 
   await group('sample', () => view('projects', () => click(offer, 'Explore the sample workspace'), tile, { images: tile + ' img' }));

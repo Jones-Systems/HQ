@@ -42,7 +42,36 @@ form controls using temporary renderer styles, including newly mounted text.
 It excludes capture artwork, SVG and generated text. This stress case cannot
 qualify OS font settings or page zoom. Only its results include this intervention.
 
-## What to inspect
+## Entry timing
+
+To compare two built revisions, use the same driver and options for each run.
+Set BUILT_CHECKOUT to the absolute path of the checkout at HEAD_SHA.
+
+~~~sh
+node tests/acceptance/studio-layout/run.mjs --timing --repo "$BUILT_CHECKOUT" --run "$HEAD_SHA" --evidence "$EVIDENCE_PARENT"
+~~~
+
+`--timing` uses the same profiles and guards and takes no screenshots. Each
+profile visits the sample gallery, populated Canvas, Flow Player, the two Home
+versions in Compare and the held Components preview. It repeats the rail
+journey in the same renderer and sample. `projects-return` measures the gallery
+revisit. The final `projects` row measures rebuilding the sample via the
+original offer after Leave sample. Each narrow sheet opening has its own
+`sheet-*` row. Destination timings exclude sheet and disclosure setup.
+
+Read `runs[].views[]` in `report.json` (`hq.studio-entry-timing/v1`) by `id`
+and `visit` (`fresh` or `repeat`). On the renderer clock, `firstMs` and
+`stableMs` start just before invoking dev-preview click after pointer preflight.
+`invocationToDispatchMs` ends at capture of the trusted click on the requested
+target. `dispatchToUsableMs` and `dispatchToStableMs` start at that capture.
+The first usable frame requires an enabled, visible control whose center
+receives pointer input, with the expected sample content present. Stability
+also requires the layout checks below, including the 160 ms observation window.
+These are frame samples. They do not measure pixel presentation or set a speed
+threshold. Check missing measurements, findings and the closure receipt before
+comparing runs.
+
+## What to inspect in the default matrix
 
 The printed evidence directory contains viewport PNGs, a concise runtime.log,
 detailed report.json, build-inventory.json and the acceptance writer's closure
