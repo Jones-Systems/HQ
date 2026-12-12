@@ -1,12 +1,22 @@
-import { createHash } from 'node:crypto';
 import type { JonesFenceOutcome, JonesHandoff, JonesIdentity, JonesLookupOutcome, JonesModel, JonesReceipt, JonesSendOutcome } from '@hq/contracts/jones-code';
 import { record, keys } from '../services.js';
+import { environmentIdentity, hash, jonesId, timestamp } from './identity.js';
 import type { JsonStore } from './storage.js';
 import type { McpClient } from './wire.js';
-export interface Binding { readonly locator: string; readonly label: string; readonly mode: 'existing-thread' | 'new-thread'; readonly projectId: string; readonly threadId?: string; readonly identity: JonesIdentity; readonly model: JonesModel | null }
+export { hash } from './identity.js';
+export interface Binding {
+  readonly locator: string;
+  readonly label: string;
+  readonly mode: 'existing-thread' | 'new-thread';
+  readonly projectId: string;
+  readonly projectCreatedAt?: string;
+  readonly threadId?: string;
+  readonly threadCreatedAt?: string;
+  readonly identity: JonesIdentity;
+  readonly model: JonesModel | null;
+}
 export interface LedgerEntry { readonly idempotencyKey: string; readonly mode: Binding['mode']; readonly locator: string; readonly wireDigest: string; readonly sessionLabel: string; readonly handoff: JonesHandoff; readonly baseline: number; readonly receipt?: JonesReceipt; readonly runId?: string; readonly threadId?: string }
 export type Ledger = Readonly<Record<string, LedgerEntry>>;
-export const hash = (value: string) => createHash('sha256').update(value).digest('hex');
 export function canonical(value: unknown): string {
   if (value === null || typeof value === 'boolean' || typeof value === 'string') return JSON.stringify(value);
   if (typeof value === 'number' && Number.isFinite(value)) return JSON.stringify(value);
@@ -28,6 +38,10 @@ const initialStates = ['not_requested', 'accepted', 'rejected', 'pending', 'unkn
 const preparationStates = ['not_applicable', 'left_preparation', 'in_progress', 'unscheduled', 'unknown_effect'];
 const runStates = ['queued', 'preparing', 'starting', 'running', 'waiting', 'completed', 'failed', 'cancelled', 'interrupted', 'rolled_back'];
 function nullableId(value: unknown): boolean { return value === null || text(value); }
+function matchesThread(binding: Binding, thread: unknown): boolean {
+  return record(thread) && thread.threadId === binding.threadId && thread.projectId === binding.projectId
+    && timestamp(binding.threadCreatedAt) && thread.createdAt === binding.threadCreatedAt;
+}
 function modelSelection(value: unknown): value is { instanceId: string; model: string } { return record(value) && text(value.instanceId, 120) && text(value.model, 120); }
 function validLaunchReply(value: unknown, binding: Binding): value is Record<string, unknown> {
   return record(value) && text(value.threadId) && value.projectId === binding.projectId && modelSelection(value.modelSelection)
@@ -66,7 +80,8 @@ export function createReceiver(options: { client: () => Promise<McpClient>; sess
     return receipt(entry, binding, `jcl1:${value.threadId}`, accepted, model, accepted ? undefined : `initialMessage=${value.initialMessage}; preparation=${value.preparation}${value.threadDeleted ? '; thread deleted' : ''}`);
   }
   async function readThread(client: McpClient, threadId: string, afterPosition?: number) {
-    const value = await client.call('t3_thread_read', { threadId, view: 'messages', limit: 100, runLimit: 50, maxCharsPerItem: 50000, ...(afterPosition === undefined ? {} : { afterPosition }) });
+    const value = await client.call('t3_thread_read', { threadId, view: 'messages', limit: 100, runLimit: 50,
+      maxCharsPerItem: afterPosition === undefined ? 256 : 50000, ...(afterPosition === undefined ? {} : { afterPosition }) });
     if (!record(value) || !record(value.thread) || value.thread.threadId !== threadId || !Array.isArray(value.items) || value.items.length > 100 || !Array.isArray(value.recentRuns) || value.recentRuns.length > 50 || typeof value.hasMore !== 'boolean') throw Error('Thread read unavailable');
     return value;
   }
@@ -79,6 +94,7 @@ export function createReceiver(options: { client: () => Promise<McpClient>; sess
   async function existingLookup(entry: LedgerEntry, binding: Binding, client: McpClient): Promise<JonesLookupOutcome> {
     const threadId = binding.threadId!;
     const result = await readThread(client, threadId, entry.baseline);
+    if (binding.threadCreatedAt !== undefined && !matchesThread(binding, result.thread)) throw Error('Existing thread changed');
     if (result.hasMore) return { kind: 'unavailable', detail: 'Timeline suffix exceeds bound' };
     const items = result.items as unknown[];
     const matches = items.filter(item => record(item) && item.sourceThreadId === threadId && item.visibility === 'local' && item.type === 'user_message' && typeof item.text === 'string' && item.text.startsWith(`${marker(entry)}\n`));
@@ -99,8 +115,10 @@ export function createReceiver(options: { client: () => Promise<McpClient>; sess
     async identify(locator: string): Promise<JonesIdentity> {
       const binding = await options.binding(locator), client = await options.client();
       const value = await client.call('t3_environment_read', {});
-      if (!record(value) || !text(value.environmentId) || `jones:${hash(String(value.environmentId)).slice(0, 32)}` !== binding.identity.hostId) throw Error('Receiver identity changed');
-      if (binding.mode === 'existing-thread') await readThread(client, binding.threadId!);
+      const identity = environmentIdentity(value);
+      if (identity.hostId !== binding.identity.hostId || identity.fingerprint !== binding.identity.fingerprint) throw Error('Receiver identity changed');
+      if (binding.mode === 'existing-thread' && (!jonesId(binding.threadId)
+        || !matchesThread(binding, (await readThread(client, binding.threadId)).thread))) throw Error('Existing thread changed');
       return binding.identity;
     },
     async send(locator: string, handoff: JonesHandoff): Promise<JonesSendOutcome> {
@@ -111,7 +129,9 @@ export function createReceiver(options: { client: () => Promise<McpClient>; sess
       if (binding.mode === 'existing-thread' && canonical(handoff.destination.model) !== canonical(binding.model)) return { kind: 'rejected', reason: 'Pinned model differs from bound receiver' };
       let baseline = 0;
       if (binding.mode === 'existing-thread') {
-        const observed = await readThread(client, binding.threadId!); const thread = observed.thread as Record<string, unknown>;
+        if (!jonesId(binding.threadId) || !jonesId(binding.projectId) || !timestamp(binding.threadCreatedAt)) return { kind: 'rejected', reason: 'Existing thread needs an exact binding' };
+        const observed = await readThread(client, binding.threadId); const thread = observed.thread as Record<string, unknown>;
+        if (!matchesThread(binding, thread)) return { kind: 'rejected', reason: 'Existing thread identity could not be verified' };
         if (binding.model && (thread.providerInstanceId !== binding.model.provider || thread.model !== binding.model.model)) return { kind: 'rejected', reason: 'Observed model changed' };
         baseline = Math.max(0, ...(observed.items as unknown[]).map(item => record(item) && Number.isSafeInteger(item.position) ? Number(item.position) : 0));
       }
@@ -126,7 +146,7 @@ export function createReceiver(options: { client: () => Promise<McpClient>; sess
       const value = await client.call(binding.mode === 'new-thread' ? 't3_thread_launch' : 't3_thread_send', binding.mode === 'new-thread'
         ? { clientRequestId: entry.idempotencyKey, projectId: binding.projectId, title: `HQ handoff ${handoff.packet.packetId}`.slice(0, 256), message,
           ...(handoff.destination.model ? { modelSelection: { instanceId: handoff.destination.model.provider, model: handoff.destination.model.model } } : {}) }
-        : { threadId: binding.threadId, message, mode: 'queue', clientRequestId: entry.idempotencyKey });
+        : { threadId: binding.threadId, expectedThreadCreatedAt: binding.threadCreatedAt, message, mode: 'queue', clientRequestId: entry.idempotencyKey });
       if (record(value) && typeof value.code === 'string') { if ((binding.mode === 'new-thread' ? rejectionCodes : existingRejectionCodes).has(value.code)) return { kind: 'rejected', reason: value.code }; throw Error('Unknown send effect'); }
       let result: JonesReceipt, runId: string | undefined, threadId: string;
       if (binding.mode === 'new-thread') { if (!validLaunchReply(value, binding)) throw Error('Unknown launch response'); result = launched(value, entry, binding); runId = record(value) && text(value.runId) ? String(value.runId) : undefined; threadId = String((value as Record<string, unknown>).threadId); }
@@ -174,6 +194,7 @@ export function createReceiver(options: { client: () => Promise<McpClient>; sess
         const { entry, binding, client } = await context(locator, key);
         if (entry.handoff.dispatchId !== query.dispatchId || entry.handoff.attemptId !== query.attemptId || entry.receipt?.receiptId !== query.receiptId || !entry.runId || !entry.threadId) return { kind: 'none-yet' as const };
         const result = await readThread(client, entry.threadId, entry.baseline);
+        if (binding.mode === 'existing-thread' && binding.threadCreatedAt !== undefined && !matchesThread(binding, result.thread)) throw Error('Existing thread changed');
         if (result.hasMore) throw Error('Evidence suffix overflow');
         const items = (result.items as unknown[]).filter(item => record(item) && item.runId === entry.runId && item.sourceThreadId === entry.threadId && item.visibility === 'local' && item.type === 'assistant_message' && typeof item.text === 'string' && !item.textTruncated);
         const summary = items.map(item => String((item as Record<string, unknown>).text)).join('\n').slice(0, 2000);

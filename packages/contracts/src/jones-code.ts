@@ -15,6 +15,27 @@ export interface JonesDescriptor { readonly kind: 'jones-code'; readonly label: 
 export interface JonesDestination { readonly deliveryQualified: boolean; readonly deliveryReason: string; readonly destinationId: Id<'DestinationId'>; readonly label: string; readonly endpoint: { readonly transport: 'jones-code'; readonly locator: string }; readonly mode: 'existing-thread' | 'new-thread'; readonly identity: JonesIdentity; readonly threadRef?: Id<'ThreadRef'>; readonly model?: JonesModel; readonly freshness: { readonly status: 'fresh' | 'stale'; readonly lastSuccessAt: string | null; readonly generation: number }; readonly status: 'reachable' | 'unknown' }
 export interface JonesStatus { readonly state: 'not-configured' | 'needs-authorization' | 'authorizing' | 'connected' | 'unavailable'; readonly descriptor: JonesDescriptor; readonly destinations: readonly JonesDestination[]; readonly profiles?: readonly { readonly token: string; readonly label: string; readonly active: boolean }[] }
 export interface JonesSelection { readonly token: string; readonly label: string; readonly kind: 'project' | 'thread' }
+/** Display metadata only. Recheck the opaque token immediately before using the link. */
+export type JonesReviewTarget = {
+  readonly token: string;
+  readonly title: string;
+  readonly projectLabel: string;
+  readonly environmentLabel: string;
+  readonly threadCreatedAt: string;
+  readonly link: `t3-thread://v2/${string}/${string}`;
+} & (
+  | { readonly kind: 'dispatcher'; readonly slotRevision: number; readonly slotStatus: 'ready' | 'routing' }
+  | { readonly kind: 'thread'; readonly slotRevision: null; readonly slotStatus: null }
+);
+export interface JonesReviewTargets {
+  readonly environmentLabel: string;
+  readonly dispatcher: Extract<JonesReviewTarget, { kind: 'dispatcher' }> | null;
+  readonly dispatcherStatus: 'ready' | 'routing' | 'unbound' | 'needs_reset' | 'unavailable' | 'not-requested';
+  readonly threads: readonly Extract<JonesReviewTarget, { kind: 'thread' }>[];
+  /** Saved projects are choices for listThreads only. They cannot receive a review. */
+  readonly projects: readonly JonesSelection[];
+  readonly unavailableCount: number;
+}
 export interface JonesParams {
   readonly 'jonesCode.selectProfile': { readonly token: string };
   readonly 'jonesCode.status': Record<string, never>;
@@ -28,6 +49,10 @@ export interface JonesParams {
   readonly 'jonesCode.fence': { readonly locator: string; readonly idempotencyKey: string };
   readonly 'jonesCode.readEvidence': { readonly locator: string; readonly dispatchId: Id<'DispatchId'>; readonly attemptId: Id<'AttemptId'>; readonly idempotencyKey: string; readonly receiptId: Id<'ReceiptId'> };
   readonly 'jonesCode.listThreads': { readonly token: string };
+  /** Omit threadToken for the active profile's Dispatcher and saved destinations.
+   * Supply a thread choice from listThreads to resolve only that exact thread. */
+  readonly 'jonesCode.reviewTargets': { readonly threadToken?: string };
+  readonly 'jonesCode.verifyReviewTarget': { readonly token: string };
 }
 export interface JonesValues {
   readonly 'jonesCode.selectProfile': JonesStatus;
@@ -36,6 +61,8 @@ export interface JonesValues {
   readonly 'jonesCode.send': JonesSendOutcome; readonly 'jonesCode.lookup': JonesLookupOutcome; readonly 'jonesCode.fence': JonesFenceOutcome;
   readonly 'jonesCode.readEvidence': { readonly kind: 'found'; readonly documents: readonly unknown[] } | { readonly kind: 'none-yet' } | { readonly kind: 'unavailable'; readonly detail: string };
   readonly 'jonesCode.listThreads': readonly JonesSelection[];
+  readonly 'jonesCode.reviewTargets': JonesReviewTargets;
+  readonly 'jonesCode.verifyReviewTarget': JonesReviewTarget;
 }
 export type JonesResult<T> = { readonly ok: true; readonly value: T } | { readonly ok: false; readonly kind: 'invalid' | 'unavailable' | 'unknown'; readonly reason?: string };
 export interface JonesTransport { call<R extends keyof JonesParams>(route: R, params: JonesParams[R]): Promise<JonesResult<JonesValues[R]>> }

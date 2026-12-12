@@ -18,3 +18,22 @@ it('invalidates authorization on 401 and makes no consent or retry call', async 
   await expect(client.call('t3_project_list', {})).rejects.toThrow('needs-authorization'); expect(fetcher).toHaveBeenCalledTimes(1); expect(unauthorized).toHaveBeenCalledOnce();
 });
 it('bounds response bytes regardless of missing content-length', async () => { await expect(boundedResponse(new Response('a'.repeat(20)), 10)).rejects.toThrow('oversized'); });
+it('reads the public descriptor without a tools inventory and refuses apparently valid data in MCP errors', async () => {
+  const methods: string[] = [];
+  const fetcher = vi.fn(async (url: URL, init: RequestInit) => {
+    if (url.pathname === '/.well-known/t3/environment') {
+      expect(init.headers).toBeUndefined();
+      return Response.json({ environmentId: 'fixture' });
+    }
+    const request = JSON.parse(String(init.body));
+    methods.push(request.method);
+    if (request.method === 'notifications/initialized') return new Response(null, { status: 202 });
+    const structuredContent = request.params.name === 't3_thread_send' ? { code: 'thread_not_sendable' } : { environmentId: 'fixture' };
+    return Response.json({ jsonrpc: '2.0', id: request.id, result: request.method === 'initialize' ? {} : { isError: true, structuredContent } });
+  });
+  const client = createMcpClient({ base: 'https://fixture.example/', token: async () => 'synthetic', unauthorized: vi.fn(), fetch: fetcher as typeof fetch });
+  expect(await client.inspect!({ descriptorOnly: true, signal: new AbortController().signal })).toMatchObject({ descriptor: { environmentId: 'fixture' } });
+  await expect(client.call('t3_environment_read', {})).rejects.toThrow('MCP tool unavailable');
+  expect(await client.call('t3_thread_send', {})).toEqual({ code: 'thread_not_sendable' });
+  expect(methods).toEqual(['initialize', 'notifications/initialized', 'tools/call', 'tools/call']);
+});
