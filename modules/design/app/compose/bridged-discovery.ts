@@ -9,6 +9,8 @@ import { hostId, isoFromMs, type CacheStoragePort, type ClockPort, type HostId, 
 import { TEXT_FORMAT } from '../storage/index.ts';
 import { CACHED_TAG, SAMPLE_TAG, SYNTHETIC_TAG } from './labels.ts';
 import { createCachedCatalogReadPort, type CachedCatalogReadPort } from './catalog-read-port.ts';
+import type { InteractiveCatalogPort } from './runtime-ports.ts';
+import { composeEnrolledCatalog } from './enrolled-catalog-service.ts';
 
 const clock: ClockPort = { now: () => Date.now(), setTimeout: (fn, ms) => globalThis.setTimeout(fn, ms),
   clearTimeout: (handle) => globalThis.clearTimeout(handle as ReturnType<typeof setTimeout>) };
@@ -32,28 +34,14 @@ export type InjectedDiscoverySource = {
   adapter: SourceAdapter;
 };
 
-export async function createBridgedDiscovery(transport: DesignServiceTransport | undefined = globalThis.window?.hqServices?.design,
-  options: { sources?: readonly InjectedDiscoverySource[] } = {}) {
-  const sources = options.sources?.map((source) => ({ ...source })) ?? [];
-  if (sources.length > 8) throw new Error('At most eight synthetic discovery sources may be injected.');
-  const adapterKeys = new Set(['local']);
-  const hostIds = new Set<HostId>([LOCAL_HOST_ID]);
-  for (const source of sources) {
-    if (source.adapter.qualification !== 'fake') throw new Error('Injected discovery sources must use fake adapters.');
-    if (adapterKeys.has(source.adapterKey)) throw new Error('Injected discovery adapter keys must be unique and not local.');
-    hostId(source.hostId);
-    if (hostIds.has(source.hostId)) throw new Error('Injected discovery host IDs must be unique and not local.');
-    adapterKeys.add(source.adapterKey);
-    hostIds.add(source.hostId);
-  }
-  if (!transport) throw new Error('Project folders require the desktop catalog connection.');
+function localBridge(transport: DesignServiceTransport | undefined, afterWrite?: () => Promise<unknown> | undefined) {
   async function call<R extends DesignServiceRoute>(route: R, params: DesignServiceParams[R]): Promise<DesignServiceValues[R]> {
-    const result = await transport!.call(route, params);
+    if (!transport) throw new Error('Project folders require the desktop catalog connection.');
+    const result = await transport.call(route, params);
     if (!result.ok) throw new Error(`Project catalog: ${result.kind}`);
     return result.value;
   }
   const scope = (key: string) => { if (key !== CATALOG_CACHE_KEY) throw new Error('Unsupported catalog cache key'); };
-  let catalogReader: CachedCatalogReadPort | undefined;
   const cache: CacheStoragePort = {
     namespace: 'cache',
     async readDocument(key) {
@@ -70,7 +58,7 @@ export async function createBridgedDiscovery(transport: DesignServiceTransport |
     async writeDocument(key, text) {
       scope(key);
       await call('cache.put', { key: CATALOG_CACHE_KEY, value: { format: TEXT_FORMAT, text } });
-      await catalogReader?.reload();
+      await afterWrite?.();
     },
     // Preview blobs are not persisted through the document-only cache capability.
     async readBlob() { return null; },
@@ -82,6 +70,35 @@ export async function createBridgedDiscovery(transport: DesignServiceTransport |
     snapshot: async () => call('catalog.snapshot', {}),
     preview: async (ref) => call('catalog.preview', { ref }),
   });
+  return { call, cache, adapter, clock };
+}
+
+/** The durable workspace passes its registry directly. It never supplies fixture adapters. */
+export async function createEnrolledDiscovery(enrolled: InteractiveCatalogPort,
+  transport: DesignServiceTransport | undefined = globalThis.window?.hqServices?.design) {
+  return composeEnrolledCatalog(localBridge(transport), enrolled);
+}
+
+export async function createBridgedDiscovery(transport: DesignServiceTransport | undefined = globalThis.window?.hqServices?.design,
+  options: { sources?: readonly InjectedDiscoverySource[]; enrolled?: InteractiveCatalogPort } = {}) {
+  const sources = options.sources?.map((source) => ({ ...source })) ?? [];
+  if (options.enrolled) {
+    if (sources.length) throw new Error('Enrolled catalogs cannot use synthetic discovery sources.');
+    return createEnrolledDiscovery(options.enrolled, transport);
+  }
+  if (sources.length > 8) throw new Error('At most eight synthetic discovery sources may be injected.');
+  const adapterKeys = new Set(['local']);
+  const hostIds = new Set<HostId>([LOCAL_HOST_ID]);
+  for (const source of sources) {
+    if (source.adapter.qualification !== 'fake') throw new Error('Injected discovery sources must use fake adapters.');
+    if (adapterKeys.has(source.adapterKey)) throw new Error('Injected discovery adapter keys must be unique and not local.');
+    hostId(source.hostId);
+    if (hostIds.has(source.hostId)) throw new Error('Injected discovery host IDs must be unique and not local.');
+    adapterKeys.add(source.adapterKey);
+    hostIds.add(source.hostId);
+  }
+  let catalogReader: CachedCatalogReadPort | undefined;
+  const { call, cache, adapter } = localBridge(transport, () => catalogReader?.reload());
   let roots: readonly CatalogRoot[] = await call('catalog.roots', {});
   const clear = () => cache.writeDocument(CATALOG_CACHE_KEY, serializeCatalogCache(EMPTY_CATALOG, isoFromMs(clock.now())));
   if (roots.length === 0) await clear();
