@@ -157,6 +157,9 @@ export function DraftEditor({ session, state, draft, newId, destinationOffer = n
       {destination.kind === 'existing-thread'
         ? <p>{destination.label}</p>
         : <p className="hqr-muted">No destination chosen yet. Without one, Runs cannot send or simulate this request.</p>}
+      {destination.kind === 'existing-thread' && !destinationOffer && !state.sends.length &&
+        <GuardedButton variant="ghost" unavailable={hold}
+          onClick={() => { session.edit({ type: 'set-destination', destination: { kind: 'unassigned' } }); }}>Clear destination</GuardedButton>}
       {destinationOffer && (offered
         ? <GuardedButton variant="ghost" unavailable={hold}
           onClick={() => { session.edit({ type: 'set-destination', destination: { kind: 'unassigned' } }); }}>Clear destination</GuardedButton>

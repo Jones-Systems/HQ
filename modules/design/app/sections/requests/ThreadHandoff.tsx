@@ -1,23 +1,25 @@
 import { useEffect, useRef, useState } from 'react';
 import { Button, Dialog, InlineNotice, Portal, Select } from '@hq/ui';
 import type { JonesReviewTarget, JonesReviewTargets, JonesSelection } from '@hq/contracts/jones-code';
-import type { RequestDraft } from '../../../requests/src/contract.ts';
+import { reviewedDestination, type ReviewFlags } from '../../compose/review-destination.ts';
+import type { DecisionPacket, RequestDraft } from '../../../requests/src/contract.ts';
 import type { RequestSession } from '../../../requests/src/session.ts';
-import { frozenCopy, handoffHold, prepareHandoff, reviewMessage, type HandoffInput, type HandoffResult } from './handoff.ts';
+import { frozenCopy, handoffHold, prepareForRuns, prepareHandoff, reviewMessage, type HandoffInput, type HandoffResult } from './handoff.ts';
 import './thread-handoff.css';
 
 export type ReviewHost = Pick<HandoffInput, 'port' | 'name' | 'content'>;
-interface Props { host: ReviewHost; session: RequestSession; draft: RequestDraft }
+interface Props { host: ReviewHost; session: RequestSession; draft: RequestDraft; onPrepared?: (packet: DecisionPacket) => void }
 
 export function ThreadHandoff(props: Props) {
   const [reviewing, setReviewing] = useState(false);
+  const [flags, setFlags] = useState<ReviewFlags>({ external: false, destructive: false });
   const hold = handoffHold(props.session, props.draft);
   return <div className="hqd-share">
     <span>{hold ?? 'Private until you choose what to copy.'}</span>
     <Button size="sm" variant="secondary" aria-disabled={!!hold} onClick={() => { if (!hold) setReviewing(true); }}>
       Review handoff
     </Button>
-    {reviewing && <Review {...props} close={() => setReviewing(false)} />}
+    {reviewing && <Review {...props} flags={flags} setFlags={setFlags} close={() => setReviewing(false)} />}
   </div>;
 }
 
@@ -43,7 +45,9 @@ const unavailable: Record<JonesReviewTargets['dispatcherStatus'], string> = {
   routing: 'Dispatcher is routing. Refresh when it’s ready. The downstream coding thread is unknown.',
 };
 
-function Review({ host, session, draft, close }: Props & { close: () => void }) {
+function Review({ host, session, draft, close, flags, setFlags, onPrepared }: Props & {
+  close: () => void; flags: ReviewFlags; setFlags: (flags: ReviewFlags) => void;
+}) {
   const [targets, setTargets] = useState<JonesReviewTargets | null>(null);
   const [target, select] = useState<JonesReviewTarget | null>(null);
   const [browsing, setBrowsing] = useState(false);
@@ -51,8 +55,7 @@ function Review({ host, session, draft, close }: Props & { close: () => void }) 
   const [project, setProject] = useState('');
   const [threads, setThreads] = useState<readonly JonesSelection[]>([]);
   const [thread, setThread] = useState('');
-  const [external, setExternal] = useState(false);
-  const [destructive, setDestructive] = useState(false);
+  const { external, destructive } = flags;
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(true);
   const [attempt, setAttempt] = useState(0);
@@ -62,7 +65,7 @@ function Review({ host, session, draft, close }: Props & { close: () => void }) 
   const mounted = useRef(false);
   const generation = useRef(0);
   const { port } = host;
-  const flags = { external, destructive };
+  const delivery = target && onPrepared ? reviewedDestination(target, flags) : null;
   const hold = handoffHold(session, draft);
   const frozen = frozenCopy(session, draft);
   const suggested = suggestion(targets);
@@ -129,14 +132,20 @@ function Review({ host, session, draft, close }: Props & { close: () => void }) 
 
   const destinationNeeded = (browsing && !target) || (external && target?.kind === 'thread')
     || (target?.kind === 'dispatcher' && target !== suggested);
-  const submit = async () => {
+  const submit = async (prepare = false) => {
     if (loading || locked || inFlight.current || hold || destinationNeeded) return;
     inFlight.current = true;
     setActing(true);
     const operation = generation.current;
     const current = () => mounted.current && operation === generation.current;
-    const outcome = await prepareHandoff({ ...host, session, draft, flags, target, current });
+    const input = { ...host, session, draft, flags, target, current };
+    const outcome = prepare ? await prepareForRuns(input) : await prepareHandoff(input);
     if (!current()) return;
+    if (outcome.status === 'prepared') {
+      close();
+      onPrepared?.(outcome.packet);
+      return;
+    }
     if (outcome.status === 'changed') select(null);
     setResult(outcome);
     setActing(false);
@@ -145,7 +154,9 @@ function Review({ host, session, draft, close }: Props & { close: () => void }) 
   return <Portal><Dialog open title="Review handoff" className="hqd-handoff" onClose={() => { if (!inFlight.current || result) close(); }}
     actions={<>
       <Button variant="ghost" disabled={acting} onClick={close}>{result ? 'Done' : 'Cancel'}</Button>
-      {!result && <Button variant="primary" disabled={loading || acting || !!hold || destinationNeeded} onClick={() => void submit()}>
+      {delivery && !result && <Button variant="primary" disabled={loading || acting || !!hold || destinationNeeded}
+        onClick={() => void submit(true)}>Prepare in Runs</Button>}
+      {!result && <Button variant={delivery ? 'secondary' : 'primary'} disabled={loading || acting || !!hold || destinationNeeded} onClick={() => void submit()}>
         {acting ? 'Checking…' : frozen ? label : target ? 'Freeze, copy and open thread' : 'Freeze and copy text'}
       </Button>}
     </>}>
@@ -188,24 +199,25 @@ function Review({ host, session, draft, close }: Props & { close: () => void }) 
             ? 'Suggested destination. The downstream coding thread is unknown. Review the proposed route in Jones Code before approving it.'
             : 'Existing thread in the active connection.'}</span>
           <code>{target.link}</code>
+          {delivery && target.delivery && <span>Prepare a saved version for {target.delivery.model.model} · {target.delivery.model.provider}. Review the full packet and confirm separately in Runs.</span>}
         </div>}
         {!!targets?.unavailableCount && <span>{targets.unavailableCount} saved destinations couldn’t be verified.</span>}
         <label className="hqd-review-check"><input type="checkbox" checked={external} onChange={(e) => {
-          setExternal(e.target.checked);
+          setFlags({ ...flags, external: e.target.checked });
           if (e.target.checked && (browsing || target?.kind === 'thread')) {
             setBrowsing(false); select(suggested); setError('');
           }
         }} />Includes someone else’s feedback</label>
         {external && <span>External feedback can go through a ready Dispatcher or stay as text only.</span>}
         <label className="hqd-review-check"><input type="checkbox" checked={destructive}
-          onChange={(e) => setDestructive(e.target.checked)} />Could remove data or access</label>
+          onChange={(e) => setFlags({ ...flags, destructive: e.target.checked })} />Could remove data or access</label>
       </fieldset>
       {loading && <span role="status">Checking Jones Code…</span>}
       {!!error && <span role="status">{error}</span>}
       <label className="hqd-handoff-message">Text to copy<textarea readOnly value={message} rows={9} /></label>
       {result ? <InlineNotice tone={result.status === 'requested' || result.status === 'copied' ? 'info' : 'warning'}
         title={result.message} /> : <p>{!frozen && 'Freezing saves this version of the request in HQ. '}
-        {target ? 'Only the thread address opens. Paste and send in Jones Code.' : 'Only the text above goes to the clipboard.'}</p>}
+        {target ? 'Copy and open uses only the thread address. Paste and send in Jones Code.' : 'Only the text above goes to the clipboard.'}</p>}
     </div>
   </Dialog></Portal>;
 }

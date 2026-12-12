@@ -170,7 +170,7 @@ export function RequestsWorkbench({ mode, ports, compareSlot, children, target =
   };
 
   const context = (session: RequestSession): RequestContext => {
-    const { requestId, packets } = session.state;
+    const { requestId } = session.state;
     return {
       focusTitle: focusTitleId === requestId,
       sourceLabel: (versionId) => labels.get(versionId) ?? null,
@@ -180,7 +180,7 @@ export function RequestsWorkbench({ mode, ports, compareSlot, children, target =
         if (mode !== 'requests' || tab !== 'requests' || active.current !== visit || intent.requestId !== requestId) return;
         if (intent.type === 'open-runs') ports.openRuns(session);
         if (intent.type === 'open-packet') {
-          const frozen = packets.find(item => item.packetId === intent.packetId);
+          const frozen = session.state.packets.find(item => item.packetId === intent.packetId);
           if (frozen) ports.openRuns(session, frozen);
         }
       } },

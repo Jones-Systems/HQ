@@ -4,7 +4,7 @@ import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/re
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { JonesReviewTarget, JonesTransport } from '@hq/contracts/jones-code';
 import { ThreadHandoff } from '../../sections/requests/ThreadHandoff.tsx';
-import { prepareHandoff, reviewMessage, sourcesMatch, type HandoffInput } from '../../sections/requests/handoff.ts';
+import { prepareForRuns, prepareHandoff, reviewMessage, sourcesMatch, type HandoffInput } from '../../sections/requests/handoff.ts';
 import { createAnnotationRequest } from '../annotation-request.ts';
 import { createDesignWorkspace } from '../workspace.ts';
 import { alpha, durableFixture, png, saveVersion } from './content-fixtures.ts';
@@ -18,7 +18,7 @@ const dispatcher: JonesReviewTarget = {
 };
 const thread: JonesReviewTarget = { ...dispatcher, kind: 'thread', token: 'opaque-two', slotRevision: null, slotStatus: null,
   title: 'Review studio', link: 't3-thread://v2/env-one/thread-two' };
-async function fixture() {
+async function fixture(available: JonesReviewTarget = dispatcher) {
   const f = durableFixture();
   f.fail((route) => route === 'event.read' ? { ok: true, value: { events: [], status: { state: 'ok' } } } : undefined);
   await saveVersion(f, alpha, { id: 'cart', digest: f.store(png(7)), route: '/shop#cart', sourceRevision: 'rev-cart' });
@@ -31,11 +31,11 @@ async function fixture() {
   const session = await workspace.closure.requests.open(result.requestId);
   const calls: string[] = [];
   const copy = vi.fn(async (_message: string) => { calls.push('copy'); });
-  const state = { selected: dispatcher as JonesReviewTarget, failedOpen: false, connected: true };
+  const state = { selected: available, failedOpen: false, connected: true };
   const call = vi.fn(async (route: string, params: unknown) => {
     calls.push(route);
     if (!state.connected) return { ok: false, kind: 'unavailable' };
-    if (route === 'jonesCode.reviewTargets') return { ok: true, value: { environmentLabel: 'Design', dispatcher,
+    if (route === 'jonesCode.reviewTargets') return { ok: true, value: { environmentLabel: 'Design', dispatcher: available,
       dispatcherStatus: 'ready', threads: [thread], projects: [], unavailableCount: 0 } };
     if (route === 'jonesCode.verifyReviewTarget') return { ok: true, value: state.selected };
     if (route === 'jonesCode.openReviewTarget') {
@@ -44,7 +44,7 @@ async function fixture() {
     }
     throw new Error(`Unexpected IPC: ${route} ${JSON.stringify(params)}`);
   });
-  const input: HandoffInput = { target: dispatcher, port: { call: call as unknown as JonesTransport['call'], copy },
+  const input: HandoffInput = { target: available, port: { call: call as unknown as JonesTransport['call'], copy },
     content: () => workspace.readContent(alpha), name: alpha.name, session, draft: session.state.draft!,
     flags: { external: false, destructive: false }, current: () => true };
   return { input, calls, call, copy, state, workspace };
@@ -120,4 +120,45 @@ describe('review before opening Jones Code', () => {
     expect((await prepareHandoff(input)).status).toBe('copy-unknown');
     expect(calls).not.toContain('jonesCode.openReviewTarget');
   });
+});
+
+const qualified = {
+  ...dispatcher, delivery: {
+    prefix: 'review-v1:destination:f084ae6d-2567-4f90-adb0-65a76c00c7ce:dispatcher:' + '9'.repeat(64) + ':',
+    model: { provider: 'example', model: 'demo' },
+  },
+};
+
+it('freezes the chosen source, model binding and both flags before opening Runs, without sending or copying', async () => {
+  const { input, calls, copy } = await fixture(qualified);
+  const open = vi.fn();
+  render(<ThreadHandoff host={input} session={input.session} draft={input.draft} onPrepared={open} />);
+  fireEvent.click(screen.getByText('Review handoff'));
+  await screen.findByText(dispatcher.link);
+  fireEvent.click(screen.getByLabelText('Includes someone else’s feedback'));
+  fireEvent.click(screen.getByLabelText('Could remove data or access'));
+  const prepare = screen.getByRole('button', { name: 'Prepare in Runs' });
+  fireEvent.click(prepare);
+  fireEvent.click(prepare);
+  await waitFor(() => expect(open).toHaveBeenCalledTimes(1));
+  const packet = input.session.state.packets[0]!;
+  expect(open).toHaveBeenCalledWith(packet);
+  expect(packet.destination).toEqual({ kind: 'existing-thread', label: 'Dispatcher · Review studio · Tea · Design',
+    destinationId: qualified.delivery.prefix + '11' });
+  expect(packet.annotations).toEqual(input.draft.annotations);
+  expect(input.session.state.sends).toHaveLength(0);
+  expect(copy).not.toHaveBeenCalled();
+  expect(calls).toEqual(['jonesCode.reviewTargets', 'jonesCode.verifyReviewTarget', 'jonesCode.verifyReviewTarget']);
+});
+
+it('requires a fresh qualified identity and a safe origin before binding', async () => {
+  const { input, state } = await fixture(qualified);
+  state.selected = { ...qualified, delivery: { ...qualified.delivery, model: { provider: 'example', model: 'different' } } };
+  expect(await prepareForRuns(input)).toMatchObject({ status: 'changed' });
+  expect(await prepareForRuns({ ...input, target: { ...thread, delivery: { ...qualified.delivery,
+    prefix: qualified.delivery.prefix.replace(':dispatcher:', ':thread:') } },
+    flags: { external: true, destructive: false } })).toMatchObject({ status: 'changed' });
+  expect(input.session.state.packets).toHaveLength(0);
+  expect(input.session.state.draft).toBe(input.draft);
+  expect(input.session.state.sends).toHaveLength(0);
 });

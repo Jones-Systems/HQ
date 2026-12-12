@@ -81,7 +81,8 @@ export function RequestsSection({ env, session, navigation, returnPacket, handof
   }, [digest]);
   return <section ref={section} className="hqd-request-section" aria-label="Requests">
     {plan && !example && state.draft && <PlanReview key={JSON.stringify([plan.projectId, state.requestId])} session={session} host={plan} />}
-    {handoff && state.draft ? <ThreadHandoff key={state.requestId} host={handoff} session={session} draft={state.draft} /> :
+    {handoff && state.draft ? <ThreadHandoff key={state.requestId} host={handoff} session={session} draft={state.draft}
+      onPrepared={navigation ? packet => navigation.navigate({ type: 'open-packet', requestId: packet.lineage.requestId, packetId: packet.packetId }) : undefined} /> :
     <div className="hqd-section-notice" role="note"><StatusChip tone="info" label={example ? 'Simulation' : 'Connection'} /><p>{example
       ? `${SIMULATION_LABEL}. Frozen packets can be simulated from Runs.`
       : 'Prepare a request here. Runs shows the connected destination and requires an explicit confirmation to send.'}</p></div>}

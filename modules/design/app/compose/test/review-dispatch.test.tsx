@@ -158,9 +158,8 @@ it('requires fresh approval after a Dispatcher change and copies the saved comme
   await user.keyboard('{Escape}');
   expect(document.activeElement).toBe(review);
   const next = await openReview(replacement);
-  for (const flag of [next.external, next.destructive]) {
-    if (!flag.checked) await user.click(flag);
-  }
+  expect(next.external.checked).toBe(true);
+  expect(next.destructive.checked).toBe(true);
   expect(next.dialog.queryByRole('option', { name: 'Shop / Review' })).toBeNull();
   const exact = [
     'HQ design feedback for Dispatcher. Suggest a coding thread and wait for my approval before routing.',

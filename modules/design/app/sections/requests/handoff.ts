@@ -3,6 +3,7 @@ import type { ProjectContent } from '../../../projects/src/content.ts';
 import type { DecisionPacket, RequestContent, RequestDraft } from '../../../requests/src/contract.ts';
 import { sameContent } from '../../../requests/src/draft.ts';
 import type { RequestSession } from '../../../requests/src/session.ts';
+import { reviewedDestination, type ReviewFlags } from '../../compose/review-destination.ts';
 import { splitCaptureLocation } from '../../compose/capture-location.ts';
 
 type ReviewRoute = 'jonesCode.reviewTargets' | 'jonesCode.projects' | 'jonesCode.listThreads' | 'jonesCode.verifyReviewTarget' | 'jonesCode.openReviewTarget';
@@ -10,12 +11,14 @@ export interface HandoffPort {
   call<R extends ReviewRoute>(route: R, params: JonesParams[R]): Promise<JonesResult<JonesValues[R]>>;
   copy(text: string): Promise<void>;
 }
-export interface ReviewFlags { readonly external: boolean; readonly destructive: boolean }
+export type { ReviewFlags } from '../../compose/review-destination.ts';
 
 export function sameTarget(a: JonesReviewTarget, b: JonesReviewTarget): boolean {
   return a.kind === b.kind && a.token === b.token && a.link === b.link && a.title === b.title &&
     a.projectLabel === b.projectLabel && a.environmentLabel === b.environmentLabel &&
-    a.threadCreatedAt === b.threadCreatedAt && a.slotRevision === b.slotRevision && a.slotStatus === b.slotStatus;
+    a.threadCreatedAt === b.threadCreatedAt && a.slotRevision === b.slotRevision && a.slotStatus === b.slotStatus &&
+    a.delivery?.prefix === b.delivery?.prefix && a.delivery?.model.provider === b.delivery?.model.provider &&
+    a.delivery?.model.model === b.delivery?.model.model;
 }
 
 /** Only a verified host token can open a thread. The text the owner reviews never enters an app link. */
@@ -132,4 +135,33 @@ export async function prepareHandoff(input: HandoffInput): Promise<HandoffResult
     if (!reply.ok && reply.kind !== 'unknown') return { status: 'copied-only', message: 'Text copied. The thread could not be reverified. Check the destination before pasting.' };
   } catch { /* The desktop may already have received the navigation request. */ }
   return { status: 'open-unknown', message: 'Text copied. Check Jones Code to see which thread opened before pasting. Nothing was sent.' };
+}
+
+/** Save a version for a separate confirmation in Runs. No clipboard, link or
+ * transport effect belongs here, even on an uncertain save. */
+export async function prepareForRuns(input: HandoffInput): Promise<HandoffResult | { status: 'prepared'; packet: DecisionPacket }> {
+  const { current, draft, flags, session, target, port } = input;
+  if (!target || !current() || session.state.draft !== draft || handoffHold(session, draft)) return changed;
+  const destination = reviewedDestination(target, flags);
+  if (!destination) return changed;
+  const verify = async () => {
+    if (!current() || !sourcesMatch(draft, await input.content()) || !current()) return false;
+    const result = await port.call('jonesCode.verifyReviewTarget', { token: target.token });
+    return current() && result.ok && sameTarget(target, result.value);
+  };
+  const blocked: HandoffResult = { status: 'blocked', message: 'Couldn’t confirm the saved request. Check Requests before trying again. Nothing was sent.' };
+  try {
+    if (!await verify() || session.state.draft !== draft || handoffHold(session, draft)) return changed;
+    if (!session.edit({ type: 'set-destination', destination })) return blocked;
+    const bound = session.state.draft;
+    await session.flush();
+    if (!bound || session.state.save !== 'saved' || session.state.draft !== bound || !current()) return blocked;
+    const packet = await session.freeze();
+    if (!packet || !sameContent(bound, packet) || packet.destination.kind !== 'existing-thread'
+      || packet.destination.destinationId !== destination.destinationId) return blocked;
+    if (!await verify()) return changed;
+    const next = session.state.draft;
+    if (!current() || !next || frozenCopy(session, next) !== packet) return changed;
+    return { status: 'prepared', packet };
+  } catch { return blocked; }
 }

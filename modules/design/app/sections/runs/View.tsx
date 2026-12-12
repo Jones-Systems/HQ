@@ -7,11 +7,13 @@ import type { RequestSession } from '../../../requests/src/session.ts';
 import { GuardedButton } from '../../../requests/ui/GuardedButton.tsx';
 import { RunsView } from '../../../requests/ui/RunsView.tsx';
 import '../../../connector/src/connector.css';
+import { reviewRoute } from '../../compose/review-destination.ts';
 import { usePacketSelection } from '../../compose/request-navigation-connector.ts';
 import { ReturnChips } from '../requests/ReturnChips.tsx';
 import '../requests/request-page.css';
 import type { RunsEnvironment } from './env.ts';
 import { SIMULATION_LABEL } from './pipeline.ts';
+import './review-summary.css';
 
 export interface RunsSectionProps {
   readonly env: RunsEnvironment;
@@ -19,6 +21,25 @@ export interface RunsSectionProps {
   readonly now: string;
   readonly initialPacket?: DecisionPacket | null;
   readonly onOpenRequests?: (packet?: DecisionPacket) => void;
+}
+
+function ReviewSummary({ packet }: { packet: DecisionPacket }) {
+  if (packet.destination.kind !== 'existing-thread') return null;
+  const route = reviewRoute(packet.destination.destinationId);
+  if (!route) return null;
+  return <section className="hqd-review-summary" aria-label="Frozen feedback">
+    <h3>{packet.title}</h3>
+    <p>{packet.destination.label}</p>
+    <p>{route.external ? 'External feedback' : 'My feedback'} · {route.destructive
+      ? 'May remove data or access. Requires separate approval.' : 'No destructive changes authorized.'}</p>
+    {route.dispatcher && <p>Dispatcher will be asked to suggest a coding thread and wait for your approval. Its reply only covers routing.</p>}
+    <p className="hqd-review-intent">{packet.intent}</p>
+    <details>
+      <summary>Full packet · {packet.sources.length} source versions · {packet.annotations.length} marks</summary>
+      <p>Includes the saved details below. Screenshots and file bytes stay in HQ.</p>
+      <pre tabIndex={0}>{JSON.stringify(packet, null, 2)}</pre>
+    </details>
+  </section>;
 }
 
 export function RunsSection({ env, session, now, initialPacket = null, onOpenRequests }: RunsSectionProps) {
@@ -102,6 +123,7 @@ export function RunsSection({ env, session, now, initialPacket = null, onOpenReq
       Check the frozen packet and try again. Nothing was sent.
     </InlineNotice>}
     {selection.status === 'ready' && !selection.opened && <p className="hqr-hint">No frozen request selected</p>}
+    {selection.opened && <ReviewSummary packet={selection.opened} />}
     {selection.opened?.destination.kind === 'existing-thread' && <ConnectorPanelHost controller={env.controller} />}
     <div className="hqd-runs-tools">
       <GuardedButton unavailable={waiting ? 'Wait for the current action to finish.' : null}
