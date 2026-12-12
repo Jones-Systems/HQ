@@ -8,6 +8,27 @@ import { calendarToolbar, currentCalendarView as currentView, showCalendarView a
 afterEach(cleanup);
 
 describe('Calendar view control', () => {
+  it('shows active date filters when closed and restores dates without a planning write', async () => {
+    const { rec } = await setup({ view: 'calendar' });
+    const options = screen.getByRole('button', { name: 'Date options' });
+    const event = () => screen.queryByRole('button', { name: /^Renew the library card, Event/ });
+    expect(event()).toBeTruthy();
+    expect(screen.queryByRole('group', { name: 'Show date kinds' })).toBeNull();
+    expect(screen.queryByRole('region', { name: 'Dates without a set day' })).toBeNull();
+    fireEvent.click(options);
+    const panel = screen.getByRole('dialog', { name: 'Calendar date options' });
+    fireEvent.click(within(panel).getByRole('button', { name: 'Events' }));
+    expect(event()).toBeNull();
+    fireEvent.keyDown(panel, { key: 'Escape' });
+    expect(options.getAttribute('aria-expanded')).toBe('false');
+    expect(options.textContent).toContain('1 kind hidden');
+    fireEvent.click(options);
+    fireEvent.click(screen.getByRole('button', { name: 'Reset date options' }));
+    expect(event()).toBeTruthy();
+    expect(options.textContent).toBe('Date options');
+    expect(rec.writes()).toEqual([]);
+  });
+
   it('keeps Agenda left of one cycling button and supports the view and range shortcuts', async () => {
     const { rec, container } = await setup({ view: 'calendar' });
     const buttons = calendarToolbar().getAllByRole('button');

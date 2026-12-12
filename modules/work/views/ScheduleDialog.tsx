@@ -67,7 +67,7 @@ export function ScheduleDialog({ target, onClose, onSave }: {
     onClose();
   };
 
-  return <Dialog open onClose={onClose} title={`${entry ? 'Edit date for' : 'Schedule'} “${item.title}”`}
+  return <Dialog open className="wk-overlay wv-schedule" onClose={onClose} title={`${entry ? 'Edit date for' : 'Schedule'} “${item.title}”`}
     description={entry?.precision === 'week' ? 'This pins the week to a specific day.' : undefined}
     actions={<><Button onClick={onClose}>Cancel</Button>
       <Button variant="primary" disabled={Boolean(problem || unchanged)} onClick={submit}>{entry ? 'Save date' : 'Schedule'}</Button></>}>
@@ -91,9 +91,16 @@ export function ScheduleDialog({ target, onClose, onSave }: {
             <input className="work-input" type="number" min="1" step="1" placeholder="No end time" value={duration}
               onChange={(event) => setDuration(event.target.value)} /></label>
         </div>
+        <div className="wv-duration" role="group" aria-label="Duration">
+          {['15', '30', '45', '60', ''].map((minutes) => (
+            <Button key={minutes} size="sm" variant="ghost" aria-pressed={duration === minutes}
+              onClick={() => setDuration(minutes)}>{minutes ? `${minutes} min` : 'No end time'}</Button>
+          ))}
+        </div>
         <span className="hq-meta" aria-live="polite">{time && !problem && <>{formatTime(time)}{next.end_time ? ` – ${formatTime(next.end_time)}` : ' · No end time'} · </>}{zone}</span>
       </>}
       {problem && <span role="alert">{problem}</span>}
+      {!problem && unchanged && <span className="hq-meta">Change the date, kind or time to save.</span>}
       {conflict && <span className="wv-overlap" role="status">Overlaps another planned time. You can still schedule it.</span>}
     </div>
   </Dialog>;

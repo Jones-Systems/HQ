@@ -97,6 +97,7 @@ describe('Work descriptor in the T0 registry', () => {
     await screen.findByRole('heading', { level: 2, name: 'Status board' });
 
     await user().click(workNav().getByRole('button', { name: 'List' }));
+    await user().click(filters().getByRole('button', { name: 'Filters' }));
     await user().selectOptions(filters().getByLabelText('Kind'), 'chore');
     await user().type(filters().getByLabelText('Search'), 'the');
     await user().click(await screen.findByRole('button', { name: 'Repaint the garden shed' }));

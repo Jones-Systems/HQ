@@ -1,9 +1,16 @@
 /* Quick capture and HQ drafts. Tokens only; the Dialog shell comes from @hq/ui. */
 
-.work-capture { width: min(520px, 100%); }
-.work-capture-form { display: grid; gap: var(--hq-space-md); }
-.work-capture-row { display: flex; flex-wrap: wrap; gap: var(--hq-space-md); }
-.work-capture-date { display: inline-flex; flex-wrap: wrap; align-items: center; gap: var(--hq-space-xs); }
+.work-capture { width: min(520px, 100%); overflow-wrap: anywhere; }
+.work-capture-form { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--hq-space-md); }
+.work-capture-row { display: flex; flex-wrap: wrap; align-items: flex-start; gap: var(--hq-space-md); }
+.work-capture-row > .work-field { max-width: 100%; }
+.work-capture-row > .work-field:last-child { flex: 1 1 14em; justify-items: start; }
+.work-capture-date { display: inline-flex; flex-wrap: wrap; min-width: 0; align-items: center; gap: var(--hq-space-xs); }
+.work-capture .work-field-label { font: var(--hq-type-label); line-height: 1.4; }
+.work-capture .work-input { min-width: 0; max-width: 100%; line-height: 1.4; padding-block: var(--hq-space-xs); }
+.work-capture .hq-btn { height: auto; min-height: var(--hq-size-control-md); padding-block: var(--hq-space-xs); line-height: 1.35; white-space: normal; }
+.work-capture .hq-status { flex-wrap: wrap; height: auto; min-height: 20px; line-height: 1.4; white-space: normal; }
+.work-capture :is(.hq-meta, .hq-dialog-description, .work-suggestion, .work-capture-date) { line-height: 1.45; }
 .work-capture-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--hq-space-sm); }
 .work-capture-actions { display: inline-flex; flex-wrap: wrap; gap: var(--hq-space-sm); margin-left: auto; }
 .work-review-link { display: grid; gap: var(--hq-space-2xs); padding: var(--hq-space-sm) var(--hq-space-md); background: var(--hq-info-soft); border-radius: var(--hq-radius-md); font: var(--hq-type-small); overflow-wrap: anywhere; }

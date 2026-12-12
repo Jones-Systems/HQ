@@ -27,11 +27,16 @@ async function mount(destination = 'board') {
 }
 
 describe('Work toolbar grouping', () => {
-  it('keeps labelled filters visible and preserves unsent capture text', async () => {
+  it('folds labelled filters without clearing them or moving focus away from the toolbar', async () => {
     const { container, session } = await mount();
     const toolbar = container.querySelector('.wd-topbar')!;
     const filters = screen.getByRole('group', { name: 'Filter planning' });
+    const toggle = within(filters).getByRole('button', { name: 'Filters', expanded: false });
+    expect(within(filters).queryByRole('searchbox')).toBeNull();
+    expect(within(filters).queryAllByRole('combobox')).toHaveLength(0);
+    fireEvent.click(toggle);
     const search = within(filters).getByRole('searchbox', { name: 'Search' });
+    expect(document.activeElement).toBe(search);
     expect(search.getAttribute('placeholder')).toBe('Search planning');
     for (const name of ['Kind', 'Horizon', 'Area label']) expect(within(filters).getByRole('combobox', { name })).toBeTruthy();
     expect(toolbar.contains(screen.getByRole('form', { name: 'Quick capture' }))).toBe(true);
@@ -43,6 +48,20 @@ describe('Work toolbar grouping', () => {
     expect(screen.getByRole('textbox', { name: 'Capture to Inbox' })).toBe(capture);
     expect(capture).toHaveProperty('value', 'Keep this unsent title');
     expect(search).toHaveProperty('value', 'library');
+    fireEvent.keyDown(search, { key: 'Enter' });
+    expect(toggle.getAttribute('aria-expanded')).toBe('false');
+    expect(toggle.textContent).toContain('1');
+    expect(document.activeElement).toBe(toggle);
+    expect(session.ui.getState().filters.q).toBe('library');
+    fireEvent.click(toggle);
+    expect(within(filters).getByRole('searchbox')).toHaveProperty('value', 'library');
+    fireEvent.click(within(filters).getByRole('button', { name: 'Clear filters (1)' }));
+    expect(search).toHaveProperty('value', '');
+    expect(document.activeElement).toBe(search);
+    fireEvent.keyDown(search, { key: 'Escape' });
+    expect(document.activeElement).toBe(toggle);
+    expect(within(filters).queryByRole('searchbox')).toBeNull();
+    expect(capture).toHaveProperty('value', 'Keep this unsent title');
     expect(session.store.getState().undo).toHaveLength(0);
   });
 });

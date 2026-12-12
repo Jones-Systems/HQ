@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState, type DragEvent, type KeyboardEvent, type ReactNode } from 'react';
-import { Button, Dialog, Menu, Splitter, type MenuItem } from '@hq/ui';
+import { Button, Dialog, Menu, Popover, Splitter, type MenuItem } from '@hq/ui';
 import {
   addDays, DATE_KIND_IDS, DATE_KIND_LABEL, dateState, datedEntries, dayNum, formatDay, formatTime, formatValue, isLive, isOpen,
   matchesFilters, normalizeFields, periodBounds, plannerMonthGrid, relativeDays, sortByPosition, viewerLocalTime,
@@ -16,7 +16,7 @@ import {
 import { overlapsPlanning, ScheduleDialog, type ScheduleTarget } from './ScheduleDialog';
 import { TimeGrid } from './TimeGrid';
 import { calendarDays, gridDatePatch, gridStartPatch, periodTitle } from './time-grid';
-import { cx, DateChip, MotivationPill, KindMark, SectionHead } from './parts';
+import { cx, DateChip, DateRangeControls, MotivationPill, KindMark, SectionHead } from './parts';
 import './calendar.css';
 
 // Calendar: month, timed week/day or agenda, a band for coarse dates, the
@@ -81,10 +81,6 @@ function findLanded(root: HTMLElement | null, itemId: string, dateId: string | u
   return null;
 }
 
-function ChevronIcon({ dir }: { dir: 'prev' | 'next' }) {
-  return <svg className="work-icon work-icon--sm" viewBox="0 0 24 24" aria-hidden="true"><path d={dir === 'prev' ? 'm14.5 6-6 6 6 6' : 'm9.5 6 6 6-6 6'} /></svg>;
-}
-
 export function CalendarView({ initialMonth }: { initialMonth?: string } = {}) {
   const env = useEnv();
   const { today, state, settings } = env;
@@ -96,6 +92,7 @@ export function CalendarView({ initialMonth }: { initialMonth?: string } = {}) {
   const [dayCursor, setDayCursor] = useRemembered('calendar.day', today);
   const [kinds, setKinds] = useRemembered<readonly DateKind[]>('calendar.kinds', DATE_KIND_IDS);
   const [showFinished, setShowFinished] = useRemembered('calendar.finished', false);
+  const hiddenKinds = DATE_KIND_IDS.length - kinds.length;
   const [sidebarWidth, setSidebarWidth] = useRemembered('calendar.sidebar.width', () => narrow() ? 0 : 280);
   const [sidebarRestore, setSidebarRestore] = useRemembered('calendar.sidebar.restore', 280);
   const [inboxOpen, setInboxOpen] = useRemembered('calendar.tray.inbox', false);
@@ -443,7 +440,8 @@ export function CalendarView({ initialMonth }: { initialMonth?: string } = {}) {
       onKeyDown={(event) => {
         if (event.key === 'Escape') takeDrag();
         if (event.defaultPrevented || event.metaKey || event.ctrlKey || event.altKey || event.shiftKey || event.repeat
-          || isTyping(event.target) || !event.currentTarget.contains(event.target as Node) || drag.current) return;
+          || isTyping(event.target) || !event.currentTarget.contains(event.target as Node)
+          || (event.target as Element).closest('[role="menu"]') || drag.current) return;
         switch (event.key.toLowerCase()) {
           case 'pageup': step(-1); break;
           case 'pagedown': step(1); break;
@@ -464,18 +462,14 @@ export function CalendarView({ initialMonth }: { initialMonth?: string } = {}) {
             {timed ? periodTitle(mode, year, month, days) : <>{MONTHS[month - 1]} <span className="wv-cal-year">{year}</span></>}
           </span>
         )}
-        meta={timed ? undefined : 'Dates without a day stay in their period.'}
         actions={(
           <>
             <span className="wv-cal-undo-slot">{state.undo.length > 0 && (
               <Button size="sm" variant="ghost" aria-label="Undo last change" aria-keyshortcuts="Control+Z Meta+Z" title="Undo the last change (Ctrl/⌘+Z)"
                 onClick={() => { void undoLatest(env.store, env.feedback); }}>Undo</Button>
             )}</span>
-            <div className="wk-seg wv-cal-range" role="group" aria-label="Calendar range">
-              <button type="button" className="wk-seg-item wv-cal-step" aria-label={`Previous ${unit}`} aria-keyshortcuts="PageUp" title="Previous (Page Up)" onClick={() => step(-1)}><ChevronIcon dir="prev" /></button>
-              <button type="button" className="wk-seg-item" aria-keyshortcuts="T" title="Today (T)" onClick={() => goTo(today)}>Today</button>
-              <button type="button" className="wk-seg-item wv-cal-step" aria-label={`Next ${unit}`} aria-keyshortcuts="PageDown" title="Next (Page Down)" onClick={() => step(1)}><ChevronIcon dir="next" /></button>
-            </div>
+            <DateRangeControls label="Calendar range" previous={`Previous ${unit}`} next={`Next ${unit}`} home="Today"
+              step={step} reset={() => goTo(today)} />
             <div className="hq-calendar-views" role="group" aria-label="Calendar view">
               <Button size="sm" variant="ghost" aria-pressed={mode === 'agenda'} aria-keyshortcuts="A"
                 title="Agenda (A)" onClick={() => selectMode('agenda')}>Agenda</Button>
@@ -483,32 +477,37 @@ export function CalendarView({ initialMonth }: { initialMonth?: string } = {}) {
                 title={`Show ${gridLabel[next]} (V) · Month (M), Week (W), Day (D)`}
                 onClick={() => selectMode(next)}>{gridLabel[grid]}</Button>
             </div>
+            <Popover label="Calendar date options" placement="bottom-end" className="wk-overlay wv-cal-filters"
+              trigger={<Button size="sm" variant="ghost" className="wv-cal-options" data-active={hiddenKinds || showFinished ? 'true' : undefined}>
+                Date options{hiddenKinds > 0 && ` · ${hiddenKinds} ${hiddenKinds === 1 ? 'kind' : 'kinds'} hidden`}{showFinished && ' · Including finished'}
+              </Button>}>
+              {({ close }) => <>
+                <strong>Show date kinds</strong>
+                <div className="wv-cal-kinds" role="group" aria-label="Show date kinds">
+                  {DATE_KIND_IDS.map((k) => {
+                    const on = kinds.includes(k);
+                    return <button key={k} type="button" className={cx('wk-chip', 'wv-kind-toggle', on && `wk-chip--${k}`)}
+                      aria-pressed={on}
+                      onClick={() => setKinds(on ? kinds.filter((x) => x !== k) : DATE_KIND_IDS.filter((x) => x === k || kinds.includes(x)))}>
+                      <DateKindIcon kind={k} />{DATE_KIND_LABEL[k]}s
+                    </button>;
+                  })}
+                </div>
+                <label className="wv-check">
+                  <input type="checkbox" checked={showFinished} onChange={(event) => setShowFinished(event.target.checked)} />
+                  Show done &amp; dropped
+                </label>
+                <span className="hq-meta">Dates without a day stay in their period.</span>
+                {(hiddenKinds > 0 || showFinished) && <Button size="sm" onClick={() => {
+                  setKinds(DATE_KIND_IDS);
+                  setShowFinished(false);
+                  close();
+                }}>Reset date options</Button>}
+              </>}
+            </Popover>
           </>
         )}
-      >
-        <div className="wv-cal-filters">
-          <div className="wv-cal-kinds" role="group" aria-label="Show date kinds">
-            {DATE_KIND_IDS.map((k) => {
-              const on = kinds.includes(k);
-              return (
-                <button
-                  key={k}
-                  type="button"
-                  className={cx('wk-chip', 'wv-kind-toggle', on && `wk-chip--${k}`)}
-                  aria-pressed={on}
-                  onClick={() => setKinds(on ? kinds.filter((x) => x !== k) : DATE_KIND_IDS.filter((x) => x === k || kinds.includes(x)))}
-                >
-                  <DateKindIcon kind={k} />{DATE_KIND_LABEL[k]}s
-                </button>
-              );
-            })}
-          </div>
-          <label className="wv-check">
-            <input type="checkbox" checked={showFinished} onChange={(event) => setShowFinished(event.target.checked)} />
-            Show done &amp; dropped
-          </label>
-        </div>
-      </PageHeader>
+      />
 
       {sidebarWidth === 0 && <section className="wv-cal-closed-tray" data-calendar-remove aria-label="Remove date"
         onDragOver={acceptDrop(['date'])} onDrop={onTrayDrop}>
@@ -517,12 +516,12 @@ export function CalendarView({ initialMonth }: { initialMonth?: string } = {}) {
       </section>}
       <div className="wv-cal-layout">
         <div ref={stage} className="wv-cal-main">
-          <section className="wv-period-band" aria-label="Dates without a set day">
+          {coarse.length > 0 && <section className="wv-period-band" aria-label="Dates without a set day">
             <div className="wv-band-label">{timed ? `This ${mode}, no set day` : 'This month, no set day'}</div>
             <div className="wv-band-list">
-              {coarse.length ? coarse.map((x) => chip(x, false, true)) : <span className="wv-muted">Month, quarter and year dates appear here.</span>}
+              {coarse.map((x) => chip(x, false, true))}
             </div>
-          </section>
+          </section>}
           {timed ? <TimeGrid days={days} onOpenDay={mode === 'week' ? (day) => openDay(day, 'day') : undefined} entries={entries} chip={chip} onCommit={commitTime} onCommitStart={commitStart} {...(env.capture ? { onCreate: createBlock } : {})} onAllDay={allDay} onRemove={remove} onDrop={onGridDrop} acceptDrop={acceptDrop(['date', 'undated'])} /> : mode === 'month'
             ? (
               <div className="wv-month" role="group" aria-label={`${MONTHS[month - 1]} ${year}`}>
