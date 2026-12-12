@@ -1,5 +1,5 @@
-import { projectId, versionId, type FlowDocument, type Screen } from '../../flows/src/contract.ts';
-import type { ScreenVersion } from '../../flows/src/authoring.ts';
+import { projectId, versionId, type FlowDocument, type Point, type Screen } from '../../flows/src/contract.ts';
+import { versionProblem, type FlowDraft, type ScreenVersion } from '../../flows/src/authoring.ts';
 import { canonicalize, jcsDigest } from '../../flows/src/jcs.ts';
 import type { FlowRepository } from '../../flows/src/repository.ts';
 import type { ProjectContent } from '../../projects/src/content.ts';
@@ -8,17 +8,22 @@ import { writeFlowRevision } from './flow-write.ts';
 
 export interface ProjectScreen extends ScreenVersion {
   readonly label: string;
+  readonly viewId?: string;
+  readonly ordinal?: number;
+  readonly versionLabel?: string;
+  readonly scroll?: Point;
 }
 
 export function projectScreens(content: ProjectContent): readonly ProjectScreen[] {
   const views = new Map(content.views.map((view) => [view.id, view.title]));
   return content.versions.map((version) => {
     const title = views.get(version.viewId) ?? version.label;
-    const { route, viewport, captureDigest } = version.capture;
+    const { route, viewport, captureDigest, scroll } = version.capture;
     return {
       projectId: projectId(content.projectId), versionId: versionId(version.id), title,
+      viewId: views.has(version.viewId) ? version.viewId : undefined, ordinal: version.ordinal, versionLabel: version.label,
       label: `${title} · v${version.ordinal} · ${version.label}`,
-      route, viewport, ...(captureDigest ? { captureDigest } : {}),
+      route, viewport, ...(scroll ? { scroll } : {}), ...(captureDigest ? { captureDigest } : {}),
     };
   });
 }
@@ -51,9 +56,29 @@ export async function openFlowEdit(store: FlowStore, displayed: FlowDocument): P
   return loaded.status === 'ok' && canonicalize(loaded.flow) === canonicalize(displayed) ? loaded : null;
 }
 
-function samePin(screen: Screen, version: ProjectScreen | undefined): boolean {
-  return !!version && flowVersionLocation(screen) === version.route && screen.captureDigest === version.captureDigest
+export function samePin(screen: Screen, version: ProjectScreen): boolean {
+  return screen.versionId === version.versionId
+    && flowVersionLocation(screen) === version.route && screen.captureDigest === version.captureDigest
     && screen.viewport.w === version.viewport.w && screen.viewport.h === version.viewport.h && screen.viewport.dpr === version.viewport.dpr;
+}
+
+type Replacement = { readonly ok: true; readonly screen: Screen } | { readonly ok: false; readonly reason: string };
+
+/** A route and state can be a link destination. Only the version and its capture change. */
+export function replacementFor(draft: FlowDraft, screen: Screen, current: ProjectScreen | undefined, version: ProjectScreen): Replacement {
+  if (!current?.viewId || current.projectId !== draft.projectId || !current.captureDigest || !samePin(screen, current)) {
+    return { ok: false, reason: 'This step no longer matches a saved capture in this project.' };
+  }
+  if (current.viewId !== version.viewId || current.route !== version.route) {
+    return { ok: false, reason: 'Choose a version of the same view and route.' };
+  }
+  if (!version.captureDigest) return { ok: false, reason: 'This version has no saved capture.' };
+  if ((current.scroll?.x ?? 0) !== (version.scroll?.x ?? 0) || (current.scroll?.y ?? 0) !== (version.scroll?.y ?? 0)) {
+    return { ok: false, reason: 'Choose a version captured at the same scroll position.' };
+  }
+  const reason = versionProblem(draft, version, screen);
+  if (reason) return { ok: false, reason };
+  return { ok: true, screen: { ...screen, versionId: version.versionId, captureDigest: version.captureDigest } };
 }
 
 const stale = (undo: boolean): FlowSaveResult => ({
@@ -78,18 +103,29 @@ export async function saveFlowEdit(store: FlowStore, base: StoredFlow | null, ne
         return stale(undo);
       }
     }
-    // Editing links on an older flow must leave even unavailable pins untouched. New steps need an exact project match.
+    // Unchanged pins may be unavailable. For replacements, recheck both ends against the fresh project.
     const original = new Map(base?.flow.screens.map((screen) => [screen.id, screen]));
-    const added = next.screens.filter((screen) => {
+    const changed = next.screens.filter((screen) => {
       const before = original.get(screen.id);
       return !before || canonicalize(screen) !== canonicalize(before);
     });
-    if (added.length) {
+    if (changed.length) {
       const content = await store.readContent();
       const versions = new Map(projectScreens(content).map((version) => [version.versionId, version]));
-      if (String(content.projectId) !== store.project || added.some((screen) => !samePin(screen, versions.get(screen.versionId)))) {
+      const valid = (screen: Screen) => {
+        const version = versions.get(screen.versionId);
+        if (!version || !samePin(screen, version)) return false;
+        const before = original.get(screen.id);
+        if (!before) return true;
+        if (before.versionId === screen.versionId) return samePin(before, version);
+        const replacement = replacementFor(next, before, versions.get(before.versionId), version);
+        return replacement.ok && canonicalize(replacement.screen) === canonicalize(screen);
+      };
+      if (String(content.projectId) !== store.project || !changed.every(valid)) {
         store.changed();
-        return { status: 'stale', reason: 'A selected version is no longer available as shown. Review the project versions before saving.' };
+        return { status: 'stale', reason: undo
+          ? 'The saved versions no longer match this edit. Nothing was undone.'
+          : 'A selected version is no longer available as shown. Review the project versions before saving.' };
       }
     }
     const digest = await jcsDigest(next);

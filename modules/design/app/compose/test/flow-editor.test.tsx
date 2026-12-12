@@ -4,7 +4,7 @@ import { Suspense, useState } from 'react';
 import { act, cleanup, fireEvent, render, renderHook, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { appendVersion, finishDraft, newFlow } from '../../../flows/src/authoring.ts';
-import { flowId, projectId, screenId } from '../../../flows/src/contract.ts';
+import { flowId, hotspotId, projectId, screenId, versionId, type FlowDocument } from '../../../flows/src/contract.ts';
 import { createFlowRepository } from '../../../flows/src/repository.ts';
 import type { DesignSectionProps, JsonValue } from '../../../ui/contract.ts';
 import { itemSub } from '../../../ui/src/navigation.ts';
@@ -14,15 +14,15 @@ import { useFlowCapturePreviews } from '../flow-captures.ts';
 import { FlowsView } from '../views/FlowsView.tsx';
 import { createDesignWorkspace } from '../workspace.ts';
 import { DesignWorkspaceContext } from '../workspace-context.tsx';
-import { alpha, durableFixture, png, saveVersion } from './content-fixtures.ts';
+import { alpha, dataUrl, durableFixture, png, saveVersion } from './content-fixtures.ts';
 
 beforeEach(() => vi.stubGlobal('crypto', webcrypto));
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); vi.restoreAllMocks(); });
 
-async function library() {
+async function library({ distinctViews = false } = {}) {
   const f = durableFixture();
   for (const [n, id] of ['first', 'second', 'third'].entries()) {
-    await saveVersion(f, alpha, { id, route: `/${id}`, digest: f.store(png(n + 1, 16, 32)) });
+    await saveVersion(f, alpha, { id, view: distinctViews ? id : undefined, route: `/${id}`, digest: f.store(png(n + 1, 16, 32)) });
   }
   const workspace = createDesignWorkspace(f.documents);
   const repository = createFlowRepository(createFlowsStorage(f.documents));
@@ -126,6 +126,76 @@ describe('Flows workspace with stored project versions', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Undo edit' }));
     await waitFor(async () => expect(await repository.load(created!.id)).toMatchObject({ status: 'ok', revision: 3, flow: created }));
     await waitFor(() => expect(screen.queryByRole('button', { name: 'Undo edit' })).toBeNull());
+  });
+
+  it('replaces only the selected step, keeps both links and old feedback, and supports draft and saved undo', async () => {
+    const { f, insert, mount, repository } = await library({ distinctViews: true });
+    const flow = await insert('checkout', 'Checkout');
+    const [a, b, c] = flow.screens;
+    const rect = { x: 10, y: 20, width: 90, height: 32 };
+    const original: FlowDocument = { ...flow, hotspots: [
+      { id: hotspotId('next'), label: 'Continue', screenId: a!.id, rect,
+        transition: { target: { kind: 'route', route: b!.route }, animation: 'push', durationMs: 200 } },
+      { id: hotspotId('finish'), label: 'Finish', screenId: b!.id, rect,
+        transition: { target: { kind: 'screen', screenId: c!.id }, animation: 'fade', durationMs: 100 } },
+    ] };
+    await repository.save(original, 1);
+    const { controller } = (await f.workspace.annotationSessionFor(alpha, { selection: 'second' }))!;
+    controller.selectTool('comment');
+    controller.draw('comment', [{ x: 32, y: 44 }], 'Only on the original capture');
+    await controller.save();
+    const oldFeedback = f.double.documents.get('design/annotations/second');
+    expect(oldFeedback?.value).toMatchObject({ annotations: [{ note: 'Only on the original capture', anchor: { versionId: 'second' } }] });
+    const bytes = png(4, 16, 32);
+    const digest = f.store(bytes);
+    await saveVersion(f, alpha, { id: 'b2', view: 'second', route: '/second', digest });
+    await saveVersion(f, alpha, { id: 'b3', view: 'second', route: '/second', digest: f.store(png(5, 16, 32)) });
+    await saveVersion(f, alpha, { id: 'elsewhere', view: 'second', route: '/other', digest });
+    await mount();
+    fireEvent.click(button('Edit flow'));
+    const editor = await screen.findByRole('dialog', { name: 'Edit flow' });
+    const step = editor.querySelector<HTMLElement>('[data-flow-step="checkout-second"]')!;
+    expect(button('Replace version').getAttribute('aria-disabled')).toBe('true');
+    fireEvent.click(step);
+    fireEvent.click(button('Replace version'));
+    const picker = within(editor).getByRole<HTMLSelectElement>('combobox', { name: 'Replacement version' });
+    expect(document.activeElement).toBe(picker);
+    expect(picker.value).toBe('second');
+    expect([...picker.options].filter((item) => !item.disabled).map((item) => item.value)).toEqual(['second', 'b2', 'b3']);
+    expect(picker.querySelector<HTMLOptionElement>('[value="elsewhere"]')?.disabled).toBe(true);
+    fireEvent.change(picker, { target: { value: 'elsewhere' } });
+    expect(step.textContent).toContain('v1 · Version second');
+    expect(button('Save changes').getAttribute('aria-disabled')).toBe('true');
+    const replace = () => fireEvent.change(picker, { target: { value: 'b2' } });
+    replace();
+    expect([...picker.options].map((item) => item.value)).toEqual(['second', 'b2', 'b3', 'elsewhere']);
+    expect(step.textContent).toContain('v2 · Version b2');
+    expect(step.getAttribute('aria-current')).toBe('step');
+    fireEvent.keyDown(picker, { key: 'z', metaKey: true });
+    expect(picker.value).toBe('second');
+    expect(button('Save changes').getAttribute('aria-disabled')).toBe('true');
+    replace();
+    await waitFor(() => expect(editor.querySelector('[data-flow-drawing] img')?.getAttribute('src')).toBe(dataUrl(bytes)));
+    fireEvent.keyDown(picker, { key: 'Enter', metaKey: true });
+    await screen.findByRole('button', { name: 'Undo edit' });
+    const expected = { ...original, screens: [a, { ...b, versionId: versionId('b2'), captureDigest: digest }, c] };
+    expect(await repository.load(flow.id)).toMatchObject({ status: 'ok', revision: 3, flow: expected });
+    expect(current()).toBe(b!.id);
+    key('r');
+    fireEvent.click(stage().querySelector('[data-edge-id="next"]')!);
+    expect(current()).toBe(b!.id);
+    await waitFor(() => expect(stage().querySelector('img')?.getAttribute('src')).toBe(dataUrl(bytes)));
+    fireEvent.click(button('Comment'));
+    const review = await screen.findByRole('dialog', { name: /^Review / });
+    expect(await within(review).findByText('b2', { selector: 'dd' })).toBeTruthy();
+    expect(review.textContent).not.toContain('Only on the original capture');
+    fireEvent.click(within(review).getByRole('button', { name: 'Back to flow' }));
+    fireEvent.click(stage().querySelector('[data-edge-id="finish"]')!);
+    expect(current()).toBe(c!.id);
+    fireEvent.click(button('Undo edit'));
+    await waitFor(async () => expect(await repository.load(flow.id)).toMatchObject({ status: 'ok', revision: 4, flow: original }));
+    expect(f.double.documents.get('design/annotations/second')).toEqual(oldFeedback);
+    expect(f.double.documents.has('design/annotations/b2')).toBe(false);
   });
 
   it('keeps one screen through layout changes, focused playback, a named-flow switch and a return visit', async () => {

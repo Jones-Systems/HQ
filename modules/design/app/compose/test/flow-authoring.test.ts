@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { appendVersion, finishDraft, newFlow } from '../../../flows/src/authoring.ts';
-import { flowId, projectId, screenId, type FlowDocument } from '../../../flows/src/contract.ts';
+import { flowId, hotspotId, projectId, screenId, type FlowDocument } from '../../../flows/src/contract.ts';
 import type { JsonValue, SectionStateHandle } from '../../../ui/contract.ts';
-import { openFlowEdit, projectScreens, saveFlowEdit, type FlowStore } from '../flow-authoring.ts';
+import { openFlowEdit, projectScreens, replacementFor, saveFlowEdit, type FlowStore } from '../flow-authoring.ts';
 import { flowPlaces, rememberedScreen, rememberScreen } from '../flow-selection.ts';
 import { alpha, beta, durableFixture, png, saveVersion } from './content-fixtures.ts';
 
@@ -71,6 +71,59 @@ describe('authoring against the bridged flow repository', () => {
       assert.equal((await saveFlowEdit(store, null, changed)).status, 'stale');
     }
     assert.deepEqual(puts(), []);
+  });
+
+  it('requires matching view, location, capture and geometry before moving a pin, even when titles and pixels repeat', async () => {
+    const { f, flow, store } = await storedProject();
+    const step = { ...flow.screens[0]!, title: 'Owner’s checkout step' };
+    const digest = step.captureDigest!;
+    await saveVersion(f, alpha, { id: 'other', view: 'other-view', digest });
+    await saveVersion(f, alpha, { id: 'later', digest });
+    const [current, used, other, later] = projectScreens(await store.readContent());
+    assert.equal(current!.title, other!.title);
+    for (const candidate of [
+      current!, used!, other!, { ...later!, projectId: projectId(beta.id) }, { ...later!, route: '/different' },
+      { ...later!, captureDigest: undefined }, { ...later!, scroll: { x: 0, y: 15 } },
+      ...[{ w: 300 }, { h: 300 }, { dpr: 2 }].map((patch) => ({ ...later!, viewport: { ...step.viewport, ...patch } })),
+    ]) assert.equal(replacementFor(flow, step, current, candidate).ok, false);
+    assert.equal(replacementFor(flow, step, undefined, later!).ok, false);
+    const result = replacementFor(flow, step, current, later!);
+    assert.deepEqual(result, { ok: true, screen: { ...step, versionId: later!.versionId } });
+  });
+
+  it('revalidates both pins and retained link bounds on Save and Undo before allowing a write', async () => {
+    const { f, flow, repository, store, puts } = await storedProject();
+    const step = flow.screens[1]!;
+    const digest = f.store(png(3));
+    await saveVersion(f, alpha, { id: 'later', digest });
+    const content = await store.readContent();
+    const later = projectScreens(content).at(-1)!;
+    const original = { ...flow, start: step.id };
+    await repository.save(original, null);
+    const base = await opened(store, original);
+    const next = { ...original, screens: [flow.screens[0]!, { ...step, versionId: later.versionId, captureDigest: digest }] };
+    const missing = (id: string): FlowStore => ({ ...store, readContent: async () => ({
+      ...content, versions: content.versions.filter((version) => version.id !== id),
+    }) });
+    for (const id of [step.versionId, later.versionId]) {
+      assert.equal((await saveFlowEdit(missing(id), base, next)).status, 'stale');
+    }
+    const moved: FlowStore = { ...store, readContent: async () => ({
+      ...content, versions: content.versions.map((item) => item.id !== 'later' ? item
+        : { ...item, capture: { ...item.capture, captureDigest: step.captureDigest } }),
+    }) };
+    assert.equal((await saveFlowEdit(moved, base, next)).status, 'stale');
+    const outside: FlowDocument = { ...next, hotspots: [
+      { id: hotspotId('overflow'), screenId: step.id, label: 'Previous', rect: { x: 310, y: 20, width: 11, height: 10 },
+        transition: { target: { kind: 'back' }, animation: 'instant', durationMs: 0 } },
+    ] };
+    assert.equal((await saveFlowEdit(store, base, outside)).status, 'stale');
+    assert.deepEqual(puts(), [null]);
+    const saved = await saveFlowEdit(store, base, next);
+    if (saved.status !== 'saved' || !saved.undo) throw new Error(saved.status);
+    assert.deepEqual(await repository.listForProject(flow.projectId), [next]);
+    assert.equal((await saveFlowEdit(missing(step.versionId), saved.undo.saved, saved.undo.restore, true)).status, 'stale');
+    assert.deepEqual(puts(), [null, 1]);
   });
 
   it('rejects a stale selection before editing and detects a same-content rewrite between Save and Undo', async () => {
