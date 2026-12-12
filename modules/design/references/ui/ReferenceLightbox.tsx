@@ -42,12 +42,12 @@ export function ReferenceLightbox({ view, previewUrl, previewPending, actions, a
   });
   return <ScreenViewer itemKey={id} noun="reference" title={detail.title} src={src} presentation={thumbnail?.presentation}
     pending={thumbnail ? previewPending?.(thumbnail.digest) : false}
-    placeholder={card.origin === 'Link only' ? <LinkPreview host={card.sourceName} /> : thumbnail ? 'Preview unavailable' : 'No image'}
+    placeholder={card.origin === 'Link only' ? <LinkPreview host={card.sourceName} address={detail.url} /> : thumbnail ? 'Preview unavailable' : 'No image'}
     position={location?.position ?? null} total={view.cards.length} close={close}
     previous={location?.previous ? () => actions.onSelectReference(location.previous) : null}
     next={location?.next ? () => actions.onSelectReference(location.next) : null}
     headingAction={actions.onStar && <StarButton card={card} view={view} onStar={actions.onStar} />}>
-    <p className="hq-refs-origin">{card.origin} · {actions.onExplore
+    <p className="hq-refs-origin"><strong>{card.origin}</strong> · {actions.onExplore
       ? <button type="button" className="hq-refs-link" aria-label={'Browse source ' + card.sourceName}
         onClick={() => actions.onExplore?.({ source: card.sourceKey })}>{card.sourceName}</button> : card.sourceName}</p>
     <EvidenceChips card={card} />
@@ -61,25 +61,29 @@ export function ReferenceLightbox({ view, previewUrl, previewPending, actions, a
     </div>
     {detail.url && <SourceActions key={id} url={detail.url} close={close} copy={actions.onCopyAddress}
       importImages={view.canEdit && card.origin === 'Link only' ? actions.onImportFromLink : undefined} />}
-    <DetailsEditor key={'edit-' + id} detail={detail} draft={drafts.get(id)} change={updateDraft}
-      save={view.canEdit ? actions.onUpdateDetails : undefined} explore={actions.onExplore} />
     {actions.onMembership && (view.canEdit || view.collections.length > 0) && <section className="hq-refs-filing">
-      <h4>Collections</h4>
+      <div className="hq-refs-notes-head">
+        <h4>Collections</h4>
+        {view.canEdit && <NewCollection key={id} member={id} create={actions.onCreateCollection} />}
+      </div>
       {view.collections.length > 0 && <ul aria-label="Collection membership">
         {view.collections.map((item) => <li key={item.id}>
           <label><input type="checkbox" checked={item.containsDetail} disabled={!view.canEdit}
             onChange={(event) => actions.onMembership?.(item.id, id, event.currentTarget.checked)} />{item.name}</label>
         </li>)}
       </ul>}
-      {view.canEdit && <NewCollection key={id} member={id} create={actions.onCreateCollection} />}
     </section>}
-    <h4>Provenance</h4>
-    <dl>{detail.provenance.map((row) => [<dt key={row.term + '-t'}>{row.term}</dt>, <dd key={row.term + '-d'}>{row.value}</dd>])}</dl>
-    <h4>Used in</h4>
-    {detail.usedIn.length === 0 ? <p className="hq-refs-muted">Not linked to a project.</p>
-      : <ul className="hq-refs-uses">{detail.usedIn.map((item) => <li key={item}>
-        {item === view.currentProject?.id ? view.currentProject.name : item}
-      </li>)}</ul>}
+    <DetailsEditor key={'edit-' + id} detail={detail} draft={drafts.get(id)} change={updateDraft}
+      save={view.canEdit ? actions.onUpdateDetails : undefined} explore={actions.onExplore} />
+    <details className="hq-refs-provenance">
+      <summary tabIndex={0}><h4>Provenance</h4></summary>
+      <dl>{detail.provenance.map((row) => [<dt key={row.term + '-t'}>{row.term}</dt>, <dd key={row.term + '-d'}>{row.value}</dd>])}</dl>
+      <h4>Used in</h4>
+      {detail.usedIn.length === 0 ? <p className="hq-refs-muted">Not linked to a project.</p>
+        : <ul className="hq-refs-uses">{detail.usedIn.map((item) => <li key={item}>
+          {item === view.currentProject?.id ? view.currentProject.name : item}
+        </li>)}</ul>}
+    </details>
   </ScreenViewer>;
 }
 
@@ -112,7 +116,7 @@ function SourceActions({ url, close, importImages, copy }: {
     {copied === 'manual' && <label className="hq-refs-manual">Copy this address manually
       <input readOnly autoFocus value={url} onFocus={(event) => event.currentTarget.select()} />
     </label>}
-    {importImages && <p className="hq-refs-muted">Choose an image you’re allowed to use. It will be saved separately with this source.</p>}
+    {importImages && <p className="hq-refs-muted">Import a permitted image separately with this address.</p>}
   </div>;
 }
 

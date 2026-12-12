@@ -59,6 +59,11 @@ export function ReferenceLibraryView(props: ReferenceLibraryViewProps) {
   const cardButtons = useRef(new Map<ReferenceId, HTMLButtonElement>());
   const search = useRef<HTMLInputElement>(null);
   const addLink = useRef<HTMLButtonElement>(null);
+  const filterButton = useRef<HTMLButtonElement>(null);
+  const filterPanel = useRef<HTMLDivElement>(null);
+  const filterId = useId();
+  const activeFilters = Number(!!view.filters.source) + Number(!!view.filters.pattern);
+  const [filtersOpen, setFiltersOpen] = useState(activeFilters > 0);
   const [savingLink, setSavingLink] = useState(false);
   const [acknowledged, setAcknowledged] = useState<number | null>(null);
   const imported = props.revealed;
@@ -71,10 +76,17 @@ export function ReferenceLibraryView(props: ReferenceLibraryViewProps) {
   const [dragging, setDragging] = useState(false);
   const selectedId = view.detail?.id ?? null;
 
+  useEffect(() => {
+    // Opening from the toolbar should not require tabbing through every named collection.
+    if (filtersOpen && document.activeElement === filterButton.current) filterPanel.current?.querySelector('select')?.focus();
+  }, [filtersOpen]);
+
   // Closing the lightbox returns focus to the card that was open, not to whichever card opened it first.
   useEffect(() => {
     if (selectedId === null && openId.current !== null) {
-      (cardButtons.current.get(openId.current) ?? search.current ?? addLink.current)?.focus();
+      const target = cardButtons.current.get(openId.current) ?? search.current ?? addLink.current;
+      // The dialog restores its opener without scrolling. Only move again after stepping to another result.
+      if (target && document.activeElement !== target) target.focus();
     }
     openId.current = selectedId;
   }, [selectedId]);
@@ -118,11 +130,20 @@ export function ReferenceLibraryView(props: ReferenceLibraryViewProps) {
       <header className="hq-refs-header">
         <div className="hq-refs-heading">
           <h2 id={`${searchId}-title`}>References</h2>
-          <p className="hq-refs-count">{view.totalLive} {view.totalLive === 1 ? 'reference' : 'references'}</p>
+          {view.totalLive > 0 && <div className="hq-refs-summary">
+            <span role="status" title={view.totalLive + (view.totalLive === 1 ? ' reference' : ' references')}>
+              {view.cards.length} shown
+            </span>
+            {view.filtered && props.onClearFilters && <Button variant="ghost" size="sm" onClick={() => {
+              props.onClearFilters?.();
+              setFiltersOpen(false);
+              search.current?.focus();
+            }}>Clear filters</Button>}
+          </div>}
         </div>
         {view.totalLive > 0 && <div className="hq-refs-search">
           <label className="hq-sr-only" htmlFor={searchId}>Search references</label>
-          <input id={searchId} ref={search} type="search" value={view.query} placeholder="Search designs, sources, notes…"
+          <input id={searchId} ref={search} type="search" value={view.query} placeholder="Search references"
             onChange={(event) => props.onQueryChange(event.currentTarget.value)} />
         </div>}
         {props.onSaveLink && <Tooltip disabled={view.canEdit} content={view.banner ?? 'The library cannot be edited.'}>
@@ -142,24 +163,35 @@ export function ReferenceLibraryView(props: ReferenceLibraryViewProps) {
         } }]} />}
       {(view.totalLive > 0 || props.flowControls) && <div className="hq-refs-tools">
         {props.onBack && <Button variant="ghost" size="sm" onClick={props.onBack}>‹ Back to reference</Button>}
-        {view.totalLive > 0 && props.onFilters && <Filters view={view} change={props.onFilters} />}
+        {view.totalLive > 0 && props.onFilters && <>
+          <div className="hq-refs-types" role="group" aria-label="Reference type">
+            {(['all', 'apps', 'sites', 'links'] as const).map((type) =>
+              <Button key={type} variant="ghost" size="sm" aria-pressed={view.filters.type === type} onClick={() => props.onFilters?.({ type })}>
+                {{ all: 'All', apps: 'Apps', sites: 'Sites', links: 'Links' }[type]}
+              </Button>)}
+          </div>
+          <Button ref={filterButton} variant="ghost" size="sm" aria-expanded={filtersOpen} aria-controls={filterId}
+            onClick={() => setFiltersOpen(!filtersOpen)}>
+            Filters{activeFilters > 0 && ` (${activeFilters})`} <span aria-hidden="true">{filtersOpen ? '▴' : '▾'}</span>
+          </Button>
+        </>}
+        {view.totalLive > 0 && <ReferenceCollections view={view} actions={props} />}
         {props.flowControls}
       </div>}
-      {view.totalLive > 0 && <div className="hq-refs-organize">
-        <ReferenceCollections view={view} actions={props} />
-        <div className="hq-refs-summary">
-          <span role="status">{view.cards.length} shown</span>
-          {view.filtered && props.onClearFilters && <Button variant="ghost" size="sm" onClick={() => {
-            props.onClearFilters?.();
-            search.current?.focus();
-          }}>Clear filters</Button>}
-        </div>
+      {view.totalLive > 0 && props.onFilters && <div ref={filterPanel} className="hq-refs-filters" id={filterId} hidden={!filtersOpen}
+        role="group" aria-label="Filter by source and pattern" onKeyDown={(event) => {
+          if (event.key !== 'Escape' || event.defaultPrevented) return;
+          event.stopPropagation();
+          setFiltersOpen(false);
+          filterButton.current?.focus();
+        }}>
+        <Filters view={view} change={props.onFilters} />
       </div>}
       <div className="hq-refs-results">
         {view.totalLive === 0 ? <div className="hq-refs-welcome">
           <div className="hq-refs-welcome-mark" aria-hidden="true">▧</div>
           <h3>Bring in designs to compare</h3>
-          <p>Save a link for later or import screenshots you have permission to use. Group related screens in collections and record what works.</p>
+          <p>Save a link or import a screenshot you have permission to use.</p>
           {canDrop && <p>Drag screenshots here, or use Import screenshots.</p>}
           <div className="hq-refs-welcome-links">
             {props.onShowProjects && <button type="button" onClick={props.onShowProjects}>Show my project folders</button>}
@@ -189,30 +221,31 @@ export function ReferenceLibraryView(props: ReferenceLibraryViewProps) {
         props.onSelectReference(id);
       }} />}
     <ReferenceLightbox view={view} previewUrl={props.previewUrl} previewPending={props.previewPending}
-      actions={props} actionError={props.actionError} onSendToTaste={props.onSendToTaste} />
+      actions={{ ...props, onExplore: props.onExplore && ((filter) => {
+        setFiltersOpen(true);
+        props.onExplore?.(filter);
+      }) }} actionError={props.actionError} onSendToTaste={props.onSendToTaste} />
   </>;
 }
 
 function Filters({ view, change }: { view: LibraryViewModel; change: (patch: Partial<LibraryFilters>) => void }) {
   const { filters } = view;
   return <>
-    <div className="hq-refs-types" role="group" aria-label="Reference type">
-      {(['all', 'apps', 'sites', 'links'] as const).map((type) =>
-        <Button key={type} variant="ghost" size="sm" aria-pressed={filters.type === type} onClick={() => change({ type })}>
-          {{ all: 'All', apps: 'Apps', sites: 'Sites', links: 'Links' }[type]}
-        </Button>)}
-    </div>
-    <select aria-label="Source" value={filters.source} onChange={(event) => change({ source: event.currentTarget.value })}>
-      <option value="">All sources</option>
-      {view.sources.map(({ key, name, count }) => <option key={key} value={key}>{name} ({count})</option>)}
-      {filters.source && !view.sources.some(({ key }) => key === filters.source) &&
-        <option value={filters.source}>{filters.source} (0)</option>}
-    </select>
-    <select aria-label="Pattern" value={filters.pattern} onChange={(event) => change({ pattern: event.currentTarget.value })}>
-      <option value="">All patterns</option>
-      {view.patterns.map(({ tag, count }) => <option key={tag} value={tag}>{tag} ({count})</option>)}
-      {filters.pattern && !view.patterns.some(({ tag }) => tag === filters.pattern) &&
-        <option value={filters.pattern}>{filters.pattern} (0)</option>}
-    </select>
+    <label>Source
+      <select aria-label="Source" value={filters.source} onChange={(event) => change({ source: event.currentTarget.value })}>
+        <option value="">All sources</option>
+        {view.sources.map(({ key, name, count }) => <option key={key} value={key}>{name} ({count})</option>)}
+        {filters.source && !view.sources.some(({ key }) => key === filters.source) &&
+          <option value={filters.source}>{filters.source} (0)</option>}
+      </select>
+    </label>
+    <label>Pattern
+      <select aria-label="Pattern" value={filters.pattern} onChange={(event) => change({ pattern: event.currentTarget.value })}>
+        <option value="">All patterns</option>
+        {view.patterns.map(({ tag, count }) => <option key={tag} value={tag}>{tag} ({count})</option>)}
+        {filters.pattern && !view.patterns.some(({ tag }) => tag === filters.pattern) &&
+          <option value={filters.pattern}>{filters.pattern} (0)</option>}
+      </select>
+    </label>
   </>;
 }
