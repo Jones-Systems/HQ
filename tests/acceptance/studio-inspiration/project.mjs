@@ -82,7 +82,11 @@ export async function projectJourney(ui, report) {
     return { name, projectId, title, label: title + ' · Screenshot', id, ...image };
   }
   async function choices(item) {
-    await see('.hqd-project-scope-name', item.name);
+    await see('button.shell-active-project[aria-label="Change project (' + item.name + ')"]');
+    await see('.hqd-crumb li[aria-current="page"]', 'Canvas');
+    const names = await read(() => [...document.querySelectorAll('button.shell-active-project')]
+      .filter(button => button.getClientRects().length).map(button => button.innerText));
+    assert.deepEqual(names, [item.name]);
     await see(saved);
     await click('.hq-canvas-toolbar button[aria-label="Add item"]:not([aria-disabled=true])');
     const choice = picker + ' button[title="' + item.label + '"]';

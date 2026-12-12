@@ -4,7 +4,8 @@
  * which flow gets the link, what is said, and the one Undo that covers the arrangement and the link written elsewhere.
  * The link itself is written by the host's port; here it is a fake that records what it was asked.
  */
-import hotspotStyles from '../../src/view/connect.css?raw';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { Dialog, ToastViewport, toastStore } from '@hq/ui';
@@ -132,11 +133,18 @@ describe('placing a saved-flow hotspot', () => {
 
   it('allows each numeric control to shrink inside its own field, including the shared input wrapper', () => {
     const { draft, save } = staged({ label: 'A long link label '.repeat(30) });
-    render(<><style>{hotspotStyles}</style><ConnectHotspot draft={draft} preview={null} onCancel={vi.fn()} onSave={save} /></>);
-    for (const name of ['X', 'Y', 'Width', 'Height']) {
-      const input = screen.getByRole('spinbutton', { name });
-      expect(getComputedStyle(input.closest('.hq-field-control')!).minWidth).toMatch(/^0(px)?$/);
-      expect(getComputedStyle(input).width).toBe('100%');
+    const style = document.createElement('style');
+    style.textContent = readFileSync(join(import.meta.dirname, '../../src/view/connect.css'), 'utf8');
+    document.head.append(style);
+    try {
+      render(<ConnectHotspot draft={draft} preview={null} onCancel={vi.fn()} onSave={save} />);
+      for (const name of ['X', 'Y', 'Width', 'Height']) {
+        const input = screen.getByRole('spinbutton', { name });
+        expect(getComputedStyle(input.closest('.hq-field-control')!).minWidth).toMatch(/^0(px)?$/);
+        expect(getComputedStyle(input).width).toBe('100%');
+      }
+    } finally {
+      style.remove();
     }
   });
 
