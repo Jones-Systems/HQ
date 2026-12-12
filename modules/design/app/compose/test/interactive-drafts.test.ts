@@ -96,7 +96,9 @@ test('unsupported, wrong-scope and malformed drafts are never rewritten or used 
   await first.flush();
   const [key, record] = [...f.double.documents][0]!;
   const unsupported: Record<string, JsonValue>[] = [{ schema: 'future' }, { scope: 'another' }, { extra: true },
-    { entries: [proposal, proposal] }, { entries: [{ ...proposal, other: true }] }];
+    { entries: [proposal, proposal] }, { entries: [{ ...proposal, other: true }] },
+    { entries: [{ ...proposal, submission: { creationId: '../draft', digest: 'sha256:' + 'b'.repeat(64) } }] },
+    { entries: [{ ...proposal, submission: { creationId: 'request_' + crypto.randomUUID(), digest: 'invalid' } }] }];
   for (const change of unsupported) {
     const modified = { ...record, value: { ...record.value as object, ...change } };
     f.double.documents.set(key, modified);
@@ -216,11 +218,61 @@ test('only a deliberate save can consume a proposal, and uncertain submissions s
   await Promise.all([save(), save()]);
   const after = await f.open();
   const pending = after.snapshot().entries[0]!;
-  assert.deepEqual(pending, { ...proposal, pending: true });
+  assert.ok(pending.kind === 'proposal' && pending.submission);
+  assert.match(pending.submission.creationId, /^request_[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/u);
+  assert.match(pending.submission.digest, /^sha256:[a-f0-9]{64}$/u);
+  assert.deepEqual(pending, { ...proposal, pending: true, submission: pending.submission });
   await after.commit(pending, async () => { calls++; return 'saved'; });
   assert.equal(calls, 1);
   assert.equal(f.puts().length, 1);
   after.clear(pending);
   await after.flush();
+  assert.deepEqual((await f.open()).snapshot().entries, []);
+});
+
+test('reviewed resume, editing through empty text and a refused submission retain the original request identity', async () => {
+  const f = fixture();
+  const first = await f.open();
+  first.set({ ...proposal, version: null });
+  const initial = first.snapshot().entries[0]!;
+  let observed: unknown;
+  await first.commit(initial, async () => {
+    observed = (await f.open()).snapshot().entries[0];
+    return 'unknown';
+  }, { version, marks: [] });
+  const other = await f.open();
+  const pending = other.snapshot().entries[0]!;
+  assert.ok(pending.kind === 'proposal' && pending.submission);
+  assert.deepEqual(observed, { ...proposal, pending: true, submission: pending.submission });
+  other.set({ ...pending, pending: false });
+  other.set({ ...proposal, text: '' });
+  await other.flush();
+  const reopened = await f.open();
+  assert.deepEqual(reopened.snapshot().entries, [{ ...proposal, text: '', submission: pending.submission }]);
+  reopened.set(proposal);
+  const resumed = reopened.snapshot().entries[0]!;
+  const result = await reopened.commit(resumed, async submission => {
+    assert.deepEqual(submission, pending.submission);
+    return 'refused';
+  });
+  assert.equal(result, 'refused');
+  assert.deepEqual((await f.open()).snapshot().entries, [{ ...proposal, submission: pending.submission }]);
+});
+
+test('an immediate save after resume still checks the observed revision when the pending draft was cleared elsewhere', async () => {
+  const f = fixture();
+  const first = await f.open();
+  first.set(proposal);
+  await first.commit(proposal, async () => 'unknown');
+  const other = await f.open();
+  const pending = other.snapshot().entries[0]!;
+  first.clear(first.snapshot().entries[0]!);
+  await first.flush();
+  other.set({ ...pending, pending: false });
+  let created = false;
+  await other.commit(other.snapshot().entries[0]!, async () => { created = true; return 'saved'; });
+  assert.equal(created, false);
+  assert.equal(other.snapshot().status, 'conflict');
+  assert.deepEqual(other.snapshot().entries, [{ ...pending, pending: false }]);
   assert.deepEqual((await f.open()).snapshot().entries, []);
 });

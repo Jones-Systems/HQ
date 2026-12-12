@@ -54,11 +54,14 @@ export function DraftRecovery({ drafts, snapshot }: { drafts: ReviewDrafts; snap
       </div>
     </div>}
     {!drafts.committing && pending.map(entry => <div className="hqw-stack" key={entry.kind}>
-      <p role="alert">{entry.kind === 'proposal' ? 'This request may already exist. Open Requests and check before saving again.'
+      <p role="alert">{entry.kind === 'proposal' ? entry.submission
+        ? 'This request may already exist. Open Requests and check the capture and text before resuming.'
+        : 'This older proposal has no request ID. Check Requests and copy the text before clearing it.'
         : 'This comment may already be saved. Check the comments on this capture first.'}</p>
       <p className="hqw-note hqw-recovery">{entry.text}</p>
       <div className="hqw-actions">
-        <Button size="sm" disabled={held} onClick={() => store.set({ ...entry, pending: false })}>I checked, resume editing</Button>
+        {(entry.kind !== 'proposal' || entry.submission) &&
+          <Button size="sm" disabled={held} onClick={() => store.set({ ...entry, pending: false })}>I checked, resume editing</Button>
         <Button size="sm" variant="ghost" disabled={held} onClick={() => store.clear(entry)}>Clear draft</Button>
       </div>
     </div>)}
