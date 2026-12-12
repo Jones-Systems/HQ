@@ -1,19 +1,14 @@
 import { isJonesLocalAddress } from '../../discovery/src/adapters/jones-projects.ts';
 import type { PreviewBookmarkStore } from './preview-navigation.ts';
 import type { ProjectContext } from '@hq/contracts';
-import type { CatalogEntry, ScreenLibraryTransport } from '@hq/contracts/catalog';
+import type { SourceCatalogItem, ScreenLibraryTransport } from '@hq/contracts/catalog';
 import type { PreviewTransport } from '@hq/contracts/preview';
 import type { RunsConnection } from '../sections/runs/env.ts';
 import type { WorkspaceRecords } from '../storage/index.ts';
 
-export interface InteractiveCatalogItem {
+export interface InteractiveCatalogItem extends SourceCatalogItem {
   /** Set only from an explicit local link or a verified saved source-to-project pairing. */
   readonly project?: ProjectContext;
-  readonly entry: CatalogEntry;
-  readonly hostLabel: string;
-  readonly freshness: string;
-  readonly generation?: number;
-  readonly lastSuccessAt?: string | null;
 }
 
 /** Main supplies enrolled catalogs; listing cannot enroll, launch, clone or dispatch. */

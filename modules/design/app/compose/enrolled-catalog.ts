@@ -2,10 +2,8 @@ import { LOCAL_HOST_ID } from '../../discovery/src/adapters/local-directory.ts';
 import { EMPTY_CATALOG, initialSource, LIMITS, type CatalogRecord, type CatalogState, type SourceState } from '../../discovery/src/catalog.ts';
 import { isBoundedText, isoFromMs, isoTime, type HostId, type SourceEnrollment } from '../../discovery/src/contract.ts';
 import { deriveSourceProjectId } from '../../discovery/src/identity.ts';
-import type { InteractiveCatalogItem } from './runtime-ports.ts';
+import type { SourceCatalogItem as ListedItem } from '@hq/contracts/catalog';
 
-/** Older list responses lack snapshot stamps. A local read cannot supply either stamp. */
-type ListedItem = InteractiveCatalogItem & { readonly generation?: number; readonly lastSuccessAt?: string | null };
 export interface EnrolledCatalog {
   readonly status: 'loading' | 'ready' | 'partial' | 'unavailable';
   readonly catalog: CatalogState;

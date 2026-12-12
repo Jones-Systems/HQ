@@ -152,7 +152,7 @@ export function createProjectedCatalogReadPort(reload: () => Promise<void>, load
     entries = Object.values(state.catalog.records).map((record): CatalogEntryWithSource => {
       const { rootId, metadata: { sourceKind } } = record.entry;
       return {
-        ...project(record, labels), rootId, snapshotGeneration: record.freshness.generation,
+        ...project(record, labels), ...(rootId ? { rootId } : {}), snapshotGeneration: record.freshness.generation,
         ...(sourceKind === 'gallery-index' || sourceKind === 'jones-project' ? { sourceKind } : {}),
       };
     }).sort(compareEntries);
