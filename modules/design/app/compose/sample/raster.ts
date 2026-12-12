@@ -179,7 +179,7 @@ export class Raster {
   rect(x: number, y: number, w: number, h: number, color: Rgb, alpha = 1): this {
     const x0 = Math.max(0, Math.round(x)); const y0 = Math.max(0, Math.round(y));
     const x1 = Math.min(this.width, Math.round(x + w)); const y1 = Math.min(this.height, Math.round(y + h));
-    if (x0 >= x1 || y0 >= y1 || alpha <= 0) return this;
+    if (!(x0 < x1 && y0 < y1 && alpha > 0)) return this;
     const { data, width } = this;
     const [r, g, b] = color;
     const rowStride = width * 3;
@@ -215,7 +215,7 @@ export class Raster {
     const r = Math.max(0, Math.min(radius, w / 2, h / 2));
     const x0 = Math.max(0, Math.floor(x)); const y0 = Math.max(0, Math.floor(y));
     const x1 = Math.min(this.width, Math.ceil(x + w)); const y1 = Math.min(this.height, Math.ceil(y + h));
-    if (x0 >= x1 || y0 >= y1 || alpha <= 0) return this;
+    if (!(x0 < x1 && y0 < y1 && alpha > 0 && r >= 0)) return this;
     const { data, width } = this;
     const [cr, cg, cb] = color;
     const rowStride = width * 3;
@@ -279,12 +279,12 @@ export class Raster {
     const half = thickness / 2;
     const minX = Math.max(0, Math.floor(Math.min(x1, x2) - half - 1)); const maxX = Math.min(this.width, Math.ceil(Math.max(x1, x2) + half + 1));
     const minY = Math.max(0, Math.floor(Math.min(y1, y2) - half - 1)); const maxY = Math.min(this.height, Math.ceil(Math.max(y1, y2) + half + 1));
-    if (minX >= maxX || minY >= maxY || alpha <= 0) return this;
+    const maxR = half + 0.5;
+    if (!(minX < maxX && minY < maxY && alpha > 0 && maxR > 0)) return this;
     const { data, width } = this;
     const [cr, cg, cb] = color;
     const rowStride = width * 3;
     const dx = x2 - x1; const dy = y2 - y1; const length2 = dx * dx + dy * dy;
-    const maxR = half + 0.5;
     const maxR2 = maxR * maxR;
     for (let yy = minY; yy < maxY; yy += 1) {
       const py = yy + 0.5;
@@ -298,13 +298,13 @@ export class Raster {
         const ex = px - (x1 + dx * t);
         const ey = py - (y1 + dy * t);
         const d2 = ex * ex + ey * ey;
-        if (d2 >= maxR2) continue;
+        if (!(d2 < maxR2)) continue;
         const cover = half - Math.hypot(ex, ey) + 0.5;
-        if (cover <= 0) continue;
+        if (!(cover > 0)) continue;
         const a = alpha * (cover >= 1 ? 1 : cover);
         const at = rowBase + xx * 3;
         if (a >= 1) { data[at] = cr; data[at + 1] = cg; data[at + 2] = cb; }
-        else {
+        else if (a > 0) {
           const inv = 1 - a;
           data[at] = Math.round(data[at]! * inv + cr * a);
           data[at + 1] = Math.round(data[at + 1]! * inv + cg * a);

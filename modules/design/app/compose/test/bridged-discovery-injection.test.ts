@@ -242,12 +242,12 @@ function exactForwarding(node: Node): Node[] | null {
   return [alternate, node.test.left.property, property.value.property];
 }
 
-// Any JS/TS file outside workspacePath can only violate the discoverySources/createBridgedDiscovery rules
-// if it mentions one of those tokens, uses an ASCII-letter escape or line continuation, or computes a property with `+`.
-const commonCandidate = /discoverySources|createBridgedDiscovery|\\(?:u00[4-7]|u\{[4-7][0-9a-fA-F]\}|x[4-7]|1[0-7]{2}|\r?\n)|\[[^\]]*(?:['"`][^\]]*\+|\+[^\]]*['"`])/u;
-// Inside modules/design/, an import/require/export specifier can only target apps/desktop/electron or
-// generations if the source mentions one of those segments or builds a dynamic import/require with `+`.
-const designImportCandidate = /electron|generations|\b(?:import|require)\s*\([^)]*\+/u;
+// Any backslash escape (including \uXXXX, \u{00064}, \xXX, octal, identity escapes like \e,
+// or line continuations) can synthesize a forbidden token or specifier. Any staticText() '+'
+// concatenation joins two string/template literals across optional whitespace, parens, and comments.
+const stringConcat = /['"`](?:\s|\)|\/\*[\s\S]*?\*\/|\/\/[^\r\n\u2028\u2029]*[\r\n\u2028\u2029])*\+(?:\s|\(|\/\*[\s\S]*?\*\/|\/\/[^\r\n\u2028\u2029]*[\r\n\u2028\u2029])*['"`]/u;
+const commonTokens = /discoverySources|createBridgedDiscovery/u;
+const designImportTokens = /electron|generations/u;
 
 function inspectProduction(path: string, source: string) {
   const violations: string[] = [];
@@ -263,14 +263,20 @@ function inspectProduction(path: string, source: string) {
     }
   } else {
     const needsDesignImports = path.startsWith('modules/design/');
-    const needsParse = path === workspacePath || commonCandidate.test(source) || (needsDesignImports && designImportCandidate.test(source));
+    const hasBackslash = source.includes('\\');
+    const hasConcat = stringConcat.test(source);
+    const needsParse = path === workspacePath
+      || hasBackslash
+      || commonTokens.test(source)
+      || (hasConcat && source.includes('['))
+      || (needsDesignImports && (designImportTokens.test(source) || hasConcat || path.includes('generations')));
     if (!needsParse) return { violations, forwardings, declarations, reads, imports };
     // The locked TS7 root export has no compiler API; use the same locked parser as the records guard.
     const lang = /\.d\.[cm]?ts$/u.test(path) ? 'dts' : /\.[cm]?tsx?$/u.test(path) ? (path.endsWith('x') ? 'tsx' : 'ts') : 'jsx';
     const ast = parseAst(source, { lang, sourceType: 'unambiguous' }, path);
     const allowed = new Set<Node>();
     const discoveryNames = new Set(['createBridgedDiscovery']);
-    if (path === workspacePath || source.includes('createBridgedDiscovery') || source.includes('\\u')) {
+    if (path === workspacePath || source.includes('createBridgedDiscovery') || hasBackslash) {
       walk(ast, (node, ancestors) => {
         if (node.type === 'ImportSpecifier' && identifier(node.imported, 'createBridgedDiscovery')) discoveryNames.add(node.local.name);
         if (path !== workspacePath) return;
@@ -346,7 +352,20 @@ it('admits only the exact AST forwarding exception, with meaningful negative con
     `host['create' + 'BridgedDiscovery'](undefined, {});`,
   ];
   for (const fixture of negative) assert.ok(inspectProduction(workspacePath, fixture).violations.length > 0, fixture);
-  assert.ok(inspectProduction('apps/fixture.ts', forwardingFixture).violations.length > 0, 'the same shape elsewhere is refused');
+  // Negative controls on an ordinary non-workspacePath file so the lexical pre-filter is exercised too.
+  for (const fixture of [
+    forwardingFixture,
+    `const other = { ['\\u0064iscoverySources']: [] };`,
+    `const other = { ['\\u{00064}iscoverySources']: [] };`,
+    `options.\\u{00064}iscoverySources;`,
+    `const other = { ['\\x64iscoverySources']: [] };`,
+    `const other = { ['discovery\\\nSources']: [] };`,
+    `const other = { ['discovery\\Sources']: [] };`,
+    `host['create' + 'BridgedDiscovery'](undefined, {});`,
+    `host[/* ] */ 'create' + 'BridgedDiscovery'](undefined, {});`,
+    `host[('create') /* a */ + /* b */ ('BridgedDiscovery')](undefined, {});`,
+    `import { \\u{00063}reateBridgedDiscovery as build } from './bridged-discovery.ts'; build(undefined, {});`,
+  ]) assert.ok(inspectProduction('apps/fixture.ts', fixture).violations.length > 0, `ordinary path must refuse: ${fixture}`);
   assert.deepEqual(inspectProduction('apps/fixture.ts', '// createBridgedDiscovery(undefined, {})\nconst text = "discoverySources";').violations, []);
 });
 
@@ -358,11 +377,19 @@ it('detects static, dynamic, CommonJS, re-export and type imports across the Des
     "import('../../apps/desktop/electron/main.ts');",
     "require('../../apps/desktop/' + 'electron/main.ts');",
     "module.require('../../apps/desktop/electron/main.ts');",
+    "module.require('../../apps/desktop/el' + 'ectron/main.ts');",
     "require.resolve('../../apps/desktop/electron/main.ts');",
+    "require.resolve('../../apps/desktop/el' + 'ectron/main.ts');",
     "type T = import('../../apps/desktop/electron/main.ts').T;",
     "import x = require('../../apps/desktop/electron/main.ts');",
     'import(`./generations/consumer.ts`);',
+    "import /* note */ ('./gener' + 'ations/x.ts');",
+    "import(('./gener') /* note */ + ('ations/x.ts'));",
     "import('../../apps/desktop/\\u0065lectron/main.ts');",
+    "import('../../apps/desktop/\\u{00065}lectron/main.ts');",
+    "import('../../apps/desktop/\\x65lectron/main.ts');",
+    "import('../../apps/desktop/el\\ectron/main.ts');",
+    "import('../../apps/desktop/el\\\nectron/main.ts');",
     "require('../../apps/desktop/el' + 'ectron/main.ts');",
   ]) assert.equal(inspectProduction(path, statement).violations.length, 1, statement);
   assert.ok(inspectProduction('modules/design/fixture.html', '<script src="../../apps/desktop/electron/main.ts"></script>').violations.length > 0);

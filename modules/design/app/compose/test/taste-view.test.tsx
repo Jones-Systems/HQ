@@ -394,6 +394,7 @@ describe('Taste queued subjects in production composition', () => {
   });
 
   it('reconciles an unknown general-scope save through the bound client without a load failure, and retries the same entry', async () => {
+    document.documentElement.setAttribute('data-hq-motion', 'reduce');
     const { double, workspace, seed } = harness();
     await seed(A, []);
     const { rated, toasts, ui } = queued(workspace, [PRICING, BUTTON]);
@@ -423,6 +424,7 @@ describe('Taste queued subjects in production composition', () => {
   });
 
   it('counts a save that landed before its acknowledgement was lost as saved, with one write in total', async () => {
+    document.documentElement.setAttribute('data-hq-motion', 'reduce');
     const { double, documents, seed } = harness();
     await seed(A, []);
     let lost = false;
@@ -445,6 +447,7 @@ describe('Taste queued subjects in production composition', () => {
   });
 
   it('removes a card only for a confirmed save, not for a conflict or an unconfirmed one', async () => {
+    document.documentElement.setAttribute('data-hq-motion', 'reduce');
     const { double, workspace, seed } = harness();
     await seed(A, []);
     const { rated, ui } = queued(workspace, [PRICING]);
@@ -499,6 +502,7 @@ describe('Taste queued subjects in production composition', () => {
   });
 
   it('keeps the deck mounted after the last queued card is rated', async () => {
+    document.documentElement.setAttribute('data-hq-motion', 'reduce');
     const { double, workspace, seed } = harness();
     await seed(A, []);
     const { rated, ui } = queued(workspace, [PRICING]);

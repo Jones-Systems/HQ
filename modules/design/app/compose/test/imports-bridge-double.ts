@@ -204,14 +204,19 @@ export function buildPng(options: BuiltPngOptions): Uint8Array {
 const largePngCache = new Map<string, Uint8Array>();
 
 /** A real RGBA noise PNG larger than the 2 MiB Projects thumbnail cap (about 2.16 MB). Synthetic only. */
-export function largeImportPng(seed = 1, width = 900, height = 600): Uint8Array {
-  const key = `${seed}:${width}x${height}`;
-  let cached = largePngCache.get(key);
-  if (cached === undefined) {
-    // Store the incompressible noise in DEFLATE blocks without searching for matches.
-    cached = buildPng({ width, height, seed, level: 0 });
-    if (cached.byteLength <= 2 * 1024 * 1024) throw new Error('the large test PNG must exceed the 2 MiB thumbnail cap');
-    largePngCache.set(key, cached);
+export function largeImportPng(seed = 1, width = 900, height = 600, options: { readonly cache?: boolean } = {}): Uint8Array {
+  if (options.cache === true) {
+    const key = `${seed}:${width}x${height}`;
+    let cached = largePngCache.get(key);
+    if (cached === undefined) {
+      // Store the incompressible noise in DEFLATE blocks without searching for matches.
+      cached = buildPng({ width, height, seed, level: 0 });
+      if (cached.byteLength <= 2 * 1024 * 1024) throw new Error('the large test PNG must exceed the 2 MiB thumbnail cap');
+      largePngCache.set(key, cached);
+    }
+    return new Uint8Array(cached);
   }
-  return new Uint8Array(cached);
+  const png = buildPng({ width, height, seed, level: 0 });
+  if (png.byteLength <= 2 * 1024 * 1024) throw new Error('the large test PNG must exceed the 2 MiB thumbnail cap');
+  return png;
 }

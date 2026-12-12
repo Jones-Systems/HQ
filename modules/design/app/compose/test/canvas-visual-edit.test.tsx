@@ -117,7 +117,7 @@ it('exposes one keyboard action for a single saved screen and returns through re
   actions.getByRole('button', { name: 'Comment' }).focus();
   await user.tab();
   expect(document.activeElement).toBe(opener);
-  await user.keyboard('{Enter}');
+  await act(async () => { await user.keyboard('{Enter}'); });
   const { stage, image } = await editor();
   expect(document.activeElement).toBe(stage);
   loaded(image);
@@ -137,7 +137,7 @@ it('exposes one keyboard action for a single saved screen and returns through re
   await user.click(back());
   expect(document.activeElement).toBe(opener);
   expect(card('older').getAttribute('aria-pressed')).toBe('true');
-  await user.keyboard(' ');
+  await act(async () => { await user.keyboard(' '); });
   const fresh = await editor();
   fireEvent.click(fresh.modal.getByRole('button', { name: 'Cancel' }));
   expect(editDialogs()).toHaveLength(0);

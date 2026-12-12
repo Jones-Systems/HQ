@@ -391,7 +391,9 @@ describe('large accepted PNGs get a deterministic thumbnail in the same atomic i
   type Op = DesignServiceParams['import.commit']['ops'][number];
   const blobsOf = (ops: readonly Op[]) => ops.filter((op): op is Extract<Op, { op: 'put-blob' }> => op.op === 'put-blob');
   const dimensions = (bytes: Uint8Array) => { const view = new DataView(bytes.buffer, bytes.byteOffset); return [view.getUint32(16), view.getUint32(20)]; };
-  const large = (name: string, seed = 1, width = 900, height = 600): Picked => ({ name, mediaType: 'image/png', bytes: largeImportPng(seed, width, height) });
+  const large = (name: string, seed = 1, width = 900, height = 600): Picked => ({
+    name, mediaType: 'image/png', bytes: largeImportPng(seed, width, height, { cache: seed === 1 && width === 900 && height === 600 }),
+  });
   const thumbnailOf = (ops: readonly Op[], source: Uint8Array) => blobsOf(ops).filter((op) => op.digest !== sha(source));
 
   it('carries a thumbnail blob in the same import.commit, and the linked version points at it', async () => {
