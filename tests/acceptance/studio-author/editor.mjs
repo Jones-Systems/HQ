@@ -88,6 +88,19 @@ export async function createFlow(ui, project, before) {
   await pixels(ui, drawing(b.id), crossings);
   await ui.click('.hqd-flow-steps__actions button', 'Earlier');
   await order(ui, [b, a], a.id);
+  const controls = await ui.probe(() => {
+    const pane = document.querySelector('.hqd-flow-steps');
+    const actions = [...pane.querySelectorAll('.hqd-flow-steps__actions button')];
+    return actions.map(button => {
+      const { left, top, width, height } = button.getBoundingClientRect();
+      const label = button.textContent.trim();
+      const fits = button.scrollWidth <= button.clientWidth + 1 && pane.scrollWidth <= pane.clientWidth + 1;
+      const clear = [0.2, 0.5, 0.8].every(p => button.contains(document.elementFromPoint(left + p * width, top + height / 2)));
+      return { label, fits, clear };
+    });
+  });
+  assert.deepEqual(controls, ['Earlier', 'Later', 'Set as start', 'Remove screen'].map(label => ({ label, fits: true, clear: true })));
+  await ui.shot('step-actions');
   await ui.click('.hqd-flow-steps__actions button', 'Set as start');
   await order(ui, [b, a], b.id);
   const back = await addLink(ui, b, a, 'Visit Harbor');
