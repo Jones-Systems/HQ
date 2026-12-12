@@ -97,19 +97,15 @@ const toastList = () => {
   if (lists.length > 1) throw new Error(`Expected at most 1 toast list, found ${lists.length}`);
   return lists[0] ?? null;
 };
-const visibleUndoButtons = () => [...document.querySelectorAll<HTMLButtonElement>('button')].filter(
-  (b) => !b.closest('[aria-hidden="true"], [inert]') && (b.getAttribute('aria-label') || b.textContent?.trim()) === 'Undo',
-);
 const getToastUndo = () => {
-  const all = visibleUndoButtons();
-  if (all.length !== 1) throw new Error(`Expected 1 visible Undo button, found ${all.length}`);
-  return within(requireToastList()).getByRole('button', { name: 'Undo' });
+  const list = requireToastList();
+  const button = screen.getByRole('button', { name: 'Undo' });
+  if (!list.contains(button)) throw new Error('Expected Undo button inside .hq-toast-list');
+  return button;
 };
 const queryToastUndo = () => {
-  const all = visibleUndoButtons();
-  if (all.length > 1) throw new Error(`Expected at most 1 visible Undo button, found ${all.length}`);
-  const list = toastList();
-  return list ? within(list).queryByRole('button', { name: 'Undo' }) : (all[0] ?? null);
+  toastList();
+  return screen.queryByRole('button', { name: 'Undo' });
 };
 const findToast = (name: string | RegExp) => waitFor(() => within(requireToastList()).getByRole('group', { name }));
 const getToast = (name: string | RegExp) => within(requireToastList()).getByRole('group', { name });
