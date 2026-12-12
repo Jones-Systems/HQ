@@ -100,29 +100,87 @@ export function execute(command, extraEnv) {
   return spawnSync(command.command, command.args, { stdio: 'inherit', env: { ...process.env, ...extraEnv, ...command.env } });
 }
 
-export function executeAsync(command, extraEnv, { signal } = {}) {
+export function terminateProcessTree(child, signal = 'SIGTERM') {
+  if (!child || typeof child.pid !== 'number') return false;
+  if (process.platform !== 'win32') {
+    try {
+      process.kill(-child.pid, signal);
+      return true;
+    } catch (error) {
+      if (error?.code === 'ESRCH') return false;
+    }
+  }
+  if (child.exitCode !== null || child.signalCode !== null) return false;
+  try {
+    child.kill(signal);
+    return true;
+  } catch (error) {
+    if (error?.code === 'ESRCH') return false;
+    throw error;
+  }
+}
+
+function waitForProcessGroupGone(child, killGraceMs) {
+  if (process.platform === 'win32' || !child || typeof child.pid !== 'number') return Promise.resolve();
+  return new Promise(resolve => {
+    const deadline = Date.now() + killGraceMs;
+    const poll = () => {
+      try {
+        process.kill(-child.pid, 0);
+      } catch (error) {
+        if (error?.code === 'ESRCH') return resolve();
+      }
+      if (Date.now() >= deadline) {
+        terminateProcessTree(child, 'SIGKILL');
+        return resolve();
+      }
+      const timer = setTimeout(poll, 15);
+      timer.unref?.();
+    };
+    poll();
+  });
+}
+
+export function executeAsync(command, extraEnv, { signal, killGraceMs = 2000 } = {}) {
   return new Promise(resolve => {
     let settled = false;
+    let escalateTimer = null;
     const chunks = [];
     const child = spawn(command.command, command.args, {
+      detached: process.platform !== 'win32',
       stdio: ['ignore', 'pipe', 'pipe'],
       env: { ...process.env, ...extraEnv, ...command.env },
     });
-    const finish = result => {
+    const finish = async result => {
       if (settled) return;
       settled = true;
+      if (escalateTimer !== null) {
+        clearTimeout(escalateTimer);
+        escalateTimer = null;
+      }
       signal?.removeEventListener('abort', onAbort);
+      if (signal?.aborted) {
+        terminateProcessTree(child, 'SIGTERM');
+        await waitForProcessGroupGone(child, killGraceMs);
+      }
       resolve({ ...result, output: Buffer.concat(chunks).toString('utf8') });
     };
     const onAbort = () => {
-      if (child.exitCode === null && child.signalCode === null) child.kill('SIGTERM');
+      terminateProcessTree(child, 'SIGTERM');
+      if (escalateTimer === null) {
+        escalateTimer = setTimeout(() => {
+          escalateTimer = null;
+          terminateProcessTree(child, 'SIGKILL');
+        }, killGraceMs);
+        escalateTimer.unref?.();
+      }
     };
     if (signal?.aborted) onAbort();
     else signal?.addEventListener('abort', onAbort, { once: true });
     child.stdout?.on('data', chunk => chunks.push(chunk));
     child.stderr?.on('data', chunk => chunks.push(chunk));
-    child.once('error', error => finish({ error, status: null, signal: null }));
-    child.once('close', (status, exitSignal) => finish({ status, signal: exitSignal }));
+    child.once('error', error => { void finish({ error, status: null, signal: null }); });
+    child.once('close', (status, exitSignal) => { void finish({ status, signal: exitSignal }); });
   });
 }
 
@@ -200,6 +258,8 @@ export async function runSectionsAsync(sections, {
   log = console.log,
   write = text => process.stdout.write(text),
   baseTempDir = tmpdir(),
+  signalTarget = process,
+  killGraceMs = 2000,
 } = {}) {
   validateSections(sections);
   if (!Number.isInteger(concurrency) || concurrency < 1) throw new Error('invalid concurrency');
@@ -213,6 +273,18 @@ export async function runSectionsAsync(sections, {
   let failed = false;
   let signalError = null;
   let nextIndex = 0;
+
+  const parentSignalHandlers = [];
+  if (signalTarget && typeof signalTarget.on === 'function' && typeof signalTarget.off === 'function') {
+    for (const parentSignal of ['SIGINT', 'SIGTERM']) {
+      const handler = () => {
+        if (!signalError) signalError = new Error(`batch terminated by ${parentSignal}`);
+        abortController.abort();
+      };
+      parentSignalHandlers.push([parentSignal, handler]);
+      signalTarget.on(parentSignal, handler);
+    }
+  }
 
   async function runOne(section) {
     const sectionTmp = mkdtempSync(join(baseTempDir, `hqd-sec-${section.id}-`));
@@ -230,7 +302,7 @@ export async function runSectionsAsync(sections, {
         let result;
         try {
           if (abortController.signal.aborted) break;
-          result = await run(command, sectionEnv, { signal: abortController.signal, section, slots });
+          result = await run(command, sectionEnv, { signal: abortController.signal, section, slots, killGraceMs });
         } finally {
           release();
         }
@@ -260,13 +332,17 @@ export async function runSectionsAsync(sections, {
   }
 
   const workerCount = Math.min(concurrency, ordered.length);
-  await Promise.all(Array.from({ length: workerCount }, async () => {
-    while (!abortController.signal.aborted) {
-      const index = nextIndex++;
-      if (index >= ordered.length) return;
-      await runOne(ordered[index]);
-    }
-  }));
+  try {
+    await Promise.all(Array.from({ length: workerCount }, async () => {
+      while (!abortController.signal.aborted) {
+        const index = nextIndex++;
+        if (index >= ordered.length) return;
+        await runOne(ordered[index]);
+      }
+    }));
+  } finally {
+    for (const [parentSignal, handler] of parentSignalHandlers) signalTarget.off(parentSignal, handler);
+  }
 
   if (signalError) throw signalError;
   return failed ? 1 : 0;

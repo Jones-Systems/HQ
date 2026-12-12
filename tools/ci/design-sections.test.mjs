@@ -1,11 +1,12 @@
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
+import { EventEmitter } from 'node:events';
 import { existsSync, globSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
 import {
-  commandSlotPlan, commandsFor, main, orderSectionsForExecution, planBatches, resolveConcurrency, runSections, runSectionsAsync,
+  commandSlotPlan, commandsFor, executeAsync, main, orderSectionsForExecution, planBatches, resolveConcurrency, runSections, runSectionsAsync,
 } from './design-sections.mjs';
 
 const workflow = readFileSync(new URL('../../.github/workflows/design-sections.yml', import.meta.url), 'utf8');
@@ -139,7 +140,7 @@ test('async batch execution bounds total slots, isolates scratch dirs, groups ou
         assert.equal(env.TMPDIR, env.TMP);
         assert.equal(env.TMPDIR, env.TEMP);
         assert.ok(existsSync(env.TMPDIR));
-        seenTmps.add(`${section.id}:${env.TMPDIR}`);
+        seenTmps.add(env.TMPDIR);
         await new Promise(resolve => setTimeout(resolve, 5));
         activeSlots -= slots;
         if (section.id === 'annotations' && command.command === 'bash') {
@@ -184,6 +185,54 @@ test('async batch execution bounds total slots, isolates scratch dirs, groups ou
       },
     }), /app: terminated by SIGTERM/);
     assert.deepEqual(readdirSync(scratch), [], 'scratch dirs cleaned up after signal abort');
+
+    // Parent SIGTERM terminates real process-group descendants (with bounded SIGKILL escalation) and cleans scratch.
+    const signals = new EventEmitter();
+    const pidFile = join(scratch, 'grandchild.pid');
+    const readyFile = join(scratch, 'grandchild.ready');
+    const spawnTreeScript = `
+      const { spawn } = require('node:child_process');
+      const { writeFileSync } = require('node:fs');
+      const grand = spawn(process.execPath, ['-e', "process.on('SIGTERM', () => {}); setTimeout(() => {}, 60000);"], { stdio: 'ignore' });
+      writeFileSync(${JSON.stringify(pidFile)}, String(grand.pid));
+      writeFileSync(${JSON.stringify(readyFile)}, 'ready');
+      process.on('SIGTERM', () => {});
+      setTimeout(() => {}, 60000);
+    `;
+    const runPromise = runSectionsAsync(selected.slice(0, 2), {
+      concurrency: 2,
+      baseTempDir: scratch,
+      signalTarget: signals,
+      killGraceMs: 120,
+      log: () => {},
+      write: () => {},
+      run: (command, env, opts) => {
+        if (opts.section.id === selected[0].id && command.command === 'node_modules/.bin/tsc') {
+          return executeAsync({ command: process.execPath, args: ['-e', spawnTreeScript] }, env, opts);
+        }
+        return Promise.resolve({ status: 0, signal: null, output: '' });
+      },
+    });
+    const deadline = Date.now() + 5000;
+    while (!existsSync(readyFile) && Date.now() < deadline) await new Promise(resolve => setTimeout(resolve, 10));
+    assert.ok(existsSync(readyFile), 'grandchild fixture became ready');
+    const grandPid = Number(readFileSync(pidFile, 'utf8').trim());
+    assert.ok(grandPid > 0);
+    signals.emit('SIGTERM');
+    await assert.rejects(runPromise, /batch terminated by SIGTERM/);
+    // Grandchild that ignored SIGTERM must have been escalated to SIGKILL and be gone.
+    const waitGone = Date.now() + 2000;
+    let alive = true;
+    while (Date.now() < waitGone) {
+      try { process.kill(grandPid, 0); } catch (error) { if (error?.code === 'ESRCH') { alive = false; break; } }
+      await new Promise(resolve => setTimeout(resolve, 10));
+    }
+    assert.equal(alive, false, 'grandchild process must not survive parent SIGTERM');
+    assert.equal(signals.listenerCount('SIGTERM'), 0, 'parent signal listeners removed');
+    assert.equal(signals.listenerCount('SIGINT'), 0, 'parent signal listeners removed');
+    rmSync(pidFile, { force: true });
+    rmSync(readyFile, { force: true });
+    assert.deepEqual(readdirSync(scratch), [], 'all section scratch dirs removed after parent signal');
   } finally {
     rmSync(scratch, { recursive: true, force: true });
   }
