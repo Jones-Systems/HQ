@@ -9,6 +9,7 @@ import { projectName, sha256 } from './fixture.mjs';
 import { inspectSource } from './inspect-source.mjs';
 import { prepareDraft, unsentEditor } from './journey.mjs';
 import { checkScheduledCard } from './scheduled-card.mjs';
+import { checkWeeklyNotices } from './weekly-notices.mjs';
 
 const title = 'Review design request';
 const link = '.work-hqlinks [data-reference-status="available"] button[aria-label="Open Design request"]:not(:disabled)';
@@ -192,6 +193,7 @@ async function reviewJourney(context, work, initial, signal) {
     assert.deepEqual(item, { ...created, dates: [{ ...item.dates[0], ...date }], revision: 2, updated_at: item.updated_at });
     await checkWorkPrivacy(ui);
     await ui.shot('scheduled-review');
+    await checkWeeklyNotices(ui, report, scheduled, title, day);
     await ui.click(scheduled + ' .wv-link', title);
     await linkedCard();
     return item;

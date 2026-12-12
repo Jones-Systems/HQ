@@ -96,13 +96,15 @@ test('keyEvents builds a down/up pair with CDP modifier bits', () => {
   const [escape] = keyEvents('Escape');
   assert.equal(escape.type, 'rawKeyDown');
   assert.equal(keyEvents('Space')[0].key, ' ');
-  const rename = keyEvents('F2');
-  assert.deepEqual(rename.map(event => event.type), ['rawKeyDown', 'keyUp']);
-  for (const event of rename) {
-    assert.equal(event.key, 'F2');
-    assert.equal(event.code, 'F2');
-    assert.equal(event.windowsVirtualKeyCode, 113);
-    assert.equal(event.text, undefined);
+  for (const [key, code] of [['F2', 113], ['F8', 119]]) {
+    const press = keyEvents(key);
+    assert.deepEqual(press.map(event => event.type), ['rawKeyDown', 'keyUp']);
+    for (const event of press) {
+      assert.equal(event.key, key);
+      assert.equal(event.code, key);
+      assert.equal(event.windowsVirtualKeyCode, code);
+      assert.equal(event.text, undefined);
+    }
   }
 });
 

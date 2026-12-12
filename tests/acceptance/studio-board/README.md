@@ -160,6 +160,21 @@ scrolling containers. The confirmation, **Undo** and earlier notifications
 button must stay visible and clear of the card. Check `observations.scheduledCard`
 for text bounds, clipping, hit tests and overlaps, including on failure.
 
+After the scheduled screenshot, check `observations.weeklyNotices`. The driver's
+F8 key press must move focus from the card title to the schedule's **Undo**
+and back. The native driver sends Enter and Escape on the disclosure. With
+history open, both the Inbox capture and the schedule must have reachable
+**Undo** and dismiss buttons, clear of the card. Neither action is invoked.
+Opening history may scroll the days just enough to keep the card visible.
+Closing history must preserve the reading position and disclosure focus.
+
+At 760 × 560 the driver also doubles computed text sizes and numeric line
+heights with history open and closed. It reveals the card and checks the
+time and **Plan for…**. Every line of each confirmation and its planning-only
+message must be readable, allowing scrolling inside notifications. The driver
+restores the temporary styles and scroll positions before continuing. This
+checks reflow after the save and leaves OS settings and page zoom unchanged.
+
 The runner opens the scheduled card, follows **Open Design request**, verifies
 the selected row and private editor, then repeats **Plan review**. Exactly one
 **Open card** must return to the same item, with no create option. Following
