@@ -17,6 +17,12 @@
 @keyframes hq-slide-start-out { to { opacity: 0; transform: translateX(calc(-1 * var(--hq-motion-distance-lg))); } }
 @keyframes hq-collapse-in { from { opacity: 0; height: 0; } }
 @keyframes hq-collapse-out { to { opacity: 0; height: 0; } }
+@keyframes hq-popover-in { from { opacity: 0; transform: scale(var(--hq-motion-scale-enter)); } }
+@keyframes hq-dialog-in { from { opacity: 0; transform: translateY(var(--hq-motion-distance-md)) scale(var(--hq-motion-scale-enter)); } }
+@keyframes hq-sheet-end-in { from { transform: translateX(100%); } }
+@keyframes hq-sheet-end-out { to { transform: translateX(100%); } }
+@keyframes hq-sheet-start-in { from { transform: translateX(-100%); } }
+@keyframes hq-sheet-start-out { to { transform: translateX(-100%); } }
 @keyframes hq-flash { from { background-color: var(--hq-accent-soft); } }
 @keyframes hq-shimmer-text { to { background-position: -200% 0; } }
 
@@ -39,6 +45,46 @@
 [data-hq-motion="collapse"] { interpolate-size: allow-keywords; overflow: clip; }
 [data-hq-presence="enter"][data-hq-motion="collapse"] { animation: hq-collapse-in var(--hq-duration-slow) var(--hq-ease-standard) both; }
 [data-hq-presence="exit"][data-hq-motion="collapse"] { animation: hq-collapse-out var(--hq-duration-base) var(--hq-ease-standard) both; }
+
+/* Overlays (Dialog, Menu, Popover, Tooltip, Sheet). The presence element stays mounted until the animations inside it
+   finish. Dialog and Sheet animate their children: the scrim fades and the panel moves. Menu and Popover scale in from
+   their trigger and leave toward it; a popover above its trigger leaves downward. Reduced motion collapses every
+   duration to 0, so exits skip; only the scrim of a dialog or sheet keeps a short opacity-only fade on enter. */
+[data-hq-presence="enter"][data-hq-motion="dialog"] > .hq-dialog-scrim,
+[data-hq-presence="enter"][data-hq-motion^="sheet-"] > .hq-sheet-scrim { animation: hq-fade-in var(--hq-duration-base) var(--hq-ease-standard) both; }
+[data-hq-presence="exit"][data-hq-motion="dialog"] > .hq-dialog-scrim,
+[data-hq-presence="exit"][data-hq-motion^="sheet-"] > .hq-sheet-scrim { animation: hq-fade-out var(--hq-duration-base) var(--hq-ease-exit) both; }
+[data-hq-presence="enter"][data-hq-motion="dialog"] > .hq-dialog { animation: hq-dialog-in var(--hq-duration-slow) var(--hq-ease-enter) both; }
+[data-hq-presence="exit"][data-hq-motion="dialog"] > .hq-dialog { animation: hq-rise-out var(--hq-duration-base) var(--hq-ease-exit) both; }
+[data-hq-presence="enter"][data-hq-motion="sheet-end"] > .hq-sheet { animation: hq-sheet-end-in var(--hq-duration-slow) var(--hq-ease-spring-soft) both; }
+[data-hq-presence="exit"][data-hq-motion="sheet-end"] > .hq-sheet { animation: hq-sheet-end-out var(--hq-duration-base) var(--hq-ease-exit) both; }
+[data-hq-presence="enter"][data-hq-motion="sheet-start"] > .hq-sheet { animation: hq-sheet-start-in var(--hq-duration-slow) var(--hq-ease-spring-soft) both; }
+[data-hq-presence="exit"][data-hq-motion="sheet-start"] > .hq-sheet { animation: hq-sheet-start-out var(--hq-duration-base) var(--hq-ease-exit) both; }
+[data-hq-presence="enter"][data-hq-motion="sheet-end"] > .hq-sheet:dir(rtl) { animation-name: hq-sheet-start-in; }
+[data-hq-presence="exit"][data-hq-motion="sheet-end"] > .hq-sheet:dir(rtl) { animation-name: hq-sheet-start-out; }
+[data-hq-presence="enter"][data-hq-motion="sheet-start"] > .hq-sheet:dir(rtl) { animation-name: hq-sheet-end-in; }
+[data-hq-presence="exit"][data-hq-motion="sheet-start"] > .hq-sheet:dir(rtl) { animation-name: hq-sheet-end-out; }
+[data-hq-presence="enter"][data-hq-motion="popover"] { animation: hq-popover-in var(--hq-duration-base) var(--hq-ease-spring) both; }
+[data-hq-presence="exit"][data-hq-motion="popover"] { animation: hq-drop-out var(--hq-duration-fast) var(--hq-ease-exit) both; }
+[data-hq-presence="exit"][data-hq-motion="popover"][data-placement^="top"] { animation-name: hq-rise-out; }
+[data-hq-presence="exit"][data-hq-motion="popover"][data-placement^="left"], [data-hq-presence="exit"][data-hq-motion="popover"][data-placement^="right"] { animation-name: hq-fade-out; }
+[data-hq-presence="enter"][data-hq-motion="tooltip"] { animation: hq-popover-in var(--hq-duration-fast) var(--hq-ease-enter) both; }
+[data-hq-presence="exit"][data-hq-motion="tooltip"] { animation: hq-fade-out var(--hq-duration-fast) var(--hq-ease-exit) both; }
+@media (prefers-reduced-motion: reduce) {
+  [data-hq-presence="enter"][data-hq-motion="dialog"] > .hq-dialog-scrim,
+  [data-hq-presence="enter"][data-hq-motion^="sheet-"] > .hq-sheet-scrim { animation-duration: var(--hq-duration-reduced-fade); }
+}
+:root[data-hq-motion="reduce"] [data-hq-presence="enter"][data-hq-motion="dialog"] > .hq-dialog-scrim,
+:root[data-hq-motion="reduce"] [data-hq-presence="enter"][data-hq-motion^="sheet-"] > .hq-sheet-scrim { animation-duration: var(--hq-duration-reduced-fade); }
+
+/* Fade-floor opt-in. Under reduced motion every duration is 0ms, but --hq-duration-fade-floor is 90ms, so an overlay that
+   takes max(var(--hq-duration-X), var(--hq-duration-fade-floor)) keeps a short fade in. Its transform keyframes already
+   read the distance and scale tokens, which collapse to nothing, so only opacity is left. Outside reduced motion the
+   floor is 0ms and these durations equal the rules above. Opted in: Menu and Popover, Tooltip, and the Dialog panel.
+   Not opted in: nav, list moves, collapse, page transitions, loops, and the Sheet panel (it slides by 100%, not by a token). */
+[data-hq-presence="enter"][data-hq-motion="popover"] { animation-duration: max(var(--hq-duration-base), var(--hq-duration-fade-floor)); }
+[data-hq-presence="enter"][data-hq-motion="tooltip"] { animation-duration: max(var(--hq-duration-fast), var(--hq-duration-fade-floor)); }
+[data-hq-presence="enter"][data-hq-motion="dialog"] > .hq-dialog { animation-duration: max(var(--hq-duration-slow), var(--hq-duration-fade-floor)); }
 
 /* ---------- Mount-only enter utilities ---------- */
 .hq-enter-fade { animation: hq-fade-in var(--hq-duration-base) var(--hq-ease-standard) both; }

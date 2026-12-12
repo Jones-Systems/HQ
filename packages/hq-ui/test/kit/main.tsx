@@ -87,7 +87,7 @@ createRoot(document.getElementById('root')!).render(
   <StrictMode>
     <KitPage
       initial={theme === 'light' || theme === 'dark' ? theme : 'system' satisfies Appearance}
-      only={only === 'wells' || only === 'primitives' || only === 'motion' ? (only satisfies KitOnly) : undefined}
+      only={only === 'wells' || only === 'primitives' || only === 'motion' || only === 'forms' ? (only satisfies KitOnly) : undefined}
       reducedMotion={params.get('motion') === 'reduce'}
     />
   </StrictMode>,
