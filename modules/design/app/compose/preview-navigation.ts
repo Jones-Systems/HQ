@@ -1,8 +1,39 @@
 import type { InteractiveCatalogItem } from './runtime-ports.ts';
 import { interactiveTarget } from './runtime-ports.ts';
 import type { InteractiveWorkspace } from './interactive-workspace.ts';
+import type { PreviewSession, PreviewViewport } from '@hq/contracts/preview';
+import type { Screen } from '../../flows/src/contract.ts';
 
 export interface PreviewIdentity { readonly hostId: string; readonly sourceProjectId: string }
+export const PREVIEW_SIZES = [
+  { id: 'phone', label: 'Phone', viewport: { w: 390, h: 844, dpr: 1 } },
+  { id: 'tablet', label: 'Tablet', viewport: { w: 768, h: 1024, dpr: 1 } },
+  { id: 'desktop', label: 'Desktop', viewport: { w: 1024, h: 720, dpr: 1 } },
+  { id: 'wide', label: 'Wide', viewport: { w: 1440, h: 900, dpr: 1 } },
+] as const;
+
+export function previewViewport(preset: string): PreviewViewport | undefined {
+  return PREVIEW_SIZES.find((size) => size.id === preset)?.viewport;
+}
+
+/** The host accepts only an absolute path within the enrolled site. Allow a fragment or query relative to the observed page. */
+export function previewRoute(input: string, current: Pick<PreviewSession, 'route'>): string | null {
+  if (/[\\\u0000-\u001f\u007f]/u.test(input)) return null;
+  const value = input.trim();
+  const route = value.startsWith('#') ? current.route + value
+    : value.startsWith('?') ? current.route.split('?')[0] + value : value;
+  if (!route.startsWith('/') || route.startsWith('//') || route.length > 2048 || /[\\\u0000-\u001f\u007f]/u.test(route)) return null;
+  return route;
+}
+
+/** Older saved screens keep their fragment in a JSON string. New ones carry the complete project location. */
+export function flowScreenLocation(screen: Pick<Screen, 'route' | 'state'>): string | null {
+  try {
+    const hash: unknown = screen.state === '' ? '' : JSON.parse(screen.state);
+    if (typeof hash !== 'string' || (hash !== '' && (!hash.startsWith('#') || screen.route.includes('#')))) return null;
+    return previewRoute(screen.route + hash, screen);
+  } catch { return null; }
+}
 export interface PreviewBookmarkStore { read(): PreviewIdentity | null; write(identity: PreviewIdentity): void }
 const bookmarkKey = 'hq.design.last-explicit-preview.v1';
 export const rendererPreviewBookmark: PreviewBookmarkStore = {
@@ -48,13 +79,14 @@ export function previewGroups(items: readonly InteractiveCatalogItem[]) {
   }
   return { groups: [...groups.values()], unavailable };
 }
-export async function openPreviewSource(interactive: InteractiveWorkspace, identity: PreviewIdentity): Promise<boolean> {
+export async function openPreviewSource(interactive: InteractiveWorkspace, identity: PreviewIdentity, resume = false): Promise<boolean> {
   const snapshot = interactive.snapshot();
   const item = findPreview(snapshot.items, identity);
-  if (snapshot.busy || snapshot.held || !item || !interactiveTarget(item)) return false;
-  await interactive.select(item);
+  if (snapshot.busy || snapshot.held || !interactive.available || !interactive.selectProjectAvailable || !item || !interactiveTarget(item)) return false;
+  if (!await interactive.select(item)) return false;
   const selected = interactive.snapshot().selected;
   if (interactive.snapshot().error || !selected || previewKey(previewIdentity(selected)) !== previewKey(identity)) return false;
-  await interactive.open();
+  if (resume) await interactive.resume();
+  else await interactive.open();
   return interactive.snapshot().session !== null && !interactive.snapshot().error;
 }
