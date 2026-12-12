@@ -83,7 +83,7 @@ export function Overview({ headingId, project, onManage, storage }: { headingId:
       <ActionButton size="sm" working={working} reason={actions.blocked('recheck-all') ?? (checkingAny && !working ? 'Another check is running.' : null)} onClick={() => void recheck()}>
         <RotateLabel busy={working} label="Recheck all" busyLabel="Rechecking" />
       </ActionButton>
-    }>Manage saved connections and check which sources are available.</SettingsHeading>
+    }>Check and manage data sources.</SettingsHeading>
     <FailureNotice failure={actions.failures.overview} onDismiss={() => actions.dismiss('overview')} />
     <Panel role="group" aria-label="Data source status" busy={project.loading}>
       {rows.map(row => <Row key={row.key} icon={row.icon} title={row.name} statusInline
