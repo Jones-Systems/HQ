@@ -48,8 +48,7 @@
 
 /* Overlays (Dialog, Menu, Popover, Tooltip, Sheet). The presence element stays mounted until the animations inside it
    finish. Dialog and Sheet animate their children: the scrim fades and the panel moves. Menu and Popover scale in from
-   their trigger and leave toward it; a popover above its trigger leaves downward. Reduced motion collapses every
-   duration to 0, so exits skip; only the scrim of a dialog or sheet keeps a short opacity-only fade on enter. */
+   their trigger and leave toward it. Both the panel and scrim use durations that collapse under reduced motion. */
 [data-hq-presence="enter"][data-hq-motion="dialog"] > .hq-dialog-scrim,
 [data-hq-presence="enter"][data-hq-motion^="sheet-"] > .hq-sheet-scrim { animation: hq-fade-in var(--hq-duration-base) var(--hq-ease-standard) both; }
 [data-hq-presence="exit"][data-hq-motion="dialog"] > .hq-dialog-scrim,
@@ -70,21 +69,6 @@
 [data-hq-presence="exit"][data-hq-motion="popover"][data-placement^="left"], [data-hq-presence="exit"][data-hq-motion="popover"][data-placement^="right"] { animation-name: hq-fade-out; }
 [data-hq-presence="enter"][data-hq-motion="tooltip"] { animation: hq-popover-in var(--hq-duration-fast) var(--hq-ease-enter) both; }
 [data-hq-presence="exit"][data-hq-motion="tooltip"] { animation: hq-fade-out var(--hq-duration-fast) var(--hq-ease-exit) both; }
-@media (prefers-reduced-motion: reduce) {
-  [data-hq-presence="enter"][data-hq-motion="dialog"] > .hq-dialog-scrim,
-  [data-hq-presence="enter"][data-hq-motion^="sheet-"] > .hq-sheet-scrim { animation-duration: var(--hq-duration-reduced-fade); }
-}
-:root[data-hq-motion="reduce"] [data-hq-presence="enter"][data-hq-motion="dialog"] > .hq-dialog-scrim,
-:root[data-hq-motion="reduce"] [data-hq-presence="enter"][data-hq-motion^="sheet-"] > .hq-sheet-scrim { animation-duration: var(--hq-duration-reduced-fade); }
-
-/* Fade-floor opt-in. Under reduced motion every duration is 0ms, but --hq-duration-fade-floor is 90ms, so an overlay that
-   takes max(var(--hq-duration-X), var(--hq-duration-fade-floor)) keeps a short fade in. Its transform keyframes already
-   read the distance and scale tokens, which collapse to nothing, so only opacity is left. Outside reduced motion the
-   floor is 0ms and these durations equal the rules above. Opted in: Menu and Popover, Tooltip, and the Dialog panel.
-   Not opted in: nav, list moves, collapse, page transitions, loops, and the Sheet panel (it slides by 100%, not by a token). */
-[data-hq-presence="enter"][data-hq-motion="popover"] { animation-duration: max(var(--hq-duration-base), var(--hq-duration-fade-floor)); }
-[data-hq-presence="enter"][data-hq-motion="tooltip"] { animation-duration: max(var(--hq-duration-fast), var(--hq-duration-fade-floor)); }
-[data-hq-presence="enter"][data-hq-motion="dialog"] > .hq-dialog { animation-duration: max(var(--hq-duration-slow), var(--hq-duration-fade-floor)); }
 
 /* ---------- Mount-only enter utilities ---------- */
 .hq-enter-fade { animation: hq-fade-in var(--hq-duration-base) var(--hq-ease-standard) both; }
@@ -114,9 +98,8 @@
 /* Lift: hover raises a card by 1px with the raised shadow. */
 .hq-lift { transition: transform var(--hq-duration-fast) var(--hq-ease-standard), box-shadow var(--hq-duration-fast) var(--hq-ease-standard); }
 .hq-lift:hover { transform: translateY(calc(-0.25 * var(--hq-motion-distance-sm))); box-shadow: var(--hq-shadow-raised); }
-/* Flash: a one-shot accent wash that confirms where a change landed (moved card, saved row). It is a colour fade,
-   not movement, so it also plays under reduced motion. Restart it by removing and re-adding the class. */
-.hq-flash { animation: hq-flash 1200ms var(--hq-ease-standard) both; }
+/* Keep the 1.2s wash at normal speed. At 0ms, animationend still clears the caller's one-shot state. */
+.hq-flash { animation: hq-flash calc(5 * var(--hq-duration-slow)) var(--hq-ease-standard) both; }
 /* Shimmering text for in-progress labels ("Syncing…"). Static muted text under reduced motion. */
 .hq-shimmer-text {
   color: transparent; background: linear-gradient(90deg, var(--hq-text-muted) 0%, var(--hq-text) 50%, var(--hq-text-muted) 100%) 0 0 / 200% 100%;
@@ -130,14 +113,13 @@
 .hq-skeleton-lines { display: grid; gap: 8px; width: var(--hq-skeleton-w, 100%); }
 .hq-skeleton-lines > .hq-skeleton--last { width: 62%; }
 
-/* ---------- Page transitions (View Transitions API, started by navigateWithTransition) ---------- */
+/* Theme changes still cross-fade in place. Only browser snapshots pass input through to the live UI. */
 .hq-page { view-transition-name: hq-page; }
-::view-transition-old(root), ::view-transition-new(root) { animation-duration: var(--hq-duration-base); animation-timing-function: var(--hq-ease-standard); }
-/* The old page leaves quickly and the new one rises in. */
-::view-transition-old(hq-page) { animation: hq-fade-out var(--hq-duration-fast) var(--hq-ease-exit) both; }
-::view-transition-new(hq-page) { animation: hq-rise-in var(--hq-duration-slow) var(--hq-ease-enter) both; }
-/* Going back returns to a place the user knows: it fades in without rising. */
-:root:active-view-transition-type(hq-nav-back)::view-transition-new(hq-page) { animation-name: hq-fade-in; animation-duration: var(--hq-duration-base); }
+::view-transition, ::view-transition-group(*), ::view-transition-image-pair(*),
+::view-transition-old(*), ::view-transition-new(*) { pointer-events: none; }
+::view-transition-group(*) { animation: none; }
+::view-transition-old(root), ::view-transition-new(root),
+::view-transition-old(hq-page), ::view-transition-new(hq-page) { animation-duration: var(--hq-duration-base); animation-timing-function: var(--hq-ease-standard); }
 
 /* ---------- Reduced motion: stop looping animations too (durations already collapse through tokens) ---------- */
 @media (prefers-reduced-motion: reduce) {

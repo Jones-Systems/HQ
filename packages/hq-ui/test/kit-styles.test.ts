@@ -152,11 +152,21 @@ describe('overlay motion', () => {
     expect(css).toMatch(/"exit"\]\[data-hq-motion="sheet-start"\] > \.hq-sheet:dir\(rtl\) \{ animation-name: hq-sheet-end-out; \}/);
   });
 
-  it('keeps only a short opacity fade for the scrim under reduced motion, from the invariant duration token', () => {
-    const reduced = css.slice(css.indexOf('@media (prefers-reduced-motion: reduce)'));
-    expect(reduced).toMatch(/animation-duration: var\(--hq-duration-reduced-fade\)/);
-    expect(css).toMatch(/:root\[data-hq-motion="reduce"\] \[data-hq-presence="enter"\]\[data-hq-motion="dialog"\] > \.hq-dialog-scrim/);
-    expect(known.has('--hq-duration-reduced-fade')).toBe(true);
+  it('times scrims, panels and tooltips only with durations that collapse under both reduced-motion preferences', () => {
+    for (const selector of [
+      '[data-hq-motion="dialog"] > .hq-dialog-scrim', '[data-hq-motion^="sheet-"] > .hq-sheet-scrim',
+      '[data-hq-motion="dialog"] > .hq-dialog', '[data-hq-motion="sheet-start"] > .hq-sheet',
+      '[data-hq-motion="sheet-end"] > .hq-sheet', '[data-hq-motion="tooltip"]', '[data-hq-motion="popover"]',
+    ]) {
+      const matching = rules.filter(rule => rule.selectors.some(s => s.endsWith(selector)));
+      expect(matching.flatMap(rule => rule.selectors)).toEqual(expect.arrayContaining([
+        '[data-hq-presence="enter"]' + selector, '[data-hq-presence="exit"]' + selector,
+      ]));
+      for (const { body } of matching) {
+        expect(body, selector).toMatch(/animation: hq-[\w-]+ var\(--hq-duration-(fast|base|slow)\)/);
+        expect(body, selector).not.toMatch(/animation-duration:|--hq-duration-(reduced-fade|fade-floor)/);
+      }
+    }
   });
 
   it('turns the skeleton sheen off under reduced motion', () => {

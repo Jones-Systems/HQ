@@ -21,6 +21,13 @@ it('draws progress as still steps, with no ring, bar or looping animation', () =
   expect(rule('.gs-steps')).toMatch(/display:\s*inline-flex/);
 });
 
+it('uses the same collapsible completion timing for the docked launcher, checklist wash and tick', () => {
+  expect(rule('.gs-pill.hq-flash, .gs-item.hq-flash')).toContain('animation-duration: var(--hq-duration-slow)');
+  for (const selector of ['.gs-item.is-fresh .gs-check-mark', '.gs-item.is-fresh .gs-check svg', '.gs-allset .gs-check-mark']) {
+    expect(rule(selector), selector).toMatch(/animation: gs-check-(draw|pop) var\(--hq-duration-slow\)/);
+  }
+});
+
 it('uses tokens for colour and motion', () => {
   expect(css).not.toMatch(/#[0-9a-fA-F]{3,8}\b|rgba?\(|hsla?\(/);
   expect(css).not.toMatch(/transition:[^;]*\b\d+ms\b/);
