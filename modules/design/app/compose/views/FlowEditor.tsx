@@ -4,11 +4,11 @@ import {
   appendVersion, dropStep, finishDraft, linksTouching, moveScreen, removeLink, upsertLink, versionProblem, type FlowDraft,
 } from '../../../flows/src/authoring.ts';
 import {
-  FLOW_PLATFORMS, screenId, type FlowDocument, type HotspotId, type ScreenId,
+  FLOW_PLATFORMS, screenId, type FlowDocument, type HotspotId, type Screen, type ScreenId,
 } from '../../../flows/src/contract.ts';
 import { screenName } from '../../../flows/src/presentation.ts';
 import { canonicalize } from '../../../flows/src/jcs.ts';
-import type { FlowSaveResult, ProjectScreen } from '../flow-authoring.ts';
+import { replacementFor, samePin, type FlowSaveResult, type ProjectScreen } from '../flow-authoring.ts';
 import { useFlowCapturePreviews, type CaptureReader } from '../flow-captures.ts';
 import { FlowAction } from './FlowAction.tsx';
 import { FlowLinkEditor } from './FlowLinkEditor.tsx';
@@ -30,6 +30,10 @@ interface Selection {
   readonly link: HotspotId | null;
 }
 
+function versionName(version: ProjectScreen) {
+  return version.ordinal ? `v${version.ordinal} · ${version.versionLabel ?? version.versionId}` : version.label;
+}
+
 function VersionPicker({ versions, draft, add }: {
   readonly versions: readonly ProjectScreen[];
   readonly draft: FlowDraft;
@@ -43,10 +47,49 @@ function VersionPicker({ versions, draft, add }: {
     <Select label="Saved version" size="sm" value={chosen?.versionId ?? ''} placeholder="No more versions"
       onChange={(event) => setChoice(event.currentTarget.value)}
       options={options.map(({ version, problem }) => ({
-        value: version.versionId, label: problem ? `${version.label} · ${problem}` : version.label, disabled: !!problem,
+        value: version.versionId, label: `${version.label} · ${version.versionId}${problem ? ` · ${problem}` : ''}`, disabled: !!problem,
       }))} />
     <FlowAction reason={chosen ? null : 'No other project version is available to add.'} onClick={() => chosen && add(chosen)}>Add screen</FlowAction>
     {chosen && <p title={`${chosen.route} · ${chosen.versionId}`}>{chosen.route} · {chosen.viewport.w} × {chosen.viewport.h}</p>}
+  </div>;
+}
+
+function ReplaceVersion({ draft, screen, current, versions, change }: {
+  readonly draft: FlowDraft;
+  readonly screen: Screen;
+  readonly current: ProjectScreen | undefined;
+  readonly versions: readonly ProjectScreen[];
+  readonly change: (draft: FlowDraft) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const picker = useRef<HTMLSelectElement>(null);
+  useLayoutEffect(() => {
+    if (open) picker.current?.focus();
+  }, [open]);
+  const options = versions
+    .filter((item) => item.projectId === draft.projectId && item.viewId === current?.viewId)
+    .map((version) => ({ version, result: version.versionId === screen.versionId ? null : replacementFor(draft, screen, current, version) }));
+  const reasons = new Set(options.flatMap(({ result }) => result && !result.ok ? [result.reason] : []));
+  const reason = !current?.viewId || !current.captureDigest ? 'This step has no matching project capture.'
+    : options.some(({ result }) => result?.ok) ? null
+    : [...reasons].join(' ') || 'Save another version of this view in Projects first.';
+  return <div className="hqd-flow-steps__replace">
+    <FlowAction reason={reason} aria-expanded={open && !reason} onClick={() => setOpen(!open)}>Replace version</FlowAction>
+    {reason && <p>{reason}</p>}
+    {open && !reason && current && <>
+      <Select label="Replacement version" size="sm" ref={picker} value={screen.versionId}
+        onChange={(event) => {
+          const result = options.find(({ version }) => version.versionId === event.currentTarget.value)?.result;
+          if (!result?.ok) return;
+          change({ ...draft, screens: draft.screens.map((item) => item === screen ? result.screen : item) });
+        }}
+        description="Links stay with this step. Feedback stays on its original version.">
+        {options.map(({ version, result }) => <option key={version.versionId} value={version.versionId} disabled={result?.ok === false}>
+          {versionName(version)} · {version.versionId}{result && !result.ok && ` · ${result.reason}`}
+        </option>)}
+      </Select>
+      <p role="status">Step {draft.screens.indexOf(screen) + 1} · {versionName(current)} · {current.versionId}</p>
+    </>}
   </div>;
 }
 
@@ -71,7 +114,11 @@ export function FlowEditor({ initial, original, initialScreen, versions, readCap
   const problem = blocked || (!checked.ok ? checked.reason : !dirty ? 'Make a change to save this flow.' : null);
   const editing = !!original;
   const label = editing ? 'Save changes' : 'Create flow';
-  const versionNames = new Map(versions.map((version) => [version.versionId, version.label]));
+  const byVersion = useMemo(() => new Map(versions.map((version) => [version.versionId, version])), [versions]);
+  const pinned = (item: Screen) => {
+    const version = byVersion.get(item.versionId);
+    return version && version.projectId === draft.projectId && samePin(item, version) ? version : undefined;
+  };
   useLayoutEffect(() => {
     list.current?.querySelector('[aria-current="step"]')?.scrollIntoView?.({ block: 'nearest' });
   }, [screen?.id, position]);
@@ -152,16 +199,21 @@ export function FlowEditor({ initial, original, initialScreen, versions, readCap
           <section className="hqd-flow-steps" aria-label="Screen order">
             <h3>Screens · {draft.screens.length}</h3>
             <ol ref={list}>
-              {draft.screens.map((item, i) => <li key={item.id}>
-                <button type="button" aria-current={item === screen ? 'step' : undefined} data-flow-step={item.id}
-                  title={`${versionNames.get(item.versionId) ?? item.versionId} · ${item.route}`}
-                  onClick={() => select({ draft, screen: item.id, link: null })}>
-                  <span>{i + 1}</span>
-                  <span>{screenName(item)}<small>{versionNames.get(item.versionId) ?? item.versionId}</small></span>
-                  {draft.start === item.id && <b>Start</b>}
-                </button>
-              </li>)}
+              {draft.screens.map((item, i) => {
+                const version = pinned(item);
+                const caption = version ? versionName(version) : item.versionId;
+                return <li key={item.id}>
+                  <button type="button" aria-current={item === screen ? 'step' : undefined} data-flow-step={item.id}
+                    title={`${version ? caption : 'Unknown version'} · ${item.versionId} · ${item.route}`}
+                    onClick={() => select({ draft, screen: item.id, link: null })}>
+                    <span>{i + 1}</span>
+                    <span>{screenName(item)}<small>{caption}</small></span>
+                    {draft.start === item.id && <b>Start</b>}
+                  </button>
+                </li>;
+              })}
             </ol>
+            {editing && <ReplaceVersion key={screen.id} draft={draft} screen={screen} current={pinned(screen)} versions={versions} change={change} />}
             <div className="hqd-flow-steps__actions">
               <FlowAction reason={!position ? 'This is the first screen.' : null} onClick={() => change(moveScreen(draft, screen.id, -1))}>Earlier</FlowAction>
               <FlowAction reason={position === draft.screens.length - 1 ? 'This is the last screen.' : null}
@@ -175,7 +227,7 @@ export function FlowEditor({ initial, original, initialScreen, versions, readCap
             </div>
             {removedLinks > 0 && <p>Removing this screen also removes {removedLinks} {removedLinks === 1 ? 'link' : 'links'}.</p>}
           </section>
-          <FlowLinkEditor screen={screen} screens={draft.screens} links={links} selected={selection.link} previews={previews}
+          <FlowLinkEditor key={screen.versionId} screen={screen} screens={draft.screens} links={links} selected={selection.link} previews={previews}
             onSelect={(link) => select({ draft, screen: screen.id, link: link.id })}
             onEdit={(link, field) => change(upsertLink(draft, link), screen.id, link.id, field && `${link.id}/${field}`)}
             onRemove={(id) => change(removeLink(draft, id), screen.id, null)} />

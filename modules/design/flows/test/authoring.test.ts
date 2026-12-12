@@ -103,6 +103,18 @@ describe('project-version flow drafts', () => {
     assert.equal(finishDraft(upsertLink(added, { ...link, label: ' ' }), added).ok, false);
   });
 
+  it('checks even unchanged link bounds on a replaced step without blocking edits to unrelated steps', () => {
+    const original = { ...fixture(), hotspots: [{ ...link, rect: { ...link.rect, x: 201 } }] };
+    const candidate = version('d');
+    const replace = (id: typeof first) => ({ ...original, screens: original.screens.map((item) =>
+      item.id === id ? { ...item, versionId: candidate.versionId, captureDigest: candidate.captureDigest } : item) });
+    assert.match(versionProblem(original, candidate, original.screens[0])!, /link areas/);
+    assert.equal(finishDraft(replace(first), original).ok, false);
+    assert.equal(finishDraft(replace(third), original).ok, true);
+    const fixed = upsertLink(original, { ...link, rect: { ...link.rect, x: 200 } });
+    assert.equal(versionProblem(fixed, candidate, original.screens[0]), null);
+  });
+
   it('removes incoming screen and route links and outgoing links, retaining unrelated damage for inspection', () => {
     const flow = checkout();
     const id = screenId('checkout');

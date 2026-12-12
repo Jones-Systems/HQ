@@ -22,12 +22,21 @@ export interface ScreenVersion {
   readonly captureDigest?: string;
 }
 
-export function versionProblem(draft: FlowDraft, version: ScreenVersion): string | null {
+export function versionProblem(draft: FlowDraft, version: ScreenVersion, replacing?: Screen): string | null {
   if (version.projectId !== draft.projectId) return 'Choose a version from this project.';
-  if (draft.screens.some((screen) => screen.versionId === version.versionId)) return 'Already in this flow.';
+  if (draft.screens.some((screen) => screen.id !== replacing?.id && screen.versionId === version.versionId)) return 'Already in this flow.';
   if (!isBoundedText(version.route, 512)) return 'This route is too long for a flow.';
   const { w, h, dpr } = version.viewport;
   if (!(w >= 1 && w <= 100_000 && h >= 1 && h <= 100_000 && dpr >= 0.25 && dpr <= 8)) return 'This viewport is outside the supported range.';
+  if (replacing) {
+    if (replacing.versionId === version.versionId) return 'This step already uses this version.';
+    if (w !== replacing.viewport.w || h !== replacing.viewport.h || dpr !== replacing.viewport.dpr) {
+      return 'Choose a version with the same screen size and pixel ratio.';
+    }
+    if (draft.hotspots.some((link) => link.screenId === replacing.id && !fitsScreen(link.rect, version.viewport))) {
+      return 'Move or resize the link areas to fit this screen first.';
+    }
+  }
   return null;
 }
 
@@ -117,14 +126,16 @@ export function finishDraft(draft: FlowDraft, original: FlowDocument | null): Fi
   if (!draft.screens.length) return { ok: false, reason: 'Add a saved screen version first.' };
   if (!draft.screens.some((screen) => screen.id === draft.start)) return { ok: false, reason: 'Choose a start screen.' };
   const screens = new Map(draft.screens.map((screen) => [screen.id, screen]));
+  const originalVersions = new Map(original?.screens.map((screen) => [screen.id, screen.versionId]));
   const existing = new Map(original?.hotspots.map((link) => [link.id, link]));
   for (const link of draft.hotspots) {
     const before = existing.get(link.id);
-    if (before === link) continue;
     const screen = screens.get(link.screenId);
+    if (before === link && originalVersions.get(link.screenId) === screen?.versionId) continue;
     if (!screen) return { ok: false, reason: 'Choose a screen for this link.' };
     if (!isBoundedText(link.label.trim(), 300)) return { ok: false, reason: `Name the link on ${screen.title}.` };
     if (!fitsScreen(link.rect, screen.viewport)) return { ok: false, reason: `Keep the link area inside ${screen.title} and give it a positive width and height.` };
+    if (before === link) continue;
     const { target } = link.transition;
     if (target.kind === 'screen' && !screens.has(target.screenId)) return { ok: false, reason: `Choose a destination for ${link.label}.` };
   }
