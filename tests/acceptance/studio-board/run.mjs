@@ -15,17 +15,17 @@ import { journey } from './journey.mjs';
 import { desktop } from './native.mjs';
 
 const usage = 'node tests/acceptance/studio-board/run.mjs --evidence ABSOLUTE_DIR '
-  + '[--size 1440x900|760x560] [--theme light|dark] [--edit|--review|--visual]';
+  + '[--size 1440x900|760x560] [--theme light|dark] [--edit|--review|--visual|--direct]';
 const repo = resolve(fileURLToPath(new URL('../../../', import.meta.url)));
 
 function options(args) {
   const string = { type: 'string' };
   const flag = { type: 'boolean' };
   const { values, tokens } = parseArgs({ args, tokens: true, options: {
-    evidence: string, size: string, theme: string, edit: flag, review: flag, visual: flag,
+    evidence: string, size: string, theme: string, edit: flag, review: flag, visual: flag, direct: flag,
   } });
   const { evidence: parent, size = '1440x900', theme = 'light' } = values;
-  const modes = ['edit', 'review', 'visual'].filter(mode => values[mode]);
+  const modes = ['edit', 'review', 'visual', 'direct'].filter(mode => values[mode]);
   if (!parent || !isAbsolute(parent) || resolve(parent) !== parent || contains(repo, parent)
     || contains(parent, repo) || tokens.length !== Object.keys(values).length || modes.length > 1
     || !['1440x900', '760x560'].includes(size) || !THEMES.includes(theme)) throw new Error(usage);
@@ -103,6 +103,7 @@ async function run({ parent, size, theme, mode }) {
       let selected = reviewTrial?.journey ?? journey;
       if (mode === 'edit') selected = (await import('./edit.mjs')).editJourney;
       if (mode === 'visual') selected = (await import('./visual.mjs')).visualJourney;
+      if (mode === 'direct') selected = (await import('./direct.mjs')).directJourney;
       await selected({ ui, root: runtime.root, report, step, evidence });
       signal.throwIfAborted();
       report.outcome = 'passed';
