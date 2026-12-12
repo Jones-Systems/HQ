@@ -4,6 +4,7 @@ import { HQ_REFERENCES_FEATURE, valueContaining, type Item } from '../../core';
 import { boardItems, item, moveShape, setup, writes } from '../../board/test/fixtures';
 import { Host } from '../../board/test/host';
 import { NOTES_DEBOUNCE_MS } from '../edits';
+import { keepCardClear } from '../notification-clearance';
 
 afterEach(() => {
   cleanup();
@@ -19,6 +20,42 @@ function openCard(env: Env, id: string) {
 
 const patches = (env: Env) => writes(env.calls).filter((c) => c.method === 'patch');
 const flush = () => act(async () => { await Promise.resolve(); });
+
+it('clears only intersecting notifications and releases the measurement on close', () => {
+  const { container } = render(<>
+    <div className="wd-detail-host"><aside className="work-detail" /></div>
+    <section className="hq-toast-viewport" />
+  </>);
+  const host = container.querySelector<HTMLElement>('.wd-detail-host')!;
+  const stack = container.querySelector<HTMLElement>('.hq-toast-viewport')!;
+  let measure = () => {};
+  const disconnect = vi.fn();
+  vi.stubGlobal('ResizeObserver', class {
+    constructor(fit: () => void) { measure = fit; }
+    observe() {}
+    disconnect = disconnect;
+  });
+  try {
+    host.getBoundingClientRect = () => new DOMRect(500, 100, 360, 440);
+    stack.getBoundingClientRect = () => new DOMRect(504, 455.5, 344, 72);
+    const stop = keepCardClear(host.querySelector('aside')!);
+    const gap = () => host.style.getPropertyValue('--wd-card-clearance');
+    expect(gap()).toBe('85px');
+    stack.getBoundingClientRect = () => new DOMRect(504, 350, 344, 177);
+    measure();
+    expect(gap()).toBe('190px');
+    stack.getBoundingClientRect = () => new DOMRect(40, 130, 450, 96);
+    measure();
+    expect(gap()).toBe('');
+    stack.getBoundingClientRect = () => new DOMRect(504, 455, 344, 72);
+    measure();
+    stop?.();
+    expect(disconnect).toHaveBeenCalledOnce();
+    expect(gap()).toBe('');
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
 
 describe('card detail autosave (RV-3)', () => {
   it('saves notes 1,200 ms after typing stops, not before, as one patch at the confirmed revision', async () => {

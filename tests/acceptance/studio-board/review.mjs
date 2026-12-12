@@ -83,6 +83,33 @@ async function checkWorkPrivacy(ui) {
   }, note), 'The private comment must stay out of Work');
 }
 
+// The footer is reached by scrolling, even with the capture confirmation still present.
+function cardFooter(title) {
+  const footer = document.querySelector('.work-detail:not(.work-detail-ghost) .work-detail-foot');
+  const stack = document.querySelector('.hq-toast-viewport');
+  const notice = stack?.querySelector('.hq-toast-slot:not([inert]) .hq-toast--success');
+  const undo = notice?.querySelector('button:not([aria-label="Dismiss notification"])');
+  const archive = footer?.querySelector('button');
+  const note = footer?.querySelector('.hq-meta');
+  if (!notice || notice.querySelector('.hq-toast-title')?.textContent !== `Captured “${title}” to Inbox`
+    || undo?.innerText !== 'Undo' || archive?.innerText !== 'Archive'
+    || note?.innerText !== 'Editing a card is a planning change only. Nothing starts.') throw Error('Missing card actions or confirmation');
+  footer.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'instant' });
+  const a = footer.getBoundingClientRect();
+  const b = stack.getBoundingClientRect();
+  function hits(el) {
+    const box = el.getBoundingClientRect();
+    let count = 0;
+    for (const x of [0.2, 0.5, 0.8]) for (const y of [0.2, 0.5, 0.8]) {
+      if (el.contains(document.elementFromPoint(box.left + box.width * x, box.top + box.height * y))) count++;
+    }
+    return count;
+  }
+  return { footer: a.toJSON(), notices: b.toJSON(),
+    overlap: a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top,
+    hits: { archive: hits(archive), scope: hits(note), undo: hits(undo) } };
+}
+
 async function reviewJourney(context, work, initial, signal) {
   const { ui, report, step } = context;
   const { project, mark, draft } = await prepareDraft(context);
@@ -162,6 +189,9 @@ async function reviewJourney(context, work, initial, signal) {
     assert.deepEqual(item, { ...item, ...fields, is_example: false, archived_at: null });
     await linkedCard();
     await ui.shot('created-review', { reveal: link });
+    const footer = report.observations.inboxFooter = await ui.probe(cardFooter, title);
+    assert.equal(footer.overlap, false, 'The capture confirmation must stay clear of the card footer');
+    assert.deepEqual(footer.hits, { archive: 9, scope: 9, undo: 9 });
     return item;
   });
 

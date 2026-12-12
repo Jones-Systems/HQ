@@ -160,6 +160,11 @@ scrolling containers. The confirmation, **Undo** and earlier notifications
 button must stay visible and clear of the card. Check `observations.scheduledCard`
 for text bounds, clipping, hit tests and overlaps, including on failure.
 
+Before scheduling, `observations.inboxFooter` checks the open card while the
+Inbox confirmation is visible. Scroll to the footer and verify that the
+confirmation is clear of the Archive button and planning note. Nine hit
+points on each of these and Undo must pass without activating any action.
+
 After the scheduled screenshot, check `observations.weeklyNotices`. The driver's
 F8 key press must move focus from the card title to the schedule's **Undo**
 and back. The native driver sends Enter and Escape on the disclosure. With
