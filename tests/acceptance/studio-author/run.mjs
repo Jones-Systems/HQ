@@ -37,7 +37,7 @@ async function run(args) {
   const report = {
     schema: 'hq.studio-author/v1', startedAt: new Date().toISOString(), outcome: 'failed',
     size: parseSize(size), theme, node: process.version, platform: process.platform,
-    steps: [], launches: [], fits: [], shots: [], decoded: [], plays: [],
+    steps: [], launches: [], fits: [], shots: [], decoded: [], plays: [], footer: {},
   };
   const start = performance.now();
   const controller = new AbortController();
