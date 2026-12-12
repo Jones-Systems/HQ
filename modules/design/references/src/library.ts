@@ -1,17 +1,19 @@
 import type {
-  AssetRef, BlobDigest, ClaimLevel, CollectionId, LibraryState, ProjectId, ReferenceCollection, ReferenceId,
-  ReferenceImportCandidate, ReferenceKind, ReferenceRecord, ReferenceRights, ReferenceTag, ReferenceUse,
+  AssetRef, BlobDigest, ClaimLevel, CollectionId, LibraryKind, LibraryState, ProjectId, ReferenceCollection, ReferenceId,
+  ReferenceImportCandidate, ReferenceRecord, ReferenceRights, ReferenceTag, ReferenceUse,
   ReferenceUseId, ValidationIssue, ViewId,
 } from './contract.ts';
-import { CLAIM_LEVELS, LIBRARY_SCHEMA, REFERENCE_KINDS } from './contract.ts';
+import { CLAIM_LEVELS, LIBRARY_KINDS, LIBRARY_SCHEMA } from './contract.ts';
 import { sha256Hex } from './jcs.ts';
 import {
   deriveReferenceId, isBlobDigest, isIsoTime, isMediaType, isOneOf, isOpaqueId, isText, mediaTypeFitsKind,
-  normalizeSource, validateNativeEvidence, validateRights,
+  normalizeLinkUrl, normalizeSource, validateNativeEvidence, validateRights,
 } from './provenance.ts';
 
 export const MAX_TAGS = 32;
 export const MAX_NOTES = 4000;
+/** Stable across windows and independent of any owner-created collection called "Starred". */
+export const STARRED_ID = 'col_hq-starred-v1' as CollectionId;
 
 export function emptyLibrary(): LibraryState {
   return { schema: LIBRARY_SCHEMA, references: {}, collections: {}, uses: {} };
@@ -57,10 +59,16 @@ export async function prepareImport(
 ): Promise<{ ok: true; prepared: PreparedImport } | { ok: false; issues: readonly ValidationIssue[] }> {
   const issues: ValidationIssue[] = [];
   if (candidate === null || typeof candidate !== 'object') return { ok: false, issues: [{ field: '', code: 'invalid' }] };
-  const kindOk = isOneOf(REFERENCE_KINDS, candidate.kind);
+  const kindOk = isOneOf(LIBRARY_KINDS, candidate.kind);
   if (!kindOk) issues.push({ field: 'kind', code: 'unsupported-kind' });
-  const kind = (kindOk ? candidate.kind : 'screenshot') as ReferenceKind;
-  const source = normalizeSource(candidate.source, issues);
+  const kind = (kindOk ? candidate.kind : 'screenshot') as LibraryKind;
+  let source = normalizeSource(candidate.source, issues);
+  if (kind === 'link') {
+    const url = candidate.source?.kind === 'url' ? normalizeLinkUrl(candidate.source.url) : null;
+    if (url === null) issues.push({ field: 'source', code: 'invalid-link' });
+    else source = { kind: 'url', url };
+    if (candidate.rights?.status === 'permitted') issues.push({ field: 'rights', code: 'link-only' });
+  }
   if (!isIsoTime(candidate.capturedAt)) issues.push({ field: 'capturedAt', code: 'invalid-time' });
   if (!isOneOf(CLAIM_LEVELS, candidate.capturedBy)) issues.push({ field: 'capturedBy', code: 'invalid' });
   if (!isText(candidate.title, 300)) issues.push({ field: 'title', code: 'invalid' });
@@ -78,6 +86,8 @@ export async function prepareImport(
   const raw = candidate.asset;
   if (raw === undefined) {
     if (kindOk && (kind === 'screenshot' || kind === 'recording')) issues.push({ field: 'asset', code: 'required-for-kind' });
+  } else if (kind === 'link') {
+    issues.push({ field: 'asset', code: 'link-only' });
   } else if (!isMediaType(raw.mediaType)) {
     issues.push({ field: 'asset.mediaType', code: 'invalid' });
   } else {
@@ -175,7 +185,7 @@ export function applyImport(state: LibraryState, prepared: PreparedImport, now: 
   const differences = importDifferences(existing, incoming);
   if (existing.tombstonedAt !== null) return { ok: true, state, status: 'tombstoned', id: existing.id, differences };
   const withMembership = addMemberships(state, existing.id, prepared.collectionIds);
-  if (differences.length === 0) {
+  if (differences.length === 0 || existing.kind === 'link') {
     return { ok: true, state: withMembership, status: 'unchanged', id: existing.id, differences };
   }
   const capturedAt = Date.parse(existing.capturedAt) <= Date.parse(incoming.capturedAt) ? existing.capturedAt : incoming.capturedAt;
@@ -232,6 +242,7 @@ export function setRights(
 ): Result<LibraryState> {
   const found = liveReference(state, id);
   if (!found.ok) return found;
+  if (found.value.kind === 'link' && raw.status === 'permitted') return fail('link-only');
   const issues: ValidationIssue[] = [];
   const rights = validateRights(raw, 'owner-judged', now, issues);
   if (issues.length > 0) return fail(issues[0]!.code);
@@ -296,6 +307,17 @@ export function removeFromCollection(state: LibraryState, id: CollectionId, refe
   if (!found.ok) return found;
   if (!found.value.referenceIds.includes(referenceId)) return { ok: true, value: state };
   return { ok: true, value: putCollection(state, { ...found.value, referenceIds: found.value.referenceIds.filter((item) => item !== referenceId) }) };
+}
+
+/** Creating Starred and filing its first member are one compare-and-swap, including on conflict. */
+export function setStarred(state: LibraryState, id: ReferenceId, starred: boolean, now: string): Result<LibraryState> {
+  if (!state.collections[STARRED_ID]) {
+    if (!starred) return { ok: true, value: state };
+    const created = createCollection(state, STARRED_ID, 'Starred', '', now);
+    if (!created.ok) return created;
+    state = created.value;
+  }
+  return starred ? addToCollection(state, STARRED_ID, id) : removeFromCollection(state, STARRED_ID, id);
 }
 
 /**

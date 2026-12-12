@@ -3,6 +3,7 @@ import type {
 } from './contract.ts';
 import { EXPORT_SCHEMA } from './contract.ts';
 import { jcsDigest } from './jcs.ts';
+import { STARRED_ID } from './library.ts';
 import type { ExecutionClass } from './provenance.ts';
 import { describeEvidence, isPublishPermitted } from './provenance.ts';
 
@@ -61,6 +62,7 @@ export async function exportReferences(state: LibraryState, options: ExportOptio
   const included = new Set(references.map((record) => record.id));
   const collections = Object.values(state.collections)
     .filter((collection) => collection.tombstonedAt === null
+      && (!publishable || collection.id !== STARRED_ID)
       && (options.collectionId === undefined || collection.id === options.collectionId))
     .map((collection) => ({ ...collection, referenceIds: collection.referenceIds.filter((id) => included.has(id)) }))
     .filter((collection) => !publishable || collection.referenceIds.length > 0)
@@ -72,6 +74,7 @@ export async function exportReferences(state: LibraryState, options: ExportOptio
   const omitted = publishable
     ? ['notes', 'uses', 'tombstoned-collections', 'tombstoned-references']
     : ['tombstoned-collections', 'tombstoned-references'];
+  if (publishable && state.collections[STARRED_ID]) omitted.push('starred-membership');
   const body = { schema: EXPORT_SCHEMA, mode: options.mode, references, collections, uses, blobs, excluded, omitted };
   return { ...body, authoringDigest: await jcsDigest(body) };
 }

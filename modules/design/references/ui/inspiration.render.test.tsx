@@ -1,0 +1,249 @@
+// @vitest-environment happy-dom
+import { act, cleanup, fireEvent, render, waitFor, within } from '@testing-library/react';
+import { afterEach, expect, test, vi } from 'vitest';
+import { createReferencesEnvironment } from '../../app/sections/references/env.ts';
+import { ReferencesSection } from '../../app/sections/references/View.tsx';
+import { syntheticPng } from '../../projects/fakes/index.ts';
+import { fakePorts } from '../src/fakes.ts';
+import { pinsForProject } from '../src/graph-ops.ts';
+import { ReferenceLibrary } from '../src/service.ts';
+import { appScreenshot, screenshot } from '../test/fixtures.ts';
+import { appTree } from '../test/graph-fixtures.ts';
+import { ReferenceLibraryPanel } from './ReferenceLibraryPanel.tsx';
+
+const project = { id: 'proj_alpha', name: 'Alpha' };
+const noPreview = () => null;
+const source = 'https://example.test/inspiration?platform=ios';
+const data = 'data:image/png;base64,' + btoa(String.fromCharCode(...syntheticPng(12, 20, 40)));
+const click = async (button: HTMLElement) => { await act(async () => { fireEvent.click(button); }); };
+const change = (field: HTMLElement, value: string) => fireEvent.change(field, { target: { value } });
+const escape = (dialog: HTMLElement) => fireEvent.keyDown(dialog, { key: 'Escape' });
+
+afterEach(() => { cleanup(); vi.restoreAllMocks(); });
+
+async function environment() {
+  const ports = fakePorts();
+  let sequence = 0;
+  const env = await createReferencesEnvironment({
+    storage: ports.storage, clock: ports.clock, compareSlot: () => null, previewUrl: noPreview,
+    ids: { label: 'fake:section-ids', next: (kind) => kind + '_fixture-' + ++sequence },
+    imageDecoder: async () => ({ w: 20, h: 40 }),
+    readBlob: async (digest) => ports.storage.blobs.get(digest)?.bytes ?? null,
+  });
+  return { env, ports };
+}
+
+test('save a link without any preview request, then import a separately verified screenshot with that source', async () => {
+  const { env, ports } = await environment();
+  const fetch = vi.spyOn(globalThis, 'fetch').mockRejectedValue(new Error('No network expected'));
+  const taste = vi.fn();
+  const view = render(<ReferencesSection env={env} currentProject={project} onSendToTaste={taste} />);
+  await click(view.getByRole('button', { name: 'Save link' }));
+  const form = within(view.getByRole('dialog', { name: 'Save link' }));
+  const address = form.getByLabelText('Source URL');
+  expect(document.activeElement).toBe(address);
+  change(address, 'file:///example.png');
+  await click(form.getByRole('button', { name: 'Save link' }));
+  expect(address.getAttribute('aria-invalid')).toBe('true');
+  expect(Object.keys(env.library.state.references)).toHaveLength(0);
+  change(address, source);
+  change(form.getByLabelText('Title (optional)'), 'Checkout example');
+  change(form.getByLabelText('Patterns (optional)'), 'Billing, Payment');
+  await click(form.getByRole('button', { name: 'Save link' }));
+  const detail = within(await view.findByRole('dialog', { name: 'Checkout example' }));
+  expect(detail.getByText('Link only')).toBeTruthy();
+  expect(detail.queryByRole('img')).toBeNull();
+  expect(view.container.querySelector('a[href]')).toBeNull();
+  expect(fetch).not.toHaveBeenCalled();
+  expect(ports.storage.blobs.size).toBe(0);
+  expect(Object.keys(env.graph.state.captures)).toHaveLength(0);
+  await click(detail.getByRole('button', { name: 'Use in Alpha' }));
+  await waitFor(() => expect(Object.values(env.library.state.uses)).toHaveLength(1));
+  await click(detail.getByRole('button', { name: 'Rate taste' }));
+  expect(taste).toHaveBeenCalledWith(expect.objectContaining({ title: 'Checkout example', detail: 'Link only · example.test/inspiration', imageUrl: null }));
+
+  const file = new File([Uint8Array.from(syntheticPng(5, 20, 40))], 'receipt.png',
+    { type: 'image/png', lastModified: Date.parse('2026-02-01T01:23:00Z') });
+  await act(async () => {
+    fireEvent.change(detail.getByLabelText('Choose a screenshot for this source'), { target: { files: [file] } });
+  });
+  expect(view.queryByRole('dialog')).toBeNull();
+  expect((view.getByLabelText('Website URL') as HTMLInputElement).value).toBe(source);
+  expect(ports.storage.blobs.size).toBe(0);
+  await click(view.getByRole('button', { name: 'Links' }));
+  change(view.getByLabelText('Patterns (optional)'), 'Receipt, Payment');
+  await click(view.getByRole('button', { name: 'Import image' }));
+  await waitFor(() => expect(Object.keys(env.graph.state.captures)).toHaveLength(1));
+  const records = Object.values(env.library.state.references);
+  expect(records).toHaveLength(2);
+  const link = records.find((entry) => entry.kind === 'link')!;
+  const imported = records.find((entry) => entry.kind === 'screenshot')!;
+  expect(link.asset).toBeNull();
+  expect(link.source).toEqual(imported.source);
+  expect(imported.tags).toEqual(['payment', 'receipt']);
+  expect(imported.rights.status).toBe('unknown');
+  expect(Object.values(env.graph.state.captures)[0]!.referenceId).toBe(imported.id);
+  await click(await view.findByRole('button', { name: 'View screenshot' }));
+  await waitFor(() => expect(view.container.querySelector('.hq-refs-detail-image')?.getAttribute('src')).toMatch(/^data:image\/png/u));
+  escape(view.getByRole('dialog'));
+  expect(view.getByRole('button', { name: 'Links' }).getAttribute('aria-pressed')).toBe('true');
+});
+
+test('a draft survives navigation, arrow keys edit text, and filing remains usable after leaving a filter', async () => {
+  const library = await ReferenceLibrary.open(fakePorts());
+  await library.importMany([appScreenshot(), screenshot()]);
+  const view = render(<ReferenceLibraryPanel library={library} currentProject={project} previewUrl={() => data} />);
+  const open = view.getByRole('button', { name: 'Show details for Notes editor toolbar' });
+  await click(open);
+  const dialog = view.getByRole('dialog');
+  const detail = within(dialog);
+  await click(detail.getByRole('button', { name: 'Edit details' }));
+  const notes = detail.getByLabelText('Notes');
+  change(notes, 'Inspect spacing');
+  fireEvent.keyDown(notes, { key: 'ArrowRight' });
+  expect(detail.getByRole('heading', { level: 3 }).textContent).toBe('Notes editor toolbar');
+  await click(detail.getByRole('button', { name: 'Next reference' }));
+  await click(detail.getByRole('button', { name: 'Previous reference' }));
+  expect((detail.getByLabelText('Notes') as HTMLTextAreaElement).value).toBe('Inspect spacing');
+  change(detail.getByLabelText('Patterns'), 'Toolbar, Navigation');
+  await click(detail.getByRole('button', { name: 'Save details' }));
+  expect(await detail.findByText('Inspect spacing')).toBeTruthy();
+  await click(detail.getByRole('button', { name: 'New collection' }));
+  change(detail.getByLabelText('New collection name'), 'Review');
+  await click(detail.getByRole('button', { name: 'Create and add' }));
+  expect((await detail.findByRole('checkbox', { name: 'Review' }) as HTMLInputElement).checked).toBe(true);
+  await click(detail.getByRole('button', { name: 'Star Notes editor toolbar' }));
+  await waitFor(() => expect(detail.getByRole('button', { name: 'Star Notes editor toolbar' }).getAttribute('aria-pressed')).toBe('true'));
+  escape(dialog);
+  expect(document.activeElement).toBe(open);
+  await click(view.getByRole('button', { name: /^Starred/u }));
+  expect(view.container.querySelectorAll('.hq-refs-open')).toHaveLength(1);
+  await click(open);
+  const filtered = within(view.getByRole('dialog'));
+  await click(filtered.getByRole('button', { name: 'Star Notes editor toolbar' }));
+  expect(await filtered.findByText('Outside current filters')).toBeTruthy();
+  expect(filtered.getByRole('img').getAttribute('src')).toBe(data);
+  await click(filtered.getByRole('checkbox', { name: 'Review' }));
+  await waitFor(() => expect((filtered.getByRole('checkbox', { name: 'Review' }) as HTMLInputElement).checked).toBe(false));
+  escape(view.getByRole('dialog'));
+  expect(document.activeElement).toBe(view.getByLabelText('Search references'));
+});
+
+test('related results have a way back and section remount preserves the library’s filters without reopening a dialog', async () => {
+  const library = await ReferenceLibrary.open(fakePorts());
+  await library.importMany([appScreenshot(), screenshot({ tags: ['toolbar'] })]);
+  const panel = <ReferenceLibraryPanel library={library} currentProject={project} previewUrl={noPreview} />;
+  const view = render(panel);
+  change(view.getByLabelText('Search references'), 'editor');
+  await click(view.getByRole('button', { name: 'Apps' }));
+  change(view.getByLabelText('Source'), 'ios:com.example.notes');
+  await click(view.getByRole('button', { name: 'Show details for Notes editor toolbar' }));
+  await click(view.getByRole('button', { name: 'Browse pattern toolbar' }));
+  expect(view.queryByRole('dialog')).toBeNull();
+  expect(view.container.querySelectorAll('.hq-refs-open')).toHaveLength(2);
+  expect((view.getByLabelText('Pattern') as HTMLSelectElement).value).toBe('toolbar');
+  await click(view.getByRole('button', { name: /Back to reference/u }));
+  expect(view.getByRole('dialog', { name: 'Notes editor toolbar' })).toBeTruthy();
+  view.unmount();
+  const back = render(panel);
+  expect(back.queryByRole('dialog')).toBeNull();
+  expect((back.getByLabelText('Search references') as HTMLInputElement).value).toBe('editor');
+  expect(back.getByRole('button', { name: 'Apps' }).getAttribute('aria-pressed')).toBe('true');
+  expect((back.getByLabelText('Source') as HTMLSelectElement).value).toBe('ios:com.example.notes');
+  await click(back.getByRole('button', { name: 'Clear filters' }));
+  expect(back.container.querySelectorAll('.hq-refs-open')).toHaveLength(2);
+});
+
+test('the flow viewer shows the ordered portrait, ignores stale reads and pins the exact screen without disturbing search', async () => {
+  const { env } = await environment();
+  await env.library.importReference(screenshot());
+  await env.graph.importTree(appTree());
+  const reads: ((src: string) => void)[] = [];
+  const previewImage = vi.fn(() => new Promise<string>((resolve) => reads.push(resolve)));
+  const view = render(<ReferencesSection env={{ ...env, previewImage }} currentProject={project} />);
+  change(view.getByLabelText('Search references'), 'missing');
+  const trigger = view.getByRole('button', { name: /Flow · Create a note/u });
+  trigger.focus();
+  await click(trigger);
+  const dialog = view.getByRole('dialog', { name: 'Note list' });
+  const detail = within(dialog);
+  const old = reads.at(-1)!;
+  expect(detail.getByText('1 of 2')).toBeTruthy();
+  await click(detail.getByRole('button', { name: 'Next screen' }));
+  const latest = reads.at(-1)!;
+  expect(old).not.toBe(latest);
+  await act(async () => { latest(data); old('data:image/png;base64,STALE'); });
+  const image = detail.getByRole('img', { name: 'Editor' });
+  expect(image.getAttribute('src')).toBe(data);
+  expect(image.getAttribute('data-presentation')).toBe('phone');
+  await click(detail.getByRole('button', { name: 'Hide details' }));
+  expect(detail.queryByLabelText('Flow details')).toBeNull();
+  await click(detail.getByRole('button', { name: 'Show details' }));
+  await click(detail.getByRole('button', { name: 'Pin this capture in Alpha' }));
+  await waitFor(() => expect(pinsForProject(env.graph.state, project.id)).toHaveLength(1));
+  const pin = pinsForProject(env.graph.state, project.id)[0]!;
+  expect(env.graph.state.subjects[env.graph.state.captures[pin.captureId]!.subjectId]!.title).toBe('Editor');
+  escape(dialog);
+  expect(document.activeElement).toBe(trigger);
+  expect((view.getByLabelText('Search references') as HTMLInputElement).value).toBe('missing');
+});
+
+test('an unconfirmed link write stays blocked until reload and keeps the address available for review', async () => {
+  const { env, ports } = await environment();
+  ports.storage.failNextWrite = 'after-apply';
+  const view = render(<ReferencesSection env={env} currentProject={null} />);
+  await click(view.getByRole('button', { name: 'Save link' }));
+  const form = within(view.getByRole('dialog'));
+  change(form.getByLabelText('Source URL'), source);
+  await click(form.getByRole('button', { name: 'Save link' }));
+  expect(await form.findByText(/may or may not have completed/u)).toBeTruthy();
+  expect((form.getByRole('button', { name: 'Save link' }) as HTMLButtonElement).disabled).toBe(true);
+  await click(form.getByRole('button', { name: 'Reload library' }));
+  await waitFor(() => expect(env.library.access.mode).toBe('writable'));
+  expect((form.getByLabelText('Source URL') as HTMLInputElement).value).toBe(source);
+  escape(view.getByRole('dialog'));
+  expect(view.getByRole('button', { name: 'Show details for example.test/inspiration' })).toBeTruthy();
+  expect(ports.storage.operations.filter((operation) => operation.op === 'writeDocument')).toHaveLength(1);
+});
+
+test('opening a card beyond the initial preview budget loads its own verified asset', async () => {
+  const library = await ReferenceLibrary.open(fakePorts());
+  for (let index = 0; index < 25; index += 1) {
+    await library.importReference(appScreenshot({ title: 'Screen ' + index,
+      asset: { bytes: Uint8Array.of(index), mediaType: 'image/png', w: 20, h: 40 } }));
+  }
+  const previewImage = vi.fn(async () => data);
+  const view = render(<ReferenceLibraryPanel library={library} currentProject={null} previewImage={previewImage} previewUrl={noPreview} />);
+  await waitFor(() => expect(view.container.querySelectorAll('.hq-refs-thumb img')).toHaveLength(24));
+  const last = [...view.container.querySelectorAll<HTMLElement>('.hq-refs-open')].find((button) => !button.querySelector('img'))!;
+  const title = last.getAttribute('aria-label')!.replace('Show details for ', '');
+  const target = Object.values(library.state.references).find((item) => item.title === title)!;
+  await click(last);
+  expect(await within(view.getByRole('dialog')).findByRole('img', { name: title })).toBeTruthy();
+  expect(previewImage).toHaveBeenCalledWith(target.asset);
+  expect(view.container.querySelectorAll('.hq-refs-thumb img')).toHaveLength(24);
+});
+
+test('switching workspaces clears the file queue, filters and draft even for the same saved URL', async () => {
+  const a = await environment();
+  const b = await environment();
+  await a.env.library.saveLink({ url: source, title: 'Shared title' });
+  await b.env.library.saveLink({ url: source, title: 'Shared title' });
+  const view = render(<ReferencesSection env={a.env} currentProject={null} />);
+  const file = new File([Uint8Array.from(syntheticPng(2, 20, 40))], 'pending.png', { type: 'image/png' });
+  await act(async () => {
+    fireEvent.change(view.getByLabelText('Choose a screenshot to import'), { target: { files: [file] } });
+  });
+  change(view.getByLabelText('Search references'), 'Shared');
+  await click(view.getByRole('button', { name: 'Show details for Shared title' }));
+  const detail = within(view.getByRole('dialog'));
+  await click(detail.getByRole('button', { name: 'Edit details' }));
+  change(detail.getByLabelText('Notes'), 'Only for workspace A');
+  view.rerender(<ReferencesSection env={b.env} currentProject={null} />);
+  expect(view.queryByRole('dialog')).toBeNull();
+  expect(view.queryByLabelText('Import queue')).toBeNull();
+  expect((view.getByLabelText('Search references') as HTMLInputElement).value).toBe('');
+  await click(view.getByRole('button', { name: 'Show details for Shared title' }));
+  expect(within(view.getByRole('dialog')).queryByLabelText('Notes')).toBeNull();
+  expect(view.container.textContent).not.toContain('Only for workspace A');
+});
