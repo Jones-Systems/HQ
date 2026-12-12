@@ -75,6 +75,10 @@
 .wv-plan-menu > .hq-btn { color: var(--hq-accent-text); }
 .wv-plan-actions .hq-menu-list { width: min(210px, 68vw); min-width: 0; max-height: min(42vh, 18rem); overflow-y: auto; }
 .wv-plan-actions .hq-menu-item { white-space: normal; line-height: 1.4; padding-block: var(--hq-space-2xs); }
+/* Keep Target, time and Plan for… on a single row when the day label can give up space. */
+@container wv-days (30em < width <= 640px) {
+  .wv-week-days .wv-week-zone { grid-template-columns: minmax(144px, 22%) minmax(0, 1fr); }
+}
 @container wv-days (max-width: 30em) {
   .wv-week-days .wv-week-zone { grid-template-columns: minmax(0, 1fr); gap: var(--hq-space-xs); }
   .wv-week-items:has(.wv-plan-drop-hint) { display: none; }
@@ -83,8 +87,8 @@
   .wv-week .wk-page-head { gap: var(--hq-space-xs) var(--hq-space-sm); }
   .wv-week-board { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); gap: var(--hq-space-xs); }
   .wv-week-backlog { max-block-size: min(32vh, calc(var(--wd-scroll-max, 65vh) * 0.32)); }
-  /* Keep the bottom of the days pane inside the Work viewport when enlarged text wraps the toolbar. */
-  .wv-week-board[data-backlog-empty] { min-height: 128px; }
+  /* Reserve the empty Backlog line and a complete row of scheduling controls. */
+  .wv-week-board[data-backlog-empty] { min-height: 9rem; }
   .wv-week-board[data-backlog-empty] .wv-week-backlog {
     grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: var(--hq-space-md); padding-block: var(--hq-space-3xs);
   }

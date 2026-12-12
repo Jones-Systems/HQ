@@ -169,8 +169,11 @@ Opening history may scroll the days just enough to keep the card visible.
 Closing history must preserve the reading position and disclosure focus.
 
 At 760 × 560 the driver also doubles computed text sizes and numeric line
-heights with history open and closed. It reveals the card and checks the
-time and **Plan for…**. Every line of each confirmation and its planning-only
+heights with history open and closed. It checks **Status or date…** and
+**Filters** before scrolling. With history open, time and **Plan for…** must
+stay visible on their own. After a deliberate scroll and Escape, the driver
+reveals the card and checks both actions again.
+Every line of each confirmation and its planning-only
 message must be readable, allowing scrolling inside notifications. The driver
 restores the temporary styles and scroll positions before continuing. This
 checks reflow after the save and leaves OS settings and page zoom unchanged.

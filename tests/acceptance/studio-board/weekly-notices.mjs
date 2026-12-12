@@ -166,8 +166,16 @@ async function weeklyFrame({ selector, title, scheduled, id, expanded, enlarged 
         if (Number.isFinite(line)) el.style.lineHeight = line * 2 + 'px';
       }
       await settle();
-      card.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'instant' });
-      await settle();
+      // Check the toolbar before moving any scrollport. The status strip used to cover the date action.
+      const work = card.closest('.wd-domain');
+      measure('capture options', one(work, 'button.wd-capture-more'), 'Status or date…');
+      measure('filters', one(work, 'button.wd-filter-toggle'));
+      // With history open the saved date must stay in view by itself. The second pass
+      // follows an intentional scroll, which releases the automatic reveal.
+      if (!expanded) {
+        card.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'instant' });
+        await settle();
+      }
     }
 
     const top = days.scrollTop;

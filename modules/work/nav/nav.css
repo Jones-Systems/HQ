@@ -83,6 +83,8 @@
 .wd-capture-field { display: flex; flex-wrap: wrap; align-items: center; gap: var(--hq-space-xs); padding: var(--hq-space-3xs) var(--hq-space-xs); border: 1px solid var(--hq-border); border-radius: var(--hq-radius-md); background: var(--hq-input-bg); }
 .wd-capture-field:focus-within { border-color: var(--hq-accent-text); }
 .wd-capture-input { min-width: 0; flex: 1 1 9.5em; border: 0; padding: var(--hq-space-2xs); font: var(--hq-type-body); line-height: 1.4; background: transparent; color: var(--hq-text); }
+/* Give the week’s date action room alongside the input when labels are enlarged. */
+.wd-domain:has(.wv[data-view="week"]) .wd-capture-input { flex-basis: 8em; }
 .wd-capture-input::placeholder, .wd-fchip-input::placeholder { color: var(--hq-text-muted); }
 .wd-capture-more { margin-inline-start: auto; }
 .wd-capture-pop { display: none; padding: var(--hq-space-xs); gap: var(--hq-space-xs); }
