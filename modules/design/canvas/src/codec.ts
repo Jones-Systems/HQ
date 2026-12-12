@@ -192,6 +192,8 @@ export async function saveArrangement(storage: CanvasStoragePort, arrangement: C
   try {
     await storage.writeDocument('workspace', key, next);
   } catch (error) {
+    // The adapter refused this write. Even matching bytes could belong to the winning window.
+    if (error instanceof Error && error.name === 'CanvasWriteConflictError') throw error;
     // A lost acknowledgement is not evidence that the write failed. Read back before offering a retry.
     const observed = await storage.readDocument('workspace', key);
     if (observed === baseText) throw error;
