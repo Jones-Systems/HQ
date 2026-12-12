@@ -62,7 +62,11 @@ export async function readSource(ui, fixture, retired) {
   assert.equal(collection.title, projectName);
   assert.equal(collection.screens.length, screens.length);
   assert.equal(new Set(collection.screens.map(s => s.id)).size, screens.length);
-  const collectionId = idFor('studio-project', [folderId, projectName]);
+  // The selected parent can survive a replacement of its child project.
+  // Use the directory we created, independently of what the app returned.
+  const directory = fixture.projectIdentity.split(':');
+  assert.equal(directory.length, 3);
+  const collectionId = idFor('studio-project', [folderId, projectName, ...directory]);
   assert.equal(collection.id, collectionId);
   const projectId = idFor('project', [folderId, collectionId]);
   if (retired) {

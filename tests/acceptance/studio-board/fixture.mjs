@@ -103,6 +103,7 @@ export async function createFixture(root, probe, evidence) {
   const profileId = await identity(profile);
   await mkdir(selected, { mode: 0o700 });
   await mkdir(project, { mode: 0o700 });
+  const projectIdentity = await identity(project);
   const folder = { id: randomUUID(), label: 'Folder 1', path: selected, identity: await identity(selected) };
   const builds = [];
 
@@ -127,6 +128,7 @@ export async function createFixture(root, probe, evidence) {
     }
     await writeNew(join(input, 'manifest.json'), JSON.stringify(manifest));
     assert.equal(await identity(selected), folder.identity);
+    assert.equal(await identity(project), projectIdentity);
     const result = await produceBuild({ project, input, buildId, sourceRevision });
     assert.deepEqual(result, { buildId, sourceRevision, screens: screens.length });
     builds.push({ buildId, screens });
@@ -134,12 +136,13 @@ export async function createFixture(root, probe, evidence) {
 
   await publish(false);
   return {
-    folderId: folder.id, builds,
+    folderId: folder.id, projectIdentity, builds,
     get screens() { return builds.flatMap(build => build.screens); },
     // The only seeded app input is a selected root. Do this while HQ is closed.
     async select() {
       assert.equal(await identity(selected), folder.identity);
       assert.equal(await identity(profile), profileId);
+      assert.equal(await identity(project), projectIdentity);
       await writeNew(join(profile, 'design-screen-folders.json'), JSON.stringify({ version: 1, folders: [folder] }));
     },
     async revise() {
