@@ -1,6 +1,8 @@
 #!/usr/bin/env node
-import { spawnSync } from 'node:child_process';
-import { appendFileSync } from 'node:fs';
+import { spawn, spawnSync } from 'node:child_process';
+import { appendFileSync, mkdtempSync, rmSync } from 'node:fs';
+import { availableParallelism, tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
 export function validateSections(sections) {
@@ -57,8 +59,71 @@ node --test --test-concurrency=1 "\${files[@]}"`],
   return commands;
 }
 
-export function execute(command) {
-  return spawnSync(command.command, command.args, { stdio: 'inherit', env: { ...process.env, ...command.env } });
+export function resolveConcurrency(env = process.env, parallelism = availableParallelism()) {
+  const raw = env.HQD_CONCURRENCY;
+  if (raw !== undefined && raw !== '') {
+    if (!/^[1-9]\d*$/.test(String(raw))) throw new Error('invalid concurrency');
+    return Number(raw);
+  }
+  return Math.max(1, Math.min(4, Number.isInteger(parallelism) && parallelism > 0 ? parallelism : 1));
+}
+
+/** Longest-work-first static priority so heavy sections start at t=0 and avoid a serial tail. */
+export function orderSectionsForExecution(sections) {
+  validateSections(sections);
+  const weight = section => {
+    if (section.id === 'app') return 4;
+    if (section.id === 'app-storage' || section.id === 'design-store') return 3;
+    if (section.nodeGlob && section.vitestConfig) return 2;
+    if (section.vitestConfig) return 1;
+    return 0;
+  };
+  return sections
+    .map((section, index) => ({ section, index, priority: weight(section) }))
+    .sort((a, b) => b.priority - a.priority || a.index - b.index)
+    .map(entry => entry.section);
+}
+
+/** Bounded worker slots for one command so concurrent Vitest runs never oversubscribe the host. */
+export function commandSlotPlan(section, command, concurrency) {
+  if (concurrency <= 1 || command.command !== 'node_modules/.bin/vitest') {
+    return { slots: 1, command };
+  }
+  const workers = Math.min(2, concurrency);
+  return {
+    slots: workers,
+    command: { ...command, args: [...command.args, '--maxWorkers', String(workers)] },
+  };
+}
+
+export function execute(command, extraEnv) {
+  return spawnSync(command.command, command.args, { stdio: 'inherit', env: { ...process.env, ...extraEnv, ...command.env } });
+}
+
+export function executeAsync(command, extraEnv, { signal } = {}) {
+  return new Promise(resolve => {
+    let settled = false;
+    const chunks = [];
+    const child = spawn(command.command, command.args, {
+      stdio: ['ignore', 'pipe', 'pipe'],
+      env: { ...process.env, ...extraEnv, ...command.env },
+    });
+    const finish = result => {
+      if (settled) return;
+      settled = true;
+      signal?.removeEventListener('abort', onAbort);
+      resolve({ ...result, output: Buffer.concat(chunks).toString('utf8') });
+    };
+    const onAbort = () => {
+      if (child.exitCode === null && child.signalCode === null) child.kill('SIGTERM');
+    };
+    if (signal?.aborted) onAbort();
+    else signal?.addEventListener('abort', onAbort, { once: true });
+    child.stdout?.on('data', chunk => chunks.push(chunk));
+    child.stderr?.on('data', chunk => chunks.push(chunk));
+    child.once('error', error => finish({ error, status: null, signal: null }));
+    child.once('close', (status, exitSignal) => finish({ status, signal: exitSignal }));
+  });
 }
 
 export function runSections(sections, run = execute, log = console.log) {
@@ -83,6 +148,130 @@ export function runSections(sections, run = execute, log = console.log) {
   return failed ? 1 : 0;
 }
 
+class SlotPool {
+  constructor(capacity) {
+    this.capacity = capacity;
+    this.used = 0;
+    this.waiters = [];
+  }
+
+  acquire(slots, signal) {
+    const need = Math.min(slots, this.capacity);
+    if (signal?.aborted) return Promise.resolve(null);
+    if (this.waiters.length === 0 && this.used + need <= this.capacity) {
+      this.used += need;
+      return Promise.resolve(() => this.#release(need));
+    }
+    return new Promise(resolve => {
+      const waiter = { need, resolve, signal, onAbort: null };
+      if (signal) {
+        waiter.onAbort = () => {
+          const index = this.waiters.indexOf(waiter);
+          if (index >= 0) {
+            this.waiters.splice(index, 1);
+            this.#drain();
+            resolve(null);
+          }
+        };
+        signal.addEventListener('abort', waiter.onAbort, { once: true });
+      }
+      this.waiters.push(waiter);
+    });
+  }
+
+  #release(need) {
+    this.used -= need;
+    this.#drain();
+  }
+
+  #drain() {
+    while (this.waiters.length > 0 && this.used + this.waiters[0].need <= this.capacity) {
+      const waiter = this.waiters.shift();
+      if (waiter.onAbort) waiter.signal.removeEventListener('abort', waiter.onAbort);
+      this.used += waiter.need;
+      waiter.resolve(() => this.#release(waiter.need));
+    }
+  }
+}
+
+export async function runSectionsAsync(sections, {
+  concurrency = resolveConcurrency(),
+  run = executeAsync,
+  log = console.log,
+  write = text => process.stdout.write(text),
+  baseTempDir = tmpdir(),
+} = {}) {
+  validateSections(sections);
+  if (!Number.isInteger(concurrency) || concurrency < 1) throw new Error('invalid concurrency');
+  if (concurrency === 1 || sections.length === 1) {
+    if (run === executeAsync) return runSections(sections, execute, log);
+  }
+
+  const ordered = orderSectionsForExecution(sections);
+  const pool = new SlotPool(concurrency);
+  const abortController = new AbortController();
+  let failed = false;
+  let signalError = null;
+  let nextIndex = 0;
+
+  async function runOne(section) {
+    const sectionTmp = mkdtempSync(join(baseTempDir, `hqd-sec-${section.id}-`));
+    const sectionEnv = { TMPDIR: sectionTmp, TMP: sectionTmp, TEMP: sectionTmp };
+    const lines = [];
+    let errorLine = null;
+    let started = false;
+    try {
+      for (const rawCommand of commandsFor(section)) {
+        if (abortController.signal.aborted) break;
+        const { slots, command } = commandSlotPlan(section, rawCommand, concurrency);
+        const release = await pool.acquire(slots, abortController.signal);
+        if (!release) break;
+        started = true;
+        let result;
+        try {
+          if (abortController.signal.aborted) break;
+          result = await run(command, sectionEnv, { signal: abortController.signal, section, slots });
+        } finally {
+          release();
+        }
+        if (result.output) lines.push(result.output);
+        if (result.signal) {
+          if (!signalError) {
+            signalError = new Error(`${section.id}: terminated by ${result.signal}`);
+            abortController.abort();
+          }
+          break;
+        }
+        if (result.error || result.status !== 0) {
+          failed = true;
+          errorLine = `::error::${section.id}: ${command.command} failed (${result.error?.message ?? result.status})`;
+          break;
+        }
+      }
+    } finally {
+      rmSync(sectionTmp, { recursive: true, force: true });
+      if (started) {
+        log(`::group::Design section (${section.id})`);
+        for (const chunk of lines) write(chunk.endsWith('\n') ? chunk : `${chunk}\n`);
+        if (errorLine) log(errorLine);
+        log('::endgroup::');
+      }
+    }
+  }
+
+  const workerCount = Math.min(concurrency, ordered.length);
+  await Promise.all(Array.from({ length: workerCount }, async () => {
+    while (!abortController.signal.aborted) {
+      const index = nextIndex++;
+      if (index >= ordered.length) return;
+      await runOne(ordered[index]);
+    }
+  }));
+
+  if (signalError) throw signalError;
+  return failed ? 1 : 0;
+}
+
 export function main(args, env = process.env) {
   const sections = validateSections(JSON.parse(env.HQD_SECTIONS ?? 'null'));
   if (args[0] === 'plan' && args.length === 1) {
@@ -93,11 +282,15 @@ export function main(args, env = process.env) {
     else process.stdout.write(output);
     return 0;
   }
-  if (args[0] === 'run' && args.length === 1) return runSections(sections);
+  if (args[0] === 'run' && args.length === 1) {
+    const concurrency = resolveConcurrency(env);
+    if (concurrency === 1 || sections.length === 1) return runSections(sections);
+    return runSectionsAsync(sections, { concurrency });
+  }
   throw new Error('usage: design-sections.mjs plan|run (HQD_SECTIONS, HQD_BATCH_COUNT)');
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
-  try { process.exitCode = main(process.argv.slice(2)); }
+  try { process.exitCode = await main(process.argv.slice(2)); }
   catch (error) { console.error(`::error::${error.message}`); process.exitCode = 1; }
 }

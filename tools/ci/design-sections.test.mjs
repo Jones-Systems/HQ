@@ -1,10 +1,12 @@
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { globSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, globSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
-import { commandsFor, main, planBatches, runSections } from './design-sections.mjs';
+import {
+  commandSlotPlan, commandsFor, main, orderSectionsForExecution, planBatches, resolveConcurrency, runSections, runSectionsAsync,
+} from './design-sections.mjs';
 
 const workflow = readFileSync(new URL('../../.github/workflows/design-sections.yml', import.meta.url), 'utf8');
 const inventory = workflow.split('  HQD_INVENTORY: |\n')[1].split('\njobs:')[0].trim().split('\n').map(line => line.trim().split('|'));
@@ -89,4 +91,100 @@ test('CLI planner writes usable batches and rejects bad input with nonzero exit'
     assert.equal(invoke(sections, '0').status, 1);
     assert.equal(invoke([], '1').status, 1);
   } finally { rmSync(scratch, { recursive: true, force: true }); }
+});
+
+test('concurrency resolution, execution ordering and Vitest slot budgeting fail closed and avoid oversubscription', () => {
+  assert.equal(resolveConcurrency({}, 1), 1);
+  assert.equal(resolveConcurrency({}, 4), 4);
+  assert.equal(resolveConcurrency({}, 12), 4);
+  assert.equal(resolveConcurrency({ HQD_CONCURRENCY: '2' }, 12), 2);
+  for (const bad of ['0', '-1', '2x', '1.5']) {
+    assert.throws(() => resolveConcurrency({ HQD_CONCURRENCY: bad }, 4), /invalid concurrency/);
+  }
+  const ordered = orderSectionsForExecution(sections);
+  assert.equal(ordered[0].id, 'app');
+  assert.deepEqual(ordered.map(s => s.id).sort(), sections.map(s => s.id).sort());
+
+  const app = sections.find(s => s.id === 'app');
+  const canvas = sections.find(s => s.id === 'canvas');
+  const appVitest = commandsFor(app).find(c => c.command === 'node_modules/.bin/vitest');
+  const canvasVitest = commandsFor(canvas).find(c => c.command === 'node_modules/.bin/vitest');
+  assert.deepEqual(commandSlotPlan(app, appVitest, 1), { slots: 1, command: appVitest });
+  const appPlan4 = commandSlotPlan(app, appVitest, 4);
+  assert.equal(appPlan4.slots, 2);
+  assert.deepEqual(appPlan4.command.args.slice(-2), ['--maxWorkers', '2']);
+  const canvasPlan4 = commandSlotPlan(canvas, canvasVitest, 4);
+  assert.equal(canvasPlan4.slots, 2);
+  assert.deepEqual(canvasPlan4.command.args.slice(-2), ['--maxWorkers', '2']);
+  // Original commandsFor args stay untouched.
+  assert.equal(appVitest.args.includes('--maxWorkers'), false);
+});
+
+test('async batch execution bounds total slots, isolates scratch dirs, groups output cleanly and handles failures/signals', async () => {
+  const scratch = mkdtempSync(join(tmpdir(), 'hqd-async-test-'));
+  try {
+    const selected = ['app', 'canvas', 'annotations', 'preview'].map(id => sections.find(s => s.id === id));
+    let activeSlots = 0;
+    let peakSlots = 0;
+    const seenTmps = new Set();
+    const events = [];
+    const status = await runSectionsAsync(selected, {
+      concurrency: 4,
+      baseTempDir: scratch,
+      log: line => events.push(line),
+      write: text => events.push(text),
+      run: async (command, env, { section, slots }) => {
+        activeSlots += slots;
+        peakSlots = Math.max(peakSlots, activeSlots);
+        assert.equal(env.TMPDIR, env.TMP);
+        assert.equal(env.TMPDIR, env.TEMP);
+        assert.ok(existsSync(env.TMPDIR));
+        seenTmps.add(`${section.id}:${env.TMPDIR}`);
+        await new Promise(resolve => setTimeout(resolve, 5));
+        activeSlots -= slots;
+        if (section.id === 'annotations' && command.command === 'bash') {
+          return { status: 9, signal: null, output: 'annotations-node-fail\n' };
+        }
+        return { status: 0, signal: null, output: `${section.id}:${command.command}\n` };
+      },
+    });
+    assert.equal(status, 1);
+    assert.ok(peakSlots > 1 && peakSlots <= 4, `expected bounded parallelism <= 4, got ${peakSlots}`);
+    assert.equal(seenTmps.size, selected.length, 'each section gets one distinct scratch dir');
+    assert.deepEqual(readdirSync(scratch), [], 'all per-section scratch dirs cleaned up');
+    // Output groups must be non-interleaved (every ::group:: immediately balanced by ::endgroup:: before next group).
+    let openGroup = null;
+    for (const line of events) {
+      if (line.startsWith('::group::')) {
+        assert.equal(openGroup, null, `interleaved group: ${line} while ${openGroup} open`);
+        openGroup = line;
+      } else if (line === '::endgroup::') {
+        assert.notEqual(openGroup, null);
+        openGroup = null;
+      }
+    }
+    assert.equal(openGroup, null);
+    assert.ok(events.some(line => line.includes('::error::annotations: bash failed (9)')));
+    assert.ok(events.every(line => !line.includes('annotations:node_modules/.bin/vitest')), 'failed section skipped later commands');
+    assert.ok(events.some(line => line.includes('preview:node_modules/.bin/vite')), 'other sections still ran to completion');
+
+    // Signal termination aborts peers cleanly and leaves zero scratch dirs.
+    await assert.rejects(runSectionsAsync(selected, {
+      concurrency: 4,
+      baseTempDir: scratch,
+      log: () => {},
+      write: () => {},
+      run: async (_command, _env, { section, signal }) => {
+        if (section.id === 'app') return { status: null, signal: 'SIGTERM', output: '' };
+        await new Promise(resolve => {
+          if (signal.aborted) return resolve();
+          signal.addEventListener('abort', resolve, { once: true });
+        });
+        return { status: 0, signal: null, output: '' };
+      },
+    }), /app: terminated by SIGTERM/);
+    assert.deepEqual(readdirSync(scratch), [], 'scratch dirs cleaned up after signal abort');
+  } finally {
+    rmSync(scratch, { recursive: true, force: true });
+  }
 });
