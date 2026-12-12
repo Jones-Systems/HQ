@@ -270,7 +270,7 @@ function inspectProduction(path: string, source: string) {
       || source.includes('-->')
       || commonTokens.test(source)
       || (hasPlus && source.includes('['))
-      || (needsDesignImports && (designImportTokens.test(source) || hasPlus || path.includes('generations')));
+      || (needsDesignImports && (designImportTokens.test(source) || hasPlus || designImportTokens.test(path)));
     if (!needsParse) return { violations, forwardings, declarations, reads, imports };
     // The locked TS7 root export has no compiler API; use the same locked parser as the records guard.
     const lang = /\.d\.[cm]?ts$/u.test(path) ? 'dts' : /\.[cm]?tsx?$/u.test(path) ? (path.endsWith('x') ? 'tsx' : 'ts') : 'jsx';
@@ -397,6 +397,7 @@ it('detects static, dynamic, CommonJS, re-export and type imports across the Des
     "import('../../apps/desktop/el\\\nectron/main.ts');",
     "require('../../apps/desktop/el' + 'ectron/main.ts');",
   ]) assert.equal(inspectProduction(path, statement).violations.length, 1, statement);
+  assert.ok(inspectProduction('modules/design/apps/desktop/electron/fixture.ts', "import './main.ts';").violations.length > 0);
   assert.ok(inspectProduction('modules/design/fixture.html', '<script src="../../apps/desktop/electron/main.ts"></script>').violations.length > 0);
   assert.deepEqual(inspectProduction(path, 'const text = "apps/desktop/electron/main.ts"; // import("./generations/x.ts")').violations, []);
   assert.deepEqual(inspectProduction(path, "import type { HostId } from './discovery/src/contract.ts';").violations, []);
