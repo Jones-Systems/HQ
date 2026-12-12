@@ -128,16 +128,25 @@ export function useIndexChange(ctx: ViewCtx, scope: readonly WikiNamespace[], re
   }, [rows, scope, refresh]);
 }
 
-export function useWikiStatus(ctx: Pick<ViewCtx, 'service' | 'cache'>): WikiStatus {
+export function useWikiStatus(ctx: Pick<ViewCtx, 'service' | 'cache'>, statusVersion = 0): WikiStatus {
   const sources = useResource(sourcesResource(ctx.service), ctx.cache);
   const index = useResource(indexStatusResource(ctx.service), ctx.cache);
   const { retry: retrySources } = sources;
   const { retry: retryIndex } = index;
+  const checked = useRef(0);
+  const refreshing = sources.refreshing || index.refreshing;
+  const pending = refreshing || sources.status === 'loading' || index.status === 'loading';
+  useEffect(() => {
+    // A retry during an older status read would join it and miss the completed index.
+    if (pending || checked.current === statusVersion) return;
+    checked.current = statusVersion;
+    retrySources();
+    retryIndex();
+  }, [statusVersion, pending, retrySources, retryIndex]);
   const [startupRetries, setStartupRetries] = useState(0);
   const mayBeStarting = index.value?.namespaces.some(({ state }) => state === 'unavailable' || state === 'building') === true
     && sources.error === null && index.error === null;
   const retryDelay = mayBeStarting ? STARTUP_RETRY_DELAYS_MS[startupRetries] : undefined;
-  const refreshing = sources.refreshing || index.refreshing;
   const hasSourcesResponse = sources.status === 'ready';
 
   useEffect(() => {

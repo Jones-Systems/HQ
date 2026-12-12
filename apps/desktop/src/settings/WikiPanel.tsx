@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Button, InlineNotice, Presence, Skeleton, StateView, StatusIndicator, useToast } from '@hq/ui';
 import type { WikiAdminNamespace, WikiAdminResult, WikiAdminStatus, WikiAdminTransport, WikiSelection } from '@hq/contracts/wiki-admin';
+import type { WikiSourceChange } from '@hq/wiki';
 import { useSettingsActions, type Outcome } from './actions';
 import { ActionButton, ChipStatus, Disclosure, FailureNotice, Icon, Panel, RotateLabel, Row, SettingsHeading, closeOnEscape, focusSettingsRow, useTargetFocus } from './parts';
 import { readStatus } from './read-status';
@@ -9,7 +10,33 @@ import { WIKI_NAMES, WIKI_NAMESPACES, wikiRowChip, wikiRowDetail } from './statu
 const POLL_MS = 2000;
 export const POLL_LIMIT_MS = 120_000;
 const UNAVAILABLE_WINDOW = "Native Wiki management isn't available in this window.";
-const changed = () => window.dispatchEvent(new Event('hq-connections-changed'));
+const CONNECTIONS_CHANGED = 'hq-connections-changed';
+
+/** The desktop subscribes once, including while another domain is mounted. */
+export function subscribeWikiChanges(listener: (change: WikiSourceChange) => void) {
+  const receive = (event: Event) => {
+    if (!(event instanceof CustomEvent)) return;
+    const wiki = event.detail?.wiki;
+    if (Array.isArray(wiki?.changed) && Array.isArray(wiki.configured)) listener(wiki);
+  };
+  window.addEventListener(CONNECTIONS_CHANGED, receive);
+  return () => window.removeEventListener(CONNECTIONS_CHANGED, receive);
+}
+
+function notifyWikiChanges(previous: WikiAdminStatus, next: WikiAdminStatus, edited?: WikiAdminNamespace) {
+  // A save can replace the source even if the config digest and both status labels are identical.
+  // A recheck can adopt an external config without identifying which profiles changed.
+  const configuredIn = (status: WikiAdminStatus) =>
+    status.sources.filter(source => source.state !== 'not-configured').map(source => source.namespace);
+  const before = configuredIn(previous);
+  const configured = configuredIn(next);
+  const changed = edited ? [edited] : previous.revision !== next.revision ? WIKI_NAMESPACES
+    : WIKI_NAMESPACES.filter(namespace => before.includes(namespace) !== configured.includes(namespace));
+  if (!changed.length && previous.sources.length === next.sources.length && next.sources.every(source =>
+    previous.sources.find(item => item.namespace === source.namespace)?.state === source.state)) return;
+  const wiki: WikiSourceChange = { changed, configured };
+  window.dispatchEvent(new CustomEvent(CONNECTIONS_CHANGED, { detail: { wiki } }));
+}
 
 type Kind = Extract<WikiAdminResult<unknown>, { ok: false }>['kind'];
 /** A failed bridge call can leave the result of a configuration change unknown. */
@@ -42,10 +69,12 @@ export function WikiPanel({ headingId, admin, selected }: { headingId: string; a
   useEffect(() => { alive.current = true; return () => { alive.current = false; ++readGeneration.current; }; }, []);
 
   /** Takes a status from the host, announces repositories that just finished indexing, and tells the shell. */
-  const apply = useCallback((next: WikiAdminStatus, announce = true) => {
+  const apply = useCallback((next: WikiAdminStatus, announce = true, edited?: WikiAdminNamespace) => {
     ++readGeneration.current;
     const previous = latest.current;
     latest.current = next;
+    // The panel may have closed while the host was committing a save or removal.
+    if (previous) notifyWikiChanges(previous, next, edited);
     if (!alive.current) return;
     setStatus(next);
     setLoad('ready');
@@ -54,10 +83,8 @@ export function WikiPanel({ headingId, admin, selected }: { headingId: string; a
       setSelection(undefined);
       setConfirm(undefined);
     }
-    let differs = previous.sources.length !== next.sources.length;
     for (const source of next.sources) {
       const before = previous.sources.find(item => item.namespace === source.namespace)?.state;
-      if (before !== source.state) differs = true;
       if (!announce || before !== 'indexing' || source.state === 'indexing') continue;
       const name = WIKI_NAMES[source.namespace];
       if (source.state === 'ready') { flash(source.namespace); toast.success(`${name} reindexed`); }
@@ -67,7 +94,6 @@ export function WikiPanel({ headingId, admin, selected }: { headingId: string; a
         toast.error(`Couldn't finish indexing ${name}`, { description: detail });
       }
     }
-    if (differs) changed();
   }, [flash, fail, toast]);
 
   const refresh = useCallback(async () => {
@@ -148,7 +174,7 @@ export function WikiPanel({ headingId, admin, selected }: { headingId: string; a
       const result = await admin.call('saveSource', { expectedRevision: status.revision, token: chosen.token })
         .finally(() => setSelection(undefined));
       if (!result.ok) return refused(result.kind, `save ${WIKI_NAMES[chosen.namespace]}`, () => { void recheck(); });
-      apply(result.value, false); setStalled(false); setPollRun(value => value + 1);
+      apply(result.value, false, chosen.namespace); setStalled(false); setPollRun(value => value + 1);
       const state = result.value.sources.find(source => source.namespace === chosen.namespace)?.state;
       return { ok: true, toast: { title: `${WIKI_NAMES[chosen.namespace]} saved`, ...(state === 'indexing' ? { meta: 'Indexing now' } : {}) } };
     },
@@ -160,7 +186,7 @@ export function WikiPanel({ headingId, admin, selected }: { headingId: string; a
       const result = await admin.call('removeSource', { namespace, expectedRevision: status.revision, confirmed: true });
       setConfirm(undefined); setSelection(undefined);
       if (!result.ok) return refused(result.kind, `remove ${WIKI_NAMES[namespace]}`, () => { void recheck(); });
-      apply(result.value, false);
+      apply(result.value, false, namespace);
       return { ok: true, toast: { title: `${WIKI_NAMES[namespace]} removed`, description: 'Repository files remain on disk.' } };
     },
   });

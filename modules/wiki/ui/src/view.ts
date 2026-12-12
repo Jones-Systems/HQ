@@ -31,6 +31,7 @@ export interface WikiNavigation {
 }
 
 export interface WikiViewProps {
+  readonly statusVersion?: number;
   readonly presentNavigation?: (navigation: WikiNavigation) => () => void;
   readonly findWork?: WikiWorkLookup | null;
   /** `home`, `page/<ns>/<path>`, `search?q=…` or `topics/<ns>`. Anything else shows home with a notice. */
@@ -149,7 +150,7 @@ function WikiRoot(props: WikiViewProps & { readonly runtime: WikiRuntime }): Rea
     dispatch({ type: 'jump', index });
   };
 
-  const status = useWikiStatus(runtime);
+  const status = useWikiStatus(runtime, props.statusVersion);
   const ctx: ViewCtx = {
     service,
     status,
@@ -428,14 +429,13 @@ function guardAction(action: (() => void) | null | undefined): (() => void) | nu
 }
 
 /**
- * Builds the Wiki view over an injected, read-only WikiService and optional host affordances. The response cache and
- * session state are created here, once, so they outlive remounts of the returned component.
+ * Each source configuration owns a cache and session that outlive remounts of the returned component.
  */
-export function createWikiView(service: WikiService, affordances: WikiHostAffordances = {}): ComponentType<WikiViewProps> {
+export function createWikiView(service: WikiService, affordances: WikiHostAffordances = {}, session = createWikiSession()): ComponentType<WikiViewProps> {
   const runtime: WikiRuntime = {
     service,
     cache: createWikiCache(),
-    session: createWikiSession(),
+    session,
     toast: guardToast(affordances.toast),
     openSettings: guardAction(affordances.openSettings),
   };

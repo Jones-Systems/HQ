@@ -1,8 +1,11 @@
 // The Wiki domain descriptor: the module-owned entry the HQ shell mounts (T2 owns the mounting and the rail).
 // Pure of side effects and of `node:*`, so it loads under the Node test runner; the stylesheet import lives in index.ts.
 
-import { createElement as h, type ReactElement } from 'react';
-import { WikiSetupGate, createWikiView, type WikiToastPort, type WikiViewProps, type WikiWorkLookup } from '../../ui/src/index.ts';
+import { createElement as h, useEffect, useSyncExternalStore, type ReactElement } from 'react';
+import {
+  WikiSetupGate, createWikiSession, createWikiView, sourceDestination,
+  type WikiSourceChange, type WikiToastPort, type WikiViewProps, type WikiWorkLookup,
+} from '../../ui/src/index.ts';
 import { createWikiClient } from './client.ts';
 import type { WikiHostPort, WikiModulePort } from './port.ts';
 
@@ -11,6 +14,8 @@ export interface WikiDomain {
   readonly label: 'Wiki';
   /** The view brings its own padding and fills the workspace below the context bar. */
   readonly presentation: 'fill';
+  /** Called by the shell for Local Wiki changes, even while the module is unmounted. */
+  readonly sourcesChanged: (change: WikiSourceChange) => void;
   readonly Component: (props: WikiModulePort & Pick<WikiViewProps, 'presentNavigation'>) => ReactElement;
 }
 
@@ -45,28 +50,59 @@ function workLookup(props: WikiModulePort): WikiWorkLookup | null {
 }
 
 /**
- * Builds the Wiki domain. The view component is created once, so its identity (and therefore the view's in-session
- * history and loaded pages) survives every remount-free re-render; the shell persists the destination it is asked to.
+ * The shell keeps one domain. Only a source configuration change replaces its setup check and view.
  * Navigation here only changes what is displayed; it can never start work. Before the view, a status check shows one
  * set-up card when no repository is configured, or one inline notice when the host does not answer.
  */
 export function createWikiDomain(options: WikiDomainOptions): WikiDomain {
   const service = createWikiClient(options.getPort);
-  const View = createWikiView(service, { toast: options.toast ?? null, openSettings: options.openSettings ?? null });
   const openSettings = options.openSettings ?? null;
+  const listeners = new Set<() => void>();
+  const subscribe = (listener: () => void) => {
+    listeners.add(listener);
+    return () => { listeners.delete(listener); };
+  };
+  const generation = (key: number, session = createWikiSession(), change?: WikiSourceChange) => ({
+    key, session, change, statusVersion: 0, View: createWikiView(service, options, session),
+  });
+  let current = generation(0);
+  let reconciled = 0;
+  const snapshot = () => current;
+  const sourcesChanged = (change: WikiSourceChange) => {
+    if (change.changed.length) {
+      // Late reads (including preview prefetches) can only write to the retired view's cache.
+      current = generation(current.key + 1, current.session.afterSourceChange(change), change);
+    } else {
+      current = { ...current, statusVersion: current.statusVersion + 1 };
+    }
+    for (const listener of listeners) listener();
+  };
 
   function WikiModule(props: WikiModulePort & Pick<WikiViewProps, 'presentNavigation'>): ReactElement {
+    const { key, change, View, statusVersion } = useSyncExternalStore(subscribe, snapshot, snapshot);
+    useEffect(() => {
+      // Reconcile the saved destination once. A later explicit navigation still belongs to the user.
+      if (!change || key !== current.key || key === reconciled) return;
+      reconciled = key;
+      const destination = sourceDestination(props.destination, change);
+      if (destination === props.destination) return;
+      try {
+        props.navigate(destination);
+      } catch {
+        // Session navigation still works if the shell cannot persist the correction.
+      }
+    }, [key, change, props.destination, props.navigate]);
     return h(
       'div',
       { className: 'wiki-domain', 'data-domain': 'wiki' },
       h(
         WikiSetupGate,
-        { service, appearance: props.appearance, openSettings },
-        h(View, { destination: props.destination, appearance: props.appearance, navigate: props.navigate,
+        { key, service, appearance: props.appearance, openSettings },
+        h(View, { destination: props.destination, statusVersion, appearance: props.appearance, navigate: props.navigate,
           presentNavigation: props.presentNavigation, findWork: workLookup(props) }),
       ),
     );
   }
 
-  return Object.freeze({ id: 'wiki', label: 'Wiki', presentation: 'fill', Component: WikiModule });
+  return Object.freeze({ id: 'wiki', label: 'Wiki', presentation: 'fill', Component: WikiModule, sourcesChanged });
 }
