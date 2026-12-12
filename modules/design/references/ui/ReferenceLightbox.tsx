@@ -59,7 +59,7 @@ export function ReferenceLightbox({ view, previewUrl, previewPending, actions, a
       <UseActions card={card} view={view} src={src} onUseInProject={actions.onUseInProject}
         onShowProjects={actions.onShowProjects} onSendToTaste={onSendToTaste} />
     </div>
-    {detail.url && <SourceActions key={id} url={detail.url} close={close}
+    {detail.url && <SourceActions key={id} url={detail.url} close={close} copy={actions.onCopyAddress}
       importImages={view.canEdit && card.origin === 'Link only' ? actions.onImportFromLink : undefined} />}
     <DetailsEditor key={'edit-' + id} detail={detail} draft={drafts.get(id)} change={updateDraft}
       save={view.canEdit ? actions.onUpdateDetails : undefined} explore={actions.onExplore} />
@@ -83,7 +83,8 @@ export function ReferenceLightbox({ view, previewUrl, previewPending, actions, a
   </ScreenViewer>;
 }
 
-function SourceActions({ url, close, importImages }: {
+function SourceActions({ url, close, importImages, copy }: {
+  copy: ReferenceLibraryActions['onCopyAddress'];
   url: string; close: () => void; importImages?: ReferenceLibraryActions['onImportFromLink'];
 }) {
   const [copied, setCopied] = useState<'manual' | 'copied' | null>(null);
@@ -91,9 +92,10 @@ function SourceActions({ url, close, importImages }: {
   return <div className="hq-refs-source-actions">
     <div className="hq-refs-lightbox-actions">
       <Button size="sm" variant="secondary" onClick={async () => {
-        try { await navigator.clipboard.writeText(url); setCopied('copied'); }
+        if (!copy) { setCopied('manual'); return; }
+        try { await copy(url); setCopied('copied'); }
         catch { setCopied('manual'); }
-      }}>Copy address</Button>
+      }}>{copy ? 'Copy address' : 'Show address'}</Button>
       {importImages && <>
         <input ref={chooser} aria-label="Choose a screenshot for this source" type="file" hidden multiple
           accept="image/png,image/jpeg,image/webp" onChange={(event) => {

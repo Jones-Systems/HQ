@@ -21,6 +21,7 @@ export interface ReferenceLibraryActions {
   readonly onMembership?: (collection: CollectionId, id: ReferenceId, add: boolean) => void;
   readonly onUpdateDetails?: (base: ReferenceDetail, patch: { title: string; notes: string; tags: readonly string[] }) => Promise<boolean>;
   readonly onSaveLink?: (input: SavedLinkInput) => Promise<ImportOutcome>;
+  readonly onCopyAddress?: ((url: string) => Promise<void>) | undefined;
   readonly onImportFromLink?: (files: readonly File[], url: string) => void;
   readonly onShowProjects?: () => void;
   readonly onDeleteCollection: (id: CollectionId) => void;

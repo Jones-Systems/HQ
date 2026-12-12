@@ -111,7 +111,7 @@ export function mountReferences(Section: typeof ReferencesSection): ComponentTyp
     const queued = useMemo(() => queue.filter((item) => item.kind === 'reference').map((item) => item.id), [queue]);
     return <SectionFrame lane="References" entry="app/sections/references/View.tsx" tags={[workspace.storageTag]}>
       <Section env={env} currentProject={context} onShowProjects={() => navigate({ nav: 'projects', section: 'projects' })}
-        queuedForTaste={queued}
+        queuedForTaste={queued} onCopyAddress={workspace.handoff?.copy}
         onSendToTaste={(reference) => sendToTaste({
           id: reference.id, kind: 'reference', label: reference.title, detail: reference.detail, from: 'references',
           // Only an image the view already shows as a data: URL goes along; a blob: or other URL would not render in Taste.

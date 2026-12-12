@@ -15,6 +15,7 @@ export interface ReferencesSectionProps {
   readonly onSendToTaste?: (subject: ReferenceTasteSubject) => void;
   /** Ids of references already waiting for a Taste rating; their cards say so. */
   readonly queuedForTaste?: readonly string[];
+  readonly onCopyAddress?: ((url: string) => Promise<void>) | undefined;
   /** Where bulk import (bundles, recordings, HTML) lives. */
   readonly onOpenImports?: () => void;
 }
@@ -27,7 +28,7 @@ export function ReferencesSection(props: ReferencesSectionProps) {
   return <WorkspaceReferences key={binding.key} {...props} />;
 }
 
-function WorkspaceReferences({ env, currentProject, onShowProjects, onSendToTaste, queuedForTaste, onOpenImports }: ReferencesSectionProps) {
+function WorkspaceReferences({ env, currentProject, onShowProjects, onSendToTaste, queuedForTaste, onOpenImports, onCopyAddress }: ReferencesSectionProps) {
   const importer = useScreenshotImporter(env, { onSendToTaste });
   return <section aria-label="References">
     <ReferenceGraphPanel graph={env.graph} currentProject={currentProject} hideWhenEmpty
@@ -36,7 +37,7 @@ function WorkspaceReferences({ env, currentProject, onShowProjects, onSendToTast
         previewUrl={env.previewUrl} previewImage={env.previewImage} flowControls={flowControls}
         importControls={(disabled) => <ScreenshotImport importer={importer} disabled={disabled} onOpenImports={onOpenImports} />}
         onShowProjects={onShowProjects} onSendToTaste={onSendToTaste} queuedForTaste={queuedForTaste} onOpenImports={onOpenImports}
-        onDropFiles={importer.addFiles} onImportFromLink={importer.addFiles} revealed={importer.revealed} />}
+        onCopyAddress={onCopyAddress} onDropFiles={importer.addFiles} onImportFromLink={importer.addFiles} revealed={importer.revealed} />}
     </ReferenceGraphPanel>
   </section>;
 }

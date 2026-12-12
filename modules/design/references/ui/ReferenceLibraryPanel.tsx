@@ -18,6 +18,7 @@ export interface ReferenceLibraryPanelProps {
   readonly previewImage?: ((asset: AssetRef) => Promise<string | null>) | null;
   readonly importControls?: (disabled: boolean) => ReactNode;
   readonly onShowProjects?: () => void;
+  readonly onCopyAddress?: ((url: string) => Promise<void>) | undefined;
   /** The section owns file selection and the import queue, including the source suggested by a saved link. */
   readonly onImportFromLink?: (files: readonly File[], url: string) => void;
   readonly flowControls?: ReactNode;
@@ -38,7 +39,7 @@ export interface ReferenceLibraryPanelProps {
 /** Connects the library service to the view. */
 export function ReferenceLibraryPanel({
   library, currentProject, previewUrl, previewImage, importControls, onShowProjects, onError,
-  onSendToTaste, queuedForTaste, onOpenImports, onDropFiles, revealed, onImportFromLink, flowControls,
+  onSendToTaste, queuedForTaste, onOpenImports, onDropFiles, revealed, onImportFromLink, onCopyAddress, flowControls,
 }: ReferenceLibraryPanelProps) {
   const subscribe = useCallback((listener: () => void) => library.subscribe(listener), [library]);
   const readState = () => library.state;
@@ -65,7 +66,7 @@ export function ReferenceLibraryPanel({
     importControls={importControls?.(!view.canEdit)} onShowProjects={onShowProjects}
     onSendToTaste={onSendToTaste} onOpenImports={onOpenImports} onDropFiles={onDropFiles}
     revealed={revealed && state.references[revealed.id]?.tombstonedAt === null ? revealed : null}
-    flowControls={flowControls} onImportFromLink={onImportFromLink} actionError={actionError}
+    flowControls={flowControls} onCopyAddress={onCopyAddress} onImportFromLink={onImportFromLink} actionError={actionError}
     onVisible={previewImage ? setVisible : undefined}
     onQueryChange={(query) => setSelection((current) => ({ ...current, query }))}
     onSelectCollection={(collectionId) => setSelection((current) => ({ ...current, collectionId }))}

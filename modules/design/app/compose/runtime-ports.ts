@@ -1,12 +1,13 @@
 import type { PreviewBookmarkStore } from './preview-navigation.ts';
-import type { CatalogEntry } from '@hq/contracts/catalog';
+import type { ProjectContext } from '@hq/contracts';
+import type { CatalogEntry, ScreenLibraryTransport } from '@hq/contracts/catalog';
 import type { PreviewTransport } from '@hq/contracts/preview';
 import type { RunsConnection } from '../sections/runs/env.ts';
 import type { WorkspaceRecords } from '../storage/index.ts';
 
 export interface InteractiveCatalogItem {
   /** Set only by the local, explicitly saved website binding. */
-  readonly project?: import('@hq/contracts').ProjectContext;
+  readonly project?: ProjectContext;
   readonly entry: CatalogEntry;
   readonly hostLabel: string;
   readonly freshness: string;
@@ -19,7 +20,7 @@ export interface InteractiveCatalogPort {
 
 export interface DesignRuntimePorts {
   readonly handoff?: import('../sections/requests/handoff.ts').HandoffPort;
-  readonly screenLibrary?: import('@hq/contracts/catalog').ScreenLibraryTransport;
+  readonly screenLibrary?: ScreenLibraryTransport;
   readonly previewBookmark?: PreviewBookmarkStore;
   readonly documents?: WorkspaceRecords | null;
   readonly preview?: PreviewTransport;

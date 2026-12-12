@@ -66,7 +66,7 @@ export function SaveLink({ view, save, close, reload, onSaved }: Props) {
       void submit();
     }} onChange={() => { setError(null); setExisting(null); }}>
       <label>Source URL
-        <input ref={address} name="url" type="url" placeholder="https://mobbin.com/…" required maxLength={2048}
+        <input ref={address} name="url" type="url" placeholder="Paste a screen or flow link" required maxLength={2048}
           autoComplete="off" spellCheck={false} readOnly={busy} {...fieldErrorProps(id + '-url', urlError)} />
       </label>
       <FieldError id={id + '-url'}>{urlError}</FieldError>

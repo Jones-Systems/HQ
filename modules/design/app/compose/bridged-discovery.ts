@@ -10,7 +10,7 @@ import { TEXT_FORMAT } from '../storage/index.ts';
 import { CACHED_TAG, SAMPLE_TAG, SYNTHETIC_TAG } from './labels.ts';
 import { createCachedCatalogReadPort, type CachedCatalogReadPort } from './catalog-read-port.ts';
 
-const clock: ClockPort = { now: Date.now, setTimeout: (fn, ms) => globalThis.setTimeout(fn, ms),
+const clock: ClockPort = { now: () => Date.now(), setTimeout: (fn, ms) => globalThis.setTimeout(fn, ms),
   clearTimeout: (handle) => globalThis.clearTimeout(handle as ReturnType<typeof setTimeout>) };
 
 export async function createSampleDiscovery() {
