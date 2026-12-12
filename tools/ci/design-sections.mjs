@@ -183,9 +183,10 @@ export function executeAsync(command, extraEnv, {
 } = {}) {
   return new Promise(resolve => {
     let settled = false;
+    let spawned = false;
     let closed = false;
-    let escalateTimer = null;
     let abortDeadline = null;
+    let groupWaitPromise = null;
     let closeWaiter = null;
     const chunks = [];
     const child = spawn(command.command, command.args, {
@@ -193,30 +194,40 @@ export function executeAsync(command, extraEnv, {
       stdio: ['ignore', 'pipe', 'pipe'],
       env: { ...process.env, ...extraEnv, ...command.env },
     });
-    const clearEscalate = () => {
-      if (escalateTimer !== null) {
-        clearTimeout(escalateTimer);
-        escalateTimer = null;
+    const destroyStdio = () => {
+      child.stdout?.destroy();
+      child.stderr?.destroy();
+    };
+    const ensureGroupWait = () => {
+      if (abortDeadline === null) abortDeadline = Date.now() + killGraceMs;
+      if (groupWaitPromise === null) {
+        groupWaitPromise = waitForProcessGroupGone(child, abortDeadline, { killVerifyMs, probeGroup, terminate });
       }
+      return groupWaitPromise;
     };
     const startTermination = () => {
+      if (settled) return;
       if (abortDeadline === null) abortDeadline = Date.now() + killGraceMs;
-      try { terminate(child, 'SIGTERM'); } catch { /* waitForProcessGroupGone reports unverified cessation */ }
-      if (escalateTimer === null) {
-        const remaining = Math.max(0, abortDeadline - Date.now());
-        escalateTimer = setTimeout(() => {
-          escalateTimer = null;
-          try { terminate(child, 'SIGKILL'); } catch { /* waitForProcessGroupGone reports unverified cessation */ }
-        }, remaining);
+      try {
+        terminate(child, 'SIGTERM');
+      } catch (error) {
+        const cleanupError = new Error(`failed to SIGTERM process group ${child.pid}: ${error?.code ?? error?.message ?? error}`);
+        void finish({ status: null, signal: null, cleanupError, skipGroupWait: true });
+        return;
       }
+      // Run bounded SIGTERM->SIGKILL->verify independently of `exit` so a live/unreapable leader cannot hang cancellation.
+      void ensureGroupWait().then(check => {
+        if (!settled && !check.ok) {
+          void finish({ status: null, signal: null, cleanupError: check.error, skipGroupWait: true });
+        }
+      });
     };
     const waitForStdioDrain = () => {
       if (closed) return Promise.resolve();
       return new Promise(done => {
         const timer = setTimeout(() => {
           closeWaiter = null;
-          child.stdout?.destroy();
-          child.stderr?.destroy();
+          destroyStdio();
           done();
         }, stdioDrainMs);
         closeWaiter = () => {
@@ -229,27 +240,33 @@ export function executeAsync(command, extraEnv, {
     const finish = async result => {
       if (settled) return;
       settled = true;
-      const probe = probeGroup(child.pid);
-      const shouldCleanGroup = Boolean(
-        !result.spawnError &&
-        (signal?.aborted || abortDeadline !== null || result.signal || probe.state !== 'gone'),
-      );
       signal?.removeEventListener('abort', onAbort);
-      clearEscalate();
-      let cleanupError = null;
-      if (shouldCleanGroup) {
-        if (abortDeadline === null) abortDeadline = Date.now() + killGraceMs;
-        try {
-          terminate(child, 'SIGTERM');
-        } catch (error) {
-          cleanupError = new Error(`failed to SIGTERM process group ${child.pid}: ${error?.code ?? error?.message ?? error}`);
-        }
-        if (!cleanupError) {
-          const check = await waitForProcessGroupGone(child, abortDeadline, { killVerifyMs, probeGroup, terminate });
-          if (!check.ok) cleanupError = check.error;
+      let cleanupError = result.cleanupError ?? null;
+      if (!result.spawnError && !result.skipGroupWait) {
+        const probe = probeGroup(child.pid);
+        const shouldCleanGroup = Boolean(
+          signal?.aborted || abortDeadline !== null || result.signal || probe.state !== 'gone',
+        );
+        if (shouldCleanGroup) {
+          if (abortDeadline === null) abortDeadline = Date.now() + killGraceMs;
+          if (groupWaitPromise === null) {
+            try {
+              terminate(child, 'SIGTERM');
+            } catch (error) {
+              cleanupError = new Error(`failed to SIGTERM process group ${child.pid}: ${error?.code ?? error?.message ?? error}`);
+            }
+          }
+          if (!cleanupError) {
+            const check = await ensureGroupWait();
+            if (!check.ok) cleanupError = check.error;
+          }
         }
       }
-      if (!result.spawnError) await waitForStdioDrain();
+      if (result.spawnError || cleanupError) {
+        destroyStdio();
+      } else {
+        await waitForStdioDrain();
+      }
       resolve({
         status: result.status,
         signal: result.signal,
@@ -263,11 +280,21 @@ export function executeAsync(command, extraEnv, {
     else signal?.addEventListener('abort', onAbort, { once: true });
     child.stdout?.on('data', chunk => chunks.push(chunk));
     child.stderr?.on('data', chunk => chunks.push(chunk));
+    child.once('spawn', () => { spawned = true; });
     child.once('close', () => {
       closed = true;
       closeWaiter?.();
     });
-    child.once('error', error => { void finish({ error, spawnError: true, status: null, signal: null }); });
+    child.once('error', error => {
+      void finish({
+        error,
+        spawnError: !spawned,
+        cleanupError: spawned ? error : null,
+        skipGroupWait: spawned,
+        status: null,
+        signal: null,
+      });
+    });
     // Trigger group cleanup on leader exit rather than close so surviving grandchildren holding stdio open cannot hang cleanup.
     child.once('exit', (status, exitSignal) => { void finish({ status, signal: exitSignal }); });
   });
@@ -421,12 +448,18 @@ export async function runSectionsAsync(sections, {
   }
 
   const workerCount = Math.min(concurrency, ordered.length);
+  let workerError = null;
   try {
-    await Promise.all(Array.from({ length: workerCount }, async () => {
-      while (!abortController.signal.aborted) {
-        const index = nextIndex++;
-        if (index >= ordered.length) return;
-        await runOne(ordered[index]);
+    await Promise.allSettled(Array.from({ length: workerCount }, async () => {
+      try {
+        while (!abortController.signal.aborted) {
+          const index = nextIndex++;
+          if (index >= ordered.length) return;
+          await runOne(ordered[index]);
+        }
+      } catch (error) {
+        if (!workerError) workerError = error;
+        abortController.abort();
       }
     }));
   } finally {
@@ -434,6 +467,7 @@ export async function runSectionsAsync(sections, {
   }
 
   if (signalError) throw signalError;
+  if (workerError) throw workerError;
   return failed ? 1 : 0;
 }
 

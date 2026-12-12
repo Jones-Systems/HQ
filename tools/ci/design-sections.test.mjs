@@ -298,6 +298,66 @@ test('async batch execution bounds total slots, isolates scratch dirs, groups ou
     assert.equal(epermCheck.ok, false);
     assert.equal(epermPolls, 1, 'EPERM must fail immediately without spinning');
     assert.match(epermCheck.error.message, /EPERM/);
+
+    // Live-leader cancellation with unkillable/unverified termination settles within killGraceMs + killVerifyMs without waiting for exit.
+    const stuckController = new AbortController();
+    let capturedChild = null;
+    const stuckStarted = Date.now();
+    const stuckRun = executeAsync(
+      { command: process.execPath, args: ['-e', 'process.on("SIGTERM", () => {}); setTimeout(() => {}, 60000);'] },
+      {},
+      {
+        signal: stuckController.signal,
+        killGraceMs: 40,
+        killVerifyMs: 40,
+        probeGroup: () => ({ state: 'alive' }),
+        terminate: child => { capturedChild = child; return true; },
+      },
+    );
+    await new Promise(resolve => setTimeout(resolve, 25));
+    stuckController.abort();
+    const stuckResult = await stuckRun;
+    const stuckElapsed = Date.now() - stuckStarted;
+    if (capturedChild?.pid) {
+      try { process.kill(-capturedChild.pid, 'SIGKILL'); } catch { /* already gone */ }
+    }
+    assert.ok(stuckResult.error, 'stuck live leader must surface explicit cleanup error');
+    assert.match(stuckResult.error.message, /survived SIGKILL verification window/);
+    assert.ok(stuckElapsed < 2000, `live-leader cancellation should settle within bounded deadlines, took ${stuckElapsed}ms`);
+
+    // Worker exception (e.g. ENOSPC or thrown runner error) must abort peer workers and await their settlement before rejecting or removing signal listeners.
+    const crashSignals = new EventEmitter();
+    let peerAborted = false;
+    let peerSettled = false;
+    let startedAfterCrash = 0;
+    let crashTriggered = false;
+    await assert.rejects(runSectionsAsync(selected, {
+      concurrency: 2,
+      baseTempDir: scratch,
+      signalTarget: crashSignals,
+      log: () => {},
+      write: () => {},
+      run: async (_command, _env, { section, signal }) => {
+        if (crashTriggered) { startedAfterCrash++; }
+        if (section.id === selected[0].id) {
+          await new Promise(resolve => {
+            if (signal.aborted) { peerAborted = true; return resolve(); }
+            signal.addEventListener('abort', () => {
+              peerAborted = true;
+              setTimeout(() => { peerSettled = true; resolve(); }, 30);
+            }, { once: true });
+          });
+          return { status: 0, signal: null, output: '' };
+        }
+        crashTriggered = true;
+        throw new Error('simulated ENOSPC');
+      },
+    }), /simulated ENOSPC/);
+    assert.equal(peerAborted, true, 'peer worker must be aborted on sibling exception');
+    assert.equal(peerSettled, true, 'peer worker must finish settling before runSectionsAsync rejects');
+    assert.equal(startedAfterCrash, 0, 'no further commands should start after worker exception');
+    assert.equal(crashSignals.listenerCount('SIGTERM'), 0, 'parent signal listeners removed after settlement');
+    assert.deepEqual(readdirSync(scratch), [], 'all section scratch dirs cleaned up after worker exception');
   } finally {
     rmSync(scratch, { recursive: true, force: true });
   }
