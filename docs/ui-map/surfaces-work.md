@@ -65,9 +65,9 @@ Existing detailed note: [work.md](work.md).
 `work.toasts` · status **built** · evidence unverified
 
 - **Entry points:** Work planning feedback and store notices
-- **Source:** [`WorkToasts.tsx`](../../modules/work/board/WorkToasts.tsx), [`feedback.ts`](../../modules/work/board/feedback.ts), [`undo.ts`](../../modules/work/nav/undo.ts), [`ToastViewport.tsx`](../../packages/hq-ui/src/feedback/ToastViewport.tsx)
+- **Source:** [`WorkToasts.tsx`](../../modules/work/board/WorkToasts.tsx), [`feedback.ts`](../../modules/work/board/feedback.ts), [`undo.ts`](../../modules/work/nav/undo.ts), [`ToastViewport.tsx`](../../packages/hq-ui/src/feedback/ToastViewport.tsx), [`feedback.css`](../../packages/hq-ui/src/feedback/feedback.css)
 - **Selectors:** name `Work notifications`; text `Planning change only · no run started`; text `F8`
-- **States:** Work uses the shell toast viewport when present and mounts a fallback when needed. Planning feedback says no run started. Undo stays available only for a live undo entry. Using it from a toast or the keyboard consumes it once. For an unconfirmed write, the message clears on reconciliation and the status or recovery notice owns Check. Other unknown feedback can carry its own Check
+- **States:** Work uses the shell toast viewport when present and mounts a fallback when needed. Planning feedback says no run started. Undo stays available only for a live undo entry. Using it from a toast or the keyboard consumes it once. For an unconfirmed write, the message clears on reconciliation and the status or recovery notice owns Check. Other unknown feedback can carry its own Check. The desktop folds earlier confirmations during bursts. Undo and dismiss keep their own hit areas
 - **Keyboard:** F8 moves focus to the newest active toast and back · Ctrl/⌘+Z yields to text, dialogs, menus and handled events and ignores repeats
 - **Shared components:** ToastViewport
 - **Evidence:** entry points, states and selectors derived from source (no check run): `unverified`

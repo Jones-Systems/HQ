@@ -290,12 +290,17 @@
     {
      "kind": "text",
      "value": "Change project ("
+    },
+    {
+     "kind": "class",
+     "value": "shell-chip-label"
     }
    ],
    "states": [
     "Hosted Design supplies its section, mode, About data and inspector through the header slot. A different active Design project has its own Change project button. A sample can replace the switcher with a session label. Wiki uses the domain crumb alone. Social and Work can add a section label",
     "Settings shows its category and Back to the underlying domain. Otherwise Back follows the current reference trail",
-    "The storage indicator warns when preferences could not be saved"
+    "The storage indicator warns when preferences could not be saved",
+    "The active project is distinct from the source chooser. The compact Search icon opens the same palette as the full control"
    ],
    "keyboard": [
     "Search button opens the command palette (Ctrl/⌘K)"
@@ -971,7 +976,8 @@
     "packages/hq-ui/src/feedback/toast-store.ts",
     "packages/hq-ui/src/components/Toast.tsx",
     "apps/desktop/src/PresentationShell.tsx",
-    "apps/desktop/src/shell/toast-scope.ts"
+    "apps/desktop/src/shell/toast-scope.ts",
+    "packages/hq-ui/src/feedback/feedback.css"
    ],
    "selectors": [
     {
@@ -997,10 +1003,11 @@
    ],
    "states": [
     "tones: neutral, success, info, warning, danger; success auto-dismisses (about 4 s), failures persist until dismissed",
-    "at most three visible; repeats show a count",
+    "the compact stack keeps the latest actionable success and exposes prior confirmations on demand; repeats show a count",
     "exiting toasts hide from assistive technology and reject stale actions",
     "switching domain clears the previous domain's transient toasts; kept: unknown and loading results, toasts with an action (Undo, Retry, Check), toasts raised in Settings and the shell's own",
-    "a service-status change is not toasted for the domain whose own status line is on screen"
+    "a service-status change is not toasted for the domain whose own status line is on screen",
+    "Passive confirmations pass pointer input through. Earlier Undo actions remain accessible through the notification disclosure"
    ],
    "keyboard": [
     "F8 moves focus into the newest active toast and back out"
@@ -5124,7 +5131,11 @@
     "modules/design/app/compose/project-resume.ts",
     "modules/design/app/compose/catalog-read-port.ts",
     "modules/design/projects/src/views/frame.ts",
-    "modules/design/projects/src/loader.ts"
+    "modules/design/projects/src/loader.ts",
+    "modules/design/app/compose/views/EnrolledSourceDetails.tsx",
+    "modules/design/app/compose/views/EnrolledSources.tsx",
+    "modules/design/app/compose/views/EnrolledPreview.tsx",
+    "modules/design/app/compose/views/EnrolledSources.css"
    ],
    "selectors": [
     {
@@ -5236,6 +5247,14 @@
     {
      "kind": "storage",
      "value": "hq.design.continue.v1:"
+    },
+    {
+     "kind": "text",
+     "value": "Pair with project"
+    },
+    {
+     "kind": "text",
+     "value": "Manage pairing"
     }
    ],
    "states": [
@@ -5243,7 +5262,8 @@
     "Search, sort and optional Show, Host, Freshness and Group filters narrow a virtual grid. Groups collapse and Clear filters restores results",
     "A saved tile opens detail. A source tile opens read-only folder, revision, repository and catalog details. An eligible matched identity can open a preview. Close source details restores the trigger",
     "An open preview hides the project content. The exported Switch project selector is outside this composition",
-    "Featured and grid layouts load visible covers first. Continue uses a stored project hint after registry validation. Restore checks that the view belongs to the project and the version belongs to the view. It opens no website"
+    "Featured and grid layouts load visible covers first. Continue uses a stored project hint after registry validation. Restore checks that the view belongs to the project and the version belongs to the view. It opens no website",
+    "Opening a source checks its last verified identity. Apply or cancel a pending capture destination before opening another preview"
    ],
    "keyboard": [
     "Arrow keys, Home/End and Page Up/Down move among tiles. Enter opens",
@@ -5547,7 +5567,9 @@
     "modules/design/app/compose/bridged-discovery.ts",
     "modules/design/app/compose/discovery-auto-refresh.ts",
     "apps/desktop/electron/main.ts",
-    "apps/desktop/electron/catalog-host.ts"
+    "apps/desktop/electron/catalog-host.ts",
+    "modules/design/app/compose/views/EnrolledSourceDetails.tsx",
+    "modules/design/app/compose/views/EnrolledSources.tsx"
    ],
    "selectors": [
     {
@@ -5603,7 +5625,8 @@
    "states": [
     "Choose projects folder requests a directory or replacement for the read-only catalog. Design and Settings share one native root, identified by a generic label",
     "Cancel keeps the selection. A changed root replaces the Discovery cache and requests a refresh. Refresh can fail after selection. The folder label and catalog freshness are separate signals",
-    "Refresh and Forget folder require a root and an idle operation. Forget clears the catalog and leaves files in place. Screen subscriptions have separate roots"
+    "Refresh and Forget folder require a root and an idle operation. Forget clears the catalog and leaves files in place. Screen subscriptions have separate roots",
+    "Source information shows the root, revision and last successful read when available"
    ],
    "keyboard": [],
    "shared": [
@@ -5991,7 +6014,9 @@
     "modules/design/app/compose/sources/taste-handoff.ts",
     "modules/design/app/compose/enrolled-catalog-service.ts",
     "modules/design/app/compose/enrolled-catalog.ts",
-    "modules/design/app/compose/catalog-read-port.ts"
+    "modules/design/app/compose/catalog-read-port.ts",
+    "modules/design/app/compose/views/EnrolledSources.tsx",
+    "modules/design/app/compose/views/EnrolledPreview.tsx"
    ],
    "selectors": [
     {
@@ -6116,7 +6141,15 @@
     },
     {
      "kind": "text",
-     "value": "Some source entries could not be verified."
+     "value": "Some sources couldn’t be verified."
+    },
+    {
+     "kind": "text",
+     "value": "Retry local folder"
+    },
+    {
+     "kind": "text",
+     "value": "Reload saved sources"
     }
    ],
    "states": [
@@ -7193,7 +7226,9 @@
     "modules/design/flows/src/modes.ts",
     "modules/design/app/compose/views/FlowModeSwitch.tsx",
     "modules/design/app/compose/flow-selection.ts",
-    "modules/design/app/compose/views/FlowAuthoring.tsx"
+    "modules/design/app/compose/views/FlowAuthoring.tsx",
+    "modules/design/app/compose/flow-lookup.ts",
+    "modules/design/flows/src/repository.ts"
    ],
    "selectors": [
     {
@@ -7273,7 +7308,8 @@
     "The saved library shows a title or Saved flows picker. Eligible flows from other sources appear under Switch project. Choosing one changes project before navigation and opens no site",
     "A missing explicit item warns instead of substituting another flow. An empty library offers New flow, Open Projects and a preview shortcut when available. Selection remembers a screen per project and flow",
     "Flow view switches Player, Storyboards, Outline and Board without editing the document. The host supplies a segmented control. A reusable button group and the example pin summary are separate paths",
-    "Captures load by digest and can be missing or unreadable. Flow issues opens for errors. Rate this flow queues a Taste handoff. Waiting in Taste indicates a queued item"
+    "Captures load by digest and can be missing or unreadable. Flow issues opens for errors. Rate this flow queues a Taste handoff. Waiting in Taste indicates a queued item",
+    "Saved flows indexes the available keys once and cancels outdated reads on catalog changes. Choosing a different project verifies its flow before switching"
    ],
    "keyboard": [
     "Use the saved-flow selector or view switch. Opening a screen from another layout focuses its Player stage"
@@ -7324,7 +7360,9 @@
     "modules/design/flows/src/views.ts",
     "modules/design/flows/src/player.ts",
     "modules/design/flows/src/presentation.ts",
-    "modules/design/app/compose/flow-selection.ts"
+    "modules/design/app/compose/flow-selection.ts",
+    "modules/design/app/compose/views/ScreenPlayback.tsx",
+    "modules/design/app/compose/views/screen-playback.css"
    ],
    "selectors": [
     {
@@ -7409,13 +7447,22 @@
     {
      "kind": "attr",
      "value": "data-player-alert"
+    },
+    {
+     "kind": "class",
+     "value": "hqd-playback-bar"
+    },
+    {
+     "kind": "class",
+     "value": "hqd-playback-resume"
     }
    ],
    "states": [
     "Player is the default. Recorded playback shows a stage, position, filmstrip, links and playback details. Select a screen, step in saved order or follow a hotspot",
     "Back prefers link history then the previous screen. Restart returns to the start. A miss reveals targets. Unlinked, broken and exit states explain the result. Exit URLs are not opened",
     "Focus opens a larger player. Comment requires a saved, available capture and the review callback. Show this page in the live preview requires an idle matching session and a usable captured location",
-    "Portrait playback and standard playback share Back or Previous, Next, Restart, playback details and a history disclosure"
+    "Portrait playback and standard playback share Back or Previous, Next, Restart, playback details and a history disclosure",
+    "The compact saved-screen player shares a single project and return bar with annotation review"
    ],
    "keyboard": [
     "Left goes back and Right advances. R restarts, H toggles links, C comments, F toggles focus. The filmstrip has one tab stop"
@@ -8700,12 +8747,18 @@
     {
      "kind": "name",
      "value": "After candidate"
+    },
+    {
+     "kind": "name",
+     "value": "Comparison preview",
+     "role": "group"
     }
    ],
    "states": [
     "One baseline and one candidate are required. A missing or ambiguous pair falls back to the strip with a reason",
     "Before and After swap one panel at a time. Peek is temporary. Eligible pairs also offer a separate Crossfade control. Only a single saved panel supports marks here",
-    "The visible side occupies the full frame. Non-blended controls select Before baseline or After candidate"
+    "The visible side occupies the full frame. Non-blended controls select Before baseline or After candidate",
+    "Keyboard swaps and both edges of a temporary peek transfer focus between corresponding capture surfaces. The side buttons retain focus when used"
    ],
    "keyboard": [
     "B swaps sides. Hold Space to peek and release to return"
@@ -9286,7 +9339,8 @@
     "modules/design/taste/design-module.ts",
     "apps/desktop/src/navigation/primary.ts",
     "modules/design/taste/src/ui/RatingRow.tsx",
-    "modules/design/taste/src/ui/studio.css"
+    "modules/design/taste/src/ui/studio.css",
+    "modules/design/taste/src/ui/QuickRateDeck.tsx"
    ],
    "selectors": [
     {
@@ -9375,7 +9429,8 @@
     "Saved versions appear newest first, four per gallery page. Pick a tile or Version to rate. Empty projects offer Open Projects. The sample and example paths retain separate context",
     "Review one saved design with view, ordinal and dimensions. A missing image may offer Try image again. Actual size focuses the image and Fit image restores its fit",
     "Project and General taste are distinct scopes. Liking, Description, Notes and the Taste profile reflect the active subject and scope. Busy, read-only, limited, failed refresh and save feedback are separate",
-    "A handoff opens the queue. Browse versions or return to the sending section when available. The queue can remain visible after the last card for feedback"
+    "A handoff opens the queue. Browse versions or return to the sending section when available. The queue can remain visible after the last card for feedback",
+    "The rating surface fits the capture against its original matte. Cancelling a gesture preserves the current choice"
    ],
    "keyboard": [
     "On the fitted preview use Left/Right or Home/End to change versions. Enter focuses the overall score. Escape from the rating scale returns to the preview. Escape in Actual size restores fit"
@@ -9533,7 +9588,10 @@
     "modules/design/app/compose/annotation-request.ts",
     "modules/design/app/compose/views/InteractiveReview.tsx",
     "modules/design/app/sections/requests/ThreadHandoff.tsx",
-    "modules/design/app/compose/review-plan.ts"
+    "modules/design/app/compose/review-plan.ts",
+    "modules/design/app/compose/request-navigation.ts",
+    "modules/design/app/compose/review-destination.ts",
+    "modules/design/app/sections/requests/handoff.ts"
    ],
    "selectors": [
     {
@@ -9605,6 +9663,10 @@
     {
      "kind": "class",
      "value": "hqd-plan-review"
+    },
+    {
+     "kind": "text",
+     "value": "Prepare in Runs"
     }
    ],
    "states": [
@@ -9613,7 +9675,8 @@
     "Ordinary selection falls back to the first available row. The detail stepper covers draft, clarification, freeze and review. Runs uses the list filtered to frozen packets",
     "Loading, no requests, unavailable, restart recovery, unknown outcome, read-only and unsaved draft states are distinct. Sample data remains session-only and simulation is labeled",
     "An incoming Work link targets the owning project and request. Detail takes focus. A missing target never silently selects another request",
-    "Plan review opens linked capture in Work for an eligible saved draft. Review handoff prepares private text when the desktop supplies the capability"
+    "Plan review opens linked capture in Work for an eligible saved draft. Review handoff prepares private text when the desktop supplies the capability",
+    "The dialog keeps external origin and destructive intent separate. A ready Dispatcher can be proposed. The qualified saved destination path freezes an exact reviewed packet before a separate confirmation in Runs. Manual copy and open remain distinct"
    ],
    "keyboard": [
     "Use tab controls and native row buttons. A missing draft allows explicit selection or Try again"
@@ -9733,7 +9796,8 @@
     "New request loads current project versions grouped by view. A version without source revision stays focusable with its reason and cannot start a request",
     "No versions offers Open Projects. No usable version explains the hold. A failed read offers Try again. An uncertain creation keeps the selection and calls for reconciliation",
     "The draft references an exact saved version. Edit sources, destination, private attachments, annotations and clarifications before freezing. Freeze explains missing requirements and does not dispatch",
-    "A manual handoff requires an unassigned request without selected attachments or prior delivery. Bound destinations and existing receipts belong in Runs"
+    "A manual handoff requires an unassigned request without selected attachments or prior delivery. Bound destinations and existing receipts belong in Runs",
+    "The list and editor identify the saved view and version. Displayed save times include the Eastern zone abbreviation"
    ],
    "keyboard": [],
    "shared": [
@@ -9876,7 +9940,11 @@
     "modules/design/requests/ui/ReturnedRow.tsx",
     "modules/design/requests/ui/ManualReturn.tsx",
     "modules/design/requests/ui/requests.css",
-    "modules/design/requests/ui/ReturnPacket.tsx"
+    "modules/design/requests/ui/ReturnPacket.tsx",
+    "modules/design/app/sections/requests/ReturnedComparison.tsx",
+    "modules/design/app/sections/requests/returned-comparison.css",
+    "modules/design/app/compose/returned-comparison.tsx",
+    "modules/design/app/compose/views/CompareView.tsx"
    ],
    "selectors": [
     {
@@ -9943,13 +10011,28 @@
     {
      "kind": "class",
      "value": "hqr-version-label"
+    },
+    {
+     "kind": "name",
+     "value": "Compare saved versions",
+     "role": "region"
+    },
+    {
+     "kind": "text",
+     "value": "Compare with original"
+    },
+    {
+     "kind": "name",
+     "value": "Saved version to compare",
+     "role": "combobox"
     }
    ],
    "states": [
     "Project-wide inbox rows identify request, provenance, packet and decision. Manual entries remain owner-reported. Simulated, agent-reported and natively verified returns keep separate labels",
     "Record a manual return lists frozen versions with intent, baseline, other source and mark counts, and freeze time. A preferred request sorts first. Multiple choices require explicit selection. A new alternative invalidates an automatic choice",
     "Statements and optional artifact note stay separate by session, request, packet and digest. Missing packets, duplicates, invalid input and uncertain saves have holds. Reconcile unknown results before another attempt",
-    "Save for packet blocks future sends of that packet and leaves its delivery status unchanged"
+    "Save for packet blocks future sends of that packet and leaves its delivery status unchanged",
+    "The original comes from the frozen packet. An explicitly bound capture must match. For an unbound return choose a saved version from the same project. Closing Compare preserves the review draft"
    ],
    "keyboard": [
     "Use the frozen packet radios, Tab to the statements and artifact note, then the numbered save action. Close returns to the trigger"
@@ -10063,7 +10146,9 @@
     "apps/desktop/src/navigation/primary.ts",
     "modules/design/app/compose/closure-views.tsx",
     "modules/design/imports/src/ScreenReview.ts",
-    "modules/design/app/compose/sources/import-rights.ts"
+    "modules/design/app/compose/sources/import-rights.ts",
+    "modules/design/app/sections/imports/ImageDrop.tsx",
+    "modules/design/app/sections/imports/image-drop.css"
    ],
    "selectors": [
     {
@@ -10130,12 +10215,21 @@
     {
      "kind": "text",
      "value": "Editing rights clears the selected files."
+    },
+    {
+     "kind": "class",
+     "value": "hqd-imports__image-drop"
+    },
+    {
+     "kind": "text",
+     "value": "Drop PNG, JPEG or still WebP files here for review."
     }
    ],
    "states": [
     "Choose rights before selecting project images. Optional on-device conversion accepts JPEG and still WebP as PNG. Changing rights during review clears selected files",
     "Review previews and inclusion checkboxes, resolve conflicts and follow progress. Busy or unconfirmed writes lock rights. Failure and unknown results need separate handling",
-    "View in Projects targets the first imported screen in a durable workspace. Import more resets selection. Undo import changes import records and leaves saved screen versions in Projects"
+    "View in Projects targets the first imported screen in a durable workspace. Import more resets selection. Undo import changes import records and leaves saved screen versions in Projects",
+    "Drop individual authorized image files on Imports, inspect the review and confirm the included versions. Unsupported batches leave saved work unchanged"
    ],
    "keyboard": [
     "Tab to rights fields, picker and inclusion checkboxes. Step headings receive focus as the workflow advances"
@@ -10182,7 +10276,11 @@
     "modules/design/app/compose/closure-views.tsx",
     "modules/design/app/compose/closure-workspace.ts",
     "apps/desktop/src/interactive-runtime.ts",
-    "modules/design/app/sections/runs/pipeline-evidence.ts"
+    "modules/design/app/sections/runs/pipeline-evidence.ts",
+    "modules/design/app/compose/request-navigation.ts",
+    "modules/design/app/compose/request-navigation-connector.ts",
+    "modules/design/app/compose/review-destination.ts",
+    "modules/design/app/sections/runs/review-summary.css"
    ],
    "selectors": [
     {
@@ -10235,6 +10333,11 @@
     {
      "kind": "attr",
      "value": "role=\"note\""
+    },
+    {
+     "kind": "name",
+     "value": "Frozen feedback",
+     "role": "region"
     }
    ],
    "states": [
@@ -10242,7 +10345,8 @@
     "Packet cards show destination, reported time, timeline, stale status and host, model and digest details. Different host or model flags variance",
     "Refresh status and Resolve unknown depend on connector readback. An unknown delivery stays ineligible for repeat send. Back to request returns to Requests",
     "The desktop adapter starts disconnected and filters to delivery-qualified destinations. Neither a connector panel nor example simulation proves connectivity or dispatch",
-    "Connector returns require an exact request, packet, digest and destination, an accepted attempt and matching receipt, and a single decisive completed result with verified digest. Inconsistent source, model or qualification can leave an unknown status without a return"
+    "Connector returns require an exact request, packet, digest and destination, an accepted attempt and matching receipt, and a single decisive completed result with verified digest. Inconsistent source, model or qualification can leave an unknown status without a return",
+    "Packet navigation preserves project, request, revision and digest. Leaving the request clears confirmation. Queue admission, unknown delivery, Dispatcher review and downstream coding results remain distinct"
    ],
    "keyboard": [],
    "shared": [
@@ -13136,7 +13240,8 @@
     "modules/work/board/WorkToasts.tsx",
     "modules/work/board/feedback.ts",
     "modules/work/nav/undo.ts",
-    "packages/hq-ui/src/feedback/ToastViewport.tsx"
+    "packages/hq-ui/src/feedback/ToastViewport.tsx",
+    "packages/hq-ui/src/feedback/feedback.css"
    ],
    "selectors": [
     {
@@ -13155,7 +13260,8 @@
    "states": [
     "Work uses the shell toast viewport when present and mounts a fallback when needed. Planning feedback says no run started",
     "Undo stays available only for a live undo entry. Using it from a toast or the keyboard consumes it once",
-    "For an unconfirmed write, the message clears on reconciliation and the status or recovery notice owns Check. Other unknown feedback can carry its own Check"
+    "For an unconfirmed write, the message clears on reconciliation and the status or recovery notice owns Check. Other unknown feedback can carry its own Check",
+    "The desktop folds earlier confirmations during bursts. Undo and dismiss keep their own hit areas"
    ],
    "keyboard": [
     "F8 moves focus to the newest active toast and back",
@@ -15745,12 +15851,16 @@
     "modules/design/app/compose/source-binding.ts",
     "apps/desktop/electron/sources/host.ts",
     "apps/desktop/electron/sources/registry.ts",
-    "apps/desktop/electron/jones-code/projects.ts"
+    "apps/desktop/electron/jones-code/projects.ts",
+    "modules/design/app/compose/views/EnrolledSourceDetails.tsx",
+    "modules/design/app/compose/views/EnrolledSources.tsx",
+    "modules/design/app/compose/views/EnrolledPreview.tsx",
+    "modules/design/app/compose/views/EnrolledSources.css"
    ],
    "selectors": [
     {
      "kind": "text",
-     "value": "Catalog status"
+     "value": "Source information"
     },
     {
      "kind": "text",
@@ -15767,12 +15877,21 @@
     {
      "kind": "text",
      "value": "Preview not confirmed by the latest refresh."
+    },
+    {
+     "kind": "class",
+     "value": "hqe-sources"
+    },
+    {
+     "kind": "attr",
+     "value": "data-cache"
     }
    ],
    "states": [
     "Project tiles and Discovery consume bounded display metadata. Identity, generation and duplicate checks can exclude a row. A fresh listing becomes stale if the snapshot date is missing or older than 15 minutes",
     "A failed read can leave saved metadata visible. Interactive choices require a separate eligible target. Duplicate, stale, missing, offline or unverified sources can block launch. A remote Jones entry cannot direct the preview to a device-local listener",
-    "Open source details to inspect folder, revision and catalog status. A source entry alone creates no saved project"
+    "Open source details to inspect folder, revision and catalog status. A source entry alone creates no saved project",
+    "Reload reads saved source snapshots. Refresh an individual remote catalog in Settings. Retrying the local folder is independent"
    ],
    "keyboard": [
     "Close source details restores the tile when available"
