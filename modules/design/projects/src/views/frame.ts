@@ -27,9 +27,10 @@ export function CaptureFrame({ loader, preview, priority, live = true, fit = 'co
   const ui = useProjectsUi();
   const state = useThumbnail(loader, live ? preview : undefined, priority);
   const [failed, setFailed] = useState<string | null>(null);
-  const [intrinsic, setIntrinsic] = useState<{ digest: string; ratio: number } | null>(null);
-  const ratio = intrinsic && intrinsic.digest === preview?.digest ? intrinsic.ratio : previewRatio(preview);
-  const style = ratio ? { '--hqp-ratio': ratio } as CSSProperties : undefined;
+  const [intrinsic, setIntrinsic] = useState<PreviewRef | null>(null);
+  const size = intrinsic && intrinsic.digest === preview?.digest ? intrinsic : preview;
+  const ratio = previewRatio(size);
+  const style = ratio ? { '--hqp-ratio': ratio, '--hqp-raster-width': `${size?.w}px` } as CSSProperties : undefined;
   if (!preview || state.status === 'error' || failed === preview.digest) {
     return h('span', { className: 'hqp-frame hqp-frame-empty', 'data-digest': preview?.digest },
       h('svg', { width: 32, height: 32, viewBox: '0 0 32 32', 'aria-hidden': true, focusable: false, fill: 'none', stroke: 'currentColor', strokeWidth: 1.5, strokeLinecap: 'round', strokeLinejoin: 'round' },
@@ -46,12 +47,12 @@ export function CaptureFrame({ loader, preview, priority, live = true, fit = 'co
         h('img', { key: preview.digest, className: 'hqp-thumb', src: state.value, alt: '', decoding: 'async', draggable: false,
           onLoad: (event: { currentTarget: HTMLImageElement }) => {
             const { naturalWidth, naturalHeight } = event.currentTarget;
-            if (naturalWidth && naturalHeight && naturalWidth / naturalHeight !== ratio) {
-              setIntrinsic({ digest: preview.digest, ratio: naturalWidth / naturalHeight });
+            if (naturalWidth && naturalHeight && (naturalWidth !== size?.w || naturalHeight !== size?.h)) {
+              setIntrinsic({ ...preview, w: naturalWidth, h: naturalHeight });
             }
           },
           onError: () => setFailed(preview.digest),
-          ...(preview.w && preview.h ? { width: preview.w, height: preview.h } : {}) })));
+          ...(size?.w && size.h ? { width: size.w, height: size.h } : {}) })));
   }
   return h('span', { className: 'hqp-frame hqp-frame-pending', 'aria-hidden': true, 'data-digest': preview.digest, style },
     h(ui.Skeleton, { shape: 'block', className: 'hqp-skeleton' }));

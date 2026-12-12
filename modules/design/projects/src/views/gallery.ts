@@ -175,8 +175,8 @@ function GalleryGrid({ controller, snapshot, options, focusKey, setFocusKey }: {
       if (viewport.measured && next !== scroll) controller.setGalleryScroll(next);
     },
   },
-  h('span', { ref: measure, className: 'hqp-measure', 'aria-hidden': true }),
-  h('div', { className: 'hqp-canvas', role: 'list', 'data-reflow': false, style: { height: featured ? undefined : layout.totalHeight } },
+  h('span', { ref: measure, className: 'hqp-measure', 'aria-hidden': true }, 'M'),
+  h('div', { className: 'hqp-canvas', role: 'list', 'data-reflow': text.height >= 30, style: { height: featured ? undefined : layout.totalHeight } },
     blocks.map((block) => block.type === 'header'
       ? single ? null : h('div', { key: block.key, className: 'hqp-cell hqp-cell-header', role: 'presentation', style: { top: block.y, height: block.height } },
         h(GroupHeader, { controller, block }))
@@ -273,7 +273,7 @@ export function GalleryView({ controller, snapshot, options = {}, focusTitle = f
   const createSlot = h(ui.Presence, { show: creating, motion: 'collapse', initial: false, className: 'hqp-slot' },
     h('div', { className: 'hqp-slot-body' }, h(NewProjectForm, { controller, onClose: closeCreate })));
   const newProject = h(ActionButton, {
-    label: 'New project', variant: 'primary', icon: PLUS, expanded: creating, onClick: () => setCreating(!creating), buttonRef: opener,
+    label: 'New project', variant: projects > 0 ? 'secondary' : 'primary', icon: PLUS, expanded: creating, onClick: () => setCreating(!creating), buttonRef: opener,
   });
   const clearFilters = h('button', { type: 'button', className: 'hq-btn hq-btn--secondary hq-btn--sm', onClick: clear }, 'Clear filters');
   const setup = options.folders ? h('div', { className: `hqp-folders${phase === 'empty' ? ' hqp-folders-empty' : ''}` }, options.folders) : null;

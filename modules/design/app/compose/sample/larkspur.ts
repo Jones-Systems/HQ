@@ -365,9 +365,13 @@ export function renderScene(id: SceneId): RenderedScene {
   return render(SCENES[id], SCENES[id].scale);
 }
 
-export function renderThumbnail(id: SceneId, longEdge = 240): RenderedScene {
+export function renderThumbnail(id: SceneId, longEdge?: number): RenderedScene {
   const scene = SCENES[id];
-  return render(scene, longEdge / Math.max(scene.viewport.w, scene.viewport.h));
+  const { w, h } = scene.viewport;
+  // Draw the cover at reading size with room for high-density displays. Even the
+  // smaller software captures keep a separate, lower-resolution preview.
+  const edge = longEdge ?? (w > h ? 896 : 640);
+  return render(scene, Math.min(edge / Math.max(w, h), scene.scale * 0.8));
 }
 
 // A second invented shop for the reference library. Web studies match the 4:3 gallery frame.
