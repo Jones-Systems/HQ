@@ -1,12 +1,15 @@
 # Shared disclosure navigation (source-only)
 
-The package exports `DisclosureNav`, `CompactNav`, the `NavNode` and
-`DomainNavSource` interfaces, bounded pure state helpers, `useDomainNavSource`,
-and an explicitly default-off `ModuleNavHostProvider`/`useModuleNavHost` context.
-There is no production host registration, module mount, provider lookup,
-navigation-store migration or new route grammar. Known entries are the package
-exports and injected fixtures in `packages/hq-ui/test/nav.test.tsx` and
-`nav-state.test.ts`. No new browser or native entry point is supplied.
+In the [desktop shell](../../apps/desktop/src/PresentationShell.tsx), the [rail](../../apps/desktop/src/shell/Rail.tsx) uses `DisclosureNav` in both the expanded column and the narrow Navigation sheet. The [primary navigation model](../../apps/desktop/src/navigation/primary.ts) combines Design’s project-bound source with Social sections, Work pages and Wiki home and topics. A disclosure changes which rows are visible. Activating a destination changes the page.
+
+| Start | Action and expected result | Return |
+| --- | --- | --- |
+| Desktop, wide window | Expand Design → Inspiration → Components. Tokens and Motion appear as fixed children. Choose one to update the breadcrumb and current row. | Collapse the group, then change location to reveal the new current row. |
+| Width below 1000 px | Open navigation or press Right on a domain. The full tree opens over an inert workspace. | Escape restores the opener. A page choice moves focus to the workspace. Widening restores the saved rail width. |
+| A Work item or Wiki page | Check the Work page behind the item or the Wiki page’s namespace. Search has no current Wiki row. | Use Back for a reference trail. Choosing a domain directly clears that trail. |
+| Settings | The module stays mounted and hidden. The title bar takes over Back. | Close Settings to uncover the module. |
+
+The desktop hides the duplicate Work and Social page lists through [shell CSS](../../apps/desktop/src/shell/shell.css). Social retains the brand controls. Design yields its own sidebar through the [host context](design-chrome.md#hosted-mode). The restricted browser preview supplies neither the Design tree nor Wiki pages. These journeys are **unverified**. Use an isolated fixture and discard its session after the journey.
 
 ## Interface and control map
 
@@ -20,8 +23,8 @@ exports and injected fixtures in `packages/hq-ui/test/nav.test.tsx` and
 | Source metadata | `useDomainNavSource(source, projectId)` subscribes only to the supplied source/project; null is idle; changed binding exposes no old-project rows; late notifications are ignored; cleanup unsubscribes | A synchronous metadata-only `getSnapshot`, atomic `subscribe` returning a reliable unsubscribe, project-bound loading/cancellation and error custody |
 | Source current/lazy methods | Interfaces expose `currentId(projectId, destination)` and optional `activate(projectId, nodeId)`; neither is called implicitly | Call current resolution with appropriate error handling; wire deliberate `onExpand` to lazy loading only when authorized. Current-item background loading is also an external owner decision |
 | Source states | Hook reports idle/loading/ready/error; read/subscription errors clear the snapshot. Nav supports loading/error/stale messaging, and per-node status descriptions | Choose honest stale/loading/error wording. Retaining stale data is an explicit source policy, never a claim that it is current |
-| Host context | Defaults false, including an omitted `enabled`; returns only the explicit opt-in value | A future shell may enable external module-nav ownership; existing harnesses keep their old navigation until adoption |
-| Compact mode | Controlled `open`, owned labelled trigger, inline 232px flyout bounded by the viewport, scrim, contained focus, Escape/close and trigger restoration | `onOpenChange`, `onNavigate` and `onWorkspaceFocus`; mount outside clipping/transform ancestors and make background content inert as appropriate for the host's modal composition |
+| Host context | Defaults false without explicit opt-in | The desktop enables it for Design with a navigation source. Standalone compositions retain local navigation. |
+| `CompactNav` kit variant | Controlled `open`, owned labelled trigger, inline 232px flyout bounded by the viewport, scrim, contained focus, Escape/close and trigger restoration | Unused by the desktop rail. `onOpenChange`, `onNavigate` and `onWorkspaceFocus`; mount outside clipping/transform ancestors and make background content inert as appropriate for the host's modal composition |
 
 The source hook does not own a provider or execute `activate`. A subscription
 must not attach then throw before returning its cleanup. Returning an unsubscribe
@@ -30,7 +33,7 @@ primitive. Snapshot nodes should be immutable between notifications; replace the
 array when directly supplying changed props. Pass `limited={snapshot.model.limited}`
 with the hook's sanitized nodes to preserve its completeness warning. No app persistence is written.
 
-Destination activation in the compact list calls injected navigation, requests
+In the separate `CompactNav` fixture, destination activation calls injected navigation, requests
 close, restores the trigger when the controlled host closes/unmounts the flyout,
 then requests workspace focus. The workspace callback can move focus from the
 restored trigger. Escape, scrim and Close navigation restore the trigger without
@@ -65,12 +68,10 @@ catalog. ReactNode icons are trusted caller-owned decorative content.
 | `nav.test.tsx` | Independent toggle/navigation; list and aria relations; natural Tab, Enter/Space and row arrows; controlled collapse/removal focus; source refresh after manual collapse; lazy and error/loading/stale disclosure | Authored DOM assertions; execution unverified |
 | `nav.test.tsx` | Compact Escape/scrim/selection, Tab containment, nested access, trigger restoration, workspace callback and unmount cleanup | Authored DOM assertions; execution unverified |
 | `nav.test.tsx` | Fake-source project/replacement unsubscribe, ignored late notification, read/subscription error, no activation and default-off context | Authored DOM assertions; execution unverified |
-| Future composed consumer | Narrow/232px flyout, long labels, 200% text/text-spacing stress, light/dark/system, forced colors, screen reader, focus and native shell integration | Unverified; no candidate browser or native evidence |
+| Desktop rail and Navigation sheet | Wide and narrow widths, long labels, text stress, light/dark/system, forced colors, focus and screen reader | Unverified. CompactNav fixture assertions cover a different flyout. |
 
 Foundation's existing Node/DOM globs discover these tests. Fixtures use no real
 provider, service, project store or persisted state. DOM fixtures clean up after
 each test; source fixtures dispose subscriptions on unmount. No local tests or
 builds ran for this source capsule and no test skips were added. GitHub execution
-must qualify the exact published head. Existing Design, Social, Work, Wiki and
-desktop navigation consumers remain untouched and unverified against these new
-primitives. Gallery/export delivery and native behavior are unverified.
+must qualify the exact published head. The fixture results do not qualify desktop navigation, gallery delivery or native behavior.

@@ -1,11 +1,13 @@
 # HQ UI map
 
-Start here before changing any HQ UI. This is the project-owned map of every surface the app renders: where it is entered from, which files own it, the stable handles (accessible names, `data-*` attributes, CSS class scopes, text, routes, storage keys) that tests and agents can find it by, its states, keyboard paths, shared components and the evidence recorded for it. It is derived from source, and a fast check (below) fails when it drifts from the code. HQ owns the entry points, fixtures and observations; reusable practice lives in the maintained
+Start here before changing HQ UI. Use the surface cards to trace an entry point to its source, states, keyboard paths, selectors and shared components. HQ owns this inventory and its fixture and evidence notes. Reusable guidance lives in the
 [Frontend-Development UI view-map guide](https://github.com/Jones-Systems/Frontend-Development/blob/main/docs/guides/ui-view-maps.md)
 and [layout guide](https://github.com/Jones-Systems/Frontend-Development/blob/main/docs/guides/website-layout-and-verification.md).
 Those links require access to that private repository; its content is not copied here.
 
-**Complete means mapped, not verified.** Every surface in source has a card and a registry entry, including partial and not-built ones. No card was upgraded by running a check: evidence states are only what earlier work recorded, and an observation from an earlier candidate is marked historical. See [Evidence](#evidence).
+**Source inventory.** The current pass follows the desktop implementation through `e89a0897` from the `0eb8d953` map baseline. Current journeys are unverified. Earlier observations apply only to their named candidates. See [Evidence](#evidence).
+
+First identify the host. [Desktop navigation](navigation.md) owns the shared rail. The [restricted browser preview](surfaces-shell.md#restricted-browser-preview) starts in Work and substitutes unavailable pages for Design and Wiki. The opt-in [Design sample](surfaces-design.md#design-sample-workspace) is an in-memory project experience. The [live workbench](design-chrome-interactive.md#live-preview-workbench) needs a supported desktop host and a usable source. A saved website address alone establishes neither hosting nor availability.
 
 ## Index
 
@@ -13,38 +15,38 @@ Those links require access to that private repository; its content is not copied
 
 | File | Covers |
 | --- | --- |
-| [surfaces-shell.md](surfaces-shell.md) | The HQ shell (frame, top bar, project switcher, sources status, appearance control, rail and splitter, command palette, return pill, toasts, getting started, shortcuts) and shared `@hq/ui` components (splitter, panels, disclosure navigation, time grid, feedback primitives, dialog/menu/tabs, form controls, tooltip/popover/sheet, command registry) |
-| [surfaces-settings.md](surfaces-settings.md) | The Settings page and its six categories: Overview, Social & Work, Local Wiki, Projects & Jones, Appearance (with the dark palette editor) and Updates |
-| [surfaces-overlays.md](surfaces-overlays.md) | Dialogs, popovers, lightboxes and the native preview overlay fence, with their triggers |
-| [surfaces-design.md](surfaces-design.md) | Design chrome, section registry and routes, and every section and sub-view: Projects, Discovery, References (library, collections, graph, screenshot import), Components, Flows, Canvas, Compare, Annotations, Taste, Requests (draft, returned, packets), Imports, Runs and the live preview workbench; partial and not-built layouts are listed with what is missing |
-| [surfaces-social.md](surfaces-social.md) | Social frame, sidebar, brand switcher, sync pill and every section (Overview, Sources, Workbenches, Library and composer, Calendar Month/Week/Day/Agenda and the undated tray, Run history, Channels) |
-| [surfaces-work.md](surfaces-work.md) | Work frame, navigation, filter bar and capture, every view and board (Glance, List, Calendar, Timeline, Review, Archive, Status board, By date, Plan week, the reserved Weekly plan), card detail, capture, Planner settings and export |
-| [surfaces-wiki.md](surfaces-wiki.md) | Wiki frame, setup gate, top bar and history, Home, topics, search, reader and failure states |
+| [surfaces-shell.md](surfaces-shell.md) | Desktop and restricted preview, title bar, rail, navigation sheet, splitters, palette, return, status, shortcuts, Getting started and shared kit consumers |
+| [surfaces-settings.md](surfaces-settings.md) | Overview, Social & Work, Local Wiki, Projects & Jones, Appearance including light and dark editors, and Updates |
+| [surfaces-overlays.md](surfaces-overlays.md) | Dialogs, popovers, viewers, drawers, calendar choices and the native preview fence |
+| [surfaces-design.md](surfaces-design.md) | Projects and sources, sample, live capture and review, Canvas, Flows, Compare, Feedback, References, Taste, Components, Discovery, Imports, Requests and Runs |
+| [surfaces-social.md](surfaces-social.md) | Brand, Overview, Sources, Workbenches, Library, composer, Calendar layouts, undated drafts, Run history and Channels |
+| [surfaces-work.md](surfaces-work.md) | Navigation, boards, Weekly plan and list aliases, Calendar, other planning views, capture, recovery, item detail, Planner settings and export |
+| [surfaces-wiki.md](surfaces-wiki.md) | Setup, repositories, history, Home, topics, search, reading, Page graph, Work lookup and return |
 
 ### Machine-readable registry
 
 [`registry.json`](registry.json) holds the same surfaces as data (see [Using the registry](#using-the-registry)).
 
-### Detailed notes and recorded evidence (kept as they were recorded)
+### Detailed notes and recorded evidence
 
 | Note | Known entry points | Coverage |
 | --- | --- | --- |
-| [References library and composed section](references.md) | Design → Resources → References; restored `resources/references` destination; command palette; reference navigation; combined synthetic harness; integration preview library | Source discovery plus explicitly recorded synthetic checks |
-| [Reference graph](reference-graph.md) | Nonempty graph inside References; graph-only harness; combined synthetic harness | Source discovery plus explicitly recorded synthetic checks |
-| [Design core screens](design-core.md) | Projects, Canvas, Compare, Annotations, Requests/Returned and Runs; restored destinations and palette | Recovery source inventory; all current-head journeys unverified |
-| [Design sub-routes, section payload and hosted chrome](design-chrome.md) | Section sub-views (`resources/components/…`, `resources/flows/…`, `review/compare/…`), section payload, module-navigation host | Source and test map; Components, Flows and Compare read their sub-views, other sections ignore them |
-| [Design chrome and Interactive controls](design-chrome-interactive.md) | Desktop Design → Projects; existing synthetic fallback | Bounded rail, sidebar and control geometry checks; native acceptance of one candidate for the live preview workbench |
-| [Shared disclosure navigation](navigation.md) | `@hq/ui` package exports (no production consumer yet) | Source-only |
-| [Shared panels](panels.md) | `@hq/ui` package exports (no production consumer yet) | Source-only |
-| [Work presentation](work.md) | Work domain, status board and planning calendar; existing evidence harness | Synthetic gutters, empty state, scroll and calendar checks |
-| [Social calendar and empty state](social-calendar.md) | Social Calendar/Library; shared evidence harness | Synthetic calendar parity and representative StateView checks |
-| [Settings › Appearance and dark palettes](settings-appearance.md) | Rail → Settings → Appearance; `hq-open-settings` with `appearance` | Source discovery; unit and App journey tests added, results recorded at integration |
-| [Settings data sources](settings-data-sources.md) | Rail → Settings; Sources summary targets; category navigation | Source discovery; recovered candidate tests and UI evidence unverified |
-| [Settings → Updates](settings-updates.md) | Rail → Settings → Updates; category selection from existing Settings entry points | Source discovery and synthetic checks authored; runtime and native evidence recorded separately |
-| [Wiki reading and discovery](wiki.md) | Wiki rail, palette sections/search, Wiki reference targets, restored logical destinations | Recovery source inventory; all current-head journeys unverified |
-| [Getting started panel](getting-started.md) | First launch in any domain; `hq-show-welcome`; the shell's bottom-left workspace corner | Source discovery, unit and component tests, and real-app captures; native and assistive-technology journeys unverified |
+| [References library and composed section](references.md) | Inspiration → References, saved links, screenshots, collections and lightbox | Composed and harness paths, earlier synthetic observations |
+| [Reference graph](reference-graph.md) | Populated graph, subject details, ordered flow viewer, standalone and combined fixtures | Empty and partial states, earlier fixture checks |
+| [Design core screens](design-core.md) | Projects, folders, website binding, Canvas, Flows, Compare, Feedback, Requests and Runs | Source paths, selection and action boundaries |
+| [Design routes and hosted chrome](design-chrome.md) | Rail, palette, section, layout and item destinations | Route precedence, session state and standalone controls |
+| [Interactive controls](design-chrome-interactive.md) | Projects or Flows → preview, mark, review and prepare an unsent request | Desktop prerequisites and historical observations |
+| [Shared disclosure navigation](navigation.md) | Desktop rail, narrow Navigation and kit exports | Mounted consumers and independent kit variants |
+| [Shared panels](panels.md) | Settings, Design, shell splitters and separate kit fixtures | Ownership and unverified layouts |
+| [Work presentation](work.md) | Board, Weekly plan, Calendar, capture and recovery | Planning effects and earlier fixture observations |
+| [Social calendar and empty state](social-calendar.md) | Calendar to Library, planning and recovery dialogs | Capability checks and earlier fixture observations |
+| [Settings appearance](settings-appearance.md) | Appearance, preset picker, dark and light overrides | Selection, contrast and reset |
+| [Settings data sources](settings-data-sources.md) | Settings, source status, category and named row commands | Setup, recovery and local source controls |
+| [Settings updates](settings-updates.md) | Updates category and named settings commands | Source behavior and limits of native evidence |
+| [Wiki reading and discovery](wiki.md) | Rail, Go to, search, reader, graph, Work references | Status checks, scoped history and return paths |
+| [Getting started panel](getting-started.md) | First launch, palette or `hq-show-welcome` | Current source and historical captures |
 
-The surface cards summarise these notes and link to them; where a note and the source disagree, the card states the source truth and says so.
+The cards describe the current source paths. Use the detailed notes for fixture prerequisites, recovery points and the scope of earlier observations.
 
 ## Using the registry
 
@@ -91,22 +93,22 @@ node -e "const r=require('./docs/ui-map/registry.json');for(const s of r.surface
 - Adding a markdown file to `docs/ui-map/`: link it from this README.
 - Changed source makes recorded evidence for that surface historical (`"historical": true`); never raise an evidence state without running the check it names, and record failures separately.
 
-The check is `apps/desktop/src/ui-map/ui-map.test.ts` with its pure helper `check.ts`. It runs in the repository's root Vitest `node` project (`apps/desktop/**/*.test.ts`), so the existing `vitest run` in the Foundation workflow and the `hq-root-build` check group already run it; no configuration is involved. It finishes in a fraction of a second (the only import cost is the Design section registry). To run it alone:
+The [drift guard](../../apps/desktop/src/ui-map/check.ts) runs through [the UI map test](../../apps/desktop/src/ui-map/ui-map.test.ts) in the root Vitest node project. Its focused invocation is
 
 ```sh
 npx vitest run --project node apps/desktop/src/ui-map
 ```
 
-It fails when:
+The guard reports any of the following conditions.
 
-1. a registry source file is missing;
-2. a listed selector string no longer appears in the source files it names;
-3. a code id above (domain, Design area, section or sub-view, Settings category, Social section, Work page, Wiki namespace) is not claimed by any surface, is claimed twice, or a claimed id no longer exists in code;
-4. a surface's card or heading anchor is missing from its doc, or the registry is malformed;
-5. a markdown file in this directory is not linked from this README;
-6. a relative link or heading anchor in this directory's markdown is broken.
+1. A registry source file is missing.
+2. A selector literal no longer occurs in its named source files.
+3. A code id is missing, stale or claimed more than once.
+4. A registry entry is malformed, or its card or heading anchor is missing.
+5. The README omits a Markdown file or the registry.
+6. A relative link or heading anchor in this directory is broken.
 
-Negative tests in the same file prove each failure is caught. The check does not run the app, so it cannot tell whether a state or key path described in prose is still true; review those when you touch the source.
+The guard checks source strings and declarations. It cannot establish a rendered accessible name, reachable state, correct entry path or working keyboard behavior. Review those with the owning code and qualify the relevant journey separately.
 
 ## Common setup and boundaries
 
@@ -146,12 +148,9 @@ Native Electron and real-store/preload journeys remain unverified here.
 
 ## Shared consumers
 
-[SecondaryPanel](../../modules/design/ui/src/secondary-panels.tsx) supplies
-References collections, reference details and graph subject details. Known
-other consumers are [CanvasWorkspace](../../modules/design/canvas/src/view/CanvasWorkspace.tsx)
-(`canvas-inspector`) and [ComponentsWorkspace](../../modules/design/components/ui/ComponentsWorkspace.tsx)
-(`component-catalog`, `component-props`). Buttons, IconButton and StatusChip
-come from [the shared UI kit](../../packages/hq-ui/src/index.ts); a shared component's presence is not evidence that all its consumers were checked. Each card lists the shared components it consumes.
+- The [desktop rail](navigation.md) uses shared disclosure navigation. Settings owns its own panels. The [panel map](panels.md) distinguishes those controls from kit exports and the Design inspector.
+- [SecondaryPanel](../../modules/design/ui/src/secondary-panels.tsx) serves [graph subject details](../../modules/design/references/ui/ReferenceGraphView.tsx) and the [Canvas fallback](../../modules/design/canvas/src/view/CanvasWorkspace.tsx) when the inspector slot is absent. The library and flow lightboxes use [ScreenViewer](../../modules/design/references/ui/ScreenViewer.tsx).
+- The [shared time grid](surfaces-shell.md#shared-time-grid) has separate Work and Social save paths. [Reference return](surfaces-shell.md#return-pill-and-reference-navigation) belongs to the shell. A check of one consumer leaves the others unverified.
 
 ## Explicit non-claims
 

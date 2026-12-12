@@ -5,7 +5,7 @@ Purpose: show the installed HQ identity, prepare an update without closing the c
 ## Entry points and ownership
 
 - Rail → Settings → Updates (the last category of the **App** group). The category lives in [`ServiceSettings.tsx`](../../apps/desktop/src/ServiceSettings.tsx); the view lives in [`settings/Updates.tsx`](../../apps/desktop/src/settings/Updates.tsx).
-- Existing Settings entry points can reach Updates by choosing its category. There is no Updates-specific deep link or `hq-open-settings` event target.
+- The palette opens Updates or targets the Update preferences row. The `hq-open-settings` event has no Updates target.
 - Back returns to the domain that opened Settings. Selecting another category or closing Settings removes the Updates subscription; it does not cancel a native download or scheduled installation.
 - The frozen `window.hqUpdates` bridge implements [`UpdatesPort`](../../packages/contracts/src/updates.ts). Settings reads and subscribes to status; it never calls the shell health acknowledgement. Native status and actions belong to the desktop updater.
 
@@ -37,7 +37,7 @@ Automatic checks and background downloads are separate visible preferences. Each
 
 The view reuses the Settings page, grouped category navigation, scroll owner, 720px content limit and the Settings building blocks in [`settings/parts.tsx`](../../apps/desktop/src/settings/parts.tsx) (`SettingsHeading`, `Panel`, `Row`, `ActionButton`), the `@hq/ui` feedback primitives (`InlineNotice`, `Skeleton`, toasts) and `--hq-*` typography/color tokens. Shared Settings styles ([`settings.css`](../../apps/desktop/src/settings/settings.css)) also serve the data-source categories and [Appearance](settings-appearance.md). No shared component or token changes are part of this view.
 
-[`updates.css`](../../apps/desktop/src/settings/updates.css) keeps long source revisions inside their metadata column, wraps actions and preserves the parent-owned gutters. Metadata labels stack below a 360px content width. Existing Settings navigation and row transitions remain at their existing 600px and 480px container widths. Browser inspection covered 1280×800 and 760×800 CSS viewports without page-level horizontal overflow; text-spacing and enlarged-text reflow remain unverified.
+[`updates.css`](../../apps/desktop/src/settings/updates.css) keeps long source revisions inside their metadata column, wraps actions and preserves the parent-owned gutters. Metadata labels stack below a 360px content width. The desktop [Settings shell](settings-data-sources.md#shell) now uses one scrollable category row. Historical browser inspection covered 1280×800 and 760×800 CSS viewports without page-level horizontal overflow; text-spacing and enlarged-text reflow remain unverified.
 
 ## Reproduction and cleanup
 

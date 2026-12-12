@@ -1,6 +1,6 @@
 # HQ UI map › Social
 
-Social is a workspace-scoped domain (brands, drafts, calendar, analysis workbenches). Sections come from `NAV_ITEMS` in `modules/social/nav/routes.ts`: Overview, Sources, Workbenches, Library, Calendar, Run history and (under "Later") Channels & accounts. Nothing in Social posts or collects anything automatically; Library and Calendar make content-class calls only, and only an explicit Run submits a workbench run.
+Social is workspace-scoped. The desktop shell projects [Social sections](../../modules/social/nav/routes.ts) into the rail and keeps the brand controls above the page. [Library](#social-library) and [Calendar](#social-calendar) edit drafts and editorial dates. Time slots depend on the workspace features. Opening a section starts no analysis or publication.
 
 Each card is a surface. Fields: **Entry points** (how a user or another surface reaches it), **Destinations** (module-local route strings it accepts), **Source** (owning files), **Selectors** (stable handles: `name` = accessible name, `attr` = attribute, `class` = CSS class, `text` = visible text or title, `route`, `key` = storage key), **States**, **Keyboard**, **Shared components**, **Evidence** and, where they apply, **Missing / limits**. The same data, in machine-readable form, is in [`registry.json`](registry.json); the drift check in `apps/desktop/src/ui-map/ui-map.test.ts` keeps both honest. Evidence states are `unverified`, `verified`, `blocked` and `inconclusive`; a `verified` entry marked *(historical)* was observed on an earlier candidate and does not qualify the current source. Nothing in these cards was upgraded by running a check.
 
@@ -14,13 +14,13 @@ Existing detailed note: [social-calendar.md](social-calendar.md) and the [Social
 
 - **Entry points:** Rail → Social (Ctrl/⌘+2); palette Go to → Social and its sections; reference navigation to a draft, source or run; Settings set-up links return here
 - **Destinations:** `overview (alias home)`, `sources[/<sourceId>]`, `workbenches[/<toolId>]`, `runs[/<runId>]`, `library[/<draftId>|new]`, `calendar[/<YYYY-MM>]`, `channels`
-- **Source:** [`index.tsx`](../../modules/social/index.tsx), [`SocialDomain.tsx`](../../modules/social/nav/SocialDomain.tsx), [`routes.ts`](../../modules/social/nav/routes.ts), [`workspace.ts`](../../modules/social/nav/workspace.ts), [`brand.ts`](../../modules/social/nav/brand.ts), [`freshness.tsx`](../../modules/social/nav/freshness.tsx), [`frame.tsx`](../../modules/social/ui/frame.tsx), [`social-ui.css`](../../modules/social/ui/social-ui.css), [`nav.css`](../../modules/social/nav/nav.css)
+- **Source:** [`index.tsx`](../../modules/social/index.tsx), [`SocialDomain.tsx`](../../modules/social/nav/SocialDomain.tsx), [`routes.ts`](../../modules/social/nav/routes.ts), [`workspace.ts`](../../modules/social/nav/workspace.ts), [`brand.ts`](../../modules/social/nav/brand.ts), [`freshness.tsx`](../../modules/social/nav/freshness.tsx), [`frame.tsx`](../../modules/social/ui/frame.tsx), [`social-ui.css`](../../modules/social/ui/social-ui.css), [`nav.css`](../../modules/social/nav/nav.css), [`domains.tsx`](../../apps/desktop/src/services/domains.tsx), [`shell.css`](../../apps/desktop/src/shell/shell.css), [`PresentationShell.tsx`](../../apps/desktop/src/PresentationShell.tsx)
 - **Selectors:** name `Social workspace` (complementary); name `Social` (navigation); class `sd-domain`; class `sd-side`; class `sd-main`; class `sd-nav-item`; class `sd-view`; class `sd-side-foot`; text `Later`; text `Reference opened from`; text `This Social page doesn't exist`; text `Open overview`; text `Loading the Social workspace…`; text `Nothing has loaded yet.`; text `Social workspace synced again`; text `The Social service is unreachable`; text `The Social workspace could not be refreshed`; key `hq.social.sidebar.v1`
-- **States:** first load: skeleton page with the section title and "Loading the Social workspace…"; failed first load: h1, "Nothing has loaded yet.", the failure notice with one Try again ("Trying again…" while it reads) and no placeholder panels beneath it; unknown destination: StateView "This Social page doesn't exist" with Open overview (nothing changed); service unreachable: toast and paused saving, calendar moves and runs; text kept ("Changes are paused; your text is kept."); failed refresh: keeps working on the data shown with a stale notice; a toast "Social workspace synced again" when it recovers; example workspace: footer line "Example workspace. Analysis runs on data you supply; nothing is collected or posted."; reference opened from another place shows a "Reference opened from <place>." note; proposed link to a different HQ project shows the mismatch banner and never switches projects
-- **Keyboard:** N starts a new draft (library/new) from anywhere in Social unless typing or a dialog is open; sidebar splitter: ArrowRight reopens it when collapsed
+- **States:** The desktop service wrapper selects an available Social source. The shared rail owns pages and the Social row retains brand controls. First load shows a skeleton or a failure with one Try again. A bad destination offers Open overview. When unreachable, edits stay visible and saves, moves and runs pause. A failed refresh can retain stale data and a later refresh can announce recovery. Reference entry shows the origin. Brand project mismatch warns without switching projects. Example mode identifies itself
+- **Keyboard:** N outside typing and dialogs opens `library/new` · Standalone sidebar splitter accepts keyboard resizing
 - **Shared components:** Button, Dialog, InlineNotice, Skeleton, Splitter, StateView, toast
 - **Evidence:** Social calendar and Library empty-state captures, synthetic fixture harness (port 4184): `verified` (historical) — 2026-10-21; all frame journeys at this head (layout, light/dark, narrow, keyboard, native): `unverified`
-- **Note:** The example (fictional) workspace seed is wired by the shell, not by module source alone; real posting is unavailable.
+- **Note:** Example, live and unavailable states depend on source selection and the supplied port. Planning and saving a draft never post it.
 - **Note:** Section pages Overview, Sources, Workbenches, Run history and Channels render in `.sx-page`; Library and Calendar are wrapped in `.sx-page--wide` with a PageHeader and a "New draft" button.
 - **See also:** [Social calendar and recovery notes](social-calendar.md), [Social lane handoff](../handoffs/hq-life-20261103/f3-social.md)
 
@@ -28,10 +28,10 @@ Existing detailed note: [social-calendar.md](social-calendar.md) and the [Social
 
 `social.sidebar-nav` · status **built** · evidence unverified
 
-- **Entry points:** Left sidebar of the Social domain (collapsible, 0–320 px)
-- **Source:** [`SocialDomain.tsx`](../../modules/social/nav/SocialDomain.tsx), [`routes.ts`](../../modules/social/nav/routes.ts), [`brand.ts`](../../modules/social/nav/brand.ts), [`icons.tsx`](../../modules/social/ui/icons.tsx), [`nav.css`](../../modules/social/nav/nav.css)
+- **Entry points:** Desktop → Social in the shared rail or Navigation sheet · Standalone Social sidebar
+- **Source:** [`SocialDomain.tsx`](../../modules/social/nav/SocialDomain.tsx), [`routes.ts`](../../modules/social/nav/routes.ts), [`brand.ts`](../../modules/social/nav/brand.ts), [`icons.tsx`](../../modules/social/ui/icons.tsx), [`nav.css`](../../modules/social/nav/nav.css), [`primary.ts`](../../apps/desktop/src/navigation/primary.ts), [`shell.css`](../../apps/desktop/src/shell/shell.css), [`PresentationShell.tsx`](../../apps/desktop/src/PresentationShell.tsx)
 - **Selectors:** name `Social` (navigation); name `Social sidebar` (separator); class `sd-nav-item`; class `sd-nav-label`; class `sd-tag`; class `sd-nav-dirty`; class `sd-nav-live`; class `sd-nav-count`; class `sd-group`; text `Unsaved changes`; text `A run is in progress`; route `channels`; key `hq.social.sidebar.v1`
-- **States:** main group: Overview, Sources, Workbenches, Library, Calendar, Run history; "Later" group: Channels & accounts; selected item has `aria-current="page"`; an item re-selected goes to its default destination, otherwise to its remembered one; badges: unsaved draft dot ("Unsaved changes"), run-in-progress dot ("A run is in progress"), counts; sidebar width persists in `hq.social.sidebar.v1`; collapsed width 0 hides the aside
+- **States:** The desktop shell projects section destinations and hides the extra page list and splitter. Switching sections can restore a remembered destination. Standalone navigation groups Overview, Sources, Workbenches, Library, Calendar and Run history with Channels & accounts under Later. Standalone counts, dirty and active-run badges accompany the current row. The 0–320 px sidebar remembers width in `hq.social.sidebar.v1`
 - **Keyboard:** splitter keys per shared Splitter; ArrowRight on a collapsed splitter reopens the sidebar
 - **Shared components:** Splitter
 - **Evidence:** entry points, states and selectors derived from source (no check run): `unverified`
@@ -40,8 +40,8 @@ Existing detailed note: [social-calendar.md](social-calendar.md) and the [Social
 
 `social.brand-switcher` · status **built** · evidence unverified
 
-- **Entry points:** Top of the Social sidebar
-- **Source:** [`BrandSwitcher.tsx`](../../modules/social/nav/BrandSwitcher.tsx), [`brand.ts`](../../modules/social/nav/brand.ts), [`SocialDomain.tsx`](../../modules/social/nav/SocialDomain.tsx), [`BrandManager.tsx`](../../modules/social/content/BrandManager.tsx)
+- **Entry points:** Social brand row on desktop · Standalone Social sidebar
+- **Source:** [`BrandSwitcher.tsx`](../../modules/social/nav/BrandSwitcher.tsx), [`brand.ts`](../../modules/social/nav/brand.ts), [`SocialDomain.tsx`](../../modules/social/nav/SocialDomain.tsx), [`BrandManager.tsx`](../../modules/social/content/BrandManager.tsx), [`shell.css`](../../apps/desktop/src/shell/shell.css)
 - **Selectors:** class `sd-brand`; class `sd-brand-picker`; class `sd-brand-manage`; class `sd-brand-label`; text `All brands`; text `Brands unavailable`; text `Loading brands…`; text `Manage brands`; text `Proposed link to a different HQ project. HQ did not switch.`
 - **States:** native select: All brands plus one option per brand; disabled until the workspace loads; "Brands unavailable" when the workspace could not load; brand choice scopes Overview, Library and Calendar and is remembered per session; linked-project line and mismatch banner when the brand names a different HQ project (RC-7)
 - **Keyboard:** native select keys
@@ -145,13 +145,13 @@ Existing detailed note: [social-calendar.md](social-calendar.md) and the [Social
 
 `social.library` · status **built** · evidence unverified, verified
 
-- **Entry points:** Social → Library; destination `library`, `library/<draftId>`, `library/new` (N); "New draft" in the page header
+- **Entry points:** Social → Library, New draft or N · Workbench result → Start draft · Calendar → Open draft, Start new draft or Open unsaved draft
 - **Destinations:** `library`, `library/<draftId>`, `library/new`
-- **Source:** [`Library.tsx`](../../modules/social/content/Library.tsx), [`SocialContent.tsx`](../../modules/social/content/SocialContent.tsx), [`model.ts`](../../modules/social/content/model.ts), [`actions.ts`](../../modules/social/content/actions.ts), [`library.css`](../../modules/social/content/library.css), [`content.css`](../../modules/social/content/content.css)
-- **Selectors:** name `Filter drafts` (group); name `Drafts` (list); name `Search`; class `soc-lib-toggle`; text `Search drafts`; text `No drafts yet`; text `No drafts match these filters`; text `Select a draft`; text `This draft is not in the workspace`; text `Show draft list`; text `Hide draft list`; text `Resize draft list`; attr `data-selected`; attr `data-collapsed`; attr `data-detail`; key `hq.social.library-panel.v1`
-- **States:** filters: Brand, Channel, Planned date, a Active/Archived/All segmented control and search with a Clear action; counts; empty library (representative shared StateView) / no matches / unknown draft titles; list and composer share the width with a splitter; below 780 px they take turns (list toggle "Show/Hide draft list"); unreachable service pauses saving with the paused message; text kept
+- **Source:** [`Library.tsx`](../../modules/social/content/Library.tsx), [`SocialContent.tsx`](../../modules/social/content/SocialContent.tsx), [`model.ts`](../../modules/social/content/model.ts), [`actions.ts`](../../modules/social/content/actions.ts), [`library.css`](../../modules/social/content/library.css), [`content.css`](../../modules/social/content/content.css), [`PlanDraftDialog.tsx`](../../modules/social/content/PlanDraftDialog.tsx)
+- **Selectors:** name `Filter drafts` (group); name `Drafts` (list); name `Search`; class `soc-lib-toggle`; text `Search drafts`; text `No drafts yet`; text `No drafts match these filters`; text `Select a draft`; text `This draft is not in the workspace`; text `Show draft list`; text `Hide draft list`; text `Resize draft list`; attr `data-selected`; attr `data-collapsed`; attr `data-detail`; key `hq.social.library-panel.v1`; name `Show` (group); text `No date yet`; text `Open unsaved draft`
+- **States:** Brand, channel, planned date, Active/Archived/All and search filter the list. Clear filters resets it. Empty, no-match and unknown draft states differ. A resizable list sits beside the composer. Below 780 px the panes alternate. A selected draft row has `aria-current`. Calendar can seed a new unsaved draft or reopen an existing editor. A service outage pauses saving and keeps draft text
 - **Keyboard:** splitter keys per shared Splitter; each draft row is a button (`aria-current` on the open draft)
-- **Shared components:** StateView, Splitter, Button
+- **Shared components:** StateView, Splitter, Button, Menu
 - **Evidence:** empty Library StateView at 760 px (synthetic fixture): `verified` (historical) — 2026-10-21; list/composer layout, filters, native: `unverified`
 - **See also:** [Social calendar and recovery notes](social-calendar.md)
 
@@ -159,11 +159,11 @@ Existing detailed note: [social-calendar.md](social-calendar.md) and the [Social
 
 `social.draft-editor` · status **built** · evidence unverified
 
-- **Entry points:** Library → select a draft or New draft; Workbench "Start draft" from a result
+- **Entry points:** Library → select a draft or New draft · Workbench "Start draft" from a result · Calendar → open a saved draft or continue a new one from a proposed day or time
 - **Destinations:** `library/<draftId>`, `library/new`
-- **Source:** [`DraftEditor.tsx`](../../modules/social/content/DraftEditor.tsx), [`SaveBar.tsx`](../../modules/social/content/composer/SaveBar.tsx), [`Checks.tsx`](../../modules/social/content/composer/Checks.tsx), [`ChannelPreview.tsx`](../../modules/social/content/composer/ChannelPreview.tsx), [`LimitRing.tsx`](../../modules/social/content/composer/LimitRing.tsx), [`channel.ts`](../../modules/social/content/composer/channel.ts), [`composer.css`](../../modules/social/content/composer/composer.css), [`DraftLinks.tsx`](../../modules/social/content/DraftLinks.tsx)
-- **Selectors:** class `soc-cmp`; text `Write the post…`; text `A short title for finding this draft`; text `Channel preview`; text `Linked across HQ`; name `Back to all drafts` (button); name `Where this draft came from` (group); text `Save the draft to the library. It is never posted.`; text `Changed elsewhere.`; text `Close this draft`; text `Discard unsaved changes?`; text `Load their version?`; class `soc-savebar-row`
-- **States:** fields: title, text, channel, brand, planned date; live channel preview and limit ring; checks list; save states: Not saved, Saving, saved, conflict ("Changed elsewhere." with Load their version), unknown outcome (check, never replay); closing with unsaved changes asks for confirmation; never posts: Save writes to the library only
+- **Source:** [`DraftEditor.tsx`](../../modules/social/content/DraftEditor.tsx), [`SaveBar.tsx`](../../modules/social/content/composer/SaveBar.tsx), [`Checks.tsx`](../../modules/social/content/composer/Checks.tsx), [`ChannelPreview.tsx`](../../modules/social/content/composer/ChannelPreview.tsx), [`LimitRing.tsx`](../../modules/social/content/composer/LimitRing.tsx), [`channel.ts`](../../modules/social/content/composer/channel.ts), [`composer.css`](../../modules/social/content/composer/composer.css), [`DraftLinks.tsx`](../../modules/social/content/DraftLinks.tsx), [`PlanDraftDialog.tsx`](../../modules/social/content/PlanDraftDialog.tsx), [`calendar-time.ts`](../../modules/social/content/calendar-time.ts), [`actions.ts`](../../modules/social/content/actions.ts)
+- **Selectors:** class `soc-cmp`; text `Write the post…`; text `A short title for finding this draft`; text `Channel preview`; text `Linked across HQ`; name `Back to all drafts` (button); name `Where this draft came from` (group); text `Save the draft to the library. It is never posted.`; text `Changed elsewhere.`; text `Close this draft`; text `Discard unsaved changes?`; text `Load their version?`; class `soc-savebar-row`; text `Clear date`; text `Clear time`; text `Save mine as a copy`; text `Save draft`
+- **States:** Title, text, channel, brand and planned date accompany the channel preview, limit ring, checks and available HQ links. A slot shows start, duration and zone. Clear time keeps the day. Clear date also clears time. Calendar supplies the time editor. Save draft writes to Library only. Conflict offers a confirmed reload or saving a copy. An unknown save can be checked against stored fields without resubmission. Closing with unsaved changes asks for confirmation. Opening an existing new draft from Calendar retains its text and original date
 - **Keyboard:** Ctrl/⌘+S saves
 - **Shared components:** SaveIndicator, Dialog, InlineNotice, StatusChip
 - **Evidence:** entry points, states and selectors derived from source (no check run): `unverified`
@@ -187,61 +187,62 @@ Existing detailed note: [social-calendar.md](social-calendar.md) and the [Social
 
 `social.calendar` · status **built** · evidence unverified, verified
 
-- **Entry points:** Social → Calendar; destination `calendar` or `calendar/<YYYY-MM>`
+- **Entry points:** Social → Calendar · Destination `calendar` or `calendar/<YYYY-MM>`
 - **Destinations:** `calendar`, `calendar/<YYYY-MM>`
-- **Source:** [`Calendar.tsx`](../../modules/social/content/Calendar.tsx), [`CalendarChip.tsx`](../../modules/social/content/CalendarChip.tsx), [`calendar-time.ts`](../../modules/social/content/calendar-time.ts), [`calendar-motion.ts`](../../modules/social/content/calendar-motion.ts), [`calendar.css`](../../modules/social/content/calendar.css), [`model.ts`](../../modules/social/content/model.ts), [`SocialContent.tsx`](../../modules/social/content/SocialContent.tsx)
-- **Selectors:** name `Calendar view` (radiogroup); text `Agenda`; text `Go to today`; name `Undo last calendar change` (button); name `Planned drafts, ` (table); attr `data-chip-id`; attr `data-drop-date`; attr `data-drop-active`; attr `data-outside`; attr `data-dragging`; class `cal-note`; class `cal-month`; class `cal-cell`; class `cal-status`; class `cal-undo-slot`; text `Your computer's time zone`
-- **States:** view control: the kit's SegmentedControl, one Month / Week / Day / Agenda radio group (same four choices, order and control as Work); Agenda keeps the grid and date and lists the month it shows, so leaving Agenda returns to them; week starts on Sunday by default and on Monday when the `weekStart` prop says so (the shell passes the Planner's week start; Work uses the same setting); changing the view or the date slides the content in from the direction of travel (transform and opacity, `--hq-motion-distance-lg`, none under reduced motion); the first paint plays nothing; status row keeps a fixed height whether or not the "Moves are paused" note or the planned-draft nudge is shown, so the grid does not jump after the first edit; the Undo button's slot is reserved; nothing planned in the month ("Nothing planned in <Month>."); everything planned; moves pause while saving or unreachable ("Moves are paused", "Some moves are paused"); Undo offered after a move; brand filter select; drag a chip to a day; keyboard move through a dialog
-- **Keyboard:** month cell arrows move a day (±1, ±7), Home/End week bounds; Enter/Space on a day number opens the week; chips: Enter opens the draft dialog
-- **Shared components:** TimeGrid, SegmentedControl, Button, Dialog, SaveIndicator
-- **Evidence:** separate Agenda toggle plus Month→Week→Day cycle button, pressed state, keyboard cycling, Agenda return to Day (synthetic fixture); superseded by the Month/Week/Day/Agenda group in this layer: `verified` (historical) — 2026-10-21; Month/Week/Day/Agenda group, Sunday-first week, zone label, tray drop, carried drag and Escape cancel (synthetic fixture, dev-preview example data, Electron/Xvfb): `verified` — 2026-12-01, layer D branch head; native pointer feel, light/dark, narrow at this head: `unverified`
-- **See also:** [Social calendar and recovery notes](social-calendar.md), [Social calendar draft dialog](surfaces-overlays.md#social-calendar-draft-dialog)
+- **Source:** [`Calendar.tsx`](../../modules/social/content/Calendar.tsx), [`CalendarChip.tsx`](../../modules/social/content/CalendarChip.tsx), [`calendar-time.ts`](../../modules/social/content/calendar-time.ts), [`calendar-motion.ts`](../../modules/social/content/calendar-motion.ts), [`calendar.css`](../../modules/social/content/calendar.css), [`model.ts`](../../modules/social/content/model.ts), [`SocialContent.tsx`](../../modules/social/content/SocialContent.tsx), [`actions.ts`](../../modules/social/content/actions.ts), [`PlanDraftDialog.tsx`](../../modules/social/content/PlanDraftDialog.tsx), [`port.ts`](../../modules/social/core/port.ts), [`SocialDomain.tsx`](../../modules/social/nav/SocialDomain.tsx), [`domains.tsx`](../../apps/desktop/src/services/domains.tsx)
+- **Selectors:** text `Agenda`; text `Go to today`; name `Undo last calendar change` (button); name `Planned drafts, ` (table); attr `data-chip-id`; attr `data-drop-date`; attr `data-drop-active`; attr `data-outside`; attr `data-dragging`; class `cal-note`; class `cal-month`; class `cal-cell`; class `cal-status`; class `cal-undo-slot`; text `Your computer's time zone`; name `Calendar view` (group); text `Time grid is read-only`; text `Some moves are paused`; text `Review dates`; attr `aria-pressed`; text `Nothing was resent`; text `Next planned`; text `Last planned`
+- **States:** Agenda and a cycling Month/Week/Day button share the range controls. Session state keeps the grid, day, Agenda flag, tray width and brand. Empty ranges can link to a nearby planned date. The desktop host supplies no weekStart override here, so Social starts Sunday. A host may pass Monday. Grid times use the computer zone. Time editing needs `hq-editorial-timebox-v1`. Without it the time grid is read-only and date-only planning remains available. Nothing posts from Calendar. Moves check availability, draft version and Library edits. A successful change offers one Undo. Unknown saves read once and may require Review dates before further moves
+- **Keyboard:** Page Up/Down changes range and T goes to today. A shows Agenda. V returns to the previous grid or cycles it. M/W/D selects a grid · Ctrl/⌘+Z undoes the last eligible calendar change outside text, menu and dialog controls. Enter activates a draft chip
+- **Shared components:** Button, TimeGrid, Dialog, Splitter, InlineNotice, StatusIndicator, toast
+- **Evidence:** separate Agenda toggle plus Month→Week→Day cycle button, pressed state, keyboard cycling, Agenda return to Day (synthetic fixture); superseded by the Month/Week/Day/Agenda group in this layer: `verified` (historical) — 2026-10-21; Month/Week/Day/Agenda group, Sunday-first week, zone label, tray drop, carried drag and Escape cancel (synthetic fixture, dev-preview example data, Electron/Xvfb): `verified` (historical) — 2026-12-01, layer D branch head; native pointer feel, light/dark, narrow at this head: `unverified`
+- **See also:** [Social calendar and recovery notes](social-calendar.md), [Social calendar draft dialog](surfaces-overlays.md#social-calendar-draft-dialog), [Plan a draft](surfaces-overlays.md#social-plan-a-draft), [Review stored dates](surfaces-overlays.md#social-review-stored-dates)
 
 ### Social Calendar Month view
 
 `social.calendar-month` · status **built** · evidence unverified
 
-- **Entry points:** Calendar default view; the Month choice in the view group returns to it; destination `calendar/<YYYY-MM>`
+- **Entry points:** Social Calendar → Month via the grid button or M · A calendar month destination sets the period. Session state can restore another view
 - **Destinations:** `calendar/<YYYY-MM>`
-- **Source:** [`Calendar.tsx`](../../modules/social/content/Calendar.tsx), [`CalendarChip.tsx`](../../modules/social/content/CalendarChip.tsx), [`calendar-time.ts`](../../modules/social/content/calendar-time.ts), [`calendar.css`](../../modules/social/content/calendar.css), [`model.ts`](../../modules/social/content/model.ts)
-- **Selectors:** name `Planned drafts, ` (table); class `cal-month`; class `cal-cell`; class `cal-day-head`; class `cal-chips`; attr `data-drop-date`; attr `data-outside`; text `Double-click to open this week`; name `Previous ${monthly ? 'month' : view}` (button); name `Next ${monthly ? 'month' : view}` (button)
-- **States:** month table of whole weeks (`monthGrid`); outside-month days dimmed; today marked with `aria-current="date"`; compact chips per day; double-click or Enter on a day number opens that week; previous/next change the month destination (accessible names "Previous month" / "Next month"); the same two buttons page the Agenda by month
-- **Keyboard:** arrow keys move the focused day; Enter/Space opens the week
-- **Shared components:** Button
+- **Source:** [`Calendar.tsx`](../../modules/social/content/Calendar.tsx), [`CalendarChip.tsx`](../../modules/social/content/CalendarChip.tsx), [`calendar-time.ts`](../../modules/social/content/calendar-time.ts), [`calendar.css`](../../modules/social/content/calendar.css), [`model.ts`](../../modules/social/content/model.ts), [`PlanDraftDialog.tsx`](../../modules/social/content/PlanDraftDialog.tsx)
+- **Selectors:** name `Planned drafts, ` (table); class `cal-month`; class `cal-cell`; class `cal-day-head`; class `cal-chips`; attr `data-drop-date`; attr `data-outside`; text `Double-click to open this week`; name `Previous ${monthly ? 'month' : view}` (button); name `Next ${monthly ? 'month' : view}` (button); attr `data-day`; text `Plan a draft (Shift+Enter)`; class `cal-day-add`; class `cal-chip-time`; attr `data-unknown`
+- **States:** Month shows whole weeks. Adjacent dates are muted and today carries `aria-current="date"`. Timed chips show the displayed day and start with duration. Double-click a day heading to open Week. The + offers a date-only proposal. Dropping an eligible chip on a day moves its draft, keeping the displayed start for a timed draft. Month and Agenda page by month. Opening a draft chip leads to the date dialog
+- **Keyboard:** One tab stop for day numbers. Arrows move by day or week. Home/End jump within the row · Enter or Space opens Week. Shift+Enter proposes a date for a draft
+- **Shared components:** Button, Dialog
 - **Evidence:** entry points, states and selectors derived from source (no check run): `unverified`
 
 ### Social Calendar Week view
 
 `social.calendar-week` · status **built** · evidence unverified
 
-- **Entry points:** Month → the Week choice in the view group, or a day opened from Month
-- **Source:** [`Calendar.tsx`](../../modules/social/content/Calendar.tsx), [`CalendarChip.tsx`](../../modules/social/content/CalendarChip.tsx), [`calendar-time.ts`](../../modules/social/content/calendar-time.ts), [`calendar.css`](../../modules/social/content/calendar.css), [`model.ts`](../../modules/social/content/model.ts), [`TimeGrid.tsx`](../../packages/hq-ui/src/calendar/TimeGrid.tsx)
-- **Selectors:** name `Timed calendar` (region); attr `data-time-day`; attr `data-grid-all-day`; attr `data-event-id`; text `Time grid is read-only`; text `Double-click to open this week`; name `Previous ${monthly ? 'month' : view}` (button); name `Resize start of` (button); text `drag empty time to create`; text `overlaps another event`; attr `data-conflict`; class `hq-calendar-time-ghost`
-- **States:** seven-day shared TimeGrid with an all-day row, starting on the configured week start; times are labelled with the zone they are shown in ("Your computer's time zone: <zone>"); carried drag: the event follows the pointer with a live time label, a dashed landing preview shows the snapped slot, the page edge auto-scrolls; Escape or losing the pointer cancels and writes nothing; one drop is one save; drag the top or bottom edge to resize (15-minute snap, cannot cross the opposite edge); overlapping events carry a warning edge and an "overlaps another event" name; drag empty time or double-click is NOT wired in Social (the composer cannot take a slot); only Work creates from the grid; snapped events commit on drop; disabled with the reason "Time grid is read-only" when moves are paused
-- **Keyboard:** TimeGrid: Alt+arrows move, Alt+Shift+↑/↓ resize the end, ↑/↓ on a focused resize handle nudge that edge by 15 minutes, Escape cancels
-- **Shared components:** TimeGrid
+- **Entry points:** Social Calendar → W or cycle to Week · Month → open a day number
+- **Source:** [`Calendar.tsx`](../../modules/social/content/Calendar.tsx), [`CalendarChip.tsx`](../../modules/social/content/CalendarChip.tsx), [`calendar-time.ts`](../../modules/social/content/calendar-time.ts), [`calendar.css`](../../modules/social/content/calendar.css), [`model.ts`](../../modules/social/content/model.ts), [`TimeGrid.tsx`](../../packages/hq-ui/src/calendar/TimeGrid.tsx), [`PlanDraftDialog.tsx`](../../modules/social/content/PlanDraftDialog.tsx), [`timebox.ts`](../../modules/social/core/timebox.ts), [`port.ts`](../../modules/social/core/port.ts)
+- **Selectors:** name `Timed calendar` (region); attr `data-time-day`; attr `data-grid-all-day`; attr `data-event-id`; text `Time grid is read-only`; name `Previous ${monthly ? 'month' : view}` (button); name `Resize start of` (button); text `overlaps another event`; attr `data-conflict`; class `hq-calendar-time-ghost`; text `Drag empty time or use ↑/↓ then Enter to create`; text `Double-click or press Enter to open Day`; class `hq-calendar-time-keyboard`; text `Plan draft`
+- **States:** Seven days show an all-day row and timed drafts in the computer zone. Activating a day header opens Day. Supported, unpaused, idle grids offer a date and time proposal from empty time. Drag, double-click or keyboard selection opens Plan for… without a save. Move or resize a timed block at either edge in 15-minute steps. The landing preview and overlap cue precede a versioned change in the slot’s zone. All-day drops clear the time. Drafts with unresolved saves stay paused. Without time support timed events are disabled and date-only planning remains available
+- **Keyboard:** On a time column, ↑/↓ adjusts the proposed start. Enter or Space opens the proposal. Escape cancels · TimeGrid: Alt+arrows move, Alt+Shift+↑/↓ resize the end, ↑/↓ on a focused resize handle nudge that edge by 15 minutes, Escape cancels
+- **Shared components:** TimeGrid, Dialog
 - **Evidence:** entry points, states and selectors derived from source (no check run): `unverified`
 
 ### Social Calendar Day view
 
 `social.calendar-day` · status **built** · evidence unverified
 
-- **Entry points:** Week → open a day, or the Day choice in the view group
-- **Source:** [`Calendar.tsx`](../../modules/social/content/Calendar.tsx), [`CalendarChip.tsx`](../../modules/social/content/CalendarChip.tsx), [`calendar-time.ts`](../../modules/social/content/calendar-time.ts), [`calendar.css`](../../modules/social/content/calendar.css), [`model.ts`](../../modules/social/content/model.ts), [`TimeGrid.tsx`](../../packages/hq-ui/src/calendar/TimeGrid.tsx)
-- **Selectors:** name `Timed calendar` (region); attr `data-time-day`; attr `data-grid-all-day`; attr `data-event-id`; name `Next ${monthly ? 'month' : view}` (button)
-- **States:** single-day shared TimeGrid with the same gestures, labels and conflict cues as Week; the Month choice returns to Month
-- **Keyboard:** TimeGrid keys per shared grid
-- **Shared components:** TimeGrid
+- **Entry points:** Social Calendar → D or cycle to Day · Week header or Agenda date → double-click or use the keyboard
+- **Source:** [`Calendar.tsx`](../../modules/social/content/Calendar.tsx), [`CalendarChip.tsx`](../../modules/social/content/CalendarChip.tsx), [`calendar-time.ts`](../../modules/social/content/calendar-time.ts), [`calendar.css`](../../modules/social/content/calendar.css), [`model.ts`](../../modules/social/content/model.ts), [`TimeGrid.tsx`](../../packages/hq-ui/src/calendar/TimeGrid.tsx), [`PlanDraftDialog.tsx`](../../modules/social/content/PlanDraftDialog.tsx)
+- **Selectors:** name `Timed calendar` (region); attr `data-time-day`; attr `data-grid-all-day`; attr `data-event-id`; name `Next ${monthly ? 'month' : view}` (button); text `Drag empty time or use ↑/↓ then Enter to create`; text `Time grid is read-only`; text `Set time`
+- **States:** Day shows one column and all-day drafts. Timed edits and empty-slot proposals use Week’s capability and pause checks. Agenda keeps the selected grid. V returns to Day from Agenda and cycles from Day to Month
+- **Keyboard:** Shared time grid keys for movement, resize and empty-slot proposals
+- **Shared components:** TimeGrid, Dialog
 - **Evidence:** entry points, states and selectors derived from source (no check run): `unverified`
 
 ### Social Calendar Agenda
 
 `social.calendar-agenda` · status **built** · evidence unverified
 
-- **Entry points:** Calendar → the Agenda choice in the view group
+- **Entry points:** Social Calendar → Agenda button or A
 - **Source:** [`Calendar.tsx`](../../modules/social/content/Calendar.tsx), [`CalendarChip.tsx`](../../modules/social/content/CalendarChip.tsx), [`calendar-time.ts`](../../modules/social/content/calendar-time.ts), [`calendar.css`](../../modules/social/content/calendar.css), [`model.ts`](../../modules/social/content/model.ts)
-- **Selectors:** text `Agenda`; class `cal-chips`; class `cal-today-tag`; attr `data-chip-id`; text `Nothing planned in`
-- **States:** dated list by day for the month shown; the Previous/Next buttons and the heading are month-based; leaving Agenda restores the grid and date; empty month: "Nothing planned in <Month>." with a hint that names the undated tray or the Library when relevant
+- **Selectors:** text `Agenda`; class `cal-chips`; class `cal-today-tag`; attr `data-chip-id`; text `Nothing planned in`; name `Planned drafts agenda` (region); text `Double-click or press Enter to open Day`; attr `data-drop-date`
+- **States:** The visible month groups drafts by displayed date. Headings open Day. Dated groups accept eligible drops. The grid button returns to the remembered layout. An empty month points to the undated tray, a nearby planned date or the lack of matching active drafts
+- **Keyboard:** Page Up/Down pages by month. V returns to the grid. Enter on a date opens Day
 - **Shared components:** Button
 - **Evidence:** entry points, states and selectors derived from source (no check run): `unverified`
 
@@ -249,12 +250,12 @@ Existing detailed note: [social-calendar.md](social-calendar.md) and the [Social
 
 `social.calendar-tray` · status **built** · evidence unverified
 
-- **Entry points:** Month and week views, side tray
+- **Entry points:** Social Calendar → No date yet alongside Month, Week, Day or Agenda
 - **Source:** [`Calendar.tsx`](../../modules/social/content/Calendar.tsx), [`CalendarChip.tsx`](../../modules/social/content/CalendarChip.tsx), [`calendar-time.ts`](../../modules/social/content/calendar-time.ts), [`calendar.css`](../../modules/social/content/calendar.css), [`model.ts`](../../modules/social/content/model.ts)
-- **Selectors:** text `No date yet`; text `Undated drafts tray width`; attr `data-tray-collapsed`; attr `data-calendar-remove`; attr `data-drop-active`
-- **States:** lists drafts with no planned date; collapsible; drag a chip out to clear its date, or a tray draft onto a day; "Everything is planned" when empty
+- **Selectors:** text `No date yet`; text `Undated drafts tray width`; attr `data-tray-collapsed`; attr `data-calendar-remove`; attr `data-drop-active`; text `Collapse undated drafts`; text `Show undated drafts`; text `Everything is planned`; text `No active drafts`
+- **States:** Active undated drafts follow the brand filter. The empty states distinguish all planned from no active drafts. Select a chip to plan it, drag to a date or supported time, or drop a planned draft here to clear its date and time. The tray remembers width in session up to 420 px. Below 72 px it collapses. Show undated drafts restores it
 - **Keyboard:** splitter keys per shared Splitter
-- **Shared components:** Splitter
+- **Shared components:** Splitter, Button, StateView
 - **Evidence:** entry points, states and selectors derived from source (no check run): `unverified`
 
 ## Cross-cutting

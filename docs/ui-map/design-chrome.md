@@ -1,11 +1,10 @@
 # Design sub-routes, section payload and hosted chrome
 
-Lane D of the selected-UI work. It adds routing metadata, one owner for a
-section's saved view, a navigation source for a shell, and a hosted mode for the
-Design chrome. It mounts nothing in the production shell and changes no
-contract package. Entry points are the Design chrome
-(`modules/design/ui/src/view/DesignChrome.tsx`), the synthetic harness and the
-tests listed below. No real store, project or service is involved.
+The desktop [composition](../../modules/design/app/index.ts) binds a navigation
+source, session and project scope to [Design chrome](../../modules/design/ui/src/view/DesignChrome.tsx).
+The [shell](../../apps/desktop/src/PresentationShell.tsx) observes that binding
+and provides the shared navigation, header and command registry. This describes
+the source. Desktop navigation and restoration have no new execution evidence here.
 
 ## Routes
 
@@ -17,7 +16,7 @@ in [navigation.ts](../../modules/design/ui/src/navigation.ts). A location is
 | --- | --- | --- |
 | Review / Compare | `review/compare/<view>` | `strip`, `before-after`, `swipe`, `matrix` |
 | Resources / Flows | `resources/flows/<view>` | `player`, `storyboards`, `outline`, `board` |
-| Resources / Flows | `resources/flows/item/<encodeURIComponent(id)>` | the saved flow opened from Canvas |
+| Resources / Flows | `resources/flows/item/<encodeURIComponent(id)>` | saved flow from Canvas, captured flow review or the library |
 | Resources / Components | `resources/components/<view>` | `tokens`, `motion` |
 | Resources / Components | `resources/components/item/<encodeURIComponent(id)>` | one library entry |
 
@@ -31,15 +30,17 @@ characters leaves the same section with `sub: null`; an invalid section with
 extra segments still falls back to Projects. `parseDestination` without a lookup
 never keeps a third segment, so older callers see no new route.
 
-Which view is shown (`resolveDesignRoute`, in
-[nav-source.ts](../../modules/design/ui/src/nav-source.ts)): an explicit valid
-view in the route, else the view remembered for this project and section, else
-the section's first fixed view (none for an item section). `subExplicit` is true
-only when the route named the view, so a section may say an explicit item is
-missing but falls back silently for a remembered one. Resolving only reads: a
-bare, restored, Back or reference destination is shown with the effective view
-and never rewritten. Only a user choice is remembered and navigated: the section's
-`navigateSub`, a shell nav child, or a palette view command.
+[Route resolution](../../modules/design/ui/src/nav-source.ts) uses an explicit
+valid view, then a valid remembered view for the project and section, then a
+default. Flows defaults to Player, Compare to Strip and Components to its
+library. `subExplicit` lets a section distinguish a requested item from a
+remembered one. An explicit missing flow warns and leaves the selection empty.
+
+Resolution alone does not rewrite a destination. An explicit rail, palette or
+section choice can record a section and view through
+[host navigation](../../modules/design/ui/src/host-navigation.ts) or
+`navigateSub`. Flow screen memory also records project, flow and screen.
+A sample has a separate in-memory navigation source until Leave sample.
 
 ## Section payload
 
@@ -56,9 +57,11 @@ unavailable storage behave as before, with the choice kept in memory.
 
 ## Navigation source
 
-`createDesignNavSource({ registry, sessions })` returns a `DomainNavSource`
-(`@hq/ui`); `createDesignDomain` returns it as `navSource`, and the composition
-exports `designNavSource`. It is registered nowhere.
+`createDesignNavSource` supplies a `DomainNavSource`. The desktop
+[module binding](../../apps/desktop/src/modules.tsx) requests the project-first
+composition. The shell reads `designNavigation` on the component and
+[projects the registry tree](../../apps/desktop/src/navigation/primary.ts)
+into five primary destinations plus Inspiration and Project tools.
 
 - `getSnapshot(projectId)`: one immutable tree. Areas (`area:<nav>`, destination
   the bare area), their sections (`section:<id>`) and, where `navChildren` is true,
@@ -72,25 +75,26 @@ exports `designNavSource`. It is registered nowhere.
   listens, and returns an idempotent cleanup. At most 32 projects and 16 listeners
   per project, project ids of 1-128 characters; a refused subscription throws before
   attaching anything. A throwing listener cannot starve the others.
-- No `activate`: nothing loads lazily, no section code runs and nothing is read
-  from a store.
+- The tree has no lazy `activate`. Reading navigation can consult session
+  state. Section code loads through its separate outlet when displayed.
 
 ## Hosted mode
 
-`DesignDomainView` reads `useModuleNavHost()` (default off). Off, the chrome is
-unchanged. On:
+With a Design navigation source the desktop shell enables the module host.
+`data-hqd-hosted` marks the frame. The area bar, local sidebar, splitter and
+sidebar toggle drop out of tab order because those controls are absent.
 
-- the area buttons, section sidebar, its splitter and its toggle are not rendered
-  and are not tab stops; the bar becomes a page head with the crumb
-  (`Group / Section / View`), Commands and the inspector toggle;
-- F6 cycles the workspace and the inspector (`HOSTED_REGIONS`);
-- Mod+\ is not handled or prevented, so the shell receives it;
-- Mod+K opens Design's palette only when the key starts inside `[data-hqd-chrome]`;
-  body focus, the shell's navigation and other domains reach the shell's palette;
-- Alt+1..5 navigate, then focus the workspace;
-- the stored sidebar preference is never rewritten: only inspector changes are
-  merged into the stored layout;
-- the inspector hint for Mod+\ reads "Expand or compact navigation".
+- The shell header receives a breadcrumb with the section name and optional
+  fixed mode, plus Inspector. Opaque item ids stay out of that title. A hosted
+  frame with no header slot uses a local page head.
+- F6 and Shift+F6 cycle workspace and visible inspector. Alt+1…5 selects a
+  registry area and focuses the workspace. Mod+backslash reaches the shell.
+  Mod+Shift+backslash toggles Inspector. New desktop layouts start closed.
+- With a command registry, Design contributes actions and view commands to
+  the shell palette. The local Commands button, palette and Mod+K handler
+  stand down. `data-hqd-host-palette` marks this independent condition.
+- A standalone composition without a navigation host renders the area bar and
+  section sidebar. Hosting keeps the stored sidebar preference intact.
 
 ## Control and test map
 
@@ -104,19 +108,16 @@ unchanged. On:
 | Hosted tab stops, F6, Mod+\, Mod+K ownership, hints | `focus.ts` | `keyboard.test.ts` |
 | Hosted render, no remount on view change, no rewrite, sidebar preference | `DesignChrome.tsx`, `SectionOutlet.tsx` | `ui/test/vite/render.test.ts`, `section-outlet.test.ts` |
 
-The Node tests run without a DOM. The Vite tests use fixture sections that report the
-props they receive; they prove routing and chrome behaviour, not any real section's
-layout. CI runs both through the existing Design sections and inventory jobs.
+These are source pointers to checks. Fixture sections can exercise the
+routing boundary without exercising a real component library, saved flow,
+desktop mount or native preview.
 
 ## Not implemented here
 
-- Shell registration and adoption: nothing mounts the navigation source or turns the
-  host context on in production (lane S).
-- (Done in layer C of the overhaul.) Compare, Flows and Components now read `sub` and
-  `navigateSub`: choosing a view changes the route, the crumb, the remembered choice
-  and the section's layout. Other sections still receive `sub` and ignore it.
-- Dynamic Components catalog children (per-entry nodes) and any lazy `activate`.
-- The other 18 unselected comparisons.
+- The rail does not populate dynamic children for every component or flow.
+  Flows exposes its layouts in the section and command palette.
+- The project-switch confirmation component requires a caller with candidates
+  and a proposal. The project scope control returns to Projects directly.
 
 ## Known limits
 
@@ -125,7 +126,6 @@ layout. CI runs both through the existing Design sections and inventory jobs.
 - A view kept only in memory because its stored payload is newer than this build
   changes without a session notification, so a shell highlighting a bare
   destination may lag until the next route change.
-- Legacy section state shaped exactly like `{ v: 1, view, data }` is read as an
-  envelope. No current section stores state with sub-routes, so this is latent.
-- The crumb names the effective view, including a default the section does not yet
-  consume.
+- Legacy section data matching `{ v: 1, view, data }` exactly can be read as an
+  envelope. Components, Flows and Compare consume sub-routes. A resolved mode
+  can still lead to a section-specific fallback, such as a missing Compare pair.
