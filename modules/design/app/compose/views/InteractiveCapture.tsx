@@ -7,8 +7,10 @@ import { LIMITS } from '../../../annotations/src/validate.ts';
 import { surfaceProps } from '../../../ui/src/theme.ts';
 import { capturePoint, describePreviewError, isViewportImage, validRegion, withinCapture } from '../preview-frame.ts';
 import { anchorMatches, type InteractiveSnapshot } from '../interactive-workspace.ts';
+import { EMPTY_EDIT, selectArea } from '../visual-edits.ts';
 import { useDesignWorkspace } from '../workspace-context.tsx';
 import { InteractiveAction } from './InteractiveAction.tsx';
+import { InteractiveEdit, type EditSession } from './InteractiveEdit.tsx';
 
 interface MarkupProps {
   readonly capture: CaptureRecord;
@@ -45,6 +47,7 @@ export function InteractiveCapture({ capture, image, version, snapshot, onDone }
   const [cursor, setCursor] = useState<Point>({ x: scroll.x + viewport.w / 2, y: scroll.y + viewport.h / 2 });
   const [points, setPoints] = useState<readonly Point[]>([]);
   const [note, setNote] = useState('');
+  const [visual, setVisual] = useState<EditSession | null>(null);
   const busy = snapshot.busy || snapshot.held;
   const blocked = snapshot.held ? 'Check the earlier save before continuing.'
     : busy ? 'Wait for the current action to finish.'
@@ -119,8 +122,10 @@ export function InteractiveCapture({ capture, image, version, snapshot, onDone }
   const save = async () => {
     if (!reason && await interactive.comment(version, kind, points, note)) onDone();
   };
+  const area = kind === 'box' && point && points[1] ? selectArea(capture, point, points[1]) : null;
 
   return <section ref={root} aria-label="Comment on capture" className="hqw-editor">
+    {visual && <InteractiveEdit session={visual} snapshot={snapshot} onClose={() => setVisual(null)} onSaved={onDone} />}
     <div className="hqw-actions">
       <h3>Comment on capture</h3>
       <div className="hqw-modes" role="group" aria-label="Comment type">
@@ -166,6 +171,8 @@ export function InteractiveCapture({ capture, image, version, snapshot, onDone }
           disabled={busy} onChange={(event) => setNote(event.target.value)} /></label>
         <div className="hqw-actions">
           <InteractiveAction variant="primary" reason={reason} onClick={() => void save()}>Save comment</InteractiveAction>
+          {kind === 'box' && <InteractiveAction reason={blocked ?? (!area ? 'Select an area to mock up.' : null)}
+            onClick={() => setVisual({ capture, version, image, initial: { ...EMPTY_EDIT, area, note } })}>Mock up area</InteractiveAction>}
           {point && <Button size="sm" variant="ghost" disabled={busy} onClick={() => setPoints([])}>Clear selection</Button>}
         </div>
         <p className="hqw-muted">Save the comment on this capture, then choose whether to include it in a request.</p>

@@ -1,0 +1,169 @@
+import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react';
+import { Button, Dialog, Portal } from '@hq/ui';
+import type { CaptureRecord } from '@hq/contracts/preview';
+import type { AnnotationRef } from '../../../annotations/src/contract.ts';
+import { anchorMatches, type InteractiveSnapshot } from '../interactive-workspace.ts';
+import { describePreviewError } from '../preview-frame.ts';
+import { editProblem, visualNote, type VisualEdit } from '../visual-edits.ts';
+import { useDesignWorkspace } from '../workspace-context.tsx';
+import { InteractiveEditFields } from './InteractiveEditFields.tsx';
+import { InteractiveEditStage } from './InteractiveEditStage.tsx';
+import './InteractiveEdit.css';
+
+export interface EditSession {
+  readonly capture: CaptureRecord;
+  readonly version: string;
+  readonly image: string;
+  readonly initial: VisualEdit;
+  readonly mark?: AnnotationRef;
+}
+
+interface EditProps {
+  readonly session: EditSession;
+  readonly snapshot: InteractiveSnapshot;
+  readonly onClose: () => void;
+  readonly onSaved: () => void;
+}
+
+/** A local draft over a saved image. The shared dialog also fences the separate native preview. */
+export function InteractiveEdit({ session, snapshot, onClose, onSaved }: EditProps) {
+  const { capture, version, image, initial, mark } = session;
+  const { interactive } = useDesignWorkspace();
+  const board = useRef<HTMLButtonElement>(null);
+  const form = useRef<HTMLFormElement>(null);
+  const keep = useRef<HTMLButtonElement>(null);
+  const text = useRef<HTMLTextAreaElement>(null);
+  const [loaded, setLoaded] = useState<boolean | null>(null);
+  const [original, setOriginal] = useState(false);
+  const [sample, setSample] = useState<'color' | 'fill' | null>(null);
+  const [discard, setDiscard] = useState(false);
+  const [saveState, setSaveState] = useState<'idle' | 'saving' | 'saved'>('idle');
+  const saving = saveState === 'saving';
+  const writing = useRef(false);
+  const [edit, setEdit] = useState(initial);
+  const [past, setPast] = useState<readonly VisualEdit[]>([]);
+  const [future, setFuture] = useState<readonly VisualEdit[]>([]);
+  const group = useRef<string | undefined>(undefined);
+  const annotation = snapshot.annotations?.snapshot;
+  const dirty = mark ? visualNote(edit, version) !== mark.note : JSON.stringify(edit) !== JSON.stringify(initial);
+  const stale = snapshot.version !== version || snapshot.capture !== capture || snapshot.image !== image
+    || !annotation?.frame || !anchorMatches(annotation.frame, capture, version)
+    || (mark && (!annotation.editor.document.annotations.includes(mark) || !anchorMatches(mark.anchor, capture, version)));
+  const blocked = snapshot.held ? 'Check the previous save before continuing.'
+    : snapshot.busy || saving ? 'Wait for the current action to finish.'
+    : stale ? 'The capture or comment changed. Close this draft and review the current capture.'
+    : annotation?.readOnly ? 'These comments are read-only.'
+    : loaded === false ? 'The image is missing or has a different size. Capture this page again.'
+    : loaded === null ? 'Loading the saved image…' : null;
+  const problem = blocked ?? (sample ? 'Sample a color from the saved image or press Escape.'
+    : original ? 'Switch to Mockup to edit or save.'
+    : mark && !dirty ? 'Make a change to update this comment.' : editProblem(capture, edit, version));
+  const locked = !!blocked || original || discard;
+
+  // The region entry point returns to Review after a save. Release the modal focus trap first.
+  useEffect(() => { if (saveState === 'saved') onSaved(); }, [saveState, onSaved]);
+  const wasDiscarding = useRef(false);
+  useLayoutEffect(() => {
+    if (discard) keep.current?.focus();
+    else if (wasDiscarding.current) board.current?.focus({ preventScroll: true });
+    wasDiscarding.current = discard;
+  }, [discard]);
+
+  function change(patch: Partial<VisualEdit>, field?: string) {
+    if (locked || writing.current) return;
+    const next = { ...edit, ...patch };
+    if (JSON.stringify(next) === JSON.stringify(edit)) return;
+    if (!field || group.current !== field) setPast([...past.slice(-63), edit]);
+    group.current = field;
+    setEdit(next);
+    setFuture([]);
+  }
+
+  function step(redo: boolean) {
+    const next = (redo ? future : past).at(-1);
+    if (!next || sample || locked || writing.current) return;
+    group.current = undefined;
+    setPast(redo ? [...past, edit] : past.slice(0, -1));
+    setFuture(redo ? future.slice(0, -1) : [...future, edit]);
+    setEdit(next);
+  }
+
+  function shortcut(event: KeyboardEvent) {
+    if (event.defaultPrevented || event.altKey || !(event.ctrlKey || event.metaKey) || event.nativeEvent.isComposing) return;
+    if (event.target instanceof HTMLInputElement || event.target instanceof HTMLTextAreaElement) return;
+    const key = event.key.toLowerCase();
+    if (key !== 'z' && key !== 'y') return;
+    event.preventDefault();
+    step(key === 'y' || event.shiftKey);
+  }
+
+  function cancel() {
+    if (writing.current) return;
+    if (sample) setSample(null);
+    else if (discard) setDiscard(false);
+    else if (dirty && !stale && !snapshot.held) setDiscard(true);
+    else onClose();
+  }
+
+  async function save() {
+    if (problem || !edit.area || writing.current || !form.current) return;
+    // Incomplete input stays in the field. Do not silently save the last valid preview.
+    const invalid = form.current.querySelector<HTMLInputElement>('[aria-invalid="true"]');
+    if (invalid) { invalid.focus(); return; }
+    if (!form.current.reportValidity()) return;
+    writing.current = true;
+    setSaveState('saving');
+    const note = visualNote(edit, version);
+    const { x, y, width, height } = edit.area.source;
+    // Reopening changes only the note, in one undoable transaction. The original region, letter
+    // and inclusion choice remain intact. Recheck identity after the workspace's async status read.
+    const saved = mark
+      ? await interactive.editMark(version, (controller) => controller.snapshot.editor.document.annotations.includes(mark)
+        ? controller.setNote(mark.id, note) : { status: 'rejected', reason: 'stale-mark' })
+      : await interactive.comment(version, 'box', [{ x, y }, { x: x + width, y: y + height }], note);
+    if (saved) setSaveState('saved');
+    else { writing.current = false; setSaveState('idle'); }
+  }
+
+  if (saveState === 'saved') return null;
+  const location = capture.route + capture.state;
+  const actions = discard ? <>
+    <span role="alert">Discard this draft?</span>
+    <Button ref={keep} onClick={cancel}>Keep editing</Button>
+    <Button variant="danger" onClick={onClose}>Discard draft</Button>
+  </> : <>
+    {snapshot.error ? <span role="alert">{describePreviewError(snapshot.error)}</span>
+      : <span role="status">{problem ?? 'Saves a comment on this capture. Your site stays unchanged.'}</span>}
+    <Button variant="ghost" disabled={saving} onClick={cancel}>Cancel</Button>
+    <Button variant="primary" disabled={!!problem && !saving} busy={saving} busyLabel="Saving" onClick={() => void save()}>
+      {mark ? 'Update visual edit' : 'Save visual edit'}
+    </Button>
+  </>;
+
+  return <Portal>
+    <div onKeyDown={shortcut}>
+      <Dialog open className="hqw-edit" initialFocusRef={board} onClose={cancel} dismissOnScrim={false} actions={actions}
+        title={<>Visual edit <span aria-hidden="true" className="hqw-edit-local">Local mockup</span>
+          <span aria-hidden="true" className="hqw-edit-route" title={location}>{location}</span>
+          <span aria-hidden="true">{capture.viewport.w} × {capture.viewport.h}</span></>}>
+        <div className="hqw-edit-layout" inert={discard || saving}>
+          <InteractiveEditStage capture={capture} image={image} loaded={loaded} edit={edit} board={board} disabled={!!blocked}
+            original={original} canRedraw={!mark} onCompare={setOriginal} onLoad={setLoaded}
+            sample={sample} onSample={(hex) => {
+              if (sample && hex) change({ [sample]: hex });
+              setSample(null);
+            }}
+            undo={!sample && !locked && past.length ? () => step(false) : undefined}
+            redo={!sample && !locked && future.length ? () => step(true) : undefined}
+            onArea={(area) => change({ area })} onType={() => text.current?.focus()} />
+          <form ref={form} aria-label="Visual edit properties" onSubmit={(event) => event.preventDefault()}
+            onBlur={() => { group.current = undefined; }}>
+            <fieldset disabled={locked || !!sample}>
+              <InteractiveEditFields capture={capture} edit={edit} text={text} change={change} onSample={setSample} />
+            </fieldset>
+          </form>
+        </div>
+      </Dialog>
+    </div>
+  </Portal>;
+}
