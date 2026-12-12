@@ -654,7 +654,52 @@ const PLANTED_TRANSACTION_FAULTS = {
     f.native.processTable = async () => { const value = await table(); return { ...value, processes: value.processes.filter(row => row.pid === f.self.pid || row.pid === LAUNCH_PID) }; };
   },
 };
+async function assertMemFsFidelity() {
+  const { constants } = require('node:fs');
+  const mem = createMemFs();
+  await mem.mkdir('/root', { mode: 0o700 });
+  await mem.writeFile('/root/file.txt', 'hello');
+  await mem.mkdir('/root/empty-dir', { mode: 0o700 });
+  // (a) rename type boundaries: file cannot replace directory; directory cannot replace file.
+  await assert.rejects(mem.rename('/root/file.txt', '/root/empty-dir'), { code: 'EISDIR' });
+  await assert.rejects(mem.rename('/root/empty-dir', '/root/file.txt'), { code: 'ENOTDIR' });
+  // (b)-(c) O_RDONLY/O_WRONLY access checks and closed-handle EBADF.
+  const ro = await mem.open('/root/file.txt', constants.O_RDONLY);
+  await assert.rejects(ro.writeFile('nope'), { code: 'EBADF' });
+  await ro.close();
+  await assert.rejects(ro.stat(), { code: 'EBADF' });
+  await assert.rejects(ro.readFile('utf8'), { code: 'EBADF' });
+  await assert.rejects(ro.sync(), { code: 'EBADF' });
+  const wo = await mem.open('/root/wo.txt', constants.O_WRONLY | constants.O_CREAT, 0o600);
+  await assert.rejects(wo.readFile('utf8'), { code: 'EBADF' });
+  await wo.close();
+  // (d) non-writable/non-searchable directory modes enforce EACCES.
+  await mem.mkdir('/root/locked', { mode: 0o000 });
+  await assert.rejects(mem.writeFile('/root/locked/x', 'a'), { code: 'EACCES' });
+  await assert.rejects(mem.open('/root/locked/x', 'wx', 0o600), { code: 'EACCES' });
+  await mem.chmod('/root/locked', 0o500);
+  await assert.rejects(mem.writeFile('/root/locked/x', 'a'), { code: 'EACCES' });
+  // (e) POSIX symlink expansion precedes dotdot resolution.
+  await mem.mkdir('/root/a', { mode: 0o700 });
+  await mem.mkdir('/root/x/y', { recursive: true, mode: 0o700 });
+  await mem.writeFile('/root/a/target', 'lexical');
+  await mem.writeFile('/root/x/target', 'posix');
+  await mem.symlink('/root/x/y', '/root/a/link');
+  assert.equal(await mem.readFile('/root/a/link/../target', 'utf8'), 'posix');
+  // (f) opening a directory with write flags fails with EISDIR.
+  await assert.rejects(mem.open('/root/empty-dir', constants.O_WRONLY), { code: 'EISDIR' });
+  await assert.rejects(mem.open('/root/empty-dir', constants.O_RDWR), { code: 'EISDIR' });
+  // Mutating rename yields an event-loop turn before completing so omitted awaits cannot silently succeed.
+  let observedBeforeYield = false;
+  const pending = mem.rename('/root/file.txt', '/root/moved.txt');
+  await Promise.resolve();
+  observedBeforeYield = (await mem.lstat('/root/file.txt')).isFile();
+  await pending;
+  assert.equal(observedBeforeYield, true);
+}
+
 test('planted transaction faults are each caught by the seeded state-machine checker', async t => {
+  await assertMemFsFidelity();
   for (const [name, plant] of Object.entries(PLANTED_TRANSACTION_FAULTS)) {
     let caught = false;
     for (const seed of SEEDS) if ((caught = (await runSequence(t, seed, { plant, stopOnViolation: true })).length > 0)) break;
