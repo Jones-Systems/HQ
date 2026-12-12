@@ -4,10 +4,12 @@ import type { ReferenceProvider, ReturnContext } from '@hq/contracts/references'
 import type { ShellState } from './state';
 import { CommandRegistryProvider, ErrorBoundary, InlineNotice, ModuleNavHostProvider, PAGE_TRANSITION_CLASS, PALETTE_PRESETS, ToastViewport, navigateWithTransition, toast, useDomainNavSource, useRegisteredCommands, type PaletteId } from '@hq/ui';
 import { DesignHeaderContext, type DesignNavigation } from '../../../modules/design/ui/src/host-navigation';
+import { ReviewPlanContext, type ReviewPlanPort } from '../../../modules/design/app/compose/review-plan';
 import { socialSession } from '../../../modules/social/core/session';
 import { domainView } from '../../../modules/social/nav/brand';
 import { parseSocialDestination } from '../../../modules/social/nav/routes';
 import { parseWorkDestination } from '../../../modules/work/nav/routes';
+import { reviewReference, WorkReviewContext, type WorkReviewPort } from '../../../modules/work/references/review';
 import { deactivateDesktopPreview, overlayDesktopPreview, selectDesktopProject, subscribeDesktopProject } from './interactive-runtime';
 import type { DesignQuickOpen } from './design-search';
 import { ServiceSettings } from './ServiceSettings';
@@ -15,8 +17,9 @@ import { usePalette } from './appearance/usePalette';
 import { DataSourcesProvider, WIKI_VISIT_EVENT, useDataSources } from './settings/DataSources';
 import { DOMAIN_SOURCE, attentionOf, searchCoverageGaps, type Attention } from './services/attention';
 import { registerStatusInView } from './services/observed-status';
+import { SERVICE_DOMAINS } from './services/domains';
 import type { DataSource } from './services/data-source-status';
-import { parseProjectContext, type Appearance, type DesktopPort, type DomainId, type ModulePort } from '@hq/contracts';
+import { parseProjectContext, type Appearance, type DesktopPort, type DomainId, type ModulePort, type ReferenceEnvelope } from '@hq/contracts';
 import { DOMAIN_LABELS, type ModulePresentation } from './domain-metadata';
 import { APPEARANCE_KEY, RAIL_KEY, RAIL_MIN, RAIL_COMPACT_MAX, readRail, toggleRail, navigate, navigationKey, persist, readAppearance, readNavigation, resolveAppearance, type StoragePort } from './state';
 import { APPEARANCE_LABELS } from './shell/AppearanceControl';
@@ -42,6 +45,13 @@ function storagePort(): StoragePort { try { return window.localStorage; } catch 
 const NARROW_WINDOW = '(max-width: 999px)';
 const noNavigation = () => null;
 const noSubscription = () => () => {};
+
+interface ReturnFrame {
+  context: ReturnContext;
+  state: ShellState;
+  review?: ReferenceEnvelope;
+  capturing?: boolean;
+}
 
 export interface PresentationShellProps {
   modules: Readonly<Record<DomainId, ComponentType<ModulePort>> & {
@@ -73,6 +83,7 @@ function WorkspaceApp({ modules, presentation, referenceProviders }: Presentatio
   const [projectMountId, setProjectMountId] = useState(CONTEXT.id);
   const [recentProjects, setRecentProjects] = useState(() => readRecentProjects(storage));
   useEffect(() => subscribeDesktopProject((project, navigation) => {
+    cancelOpen();
     const remount = navigation !== 'preserve-design' || stateRef.current.domain !== 'design';
     if (remount) void deactivateDesktopPreview();
     setRecentProjects(previous => rememberProject(previous, project));
@@ -81,7 +92,7 @@ function WorkspaceApp({ modules, presentation, referenceProviders }: Presentatio
       // An in-place preview already has a Design selection. Replacing its shell key
       // would dispose the Projects controller halfway through the opening gesture.
       if (remount || designNavigation?.getSnapshot().activeProject?.id !== project.id) setContext(project);
-      setReturnFrame(null); setReferenceNotice(null);
+      setReturnFrame(null); setIncoming(undefined); setReferenceNotice(null);
     });
   }), [storage, designNavigation]);
   const [rail, setRail] = useState(() => readRail(storage));
@@ -158,36 +169,108 @@ function WorkspaceApp({ modules, presentation, referenceProviders }: Presentatio
   // A domain's own status line is on screen whenever that domain is, unless Settings covers it.
   useEffect(() => registerStatusInView(domain => !settingsOpenRef.current && stateRef.current.domain === domain), []);
   const Module = modules[state.domain];
-  const [returnFrame, setReturnFrame] = useState<{ context: ReturnContext; state: ShellState } | null>(null);
+  const [returnFrame, setReturnFrame] = useState<ReturnFrame | null>(null);
+  const [incoming, setIncoming] = useState<ReferenceEnvelope>();
   const [referenceNotice, setReferenceNotice] = useState<ReferenceNotice | null>(null);
-  const [references] = useState(() => createReferencePort(referenceProviders, {
-    projectId: () => contextRef.current.id,
+  const navigationId = useRef(0);
+  const references = useMemo(() => createReferencePort(referenceProviders, {
+    projectId(domain) {
+      if (domain !== 'design' || !designNavigation) return contextRef.current.id;
+      const current = designNavigation.getSnapshot();
+      return current.sampleDestination === null ? current.activeProject?.id ?? contextRef.current.id : '';
+    },
     notice: setReferenceNotice,
     open(envelope, destination, context) {
+      const request = envelope.domain === 'design' && envelope.kind === 'request' ? envelope : undefined;
+      const source = designNavigation?.getSnapshot();
+      if (request && (source?.sampleDestination !== null || source.activeProject?.id !== request.projectId)) {
+        setReferenceNotice({ title: 'Design request', message: 'Open the project that owns this request. Snapshot is read-only.' });
+        return;
+      }
+      const ticket = ++navigationId.current;
       settingsOpener.current = null;
       navigateWithTransition(() => {
+        if (ticket !== navigationId.current || (request && source !== designNavigation?.getSnapshot())) return;
         setSettingsOpen(false); setReferenceNotice(null);
+        setIncoming(request);
         setReturnFrame({ context, state: navigate(stateRef.current, context.to.domain, context.to.destination) });
         setState(previous => navigate(previous, envelope.domain, destination));
       }, 'forward');
     },
-  }));
+  }), [referenceProviders, designNavigation]);
+  const referencesRef = useRef(references);
+  referencesRef.current = references;
+  const cancelOpen = () => { navigationId.current++; referencesRef.current.cancelOpen(); };
+  useLayoutEffect(() => {
+    if (settingsOpen) cancelOpen();
+    return () => references.cancelOpen();
+  }, [references, design, settingsOpen]);
+  const project = design?.sampleDestination === null && referenceProviders.some(p => p.domain === 'design' && p.kinds.includes('request'))
+    ? design.activeProject : null;
+  useLayoutEffect(() => {
+    if (returnFrame?.review && returnFrame.review.projectId !== project?.id) setReturnFrame(null);
+    if (incoming && incoming.projectId !== project?.id) setIncoming(undefined);
+  }, [project, returnFrame, incoming]);
+
+  // An active Design project can differ from the shell project. Both must still be current
+  // when a read completes, including while a navigation transition is waiting to commit.
+  const generation = navigationId.current;
+  const currentReview = () => generation === navigationId.current && !settingsOpenRef.current
+    && stateRef.current === state && contextRef.current === context && referencesRef.current === references
+    && designNavigation?.getSnapshot() === design;
+  const resolveReview = async (target: ReferenceEnvelope) => {
+    if (!currentReview() || target.projectId !== project?.id || !reviewReference(target)) throw Error('Review unavailable');
+    const result = await references.resolve(target);
+    if (!currentReview()) throw Error('Review changed');
+    return result;
+  };
+  const plan: ReviewPlanPort | null = project && state.domain === 'design' ? {
+    projectId: project.id, resolve: resolveReview,
+    incoming: incoming?.projectId === project.id ? incoming : undefined,
+    acknowledge: target => setIncoming(previous => previous === target ? undefined : previous),
+    openCapture(target) {
+      const review = reviewReference(target);
+      if (!review || review.projectId !== project.id || !currentReview()) return;
+      references.cancelOpen();
+      navigateWithTransition(() => {
+        if (!currentReview()) return;
+        setIncoming(undefined); setReferenceNotice(null);
+        setReturnFrame({ context: { label: review.title, to: review.returnDestination },
+          state: navigate(state, 'design', review.returnDestination.destination), review, capturing: true });
+        setState(navigate(state, 'work', lastWorkPage.current));
+      }, 'forward');
+    },
+  } : null;
+  const capture = returnFrame?.capturing ? returnFrame.review : undefined;
+  const closeCapture = () => setReturnFrame(previous => previous?.capturing && previous.review === capture
+    ? { ...previous, capturing: false } : previous);
+  const workReview: WorkReviewPort | null = project && state.domain === 'work' ? {
+    project, resolve: resolveReview, close: closeCapture,
+    request: capture?.projectId === project.id ? capture : undefined,
+    async snapshot() {
+      if (!currentReview() || capture?.projectId !== project.id) throw Error('Review unavailable');
+      const snapshot = await SERVICE_DOMAINS.referenceReads.work.snapshot();
+      if (!currentReview()) throw Error('Review changed');
+      return snapshot;
+    },
+  } : null;
   const leaveDrawer = () => {
     if (drawerOpen) { focusAfterDrawer.current = true; setDrawer(false); }
   };
   /** Explicit navigation to a domain (and destination): leaves Settings and any reference trail. */
   const go = (domain: DomainId, destination?: string) => {
     leaveDrawer();
-    settingsOpener.current = null; references.cancelOpen();
+    settingsOpener.current = null; cancelOpen();
     navigateWithTransition(() => {
-      setSettingsOpen(false); setReturnFrame(null); setReferenceNotice(null);
+      setSettingsOpen(false); setReturnFrame(null); setIncoming(undefined); setReferenceNotice(null);
       setState(previous => navigate(previous, domain, destination));
     });
   };
   // The Wiki owns its in-session history and recent-page addresses, including long page keys.
   const chooseWikiPage = () => {
     leaveDrawer();
-    references.cancelOpen();
+    cancelOpen();
+    setIncoming(undefined);
     setReturnFrame(null);
     setReferenceNotice(null);
   };
@@ -210,9 +293,14 @@ function WorkspaceApp({ modules, presentation, referenceProviders }: Presentatio
     choose(domain, destination);
   };
   const goBack = () => {
-    references.cancelOpen();
+    cancelOpen();
     const frame = returnFrame;
-    navigateWithTransition(() => { if (frame) setState(frame.state); setReturnFrame(null); setReferenceNotice(null); }, 'back');
+    const ticket = navigationId.current;
+    navigateWithTransition(() => {
+      if (ticket !== navigationId.current || (frame?.review && designNavigation?.getSnapshot() !== design)) return;
+      if (frame) setState(frame.state);
+      setIncoming(frame?.review); setReturnFrame(null); setReferenceNotice(null);
+    }, 'back');
   };
   useShellShortcuts({ switchDomain: domain => go(domain), openSettings: () => openSettings(null), toggleNavigation });
   useDocumentTitle({ domain: state.domain, settingsOpen });
@@ -286,15 +374,22 @@ function WorkspaceApp({ modules, presentation, referenceProviders }: Presentatio
         <ErrorBoundary resetKeys={[projectMountId, state.domain, state.destinations[state.domain]]} title={`${DOMAIN_LABELS[state.domain]} stopped working`}>
         <ModuleNavHostProvider enabled={state.domain === 'design' && !!design}>
         <DesignHeaderContext.Provider value={designHeader}>
+        <ReviewPlanContext.Provider value={plan}>
+        <WorkReviewContext.Provider value={workReview}>
         <Module context={(WORKSPACE_DOMAINS as readonly string[]).includes(state.domain) ? WORKSPACE_CONTEXT : context} destination={state.destinations[state.domain]} appearance={theme} desktop={window.hqDesktop ?? BROWSER_PORT}
           {...(hosted ? { presentNavigation: sections.present } : {})}
           references={references} {...(returnFrame ? { returnContext: returnFrame.context } : {})}
           navigate={destination => {
-            references.cancelOpen();
+            if (capture && !currentReview()) return;
+            cancelOpen();
+            setIncoming(undefined);
+            closeCapture();
             const apply = () => setState(previous => navigate(previous, state.domain, destination));
             // A move to another main section of this domain plays the page transition, like a domain switch does.
             if (isSectionSwitch(state.domain, state.destinations[state.domain], destination)) navigateWithTransition(apply); else apply();
           }} />
+        </WorkReviewContext.Provider>
+        </ReviewPlanContext.Provider>
         </DesignHeaderContext.Provider>
         </ModuleNavHostProvider>
         </ErrorBoundary>

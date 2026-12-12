@@ -13,16 +13,17 @@ const workspaceScoped = (domain: string) => (WORKSPACE_DOMAINS as readonly strin
 export const RESOLUTION_MAX_AGE = 5 * 60_000;
 export interface ReferenceNotice { readonly title: string; readonly message: string }
 export interface ReferenceNavigation {
-  projectId(): string;
+  projectId(domain?: string): string;
   open(envelope: ReferenceEnvelope, destination: string, returnTo: ReturnContext): void;
   notice(value: ReferenceNotice): void;
 }
 const key = (envelope: ReferenceEnvelope) => JSON.stringify([envelope.domain, envelope.kind, envelope.entityId]);
+const designRequest = (envelope: ReferenceEnvelope) => envelope.domain === 'design' && envelope.kind === 'request';
 export function createReferencePort(providers: readonly ReferenceProvider[], navigation: ReferenceNavigation, now = Date.now): ReferencePort & { cancelOpen(): void } {
   const cache = new Map<string, { projectId: string; revision: string | undefined; resolution: ReferenceResolution }>();
   let opening = 0;
   /** Whether `projectId` is current for a reference in `domain`: the selected project, or the workspace scope. */
-  const current = (domain: string, projectId: string) => projectId === navigation.projectId() || (projectId === WORKSPACE_SCOPE && workspaceScoped(domain));
+  const current = (domain: string, projectId: string) => projectId === navigation.projectId(domain) || (projectId === WORKSPACE_SCOPE && workspaceScoped(domain));
   const providerFor = (envelope: ReferenceEnvelope) => providers.find(p => p.domain === envelope.domain && p.kinds.includes(envelope.kind));
   const unknown = (): ReferenceResolution => ({ status: 'unknown', observedAt: new Date(now()).toISOString() });
   function validResolution(value: ReferenceResolution): boolean {
@@ -36,11 +37,15 @@ export function createReferencePort(providers: readonly ReferenceProvider[], nav
     if (!envelope) return unknown();
     const provider = providerFor(envelope);
     if (!provider) return unknown();
-    const cached = cache.get(key(envelope));
+    // A request can change between planning, confirmation and opening its Work link.
+    const request = designRequest(envelope);
+    if (request && !current(envelope.domain, envelope.projectId)) return unknown();
+    const cached = request ? undefined : cache.get(key(envelope));
     if (cached?.projectId === envelope.projectId && cached.revision === envelope.sourceRevision && fresh(cached.resolution)) return { ...cached.resolution };
     let resolution: ReferenceResolution;
     try { const value = await provider.resolve(envelope); resolution = validResolution(value) && fresh(value) ? { ...value } : unknown(); }
     catch { resolution = { status: 'unavailable', observedAt: new Date(now()).toISOString() }; }
+    if (request) return current(envelope.domain, envelope.projectId) ? resolution : unknown();
     // A failed or inconclusive read is never cached, so the next resolve asks the provider again.
     if (resolution.status === 'unavailable' || resolution.status === 'unknown') { cache.delete(key(envelope)); return { ...resolution }; }
     if (cache.size >= 256) cache.delete(cache.keys().next().value!);
@@ -85,7 +90,10 @@ export function createReferencePort(providers: readonly ReferenceProvider[], nav
         if (!current(envelope.domain, envelope.projectId) || (resolution.targetProjectId !== undefined && !current(envelope.domain, resolution.targetProjectId))) {
           navigation.notice({ title: envelope.title, message: 'Target belongs to another project. Read-only; the current project is unchanged.' }); return;
         }
-        if (!['available', 'changed', 'archived', 'moved'].includes(resolution.status) || !resolution.destination || !fresh(resolution)) {
+        const validTarget = designRequest(envelope)
+          ? ['available', 'changed'].includes(resolution.status) && resolution.targetProjectId === envelope.projectId && resolution.destination === 'requests/requests'
+          : ['available', 'changed', 'archived', 'moved'].includes(resolution.status);
+        if (!validTarget || !resolution.destination || !fresh(resolution)) {
           navigation.notice({ title: envelope.title, message: `${resolution.status}. Snapshot is read-only.` }); return;
         }
         navigation.open(envelope, resolution.destination, context);
