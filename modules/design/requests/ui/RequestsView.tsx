@@ -6,6 +6,7 @@ import type {
 import { unreviewedCount } from '../src/inbox.ts';
 import type { RequestSession } from '../src/session.ts';
 import { SimulationLabelContext } from './context.ts';
+import { DraftConflict } from './DraftConflict.tsx';
 import { DraftEditor, type DestinationOffer } from './DraftEditor.tsx';
 import { stepProgress } from './model.ts';
 import { PacketHistory } from './PacketHistory.tsx';
@@ -77,8 +78,9 @@ export function RequestsView({
       {state.readOnly && <InlineNotice tone="info" live="off" title="Opened read-only">{state.readOnly} Nothing will be changed.</InlineNotice>}
       {state.unknown && <InlineNotice tone="unknown" title="Outcome unknown"
         actions={[{ label: 'Reconcile', onAction: () => { void reconcile.run(); }, busy: reconcile.pending, busyLabel: 'Reconciling' }]}>
-        {state.error ?? 'The last change was not confirmed.'} Edits are held until you reconcile. Nothing is repeated.
+        {state.error ?? 'The last change was not confirmed.'} Edits are held. Nothing is repeated.
       </InlineNotice>}
+      {state.draftRecovery && <DraftConflict session={session} choice={state.draftRecovery} />}
       {!state.unknown && state.save === 'error' && state.error && <InlineNotice tone="danger" title="Draft not saved" live="off"
         actions={[{ label: 'Retry save', onAction: () => { void retrySave.run(); }, busy: retrySave.pending, busyLabel: 'Saving' }]}>
         {state.error} Your changes are still on screen.

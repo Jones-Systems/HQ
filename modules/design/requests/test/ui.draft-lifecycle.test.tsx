@@ -111,6 +111,36 @@ test('a lost save reply stays guarded off screen and is reconciled without writi
   expect(save).toHaveBeenCalledTimes(1);
 });
 
+test('a later edit after a lost reply is a choice, never a successful acknowledgement or a retry', async () => {
+  const { e, session, type, view, mount, stored } = await editor();
+  e.storage.crashAt({ op: 'write', stage: 'ack' });
+  type('Unacknowledged local edit');
+  view.unmount();
+  await session.flushPending();
+  e.storage.restart();
+  const other = await e.open(session.state.requestId);
+  other.edit({ type: 'set-intent', intent: 'Stored after the lost reply' });
+  await other.flushPending();
+  const save = vi.spyOn(e.store, 'saveDraft');
+  const again = await mount();
+  fireEvent.click(again.view.getByRole('button', { name: 'Reconcile' }));
+  fireEvent.click(await again.view.findByRole('button', { name: 'Review saved version' }));
+  const dialog = again.view.getByRole('dialog');
+  expect(dialog.textContent).toContain('original save is still unconfirmed');
+  expect(dialog.textContent).toContain('Unacknowledged local edit');
+  expect(dialog.textContent).toContain('Stored after the lost reply');
+  expect(session.state.unknown).toBe(true);
+  expect(closePrevented()).toBe(true);
+  await act(async () => {
+    fireEvent.click(again.view.getByRole('button', { name: 'Discard my edits and use saved version' }));
+    await session.flushPending();
+  });
+  expect(closePrevented()).toBe(false);
+  expect(session.state.savedAt).toBeNull();
+  expect(stored()).toEqual(session.draftBytes());
+  expect(save).not.toHaveBeenCalled();
+});
+
 test('reviewing a conflict keeps local edits until the saved version is explicitly chosen', async () => {
   const { e, session, type, view, field } = await editor();
   const other = await e.open(session.state.requestId);
@@ -134,4 +164,72 @@ test('reviewing a conflict keeps local edits until the saved version is explicit
   expect((field as HTMLTextAreaElement).value).toBe('Competing text');
   expect(closePrevented()).toBe(false);
   expect(save).not.toHaveBeenCalled();
+});
+
+test('a competing freeze keeps Quit guarded through remount, copying and a stale review until a fresh discard', async () => {
+  const { e, session, type, view, mount, notices } = await editor();
+  const other = await e.open(session.state.requestId);
+  type('Private text before another freeze');
+  act(() => {
+    session.edit({ type: 'ask', clarificationId: 'which-version' as never, question: 'Which layout?' });
+  });
+  const local = new TextDecoder().decode(session.draftBytes()!);
+  await other.freeze();
+  view.unmount();
+  await session.flushPending();
+  expect(closePrevented()).toBe(true);
+  const again = await mount();
+  fireEvent.click(again.view.getByRole('button', { name: 'Reconcile' }));
+  fireEvent.click(await again.view.findByRole('button', { name: 'Review saved version' }));
+  const dialog = again.view.getByRole('dialog');
+  expect(dialog.textContent).toContain('Which layout?');
+  expect(dialog.textContent).toContain('fixture-project');
+  expect(dialog.textContent).toContain('rev-v-a1');
+  expect(dialog.textContent).toContain('continuation');
+  const field = again.view.getByRole('textbox', { name: 'Full local draft' }) as HTMLTextAreaElement;
+  expect(field.readOnly).toBe(true);
+  expect(field.value).toBe(local);
+  expect((again.view.getByRole('textbox', { name: 'Full saved draft' }) as HTMLTextAreaElement).value)
+    .toBe(new TextDecoder().decode(other.draftBytes()!));
+  const writeText = vi.fn<(text: string) => Promise<void>>().mockRejectedValueOnce(new Error('Clipboard unavailable')).mockResolvedValueOnce(undefined);
+  const prior = Object.getOwnPropertyDescriptor(navigator, 'clipboard');
+  Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } });
+  try {
+    const copy = again.view.getByRole('button', { name: 'Copy local draft' });
+    fireEvent.click(copy);
+    expect(await again.view.findByText(/copy it manually/u)).toBeTruthy();
+    expect(closePrevented()).toBe(true);
+    fireEvent.click(copy);
+    expect(await again.view.findByText(/Local draft copied/u)).toBeTruthy();
+    expect(writeText.mock.calls).toEqual([[local], [local]]);
+  } finally {
+    if (prior) Object.defineProperty(navigator, 'clipboard', prior);
+    else Reflect.deleteProperty(navigator, 'clipboard');
+  }
+  expect(closePrevented()).toBe(true);
+  again.view.unmount();
+  expect(closePrevented()).toBe(true);
+  const returned = await mount();
+  expect(returned.view.queryByRole('dialog')).toBeNull();
+  fireEvent.click(returned.view.getByRole('button', { name: 'Review saved version' }));
+  other.edit({ type: 'set-intent', intent: 'Changed during review' });
+  await other.flushPending();
+  const discard = async () => act(async () => {
+    fireEvent.click(returned.view.getByRole('button', { name: 'Discard my edits and use saved version' }));
+    await session.flushPending();
+  });
+  await discard();
+  expect(closePrevented()).toBe(true);
+  expect(returned.view.queryByRole('dialog')).toBeNull();
+  expect(new TextDecoder().decode(session.draftBytes()!)).toBe(local);
+  const save = vi.spyOn(e.store, 'saveDraft');
+  fireEvent.click(returned.view.getByRole('button', { name: 'Reconcile' }));
+  fireEvent.click(await returned.view.findByRole('button', { name: 'Review saved version' }));
+  expect(returned.view.getByRole('dialog').textContent).toContain('Changed during review');
+  await discard();
+  expect(closePrevented()).toBe(false);
+  expect(session.draftBytes()).toEqual(other.draftBytes());
+  expect(save).not.toHaveBeenCalled();
+  expect(JSON.stringify(notices.getSnapshot())).not.toContain('Private text');
+  expect(e.dispatch.calls).toEqual([]);
 });
