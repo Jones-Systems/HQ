@@ -102,7 +102,7 @@ export function createScreenLibrary(source: ScreenLibraryTransport, records: Wor
       const retained = state.items.filter(item => item.folderId !== folderId);
       if (retained.length !== state.items.length) await saveSubscriptions(state, retained);
     }, 'Couldn’t confirm folder removal. Refresh to check your folders.'),
-    connect: (collection: ScreenCollection, target?: string) => run(async (): Promise<ProjectRecord> => {
+    connect: (collection: ScreenCollection, target?: string, name = collection.title) => run(async (): Promise<ProjectRecord> => {
       if (!view.collections.includes(collection)) throw Error('The source changed.');
       const state = await subscriptions(records);
       const previous = state.items.find(item => matches(item, collection));
@@ -110,7 +110,7 @@ export function createScreenLibrary(source: ScreenLibraryTransport, records: Wor
       const existing = previous?.projectId ?? target;
       const project = existing
         ? (await projectRegistry(records).list()).find(record => record.id === existing)
-        : await registerProject(records, await collectionProjectId(collection), collection.title);
+        : await registerProject(records, await collectionProjectId(collection), name);
       if (!project) throw Error('The destination no longer exists.');
       if (!previous) {
         await saveSubscriptions(state, [...state.items, {

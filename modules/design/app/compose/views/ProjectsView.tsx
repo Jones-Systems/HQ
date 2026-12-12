@@ -10,6 +10,7 @@ import { useDesignSession } from '../design-session.tsx';
 import { useDesignWorkspace } from '../workspace-context.tsx';
 import { findPreview, openPreviewSource, previewKind, previewUnavailableReason, type PreviewIdentity } from '../preview-navigation.ts';
 import { interactiveTarget } from '../runtime-ports.ts';
+import { ScreenFolders } from './ScreenFolders.tsx';
 import { InteractivePanel } from './InteractivePanel.tsx';
 import { SectionFrame } from './SectionFrame.tsx';
 
@@ -79,6 +80,11 @@ function ProjectsViewContent({ context, navigate }: DesignSectionProps) {
   const registryEmpty = loaded !== undefined && loaded.registry.status === 'ready' && loaded.registry.projects.length === 0;
   const frameTags = status.entries > 0 ? [workspace.storageTag, status.tag] : [workspace.storageTag];
   const sampleOffer = registryEmpty ? <SampleOffer /> : null;
+  const sources = workspace.screenLibrary ? <>
+    <ScreenFolders controller={controller} library={workspace.screenLibrary} />
+    {folders && <details className="hqs-repositories"><summary>Repository folders</summary>{folders}</details>}
+    {sampleOffer}
+  </> : sampleOffer || folders ? <>{sampleOffer}{folders}</> : null;
   return <SectionFrame lane="T2 projects" entry="projects/src › ProjectsSection" tags={frameTags}>
 
     {entry && <section aria-label={`${entry.displayName} source details`} className="hqp-source-details">
@@ -96,7 +102,7 @@ function ProjectsViewContent({ context, navigate }: DesignSectionProps) {
         : <p role="status">{previewUnavailableReason(previewItem)}</p>}
       <p>Source discovery provides repository details. Create a workspace project below to organize design views and versions.</p>
     </section>}
-    <ProjectsSection controller={controller} ui={projectsUi} actions={{ openCanvas: () => navigate({ nav: 'review', section: 'canvas' }), compare: () => navigate({ nav: 'review', section: 'compare' }) }} gallery={{ folders: sampleOffer || folders ? <>{sampleOffer}{folders}</> : null, onOpenSource: (item, button) => { trigger.current = button; setSelected({ hostId: item.hostId, sourceProjectId: item.sourceProjectId }); } }} />
+    <ProjectsSection controller={controller} ui={projectsUi} actions={{ openCanvas: () => navigate({ nav: 'review', section: 'canvas' }), compare: () => navigate({ nav: 'review', section: 'compare' }) }} gallery={{ folders: sources, onOpenSource: (item, button) => { trigger.current = button; setSelected({ hostId: item.hostId, sourceProjectId: item.sourceProjectId }); } }} />
     <InteractivePanel context={context} navigate={navigate} />
   </SectionFrame>;
 }

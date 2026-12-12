@@ -4,6 +4,10 @@ import { webcrypto } from 'node:crypto';
 import { Suspense } from 'react';
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { ScreenLibraryTransport, ScreenLibraryParams, ScreenLibraryValues, SourceResult } from '@hq/contracts/catalog';
+import { createMemoryTransport } from '../sample/memory-transport.ts';
+import { digestOf, png } from './content-fixtures.ts';
+import { DesignSessionProvider } from '../design-session.tsx';
 import type { DesignSectionProps } from '../../../ui/contract.ts';
 import { createDesignSession, DesignSessionContext } from '../design-session.tsx';
 import { createDesignWorkspace } from '../workspace.ts';
@@ -81,4 +85,39 @@ describe('Projects with no projects', () => {
     expect(within(document.body).queryByRole('button', { name: 'Explore the sample workspace' })).toBeNull();
     expect(screen.queryByText('No projects yet')).toBeNull();
   });
+});
+
+it('finds a real folder before the first save and opens its connected project with the actual pixels', async () => {
+  const memory = createMemoryTransport();
+  const documents = createBridgeWorkspaceDocuments(memory.transport);
+  const catalog = { call: async () => ({ ok: true, value: [] }) };
+  (window as { hqServices?: unknown }).hqServices = { design: catalog };
+  const image = png(2);
+  const screenLibrary: ScreenLibraryTransport = {
+    async call<R extends keyof ScreenLibraryParams>(route: R): Promise<SourceResult<ScreenLibraryValues[R]>> {
+      const value = route === 'studio.image' ? image : {
+        folders: [{ id: 'f', state: 'ready', label: 'Folder 1' }],
+        collections: [{ id: 'c', title: 'Order app', folderId: 'f', screens: [
+          { id: 's', key: 'checkout', title: 'Checkout', route: '/checkout', bytes: image.length, digest: digestOf(image), width: 32, height: 20, build: 'Review' },
+        ] }],
+      };
+      return { ok: true, value: value as ScreenLibraryValues[R] };
+    },
+  };
+  const workspace = createDesignWorkspace(documents, { screenLibrary });
+  const session = createDesignSession();
+  await act(async () => {
+    render(<DesignSessionProvider session={session} durable={workspace}>
+      <Suspense fallback={null}><ProjectsView {...props} context={alpha} /></Suspense>
+    </DesignSessionProvider>);
+  });
+  const connect = await screen.findByRole('button', { name: 'Add & sync' });
+  expect(session.mode()).toBe('durable');
+  expect(memory.writes()).toBe(0);
+  fireEvent.click(connect);
+  await screen.findByRole('button', { name: 'Open canvas' });
+  expect(workspace.activeProject.current()?.name).toBe('Order app');
+  const content = await workspace.readContent(workspace.activeProject.current()!);
+  expect(content.views[0]?.title).toBe('Checkout');
+  expect(await documents.getBlob(content.versions[0]!.capture.captureDigest!)).toEqual(image);
 });

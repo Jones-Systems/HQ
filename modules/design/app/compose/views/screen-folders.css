@@ -1,0 +1,45 @@
+.hqs-library {
+  display: grid;
+  min-width: 0;
+  gap: 8px;
+  container: screen-library / inline-size;
+  color: var(--hqp-text);
+  text-align: start;
+}
+.hqs-library [hidden] { display: none; }
+.hqs-head, .hqs-row, .hqs-row-actions, .hqs-disclose { display: flex; align-items: center; gap: 8px; }
+.hqs-head, .hqs-row-actions { flex-wrap: wrap; }
+.hqs-head { justify-content: space-between; }
+.hqs-disclose {
+  padding: 5px 0; border: 0; background: none; color: inherit; font: inherit; font-weight: 550; cursor: pointer;
+}
+.hqs-disclose[aria-expanded=true] svg { transform: rotate(90deg); }
+.hqs-disclose span { color: var(--hqp-muted); font-variant-numeric: tabular-nums; }
+.hqs-library p, .hqs-description span { margin: 0; color: var(--hqp-muted); font-size: 12px; line-height: 1.5; overflow-wrap: anywhere; }
+.hqs-library [role=alert] { color: var(--hq-danger, var(--hqp-text)); }
+.hqs-description { display: grid; gap: 3px; min-width: 0; flex: 1 1 190px; }
+.hqs-library strong { font-size: 13px; font-weight: 600; overflow-wrap: anywhere; }
+.hqs-library .hqs-help { max-width: 76ch; margin: 2px 0 12px; }
+.hqs-folder { margin-block-start: 8px; border-block-start: 1px solid var(--hqp-line); }
+.hqs-folder > .hqs-head { padding: 8px 0 4px; }
+.hqs-folder > ul { display: grid; margin: 0; padding: 0; list-style: none; }
+.hqs-row { gap: 14px; padding-block: 10px; }
+.hqs-row + .hqs-row { border-block-start: 1px solid var(--hqp-line); }
+.hqs-cover {
+  flex: none; display: grid; place-items: center; width: 84px; height: 66px; padding: 4px;
+  background: color-mix(in srgb, var(--hqp-muted) 9%, transparent); border-radius: 6px; color: var(--hqp-muted);
+}
+.hqs-cover img { display: block; width: 76px; height: 58px; object-fit: contain; }
+.hqs-library select, .hqs-library input { max-width: 100%; min-width: 0; }
+.hqs-library select { max-width: min(180px, 100%); }
+.hqs-row-actions { gap: 6px; }
+.hqs-library :focus-visible { outline: 2px solid var(--hq-focus, var(--hqd-accent)); outline-offset: 2px; }
+@container screen-library (width < 640px) {
+  .hqs-row { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 10px; }
+  .hqs-row-actions { grid-column: 1 / -1; }
+}
+
+.hqs-repositories { margin-top: 10px; font-size: 12px; color: var(--hqp-muted); }
+.hqs-repositories > summary { width: fit-content; padding: 6px 0; cursor: pointer; }
+.hqs-repositories[open] > summary { margin-bottom: 4px; color: var(--hqp-text); }
+.hqs-repositories p { margin: 6px 0; }
