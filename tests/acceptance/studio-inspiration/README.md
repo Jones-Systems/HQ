@@ -32,6 +32,15 @@ The first project's placement must retain its exact reference, PNG digest and
 decoded pixels after the second import and another restart. Inspect the placed
 and restored captures and `report.project` alongside the original evidence.
 
+Immediately after placing **Review order** in Market, the driver measures the
+Canvas confirmation and saved reference toast together at 1440 × 900 in light
+mode before scrolling, recentering or capturing the board. It checks the same toast
+again immediately after the 760 × 560 dark capture, then restores the wide
+view. Both notices must remain visible with zero overlap. The driver checks
+the center and eight inset points on both **Undo** and **Rate taste** without
+activating either button. Inspect the bounds, overlap area and hit
+points in `report.project.placementNotices`.
+
 The OS chooser and packet importer are outside this path. The generated images
 are authorized for this test. Publication rights must remain unknown. Different
 pixels at the same address create a separate reference. The desktop library
