@@ -1,16 +1,32 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 
-// Layout rules that only a browser can show, pinned as text so a later edit cannot quietly undo them. Each one was
-// checked in the real app at 1440 and 760 px (overhaul layer D); these tests guard the rule, not the pixels.
+// These source checks guard layout rules. Pixel verification requires separate native 1440 and 760 px captures.
 
 const calendar = readFileSync('modules/work/views/calendar.css', 'utf8');
+const frame = readFileSync('modules/work/views/frame.css', 'utf8');
+const week = readFileSync('modules/work/views/plan-week.css', 'utf8');
 const board = readFileSync('modules/work/board/board.css', 'utf8');
 const nav = readFileSync('modules/work/nav/nav.css', 'utf8');
 const list = readFileSync('modules/work/views/list.css', 'utf8');
 const timeline = readFileSync('modules/work/views/timeline.css', 'utf8');
 
 describe('Work calendar layout', () => {
+  it('allocates the remaining pane to hours and weekly rows so scrolling cannot carry the range header away', () => {
+    expect(frame).toMatch(/\.wv-cal, \.wv-week \{[^}]*block-size: 100%;[^}]*grid-template-rows: auto minmax\(0, 1fr\)/u);
+    expect(calendar).toMatch(/\.wv-time-grid \.hq-calendar-time-grid \{[^}]*flex-direction: column;[^}]*height: 100%/u);
+    expect(calendar).toMatch(/\.wv-time-grid \.hq-calendar-time-head \{[^}]*flex: none/u);
+    expect(calendar).toMatch(/\.wv-time-grid \.hq-calendar-time-rows \{[^}]*flex: 1 /u);
+    expect(week).toMatch(/\.wv-week-days \{[^}]*min-height: 0;[^}]*overflow-y: auto/u);
+  });
+
+  it('gives the 672px Work pane a full-width calendar and a full-width row for the empty backlog', () => {
+    expect(calendar).toMatch(/\.wv-cal-layout\[data-compact\] \{ grid-template-columns: minmax\(0, 1fr\)/u);
+    const stacked = /@container wv-week \(max-width: (\d+)px\) \{[^@]*?\.wv-week-board \{ grid-template-columns: minmax\(0, 1fr\)/u.exec(week);
+    expect(Number(stacked?.[1])).toBeGreaterThanOrEqual(672);
+    expect(week).toMatch(/\.wv-week-board\[data-backlog-empty\] \.wv-week-backlog \{[^}]*grid-template-columns: auto minmax\(0, 1fr\)/u);
+  });
+
   it('measures the calendar, not the window, and stacks the side tray under the grid when it is narrow', () => {
     expect(calendar).toMatch(/\.wv-cal \{[^}]*container: wv-cal \/ inline-size/u);
     expect(calendar).toMatch(/@container wv-cal \(max-width: 640px\) \{[^}]*\.wv-cal-layout \{ grid-template-columns: minmax\(0, 1fr\);/u);

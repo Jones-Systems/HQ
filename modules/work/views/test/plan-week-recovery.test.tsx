@@ -122,14 +122,22 @@ describe('Plan week source recovery', () => {
 
   it('keyboard planning makes one patch and Undo restores the undated item', async () => {
     const item = { ...viewItems().find((i) => i.id === 'ex-postcards')!, status: 'next' as const, dates: [] };
-    const { container, rec, store } = await setup({ view: 'week', items: [item] });
+    const capture = vi.fn();
+    const { container, rec, store } = await setup({ view: 'week', items: [item], capture });
     const row = container.querySelector<HTMLElement>('[data-plan-item]')!;
+    const backlog = screen.getByRole('region', { name: 'Backlog' });
     fireEvent.keyDown(row, { key: 'ArrowRight', altKey: true });
     await waitFor(() => expect(rec.writes()).toHaveLength(1));
     expect(rec.writes()[0]!.method).toBe('patch');
     expect(store.getState().items[0]!.dates[0]).toMatchObject({ kind: 'target', precision: 'day', value: VIEW_TODAY });
+    expect(backlog.closest('[data-backlog-empty]')).toBeTruthy();
+    expect(backlog.dataset.planZone).toBe('backlog');
+    fireEvent.click(within(backlog).getByRole('button', { name: 'Capture for Backlog' }));
+    expect(capture).toHaveBeenCalledExactlyOnceWith({});
     fireEvent.click(screen.getAllByRole('button', { name: 'Undo' })[0]!);
     await waitFor(() => expect(store.getState().items[0]!.dates).toEqual([]));
+    expect(backlog.closest('[data-backlog-empty]')).toBeNull();
+    expect(backlog.querySelector('[data-plan-item]')?.getAttribute('data-plan-item')).toBe(item.id);
     expect(rec.writes()).toHaveLength(2);
   });
 
