@@ -5071,7 +5071,8 @@
     "The outlet shows loading feedback. Try again clears the failed lazy view and reloads the section. A subview change alone preserves the mount",
     "The additional workspace boundary retries the active project and resets after a render failure. Discovery and Imports rely on the outlet boundary",
     "Hosted About data opens a header popover with provenance and limits. Standalone sections use inline details. Scope, Example, Cached, Sample workspace or Synthetic badges stay in the section. The sample adds a session-only notice and Leave sample",
-    "A new project or section immediately replaces the old one with a neutral loading view. Only that destination can take focus when its reads finish"
+    "A new project or section immediately replaces the old one with a neutral loading view. Only that destination can take focus when its reads finish",
+    "A repeat visit can skip the first loading frame once that same view has appeared in this project. An outstanding read may still show its loading state. No previous markup or data is reused by the loading boundary"
    ],
    "keyboard": [],
    "shared": [

@@ -104,3 +104,49 @@ to reject a manual refresh. After bounding the injected conflict, all
 seven applicable source checks passed at 986d1296. Native and packaging
 jobs that did not run supply no additional evidence.
 <!-- codex-section:end id="worknote.hq-studio#test.baseline.001" -->
+
+<!-- codex-section:begin id="worknote.hq-studio#choice.request-actions.001" -->
+## [Q-001] Draft request actions
+
+How should HQ arrange the draft request editor and its actions so someone starting from a saved screen comment can understand the exact change, privacy and next step at a glance, on both 760×560 and 1440×900?
+
+The editor in `a2d91e4b` matches the two synthetic review captures from
+`4b1f957a`. The narrow view spends the top third on navigation and actions.
+In both sizes Plan review and Review handoff have separate descriptions
+above the editable fields. Freeze is the strongest action below. Keep the
+source, mark, privacy, save result, attachment selection, clarifications,
+guarded actions, and keyboard and enlarged text access. Leave data,
+transport, sender qualification, confirmation and sample behavior intact.
+
+These numbers rank design alternatives. They are not product quality scores.
+
+### Coordinator
+
+1. Review header, 94/100. Keep one compact action bar above the source and draft. Emphasize Review handoff for a connected editable request, keep Plan review beside it and demote standalone local Freeze. A clear safe first step matters when local freeze can leave an unbound packet.
+2. Review footer, 82/100. Place the actions after the editor with handoff first, keeping the image and change at the top. The sequence reads naturally but actions can lie below a short window.
+3. Request first, 65/100. Keep the current action locations, remove repeated help, and move optional draft fields behind disclosure. This is the smallest change, but leaves the user comparing competing next steps.
+
+### Independent recommendation A
+
+1. Marked screen beside editor, actions directly below — 96/100. Compact the request list at 760 and retain the left rail at 1440. Pair the full version, revision and mark with editable text, privacy and save status. Prioritize eligible Review handoff, keeping local Freeze and Plan review secondary. Sending requires separate confirmation.
+2. Draft header with local Freeze primary — 84/100. Place Freeze request beside save status and “Saves a fixed copy here. Nothing is sent.” Keep the marked source and editable change together. Group Review handoff with Destination and Plan review with the saved title. Wrap controls at enlarged type.
+
+### Independent recommendation B
+
+1. Marked screen beside editable draft, inline actions — 96/100. Move the list below when narrow so the original comment, full version and revision stay visible beside edits. Show privacy and save status above. Emphasize “Freeze request · nothing sent” or its blocker beside quieter Review handoff and Plan review.
+2. Review handoff in the draft header — 87/100. Pair eligible handoff with private, unsent and save status. Designers can inspect proposed text and destination before committing. Keep Plan review secondary, local Freeze beside attachments and clarifications, and sending separately confirmed.
+3. Single-column editor with a compact source strip — 79/100. Place the uncropped marked thumbnail, full version, revision and original comment above the fields. Follow with wrapping actions and visible blockers. One reading and keyboard order accommodates enlarged type, although actions sit lower on short screens.
+
+### Decision
+
+No two primary choices matched. D1 is the handoff header (coordinator 1,
+B2), D2 is the handoff footer (coordinator 2, A1). Both have two supporters
+and one runner-up. D1 wins the strength tie-break 181 to 178. D3 retains
+the existing locations (coordinator 3), D4 separates local freeze in the
+header (A2), D5 groups inline actions with local freeze first (B1), and
+D6 stacks the image above the fields (B3). Each has only one supporter.
+
+Use D1 with its secondary Work action. Retain the current marked image
+beside the text where it fits and keep blockers with their controls.
+No coordinator fallback or additional minority mechanism is needed.
+<!-- codex-section:end id="worknote.hq-studio#choice.request-actions.001" -->
