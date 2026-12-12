@@ -145,7 +145,7 @@ function ProjectsViewContent({ context, navigate, surface }: DesignSectionProps)
     <div hidden={preview.session !== null}>
       {activeProject && workspace.projectPreviews && <ProjectWebsite key={activeProject.id} project={activeProject}
         sites={workspace.projectPreviews} interactive={workspace.interactive}
-        blocked={preview.held || preview.busy || !workspace.interactive.selectProjectAvailable} />}
+        blocked={preview.held || preview.busy || preview.destinationEditing || !workspace.interactive.selectProjectAvailable} />}
       {entry && <DesignWorkspaceContext.Provider value={previewWorkspace}>
         <EnrolledSourceDetails key={JSON.stringify(selected)} entry={entry} controller={controller} surface={surface}
           onClose={() => { setSelected(null); trigger.current?.focus(); }}

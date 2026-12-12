@@ -104,7 +104,7 @@ export function composeEnrolledCatalog({ call, cache, clock, adapter }: LocalBri
   let stopped = false;
   let unsubscribe: (() => void) | undefined;
   let pending: Promise<void>;
-  const { readPort, publish } = createProjectedCatalogReadPort(reload, () => pending);
+  const { readPort, publish } = createProjectedCatalogReadPort(readRegistry, () => pending);
   const emit = () => publish(service.getState(), listed.status, localUnavailable);
   const adapterLabels: Record<string, { label: string; fake: boolean }> = {
     local: { label: 'Local directory', fake: false }, ...ENROLLED_LABELS,
@@ -243,7 +243,6 @@ export function composeEnrolledCatalog({ call, cache, clock, adapter }: LocalBri
       await readRoots();
       if (localUnavailable) throw new Error('Project folders are unavailable.');
       if (roots.length) await refreshFolder();
-      else await readRegistry();
     }),
   };
 }

@@ -43,7 +43,8 @@ export function EnrolledSourceDetails({ entry, controller, surface, onClose, onP
   const updated = entry.freshness.lastSuccessAt;
   const source = entry.sourceKind ? ENROLLED_LABELS[entry.sourceKind].label : null;
   const local = entry.hostId === LOCAL_HOST_ID;
-  const blocked = preview.held ? 'Resolve the current preview notice first.'
+  const blocked = preview.destinationEditing ? 'Apply or cancel the capture destination change first.'
+    : preview.held ? 'Resolve the current preview notice first.'
     : !interactive.available || !interactive.selectProjectAvailable ? 'Live preview is unavailable in this workspace.' : null;
 
   useEffect(() => { close.current?.focus(); }, []);
@@ -58,7 +59,7 @@ export function EnrolledSourceDetails({ entry, controller, surface, onClose, onP
     if (!close.current) return;
     const latest = interactive.snapshot();
     const checked = findPreview(latest.items, entry);
-    if (latest.busy || latest.held || latest.session || latest.error || !matchesPreview(item, checked)) {
+    if (latest.busy || latest.held || latest.destinationEditing || latest.session || latest.error || !matchesPreview(item, checked)) {
       setProblem('The source or capture destination changed. Check the current details before continuing.');
       return;
     }

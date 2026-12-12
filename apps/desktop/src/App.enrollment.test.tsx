@@ -82,6 +82,8 @@ it('binds only the chosen same-title gallery source and reopens its saved image 
   const target = within(destination).getByRole<HTMLOptionElement>('option', { name: chosen.name });
   fireEvent.change(destination, { target: { value: target.value } });
   expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Open live preview' }).disabled).toBe(true);
+  expect(await within(details).findByText('Apply or cancel the capture destination change first.')).toBeTruthy();
+  expect(within(details).queryByRole('button', { name: /^Open website/i })).toBeNull();
   expect(await records.getDocument('design/projects/source-bindings')).toBeNull();
   await press('Link project');
   await screen.findByRole('button', { name: 'Unlink project' });

@@ -140,6 +140,22 @@ it('keeps saved projects usable during a blocked list, ignores superseded respon
   assert.equal(enrolled.listeners.size, 0);
 });
 
+it('retries enrolled sources independently from a local folder, even when neither has any projects', async (t) => {
+  const { state, transport } = desktop();
+  let reads = 0;
+  const env = await createEnrolledDiscovery(sources(async () => { reads++; return []; }), transport);
+  t.after(() => env.service.dispose());
+  await env.readPort.load();
+  const first = reads;
+  state.offline = true;
+  const status = await env.readPort.reload();
+  assert.equal(reads, first + 1);
+  assert.equal(status.localUnavailable, false, 'a remote retry must not probe or forget local folders');
+  state.offline = false;
+  await env.refresh();
+  assert.equal(reads, first + 1, 'a local retry must not replace the remote inventory');
+});
+
 it('keeps the local cache independent through selection, reopening, external replacement and forget', async (t) => {
   const { state, transport } = desktop();
   const gallery = await item('gallery-index');
