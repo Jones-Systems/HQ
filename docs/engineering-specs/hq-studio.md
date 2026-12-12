@@ -161,6 +161,11 @@ New slots default to thirty minutes. Provide move and both-edge resize by
 pointer and keyboard, conflict feedback and Undo. Planning a post does not
 publish it. Preserve the original unsaved draft across navigation and keep
 failures visible until the user can resolve them.
+
+After scheduling on Weekly plan, keep the title, date kind, exact time and
+next action readable immediately. Use a stable confirmation row outside the
+scrolling days. Preserve earlier Undo choices, F8 and the planning-only
+message. Confirm that no notification control can intercept the card.
 <!-- codex-section:end id="spec.hq-studio#impl.schedule.001" -->
 
 <!-- codex-section:begin id="spec.hq-studio#test.acceptance.001" -->

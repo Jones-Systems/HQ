@@ -103,6 +103,32 @@ set of hit targets. A separate two-window fixture incorrectly continued
 to reject a manual refresh. After bounding the injected conflict, all
 seven applicable source checks passed at 986d1296. Native and packaging
 jobs that did not run supply no additional evidence.
+
+The baseline timing probe at `986d1296` measured a median of 320 ms from
+a first click to a usable control across five destinations. At `a2d91e4b`
+it measured 51 ms and all 74 layout views settled. The detailed Compare
+trial checked both directions of a swap, panning and the keyboard handles.
+The updated child-directory identity exposed an outdated expectation in
+the authoring and board fixtures. The checked journeys stopped there.
+
+At `9f48ba51` all 110 focused tests and eight board and authoring runs
+passed across light 1440 × 900 and dark 760 × 560. The review trial
+checked the annotated screen, scheduled one card in a synthetic Planner
+and returned to the original request. The Planner used Python 3.13.17.
+The click median measured 65 ms for a first visit and 19 ms on return,
+compared with 16 ms for a return on the baseline. These are driver
+measurements of control readiness, not displayed-frame timings.
+Two narrow Save hit points landed on the previous confirmation. Both
+update trials stopped on an outdated offline label. Separate diagnostic
+drivers checked that the paused subscription kept its destination and
+saved versions. The updated driver now requires that evidence.
+
+At `6cbd8dce` all seven applicable PR checks passed. In isolated Linux
+Electron, 615 focused tests passed without skips. Standard and rotating
+updates, both sizes of flow authoring and all 74 layout views completed.
+Direct editing reached the nested editor, but the metadata check omitted
+the review selector. Supplying it in a separate diagnostic passed all 13
+steps at each width. The checked driver retains all five identity fields.
 <!-- codex-section:end id="worknote.hq-studio#test.baseline.001" -->
 
 <!-- codex-section:begin id="worknote.hq-studio#choice.request-actions.001" -->
@@ -150,3 +176,43 @@ Use D1 with its secondary Work action. Retain the current marked image
 beside the text where it fits and keep blockers with their controls.
 No coordinator fallback or additional minority mechanism is needed.
 <!-- codex-section:end id="worknote.hq-studio#choice.request-actions.001" -->
+
+<!-- codex-section:begin id="worknote.hq-studio#choice.planning-notice.001" -->
+## [Q-002] Keep a scheduled card visible
+
+How should a scheduled Work card and its confirmation be presented so people can immediately read and act on the result? Preserve the exact saved change, all Undo choices, durable failures, keyboard and pointer access, screen-reader messages, narrow reflow, both themes and a stable layout. Leave planning behavior, timers, source boundaries and unrelated domains unchanged.
+
+At `9f48ba51` the 760 × 560 dark review trial placed a confirmation and
+the earlier actions disclosure over Saturday's saved time and planning
+controls. The 1440 × 900 light trial had room beneath the list. The
+relevant UI was unchanged at `6cbd8dce`. A successful click through a
+passive part of the notification cannot prove the card is readable.
+
+### Coordinator
+
+1. Dedicated status line, 5/5. Let the existing Work status row host the active successful planning notice, its Undo and the earlier-actions disclosure. Hold that row steady as notices arrive or expire and leave persistent failures available in the shared viewport. The card never sits under the confirmation.
+2. Move a conflicting confirmation, 4/5. Place a routine notice at the nearest clear edge when the changed card would overlap it. One shared viewport retains all existing handlers, but its position can vary with the selected day.
+3. Reserve a footer, 3/5. A compact row under the plan keeps both actions and cards visible if the schedule scrolls. The lost height hurts a short week view.
+
+### Independent recommendation A
+
+1. **Reserved Weekly plan confirmation strip — 5/5.** Keep the full saved time, date kind and Plan for… accessible on the card. Reserve a stable strip outside the scrolling days for the exact saved change, planning-only message, Undo, dismissal and earlier notifications. Wrap at narrow widths and keep the saved card visible. Preserve existing timers, persistent failures, focus, shortcuts and announcements in both themes.
+
+2. **Measured notification clearance — 4/5.** Retain the shared notification stack. When it would obscure the saved card, provide enough trailing scroll space to reveal the entire card above the stack, including the disclosure. Preserve the reading position when notifications expire. This limits changes to Weekly plan, though expanded stacks and enlarged text make positioning more complex.
+
+### Independent recommendation B
+
+1. **Reserved planning status row — 5/5.** Keep the card’s title, date kind, full saved time and Plan for… immediately visible, wrapping controls beneath the title when narrow. Reserve a stable row below the week toolbar for the exact saved change, planning-only message, Undo and earlier notifications. Keep failures visible and preserve existing keyboard shortcuts, announcements, timers and focus behavior. This keeps confirmation and action accessible without covering or shifting cards in either theme.
+
+2. **Card-local confirmation — 4/5.** Show a saved indicator and matching Undo beside the affected card’s schedule, using reserved space. Keep earlier actions, off-screen results and persistent failures accessible through the Work notification area. This strengthens the connection between change and confirmation but requires careful handling when cards move or leave the visible week.
+
+### Decision
+
+All three primary recommendations use a reserved row outside the scrolling
+days (D1). Its location within the header can follow the existing space for
+status. Keep the date, time and controls readable on the card. The remaining
+directions each had one supporter. D2 moves the notice (coordinator 2), D3
+reserves a footer (coordinator 3), D4 scrolls past the stack (A2), and D5
+puts the confirmation on the card (B2). The primary majority decides the
+choice without a strength calculation, fallback or minority addition.
+<!-- codex-section:end id="worknote.hq-studio#choice.planning-notice.001" -->
