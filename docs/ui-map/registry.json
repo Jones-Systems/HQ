@@ -8851,7 +8851,8 @@
     "One baseline and one candidate are required. A missing or ambiguous pair falls back to the strip with a reason",
     "Before and After swap one panel at a time. Peek is temporary. Eligible pairs also offer a separate Crossfade control. Only a single saved panel supports marks here",
     "The visible side occupies the full frame. Non-blended controls select Before baseline or After candidate",
-    "Keyboard swaps and both edges of a temporary peek transfer focus between corresponding capture surfaces. The side buttons retain focus when used"
+    "Keyboard swaps and both edges of a temporary peek transfer focus between corresponding capture surfaces. The side buttons retain focus when used",
+    "The 100% view keeps its pan between compatible versions on B or a Space peek. This position is separate from document scroll."
    ],
    "keyboard": [
     "B swaps sides. Hold Space to peek and release to return"
@@ -8945,7 +8946,8 @@
     "Choose one baseline and one candidate. Missing, ambiguous or unlayerable hosted pairs fall back to Side by side",
     "The divider reveals the two layers. Mismatched viewports show a warning and offer Match viewports only when a compatible size is available. Loading and missing images can block the stage",
     "Baseline and Candidate version selectors change the pair. Fit measures the stage after controls wrap. At 100% the pair has its own focusable pan region",
-    "Keyboard instructions accompany the slider. The toolbar and previews fit the remaining height as text size changes"
+    "Keyboard instructions accompany the slider. The toolbar and previews fit the remaining height as text size changes",
+    "Keyboard changes bring the divider handle into view. Switching to Crossfade and back retains compatible pan offsets without changing the saved layout."
    ],
    "keyboard": [
     "Drag the divider or use arrows, Shift+arrows, Page Up/Down and Home/End"
@@ -12158,7 +12160,8 @@
     "modules/social/content/PlanDraftDialog.tsx",
     "modules/social/core/port.ts",
     "modules/social/nav/SocialDomain.tsx",
-    "apps/desktop/src/services/domains.tsx"
+    "apps/desktop/src/services/domains.tsx",
+    "modules/social/content/calendar-moves.ts"
    ],
    "selectors": [
     {
@@ -12283,6 +12286,11 @@
     {
      "kind": "class",
      "value": "cal-summary"
+    },
+    {
+     "kind": "name",
+     "value": "Dismiss failed calendar change",
+     "role": "button"
     }
    ],
    "states": [
@@ -12291,7 +12299,8 @@
     "Time editing needs `hq-editorial-timebox-v1`. Without it the time grid is read-only and date-only planning remains available. Nothing posts from Calendar",
     "Moves check availability, draft version and Library edits. A successful change offers one Undo. Unknown saves read once and may require Review dates before further moves",
     "New draft navigates to Library. Calendar options offers Open Library, Manage brands when supplied and the Calendar shortcuts dialog",
-    "Brand shares a row with the range count, No posting, saving or Undo, and the supplied sync status"
+    "Brand shares a row with the range count, No posting, saving or Undo, and the supplied sync status",
+    "Move failed and Undo failed stay available after navigation. One revision-checked Undo persists for the session in the original workspace, project and brand."
    ],
    "keyboard": [
     "Page Up/Down changes range and T goes to today. A shows Agenda. V returns to the previous grid or cycles it. M/W/D selects a grid",
@@ -13393,7 +13402,8 @@
     "Work uses the shell toast viewport when present and mounts a fallback when needed. Planning feedback says no run started",
     "Undo stays available only for a live undo entry. Using it from a toast or the keyboard consumes it once",
     "For an unconfirmed write, the message clears on reconciliation and the status or recovery notice owns Check. Other unknown feedback can carry its own Check",
-    "The desktop folds earlier confirmations during bursts. Undo and dismiss keep their own hit areas"
+    "The desktop folds earlier confirmations during bursts. Undo and dismiss keep their own hit areas",
+    "An early Undo waits for the matching save. Repeating the gesture cannot act on the preceding capture while the reversal is in progress."
    ],
    "keyboard": [
     "F8 moves focus to the newest active toast and back",
@@ -13590,7 +13600,8 @@
     "modules/work/views/PlanningViews.tsx",
     "modules/work/views/ScheduleDialog.tsx",
     "packages/hq-ui/src/calendar/TimeGrid.tsx",
-    "modules/work/views/frame.css"
+    "modules/work/views/frame.css",
+    "modules/work/views/working-position.ts"
    ],
    "selectors": [
     {
@@ -13727,7 +13738,8 @@
     "Enter on a chip opens options. A day date can be edited here. Other precision levels link to detail. Moving to the tray removes the selected date",
     "Week and Day show the Planner zone. Drag or resize a timed entry at either edge. All-day conversion clears its clock. Moves use guarded date updates with Undo",
     "Drag empty time or double-click for a proposed range in Quick capture (15-minute snap, 30-minute default). The gesture alone saves nothing",
-    "In timed views the day headings and week controls stay above scrolling hours. The supporting lists move below the grid when space is limited"
+    "In timed views the day headings and week controls stay above scrolling hours. The supporting lists move below the grid when space is limited",
+    "Back restores the same time range and scroll position for the current session. Selecting Undo during a pending schedule reserves the reversal for that change."
    ],
    "keyboard": [
     "Page Up/Down changes the range and T returns to today. A selects Agenda, V cycles the grid and M/W/D selects a grid directly",
@@ -14196,7 +14208,8 @@
     "modules/work/views/PlanningViews.tsx",
     "modules/work/views/ScheduleDialog.tsx",
     "modules/work/nav/routes.ts",
-    "modules/work/nav/WorkDomain.tsx"
+    "modules/work/nav/WorkDomain.tsx",
+    "modules/work/views/working-position.ts"
    ],
    "selectors": [
     {
@@ -14298,7 +14311,8 @@
     "Drag or Plan for… changes the represented date. Week clears the clock and zone. Backlog removes only that date. A new date defaults to Target",
     "Date kind, Set time or Edit time, Done and Undo use planning controls. Each + focuses toolbar capture with the corresponding day, week or no date",
     "View hours opens Calendar Week. A day heading opens Day on double-click or keyboard activation",
-    "Weekly planning shortcuts explains movement, capture and scheduling. Drag previews the drop effect. Touch uses a 320 ms hold. Escape or a lost window cancels the gesture. Paused cards explain why they cannot move"
+    "Weekly planning shortcuts explains movement, capture and scheduling. Drag previews the drop effect. Touch uses a 320 ms hold. Escape or a lost window cancels the gesture. Paused cards explain why they cannot move",
+    "Returning from a Wiki page restores the visible week, backlog and day list positions, and focus on the original card when still available."
    ],
    "keyboard": [
     "Page Up/Down changes weeks, T returns to this week and W opens hours",

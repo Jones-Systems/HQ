@@ -32,7 +32,10 @@ undated drafts**. Check brand filtering and offline guidance before dragging.
 The [shared time grid](surfaces-shell.md#shared-time-grid) previews conflicts,
 snaps to 15 minutes and checks for a stale event on release. Social checks
 stored versions and refuses to overwrite unsaved Library edits. Successful
-moves offer Undo from the toast, toolbar or Ctrl/⌘+Z. An unknown result gets
+moves offer Undo from the toast, toolbar or Ctrl/⌘+Z. The most recent
+eligible change stays available in this session when you switch domains.
+Returning to the original project and brand also restores failures for review.
+Dismiss failed calendar change clears that notice. An unknown result gets
 one read. If it remains unresolved, [Review stored dates](surfaces-overlays.md#social-review-stored-dates)
 shows the stored versions. Resume moves lifts the pause without sending a
 save. These entries are unverified. None posts a draft.
