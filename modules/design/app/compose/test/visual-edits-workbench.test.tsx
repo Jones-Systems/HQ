@@ -4,13 +4,15 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testi
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import type { CatalogEntry } from '@hq/contracts/catalog';
 import type { CaptureRecord, PreviewParams, PreviewSession, PreviewTransport, PreviewValues } from '@hq/contracts/preview';
+import { createToastStore, Dialog, ToastStoreProvider, ToastViewport } from '@hq/ui';
 import { versionId } from '../../../annotations/src/contract.ts';
 import { loadAnnotations } from '../../../annotations/src/controller.ts';
 import { createAnnotationsStorage } from '../../storage/index.ts';
 import { createBridgeWorkspaceDocuments } from '../bridge-documents.ts';
 import type { InteractiveCatalogItem } from '../runtime-ports.ts';
+import { VisualEditDialog } from '../views/InteractiveEdit.tsx';
 import { InteractivePanel } from '../views/InteractivePanel.tsx';
-import { readVisualEdit } from '../visual-edits.ts';
+import { EMPTY_EDIT, readVisualEdit } from '../visual-edits.ts';
 import { createDesignWorkspace } from '../workspace.ts';
 import { DesignWorkspaceContext } from '../workspace-context.tsx';
 import { createTransportDouble } from './bridge-double.ts';
@@ -101,6 +103,84 @@ function open(trigger = 'Visual edit', valid = true) {
   const key = (key: string, extra = {}) => fireEvent.keyDown(board, { key, ...extra });
   return { modal, view, board, photo, field, enter, key, opener };
 }
+
+it.each([[760, 560], [1440, 900]])('reserves Undo before the first nested Save at %i × %i', async (width, height) => {
+  vi.stubGlobal('innerWidth', width);
+  vi.stubGlobal('innerHeight', height);
+  const store = createToastStore();
+  const undo = vi.fn();
+  store.show({ tone: 'success', title: 'Added to the board', duration: Infinity, action: { label: 'Undo', onAction: undo } });
+  render(<ToastStoreProvider store={store}><ToastViewport compactConfirmations /></ToastStoreProvider>);
+  const stack = screen.getByRole('region', { name: 'Notifications (F8)' });
+  vi.spyOn(stack, 'getBoundingClientRect').mockReturnValue(new DOMRect(width - 360, height - 70, 344, 54));
+  const source = { x: 146, y: 375, width: 165, height: 68 };
+  const capture = { route: '/plans', state: '', viewport, scroll: { x: 0, y: 0 } };
+  const commit = vi.fn<(note: string, anchor: typeof source) => Promise<boolean>>().mockResolvedValue(true);
+  const saved = vi.fn();
+  render(<Dialog open title="Board review" onClose={vi.fn()}>
+    <VisualEditDialog session={{ capture, image, version: 'v1', initial: { ...EMPTY_EDIT, area: { source, box: source } } }}
+      commit={commit} onSaved={saved} onClose={vi.fn()} hold={null} error={null} hint="Save a local mark" abandoned={false} />
+  </Dialog>);
+  const dialog = screen.getByRole('dialog', { name: /^Visual edit/u });
+  const editor = within(dialog);
+  expect(dialog.style.getPropertyValue('--hqw-edit-footer-right')).toBe('360px');
+  expect(dialog.style.getPropertyValue('--hqw-edit-footer-height')).toBe('70px');
+  const board = editor.getByRole('button', { name: 'Edit captured image' });
+  expect(document.activeElement).toBe(board);
+  load(within(board).getByRole<HTMLImageElement>('img', { hidden: true }));
+  const field = editor.getByLabelText('Replacement text');
+  field.focus();
+  fireEvent.change(field, { target: { value: 'New title' } });
+  expect(document.activeElement).toBe(field);
+  await act(async () => { fireEvent.click(editor.getByRole('button', { name: 'Save visual edit' })); });
+  expect(commit).toHaveBeenCalledExactlyOnceWith(expect.stringContaining('New title'), source);
+  expect(saved).toHaveBeenCalledOnce();
+  expect(undo).not.toHaveBeenCalled();
+  fireEvent.click(within(stack).getByRole('button', { name: 'Undo' }));
+  expect(undo).toHaveBeenCalledOnce();
+});
+
+it('fits late and expanded notifications without moving actions on expiry or retaining a stale window size', async () => {
+  await setup();
+  render(<ToastViewport />);
+  const stack = screen.getByRole('region', { name: 'Notifications (F8)' });
+  const bounds = vi.spyOn(stack, 'getBoundingClientRect').mockReturnValue(new DOMRect());
+  let measure!: () => void;
+  const disconnected = vi.fn();
+  vi.stubGlobal('ResizeObserver', class {
+    readonly callback: () => void;
+    constructor(callback: () => void) { this.callback = callback; }
+    observe(target: Element) { if (target === stack) measure = this.callback; }
+    disconnect() { if (measure === this.callback) disconnected(); }
+  });
+  const { modal, board } = open();
+  const inset = (name: string) => modal.style.getPropertyValue(`--hqw-edit-${name}`);
+  expect(inset('footer-right')).toBe('0px');
+  bounds.mockReturnValue(new DOMRect(window.innerWidth - 360, window.innerHeight - 100.5, 344, 84.5));
+  measure();
+  expect(inset('footer-height')).toBe('101px');
+  bounds.mockReturnValue(new DOMRect());
+  measure();
+  expect(inset('footer-right')).toBe('360px');
+  expect(inset('footer-height')).toBe('101px');
+  bounds.mockReturnValue(new DOMRect(window.innerWidth - 360, window.innerHeight / 2, 344, window.innerHeight / 2 - 16));
+  measure();
+  expect(inset('side')).toBe('360px');
+  expect(inset('footer-right')).toBe('0px');
+  expect(inset('footer-height')).toBe('0px');
+  bounds.mockReturnValue(new DOMRect(window.innerWidth - 360, window.innerHeight - 70, 344, 54));
+  measure();
+  expect(inset('side')).toBe('0px');
+  expect(inset('footer-height')).toBe('101px');
+  vi.stubGlobal('innerWidth', 600);
+  bounds.mockReturnValue(new DOMRect(240, window.innerHeight - 70, 344, 54));
+  fireEvent(window, new Event('resize'));
+  expect(inset('footer-bottom')).toBe('70px');
+  expect(inset('footer-right')).toBe('0px');
+  expect(document.activeElement).toBe(board);
+  fireEvent.click(button('Cancel'));
+  expect(disconnected).toHaveBeenCalledOnce();
+});
 
 it('previews a scaled drag on the actual image, cancels interrupted gestures and saves one version-bound region', async () => {
   const f = await setup();
