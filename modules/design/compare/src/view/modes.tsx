@@ -5,7 +5,7 @@
  * capture itself; Matrix is a grid of the project's views and versions that adds or removes panels. Captures are never
  * filtered, blended or faded here: the toggle swaps which panel is shown, instantly.
  */
-import { useEffect, useId, useMemo, useState, type ReactNode } from 'react';
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { VersionSummary } from '../contract.ts';
 import type { CompareController, CompareSnapshot } from '../controller.ts';
 import { MAX_PANELS, type Panel } from '../model.ts';
@@ -61,23 +61,50 @@ export function BeforeAfter({ pair, side, onSide, renderPanel }: {
   readonly renderPanel: (panel: Panel) => ReactNode;
 }) {
   const [peek, setPeek] = useState(false);
+  const showing = peek ? other(side) : side;
+  const root = useRef<HTMLDivElement>(null);
+  const pendingFocus = useRef<'stage' | 'scroller' | null>(null);
+  useLayoutEffect(() => {
+    const next = pendingFocus.current;
+    pendingFocus.current = null;
+    if (!next || !root.current) return;
+    const active = document.activeElement;
+    if (active && active !== document.body && !root.current.contains(active)) return;
+    const target = next === 'stage' && root.current.querySelector<HTMLElement>('.cmp-stage[tabindex]');
+    (target || root.current.querySelector<HTMLElement>('.cmp-scroller') || root.current).focus({ preventScroll: true });
+  }, [showing]);
+
   useEffect(() => {
+    // Each side owns a different scroll container. Keep a keyboard reader on
+    // the same kind of surface without taking focus from the side buttons.
+    const keepFocus = () => {
+      const element = document.activeElement;
+      if (!element || !root.current?.contains(element)) return;
+      if (element.matches('.cmp-stage')) pendingFocus.current = 'stage';
+      else if (element === root.current || element.matches('.cmp-scroller')) pendingFocus.current = 'scroller';
+    };
     const onControl = (target: EventTarget | null) => target instanceof Element && target.closest(INTERACTIVE) !== null;
     const down = (event: KeyboardEvent) => {
       if (event.isComposing || event.altKey || event.ctrlKey || event.metaKey || event.defaultPrevented || onControl(event.target)) return;
-      if (event.key === 'b' || event.key === 'B') { event.preventDefault(); if (!event.repeat) onSide(other(side)); }
-      else if (event.key === ' ') { event.preventDefault(); setPeek(true); }
+      if (event.key === 'b' || event.key === 'B') {
+        event.preventDefault();
+        if (!event.repeat) { keepFocus(); onSide(other(side)); }
+      } else if (event.key === ' ') {
+        event.preventDefault();
+        if (!peek) { keepFocus(); setPeek(true); }
+      }
     };
-    const up = (event: KeyboardEvent) => { if (event.key === ' ') setPeek(false); };
-    const release = () => setPeek(false);
+    const release = () => {
+      if (peek) { keepFocus(); setPeek(false); }
+    };
+    const up = (event: KeyboardEvent) => { if (event.key === ' ') release(); };
     document.addEventListener('keydown', down);
     document.addEventListener('keyup', up);
     window.addEventListener('blur', release);
     return () => { document.removeEventListener('keydown', down); document.removeEventListener('keyup', up); window.removeEventListener('blur', release); };
-  }, [side, onSide]);
-  const showing = peek ? other(side) : side;
+  }, [side, onSide, peek]);
   const shown = showing === 'before' ? pair.baseline : pair.candidate;
-  return <div className="cmp-before-after" data-before-after={showing} data-peek={peek || undefined}>
+  return <div ref={root} tabIndex={-1} role="group" aria-label="Comparison preview" className="cmp-before-after" data-before-after={showing} data-peek={peek || undefined}>
     <div className="cmp-strip" key={shown.id}>{renderPanel(shown)}</div>
   </div>;
 }

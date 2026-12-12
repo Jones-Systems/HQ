@@ -128,6 +128,25 @@ describe('Before / after', () => {
     expect(shown()).toEqual(['b']);
   });
 
+  it('keeps keyboard focus inside each replacement preview on swap and on both edges of a peek', async () => {
+    await show(sample(), { mode: 'before-after' });
+    const surface = () => document.querySelector<HTMLElement>('[data-before-after] .cmp-scroller')!;
+    await waitFor(() => expect(surface()).toBeTruthy());
+    surface().focus();
+    for (const [key, down, role] of [['b', true, 'candidate'], [' ', true, 'baseline'], [' ', false, 'candidate']] as const) {
+      const previous = surface();
+      if (down) fireEvent.keyDown(previous, { key });
+      else fireEvent.keyUp(previous, { key });
+      expect(surface()).not.toBe(previous);
+      expect(surface().closest('[data-role]')?.getAttribute('data-role')).toBe(role);
+      expect(document.activeElement).toBe(surface());
+    }
+    const button = side(/^Before/);
+    button.focus();
+    fireEvent.click(button);
+    expect(document.activeElement).toBe(button);
+  });
+
   it('leaves B and Space to a focused control, and lets go of a held Space when the window loses focus', async () => {
     await show(sample(), { mode: 'before-after' });
     const shown = () => [...document.querySelectorAll('[data-panel-id]')].map((element) => element.getAttribute('data-panel-id'));
