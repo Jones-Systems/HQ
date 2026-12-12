@@ -3,6 +3,7 @@ import { webcrypto } from 'node:crypto';
 import { Suspense, useState } from 'react';
 import { act, cleanup, fireEvent, render, renderHook, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { createToastStore, Dialog, ToastStoreProvider, ToastViewport } from '@hq/ui';
 import { appendVersion, finishDraft, newFlow } from '../../../flows/src/authoring.ts';
 import { flowId, hotspotId, projectId, screenId, versionId, type FlowDocument } from '../../../flows/src/contract.ts';
 import { createFlowRepository } from '../../../flows/src/repository.ts';
@@ -11,6 +12,7 @@ import { itemSub } from '../../../ui/src/navigation.ts';
 import { createFlowsStorage } from '../../storage/index.ts';
 import { projectScreens } from '../flow-authoring.ts';
 import { useFlowCapturePreviews } from '../flow-captures.ts';
+import { FlowEditor } from '../views/FlowEditor.tsx';
 import { FlowsView } from '../views/FlowsView.tsx';
 import { createDesignWorkspace } from '../workspace.ts';
 import { DesignWorkspaceContext } from '../workspace-context.tsx';
@@ -59,7 +61,7 @@ async function library({ distinctViews = false } = {}) {
     await screen.findByRole('button', { name: 'New flow' });
     return result;
   }
-  return { f, insert, mount, repository, project };
+  return { f, insert, mount, repository, project, workspace };
 }
 
 const button = (name: string) => screen.getByRole('button', { name });
@@ -67,6 +69,121 @@ const mode = (name: string) => fireEvent.click(screen.getByRole('radio', { name 
 const current = () => document.querySelector('[data-player]')?.getAttribute('data-current');
 const stage = () => document.querySelector<HTMLElement>('[data-stage]')!;
 const key = (value: string) => fireEvent.keyDown(stage(), { key: value });
+
+describe('Flow editor footer', () => {
+  function notifications(undo?: () => void) {
+    const store = createToastStore();
+    if (undo) store.show({ tone: 'success', title: 'Placed on board', duration: Infinity, action: { label: 'Undo', onAction: undo } });
+    store.show({ tone: 'success', title: 'Saved “Checkout” in Flows', duration: Infinity });
+    render(<ToastStoreProvider store={store}><ToastViewport compactConfirmations /></ToastStoreProvider>);
+    return screen.getByRole('region', { name: 'Notifications (F8)' });
+  }
+
+  async function openEditor() {
+    const { f, insert, workspace } = await library({ distinctViews: true });
+    const flow = await insert('checkout', 'Checkout');
+    await saveVersion(f, alpha, { id: 'revised', view: 'first', route: '/first', digest: f.store(png(4, 16, 32)) });
+    const versions = projectScreens(await workspace.readContent(alpha));
+    const save = vi.fn(async (_next: FlowDocument) => ({ status: 'saved' as const, undo: null }));
+    const close = vi.fn();
+    const { unmount } = render(<FlowEditor initial={flow} original={flow} initialScreen={flow.start}
+      versions={versions} readCapture={null} onSave={save} onClose={close} onProjects={vi.fn()} />);
+    const dialog = screen.getByRole('dialog', { name: 'Edit flow' });
+    return { dialog, save, close, unmount, field: within(dialog).getByLabelText<HTMLInputElement>('Flow name') };
+  }
+
+  it.each([[760, 560], [1440, 900]])('reserves space before editing at %i × %i and holds it through expiry', async (width, height) => {
+    vi.stubGlobal('innerWidth', width);
+    vi.stubGlobal('innerHeight', height);
+    const stack = notifications();
+    const bounds = vi.spyOn(stack, 'getBoundingClientRect').mockReturnValue(new DOMRect(width - 360, height - 60, 344, 44));
+    let measure!: () => void;
+    const disconnected = vi.fn();
+    vi.stubGlobal('ResizeObserver', class {
+      readonly callback: () => void;
+      constructor(callback: () => void) { this.callback = callback; }
+      observe(target: Element) { if (target === stack) measure = this.callback; }
+      disconnect() { if (measure === this.callback) disconnected(); }
+    });
+    const { dialog, field, save, unmount } = await openEditor();
+    const inset = (edge: string) => dialog.style.getPropertyValue(`--hqd-flow-${edge}`);
+    expect(inset('bottom')).toBe('60px');
+    expect(inset('right')).toBe('0px');
+    expect(document.activeElement).toBe(field);
+    fireEvent.click(button('Replace version'));
+    const picker = within(dialog).getByLabelText('Replacement version');
+    fireEvent.change(picker, { target: { value: 'revised' } });
+    expect(button('Save changes').getAttribute('aria-disabled')).toBeNull();
+    bounds.mockReturnValue(new DOMRect(width - 360, height - 108.5, 344, 92.5));
+    measure();
+    expect(inset('bottom')).toBe('109px');
+    bounds.mockReturnValue(new DOMRect(width - 360, height / 2, 344, height / 2 - 16));
+    measure();
+    expect(inset('right')).toBe('360px');
+    expect(inset('bottom')).toBe('0px');
+    bounds.mockReturnValue(new DOMRect());
+    measure();
+    expect(inset('right')).toBe('0px');
+    expect(inset('bottom')).toBe('109px');
+    fireEvent(window, new Event('resize'));
+    expect(inset('bottom')).toBe('0px');
+    expect(document.activeElement).toBe(picker);
+    await act(async () => { fireEvent.click(button('Save changes')); });
+    expect(save).toHaveBeenCalledOnce();
+    expect(save.mock.calls[0]![0].screens.map(step => step.versionId)).toEqual(['revised', 'second', 'third']);
+    expect(save.mock.calls[0]![0].hotspots).toEqual([]);
+    unmount();
+    expect(disconnected).toHaveBeenCalledOnce();
+  });
+
+  it('keeps notification Undo separate from draft Undo and restores focus through F8, discard and Tab', async () => {
+    const undo = vi.fn();
+    const stack = notifications(undo);
+    const { dialog, field, save, close } = await openEditor();
+    const notifyUndo = within(stack).getByRole('button', { name: 'Undo' });
+    fireEvent.change(field, { target: { value: 'Draft' } });
+    const platform = within(dialog).getByLabelText('Platform');
+    platform.focus();
+    fireEvent.keyDown(platform, { key: 'F8' });
+    expect(document.activeElement).toBe(notifyUndo);
+    fireEvent.keyDown(notifyUndo, { key: 'F8' });
+    expect(document.activeElement).toBe(platform);
+    const overlay = render(<Dialog open title="Review" onClose={vi.fn()}><button>Review now</button></Dialog>);
+    act(() => notifyUndo.focus());
+    expect(document.activeElement).toBe(button('Review now'));
+    overlay.unmount();
+    expect(document.activeElement).toBe(platform);
+    fireEvent.keyDown(platform, { key: 'Escape' });
+    const keep = button('Keep editing');
+    expect(document.activeElement).toBe(keep);
+    fireEvent.keyDown(keep, { key: 'Enter', metaKey: true });
+    fireEvent.keyDown(keep, { key: 'Escape' });
+    expect(document.activeElement).toBe(platform);
+    button('Cancel').focus();
+    fireEvent.click(button('Cancel'));
+    fireEvent.click(button('Keep editing'));
+    expect(document.activeElement).toBe(button('Cancel'));
+    platform.focus();
+    fireEvent.keyDown(platform, { key: 'Enter', ctrlKey: true, repeat: true });
+    fireEvent.keyDown(platform, { key: 'Enter', ctrlKey: true, isComposing: true });
+    expect(save).not.toHaveBeenCalled();
+    expect(close).not.toHaveBeenCalled();
+    field.focus();
+    fireEvent.keyDown(field, { key: 'Tab', shiftKey: true });
+    expect(document.activeElement).toBe(button('Save changes'));
+    fireEvent.keyDown(button('Save changes'), { key: 'Tab' });
+    expect(document.activeElement).toBe(field);
+    fireEvent.click(notifyUndo);
+    expect(undo).toHaveBeenCalledOnce();
+    expect(field.value).toBe('Draft');
+    const draftUndo = within(dialog).getByRole('button', { name: 'Undo' });
+    draftUndo.focus();
+    fireEvent.keyDown(draftUndo, { key: 'z', ctrlKey: true });
+    expect(field.value).toBe('Checkout');
+    fireEvent.click(button('Cancel'));
+    expect(close).toHaveBeenCalledOnce();
+  });
+});
 
 describe('Flows workspace with stored project versions', () => {
   it('authors a named flow, keeps drawing and fields in source pixels, edits it, then undoes the exact saved change', async () => {
@@ -275,6 +392,7 @@ describe('Flows workspace with stored project versions', () => {
     fireEvent.click(button('Save changes'));
     await within(editor).findByText(/changed elsewhere/u);
     expect(name.value).toBe('My draft');
+    expect(document.activeElement).toBe(within(editor).getByRole('button', { name: 'Close' }));
     expect(button('Save changes').getAttribute('aria-disabled')).toBe('true');
     fireEvent.click(button('Save changes'));
     expect(await repository.load(flow.id)).toMatchObject({ status: 'ok', revision: 2, flow: remote });
