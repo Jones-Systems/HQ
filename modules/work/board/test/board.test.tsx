@@ -34,8 +34,16 @@ async function keyboard(id: string, key: string) {
   await act(async () => { fireEvent.keyDown(card(id), { key, altKey: true }); });
 }
 
-const toastList = () => within(document.querySelector<HTMLElement>('.hq-toast-list')!);
-const findUndo = () => waitFor(() => toastList().getByRole('button', { name: 'Undo' }));
+const toastList = () => {
+  const lists = document.querySelectorAll<HTMLElement>('.hq-toast-list');
+  expect(lists).toHaveLength(1);
+  return within(lists[0]!);
+};
+const findUndo = () => waitFor(() => {
+  const buttons = screen.getAllByRole('button', { name: 'Undo' });
+  expect(buttons).toHaveLength(1);
+  return buttons[0]!;
+});
 
 async function menu(id: string, label: string) {
   const trigger = within(card(id)).getByRole('button', { name: `Move “${titleOf(id)}”` });
@@ -185,7 +193,7 @@ describe('Undo is consumed once (RW-8)', () => {
     const start = env.calls.length;
     await act(async () => { fireEvent.keyDown(card('it-kite'), { key: 'z', ctrlKey: true }); });
     await waitFor(() => expect(env.layout()).toEqual(before));
-    expect(toastList().queryByRole('button', { name: 'Undo' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Undo' })).toBeNull();
     expect(toastList().getByRole('group', { name: 'Undone: Moved “Sketch a kite frame” to Considering' })).toBeTruthy();
     expect(writes(env.calls.slice(start))).toHaveLength(1);
     await act(async () => { fireEvent.keyDown(card('it-kite'), { key: 'z', metaKey: true }); });

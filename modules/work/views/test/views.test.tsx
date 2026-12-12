@@ -93,6 +93,7 @@ describe.each(['light', 'dark'] as const)('views in %s chrome', (theme) => {
     expect(screen.queryByText('Saved')).toBeNull();
     expect(pendingWord(store.getState(), 'ex-bike')).toBe('Unconfirmed');
     const unconfirmed = screen.getByRole('region', { name: 'Unconfirmed changes' });
+    expect(screen.getAllByRole('button', { name: /^Check( now)?$/u })).toHaveLength(1);
     expect(within(unconfirmed).getAllByRole('button', { name: /^Check( now)?$/u })).toHaveLength(1);
     expect(within(unconfirmed).getByText(/Check asks the Planner whether it was saved; nothing is re-sent/u)).toBeTruthy();
     fireEvent.click(within(unconfirmed).getByRole('button', { name: 'Check now' }));
@@ -263,27 +264,35 @@ describe('view behaviour', () => {
 
   it('a toast loses its Undo once that entry was undone elsewhere, so it can never replay', async () => {
     const { rec, store, container } = await setup({ view: 'timeline' });
-    const toasts = () => within(container.querySelector<HTMLElement>('.hq-toast-list')!);
+    const toasts = () => {
+      const lists = container.querySelectorAll<HTMLElement>('.hq-toast-list');
+      expect(lists).toHaveLength(1);
+      return within(lists[0]!);
+    };
     fireEvent.keyDown(screen.getByLabelText(/^Tune up the old bicycle, horizon /), { key: 'ArrowUp', altKey: true });
-    await waitFor(() => toasts().getByRole('button', { name: 'Undo' }));
+    await waitFor(() => expect(screen.getAllByRole('button', { name: 'Undo' })).toHaveLength(1));
     // For example the Work shell's own Ctrl/⌘+Z, which calls the shared store directly.
     await act(async () => { await store.undo(); });
     expect(toasts().getByRole('group', { name: '“Tune up the old bicycle” is now Later.' })).toBeTruthy();
-    expect(toasts().queryByRole('button', { name: 'Undo' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Undo' })).toBeNull();
     expect(rec.writes()).toHaveLength(2);
   });
 
   it('Ctrl+Z undoes the newest change once, and the stale toast loses its Undo', async () => {
     const { rec, container } = await setup({ view: 'timeline' });
-    const toasts = () => within(container.querySelector<HTMLElement>('.hq-toast-list')!);
+    const toasts = () => {
+      const lists = container.querySelectorAll<HTMLElement>('.hq-toast-list');
+      expect(lists).toHaveLength(1);
+      return within(lists[0]!);
+    };
     fireEvent.keyDown(screen.getByLabelText(/^Tune up the old bicycle, horizon /), { key: 'ArrowUp', altKey: true });
-    await waitFor(() => toasts().getByRole('button', { name: 'Undo' }));
+    await waitFor(() => expect(screen.getAllByRole('button', { name: 'Undo' })).toHaveLength(1));
     expect(screen.getByText(NO_RUN_NOTE)).toBeTruthy();
     fireEvent.keyDown(container.querySelector('.wv')!, { key: 'z', ctrlKey: true });
     await waitFor(() => expect(rec.writes()).toHaveLength(2));
     expect(lastWrite(rec)!.args.slice(0, 3)).toEqual(['ex-bike', 2, { horizon: 'someday' }]);
     await waitFor(() => toasts().getByRole('group', { name: /^Undone:/u }));
-    expect(toasts().queryByRole('button', { name: 'Undo' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Undo' })).toBeNull();
     fireEvent.keyDown(container.querySelector('.wv')!, { key: 'z', ctrlKey: true });
     await waitFor(() => toasts().getByRole('group', { name: 'Nothing to undo.' }));
     expect(rec.writes()).toHaveLength(2);

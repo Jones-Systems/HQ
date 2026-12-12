@@ -206,7 +206,11 @@ describe('Ctrl/⌘+Enter', () => {
     expect(executions(s.recorded)).toHaveLength(0);
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
     await act(async () => {
-      fireEvent.keyDown(document.activeElement ?? document.body, { key: 'Enter', ctrlKey: true });
+      const target = document.activeElement ?? document.body;
+      fireEvent.keyDown(target, { key: 'Control', ctrlKey: true });
+      fireEvent.keyDown(target, { key: 'Enter', ctrlKey: true });
+      fireEvent.keyUp(target, { key: 'Enter', ctrlKey: true });
+      fireEvent.keyUp(target, { key: 'Control', ctrlKey: false });
       await Promise.resolve();
     });
     expect(executions(s.recorded)).toHaveLength(1);
@@ -219,7 +223,11 @@ describe('Ctrl/⌘+Enter', () => {
     const s = await ready();
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
     await act(async () => {
-      fireEvent.keyDown(document.activeElement ?? document.body, { key: 'Enter', metaKey: true });
+      const target = document.activeElement ?? document.body;
+      fireEvent.keyDown(target, { key: 'Meta', metaKey: true });
+      fireEvent.keyDown(target, { key: 'Enter', metaKey: true });
+      fireEvent.keyUp(target, { key: 'Enter', metaKey: true });
+      fireEvent.keyUp(target, { key: 'Meta', metaKey: false });
       await Promise.resolve();
     });
     expect(executions(s.recorded)).toHaveLength(1);

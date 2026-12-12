@@ -172,17 +172,18 @@ describe('explicit Run', () => {
     await findH1();
     await loadExample(s);
     s.fixture.controls.loseNextSubmitResponse();
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'] });
     await clickRun(s, 'x-studio');
-    expect(await screen.findByText('Run status unknown')).toBeTruthy();
+    await act(async () => { await Promise.resolve(); await vi.advanceTimersByTimeAsync(0); });
+    expect(screen.getByText('Run status unknown')).toBeTruthy();
     const created = s.fixture.controls.inspect().runs.at(-1)!;
-    const matches = await screen.findByRole('region', { name: 'Possible matches' });
-    expect(await within(matches).findByRole('button', { name: `Open receipt ${created.id.slice(-8)}` })).toBeTruthy();
+    const matches = screen.getByRole('region', { name: 'Possible matches' });
+    expect(within(matches).getByRole('button', { name: `Open receipt ${created.id.slice(-8)}` })).toBeTruthy();
     // The seeded queued Writing studio run is not new, so it is not offered as a match.
     expect(within(matches).getAllByRole('button', { name: /^Open receipt/u })).toHaveLength(1);
     expect(screen.queryByText('Succeeded')).toBeNull();
     expect(executions(s.recorded)).toHaveLength(1);
 
-    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'] });
     fireEvent.click(within(matches).getByRole('button', { name: 'Check run history again' }));
     s.go('workbenches');
     s.go('workbenches/x-studio');

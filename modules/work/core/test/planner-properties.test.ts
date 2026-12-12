@@ -259,6 +259,9 @@ function deepEqual(a: unknown, b: unknown): boolean {
   if (a === b) return true;
   if (typeof a === 'number' && typeof b === 'number' && Number.isNaN(a) && Number.isNaN(b)) return true;
   if (a === null || b === null || typeof a !== 'object' || typeof b !== 'object') return false;
+  if (a instanceof Date || b instanceof Date) {
+    return a instanceof Date && b instanceof Date && Object.is(a.getTime(), b.getTime());
+  }
   if (Array.isArray(a) || Array.isArray(b)) {
     if (!Array.isArray(a) || !Array.isArray(b) || a.length !== b.length) return false;
     for (let i = 0; i < a.length; i += 1) {
@@ -266,6 +269,7 @@ function deepEqual(a: unknown, b: unknown): boolean {
     }
     return true;
   }
+  if (Object.getPrototypeOf(a) !== Object.getPrototypeOf(b)) return false;
   const ka = Object.keys(a);
   const kb = Object.keys(b);
   if (ka.length !== kb.length) return false;
@@ -436,8 +440,8 @@ async function runSequence(seed: number, harness: Harness, coverage: Coverage) {
         if (!outcome.ok) throw new Error(`expected a replay, got ${JSON.stringify(outcome.error)}`);
         if (outcome.value.replayed !== true) expect(outcome.value.replayed).toBe(true);
         if (outcome.value.stateVersion !== prediction.response.stateVersion) expect(outcome.value.stateVersion).toBe(prediction.response.stateVersion);
-        if (!sameJson(outcome.value.item, prediction.response.item)) expect(outcome.value.item).toEqual(prediction.response.item);
-        if (harness.exact && !sameJson(outcome.value, { ...prediction.response, replayed: true })) {
+        if (!deepEqual(outcome.value.item, prediction.response.item)) expect(outcome.value.item).toEqual(prediction.response.item);
+        if (harness.exact && !deepEqual(outcome.value, { ...prediction.response, replayed: true })) {
           expect(outcome.value).toEqual({ ...prediction.response, replayed: true });
         }
         if (!sameStoredList(after, before)) expect(after).toEqual(before);

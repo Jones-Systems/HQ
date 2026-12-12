@@ -87,13 +87,32 @@ const getDialog = (name?: string | RegExp) => {
 };
 const findDialog = (name?: string | RegExp) => waitFor(() => getDialog(name));
 const toastLists = () => [...document.querySelectorAll<HTMLElement>('.hq-toast-list')];
+const requireToastList = () => {
+  const lists = toastLists();
+  if (lists.length !== 1) throw new Error(`Expected 1 toast list, found ${lists.length}`);
+  return lists[0]!;
+};
 const toastList = () => {
   const lists = toastLists();
   if (lists.length > 1) throw new Error(`Expected at most 1 toast list, found ${lists.length}`);
   return lists[0] ?? null;
 };
-const findToast = (name: string | RegExp) => waitFor(() => within(toastList()!).getByRole('group', { name }));
-const getToast = (name: string | RegExp) => within(toastList()!).getByRole('group', { name });
+const visibleUndoButtons = () => [...document.querySelectorAll<HTMLButtonElement>('button')].filter(
+  (b) => !b.closest('[aria-hidden="true"], [inert]') && (b.getAttribute('aria-label') || b.textContent?.trim()) === 'Undo',
+);
+const getToastUndo = () => {
+  const all = visibleUndoButtons();
+  if (all.length !== 1) throw new Error(`Expected 1 visible Undo button, found ${all.length}`);
+  return within(requireToastList()).getByRole('button', { name: 'Undo' });
+};
+const queryToastUndo = () => {
+  const all = visibleUndoButtons();
+  if (all.length > 1) throw new Error(`Expected at most 1 visible Undo button, found ${all.length}`);
+  const list = toastList();
+  return list ? within(list).queryByRole('button', { name: 'Undo' }) : (all[0] ?? null);
+};
+const findToast = (name: string | RegExp) => waitFor(() => within(requireToastList()).getByRole('group', { name }));
+const getToast = (name: string | RegExp) => within(requireToastList()).getByRole('group', { name });
 const queryToast = (name: string | RegExp) => (toastList() ? within(toastList()!).queryByRole('group', { name }) : null);
 const queryChip = (name: RegExp) => [...document.querySelectorAll<HTMLButtonElement>('.cal button.cal-chip')].find((b) => name.test(b.getAttribute('aria-label') || b.textContent || ''));
 const findChip = (name: RegExp) => waitFor(() => {
@@ -145,7 +164,7 @@ describe('Social content: calendar', () => {
     expect(recorded.calls()[0]!.args[0]).toMatchObject({ id: FIXTURE_IDS.autumnBlend, version: 3, planned_date: '2026-10-28', body: 'Three cups, three steeping times. Which one tastes like October?' });
     expect(controls.inspect().content.find((draft) => draft.id === FIXTURE_IDS.autumnBlend)).toMatchObject({ planned_date: '2026-10-28', version: 4 });
 
-    fireEvent.click(within(toastList()!).getByRole('button', { name: 'Undo' }));
+    fireEvent.click(getToastUndo());
     expect(await findToast(/Undone/)).toBeTruthy();
     expect(controls.inspect().content.find((draft) => draft.id === FIXTURE_IDS.autumnBlend)).toMatchObject({ planned_date: '2026-10-24', version: 5 });
     expect(methods(recorded)).toEqual(['saveDraft', 'saveDraft']);
@@ -199,7 +218,7 @@ describe('Social content: calendar', () => {
     controls.editElsewhere(FIXTURE_IDS.autumnBlend, { title: 'Autumn blend tasting notes' });
     fireEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Clear date' }));
     expect(await findToast(/Not moved: This draft changed in another window/)).toBeTruthy();
-    expect(within(toastList()!).queryByRole('button', { name: 'Undo' })).toBeNull();
+    expect(queryToastUndo()).toBeNull();
   });
 
   it('navigates months by destination only', async () => {
@@ -320,11 +339,11 @@ describe('Social calendar navigation and notification lifetime', () => {
     try {
       recorded.clear();
       await moveTo('Autumn blend tasting notes', '2026-10-28');
-      expect(within(toastList()!).getByRole('button', { name: 'Undo' })).toBeTruthy();
+      expect(getToastUndo()).toBeTruthy();
       const expired = store.getSnapshot().find((item) => item.action)?.action!;
       await act(async () => { await vi.advanceTimersByTimeAsync(SUCCESS_EXPIRY); });
       expect(queryToast('Moved “Autumn blend tasting notes” to 28 Oct 2026.')).toBeNull();
-      expect(toastList() ? within(toastList()!).queryByRole('button', { name: 'Undo' }) : null).toBeNull();
+      expect(queryToastUndo()).toBeNull();
       await act(async () => { expired.onAction(); });
       showProject(null);
       expect(document.querySelector('.cal-status')).toBeNull();
@@ -613,7 +632,7 @@ describe('Social calendar service-backed timeboxes', () => {
     fireEvent.pointerUp(window, { pointerId: 11, clientX: 300, clientY: 244 });
     await waitFor(() => expect(controls.inspect().content.find((draft) => draft.id === FIXTURE_IDS.autumnBlend)?.planning_slot).toMatchObject({ start: '10:00', duration_minutes: 30 }));
     expect(methods(recorded)).toEqual(['saveDraft', 'saveDraft']);
-    fireEvent.click(within(toastList()!).getByRole('button', { name: 'Undo' }));
+    fireEvent.click(getToastUndo());
     await waitFor(() => expect(controls.inspect().content.find((draft) => draft.id === FIXTURE_IDS.autumnBlend)?.planning_slot?.start).toBe('09:00'));
     expect(methods(recorded)).toEqual(['saveDraft', 'saveDraft', 'saveDraft']);
     expectNoExecution(recorded);
@@ -728,10 +747,10 @@ describe('Social calendar service-backed timeboxes', () => {
     expect((dialog.getByLabelText('Duration (minutes)') as HTMLInputElement).value).toBe('30');
     recorded.clear();
     fireEvent.click(dialog.getByRole('button', { name: 'Save planning time' }));
-    await waitFor(() => within(toastList()!).getByRole('button', { name: 'Undo' }));
+    await waitFor(() => getToastUndo());
     expect(controls.inspect().content.find((draft) => draft.id === FIXTURE_IDS.autumnBlend)?.planning_slot).toMatchObject({ start: '09:00', duration_minutes: 30 });
     expect(methods(recorded)).toEqual(['saveDraft']);
-    fireEvent.click(within(toastList()!).getByRole('button', { name: 'Undo' }));
+    fireEvent.click(getToastUndo());
     await findToast(/Undone/);
     expect(controls.inspect().content.find((draft) => draft.id === FIXTURE_IDS.autumnBlend)?.planning_slot).toBeNull();
     expectNoExecution(recorded);
@@ -746,7 +765,7 @@ describe('Social calendar service-backed timeboxes', () => {
     expect(methods(recorded)).toEqual(['saveDraft']);
     fireEvent.keyDown(await screen.findByRole('button', { name: /^Autumn blend tasting notes, 9:15 a\.m\./ }), { altKey: true, shiftKey: true, key: 'ArrowDown' });
     await waitFor(() => expect(controls.inspect().content.find((draft) => draft.id === FIXTURE_IDS.autumnBlend)?.planning_slot?.duration_minutes).toBe(45));
-    fireEvent.click(within(toastList()!).getByRole('button', { name: 'Undo' }));
+    fireEvent.click(getToastUndo());
     await findToast(/Undone/);
     expect(controls.inspect().content.find((draft) => draft.id === FIXTURE_IDS.autumnBlend)?.planning_slot).toMatchObject({ start: '09:15', duration_minutes: 30 });
     expect(methods(recorded)).toEqual(['saveDraft', 'saveDraft', 'saveDraft']);
