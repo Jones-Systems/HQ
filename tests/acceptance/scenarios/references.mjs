@@ -9,7 +9,14 @@ export async function referenceScenario(context) {
   const state = await work.state();
   const item = state.items.find(item => item.title.startsWith('Acceptance capture '));
   assert.ok(item, 'run the real Planner capture journey first');
-  assert.equal(await ui.evaluate(`(() => { const card = [...document.querySelectorAll('[data-card-id]')].find(c => c.dataset.cardId === ${JSON.stringify(item.id)}); if (!card) return false; card.click(); return true; })()`), true);
+  const capturedCards = `const matches = [...document.querySelectorAll('[data-card-id]')].filter(card => card.dataset.cardId === ${JSON.stringify(item.id)});`;
+  await context.until(() => ui.evaluate(`(() => { ${capturedCards} return matches.length === 1 && matches[0].getClientRects().length > 0; })()`),
+    'one rendered Work card matching the captured item');
+  assert.equal(await ui.evaluate(`(() => { ${capturedCards}
+    if (matches.length !== 1 || !matches[0].getClientRects().length) return false;
+    matches[0].click();
+    return true;
+  })()`), true);
   await context.until(() => ui.evaluate(recoveryUi.workDetailReady()), 'Work card opened');
   const before = work.ledger.length, socialBefore = social.ledger.length;
   await ui.click('Link to…');

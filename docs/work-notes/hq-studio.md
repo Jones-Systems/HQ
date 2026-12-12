@@ -316,6 +316,18 @@ even when the root stays the same, and reserve each dispatched read's
 slot until the transport replies. Check a moved image, a delayed reply,
 an unchanged selection, and image disappearance without a restart.
 
+The `207cce95` run caught a nullable generation and a test expecting
+two overlapping reads at a limit of one. Check reverse completion with
+two slots and prove queuing with one. A separate diagnostic on Apple
+Silicon confirmed the visible image disappeared after a failed refresh
+in the same renderer. The selected run also reached Work before its
+restored card had rendered. Wait for one exact card before opening it.
+
+A folder removal can succeed before the registry write fails. Invalidate
+the visible image on settlement, check the current root and never replay
+the mutation. Reselecting an alias for the same folder retains the reader
+with checks against the new path. Retargeting that alias must fail closed.
+
 The integration owner keeps synthetic captures in private evidence.
 Only inspected examples move to ignored PR media staging in the task
 checkout. Remove the staging copies after upload and reader verification.
