@@ -1,4 +1,4 @@
-import { Suspense, startTransition, use, useState, type ReactNode } from 'react';
+import { Suspense, startTransition, use, useLayoutEffect, useState, type ReactNode } from 'react';
 import { Button, ErrorBoundary, InlineNotice } from '@hq/ui';
 import type { ProjectContext } from '@hq/contracts';
 import { Opening } from '../../../ui/src/view/Opening.tsx';
@@ -24,6 +24,8 @@ export interface SavedScreenReviewProps {
   readonly captureDigest: string;
   readonly surface: DesignSectionProps['surface'];
   readonly navigate?: DesignSectionProps['navigate'];
+  /** Only the Canvas Visual edit gesture supplies a one-shot request for a new mockup. */
+  readonly claimVisualEdit?: () => boolean;
   /** Invoked only on the separate Open in Requests click. */
   readonly onOpenRequest?: (requestId: string) => void;
 }
@@ -85,11 +87,13 @@ async function copyNotes(text: string): Promise<void> {
   await clipboard.writeText(text);
 }
 
-function ReviewSurface(props: ReviewContext & { picker?: ReactNode; onReviewStart?: () => void }) {
+function ReviewSurface(props: ReviewContext & { picker?: ReactNode; onReviewStart?: () => void; checking?: boolean }) {
   const workspace = useDesignWorkspace();
   const { target, controller, source } = props.session;
   const { viewport } = target.frame;
   const startReview = () => {
+    // Choosing a mark while the image loads supersedes the original Canvas gesture.
+    props.claimVisualEdit?.();
     workspace.resume?.screens.mark(props.project.id, target.version, target.frame.captureDigest);
     props.onReviewStart?.();
   };
@@ -103,6 +107,7 @@ function ReviewSurface(props: ReviewContext & { picker?: ReactNode; onReviewStar
     {props.picker ?? <strong className="hqa-pinned">{screen}</strong>}
     <VersionDetails session={props.session} />
     {workspace.bridged && (!image || status === 'error') && <Button size="sm" onClick={() => {
+      props.claimVisualEdit?.();
       setStatus('loading');
       workspace.retry(props.project.id);
     }}>Retry capture</Button>}
@@ -113,7 +118,9 @@ function ReviewSurface(props: ReviewContext & { picker?: ReactNode; onReviewStar
     mockup={workspace.bridged && target.captureUrl ? {
       summary: mockupSummary,
       action: (selected, disabled, select) => <SavedVisualEdit key={target.version} session={props.session}
-        selected={selected} disabled={disabled} select={select} onStart={startReview} />,
+        claimVisualEdit={status === 'ready' && !props.checking ? props.claimVisualEdit : undefined}
+        selected={selected} disabled={disabled ?? (props.checking ? 'Checking the saved version…' : undefined)}
+        select={select} onStart={startReview} />,
     } : undefined}
     renderRequest={(mark) => <DraftAction {...props} mark={mark} />}>
     <div {...capture} aria-label={workspace.bridged ? (target.captureUrl ? 'Saved capture' : 'Capture unavailable') : 'Synthetic capture thumbnail (not a real version)'}
@@ -128,11 +135,19 @@ function PinnedVersion(props: SavedScreenReviewProps) {
   const workspace = useDesignWorkspace();
   const revision = useProjectContentRevision(workspace, props.project.id);
   const session = use(workspace.annotationSessionFor(props.project, { selection: props.versionId, revision }));
-  if (!session || session.selection !== 'explicit' || session.source.projectId !== props.project.id
-    || session.target.version !== props.versionId || session.target.frame.captureDigest !== props.captureDigest) {
+  const matches = session?.selection === 'explicit' && session.source.projectId === props.project.id
+    && session.target.version === props.versionId && session.target.frame.versionId === props.versionId
+    && session.target.frame.captureDigest === props.captureDigest;
+  const available = matches && !!session.target.captureUrl;
+  useLayoutEffect(() => {
+    // A later retry or restored capture must not launch an old request.
+    if (!available) props.claimVisualEdit?.();
+  }, [available, props.claimVisualEdit]);
+  if (!matches) {
     return <p role="alert">The saved version does not match this screen. Reopen the screen before marking it.</p>;
   }
-  return <ReviewSurface {...props} session={session} key={session.target.captureUrl ? 'stored' : 'missing'} />;
+  return <ReviewSurface {...props} session={session} key={available ? 'stored' : 'missing'}
+    checking={revision !== workspace.contentEvents.revision(props.project.id)} />;
 }
 
 /** Embed inside the existing DesignWorkspaceContext in a sized Flow or Canvas pane. Never follows the latest version. */
@@ -141,7 +156,7 @@ export function SavedScreenReview(props: SavedScreenReviewProps) {
   if (!props.versionId?.trim() || !props.captureDigest?.trim()) return <p role="status">Save this screen with a capture before marking it.</p>;
   return <ErrorBoundary key={JSON.stringify([props.project.id, props.versionId, props.captureDigest])}
     fallback={({ reset }) => <InlineNotice tone="danger" live="assertive" title="This screen could not be opened"
-      actions={[{ label: 'Try again', onAction: () => { workspace.retry(props.project.id); reset(); } }]}>
+      actions={[{ label: 'Try again', onAction: () => { props.claimVisualEdit?.(); workspace.retry(props.project.id); reset(); } }]}>
       Check that this version still has a saved capture.
     </InlineNotice>}>
     <Opening fallback={<p role="status">Opening this saved screen…</p>}><PinnedVersion {...props} /></Opening>

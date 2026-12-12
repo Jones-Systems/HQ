@@ -219,6 +219,9 @@ function LoadedCanvas({ env, project, own, state, surface, scope, navigate }: {
         if (!target?.version.capture.captureDigest) return null;
         return <div className="hq-canvas-screen-actions">
           <Button size="sm" variant="ghost" onClick={() => screens.open('review', target)}>Comment</Button>
+          <Button size="sm" variant="secondary" aria-haspopup="dialog" onClick={() => screens.open('visual-edit', target)}>
+            Visual edit
+          </Button>
           <Button size="sm" variant="secondary" title={focused ? `Play in ${focused.title}` : undefined}
             onClick={() => screens.open('play', { ...target, canvas: { focusedFlow: focused?.document ?? null } })}>Play from here</Button>
         </div>;
