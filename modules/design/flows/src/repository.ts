@@ -1,4 +1,4 @@
-import type { FlowDocument, FlowId, FlowStoragePort, ProjectId } from './contract.ts';
+import { flowId, type FlowDocument, type FlowId, type FlowStoragePort, type ProjectId } from './contract.ts';
 import { parseFlow } from './model.ts';
 
 export const FLOW_KEY_PREFIX = 'design/flows/';
@@ -17,6 +17,7 @@ export function isFlowRevisionConflict(error: unknown): boolean {
 export interface FlowRepository {
   save(flow: FlowDocument, expectedRevision?: number | null): Promise<void>;
   load(id: FlowId): Promise<FlowLoad>;
+  listIds(prefix?: string): Promise<readonly FlowId[]>;
   listForProject(projectId: ProjectId): Promise<readonly FlowDocument[]>;
 }
 
@@ -25,6 +26,17 @@ export interface FlowRepository {
  * stored document; future schemas and invalid records are reported and left untouched.
  */
 export function createFlowRepository(storage: FlowStoragePort): FlowRepository {
+  const listIds = async (prefix = ''): Promise<readonly FlowId[]> => {
+    const ids: FlowId[] = [];
+    for (const key of await storage.listKeys('workspace', FLOW_KEY_PREFIX + encodeURIComponent(prefix))) {
+      // Only admit keys that load() can address exactly. A malformed key must not hide other flows.
+      try {
+        const id = flowId(decodeURIComponent(key.slice(FLOW_KEY_PREFIX.length)));
+        if (flowKey(id) === key) ids.push(id);
+      } catch { continue; }
+    }
+    return ids;
+  };
   const load = async (id: FlowId): Promise<FlowLoad> => {
     const stored = await storage.getDocument('workspace', flowKey(id));
     if (stored === undefined || stored === null) return { status: 'missing' };
@@ -39,12 +51,10 @@ export function createFlowRepository(storage: FlowStoragePort): FlowRepository {
       await storage.putDocument('workspace', flowKey(parsed.flow.id), structuredClone(parsed.flow), expectedRevision);
     },
     load,
+    listIds,
     async listForProject(projectId) {
       const flows: FlowDocument[] = [];
-      for (const key of await storage.listKeys('workspace', FLOW_KEY_PREFIX)) {
-        let id: FlowId;
-        // A malformed key cannot name a flow; skip it rather than fail the whole listing.
-        try { id = decodeURIComponent(key.slice(FLOW_KEY_PREFIX.length)) as FlowId; } catch { continue; }
+      for (const id of await listIds()) {
         const result = await load(id);
         if (result.status === 'ok' && result.flow.projectId === projectId) flows.push(result.flow);
       }

@@ -4,7 +4,9 @@ import { animateElement, Button, Dialog, InlineNotice, Portal, Select, useReduce
 import { itemIdOf, itemSub } from '../../../ui/src/navigation.ts';
 import type { DesignSectionProps } from '../../../ui/contract.ts';
 import type { FlowDocument, Screen, ScreenId } from '../../../flows/src/contract.ts';
-import { loadInteractiveFlow } from '../interactive-authoring.ts';
+import type { FlowRepository } from '../../../flows/src/repository.ts';
+import { otherProjectFlows, type OtherProjectFlow } from '../flow-lookup.ts';
+import type { InteractiveSnapshot } from '../interactive-workspace.ts';
 import { FlowsWorkspace, parseFlowMode, type FlowMode, type FlowsUi } from '../../../flows/src/views.ts';
 import '../../../flows/src/flows.css';
 import '../../../flows/src/flow-authoring.css';
@@ -87,25 +89,39 @@ type LibraryProps = Pick<DesignSectionProps, 'context' | 'navigate' | 'navigateS
   readonly workspace: Extract<DesignWorkspace, { bridged: true }>;
 };
 
+function switchHold(live: InteractiveSnapshot, available: boolean) {
+  if (!available) return 'Project selection is unavailable in this workspace.';
+  if (live.destinationEditing) return 'Apply or cancel the capture destination change before switching projects.';
+  if (live.held) return 'Check the earlier action before switching projects.';
+  return live.busy ? 'Wait for the current action to finish before switching projects.' : null;
+}
+
 function BridgedFlows(props: LibraryProps) {
-  const { workspace, context, navigate } = props;
+  const { workspace, context, navigate, navigateSub } = props;
+  const { interactive } = workspace;
   const panel = useRef<HTMLDivElement>(null);
-  const live = useSyncExternalStore(workspace.interactive.subscribe, workspace.interactive.snapshot, workspace.interactive.snapshot);
-  const showLive = Boolean(live.session || live.items.some(item => interactiveTarget(item)) || live.error);
-  const destination = useRef<Pick<FlowDocument, 'id' | 'projectId'> | null>(null);
-  // Selecting a saved flow from another enrolled source first changes the project. Route only after it matches.
+  const live = useSyncExternalStore(interactive.subscribe, interactive.snapshot, interactive.snapshot);
+  const hasTarget = useMemo(() => live.items.some(item => interactiveTarget(item)), [live.items]);
+  const showLive = Boolean(live.session || hasTarget || live.error);
+  const [destination, setDestination] = useState<OtherProjectFlow | null>(null);
+  // select() closes the old preview and changes the project before its flow read completes.
+  // Route once, only after that exact source and walkthrough have both been confirmed.
   useEffect(() => {
-    if (destination.current?.projectId !== context.id) return;
-    props.navigateSub(itemSub(destination.current.id));
-    destination.current = null;
-  }, [context.id, props.navigateSub]);
-  const switchProject = (item: InteractiveCatalogItem, other: FlowDocument) => {
-    if (!workspace.interactive.selectProjectAvailable) return;
-    const target = { id: other.id, projectId: other.projectId };
-    destination.current = target;
-    void workspace.interactive.select(item).then(() => {
-      const selected = workspace.interactive.snapshot().selected;
-      if (destination.current === target && (!selected || catalogProject(selected).id !== target.projectId)) destination.current = null;
+    if (!destination) return;
+    setDestination(null);
+    const current = interactive.snapshot();
+    if (context.id === destination.projectId && current.selected === destination.item
+      && current.flow?.id === destination.id && current.flow.projectId === destination.projectId
+      && current.flow.screens.length && !switchHold(current, interactive.selectProjectAvailable)) {
+      navigateSub(itemSub(destination.id));
+    }
+  }, [destination, context.id, interactive, navigateSub]);
+  const switchProject = (other: OtherProjectFlow) => {
+    const current = interactive.snapshot();
+    if (current.items !== live.items || current.selected !== live.selected || current.session?.sessionId !== live.session?.sessionId
+      || switchHold(current, interactive.selectProjectAvailable)) return;
+    void interactive.select(other.item).then(ok => {
+      if (ok) setDestination(other);
     });
   };
   return <SectionFrame lane="T11 flows" entry="flows/src/views.ts › FlowsWorkspace" tags={[workspace.storageTag]} scope={<ProjectScope project={context} navigate={navigate} />}>
@@ -117,9 +133,46 @@ function BridgedFlows(props: LibraryProps) {
   </SectionFrame>;
 }
 
+function useOtherFlows(workspace: LibraryProps['workspace'], repository: FlowRepository, items: readonly InteractiveCatalogItem[], project: string) {
+  const [result, setResult] = useState<{
+    items: readonly InteractiveCatalogItem[];
+    repository: FlowRepository;
+    choices: readonly OtherProjectFlow[];
+    signal: AbortSignal;
+  } | null>(null);
+  useEffect(() => {
+    if (!items.length) { setResult(null); return; }
+    let request: AbortController;
+    const refresh = () => {
+      request?.abort();
+      request = new AbortController();
+      const { signal } = request;
+      setResult(null);
+      void Promise.resolve().then(() => otherProjectFlows(repository, items, project, signal)).then(choices => {
+        if (!signal.aborted) setResult({ items, repository, choices, signal });
+      }, () => { /* The local library remains available if the key listing fails. */ });
+    };
+    refresh();
+    const unsubscribe = workspace.contentEvents.subscribeAll(refresh);
+    return () => { unsubscribe(); request.abort(); };
+  }, [workspace.contentEvents, repository, items, project]);
+  const choices = result?.items === items && result.repository === repository && !result.signal.aborted ? result.choices : [];
+  // Another window can remove the document without sending a local notification.
+  // Check the chosen key before select() can close the current preview or change project.
+  const stillAvailable = async (choice: OtherProjectFlow) => {
+    if (!result || result.signal.aborted) return false;
+    const read = await repository.load(choice.id).catch(() => null);
+    if (result.signal.aborted) return false;
+    if (read?.status === 'ok' && read.flow.projectId === choice.projectId && read.flow.screens.length) return true;
+    setResult(previous => previous === result ? { ...result, choices: choices.filter(item => item !== choice) } : previous);
+    return false;
+  };
+  return { choices, stillAvailable };
+}
+
 function FlowLibrary({ context, navigate, workspace, state, surface, sub, subExplicit, navigateSub, showPreview, switchProject }: LibraryProps & {
   readonly showPreview: (() => void) | null;
-  readonly switchProject: (item: InteractiveCatalogItem, flow: FlowDocument) => void;
+  readonly switchProject: (other: OtherProjectFlow) => void;
 }) {
   const library = useRef<HTMLDivElement>(null);
   const mode = parseFlowMode(sub);
@@ -139,20 +192,8 @@ function FlowLibrary({ context, navigate, workspace, state, surface, sub, subExp
       title={screen.title} back="Back to flow" close={close} versionId={screen.versionId} captureDigest={screen.captureDigest ?? ''} />,
   };
   const live = useSyncExternalStore(interactive.subscribe, interactive.snapshot, interactive.snapshot);
-  const [elsewhere, setElsewhere] = useState<readonly { readonly item: InteractiveCatalogItem; readonly flow: FlowDocument }[]>([]);
-  // Other enrolled sources' saved interactive flows, read by their exact flow ID. Choosing one selects
-  // that source exactly as the Source selector does; nothing is opened or sent.
-  useEffect(() => {
-    let current = true;
-    const candidates = live.items.filter((item) => catalogProject(item).id !== context.id && interactiveTarget(item) !== null);
-    void Promise.all(candidates.map(async (item) => {
-      try {
-        const { loaded } = await loadInteractiveFlow(repository, item);
-        return loaded.status === 'ok' && String(loaded.flow.projectId) === catalogProject(item).id && loaded.flow.screens.length > 0 ? { item, flow: loaded.flow } : null;
-      } catch { return null; }
-    })).then((found) => { if (current) setElsewhere(found.filter((entry) => entry !== null)); });
-    return () => { current = false; };
-  }, [live.items, context.id, repository, revision]);
+  const { choices: elsewhere, stillAvailable } = useOtherFlows(workspace, repository, live.items, context.id);
+  const hold = elsewhere.length ? switchHold(live, interactive.selectProjectAvailable) : null;
   const [places, setPlaces] = useState(() => flowPlaces(state));
   const [selection, setSelection] = useState(() => ({
     requested, chosen: (subExplicit && requested) || places.find((place) => place.project === context.id)?.flow || requested,
@@ -186,13 +227,17 @@ function FlowLibrary({ context, navigate, workspace, state, surface, sub, subExp
     setPending({ flow: item, revision: workspace.contentEvents.revision(context.id) });
     choose(item);
   };
-  const selectFlow = (id: string) => {
+  const selectionAttempt = useRef(0);
+  useEffect(() => () => { selectionAttempt.current++; }, [sub]);
+  const selectFlow = async (id: string) => {
+    const attempt = ++selectionAttempt.current;
     const match = flows.find((item) => item.id === id);
     if (match) { choose(match); return; }
-    const other = elsewhere.find((entry) => entry.flow.id === id);
-    if (other && !live.busy && !live.held) switchProject(other.item, other.flow);
+    const other = elsewhere.find(entry => entry.id === id);
+    if (!other || hold || !await stillAvailable(other)) return;
+    if (library.current && attempt === selectionAttempt.current) switchProject(other);
   };
-  const bound = flow !== null && live.session !== null && !live.busy && !live.held && live.selected !== null
+  const bound = flow !== null && live.session !== null && !live.busy && !live.held && !live.destinationEditing && live.selected !== null
     && catalogProject(live.selected).id === String(flow.projectId);
   const openLive = bound ? (screen: Screen) => {
     const location = liveLocation(screen);
@@ -207,11 +252,11 @@ function FlowLibrary({ context, navigate, workspace, state, surface, sub, subExp
   return <div ref={library} className="hqd-flow-library" data-layout={flow ? mode : 'empty'}>
     <div className="hqd-flow-library__bar">
       {flows.length + elsewhere.length > 1 || (!flow && flows.length + elsewhere.length > 0)
-        ? <Select label="Saved flows" hideLabel size="sm" value={flow?.id ?? ''} placeholder="Choose a flow" onChange={(event) => selectFlow(event.currentTarget.value)}>
+        ? <Select label="Saved flows" hideLabel size="sm" value={flow?.id ?? ''} placeholder="Choose a flow" description={hold} onChange={(event) => void selectFlow(event.currentTarget.value)}>
           {flows.map((item) => <option key={item.id} value={item.id}>{item.title} · {screensText(item.screens.length)}</option>)}
           {elsewhere.length > 0 && <optgroup label="Switch project">
-            {elsewhere.map(({ item, flow: other }) => <option key={other.id} value={other.id} disabled={live.busy || live.held || !interactive.selectProjectAvailable}>
-              {other.title} · {item.entry.displayName}
+            {elsewhere.map(other => <option key={other.id} value={other.id} disabled={!!hold}>
+              {other.title} · {other.item.entry.displayName}
             </option>)}
           </optgroup>}
         </Select> : <h2 className="hqd-flows__title" title={flow?.title}>{flow?.title ?? 'Flows'}</h2>}
