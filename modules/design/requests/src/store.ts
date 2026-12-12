@@ -144,11 +144,24 @@ export class RequestStore {
 
   constructor(ports: RequestStorePorts) { this.ports = ports; }
 
-  async createRequest(init: { readonly title?: string; readonly sources?: readonly SourceRef[] } = {}): Promise<RequestSnapshot> {
-    const requestId = keySafe(brandId<'RequestId'>(this.ports.ids.next('request')), 'requestId');
-    const draft = newDraft({ requestId, draftId: brandId(this.ports.ids.next('draft')), now: this.ports.clock.now(), ...init });
+  async createRequest(init: {
+    readonly title?: string;
+    readonly sources?: readonly SourceRef[];
+    /** A live proposal reserves one identity before it can be recovered by another editor. */
+    readonly creationId?: string;
+  } = {}): Promise<RequestSnapshot> {
+    const { creationId, ...content } = init;
+    const requestId = keySafe(brandId<'RequestId'>(creationId === undefined ? this.ports.ids.next('request') : creationId), 'requestId');
+    // Even a missing draft can belong to an existing, recoverable packet history.
+    if (creationId !== undefined && (await this.ports.storage.listDocuments('workspace', keys.packets(requestId))).length) {
+      throw new ValidationError('requestId', 'request already exists');
+    }
+    const draft = newDraft({ ...content, requestId, draftId: brandId(this.ports.ids.next('draft')), now: this.ports.clock.now() });
     const result = await this.ports.storage.createDocument('workspace', keys.draft(requestId), canonicalBytes(draft));
-    if (result === 'exists-different') throw new ValidationError('requestId', 'request already exists');
+    // Only the winner may populate a reserved request, even if two empty drafts were byte-identical.
+    if (result === 'exists-different' || (creationId !== undefined && result !== 'created')) {
+      throw new ValidationError('requestId', 'request already exists');
+    }
     return this.open(requestId);
   }
 
