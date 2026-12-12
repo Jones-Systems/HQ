@@ -14,6 +14,7 @@ import { RequestsWorkbench, type RequestContext, type WorkbenchPorts } from '../
 import { useDesignProject, useDesignWorkspace } from './workspace-context.tsx';
 import { resolveDesignProject } from './active-project.ts';
 import { openRequestSection, requestInProject, useRequestTarget } from './request-navigation.ts';
+import { ReturnedComparisonProvider } from './returned-comparison.tsx';
 import { ProjectScope } from './views/ProjectScope.tsx';
 import { useProjectContentRevision } from './content-revision.ts';
 import { SectionFrame } from './views/SectionFrame.tsx';
@@ -71,7 +72,11 @@ function RequestPicker({ props, mode, children }: {
       if (currentProject()) openRequestSection(env, navigate, 'runs', project.id, session, packet);
     },
   }), [env, project, workspace, state, navigate, context, revision, mode]);
-  return <RequestsWorkbench contentRevision={revision} mode={mode} target={target} ports={ports} compareSlot={env.compareSlot}>{children}</RequestsWorkbench>;
+  return <ReturnedComparisonProvider project={project} revision={revision}>
+    <RequestsWorkbench contentRevision={revision} mode={mode} target={target} ports={ports} compareSlot={env.compareSlot}>
+      {children}
+    </RequestsWorkbench>
+  </ReturnedComparisonProvider>;
 }
 
 async function projectRequests(env: RequestsEnvironment, projectId: string) {
