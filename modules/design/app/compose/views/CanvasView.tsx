@@ -9,7 +9,7 @@ import type { CanvasItemProvider, ProjectId as CanvasProjectId } from '../../../
 import type { CanvasSession } from '../../../canvas/src/controller.ts';
 import '../../../canvas/src/view/canvas.css';
 import { projectId as flowProjectId, type FlowDocument, type FlowId } from '../../../flows/src/contract.ts';
-import type { CanvasBead, CanvasFlowChip, CanvasLink, CanvasStub } from '../../../canvas/src/links.ts';
+import type { CanvasLink, CanvasStub } from '../../../canvas/src/links.ts';
 import { createBoardConnectPort } from '../board-connect-port.ts';
 import { deriveBoardBeads, deriveBoardFlows, deriveBoardLinks, deriveBoardStubs } from '../board-links.ts';
 import { useProjectContentRevision } from '../content-revision.ts';
@@ -104,9 +104,9 @@ function CanvasViewContent({ context, state, navigate, surface }: DesignSectionP
  */
 interface BoardMarks {
   readonly links: readonly CanvasLink[];
-  readonly beads: readonly CanvasBead[];
+  readonly beads: ReturnType<typeof deriveBoardBeads>;
   readonly stubs: readonly CanvasStub[];
-  readonly flows: readonly CanvasFlowChip[];
+  readonly flows: ReturnType<typeof deriveBoardFlows>;
   readonly source: BoardFlowSource | null | undefined;
 }
 function useBoardLinks(workspace: DesignWorkspace, project: ProjectContext, open: (flow: FlowDocument) => void): BoardMarks {
@@ -211,7 +211,7 @@ function LoadedCanvas({ env, project, own, state, surface, scope, navigate }: {
     notes={[`providers: ${providers.map((provider) => provider.label).join(', ')}`, 'camera/selection kept in Design session state']}>
     <CanvasWorkspace key={env.canvasId} projectId={env.projectId} canvasId={env.canvasId} storage={env.storage} registry={env.registry} ids={env.ids}
       incoming={sources.refreshing ? undefined : pendingPlacement(workspace, project.id)}
-      renderSelectionActions={(ref) => {
+      renderSelectionActions={(ref, focused) => {
         if (references && ref.providerId === REFERENCES_PROVIDER_ID) return <div className="hq-canvas-screen-actions">
           <Button size="sm" variant="ghost" onClick={() => navigate({ nav: 'resources', section: 'references' })}>Open References</Button>
         </div>;
@@ -219,7 +219,8 @@ function LoadedCanvas({ env, project, own, state, surface, scope, navigate }: {
         if (!target?.version.capture.captureDigest) return null;
         return <div className="hq-canvas-screen-actions">
           <Button size="sm" variant="ghost" onClick={() => screens.open('review', target)}>Comment</Button>
-          <Button size="sm" variant="secondary" onClick={() => screens.open('play', target)}>Play from here</Button>
+          <Button size="sm" variant="secondary" title={focused ? `Play in ${focused.title}` : undefined}
+            onClick={() => screens.open('play', { ...target, canvas: { focusedFlow: focused?.document ?? null } })}>Play from here</Button>
         </div>;
       }}
       renderers={renderers} banner={<SourceNotice problems={sources.problems} refreshing={sources.refreshing} retry={retrySources} retried={sources.retried} />}

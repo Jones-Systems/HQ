@@ -73,6 +73,7 @@ describe('beads and stubs on the board', () => {
     ]);
     assert.deepEqual(beads.filter((bead) => bead.end.revision === 'v-cart-3').map((bead) => [bead.flow, bead.visit]),
       [['flow-other', 'unvisited'], ['flow-checkout', 'start']]);
+    assert.equal(beads[0]!.orderLabel, 'No hotspot path from Start · Saved order 1 of 5');
     assert.equal(deriveBoardLinks([other]).find((link) => link.label === 'Checkout')?.step, undefined);
     const missingStart = { ...other, start: 'missing' as never };
     assert.ok(deriveBoardBeads([missingStart]).every((bead) => bead.visit === 'unvisited' && bead.total === 0));
@@ -80,8 +81,10 @@ describe('beads and stubs on the board', () => {
 
   it('uses the saved Next sequence from a non-first start when no hotspots are authored', () => {
     const unlinked = { ...flow, hotspots: [], start: flow.screens[2]!.id };
-    assert.deepEqual(deriveBoardBeads([unlinked]).map(({ step, visit }) => [step, visit]),
+    const beads = deriveBoardBeads([unlinked]);
+    assert.deepEqual(beads.map(({ step, visit }) => [step, visit]),
       [[0, 'unvisited'], [0, 'unvisited'], [1, 'start'], [2, 'reached'], [3, 'reached']]);
+    assert.equal(beads[3]!.orderLabel, 'Next from Start 2 of 3 · Saved order 4 of 5');
   });
 
   it('draws back, exit and broken links as stubs on the card they leave, and says which in words', () => {

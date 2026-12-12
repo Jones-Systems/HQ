@@ -1,4 +1,4 @@
-import { use, useEffect, useMemo, useRef, useState } from 'react';
+import { use, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { animateElement, Button, InlineNotice, Select, useReducedMotion } from '@hq/ui';
 import type { Screen } from '../../../flows/src/contract.ts';
 import { PrototypePlayerView, usePrototypePlayer } from '../../../flows/src/views.ts';
@@ -6,7 +6,7 @@ import '../../../flows/src/flows.css';
 import { finishDraft } from '../../../flows/src/authoring.ts';
 import { saveFlowEdit, type FlowSaveResult, type FlowStore } from '../flow-authoring.ts';
 import { useFlowCapturePreviews, type CaptureReader } from '../flow-captures.ts';
-import { walkthroughs, type Walkthrough, type ScreenTarget } from '../screen-actions.ts';
+import { isCanvasEntryCurrent, walkthroughs, type Walkthrough, type ScreenTarget } from '../screen-actions.ts';
 import type { DesignWorkspace } from '../workspace.ts';
 import type { ScreenActionHost } from './ScreenActions.tsx';
 import { FlowAction } from './FlowAction.tsx';
@@ -14,24 +14,64 @@ import { SavedScreenReview } from './AnnotationsView.tsx';
 import './screen-playback.css';
 
 type Host = ScreenActionHost & { readonly target: ScreenTarget };
+type Workspace = Extract<DesignWorkspace, { bridged: true }>;
 
 /** Keep the same flow and pinned version set during playback, even if an import lands in the background. */
-export function ScreenPlayback({ workspace, ...host }: Host & { workspace: Extract<DesignWorkspace, { bridged: true }> }) {
+export function ScreenPlayback({ workspace, ...host }: Host & { workspace: Workspace }) {
   const { target } = host;
   const [source] = useState(() => workspace.flowsFor(target.project, { revision: workspace.contentEvents.revision(target.project.id) }));
   const { flows, readCapture, repository } = use(source);
   const [choices] = useState(() => walkthroughs(target, flows, `flow-${crypto.randomUUID()}`));
   const [prior] = useState(() => workspace.resume?.screens.playback(target.content, target.version.id, choices));
-  const [index, setIndex] = useState(prior?.index ?? 0);
+  const focused = target.canvas?.focusedFlow;
+  const [index, setIndex] = useState(() => {
+    if (focused) return choices.findIndex(({ flow }) => flow.id === focused.id);
+    if (target.canvas && choices.length > 1) return -1;
+    return prior?.index ?? 0;
+  });
   const item = choices[index];
+  const picker = choices.length > 1 && <Select label="Play in flow" size="sm" value={item ? String(index) : ''} title={item?.flow.title}
+    placeholder={item ? undefined : 'Choose a flow'} onChange={(event) => setIndex(Number(event.currentTarget.value))}>
+    {choices.map(({ flow }, i) => <option key={flow.id} value={String(i)}>{flow.title} · {flow.screens.length} steps</option>)}
+  </Select>;
+  if (!item && focused) return <InlineNotice tone="warning" title="The focused flow can’t play this version">
+    “{focused.title}” changed or has no unique match for this screen. Return to the canvas and choose a flow or leave focus.
+  </InlineNotice>;
+  if (!item && picker) return <><p>This version belongs to several flows.</p>{picker}</>;
   if (!item) return <InlineNotice tone="warning" title="This screen isn’t ready to play">
     Choose a saved version with a complete capture and screen size.
   </InlineNotice>;
-  return <div className="hqd-playback">
+  const player = <div className="hqd-playback">
     <Player {...host} key={item.flow.id} workspace={workspace} item={item} readCapture={readCapture}
-      resume={prior?.index === index ? prior.position : undefined} choices={choices} index={index} setIndex={setIndex}
+      resume={prior?.index === index ? prior.position : undefined} picker={picker}
       repository={repository} />
   </div>;
+  return target.canvas && item.saved
+    ? <CanvasEntry key={item.flow.id} workspace={workspace} target={target} item={item} repository={repository}>{player}</CanvasEntry>
+    : player;
+}
+
+function CanvasEntry({ workspace, target, item, repository, children }: {
+  workspace: Workspace; target: ScreenTarget; item: Walkthrough; repository: FlowStore['repository']; children: ReactNode;
+}) {
+  const [status, setStatus] = useState<'checking' | 'ready' | 'stale' | 'failed'>('checking');
+  useEffect(() => {
+    let live = true;
+    isCanvasEntryCurrent(target, item, repository, workspace.readContent).then((current) => {
+      if (!live) return;
+      setStatus(current ? 'ready' : 'stale');
+      if (!current) workspace.retry(target.project.id);
+    }, () => { if (live) setStatus('failed'); });
+    return () => { live = false; };
+  }, [workspace, target, item, repository]);
+  if (status === 'checking') return <p role="status">Checking saved flow…</p>;
+  if (status === 'failed') return <InlineNotice tone="warning" title="Couldn’t check the saved flow">
+    Return to the canvas and try again.
+  </InlineNotice>;
+  if (status === 'stale') return <InlineNotice tone="warning" title="This saved flow is no longer available as shown">
+    Return to the canvas and check “{item.flow.title}” and the selected version before playing again.
+  </InlineNotice>;
+  return children;
 }
 
 function SaveWalkthrough({ item, store, onSaved }: { item: Walkthrough; store: FlowStore; onSaved: () => void }) {
@@ -67,14 +107,12 @@ function SaveWalkthrough({ item, store, onSaved }: { item: Walkthrough; store: F
   </form>;
 }
 
-function Player({ target, surface, navigate, workspace, item, readCapture, resume, choices, index, setIndex, repository }: Host & {
-  workspace: Extract<DesignWorkspace, { bridged: true }>;
+function Player({ target, surface, navigate, workspace, item, readCapture, resume, picker, repository }: Host & {
+  workspace: Workspace;
   item: Walkthrough;
   readCapture: CaptureReader | null;
   resume: number | undefined;
-  choices: readonly Walkthrough[];
-  index: number;
-  setIndex: (index: number) => void;
+  picker: ReactNode;
   repository: FlowStore['repository'];
 }) {
   const { flow, entry } = item;
@@ -108,12 +146,9 @@ function Player({ target, surface, navigate, workspace, item, readCapture, resum
   </div>;
   return <>
     <div className="hqd-playback-bar">
-      {choices.length > 1 ? <Select label="Play in flow" size="sm" value={String(index)} title={item.flow.title}
-        onChange={(event) => setIndex(Number(event.currentTarget.value))}>
-        {choices.map(({ flow }, i) => <option key={flow.id} value={String(i)}>{flow.title} · {flow.screens.length} steps</option>)}
-      </Select> : item.saved ? <strong title={item.flow.title}>{item.flow.title}</strong>
+      {picker || (item.saved ? <strong title={item.flow.title}>{item.flow.title}</strong>
         : <SaveWalkthrough item={item} onSaved={() => setSaved(true)} store={{ project: target.project.id, repository,
-          readContent: () => workspace.readContent(target.project), changed: () => workspace.contentEvents.notify(target.project.id) }} />}
+          readContent: () => workspace.readContent(target.project), changed: () => workspace.contentEvents.notify(target.project.id) }} />)}
       {canResume && resume !== undefined && <Button size="sm" onClick={() => {
         dispatch({ type: 'start', screenId: flow.screens[resume]!.id });
         root.current?.querySelector<HTMLElement>('[data-stage]')?.focus({ preventScroll: true });
