@@ -39,7 +39,7 @@ export interface RequestSnapshot {
   readonly continuations: readonly RequestDraft[];
   /** A durable review whose checked input was superseded before replacement. */
   readonly revisionConflict?: ReviewEventId;
-  /** Only the verified concurrent edit during freeze case, never a validation error. */
+  /** A verified competing edit or revision during freeze, never a validation error. */
   readonly freezeConflict?: boolean;
   readonly reviews: readonly ReviewEvent[];
   readonly candidates: readonly ReturnedCandidate[];
@@ -208,7 +208,7 @@ async function revisionInput(base: RevisionBase | null, bytes: Uint8Array | null
 
 /** Verify every transition, including revisions that were themselves replaced before the next freeze. */
 async function checkHistory(storage: StoragePort, records: readonly FreezeRecord[], reviews: readonly ReviewEvent[],
-  candidates: readonly ReturnedCandidate[]): Promise<Revision | null> {
+  candidates: readonly ReturnedCandidate[]): Promise<{ latest: Revision | null; parentRevision: Revision | null }> {
   const packets = new Map(records.map(record => [record.packet.packetId, record]));
   const returned = new Map(candidates.map(candidate => [candidate.candidateId, candidate]));
   const ids = new Set(records.map(record => record.continuation.draftId));
@@ -219,6 +219,7 @@ async function checkHistory(storage: StoragePort, records: readonly FreezeRecord
     throw new ValidationError('history', 'Duplicate packet, draft or review identity.');
   }
   let latest: Revision | null = null;
+  let parentRevision: Revision | null = null;
   for (const event of reviews) {
     if (event.decision !== 'revise') continue;
     const record = packets.get(event.packet.packetId);
@@ -231,6 +232,7 @@ async function checkHistory(storage: StoragePort, records: readonly FreezeRecord
     ids.add(event.revisionDraftId);
     const base = await readRevisionBase(storage, event, candidate, record.continuation.draftId);
     if (record === records.at(-1)) latest = { event, candidate, base };
+    if (record === records.at(-2)) parentRevision = { event, candidate, base };
   }
   for (const [index, record] of records.entries()) {
     const draft = record.consumedDraft;
@@ -238,7 +240,17 @@ async function checkHistory(storage: StoragePort, records: readonly FreezeRecord
       throw new ValidationError('history', 'A frozen draft does not match its originating freeze or review.');
     }
   }
-  return latest;
+  return { latest, parentRevision };
+}
+
+// Freeze and Revise can both commit from the same continuation. Only the
+// immediate CAS successor reconstructed from that exact input proves the race.
+async function matchesCompetingRevision(input: RequestDraft, { event, candidate, base }: Revision,
+  document: { readonly bytes: Uint8Array; readonly revision: number }): Promise<boolean> {
+  if (input.origin !== 'continuation' || !base || base.revision === null
+    || document.revision !== base.revision + 1 || base.input !== await digestOf(input)) return false;
+  const expected = await revisionFor(input, event, candidate);
+  return bytesEqual(document.bytes, canonicalBytes(expected));
 }
 
 /**
@@ -386,20 +398,27 @@ export class RequestStore {
       return list;
     }, [] as HandoffStatus[]);
 
-    const latest = await guard('Request history', () => checkHistory(storage, records, reviews, candidates), null);
+    const { latest, parentRevision } = await guard('Request history', () => checkHistory(storage, records, reviews, candidates),
+      { latest: null, parentRevision: null });
     const head = records.at(-1);
     const consumed = stored && records.find(record => record.consumed.draftId === stored.draftId);
     if (stored && consumed && !sameDraftIdentity(stored, consumed.consumedDraft)) {
       problems.push('The stored draft identity does not match the frozen request.');
     }
+    let competingRevision = false;
     if (stored && !consumed && !linkedToHead(stored, head?.continuation, reviews)) {
-      problems.push('The stored draft does not match its originating freeze or review.');
+      if (!problems.length && head && !latest && document && parentRevision && parentRevision.event.revisionDraftId === stored.draftId) {
+        competingRevision = await guard('Revision', () => matchesCompetingRevision(head.consumedDraft, parentRevision, document), false);
+      }
+      problems.push(competingRevision
+        ? 'Another editor revised the draft during freeze. The saved revision and frozen packet were kept.'
+        : 'The stored draft does not match its originating freeze or review.');
     }
     // Legacy sessions can freeze edits without first flushing them.
     // A divergent versioned draft cannot be classified by its edit count.
-    const freezeConflict = stored && consumed && (document !== undefined || stored.revision >= consumed.consumed.revision)
+    const competingEdit = stored && consumed && (document !== undefined || stored.revision >= consumed.consumed.revision)
       && canonicalize(stored) !== canonicalize(consumed.consumedDraft);
-    if (freezeConflict) {
+    if (competingEdit) {
       problems.push('Another edit was saved during freeze. The saved draft and frozen packet were kept.');
     }
     let readOnly: string | null = problems[0] ?? null;
@@ -454,7 +473,7 @@ export class RequestStore {
       continuations: records.map(record => record.continuation),
       ...(head ? { continuation: head.continuation } : {}),
       ...(revisionConflict ? { revisionConflict } : {}),
-      freezeConflict: Boolean(freezeConflict && consumed === records.at(-1) && problems.length === 1),
+      freezeConflict: problems.length === 1 && (competingRevision || Boolean(competingEdit && consumed === head)),
       ...(draftDocumentRevision === undefined ? {} : { draftDocumentRevision }),
       history: records.map((record) => record.consumedDraft), reviews, candidates, sends, handoff, readOnly, recovered,
     };

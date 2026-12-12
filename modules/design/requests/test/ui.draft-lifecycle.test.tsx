@@ -5,6 +5,7 @@ import { afterEach, expect, test, vi } from 'vitest';
 import { RequestsSection, type RequestsSectionProps } from '../../app/sections/requests/View.tsx';
 import { RequestsWorkbench, type WorkbenchPorts } from '../../app/sections/requests/Workbench.tsx';
 import type { RequestsEnvironment } from '../../app/sections/requests/env.ts';
+import type { DraftDocumentPort } from '../src/contract.ts';
 import { linkOf } from '../src/draft.ts';
 import { CompareSlotFake } from '../ui/RequestsView.tsx';
 import { candidate, draftKeyOf, env, readyDraft } from './fixtures.ts';
@@ -17,8 +18,7 @@ function closePrevented() {
   return event.defaultPrevented;
 }
 
-async function editor(sessionOnly = false, handoff?: RequestsSectionProps['handoff']) {
-  const e = env();
+async function editor(sessionOnly = false, handoff?: RequestsSectionProps['handoff'], e = env()) {
   const { session, requestId } = await readyDraft(e);
   const requests: RequestsEnvironment = {
     store: e.store, clock: e.clock, compareSlot: CompareSlotFake,
@@ -196,6 +196,81 @@ test('Quit can recover edits to the continuation replaced by Revise and then fro
   expect(closePrevented()).toBe(false);
   expect(session.draftBytes()).toEqual(other.draftBytes());
   expect(write).not.toHaveBeenCalled();
+  expect(e.dispatch.calls).toEqual([]);
+});
+
+test('Quit stays guarded when Revise wins during Freeze until the saved revision is explicitly chosen', async () => {
+  const e = env();
+  // This single request starts at document revision one on create.
+  let revision = 1;
+  const draftDocuments: DraftDocumentPort = {
+    async read(key) {
+      const bytes = e.storage.peek('workspace', key);
+      return bytes && { bytes, revision };
+    },
+    async write(key, bytes, expected) {
+      if (expected !== revision) throw Object.assign(new Error('Stale draft'), { kind: 'conflict' });
+      await e.storage.writeDocument('workspace', key, bytes);
+      return ++revision;
+    },
+  };
+  Object.assign(e.storage, { draftDocuments });
+  const copy = vi.fn<(text: string) => Promise<void>>().mockResolvedValue(undefined);
+  const call = vi.fn(async () => { throw new Error('No handoff during draft recovery'); });
+  const { session, view, mount, stored } = await editor(false, {
+    name: 'Fixture', content: vi.fn(), port: { copy, call },
+  }, e);
+  await act(async () => {
+    await session.freeze();
+    session.edit({ type: 'set-intent', intent: 'Shared continuation edit' });
+    await session.flush();
+  });
+  const other = (await e.restart(session.state.requestId)).session;
+  const create = e.storage.createDocument.bind(e.storage);
+  vi.spyOn(e.storage, 'createDocument').mockImplementationOnce(async (ns, key, bytes) => {
+    await other.review(candidate(linkOf(other.state.packets[0]!)), 'revise');
+    return create(ns, key, bytes);
+  });
+  await act(async () => { await session.freeze(); });
+  const local = new TextDecoder().decode(session.draftBytes()!);
+  expect(session.state.packets).toHaveLength(2);
+  expect(closePrevented()).toBe(true);
+  view.unmount();
+  const again = await mount();
+  const review = async () => {
+    fireEvent.click(again.view.getByRole('button', { name: 'Reconcile' }));
+    fireEvent.click(await again.view.findByRole('button', { name: 'Review saved version' }));
+  };
+  const discard = async () => act(async () => {
+    fireEvent.click(again.view.getByRole('button', { name: 'Discard my edits and use saved version' }));
+    await session.flushPending();
+  });
+  await review();
+  expect(again.view.getByRole('dialog').textContent).toContain('This request will remain read-only');
+  fireEvent.click(again.view.getByRole('button', { name: 'Copy local draft' }));
+  await again.view.findByText(/Local draft copied/u);
+  expect(copy.mock.calls).toEqual([[local]]);
+  expect(closePrevented()).toBe(true);
+  // Inspection matches, but the final read reports identical bytes at a later revision.
+  const read = draftDocuments.read;
+  vi.spyOn(draftDocuments, 'read').mockImplementationOnce(read)
+    .mockResolvedValueOnce({ bytes: other.draftBytes()!, revision: revision + 1 });
+  await discard();
+  expect(session.state.draftRecovery).toBeNull();
+  expect(new TextDecoder().decode(session.draftBytes()!)).toBe(local);
+  expect(closePrevented()).toBe(true);
+  await review();
+  await discard();
+  expect(closePrevented()).toBe(false);
+  expect(session.draftBytes()).toEqual(other.draftBytes());
+  expect(stored()).toEqual(other.draftBytes());
+  again.view.unmount();
+  const reopened = await mount();
+  expect(reopened.view.getByText('Opened read-only')).toBeTruthy();
+  expect((reopened.field as HTMLTextAreaElement).disabled).toBe(true);
+  expect(closePrevented()).toBe(false);
+  expect(revision).toBe(5);
+  expect(call).not.toHaveBeenCalled();
   expect(e.dispatch.calls).toEqual([]);
 });
 
