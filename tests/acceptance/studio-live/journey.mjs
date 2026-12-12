@@ -1,11 +1,12 @@
 import assert from 'node:assert/strict';
 import { attachSite, frameGeometry } from './browser.mjs';
 import { digest, fragment, intent, note, projectName, region, route, viewport } from './fixture.mjs';
+import { sizes } from './native-checks.mjs';
 import { displayedImage, readBlob, verifyCapture, verifyComment, verifyLink, verifyRequest } from './readback.mjs';
 
-export const sizes = { 760: { width: 760, height: 560 }, 1440: { width: 1440, height: 900 } };
+export { sizes };
 
-export async function journey({ session, ui, runtime, site, report, step, check, snapshot, evidence }) {
+export async function journey({ session, ui, runtime, site, report, step, check, snapshot, evidence, observer }) {
   const { click, fill, probe, see, shot, wait } = ui;
   const original = report.viewport;
   const appearance = async () => {
@@ -66,7 +67,8 @@ export async function journey({ session, ui, runtime, site, report, step, check,
     await see('Live workbench', `!!document.querySelector('.hqw-workbench .hqw-frame')`);
     await session.settle();
     assert.equal(await session.eval(`document.querySelector('.hqw-review [aria-label="Source"] code')?.textContent`), link.source);
-    return attachSite(session, runtime, site, ui);
+    await snapshot();
+    return attachSite(session, runtime, site, ui, observer);
   });
 
   async function frame(path) {
@@ -81,7 +83,8 @@ export async function journey({ session, ui, runtime, site, report, step, check,
     assert.ok(Math.abs(box.height - box.width * viewport.h / viewport.w) <= 1, 'Distorted frame');
     assert.ok(box.width <= viewport.w && box.height <= viewport.h, 'Upscaled frame');
     assert.ok(Math.abs(parseInt(box.scale, 10) - 100 * box.width / viewport.w) <= 1, 'Scale indicator disagrees with frame');
-    const native = await live.inspect(path);
+    const native = await live.inspect(path, box);
+    assert.deepEqual(await probe(frameGeometry), box, 'Frame moved during native observation');
     report.frames.push({ path, outer: report.viewport, box, native });
     return { box, native };
   }
@@ -214,6 +217,7 @@ export async function journey({ session, ui, runtime, site, report, step, check,
     assert.equal(current.privacy, 'local-unsent');
     for (const expected of ['Not sent', 'No destination chosen yet', site.revision, note]) assert.ok(current.text.includes(expected), expected);
     await live.gone();
+    await observer.empty();
     assert.deepEqual(await snapshot(), stored);
     await centre('#hqr-draft-title');
     await shot('requests-draft');
@@ -226,6 +230,7 @@ export async function journey({ session, ui, runtime, site, report, step, check,
     await session.restart();
     await appearance();
     assert.notEqual(await session.eval('performance.timeOrigin'), before);
+    await observer.empty();
     assert.deepEqual(await snapshot(), stored);
   });
 
@@ -270,6 +275,7 @@ export async function journey({ session, ui, runtime, site, report, step, check,
     const png = Buffer.from(await probe(readBlob, capture.shown.digest));
     assert.equal(digest(png), capture.shown.digest);
     verifyCapture(final, projectId, site, png);
+    await observer.empty();
     site.verify(true);
   });
 }

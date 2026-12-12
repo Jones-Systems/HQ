@@ -15,22 +15,25 @@ import { openRunnerEvidence } from '../evidence-runner.mjs';
 import { createRuntime } from '../runtime.mjs';
 import { controls, diagnosticView, ProductGate } from './browser.mjs';
 import { startSite } from './fixture.mjs';
-import { journey, sizes } from './journey.mjs';
+import { journey } from './journey.mjs';
+import { completedOutcome, sizes } from './native-checks.mjs';
+import { nativeWindow } from './native-window.mjs';
 import { connections, verifyDisconnected, workspace } from './readback.mjs';
 
 function options() {
   const { values } = parseArgs({ options: {
     run: { type: 'boolean' }, head: { type: 'string' }, evidence: { type: 'string' },
     theme: { type: 'string', default: 'light' }, width: { type: 'string', default: '1440' },
+    'diagnose-occlusion': { type: 'boolean', default: false },
   } });
   assert.ok(values.run && /^[0-9a-f]{40}$/.test(values.head) && values.evidence && isAbsolute(values.evidence)
     && Object.hasOwn(sizes, values.width) && ['light', 'dark'].includes(values.theme),
-  'Expected --run --head FULL_SHA --evidence ABSOLUTE_PRIVATE_PARENT [--theme light|dark] [--width 1440|760]');
+  'Expected --run --head FULL_SHA --evidence ABSOLUTE_PRIVATE_PARENT [--theme light|dark] [--width 1440|760] [--diagnose-occlusion]');
   assert.equal(process.version, 'v24.19.0', 'Use the pinned Node version');
   assert.equal(process.cwd(), repo, 'Run from this HQ checkout');
   const parent = resolve(values.evidence);
   assert.ok(!contains(repo, parent) && !contains(parent, repo), 'Keep private evidence outside HQ');
-  return { head: values.head, parent, theme: values.theme, viewport: sizes[values.width] };
+  return { head: values.head, parent, theme: values.theme, viewport: sizes[values.width], diagnostic: values['diagnose-occlusion'] };
 }
 
 function candidate(head) {
@@ -52,7 +55,7 @@ function detail(error) {
   return String(error?.message ?? error).replace(/wss?:\/\/[^\s"']+/g, '<debugger>').replaceAll(repo, '<HQ>').slice(0, 1600);
 }
 
-async function run({ head, parent, theme, viewport }) {
+async function run({ head, parent, theme, viewport, diagnostic }) {
   process.umask(0o077);
   // dev-preview owns userData, HOME and TMPDIR for its child. Do not pass any
   // inherited application settings, proxy overrides, tokens or agent sockets.
@@ -62,6 +65,7 @@ async function run({ head, parent, theme, viewport }) {
   const started = performance.now();
   const report = {
     schema: 'hq.studio-live/v1', startedAt: new Date().toISOString(), platform: process.platform, node: process.version,
+    mode: diagnostic ? 'occlusion-diagnostic-only' : 'native-acceptance',
     head, theme, requestedViewport: viewport, viewport, outcome: 'incomplete', steps: [], actions: [], frames: [], screenshots: [], isolation: [],
   };
   let runtime, session, site, ui, profileId, signal, launchAttempted;
@@ -133,11 +137,12 @@ async function run({ head, parent, theme, viewport }) {
     site?.verify(report.outcome === 'pending-cleanup');
     if (report.buildDigest) assert.equal(inventoryDigest(await collectBuildInventory(repo)), report.buildDigest, 'Build changed');
     if (report.repo) assert.deepEqual(candidate(head), report.repo);
-    if (report.outcome === 'pending-cleanup') report.outcome = signal ? 'cancelled' : 'passed';
+    if (report.outcome === 'pending-cleanup') report.outcome = signal ? 'cancelled' : completedOutcome(report);
   }
   const primary = () => signal ? { code: null, signal } : { code: report.outcome === 'passed' ? 0 : 1, signal: null };
   try {
     console.log('Private evidence', evidence.directory);
+    if (diagnostic) console.log('Occlusion diagnostic only. This run cannot qualify native visibility.');
     await step('Check source, build and scratch', async () => {
       if (process.platform !== 'darwin') throw new ProductGate('HQ enables the production native preview only on macOS');
       await privateDirectory(parent);
@@ -152,11 +157,12 @@ async function run({ head, parent, theme, viewport }) {
     await mkdir(process.env.HOME);
     site = await startSite(runtime);
     report.site = { revision: site.revision, requests: site.requests };
+    const observer = nativeWindow(report, site, diagnostic);
     await step('Launch isolated unpackaged Electron', async () => {
       await emptyScratch();
       check();
       launchAttempted = true;
-      session = await startSession({ repo, mode: 'example', wiki: false, size: viewport, evidenceDir: runtime.root });
+      session = await startSession({ repo, mode: 'example', wiki: false, size: viewport, evidenceDir: runtime.root, nativeWindow: observer });
       assert.equal(dirname(session.runtimeRoot), scratch);
       await privateDirectory(session.runtimeRoot);
       assert.deepEqual(session.info.repo, report.repo);
@@ -167,7 +173,7 @@ async function run({ head, parent, theme, viewport }) {
       assert.ok(report.electron);
       ui = await controls(session, report, evidence, check);
     });
-    await journey({ session, ui, runtime, site, report, step, check, snapshot, evidence });
+    await journey({ session, ui, runtime, site, report, step, check, snapshot, evidence, observer });
     report.console = await session.errors();
     assert.ok(!report.console.entries.some(e => e.level === 'exception'), 'Unhandled renderer exception');
     report.outcome = 'pending-cleanup';
