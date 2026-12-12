@@ -18,7 +18,7 @@ const target = { ...fields('kind path textHash quote prefix suffix'), rect, rect
 const anchor = { ...fields('versionId route state captureDigest'), viewport, scroll: point, target } satisfies Shape;
 const shapes: Record<string, Shape> = {
   'hq.design.project-content/v1': { ...fields('schema projectId updatedAt'), views: [fields('id title kind createdAt')],
-    versions: [{ ...fields('id viewId ordinal label createdAt origin basedOn'), capture: { ...fields('route sourceRevision captureDigest'), viewport }, thumbnail: { ...fields('digest mediaType bytes'), viewport } }],
+    versions: [{ ...fields('id viewId ordinal label createdAt origin basedOn'), capture: { ...fields('route sourceRevision captureDigest capturedAt'), viewport, contentSize: fields('w h'), scroll: point }, thumbnail: { ...fields('digest mediaType bytes'), viewport } }],
     links: [fields('projectId sourceProjectId linkedAt observedRevision')] },
   'hq.design.flow/v1': { ...fields('schema id projectId title platform start'), routes: [{ route: scalar, states: [scalar] }],
     screens: [{ ...fields('id title versionId route state captureDigest'), viewport }],

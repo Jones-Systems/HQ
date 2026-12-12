@@ -145,6 +145,7 @@ export function buildFrame(panel: Panel, runtime: PanelRuntime | undefined, scal
     state: panel.source.kind === 'live-preview' ? panel.source.state : (runtime.capture?.state ?? runtime.version.state),
     viewport: panel.viewport, scroll: capture?.scroll ?? panel.scroll, contentSize: content, scale,
     captureDigest: panel.source.kind === 'static-capture' ? panel.source.captureDigest : null,
+    ...(capture?.scroll ? { imageOrigin: capture.scroll } : {}),
     ...(capture?.capturedAt ? { capturedAt: capture.capturedAt } : {}),
   };
 }

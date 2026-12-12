@@ -79,14 +79,15 @@ export function resolveForDisplay(annotation: AnnotationRef, frame: DisplayFrame
   return { annotation, status: same ? 'exact' : 'reflowed', rects: live.rects, points: [] };
 }
 
-/** Project live document coordinates onto a saved viewport PNG without changing the stored anchor.
- * Drawn marks already use the surface's coordinate system, including Compare's full-content scroll. */
-export function resolveForCapture(annotation: AnnotationRef, frame: SourceFrame): ResolvedAnnotation {
+/** Older viewport images lack an origin. Current images keep document coordinates so their overlay
+ * can apply the recorded scroll once, including when the panel is scrolled independently. */
+export function resolveForCapture(annotation: AnnotationRef, frame: SourceFrame, imageOrigin: Point = frame.scroll): ResolvedAnnotation {
   const { anchor } = annotation;
   if (!sameCapture(anchor, frame)) return { annotation, status: 'other-version', rects: [], points: [] };
   const shown = resolveForDisplay(annotation, frame);
-  if (isMark(anchor.target)) return shown;
-  return { ...shown, rects: shown.rects.map((r) => ({ ...r, x: r.x - anchor.scroll.x, y: r.y - anchor.scroll.y })) };
+  if (isMark(anchor.target) || (anchor.scroll.x === imageOrigin.x && anchor.scroll.y === imageOrigin.y)) return shown;
+  return { ...shown, rects: shown.rects.map((r) => ({ ...r,
+    x: r.x - anchor.scroll.x + imageOrigin.x, y: r.y - anchor.scroll.y + imageOrigin.y })) };
 }
 
 /**

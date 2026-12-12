@@ -85,6 +85,10 @@ describe('saved screen geometry', () => {
       const shown = resolveForCapture(original, frame());
       assert.equal(shown.rects[0]?.y, tool === 'pick' ? 200 : 100);
       assert.equal(original.anchor.scroll.y, 300);
+      const restored = resolveForCapture(original, { ...frame(), scroll: original.anchor.scroll });
+      assert.equal(restored.rects[0]?.y, shown.rects[0]!.y + 300);
+      const panel = resolveForCapture(original, { ...frame(), scroll: { x: 0, y: 60 } }, { x: 0, y: 0 });
+      assert.deepEqual(panel.rects, shown.rects);
       assert.equal(reduce(state, { type: 'reshape', original, target: { kind: 'region', rect: bounds }, frame: frame() }).state, state);
     }
   });

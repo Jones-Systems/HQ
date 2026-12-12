@@ -204,6 +204,7 @@ export function createInteractiveWorkspace(records: WorkspaceRecords | null, req
         if (!nextContent.views.some((view) => view.id === vid)) nextContent = addView(nextContent, { id: vid, title: project.name, kind: 'prototype' }, now);
         return addVersion(nextContent, { id: savedVersion, viewId: vid, label: `Live capture ${capture.route}`.slice(0, 300),
           origin: 'owner-created', capture: { route: capture.route + capture.state, viewport: capture.viewport, captureDigest: capture.captureDigest,
+            contentSize: capture.contentSize, scroll: capture.scroll, capturedAt: capture.capturedAt,
             ...(selected.entry.revision ? { sourceRevision: selected.entry.revision } : {}) },
           ...(thumbnail ? { thumbnail } : {}) }, now);
       });

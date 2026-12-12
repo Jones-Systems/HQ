@@ -159,6 +159,8 @@ export interface OverlayFrame {
   readonly state: string;
   readonly viewport: Viewport;
   readonly scroll: ScrollPosition;
+  /** Document position of the image origin, independent of the panel's scroll. */
+  readonly imageOrigin?: ScrollPosition;
   /** Drawing bounds in document CSS pixels. For legacy captures this is an image-local box. */
   readonly contentSize: ContentSize;
   readonly scale: number;

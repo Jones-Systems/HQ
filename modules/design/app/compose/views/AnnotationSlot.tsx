@@ -52,7 +52,7 @@ function Layer({ controller, tool, adapted }: {
   const snapshot = useSyncExternalStore((listener) => controller.subscribe(listener), () => controller.snapshot, () => controller.snapshot);
   useEffect(() => controller.autosave(), [controller]);
   const { source, overlay, content } = adapted;
-  const resolved = snapshot.editor.document.annotations.map((annotation) => resolveForCapture(annotation, source));
+  const resolved = snapshot.editor.document.annotations.map((annotation) => resolveForCapture(annotation, source, adapted.imageOrigin));
   const locked = snapshot.readOnly || snapshot.save === 'conflict' || snapshot.save === 'unknown';
   return <>
     <AnnotationOverlay key={JSON.stringify([source.versionId, source.captureDigest, overlay.zoom, tool])}

@@ -62,7 +62,7 @@ function fixture(connection?: RunsConnection, previewBookmark?: PreviewBookmarkS
         enteredOpen?.(); if (opening) await opening;
         const { versionId, viewport, url } = params as PreviewParams['open'];
         const start = new URL(url);
-        session = { ...session, versionId, viewport, route: start.pathname + start.search, state: start.hash };
+        session = { ...session, versionId, viewport, contentSize: { w: viewport.w + scroll.x, h: viewport.h + scroll.y }, route: start.pathname + start.search, state: start.hash };
         value = session;
       }
       else if (route === 'navigate') {
@@ -85,7 +85,10 @@ function fixture(connection?: RunsConnection, previewBookmark?: PreviewBookmarkS
     onSelectProject: (project) => selected.push(project), runsConnection: connection });
   return { d, records, workspace, ui: workspace.interactive, calls, selected, stale: () => { stale = true; },
     changeSource: (next: InteractiveCatalogItem) => { selectedItem = next; },
-    scrollTo: (x: number, y: number) => { scroll = { x, y }; },
+    scrollTo: (x: number, y: number) => {
+      scroll = { x, y };
+      session = { ...session, contentSize: { w: session.viewport.w + x, h: session.viewport.h + y } };
+    },
     blockNextNavigation: () => { blockNavigation = true; },
     loseCaptureReply: () => { loseCaptureReply = true; },
     /** The host could not keep a mark the user made and reports it once on the next status read. */
@@ -578,6 +581,11 @@ test('point and reversed region comments save on the captured scroll frame and o
   const { capture, version, session } = f.ui.snapshot();
   assert.ok(capture && version && session);
   assert.equal(captureMatches(capture, { ...session, status: 'crashed' }), false);
+  const saved = await createDesignWorkspace(f.records).readContent({ id: String(entry.sourceProjectId), name: entry.displayName });
+  const metadata = saved.versions.find((item) => String(item.id) === version)?.capture;
+  assert.deepEqual(metadata?.scroll, { x: 11, y: 380 });
+  assert.deepEqual(metadata?.contentSize, capture.contentSize);
+  assert.equal(metadata?.capturedAt, capture.capturedAt);
   const first = await f.ui.comment(version, 'label', [{ x: 20, y: 452 }], 'Tighten this gap');
   const box = await f.ui.comment(version, 'box', [{ x: 301, y: 520 }, { x: 55, y: 401 }], 'Simplify this row');
   assert.ok(first && box);
