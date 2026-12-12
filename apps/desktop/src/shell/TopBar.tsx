@@ -62,7 +62,7 @@ export function TopBar(props: TopBarProps) {
         {/* Settings borrows the reference trail's Back action while the underlying domain stays mounted. */}
         <ReturnPill label={settingsOpen ? DOMAIN_LABELS[domain] : returnLabel} onBack={settingsOpen && props.onCloseSettings ? props.onCloseSettings : props.onBack} />
         {sample
-          ? <span className="shell-sample" title="Session only">Sample</span>
+          ? !project && <span className="shell-sample" title="Session only">Sample</span>
           : <ProjectSwitcher current={props.project} recent={props.recentProjects} fallback={props.fallbackProject} domain={domain}
             hasOpenProject={!!project} onSelect={props.onSelectProject} onBrowse={props.onBrowseProjects} />}
         {project && <button type="button" className="shell-active-project" title={`Browse Design projects · ${project.name}`}
@@ -79,7 +79,7 @@ export function TopBar(props: TopBarProps) {
             <StatusIndicator tone="warning" label="Preferences not saved" />
           </span>
         )}
-        <SourcesStatus onManage={props.onManageSources} />
+        {!sample && <SourcesStatus onManage={props.onManageSources} />}
         {props.search && <div className="shell-command">
           <svg className="shell-icon" viewBox="0 0 24 24" aria-hidden="true">
             <circle cx="10" cy="10" r="6.75" /><path d="m15 15 6 6" />

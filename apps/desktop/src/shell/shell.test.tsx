@@ -82,9 +82,9 @@ it('keeps the open Design project separate from the local or recent menu and pre
   const source = { getSnapshot: () => [], currentId: () => null, subscribe: () => () => {} };
   const store = createObservedStatusStore();
   const select = vi.fn(); const browse = vi.fn();
-  const bar = (project: typeof local) => <DataSourcesProvider store={store}>
+  const bar = (project: typeof local, sampleDestination: string | null = null) => <DataSourcesProvider store={store}>
     <TopBar project={project} recentProjects={[active]} fallbackProject={local} domain="design" destination="review/canvas"
-      design={{ source, activeProject: active, sampleDestination: null }} settingsOpen={false} returnLabel={null}
+      design={{ source, activeProject: active, sampleDestination }} settingsOpen={false} returnLabel={null}
       appearance="system" storageAvailable onBack={vi.fn()} onSelectProject={select} onBrowseProjects={browse}
       onManageSources={vi.fn()} onAppearance={vi.fn()} />
   </DataSourcesProvider>;
@@ -108,6 +108,14 @@ it('keeps the open Design project separate from the local or recent menu and pre
   fireEvent.keyDown(document.activeElement!, { key: 'ArrowDown' });
   fireEvent.keyDown(document.activeElement!, { key: 'Enter' });
   expect(select).toHaveBeenCalledWith(local);
+
+  view.rerender(bar(local, 'projects/projects'));
+  expect(screen.queryByRole('button', { name: /^Data sources/ })).toBeNull();
+  expect(screen.queryByRole('button', { name: 'Local and recent projects' })).toBeNull();
+  expect(screen.getByRole('button', { name: 'Change project (Tideline)' })).toBeTruthy();
+  expect(view.container.querySelector('.shell-sample')).toBeNull();
+  view.rerender(bar(local));
+  expect(screen.getByRole('button', { name: /^Data sources/ })).toBeTruthy();
 });
 
 it('lists the current, recent and fallback projects once, switches only on an explicit pick and says what each domain follows', () => {

@@ -17,6 +17,7 @@ export interface ComponentSurfaceProps {
    * from metadata only. A qualified runner replaces it: the stage host is then left empty for the native overlay.
    */
   readonly held?: ReactNode;
+  readonly illustration?: boolean;
   readonly afterFrame?: ReactNode;
   readonly backdrop?: StageBackdrop;
   /** Side sections can move an unchanged host without resizing it. */
@@ -52,7 +53,7 @@ function WhyHeld({ scripted, reason }: { readonly scripted: boolean; readonly re
  * reports the stage rectangle so the native overlay can follow it. The host element is never transformed while a run
  * exists, because a transform moves the box without a resize event and the overlay would drift.
  */
-export function ComponentSurface({ source, input, runner, motion, held, afterFrame, placementKey, backdrop = 'grid' }: ComponentSurfaceProps) {
+export function ComponentSurface({ source, input, runner, motion, held, illustration, afterFrame, placementKey, backdrop = 'grid' }: ComponentSurfaceProps) {
   const host = useRef<HTMLDivElement>(null);
   const [binding, setBinding] = useState<{ run: ComponentRun; runner: ComponentRunnerPort; source: ComponentSource; input: RenderInput } | null>(null);
   const run = binding !== null && binding.runner === runner && binding.source === source && binding.input === input ? binding.run : null;
@@ -110,8 +111,9 @@ export function ComponentSurface({ source, input, runner, motion, held, afterFra
     </div>
     {afterFrame}
     {phase.kind === 'held' ? <div className="hqc-held" data-held-notice="true">
-      <InlineNotice tone="info" live="off" title="Preview held">
-        Component code runs only in a qualified, isolated runner. Props, variants, tokens and motion stay editable.
+      <InlineNotice tone="info" live="off" title={illustration ? 'Illustration only' : 'Preview held'}>
+        {illustration ? 'Change the controls to update the sample artwork. No component code runs.'
+          : 'Component code runs only in a qualified, isolated runner. Props, variants, tokens and motion stay editable.'}
       </InlineNotice>
       <WhyHeld scripted={scripted} reason={phase.reason} />
     </div> : null}

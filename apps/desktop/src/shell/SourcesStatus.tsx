@@ -51,6 +51,7 @@ export function SourcesStatus({ onManage }: SourcesStatusProps) {
         aria-expanded={open} aria-controls={open ? panelId : undefined} onClick={() => (open ? close(false) : setOpen(true))}>
         <span className={`hq-status hq-status--${summary.tone}`} aria-hidden="true"><span className="hq-status-shape" /></span>
         <span className="shell-chip-label">{label}</span>
+        <span className="shell-chip-short" aria-hidden="true">Sources</span>
         <ShellIcon name="chevron" className="shell-chevron" />
       </button>
       {presence.mounted && (

@@ -197,7 +197,7 @@ function Stage({ selection, larkspurSample, placementKey, input, systems, tokens
     </div>
     {illustration === null && tools}
     <ComponentSurface source={source} input={input} runner={runner} backdrop={backdrop} placementKey={placementKey}
-      afterFrame={illustration !== null && tools}
+      illustration={illustration !== null} afterFrame={illustration !== null && tools}
       held={<HeldBlueprint source={source} variantName={variantName} variantKey={input.variantId ?? '~base'} props={input.props}
         width={width} tokens={used} changes={changes} illustration={illustration} />} />
   </div>;

@@ -42,7 +42,9 @@ export function SectionFrame({ lane, tags, notes = [], fill = false, scope, chil
       {nonReal.map((tag) => <StatusChip key={`${tag.status}:${tag.text}`} tone={tag.status === 'cached' ? 'warning' : 'info'}
         label={tag.status === 'fake' ? 'Example' : tag.status === 'cached' ? 'Cached' : tag.status === 'sample' ? 'Sample workspace' : 'Synthetic'} />)}
       {session.mode === 'sample' && <>
-        <span className="hqd-sample-note" data-hqd-sample-note>Fictional · session only · nothing is saved or sent</span>
+        <span className="hqd-sample-note" data-hqd-sample-note title="Fictional · session only · nothing is saved or sent">
+          <span>Fictional · </span>session only<span> · nothing is saved or sent</span>
+        </span>
         <Button variant="ghost" onClick={session.leaveSample}>Leave sample</Button>
       </>}
       {!header && details.length > 0 && <details className="hqd-about-data">

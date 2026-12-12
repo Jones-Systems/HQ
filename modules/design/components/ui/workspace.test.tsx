@@ -278,7 +278,8 @@ describe('fictional sample illustrations', () => {
     expect(stage.dataset.run).toBe('none');
     expect(stage.querySelector('[data-held-blueprint]')).toBeNull();
     expect(within(stage).getByText('Illustration')).toBeTruthy();
-    expect(view.getByText('Preview held')).toBeTruthy();
+    expect(view.getByText('Illustration only').closest('[data-held-notice]')).toBeTruthy();
+    expect(view.getByText(/No component code runs/)).toBeTruthy();
     const action = figure.querySelector<HTMLElement>('[data-sample-illustration="button"]')!;
     expect(action.textContent).toBe('Continue');
     expect(action.style.borderRadius).toBe('6px');
