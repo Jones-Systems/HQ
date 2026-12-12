@@ -81,6 +81,7 @@ export function mountRequests(Section: ComponentType<RequestsSectionProps>): Com
     const project = useDesignProject(props.context);
     return <SectionFrame lane="Requests" entry="app/sections/requests/View.tsx" tags={[workspace.storageTag]} scope={<ProjectScope project={project} navigate={props.navigate} />}>
       <RequestPicker key={project.id} props={props} mode="requests">{(session, context) => <Section env={workspace.closure.requests} session={session}
+        {...(workspace.handoff ? { handoff: { port: workspace.handoff, name: project.name, content: () => workspace.readContent(project) } } : {})}
         example={!workspace.bridged} focusTitle={context.focusTitle} sourceLabel={context.sourceLabel} onOpenReturned={context.openReturned}
         navigation={{ navigate: (intent) => { if (intent.type === 'open-runs') props.navigate({ nav: 'runs', section: 'connector' }); } }} />}</RequestPicker>
     </SectionFrame>;

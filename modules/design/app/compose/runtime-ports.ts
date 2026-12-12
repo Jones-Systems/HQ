@@ -18,6 +18,7 @@ export interface InteractiveCatalogPort {
 }
 
 export interface DesignRuntimePorts {
+  readonly handoff?: import('../sections/requests/handoff.ts').HandoffPort;
   readonly screenLibrary?: import('@hq/contracts/catalog').ScreenLibraryTransport;
   readonly previewBookmark?: PreviewBookmarkStore;
   readonly documents?: WorkspaceRecords | null;

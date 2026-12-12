@@ -6,10 +6,12 @@ import type { DestinationOffer } from '../../../requests/ui/DraftEditor.tsx';
 import { RequestsView } from '../../../requests/ui/RequestsView.tsx';
 import { SIMULATED_DESTINATION, SIMULATION_LABEL } from '../runs/pipeline.ts';
 import type { RequestsEnvironment } from './env.ts';
+import { ThreadHandoff, type ReviewHost } from './ThreadHandoff.tsx';
 import { ReturnChips } from './ReturnChips.tsx';
 import './request-page.css';
 
 export interface RequestsSectionProps {
+  readonly handoff?: ReviewHost;
   readonly env: RequestsEnvironment;
   readonly session: RequestSession;
   readonly navigation?: NavigationPort;
@@ -29,12 +31,13 @@ const SIMULATION_OFFER: DestinationOffer = {
   note: 'Simulation only: nothing is sent or run. Runs can then simulate returned work for this request.',
 };
 
-export function RequestsSection({ env, session, navigation, example = false, sourceLabel, focusTitle = false, onOpenReturned }: RequestsSectionProps) {
+export function RequestsSection({ env, session, navigation, handoff, example = false, sourceLabel, focusTitle = false, onOpenReturned }: RequestsSectionProps) {
   const state = useSyncExternalStore((listener) => session.subscribe(listener), () => session.state, () => session.state);
   return <section className="hqd-request-section" aria-label="Requests">
+    {handoff && state.draft ? <ThreadHandoff key={state.requestId} host={handoff} session={session} draft={state.draft} /> :
     <div className="hqd-section-notice" role="note"><StatusChip tone="info" label={example ? 'Simulation' : 'Connection'} /><p>{example
       ? `${SIMULATION_LABEL}. Frozen packets can be simulated from Runs.`
-      : 'Prepare a request here. Runs shows the connected destination and requires an explicit confirmation to send.'}</p></div>
+      : 'Prepare a request here. Runs shows the connected destination and requires an explicit confirmation to send.'}</p></div>}
     {state.candidates.length > 0 && <ReturnChips candidates={state.candidates} />}
     <RequestsView session={session} CompareSlot={env.compareSlot} newId={env.newId}
       dispatch={null} navigation={navigation} now={env.clock.now()}

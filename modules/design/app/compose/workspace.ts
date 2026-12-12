@@ -48,6 +48,7 @@ export function createDesignWorkspace(documents: WorkspaceRecords | null, ports:
   // One change feed per composition: every project-content writer notifies it, cached readers subscribe.
   const contentEvents = createProjectContentEvents();
   const closure = createClosureWorkspace(documents, ports.runsConnection, options.storageTag?.text ?? DEVICE_STORAGE_LABEL);
+  const handoff = documents && !options.storageTag ? ports.handoff ?? null : null;
   const projectPreviews = documents && ports.preview && !options.storageTag
     ? createProjectPreviews(documents, ports.sources) : null;
   const activeProject = createActiveProjectStore();
@@ -64,7 +65,7 @@ export function createDesignWorkspace(documents: WorkspaceRecords | null, ports:
     ? createScreenLibrary(ports.screenLibrary, documents, contentEvents) : null;
   if (documents === null) {
     const memory = fake.createFakeWorkspace(contentEvents);
-    return { ...fake, ...memory, closure, interactive, contentEvents, activeProject, tasteQueue, screenLibrary, projectPreviews, retry: (_projectId: string): void => {}, readContent: freshContent(memory.contentFor), bridged: false as const, storageTag: fakeStorageTag };
+    return { ...fake, ...memory, handoff, closure, interactive, contentEvents, activeProject, tasteQueue, screenLibrary, projectPreviews, retry: (_projectId: string): void => {}, readContent: freshContent(memory.contentFor), bridged: false as const, storageTag: fakeStorageTag };
   }
   const bridged = createBridgedWorkspace(documents, { contentEvents, ...options });
   // Enrolled folders are re-read in the background; the example workspace above is never scheduled.
@@ -74,6 +75,6 @@ export function createDesignWorkspace(documents: WorkspaceRecords | null, ports:
   const repositoryFor = async (_project: ProjectContext) => repository;
   // Compare gets the stored capture bytes (the bridged controller has no image port), so versions with provenance can be shown.
   const compareFor = createCaptureAwareCompareFor({ documents, contentEvents, repositoryFor });
-  return { ...bridged, discoveryEnv, compareFor, closure, interactive, activeProject, tasteQueue, screenLibrary, projectPreviews, readContent: freshContent(bridged.contentFor) };
+  return { ...bridged, discoveryEnv, compareFor, handoff, closure, interactive, activeProject, tasteQueue, screenLibrary, projectPreviews, readContent: freshContent(bridged.contentFor) };
 }
 export type DesignWorkspace = ReturnType<typeof createDesignWorkspace>;
