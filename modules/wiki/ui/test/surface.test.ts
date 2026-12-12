@@ -1,12 +1,12 @@
 // The view reads through exactly the seven contract methods and never causes work, network or navigation by itself.
 
 import assert from 'node:assert/strict';
-import { test } from 'node:test';
+import { before, test } from 'node:test';
 import { WIKI_SERVICE_METHODS, type WikiService } from '../../contract/src/index.ts';
 import { createSyntheticService } from '../fixtures/synthetic.ts';
 import { backButton, filterChip, forwardButton, historyButton, historyItems, homeButton, topicsButton } from './chrome.ts';
 import { all, byText, click, one, submit, typeInto } from './render.ts';
-import { launch, spy, trapEgress, validating } from './support.ts';
+import { launch, spy, trapEgress, validating, type Call } from './support.ts';
 
 test('the injected service is exactly the seven read methods', () => {
   assert.deepEqual(Object.keys(createSyntheticService()).sort(), [...WIKI_SERVICE_METHODS].sort());
@@ -44,36 +44,49 @@ async function walkthrough(service: WikiService, log: string[]): Promise<void> {
   await app.unmount();
 }
 
-test('a full walkthrough touches only the seven methods and requests only logical destinations', async () => {
-  const egress = trapEgress();
-  const { service, calls, touched } = spy(sealed(validating(createSyntheticService()).service));
-  const requested: string[] = [];
-  await walkthrough(service, requested);
+let capturedCalls: Call[] = [];
+let capturedTouched = new Set<string>();
+let capturedRequested: string[] = [];
+let capturedEgress: string[] = [];
+let capturedRejected: string[] = [];
 
-  const seven = new Set<string>(WIKI_SERVICE_METHODS);
-  assert.ok([...touched].every((name) => seven.has(name)), `touched: ${[...touched].join(', ')}`);
-  assert.ok(calls.every((call) => seven.has(call.method)));
-  assert.ok(new Set(calls.map((call) => call.method)).size >= 6, 'the walkthrough exercised most of the surface');
-  assert.ok(requested.length > 5);
-  for (const destination of requested) assert.match(destination, /^(home|page\/(bl|appdev)\/[^:]+|search\?q=[^&]+|topics\/(bl|appdev))$/, destination);
-  assert.deepEqual(egress.calls, [], 'no fetch, XHR, WebSocket or window.open');
-  egress.restore();
+before(async () => {
+  const egress = trapEgress();
+  try {
+    const checked = validating(createSyntheticService());
+    const recorded = spy(sealed(checked.service));
+    const requested: string[] = [];
+    await walkthrough(recorded.service, requested);
+    capturedCalls = recorded.calls;
+    capturedTouched = recorded.touched;
+    capturedRequested = requested;
+    capturedEgress = [...egress.calls];
+    capturedRejected = checked.rejected;
+  } finally {
+    egress.restore();
+  }
 });
 
-test('navigating and searching only read: every view-initiated destination is a request, nothing is dispatched elsewhere', async () => {
-  const { service, calls } = spy();
-  const seen: string[] = [];
-  await walkthrough(service, seen);
-  const names = new Set(calls.map((call) => call.method));
+test('a full walkthrough touches only the seven methods and requests only logical destinations', () => {
+  const seven = new Set<string>(WIKI_SERVICE_METHODS);
+  assert.ok([...capturedTouched].every((name) => seven.has(name)), `touched: ${[...capturedTouched].join(', ')}`);
+  assert.ok(capturedCalls.every((call) => seven.has(call.method)));
+  assert.ok(new Set(capturedCalls.map((call) => call.method)).size >= 6, 'the walkthrough exercised most of the surface');
+  assert.deepEqual(capturedRejected, []);
+  assert.ok(capturedRequested.length > 5);
+  for (const destination of capturedRequested) assert.match(destination, /^(home|page\/(bl|appdev)\/[^:]+|search\?q=[^&]+|topics\/(bl|appdev))$/, destination);
+  assert.deepEqual(capturedEgress, [], 'no fetch, XHR, WebSocket or window.open');
+});
+
+test('navigating and searching only read: every view-initiated destination is a request, nothing is dispatched elsewhere', () => {
+  const names = new Set(capturedCalls.map((call) => call.method));
   for (const forbidden of ['refresh', 'reindex', 'fetch', 'pull', 'sync', 'write', 'execute', 'run', 'send', 'dispatch']) assert.equal(names.has(forbidden), false, forbidden);
   assert.equal(typeof (createSyntheticService() as unknown as Record<string, unknown>)['refresh'], 'undefined', 'refresh belongs to the host, not WikiService');
 });
 
-test('requests carry logical keys and queries only', async () => {
-  const { service, calls } = spy();
-  await walkthrough(service, []);
+test('requests carry logical keys and queries only', () => {
   const forbiddenKeys = ['root', 'ref', 'url', 'path', 'argv', 'cwd', 'commit', 'remote'];
-  for (const call of calls) {
+  for (const call of capturedCalls) {
     const request = (call.args[0] ?? {}) as Record<string, unknown>;
     for (const key of forbiddenKeys) assert.equal(key in request, false, `${call.method} carried ${key}`);
   }
