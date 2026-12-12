@@ -203,9 +203,10 @@ export function composeEnrolledCatalog({ call, cache, clock, adapter, readPrevie
       request.signal.throwIfAborted();
       // The registry's local rows are not projected, but a later local generation
       // still supersedes the reader, including on a manual inventory reload.
-      const current = service.getState().catalog.sources[LOCAL_HOST_ID];
-      if (service.readableRoot && current && items.some(item => item?.entry?.hostId === LOCAL_HOST_ID
-        && (item.entry.rootId !== service.readableRoot || (item.generation ?? 0) > current.generation))) {
+      const root = service.readableRoot;
+      const generation = service.getState().catalog.sources[LOCAL_HOST_ID]?.generation;
+      if (root && (generation == null || items.some(item => item?.entry?.hostId === LOCAL_HOST_ID
+        && (item.entry.rootId !== root || (item.generation ?? 0) > generation)))) {
         service.withdrawPreviews();
       }
       generations = result.generations;
