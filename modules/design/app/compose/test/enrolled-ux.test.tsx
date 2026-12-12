@@ -101,6 +101,22 @@ async function click(name: string | RegExp) {
   await act(async () => { fireEvent.click(button(name)); });
 }
 
+it('keeps a new project name and focus when a connected source arrives during entry', async () => {
+  const f = await mount([]);
+  await screen.findByText('No projects yet');
+  await click('New project');
+  const name = await screen.findByRole<HTMLInputElement>('textbox', { name: /Project name/ });
+  name.focus();
+  fireEvent.change(name, { target: { value: 'Keep my draft' } });
+  await f.publish([await source('one')]);
+  await screen.findByRole('button', { name: /Shop on Studio/ });
+  expect(screen.getByRole('textbox', { name: /Project name/ })).toBe(name);
+  expect(name.value).toBe('Keep my draft');
+  expect(document.activeElement).toBe(name);
+  expect(f.select).not.toHaveBeenCalled();
+  expect(f.call).not.toHaveBeenCalled();
+});
+
 it('keeps pairing explicit and reachable from a source and its saved project, even for identical titles', async () => {
   const site = await source('first');
   const f = await mount([site], { saved: true });

@@ -112,6 +112,9 @@ it('finds a real folder before the first save and opens its connected project wi
     </DesignSessionProvider>);
   });
   const connect = await screen.findByRole('button', { name: 'Add & sync' });
+  expect(screen.getByRole('heading', { name: 'Screens ready to add' })).toBeTruthy();
+  expect(screen.queryByText('No projects yet')).toBeNull();
+  expect(screen.getAllByRole('button', { name: 'New project' })).toHaveLength(1);
   expect(session.mode()).toBe('durable');
   expect(memory.writes()).toBe(0);
   fireEvent.click(connect);

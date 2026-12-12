@@ -22,6 +22,8 @@ export interface GalleryViewOptions {
   readonly maxPrefetch?: number;
   /** The host supplies setup once, including when the gallery is empty. */
   readonly folders?: ReactNode;
+  readonly example?: ReactNode;
+  readonly hasCollections?: boolean;
 }
 
 const FRESHNESS_LABELS: Record<FreshnessStatus, string> = {
@@ -272,8 +274,9 @@ export function GalleryView({ controller, snapshot, options = {}, focusTitle = f
   const closeCreate = () => { setCreating(false); opener.current?.focus(); };
   const createSlot = h(ui.Presence, { show: creating, motion: 'collapse', initial: false, className: 'hqp-slot' },
     h('div', { className: 'hqp-slot-body' }, h(NewProjectForm, { controller, onClose: closeCreate })));
+  const readyToAdd = phase === 'empty' && options.hasCollections;
   const newProject = h(ActionButton, {
-    label: 'New project', variant: projects > 0 ? 'secondary' : 'primary', icon: PLUS, expanded: creating, onClick: () => setCreating(!creating), buttonRef: opener,
+    label: 'New project', variant: projects > 0 || readyToAdd ? 'secondary' : 'primary', icon: PLUS, expanded: creating, onClick: () => setCreating(!creating), buttonRef: opener,
   });
   const clearFilters = h('button', { type: 'button', className: 'hq-btn hq-btn--secondary hq-btn--sm', onClick: clear }, 'Clear filters');
   const setup = options.folders ? h('div', { className: `hqp-folders${phase === 'empty' ? ' hqp-folders-empty' : ''}` }, options.folders) : null;
@@ -283,7 +286,7 @@ export function GalleryView({ controller, snapshot, options = {}, focusTitle = f
       total > 0 ? h('span', { className: 'hqp-count', 'aria-label': count(total, 'item') }, String(total)) : null,
       projects > 0 ? h('span', { className: 'hqp-registry', title: registry.provenance.label, 'data-registry': registry.provenance.kind },
         registry.provenance.kind === 'provisional-local' ? 'On this device' : registry.provenance.label) : null),
-    phase === 'empty' ? null : newProject,
+    newProject,
     showFilters ? h('div', { className: 'hqp-filterbar', role: 'search', 'aria-label': 'Filter projects' },
       h('label', { className: 'hqp-search' }, SEARCH,
         h('input', { ref: search, type: 'search', 'aria-label': 'Search projects', value: filters.query, placeholder: 'Search projects', autoComplete: 'off',
@@ -304,7 +307,7 @@ export function GalleryView({ controller, snapshot, options = {}, focusTitle = f
       }
     } },
     header,
-    phase === 'empty' ? null : createSlot,
+    createSlot,
     h(ui.Presence, { show: registry.status === 'error' && phase !== 'error', motion: 'collapse', initial: false },
       h('div', { className: 'hqp-slot-body' }, h(ui.InlineNotice, {
         tone: 'warning', variant: 'bar', title: "Couldn't refresh projects", live: 'polite',
@@ -315,13 +318,19 @@ export function GalleryView({ controller, snapshot, options = {}, focusTitle = f
     phase === 'error' ? h(StatePanel, { title: "Couldn't load your projects", role: 'alert' },
       h('p', null, registry.error ?? 'The project list did not load. Nothing was changed.'),
       h('button', { type: 'button', className: 'hq-btn hq-btn--secondary', onClick: () => void controller.refreshRegistry() }, 'Try again')) : null,
-    phase === 'empty' ? h(StatePanel, { title: 'No projects yet' },
-      h('p', null, 'Create a project to save screens and compare versions.'),
-      newProject, createSlot, setup) : null,
+    phase === 'empty' ? h('section', { className: 'hqp-state hqp-start', 'data-discovered': !!readyToAdd },
+      h('div', { className: 'hqp-start-work' },
+        h('h2', null, readyToAdd ? 'Screens ready to add' : 'No projects yet'),
+        readyToAdd ? null : h('p', null, options.folders
+          ? 'Start a project for a website or blank canvas, or bring in existing screens below.'
+          : 'Create a project to save screens and compare versions.'),
+        setup),
+      options.example) : null,
     phase === 'no-match' ? h(StatePanel, { title: 'No projects match', role: 'status' },
       h('p', null, filters.query.trim() ? 'Try a different name or clear your filters.' : 'Try another source or clear your filters.'), clearFilters) : null,
     filtered && phase === 'ready' ? h('div', { className: 'hqp-filter-status' },
       h('span', { role: 'status' }, `Showing ${shown} of ${total}`), clearFilters) : null,
     phase === 'ready' ? h(GalleryGrid, { controller, snapshot, options, focusKey, setFocusKey }) : null,
-    phase === 'empty' ? null : setup);
+    phase === 'empty' ? null : setup,
+    phase === 'ready' ? options.example : null);
 }

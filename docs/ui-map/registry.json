@@ -5294,6 +5294,10 @@
     {
      "kind": "class",
      "value": "hqp-thumb"
+    },
+    {
+     "kind": "text",
+     "value": "Screens ready to add"
     }
    ],
    "states": [
@@ -5303,7 +5307,8 @@
     "An open preview hides the project content. The exported Switch project selector is outside this composition",
     "Featured and grid layouts load visible covers first. Continue checks up to 16 recent projects against the registry before restoring a choice. Restore checks that the view belongs to the project and the version belongs to the view. It opens no website",
     "Opening a source checks its last verified identity. Apply or cancel a pending capture destination before opening another preview",
-    "The featured cover and grid adapt to available width and text size. Featured artwork uses the thumbnail reader and keeps the original aspect ratio"
+    "The featured cover and grid adapt to available width and text size. Featured artwork uses the thumbnail reader and keeps the original aspect ratio",
+    "An available screen collection leads the empty gallery with Add & sync. New project keeps the same place when source results arrive"
    ],
    "keyboard": [
     "Arrow keys, Home/End and Page Up/Down move among tiles. Enter opens",
@@ -5672,7 +5677,8 @@
     "Cancel keeps the selection. A changed root replaces the Discovery cache and requests a refresh. Refresh can fail after selection. The folder label and catalog freshness are separate signals",
     "Refresh and Forget folder require a root and an idle operation. Forget clears the catalog and leaves files in place. Screen subscriptions have separate roots",
     "Source information shows the root, revision and last successful read when available",
-    "Scan newer complete builds first within the read budget. After Stop syncing, choosing New project reserves a fresh destination and leaves earlier captures alone"
+    "Scan newer complete builds first within the read budget. After Stop syncing, choosing New project reserves a fresh destination and leaves earlier captures alone",
+    "With no enrolled projects or local root, Reload saved sources moves into Repository folders. Failed reads keep retry controls visible"
    ],
    "keyboard": [],
    "shared": [
@@ -6018,7 +6024,8 @@
     "Design starts on the durable workspace. Catalog entries can coexist with the offer. Only an explicit choice loads the fictional Larkspur Tea Co. workspace",
     "The labeled sample has its own in-memory workspace and navigation state across domain switches. It includes screens, flows, board, comparisons, components and references",
     "Native folder selection, saved site links and live preview are outside this sample. Leave sample discards the session and restores the real workspace. Reentry builds a fresh sample",
-    "Buy a tin (mobile) links five saved scenes from Home to Order placed. Find a tea (desktop) connects Home and Shop. These controls navigate fictional storefront captures"
+    "Buy a tin (mobile) links five saved scenes from Home to Order placed. Find a tea (desktop) connects Home and Shop. These controls navigate fictional storefront captures",
+    "On a wide empty gallery a single fictional cover previews the sample without creating it or opening a site"
    ],
    "keyboard": [],
    "shared": [

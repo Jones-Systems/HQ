@@ -7,6 +7,8 @@ import type { DesignSectionProps } from '../../../ui/contract.ts';
 import { ProjectsSection } from '../../../projects/src/index.ts';
 import '../../../projects/src/projects.css';
 import { useDesignSession } from '../design-session.tsx';
+import { SCENES } from '../sample/larkspur.ts';
+import { Pen, supportsCanvas } from '../sample/raster.ts';
 import { DesignWorkspaceContext, useDesignWorkspace } from '../workspace-context.tsx';
 import type { CatalogEntryWithSource } from '../catalog-read-port.ts';
 import { EnrolledSources, SOURCE_NOTE } from './EnrolledSources.tsx';
@@ -26,13 +28,31 @@ const projectsUi: ProjectsUi = { Presence, Skeleton, FieldError, fieldErrorProps
 const NO_SUBSCRIBE = () => () => undefined;
 const NO_SNAPSHOT = () => undefined;
 
-/** With no projects, a way to see what Design looks like with some. It is the session-only sample and says so. */
-function SampleOffer() {
+/** Draw one cover in memory. Only the explicit button builds the sample workspace. */
+function SampleOffer({ cover }: { cover: boolean }) {
   const session = useDesignSession();
+  const mount = useRef<HTMLSpanElement>(null);
+  useEffect(() => {
+    const node = mount.current;
+    if (!node || !supportsCanvas()) return;
+    const scene = SCENES['home-v2'];
+    const pen = new Pen(640, 400, scene.viewport);
+    if (!pen.context) return;
+    scene.draw(pen);
+    const { canvas } = pen.context;
+    node.append(canvas);
+    return () => canvas.remove();
+  }, [cover]);
   if (session.mode === 'sample') return null;
   return <div className="hqp-sample-offer">
-    <Button variant="secondary" onClick={session.enterSample}>Explore the sample workspace</Button>
-    <span>A fictional tea shop with pages, flows and comparisons. It lives in this session only; nothing is saved or sent.</span>
+    <button type="button" className="hqp-example" onClick={session.enterSample}>
+      {cover && <span ref={mount} className="hqp-example-cover" aria-hidden="true" />}
+      <span>Explore the sample workspace</span>
+      <svg aria-hidden="true" width="15" height="15" viewBox="0 0 16 16" stroke="currentColor" fill="none" strokeWidth="1.5">
+        <path d="M2 8h11m-5-5 5 5-5 5" />
+      </svg>
+    </button>
+    <span>Try a walkthrough in a fictional tea shop. Nothing is saved or sent.</span>
   </div>;
 }
 
@@ -104,6 +124,9 @@ function ProjectsViewContent({ context, navigate, surface }: DesignSectionProps)
       {busy && <p role="status">Updating project folders…</p>}
       {error && <p role="alert">{error}</p>}
     </section>;
+  const library = workspace.screenLibrary;
+  const available = useSyncExternalStore(library?.subscribe ?? NO_SUBSCRIBE,
+    () => !!library?.snapshot().collections.length, () => false);
   const registryEmpty = loaded !== undefined && loaded.registry.status === 'ready' && loaded.registry.projects.length === 0;
   const frameTags = !status.enrolled && status.entries > 0 ? [workspace.storageTag, status.tag] : [workspace.storageTag];
   const activeProject = loaded?.active?.record;
@@ -124,22 +147,28 @@ function ProjectsViewContent({ context, navigate, surface }: DesignSectionProps)
     (!status.enrolled || interactiveTarget(item) || workspace.projectPreviews?.destination(item)));
   const hasTargets = choices || (!activeProject && preview.items.some(isProjectWebsite));
   const showSources = preview.session !== null || (hasTargets && (!status.enrolled || connected)) || Boolean(preview.error && interactive.available);
-  const scope = status.enrolled && !preview.session && <EnrolledSources environment={environment} status={status}
+  const emptyCatalog = library && native && !native.roots().length && status.enrolled === 'ready'
+    && !status.localUnavailable && !status.entries && !hasTargets;
+  const refreshPreviews = () => {
+    const current = interactive.snapshot();
+    if (canPreview && !current.session && !current.busy && !current.held) void interactive.refresh();
+  };
+  const scope = status.enrolled && !emptyCatalog && !preview.session && <EnrolledSources environment={environment} status={status}
     onLocalRetry={() => setError(null)}
-    onReload={() => {
-      const current = interactive.snapshot();
-      if (canPreview && !current.session && !current.busy && !current.held) void interactive.refresh();
-    }}>
+    onReload={refreshPreviews}>
     {connected && hasTargets && <Button size="sm" variant="secondary" aria-controls={panelId} onClick={showPreview}>
       {choices && workspace.projectPreviews ? 'Live preview & pairing' : 'Live preview'}
     </Button>}
   </EnrolledSources>;
-  const sampleOffer = registryEmpty ? <SampleOffer /> : null;
-  const sources = workspace.screenLibrary ? <>
-    <ScreenFolders controller={controller} library={workspace.screenLibrary} />
-    {folders && <details className="hqs-repositories"><summary>Repository folders</summary>{folders}</details>}
-    {sampleOffer}
-  </> : sampleOffer || folders ? <>{sampleOffer}{folders}</> : null;
+  const sampleOffer = registryEmpty && session.mode !== 'sample'
+    ? <SampleOffer cover={!available && !status.entries} /> : null;
+  const sources = library ? <>
+    <ScreenFolders controller={controller} library={library} />
+    {folders && <details className="hqs-repositories"><summary>Repository folders</summary>
+      {folders}
+      {emptyCatalog && <EnrolledSources environment={environment} status={status} onReload={refreshPreviews} />}
+    </details>}
+  </> : folders;
   return <SectionFrame lane="T2 projects" entry="projects/src › ProjectsSection" tags={frameTags}
     scope={scope} notes={status.enrolled ? [SOURCE_NOTE] : []}>
     <div hidden={preview.session !== null}>
@@ -155,7 +184,7 @@ function ProjectsViewContent({ context, navigate, surface }: DesignSectionProps)
         openCanvas: () => navigate({ nav: 'review', section: 'canvas' }),
         compare: () => navigate({ nav: 'review', section: 'compare' }),
         ...(workspace.bridged ? { annotate: onVersion('review'), play: onVersion('play'), place: onVersion('place') } : {}),
-      }} gallery={{ folders: sources, onOpenSource: (item, button) => {
+      }} gallery={{ folders: sources, example: sampleOffer, hasCollections: available, onOpenSource: (item, button) => {
         // The tile omits rootId. Its source ID encodes the root, verified by the enrolled projection.
         const rows = readPort.current().filter(row => row.hostId === item.hostId && row.sourceProjectId === item.sourceProjectId);
         const source = rows[0];
