@@ -77,7 +77,7 @@
         "apps/desktop/electron/jones-code",
         "packages/contracts/src/jones-code.ts"
       ],
-      "sha256": "0628bd9b6611c0ad8ae32126743ab3790d247ea69c24519630cb223c3322bac1"
+      "sha256": "add79ca7ce0e36626f0bfc1a58f72cf50bd4bcadcbcfd6e4123b5cafa67397dc"
     },
     {
       "id": "service-config",
@@ -109,7 +109,7 @@
         "modules/wiki/ui/src/session.ts",
         "modules/design/app/compose/project-resume.ts"
       ],
-      "sha256": "45084e34e306ded3732bfe52548df3d9e268af05a0c112623591764ef0363cb9"
+      "sha256": "a4c31b90c6ec36db4701bffe3046628ed11f05556915226397e77384b26dd974"
     },
     {
       "id": "crash-log",
