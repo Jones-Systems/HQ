@@ -31,6 +31,8 @@
 .wv-week-backlog > div, .wv-week-items { min-width: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--hq-space-xs); }
 .wv-week-backlog > div > .hq-btn { justify-self: start; }
 .wv-week-days { container: wv-days / inline-size; min-width: 0; min-height: 0; overflow-y: auto; }
+/* While revealing a saved date, avoid a second scroll adjustment anchored to an earlier day. */
+.wv-week-days[data-following-date] { overflow-anchor: none; }
 .wv-week-days .wv-week-zone {
   display: grid; align-items: start; gap: var(--hq-space-sm); grid-template-columns: minmax(164px, 22%) minmax(0, 1fr);
   border-block-start: 1px solid var(--hq-border); padding: var(--hq-space-xs) var(--hq-space-sm); min-height: 42px;
@@ -81,8 +83,10 @@
   .wv-week .wk-page-head { gap: var(--hq-space-xs) var(--hq-space-sm); }
   .wv-week-board { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); gap: var(--hq-space-xs); }
   .wv-week-backlog { max-block-size: min(32vh, calc(var(--wd-scroll-max, 65vh) * 0.32)); }
+  /* Keep the bottom of the days pane inside the Work viewport when enlarged text wraps the toolbar. */
+  .wv-week-board[data-backlog-empty] { min-height: 128px; }
   .wv-week-board[data-backlog-empty] .wv-week-backlog {
-    grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: var(--hq-space-md); padding-block: var(--hq-space-2xs);
+    grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: var(--hq-space-md); padding-block: var(--hq-space-3xs);
   }
   .wv-week-days .wv-week-zone { padding-block: var(--hq-space-2xs); min-height: 36px; }
 }
