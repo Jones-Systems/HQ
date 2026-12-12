@@ -60,7 +60,7 @@ export function registryUrl(value: unknown, base?: string): string {
 /** Compare URL-canonical hosts, including alternate IPv4 spellings and IPv4-mapped IPv6. */
 export function isJonesLocalAddress(url: URL): boolean {
   const host = url.hostname.replace(/\.+$/u, '');
-  return host === 'localhost' || host.endsWith('.localhost') || host === '0.0.0.0' || /^127\.\d+\.\d+\.\d+$/u.test(host)
+  return ['localhost', 'localhost.localdomain', 'ip6-localhost', 'ip6-loopback'].includes(host) || host.endsWith('.localhost') || host === '0.0.0.0' || /^127\.\d+\.\d+\.\d+$/u.test(host)
     || host === '[::]' || host === '[::1]' || /^\[::(?:ffff:)?7f[\da-f]{2}:[\da-f]{1,4}\]$/u.test(host)
     || host === '[::ffff:0:0]';
 }

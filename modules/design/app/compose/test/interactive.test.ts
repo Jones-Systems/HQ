@@ -184,6 +184,18 @@ test('an external source joins Projects on its first saved capture', async () =>
   assert.equal(String(registered[0]!.id), entry.sourceProjectId);
 });
 
+test('a restored Jones target cannot open a listener on this device, even when paired', () => {
+  const target = (launchUrl: string, sourceKind: string) => interactiveTarget({
+    ...item, project: { id: 'local', name: 'Fixture' },
+    entry: { ...entry, metadata: { ...entry.metadata, sourceKind, launchUrl } },
+  });
+  for (const url of ['http://127.1:3500/', 'https://shop.localhost./', 'https://[::ffff:127.0.0.1]/', 'https://ip6-loopback/']) {
+    assert.equal(target(url, 'jones-project'), null);
+  }
+  assert.equal(target('https://example.org/app', 'jones-project')?.url, 'https://example.org/app');
+  assert.equal(target('http://localhost:3500/', 'manual')?.url, 'http://localhost:3500/');
+});
+
 test('stills, held sources, unsafe URLs and missing capabilities stay unavailable', async () => {
   for (const metadata of [
     { ...entry.metadata, experienceKind: 'stills' }, { ...entry.metadata, launchUrl: 'http://example.com/site' },

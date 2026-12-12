@@ -1,3 +1,4 @@
+import { isJonesLocalAddress } from '../../discovery/src/adapters/jones-projects.ts';
 import type { PreviewBookmarkStore } from './preview-navigation.ts';
 import type { ProjectContext } from '@hq/contracts';
 import type { CatalogEntry, ScreenLibraryTransport } from '@hq/contracts/catalog';
@@ -6,7 +7,7 @@ import type { RunsConnection } from '../sections/runs/env.ts';
 import type { WorkspaceRecords } from '../storage/index.ts';
 
 export interface InteractiveCatalogItem {
-  /** Set only by the local, explicitly saved website binding. */
+  /** Set only from an explicit local link or a verified saved source-to-project pairing. */
   readonly project?: ProjectContext;
   readonly entry: CatalogEntry;
   readonly hostLabel: string;
@@ -16,6 +17,7 @@ export interface InteractiveCatalogItem {
 /** Main supplies enrolled catalogs; listing cannot enroll, launch, clone or dispatch. */
 export interface InteractiveCatalogPort {
   list(): Promise<readonly InteractiveCatalogItem[]>;
+  subscribe?(listener: () => void): () => void;
 }
 
 export interface DesignRuntimePorts {
@@ -36,6 +38,7 @@ export function interactiveTarget(item: InteractiveCatalogItem): { readonly url:
     || ['missing-at-source', 'conflict', 'offline', 'unavailable'].includes(item.freshness)) return null;
   try {
     const url = new URL(metadata.launchUrl);
+    if (metadata.sourceKind === 'jones-project' && isJonesLocalAddress(url)) return null;
     if (url.href.length > 2048 || url.username || url.password) return null;
     if (url.protocol !== 'https:' && !(url.protocol === 'http:' && ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname))) return null;
     return { url: url.href, kind };

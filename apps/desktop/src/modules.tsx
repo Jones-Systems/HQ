@@ -27,7 +27,17 @@ export const { designDomain, designReferenceReads } = createDesignComposition({
     call: jonesTransport.call.bind(jonesTransport), copy: (text: string) => navigator.clipboard.writeText(text),
   } } : {}),
   preview: desktopPreview, runsConnection: jonesConnection.connection, onSelectProject: selectDesktopProject,
-  sources: { async list() { const result = await window.hqServices?.sources?.call('list', {}); if (!result?.ok) throw Error('Project sources unavailable'); return result.value; } },
+  sources: {
+    async list() {
+      const result = await window.hqServices?.sources?.call('list', {});
+      if (!result?.ok) throw Error('Project sources unavailable');
+      return result.value;
+    },
+    subscribe(listener) {
+      window.addEventListener('hq-sources-changed', listener);
+      return () => window.removeEventListener('hq-sources-changed', listener);
+    },
+  },
 }, { projectFirst: true });
 
 export { DOMAIN_LABELS } from './domain-metadata';
