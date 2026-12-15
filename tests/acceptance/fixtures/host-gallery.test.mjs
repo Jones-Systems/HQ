@@ -4,7 +4,7 @@ import { access, mkdtemp, realpath, rm, statfs, writeFile } from 'node:fs/promis
 import { hostname } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { createRuntime, until } from '../runtime.mjs';
+import { createRuntime } from '../runtime.mjs';
 import { bindHostGallery } from './host-gallery.mjs';
 import { startGallery } from './remote-gallery.mjs';
 import { validateHostBundle } from './host-gallery-evidence.mjs';
@@ -23,12 +23,30 @@ for (const outcome of ['success', 'failure', 'SIGTERM']) {
       const evidence = evidenceParent;
       const child = runtime.spawn(process.execPath, [join(here, 'host-gallery.mjs'), '--serve', runtime.root, evidence], { stdio: ['pipe', 'pipe', 'pipe'] });
       let output = '', errors = '';
-      child.stdout.on('data', data => { output += data; });
       child.stderr.on('data', data => { errors += data; });
-      const ready = await until(() => {
-        if (child.exitCode !== null || child.launchError) throw new Error(`Host fixture exited: ${errors}`);
-        return output.includes('\n') && JSON.parse(output.split('\n')[0]);
-      }, 'host ready');
+      const ready = await new Promise((resolve, reject) => {
+        let settled = false;
+        const done = (fn, value) => {
+          if (settled) return;
+          settled = true;
+          clearTimeout(timer);
+          child.off('close', onExit);
+          child.off('error', onExit);
+          fn(value);
+        };
+        const timer = setTimeout(() => done(reject, new Error('Timed out: host ready')), 20000);
+        const onExit = () => done(reject, new Error(`Host fixture exited: ${errors}`));
+        child.stdout.on('data', data => {
+          output += data;
+          if (!settled && output.includes('\n')) {
+            try { done(resolve, JSON.parse(output.split('\n')[0])); }
+            catch (error) { done(reject, error); }
+          }
+        });
+        child.once('close', onExit);
+        child.once('error', onExit);
+        if (child.exitCode !== null || child.launchError) onExit();
+      });
       assert.equal(ready.event, 'ready');
       assert.equal(ready.pid, child.pid);
       assert.equal(ready.pgid, child.pid, 'runtime.spawn owns a detached process group');

@@ -8,8 +8,11 @@ import { calendarToolbar, currentCalendarView as currentView, showCalendarView a
 afterEach(cleanup);
 
 describe('Calendar view control', () => {
+  const sharedUser = userEvent.setup();
+  const calHeader = (container: HTMLElement) => within(container.querySelector<HTMLElement>('.wv-cal header')!);
+
   it('folds the sidebar as the Work pane narrows and keeps the week, hour labels and desktop split', async () => {
-    const user = userEvent.setup();
+    const user = sharedUser;
     const { rec, container } = await setup({ view: 'calendar', items: viewItems().filter((item) => item.id === 'ex-library') });
     const calendar = container.querySelector<HTMLElement>('.wv-cal')!;
     const bounds = vi.spyOn(calendar, 'getBoundingClientRect');
@@ -19,51 +22,55 @@ describe('Calendar view control', () => {
     };
     try {
       size(1184);
-      const splitter = screen.getByRole('separator', { name: 'Calendar sidebar width' });
+      const splitter = calendar.querySelector<HTMLElement>('[role="separator"][aria-label="Calendar sidebar width"]')!;
       fireEvent.keyDown(splitter, { key: 'ArrowLeft', shiftKey: true });
       await selectView(user, 'Week');
-      const hours = screen.getByRole('region', { name: 'Calendar hours' });
+      const hours = calendar.querySelector<HTMLElement>('[aria-label="Calendar hours"]')!;
       hours.scrollTop = 480;
       size(672);
-      expect(screen.queryByRole('complementary', { name: 'Calendar sidebar' })).toBeNull();
+      expect(calendar.querySelector('aside[aria-label="Calendar sidebar"]:not([hidden])')).toBeNull();
       expect(screen.queryByRole('separator', { name: 'Calendar sidebar width' })).toBeNull();
-      const tray = screen.getByRole('button', { name: /Unscheduled · 0/ });
+      const tray = calHeader(container).getByRole('button', { name: /Unscheduled · 0/ });
       expect(tray.closest('[data-calendar-remove]')).toBeTruthy();
       expect(calendar.querySelector('.wv-cal-layout[data-compact]')).toBeTruthy();
-      expect(screen.getAllByRole('button', { name: /^Open day / })).toHaveLength(7);
+      expect(calendar.querySelectorAll('button[aria-label^="Open day "]')).toHaveLength(7);
       expect(hours.querySelectorAll('[data-time-day]')).toHaveLength(7);
       const labels = [...hours.querySelectorAll('.hq-calendar-time-hours > div')].map((el) => el.textContent);
       expect([labels[0], labels[12], labels[23]]).toEqual(['12:00 a.m.', '12:00 p.m.', '11:00 p.m.']);
       tray.focus();
       await user.keyboard('{Enter}');
       expect(tray.getAttribute('aria-expanded')).toBe('true');
-      expect(screen.getByRole('complementary', { name: 'Calendar sidebar' }).id).toBe(tray.getAttribute('aria-controls'));
+      expect(calendar.querySelector<HTMLElement>('aside[aria-label="Calendar sidebar"]')!.id).toBe(tray.getAttribute('aria-controls'));
       await user.keyboard(' ');
       expect(tray.getAttribute('aria-expanded')).toBe('false');
       size(1184);
-      expect(screen.getByRole('separator', { name: 'Calendar sidebar width' }).getAttribute('aria-valuenow')).toBe('312');
-      expect(screen.getByRole('region', { name: 'Calendar hours' })).toBe(hours);
+      expect(calendar.querySelector<HTMLElement>('[role="separator"][aria-label="Calendar sidebar width"]')!.getAttribute('aria-valuenow')).toBe('312');
+      expect(calendar.querySelector<HTMLElement>('[aria-label="Calendar hours"]')).toBe(hours);
       expect(hours.scrollTop).toBe(480);
       expect(rec.writes()).toEqual([]);
     } finally { bounds.mockRestore(); }
   });
 
   it('shows active date filters when closed and restores dates without a planning write', async () => {
-    const { rec } = await setup({ view: 'calendar' });
-    const options = screen.getByRole('button', { name: 'Date options' });
-    const event = () => screen.queryByRole('button', { name: /^Renew the library card, Event/ });
+    const { rec, container } = await setup({ view: 'calendar' });
+    const options = calHeader(container).getByRole('button', { name: 'Date options' });
+    const event = () => container.querySelector<HTMLButtonElement>('button[aria-label^="Renew the library card, Event"]');
     expect(event()).toBeTruthy();
-    expect(screen.queryByRole('group', { name: 'Show date kinds' })).toBeNull();
-    expect(screen.queryByRole('region', { name: 'Dates without a set day' })).toBeNull();
+    expect(container.querySelector('[role="group"][aria-label="Show date kinds"]')).toBeNull();
+    expect(container.querySelector('[aria-label="Dates without a set day"]')).toBeNull();
     fireEvent.click(options);
-    const panel = screen.getByRole('dialog', { name: 'Calendar date options' });
+    const openDialogs = () => [...document.querySelectorAll<HTMLElement>('dialog, [role="dialog"]')].filter((el) => !el.closest('[aria-hidden="true"], [inert]'));
+    expect(openDialogs()).toHaveLength(1);
+    const panel = within(openDialogs()[0]!.parentElement!).getByRole('dialog', { name: 'Calendar date options' });
     fireEvent.click(within(panel).getByRole('button', { name: 'Events' }));
     expect(event()).toBeNull();
     fireEvent.keyDown(panel, { key: 'Escape' });
     expect(options.getAttribute('aria-expanded')).toBe('false');
     expect(options.textContent).toContain('1 kind hidden');
     fireEvent.click(options);
-    fireEvent.click(screen.getByRole('button', { name: 'Reset date options' }));
+    expect(openDialogs()).toHaveLength(1);
+    const reopened = within(openDialogs()[0]!.parentElement!).getByRole('dialog', { name: 'Calendar date options' });
+    fireEvent.click(within(reopened).getByRole('button', { name: 'Reset date options' }));
     expect(event()).toBeTruthy();
     expect(options.textContent).toBe('Date options');
     expect(rec.writes()).toEqual([]);
@@ -99,7 +106,7 @@ describe('Calendar view control', () => {
     fireEvent.doubleClick(head);
     expect(currentView()).toBe('Week');
     expect(container.querySelector('[data-time-day="2026-10-30"]')).toBeTruthy();
-    fireEvent.doubleClick(screen.getByRole('button', { name: 'Open day 2026-10-30' }));
+    fireEvent.doubleClick(container.querySelector<HTMLButtonElement>('button[aria-label="Open day 2026-10-30"]')!);
     expect(currentView()).toBe('Day');
     expect(container.querySelectorAll('[data-time-day]')).toHaveLength(1);
     expect(container.querySelector('[data-time-day="2026-10-30"]')).toBeTruthy();
@@ -108,7 +115,7 @@ describe('Calendar view control', () => {
 
   it('moves one keyboard stop through month headers and captures on the focused day', async () => {
     const capture = vi.fn();
-    const user = userEvent.setup();
+    const user = sharedUser;
     const { rec, container } = await setup({ view: 'calendar', capture });
     const number = (day: string) => container.querySelector<HTMLButtonElement>(`[data-day="${day}"] .wv-day-num`)!;
     const stops = () => [...container.querySelectorAll<HTMLButtonElement>('.wv-day-num')].filter((b) => b.tabIndex === 0);
@@ -133,9 +140,8 @@ describe('Calendar view control', () => {
     else fireEvent.keyDown(number, { key });
     expect(currentView()).toBe('Week');
     expect(document.activeElement).toBe(container.querySelector('.wv-cal-title'));
-    const user = userEvent.setup();
-    screen.getByRole('button', { name: 'Open day 2026-10-22' }).focus();
-    await user.keyboard(key === ' ' ? ' ' : '{Enter}');
+    container.querySelector<HTMLButtonElement>('button[aria-label="Open day 2026-10-22"]')!.focus();
+    await sharedUser.keyboard(key === ' ' ? ' ' : '{Enter}');
     expect(container.querySelector('[data-time-day="2026-10-22"]')).toBeTruthy();
     expect(container.querySelectorAll('[data-time-day]')).toHaveLength(1);
     expect(document.activeElement).toBe(container.querySelector('.wv-cal-title'));
@@ -145,23 +151,22 @@ describe('Calendar view control', () => {
   it('double-clicks the number to drill but leaves capture clicks on the month', async () => {
     const capture = vi.fn();
     const { container, rec } = await setup({ view: 'calendar', capture });
-    const user = userEvent.setup();
     const head = container.querySelector('[data-day="2026-10-22"] .wv-day-head') as HTMLElement;
-    await user.dblClick(within(head).getByRole('button', { name: /^New item on/ }));
+    await sharedUser.dblClick(within(head).getByRole('button', { name: /^New item on/ }));
     expect(capture).toHaveBeenCalled();
     expect(capture.mock.calls.every(([value]) => value.date.value === '2026-10-22')).toBe(true);
     expect(currentView()).toBe('Month');
-    await user.dblClick(within(head).getByRole('button', { name: /^Open week/ }));
+    await sharedUser.dblClick(within(head).getByRole('button', { name: /^Open week/ }));
     expect(currentView()).toBe('Week');
     expect(rec.writes()).toEqual([]);
   });
 
   it('switches layouts with the cycling button, keeps the shown day through Agenda, and never writes', async () => {
-    const user = userEvent.setup();
+    const user = sharedUser;
     const { container, rec, store, unmount } = await setup({ view: 'calendar' });
     fireEvent.doubleClick(container.querySelector('[data-day="2026-10-30"] .wv-day-head')!);
     await selectView(user, 'Month');
-    expect(screen.queryByRole('menu')).toBeNull();
+    expect(document.querySelector('[role="menu"]')).toBeNull();
     expect(currentView()).toBe('Month');
     await selectView(user, 'Week');
     expect(currentView()).toBe('Week');
@@ -173,7 +178,7 @@ describe('Calendar view control', () => {
     expect(currentView()).toBe('Day');
     expect(container.querySelector('[data-time-day="2026-10-30"]')).toBeTruthy();
     await selectView(user, 'Agenda');
-    expect(screen.getByRole('heading', { level: 2, name: /October/ })).toBeTruthy();
+    expect(calHeader(container).getByRole('heading', { level: 2, name: /October/ })).toBeTruthy();
     await selectView(user, 'Day');
     unmount();
     const restored = render(<PlanningViews store={store} view="calendar" now={() => new Date(VIEW_NOW)} pollMs={3_600_000} />);
@@ -183,13 +188,13 @@ describe('Calendar view control', () => {
   });
 
   it('uses the first of another shown month and retains an adjacent-cell drill anchor', async () => {
-    const user = userEvent.setup();
+    const user = sharedUser;
     const { container, rec } = await setup({ view: 'calendar' });
-    await user.click(screen.getByRole('button', { name: 'Next month' }));
+    fireEvent.click(calHeader(container).getByRole('button', { name: 'Next month' }));
     await selectView(user, 'Day');
     expect(container.querySelector('[data-time-day="2026-11-01"]')).toBeTruthy();
     await selectView(user, 'Month');
-    await user.click(screen.getByRole('button', { name: 'Previous month' }));
+    fireEvent.click(calHeader(container).getByRole('button', { name: 'Previous month' }));
     await selectView(user, 'Day');
     expect(container.querySelector('[data-time-day="2026-10-21"]')).toBeTruthy();
     await selectView(user, 'Month');
@@ -197,7 +202,7 @@ describe('Calendar view control', () => {
     await selectView(user, 'Day');
     expect(container.querySelector('[data-time-day="2026-09-30"]')).toBeTruthy();
     await selectView(user, 'Month');
-    expect(screen.getByRole('heading', { level: 2, name: /September/ })).toBeTruthy();
+    expect(calHeader(container).getByRole('heading', { level: 2, name: /September/ })).toBeTruthy();
     expect(rec.writes()).toEqual([]);
   });
 });

@@ -8,7 +8,7 @@ const crypto = require('node:crypto');
 const { evaluateUnresolvedProcesses, hqSigningIdentifier, signatureClass } = require('../state.cjs');
 const { rootCodeHashes, fileHashes, codeDirectoryHashes } = require('../code-hash.cjs');
 const { atomicWrite, transactionPaths, receiptOf } = require('../contract.cjs');
-const { fixture, identity } = require('./fixtures.cjs');
+const { fixture, identity, fastFs } = require('./fixtures.cjs');
 
 // Synthetic signing claims only; none of these names a real foreign program.
 const FOREIGN = 'com.example.synthetic-daemon';
@@ -300,7 +300,7 @@ test('writer exclusion clears platform and third-party certificate code only wit
   await atomicWrite(path.join(retained.record.stateRoot, 'history', `${operationId}.json`), {
     schemaVersion: 1, installationId: retained.record.installationId, targetPath: retained.record.targetPath, operationId,
     ...transactionPaths(retained.record, operationId), prior: { kind: 'legacy' },
-  });
+  }, { fs: fastFs });
   retained.processes.set(904, unresolved(904, csops.certificate));
   await assert.rejects(exclude(retained), refused('recovery-required', 'hold', 'legacy', 'certificate'));
 

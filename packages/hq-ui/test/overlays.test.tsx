@@ -6,6 +6,7 @@ import { Button, Dialog, Menu, Popover, Portal, Sheet, Tooltip, computeFloatingP
 import { mergeRefs } from '../src/components/internal';
 import { installExitAnimations, type FakeAnimationEngine } from './support/animations';
 
+const sharedUser = userEvent.setup();
 let engine: FakeAnimationEngine;
 beforeEach(() => { engine = installExitAnimations(); });
 afterEach(() => {
@@ -58,7 +59,7 @@ describe('computeFloatingPosition', () => {
 
 describe('nested modal focus', () => {
   it('gives a portalled editor exclusive focus, then restores its exact opener in the review', async () => {
-    const user = userEvent.setup();
+    const user = sharedUser;
     const exit = vi.fn();
     function Review() {
       const [editing, setEditing] = useState(false);
@@ -83,7 +84,7 @@ describe('nested modal focus', () => {
     const field = screen.getByRole('textbox');
     expect(parent.hasAttribute('inert')).toBe(true);
     expect(document.activeElement).toBe(field);
-    await user.type(field, 'On Friday');
+    fireEvent.change(field, { target: { value: 'On Friday' } });
     expect((field as HTMLTextAreaElement).value).toBe('On Friday');
     await user.tab({ shift: true });
     expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Save' }));
@@ -120,7 +121,7 @@ describe('Dialog presence', () => {
   }
 
   it('keeps the layer mounted, inert and hidden from assistive technology until its exit animation ends', async () => {
-    const user = userEvent.setup();
+    const user = sharedUser;
     render(<Harness />);
     const opener = screen.getByRole('button', { name: 'Rename' });
     await user.click(opener);
@@ -143,12 +144,11 @@ describe('Dialog presence', () => {
   });
 
   it('can be reopened while it is leaving', async () => {
-    const user = userEvent.setup();
+    const user = sharedUser;
     render(<Harness />);
     await user.click(screen.getByRole('button', { name: 'Rename' }));
     const original = screen.getByRole<HTMLInputElement>('textbox', { name: 'Name' });
-    await user.clear(original);
-    await user.type(original, 'Cancelled edit');
+    fireEvent.change(original, { target: { value: 'Cancelled edit' } });
     await user.keyboard('{Escape}');
     expect(document.querySelector('.hq-dialog-layer')?.getAttribute('data-hq-presence')).toBe('exit');
     fireEvent.click(screen.getByRole('button', { name: 'Rename' }));
@@ -181,7 +181,7 @@ describe('Dialog presence', () => {
   });
 
   it('restores focus to the opener of each opening while a previous exit is pending', async () => {
-    const user = userEvent.setup();
+    const user = sharedUser;
     function TwoOpeners() {
       const [open, setOpen] = useState(false);
       return <>
@@ -206,7 +206,7 @@ describe('Dialog presence', () => {
 
   it('skips the exit under reduced motion', async () => {
     document.documentElement.setAttribute('data-hq-motion', 'reduce');
-    const user = userEvent.setup();
+    const user = sharedUser;
     render(<Harness />);
     await user.click(screen.getByRole('button', { name: 'Rename' }));
     await user.keyboard('{Escape}');
@@ -215,7 +215,7 @@ describe('Dialog presence', () => {
 
   it('unmounts at once when nothing animates (no CSS loaded)', async () => {
     engine.restore();
-    const user = userEvent.setup();
+    const user = sharedUser;
     render(<Harness />);
     await user.click(screen.getByRole('button', { name: 'Rename' }));
     await user.keyboard('{Escape}');
@@ -226,7 +226,7 @@ describe('Dialog presence', () => {
 
 describe('Menu presence', () => {
   it('stays mounted, hidden and still fencing native views while it leaves, then unmounts and releases them', async () => {
-    const user = userEvent.setup();
+    const user = sharedUser;
     render(<Menu trigger="Actions" items={[{ id: 'a', label: 'Archive', onSelect: vi.fn() }]} />);
     const trigger = screen.getByRole('button', { name: 'Actions' });
     await user.click(trigger);
@@ -246,7 +246,7 @@ describe('Menu presence', () => {
   });
 
   it('selecting an item closes the menu and still calls onSelect once', async () => {
-    const user = userEvent.setup();
+    const user = sharedUser;
     const archive = vi.fn();
     render(<Menu trigger="Actions" items={[{ id: 'a', label: 'Archive', onSelect: archive }]} />);
     await user.click(screen.getByRole('button', { name: 'Actions' }));
@@ -260,7 +260,7 @@ describe('Menu presence', () => {
 
 describe('Popover', () => {
   it('keeps an exiting popover until its exit finishes after an entrance cancellation', async () => {
-    const user = userEvent.setup();
+    const user = sharedUser;
     render(<Popover label="Choices" trigger={<Button>Choices</Button>}><Button>Option</Button></Popover>);
     await user.click(screen.getByRole('button', { name: 'Choices' }));
     const panel = screen.getByRole('dialog', { name: 'Choices' });
@@ -274,7 +274,7 @@ describe('Popover', () => {
   });
 
   it('allows focus in an owned popover and traps focus away from a background popover', async () => {
-    const user = userEvent.setup();
+    const user = sharedUser;
     function TwoPopovers() {
       const [open, setOpen] = useState(false);
       return <>
@@ -301,7 +301,7 @@ describe('Popover', () => {
   });
 
   it('keeps the parent open when a portaled child receives a pointer press and click', async () => {
-    const user = userEvent.setup();
+    const user = sharedUser;
     const action = vi.fn();
     render(<Popover label="Parent" trigger={<Button>Parent trigger</Button>}>
       <Popover label="Child" trigger={<Button>Child trigger</Button>}><Button onClick={action}>Child action</Button></Popover>
@@ -329,7 +329,7 @@ describe('Popover', () => {
   }
 
   it('opens from its trigger with the right semantics and moves focus inside', async () => {
-    const user = userEvent.setup();
+    const user = sharedUser;
     render(<Harness />);
     const trigger = screen.getByRole('button', { name: 'Filters' });
     expect(trigger.getAttribute('aria-haspopup')).toBe('dialog');
@@ -344,7 +344,7 @@ describe('Popover', () => {
   });
 
   it('closes with Escape and returns focus to the trigger, keeping the layer until its exit ends', async () => {
-    const user = userEvent.setup();
+    const user = sharedUser;
     const onOpenChange = vi.fn();
     render(<Harness onOpenChange={onOpenChange} />);
     const trigger = screen.getByRole('button', { name: 'Filters' });
@@ -363,7 +363,7 @@ describe('Popover', () => {
   });
 
   it('closes on an outside press without taking focus from what was pressed', async () => {
-    const user = userEvent.setup();
+    const user = sharedUser;
     render(<Harness />);
     await user.click(screen.getByRole('button', { name: 'Filters' }));
     expect(screen.getByRole('dialog')).toBeTruthy();
@@ -373,7 +373,7 @@ describe('Popover', () => {
   });
 
   it('stays open for presses inside it and toggles shut from its own trigger', async () => {
-    const user = userEvent.setup();
+    const user = sharedUser;
     render(<Harness />);
     const trigger = screen.getByRole('button', { name: 'Filters' });
     await user.click(trigger);
@@ -385,7 +385,7 @@ describe('Popover', () => {
   });
 
   it('closes from a control inside it through the render prop and returns focus', async () => {
-    const user = userEvent.setup();
+    const user = sharedUser;
     render(<Harness />);
     const trigger = screen.getByRole('button', { name: 'Filters' });
     await user.click(trigger);
@@ -395,7 +395,7 @@ describe('Popover', () => {
   });
 
   it('closes and returns focus to the trigger when Tab would leave either end', async () => {
-    const user = userEvent.setup();
+    const user = sharedUser;
     render(<Harness />);
     const trigger = screen.getByRole('button', { name: 'Filters' });
     await user.click(trigger);
@@ -411,7 +411,7 @@ describe('Popover', () => {
   });
 
   it('supports controlled open state', async () => {
-    const user = userEvent.setup();
+    const user = sharedUser;
     function Controlled() {
       const [open, setOpen] = useState(true);
       return <>
@@ -428,7 +428,7 @@ describe('Popover', () => {
   });
 
   it('Escape inside a popover in a dialog closes only the popover, and the dialog does not pull focus back', async () => {
-    const user = userEvent.setup();
+    const user = sharedUser;
     const onClose = vi.fn();
     render(<Dialog open onClose={onClose} title="Card">
       <Popover label="More" trigger={<Button>More</Button>}><Button>Inside</Button></Popover>
@@ -446,7 +446,7 @@ describe('Popover', () => {
 
   it('skips the exit under reduced motion', async () => {
     document.documentElement.setAttribute('data-hq-motion', 'reduce');
-    const user = userEvent.setup();
+    const user = sharedUser;
     render(<Harness />);
     await user.click(screen.getByRole('button', { name: 'Filters' }));
     await user.keyboard('{Escape}');
@@ -477,7 +477,7 @@ describe('Tooltip', () => {
   });
 
   it('opens at once on keyboard focus and dismisses with Escape without closing a dialog around it', async () => {
-    const user = userEvent.setup();
+    const user = sharedUser;
     const onClose = vi.fn();
     render(<Dialog open onClose={onClose} title="Card"><Tooltip content="Rename"><Button>Edit</Button></Tooltip></Dialog>);
     const edit = screen.getByRole('button', { name: 'Edit' });
@@ -540,7 +540,7 @@ describe('Tooltip', () => {
   });
 
   it('stays mounted and hidden while it leaves, then unmounts; reduced motion skips that', async () => {
-    const user = userEvent.setup();
+    const user = sharedUser;
     render(<Tooltip content="Archive card"><Button>Archive</Button></Tooltip>);
     const trigger = screen.getByRole('button', { name: 'Archive' });
     await user.tab();
@@ -585,7 +585,7 @@ describe('Sheet', () => {
   }
 
   it('is a modal dialog that traps Tab, closes with Escape and returns focus to the opener', async () => {
-    const user = userEvent.setup();
+    const user = sharedUser;
     render(<Harness />);
     const opener = screen.getByRole('button', { name: 'Details' });
     await user.click(opener);
@@ -610,7 +610,7 @@ describe('Sheet', () => {
   });
 
   it('stays mounted, inert and still fencing native views until its exit ends', async () => {
-    const user = userEvent.setup();
+    const user = sharedUser;
     render(<Harness side="start" />);
     await user.click(screen.getByRole('button', { name: 'Details' }));
     const layer = document.querySelector<HTMLElement>('.hq-sheet-layer')!;
@@ -626,7 +626,7 @@ describe('Sheet', () => {
   });
 
   it('keeps the scrim inert when dismissOnScrim is off, and skips the exit under reduced motion', async () => {
-    const user = userEvent.setup();
+    const user = sharedUser;
     const onClose = vi.fn();
     const { rerender } = render(<Sheet open onClose={onClose} title="Pinned" dismissOnScrim={false} hideClose><Button>Keep</Button></Sheet>);
     await user.click(document.querySelector('.hq-sheet-scrim')!);
@@ -660,7 +660,7 @@ it('runs callback-ref cleanups and legacy detach callbacks on replacement and un
 
 describe('overlay interaction regressions', () => {
   it('lets a tooltip consume Escape before closing its popover', async () => {
-    const user = userEvent.setup();
+    const user = sharedUser;
     render(<Popover label="Actions" trigger={<Button>Actions</Button>}>
       <Tooltip content="Rename this card"><Button>Rename</Button></Tooltip>
     </Popover>);

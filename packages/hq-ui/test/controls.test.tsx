@@ -4,6 +4,8 @@ import { createRef, useState } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { Checkbox, Chip, Kbd, RadioGroup, SegmentedControl, Select, Switch, TextArea, TextField } from '../src';
 
+const sharedUser = userEvent.setup();
+
 afterEach(cleanup);
 
 describe('TextField', () => {
@@ -41,7 +43,7 @@ describe('TextField', () => {
   });
 
   it('shows busy as aria-busy plus a decorative spinner and stays editable', async () => {
-    const user = userEvent.setup();
+    const user = sharedUser;
     const onChange = vi.fn();
     const { container } = render(<TextField label="Slug" busy onChange={onChange} />);
     const input = screen.getByRole('textbox', { name: 'Slug' });
@@ -52,7 +54,7 @@ describe('TextField', () => {
   });
 
   it('exposes disabled and read-only through the native attributes and the wrapper', async () => {
-    const user = userEvent.setup();
+    const user = sharedUser;
     const { container, rerender } = render(<TextField label="Owner" disabled defaultValue="Ada" />);
     const input = screen.getByRole('textbox', { name: 'Owner' }) as HTMLInputElement;
     expect(input.disabled).toBe(true);
@@ -85,7 +87,7 @@ describe('TextField', () => {
   });
 
   it('renders a textarea with multiline and through TextArea, sharing the same states', async () => {
-    const user = userEvent.setup();
+    const user = sharedUser;
     const { container } = render(<><TextField label="Notes" multiline rows={3} error="Too long" /><TextArea label="Summary" busy /></>);
     const notes = screen.getByRole('textbox', { name: 'Notes' });
     expect(notes.tagName).toBe('TEXTAREA');
@@ -111,7 +113,7 @@ describe('Select', () => {
   });
 
   it('changes value from the keyboard path and reports it', async () => {
-    const user = userEvent.setup();
+    const user = sharedUser;
     const onChange = vi.fn();
     render(<Select label="Priority" options={options} defaultValue="low" onChange={(event) => onChange(event.target.value)} />);
     await user.selectOptions(screen.getByRole('combobox', { name: 'Priority' }), 'high');
@@ -147,7 +149,7 @@ describe('Select', () => {
 
 describe('Checkbox', () => {
   it('toggles with Space, reports it, and keeps a label-based name', async () => {
-    const user = userEvent.setup();
+    const user = sharedUser;
     const onChange = vi.fn();
     render(<Checkbox label="Notify me" onChange={(event) => onChange(event.target.checked)} />);
     const box = screen.getByRole('checkbox', { name: 'Notify me' }) as HTMLInputElement;
@@ -161,7 +163,7 @@ describe('Checkbox', () => {
   });
 
   it('supports controlled use', async () => {
-    const user = userEvent.setup();
+    const user = sharedUser;
     function Controlled() {
       const [checked, setChecked] = useState(false);
       return <Checkbox label="Archive" checked={checked} onChange={(event) => setChecked(event.target.checked)} />;
@@ -179,7 +181,7 @@ describe('Checkbox', () => {
   });
 
   it('read-only stays focusable and exposes aria-readonly but cannot change', async () => {
-    const user = userEvent.setup();
+    const user = sharedUser;
     const onChange = vi.fn();
     const { container } = render(<Checkbox label="Locked" readOnly defaultChecked onChange={onChange} />);
     const box = screen.getByRole('checkbox', { name: 'Locked' }) as HTMLInputElement;
@@ -194,7 +196,7 @@ describe('Checkbox', () => {
   });
 
   it('disabled is skipped by Tab and unchanged by clicks', async () => {
-    const user = userEvent.setup();
+    const user = sharedUser;
     const onChange = vi.fn();
     const { container } = render(<><Checkbox label="Off" disabled onChange={onChange} /><button type="button">Next</button></>);
     expect(container.querySelector('.hq-choice')?.getAttribute('data-disabled')).toBe('true');
@@ -223,7 +225,7 @@ describe('Checkbox', () => {
 
 describe('Switch', () => {
   it('is a switch that Space toggles and that reports the new value', async () => {
-    const user = userEvent.setup();
+    const user = sharedUser;
     const onCheckedChange = vi.fn();
     render(<Switch label="Sync" onCheckedChange={onCheckedChange} />);
     const toggle = screen.getByRole('switch', { name: 'Sync' }) as HTMLInputElement;
@@ -237,7 +239,7 @@ describe('Switch', () => {
   });
 
   it('busy ignores toggling, stays focusable and shows a spinner in the thumb', async () => {
-    const user = userEvent.setup();
+    const user = sharedUser;
     const onCheckedChange = vi.fn();
     const { container } = render(<Switch label="Sync" busy onCheckedChange={onCheckedChange} />);
     const toggle = screen.getByRole('switch', { name: 'Sync' }) as HTMLInputElement;
@@ -252,7 +254,7 @@ describe('Switch', () => {
   });
 
   it('read-only stays focusable and cannot change; disabled is skipped', async () => {
-    const user = userEvent.setup();
+    const user = sharedUser;
     const onCheckedChange = vi.fn();
     render(<><Switch label="Pinned" readOnly defaultChecked onCheckedChange={onCheckedChange} /><Switch label="Gone" disabled /></>);
     const pinned = screen.getByRole('switch', { name: 'Pinned' }) as HTMLInputElement;
@@ -268,7 +270,7 @@ describe('Switch', () => {
   });
 
   it('describes itself and supports controlled use', async () => {
-    const user = userEvent.setup();
+    const user = sharedUser;
     function Controlled() {
       const [on, setOn] = useState(true);
       return <Switch label="Dark mode" description="Follows the system by default." checked={on} onChange={(event) => setOn(event.target.checked)} />;
@@ -301,7 +303,7 @@ describe('RadioGroup', () => {
   });
 
   it('moves choice and focus with arrows, wrapping and skipping disabled, and Home/End', async () => {
-    const user = userEvent.setup();
+    const user = sharedUser;
     const onValueChange = vi.fn();
     render(<RadioGroup label="Greek" options={options} defaultValue="a" onValueChange={onValueChange} />);
     const [alpha, , gamma] = screen.getAllByRole('radio') as HTMLInputElement[];
@@ -324,7 +326,7 @@ describe('RadioGroup', () => {
   });
 
   it('horizontal orientation exposes it and keeps arrow navigation', async () => {
-    const user = userEvent.setup();
+    const user = sharedUser;
     render(<RadioGroup label="Layout" orientation="horizontal" options={[{ value: 'x', label: 'X' }, { value: 'y', label: 'Y' }]} defaultValue="x" />);
     expect(screen.getByRole('radiogroup', { name: 'Layout' }).getAttribute('aria-orientation')).toBe('horizontal');
     await user.tab();
@@ -333,7 +335,7 @@ describe('RadioGroup', () => {
   });
 
   it('supports controlled values and pointer selection', async () => {
-    const user = userEvent.setup();
+    const user = sharedUser;
     function Controlled() {
       const [value, setValue] = useState('a');
       return <RadioGroup label="Greek" options={options} value={value} onValueChange={setValue} />;
@@ -345,7 +347,7 @@ describe('RadioGroup', () => {
   });
 
   it('read-only keeps focus movement but never changes the choice', async () => {
-    const user = userEvent.setup();
+    const user = sharedUser;
     const onValueChange = vi.fn();
     render(<RadioGroup label="Greek" options={options} defaultValue="a" readOnly onValueChange={onValueChange} />);
     expect(screen.getByRole('radiogroup').getAttribute('aria-readonly')).toBe('true');
@@ -358,7 +360,7 @@ describe('RadioGroup', () => {
   });
 
   it('disabled removes every radio from the tab order', async () => {
-    const user = userEvent.setup();
+    const user = sharedUser;
     render(<><RadioGroup label="Greek" options={options} disabled /><button type="button">After</button></>);
     expect(screen.getByRole('radiogroup').getAttribute('aria-disabled')).toBe('true');
     await user.tab();
@@ -402,7 +404,7 @@ describe('SegmentedControl', () => {
   });
 
   it('arrows move choice and focus together, wrapping and skipping disabled; Home and End jump', async () => {
-    const user = userEvent.setup();
+    const user = sharedUser;
     const onValueChange = vi.fn();
     render(<SegmentedControl label="Calendar view" options={options} defaultValue="week" onValueChange={onValueChange} />);
     await user.tab();
@@ -422,7 +424,7 @@ describe('SegmentedControl', () => {
   });
 
   it('selects on click, moves the thumb index, and supports controlled use', async () => {
-    const user = userEvent.setup();
+    const user = sharedUser;
     function Controlled() {
       const [value, setValue] = useState('day');
       return <SegmentedControl label="Range" options={options} value={value} onValueChange={setValue} />;
@@ -435,7 +437,7 @@ describe('SegmentedControl', () => {
   });
 
   it('a disabled option cannot be chosen and a disabled group is out of the tab order', async () => {
-    const user = userEvent.setup();
+    const user = sharedUser;
     const onValueChange = vi.fn();
     const { rerender } = render(<SegmentedControl label="Range" options={options} defaultValue="day" onValueChange={onValueChange} />);
     await user.click(screen.getByRole('radio', { name: 'Month' }));
@@ -481,7 +483,7 @@ describe('Chip', () => {
   });
 
   it('filter chips are toggle buttons reporting aria-pressed', async () => {
-    const user = userEvent.setup();
+    const user = sharedUser;
     const onSelectedChange = vi.fn();
     const { rerender } = render(<Chip variant="filter" selected={false} onSelectedChange={onSelectedChange}>Mine</Chip>);
     const chip = screen.getByRole('button', { name: 'Mine' });
@@ -498,7 +500,7 @@ describe('Chip', () => {
   });
 
   it('disabled filter chips do not toggle', async () => {
-    const user = userEvent.setup();
+    const user = sharedUser;
     const onSelectedChange = vi.fn();
     render(<Chip variant="filter" selected={false} disabled onSelectedChange={onSelectedChange}>Mine</Chip>);
     await user.click(screen.getByRole('button', { name: 'Mine' }));
@@ -506,7 +508,7 @@ describe('Chip', () => {
   });
 
   it('removable chips have a named remove button that answers click, Delete and Backspace', async () => {
-    const user = userEvent.setup();
+    const user = sharedUser;
     const onRemove = vi.fn();
     render(<Chip variant="removable" onRemove={onRemove}>Design</Chip>);
     const remove = screen.getByRole('button', { name: 'Remove Design' });
@@ -520,7 +522,7 @@ describe('Chip', () => {
   });
 
   it('removable chips honour removeLabel, a non-text label fallback and disabled', async () => {
-    const user = userEvent.setup();
+    const user = sharedUser;
     const onRemove = vi.fn();
     render(<><Chip variant="removable" onRemove={onRemove} removeLabel="Drop tag">Tag</Chip><Chip variant="removable" onRemove={onRemove} disabled><b>Bold</b></Chip></>);
     expect(screen.getByRole('button', { name: 'Drop tag' })).toBeTruthy();

@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -35,19 +35,6 @@ const EXPORT: DesignFailureContext = { section: 'taste', operation: 'taste.expor
 const GENERAL: TasteScope = { kind: 'general' };
 const SCHEMA = 'hq.design.taste-journal/v1';
 
-const roots: string[] = [];
-const hosts: Host[] = [];
-afterEach(async () => {
-  for (const host of hosts.splice(0).reverse()) await host.close();
-  await Promise.all(roots.splice(0).map((root) => rm(root, { recursive: true, force: true })));
-});
-
-async function emptyStoreRoot(): Promise<string> {
-  const root = await mkdtemp(join(tmpdir(), 'hq-taste-host-'));
-  roots.push(root);
-  return root;
-}
-
 function ipc(host: Host): DesignServiceTransport {
   return {
     async call(route, params) {
@@ -57,10 +44,22 @@ function ipc(host: Host): DesignServiceTransport {
   };
 }
 
-function open(root: string, options: { readonly readOnly?: boolean } = {}) {
-  const host = createDesignHost(() => openDesignStorage({ root, ...options }));
-  hosts.push(host);
-  return { host, documents: createBridgeWorkspaceDocuments(ipc(host)) };
+async function withStore(run: (ctx: {
+  root: string;
+  open: (options?: { readonly readOnly?: boolean }) => { host: Host; documents: ReturnType<typeof createBridgeWorkspaceDocuments> };
+}) => Promise<void>) {
+  const root = await mkdtemp(join(tmpdir(), 'hq-taste-host-'));
+  const hosts: Host[] = [];
+  const open = (options: { readonly readOnly?: boolean } = {}) => {
+    const host = createDesignHost(() => openDesignStorage({ root, ...options }));
+    hosts.push(host);
+    return { host, documents: createBridgeWorkspaceDocuments(ipc(host)) };
+  };
+  try { await run({ root, open }); }
+  finally {
+    for (const host of hosts.splice(0).reverse()) await host.close();
+    await rm(root, { recursive: true, force: true });
+  }
 }
 
 function clientFor(documents: TasteDocumentPort, project = A): TasteClientPort {
@@ -107,10 +106,9 @@ async function failure(promise: Promise<unknown>) {
   throw new Error('Expected a rejection');
 }
 
-describe('Taste journal through the real design host', () => {
-  it('survives closing and reopening the host, extends from where it left off, and replays idempotently', async () => {
-    const root = await emptyStoreRoot();
-    const first = open(root);
+describe.concurrent('Taste journal through the real design host', () => {
+  it('survives closing and reopening the host, extends from where it left off, and replays idempotently', () => withStore(async ({ open }) => {
+    const first = open();
     const writer = clientFor(first.documents);
     const general = rating('general-a', A, GENERAL, 5);
     const project = rating('project-a', A, { kind: 'project', projectId: A }, 3);
@@ -126,7 +124,7 @@ describe('Taste journal through the real design host', () => {
     expect(afterClose).toBeInstanceOf(TasteUnavailableError);
     expect(classifyDesignError(afterClose, LOAD)).toMatchObject({ kind: 'unavailable', outcome: 'no-effect', recovery: 'retry' });
 
-    const second = open(root);
+    const second = open();
     const reopened = clientFor(second.documents);
     const view = await reopened.snapshot(A);
     expect(view.journal).toMatchObject({ state: 'open', head: { seq: 2 } });
@@ -146,26 +144,24 @@ describe('Taste journal through the real design host', () => {
     expect(extended?.revision).toBe(3);
     expect(jsonlOf(extended?.value).startsWith(jsonlOf(written?.value))).toBe(true);
     await second.host.close();
-    expect((await clientFor(open(root).documents).snapshot(A)).journal).toMatchObject({ state: 'open', head: { seq: 3 } });
-  });
+    expect((await clientFor(open().documents).snapshot(A)).journal).toMatchObject({ state: 'open', head: { seq: 3 } });
+  }));
 
-  it('keeps two projects’ general ratings of a reused version ID apart across a reopen', async () => {
-    const root = await emptyStoreRoot();
-    const first = open(root);
+  it('keeps two projects’ general ratings of a reused version ID apart across a reopen', () => withStore(async ({ open }) => {
+    const first = open();
     expect((await clientFor(first.documents, A).submit(rating('general-a', A, GENERAL, 5))).status).toBe('appended');
     expect((await clientFor(first.documents, B).submit(rating('general-b', B, GENERAL, 1))).status).toBe('appended');
     await first.host.close();
-    const view = await clientFor(open(root).documents, B).snapshot(B);
+    const view = await clientFor(open().documents, B).snapshot(B);
     expect(view.assessments.map(({ assessmentId: id, subject }) => [id, subject.id])).toEqual([
       ['general-a', qualifySubjectId(A, SHARED)], ['general-b', qualifySubjectId(B, SHARED)],
     ]);
     expect(view.general.sample.count).toBe(2);
     expect(view.general.summaries[0]).toMatchObject({ count: 2, mean: 3 });
-  });
+  }));
 
-  it('rejects a save that lost the revision compare-and-set as a typed conflict and keeps the winner', async () => {
-    const root = await emptyStoreRoot();
-    const { documents } = open(root);
+  it('rejects a save that lost the revision compare-and-set as a typed conflict and keeps the winner', () => withStore(async ({ open }) => {
+    const { documents } = open();
     // Window B read the empty journal before window A saved.
     const staleRead = await stored(documents);
     expect(staleRead).toBeNull();
@@ -191,11 +187,10 @@ describe('Taste journal through the real design host', () => {
     // Nothing was retried for the loser. After reading the new journal, its explicit replay appends once.
     expect((await clientFor(documents, B).submit(loser)).status).toBe('appended');
     expect((await stored(documents))?.revision).toBe(2);
-  });
+  }));
 
-  it('refuses every taste key except the journal, for reads, writes and listing, and creates nothing', async () => {
-    const root = await emptyStoreRoot();
-    const { host, documents } = open(root);
+  it('refuses every taste key except the journal, for reads, writes and listing, and creates nothing', () => withStore(async ({ open }) => {
+    const { host, documents } = open();
     for (const key of ['design/taste/other', 'design/taste/journal.v1/x', 'design/taste/journal.v2', 'design/taste/', 'design/taste/journal.v1/../x']) {
       expect(await host.call('doc.get', { key })).toEqual({ ok: false, kind: 'invalid' });
       expect(await host.call('doc.put', { key, value: { schema: SCHEMA, jsonl: '' } })).toEqual({ ok: false, kind: 'invalid' });
@@ -214,11 +209,10 @@ describe('Taste journal through the real design host', () => {
       .toEqual({ ok: false, kind: 'invalid' });
     expect(await stored(documents)).toBeNull();
     expect(await documents.listDocuments('design/projects/')).toEqual([]);
-  });
+  }));
 
-  it('opens a journal saved by a newer schema read-only on every path, and leaves it as stored', async () => {
-    const root = await emptyStoreRoot();
-    const { documents } = open(root);
+  it('opens a journal saved by a newer schema read-only on every path, and leaves it as stored', () => withStore(async ({ open }) => {
+    const { documents } = open();
     const future = { schema: 'hq.design.taste-journal/v2', jsonl: '', synthetic: 'a field this build does not know' };
     await documents.putDocument(TASTE_JOURNAL_KEY, future, { expectedRevision: null });
     const client = clientFor(documents);
@@ -232,29 +226,27 @@ describe('Taste journal through the real design host', () => {
       expect(classifyDesignError(error, context)).toMatchObject(readOnly);
     }
     expect(await stored(documents)).toMatchObject({ revision: 1, value: future });
-  });
+  }));
 
-  it('opens a read-only store for reading and refuses a save as read-only', async () => {
-    const root = await emptyStoreRoot();
-    const first = open(root);
+  it('opens a read-only store for reading and refuses a save as read-only', () => withStore(async ({ open }) => {
+    const first = open();
     expect((await clientFor(first.documents).submit(rating('general-a', A, GENERAL, 5))).status).toBe('appended');
     const written = await stored(first.documents);
     await first.host.close();
 
-    const readOnly = open(root, { readOnly: true });
+    const readOnly = open({ readOnly: true });
     const client = clientFor(readOnly.documents);
     expect((await client.snapshot(A)).journal).toMatchObject({ state: 'open', head: { seq: 1 } });
     const error = await failure(client.submit(rating('general-a-2', A, GENERAL, 2, 'general-a')));
     expect(error).toBeInstanceOf(TasteReadOnlyError);
     expect(classifyDesignError(error, SAVE)).toMatchObject({ kind: 'read-only', outcome: 'no-effect', reason: 'store-read-only' });
     expect(await stored(readOnly.documents)).toEqual(written);
-  });
+  }));
 
-  it('rejects a save that would outgrow the host cap as a full journal, keeps the stored journal and stays readable', async () => {
+  it('rejects a save that would outgrow the host cap as a full journal, keeps the stored journal and stays readable', () => withStore(async ({ open }) => {
     // The client names the cap itself, because the host answers an oversized put with a bare refusal.
     expect(MAX_JOURNAL_DOCUMENT_BYTES).toBe(DESIGN_VALUE_CAP);
-    const root = await emptyStoreRoot();
-    const { documents } = open(root);
+    const { documents } = open();
     const document = await nearlyFullJournal();
     expect(Buffer.byteLength(JSON.stringify(document))).toBeLessThanOrEqual(DESIGN_VALUE_CAP);
     await documents.putDocument(TASTE_JOURNAL_KEY, document, { expectedRevision: null });
@@ -269,11 +261,10 @@ describe('Taste journal through the real design host', () => {
     expect(await stored(documents)).toEqual(before);
     expect((await client.snapshot(A)).journal).toMatchObject({ state: 'open' });
     expect((await client.exportProfile({ scope: GENERAL, includeNotes: true, includeCounterevidence: false })).digest).toMatch(/^[0-9a-f]{64}$/);
-  });
+  }));
 
-  it('rejects a request the host refuses as invalid, not as a full journal, without writing it', async () => {
-    const root = await emptyStoreRoot();
-    const { documents } = open(root);
+  it('rejects a request the host refuses as invalid, not as a full journal, without writing it', () => withStore(async ({ open }) => {
+    const { documents } = open();
     // The transport pads a small document past the cap. The journal itself is small, so this is a refused request, not a full journal.
     const oversized: TasteDocumentPort = { ...documents, putDocument: (key, value, options) =>
       documents.putDocument(key, { ...value, padding: 'x'.repeat(2_100_000) } as never, options) };
@@ -281,11 +272,10 @@ describe('Taste journal through the real design host', () => {
     expect(error).toBeInstanceOf(TasteInvalidInputError);
     expect(classifyDesignError(error, SAVE)).toMatchObject({ kind: 'invalid', outcome: 'no-effect' });
     expect(await stored(documents)).toBeNull();
-  });
+  }));
 
-  it('keeps a damaged journal’s verified prefix readable, refuses saves and exports, and repairs nothing', async () => {
-    const root = await emptyStoreRoot();
-    const { documents } = open(root);
+  it('keeps a damaged journal’s verified prefix readable, refuses saves and exports, and repairs nothing', () => withStore(async ({ open }) => {
+    const { documents } = open();
     expect((await clientFor(documents).submit(rating('general-a', A, GENERAL, 5))).status).toBe('appended');
     const good = await stored(documents);
     const damaged = { schema: SCHEMA, jsonl: `${jsonlOf(good?.value)}{interrupted` };
@@ -300,13 +290,12 @@ describe('Taste journal through the real design host', () => {
     expect(error).toBeInstanceOf(TasteJournalFaultError);
     expect(classifyDesignError(error, EXPORT)).toMatchObject({ kind: 'corrupt', outcome: 'no-effect', reason: 'incomplete-tail' });
     expect((await stored(documents))?.value).toEqual(damaged);
-  });
+  }));
 
-  it('refuses a client bound to another project before reading anything', async () => {
-    const root = await emptyStoreRoot();
-    const { documents } = open(root);
+  it('refuses a client bound to another project before reading anything', () => withStore(async ({ open }) => {
+    const { documents } = open();
     const error = await failure(clientFor(documents, A).snapshot(B));
     expect(error).toBeInstanceOf(TasteProjectBindingError);
     expect(classifyDesignError(error, LOAD)).toMatchObject({ kind: 'stale', reason: 'project-binding' });
-  });
+  }));
 });

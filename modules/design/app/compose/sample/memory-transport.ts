@@ -24,7 +24,7 @@ export function createMemoryTransport(): MemoryTransport {
   const streams = new Map<string, { seq: number; payload: unknown; clientEventId: string | undefined }[]>();
   const calls: DesignServiceRoute[] = [];
   let writes = 0;
-  const clone = <T>(value: T): T => structuredClone(value);
+  const clone = <T>(value: T): T => value instanceof Uint8Array ? new Uint8Array(value) as T : structuredClone(value);
   const ok = <R extends DesignServiceRoute>(value: unknown): DesignStorageResult<DesignServiceValues[R]> => ({ ok: true, value: clone(value) as DesignServiceValues[R] });
 
   const transport: DesignServiceTransport = {

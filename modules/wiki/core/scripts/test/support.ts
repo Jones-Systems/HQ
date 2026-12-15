@@ -4,6 +4,7 @@
 
 import { spawn } from 'node:child_process';
 import { after } from 'node:test';
+import { runCli } from '../cli.ts';
 import { createProcessTracker, closeOwnedProcesses } from '../processes.ts';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -59,6 +60,17 @@ export function runTool(args: readonly string[], options: ToolOptions = {}): Pro
     child.on('error', () => { void owner.close().then(() => reject(new Error('synthetic tool failed to start')), reject); });
     child.on('close', (code) => { void owner.close().then(() => resolve({ code, stdout: Buffer.concat(out).toString('utf8'), stderr: Buffer.concat(err).toString('utf8') }), reject); });
   });
+}
+
+/** Run the CLI entry directly in-process and collect its exit code and output. */
+export async function runToolInProcess(args: readonly string[]): Promise<ToolRun> {
+  let stdout = '';
+  let stderr = '';
+  const code = await runCli(args, {
+    stdout: (text) => { stdout += text; },
+    stderr: (text) => { stderr += text; },
+  });
+  return { code, stdout, stderr };
 }
 
 export function writeJson(path: string, value: unknown): string {
@@ -178,10 +190,10 @@ export async function indexInProcess(input: Record<string, unknown>): Promise<In
 }
 
 /** The commit, object ids and values of every page of the synthetic profiles, read through the real host. */
-export async function privateStrings(profiles: readonly Record<string, unknown>[]): Promise<Set<string>> {
+export async function privateStrings(profiles: readonly Record<string, unknown>[], preindexed?: readonly Indexed[]): Promise<Set<string>> {
   const found = new Set<string>();
-  for (const input of profiles) {
-    const { profile, host, snapshot } = await indexInProcess(input);
+  const indexed = preindexed ?? await Promise.all(profiles.map((input) => indexInProcess(input)));
+  for (const { profile, host, snapshot } of indexed) {
     // Page extensions are generic configuration (and `.md` is part of the table's row labels), not corpus data.
     for (const value of [profile.gitDir, profile.expectedRemote, profile.ref, profile.rootPrefix, ...Object.values(profile.fieldMappings).flat()]) {
       if (typeof value === 'string' && value !== '') found.add(value);

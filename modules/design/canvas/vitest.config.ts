@@ -9,5 +9,5 @@ import { defineConfig } from 'vitest/config';
 export default defineConfig({
   cacheDir: fileURLToPath(new URL('../../../.t3/cache/design-canvas', import.meta.url)),
   root: fileURLToPath(new URL('.', import.meta.url)),
-  test: { include: ['test/view/**/*.test.tsx'], environment: 'node' },
+  test: { include: ['test/view/**/*.test.tsx'], environment: 'happy-dom', isolate: false },
 });

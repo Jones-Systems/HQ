@@ -391,7 +391,9 @@ describe('large accepted PNGs get a deterministic thumbnail in the same atomic i
   type Op = DesignServiceParams['import.commit']['ops'][number];
   const blobsOf = (ops: readonly Op[]) => ops.filter((op): op is Extract<Op, { op: 'put-blob' }> => op.op === 'put-blob');
   const dimensions = (bytes: Uint8Array) => { const view = new DataView(bytes.buffer, bytes.byteOffset); return [view.getUint32(16), view.getUint32(20)]; };
-  const large = (name: string, seed = 1, width = 900, height = 600): Picked => ({ name, mediaType: 'image/png', bytes: largeImportPng(seed, width, height) });
+  const large = (name: string, seed = 1, width = 900, height = 600): Picked => ({
+    name, mediaType: 'image/png', bytes: largeImportPng(seed, width, height, { cache: seed === 1 && width === 900 && height === 600 }),
+  });
   const thumbnailOf = (ops: readonly Op[], source: Uint8Array) => blobsOf(ops).filter((op) => op.digest !== sha(source));
 
   it('carries a thumbnail blob in the same import.commit, and the linked version points at it', async () => {
@@ -423,7 +425,8 @@ describe('large accepted PNGs get a deterministic thumbnail in the same atomic i
     assert.notEqual(version.capture.captureDigest, version.thumbnail!.digest);
     assert.deepEqual(version.capture.viewport, { w: 900, h: 600, dpr: 1 });
     const resolved = await createWorkspaceThumbnailPort(f.documents).readThumbnail(version.thumbnail!, new AbortController().signal);
-    assert.deepEqual([resolved.mediaType, [...resolved.bytes]], ['image/png', [...thumb.bytes]]);
+    assert.equal(resolved.mediaType, 'image/png');
+    assert.deepEqual(resolved.bytes, thumb.bytes);
     assert.deepEqual(f.notified, [1]);
   });
 
@@ -468,7 +471,7 @@ describe('large accepted PNGs get a deterministic thumbnail in the same atomic i
 
   it('a large PNG that cannot be decoded is imported and linked with no thumbnail, and the import succeeds', async () => {
     const f = setup();
-    const interlaced = { name: 'interlaced.png', mediaType: 'image/png' as const, bytes: buildPng({ width: 900, height: 600, interlace: 1, seed: 4 }) };
+    const interlaced = { name: 'interlaced.png', mediaType: 'image/png' as const, bytes: buildPng({ width: 900, height: 600, interlace: 1, seed: 4, level: 0 }) };
     const padded = new Uint8Array(MIB2 + 4096);
     padded.set(syntheticImportPng(640, 480, 9));
     f.pick(interlaced, { name: 'header-only.png', mediaType: 'image/png', bytes: padded });
@@ -501,7 +504,7 @@ describe('large accepted PNGs get a deterministic thumbnail in the same atomic i
 
   it('a PNG at or under 2 MiB behaves exactly as before: it is its own thumbnail, with no extra blob', async () => {
     const f = setup();
-    const png = buildPng({ width: 400, height: 300, seed: 6 });
+    const png = buildPng({ width: 400, height: 300, seed: 6, level: 0 });
     assert.ok(png.byteLength > 400_000 && png.byteLength <= MIB2);
     f.pick({ name: 'small.png', mediaType: 'image/png', bytes: png }, pngFile('header.png', 2, 320, 200));
     await f.controller.choose();
@@ -613,11 +616,15 @@ describe('the content link plans thumbnails inside the host limits', () => {
     const thumb = thumbsIn(roomy.ops)[0] as Extract<WriteOp, { op: 'put-blob' }>;
     const cost = blobCanonicalBytes(thumb.bytes.byteLength);
     const content = JSON.stringify((roomy.ops.find((op) => op.op === 'put-document') as { value: unknown }).value).length;
-    // Find the smallest free-byte count that still fits by probing around the cost plus the reserved content growth.
+    // Find the smallest free-byte count that still fits by binary searching around the cost plus the reserved content growth.
+    let lo = cost;
+    let hi = cost + content + 20_000;
     let smallest = Infinity;
-    for (let free = cost; free <= cost + content + 20_000; free += 1) {
-      const planned = await link.plan(ops, read, context({ remainingBytes: free }));
-      if (thumbsIn(planned.ops).length === 1) { smallest = free; break; }
+    while (lo <= hi) {
+      const mid = Math.floor((lo + hi) / 2);
+      const planned = await link.plan(ops, read, context({ remainingBytes: mid }));
+      if (thumbsIn(planned.ops).length === 1) { smallest = mid; hi = mid - 1; }
+      else { lo = mid + 1; }
     }
     assert.ok(Number.isFinite(smallest) && smallest > cost, 'the content document growth is reserved on top of the thumbnail');
     assert.equal(thumbsIn((await link.plan(ops, read, context({ remainingBytes: smallest - 1 }))).ops).length, 0);

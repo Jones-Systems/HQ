@@ -5,21 +5,17 @@ import path from 'node:path';
 import { describe, test } from 'node:test';
 import { parsePacket } from '../../src/packet.ts';
 import { runProducer } from '../src/run.ts';
-import { AT, buildGallery, exists, galleryConfig, PERMITTED, PRIVATE, RESTRICTED, UNKNOWN } from './fixtures.ts';
+import { AT, exists, galleryConfig, PERMITTED, PRIVATE, RESTRICTED, UNKNOWN } from './fixtures.ts';
 
 type Rights = Record<string, unknown> | undefined;
 
 /** A gallery with one captured page per rights statement: [source default, capture's own]. */
 async function withRights(sourceRights: Rights | null, captureRights: Rights) {
-  const built = await galleryConfig();
-  await fs.rm(path.join(built.root, 'A'), { recursive: true });
-  await buildGallery(built.root, {
+  return galleryConfig({ rights: sourceRights }, {
     entries: (images) => [{ kind: 'website', origin: 'https://example.test', title: 'Site', pages: [
       { url: 'https://example.test/', title: 'Home', captures: [{ kind: 'screenshot', capturedAt: AT, capturedBy: 'agent-reported', image: images.home, ...(captureRights === undefined ? {} : { rights: captureRights }) }] },
     ] }],
   });
-  const source = { ...built.source, rights: sourceRights } as typeof built.source;
-  return { ...built, config: { outputRoot: built.out, sources: [source] } };
 }
 
 async function read(out: string, digest: string, name: string) {
@@ -86,9 +82,7 @@ describe('claims never exceed agent-reported', () => {
   }];
 
   test('capturedBy and native evidence claims in a source are clamped', async () => {
-    const built = await galleryConfig();
-    await fs.rm(path.join(built.root, 'A'), { recursive: true });
-    await buildGallery(built.root, {
+    const built = await galleryConfig({}, {
       entries: (images) => appWith({ kind: 'native', capturedAt: AT, capturedBy: 'owner-judged', image: images.list, rights: PERMITTED,
         nativeEvidence: { platform: 'ios', runtime: 'simulator', buildRef: 'build-1', claim: 'owner-judged' } })(),
     });
@@ -99,9 +93,7 @@ describe('claims never exceed agent-reported', () => {
   });
 
   test('native evidence on a screenshot is refused by the graph, tallied, and produces nothing', async () => {
-    const built = await galleryConfig();
-    await fs.rm(path.join(built.root, 'A'), { recursive: true });
-    await buildGallery(built.root, {
+    const built = await galleryConfig({}, {
       entries: (images) => appWith({ kind: 'screenshot', capturedAt: AT, capturedBy: 'agent-reported', image: images.list,
         nativeEvidence: { platform: 'ios', runtime: 'simulator', buildRef: 'build-1', claim: 'agent-reported' } })(),
     });
@@ -112,9 +104,7 @@ describe('claims never exceed agent-reported', () => {
   });
 
   test('an unrecognised claim level is rejected rather than guessed', async () => {
-    const built = await galleryConfig();
-    await fs.rm(path.join(built.root, 'A'), { recursive: true });
-    await buildGallery(built.root, {
+    const built = await galleryConfig({}, {
       entries: (images) => [{ kind: 'website', origin: 'https://example.test', title: 'Site', pages: [
         { url: 'https://example.test/', title: 'Home', captures: [{ kind: 'screenshot', capturedAt: AT, capturedBy: 'verified-by-god', image: images.home }] },
       ] }],

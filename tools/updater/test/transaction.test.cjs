@@ -4,7 +4,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs/promises');
 const path = require('node:path');
-const { fixture, identity, writeBundle, fakeApp, manifest } = require('./fixtures.cjs');
+const { fixture, identity, writeBundle, fakeApp, manifest, fastFs } = require('./fixtures.cjs');
 const { run, getContext } = require('../bootstrap.cjs');
 const { createTransaction, isCandidateRetained, validateJournal } = require('../transaction.cjs');
 const { createState } = require('../state.cjs');
@@ -274,7 +274,7 @@ test('retention guard protects active and historical candidates and rejects malf
   assert.equal(await isCandidateRetained(f.record.stateRoot, f.candidate.candidateId), true);
   assert.equal(await isCandidateRetained(f.record.stateRoot, 'f'.repeat(64)), false);
   await fs.mkdir(path.join(f.record.stateRoot, 'history'));
-  await atomicWrite(path.join(f.record.stateRoot, 'history', `${journal.operationId}.json`), journal);
+  await atomicWrite(path.join(f.record.stateRoot, 'history', `${journal.operationId}.json`), journal, { fs: fastFs });
   assert.equal(await isCandidateRetained(f.record.stateRoot, f.candidate.candidateId), true);
   await fs.writeFile(path.join(f.record.stateRoot, 'history', 'unexpected.json'), '{}');
   await assert.rejects(isCandidateRetained(f.record.stateRoot, 'f'.repeat(64)), { code: 'recovery-required' });
@@ -284,7 +284,7 @@ test('a live historical retained executable and its child prevent replacement', 
   const f = await fixture(t);
   const historical = await f.prepare();
   await fs.mkdir(path.join(f.record.stateRoot, 'history'));
-  await atomicWrite(path.join(f.record.stateRoot, 'history', `${historical.operationId}.json`), historical);
+  await atomicWrite(path.join(f.record.stateRoot, 'history', `${historical.operationId}.json`), historical, { fs: fastFs });
   const prior = identity(path.join(historical.priorPath, 'Contents/MacOS', f.record.appName), 606);
   f.processes.set(prior.pid, { ...prior, ppid: 0 });
   await assert.rejects(f.engine.state.excludeWriters(f.record, null, [f.self]), { code: 'busy' });
@@ -292,7 +292,7 @@ test('a live historical retained executable and its child prevent replacement', 
   f.processes.set(child.pid, { ...child, ppid: prior.pid });
   await assert.rejects(f.engine.state.excludeWriters(f.record, null, [f.self, prior]), error => error.code === 'busy' && error.refusal.guard === 'writer-process' && error.refusal.writerRelation === 'descendant' && error.refusal.helperRelation === 'unknown');
   const corrupt = { ...historical, priorPath: path.join(f.root, 'unexpected.app') };
-  await atomicWrite(path.join(f.record.stateRoot, 'history', `${historical.operationId}.json`), corrupt);
+  await atomicWrite(path.join(f.record.stateRoot, 'history', `${historical.operationId}.json`), corrupt, { fs: fastFs });
   await assert.rejects(f.engine.state.excludeWriters(f.record, null, [f.self]), { code: 'recovery-required' });
 });
 
@@ -349,8 +349,8 @@ test('state root refuses symlinks and foreign or shared ownership before anythin
   }
   await fs.chmod(f.record.stateRoot, 0o700);
   await state.initialize(f.record);
-  const foreignOwner = { ...fs, stat: async file => {
-    const stat = await fs.stat(file);
+  const foreignOwner = { ...fastFs, stat: async file => {
+    const stat = await fastFs.stat(file);
     return file === f.record.stateRoot ? Object.assign(Object.create(Object.getPrototypeOf(stat)), stat, { uid: stat.uid + 1 }) : stat;
   } };
   await assert.rejects(createState({ native: f.native, fs: foreignOwner }).initialize(f.record), { code: 'permission' });
@@ -367,14 +367,14 @@ test('gate refuses a malformed identity, a foreign or malformed owner lease and 
   await fs.mkdir(gate, { mode: 0o700 });
   // Each owner below names a dead process, so only lease validation keeps it from being reaped.
   for (const owner of [{ ...lease, schemaVersion: 2 }, { ...lease, installationId: 'other-installation' }, { ...lease, nonce: 'not-a-nonce' }, { ...lease, process: { ...dead, executable: 'relative' } }]) {
-    await atomicWrite(ownerFile, owner);
+    await atomicWrite(ownerFile, owner, { fs: fastFs });
     await assert.rejects(f.engine.state.acquireGate(f.record, f.self), error => ['recovery-required', 'invalid'].includes(error.code));
     assert.deepEqual(await readJson(ownerFile), owner);
   }
   await fs.rm(gate, { recursive: true });
   const real = path.join(f.root, 'gate-elsewhere');
   await fs.mkdir(real, { mode: 0o700 });
-  await atomicWrite(path.join(real, 'owner.json'), lease);
+  await atomicWrite(path.join(real, 'owner.json'), lease, { fs: fastFs });
   await fs.symlink(real, gate);
   await assert.rejects(f.engine.state.acquireGate(f.record, f.self), { code: 'recovery-required' });
   assert.equal((await fs.lstat(gate)).isSymbolicLink(), true);
@@ -391,9 +391,9 @@ test('gate reconciliation refuses an unreadable or contended reaper, a changed o
   // An I/O failure is not mistaken for an absent reconciliation marker or an existing gate.
   const unreadable = await fixture(t);
   for (const [method, name] of [['lstat', 'gate-reconciliation'], ['mkdir', 'gate']]) {
-    const failing = { ...fs, [method]: async (file, ...rest) => {
+    const failing = { ...fastFs, [method]: async (file, ...rest) => {
       if (file === path.join(unreadable.record.stateRoot, name)) throw Object.assign(new Error(`synthetic ${method} failure`), { code: 'EIO' });
-      return fs[method](file, ...rest);
+      return fastFs[method](file, ...rest);
     } };
     await assert.rejects(createState({ native: unreadable.native, fs: failing }).acquireGate(unreadable.record, unreadable.self), { code: 'EIO' });
     await assert.rejects(fs.lstat(path.join(unreadable.record.stateRoot, 'gate')), { code: 'ENOENT' });
@@ -406,7 +406,7 @@ test('gate reconciliation refuses an unreadable or contended reaper, a changed o
   const changed = await withStaleOwner();
   const successor = { schemaVersion: 1, installationId: changed.f.record.installationId, nonce: 'b'.repeat(32), process: identity(path.join(changed.f.root, 'other-runtime'), 998) };
   let changes = 0;
-  changed.f.native.observe = async () => { if (++changes === 1) await atomicWrite(changed.ownerFile, successor); return 'dead'; };
+  changed.f.native.observe = async () => { if (++changes === 1) await atomicWrite(changed.ownerFile, successor, { fs: fastFs }); return 'dead'; };
   await assert.rejects(changed.f.engine.state.acquireGate(changed.f.record, changed.f.self), refusedAs('busy', 'gate-owner-changed'));
   assert.deepEqual(await readJson(changed.ownerFile), successor);
 
@@ -420,7 +420,7 @@ test('gate reconciliation refuses an unreadable or contended reaper, a changed o
 
   const raced = await withStaleOwner();
   const gate = path.join(raced.f.record.stateRoot, 'gate');
-  const racingRename = { ...fs, rename: async (from, to) => { await fs.rename(from, to); if (from === gate) await fs.mkdir(gate); } };
+  const racingRename = { ...fastFs, rename: async (from, to) => { await fastFs.rename(from, to); if (from === gate) await fastFs.mkdir(gate); } };
   await assert.rejects(createState({ native: raced.f.native, fs: racingRename }).acquireGate(raced.f.record, raced.f.self), refusedAs('busy', 'gate-acquisition-race'));
 });
 
@@ -432,7 +432,7 @@ test('gate release is idempotent and refuses an owner file it did not write', as
   const second = await f.engine.state.acquireGate(f.record, f.self);
   const ownerFile = path.join(f.record.stateRoot, 'gate', 'owner.json');
   const replaced = { ...second.lease, nonce: 'c'.repeat(32) };
-  await atomicWrite(ownerFile, replaced);
+  await atomicWrite(ownerFile, replaced, { fs: fastFs });
   await assert.rejects(second.release(), { code: 'recovery-required' });
   assert.deepEqual(await readJson(ownerFile), replaced);
 });
@@ -457,7 +457,7 @@ test('writer exclusion refuses excess, misnamed or mismatched retained records a
   const retain = async (...entries) => {
     await fs.rm(history, { recursive: true, force: true });
     await fs.mkdir(history, { mode: 0o700 });
-    for (const [name, value] of entries) await atomicWrite(path.join(history, name), value);
+    for (const [name, value] of entries) await atomicWrite(path.join(history, name), value, { fs: fastFs });
   };
   const ids = ['1', '2', '3'].map(digit => digit.repeat(32));
   await retain([`${ids[0]}.json`, retained(ids[0])], [`${ids[1]}.json`, retained(ids[1])]);
@@ -603,13 +603,13 @@ test('retention guard refuses a malformed ID, a symlinked state root and misname
   await assert.rejects(isCandidateRetained(linked, f.candidate.candidateId), { code: 'recovery-required' });
   const history = path.join(f.record.stateRoot, 'history');
   await fs.mkdir(history);
-  await atomicWrite(path.join(history, 'notes.json'), journal);
+  await atomicWrite(path.join(history, 'notes.json'), journal, { fs: fastFs });
   await assert.rejects(isCandidateRetained(f.record.stateRoot, f.candidate.candidateId), { code: 'recovery-required' });
   await fs.rm(path.join(history, 'notes.json'));
   const { candidateId, ...anonymous } = journal.candidate;
   assert.equal(candidateId, f.candidate.candidateId);
   for (const incomplete of [{ ...journal, schemaVersion: 2 }, { ...journal, candidate: anonymous }]) {
-    await atomicWrite(path.join(history, `${'e'.repeat(32)}.json`), incomplete);
+    await atomicWrite(path.join(history, `${'e'.repeat(32)}.json`), incomplete, { fs: fastFs });
     await assert.rejects(isCandidateRetained(f.record.stateRoot, f.candidate.candidateId), { code: 'recovery-required' });
   }
 });
@@ -737,7 +737,7 @@ test('health commits only an exact target, refuses a stale or restored transacti
   const started = await stale.start();
   await atomicWrite(stale.engine.healthFile(stale.record), {
     schemaVersion: 1, operationId: started.journal.operationId, candidateId: started.journal.candidate.candidateId, sequence: started.journal.sequence - 1, process: started.launched, main: true, renderer: true,
-  });
+  }, { fs: fastFs });
   await assert.rejects(stale.locked(() => stale.engine.recover(stale.record, stale.self, { operationId: started.journal.operationId, expectedSequence: started.journal.sequence })), { code: 'recovery-required', message: /Recorded health sequence changed/ });
 
   const restored = await fixture(t);
@@ -802,7 +802,7 @@ test('a new transaction refuses a symlinked or conflicting history archive of th
   const conflicting = await restoredRun();
   const history = path.join(conflicting.f.record.stateRoot, 'history');
   await fs.mkdir(history, { mode: 0o700 });
-  await atomicWrite(path.join(history, `${conflicting.done.operationId}.json`), { ...conflicting.done, sequence: conflicting.done.sequence + 1 });
+  await atomicWrite(path.join(history, `${conflicting.done.operationId}.json`), { ...conflicting.done, sequence: conflicting.done.sequence + 1 }, { fs: fastFs });
   await assert.rejects(conflicting.f.prepare(), { code: 'recovery-required', message: /Retained operation identity differs/ });
   assert.equal((await conflicting.f.engine.read(conflicting.f.record)).operationId, conflicting.done.operationId);
 

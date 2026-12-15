@@ -78,7 +78,7 @@ async function workbench(qualified = true, storage = createTransportDouble()) {
 }
 
 async function click(name: string) {
-  await waitFor(() => expect(screen.getByRole<HTMLButtonElement>('button', { name }).disabled).toBe(false));
+  await waitFor(() => expect(screen.getByRole<HTMLButtonElement>('button', { name }).disabled).toBe(false), { interval: 5 });
   await act(async () => { fireEvent.click(screen.getByRole('button', { name })); });
 }
 
@@ -95,7 +95,7 @@ async function capturedWorkbench(storage?: ReturnType<typeof createTransportDoub
     expect(bench.workspace.interactive.snapshot().version).toBeTruthy();
     expect(bench.workspace.interactive.snapshot().busy).toBe(false);
     expect(bench.drafts.snapshot().status).toBe(storage ? 'saved' : 'ready');
-  });
+  }, { interval: 5 });
   return bench;
 }
 
@@ -110,7 +110,7 @@ async function resumeBeforeCreate() {
   });
   fireEvent.change(screen.getByRole('textbox', { name: 'Change proposal' }), { target: { value: proposalText } });
   await click('Save unsent request');
-  await waitFor(() => expect(delayed).toHaveBeenCalledTimes(1));
+  await waitFor(() => expect(delayed).toHaveBeenCalledTimes(1), { interval: 5 });
   await leave(first);
 
   const other = await capturedWorkbench(first.storage);
@@ -123,7 +123,7 @@ async function resumeBeforeCreate() {
   await act(async () => { await other.drafts.flush(); });
   const finishFirst = async () => {
     gate.resolve();
-    await waitFor(() => expect(first.drafts.snapshot().committing).toBe(false));
+    await waitFor(() => expect(first.drafts.snapshot().committing).toBe(false), { interval: 5 });
     expect(first.drafts.snapshot().status).toBe('conflict');
     expect(delayed).toHaveBeenCalledTimes(1);
   };

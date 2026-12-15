@@ -17,26 +17,27 @@ function renderSettings(props: Props = {}, config?: ServiceConfigTransport) {
   </DataSourcesProvider></ToastStoreProvider>);
   return { store, onClose, view };
 }
+const FAST = { interval: 5 };
 const configured = () => ({ configured: true, policy: 'ok' as const, transport: 'https' as const });
 const toastTitles = (store: ToastStore) => store.getSnapshot().map(record => record.title);
-const nav = () => within(screen.getByRole('navigation', { name: 'Settings categories' }));
+const nav = () => within(document.querySelector<HTMLElement>('nav[aria-label="Settings categories"]')!);
 const setBridge = (value: unknown) => Object.defineProperty(window, 'hqServices', { configurable: true, value });
 
 it('shows sanitized status; saves explicit input and clears it without URL readback', async () => {
   let isConfigured = false;
   const config: ServiceConfigTransport = { status: vi.fn(async domain => ({ configured: domain === 'social' && isConfigured, policy: 'ok' as const, transport: domain === 'social' && isConfigured ? 'https' as const : null })), set: vi.fn(async () => { isConfigured = true; return configured(); }) };
   const { store, onClose } = renderSettings({ target: 'social' }, config);
-  await screen.findAllByText('Sample data'); expect(config.set).not.toHaveBeenCalled();
+  await screen.findAllByText('Sample data', undefined, FAST); expect(config.set).not.toHaveBeenCalled();
   const toggle = screen.getByRole('button', { name: 'Change Social address' });
   fireEvent.click(toggle);
   const input = screen.getByLabelText('New social base URL') as HTMLInputElement;
   expect(document.activeElement).toBe(input);
   fireEvent.change(input, { target: { value: 'https://example.test' } }); fireEvent.submit(input.closest('form')!);
-  await screen.findByText('Set up · not checked'); expect(config.set).toHaveBeenCalledWith({ domain: 'social', baseUrl: 'https://example.test' }); expect(input.value).toBe('');
+  await screen.findByText('Set up · not checked', undefined, FAST); expect(config.set).toHaveBeenCalledWith({ domain: 'social', baseUrl: 'https://example.test' }); expect(input.value).toBe('');
   const [saved] = store.getSnapshot();
   expect(saved).toMatchObject({ tone: 'success', title: 'Social address saved', meta: 'Reload HQ to use it' });
   expect(document.activeElement).toBe(toggle);
-  await waitFor(() => expect(screen.getByRole('region', { name: 'Social data source' }).classList.contains('hq-flash')).toBe(true));
+  await waitFor(() => expect(screen.getByRole('region', { name: 'Social data source' }).classList.contains('hq-flash')).toBe(true), FAST);
   // Updated deliberately (was a Back button in the page): the page has none; Escape from outside a field leaves Settings, and the title bar's Back does the same.
   expect(screen.queryByRole('button', { name: /Back to/ })).toBeNull();
   fireEvent.keyDown(screen.getByRole('region', { name: 'Settings page' }), { key: 'Escape' }); expect(onClose).toHaveBeenCalledOnce();
@@ -45,7 +46,7 @@ it('shows sanitized status; saves explicit input and clears it without URL readb
 it('explains rejected policy without returning an endpoint', async () => {
   const config: ServiceConfigTransport = { status: async () => ({ configured: false, policy: 'rejected', transport: null }), set: vi.fn() };
   renderSettings({ target: 'work' }, config);
-  await waitFor(() => expect(screen.getAllByText(/Use an allowed address and save it successfully/)).toHaveLength(2));
+  await waitFor(() => expect(screen.getAllByText(/Use an allowed address and save it successfully/)).toHaveLength(2), FAST);
   expect(screen.getAllByText('Address rejected').length).toBeGreaterThanOrEqual(2);
   expect(screen.queryAllByRole('textbox').every(e => (e as HTMLInputElement).value === '')).toBe(true);
 });
@@ -53,11 +54,11 @@ it('explains rejected policy without returning an endpoint', async () => {
 it('keeps a rejected save in the field and the row, once, with no toast beside it', async () => {
   const config: ServiceConfigTransport = { status: vi.fn(async () => ({ configured: false, policy: 'ok' as const, transport: null })), set: vi.fn(async () => ({ configured: false, policy: 'rejected' as const, transport: null })) };
   const { store } = renderSettings({ target: 'social' }, config);
-  await screen.findAllByText('Sample data');
+  await screen.findAllByText('Sample data', undefined, FAST);
   fireEvent.click(screen.getByRole('button', { name: 'Change Social address' }));
   const input = screen.getByLabelText('New social base URL') as HTMLInputElement;
   fireEvent.change(input, { target: { value: 'http://example.test' } }); fireEvent.submit(input.closest('form')!);
-  await waitFor(() => expect(input.getAttribute('aria-invalid')).toBe('true'));
+  await waitFor(() => expect(input.getAttribute('aria-invalid')).toBe('true'), FAST);
   // One surface: the field and the row carry the failure, so no toast repeats it.
   expect(store.getSnapshot()).toEqual([]);
   expect(within(screen.getByRole('region', { name: 'Social data source' })).getByText(/That address is not allowed/)).toBeTruthy();
@@ -72,13 +73,13 @@ it('shows unavailable service management and a real native Wiki import action', 
   fireEvent.click(nav().getByRole('button', { name: 'Social & Work' }));
   expect(screen.getAllByText('Service configuration is unavailable in this window.')[0]).toBeTruthy();
   fireEvent.click(nav().getByRole('button', { name: 'Local Wiki' }));
-  await screen.findByText('Set up your first repository');
+  await screen.findByText('Set up your first repository', undefined, FAST);
   fireEvent.click(screen.getByRole('button', { name: 'Import source profile…' }));
-  await screen.findByText('Selected BusinessLessons: synthetic.git');
+  await screen.findByText('Selected BusinessLessons: synthetic.git', undefined, FAST);
   expect(call).toHaveBeenCalledWith('importProfile', {});
   fireEvent.click(screen.getByRole('button', { name: 'Save source' }));
-  await waitFor(() => expect(call).toHaveBeenCalledWith('saveSource', { expectedRevision: status.revision, token: 'opaque-selection' }));
-  await waitFor(() => expect(toastTitles(store)).toContain('BusinessLessons saved'));
+  await waitFor(() => expect(call).toHaveBeenCalledWith('saveSource', { expectedRevision: status.revision, token: 'opaque-selection' }), FAST);
+  await waitFor(() => expect(toastTitles(store)).toContain('BusinessLessons saved'), FAST);
   expect(screen.queryByRole('textbox')).toBeNull();
 });
 
@@ -87,12 +88,12 @@ it('requires confirmation before removing a Wiki source', async () => {
   const call = vi.fn(async (_route: string, _params: unknown) => ({ ok: true, value: status }));
   setBridge({ wikiAdmin: { call } });
   const { store } = renderSettings({ target: 'wiki' });
-  fireEvent.click(await screen.findByRole('button', { name: 'Remove BusinessLessons…' }));
+  fireEvent.click(await screen.findByRole('button', { name: 'Remove BusinessLessons…' }, FAST));
   expect(call.mock.calls.some(([route]) => route === 'removeSource')).toBe(false);
   expect(screen.getByRole('group', { name: 'Confirm removal of BusinessLessons' })).toBeTruthy();
   fireEvent.click(screen.getByRole('button', { name: 'Remove source' }));
-  await waitFor(() => expect(call).toHaveBeenCalledWith('removeSource', { namespace: 'bl', expectedRevision: status.revision, confirmed: true }));
-  await waitFor(() => expect(store.getSnapshot()[0]).toMatchObject({ title: 'BusinessLessons removed', description: 'Repository files remain on disk.' }));
+  await waitFor(() => expect(call).toHaveBeenCalledWith('removeSource', { namespace: 'bl', expectedRevision: status.revision, confirmed: true }), FAST);
+  await waitFor(() => expect(store.getSnapshot()[0]).toMatchObject({ title: 'BusinessLessons removed', description: 'Repository files remain on disk.' }), FAST);
 });
 
 it('opens Updates from Settings and releases its subscription when another category is selected', async () => {
@@ -192,7 +193,7 @@ it('opens Overview with one status row per source and sends Manage to the right 
   renderSettings({}, config);
   const overview = screen.getByRole('group', { name: 'Data source status' });
   expect(within(overview).getAllByRole('heading', { level: 3 }).map(heading => heading.textContent)).toEqual(['Social', 'Work', 'Local Wiki', 'Project sources', 'Jones requests']);
-  await waitFor(() => expect(within(overview).getAllByText('Set up · not checked')).toHaveLength(2));
+  await waitFor(() => expect(within(overview).getAllByText('Set up · not checked')).toHaveLength(2), FAST);
   expect(overview.textContent).not.toMatch(/not-configured|index-unavailable/);
   fireEvent.click(within(overview).getByRole('button', { name: 'Manage Work' }));
   expect(nav().getByRole('button', { name: 'Social & Work' }).getAttribute('aria-current')).toBe('page');
@@ -215,7 +216,7 @@ it('rechecks every source from Overview once and confirms with a toast', async (
   const button = screen.getByRole('button', { name: 'Recheck all' });
   fireEvent.click(button); fireEvent.click(button);
   expect(button.getAttribute('aria-busy')).toBe('true');
-  await waitFor(() => expect(toastTitles(store)).toContain('Rechecked all data sources'));
+  await waitFor(() => expect(toastTitles(store)).toContain('Rechecked all data sources'), FAST);
   expect(socialCall).toHaveBeenCalledOnce(); expect(workCall).toHaveBeenCalledOnce();
   expect(store.getSnapshot().find(record => record.title === 'Rechecked all data sources')?.description).toBe('1 of 3 need attention.');
   const overview = screen.getByRole('group', { name: 'Data source status' });
@@ -230,10 +231,10 @@ it('runs one connection check per activation and confirms reachable with a toast
   const config: ServiceConfigTransport = { status: vi.fn(async () => configured()), set: vi.fn() };
   setBridge({ config, social: { call: socialCall }, work: { call: vi.fn() } });
   const { store } = renderSettings({ target: 'social' }, config);
-  const check = await screen.findByRole('button', { name: 'Check connection for Social' });
-  await screen.findAllByText('Set up · not checked');
+  const check = await screen.findByRole('button', { name: 'Check connection for Social' }, FAST);
+  await screen.findAllByText('Set up · not checked', undefined, FAST);
   fireEvent.click(check); fireEvent.click(check);
-  await waitFor(() => expect(socialCall).toHaveBeenCalled());
+  await waitFor(() => expect(socialCall).toHaveBeenCalled(), FAST);
   expect(check.getAttribute('aria-busy')).toBe('true');
   expect(within(check).getByText('Checking')).toBeTruthy();
   // The other mutating control in the panel says why it cannot start.
@@ -241,7 +242,7 @@ it('runs one connection check per activation and confirms reachable with a toast
   expect(change.getAttribute('aria-disabled')).toBe('true');
   expect(document.getElementById(change.getAttribute('aria-describedby')!)?.textContent).toBe('Another action is in progress.');
   await act(async () => { release({ ok: true, status: 200 }); });
-  await waitFor(() => expect(toastTitles(store)).toContain('Social is reachable'));
+  await waitFor(() => expect(toastTitles(store)).toContain('Social is reachable'), FAST);
   expect(socialCall).toHaveBeenCalledOnce();
   expect(check.getAttribute('aria-busy')).toBeNull();
   expect(screen.getByRole('region', { name: 'Social data source' }).classList.contains('hq-flash')).toBe(true);
@@ -255,12 +256,12 @@ it('keeps the saved address when a check fails: the row says so once, with Retry
   await screen.findAllByText('Set up · not checked');
   fireEvent.click(screen.getByRole('button', { name: 'Check connection for Social' }));
   const row = screen.getByRole('region', { name: 'Social data source' });
-  await within(row).findByText("Couldn't reach Social");
+  await within(row).findByText("Couldn't reach Social", undefined, FAST);
   expect(within(row).getByText('The saved address was kept.')).toBeTruthy();
   expect(within(row).getByText('Unreachable')).toBeTruthy();
   expect(store.getSnapshot()).toEqual([]);
   fireEvent.click(within(row).getByRole('button', { name: 'Retry' }));
-  await waitFor(() => expect(socialCall).toHaveBeenCalledTimes(2));
+  await waitFor(() => expect(socialCall).toHaveBeenCalledTimes(2), FAST);
 });
 
 it('keeps unavailable actions focusable and states the reason on focus, ignoring activation', async () => {

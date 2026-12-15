@@ -59,17 +59,18 @@ function mount() {
   Object.defineProperty(window, 'matchMedia', { configurable: true, value: () => ({ matches: false, addEventListener() {}, removeEventListener() {} }) });
   return render(createElement(App));
 }
+const FAST = { interval: 5 };
 it('App reference open/Back restores the source domain and navigation state while preserving module remount semantics', async () => {
   mount(); fireEvent.click(screen.getByRole('button', { name: 'Select source draft' }));
   fireEvent.click(screen.getByRole('button', { name: 'Open card' }));
-  await screen.findByText(/^Target item\/one; return Design draft;/);
+  await screen.findByText(/^Target item\/one; return Design draft;/, undefined, FAST);
   fireEvent.click(screen.getByRole('button', { name: 'Back to Design draft' }));
   expect(screen.getByText('Source draft/one')).toBeTruthy();
   expect(screen.getByRole('button', { name: /^Design$/ }).getAttribute('aria-current')).toBe('page');
 });
 it('App project mismatch displays a read-only notice without navigation', async () => {
   mount(); fireEvent.click(screen.getByRole('button', { name: 'Open other project' }));
-  await waitFor(() => expect(screen.getByLabelText('Read-only reference').textContent).toContain('elsewhere'));
+  await waitFor(() => expect(screen.getByLabelText('Read-only reference').textContent).toContain('elsewhere'), FAST);
   expect(screen.queryByText(/^Target item\/one; return Design draft;/)).toBeNull();
 });
 /** OD-3: Social and Work stay workspace-scoped (`hq-local`); a Design project switch must not make them read-only. */
@@ -95,7 +96,7 @@ it('workspace-scoped Work references stay current after a Design project switch;
   expect(found.map(item => [item.domain, item.projectId])).toEqual([['design', 'design-b'], ['work', 'hq-local']]);
   const back = { label: 'Source', to: envelope.returnDestination };
   port.open(envelope, back);
-  await waitFor(() => expect(open).toHaveBeenCalledOnce());
+  await waitFor(() => expect(open).toHaveBeenCalledOnce(), FAST);
   expect(open.mock.calls[0]![1]).toBe('item/one'); expect(notice).not.toHaveBeenCalled();
   port.open({ ...envelope, domain: 'design', kind: 'section', projectId: 'design-a' }, back);
   port.open({ ...envelope, domain: 'design', kind: 'section', projectId: 'hq-local' }, back);
@@ -116,7 +117,7 @@ it('keeps foreign Wiki envelopes out of the local provider even when their proje
     expect((await port.resolve(foreign)).status).toBe('unknown');
     port.open(foreign, fromCard);
   }
-  await waitFor(() => expect(notice).toHaveBeenCalledTimes(2));
+  await waitFor(() => expect(notice).toHaveBeenCalledTimes(2), FAST);
   expect(wiki.resolve).not.toHaveBeenCalled();
   expect(open).not.toHaveBeenCalled();
 });
@@ -131,14 +132,14 @@ it.each([
   const open = vi.fn(), notice = vi.fn();
   const port = createReferencePort([{ domain: 'wiki', kinds: ['page'], find: vi.fn(), resolve }], { projectId: () => 'design-b', open, notice }, () => now);
   port.open(wikiPage, fromCard);
-  await waitFor(() => expect(notice).toHaveBeenCalledOnce());
+  await waitFor(() => expect(notice).toHaveBeenCalledOnce(), FAST);
   expect(resolve).toHaveBeenCalledOnce();
   expect(open).not.toHaveBeenCalled();
 });
 it('App keeps Work references openable after a Design project switch and gives Work the workspace scope', async () => {
   mount();
   act(() => selectDesktopProject({ id: 'design-b', label: 'Design B', navigation: 'preserve-design' }));
-  fireEvent.click(await screen.findByRole('button', { name: 'Open card' }));
-  expect(await screen.findByText('Target item/one; return Design draft; project hq-local')).toBeTruthy();
+  fireEvent.click(await screen.findByRole('button', { name: 'Open card' }, FAST));
+  expect(await screen.findByText('Target item/one; return Design draft; project hq-local', undefined, FAST)).toBeTruthy();
   expect(screen.queryByLabelText('Read-only reference')).toBeNull();
 });

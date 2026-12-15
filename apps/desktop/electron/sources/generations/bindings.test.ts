@@ -1,13 +1,17 @@
-import { afterEach, expect, it, vi } from 'vitest';
+import { expect, it, vi } from 'vitest';
 import * as fs from 'node:fs/promises';
 import { constants } from 'node:fs';
-import { execFileSync } from 'node:child_process';
+import { execFile } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
+import { promisify } from 'node:util';
 import { bindingKey, createConsumerBindingReader, diffBindingSets, parseConsumerBindingSet, rebindable } from './bindings.js';
 import type { ConsumerBindingReaderSeam } from './bindings.js';
 import { canonicalJson, sha256 } from './canonical-json.js';
 import type { GenerationBinding } from './types.js';
+
+const execFileAsync = promisify(execFile);
+const tmpBase = fs.realpath(tmpdir());
 
 const publisherId = 'publisher-synthetic';
 const projected: GenerationBinding = { publisherId, hostId: 'host-synthetic', rootId: 'root-synthetic',
@@ -23,14 +27,16 @@ function document() {
 }
 const vector = () => new TextEncoder().encode(JSON.stringify(document()));
 const accepted = { hostId: 'host-synthetic', setRevision: '1', sha256: vectorSha };
-const roots: string[] = [];
-afterEach(async () => { await Promise.all(roots.splice(0).map(path => fs.rm(path, { recursive: true, force: true }))); });
-async function homeFixture() {
-  const home = await fs.realpath(await fs.mkdtemp(join(tmpdir(), 'hq-bindings-'))); roots.push(home);
+async function withHomeFixture<T>(run: (f: { home: string; directory: string; file: string }) => Promise<T>): Promise<T> {
+  const home = await fs.mkdtemp(join(await tmpBase, 'hq-bindings-'));
   const directory = join(home, '.local/share/host-tooling/hq-sync/consumer-bindings'), file = join(directory, publisherId + '.json');
-  await fs.mkdir(directory, { recursive: true, mode: 0o700 });
-  await fs.writeFile(file, vector(), { mode: 0o600 });
-  return { home, directory, file };
+  try {
+    await fs.mkdir(directory, { recursive: true, mode: 0o700 });
+    await fs.writeFile(file, vector(), { mode: 0o600 });
+    return await run({ home, directory, file });
+  } finally {
+    await fs.rm(home, { recursive: true, force: true });
+  }
 }
 function reader(home: string, override: Partial<ConsumerBindingReaderSeam> = {}) {
   return createConsumerBindingReader({ home: () => home, platform: process.platform, uid: process.getuid, constants, fs, ...override });
@@ -108,22 +114,23 @@ it('BQ-4(a,g) validates IDs and platform primitives before any filesystem or hom
     expect(await reader('/unused', { ...base, ...override })(publisherId, null)).toEqual({ kind: 'held', reason: 'bindings_untrusted' });
   expect(call).not.toHaveBeenCalled(); expect(home).not.toHaveBeenCalled();
 });
-it('BQ-4(h) reads descriptor-bound exact bytes without modifying file or directory identity/mtime', async () => {
-  const f = await homeFixture(), beforeD = await fs.stat(f.directory, { bigint: true }), beforeF = await fs.stat(f.file, { bigint: true });
-  const open = vi.fn((path: string, flags: number) => fs.open(path, flags));
+it.concurrent('BQ-4(h) reads descriptor-bound exact bytes without modifying file or directory identity/mtime', () => withHomeFixture(async f => {
+  const beforeD = await fs.stat(f.directory, { bigint: true }), beforeF = await fs.stat(f.file, { bigint: true });
+  const openFlags: number[] = [];
+  const open = (path: string, flags: number) => { openFlags.push(flags); return fs.open(path, flags); };
   expect(await reader(f.home, { fs: { ...fs, open } })(publisherId, null)).toMatchObject({ kind: 'advanced', set: { sha256: vectorSha, bindings: [projected] } });
-  expect(open.mock.calls.map(call => call[1])).toEqual([
+  expect(openFlags).toEqual([
     constants.O_RDONLY | constants.O_DIRECTORY | constants.O_NOFOLLOW,
     constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK]);
   for (const [path, before] of [[f.directory, beforeD], [f.file, beforeF]] as const) {
     const after = await fs.stat(path, { bigint: true });
     expect([after.ino, after.mtimeNs]).toEqual([before.ino, before.mtimeNs]);
   }
-});
-it('BQ-4(b) refuses a symlink at every home-to-file chain component', async () => {
-  for (const component of ['', '.local', '.local/share', '.local/share/host-tooling', '.local/share/host-tooling/hq-sync',
-    '.local/share/host-tooling/hq-sync/consumer-bindings', '.local/share/host-tooling/hq-sync/consumer-bindings/' + publisherId + '.json']) {
-    const f = await homeFixture();
+}));
+it.concurrent('BQ-4(b) refuses a symlink at every home-to-file chain component', async () => {
+  const components = ['', '.local', '.local/share', '.local/share/host-tooling', '.local/share/host-tooling/hq-sync',
+    '.local/share/host-tooling/hq-sync/consumer-bindings', '.local/share/host-tooling/hq-sync/consumer-bindings/' + publisherId + '.json'];
+  await Promise.all(components.map(component => withHomeFixture(async f => {
     const selected = component ? join(f.home, component) : f.home;
     // Place the replacement target under the owned test root, including the H case.
     const target = component ? join(f.home, 'preserved-target') : join(f.home, 'nested-home');
@@ -135,11 +142,12 @@ it('BQ-4(b) refuses a symlink at every home-to-file chain component', async () =
       await fs.rename(selected, target); await fs.symlink(target, selected);
       expect(await reader(f.home)(publisherId, null)).toEqual({ kind: 'held', reason: 'bindings_untrusted' });
     }
-  }
+  })));
 });
-it('BQ-4(c) checks every private directory owner and group/world write bits', async () => {
-  for (const component of ['', '.local', '.local/share', '.local/share/host-tooling', '.local/share/host-tooling/hq-sync', '.local/share/host-tooling/hq-sync/consumer-bindings']) {
-    const f = await homeFixture(), path = component ? join(f.home, component) : f.home;
+it.concurrent('BQ-4(c) checks every private directory owner and group/world write bits', async () => {
+  const components = ['', '.local', '.local/share', '.local/share/host-tooling', '.local/share/host-tooling/hq-sync', '.local/share/host-tooling/hq-sync/consumer-bindings'];
+  await Promise.all(components.map(component => withHomeFixture(async f => {
+    const path = component ? join(f.home, component) : f.home;
     for (const mode of [0o720, 0o702]) {
       await fs.chmod(path, mode);
       expect(await reader(f.home)(publisherId, null)).toEqual({ kind: 'held', reason: 'bindings_untrusted' });
@@ -150,7 +158,7 @@ it('BQ-4(c) checks every private directory owner and group/world write bits', as
       return name === path ? changedInfo(info, { uid: info.uid + 1n }) : info;
     };
     expect(await reader(f.home, { fs: { ...fs, lstat } })(publisherId, null)).toEqual({ kind: 'held', reason: 'bindings_untrusted' });
-  }
+  })));
 });
 it('BQ-R1 keeps intermediate directory custody checks when home has a trailing separator', async () => {
   const home = '/synthetic/h', directory = home + '/.local/share/host-tooling/hq-sync/consumer-bindings';
@@ -180,12 +188,11 @@ it('BQ-R1 keeps intermediate directory custody checks when home has a trailing s
     expect(open).not.toHaveBeenCalled();
   }
 });
-it('BQ-4(d) refuses FIFO, directory, extra link, loose modes, foreign descriptor uid and oversize', async () => {
-  for (const kind of ['fifo', 'directory', 'hardlink', '0640', '0644', 'owner', 'oversize']) {
-    const f = await homeFixture();
+it.concurrent('BQ-4(d) refuses FIFO, directory, extra link, loose modes, foreign descriptor uid and oversize', async () => {
+  await Promise.all(['fifo', 'directory', 'hardlink', '0640', '0644', 'owner', 'oversize'].map(kind => withHomeFixture(async f => {
     if (kind === 'fifo' || kind === 'directory') {
       await fs.unlink(f.file);
-      if (kind === 'fifo') execFileSync('mkfifo', [f.file], { timeout: 1000, stdio: 'ignore' });
+      if (kind === 'fifo') await execFileAsync('mkfifo', [f.file], { timeout: 1000 });
       else await fs.mkdir(f.file, { mode: 0o700 });
     } else if (kind === 'hardlink') await fs.link(f.file, join(f.home, 'second-link'));
     else if (kind === 'oversize') await fs.writeFile(f.file, new Uint8Array(65537));
@@ -198,11 +205,10 @@ it('BQ-4(d) refuses FIFO, directory, extra link, loose modes, foreign descriptor
       } };
     };
     expect(await reader(f.home, { fs: { ...fs, open } })(publisherId, null), kind).toEqual({ kind: 'held', reason: 'bindings_untrusted' });
-  }
+  })));
 }, 3000);
-it('BQ-4(e) catches growth, file/directory replacement and a changed chain after descriptor reads', async () => {
-  for (const kind of ['growth', 'file', 'directory', 'chain']) {
-    const f = await homeFixture();
+it.concurrent('BQ-4(e) catches growth, file/directory replacement and a changed chain after descriptor reads', async () => {
+  await Promise.all(['growth', 'file', 'directory', 'chain'].map(kind => withHomeFixture(async f => {
     const afterFileStat = async () => { if (kind === 'growth') await fs.appendFile(f.file, 'x'); };
     const afterRead = async () => {
       if (kind === 'file') { await fs.rename(f.file, join(f.home, 'prior-file')); await fs.writeFile(f.file, vector(), { mode: 0o600 }); }
@@ -214,13 +220,13 @@ it('BQ-4(e) catches growth, file/directory replacement and a changed chain after
       if (kind === 'chain') await fs.chmod(join(f.home, '.local'), 0o720);
     };
     expect(await reader(f.home, { afterFileStat, afterRead })(publisherId, null), kind).toEqual({ kind: 'held', reason: 'bindings_untrusted' });
-  }
+  })));
 });
-it('BQ-4(e) compares descriptor identities as BigInt even above the safe-integer boundary and closes both descriptors', async () => {
-  const f = await homeFixture(), closes = vi.fn();
+it.concurrent('BQ-4(e) compares descriptor identities as BigInt even above the safe-integer boundary and closes both descriptors', () => withHomeFixture(async f => {
+  const closes: string[] = [];
   const open = async (path: string, flags: number) => {
     const handle = await fs.open(path, flags);
-    return { async close() { closes(path); await handle.close(); }, read: handle.read.bind(handle), async stat(options: { bigint: true }) {
+    return { async close() { closes.push(path); await handle.close(); }, read: handle.read.bind(handle), async stat(options: { bigint: true }) {
       const info = await handle.stat(options);
       return path === f.file ? changedInfo(info, { ino: 9007199254740992n }) : info;
     } };
@@ -230,16 +236,15 @@ it('BQ-4(e) compares descriptor identities as BigInt even above the safe-integer
     return path === f.file ? changedInfo(info, { ino: 9007199254740993n }) : info;
   };
   expect(await reader(f.home, { fs: { open, lstat } })(publisherId, null)).toEqual({ kind: 'held', reason: 'bindings_untrusted' });
-  expect(closes.mock.calls.flat().sort()).toEqual([f.directory, f.file].sort());
-});
-it('BQ-4(f) leaves absent files and chain components absent without creating anything', async () => {
-  for (const missing of ['file', 'directory', 'home']) {
-    const f = await homeFixture();
+  expect(closes.sort()).toEqual([f.directory, f.file].sort());
+}));
+it.concurrent('BQ-4(f) leaves absent files and chain components absent without creating anything', async () => {
+  await Promise.all(['file', 'directory', 'home'].map(missing => withHomeFixture(async f => {
     const path = missing === 'file' ? f.file : missing === 'directory' ? f.directory : join(f.home, 'absent-home');
     if (missing !== 'home') await fs.rm(path, { recursive: true, force: true });
     expect(await reader(missing === 'home' ? path : f.home)(publisherId, null)).toEqual({ kind: 'held', reason: 'bindings_unavailable' });
     await expect(fs.lstat(path)).rejects.toMatchObject({ code: 'ENOENT' });
-  }
+  })));
 });
 it('BQ-5 uses stable keys, deterministic root ordering and distinct rebind/scope/not-issued classes', () => {
   const item = (rootId: string) => ({ ...projected, rootId });

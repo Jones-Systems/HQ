@@ -183,7 +183,11 @@ describe('Annotations show the stored capture of the selected version', () => {
   });
 
   it('keeps the labelled synthetic thumbnail in the fake workspace', async () => {
-    await ready(() => mount(createDesignWorkspace(null), <AnnotationsView {...props} sectionId="annotations" context={alpha} />));
+    const fake = createDesignWorkspace(null);
+    await act(async () => {
+      mount(fake, <AnnotationsView {...props} sectionId="annotations" context={alpha} />);
+      await fake.annotationSessionFor(alpha);
+    });
     await screen.findByLabelText('Synthetic capture thumbnail (not a real version)');
     expect(image('Synthetic capture thumbnail (not a real version)')!.src).toMatch(/^data:image\/png;base64,/u);
   });

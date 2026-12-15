@@ -6,7 +6,7 @@ import { digestOfBytes } from '../../../../../packages/design-store/src/jcs.ts';
 import { encodeName } from '../../../../../packages/design-store/src/layout.ts';
 import type { WriteOp, Sha256Digest } from '../../../imports/src/contract.ts';
 import { IMPORT_LIMITS, createImportsStorage, type EngineResult } from '../transactions.ts';
-import { makeDir, removeDir, proveCleanup } from './helpers.ts';
+import { copyClosedStore, makeDir, removeDir, proveCleanup } from './helpers.ts';
 import { allCallFs, engineAt, TestCrash } from './engine-fixture.ts';
 proveCleanup();
 const value = <T>(r: EngineResult<T>): T => { assert.ok(r.ok); return r.value; };
@@ -79,8 +79,9 @@ it('all preflight refusals leave byte-identical stores, including caps and exist
       [{ ...blob(), bytes: new Uint8Array([1]) }], [oversized], [big], Array.from({ length: 10001 }, () => doc()),
       [event('design/imports/' + 'A'.repeat(100))],
     ];
+    const before = files(root);
     for (const ops of bads) {
-      const before = files(root); await assert.rejects(e.transactions.commit(ops as WriteOp[])); assert.deepEqual(files(root), before);
+      await assert.rejects(e.transactions.commit(ops as WriteOp[])); assert.deepEqual(files(root), before);
     }
     await e.runtime.raw.appendEvent('design/imports', { type: 'imports.event', payload: {} });
     const p = journal(root, 'design/imports'); const good = readFileSync(p);
@@ -95,46 +96,52 @@ it('all preflight refusals leave byte-identical stores, including caps and exist
 for (const tear of [false, true]) it(`every fs call: process crash, reopen, overlay and replay (${tear ? 'torn' : 'clean'})`, async () => {
   let total = 0, absent = 0, applied = 0, blocked = 0;
   const covered = new Set<string>();
-  for (let at = 0; ; at++) {
-    const dir = makeDir();
-    try {
-      const root = join(dir, 'store'), fs = allCallFs();
-      let e = await engineAt(root, fs.fs);
-      fs.arm(at, tear);
-      try { await e.transactions.commit(operations()); }
-      catch (error) { assert.ok(error instanceof TestCrash, String(error)); }
-      const crashed = fs.crashed; total = fs.count; for (const op of fs.trace) covered.add(op);
-      fs.disarm(); await e.close(); e = await engineAt(root);
-      const diagnostics = value(await e.transactions.diagnostics());
-      if (diagnostics.pending.length) {
-        blocked++;
-        const txnId = diagnostics.pending[0]!;
-        await assert.rejects(e.transactions.workspace.getDocument('design/projects/a'));
-        await assert.rejects(e.transactions.workspace.readEvents('design/imports'));
-        await assert.rejects(e.transactions.workspace.putDocument('design/projects/a', {}));
-        assert.deepEqual(await e.transactions.workspace.listDocuments(), []);
-        assert.deepEqual(await e.transactions.workspace.listStreams(), []);
-        await e.transactions.workspace.putDocument('design/flows/unrelated', {});
-        assert.ok(await e.transactions.workspace.getDocument('design/flows/unrelated'));
-        const original = readFileSync(journal(root, 'design/imports'));
-        const repair = value(await e.transactions.repair(txnId));
-        assert.ok(repair.quarantine.length > 0);
-        // One of the two target streams may be torn; every quarantine preserves its original bytes.
-        assert.ok(repair.quarantine.every(q => readFileSync(join(root, q.quarantinedAs)).length >= q.removedTailBytes));
-        if (repair.quarantine.some(q => readFileSync(join(root, q.quarantinedAs)).equals(original))) assert.ok(original.length);
-      }
-      const d = await e.transactions.workspace.getDocument('design/projects/a');
-      const events = (await e.transactions.workspace.readEvents('design/imports')).events;
-      const refs = await e.transactions.workspace.listBlobs();
-      if (!d) { absent++; assert.equal(events.length, 0); assert.equal(refs.length, 0); }
-      else {
-        applied++; assert.equal(events.length, 2); assert.equal(new Set(events.map(x => x.clientEventId)).size, 2); assert.equal(refs.length, 1);
-        const before = files(root); await e.transactions.commit(operations()); assert.deepEqual(files(root), before);
-      }
-      await e.close();
-      if (!crashed) break;
-    } finally { removeDir(dir); }
-  }
+  const seedDir = makeDir();
+  try {
+    const seedRoot = join(seedDir, 'store');
+    const seeded = await engineAt(seedRoot);
+    await seeded.close();
+    for (let at = 0; ; at++) {
+      const dir = makeDir();
+      try {
+        const root = copyClosedStore(seedRoot, join(dir, 'store')), fs = allCallFs();
+        let e = await engineAt(root, fs.fs);
+        fs.arm(at, tear);
+        try { await e.transactions.commit(operations()); }
+        catch (error) { assert.ok(error instanceof TestCrash, String(error)); }
+        const crashed = fs.crashed; total = fs.count; for (const op of fs.trace) covered.add(op);
+        fs.disarm(); await e.close(); e = await engineAt(root);
+        const diagnostics = value(await e.transactions.diagnostics());
+        if (diagnostics.pending.length) {
+          blocked++;
+          const txnId = diagnostics.pending[0]!;
+          await assert.rejects(e.transactions.workspace.getDocument('design/projects/a'));
+          await assert.rejects(e.transactions.workspace.readEvents('design/imports'));
+          await assert.rejects(e.transactions.workspace.putDocument('design/projects/a', {}));
+          assert.deepEqual(await e.transactions.workspace.listDocuments(), []);
+          assert.deepEqual(await e.transactions.workspace.listStreams(), []);
+          await e.transactions.workspace.putDocument('design/flows/unrelated', {});
+          assert.ok(await e.transactions.workspace.getDocument('design/flows/unrelated'));
+          const original = readFileSync(journal(root, 'design/imports'));
+          const repair = value(await e.transactions.repair(txnId));
+          assert.ok(repair.quarantine.length > 0);
+          // One of the two target streams may be torn; every quarantine preserves its original bytes.
+          assert.ok(repair.quarantine.every(q => readFileSync(join(root, q.quarantinedAs)).length >= q.removedTailBytes));
+          if (repair.quarantine.some(q => readFileSync(join(root, q.quarantinedAs)).equals(original))) assert.ok(original.length);
+        }
+        const d = await e.transactions.workspace.getDocument('design/projects/a');
+        const events = (await e.transactions.workspace.readEvents('design/imports')).events;
+        const refs = await e.transactions.workspace.listBlobs();
+        if (!d) { absent++; assert.equal(events.length, 0); assert.equal(refs.length, 0); }
+        else {
+          applied++; assert.equal(events.length, 2); assert.equal(new Set(events.map(x => x.clientEventId)).size, 2); assert.equal(refs.length, 1);
+          const before = files(root); await e.transactions.commit(operations()); assert.deepEqual(files(root), before);
+        }
+        await e.close();
+        if (!crashed) break;
+      } finally { removeDir(dir); }
+    }
+  } finally { removeDir(seedDir); }
   assert.ok(absent && applied); assert.equal(blocked > 0, tear);
   for (const name of ['readFile', 'stat', 'mkdir', 'writeNew', 'append', 'fsyncFile', 'fsyncDir', 'rename', 'unlink']) assert.ok(covered.has(name), name);
   console.log(JSON.stringify({ faultSweep: tear ? 'torn' : 'clean', calls: total, absent, applied, blocked, covered: [...covered] }));

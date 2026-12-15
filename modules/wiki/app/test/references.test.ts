@@ -95,7 +95,9 @@ describe('against the synthetic corpus (real core, committed Git, renderer clien
   before(async () => {
     a = await assemble('references');
   });
-  after(() => a?.cleanup());
+  after(async () => {
+    await a?.cleanup();
+  });
 
   test('find returns valid page envelopes from both namespaces that resolve as available', async () => {
     const provider = createWikiReferenceProvider(a.client, clock);

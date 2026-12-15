@@ -14,11 +14,14 @@ const viewport: Size = { width: 1000, height: 700 };
 const home: Camera = { x: 0, y: 0, zoom: 1 };
 const closeTo = (actual: number, expected: number) => expect(actual).toBeCloseTo(expected, 9);
 
+const originalAnimate = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'animate');
+
 afterEach(() => {
   cleanup();
   document.documentElement.removeAttribute('data-hq-motion');
   vi.restoreAllMocks();
-  delete (HTMLElement.prototype as { animate?: unknown }).animate;
+  if (originalAnimate) Object.defineProperty(HTMLElement.prototype, 'animate', originalAnimate);
+  else delete (HTMLElement.prototype as { animate?: unknown }).animate;
 });
 
 describe('camera path maths', () => {

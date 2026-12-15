@@ -54,4 +54,4 @@ if (scenario === 'put') {
 }
 armed = false;
 await store.close();
-process.stdout.write('DONE\n');
+process.stdout.write(`DONE ${calls}\n`);

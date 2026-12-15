@@ -1,5 +1,6 @@
-import { render, screen, within } from '@testing-library/react';
+import { fireEvent, render, within } from '@testing-library/react';
 import type userEvent from '@testing-library/user-event';
+import { clonePlain } from '../../core/clone';
 import {
   createFixturePlanner, createWorkStore, PLANNER_PORT_KEYS, withFaults, type Filters, type Item, type PlannerPort, type Settings,
 } from '../../core';
@@ -14,7 +15,7 @@ export const WRITE_METHODS = new Set(['create', 'patch', 'move', 'setArchived', 
 export function recording(inner: PlannerPort) {
   const calls: { method: string; args: unknown[] }[] = [];
   const port = Object.fromEntries(PLANNER_PORT_KEYS.map((key) => [key, (...args: unknown[]) => {
-    calls.push({ method: key, args: structuredClone(args) });
+    calls.push({ method: key, args: clonePlain(args) });
     return (inner[key] as (...a: unknown[]) => Promise<unknown>)(...args);
   }])) as unknown as PlannerPort;
   return { port, calls, writes: () => calls.filter((c) => WRITE_METHODS.has(c.method)) };
@@ -69,12 +70,12 @@ export async function setup({ view, items = viewItems(), settings, loaded = true
   return { ...ui, rerender, store, fixture, faults: faulty.faults, held, rec, device: fixture.port };
 }
 
-export const calendarToolbar = () => within(screen.getByRole('group', { name: 'Calendar view' }));
+export const calendarToolbar = () => within(document.querySelector<HTMLElement>('[role="group"][aria-label="Calendar view"]')!);
 export const currentCalendarView = () => calendarToolbar().getByRole('button', { pressed: true }).textContent;
-export async function showCalendarView(user: ReturnType<typeof userEvent.setup>, name: 'Month' | 'Week' | 'Day' | 'Agenda') {
-  if (name === 'Agenda') await user.click(calendarToolbar().getByRole('button', { name }));
+export async function showCalendarView(_user: ReturnType<typeof userEvent.setup> | null, name: 'Month' | 'Week' | 'Day' | 'Agenda') {
+  if (name === 'Agenda') fireEvent.click(calendarToolbar().getByRole('button', { name }));
   else for (let count = 0; count < 3 && currentCalendarView() !== name; count++) {
-    await user.click(calendarToolbar().getByRole('button', { name: /^(Month|Week|Day)$/u }));
+    fireEvent.click(calendarToolbar().getByRole('button', { name: /^(Month|Week|Day)$/u }));
   }
   if (currentCalendarView() !== name) throw new Error(`Could not show ${name}`);
 }

@@ -1,7 +1,8 @@
 import { useState } from 'react';
-import { act, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { recordCalls, type RecordedPort, type ToolId } from '../../core';
+import { FIXTURE_TOOLS } from '../../core/fixtures/workspace';
 import { createWorkbenchFixture, type WorkbenchFixture, type WorkbenchFixtureOptions } from '../fixtures/examples';
 import type { Visibility } from '../polling';
 import { WorkbenchSection } from '../WorkbenchSection';
@@ -38,7 +39,7 @@ export interface SetupOptions {
   readonly simulateExampleRuns?: WorkbenchFixtureOptions['simulateExampleRuns'];
 }
 
-export function setup({ destination = 'workbenches', features, visible = true, delay, holdNavigation = false, example, pollIntervalMs = 10, simulateExampleRuns }: SetupOptions = {}): Setup {
+export function setup({ destination = 'workbenches', features, visible = true, delay, holdNavigation = false, example, pollIntervalMs = 1, simulateExampleRuns }: SetupOptions = {}): Setup {
   const fixture = createWorkbenchFixture({ ...(features ? { features } : {}), ...(delay ? { delay } : {}), ...(simulateExampleRuns ? { simulateExampleRuns } : {}) });
   const recorded = recordCalls(fixture.port);
   const visibleControl = visibilityControl(visible);
@@ -63,20 +64,22 @@ export function setup({ destination = 'workbenches', features, visible = true, d
 
 export const executions = (recorded: RecordedPort) => recorded.callsOf('execution');
 
-export async function toolName(s: Setup, tool: ToolId): Promise<string> {
-  return (await s.fixture.port.snapshot()).tools.find((item) => item.id === tool)!.name;
+const TOOL_NAMES = new Map<ToolId, string>(FIXTURE_TOOLS.map((item) => [item.id, item.name]));
+
+export async function toolName(_s: Setup, tool: ToolId): Promise<string> {
+  return TOOL_NAMES.get(tool)!;
 }
 
 export async function openTool(s: Setup, tool: ToolId) {
   s.go(`workbenches/${tool}`);
-  await screen.findByRole('heading', { level: 1, name: (await toolName(s, tool)) });
+  await screen.findByRole('heading', { level: 1, name: TOOL_NAMES.get(tool)! });
 }
 
-export async function loadExample(s: Setup) {
-  await s.user.click(screen.getByRole('button', { name: 'Load example' }));
+export async function loadExample(_s: Setup) {
+  fireEvent.click(screen.getByRole('button', { name: 'Load example' }));
   await screen.findByText('Example data');
 }
 
-export async function clickRun(s: Setup, tool: ToolId) {
-  await s.user.click(screen.getByRole('button', { name: `Run ${await toolName(s, tool)}` }));
+export async function clickRun(_s: Setup, tool: ToolId) {
+  fireEvent.click(screen.getByRole('button', { name: `Run ${TOOL_NAMES.get(tool)!}` }));
 }

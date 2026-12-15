@@ -1,4 +1,4 @@
-import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { toastStore } from '@hq/ui';
 import { FIXTURE_IDS, resetSocialSessions } from '../../core';
@@ -13,6 +13,7 @@ afterEach(() => {
   resetSocialSessions();
   toastStore.dismiss();
   Reflect.deleteProperty(navigator, 'clipboard');
+  vi.useRealTimers();
 });
 
 const stateOf = (list: HTMLElement) => [...list.querySelectorAll('li.sx-step')].map((item) => `${item.getAttribute('data-step')}:${item.getAttribute('data-state') ?? 'pending'}`);
@@ -53,14 +54,21 @@ describe('run stepper', () => {
 
 describe('example runs in the example workspace', () => {
   it('an example run walks Queued → Running → Succeeded through normal polling, then shows its labelled results', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
     const s = setup({ destination: 'workbenches/x-intelligence', example: true, pollIntervalMs: 10, simulateExampleRuns: { stepMs: 150 } });
-    await screen.findByRole('heading', { level: 1 });
-    await loadExample(s);
+    await act(async () => { await Promise.resolve(); });
+    expect(screen.getByRole('heading', { level: 1 })).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Load example' }));
+    await act(async () => { await Promise.resolve(); });
+    expect(screen.getByText('Example data')).toBeTruthy();
     await clickRun(s, 'x-intelligence');
-    const list = await screen.findByRole('list', { name: 'Run progress' });
+    await act(async () => { await Promise.resolve(); });
+    const list = screen.getByRole('list', { name: 'Run progress' });
     expect(stateOf(list)).toEqual(['queued:active', 'running:pending', 'finished:pending']);
-    await waitFor(() => expect(stateOf(screen.getByRole('list', { name: 'Run progress' }))).toEqual(['queued:done', 'running:active', 'finished:pending']), { interval: 10, timeout: 2000 });
-    await waitFor(() => expect(labelsOf(screen.getByRole('list', { name: 'Run progress' }))).toEqual(['Queued', 'Running', 'Succeeded']), { interval: 10, timeout: 2000 });
+    await act(async () => { await vi.advanceTimersByTimeAsync(160); });
+    expect(stateOf(screen.getByRole('list', { name: 'Run progress' }))).toEqual(['queued:done', 'running:active', 'finished:pending']);
+    await act(async () => { await vi.advanceTimersByTimeAsync(160); });
+    expect(labelsOf(screen.getByRole('list', { name: 'Run progress' }))).toEqual(['Queued', 'Running', 'Succeeded']);
 
     const result = screen.getByRole('region', { name: 'Result summary' });
     expect(within(result).getByRole('heading', { name: '2 evidence records' })).toBeTruthy();
@@ -79,22 +87,25 @@ describe('example runs in the example workspace', () => {
     const opened = vi.fn();
     window.addEventListener('hq-open-settings', opened);
     try {
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
       const s = setup({ destination: 'workbenches/x-studio', example: true, pollIntervalMs: 10, simulateExampleRuns: { stepMs: 20 } });
-      await s.user.type(await screen.findByLabelText('Rough notes'), 'My own notes about the cupping hour');
+      await act(async () => { await Promise.resolve(); });
+      fireEvent.change(screen.getByLabelText('Rough notes'), { target: { value: 'My own notes about the cupping hour' } });
       await clickRun(s, 'x-studio');
-      const receipt = await screen.findByRole('article');
+      await act(async () => { await Promise.resolve(); });
+      const receipt = screen.getByRole('article');
       expect(within(receipt).getByText(WAITS_HERE)).toBeTruthy();
       expect(within(receipt).getByText(WAITS_HERE_DETAIL)).toBeTruthy();
       expect(WAITS_HERE).toBe('No Social service is set up, so this run waits here.');
       expect(WAITS_HERE_DETAIL).toBe('Nothing was sent.');
       expect(stateOf(within(receipt).getByRole('list', { name: 'Run progress' }))).toEqual(['queued:active', 'running:pending', 'finished:pending']);
 
-      await new Promise((resolve) => setTimeout(resolve, 150));
+      await act(async () => { await vi.advanceTimersByTimeAsync(150); });
       expect(s.fixture.controls.inspect().runs.at(-1)!.status).toBe('queued');
       expect(executions(s.recorded)).toHaveLength(1);
 
       expect(opened).not.toHaveBeenCalled();
-      await s.user.click(within(receipt).getByRole('button', { name: 'Set up Social service' }));
+      fireEvent.click(within(receipt).getByRole('button', { name: 'Set up Social service' }));
       expect(opened).toHaveBeenCalledTimes(1);
       expect((opened.mock.calls[0]![0] as CustomEvent).detail).toStrictEqual({ source: 'social' });
       expect(executions(s.recorded)).toHaveLength(1);
@@ -105,7 +116,7 @@ describe('example runs in the example workspace', () => {
 
   it('outside the example workspace a queued run is not said to wait for setup', async () => {
     const s = setup({ destination: 'workbenches/x-studio', example: false, pollIntervalMs: 10 });
-    await s.user.type(await screen.findByLabelText('Rough notes'), 'Notes for a live run');
+    fireEvent.change(await screen.findByLabelText('Rough notes'), { target: { value: 'Notes for a live run' } });
     await clickRun(s, 'x-studio');
     const receipt = await screen.findByRole('article');
     expect(within(receipt).getByText(/Queued: waiting its turn/u)).toBeTruthy();
@@ -181,7 +192,7 @@ describe('receipt ID', () => {
 
 describe('Ctrl/⌘+Enter', () => {
   async function ready(): Promise<Setup> {
-    const s = setup({ destination: 'workbenches/social-publisher' });
+    const s = setup({ destination: 'workbenches/social-publisher', pollIntervalMs: 10 });
     await screen.findByRole('heading', { level: 1 });
     await loadExample(s);
     return s;
@@ -193,18 +204,34 @@ describe('Ctrl/⌘+Enter', () => {
     expect(run.getAttribute('aria-keyshortcuts')).toMatch(/Enter/u);
     expect(document.querySelector('.sw-kbd-hint')!.textContent).toMatch(/^Shortcut: (Ctrl|⌘)Enter$/u);
     expect(executions(s.recorded)).toHaveLength(0);
-    await s.user.keyboard('{Control>}{Enter}{/Control}');
-    await waitFor(() => expect(executions(s.recorded)).toHaveLength(1));
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    await act(async () => {
+      const target = document.activeElement ?? document.body;
+      fireEvent.keyDown(target, { key: 'Control', ctrlKey: true });
+      fireEvent.keyDown(target, { key: 'Enter', ctrlKey: true });
+      fireEvent.keyUp(target, { key: 'Enter', ctrlKey: true });
+      fireEvent.keyUp(target, { key: 'Control', ctrlKey: false });
+      await Promise.resolve();
+    });
+    expect(executions(s.recorded)).toHaveLength(1);
     expect(executions(s.recorded)[0]!.args).toStrictEqual(['social-publisher', WORKBENCH_EXAMPLES['social-publisher'], true]);
-    await new Promise((resolve) => setTimeout(resolve, 60));
+    await act(async () => { await vi.advanceTimersByTimeAsync(60); });
     expect(executions(s.recorded)).toHaveLength(1);
   });
 
   it('accepts the Meta key too', async () => {
     const s = await ready();
-    await s.user.keyboard('{Meta>}{Enter}{/Meta}');
-    await waitFor(() => expect(executions(s.recorded)).toHaveLength(1));
-    await new Promise((resolve) => setTimeout(resolve, 60));
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    await act(async () => {
+      const target = document.activeElement ?? document.body;
+      fireEvent.keyDown(target, { key: 'Meta', metaKey: true });
+      fireEvent.keyDown(target, { key: 'Enter', metaKey: true });
+      fireEvent.keyUp(target, { key: 'Enter', metaKey: true });
+      fireEvent.keyUp(target, { key: 'Meta', metaKey: false });
+      await Promise.resolve();
+    });
+    expect(executions(s.recorded)).toHaveLength(1);
+    await act(async () => { await vi.advanceTimersByTimeAsync(60); });
     expect(executions(s.recorded)).toHaveLength(1);
   });
 
@@ -241,13 +268,13 @@ describe('tool rail', () => {
     expect(within(rail).getAllByRole('button')).toHaveLength(8);
     expect(within(rail).queryByRole('button', { current: 'page' })).toBeNull();
 
-    await s.user.click(within(rail).getByRole('button', { name: await toolName(s, 'seo-studio') }));
+    fireEvent.click(within(rail).getByRole('button', { name: await toolName(s, 'seo-studio') }));
     expect(s.destination()).toBe('workbenches/seo-studio');
     await screen.findByRole('heading', { level: 1, name: await toolName(s, 'seo-studio') });
     const onTool = screen.getByRole('navigation', { name: 'Workbenches' });
     expect(within(onTool).getByRole('button', { current: 'page' }).textContent).toContain(await toolName(s, 'seo-studio'));
 
-    await s.user.click(within(onTool).getByRole('button', { name: await toolName(s, 'reddit-opportunities') }));
+    fireEvent.click(within(onTool).getByRole('button', { name: await toolName(s, 'reddit-opportunities') }));
     expect(s.destination()).toBe('workbenches/reddit-opportunities');
     await screen.findByRole('heading', { level: 1, name: await toolName(s, 'reddit-opportunities') });
     expect(within(screen.getByRole('navigation', { name: 'Workbenches' })).getByRole('button', { current: 'page' }).textContent).toContain(await toolName(s, 'reddit-opportunities'));

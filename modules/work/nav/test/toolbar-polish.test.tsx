@@ -29,8 +29,9 @@ async function mount(destination = 'board') {
 describe('Work toolbar grouping', () => {
   it('folds labelled filters without clearing them or moving focus away from the toolbar', async () => {
     const { container, session } = await mount();
-    const toolbar = container.querySelector('.wd-topbar')!;
-    const filters = screen.getByRole('group', { name: 'Filter planning' });
+    const toolbar = container.querySelector<HTMLElement>('.wd-topbar')!;
+    const bar = within(toolbar);
+    const filters = bar.getByRole('group', { name: 'Filter planning' });
     const toggle = within(filters).getByRole('button', { name: 'Filters', expanded: false });
     expect(within(filters).queryByRole('searchbox')).toBeNull();
     expect(within(filters).queryAllByRole('combobox')).toHaveLength(0);
@@ -39,13 +40,13 @@ describe('Work toolbar grouping', () => {
     expect(document.activeElement).toBe(search);
     expect(search.getAttribute('placeholder')).toBe('Search planning');
     for (const name of ['Kind', 'Horizon', 'Area label']) expect(within(filters).getByRole('combobox', { name })).toBeTruthy();
-    expect(toolbar.contains(screen.getByRole('form', { name: 'Quick capture' }))).toBe(true);
+    expect(toolbar.contains(bar.getByRole('form', { name: 'Quick capture' }))).toBe(true);
     fireEvent.change(search, { target: { value: 'library' } });
-    const capture = screen.getByRole('textbox', { name: 'Capture to Inbox' });
+    const capture = bar.getByRole('textbox', { name: 'Capture to Inbox' });
     fireEvent.change(capture, { target: { value: 'Keep this unsent title' } });
-    expect(screen.getByRole('group', { name: 'Filter planning' })).toBe(filters);
-    expect(screen.queryByRole('button', { name: 'Hide capture & filters' })).toBeNull();
-    expect(screen.getByRole('textbox', { name: 'Capture to Inbox' })).toBe(capture);
+    expect(bar.getByRole('group', { name: 'Filter planning' })).toBe(filters);
+    expect(bar.queryByRole('button', { name: 'Hide capture & filters' })).toBeNull();
+    expect(bar.getByRole('textbox', { name: 'Capture to Inbox' })).toBe(capture);
     expect(capture).toHaveProperty('value', 'Keep this unsent title');
     expect(search).toHaveProperty('value', 'library');
     fireEvent.keyDown(search, { key: 'Enter' });
@@ -68,10 +69,11 @@ describe('Work toolbar grouping', () => {
 
 describe('Work toolbar capture seeded from the calendar', () => {
   it('keeps a timed seed and title when expanded, cancelled, then saved through full capture', async () => {
-    const { session } = await mount('calendar');
+    const { session, container } = await mount('calendar');
+    const bar = within(container.querySelector<HTMLElement>('.wd-topbar')!);
     const date = { kind: 'target' as const, precision: 'day' as const, value: '2026-10-22', time: '14:00', end_time: '14:30', tz: 'America/New_York' };
     act(() => { session.ui.setCapture({ text: 'Timed capture', date }); });
-    const expand = screen.getByRole('button', { name: 'Status or date…' });
+    const expand = bar.getByRole('button', { name: 'Status or date…' });
     fireEvent.click(expand);
     const dialog = within(await screen.findByRole('dialog', { name: 'Capture' }));
     expect(dialog.getByRole('textbox', { name: 'Title' })).toHaveProperty('value', 'Timed capture');
@@ -80,7 +82,8 @@ describe('Work toolbar capture seeded from the calendar', () => {
     expect(session.ui.getState().capture).toMatchObject({ text: 'Timed capture', date });
     expect(session.store.getState().undo).toHaveLength(0);
     fireEvent.click(expand);
-    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Save' })); });
+    const saveDialog = within(await screen.findByRole('dialog', { name: 'Capture' }));
+    await act(async () => { fireEvent.click(saveDialog.getByRole('button', { name: 'Save' })); });
     const items = session.store.getState().items.filter((item) => item.title === 'Timed capture');
     expect(items).toHaveLength(1);
     expect(items[0]!.dates).toMatchObject([date]);
@@ -105,15 +108,16 @@ describe.each(['board', 'list'])('Work feedback on %s', (destination) => {
     await act(async () => {
       reportWrite(session.feedback, await session.store.patch('ex-bike', { horizon: 'later' }), 'Updated bicycle horizon');
     });
-    expect(screen.getByRole('button', { name: 'Undo' }).getAttribute('aria-keyshortcuts')).toBe('Control+Z Meta+Z');
+    const toasts = within(container.querySelector<HTMLElement>('.hq-toast-list')!);
+    expect(toasts.getByRole('button', { name: 'Undo' }).getAttribute('aria-keyshortcuts')).toBe('Control+Z Meta+Z');
     await act(async () => { await vi.advanceTimersByTimeAsync(7999); });
-    expect(within(container.querySelector('.hq-toast-list')!).getByText('Updated bicycle horizon')).toBeTruthy();
+    expect(toasts.getByText('Updated bicycle horizon')).toBeTruthy();
     await act(async () => { await vi.advanceTimersByTimeAsync(1); });
-    const leaving = within(container.querySelector('.hq-toast-list')!).getByText('Updated bicycle horizon').closest('li')!;
+    const leaving = toasts.getByText('Updated bicycle horizon').closest('li')!;
     expect(leaving.getAttribute('data-hq-presence')).toBe('exit');
     expect(leaving.hasAttribute('inert')).toBe(true);
     fireEvent.animationEnd(leaving);
-    expect(within(container.querySelector('.hq-toast-list')!).queryByText('Updated bicycle horizon')).toBeNull();
+    expect(toasts.queryByText('Updated bicycle horizon')).toBeNull();
     expect(session.store.getState().undo).toHaveLength(1);
     await act(async () => { fireEvent.keyDown(container.querySelector('.wd-domain')!, { key: 'z', [modifier]: true }); });
     const restored = session.store.getState().items.find((item) => item.id === 'ex-bike')!;
@@ -133,9 +137,10 @@ describe.each(['board', 'list'])('Work feedback on %s', (destination) => {
       session.feedback.push({ message: 'Awaiting confirmation', tone: 'unknown' });
     });
     await act(async () => { await vi.advanceTimersByTimeAsync(16_000); });
-    expect(within(container.querySelector('.hq-toast-list')!).getByText('Unknown save result')).toBeTruthy();
-    expect(within(container.querySelector('.hq-toast-list')!).getByText('Saving is paused')).toBeTruthy();
-    const unknown = screen.getByRole('group', { name: 'Awaiting confirmation' });
+    const toasts = within(container.querySelector<HTMLElement>('.hq-toast-list')!);
+    expect(toasts.getByText('Unknown save result')).toBeTruthy();
+    expect(toasts.getByText('Saving is paused')).toBeTruthy();
+    const unknown = toasts.getByRole('group', { name: 'Awaiting confirmation' });
     expect(within(unknown).getByRole('button', { name: 'Check' })).toBeTruthy();
     expect(within(unknown).queryByRole('button', { name: /Retry|Apply/u })).toBeNull();
   });

@@ -72,10 +72,9 @@ export function buildCorpus(root: string): SyntheticCorpus {
 
 /** Move `main` to a new commit with the same tree (a later commit for the host to discover). Returns the new commit id. */
 export function advanceMain(gitDir: string, message: string): string {
-  const parent = git([`--git-dir=${gitDir}`, 'rev-parse', 'refs/heads/main']);
-  const tree = git([`--git-dir=${gitDir}`, 'rev-parse', `${parent}^{tree}`]);
-  const commit = git([`--git-dir=${gitDir}`, 'commit-tree', tree, '-p', parent, '-m', message]);
-  git([`--git-dir=${gitDir}`, 'update-ref', 'refs/heads/main', commit, parent]);
+  const [parent, tree] = git([`--git-dir=${gitDir}`, 'rev-parse', 'refs/heads/main', 'refs/heads/main^{tree}']).split('\n');
+  const commit = git([`--git-dir=${gitDir}`, '-c', 'core.fsync=none', 'commit-tree', tree as string, '-p', parent as string, '-m', message]);
+  git([`--git-dir=${gitDir}`, '-c', 'core.fsync=none', 'update-ref', 'refs/heads/main', commit, parent as string]);
   return commit;
 }
 
