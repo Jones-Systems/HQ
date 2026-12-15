@@ -157,9 +157,9 @@ export function checkUiMap(registry: unknown, codeIds: readonly string[], files:
     for (const selector of selectors) {
       if (typeof selector.value !== 'string' || typeof selector.kind !== 'string') continue;
       const named = isStringList(selector.in) ? selector.in : sources;
-      const haystack = named.map((path) => read(path) ?? '');
-      if (!haystack.some((text) => text.includes(selector.value as string))) {
-        problems.push({ rule: 'selector-missing', subject: id, message: `${selector.kind} ${JSON.stringify(selector.value)} no longer appears in ${named.length === 1 ? named[0] : `${named.length} source files`}` });
+      const value = selector.value as string;
+      if (!named.some((path) => (read(path) ?? '').includes(value))) {
+        problems.push({ rule: 'selector-missing', subject: id, message: `${selector.kind} ${JSON.stringify(value)} no longer appears in ${named.length === 1 ? named[0] : `${named.length} source files`}` });
       }
     }
   }
