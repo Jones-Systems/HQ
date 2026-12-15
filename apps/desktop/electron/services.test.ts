@@ -1,7 +1,8 @@
 import { parseReference } from '@hq/contracts';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createServer } from 'node:http';
-import { mkdtemp, mkdir, rm } from 'node:fs/promises';
+import { mkdtemp, realpath, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { SOCIAL_SERVICE_ROUTES, WORK_SERVICE_ROUTES } from '@hq/contracts/services';
 import { allowedSender, CHANNELS, createServices, encodeSocial, encodeWork, LIMITS, sendHttp, SOCIAL_PATHS, WORK_METHODS, type Transport } from './services';
@@ -132,8 +133,7 @@ it.each(socialMutations.slice(0, 2))('Social %s failed refresh preserves origina
 it('endpoint policy and persisted status expose neither origin nor URL', async () => {
   for (const value of ['https://example.test', 'http://localhost:9000', 'http://127.0.0.1:9000', 'http://[::1]:9000']) expect(endpoint(value)).not.toBeNull();
   for (const value of ['http://example.test', 'http://127.0.0.2', 'file:///x', 'https://user:pass@example.test', 'https://example.test?q=1']) expect(endpoint(value)).toBeNull();
-  await mkdir('.t3/shared-host', { recursive: true });
-  const root = await mkdtemp(join(process.cwd(), '.t3/shared-host/config-')); dirs.push(root);
+  const root = await mkdtemp(join(await realpath(tmpdir()), 'hq-service-config-')); dirs.push(root);
   const cfg = await openServiceConfig(root); expect(cfg.status('social')).toEqual({ configured: false, policy: 'ok', transport: null });
   await cfg.set({ domain: 'social', baseUrl: 'https://example.test' });
   expect((await openServiceConfig(root)).status('social')).toEqual({ configured: true, policy: 'ok', transport: 'https' });

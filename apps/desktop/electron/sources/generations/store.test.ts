@@ -1,4 +1,4 @@
-import { afterEach, expect, it } from 'vitest';
+import { expect, it } from 'vitest';
 import { chmod, mkdtemp, readFile, realpath, readdir, rm, stat, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -7,13 +7,13 @@ import { GenerationStore } from './store.js';
 import type { StoreHooks } from './store.js';
 import type { GenerationBinding, GenerationManifest } from './types.js';
 
-const roots: string[] = [];
-afterEach(async () => { await Promise.all(roots.splice(0).map(root => rm(root, { recursive: true, force: true }))); });
+const tmpBase = realpath(tmpdir());
 const binding: GenerationBinding = { origin: 'http://127.0.0.1:43210', publisherId: 'store-publisher', hostId: 'store-host',
   rootId: 'store-root', bindingRevision: 'binding-one', scopeDigest: 'a'.repeat(64), consistencyMode: 'observed-files-v1' };
-async function fixture(hooks: StoreHooks = {}) {
-  const root = await mkdtemp(join(await realpath(tmpdir()), 'hq-generation-store-')); roots.push(root);
-  return { root, store: new GenerationStore(root, hooks) };
+async function withFixture<T>(run: (f: { root: string; store: GenerationStore }) => Promise<T>, hooks: StoreHooks = {}): Promise<T> {
+  const root = await mkdtemp(join(await tmpBase, 'hq-generation-store-'));
+  try { return await run({ root, store: new GenerationStore(root, hooks) }); }
+  finally { await rm(root, { recursive: true, force: true }); }
 }
 function vector(sequence = '1') {
   const value: GenerationManifest = { schema: 'hq-sync.manifest/v1', publisher_id: binding.publisherId, host_id: binding.hostId,
@@ -37,8 +37,7 @@ function deferred() {
   const promise = new Promise<void>(done => { resolve = done; });
   return { promise, resolve };
 }
-it('persists private verified blobs and manifests before a restart-readable pointer', async () => {
-  const { root, store } = await fixture();
+it.concurrent('persists private verified blobs and manifests before a restart-readable pointer', () => withFixture(async ({ root, store }) => {
   const bytes = new TextEncoder().encode('abc'), item = { path: 'sample.txt', size: 3, sha256: sha256(bytes), media_type: 'text/plain' };
   await store.putBlob(item, bytes);
   const v = await activate(store);
@@ -53,9 +52,9 @@ it('persists private verified blobs and manifests before a restart-readable poin
   expect(await restarted.readBlob(item)).toEqual(bytes);
   await writeFile(join(root, 'blobs', item.sha256), 'changed');
   await expect(restarted.readBlob(item)).rejects.toMatchObject({ reason: 'blob_mismatch' });
-});
-it('leaves the pointer unchanged and cleans only its own staging file on a pre-rename failure', async () => {
-  const { root, store } = await fixture(); await activate(store);
+}));
+it.concurrent('leaves the pointer unchanged and cleans only its own staging file on a pre-rename failure', () => withFixture(async ({ root, store }) => {
+  await activate(store);
   const path = join(root, 'roots', binding.rootId + '.json'), before = await readFile(path);
   const failing = new GenerationStore(root, { async beforeRename(kind) { if (kind === 'pointer') throw Error('synthetic pre-rename failure'); } });
   const expected = await failing.snapshot(binding.rootId), v = vector('2');
@@ -66,9 +65,9 @@ it('leaves the pointer unchanged and cleans only its own staging file on a pre-r
   expect(await readFile(path)).toEqual(before);
   expect(await readdir(join(root, 'staging'))).toEqual(['unrelated-owned-elsewhere']);
   expect((await failing.snapshot(binding.rootId)).pointer?.generation.sequence).toBe('1');
-});
-it('poisons after a pointer rename without rolling back the possibly committed pointer', async () => {
-  const { root, store } = await fixture(); await activate(store);
+}));
+it.concurrent('poisons after a pointer rename without rolling back the possibly committed pointer', () => withFixture(async ({ root, store }) => {
+  await activate(store);
   const failing = new GenerationStore(root, { async afterRename(kind) { if (kind === 'pointer') throw Error('synthetic post-rename failure'); } });
   const expected = await failing.snapshot(binding.rootId), v = vector('2');
   await failing.putManifest(v.identity, v.bytes, binding);
@@ -76,20 +75,19 @@ it('poisons after a pointer rename without rolling back the possibly committed p
   await expect(failing.snapshot(binding.rootId)).rejects.toMatchObject({ reason: 'store_uncertain' });
   expect(await readdir(join(root, 'staging'))).toEqual([]);
   expect((await new GenerationStore(root).snapshot(binding.rootId)).pointer?.generation).toEqual(v.identity);
-});
-it('also poisons uncertain blob and manifest writes before pointer publication', async () => {
-  for (const kind of ['blob', 'manifest'] as const) {
-    const { root, store } = await fixture({ async afterRename(actual) { if (actual === kind) throw Error('synthetic durability failure'); } });
+}));
+it.concurrent('also poisons uncertain blob and manifest writes before pointer publication', async () => {
+  await Promise.all((['blob', 'manifest'] as const).map(kind => withFixture(async ({ root, store }) => {
     const v = vector(), bytes = new TextEncoder().encode('x');
     const operation = kind === 'blob'
       ? store.putBlob({ path: 'x', size: 1, sha256: sha256(bytes), media_type: 'text/plain' }, bytes)
       : store.putManifest(v.identity, v.bytes, binding);
     await expect(operation).rejects.toMatchObject({ reason: 'store_uncertain' });
     expect((await new GenerationStore(root).snapshot(binding.rootId)).pointer).toBeNull();
-  }
+  }, { async afterRename(actual) { if (actual === kind) throw Error('synthetic durability failure'); } })));
 });
-it('serializes slow promotions across instances and rejects the stale expected pointer', async () => {
-  const { root, store } = await fixture(); await activate(store);
+it.concurrent('serializes slow promotions across instances and rejects the stale expected pointer', () => withFixture(async ({ root, store }) => {
+  await activate(store);
   const entered = deferred(), release = deferred();
   const first = new GenerationStore(root, { async beforeRename(kind) { if (kind === 'pointer') { entered.resolve(); await release.promise; } } });
   const second = new GenerationStore(root);
@@ -105,9 +103,9 @@ it('serializes slow promotions across instances and rejects the stale expected p
     await pendingA; await rejectedB;
     expect((await second.snapshot(binding.rootId)).pointer?.generation).toEqual(a.identity);
   } finally { release.resolve(); await pendingA; }
-});
-it('rejects unsafe directories and symlinked blobs without following them', async () => {
-  const { root, store } = await fixture(); await store.snapshot(binding.rootId);
+}));
+it.concurrent('rejects unsafe directories and symlinked blobs without following them', () => withFixture(async ({ root, store }) => {
+  await store.snapshot(binding.rootId);
   await chmod(join(root, 'blobs'), 0o755);
   await expect(store.snapshot(binding.rootId)).rejects.toMatchObject({ reason: 'store_unavailable' });
   await chmod(join(root, 'blobs'), 0o700);
@@ -116,9 +114,9 @@ it('rejects unsafe directories and symlinked blobs without following them', asyn
   await symlink(target, join(root, 'blobs', checksum));
   await expect(store.readBlob({ path: 'item', size: 4, sha256: checksum, media_type: 'text/plain' })).rejects.toMatchObject({ reason: 'store_unavailable' });
   expect(await readFile(target)).toEqual(Buffer.from(bytes));
-});
-it('BQ-8 preserves full equality by default and CAS-fences two origin-only rebinds', async () => {
-  const { root, store } = await fixture(), v = await activate(store);
+}));
+it.concurrent('BQ-8 preserves full equality by default and CAS-fences two origin-only rebinds', () => withFixture(async ({ root, store }) => {
+  const v = await activate(store);
   const expected = await store.snapshot(binding.rootId), target = { ...binding, origin: 'http://127.0.0.1:43211' };
   expect(() => store.assertBinding(expected, target)).toThrow('binding_mismatch');
   expect(() => store.assertBinding(expected, target, 'same-scope-v1')).not.toThrow();
@@ -129,4 +127,4 @@ it('BQ-8 preserves full equality by default and CAS-fences two origin-only rebin
     .rejects.toMatchObject({ reason: 'superseded' });
   expect(await readFile(join(root, 'roots', binding.rootId + '.json'))).toEqual(before);
   expect((await second.snapshot(binding.rootId)).pointer?.binding).toEqual(target);
-});
+}));
