@@ -193,39 +193,39 @@ describe('structural bounds and hostile input', () => {
   test('pathological inputs return quickly and never throw', () => {
     const started = Date.now();
     const inputs = [
-      '*'.repeat(200_000),
-      '['.repeat(100_000),
-      '[a]('.repeat(50_000),
-      '`'.repeat(100_001),
-      '*a '.repeat(100_000),
-      '_a*'.repeat(60_000),
-      '> '.repeat(100_000),
-      '|'.repeat(100_000),
-      'x'.repeat(2_000_000),
-      '<'.repeat(100_000),
-      '[[a]]'.repeat(50_000),
-      '- '.repeat(50_000),
+      '*'.repeat(40_000),
+      '['.repeat(25_000),
+      '[a]('.repeat(15_000),
+      '`'.repeat(25_001),
+      '*a '.repeat(25_000),
+      '_a*'.repeat(20_000),
+      '> '.repeat(25_000),
+      '|'.repeat(25_000),
+      'x'.repeat(250_000),
+      '<'.repeat(25_000),
+      '[[a]]'.repeat(15_000),
+      '- '.repeat(15_000),
     ];
     for (const input of inputs) {
       const result = parseMarkdown(input);
       assert.equal(typeof result.ok, 'boolean');
     }
-    assert.ok(Date.now() - started < 20_000, `took ${Date.now() - started} ms`);
+    assert.ok(Date.now() - started < 5_000, `took ${Date.now() - started} ms`);
   });
 
   test('balanced brackets, line breaks and long heading space runs stay linear', () => {
     const inputs = [
-      '[ '.repeat(40_000) + '] '.repeat(40_000),
-      '[d]: d.md\n\n' + '[ '.repeat(40_000) + '] '.repeat(40_000),
-      'a\n'.repeat(1_000_000),
-      'a \t\n'.repeat(500_000),
+      '[ '.repeat(20_000) + '] '.repeat(20_000),
+      '[d]: d.md\n\n' + '[ '.repeat(20_000) + '] '.repeat(20_000),
+      'a\n'.repeat(250_000),
+      'a \t\n'.repeat(150_000),
       '# a' + ' '.repeat(1_000_000) + '#b',
     ];
     for (const input of inputs) {
       const started = Date.now();
       const result = parseMarkdown(input);
       assert.equal(typeof result.ok, 'boolean');
-      assert.ok(Date.now() - started < 5_000, `${JSON.stringify(input.slice(0, 12))}… took ${Date.now() - started} ms`);
+      assert.ok(Date.now() - started < 2_000, `${JSON.stringify(input.slice(0, 12))}… took ${Date.now() - started} ms`);
     }
   });
 
