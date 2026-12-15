@@ -14,9 +14,14 @@ afterEach(() => {
 type Env = Awaited<ReturnType<typeof setup>>;
 
 function openCard(env: Env, id: string) {
-  render(<Host store={env.store} feedback={env.feedback} detail={env.detail} initialOpen={id} />);
+  const { container } = render(<Host store={env.store} feedback={env.feedback} detail={env.detail} initialOpen={id} />);
+  const aside = container.querySelector<HTMLElement>('aside.work-detail');
+  if (aside) return aside;
   return screen.getByRole('complementary', { name: /^Card · / });
 }
+
+const toastList = () => within(document.querySelector<HTMLElement>('.hq-toast-list')!);
+const openMenu = () => within(document.querySelector<HTMLElement>('[role="menu"]')!);
 
 const patches = (env: Env) => writes(env.calls).filter((c) => c.method === 'patch');
 const flush = () => act(async () => { await Promise.resolve(); });
@@ -86,7 +91,7 @@ describe('card detail autosave (RV-3)', () => {
 
     fireEvent.change(within(panel).getByRole('textbox', { name: 'Notes' }), { target: { value: 'Close saves' } });
     await act(async () => { fireEvent.click(within(panel).getByRole('button', { name: 'Close card' })); });
-    expect(screen.queryByRole('complementary')).toBeNull();
+    expect(document.querySelector('aside.work-detail')).toBeNull();
     expect(patches(env).map((c) => c.args[2])).toEqual([{ notes: 'Blur saves' }, { notes: 'Close saves' }]);
     // Nothing is sent a second time when the old debounce would have fired.
     await act(async () => { vi.advanceTimersByTime(NOTES_DEBOUNCE_MS * 2); });
@@ -170,7 +175,7 @@ describe('card detail conflicts', () => {
     const panel = openCard(env, 'it-zine');
     await env.device.patch('it-zine', 1, { motivation: 'want' }, env.otherRid());
     fireEvent.click(within(panel).getByRole('button', { name: /^Why:/u }));
-    await act(async () => { fireEvent.click(screen.getByRole('menuitemradio', { name: 'Need' })); });
+    await act(async () => { fireEvent.click(openMenu().getByRole('menuitemradio', { name: 'Need' })); });
     expect(within(panel).getByRole('alert').textContent).toContain('The why changed in the Planner');
     expect(patches(env)).toHaveLength(1);
     fireEvent.click(within(panel).getByRole('button', { name: 'Use theirs' }));
@@ -218,9 +223,9 @@ describe('card detail status and Undo', () => {
     const moved = writes(env.calls);
     expect(moved.map(moveShape)).toEqual([{ method: 'move', args: ['it-bread', 1, 'active', { place: 'top' }] }]);
     expect(env.order('active')[0]).toBe('it-bread');
-    expect(screen.getByRole('complementary', { name: 'Card · Active' })).toBeTruthy();
+    expect(within(panel.parentElement!).getByRole('complementary', { name: 'Card · Active' })).toBeTruthy();
 
-    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Undo' })); });
+    await act(async () => { fireEvent.click(toastList().getByRole('button', { name: 'Undo' })); });
     const undone = writes(env.calls).slice(moved.length);
     expect(undone.map(moveShape)).toEqual([{ method: 'move', args: ['it-bread', 2, 'next', { after_id: 'it-zine' }] }]);
     expect(env.layout()).toEqual(before);
@@ -238,16 +243,16 @@ describe('card detail status and Undo', () => {
     const env = await setup();
     const panel = openCard(env, 'it-zine');
     fireEvent.click(within(panel).getByRole('button', { name: /^Why:/u }));
-    await act(async () => { fireEvent.click(screen.getByRole('menuitemradio', { name: 'Need' })); });
+    await act(async () => { fireEvent.click(openMenu().getByRole('menuitemradio', { name: 'Need' })); });
     expect(env.byId('it-zine').motivation).toBe('need');
-    expect(screen.getByRole('group', { name: 'Saved why' })).toBeTruthy();
-    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Undo' })); });
+    expect(toastList().getByRole('group', { name: 'Saved why' })).toBeTruthy();
+    await act(async () => { fireEvent.click(toastList().getByRole('button', { name: 'Undo' })); });
     expect(patches(env).map((c) => c.args.slice(0, 3))).toEqual([
       ['it-zine', 1, { motivation: 'need' }],
       ['it-zine', 2, { motivation: 'exploring' }],
     ]);
     expect(env.byId('it-zine').motivation).toBe('exploring');
-    expect(screen.getByRole('group', { name: 'Undone: Saved why' })).toBeTruthy();
+    expect(toastList().getByRole('group', { name: 'Undone: Saved why' })).toBeTruthy();
   });
 });
 

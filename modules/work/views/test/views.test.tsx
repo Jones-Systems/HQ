@@ -75,49 +75,64 @@ describe.each(['light', 'dark'] as const)('views in %s chrome', (theme) => {
   });
 
   it('saving, then saved: the save indicator follows a write in flight', async () => {
-    const user = userEvent.setup();
     const { held } = await setup({ view: 'list' });
     held.hold();
-    await user.selectOptions(screen.getByRole('combobox', { name: 'Horizon of Tune up the old bicycle' }), 'soon');
+    const picker = document.querySelector<HTMLSelectElement>('select[aria-label="Horizon of Tune up the old bicycle"]')!;
+    fireEvent.change(picker, { target: { value: 'soon' } });
     expect((await screen.findByText('Saving…', { selector: '.hq-indicator .hq-status-label' })).closest('[role="status"]')?.getAttribute('aria-busy')).toBe('true');
-    expect(screen.getByRole('combobox', { name: 'Horizon of Tune up the old bicycle' })).toHaveProperty('value', 'soon');
+    expect(picker).toHaveProperty('value', 'soon');
     await act(async () => { held.release(); });
     expect((await screen.findByText('Saved', { selector: '.hq-indicator .hq-status-label' })).closest('[role="status"]')).toBeTruthy();
   });
 
   it('unknown: a lost response is shown as unconfirmed with Check, never as saved or failed', async () => {
-    const user = userEvent.setup();
     const { faults, rec, store } = await setup({ view: 'list' });
     faults.next('lose-response');
-    await user.selectOptions(screen.getByRole('combobox', { name: 'Status of Tune up the old bicycle' }), 'next');
+    fireEvent.change(document.querySelector<HTMLSelectElement>('select[aria-label="Status of Tune up the old bicycle"]')!, { target: { value: 'next' } });
     await screen.findByText('1 unconfirmed', { selector: '.hq-indicator .hq-status-label' });
     expect(screen.queryByText('Saved')).toBeNull();
     expect(pendingWord(store.getState(), 'ex-bike')).toBe('Unconfirmed');
+    const unconfirmed = screen.getByRole('region', { name: 'Unconfirmed changes' });
     expect(screen.getAllByRole('button', { name: /^Check( now)?$/u })).toHaveLength(1);
-    expect(within(screen.getByRole('region', { name: 'Unconfirmed changes' })).getByText(/Check asks the Planner whether it was saved; nothing is re-sent/u)).toBeTruthy();
-    await user.click(within(screen.getByRole('region', { name: 'Unconfirmed changes' })).getByRole('button', { name: 'Check now' }));
+    expect(within(unconfirmed).getAllByRole('button', { name: /^Check( now)?$/u })).toHaveLength(1);
+    expect(within(unconfirmed).getByText(/Check asks the Planner whether it was saved; nothing is re-sent/u)).toBeTruthy();
+    fireEvent.click(within(unconfirmed).getByRole('button', { name: 'Check now' }));
     expect(rec.writes()).toHaveLength(1);
   });
 
   it('offline: the Planner is unreachable, changes are paused, nothing claims a device copy', async () => {
-    const user = userEvent.setup();
     const { faults, container } = await setup({ view: 'list' });
     faults.next('unavailable');
-    await user.selectOptions(screen.getByRole('combobox', { name: 'Horizon of Tune up the old bicycle' }), 'later');
+    fireEvent.change(document.querySelector<HTMLSelectElement>('select[aria-label="Horizon of Tune up the old bicycle"]')!, { target: { value: 'later' } });
     await waitFor(() => expect(container.textContent).toContain('Planner service unreachable · changes paused'));
     expect(screen.getAllByRole('button', { name: 'Try again' })).toHaveLength(1);
     expect(container.textContent).not.toContain('kept on this device');
   });
 
   it('conflict: a change made elsewhere is kept and shown, and ours is not applied', async () => {
-    const user = userEvent.setup();
     const { device } = await setup({ view: 'list' });
     await device.patch('ex-bike', 1, { notes: 'Changed on another device' }, 'device-request-0001');
-    await user.selectOptions(screen.getByRole('combobox', { name: 'Horizon of Tune up the old bicycle' }), 'now');
+    fireEvent.change(document.querySelector<HTMLSelectElement>('select[aria-label="Horizon of Tune up the old bicycle"]')!, { target: { value: 'now' } });
     await screen.findByText(/changed on another device, so your change was not applied/);
     expect(screen.getByText('Changed elsewhere')).toBeTruthy();
   });
 });
+
+const toastsIn = (container: HTMLElement) => {
+  const lists = document.querySelectorAll<HTMLElement>('.hq-toast-list');
+  expect(lists).toHaveLength(1);
+  expect(container.contains(lists[0]!)).toBe(true);
+  return within(lists[0]!);
+};
+const getToastGroup = (container: HTMLElement, name: string | RegExp) => {
+  const group = screen.getByRole('group', { name });
+  expect(toastsIn(container).getByRole('group', { name })).toBe(group);
+  return group;
+};
+const queryToastGroup = (container: HTMLElement, name: string | RegExp) => {
+  toastsIn(container);
+  return screen.queryByRole('group', { name });
+};
 
 describe('view behaviour', () => {
   it.each(['ctrlKey', 'metaKey'] as const)('keeps %s Undo available after the success toast expires and applies its inverse once', async (modifier) => {
@@ -126,33 +141,36 @@ describe('view behaviour', () => {
     await act(async () => {
       fireEvent.keyDown(screen.getByLabelText(/^Tune up the old bicycle, horizon /), { key: 'ArrowUp', altKey: true });
     });
-    expect(screen.getByRole('button', { name: 'Undo' }).getAttribute('aria-keyshortcuts')).toBe('Control+Z Meta+Z');
+    const toasts = () => toastsIn(container);
+    const undo = screen.getByRole('button', { name: 'Undo' });
+    expect(toasts().getByRole('button', { name: 'Undo' })).toBe(undo);
+    expect(undo.getAttribute('aria-keyshortcuts')).toBe('Control+Z Meta+Z');
     await act(async () => { await vi.advanceTimersByTimeAsync(7999); });
-    expect(screen.getByRole('group', { name: '“Tune up the old bicycle” is now Later.' })).toBeTruthy();
+    expect(getToastGroup(container, '“Tune up the old bicycle” is now Later.')).toBeTruthy();
     await act(async () => { await vi.advanceTimersByTimeAsync(1); });
-    const leaving = within(container.querySelector('.hq-toast-list')!).getByText('“Tune up the old bicycle” is now Later.').closest('li')!;
+    const leaving = toasts().getByText('“Tune up the old bicycle” is now Later.').closest('li')!;
     expect(leaving.hasAttribute('inert')).toBe(true);
     fireEvent.animationEnd(leaving);
-    expect(screen.queryByRole('group', { name: '“Tune up the old bicycle” is now Later.' })).toBeNull();
+    expect(queryToastGroup(container, '“Tune up the old bicycle” is now Later.')).toBeNull();
     expect(store.getState().undo).toHaveLength(1);
     await act(async () => { fireEvent.keyDown(container.querySelector('.wv')!, { key: 'z', [modifier]: true }); });
     expect(rec.writes()).toHaveLength(2);
     expect(lastWrite(rec)!.args.slice(0, 3)).toEqual(['ex-bike', 2, { horizon: 'someday' }]);
-    expect(screen.getByRole('group', { name: /^Undone:/u })).toBeTruthy();
+    expect(getToastGroup(container, /^Undone:/u)).toBeTruthy();
     expect(store.getState().undo).toHaveLength(0);
     await act(async () => { await vi.advanceTimersByTimeAsync(8000); });
-    const undoneExit = within(container.querySelector('.hq-toast-list')!).getByText(/^Undone:/u).closest('li')!;
+    const undoneExit = toasts().getByText(/^Undone:/u).closest('li')!;
     expect(undoneExit.hasAttribute('inert')).toBe(true);
     fireEvent.animationEnd(undoneExit);
-    expect(screen.queryByRole('group', { name: /^Undone:/u })).toBeNull();
+    expect(queryToastGroup(container, /^Undone:/u)).toBeNull();
     await act(async () => { fireEvent.keyDown(container.querySelector('.wv')!, { key: 'z', [modifier]: true }); });
-    expect(screen.getByRole('group', { name: 'Nothing to undo.' })).toBeTruthy();
+    expect(getToastGroup(container, 'Nothing to undo.')).toBeTruthy();
     expect(rec.writes()).toHaveLength(2);
     await act(async () => { await vi.advanceTimersByTimeAsync(8000); });
-    const emptyExit = within(container.querySelector('.hq-toast-list')!).getByText('Nothing to undo.').closest('li')!;
+    const emptyExit = toasts().getByText('Nothing to undo.').closest('li')!;
     expect(emptyExit.hasAttribute('inert')).toBe(true);
     fireEvent.animationEnd(emptyExit);
-    expect(screen.queryByRole('group', { name: 'Nothing to undo.' })).toBeNull();
+    expect(queryToastGroup(container, 'Nothing to undo.')).toBeNull();
   });
 
   it('keeps a refused undo visible after eight seconds', async () => {
@@ -164,33 +182,37 @@ describe('view behaviour', () => {
     await device.patch('ex-bike', 2, { horizon: 'soon' }, 'toast-conflict-device');
     await act(async () => { await store.poll(); });
     await act(async () => { fireEvent.keyDown(container.querySelector('.wv')!, { key: 'z', ctrlKey: true }); });
-    const refusal = screen.getByRole('group', { name: /^Not undone:/u });
+    const refusal = getToastGroup(container, /^Not undone:/u);
     const text = refusal.textContent;
     expect(text).toContain('the newer value was kept');
     expect(text).not.toContain('Undone.');
     await act(async () => { await vi.advanceTimersByTimeAsync(16_000); });
-    expect(screen.getByRole('group', { name: /^Not undone:/u }).textContent).toBe(text);
+    expect(getToastGroup(container, /^Not undone:/u).textContent).toBe(text);
   });
 
   it('List sorts by column and moves status through move (top of the new status), with Undo restoring the place', async () => {
-    const user = userEvent.setup();
-    const { rec } = await setup({ view: 'list' });
-    const header = screen.getByRole('columnheader', { name: /Title/ });
-    await user.click(within(header).getByRole('button'));
+    const { rec, container } = await setup({ view: 'list' });
+    const header = within(container.querySelector('thead')!).getByRole('columnheader', { name: /Title/ });
+    fireEvent.click(within(header).getByRole('button'));
     expect(header.getAttribute('aria-sort')).toBe('ascending');
-    const first = screen.getAllByRole('row')[1]!;
+    const first = container.querySelectorAll('tbody tr')[0]!;
     expect(first.textContent).toContain('Build a box kite');
 
-    await user.selectOptions(screen.getByRole('combobox', { name: 'Status of Learn three bread recipes' }), 'active');
+    fireEvent.change(container.querySelector<HTMLSelectElement>('select[aria-label="Status of Learn three bread recipes"]')!, { target: { value: 'active' } });
     await waitFor(() => expect(rec.writes()).toHaveLength(1));
     expect(lastWrite(rec)!.method).toBe('move');
     expect(lastWrite(rec)!.args.slice(0, 4)).toEqual(['ex-bread', 1, 'active', { place: 'top' }]);
-    await user.click(await screen.findByRole('button', { name: 'Undo' }));
+    const undo = await waitFor(() => {
+      const button = screen.getByRole('button', { name: 'Undo' });
+      expect(toastsIn(container).getByRole('button', { name: 'Undo' })).toBe(button);
+      return button;
+    });
+    fireEvent.click(undo);
     await waitFor(() => expect(rec.writes()).toHaveLength(2));
     expect(lastWrite(rec)!.method).toBe('move');
     expect(lastWrite(rec)!.args.slice(0, 3)).toEqual(['ex-bread', 2, 'next']);
 
-    await user.selectOptions(screen.getByRole('combobox', { name: 'Horizon of Learn three bread recipes' }), '');
+    fireEvent.change(container.querySelector<HTMLSelectElement>('select[aria-label="Horizon of Learn three bread recipes"]')!, { target: { value: '' } });
     await waitFor(() => expect(rec.writes()).toHaveLength(3));
     expect(lastWrite(rec)!.args.slice(1, 3)).toEqual([3, { horizon: null }]);
   });
@@ -203,7 +225,6 @@ describe('view behaviour', () => {
   });
 
   it('Glance links only navigate; panels follow the Planner selections', async () => {
-    const user = userEvent.setup();
     const navigate = vi.fn();
     const { rec } = await setup({ view: 'glance', navigate });
     const upcoming = screen.getByRole('region', { name: 'Next 21 days' });
@@ -218,9 +239,9 @@ describe('view behaviour', () => {
     expect(attention.textContent).toContain('1 active item untouched for 21+ days');
     expect(attention.textContent).toContain('2 horizon/date mismatches');
 
-    await user.click(screen.getByRole('button', { name: 'Next: 4. Open on the board' }));
-    await user.click(within(attention).getByRole('button', { name: /target date has passed/ }));
-    await user.click(screen.getByRole('button', { name: /Open calendar/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'Next: 4. Open on the board' }));
+    fireEvent.click(within(attention).getByRole('button', { name: /target date has passed/ }));
+    fireEvent.click(screen.getByRole('button', { name: /Open calendar/ }));
     expect(navigate.mock.calls).toEqual([[{ view: 'board', column: 'next' }], [{ view: 'review' }], [{ view: 'calendar' }]]);
     expect(rec.writes()).toEqual([]);
   });
@@ -229,15 +250,15 @@ describe('view behaviour', () => {
     const user = userEvent.setup();
     const { rec } = await setup({ view: 'review' });
     const inbox = screen.getByRole('region', { name: 'Sort the Inbox' });
-    await user.click(within(within(inbox).getByRole('group', { name: 'Why for Sort the old postcards' })).getByRole('button', { name: 'Need' }));
+    fireEvent.click(within(within(inbox).getByRole('group', { name: 'Why for Sort the old postcards' })).getByRole('button', { name: 'Need' }));
     await waitFor(() => expect(rec.writes()).toHaveLength(1));
     expect(lastWrite(rec)!.args.slice(0, 3)).toEqual(['ex-postcards', 1, { motivation: 'need' }]);
 
-    await user.click(within(screen.getByRole('region', { name: 'Overdue deadlines' })).getByRole('button', { name: 'Mark done' }));
+    fireEvent.click(within(screen.getByRole('region', { name: 'Overdue deadlines' })).getByRole('button', { name: 'Mark done' }));
     await waitFor(() => expect(rec.writes()).toHaveLength(2));
     expect(lastWrite(rec)!.args.slice(0, 4)).toEqual(['ex-seed-tray', 1, 'done', { place: 'top' }]);
 
-    await user.click(within(screen.getByRole('region', { name: 'Active but quiet' })).getByRole('button', { name: 'Still active' }));
+    fireEvent.click(within(screen.getByRole('region', { name: 'Active but quiet' })).getByRole('button', { name: 'Still active' }));
     await waitFor(() => expect(rec.writes()).toHaveLength(3));
     expect(lastWrite(rec)!.method).toBe('markReviewed');
 
@@ -250,26 +271,27 @@ describe('view behaviour', () => {
   });
 
   it('Archive restores with Undo, and nothing is deleted', async () => {
-    const user = userEvent.setup();
-    const { rec } = await setup({ view: 'archive' });
+    const { rec, container } = await setup({ view: 'archive' });
     expect(screen.getByText(/Done · archived/)).toBeTruthy();
-    await user.click(screen.getByRole('button', { name: 'Restore' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Restore' }));
     await waitFor(() => expect(rec.writes()).toHaveLength(1));
     expect(lastWrite(rec)!.args.slice(0, 3)).toEqual(['ex-old-recipes', 1, false]);
     await screen.findByText('Archive is empty');
-    await user.click(screen.getByRole('button', { name: 'Undo' }));
+    const undo = screen.getByRole('button', { name: 'Undo' });
+    expect(toastsIn(container).getByRole('button', { name: 'Undo' })).toBe(undo);
+    fireEvent.click(undo);
     await waitFor(() => expect(rec.writes()).toHaveLength(2));
     expect(lastWrite(rec)!.args.slice(0, 3)).toEqual(['ex-old-recipes', 2, true]);
     expect(rec.calls.map((c) => c.method)).not.toContain('delete');
   });
 
   it('a toast loses its Undo once that entry was undone elsewhere, so it can never replay', async () => {
-    const { rec, store } = await setup({ view: 'timeline' });
+    const { rec, store, container } = await setup({ view: 'timeline' });
     fireEvent.keyDown(screen.getByLabelText(/^Tune up the old bicycle, horizon /), { key: 'ArrowUp', altKey: true });
-    await screen.findByRole('button', { name: 'Undo' });
+    await waitFor(() => expect(screen.getAllByRole('button', { name: 'Undo' })).toHaveLength(1));
     // For example the Work shell's own Ctrl/⌘+Z, which calls the shared store directly.
     await act(async () => { await store.undo(); });
-    expect(screen.getByRole('group', { name: '“Tune up the old bicycle” is now Later.' })).toBeTruthy();
+    expect(getToastGroup(container, '“Tune up the old bicycle” is now Later.')).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Undo' })).toBeNull();
     expect(rec.writes()).toHaveLength(2);
   });
@@ -277,42 +299,45 @@ describe('view behaviour', () => {
   it('Ctrl+Z undoes the newest change once, and the stale toast loses its Undo', async () => {
     const { rec, container } = await setup({ view: 'timeline' });
     fireEvent.keyDown(screen.getByLabelText(/^Tune up the old bicycle, horizon /), { key: 'ArrowUp', altKey: true });
-    await screen.findByRole('button', { name: 'Undo' });
+    await waitFor(() => expect(screen.getAllByRole('button', { name: 'Undo' })).toHaveLength(1));
     expect(screen.getByText(NO_RUN_NOTE)).toBeTruthy();
     fireEvent.keyDown(container.querySelector('.wv')!, { key: 'z', ctrlKey: true });
     await waitFor(() => expect(rec.writes()).toHaveLength(2));
     expect(lastWrite(rec)!.args.slice(0, 3)).toEqual(['ex-bike', 2, { horizon: 'someday' }]);
-    await screen.findByRole('group', { name: /^Undone:/u });
+    await waitFor(() => getToastGroup(container, /^Undone:/u));
     expect(screen.queryByRole('button', { name: 'Undo' })).toBeNull();
     fireEvent.keyDown(container.querySelector('.wv')!, { key: 'z', ctrlKey: true });
-    await screen.findByRole('group', { name: 'Nothing to undo.' });
+    await waitFor(() => getToastGroup(container, 'Nothing to undo.'));
     expect(rec.writes()).toHaveLength(2);
   });
 });
 
 describe('zero execution', () => {
   it('navigation, view switches, layout toggles and links make no write and no execution call', async () => {
-    const user = userEvent.setup();
     const fetchSpy = vi.fn();
     const openSpy = vi.fn();
     vi.stubGlobal('fetch', fetchSpy);
     vi.spyOn(window, 'open').mockImplementation(openSpy);
     const openItem = vi.fn();
     const navigate = vi.fn();
-    const { rec, rerender } = await setup({ view: 'glance', openItem, navigate });
+    const { rec, rerender, container } = await setup({ view: 'glance', openItem, navigate });
     for (const view of PLANNING_VIEW_IDS) rerender({ view });
     rerender({ view: 'calendar' });
-    await user.click(screen.getByRole('button', { name: 'Next month' }));
-    await user.click(screen.getByRole('button', { name: 'Agenda' }));
-    await user.click(screen.getByRole('button', { name: 'Month' }));
-    await user.click(screen.getByRole('button', { name: 'Date options' }));
-    await user.click(screen.getByRole('button', { name: 'Targets' }));
-    await user.click(screen.getByRole('checkbox', { name: 'Show done & dropped' }));
+    const bar = within(container.querySelector<HTMLElement>('.wv-cal header')!);
+    fireEvent.click(bar.getByRole('button', { name: 'Next month' }));
+    fireEvent.click(bar.getByRole('button', { name: 'Agenda' }));
+    fireEvent.click(bar.getByRole('button', { name: 'Month' }));
+    fireEvent.click(bar.getByRole('button', { name: 'Date options' }));
+    const openDialogs = [...document.querySelectorAll<HTMLElement>('dialog, [role="dialog"]')].filter((el) => !el.closest('[aria-hidden="true"], [inert]'));
+    expect(openDialogs).toHaveLength(1);
+    const optionsDialog = within(within(openDialogs[0]!.parentElement!).getByRole('dialog'));
+    fireEvent.click(optionsDialog.getByRole('button', { name: 'Targets' }));
+    fireEvent.click(optionsDialog.getByRole('checkbox', { name: 'Show done & dropped' }));
     rerender({ view: 'list' });
-    await user.click(within(screen.getByRole('columnheader', { name: /Updated/ })).getByRole('button'));
-    await user.click(screen.getByRole('button', { name: 'Repaint the garden shed' }));
+    fireEvent.click(within(container.querySelector('thead')!).getByRole('columnheader', { name: /Updated/ }).querySelector('button')!);
+    fireEvent.click(within(container.querySelector('tbody')!).getByRole('button', { name: 'Repaint the garden shed' }));
     rerender({ view: 'glance' });
-    await user.click(screen.getByRole('button', { name: /Sort in Review/ }));
+    fireEvent.click(screen.getByRole('button', { name: /Sort in Review/ }));
     vi.unstubAllGlobals();
 
     expect(rec.writes()).toEqual([]);

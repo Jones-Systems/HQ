@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { ReferenceEnvelope } from '@hq/contracts';
+import { clonePlain } from '../clone';
 import { DEFAULT_SETTINGS, HQ_REFERENCES_FEATURE } from '../types';
 import { isSafeUrl, isValidTimezone, normalizeFields, normalizeSettings, stripDerived, wallTimeToInstant } from '../validation';
 import { FIELD_CASES, SETTINGS_CASES } from './parity-cases';
@@ -83,5 +84,27 @@ describe('proposed hq reference entry (D-4 option B, capability-gated)', () => {
       { id: 'ref-url-01', kind: 'url', label: 'https://example.com', url: 'https://example.com' },
       { id: 'ref-hq-01', kind: 'hq', label: 'Note', target },
     ]);
+  });
+});
+
+describe('clonePlain', () => {
+  it('preserves own __proto__ keys as own data properties without mutating prototypes', () => {
+    const input = JSON.parse('{"__proto__":{"poisoned":true},"ok":1}') as Record<string, unknown>;
+    const cloned = clonePlain(input);
+    expect(Object.getPrototypeOf(cloned)).toBe(Object.prototype);
+    expect(Object.prototype.hasOwnProperty.call(cloned, '__proto__')).toBe(true);
+    expect(Object.getOwnPropertyDescriptor(cloned, '__proto__')).toEqual({
+      value: { poisoned: true }, enumerable: true, writable: true, configurable: true,
+    });
+    expect(cloned.ok).toBe(1);
+    (Object.getOwnPropertyDescriptor(cloned, '__proto__')!.value as { poisoned: boolean }).poisoned = false;
+    expect((Object.getOwnPropertyDescriptor(input, '__proto__')!.value as { poisoned: boolean }).poisoned).toBe(true);
+
+    const nullProto = Object.assign(Object.create(null) as Record<string, unknown>, { a: 1 });
+    Object.defineProperty(nullProto, '__proto__', { value: { nested: 2 }, enumerable: true, writable: true, configurable: true });
+    const clonedNull = clonePlain(nullProto);
+    expect(Object.getPrototypeOf(clonedNull)).toBeNull();
+    expect(Object.prototype.hasOwnProperty.call(clonedNull, '__proto__')).toBe(true);
+    expect(clonedNull['__proto__']).toEqual({ nested: 2 });
   });
 });

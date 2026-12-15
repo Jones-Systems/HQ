@@ -1,3 +1,4 @@
+import { clonePlain } from './clone';
 import { PortFailure, FEATURE_HQ_BRAND_PROJECT, type Brand, type Draft, type RunRecord } from './port';
 import { FEATURE_HQ_SOURCES, FEATURE_HQ_PUBLISHING, SOURCE_KINDS, validProjectId,
   type ExtendedSocialWorkspacePort, type SaveSource, type SourceContent, type SourceRecord,
@@ -36,9 +37,9 @@ export function fixtureExtensions(state: {
       requireFeature(FEATURE_HQ_BRAND_PROJECT);
       if (!validProjectId(project_id)) invalid('Project ID must be 1–160 characters with no surrounding spaces');
       const brand = state.brands.find(b => b.id === id) ?? missing(); brand.project_id = project_id;
-      return structuredClone(brand);
+      return clonePlain(brand);
     },
-    async source(id) { requireFeature(FEATURE_HQ_SOURCES); const r = sourceById(id); return structuredClone({ ...metadata(r), content: r.content }); },
+    async source(id) { requireFeature(FEATURE_HQ_SOURCES); const r = sourceById(id); return clonePlain({ ...metadata(r), content: r.content }); },
     async saveSource(input: SaveSource) {
       requireFeature(FEATURE_HQ_SOURCES);
       for (const key of Object.keys(input)) if (!['name', 'kind', 'file_name', 'text', 'as_of'].includes(key)) invalid(`Unknown field: ${key}`);
@@ -82,18 +83,18 @@ export function fixtureExtensions(state: {
       const row: SourceContent = { id: state.id(), name: input.name, kind: input.kind, file_name: input.file_name,
         sha256, bytes, records: Array.isArray(main) ? main.length : 1, as_of: as_of as string | null,
         imported_at: state.now(), archived: 0, status: 'valid', age_days: null, used_by_runs: [], content };
-      sources.unshift(row); return structuredClone(metadata(row));
+      sources.unshift(row); return clonePlain(metadata(row));
     },
-    async setSourceArchived(id, archived) { requireFeature(FEATURE_HQ_SOURCES); if (archived !== 0 && archived !== 1) invalid('Invalid archive state'); const r = sourceById(id); r.archived = archived; return structuredClone(metadata(r)); },
+    async setSourceArchived(id, archived) { requireFeature(FEATURE_HQ_SOURCES); if (archived !== 0 && archived !== 1) invalid('Invalid archive state'); const r = sourceById(id); r.archived = archived; return clonePlain(metadata(r)); },
     async connectChannel(channel, label) {
       requireFeature(FEATURE_HQ_PUBLISHING);
       if (!account(channel)) invalid('Choose an account channel');
       if (typeof label !== 'string' || !label.trim() || label.length > 80) invalid('Channel label must be text, 1–80 characters');
       if (connections.length >= 50) conflict('Connection limit reached');
       const row: SimulatedConnection = { id: state.id(), channel, label, status: 'simulated', created_at: state.now(), disconnected_at: null };
-      connections.unshift(row); return structuredClone(row);
+      connections.unshift(row); return clonePlain(row);
     },
-    async disconnectChannel(id) { requireFeature(FEATURE_HQ_PUBLISHING); const r = connectionById(id); r.status = 'disconnected'; r.disconnected_at = state.now(); return structuredClone(r); },
+    async disconnectChannel(id) { requireFeature(FEATURE_HQ_PUBLISHING); const r = connectionById(id); r.status = 'disconnected'; r.disconnected_at = state.now(); return clonePlain(r); },
     async requestPublish(draftId, draftVersion, connectionId) {
       requireFeature(FEATURE_HQ_PUBLISHING);
       const draft = state.content.find(d => d.id === draftId);
@@ -105,9 +106,9 @@ export function fixtureExtensions(state: {
       const content_sha256 = await sha(canonical(channel, content.title, content.body));
       const row: PublishRequest = { id: state.id(), connection_id: c.id, channel, draft_id: draftId,
         draft_version: draftVersion, content, content_sha256, status: 'pending_approval', created_at: state.now(), decided_at: null, receipt: null };
-      requests.unshift(row); return structuredClone(row);
+      requests.unshift(row); return clonePlain(row);
     },
-    async cancelPublish(id) { requireFeature(FEATURE_HQ_PUBLISHING); const r = pending(id); r.status = 'cancelled'; r.decided_at = state.now(); return structuredClone(r); },
+    async cancelPublish(id) { requireFeature(FEATURE_HQ_PUBLISHING); const r = pending(id); r.status = 'cancelled'; r.decided_at = state.now(); return clonePlain(r); },
     async approvePublish(id, hash) {
       requireFeature(FEATURE_HQ_PUBLISHING); const r = pending(id);
       if (r.content_sha256 !== hash) conflict('The approved content does not match this request');
@@ -115,12 +116,12 @@ export function fixtureExtensions(state: {
         r.status = 'invalidated'; r.decided_at = state.now(); conflict('The draft changed after this request; create a new request');
       }
       r.receipt = { simulated: true, delivered_at: state.now(), outbox_sequence: 1 + requests.filter(r => r.receipt).length, readback: 'simulated' };
-      r.status = 'delivered_simulated'; r.decided_at = r.receipt.delivered_at; return structuredClone(r);
+      r.status = 'delivered_simulated'; r.decided_at = r.receipt.delivered_at; return clonePlain(r);
     },
   };
   return { methods, snapshot() { invalidate(); return {
     ...(state.features.includes(FEATURE_HQ_SOURCES) ? { sources: sources.slice(0, 500).map(metadata) } : {}),
-    ...(state.features.includes(FEATURE_HQ_PUBLISHING) ? { publishing: { mode: 'simulator' as const, connections: structuredClone(connections), requests: structuredClone(requests.slice(0, 200)) } } : {}),
+    ...(state.features.includes(FEATURE_HQ_PUBLISHING) ? { publishing: { mode: 'simulator' as const, connections: clonePlain(connections), requests: clonePlain(requests.slice(0, 200)) } } : {}),
   }; }, checkSources(ids: readonly string[]) {
     requireFeature(FEATURE_HQ_SOURCES);
     if (!Array.isArray(ids) || ids.length > 20 || ids.some(id => !sources.some(s => s.id === id && !s.archived))) invalid('Unknown source');
