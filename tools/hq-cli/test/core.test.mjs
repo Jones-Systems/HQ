@@ -108,6 +108,37 @@ test('input-file errors keep their specific message instead of a generic read fa
   assert.throws(() => readJSON(path, 16), e => e.code === 'usage_error' && /size limit/.test(e.message));
 });
 
+test('readJSON bounds retained buffer memory on repeated short reads', async t => {
+  const f = await scratch(t);
+  const payload = { synthetic: 'a'.repeat(5000) };
+  const path = await f.write('short.json', payload);
+  const origRead = fs.readSync, origFstat = fs.fstatSync;
+  const buffers = new Set();
+  let calls = 0;
+  fs.fstatSync = fd => { const st = origFstat(fd); return { ...st, isFile: () => false }; };
+  fs.readSync = (fd, buf, offset, length, pos) => {
+    buffers.add(buf);
+    calls++;
+    return origRead(fd, buf, offset, Math.min(length, 1), pos);
+  };
+  syncBuiltinESMExports();
+  try {
+    const limit = 8192;
+    assert.deepEqual(readJSON(path, limit), payload);
+    assert.ok(calls > 5000, `expected >5000 1-byte reads, saw ${calls}`);
+    assert.ok(buffers.size <= 2, `expected <=2 geometric buffers across short reads, saw ${buffers.size}`);
+    let totalBytes = 0;
+    for (const buf of buffers) {
+      assert.ok(buf.byteLength <= limit + 1, `buffer byteLength ${buf.byteLength} exceeded limit + 1`);
+      totalBytes += buf.byteLength;
+    }
+    assert.ok(totalBytes <= 2 * (limit + 1), `total allocated bytes ${totalBytes} exceeded 2 * (limit + 1)`);
+    assert.throws(() => readJSON(path, 64), e => e.code === 'usage_error' && /size limit/.test(e.message));
+  } finally {
+    fs.readSync = origRead; fs.fstatSync = origFstat; syncBuiltinESMExports();
+  }
+});
+
 test('atomic intent write makes the rename durable by syncing the file and then its directory', async t => {
   const f = await scratch(t);
   const target = f.path('intent.json');

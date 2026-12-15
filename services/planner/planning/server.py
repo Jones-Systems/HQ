@@ -312,6 +312,13 @@ def make_handler(app: PlanningApp):
         sys_version = ""
         protocol_version = "HTTP/1.1"
         timeout = 30  # seconds per socket read or write, so idle or stalled clients release their thread
+        disable_nagle_algorithm = True
+
+        def setup(self) -> None:
+            # In-process test stand-ins pass a memory connection without setsockopt.
+            if not hasattr(self.request, "setsockopt"):
+                self.disable_nagle_algorithm = False
+            super().setup()
 
         def _serve(self, method: str) -> None:
             headers = {k.lower(): v for k, v in self.headers.items()}

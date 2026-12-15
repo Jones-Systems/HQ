@@ -21,7 +21,9 @@ from __future__ import annotations
 import base64
 import copy
 import json
+import os
 import re
+import sys
 from pathlib import Path
 
 from property_support import Coverage, Rng, answers, exchange, seeds_under_test, strict_json
@@ -192,7 +194,8 @@ class BoundaryCase(StoreTestCase):
         self.serve()
 
     def serve(self) -> None:
-        # Durability is the stateful suite's subject. These checks only read answers, so they skip the fsyncs.
+        # Durability is the stateful suite's subject. These checks only read answers, so they skip WAL disk writes and fsyncs.
+        self.store._conn.execute("PRAGMA journal_mode=MEMORY")
         self.store._conn.execute("PRAGMA synchronous=OFF")
         self.app = PlanningApp(self.store, port=PORT)
         self.handler = make_handler(self.app)
@@ -243,14 +246,23 @@ class BoundaryCase(StoreTestCase):
             return response.status, strict_json(response.body), response.headers
         return response.status, response.body, response.headers
 
-    def stored(self) -> str:
-        """Every stored byte that a request could change, as one comparable string."""
-        export = self.store.export()
-        rows = self.store._conn.execute("SELECT request_id, fingerprint, status, response FROM requests ORDER BY rowid")
-        backups = sorted(p.name for p in self.store.backup_dir.iterdir()) if self.store.backup_dir.is_dir() else []
-        return json.dumps([export["state_version"], export["settings"], export["items"], export["history"],
-                           [tuple(r) for r in rows], self.store.api_version()["request_retention"], backups],
-                          sort_keys=True)
+    def stored(self):
+        """Every stored row across every SQLite table plus backup file metadata, read directly without JSON round-trips."""
+        conn = self.store._conn
+        meta = tuple(tuple(r) for r in conn.execute("SELECT key, value FROM meta ORDER BY key").fetchall())
+        settings = tuple(tuple(r) for r in conn.execute("SELECT key, value FROM settings ORDER BY key").fetchall())
+        items = tuple(tuple(r) for r in conn.execute("SELECT * FROM items ORDER BY id").fetchall())
+        history = tuple(tuple(r) for r in conn.execute("SELECT * FROM history ORDER BY id").fetchall())
+        requests = tuple(tuple(r) for r in conn.execute("SELECT rowid, * FROM requests ORDER BY rowid").fetchall())
+        if self.store.backup_dir.is_dir():
+            backups = tuple(sorted(
+                (entry.name, entry.stat().st_size, entry.stat().st_mtime_ns)
+                for entry in os.scandir(self.store.backup_dir)
+                if entry.is_file()
+            ))
+        else:
+            backups = ()
+        return (meta, settings, items, history, requests, backups)
 
     def assert_reads_work(self, why: str) -> None:
         """Every read endpoint answers 200 with strict JSON, and what is stored obeys the field rules."""
@@ -277,11 +289,20 @@ class BoundaryCase(StoreTestCase):
             self.assertEqual((status, payload.get("error")), (404, "not_found"), f"{why}: GET {path}")
 
     def reset(self) -> None:
-        """Empty the store again (a confirmed replacement with an empty file)."""
-        empty = {"format": "jones-planning-export", "version": 1, "items": [], "history": [],
-                 "settings": {"default_tz": "America/New_York", "week_start": "sun", "stale_days": 21}}
-        status, payload, _ = self.call("POST", "/api/import", {"mode": "replace", "confirm": "replace", "data": empty})
-        self.assertEqual(status, 200, payload)
+        """Empty the store between test cases without writing and fsyncing a backup file each time."""
+        conn = self.store._conn
+        conn.execute("BEGIN IMMEDIATE")
+        try:
+            conn.execute("DELETE FROM items")
+            conn.execute("DELETE FROM history")
+            conn.execute("DELETE FROM requests")
+            conn.execute("DELETE FROM settings")
+            conn.execute("COMMIT")
+        except BaseException:
+            if conn.in_transaction:
+                conn.execute("ROLLBACK")
+            raise
+        self.unchanged = self.target = None
 
     def request_id(self) -> str:
         self.serial += 1
@@ -382,12 +403,19 @@ class BoundaryCase(StoreTestCase):
     def aim(self, label: str, target_for) -> dict:
         """The item the next request names. A refusal changes nothing, so it serves until a request is accepted."""
         if self.target is None:
-            if len(self.store.snapshot()["items"]) > 10:
+            if self.store._conn.execute("SELECT COUNT(*) FROM items").fetchone()[0] > 10:
                 self.reset()
             target = target_for()
             if label == "restore":
-                self.reset()  # writes the backup this route restores
-                target["backup"] = self.store.list_backups()[0]["name"]
+                backups = self.store.list_backups()
+                if not backups:
+                    empty = {"format": "jones-planning-export", "version": 1, "items": [], "history": [],
+                             "settings": {"default_tz": "America/New_York", "week_start": "sun", "stale_days": 21}}
+                    status, payload, _ = self.call("POST", "/api/import",
+                                                   {"mode": "replace", "confirm": "replace", "data": empty})
+                    self.assertEqual(status, 200, payload)
+                    backups = self.store.list_backups()
+                target["backup"] = backups[0]["name"]
             self.target = target
         return self.target
 
@@ -815,8 +843,11 @@ class BoundaryCase(StoreTestCase):
                     self.assertIsInstance(strict_json(payload).get("error"), str, why)
                     self.coverage.hit("bare")
                     continue
-                # 501 is the documented answer to a method the service does not implement; no other 5xx is.
-                self.assertTrue(status < 500 or status == 501, f"{why}: answered {status} {payload[:200]!r}")
+                # 501 is the documented answer to an unimplemented method; on Python >=3.13.15,
+                # BaseHTTPRequestHandler answers the malformed HTTP/2.0 request line with HTTP/1.1 505.
+                allow_505 = sys.version_info >= (3, 13, 15) and line == "POST /api/items HTTP/2.0"
+                self.assertTrue(status < 500 or status == 501 or (status == 505 and allow_505),
+                                f"{why}: answered {status} {payload[:200]!r}")
                 for key, value in SECURITY_HEADERS.items():
                     self.assertEqual(headers.get(key.lower()), value, f"{why}: security header {key}")
                 if status >= 400:

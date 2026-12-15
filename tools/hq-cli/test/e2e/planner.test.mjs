@@ -3,20 +3,30 @@ import assert from 'node:assert/strict';
 import { execFile, spawn } from 'node:child_process';
 import { promisify } from 'node:util';
 import { writeFile, access } from 'node:fs/promises';
+import { readFileSync } from 'node:fs';
 import { resolve, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { run } from '../../src/cli.ts';
 import { conforms } from '../../src/schema.ts';
 import { schemas } from '../../src/commands.ts';
+import { scratch } from '../write-fixtures.mjs';
 import { withService, plannerRoot } from './service.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const exec = promisify(execFile);
 const optIn = process.env.HQ_CLI_E2E === '1' ? false : 'Set HQ_CLI_E2E=1 to run the in-tree synthetic Planner E2E';
 const instant = '2030-01-02T12:00:00Z';
-// One CLI invocation as a subprocess; `expectOk` false returns failures for inspection.
+// Live-clock calls (`frozen = false`) spawn the real `bin/hq` executable subprocess; frozen-clock calls run the real
+// CLI `run()` entrypoint in-process over real HTTP to the disposable Planner so tests avoid ~30 redundant Node boots.
 const cliFor = origin => async (args, frozen = true, expectOk = true) => {
-  const launch = frozen ? [resolve(here, 'driver.mjs'), instant] : [resolve(here, '../../bin/hq')];
-  const { stdout } = await exec(process.execPath, [...launch, '--planner-url', origin, ...args], { env: { ...process.env, HQ_PLANNER_URL: origin }, timeout: 15000, maxBuffer: 4 * 1024 * 1024 }).catch(error => { if (expectOk || typeof error.stdout !== 'string') throw error; return error; });
+  let stdout;
+  if (frozen) {
+    const outcome = await run(['--planner-url', origin, ...args], { env: { ...process.env, HQ_PLANNER_URL: origin }, clock: () => new Date(instant) });
+    stdout = JSON.stringify(outcome.result) + '\n';
+    if (expectOk) assert.equal(outcome.exitCode, 0, stdout);
+  } else {
+    ({ stdout } = await exec(process.execPath, [resolve(here, '../../bin/hq'), '--planner-url', origin, ...args], { env: { ...process.env, HQ_PLANNER_URL: origin }, timeout: 15000, maxBuffer: 4 * 1024 * 1024 }).catch(error => { if (expectOk || typeof error.stdout !== 'string') throw error; return error; }));
+  }
   const lines = stdout.trim().split('\n'); assert.equal(lines.length, 1, stdout);
   const result = JSON.parse(lines[0]); assert.equal(result.schema, 'hq.cli.result/v1'); if (expectOk) assert.equal(result.ok, true, stdout);
   assert.equal(conforms(schemas().find(c => c.id === result.command).output, result), true, result.command);
@@ -206,6 +216,151 @@ for (const signal of ['SIGINT', 'SIGTERM']) test(`in-tree service ${signal} canc
     assert.deepEqual(await exited, { code: signal === 'SIGINT' ? 130 : 143, signal: null });
     await assert.rejects(access(owned.root), { code: 'ENOENT' });
     assert.throws(() => process.kill(owned.pid, 0), { code: 'ESRCH' });
+  } finally {
+    if (runner.exitCode === null && runner.signalCode === null) {
+      await new Promise(done => { runner.once('close', done); runner.kill('SIGTERM'); });
+    }
+  }
+});
+
+for (const signal of ['SIGINT', 'SIGTERM']) test(`write-fixtures scratch with parallel services ${signal} tears down every child and scratch`, { skip: optIn }, async () => {
+  const script = `import { scratch } from ${JSON.stringify(new URL('../write-fixtures.mjs', import.meta.url).href)};
+    import { withService } from ${JSON.stringify(new URL('./service.mjs', import.meta.url).href)};
+    const files = await scratch({ after() {} });
+    const ready = [];
+    await Promise.all([0, 1].map(() => withService(async ({ root, pid }) => {
+      ready.push({ root, pid });
+      if (ready.length === 2) process.stdout.write(JSON.stringify({ scratchRoot: files.root, services: ready }) + '\\n');
+      await new Promise(() => {});
+    })));`;
+  const runner = spawn(process.execPath, ['--input-type=module', '-e', script], { stdio: ['ignore', 'pipe', 'pipe'] });
+  try {
+    const owned = await new Promise((done, reject) => {
+      let output = '';
+      const timer = setTimeout(() => reject(Error('Parallel cancellation fixture timed out')), 15000);
+      runner.once('error', error => { clearTimeout(timer); reject(error); });
+      runner.once('exit', code => { clearTimeout(timer); reject(Error(`Parallel cancellation fixture exited early: ${code}`)); });
+      runner.stdout.on('data', chunk => { output += chunk; if (output.includes('\n')) { clearTimeout(timer); done(JSON.parse(output.trim())); } });
+    });
+    const exited = new Promise((done, reject) => {
+      const timer = setTimeout(() => reject(Error('Parallel cancellation cleanup timed out')), 10000);
+      runner.once('exit', (code, exitSignal) => { clearTimeout(timer); done({ code, signal: exitSignal }); });
+    });
+    runner.kill(signal);
+    assert.deepEqual(await exited, { code: signal === 'SIGINT' ? 130 : 143, signal: null });
+    await assert.rejects(access(owned.scratchRoot), { code: 'ENOENT' });
+    for (const svc of owned.services) {
+      await assert.rejects(access(svc.root), { code: 'ENOENT' });
+      assert.throws(() => process.kill(svc.pid, 0), { code: 'ESRCH' });
+    }
+  } finally {
+    if (runner.exitCode === null && runner.signalCode === null) {
+      await new Promise(done => { runner.once('close', done); runner.kill('SIGTERM'); });
+    }
+  }
+});
+
+test('delayed mkdtemp racing with SIGTERM never spawns a child or leaks scratch', { skip: optIn }, async t => {
+  const files = await scratch(t);
+  const reportPath = files.path('shutdown-report.json');
+  const script = `import { writeFileSync } from 'node:fs';
+    import fsPromises from 'node:fs/promises';
+    import cp from 'node:child_process';
+    import { syncBuiltinESMExports } from 'node:module';
+    const reportPath = ${JSON.stringify(reportPath)};
+    const origMkdtemp = fsPromises.mkdtemp, origSpawn = cp.spawn;
+    let mkdtempCalls = 0, spawnCalls = 0, secondSeedCalls = 0, thirdSeedCompleted = 0;
+    let releaseDelayed, releaseSeed, delayedRoot, thirdRoot;
+    const spawnedPids = [];
+    const saveReport = () => writeFileSync(reportPath, JSON.stringify({
+      delayedRoot, thirdRoot, spawnCalls, secondSeedCalls, thirdSeedCompleted, spawnedPids,
+    }));
+    const delayedStarted = new Promise(done => { globalThis.__onDelayed = done; });
+    const seedStarted = new Promise(done => { globalThis.__onSeedStarted = done; });
+    fsPromises.mkdtemp = async (...args) => {
+      mkdtempCalls++;
+      if (mkdtempCalls === 2) {
+        globalThis.__onDelayed();
+        await new Promise(done => { releaseDelayed = done; });
+        delayedRoot = await origMkdtemp(...args);
+        saveReport();
+        return delayedRoot;
+      }
+      const dir = await origMkdtemp(...args);
+      if (mkdtempCalls === 3) {
+        thirdRoot = dir;
+        saveReport();
+      }
+      return dir;
+    };
+    cp.spawn = (...args) => {
+      spawnCalls++;
+      const child = origSpawn(...args);
+      if (child.pid) spawnedPids.push(child.pid);
+      saveReport();
+      return child;
+    };
+    process.on('exit', saveReport);
+    syncBuiltinESMExports();
+    const { withService } = await import(${JSON.stringify(new URL('./service.mjs', import.meta.url).href)});
+    process.prependListener('SIGTERM', () => {
+      setTimeout(() => { releaseDelayed?.(); releaseSeed?.(); }, 40);
+    });
+    const first = withService(async ({ root, pid }) => {
+      const second = withService(async () => { throw Error('delayed service must not run'); }, {
+        seed: async () => { secondSeedCalls++; saveReport(); },
+      }).catch(() => {});
+      await delayedStarted;
+      const third = withService(async () => { throw Error('seeded service must not run'); }, {
+        seed: async () => {
+          globalThis.__onSeedStarted();
+          await new Promise(done => { releaseSeed = done; });
+          thirdSeedCompleted++;
+          saveReport();
+        },
+      }).catch(() => {});
+      await seedStarted;
+      process.stdout.write(JSON.stringify({ firstRoot: root, firstPid: pid }) + '\\n');
+      await Promise.all([second, third]);
+      await new Promise(() => {});
+    });
+    await first;`;
+  const runner = spawn(process.execPath, ['--input-type=module', '-e', script], { stdio: ['ignore', 'pipe', 'pipe'] });
+  let stderr = '';
+  runner.stderr.on('data', chunk => { stderr += chunk; });
+  try {
+    const first = await new Promise((done, reject) => {
+      let buf = '';
+      const timer = setTimeout(() => reject(Error(`Timed out waiting for startup: ${stderr}`)), 15000);
+      runner.once('error', error => { clearTimeout(timer); reject(error); });
+      runner.once('exit', code => { clearTimeout(timer); reject(Error(`Exited early (${code}): ${stderr}`)); });
+      runner.stdout.on('data', chunk => {
+        buf += chunk;
+        for (const line of buf.split('\n').slice(0, -1)) {
+          const msg = JSON.parse(line);
+          if (msg.firstPid) { clearTimeout(timer); done(msg); }
+        }
+        buf = buf.slice(buf.lastIndexOf('\n') + 1);
+      });
+    });
+    const exited = new Promise((done, reject) => {
+      const timer = setTimeout(() => reject(Error(`Timed out waiting for exit: ${stderr}`)), 10000);
+      runner.once('exit', (code, exitSignal) => { clearTimeout(timer); done({ code, signal: exitSignal }); });
+    });
+    runner.kill('SIGTERM');
+    assert.deepEqual(await exited, { code: 143, signal: null }, stderr);
+    const report = JSON.parse(readFileSync(reportPath, 'utf8'));
+    assert.ok(report.delayedRoot, `expected delayed mkdtemp to complete before exit; saw ${JSON.stringify(report)}`);
+    assert.ok(report.thirdRoot, `expected third mkdtemp to complete before exit; saw ${JSON.stringify(report)}`);
+    assert.equal(report.secondSeedCalls, 0, 'service unblocking from mkdtemp after shutdown must not run seed');
+    assert.equal(report.thirdSeedCompleted, 1, 'expected in-flight seed to complete during shutdown');
+    assert.equal(report.spawnCalls, 1, 'services unblocking during shutdown must not spawn a child');
+    assert.deepEqual(report.spawnedPids, [first.firstPid]);
+    await assert.rejects(access(first.firstRoot), { code: 'ENOENT' });
+    await assert.rejects(access(report.delayedRoot), { code: 'ENOENT' });
+    await assert.rejects(access(report.thirdRoot), { code: 'ENOENT' });
+    assert.throws(() => process.kill(first.firstPid, 0), { code: 'ESRCH' });
+    await assert.rejects(access(report.delayedRoot), { code: 'ENOENT' });
   } finally {
     if (runner.exitCode === null && runner.signalCode === null) {
       await new Promise(done => { runner.once('close', done); runner.kill('SIGTERM'); });

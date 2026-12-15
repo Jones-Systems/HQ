@@ -126,6 +126,17 @@ CREATE TABLE IF NOT EXISTS requests (
 );
 """
 
+_SCHEMA_STATEMENTS = tuple(stmt.strip() for stmt in _SCHEMA.split(";") if stmt.strip())
+_REQUIRED_SCHEMA_OBJECTS = frozenset({
+    ("table", "meta"),
+    ("table", "items"),
+    ("index", "items_status_position"),
+    ("table", "history"),
+    ("index", "history_item"),
+    ("table", "settings"),
+    ("table", "requests"),
+})
+
 _ORDER = "ORDER BY position, created_at, id"
 
 
@@ -145,19 +156,40 @@ class Store:
         self._conn.execute("PRAGMA synchronous=FULL")
         self._conn.execute("PRAGMA busy_timeout=5000")
         with self._lock:
-            self._conn.executescript(_SCHEMA)
             self._conn.execute("BEGIN IMMEDIATE")
             try:
-                row = self._conn.execute("SELECT value FROM meta WHERE key='schema_version'").fetchone()
-                if row is None:
-                    self._conn.execute("INSERT INTO meta VALUES ('schema_version', ?)", (str(SCHEMA_VERSION),))
-                    self._conn.execute("INSERT OR IGNORE INTO meta VALUES ('state_version', '0')")
-                elif int(row["value"]) != SCHEMA_VERSION:
-                    raise RuntimeError(f"Unsupported planning store schema {row['value']}.")
-                count = self._conn.execute("SELECT COUNT(*) FROM requests").fetchone()[0]
-                floor = 0 if count < MAX_REMEMBERED_REQUESTS else self._version(self._conn)
-                self._conn.execute("INSERT OR IGNORE INTO meta VALUES ('request_evicted_through_version', ?)",
-                                   (str(floor),))
+                existing = {
+                    (row[0], row[1]) for row in self._conn.execute(
+                        "SELECT type, name FROM sqlite_master WHERE type IN ('table', 'index')"
+                    ).fetchall()
+                }
+                initialized = False
+                if _REQUIRED_SCHEMA_OBJECTS <= existing:
+                    meta = dict(self._conn.execute(
+                        "SELECT key, value FROM meta WHERE key IN ('schema_version', 'request_evicted_through_version')"
+                    ).fetchall())
+                    if "schema_version" in meta:
+                        if int(meta["schema_version"]) != SCHEMA_VERSION:
+                            raise RuntimeError(f"Unsupported planning store schema {meta['schema_version']}.")
+                        if "request_evicted_through_version" in meta:
+                            initialized = True
+                if not initialized:
+                    for stmt in _SCHEMA_STATEMENTS:
+                        self._conn.execute(stmt)
+                    row = self._conn.execute("SELECT value FROM meta WHERE key='schema_version'").fetchone()
+                    if row is None:
+                        self._conn.execute("INSERT INTO meta VALUES ('schema_version', ?)", (str(SCHEMA_VERSION),))
+                        self._conn.execute("INSERT OR IGNORE INTO meta VALUES ('state_version', '0')")
+                    elif int(row["value"]) != SCHEMA_VERSION:
+                        raise RuntimeError(f"Unsupported planning store schema {row['value']}.")
+                    count = self._conn.execute("SELECT COUNT(*) FROM requests").fetchone()[0]
+                    floor = 0 if count < MAX_REMEMBERED_REQUESTS else self._version(self._conn)
+                    self._conn.execute("INSERT OR IGNORE INTO meta VALUES ('request_evicted_through_version', ?)",
+                                       (str(floor),))
+                else:
+                    # Fail closed at startup on read-only / query_only databases without dirtying pages on writable reopens.
+                    self._conn.execute("INSERT OR IGNORE INTO meta VALUES ('schema_version', ?)",
+                                       (str(SCHEMA_VERSION),))
                 self._conn.execute("COMMIT")
             except BaseException:
                 self._rollback()

@@ -227,7 +227,7 @@ class StatefulContract(StoreTestCase):
     def remember(self, model: Model) -> None:
         # Every acknowledged write raises the version by one, so a version names one state for good.
         if model.version not in self.states:
-            self.states[model.version] = json.dumps(resolve_notes(model.canonical()), sort_keys=True)
+            self.states[model.version] = resolve_notes(model.canonical())
 
     # ------------------------------------------------------- restart and crash
 
@@ -273,18 +273,33 @@ class StatefulContract(StoreTestCase):
             self.assertIn(first, self.states, "more commits in the log than acknowledged writes")
             points = [(0, first)] + [(end, first + n + 1) for n, end in enumerate(commits)]
             torn = [(end - rng.between(1, frame - 1), version - 1) for end, version in rng.sample(points[1:], 3)]
-            for cut, version in points + torn:
-                image = self._image(data[:cut])
-                recovered = Store(image)
-                try:
-                    found = json.dumps(self.persisted(recovered), sort_keys=True)
-                finally:
-                    recovered.close()
-                self.assertEqual(json.loads(found), json.loads(self.states[version]),
-                                 f"a power cut {cut} bytes into the log must leave exactly the state "
-                                 f"acknowledged as version {version}")
-                shutil.rmtree(image.parent)
-                self.coverage.hit("crash_points:commit" if (cut, version) in points else "crash_points:torn_frame")
+            db_bytes = self.db_path.read_bytes()
+            folder = Path(tempfile.mkdtemp(dir=self._tmp.name, prefix="image-"))
+            image = folder / self.db_path.name
+            image_wal = folder / log.name
+            image_shm = Path(f"{image}-shm")
+            try:
+                for cut, version in points + torn:
+                    image.write_bytes(db_bytes)
+                    if cut:
+                        image_wal.write_bytes(data[:cut])
+                    elif image_wal.exists():
+                        image_wal.unlink()
+                    if image_shm.exists():
+                        image_shm.unlink()
+                    recovered = Store(image)
+                    try:
+                        found = self.persisted(recovered)
+                    finally:
+                        # Disposable crash-recovery image is overwritten/deleted immediately; skip close fsync.
+                        recovered._conn.execute("PRAGMA synchronous=OFF")
+                        recovered.close()
+                    self.assertEqual(found, self.states[version],
+                                     f"a power cut {cut} bytes into the log must leave exactly the state "
+                                     f"acknowledged as version {version}")
+                    self.coverage.hit("crash_points:commit" if (cut, version) in points else "crash_points:torn_frame")
+            finally:
+                shutil.rmtree(folder)
         self.store._conn.execute("PRAGMA wal_checkpoint(TRUNCATE)").fetchall()
 
     # ------------------------------------------------------------------ steps

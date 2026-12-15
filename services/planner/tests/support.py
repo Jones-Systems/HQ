@@ -9,6 +9,7 @@ the same ``KeyboardInterrupt`` unwinding as SIGINT so cleanups still run.
 
 from __future__ import annotations
 
+import os
 import signal
 import sys
 import tempfile
@@ -19,6 +20,14 @@ ROOT = Path(__file__).resolve().parent.parent
 SCRATCH = ROOT / "tests" / ".scratch"
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
+
+
+def scratch_location() -> tuple[Path, str, bool]:
+    """Use private dirs directly in TMPDIR (e.g., /dev/shm in CI) when set; fall back to tests/.scratch."""
+    tmpdir = os.environ.get("TMPDIR")
+    if tmpdir:
+        return Path(tmpdir), "hq-planner-store-", False
+    return SCRATCH, "store-", True
 
 
 def _terminate(signum, frame):
@@ -43,8 +52,11 @@ class StoreTestCase(unittest.TestCase):
             self.doCleanups()
 
     def setUp(self):
-        SCRATCH.mkdir(exist_ok=True)
-        self._tmp = tempfile.TemporaryDirectory(dir=SCRATCH, prefix="store-")
+        parent, prefix, managed = scratch_location()
+        self._managed_scratch = parent if managed else None
+        if managed:
+            parent.mkdir(exist_ok=True)
+        self._tmp = tempfile.TemporaryDirectory(dir=parent, prefix=prefix)
         self.addCleanup(self._cleanup)
         from planning.store import Store
 
@@ -58,10 +70,11 @@ class StoreTestCase(unittest.TestCase):
                 store.close()
         finally:
             self._tmp.cleanup()
-        try:
-            SCRATCH.rmdir()
-        except OSError:
-            pass  # another test still owns a directory there, or it is already gone
+        if self._managed_scratch is not None:
+            try:
+                self._managed_scratch.rmdir()
+            except OSError:
+                pass  # another test still owns a directory there, or it is already gone
 
     def reopen(self):
         from planning.store import Store

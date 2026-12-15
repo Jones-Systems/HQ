@@ -1,14 +1,17 @@
 import { spawn } from 'node:child_process';
 import { mkdtemp, rm, access } from 'node:fs/promises';
-import { dirname, resolve } from 'node:path';
+import { tmpdir } from 'node:os';
+import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { isShuttingDown, registerSignalCleanup } from '../write-fixtures.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 export const plannerRoot = resolve(here, '../../../../services/planner');
 // `seed(dataPath)` may prepare the store before the service opens it.
 export async function withService(action, { seed } = {}) {
-  const root = await mkdtemp(resolve(here, '.scratch-'));
-  let child, cleanupPromise, primaryError, stopping = false, crashed, errors = '';
+  if (isShuttingDown()) throw Error('Shutting down');
+  let root, child, cleanupPromise, primaryError, stopping = false, crashed, errors = '';
+  const rootPromise = mkdtemp(join(tmpdir(), 'hq-cli-e2e-')).then(dir => { root = dir; return dir; });
   const exited = () => child.exitCode !== null || child.signalCode !== null;
   const cleanup = () => cleanupPromise ??= (async () => {
     stopping = true;
@@ -20,15 +23,19 @@ export async function withService(action, { seed } = {}) {
         child.kill('SIGTERM');
       });
     }
-    await rm(root, { recursive: true, force: true });
-    await access(root).then(() => { throw Error('Owned scratch survived cleanup'); }, error => { if (error.code !== 'ENOENT') throw error; });
+    const dir = root ?? await rootPromise.catch(() => undefined);
+    if (dir) {
+      await rm(dir, { recursive: true, force: true });
+      await access(dir).then(() => { throw Error('Owned scratch survived cleanup'); }, error => { if (error.code !== 'ENOENT') throw error; });
+    }
   })();
-  const interrupt = () => { void cleanup().then(() => process.exit(130), () => process.exit(1)); };
-  const terminate = () => { void cleanup().then(() => process.exit(143), () => process.exit(1)); };
-  process.once('SIGINT', interrupt); process.once('SIGTERM', terminate);
+  const unregister = registerSignalCleanup(cleanup, 'service');
   try {
+    await rootPromise;
+    if (isShuttingDown()) throw Error('Shutting down');
     const data = resolve(root, 'p.sqlite3');
     if (seed) await seed(data);
+    if (isShuttingDown()) throw Error('Shutting down');
     child = spawn('python3', ['-m', 'planning', '--data', data, '--port', '0'], { cwd: plannerRoot, env: { ...process.env, PYTHONDONTWRITEBYTECODE: '1' }, stdio: ['ignore', 'pipe', 'pipe'] });
     child.stderr.on('data', chunk => { errors = (errors + chunk).slice(-4000); });
     const origin = await new Promise((done, reject) => {
@@ -54,7 +61,7 @@ export async function withService(action, { seed } = {}) {
     try { value = await action({ origin, root, pid: child.pid }); }
     catch (error) {
       // A crash usually surfaces first as a refused request; give its exit a moment to land.
-      if (!exited()) await Promise.race([lost, new Promise(done => setTimeout(done, 1000).unref())]);
+      if (!exited()) await Promise.race([lost, new Promise(done => setTimeout(done, 150).unref())]);
       throw crashed && crashed !== error ? new AggregateError([error, crashed], `${error.message}; ${crashed.message}`) : error;
     }
     if (crashed) throw crashed;
@@ -62,6 +69,6 @@ export async function withService(action, { seed } = {}) {
   } catch (error) { primaryError = error; throw error; } finally {
     try { await cleanup(); }
     catch (error) { if (primaryError) throw new AggregateError([primaryError, error], `${primaryError.message}; cleanup also failed: ${error.message}`); throw error; }
-    finally { process.removeListener('SIGINT', interrupt); process.removeListener('SIGTERM', terminate); }
+    finally { unregister(); }
   }
 }

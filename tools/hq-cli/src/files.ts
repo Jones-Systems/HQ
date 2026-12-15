@@ -1,4 +1,4 @@
-import { openSync, closeSync, readSync, writeFileSync, fsyncSync, renameSync, rmSync } from 'node:fs';
+import { openSync, closeSync, fstatSync, readSync, writeFileSync, fsyncSync, renameSync, rmSync } from 'node:fs';
 import { dirname, basename, join } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { CliError, usage } from './transport.ts';
@@ -7,11 +7,23 @@ export function readJSON(path: string, limit = 4 * 1024 * 1024): any {
   let fd: number | undefined;
   try {
     fd = openSync(path, 'r');
-    const bytes = Buffer.alloc(limit + 1);
+    const stat = fstatSync(fd);
+    if (stat.isFile() && stat.size > limit) throw usage('Input file exceeds its size limit.');
+    const cap = limit + 1;
+    let buf = Buffer.allocUnsafe(stat.isFile() ? Math.min(cap, Math.max(stat.size + 1, 256)) : Math.min(cap, 4096));
     let size = 0;
-    while (size < bytes.length) { const count = readSync(fd, bytes, size, bytes.length - size, null); if (!count) break; size += count; }
-    if (size > limit) throw usage('Input file exceeds its size limit.');
-    return JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes.subarray(0, size)));
+    while (true) {
+      if (size === buf.length) {
+        const next = Buffer.allocUnsafe(Math.min(cap, buf.length * 2));
+        buf.copy(next, 0, 0, size);
+        buf = next;
+      }
+      const count = readSync(fd, buf, size, buf.length - size, null);
+      if (!count) break;
+      size += count;
+      if (size > limit) throw usage('Input file exceeds its size limit.');
+    }
+    return JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(buf.subarray(0, size)));
   } catch (error) {
     if (error instanceof CliError) throw error;
     throw usage(error instanceof SyntaxError ? 'Input file must contain valid JSON.' : 'Cannot read a bounded UTF-8 JSON input file.');
