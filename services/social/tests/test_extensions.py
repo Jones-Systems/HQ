@@ -6,7 +6,8 @@ from support import ServiceTestCase, ROOT
 
 
 class Extensions(ServiceTestCase):
-    service_options = {'start_runs': False}
+    shared_harness = True
+    service_options = {'start_runs': False, 'fast_sync': True}
 
     def test_authored_extension_exchanges(self):
         artifact = json.loads((ROOT / 'contract/extension-exchanges.json').read_text())
@@ -64,6 +65,7 @@ class Extensions(ServiceTestCase):
 
 
 class Publishing(ServiceTestCase):
+    shared_harness = True
     service_options = {'start_runs': False, 'publishing': 'simulator'}
 
     def request(self):
@@ -105,7 +107,8 @@ class Publishing(ServiceTestCase):
 
 
 class SourceShapes(ServiceTestCase):
-    service_options = {'start_runs': False}
+    shared_harness = True
+    service_options = {'start_runs': False, 'fast_sync': True}
 
     def test_all_closed_kinds_accept_their_top_level_shape(self):
         shapes = {'feed-items': [], 'tiktok-niche': {}, 'tiktok-manifest': {}, 'tiktok-records': [],

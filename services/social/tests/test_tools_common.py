@@ -152,6 +152,19 @@ class InputShapeTests(unittest.TestCase):
             with self.subTest(bad=bad), self.assertRaisesRegex(ValueError, r'^Input must be a JSON object$'):
                 common.check_input(bad)
 
+    def test_mixed_invalid_inputs_preserve_lifo_error_precedence(self) -> None:
+        deep: object = 'x'
+        for _ in range(common.MAX_DEPTH + 1):
+            deep = [deep]
+        with self.assertRaisesRegex(ValueError, r'^Input keys must be text$'):
+            common.check_input({'a': float('nan'), 1: 'bad'})
+        with self.assertRaisesRegex(ValueError, r'^Input must contain only plain JSON values$'):
+            common.check_input({'a': float('nan'), 'b': (1, 2)})
+        with self.assertRaisesRegex(ValueError, r'^Input is nested too deeply'):
+            common.check_input({'a': [float('nan'), deep]})
+        with self.assertRaisesRegex(ValueError, r'^Input numbers must be finite$'):
+            common.check_input({'a': [float('nan'), {'ok': [1, 2.5, 'x', None, True]}]})
+
 
 class FieldValidatorTests(unittest.TestCase):
     def test_short_text_counts_code_points(self) -> None:

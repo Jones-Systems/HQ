@@ -1,6 +1,7 @@
 """SQLite store: migrations, optimistic versions, atomic updates and run bookkeeping."""
 
 import itertools
+import os
 import sqlite3
 import stat
 import threading
@@ -124,8 +125,31 @@ class Schema(StoreCase):
         with self.assertRaises(StoreError):
             Store(other)
 
+    def test_a_non_writable_store_is_refused_at_startup(self):
+        self.store.close()
+        real_connect = store_module.sqlite3.connect
+
+        def query_only_connect(*args, **kwargs):
+            connection = real_connect(*args, **kwargs)
+            connection.execute('PRAGMA query_only = ON')
+            return connection
+
+        with mock.patch.object(store_module.sqlite3, 'connect', side_effect=query_only_connect):
+            with self.assertRaises(StoreError):
+                Store(self.path)
+
+        if hasattr(os, 'geteuid') and os.geteuid() != 0:
+            os.chmod(self.path, 0o400)
+            self.addCleanup(os.chmod, self.path, 0o600)
+            with self.assertRaises(StoreError):
+                Store(self.path)
+
 
 class Drafts(StoreCase):
+    def setUp(self):
+        super().setUp()
+        self.store._db.execute('PRAGMA synchronous = NORMAL')
+
     def test_create_starts_at_version_one(self):
         created = self.save(title='New', channel='X', planned_date='2026-10-22', archived=1)
         self.assertEqual(created['version'], 1)
@@ -207,6 +231,10 @@ class Drafts(StoreCase):
 
 
 class Runs(StoreCase):
+    def setUp(self):
+        super().setUp()
+        self.store._db.execute('PRAGMA synchronous = NORMAL')
+
     def insert(self, run_id, created='2026-01-15T12:00:00+00:00'):
         return self.store.insert_run(run_id, 'x-studio', False, created)
 

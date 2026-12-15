@@ -46,7 +46,7 @@ class ListenerBurst(ScratchTestCase):
                 connection.connect()
                 connections.append(connection)
 
-            thread = threading.Thread(target=server.serve_forever, kwargs={'poll_interval': 0.05}, daemon=True)
+            thread = threading.Thread(target=server.serve_forever, kwargs={'poll_interval': 0.002}, daemon=True)
             thread.start()
             try:
                 for connection in connections:
@@ -62,6 +62,9 @@ class ListenerBurst(ScratchTestCase):
 
 
 class Endpoint(ServiceTestCase):
+    shared_harness = True
+    service_options = {'start_runs': False, 'fast_sync': True}
+
     def assertRefused(self, reply, status, message):
         self.assertEqual((reply.status, reply.json), (status, {'error': message}))
 
@@ -505,12 +508,18 @@ class Routes(Endpoint):
 
 class Binding(unittest.TestCase):
     def test_loopback_detection(self):
+        from social_service import __main__ as launcher
+
+        self.assertIs(launcher.is_loopback_host, server_module.is_loopback_host)
         for host in ('127.0.0.1', '::1', 'localhost', 'LOCALHOST', '127.0.0.2'):
             self.assertTrue(server_module.is_loopback_host(host), host)
         for host in ('0.0.0.0', '::', '192.0.2.1', '10.0.0.1', 'example.com', '', '127.0.0.1.example', 'localhost.'):
             self.assertFalse(server_module.is_loopback_host(host), host)
 
     def test_ipv6_hosts_are_bracketed(self):
+        from social_service import __main__ as launcher
+
+        self.assertIs(launcher.display_host, server_module.display_host)
         self.assertEqual(server_module.display_host('::1'), '[::1]')
         self.assertEqual(server_module.display_host('127.0.0.1'), '127.0.0.1')
         self.assertEqual(server_module.display_host('localhost'), 'localhost')
@@ -531,7 +540,7 @@ class IPv6Loopback(ServiceTestCase):
         import http.client
         server = create_server(self.service, '::1', 0)
         port = server.server_address[1]
-        thread = threading.Thread(target=server.serve_forever, kwargs={'poll_interval': 0.05}, daemon=True)
+        thread = threading.Thread(target=server.serve_forever, kwargs={'poll_interval': 0.002}, daemon=True)
         thread.start()
         self.addCleanup(server.server_close)
         self.addCleanup(server.shutdown)

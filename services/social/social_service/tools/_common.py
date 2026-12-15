@@ -26,26 +26,46 @@ def count_range(low: int, high: int) -> str:
 
 # --- Whole-input shape --------------------------------------------------------------------------
 
+_PLAIN_TYPES = frozenset((str, int, bool, type(None)))
+
+
 def check_input(data: Any) -> None:
     """Refuse input that is not a plain, finite, shallow JSON object. Iterative, so depth cannot exhaust the stack."""
     if not isinstance(data, dict):
         raise ValueError('Input must be a JSON object')
+    plain = _PLAIN_TYPES
+    isfinite = math.isfinite
     stack: list[tuple[Any, int]] = [(data, 1)]
     while stack:
         value, depth = stack.pop()
-        if isinstance(value, dict):
+        kind = type(value)
+        if kind is dict or isinstance(value, dict):
             if depth > MAX_DEPTH:
                 raise ValueError(f'Input is nested too deeply (limit {MAX_DEPTH} levels)')
-            for key, item in value.items():
-                if not isinstance(key, str):
+            next_depth = depth + 1
+            for key in value:
+                if type(key) is not str and not isinstance(key, str):
                     raise ValueError('Input keys must be text')
-                stack.append((item, depth + 1))
-        elif isinstance(value, list):
+            for item in value.values():
+                item_kind = type(item)
+                if item_kind in plain:
+                    continue
+                if item_kind is float and isfinite(item):
+                    continue
+                stack.append((item, next_depth))
+        elif kind is list or isinstance(value, list):
             if depth > MAX_DEPTH:
                 raise ValueError(f'Input is nested too deeply (limit {MAX_DEPTH} levels)')
-            stack.extend((item, depth + 1) for item in value)
+            next_depth = depth + 1
+            for item in value:
+                item_kind = type(item)
+                if item_kind in plain:
+                    continue
+                if item_kind is float and isfinite(item):
+                    continue
+                stack.append((item, next_depth))
         elif isinstance(value, float):
-            if not math.isfinite(value):
+            if not isfinite(value):
                 raise ValueError('Input numbers must be finite')
         elif not (value is None or isinstance(value, (str, int, bool))):
             raise ValueError('Input must contain only plain JSON values')
@@ -68,6 +88,8 @@ def need_list(value: Any, name: str, low: int, high: int, what: str) -> list[Any
 
 
 def _encodable(text: str) -> bool:
+    if text.isascii():
+        return True
     try:
         text.encode('utf-8')
     except UnicodeEncodeError:
@@ -224,14 +246,30 @@ def url_list(value: Any, name: str, high: int, cache: dict[str, str | None] | No
     ``cache`` lets one run normalize each distinct URL once.
     """
     entries = need_list(value, name, 0, high, 'http or https URLs')
-    result = []
-    for index, entry in enumerate(entries):
-        if cache is not None and isinstance(entry, str):
-            if entry not in cache:
-                cache[entry] = normalize_url(entry)
-            url = cache[entry]
-        else:
+    if cache is None:
+        result = []
+        for index, entry in enumerate(entries):
             url = normalize_url(entry)
+            if url is None:
+                raise ValueError(f'{name} entry {index + 1} must be an http or https URL of at most {fmt(MAX_URL)} characters')
+            result.append(url)
+        return result
+    result = []
+    cache_get = cache.get
+    for index, entry in enumerate(entries):
+        if type(entry) is str:
+            url = cache_get(entry)
+            if url is None:
+                if entry not in cache:
+                    url = normalize_url(entry)
+                    cache[entry] = url
+        elif isinstance(entry, str):
+            url = cache_get(entry)
+            if url is None and entry not in cache:
+                url = normalize_url(entry)
+                cache[entry] = url
+        else:
+            url = None
         if url is None:
             raise ValueError(f'{name} entry {index + 1} must be an http or https URL of at most {fmt(MAX_URL)} characters')
         result.append(url)
@@ -253,22 +291,55 @@ def contains_term(folded_text: str, folded_term: str) -> bool:
     """Whether ``folded_term`` occurs in ``folded_text`` as a whole word or phrase (both already folded)."""
     if not folded_term:
         return False
+    index = folded_text.find(folded_term)
+    if index < 0:
+        return False
     check_before = _is_word(folded_term[0])
     check_after = _is_word(folded_term[-1])
-    start = 0
+    term_len = len(folded_term)
+    text_len = len(folded_text)
     while True:
-        index = folded_text.find(folded_term, start)
+        end = index + term_len
+        if (not check_before or index == 0 or folded_text[index - 1] == ' ' or not _is_word(folded_text[index - 1])) and (
+                not check_after or end == text_len or folded_text[end] == ' ' or not _is_word(folded_text[end])):
+            return True
+        index = folded_text.find(folded_term, index + 1)
         if index < 0:
             return False
-        end = index + len(folded_term)
-        if ((not check_before or index == 0 or not _is_word(folded_text[index - 1]))
-                and (not check_after or end == len(folded_text) or not _is_word(folded_text[end]))):
-            return True
-        start = index + 1
+
+
+def compile_terms(terms: list[str], folded_terms: list[str]) -> list[tuple[str, str, int, bool, bool]]:
+    """Precompute boundary flags for repeated whole-word term matching."""
+    return [
+        (term, key, len(key), _is_word(key[0]), _is_word(key[-1]))
+        for term, key in zip(terms, folded_terms)
+        if key
+    ]
+
+
+def match_compiled(folded_text: str, compiled: list[tuple[str, str, int, bool, bool]]) -> list[str]:
+    """The terms (in supplied order) from ``compiled`` that occur as whole words in ``folded_text``."""
+    if not folded_text:
+        return []
+    text_len = len(folded_text)
+    find = folded_text.find
+    hits: list[str] = []
+    for term, key, term_len, check_before, check_after in compiled:
+        index = find(key)
+        while index >= 0:
+            end = index + term_len
+            if (not check_before or index == 0 or folded_text[index - 1] == ' ' or not _is_word(folded_text[index - 1])) and (
+                    not check_after or end == text_len or folded_text[end] == ' ' or not _is_word(folded_text[end])):
+                hits.append(term)
+                break
+            index = find(key, index + 1)
+    return hits
 
 
 def matched_terms(folded_text: str, terms: list[str], folded_terms: list[str]) -> list[str]:
     """The terms (as supplied, in supplied order) that occur in the folded text."""
+    if not folded_text:
+        return []
     return [term for term, key in zip(terms, folded_terms) if contains_term(folded_text, key)]
 
 
