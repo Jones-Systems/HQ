@@ -34,7 +34,11 @@ test('warm cache renders immediately while every source hangs forever', async ()
   const adapter = new FakeSourceAdapter().on(A, { kind: 'hang', honourAbort: false }).on(B, { kind: 'hang', honourAbort: false });
   const clock = new FakeClock();
   const service = new DiscoveryService({ adapters: { fake: adapter }, enrollments: [enrollment(A, 'Laptop'), enrollment(B, 'Studio')], cache, clock });
-  const opened = await Promise.race([service.open(), new Promise<'blocked'>((resolve) => setTimeout(() => resolve('blocked'), 200))]);
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const opened = await Promise.race([
+    service.open(),
+    new Promise<'blocked'>((resolve) => { timer = setTimeout(() => resolve('blocked'), 200); }),
+  ]).finally(() => clearTimeout(timer));
   assert.notEqual(opened, 'blocked', 'open must not wait on any source');
   const state = service.getState();
   assert.equal(state.cacheStatus, 'warm');

@@ -59,7 +59,12 @@ function setup(options: {
 }
 
 const surface = () => screen.getByRole('application');
-const ready = () => waitFor(() => expect(document.querySelector('[data-node-id="item-a"]')).not.toBeNull());
+const ready = async () => {
+  await act(async () => { await Promise.resolve(); });
+  if (!document.querySelector('[data-node-id="item-a"]')) {
+    await waitFor(() => expect(document.querySelector('[data-node-id="item-a"]')).not.toBeNull());
+  }
+};
 const press = (key: string, extra: Partial<KeyboardEventInit> = {}) => fireEvent.keyDown(surface(), { key, ...extra });
 const live = () => document.querySelector('[data-hq-canvas-live]')!.textContent?.replace(/ /g, '') ?? '';
 /** A click on a card: press and release, so no move gesture is left open. */

@@ -4,7 +4,7 @@
  * replaces every card outside it with a dashed outline and its name. Session-only: nothing here is stored or written.
  */
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { arrangementKey, encodeArrangement } from '../../src/codec.ts';
 import { createFakeStorage } from '../../src/fakes.ts';
 import type { CanvasFlowChip, CanvasLink } from '../../src/links.ts';
@@ -29,7 +29,12 @@ function setup(flows: readonly CanvasFlowChip[] = [checkout, pricing]) {
   const view = render(<CanvasWorkspace projectId={PROJECT} canvasId={CANVAS} storage={storage} registry={registry} ids={{ next: (kind: string) => `${kind}-1` } as never} links={links} flows={flows} />);
   return { ...view, storage };
 }
-const ready = () => waitFor(() => expect(document.querySelector(`[data-node-id="${A}"]`)).not.toBeNull());
+const ready = async () => {
+  await act(async () => { await Promise.resolve(); });
+  if (!document.querySelector(`[data-node-id="${A}"]`)) {
+    await waitFor(() => expect(document.querySelector(`[data-node-id="${A}"]`)).not.toBeNull());
+  }
+};
 const chip = (name: RegExp) => within(screen.getByRole('group', { name: 'Flows' })).getByRole('button', { name });
 const card = (id: string) => document.querySelector<HTMLElement>(`[data-node-id="${id}"]`)!;
 

@@ -5,7 +5,7 @@
  * The write itself is the host's port; here it is a fake that records what it was asked.
  */
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { toastStore } from '@hq/ui';
 import { arrangementKey, encodeArrangement } from '../../src/codec.ts';
@@ -56,7 +56,12 @@ function setup(options: { withRetarget?: boolean; choices?: RetargetChoices | nu
   return { ...view, calls };
 }
 
-const ready = () => waitFor(() => expect(document.querySelector('.hq-canvas-stub-pill[data-stub-id="f-checkout:h-promo"]')).not.toBeNull());
+const ready = async () => {
+  await act(async () => { await Promise.resolve(); });
+  if (!document.querySelector('.hq-canvas-stub-pill[data-stub-id="f-checkout:h-promo"]')) {
+    await waitFor(() => expect(document.querySelector('.hq-canvas-stub-pill[data-stub-id="f-checkout:h-promo"]')).not.toBeNull());
+  }
+};
 const pill = () => document.querySelector<HTMLElement>('.hq-canvas-stub-pill[data-stub-id="f-checkout:h-promo"]')!;
 const panel = () => screen.getByRole('dialog', { name: 'Where should Promo go?' });
 const live = () => document.querySelector('[data-hq-canvas-live]')!.textContent?.replace(/\u00a0/gu, '') ?? '';

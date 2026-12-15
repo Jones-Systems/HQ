@@ -8,7 +8,7 @@ import { nodeFs, type StoreFs } from '../src/fs.ts';
 import { documentKey, streamId } from '../src/ids.ts';
 import { canonicalize, digestOfBytes } from '../src/jcs.ts';
 import type { OpenFileStoreOptions } from '../src/open.ts';
-import { bytes, CACHE, copyClosedStore, namespaces, open, scratch, WORKSPACE } from './helpers.ts';
+import { bytes, CACHE, copyClosedStoreTo, faultSweepFs, namespaces, open, runBounded, scratch, WORKSPACE } from './helpers.ts';
 
 const key = (value: string): DocumentKey => documentKey(value);
 const STREAM: StreamId = streamId('decisions');
@@ -28,16 +28,18 @@ interface SweepResult {
   readonly new: number;
 }
 
-async function seedScenario(t: TestContext, scenario: Scenario): Promise<string> {
-  const root = join(scratch(t), 'seed');
-  const { store } = await open(root, scenario.options);
+const SWEEP_CONCURRENCY = 8;
+
+async function seedScenario(base: string, scenario: Scenario): Promise<string> {
+  const root = join(base, 'seed');
+  const { store } = await open(root, { ...scenario.options, fs: faultSweepFs });
   await scenario.setup(store);
   await store.close();
   return root;
 }
 
 async function observeWith(root: string, scenario: Scenario): Promise<JsonValue> {
-  const { store } = await open(root, scenario.options);
+  const { store } = await open(root, { ...scenario.options, fs: faultSweepFs });
   try {
     const state = await scenario.observe(store);
     assert.equal(store.health().pendingRecovery, false);
@@ -66,31 +68,39 @@ async function runCrashing(root: string, fs: StoreFs, run: (store: StoragePort) 
  * reopens with the real filesystem, and requires exactly the old or the new observable state.
  */
 async function sweep(t: TestContext, scenario: Scenario, tear: boolean): Promise<SweepResult> {
-  const seed = await seedScenario(t, scenario);
-  const oldState = canonicalize(await observeWith(copyClosedStore(t, seed, 'old'), scenario));
-  const newRoot = copyClosedStore(t, seed, 'new');
-  await runCrashing(newRoot, nodeFs, scenario.act, scenario.options);
+  const base = scratch(t);
+  const preserveTimestamps = scenario.options !== undefined;
+  const seed = await seedScenario(base, scenario);
+  const oldState = canonicalize(await observeWith(await copyClosedStoreTo(seed, join(base, 'old'), preserveTimestamps), scenario));
+  const newRoot = await copyClosedStoreTo(seed, join(base, 'new'), preserveTimestamps);
+  const probe = createFaultInjectingFs(faultSweepFs);
+  await runCrashing(newRoot, probe, scenario.act, scenario.options);
   const newState = canonicalize(await observeWith(newRoot, scenario));
   assert.notEqual(oldState, newState);
+  const totalCrashPoints = probe.mutatingCalls;
   let old = 0;
   let fresh = 0;
-  for (let crashAt = 0; ; crashAt += 1) {
-    const root = copyClosedStore(t, seed, `crash-${tear ? 'torn' : 'clean'}-${crashAt}`);
-    const fs = createFaultInjectingFs(nodeFs, { crashAt, tear });
+  const indices = Array.from({ length: totalCrashPoints + 1 }, (_, i) => i);
+  await runBounded(indices, SWEEP_CONCURRENCY, async (crashAt) => {
+    const root = await copyClosedStoreTo(seed, join(base, `crash-${tear ? 'torn' : 'clean'}-${crashAt}`), preserveTimestamps);
+    const fs = createFaultInjectingFs(faultSweepFs, { crashAt, tear });
     await runCrashing(root, fs, scenario.act, scenario.options);
     const state = canonicalize(await observeWith(root, scenario));
     if (state === oldState) old += 1;
     else if (state === newState) fresh += 1;
     else assert.fail(`crash at mutating call ${crashAt} produced a mixed state: ${state}`);
-    if (!fs.crashed) {
+    if (crashAt === totalCrashPoints) {
+      assert.equal(fs.crashed, false, 'final index must complete without crashing');
       assert.equal(state, newState, 'an uninterrupted run must reach the new state');
       // The recovered store remains writable.
-      const { store } = await open(root, scenario.options);
+      const { store } = await open(root, { ...scenario.options, fs: faultSweepFs });
       await store.putDocument(WORKSPACE, key('after-recovery'), true);
       await store.close();
-      return { crashPoints: crashAt, old, new: fresh };
+    } else {
+      assert.equal(fs.crashed, true, `expected crash at mutating call ${crashAt}`);
     }
-  }
+  });
+  return { crashPoints: totalCrashPoints, old, new: fresh };
 }
 
 async function documentsOf(store: StoragePort): Promise<JsonValue> {
@@ -184,43 +194,101 @@ describe('kill during commit leaves the old or the new state, never a mix (fault
 
   it('a crash during recovery of a committed transaction still yields old or new', async (t) => {
     const scenario = scenarios['multi-document transaction (put, put, delete, create)'] as Scenario;
-    const seed = await seedScenario(t, scenario);
-    const oldState = canonicalize(await observeWith(copyClosedStore(t, seed, 'old'), scenario));
-    const newRoot = copyClosedStore(t, seed, 'new');
-    await runCrashing(newRoot, nodeFs, scenario.act);
+    const base = scratch(t);
+    const seed = await seedScenario(base, scenario);
+    const oldState = canonicalize(await observeWith(await copyClosedStoreTo(seed, join(base, 'old')), scenario));
+    const newRoot = await copyClosedStoreTo(seed, join(base, 'new'));
+    const fullProbe = createFaultInjectingFs(faultSweepFs);
+    await runCrashing(newRoot, fullProbe, scenario.act);
     const newState = canonicalize(await observeWith(newRoot, scenario));
     let doubleCrashes = 0;
-    for (let first = 0; ; first += 1) {
-      const probeRoot = copyClosedStore(t, seed, `probe-${first}`);
-      const firstFs = createFaultInjectingFs(nodeFs, { crashAt: first });
+    const firstIndices = Array.from({ length: fullProbe.mutatingCalls }, (_, i) => i);
+    await runBounded(firstIndices, SWEEP_CONCURRENCY, async (first) => {
+      const probeRoot = await copyClosedStoreTo(seed, join(base, `probe-${first}`));
+      const firstFs = createFaultInjectingFs(faultSweepFs, { crashAt: first });
       await runCrashing(probeRoot, firstFs, scenario.act);
-      if (!firstFs.crashed) break;
+      assert.equal(firstFs.crashed, true);
+      // Reuse the exact post-first-crash tree for each second crash point instead of replaying firstFs.
       for (let second = 0; ; second += 1) {
-        const root = copyClosedStore(t, seed, `double-${first}-${second}`);
-        await runCrashing(root, createFaultInjectingFs(nodeFs, { crashAt: first }), scenario.act);
-        const recoveryFs = createFaultInjectingFs(nodeFs, { crashAt: second });
+        const root = await copyClosedStoreTo(probeRoot, join(base, `double-${first}-${second}`));
+        const recoveryFs = createFaultInjectingFs(faultSweepFs, { crashAt: second });
         await runCrashing(root, recoveryFs, async () => undefined);
         const state = canonicalize(await observeWith(root, scenario));
         assert.ok(state === oldState || state === newState, `double crash ${first}/${second} produced a mixed state`);
         doubleCrashes += 1;
         if (!recoveryFs.crashed) break;
       }
-    }
+    });
     t.diagnostic(`${doubleCrashes} commit/recovery crash pairs`);
     assert.ok(doubleCrashes > 10);
   });
 
   it('a crash during first initialization leaves no store or a usable empty store', async (t) => {
-    for (let crashAt = 0; ; crashAt += 1) {
-      const root = join(scratch(t), `init-${crashAt}`);
+    const base = scratch(t);
+    const probeRoot = join(base, 'init-probe');
+    mkdirSync(probeRoot);
+    const probe = createFaultInjectingFs(faultSweepFs);
+    await runCrashing(probeRoot, probe, async () => undefined);
+    const indices = Array.from({ length: probe.mutatingCalls + 1 }, (_, i) => i);
+    await runBounded(indices, SWEEP_CONCURRENCY, async (crashAt) => {
+      const root = join(base, `init-${crashAt}`);
       mkdirSync(root);
-      const fs = createFaultInjectingFs(nodeFs, { crashAt, tear: true });
+      const fs = createFaultInjectingFs(faultSweepFs, { crashAt, tear: true });
       await runCrashing(root, fs, async () => undefined);
-      const { store } = await open(root);
+      const { store } = await open(root, { fs: faultSweepFs });
       assert.deepEqual(await store.listDocuments(WORKSPACE), []);
       await store.putDocument(WORKSPACE, key('first'), 1);
       await store.close();
-      if (!fs.crashed) break;
+    });
+  });
+
+  it('recovery exercises real fsync and handles real fsync errors without partial state', async (t) => {
+    const scenario = scenarios['multi-document transaction (put, put, delete, create)'] as Scenario;
+    const base = scratch(t);
+    const seed = join(base, 'seed');
+    const seeded = await open(seed, { fs: nodeFs });
+    await scenario.setup(seeded.store);
+    await seeded.store.close();
+    const expectedNewRoot = await copyClosedStoreTo(seed, join(base, 'expected'));
+    const traceFs = createFaultInjectingFs(nodeFs);
+    await runCrashing(expectedNewRoot, traceFs, scenario.act);
+    const expectedNew = canonicalize(await (async () => {
+      const { store } = await open(expectedNewRoot, { fs: nodeFs });
+      try { return await scenario.observe(store); } finally { await store.close(); }
+    })());
+    const commitIdx = traceFs.trace.findIndex((entry) => entry.op === 'rename' && (entry.to ?? '').endsWith('.commit'));
+    assert.ok(commitIdx >= 0, 'expected a .commit manifest rename in trace');
+
+    // Crash right after the manifest commit point so recovery has real staged writes to apply and sync.
+    const crashedRoot = await copyClosedStoreTo(seed, join(base, 'crashed'));
+    const crashFs = createFaultInjectingFs(nodeFs, { crashAt: commitIdx + 1 });
+    await runCrashing(crashedRoot, crashFs, scenario.act);
+    assert.equal(crashFs.crashed, true);
+
+    // Inject a real fsyncDir error during recovery over nodeFs and verify it fails closed without corrupting recovery.
+    let failedOnce = false;
+    const failingSyncFs: StoreFs = {
+      ...nodeFs,
+      async fsyncDir(path) {
+        if (!failedOnce) {
+          failedOnce = true;
+          throw Object.assign(new Error('simulated EIO on fsyncDir'), { code: 'EIO' });
+        }
+        return nodeFs.fsyncDir(path);
+      },
+    };
+    await assert.rejects(open(crashedRoot, { fs: failingSyncFs }), /EIO/);
+    assert.equal(failedOnce, true, 'recovery must invoke real fsyncDir');
+
+    // A subsequent open with real nodeFs finishes recovery cleanly with exact new state and real fsyncs.
+    const recoveryTrace = createFaultInjectingFs(nodeFs);
+    const recovered = await open(crashedRoot, { fs: recoveryTrace });
+    try {
+      assert.equal(recovered.store.health().pendingRecovery, false);
+      assert.ok(recoveryTrace.trace.some((entry) => entry.op === 'fsyncDir'), 'recovery called real fsyncDir');
+      assert.equal(canonicalize(await scenario.observe(recovered.store)), expectedNew);
+    } finally {
+      await recovered.store.close();
     }
   });
 });

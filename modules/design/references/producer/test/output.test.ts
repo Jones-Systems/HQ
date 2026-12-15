@@ -6,7 +6,18 @@ import { describe, test } from 'node:test';
 import { ProducerError } from '../src/errors.ts';
 import { runProducer } from '../src/run.ts';
 import { STORE_MARKER } from '../src/store.ts';
-import { exists, galleryConfig, listTree, tmp, write } from './fixtures.ts';
+import { exists, galleryConfig, listTree, tmp, write, type Built } from './fixtures.ts';
+
+let sharedGallery: Promise<Built> | null = null;
+/** Fresh output directory pointing at a shared, immutable source gallery (never mutated by tests here). */
+async function freshOutput(overrides: Partial<Record<string, unknown>> = {}): Promise<Built> {
+  sharedGallery ??= galleryConfig();
+  const seed = await sharedGallery;
+  const base = await tmp();
+  const out = path.join(base, 'out');
+  const source = { ...seed.source, ...overrides } as typeof seed.source;
+  return { source, root: seed.root, out, base, config: { outputRoot: out, sources: [source] } };
+}
 
 async function rejects(promise: Promise<unknown>, code: string): Promise<void> {
   await assert.rejects(promise, (error: unknown) => {
@@ -18,7 +29,7 @@ async function rejects(promise: Promise<unknown>, code: string): Promise<void> {
 
 describe('no Git ancestor of any kind', () => {
   test('a .git directory in a parent', async () => {
-    const built = await galleryConfig();
+    const built = await freshOutput();
     const repo = path.join(built.base, 'repo');
     await fs.mkdir(path.join(repo, '.git'), { recursive: true });
     const config = { ...built.config, outputRoot: path.join(repo, 'deeper', 'out') };
@@ -27,7 +38,7 @@ describe('no Git ancestor of any kind', () => {
   });
 
   test('a .git file in a parent (a linked worktree)', async () => {
-    const built = await galleryConfig();
+    const built = await freshOutput();
     const linked = path.join(built.base, 'linked');
     await write(path.join(linked, '.git'), 'gitdir: /nonexistent/worktrees/x\n');
     const config = { ...built.config, outputRoot: path.join(linked, 'out') };
@@ -36,13 +47,13 @@ describe('no Git ancestor of any kind', () => {
   });
 
   test('the output directory itself holding a .git entry', async () => {
-    const built = await galleryConfig();
+    const built = await freshOutput();
     await fs.mkdir(path.join(built.out, '.git'), { recursive: true });
     await rejects(runProducer(built.config), 'output-git-ancestor');
   });
 
   test('a dangling .git link still counts', async () => {
-    const built = await galleryConfig();
+    const built = await freshOutput();
     const odd = path.join(built.base, 'odd');
     await fs.mkdir(odd);
     await fs.symlink('nowhere', path.join(odd, '.git'));
@@ -50,7 +61,7 @@ describe('no Git ancestor of any kind', () => {
   });
 
   test('an output path that is a symbolic link into a repository', async () => {
-    const built = await galleryConfig();
+    const built = await freshOutput();
     const repo = path.join(built.base, 'repo');
     await fs.mkdir(path.join(repo, '.git'), { recursive: true });
     await fs.mkdir(path.join(repo, 'inside'));
@@ -61,14 +72,14 @@ describe('no Git ancestor of any kind', () => {
   });
 
   test('a relative output root is refused', async () => {
-    const built = await galleryConfig();
+    const built = await freshOutput();
     await rejects(runProducer({ ...built.config, outputRoot: 'relative/out' }), 'output-not-absolute');
   });
 });
 
 describe('ownership', () => {
   test('a non-empty directory the producer did not create is refused and left alone', async () => {
-    const built = await galleryConfig();
+    const built = await freshOutput();
     await write(path.join(built.out, 'precious.txt'), 'keep');
     await rejects(runProducer(built.config), 'output-not-owned');
     assert.deepEqual(await fs.readdir(built.out), ['precious.txt']);
@@ -76,15 +87,15 @@ describe('ownership', () => {
   });
 
   test('an existing empty directory is adopted and marked', async () => {
-    const built = await galleryConfig();
+    const built = await freshOutput();
     await fs.mkdir(built.out);
     await runProducer(built.config);
     assert.ok((await fs.readdir(built.out)).includes(STORE_MARKER));
   });
 
   test('a marked store is reused and a second source joins it', async () => {
-    const first = await galleryConfig();
-    const second = await galleryConfig({ id: 'second-gallery' });
+    const first = await freshOutput();
+    const second = await freshOutput({ id: 'second-gallery' });
     await runProducer(first.config);
     const config = { outputRoot: first.out, sources: [second.source] };
     const [report] = (await runProducer(config)).sources;
@@ -93,13 +104,13 @@ describe('ownership', () => {
   });
 
   test('a marker that is a directory is not a store', async () => {
-    const built = await galleryConfig();
+    const built = await freshOutput();
     await fs.mkdir(path.join(built.out, STORE_MARKER), { recursive: true });
     await rejects(runProducer(built.config), 'output-not-owned');
   });
 
   test('a changed packet already stored under the same digest is a conflict, never overwritten', async () => {
-    const built = await galleryConfig();
+    const built = await freshOutput();
     const [report] = (await runProducer(built.config)).sources;
     const target = path.join(built.out, 'example-gallery', report!.internalDigest!.slice(7), 'internal.packet.json');
     await fs.writeFile(target, 'tampered');
@@ -110,19 +121,19 @@ describe('ownership', () => {
 
 describe('overlap with the source', () => {
   test('output inside a source root', async () => {
-    const built = await galleryConfig();
+    const built = await freshOutput();
     await rejects(runProducer({ ...built.config, outputRoot: path.join(built.root, 'out') }), 'output-overlaps-source');
   });
 
   test('a source root inside the output', async () => {
-    const built = await galleryConfig();
-    await rejects(runProducer({ ...built.config, outputRoot: built.base }), 'output-overlaps-source');
+    const built = await freshOutput();
+    await rejects(runProducer({ ...built.config, outputRoot: path.dirname(built.root) }), 'output-overlaps-source');
   });
 });
 
 describe('what is written', () => {
   test('a closed set of files, private modes, no staging leftovers', async () => {
-    const built = await galleryConfig();
+    const built = await freshOutput();
     const [report] = (await runProducer(built.config)).sources;
     const hex = report!.internalDigest!.slice(7);
     const tree = await listTree(built.out);
@@ -138,7 +149,7 @@ describe('what is written', () => {
   });
 
   test('the receipt holds aggregates only', async () => {
-    const built = await galleryConfig();
+    const built = await freshOutput();
     const [report] = (await runProducer(built.config)).sources;
     const receipt = JSON.parse(await fs.readFile(path.join(built.out, 'example-gallery', report!.internalDigest!.slice(7), 'receipt.json'), 'utf8')) as Record<string, unknown>;
     assert.deepEqual(Object.keys(receipt).sort(), ['counts', 'internalDigest', 'publishableDigest', 'schema', 'tallies']);
@@ -146,7 +157,7 @@ describe('what is written', () => {
   });
 
   test('a failure in a later source leaves no output at all', async () => {
-    const good = await galleryConfig();
+    const good = await freshOutput();
     const broken = await galleryConfig({ id: 'broken-gallery' });
     await fs.rm(path.join(broken.root, 'current'));
     await rejects(runProducer({ outputRoot: good.out, sources: [good.source, broken.source] }), 'pointer-missing');
@@ -154,9 +165,8 @@ describe('what is written', () => {
   });
 
   test('missing parent directories of the output are created', async () => {
-    const base = await tmp();
-    const built = await galleryConfig();
-    const out = path.join(base, 'deep', 'er', 'out');
+    const built = await freshOutput();
+    const out = path.join(built.base, 'deep', 'er', 'out');
     await runProducer({ ...built.config, outputRoot: out });
     assert.ok(await exists(path.join(out, STORE_MARKER)));
   });

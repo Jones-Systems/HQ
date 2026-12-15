@@ -49,12 +49,14 @@ export interface GalleryOptions {
 export async function buildGallery(root: string, options: GalleryOptions = {}): Promise<{ readonly images: Record<string, Record<string, unknown>> }> {
   const release = options.release ?? 'A';
   const dir = path.join(root, release);
-  const images = {
-    home: await image(dir, { path: 'images/home.png', label: 'home' }),
-    pricing: await image(dir, { path: 'images/pricing.png', label: 'pricing' }),
-    list: await image(dir, { path: 'images/list.png', label: 'list', w: 1179, h: 2556 }),
-    editor: await image(dir, { path: 'images/editor.png', label: 'editor', w: 1179, h: 2556 }),
-  };
+  await fs.mkdir(path.join(dir, 'images'), { recursive: true });
+  const [home, pricing, list, editor] = await Promise.all([
+    image(dir, { path: 'images/home.png', label: 'home' }),
+    image(dir, { path: 'images/pricing.png', label: 'pricing' }),
+    image(dir, { path: 'images/list.png', label: 'list', w: 1179, h: 2556 }),
+    image(dir, { path: 'images/editor.png', label: 'editor', w: 1179, h: 2556 }),
+  ]);
+  const images = { home, pricing, list, editor };
   const entries = options.entries?.(images) ?? [
     {
       kind: 'website', origin: 'https://example.test', title: 'Example Site', pages: [
@@ -74,10 +76,12 @@ export async function buildGallery(root: string, options: GalleryOptions = {}): 
     },
   ];
   const catalogBytes = Buffer.from(json({ schema: 'hq.producer.gallery-catalog/v1', entries }));
-  await write(path.join(dir, 'catalog.json'), catalogBytes);
   const manifest: Record<string, unknown> = { schema: 'hq.producer.gallery-release/v1', release, generation: 1, catalog: 'catalog.json', catalogDigest: sha(catalogBytes) };
   options.mutateManifest?.(manifest, catalogBytes);
-  await write(path.join(dir, 'release.json'), json(manifest));
+  await Promise.all([
+    fs.writeFile(path.join(dir, 'catalog.json'), catalogBytes),
+    fs.writeFile(path.join(dir, 'release.json'), json(manifest)),
+  ]);
   return { images };
 }
 
@@ -89,11 +93,13 @@ export async function pointTo(root: string, release: string, pointer = 'current'
 
 export interface Built { readonly source: SourceDescriptor; readonly config: ProducerConfig; readonly out: string; readonly root: string; readonly base: string }
 
-export async function galleryConfig(overrides: Partial<Record<string, unknown>> = {}): Promise<Built> {
+export async function galleryConfig(overrides: Partial<Record<string, unknown>> = {}, galleryOptions?: GalleryOptions): Promise<Built> {
   const base = await tmp();
   const root = path.join(base, 'gallery');
-  await buildGallery(root);
-  await write(path.join(root, 'B', 'release.json'), 'not json at all {{{');
+  await Promise.all([
+    buildGallery(root, galleryOptions),
+    write(path.join(root, 'B', 'release.json'), 'not json at all {{{'),
+  ]);
   await pointTo(root, 'A');
   const out = path.join(base, 'out');
   const source = {
@@ -138,9 +144,11 @@ export async function buildStudy(root: string, kind: 'website' | 'app', options:
     schema: 'hq.producer.study-receipt/v1', studyDigest: sha(studyBytes), status: options.partial === undefined ? 'complete' : 'partial',
     files: Object.entries(files).map(([file, bytes]) => ({ path: file, digest: sha(bytes) })), completeRuns: options.partial ?? ['run-1', 'run-2'],
   };
-  await write(path.join(root, 'study.json'), studyBytes);
-  await write(path.join(root, 'receipt.json'), json(receipt));
-  for (const [file, bytes] of Object.entries(files)) await write(path.join(root, file), bytes);
+  await Promise.all([
+    write(path.join(root, 'study.json'), studyBytes),
+    write(path.join(root, 'receipt.json'), json(receipt)),
+    ...Object.entries(files).map(([file, bytes]) => write(path.join(root, file), bytes)),
+  ]);
   const built = { root, files, study };
   await options.tamper?.(built);
   return built;

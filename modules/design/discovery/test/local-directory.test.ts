@@ -16,7 +16,7 @@ const jpg = Uint8Array.from([255, 216, 255, 224, 1, 2, 3]);
 const webp = Uint8Array.from([82, 73, 70, 70, 4, 0, 0, 0, 87, 69, 66, 80]);
 
 async function fixture(t: TestContext): Promise<string> {
-  const root = await fs.mkdtemp(join(tmpdir(), 'hq-local-catalog-'));
+  const root = await fs.realpath(await fs.mkdtemp(join(tmpdir(), 'hq-local-catalog-')));
   t.after(() => fs.rm(root, { recursive: true, force: true }));
   return root;
 }
@@ -145,10 +145,12 @@ test('preview cap admits exactly 5 MiB and rejects one byte over', async (t) => 
   const root = await fixture(t);
   const bytes = new Uint8Array(LOCAL_PREVIEW_LIMIT);
   bytes.set(png);
-  await preview(root, 'at-limit', bytes);
   const over = new Uint8Array(LOCAL_PREVIEW_LIMIT + 1);
   over.set(png);
-  await preview(root, 'over-limit', over);
+  await Promise.all([
+    preview(root, 'at-limit', bytes),
+    preview(root, 'over-limit', over),
+  ]);
   const built = await buildLocalDirectorySnapshot(root, options, signal());
   const ref = built.snapshot.entries.find((e) => e.relativePath === 'at-limit')!.previews[0]!;
   assert.equal(ref.bytes, LOCAL_PREVIEW_LIMIT);
