@@ -2,18 +2,19 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-libra
 import { afterEach, expect, it, vi } from 'vitest';
 import { ToastStoreProvider, createToastStore, type ToastStore } from '@hq/ui';
 import { ProjectSources } from './ProjectSources';
+const FAST = { interval: 5 };
 afterEach(() => { cleanup(); Reflect.deleteProperty(window, 'hqServices'); });
 it('enrolls gallery only on explicit submit and clears its private address afterward', async () => {
   const call = vi.fn(async (_route: string, _params: unknown) => ({ ok: true, value: [] }));
   Object.defineProperty(window, 'hqServices', { configurable: true, value: { sources: { call } } });
   render(<ProjectSources />);
-  await waitFor(() => expect(call).toHaveBeenCalledWith('status', {}));
+  await waitFor(() => expect(call).toHaveBeenCalledWith('status', {}), FAST);
   fireEvent.click(screen.getByRole('button', { name: 'Enroll a gallery…' }));
   fireEvent.change(screen.getByLabelText('Gallery base URL'), { target: { value: 'https://example.com/gallery/' } });
   expect(call).toHaveBeenCalledTimes(1);
   fireEvent.click(screen.getByRole('button', { name: 'Enroll gallery' }));
-  await waitFor(() => expect(call).toHaveBeenCalledWith('enrollGallery', { baseUrl: 'https://example.com/gallery/', label: 'Gallery' }));
-  await waitFor(() => expect((screen.getByLabelText('Gallery base URL') as HTMLInputElement).value).toBe(''));
+  await waitFor(() => expect(call).toHaveBeenCalledWith('enrollGallery', { baseUrl: 'https://example.com/gallery/', label: 'Gallery' }), FAST);
+  await waitFor(() => expect((screen.getByLabelText('Gallery base URL') as HTMLInputElement).value).toBe(''), FAST);
   expect(call.mock.calls.some(([route]) => String(route).includes('send'))).toBe(false);
 });
 
@@ -63,14 +64,14 @@ it('enrolls a gallery once per activation, confirms with a toast and flashes not
   fireEvent.change(screen.getByLabelText('Gallery base URL'), { target: { value: 'https://example.com/gallery/' } });
   const submit = screen.getByRole('button', { name: 'Enroll gallery' });
   fireEvent.click(submit); fireEvent.click(submit);
-  await waitFor(() => expect(submit.getAttribute('aria-busy')).toBe('true'));
+  await waitFor(() => expect(submit.getAttribute('aria-busy')).toBe('true'), FAST);
   expect(call.mock.calls.filter(([route]) => route === 'enrollGallery')).toHaveLength(1);
   const local = screen.getByRole('button', { name: 'Choose local projects folder…' });
   expect(local.getAttribute('aria-disabled')).toBe('true');
   expect(document.getElementById(local.getAttribute('aria-describedby')!)?.textContent).toBe('Another action is in progress.');
   // A successful enrollment includes the saved source in the returned list.
   await act(async () => { enrolled = true; release({ ok: true, value: [gallery('ready')] }); });
-  await waitFor(() => expect(store.getSnapshot()).toEqual([expect.objectContaining({ tone: 'success', title: 'Gallery enrolled' })]));
+  await waitFor(() => expect(store.getSnapshot()).toEqual([expect.objectContaining({ tone: 'success', title: 'Gallery enrolled' })]), FAST);
 });
 
 it('keeps a refused gallery in the form with its address, and says nothing was changed', async () => {
@@ -79,7 +80,7 @@ it('keeps a refused gallery in the form with its address, and says nothing was c
   const url = screen.getByLabelText('Gallery base URL') as HTMLInputElement;
   fireEvent.change(url, { target: { value: 'http://example.com/gallery/' } });
   fireEvent.click(screen.getByRole('button', { name: 'Enroll gallery' }));
-  await waitFor(() => expect(url.getAttribute('aria-invalid')).toBe('true'));
+  await waitFor(() => expect(url.getAttribute('aria-invalid')).toBe('true'), FAST);
   // The form and its row carry the failure; a toast would only repeat it.
   expect(store.getSnapshot()).toEqual([]);
   expect(screen.getAllByText(/nothing was changed/i).length).toBeGreaterThan(0);
@@ -137,9 +138,9 @@ it.each(['unavailable', 'lost'])('rechecks local selection once after removal (%
     fireEvent.click(await screen.findByRole('button', { name: 'Remove enrollment for Local' }));
     expect(observe).not.toHaveBeenCalled();
     fireEvent.click(await screen.findByRole('button', { name: 'Remove enrollment' }));
-    await waitFor(() => expect(observe).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(observe).toHaveBeenCalledTimes(1), FAST);
     expect(observe).toHaveReturnedWith(false);
-    await waitFor(() => expect(screen.queryByRole('button', { name: 'Refresh Local' })).toBeNull());
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'Refresh Local' })).toBeNull(), FAST);
     expect(sources.call.mock.calls.filter(([route]) => route === 'remove')).toEqual([['remove', { sourceId: local.sourceId }]]);
   } finally { window.removeEventListener('hq-sources-changed', observe); }
 });
@@ -197,7 +198,7 @@ it('keeps the catalog usable when Jones fails and retries only the failed read',
   expect(call).toHaveBeenCalledOnce();
   fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
   await screen.findByText('Needs authorization');
-  await waitFor(() => expect(authorize.hasAttribute('aria-disabled')).toBe(false));
+  await waitFor(() => expect(authorize.hasAttribute('aria-disabled')).toBe(false), FAST);
   expect(call.mock.calls).toEqual([['jonesCode.status', {}], ['jonesCode.status', {}]]);
   expect(sources.call).toHaveBeenCalledOnce();
   expect(screen.queryByText('private details')).toBeNull();
@@ -215,7 +216,7 @@ it('marks a retained catalog as historical, blocks removal and recovers without 
   expect(screen.queryByRole('button', { name: 'Remove enrollment' })).toBeNull();
   failing = false;
   fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
-  await waitFor(() => expect(remove.hasAttribute('aria-disabled')).toBe(false));
+  await waitFor(() => expect(remove.hasAttribute('aria-disabled')).toBe(false), FAST);
   expect(screen.queryByText('Last known')).toBeNull();
   expect(sources.call.mock.calls.map(([route]) => route)).toEqual(['status', 'status', 'status']);
 });
@@ -235,6 +236,6 @@ it('enrolls the active environment, independent of an unsaved connection draft',
   fireEvent.click(screen.getByRole('button', { name: 'Save a connection…' }));
   fireEvent.change(screen.getByLabelText('Environment label'), { target: { value: 'Unsaved' } });
   fireEvent.click(screen.getByRole('button', { name: 'Enroll Jones projects' }));
-  await waitFor(() => expect(sources.call).toHaveBeenCalledWith('enrollJones', { label: 'Active studio' }));
+  await waitFor(() => expect(sources.call).toHaveBeenCalledWith('enrollJones', { label: 'Active studio' }), FAST);
   expect(jonesCode.call.mock.calls.every(([route]) => route === 'jonesCode.status')).toBe(true);
 });

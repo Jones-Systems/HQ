@@ -24,7 +24,7 @@ def wait_until(predicate, timeout=20.0, what='condition'):
     while not predicate():
         if time.monotonic() > deadline:
             raise AssertionError(f'Timed out waiting for {what}')
-        time.sleep(0.02)
+        time.sleep(0.002)
 
 
 def process_exists(pid):
@@ -64,7 +64,6 @@ class RunCase(ServiceTestCase):
 class Lifecycle(RunCase):
     def test_a_submission_is_a_queued_record(self):
         reply = self.harness.submit('x-studio', {'mode': 'block', 'gate': str(self.gate)}, is_example=True)
-        self.addCleanup(self.release)
         self.assertEqual(reply.status, 201)
         record = reply.json
         self.assertEqual(list(record), RECORD_KEYS)
@@ -135,15 +134,19 @@ class Lifecycle(RunCase):
             self.assertIn(type(record['error']), (str, type(None)))
 
     def test_every_tool_can_be_submitted(self):
+        submitted = []
         for tool in tools.TOOL_IDS:
             reply = self.harness.submit(tool, {'mode': 'ok'})
             self.assertEqual((reply.status, reply.json['tool']), (201, tool))
-            self.assertEqual(self.harness.wait_run(reply.json['id'])['output']['result']['tool'], tool)
+            submitted.append((tool, reply.json['id']))
+        for tool, run_id in submitted:
+            self.assertEqual(self.harness.wait_run(run_id)['output']['result']['tool'], tool)
 
     def test_runs_execute_one_at_a_time_in_submission_order(self):
         records = [self.submit('block', gate=str(self.gate)) for _ in range(4)]
         self.wait_status(records[0]['id'], 'running')
-        time.sleep(0.15)
+        wait_until(lambda: (self.run_dir(records[0]['id']) / 'started').exists(), what='first worker to start')
+        time.sleep(0.03)
         counts = [run['status'] for run in self.get('/api/workspace').json['runs']]
         self.assertEqual((counts.count('running'), counts.count('queued')), (1, 3))
         self.release()
@@ -198,13 +201,16 @@ class Refusals(RunCase):
         self.assertEqual(self.harness.submit('x-studio', {'mode': 'ok'}).status, 201)
 
     def test_finished_runs_do_not_count_toward_the_limit(self):
-        for _ in range(10):
-            self.finished()
+        first_batch = [self.submit()['id'] for _ in range(8)]
+        for run_id in first_batch:
+            self.harness.wait_run(run_id)
+        second_batch = [self.submit()['id'] for _ in range(2)]
+        for run_id in second_batch:
+            self.harness.wait_run(run_id)
         self.assertEqual(self.harness.submit('x-studio', {'mode': 'ok'}).status, 201)
 
     def test_concurrent_submissions_cannot_exceed_the_limit(self):
         statuses, barrier = [], threading.Barrier(20)
-        self.addCleanup(self.release)
 
         def submit():
             barrier.wait(timeout=10)
@@ -237,9 +243,9 @@ class Failures(RunCase):
         self.assertNotIn('output', done)
 
     def test_unreadable_results_fail_the_run_and_are_discarded(self):
-        for mode in ('garbage', 'nonenvelope', 'nan'):
+        submitted = [(mode, self.submit(mode)) for mode in ('garbage', 'nonenvelope', 'nan')]
+        for mode, record in submitted:
             with self.subTest(mode=mode):
-                record = self.submit(mode)
                 done = self.harness.wait_run(record['id'])
                 self.assertEqual((done['status'], done['error']), ('failed', 'The run produced an unreadable result.'))
                 self.assertNotIn('output', done)
@@ -253,14 +259,12 @@ class Failures(RunCase):
 
 
 class Timeout(RunCase):
-    def setUp(self):
-        super().setUp()
-        self.restart(run_timeout=0.5)
+    service_options = {'run_timeout': 0.25}
 
     def test_a_run_over_the_limit_fails_and_its_process_is_killed(self):
         record = self.submit('sleep', seconds=30)
         done = self.harness.wait_run(record['id'])
-        self.assertEqual((done['status'], done['error']), ('failed', 'The run took longer than 0.5 seconds and was stopped.'))
+        self.assertEqual((done['status'], done['error']), ('failed', 'The run took longer than 0.25 seconds and was stopped.'))
         self.assertNotIn('output', done)
         pid = int((self.run_dir(record['id']) / 'pid').read_text())
         wait_until(lambda: not process_exists(pid), what='the timed-out worker to be gone')
@@ -353,12 +357,13 @@ class Restart(RunCase):
         queued = self.submit('ok')
         self.restart()
         self.release()
-        time.sleep(0.4)
+        probe = self.harness.submit('x-studio', {'mode': 'ok'})
+        self.assertEqual(probe.status, 201, 'The queue has room again')
+        self.assertEqual(self.harness.wait_run(probe.json['id'])['status'], 'succeeded')
         for record in (running, queued):
             seen = self.get(f'/api/runs/{record["id"]}').json
             self.assertEqual(seen['status'], 'interrupted')
             self.assertFalse((self.run_dir(record['id']) / 'result.json').exists())
-        self.assertEqual(self.harness.submit('x-studio', {'mode': 'ok'}).status, 201, 'The queue has room again')
 
     def test_a_crash_leaves_runs_that_the_next_start_marks_interrupted(self):
         finished = self.finished()
@@ -390,9 +395,7 @@ class Restart(RunCase):
 class RealWorker(RunCase):
     """The shipped worker. Analyzers are built separately, so these assertions hold before and after they land."""
 
-    def setUp(self):
-        super().setUp()
-        self.restart(worker_command=None)
+    service_options = {'worker_command': None}
 
     def test_a_run_with_unusable_input_fails_with_a_recorded_error(self):
         done = self.harness.wait_run(self.harness.submit('x-studio', {'notes': 5, 'format': 'not-a-format'}).json['id'])

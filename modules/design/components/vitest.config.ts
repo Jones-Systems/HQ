@@ -5,5 +5,5 @@ import { defineConfig } from 'vitest/config';
 export default defineConfig({
   cacheDir: fileURLToPath(new URL('../../../.t3/cache/design-components', import.meta.url)),
   root: fileURLToPath(new URL('.', import.meta.url)),
-  test: { include: ['ui/**/*.test.tsx'], environment: 'node' },
+  test: { include: ['ui/**/*.test.tsx'], environment: 'happy-dom', isolate: false },
 });

@@ -9,8 +9,8 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Any
 
-from ._common import (any_text, check_input, contains_term, days_between, fold, need_list, need_object, optional_text,
-                      parse_datetime, quote_list, short_text, text_list, whole_number)
+from ._common import (any_text, check_input, compile_terms, contains_term, days_between, fold, match_compiled, need_list,
+                      need_object, optional_text, parse_datetime, quote_list, short_text, text_list, whole_number)
 
 POSTS_MAX = 5_000
 OPPORTUNITIES_LISTED = 200
@@ -54,11 +54,11 @@ def _post(raw: Any, index: int) -> dict[str, Any]:
     return result
 
 
-def _question(title: str, body: str) -> tuple[float, str]:
-    folded = fold(title)
-    words = folded.split(' ')
+def _question(title: str, body: str, folded_title: str | None = None) -> tuple[float, str]:
+    folded = fold(title) if folded_title is None else folded_title
     if '?' in title:
         return 1.0, 'title is phrased as a question'
+    words = folded.split(' ')
     if words and words[0] in _QUESTION_WORDS:
         return 0.6, f'title opens with the question word "{words[0]}"'
     for phrase in _REQUEST_PHRASES:
@@ -83,15 +83,17 @@ def run(data: dict[str, Any], *, now: datetime) -> dict[str, Any]:
             raise ValueError(f'post id "{post["id"]}" is used more than once')
         seen.add(post['id'])
 
-    folded_terms = [fold(term) for term in terms]
+    compiled_terms = compile_terms(terms, [fold(term) for term in terms])
     scored = []
     for post in posts:
-        title_hits = [term for term, key in zip(terms, folded_terms) if contains_term(fold(post['title']), key)]
+        title_folded = fold(post['title'])
+        title_hits = match_compiled(title_folded, compiled_terms)
+        title_hit_set = set(title_hits)
         body_folded = fold(post['body'])
-        body_hits = [term for term, key in zip(terms, folded_terms) if term not in title_hits and contains_term(body_folded, key)]
+        body_hits = [term for term in match_compiled(body_folded, compiled_terms) if term not in title_hit_set]
         if not title_hits and not body_hits:
             continue
-        question, question_reason = _question(post['title'], post['body'])
+        question, question_reason = _question(post['title'], post['body'], title_folded)
         relevance = min(1.0, (2 * len(title_hits) + len(body_hits)) / 4)
         recency = 0.0
         age = None

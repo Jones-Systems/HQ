@@ -42,7 +42,8 @@ test('native smoke cleanup owns unnamed executables through the shared policy an
   assert.deepEqual((await ownedProcesses({ ...table, processes: table.processes.slice(0, 2) }, root)).map(item => item.pid), [10]);
 });
 
-test('writer-unresolved refusals project only closed decision, basis, signature and UID classes', async () => {
+test('writer-unresolved refusals project only closed decision, basis, signature and UID classes', async t => {
+  t.mock.method(fs, 'fsyncSync', () => {});
   await withOwnedDirectory(scratch, 'unresolved-projection-', async root => {
     const runRoot = path.join(root, 'run'), stateRoot = path.join(runRoot, 'lifecycle/state');
     fs.mkdirSync(stateRoot, { recursive: true });

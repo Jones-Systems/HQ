@@ -1,4 +1,4 @@
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { ReferenceEnvelope } from '@hq/contracts';
 import type { ReferencePort } from '@hq/ui';
@@ -26,42 +26,56 @@ function setup(features?: string[], draftId = source) {
   return { ...fixture, recorded, references, navigate, props, session: socialSession(projectId) };
 }
 
+const linksRegion = () => document.querySelector<HTMLElement>('section[aria-label="Draft links"]')!;
+const findLinksRegion = () => waitFor(() => {
+  const el = linksRegion();
+  if (!el) throw new Error('Draft links not ready');
+  return el;
+});
+const linksScope = () => within(linksRegion());
+
 /** Pasting a serialized reference is a developer tool, so it lives behind Advanced, closed until opened. */
 function openAdvanced() {
-  const toggle = screen.getByRole('button', { name: 'Advanced' });
+  const toggle = linksScope().getByRole('button', { name: 'Advanced' });
   if (toggle.getAttribute('aria-expanded') !== 'true') fireEvent.click(toggle);
 }
 
 function paste() {
   openAdvanced();
-  fireEvent.change(screen.getByLabelText('Serialized HQ reference'), { target: { value: JSON.stringify(envelope) } });
-  fireEvent.click(screen.getByRole('button', { name: 'Add reference' }));
+  fireEvent.change(linksScope().getByLabelText('Serialized HQ reference'), { target: { value: JSON.stringify(envelope) } });
+  fireEvent.click(linksScope().getByRole('button', { name: 'Add reference' }));
 }
 
 describe('Social draft references', () => {
   it('searches, links with a versioned save, opens, remounts with source state, unlinks and undoes without execution', async () => {
     const s = setup();
     const view = render(<SocialContent {...s.props} />);
-    await screen.findByRole('heading', { name: 'Edit draft' });
+    await findLinksRegion();
     s.recorded.clear();
-    fireEvent.click(screen.getByRole('button', { name: 'Link to…' }));
-    await screen.findByRole('option', { name: /Notes on a slower posting rhythm/ });
-    fireEvent.click(screen.getByRole('option', { name: /Notes on a slower posting rhythm/ }));
-    await screen.findByRole('button', { name: 'Undo' });
+    fireEvent.click(linksScope().getByRole('button', { name: 'Link to…' }));
+    const picker = await waitFor(() => {
+      const dialogs = [...document.querySelectorAll<HTMLElement>('dialog, [role="dialog"]')].filter((el) => !el.closest('[aria-hidden="true"], [inert]'));
+      if (dialogs.length !== 1) throw new Error(`Expected 1 open dialog, found ${dialogs.length}`);
+      return within(dialogs[0]!.parentElement!).getByRole('dialog');
+    });
+    const opt = await within(picker).findByRole('option', { name: /Notes on a slower posting rhythm/ });
+    fireEvent.click(opt);
+    await waitFor(() => linksScope().getByRole('button', { name: 'Undo' }));
     expect(s.controls.inspect().content.find((draft) => draft.id === source)).toMatchObject({ version: 4, links: [expect.objectContaining({ entityId: envelope.entityId })] });
-    await waitFor(() => expect((screen.getByRole('button', { name: `Open ${envelope.title}` }) as HTMLButtonElement).disabled).toBe(false));
-    fireEvent.click(screen.getByRole('button', { name: `Open ${envelope.title}` }));
+    await waitFor(() => expect((linksScope().getByRole('button', { name: `Open ${envelope.title}` }) as HTMLButtonElement).disabled).toBe(false));
+    fireEvent.click(linksScope().getByRole('button', { name: `Open ${envelope.title}` }));
     expect(s.references.open).toHaveBeenCalledWith(expect.objectContaining({ entityId: envelope.entityId }), {
       label: 'Autumn blend tasting notes', to: { domain: 'social', destination: `library/${source}` },
     });
     expect(s.navigate).not.toHaveBeenCalled();
     view.unmount();
     render(<SocialContent {...s.props} />);
-    await screen.findByRole('button', { name: `Unlink ${envelope.title}` });
-    fireEvent.click(screen.getByRole('button', { name: `Unlink ${envelope.title}` }));
-    await screen.findByRole('button', { name: 'Undo' });
+    await findLinksRegion();
+    const unlinkBtn = await waitFor(() => linksScope().getByRole('button', { name: `Unlink ${envelope.title}` }));
+    fireEvent.click(unlinkBtn);
+    await waitFor(() => linksScope().getByRole('button', { name: 'Undo' }));
     expect(s.controls.inspect().content.find((draft) => draft.id === source)?.links).toEqual([]);
-    fireEvent.click(screen.getByRole('button', { name: 'Undo' }));
+    fireEvent.click(linksScope().getByRole('button', { name: 'Undo' }));
     await waitFor(() => expect(s.controls.inspect().content.find((draft) => draft.id === source)?.links).toHaveLength(1));
     expect(s.recorded.calls().filter((call) => call.method === 'saveDraft').map((call) => (call.args[0] as { version: number }).version)).toEqual([3, 4, 5]);
     expect(s.recorded.callsOf('execution')).toEqual([]);
@@ -92,9 +106,9 @@ describe('Social draft references', () => {
     expect(() => addDraftLink([], { ...envelope, projectId: 'other' }, projectId)).toThrow('read-only');
     const s = setup();
     render(<SocialContent {...s.props} />);
-    const section = await screen.findByRole('region', { name: 'Draft links' });
+    const section = await findLinksRegion();
     fireEvent.drop(section, { dataTransfer: { getData: () => 'invalid' } });
-    expect(await screen.findByRole('alert')).toHaveProperty('textContent', 'Paste or drop a valid serialized HQ reference.');
+    expect(await linksScope().findByRole('alert')).toHaveProperty('textContent', 'Paste or drop a valid serialized HQ reference.');
     expect(s.recorded.calls().filter((call) => call.method === 'saveDraft')).toEqual([]);
     expect(s.recorded.callsOf('execution')).toEqual([]);
   });
@@ -102,12 +116,12 @@ describe('Social draft references', () => {
   it('adds a dropped envelope once, allows Undo, and retains a conflicting proposed link', async () => {
     const s = setup();
     render(<SocialContent {...s.props} />);
-    const section = await screen.findByRole('region', { name: 'Draft links' });
+    const section = await findLinksRegion();
     fireEvent.drop(section, { dataTransfer: { getData: () => JSON.stringify(envelope) } });
     fireEvent.drop(section, { dataTransfer: { getData: () => JSON.stringify(envelope) } });
-    await screen.findByRole('button', { name: 'Undo' });
+    await waitFor(() => linksScope().getByRole('button', { name: 'Undo' }));
     expect(s.recorded.calls().filter((call) => call.method === 'saveDraft')).toHaveLength(1);
-    fireEvent.click(screen.getByRole('button', { name: 'Undo' }));
+    fireEvent.click(linksScope().getByRole('button', { name: 'Undo' }));
     await waitFor(() => expect(s.controls.inspect().content.find((draft) => draft.id === source)?.links).toEqual([]));
     s.controls.editElsewhere(source, { title: 'Someone else' });
     paste();
@@ -120,20 +134,20 @@ describe('Social draft references', () => {
   it('updates snapshots only explicitly and saves the inverse with Undo', async () => {
     const s = setup();
     render(<SocialContent {...s.props} />);
-    await screen.findByRole('region', { name: 'Draft links' });
+    await findLinksRegion();
     paste();
-    await screen.findByRole('button', { name: 'Undo' });
+    await waitFor(() => linksScope().getByRole('button', { name: 'Undo' }));
     s.controls.editElsewhere(envelope.entityId, { title: 'New target title' });
     s.recorded.clear();
-    fireEvent.click(screen.getByRole('button', { name: 'Check references' }));
-    await screen.findByText(/Latest title: New target title/);
+    fireEvent.click(linksScope().getByRole('button', { name: 'Check references' }));
+    await linksScope().findByText(/Latest title: New target title/);
     expect(s.controls.inspect().content.find((draft) => draft.id === source)?.links?.[0]?.title).toBe(envelope.title);
     expect(s.recorded.calls().filter((call) => call.method === 'saveDraft')).toEqual([]);
-    await waitFor(() => expect((screen.getByRole('button', { name: `Update title ${envelope.title}` }) as HTMLButtonElement).disabled).toBe(false));
-    fireEvent.click(screen.getByRole('button', { name: `Update title ${envelope.title}` }));
-    await screen.findByRole('button', { name: 'Undo' });
+    await waitFor(() => expect((linksScope().getByRole('button', { name: `Update title ${envelope.title}` }) as HTMLButtonElement).disabled).toBe(false));
+    fireEvent.click(linksScope().getByRole('button', { name: `Update title ${envelope.title}` }));
+    await waitFor(() => linksScope().getByRole('button', { name: 'Undo' }));
     expect(s.controls.inspect().content.find((draft) => draft.id === source)?.links?.[0]).toMatchObject({ title: 'New target title', sourceRevision: '2' });
-    fireEvent.click(screen.getByRole('button', { name: 'Undo' }));
+    fireEvent.click(linksScope().getByRole('button', { name: 'Undo' }));
     await waitFor(() => expect(s.controls.inspect().content.find((draft) => draft.id === source)?.links).toEqual([envelope]));
     expect(s.recorded.callsOf('execution')).toEqual([]);
   });

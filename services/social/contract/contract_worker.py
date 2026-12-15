@@ -6,18 +6,20 @@ message, anything else succeeds with an echo. It imports nothing from ``social_s
 """
 
 import json
+import os
 import sys
-from pathlib import Path
 
 
 def main():
-    run_dir = Path(sys.argv[1])
-    payload = json.loads((run_dir / 'input.json').read_text(encoding='utf-8'))
+    run_dir = sys.argv[1]
+    with open(os.path.join(run_dir, 'input.json'), encoding='utf-8') as stream:
+        payload = json.load(stream)
     if payload['input'].get('fail'):
         envelope = {'ok': False, 'error': 'Synthetic contract failure'}
     else:
         envelope = {'ok': True, 'result': {'worker': 'contract', 'tool': payload['tool'], 'echo': payload['input']}}
-    (run_dir / 'result.json').write_text(json.dumps(envelope), encoding='utf-8')
+    with open(os.path.join(run_dir, 'result.json'), 'w', encoding='utf-8') as stream:
+        json.dump(envelope, stream)
 
 
 if __name__ == '__main__':

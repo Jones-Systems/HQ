@@ -42,10 +42,11 @@ def _creator(raw: Any, index: int) -> dict[str, Any]:
     }
 
 
-def _matched(topics: list[str], wanted: list[str]) -> list[str]:
+def _matched(folded: list[str], own_set: set[str], wanted: list[tuple[str, str]]) -> list[str]:
     """The ``wanted`` topics that equal, or appear as whole words inside, one of the creator's topics."""
-    folded = [fold(topic) for topic in topics]
-    return [topic for topic in wanted if any(fold(topic) == own or contains_term(own, fold(topic)) for own in folded)]
+    if not folded or not wanted:
+        return []
+    return [topic for topic, key in wanted if key in own_set or any(contains_term(own, key) for own in folded)]
 
 
 def run(data: dict[str, Any], *, now: datetime) -> dict[str, Any]:
@@ -65,10 +66,14 @@ def run(data: dict[str, Any], *, now: datetime) -> dict[str, Any]:
             raise ValueError(f'creator handle "{creator["handle"]}" is used more than once')
         handles.add(key)
 
+    niche_pairs = [(topic, fold(topic)) for topic in niche_topics]
+    brand_pairs = [(topic, fold(topic)) for topic in brand_topics]
     assessed = []
     for creator in creators:
-        niche = _matched(creator['topics'], niche_topics)
-        brand = _matched(creator['topics'], brand_topics)
+        folded_topics = [fold(topic) for topic in creator['topics']]
+        own_set = set(folded_topics)
+        niche = _matched(folded_topics, own_set, niche_pairs)
+        brand = _matched(folded_topics, own_set, brand_pairs)
         missing: dict[str, str] = {}
         age: float | None = None
         if not creator['topics']:

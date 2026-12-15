@@ -40,13 +40,17 @@ function mount(options: Partial<GettingStartedProps> & { storage?: StoragePort; 
   return { onNavigate, storage, update: next => result.rerender(view(next)), unmount: result.unmount };
 }
 
-const card = () => screen.queryByRole('region', { name: 'Welcome to HQ' });
-const findCard = () => screen.findByRole('region', { name: 'Welcome to HQ' });
+const FAST = { interval: 5 };
+const card = () => {
+  const el = document.querySelector<HTMLElement>('section.gs-card');
+  return el && !el.closest('[hidden]') && !el.hasAttribute('inert') ? el : null;
+};
+const findCard = () => screen.findByRole('region', { name: 'Welcome to HQ' }, FAST);
 const pill = () => screen.queryByRole('button', { name: /^Getting started · \d\/5$/ });
 const item = (name: string) => screen.getByRole('button', { name }).closest('li') as HTMLLIElement;
 const live = () => document.querySelector('.gs-anchor > [role="status"]')!.textContent;
 /** The sources have been read: the Wiki step now says what to do instead of "Checking…". */
-const settled = () => screen.findByText('Point HQ at a local repository');
+const settled = () => screen.findByText('Point HQ at a local repository', undefined, FAST);
 const event = (name: string, detail?: unknown) => act(() => { window.dispatchEvent(new CustomEvent(name, { detail })); });
 
 beforeEach(() => {

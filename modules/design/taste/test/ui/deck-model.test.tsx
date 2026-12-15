@@ -1,3 +1,4 @@
+// @vitest-environment node
 import { describe, expect, it } from 'vitest';
 import { MAX_ID_LENGTH, MAX_LABEL_LENGTH, clientEventId, isIdentifier, projectId, subjectId, type AppendResult } from '../../src/contract.ts';
 import {

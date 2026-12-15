@@ -1,8 +1,9 @@
 """Shared test scaffolding.
 
-Scratch lives under /tmp, one ``tempfile.mkdtemp(prefix='hq-social-')`` per test, and each exact directory
-is removed by a cleanup that runs on success, failure and error. Nothing is written inside the repository.
-Servers bind 127.0.0.1 on a free port; no other network is used.
+Scratch lives under ``TMPDIR`` (falling back to ``/tmp``), one ``tempfile.mkdtemp(prefix='hq-social-')``
+per test (or per class when ``shared_harness = True``), and each exact directory is removed by a cleanup
+that runs on success, failure and error. Nothing is written inside the repository. Servers bind 127.0.0.1
+on a free port; no other network is used.
 """
 
 from __future__ import annotations
@@ -29,12 +30,16 @@ if str(ROOT) not in sys.path:
 from social_service.server import create_server  # noqa: E402
 from social_service.service import SocialService  # noqa: E402
 
-FAKE_WORKER = [sys.executable, str(Path(__file__).resolve().with_name('fake_worker.py'))]
+FAKE_WORKER = [sys.executable, '-S', '-B', str(Path(__file__).resolve().with_name('fake_worker.py'))]
 FINISHED_STATUSES = ('succeeded', 'failed', 'interrupted')
 
 
+def scratch_root() -> str | None:
+    return os.environ.get('TMPDIR') or ('/tmp' if os.path.isdir('/tmp') else None)
+
+
 def make_scratch() -> Path:
-    return Path(tempfile.mkdtemp(prefix='hq-social-', dir='/tmp' if os.path.isdir('/tmp') else None))
+    return Path(tempfile.mkdtemp(prefix='hq-social-', dir=scratch_root()))
 
 
 @contextmanager
@@ -85,12 +90,15 @@ def read_reply(connection: http.client.HTTPConnection) -> Reply:
 class Harness:
     """A service and its loopback server in this process, with a small HTTP client."""
 
-    def __init__(self, data_dir: Path, *, extra_hosts: tuple[str, ...] = (), **options: Any):
+    def __init__(self, data_dir: Path, *, extra_hosts: tuple[str, ...] = (), fast_sync: bool = False, **options: Any):
         options.setdefault('worker_command', FAKE_WORKER)
         self.service = SocialService(data_dir, **options)
+        if fast_sync:
+            with self.service.store._lock:
+                self.service.store._db.execute('PRAGMA synchronous = NORMAL')
         self.server = create_server(self.service, '127.0.0.1', 0, extra_hosts)
         self.port = self.server.server_address[1]
-        self.thread = threading.Thread(target=self.server.serve_forever, kwargs={'poll_interval': 0.05}, daemon=True)
+        self.thread = threading.Thread(target=self.server.serve_forever, kwargs={'poll_interval': 0.002}, daemon=True)
         self.thread.start()
         self._stopped = False
 
@@ -150,7 +158,7 @@ class Harness:
                 return record
             if time.monotonic() > deadline:
                 raise AssertionError(f'Run {run_id} still {record["status"]} after {timeout} s')
-            time.sleep(0.02)
+            time.sleep(0.002)
 
     def submit(self, tool: str = 'x-studio', data: dict[str, Any] | None = None, is_example: bool | None = None) -> Reply:
         body: dict[str, Any] = {'tool': tool, 'input': data if data is not None else {}}
@@ -160,14 +168,88 @@ class Harness:
 
 
 class ServiceTestCase(ScratchTestCase):
-    """A fresh service per test, using the fake worker unless ``service_options`` says otherwise."""
+    """A fresh service per test, using the fake worker unless ``service_options`` says otherwise.
+
+    Subclasses may set ``shared_harness = True`` to reuse one loopback server across tests in the
+    class, resetting SQLite tables and run/publishing scratch between tests while still exercising
+    real loopback HTTP and SQLite persistence.
+    """
 
     service_options: dict[str, Any] = {}
+    shared_harness: bool = False
+    _class_scratch: Path | None = None
+    _class_data: Path | None = None
+    _class_harness: Harness | None = None
+
+    @classmethod
+    def tearDownClass(cls) -> None:
+        harness = cls.__dict__.get('_class_harness')
+        cls._class_harness = None
+        if harness is not None:
+            harness.stop()
+        scratch = cls.__dict__.get('_class_scratch')
+        cls._class_scratch = None
+        cls._class_data = None
+        if scratch is not None:
+            shutil.rmtree(scratch, ignore_errors=True)
+        super().tearDownClass()
 
     def setUp(self) -> None:
-        super().setUp()
-        self.data = self.new_directory()
-        self.start_service()
+        if not self.shared_harness:
+            super().setUp()
+            self.data = self.new_directory()
+            self.start_service()
+            return
+        unittest.TestCase.setUp(self)
+        cls = type(self)
+        scratch = cls.__dict__.get('_class_scratch')
+        if scratch is None:
+            scratch = make_scratch()
+            cls._class_scratch = scratch
+        data = scratch / 'data'
+        cls._class_data = data
+        self.scratch = scratch
+        self.data = data
+        harness = cls.__dict__.get('_class_harness')
+        if harness is None:
+            if data.exists():
+                shutil.rmtree(data, ignore_errors=True)
+            data.mkdir()
+            harness = Harness(data, **self.service_options)
+            cls._class_harness = harness
+        else:
+            self._reset_shared(harness)
+        self.harness = harness
+
+    def _reset_shared(self, harness: Harness) -> None:
+        store = harness.service.store
+        with store._lock:
+            dirty = (
+                store._db.execute('SELECT 1 FROM content LIMIT 1').fetchone() is not None
+                or store._db.execute('SELECT 1 FROM runs LIMIT 1').fetchone() is not None
+                or store._db.execute('SELECT 1 FROM extensions LIMIT 1').fetchone() is not None
+                or store._db.execute(
+                    "SELECT 1 FROM brands WHERE id != 'default' OR project_id IS NOT NULL LIMIT 1").fetchone() is not None
+                or store._db.execute("SELECT 1 FROM brands WHERE id = 'default'").fetchone() is None
+            )
+            if dirty:
+                with store._transaction() as db:
+                    db.execute('DELETE FROM content')
+                    db.execute('DELETE FROM runs')
+                    db.execute('DELETE FROM extensions')
+                    db.execute("DELETE FROM brands WHERE id != 'default'")
+                    db.execute("UPDATE brands SET project_id = NULL WHERE id = 'default'")
+                    db.execute("INSERT OR IGNORE INTO brands (id, name, project_id) VALUES ('default', 'My workspace', NULL)")
+        runs_dir = self.data / 'runs'
+        if runs_dir.exists():
+            for child in runs_dir.iterdir():
+                if child.is_dir():
+                    shutil.rmtree(child, ignore_errors=True)
+                else:
+                    child.unlink(missing_ok=True)
+        publishing_dir = self.data / 'publishing'
+        if publishing_dir.exists():
+            shutil.rmtree(publishing_dir, ignore_errors=True)
 
     def start_service(self, **options: Any) -> Harness:
         merged = {**self.service_options, **options}
@@ -176,6 +258,9 @@ class ServiceTestCase(ScratchTestCase):
         return self.harness
 
     def restart(self, **options: Any) -> Harness:
+        cls = type(self)
+        if self.shared_harness and self.harness is cls.__dict__.get('_class_harness'):
+            cls._class_harness = None
         self.harness.stop()
         return self.start_service(**options)
 

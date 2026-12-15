@@ -37,7 +37,16 @@ const tipOf = (name: string | RegExp) => wrapperOf(name).querySelector('[role="t
 const describedBy = (target: HTMLElement) => document.getElementById(target.getAttribute('aria-describedby')!) as HTMLElement;
 const names = (group: HTMLElement) => within(group).getAllByRole('button').map((item) => item.getAttribute('aria-label'));
 const edited = (state: CanvasState) => reduceCanvas(state, { type: 'edit', edit: { kind: 'add-artboard', id: artboardId('made'), name: 'Made', frame: rect(0, 0, 10, 10) } });
-const noDialog = (name: string) => waitFor(() => expect(screen.queryByRole('dialog', { name })).toBeNull());
+const noDialog = async (name: string) => {
+  await act(async () => {
+    for (const animation of screen.queryByRole('dialog', { name })?.getAnimations() ?? []) {
+      if (animation.playState === 'running') animation.finish();
+    }
+  });
+  if (screen.queryByRole('dialog', { name })) {
+    await waitFor(() => expect(screen.queryByRole('dialog', { name })).toBeNull());
+  }
+};
 
 /** Say whether focus counts as coming from the keyboard (`:focus-visible`); every other selector answers as usual. */
 function focusFromKeyboard(visible: boolean) {

@@ -33,6 +33,8 @@ interface Setup {
   readonly remount: () => void;
 }
 
+const sharedUser = userEvent.setup();
+
 function setup({ destination = 'sources', example = true, features }: { destination?: string; example?: boolean; features?: string[] } = {}): Setup {
   const fixture = createWorkbenchFixture({ ...(features ? { features } : {}), clock: NOW } satisfies FixtureOptions);
   const recorded = recordCalls(fixture.port);
@@ -51,7 +53,7 @@ function setup({ destination = 'sources', example = true, features }: { destinat
     return <SocialDomain key={generation} {...port} port={recorded.port} {...(example ? { example: true } : {})} now={NOW} />;
   }
   render(<Shell />);
-  return { recorded, navigate, user: userEvent.setup(), destination: () => current, remount: () => bump() };
+  return { recorded, navigate, user: sharedUser, destination: () => current, remount: () => bump() };
 }
 
 const effects = (s: Setup) => s.recorded.calls().filter((call) => call.class === 'execution' || (call.class === 'content' && call.method !== 'snapshot'));
@@ -88,7 +90,7 @@ describe('Sources import desk', () => {
   it('opens a recognized file in its workbench: loads the form, goes there, and runs nothing', async () => {
     const s = setup();
     await s.user.upload(chooser(), file(FEED, 'feed.json'));
-    await s.user.click(await screen.findByRole('button', { name: /^Open in Signal inbox/u }));
+    fireEvent.click(await screen.findByRole('button', { name: /^Open in Signal inbox/u }));
 
     expect(s.destination()).toBe('workbenches/x-intelligence');
     const draft = toolDraft(workbenchView(socialSession(FIXTURE_PROJECT_ID).getState()), 'x-intelligence', NOW());
@@ -148,7 +150,7 @@ describe('Sources import desk', () => {
     expect(again).toBeTruthy();
     expect(screen.getByRole('heading', { level: 2, name: 'This session' })).toBeTruthy();
 
-    await s.user.click(screen.getByRole('button', { name: 'Remove from this session' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Remove from this session' }));
     expect(screen.queryByRole('heading', { level: 2, name: 'feed.json' })).toBeNull();
     expect(screen.getByRole('heading', { level: 2, name: 'How it works' })).toBeTruthy();
   });
@@ -181,10 +183,10 @@ describe('Sources import desk', () => {
   });
 
   it('offers one fictional example in the example workspace only, and no broken-file button in either', async () => {
-    const s = setup();
+    setup();
     expect(EXAMPLE_FILE_NAME).toBe('example-signal-items.json');
     expect(screen.queryByRole('button', { name: /broken/iu })).toBeNull();
-    await s.user.click(screen.getByRole('button', { name: 'Use fictional example' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Use fictional example' }));
     expect(await screen.findByRole('heading', { level: 2, name: 'example-signal-items.json' })).toBeTruthy();
     expect(screen.getByText('Example data', { selector: '.sd-detail .sx-tag' })).toBeTruthy();
     cleanup();

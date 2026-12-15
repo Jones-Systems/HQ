@@ -6,5 +6,5 @@ import { defineConfig } from 'vitest/config';
 export default defineConfig({
   cacheDir: fileURLToPath(new URL('../../../.t3/cache/design-annotations', import.meta.url)),
   root: fileURLToPath(new URL('../../..', import.meta.url)),
-  test: { include: ['modules/design/annotations/test/**/*.render.test.tsx'], environment: 'node' },
+  test: { include: ['modules/design/annotations/test/**/*.render.test.tsx'], environment: 'happy-dom', isolate: false },
 });

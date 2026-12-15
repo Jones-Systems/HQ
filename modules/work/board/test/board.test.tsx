@@ -34,10 +34,21 @@ async function keyboard(id: string, key: string) {
   await act(async () => { fireEvent.keyDown(card(id), { key, altKey: true }); });
 }
 
+const toastList = () => {
+  const lists = document.querySelectorAll<HTMLElement>('.hq-toast-list');
+  expect(lists).toHaveLength(1);
+  return within(lists[0]!);
+};
+const findUndo = () => waitFor(() => {
+  const buttons = screen.getAllByRole('button', { name: 'Undo' });
+  expect(buttons).toHaveLength(1);
+  return buttons[0]!;
+});
+
 async function menu(id: string, label: string) {
-  const trigger = screen.getByRole('button', { name: `Move “${titleOf(id)}”` });
+  const trigger = within(card(id)).getByRole('button', { name: `Move “${titleOf(id)}”` });
   await act(async () => { fireEvent.click(trigger); });
-  await act(async () => { fireEvent.click(screen.getByRole('menuitem', { name: label })); });
+  await act(async () => { fireEvent.click(within(document.querySelector<HTMLElement>('[role="menu"]')!).getByRole('menuitem', { name: label })); });
 }
 
 interface Scenario { name: string; id: string; drag: () => Promise<void>; keyboard: () => Promise<void>; menu: () => Promise<void> }
@@ -73,7 +84,7 @@ async function run(method: Method, scenario: Scenario) {
   const before = env.layout();
   const start = env.calls.length;
   await scenario[method]();
-  const undo = await screen.findByRole('button', { name: 'Undo' });
+  const undo = await findUndo();
   const moved = writes(env.calls.slice(start)).map(moveShape);
   const after = env.layout();
   await act(async () => { fireEvent.click(undo); });
@@ -117,7 +128,7 @@ describe('drag, keyboard and menu moves (RV-1, ac.work-board.001)', () => {
     const dropped = screen.getByRole('button', { name: /^Dropped/ });
     expect(dropped.getAttribute('aria-expanded')).toBe('false');
     await drag('it-seed', 'inbox', 'dropped', 900);
-    await screen.findByRole('button', { name: 'Undo' });
+    await findUndo();
     expect(writes(env.calls).map(moveShape)).toEqual([{ method: 'move', args: ['it-seed', 1, 'dropped', { place: 'top' }] }]);
   });
 
@@ -155,12 +166,13 @@ describe('keyboard model', () => {
     fireEvent.keyDown(card('it-bread'), { key: 'ArrowUp' });
     expect(document.activeElement).toBe(card('it-zine'));
     await keyboard('it-zine', 'ArrowRight');
-    await screen.findByRole('button', { name: 'Undo' });
+    await findUndo();
     expect(env.byId('it-zine').status).toBe('active');
     expect(document.activeElement).toBe(card('it-zine'));
     await act(async () => { fireEvent.keyDown(card('it-zine'), { key: 'm' }); });
-    expect(screen.getByRole('menu')).toBeTruthy();
-    expect(screen.getByRole('menuitem', { name: 'Move to Active' }).getAttribute('aria-disabled')).toBe('true');
+    const moveMenu = document.querySelector<HTMLElement>('[role="menu"]')!;
+    expect(moveMenu).toBeTruthy();
+    expect(within(moveMenu).getByRole('menuitem', { name: 'Move to Active' }).getAttribute('aria-disabled')).toBe('true');
   });
 
   it('Enter opens the card detail', async () => {
@@ -177,12 +189,12 @@ describe('Undo is consumed once (RW-8)', () => {
     render(<Host store={env.store} feedback={env.feedback} />);
     const before = env.layout();
     await keyboard('it-kite', 'ArrowRight');
-    await screen.findByRole('button', { name: 'Undo' });
+    await findUndo();
     const start = env.calls.length;
     await act(async () => { fireEvent.keyDown(card('it-kite'), { key: 'z', ctrlKey: true }); });
     await waitFor(() => expect(env.layout()).toEqual(before));
     expect(screen.queryByRole('button', { name: 'Undo' })).toBeNull();
-    expect(screen.getByRole('group', { name: 'Undone: Moved “Sketch a kite frame” to Considering' })).toBeTruthy();
+    expect(toastList().getByRole('group', { name: 'Undone: Moved “Sketch a kite frame” to Considering' })).toBeTruthy();
     expect(writes(env.calls.slice(start))).toHaveLength(1);
     await act(async () => { fireEvent.keyDown(card('it-kite'), { key: 'z', metaKey: true }); });
     expect(writes(env.calls.slice(start))).toHaveLength(1);
@@ -193,8 +205,8 @@ describe('Undo is consumed once (RW-8)', () => {
     const env = await setup();
     render(<Host store={env.store} feedback={env.feedback} initialOpen="it-zine" />);
     await keyboard('it-kite', 'ArrowRight');
-    await screen.findByRole('button', { name: 'Undo' });
-    const notes = screen.getByRole('textbox', { name: 'Notes' });
+    await findUndo();
+    const notes = within(document.querySelector<HTMLElement>('aside.work-detail')!).getByRole('textbox', { name: 'Notes' });
     fireEvent.keyDown(notes, { key: 'z', ctrlKey: true });
     expect(env.store.getState().undo).toHaveLength(1);
   });
@@ -213,7 +225,7 @@ describe('zero execution (RV-6, RL-10, req.safety.001)', () => {
     await keyboard('it-kite', 'ArrowRight');
     await menu('it-lamp', 'Move to top');
     fireEvent.click(card('it-shed'));
-    const panel = screen.getByRole('complementary', { name: /Card · Active/ });
+    const panel = within(document.querySelector<HTMLElement>('.work-detail')!.parentElement!).getByRole('complementary', { name: /Card · Active/ });
     await act(async () => { fireEvent.click(within(panel).getByRole('button', { name: /On hold/ })); });
     fireEvent.keyDown(screen.getByTestId('work-root'), { key: 'n' });
     const dialog = screen.getByRole('dialog', { name: 'Capture' });
@@ -274,7 +286,7 @@ describe('states (ctx.test-plan.001 matrix)', () => {
     await keyboard('it-kite', 'ArrowRight');
     expect(within(card('it-kite')).getByText('Saving…')).toBeTruthy();
     release();
-    await screen.findByRole('button', { name: 'Undo' });
+    await findUndo();
     expect(within(card('it-kite')).queryByText('Saving…')).toBeNull();
   });
 

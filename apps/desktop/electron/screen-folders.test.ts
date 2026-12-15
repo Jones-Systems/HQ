@@ -1,4 +1,4 @@
-import { afterEach, expect, it, vi } from 'vitest';
+import { afterAll, expect, it } from 'vitest';
 import { mkdir, mkdtemp, rename, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
@@ -12,7 +12,7 @@ import { syntheticPng } from '../../../modules/design/projects/fakes/index.ts';
 import { createScreenFolderHost, type SelectedFolder } from './screen-folders';
 
 const owned: string[] = [];
-afterEach(async () => { for (const root of owned.splice(0)) await rm(root, { recursive: true, force: true }); });
+afterAll(async () => { await Promise.all(owned.splice(0).map(root => rm(root, { recursive: true, force: true }))); });
 const bytes = new Uint8Array([1, 2, 3]);
 const digest = 'sha256:' + createHash('sha256').update(bytes).digest('hex');
 const index = async ({ id }: SelectedFolder) => ({
@@ -28,7 +28,15 @@ async function fixture() {
   owned.push(home);
   const first = join(home, 'private-first'), second = join(home, 'private-second');
   await mkdir(first); await mkdir(second);
-  const choose = vi.fn<() => Promise<string | null>>().mockResolvedValue(first);
+  const queue: (string | null)[] = [];
+  let chooseCalls = 0;
+  const choose = Object.assign(async (): Promise<string | null> => {
+    chooseCalls++;
+    return queue.length ? queue.shift()! : first;
+  }, {
+    mockResolvedValueOnce(value: string | null) { queue.push(value); },
+    calls: () => chooseCalls,
+  });
   const open = () => createScreenFolderHost(home, choose, index);
   return { home, open, host: open(), choose, first, second };
 }
@@ -37,23 +45,24 @@ function library(result: SourceResult<unknown>): ScreenLibrary {
   return result.value as ScreenLibrary;
 }
 
-it('uses only opaque, bounded, unique priority hints for previously selected folders', async () => {
+it.concurrent('uses only opaque, bounded, unique priority hints for previously selected folders', async () => {
   const { home, choose } = await fixture();
-  const scan = vi.fn(async (folder: SelectedFolder, _ids: readonly string[]) => index(folder));
+  const scanCalls: [SelectedFolder, readonly string[]][] = [];
+  const scan = async (folder: SelectedFolder, ids: readonly string[]) => { scanCalls.push([folder, ids]); return index(folder); };
   const host = createScreenFolderHost(home, choose, scan);
   const id = 'studio-project-' + 'd'.repeat(64);
   await host.call('studio.choose', {});
-  scan.mockClear();
+  scanCalls.length = 0;
   for (const preferred of ['/another', [home], [id, id], new Array(1), Array(1201).fill(id)]) {
     expect(await host.call('studio.list', { preferred })).toEqual({ ok: false, kind: 'invalid' });
   }
-  expect(scan).not.toHaveBeenCalled();
+  expect(scanCalls).toHaveLength(0);
   const result = library(await host.call('studio.list', { preferred: [id] }));
-  expect(scan).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ id: result.folders[0]!.id }), [id]);
+  expect(scanCalls).toEqual([[expect.objectContaining({ id: result.folders[0]!.id }), [id]]]);
   expect(result.collections).toHaveLength(1);
 });
 
-it('keeps the fifth folder’s subscription whole when its seventh release pushes the total over 1,200 screens', async () => {
+it.concurrent('keeps the fifth folder’s subscription whole when its seventh release pushes the total over 1,200 screens', async () => {
   const { home, choose } = await fixture();
   const pixels = syntheticPng(1);
   const hash = 'sha256:' + createHash('sha256').update(pixels).digest('hex');
@@ -108,7 +117,7 @@ it('keeps the fifth folder’s subscription whole when its seventh release pushe
   expect(await host.call('studio.image', { id: dropped.id, digest: hash })).toEqual({ ok: true, value: pixels });
 });
 
-it('requires explicit reconnection when a different child replaces a subscribed project at the same name', async () => {
+it.concurrent('requires explicit reconnection when a different child replaces a subscribed project at the same name', async () => {
   const { home, first, choose } = await fixture();
   const child = join(first, 'Storefront');
   const publish = async (release: string, seed: number) => {
@@ -145,7 +154,7 @@ it('requires explicit reconnection when a different child replaces a subscribed 
   expect(events.revision(project!.id)).toBe(1);
 });
 
-it('projects late releases in reader order with stable opaque groups even when every title repeats', async () => {
+it.concurrent('projects late releases in reader order with stable opaque groups even when every title repeats', async () => {
   const { home, first, choose } = await fixture();
   const host = createScreenFolderHost(home, choose);
   async function publish(run: number) {
@@ -181,7 +190,7 @@ it('projects late releases in reader order with stable opaque groups even when e
   expect(await host.call('studio.order', { screens: [{ id }] })).toEqual({ ok: false, kind: 'stale' });
 });
 
-it('advances a connected view after source retention and ignores a late release with the same title and revision', async () => {
+it.concurrent('advances a connected view after source retention and ignores a late release with the same title and revision', async () => {
   const { home, first, choose } = await fixture();
   const builds = join(first, '.hq', 'builds');
   async function publish(name: string, seed: number) {
@@ -224,7 +233,7 @@ it('advances a connected view after source retention and ignores a late release 
   expect(memory.writes()).toBe(after);
 });
 
-it('remembers distinct native selections, discloses no folder path and duplicates no selection on reopen', async () => {
+it.concurrent('remembers distinct native selections, discloses no folder path and duplicates no selection on reopen', async () => {
   const { open, host, choose, home, second } = await fixture();
   const one = library(await host.call('studio.choose', {}));
   expect(one.collections).toHaveLength(1);
@@ -245,7 +254,7 @@ it('remembers distinct native selections, discloses no folder path and duplicate
   expect(library(await open().call('studio.list', {}))).toEqual(kept);
 });
 
-it('keeps the other source usable if a selected directory is replaced in place', async () => {
+it.concurrent('keeps the other source usable if a selected directory is replaced in place', async () => {
   const { host, choose, first, second } = await fixture();
   const source = library(await host.call('studio.choose', {})).collections[0]!;
   choose.mockResolvedValueOnce(second);
@@ -260,12 +269,12 @@ it('keeps the other source usable if a selected directory is replaced in place',
   expect(await host.call('studio.choose', {})).toEqual({ ok: false, kind: 'stale' });
 });
 
-it('refuses renderer paths, handles cancellation and preserves malformed storage', async () => {
+it.concurrent('refuses renderer paths, handles cancellation and preserves malformed storage', async () => {
   const { host, choose, first, home } = await fixture();
   for (const route of ['studio.choose', 'studio.forget', 'studio.list', 'studio.image', 'studio.order', 'studio.export']) {
     expect(await host.call(route, { path: first })).toEqual({ ok: false, kind: 'invalid' });
   }
-  expect(choose).not.toHaveBeenCalled();
+  expect(choose.calls()).toBe(0);
   choose.mockResolvedValueOnce(null);
   expect(await host.call('studio.choose', {})).toEqual({ ok: true, value: null });
   expect(library(await host.call('studio.list', {})).folders).toEqual([]);

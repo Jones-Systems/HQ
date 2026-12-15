@@ -76,7 +76,10 @@ async function fixture() {
         desktop={{ platform: 'desktop', versions: { electron: null } }} />;
     }
     let view!: ReturnType<typeof render>;
-    await act(async () => { view = render(<Host context={alpha} />); });
+    await act(async () => {
+      view = render(<Host context={alpha} />);
+      for (let i = 0; i < 5; i += 1) await new Promise((resolve) => setTimeout(resolve, 0));
+    });
     return {
       close() { view.unmount(); designDeactivate(); },
       switchProject(context: ProjectContext) { view.rerender(<Host context={context} />); },
@@ -90,7 +93,10 @@ async function recordReturn() {
   const app = await f.mount('review/annotations');
   const versions = await screen.findByRole<HTMLSelectElement>('combobox', { name: 'Annotation version' });
   expect(versions.value).toBe('later');
-  await act(async () => { fireEvent.change(versions, { target: { value: 'original' } }); });
+  await act(async () => {
+    fireEvent.change(versions, { target: { value: 'original' } });
+    for (let i = 0; i < 4; i += 1) await new Promise((resolve) => setTimeout(resolve, 0));
+  });
   await waitFor(() => expect(screen.getByLabelText('Saved capture').querySelector('img')?.getAttribute('src')).toBe(dataUrl(f.original.bytes)));
   const image = screen.getByLabelText('Saved capture').querySelector('img')!;
   expect(screen.getByRole<HTMLSelectElement>('combobox', { name: 'Annotation version' }).value).toBe('original');
@@ -113,7 +119,10 @@ async function recordReturn() {
       target: { kind: 'region', rect: { x: 32, y: 40, width: 0, height: 0 } } } }],
     evidence: [{ kind: 'capture', versionId: 'original', digest: f.original.digest }],
   });
-  await act(async () => { fireEvent.click(open); });
+  await act(async () => {
+    fireEvent.click(open);
+    for (let i = 0; i < 4; i += 1) await new Promise((resolve) => setTimeout(resolve, 0));
+  });
   expect((await screen.findByLabelText<HTMLTextAreaElement>('What should change')).value).toBe(draft.intent);
   fireEvent.click(screen.getByRole('button', { name: 'Review handoff' }));
   const handoff = within(await screen.findByRole('dialog', { name: 'Review handoff' }));

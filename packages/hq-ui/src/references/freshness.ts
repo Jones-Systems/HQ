@@ -24,8 +24,10 @@ export function referenceObservation(entry: ReferenceEntry, now: number, maxAgeM
   return { fresh, freshness, status, observedAt: valid ? entry.resolution?.observedAt : undefined };
 }
 
+const REFERENCE_TIME_FMT = new Intl.DateTimeFormat('en-US', {
+  timeZone: 'America/New_York', dateStyle: 'medium', timeStyle: 'long',
+});
+
 export function formatReferenceTime(value: string): string {
-  return new Intl.DateTimeFormat('en-US', {
-    timeZone: 'America/New_York', dateStyle: 'medium', timeStyle: 'long',
-  }).format(new Date(value));
+  return REFERENCE_TIME_FMT.format(new Date(value));
 }

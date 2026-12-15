@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterAll, describe, expect, it } from 'vitest';
 import { createHash } from 'node:crypto';
 import { mkdir, mkdtemp, readdir, readFile, rename, rm, stat, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -8,7 +8,7 @@ import { WorkLocalError, workLocalPersistence } from '../../../modules/work/live
 import { createWorkLocal, WORK_LOCAL_MAX_BYTES, type Replace } from './work-local';
 
 const owned: string[] = [];
-afterEach(async () => { for (const path of owned.splice(0)) await rm(path, { recursive: true, force: true }); });
+afterAll(async () => { await Promise.all(owned.splice(0).map(path => rm(path, { recursive: true, force: true }))); });
 async function scratch(): Promise<string> {
   const root = await mkdtemp(join(tmpdir(), 'hq-b1-work-local-'));
   owned.push(root);
@@ -34,7 +34,7 @@ const save = (s: Storage, binding: string, expectedRevision: number, value: unkn
 const refusal = (kind: string) => ({ ok: false, kind });
 const bytes = (path: string) => readFile(path);
 
-describe('documents', () => {
+describe.concurrent('documents', () => {
   it('answers an empty load without creating anything, and a binding that is neither the address nor its hash', async () => {
     const s = await open();
     const loaded = await loadOf(s);
@@ -91,7 +91,7 @@ describe('documents', () => {
   });
 });
 
-describe('the revision guard', () => {
+describe.concurrent('the revision guard', () => {
   it('accepts a save only at the stored revision, 0 when nothing is stored', async () => {
     const s = await open();
     const { binding } = await loadOf(s);
@@ -122,7 +122,7 @@ describe('the revision guard', () => {
   });
 });
 
-describe('the binding across an address change', () => {
+describe.concurrent('the binding across an address change', () => {
   it('lets a session that loaded one address\'s document write nowhere else', async () => {
     const s = await open();
     const loadedA = await loadOf(s);
@@ -162,7 +162,7 @@ describe('the binding across an address change', () => {
   });
 });
 
-describe('the size cap', () => {
+describe.concurrent('the size cap', () => {
   it('has a 16 MiB default and accepts a megabyte', async () => {
     expect(WORK_LOCAL_MAX_BYTES).toBe(16 * 1024 * 1024);
     const s = await open();
@@ -199,7 +199,7 @@ describe('the size cap', () => {
   });
 });
 
-describe('closed parameters and JSON values', () => {
+describe.concurrent('closed parameters and JSON values', () => {
   const ok = { binding: 'b', expectedRevision: 0, value: { n: 1 } };
   it.each([
     ['an unknown route', 'delete', {}], ['a missing route', undefined, {}], ['a numeric route', 7, {}], ['a prototype name', 'toString', {}], ['__proto__', '__proto__', {}],
@@ -249,7 +249,7 @@ describe('closed parameters and JSON values', () => {
   });
 });
 
-describe('a document that cannot be used is never replaced', () => {
+describe.concurrent('a document that cannot be used is never replaced', () => {
   const schema = 'hq.work-local/v1';
   const valid = { schema, revision: 1, value: { n: 1 } };
   const files: [string, string | Uint8Array][] = [
@@ -321,7 +321,7 @@ describe('a document that cannot be used is never replaced', () => {
   });
 });
 
-describe('serialization', () => {
+describe.concurrent('serialization', () => {
   it('lets exactly one of several saves at the same revision win, the first one called', async () => {
     const s = await open();
     const { binding } = await loadOf(s);
@@ -359,7 +359,7 @@ describe('serialization', () => {
   });
 });
 
-describe('a failed write', () => {
+describe.concurrent('a failed write', () => {
   /** A rename that fails while `failing` is set, as a full disk or a crash before the swap would. */
   function flaky() {
     const state = { failing: true };
@@ -410,7 +410,7 @@ describe('a failed write', () => {
   });
 });
 
-describe('with the renderer persistence', () => {
+describe.concurrent('with the renderer persistence', () => {
   /** The real storage behind the preload's shape: what the renderer's `workLocalPersistence` talks to. */
   const persistenceOver = (s: Storage) => workLocalPersistence({ call: (route, params) => s.call(route, params) as never });
 

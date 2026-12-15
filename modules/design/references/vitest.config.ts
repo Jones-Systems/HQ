@@ -5,5 +5,5 @@ import { defineConfig } from 'vitest/config';
 export default defineConfig({
   cacheDir: fileURLToPath(new URL('../../../.t3/cache/design-references', import.meta.url)),
   root: fileURLToPath(new URL('../../../', import.meta.url)),
-  test: { include: ['modules/design/references/**/*.render.test.tsx'], environment: 'node' },
+  test: { include: ['modules/design/references/**/*.render.test.tsx'], environment: 'node', isolate: false },
 });

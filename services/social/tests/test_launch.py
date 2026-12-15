@@ -11,6 +11,7 @@ import stat
 import subprocess
 import sys
 import unittest
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 from support import ROOT, ScratchTestCase, raw_db
@@ -46,11 +47,15 @@ def get(port, path='/api/workspace', headers=None):
 
 
 class Launched(ScratchTestCase):
-    def launch(self, *arguments, data=None):
+    def start(self, *arguments, data=None):
         data = data if data is not None else self.scratch / 'data'
         process = subprocess.Popen(command('--data', str(data), *arguments), cwd=ROOT, env=environment(),
                                    stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
         self.addCleanup(self.reap, process)
+        return process
+
+    def launch(self, *arguments, data=None):
+        process = self.start(*arguments, data=data)
         return process, self.ready_line(process)
 
     def ready_line(self, process, timeout=30):
@@ -82,12 +87,14 @@ class ReadyLine(Launched):
         self.assertEqual(line, f"Social service on http://127.0.0.1:{match['port']}/  (data: {(self.scratch / 'data').resolve()})")
 
     def test_port_zero_picks_a_free_port_that_serves(self):
-        process, line = self.launch('--port', '0')
+        process = self.start('--port', '0')
+        process_two = self.start('--port', '0', data=self.scratch / 'second')
+        line = self.ready_line(process)
+        line_two = self.ready_line(process_two)
         port = int(READY.match(line)['port'])
         status, body = get(port)
         self.assertEqual(status, 200)
         self.assertEqual(json.loads(body)['features'], ['hq-editorial-timebox-v1', 'hq-references-v1', 'hq-brand-project-v1', 'hq-sources-v1'])
-        process_two, line_two = self.launch('--port', '0', data=self.scratch / 'second')
         self.assertNotEqual(READY.match(line_two)['port'], str(port))
 
     def test_the_default_host_is_loopback_and_localhost_is_accepted(self):
@@ -120,8 +127,9 @@ class ReadyLine(Launched):
         connection.close()
 
     def test_publishing_defaults_to_off_and_refuses_unknown_providers(self):
-        self.launch('--port', '0', '--publishing', 'off')
+        process = self.start('--port', '0', '--publishing', 'off')
         refused = run('--data', str(self.scratch / 'other'), '--publishing', 'network')
+        self.ready_line(process)
         self.assertEqual(refused.returncode, 2)
         self.assertIn('invalid choice', refused.stderr)
         self.assertFalse((self.scratch / 'other').exists())
@@ -137,17 +145,30 @@ class ReadyLine(Launched):
 
 class Signals(Launched):
     def test_sigterm_and_sigint_stop_gracefully_and_release_the_data_directory(self):
-        for number in (signal.SIGTERM, signal.SIGINT):
+        def check(number):
+            data = self.scratch / f'data-{number}'
+            process, line = self.launch('--port', '0', data=data)
+            port = int(READY.match(line)['port'])
+            code1 = self.stop(process, number)
+            refused = False
+            try:
+                socket.create_connection(('127.0.0.1', port), timeout=2).close()
+            except OSError:
+                refused = True
+            stderr = process.stderr.read()
+            again, _ = self.launch('--port', '0', data=data)
+            code2 = self.stop(again)
+            return code1, refused, stderr, code2
+
+        signals = (signal.SIGTERM, signal.SIGINT)
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            outcomes = list(pool.map(check, signals))
+        for number, (code1, refused, stderr, code2) in zip(signals, outcomes):
             with self.subTest(signal=signal.Signals(number).name):
-                data = self.scratch / f'data-{number}'
-                process, line = self.launch('--port', '0', data=data)
-                port = int(READY.match(line)['port'])
-                self.assertEqual(self.stop(process, number), 0)
-                with self.assertRaises(OSError):
-                    socket.create_connection(('127.0.0.1', port), timeout=2).close()
-                self.assertEqual(process.stderr.read(), '')
-                again, _ = self.launch('--port', '0', data=data)
-                self.assertEqual(self.stop(again), 0)
+                self.assertEqual(code1, 0)
+                self.assertTrue(refused, 'Stopped server must no longer accept connections')
+                self.assertEqual(stderr, '')
+                self.assertEqual(code2, 0)
 
     def test_data_survives_a_stop_and_start(self):
         data = self.scratch / 'keep'
@@ -178,9 +199,10 @@ class SingleInstance(Launched):
         self.assertIsNone(third.poll())
 
     def test_different_data_directories_run_side_by_side(self):
-        self.launch('--port', '0', data=self.scratch / 'a')
-        _, line = self.launch('--port', '0', data=self.scratch / 'b')
-        self.assertIsNotNone(READY.match(line))
+        first = self.start('--port', '0', data=self.scratch / 'a')
+        second = self.start('--port', '0', data=self.scratch / 'b')
+        self.assertIsNotNone(READY.match(self.ready_line(first)))
+        self.assertIsNotNone(READY.match(self.ready_line(second)))
 
     def test_the_lock_is_exclusive_in_process_and_private(self):
         directory = self.new_directory('locked')
@@ -203,23 +225,28 @@ class SingleInstance(Launched):
 
 class Refusals(Launched):
     def test_non_loopback_addresses_exit_two_before_touching_the_data_directory(self):
-        for host in ('0.0.0.0', '::', '192.0.2.7', '10.1.2.3', 'example.com', '127.0.0.1.example.com', ''):
+        hosts = ('0.0.0.0', '::', '192.0.2.7', '10.1.2.3', 'example.com', '127.0.0.1.example.com', '')
+        targets = [(host, self.scratch / f'never-{index}') for index, host in enumerate(hosts)]
+        with ThreadPoolExecutor(max_workers=len(targets)) as pool:
+            results = list(pool.map(lambda item: run('--data', str(item[1]), '--host', item[0]), targets))
+        for (host, data), done in zip(targets, results):
             with self.subTest(host=host):
-                data = self.scratch / 'never'
-                done = run('--data', str(data), '--host', host)
                 self.assertEqual(done.returncode, 2, done.stderr)
                 self.assertIn('non-loopback', done.stderr)
                 self.assertEqual(done.stdout, '')
                 self.assertFalse(data.exists())
 
     def test_bad_ports_and_allowed_hosts_exit_two(self):
-        for arguments in (('--port', '70000'), ('--port', '-1'), ('--port', 'abc'), ('--allowed-host', 'a b'),
-                          ('--allowed-host', 'evil/path'), ('--allowed-host', ''), ('--allowed-host', 'user@host')):
+        cases = (('--port', '70000'), ('--port', '-1'), ('--port', 'abc'), ('--allowed-host', 'a b'),
+                 ('--allowed-host', 'evil/path'), ('--allowed-host', ''), ('--allowed-host', 'user@host'))
+        targets = [(arguments, self.scratch / f'bad-{index}') for index, arguments in enumerate(cases)]
+        with ThreadPoolExecutor(max_workers=len(targets)) as pool:
+            results = list(pool.map(lambda item: run('--data', str(item[1]), *item[0]), targets))
+        for (arguments, data), done in zip(targets, results):
             with self.subTest(arguments=arguments):
-                done = run('--data', str(self.scratch / 'never'), *arguments)
                 self.assertEqual(done.returncode, 2, done.stderr)
                 self.assertEqual(done.stdout, '')
-        self.assertFalse((self.scratch / 'never').exists())
+                self.assertFalse(data.exists())
 
     def test_data_is_required(self):
         done = run('--port', '0')

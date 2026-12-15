@@ -5,10 +5,10 @@ import { describe, it, type TestContext } from 'node:test';
 import type { DocumentKey, JsonValue, Migration, StoragePort } from '../src/contract.ts';
 import { isStoreError } from '../src/errors.ts';
 import { createFaultInjectingFs } from '../src/fault-fs.ts';
-import { nodeFs } from '../src/fs.ts';
+import { nodeFs, type StoreFs } from '../src/fs.ts';
 import { documentKey, streamId } from '../src/ids.ts';
 import { canonicalize } from '../src/jcs.ts';
-import { bytes, copyClosedStore, liveGenerationDir, open, scratch, treeContent, WORKSPACE } from './helpers.ts';
+import { bytes, copyClosedStoreTo, faultSweepFs, liveGenerationDir, open, runBounded, scratch, treeContent, WORKSPACE } from './helpers.ts';
 
 const key = (value: string): DocumentKey => documentKey(value);
 
@@ -128,19 +128,32 @@ describe('schema migrations', () => {
   });
 
   it('a crash at any point of a migration leaves exact v1 data or completed v2 data', async (t) => {
-    const reference = await seedV1(t);
+    const base = scratch(t);
+    const reference = join(base, 'seed');
+    const seeded = await open(reference, { schemaVersion: 1, fs: faultSweepFs });
+    await seeded.store.putDocument(WORKSPACE, key('projects/a'), { name: 'Alpha' });
+    await seeded.store.putDocument(WORKSPACE, key('projects/b'), { name: 'Beta' });
+    await seeded.store.putBlob(WORKSPACE, bytes('capture'));
+    await seeded.store.appendEvent(WORKSPACE, streamId('requests/1'), { type: 'frozen', payload: { packet: 'p1' } });
+    await seeded.store.close();
     const v1Tree = canonicalize(treeContent(liveGenerationDir(reference)));
+    const probeRoot = await copyClosedStoreTo(reference, join(base, 'probe'));
+    const probeFs = createFaultInjectingFs(faultSweepFs);
+    const probed = await open(probeRoot, { schemaVersion: 2, migrations: [renameTitle], fs: probeFs });
+    await probed.store.close();
+    const totalCalls = probeFs.mutatingCalls;
+    const indices = Array.from({ length: totalCalls + 1 }, (_, i) => i);
     let points = 0;
-    for (let crashAt = 0; ; crashAt += 1) {
-      const root = copyClosedStore(t, reference, 'store');
-      const fs = createFaultInjectingFs(nodeFs, { crashAt, tear: crashAt % 2 === 0 });
+    await runBounded(indices, 8, async (crashAt) => {
+      const root = await copyClosedStoreTo(reference, join(base, `crash-${crashAt}`));
+      const fs = createFaultInjectingFs(faultSweepFs, { crashAt, tear: crashAt % 2 === 0 });
       try {
         const { store } = await open(root, { schemaVersion: 2, migrations: [renameTitle], fs });
         await store.close();
       } catch (error) {
         if (!fs.crashed) throw error;
       }
-      const observed = await open(root, { schemaVersion: 2, readOnly: true });
+      const observed = await open(root, { schemaVersion: 2, readOnly: true, fs: faultSweepFs });
       const version = observed.store.health().storedSchemaVersion;
       const state = await projects(observed.store);
       await observed.store.close();
@@ -151,13 +164,78 @@ describe('schema migrations', () => {
         assert.equal(version, 2);
         assert.deepEqual(state, { 'projects/a': { title: 'Alpha' }, 'projects/b': { title: 'Beta' } });
       }
-      const resumed = await open(root, { schemaVersion: 2, migrations: [renameTitle] });
+      const resumed = await open(root, { schemaVersion: 2, migrations: [renameTitle], fs: faultSweepFs });
       assert.deepEqual(await projects(resumed.store), { 'projects/a': { title: 'Alpha' }, 'projects/b': { title: 'Beta' } });
       await resumed.store.close();
+      if (crashAt === totalCalls) assert.equal(fs.crashed, false, 'final migration crash index must complete');
+      else assert.equal(fs.crashed, true, `expected migration crash at mutating call ${crashAt}`);
       points += 1;
-      if (!fs.crashed) break;
-    }
+    });
     t.diagnostic(`${points} migration crash points`);
     assert.ok(points > 20);
+  });
+
+  it('resumed migration recovery removes the migration marker and fsyncs root over real nodeFs', async (t) => {
+    const base = scratch(t);
+    const seed = await seedV1(t);
+    const traceRoot = await copyClosedStoreTo(seed, join(base, 'trace'));
+    const traceFs = createFaultInjectingFs(nodeFs);
+    const traced = await open(traceRoot, { schemaVersion: 2, migrations: [renameTitle], fs: traceFs });
+    await traced.store.close();
+    // Locate the marker commit (v1 interrupted) and the CURRENT switch (v2 interrupted before marker removal).
+    const markerRenameIdx = traceFs.trace.findIndex((entry) => entry.op === 'rename' && (entry.to ?? '').endsWith('MIGRATION.json'));
+    const currentRenameIdx = traceFs.trace.findIndex((entry) => entry.op === 'rename' && (entry.to ?? '').endsWith('CURRENT'));
+    assert.ok(markerRenameIdx >= 0 && currentRenameIdx > markerRenameIdx);
+
+    // 1. Crash after MIGRATION.json is written (still on v1), then fail real fsyncDir on root during recovery.
+    const interruptedV1 = await copyClosedStoreTo(seed, join(base, 'interrupted-v1'));
+    const crashV1 = createFaultInjectingFs(nodeFs, { crashAt: markerRenameIdx + 2 });
+    await assert.rejects(open(interruptedV1, { schemaVersion: 2, migrations: [renameTitle], fs: crashV1 }));
+    assert.equal(crashV1.crashed, true);
+    assert.equal(existsSync(join(interruptedV1, 'MIGRATION.json')), true);
+
+    let failedRootSync = false;
+    const failingSyncFs: StoreFs = {
+      ...nodeFs,
+      async fsyncDir(dir) {
+        if (dir === interruptedV1 && !failedRootSync) {
+          failedRootSync = true;
+          throw Object.assign(new Error('simulated EIO on root fsyncDir'), { code: 'EIO' });
+        }
+        return nodeFs.fsyncDir(dir);
+      },
+    };
+    await assert.rejects(open(interruptedV1, { schemaVersion: 2, migrations: [renameTitle], fs: failingSyncFs }), /EIO/);
+    assert.equal(failedRootSync, true, 'resumed migration recovery must fsync root after removing MIGRATION.json');
+
+    // A subsequent open over real nodeFs completes migration cleanly to v2.
+    const finished = await open(interruptedV1, { schemaVersion: 2, migrations: [renameTitle], fs: nodeFs });
+    try {
+      assert.equal(existsSync(join(interruptedV1, 'MIGRATION.json')), false);
+      assert.deepEqual(await projects(finished.store), { 'projects/a': { title: 'Alpha' }, 'projects/b': { title: 'Beta' } });
+    } finally {
+      await finished.store.close();
+    }
+
+    // 2. Crash after CURRENT switched to v2 but before MIGRATION.json was removed; verify real unlink + fsyncDir(root).
+    const interruptedV2 = await copyClosedStoreTo(seed, join(base, 'interrupted-v2'));
+    const crashV2 = createFaultInjectingFs(nodeFs, { crashAt: currentRenameIdx + 2 });
+    await assert.rejects(open(interruptedV2, { schemaVersion: 2, migrations: [renameTitle], fs: crashV2 }));
+    assert.equal(crashV2.crashed, true);
+    assert.equal(existsSync(join(interruptedV2, 'MIGRATION.json')), true);
+
+    const recoveryFs = createFaultInjectingFs(nodeFs);
+    const recoveredV2 = await open(interruptedV2, { schemaVersion: 2, migrations: [renameTitle], fs: recoveryFs });
+    try {
+      assert.equal(recoveredV2.report.migration, null);
+      assert.equal(existsSync(join(interruptedV2, 'MIGRATION.json')), false);
+      assert.deepEqual(await projects(recoveredV2.store), { 'projects/a': { title: 'Alpha' }, 'projects/b': { title: 'Beta' } });
+      const unlinkIdx = recoveryFs.trace.findIndex((entry) => entry.op === 'unlink' && entry.path.endsWith('MIGRATION.json'));
+      const syncIdx = recoveryFs.trace.findIndex((entry, i) => i > unlinkIdx && entry.op === 'fsyncDir' && entry.path === interruptedV2);
+      assert.ok(unlinkIdx >= 0, 'recovery unlinked MIGRATION.json');
+      assert.ok(syncIdx > unlinkIdx, 'recovery called real fsyncDir on root after unlinking MIGRATION.json');
+    } finally {
+      await recoveredV2.store.close();
+    }
   });
 });

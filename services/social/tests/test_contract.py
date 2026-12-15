@@ -4,10 +4,11 @@ import importlib.util
 import json
 import re
 import socket
+import tempfile
 import unittest
 from pathlib import Path
 
-from support import ROOT
+from support import ROOT, scratch_root
 
 SYNTHETIC = '2026-01-15T12:00:'
 
@@ -21,7 +22,8 @@ def module(name):
 
 def scratch_directories():
     """Directories made by ``tempfile.mkdtemp(prefix='hq-social-')``, not unrelated files that share the prefix."""
-    return {path for path in Path('/tmp').glob('hq-social-*') if path.is_dir() and re.fullmatch('hq-social-[a-z0-9_]{8}', path.name)}
+    root = Path(scratch_root() or tempfile.gettempdir())
+    return {path for path in root.glob('hq-social-*') if path.is_dir() and re.fullmatch('hq-social-[a-z0-9_]{8}', path.name)}
 
 
 def exchanges():

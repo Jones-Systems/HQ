@@ -1,18 +1,17 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
-import { access, mkdir, mkdtemp, rm } from 'node:fs/promises';
-import { dirname, join, resolve } from 'node:path';
+import { access, mkdtemp, realpath, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { connect } from 'node:net';
 import { once } from 'node:events';
 import { test } from 'node:test';
-import { createRuntime } from './runtime.mjs';
+import { createRuntime, DEFAULT_TERM_GRACE_MS } from './runtime.mjs';
 
 const directory = dirname(fileURLToPath(import.meta.url));
 test('owned profiles and child processes disappear on success, failure and signals; peers survive', async () => {
-  const parent = resolve(directory, '../../.t3/acceptance-self-test');
-  await mkdir(parent, { recursive: true });
-  const root = await mkdtemp(join(parent, 'test-'));
+  const root = await mkdtemp(join(await realpath(tmpdir()), 'hq-acceptance-cleanup-'));
   const active = new Set();
   async function fixture(mode) {
     const child = spawn(process.execPath, [join(directory, 'cleanup-fixture.mjs'), root, mode], { stdio: ['ignore', 'pipe', 'pipe'] });
@@ -39,24 +38,32 @@ test('owned profiles and child processes disappear on success, failure and signa
   }
   try {
     const peer = await fixture('signal');
-    await gone(await fixture('success'), 0);
-    await access(peer.root);
-    process.kill(peer.pid, 0);
-    await gone(await fixture('failure'), 7);
-    await gone(await fixture('partial'), 7);
-    await gone(await fixture('cleanup-only'), 8);
-    const failedCleanup = await fixture('cleanup-failure');
-    await gone(failedCleanup, 7);
-    assert.match(failedCleanup.stderr(), /deliberate fixture failure/);
-    assert.match(failedCleanup.stderr(), /Owned resource cleanup failed/);
-    const interrupted = await fixture('signal');
+    const [success, failure, partial, cleanupOnly, failedCleanup, interrupted] = await Promise.all([
+      fixture('success'),
+      fixture('failure'),
+      fixture('partial'),
+      fixture('cleanup-only'),
+      fixture('cleanup-failure'),
+      fixture('signal'),
+    ]);
     const socket = connect({ host: '127.0.0.1', port: Number(new URL(interrupted.origin).port) });
     await once(socket, 'connect');
     const socketClosed = once(socket, 'close');
     interrupted.child.kill('SIGINT');
-    await gone(interrupted, 0);
-    await socketClosed;
+    await Promise.all([
+      gone(success, 0),
+      gone(failure, 7),
+      gone(partial, 7),
+      gone(cleanupOnly, 8),
+      gone(failedCleanup, 7),
+      gone(interrupted, 0),
+      socketClosed,
+    ]);
+    assert.match(failedCleanup.stderr(), /deliberate fixture failure/);
+    assert.match(failedCleanup.stderr(), /Owned resource cleanup failed/);
     assert.equal(socket.destroyed, true);
+    await access(peer.root);
+    process.kill(peer.pid, 0);
     peer.child.kill('SIGTERM');
     await gone(peer, 0);
   } finally {
@@ -67,17 +74,30 @@ test('owned profiles and child processes disappear on success, failure and signa
 });
 
 test('a ready child that ignores SIGTERM is closed by SIGKILL after the TERM grace', async t => {
-  const parent = resolve(directory, '../../.t3/acceptance-self-test');
-  const runtime = await createRuntime(parent);
+  assert.equal(DEFAULT_TERM_GRACE_MS, 2000);
+  const parent = await mkdtemp(join(await realpath(tmpdir()), 'hq-acceptance-grace-'));
+  t.after(() => rm(parent, { recursive: true, force: true }));
+  await assert.rejects(createRuntime(parent, { termGraceMs: -1 }), /Invalid TERM grace/);
+  const defaultRuntime = await createRuntime(parent);
+  assert.equal(defaultRuntime.termGraceMs, 2000);
+  await defaultRuntime.close();
+
+  const configuredGraceMs = 120;
+  const runtime = await createRuntime(parent, { termGraceMs: configuredGraceMs });
+  assert.equal(runtime.termGraceMs, configuredGraceMs);
   t.after(() => runtime.close());
 
   const child = runtime.spawn(process.execPath, ['-e', `
-    process.on('SIGTERM', () => {});
+    process.on('SIGTERM', () => { process.send('sigterm'); });
     process.on('disconnect', () => process.exit(1));
     setTimeout(() => process.exit(1), 30_000);
     process.send('ready');
   `], { stdio: ['ignore', 'ignore', 'ignore', 'ipc'] });
   let closed;
+  let sigtermSeen = false;
+  child.on('message', message => {
+    if (message === 'sigterm') sigtermSeen = true;
+  });
   child.once('close', (code, signal) => {
     closed = { code, signal, at: performance.now() };
   });
@@ -86,11 +106,12 @@ test('a ready child that ignores SIGTERM is closed by SIGKILL after the TERM gra
 
   const started = performance.now();
   const cleanup = await runtime.close();
+  assert.equal(sigtermSeen, true);
   assert.equal(closed?.signal, 'SIGKILL');
   assert.equal(closed.code, null);
   const graceMs = closed.at - started;
-  // Allow timer rounding when checking the two-second lower bound.
-  assert.ok(graceMs >= 1990, `expected a two-second TERM grace, got ${graceMs.toFixed(1)} ms`);
+  // Allow timer rounding when checking the configured TERM grace lower bound.
+  assert.ok(graceMs >= configuredGraceMs - 10, `expected at least ${configuredGraceMs - 10} ms TERM grace, got ${graceMs.toFixed(1)} ms`);
   assert.equal(cleanup.capturedChildrenClosed, true);
   assert.equal(cleanup.remainingChildren, 0);
   assert.throws(() => process.kill(child.pid, 0), { code: 'ESRCH' });

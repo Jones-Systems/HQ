@@ -226,10 +226,13 @@ class Store:
 
     def interrupt_active(self, finished_at: str) -> int:
         """Mark every queued or running run interrupted. Nothing is retried."""
-        with self._transaction():
-            cursor = self._db.execute(
-                "UPDATE runs SET status = 'interrupted', error = ?, finished_at = ?"
-                " WHERE status IN ('queued', 'running')", (MESSAGES['interrupted'], finished_at))
+        with self._lock:
+            if self._db.execute("SELECT 1 FROM runs WHERE status IN ('queued', 'running') LIMIT 1").fetchone() is None:
+                return 0
+            with self._transaction():
+                cursor = self._db.execute(
+                    "UPDATE runs SET status = 'interrupted', error = ?, finished_at = ?"
+                    " WHERE status IN ('queued', 'running')", (MESSAGES['interrupted'], finished_at))
         return cursor.rowcount
 
     def set_brand_project(self, identifier, project):

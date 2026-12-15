@@ -9,8 +9,8 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Any
 
-from ._common import (check_input, fold, matched_terms, need_list, need_object, normalize_url, optional_text,
-                      quote_list, short_text, text_list)
+from ._common import (check_input, compile_terms, fold, match_compiled, need_list, need_object, normalize_url,
+                      optional_text, quote_list, short_text, text_list)
 
 ITEMS_MAX = 5_000
 TERMS_MAX = 50
@@ -48,14 +48,22 @@ def run(data: dict[str, Any], *, now: datetime) -> dict[str, Any]:
             raise ValueError(f'item id "{item["id"]}" is used more than once')
         seen.add(item['id'])
 
-    folded_terms = [fold(term) for term in terms]
+    compiled_terms = compile_terms(terms, [fold(term) for term in terms])
     matches: list[tuple[int, dict[str, Any], list[str]]] = []
     for index, item in enumerate(items):
-        found = set(matched_terms(fold(item['title'] or ''), terms, folded_terms))
-        found.update(matched_terms(fold(item['content'] or ''), terms, folded_terms))
-        hits = [term for term in terms if term in found]
-        if hits:
-            matches.append((index, item, hits))
+        title_hits = match_compiled(fold(item['title']), compiled_terms) if item['title'] else []
+        content_hits = match_compiled(fold(item['content']), compiled_terms) if item['content'] else []
+        if not title_hits and not content_hits:
+            continue
+        if not title_hits:
+            hits = content_hits
+        elif not content_hits:
+            hits = title_hits
+        else:
+            found = set(title_hits)
+            found.update(content_hits)
+            hits = [term for term in terms if term in found]
+        matches.append((index, item, hits))
     matches.sort(key=lambda entry: (-len(entry[2]), entry[0]))
 
     evidence = []

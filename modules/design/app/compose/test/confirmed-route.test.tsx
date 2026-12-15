@@ -93,7 +93,10 @@ for (const scenario of cases) {
     expect(text).toContain('Origin: external feedback.');
     expect(text).toContain('Version cart · Revision cart-r1');
     expect(text).toContain(mark.note);
-    await act(async () => { fireEvent.click(dialog.getByRole('button', { name: 'Prepare in Runs' })); });
+    await act(async () => {
+      fireEvent.click(dialog.getByRole('button', { name: 'Prepare in Runs' }));
+      for (let i = 0; i < 5; i += 1) await new Promise((resolve) => setTimeout(resolve, 0));
+    });
 
     const feedback = await screen.findByRole('region', { name: 'Frozen feedback' });
     expect(screen.queryByRole('dialog')).toBeNull();

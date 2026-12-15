@@ -45,16 +45,24 @@ export interface Assembly {
   readonly bridge: Bridge;
   readonly client: WikiService;
   readonly domain: WikiDomain;
-  /** Removes the scratch repositories. Idempotent. */
-  cleanup(): void;
+  /** Closes Git batch children and removes the scratch repositories. Idempotent. */
+  cleanup(): Promise<void>;
 }
 
 /** Real committed bare repositories, the real node Git adapter, an indexed host, and the module on top. */
 export async function assemble(label: string): Promise<Assembly> {
   const scratch = createScratch(label);
+  let sources: { bl: ReturnType<typeof createNodeGitObjectSource>; appdev: ReturnType<typeof createNodeGitObjectSource> } | null = null;
+  const cleanup = async (): Promise<void> => {
+    try {
+      if (sources !== null) await Promise.all([sources.bl.close(), sources.appdev.close()]);
+    } finally {
+      scratch.cleanup();
+    }
+  };
   try {
     const corpus = buildCorpus(scratch.root);
-    const sources = {
+    sources = {
       bl: createNodeGitObjectSource(corpus.profiles[0]),
       appdev: createNodeGitObjectSource(corpus.profiles[1]),
     };
@@ -64,9 +72,9 @@ export async function assemble(label: string): Promise<Assembly> {
     const bridge = bridgeOver(host.service);
     const client = createWikiClient(() => bridge.port);
     const domain = createWikiDomain({ getPort: () => bridge.port });
-    return { corpus, host, bridge, client, domain, cleanup: scratch.cleanup };
+    return { corpus, host, bridge, client, domain, cleanup };
   } catch (error) {
-    scratch.cleanup();
+    await cleanup();
     throw error;
   }
 }

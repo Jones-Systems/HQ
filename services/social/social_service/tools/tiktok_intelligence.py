@@ -18,11 +18,24 @@ POSTS_LISTED = 200
 METRICS = ('views', 'likes', 'comments', 'shares')
 
 
-def _record(raw: Any, label: str) -> tuple[str, dict[str, int]]:
-    record = need_object(raw, f'{label} must be an object with a post_id')
-    post_id = short_text(record.get('post_id'), f'{label}: post_id', 100)
-    metrics = {metric: whole_number(record[metric], f'{label}: {metric}')
-               for metric in METRICS if record.get(metric) is not None}
+def _record(raw: Any, batch_label: str, position: int) -> tuple[str, dict[str, int]]:
+    if type(raw) is not dict:
+        need_object(raw, f'{batch_label} record {position} must be an object with a post_id')
+    post_id_raw = raw.get('post_id')
+    if type(post_id_raw) is str and len(post_id_raw) <= 100 and post_id_raw.isascii():
+        post_id = post_id_raw.strip()
+        if not post_id:
+            post_id = short_text(post_id_raw, f'{batch_label} record {position}: post_id', 100)
+    else:
+        post_id = short_text(post_id_raw, f'{batch_label} record {position}: post_id', 100)
+    metrics: dict[str, int] = {}
+    for metric in METRICS:
+        value = raw.get(metric)
+        if value is not None:
+            if type(value) is int and 0 <= value <= 1_000_000_000_000:
+                metrics[metric] = value
+            else:
+                metrics[metric] = whole_number(value, f'{batch_label} record {position}: {metric}')
     return post_id, metrics
 
 
@@ -33,8 +46,8 @@ def _batch(raw: Any, index: int) -> dict[str, Any]:
     observed = manifest.get('observed_at')
     records_raw = need_list(batch.get('records'), f'{label}: records', 0, MAX_RECORDS, 'post records')
     records: dict[str, dict[str, int]] = {}
-    for position, entry in enumerate(records_raw):
-        post_id, metrics = _record(entry, f'{label} record {position + 1}')
+    for position, entry in enumerate(records_raw, start=1):
+        post_id, metrics = _record(entry, label, position)
         if post_id in records:
             raise ValueError(f'{label} lists post "{post_id}" more than once')
         records[post_id] = metrics

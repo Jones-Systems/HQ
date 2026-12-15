@@ -1,6 +1,6 @@
 /** Synthetic DOM events exercise focus, selection and dispatch. Browser layout and image decoding need a renderer. */
 import assert from 'node:assert/strict';
-import { test, type TestContext } from 'node:test';
+import { after, test, type TestContext } from 'node:test';
 import { act, createElement as h } from 'react';
 import { Window } from 'happy-dom';
 import { createProjectsController } from '../src/controller.ts';
@@ -13,6 +13,24 @@ import {
   seedSyntheticWorkspace, sequentialIds, syntheticCatalogEntry, syntheticPng,
 } from '../fakes/index.ts';
 
+// Share one happy-dom Window across the tests in this file; each test resets DOM and storage.
+const win = new Window();
+const globals = { window: win, document: win.document, HTMLElement: win.HTMLElement, localStorage: win.localStorage, IS_REACT_ACT_ENVIRONMENT: true };
+const prior = Object.keys(globals).map((key) => [key, Object.getOwnPropertyDescriptor(globalThis, key)] as const);
+for (const [key, value] of Object.entries(globals)) Object.defineProperty(globalThis, key, { configurable: true, value });
+const { createRoot } = await import('react-dom/client');
+
+after(async () => {
+  try {
+    await win.happyDOM.close();
+  } finally {
+    for (const [key, descriptor] of prior) {
+      if (descriptor) Object.defineProperty(globalThis, key, descriptor);
+      else Reflect.deleteProperty(globalThis, key);
+    }
+  }
+});
+
 async function mount(t: TestContext, count: number, options: Pick<ProjectsSectionProps, 'actions' | 'gallery'>) {
   const storage = createSpyStorage();
   const thumbnails = createFakeThumbnailPort();
@@ -23,25 +41,14 @@ async function mount(t: TestContext, count: number, options: Pick<ProjectsSectio
   const controller = createProjectsController({
     registry: createProvisionalLocalRegistry({ storage, clock, ids: sequentialIds() }), storage, thumbnails, catalog, clock,
   });
-  const win = new Window();
-  const globals = { window: win, document: win.document, HTMLElement: win.HTMLElement, localStorage: win.localStorage, IS_REACT_ACT_ENVIRONMENT: true };
-  const prior = Object.keys(globals).map((key) => [key, Object.getOwnPropertyDescriptor(globalThis, key)] as const);
-  for (const [key, value] of Object.entries(globals)) Object.defineProperty(globalThis, key, { configurable: true, value });
-  const { createRoot } = await import('react-dom/client');
   const host = document.createElement('div');
   document.body.append(host);
   const root = createRoot(host);
   t.after(async () => {
-    try {
-      await act(async () => { root.unmount(); });
-      controller.dispose();
-      await win.happyDOM.close();
-    } finally {
-      for (const [key, descriptor] of prior) {
-        if (descriptor) Object.defineProperty(globalThis, key, descriptor);
-        else Reflect.deleteProperty(globalThis, key);
-      }
-    }
+    await act(async () => { root.unmount(); });
+    controller.dispose();
+    host.remove();
+    win.localStorage.clear();
   });
   // Mount before loading: the transition into a ready gallery must attach the virtual window.
   await act(async () => {

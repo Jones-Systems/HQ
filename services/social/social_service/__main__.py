@@ -11,9 +11,7 @@ from pathlib import Path
 from types import FrameType
 
 from .datadir import DataDirError, LockError, acquire_lock, prepare_data_dir
-from .server import create_server, display_host, is_loopback_host
-from .service import SocialService
-from .store import StoreError
+from .loopback import display_host, is_loopback_host
 
 _ALLOWED_HOST = re.compile(r'[A-Za-z0-9._:\[\]-]+')
 
@@ -61,6 +59,10 @@ def main(argv: list[str] | None = None) -> int:
     except LockError as exc:
         return refuse(str(exc))
     try:
+        from .server import create_server
+        from .service import SocialService
+        from .store import StoreError
+
         try:
             service = SocialService(data, publishing=args.publishing)
         except StoreError as exc:
@@ -82,7 +84,7 @@ def main(argv: list[str] | None = None) -> int:
             signal.signal(signal.SIGINT, stop)
         print(ready_line(args.host, port, data), flush=True)
         try:
-            server.serve_forever(poll_interval=0.1)
+            server.serve_forever(poll_interval=0.02)
         finally:
             server.server_close()
             service.close()

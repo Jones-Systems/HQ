@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { clonePlain } from '../clone';
 import { FEATURE_HQ_BRAND_PROJECT, FEATURE_HQ_REFERENCES, RUN_STATUSES, portErrorOf } from '../port';
 import { createFixtureWorkspace, serviceTimestamp, type FixtureOptions } from '../fixture';
 import { FIXTURE_IDS, FIXTURE_OTHER_PROJECT_ID, FIXTURE_PROJECT_ID, FIXTURE_WORK_ITEM_ID } from '../fixtures/workspace';
@@ -167,5 +168,18 @@ describe('fixture editorial timeboxes', () => {
   it('does not advertise or return slots on an unsupported fixture', async () => {
     const fixture = createFixtureWorkspace({ features: [] });
     expect((await fixture.port.snapshot()).content.every((draft) => !('planning_slot' in draft))).toBe(true);
+  });
+
+  it('clonePlain preserves own __proto__ keys as own data properties without changing prototypes', () => {
+    const input = JSON.parse('{"__proto__":{"poisoned":true},"ok":1}') as Record<string, unknown>;
+    const cloned = clonePlain(input);
+    expect(Object.getPrototypeOf(cloned)).toBe(Object.prototype);
+    expect(Object.prototype.hasOwnProperty.call(cloned, '__proto__')).toBe(true);
+    expect(Object.getOwnPropertyDescriptor(cloned, '__proto__')).toEqual({
+      value: { poisoned: true }, enumerable: true, writable: true, configurable: true,
+    });
+    expect(cloned.ok).toBe(1);
+    (Object.getOwnPropertyDescriptor(cloned, '__proto__')!.value as { poisoned: boolean }).poisoned = false;
+    expect((Object.getOwnPropertyDescriptor(input, '__proto__')!.value as { poisoned: boolean }).poisoned).toBe(true);
   });
 });

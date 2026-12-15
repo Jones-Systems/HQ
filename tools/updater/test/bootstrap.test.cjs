@@ -5,7 +5,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs/promises');
 const path = require('node:path');
 const { run, getContext } = require('../bootstrap.cjs');
-const { fixture, identity, fakeApp } = require('./fixtures.cjs');
+const { fixture, identity, fakeApp, fastFs } = require('./fixtures.cjs');
 const { atomicWrite, readJson, recordPath } = require('../contract.cjs');
 
 function useAppProcess(f, pid = 401) {
@@ -126,7 +126,7 @@ for (const mismatch of ['prior', 'candidate']) test(`HQ-REV-001 resumed transact
   const consent = await readJson(filename);
   if (mismatch === 'prior') consent.installedId = 'f'.repeat(64);
   else consent.candidate.bundlePath = path.join(f.record.stateRoot, 'other-candidate', path.basename(f.record.targetPath));
-  await atomicWrite(filename, consent);
+  await atomicWrite(filename, consent, { fs: fastFs });
   useAppProcess(f, 403);
   await assert.rejects(run(options(f, fakeApp(f.record.appName), async () => assert.fail('main imported'))), { code: 'stale-candidate' });
   assert.deepEqual(await readJson(filename), consent);

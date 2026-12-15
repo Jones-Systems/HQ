@@ -20,20 +20,23 @@ async function mount() {
     <WorkDomain context={context} destination="board/week" appearance="light" navigate={vi.fn()}
       desktop={{ platform: 'browser', versions: { electron: null } }} now={fixedNow} />
   </>);
-  const input = screen.getByRole('textbox', { name: 'Capture to Inbox' });
-  const form = screen.getByRole('form', { name: 'Quick capture' });
+  const topbar = within(view.container.querySelector<HTMLElement>('.wd-topbar')!);
+  const form = topbar.getByRole('form', { name: 'Quick capture' });
+  const input = within(form).getByRole('textbox', { name: 'Capture to Inbox' });
   const help = within(form).getByText(TOOLBAR_CAPTURE_NOTE).parentElement!;
-  return { ...view, recorded, input, form, help };
+  return { ...view, recorded, input, form, help, topbar };
 }
 
 it('keeps the help row in flow from the press on Set time through release, without activating early or writing twice', async () => {
-  const { recorded, input, help } = await mount();
+  const { recorded, input, help, container } = await mount();
   const user = userEvent.setup();
-  await user.type(input, 'Sort the postcards{Enter}');
+  input.focus();
+  fireEvent.change(input, { target: { value: 'Sort the postcards' } });
+  await user.keyboard('{Enter}');
   const schedule = await screen.findByRole('button', { name: 'Set time for “Sort the postcards”' });
   expect(document.activeElement).toBe(input);
   expect(input).toHaveProperty('value', '');
-  expect(screen.getByRole('group', { name: 'Captured “Sort the postcards” to Inbox' })).toBeTruthy();
+  expect(within(document.querySelector<HTMLElement>('.hq-toast-list')!).getByRole('group', { name: 'Captured “Sort the postcards” to Inbox' })).toBeTruthy();
 
   // happy-dom does no hit testing. Check the actual CSS at the focus handoff,
   // before sending the release that a click-only test would skip.
@@ -43,31 +46,33 @@ it('keeps the help row in flow from the press on Set time through release, witho
   expect(document.activeElement).toBe(schedule);
   expect(getComputedStyle(help).display).toBe('grid');
   expect(getComputedStyle(help).visibility).toBe('hidden');
-  expect(screen.queryByRole('dialog')).toBeNull();
+  expect(container.querySelector('dialog, [role="dialog"]')).toBeNull();
   fireEvent.pointerUp(schedule, pointer);
   expect(getComputedStyle(help).display).toBe('grid');
   fireEvent.mouseUp(schedule);
   fireEvent.click(schedule, { detail: 1 });
   expect(getComputedStyle(help).display).toBe('none');
-  const dialog = screen.getByRole('dialog', { name: 'Schedule “Sort the postcards”' });
+  const dialog = document.querySelector<HTMLElement>('dialog, [role="dialog"]')!;
+  expect(within(dialog.parentElement!).getByRole('dialog', { name: 'Schedule “Sort the postcards”' })).toBe(dialog);
   expect(within(dialog).getByLabelText('Start time')).toHaveProperty('value', '09:00');
   fireEvent.keyDown(dialog, { key: 'Escape' });
-  expect(screen.queryByRole('dialog')).toBeNull();
+  expect(document.querySelector('dialog, [role="dialog"]')).toBeNull();
   expect(recorded.writes().map(call => call.method)).toEqual(['create']);
 });
 
 it('keeps the neighbouring filters aligned through release and lets Search take focus', async () => {
-  const { input, form, help, recorded } = await mount();
-  const filters = screen.getByRole('button', { name: 'Filters' });
-  await userEvent.setup().click(filters);
+  const { input, form, help, recorded, topbar } = await mount();
+  const user = userEvent.setup();
+  const filters = topbar.getByRole('button', { name: 'Filters' });
+  fireEvent.click(filters);
   expect(filters.getAttribute('aria-expanded')).toBe('true');
-  const search = screen.getByRole('searchbox', { name: 'Search' });
+  const search = topbar.getByRole('searchbox', { name: 'Search' });
   const releases: string[] = [];
   search.addEventListener('pointerup', () => releases.push(getComputedStyle(form.parentElement!).alignItems));
   expect(getComputedStyle(form.parentElement!).alignItems).toBe('flex-start');
   input.focus();
   expect(getComputedStyle(form.parentElement!).alignItems).toBe('flex-start');
-  await userEvent.setup().click(search);
+  await user.click(search);
   expect(releases).toEqual(['flex-start']);
   expect(document.activeElement).toBe(search);
   expect(getComputedStyle(help).display).toBe('none');
@@ -75,8 +80,8 @@ it('keeps the neighbouring filters aligned through release and lets Search take 
 });
 
 it('releases a cancelled or abandoned press without activating a neighbour or clearing unsent text', async () => {
-  const { recorded, input, form, help, unmount } = await mount();
-  const next = screen.getByRole('button', { name: 'Next week' });
+  const { recorded, input, form, help, unmount, container } = await mount();
+  const next = within(container.querySelector<HTMLElement>('.wv-week header')!).getByRole('button', { name: 'Next week' });
   const activate = vi.fn();
   next.addEventListener('click', activate);
   fireEvent.change(input, { target: { value: 'Keep this draft' } });
@@ -108,8 +113,8 @@ it('releases a cancelled or abandoned press without activating a neighbour or cl
 });
 
 it('dismisses plain help on Escape or keyboard exit and leaves explicit date actions available on blur', async () => {
-  const { recorded, input, form, help } = await mount();
-  const next = screen.getByRole('button', { name: 'Next week' });
+  const { recorded, input, form, help, container } = await mount();
+  const next = within(container.querySelector<HTMLElement>('.wv-week header')!).getByRole('button', { name: 'Next week' });
   input.focus();
   fireEvent.keyDown(input, { key: 'Escape' });
   expect(document.activeElement).toBe(input);
@@ -126,10 +131,10 @@ it('dismisses plain help on Escape or keyboard exit and leaves explicit date act
   input.focus();
   fireEvent.change(input, { target: { value: 'Plant herbs tomorrow' } });
   fireEvent.keyDown(input, { key: 'Escape' });
-  const add = screen.getByRole('button', { name: 'Add date' });
+  const add = within(form).getByRole('button', { name: 'Add date' });
   fireEvent.click(add);
   next.focus();
   expect(getComputedStyle(help).display).toBe('grid');
-  expect(screen.getByRole('button', { name: 'Remove date' })).toBeTruthy();
+  expect(within(form).getByRole('button', { name: 'Remove date' })).toBeTruthy();
   expect(recorded.writes()).toEqual([]);
 });

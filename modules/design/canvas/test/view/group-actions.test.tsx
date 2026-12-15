@@ -27,8 +27,10 @@ async function mount(options: Pick<CanvasWorkspaceProps, 'flowFromSelection' | '
   const props = { projectId: PROJECT, canvasId: CANVAS, registry, ids: createSequentialIds(), ...options,
     session: { selection, focusId: null, camera: { x: 0, y: 0, zoom: 0.5 } } };
   const storage = createFakeStorage({ [arrangementKey(CANVAS)]: encodeArrangement(arrangement) });
-  const view = render(<CanvasWorkspace {...props} storage={storage} />);
-  await screen.findByRole('group', { name: 'Artboard Desktop' });
+  const view = await act(async () => render(<CanvasWorkspace {...props} storage={storage} />));
+  if (!screen.queryByRole('group', { name: 'Artboard Desktop' })) {
+    await screen.findByRole('group', { name: 'Artboard Desktop' });
+  }
   return { ...view, props, provider };
 }
 

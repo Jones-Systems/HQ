@@ -9,8 +9,7 @@ from __future__ import annotations
 
 import re
 from collections.abc import Collection
-from dataclasses import dataclass
-from typing import Any
+from typing import Any, NamedTuple
 
 from . import references, timebox
 from .errors import ValidationError
@@ -100,8 +99,7 @@ def _archived(value: Any) -> int:
     return 1 if value else 0
 
 
-@dataclass(frozen=True)
-class DraftInput:
+class DraftInput(NamedTuple):
     title: str
     body: str
     brand_id: str
@@ -146,8 +144,7 @@ def check_brand(data: dict[str, Any]) -> str:
     return _text(data.get('name'), 'Brand name', LIMITS['brand_name'])
 
 
-@dataclass(frozen=True)
-class RunInput:
+class RunInput(NamedTuple):
     tool: str
     input: dict[str, Any]
     is_example: bool

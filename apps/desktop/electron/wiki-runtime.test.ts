@@ -1,51 +1,102 @@
-import { afterEach, expect, it } from 'vitest';
+import { afterAll, beforeAll, expect, it } from 'vitest';
 import { execFile, spawn as nodeSpawn } from 'node:child_process';
-import { mkdir, mkdtemp, readdir, readFile, rm, symlink, writeFile } from 'node:fs/promises';
+import { cp, mkdir, mkdtemp, readdir, readFile, realpath, rm, symlink, writeFile } from 'node:fs/promises';
 import { randomUUID } from 'node:crypto';
-import { resolve, join } from 'node:path';
-import { advanceMain, buildCorpus, mainOf } from '../../../modules/wiki/app/test/corpus.ts';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { advanceMain, buildCorpus, mainOf, type SyntheticCorpus } from '../../../modules/wiki/app/test/corpus.ts';
 import type { GitExec, GitExecCallback } from '../../../modules/wiki/core/src/index.ts';
 import type { GitSpawn } from '../../../modules/wiki/core/src/node-git-source.ts';
 import { openWikiRuntime } from './wiki-runtime.mts';
 
 type Runtime = Awaited<ReturnType<typeof openWikiRuntime>>;
-const roots: string[] = [];
-const runtimes: Runtime[] = [];
-const children: { pid: number; exited: boolean; closed: Promise<void> }[] = [];
+const tmpBase = realpath(tmpdir());
+let sharedCorpusRoot = '';
+let sharedCorpus!: SyntheticCorpus;
+beforeAll(async () => {
+  sharedCorpusRoot = await mkdtemp(join(await tmpBase, 'hq-wiki-runtime-corpus-'));
+  sharedCorpus = buildCorpus(join(sharedCorpusRoot, 'corpus'));
+});
+afterAll(async () => {
+  if (sharedCorpusRoot) await rm(sharedCorpusRoot, { recursive: true, force: true });
+});
+async function copyCorpus(dest: string): Promise<SyntheticCorpus> {
+  await cp(join(sharedCorpusRoot, 'corpus'), dest, { recursive: true });
+  const blGit = join(dest, 'bl.git'), appdevGit = join(dest, 'appdev.git');
+  return {
+    repos: {
+      bl: { ...sharedCorpus.repos.bl, gitDir: blGit },
+      appdev: { ...sharedCorpus.repos.appdev, gitDir: appdevGit },
+    },
+    profiles: [
+      { ...sharedCorpus.profiles[0], gitDir: blGit },
+      { ...sharedCorpus.profiles[1], gitDir: appdevGit },
+    ],
+  };
+}
 const unhandled: unknown[] = [];
 const onUnhandled = (reason: unknown) => { unhandled.push(reason); };
 process.on('unhandledRejection', onUnhandled);
-afterEach(async () => {
-  for (const runtime of runtimes.splice(0)) await runtime.close();
-  // No batch child may outlive the runtime that started it.
-  await Promise.race([Promise.all(children.map(child => child.closed)), sleep(5000)]);
-  expect(children.filter(child => !child.exited)).toEqual([]);
-  children.length = 0;
-  for (const root of roots.splice(0)) await rm(root, { recursive: true, force: true });
+afterAll(() => {
+  process.off('unhandledRejection', onUnhandled);
   expect(unhandled).toEqual([]);
 });
 
 const sleep = (ms: number) => new Promise<void>(done => setTimeout(done, ms));
-async function until(condition: () => boolean | Promise<boolean>, label: string) {
-  for (let attempt = 0; attempt < 2000; attempt++) { if (await condition()) return; await sleep(5); }
-  throw new Error(`timed out waiting for ${label}`);
-}
-async function temporary() { const parent = resolve('.t3/wiki-mount'); await mkdir(parent, { recursive: true }); const root = await mkdtemp(join(parent, 'runtime-')); roots.push(root); return root; }
 async function configure(home: string, profiles: readonly unknown[]) { await mkdir(join(home, 'wiki'), { recursive: true }); await writeFile(join(home, 'wiki/config.json'), JSON.stringify({ version: 1, sources: profiles })); }
+
+async function withCase(run: (ctx: {
+  temporary(): Promise<string>;
+  open(home: string, git?: ReturnType<typeof makeInstrumented>['git']): Promise<Runtime>;
+  instrumented(): ReturnType<typeof makeInstrumented>;
+  children: { pid: number; exited: boolean; closed: Promise<void> }[];
+}) => Promise<void>) {
+  const roots: string[] = [];
+  const runtimes: Runtime[] = [];
+  const children: { pid: number; exited: boolean; closed: Promise<void> }[] = [];
+  const temporary = async () => { const root = await mkdtemp(join(await tmpBase, 'hq-wiki-runtime-')); roots.push(root); return root; };
+  const open = async (home: string, git?: ReturnType<typeof makeInstrumented>['git']): Promise<Runtime> => {
+    const runtime = await openWikiRuntime(home, git === undefined ? {} : { git });
+    runtimes.push(runtime);
+    return runtime;
+  };
+  const instrumented = () => makeInstrumented(children);
+  try {
+    await run({ temporary, open, instrumented, children });
+  } finally {
+    for (const runtime of runtimes.splice(0)) await runtime.close();
+    // No batch child may outlive the runtime that started it.
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    try {
+      await Promise.race([
+        Promise.all(children.map(child => child.closed)),
+        new Promise<void>(done => { timer = setTimeout(done, 5000); }),
+      ]);
+    } finally { if (timer !== undefined) clearTimeout(timer); }
+    expect(children.filter(child => !child.exited)).toEqual([]);
+    await Promise.all(roots.splice(0).map(root => rm(root, { recursive: true, force: true })));
+  }
+}
 
 /**
  * Git seams around the real thing: `ls-tree` results are held back while the gate is closed (a slow source), and
  * every process start is counted. Batch children are recorded so no test can leave one running.
  */
-function instrumented() {
+function makeInstrumented(children: { pid: number; exited: boolean; closed: Promise<void> }[]) {
   let held = false;
   const waiting: (() => void)[] = [];
+  const treeWaiters: { seen: number; resolve: () => void }[] = [];
   const counts = { lsTree: 0, pins: 0, activeTrees: 0, maxTrees: 0, oneShots: 0, batches: 0 };
   const exec: GitExec = (file, args, options, callback) => {
     const tree = args.includes('ls-tree');
     counts.oneShots++;
     if (args.includes('--verify')) counts.pins++;
-    if (tree) { counts.lsTree++; counts.activeTrees++; counts.maxTrees = Math.max(counts.maxTrees, counts.activeTrees); }
+    if (tree) {
+      counts.lsTree++; counts.activeTrees++; counts.maxTrees = Math.max(counts.maxTrees, counts.activeTrees);
+      for (let i = treeWaiters.length - 1; i >= 0; i--) {
+        if (counts.lsTree > treeWaiters[i]!.seen) treeWaiters.splice(i, 1)[0]!.resolve();
+      }
+    }
     return (execFile as unknown as (...a: unknown[]) => ReturnType<GitExec>)(file, args, options, (error: Parameters<GitExecCallback>[0], stdout: Buffer, stderr: Buffer) => {
       const deliver = () => { if (tree) counts.activeTrees--; callback(error, stdout, stderr); };
       if (tree && held) waiting.push(deliver); else deliver();
@@ -64,22 +115,28 @@ function instrumented() {
     hold() { held = true; },
     release() { held = false; for (const deliver of waiting.splice(0)) deliver(); },
     /** Resolves once a tree listing beyond the first `seen` ones has been requested. */
-    nextTree(seen: number) { return until(() => counts.lsTree > seen, 'a tree listing to start'); },
+    nextTree(seen: number) {
+      if (counts.lsTree > seen) return Promise.resolve();
+      return new Promise<void>((resolve, reject) => {
+        const entry = { seen, resolve: () => { clearTimeout(timer); resolve(); } };
+        const timer = setTimeout(() => {
+          const idx = treeWaiters.indexOf(entry);
+          if (idx >= 0) treeWaiters.splice(idx, 1);
+          reject(new Error('timed out waiting for a tree listing to start'));
+        }, 10_000);
+        treeWaiters.push(entry);
+      });
+    },
   };
 }
 
-const open = async (home: string, git?: ReturnType<typeof instrumented>['git']): Promise<Runtime> => {
-  const runtime = await openWikiRuntime(home, git === undefined ? {} : { git });
-  runtimes.push(runtime);
-  return runtime;
-};
 const states = (value: unknown) => (value as { ok: true; value: { sources: { namespace: string; state: string }[] } }).value.sources.map(source => `${source.namespace}:${source.state}`);
 const indexDir = (home: string) => join(home, 'wiki/index-v1');
 const snapshots = async (home: string) => (await readdir(indexDir(home))).sort();
 const commit40 = (digit: string) => digit.repeat(40);
 
-it('opens at once while a slow source indexes; status and reads answer meanwhile, then it becomes ready', async () => {
-  const root = await temporary(); const corpus = buildCorpus(join(root, 'corpus')); const home = join(root, 'home');
+it.concurrent('opens at once while a slow source indexes; status and reads answer meanwhile, then it becomes ready', () => withCase(async ({ temporary, open, instrumented }) => {
+  const root = await temporary(); const corpus = sharedCorpus; const home = join(root, 'home');
   await configure(home, [corpus.profiles[0]]);
   const seams = instrumented(); seams.hold();
   const runtime = await open(home, seams.git);
@@ -97,10 +154,10 @@ it('opens at once while a slow source indexes; status and reads answer meanwhile
   expect(await runtime.call('search', [{ query: 'quokkaharbor' }])).toMatchObject({ ok: true });
   expect(seams.counts.batches).toBe(1);
   expect(seams.counts.oneShots).toBe(5);
-});
+}));
 
-it('a warm open finds its snapshot and starts no tree listing; stale snapshots left from earlier commits are removed', async () => {
-  const root = await temporary(); const corpus = buildCorpus(join(root, 'corpus')); const home = join(root, 'home');
+it.concurrent('a warm open finds its snapshot and starts no tree listing; stale snapshots left from earlier commits are removed', () => withCase(async ({ temporary, open, instrumented }) => {
+  const root = await temporary(); const corpus = sharedCorpus; const home = join(root, 'home');
   await configure(home, corpus.profiles);
   const first = await open(home); await first.whenIdle(); await first.close();
   expect(await snapshots(home)).toEqual([`appdev-${corpus.repos.appdev.commit}.json`, `bl-${corpus.repos.bl.commit}.json`]);
@@ -115,10 +172,10 @@ it('a warm open finds its snapshot and starts no tree listing; stale snapshots l
   expect(states(await runtime.admin('status', {}))).toEqual(['bl:ready', 'appdev:ready']);
   expect(seams.counts.lsTree).toBe(0);
   expect(await snapshots(home)).toEqual([`appdev-${corpus.repos.appdev.commit}.json`, `bl-${corpus.repos.bl.commit}.json`]);
-});
+}));
 
-it('save, reindex and recheck return at once with indexing; repeated requests coalesce into one queued refresh', async () => {
-  const root = await temporary(); const corpus = buildCorpus(join(root, 'corpus')); const home = join(root, 'home');
+it.concurrent('save, reindex and recheck return at once with indexing; repeated requests coalesce into one queued refresh', () => withCase(async ({ temporary, open, instrumented }) => {
+  const root = await temporary(); const corpus = sharedCorpus; const home = join(root, 'home');
   const seams = instrumented(); seams.hold();
   const runtime = await open(home, seams.git);
   const profilePath = join(root, 'profile.json'); await writeFile(profilePath, JSON.stringify(corpus.profiles[0]));
@@ -140,10 +197,10 @@ it('save, reindex and recheck return at once with indexing; repeated requests co
   // Pin resolutions: the probe that save makes, the build that was running, and exactly one queued refresh (which found
   // the commit unchanged) shared by the four requests that arrived meanwhile.
   expect(seams.counts.pins).toBe(3);
-});
+}));
 
-it('a configuration change during a build is not lost: the final state reflects the new configuration, one build at a time', async () => {
-  const root = await temporary(); const corpus = buildCorpus(join(root, 'corpus')); const home = join(root, 'home');
+it.concurrent('a configuration change during a build is not lost: the final state reflects the new configuration, one build at a time', () => withCase(async ({ temporary, open, instrumented }) => {
+  const root = await temporary(); const corpus = sharedCorpus; const home = join(root, 'home');
   await configure(home, [corpus.profiles[0]]);
   const seams = instrumented(); seams.hold();
   const runtime = await open(home, seams.git);
@@ -160,10 +217,10 @@ it('a configuration change during a build is not lost: the final state reflects 
   expect(await runtime.call('search', [{ query: 'quokkaharbor' }])).toMatchObject({ ok: true });
   expect(await snapshots(home)).toEqual([`appdev-${corpus.repos.appdev.commit}.json`, `bl-${corpus.repos.bl.commit}.json`]);
   expect(JSON.parse(await readFile(join(home, 'wiki/config.json'), 'utf8')).sources).toHaveLength(2);
-});
+}));
 
-it('keeps serving the previous index while a new commit is indexed, then keeps exactly one snapshot per namespace', async () => {
-  const root = await temporary(); const corpus = buildCorpus(join(root, 'corpus')); const home = join(root, 'home');
+it.concurrent('keeps serving the previous index while a new commit is indexed, then keeps exactly one snapshot per namespace', () => withCase(async ({ temporary, open, instrumented }) => {
+  const root = await temporary(); const corpus = await copyCorpus(join(root, 'corpus')); const home = join(root, 'home');
   await configure(home, corpus.profiles);
   const seams = instrumented();
   const runtime = await open(home, seams.git); await runtime.whenIdle();
@@ -193,10 +250,10 @@ it('keeps serving the previous index while a new commit is indexed, then keeps e
   expect(files).toContain(`appdev-${corpus.repos.appdev.commit}.json`);
   for (const name of [...keep, ...linkAndDirectory]) expect(files).toContain(name);
   expect(await readFile(outside, 'utf8')).toBe('precious');
-});
+}));
 
-it('removing a source deletes that namespace snapshots and nothing else', async () => {
-  const root = await temporary(); const corpus = buildCorpus(join(root, 'corpus')); const home = join(root, 'home');
+it.concurrent('removing a source deletes that namespace snapshots and nothing else', () => withCase(async ({ temporary, open }) => {
+  const root = await temporary(); const corpus = sharedCorpus; const home = join(root, 'home');
   await configure(home, corpus.profiles);
   const runtime = await open(home); await runtime.whenIdle();
   const extra = [`appdev-${commit40('a')}.json`, `appdev-${'b'.repeat(64)}.json`];
@@ -210,9 +267,9 @@ it('removing a source deletes that namespace snapshots and nothing else', async 
   expect(states(await runtime.admin('status', {}))).toEqual(['bl:ready', 'appdev:not-configured']);
   expect(await snapshots(home)).toEqual([`bl-${corpus.repos.bl.commit}.json`, ...decoys].sort());
   expect(JSON.parse(await readFile(join(home, 'wiki/config.json'), 'utf8')).sources.map((source: { namespace: string }) => source.namespace)).toEqual(['bl']);
-});
+}));
 
-it('opening deletes only temporary files of the exact interrupted-write form, never links or other names', async () => {
+it.concurrent('opening deletes only temporary files of the exact interrupted-write form, never links or other names', () => withCase(async ({ temporary, open }) => {
   const root = await temporary(); const home = join(root, 'home');
   await configure(home, []); await mkdir(indexDir(home), { recursive: true });
   const uuid = () => randomUUID();
@@ -234,19 +291,19 @@ it('opening deletes only temporary files of the exact interrupted-write form, ne
   for (const name of [...stays, linked, directoryName]) expect(wiki).toContain(name);
   for (const name of [...staysIndex, linkedIndex]) expect(index).toContain(name);
   expect(await readFile(precious, 'utf8')).toBe('precious');
-});
+}));
 
-it('a failed background refresh is swallowed into status, never an unhandled rejection', async () => {
-  const root = await temporary(); const corpus = buildCorpus(join(root, 'corpus')); const home = join(root, 'home');
+it.concurrent('a failed background refresh is swallowed into status, never an unhandled rejection', () => withCase(async ({ temporary, open }) => {
+  const root = await temporary(); const corpus = sharedCorpus; const home = join(root, 'home');
   await configure(home, [{ ...corpus.profiles[0], gitDir: join(root, 'missing.git') }, { ...corpus.profiles[1], expectedRemote: 'https://example.invalid/other.git' }]);
-  const runtime = await open(home); await runtime.whenIdle(); await sleep(50);
+  const runtime = await open(home); await runtime.whenIdle(); await new Promise<void>(done => setImmediate(done));
   expect(states(await runtime.admin('status', {}))).toEqual(['bl:source-unavailable', 'appdev:source-unavailable']);
   expect(await runtime.call('indexStatus', [])).toMatchObject({ ok: true });
   expect(unhandled).toEqual([]);
-});
+}));
 
-it('close during a build leaves no snapshot or temporary file, however late the source answers', async () => {
-  const root = await temporary(); const corpus = buildCorpus(join(root, 'corpus')); const home = join(root, 'home');
+it.concurrent('close during a build leaves no snapshot or temporary file, however late the source answers', () => withCase(async ({ temporary, open, instrumented, children }) => {
+  const root = await temporary(); const corpus = sharedCorpus; const home = join(root, 'home');
   await configure(home, corpus.profiles);
   const seams = instrumented(); seams.hold();
   const runtime = await open(home, seams.git);
@@ -257,14 +314,15 @@ it('close during a build leaves no snapshot or temporary file, however late the 
   expect(await snapshots(home)).toEqual([]);
   expect(await runtime.call('listSources', [])).toMatchObject({ ok: false, error: { code: 'unavailable' } });
   expect(await runtime.admin('status', {})).toEqual({ ok: false, kind: 'unavailable' });
-  await sleep(250);
+  await Promise.all(children.map(child => child.closed));
+  await sleep(40);
   expect(await snapshots(home)).toEqual([]);
   await runtime.close(); // idempotent
-});
+}));
 
-it('close at any moment of a build is final: the index directory never changes after close resolves', async () => {
-  const root = await temporary(); const corpus = buildCorpus(join(root, 'corpus'));
-  for (const delay of [0, 2, 8, 20, 45, 80, 140]) {
+it.concurrent('close at any moment of a build is final: the index directory never changes after close resolves', () => withCase(async ({ temporary, open, instrumented }) => {
+  const root = await temporary(); const corpus = sharedCorpus;
+  await Promise.all([0, 2, 8, 20, 45, 80, 140].map(async delay => {
     const home = join(root, `home-${delay}`);
     await configure(home, corpus.profiles);
     const runtime = await open(home, instrumented().git);
@@ -274,5 +332,5 @@ it('close at any moment of a build is final: the index directory never changes a
     expect(settledFiles.filter(name => name.endsWith('.new')), `delay ${delay}`).toEqual([]);
     await sleep(150);
     expect(await readdir(indexDir(home)), `delay ${delay}`).toEqual(settledFiles);
-  }
-});
+  }));
+}));

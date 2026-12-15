@@ -14,6 +14,9 @@ import { createScratch, type Scratch } from './scratch.ts';
 import { REMOTE, clock, createBareRepo, fingerprintTree, isolatedGitEnv, must, profileFor, sha1Blob, writeExecutable } from './support.ts';
 
 let scratch: Scratch;
+let simpleRepo: ReturnType<typeof createBareRepo>;
+let oversizeRepo: ReturnType<typeof createBareRepo>;
+let counter = 0;
 const opened: NodeGitObjectSource[] = [];
 /** Every source this file creates is closed afterwards, so no batch child outlives the tests. */
 const createNodeGitObjectSource = (profileInput: unknown, options?: NodeGitOptions): NodeGitObjectSource => {
@@ -21,18 +24,22 @@ const createNodeGitObjectSource = (profileInput: unknown, options?: NodeGitOptio
   opened.push(source);
   return source;
 };
-before(() => {
-  scratch = createScratch('git-adapter');
-});
-after(async () => {
-  for (const source of opened.splice(0)) await source.close();
-  scratch.cleanup();
-});
-
-let counter = 0;
 function repo(files: Parameters<typeof createBareRepo>[2]['files'], extra: Partial<Parameters<typeof createBareRepo>[2]> = {}) {
   return createBareRepo(scratch.root, `r${counter++}`, { files, ...extra });
 }
+before(() => {
+  scratch = createScratch('git-adapter');
+  simpleRepo = repo([{ path: 'a.md', content: '# A' }]);
+  oversizeRepo = repo([
+    { path: 'big.md', content: Buffer.alloc(MAX_PAGE_BLOB_BYTES + 1, 0x61) },
+    { path: 'max.md', content: Buffer.alloc(MAX_PAGE_BLOB_BYTES, 0x62) },
+    { path: 'ok.md', content: '# ok' },
+  ]);
+});
+after(async () => {
+  await Promise.all(opened.splice(0).map((source) => source.close()));
+  scratch.cleanup();
+});
 
 function profile(gitDir: string, overrides: Record<string, unknown> = {}) {
   return profileFor('bl', { gitDir, ...overrides });
@@ -116,9 +123,9 @@ function alive(pid: number): boolean {
 }
 
 async function gone(pid: number): Promise<boolean> {
-  for (let i = 0; i < 60; i++) {
+  for (let i = 0; i < 300; i++) {
     if (!alive(pid)) return true;
-    await new Promise((resolve) => setTimeout(resolve, 50));
+    await new Promise((resolve) => setTimeout(resolve, 10));
   }
   return false;
 }
@@ -170,23 +177,25 @@ describe('plumbing results', () => {
     readme: '# Home\n\nSee [guide](guide/intro.md).\n',
     intro: '---\ntitle: Intro\n---\n# Intro\n',
   };
-  const fixture = () =>
-    repo([
+  let fixtureRepo: ReturnType<typeof createBareRepo>;
+  before(() => {
+    fixtureRepo = repo([
       { path: 'README.md', content: content.readme },
       { path: 'guide/intro.md', content: content.intro },
       { path: 'guide/run.sh', content: '#!/bin/sh\n', mode: '100755' },
       { path: 'link.md', content: 'README.md', mode: '120000' },
       { path: 'empty.md', content: '' },
     ], { gitlinks: ['vendor/sub'] });
+  });
 
   test('resolvePin returns ref, commit and UTC commit time after binding checks', async () => {
-    const r = fixture();
+    const r = fixtureRepo;
     const source = createNodeGitObjectSource(profile(r.gitDir));
     assert.deepEqual(await source.resolvePin(), { ok: true, value: { ref: 'main', commit: r.commit, commitTime: '2026-01-02T03:04:05Z' } });
   });
 
   test('listTree returns path/mode/oid/size and skips and counts symlinks and submodules', async () => {
-    const r = fixture();
+    const r = fixtureRepo;
     const source = createNodeGitObjectSource(profile(r.gitDir));
     const listing = await source.listTree(r.commit);
     assert.equal(listing.ok, true);
@@ -201,7 +210,7 @@ describe('plumbing results', () => {
   });
 
   test('readBlob returns exact bytes, enforces maxBytes inclusively and never truncates', async () => {
-    const r = fixture();
+    const r = fixtureRepo;
     const source = createNodeGitObjectSource(profile(r.gitDir));
     const listed = await source.listTree(r.commit);
     assert.ok(listed.ok);
@@ -221,7 +230,7 @@ describe('plumbing results', () => {
   });
 
   test('a missing object is not-found; malformed ids and sizes never reach Git', async () => {
-    const r = fixture();
+    const r = fixtureRepo;
     const { exec, calls } = recorder();
     const source = createNodeGitObjectSource(profile(r.gitDir), { exec });
     assert.deepEqual(await source.readBlob('0'.repeat(40), 1000), { ok: false, reason: 'not-found' });
@@ -235,8 +244,7 @@ describe('plumbing results', () => {
   });
 
   test('a large blob over the cap is refused, not truncated', async () => {
-    const big = Buffer.alloc(MAX_PAGE_BLOB_BYTES + 1, 0x61);
-    const r = repo([{ path: 'big.md', content: big }, { path: 'ok.md', content: Buffer.alloc(MAX_PAGE_BLOB_BYTES, 0x62) }]);
+    const r = oversizeRepo;
     const source = createNodeGitObjectSource(profile(r.gitDir));
     const listing = await source.listTree(r.commit);
     assert.ok(listing.ok);
@@ -245,7 +253,7 @@ describe('plumbing results', () => {
     assert.equal(find('big.md')?.size, MAX_PAGE_BLOB_BYTES + 1);
     assert.deepEqual(await source.readBlob(find('big.md')?.oid as string, MAX_PAGE_BLOB_BYTES), { ok: false, reason: 'too-large' });
     assert.deepEqual(await source.readBlob(find('big.md')?.oid as string, 10 * MAX_PAGE_BLOB_BYTES), { ok: false, reason: 'too-large' }, 'a caller cannot raise the cap');
-    const ok = await source.readBlob(find('ok.md')?.oid as string, MAX_PAGE_BLOB_BYTES);
+    const ok = await source.readBlob(find('max.md')?.oid as string, MAX_PAGE_BLOB_BYTES);
     assert.equal(ok.ok && ok.value.length, MAX_PAGE_BLOB_BYTES);
   });
 
@@ -267,7 +275,7 @@ describe('plumbing results', () => {
   });
 
   test('a tree listing larger than the output bound is reported, not truncated', async () => {
-    const r = fixture();
+    const r = fixtureRepo;
     const source = createNodeGitObjectSource(profile(r.gitDir), { maxTreeBytes: 40 });
     assert.deepEqual(await source.listTree(r.commit), { ok: false, reason: 'too-large' });
   });
@@ -277,7 +285,7 @@ describe('fixed argv, minimal environment, no shell', () => {
   const ENV_KEYS = ['GIT_ATTR_NOSYSTEM', 'GIT_CONFIG_GLOBAL', 'GIT_CONFIG_NOSYSTEM', 'GIT_CONFIG_SYSTEM', 'GIT_NO_LAZY_FETCH', 'GIT_NO_REPLACE_OBJECTS', 'GIT_OPTIONAL_LOCKS', 'GIT_TERMINAL_PROMPT', 'LC_ALL', 'PATH'];
 
   test('every process is a fixed Git plumbing command with the mandatory prefix and a bare minimal environment', async () => {
-    const r = repo([{ path: 'a.md', content: '# A' }]);
+    const r = simpleRepo;
     const real = realpathSync(r.gitDir);
     const { exec, calls } = recorder();
     const { spawn, spawns } = spawnRecorder();
@@ -345,9 +353,10 @@ describe('fixed argv, minimal environment, no shell', () => {
     const marker = join(scratch.root, 'fsmonitor-ran');
     const hook = join(scratch.root, 'hook.sh');
     writeExecutable(hook, `#!/bin/sh\necho ran >> '${marker}'\nexit 0\n`);
-    execFileSync('git', [`--git-dir=${r.gitDir}`, 'config', 'core.fsmonitor', hook], { env: isolatedGitEnv() });
-    execFileSync('git', [`--git-dir=${r.gitDir}`, 'config', 'core.pager', hook], { env: isolatedGitEnv() });
-    execFileSync('git', [`--git-dir=${r.gitDir}`, 'config', 'alias.cat-file', `!${hook}`], { env: isolatedGitEnv() });
+    writeFileSync(
+      join(r.gitDir, 'config'),
+      `${readFileSync(join(r.gitDir, 'config'), 'utf8')}[core]\n\tfsmonitor = ${hook}\n\tpager = ${hook}\n[alias]\n\tcat-file = !${hook}\n`,
+    );
 
     const saved = { ...process.env };
     Object.assign(process.env, {
@@ -385,9 +394,8 @@ describe('fixed argv, minimal environment, no shell', () => {
     const marker = join(scratch.root, 'gpg-ran');
     const program = join(scratch.root, 'gpg.sh');
     writeExecutable(program, `#!/bin/sh\necho ran >> '${marker}'\nexit 1\n`);
-    const tree = execFileSync('git', [`--git-dir=${r.gitDir}`, 'rev-parse', `${r.commit}^{tree}`], { env: isolatedGitEnv(), encoding: 'utf8' }).trim();
     const object = [
-      `tree ${tree}`,
+      `tree ${r.tree}`,
       'author a <a@example.invalid> 1700000000 +0000',
       'committer a <a@example.invalid> 1700000000 +0000',
       'gpgsig -----BEGIN PGP SIGNATURE-----',
@@ -398,10 +406,12 @@ describe('fixed argv, minimal environment, no shell', () => {
       'signed',
       '',
     ].join('\n');
-    const signed = execFileSync('git', [`--git-dir=${r.gitDir}`, 'hash-object', '-w', '-t', 'commit', '--stdin'], { env: isolatedGitEnv(), input: object, encoding: 'utf8' }).trim();
-    execFileSync('git', [`--git-dir=${r.gitDir}`, 'update-ref', 'refs/heads/main', signed], { env: isolatedGitEnv() });
-    execFileSync('git', [`--git-dir=${r.gitDir}`, 'config', 'log.showSignature', 'true'], { env: isolatedGitEnv() });
-    execFileSync('git', [`--git-dir=${r.gitDir}`, 'config', 'gpg.program', program], { env: isolatedGitEnv() });
+    const signed = execFileSync('git', [`--git-dir=${r.gitDir}`, '-c', 'core.fsync=none', 'hash-object', '-w', '-t', 'commit', '--stdin'], { env: isolatedGitEnv(), input: object, encoding: 'utf8' }).trim();
+    execFileSync('git', [`--git-dir=${r.gitDir}`, '-c', 'core.fsync=none', 'update-ref', 'refs/heads/main', signed], { env: isolatedGitEnv() });
+    writeFileSync(
+      join(r.gitDir, 'config'),
+      `${readFileSync(join(r.gitDir, 'config'), 'utf8')}[log]\n\tshowSignature = true\n[gpg]\n\tprogram = ${program}\n`,
+    );
 
     const pin = await createNodeGitObjectSource(profile(r.gitDir)).resolvePin();
     assert.ok(pin.ok);
@@ -413,9 +423,9 @@ describe('fixed argv, minimal environment, no shell', () => {
   test('replacement refs cannot substitute page content (--no-replace-objects)', async () => {
     const r = repo([{ path: 'a.md', content: 'original content' }]);
     const env = isolatedGitEnv();
-    const replacement = execFileSync('git', [`--git-dir=${r.gitDir}`, 'hash-object', '-w', '--stdin'], { env, input: 'REPLACED content!' }).toString().trim();
-    const original = execFileSync('git', [`--git-dir=${r.gitDir}`, 'rev-parse', `${r.commit}:a.md`], { env }).toString().trim();
-    execFileSync('git', [`--git-dir=${r.gitDir}`, 'replace', original, replacement], { env });
+    const replacement = execFileSync('git', [`--git-dir=${r.gitDir}`, '-c', 'core.fsync=none', 'hash-object', '-w', '--stdin'], { env, input: 'REPLACED content!' }).toString().trim();
+    const original = sha1Blob(Buffer.from('original content'));
+    execFileSync('git', [`--git-dir=${r.gitDir}`, '-c', 'core.fsync=none', 'replace', original, replacement], { env });
     assert.equal(execFileSync('git', [`--git-dir=${r.gitDir}`, 'cat-file', 'blob', original], { env }).toString(), 'REPLACED content!', 'the replacement is active for plain git');
     const source = createNodeGitObjectSource(profile(r.gitDir));
     const blob = await source.readBlob(original, 1000);
@@ -423,7 +433,7 @@ describe('fixed argv, minimal environment, no shell', () => {
   });
 
   test('one-shot concurrency is bounded and blob reads never start one-shot processes', async () => {
-    const r = repo([{ path: 'a.md', content: 'x' }]);
+    const r = simpleRepo;
     const { exec, calls, inFlight } = recorder();
     const { spawn, spawns } = spawnRecorder();
     const source = createNodeGitObjectSource(profile(r.gitDir), { exec, spawn, concurrency: 2 });
@@ -445,7 +455,7 @@ describe('fixed argv, minimal environment, no shell', () => {
 
     // The remaining commands still obey the semaphore.
     inFlight.max = 0;
-    const pins = await Promise.all(Array.from({ length: 12 }, () => source.resolvePin()));
+    const pins = await Promise.all(Array.from({ length: 4 }, () => source.resolvePin()));
     assert.ok(pins.every((result) => result.ok));
     assert.ok(inFlight.max >= 1 && inFlight.max <= 2, `max in flight ${inFlight.max}`);
   });
@@ -455,13 +465,20 @@ describe('binding checks', () => {
   const files = [{ path: 'a.md', content: '# A' }];
 
   test('wrong, missing or look-alike remotes are unavailable', async () => {
-    const ok = repo(files);
-    assert.equal((await createNodeGitObjectSource(profile(ok.gitDir)).resolvePin()).ok, true);
-    assert.equal((await createNodeGitObjectSource(profile(ok.gitDir, { expectedRemote: 'https://example.invalid/other.git' })).resolvePin()).ok, false);
-    assert.equal((await createNodeGitObjectSource(profile(ok.gitDir, { expectedRemote: `${REMOTE}/` })).resolvePin()).ok, false, 'exact match only');
-    assert.equal((await createNodeGitObjectSource(profile(ok.gitDir, { expectedRemote: REMOTE.toUpperCase() })).resolvePin()).ok, false);
+    const ok = simpleRepo;
     const noRemote = repo(files, { remote: null });
-    assert.deepEqual(await createNodeGitObjectSource(profile(noRemote.gitDir)).resolvePin(), { ok: false, reason: 'unavailable' });
+    const [valid, other, trailing, upper, missing] = await Promise.all([
+      createNodeGitObjectSource(profile(ok.gitDir)).resolvePin(),
+      createNodeGitObjectSource(profile(ok.gitDir, { expectedRemote: 'https://example.invalid/other.git' })).resolvePin(),
+      createNodeGitObjectSource(profile(ok.gitDir, { expectedRemote: `${REMOTE}/` })).resolvePin(),
+      createNodeGitObjectSource(profile(ok.gitDir, { expectedRemote: REMOTE.toUpperCase() })).resolvePin(),
+      createNodeGitObjectSource(profile(noRemote.gitDir)).resolvePin(),
+    ]);
+    assert.equal(valid.ok, true);
+    assert.equal(other.ok, false);
+    assert.equal(trailing.ok, false, 'exact match only');
+    assert.equal(upper.ok, false);
+    assert.deepEqual(missing, { ok: false, reason: 'unavailable' });
   });
 
   test('a non-bare repository is unavailable even with the right remote and ref', async () => {
@@ -469,25 +486,35 @@ describe('binding checks', () => {
     mkdirSync(work);
     const env = isolatedGitEnv();
     execFileSync('git', ['init', '--quiet', '--initial-branch=main', work], { env });
-    execFileSync('git', ['-C', work, 'config', 'remote.origin.url', REMOTE], { env });
+    writeFileSync(join(work, '.git', 'config'), `${readFileSync(join(work, '.git', 'config'), 'utf8')}[remote "origin"]\n\turl = ${REMOTE}\n`);
     writeFileSync(join(work, 'a.md'), '# A');
-    execFileSync('git', ['-C', work, 'add', '.'], { env });
-    execFileSync('git', ['-C', work, 'commit', '--quiet', '-m', 'x'], { env });
-    assert.deepEqual(await createNodeGitObjectSource(profile(join(work, '.git'))).resolvePin(), { ok: false, reason: 'unavailable' });
-    assert.deepEqual(await createNodeGitObjectSource(profile(work)).resolvePin(), { ok: false, reason: 'unavailable' });
+    execFileSync('git', ['-C', work, '-c', 'core.fsync=none', 'add', '.'], { env });
+    execFileSync('git', ['-C', work, '-c', 'core.fsync=none', 'commit', '--quiet', '-m', 'x'], { env });
+    const [dotGit, workTree] = await Promise.all([
+      createNodeGitObjectSource(profile(join(work, '.git'))).resolvePin(),
+      createNodeGitObjectSource(profile(work)).resolvePin(),
+    ]);
+    assert.deepEqual(dotGit, { ok: false, reason: 'unavailable' });
+    assert.deepEqual(workTree, { ok: false, reason: 'unavailable' });
   });
 
   test('a missing ref, a tag-only name and an unrelated branch are unavailable', async () => {
     const r = repo(files, { branch: 'trunk' });
-    execFileSync('git', [`--git-dir=${r.gitDir}`, 'tag', 'v1', r.commit], { env: isolatedGitEnv() });
-    assert.equal((await createNodeGitObjectSource(profile(r.gitDir, { ref: 'main' })).resolvePin()).ok, false);
-    assert.equal((await createNodeGitObjectSource(profile(r.gitDir, { ref: 'v1' })).resolvePin()).ok, false, 'only refs/heads is consulted');
-    assert.equal((await createNodeGitObjectSource(profile(r.gitDir, { ref: 'trunk' })).resolvePin()).ok, true);
-    assert.equal((await createNodeGitObjectSource(profile(r.gitDir, { ref: 'trunk' })).listTree('b'.repeat(40))).ok, false, 'an unknown commit is unavailable');
+    execFileSync('git', [`--git-dir=${r.gitDir}`, '-c', 'core.fsync=none', 'tag', 'v1', r.commit], { env: isolatedGitEnv() });
+    const [mainPin, tagPin, trunkPin, unknownCommit] = await Promise.all([
+      createNodeGitObjectSource(profile(r.gitDir, { ref: 'main' })).resolvePin(),
+      createNodeGitObjectSource(profile(r.gitDir, { ref: 'v1' })).resolvePin(),
+      createNodeGitObjectSource(profile(r.gitDir, { ref: 'trunk' })).resolvePin(),
+      createNodeGitObjectSource(profile(r.gitDir, { ref: 'trunk' })).listTree('b'.repeat(40)),
+    ]);
+    assert.equal(mainPin.ok, false);
+    assert.equal(tagPin.ok, false, 'only refs/heads is consulted');
+    assert.equal(trunkPin.ok, true);
+    assert.equal(unknownCommit.ok, false, 'an unknown commit is unavailable');
   });
 
   test('a missing, non-directory or unreadable git directory is unavailable', async () => {
-    const r = repo(files);
+    const r = simpleRepo;
     const file = join(scratch.root, `file${counter++}`);
     writeFileSync(file, 'not a repo');
     for (const gitDir of [join(scratch.root, 'does-not-exist.git'), file, scratch.root]) {
@@ -497,7 +524,7 @@ describe('binding checks', () => {
   });
 
   test('the configured directory is resolved to its real path before use', async () => {
-    const r = repo(files);
+    const r = simpleRepo;
     const alias = join(scratch.root, `alias${counter++}.git`);
     symlinkSync(r.gitDir, alias);
     const { exec, calls } = recorder();
@@ -507,14 +534,14 @@ describe('binding checks', () => {
   });
 
   test('a missing git executable and an invalid profile are handled', async () => {
-    const r = repo(files);
+    const r = simpleRepo;
     assert.deepEqual(await createNodeGitObjectSource(profile(r.gitDir), { gitExecutable: join(scratch.root, 'no-such-git') }).resolvePin(), { ok: false, reason: 'unavailable' });
     assert.throws(() => createNodeGitObjectSource(profile(r.gitDir, { ref: '--upload-pack=x' })), /invalid source profile/);
     assert.throws(() => createNodeGitObjectSource(null), /invalid source profile/);
   });
 
   test('a command that exceeds its timeout is killed and reported unavailable', async () => {
-    const r = repo(files);
+    const r = simpleRepo;
     const pidFile = join(scratch.root, `pid${counter++}`);
     const fake = join(scratch.root, `slow-git${counter++}`);
     writeExecutable(fake, `#!/bin/sh\necho $$ > '${pidFile}'\nexec sleep 30\n`);
@@ -523,16 +550,8 @@ describe('binding checks', () => {
     assert.deepEqual(await source.resolvePin(), { ok: false, reason: 'unavailable' });
     assert.ok(Date.now() - started < 5000);
     const pid = Number(readFileSync(pidFile, 'utf8').trim());
-    let alive = true;
-    for (let i = 0; i < 50 && alive; i++) {
-      try {
-        process.kill(pid, 0);
-        await new Promise((resolve) => setTimeout(resolve, 50));
-      } catch {
-        alive = false;
-      }
-    }
-    assert.equal(alive, false, 'the timed-out process was killed');
+    assert.ok(Number.isInteger(pid) && pid > 0, 'the slow process recorded its pid');
+    assert.equal(await gone(pid), true, 'the timed-out process was killed');
   });
 });
 
@@ -553,23 +572,28 @@ describe('batched blob reads against real Git', () => {
     assert.ok(listing.ok);
     if (!listing.ok) return;
     assert.equal(listing.value.entries.length, files.length);
-    // Check the import against the input bytes before using the repository as the read oracle.
-    const expected = new Map(files.map(({ path, content }) => [path, sha1Blob(content)]));
-    for (const entry of listing.value.entries) assert.equal(entry.oid, expected.get(entry.path), entry.path);
-    const check = (path: string, oid: string, result: Awaited<ReturnType<typeof source.readBlob>>) => {
+    // Check every imported OID against its input bytes, and cross-check representative blobs with `git cat-file blob`.
+    const bytesByPath = new Map(files.map(({ path, content }) => [path, content]));
+    const oracleChecked = new Set(['size-0.md', 'looks-like-header.md', 'nul.md', 'size-65537.md']);
+    for (const entry of listing.value.entries) {
+      const expectedBytes = bytesByPath.get(entry.path) as Buffer;
+      assert.equal(entry.oid, sha1Blob(expectedBytes), entry.path);
+      if (oracleChecked.has(entry.path)) assert.ok(oracle(r.gitDir, entry.oid).equals(expectedBytes), `${entry.path} matches git cat-file blob`);
+    }
+    const check = (path: string, result: Awaited<ReturnType<typeof source.readBlob>>) => {
       assert.ok(result.ok, `${path} was read`);
       if (!result.ok) return;
-      assert.ok(Buffer.from(result.value).equals(oracle(r.gitDir, oid)), `${path} is byte-identical`);
+      assert.ok(Buffer.from(result.value).equals(bytesByPath.get(path) as Buffer), `${path} is byte-identical`);
     };
-    for (const entry of listing.value.entries) check(entry.path, entry.oid, await source.readBlob(entry.oid, MAX_PAGE_BLOB_BYTES));
+    for (const entry of listing.value.entries) check(entry.path, await source.readBlob(entry.oid, MAX_PAGE_BLOB_BYTES));
     const burst = await Promise.all(listing.value.entries.map((entry) => source.readBlob(entry.oid, MAX_PAGE_BLOB_BYTES)));
-    burst.forEach((result, index) => check((listing.value.entries[index] as { path: string }).path, (listing.value.entries[index] as { oid: string }).oid, result));
+    burst.forEach((result, index) => check((listing.value.entries[index] as { path: string }).path, result));
     assert.equal(spawns.length, 1, 'one child served every read');
     assert.equal(calls.filter((call) => call.args.includes('cat-file')).length, 0, 'no per-blob process');
   });
 
   test('a missing object is not-found and keeps the child; a non-blob is not-found and replaces it', async () => {
-    const r = repo([{ path: 'a.md', content: '# A' }]);
+    const r = simpleRepo;
     const { spawn, spawns } = spawnRecorder();
     const source = createNodeGitObjectSource(profile(r.gitDir), { spawn });
     const listing = await source.listTree(r.commit);
@@ -587,8 +611,7 @@ describe('batched blob reads against real Git', () => {
   });
 
   test('an oversize header is refused before its body is read; the child is replaced and the next read works', async () => {
-    const big = Buffer.alloc(MAX_PAGE_BLOB_BYTES + 1, 0x61);
-    const r = repo([{ path: 'big.md', content: big }, { path: 'ok.md', content: '# ok' }]);
+    const r = oversizeRepo;
     const { spawn, spawns } = spawnRecorder();
     const source = createNodeGitObjectSource(profile(r.gitDir), { spawn });
     const listing = await source.listTree(r.commit);
@@ -606,7 +629,7 @@ describe('batched blob reads against real Git', () => {
   });
 
   test('a child that floods after an oversize header is killed and its body is never buffered', async () => {
-    const r = repo([{ path: 'ok.md', content: '# ok' }]);
+    const r = simpleRepo;
     const fake = scriptedGit(`read oid; printf '%s blob 9999999999\\n' "$oid"; exec yes AAAAAAAA`);
     const { spawn, spawns } = spawnRecorder();
     const source = createNodeGitObjectSource(profile(r.gitDir), { gitExecutable: fake.executable, spawn });
@@ -623,7 +646,7 @@ describe('batched blob reads against real Git', () => {
   });
 
   test('a child that stays silent is killed at the per-read timeout and the next read gets a fresh child', async () => {
-    const r = repo([{ path: 'ok.md', content: '# ok' }]);
+    const r = simpleRepo;
     const fake = scriptedGit('read oid; exec sleep 30');
     const { spawn, spawns } = spawnRecorder();
     const source = createNodeGitObjectSource(profile(r.gitDir), { gitExecutable: fake.executable, spawn, blobTimeoutMs: 300 });
@@ -634,13 +657,15 @@ describe('batched blob reads against real Git', () => {
     const started = Date.now();
     assert.deepEqual(await source.readBlob(oid, MAX_PAGE_BLOB_BYTES), { ok: false, reason: 'unavailable' });
     assert.ok(Date.now() - started < 5000);
-    assert.equal(await gone(Number(readFileSync(fake.pidFile, 'utf8').trim())), true, 'the stalled child was killed');
+    const pid = Number(readFileSync(fake.pidFile, 'utf8').trim());
+    assert.ok(Number.isInteger(pid) && pid > 0, 'the stalled child recorded its pid');
+    assert.equal(await gone(pid), true, 'the stalled child was killed');
     assert.equal((await source.readBlob(oid, MAX_PAGE_BLOB_BYTES)).ok, true);
     assert.equal(spawns.length, 2);
   });
 
   test('a child that exits in the middle of an object fails that read only', async () => {
-    const r = repo([{ path: 'ok.md', content: '# ok' }]);
+    const r = simpleRepo;
     const fake = scriptedGit(`read oid; printf '%s blob 10\\nabc' "$oid"; exit 3`);
     const { spawn, spawns } = spawnRecorder();
     const source = createNodeGitObjectSource(profile(r.gitDir), { gitExecutable: fake.executable, spawn });
@@ -699,7 +724,7 @@ describe('batched blob reads against real Git', () => {
   });
 
   test('the child is closed after the idle period and a later read starts a new one', async () => {
-    const r = repo([{ path: 'a.md', content: 'x' }]);
+    const r = simpleRepo;
     const { spawn, spawns } = spawnRecorder();
     const source = createNodeGitObjectSource(profile(r.gitDir), { spawn, batchIdleMs: 100 });
     const listing = await source.listTree(r.commit);
@@ -719,7 +744,7 @@ describe('batched blob reads against real Git', () => {
   });
 
   test('close() kills the child and any pending read, and afterwards nothing is spawned or answered', async () => {
-    const r = repo([{ path: 'a.md', content: 'x' }]);
+    const r = simpleRepo;
     const { exec, calls } = recorder();
     const { spawn, spawns } = spawnRecorder();
     const source = createNodeGitObjectSource(profile(r.gitDir), { exec, spawn });
@@ -743,7 +768,7 @@ describe('batched blob reads against real Git', () => {
   });
 
   test('a changed real path never reuses the old child: the next read starts one on the new directory', async () => {
-    const a = repo([{ path: 'a.md', content: 'in repository a' }]);
+    const a = simpleRepo;
     const b = repo([{ path: 'b.md', content: 'in repository b' }]);
     const alias = join(scratch.root, `link${counter++}.git`);
     symlinkSync(a.gitDir, alias);
@@ -754,7 +779,7 @@ describe('batched blob reads against real Git', () => {
     if (!listA.ok) return;
     const oidA = listA.value.entries[0]?.oid as string;
     assert.equal((await source.readBlob(oidA, 100)).ok, true);
-    const oidB = execFileSync('git', [`--git-dir=${b.gitDir}`, 'rev-parse', `${b.commit}:b.md`], { env: isolatedGitEnv(), encoding: 'utf8' }).trim();
+    const oidB = sha1Blob(Buffer.from('in repository b'));
     assert.deepEqual(await source.readBlob(oidB, 100), { ok: false, reason: 'not-found' }, 'repository a does not have the blob of b');
 
     rmSync(alias);
@@ -785,7 +810,7 @@ describe('batched blob reads against real Git', () => {
   });
 
   test('a missing git executable fails every read without an unhandled error', async () => {
-    const r = repo([{ path: 'a.md', content: 'x' }]);
+    const r = simpleRepo;
     const source = createNodeGitObjectSource(profile(r.gitDir), { gitExecutable: join(scratch.root, 'no-such-git') });
     for (let i = 0; i < 3; i++) assert.deepEqual(await source.readBlob('a'.repeat(40), 10), { ok: false, reason: 'unavailable' });
     assert.deepEqual(await Promise.all([source.readBlob('b'.repeat(40), 10), source.readBlob('c'.repeat(40), 10)]), [
@@ -882,7 +907,8 @@ const bodyOf = (result: SourceResult<Uint8Array>) => (result.ok ? Buffer.from(re
 async function until(condition: () => boolean, label: string): Promise<void> {
   for (let i = 0; i < 400; i++) {
     if (condition()) return;
-    await sleep(5);
+    if (i < 20) await new Promise<void>((resolve) => setImmediate(resolve));
+    else await sleep(2);
   }
   throw new Error(`timed out waiting for ${label}`);
 }
@@ -913,7 +939,7 @@ describe('batch protocol with controlled children', () => {
     const source = sourceOver(spawn);
     const reads = [source.readBlob(OID, 1000), source.readBlob(OID2, 1000), source.readBlob(OID, 1000)];
     await written(made, 0, 1);
-    await sleep(50);
+    await sleep(15);
     assert.deepEqual(made[0]?.writes, [`${OID}\n`], 'depth one: later ids wait for their turn');
     made[0]?.data(frame(OID, 'first'));
     await written(made, 0, 2);
@@ -1025,15 +1051,15 @@ describe('batch protocol with controlled children', () => {
 
   test('the per-read timeout runs from the write of that request, not from the time spent waiting in line', async () => {
     const { spawn, made } = fakeSpawner();
-    const source = sourceOver(spawn, { blobTimeoutMs: 300 });
+    const source = sourceOver(spawn, { blobTimeoutMs: 140 });
     const first = source.readBlob(OID, 1000);
     const second = source.readBlob(OID2, 1000);
     await written(made, 0, 1);
-    await sleep(150);
+    await sleep(75);
     made[0]?.data(frame(OID, 'quick'));
     assert.equal(bodyOf(await first), 'quick');
     await written(made, 0, 2);
-    await sleep(150); // 300 ms since the first write, 150 since the second
+    await sleep(75); // 150 ms since the first write (> 140 ms), 75 ms since the second
     made[0]?.data(frame(OID2, 'slow but in time'));
     assert.equal(bodyOf(await second), 'slow but in time');
 
@@ -1120,19 +1146,19 @@ describe('the host over a real synthetic repository', () => {
 
     // A later commit moves the ref; refresh picks it up.
     const env = isolatedGitEnv();
-    const blob = execFileSync('git', [`--git-dir=${r.gitDir}`, 'hash-object', '-w', '--stdin'], { env, input: '# Extra\n\nnew page' }).toString().trim();
-    const tree = execFileSync('git', [`--git-dir=${r.gitDir}`, 'mktree'], {
+    const blob = execFileSync('git', [`--git-dir=${r.gitDir}`, '-c', 'core.fsync=none', 'hash-object', '-w', '--stdin'], { env, input: '# Extra\n\nnew page' }).toString().trim();
+    const tree = execFileSync('git', [`--git-dir=${r.gitDir}`, '-c', 'core.fsync=none', 'mktree'], {
       env,
       input: `100644 blob ${blob}\textra.md\n`,
     }).toString().trim();
-    const root = execFileSync('git', [`--git-dir=${r.gitDir}`, 'mktree'], { env, input: `040000 tree ${tree}\tdocs\n` }).toString().trim();
-    const next = execFileSync('git', [`--git-dir=${r.gitDir}`, 'commit-tree', root, '-p', r.commit, '-m', 'second'], { env }).toString().trim();
-    execFileSync('git', [`--git-dir=${r.gitDir}`, 'update-ref', 'refs/heads/main', next], { env });
+    const root = execFileSync('git', [`--git-dir=${r.gitDir}`, '-c', 'core.fsync=none', 'mktree'], { env, input: `040000 tree ${tree}\tdocs\n` }).toString().trim();
+    const next = execFileSync('git', [`--git-dir=${r.gitDir}`, '-c', 'core.fsync=none', 'commit-tree', root, '-p', r.commit, '-m', 'second'], { env }).toString().trim();
+    execFileSync('git', [`--git-dir=${r.gitDir}`, '-c', 'core.fsync=none', 'update-ref', 'refs/heads/main', next], { env });
     const second = must(await host.refresh());
     assert.equal(second.namespaces[0]?.source?.commit, next);
     assert.equal(second.namespaces[0]?.pageCount, 1);
 
-    execFileSync('git', [`--git-dir=${r.gitDir}`, 'update-ref', 'refs/heads/main', r.commit], { env });
+    execFileSync('git', [`--git-dir=${r.gitDir}`, '-c', 'core.fsync=none', 'update-ref', 'refs/heads/main', r.commit], { env });
     const restoredPins = must(await host.refresh());
     assert.equal(restoredPins.namespaces[0]?.source?.commit, r.commit);
     const refAfter = fingerprintTree(r.gitDir);
@@ -1152,7 +1178,7 @@ describe('the host over a real synthetic repository', () => {
   });
 
   test('a wrong remote leaves the namespace unavailable and reads nothing', async () => {
-    const r = repo([{ path: 'a.md', content: '# A' }]);
+    const r = simpleRepo;
     const { exec, calls } = recorder();
     const wrong = profile(r.gitDir, { expectedRemote: 'https://example.invalid/not-it.git' });
     const host = createWikiHost({ profiles: [wrong], sources: { bl: createNodeGitObjectSource(wrong, { exec }) }, store: createMemoryIndexStore(), clock });

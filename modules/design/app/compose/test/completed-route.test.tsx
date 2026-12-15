@@ -53,7 +53,10 @@ async function prepareThread() {
         desktop={{ platform: 'desktop', versions: { electron: null } }} />;
     }
     let view!: ReturnType<typeof render>;
-    await act(async () => { view = render(<App />); });
+    await act(async () => {
+      view = render(<App />);
+      for (let i = 0; i < 5; i += 1) await new Promise((resolve) => setTimeout(resolve, 0));
+    });
     return () => { view.unmount(); designDeactivate(); };
   }
 
@@ -84,7 +87,10 @@ async function prepareThread() {
   expect(await read()).toMatchObject({ draft: { destination: { kind: 'unassigned' } }, packets: [], sends: [] });
   expect(memory.writes()).toBe(writes);
 
-  await act(async () => { fireEvent.click(dialog.getByRole('button', { name: 'Prepare in Runs' })); });
+  await act(async () => {
+    fireEvent.click(dialog.getByRole('button', { name: 'Prepare in Runs' }));
+    for (let i = 0; i < 5; i += 1) await new Promise((resolve) => setTimeout(resolve, 0));
+  });
   const panel = within(await screen.findByRole('region', { name: 'Send request' }));
   const destinationId = host.thread.delivery.prefix + '00';
   const label = 'Thread · Checkout · Shop · Studio';

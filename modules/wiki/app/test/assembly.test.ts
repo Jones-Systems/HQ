@@ -46,8 +46,8 @@ let a: Assembly;
 before(async () => {
   a = await assemble('assembly');
 });
-after(() => {
-  a?.cleanup();
+after(async () => {
+  await a?.cleanup();
   assert.throws(() => statSync(a.corpus.repos.bl.gitDir), 'the synthetic repositories are removed');
   assert.throws(() => statSync(a.corpus.repos.appdev.gitDir));
 });
