@@ -14,13 +14,29 @@ export async function startSocial(runtime, repo) {
     cwd: join(repo, 'services/social'), stdio: ['ignore', 'pipe', 'pipe'],
     env: { PATH: process.env.PATH, HOME: directory, TMPDIR: directory, PYTHONDONTWRITEBYTECODE: '1', PYTHONUNBUFFERED: '1' },
   });
-  child.stdout.on('data', data => { output = (output + data).slice(-4096); });
   child.stderr.on('data', data => { diagnostic = (diagnostic + data).slice(-4096); });
   runtime.own('Social outgoing requests', async () => { for (const active of pending) active.destroy(); });
-  const upstream = await until(() => {
-    if (child.exitCode !== null || child.signalCode !== null || child.launchError) throw new Error(`Social startup failed: ${diagnostic}`);
-    return /http:\/\/127\.0\.0\.1:\d+\//.exec(output)?.[0];
-  }, 'owned Social URL');
+  const upstream = await new Promise((resolve, reject) => {
+    let settled = false;
+    const done = (fn, value) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      child.off('close', onExit);
+      child.off('error', onExit);
+      fn(value);
+    };
+    const timer = setTimeout(() => done(reject, new Error('Timed out: owned Social URL')), 20000);
+    const onExit = () => done(reject, new Error(`Social startup failed: ${diagnostic}`));
+    child.stdout.on('data', data => {
+      output = (output + data).slice(-4096);
+      const match = /http:\/\/127\.0\.0\.1:\d+\//.exec(output)?.[0];
+      if (match) done(resolve, match);
+    });
+    child.once('close', onExit);
+    child.once('error', onExit);
+    if (child.exitCode !== null || child.signalCode !== null || child.launchError) onExit();
+  });
   async function state() {
     const response = await fetch(new URL('api/workspace', upstream), { signal: AbortSignal.timeout(5000) });
     assert.equal(response.status, 200);

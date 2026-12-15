@@ -3,7 +3,10 @@ import { access, mkdtemp, mkdir, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 
-export async function createRuntime(parent) {
+export const DEFAULT_TERM_GRACE_MS = 2000;
+
+export async function createRuntime(parent, { termGraceMs = DEFAULT_TERM_GRACE_MS } = {}) {
+  if (!Number.isSafeInteger(termGraceMs) || termGraceMs < 0) throw new Error('Invalid TERM grace');
   await mkdir(parent, { recursive: true });
   const root = await mkdtemp(join(parent, 'run-'));
   const children = new Set();
@@ -21,7 +24,7 @@ export async function createRuntime(parent) {
     if (!child.pid) { await child.done; children.delete(child); return; }
     signal('SIGTERM');
     let timer;
-    const grace = new Promise(resolve => { timer = setTimeout(resolve, 2000); });
+    const grace = new Promise(resolve => { timer = setTimeout(resolve, termGraceMs); });
     try {
       await Promise.race([child.done, grace]);
     } finally {
@@ -33,6 +36,7 @@ export async function createRuntime(parent) {
   }
   return {
     root,
+    termGraceMs,
     own,
     async listen(server) {
       const sockets = new Set();

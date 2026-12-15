@@ -26,6 +26,7 @@ function pixel(red = 255) {
     chunk('IEND', Buffer.alloc(0)),
   ]);
 }
+const defaultPixel = pixel();
 
 async function fixture(t) {
   const root = await fs.mkdtemp(join(await fs.realpath(tmpdir()), 'hq-producer-'));
@@ -215,8 +216,8 @@ test('bounds input sizes and reserves a reader file slot for the generated manif
   await fs.unlink(manifest);
   await fs.truncate(image, limits.pngBytes + 1);
   await assert.rejects(produceBuild(options), /limit/);
-  await fs.writeFile(image, pixel());
-  for (let n = 1; n < limits.files; n++) await fs.writeFile(join(input, n + '.png'), pixel());
+  await fs.writeFile(image, defaultPixel);
+  await Promise.all(Array.from({ length: limits.files - 1 }, (_, i) => fs.writeFile(join(input, `${i + 1}.png`), defaultPixel)));
   await assert.rejects(produceBuild(options), /Too many PNGs/);
   assert.deepEqual(await fs.readdir(project), []);
 });

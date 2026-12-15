@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { access, lstat, mkdir, readFile } from 'node:fs/promises';
+import { access, lstat, mkdir, mkdtemp, readFile, realpath, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createRuntime } from '../runtime.mjs';
@@ -12,15 +13,18 @@ import { row, replaceRow, scenarioGaps, selectedOutcome, fullOutcome, routineOut
 
 const repo = resolve(dirname(fileURLToPath(import.meta.url)), '../../..');
 async function owned(run) {
-  const runtime = await createRuntime(join(repo, '.t3/acceptance-self-test'));
-  try { await run(runtime); }
-  finally {
-    const cleanup = await runtime.close();
-    assert.equal(cleanup.rootAbsent, true);
-    assert.equal(cleanup.capturedChildrenClosed, true);
-    assert.equal(cleanup.remainingChildren, 0);
-  }
-  await assert.rejects(access(runtime.root), { code: 'ENOENT' });
+  const parent = await mkdtemp(join(await realpath(tmpdir()), 'hq-acceptance-scenarios-'));
+  try {
+    const runtime = await createRuntime(parent);
+    try { await run(runtime); }
+    finally {
+      const cleanup = await runtime.close();
+      assert.equal(cleanup.rootAbsent, true);
+      assert.equal(cleanup.capturedChildrenClosed, true);
+      assert.equal(cleanup.remainingChildren, 0);
+    }
+    await assert.rejects(access(runtime.root), { code: 'ENOENT' });
+  } finally { await rm(parent, { recursive: true, force: true }); }
 }
 
 test('selected passes replace reserved gaps; held edges and duplicate IDs cannot pass', () => {
@@ -137,15 +141,14 @@ test('real Planner commits once before response loss; lookup and retained DB res
 }));
 
 test('Planner and gallery close after deliberate failure; a peer root/listener survives', async () => {
-  const parent = join(repo, '.t3/acceptance-self-test');
+  const parent = await mkdtemp(join(await realpath(tmpdir()), 'hq-acceptance-scenarios-peer-'));
   const runtime = await createRuntime(parent), peer = await createRuntime(parent);
   let planner, gallery;
   try {
     const peerGallery = await startGallery(peer);
     await assert.rejects((async () => {
       try {
-        planner = await startPlanner(runtime, repo);
-        gallery = await startGallery(runtime);
+        [planner, gallery] = await Promise.all([startPlanner(runtime, repo), startGallery(runtime)]);
         throw new Error('deliberate scenario failure');
       } finally { await runtime.close(); }
     })(), /deliberate scenario failure/);
@@ -155,7 +158,11 @@ test('Planner and gallery close after deliberate failure; a peer root/listener s
     const response = await fetch(peerGallery.origin + 'registry-export-manifest.json', { signal: AbortSignal.timeout(1000) });
     assert.equal(response.status, 200); await response.arrayBuffer();
     await access(peer.root);
-  } finally { await runtime.close(); await peer.close(); }
+  } finally {
+    await runtime.close();
+    await peer.close();
+    await rm(parent, { recursive: true, force: true });
+  }
 });
 
 test('gallery corpus is portable and immutable; wire faults have distinct digest/parse/connectivity evidence', () => owned(async runtime => {
