@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { readdirSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
-import { describe, it } from 'node:test';
+import { after, describe, it } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { DRAFT_SCHEMA, FREEZE_SCHEMA, PACKET_SCHEMA, REVIEW_EVENT_SCHEMA, type StoragePort as T6StoragePort } from '../../../requests/src/contract.ts';
 import { linkOf } from '../../../requests/src/draft.ts';
@@ -13,14 +13,54 @@ import {
   classifyRequestsKey, createRequestsExport, EXPORT_SCHEMA, EXPORT_STATUS, ExportDisabledError, ExportProjectionError,
   projectCandidate, projectFreezeRecord, projectReviewEvent, REQUESTS_PACKET_PIN, reviewStreamOf,
 } from '../export.ts';
-import { makeDir, openAt, proveCleanup, removeDir } from './helpers.ts';
+import { copyClosedStore, makeDir, openAt, proveCleanup, removeDir } from './helpers.ts';
 import { connectorReturn, imageBytes, LifecycleConnectorFake, newT6Context, t6ReadyDraft, t6Store, versionless } from './t6-env.ts';
 
+let fixtureSeed: {
+  readonly dir: string;
+  readonly root: string;
+  readonly requestId: string;
+  readonly otherId: string;
+  readonly selected: Uint8Array;
+  readonly unselected: Uint8Array;
+  readonly unselectedDigest: string;
+} | null = null;
+
+after(() => {
+  if (fixtureSeed) { removeDir(fixtureSeed.dir); fixtureSeed = null; }
+});
 proveCleanup();
 
 const SECRETS = ['UNSENT-CONTINUATION-SECRET', 'UNSENT-DRAFT-TITLE', 'PRIVATE-UNSELECTED-LABEL', 'att-private', 'local-unsent'];
 const decode = (bytes: Uint8Array) => new TextDecoder().decode(bytes);
 const b64 = (bytes: Uint8Array) => Buffer.from(bytes).toString('base64');
+
+async function ensureFixtureSeed() {
+  if (fixtureSeed) return fixtureSeed;
+  const dir = makeDir();
+  const root = join(dir, 'store');
+  const { storage } = await openAt(root);
+  try {
+    const context = newT6Context();
+    const store = t6Store(storage.requests as T6StoragePort, context);
+    const { requestId, session } = await t6ReadyDraft(store, context);
+    const selected = imageBytes(1);
+    const unselected = imageBytes(2);
+    await session.addAttachment(selected, { attachmentId: 'att-selected', mediaType: 'image/png', label: 'Chosen crop' });
+    await session.addAttachment(unselected, { attachmentId: 'att-private', mediaType: 'image/png', label: 'PRIVATE-UNSELECTED-LABEL' });
+    session.edit({ type: 'select-attachment', attachmentId: 'att-selected' as never, selected: true });
+    const packet = (await session.freeze())!;
+    const unselectedDigest = session.state.draft!.attachments.find((item) => item.attachmentId === 'att-private')!.blobDigest;
+    await store.recordReview({ requestId, candidate: candidate(linkOf(packet)), decision: 'defer', note: 'later' });
+    session.edit({ type: 'set-intent', intent: 'UNSENT-CONTINUATION-SECRET' }); // unsent edit after the freeze
+    await session.flush();
+    const other = await store.createRequest({ title: 'UNSENT-DRAFT-TITLE' }); // never frozen
+    fixtureSeed = { dir, root, requestId, otherId: other.requestId, selected, unselected, unselectedDigest };
+    return fixtureSeed;
+  } finally {
+    await storage.close();
+  }
+}
 
 async function fixture(run: (ctx: {
   readonly storage: Awaited<ReturnType<typeof openAt>>['storage'];
@@ -30,25 +70,12 @@ async function fixture(run: (ctx: {
   readonly unselected: Uint8Array;
   readonly unselectedDigest: string;
 }) => Promise<void>): Promise<void> {
+  const seed = await ensureFixtureSeed();
   const dir = makeDir();
   try {
-    const { storage } = await openAt(join(dir, 'store'));
+    const { storage } = await openAt(copyClosedStore(seed.root, join(dir, 'store')));
     try {
-      const context = newT6Context();
-      const store = t6Store(storage.requests as T6StoragePort, context);
-      const { requestId, session } = await t6ReadyDraft(store, context);
-      const selected = imageBytes(1);
-      const unselected = imageBytes(2);
-      await session.addAttachment(selected, { attachmentId: 'att-selected', mediaType: 'image/png', label: 'Chosen crop' });
-      await session.addAttachment(unselected, { attachmentId: 'att-private', mediaType: 'image/png', label: 'PRIVATE-UNSELECTED-LABEL' });
-      session.edit({ type: 'select-attachment', attachmentId: 'att-selected' as never, selected: true });
-      const packet = (await session.freeze())!;
-      const unselectedDigest = session.state.draft!.attachments.find((item) => item.attachmentId === 'att-private')!.blobDigest;
-      await store.recordReview({ requestId, candidate: candidate(linkOf(packet)), decision: 'defer', note: 'later' });
-      session.edit({ type: 'set-intent', intent: 'UNSENT-CONTINUATION-SECRET' }); // unsent edit after the freeze
-      await session.flush();
-      const other = await store.createRequest({ title: 'UNSENT-DRAFT-TITLE' }); // never frozen
-      await run({ storage, requestId, otherId: other.requestId, selected, unselected, unselectedDigest });
+      await run({ storage, requestId: seed.requestId, otherId: seed.otherId, selected: seed.selected, unselected: seed.unselected, unselectedDigest: seed.unselectedDigest });
     } finally {
       await storage.close();
     }

@@ -48,35 +48,45 @@ function decodeThumbnail(bytes: Uint8Array): { w: number; h: number; rgba: Uint8
 function expectedRgba(samples: Uint8Array, w: number, h: number, colorType: BuiltPngColorType, tw: number, th: number,
   palette?: Uint8Array, trns?: Uint8Array): Uint8Array {
   const channels = PNG_CHANNELS[colorType];
-  const pixel = (x: number, y: number): [number, number, number, number] => {
-    const at = (y * w + x) * channels;
-    switch (colorType) {
-      case 0: return [samples[at]!, samples[at]!, samples[at]!, 255];
-      case 2: return [samples[at]!, samples[at + 1]!, samples[at + 2]!, 255];
-      case 3: { const i = samples[at]!; return [palette![i * 3]!, palette![i * 3 + 1]!, palette![i * 3 + 2]!, trns !== undefined && i < trns.length ? trns[i]! : 255]; }
-      case 4: return [samples[at]!, samples[at]!, samples[at]!, samples[at + 1]!];
-      default: return [samples[at]!, samples[at + 1]!, samples[at + 2]!, samples[at + 3]!];
+  const bins = tw * th;
+  const count = new BigInt64Array(bins);
+  const sumA = new BigInt64Array(bins);
+  const sumR = new BigInt64Array(bins);
+  const sumG = new BigInt64Array(bins);
+  const sumB = new BigInt64Array(bins);
+  const xBin = new Int32Array(w);
+  for (let x = 0; x < w; x += 1) xBin[x] = Math.floor((x * tw) / w);
+  for (let y = 0; y < h; y += 1) {
+    const rowBin = Math.floor((y * th) / h) * tw;
+    const rowAt = y * w * channels;
+    for (let x = 0; x < w; x += 1) {
+      const at = rowAt + x * channels;
+      let r: number, g: number, b: number, a: number;
+      switch (colorType) {
+        case 0: r = g = b = samples[at]!; a = 255; break;
+        case 2: r = samples[at]!; g = samples[at + 1]!; b = samples[at + 2]!; a = 255; break;
+        case 3: { const i = samples[at]!; r = palette![i * 3]!; g = palette![i * 3 + 1]!; b = palette![i * 3 + 2]!; a = trns !== undefined && i < trns.length ? trns[i]! : 255; break; }
+        case 4: r = g = b = samples[at]!; a = samples[at + 1]!; break;
+        default: r = samples[at]!; g = samples[at + 1]!; b = samples[at + 2]!; a = samples[at + 3]!; break;
+      }
+      const bin = rowBin + xBin[x]!;
+      count[bin]! += 1n;
+      sumA[bin]! += BigInt(a);
+      sumR[bin]! += BigInt(r * a);
+      sumG[bin]! += BigInt(g * a);
+      sumB[bin]! += BigInt(b * a);
     }
-  };
-  const out = new Uint8Array(tw * th * 4);
-  for (let ty = 0; ty < th; ty += 1) {
-    for (let tx = 0; tx < tw; tx += 1) {
-      let count = 0n, sumA = 0n, sumR = 0n, sumG = 0n, sumB = 0n;
-      for (let y = 0; y < h; y += 1) {
-        if (Math.floor((y * th) / h) !== ty) continue;
-        for (let x = 0; x < w; x += 1) {
-          if (Math.floor((x * tw) / w) !== tx) continue;
-          const [r, g, b, a] = pixel(x, y);
-          count += 1n; sumA += BigInt(a); sumR += BigInt(r * a); sumG += BigInt(g * a); sumB += BigInt(b * a);
-        }
-      }
-      const at = (ty * tw + tx) * 4;
-      out[at + 3] = Number((2n * sumA + count) / (2n * count));
-      if (sumA !== 0n) {
-        out[at] = Number((2n * sumR + sumA) / (2n * sumA));
-        out[at + 1] = Number((2n * sumG + sumA) / (2n * sumA));
-        out[at + 2] = Number((2n * sumB + sumA) / (2n * sumA));
-      }
+  }
+  const out = new Uint8Array(bins * 4);
+  for (let bin = 0; bin < bins; bin += 1) {
+    const c = count[bin]!;
+    const a = sumA[bin]!;
+    const at = bin * 4;
+    out[at + 3] = Number((2n * a + c) / (2n * c));
+    if (a !== 0n) {
+      out[at] = Number((2n * sumR[bin]! + a) / (2n * a));
+      out[at + 1] = Number((2n * sumG[bin]! + a) / (2n * a));
+      out[at + 2] = Number((2n * sumB[bin]! + a) / (2n * a));
     }
   }
   return out;
@@ -104,32 +114,33 @@ describe('pngThumbnail: golden vector', () => {
 
 describe('pngThumbnail: determinism and chunking', () => {
   const samples = noiseSamples(300 * 220 * 4, 5);
-  const options = { width: 300, height: 220, samples };
+  const options = { width: 300, height: 220, samples, level: 0 };
+  const baseSource = buildPng({ ...options, idatChunks: 1 });
 
   it('returns identical bytes for the same source, however the IDAT data is split', async () => {
-    const one = expectThumbnail(await pngThumbnail(buildPng({ ...options, idatChunks: 1 }), { maxSide: 64 }));
-    const again = expectThumbnail(await pngThumbnail(buildPng({ ...options, idatChunks: 1 }), { maxSide: 64 }));
+    const one = expectThumbnail(await pngThumbnail(baseSource, { maxSide: 64 }));
+    const again = expectThumbnail(await pngThumbnail(baseSource, { maxSide: 64 }));
     const many = expectThumbnail(await pngThumbnail(buildPng({ ...options, idatChunks: 41 }), { maxSide: 64 }));
-    assert.deepEqual([...again.bytes], [...one.bytes]);
-    assert.deepEqual([...many.bytes], [...one.bytes]);
+    assert.deepEqual(again.bytes, one.bytes);
+    assert.deepEqual(many.bytes, one.bytes);
     // The compression level of the source changes the source bytes but never the thumbnail.
     const stronger = expectThumbnail(await pngThumbnail(buildPng({ ...options, level: 9 }), { maxSide: 64 }));
-    assert.deepEqual([...stronger.bytes], [...one.bytes]);
+    assert.deepEqual(stronger.bytes, one.bytes);
   });
 
   it('never changes or detaches the source bytes', async () => {
-    const source = buildPng(options);
+    const source = new Uint8Array(baseSource);
     const copy = new Uint8Array(source);
     expectThumbnail(await pngThumbnail(source, { maxSide: 64 }));
-    assert.deepEqual([...source], [...copy]);
+    assert.deepEqual(source, copy);
     assert.equal(source.byteLength, copy.byteLength, 'a detached buffer would read as empty');
   });
 
   it('matches an independent reference for the pixels', async () => {
-    const thumbnail = expectThumbnail(await pngThumbnail(buildPng(options), { maxSide: 64 }));
+    const thumbnail = expectThumbnail(await pngThumbnail(baseSource, { maxSide: 64 }));
     assert.deepEqual([thumbnail.w, thumbnail.h], [64, 46]);
     const decoded = decodeThumbnail(thumbnail.bytes);
-    assert.deepEqual([...decoded.rgba], [...expectedRgba(samples, 300, 220, 6, 64, 46)]);
+    assert.deepEqual(decoded.rgba, expectedRgba(samples, 300, 220, 6, 64, 46));
   });
 });
 
@@ -191,7 +202,7 @@ describe('pngThumbnail: geometry', () => {
   it('4000x1000 becomes 512x128', async () => {
     const samples = new Uint8Array(4000 * 1000);
     for (let i = 0; i < samples.length; i += 1) samples[i] = (i * 31) & 0xff;
-    const thumbnail = expectThumbnail(await pngThumbnail(buildPng({ width: 4000, height: 1000, colorType: 0, samples })));
+    const thumbnail = expectThumbnail(await pngThumbnail(buildPng({ width: 4000, height: 1000, colorType: 0, samples, level: 0 })));
     assert.deepEqual([thumbnail.w, thumbnail.h], [512, 128]);
     const decoded = decodeThumbnail(thumbnail.bytes);
     assert.deepEqual([decoded.w, decoded.h], [512, 128]);
@@ -211,15 +222,15 @@ describe('pngThumbnail: geometry', () => {
 
   it('a source already within the long-side limit keeps its size, and an opaque pixel is copied exactly', async () => {
     const samples = noiseSamples(300 * 200 * 3, 8);
-    const thumbnail = expectThumbnail(await pngThumbnail(buildPng({ width: 300, height: 200, colorType: 2, samples })));
+    const thumbnail = expectThumbnail(await pngThumbnail(buildPng({ width: 300, height: 200, colorType: 2, samples, level: 0 })));
     assert.deepEqual([thumbnail.w, thumbnail.h], [300, 200]);
     const expected = new Uint8Array(300 * 200 * 4);
     for (let i = 0; i < 300 * 200; i += 1) expected.set([samples[i * 3]!, samples[i * 3 + 1]!, samples[i * 3 + 2]!, 255], i * 4);
-    assert.deepEqual([...decodeThumbnail(thumbnail.bytes).rgba], [...expected], 'one source pixel per bin is exact');
+    assert.deepEqual(decodeThumbnail(thumbnail.bytes).rgba, expected, 'one source pixel per bin is exact');
   });
 
   it('the largest default thumbnail is 512x512 and 1,049,236 bytes, under the 2 MiB cap', async () => {
-    const thumbnail = expectThumbnail(await pngThumbnail(buildPng({ width: 1024, height: 1024, colorType: 0, samples: noiseSamples(1024 * 1024, 6) })));
+    const thumbnail = expectThumbnail(await pngThumbnail(buildPng({ width: 1024, height: 1024, colorType: 0, samples: noiseSamples(1024 * 1024, 6), level: 0 })));
     assert.deepEqual([thumbnail.w, thumbnail.h, thumbnail.bytes.length], [512, 512, 1_049_236]);
     assert.ok(thumbnail.bytes.length <= PNG_THUMBNAIL_DEFAULTS.maxBytes);
   });
@@ -413,34 +424,37 @@ describe('pngThumbnail: the platform inflater is fed in bounded slices', () => {
   });
 
   it('a normal single-IDAT image decodes through the platform in slices, identical to node:zlib', async () => {
-    const source = buildPng({ width: 300, height: 220, colorType: 6, samples: noiseSamples(300 * 220 * 4, 21) });
+    const samples = noiseSamples(300 * 220 * 4, 21);
+    const source = buildPng({ width: 300, height: 220, colorType: 6, samples, level: 0 });
     const idatLength = new DataView(source.buffer).getUint32(8 + 25);
     assert.ok(idatLength > 8 * INFLATE_SLICE_BYTES, 'large enough to need many slices');
     const viaZlib = expectThumbnail(await pngThumbnail(source, { maxSide: 64, inflate: (parts) => (async function* () { yield zlib.inflateSync(Buffer.concat(parts)); })() }));
     await withObservedPlatformInflate(async (writes) => {
       const viaPlatform = expectThumbnail(await pngThumbnail(source, { maxSide: 64 }));
-      assert.deepEqual([...viaPlatform.bytes], [...viaZlib.bytes]);
+      assert.deepEqual(viaPlatform.bytes, viaZlib.bytes);
       assert.equal(sum(writes), idatLength, 'every compressed byte was fed exactly once');
       assert.ok(writes.length >= Math.ceil(idatLength / INFLATE_SLICE_BYTES), `in slices (${writes.length} writes)`);
       assert.ok(writes.every((length) => length <= INFLATE_SLICE_BYTES));
     });
-    assert.deepEqual([...decodeThumbnail(viaZlib.bytes).rgba], [...expectedRgba(noiseSamples(300 * 220 * 4, 21), 300, 220, 6, 64, 46)]);
+    assert.deepEqual(decodeThumbnail(viaZlib.bytes).rgba, expectedRgba(samples, 300, 220, 6, 64, 46));
   });
 
   it('slices span IDAT boundaries in order', async () => {
-    const options = { width: 300, height: 220, colorType: 6 as const, samples: noiseSamples(300 * 220 * 4, 22) };
+    const options = { width: 300, height: 220, colorType: 6 as const, samples: noiseSamples(300 * 220 * 4, 22), level: 0 };
     const one = expectThumbnail(await pngThumbnail(buildPng({ ...options, idatChunks: 1 }), { maxSide: 50 }));
     // 7 parts of about 38 KB each: none a multiple of the slice size.
     const split = buildPng({ ...options, idatChunks: 7 });
     await withObservedPlatformInflate(async (writes) => {
       const many = expectThumbnail(await pngThumbnail(split, { maxSide: 50 }));
-      assert.deepEqual([...many.bytes], [...one.bytes]);
+      assert.deepEqual(many.bytes, one.bytes);
       assert.ok(writes.every((length) => length <= INFLATE_SLICE_BYTES));
     });
   });
 });
 
 describe('pngThumbnail: yields to the event loop', () => {
+  const largeRgba = buildPng({ width: 2048, height: 1024, colorType: 6, samples: noiseSamples(2048 * 1024 * 4, 31), level: 0 });
+
   it('paces fragmented IDAT parsing and input without changing the thumbnail', async () => {
     const options = { width: 32, height: 32, colorType: 6 as const, samples: noiseSamples(32 * 32 * 4, 34) };
     const whole = expectThumbnail(await pngThumbnail(buildPng(options)));
@@ -464,17 +478,15 @@ describe('pngThumbnail: yields to the event loop', () => {
   });
 
   it('yields while checking and decoding a large image, and the bytes do not change', async () => {
-    const source = buildPng({ width: 2048, height: 1024, colorType: 6, samples: noiseSamples(2048 * 1024 * 4, 31) });
     let yields = 0;
-    const counted = expectThumbnail(await pngThumbnail(source, { yieldControl: async () => { yields += 1; await macrotasks(1); } }));
+    const counted = expectThumbnail(await pngThumbnail(largeRgba, { yieldControl: async () => { yields += 1; await macrotasks(1); } }));
     // About 8.4 MB checked and about 8.4 MB decoded, at one yield per MiB of work.
     assert.ok(yields >= 14, `yielded ${yields} times`);
-    const plain = expectThumbnail(await pngThumbnail(source));
-    assert.deepEqual([...counted.bytes], [...plain.bytes]);
+    const plain = expectThumbnail(await pngThumbnail(largeRgba));
+    assert.deepEqual(counted.bytes, plain.bytes);
   });
 
   it('other tasks run while a large image decodes (the default yield is a macrotask)', async () => {
-    const source = buildPng({ width: 2048, height: 1024, colorType: 6, samples: noiseSamples(2048 * 1024 * 4, 32) });
     // An injected inflater whose reads all resolve as microtasks, as queued platform reads do.
     const inflate = (parts: readonly Uint8Array[]) => (async function* () {
       const raw = zlib.inflateSync(Buffer.concat(parts));
@@ -483,7 +495,7 @@ describe('pngThumbnail: yields to the event loop', () => {
     let ticks = 0;
     const timer = setInterval(() => { ticks += 1; }, 0);
     try {
-      expectThumbnail(await pngThumbnail(source, { inflate }));
+      expectThumbnail(await pngThumbnail(largeRgba, { inflate }));
     } finally {
       clearInterval(timer);
     }
@@ -497,7 +509,7 @@ describe('pngThumbnail: yields to the event loop', () => {
   });
 
   it('a yield that rejects yields null, never a throw', async () => {
-    const source = buildPng({ width: 2048, height: 1024, colorType: 0, samples: noiseSamples(2048 * 1024, 33) });
+    const source = buildPng({ width: 2048, height: 1024, colorType: 0, samples: noiseSamples(2048 * 1024, 33), level: 0 });
     assert.equal(await pngThumbnail(source, { yieldControl: () => Promise.reject(new Error('stopped')) }), null);
   });
 });

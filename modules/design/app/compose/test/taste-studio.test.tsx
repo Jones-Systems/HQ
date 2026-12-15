@@ -126,6 +126,7 @@ describe('Taste studio', () => {
   });
 
   it('keeps the last known sender on a mixed queue receipt without rating skipped designs', async () => {
+    document.documentElement.setAttribute('data-hq-motion', 'reduce');
     const f = durableFixture();
     const workspace = createDesignWorkspace(f.documents);
     workspace.tasteQueue.add(reference);
@@ -143,6 +144,7 @@ describe('Taste studio', () => {
   });
 
   it('labels a sample rating as session-only and reflects the selected profile’s sample size', async () => {
+    document.documentElement.setAttribute('data-hq-motion', 'reduce');
     const f = durableFixture();
     const workspace = createDesignWorkspace(f.documents, {}, { storageTag: SAMPLE_TAG });
     workspace.tasteQueue.add(reference);

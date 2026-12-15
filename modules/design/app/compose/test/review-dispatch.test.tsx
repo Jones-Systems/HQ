@@ -77,6 +77,7 @@ async function mountSavedComment() {
   }
   await act(async () => {
     render(<DesignWorkspaceContext.Provider value={workspace}><Review /></DesignWorkspaceContext.Provider>);
+    for (let i = 0; i < 4; i += 1) await new Promise((resolve) => setTimeout(resolve, 0));
   });
   fireEvent.load((await screen.findByLabelText('Saved capture')).querySelector('img')!);
   return { calls, digest, note, write, store: createDesignWorkspace(f.documents).closure.requests.store };

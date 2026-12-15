@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { Suspense } from 'react';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { afterEach, describe, it } from 'vitest';
+import { afterEach, beforeAll, describe, it } from 'vitest';
 import { loadArrangement } from '../../../canvas/src/codec.ts';
 import { projectId as projectsProjectId } from '../../../projects/src/ids.ts';
 import { createBridgeWorkspaceDocuments } from '../bridge-documents.ts';
@@ -27,8 +27,11 @@ afterEach(cleanup);
 const WRITE_ROUTES = ['doc.put', 'blob.put', 'event.append'];
 
 describe('sample workspace', () => {
+  let shared!: Awaited<ReturnType<typeof createSampleWorkspace>>;
+  beforeAll(async () => { shared = await createSampleWorkspace(); });
+
   it('is a fictional project whose every record is labelled sample, not as the owner\'s saved workspace', async () => {
-    const { workspace, report } = await createSampleWorkspace();
+    const { workspace, report } = shared;
     assert.equal(workspace.bridged, true, 'it runs the production composition, not a separate fake');
     assert.equal(workspace.storageTag, SAMPLE_TAG);
     assert.match(SAMPLE_TAG.text, /fictional/i);
@@ -49,7 +52,7 @@ describe('sample workspace', () => {
   });
 
   it('seeds two flows, a populated board, a comparison, components and linked references', async () => {
-    const { workspace, report } = await createSampleWorkspace();
+    const { workspace, report } = shared;
     assert.equal(report.flows, 2);
     const flows = await workspace.flowsFor(SAMPLE_PROJECT);
     assert.deepEqual(flows.flows.map((flow) => flow.title).sort(), ['Buy a tin (mobile)', 'Find a tea (desktop)']);
@@ -84,7 +87,7 @@ describe('sample workspace', () => {
     for (const id of Object.keys(SCENES) as (keyof typeof SCENES)[]) {
       const first = renderScene(id);
       const second = renderScene(id);
-      assert.deepEqual([...first.png], [...second.png], `${id} renders the same bytes every time`);
+      assert.deepEqual(first.png, second.png, `${id} renders the same bytes every time`);
       assert.deepEqual([...first.png.subarray(0, 8)], [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a], `${id} is a PNG`);
     }
     const cover = renderThumbnail('home-v1');
@@ -94,7 +97,7 @@ describe('sample workspace', () => {
   });
 
   it('serves the stored capture bytes to Compare and refuses bytes that do not match the digest', async () => {
-    const { workspace, memory } = await createSampleWorkspace();
+    const { workspace, memory } = shared;
     const env = await workspace.contentFor(SAMPLE_PROJECT);
     const version = env.content.versions[0]!;
     const documents = createBridgeWorkspaceDocuments(memory.transport);

@@ -54,6 +54,10 @@ describe('saved screen review entry', () => {
             state={{ read: () => undefined, write: () => true }} sub={null} subExplicit={false} navigateSub={() => undefined}
             proposeProjectSwitch={() => undefined} onCommand={() => () => undefined} />
         </Suspense></DesignWorkspaceContext.Provider>);
+        await workspace.contentFor(project);
+      });
+      await act(async () => {
+        for (let i = 0; i < 3; i += 1) await new Promise((resolve) => setTimeout(resolve, 0));
       });
       return screen.findByRole<HTMLSelectElement>('combobox', { name: 'Annotation version' });
     };
@@ -106,7 +110,10 @@ describe('saved screen review entry', () => {
 
   it('marks the named screen even with another project active, creates an unsent draft and opens only on explicit action', async () => {
     const { panel, digest, workspace, onOpenRequest } = await fixture();
-    await act(async () => { render(panel('v3', digest)); });
+    await act(async () => {
+      render(panel('v3', digest));
+      for (let i = 0; i < 3; i += 1) await new Promise((resolve) => setTimeout(resolve, 0));
+    });
     const image = (await screen.findByLabelText('Saved capture')).querySelector('img')!;
     expect(image.src).toBe(dataUrl(png(3)));
     expect(screen.queryByLabelText('Annotation version')).toBeNull();
