@@ -16,6 +16,7 @@ const NOW = () => new Date('2026-10-20T12:00:00Z');
 afterEach(() => {
   cleanup();
   resetSocialSessions();
+  vi.useRealTimers();
 });
 
 function visibilityControl(visible = true) {
@@ -46,7 +47,7 @@ function setup({ destination = 'runs', visible = true }: { destination?: string;
     go = (next) => act(() => setWhere(next));
     return (
       <ToastStoreProvider store={store}>
-        <WorkbenchSection port={recorded.port} context={CONTEXT} destination={where} navigate={(next) => setWhere(next)} clock={NOW} visibility={visibleControl.visibility} pollIntervalMs={10} />
+        <WorkbenchSection port={recorded.port} context={CONTEXT} destination={where} navigate={(next) => setWhere(next)} clock={NOW} visibility={visibleControl.visibility} pollIntervalMs={1} />
         <ToastViewport hotkey={null} />
       </ToastStoreProvider>
     );
@@ -171,58 +172,68 @@ describe('receipt side panel', () => {
   it('returns to runs with Escape and puts focus back on the row', async () => {
     const s = setup();
     await listed();
-    await s.user.click(row(FIXTURE_IDS.failedRun));
-    await screen.findByRole('complementary', { name: 'Selected receipt' });
+    fireEvent.click(row(FIXTURE_IDS.failedRun));
+    const side = await screen.findByRole('complementary', { name: 'Selected receipt' });
     await s.user.keyboard('{Escape}');
     expect(s.destination()).toBe('runs');
     await waitFor(() => expect(document.activeElement).toBe(row(FIXTURE_IDS.failedRun)));
-    await waitFor(() => expect(panel()).toBeNull());
+    expect(side.getAttribute('data-hq-presence')).toBe('exit');
+    fireEvent.animationEnd(side);
+    expect(panel()).toBeNull();
   });
 
   it('closes with Escape even when nothing on the page has focus', async () => {
     const s = setup({ destination: `runs/${FIXTURE_IDS.failedRun}` });
-    await screen.findByRole('complementary', { name: 'Selected receipt' });
+    const side = await screen.findByRole('complementary', { name: 'Selected receipt' });
     (document.activeElement as HTMLElement | null)?.blur();
     expect(document.activeElement).toBe(document.body);
     fireEvent.keyDown(document.body, { key: 'Escape' });
     expect(s.destination()).toBe('runs');
-    await waitFor(() => expect(panel()).toBeNull());
+    expect(side.getAttribute('data-hq-presence')).toBe('exit');
+    fireEvent.animationEnd(side);
+    expect(panel()).toBeNull();
   });
 
   it('returns to runs with Close, from inside the panel, and puts focus back on the row', async () => {
     const s = setup();
     await listed();
-    await s.user.click(row(FIXTURE_IDS.interruptedRun));
+    fireEvent.click(row(FIXTURE_IDS.interruptedRun));
     const side = await screen.findByRole('complementary', { name: 'Selected receipt' });
-    await s.user.click(within(side).getByRole('button', { name: 'Close receipt' }));
+    fireEvent.click(within(side).getByRole('button', { name: 'Close receipt' }));
     expect(s.destination()).toBe('runs');
     await waitFor(() => expect(document.activeElement).toBe(row(FIXTURE_IDS.interruptedRun)));
   });
 
   it('does not take focus when navigation elsewhere closes it', async () => {
     const s = setup({ destination: `runs/${FIXTURE_IDS.failedRun}` });
-    await screen.findByRole('complementary', { name: 'Selected receipt' });
+    const side = await screen.findByRole('complementary', { name: 'Selected receipt' });
     s.go('runs');
-    await waitFor(() => expect(panel()).toBeNull());
+    expect(side.getAttribute('data-hq-presence')).toBe('exit');
+    fireEvent.animationEnd(side);
+    expect(panel()).toBeNull();
     expect(document.activeElement).not.toBe(row(FIXTURE_IDS.failedRun));
   });
 
   it('reads an active run only while the page is visible, and stops when it finishes', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
     const s = setup({ visible: false });
-    await listed();
+    await act(async () => { await Promise.resolve(); });
+    expect(rows().length).toBeGreaterThan(0);
     s.go(`runs/${FIXTURE_IDS.runningRun}`);
-    await new Promise((resolve) => setTimeout(resolve, 60));
+    await act(async () => { await vi.advanceTimersByTimeAsync(60); });
     const reads = () => s.recorded.calls().filter((call) => call.method === 'run').length;
     expect(reads()).toBe(0);
     s.visible.set(true);
-    await waitFor(() => expect(reads()).toBe(1));
-    await new Promise((resolve) => setTimeout(resolve, 40));
+    await act(async () => { await Promise.resolve(); });
+    expect(reads()).toBe(1);
+    await act(async () => { await vi.advanceTimersByTimeAsync(40); });
     expect(reads()).toBeGreaterThan(1);
     act(() => { s.fixture.settle(FIXTURE_IDS.runningRun); });
-    const receipt = await screen.findByRole('article');
-    await within(receipt).findByText('Succeeded');
+    await act(async () => { await vi.advanceTimersByTimeAsync(10); });
+    const receipt = screen.getByRole('article');
+    expect(within(receipt).getByText('Succeeded')).toBeTruthy();
     const settled = reads();
-    await new Promise((resolve) => setTimeout(resolve, 60));
+    await act(async () => { await vi.advanceTimersByTimeAsync(60); });
     expect(reads()).toBe(settled);
     expect(executions(s.recorded)).toHaveLength(0);
   });

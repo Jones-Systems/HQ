@@ -1,5 +1,5 @@
 /** Drives the real requests code (PR33 head 896a726d) (RequestStore/RequestSession) over a storage port. Synthetic data only. */
-import type { RequestId, StoragePort as T6StoragePort } from '../../../requests/src/contract.ts';
+import type { IdKind, RequestId, StoragePort as T6StoragePort } from '../../../requests/src/contract.ts';
 import { ManualSchedulerFake, SequentialIdsFake, StepClockFake } from '../../../requests/src/fakes.ts';
 import { RequestSession } from '../../../requests/src/session.ts';
 import { RequestStore } from '../../../requests/src/store.ts';
@@ -14,7 +14,32 @@ export interface T6Context {
   readonly scheduler: ManualSchedulerFake;
 }
 
-export const newT6Context = (): T6Context => ({ clock: new StepClockFake(), ids: new SequentialIdsFake(), scheduler: new ManualSchedulerFake() });
+const clockTicks = new WeakMap<StepClockFake, { count: number }>();
+const idCalls = new WeakMap<SequentialIdsFake, IdKind[]>();
+
+function createTrackedContext(initialClockTicks = 0, initialIdCalls: readonly IdKind[] = []): T6Context {
+  const clock = new StepClockFake();
+  for (let i = 0; i < initialClockTicks; i += 1) clock.now();
+  const ticks = { count: initialClockTicks };
+  const rawNow = clock.now.bind(clock);
+  clock.now = () => { ticks.count += 1; return rawNow(); };
+  clockTicks.set(clock, ticks);
+
+  const ids = new SequentialIdsFake();
+  for (const kind of initialIdCalls) ids.next(kind);
+  const calls = [...initialIdCalls];
+  const rawNext = ids.next.bind(ids);
+  ids.next = (kind: IdKind) => { calls.push(kind); return rawNext(kind); };
+  idCalls.set(ids, calls);
+
+  return { clock, ids, scheduler: new ManualSchedulerFake() };
+}
+
+export const newT6Context = (): T6Context => createTrackedContext();
+
+/** Creates a fresh context positioned at the exact clock and ID sequence reached by `source`. */
+export const cloneT6Context = (source: T6Context): T6Context =>
+  createTrackedContext(clockTicks.get(source.clock)?.count ?? 0, idCalls.get(source.ids) ?? []);
 
 export function t6Store(storage: T6StoragePort, context: T6Context): RequestStore {
   return new RequestStore({ storage, clock: context.clock, ids: context.ids });

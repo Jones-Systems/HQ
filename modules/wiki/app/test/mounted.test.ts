@@ -16,7 +16,9 @@ let a: Assembly;
 before(async () => {
   a = await assemble('mounted');
 });
-after(() => a?.cleanup());
+after(async () => {
+  await a?.cleanup();
+});
 
 /** Real Git reads take real time: wait (bounded) until no request is loading, then once more for React to commit. */
 async function idle(container: HTMLElement): Promise<void> {

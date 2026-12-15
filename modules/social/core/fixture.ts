@@ -1,3 +1,4 @@
+import { clonePlain } from './clone';
 import { fixtureExtensions } from './fixture-extensions';
 import type { ExtendedSocialWorkspacePort } from './extensions';
 import {
@@ -78,7 +79,7 @@ export function createFixtureWorkspace(options: FixtureOptions = {}): FixtureWor
   const brandProjects = features.includes(FEATURE_HQ_BRAND_PROJECT);
   const clock = options.clock ?? (() => new Date());
   const now = () => serviceTimestamp(clock());
-  const seed = structuredClone(options.seed ?? fictionalSeed(options.projectId));
+  const seed = clonePlain(options.seed ?? fictionalSeed(options.projectId));
 
   const brands: Brand[] = seed.brands.map(({ project_id, ...brand }) => (brandProjects ? { ...brand, project_id: project_id ?? null } : brand));
   const content: Draft[] = seed.content.map(({ links, planning_slot, ...draft }) => ({ ...draft,
@@ -110,7 +111,7 @@ export function createFixtureWorkspace(options: FixtureOptions = {}): FixtureWor
 
   function readRun(run: FixtureRun): RunRecord {
     const terminal = run.record.status === 'succeeded' || run.record.status === 'failed';
-    return structuredClone(terminal && run.output !== undefined ? { ...run.record, output: run.output } : run.record);
+    return clonePlain(terminal && run.output !== undefined ? { ...run.record, output: run.output } : run.record);
   }
 
   const extensions = fixtureExtensions({ features, brands, content, runs: () => snapshotRuns(Number.MAX_SAFE_INTEGER), now, id: () => fixtureId('c', counter++) });
@@ -118,7 +119,7 @@ export function createFixtureWorkspace(options: FixtureOptions = {}): FixtureWor
     ...extensions.methods,
     async snapshot(): Promise<WorkspaceSnapshot> {
       await enter('snapshot');
-      return structuredClone({
+      return clonePlain({
         brands: [...brands].sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0)),
         content: [...content].sort((a, b) => (a.updated_at < b.updated_at ? 1 : a.updated_at > b.updated_at ? -1 : 0)),
         runs: snapshotRuns(),
@@ -149,12 +150,12 @@ export function createFixtureWorkspace(options: FixtureOptions = {}): FixtureWor
         // Proposed hq-references-v1 rule: a save without links preserves the stored links.
         if (references) next.links = links ?? current.links ?? [];
         content[index] = next;
-        return structuredClone(next);
+        return clonePlain(next);
       }
       const created: Draft = { id: fixtureId('d', counter++), ...fields, version: 1, updated_at: updatedAt };
       if (references) created.links = links ?? [];
       content.push(created);
-      return structuredClone(created);
+      return clonePlain(created);
     },
 
     async addBrand(name): Promise<Brand> {
@@ -163,13 +164,13 @@ export function createFixtureWorkspace(options: FixtureOptions = {}): FixtureWor
       if (!checked.ok) fail(checked.error);
       const brand: Brand = { id: fixtureId('b', counter++), name: checked.value, ...(brandProjects ? { project_id: null } : {}) };
       brands.push(brand);
-      return structuredClone(brand);
+      return clonePlain(brand);
     },
 
     async example(tool): Promise<Record<string, unknown>> {
       await enter('example');
       if (!isToolId(tool)) fail({ kind: 'invalid', message: MESSAGES.unknownTool });
-      return structuredClone(FIXTURE_EXAMPLES[tool]);
+      return clonePlain(FIXTURE_EXAMPLES[tool]);
     },
 
     async run(id): Promise<RunRecord> {
@@ -196,7 +197,7 @@ export function createFixtureWorkspace(options: FixtureOptions = {}): FixtureWor
           is_example: checked.value.isExample ? 1 : 0, created_at: now(), finished_at: null, error: null,
         };
         runs.push({ record });
-        return structuredClone(record);
+        return clonePlain(record);
       };
       const lost = loseSubmit;
       loseSubmit = null;
@@ -221,7 +222,7 @@ export function createFixtureWorkspace(options: FixtureOptions = {}): FixtureWor
       const current = content[index]!;
       const next: Draft = { ...current, ...patch, version: current.version + 1, updated_at: now() };
       content[index] = next;
-      return structuredClone(next);
+      return clonePlain(next);
     },
     loseNextSubmitResponse({ accepted = true } = {}) {
       loseSubmit = { accepted };
@@ -242,13 +243,13 @@ export function createFixtureWorkspace(options: FixtureOptions = {}): FixtureWor
           finished_at: now(),
         };
         running.output = outcome.output ?? (outcome.ok ? { ok: true, summary: 'Fictional fixture result.' } : undefined);
-        return structuredClone(running.record);
+        return clonePlain(running.record);
       }
       const queued = runs.filter((run) => run.record.status === 'queued' && (runId === undefined || run.record.id === runId))
         .sort((a, b) => (a.record.created_at < b.record.created_at ? -1 : a.record.created_at > b.record.created_at ? 1 : 0))[0];
       if (!queued) return null;
       queued.record = { ...queued.record, status: 'running' };
-      return structuredClone(queued.record);
+      return clonePlain(queued.record);
     },
     restart() {
       const finishedAt = now();
@@ -259,7 +260,7 @@ export function createFixtureWorkspace(options: FixtureOptions = {}): FixtureWor
       }
     },
     inspect() {
-      return structuredClone({ brands, content, runs: runs.map((run) => run.record) });
+      return clonePlain({ brands, content, runs: runs.map((run) => run.record) });
     },
   };
 

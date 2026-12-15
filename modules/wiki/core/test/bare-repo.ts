@@ -1,6 +1,6 @@
 // Real, single-commit repositories for the synthetic Wiki fixtures. The caller owns the scratch root.
 import { execFileSync } from 'node:child_process';
-import { mkdirSync } from 'node:fs';
+import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 export const FIXED_EPOCH = 1767323045; // 2026-01-02T03:04:05Z
@@ -54,9 +54,16 @@ export function createBareRepo(root: string, name: string, options: RepoOptions)
   const dir = `--git-dir=${gitDir}`;
   const ref = `refs/heads/${options.branch ?? 'main'}`;
   if (/[\0\r\n]/.test(ref)) throw new Error('Invalid fixture branch');
-  mkdirSync(gitDir, { recursive: true });
-  git(['init', '--bare', '--quiet', '--initial-branch=main', gitDir]);
-  if (options.remote !== null) git([dir, 'config', 'remote.origin.url', options.remote ?? REMOTE]);
+  mkdirSync(join(gitDir, 'objects'), { recursive: true });
+  mkdirSync(join(gitDir, 'refs', 'heads'), { recursive: true });
+  writeFileSync(join(gitDir, 'HEAD'), 'ref: refs/heads/main\n');
+  const remote = options.remote === null ? null : (options.remote ?? REMOTE);
+  const needsGitConfig = remote !== null && /[\s"\\]/.test(remote);
+  writeFileSync(
+    join(gitDir, 'config'),
+    `[core]\n\trepositoryformatversion = 0\n\tfilemode = true\n\tbare = true\n${remote !== null && !needsGitConfig ? `[remote "origin"]\n\turl = ${remote}\n` : ''}`,
+  );
+  if (needsGitConfig) git([dir, 'config', 'remote.origin.url', remote]);
 
   const env = isolatedGitEnv();
   const chunks: Uint8Array[] = [];
@@ -78,8 +85,8 @@ export function createBareRepo(root: string, name: string, options: RepoOptions)
   }
   for (const path of options.gitlinks ?? []) line(`M 160000 ${'c'.repeat(40)} ${JSON.stringify(path)}`);
   line('done');
-  // Keep one pack per fixture. Searching for deltas and unpacking small imports both add setup work.
-  git([dir, '-c', 'fastimport.unpackLimit=0', 'fast-import', '--quiet', '--done', '--depth=0'], Buffer.concat(chunks));
+  // Keep one uncompressed pack without fsync per disposable scratch fixture.
+  git([dir, '-c', 'core.fsync=none', '-c', 'core.compression=0', '-c', 'fastimport.unpackLimit=0', 'fast-import', '--quiet', '--done', '--depth=0'], Buffer.concat(chunks));
 
   const [commit, tree] = git([dir, 'rev-parse', ref, `${ref}^{tree}`]).split('\n');
   if (!commit || !tree) throw new Error('Missing fixture commit or tree');

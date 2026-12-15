@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { access, mkdir, readFile } from 'node:fs/promises';
+import { access, mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createRuntime } from '../runtime.mjs';
@@ -10,15 +11,18 @@ import { RECOVERY_SCENARIOS, recoveryOutcome, scenarioGaps, row, replaceRow, ful
 
 const repo = resolve(dirname(fileURLToPath(import.meta.url)), '../../..');
 async function owned(run) {
-  const runtime = await createRuntime(join(repo, '.t3/acceptance-self-test'));
-  try { await run(runtime); }
-  finally {
-    const cleanup = await runtime.close();
-    assert.equal(cleanup.rootAbsent, true);
-    assert.equal(cleanup.capturedChildrenClosed, true);
-    assert.equal(cleanup.remainingChildren, 0);
-  }
-  await assert.rejects(access(runtime.root), { code: 'ENOENT' });
+  const parent = await mkdtemp(join(await realpath(tmpdir()), 'hq-acceptance-social-'));
+  try {
+    const runtime = await createRuntime(parent);
+    try { await run(runtime); }
+    finally {
+      const cleanup = await runtime.close();
+      assert.equal(cleanup.rootAbsent, true);
+      assert.equal(cleanup.capturedChildrenClosed, true);
+      assert.equal(cleanup.remainingChildren, 0);
+    }
+    await assert.rejects(access(runtime.root), { code: 'ENOENT' });
+  } finally { await rm(parent, { recursive: true, force: true }); }
 }
 
 test('real synthetic Social saves once on response loss; rejection is not applied and execution is denied', () => owned(async runtime => {
@@ -52,13 +56,14 @@ test('real synthetic Social saves once on response loss; rejection is not applie
 test('partial Social startup and deliberate failure close children and scratch without touching a peer', async () => {
   await owned(async peer => {
     const marker = join(peer.root, 'peer.txt');
-    const { writeFile } = await import('node:fs/promises');
     await writeFile(marker, 'keep');
-    await assert.rejects(owned(async runtime => {
-      await startSocial(runtime, repo);
-      throw new Error('deliberate fixture failure');
-    }), /deliberate fixture failure/);
-    await assert.rejects(owned(runtime => startSocial(runtime, join(runtime.root, 'missing-repository'))), /Social startup failed/);
+    await Promise.all([
+      assert.rejects(owned(async runtime => {
+        await startSocial(runtime, repo);
+        throw new Error('deliberate fixture failure');
+      }), /deliberate fixture failure/),
+      assert.rejects(owned(runtime => startSocial(runtime, join(runtime.root, 'missing-repository'))), /Social startup failed/),
+    ]);
     assert.equal(await readFile(marker, 'utf8'), 'keep');
   });
 });

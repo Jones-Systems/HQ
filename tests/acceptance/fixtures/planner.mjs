@@ -23,12 +23,28 @@ export async function startPlanner(runtime, repo, observe = () => {}) {
     });
     child = started;
     processes.push({ pid: started.pid, database });
-    started.stdout.on('data', data => { output = (output + data).slice(-8000); });
     started.stderr.on('data', data => { log = (log + data).slice(-16000); });
-    upstream = await until(() => {
-      if (started.exitCode !== null || started.signalCode !== null || started.launchError) throw new Error(`Planner startup failed: ${log}`);
-      return /http:\/\/127\.0\.0\.1:\d+\//.exec(output)?.[0];
-    }, 'owned Planner URL');
+    upstream = await new Promise((resolve, reject) => {
+      let settled = false;
+      const done = (fn, value) => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        started.off('close', onExit);
+        started.off('error', onExit);
+        fn(value);
+      };
+      const timer = setTimeout(() => done(reject, new Error('Timed out: owned Planner URL')), 20000);
+      const onExit = () => done(reject, new Error(`Planner startup failed: ${log}`));
+      started.stdout.on('data', data => {
+        output = (output + data).slice(-8000);
+        const match = /http:\/\/127\.0\.0\.1:\d+\//.exec(output)?.[0];
+        if (match) done(resolve, match);
+      });
+      started.once('close', onExit);
+      started.once('error', onExit);
+      if (started.exitCode !== null || started.signalCode !== null || started.launchError) onExit();
+    });
     const response = await fetch(new URL('api/version', upstream), { signal: AbortSignal.timeout(5000) });
     assert.equal(response.status, 200);
     assert.ok(Number.isSafeInteger((await response.json()).state_version));

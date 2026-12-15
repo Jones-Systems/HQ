@@ -237,7 +237,7 @@ test('all existing evidence directories count, including failed and incomplete r
 });
 
 test('success and failure preserve evidence before exact owned scratch cleanup', SPAWN, async t => {
-  for (const exit of [0, 7]) {
+  await Promise.all([0, 7].map(async exit => {
     const { plan, scratch, evidence, worktree } = await fixture(t);
     const historical = path.join(scratch, 'historical');
     await fs.mkdir(historical);
@@ -258,15 +258,15 @@ test('success and failure preserve evidence before exact owned scratch cleanup',
     await assert.rejects(fs.stat(path.join(worktree, LOCK_NAME)), { code: 'ENOENT' });
     assert.equal(await fs.readFile(path.join(historical, 'keep'), 'utf8'), 'keep');
     assert.equal(await fs.readFile(path.join(evidence, 'kept'), 'utf8'), 'bounded evidence');
-  }
+  }));
 });
 
 test('failed evidence preservation retains exact scratch and original child outcomes', SPAWN, async t => {
-  for (const [script, code, signal] of [
+  await Promise.all([
     ['process.exit(9)', 9, null],
     ["process.kill(process.pid, 'SIGTERM')", null, 'SIGTERM'],
     ['process.exit(0)', 1, null],
-  ]) {
+  ].map(async ([script, code, signal]) => {
     const { plan, scratch, worktree, evidence } = await fixture(t);
     plan.roots.push({ kind: 'evidence', path: evidence });
     let owned;
@@ -296,7 +296,7 @@ test('failed evidence preservation retains exact scratch and original child outc
     assert.equal(subsequent.code, 0);
     await assert.rejects(fs.stat(next), { code: 'ENOENT' });
     assert.deepEqual(await fs.readFile(path.join(owned, 'required')), bytes);
-  }
+  }));
 });
 
 test('nested preservation failure holds containing scratch but cleans unrelated scratch', async t => {
@@ -391,7 +391,7 @@ test('delayed lock sync respects explicit deadlines while shared lifecycle conte
 });
 
 test('stale, malformed and live locks time out without eviction', async t => {
-  for (const owner of ['unreadable metadata', JSON.stringify({ nonce: 'stale', pid: 2147483647 }), JSON.stringify({ nonce: 'live', pid: process.pid })]) {
+  await Promise.all(['unreadable metadata', JSON.stringify({ nonce: 'stale', pid: 2147483647 }), JSON.stringify({ nonce: 'live', pid: process.pid })].map(async owner => {
     const { plan, worktree } = await fixture(t);
     const lock = path.join(worktree, LOCK_NAME);
     await fs.writeFile(lock, owner, { mode: 0o600 });
@@ -399,7 +399,7 @@ test('stale, malformed and live locks time out without eviction', async t => {
     await assert.rejects(withStorageInvocation(plan, () => assert.fail('contended'), { testContext: deadlineContext }), /Lock deadline/);
     assert.ok(performance.now() - start < 2000);
     assert.equal(await fs.readFile(lock, 'utf8'), owner);
-  }
+  }));
 });
 
 test('shared evidence lock contention releases only the losing invocation worktree lock', async t => {
@@ -566,32 +566,50 @@ test('one total deadline covers all locks and cancellation preserves another own
 });
 
 test('spawn errors, child signals and cancellation retain outcomes and clean scratch', SPAWN, async t => {
-  const { plan, scratch, worktree } = await fixture(t);
-  const missing = await withStorageInvocation(plan, context => context.launch({ ...producer(), command: path.join(worktree, 'missing') }), { testContext });
-  assert.notEqual(missing.code, 0);
-  const signalled = await withStorageInvocation(plan, context => context.launch(producer("process.kill(process.pid, 'SIGTERM')")), { testContext });
-  assert.equal(signalled.signal, 'SIGTERM');
-  const controller = new AbortController();
-  let owned;
-  const cancelled = await withStorageInvocation(plan, async context => {
-    owned = await context.scratch(scratch);
-    const timer = setTimeout(() => controller.abort(), 80);
-    try { return await context.launch(producer('setInterval(() => {}, 1000)')); }
-    finally { clearTimeout(timer); }
-  }, { testContext, signal: controller.signal });
-  assert.equal(cancelled.signal, 'SIGTERM');
-  await assert.rejects(fs.stat(owned), { code: 'ENOENT' });
-  await assert.rejects(fs.stat(path.join(worktree, LOCK_NAME)), { code: 'ENOENT' });
+  await Promise.all([
+    (async () => {
+      const { plan, worktree } = await fixture(t);
+      const missing = await withStorageInvocation(plan, context => context.launch({ ...producer(), command: path.join(worktree, 'missing') }), { testContext });
+      assert.notEqual(missing.code, 0);
+      await assert.rejects(fs.lstat(path.join(worktree, LOCK_NAME)), { code: 'ENOENT' });
+    })(),
+    (async () => {
+      const { plan, worktree } = await fixture(t);
+      const signalled = await withStorageInvocation(plan, context => context.launch(producer("process.kill(process.pid, 'SIGTERM')")), { testContext });
+      assert.equal(signalled.signal, 'SIGTERM');
+      await assert.rejects(fs.lstat(path.join(worktree, LOCK_NAME)), { code: 'ENOENT' });
+    })(),
+    (async () => {
+      const { plan, scratch, worktree } = await fixture(t);
+      const controller = new AbortController();
+      let owned;
+      const cancelled = await withStorageInvocation(plan, async context => {
+        owned = await context.scratch(scratch);
+        const timer = setTimeout(() => controller.abort(), 60);
+        try { return await context.launch(producer('setInterval(() => {}, 1000)')); }
+        finally { clearTimeout(timer); }
+      }, { testContext, signal: controller.signal });
+      assert.equal(cancelled.signal, 'SIGTERM');
+      await assert.rejects(fs.stat(owned), { code: 'ENOENT' });
+      await assert.rejects(fs.lstat(path.join(worktree, LOCK_NAME)), { code: 'ENOENT' });
+    })(),
+  ]);
 });
 
 test('periodic capacity breach stops the owned producer and remains nonzero', SPAWN, async t => {
   const { plan } = await fixture(t);
-  let availableBytes = 100 * MiB;
-  const context = createTestContext({ policy, measureFilesystem: async root => ({ id: root.dev, type: 'fixture', blockBytes: 4096, availableBytes }) });
-  const result = await withStorageInvocation(plan, async invocation => {
-    const timer = setTimeout(() => { availableBytes = 1; }, 60);
-    try { return await invocation.launch({ ...producer('setInterval(() => {}, 1000)'), monitorMs: 10 }); }
-    finally { clearTimeout(timer); }
+  let launched = false;
+  let postLaunchChecks = 0;
+  const context = createTestContext({
+    policy,
+    measureFilesystem: async root => {
+      const availableBytes = launched && ++postLaunchChecks > plan.roots.length ? 1 : 100 * MiB;
+      return { id: root.dev, type: 'fixture', blockBytes: 4096, availableBytes };
+    },
+  });
+  const result = await withStorageInvocation(plan, invocation => {
+    launched = true;
+    return invocation.launch({ ...producer('setInterval(() => {}, 1000)'), monitorMs: 10 });
   }, { testContext: context });
   assert.equal(result.signal, 'SIGTERM');
   assert.match(result.diagnostics.join(), /Storage refused/);

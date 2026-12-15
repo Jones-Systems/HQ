@@ -3,7 +3,7 @@ import { existsSync } from 'node:fs';
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterEach, expect, it, vi } from 'vitest';
+import { expect, it } from 'vitest';
 import type { DesignServiceParams, DesignServiceRoute, DesignServiceTransport, DesignServiceValues, DesignStorageResult } from '@hq/contracts/services';
 import { openDesignStorage } from '../../../modules/design/app/storage/node.ts';
 import { openEnabledDesignStorage } from '../../../modules/design/app/storage/enabled-candidate.ts';
@@ -22,12 +22,6 @@ import { createImportPickWiring, type ImportPickWindow } from './import-pick-wir
 import { createDesignHost } from './design-host';
 
 const project = { id: 'proj-e2e-imports', name: 'End to end imports' };
-const dirs: string[] = [];
-const hosts: { close(): Promise<void> }[] = [];
-afterEach(async () => {
-  for (const host of hosts.splice(0).reverse()) await host.close().catch(() => undefined);
-  await Promise.all(dirs.splice(0).map(dir => rm(dir, { recursive: true, force: true })));
-});
 
 /** Signature and a bare IHDR with the given size: a synthetic PNG header the importer's own checks accept. */
 function png(width: number, height: number, seed = 0): Uint8Array {
@@ -41,20 +35,33 @@ function png(width: number, height: number, seed = 0): Uint8Array {
 }
 class FakeWindow extends EventEmitter implements ImportPickWindow { isDestroyed() { return false; } }
 
-async function fixture() {
+async function withFixture<T>(run: (f: Awaited<ReturnType<typeof makeFixture>>) => Promise<T>): Promise<T> {
   const dir = await mkdtemp(join(tmpdir(), 'hq-imports-e2e-'));
-  dirs.push(dir);
+  const hosts: { close(): Promise<void> }[] = [];
+  try { return await run(await makeFixture(dir, hosts)); }
+  finally {
+    for (const host of hosts.splice(0).reverse()) await host.close().catch(() => undefined);
+    await rm(dir, { recursive: true, force: true });
+  }
+}
+async function makeFixture(dir: string, hosts: { close(): Promise<void> }[]) {
   const files = join(dir, 'chosen');
   await mkdir(files);
   const chosen: string[] = [];
   const write = async (name: string, bytes: Uint8Array | string) => { await writeFile(join(files, name), bytes); return join(files, name); };
   const window = new FakeWindow();
-  const dialog = vi.fn(async (_window: unknown, _options: unknown) => ({ canceled: chosen.length === 0, filePaths: [...chosen] }));
-  const save = vi.fn();
+  const dialogCalls: [unknown, unknown][] = [];
+  const dialog = async (parent: unknown, options: unknown) => { dialogCalls.push([parent, options]); return { canceled: chosen.length === 0, filePaths: [...chosen] }; };
+  let saveCalls = 0;
+  const save = async () => { saveCalls++; return { saved: false }; };
   /** One "application run": the real host over the real enabled store in `dir`, and a renderer on an IPC-like transport. */
   async function launch() {
-    const open = vi.fn(async (profile: string, options: { readonly imports: 'enabled' }) => options.imports === 'enabled'
-      ? openEnabledDesignStorage({ root: join(profile, 'design-store') }) : openDesignStorage({ root: join(profile, 'design-store') }));
+    const openCalls: [string, { readonly imports: 'enabled' }][] = [];
+    const open = async (profile: string, options: { readonly imports: 'enabled' }) => {
+      openCalls.push([profile, options]);
+      return options.imports === 'enabled'
+        ? openEnabledDesignStorage({ root: join(profile, 'design-store') }) : openDesignStorage({ root: join(profile, 'design-store') });
+    };
     const host = createProductionDesignHost({ profileDir: () => dir, save, open: open as never,
       pick: createImportPickWiring({ window: () => window, showOpenDialog: (parent, options) => dialog(parent, options) }) });
     hosts.push(host);
@@ -75,30 +82,29 @@ async function fixture() {
       if (loaded.status !== 'ok') throw new Error(`content ${loaded.status}`);
       return loaded.content;
     };
-    return { host, open, transport, routes, documents, workspace, env, controller, content };
+    return { host, openCalls, transport, routes, documents, workspace, env, controller, content };
   }
-  return { dir, chosen, write, window, dialog, save, launch };
+  return { dir, hosts, chosen, write, window, dialogCalls, getSaveCalls: () => saveCalls, launch };
 }
-type Session = Awaited<ReturnType<Awaited<ReturnType<typeof fixture>>['launch']>>;
+type Session = Awaited<ReturnType<Awaited<ReturnType<typeof makeFixture>>['launch']>>;
 const ok = async <T>(promise: Promise<{ ok: boolean; value?: T }>) => { const result = await promise; expect(result.ok).toBe(true); return (result as { value: T }).value; };
 const journal = async (s: Session) => (await ok<{ events: unknown[] }>(s.host.call('event.read', { stream: 'design/imports' }) as never)).events;
 
-it('choose, plan and apply imports PNGs as project versions with thumbnails; history, undo and conflicts survive restarts', async () => {
-  const f = await fixture();
+it.concurrent('choose, plan and apply imports PNGs as project versions with thumbnails; history, undo and conflicts survive restarts', () => withFixture(async f => {
   const homeBytes = png(390, 844, 1), settingsBytes = png(320, 200, 2);
   f.chosen.push(await f.write('home.png', homeBytes), await f.write('settings.png', settingsBytes));
   let s = await f.launch();
 
   // Choose (native picker, bound to the parent window) and plan: nothing is written yet.
   await s.controller.choose();
-  expect(f.dialog).toHaveBeenCalledTimes(1);
-  expect(f.dialog.mock.calls[0]![0]).toBe(f.window);
-  expect(f.dialog.mock.calls[0]![1]).toMatchObject({ title: 'Choose design files', buttonLabel: 'Import selected files' });
+  expect(f.dialogCalls).toHaveLength(1);
+  expect(f.dialogCalls[0]![0]).toBe(f.window);
+  expect(f.dialogCalls[0]![1]).toMatchObject({ title: 'Choose design files', buttonLabel: 'Import selected files' });
   expect(s.controller.getState().status).toBe('planned');
   expect(s.controller.getState().summary?.rows.map(row => [row.key, row.action])).toEqual([['home.png', 'New'], ['settings.png', 'New']]);
   expect(s.routes).not.toContain('import.commit');
   expect(await journal(s)).toEqual([]);
-  expect(s.open).toHaveBeenCalledWith(f.dir, { imports: 'enabled' });
+  expect(s.openCalls).toContainEqual([f.dir, { imports: 'enabled' }]);
 
   // Apply: one atomic commit; the imported images are project versions with thumbnails.
   await s.controller.apply();
@@ -169,11 +175,10 @@ it('choose, plan and apply imports PNGs as project versions with thumbnails; his
   s = await f.launch();
   await s.controller.refresh();
   expect(s.controller.getState().history.find(entry => entry.importId === importId)!.undone).toBe(true);
-  expect(f.save).not.toHaveBeenCalled();
-});
+  expect(f.getSaveCalls()).toBe(0);
+}));
 
-it('rejects with typed failures from the real host and picker: stale plan, bad file, nothing chosen, disabled imports', async () => {
-  const f = await fixture();
+it.concurrent('rejects with typed failures from the real host and picker: stale plan, bad file, nothing chosen, disabled imports', () => withFixture(async f => {
   f.chosen.push(await f.write('home.png', png(10, 10, 1)));
   const s = await f.launch();
   await s.controller.choose();
@@ -189,17 +194,16 @@ it('rejects with typed failures from the real host and picker: stale plan, bad f
   f.chosen.length = 0;
   expect(await s.env.capabilities.pickSource!()).toBeNull();
   // A host without a picker, and a store that did not enable imports, are definite disabled failures.
-  const bare = createDesignHost(async () => openDesignStorage({ root: join(f.dir, 'disabled-store') })); hosts.push(bare);
+  const bare = createDesignHost(async () => openDesignStorage({ root: join(f.dir, 'disabled-store') })); f.hosts.push(bare);
   const transport: DesignServiceTransport = { async call(route, params) { return structuredClone(await bare.call(route, structuredClone(params))) as never; } };
   const documents = createBridgeWorkspaceDocuments(transport);
   const env = createDesignWorkspace(documents).importsFor(project, () => { throw new Error('unused'); });
   await expect(env.capabilities.pickSource!()).rejects.toMatchObject({ kind: 'disabled', reason: 'disabled', outcome: 'no-effect', operation: 'imports.pick' });
   const plan = stale; // Any plan: the store is not accepting imports at all.
   await expect(applyImport(env.deps, { ...plan, noop: false })).rejects.toMatchObject({ kind: 'disabled', outcome: 'no-effect', operation: 'imports.apply' });
-});
+}));
 
-it('on the real host imports documents are read through doc.get and doc.list, never written by doc.put, and export stays off', async () => {
-  const f = await fixture();
+it.concurrent('on the real host imports documents are read through doc.get and doc.list, never written by doc.put, and export stays off', () => withFixture(async f => {
   f.chosen.push(await f.write('home.png', png(12, 12, 4)));
   const s = await f.launch();
   await s.controller.choose();
@@ -212,7 +216,7 @@ it('on the real host imports documents are read through doc.get and doc.list, ne
   expect(await s.host.call('doc.put', { key: 'design/imports/records/new', value: {}, expectedRevision: null })).toEqual({ ok: false, kind: 'invalid' });
   expect(await s.host.call('doc.get', { key: keys[0]! })).toMatchObject({ ok: true, value: { revision: 1 } });
   for (const route of ['export.preview', 'export.save']) expect(await s.host.call(route, { exportedAt: '2026-01-01T00:00:00Z' })).toEqual({ ok: false, kind: 'unavailable', reason: 'disabled' });
-  expect(f.save).not.toHaveBeenCalled();
+  expect(f.getSaveCalls()).toBe(0);
   expect(existsSync(join(f.dir, 'design-store'))).toBe(true);
   expect(await s.host.call('import.status', {})).toEqual({ ok: true, value: { accepted: true, state: 'enabled' } });
-});
+}));

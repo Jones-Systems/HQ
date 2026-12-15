@@ -1,7 +1,8 @@
-import { expect, it, vi } from 'vitest';
+import { expect, it } from 'vitest';
 import { createHash } from 'node:crypto';
 import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { mkdir, mkdtemp, rm } from 'node:fs/promises';
+import { mkdtemp, realpath, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { openEnabledCandidateStorage } from '../../../modules/design/app/storage/enabled-candidate.ts';
@@ -50,10 +51,9 @@ function files(root: string): Record<string, Buffer> {
 }
 const quarantines = (root: string) => Object.entries(files(root)).filter(([name]) => name.startsWith('quarantine/'));
 
+const tmpBase = realpath(tmpdir());
 async function synthetic(run: (fixture: Fixture) => Promise<void>) {
-  const parent = join(process.cwd(), '.t3/shared-host');
-  await mkdir(parent, { recursive: true });
-  const dir = await mkdtemp(join(parent, 'imports-candidate-'));
+  const dir = await mkdtemp(join(await tmpBase, 'hq-imports-candidate-'));
   const hosts: Host[] = [], resets: (() => void)[] = [];
   const failures: unknown[] = [];
   const root = join(dir, 'store');
@@ -117,10 +117,10 @@ async function crashBeforeFirstAppend(fixture: Fixture, torn: boolean) {
   return txnId;
 }
 
-it('commits through the candidate host, persists across new hosts, enables diagnostics and keeps export OFF', async () => {
+it.concurrent('commits through the candidate host, persists across new hosts, enables diagnostics and keeps export OFF', async () => {
   await synthetic(async f => {
-    let opens = 0;
-    const save = vi.fn();
+    let opens = 0, saveCalls = 0;
+    const save = async () => { saveCalls++; return { saved: false }; };
     const host = f.track(createDesignHost(() => { opens++; return openEnabledCandidateStorage({ root: f.root }); }, save));
     expect(await host.call('import.status', {})).toEqual({ ok: true, value: { accepted: true, state: 'candidate' } });
     expect(await host.call('import.commit', { ops: operations() })).toEqual({ ok: true, value: { txnId: expect.stringMatching(/^[a-f0-9]{64}$/) } });
@@ -128,14 +128,14 @@ it('commits through the candidate host, persists across new hosts, enables diagn
     expect(opens).toBe(1);
     expect(await host.call('storage.diagnostics', {})).toMatchObject({ ok: true, value: { pending: [], blocked: [] } });
     for (const route of ['export.preview', 'export.save']) expect(await host.call(route, { exportedAt })).toEqual(disabled);
-    expect(save).not.toHaveBeenCalled();
+    expect(saveCalls).toBe(0);
     await host.close();
     const reopened = f.track(createDesignHost(() => openEnabledCandidateStorage({ root: f.root })));
     await committed(reopened);
   });
 });
 
-it('gates every participating reader and writer behind a commit paused after manifest publication', async () => {
+it.concurrent('gates every participating reader and writer behind a commit paused after manifest publication', async () => {
   await synthetic(async f => {
     const reached = barrier(), release = barrier();
     f.reset(release.resolve);
@@ -173,7 +173,7 @@ it('gates every participating reader and writer behind a commit paused after man
   });
 });
 
-it('replays a committed crash intent inside lazy host opening before exposing records', async () => {
+it.concurrent('replays a committed crash intent inside lazy host opening before exposing records', async () => {
   await synthetic(async f => {
     await crashBeforeFirstAppend(f, false);
     expect(existsSync(journal(f.root))).toBe(false);
@@ -197,7 +197,7 @@ it('replays a committed crash intent inside lazy host opening before exposing re
   });
 });
 
-it('keeps torn scopes blocked until explicit host repair quarantines the exact original journal', async () => {
+it.concurrent('keeps torn scopes blocked until explicit host repair quarantines the exact original journal', async () => {
   await synthetic(async f => {
     const txnId = await crashBeforeFirstAppend(f, true);
     const original = readFileSync(journal(f.root));
@@ -221,7 +221,7 @@ it('keeps torn scopes blocked until explicit host repair quarantines the exact o
   });
 });
 
-it('refuses corrupt-stream repair through the host without changing bytes or unblocking scopes', async () => {
+it.concurrent('refuses corrupt-stream repair through the host without changing bytes or unblocking scopes', async () => {
   await synthetic(async f => {
     const txnId = await crashBeforeFirstAppend(f, true);
     writeFileSync(journal(f.root), '{}\n');
@@ -244,17 +244,19 @@ it('refuses corrupt-stream repair through the host without changing bytes or unb
 
 // The default store, for any caller that does not opt in, stays closed. The application opts in through
 // createProductionDesignHost; the test after the opener defaults below pins that construction on the emitted build.
-it('leaves every import route and export route disabled in the default emitted store, with no opt-in', async () => {
+it.concurrent('leaves every import route and export route disabled in the default emitted store, with no opt-in', async () => {
   await synthetic(async f => {
     const emitted: typeof import('../../../modules/design/app/storage/node.ts') = await import(/* @vite-ignore */ pathToFileURL(join(process.cwd(), 'apps/desktop/dist-electron/design-host/modules/design/app/storage/node.js')).href);
-    const save = vi.fn(), host = f.track(createDesignHost(() => emitted.openDesignStorage({ root: f.root }), save));
+    let saveCalls = 0;
+    const save = async () => { saveCalls++; return { saved: false }; };
+    const host = f.track(createDesignHost(() => emitted.openDesignStorage({ root: f.root }), save));
     expect(await host.ready()).toBe(true);
     for (const [route, params] of [
       ['import.commit', { ops: operations() }], ['import.status', {}],
       ['import.repair', { txnId: 'a'.repeat(64) }], ['storage.diagnostics', {}],
       ['export.preview', { exportedAt }], ['export.save', { exportedAt }],
     ] as const) expect(await host.call(route, params)).toEqual(disabled);
-    expect(save).not.toHaveBeenCalled();
+    expect(saveCalls).toBe(0);
     expect(await host.call('doc.get', { key })).toEqual({ ok: true, value: null });
     expect(await host.call('event.read', { stream })).toEqual({ ok: true, value: { events: [], status: { state: 'ok' } } });
     expect(await host.call('blob.has', { digest })).toEqual({ ok: true, value: false });
@@ -262,11 +264,12 @@ it('leaves every import route and export route disabled in the default emitted s
   });
 });
 
-it('defaults the actual emitted opener to disabled Imports and export, including explicit disabled', async () => {
+it.concurrent('defaults the actual emitted opener to disabled Imports and export, including explicit disabled', async () => {
   const emitted: typeof import('./design-host') = await import(/* @vite-ignore */ pathToFileURL(join(process.cwd(), 'apps/desktop/dist-electron/design-host.js')).href);
   for (const options of [undefined, { imports: 'disabled' as const }]) {
     await synthetic(async f => {
-      const save = vi.fn();
+      let saveCalls = 0;
+      const save = async () => { saveCalls++; return { saved: false }; };
       const host = f.track(createDesignHost(() => emitted.openEmittedDesignStore(f.dir, options), save));
       expect(await host.ready()).toBe(true);
       for (const [route, params] of [
@@ -274,7 +277,7 @@ it('defaults the actual emitted opener to disabled Imports and export, including
         ['import.repair', { txnId: 'a'.repeat(64) }], ['storage.diagnostics', {}],
         ['export.preview', { exportedAt }], ['export.save', { exportedAt }],
       ] as const) expect(await host.call(route, params)).toEqual(disabled);
-      expect(save).not.toHaveBeenCalled();
+      expect(saveCalls).toBe(0);
       expect(await host.call('doc.get', { key })).toEqual({ ok: true, value: null });
       expect(await host.call('event.read', { stream })).toEqual({ ok: true, value: { events: [], status: { state: 'ok' } } });
       expect(await host.call('blob.has', { digest })).toEqual({ ok: true, value: false });
@@ -283,10 +286,11 @@ it('defaults the actual emitted opener to disabled Imports and export, including
   }
 });
 
-it('explicitly enables the actual emitted opener with T9 exclusion and commit/reopen visibility, keeping export OFF', async () => {
+it.concurrent('explicitly enables the actual emitted opener with T9 exclusion and commit/reopen visibility, keeping export OFF', async () => {
   const emitted: typeof import('./design-host') = await import(/* @vite-ignore */ pathToFileURL(join(process.cwd(), 'apps/desktop/dist-electron/design-host.js')).href);
   await synthetic(async f => {
-    const save = vi.fn();
+    let saveCalls = 0;
+    const save = async () => { saveCalls++; return { saved: false }; };
     const host = f.track(createDesignHost(() => emitted.openEmittedDesignStore(f.dir, { imports: 'enabled' }), save));
     expect(await host.ready()).toBe(true);
     expect(await host.call('import.status', {})).toEqual({ ok: true, value: { accepted: true, state: 'enabled' } });
@@ -298,34 +302,35 @@ it('explicitly enables the actual emitted opener with T9 exclusion and commit/re
     await committed(host);
     expect(await host.call('storage.diagnostics', {})).toMatchObject({ ok: true, value: { pending: [], blocked: [] } });
     for (const route of ['export.preview', 'export.save']) expect(await host.call(route, { exportedAt })).toEqual(disabled);
-    expect(save).not.toHaveBeenCalled();
+    expect(saveCalls).toBe(0);
     await host.close();
     const reopened = f.track(createDesignHost(() => emitted.openEmittedDesignStore(f.dir, { imports: 'enabled' }), save));
     expect(await reopened.call('import.status', {})).toEqual({ ok: true, value: { accepted: true, state: 'enabled' } });
     await committed(reopened);
     for (const route of ['export.preview', 'export.save']) expect(await reopened.call(route, { exportedAt })).toEqual(disabled);
-    expect(save).not.toHaveBeenCalled();
+    expect(saveCalls).toBe(0);
   });
 });
 
-it('builds the production host from the actual emitted modules: Imports enabled, the picker injected, export OFF', async () => {
+it.concurrent('builds the production host from the actual emitted modules: Imports enabled, the picker injected, export OFF', async () => {
   const emitted: typeof import('./design-host-production') = await import(/* @vite-ignore */ pathToFileURL(join(process.cwd(), 'apps/desktop/dist-electron/design-host-production.js')).href);
   await synthetic(async f => {
-    const save = vi.fn();
-    const pick = { pick: vi.fn(async () => ({ status: 'canceled' as const })), cancelPending: vi.fn() };
+    let saveCalls = 0, pickCalls = 0, cancelCalls = 0;
+    const save = async () => { saveCalls++; return { saved: false }; };
+    const pick = { pick: async () => { pickCalls++; return { status: 'canceled' as const }; }, cancelPending: () => { cancelCalls++; } };
     const host = f.track(emitted.createProductionDesignHost({ profileDir: () => f.dir, save, pick }));
     // Picking is answered by the injected picker and never needs the store.
     expect(await host.call('import.pick', {})).toEqual({ ok: true, value: { status: 'canceled' } });
-    expect(pick.pick).toHaveBeenCalledTimes(1);
+    expect(pickCalls).toBe(1);
     expect(await host.ready()).toBe(true);
     expect(await host.call('import.status', {})).toEqual({ ok: true, value: { accepted: true, state: 'enabled' } });
     expect(await host.call('import.commit', { ops: operations() })).toEqual({ ok: true, value: { txnId: expect.stringMatching(/^[a-f0-9]{64}$/) } });
     await committed(host);
     for (const route of ['export.preview', 'export.save']) expect(await host.call(route, { exportedAt })).toEqual(disabled);
-    expect(save).not.toHaveBeenCalled();
+    expect(saveCalls).toBe(0);
     // Closing settles a pending pick first, then closes the store.
-    expect(pick.cancelPending).not.toHaveBeenCalled();
+    expect(cancelCalls).toBe(0);
     await host.close();
-    expect(pick.cancelPending).toHaveBeenCalledTimes(1);
+    expect(cancelCalls).toBe(1);
   });
 });

@@ -1,6 +1,7 @@
 import { afterEach, expect, it, vi } from 'vitest';
 import { createServer } from 'node:http';
-import { mkdir, mkdtemp, readFile, readdir, rm } from 'node:fs/promises';
+import { mkdtemp, readFile, readdir, realpath, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createSaveDialog } from './save-dialog';
 import { createWorkExport, readExport, WORK_EXPORT_CAP } from './work-export';
@@ -8,7 +9,7 @@ const owned: string[] = [];
 afterEach(async () => { for (const path of owned.splice(0)) await rm(path, { recursive: true, force: true }); });
 const config = { get: () => new URL('http://127.0.0.1:12345') };
 it('native dialog stub writes unmodified bytes by temp + rename and returns no path', async () => {
-  await mkdir('.t3/shared-r3', { recursive: true }); const root = await mkdtemp(join(process.cwd(), '.t3/shared-r3/export-')); owned.push(root);
+  const root = await mkdtemp(join(await realpath(tmpdir()), 'hq-work-export-')); owned.push(root);
   const destination = join(root, 'chosen.json'), bytes = new Uint8Array([0xef, 0xbb, 0xbf, 123, 32, 125, 13, 10, 0, 255]);
   const choose = vi.fn(async () => destination), read = vi.fn(async () => ({ ok: true as const, status: 200, body: bytes, replayed: false }));
   const exportWork = createWorkExport(config, createSaveDialog(choose), read);

@@ -26,9 +26,11 @@ import {
   privateStrings,
   rowPaths,
   runTool,
+  runToolInProcess,
   shapeProfile,
   vocabulary,
   writeJson,
+  type Indexed,
   type ShapeRepo,
   type ToolRun,
 } from './support.ts';
@@ -136,12 +138,25 @@ let childCwd: string;
 let json: ToolRun;
 let table: ToolRun;
 let report: Report;
+let indexedCorpus: readonly Indexed[];
 let forbidden: Set<string>;
 let extraForbidden: string[];
+let reposBefore: { head: string; tree: string; files: string }[];
+let reposAfter: { head: string; tree: string; files: string }[];
+let treeBefore: string;
+let treeAfter: string;
+let emptyDirsAfter: Record<string, string[]>;
 
 function git(gitDir: string, ...args: string[]): string {
   return execFileSync('git', [`--git-dir=${gitDir}`, ...args], { env: isolatedGitEnv(), encoding: 'utf8' });
 }
+
+const snapshotOfRepos = () =>
+  [corpus.repos.bl, corpus.repos.appdev].map((repo) => ({
+    head: git(repo.gitDir, 'rev-parse', 'refs/heads/main'),
+    tree: git(repo.gitDir, 'ls-tree', '-r', '--full-tree', 'main'),
+    files: fingerprintTree(repo.gitDir),
+  }));
 
 /** Regular `.md` blobs below `prefix`, counted by Git itself. */
 function pagesIn(gitDir: string, prefix: string): number {
@@ -169,10 +184,18 @@ before(async () => {
   configPath = writeJson(join(scratch.root, 'private-7c1e', 'sources.json'), { version: 1, sources: corpus.profiles });
   queriesPath = writeJson(join(scratch.root, 'private-7c1e', 'queries.json'), { version: 1, queries: QUERY_TEXTS });
 
-  json = await runTool(['--config', configPath, '--queries', queriesPath, '--json'], { cwd: childCwd, env: childEnv });
-  table = await runTool(['--config', configPath, '--queries', queriesPath], { cwd: childCwd, env: childEnv });
+  reposBefore = snapshotOfRepos();
+  treeBefore = fingerprintTree(scratch.root);
+  [json, table] = await Promise.all([
+    runTool(['--config', configPath, '--queries', queriesPath, '--json'], { cwd: childCwd, env: childEnv }),
+    runTool(['--config', configPath, '--queries', queriesPath], { cwd: childCwd, env: childEnv }),
+  ]);
+  reposAfter = snapshotOfRepos();
+  treeAfter = fingerprintTree(scratch.root);
+  emptyDirsAfter = Object.fromEntries(['home-7c1e', 'tmp-7c1e', 'cwd-7c1e'].map((dir) => [dir, readdirSync(join(scratch.root, dir))]));
   report = parse(json);
-  forbidden = await privateStrings(corpus.profiles);
+  indexedCorpus = await Promise.all(corpus.profiles.map((input) => indexInProcess(input)));
+  forbidden = await privateStrings(corpus.profiles, indexedCorpus);
   extraForbidden = [scratch.root, configPath, queriesPath, ...QUERY_TEXTS, 'example.invalid', 'private-7c1e', 'sources.json'];
 });
 after(() => scratch.cleanup());
@@ -208,9 +231,9 @@ describe('aggregates for the synthetic corpus', () => {
 
   });
 
-  test('the serialised snapshot size is the size of the stored snapshot', async () => {
-    assert.equal(namespaceOf(report, 'bl').snapshotBytes, (await indexInProcess(profileOf(0))).bytes);
-    assert.equal(namespaceOf(report, 'appdev').snapshotBytes, (await indexInProcess(profileOf(1))).bytes);
+  test('the serialised snapshot size is the size of the stored snapshot', () => {
+    assert.equal(namespaceOf(report, 'bl').snapshotBytes, indexedCorpus[0]?.bytes);
+    assert.equal(namespaceOf(report, 'appdev').snapshotBytes, indexedCorpus[1]?.bytes);
   });
 
   test('timings are measured: refresh took time, percentiles are ordered, every query has an entry', () => {
@@ -223,7 +246,7 @@ describe('aggregates for the synthetic corpus', () => {
   });
 
   test('--namespace restricts the run and, without --queries, search timing is skipped', async () => {
-    const run = await runTool(['--config', configPath, '--namespace', 'appdev', '--json'], { cwd: childCwd, env: childEnv });
+    const run = await runToolInProcess(['--config', configPath, '--namespace', 'appdev', '--json']);
     assert.equal(run.code, 0);
     const only = parse(run);
     assert.deepEqual(only.namespaces.map((ns) => ns.namespace), ['appdev']);
@@ -301,7 +324,7 @@ describe('privacy: nothing but numbers and fixed words', () => {
   });
 });
 
-describe('sources that are unavailable', () => {
+describe('sources that are unavailable', { concurrency: 4 }, () => {
   const cases: [string, (profile: Json) => Json, number][] = [
     ['a repository directory that does not exist', (p) => ({ ...p, gitDir: join(scratch.root, `${SENTINEL}-missing.git`) }), 0],
     ['a remote that is not the configured one', (p) => ({ ...p, expectedRemote: `https://example.invalid/${SENTINEL}/other.git` }), 2],
@@ -311,7 +334,7 @@ describe('sources that are unavailable', () => {
   for (const [name, change, processes] of cases) {
     test(`${name}: exit 3, zeroed aggregates with the observed Git process count, nothing from the profile in the output`, async () => {
       const path = writeJson(join(scratch.root, `unavailable-${processes}.json`), { version: 1, sources: [change(profileOf(1))] });
-      const run = await runTool(['--config', path, '--json'], { cwd: childCwd, env: childEnv });
+      const run = await runToolInProcess(['--config', path, '--json']);
       assert.equal(run.code, 3);
       assert.equal(toolStderr(run.stderr), UNAVAILABLE_LINE);
       const out = parse(run);
@@ -329,7 +352,11 @@ describe('sources that are unavailable', () => {
   test('one unavailable source does not hide the others: exit 3 with the available namespace in full', async () => {
     const broken = { ...profileOf(1), gitDir: join(scratch.root, `${SENTINEL}-gone.git`) };
     const path = writeJson(join(scratch.root, 'mixed.json'), { version: 1, sources: [corpus.profiles[0], broken] });
-    const run = await runTool(['--config', path, '--queries', queriesPath, '--json'], { cwd: childCwd, env: childEnv });
+    // Real subprocess proves exit code 3, stderr and privacy across the entry point boundary.
+    const [run, text] = await Promise.all([
+      runTool(['--config', path, '--queries', queriesPath, '--json'], { cwd: childCwd, env: childEnv }),
+      runToolInProcess(['--config', path]),
+    ]);
     assert.equal(run.code, 3);
     assert.equal(toolStderr(run.stderr), UNAVAILABLE_LINE);
     const out = parse(run);
@@ -337,29 +364,19 @@ describe('sources that are unavailable', () => {
     assert.deepEqual(stable(namespaceOf(out, 'bl')), expected('bl', { ...BL, ...WITH_QUERIES }));
     assert.equal(namespaceOf(out, 'appdev').state, 'unavailable');
     assert.deepEqual(leaks(forbidden, [run.stdout, run.stderr], [SENTINEL, path, scratch.root]), []);
-    const text = await runTool(['--config', path], { cwd: childCwd, env: childEnv });
     assert.equal(text.code, 3);
     assert.match(text.stdout, /\nstate +ready +unavailable\n/);
   });
 });
 
 describe('read-only: nothing is written and the sources do not change', () => {
-  const snapshotOfRepos = () =>
-    [corpus.repos.bl, corpus.repos.appdev].map((repo) => ({
-      head: git(repo.gitDir, 'rev-parse', 'refs/heads/main'),
-      tree: git(repo.gitDir, 'ls-tree', '-r', '--full-tree', 'main'),
-      files: fingerprintTree(repo.gitDir),
-    }));
-
-  test('Git sees the same commits and trees before and after, and every file of the scratch tree is byte-identical', async () => {
-    const reposBefore = snapshotOfRepos();
-    const treeBefore = fingerprintTree(scratch.root);
-    const run = await runTool(['--config', configPath, '--queries', queriesPath, '--json'], { cwd: childCwd, env: childEnv });
-    assert.equal(run.code, 0);
-    assert.deepEqual(snapshotOfRepos(), reposBefore);
+  test('Git sees the same commits and trees before and after, and every file of the scratch tree is byte-identical', () => {
+    assert.equal(json.code, 0);
+    assert.equal(table.code, 0);
+    assert.deepEqual(reposAfter, reposBefore);
     assert.equal(reposBefore[0]?.head.trim(), corpus.repos.bl.commit);
-    assert.equal(fingerprintTree(scratch.root), treeBefore, 'no file anywhere in the scratch tree was created, changed or removed');
-    for (const dir of ['home-7c1e', 'tmp-7c1e', 'cwd-7c1e']) assert.deepEqual(readdirSync(join(scratch.root, dir)), [], `${dir} stays empty`);
+    assert.equal(treeAfter, treeBefore, 'no file anywhere in the scratch tree was created, changed or removed');
+    for (const dir of ['home-7c1e', 'tmp-7c1e', 'cwd-7c1e']) assert.deepEqual(emptyDirsAfter[dir], [], `${dir} stays empty`);
   });
 
   test('a run under the Node permission model with no write grant at all succeeds with the same figures', async () => {
@@ -375,24 +392,27 @@ describe('read-only: nothing is written and the sources do not change', () => {
   });
 });
 
-describe('invalid input through the real entry point', () => {
-  const cases: [string, () => string[]][] = [
-    ['no arguments', () => []],
-    ['a config that is not JSON', () => ['--config', put('text.json', `${SENTINEL} not json`)]],
-    ['a config with an unknown top-level key', () => ['--config', writeJson(join(scratch.root, 'extra.json'), { version: 1, sources: corpus.profiles, [SENTINEL]: 1 })]],
-    ['a profile with an unknown key', () => ['--config', writeJson(join(scratch.root, 'profile.json'), { version: 1, sources: [{ ...profileOf(0), [SENTINEL]: 1 }] })]],
-    ['a profile with a relative gitDir', () => ['--config', writeJson(join(scratch.root, 'relative.json'), { version: 1, sources: [{ ...profileOf(0), gitDir: `${SENTINEL}/repo.git` }] })]],
-    ['a query with a control character', () => ['--config', configPath, '--queries', writeJson(join(scratch.root, 'query.json'), { version: 1, queries: [`${SENTINEL}\u0001`] })]],
+describe('invalid input through the real entry point', { concurrency: 4 }, () => {
+  // Two representative cases exercise the real subprocess entry point (argument failure and config-file failure);
+  // the rest exercise the same `runCli` path in-process without paying Node startup per case.
+  const cases: [string, () => string[], boolean][] = [
+    ['no arguments', () => [], true],
+    ['a config that is not JSON', () => ['--config', put('text.json', `${SENTINEL} not json`)], true],
+    ['a config with an unknown top-level key', () => ['--config', writeJson(join(scratch.root, 'extra.json'), { version: 1, sources: corpus.profiles, [SENTINEL]: 1 })], false],
+    ['a profile with an unknown key', () => ['--config', writeJson(join(scratch.root, 'profile.json'), { version: 1, sources: [{ ...profileOf(0), [SENTINEL]: 1 }] })], false],
+    ['a profile with a relative gitDir', () => ['--config', writeJson(join(scratch.root, 'relative.json'), { version: 1, sources: [{ ...profileOf(0), gitDir: `${SENTINEL}/repo.git` }] })], false],
+    ['a query with a control character', () => ['--config', configPath, '--queries', writeJson(join(scratch.root, 'query.json'), { version: 1, queries: [`${SENTINEL}\u0001`] })], false],
     ['a symlinked config', () => {
       const link = join(scratch.root, `${SENTINEL}-link.json`);
       symlinkSync(configPath, link);
       return ['--config', link];
-    }],
-    ['an oversized config', () => ['--config', put(`${SENTINEL}-big.json`, ' '.repeat(MAX_INPUT_BYTES + 1))]],
+    }, false],
+    ['an oversized config', () => ['--config', put(`${SENTINEL}-big.json`, ' '.repeat(MAX_INPUT_BYTES + 1))], false],
   ];
-  for (const [name, args] of cases) {
+  for (const [name, args, subprocess] of cases) {
     test(`${name}: exit 2, empty stdout, one fixed line on stderr, no value from the input`, async () => {
-      const run = await runTool(args(), { cwd: childCwd, env: childEnv });
+      const argv = args();
+      const run = subprocess ? await runTool(argv, { cwd: childCwd, env: childEnv }) : await runToolInProcess(argv);
       assert.equal(run.code, 2);
       assert.equal(run.stdout, '');
       assert.match(toolStderr(run.stderr), /^wiki-validate: invalid (?:arguments|config file|queries file)/);
@@ -413,10 +433,14 @@ describe('a repository that exercises every counter', () => {
   before(async () => {
     shape = buildShapeRepo(join(scratch.root, 'shape'));
     shapeConfig = writeJson(join(scratch.root, 'shape.json'), { version: 1, sources: [shapeProfile(shape.repo)] });
-    run = await runTool(['--config', shapeConfig, '--queries', queriesPath, '--json'], { cwd: childCwd, env: childEnv });
+    let indexed: Indexed;
+    [run, indexed] = await Promise.all([
+      runTool(['--config', shapeConfig, '--queries', queriesPath, '--json'], { cwd: childCwd, env: childEnv }),
+      indexInProcess(shapeProfile(shape.repo)),
+    ]);
     out = parse(run);
     ns = namespaceOf(out, 'bl');
-    excerptsAtCap = (await indexInProcess(shapeProfile(shape.repo))).snapshot.pages.filter((page) => page.excerpt.length >= 4096).length;
+    excerptsAtCap = indexed.snapshot.pages.filter((page) => page.excerpt.length >= 4096).length;
   });
 
   test('pages, raw reasons, null omissions, skipped entries, oversize, the out-link cap and long excerpts', () => {

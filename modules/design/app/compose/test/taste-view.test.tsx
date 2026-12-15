@@ -64,7 +64,10 @@ function view(workspace: DesignWorkspace, context: ProjectContext = A) {
 
 async function renderReady(ui: Parameters<typeof render>[0]) {
   let mounted!: ReturnType<typeof render>;
-  await act(async () => { mounted = render(ui); });
+  await act(async () => {
+    mounted = render(ui);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  });
   return mounted;
 }
 
@@ -327,7 +330,11 @@ describe('Taste production composition', () => {
   });
 
   it('retains the labelled in-memory preview when documents are null', async () => {
-    await renderReady(view(createDesignWorkspace(null)));
+    const fake = createDesignWorkspace(null);
+    await act(async () => {
+      render(view(fake));
+      for (let i = 0; i < 4; i += 1) await new Promise((resolve) => setTimeout(resolve, 0));
+    });
     await screen.findByRole('heading', { name: 'Synthetic landing page · v2' });
     await screen.findByText('Project profile');
     expect(screen.getByText('Example')).toBeTruthy();
@@ -387,6 +394,7 @@ describe('Taste queued subjects in production composition', () => {
   });
 
   it('reconciles an unknown general-scope save through the bound client without a load failure, and retries the same entry', async () => {
+    document.documentElement.setAttribute('data-hq-motion', 'reduce');
     const { double, workspace, seed } = harness();
     await seed(A, []);
     const { rated, toasts, ui } = queued(workspace, [PRICING, BUTTON]);
@@ -416,6 +424,7 @@ describe('Taste queued subjects in production composition', () => {
   });
 
   it('counts a save that landed before its acknowledgement was lost as saved, with one write in total', async () => {
+    document.documentElement.setAttribute('data-hq-motion', 'reduce');
     const { double, documents, seed } = harness();
     await seed(A, []);
     let lost = false;
@@ -438,6 +447,7 @@ describe('Taste queued subjects in production composition', () => {
   });
 
   it('removes a card only for a confirmed save, not for a conflict or an unconfirmed one', async () => {
+    document.documentElement.setAttribute('data-hq-motion', 'reduce');
     const { double, workspace, seed } = harness();
     await seed(A, []);
     const { rated, ui } = queued(workspace, [PRICING]);
@@ -492,6 +502,7 @@ describe('Taste queued subjects in production composition', () => {
   });
 
   it('keeps the deck mounted after the last queued card is rated', async () => {
+    document.documentElement.setAttribute('data-hq-motion', 'reduce');
     const { double, workspace, seed } = harness();
     await seed(A, []);
     const { rated, ui } = queued(workspace, [PRICING]);

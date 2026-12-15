@@ -4,6 +4,7 @@
 // generated from a fixed seed, so a failure names the seed and round that replays it exactly.
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const fsSync = require('node:fs');
 const fs = require('node:fs/promises');
 const path = require('node:path');
 const crypto = require('node:crypto');
@@ -235,7 +236,8 @@ test('planted policy faults are each caught by the seeded checker', async () => 
     let caught = 0;
     for (const seed of SEEDS.slice(0, 2)) {
       const random = createRandom(seed);
-      for (let round = 0; round < POLICY_ROUNDS; round++) caught += (await checkPolicy(planted, policyScenario(random), name)).violations.length;
+      for (let round = 0; round < POLICY_ROUNDS && caught === 0; round++) caught += (await checkPolicy(planted, policyScenario(random), name)).violations.length;
+      if (caught > 0) break;
     }
     assert.ok(caught > 0, `planted fault "${name}" escaped the seeded property checker`);
   }
@@ -410,7 +412,7 @@ async function applyScenario({ f }, scenario) {
   for (const row of scenario.rows) f.processes.set(row.pid, row);
   f.setComplete(scenario.complete);
   const sessionFile = path.join(f.record.stateRoot, 'session.json');
-  await fs.rm(sessionFile, { force: true });
+  fsSync.rmSync(sessionFile, { force: true });
   if (scenario.lease) await f.engine.state.write(sessionFile, { schemaVersion: 1, installationId: f.record.installationId, nonce: 'a'.repeat(32), process: scenario.lease });
 }
 

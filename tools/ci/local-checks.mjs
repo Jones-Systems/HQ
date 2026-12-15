@@ -157,7 +157,11 @@ function main() {
       const started = performance.now();
       const result = spawnSync(step.command, step.args, {
         cwd: path.join(repo, step.cwd), stdio: 'inherit', timeout: options.timeoutSeconds * 1000, killSignal: 'SIGTERM',
-        env: { ...process.env, ...step.env, TMPDIR: scratch, GITHUB_OUTPUT: path.join(scratch, 'outputs') },
+        env: {
+          ...process.env, ...step.env, TMPDIR: scratch,
+          NODE_COMPILE_CACHE: path.join(scratch, 'node-compile-cache'),
+          GITHUB_OUTPUT: path.join(scratch, 'outputs'),
+        },
       });
       const seconds = (performance.now() - started) / 1000;
       const status = result.error?.code === 'ETIMEDOUT' ? `timed out after ${options.timeoutSeconds}s`

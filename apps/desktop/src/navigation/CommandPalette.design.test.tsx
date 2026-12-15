@@ -1,4 +1,4 @@
-import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { DOMAIN_IDS, type ReferenceEnvelope } from '@hq/contracts';
 import { projectId, versionId, viewId } from '../../../../modules/design/projects/src/ids.ts';
@@ -59,16 +59,18 @@ it('debounces once, searches Design once, and opens the pinned screen through th
 });
 
 it('keeps local matches usable during slow searches and reports partial coverage even when they match', async () => {
+  vi.useFakeTimers();
   const { onNavigate, source } = mount({
     list: async () => ({ items: [project], partial: true }),
     links: async () => { throw new Error('private failure'); },
   }, vi.fn(() => new Promise<readonly ReferenceEnvelope[]>(() => {})));
   type('storefront');
-  const result = await screen.findByRole('option', { name: 'Storefront Design project' });
+  await act(async () => { await vi.advanceTimersByTimeAsync(SEARCH_DEBOUNCE_MS); });
+  const result = screen.getByRole('option', { name: 'Storefront Design project' });
   expect(screen.getByText(/Some Design projects or screen versions/u).textContent).toContain('Some Design requests');
   expect(screen.getByRole('dialog').textContent).not.toContain('private failure');
-  fireEvent.click(result);
-  await waitFor(() => expect(onNavigate).toHaveBeenCalledWith('design', 'projects/projects'));
+  await act(async () => { fireEvent.click(result); await vi.advanceTimersByTimeAsync(0); });
+  expect(onNavigate).toHaveBeenCalledWith('design', 'projects/projects');
   expect(source.open).toHaveBeenCalledWith(context, project, expect.anything());
 });
 
@@ -86,14 +88,16 @@ it('does not claim an empty search was complete after a deadline or publish a la
 });
 
 it('does not open a stale selection or leave the palette on an error, and Escape cancels a pending open', async () => {
+  vi.useFakeTimers();
   let resolve!: () => void;
   const open = vi.fn<DesignQuickOpen['open']>().mockRejectedValueOnce(new Error('Gone'))
     .mockImplementationOnce(() => new Promise<void>(done => { resolve = done; }));
   const { onNavigate } = mount({ open });
   type('checkout winter');
-  await screen.findByRole('option', { name: /Checkout — Winter/u });
-  key('Enter');
-  await screen.findByText(/Could not open this selection/u);
+  await act(async () => { await vi.advanceTimersByTimeAsync(SEARCH_DEBOUNCE_MS); });
+  expect(screen.getByRole('option', { name: /Checkout — Winter/u })).toBeTruthy();
+  await act(async () => { key('Enter'); await vi.advanceTimersByTimeAsync(0); });
+  expect(screen.getByText(/Could not open this selection/u)).toBeTruthy();
   expect(document.activeElement).toBe(screen.getByRole('combobox'));
   key('Enter'); key('Enter');
   expect(open).toHaveBeenCalledTimes(2);
@@ -104,15 +108,18 @@ it('does not open a stale selection or leave the palette on an error, and Escape
 });
 
 it('removes durable results on sample entry and excludes the ordinary Design scan there too', async () => {
+  vi.useFakeTimers();
   let sample = false;
   let notify = () => {};
   const { source, find } = mount({ subscribe: listener => { notify = listener; return () => {}; }, snapshot: () => sample ? 'sample' : 0 });
   type('checkout');
-  await screen.findByRole('option', { name: /Checkout — Winter/u });
+  await act(async () => { await vi.advanceTimersByTimeAsync(SEARCH_DEBOUNCE_MS); });
+  expect(screen.getByRole('option', { name: /Checkout — Winter/u })).toBeTruthy();
   act(() => { sample = true; notify(); });
   expect(screen.queryByRole('option', { name: /Checkout — Winter/u })).toBeNull();
   type('checkout');
-  await screen.findByText('Leave the sample workspace to search saved Design projects.');
+  await act(async () => { await vi.advanceTimersByTimeAsync(SEARCH_DEBOUNCE_MS); });
+  expect(screen.getByText('Leave the sample workspace to search saved Design projects.')).toBeTruthy();
   expect(source.list).toHaveBeenCalledOnce();
   expect(source.links).toHaveBeenCalledOnce();
   expect(find).toHaveBeenLastCalledWith('checkout', expect.objectContaining({ domains: DOMAIN_IDS.filter(d => d !== 'design') }));

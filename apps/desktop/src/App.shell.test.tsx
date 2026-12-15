@@ -30,25 +30,29 @@ function mountWiki(narrow = false) {
     presentation={{ wiki: 'fill' }} referenceProviders={[]} />);
 }
 
+const FAST = { interval: 5 };
+const bySel = (selector: string) => document.querySelector<HTMLElement>(selector)!;
+
 it('uses the Wiki’s own status, recent pages and history in the single keyboard-accessible tree', async () => {
   mountWiki();
-  const ready = await screen.findByRole('button', { name: /^BusinessLessons, Ready, \d+ pages$/u });
-  const sections = within(screen.getByRole('navigation', { name: 'Wiki sections' }));
-  const home = sections.getByRole('button', { name: 'Home' });
+  const sections = () => within(bySel('nav[aria-label="Wiki sections"]'));
+  const ready = await screen.findByRole('button', { name: /^BusinessLessons, Ready, \d+ pages$/u }, FAST);
+  const home = sections().getByRole('button', { name: 'Home' });
   expect(home.getAttribute('aria-current')).toBe('page');
-  expect(sections.getByRole('button', { name: /^App Development, Stale, \d+ pages$/u })).toBeTruthy();
-  expect(sections.getByText('Index · Stale')).toBeTruthy();
+  expect(sections().getByRole('button', { name: /^App Development, Stale, \d+ pages$/u })).toBeTruthy();
+  expect(sections().getByText('Index · Stale')).toBeTruthy();
   expect(document.querySelector('.wiki-sidebar, .wiki-scrim, button[aria-label="Browse"]')).toBeNull();
   home.focus();
   fireEvent.keyDown(home, { key: 'ArrowDown' });
   expect(document.activeElement).toBe(ready);
   fireEvent.keyDown(ready, { key: 'ArrowLeft' });
-  expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Wiki' }));
+  expect(document.activeElement).toBe(within(bySel('nav[aria-label="Domains"]')).getByRole('button', { name: 'Wiki' }));
   fireEvent.click(ready);
-  const topics = within(await screen.findByRole('region', { name: 'Topics' }));
+  const main = () => within(bySel('main'));
+  const topics = within(await main().findByRole('region', { name: 'Topics' }, FAST));
   expect(ready.getAttribute('aria-current')).toBe('page');
-  fireEvent.click((await topics.findAllByRole('button', { name: /^Pricing\s*lessons$/u }))[0]!);
-  const recent = await sections.findByRole('button', { name: 'Pricing, BusinessLessons · lessons/pricing.md' });
+  fireEvent.click((await topics.findAllByRole('button', { name: /^Pricing\s*lessons$/u }, FAST))[0]!);
+  const recent = await sections().findByRole('button', { name: 'Pricing, BusinessLessons · lessons/pricing.md' }, FAST);
   expect(recent.getAttribute('aria-current')).toBe('page');
   expect(ready.getAttribute('data-within')).toBe('true');
   expect(ready.hasAttribute('aria-current')).toBe(false);
@@ -61,28 +65,29 @@ it('uses the Wiki’s own status, recent pages and history in the single keyboar
   expect(home.getAttribute('aria-current')).toBe('page');
   fireEvent.click(recent);
   expect(JSON.parse(window.localStorage.getItem(navigationKey('hq-local'))!).destinations.wiki).toBe('page/bl/lessons/pricing.md');
-  expect(await screen.findByRole('article', { name: 'Reader' })).toBeTruthy();
+  expect(await main().findByRole('article', { name: 'Reader' }, FAST)).toBeTruthy();
 });
 
 it('opens Wiki topics and Local Wiki settings from the narrow navigation drawer, retaining the topic location', async () => {
   mountWiki(true);
-  await screen.findByRole('region', { name: 'Home' });
-  const open = screen.getByRole('button', { name: 'Open navigation' });
+  const main = () => within(bySel('main'));
+  await main().findByRole('region', { name: 'Home' }, FAST);
+  const open = within(bySel('aside[aria-label="HQ navigation"]')).getByRole('button', { name: 'Open navigation' });
   fireEvent.click(open);
   const drawer = () => within(screen.getByRole('dialog', { name: 'Navigation' }));
-  fireEvent.click(await drawer().findByRole('button', { name: /^BusinessLessons, Ready,/u }));
+  fireEvent.click(await drawer().findByRole('button', { name: /^BusinessLessons, Ready,/u }, FAST));
   expect(screen.queryByRole('dialog', { name: 'Navigation' })).toBeNull();
-  const topics = await screen.findByRole('region', { name: 'Topics' });
+  const topics = await main().findByRole('region', { name: 'Topics' }, FAST);
   expect(document.getElementById('hq-content')?.contains(document.activeElement)).toBe(true);
   fireEvent.click(open);
   const settings = drawer().getByRole('button', { name: 'Wiki settings' });
   settings.focus();
   fireEvent.click(settings);
   expect(screen.queryByRole('dialog', { name: 'Navigation' })).toBeNull();
-  expect(await screen.findByRole('heading', { name: 'Local Wiki' })).toBeTruthy();
-  fireEvent.click(screen.getByRole('button', { name: 'Back to Wiki' }));
-  expect(screen.getByRole('region', { name: 'Topics' })).toBe(topics);
-  expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Settings' }));
+  expect(await within(bySel('[role="region"][aria-label="Settings page"]')).findByRole('heading', { name: 'Local Wiki' }, FAST)).toBeTruthy();
+  fireEvent.click(within(bySel('header[aria-label="HQ workspace"]')).getByRole('button', { name: 'Back to Wiki' }));
+  expect(main().getByRole('region', { name: 'Topics' })).toBe(topics);
+  expect(document.activeElement).toBe(within(bySel('aside[aria-label="HQ navigation"]')).getByRole('button', { name: 'Settings' }));
 });
 
 it('starts on the expanded tree with the project, location and skip link in place', () => {

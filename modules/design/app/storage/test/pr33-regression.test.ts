@@ -8,7 +8,7 @@ import { describe, it } from 'node:test';
 import type { StoragePort as T6StoragePort } from '../../../requests/src/contract.ts';
 import { linkOf } from '../../../requests/src/draft.ts';
 import { crashSweep, makeDir, openAt, proveCleanup, removeDir } from './helpers.ts';
-import { connectorReturn, LifecycleConnectorFake, newT6Context, t6ReadyDraft, t6Session, t6Store, type T6Context } from './t6-env.ts';
+import { cloneT6Context, connectorReturn, LifecycleConnectorFake, newT6Context, t6ReadyDraft, t6Session, t6Store, type T6Context } from './t6-env.ts';
 import type { DesignStorage } from '../node.ts';
 
 proveCleanup();
@@ -83,6 +83,7 @@ describe('PR33 send gate (record before transport, single use)', () => {
       const retries: string[] = [];
       const report = await crashSweep<Context>({
         makeContext: () => ({ ...newT6Context(), spy: new LifecycleConnectorFake() }),
+        cloneContext: (afterSetup) => ({ ...cloneT6Context(afterSetup), spy: new LifecycleConnectorFake() }),
         setup: async (storage, context) => {
           await frozen(storage, context);
         },

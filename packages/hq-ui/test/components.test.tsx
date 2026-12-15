@@ -6,6 +6,8 @@ import {
   Button, Dialog, IconButton, Menu, Portal, Splitter, SAVE_STATES, SaveIndicator, STATUS_TONES, StateView, StatusChip, Tabs, Toast, ToastRegion, TOAST_AUTO_DISMISS_MS, VIEW_STATES,
 } from '../src';
 
+const sharedUser = userEvent.setup();
+
 // Happy-dom has no layout or colour engine: these prove roles, names and keyboard paths in each chrome scheme.
 // Pixels, computed colours and focus-ring rendering are proved in a browser (docs/evidence/hq-social-work/ui/).
 describe.each(['light', 'dark'] as const)('primitives in %s chrome', (theme) => {
@@ -22,7 +24,7 @@ describe.each(['light', 'dark'] as const)('primitives in %s chrome', (theme) => 
   });
 
   it('Button activates with Enter and Space, stays focusable but inert while busy, and never submits', async () => {
-    const user = userEvent.setup();
+    const user = sharedUser;
     const onClick = vi.fn();
     const { rerender } = render(<form onSubmit={() => { throw new Error('submitted'); }}><Button variant="primary" onClick={onClick}>Capture</Button></form>);
     const button = screen.getByRole('button', { name: 'Capture' });
@@ -43,7 +45,7 @@ describe.each(['light', 'dark'] as const)('primitives in %s chrome', (theme) => 
   });
 
   it('Button renders a danger-ghost variant that stays a plain, focusable button', async () => {
-    const user = userEvent.setup();
+    const user = sharedUser;
     const onClick = vi.fn();
     render(<Button variant="danger-ghost" onClick={onClick}>Remove</Button>);
     const button = screen.getByRole('button', { name: 'Remove' });
@@ -55,7 +57,7 @@ describe.each(['light', 'dark'] as const)('primitives in %s chrome', (theme) => 
   });
 
   it('IconButton is named by its label, not its icon, and exposes toggle state', async () => {
-    const user = userEvent.setup();
+    const user = sharedUser;
     const onClick = vi.fn();
     render(<IconButton label="Pin board" pressed={false} onClick={onClick} icon={<svg viewBox="0 0 24 24" />} />);
     const button = screen.getByRole('button', { name: 'Pin board' });
@@ -68,7 +70,7 @@ describe.each(['light', 'dark'] as const)('primitives in %s chrome', (theme) => 
   });
 
   it('Menu opens from the keyboard, roves focus, skips activation of disabled items and returns focus', async () => {
-    const user = userEvent.setup();
+    const user = sharedUser;
     const archive = vi.fn();
     const rename = vi.fn();
     render(<Menu trigger="Card actions" items={[
@@ -113,7 +115,7 @@ describe.each(['light', 'dark'] as const)('primitives in %s chrome', (theme) => 
   });
 
   it('Dialog moves focus in, traps Tab both ways, closes on Escape and restores focus', async () => {
-    const user = userEvent.setup();
+    const user = sharedUser;
     const onConfirm = vi.fn();
     function Harness() {
       const [open, setOpen] = useState(false);
@@ -147,7 +149,7 @@ describe.each(['light', 'dark'] as const)('primitives in %s chrome', (theme) => 
   });
 
   it('Escape inside a Menu in a Dialog closes only the menu', async () => {
-    const user = userEvent.setup();
+    const user = sharedUser;
     const onClose = vi.fn();
     render(<Dialog open onClose={onClose} title="Card">
       <Menu trigger="Card actions" items={[{ id: 'rename', label: 'Rename', onSelect: vi.fn() }]} />
@@ -165,7 +167,7 @@ describe.each(['light', 'dark'] as const)('primitives in %s chrome', (theme) => 
   });
 
   it('Dialog keeps focus inside when the scrim is clicked and dismissOnScrim is off', async () => {
-    const user = userEvent.setup();
+    const user = sharedUser;
     const onClose = vi.fn();
     render(<Dialog open onClose={onClose} title="Unsaved" dismissOnScrim={false} actions={<Button onClick={vi.fn()}>Keep editing</Button>} />);
     const keep = screen.getByRole('button', { name: 'Keep editing' });
@@ -178,7 +180,7 @@ describe.each(['light', 'dark'] as const)('primitives in %s chrome', (theme) => 
   });
 
   it('Dialog Tab wrap skips tabindex="-1" elements and elements in hidden ancestors', async () => {
-    const user = userEvent.setup();
+    const user = sharedUser;
     const actions = (hiddenPanel: boolean) => <>
       <Button>Apply</Button>
       <Button>Cancel</Button>
@@ -199,7 +201,7 @@ describe.each(['light', 'dark'] as const)('primitives in %s chrome', (theme) => 
   });
 
   it('Dialog restores focus to the opener when a child uses autoFocus', async () => {
-    const user = userEvent.setup();
+    const user = sharedUser;
     function Harness() {
       const [open, setOpen] = useState(false);
       return <>
@@ -220,7 +222,7 @@ describe.each(['light', 'dark'] as const)('primitives in %s chrome', (theme) => 
   });
 
   it('Toast announces politely, offers Undo by keyboard and dismisses with Escape', async () => {
-    const user = userEvent.setup();
+    const user = sharedUser;
     const undo = vi.fn();
     const dismiss = vi.fn();
     render(<ToastRegion label="Notifications">
@@ -244,7 +246,7 @@ describe.each(['light', 'dark'] as const)('primitives in %s chrome', (theme) => 
   });
 
   it('Tabs keep one tab stop, move with arrows and Home/End, and select automatically or manually', async () => {
-    const user = userEvent.setup();
+    const user = sharedUser;
     const tabs = [
       { id: 'board', label: 'Board', panel: <p>Board panel</p> },
       { id: 'list', label: 'List', panel: <p>List panel</p> },
@@ -292,7 +294,7 @@ describe.each(['light', 'dark'] as const)('primitives in %s chrome', (theme) => 
   });
 
   it('SaveIndicator words every state and offers only Retry (failed) or Check (unknown)', async () => {
-    const user = userEvent.setup();
+    const user = sharedUser;
     const retry = vi.fn();
     const check = vi.fn();
     const words: Record<string, string> = {
@@ -312,7 +314,7 @@ describe.each(['light', 'dark'] as const)('primitives in %s chrome', (theme) => 
   });
 
   it('StateView renders every panel state with a title, and loading as busy', async () => {
-    const user = userEvent.setup();
+    const user = sharedUser;
     const action = vi.fn();
     render(<>{VIEW_STATES.map((state) => <StateView key={state} state={state} title={`Title ${state}`} description="Nothing was changed." action={{ label: `Act ${state}`, onAction: action }} />)}</>);
     for (const state of VIEW_STATES) expect(screen.getByText(`Title ${state}`)).toBeTruthy();
@@ -386,7 +388,7 @@ describe('selectable menu items', () => {
   afterEach(cleanup);
 
   it('exposes checked choices and retains mixed-role keyboard navigation and activation', async () => {
-    const user = userEvent.setup();
+    const user = sharedUser;
     const choose = vi.fn();
     const disabled = vi.fn();
     render(<Menu trigger="Sort" items={[

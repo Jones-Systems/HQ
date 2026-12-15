@@ -75,8 +75,9 @@ async function mountBoard() {
     render(<DesignWorkspaceContext.Provider value={workspace}>
       <Suspense fallback={null}><div style={{ width: 400, height: 560 }}><CanvasView {...props} /></div></Suspense>
     </DesignWorkspaceContext.Provider>);
+    for (let i = 0; i < 4; i += 1) await new Promise((resolve) => setTimeout(resolve, 0));
   });
-  await waitFor(() => expect(card('older')).toBeTruthy());
+  await waitFor(() => expect(card('older')).toBeTruthy(), { interval: 5 });
   return { f, workspace, writes, navigate, digest, remember };
 }
 
@@ -116,7 +117,7 @@ it('exposes one keyboard action for a single saved screen and returns through re
   actions.getByRole('button', { name: 'Comment' }).focus();
   await user.tab();
   expect(document.activeElement).toBe(opener);
-  await user.keyboard('{Enter}');
+  await act(async () => { await user.keyboard('{Enter}'); });
   const { stage, image } = await editor();
   expect(document.activeElement).toBe(stage);
   loaded(image);
@@ -136,7 +137,7 @@ it('exposes one keyboard action for a single saved screen and returns through re
   await user.click(back());
   expect(document.activeElement).toBe(opener);
   expect(card('older').getAttribute('aria-pressed')).toBe('true');
-  await user.keyboard(' ');
+  await act(async () => { await user.keyboard(' '); });
   const fresh = await editor();
   fireEvent.click(fresh.modal.getByRole('button', { name: 'Cancel' }));
   expect(editDialogs()).toHaveLength(0);
@@ -148,7 +149,10 @@ it('exposes one keyboard action for a single saved screen and returns through re
 it('saves one new mark on the chosen version and lets a mark selected during the next load win', async () => {
   const { f, workspace, writes, digest, navigate } = await mountBoard();
   select('older');
-  await act(async () => { fireEvent.click(visual()); });
+  await act(async () => {
+    fireEvent.click(visual());
+    for (let i = 0; i < 4; i += 1) await new Promise((resolve) => setTimeout(resolve, 0));
+  });
   const { modal, stage } = await editor();
   for (const key of ['Enter', 'ArrowRight', 'ArrowDown', 'Enter']) fireEvent.keyDown(stage, { key, shiftKey: true });
   fireEvent.change(modal.getByLabelText('Replacement text'), { target: { value: 'Checkout' } });
@@ -165,7 +169,10 @@ it('saves one new mark on the chosen version and lets a mark selected during the
   expect(await workspace.closure.requests.store.listRequests()).toEqual([]);
   expect(navigate).not.toHaveBeenCalled();
   fireEvent.click(back());
-  await act(async () => { fireEvent.click(visual()); });
+  await act(async () => {
+    fireEvent.click(visual());
+    for (let i = 0; i < 4; i += 1) await new Promise((resolve) => setTimeout(resolve, 0));
+  });
   const image = await reviewImage();
   fireEvent.click(screen.getByRole('button', { name: 'Select annotation A' }));
   loaded(image);
@@ -205,7 +212,10 @@ it('holds a changed capture, including during an open draft, without replaying t
     ...session, target: { ...session.target, frame: changed },
   }));
   select('older');
-  await act(async () => { fireEvent.click(visual()); });
+  await act(async () => {
+    fireEvent.click(visual());
+    for (let i = 0; i < 4; i += 1) await new Promise((resolve) => setTimeout(resolve, 0));
+  });
   await screen.findByText(/does not match this screen/u);
   expect(editDialogs()).toHaveLength(0);
   read.mockRestore();
@@ -214,7 +224,10 @@ it('holds a changed capture, including during an open draft, without replaying t
   expect(editDialogs()).toHaveLength(0);
   fireEvent.click(back());
 
-  await act(async () => { fireEvent.click(visual()); });
+  await act(async () => {
+    fireEvent.click(visual());
+    for (let i = 0; i < 4; i += 1) await new Promise((resolve) => setTimeout(resolve, 0));
+  });
   const { stage, modal } = await editor();
   for (const key of ['Enter', 'ArrowRight', 'ArrowDown', 'Enter']) fireEvent.keyDown(stage, { key, shiftKey: true });
   const save = modal.getByRole<HTMLButtonElement>('button', { name: 'Save visual edit' });
@@ -234,7 +247,10 @@ it('keeps unavailable pixels and read-only annotations in review even after the 
   await f.documents.putDocument('design/annotations/older', { schema: 'future' });
   const before = writes();
   select('older');
-  await act(async () => { fireEvent.click(visual()); });
+  await act(async () => {
+    fireEvent.click(visual());
+    for (let i = 0; i < 4; i += 1) await new Promise((resolve) => setTimeout(resolve, 0));
+  });
   const retry = await screen.findByRole('button', { name: 'Retry capture' });
   expect(editDialogs()).toHaveLength(0);
   f.blobs.set(digest, png(1));
