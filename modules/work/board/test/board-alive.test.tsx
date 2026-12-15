@@ -22,7 +22,9 @@ afterEach(() => {
 const card = (id: string) => document.querySelector<HTMLElement>(`[data-card-id="${id}"]`)!;
 const ghost = () => document.querySelector<HTMLElement>('.work-drag-ghost');
 const badge = () => document.querySelector('.work-drag-badge')?.textContent;
-const done = (title: string) => screen.queryByRole('button', { name: `Mark “${title}” done` });
+const done = (title: string) => document.querySelector<HTMLButtonElement>(`button[aria-label="Mark “${title}” done"]`);
+const toastList = () => within(document.querySelector<HTMLElement>('.hq-toast-list')!);
+const findUndo = () => waitFor(() => toastList().getByRole('button', { name: 'Undo' }));
 
 interface PendingAnimation { target: HTMLElement; keyframes: Keyframe[]; options: KeyframeAnimationOptions; finish(): void }
 
@@ -64,14 +66,14 @@ describe('the Done control (D-1)', () => {
     expect(button).toBeTruthy();
     expect(card('it-kite').contains(button)).toBe(true);
     await act(async () => { fireEvent.click(button); });
-    await screen.findByRole('button', { name: 'Undo' });
+    await findUndo();
     expect(writes(env.calls).map(moveShape)).toEqual([{ method: 'move', args: ['it-kite', 1, 'done', { place: 'top' }] }]);
     expect(env.order('done')).toEqual(['it-kite', 'it-bike']);
-    expect(screen.getByRole('group', { name: 'Moved “Sketch a kite frame” to Done' })).toBeTruthy();
+    expect(toastList().getByRole('group', { name: 'Moved “Sketch a kite frame” to Done' })).toBeTruthy();
     // The card stays in the board, now under Done and without the control.
     expect(within(document.querySelector('[data-drop-status="done"]')!).getByText('Sketch a kite frame')).toBeTruthy();
     expect(done('Sketch a kite frame')).toBeNull();
-    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Undo' })); });
+    await act(async () => { fireEvent.click(toastList().getByRole('button', { name: 'Undo' })); });
     await waitFor(() => expect(env.layout()).toEqual(before));
   });
 
@@ -93,9 +95,9 @@ describe('the Done control (D-1)', () => {
     button.focus();
     expect(document.activeElement).toBe(button);
     await act(async () => { fireEvent.click(button); });
-    await screen.findByRole('button', { name: 'Undo' });
+    await findUndo();
     expect(writes(env.calls)).toHaveLength(1);
-    expect(screen.queryByRole('complementary', { name: /Card ·/ })).toBeNull();
+    expect(document.querySelector('aside.work-detail')).toBeNull();
   });
 
   it('never starts a drag from the Done control or the move menu button', async () => {
@@ -103,7 +105,7 @@ describe('the Done control (D-1)', () => {
     render(<Host store={env.store} feedback={env.feedback} />);
     const layout = syntheticLayout();
     try {
-      for (const control of [done('Sort the seed packets')!, screen.getByRole('button', { name: 'Move “Sort the seed packets”' })]) {
+      for (const control of [done('Sort the seed packets')!, within(card('it-seed')).getByRole('button', { name: 'Move “Sort the seed packets”' })]) {
         await act(async () => {
           fireEvent.pointerDown(control, start('inbox'));
           fireEvent.pointerMove(window, { ...start('inbox'), clientX: columnX('inbox') + 40 });
@@ -220,7 +222,7 @@ describe('drag physics (D-2)', () => {
     try {
       await lift('it-seed', 'inbox', 'next', belowCard(-1));
       await release('next', belowCard(-1));
-      await screen.findByRole('button', { name: 'Undo' });
+      await findUndo();
       expect(writes(env.calls).map(moveShape)).toEqual([{ method: 'move', args: ['it-seed', 1, 'next', { place: 'top' }] }]);
       // The card is hidden under its ghost until it lands.
       expect(card('it-seed').closest('li')!.getAttribute('data-landing')).toBe('true');
@@ -257,7 +259,7 @@ describe('drag physics (D-2)', () => {
     } finally { layout.mockRestore(); }
     expect(writes(env.calls)).toEqual([]);
     expect(env.layout()).toEqual(before);
-    expect(screen.queryByRole('button', { name: 'Undo' })).toBeNull();
+    expect(toastList().queryByRole('button', { name: 'Undo' })).toBeNull();
     expect(card('it-seed').closest('li')!.getAttribute('data-landing')).toBeNull();
   });
 
@@ -287,7 +289,7 @@ describe('drag physics (D-2)', () => {
       await release('next', belowCard(-1));
       expect(ghost()).toBeNull();
       expect(card('it-seed').closest('li')!.getAttribute('data-landing')).toBeNull();
-      await screen.findByRole('button', { name: 'Undo' });
+      await findUndo();
       await waitFor(() => expect(card('it-seed').classList.contains('hq-flash')).toBe(true));
     } finally { layout.mockRestore(); }
     expect(animations).toEqual([]);
@@ -303,7 +305,7 @@ describe('drag physics (D-2)', () => {
     const event = new KeyboardEvent('keydown', { key: 'ArrowRight', altKey: true, bubbles: true, cancelable: true });
     await act(async () => { card('it-kite').dispatchEvent(event); });
     expect(event.defaultPrevented).toBe(true);
-    await screen.findByRole('button', { name: 'Undo' });
+    await findUndo();
     expect(writes(env.calls)).toHaveLength(1);
     expect(env.byId('it-kite').status).toBe('considering');
     expect(document.activeElement).toBe(card('it-kite'));
@@ -343,7 +345,7 @@ describe('collapsed rails', () => {
       expect(badge()).toBe('Move to Dropped');
       await release('dropped', 900);
     } finally { layout.mockRestore(); }
-    await screen.findByRole('button', { name: 'Undo' });
+    await findUndo();
     expect(writes(env.calls).map(moveShape)).toEqual([{ method: 'move', args: ['it-seed', 1, 'dropped', { place: 'top' }] }]);
   });
 
@@ -417,7 +419,7 @@ describe('narrow layout: status tabs', () => {
     expect(badge()).toBe('Move to Next');
     expect(document.querySelector('[data-drop-placeholder]')).toBeNull();
     await act(async () => { fireEvent.pointerUp(window, { ...first, clientX: 2 * 90 + 40, clientY: 16 }); });
-    await screen.findByRole('button', { name: 'Undo' });
+    await findUndo();
     expect(writes(env.calls).map(moveShape)).toEqual([{ method: 'move', args: ['it-seed', 1, 'next', { place: 'top' }] }]);
     expect(env.order('next')[0]).toBe('it-seed');
     expect(next.getAttribute('data-drop-target')).toBeNull();
@@ -445,7 +447,7 @@ describe('narrow layout: status tabs', () => {
     render(<Host store={env.store} feedback={env.feedback} />);
     card('it-kite').focus();
     await act(async () => { fireEvent.keyDown(card('it-kite'), { key: 'ArrowRight', altKey: true }); });
-    await screen.findByRole('button', { name: 'Undo' });
+    await findUndo();
     expect(screen.getByRole('tab', { selected: true }).textContent).toMatch(/^Considering/);
     expect(document.activeElement).toBe(card('it-kite'));
     layout.mockRestore();

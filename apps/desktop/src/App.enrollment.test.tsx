@@ -29,19 +29,22 @@ afterAll(() => {
   window.localStorage.clear();
 });
 
-async function press(name: string | RegExp) {
+const FAST = { interval: 5 };
+const scope = (selector: string) => document.querySelector<HTMLElement>(selector) ?? document.body;
+
+async function press(name: string | RegExp, container?: HTMLElement) {
   const button = await waitFor(() => {
-    const control = screen.getByRole<HTMLButtonElement>('button', { name });
+    const control = within(container ?? document.body).getByRole<HTMLButtonElement>('button', { name });
     expect(control.disabled).toBe(false);
     expect(control.getAttribute('aria-disabled')).not.toBe('true');
     return control;
-  });
+  }, FAST);
   await act(async () => { fireEvent.click(button); });
 }
 
 async function projectSettings() {
-  await press('Settings');
-  await press('Projects & Jones');
+  await press('Settings', scope('aside[aria-label="HQ navigation"]'));
+  await press('Projects & Jones', scope('nav[aria-label="Settings categories"]'));
 }
 
 it('binds only the chosen same-title gallery source and reopens its saved image offline after removal', async () => {
@@ -50,66 +53,68 @@ it('binds only the chosen same-title gallery source and reopens its saved image 
   const chosen = await registerProject(records, 'field-notes', 'Field notes');
 
   await act(async () => { render(<App />); });
-  const gallery = await screen.findByRole('region', { name: 'Project gallery' });
+  const main = () => scope('main');
+  const gallery = await within(main()).findByRole('region', { name: 'Project gallery' }, FAST);
   const northCard = 'Harbor on North coast, read-only source entry';
   const southCard = 'Harbor on South coast, read-only source entry';
-  await within(gallery).findByRole('button', { name: northCard });
+  await within(gallery).findByRole('button', { name: northCard }, FAST);
   expect(within(gallery).queryByLabelText(southCard)).toBeNull();
 
   await projectSettings();
-  await press('Enroll a gallery…');
-  fireEvent.change(screen.getByLabelText('Gallery label'), { target: { value: south.status.label } });
-  fireEvent.change(screen.getByLabelText('Gallery base URL'), { target: { value: south.baseUrl } });
-  await press('Enroll gallery');
-  await within(gallery).findByLabelText(southCard);
+  const settings = () => scope('[role="region"][aria-label="Settings page"]');
+  await press('Enroll a gallery…', settings());
+  fireEvent.change(within(settings()).getByLabelText('Gallery label'), { target: { value: south.status.label } });
+  fireEvent.change(within(settings()).getByLabelText('Gallery base URL'), { target: { value: south.baseUrl } });
+  await press('Enroll gallery', settings());
+  await within(gallery).findByLabelText(southCard, undefined, FAST);
   expect(changes).toHaveBeenCalledTimes(1);
   expect(gallery.closest('main')?.hidden).toBe(true);
-  await press('Back to Design');
-  expect(screen.getByRole('region', { name: 'Project gallery' })).toBe(gallery);
+  await press('Back to Design', scope('header[aria-label="HQ workspace"]'));
+  expect(within(main()).getByRole('region', { name: 'Project gallery' })).toBe(gallery);
   expect(within(gallery).getByRole('button', { name: northCard })).toBeTruthy();
   fireEvent.click(within(gallery).getByRole('button', { name: southCard }));
-  const details = screen.getByRole('region', { name: 'Harbor source details' });
+  const details = within(main()).getByRole('region', { name: 'Harbor source details' });
   expect(within(details).getByText('south-v1', { selector: 'code' })).toBeTruthy();
   expect(within(details).getByText('Revision').nextElementSibling?.textContent).toBe('south-v1');
 
-  const picker = await screen.findByRole<HTMLSelectElement>('combobox', { name: 'Interactive source project' });
-  const group = await within(picker).findByRole('group', { name: 'South coast' });
+  const picker = await within(main()).findByRole<HTMLSelectElement>('combobox', { name: 'Interactive source project' }, FAST);
+  const group = await within(picker).findByRole('group', { name: 'South coast' }, FAST);
   const source = within(group).getByRole<HTMLOptionElement>('option', { name: /^Harbor · Website/ });
-  await waitFor(() => expect(picker.disabled).toBe(false));
+  await waitFor(() => expect(picker.disabled).toBe(false), FAST);
   await act(async () => { fireEvent.change(picker, { target: { value: source.value } }); });
-  const destination = await screen.findByRole<HTMLSelectElement>('combobox', { name: 'Save captures to' });
-  await waitFor(() => expect(destination.disabled).toBe(false));
+  const destination = await within(main()).findByRole<HTMLSelectElement>('combobox', { name: 'Save captures to' }, FAST);
+  await waitFor(() => expect(destination.disabled).toBe(false), FAST);
   expect(destination.value).toBe('');
   const target = within(destination).getByRole<HTMLOptionElement>('option', { name: chosen.name });
   fireEvent.change(destination, { target: { value: target.value } });
-  expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Open live preview' }).disabled).toBe(true);
-  expect(await within(details).findByText('Apply or cancel the capture destination change first.')).toBeTruthy();
+  expect(within(main()).getByRole<HTMLButtonElement>('button', { name: 'Open live preview' }).disabled).toBe(true);
+  expect(await within(details).findByText('Apply or cancel the capture destination change first.', undefined, FAST)).toBeTruthy();
   expect(within(details).queryByRole('button', { name: /^Open website/i })).toBeNull();
   expect(await records.getDocument('design/projects/source-bindings')).toBeNull();
-  await press('Link project');
-  await screen.findByRole('button', { name: 'Unlink project' });
+  await press('Link project', main());
+  await within(main()).findByRole('button', { name: 'Unlink project' }, FAST);
   const { hostId, rootId, sourceProjectId } = south.item.entry;
   expect(await records.getDocument('design/projects/source-bindings')).toMatchObject({
     revision: 1, value: { links: [{ hostId, rootId, sourceProjectId, projectId: chosen.id }] },
   });
   expect(host.launches).toEqual([]);
 
-  await press('Open live preview');
-  const review = await screen.findByRole('complementary', { name: 'Review' });
+  await press('Open live preview', main());
+  const review = await within(main()).findByRole('complementary', { name: 'Review' }, FAST);
   expect(host.launches).toEqual([south.launchUrl]);
   expect(review.textContent).toContain('Saving captures to Field notes.');
   expect(host.captures).toEqual([]);
-  await press('Capture');
-  await within(review).findByRole('img', { name: 'Capture of /harbor#today' });
+  await press('Capture', main());
+  await within(review).findByRole('img', { name: 'Capture of /harbor#today' }, FAST);
   expect(host.captures).toEqual([{ sessionId: 'coast-preview', expectedGeneration: 1 }]);
-  await press('Close preview');
+  await press('Close preview', main());
   await projectSettings();
-  await press('Remove enrollment for South coast');
-  await press('Remove enrollment');
-  await press('Back to Design');
-  await screen.findByText(/Saved preview unavailable/);
+  await press('Remove enrollment for South coast', settings());
+  await press('Remove enrollment', settings());
+  await press('Back to Design', scope('header[aria-label="HQ workspace"]'));
+  await within(main()).findByText(/Saved preview unavailable/, undefined, FAST);
   expect(changes).toHaveBeenCalledTimes(2);
-  await within(gallery).findByRole('button', { name: northCard });
+  await within(gallery).findByRole('button', { name: northCard }, FAST);
   expect(within(gallery).queryByLabelText(southCard)).toBeNull();
   cleanup();
 
@@ -121,13 +126,13 @@ it('binds only the chosen same-title gallery source and reopens its saved image 
     sources: { async list() { throw Error('Offline'); } }, preview: { call: offlinePreview }, onSelectProject: selectDesktopProject,
   }, { projectFirst: true });
   await act(async () => { render(<App modules={{ ...MODULES, design: restarted.designDomain.Component }} />); });
-  await screen.findByText(/Couldn’t read preview sources/);
-  const reopened = await screen.findByRole('region', { name: 'Project gallery' });
-  fireEvent.click(await within(reopened).findByRole('button', { name: chosen.name }));
-  await press(/^Field notes, version 1: Live capture \/harbor,/);
-  await press('Annotate');
-  const dialog = await screen.findByRole('dialog', { name: 'Review Field notes · v1' });
-  const capture = await within(dialog).findByLabelText('Saved capture');
+  await within(main()).findByText(/Couldn’t read preview sources/, undefined, FAST);
+  const reopened = await within(main()).findByRole('region', { name: 'Project gallery' }, FAST);
+  fireEvent.click(await within(reopened).findByRole('button', { name: chosen.name }, FAST));
+  await press(/^Field notes, version 1: Live capture \/harbor,/, main());
+  await press('Annotate', main());
+  const dialog = await screen.findByRole('dialog', { name: 'Review Field notes · v1' }, FAST);
+  const capture = await within(dialog).findByLabelText('Saved capture', undefined, FAST);
   expect(capture.querySelector('img')?.getAttribute('src')).toBe(host.image);
   expect(within(dialog).getByText('south-v1', { selector: 'dd' })).toBeTruthy();
   expect(within(dialog).getByText(host.digest, { selector: 'dd' })).toBeTruthy();

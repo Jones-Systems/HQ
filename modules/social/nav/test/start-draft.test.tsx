@@ -1,6 +1,5 @@
 import { useState } from 'react';
-import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react';
-import userEvent from '@testing-library/user-event';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { ModulePort } from '@hq/contracts';
 import { FIXTURE_PROJECT_ID, recordCalls, resetSocialSessions, socialSession, type RecordedPort } from '../../core';
@@ -24,7 +23,6 @@ afterEach(() => {
 interface Setup {
   readonly fixture: WorkbenchFixture;
   readonly recorded: RecordedPort;
-  readonly user: ReturnType<typeof userEvent.setup>;
   readonly destination: () => string;
   readonly go: (destination: string) => void;
 }
@@ -41,10 +39,10 @@ function setup({ destination, features }: { destination: string; features?: stri
     const port: ModulePort = {
       context: CONTEXT, destination: where, appearance: 'light', desktop: { platform: 'browser', versions: { electron: null } }, navigate: setWhere,
     };
-    return <SocialDomain {...port} port={recorded.port} example now={NOW} />;
+    return <SocialDomain {...port} port={recorded.port} example now={NOW} pollIntervalMs={1} />;
   }
   render(<Shell />);
-  return { fixture, recorded, user: userEvent.setup(), destination: () => current, go: (next) => go(next) };
+  return { fixture, recorded, destination: () => current, go: (next) => go(next) };
 }
 
 const effects = (s: Setup) => s.recorded.calls().filter((call) => call.class === 'execution' || (call.class === 'content' && call.method !== 'snapshot'));
@@ -53,9 +51,9 @@ const saves = (s: Setup) => s.recorded.calls().filter((call) => call.method === 
 
 async function finishedStudioRun(s: Setup) {
   await screen.findByRole('heading', { level: 1, name: 'Writing studio' });
-  await s.user.click(screen.getByRole('button', { name: 'Load example' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Load example' }));
   await screen.findByText('Example data');
-  await s.user.click(screen.getByRole('button', { name: 'Run Writing studio' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Run Writing studio' }));
   await waitFor(() => expect(executions(s)).toHaveLength(1));
   const runId = s.fixture.controls.inspect().runs.at(-1)!.id;
   act(() => { s.fixture.settle(runId); });
@@ -69,7 +67,7 @@ describe('Start draft from a workbench result into the Library', () => {
     const runId = await finishedStudioRun(s);
     const before = s.fixture.controls.inspect().content.length;
 
-    await s.user.click(screen.getByRole('button', { name: 'Start draft' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Start draft' }));
     expect(s.destination()).toBe('library/new');
 
     const composer = await screen.findByRole('region', { name: 'New draft' });
@@ -100,9 +98,9 @@ describe('Start draft from a workbench result into the Library', () => {
   it('saves only when Save draft is pressed, with the run citation, and the receipt then reads Draft saved', async () => {
     const s = setup({ destination: 'workbenches/x-studio' });
     const runId = await finishedStudioRun(s);
-    await s.user.click(screen.getByRole('button', { name: 'Start draft' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Start draft' }));
     const composer = await screen.findByRole('region', { name: 'New draft' });
-    await s.user.click(within(composer).getByRole('button', { name: 'Save draft' }));
+    fireEvent.click(within(composer).getByRole('button', { name: 'Save draft' }));
     await waitFor(() => expect(saves(s)).toHaveLength(1));
     const saved = s.fixture.controls.inspect().content.at(-1)!;
     expect(saved.links).toEqual([expect.objectContaining({ kind: 'run', entityId: runId })]);
@@ -113,7 +111,7 @@ describe('Start draft from a workbench result into the Library', () => {
     s.go(`runs/${runId}`);
     const receipt = await screen.findByRole('article');
     expect(await within(receipt).findByText('Draft saved')).toBeTruthy();
-    await s.user.click(within(receipt).getByRole('button', { name: 'Open saved draft' }));
+    fireEvent.click(within(receipt).getByRole('button', { name: 'Open saved draft' }));
     expect(s.destination()).toBe(`library/${saved.id}`);
     expect(executions(s)).toHaveLength(1);
     expect(saves(s)).toHaveLength(1);
@@ -123,9 +121,9 @@ describe('Start draft from a workbench result into the Library', () => {
     const s = setup({ destination: 'workbenches/x-studio' });
     await finishedStudioRun(s);
     socialSession(CONTEXT.id).openEditor('new', null, { title: 'My own idea', body: 'Written before the run finished', brand_id: 'default', channel: 'General', planned_date: '', archived: 0 });
-    await s.user.click(screen.getByRole('button', { name: 'Start draft' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Start draft' }));
     expect(s.destination()).toBe('workbenches/x-studio');
-    await s.user.click(await screen.findByRole('button', { name: 'Open the unsaved draft' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Open the unsaved draft' }));
     expect(s.destination()).toBe('library/new');
     const composer = await screen.findByRole('region', { name: 'New draft' });
     expect((within(composer).getByLabelText('Title') as HTMLInputElement).value).toBe('My own idea');
@@ -133,8 +131,8 @@ describe('Start draft from a workbench result into the Library', () => {
     expect(saves(s)).toHaveLength(0);
 
     s.go('workbenches/x-studio');
-    await s.user.click(await screen.findByRole('button', { name: 'Start draft' }));
-    await s.user.click(await screen.findByRole('button', { name: 'Replace it with this result' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Start draft' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Replace it with this result' }));
     expect(s.destination()).toBe('library/new');
     const replaced = await screen.findByRole('region', { name: 'New draft' });
     expect(within(replaced).getByRole('group', { name: 'Where this draft came from' }).textContent).toContain('From run · Writing studio');

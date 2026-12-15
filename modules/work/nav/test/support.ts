@@ -1,3 +1,4 @@
+import { clonePlain } from '../../core/clone';
 import { createFixturePlanner, EXAMPLE_SETTINGS, PLANNER_PORT_KEYS, withFaults, type Item, type PlannerPort, type Settings } from '../../core';
 import { resetViewMemory } from '../../views/env';
 import { VIEW_NOW, viewItems } from '../../views/fixtures';
@@ -14,7 +15,7 @@ export const fixedNow = () => new Date(VIEW_NOW);
 export function recordPlanner(inner: PlannerPort) {
   const calls: { method: string; args: unknown[] }[] = [];
   const port = Object.fromEntries(PLANNER_PORT_KEYS.map((key) => [key, (...args: unknown[]) => {
-    calls.push({ method: key, args: structuredClone(args) });
+    calls.push({ method: key, args: clonePlain(args) });
     return (inner[key] as (...a: unknown[]) => Promise<unknown>)(...args);
   }])) as unknown as PlannerPort;
   return {

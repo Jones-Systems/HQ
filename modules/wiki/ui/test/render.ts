@@ -38,7 +38,7 @@ export async function mount<P extends object>(component: ComponentType<P>, props
 export async function settle(): Promise<void> {
   await act(async () => {
     for (let i = 0; i < 6; i++) await Promise.resolve();
-    await new Promise((resolve) => setTimeout(resolve, 0));
+    await new Promise((resolve) => setImmediate(resolve));
   });
 }
 

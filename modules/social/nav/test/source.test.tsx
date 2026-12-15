@@ -1,6 +1,5 @@
 import { useState } from 'react';
-import { act, cleanup, render, screen, within } from '@testing-library/react';
-import userEvent from '@testing-library/user-event';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ModulePort } from '@hq/contracts';
 import SocialDefault, { SocialModule } from '@hq/social';
@@ -56,7 +55,7 @@ function mount(destination = 'home') {
     return <SocialModule key={generation} {...port} />;
   }
   render(<Shell />);
-  return { remount: () => bump(), go: (next: string) => go(next), user: userEvent.setup() };
+  return { remount: () => bump(), go: (next: string) => go(next) };
 }
 
 function liveStub(): WireStub {
@@ -65,7 +64,11 @@ function liveStub(): WireStub {
   return stub;
 }
 
-const overview = () => screen.findByRole('heading', { level: 1, name: 'Overview' });
+const overview = () => waitFor(() => {
+  const h1 = document.querySelector('h1');
+  if (h1?.textContent !== 'Overview') throw new Error('Overview not mounted');
+  return h1;
+});
 
 describe('Social workspace source selection', () => {
   it('enables timed planning in the production example workspace without changing fixture defaults', async () => {
@@ -125,7 +128,7 @@ describe('Social workspace source selection', () => {
   it('shows the unreachable state for an unavailable live service and never falls back to the fixture', async () => {
     const call = vi.fn<SocialServiceTransport['call']>(async () => ({ ok: false, kind: 'unavailable' }) satisfies ServiceResponse);
     installBridge({ call });
-    const { user } = mount();
+    mount();
     const notice = await screen.findByRole('status');
     expect(within(notice).getByText('Social service unreachable')).toBeTruthy();
     // A configured live service that can't be reached points at its settings.
@@ -135,7 +138,7 @@ describe('Social workspace source selection', () => {
     expect(screen.getAllByRole('button', { name: 'Try again' })).toHaveLength(1);
     expect(screen.queryByText(BANNER)).toBeNull();
     expect(screen.queryByText('Larkspur Tea Co.')).toBeNull();
-    await user.click(within(notice).getByRole('button', { name: 'Try again' }));
+    fireEvent.click(within(notice).getByRole('button', { name: 'Try again' }));
     await vi.waitFor(() => expect(call).toHaveBeenCalledTimes(2));
     expect(within(await screen.findByRole('status')).getByText('Social service unreachable')).toBeTruthy();
     expect(socialWorkspace().source).toBe('live');
@@ -164,7 +167,7 @@ describe('Social workspace source selection', () => {
       await act(async () => {});
     }
     await overview();
-    expect(within(screen.getByRole('complementary', { name: 'Social workspace' })).getByRole('button', { name: 'Overview' }).getAttribute('aria-current')).toBe('page');
+    expect(within(document.querySelector<HTMLElement>('aside[aria-label="Social workspace"]')!).getByRole('button', { name: 'Overview' }).getAttribute('aria-current')).toBe('page');
     expect(stub.callsTo('submitRun')).toHaveLength(0);
     expect(stub.callsTo('saveContent')).toHaveLength(0);
     expect(stub.callsTo('addBrand')).toHaveLength(0);

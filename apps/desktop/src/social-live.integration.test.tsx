@@ -18,8 +18,22 @@ import type { Draft, SaveDraft } from '../../../modules/social/core';
 // process, and every call goes through the actual main-process bridge (createServices + sendHttp).
 interface Running { child: ChildProcessByStdio<null, Readable, Readable>; url: URL; exited: Promise<unknown> }
 
+// Disable Nagle on loopback and shorten serve_forever's shutdown poll interval for test speed without altering service behavior.
+const FAST_SOCIAL_SERVICE = `
+import runpy
+from http.server import BaseHTTPRequestHandler
+from socketserver import BaseServer
+
+BaseHTTPRequestHandler.disable_nagle_algorithm = True
+_orig_serve = BaseServer.serve_forever
+def _fast_serve(self, poll_interval=0.5):
+    return _orig_serve(self, min(poll_interval, 0.01))
+BaseServer.serve_forever = _fast_serve
+runpy.run_module("social_service", run_name="__main__", alter_sys=True)
+`;
+
 function start(data: string, port: number): Promise<Running> {
-  const child = spawn('python3', ['-m', 'social_service', '--data', data, '--host', '127.0.0.1', '--port', String(port)],
+  const child = spawn('python3', ['-c', FAST_SOCIAL_SERVICE, '--data', data, '--host', '127.0.0.1', '--port', String(port)],
     { cwd: 'services/social', stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, PYTHONDONTWRITEBYTECODE: '1' } });
   const exited = once(child, 'exit');
   let output = ''; let stderr = ''; child.stderr.on('data', b => { stderr += b; });
@@ -85,8 +99,8 @@ it('drives the real disposable Social service through the main bridge: drafts, s
     const queued = await port.submitRun('x-studio', sample, true);
     expect(['queued', 'running', 'succeeded']).toContain(queued.status);
     let run = queued;
-    for (let i = 0; i < 150 && run.status !== 'succeeded' && run.status !== 'failed'; i++) {
-      await new Promise(resolve => setTimeout(resolve, 100));
+    for (let i = 0; i < 1000 && run.status !== 'succeeded' && run.status !== 'failed'; i++) {
+      await new Promise(resolve => setTimeout(resolve, 10));
       run = await port.run(queued.id);
     }
     expect(run).toMatchObject({ id: queued.id, status: 'succeeded', error: null, output: { ok: true } });

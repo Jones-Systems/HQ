@@ -1,8 +1,9 @@
 // @vitest-environment happy-dom
-import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { CommandPalette } from './CommandPalette';
 import { OPEN_PALETTE_EVENT, SHOW_WELCOME_EVENT } from './commands';
+import { SEARCH_DEBOUNCE_MS } from './search';
 import { TestShell, workProvider } from './test-shell';
 
 const cards = [{ id: 'aa59fe21', title: 'Book the venue' }, { id: 'bb01', title: 'Order sample packs' }, { id: 'cc02', title: 'Venue floor plan' }];
@@ -11,16 +12,22 @@ beforeEach(() => {
   // Instant exits keep these tests about behaviour; the motion path has its own test.
   document.documentElement.setAttribute('data-hq-motion', 'reduce');
 });
-afterEach(() => { cleanup(); document.body.innerHTML = ''; document.documentElement.removeAttribute('data-hq-motion'); document.title = ''; });
+afterEach(() => { cleanup(); vi.useRealTimers(); document.body.innerHTML = ''; document.documentElement.removeAttribute('data-hq-motion'); document.title = ''; });
 
 const ctrlK = (target: Element = document.body) => fireEvent.keyDown(target, { key: 'k', ctrlKey: true });
-const dialog = () => screen.queryByRole('dialog', { name: 'Command palette' });
-const combobox = () => screen.getByRole('combobox', { name: 'Search HQ or run a command' }) as HTMLInputElement;
+const dialog = () => document.querySelector<HTMLElement>('[role="dialog"][aria-label="Command palette"]');
+const combobox = () => {
+  const input = document.querySelector<HTMLInputElement>('[role="combobox"][aria-label="Search HQ or run a command"]');
+  if (!input) throw new Error('Missing command palette combobox');
+  return input;
+};
 const location = () => screen.getByTestId('location').textContent;
-const rail = (name: string) => within(screen.getByRole('navigation', { name: 'Domains' })).getByRole('button', { name });
+const rail = (name: string) => within(document.querySelector<HTMLElement>('nav[aria-label="Domains"]')!).getByRole('button', { name });
 const type = (value: string) => fireEvent.change(combobox(), { target: { value } });
 const activeOption = () => document.getElementById(combobox().getAttribute('aria-activedescendant')!)!;
 const keys = (key: string, init: KeyboardEventInit = {}) => fireEvent.keyDown(combobox(), { key, ...init });
+const flushSearch = () => act(async () => { await vi.advanceTimersByTimeAsync(SEARCH_DEBOUNCE_MS); });
+const flushMicrotasks = () => act(async () => { await vi.advanceTimersByTimeAsync(0); });
 
 describe('opening', () => {
   it.each(['social', 'work', 'wiki'] as const)('opens with Ctrl+K in %s', domain => {
@@ -111,12 +118,14 @@ describe('accessibility', () => {
   });
 
   it('announces the number of results politely and not the searching state', async () => {
+    vi.useFakeTimers();
     render(<TestShell initial={{ domain: 'work' }} providers={[workProvider(cards)]} />);
     ctrlK();
     expect(screen.getAllByRole('status').some(node => /\d+ results?/u.test(node.textContent ?? ''))).toBe(true);
     type('venue');
     expect(screen.getByText('Searching…').closest('[aria-hidden="true"]')).not.toBeNull();
-    await screen.findByText('Book the venue');
+    await flushSearch();
+    expect(screen.getByText('Book the venue')).toBeTruthy();
   });
 
   it('keeps focus inside: Tab stays on the input and focus that escapes is pulled back', () => {
@@ -183,6 +192,7 @@ describe('closing and focus', () => {
   });
 
   it('plays an exit motion and then unmounts when motion is allowed, and is instant under reduced motion', async () => {
+    vi.useFakeTimers();
     document.documentElement.removeAttribute('data-hq-motion');
     render(<TestShell initial={{ domain: 'work' }} />);
     ctrlK();
@@ -195,7 +205,8 @@ describe('closing and focus', () => {
     expect(dialog()!.parentElement!.getAttribute('data-hq-presence')).toBe('enter');
     expect(dialog()!.getAttribute('aria-modal')).toBe('true');
     keys('Escape');
-    await waitFor(() => expect(dialog()).toBeNull());
+    await act(async () => { await vi.advanceTimersByTimeAsync(500); });
+    expect(dialog()).toBeNull();
     document.documentElement.setAttribute('data-hq-motion', 'reduce');
     ctrlK();
     keys('Escape');
@@ -263,10 +274,12 @@ describe('keyboard and mouse', () => {
   });
 
   it('shows “No results” for a query nothing answers, and still offers the Wiki search', async () => {
+    vi.useFakeTimers();
     render(<TestShell initial={{ domain: 'work' }} providers={[workProvider(cards)]} searchedDomains={['work']} />);
     ctrlK(); type('zzqx');
+    await flushSearch();
     // Updated deliberately (was a footer line "No results for …"): the empty state names what was searched, in a status region.
-    await screen.findByText('Nothing in HQ matches “zzqx”');
+    expect(screen.getByText('Nothing in HQ matches “zzqx”')).toBeTruthy();
     expect(screen.getByRole('status').textContent).toContain('Searched places, commands, Settings and Work cards.');
     expect(screen.getAllByRole('option').map(option => option.textContent)).toEqual(['Search Wiki for “zzqx”']);
   });
@@ -327,6 +340,7 @@ describe('settings, appearance and help commands', () => {
 
 describe('search across HQ', () => {
   it('renders titles and kind labels across domains while keeping internal reference IDs out of the list', async () => {
+    vi.useFakeTimers();
     const results = [
       { domain: 'social' as const, kind: 'draft', entityId: 'd-9', title: 'Autumn blend notes' },
       { domain: 'design' as const, kind: 'project', entityId: 'p-1', title: 'Autumn menu design' },
@@ -338,8 +352,9 @@ describe('search across HQ', () => {
       references={{ find: vi.fn(async () => results), open: vi.fn() }}
       onNavigate={vi.fn()} onOpenSettings={vi.fn()} onAppearance={vi.fn()} />);
     ctrlK(); type('autumn');
+    await flushSearch();
     const list = screen.getByRole('listbox');
-    await within(list).findByRole('option', { name: 'Autumn blend notes Social draft' });
+    expect(within(list).getByRole('option', { name: 'Autumn blend notes Social draft' })).toBeTruthy();
     expect(within(list).getByRole('option', { name: 'Autumn menu design Design project' })).toBeTruthy();
     expect(within(list).getByRole('option', { name: 'Autumn tasting card Work card' })).toBeTruthy();
     expect(list.textContent).not.toMatch(/p-1|abc123|d-9/u);
@@ -347,6 +362,7 @@ describe('search across HQ', () => {
   });
 
   it('searches the reference port after a pause, grouped by domain with plain kind labels and no ids', async () => {
+    vi.useFakeTimers();
     const find = vi.fn(async (query: string) => cards.filter(card => card.title.toLowerCase().includes(query)).map(card => ({
       version: 1 as const, domain: 'work' as const, projectId: 'hq-local', kind: 'item', entityId: card.id, title: card.title, returnDestination: { domain: 'work' as const, destination: `item/${card.id}` },
     })));
@@ -357,8 +373,9 @@ describe('search across HQ', () => {
     type('venue');
     expect(find).not.toHaveBeenCalled();
     expect(screen.getByText('Searching…')).toBeTruthy();
+    await flushSearch();
     const list = screen.getByRole('listbox');
-    await within(list).findByRole('option', { name: /Book the venue/u });
+    expect(within(list).getByRole('option', { name: /Book the venue/u })).toBeTruthy();
     expect(find).toHaveBeenCalledOnce();
     expect(find).toHaveBeenCalledWith('venue', { projectId: 'hq-local', limit: 20 });
     expect(screen.queryByText('Searching…')).toBeNull();
@@ -369,58 +386,68 @@ describe('search across HQ', () => {
   });
 
   it('opens a result through the reference port with the current location as the way back, and Back returns', async () => {
+    vi.useFakeTimers();
     render(<TestShell initial={{ domain: 'social', destinations: { design: 'home', social: 'library', work: 'home', wiki: 'home' } }} providers={[workProvider(cards)]} />);
     ctrlK();
     type('floor');
-    const result = await screen.findByRole('option', { name: /Venue floor plan/u });
+    await flushSearch();
+    const result = within(dialog()!).getByRole('option', { name: /Venue floor plan/u });
     fireEvent.click(result);
-    await waitFor(() => expect(location()).toBe('work:item/cc02'));
-    const pill = await screen.findByRole('button', { name: 'Back to Social · Library' });
+    await flushMicrotasks();
+    expect(location()).toBe('work:item/cc02');
+    const pill = screen.getByRole('button', { name: 'Back to Social · Library' });
     expect(document.title).toBe('Work — HQ');
     // The palette lists Back too, and the shortcut goes back.
     ctrlK();
-    expect(screen.getByRole('option', { name: /^Back to Social · Library.*Alt/u })).toBeTruthy();
+    expect(within(dialog()!).getByRole('option', { name: /^Back to Social · Library.*Alt/u })).toBeTruthy();
     keys('Escape');
     fireEvent.click(pill);
     expect(location()).toBe('social:library');
-    await waitFor(() => expect(screen.queryByRole('button', { name: /^Back to/u })).toBeNull());
+    expect(screen.queryByRole('button', { name: /^Back to/u })).toBeNull();
   });
 
   it('Back from the palette goes back and restores the earlier location', async () => {
+    vi.useFakeTimers();
     render(<TestShell initial={{ domain: 'social', destinations: { design: 'home', social: 'calendar', work: 'home', wiki: 'home' } }} providers={[workProvider(cards)]} />);
     ctrlK(); type('sample');
-    await screen.findByRole('option', { name: /Order sample packs/u });
+    await flushSearch();
+    expect(within(dialog()!).getByRole('option', { name: /Order sample packs/u })).toBeTruthy();
     keys('Enter');
-    await waitFor(() => expect(location()).toBe('work:item/bb01'));
+    await flushMicrotasks();
+    expect(location()).toBe('work:item/bb01');
     ctrlK(); type('back to');
     keys('Enter');
     expect(location()).toBe('social:calendar');
   });
 
   it('Alt+← goes back after a result opens', async () => {
+    vi.useFakeTimers();
     render(<TestShell initial={{ domain: 'social' }} providers={[workProvider(cards)]} />);
     ctrlK(); type('sample');
-    await screen.findByRole('option', { name: /Order sample packs/u });
+    await flushSearch();
+    expect(within(dialog()!).getByRole('option', { name: /Order sample packs/u })).toBeTruthy();
     keys('Enter');
-    await waitFor(() => {
-      expect(location()).toBe('work:item/bb01');
-      expect(screen.getByRole('button', { name: 'Back to Social · Overview' })).toBeTruthy();
-      expect(dialog()).toBeNull();
-    });
-    await waitFor(() => expect(document.querySelector('[aria-modal="true"]')).toBeNull());
+    await flushMicrotasks();
+    expect(location()).toBe('work:item/bb01');
+    expect(screen.getByRole('button', { name: 'Back to Social · Overview' })).toBeTruthy();
+    expect(dialog()).toBeNull();
+    expect(document.querySelector('[aria-modal="true"]')).toBeNull();
     expect(fireEvent.keyDown(document.body, { key: 'ArrowLeft', altKey: true })).toBe(false);
     expect(location()).toBe('social:home');
   });
 
   it('closes Settings when a result opens and Back returns to the domain', async () => {
+    vi.useFakeTimers();
     render(<TestShell initial={{ domain: 'work' }} providers={[workProvider(cards)]} />);
     fireEvent.click(screen.getByRole('button', { name: 'Settings' }));
     ctrlK(); type('order');
-    const result = await screen.findByRole('option', { name: 'Order sample packs Work card' });
+    await flushSearch();
+    const result = within(dialog()!).getByRole('option', { name: 'Order sample packs Work card' });
     fireEvent.mouseMove(result);
     expect(activeOption()).toBe(result);
     keys('Enter');
-    await waitFor(() => expect(screen.queryByRole('region', { name: 'Settings page' })).toBeNull());
+    await flushMicrotasks();
+    expect(screen.queryByRole('region', { name: 'Settings page' })).toBeNull();
     expect(location()).toBe('work:item/bb01');
     expect(screen.getByRole('button', { name: 'Back to Work · Status board' })).toBeTruthy();
   });
@@ -433,24 +460,28 @@ describe('search across HQ', () => {
   });
 
   it('a failing provider contributes nothing: the palette says so and keeps offering the Wiki search', async () => {
+    vi.useFakeTimers();
     const find = vi.fn(async () => { throw new Error('planner down'); });
     const failing = workProvider([], find);
     render(<TestShell initial={{ domain: 'social' }} providers={[failing]} />);
     ctrlK(); type('zzqx');
-    await screen.findByText('Nothing in HQ matches “zzqx”');
+    await flushSearch();
+    expect(screen.getByText('Nothing in HQ matches “zzqx”')).toBeTruthy();
     expect(find).toHaveBeenCalledExactlyOnceWith('zzqx', { projectId: 'hq-local', limit: 20 });
-    expect(screen.getAllByRole('option').map(option => option.textContent)).toEqual(['Search Wiki for “zzqx”']);
+    expect(within(dialog()!).getAllByRole('option').map(option => option.textContent)).toEqual(['Search Wiki for “zzqx”']);
   });
 
   it('shows an inline note without breaking the palette when the whole search rejects', async () => {
+    vi.useFakeTimers();
     const onNavigate = vi.fn();
     const find = vi.fn().mockRejectedValue(new Error('port down'));
     render(<CommandPalette domain="work" destinations={{ design: 'home', social: 'home', work: 'home', wiki: 'home' }} settingsOpen={false}
       projectId="hq-local" appearance="system" references={{ find, open: vi.fn() }} onNavigate={onNavigate} onOpenSettings={vi.fn()} onAppearance={vi.fn()} mac={false} />);
     ctrlK(); type('venue');
-    expect(await screen.findByText('Search is unavailable')).toBeTruthy();
+    await flushSearch();
+    expect(screen.getByText('Search is unavailable')).toBeTruthy();
     expect(screen.getByText(/Commands still work/u)).toBeTruthy();
-    expect(screen.getByRole('option', { name: 'Search Wiki for “venue”' })).toBeTruthy();
+    expect(within(dialog()!).getByRole('option', { name: 'Search Wiki for “venue”' })).toBeTruthy();
     expect(screen.queryByText(/No results/u)).toBeNull();
     type('calendar'); keys('Enter');
     expect(onNavigate).toHaveBeenCalledExactlyOnceWith('work', 'calendar');

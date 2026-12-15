@@ -18,9 +18,19 @@ const CLOSED = new Set(['done', 'dropped']);
 const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 const WEEKDAYS_LONG = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 
+const HOUR_FORMATTERS = new Map<string, Intl.DateTimeFormat>();
+function hourFormatter(timeZone: string): Intl.DateTimeFormat {
+  let fmt = HOUR_FORMATTERS.get(timeZone);
+  if (!fmt) {
+    fmt = new Intl.DateTimeFormat('en-US', { hour: 'numeric', hourCycle: 'h23', timeZone });
+    HOUR_FORMATTERS.set(timeZone, fmt);
+  }
+  return fmt;
+}
+
 /** Planner greeting by the hour in the display zone. */
 export function greeting(now: Date, settings: Pick<Settings, 'default_tz'>): string {
-  const hourIn = (timeZone: string) => Number(new Intl.DateTimeFormat('en-US', { hour: 'numeric', hourCycle: 'h23', timeZone }).format(now)) % 24;
+  const hourIn = (timeZone: string) => Number(hourFormatter(timeZone).format(now)) % 24;
   let hour: number;
   try { hour = hourIn(settings.default_tz); } catch { hour = hourIn(DEFAULT_SETTINGS.default_tz); }
   if (hour < 5) return 'Late night planning';

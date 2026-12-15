@@ -5,7 +5,7 @@ import { PALETTE_PRESETS } from '@hq/ui';
 import { buildCommands } from './commands';
 import { TestShell, workProvider } from './test-shell';
 import type { HostCommandLike } from './host-commands';
-import { BUSY_DELAY_MS } from './search';
+import { BUSY_DELAY_MS, SEARCH_DEBOUNCE_MS } from './search';
 
 beforeEach(() => { document.documentElement.setAttribute('data-hq-motion', 'reduce'); });
 afterEach(() => { cleanup(); document.body.innerHTML = ''; document.documentElement.removeAttribute('data-hq-motion'); vi.useRealTimers(); });
@@ -189,10 +189,12 @@ describe('a slow search and an empty one', () => {
   });
 
   it('names the sources that were not searched, from the shell’s derived status', async () => {
+    vi.useFakeTimers();
     render(<TestShell initial={{ domain: 'work' }} providers={[workProvider([])]} searchedDomains={['work', 'wiki']}
       searchGaps={['Work is unreachable, so its cards were not searched.', 'Local Wiki is still indexing, so some pages may be missing.']} />);
     ctrlK(); type('zzqx');
-    const status = (await screen.findByText('Nothing in HQ matches “zzqx”')).closest('[role="status"]') as HTMLElement;
+    await act(async () => { await vi.advanceTimersByTimeAsync(SEARCH_DEBOUNCE_MS); });
+    const status = screen.getByText('Nothing in HQ matches “zzqx”').closest('[role="status"]') as HTMLElement;
     expect(status.textContent).toContain('Nothing in HQ matches “zzqx”');
     expect(status.textContent).toContain('Searched places, commands, Settings, Work cards and Wiki pages.');
     expect(status.textContent).toContain('Work is unreachable, so its cards were not searched.');
@@ -200,9 +202,11 @@ describe('a slow search and an empty one', () => {
   });
 
   it('says nothing about coverage when every searched source is ready', async () => {
+    vi.useFakeTimers();
     render(<TestShell initial={{ domain: 'work' }} providers={[workProvider([])]} searchedDomains={['work']} searchGaps={[]} />);
     ctrlK(); type('zzqx');
-    const status = (await screen.findByText('Nothing in HQ matches “zzqx”')).closest('[role="status"]') as HTMLElement;
+    await act(async () => { await vi.advanceTimersByTimeAsync(SEARCH_DEBOUNCE_MS); });
+    const status = screen.getByText('Nothing in HQ matches “zzqx”').closest('[role="status"]') as HTMLElement;
     expect(status.querySelectorAll('p')).toHaveLength(2);
   });
 });

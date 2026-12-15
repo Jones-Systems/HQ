@@ -20,12 +20,13 @@ function setup(services: Record<string, unknown> = {}, target: 'work' | 'social'
   return { config, store, toasts };
 }
 
+const FAST = { interval: 5 };
 it('moves focus to the requested source on every visit, including the second row of a category', async () => {
   setup();
-  const nav = within(screen.getByRole('navigation', { name: 'Settings categories' }));
+  const nav = within(document.querySelector<HTMLElement>('nav[aria-label="Settings categories"]')!);
   for (const [source, heading] of [['Work', 'Work'], ['Jones requests', 'Connection'], ['Project sources', 'Local projects folder'], ['Work', 'Work']]) {
     fireEvent.click(screen.getByRole('button', { name: `Manage ${source}` }));
-    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('heading', { name: heading })));
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('heading', { name: heading })), FAST);
     fireEvent.click(nav.getByRole('button', { name: 'Overview' }));
   }
 });

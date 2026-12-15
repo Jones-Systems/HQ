@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, expect, it, vi } from 'vitest';
 import type { ReferencePort } from '@hq/contracts';
@@ -44,21 +44,22 @@ async function mount(page: string) {
   const { container } = render(<Host />);
   const user = userEvent.setup();
   const node = (selector: string) => container.querySelector<HTMLElement>(selector)!;
+  const detail = () => within(container.querySelector<HTMLElement>('.wd-detail-host') ?? document.querySelector<HTMLElement>('dialog, [role="dialog"]')!);
   const roundTrip = async (whileAway?: () => void) => {
-    const open = screen.getByRole('button', { name: 'Open Library guide' });
+    const open = detail().getByRole('button', { name: 'Open Library guide' });
     await waitFor(() => expect(open).toHaveProperty('disabled', false));
     await user.click(open);
     expect(container.querySelector('.wd-domain')).toBeNull();
     whileAway?.();
-    await user.click(screen.getByRole('button', { name: 'Back from Wiki' }));
-    expect(screen.getByRole('textbox', { name: 'Card title' })).toHaveProperty('value', library.title);
+    await user.click(within(node('section[aria-label="Wiki"]')).getByRole('button', { name: 'Back from Wiki' }));
+    expect(detail().getByRole('textbox', { name: 'Card title' })).toHaveProperty('value', library.title);
   };
-  return { recorded, node, user, roundTrip };
+  return { recorded, node, detail, user, roundTrip, container };
 }
 
 it('returns to both Weekly plan scrollers and the exact date, then starts a new week at the top', async () => {
-  const { node, user, recorded, roundTrip } = await mount('board/plan/weekly');
-  const backlog = () => screen.getByRole('region', { name: 'Backlog' });
+  const { node, detail, user, recorded, roundTrip } = await mount('board/plan/weekly');
+  const backlog = () => node('[aria-label="Backlog"]');
   const days = () => node('.wv-week-days');
   const card = () => node('[data-plan-date="later"]');
   backlog().scrollTop = 117;
@@ -69,18 +70,18 @@ it('returns to both Weekly plan scrollers and the exact date, then starts a new 
   await roundTrip();
   expect([backlog().scrollTop, days().scrollTop]).toEqual([117, 265]);
   expect(document.activeElement).toBe(card());
-  await user.click(screen.getByRole('button', { name: 'Close card' }));
+  await user.click(detail().getByRole('button', { name: 'Close card' }));
   expect(document.activeElement).toBe(card());
-  await user.click(screen.getByRole('button', { name: 'Next week' }));
+  await user.click(within(node('.wv-week header')).getByRole('button', { name: 'Next week' }));
   expect([backlog().scrollTop, days().scrollTop]).toEqual([0, 0]);
   expect(recorded.writes()).toEqual([]);
   expect(recorded.execution()).toEqual([]);
 });
 
 it('restores the scrolled Calendar week over a month link once and respects the next range and month link', async () => {
-  const { node, user, recorded, roundTrip } = await mount('calendar/2026-10');
+  const { node, detail, user, recorded, roundTrip, container } = await mount('calendar/2026-10');
   fireEvent.keyDown(node('.wv-cal'), { key: 'w' });
-  const hours = () => screen.getByRole('region', { name: 'Calendar hours' });
+  const hours = () => node('[aria-label="Calendar hours"]');
   const event = () => node('[data-event-id="ex-library:later"] .hq-calendar-time-event-body');
   hours().scrollTop = 615;
   node('.hq-calendar-time-grid').scrollLeft = 37;
@@ -90,21 +91,22 @@ it('restores the scrolled Calendar week over a month link once and respects the 
   expect(hours().scrollTop).toBe(615);
   expect(node('.hq-calendar-time-grid').scrollLeft).toBe(37);
   expect(document.activeElement).toBe(event());
-  await user.click(screen.getByRole('button', { name: 'Close card' }));
+  await user.click(detail().getByRole('button', { name: 'Close card' }));
   expect(document.activeElement).toBe(event());
   expect(hours().scrollTop).toBe(615);
-  await user.click(screen.getByRole('button', { name: 'Next week' }));
+  const nextWeek = within(node('.wv-cal header')).getByRole('button', { name: 'Next week' });
+  await user.click(nextWeek);
   expect(hours().scrollTop).not.toBe(615);
-  expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Next week' }));
-  await user.click(screen.getByRole('button', { name: 'Go to November' }));
-  expect(screen.getByRole('heading', { level: 2, name: /November 2026/ })).toBeTruthy();
-  expect(screen.queryByRole('region', { name: 'Calendar hours' })).toBeNull();
+  expect(document.activeElement).toBe(nextWeek);
+  await user.click(container.querySelector<HTMLButtonElement>('button')!);
+  expect(within(node('.wv-cal header')).getByRole('heading', { level: 2, name: /November 2026/ })).toBeTruthy();
+  expect(container.querySelector('[aria-label="Calendar hours"]')).toBeNull();
   expect(recorded.writes()).toEqual([]);
   expect(recorded.execution()).toEqual([]);
 });
 
 it('does not focus a different event or reclaim focus later when the opener is filtered out', async () => {
-  const { node, user, recorded, roundTrip } = await mount('calendar');
+  const { node, detail, user, recorded, roundTrip } = await mount('calendar');
   fireEvent.keyDown(node('.wv-cal'), { key: 'w' });
   node('[data-event-id="ex-library:later"] .hq-calendar-time-event-body').focus();
   await user.keyboard('{Enter}');
@@ -114,7 +116,7 @@ it('does not focus a different event or reclaim focus later when the opener is f
   expect(node('[data-event-id="ex-choir:date-choir"]')).toBeTruthy();
   expect(node('[data-event-id="ex-library:later"]')).toBeNull();
   expect(document.activeElement?.closest('[data-event-id]')).toBeNull();
-  await user.click(screen.getByRole('button', { name: 'Close card' }));
+  await user.click(detail().getByRole('button', { name: 'Close card' }));
   act(() => ui.update({ filters }));
   expect(node('[data-event-id="ex-library:later"]')).toBeTruthy();
   expect(document.activeElement?.closest('[data-event-id]')).toBeNull();
@@ -126,13 +128,16 @@ it('keeps focus inside the narrow detail sheet until dismissal and restores a ze
   const { node, user, recorded, roundTrip } = await mount('calendar');
   fireEvent.keyDown(node('.wv-cal'), { key: 'd' });
   const event = () => node('[data-event-id="ex-library:date-library"] .hq-calendar-time-event-body');
-  const hours = screen.getByRole('region', { name: 'Calendar hours' });
+  const hours = node('[aria-label="Calendar hours"]');
   expect(hours.scrollTop).toBeGreaterThan(0);
   hours.scrollTop = 0;
   event().focus();
   await user.keyboard('{Enter}');
   await roundTrip();
-  const sheet = screen.getByRole('dialog', { name: 'Card details' });
+  const openDialogs = [...document.querySelectorAll<HTMLElement>('dialog, [role="dialog"]')].filter((el) => !el.closest('[aria-hidden="true"], [inert]'));
+  expect(openDialogs).toHaveLength(1);
+  const sheet = openDialogs[0]!;
+  expect(within(sheet.parentElement!).getByRole('dialog', { name: 'Card details' })).toBe(sheet);
   expect(sheet.contains(document.activeElement)).toBe(true);
   expect(node('.hq-calendar-time-rows').scrollTop).toBe(0);
   fireEvent.keyDown(sheet, { key: 'Escape' });

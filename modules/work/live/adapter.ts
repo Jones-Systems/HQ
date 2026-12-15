@@ -1,3 +1,4 @@
+import { clonePlain } from '../core/clone';
 import {
   PlannerPortError, REPLAY_FEATURE,
   type Anchor, type ApplyResult, type CheckResult, type HistoryEntry, type PlannerError, type PlannerHealth, type PlannerPort,
@@ -282,7 +283,7 @@ export function createPlannerLive(transport: PlannerTransport): PlannerLive {
       return fail(invalid('body', 'Too many unconfirmed changes are waiting. Check or stop tracking some before saving more.'));
     }
     const sentAfterVersion = observedVersion ?? await readVersion();
-    const entry: LedgerEntry = { call: deepFreeze(structuredClone(call0)), key, sentAfterVersion, state: 'unresolved', applyAuthorized: false };
+    const entry: LedgerEntry = { call: deepFreeze(clonePlain(call0)), key, sentAfterVersion, state: 'unresolved', applyAuthorized: false };
     ledger.set(requestId, entry);
     const response = await call(entry.call.route, entry.call.params as never);
     if (!response.ok) {

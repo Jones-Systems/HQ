@@ -163,6 +163,11 @@ it('registered providers read fresh source revisions, preserve source bytes and 
   expect(nav.open).not.toHaveBeenCalled(); f.noExecution();
 });
 
+const FAST = { interval: 5 };
+const mainEl = () => document.querySelector<HTMLElement>('main')!;
+const headerEl = () => document.querySelector<HTMLElement>('header[aria-label="HQ workspace"]')!;
+const domainsEl = () => document.querySelector<HTMLElement>('nav[aria-label="Domains"]')!;
+
 it('Social draft ↔ Work card open/Back preserves source state; explicit snapshot update and unlink touch only the source', async () => {
   vi.useFakeTimers({ toFake: ['Date'] }); vi.setSystemTime(new Date());
   const f = fixture();
@@ -174,58 +179,58 @@ it('Social draft ↔ Work card open/Back preserves source state; explicit snapsh
     social: `library/${FIXTURE_IDS.autumnBlend}`, work: 'board', design: 'home', wiki: 'home',
   } }));
   render(<App />);
-  const body = await screen.findByLabelText('Body');
+  const body = await within(mainEl()).findByLabelText('Body', undefined, FAST);
   const writesBefore = f.social.callsTo('saveContent').length;
   const originalBody = body.getAttribute('value') ?? (body instanceof HTMLTextAreaElement ? body.value : '');
-  const links = within(screen.getByRole('region', { name: 'Draft links' }));
+  const links = within(within(mainEl()).getByRole('region', { name: 'Draft links' }));
   fireEvent.click(links.getByRole('button', { name: 'Advanced' }));
   expect(links.getByRole('button', { name: 'Advanced' }).getAttribute('aria-expanded')).toBe('true');
   fireEvent.change(links.getByRole('textbox', { name: 'Serialized HQ reference' }), { target: { value: JSON.stringify(target) } });
-  fireEvent.click(screen.getByRole('button', { name: 'Add reference' }));
-  await waitFor(() => expect(f.social.service.controls.inspect().content.find(d => d.id === FIXTURE_IDS.autumnBlend)?.links).toEqual([target]));
+  fireEvent.click(links.getByRole('button', { name: 'Add reference' }));
+  await waitFor(() => expect(f.social.service.controls.inspect().content.find(d => d.id === FIXTURE_IDS.autumnBlend)?.links).toEqual([target]), FAST);
   expect(f.social.callsTo('saveContent')).toHaveLength(writesBefore + 1);
   fireEvent.change(body, { target: { value: `${originalBody} Synthetic unsaved text.` } });
   const beforeOpen = JSON.stringify(f.social.service.controls.inspect());
   const cardBefore = JSON.stringify((await f.planner.port.snapshot()).items);
-  fireEvent.click(await screen.findByRole('button', { name: 'Open Synthetic reference card' }));
-  await screen.findByRole('textbox', { name: 'Card title' });
-  fireEvent.click(within(screen.getByRole('complementary', { name: 'HQ navigation' })).getByRole('button', { name: 'Settings' }));
-  expect(screen.queryByRole('button', { name: /Back to Autumn blend tasting notes/ })).toBeNull();
-  fireEvent.click(screen.getByRole('button', { name: 'Back to Work' }));
-  expect(screen.getByRole('button', { name: /Back to Autumn blend tasting notes/ })).toBeTruthy();
+  fireEvent.click(await within(mainEl()).findByRole('button', { name: 'Open Synthetic reference card' }, FAST));
+  await waitFor(() => expect(within(mainEl()).getByRole('textbox', { name: 'Card title' })).toBeTruthy(), FAST);
+  fireEvent.click(within(document.querySelector<HTMLElement>('aside[aria-label="HQ navigation"]')!).getByRole('button', { name: 'Settings' }));
+  expect(within(headerEl()).queryByRole('button', { name: /Back to Autumn blend tasting notes/ })).toBeNull();
+  fireEvent.click(within(headerEl()).getByRole('button', { name: 'Back to Work' }));
+  expect(within(headerEl()).getByRole('button', { name: /Back to Autumn blend tasting notes/ })).toBeTruthy();
   expect(JSON.stringify(f.social.service.controls.inspect())).toBe(beforeOpen);
-  fireEvent.click(screen.getByRole('button', { name: /Back to Autumn blend tasting notes/ }));
-  await waitFor(() => expect(screen.getByLabelText('Body')).toHaveProperty('value', `${originalBody} Synthetic unsaved text.`));
+  fireEvent.click(within(headerEl()).getByRole('button', { name: /Back to Autumn blend tasting notes/ }));
+  await waitFor(() => expect(within(mainEl()).getByLabelText('Body')).toHaveProperty('value', `${originalBody} Synthetic unsaved text.`), FAST);
   expect(JSON.stringify((await f.planner.port.snapshot()).items)).toBe(cardBefore);
   // A clean Work reference opens Social, then Back restores Work's unsaved capture text.
-  fireEvent.click(within(screen.getByRole('navigation', { name: 'Domains' })).getByRole('button', { name: 'Work' }));
-  fireEvent.click(await screen.findByRole('article', { name: 'Synthetic reference card' }));
-  await screen.findByRole('textbox', { name: 'Card title' });
-  fireEvent.change(screen.getByRole('textbox', { name: 'Capture to Inbox' }), { target: { value: 'Keep this capture' } });
-  fireEvent.click(await screen.findByRole('button', { name: 'Open Autumn blend tasting notes' }));
-  await screen.findByLabelText('Body');
-  fireEvent.click(screen.getByRole('button', { name: /Back to Synthetic reference card/ }));
-  await waitFor(() => expect(screen.getByRole('textbox', { name: 'Capture to Inbox' })).toHaveProperty('value', 'Keep this capture'));
+  fireEvent.click(within(domainsEl()).getByRole('button', { name: 'Work' }));
+  fireEvent.click(await within(mainEl()).findByRole('article', { name: 'Synthetic reference card' }, FAST));
+  await within(mainEl()).findByRole('textbox', { name: 'Card title' }, FAST);
+  fireEvent.change(within(mainEl()).getByLabelText('Capture to Inbox'), { target: { value: 'Keep this capture' } });
+  fireEvent.click(await within(mainEl()).findByRole('button', { name: 'Open Autumn blend tasting notes' }, FAST));
+  await waitFor(() => expect(within(mainEl()).getByLabelText('Body')).toBeTruthy(), FAST);
+  fireEvent.click(within(headerEl()).getByRole('button', { name: /Back to Synthetic reference card/ }));
+  await waitFor(() => expect(within(mainEl()).getByLabelText('Capture to Inbox')).toHaveProperty('value', 'Keep this capture'), FAST);
   expect(f.calls.filter(c => c.route === 'export')).toEqual([]);
   expect(JSON.stringify((await f.planner.port.snapshot()).items)).toBe(cardBefore);
   expect(f.social.callsTo('saveContent')).toHaveLength(writesBefore + 1);
   // Target edits never silently change the source envelope.
   await f.planner.port.patch(f.item.id, linked.item!.revision, { title: 'Updated target title' }, 'fixture-target-edit-001');
   vi.setSystemTime(Date.now() + RESOLUTION_MAX_AGE + 1000);
-  fireEvent.click(within(screen.getByRole('navigation', { name: 'Domains' })).getByRole('button', { name: 'Social' }));
-  await screen.findByLabelText('Body');
-  fireEvent.click(screen.getByRole('button', { name: 'Check references' }));
-  await screen.findByText('Changed since linked', { exact: true });
+  fireEvent.click(within(domainsEl()).getByRole('button', { name: 'Social' }));
+  await within(mainEl()).findByLabelText('Body', undefined, FAST);
+  fireEvent.click(within(mainEl()).getByRole('button', { name: 'Check references' }));
+  await within(mainEl()).findByText('Changed since linked', { exact: true }, FAST);
   expect(f.social.service.controls.inspect().content.find(d => d.id === FIXTURE_IDS.autumnBlend)?.links).toEqual([target]);
   const targetBytes = JSON.stringify((await f.planner.port.snapshot()).items);
-  fireEvent.click(screen.getByRole('button', { name: 'Update title Synthetic reference card' }));
-  await waitFor(() => expect(f.social.service.controls.inspect().content.find(d => d.id === FIXTURE_IDS.autumnBlend)?.links?.[0]?.title).toBe('Updated target title'));
+  fireEvent.click(within(mainEl()).getByRole('button', { name: 'Update title Synthetic reference card' }));
+  await waitFor(() => expect(f.social.service.controls.inspect().content.find(d => d.id === FIXTURE_IDS.autumnBlend)?.links?.[0]?.title).toBe('Updated target title'), FAST);
   expect(f.social.service.controls.inspect().content.find(d => d.id === FIXTURE_IDS.autumnBlend)?.links).toEqual([
     { ...target, title: 'Updated target title', sourceRevision: String(linked.item!.revision + 1) },
   ]);
   expect(f.social.callsTo('saveContent')).toHaveLength(writesBefore + 2);
-  fireEvent.click(screen.getByRole('button', { name: 'Unlink Updated target title' }));
-  await waitFor(() => expect(f.social.service.controls.inspect().content.find(d => d.id === FIXTURE_IDS.autumnBlend)?.links).toEqual([]));
+  fireEvent.click(within(mainEl()).getByRole('button', { name: 'Unlink Updated target title' }));
+  await waitFor(() => expect(f.social.service.controls.inspect().content.find(d => d.id === FIXTURE_IDS.autumnBlend)?.links).toEqual([]), FAST);
   expect(f.social.callsTo('saveContent')).toHaveLength(writesBefore + 3);
   expect(JSON.stringify((await f.planner.port.snapshot()).items)).toBe(targetBytes);
   expect(f.calls.filter(c => c.route === 'export')).toEqual([]); f.noExecution();
