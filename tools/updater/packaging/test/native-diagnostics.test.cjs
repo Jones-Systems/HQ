@@ -5,19 +5,22 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const { EventEmitter } = require('node:events');
-const { runInNewContext } = require('node:vm');
+const vm = require('node:vm');
+const { runInNewContext } = vm;
 const { withOwnedDirectory } = require('../owned-directory.cjs');
 const diagnostics = require('../fixtures/native-diagnostics.cjs');
 const { createNativeAdapter } = require('../../native.cjs');
 const { GATE_ATTEMPTS, GATE_BACKOFF } = require('../../state.cjs');
 const { UpdateError } = require('../../contract.cjs');
 const scratch = path.resolve(__dirname, '../.scratch');
+const nativeBootstrapScript = new vm.Script(fs.readFileSync(path.resolve(__dirname, '../fixtures/native-bootstrap.cjs'), 'utf8'));
+const nativeInstallScript = new vm.Script(fs.readFileSync(path.resolve(__dirname, '../fixtures/native-install.cjs'), 'utf8'));
 const production = { sourceSha: 'a'.repeat(40), sourceTree: 'b'.repeat(40), architecture: 'arm64', bundleId: 'fixture.product' };
 const archive = { sha256: 'c'.repeat(64), size: 100, expandedSize: 200, fileCount: 1 };
 const sentinel = 'PRIVATE_SENTINEL_PATH_PROFILE_STDERR';
 const write = (file, value) => { fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, typeof value === 'string' ? value : JSON.stringify(value)); };
 
-test('snapshot projects only bounded known records and finite fixture categories', async () => {
+test('snapshot projects only bounded known records and finite fixture categories', async t => {
   await withOwnedDirectory(scratch, 'diagnostic-projection-', async root => {
     const output = path.join(root, 'output'), runRoot = path.join(root, 'run'), stateRoot = path.join(runRoot, 'lifecycle/state');
     fs.mkdirSync(output); fs.mkdirSync(stateRoot, { recursive: true });
@@ -92,6 +95,8 @@ test('snapshot projects only bounded known records and finite fixture categories
       { ...evidence, argv: [sentinel], environment: { private: sentinel }, profile: sentinel },
       { status: 'unavailable', reason: sentinel },
     ];
+    // Initial writes above exercise real OS fsyncSync; skip repeated physical flushes across the 17 malformed-refusal cases.
+    t.mock.method(fs, 'fsyncSync', () => {});
     for (const [index, writerEvidence] of [evidence, { status: 'unavailable', reason: 'classification-failed' }, ...malformed].entries()) {
       const buildSequence = index + 3;
       write(path.join(directory, 'diagnostic-binding.json'), { runRoot, stateRoot, buildSequence });
@@ -192,6 +197,7 @@ test('capture collision retains scratch after complete process closure without o
 
 
 test('real fresh helper gate, singleton and writer refusals remain distinct before health', async t => {
+  t.mock.method(fs, 'fsyncSync', () => {});
   const { fixture, identity, fakeApp } = require('../../test/fixtures.cjs');
   const { runHelper } = require('../../helper.cjs');
   const bootstrap = require('../../bootstrap.cjs');
@@ -282,7 +288,7 @@ test('real fresh helper gate, singleton and writer refusals remain distinct befo
       write(path.join(directory, 'diagnostic-binding.json'), { runRoot: f.root, stateRoot: f.record.stateRoot, buildSequence: 2 });
       const module = { exports: {} };
       let invoked = 0, original;
-      runInNewContext(fs.readFileSync(path.resolve(__dirname, '../fixtures/native-bootstrap.cjs'), 'utf8'), {
+      nativeBootstrapScript.runInNewContext({
         module, __dirname: directory, require: name => {
           if (name === './native-diagnostics.cjs') return diagnostics;
           if (name === '../tools/updater/bootstrap.cjs') return { run: async options => {
@@ -359,7 +365,8 @@ const livePathClass = {
 };
 const livePathRecheckClass = { ...livePathClass, exiting: 'yes', state: 'run' };
 
-test('saved installer milestones omit incomplete or invalid live path classes', async () => {
+test('saved installer milestones omit incomplete or invalid live path classes', async t => {
+  t.mock.method(fs, 'fsyncSync', () => {});
   await withOwnedDirectory(scratch, 'installer-path-projection-', async root => {
     const stateRoot = path.join(root, 'lifecycle/state');
     const validDetail = { pathResult: 'zero', before: livePathClass, recheckClass: livePathRecheckClass };
@@ -391,7 +398,7 @@ test('saved installer milestones omit incomplete or invalid live path classes', 
 });
 
 test('installer fixtures retain exact stage ordering and preserve original failures', async t => {
-  const source = fs.readFileSync(path.resolve(__dirname, '../fixtures/native-install.cjs'), 'utf8');
+  t.mock.method(fs, 'fsyncSync', () => {});
   const stages = ['entered', 'setup', 'read', 'input-read', 'validate', 'input-validated',
     'prepare-started', 'prepare', 'identity', 'process-table', 'verify', 'prepared', 'activation-started', 'activate', 'activated'];
   const cases = [
@@ -467,7 +474,7 @@ test('installer fixtures retain exact stage ordering and preserve original failu
       const persist = diagnostics.fixtureReporter(directory, 'installer');
       if (testCase.collision) assert.equal(persist('prepare-error', { code: 'incompatible' }), true);
       const exit = await new Promise(resolve => {
-        runInNewContext(source, {
+        nativeInstallScript.runInNewContext({
           __dirname: directory,
           process: {
             argv: ['synthetic-runtime', 'native-install.cjs', inputFile],

@@ -6,7 +6,7 @@ const fs = require('node:fs/promises');
 const path = require('node:path');
 const { EventEmitter } = require('node:events');
 const { createNativeAdapter } = require('../native.cjs');
-const { fixture, identity, fakeApp, writeBundle } = require('./fixtures.cjs');
+const { fixture, identity, fakeApp, writeBundle, fastFs } = require('./fixtures.cjs');
 const { run, getContext } = require('../bootstrap.cjs');
 const { runHelper } = require('../helper.cjs');
 const { receiptOf, atomicWrite, readJson, digest } = require('../contract.cjs');
@@ -73,7 +73,7 @@ test('native metadata mismatch cannot be hidden behind matching source hashes', 
   const f = await fixture(t, { kind: 'adopt' });
   const native = createNativeAdapter({ platform: 'darwin', execFile: commands(f.record).execFile });
   const filename = path.join(f.record.targetPath, 'Contents/Resources/app/package.json');
-  await atomicWrite(filename, { name: 'wrong-name', productName: f.record.appName });
+  await atomicWrite(filename, { name: 'wrong-name', productName: f.record.appName }, { fs: fastFs });
   const expected = await native.legacyIdentity(f.record.targetPath);
   await assert.rejects(native.verifyLegacy(f.record.targetPath, expected, f.record), { code: 'incompatible' });
 });
@@ -527,7 +527,7 @@ test('HQ-REV-001 existing nonce-less consent is consumed only by its exact prepa
   await f.writeRecord();
   const journal = await f.prepare();
   const filename = path.join(f.record.stateRoot, 'scheduled.json');
-  await atomicWrite(filename, { schemaVersion: 1, installationId: f.record.installationId, installedId: digest(f.record.installed), candidate: f.candidate });
+  await atomicWrite(filename, { schemaVersion: 1, installationId: f.record.installationId, installedId: digest(f.record.installed), candidate: f.candidate }, { fs: fastFs });
   f.processes.clear();
   f.setSelf(identity(path.join(f.record.targetPath, 'Contents/MacOS', f.record.appName), 401));
   assert.equal((await run({ app: fakeApp(f.record.appName), bundlePath: f.record.targetPath, adapters: { ...f.adapters, argv: [], environment: {} }, importMain: async () => assert.fail('resumed bootstrap imported main') })).state, 'handoff');

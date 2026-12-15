@@ -8,9 +8,8 @@
 // the seed (or sweep case) and step that replay it.
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const fs = require('node:fs/promises');
 const path = require('node:path');
-const { fixture, identity } = require('./fixtures.cjs');
+const { fixture, identity, createMemFs } = require('./fixtures.cjs');
 const { createTransaction } = require('../transaction.cjs');
 const { candidateId, receiptOf, recordPath, readJson, canonical, digest, sameProcess } = require('../contract.cjs');
 const { createRandom, createCoverage } = require('./seeded.cjs');
@@ -71,8 +70,6 @@ function faultController() {
   };
 }
 const phaseOf = journal => journal ? journal.resumeState ?? journal.state : null;
-const optionalJson = file => readJson(file).catch(error => error.code === 'ENOENT' ? null : Promise.reject(error));
-async function exists(file) { try { await fs.lstat(file); return true; } catch (error) { if (error.code === 'ENOENT') return false; throw error; } }
 
 const REQUIRED = [
   // Journal transitions the engine may take, including resumption from a hold.
@@ -93,26 +90,13 @@ const REQUIRED = [
 ];
 const sharedCoverage = createCoverage(REQUIRED);
 
-// Interruptions are modelled as thrown checkpoints inside one process, never as power loss, so a physical
-// flush is unobservable here. Skipping only the flush keeps a 12-seed run inside the foundation job's budget.
-const unflushed = {
-  ...fs,
-  async open(...args) {
-    const handle = await fs.open(...args);
-    return new Proxy(handle, {
-      get(target, key) {
-        if (key === 'sync') return async () => {};
-        const value = Reflect.get(target, key);
-        return typeof value === 'function' ? value.bind(target) : value;
-      },
-    });
-  },
-};
-
 async function runSequence(t, seed, { coverage = createCoverage([]), plant = null, stopOnViolation = false, script = null } = {}) {
   const random = createRandom(seed);
   const faults = faultController();
-  const f = await fixture(t, { checkpoint: (name, detail) => faults.checkpoint(name, detail), fs: unflushed });
+  const mem = createMemFs();
+  const optionalJson = file => readJson(file, { fs: mem }).catch(error => error.code === 'ENOENT' ? null : Promise.reject(error));
+  const exists = file => { try { mem.lstatSync(file); return true; } catch (error) { if (error.code === 'ENOENT') return false; throw error; } };
+  const f = await fixture(t, { checkpoint: (name, detail) => faults.checkpoint(name, detail), fs: mem });
   await f.writeRecord();
   if (plant) plant(f);
   const { record, candidate, prior, processes } = f;
@@ -129,32 +113,32 @@ async function runSequence(t, seed, { coverage = createCoverage([]), plant = nul
   const fail = message => violations.push(`seed 0x${seed.toString(16)} step ${step}: ${message}`);
 
   // ---- Independent observation of the filesystem: receipts and executables, not the engine's verifier ----
-  async function bundleAt(directory) {
-    if (!await exists(directory)) return 'absent';
+  function bundleAt(directory) {
+    if (!exists(directory)) return 'absent';
     try {
-      const receipt = canonical(JSON.parse(await fs.readFile(path.join(directory, 'Contents/Resources/app/build-receipt.json'), 'utf8')));
-      const executable = await fs.readFile(path.join(directory, 'Contents/MacOS', record.appName), 'utf8');
+      const receipt = canonical(JSON.parse(mem.readFileSync(path.join(directory, 'Contents/Resources/app/build-receipt.json'), 'utf8')));
+      const executable = mem.readFileSync(path.join(directory, 'Contents/MacOS', record.appName), 'utf8');
       if (receipt === priorReceipt && executable === 'synthetic executable 1') return 'P';
       if (receipt === candidateReceipt && executable === 'synthetic executable 2') return 'C';
     } catch {}
     return 'other';
   }
-  async function snapshot(journal) {
+  function snapshot(journal) {
     return {
-      target: await bundleAt(record.targetPath), cache: await bundleAt(candidate.bundlePath),
-      stage: journal ? await bundleAt(journal.stagePath) : 'absent', prior: journal ? await bundleAt(journal.priorPath) : 'absent', failed: journal ? await bundleAt(journal.failedPath) : 'absent',
+      target: bundleAt(record.targetPath), cache: bundleAt(candidate.bundlePath),
+      stage: journal ? bundleAt(journal.stagePath) : 'absent', prior: journal ? bundleAt(journal.priorPath) : 'absent', failed: journal ? bundleAt(journal.failedPath) : 'absent',
     };
   }
   async function summarize() {
     let journal;
     try { journal = await engine.read(record); } catch (error) { fail(`journal is unreadable (${error.code})`); return null; }
     if (journal) operations.set(journal.operationId, journal);
-    const where = await snapshot(journal);
+    const where = snapshot(journal);
     const claim = journal ? await optionalJson(path.join(record.stateRoot, `stage-${journal.operationId}.json`)) : null;
     const health = await optionalJson(path.join(record.stateRoot, 'health.json'));
     const row = processes.get(LAUNCH_PID);
     let history = [];
-    try { history = await fs.readdir(path.join(record.stateRoot, 'history')); } catch (error) { if (error.code !== 'ENOENT') throw error; }
+    try { history = mem.readdirSync(path.join(record.stateRoot, 'history')); } catch (error) { if (error.code !== 'ENOENT') throw error; }
     return {
       journal, where, claim, history,
       launchAlive: Boolean(row), registered: Boolean(row && journal?.launch && sameProcess(row, journal.launch)),
@@ -181,16 +165,19 @@ async function runSequence(t, seed, { coverage = createCoverage([]), plant = nul
     const phase = journal ? (TERMINAL.includes(journal.state) ? journal.state : phaseOf(journal)) : 'none';
     if (!LOCATIONS[phase].some(shape => Object.entries(shape).every(([place, allowed]) => allowed.includes(where[place])))) fail(`bundles ${JSON.stringify(where)} are not a legal ${phase} layout`);
     // Rollback stays intact: the prior build exists in exactly one place, the active path or its retained slot.
-    const places = [record.targetPath, ...[...operations.values()].flatMap(item => [item.stagePath, item.priorPath, item.failedPath])];
-    const priors = (await Promise.all(places.map(bundleAt))).filter(kind => kind === 'P').length;
+    let priors = (where.target === 'P' ? 1 : 0) + (journal ? (where.stage === 'P' ? 1 : 0) + (where.prior === 'P' ? 1 : 0) + (where.failed === 'P' ? 1 : 0) : 0);
+    for (const [operationId, item] of operations) {
+      if (operationId === journal?.operationId) continue;
+      for (const place of [item.stagePath, item.priorPath, item.failedPath]) if (bundleAt(place) === 'P') priors++;
+    }
     if (priors !== 1) fail(`the prior build exists in ${priors} places`);
     if (where.target === 'other') fail('a partial or corrupt bundle reached the active path');
     if (where.target === 'absent' && !(journal && !TERMINAL.includes(journal.state) && where.prior === 'P')) fail('the active path is empty without a retained prior to recover');
     if (where.cache !== 'C') fail('the downloaded candidate changed');
-    const installed = canonical((await readJson(recordPath(record.targetPath))).installed);
+    const installed = canonical((await readJson(recordPath(record.targetPath), { fs: mem })).installed);
     if (journal?.state === 'committed' ? ![priorReceipt, candidateReceipt].includes(installed) : installed !== priorReceipt) fail('the installation record names a build the active path does not hold');
-    if (await fs.readFile(profile, 'utf8') !== 'synthetic profile bytes') fail('profile bytes changed');
-    const leftovers = (await fs.readdir(f.root, { recursive: true })).filter(name => name.endsWith('.tmp') || ['gate', 'gate-reconciliation'].includes(path.basename(name)));
+    if (mem.readFileSync(profile, 'utf8') !== 'synthetic profile bytes') fail('profile bytes changed');
+    const leftovers = mem.readdirSync(f.root, { recursive: true }).filter(name => name.endsWith('.tmp') || ['gate', 'gate-reconciliation'].includes(path.basename(name)));
     if (leftovers.length) fail(`temporary files or locks remain: ${leftovers.map(name => path.basename(name)).join(', ')}`);
   }
   function checkTransition(before, after, op) {
@@ -294,14 +281,14 @@ async function runSequence(t, seed, { coverage = createCoverage([]), plant = nul
     if (expected.state === 'held' && JSON.stringify(after.where) !== JSON.stringify(s.where)) fail(`${name} moved bundles while holding`);
     if (expected.opened && !(after.journal.profileOpened && after.journal.launch?.pid === LAUNCH_PID)) fail('launch was not bound to the journal');
     if (expected.state === 'committed') {
-      const installed = canonical((await readJson(recordPath(record.targetPath))).installed);
+      const installed = canonical((await readJson(recordPath(record.targetPath), { fs: mem })).installed);
       if (installed !== candidateReceipt) fail('a commit left the installation record on the prior build');
     }
     if (expected.state === 'restored' && after.where.stage !== 'absent') fail('owned staging survived a terminal rollback');
   }
   // A clean operation, optionally interrupted at a random boundary for this operation.
-  async function operate(op, { interrupt = random.chance(0.5), at = null } = {}) {
-    const s = await summarize();
+  async function operate(op, { interrupt = random.chance(0.5), at = null, before = null } = {}) {
+    const s = before ?? await summarize();
     if (!s) return null;
     const expected = expectation(op, s);
     if (at) faults.arm(...at);
@@ -322,10 +309,10 @@ async function runSequence(t, seed, { coverage = createCoverage([]), plant = nul
     }
     return { s, after, outcome, expected, boundary };
   }
-  async function tamper(file, change) {
-    const bytes = await fs.readFile(file);
-    await fs.writeFile(file, change(bytes));
-    return () => fs.writeFile(file, bytes);
+  function tamper(file, change) {
+    const bytes = mem.readFileSync(file);
+    mem.writeFileSync(file, change(bytes));
+    return () => mem.writeFileSync(file, bytes);
   }
   const receiptFile = bundle => path.join(bundle, 'Contents/Resources/app/build-receipt.json');
   const alter = bytes => JSON.stringify({ ...JSON.parse(bytes), sourceSha: 'e'.repeat(40) });
@@ -336,13 +323,13 @@ async function runSequence(t, seed, { coverage = createCoverage([]), plant = nul
   async function refusedEverywhere(name, ops, accept, extra = async () => {}, { resumable = false } = {}) {
     for (const op of ops) {
       const s = await summarize();
-      const journalBytes = s.journal ? await fs.readFile(engine.journalFile(record)) : null;
+      const journalBytes = s.journal ? mem.readFileSync(engine.journalFile(record)) : null;
       const outcome = await run(OPS[op]);
       if (outcome.ok) fail(`${name}: ${op} proceeded`);
       else if (!accept.includes(outcome.code)) fail(`${name}: ${op} refused ${outcome.code}`);
-      const after = await snapshot(s.journal);
+      const after = snapshot(s.journal);
       if (JSON.stringify(after) !== JSON.stringify(s.where)) fail(`${name}: ${op} moved bundles`);
-      if (journalBytes && !(await fs.readFile(engine.journalFile(record))).equals(journalBytes)) {
+      if (journalBytes && !mem.readFileSync(engine.journalFile(record)).equals(journalBytes)) {
         const now = await engine.read(record);
         if (!resumable || now.operationId !== s.journal.operationId || now.state === 'held' || TERMINAL.includes(now.state) || phaseOf(now) !== phaseOf(s.journal)) fail(`${name}: ${op} rewrote the journal`);
       }
@@ -383,11 +370,11 @@ async function runSequence(t, seed, { coverage = createCoverage([]), plant = nul
       // A crashed owner's gate is reconciled into a retained abandoned record; the operation then runs normally.
       const dead = identity(path.join(record.targetPath, 'Contents/MacOS', record.appName), 999);
       await engine.state.acquireGate(record, dead);
-      const abandoned = async () => (await fs.readdir(record.stateRoot)).filter(name => name.startsWith('abandoned-gate-')).length;
-      const before = await abandoned();
+      const abandoned = () => mem.readdirSync(record.stateRoot).filter(name => name.startsWith('abandoned-gate-')).length;
+      const before = abandoned();
       const s = await summarize();
-      await operate(random.pick(s.journal && !TERMINAL.includes(s.journal.state) ? ['activate', 'recover'] : ['prepare', 'recover']), { interrupt: false });
-      if (await abandoned() !== before + 1) fail('a dead gate owner was not reconciled exactly once');
+      await operate(random.pick(s.journal && !TERMINAL.includes(s.journal.state) ? ['activate', 'recover'] : ['prepare', 'recover']), { interrupt: false, before: s });
+      if (abandoned() !== before + 1) fail('a dead gate owner was not reconciled exactly once');
       else coverage.hit('episode:stale-lock:reconciled');
     },
     async 'live-lock'() {
@@ -403,13 +390,13 @@ async function runSequence(t, seed, { coverage = createCoverage([]), plant = nul
     },
     async 'corrupt-lock'() {
       const directory = path.join(record.stateRoot, 'gate');
-      await fs.mkdir(directory, { mode: 0o700 });
+      mem.mkdirSync(directory, { mode: 0o700 });
       const missing = random.chance(0.4);
-      if (!missing) await fs.writeFile(path.join(directory, 'owner.json'), random.pick(['{"schemaVersion":1', 'null', '{"schemaVersion":1,"installationId":"other-installation","nonce":"x","process":null}']));
+      if (!missing) mem.writeFileSync(path.join(directory, 'owner.json'), random.pick(['{"schemaVersion":1', 'null', '{"schemaVersion":1,"installationId":"other-installation","nonce":"x","process":null}']));
       try {
         await refusedEverywhere(missing ? 'missing-lock-owner' : 'corrupt-lock', [random.pick(['activate', 'recover', 'prepare'])], missing ? ['recovery-required'] : ['invalid', 'recovery-required'],
           async () => coverage.hit(`episode:${missing ? 'missing-lock-owner' : 'corrupt-lock'}:refused`));
-      } finally { await fs.rm(directory, { recursive: true, force: true }); }
+      } finally { mem.rmSync(directory, { recursive: true, force: true }); }
     },
     async 'stale-manifest'() {
       // A correctly checksummed manifest for a build that is not newer than the installed one.
@@ -432,7 +419,7 @@ async function runSequence(t, seed, { coverage = createCoverage([]), plant = nul
       else coverage.hit('episode:corrupt-manifest:refused');
     },
     async 'corrupt-journal'() {
-      const restore = await tamper(engine.journalFile(record), bytes => random.pick([
+      const restore = tamper(engine.journalFile(record), bytes => random.pick([
         () => bytes.subarray(0, Math.max(1, bytes.length >> 1)),
         () => Buffer.from('not json'),
         () => Buffer.from(JSON.stringify({ ...JSON.parse(bytes), binding: 'f'.repeat(64) })),
@@ -440,16 +427,17 @@ async function runSequence(t, seed, { coverage = createCoverage([]), plant = nul
       ])());
       try {
         const ops = random.shuffle(['activate', 'recover', 'prepare']).slice(0, 2);
-        const corrupted = await fs.readFile(engine.journalFile(record));
+        const corrupted = mem.readFileSync(engine.journalFile(record));
+        const lastOp = operations.get([...operations.keys()].pop());
         for (const op of ops) {
-          const before = await snapshot(operations.get([...operations.keys()].pop()));
+          const before = snapshot(lastOp);
           const outcome = await run(OPS[op]);
           if (outcome.ok) fail(`corrupt journal: ${op} proceeded`);
-          if (JSON.stringify(await snapshot(operations.get([...operations.keys()].pop()))) !== JSON.stringify(before)) fail(`corrupt journal: ${op} moved bundles`);
-          if (!(await fs.readFile(engine.journalFile(record))).equals(corrupted)) fail(`corrupt journal: ${op} replaced the journal`);
+          if (JSON.stringify(snapshot(lastOp)) !== JSON.stringify(before)) fail(`corrupt journal: ${op} moved bundles`);
+          if (!mem.readFileSync(engine.journalFile(record)).equals(corrupted)) fail(`corrupt journal: ${op} replaced the journal`);
         }
         coverage.hit('episode:corrupt-journal:refused');
-      } finally { await restore(); }
+      } finally { restore(); }
     },
     async 'corrupt-stage'() {
       let s = await summarize();
@@ -465,7 +453,7 @@ async function runSequence(t, seed, { coverage = createCoverage([]), plant = nul
         coverage.hit('fault:after-stage-copy');
         s = after;
       }
-      const restore = await tamper(receiptFile(s.journal.stagePath), alter);
+      const restore = tamper(receiptFile(s.journal.stagePath), alter);
       const phase = phaseOf(s.journal);
       if (phase === 'prepared') {
         // An unverified copy is quarantined into the failed slot and the prior stays active.
@@ -476,10 +464,10 @@ async function runSequence(t, seed, { coverage = createCoverage([]), plant = nul
         else coverage.hit('episode:corrupt-stage:quarantined');
         return;
       }
-      try { await refusedEverywhere('corrupt-stage', random.shuffle(['activate', 'recover']), ['integrity'], async () => coverage.hit('episode:corrupt-stage:refused'), { resumable: true }); } finally { await restore(); }
+      try { await refusedEverywhere('corrupt-stage', random.shuffle(['activate', 'recover']), ['integrity'], async () => coverage.hit('episode:corrupt-stage:refused'), { resumable: true }); } finally { restore(); }
     },
     async 'corrupt-cache'() {
-      const restore = await tamper(receiptFile(candidate.bundlePath), alter);
+      const restore = tamper(receiptFile(candidate.bundlePath), alter);
       try {
         const s = await summarize();
         const op = random.pick(['activate', 'prepare']);
@@ -490,12 +478,12 @@ async function runSequence(t, seed, { coverage = createCoverage([]), plant = nul
         if (outcome.ok || !accept.includes(outcome.code)) fail(`corrupt cache: ${op} ${outcome.ok ? 'proceeded' : `refused ${outcome.code}`}`);
         else if (accept[0] === 'integrity') coverage.hit('episode:corrupt-cache:refused');
         if (after && JSON.stringify(after.where.target) !== JSON.stringify(s.where.target)) fail('corrupt cache moved the active bundle');
-      } finally { await restore(); }
+      } finally { restore(); }
     },
     async 'interrupted-copy'() {
       const copy = f.native.copyBundle;
       f.native.copyBundle = async (_source, destination) => {
-        await fs.writeFile(path.join(destination, 'partial.data'), 'owned incomplete copy');
+        mem.writeFileSync(path.join(destination, 'partial.data'), 'owned incomplete copy');
         throw new Error('interrupted stage copy');
       };
       try {
@@ -515,7 +503,7 @@ async function runSequence(t, seed, { coverage = createCoverage([]), plant = nul
       if (outcome.ok || outcome.code !== 'recovery-required' || JSON.stringify(after.where) !== JSON.stringify(s.where)) fail(`an unproved stage was not held (${outcome.code})`);
       else coverage.hit('episode:unproved-stage:held');
       // Operator inspection removes the empty directory; the transaction may then stage again.
-      await fs.rm(s.journal.stagePath, { recursive: true, force: true });
+      mem.rmSync(s.journal.stagePath, { recursive: true, force: true });
     },
   };
 
@@ -534,55 +522,78 @@ async function runSequence(t, seed, { coverage = createCoverage([]), plant = nul
     ]);
   }
 
-  await checkInvariants(await summarize());
+  let currentSummary = await summarize();
+  await checkInvariants(currentSummary);
   // A scripted sequence takes its steps verbatim; each interruption it names must actually fire.
   for (const [index, { op, at }] of (script ?? []).entries()) {
     step = `${index} ${op}${at ? `@${at.join('#')}` : ''}`;
-    if (op === 'crash-launch') processes.delete(LAUNCH_PID);
-    else if (EPISODES[op]) await EPISODES[op]();
-    else if ((await operate(op, { interrupt: false, at }))?.boundary !== (at?.[0] ?? null)) fail(at ? 'the named interruption never fired' : 'an unarmed interruption fired');
-    await checkInvariants(await summarize());
+    if (op === 'crash-launch') {
+      processes.delete(LAUNCH_PID);
+      currentSummary = await summarize();
+    } else if (EPISODES[op]) {
+      await EPISODES[op]();
+      currentSummary = await summarize();
+    } else {
+      const result = await operate(op, { interrupt: false, at, before: currentSummary });
+      if (result?.boundary !== (at?.[0] ?? null)) fail(at ? 'the named interruption never fired' : 'an unarmed interruption fired');
+      currentSummary = result?.after ?? await summarize();
+    }
+    await checkInvariants(currentSummary);
   }
   let afterEnd = 0;
   for (let index = 0; !script && index < STEPS && !(stopOnViolation && violations.length); index++) {
-    const s = await summarize();
+    const s = currentSummary;
     const ended = s?.journal?.state === 'committed' || (s?.journal?.state === 'restored' && s.history.length >= 2 && !s.history.includes(`${s.journal.operationId}.json`));
     if (!s || (ended && afterEnd++ >= STEPS_AFTER_END)) break;
     const op = choose(s);
     step = `${index} ${op}`;
-    if (op === 'crash-launch') processes.delete(LAUNCH_PID);
-    else if (EPISODES[op]) await EPISODES[op]();
-    else await operate(op);
-    await checkInvariants(await summarize());
+    if (op === 'crash-launch') {
+      processes.delete(LAUNCH_PID);
+      currentSummary = await summarize();
+    } else if (EPISODES[op]) {
+      await EPISODES[op]();
+      currentSummary = await summarize();
+    } else {
+      const result = await operate(op, { before: s });
+      currentSummary = result?.after ?? await summarize();
+    }
+    await checkInvariants(currentSummary);
   }
 
   // ---- Drain: with every adversarial condition cleared, recovery must reach a terminal state ----
   step = 'drain';
   for (let round = 0; round < 8 && !(stopOnViolation && violations.length); round++) {
-    const s = await summarize();
+    const s = currentSummary;
     if (!s?.journal || s.journal.state === 'restored') break;
     if (s.journal.state === 'committed') {
       // A commit interrupted before its installation-record write is finished by the next recovery pass.
-      if (canonical((await readJson(recordPath(record.targetPath))).installed) === candidateReceipt) break;
-      await operate('recover', { interrupt: false });
+      if (canonical((await readJson(recordPath(record.targetPath), { fs: mem })).installed) === candidateReceipt) break;
+      const result = await operate('recover', { interrupt: false, before: s });
+      currentSummary = result?.after ?? await summarize();
       continue;
     }
-    if (s.stuck) { await fs.rm(s.journal.stagePath, { recursive: true, force: true }); continue; }
+    if (s.stuck) { mem.rmSync(s.journal.stagePath, { recursive: true, force: true }); currentSummary = await summarize(); continue; }
     if (s.launchAlive) {
-      if (s.registered && phaseOf(s.journal) === 'awaiting-health' && random.chance(0.5)) await operate('ack', { interrupt: false });
-      else processes.delete(LAUNCH_PID);
+      if (s.registered && phaseOf(s.journal) === 'awaiting-health' && random.chance(0.5)) {
+        const result = await operate('ack', { interrupt: false, before: s });
+        currentSummary = result?.after ?? await summarize();
+      } else {
+        processes.delete(LAUNCH_PID);
+        currentSummary = await summarize();
+      }
       continue;
     }
-    const { outcome } = await operate('recover', { interrupt: false });
-    if (!outcome.ok) break;
+    const result = await operate('recover', { interrupt: false, before: s });
+    currentSummary = result?.after ?? await summarize();
+    if (!result?.outcome.ok) break;
   }
-  const final = await summarize();
+  const final = currentSummary;
   await checkInvariants(final);
   if (final?.journal && !TERMINAL.includes(final.journal.state)) fail(`recovery did not converge from ${final.journal.state} (${final.journal.resumeState ?? '-'})`);
   else if (final?.journal) {
     coverage.hit(`drain:converged-${final.journal.state}`);
     if (final.where.stage !== 'absent') fail('owned staging survived the terminal state');
-    const installed = canonical((await readJson(recordPath(record.targetPath))).installed);
+    const installed = canonical((await readJson(recordPath(record.targetPath), { fs: mem })).installed);
     if (installed !== (final.journal.state === 'committed' ? candidateReceipt : priorReceipt)) fail('the terminal installation record differs from the active bundle');
   }
   return violations;
@@ -617,10 +628,16 @@ const SWEEP = [
   ['relaunch after a bound launch crashed', [...launched, step('crash-launch'), step('launch'), step('recover')]],
   ['acknowledge a dead launch', [...launched, step('crash-launch'), step('ack'), step('recover')]],
 ];
-test('a single interruption at every boundary resumes, rolls back or holds inside the reference model', async t => {
+test('a single interruption at every boundary resumes, rolls back or holds inside the reference model', async () => {
   const violations = [];
   for (const [index, [name, script]] of SWEEP.entries()) {
-    violations.push(...(await runSequence(t, 0x5eed0000 + index, { coverage: sharedCoverage, script })).map(message => `${name}: ${message}`));
+    const cleanups = [];
+    const scope = { after(fn) { cleanups.push(fn); } };
+    try {
+      violations.push(...(await runSequence(scope, 0x5eed0000 + index, { coverage: sharedCoverage, script })).map(message => `${name}: ${message}`));
+    } finally {
+      for (const cleanup of cleanups) await cleanup();
+    }
   }
   assert.deepEqual(violations, []);
 });
@@ -637,7 +654,52 @@ const PLANTED_TRANSACTION_FAULTS = {
     f.native.processTable = async () => { const value = await table(); return { ...value, processes: value.processes.filter(row => row.pid === f.self.pid || row.pid === LAUNCH_PID) }; };
   },
 };
+async function assertMemFsFidelity() {
+  const { constants } = require('node:fs');
+  const mem = createMemFs();
+  await mem.mkdir('/root', { mode: 0o700 });
+  await mem.writeFile('/root/file.txt', 'hello');
+  await mem.mkdir('/root/empty-dir', { mode: 0o700 });
+  // (a) rename type boundaries: file cannot replace directory; directory cannot replace file.
+  await assert.rejects(mem.rename('/root/file.txt', '/root/empty-dir'), { code: 'EISDIR' });
+  await assert.rejects(mem.rename('/root/empty-dir', '/root/file.txt'), { code: 'ENOTDIR' });
+  // (b)-(c) O_RDONLY/O_WRONLY access checks and closed-handle EBADF.
+  const ro = await mem.open('/root/file.txt', constants.O_RDONLY);
+  await assert.rejects(ro.writeFile('nope'), { code: 'EBADF' });
+  await ro.close();
+  await assert.rejects(ro.stat(), { code: 'EBADF' });
+  await assert.rejects(ro.readFile('utf8'), { code: 'EBADF' });
+  await assert.rejects(ro.sync(), { code: 'EBADF' });
+  const wo = await mem.open('/root/wo.txt', constants.O_WRONLY | constants.O_CREAT, 0o600);
+  await assert.rejects(wo.readFile('utf8'), { code: 'EBADF' });
+  await wo.close();
+  // (d) non-writable/non-searchable directory modes enforce EACCES.
+  await mem.mkdir('/root/locked', { mode: 0o000 });
+  await assert.rejects(mem.writeFile('/root/locked/x', 'a'), { code: 'EACCES' });
+  await assert.rejects(mem.open('/root/locked/x', 'wx', 0o600), { code: 'EACCES' });
+  await mem.chmod('/root/locked', 0o500);
+  await assert.rejects(mem.writeFile('/root/locked/x', 'a'), { code: 'EACCES' });
+  // (e) POSIX symlink expansion precedes dotdot resolution.
+  await mem.mkdir('/root/a', { mode: 0o700 });
+  await mem.mkdir('/root/x/y', { recursive: true, mode: 0o700 });
+  await mem.writeFile('/root/a/target', 'lexical');
+  await mem.writeFile('/root/x/target', 'posix');
+  await mem.symlink('/root/x/y', '/root/a/link');
+  assert.equal(await mem.readFile('/root/a/link/../target', 'utf8'), 'posix');
+  // (f) opening a directory with write flags fails with EISDIR.
+  await assert.rejects(mem.open('/root/empty-dir', constants.O_WRONLY), { code: 'EISDIR' });
+  await assert.rejects(mem.open('/root/empty-dir', constants.O_RDWR), { code: 'EISDIR' });
+  // Mutating rename yields an event-loop turn before completing so omitted awaits cannot silently succeed.
+  let observedBeforeYield = false;
+  const pending = mem.rename('/root/file.txt', '/root/moved.txt');
+  await Promise.resolve();
+  observedBeforeYield = (await mem.lstat('/root/file.txt')).isFile();
+  await pending;
+  assert.equal(observedBeforeYield, true);
+}
+
 test('planted transaction faults are each caught by the seeded state-machine checker', async t => {
+  await assertMemFsFidelity();
   for (const [name, plant] of Object.entries(PLANTED_TRANSACTION_FAULTS)) {
     let caught = false;
     for (const seed of SEEDS) if ((caught = (await runSequence(t, seed, { plant, stopOnViolation: true })).length > 0)) break;
