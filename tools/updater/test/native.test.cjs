@@ -737,6 +737,11 @@ test('codesign display and designated requirement decode to stable records', asy
   const requirementRecord = { identifier: 'org.jones-systems.hq.local', teamId: '2CUPSQS986' };
   assert.deepEqual(parseSignatureDetails(details), displayRecord);
   assert.deepEqual(parseSignatureDetails(`${details}Future Attribute=flags=0x0(none)\n`.replaceAll('\n', '\r\n')), displayRecord);
+  assert.deepEqual(parseSignatureDetails(`codesign: future diagnostic text\n${details}`), displayRecord);
+  assert.deepEqual(parseSignatureDetails(details.replace('flags=0x10000(runtime)', 'Flags=0x10000(runtime,library)')), displayRecord);
+  for (const flags of ['0x10000(runtime,adhoc)', '0x0(runtime,library)']) {
+    assert.equal(parseSignatureDetails(details.replace('0x10000(runtime)', flags)).hardenedRuntime, false);
+  }
   assert.deepEqual(parseDesignatedRequirement(designated), requirementRecord);
   assert.deepEqual(parseDesignatedRequirement(`Future Attribute=unused\n${designated}`), requirementRecord);
   verifyDesignatedRequirement(parseDesignatedRequirement(`designated => ${requirement()}`), requirementRecord.identifier);
@@ -748,7 +753,6 @@ test('codesign display and designated requirement decode to stable records', asy
     [`${details}Authority=Developer ID Application: Another Fixture (WRONGTEAM0)\n`, /Unexpected codesign leaf Authority/],
     [details.replace(/^Identifier=.*\n/m, ''), /Missing codesign Identifier/],
     [details.replace('flags=0x10000(runtime)', 'flags=garbled'), /Malformed codesign CodeDirectory flags/],
-    [`${details}unstructured output\n`, /Unexpected codesign display line/],
   ]) assert.throws(() => parseSignatureDetails(output), error);
   for (const [output, error] of [
     [designated + designated, /Duplicate codesign designated requirement/],

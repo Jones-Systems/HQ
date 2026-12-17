@@ -360,7 +360,7 @@ test('notarization must be accepted and stapled before distribution; failed subm
         }
         return '';
       };
-      if (error) assert.throws(() => notarizeAndStaple(bundle, root, signing, run), { message: error });
+      if (error) assert.throws(() => notarizeAndStaple(bundle, root, signing, run), error);
       else notarizeAndStaple(bundle, root, signing, run);
       assert.equal(fs.existsSync(path.join(root, 'notary-submission.zip')), false);
       return calls;
@@ -373,10 +373,15 @@ test('notarization must be accepted and stapled before distribution; failed subm
       ['/usr/sbin/spctl', ['--assess', '--type', 'execute', '--verbose=2', bundle]],
       ['/usr/bin/codesign', ['--verify', '--deep', '--strict', '-R', `=${requirement()}`, bundle]],
     ]);
-    const unknown = 'Notarization submission outcome is unknown';
+    const unknown = { message: 'Notarization submission outcome is unknown' };
+    const submissionId = '11111111-2222-4333-8444-555555555555';
+    const inProgress = notaryAccepted.replace('Accepted', 'In Progress');
+    const pendingError = { ...unknown, notaryResult: { submissionId, status: 'In Progress' } };
     for (const [output, error] of [
-      [notaryAccepted.replace('Accepted', 'Invalid'), 'Notarization did not accept the production package'],
-      [notaryAccepted.replace('Accepted', 'In Progress'), unknown],
+      [inProgress, pendingError],
+      [Object.assign(new Error('synthetic timeout'), { stdout: inProgress }), pendingError],
+      [Object.assign(new Error('synthetic failed command'), { stdout: notaryAccepted }), { ...unknown, notaryResult: { submissionId, status: 'Accepted' } }],
+      [notaryAccepted.replace('Accepted', 'Invalid'), { message: 'Notarization did not accept the production package', notaryResult: { submissionId, status: 'Invalid' } }],
       ['{"status":"Accepted"}', unknown],
       ['{"status":"Invalid",' + notaryAccepted.slice(1), unknown],
       [notaryAccepted.slice(0, -3), unknown],
