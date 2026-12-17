@@ -69,8 +69,8 @@ arbitrary directories. No broad cleanup command is provided. Never delete the
 record, cache or retained bundle while recovery is pending.
 
 Portable tests run in the repository Node engine range ^22.22.2 || ^24.15.0 ||
->=26 using the hq-updates-transaction group in tests/check-groups.toml. They use
-synthetic data and injected native/process adapters.
+>=26.15.1 using the hq-updates-transaction group in tests/check-groups.toml.
+They use synthetic data and injected native/process adapters.
 They do not establish macOS installation, code-signing, Gatekeeper, Keychain or
 real-profile behavior. The synthetic native harness uses a separate application
 identity and profile, never the production HQ credentials or a running Jones app.
