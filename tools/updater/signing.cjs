@@ -39,14 +39,15 @@ function parseSignatureDetails(output) {
   for (const line of codesignLines(output)) {
     if (line.startsWith('CodeDirectory ')) {
       if (hardenedRuntime !== null) throw new Error('Duplicate codesign CodeDirectory');
-      const flagFields = line.split(/[ \t]+/).filter(field => field.startsWith('flags='));
-      const flags = /^flags=0x([0-9a-f]{1,8})\(([a-z,-]+)\)$/i.exec(flagFields[0] ?? '');
+      const flagFields = line.split(/[ \t]+/).filter(field => /^flags=/i.test(field));
+      const flags = /^flags=0x([0-9a-f]{1,8})\(([a-z-]+(?:,[a-z-]+)*)\)$/i.exec(flagFields[0] ?? '');
       if (flagFields.length !== 1 || !flags) throw new Error('Malformed codesign CodeDirectory flags');
-      hardenedRuntime = flags[2].toLowerCase() === 'runtime' && (Number.parseInt(flags[1], 16) & 0x10000) !== 0;
+      const parts = flags[2].toLowerCase().split(',');
+      hardenedRuntime = parts.includes('runtime') && !parts.includes('adhoc') && (Number.parseInt(flags[1], 16) & 0x10000) !== 0;
       continue;
     }
     const match = METADATA_LINE.exec(line);
-    if (!match) throw new Error('Unexpected codesign display line');
+    if (!match) continue;
     const [, name, value] = match;
     if (name === 'Authority') {
       // codesign repeats Authority for the certificate chain, with the leaf first.

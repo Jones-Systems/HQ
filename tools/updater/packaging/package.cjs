@@ -209,16 +209,26 @@ function notarizeAndStaple(bundle, output, signing, run = command) {
   const submission = path.join(output, 'notary-submission.zip');
   try {
     run('/usr/bin/ditto', ['-c', '-k', '--keepParent', bundle, submission]);
+    let outputJson;
+    let submitFailed = false;
+    try {
+      outputJson = run('/usr/bin/xcrun', ['notarytool', 'submit', submission, '--key', signing.notaryKey, '--key-id', signing.notaryKeyId, '--issuer', signing.notaryIssuerId, '--wait', '--timeout', '20m', '--output-format', 'json'], { stdio: ['ignore', 'pipe', 'pipe'] });
+    } catch (error) {
+      // A failed wait can still return a submission record on stdout.
+      outputJson = error?.stdout;
+      submitFailed = true;
+    }
+    const unknown = 'Notarization submission outcome is unknown';
     let result;
     try {
-      result = parseNotaryResult(run('/usr/bin/xcrun', ['notarytool', 'submit', submission, '--key', signing.notaryKey, '--key-id', signing.notaryKeyId, '--issuer', signing.notaryIssuerId, '--wait', '--timeout', '20m', '--output-format', 'json']));
+      result = parseNotaryResult(outputJson);
     } catch {
       // Apple may already have the archive. Fail closed without retrying or
       // exposing raw command arguments or output.
-      throw new Error('Notarization submission outcome is unknown');
+      throw new Error(unknown);
     }
-    if (result.status === 'In Progress') throw new Error('Notarization submission outcome is unknown');
-    if (result.status !== 'Accepted') throw new Error('Notarization did not accept the production package');
+    if (submitFailed || result.status === 'In Progress') throw Object.assign(new Error(unknown), { notaryResult: result });
+    if (result.status !== 'Accepted') throw Object.assign(new Error('Notarization did not accept the production package'), { notaryResult: result });
     run('/usr/bin/xcrun', ['stapler', 'staple', bundle]);
     run('/usr/bin/xcrun', ['stapler', 'validate', bundle]);
     run('/usr/sbin/spctl', ['--assess', '--type', 'execute', '--verbose=2', bundle]);
@@ -298,6 +308,10 @@ function packageApplication({ root, output, sourceSha, architecture, buildSequen
     if (releaseTag) writeJson(path.join(output, `hq-darwin-${architecture}.json`), manifestFor(receipt, metrics, { releaseTag, sourceRef, runId: String(buildSequence), runAttempt, event: 'push', publishedAt }));
     return { bundle, archive, receipt, metrics };
   } catch (error) {
+    if (error?.notaryResult) {
+      const { submissionId, status } = error.notaryResult;
+      process.stderr.write(`Notarization submission ${submissionId} reported ${status}.\n`);
+    }
     try { cleanup(); } catch (cleanupError) { process.stderr.write(`Package cleanup failed after original error: ${cleanupError.message}\n`); }
     throw error;
   } finally { process.removeListener('SIGINT', interrupt); process.removeListener('SIGTERM', terminate); }
