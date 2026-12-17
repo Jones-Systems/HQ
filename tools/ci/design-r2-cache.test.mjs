@@ -6,7 +6,7 @@ import path from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { gzipSync } from 'node:zlib';
-import { auditCone, findProducer, identityFrom, markerName, packReceipts, preparePlan, publish, readGate, runBatch, verifyAudit, verifyMarker } from './design-r2-cache.mjs';
+import { auditCone, cli, findProducer, identityFrom, markerName, packReceipts, preparePlan, publish, readGate, runBatch, verifyAudit, verifyMarker } from './design-r2-cache.mjs';
 import { createEvidence } from './design-r2-evidence.mjs';
 import { fingerprintSections, runtimeIdentity } from './design-r2-inputs.mjs';
 import { decodeFetchResponse, encodeEnvelope, endpoint, fetchManifest, manifestKey, oidcToken, schema, sha256, storeBody, storeManifest } from './design-r2-wire.mjs';
@@ -224,6 +224,59 @@ test('publisher exposes a marker only after store succeeds and only on main push
   assert.deepEqual(JSON.parse(readFileSync(markerPath)), marker);
   assert.equal(readFileSync(output, 'utf8'), `marker_name=${artifactName}\n`);
 });
+
+const secondSection = { ...section, id: 'two' };
+const secondReceipt = { ...receipt, batch: 2, ids: ['two'], cones: { two: record } };
+const twoBatches = [...expected, { id: 2, sections: [secondSection] }];
+const firstArtifact = 'hqd-r2-receipt-a2-b1';
+const secondArtifact = 'hqd-r2-receipt-a2-b2';
+
+for (const { name, inventory, downloads, validReceipts } of [
+  { name: 'publishes a single flat receipt', inventory: expected, downloads: [['', receipt]], validReceipts: [receipt] },
+  {
+    name: 'publishes multiple receipts from artifact directories', inventory: twoBatches,
+    downloads: [[firstArtifact, receipt], [secondArtifact, secondReceipt]], validReceipts: [receipt, secondReceipt],
+  },
+  {
+    name: 'rejects a missing batch directory even with a flat receipt', inventory: twoBatches,
+    downloads: [[firstArtifact, receipt], ['', secondReceipt]],
+  },
+  { name: 'rejects a flat receipt with the wrong batch', inventory: expected, downloads: [['', { ...receipt, batch: 2 }]] },
+]) {
+  test(`publish command ${name}`, async t => {
+    const work = scratch(t);
+    const markerPath = path.join(work, 'hqd-r2-marker.json');
+    const output = path.join(work, 'output');
+    for (const [artifact, value] of downloads) {
+      const dir = path.join(work, 'hqd-r2-receipts', artifact);
+      mkdirSync(dir, { recursive: true });
+      writeFileSync(path.join(dir, 'hqd-r2-receipt.json'), JSON.stringify(value));
+    }
+    const calls = [];
+    const jwt = 'header.claims.signature';
+    await cli('publish', {
+      ...pushEnv, RUNNER_TEMP: work, GITHUB_OUTPUT: output, HQD_EXPECTED_BATCHES: JSON.stringify(inventory),
+    }, {
+      requestToken: async (...args) => { calls.push(args); return jwt; },
+      store: async (...args) => { calls.push(args); },
+    });
+    if (!validReceipts) {
+      assert.deepEqual(calls, []);
+      assert.equal(existsSync(markerPath), false);
+      assert.equal(existsSync(output), false);
+      return;
+    }
+    const batches = inventory.map(batch => batch.id);
+    const value = packReceipts(validReceipts, producer, batches);
+    const manifestSha256 = sha256(value);
+    assert.deepEqual(calls, [
+      [pushEnv.ACTIONS_ID_TOKEN_REQUEST_URL, pushEnv.ACTIONS_ID_TOKEN_REQUEST_TOKEN, endpoint],
+      [endpoint, jwt, producer, value],
+    ]);
+    assert.deepEqual(JSON.parse(readFileSync(markerPath)), { schema, producer, batches, manifestSha256 });
+    assert.equal(readFileSync(output, 'utf8'), `marker_name=${markerName(producer, manifestSha256)}\n`);
+  });
+}
 
 test('rotation uses the full SHA-256 and any audit disagreement fails', () => {
   const ids = ['charlie', 'alpha', 'bravo'];

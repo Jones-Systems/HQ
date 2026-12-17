@@ -188,6 +188,18 @@ function tryRead(file) {
   catch { return undefined; }
 }
 
+function readBatchReceipts(work, attempt, expected) {
+  const directory = path.join(work, 'hqd-r2-receipts');
+  const filename = 'hqd-r2-receipt.json';
+  return expected.map(batch => {
+    const artifact = `hqd-r2-receipt-a${attempt}-b${batch.id}`;
+    const nested = tryRead(path.join(directory, artifact, filename));
+    if (nested !== undefined || expected.length !== 1) return nested;
+    // download-artifact extracts a single match directly into the destination.
+    return tryRead(path.join(directory, filename));
+  });
+}
+
 export async function runBatch(env, files, sections, batchRunner = runSectionsAsync) {
   // Explicitly strip credentials from child commands even if a job is miswired.
   for (const name of ['T3_TASK_CACHE_READ_TOKEN', 'GITHUB_TOKEN', 'ACTIONS_ID_TOKEN_REQUEST_TOKEN', 'ACTIONS_ID_TOKEN_REQUEST_URL']) {
@@ -290,7 +302,7 @@ export async function publish(env, receipts, expected, marker, { requestToken = 
   }
 }
 
-async function cli(command, env) {
+export async function cli(command, env, publishOptions) {
   const work = env.RUNNER_TEMP;
   const files = {
     inputs: path.join(work, 'hqd-r2-inputs.json'), plan: path.join(work, 'hqd-r2-plan.json'),
@@ -309,9 +321,8 @@ async function cli(command, env) {
     return runBatch(env, files, validateSections(JSON.parse(env.HQD_SECTIONS)));
   } else if (command === 'publish') {
     const expected = JSON.parse(env.HQD_EXPECTED_BATCHES);
-    const receipts = expected.map(batch => tryRead(path.join(work, 'hqd-r2-receipts',
-      `hqd-r2-receipt-a${env.GITHUB_RUN_ATTEMPT}-b${batch.id}`, 'hqd-r2-receipt.json')));
-    await publish(env, receipts, expected, path.join(work, 'hqd-r2-marker.json'));
+    const receipts = readBatchReceipts(work, env.GITHUB_RUN_ATTEMPT, expected);
+    await publish(env, receipts, expected, path.join(work, 'hqd-r2-marker.json'), publishOptions);
   } else throw new Error('expected fingerprint, fetch, run or publish');
   return 0;
 }
