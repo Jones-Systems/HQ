@@ -725,23 +725,65 @@ test('HQ-REV-005 the created stage identity is rechecked immediately before inst
   assert.equal(f.calls.some(call => call[0] === 'launch'), false);
 });
 
+test('codesign display and designated requirement decode to stable records', async () => {
+  const { parseSignatureDetails, parseDesignatedRequirement, verifyDesignatedRequirement, requirement } = require('../signing.cjs');
+  const details = await fs.readFile(path.join(__dirname, 'fixtures/codesign-display.txt'), 'utf8');
+  const designated = await fs.readFile(path.join(__dirname, 'fixtures/codesign-designated.txt'), 'utf8');
+  const displayRecord = {
+    identifier: 'org.jones-systems.hq.local', signature: null, teamId: '2CUPSQS986',
+    authorities: ['Developer ID Application: Fixture (2CUPSQS986)', 'Developer ID Certification Authority', 'Apple Root CA'],
+    timestamp: 'Oct 22, 2026 at 12:00:00 PM', hardenedRuntime: true,
+  };
+  const requirementRecord = { identifier: 'org.jones-systems.hq.local', teamId: '2CUPSQS986' };
+  assert.deepEqual(parseSignatureDetails(details), displayRecord);
+  assert.deepEqual(parseSignatureDetails(`${details}Future Attribute=flags=0x0(none)\n`.replaceAll('\n', '\r\n')), displayRecord);
+  assert.deepEqual(parseDesignatedRequirement(designated), requirementRecord);
+  assert.deepEqual(parseDesignatedRequirement(`Future Attribute=unused\n${designated}`), requirementRecord);
+  verifyDesignatedRequirement(parseDesignatedRequirement(`designated => ${requirement()}`), requirementRecord.identifier);
+  for (const [output, error] of [
+    [`${details}Identifier=other.app\n`, /Duplicate codesign Identifier/],
+    [`${details}TeamIdentifier=WRONGTEAM0\n`, /Duplicate codesign TeamIdentifier/],
+    [`${details}Timestamp=second\n`, /Duplicate codesign Timestamp/],
+    [`${details}CodeDirectory flags=0x0(none)\n`, /Duplicate codesign CodeDirectory/],
+    [`${details}Authority=Developer ID Application: Another Fixture (WRONGTEAM0)\n`, /Unexpected codesign leaf Authority/],
+    [details.replace(/^Identifier=.*\n/m, ''), /Missing codesign Identifier/],
+    [details.replace('flags=0x10000(runtime)', 'flags=garbled'), /Malformed codesign CodeDirectory flags/],
+    [`${details}unstructured output\n`, /Unexpected codesign display line/],
+  ]) assert.throws(() => parseSignatureDetails(output), error);
+  for (const [output, error] of [
+    [designated + designated, /Duplicate codesign designated requirement/],
+    [designated.trimEnd() + ' and anchor apple generic', /Duplicate codesign designated requirement clause/],
+    ['Executable=/fixture/HQ\n', /Missing codesign designated requirement/],
+    [designated.replace(' and anchor apple generic', ''), /Missing codesign designated requirement clause/],
+    [designated.replace('designated =>', 'designated ->'), /Unexpected codesign requirement line/],
+    [designated.replace('anchor apple generic', 'anchor apple generic or true'), /Unstable or unexpected designated requirement clause/],
+  ]) assert.throws(() => parseDesignatedRequirement(output), error);
+});
+
 test('production verification rejects wrong team, wrong ID, ad-hoc fallback and missing stable requirement or ticket', async t => {
   const { DEVELOPER_ID, requirement } = require('../signing.cjs');
   const f = await fixture(t, { synthetic: false });
   const receipt = { ...receiptOf(f.candidate.manifest), appName: 'HQ', bundleId: 'org.jones-systems.hq.local', signingPolicy: { ...DEVELOPER_ID } };
   await writeBundle(f.candidate.bundlePath, receipt);
   const record = { ...f.record, appName: 'HQ', bundleId: receipt.bundleId };
-  const details = `Identifier=${receipt.bundleId}\nAuthority=Developer ID Application: Fixture (2CUPSQS986)\nTeamIdentifier=2CUPSQS986\nTimestamp=Oct 22, 2026 at 12:00:00\nCodeDirectory v=20500 flags=0x10000(runtime)\n`;
-  const designated = `designated => ${requirement()}\n`;
+  const details = await fs.readFile(path.join(__dirname, 'fixtures/codesign-display.txt'), 'utf8');
+  const designated = await fs.readFile(path.join(__dirname, 'fixtures/codesign-designated.txt'), 'utf8');
+  const interrupted = Object.assign(new Error('interrupted command'), { killed: true, signal: 'SIGTERM' });
   const verify = async (change = {}) => {
     const calls = [];
     const base = commands(record);
     const native = createNativeAdapter({ platform: 'darwin', execFile: async (file, args, options) => {
       calls.push([file, args]);
-      if (file === '/usr/bin/codesign' && args[0] === '--display') return { stderr: args.includes('-r-') ? change.designated ?? designated : change.details ?? details };
+      if (file === '/usr/bin/codesign' && args[0] === '--display') {
+        if (!args.includes('-r-')) return { stderr: change.details ?? details };
+        // The designated expression and Executable diagnostic can arrive on different streams.
+        const [executable, ...expression] = (change.designated ?? designated).split('\n');
+        return { stdout: expression.join('\n'), stderr: executable };
+      }
+      if (file === '/usr/bin/codesign' && args.includes('-R') && change.interrupted) throw interrupted;
       if (file === '/usr/bin/codesign' && args.includes('-R') && change.requirementFailed) throw Object.assign(new Error('wrong certificate'), { code: 1 });
       if (file === '/usr/bin/xcrun' || file === '/usr/sbin/spctl') {
-        if (change.ticketFailed) throw Object.assign(new Error('ticket rejected'), { code: 65 });
+        if ((file === '/usr/bin/xcrun' && change.ticketFailed) || (file === '/usr/sbin/spctl' && change.gatekeeperFailed)) throw Object.assign(new Error('ticket rejected'), { code: 65 });
         return { stdout: 'accepted' };
       }
       return base.execFile(file, args, options);
@@ -750,16 +792,28 @@ test('production verification rejects wrong team, wrong ID, ad-hoc fallback and 
     return calls;
   };
   const calls = await verify();
-  assert.ok(calls.some(([file, args]) => file === '/usr/bin/codesign' && args.includes(`=${requirement()}`)));
-  assert.ok(calls.some(([file]) => file === '/usr/bin/xcrun'));
+  const bundle = f.candidate.bundlePath;
+  assert.deepEqual(calls.filter(([file]) => ['/usr/bin/codesign', '/usr/bin/xcrun', '/usr/sbin/spctl'].includes(file)), [
+    ['/usr/bin/codesign', ['--verify', '--deep', '--strict', bundle]],
+    ['/usr/bin/codesign', ['--display', '--verbose=4', bundle]],
+    ['/usr/bin/codesign', ['--verify', '--deep', '--strict', '-R', `=${requirement()}`, bundle]],
+    ['/usr/bin/codesign', ['--display', '-r-', bundle]],
+    ['/usr/bin/xcrun', ['stapler', 'validate', bundle]],
+    ['/usr/sbin/spctl', ['--assess', '--type', 'execute', '--verbose=2', bundle]],
+  ]);
   for (const change of [
     { details: details.replaceAll('2CUPSQS986', 'WRONGTEAM00') },
     { details: details.replace(receipt.bundleId, 'other.app') },
     { details: `Identifier=${receipt.bundleId}\nSignature=adhoc\n` },
     { details: details.replace('Timestamp=', 'Signed Time=') },
     { details: details.replace('flags=0x10000(runtime)', 'flags=0x0(none)') },
+    { details: details.replace('flags=0x10000(runtime)', 'flags=0x0(none)') + 'Extra=flags=0x10000(runtime)\n' },
+    { details: details.replace('flags=0x10000(runtime)', 'flags=0x0(runtime)') },
     { designated: 'designated => cdhash H"abcdef"' },
     { designated: `${designated} or true` },
-    { requirementFailed: true }, { ticketFailed: true },
+    { designated: designated.replace('2CUPSQS986', 'WRONGTEAM0') },
+    { designated: designated.replace(receipt.bundleId, `${receipt.bundleId}.other`) },
+    { requirementFailed: true }, { ticketFailed: true }, { gatekeeperFailed: true },
   ]) await assert.rejects(verify(change), { code: 'integrity' });
+  await assert.rejects(verify({ interrupted: true }), error => error === interrupted);
 });

@@ -7,7 +7,7 @@ const cp = require('node:child_process');
 const { promisify } = require('node:util');
 const { ensure, UpdateError, object, integer, text, inside, readJson, readBuildReceipt, canonical, validateProcess, validateUnresolvedProcess, assertNoSymlink, syncDirectory, MAX_EXPANDED_BYTES, MAX_FILE_COUNT, SYNTHETIC_ID } = require('./contract.cjs');
 
-const { requirement, verifySignatureDetails, verifyDesignatedRequirement } = require('./signing.cjs');
+const { requirement, parseSignatureDetails, verifySignatureDetails, parseDesignatedRequirement, verifyDesignatedRequirement } = require('./signing.cjs');
 
 const INVENTORY_PATH = path.join(__dirname, 'process-inventory');
 const MAX_INVENTORY_BYTES = 4 * 1024 * 1024;
@@ -188,13 +188,13 @@ function createNativeAdapter({ fs: io = fs, execFile = promisify(cp.execFile), s
     ensure(arch === (receipt.architecture === 'x64' ? 'x86_64' : 'arm64'), 'Bundle architecture differs.', 'integrity');
     await execute('/usr/bin/codesign', ['--verify', '--deep', '--strict', bundlePath]);
     const signature = await execute('/usr/bin/codesign', ['--display', '--verbose=4', bundlePath]);
-    const details = String(signature.stderr || signature.stdout);
     try {
+      const details = parseSignatureDetails(`${signature.stdout ?? ''}\n${signature.stderr ?? ''}`);
       verifySignatureDetails(details, receipt.bundleId, Boolean(receipt.signingPolicy));
       if (receipt.signingPolicy) {
         await execute('/usr/bin/codesign', ['--verify', '--deep', '--strict', '-R', `=${requirement(receipt.bundleId)}`, bundlePath]);
         const designated = await execute('/usr/bin/codesign', ['--display', '-r-', bundlePath]);
-        verifyDesignatedRequirement(String(designated.stderr || designated.stdout), receipt.bundleId);
+        verifyDesignatedRequirement(parseDesignatedRequirement(`${designated.stdout ?? ''}\n${designated.stderr ?? ''}`), receipt.bundleId);
         await execute('/usr/bin/xcrun', ['stapler', 'validate', bundlePath]);
         await execute('/usr/sbin/spctl', ['--assess', '--type', 'execute', '--verbose=2', bundlePath]);
       }

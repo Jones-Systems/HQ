@@ -5,8 +5,9 @@ const path = require('node:path');
 const { createHash } = require('node:crypto');
 const { execFileSync } = require('node:child_process');
 const { PRODUCT, SYNTHETIC, WORKFLOW, REPOSITORY, ELECTRON_VERSION, LIMITS, buildReceipt, positiveInteger } = require('./identity.cjs');
-const { PRODUCTION_REF, productionReleaseTag, DEVELOPER_ID, requirement, verifySignatureDetails, verifyDesignatedRequirement } = require('../signing.cjs');
+const { PRODUCTION_REF, productionReleaseTag, DEVELOPER_ID, requirement, parseSignatureDetails, verifySignatureDetails, parseDesignatedRequirement, verifyDesignatedRequirement } = require('../signing.cjs');
 const { inspectRegistry, readRegistry } = require('./compatibility.cjs');
+const { parseNotaryResult } = require('./notary-result.cjs');
 
 function command(executable, args, options = {}) {
   if (options.captureStderr) {
@@ -176,6 +177,7 @@ function signAndVerify(bundle, architecture, run = command, signing = { mode: 'a
   if (arches !== (architecture === 'x64' ? 'x86_64' : architecture)) throw new Error('Electron architecture mismatch');
   const inventory = path.join(bundle, INVENTORY_RELATIVE);
   if (run('/usr/bin/lipo', ['-archs', inventory]).trim() !== (architecture === 'x64' ? 'x86_64' : architecture)) throw new Error('Native process inventory architecture mismatch');
+  const signatureDetails = filename => parseSignatureDetails(run('/usr/bin/codesign', ['--display', '--verbose=4', filename], { captureStderr: true }));
   if (production) {
     const targets = signingTargets(bundle, run);
     if (!targets.some(target => target.filename === inventory && target.identifier === inventoryIdentifier(PRODUCT.bundleId))) throw new Error('Native process inventory signing identity differs');
@@ -183,19 +185,20 @@ function signAndVerify(bundle, architecture, run = command, signing = { mode: 'a
       const entitlements = filename.endsWith('.app') ? ['--entitlements', path.join(__dirname, 'entitlements.plist')] : [];
       run('/usr/bin/codesign', ['--force', '--sign', signing.identity, '--keychain', signing.keychain, '--timestamp', '--options', 'runtime', '--identifier', identifier, ...entitlements, filename]);
       run('/usr/bin/codesign', ['--verify', '--strict', '-R', `=${requirement(identifier)}`, filename]);
-      verifySignatureDetails(run('/usr/bin/codesign', ['--display', '--verbose=4', filename], { captureStderr: true }), identifier, true);
+      verifySignatureDetails(signatureDetails(filename), identifier, true);
     }
-    verifyDesignatedRequirement(run('/usr/bin/codesign', ['--display', '-r-', bundle], { captureStderr: true }), PRODUCT.bundleId);
+    const designated = parseDesignatedRequirement(run('/usr/bin/codesign', ['--display', '-r-', bundle], { captureStderr: true }));
+    verifyDesignatedRequirement(designated, PRODUCT.bundleId);
   } else {
     const identifier = run('/usr/bin/plutil', ['-extract', 'CFBundleIdentifier', 'raw', '-o', '-', plist]).trim();
     if (![PRODUCT.bundleId, SYNTHETIC.bundleId].includes(identifier)) throw new Error('Unexpected ad-hoc bundle identity');
     run('/usr/bin/codesign', ['--force', '--sign', '-', '--timestamp=none', '--identifier', inventoryIdentifier(identifier), inventory]);
     run('/usr/bin/codesign', ['--verify', '--strict', '--verbose=2', inventory]);
-    verifySignatureDetails(run('/usr/bin/codesign', ['--display', '--verbose=4', inventory], { captureStderr: true }), inventoryIdentifier(identifier), false);
+    verifySignatureDetails(signatureDetails(inventory), inventoryIdentifier(identifier), false);
     // Resources are sealed, not re-signed, by --deep: the inventory keeps its explicit identity.
     run('/usr/bin/codesign', ['--force', '--deep', '--sign', '-', '--timestamp=none', '--preserve-metadata=entitlements', bundle]);
-    verifySignatureDetails(run('/usr/bin/codesign', ['--display', '--verbose=4', bundle], { captureStderr: true }), identifier, false);
-    verifySignatureDetails(run('/usr/bin/codesign', ['--display', '--verbose=4', inventory], { captureStderr: true }), inventoryIdentifier(identifier), false);
+    verifySignatureDetails(signatureDetails(bundle), identifier, false);
+    verifySignatureDetails(signatureDetails(inventory), inventoryIdentifier(identifier), false);
   }
   run('/usr/bin/codesign', ['--verify', '--deep', '--strict', '--verbose=2', bundle]);
 }
@@ -206,7 +209,15 @@ function notarizeAndStaple(bundle, output, signing, run = command) {
   const submission = path.join(output, 'notary-submission.zip');
   try {
     run('/usr/bin/ditto', ['-c', '-k', '--keepParent', bundle, submission]);
-    const result = JSON.parse(run('/usr/bin/xcrun', ['notarytool', 'submit', submission, '--key', signing.notaryKey, '--key-id', signing.notaryKeyId, '--issuer', signing.notaryIssuerId, '--wait', '--timeout', '20m', '--output-format', 'json']));
+    let result;
+    try {
+      result = parseNotaryResult(run('/usr/bin/xcrun', ['notarytool', 'submit', submission, '--key', signing.notaryKey, '--key-id', signing.notaryKeyId, '--issuer', signing.notaryIssuerId, '--wait', '--timeout', '20m', '--output-format', 'json']));
+    } catch {
+      // Apple may already have the archive. Fail closed without retrying or
+      // exposing raw command arguments or output.
+      throw new Error('Notarization submission outcome is unknown');
+    }
+    if (result.status === 'In Progress') throw new Error('Notarization submission outcome is unknown');
     if (result.status !== 'Accepted') throw new Error('Notarization did not accept the production package');
     run('/usr/bin/xcrun', ['stapler', 'staple', bundle]);
     run('/usr/bin/xcrun', ['stapler', 'validate', bundle]);

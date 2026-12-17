@@ -12,6 +12,7 @@ const { assertReleaseContext } = require('../release-guard.cjs');
 const { withOwnedDirectory } = require('../owned-directory.cjs');
 
 const scratch = path.resolve(__dirname, '../.scratch');
+const notaryAccepted = fs.readFileSync(path.join(__dirname, 'fixtures/notary-accepted.json'), 'utf8');
 const receipt = overrides => buildReceipt({ sourceSha: 'a'.repeat(40), sourceTree: 'b'.repeat(40), version: '0.1.0', buildSequence: 17, channel: 'preview', compatibilityEpoch: `hq1-${'c'.repeat(64)}`, architecture: 'arm64', ...overrides });
 const put = (root, name, value) => { const file = path.join(root, name); fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, typeof value === 'string' ? value : JSON.stringify(value)); };
 const load = (root, name) => JSON.parse(fs.readFileSync(path.join(root, name), 'utf8'));
@@ -249,13 +250,15 @@ test('Developer ID signs nested code inside out with stable IDs, timestamp and h
     assert.throws(() => signingTargets(bundle, () => PRODUCT_ID), /process inventory must be signed nested Mach-O/);
     fs.writeFileSync(inventory, Buffer.from('cffaedfe00000000', 'hex'));
     const calls = [], ids = new Map();
+    const display = fs.readFileSync(path.join(__dirname, '../../test/fixtures/codesign-display.txt'), 'utf8');
+    const designated = fs.readFileSync(path.join(__dirname, '../../test/fixtures/codesign-designated.txt'), 'utf8');
     const run = (file, args) => {
       calls.push([file, args]);
       if (file === '/usr/bin/lipo') return 'arm64';
       if (file === '/usr/bin/plutil') return args.includes('CFBundleIdentifier') ? (args.at(-1).includes('HQ Helper.app') ? `${PRODUCT_ID}.helper` : PRODUCT_ID) : 'HQ';
       if (args.includes('--sign')) ids.set(args.at(-1), args[args.indexOf('--identifier') + 1]);
-      if (args.includes('-r-')) return `designated => ${requirement()}`;
-      if (args.includes('--display')) return `Identifier=${ids.get(args.at(-1))}\nAuthority=Developer ID Application: Fixture (2CUPSQS986)\nTeamIdentifier=2CUPSQS986\nTimestamp=fixture\nCodeDirectory flags=0x10000(runtime)\n`;
+      if (args.includes('-r-')) return designated;
+      if (args.includes('--display')) return display.replace(`Identifier=${PRODUCT_ID}`, `Identifier=${ids.get(args.at(-1))}`);
       return '';
     };
     const targets = signingTargets(bundle, run);
@@ -317,31 +320,73 @@ test('ad-hoc signing names the inventory in the bundle namespace and verifies it
   });
 });
 
+test('notarytool accepts complete results and ignores additive metadata', () => {
+  const { parseNotaryResult } = require('../notary-result.cjs');
+  const accepted = { submissionId: '11111111-2222-4333-8444-555555555555', status: 'Accepted' };
+  assert.deepEqual(parseNotaryResult(notaryAccepted), accepted);
+  const additive = notaryAccepted.replace('"message":', '"extra": [{"id": null, "status": "Invalid", "text": "} \\"status\\": {"}], "message":');
+  assert.deepEqual(parseNotaryResult(additive), accepted);
+  for (const status of ['Invalid', 'Rejected', 'In Progress']) {
+    assert.deepEqual(parseNotaryResult(notaryAccepted.replace('Accepted', status)), { ...accepted, status });
+  }
+  for (const [output, error] of [
+    ['{"status":"Invalid",' + notaryAccepted.slice(1), /Duplicate notarytool result field/],
+    ['{"i\\u0064":"ignored",' + notaryAccepted.slice(1), /Duplicate notarytool result field/],
+    ['{"status":"Accepted"}', /Missing notarytool submission ID or status/],
+    [notaryAccepted.replace(/,\s*"status": "Accepted"/, ''), /Missing notarytool submission ID or status/],
+    [notaryAccepted.replace(accepted.submissionId, 'wrong'), /Invalid notarytool submission ID/],
+    [notaryAccepted.replace('"Accepted"', 'true'), /Unexpected notarytool status/],
+    [notaryAccepted.replace('Accepted', 'Unrecognized status'), /Unexpected notarytool status/],
+    ['null', /Expected a notarytool result object/],
+    [`[${notaryAccepted}]`, /Expected a notarytool result object/],
+    [notaryAccepted.slice(0, -3), /Malformed notarytool JSON/],
+  ]) assert.throws(() => parseNotaryResult(output), error);
+});
+
 test('notarization must be accepted and stapled before distribution; failed submissions remove their exact temporary archive', async () => {
   const { notarizeAndStaple } = require('../package.cjs');
   await withOwnedDirectory(scratch, 'notary-', async root => {
     const bundle = path.join(root, 'HQ.app');
     put(bundle, 'Contents/file', 'fixture');
     const signing = { notaryKey: '/synthetic/key.p8', notaryKeyId: 'ABCDEFGHIJ', notaryIssuerId: '11111111-2222-3333-4444-555555555555' };
-    const exercise = status => {
+    const exercise = (output, error) => {
       const calls = [];
       const run = (file, args) => {
         calls.push([file, args]);
         if (file === '/usr/bin/ditto') fs.writeFileSync(args.at(-1), 'temporary');
-        if (args[0] === 'notarytool') return JSON.stringify({ status });
+        if (args[0] === 'notarytool') {
+          if (output instanceof Error) throw output;
+          return output;
+        }
         return '';
       };
-      if (status === 'Accepted') notarizeAndStaple(bundle, root, signing, run);
-      else assert.throws(() => notarizeAndStaple(bundle, root, signing, run), /did not accept/);
+      if (error) assert.throws(() => notarizeAndStaple(bundle, root, signing, run), { message: error });
+      else notarizeAndStaple(bundle, root, signing, run);
       assert.equal(fs.existsSync(path.join(root, 'notary-submission.zip')), false);
       return calls;
     };
-    const accepted = exercise('Accepted');
-    assert.ok(accepted.some(([, args]) => args[0] === 'stapler' && args[1] === 'validate'));
-    assert.ok(accepted.some(([file]) => file === '/usr/sbin/spctl'));
+    const accepted = exercise(notaryAccepted);
     const { requirement } = require('../../signing.cjs');
-    assert.ok(accepted.some(([, args]) => args.includes('-R') && args.includes(`=${requirement()}`)));
-    assert.ok(!exercise('Invalid').some(([, args]) => args[0] === 'stapler'));
+    assert.deepEqual(accepted.slice(2), [
+      ['/usr/bin/xcrun', ['stapler', 'staple', bundle]],
+      ['/usr/bin/xcrun', ['stapler', 'validate', bundle]],
+      ['/usr/sbin/spctl', ['--assess', '--type', 'execute', '--verbose=2', bundle]],
+      ['/usr/bin/codesign', ['--verify', '--deep', '--strict', '-R', `=${requirement()}`, bundle]],
+    ]);
+    const unknown = 'Notarization submission outcome is unknown';
+    for (const [output, error] of [
+      [notaryAccepted.replace('Accepted', 'Invalid'), 'Notarization did not accept the production package'],
+      [notaryAccepted.replace('Accepted', 'In Progress'), unknown],
+      ['{"status":"Accepted"}', unknown],
+      ['{"status":"Invalid",' + notaryAccepted.slice(1), unknown],
+      [notaryAccepted.slice(0, -3), unknown],
+      [Object.assign(new Error('synthetic transport failure with command arguments'), { signal: 'SIGTERM' }), unknown],
+    ]) {
+      const calls = exercise(output, error);
+      assert.deepEqual(calls.map(([file, args]) => [file, ...args.slice(0, 2)]), [
+        ['/usr/bin/ditto', '-c', '-k'], ['/usr/bin/xcrun', 'notarytool', 'submit'],
+      ]);
+    }
   });
 });
 
