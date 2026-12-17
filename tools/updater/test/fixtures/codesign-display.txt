@@ -1,0 +1,15 @@
+Executable=/fixture/HQ.app/Contents/MacOS/HQ
+Identifier=org.jones-systems.hq.local
+Format=app bundle with Mach-O thin (arm64)
+CodeDirectory v=20500 size=820 flags=0x10000(runtime) hashes=14+7 location=embedded
+Hash type=sha256 size=32
+CandidateCDHash sha256=0000000000000000000000000000000000000000
+Signature size=4202
+Authority=Developer ID Application: Fixture (2CUPSQS986)
+Authority=Developer ID Certification Authority
+Authority=Apple Root CA
+Timestamp=Oct 22, 2026 at 12:00:00 PM
+Info.plist entries=14
+TeamIdentifier=2CUPSQS986
+Runtime Version=26.0.0
+Internal requirements count=1 size=220
