@@ -1,7 +1,7 @@
 import { execFileSync } from 'node:child_process';
 import { existsSync, globSync, lstatSync, readFileSync, readdirSync, readlinkSync } from 'node:fs';
 import { isBuiltin } from 'node:module';
-import { availableParallelism, release, version } from 'node:os';
+import { availableParallelism } from 'node:os';
 import path from 'node:path';
 import { commandsFor, commandSlotPlan, resolveConcurrency } from './design-sections.mjs';
 import { sha256 } from './design-r2-wire.mjs';
@@ -25,9 +25,8 @@ const ambient = /^(?:process|fs(?:\/promises)?|child_process|module|worker_threa
 export function runtimeIdentity(env = process.env) {
   const npm = execFileSync('npm', ['--version'], { encoding: 'utf8', timeout: 4000 }).trim();
   return {
-    node: process.version, npm, platform: process.platform, arch: process.arch,
-    image: env.ImageOS ?? null, imageVersion: env.ImageVersion ?? null,
-    kernel: release(), osVersion: version(), cores: availableParallelism(),
+    node: process.versions.node, npm, platform: process.platform, arch: process.arch,
+    runnerOS: env.RUNNER_OS ?? null, cores: availableParallelism(),
     environment: sha256(JSON.stringify(envKeys.map(key => [key, env[key] ?? null]))),
   };
 }
@@ -241,6 +240,7 @@ export async function fingerprintSections(sections, env, { parse, runtime = runt
       const scanned = new Set();
       const compileScanned = new Set();
       const configs = new Set();
+      const parentConfigs = new Set();
 
       function inside(file) {
         const normal = path.normalize(file).replace(/\/$/, '') || '.';
@@ -255,7 +255,10 @@ export async function fingerprintSections(sections, env, { parse, runtime = runt
         if (path.basename(file).startsWith('.env') || path.basename(file) === '.npmrc') throw new Error('unresolved environment file');
         const info = entry(file);
         seen.add(file);
-        for (let parent = path.dirname(file); parent !== '.'; parent = path.dirname(parent)) {
+        for (let parent = path.dirname(file); ; parent = path.dirname(parent)) {
+          const tsconfig = path.join(parent, 'tsconfig.json');
+          if (existsSync(tsconfig)) parentConfigs.add(tsconfig);
+          if (parent === '.') break;
           if (entry(parent).type !== 'dir') throw new Error('unresolved directory alias');
           seen.add(parent);
           const manifest = path.join(parent, 'package.json');
@@ -355,7 +358,7 @@ export async function fingerprintSections(sections, env, { parse, runtime = runt
         }
       }
 
-      function config(file, stack = new Set()) {
+      function config(file, expand, stack = new Set()) {
         file = inside(file);
         if (stack.has(file)) throw new Error('recursive tsconfig');
         add(file, false, false);
@@ -370,10 +373,11 @@ export async function fingerprintSections(sections, env, { parse, runtime = runt
         for (const value of [data.extends ?? []].flat()) {
           if (!value.startsWith('.')) throw new Error('unresolved tsconfig extends');
           const target = path.join(dir, value.endsWith('.json') ? value : value + '.json');
-          const inherited = config(target, new Set([...stack, file]));
+          const inherited = config(target, expand, new Set([...stack, file]));
           includes = inherited.includes ?? includes;
           files = inherited.files ?? files;
         }
+        if (!expand) return {};
         for (const { path: value } of data.references ?? []) {
           const target = inside(path.join(dir, value));
           includeConfig(target.endsWith('.json') ? target : path.join(target, 'tsconfig.json'));
@@ -387,7 +391,7 @@ export async function fingerprintSections(sections, env, { parse, runtime = runt
       function includeConfig(file) {
         if (configs.has(file)) return;
         configs.add(file);
-        const { includes, files } = config(file);
+        const { includes, files } = config(file, true);
         for (const file of files ?? []) add(file, true, 'compile');
         for (const spec of includes ?? (files ? [] : [path.dirname(file)])) {
           if (!/[?*\[]/.test(spec)) add(spec, true, 'compile');
@@ -409,6 +413,11 @@ export async function fingerprintSections(sections, env, { parse, runtime = runt
       add(section.dir, true, false);
       for (const file of [...inputs.nodeFiles, ...inputs.vitestFiles, section.vitestConfig].filter(Boolean)) add(file);
       includeConfig(path.join(section.dir, 'tsconfig.json'));
+      // Imported files can use another cone's compiler settings. Hash those
+      // configs and their bases without adding the other cone's source set.
+      for (const file of parentConfigs) {
+        if (!configs.has(file)) config(file, false);
+      }
       if (section.viteBuild) throw new Error('unresolved Vite build inputs');
       results[section.id] = {
         digest: sha256(JSON.stringify([runtime, inputs, [...seen].sort().map(file => entry(file).record)])),

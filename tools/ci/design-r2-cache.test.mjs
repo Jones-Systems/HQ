@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url';
 import { gzipSync } from 'node:zlib';
 import { auditCone, findProducer, identityFrom, markerName, packReceipts, preparePlan, publish, readGate, runBatch, verifyAudit, verifyMarker } from './design-r2-cache.mjs';
 import { createEvidence } from './design-r2-evidence.mjs';
-import { fingerprintSections } from './design-r2-inputs.mjs';
+import { fingerprintSections, runtimeIdentity } from './design-r2-inputs.mjs';
 import { decodeFetchResponse, encodeEnvelope, endpoint, fetchManifest, manifestKey, oidcToken, schema, sha256, storeBody, storeManifest } from './design-r2-wire.mjs';
 import { commandsFor } from './design-sections.mjs';
 
@@ -26,7 +26,7 @@ const pushEnv = { ...envFor(producer), GITHUB_EVENT_NAME: 'push', GITHUB_REF: 'r
 const digest = 'c'.repeat(64);
 const evidence = { node: { count: 2, counts: { passed: 1, skipped: 1, todo: 0, pending: 0 }, digest } };
 const record = { digest, evidence };
-const runtime = { node: 'v24.19.0' };
+const runtime = { node: '24.19.0' };
 const section = { id: 'one', dir: 'modules/design/one', nodeCwd: '.', nodeGlob: 'modules/design/one/*.test.ts', vitestConfig: '', viteBuild: '' };
 const preview = { ...section, id: 'preview', dir: 'modules/design/preview', nodeGlob: 'modules/design/preview/*.test.ts' };
 const fingerprint = { runtime, cones: { one: { digest, nodeFiles: ['modules/design/one/check.test.ts'], vitestFiles: [] } } };
@@ -235,6 +235,61 @@ test('rotation uses the full SHA-256 and any audit disagreement fails', () => {
   assert.doesNotThrow(() => verifyAudit(chosen, evidence, evidence));
   assert.throws(() => verifyAudit(chosen, evidence, { node: { ...evidence.node, digest: hash } }), /audit disagreed/);
   assert.throws(() => verifyAudit(chosen, evidence, { node: { ...evidence.node, count: 9 } }), /audit disagreed/);
+});
+
+test('runtime identity tolerates runner image patch updates', () => {
+  const env = { RUNNER_OS: 'Linux', ImageVersion: '20261201.1.0' };
+  const identity = runtimeIdentity(env);
+  assert.deepEqual(runtimeIdentity({ ...env, ImageVersion: '20261208.1.0' }), identity);
+  assert.equal(identity.runnerOS, 'Linux');
+  assert.notDeepEqual(runtimeIdentity({ ...env, RUNNER_OS: 'Windows' }), identity);
+  assert.equal(identity.platform, process.platform);
+  assert.equal(identity.arch, process.arch);
+  assert.equal(identity.node, process.versions.node);
+  assert.match(identity.npm, /^\d+\.\d+\.\d+/);
+  assert.equal(Object.hasOwn(identity, 'kernel'), false);
+  assert.equal(Object.hasOwn(identity, 'osVersion'), false);
+});
+
+test('fingerprints hash cross-cone TSX configs and their extends without expanding includes', async t => {
+  const work = scratch(t);
+  const config = 'modules/design/two/tsconfig.json';
+  const base = 'modules/design/two/jsx-base.json';
+  const unrelated = 'modules/design/two/unrelated.ts';
+  const compilerConfig = source => JSON.stringify({
+    extends: './jsx-base.json', compilerOptions: { jsxImportSource: source }, include: ['unrelated.ts'],
+  });
+  for (const [file, content] of Object.entries({
+    'package.json': '{}',
+    'package-lock.json': '{"packages":{}}',
+    '.github/workflows/design-sections.yml': '',
+    'tools/ci/design-sections.mjs': '',
+    'modules/design/one/tsconfig.json': '{"files":["check.test.ts"]}',
+    'modules/design/one/check.test.ts': "import '../two/src/view.tsx';",
+    'modules/design/two/src/view.tsx': 'export const view = <div />;',
+    [config]: compilerConfig('react'),
+    [base]: '{"compilerOptions":{"jsx":"react-jsx"}}',
+    [unrelated]: 'export const unrelated = 1;',
+  })) {
+    const target = path.join(work, file);
+    mkdirSync(path.dirname(target), { recursive: true });
+    writeFileSync(target, content);
+  }
+  const env = { HQD_INVENTORY: 'one|modules/design/one|root|*.test.ts|-|-|-|-' };
+  const cwd = process.cwd();
+  process.chdir(work);
+  try {
+    const digest = async () => (await fingerprintSections([section], env, { runtime })).cones.one.digest;
+    const original = await digest();
+    writeFileSync(config, compilerConfig('preact'));
+    const changed = await digest();
+    assert.notEqual(changed, original, 'the imported TSX directory inherits this config');
+    writeFileSync(base, '{"compilerOptions":{"jsx":"react-jsxdev"}}');
+    const inherited = await digest();
+    assert.notEqual(inherited, changed, 'the parent config extends this file');
+    writeFileSync(unrelated, 'export const unrelated = 2;');
+    assert.equal(await digest(), inherited);
+  } finally { process.chdir(cwd); }
 });
 
 test('fingerprints cover cross-cone imports, config references, setup, assets, mode, lock and helpers', async t => {
