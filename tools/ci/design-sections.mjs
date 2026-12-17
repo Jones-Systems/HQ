@@ -301,14 +301,14 @@ export function executeAsync(command, extraEnv, {
   });
 }
 
-export function runSections(sections, run = execute, log = console.log) {
+export function runSections(sections, run = command => execute(command), log = console.log) {
   validateSections(sections);
   let failed = false;
   for (const section of sections) {
     log(`::group::Design section (${section.id})`);
     try {
       for (const command of commandsFor(section)) {
-        const result = run(command);
+        const result = run(command, section);
         if (result.signal) throw new Error(`${section.id}: terminated by ${result.signal}`);
         if (result.error || result.status !== 0) {
           failed = true;
@@ -377,11 +377,15 @@ export async function runSectionsAsync(sections, {
   baseTempDir = tmpdir(),
   signalTarget = process,
   killGraceMs = 2000,
+  originalBatchSize = sections.length,
+  evidence,
 } = {}) {
   validateSections(sections);
   if (!Number.isInteger(concurrency) || concurrency < 1) throw new Error('invalid concurrency');
-  if (concurrency === 1 || sections.length === 1) {
-    if (run === executeAsync) return runSections(sections, execute, log);
+  const serial = concurrency === 1 || originalBatchSize === 1;
+  if (serial && !evidence && run === executeAsync) return runSections(sections, undefined, log);
+  if (serial && evidence) {
+    return runSections(sections, (command, section) => execute(evidence.command(section, command)), log);
   }
 
   const ordered = orderSectionsForExecution(sections);
@@ -419,7 +423,7 @@ export async function runSectionsAsync(sections, {
         let result;
         try {
           if (abortController.signal.aborted) break;
-          result = await run(command, sectionEnv, { signal: abortController.signal, section, slots, killGraceMs });
+          result = await run(evidence?.command(section, command) ?? command, sectionEnv, { signal: abortController.signal, section, slots, killGraceMs });
         } finally {
           release();
         }
