@@ -181,6 +181,15 @@ describe('destinations and navigation', () => {
     expect(recorded.writes()).toHaveLength(0);
   });
 
+  it.each(['constructor', 'calendar/0999-01'])('shows the unknown page for %s and keeps the last valid page', async (destination) => {
+    const props = port('lists');
+    const view = render(<WorkDomain {...props} now={fixedNow} />);
+    await screen.findByRole('region', { name: /^Today, / });
+    view.rerender(<WorkDomain {...props} destination={destination} now={fixedNow} />);
+    expect(screen.getByText("This Work page doesn't exist")).toBeTruthy();
+    expect(session().ui.getState().lastPage).toBe('board/by-date');
+  });
+
   it('renders lists as By date, built-in Weekly plan with real items and custom lists as unavailable', async () => {
     const props = port('lists');
     const view = render(<WorkDomain {...props} now={fixedNow} />);
