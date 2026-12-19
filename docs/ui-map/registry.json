@@ -13346,7 +13346,7 @@
     "Work keeps the last page, filters, scroll and unsent capture in session. Item detail opens over the last page",
     "The detail pane has a collapsible splitter. Below 720 px of Work area a dialog sheet makes the page inert. A hosted Work domain omits its own navigation and splitter",
     "The heading names the page. Return context identifies the source of a reference. Planner items span projects",
-    "Loading, unreachable Planner and unknown destination have separate states"
+    "Loading, unreachable Planner and unknown destination have separate states. Unknown destinations such as constructor leave the last valid page in place for item detail"
    ],
    "keyboard": [
     "N opens capture; 1–7 open Work views (outside typing, modals and scoped key owners)",
@@ -14124,7 +14124,7 @@
     }
    ],
    "states": [
-    "Agenda and Month/Week/Day share a range bar. Calendar date options groups date kinds and finished items. Coarse dates remain in their period band",
+    "Month links accept Planner years 1900–2200. Other years open the unknown page. Agenda and Month/Week/Day share a range bar. Calendar date options groups date kinds and finished items. Coarse dates remain in their period band",
     "Resize or collapse the Unscheduled sidebar (0–420 px). Schedule by kind on the target day, open the editor or drop onto a day or time to choose a kind",
     "Enter on a chip opens options. A day date can be edited here. Other precision levels link to detail. Moving to the tray removes the selected date",
     "Week and Day show the Planner zone. Drag or resize a timed entry at either edge. All-day conversion clears its clock. Moves use guarded date updates with Undo",

@@ -1,4 +1,5 @@
 import { isDestination } from '@hq/contracts';
+import { checkPeriod } from '../core';
 import type { PlanningViewId, WorkDestination } from '../views';
 import { WORK_VIEWS } from '../views/meta';
 
@@ -67,16 +68,19 @@ const SIMPLE: Readonly<Record<string, Exclude<WorkPage, 'plan' | 'calendar'>>> =
 
 const ITEM_ID = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/u;
 const PLAN_ID = /^[A-Za-z0-9_-]{1,64}$/u;
-const MONTH = /^(\d{4})-(0[1-9]|1[0-2])$/u;
 
 export function parseWorkDestination(destination: string): WorkRoute | null {
   if (!isDestination(destination)) return null;
-  const simple = SIMPLE[destination];
-  if (simple) return { kind: 'page', page: simple };
+  if (Object.hasOwn(SIMPLE, destination)) return { kind: 'page', page: SIMPLE[destination] };
   if (destination === 'calendar') return { kind: 'page', page: 'calendar' };
   const [head, second, third, ...rest] = destination.split('/');
   if (head === 'calendar' && second !== undefined && third === undefined) {
-    return MONTH.test(second) ? { kind: 'page', page: 'calendar', month: second } : null;
+    try {
+      checkPeriod('month', second);
+    } catch {
+      return null;
+    }
+    return { kind: 'page', page: 'calendar', month: second };
   }
   if (head === 'item' && second !== undefined && third === undefined) {
     return ITEM_ID.test(second) ? { kind: 'item', itemId: second } : null;

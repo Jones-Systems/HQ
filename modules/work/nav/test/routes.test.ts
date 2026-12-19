@@ -23,8 +23,18 @@ describe('Work destinations', () => {
     for (const destination of [
       '', ' home', 'https://example.com', '//host/board', 'calendar/2026-13', 'calendar/2026-1', 'item/', 'item/a/b',
       'item/-lead', 'board/plan/', 'board/plan/a/b', 'board/other', 'library', 'overview', 'x'.repeat(513),
+      'constructor', '__proto__', 'toString',
     ]) {
       expect(parseWorkDestination(destination)).toBeNull();
+    }
+  });
+
+  it('accepts calendar months only within the Planner year range', () => {
+    for (const month of ['1900-01', '2200-12']) {
+      expect(parseWorkDestination(`calendar/${month}`)).toStrictEqual({ kind: 'page', page: 'calendar', month });
+    }
+    for (const month of ['0999-01', '1899-12', '2201-01', '9999-12']) {
+      expect(parseWorkDestination(`calendar/${month}`)).toBeNull();
     }
   });
 
