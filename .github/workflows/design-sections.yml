@@ -213,9 +213,6 @@ jobs:
 
   section:
     name: Design batch (${{ matrix.id }})
-    permissions:
-      contents: read
-      actions: read
     needs: inventory
     runs-on: ubuntu-24.04
     timeout-minutes: 20
@@ -227,7 +224,6 @@ jobs:
       ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
       HQD_SECTIONS: ${{ toJSON(matrix.sections) }}
       HQD_PREVIEW_CANDIDATE: ${{ github.sha }}
-      HQD_BATCH_ID: ${{ matrix.id }}
     steps:
       - name: Check out candidate
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -255,42 +251,8 @@ jobs:
           version=$(node_modules/.bin/tsc --version)
           echo "$version"
           [[ "$version" == *7.0.2* ]]
-      - name: Check Design cache helpers
-        run: node --test --test-concurrency=1 tools/ci/design-r2-cache.test.mjs
-      - name: Fingerprint Design cone inputs
-        if: >-
-          github.repository == 'Jones-Systems/HQ' && vars.JONES_TASK_CACHE_URL != '' &&
-          ((github.event_name == 'push' && github.ref == 'refs/heads/main') ||
-          (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository &&
-          !github.event.pull_request.draft))
-        run: node tools/ci/design-r2-cache.mjs fingerprint
-      - name: Prepare verified cache plan
-        if: >-
-          github.repository == 'Jones-Systems/HQ' && github.event_name == 'pull_request' &&
-          github.event.pull_request.head.repo.full_name == github.repository && !github.event.pull_request.draft
-        env:
-          JONES_TASK_CACHE_URL: ${{ vars.JONES_TASK_CACHE_URL }}
-          # GitHub does not allow secrets in if conditions. The helper exits
-          # before accessing either API when the URL or token is absent.
-          T3_TASK_CACHE_READ_TOKEN: ${{ vars.JONES_TASK_CACHE_URL != '' && secrets.T3_TASK_CACHE_READ_TOKEN || '' }}
-          GITHUB_TOKEN: ${{ vars.JONES_TASK_CACHE_URL != '' && secrets.T3_TASK_CACHE_READ_TOKEN != '' && github.token || '' }}
-        run: node tools/ci/design-r2-cache.mjs fetch
-        continue-on-error: true
-      - name: Run assigned sections and verify the fresh audit
-        env:
-          JONES_TASK_CACHE_URL: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.JONES_TASK_CACHE_URL || '' }}
-        run: node tools/ci/design-r2-cache.mjs run
-      - name: Upload fresh batch receipt
-        if: >-
-          github.repository == 'Jones-Systems/HQ' && github.event_name == 'push' &&
-          github.ref == 'refs/heads/main' && vars.JONES_TASK_CACHE_URL != ''
-        continue-on-error: true
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
-        with:
-          name: hqd-r2-receipt-a${{ github.run_attempt }}-b${{ matrix.id }}
-          path: ${{ runner.temp }}/hqd-r2-receipt.json
-          if-no-files-found: warn
-          retention-days: 2
+      - name: Run every assigned section
+        run: node tools/ci/design-sections.mjs run
       - name: Remove job scratch
         if: always()
         run: |
@@ -319,46 +281,3 @@ jobs:
             echo "::error::inventory=$INVENTORY_RESULT sections=$SECTION_RESULT"
             exit 1
           fi
-
-  cache-publisher:
-    name: Design cache publisher
-    needs: [inventory, section, sections]
-    if: >-
-      github.repository == 'Jones-Systems/HQ' && github.event_name == 'push' &&
-      github.ref == 'refs/heads/main' && vars.JONES_TASK_CACHE_URL != ''
-    permissions:
-      contents: read
-      id-token: write
-    runs-on: ubuntu-24.04
-    timeout-minutes: 3
-    steps:
-      - name: Check out main producer
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - name: Use Node 24
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        with:
-          node-version: '24.19.0'
-      - name: Download this attempt's fresh receipts
-        id: receipts
-        continue-on-error: true
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
-        with:
-          pattern: hqd-r2-receipt-a${{ github.run_attempt }}-b*
-          path: ${{ runner.temp }}/hqd-r2-receipts
-      - name: Store the packed manifest
-        id: publish
-        if: steps.receipts.outcome == 'success'
-        env:
-          HQD_EXPECTED_BATCHES: ${{ needs.inventory.outputs.batches }}
-          JONES_TASK_CACHE_URL: ${{ vars.JONES_TASK_CACHE_URL }}
-        run: node tools/ci/design-r2-cache.mjs publish
-      - name: Upload immutable success marker
-        if: steps.publish.outputs.marker_name != ''
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
-        with:
-          name: ${{ steps.publish.outputs.marker_name }}
-          path: ${{ runner.temp }}/hqd-r2-marker.json
-          if-no-files-found: error
-          retention-days: 14
