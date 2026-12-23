@@ -123,11 +123,12 @@ describe('exactly one handoff', () => {
     refusedWith(await restarted.submit(h.request()), 'already-handed-off');
   });
 
-  it('a restart while a send is in flight leaves the attempt unknown and never resends', async () => {
-    const h = await createHarness({ sendTimeoutMs: 30 });
+  it('a restart while a send is in flight leaves the attempt unknown and never resends', { timeout: 10_000 }, async () => {
+    const h = await createHarness({ sendTimeoutMs: 250 });
     h.receiver.failNextSend('hang-before-effect');
     const crashed = h.outbox.submit(h.request());
-    await new Promise((resolve) => setTimeout(resolve, 5));
+    // Restart only once the send has reached the receiver; a fixed sleep can fire before the attempt is stored.
+    while (h.receiver.calls.send === 0) await new Promise((resolve) => setTimeout(resolve, 1));
     const restarted = h.restart();
     const recovered = await restarted.recover();
     assert.deepEqual(recovered.map((r) => r.after), ['unknown']);
