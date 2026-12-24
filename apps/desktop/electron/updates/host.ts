@@ -98,7 +98,7 @@ export function createUpdateHost(options: UpdateHostOptions) {
     return 'integrity';
   }
   /** Where the known update stands when nothing is running. */
-  function restingPhase(): UpdateStatus['phase'] { return prepared ? 'ready' : candidate ? 'available' : 'idle'; }
+  function restingPhase(): UpdateStatus['phase'] { return scheduled ? 'scheduled' : prepared ? 'ready' : candidate ? 'available' : 'idle'; }
   function fail(code: UpdateErrorCode): UpdateResult {
     error = { code, message: messages[code] };
     // A failed action does not undo an update already found or prepared: it stays usable beside the error.
@@ -147,7 +147,12 @@ export function createUpdateHost(options: UpdateHostOptions) {
         const manifest = contract.validateManifest(value.candidate.manifest);
         // An update saved before this build was installed is spent, whether or not this build could have taken it.
         if (manifest.buildSequence <= installed!.buildSequence) return;
-        checkCompatibility(manifest, installed!, record!, architecture as UpdateArchitecture);
+        try { checkCompatibility(manifest, installed!, record!, architecture as UpdateArchitecture); }
+        catch (error) {
+          // This installation can never take it, so it is as good as spent. One that is scheduled still needs attention.
+          if (!value.scheduled && failureCode(error) === 'incompatible') return;
+          throw error;
+        }
         if (typeof value.candidate.manifestHash !== 'string' || !/^[a-f0-9]{64}$/.test(value.candidate.manifestHash) || value.candidate.candidateId !== contract.candidateId(manifest) || value.candidate.archiveURL !== `${REPOSITORY_URL}/releases/download/${encodeURIComponent(manifest.releaseTag)}/${manifest.archive.name}`) throw new UpdateFailure('integrity');
         candidate = { ...value.candidate, manifest } as unknown as DiscoveredCandidate;
       }
@@ -173,7 +178,9 @@ export function createUpdateHost(options: UpdateHostOptions) {
         if (controller.signal.aborted && (kind === 'check' || kind === 'download')) throw controller.signal.reason;
         return result();
       } catch (value) {
-        const code = controller.signal.aborted ? controller.signal.reason instanceof UpdateFailure ? controller.signal.reason.code : 'cancelled' : failureCode(value);
+        // An uncertain installation stays uncertain, even when the deadline or a cancellation came first.
+        const own = failureCode(value), reason = controller.signal.reason;
+        const code = own === 'recovery-required' || !controller.signal.aborted ? own : reason instanceof UpdateFailure ? reason.code : 'cancelled';
         if (kind === 'check') failures++;
         if (code === 'cancelled') { phase = restingPhase(); progress = null; error = null; emit(); return result('cancelled'); }
         return fail(code);
@@ -205,7 +212,15 @@ export function createUpdateHost(options: UpdateHostOptions) {
     if (route === 'preferences') {
       const previous = preferences;
       preferences = { ...(params as UpdatePreferences) };
-      try { await persist(); } catch (value) { preferences = previous; return fail(failureCode(value)); }
+      try { await persist(); }
+      catch (value) {
+        preferences = previous;
+        // Only the setting is in doubt, never an installation; whatever is running goes on.
+        const failed = failureCode(value), code = failed === 'recovery-required' ? 'permission' : failed;
+        if (!operation) return fail(code);
+        error = { code, message: messages[code] };
+        emit(); return result(code);
+      }
       scheduleCheck(true); emit(); return result();
     }
     if (operation) return result('busy');
@@ -238,7 +253,7 @@ export function createUpdateHost(options: UpdateHostOptions) {
         phase = 'downloading'; error = null; progress = { received: 0, total: selected.manifest.archive.size }; emit();
         let lastProgress = clock.now();
         const value = await storage!.prepare(selected, signal, received => {
-          progress = { received, total: selected.manifest.archive.size };
+          phase = 'downloading'; progress = { received, total: selected.manifest.archive.size };
           if (clock.now() - lastProgress >= 100 || received === selected.manifest.archive.size) { lastProgress = clock.now(); emit(); }
         }, () => { phase = 'verifying'; emit(); });
         if (signal.aborted) { await storage!.discard(value); throw signal.reason; }

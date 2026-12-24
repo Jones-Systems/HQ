@@ -3,7 +3,7 @@ import { createReadStream } from 'node:fs';
 import { lstat, mkdir, mkdtemp, open, rename, rm, statfs } from 'node:fs/promises';
 import { dirname, isAbsolute, join, parse, relative, sep } from 'node:path';
 import type { InstallationRecord, PreparedCandidate, UpdatePreferences } from '@hq/contracts/updates';
-import { UpdateFailure, checkAbort, contract, isCandidateRetained } from './contract.js';
+import { UpdateFailure, checkAbort, contract, isCandidateRetained, object } from './contract.js';
 import { contentLength, requestOK, type Transport } from './transport.js';
 import { extractArchive, type BundleVerifier } from './archive.js';
 import type { DiscoveredCandidate } from './discovery.js';
@@ -32,6 +32,9 @@ const within = (parent: string, child: string): boolean => {
   return value === '' || !isAbsolute(value) && value !== '..' && !value.startsWith(`..${sep}`);
 };
 
+/** Failures that mean the cached files themselves are wrong. Any other failure says nothing about them. */
+const DAMAGE: readonly unknown[] = ['integrity', 'ENOENT', 'ENOTDIR', 'ELOOP'];
+
 export function createUpdateStorage(record: InstallationRecord, transport: Transport, verify: ProvenanceVerifier, verifyBundle: BundleVerifier): UpdateStorage {
   return createStorage(record.stateRoot, [record.userData, record.sessionData, record.targetPath], transport, verify, verifyBundle);
 }
@@ -47,6 +50,18 @@ function createStorage(root: string, excluded: readonly string[], transport: Tra
     return join(cache, id);
   };
   const preparedPath = (id: string): string => join(candidateRoot(id), 'extracted', 'HQ.app');
+  /** A bundle with unreadable or invalid metadata is damaged, exactly as one that differs from its release. */
+  async function admitBundle(path: string, manifest: DiscoveredCandidate['manifest'], signal: AbortSignal): Promise<void> {
+    try { await verifyBundle(path, manifest, signal); }
+    catch (error) { throw object(error) && error.code === 'invalid' ? new UpdateFailure('integrity') : error; }
+  }
+  /** Removes a prepared update, unless an installation still refers to it. */
+  async function discard(prepared: PreparedCandidate): Promise<boolean> {
+    if (prepared.bundlePath !== preparedPath(prepared.candidateId)) throw new UpdateFailure('integrity');
+    if (await isCandidateRetained(root, prepared.candidateId)) return false;
+    await rm(candidateRoot(prepared.candidateId), { recursive: true, force: true });
+    return true;
+  }
   async function validatePrepared(prepared: PreparedCandidate, candidate: DiscoveredCandidate, signal: AbortSignal): Promise<void> {
     if (prepared.candidateId !== candidate.candidateId || prepared.bundlePath !== preparedPath(candidate.candidateId) || contract.candidateId(candidate.manifest) !== candidate.candidateId || contract.candidateId(prepared.manifest as DiscoveredCandidate['manifest']) !== candidate.candidateId) throw new UpdateFailure('integrity');
     for (const path of [candidateRoot(candidate.candidateId), join(candidateRoot(candidate.candidateId), 'extracted'), prepared.bundlePath]) {
@@ -66,7 +81,7 @@ function createStorage(root: string, excluded: readonly string[], transport: Tra
     const archiveHash = digest.digest('hex');
     if (received !== candidate.manifest.archive.size || archiveHash !== candidate.manifest.archive.sha256) throw new UpdateFailure('integrity');
     await verify({ ...candidate, archiveHash, cachePath: trustCache, signal });
-    await verifyBundle(prepared.bundlePath, candidate.manifest, signal);
+    await admitBundle(prepared.bundlePath, candidate.manifest, signal);
   }
   return {
     trustCache,
@@ -90,18 +105,21 @@ function createStorage(root: string, excluded: readonly string[], transport: Tra
     },
     async write(state) { await contract.atomicWrite(join(root, 'discovery.json'), state); },
     validatePrepared,
-    async discard(prepared) {
-      if (prepared.bundlePath !== preparedPath(prepared.candidateId)) throw new UpdateFailure('integrity');
-      if (await isCandidateRetained(root, prepared.candidateId)) return;
-      await rm(candidateRoot(prepared.candidateId), { recursive: true, force: true });
-    },
+    async discard(prepared) { await discard(prepared); },
     async prepare(candidate, signal, progress, verifying) {
       checkAbort(signal);
       const existing: PreparedCandidate = { schemaVersion: 1, candidateId: candidate.candidateId, manifest: candidate.manifest, bundlePath: preparedPath(candidate.candidateId) };
       let present = false;
       try { await lstat(candidateRoot(candidate.candidateId)); present = true; }
       catch (error) { if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error; }
-      if (present) { verifying(); await validatePrepared(existing, candidate, signal); return existing; }
+      if (present) {
+        verifying();
+        try { await validatePrepared(existing, candidate, signal); return existing; }
+        catch (error) {
+          // A damaged copy never becomes valid again, so it makes way for a fresh download.
+          if (signal.aborted || !object(error) || !DAMAGE.includes(error.code) || !(await discard(existing))) throw error;
+        }
+      }
       const manifest = candidate.manifest, fs = await statfs(cache, { bigint: true });
       const available = fs.bavail * fs.bsize, budget = BigInt(manifest.archive.size) + BigInt(manifest.archive.expandedSize) * 2n + 64n * 1024n * 1024n;
       if (available < budget) throw new UpdateFailure('space');
@@ -133,7 +151,7 @@ function createStorage(root: string, excluded: readonly string[], transport: Tra
         verifying();
         await verify({ ...candidate, archiveHash, cachePath: trustCache, signal });
         const extracted = await extractArchive(archive, join(temporary, 'extracted'), manifest, signal);
-        await verifyBundle(extracted, manifest, signal);
+        await admitBundle(extracted, manifest, signal);
         checkAbort(signal);
         const directory = await open(temporary, 'r');
         try { await directory.sync(); } finally { await directory.close(); }

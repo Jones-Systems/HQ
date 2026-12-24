@@ -2854,6 +2854,7 @@
    ],
    "states": [
     "loading; never checked; checking; available; downloading; verifying; ready (Install on next launch); scheduled (Cancel scheduled installation); stale consent; error / recovery hold; unconfirmed result; unsupported installation; missing bridge",
+    "a setting that cannot be saved leaves a scheduled installation, its cancellation and a running download as they were; an installation with an uncertain result stays held",
     "unavailable actions and the two preference checkboxes are `aria-disabled` with a reason",
     "a success ends in a toast; a failure is one inline notice (no toast beside it), and only a failed check offers Retry"
    ],

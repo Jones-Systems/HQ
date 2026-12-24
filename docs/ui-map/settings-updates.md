@@ -22,9 +22,9 @@ Installed identity shows version, full source revision when recorded, channel an
 | Downloading | Accessible progress and byte counts; Cancel download remains available while the start request is pending |
 | Verifying | Indeterminate verification progress; download is not presented as install-ready |
 | Ready | Install on next launch accepts the displayed exact candidate; copy explains that the current session stays open |
-| Scheduled | Pending next-launch installation and Cancel scheduled installation |
+| Scheduled | Pending next-launch installation and Cancel scheduled installation. Both stay when a preference cannot be saved; the error shows beside them |
 | Stale consent | Rejection explains that the candidate changed; another explicit action is required for the new candidate |
-| Error / recovery hold | Host error and recovery state; a hold does not expose an install action |
+| Error / recovery hold | Host error and recovery state; a hold does not expose an install action. Scheduling or cancelling with an uncertain result is a hold, also after the 60-second limit. A damaged download goes back to Available and is fetched afresh |
 | Unconfirmed request result | Further actions wait for Refresh update status or a fresh native status notification; no mutation is retried automatically |
 | Unsupported installation | Installed identity and reason remain visible; action buttons stay visible but unavailable (`aria-disabled`) and each names its reason on hover and keyboard focus; the two preference checkboxes are `aria-disabled` (never native `disabled`), show off, stay focusable, ignore the click, name their reason on hover and keyboard focus and say it in words under the setting ("Updates aren’t available for this installation. This setting is off and can’t be changed here. Use an HQ build that supports updates.") |
 | Missing bridge | Explicit browser/development unavailable state; no fake version or install controls |
