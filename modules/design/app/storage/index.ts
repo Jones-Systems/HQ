@@ -22,8 +22,6 @@ export type { OutboxAdapter, OutboxAdapterOptions, OutboxPutResult, OutboxRecord
 export { createCanvasStorage, CANVAS_KEY_ROOT, CanvasScopeError, CanvasWriteConflictError } from './canvas.ts';
 export type { CanvasDocumentPort } from './canvas.ts';
 
-export { createDiscoveryCacheReader, DISCOVERY_CATALOG_CACHE_KEY, DiscoveryCacheScopeError } from './discovery-cache.ts';
-export type { DiscoveryCacheReader } from './discovery-cache.ts';
 export { TEXT_FORMAT } from './text-envelope.ts';
 
 export {
@@ -50,5 +48,3 @@ export type { AnnotationDocumentPort } from './annotations.ts';
 export type { WorkspaceRecords } from './backing.ts';
 export { createReferencesStorage, REFERENCES_KEY_ROOT } from './references.ts';
 export { createEvidenceStore, EVIDENCE_KEY_ROOT } from './evidence.ts';
-export { createDiscoveryCacheStore } from './discovery-cache.ts';
-export type { DiscoveryCacheStore } from './discovery-cache.ts';
