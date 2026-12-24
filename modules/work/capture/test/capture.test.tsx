@@ -76,6 +76,22 @@ describe('quick capture (RV-2)', () => {
     expect(creates(env)).toHaveLength(1);
   });
 
+  it('keeps the next title typed while the last capture is still being sent', async () => {
+    const env = await setup();
+    const { title } = await open(env);
+    let answer!: () => void;
+    const answered = new Promise<void>((resolve) => { answer = resolve; });
+    const create = env.store.create;
+    env.store.create = async (fields) => { await answered; return create(fields); };
+    fireEvent.change(title, { target: { value: 'Label the jam jars' } });
+    await act(async () => { fireEvent.keyDown(title, { key: 'Enter', shiftKey: true }); });
+    fireEvent.change(title, { target: { value: 'Buy more jars' } });
+    await act(async () => { answer(); });
+    expect(creates(env).map((call) => call.args[0])).toMatchObject([{ title: 'Label the jam jars' }]);
+    expect(screen.getByRole('group', { name: 'Captured “Label the jam jars” to Inbox' })).toBeTruthy();
+    expect((title as HTMLInputElement).value).toBe('Buy more jars');
+  });
+
   it('Add a card in a column captures into that status, still at the top', async () => {
     const env = await setup();
     render(<Host store={env.store} feedback={env.feedback} />);

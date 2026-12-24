@@ -123,6 +123,15 @@ export function CardDetail({ store, state, feedback, itemId, onClose, now, detai
     if (!offline && detail.buffer(itemId, 'notes') && !timer.current) void editor.flushText('notes');
   }, [offline, detail, editor, itemId]);
 
+  // Text whose save reply was lost is kept until the Planner is seen to hold it; from then on it is not an unsaved edit.
+  useEffect(() => {
+    if (!item || !confirmed) return;
+    for (const field of ['title', 'area', 'notes'] as const) {
+      const text = detail.buffer(itemId, field)?.text;
+      if (text === (confirmed[field] ?? '') && text === (item[field] ?? '')) detail.clearBuffer(itemId, field);
+    }
+  }, [confirmed, detail, itemId]);
+
   // Browsers without `field-sizing` need the title field sized by hand so a long title wraps instead of clipping.
   const titleText = item ? textValue(item, 'title', buffers.title) : '';
   useLayoutEffect(() => {
@@ -152,7 +161,7 @@ export function CardDetail({ store, state, feedback, itemId, onClose, now, detai
   }
 
   const setBuffer = (field: TextField, text: string) => {
-    const base = detail.buffer(itemId, field)?.base ?? ((confirmed ?? item)[field] ?? '');
+    const base = detail.buffer(itemId, field)?.base ?? ((editor.settled() ?? item)[field] ?? '');
     detail.setBuffer(itemId, field, { text, base });
   };
 

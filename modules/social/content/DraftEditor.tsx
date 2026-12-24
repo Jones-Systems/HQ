@@ -106,12 +106,15 @@ export function DraftEditor({ session, port, editorKey, editor, brands, features
     return saved;
   }
 
-  /** Archive or restore in one versioned save of the open text; a failed save leaves the flag as it was. */
+  /**
+   * Archive or restore in one versioned save of the open text; a failed save leaves the flag as it was. After a lost
+   * reply the flag stays as sent, so Check compares the stored draft with what this save asked for.
+   */
   async function toggleArchive() {
-    if (busy || paused || !editor.base) return;
+    if (busy || saveDisabled || !editor.base) return;
     const previous = fields.archived;
     edit({ archived: previous === 1 ? 0 : 1 });
-    if (!(await save())) session.editDraft(editorKey, { archived: previous });
+    if (!(await save()) && session.getState().editors[editorKey]?.error?.kind !== 'unknown') session.editDraft(editorKey, { archived: previous });
   }
 
   async function saveCopy() {
@@ -327,7 +330,7 @@ export function DraftEditor({ session, port, editorKey, editor, brands, features
         actions={(
           <>
             {!isNew && (
-              <Button variant="ghost" onClick={() => void toggleArchive()} disabled={Boolean(paused)}>
+              <Button variant="ghost" onClick={() => void toggleArchive()} disabled={saveDisabled}>
                 {fields.archived === 1 ? 'Restore' : 'Archive'}
               </Button>
             )}

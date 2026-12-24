@@ -147,6 +147,13 @@ function CaptureEditor({ open, onClose, store, state, feedback, drafts, initialS
         return;
       }
       if (outcome.status === 'saved' && status === 'inbox') landCapture(from, title.trim());
+      // A title typed while this one was being sent stays, with the dialog open; only what was sent is cleared.
+      const typed = titleRef.current?.value;
+      if (typed && typed !== title) {
+        onConsumed?.();
+        setDate((current) => current === date ? null : current);
+        return;
+      }
       reset(keepOpen);
     } catch (cause) {
       if (!review) throw cause;

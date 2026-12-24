@@ -3,7 +3,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testi
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
-  FIXTURE_IDS, createFixtureWorkspace, recordCalls, resetSocialSessions, socialSession, useSocialSession, workspaceSnapshot,
+  FIXTURE_IDS, PortFailure, createFixtureWorkspace, recordCalls, resetSocialSessions, socialSession, useSocialSession, workspaceSnapshot,
   type FixtureOptions, type RecordedPort,
 } from '../../core';
 import { BrandManager, SocialContent } from '..';
@@ -212,6 +212,23 @@ describe('Social content: library and editor', () => {
     expect(await screen.findByText('Changed elsewhere.')).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Archive' })).toBeTruthy();
     expect(controls.inspect().content.find((draft) => draft.id === FIXTURE_IDS.openDay)?.archived).toBe(0);
+  });
+
+  it('recognises its own archive when the reply was lost, instead of blaming another window', async () => {
+    const { controls, port, recorded } = setup(`library/${FIXTURE_IDS.openDay}`);
+    await screen.findByRole('heading', { name: 'Edit draft' });
+    const lost = vi.spyOn(recorded.port, 'saveDraft').mockImplementationOnce(async (request) => {
+      await port.saveDraft(request);
+      throw new PortFailure({ kind: 'unknown', attemptedAt: '2026-10-20T12:00:00Z' });
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Archive' }));
+    expect(await screen.findByText('Save result unknown')).toBeTruthy();
+    expect(lost).toHaveBeenCalledOnce();
+    fireEvent.click(screen.getByRole('button', { name: 'Check' }));
+    expect(await screen.findByText('Checked: your save was stored.')).toBeTruthy();
+    expect(screen.queryByText('Changed elsewhere.')).toBeNull();
+    expect(screen.getByRole('button', { name: 'Restore' })).toBeTruthy();
+    expect(controls.inspect().content.find((draft) => draft.id === FIXTURE_IDS.openDay)).toMatchObject({ archived: 1, version: 2 });
   });
 
   it('keeps unsaved text across a domain switch (remount) without reloading', async () => {

@@ -46,10 +46,20 @@ export function workspaceSnapshot(load: WorkspaceLoad): WorkspaceSnapshot | unde
   return load.status === 'ready' ? load.snapshot : load.status === 'idle' ? undefined : load.last;
 }
 
+/** Puts a stored draft in the snapshot, unless the snapshot already holds that version or a later one. */
+function withDraft(snapshot: WorkspaceSnapshot, saved: Draft): WorkspaceSnapshot {
+  const held = snapshot.content.find((draft) => draft.id === saved.id);
+  if (held && held.version >= saved.version) return snapshot;
+  return { ...snapshot, content: [saved, ...snapshot.content.filter((draft) => draft.id !== saved.id)] };
+}
+
 export class SocialSession {
   private state: SocialSessionState = INITIAL;
   private readonly listeners = new Set<() => void>();
   private loading: Promise<void> | null = null;
+  private following: Promise<void> | null = null;
+  /** Drafts saved while a read is in flight; its answer may have been taken before them. */
+  private savedDuringLoad: Draft[] = [];
 
   getState = (): SocialSessionState => this.state;
 
@@ -68,14 +78,26 @@ export class SocialSession {
     this.set({ ...this.state, editors: editor ? { ...rest, [key]: editor } : rest });
   }
 
-  /** Reads the workspace (a content-class call). Concurrent calls share one request. */
+  /**
+   * Reads the workspace (a content-class call). A read already in flight may have been answered before the change
+   * the caller wants to see, so calls made during one share a single further read that starts after it.
+   */
   load(port: SocialWorkspacePort): Promise<void> {
-    if (this.loading) return this.loading;
+    if (this.loading) {
+      return this.following ??= this.loading.then(() => {
+        this.following = null;
+        return this.load(port);
+      });
+    }
     const last = workspaceSnapshot(this.state.workspace);
+    this.savedDuringLoad = [];
     this.set({ ...this.state, workspace: { status: 'loading', ...(last ? { last } : {}) } });
     this.loading = port.snapshot().then(
-      (snapshot) => this.set({ ...this.state, workspace: { status: 'ready', snapshot } }),
-      (reason) => this.set({ ...this.state, workspace: { status: 'error', error: portErrorOf(reason) ?? { kind: 'unavailable' }, ...(last ? { last } : {}) } }),
+      (snapshot) => this.set({ ...this.state, workspace: { status: 'ready', snapshot: this.savedDuringLoad.reduce(withDraft, snapshot) } }),
+      (reason) => {
+        const kept = workspaceSnapshot(this.state.workspace);
+        this.set({ ...this.state, workspace: { status: 'error', error: portErrorOf(reason) ?? { kind: 'unavailable' }, ...(kept ? { last: kept } : {}) } });
+      },
     ).finally(() => {
       this.loading = null;
     });
@@ -151,10 +173,10 @@ export class SocialSession {
   }
 
   private replaceDraft(saved: Draft): void {
-    const load = this.state.workspace;
-    if (load.status !== 'ready') return;
-    const content = [saved, ...load.snapshot.content.filter((draft) => draft.id !== saved.id)];
-    this.set({ ...this.state, workspace: { status: 'ready', snapshot: { ...load.snapshot, content } } });
+    if (this.loading) this.savedDuringLoad.push(saved);
+    const { workspace } = this.state;
+    if (workspace.status === 'ready') this.set({ ...this.state, workspace: { ...workspace, snapshot: withDraft(workspace.snapshot, saved) } });
+    else if (workspace.status !== 'idle' && workspace.last) this.set({ ...this.state, workspace: { ...workspace, last: withDraft(workspace.last, saved) } });
   }
 
   setView(page: string, value: unknown): void {

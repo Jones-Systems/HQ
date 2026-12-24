@@ -3,7 +3,7 @@ import { act, cleanup, fireEvent, render, screen, within } from '@testing-librar
 import { HQ_REFERENCES_FEATURE, valueContaining, type Item } from '../../core';
 import { boardItems, item, moveShape, setup, writes } from '../../board/test/fixtures';
 import { Host } from '../../board/test/host';
-import { NOTES_DEBOUNCE_MS } from '../edits';
+import { createEditor, NOTES_DEBOUNCE_MS } from '../edits';
 import { keepCardClear } from '../notification-clearance';
 
 afterEach(() => {
@@ -117,6 +117,88 @@ describe('card detail autosave (RV-3)', () => {
     await act(async () => { await env.store.poll(); });
     fireEvent.change(within(panel).getByRole('textbox', { name: 'Notes' }), { target: { value: 'Offline thought' } });
     expect(within(panel).getByText('this session only')).toBeTruthy();
+  });
+});
+
+it('lets go of text whose save reply was lost once the Planner is seen to hold it', async () => {
+  const env = await setup();
+  const panel = openCard(env, 'it-shed');
+  const notes = () => within(panel).getByRole('textbox', { name: 'Notes' }) as HTMLTextAreaElement;
+  env.faults.next('lose-response');
+  fireEvent.change(notes(), { target: { value: 'Saved, but the reply was lost.' } });
+  await act(async () => { fireEvent.blur(notes()); });
+  const [lost] = env.store.getState().unconfirmed;
+  await act(async () => { await env.store.poll(); });
+  expect(env.byId('it-shed').notes).toBe('Saved, but the reply was lost.');
+  await act(async () => { env.store.dismissUnconfirmed(lost!.requestId); });
+
+  await env.device.patch('it-shed', 2, { notes: 'Changed on the phone.' }, env.otherRid());
+  await act(async () => { await env.store.poll(); });
+  expect(notes().value).toBe('Changed on the phone.');
+  await act(async () => { fireEvent.blur(notes()); });
+  expect(within(panel).queryByRole('alert')).toBeNull();
+});
+
+describe('card detail with the offline queue', () => {
+  it('hands an offline edit to the queue once, then follows the Planner again', async () => {
+    const env = await setup({ offlineQueue: true });
+    const panel = openCard(env, 'it-shed');
+    const notes = () => within(panel).getByRole('textbox', { name: 'Notes' }) as HTMLTextAreaElement;
+    env.faults.readsUnavailable(true);
+    await act(async () => { await env.store.poll(); });
+    fireEvent.change(notes(), { target: { value: 'Written offline.' } });
+    await act(async () => { fireEvent.blur(notes()); });
+    fireEvent.change(notes(), { target: { value: 'Written offline, twice.' } });
+    await act(async () => { fireEvent.blur(notes()); });
+    expect(env.store.getState().queued).toHaveLength(2);
+
+    env.faults.readsUnavailable(false);
+    await act(async () => { await env.store.poll(); });
+    await act(async () => { await env.store.flushQueued(); });
+    expect(env.store.getState().queued).toEqual([]);
+    expect(env.byId('it-shed').notes).toBe('Written offline, twice.');
+    expect(within(panel).queryByRole('alert')).toBeNull();
+
+    // Another device edits the notes later: this card has nothing unsaved, so it shows the new text.
+    await env.device.patch('it-shed', env.byId('it-shed').revision, { notes: 'Changed on the phone.' }, env.otherRid());
+    await act(async () => { await env.store.poll(); });
+    await act(async () => { fireEvent.blur(notes()); });
+    expect(notes().value).toBe('Changed on the phone.');
+    expect(within(panel).queryByRole('alert')).toBeNull();
+  });
+
+  it('sends the original text when an offline edit is typed back', async () => {
+    const env = await setup({ offlineQueue: true });
+    const panel = openCard(env, 'it-shed');
+    const notes = () => within(panel).getByRole('textbox', { name: 'Notes' }) as HTMLTextAreaElement;
+    env.faults.readsUnavailable(true);
+    await act(async () => { await env.store.poll(); });
+    for (const value of ['A mistake.', 'Primer first.']) {
+      fireEvent.change(notes(), { target: { value } });
+      await act(async () => { fireEvent.blur(notes()); });
+    }
+    expect(notes().value).toBe('Primer first.');
+    env.faults.readsUnavailable(false);
+    await act(async () => { await env.store.flushQueued(); });
+    expect(env.store.getState().queued).toEqual([]);
+    expect(env.byId('it-shed').notes).toBe('Primer first.');
+  });
+
+  it('adds a second link offline without reporting its own first one as a change elsewhere', async () => {
+    const env = await setup({ offlineQueue: true });
+    env.faults.readsUnavailable(true);
+    await env.store.poll();
+    const editor = createEditor(env.store, env.feedback, env.detail, 'it-shed');
+    const links = () => env.store.getState().items.find((entry) => entry.id === 'it-shed')!.references;
+    for (const label of ['First', 'Second']) {
+      const references = [...links(), { kind: 'url' as const, label, url: `https://example.com/${label}` }];
+      expect(await editor.save({ references }, { base: { references: links() } })).toMatchObject({ queued: expect.anything() });
+    }
+    expect(env.detail.conflict('it-shed')).toBeUndefined();
+    env.faults.readsUnavailable(false);
+    await env.store.flushQueued();
+    expect(env.store.getState().queued).toEqual([]);
+    expect(env.byId('it-shed').references.map((link) => link.label)).toEqual(['First', 'Second']);
   });
 });
 

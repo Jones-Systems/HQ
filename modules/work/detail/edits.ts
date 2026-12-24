@@ -42,14 +42,22 @@ export function sameValue(a: unknown, b: unknown): boolean {
 export interface SaveOptions {
   /** Toast text on success, with Undo. Omitted for autosaved notes, whose undo stays on Ctrl/⌘+Z. */
   toast?: string;
-  /** The values this edit started from; defaults to the confirmed item's values now. */
+  /** The values this edit started from; defaults to the item's settled values now. */
   base?: Partial<Record<PatchField, unknown>>;
 }
 
 export type Editor = ReturnType<typeof createEditor>;
 
 export function createEditor(store: WorkStore, feedback: Feedback, detail: DetailState, itemId: string) {
-  const confirmed = (): Item | undefined => store.getState().confirmed?.items.find((item) => item.id === itemId);
+  /**
+   * The item an edit builds on: the Planner's copy or, while the offline queue holds changes to it, that copy with them.
+   * The queue compares each change with the Planner again before sending it, so building on it cannot hide another edit.
+   */
+  const settled = (): Item | undefined => {
+    const { confirmed, items, queued } = store.getState();
+    const waiting = queued.some(({ write }) => 'id' in write && write.id === itemId);
+    return (waiting ? items : confirmed?.items)?.find((item) => item.id === itemId);
+  };
 
   /** Fields whose Planner value no longer equals the edit's starting value. */
   function changedSince(current: Item, base: Partial<Record<PatchField, unknown>>): PatchField[] {
@@ -57,7 +65,7 @@ export function createEditor(store: WorkStore, feedback: Feedback, detail: Detai
   }
 
   async function save(patch: ItemPatch, options: SaveOptions = {}): Promise<WriteOutcome> {
-    const item = confirmed();
+    const item = settled();
     const fields = Object.keys(patch) as PatchField[];
     const base = options.base ?? Object.fromEntries(fields.map((field) => [field, item ? writableValue(field, item[field]) : undefined]));
     // A picker or asynchronous read may outlive a refresh. Compare its rendered base before writing.
@@ -96,7 +104,7 @@ export function createEditor(store: WorkStore, feedback: Feedback, detail: Detai
    */
   async function flushText(field: TextField): Promise<WriteOutcome | null> {
     const buffer = detail.buffer(itemId, field);
-    const item = confirmed();
+    const item = settled();
     if (!buffer || !item) return null;
     const server = (item[field] ?? '') as string;
     if (buffer.text === server) {
@@ -111,15 +119,17 @@ export function createEditor(store: WorkStore, feedback: Feedback, detail: Detai
     const value = field === 'area' ? (sent.trim() ? sent : null) : sent;
     // The buffer base is display text (null shown as ''); compare against the Planner's raw value, just checked equal.
     const outcome = await save({ [field]: value }, { base: { [field]: item[field] }, toast: field === 'notes' ? undefined : `Saved ${FIELD_WORD[field]}` });
-    if (outcome.status === 'saved') {
+    // Once saved or kept in the offline queue, the sent text is no longer this card's to hold.
+    if (outcome.status === 'saved' || (outcome.status === 'failed' && outcome.queued)) {
       const now = detail.buffer(itemId, field);
       if (now?.text === sent) detail.clearBuffer(itemId, field);
-      else if (now) detail.setBuffer(itemId, field, { text: now.text, base: (confirmed()?.[field] ?? '') as string });
+      else if (now) detail.setBuffer(itemId, field, { text: now.text, base: (settled()?.[field] ?? '') as string });
     }
     return outcome;
   }
 
   return {
+    settled,
     save,
     flushText,
     /** Keep mine: re-send the user's change at the Planner's current revision. */

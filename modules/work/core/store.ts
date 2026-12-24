@@ -137,7 +137,7 @@ export interface WorkState {
   notices: Notice[];
   save: SaveState;
   lastSyncedAt: string | null;
-  /** A confirmed write could not read back its neighbours; the next poll refreshes even if the version is unchanged. */
+  /** A confirmed write left this view incomplete; the next poll refreshes even if the version is unchanged. */
   refreshDue?: boolean;
   connection: ConnectionState;
   /** Writes kept on this device, in the order they were made. Always empty with the offline queue off. */
@@ -438,7 +438,10 @@ export function createWorkStore(port: PlannerPort, options: WorkStoreOptions = {
     const known = confirmed.stateVersion;
     const replayed = 'replayed' in result && result.replayed;
     const stale = 'stale' in result && result.stale === true;
-    if (stale) set({ refreshDue: true });
+    // The answer skips changes made elsewhere, or may be out of date. The version alone would hide that once it is
+    // raised, so a refresh stays due until one succeeds.
+    const incomplete = replayed || stale || result.stateVersion !== known + 1;
+    if (incomplete) set({ refreshDue: true });
     // A replay carries the originally recorded items, which may be stale. Responses may arrive out of order, so an
     // older response still contributes each item at a newer revision than the one held, and the state version only
     // moves forward. A move renumbers neighbours without a new revision, so a newer response also keeps equal ones.
@@ -457,7 +460,7 @@ export function createWorkStore(port: PlannerPort, options: WorkStoreOptions = {
         set({ confirmed: { ...confirmed, items, stateVersion: Math.max(known, result.stateVersion), settings: newer && 'settings' in result ? result.settings : confirmed.settings } });
       }
     }
-    if (replayed || stale || result.stateVersion !== known + 1) void refresh();
+    if (incomplete) void refresh();
   }
 
   async function refresh(): Promise<boolean> {

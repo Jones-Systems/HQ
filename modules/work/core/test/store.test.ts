@@ -290,6 +290,18 @@ describe('unknown writes: no automatic retry; Check looks up, Apply is explicit 
 });
 
 describe('a confirmed write whose read-back fails', () => {
+  it('still fetches changes made elsewhere when the refresh after a write fails and a later write succeeds', async () => {
+    const { store, byTitle, device, otherRid, faults } = await setup();
+    await device.create({ title: 'From the phone', status: 'next' }, otherRid());
+    faults.readsUnavailable(true);
+    await store.patch(byTitle('A').id, { notes: 'mine' });
+    await vi.waitFor(() => expect(store.getState().connection.status).toBe('offline'));
+    faults.readsUnavailable(false);
+    expect((await store.undo()).status).toBe('undone');
+    await store.poll();
+    expect(store.getState().confirmed!.items.map((item) => item.title)).toContain('From the phone');
+  });
+
   it('stays saved, is never re-sent, and the next poll refreshes even at the same version', async () => {
     const now = clock();
     const fixture = createFixturePlanner({ now, newId: counter('item'), features: [REPLAY_FEATURE] });
