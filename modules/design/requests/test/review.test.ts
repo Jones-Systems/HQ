@@ -2,7 +2,6 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { ClaimId } from '../src/contract.ts';
 import { linkOf } from '../src/draft.ts';
-import { exportRequests } from '../src/export.ts';
 import { canonicalBytes, digestOf } from '../src/jcs.ts';
 import { reviewCandidate } from '../src/review.ts';
 import { candidate, env, evidence, readyDraft, source } from './fixtures.ts';
@@ -160,11 +159,6 @@ test('the checked input stays private and a missing or corrupted binding cannot 
   e.storage.readDocument = read;
   const snapshot = await e.store.open(requestId);
   assert.deepEqual(snapshot.draftBytes, pending);
-  const exported = await exportRequests([snapshot], e.storage, e.clock.now());
-  const text = new TextDecoder().decode(exported.bytes);
-  assert.equal(text.includes('Private pre-revision edit'), false);
-  assert.equal(text.includes(fingerprint.slice('sha256:'.length)), false);
-  assert.deepEqual(exported.bundle.requests[0]!.reviews, [event]);
 });
 
 test('Revise will neither retry a refused save nor append a decision after an uncertain save', async () => {

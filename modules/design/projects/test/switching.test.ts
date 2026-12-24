@@ -4,8 +4,8 @@ import { createProjectsController } from '../src/controller.ts';
 import { addView, stableStringify } from '../src/content.ts';
 import { createProvisionalLocalRegistry } from '../src/registry.ts';
 import { contentKey } from '../src/repository.ts';
-import { exportSessionMemory, importSessionMemory, memoryFor, parseDestination, toDestination } from '../src/session.ts';
-import { projectId, versionId, viewId } from '../src/ids.ts';
+import { memoryFor, parseDestination, toDestination } from '../src/session.ts';
+import { projectId, viewId } from '../src/ids.ts';
 import type { CatalogReadPort, ProjectRegistryPort } from '../src/contract.ts';
 import {
   createFakeCatalog, createFakeClock, createFakeThumbnailPort, createSpyStorage, seedSyntheticWorkspace, sequentialIds, syntheticCatalogEntry,
@@ -202,25 +202,11 @@ describe('project switching', () => {
   });
 });
 
-describe('session memory and destinations', () => {
+describe('destinations', () => {
   test('destinations round-trip and unknown destinations are ignored', () => {
     assert.deepEqual(parseDestination('projects'), { screen: 'gallery' });
     assert.deepEqual(parseDestination(`projects/${encodeURIComponent('a/b c')}`), { screen: 'project', projectId: 'a/b c' });
     assert.equal(parseDestination('requests/123'), null);
     assert.equal(parseDestination('projects/%E0%A4%A'), null);
-  });
-
-  test('exported memory restores per-project selection, filters and scroll', async () => {
-    const { controller, seeded } = await setup();
-    const A = seeded.projectIds[0]!;
-    controller.openProject(A);
-    controller.select(viewId('fake-view-1-1'), versionId('fake-version-1-1-1'));
-    controller.setDetailFilters({ kinds: ['page', 'screen'] });
-    controller.setDetailScroll(3, 210);
-    controller.setGalleryFilters({ freshness: ['stale'] });
-    const restored = importSessionMemory(JSON.parse(JSON.stringify(exportSessionMemory(controller.getSnapshot().session))));
-    assert.deepEqual(memoryFor(restored, A), memoryFor(controller.getSnapshot().session, A));
-    assert.deepEqual(restored.gallery.filters.freshness, ['stale']);
-    assert.equal(restored.screen, 'gallery', 'restoring memory does not reopen or submit anything');
   });
 });

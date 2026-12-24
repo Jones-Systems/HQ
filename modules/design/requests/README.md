@@ -27,7 +27,8 @@ Task `spec.hq-design#task.requests.001`, checks `spec.hq-design#test.requests.00
   slot. Accept, revise, defer and reject are appended events. Revise starts a new draft
   linked to the reviewed packet. It keeps all original evidence and adds the
   candidate's evidence.
-- **Export** (`hq.design.requests-export/v1`) includes frozen packets, review
+- **Export** (`hq.design.requests-export/v1`, built by
+  [`app/storage/export.ts`](../app/storage/export.ts)) includes frozen packets, review
   events, reviewed candidates and the selected image bytes. It reports every
   omitted store: drafts, draft history, unselected attachments, cache, send
   records and handoff statuses.

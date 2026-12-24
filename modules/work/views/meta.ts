@@ -16,21 +16,8 @@ export const WORK_VIEWS = [
   { id: 'archive', label: 'Archive', key: '7' },
 ] as const;
 
-/** Work boards. "lists" is kept as an alias destination for By date (RV-5). */
-export const WORK_BOARDS = [
-  { id: 'status', label: 'Status board' },
-  { id: 'by-date', label: 'By date', aliases: ['lists'] },
-  { id: 'week', label: 'Weekly plan' },
-] as const;
-
-/** RV-7 working default: Work's home is the Board. */
-export const WORK_HOME_VIEW = 'board';
-
 /** RV-7: Planner items carry no project, so Work shows all planning and says so. */
 export const PROJECT_NOTE = "Planner items aren't project-scoped · showing all planning";
-
-/** Shown in every toast: a planning write is local planning data and never starts anything. */
-export const NO_RUN_NOTE = 'Planning change only · no run started';
 
 /** Where a view link may lead. Navigation only; it never writes or executes. */
 export type WorkDestination =

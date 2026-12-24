@@ -7,9 +7,8 @@
  * submit anything.
  */
 import { DEFAULT_GALLERY_FILTERS, type GalleryFilters } from './gallery.ts';
-import { VIEW_KINDS, type ViewKind } from './content.ts';
-import { parseHostId, parseProjectId, parseVersionId, parseViewId, type HostId, type ProjectId, type VersionId, type ViewId } from './ids.ts';
-import { FRESHNESS_STATUSES } from './contract.ts';
+import type { ViewKind } from './content.ts';
+import { parseProjectId, type ProjectId, type VersionId, type ViewId } from './ids.ts';
 
 export interface DetailFilters {
   readonly query: string;
@@ -116,62 +115,4 @@ export function parseDestination(destination: string): { readonly screen: 'galle
   try { decoded = decodeURIComponent(match[1]!); } catch { return null; }
   const project = parseProjectId(decoded);
   return project ? { screen: 'project', projectId: project } : null;
-}
-
-// ----------------------------------------------- memory snapshot (optional)
-
-export const SESSION_MEMORY_SCHEMA = 'hq.design.projects.session-memory/v1';
-
-/** Serializable UI memory for root to persist wherever it keeps shell UI state. */
-export function exportSessionMemory(state: SessionState): unknown {
-  return JSON.parse(JSON.stringify({ schema: SESSION_MEMORY_SCHEMA, gallery: state.gallery, memory: state.memory }));
-}
-
-function parseMemory(value: unknown): ProjectMemory | null {
-  if (typeof value !== 'object' || value === null) return null;
-  const item = value as Record<string, unknown>;
-  const selection = item.selection as Record<string, unknown> | undefined;
-  const filters = item.filters as Record<string, unknown> | undefined;
-  const scroll = item.scroll as Record<string, unknown> | undefined;
-  if (!selection || !filters || !scroll || typeof filters.query !== 'string' || !Array.isArray(filters.kinds)
-    || !Array.isArray(item.collapsedViews) || typeof scroll.x !== 'number' || typeof scroll.y !== 'number') return null;
-  const viewId = selection.viewId === null ? null : parseViewId(selection.viewId);
-  const versionId = selection.versionId === null ? null : parseVersionId(selection.versionId);
-  if ((selection.viewId !== null && !viewId) || (selection.versionId !== null && !versionId)) return null;
-  const kinds = filters.kinds.filter((kind): kind is ViewKind => VIEW_KINDS.some((known) => known === kind));
-  const collapsedViews = item.collapsedViews.map(parseViewId).filter((id): id is ViewId => id !== null);
-  return { selection: { viewId, versionId }, filters: { query: filters.query, kinds }, collapsedViews, scroll: { x: finiteScroll(scroll.x), y: finiteScroll(scroll.y) } };
-}
-
-/** Restores memory leniently: unknown entries are dropped, never repaired into a different meaning. */
-export function importSessionMemory(value: unknown): SessionState {
-  if (typeof value !== 'object' || value === null || (value as Record<string, unknown>).schema !== SESSION_MEMORY_SCHEMA) return INITIAL_SESSION;
-  const record = value as Record<string, unknown>;
-  const memory: Record<string, ProjectMemory> = {};
-  if (typeof record.memory === 'object' && record.memory !== null) {
-    for (const [key, item] of Object.entries(record.memory)) {
-      const project = parseProjectId(key);
-      const parsed = parseMemory(item);
-      if (project && parsed) memory[project] = parsed;
-    }
-  }
-  const gallery = record.gallery as Record<string, unknown> | undefined;
-  const filters = gallery?.filters as Record<string, unknown> | undefined;
-  const restored: GalleryFilters = filters ? {
-    query: typeof filters.query === 'string' ? filters.query : '',
-    origin: filters.origin === 'workspace' || filters.origin === 'source' ? filters.origin : 'all',
-    hosts: Array.isArray(filters.hosts) ? filters.hosts.map(parseHostId).filter((id): id is HostId => id !== null) : [],
-    freshness: Array.isArray(filters.freshness) ? FRESHNESS_STATUSES.filter((status) => (filters.freshness as unknown[]).includes(status)) : [],
-    sort: filters.sort === 'recent' ? 'recent' : 'name',
-    groupBy: filters.groupBy === 'none' || filters.groupBy === 'host' || filters.groupBy === 'freshness' ? filters.groupBy : 'origin',
-  } : DEFAULT_GALLERY_FILTERS;
-  return {
-    ...INITIAL_SESSION,
-    gallery: {
-      filters: restored,
-      collapsedGroups: Array.isArray(gallery?.collapsedGroups) ? gallery.collapsedGroups.filter((key): key is string => typeof key === 'string') : [],
-      scroll: typeof gallery?.scroll === 'number' ? finiteScroll(gallery.scroll) : 0,
-    },
-    memory,
-  };
 }

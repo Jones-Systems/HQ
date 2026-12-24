@@ -1,40 +1,11 @@
 // Shared presentational pieces. Everything user-visible is a React text child.
 
-import { createElement as h, useEffect, type ReactElement, type ReactNode } from 'react';
-import { pageKeyId, type PageKey, type WikiError } from '../../contract/src/index.ts';
+import { createElement as h, useEffect, type ReactElement } from 'react';
+import { pageKeyId, type PageKey } from '../../contract/src/index.ts';
 import type { ViewCtx } from './context.ts';
-import { describeError, namespaceLabel, pageName } from './format.ts';
-import { useResource, type Loaded } from './load.ts';
+import { namespaceLabel, pageName } from './format.ts';
+import { useResource } from './load.ts';
 import { pageResource } from './resources.ts';
-
-export function Loading(props: { readonly what: string }): ReactElement {
-  return h('p', { className: 'wiki-loading', role: 'status', 'data-state': 'loading' }, `Loading ${props.what}…`);
-}
-
-export function ErrorPanel(props: { readonly error: WikiError; readonly what: string }): ReactElement {
-  const text = describeError(props.error);
-  return h(
-    'div',
-    { className: 'wiki-error', role: 'alert', 'data-state': 'error', 'data-code': props.error.code, 'data-reason': props.error.reason },
-    h('strong', { className: 'wiki-error-title' }, text.title),
-    h('p', { className: 'wiki-error-detail' }, `${text.detail} (${props.what})`),
-    h('p', { className: 'wiki-error-message' }, props.error.message),
-    h('p', { className: 'wiki-error-code' }, `${props.error.code} · ${props.error.reason}`),
-  );
-}
-
-/** Loading / error / content for one request. `idle` (null) renders nothing. */
-export function Async<T>(props: {
-  readonly loaded: Loaded<T> | null;
-  readonly what: string;
-  readonly children: (value: T) => ReactNode;
-}): ReactElement | null {
-  const { loaded } = props;
-  if (loaded === null) return null;
-  if (loaded.status === 'loading') return h(Loading, { what: props.what });
-  if (loaded.status === 'error') return h(ErrorPanel, { error: loaded.error, what: props.what });
-  return h('div', { className: 'wiki-ready', 'data-state': 'ready' }, props.children(loaded.value));
-}
 
 export function NamespaceBadge(props: { readonly namespace: string }): ReactElement {
   return h('span', { className: 'wiki-ns', 'data-namespace': props.namespace }, namespaceLabel(props.namespace));

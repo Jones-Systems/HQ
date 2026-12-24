@@ -30,7 +30,7 @@ The scheme comes from `<html data-theme="light|dark">`, which T0's shell already
 
 | Export | What it is |
 | --- | --- |
-| Tokens | `src/tokens/hq-tokens.{css,json}` and `t0-bridge.css` match `docs/design/hq-visual-system/tokens/`. The current palette follows Design's cool neutrals and blue accent. Keep both copies synchronized when regenerating; `test/tokens.test.ts` checks equality and generated provenance. |
+| Tokens | `src/tokens/hq-tokens.{css,json}` match `docs/design/hq-visual-system/tokens/`. The current palette follows Design's cool neutrals and blue accent. Keep both copies synchronized when regenerating; `test/tokens.test.ts` checks equality and generated provenance. |
 | `tokens.ts` | Token names only (`HQ_COLOR_ROLES`, `HQ_ELEVATION_TOKENS`, `HQ_TOKEN_NAMES`, …): 89 colour roles, 4 artwork invariants, and type, space, radius, size, motion, layer, component and shadow roles; token groups for elevation, layout, waiting delays, compact density and more contrast; and `HQ_HUES`, the ten category hues (`hue-*` and an 18% `hue-*-soft`, derived per palette preset by `deriveHue`). Values live only in the CSS. |
 | `contrast.ts` | `contrastRows(tokens)` recomputes the 226 contrast pairs from the JSON source (WCAG 2.x, translucent roles composited), plus `contrastRatio`, `parseColor`, `composite` and `resolveRole`. |
 | `Button`, `IconButton` | Primary, secondary, ghost, danger and danger-ghost variants (danger-ghost: transparent with danger text, for a destructive action that already asks for confirmation or can be undone); `busy` shows a spinner and a verb in progress and ignores activation. `IconButton` requires a text `label`. Both default to `type="button"`. |

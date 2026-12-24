@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { Topic, WikiError } from '../../contract/src/index.ts';
-import { describeDestination, HOME, pageDestination, resolveDestination, searchDestination, topicsDestination } from '../src/destinations.ts';
+import { HOME, pageDestination, resolveDestination, searchDestination, topicsDestination } from '../src/destinations.ts';
 import { describeError, excerpt, NAMESPACE_LABELS, namespaceLabel } from '../src/format.ts';
 import { currentEntry, initialNav, MAX_HISTORY, navReducer, shellRequestFor, type NavAction, type NavState } from '../src/history.ts';
 import { buildTopicTree, type TopicNode } from '../src/topic-tree.ts';
@@ -43,8 +43,6 @@ test('notice excerpts are bounded and control-free', () => {
   assert.equal(Array.from(long).length, 81);
   const resolved = resolveDestination(`bad\u0007${'y'.repeat(300)}`);
   assert.ok(resolved.view === 'home' && resolved.notice !== null && !/[\u0000-\u001f]/u.test(resolved.notice.excerpt));
-  assert.equal(describeDestination('page/bl/a.md'), 'Page · bl/a.md');
-  assert.equal(describeDestination('bogus'), 'Home (unrecognised destination)');
 });
 
 test('every error code has its own plain-language heading', () => {

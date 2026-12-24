@@ -3,7 +3,8 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { PLANNER_PORT_KEYS, type Filters } from '../../core';
 import { pendingWord } from '../env';
-import { NO_RUN_NOTE, PLANNING_VIEW_IDS, PROJECT_NOTE, WORK_BOARDS, WORK_HOME_VIEW, WORK_VIEWS } from '../meta';
+import { PLANNING_ONLY_META } from '../../board/feedback';
+import { PLANNING_VIEW_IDS, PROJECT_NOTE, WORK_VIEWS } from '../meta';
 import { lastWrite, setup } from './harness';
 
 // Every view renders the synthetic fixture with the not-project-scoped note,
@@ -300,7 +301,7 @@ describe('view behaviour', () => {
     const { rec, container } = await setup({ view: 'timeline' });
     fireEvent.keyDown(screen.getByLabelText(/^Tune up the old bicycle, horizon /), { key: 'ArrowUp', altKey: true });
     await waitFor(() => expect(screen.getAllByRole('button', { name: 'Undo' })).toHaveLength(1));
-    expect(screen.getByText(NO_RUN_NOTE)).toBeTruthy();
+    expect(screen.getByText(PLANNING_ONLY_META)).toBeTruthy();
     fireEvent.keyDown(container.querySelector('.wv')!, { key: 'z', ctrlKey: true });
     await waitFor(() => expect(rec.writes()).toHaveLength(2));
     expect(lastWrite(rec)!.args.slice(0, 3)).toEqual(['ex-bike', 2, { horizon: 'someday' }]);
@@ -349,9 +350,7 @@ describe('zero execution', () => {
     expect(navigate).toHaveBeenCalledWith({ view: 'review' });
   });
 
-  it('records the Work navigation defaults: Board is home, By date keeps its Lists alias', () => {
-    expect(WORK_HOME_VIEW).toBe('board');
+  it('lists the Work views in Planner order with their number keys', () => {
     expect(WORK_VIEWS.map((v) => `${v.key}:${v.label}`)).toEqual(['1:Glance', '2:Board', '3:List', '4:Calendar', '5:Timeline', '6:Review', '7:Archive']);
-    expect(WORK_BOARDS.find((b) => b.id === 'by-date')).toMatchObject({ label: 'By date', aliases: ['lists'] });
   });
 });

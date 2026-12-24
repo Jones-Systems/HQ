@@ -2,7 +2,6 @@
 
 // Loading the kit loads the tokens and the class-scoped component styles. The tokens declare only `--hq-*`
 // custom properties, `color-scheme` on `:root` / `[data-theme]`, and the RS-2 `[data-hq-content]` well rules.
-// `tokens/t0-bridge.css` is deliberately not loaded here: it redefines T0 shell names and is the shell owner's.
 import './tokens/hq-tokens.css';
 import './components/hq-ui.css';
 import './components/controls.css';
@@ -26,5 +25,4 @@ export { REFERENCE_MAX_AGE_MS } from './references/freshness';
 
 export { TimeGrid, CALENDAR_DEFAULT_BLOCK_MINUTES, type TimeGridProps } from './calendar/TimeGrid';
 export { calendarGridSnap, calendarInitialMinute, calendarOverlaps, calendarZonedParts, CALENDAR_HOUR_HEIGHT, layoutCalendarEvents, type CalendarGridEvent, type CalendarGridPosition } from './calendar/geometry';
-export * from './panel';
 export * from './nav';

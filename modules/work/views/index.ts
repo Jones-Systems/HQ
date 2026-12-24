@@ -5,10 +5,10 @@
 import '../theme';
 import './views-base.css';
 
-export { PlanningViews, failureText, type PlanningViewsProps } from './PlanningViews';
+export { PlanningViews, type PlanningViewsProps } from './PlanningViews';
 export type { ViewLinks } from './env';
 export {
-  NO_RUN_NOTE, PLANNING_VIEW_IDS, PROJECT_NOTE, WORK_BOARDS, WORK_HOME_VIEW, WORK_VIEWS,
+  PLANNING_VIEW_IDS, PROJECT_NOTE, WORK_VIEWS,
   type PlanningViewId, type WorkDestination,
 } from './meta';
 export {

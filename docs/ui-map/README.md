@@ -48,7 +48,7 @@ First identify the host. [Desktop navigation](navigation.md) owns the shared rai
 | [Design routes and hosted chrome](design-chrome.md) | Rail, Quick Open, saved selection, layout and item destinations | Route precedence, session state and standalone controls |
 | [Interactive controls](design-chrome-interactive.md) | Projects or Flows → pair, preview, mark, mock up and prepare an unsent request | Desktop prerequisites and historical observations |
 | [Shared disclosure navigation](navigation.md) | Desktop rail, narrow Navigation and kit exports | Mounted consumers and independent kit variants |
-| [Shared panels](panels.md) | Settings, Design, shell splitters and separate kit fixtures | Ownership and unverified layouts |
+| [Panels](panels.md) | Settings, Design and shell splitters | Ownership and unverified layouts |
 | [Work presentation](work.md) | Board, Weekly plan, Calendar, Design review, capture and recovery | Planning effects and earlier fixture observations |
 | [Social calendar and empty state](social-calendar.md) | Calendar to Library, planning and recovery dialogs | Capability checks and earlier fixture observations |
 | [Settings appearance](settings-appearance.md) | Appearance, preset picker, dark and light overrides | Selection, contrast and reset |
@@ -159,7 +159,7 @@ Native Electron and real-store/preload journeys remain unverified here.
 
 ## Shared consumers
 
-- The [desktop rail](navigation.md) uses shared disclosure navigation. Settings owns its own panels. The [panel map](panels.md) distinguishes those controls from kit exports and the Design inspector.
+- The [desktop rail](navigation.md) uses shared disclosure navigation. Settings owns its own panels. The [panel map](panels.md) distinguishes those controls from the Design inspector.
 - [SecondaryPanel](../../modules/design/ui/src/secondary-panels.tsx) serves [graph subject details](../../modules/design/references/ui/ReferenceGraphView.tsx) and the [Canvas fallback](../../modules/design/canvas/src/view/CanvasWorkspace.tsx) when the inspector slot is absent. The library and flow lightboxes use [ScreenViewer](../../modules/design/references/ui/ScreenViewer.tsx).
 - The [shared time grid](surfaces-shell.md#shared-time-grid) has separate Work and Social save paths. [Reference return](surfaces-shell.md#return-pill-and-reference-navigation) belongs to the shell. A check of one consumer leaves the others unverified.
 
