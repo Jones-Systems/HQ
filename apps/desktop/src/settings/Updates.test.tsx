@@ -323,6 +323,22 @@ it('confirms a finished check with a toast that names the version', async () => 
   await waitFor(() => expect(store.getSnapshot()).toEqual([expect.objectContaining({ tone: 'success', title: 'HQ 1.1.0 is available' })]));
 });
 
+it('does not say there is no update when the check finds the one already downloaded', async () => {
+  const fixture = bridge(status({ phase: 'ready', candidate }));
+  const store = renderWithToasts(fixture.port);
+  await screen.findByText('Version 1.0.0');
+  fireEvent.click(screen.getByRole('button', { name: 'Check for updates' }));
+  await waitFor(() => expect(store.getSnapshot()).toEqual([expect.objectContaining({ title: 'HQ 1.1.0 is ready to install' })]));
+});
+
+it('says a finished download is ready instead of saying it started', async () => {
+  const fixture = bridge(status({ phase: 'available', candidate }));
+  fixture.port.download.mockResolvedValue(success(status({ phase: 'ready', candidate })));
+  const store = renderWithToasts(fixture.port);
+  fireEvent.click(await screen.findByRole('button', { name: 'Download update' }));
+  await waitFor(() => expect(store.getSnapshot()).toEqual([expect.objectContaining({ title: 'HQ 1.1.0 is ready to install' })]));
+});
+
 it('reports a failed check once, in the panel, with what happened and a Retry that repeats only the check', async () => {
   const fixture = bridge();
   fixture.port.check.mockResolvedValueOnce({ ok: false, code: 'network', status: status() });

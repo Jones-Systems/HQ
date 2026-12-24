@@ -97,9 +97,12 @@ export function createUpdateHost(options: UpdateHostOptions) {
     if (object(value) && value.code === 'ENOSPC') return 'space';
     return 'integrity';
   }
+  /** Where the known update stands when nothing is running. */
+  function restingPhase(): UpdateStatus['phase'] { return prepared ? 'ready' : candidate ? 'available' : 'idle'; }
   function fail(code: UpdateErrorCode): UpdateResult {
     error = { code, message: messages[code] };
-    phase = code === 'recovery-required' ? 'held' : 'error';
+    // A failed action does not undo an update already found or prepared: it stays usable beside the error.
+    phase = code === 'recovery-required' ? 'held' : candidate && !initializationFailed ? restingPhase() : 'error';
     progress = null;
     emit();
     return result(code);
@@ -142,9 +145,10 @@ export function createUpdateHost(options: UpdateHostOptions) {
       if (value.candidate !== null) {
         if (!closed(value.candidate, ['candidateId', 'manifest', 'manifestHash', 'archiveURL', 'bundle'])) throw new UpdateFailure('integrity');
         const manifest = contract.validateManifest(value.candidate.manifest);
+        // An update saved before this build was installed is spent, whether or not this build could have taken it.
+        if (manifest.buildSequence <= installed!.buildSequence) return;
         checkCompatibility(manifest, installed!, record!, architecture as UpdateArchitecture);
         if (typeof value.candidate.manifestHash !== 'string' || !/^[a-f0-9]{64}$/.test(value.candidate.manifestHash) || value.candidate.candidateId !== contract.candidateId(manifest) || value.candidate.archiveURL !== `${REPOSITORY_URL}/releases/download/${encodeURIComponent(manifest.releaseTag)}/${manifest.archive.name}`) throw new UpdateFailure('integrity');
-        if (manifest.buildSequence <= installed!.buildSequence) return;
         candidate = { ...value.candidate, manifest } as unknown as DiscoveredCandidate;
       }
       if (value.prepared !== null) {
@@ -171,7 +175,7 @@ export function createUpdateHost(options: UpdateHostOptions) {
       } catch (value) {
         const code = controller.signal.aborted ? controller.signal.reason instanceof UpdateFailure ? controller.signal.reason.code : 'cancelled' : failureCode(value);
         if (kind === 'check') failures++;
-        if (code === 'cancelled') { phase = prepared ? 'ready' : candidate ? 'available' : 'idle'; progress = null; error = null; emit(); return result('cancelled'); }
+        if (code === 'cancelled') { phase = restingPhase(); progress = null; error = null; emit(); return result('cancelled'); }
         return fail(code);
       } finally {
         clock.clearTimeout(deadline);
@@ -224,7 +228,7 @@ export function createUpdateHost(options: UpdateHostOptions) {
       if (prepared && found?.candidateId !== prepared.candidateId) { await storage!.discard(prepared); prepared = null; }
       candidate = found; lastCheckedAt = new Date(clock.now()).toISOString(); failures = 0;
       await persist();
-      phase = prepared ? 'ready' : candidate ? 'available' : 'idle'; emit();
+      phase = restingPhase(); emit();
     });
     if (!candidate || (params as { candidateId: string }).candidateId !== candidate.candidateId) return result('stale-candidate');
     if (route === 'download') {
@@ -247,7 +251,12 @@ export function createUpdateHost(options: UpdateHostOptions) {
       if (!prepared) return result('invalid');
       const selected = prepared, discovered = candidate;
       return run('schedule', async signal => {
-        await storage!.validatePrepared(selected, discovered, signal);
+        try { await storage!.validatePrepared(selected, discovered, signal); }
+        catch (value) {
+          // A damaged copy never becomes valid again; drop it so the update can be downloaded afresh.
+          if (!signal.aborted && failureCode(value) === 'integrity') { await storage!.discard(selected); prepared = null; await persist(); }
+          throw value;
+        }
         if (signal.aborted) throw signal.reason;
         try {
           await options.schedule(selected);

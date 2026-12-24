@@ -119,3 +119,27 @@ it('holds ambiguous scheduling failures instead of blindly scheduling again', as
   expect(await f.host.call('schedule', { candidateId: f.selected.candidateId })).toMatchObject({ ok: false, code: 'recovery-required' });
   expect(f.schedule).toHaveBeenCalledOnce();
 });
+it('keeps a verified download installable after a later check cannot reach the service', async () => {
+  const f = fixture();
+  await f.host.call('check', {}); await f.host.call('download', { candidateId: f.selected.candidateId });
+  f.discover.mockRejectedValueOnce(new UpdateFailure('network'));
+  expect(await f.host.call('check', {})).toMatchObject({ ok: false, code: 'network', status: { phase: 'ready', error: { code: 'network' } } });
+  expect(await f.host.call('schedule', { candidateId: f.selected.candidateId })).toMatchObject({ ok: true, status: { phase: 'scheduled', error: null } });
+});
+it('offers the download again after a prepared copy no longer passes validation', async () => {
+  const f = fixture();
+  await f.host.call('check', {}); await f.host.call('download', { candidateId: f.selected.candidateId });
+  f.storage.validatePrepared.mockRejectedValueOnce(Object.assign(Error('missing'), { code: 'ENOENT' }));
+  expect(await f.host.call('schedule', { candidateId: f.selected.candidateId })).toMatchObject({ ok: false, code: 'integrity', status: { phase: 'available' } });
+  expect(f.storage.discard).toHaveBeenCalledOnce(); expect(f.schedule).not.toHaveBeenCalled();
+  expect(await f.host.call('download', { candidateId: f.selected.candidateId })).toMatchObject({ ok: true, status: { phase: 'ready' } });
+  expect(f.storage.prepare).toHaveBeenCalledTimes(2);
+});
+it('starts normally when a signed build was installed over a saved unsigned update', async () => {
+  const f = fixture();
+  await f.host.call('check', {});
+  const signed = { ...installed(), buildSequence: 3, signingPolicy: { schemaVersion: 1, mode: 'developer-id', teamId: '2CUPSQS986', identifier: 'org.jones-systems.hq.local', hardenedRuntime: true, secureTimestamp: true, notarized: true, stapled: true } } as const;
+  const upgraded = createUpdateHost({ installed: signed, record: { ...f.record, installed: signed }, schedule: f.schedule, cancelScheduled: f.cancelScheduled, platform: 'darwin', architecture: 'arm64', adapters: { storage: f.storage, discover: f.discover, clock: f.clock } });
+  hosts.push(upgraded);
+  expect(await upgraded.call('status', {})).toMatchObject({ ok: true, status: { phase: 'idle', candidate: null, error: null } });
+});

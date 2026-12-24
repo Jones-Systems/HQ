@@ -178,7 +178,9 @@ export function Updates({ port = window.hqUpdates, headingId }: { port?: Updates
         if (result.code === 'cancelled') toast.info('Download cancelled', { description: 'No installation was scheduled.' });
       } else if (result.ok && intent === latestIntent.current) {
         const candidate = result.status.candidate;
-        if (action === 'check') toast.success(result.status.phase === 'available' && candidate ? `HQ ${candidate.version} is available` : 'No update available');
+        // A download answers once it is verified, so both a check and a download can end with an update ready to install.
+        if (candidate && result.status.phase === 'ready' && (action === 'check' || action === 'download')) toast.success(`HQ ${candidate.version} is ready to install`);
+        else if (action === 'check') toast.success(candidate ? `HQ ${candidate.version} is available` : 'No update available');
         else if (DONE_TOASTS[action]) toast.success(DONE_TOASTS[action]!.title, DONE_TOASTS[action]!.description ? { description: DONE_TOASTS[action]!.description! } : {});
       }
     } catch {
