@@ -21,12 +21,10 @@ const configs = [
   ['modules/design/taste/vitest.config.ts', 'design-taste'],
   ['modules/design/ui/vitest.config.ts', 'design-ui'],
   ['modules/design/preview/vite.config.ts', 'design-preview'],
-  ['modules/design/canvas/harness/vite.config.ts', 'design-canvas-harness'],
   ['modules/design/compare/demo/vite.config.ts', 'design-compare-demo'],
   ['modules/design/components/harness/vite.config.ts', 'design-components-harness'],
   ['modules/design/projects/harness/vite.config.ts', 'design-projects-harness'],
   ['modules/design/references/harness/vite.config.ts', 'design-references-harness'],
-  ['modules/design/requests/harness/vite.config.ts', 'design-requests-harness'],
   ['modules/design/taste/preview/vite.config.ts', 'design-taste-preview'],
   ['modules/design/ui/harness/vite.config.ts', 'design-ui-harness'],
 ];

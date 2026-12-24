@@ -108,5 +108,3 @@ New, found while building (at the severity I would assign; none implemented):
    supply exactly the seven `WikiService` methods and keep refresh host-only. Existing shell destinations must
    migrate so that `home` maps to the Wiki home. The shell's 512-character destination cap is the P2 above.
 6. **Browser/mounted evidence** for the shell, Electron and installed app remains a separate effect.
-7. The harness (`harness/`) is cone-local and not part of any root build; it needs the root's hoisted `vite`,
-   `react` and `react-dom`.

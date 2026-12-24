@@ -8,8 +8,6 @@ The section has three parts:
 - **React view** (`src/view/index.ts` and `src/view/canvas.css`). `CanvasWorkspace` combines the `Toolbar`, `CanvasView`, the `Inspector` and the save state. `useCanvasDocument` loads the arrangement and autosaves it.
 - **Labelled fakes** (`src/fakes.ts`). These are an in-memory storage port, a synthetic provider and sequential IDs, each marked `FAKE`. The model entry does not export them.
 
-`harness/` is a removable review page that runs on the fakes. The product never imports it.
-
 ## Invariants
 
 - **Canvas edits write only the arrangement record.** That record is `hq.design.canvas-arrangement/v1` under `workspace` key `design.canvas.arrangement.v1/<canvasId>`. A placement's `ref` (`providerId`, `entityId`, `revision`) is copied when the placement is created and no operation changes it. Providers are read-only from the canvas's side: it calls only `describe`, `list` and `subscribe`.
@@ -71,4 +69,4 @@ npx vitest run --config modules/design/canvas/vitest.config.ts
 npx tsc -p modules/design/canvas/tsconfig.json
 ```
 
-The node tests are geometry, reducer and stylesheet checks. The vitest checks are React server-render markup checks, plus DOM checks (happy-dom) for the toolbar and the camera motion. Neither proves rendered layout or that a browser animates the camera. Rendered browser-mode geometry needs a real browser (`harness/`). Native Electron capture and installed-runtime behavior are not covered here.
+The node tests are geometry, reducer and stylesheet checks. The vitest checks are React server-render markup checks, plus DOM checks (happy-dom) for the toolbar and the camera motion. Neither proves rendered layout or that a browser animates the camera. Rendered browser-mode geometry needs a real browser. Native Electron capture and installed-runtime behavior are not covered here.

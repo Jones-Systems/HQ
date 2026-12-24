@@ -1,7 +1,7 @@
-import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { ToastViewport, useToast, type ToastDismissReason, type ToastInput } from '@hq/ui';
 import type { Notice, WorkState, WorkStore } from '../core';
-import { isTyping, undoFromToast, undoLatest, UNCONFIRMED_TOAST } from './actions';
+import { undoFromToast, UNCONFIRMED_TOAST } from './actions';
 import { PLANNING_ONLY_META, useFeedback, type Feedback, type WorkToast } from './feedback';
 import './feedback.css';
 
@@ -10,7 +10,7 @@ export const UNDO_LABEL = 'Undo';
 export const CHECK_LABEL = 'Check';
 
 /**
- * True when no toast viewport exists in the document: a component test, the evidence harness or a standalone views
+ * True when no toast viewport exists in the document: a component test or a standalone views
  * host. The shell mounts the one real viewport, so inside the app this stays false and Work adds nothing of its own.
  */
 function useNeedsViewport(): boolean {
@@ -135,20 +135,4 @@ function feedbackInput(item: WorkToast, canUndo: boolean, handlers: Handlers): T
     tone: item.undoId === undefined ? 'info' : 'success',
     ...(canUndo ? { action: { label: UNDO_LABEL, keyshortcuts: 'Control+Z Meta+Z', onAction: handlers.undo } } : {}),
   };
-}
-
-/** Ctrl/⌘+Z inside the Work surface undoes the newest entry; ignored while typing (RV-1, RW-8). */
-export function useUndoShortcut(root: RefObject<HTMLElement | null>, store: WorkStore, feedback: Feedback): void {
-  useEffect(() => {
-    const element = root.current;
-    if (!element) return;
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (!(event.ctrlKey || event.metaKey) || event.shiftKey || event.altKey || event.key.toLowerCase() !== 'z') return;
-      if (isTyping(event.target)) return;
-      event.preventDefault();
-      void undoLatest(store, feedback);
-    };
-    element.addEventListener('keydown', onKeyDown);
-    return () => element.removeEventListener('keydown', onKeyDown);
-  }, [root, store, feedback]);
 }

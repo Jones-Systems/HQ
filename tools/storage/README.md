@@ -23,8 +23,8 @@ compare, components, references, requests, taste and ui use separate
 Vite config uses `.t3/cache/design-preview`. Each resolves from its own config
 URL. The Design matrix consumes these configs without a workflow change.
 
-The eight Vite configs under
-`modules/design/{canvas/harness,compare/demo,components/harness,projects/harness,references/harness,requests/harness,taste/preview,ui/harness}/`
+The six Vite configs under
+`modules/design/{compare/demo,components/harness,projects/harness,references/harness,taste/preview,ui/harness}/`
 use separate `.t3/cache/design-<section>-<harness|demo|preview>` destinations,
 resolved from each config's URL. Their dev servers remain unadmitted producers:
 this is placement only, with no admission, quota or cleanup.

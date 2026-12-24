@@ -11,4 +11,4 @@ export {
 export { dateChip, DateChip, ItemChips, KindIcon, stepProgress, type DateChipModel } from './parts';
 export { DEFAULT_COLLAPSED, PROJECT_SCOPE_NOTE, StatusBoard, type StatusBoardProps } from './StatusBoard';
 export { describeWrite, Freshness, OFFLINE_BANNER, POSSIBLY_SAVED_NOTE, SaveState, SyncBanners } from './SyncStatus';
-export { useUndoShortcut, WorkToasts } from './WorkToasts';
+export { WorkToasts } from './WorkToasts';
