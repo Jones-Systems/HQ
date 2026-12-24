@@ -3,10 +3,11 @@ import { vi } from 'vitest';
 import { STATUS_IDS, useWorkState, type Status, type WorkStore } from '../../core';
 import { createDraftStore, DraftsPanel, QuickCapture, useCaptureShortcut, type DraftStore } from '../../capture';
 import { CardDetail, createDetailState, type DetailState } from '../../detail';
+import { workUndoHandler } from '../../nav/undo';
 import type { Feedback } from '../feedback';
 import { StatusBoard } from '../StatusBoard';
 import { SyncBanners } from '../SyncStatus';
-import { useUndoShortcut, WorkToasts } from '../WorkToasts';
+import { WorkToasts } from '../WorkToasts';
 import { fixedNow } from './fixtures';
 
 // A minimal Work host for component tests, and synthetic layout for pointer
@@ -26,10 +27,9 @@ export function Host({ store, feedback, drafts = createDraftStore(), detail = cr
   const root = useRef<HTMLDivElement>(null);
   const [open, setOpen] = useState<string | null>(initialOpen);
   const [capture, setCapture] = useState<Status | null>(null);
-  useUndoShortcut(root, store, feedback);
   useCaptureShortcut(root, () => setCapture('inbox'));
   return (
-    <div ref={root} data-testid="work-root">
+    <div ref={root} data-testid="work-root" onKeyDown={workUndoHandler(store, feedback)}>
       <SyncBanners store={store} state={state} />
       <DraftsPanel drafts={drafts} store={store} feedback={feedback} />
       <StatusBoard store={store} state={state} feedback={feedback} now={fixedNow} selectedId={open} onOpenItem={setOpen} onCapture={setCapture} />

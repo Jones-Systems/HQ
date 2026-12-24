@@ -17,5 +17,5 @@
     "noUncheckedIndexedAccess": true,
     "types": ["node", "vite/client"]
   },
-  "include": ["src", "test", "harness", "vitest.config.ts"]
+  "include": ["src", "test", "vitest.config.ts"]
 }
