@@ -4,18 +4,21 @@ import type { ItemPatch, PatchField } from '../core';
 // Unsaved detail text and open conflicts live at module level, outside React,
 // so a domain switch (which remounts the module) keeps both (RW-5, RV-6).
 
-export type TextField = 'title' | 'area' | 'notes';
+export const TEXT_FIELDS = ['title', 'area', 'notes'] as const;
+export type TextField = (typeof TEXT_FIELDS)[number];
 
 export interface TextBuffer {
   /** What the user has typed. */
   text: string;
-  /** The Planner's value when this edit began; a different value now means it changed elsewhere. */
+  /** What the card showed when this edit began, or the last text it saved since; another value now means it changed elsewhere. */
   base: string;
+  /** Text already sent whose result is not known yet; `value` is exactly what the request carried. */
+  sent?: { requestId: string; text: string; value: string };
 }
 
 export interface FieldConflict {
   fields: PatchField[];
-  /** The user's change, re-sent unchanged by Keep mine. */
+  /** The user's change, sent by Keep mine with any text typed since. */
   mine: ItemPatch;
   /** The Planner's current values for the same fields. */
   theirs: Partial<Record<PatchField, unknown>>;

@@ -298,6 +298,8 @@ export function createWorkStore(port: PlannerPort, options: WorkStoreOptions = {
   /** Entries whose outcome a caller of `resolveQueued` is waiting for. */
   const outcomes = new Map<string, QueueOutcome | null>();
   const pendingDurable = new Map<string, DurableUnconfirmed>();
+  /** Requests whose lost result a Check or Apply later answered: the Planner did save them. */
+  const foundSaved = new Set<string>();
   let persistedPending = state.pending;
   let persistedQueued: QueuedWrite[] = state.queued;
   let persistedUnconfirmed: UnconfirmedWrite[] = state.unconfirmed;
@@ -331,7 +333,7 @@ export function createWorkStore(port: PlannerPort, options: WorkStoreOptions = {
 
   /** An answer from the Planner. One that ends an offline period wakes the queue. */
   function answered(checkedAt: string) {
-    if (goOnline(checkedAt) && queueEnabled) queueMicrotask(() => { if (state.queued.some((q) => q.state === 'queued')) void runFlush(true); });
+    if (goOnline(checkedAt) && queueEnabled) queueMicrotask(() => { if (hasWaiting()) void runFlush(true); });
   }
 
   function project(confirmed: Snapshot | null, writes: readonly { write: WriteOp; at?: string }[]): Item[] {
@@ -584,17 +586,23 @@ export function createWorkStore(port: PlannerPort, options: WorkStoreOptions = {
 
   const hasQueued = (target: string) => state.queued.some((q) => queueTarget(q.write) === target);
   const hasUnconfirmed = (id: string) => state.unconfirmed.some(({ write }) => targetOf(write) === id);
+  /**
+   * An earlier write to the same fields has an unknown result. Until a Check settles it nobody can tell what this one
+   * would replace, so it waits on this device.
+   */
+  const awaitsCheck = (write: WriteOp) => write.op === 'patch' && state.unconfirmed.some((u) => u.write.op === 'patch'
+    && u.write.id === write.id && Object.keys(u.write.patch).some((field) => field in write.patch));
 
   /**
    * Sends a write that may be queued. It is queued without sending while the Planner is offline or while its target
-   * already has queued writes (so per-target order holds even online); otherwise it is sent, and queued if that fails
-   * `unavailable`. With the queue off it is simply sent.
+   * already has queued writes (so per-target order holds even online) or awaits a Check; otherwise it is sent, and
+   * queued if that fails `unavailable`. With the queue off it is simply sent.
    */
   function submit<R extends WriteResult | SettingsResult = WriteResult>(target: string, write: WriteOp, seen: () => Item | Settings | undefined, onSaved?: (result: WriteResult) => UndoAction | null, label?: string): Promise<WriteOutcome<R>> {
     const base = queueEnabled ? seen() : undefined;
     if (base === undefined) return dispatchWrite<R>(write, onSaved, label);
     const kept = clone(base);
-    if (isOffline() || hasQueued(target)) return Promise.resolve(enqueue<R>(write, kept, null));
+    if (isOffline() || hasQueued(target) || awaitsCheck(write)) return Promise.resolve(enqueue<R>(write, kept, null));
     return dispatchWrite<R>(write, onSaved, label, kept);
   }
 
@@ -622,7 +630,11 @@ export function createWorkStore(port: PlannerPort, options: WorkStoreOptions = {
   const features = () => state.confirmed?.features ?? [];
   const localInvalid = (errors: { field: string; message: string }[]): WriteOutcome => ({ status: 'failed', error: { kind: 'invalid', errors } });
 
-  function patchItem(id: string, patch: ItemPatch, expectedRevision?: number): Promise<WriteOutcome> {
+  /**
+   * `base`: the values this edit started from. They are compared again right before it is sent or queued, after every
+   * earlier write to the item has answered; if the item no longer holds one of them, nothing is sent.
+   */
+  function patchItem(id: string, patch: ItemPatch, expectedRevision?: number, base?: Partial<Record<PatchField, unknown>>): Promise<WriteOutcome> {
     // Reserve the gesture before its optimistic date can be seen, even when serial() has to wait.
     const schedule: UndoEntry | undefined = patch?.dates !== undefined
       ? { id: localId('undo'), label: 'Edited Dates', at: stamp(), action: { type: 'scheduling', itemId: id } }
@@ -647,6 +659,12 @@ export function createWorkStore(port: PlannerPort, options: WorkStoreOptions = {
       const before = Object.fromEntries(fields.map((f) => [f, writable(f, item[f])]));
       const write: WriteOp = { op: 'patch', id, revision: item.revision, patch: body };
       const seen = () => projectedItem(id) ?? item;
+      if (base) {
+        const current = seen();
+        const holds = (field: PatchField, value: unknown) => sameValue(writable(field, current[field]), writable(field, value));
+        if (fields.some((f) => !holds(f, base[f]) && !holds(f, body[f]))) return { status: 'failed', error: { kind: 'revision_conflict', current } };
+        if (!queueEnabled && awaitsCheck(write)) return localInvalid([{ field: fields[0]!, message: 'Resolve the previous change before editing this item.' }]);
+      }
       const label = `Edited ${fields.map((f) => FIELD_LABEL[f]).join(', ')}`;
       const inverse = (result: WriteResult): UndoAction | null => {
         if (!result.changed.length || result.item?.id !== id) return null;
@@ -779,9 +797,10 @@ export function createWorkStore(port: PlannerPort, options: WorkStoreOptions = {
   function confirm(entry: UnconfirmedWrite, result: WriteResult | SettingsResult, message: string): RecoveryOutcome {
     savedAt = stamp();
     answered(savedAt);
+    foundSaved.add(entry.requestId);
     set({ unconfirmed: state.unconfirmed.filter((u) => u.requestId !== entry.requestId) });
     absorb(result);
-    void refresh();
+    void resume();
     notify('info', message);
     return 'confirmed';
   }
@@ -815,6 +834,7 @@ export function createWorkStore(port: PlannerPort, options: WorkStoreOptions = {
         // An apply the service refused rolled back: it did not land, now or before.
         set({ unconfirmed: state.unconfirmed.filter((u) => u.requestId !== entry.requestId) });
         applyError(entry.write, entry.requestId, error, sentAt);
+        if (hasWaiting()) void resume();
         if (error.kind === 'revision_conflict') notify('warning', 'An unconfirmed change was not applied: the item changed since. Its current version is shown.');
         else if (error.kind !== 'order_conflict') notify('danger', 'An unconfirmed change was rejected by the Planner.');
         return 'resolved';
@@ -951,7 +971,7 @@ export function createWorkStore(port: PlannerPort, options: WorkStoreOptions = {
     for (let attempt = 0; attempt < 2; attempt += 1) {
       if (state.held) return 'stop';
       const entry = queuedEntry(queueId);
-      if (!entry || entry.state !== 'queued') return 'skipped';
+      if (!entry || entry.state !== 'queued' || awaitsCheck(entry.write)) return 'skipped';
       const decision = decide(entry);
       if (decision.kind === 'drop') {
         removeEntry(queueId);
@@ -1071,17 +1091,25 @@ export function createWorkStore(port: PlannerPort, options: WorkStoreOptions = {
     return flushing;
   }
 
+  const hasWaiting = () => state.queued.some((q) => q.state === 'queued');
+
+  /** An unknown result was settled: reads the Planner again, then sends what waited for it. */
+  async function resume(): Promise<void> {
+    await flushing;
+    if (await refresh() && hasWaiting()) await runFlush(false);
+  }
+
   /** Drops one queued, conflicting or rejected write; the writes behind it for the same target may then be sent. */
   async function discard(entry: QueuedWrite): Promise<void> {
     set({ queued: state.queued.filter((q) => q.queueId !== entry.queueId), held: state.held?.requestId === entry.requestId ? null : state.held });
-    if (!isOffline() && state.queued.some((q) => q.state === 'queued')) await runFlush(true);
+    if (!isOffline() && hasWaiting()) await runFlush(true);
   }
 
   /** After a read that just answered: sends what is owed, if the Planner is still there. */
   async function flushIfDue(): Promise<void> {
     if (!flushDue || isOffline()) return;
     flushDue = false;
-    if (state.queued.some((q) => q.state === 'queued')) await runFlush(false);
+    if (hasWaiting()) await runFlush(false);
   }
 
   // ------------------------------------------------------------------ restore
@@ -1252,8 +1280,11 @@ export function createWorkStore(port: PlannerPort, options: WorkStoreOptions = {
         unconfirmed: state.unconfirmed.filter((u) => u.requestId !== requestId),
         held: state.held?.requestId === requestId ? null : state.held,
       });
+      if (hasWaiting()) void resume();
       notify('warning', 'Stopped tracking an unconfirmed change. It may or may not have been saved.');
     },
+    /** True once a Check or Apply showed that the Planner saved this request after all. */
+    wasSaved: (requestId: string): boolean => foundSaved.has(requestId),
     dismissConflict(itemId: string): void {
       set({ conflicts: state.conflicts.filter((c) => c.itemId !== itemId) });
     },

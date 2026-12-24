@@ -169,7 +169,7 @@ Each card is a surface. Fields: **Entry points** (how a user or another surface 
 - **Entry points:** Social draft → Link to… · Work card detail → HQ links → Link to…
 - **Source:** [`LinkPicker.tsx`](../../packages/hq-ui/src/references/LinkPicker.tsx), [`DraftLinks.tsx`](../../modules/social/content/DraftLinks.tsx), [`HqLinks.tsx`](../../modules/work/detail/HqLinks.tsx), [`references.css`](../../packages/hq-ui/src/references/references.css)
 - **Selectors:** text `Link to…`, text `Selection never starts work`, class `hq-reference-tray`, text `Retry search`, name `Search references`, name `Reference results`, class `hq-reference-search-line`, text `Already linked`
-- **States:** A reference port enables search in the current project. Selecting a result starts no work. A results tray reserves space below search as matches or a retry notice arrive. Retry search refocuses the field. Up to 30 results with project and provenance. An existing link or the 30-link limit disables selection
+- **States:** A reference port enables search in the current project. Selecting a result starts no work. A results tray reserves space below search as matches or a retry notice arrive. Retry search refocuses the field. Up to 30 results with project and provenance. An existing link or the 30-link limit disables selection. In Work, a link kept in the offline queue counts as added and can be undone until it is sent or changed again
 - **Keyboard:** Up and Down wrap through results. Enter chooses the active eligible row. Tab stays inside the dialog. Escape closes
 - **Evidence:** entry points, states and selectors derived from source (no check run): `unverified`
 

@@ -7,11 +7,12 @@ import {
 } from '../core';
 import { changeStatus, failureMessage, isTyping, reportWrite } from '../board/actions';
 import type { Feedback } from '../board/feedback';
+import { QueuedNotice, stuckWrites } from '../board/SyncStatus';
 import { KindIcon } from '../theme';
 import { Checklist } from './Checklist';
 import { ChipPicker } from './ChipPicker';
 import { DateEditor } from './DateEditor';
-import { sharedDetailState, useDetailState, type DetailState, type FieldConflict, type TextField } from './detail-state';
+import { sharedDetailState, TEXT_FIELDS, useDetailState, type DetailState, type FieldConflict, type TextField } from './detail-state';
 import { createEditor, fieldWords, NOTES_DEBOUNCE_MS } from './edits';
 import { Present } from './exiting';
 import { References } from './References';
@@ -38,9 +39,9 @@ export interface CardDetailProps {
 
 const CLOSE = <svg viewBox="0 0 24 24"><path d="m7 7 10 10M17 7 7 17" /></svg>;
 
-/** Error words for a section save, or null when it saved or is tracked as unconfirmed. */
+/** Error words for a section save, or null when it saved, waits in the offline queue or is tracked as unconfirmed. */
 function problemOf(outcome: WriteOutcome): string | null {
-  if (outcome.status !== 'failed') return null;
+  if (outcome.status !== 'failed' || outcome.queued) return null;
   if (outcome.error.kind === 'revision_conflict') return 'Changed elsewhere; see the notice above.';
   return failureMessage(outcome.error) ?? 'Not saved.';
 }
@@ -123,14 +124,17 @@ export function CardDetail({ store, state, feedback, itemId, onClose, now, detai
     if (!offline && detail.buffer(itemId, 'notes') && !timer.current) void editor.flushText('notes');
   }, [offline, detail, editor, itemId]);
 
-  // Text whose save reply was lost is kept until the Planner is seen to hold it; from then on it is not an unsaved edit.
+  // Text whose save reply was lost is kept until the Planner is seen to hold it or a Check shows that it was saved.
+  // From then on it is not an unsaved edit; only what was typed since still goes out.
   useEffect(() => {
     if (!item || !confirmed) return;
-    for (const field of ['title', 'area', 'notes'] as const) {
-      const text = detail.buffer(itemId, field)?.text;
-      if (text === (confirmed[field] ?? '') && text === (item[field] ?? '')) detail.clearBuffer(itemId, field);
+    for (const field of TEXT_FIELDS) {
+      const buffer = detail.buffer(itemId, field);
+      if (!buffer) continue;
+      if (buffer.text === (confirmed[field] ?? '') && buffer.text === (item[field] ?? '')) detail.clearBuffer(itemId, field);
+      else if (buffer.sent && store.wasSaved(buffer.sent.requestId)) void editor.flushText(field);
     }
-  }, [confirmed, detail, itemId]);
+  }, [confirmed, state.unconfirmed, detail, editor, itemId, store]);
 
   // Browsers without `field-sizing` need the title field sized by hand so a long title wraps instead of clipping.
   const titleText = item ? textValue(item, 'title', buffers.title) : '';
@@ -161,8 +165,7 @@ export function CardDetail({ store, state, feedback, itemId, onClose, now, detai
   }
 
   const setBuffer = (field: TextField, text: string) => {
-    const base = detail.buffer(itemId, field)?.base ?? ((editor.settled() ?? item)[field] ?? '');
-    detail.setBuffer(itemId, field, { text, base });
+    detail.setBuffer(itemId, field, { base: item[field] ?? '', ...detail.buffer(itemId, field), text });
   };
 
   const onNotes = (text: string) => {
@@ -232,6 +235,9 @@ export function CardDetail({ store, state, feedback, itemId, onClose, now, detai
             </InlineNotice>
           )}
         </Present>
+        {stuckWrites(state).filter(({ write }) => 'id' in write && write.id === itemId).map((entry) => (
+          <div className="work-detail-notice" key={entry.queueId}><QueuedNotice entry={entry} store={store} state={state} live="assertive" /></div>
+        ))}
         <Present show={!!item.archived_at} motion="drop" as="div" className="work-detail-notice">
           <InlineNotice tone="neutral" variant="bar" live="polite" title="Archived" actions={[{ label: 'Restore', onAction: () => void archive() }]}>
             not on the board; archive is not Done

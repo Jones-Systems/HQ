@@ -2,8 +2,10 @@ import { createContext, useContext, type ReactNode } from 'react';
 import { Button, InlineNotice, StateView, StatusChip, StatusIndicator, type StatusTone } from '@hq/ui';
 import {
   DURABLE_SCOPE_NOTE, formatClock, STATUS_LABEL, UNCONFIRMED_SCOPE_NOTE,
-  type UnconfirmedWrite, type WorkState, type WorkStore, type WriteOp,
+  type Item, type PatchField, type QueuedWrite, type UnconfirmedWrite, type WorkState, type WorkStore, type WriteOp,
 } from '../core';
+import { fieldWords } from '../detail/edits';
+import { failureMessage } from './actions';
 import { useRetry } from './useRetry';
 import './feedback.css';
 
@@ -19,6 +21,7 @@ import './feedback.css';
 export const OFFLINE_BANNER = 'Planner service unreachable · changes paused';
 export const POSSIBLY_SAVED_NOTE = 'A similar item appeared since. It may be this change, but that is not proof either way.';
 export const APPLY_LABEL = 'Apply: save it now';
+export const QUEUE_CONFLICT = 'Changed in the Planner while offline';
 
 const UNCONFIRMED_SCOPE: Record<WorkState['durable'], string> = {
   ok: DURABLE_SCOPE_NOTE,
@@ -47,9 +50,10 @@ function zoneOf(state: WorkState): string | undefined {
   return state.confirmed?.settings.default_tz;
 }
 
-export function describeWrite(write: WriteOp, state: WorkState): string {
+/** `known`: the item as last seen, to name one the Planner no longer has. */
+export function describeWrite(write: WriteOp, state: WorkState, known?: Pick<Item, 'title'>): string {
   const title = (id: string) => {
-    const item = state.items.find((candidate) => candidate.id === id);
+    const item = state.items.find((candidate) => candidate.id === id) ?? known;
     return item ? `“${item.title}”` : 'an item';
   };
   switch (write.op) {
@@ -179,8 +183,45 @@ function UnconfirmedRow({ entry, store, state }: { entry: UnconfirmedWrite; stor
   );
 }
 
+/** Queued writes that wait for the user: the Planner changed what they touch, or refused them. */
+export const stuckWrites = (state: WorkState): QueuedWrite[] => state.queued.filter((entry) => entry.state === 'conflict' || entry.state === 'rejected');
+
+/** A field's queued value as text the user can read and copy, one list entry per line. */
+function plainValue(value: unknown): string {
+  if (!Array.isArray(value)) return String(value ?? 'Not set');
+  return value.map((entry: Record<string, unknown>) => ['text', 'label', 'url', 'kind', 'value', 'time', 'end_time', 'note']
+    .map((key) => entry[key]).filter(Boolean).join(' · ')).join('\n');
+}
+
 /**
- * Problems with writes, in context: the held queue and the unconfirmed list, each a compact InlineNotice that keeps
+ * One queued write that waits for the user, with what it holds. Keep mine compares it with the Planner again and sends
+ * it; Discard drops it. It stays on this device until one of them is chosen.
+ */
+export function QueuedNotice({ entry, store, state, live }: { entry: QueuedWrite; store: WorkStore; state: WorkState; live: 'assertive' | 'polite' }) {
+  const { write } = entry;
+  const conflict = entry.state === 'conflict';
+  return (
+    <InlineNotice
+      tone="warning" live={live}
+      title={conflict ? QUEUE_CONFLICT : (entry.error && failureMessage(entry.error)) ?? 'The Planner rejected this change.'}
+      actions={[
+        ...(conflict ? [{ label: 'Keep mine', onAction: () => void store.resolveQueued(entry.queueId, 'keep_mine') }] : []),
+        { label: 'Discard', onAction: () => store.discardQueued(entry.queueId) },
+      ]}
+    >
+      {describeWrite(write, state, 'title' in entry.base ? entry.base : undefined)}
+      {write.op === 'patch' && (Object.keys(write.patch) as PatchField[]).map((field) => (
+        <label className="work-field" key={field}>
+          <span className="work-field-label">Your {fieldWords([field])}</span>
+          <textarea className="work-input" readOnly rows={3} value={plainValue(write.patch[field])} />
+        </label>
+      ))}
+    </InlineNotice>
+  );
+}
+
+/**
+ * Problems with writes, in context: queued writes that need a choice, the held queue and the unconfirmed list, each a compact InlineNotice that keeps
  * the board readable below it. The offline notice shows here only when no Work top bar already says so.
  */
 export function SyncBanners({ store, state }: { store: WorkStore; state: WorkState }) {
@@ -190,7 +231,8 @@ export function SyncBanners({ store, state }: { store: WorkStore; state: WorkSta
   // Before any snapshot the page's own unavailable view says this; the notice is for a stale, shown board.
   const offline = state.confirmed !== null && (state.save.kind === 'offline' || state.load === 'unavailable');
   const synced = state.lastSyncedAt ? formatClock(state.lastSyncedAt, zoneOf(state)) : null;
-  if (!(offline && !inBar) && !state.held && state.unconfirmed.length === 0) return null;
+  const stuck = stuckWrites(state);
+  if (!(offline && !inBar) && !state.held && state.unconfirmed.length === 0 && stuck.length === 0) return null;
   return (
     <div className="work-sync">
       {offline && !inBar && (
@@ -211,6 +253,7 @@ export function SyncBanners({ store, state }: { store: WorkStore; state: WorkSta
           {`${state.held.reason} Nothing more is checked or sent until you stop tracking it.`}
         </InlineNotice>
       )}
+      {stuck.map((entry) => <QueuedNotice key={entry.queueId} entry={entry} store={store} state={state} live="polite" />)}
       {state.unconfirmed.length > 0 && (
         <section className="work-unconfirmed" aria-label="Unconfirmed changes">
           <InlineNotice

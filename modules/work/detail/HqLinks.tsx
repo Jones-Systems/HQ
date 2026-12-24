@@ -48,6 +48,15 @@ export function HqLinks({ item, projectId, port, returnTo, state, store, editor,
     setBusy(true);
     try {
       const outcome = await editor.save({ references: next }, { base: { references: item.references }, toast: 'Saved links' });
+      if (outcome.status === 'failed' && outcome.queued) {
+        const { queueId } = outcome.queued;
+        return { undo: async () => {
+          // Kept on this device, not sent yet: undoing it drops it, unless a later change was already made on top of it.
+          const waiting = store.getState().queued.filter(({ write }) => 'id' in write && write.id === item.id);
+          if (waiting.at(-1)?.queueId !== queueId || waiting.at(-1)!.state === 'sending') throw new Error('Undo was not confirmed.');
+          store.discardQueued(queueId);
+        } };
+      }
       if (outcome.status !== 'saved' || !outcome.undoId) throw new Error('Change was not confirmed. Check the card conflict or recovery controls.');
       const undoId = outcome.undoId;
       return { undo: async () => {

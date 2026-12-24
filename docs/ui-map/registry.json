@@ -3755,7 +3755,8 @@
    "states": [
     "A reference port enables search in the current project. Selecting a result starts no work",
     "A results tray reserves space below search as matches or a retry notice arrive. Retry search refocuses the field",
-    "Up to 30 results with project and provenance. An existing link or the 30-link limit disables selection"
+    "Up to 30 results with project and provenance. An existing link or the 30-link limit disables selection",
+    "In Work, a link kept in the offline queue counts as added and can be undone until it is sent or changed again"
    ],
    "keyboard": [
     "Up and Down wrap through results. Enter chooses the active eligible row. Tab stays inside the dialog. Escape closes"
@@ -12289,7 +12290,8 @@
    "states": [
     "Brand, Channel, Planning status, Active/Archived/All and search filter the list. Clear filters resets it. Empty, no-match and unknown draft states differ",
     "A resizable list sits beside the composer. Below 780 px the panes alternate. A selected draft row has `aria-current`",
-    "Calendar can seed a new unsaved draft or reopen an existing editor. A service outage pauses saving and keeps draft text"
+    "Calendar can seed a new unsaved draft or reopen an existing editor. A service outage pauses saving and keeps draft text",
+    "Archive or Restore from the list checks a lost reply once and reports an unknown result as unknown"
    ],
    "keyboard": [
     "splitter keys per shared Splitter",
@@ -12421,7 +12423,7 @@
    "states": [
     "Title, text, channel, brand and planned date accompany the channel preview, limit ring, checks and available HQ links",
     "A slot shows start, duration and zone. Clear time keeps the day. Clear date also clears time. Calendar supplies the time editor",
-    "Save draft writes to Library only. Conflict offers a confirmed reload or saving a copy. An unknown save can be checked against stored fields without resubmission",
+    "Save draft writes to Library only. Conflict offers a confirmed reload or saving a copy. An unknown save can be checked against what was sent, without resubmission; text typed since stays. A new draft or copy that is not found may still arrive, and Open it moves the text onto one that did",
     "Closing with unsaved changes asks for confirmation. Opening an existing new draft from Calendar retains its text and original date"
    ],
    "keyboard": [
@@ -13724,6 +13726,18 @@
     {
      "kind": "text",
      "value": "Stop tracking"
+    },
+    {
+     "kind": "text",
+     "value": "Changed in the Planner while offline"
+    },
+    {
+     "kind": "text",
+     "value": "Keep mine"
+    },
+    {
+     "kind": "text",
+     "value": "Discard"
     }
    ],
    "states": [
@@ -13731,6 +13745,7 @@
     "Try again reads once, in the bar with a snapshot or on the initial unavailable page. Checking… prevents a second press",
     "Check in the top bar looks up a result without repeating the change. The standalone notice calls this Check now. A possible match is flagged. Apply appears only after Check proves the request was not applied and the store allows it",
     "Queue held stops further checks and sends. Stop tracking dismisses the record without confirming the write",
+    "A queued change that the Planner changed meanwhile or refused is shown with its text: Keep mine sends it again, Discard drops it",
     "Example data discloses the sample Planner",
     "The example marker can reveal its note on hover or focus. Click pins the note"
    ],
@@ -14999,6 +15014,7 @@
     "side pane beside the page, or the shared Dialog sheet below 720 px",
     "fields Why, Priority, Kind, Horizon, dates, labels, checklist, notes, HQ links, references",
     "save indicator: Unsaved changes / Saving… / Saved / Save result unknown / Offline · kept on this device",
+    "while a save is outstanding, text typed since stays in its field or waits on this device until Check; queued changes that need a choice appear here with their text (Keep mine / Discard)",
     "changed elsewhere and archived banners; item missing from the snapshot title; loading the Planner",
     "Design review links use a neutral snapshot. Work separates links for the active Design project from ordinary workspace links and read-only entries",
     "The card scroll area leaves room for overlapping confirmations. Scroll to Archive and the planning note while Inbox Undo remains available"

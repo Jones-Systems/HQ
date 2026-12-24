@@ -14,12 +14,24 @@ export type WorkspaceLoad =
   /** `last` keeps the stale snapshot visible with its own `observedAt`, never as fresh. */
   | { readonly status: 'error'; readonly error: PortError; readonly last?: WorkspaceSnapshot };
 
+/** One save whose result is not known, exactly as it was sent. */
+export interface SaveAttempt {
+  /** `create` and `copy` make a new draft, so a second one would leave two; `update` replaces version `base.version` of `base`. */
+  readonly kind: 'create' | 'copy' | 'update';
+  readonly fields: DraftFields;
+  readonly base: Draft | null;
+  /** The drafts already in the library when it was sent. None of them can be what it made. */
+  readonly known: readonly string[];
+}
+
 export interface DraftEditor {
   /** The stored draft this editor started from; null for a new, unsaved draft. */
   readonly base: Draft | null;
   readonly fields: DraftFields;
   readonly status: 'editing' | 'saving' | 'conflict' | 'error';
   readonly error?: PortError;
+  /** Saves still without a known result, oldest first. Text typed since them is only in `fields`. */
+  readonly attempts?: readonly SaveAttempt[];
 }
 
 export interface SocialSessionState {
@@ -132,33 +144,53 @@ export class SocialSession {
     const editor = this.state.editors[key];
     if (!editor || editor.status === 'saving') return null;
     const request: SaveDraft = editor.base ? { ...editor.fields, id: editor.base.id, version: editor.base.version } : { ...editor.fields };
-    return this.save(port, key, editor, request);
+    return this.save(port, key, editor, request, editor.base ? 'update' : 'create');
   }
 
   /** Saves the editor's text as a new draft, leaving the changed copy untouched. */
   async saveAsCopy(port: SocialWorkspacePort, key: string): Promise<Draft | null> {
     const editor = this.state.editors[key];
     if (!editor || editor.status === 'saving') return null;
-    return this.save(port, key, editor, { ...editor.fields });
+    return this.save(port, key, editor, { ...editor.fields }, 'copy');
+  }
+
+  /**
+   * An earlier save turned out to be stored as `saved`: the editor now starts from it, and every field changed since
+   * that save (`sent`) keeps the user's value. `target` moves it to that draft's own editor, unless one is open there
+   * with other edits; false means nothing moved.
+   */
+  adoptSaved(key: string, saved: Draft, sent: DraftFields, target = key): boolean {
+    const editor = this.state.editors[key];
+    if (!editor || editor.status === 'saving') return false;
+    const there = target === key ? undefined : this.state.editors[target];
+    if (there && (there.status !== 'editing' || isDirty(there))) return false;
+    const fields: Record<string, unknown> = { ...draftFields(saved) };
+    for (const field of new Set([...Object.keys(sent), ...Object.keys(editor.fields)]) as Set<keyof DraftFields>) {
+      if (JSON.stringify(editor.fields[field]) !== JSON.stringify(sent[field])) fields[field] = editor.fields[field];
+    }
+    this.setEditor(target, { base: saved, fields: fields as unknown as DraftFields, status: 'editing' });
+    return true;
   }
 
   /**
    * Reloads the workspace and replaces the editor with the latest stored copy. Only a fresh read holding a
-   * newer version replaces it; otherwise the editor keeps its text and state, and null is returned.
+   * newer version replaces it, and only if nothing was typed while it was read; otherwise the editor keeps its text
+   * and state, and null is returned.
    */
   async reopenLatest(port: SocialWorkspacePort, key: string): Promise<Draft | null> {
     const editor = this.state.editors[key];
     if (!editor?.base) return null;
     await this.load(port);
     const load = this.state.workspace;
-    if (load.status !== 'ready') return null;
+    if (load.status !== 'ready' || this.state.editors[key] !== editor) return null;
     const latest = load.snapshot.content.find((draft) => draft.id === editor.base!.id);
     if (!latest || latest.version <= editor.base.version) return null;
     this.setEditor(key, { base: latest, fields: draftFields(latest), status: 'editing' });
     return latest;
   }
 
-  private async save(port: SocialWorkspacePort, key: string, editor: DraftEditor, request: SaveDraft): Promise<Draft | null> {
+  private async save(port: SocialWorkspacePort, key: string, editor: DraftEditor, request: SaveDraft, kind: SaveAttempt['kind']): Promise<Draft | null> {
+    const known = workspaceSnapshot(this.state.workspace)?.content.map((draft) => draft.id) ?? [];
     this.setEditor(key, { ...editor, status: 'saving' });
     try {
       const saved = await port.saveDraft(request);
@@ -167,7 +199,10 @@ export class SocialSession {
       return saved;
     } catch (reason) {
       const error = portErrorOf(reason) ?? { kind: 'unknown', attemptedAt: new Date().toISOString() };
-      this.setEditor(key, { ...editor, status: error.kind === 'conflict' ? 'conflict' : 'error', error });
+      this.setEditor(key, {
+        ...editor, status: error.kind === 'conflict' ? 'conflict' : 'error', error,
+        ...(error.kind === 'unknown' ? { attempts: [...(editor.attempts ?? []), { kind, fields: editor.fields, base: editor.base, known }] } : {}),
+      });
       return null;
     }
   }
