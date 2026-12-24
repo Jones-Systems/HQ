@@ -7,7 +7,7 @@ import { describe, test } from 'node:test';
 import type { BlobDigest } from '../src/contract.ts';
 import type { CaptureId, TreeImportOutcome } from '../src/graph-contract.ts';
 import { deriveCaptureId, deriveSubjectId } from '../src/graph-identity.ts';
-import { availabilityLabel, browseGraph, capturesOfSubject, headCapture, lineageOf, pinsForProject } from '../src/graph-ops.ts';
+import { availabilityLabel, browseGraph, capturesOfSubject, headCapture, pinsForProject } from '../src/graph-ops.ts';
 import { bytes } from './fixtures.ts';
 import { appTree, issuesOf, openGraph, pageCapture, websiteTree, writes } from './graph-fixtures.ts';
 
@@ -159,7 +159,7 @@ describe('re-capture preserves old pins and ratings; lineage links captures', ()
     const head = headCapture(graph.state, subjectId)!;
     assert.notEqual(head.id, old.id);
     assert.equal(head.lineage.supersedes, old.id, 'lineage points at the previous capture');
-    assert.deepEqual(lineageOf(graph.state, head.id).map((capture) => capture.id), [head.id, old.id]);
+    assert.equal(graph.state.captures[old.id]!.lineage.supersedes, null, 'the previous capture is kept and ends the chain');
     assert.equal(graph.state.subjects[subjectId]!.rating, 4, 'rating survives re-capture');
     const [pin] = pinsForProject(graph.state, 'proj_alpha');
     assert.equal(pin!.captureId, old.id, 'the pin still names the exact old capture');

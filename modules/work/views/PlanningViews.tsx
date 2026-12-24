@@ -2,7 +2,7 @@ import { Component, useCallback, useMemo, useState, type KeyboardEvent, type Rea
 import { InlineNotice, Skeleton, StateView } from '@hq/ui';
 import {
   DEFAULT_SETTINGS, EMPTY_FILTERS, plannerToday, useWorkState,
-  type Filters, type PlannerError, type SettingsResult, type WorkStore, type WriteOutcome,
+  type Filters, type SettingsResult, type WorkStore, type WriteOutcome,
 } from '../core';
 import { reportWrite, undoLatest } from '../board/actions';
 import { createFeedback, PLANNING_ONLY_META, type Feedback } from '../board/feedback';
@@ -59,22 +59,6 @@ const VIEWS: Record<PlanningViewId, (calendarMonth?: string) => ReactNode> = {
 const SKELETONS: Record<PlanningViewId, SkeletonShape> = {
   glance: 'grid', list: 'rows', calendar: 'grid', timeline: 'rows', review: 'rows', archive: 'rows', 'by-date': 'columns', week: 'columns',
 };
-
-const UNKNOWN_TEXT = 'Save result unknown. Check asks the Planner whether this request was saved; nothing is re-sent blindly.';
-
-/** Words for a failed write (kept for existing callers; the views report through `reportWrite`). Unavailable and order conflicts are reported by the store's own notices. */
-export function failureText(error: PlannerError): string | null {
-  switch (error.kind) {
-    case 'invalid': return `Not saved: ${error.errors.map((e) => e.message).join(' ')}`;
-    case 'revision_conflict': return 'Not saved: this item changed elsewhere. Its current version is shown.';
-    case 'not_found': return 'Not saved: the item is no longer available.';
-    case 'request_id_reused': return 'Saving is paused: the Planner reported a reused request ID. Nothing will be re-sent.';
-    case 'unknown': return UNKNOWN_TEXT;
-    case 'unavailable':
-    case 'order_conflict':
-      return null;
-  }
-}
 
 export function PlanningViews({ store, view, calendarMonth, filters = EMPTY_FILTERS, now = defaultNow, pollMs, feedback: given, openItem, editDate, capture, navigate }: PlanningViewsProps) {
   const state = useWorkState(store, { pollMs });

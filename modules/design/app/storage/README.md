@@ -17,7 +17,6 @@ Narrow, namespace-bound adapters between the Design sections and the T9 file sto
 | `export.ts` | renderer-safe | Privacy-projected request export, bound to the v1 packet at requests PR33. **Disabled by default.** |
 | `canonical.ts` | renderer-safe | Pure RFC 8785 serializer. |
 | `node.ts` | Node only | Opens the T9 store and binds the adapters. Never import it from the renderer. |
-| `proposal/imports-txn.ts` | pure, not exported | **UNACCEPTED** T13 transaction proposal (conformance scaffolding). |
 
 `test/renderer-safe.test.ts` proves statically that `index.ts` reaches no `node:*`, `electron`, bare
 package or T9 implementation file; the only store edge is an erased `import type` of
@@ -95,22 +94,10 @@ stores. `reject` is accepted as a decision under the unchanged review schema. No
 packet still carries its own `destination` (id and label) as v1 content, so that label is part of
 the exported packet; the send and handoff copies are not.
 
-## T13 transactions (unaccepted proposal)
-
-Document CAS alone does **not** establish atomicity across T13's documents, blobs and events, and
-T9's manifest covers documents only. `proposal/imports-txn.ts` sketches: stage content-addressed
-blobs; publish one manifest holding the document puts, blob-visibility records and an event-intent
-journal; replay the events with `clientEventId = <txn>:<index>`. The tests crash it at every
-filesystem call and require an all-or-nothing result *after recovery*. They also show what the
-proposal does not give: between the commit point and the replay the raw store shows documents
-without their events (eventual, not atomic, visibility); staged orphan blobs and applied
-intents are never deleted; and a crash that tears an event append leaves that journal fail-closed
-in T9, so replay stays blocked until the owner runs T9's explicit `repairTornTail`.
-
 ## Not claimed
 
 Cross-record durability, power-loss or `F_FULLFSYNC` behaviour, retention or deletion policy,
-production IPC/preload hosting, production enablement, and acceptance of the T13 proposal.
+production IPC/preload hosting and production enablement.
 
 ## Checks
 
@@ -141,13 +128,11 @@ remain accessible through the original APIs; they are not implicitly adopted int
 manifest-visible surface. This prevents staged orphans becoming visible merely because an
 existing document mentions their digest. There is no retention or deletion capability.
 
-Renderer additions are `WorkspaceRecords`, `createReferencesStorage`, `createEvidenceStore`
-and `createDiscoveryCacheStore`. References retain mediaType in AssetRef records, use
+Renderer additions are `WorkspaceRecords`, `createReferencesStorage` and
+`createEvidenceStore`. References retain mediaType in AssetRef records, use
 string/numeric CAS, and expose no blob deletion. Evidence is create-only, with dispatch-prefix
-listing and global evidence-ID reconciliation. The discovery factory returns only
-namespace/readDocument/writeDocument for the exact catalog key; it is not the full preview
-cache port. Existing outbox signatures already match the connector; mutual assignability
-is now checked without casts.
+listing and global evidence-ID reconciliation. Existing outbox signatures already match the
+connector; mutual assignability is now checked without casts.
 
 `exportBundle.preview(exportedAt)` returns only the omission report; `.build(exportedAt)`
 returns deterministic bundle/v1 bytes plus that report. Both return disabled in production.

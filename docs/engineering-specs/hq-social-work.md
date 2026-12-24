@@ -1200,7 +1200,7 @@ Design supplies its own provider for its kinds through its integration owner; th
 **`@hq/ui`** (owner UI lane). Values come from T2 at `f3c1daff` (`ctx.visual-system-binding.001`).
 
 - **Tokens.** `packages/hq-ui/src/tokens/hq-tokens.css` and `hq-tokens.json` are byte-for-byte copies of T2's generated files. An integrity test records T2's path and SHA-256 per file. Edits happen upstream in T2's JSON source, never in HQ copies. Role names are T2's: `--hq-canvas`, `--hq-nav`, `--hq-surface[-raised|-overlay|-sunken|-hover|-pressed|-selected]`, `--hq-border[-strong|-control]`, `--hq-text[-muted|-subtle|-disabled]`, `--hq-accent*`, `--hq-on-accent`, `--hq-focus`, `--hq-selection`, `--hq-success|warning|danger|info[-soft]`, `--hq-skeleton*`, `--hq-scrim`, plus artwork invariants. They are scoped by `[data-theme]` and `light-dark()`.
-- **Bridge.** `t0-bridge.css` is also copied verbatim, for the shell owner to load.
+- **Bridge.** The shell maps its own variable names to these roles in `apps/desktop/src/styles.css`; the unloaded `t0-bridge.css` was removed.
 - **TypeScript names.** `packages/hq-ui/src/tokens.ts` exports the token names; values live only in CSS.
 - **Domain roles.** These are module-local and paired with words: Work `--work-st-<status>` and `--work-dk-<datekind>`, Social `--social-channel-<id>`. Each needs a light and a dark value.
 - **Components.** `packages/hq-ui/src/components/` exports the RS-3 set, styled to T2's `hq-components.css` geometry and class roles (`hq-btn`, `hq-save`, `hq-fresh`, `hq-ref`, `hq-empty`, `hq-banner`, `hq-toast`, …). The component CSS is reference geometry; HQ's implementation is checked against it, not copied wholesale.

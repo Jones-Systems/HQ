@@ -6,7 +6,6 @@ import { HQ_ARTWORK_TOKENS, HQ_COLOR_ROLES, HQ_COMPACT_DENSITY_TOKENS, HQ_ELEVAT
 const COPIES = [
   { local: '../src/tokens/hq-tokens.css', upstream: 'tokens/hq-tokens.css' },
   { local: '../src/tokens/hq-tokens.json', upstream: 'tokens/hq-tokens.json' },
-  { local: '../src/tokens/t0-bridge.css', upstream: 'tokens/t0-bridge.css' },
   { local: './fixtures/t2-contrast-report.md', upstream: 'tokens/contrast-report.md' },
 ] as const;
 const read = (path: string) => readFileSync(new URL(path, import.meta.url));

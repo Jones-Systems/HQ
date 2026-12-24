@@ -6,6 +6,7 @@ import { after, describe, it } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { DRAFT_SCHEMA, FREEZE_SCHEMA, PACKET_SCHEMA, REVIEW_EVENT_SCHEMA, type StoragePort as T6StoragePort } from '../../../requests/src/contract.ts';
 import { linkOf } from '../../../requests/src/draft.ts';
+import { digestOf } from '../../../requests/src/jcs.ts';
 import { candidate } from '../../../requests/test/fixtures.ts';
 import { canonicalBytes } from '../canonical.ts';
 import { asReader, type WorkspaceReader } from '../backing.ts';
@@ -225,13 +226,14 @@ describe('binding to the exact pinned requests head', () => {
 
   it('fails loudly if the requests source changes, so an extension is re-bound deliberately', () => {
     // Digest of modules/design/requests/src/*.ts at 77ec1fb3 with reviewed conflict recovery.
-    // It was fa989aea… at PR33 896a726d and a1196f0a… at PR17 2438d6ff. When the next requests
+    // It was 9823ba0d… while requests still had its own unused exporter, fa989aea… at PR33 896a726d
+    // and a1196f0a… at PR17 2438d6ff. When the next requests
     // extension is accepted, re-run the projection tests against it and update this value together
     // with REQUESTS_PACKET_PIN.
     const dir = join(dirname(fileURLToPath(import.meta.url)), '../../../requests/src');
     const lines = readdirSync(dir).filter((name) => name.endsWith('.ts')).sort()
       .map((name) => `${name}\0${createHash('sha256').update(readFileSync(join(dir, name))).digest('hex')}\n`);
-    assert.equal(createHash('sha256').update(lines.join('')).digest('hex'), '9823ba0dc1968c393e1940db7eda58c7c399fe726fdf157c155aabf1cd82c948');
+    assert.equal(createHash('sha256').update(lines.join('')).digest('hex'), '4f88829474f5d4c5228dd1d63a2ef9a68485f876f99c91d39a9aa75e0ec90244');
   });
 });
 
@@ -345,7 +347,16 @@ describe('privacy projection for the PR33 inputs (sends, handoff status, provena
         const store = t6Store(storage.requests as T6StoragePort, context);
         const { session } = await t6ReadyDraft(store, context, 'Tighten home heading', { destination: true });
         const first = (await session.freeze())!;
+        session.edit({ type: 'set-intent', intent: 'PRIVATE-PRE-REVISION-EDIT' });
+        await session.flush();
+        const fingerprint = await digestOf(session.state.draft);
         assert.ok(await session.review(candidate(linkOf(first)), 'revise', 'Tighter, please.'));
+        const baseKeys = (await storage.workspace.listDocuments('design/requests/')).filter((key) => key.includes('/bases/'));
+        const bases = await Promise.all(baseKeys.map((key) => storage.workspace.getDocument(key)));
+        assert.ok(JSON.stringify(bases).includes(fingerprint), 'control: a private base record holds the input fingerprint');
+        const revised = decode((await createRequestsExport(asReader(storage.workspace), { enabled: true }).exportRequests('t')).bytes);
+        assert.equal(revised.includes('PRIVATE-PRE-REVISION-EDIT'), false, 'the edit that was revised stays private');
+        assert.equal(revised.includes(fingerprint.slice('sha256:'.length)), false, 'the input fingerprint stays private');
         session.edit({ type: 'set-intent', intent: 'UNSENT-CONTINUATION-SECRET' });
         await session.flush();
         const second = await session.freeze();

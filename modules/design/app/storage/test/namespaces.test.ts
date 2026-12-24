@@ -5,7 +5,6 @@ import { isStoreError } from '../../../../../packages/design-store/src/errors.ts
 import { asReader, bindCache, bindWorkspace, NamespaceClassError } from '../backing.ts';
 import { createProjectsStorage, createComponentsStorage, createFlowsStorage, createCompareStorage, createAnnotationsStorage } from '../index.ts';
 import { createCanvasStorage } from '../canvas.ts';
-import { createDiscoveryCacheReader } from '../discovery-cache.ts';
 import { createRequestsExport } from '../export.ts';
 import { createOutboxAdapter } from '../outbox.ts';
 import { createRequestsStoragePort } from '../requests.ts';
@@ -62,7 +61,6 @@ describe('namespace separation', () => {
         compare: createCompareStorage(workspace),
         annotations: createAnnotationsStorage(workspace),
         'export port': createRequestsExport(asReader(workspace)),
-        'discovery cache reader': createDiscoveryCacheReader(await bindCache(store)),
         'node wiring workspace': storage.workspace,
         'node wiring requests': storage.requests,
         'node wiring canvas': storage.canvas,

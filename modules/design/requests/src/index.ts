@@ -14,7 +14,6 @@ export { applyEdit, contentOf, continuationOf, freezeBlockers, linkOf, newDraft,
 export { buildPacket, verifyPacket } from './packet.ts';
 export { canonicalBytes, canonicalize, digestOf, sha256 } from './jcs.ts';
 export { reviewCandidate, CLAIM_LEVEL_LABELS, type CandidateReview, type ReviewedClaim } from './review.ts';
-export { exportRequests, type OmittedStore, type RequestsExport } from './export.ts';
 export {
   FreezeBlockedError, FreezeConflictError, OutcomeUnknownError, ReadOnlyRequestError, RequestStore, SendBlockedError, StaleDraftError,
   type FreezeResult, type RequestSnapshot, type RequestStorePorts, type ReviewResult,

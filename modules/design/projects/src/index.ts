@@ -21,7 +21,7 @@ export { ProjectContentRepository, ReadOnlyContentError, contentKey, type Loaded
 export { createProvisionalLocalRegistry, PROVISIONAL_REGISTRY_KEY, PROVISIONAL_REGISTRY_PROVENANCE } from './registry.ts';
 export { createProjectsController, DEFAULT_LIMITS, ProjectsController } from './controller.ts';
 export type { ActiveProject, EditResult, ProjectsLimits, ProjectsPorts, ProjectsSnapshot } from './controller.ts';
-export { ProjectsSection, ProjectSwitcher, type ProjectsSectionProps } from './views/section.ts';
+export { ProjectsSection, type ProjectsSectionProps } from './views/section.ts';
 export { GalleryView, type GalleryViewOptions } from './views/gallery.ts';
 export { ProjectDetail } from './views/detail.ts';
 

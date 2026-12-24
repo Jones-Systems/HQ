@@ -27,22 +27,6 @@ export function inlineText(nodes: readonly InlineNode[]): string {
   return text;
 }
 
-export function blockText(block: BlockNode): string {
-  switch (block.type) {
-    case 'heading':
-    case 'paragraph':
-      return inlineText(block.children);
-    case 'list':
-      return block.items.map((item) => item.children.map(blockText).join(' ')).join(' ');
-    case 'quote':
-      return block.children.map(blockText).join(' ');
-    case 'fence':
-      return block.text;
-    default:
-      return [block.header, ...block.rows].map((row) => row.cells.map((cell) => inlineText(cell.children)).join(' ')).join(' ');
-  }
-}
-
 const squash = (text: string): string => text.replace(/\s+/gu, ' ').trim();
 
 export interface GraphNode {

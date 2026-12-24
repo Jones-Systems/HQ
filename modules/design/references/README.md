@@ -48,7 +48,6 @@ uses labelled in-memory fakes. Desktop storage and capture require separate veri
 - `src/links.ts` — saved addresses, strict overlay validation and the combined library view.
 - `src/library-documents.ts` — routes a mutation to one workspace document.
 - `src/service.ts` — `ReferenceLibrary`: serialized CAS commits over injected ports.
-- `src/envelope.ts` — `ReferenceEnvelope` for a use-in-project link.
 - `src/fakes.ts` — `fake:`-labelled ports for tests and previews. Not exported from `src/index.ts`.
 - `ui/` — pure view model plus `ReferenceLibraryView` and `ReferenceLibraryPanel`.
 - Reference graph (`hq.design.reference-graph/v1`, see below): `src/graph-contract.ts`, `graph-identity.ts`,

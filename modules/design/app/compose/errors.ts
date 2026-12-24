@@ -201,7 +201,7 @@ export function classifyDesignError(error: unknown, context: DesignFailureContex
   if (record(error) && typeof error.reason === 'string' && (error.reason === 'corrupt-stored-record')) return failure('corrupt', error.reason);
   if (record(error) && error.name === 'PreviewError' && error.reason === 'too-large') return failure('too-large');
   if (named(error, 'ContentError', 'VersionMutationError', 'InvalidIdError', 'ValidationError', 'SectionStorageScopeError', 'CanvasScopeError',
-    'RequestsStorageScopeError', 'DiscoveryCacheScopeError', 'CanonicalJsonError', 'CanonicalizationError', 'NonCanonicalBytesError',
+    'RequestsStorageScopeError', 'CanonicalJsonError', 'CanonicalizationError', 'NonCanonicalBytesError',
     'DispatchTransitionError', 'NamespaceClassError', 'OutboxRecordError', 'TasteInvalidInputError')) return failure('invalid');
   if (named(error, 'UnsupportedSchemaError')) return failure('read-only', 'unsupported-schema');
   if (named(error, 'IntegrityError')) return failure(record(error) && error.reason === 'exists' ? 'conflict' : 'corrupt');

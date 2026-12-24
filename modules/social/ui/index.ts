@@ -13,4 +13,3 @@ export {
   type PageHeaderProps, type SocialFrame, type SyncTone,
 } from './frame';
 export { SocialIcon, type SocialIconName } from './icons';
-export { flipFrom } from './motion';

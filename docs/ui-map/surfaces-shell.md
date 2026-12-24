@@ -195,19 +195,6 @@ Components from `packages/hq-ui` that several domains consume. Listing one here 
 - **Note:** Design’s sidebar and inspector use their own `role="separator"` controls in `DesignChrome.tsx` (labels "Resize sidebar" and "Resize inspector"); Design secondary panels use the shared Splitter labelled "Resize <panel>".
 - **Note:** Hosted Wiki publishes sections into the rail. Standalone Wiki owns its Browse drawer.
 
-### Shared panel primitives
-
-`shared.panels` · status **partial** · evidence unverified
-
-- **Entry points:** Kit exports and panel fixtures. Settings uses a separate local Panel, and Design uses SecondaryPanel
-- **Source:** [`Panel.tsx`](../../packages/hq-ui/src/panel/Panel.tsx), [`panel.css`](../../packages/hq-ui/src/panel/panel.css), [`index.ts`](../../packages/hq-ui/src/panel/index.ts), [`parts.tsx`](../../apps/desktop/src/settings/parts.tsx), [`secondary-panels.tsx`](../../modules/design/ui/src/secondary-panels.tsx)
-- **Selectors:** class `hq-panel`; class `hq-panel-grid`; class `hq-tile-grid`
-- **States:** comfortable 16 px or compact 12 px padding; grid auto-fills `minmax(min(100%, 400px), 1fr)`
-- **Shared components:** Panel, PanelHeader, PanelRows, PanelGrid, TileGrid
-- **Evidence:** entry points, states and selectors derived from source (no check run): `unverified`
-- **Missing / limits:** These kit layout primitives have no identified desktop page consumer. The similarly named panel components have their own behavior.
-- **See also:** [Shared panels (existing map)](panels.md)
-
 ### Shared disclosure navigation
 
 `shared.disclosure-nav` · status **built** · evidence unverified

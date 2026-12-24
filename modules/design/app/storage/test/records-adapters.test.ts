@@ -7,15 +7,13 @@ import { brandId } from '../../../connector/src/ids.ts';
 import type { DispatchId, EvidenceId } from '../../../connector/src/ids.ts';
 import type { EvidenceEntry } from '../../../connector/src/evidence.ts';
 import type { ReferenceStoragePort } from '../../../references/src/contract.ts';
-import type { CacheStoragePort } from '../../../discovery/src/contract.ts';
-import { createEvidenceStore, createReferencesStorage, createDiscoveryCacheStore, createOutboxAdapter, createRequestsStoragePort } from '../index.ts';
-import type { OutboxAdapter, WorkspaceRecords, DiscoveryCacheStore } from '../index.ts';
+import { createEvidenceStore, createReferencesStorage, createOutboxAdapter, createRequestsStoragePort } from '../index.ts';
+import type { OutboxAdapter, WorkspaceRecords } from '../index.ts';
 import { makeDir, openAt, removeDir, proveCleanup } from './helpers.ts';
 proveCleanup();
 type Assert<T extends true> = T;
 export type OutboxAligned = Assert<OutboxAdapter<DispatchRecord, DispatchId> extends OutboxStorePort ? true : false>;
 export type OutboxReverseAligned = Assert<OutboxStorePort extends OutboxAdapter<DispatchRecord, DispatchId> ? true : false>;
-export type CacheAligned = Assert<DiscoveryCacheStore extends Pick<CacheStoragePort, 'namespace' | 'readDocument' | 'writeDocument'> ? true : false>;
 const entry = (dispatchId: string, evidenceId: string): EvidenceEntry => ({
   evidence: { schema: 'hq.design.result-evidence/v1', dispatchId: brandId('DispatchId', dispatchId), evidenceId: brandId('EvidenceId', evidenceId),
     attemptId: brandId('AttemptId', 'a'), receiptId: brandId('ReceiptId', 'receipt'), packet: { packetId: brandId('PacketId', 'p'), packetDigest: 'sha256:fixture' },
@@ -56,17 +54,10 @@ it('evidence create-only reconciliation, global IDs and exact dispatch prefix', 
     await storage.close();
   } finally { removeDir(dir); }
 });
-it('cache writes only the exact catalog envelope; requests accept records-only backing', async () => {
+it('requests accept records-only backing', async () => {
   const dir = makeDir();
   try {
     const { storage } = await openAt(join(dir, 'store'));
-    const cache = createDiscoveryCacheStore(storage.cache);
-    await cache.writeDocument('design.discovery.catalog', ' text\n🎯');
-    assert.equal(await cache.readDocument('design.discovery.catalog'), ' text\n🎯');
-    for (const key of ['', 'design.discovery.catalog/x', 'elsewhere']) {
-      await assert.rejects(cache.writeDocument(key, 'bad')); await assert.rejects(cache.readDocument(key));
-    }
-    assert.deepEqual(Object.keys(cache).sort(), ['namespace', 'readDocument', 'writeDocument']);
     const w = storage.workspace;
     const records: WorkspaceRecords = { kind: w.kind, namespace: w.namespace, getDocument: w.getDocument, putDocument: w.putDocument, listDocuments: w.listDocuments,
       putBlob: w.putBlob, getBlob: w.getBlob, hasBlob: w.hasBlob, appendEvent: w.appendEvent, readEvents: w.readEvents };

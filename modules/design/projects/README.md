@@ -21,7 +21,7 @@ Writer cone: `modules/design/projects/` only.
 | `src/loader.ts` | A coalescing lazy loader with bounded concurrency. Visible requests run before prefetch, and the transport is aborted only after every subscriber cancels. Thumbnails become `data:` URLs only after media type, size and SHA-256 checks pass (the renderer CSP allows `img-src 'self' data:`). |
 | `src/session.ts` | Pure navigation state: per-project selection, filters, collapsed views and scroll, plus gallery filters, collapsed groups and scroll. Also shell destination strings and an optional memory export. |
 | `src/controller.ts` | Composes the ports for React through `subscribe`/`getSnapshot`. Navigation never writes. A late load for an inactive project only fills that project's local copy. |
-| `src/views/` | React views written with `createElement`, so Node can run them without a JSX step: `ProjectsSection`, `ProjectSwitcher`, `GalleryView`, `ProjectDetail`. |
+| `src/views/` | React views written with `createElement`, so Node can run them without a JSX step: `ProjectsSection`, `GalleryView`, `ProjectDetail`. |
 | `src/projects.css` | Section styles. They use the shell tokens (`--surface`, `--text`, ...). |
 | `fakes/` | **Labelled fakes** and synthetic fixtures (`FAKE_LABEL`). Removable from a finished product. |
 | `harness/` | Browser harness with 500 synthetic projects, built on the labelled fakes. Removable. |
@@ -44,8 +44,7 @@ controller.applyDestination(modulePort.destination); // 'projects' | 'projects/<
 ```
 
 The section writes no drafts, cache, journals or receipts. Switching projects
-performs no storage writes at all. UI memory stays in the process; root may
-persist `exportSessionMemory()` wherever it keeps shell UI state.
+performs no storage writes at all. UI memory stays in the process.
 
 ## Checks
 

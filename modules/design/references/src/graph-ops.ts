@@ -174,19 +174,6 @@ export function headCapture(state: GraphState, subjectId: SubjectId): CaptureRec
   return captures.at(-1) ?? null;
 }
 
-/** Follows `supersedes` pointers back from a capture, newest first, ending at the first capture. */
-export function lineageOf(state: GraphState, id: CaptureId): readonly CaptureRecord[] {
-  const chain: CaptureRecord[] = [];
-  const seen = new Set<string>();
-  let current: CaptureRecord | undefined = state.captures[id];
-  while (current !== undefined && !seen.has(current.id)) {
-    seen.add(current.id);
-    chain.push(current);
-    current = current.lineage.supersedes === null ? undefined : state.captures[current.lineage.supersedes];
-  }
-  return chain;
-}
-
 /**
  * One of five distinguishable display states. The record keeps both axes;
  * this projection prefers the worst news: missing bytes, then a source that

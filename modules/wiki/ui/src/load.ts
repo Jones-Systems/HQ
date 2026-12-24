@@ -2,61 +2,9 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { WikiError, WikiResult } from '../../contract/src/index.ts';
-import { settleResponse, type WikiCache } from './cache.ts';
+import type { WikiCache } from './cache.ts';
 import { invalidResponse } from './format.ts';
 import type { ResourceSpec } from './resources.ts';
-
-export type Loaded<T> =
-  | { readonly status: 'loading' }
-  | { readonly status: 'ready'; readonly value: T }
-  | { readonly status: 'error'; readonly error: WikiError };
-
-const LOADING: Loaded<never> = { status: 'loading' };
-
-function settle<T>(raw: unknown, check: (value: T) => WikiError | null): Loaded<T> {
-  const settled = settleResponse(raw, check);
-  return settled.ok ? { status: 'ready', value: settled.value } : { status: 'error', error: settled.error };
-}
-
-/**
- * Runs `load` whenever `key` changes (null = idle). A response is published only if no newer request
- * has started and the component is still mounted, so a slow earlier response can never replace a later one.
- * `key` must name every input of `load`.
- */
-export function useLoaded<T>(
-  key: string | null,
-  load: () => Promise<WikiResult<T>>,
-  check: (value: T) => WikiError | null,
-): Loaded<T> | null {
-  const [state, setState] = useState<{ readonly key: string; readonly result: Loaded<T> } | null>(null);
-  const sequence = useRef(0);
-
-  useEffect(() => {
-    if (key === null) return undefined;
-    const mine = ++sequence.current;
-    let pending: Promise<unknown>;
-    try {
-      pending = load();
-    } catch (cause) {
-      pending = Promise.reject(cause);
-    }
-    pending.then(
-      (raw) => raw,
-      () => ({ ok: false, error: invalidResponse('The Wiki request failed unexpectedly.') }),
-    ).then((raw) => {
-      if (sequence.current !== mine) return;
-      setState({ key, result: settle(raw, check) });
-    });
-    return () => {
-      sequence.current++;
-    };
-    // `load` and `check` are closures over exactly the inputs named by `key`.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [key]);
-
-  if (key === null) return null;
-  return state !== null && state.key === key ? state.result : LOADING;
-}
 
 /** Builds a response check from a contract validator, with an optional extra consistency rule. */
 export function contract<T>(
@@ -97,7 +45,7 @@ export const RESOURCE_MAX_AGE_MS = 60_000;
 /**
  * Cached read for one resource (null = idle). A value already in the session cache shows immediately; a value older
  * than `maxAge` refreshes in the background; a failure keeps the last good value and reports the error beside it.
- * Like `useLoaded`, only the latest request of this hook instance may publish.
+ * Only the latest request of this hook instance may publish.
  */
 export function useResource<T>(spec: ResourceSpec<T> | null, cache: WikiCache, options: { readonly maxAge?: number } = {}): Resource<T> {
   const maxAge = options.maxAge ?? RESOURCE_MAX_AGE_MS;

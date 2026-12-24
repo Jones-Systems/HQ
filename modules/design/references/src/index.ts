@@ -18,7 +18,6 @@ export type { ParsedLibrary } from './persist.ts';
 export { parseLibraryDocument } from './persist.ts';
 export type { LibraryAccess, MutationResult } from './service.ts';
 export { ReferenceLibrary } from './service.ts';
-export { REFERENCE_ENTITY_KIND, referenceDestination, toReferenceEnvelope } from './envelope.ts';
 
 /* Reference graph (hq.design.reference-graph/v1). */
 export type * from './graph-contract.ts';
@@ -33,7 +32,7 @@ export type { PreparedCapture, PreparedGraph } from './graph-import.ts';
 export { APP_HOME_SCREEN, emptyGraph, INERT_MEDIA_TYPES } from './graph-import.ts';
 export type { BrowseNode, PinRequest } from './graph-ops.ts';
 export {
-  availabilityLabel, browseGraph, capturesOfSubject, headCapture, lineageOf, pinsForProject, referencedGraphDigests,
+  availabilityLabel, browseGraph, capturesOfSubject, headCapture, pinsForProject, referencedGraphDigests,
 } from './graph-ops.ts';
 export type { FlatAdoptionPlan } from './graph-flat.ts';
 export { planFlatAdoption } from './graph-flat.ts';

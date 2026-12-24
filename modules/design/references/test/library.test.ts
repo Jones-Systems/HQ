@@ -2,7 +2,6 @@ import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
 import type { CollectionId, ReferenceId } from '../src/contract.ts';
 import { LIBRARY_DOCUMENT_KEY } from '../src/contract.ts';
-import { toReferenceEnvelope } from '../src/envelope.ts';
 import { fakePorts } from '../src/fakes.ts';
 import { normalizeTag, usesForProject } from '../src/library.ts';
 import { parseLibraryDocument } from '../src/persist.ts';
@@ -104,7 +103,7 @@ describe('search and tags', () => {
 });
 
 describe('use in project', () => {
-  test('links are explicit, idempotent and produce a readable envelope', async () => {
+  test('links are explicit and idempotent', async () => {
     const { ports, library, ids } = await seeded();
     const first = await library.useInProject(ids[0]!, 'project-alpha', { purpose: 'Pricing layout inspiration' });
     assert.equal(first.ok, true);
@@ -114,12 +113,6 @@ describe('use in project', () => {
     assert.equal((again as { value: { id: string } }).value.id, use.id);
     assert.equal(ports.storage.operations.filter((op) => op.op === 'writeDocument').length, writes, 'repeat link writes nothing');
     assert.deepEqual(usesForProject(library.state, 'project-alpha').map((item) => item.referenceId), [ids[0]]);
-
-    const envelope = toReferenceEnvelope(library.state.references[ids[0]!]!, library.state.uses[use.id]!);
-    assert.deepEqual(envelope, {
-      version: 1, domain: 'design', projectId: 'project-alpha', kind: 'design.reference', entityId: ids[0],
-      title: 'Example pricing page', returnDestination: { domain: 'design', destination: `references/${ids[0]}` },
-    });
   });
 
   test('a tombstoned reference cannot be newly linked; unlinking tombstones the link', async () => {
