@@ -3,6 +3,7 @@ import { Button, StatusChip, useListMotion, type ReferencePort, type StatusTone 
 import { localToday, parseContentDestination } from '../content';
 import { isActiveRun, isRunId, type Brand, type DraftEditor, type RunRecord, type WorkspaceLoad, type WorkspaceSnapshot } from '../core';
 import { ChannelBadge, EmptyState, PageHeader, SocialIcon, useSocialFrame, type SocialIconName } from '../ui';
+import { useMinuteTick } from '../ui/frame';
 import { DELIVERED_LIMITS } from '../workbench';
 import { brandInitials } from './BrandSwitcher';
 import { Freshness, isOffline } from './freshness';
@@ -72,6 +73,7 @@ export function Overview({ snapshot, load, editors, brand, navigate, now, projec
   const id = useId();
   const framed = useSocialFrame() !== null;
   const offline = isOffline(load);
+  useMinuteTick();
   const clock = now();
   const today = localToday(clock);
   const toolOf = (run: RunRecord) => snapshot.tools.find((tool) => tool.id === run.tool);

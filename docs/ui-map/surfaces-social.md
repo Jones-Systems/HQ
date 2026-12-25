@@ -55,7 +55,7 @@ Existing detailed note: [social-calendar.md](social-calendar.md) and the [Social
 - **Entry points:** Social section header or Calendar status row
 - **Source:** [`frame.tsx`](../../modules/social/ui/frame.tsx), [`social-ui.css`](../../modules/social/ui/social-ui.css), [`freshness.tsx`](../../modules/social/nav/freshness.tsx), [`session.ts`](../../modules/social/core/session.ts), [`Calendar.tsx`](../../modules/social/content/Calendar.tsx)
 - **Selectors:** class `sx-sync`, class `sx-sync-pill`, class `sx-sync-panel`, name `Social workspace status` (group), attr `data-tone`, text `Offline · last synced `, text `Not refreshed · showing data from `, text `Synced with the Social service`, text `Example workspace`, text `Reading the Social workspace…`, text `Checking again never resends a run.`, class `cal-status`
-- **States:** tones: connecting, refreshing, synced, example, stale, offline; popover explains what is paused while unreachable and that checking again only reads, never resends a run; "Data as of <time>" from the last snapshot
+- **States:** tones: connecting, refreshing, synced, example, stale, offline; popover explains what is paused while unreachable and that checking again only reads, never resends a run; "Data as of <time>" from the last snapshot; a time that is not today's names its day
 - **Keyboard:** Escape closes the popover and returns focus to the pill; outside pointer-down closes it
 - **Shared components:** InlineNotice
 - **Evidence:** entry points, states and selectors derived from source (no check run): `unverified`
@@ -70,7 +70,7 @@ Existing detailed note: [social-calendar.md](social-calendar.md) and the [Social
 - **Destinations:** `overview`, `home`
 - **Source:** [`Overview.tsx`](../../modules/social/nav/Overview.tsx), [`overview-model.ts`](../../modules/social/nav/overview-model.ts), [`LinkedAcrossHq.tsx`](../../modules/social/nav/LinkedAcrossHq.tsx), [`pages.css`](../../modules/social/nav/pages.css), [`nav.css`](../../modules/social/nav/nav.css)
 - **Selectors:** name `What Social can do here` (region); text `Needs attention`; text `Next up`; text `Recent research`; text `Nothing needs attention`; text `Nothing has a planned date`; text `No runs yet`; attr `data-tone`; attr `data-past`; attr `data-all`; class `sx-page`
-- **States:** panels: Needs attention, Next up (planned drafts), Recent research (runs) with their empty titles; brand scope "all" or one brand; references panel "Linked across HQ" when a reference port exists
+- **States:** panels: Needs attention, Next up (planned drafts; "Today" moves on at midnight while the page stays open), Recent research (runs) with their empty titles; brand scope "all" or one brand; references panel "Linked across HQ" when a reference port exists
 - **Shared components:** StateView, InlineNotice
 - **Evidence:** entry points, states and selectors derived from source (no check run): `unverified`
 

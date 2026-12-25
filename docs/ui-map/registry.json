@@ -464,7 +464,7 @@
    "states": [
     "one chip summarising Social, Work and Local Wiki status in words (never colour alone)",
     "opening the popover runs no check; only an explicit recheck does",
-    "rows: ready / unreachable / set up · not checked, and \"Last reachable · HH:MM · not rechecked since\" once an answer is older than five minutes, or \"Last reachable · HH:MM · a later request got no clear answer\" when a later request was unclear (never an old \"Reachable\" or \"Synced\" as if current); the same wording, from one derivation (`describe()`), shows in the top-bar chip, popover rows, the domain status line and Settings chips; Getting started summarises that derivation in its own words and does not repeat them (an aged answer reads \"Set up · not checked yet\" there)",
+    "rows: ready / unreachable / set up · not checked, and \"Last reachable · HH:MM · not rechecked since\" once an answer is older than five minutes, or \"Last reachable · HH:MM · a later request got no clear answer\" when a later request was unclear, with the day in front of a time that is not today's (never an old \"Reachable\" or \"Synced\" as if current); the same wording, from one derivation (`describe()`), shows in the top-bar chip, popover rows, the domain status line and Settings chips; Getting started summarises that derivation in its own words and does not repeat them (an aged answer reads \"Set up · not checked yet\" there)",
     "\"Checking…\" shows only during an explicit check or the first configuration load; an aged answer offers Check"
    ],
    "keyboard": [
@@ -11677,7 +11677,7 @@
    "states": [
     "tones: connecting, refreshing, synced, example, stale, offline",
     "popover explains what is paused while unreachable and that checking again only reads, never resends a run",
-    "\"Data as of <time>\" from the last snapshot"
+    "\"Data as of <time>\" from the last snapshot; a time that is not today's names its day"
    ],
    "keyboard": [
     "Escape closes the popover and returns focus to the pill",
@@ -11763,7 +11763,7 @@
     }
    ],
    "states": [
-    "panels: Needs attention, Next up (planned drafts), Recent research (runs) with their empty titles",
+    "panels: Needs attention, Next up (planned drafts; \"Today\" moves on at midnight while the page stays open), Recent research (runs) with their empty titles",
     "brand scope \"all\" or one brand",
     "references panel \"Linked across HQ\" when a reference port exists"
    ],
