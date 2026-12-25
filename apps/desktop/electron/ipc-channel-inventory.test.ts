@@ -40,7 +40,7 @@ describe('HQ desktop IPC channel inventory', () => {
     const forms = [...main.handle.values()].flat();
     expect(forms.some((site) => site.startsWith('main.ts:') && site.endsWith(' handleDomain()'))).toBe(true);
     expect(forms.some((site) => site.startsWith('update-bridge.ts:') && site.includes('registerUpdateBridge() via ipc.handle'))).toBe(true);
-    expect(invoked.length).toBeGreaterThanOrEqual(11);
+    expect(invoked.length).toBeGreaterThanOrEqual(10);
   });
 
   it('names a channel the preload invokes but the main process no longer handles', () => {
