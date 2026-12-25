@@ -174,7 +174,9 @@ export function Updates({ port = window.hqUpdates, headingId }: { port?: Updates
       }
       if (!result.ok && intent === latestIntent.current) {
         // One surface for a failure: the notice at the top of the panel stays until the next action, with Retry where repeating is safe.
-        setMessage(ERROR_MESSAGES[result.code]);
+        // Only the host knows whether the download was kept or has to be fetched again.
+        const hostSays = ['integrity', 'unverified'].includes(result.code) && result.status.error?.code === result.code ? result.status.error.message : null;
+        setMessage(hostSays ?? ERROR_MESSAGES[result.code]);
         setRetryCheck(action === 'check' && result.code !== 'cancelled');
         if (result.code === 'cancelled') toast.info('Download cancelled', { description: 'No installation was scheduled.' });
       } else if (result.ok && intent === latestIntent.current) {

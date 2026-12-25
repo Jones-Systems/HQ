@@ -69,6 +69,15 @@ test('native candidate verification binds receipt, package identity, architectur
   }
 });
 
+test('package metadata that is no object is damage, not a failed check', async t => {
+  const f = await fixture(t);
+  const native = createNativeAdapter({ platform: 'darwin', execFile: commands(f.record).execFile });
+  for (const value of [null, 'hq', 1, []]) {
+    await atomicWrite(path.join(f.candidate.bundlePath, 'Contents/Resources/app/package.json'), value, { fs: fastFs });
+    await assert.rejects(native.verifyBundle(f.candidate.bundlePath, receiptOf(f.candidate.manifest)), { code: 'integrity' });
+  }
+});
+
 test('native metadata mismatch cannot be hidden behind matching source hashes', async t => {
   const f = await fixture(t, { kind: 'adopt' });
   const native = createNativeAdapter({ platform: 'darwin', execFile: commands(f.record).execFile });
@@ -773,6 +782,8 @@ test('production verification rejects wrong team, wrong ID, ad-hoc fallback and 
   const details = await fs.readFile(path.join(__dirname, 'fixtures/codesign-display.txt'), 'utf8');
   const designated = await fs.readFile(path.join(__dirname, 'fixtures/codesign-designated.txt'), 'utf8');
   const interrupted = Object.assign(new Error('interrupted command'), { killed: true, signal: 'SIGTERM' });
+  // xcrun starts, then exits with 1 when the developer tools are not installed.
+  const missing = Object.assign(new Error('xcrun: error: invalid active developer path'), { code: 1, stderr: 'xcrun: error: invalid active developer path\n' });
   const verify = async (change = {}) => {
     const calls = [];
     const base = commands(record);
@@ -786,6 +797,9 @@ test('production verification rejects wrong team, wrong ID, ad-hoc fallback and 
       }
       if (file === '/usr/bin/codesign' && args.includes('-R') && change.interrupted) throw interrupted;
       if (file === '/usr/bin/codesign' && args.includes('-R') && change.requirementFailed) throw Object.assign(new Error('wrong certificate'), { code: 1 });
+      if (file === '/usr/bin/xcrun' && (change.missingTool === args[0] || change.missingTool === args[1])) throw missing;
+      if (file === '/usr/bin/lipo' && change.missingTool === 'lipo') throw missing;
+      if (file === '/usr/bin/xcrun' && args[0] === '--find') return { stdout: `/Library/Developer/CommandLineTools/usr/bin/${args[1]}\n` };
       if (file === '/usr/bin/xcrun' || file === '/usr/sbin/spctl') {
         if ((file === '/usr/bin/xcrun' && change.ticketFailed) || (file === '/usr/sbin/spctl' && change.gatekeeperFailed)) throw Object.assign(new Error('ticket rejected'), { code: 65 });
         return { stdout: 'accepted' };
@@ -820,4 +834,5 @@ test('production verification rejects wrong team, wrong ID, ad-hoc fallback and 
     { requirementFailed: true }, { ticketFailed: true }, { gatekeeperFailed: true },
   ]) await assert.rejects(verify(change), { code: 'integrity' });
   await assert.rejects(verify({ interrupted: true }), error => error === interrupted);
+  for (const missingTool of ['stapler', 'lipo']) await assert.rejects(verify({ missingTool }), { code: 'unverified' });
 });

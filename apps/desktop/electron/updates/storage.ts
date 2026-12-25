@@ -120,7 +120,7 @@ function createStorage(root: string, excluded: readonly string[], transport: Tra
         try { await validatePrepared(existing, candidate, signal); return existing; }
         catch (error) {
           // A damaged copy never becomes valid again, so it makes way for a fresh download.
-          if (signal.aborted || !isDamaged(error) || !(await discard(existing))) throw error;
+          if (signal.aborted || !isDamaged(error) || !(await discard(existing))) throw Object.assign(error as Error, { downloadKept: true });
         }
       }
       const manifest = candidate.manifest, fs = await statfs(cache, { bigint: true });

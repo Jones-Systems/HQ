@@ -243,10 +243,30 @@ it('keeps the download for another try when its check does not finish in time', 
   expect(f.storage.discard).not.toHaveBeenCalled(); expect(f.schedule).not.toHaveBeenCalled();
   expect(await f.host.call('schedule', { candidateId: f.selected.candidateId })).toMatchObject({ ok: true, status: { phase: 'scheduled' } });
 });
+it('says what became of the download when an action on it fails', async () => {
+  const f = fixture();
+  const words = async (route: string, failure: object) => {
+    const target = { check: f.discover, download: f.storage.prepare, schedule: f.storage.validatePrepared }[route]!;
+    target.mockRejectedValueOnce(Object.assign(Error('failed'), failure));
+    return (await f.host.call(route, route === 'check' ? {} : { candidateId: f.selected.candidateId })).status.error!.message;
+  };
+  const unchecked = { code: 'EAGAIN', syscall: 'spawn /usr/bin/codesign' };
+  expect(await words('check', unchecked)).toBe('HQ could not check the update just now. Try again.');
+  expect(await words('check', { code: 'integrity' })).toBe('The details of the latest update did not pass validation. Try again later.');
+  await f.host.call('check', {});
+  // A new download that could not be checked is removed; a copy that was already here stays.
+  expect(await words('download', unchecked)).toBe('HQ could not check the download, so it was not kept. Download it again.');
+  expect(await words('download', { ...unchecked, downloadKept: true })).toBe('HQ could not check the update just now. Your download was kept. Try again.');
+  expect(await words('download', { code: 'integrity' })).toBe('The downloaded update did not pass validation. Download it again.');
+  await f.host.call('download', { candidateId: f.selected.candidateId });
+  for (const route of ['schedule', 'check']) expect(await words(route, unchecked)).toBe('HQ could not check the update just now. Your download was kept. Try again.');
+  expect(await words('schedule', { code: 'integrity' })).toBe('The downloaded update did not pass validation. Download it again.');
+});
 it.each([
   ['has no free process', { code: 'EAGAIN', syscall: 'spawn /usr/bin/codesign' }],
   ['is missing', { code: 'ENOENT', syscall: 'spawn /usr/bin/codesign' }],
   ['takes too long', { code: null, killed: true, signal: 'SIGTERM' }],
+  ['needs a developer tool this Mac lacks', { code: 'unverified' }],
 ])('keeps the download for another try when its check %s', async (_name, failure) => {
   const f = fixture();
   await f.host.call('check', {}); await f.host.call('download', { candidateId: f.selected.candidateId });

@@ -369,6 +369,19 @@ it('does not offer Retry for a failed download and never repeats it on its own',
   expect(fixture.port.download).toHaveBeenCalledOnce();
 });
 
+it.each([
+  ['integrity', 'available', 'The downloaded update did not pass validation. Download it again.'],
+  ['unverified', 'ready', 'HQ could not check the update just now. Your download was kept. Try again.'],
+] as const)('says whether to download again after a failed installation request (%s)', async (code, phase, message) => {
+  const fixture = bridge(status({ phase: 'ready', candidate }));
+  fixture.port.schedule.mockResolvedValue({ ok: false, code, status: status({ phase, candidate, error: { code, message } }) });
+  render(<Updates port={fixture.port} />);
+  fireEvent.click(await screen.findByRole('button', { name: 'Install on next launch' }));
+  const notice = (await screen.findByText('Update action failed')).closest('[role=alert]')!;
+  expect(notice.textContent).toContain(message);
+  expect(screen.getByRole('button', { name: phase === 'ready' ? 'Install on next launch' : 'Download update' })).toBeTruthy();
+});
+
 it('marks a lost result as unconfirmed in the panel with a status refresh instead of a retry', async () => {
   const fixture = bridge();
   fixture.port.check.mockRejectedValue(new Error('bridge closed'));

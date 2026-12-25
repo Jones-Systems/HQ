@@ -125,7 +125,7 @@ describe('a cached download that is damaged', () => {
   ])('is kept when the check of its bundle %s', async (_name, failure) => {
     const f = await cached();
     const unchecked = createUpdateStorage(f.record, async () => { throw Error('no download expected'); }, async () => {}, async () => { throw Object.assign(Error('not checked'), failure); });
-    await expect(unchecked.prepare(f.selected, new AbortController().signal, () => {}, () => {})).rejects.toThrow('not checked');
+    await expect(unchecked.prepare(f.selected, new AbortController().signal, () => {}, () => {})).rejects.toMatchObject({ message: 'not checked', downloadKept: true });
     expect(await f.prepare()).toEqual(f.prepared);
     expect(f.downloads()).toBe(1);
   });

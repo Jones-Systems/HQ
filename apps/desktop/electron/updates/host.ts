@@ -43,6 +43,13 @@ const messages: Readonly<Record<UpdateErrorCode, string>> = {
   cancelled: 'The download was cancelled.', permission: 'The updater cannot access its own update storage.',
   'recovery-required': 'Update recovery needs attention. Your current session remains open.',
 };
+/** Says what became of the download, which decides what the person can do next. */
+function explain(code: UpdateErrorCode, action?: string, downloadKept = false): string {
+  if (code === 'integrity' && action === 'check') return 'The details of the latest update did not pass validation. Try again later.';
+  if (code === 'unverified' && downloadKept) return 'HQ could not check the update just now. Your download was kept. Try again.';
+  if (code === 'unverified' && action === 'download') return 'HQ could not check the download, so it was not kept. Download it again.';
+  return messages[code];
+}
 const defaultClock: UpdateClock = {
   now: () => Date.now(), random: () => Math.random(),
   setTimeout: (callback, milliseconds) => { const timer = setTimeout(callback, milliseconds); timer.unref(); return timer; },
@@ -102,10 +109,10 @@ export function createUpdateHost(options: UpdateHostOptions) {
   }
   /** Where the known update stands when nothing is running. */
   function restingPhase(): UpdateStatus['phase'] { return uncertain ? 'held' : scheduled ? 'scheduled' : prepared ? 'ready' : candidate ? 'available' : 'idle'; }
-  function fail(code: UpdateErrorCode): UpdateResult {
+  function fail(code: UpdateErrorCode, message = messages[code]): UpdateResult {
     const held = uncertain;
     uncertain ||= code === 'recovery-required';
-    if (!held) error = { code, message: messages[code] };
+    if (!held) error = { code, message };
     // A failed action does not undo an update already found or prepared: it stays usable beside the error.
     phase = uncertain || candidate && !initializationFailed ? restingPhase() : 'error';
     progress = null;
@@ -188,7 +195,7 @@ export function createUpdateHost(options: UpdateHostOptions) {
         const code = own === 'recovery-required' || !controller.signal.aborted ? own : reason instanceof UpdateFailure ? reason.code : 'cancelled';
         if (kind === 'check') failures++;
         if (code === 'cancelled') { phase = restingPhase(); progress = null; error = null; emit(); return result('cancelled'); }
-        return fail(code);
+        return fail(code, explain(code, kind, prepared !== null || object(value) && value.downloadKept === true));
       } finally {
         clock.clearTimeout(deadline);
         if (operation === current) operation = null;
