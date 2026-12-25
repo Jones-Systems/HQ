@@ -15014,7 +15014,7 @@
     "side pane beside the page, or the shared Dialog sheet below 720 px",
     "fields Why, Priority, Kind, Horizon, dates, labels, checklist, notes, HQ links, references",
     "save indicator: Unsaved changes / Saving… / Saved / Save result unknown / Offline · kept on this device / Offline · not kept on this device",
-    "typed text stays in its field, and on this device where storage is available, until the Planner confirms it or it is discarded; only the text as it is now is sent, and text left while an earlier save is outstanding is sent after it; text another window left in the same field follows once the first is settled; a queued pick or list that needs a choice appears here with its value (Keep mine / Discard)",
+    "typed text stays in its field, and on this device where storage is available, until the Planner confirms it or it is discarded; only the text as it is now is sent, and text left while an earlier save is outstanding is sent after it; text typed just before HQ closed is sent once HQ is open again, unless a save may already have taken it; text another window left in the same field follows once the first is settled; a queued pick or list that needs a choice appears here with its value (Keep mine / Discard)",
     "changed elsewhere and archived banners; item missing from the snapshot title; loading the Planner",
     "Design review links use a neutral snapshot. Work separates links for the active Design project from ordinary workspace links and read-only entries",
     "The card scroll area leaves room for overlapping confirmations. Scroll to Archive and the planning note while Inbox Undo remains available"

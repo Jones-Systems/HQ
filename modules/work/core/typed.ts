@@ -4,6 +4,7 @@
 //
 // The rule: typed text goes away only in `settle`, when the Planner confirmed exactly that text or the person
 // discarded it. Not on a Check, an Apply, Stop tracking, a refresh or a restart, nor because it equals a stored value.
+// It is sent when the person leaves the field or stops typing, or after a restart if HQ closed before that.
 
 export const TEXT_FIELDS = ['title', 'area', 'notes'] as const;
 export type TextField = (typeof TEXT_FIELDS)[number];
@@ -20,6 +21,8 @@ export interface TypedText {
   base: string | null;
   /** The text as the person last left the field, until a request carries it. It is sent only while it is still the text. */
   asked?: string;
+  /** The text the last save took, unless it is known not to have been saved: the same text is never sent again by itself. */
+  taken?: string;
 }
 
 /** A text field as shown, where null is ''. */
@@ -63,7 +66,7 @@ export function createTypedTexts(changed: () => void) {
       const entry = get(itemId, field);
       if (!entry) return;
       if (by === 'discarded' || by.confirmed === entry.text) update(all.filter((other) => other !== entry));
-      else put({ ...entry, base: by.confirmed });
+      else put({ ...entry, base: by.confirmed, taken: undefined });
     },
     subscribe(listener: () => void): () => void {
       listeners.add(listener);

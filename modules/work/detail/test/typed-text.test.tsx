@@ -63,11 +63,16 @@ async function open(field: Field, { windows = 1, old }: { windows?: 1 | 2; old?:
     /** What the person typed and nobody has confirmed or discarded, and that text once they asked for it to be saved. */
     let typed: string | null = null;
     let left: string | null = null;
+    /** The last text a request took from here, unless HQ knows that it was not saved. */
+    let unsure: string | null = null;
     /** Texts of this field that are not shown yet: what the windows held at the last restart. */
     let next: string[] = [];
-    /** Those of them the person had asked for to be saved. */
+    /** Those of them that HQ may send by itself: no request had taken them, or the person had asked again. */
     let asked: (string | null)[] = [];
-    const show = (text: string) => { typed = next.splice(next.indexOf(text), 1)[0]!; left = asked.includes(text) ? text : null; };
+    const show = (text: string) => {
+      typed = next.splice(next.indexOf(text), 1)[0]!;
+      [left, unsure] = asked.includes(text) ? [text, null] : [null, text];
+    };
     /** The last text of this field the Planner took from this window. */
     let taken: string | undefined;
     const faults: string[] = [];
@@ -89,12 +94,15 @@ async function open(field: Field, { windows = 1, old }: { windows?: 1 | 2; old?:
       const meets = sent === undefined ? null : fault;
       if (sent !== undefined) fault = null;
       if (meets === 'refuse') return { ok: false, kind: 'unavailable' };
+      if (sent !== undefined) unsure = sent;
       // A request with no answer is the person's to check: the same text does not go again by itself.
       if (meets) left = null;
       if (meets === 'drop') return { ok: false, kind: 'unknown' };
       const answer = await wire.transport.call(route, params);
       const { status, body } = answer as { status?: number; body?: { outcome?: string } };
       if (status === 200 && sent !== undefined) landed.add((params as { requestId: string }).requestId);
+      // An Apply the Planner refuses was still asked for: the text goes the ordinary way, compared with the newer card.
+      if (route === 'replay' && sent !== undefined && status !== 200 && sent === typed) left = typed;
       if (status === 200) taken = sent ?? (body?.outcome === 'replayed' ? textOf(replay.original!.params.patch) : undefined) ?? taken;
       return meets === 'lose' ? { ok: false, kind: 'unknown' } : answer;
     };
@@ -106,6 +114,8 @@ async function open(field: Field, { windows = 1, old }: { windows?: 1 | 2; old?:
           holding.splice(at, 1);
           await new Promise<void>((resolve) => held.push(resolve));
         }
+        // Any answer about this field's text settles whether it was saved.
+        if (alive() && answer.ok && (route === 'patch' || route === 'replay')) unsure = null;
         return answer;
       },
     });
@@ -148,7 +158,7 @@ async function open(field: Field, { windows = 1, old }: { windows?: 1 | 2; old?:
     };
     /** The field's text was settled: the text another window left there is the field's text now. */
     const settled = (was: string | null) => {
-      typed = left = null;
+      typed = left = unsure = null;
       const shown = find()?.value;
       if (next.includes(shown ?? '')) show(shown!);
       // The same text left twice may be kept once.
@@ -167,8 +177,9 @@ async function open(field: Field, { windows = 1, old }: { windows?: 1 | 2; old?:
       shown: () => input().value,
       typed: () => typed,
       texts: () => (typed === null ? next : [typed, ...next]),
-      asked: () => [left, ...asked],
-      adopt(texts: string[], leftAs: (string | null)[]) { [typed, left, next, asked, taken] = [null, null, texts, leftAs, undefined]; },
+      /** What HQ may send by itself after a restart: also what was typed just before HQ closed. */
+      asked: () => [typed === unsure ? left : typed, ...asked],
+      adopt(texts: string[], leftAs: (string | null)[]) { [typed, left, unsure, next, asked, taken] = [null, null, null, texts, leftAs, undefined]; },
       /** Throws when typed text is gone without the Planner's confirmation or a Discard, or was sent when it must not be. */
       verify() {
         const shown = find()?.value;
@@ -198,19 +209,20 @@ async function open(field: Field, { windows = 1, old }: { windows?: 1 | 2; old?:
         await settle();
       },
       async leave() {
-        left = typed;
+        // An empty title cannot be saved, so the text asked for before it still is.
+        if (field !== 'title' || typed !== '') left = typed;
         fireEvent.blur(input());
         await settle();
       },
       /** The typing pause that saves notes by itself. */
       pause() { if (field === 'notes') left = typed; },
       async escape() {
-        const was = typed;
+        const [was, kept] = [typed, store.typed.stored().length];
         fireEvent.keyDown(input(), { key: 'Escape' });
         await settle();
         // What was typed since the field was last left is dropped; text already on its way stays.
         const shown = input().value;
-        if (store.typed.get(CARD, field) && (!next.length || shown === left)) { typed = shown; if (left !== typed) left = null; } else settled(was);
+        if (kept && store.typed.stored().length === kept) { typed = shown; if (left !== typed) left = null; } else settled(was);
       },
       async keepMine() {
         if (!button('Keep mine')) return false;
@@ -556,13 +568,29 @@ describe('typed text stays until the Planner confirms it or the person discards 
     expect(h.stored().notes).toBe('mine');
   });
 
-  it('text that was typed but not yet saved is still there after a restart', async () => {
-    const h = await open('title');
-    await h.type('Repaint the old shed');
+  it.each([['notes', 'Primer first. Then two coats.'], ['title', 'Repaint the old shed']] as const)('%s typed just before HQ closed are saved once it is open again', async (field, text) => {
+    const h = await open(field);
+    await h.type(text);
+    expect(h.stored()[field]).toBe(ORIGINAL[field]);
     await h.restart();
     h.verify();
-    await h.leave();
-    expect(h.stored().title).toBe('Repaint the old shed');
+    expect(h.stored()[field]).toBe(text);
+    expect(h.shown()).toBe(text);
+    expect(h.store().getState().save.kind).toBe('saved');
+  });
+
+  it('text typed just before HQ closed asks first when it changed elsewhere meanwhile', async () => {
+    const h = await open('notes');
+    await h.type('mine');
+    await h.network(false);
+    await h.phone({ notes: 'phone' });
+    await h.restart();
+    await h.network(true);
+    h.verify();
+    expect(h.stored().notes).toBe('phone');
+    expect(h.shown()).toBe('mine');
+    expect(await h.keepMine()).toBe(true);
+    expect(h.stored().notes).toBe('mine');
   });
 });
 
@@ -571,8 +599,11 @@ describe('typed text stays until the Planner confirms it or the person discards 
 const STEPS = 45;
 /** Well over the half second one order takes alone, for a computer that is busy with the rest of the tests. */
 const LIMIT = 20_000;
-/** Orders that once broke the rule: a Check and a late answer (3025, 3063), Stop tracking (3017), Keep mine (3028). */
-const BROKE = [3017, 3025, 3028, 3063];
+/**
+ * Orders that once broke the rule: a Check and a late answer (3025, 3063), Stop tracking (3017), Keep mine (3028). And
+ * one with a restart after Stop tracking (9026), where a text that may have been saved must not go again by itself.
+ */
+const BROKE = [3017, 3025, 3028, 3063, 9026];
 const TEXTS: Record<Field, readonly string[]> = {
   notes: [ORIGINAL.notes, 'mistake', 'mine', 'mine and more', ''],
   title: [ORIGINAL.title, 'mistake', 'mine', 'mine and more', ''],
@@ -651,7 +682,7 @@ async function run(seed: number, field: Field, coverage: Coverage, start: Start 
         if (field === 'title' && w.shown() === '') await w.type('mine');
         const last = w.shown();
         await w.leave();
-        if (!w.button('Keep mine')) expect(h.stored()[field]).toBe(last);
+        if (!w.button('Keep mine') && !w.store().getState().unconfirmed.length) expect(h.stored()[field]).toBe(last);
         h.verify();
       }
       await w.poll();
