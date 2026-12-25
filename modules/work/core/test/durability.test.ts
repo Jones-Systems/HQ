@@ -686,9 +686,60 @@ describe('typed text', () => {
     expect(noticeTexts(h)).toEqual(expect.arrayContaining(['Restored 1 change kept on this device.', 'Sent 1 queued change.']));
   });
 
+  it('that no save had taken yet when HQ closed is shown on the board and sent after a restart', async () => {
+    const p = memoryPersistence();
+    const h = await open(p);
+    await h.store.load();
+    const { id } = h.byTitle('A');
+    h.store.typeText(id, 'notes', 'the last words');
+    h.store.typeText(id, 'title', '  Renamed ');
+    await vi.waitFor(() => expect(p.last()).toMatchObject({ typed: [{ text: 'the last words' }, { text: '  Renamed ' }] }));
+    resetWorkDurability();
+    const next = await open(p);
+    next.net.down();
+    await next.store.load();
+    expect(next.store.getState().save).toEqual({ kind: 'offline', queued: 2 });
+    next.net.up();
+    await next.store.poll();
+    expect(next.stored('A')).toBeUndefined();
+    expect(next.stored('Renamed').notes).toBe('the last words');
+    expect(next.store.typed.list()).toEqual([]);
+    expect(next.net.writes()).toHaveLength(2);
+  });
+
+  it('that a save may have taken is never sent again by itself, whatever was typed since', async () => {
+    const p = memoryPersistence();
+    const h = await open(p);
+    await h.store.load();
+    const { id } = h.byTitle('A');
+    h.faults.next('drop');
+    h.store.typeText(id, 'notes', 'sent once');
+    const outcome = await h.store.saveText(id, 'notes');
+    h.store.dismissUnconfirmed(outcome?.status === 'unconfirmed' ? outcome.requestId : '');
+    h.store.typeText(id, 'notes', 'sent once, and');
+    h.store.typeText(id, 'notes', 'sent once');
+    await vi.waitFor(() => expect(p.last()).toMatchObject({ unconfirmed: [], typed: [{ text: 'sent once' }] }));
+    for (let restarts = 0; restarts < 2; restarts += 1) {
+      resetWorkDurability();
+      const next = await open(p);
+      await next.store.load();
+      expect(next.store.typed.list()).toMatchObject([{ text: 'sent once' }]);
+      expect(next.net.writes()).toEqual([]);
+    }
+  });
+
+  it('that cannot be saved as it is stays in its field after a restart', async () => {
+    const at = await ids();
+    const p = memoryPersistence(document({ typed: [at(typed('A', '', { field: 'title', base: 'A' }))] } as never));
+    const h = await open(p);
+    await h.store.load();
+    expect(h.store.typed.list()).toMatchObject([{ field: 'title', text: '' }]);
+    expect(h.net.writes()).toEqual([]);
+  });
+
   it('from two windows for the same field is all kept: the second follows once the first is settled, and is not sent unseen', async () => {
     const at = await ids();
-    const stored = [at(typed('A', 'from one')), at(typed('A', 'from two', { asked: 'from two' })), at(typed('B', 'other'))];
+    const stored = [at(typed('A', 'from one', { taken: 'from one' })), at(typed('A', 'from two', { asked: 'from two' })), at(typed('B', 'other', { taken: 'other' }))];
     const p = memoryPersistence(document({ typed: stored } as never));
     const one = await open(p);
     await one.store.load();
@@ -705,6 +756,7 @@ describe('typed text', () => {
     const at = await ids();
     const p = memoryPersistence(document({ typed: [at(typed('A', 'kept')), { itemId: 'x', field: 'status', text: 'no', base: '' }, null] } as never));
     const h = await open(p);
+    h.net.down();
     await h.store.load();
     expect(h.store.typed.list()).toMatchObject([{ text: 'kept' }]);
     expect(noticeTexts(h)).toContain('HQ could not read 2 changes kept on this device. They were set aside, not deleted.');

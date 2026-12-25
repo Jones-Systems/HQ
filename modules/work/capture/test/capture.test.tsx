@@ -76,7 +76,7 @@ describe('quick capture (RV-2)', () => {
     expect(creates(env)).toHaveLength(1);
   });
 
-  it('keeps the next title typed while the last capture is still being sent', async () => {
+  it.each([['typed on behind it', 'Label the jam jars Buy more jars'], ['typed instead of it', 'Buy more jars']])('keeps only the next title, %s while the last capture is still being sent', async (_how, typed) => {
     const env = await setup();
     const { title } = await open(env);
     let answer!: () => void;
@@ -85,7 +85,7 @@ describe('quick capture (RV-2)', () => {
     env.store.create = async (fields) => { await answered; return create(fields); };
     fireEvent.change(title, { target: { value: 'Label the jam jars' } });
     await act(async () => { fireEvent.keyDown(title, { key: 'Enter', shiftKey: true }); });
-    fireEvent.change(title, { target: { value: 'Buy more jars' } });
+    fireEvent.change(title, { target: { value: typed } });
     await act(async () => { answer(); });
     expect(creates(env).map((call) => call.args[0])).toMatchObject([{ title: 'Label the jam jars' }]);
     expect(screen.getByRole('group', { name: 'Captured “Label the jam jars” to Inbox' })).toBeTruthy();
