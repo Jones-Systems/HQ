@@ -735,6 +735,115 @@ class ExportImport(StoreTestCase):
         self.assertEqual(self.store.get_item(item["id"]), item)
         self.assertEqual((self.store.version(), self.store.list_backups()), (version, backups))
 
+    def near_limit_replacement(self):
+        notes = "é" * 200
+        item = self.create(title="Original", notes=notes)
+        for revision in range(1, 8):
+            self.store.update_item(item["id"], revision, {"notes": notes + str(revision)})
+        original = self.store.export()
+        self.assertEqual((original["state_version"], original["items"][0]["revision"]), (8, 8))
+        replacement = {**original, "items": [dict(original["items"][0], title="Displaced", notes="")],
+                       "history": [], "settings": {"week_start": "mon"}}
+        return original, replacement
+
+    @staticmethod
+    def backup_size_with_widest_counters(data):
+        max_counter = 2**63 - 1
+        widest = dict(data, state_version=max_counter,
+                      items=[dict(item, revision=max_counter) for item in data["items"]])
+        return len(json.dumps(widest, indent=1).encode("utf-8"))
+
+    def test_restore_refuses_a_backup_that_would_grow_past_the_limit(self):
+        original, replacement = self.near_limit_replacement()
+        _, replaced, _ = self.store.import_data(replacement, "replace", "replace")
+        name = replaced["backup"]
+        backup = self.store.backup_dir / name
+        cap = backup.stat().st_size + 1
+        displaced = self.store.export()
+        self.assertEqual((displaced["state_version"], displaced["items"][0]["revision"]), (9, 9))
+        projected = dict(original, state_version=10, items=[dict(original["items"][0], revision=10)])
+        self.assertEqual(len(json.dumps(projected, indent=1).encode("utf-8")), cap + 1)
+        changes = self.store._conn.total_changes
+
+        with patch("planning.store.MAX_BACKUP_BYTES", cap), self.assertRaises(StoreError) as caught:
+            self.store.restore_backup(name, "replace", "restore-near-limit", "bytes")
+
+        self.assertEqual((caught.exception.status, caught.exception.code), (500, "backup_failed"))
+        self.assertEqual(list(self.store.backup_dir.iterdir()), [backup])
+        self.assertEqual(self.store._conn.total_changes, changes)
+        after = self.store.export()
+        self.assertEqual(after, dict(displaced, exported_at=after["exported_at"]))
+
+    def test_safety_backup_at_exact_budget_can_be_restored_and_undone(self):
+        original, replacement = self.near_limit_replacement()
+        cap = self.backup_size_with_widest_counters(original)
+
+        with patch("planning.store.MAX_BACKUP_BYTES", cap - 1), self.assertRaises(StoreError) as caught:
+            self.store.import_data(replacement, "replace", "replace")
+        self.assertEqual((caught.exception.status, caught.exception.code), (500, "backup_failed"))
+        self.assertEqual(self.store.list_backups(), [])
+        self.assertEqual(self.store.version(), 8)
+
+        with patch("planning.store.MAX_BACKUP_BYTES", cap):
+            _, replaced, _ = self.store.import_data(replacement, "replace", "replace")
+            displaced = self.store.export()
+            status, restored, replayed = self.store.restore_backup(replaced["backup"], "replace",
+                                                                  "restore-at-limit", "bytes")
+            self.assertEqual((status, replayed), (200, False))
+            after = self.store.export()
+            self.assertEqual(after, dict(original, exported_at=after["exported_at"], state_version=10,
+                                         items=[dict(original["items"][0], revision=10)]))
+            self.assertEqual(self.store.restore_backup(replaced["backup"], "replace", "restore-at-limit", "bytes"),
+                             (200, restored, True))
+            self.assertEqual(len(self.store.list_backups()), 2)
+
+            status, _, _ = self.store.restore_backup(restored["backup"], "replace")
+            self.assertEqual(status, 200)
+            undone = self.store.export()
+            self.assertEqual(undone, dict(displaced, exported_at=undone["exported_at"], state_version=11,
+                                          items=[dict(displaced["items"][0], revision=11)]))
+
+    def test_restore_budget_includes_settings_retained_from_the_workspace(self):
+        original, replacement = self.near_limit_replacement()
+        _, replaced, _ = self.store.import_data(replacement, "replace", "replace")
+        backup = self.store.backup_dir / replaced["backup"]
+        legacy = dict(original, settings=None)
+        backup.write_text(json.dumps(legacy, indent=1), encoding="utf-8")
+        retained = self.store.export()["settings"]
+
+        cap = self.backup_size_with_widest_counters(legacy)
+        with patch("planning.store.MAX_BACKUP_BYTES", cap), self.assertRaises(StoreError) as caught:
+            self.store.restore_backup(backup.name, "replace")
+        self.assertEqual((caught.exception.status, caught.exception.code), (500, "backup_failed"))
+        self.assertEqual(list(self.store.backup_dir.iterdir()), [backup])
+        self.assertEqual(self.store.version(), 9)
+
+        cap = self.backup_size_with_widest_counters(dict(legacy, settings=retained))
+        with patch("planning.store.MAX_BACKUP_BYTES", cap):
+            self.assertEqual(self.store.restore_backup(backup.name, "replace")[0], 200)
+        self.assertEqual(self.store.export()["settings"], retained)
+
+    def test_restore_undo_accepts_stored_revisions_and_positions_outside_the_upload_range(self):
+        item = self.create(title="Original")
+        original = self.store.export()
+        upload_max = 2**53
+        self.store.import_data(dict(original, items=[dict(original["items"][0], revision=upload_max - 1)]),
+                               "replace", "replace")
+        replacement = dict(original, items=[dict(original["items"][0], title="Displaced", position=-upload_max)])
+        _, replaced, _ = self.store.import_data(replacement, "replace", "replace")
+        self.assertEqual(self.store.get_item(item["id"])["revision"], upload_max + 1)
+        ahead = self.create(title="Above the displaced item")
+        self.assertLess(ahead["position"], -upload_max)
+        _, restored, _ = self.store.restore_backup(replaced["backup"], "replace")
+        undo = self.store.backup_dir / restored["backup"]
+        with self.assertRaises(StoreError) as caught:
+            self.store.preview_import(json.loads(undo.read_text(encoding="utf-8")))
+        self.assertEqual((caught.exception.status, caught.exception.code), (422, "invalid_import"))
+        self.store.restore_backup(undo.name, "replace")
+        undone = self.store.get_item(item["id"])
+        self.assertEqual((undone["title"], undone["revision"]), ("Displaced", upload_max + 3))
+        self.assertEqual(self.store.get_item(ahead["id"]), ahead)
+
     def test_backups_list_newest_first_within_one_second(self):
         self.store.backup_dir.mkdir()
         names = ["backup-20261020T120000Z.json", "backup-20261020T120000Z-1.json",
