@@ -281,6 +281,15 @@ function createTransaction({ native = createNativeAdapter(), clock = Date.now, c
     return save(record, journal, { state: 'restored', resumeState: null, reason: null });
   }
   /**
+   * Puts the installed app back after this run left its place empty and then failed. This run checked it before it did
+   * so. It is not checked again here: when a check cannot run at the moment, there would be no app left to open.
+   */
+  async function putBack(record, journal) {
+    if (!await absent(record.targetPath).catch(() => true)) return;
+    await io.rename(journal.priorPath, record.targetPath);
+    await syncDirectory(path.dirname(record.targetPath), { fs: io });
+  }
+  /**
    * Moves the installed app aside and the new one into its place. When something fails in between, this run still knows
    * exactly what it did, so it puts the installed app back. After an interruption nobody does, and recovery decides.
    */
@@ -322,11 +331,7 @@ function createTransaction({ native = createNativeAdapter(), clock = Date.now, c
         }
       }
     } catch (error) {
-      if (setAside && !error.interrupted && await absent(record.targetPath)) {
-        await exact(journal.priorPath, journal.prior, record);
-        await io.rename(journal.priorPath, record.targetPath);
-        await syncDirectory(path.dirname(record.targetPath), { fs: io });
-      }
+      if (setAside && !error.interrupted) await putBack(record, journal);
       throw error;
     }
     return save(record, journal, { state: 'replacement-installed' });
@@ -367,8 +372,8 @@ function createTransaction({ native = createNativeAdapter(), clock = Date.now, c
         await state.excludeWriters(record, journal, [self]);
         await untouchedTarget(record, journal);
         await checkpoint('before-stage-copy', clone(journal));
-        claim = await claimStageCopy(record, journal, claim);
         await checkRoom(record, journal.candidate);
+        claim = await claimStageCopy(record, journal, claim);
         await native.copyBundle(journal.candidate.bundlePath, journal.stagePath, claim.stage);
         await provenStage(record, journal);
         await checkpoint('after-stage-copy', clone(journal));
@@ -472,11 +477,17 @@ function createTransaction({ native = createNativeAdapter(), clock = Date.now, c
     if (priorExists) {
       await exact(journal.priorPath, journal.prior, record);
       ensure(targetExists !== failedExists, 'Failed-bundle retention effect is unknown.', 'recovery-required');
-      if (targetExists) {
-        await exact(record.targetPath, receiptOf(journal.candidate.manifest), record);
-        await rename(record, journal, record.targetPath, journal.failedPath, 'retain-failed', self);
-      } else await exact(journal.failedPath, receiptOf(journal.candidate.manifest), record);
-      await rename(record, journal, journal.priorPath, record.targetPath, 'restore-prior', self);
+      let emptied = false;
+      try {
+        if (targetExists) {
+          await exact(record.targetPath, receiptOf(journal.candidate.manifest), record);
+          await rename(record, journal, record.targetPath, journal.failedPath, 'retain-failed', self, async () => { emptied = true; });
+        } else await exact(journal.failedPath, receiptOf(journal.candidate.manifest), record);
+        await rename(record, journal, journal.priorPath, record.targetPath, 'restore-prior', self);
+      } catch (error) {
+        if (emptied && !error.interrupted) await putBack(record, journal);
+        throw error;
+      }
     } else {
       ensure(targetExists && failedExists, 'Prior restoration effect is unknown.', 'recovery-required');
       await exact(record.targetPath, journal.prior, record);
