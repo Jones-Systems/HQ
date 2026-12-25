@@ -86,8 +86,9 @@ def utc_now() -> str:
     return now.strftime("%Y-%m-%dT%H:%M:%S.") + f"{now.microsecond // 1000:03d}Z"
 
 
-def _export_data(state_version: int, settings: dict, items: list[dict], history: list[dict]) -> dict:
-    return {"format": EXPORT_FORMAT, "version": EXPORT_VERSION, "exported_at": utc_now(),
+def _export_data(state_version: int, settings: dict, items: list[dict], history: list[dict],
+                 *, exported_at: str) -> dict:
+    return {"format": EXPORT_FORMAT, "version": EXPORT_VERSION, "exported_at": exported_at,
             "state_version": state_version, "settings": settings, "items": items, "history": history}
 
 
@@ -100,6 +101,20 @@ def _encode_backup(data: dict, size_error: str) -> bytes:
     if len(encoded) + headroom > MAX_BACKUP_BYTES:
         raise StoreError(500, "backup_failed", size_error)
     return encoded
+
+
+def _retained_import_history(history: list[dict]) -> list[dict]:
+    # Match _trim_history by keeping the last insertions for each item.
+    retained = []
+    counts: dict[str, int] = {}
+    for entry in reversed(history):
+        item_id = entry["item_id"]
+        count = counts.get(item_id, 0)
+        if count < MAX_HISTORY_PER_ITEM:
+            retained.append(entry)
+            counts[item_id] = count + 1
+    retained.reverse()
+    return retained
 
 
 _SCHEMA = """
@@ -463,6 +478,7 @@ class Store:
                 [self._row_to_item(r, derived=False) for r in rows],
                 [{"item_id": h["item_id"], "at": h["at"], "action": h["action"],
                   "detail": json.loads(h["detail"])} for h in history],
+                exported_at=utc_now(),
             )
 
     def export_markdown(self) -> str:
@@ -523,15 +539,20 @@ class Store:
                 current = dict(self._conn.execute("SELECT id, revision FROM items").fetchall())
                 items = [dict(i, revision=max(i["revision"], current[i["id"]]) + 1)
                          if i["id"] in current else i for i in items]
-                if from_backup:
-                    version = self._version(self._conn) + 1
-                    if version > _SQLITE_MAX_INTEGER or any(i["revision"] > _SQLITE_MAX_INTEGER for i in items):
-                        raise StoreError(500, "backup_failed",
-                                         "The restored workspace would exhaust a counter. Nothing was replaced.")
-                    effective_settings = self._settings(self._conn) if settings is None else settings
-                    # History trimming can only reduce the serialized size.
-                    _encode_backup(_export_data(version, effective_settings, items, history),
-                                   "The restored workspace would exceed the safety backup size limit. Nothing was replaced.")
+                # An external replacement reserves one increment for undo. Restore can
+                # use SQLite's final signed 64-bit value, which has no monotonic successor.
+                counter_limit = _SQLITE_MAX_INTEGER if from_backup else _SQLITE_MAX_INTEGER - 1
+                version = self._version(self._conn) + 1
+                workspace = "The restored workspace" if from_backup else "The replacement workspace"
+                if version > counter_limit or any(i["revision"] > counter_limit for i in items):
+                    raise StoreError(500, "backup_failed", f"{workspace} would exhaust a counter. Nothing was replaced.")
+                effective_settings = self._settings(self._conn) if settings is None else settings
+                history = _retained_import_history(history)
+                # The size estimate only needs a timestamp with the width of utc_now().
+                projected = _export_data(version, effective_settings, items, history,
+                                         exported_at="2000-01-01T00:00:00.000Z")
+                _encode_backup(projected,
+                               f"{workspace} would exceed the safety backup size limit. Nothing was replaced.")
                 backup = self._write_backup()
 
             def apply(cur):
@@ -560,8 +581,9 @@ class Store:
                     if entry["item_id"] in inserted:
                         cur.execute("INSERT INTO history (item_id, at, action, detail) VALUES (?,?,?,?)",
                                     (entry["item_id"], entry["at"], entry["action"], json.dumps(entry["detail"])))
-                for item_id in {entry["item_id"] for entry in history} & inserted:
-                    self._trim_history(cur, item_id)
+                if mode == "merge":
+                    for item_id in {entry["item_id"] for entry in history} & inserted:
+                        self._trim_history(cur, item_id)
                 return 200, {"mode": mode, "imported": len(to_insert),
                              "skipped": len(items) - len(to_insert), "backup": backup}
 
