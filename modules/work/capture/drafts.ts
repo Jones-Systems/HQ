@@ -34,8 +34,6 @@ export interface SendSummary {
   reason?: string;
 }
 
-let durableCounter = 0;
-
 export type DraftStore = ReturnType<typeof createDraftStore>;
 
 export type DraftDurability = 'off' | 'loading' | 'saved' | 'saving' | 'failed' | 'blocked';
@@ -52,11 +50,14 @@ export function draftScopeNote(state: { durability: DraftDurability }): string {
   }
 }
 
+/** Earlier copies of HQ numbered their drafts, which two windows did alike. */
+const DRAFT_ID = /^hq-draft-(?:[1-9][0-9]*|[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})$/u;
+const newDraftId = () => `hq-draft-${globalThis.crypto.randomUUID()}`;
+
 function readDraft(raw: unknown): HqDraft | null {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
   const d = raw as Record<string, unknown>;
-  if (typeof d.id !== 'string' || !/^hq-draft-[1-9][0-9]*$/u.test(d.id)
-    || !Number.isSafeInteger(Number(d.id.slice(9))) || typeof d.createdAt !== 'string'
+  if (typeof d.id !== 'string' || !DRAFT_ID.test(d.id) || typeof d.createdAt !== 'string'
     || !Number.isFinite(Date.parse(d.createdAt)) || (d.error !== undefined && typeof d.error !== 'string')
     || (d.handoff !== undefined && d.handoff !== true)) return null;
   try {
@@ -71,7 +72,6 @@ export function createDraftStore(options: { now?: () => Date; durableDrafts?: Du
   const now = options.now ?? (() => new Date());
   let drafts: readonly HqDraft[] = [];
   let sending = false;
-  let counter = 0;
   const slot = options.durableDrafts;
   let durability: DraftDurability = slot ? 'loading' : 'off';
   let revision = 0;
@@ -88,8 +88,6 @@ export function createDraftStore(options: { now?: () => Date; durableDrafts?: Du
       const restored = raw.map(readDraft);
       const valid = restored.filter((d): d is HqDraft => d !== null);
       drafts = valid.filter((d, i) => valid.findIndex((other) => other.id === d.id) === i).sort((a, b) => Date.parse(a.createdAt) - Date.parse(b.createdAt));
-      for (const draft of drafts) counter = Math.max(counter, Number(draft.id.slice(9)));
-      durableCounter = Math.max(durableCounter, counter);
       durability = slot.status() === 'failed' || valid.length !== raw.length || drafts.length !== valid.length ? 'blocked' : 'saved';
     } catch { durability = 'blocked'; }
     emit();
@@ -151,12 +149,8 @@ export function createDraftStore(options: { now?: () => Date; durableDrafts?: Du
     /** Explicit keep; refuses until restore completes. Device save confirmation is reported separately. Nothing is sent. */
     add(fields: NewItemFields): HqDraft {
       guard();
-      if (slot && !readDraft({ id: 'hq-draft-1', fields, createdAt: now().toISOString() })) throw new Error('This capture is not a valid HQ draft. Keep your text open and correct it.');
-      if (slot) counter = Math.max(counter, durableCounter);
-      while (drafts.some((d) => d.id === `hq-draft-${counter + 1}`)) counter += 1;
-      if (!Number.isSafeInteger(counter + 1)) throw new Error('HQ draft IDs are exhausted; keep your capture text open.');
-      const draft: HqDraft = { id: `hq-draft-${(counter += 1)}`, fields: structuredClone(fields), createdAt: now().toISOString() };
-      if (slot) durableCounter = counter;
+      const draft: HqDraft = { id: newDraftId(), fields: structuredClone(fields), createdAt: now().toISOString() };
+      if (slot && !readDraft(draft)) throw new Error('This capture is not a valid HQ draft. Keep your text open and correct it.');
       drafts = [...drafts, draft];
       void persist();
       emit();

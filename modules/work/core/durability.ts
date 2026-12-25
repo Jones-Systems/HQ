@@ -118,6 +118,8 @@ function createHub(persistence: WorkPersistence, now: () => Date): Hub {
   let known = keysOf(nothing());
   /** What another window has stored: kept in the document as it is, and restored by the next session. */
   let others = nothing();
+  /** The last read held something that cannot be combined with this window's part, so the next save reads again first. */
+  let apart = false;
 
   function setStatus(next: DurableStatus) {
     if (next === status) return;
@@ -172,11 +174,16 @@ function createHub(persistence: WorkPersistence, now: () => Date): Hub {
         return at < 0 && !(hasId(entry) && mine[part].includes(key));
       })];
     })) as unknown as Contents;
-    // HQ numbers its drafts, so two windows can use one number for different drafts. Those cannot be stored together.
+    // Earlier copies of HQ numbered their drafts, so one ID can stand for two. Those cannot be stored together.
     const numbers = new Set(own().drafts.map(draftId));
     if (kept.drafts.some((draft) => numbers.has(draftId(draft)))) return false;
     others = kept;
     return true;
+  }
+
+  async function combined(): Promise<boolean> {
+    apart = !(await reread());
+    return !apart;
   }
 
   /** This window's part: stored entries nobody has claimed yet, then every store's and every drafts handle's own. */
@@ -217,7 +224,11 @@ function createHub(persistence: WorkPersistence, now: () => Date): Hub {
       while (waiting.length) {
         const batch = waiting;
         waiting = [];
-        for (let tries = 3; writable; tries -= 1) {
+        for (let tries = 3; ; tries -= 1) {
+          if (!writable || (apart && !(await combined()))) {
+            setStatus('failed');
+            break;
+          }
           const saved = keysOf(own());
           try {
             await persistence.save(aggregate());
@@ -225,7 +236,7 @@ function createHub(persistence: WorkPersistence, now: () => Date): Hub {
             setStatus('ok');
             break;
           } catch {
-            if (tries > 1 && await reread()) continue;
+            if (tries > 1 && await combined()) continue;
             setStatus('failed');
             break;
           }
