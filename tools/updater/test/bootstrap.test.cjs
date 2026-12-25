@@ -347,6 +347,36 @@ for (const [failure, code] of Object.entries({ 'the new app was refused its plac
   assert.equal(getContext().recovery.state, 'restored');
 });
 
+for (const failing of ['its own check', 'the look at its place']) test(`the installed app is back in its place when ${failing} cannot run after it was set aside`, async t => {
+  let target = null;
+  let aside = false;
+  const io = { ...fastFs, rename: async (from, to) => { await fastFs.rename(from, to); if (from === target) aside = true; } };
+  const { lstat } = io;
+  io.lstat = async (file, ...rest) => { if (aside && failing === 'the look at its place' && file === target) throw Object.assign(new Error('synthetic lstat'), { code: 'EIO' }); return lstat(file, ...rest); };
+  const h = await accepted(t, { fs: io });
+  target = h.f.record.targetPath;
+  const { verifyBundle } = h.f.native;
+  h.f.native.verifyBundle = async (...args) => { if (aside && failing === 'its own check') throw Object.assign(new Error('no free process'), { code: 'EAGAIN' }); return verifyBundle(...args); };
+  assert.equal(await h.open(), `handoff, ${failing === 'its own check' ? 'EAGAIN' : 'EIO'}`);
+  assert.equal(aside, true);
+  assert.deepEqual(await verifyBundle(target, h.f.prior), h.f.prior);
+  aside = false;
+  h.f.native.verifyBundle = verifyBundle;
+  await installedStarts(h);
+  assert.equal(getContext().recovery.state, 'restored');
+});
+
+test('an update that no longer fits when its copy begins leaves nothing behind', async t => {
+  const h = await accepted(t);
+  assert.equal(await h.start(), 'handoff');
+  const { checkTarget } = h.f.native;
+  h.f.native.checkTarget = async (record, bytes) => { if (bytes) throw Object.assign(new Error('full'), { code: 'space' }); return checkTarget(record, bytes); };
+  assert.equal(await h.helper(), 'space');
+  await assert.rejects(fs.lstat((await h.f.engine.read(h.f.record)).stagePath), { code: 'ENOENT' });
+  h.f.native.checkTarget = checkTarget;
+  await installedStarts(h);
+});
+
 test('HQ opens again when the new copy was damaged after it was complete', async t => {
   let armed = true;
   const h = await accepted(t, { checkpoint: async name => { if (armed && name === 'staged') { armed = false; throw new Error('power lost'); } } });
@@ -406,6 +436,18 @@ for (const [kind, alter] of Object.entries(altered)) test(`HQ opens when the rec
   await assert.rejects(fs.stat(consent), { code: 'ENOENT' });
   await getContext().schedule(h.f.candidate);
   await getContext().dispose();
+  assert.equal(await h.start(), 'handoff');
+});
+
+test('an accepted update whose record cannot be read at one start is installed at the next', async t => {
+  let failing = false;
+  const h = await accepted(t, { fs: { ...fastFs, open: async (file, ...rest) => { if (failing && String(file).endsWith('scheduled.json')) throw Object.assign(new Error('synthetic read'), { code: 'EIO' }); return fastFs.open(file, ...rest); } } });
+  const consent = path.join(h.f.record.stateRoot, 'scheduled.json');
+  const before = await readJson(consent);
+  failing = true;
+  await installedStarts(h);
+  failing = false;
+  assert.deepEqual(await readJson(consent), before);
   assert.equal(await h.start(), 'handoff');
 });
 

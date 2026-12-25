@@ -94,14 +94,17 @@ async function run({ app, importMain, bundlePath, adapters = {} }) {
   /** An accepted update this start could not begin. It stays accepted: the next start looks again, and the person can cancel it. */
   let notInstalled = null;
   const consentFile = path.join(record.stateRoot, 'scheduled.json');
-  /** The accepted update. A record that cannot be read could never install anything, so it is put away and the person can accept the update again. */
+  /**
+   * The accepted update. A damaged record could never install anything, so it is put away and the person can accept the
+   * update again. One that cannot be read at the moment stays, and the next start looks again.
+   */
   async function acceptance() {
     try {
       const consent = await state.optional(consentFile);
       if (consent !== null) validatePreparedCandidate(validateConsentShape(consent).candidate, { synthetic: record.synthetic });
       return consent;
-    } catch {
-      await state.fs.unlink(consentFile).catch(() => {});
+    } catch (error) {
+      if (error instanceof UpdateError) await state.fs.unlink(consentFile).catch(() => {});
       return null;
     }
   }

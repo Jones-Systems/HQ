@@ -63,15 +63,69 @@ test('PID reuse and reboot prove stale leases; unavailable process evidence hold
   assert.equal(await f.native.observe({ ...old, boot: 'prior-boot' }), 'stale');
 });
 
-test('dead gate owner is reconciled without treating an incomplete owner as stale', async t => {
+test('dead gate owner is reconciled', async t => {
   const f = await fixture(t);
   const dead = identity(path.join(f.root, 'dead-runtime'), 999);
   await f.engine.state.acquireGate(f.record, dead);
   const gate = await f.engine.state.acquireGate(f.record, f.self);
   await gate.release();
   assert.equal((await fs.readdir(f.record.stateRoot)).filter(name => name.startsWith('abandoned-gate-')).length, 1);
-  await fs.mkdir(path.join(f.record.stateRoot, 'gate'));
-  await assert.rejects(f.engine.state.acquireGate(f.record, f.self));
+});
+
+/** The gate on a file system that does something before one of its calls. `left`: a dead process holds the gate at first. */
+async function steppedGate(t, left, before) {
+  const f = await fixture(t);
+  const dead = identity(path.join(f.root, 'dead-runtime'), 999);
+  if (left) await f.engine.state.acquireGate(f.record, dead);
+  let calls = 0;
+  const io = Object.fromEntries(Object.entries(fastFs).map(([name, call]) => [name, async (...args) => { await before(calls += 1, f); return call(...args); }]));
+  return { f, dead, calls: () => calls, state: createState({ native: f.native, fs: io, sleep: async () => {} }) };
+}
+for (const left of [false, true]) test(`HQ gets the gate wherever another process stopped for good ${left ? 'taking over a dead one' : 'taking or releasing it'}`, async t => {
+  for (let stop = 1, done = false; !done; stop += 1) {
+    const { f, dead, calls, state } = await steppedGate(t, left, async call => { if (call >= stop) throw new Error('power lost'); });
+    await state.acquireGate(f.record, dead).then(gate => gate.release()).then(() => { done = true; }, () => {});
+    assert.ok(done || calls() >= stop);
+    const gate = await f.engine.state.acquireGateRetrying(f.record, f.self);
+    await gate.release();
+    await assert.rejects(fs.lstat(path.join(f.record.stateRoot, 'gate')), { code: 'ENOENT' });
+  }
+});
+
+for (const left of [false, true]) test(`two processes never hold the gate at once, whenever the second one comes${left ? ' to a dead one' : ''}`, async t => {
+  for (let at = 1, done = false; !done; at += 1) {
+    let second = null;
+    const { f, calls, state } = await steppedGate(t, left, async (call, { engine, record, self }) => {
+      if (call === at) second = await engine.state.acquireGate(record, self).catch(error => { assert.ok(['busy', 'recovery-required'].includes(error.code)); return null; });
+    });
+    const other = identity(path.join(f.root, 'other-runtime'), 909);
+    f.processes.set(other.pid, { ...other, ppid: 1 });
+    const first = await state.acquireGate(f.record, other).catch(error => { assert.equal(error.code, 'busy'); return null; });
+    done = calls() < at;
+    assert.equal(Number(first !== null) + Number(second !== null), 1, `the second one came at call ${at}`);
+    await (first ?? second).release();
+    await (await f.engine.state.acquireGate(f.record, f.self)).release();
+  }
+});
+
+test('a full disk while the gate is taken does not stop the next start', async t => {
+  for (const left of [false, true]) {
+    const f = await fixture(t);
+    if (left) await f.engine.state.acquireGate(f.record, identity(path.join(f.root, 'dead-runtime'), 999));
+    const full = { ...fastFs, open: async (file, flags, ...rest) => { if (flags === 'wx') throw Object.assign(new Error('full'), { code: 'ENOSPC' }); return fastFs.open(file, flags, ...rest); } };
+    await assert.rejects(createState({ native: f.native, fs: full }).acquireGate(f.record, f.self), { code: 'ENOSPC' });
+    await (await f.engine.state.acquireGateRetrying(f.record, f.self)).release();
+    assert.deepEqual((await fs.readdir(f.record.stateRoot)).filter(name => name.startsWith('gate')), []);
+  }
+});
+
+for (const [kind, name] of Object.entries({ empty: null, 'with a record cut off': `owner.json.${'a'.repeat(32)}.tmp` })) test(`HQ takes a gate an earlier HQ left without an owner (${kind})`, async t => {
+  const f = await fixture(t);
+  const gate = path.join(f.record.stateRoot, 'gate');
+  await fs.mkdir(gate, { mode: 0o700 });
+  if (name) await fs.writeFile(path.join(gate, name), '{"schemaV');
+  await (await f.engine.state.acquireGateRetrying(f.record, f.self)).release();
+  await assert.rejects(fs.lstat(gate), { code: 'ENOENT' });
 });
 
 test('exact cache helper exception does not exempt its children or another cache process', async t => {
@@ -404,48 +458,34 @@ test('gate refuses a malformed identity, a foreign or malformed owner lease and 
   assert.equal((await fs.lstat(gate)).isSymbolicLink(), true);
 });
 
-test('gate reconciliation refuses an unreadable or contended reaper, a changed or revived owner and a racing acquirer', async t => {
-  const withStaleOwner = async () => {
-    const f = await fixture(t);
-    await f.engine.state.acquireGate(f.record, identity(path.join(f.root, 'dead-runtime'), 999));
-    return { f, ownerFile: path.join(f.record.stateRoot, 'gate', 'owner.json'), reaper: path.join(f.record.stateRoot, 'gate-reconciliation') };
-  };
+test('a failure while the gate is taken is reported as it is, and a dead owner has one successor', async t => {
   const refusedAs = (code, guard) => error => error.code === code && error.refusal?.guard === guard;
+  const gateNames = async f => (await fs.readdir(f.record.stateRoot)).filter(name => name.startsWith('gate'));
 
-  // An I/O failure is not mistaken for an absent reconciliation marker or an existing gate.
+  // An I/O failure is not mistaken for a gate that is taken.
   const unreadable = await fixture(t);
-  for (const [method, name] of [['lstat', 'gate-reconciliation'], ['mkdir', 'gate']]) {
-    const failing = { ...fastFs, [method]: async (file, ...rest) => {
-      if (file === path.join(unreadable.record.stateRoot, name)) throw Object.assign(new Error(`synthetic ${method} failure`), { code: 'EIO' });
-      return fastFs[method](file, ...rest);
-    } };
+  for (const method of ['mkdir', 'rename']) {
+    const failing = { ...fastFs, [method]: async () => { throw Object.assign(new Error(`synthetic ${method} failure`), { code: 'EIO' }); } };
     await assert.rejects(createState({ native: unreadable.native, fs: failing }).acquireGate(unreadable.record, unreadable.self), { code: 'EIO' });
-    await assert.rejects(fs.lstat(path.join(unreadable.record.stateRoot, 'gate')), { code: 'ENOENT' });
+    assert.deepEqual(await gateNames(unreadable), []);
   }
 
-  const contended = await withStaleOwner();
-  contended.f.native.observe = async () => { await fs.mkdir(contended.reaper); return 'dead'; };
-  await assert.rejects(contended.f.engine.state.acquireGate(contended.f.record, contended.f.self), refusedAs('busy', 'gate-reconciliation-contended'));
-
-  const changed = await withStaleOwner();
-  const successor = { schemaVersion: 1, installationId: changed.f.record.installationId, nonce: 'b'.repeat(32), process: identity(path.join(changed.f.root, 'other-runtime'), 998) };
-  let changes = 0;
-  changed.f.native.observe = async () => { if (++changes === 1) await atomicWrite(changed.ownerFile, successor, { fs: fastFs }); return 'dead'; };
-  await assert.rejects(changed.f.engine.state.acquireGate(changed.f.record, changed.f.self), refusedAs('busy', 'gate-owner-changed'));
-  assert.deepEqual(await readJson(changed.ownerFile), successor);
-
-  const revived = await withStaleOwner();
-  const before = await readJson(revived.ownerFile);
-  let looks = 0;
-  revived.f.native.observe = async () => (++looks === 1 ? 'dead' : 'live');
-  await assert.rejects(revived.f.engine.state.acquireGate(revived.f.record, revived.f.self), refusedAs('recovery-required', 'gate-owner-liveness'));
-  assert.equal(looks, 2);
-  assert.deepEqual(await readJson(revived.ownerFile), before);
-
-  const raced = await withStaleOwner();
-  const gate = path.join(raced.f.record.stateRoot, 'gate');
-  const racingRename = { ...fastFs, rename: async (from, to) => { await fastFs.rename(from, to); if (from === gate) await fastFs.mkdir(gate); } };
-  await assert.rejects(createState({ native: raced.f.native, fs: racingRename }).acquireGate(raced.f.record, raced.f.self), refusedAs('busy', 'gate-acquisition-race'));
+  // Another process takes the dead owner's gate while this one still looks at that owner, or right after it was moved away.
+  for (const when of ['looking', 'moved']) {
+    const f = await fixture(t);
+    await f.engine.state.acquireGate(f.record, identity(path.join(f.root, 'dead-runtime'), 999));
+    const gate = path.join(f.record.stateRoot, 'gate');
+    const other = identity(path.join(f.root, 'other-runtime'), 998);
+    f.processes.set(other.pid, { ...other, ppid: 1 });
+    let successor = null;
+    const succeed = async () => { successor ??= await f.engine.state.acquireGate(f.record, other); };
+    const native = { ...f.native, observe: async process => { const evidence = await f.native.observe(process); if (when === 'looking') await succeed(); return evidence; } };
+    const io = { ...fastFs, rename: async (from, to) => { await fastFs.rename(from, to); if (when === 'moved' && from === gate) await succeed(); } };
+    await assert.rejects(createState({ native, fs: io }).acquireGate(f.record, f.self), refusedAs('busy', 'gate-acquisition-race'));
+    assert.deepEqual(await readJson(path.join(gate, 'owner.json')), successor.lease);
+    assert.deepEqual(await gateNames(f), ['gate']);
+    await successor.release();
+  }
 });
 
 test('gate release is idempotent and refuses an owner file it did not write', async t => {
@@ -805,6 +845,23 @@ test('rollback re-proves the prior, the failed candidate and the target around e
     await assert.rejects(run.recover(), { code: 'integrity' });
     assert.equal((await run.f.engine.read(run.f.record)).state, 'awaiting-health');
   }
+});
+
+test('a rollback that stops half way leaves the installed app in its place', async t => {
+  let target = null, aside = false;
+  const f = await fixture(t, { fs: { ...fastFs, rename: async (from, to) => { await fastFs.rename(from, to); if (from === target) aside = true; } } });
+  const { journal, launched } = await f.start();
+  f.processes.delete(launched.pid);
+  target = f.record.targetPath;
+  const { processTable } = f.native;
+  f.native.processTable = async () => aside ? { complete: false } : processTable();
+  const recover = () => f.locked(() => f.engine.recover(f.record, f.self, { operationId: journal.operationId, expectedSequence: journal.sequence }));
+  await assert.rejects(recover(), { code: 'recovery-required' });
+  assert.equal(aside, true);
+  assert.deepEqual(await f.native.verifyBundle(target, f.prior), f.prior);
+  f.native.processTable = processTable;
+  assert.equal((await recover()).state, 'restored');
+  assert.deepEqual(await f.native.verifyBundle(target, f.prior), f.prior);
 });
 
 test('a new transaction refuses a symlinked or conflicting history archive of the last one', async t => {
