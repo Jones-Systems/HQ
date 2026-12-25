@@ -129,6 +129,16 @@ describe('examples, Advanced JSON and pass-through', () => {
     expect(formFromInput('tiktok-intelligence', { batches: [{ manifest: {}, records: [], extra: 1 }] }, { kind: 'json' }, NOW).ok).toBe(false);
   });
 
+  it.each(TOOL_IDS)('%s: a form that is not filled in yet survives a visit to Advanced JSON', (tool) => {
+    const before = buildInput(emptyForm(tool, NOW));
+    const filled = formFromInput(tool, before.input, { kind: 'json' }, NOW);
+    expect(filled.ok).toBe(true);
+    if (!filled.ok) return;
+    const after = buildInput(filled.form);
+    expect(after.input).toStrictEqual(before.input);
+    expect(after.problems).toEqual(before.problems);
+  });
+
   it('typed Signal inbox items stay rows; richer feed items stay an imported list', () => {
     const rich = formFromInput('x-intelligence', { topic: 't', terms: ['a'], items: [{ id: '1', content_html: '<p>x</p>' }] }, { kind: 'json' }, NOW);
     expect(rich.ok && rich.form.tool === 'x-intelligence' && rich.form.fields.feed?.value).toEqual([{ id: '1', content_html: '<p>x</p>' }]);

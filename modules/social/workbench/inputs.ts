@@ -87,6 +87,11 @@ function present(slot: ImportedValue | null): unknown {
   return slot ? slot.value : null;
 }
 
+/** The slot for an input value. Null is how `present` writes a slot with no file yet, so it reads back as one. */
+function slotOf(value: unknown, origin: ImportedValue['origin']): ImportedValue | null {
+  return value === undefined || value === null ? null : imported(value, origin);
+}
+
 function isStringList(value: unknown): value is string[] {
   return Array.isArray(value) && value.every((item) => typeof item === 'string');
 }
@@ -243,7 +248,7 @@ const SPECS: { readonly [T in ToolId]: ToolInputSpec<T> } = {
       };
     },
     fromInput(input, origin, now) {
-      if (input.niche !== undefined && !isJsonObject(input.niche)) return cannot('niche', 'a JSON object');
+      if (input.niche != null && !isJsonObject(input.niche)) return cannot('niche', 'a JSON object');
       if (input.as_of !== undefined && typeof input.as_of !== 'string') return cannot('as_of', 'text');
       if (input.batches !== undefined && !Array.isArray(input.batches)) return cannot('batches', 'a list of batches');
       const batches: SnapshotBatch[] = [];
@@ -251,12 +256,12 @@ const SPECS: { readonly [T in ToolId]: ToolInputSpec<T> } = {
         if (!isJsonObject(batch) || !Object.keys(batch).every((key) => key === 'manifest' || key === 'records')) {
           return cannot(`batches[${index}]`, 'an object with only "manifest" and "records"');
         }
-        batches.push({ manifest: batch.manifest === undefined ? null : imported(batch.manifest, origin), records: batch.records === undefined ? null : imported(batch.records, origin) });
+        batches.push({ manifest: slotOf(batch.manifest, origin), records: slotOf(batch.records, origin) });
       }
       return {
         ok: true, known: ['niche', 'as_of', 'batches'],
         fields: {
-          niche: input.niche === undefined ? null : imported(input.niche, origin),
+          niche: slotOf(input.niche, origin),
           asOf: (input.as_of as string | undefined) ?? defaultAsOf(now),
           batches: input.batches === undefined ? [{ manifest: null, records: null }] : batches,
         },
@@ -281,14 +286,14 @@ const SPECS: { readonly [T in ToolId]: ToolInputSpec<T> } = {
       return { input: { config: present(config), packets: all, as_of: asOf }, problems };
     },
     fromInput(input, origin, now) {
-      if (input.config !== undefined && !isJsonObject(input.config)) return cannot('config', 'a JSON object');
+      if (input.config != null && !isJsonObject(input.config)) return cannot('config', 'a JSON object');
       if (input.packets !== undefined && !Array.isArray(input.packets)) return cannot('packets', 'a list of packets');
       if (input.as_of !== undefined && typeof input.as_of !== 'string') return cannot('as_of', 'text');
       const packets = (input.packets as unknown[] | undefined) ?? [];
       return {
         ok: true, known: ['config', 'packets', 'as_of'],
         fields: {
-          config: input.config === undefined ? null : imported(input.config, origin),
+          config: slotOf(input.config, origin),
           packets: packets.length ? [imported(packets, origin)] : [],
           asOf: (input.as_of as string | undefined) ?? defaultAsOf(now).slice(0, 10),
         },
@@ -308,9 +313,9 @@ const SPECS: { readonly [T in ToolId]: ToolInputSpec<T> } = {
       return { input: { panel: present(panel), entities: present(entities), inventory: present(inventory), answers: present(answers) }, problems };
     },
     fromInput(input, origin) {
-      if (input.panel !== undefined && !isJsonObject(input.panel)) return cannot('panel', 'a JSON object');
-      if (input.answers !== undefined && !Array.isArray(input.answers)) return cannot('answers', 'a list of answer rows');
-      const slot = (key: string) => (input[key] === undefined ? null : imported(input[key], origin));
+      if (input.panel != null && !isJsonObject(input.panel)) return cannot('panel', 'a JSON object');
+      if (input.answers != null && !Array.isArray(input.answers)) return cannot('answers', 'a list of answer rows');
+      const slot = (key: string) => slotOf(input[key], origin);
       return { ok: true, known: ['panel', 'entities', 'inventory', 'answers'], fields: { panel: slot('panel'), entities: slot('entities'), inventory: slot('inventory'), answers: slot('answers') } };
     },
   },
@@ -325,9 +330,9 @@ const SPECS: { readonly [T in ToolId]: ToolInputSpec<T> } = {
       return { input: { bundle: present(bundle), as_of: asOf }, problems };
     },
     fromInput(input, origin, now) {
-      if (input.bundle !== undefined && !isJsonObject(input.bundle)) return cannot('bundle', 'a JSON object');
+      if (input.bundle != null && !isJsonObject(input.bundle)) return cannot('bundle', 'a JSON object');
       if (input.as_of !== undefined && typeof input.as_of !== 'string') return cannot('as_of', 'text');
-      return { ok: true, known: ['bundle', 'as_of'], fields: { bundle: input.bundle === undefined ? null : imported(input.bundle, origin), asOf: (input.as_of as string | undefined) ?? defaultAsOf(now) } };
+      return { ok: true, known: ['bundle', 'as_of'], fields: { bundle: slotOf(input.bundle, origin), asOf: (input.as_of as string | undefined) ?? defaultAsOf(now) } };
     },
   },
   'creator-relationships': {
@@ -348,14 +353,14 @@ const SPECS: { readonly [T in ToolId]: ToolInputSpec<T> } = {
       return { input: { batch: present(batch), niche_topics: niche, ...(brand.length ? { brand_topics: brand } : {}), as_of: asOf }, problems };
     },
     fromInput(input, origin, now) {
-      if (input.batch !== undefined && !isJsonObject(input.batch)) return cannot('batch', 'a JSON object');
+      if (input.batch != null && !isJsonObject(input.batch)) return cannot('batch', 'a JSON object');
       if (input.niche_topics !== undefined && !isStringList(input.niche_topics)) return cannot('niche_topics', 'a list of text topics');
       if (input.brand_topics !== undefined && !isStringList(input.brand_topics)) return cannot('brand_topics', 'a list of text topics');
       if (input.as_of !== undefined && typeof input.as_of !== 'string') return cannot('as_of', 'text');
       return {
         ok: true, known: ['batch', 'niche_topics', 'brand_topics', 'as_of'],
         fields: {
-          batch: input.batch === undefined ? null : imported(input.batch, origin),
+          batch: slotOf(input.batch, origin),
           nicheTopics: (input.niche_topics as string[] | undefined) ?? [], brandTopics: (input.brand_topics as string[] | undefined) ?? [],
           asOf: (input.as_of as string | undefined) ?? defaultAsOf(now),
         },

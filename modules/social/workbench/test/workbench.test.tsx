@@ -144,6 +144,66 @@ describe('explicit Run', () => {
     expect(executions(s.recorded)).toHaveLength(1);
   });
 
+  it('keeps every article packet chosen in one pick, and an edit made while they are read', async () => {
+    const s = setup({ destination: 'workbenches/seo-studio' });
+    const packet = (slug: string) => new File([JSON.stringify({ slug })], `${slug}.json`, { type: 'application/json' });
+    const picker = await screen.findByLabelText('Article packets', { selector: 'input' });
+    const slow = packet('b');
+    let release!: () => void;
+    const held = new Promise<void>((resolve) => { release = resolve; });
+    const text = slow.text.bind(slow);
+    Object.defineProperty(slow, 'text', { value: async () => { await held; return text(); } });
+    fireEvent.change(picker, { target: { files: [packet('a'), slow, packet('c')] } });
+    fireEvent.change(screen.getByLabelText('Data as of'), { target: { value: '2026-10-01' } });
+    release();
+    await waitFor(() => expect(within(screen.getByRole('list', { name: 'Article packets preview' })).getAllByRole('listitem')).toHaveLength(3));
+    expect((screen.getByLabelText('Data as of') as HTMLInputElement).value).toBe('2026-10-01');
+    await s.user.upload(screen.getByLabelText('Site configuration', { selector: 'input' }), new File(['{"site":"example.invalid"}'], 'site.json'));
+    await screen.findByText(/^site\.json/u);
+    await clickRun(s, 'seo-studio');
+    await waitFor(() => expect(executions(s.recorded)).toHaveLength(1));
+    expect(executions(s.recorded)[0]!.args[1]).toStrictEqual({ config: { site: 'example.invalid' }, packets: [{ slug: 'a' }, { slug: 'b' }, { slug: 'c' }], as_of: '2026-10-01' });
+  });
+
+  it('keeps what was typed while a slow example was loading', async () => {
+    const s = setup({ destination: 'workbenches/x-studio' });
+    await findH1();
+    let answer!: () => void;
+    const gate = new Promise<void>((resolve) => { answer = resolve; });
+    const example = s.recorded.port.example;
+    s.recorded.port.example = async (tool) => { await gate; return example(tool); };
+    fireEvent.click(screen.getByRole('button', { name: 'Load example' }));
+    fireEvent.change(screen.getByLabelText('Rough notes'), { target: { value: 'My own notes' } });
+    await act(async () => { answer(); await gate; });
+    expect((await screen.findByRole('alert')).textContent).toMatch(/inputs changed while the example was loading/u);
+    expect((screen.getByLabelText('Rough notes') as HTMLTextAreaElement).value).toBe('My own notes');
+    expect(screen.queryByText('Example data')).toBeNull();
+    // Asking again, with nothing typed meanwhile, loads it.
+    await loadExample(s);
+    expect((screen.getByLabelText('Rough notes') as HTMLTextAreaElement).value).toBe(WORKBENCH_EXAMPLES['x-studio'].notes);
+  });
+
+  it('shows a finished run as finished on return, without a second toast or another read', async () => {
+    const s = setup({ destination: 'workbenches/x-studio' });
+    await findH1();
+    await loadExample(s);
+    await clickRun(s, 'x-studio');
+    await screen.findByText('Queued');
+    act(() => { s.fixture.settle(s.fixture.controls.inspect().runs.at(-1)!.id); });
+    await screen.findByText('Succeeded', {}, { timeout: 2000 });
+    s.go('workbenches');
+    await findH2('Discover');
+    const reads = () => s.recorded.calls().filter((call) => call.method === 'run').length;
+    const before = reads();
+    s.fixture.controls.setUnavailable(true);
+    await openTool(s, 'x-studio');
+    expect(screen.getByText('Succeeded')).toBeTruthy();
+    expect(screen.getByLabelText('Result summary')).toBeTruthy();
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 20)); });
+    expect(screen.queryByText('Status unknown.')).toBeNull();
+    expect(reads()).toBe(before);
+  });
+
   it('a blocked Run makes no call and moves focus to the problem summary', async () => {
     const s = setup({ destination: 'workbenches/creator-relationships' });
     await findH1();

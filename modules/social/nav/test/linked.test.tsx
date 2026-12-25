@@ -124,6 +124,19 @@ describe('Linked across HQ: Open matches what is known', () => {
     expect(s.navigate).not.toHaveBeenCalled();
   });
 
+  it('reads the statuses again after a workspace refresh, so a service that is back is not shown as unreachable', async () => {
+    const snapshot = await createWorkbenchFixture({ features: [FEATURE_HQ_REFERENCES], clock: NOW }).port.snapshot();
+    let status: ReferenceStatus = 'unavailable';
+    const references: ReferencePort = { find: async () => [], resolve: async () => answer(status), open: vi.fn() };
+    const panel = (value: WorkspaceSnapshot) => <LinkedAcrossHq snapshot={value} brand={null} projectId={FIXTURE_PROJECT_ID} references={references} navigate={vi.fn()} />;
+    const view = render(panel(snapshot));
+    await waitFor(() => expect(row().getByText('Unavailable')).toBeTruthy());
+    status = 'available';
+    view.rerender(panel({ ...snapshot, observedAt: '2026-10-20T12:05:00Z' }));
+    await waitFor(() => expect(row().getByText('Available')).toBeTruthy());
+    expect(work().disabled).toBe(false);
+  });
+
   it('is disabled with its reason when the shell has no reference service', async () => {
     const s = await mount({ references: false });
     expect(work().disabled).toBe(true);
