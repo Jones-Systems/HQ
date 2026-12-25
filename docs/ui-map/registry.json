@@ -2536,7 +2536,7 @@
    ],
    "states": [
     "Choosing a local folder shares the catalog root with Design. Cancel can refresh the same root. Removing its enrollment forgets the root only if it still matches. If removal cannot be confirmed, Projects withdraws previews and checks the selection without repeating the removal",
-    "Enroll a gallery by label and directory URL. Active sources offer Refresh and Remove. A failed read can leave an earlier snapshot visible",
+    "Enroll a gallery by label and directory URL. HQ checks galleries for changes while it is on screen. A gallery row shows when it was published and when HQ last checked it, or that the publish date is unknown. Active sources offer Refresh and Remove. A failed read can leave an earlier snapshot visible",
     "Save a server origin, authorize in a browser, check status and select a saved environment. Enroll Jones projects adds catalog metadata. Read Jones projects lists request choices",
     "Save a new-thread or existing-thread destination. An unchecked or unqualified destination cannot imply delivery. Requests owns separate reviewed thread choices",
     "Catalog and connection have independent reads and retries. Last known values remain visible with warnings. A failed read blocks dependent actions"
@@ -6364,7 +6364,7 @@
     "View switches between a windowed Grid with lazy previews and the Explore deck. Projects and Discovery share one local reader. Losing folder access clears both views’ local previews until a successful scan. Saved covers remain available. Filter by name or path, narrow to a host or Show all. The count reflects the active filter. Loading shows skeletons before results or an empty state",
     "Open a card for details. Save for Taste requests a place in the queue. The toast distinguishes added, already waiting and full, and offers Open Taste. No rating or source write follows from browsing",
     "Link to project… requires an injected callback. Desktop omits it",
-    "Local discovery and verified Gallery and Jones snapshots share the catalog. A partial or unavailable read is explicit. Refresh rereads saved inventory. Refresh remote enrollments in Settings"
+    "Local discovery and verified Gallery and Jones snapshots share the catalog. A partial or unavailable read is explicit. Refresh rereads saved inventory. HQ checks galleries for changes while it is on screen. Refresh remote enrollments in Settings"
    ],
    "keyboard": [
     "Grid arrows, Home/End and Page Up/Down move between cards. Ctrl/⌘+Home/End reaches the first or last card",
@@ -16473,10 +16473,10 @@
     }
    ],
    "states": [
-    "Project tiles and Discovery consume bounded display metadata. Identity, generation and duplicate checks can exclude a row. A fresh listing becomes stale if the snapshot date is missing or older than 15 minutes",
+    "Project tiles and Discovery consume bounded display metadata. Identity, generation and duplicate checks can exclude a row. A fresh listing becomes stale if HQ has not confirmed it in the last 15 minutes",
     "A failed read can leave saved metadata visible. Interactive choices require a separate eligible target. Duplicate, stale, missing, offline or unverified sources can block launch. A remote Jones entry cannot direct the preview to a device-local listener",
-    "Open source details to inspect folder, revision and catalog status. A source entry alone creates no saved project",
-    "Reload reads saved source snapshots. Refresh an individual remote catalog in Settings. Retrying the local folder is independent"
+    "Open source details to inspect folder, revision and catalog status. Gallery details show the publish date apart from the last check. A source entry alone creates no saved project",
+    "Gallery changes appear without a reload while HQ is on screen. Reload reads saved source snapshots. Refresh an individual remote catalog in Settings. Retrying the local folder is independent"
    ],
    "keyboard": [
     "Close source details restores the tile when available"

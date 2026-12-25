@@ -174,7 +174,6 @@ it('blob writes enforce digest and 16 MiB cap before touching storage', async ()
   expect(store.transactions.workspace.putBlob).toHaveBeenCalledTimes(1); await host.close();
 });
 const heldFeatures = [
-  { feature: 'generation-sources', status: 'held', reason: 'external-access-held' },
   { feature: 'component-runner', status: 'held', reason: 'native-qualification-pending' },
   { feature: 'jones-code-live-send', status: 'held', reason: 'live-effects-held' },
 ];

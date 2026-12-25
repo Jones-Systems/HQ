@@ -38,6 +38,8 @@ export interface CatalogEntryWithSource extends CatalogEntryView {
   /** Unlike the legacy Projects field, this distinguishes an unreported generation from zero. */
   readonly snapshotGeneration?: number | null;
   readonly sourceKind?: 'gallery-index' | 'jones-project';
+  /** Galleries only: when the content was published, or null when the gallery does not say. */
+  readonly publishedAt?: string | null;
 }
 
 export interface CachedCatalogReadPort extends CatalogReadPort {
@@ -171,6 +173,7 @@ export function createProjectedCatalogReadPort(reload: () => Promise<void>, load
       const row: CatalogEntryWithSource = {
         ...project(record, labels), ...(rootId ? { rootId } : {}), snapshotGeneration: record.freshness.generation,
         ...(sourceKind === 'gallery-index' || sourceKind === 'jones-project' ? { sourceKind } : {}),
+        ...(record.freshness.publishedAt === undefined ? {} : { publishedAt: record.freshness.publishedAt }),
       };
       const ref = record.entry.previews[0];
       if (ref && rootId && rootId === readableRoot && record.entry.hostId === LOCAL_HOST_ID

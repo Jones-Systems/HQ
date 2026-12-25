@@ -40,6 +40,8 @@ export interface SourceState {
   readonly hostId: HostId;
   readonly status: SourceStatus;
   readonly lastSuccessAt: IsoTime | null;
+  /** See `Freshness.publishedAt`. */
+  readonly publishedAt?: IsoTime | null;
   readonly lastAttemptAt: IsoTime | null;
   /** Highest applied snapshot generation (complete or partial). */
   readonly generation: number | null;

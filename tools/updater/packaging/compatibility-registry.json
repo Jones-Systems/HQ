@@ -47,7 +47,7 @@
         "apps/desktop/electron/screen-folders.ts",
         "apps/desktop/electron/studio-builds"
       ],
-      "sha256": "e515b3392fb9f9646db79a56fce2e6671b4f1ad4b01dc180d10ef084766d0073"
+      "sha256": "89d439585715a2918369c6baf45e6e22885892bc4517daead780d81b83093471"
     },
     {
       "id": "design-store-compare",
@@ -73,7 +73,7 @@
         "modules/design/app/compose/review-close.ts",
         "modules/design/requests/src/store.ts"
       ],
-      "sha256": "488a2d1c79dac89c68a237378b0c7b9965fcbb83dbd9745a231114be450983fa"
+      "sha256": "c45ef59fbea70088c20065f02a96889e2e286eebe65c2e5c5d29425907590d85"
     },
     {
       "id": "jones-profiles-credentials",
@@ -89,7 +89,7 @@
         "apps/desktop/electron/service-config.ts",
         "packages/contracts/src/services.ts"
       ],
-      "sha256": "628498c58ead41c5220de9f224ea7f7eaae161dd04ee7962ecf1739c79db6a9d"
+      "sha256": "1e987a53204f01d119b9031020c726a19f602c3d48b594fcefa45387ef3f00f9"
     },
     {
       "id": "renderer-storage",

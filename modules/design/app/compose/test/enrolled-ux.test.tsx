@@ -180,6 +180,15 @@ it('keeps expired and offline snapshots readable but out of the picker, and clea
   expect(f.call).not.toHaveBeenCalled();
 });
 
+it.each([
+  ['2026-01-02T03:04:05.000Z', `Published ${new Date('2026-01-02T03:04:05.000Z').toLocaleString()}`],
+  [undefined, 'Publish date unknown'],
+])('separates when a gallery was published from when HQ checked it (%s)', async (publishedAt, label) => {
+  await mount([{ ...await source('one'), ...(publishedAt ? { publishedAt } : {}) }]);
+  await click(/Shop on Studio/);
+  expect(screen.getByRole('region', { name: 'Shop source details' }).textContent).toContain(`Fresh · ${label} · Checked `);
+});
+
 it('rechecks the root before selecting or launching a seemingly identical website', async () => {
   const site = await source('one');
   const f = await mount([site]);

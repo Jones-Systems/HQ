@@ -52,6 +52,8 @@ async function project(item: ListedItem, now: number): Promise<VerifiedRow | { w
   const observed = lastSuccessAt === null ? null : isoTime(lastSuccessAt);
   // 'ready' describes the last completed read. Without its date a saved snapshot may already be old.
   const freshness = reported === 'fresh' && (!observed || now - Date.parse(observed) > 15 * 60_000) ? 'stale' : reported;
+  // Only a gallery is published separately from the read. Its age is the age of what it published.
+  const published = kind === 'gallery-index' ? { publishedAt: item.publishedAt ? isoTime(item.publishedAt) : null } : {};
   // Launch addresses, routes, remotes and thumbnail references stay outside the browsing projection.
   const record: CatalogRecord = {
     entry: {
@@ -59,7 +61,7 @@ async function project(item: ListedItem, now: number): Promise<VerifiedRow | { w
       metadata: { sourceKind: kind }, previews: [],
       ...(visibleText(revision, 300) ? { revision } : {}),
     },
-    freshness: { generation, lastSuccessAt: observed, status: freshness },
+    freshness: { generation, lastSuccessAt: observed, status: freshness, ...published },
   };
   const enrollment: SourceEnrollment = {
     hostId, adapterKey: kind, enrolledAt: isoFromMs(now),
@@ -100,7 +102,7 @@ export async function indexEnrolled(items: readonly ListedItem[], now: number, p
     if (!row) { partial = true; continue; }
     const { enrollment, record, freshness, scope } = row;
     const { hostId, sourceProjectId } = record.entry;
-    const { generation, lastSuccessAt } = record.freshness;
+    const { generation, lastSuccessAt, publishedAt } = record.freshness;
     if (generation !== (generations.get(scope) ?? null)) { partial = true; continue; }
     const known = hosts.get(hostId);
     if (known && (known.adapterKey !== enrollment.adapterKey || known.label !== enrollment.label)) { partial = true; continue; }
@@ -110,6 +112,7 @@ export async function indexEnrolled(items: readonly ListedItem[], now: number, p
       ...initialSource(hostId), status: prior && prior.status !== freshness ? 'partial' : freshness,
       generation: prior && prior.generation !== generation ? null : generation,
       lastSuccessAt: prior && prior.lastSuccessAt !== lastSuccessAt ? null : lastSuccessAt,
+      ...(publishedAt === undefined ? {} : { publishedAt }),
     });
     records.set(sourceProjectId, record);
   }

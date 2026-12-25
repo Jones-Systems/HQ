@@ -239,3 +239,22 @@ it('enrolls the active environment, independent of an unsaved connection draft',
   await waitFor(() => expect(sources.call).toHaveBeenCalledWith('enrollJones', { label: 'Active studio' }), FAST);
   expect(jonesCode.call.mock.calls.every(([route]) => route === 'jonesCode.status')).toBe(true);
 });
+
+it('says when a gallery was published apart from when HQ last checked it', async () => {
+  const rows = [
+    { ...gallery('ready'), publishedAt: '2026-08-01T09:00:00Z' },
+    { ...gallery('stale'), sourceId: 'gallery-2', label: 'Undated' },
+    { ...gallery('ready'), sourceId: 'jones-1', kind: 'jones', label: 'Team' },
+  ];
+  const jonesCode = { call: vi.fn(async () => jonesStatus('not-configured')) };
+  mount({ sources: sourcesOk(() => ({ ok: true, value: structuredClone(rows) })), jonesCode });
+  const at = (value: string) => new Date(value).toLocaleString();
+  const checked = at('2026-10-01T12:00:00Z');
+  await screen.findByText(`Catalog available in Design → Projects. Published ${at('2026-08-01T09:00:00Z')}. Last checked ${checked}.`);
+  screen.getByText(`Refresh failed. Showing the previous catalog. Publish date unknown. Last checked ${checked}.`);
+  screen.getByText(`Catalog available in Design → Projects. Last read ${checked}.`);
+  rows[0]!.lastSuccessAt = '2026-10-02T12:00:00Z';
+  act(() => { window.dispatchEvent(new Event('hq-sources-confirmed')); });
+  await screen.findByText(new RegExp(`Last checked ${at('2026-10-02T12:00:00Z')}`));
+  expect(jonesCode.call).toHaveBeenCalledTimes(1);
+});

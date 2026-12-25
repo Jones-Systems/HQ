@@ -222,7 +222,7 @@ function ProjectPanel({ headingId, snapshot }: { headingId?: string; snapshot: P
   return <>
     <SettingsHeading id={heading} title="Projects & Jones">Find saved designs in Design → Projects.{window.hqServices?.studio && ' Add screen folders there to bring in PNGs or builds.'}</SettingsHeading>
 
-    <div className="settings-subheading"><h3>Project sources</h3><p>These catalogs list projects without running them. Refresh a source to read its latest entries.</p></div>
+    <div className="settings-subheading"><h3>Project sources</h3><p>These catalogs list projects without running them. HQ checks galleries for changes while open.</p></div>
     {catalogFailed && <InlineNotice variant="bar" tone="danger" title="Couldn't read project settings"
       actions={[{ label: 'Retry', busy: actions.pendingId === 'check:catalog', onAction: () => void retry('catalog') }]}>
       {catalog.value ? 'Showing the last known source list.' : 'The saved source list is unavailable.'}

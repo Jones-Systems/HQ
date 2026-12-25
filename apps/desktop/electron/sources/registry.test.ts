@@ -1,4 +1,4 @@
-import { expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { CatalogSnapshot, SourceParams, SourceValues } from '@hq/contracts/catalog';
 import { interactiveTarget } from '../../../../modules/design/app/compose/runtime-ports.ts';
 import { createSourceHost } from './host.js';
@@ -253,4 +253,152 @@ it('keeps missing partial entries inert, holds a changed Jones identity, and res
   f.remote.complete = true;
   await read(restarted, 'refresh', params);
   expect((await read(restarted, 'list', {})).map(interactiveTarget)).toEqual([{ kind: 'website', url: web }]);
+});
+
+const PUBLISHED = 'Fri, 02 Oct 2026 09:30:00 GMT';
+/** A gallery server that answers conditional requests the way static file servers do. */
+function published(f: ReturnType<typeof registry>) {
+  const site = { body: '{"files":{}}', modified: PUBLISHED as string | null, offline: false, gate: undefined as Promise<void> | undefined };
+  const seen: { conditional: string | null; status: number }[] = [];
+  f.fetch.mockImplementation((async (_url: URL, init: RequestInit) => {
+    await site.gate;
+    if (site.offline) throw Error('unreachable');
+    const conditional = new Headers(init.headers).get('if-modified-since');
+    const status = conditional !== null && conditional === site.modified ? 304 : 200;
+    seen.push({ conditional, status });
+    return new Response(status === 304 ? null : site.body, { status, headers: site.modified ? { 'last-modified': site.modified } : {} });
+  }) as never);
+  return { site, seen };
+}
+const enrollGallery = async (f: ReturnType<typeof registry>) => (await read(f.host, 'enrollGallery', { label: 'Gallery', baseUrl: gallery }))[0]!;
+
+describe('checking a gallery for changes', () => {
+  beforeEach(() => { vi.useFakeTimers({ toFake: ['Date'], now: Date.UTC(2026, 11, 1, 12) }); });
+  afterEach(() => { vi.useRealTimers(); });
+  const later = (minutes: number) => { vi.setSystemTime(Date.now() + minutes * 60_000); return new Date().toISOString(); };
+
+  it('confirms an unchanged gallery with one empty reply, no write and an honest publish date', async () => {
+    const f = registry(), { seen } = published(f);
+    const first = await enrollGallery(f);
+    expect(first).toMatchObject({ state: 'ready', generation: 1, publishedAt: '2026-10-02T09:30:00.000Z' });
+    f.store.write.mockClear(); seen.length = 0;
+    const now = later(30);
+    expect(await read(f.host, 'check', { sourceId: first.sourceId })).toEqual([{ ...first, lastSuccessAt: now }]);
+    expect(seen).toEqual([{ conditional: PUBLISHED, status: 304 }]);
+    expect(f.store.write).not.toHaveBeenCalled();
+    expect(await read(f.host, 'list', {})).toMatchObject([{ freshness: 'ready', generation: 1, lastSuccessAt: now, publishedAt: first.publishedAt }]);
+  });
+
+  it('reads the catalog again when the manifest changed, without asking for the manifest twice', async () => {
+    const f = registry(), { site, seen } = published(f);
+    const { sourceId } = await enrollGallery(f);
+    seen.length = 0;
+    Object.assign(site, { body: '{"files":{},"next":1}', modified: 'Tue, 01 Dec 2026 11:00:00 GMT' });
+    f.remote.urls = [web, `${web}two`];
+    expect(await read(f.host, 'check', { sourceId })).toMatchObject([{ state: 'ready', generation: 2, publishedAt: '2026-12-01T11:00:00.000Z' }]);
+    expect(seen).toEqual([{ conditional: PUBLISHED, status: 200 }]);
+    expect(await read(f.host, 'list', {})).toHaveLength(2);
+  });
+
+  it('treats a republished but identical manifest as unchanged', async () => {
+    const f = registry(), { site } = published(f);
+    const first = await enrollGallery(f);
+    site.modified = 'Tue, 01 Dec 2026 11:00:00 GMT';
+    expect(await read(f.host, 'check', { sourceId: first.sourceId })).toMatchObject([{ generation: 1, publishedAt: first.publishedAt }]);
+  });
+
+  it('marks an unreachable gallery once, keeps its catalog, never blocks the list and recovers without a full read', async () => {
+    const f = registry(), { site, seen } = published(f);
+    const first = await enrollGallery(f), params = { sourceId: first.sourceId };
+    site.offline = true;
+    let open!: () => void;
+    site.gate = new Promise(resolve => { open = resolve; });
+    f.store.write.mockClear();
+    later(5);
+    const pending = read(f.host, 'check', params);
+    // The saved catalog stays readable while the request is still waiting on the network.
+    expect(await read(f.host, 'list', {})).toMatchObject([{ freshness: 'ready' }]);
+    open();
+    expect(await pending).toMatchObject([{ state: 'stale', generation: 1, lastSuccessAt: first.lastSuccessAt, publishedAt: first.publishedAt }]);
+    await read(f.host, 'check', params);
+    expect(f.store.write).toHaveBeenCalledTimes(1);
+    expect(await read(f.host, 'list', {})).toMatchObject([{ freshness: 'offline', publishedAt: first.publishedAt }]);
+    expect(await read(f.restart(), 'status', {})).toMatchObject([{ state: 'stale', publishedAt: first.publishedAt }]);
+    site.offline = false; seen.length = 0;
+    const now = later(5);
+    expect(await read(f.host, 'check', params)).toEqual([{ ...first, lastSuccessAt: now }]);
+    expect(seen).toEqual([{ conditional: PUBLISHED, status: 304 }]);
+  });
+
+  it('reads in full on the first check after a start and after a failed refresh', async () => {
+    const f = registry(), { site, seen } = published(f);
+    const { sourceId } = await enrollGallery(f);
+    const restarted = f.restart();
+    seen.length = 0;
+    expect(await read(restarted, 'check', { sourceId })).toMatchObject([{ state: 'ready', generation: 2 }]);
+    site.offline = true;
+    expect(await read(restarted, 'refresh', { sourceId })).toMatchObject([{ state: 'stale', generation: 3 }]);
+    site.offline = false;
+    expect(await read(restarted, 'check', { sourceId })).toMatchObject([{ state: 'ready', generation: 4 }]);
+    expect(seen.map(entry => entry.conditional)).toEqual([null, null]);
+  });
+
+  it('compares content while a publish date is too new to trust, and spaces out servers that give none', async () => {
+    const f = registry(), { site, seen } = published(f);
+    site.modified = 'Tue, 01 Dec 2026 12:00:00 GMT';
+    const { sourceId } = await enrollGallery(f);
+    seen.length = 0;
+    await read(f.host, 'check', { sourceId });
+    later(2);
+    await read(f.host, 'check', { sourceId });
+    await read(f.host, 'check', { sourceId });
+    expect(seen.map(entry => entry.status)).toEqual([200, 200, 304]);
+
+    Object.assign(site, { modified: null, body: '{"files":{},"next":1}' });
+    const [undated] = await read(f.host, 'check', { sourceId });
+    expect(undated).toMatchObject({ generation: 2, state: 'ready' });
+    expect(undated).not.toHaveProperty('publishedAt');
+    seen.length = 0;
+    later(14);
+    await read(f.host, 'check', { sourceId });
+    expect(seen).toEqual([]);
+    later(1);
+    await read(f.host, 'check', { sourceId });
+    expect(seen).toEqual([{ conditional: null, status: 200 }]);
+  });
+
+  it('lets a refresh that finishes during a check win, and refuses other kinds and removed sources', async () => {
+    const f = registry(), { site } = published(f);
+    const { sourceId } = await enrollGallery(f);
+    let open!: () => void;
+    site.gate = new Promise(resolve => { open = resolve; });
+    const checking = read(f.host, 'check', { sourceId });
+    await vi.waitFor(() => expect(f.fetch).toHaveBeenCalledTimes(2));
+    const refreshing = read(f.host, 'refresh', { sourceId });
+    open();
+    await refreshing;
+    expect(await checking).toMatchObject([{ state: 'ready', generation: 2 }]);
+    const jones = (await read(f.host, 'enrollJones', { label: 'Jones' })).find(item => item.kind === 'jones')!;
+    expect(await f.host.call('check', { sourceId: jones.sourceId })).toEqual({ ok: false, kind: 'invalid' });
+    await read(f.host, 'remove', { sourceId });
+    expect(await f.host.call('check', { sourceId })).toEqual({ ok: false, kind: 'stale' });
+  });
+});
+
+it("reuses Design's finished folder scan, writing only when the folder's projects changed", async () => {
+  const f = registry();
+  const [first] = await read(f.host, 'chooseLocal', {});
+  f.store.write.mockClear();
+  const scan = async () => { expect((await f.host.folder('catalog.snapshot', {})).ok).toBe(true); return (await read(f.host, 'status', {}))[0]!; };
+  const second = await scan();
+  expect(second).toMatchObject({ state: 'ready', generation: first!.generation + 1 });
+  expect(Date.parse(second.lastSuccessAt!)).toBeGreaterThanOrEqual(Date.parse(first!.lastSuccessAt!));
+  expect(f.store.write).not.toHaveBeenCalled();
+  f.local.complete = false;
+  expect(await scan()).toMatchObject({ state: 'partial' });
+  expect(f.store.write).toHaveBeenCalledTimes(1);
+  // A folder that Design replaced on its own still needs an explicit choice in Settings.
+  f.local.rootId = 'root-b';
+  expect(await scan()).toMatchObject({ state: 'unavailable', lastSuccessAt: null });
+  expect(f.disk.value.sources[0]).toMatchObject({ rootId: 'root-a' });
 });

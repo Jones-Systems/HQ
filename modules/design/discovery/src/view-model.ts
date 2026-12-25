@@ -2,7 +2,7 @@
  * Framework-free projection of discovery state into what the catalog view renders. Source entries are
  * read-only rows with host and freshness badges; identical titles stay separate rows.
  */
-import type { FreshnessStatus, HostId, PreviewRef, ProjectId, SourceProjectId, WorkspaceSourceLink } from './contract.ts';
+import type { Freshness, FreshnessStatus, HostId, PreviewRef, ProjectId, SourceProjectId, WorkspaceSourceLink } from './contract.ts';
 import type { SourceStatus } from './catalog.ts';
 import type { DiscoveryState, RefreshReport } from './discovery.ts';
 
@@ -92,15 +92,21 @@ export function plural(count: number, noun: string): string {
   return `${count} ${noun}${count === 1 ? '' : 's'}`;
 }
 
-export function ageLabel(iso: string | null, now: number): string {
-  if (!iso) return 'never updated';
+export function ageLabel(iso: string | null, now: number, verb = 'updated'): string {
+  if (!iso) return `never ${verb}`;
   const seconds = Math.max(0, Math.round((now - Date.parse(iso)) / 1000));
-  if (seconds < 60) return 'updated just now';
+  if (seconds < 60) return `${verb} just now`;
   const minutes = Math.round(seconds / 60);
-  if (minutes < 60) return `updated ${minutes} min ago`;
+  if (minutes < 60) return `${verb} ${minutes} min ago`;
   const hours = Math.round(minutes / 60);
-  if (hours < 48) return `updated ${hours} h ago`;
-  return `updated ${Math.round(hours / 24)} d ago`;
+  if (hours < 48) return `${verb} ${hours} h ago`;
+  return `${verb} ${Math.round(hours / 24)} d ago`;
+}
+
+/** A published source shows the age of its content. Counting from HQ's last check would make an old one look new. */
+function sourceAge(source: Pick<Freshness, 'lastSuccessAt' | 'publishedAt'> | undefined, now: number): string {
+  if (source?.publishedAt) return ageLabel(source.publishedAt, now, 'published');
+  return ageLabel(source?.lastSuccessAt ?? null, now, source?.publishedAt === null ? 'checked' : 'updated');
 }
 
 export function buildCatalogView(state: DiscoveryState, options: ViewOptions): CatalogViewModel {
@@ -141,7 +147,7 @@ export function buildCatalogView(state: DiscoveryState, options: ViewOptions): C
       fake: adapter.fake, displayName: entry.displayName, relativePath: entry.relativePath,
       repoLabel: entry.repoIdentity.normalizedRemote ?? (entry.repoIdentity.localOnly ? 'Local only' : 'No remote'),
       revision: entry.revision ?? null, status, statusLabel: STATUS_LABELS[status],
-      updatedLabel: ageLabel(freshness.lastSuccessAt, options.now),
+      updatedLabel: sourceAge(freshness, options.now),
       linkedProjects: linksBySource.get(entry.sourceProjectId) ?? [],
       sameTitleCount: (titleCounts.get(entry.displayName) ?? 1) - 1,
       preview: entry.previews[0] ?? null, readOnly: true,
@@ -157,7 +163,7 @@ export function buildCatalogView(state: DiscoveryState, options: ViewOptions): C
     const status: SourceRow['status'] = refreshing.has(host) ? 'refreshing' : source?.status ?? 'never';
     return {
       hostId: host, label: enrollments.get(host)!.label, adapterLabel: adapter.label, fake: adapter.fake,
-      status, statusLabel: SOURCE_LABELS[status], updatedLabel: ageLabel(source?.lastSuccessAt ?? null, options.now),
+      status, statusLabel: SOURCE_LABELS[status], updatedLabel: sourceAge(source, options.now),
       error: source?.error?.message ?? null, conflict: source?.conflict !== null && source?.conflict !== undefined,
       projectCount: hostCounts.get(host) ?? 0,
     };

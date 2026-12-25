@@ -39,6 +39,11 @@ const readJones = () => window.hqServices?.jonesCode?.call('jonesCode.status', {
 export function useProjectStatus() {
   const catalog = useStatusRead<readonly SourceStatus[]>(readSources);
   const connection = useStatusRead<JonesStatus>(readJones);
+  // An unchanged gallery still has a newer "Last checked" date to show.
+  useEffect(() => {
+    window.addEventListener('hq-sources-confirmed', catalog.refresh);
+    return () => window.removeEventListener('hq-sources-confirmed', catalog.refresh);
+  }, [catalog.refresh]);
   const refresh = useCallback(async () => {
     const [sources, jones] = await Promise.all([catalog.refresh(), connection.refresh()]);
     return { sources, jones };

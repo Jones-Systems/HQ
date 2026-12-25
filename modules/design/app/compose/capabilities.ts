@@ -11,7 +11,6 @@ import { importSourceFromFiles, pickRejection, type PickedPng } from './imports-
 import { FAKE_TAG, WORKSPACE_TAG, type EvidenceTag } from './labels.ts';
 
 export const DESIGN_HELD_FEATURES = Object.freeze([
-  Object.freeze({ feature: 'generation-sources', status: 'held', reason: 'external-access-held' }),
   Object.freeze({ feature: 'component-runner', status: 'held', reason: 'native-qualification-pending' }),
   Object.freeze({ feature: 'jones-code-live-send', status: 'held', reason: 'live-effects-held' }),
 ] as const);

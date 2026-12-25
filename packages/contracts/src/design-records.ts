@@ -13,9 +13,9 @@ export type ImportWriteOp =
 export type DesignFeatureState = 'enabled' | 'disabled';
 /** A feature this build does not enable, with a stable reason id. The list is fixed by the build; it never changes at runtime. */
 export interface DesignHeldFeature {
-  readonly feature: 'generation-sources' | 'component-runner' | 'jones-code-live-send';
+  readonly feature: 'component-runner' | 'jones-code-live-send';
   readonly status: 'held';
-  readonly reason: 'external-access-held' | 'native-qualification-pending' | 'live-effects-held';
+  readonly reason: 'native-qualification-pending' | 'live-effects-held';
 }
 /** What `design.capabilities` reports: only what the host already holds, never a probe of storage or a native dialog. */
 export interface DesignCapabilities {

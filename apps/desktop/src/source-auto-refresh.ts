@@ -14,6 +14,11 @@
  * the start of its last failed attempt: a manual refresh from Settings, or an unknown refresh that actually landed,
  * then counts as recovery instead of leaving the source skipped and escalating its next failure.
  *
+ * Galleries use the same loop with `route: 'check'`. A check asks the gallery whether anything was published, so it can
+ * run every minute while HQ is on screen. `paused` stops the timer while HQ is hidden and wake() starts it again at
+ * once. An unchanged gallery is not reported as a change: `onConfirmed` tells readers now and then that their copy is
+ * still current, before it would look old.
+ *
  * Each start() begins a new run. A cycle from an earlier run makes no further request once stopped, and never stands
  * in for the current run's cycle, so a restarted scheduler keeps its own timing.
  */
@@ -28,17 +33,24 @@ export interface SourceAutoRefreshClock {
 }
 
 export interface SourceAutoRefreshOptions {
-  /** Only `status` and `refresh` are ever called. Missing means no native bridge: nothing is scheduled. */
+  /** Only `status` and the chosen route are ever called. Missing means no native bridge: nothing is scheduled. */
   readonly sources: Pick<SourceTransport, 'call'> | null | undefined;
   readonly clock?: SourceAutoRefreshClock;
-  /** Time between cycles, and the age after which a source is due. Default 15 min, clamped to 5 min – 6 h. */
+  /** `refresh` reads a source in full. `check` reads it only if its published manifest changed (galleries only). */
+  readonly route?: 'refresh' | 'check';
+  /** Time between cycles, and the age after which a source is due. Default 15 min, clamped to 5 min – 6 h; a check
+   * can run every minute. */
   readonly intervalMs?: number;
   /** Delay before the first cycle. Default 60 s. */
   readonly initialDelayMs?: number;
   /** Enrolled kinds to refresh. Default: all three. */
   readonly kinds?: readonly SourceKind[];
-  /** Called once after a cycle that attempted at least one refresh, so status readers can re-read. */
+  /** True while nothing should run, for example while the window is hidden. Call wake() when that ends. */
+  readonly paused?: () => boolean;
+  /** Called once after a cycle that attempted a refresh, or whose checks changed what a source shows. */
   readonly onChanged?: () => void;
+  /** Called after a check that found nothing new, at most every `SOURCE_CHECK.noticeMs`. */
+  readonly onConfirmed?: () => void;
 }
 
 export interface SourceAutoRefresh {
@@ -46,12 +58,17 @@ export interface SourceAutoRefresh {
   stop(): void;
   /** Runs one cycle now. While a cycle of the current run is already running it returns that cycle and starts no second one. */
   cycle(): Promise<void>;
+  /** Runs a cycle now instead of waiting for the timer. Sources that are not due yet are still left alone. */
+  wake(): void;
   readonly running: boolean;
 }
 
 export const SOURCE_AUTO_REFRESH = {
   intervalMs: 15 * 60_000, minIntervalMs: 5 * 60_000, maxIntervalMs: 6 * 60 * 60_000, initialDelayMs: 60_000, maxBackoffCycles: 8,
 } as const;
+
+/** An unchanged gallery costs one empty reply per interval. Readers show a copy as old after 15 minutes. */
+export const SOURCE_CHECK = { intervalMs: 60_000, initialDelayMs: 5_000, noticeMs: 10 * 60_000 } as const;
 
 const ALL_KINDS: readonly SourceKind[] = ['local', 'gallery', 'jones'];
 const systemClock: SourceAutoRefreshClock = {
@@ -69,10 +86,13 @@ interface Tracking { failures: number; skip: number; attemptedAt: number }
 export function createSourceAutoRefresh(options: SourceAutoRefreshOptions): SourceAutoRefresh {
   const clock = options.clock ?? systemClock;
   const requested = options.intervalMs;
-  const intervalMs = Math.min(SOURCE_AUTO_REFRESH.maxIntervalMs, Math.max(SOURCE_AUTO_REFRESH.minIntervalMs,
-    typeof requested === 'number' && Number.isFinite(requested) ? requested : SOURCE_AUTO_REFRESH.intervalMs));
+  const route = options.route ?? 'refresh', checking = route === 'check';
+  const intervalMs = Math.min(SOURCE_AUTO_REFRESH.maxIntervalMs, Math.max(checking ? SOURCE_CHECK.intervalMs : SOURCE_AUTO_REFRESH.minIntervalMs,
+    typeof requested === 'number' && Number.isFinite(requested) ? requested : checking ? SOURCE_CHECK.intervalMs : SOURCE_AUTO_REFRESH.intervalMs));
+  // Half an interval keeps a check from being skipped when a timer fires a moment early, or repeated on every focus.
+  const dueAfterMs = checking ? intervalMs / 2 : intervalMs;
   const initialDelay = typeof options.initialDelayMs === 'number' && Number.isFinite(options.initialDelayMs) && options.initialDelayMs >= 0
-    ? options.initialDelayMs : SOURCE_AUTO_REFRESH.initialDelayMs;
+    ? options.initialDelayMs : checking ? SOURCE_CHECK.initialDelayMs : SOURCE_AUTO_REFRESH.initialDelayMs;
   const kinds = new Set(options.kinds ?? ALL_KINDS);
   const tracking = new Map<string, Tracking>();
 
@@ -83,16 +103,18 @@ export function createSourceAutoRefresh(options: SourceAutoRefreshOptions): Sour
   // Changes on stop(); a cycle that began under an older epoch makes no further request.
   let epoch = 0;
   let statusFailures = 0;
+  let noticedAt = clock.now();
 
   const clearTimer = () => { if (timer !== null) { clock.clearTimeout(timer); timer = null; } };
   const schedule = (delay: number) => {
     clearTimer();
-    if (!started) return;
+    if (!started || options.paused?.()) return;
+    timer = clock.setTimeout(() => { timer = null; if (!options.paused?.()) run(false); }, delay);
+  };
+  /** One cycle, then the timer again. */
+  const run = (waking: boolean) => {
     const mine = epoch;
-    timer = clock.setTimeout(() => {
-      timer = null;
-      void runCycle().finally(() => { if (started && mine === epoch && timer === null) schedule(nextDelay()); });
-    }, delay);
+    void runCycle(waking).finally(() => { if (started && mine === epoch && timer === null) schedule(nextDelay()); });
   };
   /** After a failed `status` the loop backs off too: one interval plus 1, 2, 4, then 8 skipped cycles. */
   const nextDelay = () => statusFailures === 0 ? intervalMs : intervalMs * (1 + skipAfter(statusFailures));
@@ -115,10 +137,13 @@ export function createSourceAutoRefresh(options: SourceAutoRefreshOptions): Sour
   const isDue = (row: SourceStatus, now: number) => {
     if (row.lastSuccessAt === null) return true;
     const at = Date.parse(row.lastSuccessAt);
-    return !Number.isFinite(at) || now - at >= intervalMs;
+    return !Number.isFinite(at) || now - at >= dueAfterMs;
   };
 
-  async function cycleOnce(mine: number): Promise<void> {
+  /** What a reader shows about a source, apart from when it was last confirmed. */
+  const shown = (row: SourceStatus) => JSON.stringify([row.state, row.generation, row.publishedAt]);
+
+  async function cycleOnce(mine: number, waking: boolean): Promise<void> {
     const sources = options.sources;
     if (!sources) return;
     let rows: readonly SourceStatus[];
@@ -140,18 +165,19 @@ export function createSourceAutoRefresh(options: SourceAutoRefreshOptions): Sour
       if (!kinds.has(row.kind)) continue;
       let entry = tracking.get(row.sourceId);
       if (entry && recoveredSince(row, entry)) { tracking.delete(row.sourceId); entry = undefined; }
-      if (entry && entry.skip > 0) { entry.skip -= 1; continue; }
+      // Coming back to HQ is a good moment to try an unreachable source again, whatever its back-off.
+      if (entry && entry.skip > 0 && !(waking && now - entry.attemptedAt >= dueAfterMs)) { entry.skip -= 1; continue; }
       if (isDue(row, now)) due.push(row);
     }
-    let attempted = false;
+    let attempts = 0, unchanged = 0, confirmed = false;
     try {
       for (const row of due) {
         if (mine !== epoch) return;
-        attempted = true;
+        attempts += 1;
         const attemptedAt = clock.now();
         let result: SourceResult<readonly SourceStatus[]>;
         try {
-          result = await sources.call('refresh', { sourceId: row.sourceId });
+          result = await sources.call(route, { sourceId: row.sourceId });
         } catch {
           // Unknown effect: back the source off, end the cycle and never resend. The next cycle reads `status`.
           failed(row.sourceId, attemptedAt);
@@ -165,20 +191,27 @@ export function createSourceAutoRefresh(options: SourceAutoRefreshOptions): Sour
         }
         const after = result.value.find((item) => item.sourceId === row.sourceId);
         if (!after) { tracking.delete(row.sourceId); continue; }                       // removed meanwhile
-        if (after.state === 'ready' || after.state === 'partial') tracking.delete(row.sourceId);
+        const healthy = after.state === 'ready' || after.state === 'partial';
+        if (healthy) tracking.delete(row.sourceId);
         else failed(row.sourceId, attemptedAt);                                        // the registry kept the last snapshot
+        // Only a check can leave a source as it was. A refresh always stores a new snapshot or a failed attempt.
+        if (checking && shown(after) === shown(row)) { unchanged += 1; confirmed ||= healthy; }
       }
     } finally {
-      if (attempted && mine === epoch) options.onChanged?.();
+      const changed = attempts > unchanged;
+      if (mine === epoch && (changed || (confirmed && clock.now() - noticedAt >= SOURCE_CHECK.noticeMs))) {
+        noticedAt = clock.now();
+        if (changed) options.onChanged?.(); else options.onConfirmed?.();
+      }
     }
   }
 
-  function runCycle(): Promise<void> {
+  function runCycle(waking = false): Promise<void> {
     if (inFlight && inFlight.epoch === epoch) return inFlight.run;
     const mine = epoch;
     const current = {
       epoch: mine,
-      run: cycleOnce(mine).catch(() => { /* a cycle never rejects into the timer */ }).finally(() => { if (inFlight === current) inFlight = null; }),
+      run: cycleOnce(mine, waking).catch(() => { /* a cycle never rejects into the timer */ }).finally(() => { if (inFlight === current) inFlight = null; }),
     };
     inFlight = current;
     return current.run;
@@ -195,7 +228,12 @@ export function createSourceAutoRefresh(options: SourceAutoRefreshOptions): Sour
       epoch += 1;
       clearTimer();
     },
-    cycle: runCycle,
+    cycle: () => runCycle(),
+    wake() {
+      if (!started || options.paused?.()) return;
+      clearTimer();
+      run(true);
+    },
     get running() { return started || inFlight !== null; },
   };
 }

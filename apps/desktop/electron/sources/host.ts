@@ -1,13 +1,13 @@
 import { randomUUID } from 'node:crypto';
 import { join } from 'node:path';
 import { open, readFile, mkdir } from 'node:fs/promises';
+import { isDeepStrictEqual } from 'node:util';
 import type { CatalogSnapshot, SourceStatus, SourceResult, SourceCatalogItem } from '@hq/contracts/catalog';
 import type { DesignStorageResult } from '@hq/contracts/services';
 import { jsonStore, type JsonStore } from '../jones-code/storage.js';
 import { boundedResponse, type FetchPort } from '../jones-code/wire.js';
 import { hash } from '../jones-code/receiver.js';
 import { keys, record } from '../services.js';
-import type { GenerationConsumer } from './generations/index.js';
 import { boundedRegistry, galleryBase, MAX_ACTIVE, MAX_REGISTRY_BYTES, mergeSnapshot, restoreRegistry, withoutInventory, type Source, type State } from './registry.js';
 export interface RegistryMappers {
   gallery(input: { manifestBytes: Uint8Array; files: Record<string, Uint8Array>; baseUrl: string; complete: boolean }, context: unknown): Promise<CatalogSnapshot>;
@@ -18,6 +18,20 @@ export async function emittedMappers(): Promise<RegistryMappers> {
   const jones = await import(new URL('../design-host/modules/design/discovery/src/adapters/jones-projects.js', import.meta.url).href);
   return { gallery: gallery.mapGalleryIndex, jones: jones.mapJonesProjects };
 }
+const PARTIAL = 'Partial inventory. Refresh to check for more projects.';
+/** A server that offers no way to ask "has this changed?" is read again this often instead. */
+const UNCONDITIONAL_MS = 15 * 60_000;
+type Conditions = Readonly<Record<string, string>>;
+interface Manifest {
+  readonly bytes: Uint8Array;
+  readonly digest: string;
+  readonly publishedAt?: string;
+  /** Request headers that let the server answer "not changed". Null when it offers neither an ETag nor a date. */
+  readonly conditions: Conditions | null;
+}
+/** The manifest behind a gallery's current snapshot. Memory only, so the first check after a start reads in full. */
+interface Revision { readonly generation: number; readonly digest: string; readonly conditions: Conditions | null }
+
 export async function preserveLegacyCatalog(userData: string) {
   let raw: Buffer;
   try { raw = await readFile(join(userData, 'design-catalog.json')); } catch (error) { if ((error as NodeJS.ErrnoException).code === 'ENOENT') return null; throw error; }
@@ -35,11 +49,10 @@ export function createSourceHost(options: {
   catalog: { call(route: unknown, params: unknown, purpose?: 'inventory'): Promise<DesignStorageResult<unknown>> };
   jones: { projects(hostId?: string): Promise<unknown>; environment(hostId?: string): Promise<{ hostId: string; fingerprint: string }> };
   store?: JsonStore<State>; mappers?: () => Promise<RegistryMappers>; fetch?: FetchPort;
-  generations?: GenerationConsumer;
 }) {
-  const generations = options.generations;
   const store = options.store ?? jsonStore<State>(join(options.userData, 'sources'), 'registry.json');
   let state: State | undefined, serial = Promise.resolve();
+  const revisions = new Map<string, Revision>();
   const exclusive = <T>(fn: () => Promise<T>): Promise<T> => { const next = serial.then(fn); serial = next.then(() => {}, () => {}); return next; };
   async function load(): Promise<State> {
     if (state) return state;
@@ -61,6 +74,11 @@ export function createSourceHost(options: {
     return next;
   }
   async function replace(source: Source) { const current = await load(); await persist({ ...current, sources: [...current.sources.filter(s => s.sourceId !== source.sourceId), source] }); }
+  /** Records a confirmation that changed nothing worth a disk write. The next write includes it. */
+  async function remember(source: Source) {
+    const current = await load();
+    state = { ...current, sources: current.sources.map(s => s.sourceId === source.sourceId ? source : s) };
+  }
   function selectedRoot(result: DesignStorageResult<unknown>): string | null {
     if (!result.ok || !Array.isArray(result.value) || result.value.length > 1) throw Error('Unknown local selection');
     if (!result.value.length) return null;
@@ -79,21 +97,42 @@ export function createSourceHost(options: {
     return active;
   }
   async function statuses(): Promise<SourceStatus[]> {
-    return (await visibleSources()).map(({ sourceId, kind, label, hostId, rootId, state, generation, lastSuccessAt, detail }) =>
-      ({ sourceId, kind, label, hostId, rootId, state, generation, lastSuccessAt, ...(detail ? { detail } : {}) }));
+    return (await visibleSources()).map(({ sourceId, kind, label, hostId, rootId, state, generation, lastSuccessAt, publishedAt, detail }) =>
+      ({ sourceId, kind, label, hostId, rootId, state, generation, lastSuccessAt, ...(publishedAt ? { publishedAt } : {}), ...(detail ? { detail } : {}) }));
   }
-  async function bytes(url: URL) {
-    const response = await (options.fetch ?? fetch)(url, { redirect: 'error', signal: AbortSignal.timeout(20000), headers: { accept: 'application/json' } });
+  const request = (url: URL, conditions: Conditions = {}) => (options.fetch ?? fetch)(url,
+    { redirect: 'error', signal: AbortSignal.timeout(20000), headers: { accept: 'application/json', ...conditions } });
+  async function body(response: Response) {
     if (!response.ok) { await response.body?.cancel(); throw Error('Gallery unavailable'); }
     return new TextEncoder().encode(await boundedResponse(response, 2 * 1024 * 1024));
   }
-  async function refresh(source: Source) {
-    if (source.generation === Number.MAX_SAFE_INTEGER) throw Error('Generation exhausted');
+  /** Null means the server confirmed that the manifest behind these conditions is still current. */
+  async function readManifest(source: Source, conditions: Conditions = {}): Promise<Manifest | null> {
+    const response = await request(new URL('registry-export-manifest.json', source.base), conditions);
+    if (response.status === 304 && Object.keys(conditions).length) { await response.body?.cancel(); return null; }
+    const bytes = await body(response);
+    const etag = response.headers.get('etag'), modified = response.headers.get('last-modified');
+    const published = Date.parse(modified ?? '');
+    return { bytes, digest: hash(new TextDecoder().decode(bytes)), ...(Number.isFinite(published) ? { publishedAt: new Date(published).toISOString() } : {}),
+      conditions: etag ? { 'if-none-match': etag }
+        : !modified || !Number.isFinite(published) ? null
+        // These dates have one-second precision. Compare the content until a new one can no longer hide a second write.
+        : Date.now() - published < 60_000 ? {} : { 'if-modified-since': modified } };
+  }
+  /** The source as it stands when it cannot be read: its saved catalog, marked, or nothing. */
+  function held(source: Source): Source {
     const cached = source.snapshot && source.state !== 'unavailable';
-    const next: Source = { ...source, generation: source.kind === 'local' ? source.generation : source.generation + 1,
-      state: cached ? 'stale' : 'unavailable', detail: cached ? 'Refresh incomplete. Showing the last successful catalog.' : 'No catalog available.' };
+    return { ...source, state: cached ? 'stale' : 'unavailable',
+      detail: cached ? 'Refresh incomplete. Showing the last successful catalog.' : 'No catalog available.' };
+  }
+  const settled = (source: Source, snapshot: CatalogSnapshot, lastSuccessAt: string = snapshot.observedAt): Source => ({
+    ...source, snapshot, generation: snapshot.generation, state: snapshot.complete ? 'ready' : 'partial',
+    lastSuccessAt, detail: snapshot.complete ? undefined : PARTIAL });
+  async function refresh(source: Source, supplied?: Manifest | null) {
+    if (source.generation === Number.MAX_SAFE_INTEGER) throw Error('Generation exhausted');
+    const next: Source = { ...held(source), generation: source.kind === 'local' ? source.generation : source.generation + 1 };
     await replace(next);
-    let snapshot: CatalogSnapshot;
+    let snapshot: CatalogSnapshot, manifest: Manifest | null | undefined;
     try {
       if (source.kind === 'local') {
         if (await localRoot() !== source.rootId) throw Error('Local selection changed');
@@ -103,13 +142,13 @@ export function createSourceHost(options: {
         const context = { hostId: source.hostId, rootId: source.rootId, generation: next.generation, observedAt: new Date().toISOString(), hostFingerprint: `sha256:${hash(source.hostId)}` };
         const mappers = await (options.mappers ?? emittedMappers)();
         if (source.kind === 'gallery') {
-          const base = new URL(source.base!); const manifestBytes = await bytes(new URL('registry-export-manifest.json', base));
-          const manifest: unknown = JSON.parse(new TextDecoder().decode(manifestBytes));
-          if (!record(manifest) || !record(manifest.files) || Object.keys(manifest.files).length > 10000) throw Error('Invalid manifest');
-          const selected = Object.keys(manifest.files).filter(path => path === 'data/gallery-index.json' || /^projects\/[a-zA-Z0-9_-]+\/data\/collection\.json$/.test(path));
+          const base = new URL(source.base!); manifest = supplied ?? await readManifest(source);
+          const manifestBytes = manifest!.bytes, listed: unknown = JSON.parse(new TextDecoder().decode(manifestBytes));
+          if (!record(listed) || !record(listed.files) || Object.keys(listed.files).length > 10000) throw Error('Invalid manifest');
+          const selected = Object.keys(listed.files).filter(path => path === 'data/gallery-index.json' || /^projects\/[a-zA-Z0-9_-]+\/data\/collection\.json$/.test(path));
           if (selected.length > 999) throw Error('Registry metadata oversized');
           const files: Record<string, Uint8Array> = {}; let total = manifestBytes.length;
-          for (const path of selected) { const part = await bytes(new URL(path, base)); total += part.length; if (total > 16 * 1024 * 1024) throw Error('Registry oversized'); files[path] = part; }
+          for (const path of selected) { const part = await body(await request(new URL(path, base))); total += part.length; if (total > 16 * 1024 * 1024) throw Error('Registry oversized'); files[path] = part; }
           snapshot = await mappers.gallery({ manifestBytes, files, baseUrl: base.href, complete: selected.includes('data/gallery-index.json') && selected.every(path => files[path] !== undefined) }, context);
         } else {
           const identity = await options.jones.environment(source.hostId);
@@ -127,24 +166,63 @@ export function createSourceHost(options: {
       // The reservation already records the failed attempt and any safe last-good inventory.
       return;
     }
-    await replace({ ...next, snapshot, generation: snapshot.generation, state: snapshot.complete ? 'ready' : 'partial',
-      lastSuccessAt: snapshot.observedAt, detail: snapshot.complete ? undefined : 'Partial inventory. Refresh to check for more projects.' });
+    await replace({ ...settled(next, snapshot), ...(manifest ? { publishedAt: manifest.publishedAt } : {}) });
+    if (manifest) revisions.set(source.sourceId, { generation: snapshot.generation, digest: manifest.digest, conditions: manifest.conditions });
+  }
+  const active = async (sourceId: unknown) => (await load()).sources.find(s => s.sourceId === sourceId && s.active);
+  /**
+   * Asks a gallery whether its manifest changed. The request runs outside the queue, so an unreachable
+   * gallery never delays the saved catalog. An unchanged one costs no other request and no disk write.
+   */
+  async function check(sourceId: string): Promise<SourceResult<unknown>> {
+    const seen = await exclusive(() => active(sourceId));
+    if (!seen) return { ok: false, kind: 'stale' };
+    if (seen.kind !== 'gallery') return { ok: false, kind: 'invalid' };
+    const saved = revisions.get(sourceId), known = saved?.generation === seen.generation ? saved : undefined;
+    const due = known?.conditions !== null || seen.state === 'stale'
+      || !(Date.now() - Date.parse(seen.lastSuccessAt ?? '') < UNCONDITIONAL_MS);
+    const found = due ? await readManifest(seen, known?.conditions ?? {}).catch(() => undefined) : undefined;
+    return exclusive(async () => {
+      const source = await active(sourceId);
+      if (!source) return { ok: false, kind: 'stale' };
+      // A refresh or a new enrollment that finished meanwhile has the later evidence.
+      if (due && source.generation === seen.generation) {
+        if (found === undefined) {
+          const next = held(source);
+          if (next.state !== source.state) await replace(next);
+        } else if (known && source.snapshot && (!found || found.digest === known.digest)) {
+          if (found) revisions.set(sourceId, { ...known, conditions: found.conditions });
+          const next = settled(source, source.snapshot, new Date().toISOString());
+          await (next.state === source.state ? remember(next) : replace(next));
+        } else await refresh(source, found);
+      }
+      return { ok: true, value: await statuses() };
+    });
+  }
+  /** Takes over a folder scan that Design just finished, unless the selected folder changed since. */
+  async function adopt(snapshot: CatalogSnapshot) {
+    const source = await active('local-catalog');
+    if (!source || await localRoot() !== source.rootId) return;
+    const next = settled(source, mergeSnapshot(source, snapshot));
+    const same = next.state === source.state && isDeepStrictEqual(next.snapshot!.entries, source.snapshot?.entries);
+    await (same ? remember(next) : replace(next));
   }
   return {
-    ...(generations ? { generations: {
-      refresh: () => generations.refresh(),
-      current: () => generations.current(),
-      manifest: () => generations.manifest(),
-      readBlob: (path: string) => generations.readFile(path),
-    } } : {}),
+    /** Design's own folder calls. One finished scan serves both owners, so the registry need not repeat it. */
+    async folder(route: string, params: unknown): Promise<DesignStorageResult<unknown>> {
+      const result = await options.catalog.call(route, params);
+      if (route === 'catalog.snapshot' && result.ok) void exclusive(() => adopt(result.value as CatalogSnapshot)).catch(() => {});
+      return result;
+    },
     async call(route: unknown, raw: unknown): Promise<SourceResult<unknown>> {
       if (!record(raw) || typeof route !== 'string') return { ok: false, kind: 'invalid' };
       const p = raw;
       const valid = ['status', 'list', 'chooseLocal'].includes(route) ? keys(p, [])
         : route === 'enrollGallery' ? keys(p, ['baseUrl', 'label'])
         : route === 'enrollJones' ? keys(p, ['label'])
-        : ['refresh', 'remove'].includes(route) && keys(p, ['sourceId']) && typeof p.sourceId === 'string';
+        : ['refresh', 'check', 'remove'].includes(route) && keys(p, ['sourceId']) && typeof p.sourceId === 'string';
       if (!valid) return { ok: false, kind: 'invalid' };
+      if (route === 'check') return check(String(p.sourceId)).catch(() => ({ ok: false, kind: 'unavailable' }));
       return exclusive(async () => {
         try {
           const { sources } = await load();
@@ -157,6 +235,7 @@ export function createSourceHost(options: {
               const freshness = source.state === 'stale' ? 'offline' : source.state;
               for (const entry of source.snapshot.entries) entries.push({
                 entry, hostLabel: source.label, freshness, generation: source.snapshot.generation, lastSuccessAt: source.lastSuccessAt,
+                ...(source.publishedAt ? { publishedAt: source.publishedAt } : {}),
               });
             }
             return { ok: true, value: structuredClone(entries) };
@@ -187,7 +266,7 @@ export function createSourceHost(options: {
               hostId, rootId: randomUUID(), generation: 0, lastSuccessAt: null, state: 'not-configured', active: true, ...(base ? { base } : {}),
             });
           } else {
-            const source = sources.find(s => s.sourceId === p.sourceId && s.active); if (!source) return { ok: false, kind: 'stale' };
+            const source = await active(p.sourceId); if (!source) return { ok: false, kind: 'stale' };
             if (route === 'refresh') await refresh(source);
             else {
               if (source.kind === 'local' && await localRoot() === source.rootId) {

@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { SourceResult, SourceStatus, SourceTransport } from '@hq/contracts/catalog';
-import { createSourceAutoRefresh, SOURCE_AUTO_REFRESH, type SourceAutoRefresh, type SourceAutoRefreshClock } from './source-auto-refresh';
+import { createSourceAutoRefresh, SOURCE_AUTO_REFRESH, SOURCE_CHECK, type SourceAutoRefresh, type SourceAutoRefreshClock } from './source-auto-refresh';
 
 const MINUTE = 60_000;
 const START = Date.UTC(2026, 10, 17, 12, 0, 0);
@@ -76,7 +76,7 @@ let clockRef: ManualClock;
 let active: SourceAutoRefresh | undefined;
 afterEach(() => { active?.stop(); active = undefined; });
 
-function setup(initial: readonly Row[], extra: { kinds?: Parameters<typeof createSourceAutoRefresh>[0]['kinds']; onChanged?: () => void; intervalMs?: number } = {}) {
+function setup(initial: readonly Row[], extra: Omit<Parameters<typeof createSourceAutoRefresh>[0], 'sources' | 'clock'> = {}) {
   const clock = new ManualClock();
   clockRef = clock;
   const double = createSources(initial);
@@ -362,5 +362,96 @@ describe('source auto refresh', () => {
     refresh.start();
     for (let i = 0; i < 6; i += 1) { clock.advance(SOURCE_AUTO_REFRESH.intervalMs * 8); await settle(); }
     expect(new Set(double.routes)).toEqual(new Set(['status', 'refresh']));
+  });
+});
+
+describe('gallery checks', () => {
+  const gallery = (patch: Partial<Row> = {}) => row('g', { kind: 'gallery', lastSuccessAt: iso(START - 60 * MINUTE), ...patch });
+  function checks(first: Row = gallery()) {
+    const screen = { hidden: false }, onChanged = vi.fn(), onConfirmed = vi.fn();
+    const made = setup([first], { kinds: ['gallery'], route: 'check', paused: () => screen.hidden, onChanged, onConfirmed });
+    return { ...made, screen, onChanged, onConfirmed, pass: async (ms: number) => { made.clock.advance(ms); await settle(); } };
+  }
+
+  it('checks soon after start and every minute while HQ is on screen, and only through the check route', async () => {
+    const { double, refresh, pass, clock } = checks();
+    refresh.start();
+    await pass(SOURCE_CHECK.initialDelayMs);
+    expect(double.routes).toEqual(['status', 'check']);
+    expect(clock.nextDelay).toBe(MINUTE);
+    for (let i = 0; i < 5; i += 1) await pass(MINUTE);
+    expect(double.refreshes).toHaveLength(6);
+    expect(new Set(double.routes)).toEqual(new Set(['status', 'check']));
+  });
+
+  it('runs no timer and sends nothing while HQ is hidden, then checks at once on return', async () => {
+    const { double, refresh, pass, clock, screen } = checks();
+    refresh.start();
+    await pass(SOURCE_CHECK.initialDelayMs);
+    screen.hidden = true;
+    await pass(MINUTE);
+    expect(clock.pending).toBe(0);
+    await pass(120 * MINUTE);
+    refresh.wake();
+    await settle();
+    expect(double.routes).toEqual(['status', 'check']);
+    screen.hidden = false;
+    refresh.wake();
+    await settle();
+    expect(double.routes).toEqual(['status', 'check', 'status', 'check']);
+    expect(clock.nextDelay).toBe(MINUTE);
+  });
+
+  it('starts hidden without a timer, and does not repeat a check for every focus', async () => {
+    const { double, refresh, pass, clock, screen } = checks();
+    screen.hidden = true;
+    refresh.start();
+    expect(clock.pending).toBe(0);
+    screen.hidden = false;
+    refresh.wake();
+    refresh.wake();
+    await settle();
+    await pass(10_000);
+    refresh.wake();
+    await settle();
+    expect(double.refreshes).toHaveLength(1);
+    expect(clock.pending).toBe(1);
+    refresh.stop();
+    refresh.wake();
+    await settle();
+    expect(clock.pending).toBe(0);
+    expect(double.refreshes).toHaveLength(1);
+  });
+
+  it('announces a change only when something changed, and renews readers before their copy looks old', async () => {
+    const { double, refresh, pass, onChanged, onConfirmed } = checks();
+    refresh.start();
+    await pass(SOURCE_CHECK.initialDelayMs);
+    for (let i = 0; i < 8; i += 1) await pass(MINUTE);
+    expect([onChanged.mock.calls.length, onConfirmed.mock.calls.length]).toEqual([0, 0]);
+    await pass(2 * MINUTE);
+    expect([onChanged.mock.calls.length, onConfirmed.mock.calls.length]).toEqual([0, 1]);
+    double.setRows([gallery({ generation: 1, lastSuccessAt: iso(clockRef.time) })]);
+    double.on('g', async () => ({ ok: true, value: [gallery({ generation: 2, lastSuccessAt: iso(clockRef.time) })] }));
+    await pass(MINUTE);
+    expect([onChanged.mock.calls.length, onConfirmed.mock.calls.length]).toEqual([1, 1]);
+  });
+
+  it('announces an outage once, backs off, never calls it confirmed, and retries at once on return', async () => {
+    const { double, refresh, pass, onChanged, onConfirmed } = checks();
+    const offline = gallery({ state: 'stale' });
+    double.on('g', async () => { double.setRows([offline]); return { ok: true, value: [offline] }; });
+    refresh.start();
+    await pass(SOURCE_CHECK.initialDelayMs);
+    expect(onChanged).toHaveBeenCalledTimes(1);
+    for (let i = 0; i < 19; i += 1) await pass(MINUTE);
+    // After the first attempt it waits 2, 3, 5 and then 9 minutes at a time.
+    expect(double.refreshes).toHaveLength(5);
+    expect([onChanged.mock.calls.length, onConfirmed.mock.calls.length]).toEqual([1, 0]);
+    await pass(MINUTE);
+    expect(double.refreshes).toHaveLength(5);
+    refresh.wake();
+    await settle();
+    expect(double.refreshes).toHaveLength(6);
   });
 });

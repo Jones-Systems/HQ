@@ -79,6 +79,8 @@ export interface Freshness {
   readonly status: FreshnessStatus;
   readonly lastSuccessAt: IsoTime | null;
   readonly generation: number | null;
+  /** When a published source last changed. Null when it does not say. Absent for sources that are read directly. */
+  readonly publishedAt?: IsoTime | null;
 }
 
 /** Explicit association between an editable workspace project and a read-only source entry. */

@@ -105,6 +105,8 @@ Discovery adapters only expose `listSnapshot(hostId,signal)` and `readPreview(re
 
 Storage namespaces: `workspace` is authoritative, editable and backed up. `cache` is bounded, evictable and excluded from bundles/exports/backups. Corrupt cache rebuild never alters workspace. Evidence adoption promotes a digest into workspace before cache eviction. Shared preview fetches coalesce by digest; caller cancellation aborts transport only after every subscriber cancels. Enforce per-host/global concurrency, per-item bytes, total-cache budget and visible-tile priority. Real enrollment/endpoint access remains qualified separately.
 
+[How HQ reads published galleries](gallery-sources.md) covers what HQ reads, how often, and what it shows when a gallery is old or unreachable.
+
 Projects renders editable workspace projects and read-only source entries with host/freshness badges; linking requires explicit action. Store owns both namespaces, imports excludes cache, connector remains execution-only. Root proves the cumulative no-network-wait project switch. Warm cache with never-resolving adapters must render immediately; fake-clock multi-host timeouts yield useful partial data; 500 entries/24 visible request only bounded visible/prefetch items; duplicate digests fetch once; rapid A/B/C context changes apply C only; failures preserve stale/offline content. These amend the corresponding lane contracts and tests below.
 <!-- codex-section:end id="spec.hq-design#iface.source-catalog.001" -->
 

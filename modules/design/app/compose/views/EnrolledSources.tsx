@@ -7,7 +7,7 @@ import './EnrolledSources.css';
 
 type SourceEnvironment = Awaited<ReturnType<DesignWorkspace['discoveryEnv']>>;
 
-export const SOURCE_NOTE = 'Reload reads the saved Gallery and Jones snapshots. To check a source for changes, use Settings → Projects & Jones.';
+export const SOURCE_NOTE = 'HQ checks galleries for changes while it’s open. Reload reads the saved Gallery and Jones snapshots. To read a source now, use Settings → Projects & Jones.';
 
 function describe(entries: readonly CatalogEntryWithSource[]) {
   let gallery = 0, jones = 0, local = 0, offline = 0, cached = 0;
