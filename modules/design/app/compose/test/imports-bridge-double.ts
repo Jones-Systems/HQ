@@ -94,11 +94,11 @@ export interface BuiltPngOptions {
   readonly height: number;
   /** Default 6 (RGBA). */
   readonly colorType?: BuiltPngColorType;
-  /** IHDR bit depth. Default 8. Anything else only changes the header: the image data is still written as 8-bit. */
+  /** IHDR bit depth. Defaults to 8. Depth 16 writes two bytes per sample. Other depths only change the header. */
   readonly depth?: number;
   /** IHDR interlace method. Default 0. Anything else only changes the header. */
   readonly interlace?: number;
-  /** Unfiltered samples, `width * height * channels` bytes. Default: seeded noise. */
+  /** Unfiltered sample bytes in scanline order, big-endian at depth 16. Defaults to seeded noise. */
   readonly samples?: Uint8Array;
   readonly seed?: number;
   /** Filter type applied to every scanline. Default 0. */
@@ -139,8 +139,8 @@ const paethPredictor = (a: number, b: number, c: number): number => {
 };
 
 /** Scanlines of `samples` with filter type `type` on every row (the reverse of what a decoder does). */
-export function filterScanlines(samples: Uint8Array, width: number, height: number, channels: number, type: number): Uint8Array {
-  const stride = width * channels;
+export function filterScanlines(samples: Uint8Array, width: number, height: number, bytesPerPixel: number, type: number): Uint8Array {
+  const stride = width * bytesPerPixel;
   const out = new Uint8Array(height * (1 + stride));
   for (let y = 0; y < height; y += 1) {
     out[y * (1 + stride)] = type;
@@ -150,9 +150,9 @@ export function filterScanlines(samples: Uint8Array, width: number, height: numb
     }
     for (let i = 0; i < stride; i += 1) {
       const x = samples[y * stride + i]!;
-      const left = i >= channels ? samples[y * stride + i - channels]! : 0;
+      const left = i >= bytesPerPixel ? samples[y * stride + i - bytesPerPixel]! : 0;
       const up = y > 0 ? samples[(y - 1) * stride + i]! : 0;
-      const upLeft = y > 0 && i >= channels ? samples[(y - 1) * stride + i - channels]! : 0;
+      const upLeft = y > 0 && i >= bytesPerPixel ? samples[(y - 1) * stride + i - bytesPerPixel]! : 0;
       const predicted = type === 1 ? left : type === 2 ? up : type === 3 ? (left + up) >> 1 : paethPredictor(left, up, upLeft);
       out[y * (1 + stride) + 1 + i] = (x - predicted) & 0xff;
     }
@@ -175,15 +175,16 @@ export function pngChunkBytes(type: string, data: Uint8Array): Uint8Array {
 export function buildPng(options: BuiltPngOptions): Uint8Array {
   const { width, height } = options;
   const colorType = options.colorType ?? 6;
-  const channels = PNG_CHANNELS[colorType];
-  const samples = options.samples ?? noiseSamples(width * height * channels, options.seed ?? 1);
-  if (samples.length !== width * height * channels) throw new Error('samples do not match the image size');
+  const depth = options.depth ?? 8;
+  const bytesPerPixel = PNG_CHANNELS[colorType] * (depth === 16 ? 2 : 1);
+  const samples = options.samples ?? noiseSamples(width * height * bytesPerPixel, options.seed ?? 1);
+  if (samples.length !== width * height * bytesPerPixel) throw new Error('samples do not match the image size');
   const ihdr = new Uint8Array(13);
   const view = new DataView(ihdr.buffer);
   view.setUint32(0, width);
   view.setUint32(4, height);
-  ihdr.set([options.depth ?? 8, colorType, 0, 0, options.interlace ?? 0], 8);
-  let raw = filterScanlines(samples, width, height, channels, options.filter ?? 0);
+  ihdr.set([depth, colorType, 0, 0, options.interlace ?? 0], 8);
+  let raw = filterScanlines(samples, width, height, bytesPerPixel, options.filter ?? 0);
   if (options.rawTransform !== undefined) raw = options.rawTransform(raw);
   let stream: Uint8Array = zlib.deflateSync(raw, { level: options.level ?? 1 });
   if (options.zlibTransform !== undefined) stream = options.zlibTransform(stream);

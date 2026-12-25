@@ -158,6 +158,44 @@ describe('pngThumbnail: scanline filters', () => {
   }
 });
 
+describe('pngThumbnail: 16-bit RGB', () => {
+  const rgb16 = {
+    width: 2, height: 2, colorType: 2, depth: 16,
+    samples: hex('0080 0081 ffff  0081 0100 0000  0000 8080 1234  0081 ff00 12e0'),
+  } as const;
+
+  it('decodes big-endian samples through all five scanline filters', async () => {
+    const unfiltered = expectThumbnail(await pngThumbnail(buildPng(rgb16)));
+    const { w, h, rgba } = decodeThumbnail(unfiltered.bytes);
+    assert.deepEqual([w, h], [2, 2]);
+    assert.deepEqual([...rgba], [0, 1, 255, 255, 1, 1, 0, 255, 0, 128, 18, 255, 1, 254, 19, 255]);
+    for (const filter of [1, 2, 3, 4] as const) {
+      const filtered = expectThumbnail(await pngThumbnail(buildPng({ ...rgb16, filter, idatChunks: 3 })));
+      assert.deepEqual(filtered.bytes, unfiltered.bytes, `filter ${filter}`);
+    }
+  });
+
+  it('rounds to 8 bits after box averaging and ignores a suggested PLTE', async () => {
+    const options = { maxSide: 1 };
+    const thumbnail = expectThumbnail(await pngThumbnail(buildPng(rgb16), options));
+    const withPalette = expectThumbnail(await pngThumbnail(buildPng({ ...rgb16, palette: Uint8Array.of(255, 0, 0) }), options));
+    assert.deepEqual(withPalette.bytes, thumbnail.bytes);
+    const { w, h, rgba } = decodeThumbnail(thumbnail.bytes);
+    assert.deepEqual([w, h], [1, 1]);
+    // Red's 16-bit mean is 96.5, which maps to 0. Rounding its samples before averaging would yield 1.
+    assert.deepEqual([...rgba], [0, 96, 73, 255]);
+  });
+
+  it('refuses truncated compressed data and decoded lengths outside the 16-bit row budget', async () => {
+    const truncated = buildPng({ ...rgb16, zlibTransform: (stream) => stream.subarray(0, -2) });
+    const short = buildPng({ ...rgb16, rawTransform: (raw) => raw.subarray(0, -1) });
+    const oversized = buildPng({ ...rgb16, rawTransform: (raw) => Buffer.concat([raw, Uint8Array.of(0)]) });
+    assert.equal(await pngThumbnail(truncated), null, 'truncated zlib stream');
+    assert.equal(await pngThumbnail(short), null, 'missing the last sample byte');
+    assert.equal(await pngThumbnail(oversized), null, 'one byte more than the header promises');
+  });
+});
+
 describe('pngThumbnail: colour types and alpha', () => {
   const cases: { name: string; colorType: BuiltPngColorType }[] = [
     { name: 'grey', colorType: 0 }, { name: 'RGB', colorType: 2 }, { name: 'grey+alpha', colorType: 4 }, { name: 'RGBA', colorType: 6 },
@@ -244,17 +282,24 @@ describe('pngThumbnail: ceilings and refusals all return null, never throw', () 
   it('control: the unmodified fixture is accepted', async () => { expectThumbnail(await pngThumbnail(good())); });
 
   it('too many source pixels', async () => {
-    await isNull('over the pixel ceiling', good(), { maxSourcePixels: 399 });
-    expectThumbnail(await pngThumbnail(good(), { maxSourcePixels: 400 }));
+    for (const depth of [8, 16]) {
+      const source = buildPng({ width: 20, height: 20, colorType: 2, depth });
+      await isNull(`over the pixel ceiling at depth ${depth}`, source, { maxSourcePixels: 399 });
+      expectThumbnail(await pngThumbnail(source, { maxSourcePixels: 400 }));
+    }
   });
 
   it('unsupported variants', async () => {
     await isNull('interlaced', buildPng({ width: 20, height: 20, colorType: 2, interlace: 1 }));
-    await isNull('16-bit', buildPng({ width: 20, height: 20, colorType: 2, depth: 16 }));
+    await isNull('interlaced 16-bit RGB', buildPng({ width: 20, height: 20, colorType: 2, depth: 16, interlace: 1 }));
+    for (const colorType of [0, 3, 4, 6] as const) {
+      await isNull(`16-bit colour type ${colorType}`, buildPng({ width: 20, height: 20, colorType, depth: 16 }));
+    }
     await isNull('4-bit', buildPng({ width: 20, height: 20, colorType: 0, depth: 4 }));
     await isNull('1-bit', buildPng({ width: 20, height: 20, colorType: 0, depth: 1 }));
     await isNull('colour-key tRNS on grey', buildPng({ width: 20, height: 20, colorType: 0, trns: Uint8Array.from([0, 7]) }));
     await isNull('colour-key tRNS on RGB', buildPng({ width: 20, height: 20, colorType: 2, trns: Uint8Array.from([0, 1, 0, 2, 0, 3]) }));
+    await isNull('colour-key tRNS on 16-bit RGB', buildPng({ width: 20, height: 20, colorType: 2, depth: 16, trns: hex('0123 4567 89ab') }));
     await isNull('unknown critical chunk', buildPng({ width: 20, height: 20, colorType: 2, extraChunks: [{ type: 'ABCD', data: new Uint8Array(0) }] }));
   });
 
@@ -409,18 +454,20 @@ describe('pngThumbnail: the platform inflater is fed in bounded slices', () => {
   it('stops a single-IDAT zero bomb (about 258 MB inflated) after a few slices, with no injected inflater', async () => {
     const bomb = zeroBomb(1_000_000); // about 1.6 MB compressed, about 258 MB of zeros
     assert.ok(bomb.length > 1_600_000);
-    const source = buildPng({ width: 20, height: 20, colorType: 2, zlibTransform: () => bomb });
-    await withObservedPlatformInflate(async (writes) => {
-      const started = Date.now();
-      assert.equal(await pngThumbnail(source), null, 'more output than the header promises');
-      const elapsed = Date.now() - started;
-      const fed = sum(writes);
-      assert.ok(writes.every((length) => length <= INFLATE_SLICE_BYTES), `every write is at most one slice: ${writes.join(', ')}`);
-      assert.ok(fed <= 8 * INFLATE_SLICE_BYTES, `only a few slices of the ${bomb.length}-byte IDAT were fed (${fed} bytes)`);
-      await macrotasks(5);
-      assert.equal(sum(writes), fed, 'the input is cancelled: nothing more is fed afterwards');
-      assert.ok(elapsed < 5000, `stopped promptly (${elapsed} ms)`);
-    });
+    for (const depth of [8, 16]) {
+      const source = buildPng({ width: 20, height: 20, colorType: 2, depth, zlibTransform: () => bomb });
+      await withObservedPlatformInflate(async (writes) => {
+        const started = Date.now();
+        assert.equal(await pngThumbnail(source), null, 'more output than the header promises');
+        const elapsed = Date.now() - started;
+        const fed = sum(writes);
+        assert.ok(writes.every((length) => length <= INFLATE_SLICE_BYTES), `every write is at most one slice: ${writes.join(', ')}`);
+        assert.ok(fed > 0 && fed <= 8 * INFLATE_SLICE_BYTES, `only a few slices of the ${depth}-bit IDAT were fed (${fed} bytes)`);
+        await macrotasks(5);
+        assert.equal(sum(writes), fed, 'the input is cancelled: nothing more is fed afterwards');
+        assert.ok(elapsed < 5000, `stopped promptly (${elapsed} ms)`);
+      });
+    }
   });
 
   it('a normal single-IDAT image decodes through the platform in slices, identical to node:zlib', async () => {
