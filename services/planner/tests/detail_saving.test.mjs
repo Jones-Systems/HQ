@@ -78,8 +78,10 @@ function planner(t, items) {
     pause: async () => { t.mock.timers.tick(1200); await settle(); },
     enter: async (key) => { fire(field(key), 'keydown', { key: 'Enter' }); await settle(); },
     click: async (key) => { fire(field(key), 'click'); await settle(); },
-    button: (label) => panel.querySelectorAll('button').find((el) => el.textContent === label),
+    button: (label) => panel.querySelectorAll('button').find((el) => (el.textContent || el.getAttribute('aria-label')) === label),
     async press(label) { fire(this.button(label), 'click'); await settle(); },
+    dialog: () => page.querySelector('dialog'),
+    async answer(label) { fire(this.dialog().querySelectorAll('button').find((el) => el.textContent === label), 'click'); await settle(); },
     hold: () => { holding = true; },
     /** The server makes the next change, but its answer never arrives. */
     loseAnswer: () => { losing = true; },
@@ -301,4 +303,77 @@ test('a title the server tidies while more is typed is no change from elsewhere'
   await p.blur('title');
   assert.equal(p.asks(), false);
   assert.equal(p.stored('item16a1').title, 'One more time');
+});
+
+test('text corrected while an earlier save meets a conflict is never replaced by the earlier words', async (t) => {
+  const p = planner(t, [{ id: 'item17a1', title: 'One', notes: 'Old', next_steps: [{ id: 'step01', text: 'Sand', done: false }] }]);
+  await p.show('item17a1');
+  for (const [key, theirs] of [['notes', { notes: 'agreed' }], ['step:step01', { next_steps: [{ id: 'step01', text: 'agreed', done: false }] }]]) {
+    p.elsewhere('item17a1', theirs);
+    p.hold();
+    await p.type(key, 'mistake');
+    await p.blur(key);
+    await p.type(key, 'agreed');
+    await p.release();
+    assert.equal(p.field(key).value, 'agreed');
+    assert.equal(key === 'notes' ? p.stored('item17a1').notes : p.stored('item17a1').next_steps[0].text, 'agreed');
+    await p.blur(key);
+    assert.equal(p.asks(), false);
+  }
+  assert.equal(p.says(), 'All changes saved');
+});
+
+test('a step that is empty for a moment while its earlier words are sent again is not removed', async (t) => {
+  const p = planner(t, [{ id: 'item18a1', title: 'One', next_steps: [{ id: 'step01', text: 'Sand', done: false }] }]);
+  await p.show('item18a1');
+  p.elsewhere('item18a1', { priority: 'high' });
+  p.hold();
+  await p.type('step:step01', 'Sand it');
+  await p.blur('step:step01');
+  await p.type('step:step01', '');
+  await p.release();
+  assert.deepEqual(p.stored('item18a1').next_steps.map((step) => step.id), ['step01']);
+  await p.type('step:step01', 'Sand the door');
+  await p.blur('step:step01');
+  assert.deepEqual(p.stored('item18a1').next_steps, [{ id: 'step01', text: 'Sand the door', done: false }]);
+});
+
+for (const moment of ['before Remove was pressed', 'behind an earlier save']) test(`removing a step whose words were changed on another device asks first (${moment})`, async (t) => {
+  const step = (text) => ({ id: 'step01', text, done: false });
+  const p = planner(t, [{ id: 'item19a1', title: 'One', next_steps: [step('Sand')] }]);
+  await p.show('item19a1');
+  p.elsewhere('item19a1', { next_steps: [step('Sand the door, then prime it')] });
+  if (moment === 'behind an earlier save') {
+    p.hold();
+    await p.type('notes', 'Ready');
+    await p.blur('notes');
+  }
+  await p.press('Remove step');
+  await p.release();
+  assert.equal(p.stored('item19a1').next_steps[0].text, 'Sand the door, then prime it');
+  assert.match(p.dialog().textContent, /Sand the door, then prime it/);
+  await p.answer('Cancel');
+  assert.equal(p.dialog(), null);
+  assert.equal(p.stored('item19a1').next_steps.length, 1);
+  assert.equal(p.says(), 'All changes saved');
+  // What is shown now is what is removed, so there is nothing left to ask.
+  await p.press('Remove step');
+  assert.equal(p.dialog(), null);
+  assert.deepEqual(p.stored('item19a1').next_steps, []);
+});
+
+test('a changed step can be removed after all, and one changed only here is removed without a question', async (t) => {
+  const p = planner(t, [{ id: 'item20a1', title: 'One', next_steps: [{ id: 'step01', text: 'Sand', done: false }, { id: 'step02', text: 'Paint', done: false }] }]);
+  await p.show('item20a1');
+  p.elsewhere('item20a1', { next_steps: [{ id: 'step01', text: 'Sand twice', done: false }, { id: 'step02', text: 'Paint', done: false }] });
+  await p.press('Remove step');
+  await p.answer('Remove');
+  assert.deepEqual(p.stored('item20a1').next_steps.map((step) => step.id), ['step02']);
+  p.hold();
+  await p.type('step:step02', 'Paint it');
+  await p.blur('step:step02');
+  await p.press('Remove step');
+  await p.release();
+  assert.equal(p.dialog(), null);
+  assert.deepEqual(p.stored('item20a1').next_steps, []);
 });

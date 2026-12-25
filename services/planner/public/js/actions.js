@@ -81,9 +81,9 @@ export function reportError(err, what) {
 const itemPath = (id) => `/api/items/${encodeURIComponent(id)}`;
 const fresh = (item) => getItem(item.id) || item;
 
-export async function createItem(fields, { quiet = false } = {}) {
+export async function createItem(fields, { quiet = false, onConfirmed = null, onRejected = null } = {}) {
   try {
-    const result = await mutate({ method: 'POST', path: '/api/items', body: { fields }, label: 'New item' });
+    const result = await mutate({ method: 'POST', path: '/api/items', body: { fields }, label: 'New item', onConfirmed, onRejected });
     if (!quiet) toast(`Added “${result.item.title}” to ${STATUS_LABEL[result.item.status]}.`, { kind: 'success' });
     return result.item;
   } catch (err) {

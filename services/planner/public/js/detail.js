@@ -17,7 +17,7 @@ import {
 } from './model.js';
 import { api } from './api.js';
 import { displayZone, getItem, isPending, state } from './state.js';
-import { openMenu, segmented, selectControl, toast } from './ui.js';
+import { confirmDialog, openMenu, segmented, selectControl, toast } from './ui.js';
 import { ago } from './views/glance.js';
 
 const NOTES_DEBOUNCE_MS = 1200;
@@ -118,13 +118,19 @@ function setSaveState(id, text, kind = '') {
   el.textContent = text;
 }
 
+/** Nothing is on its way any more. */
+function showSaved(id, text = 'All changes saved', kind = '') {
+  if (hasUnsaved(id)) setSaveState(id, 'Unsaved', 'is-dirty');
+  else setSaveState(id, text, kind);
+}
+
 // ----------------------------------------------------------------- saving
 
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 
 /** One item's writes go out one after another, each with the revision the one before it left. */
 function inOrder(id, write) {
-  const next = (writes.get(id) ?? Promise.resolve()).then(write);
+  const next = (writes.get(id) ?? Promise.resolve()).then(() => write());
   writes.set(id, next.catch(() => {}));
   return next;
 }
@@ -133,20 +139,24 @@ function inOrder(id, write) {
  * Save one field. `change` is the new value, or a function that makes it from the stored one as it is when the request
  * goes out; such an edit fits any version, so only a plain value asks when another device changed the same field.
  */
-function saveField(item, key, change, options) {
-  return inOrder(item.id, () => send(item.id, key, change, options));
+function saveField({ id }, key, change, options) {
+  return inOrder(id, () => {
+    const before = getItem(id)?.[key];
+    return send(id, key, change, { ...options, again: () => {
+      if (typeof change !== 'function' && !same(getItem(id)?.[key], before)) {
+        askWhich(id, options.label, () => saveField({ id }, key, change, { label: options.label }));
+        return false;
+      }
+      return send(id, key, change, options);
+    } });
+  });
 }
 
-async function send(id, key, change, options, first = null) {
-  const { label, undo = false, message = null, onConfirmed = null, onFailed = null, asks = null } = options;
+/** `again` runs once when the item had changed: the latest version is here by then, and perhaps only another field differs. */
+async function send(id, key, change, { label, undo = false, message = null, onConfirmed = null, onFailed = null, again = null }) {
   const item = getItem(id);
   if (!item) return false;
-  const edit = typeof change === 'function';
-  if (first && (asks ? asks(item) : !edit && !same(item[key], first[key]))) {
-    if (!asks) askWhich(id, label, () => saveField(item, key, change, { label }));
-    return false;
-  }
-  const value = edit ? change(item[key]) : change;
+  const value = typeof change === 'function' ? change(item[key]) : change;
   if (same(item[key], value)) {
     onConfirmed?.();
     return true;
@@ -157,14 +167,10 @@ async function send(id, key, change, options, first = null) {
     await patchItem(item, { [key]: value }, {
       label, undo, message, report: false, onConfirmed, onRejected: () => { if (unanswered) onFailed?.(); },
     });
-    if (hasUnsaved(id)) setSaveState(id, 'Unsaved', 'is-dirty');
-    else setSaveState(id, 'Saved', 'is-saved');
+    showSaved(id, 'Saved', 'is-saved');
     return true;
   } catch (err) {
-    // Perhaps only another field changed: look at the latest version once more.
-    if (err instanceof ApiError && err.code === 'revision_conflict' && !first) {
-      return send(id, key, change, options, item);
-    }
+    if (again && err instanceof ApiError && err.code === 'revision_conflict') return again();
     unanswered = err instanceof NetworkError;
     if (!unanswered) onFailed?.();
     setSaveState(id, unanswered ? 'Not confirmed yet' : 'Not saved', 'is-error');
@@ -255,38 +261,45 @@ function askAboutText(id, key) {
 
 /** Save what is typed in one field by the time its turn comes; the text is kept until the server confirms it. */
 function saveText(id, key) {
-  return inOrder(id, async () => {
-    const item = getItem(id);
-    const texts = typedIn(id);
-    const sent = texts.get(key);
-    if (!item || !sent) return true;
-    const value = cleaned(key, sent.text);
-    if (value === storedText(item, key)) {
-      texts.delete(key);
-      if (!hasUnsaved(id)) setSaveState(id, 'All changes saved');
-      return true;
-    }
-    if (changedElsewhere(item, key)) {
-      askAboutText(id, key);
+  return inOrder(id, () => storeText(id, key));
+}
+
+async function storeText(id, key, retry = true) {
+  const item = getItem(id);
+  const texts = typedIn(id);
+  const sent = texts.get(key);
+  if (!item || !sent) return true;
+  const value = cleaned(key, sent.text);
+  if (value === storedText(item, key)) {
+    texts.delete(key);
+    showSaved(id);
+    return true;
+  }
+  if (changedElsewhere(item, key)) {
+    askAboutText(id, key);
+    return false;
+  }
+  const step = (s) => `step:${s.id}` === key;
+  const change = !isStep(key) ? value || (key === 'area' ? null : '') : (steps) => {
+    if (!value) return steps.filter((s) => !step(s));
+    // Removed on another device, and the person chose to keep it.
+    if (!steps.some(step)) return [...steps, { text: value, done: false }];
+    return steps.map((s) => (step(s) ? { ...s, text: value } : s));
+  };
+  return send(id, isStep(key) ? 'next_steps' : key, change, {
+    label: isStep(key) ? 'Next step' : TEXT_LABEL[key],
+    undo: key === 'area',
+    again: retry && (() => {
+      if (texts.get(key) === sent) return storeText(id, key, false);
+      // Changed since it was sent: the pause after typing, or leaving the field, saves the words as they are then.
+      showSaved(id);
       return false;
-    }
-    const step = (s) => `step:${s.id}` === key;
-    const change = !isStep(key) ? value || (key === 'area' ? null : '') : (steps) => {
-      if (!value) return steps.filter((s) => !step(s));
-      // Removed on another device, and the person chose to keep it.
-      if (!steps.some(step)) return [...steps, { text: value, done: false }];
-      return steps.map((s) => (step(s) ? { ...s, text: value } : s));
-    };
-    return send(id, isStep(key) ? 'next_steps' : key, change, {
-      label: isStep(key) ? 'Next step' : TEXT_LABEL[key],
-      undo: key === 'area',
-      asks: (latest) => changedElsewhere(latest, key) && (askAboutText(id, key), true),
-      onConfirmed: (result) => {
-        if (texts.get(key) === sent) texts.delete(key);
-        // More was typed meanwhile, now over what the server has just stored (it may tidy the text).
-        else if (texts.has(key)) texts.set(key, { text: texts.get(key).text, over: storedText(result?.item ?? getItem(id), key) });
-      },
-    });
+    }),
+    onConfirmed: (result) => {
+      if (texts.get(key) === sent) texts.delete(key);
+      // More was typed meanwhile, now over what the server has just stored (it may tidy the text).
+      else if (texts.has(key)) texts.set(key, { text: texts.get(key).text, over: storedText(result?.item ?? getItem(id), key) });
+    },
   });
 }
 
@@ -339,7 +352,7 @@ function build(item, ctx) {
   title.addEventListener('input', () => { keepTyped(item, 'title', title.value); autosize(title); });
   title.addEventListener('keydown', (e) => {
     if (e.key === 'Enter') { e.preventDefault(); title.blur(); }
-    if (e.key === 'Escape' && typedIn(item.id).has('title')) { e.stopPropagation(); typedIn(item.id).delete('title'); title.value = item.title; if (!hasUnsaved(item.id)) setSaveState(item.id, 'All changes saved'); }
+    if (e.key === 'Escape' && typedIn(item.id).has('title')) { e.stopPropagation(); typedIn(item.id).delete('title'); title.value = item.title; showSaved(item.id); }
   });
   title.addEventListener('blur', () => {
     if (!typedIn(item.id).has('title')) return;
@@ -542,8 +555,10 @@ function stepsSection(item, offline) {
     button('Remove step', {
       icon: 'x', iconOnly: true, kind: 'ghost', disabled: offline,
       onClick: () => {
+        // These words may still be on their way from here, so finding them stored is no change from elsewhere.
+        const mine = typedIn(item.id).get(key)?.text;
         typedIn(item.id).delete(key);
-        saveField(item, 'next_steps', (steps) => steps.filter((s) => s.id !== step.id), { label: 'Remove step', undo: true, message: 'Step removed.' });
+        removeStep(item.id, step.id, [step.text, mine]);
       },
     }));
     text.addEventListener('keydown', (e) => {
@@ -568,6 +583,24 @@ function stepsSection(item, offline) {
   });
   sec.append(add);
   return sec;
+}
+
+/** Removes a step, but asks first when its words are none of those `seen` here. */
+function removeStep(id, stepId, seen) {
+  const attempt = async (retry = true) => {
+    const now = getItem(id)?.next_steps.find((s) => s.id === stepId)?.text;
+    if (now !== undefined && !seen.some((text) => text?.trim().split(/\s+/).join(' ') === now)) {
+      showSaved(id);
+      // Not awaited: the item's other changes are saved while the question is open.
+      confirmDialog({ title: 'Remove this step?', message: `It was changed on another device. It now says “${now}”.`, confirmLabel: 'Remove', danger: true })
+        .then((yes) => yes && removeStep(id, stepId, [now]));
+      return false;
+    }
+    return send(id, 'next_steps', (steps) => steps.filter((s) => s.id !== stepId), {
+      label: 'Remove step', undo: true, message: 'Step removed.', again: retry && (() => attempt(false)),
+    });
+  };
+  return inOrder(id, attempt);
 }
 
 /** Empties boxes that add something new; the returned function puts the text back, unless something new is typed there. */
