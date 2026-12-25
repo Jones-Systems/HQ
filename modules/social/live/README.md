@@ -133,6 +133,6 @@ Keep `--data` outside the repository. The service is loopback-only, so no firewa
 
 1. Open **Settings → Data sources**.
 2. Choose **Change Social address**, enter `http://127.0.0.1:8766` and save.
-3. Reload HQ. The Social status line changes from *Sample data · not set up* to *Set up · not checked*, and the views use the live port.
+3. Quit and reopen HQ. The Social status line changes from *Sample data · not set up* to *Set up · not checked*, and the views use the live port.
 
 The service contract is [`iface.service.001`](../../../docs/engineering-specs/backend-assessment-social-20261103.md#hq-social-service-contract-v1-target). Fieldnotes speaks the same wire contract but is not reachable from HQ as deployed (finding B2-F2).

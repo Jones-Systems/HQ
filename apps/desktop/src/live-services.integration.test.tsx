@@ -5,6 +5,7 @@ import type { HqServices } from '@hq/contracts/services';
 import type { ModulePort } from '@hq/contracts';
 import * as Work from '@hq/work';
 import { createServiceDomains, RELOAD_NOTE, selectService } from './services/domains';
+import { observedStatus } from './services/observed-status';
 import { findServiceStatus } from './services/test-support';
 import { createServices, sendHttp, type HttpCall, type Transport } from '../electron/services';
 import type { ServiceConfig } from '../electron/service-config';
@@ -19,7 +20,7 @@ function bridge(social: URL, work: URL, transport: Transport = sendHttp): HqServ
   const main = createServices(config, transport);
   return { social: { call: main.social }, work: { call: main.work }, config: { status: async () => configured, set: async () => configured }, design: { call: async () => ({ ok: false, kind: 'unavailable' }) } };
 }
-afterEach(() => { cleanup(); vi.restoreAllMocks(); });
+afterEach(() => { cleanup(); vi.restoreAllMocks(); observedStatus.reset(); });
 
 it('selection requires an explicit unconfigured answer; malformed and failed bridges never select examples', async () => {
   const services = bridge(new URL('http://127.0.0.1'), new URL('http://127.0.0.1'), async () => ({ ok: false, kind: 'unavailable' }));
@@ -46,6 +47,18 @@ it('explicit unconfigured mounts labelled examples once; later settings changes 
   cleanup(); status.mockResolvedValue({ configured: false, policy: 'ok', transport: null });
   render(<domains.Social {...props()} />);
   expect(await findServiceStatus('Social', 'Sample data')).toBeTruthy();
+});
+it('stamps every request of a page with the address it was opened with', async () => {
+  const services = bridge(new URL('http://127.0.0.1'), new URL('http://127.0.0.1'));
+  const social = vi.fn(async () => ({ ok: false as const, kind: 'unavailable' as const })), work = vi.fn(async () => ({ ok: false as const, kind: 'unavailable' as const }));
+  let opened = 0;
+  const status = vi.fn(async (domain: string) => ({ ...configured, binding: `${domain}-${++opened}` }));
+  const domains = createServiceDomains(() => ({ ...services, social: { call: social }, work: { call: work }, config: { ...services.config, status } }));
+  await expect(domains.referenceReads.social.snapshot()).rejects.toBeTruthy(); await expect(domains.referenceReads.work.snapshot()).rejects.toBeTruthy();
+  await expect(domains.referenceReads.social.snapshot()).rejects.toBeTruthy();
+  expect(social.mock.calls).toEqual([['workspace', {}, 'social-1'], ['workspace', {}, 'social-1']]);
+  expect(work.mock.calls.length).toBeGreaterThan(0);
+  expect(new Set(work.mock.calls.map(call => (call as unknown[])[2]))).toEqual(new Set(['work-2']));
 });
 it('failed status mounts unavailable surfaces without creating Work sessions or fixtures', async () => {
   const bind = vi.spyOn(Work, 'setWorkSessionPort');
