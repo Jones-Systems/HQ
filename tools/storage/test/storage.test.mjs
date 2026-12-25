@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import * as fs from 'node:fs/promises';
+import promises, * as fs from 'node:fs/promises';
+import { syncBuiltinESMExports } from 'node:module';
 import path from 'node:path';
 import os from 'node:os';
 import { spawn } from 'node:child_process';
@@ -203,6 +204,28 @@ test('retained symlinks and directory identity changes fail closed', async t => 
     assert.ok(error.message.endsWith(path.join(dist, 'unsafe')));
     return true;
   });
+});
+
+test('generated output that a build removes while it is measured is not counted; evidence still fails closed', async t => {
+  const f = await fixture(t);
+  const lstat = promises.lstat;
+  t.after(() => { promises.lstat = lstat; syncBuiltinESMExports(); });
+  for (const kind of ['compiled', 'cache', 'evidence']) {
+    const output = path.join(f.worktree, kind);
+    await fs.mkdir(output);
+    await fs.writeFile(path.join(output, 'old.js'), 'x');
+    const root = { ...await resolveDestination(output), kind, blockBytes: 4096 };
+    // The build empties its output folder after the listing and before the look-up.
+    promises.lstat = async (name, options) => {
+      if (path.basename(String(name)) === 'old.js') await fs.rm(name, { force: true });
+      return lstat(name, options);
+    };
+    syncBuiltinESMExports();
+    if (kind === 'evidence') await assert.rejects(measureTrees([root]), { code: 'ENOENT' });
+    else assert.equal(await measureTrees([root]), await measureTrees([root]));
+    promises.lstat = lstat;
+    syncBuiltinESMExports();
+  }
 });
 
 test('filesystem unknowns and changed mount measurements refuse before callback', async t => {

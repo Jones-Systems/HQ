@@ -122,7 +122,11 @@ export async function measureTrees(roots) {
     files.set(key, integer(bytes, 'retained size'));
     if (stat.isDirectory()) {
       const directory = await fs.opendir(name);
-      for await (const entry of directory) await visit(path.join(name, entry.name), root);
+      for await (const entry of directory) {
+        // A build replaces its output while it is measured, and a file that is gone takes no space. Evidence must not vanish.
+        try { await visit(path.join(name, entry.name), root); }
+        catch (error) { if (error.code !== 'ENOENT' || root.kind === 'evidence') throw error; }
+      }
       if (identity(await fs.lstat(name, { bigint: true })) !== key) throw new Error(`Changed retained directory: ${name}`);
     }
   };
