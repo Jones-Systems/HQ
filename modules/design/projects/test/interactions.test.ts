@@ -5,9 +5,11 @@ import { act, createElement as h } from 'react';
 import { Window } from 'happy-dom';
 import { createProjectsController } from '../src/controller.ts';
 import { versionId, viewId } from '../src/ids.ts';
+import { confirmSaves } from '../src/confirmed-write.ts';
 import { createProvisionalLocalRegistry } from '../src/registry.ts';
 import { visibleViews } from '../src/view-model.ts';
 import { ProjectsSection, type ProjectsSectionProps } from '../src/views/section.ts';
+import { FALLBACK_UI } from '../src/views/ui.ts';
 import {
   createFakeCatalog, createFakeClock, createFakeThumbnailPort, createSpyStorage, previewRefFor,
   seedSyntheticWorkspace, sequentialIds, syntheticCatalogEntry, syntheticPng,
@@ -31,15 +33,16 @@ after(async () => {
   }
 });
 
-async function mount(t: TestContext, count: number, options: Pick<ProjectsSectionProps, 'actions' | 'gallery'>) {
+async function mount(t: TestContext, count: number, options: Pick<ProjectsSectionProps, 'actions' | 'gallery' | 'ui'>) {
   const storage = createSpyStorage();
   const thumbnails = createFakeThumbnailPort();
   thumbnails.mode = 'manual';
   const clock = createFakeClock();
   const catalog = createFakeCatalog();
   await seedSyntheticWorkspace(storage, thumbnails, count, { clock, namePrefix: 'Atlas' });
+  const saves = confirmSaves(storage);
   const controller = createProjectsController({
-    registry: createProvisionalLocalRegistry({ storage, clock, ids: sequentialIds() }), storage, thumbnails, catalog, clock,
+    registry: createProvisionalLocalRegistry({ storage: saves, clock, ids: sequentialIds() }), storage: saves, thumbnails, catalog, clock,
   });
   const host = document.createElement('div');
   document.body.append(host);
@@ -265,4 +268,36 @@ test('empty, ready and filtered galleries show setup once and request only visib
   assert.equal(document.activeElement, host.querySelector('[aria-label="Search projects"]'));
   assert.ok(host.querySelector('.hqp-tile-source'));
   assert.equal(storage.writes().length, 0);
+});
+
+test('the New project form says nothing was saved only when that is known', async (t) => {
+  const said: string[] = [];
+  const toast = { success: () => undefined, info: () => undefined, error: (_title: string, options?: { readonly description?: string }) => { said.push(options?.description ?? ''); } };
+  const { host, storage, button, click } = await mount(t, 0, { ui: { ...FALLBACK_UI, useToast: () => toast } });
+  await click(button('New project'));
+  const input = host.querySelector<HTMLInputElement>('form input')!;
+  const { readDocument, writeDocument } = storage;
+  const submit = async () => {
+    await act(async () => { host.querySelector('form')!.dispatchEvent(new win.Event('submit', { bubbles: true, cancelable: true }) as unknown as Event); });
+  };
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(win.HTMLInputElement.prototype, 'value')!.set!.call(input, 'Spring launch');
+    input.dispatchEvent(new win.Event('input', { bubbles: true }) as unknown as Event);
+  });
+  storage.writeDocument = async () => { throw new Error('Storage is full'); };
+  await submit();
+  assert.equal(said.pop(), 'Storage is full. Nothing was saved. What you typed is still in the form.');
+  storage.writeDocument = async (...args) => {
+    await writeDocument(...args);
+    storage.readDocument = async () => { throw new Error('Storage is restarting'); };
+    throw new Error('No reply');
+  };
+  await submit();
+  assert.equal(said.pop(), 'HQ could not confirm whether it was saved. What you typed is still in the form.');
+  assert.equal(input.value, 'Spring launch');
+  storage.readDocument = readDocument;
+  storage.writeDocument = writeDocument;
+  await submit();
+  assert.deepEqual(said, []);
+  assert.equal(host.querySelector('h1')?.textContent, 'Spring launch');
 });

@@ -6,6 +6,7 @@ import type { WorkspaceDocuments, WorkspaceRecords } from '../storage/index.ts';
 import { createProjectsStorage, createComponentsStorage, createFlowsStorage, createCompareStorage, createAnnotationsStorage, createCanvasStorage, DEVICE_STORAGE_LABEL } from '../storage/index.ts';
 import { ProjectContentRepository } from '../../projects/src/repository.ts';
 import { createProjectsSection } from '../../projects/src/index.ts';
+import { confirmSaves } from '../../projects/src/confirmed-write.ts';
 import { createProvisionalLocalRegistry } from '../../projects/src/registry.ts';
 import { projectId } from '../../projects/src/ids.ts';
 import { ComponentLibrary } from '../../components/src/workspace/library.ts';
@@ -111,10 +112,12 @@ export function createBridgedWorkspace(documents: WorkspaceDocuments & Partial<P
   // The controller keeps the visible session (selection, filters, scroll), so it refreshes in place instead of being rebuilt.
   const projectsFor = perProjectRevision(contentEvents, async (_project) => {
     const { readPort } = await discoveryEnv();
-    const registry = createProvisionalLocalRegistry({ storage: projectStorage, clock, ids });
+    // Its forms say whether a save worked, so a lost reply is checked before they answer.
+    const storage = confirmSaves(projectStorage);
+    const registry = createProvisionalLocalRegistry({ storage, clock, ids });
     const { controller, ready } = createProjectsSection({ registry: storageTag.status === 'sample'
       ? { ...registry, provenance: { kind: 'session', label: 'Session only' } } : registry,
-      storage: projectStorage, thumbnails, catalog: readPort, clock, ids,
+      storage, thumbnails, catalog: readPort, clock, ids,
       // Edits made in Projects reach every other reader of the project (Annotations, Compare, Taste, Requests).
       onContentChange: (changed) => contentEvents.notify(changed) });
     // A folder sync can finish while Continue is loading its counts. Subscribe before that read,
