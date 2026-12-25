@@ -287,6 +287,8 @@ describe('typed text stays until the Planner confirms it or the person discards 
 // ------------------------------------------------------------------ any order
 
 const STEPS = 45;
+/** Orders that once broke the rule: a Check and a late answer (3025, 3063), Stop tracking (3017), Keep mine (3028). */
+const BROKE = [3017, 3025, 3028, 3063];
 const TEXTS: Record<Field, readonly string[]> = {
   notes: [ORIGINAL.notes, 'mistake', 'mine', 'mine and more', ''],
   title: [ORIGINAL.title, 'mistake', 'mine', 'mine and more'],
@@ -366,7 +368,7 @@ async function run(seed: number, field: Field, coverage: Coverage) {
 
 describe('typing, saving, lost answers, Check, Apply, Stop tracking, Keep mine, Discard, restarts and a phone, in any order', () => {
   const coverage = new Coverage();
-  it.each(seedsUnderTest().flatMap((seed) => [[seed, 'notes'], [seed, 'title']] as const))('seed %i, %s', (seed, field) => run(seed, field, coverage));
+  it.each([...BROKE, ...seedsUnderTest()].flatMap((seed) => [[seed, 'notes'], [seed, 'title']] as const))('seed %i, %s', (seed, field) => run(seed, field, coverage));
   it('reached every operation', () => {
     expect(coverage.missing(Object.keys(OPERATIONS))).toEqual([]);
   });
