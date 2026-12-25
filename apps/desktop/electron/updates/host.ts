@@ -256,7 +256,7 @@ export function createUpdateHost(options: UpdateHostOptions) {
     if (scheduled) return result('busy');
     if (route === 'check') return run('check', async signal => {
       phase = 'checking'; error = null; progress = null; clearTimer(); emit();
-      const found = await (options.adapters?.discover ?? discover)({ installed: installed!, record: record!, architecture: architecture as UpdateArchitecture, transport: options.adapters?.transport ?? nodeTransport, verify, cachePath: storage!.trustCache, signal });
+      const found = await (options.adapters?.discover ?? discover)({ installed: installed!, record: record!, known: candidate, architecture: architecture as UpdateArchitecture, transport: options.adapters?.transport ?? nodeTransport, verify, cachePath: storage!.trustCache, signal });
       if (signal.aborted) throw signal.reason;
       if (prepared && found?.candidateId !== prepared.candidateId) { await storage!.discard(prepared); prepared = null; }
       candidate = found; lastCheckedAt = new Date(clock.now()).toISOString(); failures = 0;

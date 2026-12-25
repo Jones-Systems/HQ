@@ -2,7 +2,7 @@ import { afterEach, expect, it, vi } from 'vitest';
 import { join } from 'node:path';
 import type { PreparedCandidate } from '@hq/contracts/updates';
 import { createUpdateHost, type UpdateClock } from './host.js';
-import { candidate, installed, installation, manifest } from './fixtures.test-support.js';
+import { candidate, installed, installation, manifest, publication } from './fixtures.test-support.js';
 import type { SavedState, UpdateStorage } from './storage.js';
 import { UpdateFailure } from './contract.js';
 
@@ -40,6 +40,18 @@ it('keeps an unconfigured or non-macOS host inert without touching storage or th
     expect(await host.call('check', {})).toMatchObject({ ok: false, code: 'unavailable' });
   }
   expect(storage.initialize).not.toHaveBeenCalled(); expect(transport).not.toHaveBeenCalled();
+});
+it('keeps a finished download when the newest releases all belong to the other channel', async () => {
+  const f = fixture(), release = publication();
+  const host = createUpdateHost({ installed: installed(), record: f.record, schedule: f.schedule, cancelScheduled: f.cancelScheduled, platform: 'darwin', architecture: 'arm64', adapters: { storage: f.storage, transport: release.get, verifyProvenance: async () => {}, clock: f.clock } });
+  hosts.push(host);
+  await host.call('check', {});
+  const { candidateId } = host.status().candidate!;
+  expect(await host.call('download', { candidateId })).toMatchObject({ ok: true, status: { phase: 'ready' } });
+  release.releases.splice(0, 1, ...Array.from({ length: 20 }, () => ({ ...release.releases[0]!, prerelease: false })));
+  expect(await host.call('check', {})).toMatchObject({ ok: true, status: { phase: 'ready', candidate: { candidateId } } });
+  expect(f.storage.discard).not.toHaveBeenCalled();
+  expect(await host.call('schedule', { candidateId })).toMatchObject({ ok: true, status: { phase: 'scheduled' } });
 });
 it('requires consent for the exact current candidate and keeps scheduling cancellable without ending the session', async () => {
   const f = fixture();
