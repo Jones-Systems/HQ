@@ -1,8 +1,8 @@
 // Application shell: routing, render loop, filters, capture, Move-to menu,
 // data & settings, shortcuts and connection status.
 
-import { canUndo, createItem, moveItem, reportError, saveSettings, setArchived, undoLast } from './actions.js';
-import { api } from './api.js';
+import { canUndo, createItem, moveItem, patchItem, reportError, saveSettings, setArchived, undoLast } from './actions.js';
+import { NetworkError, api } from './api.js';
 import { DATE_KINDS, KIND_LABEL, formatClock, formatStamp } from './dates.js';
 import { closeDetailPanel, detailOpenId, mountDetail, renderDetail } from './detail.js';
 import { button, clear, h, icon, isTypingTarget, uid } from './dom.js';
@@ -13,7 +13,7 @@ import {
 } from './model.js';
 import { sortByPosition, stepAnchors } from './ordering.js';
 import {
-  addDraft, checkServer, discardDraft, displayToday, displayZone, load, mutate, sendDraft, setReconnectHandler, startSync,
+  addDraft, checkServer, discardDraft, displayToday, displayZone, getItem, load, mutate, sendDraft, setReconnectHandler, startSync,
   state, subscribe,
 } from './state.js';
 import { confirmDialog, field, openDialog, openMenu, segmented, selectControl, toast } from './ui.js';
@@ -457,42 +457,73 @@ function openCapture(defaults = {}) {
     offline ? h('p', { class: 'banner banner-draft small', text: 'The server is unreachable. Saving keeps a draft on this device only — not in the planning store — until you send it.' }) : '',
     errorBox);
 
+  const current = () => ({
+    title: title.value.trim(), kind: draft.kind, status: draft.status, motivation: draft.motivation, horizon: draft.horizon,
+    area: area.value.trim() || null, notes: notes.value,
+    dates: draft.date?.value ? [{ kind: draft.date.kind, precision: 'day', value: draft.date.value }] : [],
+  });
+  const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+  function say(text) {
+    errorBox.textContent = text;
+    errorBox.hidden = false;
+  }
+
   let saving = false;
+  let closed = false;
+  /** The item this form makes. Once it is stored (`id`, with `fields`), Save sends only what was changed after that. */
+  const newEntry = () => ({ id: null, fields: null, unanswered: false });
+  let entry = newEntry();
+  async function send(fields) {
+    const mine = entry;
+    const heard = {
+      onConfirmed: (result) => Object.assign(mine, { id: result.item.id, fields, unanswered: false }),
+      onRejected: () => { mine.unanswered = false; },
+    };
+    if (!mine.id) return createItem(fields, heard);
+    const changed = Object.keys(fields).filter((key) => !same(fields[key], mine.fields[key]));
+    if (!changed.length) return null;
+    return patchItem(getItem(mine.id), Object.fromEntries(changed.map((key) => [key, fields[key]])), { label: 'New item', undo: false, ...heard });
+  }
   async function save(another) {
     if (saving) return;
-    const value = title.value.trim();
-    if (!value) {
-      errorBox.textContent = 'Give it a title — that’s all you need.';
-      errorBox.hidden = false;
+    if (!title.value.trim()) {
+      say('Give it a title — that’s all you need.');
       title.focus();
       return;
     }
-    const fields = {
-      title: value, kind: draft.kind, status: draft.status, motivation: draft.motivation, horizon: draft.horizon,
-      area: area.value.trim() || null, notes: notes.value,
-    };
-    if (draft.date && draft.date.value) fields.dates = [{ kind: draft.date.kind, precision: 'day', value: draft.date.value }];
     if (offline) {
-      const ok = addDraft(fields);
+      const ok = addDraft(current());
       toast(ok ? 'Saved on this device — not in the planning store yet.' : 'Could not keep a device draft (browser storage unavailable).', { kind: ok ? 'info' : 'error' });
-      finish(another);
+      finish(another, current());
+      return;
+    }
+    if (entry.unanswered) {
+      say('The server has not answered yet. This item is sent again by itself; press Save again after that.');
       return;
     }
     saving = true;
+    let sent;
     try {
-      await createItem(fields);
-      finish(another);
+      // What was typed while the answer was on its way belongs to this item too, unless the next one was asked for.
+      do await send(sent = current()); while (!another && !closed && !same(sent, current()));
+      finish(another, sent);
     } catch (err) {
-      errorBox.textContent = err.payload?.errors?.map((e) => e.message).join(' ') || err.message;
-      errorBox.hidden = false;
+      // It may be stored already and is sent again by itself, so another Save here would store it twice.
+      if (err instanceof NetworkError && (another || same(sent, current()))) finish(another, sent);
+      else if (err instanceof NetworkError) {
+        entry.unanswered = true;
+        say(`The server did not answer. “${sent.title}” is sent again by itself. What you typed after that is not saved yet; press Save again when the server is back.`);
+      } else say(err.payload?.errors?.map((e) => e.message).join(' ') || err.message);
     } finally {
       saving = false;
     }
   }
-  function finish(another) {
+  function finish(another, sent) {
     if (another) {
-      title.value = '';
-      notes.value = '';
+      // The next item may have been begun already.
+      entry = newEntry();
+      if (title.value.trim() === sent.title) title.value = '';
+      if (notes.value === sent.notes) notes.value = '';
       errorBox.hidden = true;
       title.focus();
     } else {
@@ -504,7 +535,7 @@ function openCapture(defaults = {}) {
   });
   const dlg = openDialog({
     title: defaults.status && defaults.status !== 'inbox' ? `New item in ${STATUS_LABEL[defaults.status]}` : 'New item',
-    content, size: 'md', className: 'dialog-capture',
+    content, size: 'md', className: 'dialog-capture', onClose: () => { closed = true; },
     actions: [
       { label: 'Cancel', onClick: ({ close }) => close() },
       { label: 'Save & add another', onClick: () => save(true), attrs: { title: 'Shift+Enter' } },
