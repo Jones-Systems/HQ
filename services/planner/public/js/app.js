@@ -2,7 +2,7 @@
 // data & settings, shortcuts and connection status.
 
 import { canUndo, createItem, moveItem, reportError, saveSettings, setArchived, undoLast } from './actions.js';
-import { api } from './api.js';
+import { NetworkError, api } from './api.js';
 import { DATE_KINDS, KIND_LABEL, formatClock, formatStamp } from './dates.js';
 import { closeDetailPanel, detailOpenId, mountDetail, renderDetail } from './detail.js';
 import { button, clear, h, icon, isTypingTarget, uid } from './dom.js';
@@ -483,6 +483,11 @@ function openCapture(defaults = {}) {
       await createItem(fields);
       finish(another);
     } catch (err) {
+      // It may be stored already and is sent again by itself, so another Save here would store it twice.
+      if (err instanceof NetworkError) {
+        finish(another);
+        return;
+      }
       errorBox.textContent = err.payload?.errors?.map((e) => e.message).join(' ') || err.message;
       errorBox.hidden = false;
     } finally {
