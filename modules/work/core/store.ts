@@ -1094,6 +1094,7 @@ export function createWorkStore(port: PlannerPort, options: WorkStoreOptions = {
     savedAt = stamp();
     answered(savedAt);
     accept(entry.write, result, { unconfirmed: state.unconfirmed.filter((u) => u.requestId !== entry.requestId) });
+    if (entry.write.op === 'move') placeAfter(entry.write, confirmedItem(entry.write.id), result);
     void resume();
     notify('info', message);
     return 'confirmed';
