@@ -109,6 +109,13 @@ describe('a cached download that is damaged', () => {
     expect(f.downloads()).toBe(1);
     expect(await readFile(f.receiptPath, 'utf8')).toBe('{');
   });
+  it('is downloaded afresh after an update made from it ended without replacing anything', async () => {
+    const f = await cached();
+    await writeFile(f.receiptPath, '{');
+    await writeFile(join(f.record.stateRoot, 'transaction.json'), JSON.stringify({ schemaVersion: 1, state: 'restored', launchAttempted: false, candidate: { candidateId: f.selected.candidateId } }));
+    expect(await f.prepare()).toEqual(f.prepared);
+    expect(f.downloads()).toBe(2);
+  });
   it('is left alone while an accepted installation still names it', async () => {
     const f = await cached();
     await writeFile(join(f.record.stateRoot, 'scheduled.json'), JSON.stringify({ schemaVersion: 1, candidate: f.prepared }));

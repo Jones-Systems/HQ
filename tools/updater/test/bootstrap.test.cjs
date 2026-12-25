@@ -316,13 +316,33 @@ for (const [problem, code] of [['the disk is too full for it', 'space'], ['HQ ma
   assert.match(await h.open(), /^handoff/);
 });
 
-test('HQ opens again after its folder refused an update twice', async t => {
+/** A file system on which some renames fail. */
+const refusing = refuse => ({ ...fastFs, rename: async (from, to) => { if (refuse(from, to)) throw Object.assign(new Error('refused'), { code: 'EPERM' }); return fastFs.rename(from, to); } });
+
+test('HQ opens again after its folder refused an update', async t => {
   let target;
-  const refusing = { ...fastFs, rename: async (from, to) => { if (from === target) throw Object.assign(new Error('refused'), { code: 'EPERM' }); return fastFs.rename(from, to); } };
-  const h = await accepted(t, { fs: refusing });
+  const h = await accepted(t, { fs: refusing(from => from === target) });
   target = h.f.record.targetPath;
   assert.equal(await h.open(), 'handoff, EPERM');
-  assert.equal(await h.open(), 'handoff, EPERM');
+  await installedStarts(h);
+  assert.equal(getContext().recovery.state, 'restored');
+});
+
+for (const [failure, code] of Object.entries({ 'the new app was refused its place': 'EPERM', 'the disk was full': 'ENOSPC', 'the processes could not be listed': 'recovery-required' })) test(`the installed app is back in its place when ${failure} after it was set aside`, async t => {
+  let armed = true, aside = () => false;
+  const once = condition => { if (!armed || !condition) return false; armed = false; return true; };
+  const io = refusing((from, to) => code === 'EPERM' && to === h?.f.record.targetPath && once(from.endsWith('.stage.app')));
+  const { open } = io;
+  io.open = async (...args) => { if (code === 'ENOSPC' && once(aside() && String(args[0]).includes('transaction.json') && args[1] !== 'r' && typeof args[1] === 'string')) throw Object.assign(new Error('full'), { code }); return open(...args); };
+  let h = null;
+  h = await accepted(t, { fs: io });
+  const { targetPath } = h.f.record;
+  aside = () => !require('node:fs').existsSync(targetPath);
+  const { processTable } = h.f.native;
+  h.f.native.processTable = async () => once(code === 'recovery-required' && aside()) ? { complete: false } : processTable();
+  assert.equal(await h.open(), `handoff, ${code}`);
+  assert.equal(armed, false);
+  assert.deepEqual(await h.f.native.verifyBundle(targetPath, h.f.prior), h.f.prior);
   await installedStarts(h);
   assert.equal(getContext().recovery.state, 'restored');
 });
@@ -339,14 +359,57 @@ test('HQ opens again when the new copy was damaged after it was complete', async
   assert.equal(getContext().recovery.state, 'restored');
 });
 
-test('HQ opens again when the update cannot run at all', async t => {
+test('HQ hands an update over once, and opens when it then replaced nothing', async t => {
   const h = await accepted(t);
   assert.equal(await h.start(), 'handoff');
-  assert.equal(await h.start(), 'handoff');
   await installedStarts(h);
+  assert.equal(h.f.calls.filter(call => call[0] === 'spawnHelper').length, 1);
+  assert.equal(getContext().recovery.state, 'restored');
+  // The person can accept it again.
+  await h.start();
+  await getContext().schedule(h.f.candidate);
+  await getContext().dispose();
+  assert.equal(await h.start(), 'handoff');
 });
 
-test('an update held up by another HQ process stays, and the next start installs it', async t => {
+test('HQ opens when the helper of an update cannot be started, as often as that happens', async t => {
+  const h = await accepted(t);
+  const { spawnHelper } = h.f.native;
+  h.f.native.spawnHelper = async () => { throw Object.assign(new Error('no free process'), { code: 'EAGAIN', syscall: 'spawn' }); };
+  for (let i = 0; i < 4; i += 1) {
+    await installedStarts(h);
+    await h.start();
+    await getContext().schedule(h.f.candidate);
+    await getContext().dispose();
+  }
+  h.f.native.spawnHelper = spawnHelper;
+  assert.equal(await h.start(), 'handoff');
+});
+
+const altered = {
+  'cut off': text => text.slice(0, 40), empty: () => '', 'not an acceptance': () => '{"schemaVersion":1}',
+  'without its update': text => JSON.stringify({ ...JSON.parse(text), candidate: { candidateId: 'f'.repeat(64) } }),
+  'for another installation': text => JSON.stringify({ ...JSON.parse(text), installationId: '00000000-0000-4000-8000-000000000000' }),
+  'for another installed build': text => JSON.stringify({ ...JSON.parse(text), installedId: 'f'.repeat(64) }),
+};
+for (const [kind, alter] of Object.entries(altered)) test(`HQ opens when the record of the accepted update is ${kind}, and the update can be accepted again`, async t => {
+  const h = await accepted(t);
+  const consent = path.join(h.f.record.stateRoot, 'scheduled.json');
+  await fs.writeFile(consent, alter(await fs.readFile(consent, 'utf8')));
+  await installedStarts(h);
+  await h.start();
+  // A readable one is still the person's to cancel.
+  if (kind.startsWith('for')) {
+    assert.equal(getContext().notInstalled.code, 'stale-candidate');
+    await getContext().cancelScheduled(getContext().notInstalled.candidate.candidateId);
+  } else assert.equal(getContext().notInstalled, null);
+  await assert.rejects(fs.stat(consent), { code: 'ENOENT' });
+  await getContext().schedule(h.f.candidate);
+  await getContext().dispose();
+  assert.equal(await h.start(), 'handoff');
+});
+
+test('an update held up by another HQ process waits for the next start, unless HQ had already handed it over', async t => {
   const h = await accepted(t);
   const { processTable } = h.f.native;
   h.f.native.processTable = async () => { const table = await processTable(); return { ...table, processes: [...table.processes, { ...identity(path.join(h.f.record.targetPath, 'Contents/MacOS', h.f.record.appName), 700), ppid: 1 }] }; };
@@ -358,7 +421,9 @@ test('an update held up by another HQ process stays, and the next start installs
   h.f.native.processTable = async () => { const table = await processTable(); return { ...table, processes: [...table.processes, { ...identity(path.join(h.f.record.targetPath, 'Contents/MacOS', h.f.record.appName), 700), ppid: 1 }] }; };
   assert.equal(await h.helper(), 'busy');
   h.f.native.processTable = processTable;
-  assert.equal(await h.start(), 'handoff');
+  assert.equal(await h.start(), 'running');
+  assert.equal(getContext().recovery.state, 'restored');
+  await getContext().dispose();
 });
 
 for (const mismatch of ['prior', 'candidate']) test(`HQ-REV-001 resumed transaction preserves ${mismatch}-mismatched consent and holds`, async t => {

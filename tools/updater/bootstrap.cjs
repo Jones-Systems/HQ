@@ -6,6 +6,7 @@ const { createTransaction } = require('./transaction.cjs');
 const { annotateRefusal, ensureRefusal } = require('./state.cjs');
 const { ensure, UpdateError, object, validateInstallation, validatePreparedCandidate, validateProcess, sameProcess, receiptOf, digest, recordPath, readBuildReceipt, assertNoSymlink, syncDirectory } = require('./contract.cjs');
 
+const finished = journal => ['committed', 'restored'].includes(journal.state);
 let context = null;
 function getContext() { return context; }
 function bundleFromExecutable(executable) {
@@ -90,26 +91,37 @@ async function run({ app, importMain, bundlePath, adapters = {} }) {
   let gate;
   let journal;
   let handoff = false;
-  /** An accepted update this start could not begin to install. It stays accepted: the next start tries again, and the person can cancel it. */
+  /** An accepted update this start could not begin. It stays accepted: the next start looks again, and the person can cancel it. */
   let notInstalled = null;
   const consentFile = path.join(record.stateRoot, 'scheduled.json');
-  async function consumeTransactionConsent(current, consent) {
-    if (consent === null) return null;
-    validateConsentShape(consent);
+  /** The accepted update. A record that cannot be read could never install anything, so it is put away and the person can accept the update again. */
+  async function acceptance() {
+    try {
+      const consent = await state.optional(consentFile);
+      if (consent !== null) validatePreparedCandidate(validateConsentShape(consent).candidate, { synthetic: record.synthetic });
+      return consent;
+    } catch {
+      await state.fs.unlink(consentFile).catch(() => {});
+      return null;
+    }
+  }
+  /** Whether this acceptance is the one the transaction was begun for. An unfinished transaction tolerates no other. */
+  function belongs(current, consent) {
+    if (current === null || consent === null) return false;
     const matches = current.kind === 'update' && current.prior !== null
       && (current.consentId ?? null) === (consent.consentId ?? null)
       && consent.installationId === record.installationId
       && consent.installedId === digest(current.prior)
       && digest(consent.candidate) === digest(current.candidate);
-    if (!matches) {
-      ensure(['committed', 'restored'].includes(current.state), 'Scheduled consent differs from the prepared transaction.', 'stale-candidate');
-      return consent;
-    }
+    ensure(matches || finished(current), 'Scheduled consent differs from the prepared transaction.', 'stale-candidate');
+    return matches;
+  }
+  /** The acceptance is used up once its update is handed over. */
+  async function consume(current, consent) {
     validateConsent(consent, { ...record, installed: current.prior, compatibilityEpoch: current.priorEpoch }, engine);
     ensure(digest(await state.json(consentFile)) === digest(consent), 'Scheduled consent changed before consumption.', 'stale-candidate');
     await state.fs.unlink(consentFile);
     await syncDirectory(record.stateRoot, { fs: state.fs });
-    return null;
   }
   try {
     // The launching helper may still hold the gate briefly; wait with the shared bounded busy backoff.
@@ -126,50 +138,53 @@ async function run({ app, importMain, bundlePath, adapters = {} }) {
     if (launch) {
       ensure(journal, 'No update owns this launch.', 'stale-candidate');
       await excludeLaunchWriters(state, record, journal, [self, journal.helper].filter(Boolean), { allowSelfFrameworkChildren: self });
-      await consumeTransactionConsent(journal, await state.optional(consentFile));
+      const consent = await acceptance();
+      if (belongs(journal, consent)) await consume(journal, consent);
       lease = await state.claimSession(record, self);
       journal = await engine.registerLaunch(record, self, launch.operationId, launch.expectedSequence);
     } else {
       await state.excludeWriters(record, journal, [self], { allowSelfFrameworkChildren: self });
-      let consent = await state.optional(consentFile);
-      if (journal) consent = await consumeTransactionConsent(journal, consent);
-      if (journal && !['committed', 'restored'].includes(journal.state)) {
+      let consent = await acceptance();
+      let begun = belongs(journal, consent);
+      if (begun && finished(journal)) { await consume(journal, consent); consent = null; begun = false; }
+      if (journal && !finished(journal) && !(begun && await engine.replacedNothing(journal))) {
         if (journal.launch) {
           const evidence = await native.observe(journal.launch);
           ensure(evidence === 'dead' || evidence === 'stale', 'An update is still running or has an unknown process.', 'recovery-required');
         }
         if (journal.state === 'held' && journal.reason === 'incompatible-recovery') throw new UpdateError('recovery-required', 'Legacy profile compatibility requires explicit recovery.');
-        const phase = journal.resumeState ?? journal.state;
-        const verify = bundlePath => native.verifyBundle(bundlePath, receiptOf(journal.candidate.manifest));
-        try {
-          await verify(journal.candidate.bundlePath);
-          if (phase === 'staged') await verify(journal.stagePath);
-          // The sequence grows with every handover and with every helper that takes one over. Two tries that replaced nothing are enough.
-          if (['prepared', 'staged'].includes(phase)) ensure(journal.sequence <= (journal.helper === null ? 1 : 3), 'The update was tried twice.', 'unavailable');
-        } catch {
-          // This update cannot go on. While it has replaced nothing, it ends here and the installed app starts.
-          journal = await engine.abandon(record);
-        }
-        if (journal.state !== 'restored') {
+        // An accepted update is handed over once. If the installed app is still in its place, that try is over and the app starts.
+        if (await engine.replacedNothing(journal)) journal = await engine.abandon(record);
+        else {
+          try { await native.verifyBundle(journal.candidate.bundlePath, receiptOf(journal.candidate.manifest)); }
+          catch (cause) { throw new UpdateError('recovery-required', 'The update cannot go on from here.', { cause }); }
           journal = await engine.save(record, journal, { initiating: self });
+          await native.spawnHelper(record, journal.candidate, journal.operationId);
           handoff = true;
         }
       } else if (consent !== null) {
-        validateConsent(consent, record, engine);
-        const before = digest(journal);
         try {
+          if (!begun) validateConsent(consent, record, engine);
           await engine.checkRoom(record, consent.candidate);
-          journal = await engine.prepare(record, consent.candidate, { initiating: self, consentId: consent.consentId ?? null });
-          await consumeTransactionConsent(journal, consent);
+          if (begun) {
+            await native.verifyBundle(consent.candidate.bundlePath, receiptOf(consent.candidate.manifest));
+            journal = await engine.save(record, journal, { initiating: self });
+          } else {
+            const before = digest(journal);
+            try { journal = await engine.prepare(record, consent.candidate, { initiating: self, consentId: consent.consentId ?? null }); }
+            finally { begun = digest(await engine.read(record)) !== before; }
+          }
+          await consume(journal, consent);
+          await native.spawnHelper(record, journal.candidate, journal.operationId);
           handoff = true;
         } catch (error) {
-          // Only while no transaction was begun is the installed app untouched, and may it start once it passes its own check.
-          if (digest(await engine.read(record)) !== before) throw error;
-          notInstalled = Object.freeze({ code: error.code, syscall: error.syscall, candidate: consent.candidate });
+          if (error.interrupted) throw error;
+          // Nothing was replaced yet, so the installed app may start once it passes its own check.
+          if (begun) journal = await engine.abandon(record);
+          else notInstalled = Object.freeze({ code: error.code, syscall: error.syscall, candidate: consent.candidate });
         }
       }
       if (handoff) {
-        await native.spawnHelper(record, journal.candidate, journal.operationId);
         await gate.release();
         gate = null;
         app.releaseSingleInstanceLock();
@@ -262,7 +277,7 @@ async function run({ app, importMain, bundlePath, adapters = {} }) {
         const current = validateInstallation(await state.json(recordPath(record.targetPath)));
         ensure(digest(current) === digest(record), 'Installation changed while accepting the update.', 'stale-candidate');
         const active = await engine.read(record);
-        ensure(!active || ['committed', 'restored'].includes(active.state), 'Another transaction needs recovery.', 'recovery-required');
+        ensure(!active || finished(active), 'Another transaction needs recovery.', 'recovery-required');
         engine.admit(record, candidate);
         // Nothing is accepted yet, so a check that fails here leaves the caller free to try again.
         try { await native.verifyBundle(candidate.bundlePath, receiptOf(candidate.manifest)); }
@@ -277,7 +292,7 @@ async function run({ app, importMain, bundlePath, adapters = {} }) {
         const filename = path.join(record.stateRoot, 'scheduled.json');
         const consent = await state.optional(filename);
         if (consent === null) return;
-        validateConsent(consent, record, engine);
+        validateConsentShape(consent);
         ensure(consent.candidate.candidateId === candidateId, 'Another update is scheduled.', 'stale-candidate');
         await state.fs.unlink(filename);
         await syncDirectory(record.stateRoot, { fs: state.fs });
