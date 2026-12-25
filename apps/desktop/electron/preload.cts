@@ -24,8 +24,8 @@ const services: import('@hq/contracts/services').HqServices = Object.freeze({
     listTopics: request => ipcRenderer.invoke('hq:svc:wiki', 'listTopics', [request]),
     indexStatus: () => ipcRenderer.invoke('hq:svc:wiki', 'indexStatus', []),
   }),
-  social: Object.freeze<import('@hq/contracts/services').SocialServiceTransport>({ call: (route, params) => ipcRenderer.invoke('hq:svc:social', route, params) }),
-  work: Object.freeze<import('@hq/contracts/services').WorkServiceTransport>({ call: (route, params) => ipcRenderer.invoke('hq:svc:work', route, params) }),
+  social: Object.freeze<import('@hq/contracts/services').SocialServiceTransport>({ call: (route, params, binding) => ipcRenderer.invoke('hq:svc:social', route, params, binding) }),
+  work: Object.freeze<import('@hq/contracts/services').WorkServiceTransport>({ call: (route, params, binding) => ipcRenderer.invoke('hq:svc:work', route, params, binding) }),
   workLocal: Object.freeze<import('@hq/contracts/services').WorkLocalTransport>({ call: (route, params) => ipcRenderer.invoke('hq:svc:work-local', route, params) }),
   design: Object.freeze<import('@hq/contracts/services').DesignServiceTransport>({ call: (route, params) => ipcRenderer.invoke('hq:svc:design', route, params) }),
   config: Object.freeze<import('@hq/contracts/services').ServiceConfigTransport>({

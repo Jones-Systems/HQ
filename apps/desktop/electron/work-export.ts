@@ -2,7 +2,7 @@ import { request as httpRequest } from 'node:http';
 import { request as httpsRequest } from 'node:https';
 import type { ServiceResponse } from '@hq/contracts/services';
 import type { ServiceConfig } from './service-config.js';
-import { keys, record } from './services.js';
+import { boundAddress, keys, record } from './services.js';
 import type { SaveBytes } from './save-dialog.js';
 
 export const WORK_EXPORT_CAP = 8 * 1024 * 1024;
@@ -36,12 +36,12 @@ export const readExport: ExportRead = url => new Promise(resolve => {
   } catch { fail(); }
 });
 
-export function createWorkExport(config: Pick<ServiceConfig, 'get'>, save: SaveBytes, read: ExportRead = readExport) {
-  return async (params: unknown): Promise<ServiceResponse<{ saved: boolean }>> => {
+export function createWorkExport(config: Pick<ServiceConfig, 'get' | 'status'>, save: SaveBytes, read: ExportRead = readExport) {
+  return async (params: unknown, binding?: unknown): Promise<ServiceResponse<{ saved: boolean }>> => {
     let saving = false;
     try {
       if (!record(params) || !keys(params, ['format']) || (params.format !== 'json' && params.format !== 'markdown')) return { ok: false, kind: 'unavailable' };
-      const base = config.get('work');
+      const base = boundAddress(config, 'work', binding);
       if (!base) return { ok: false, kind: 'unavailable' };
       const response = await read(new URL(params.format === 'json' ? '/api/export' : '/api/export.md', base));
       if (!response.ok) return response;
