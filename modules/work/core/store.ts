@@ -9,7 +9,8 @@ import {
   type PlannerRecoveryError, type RecoveryIntent, type Snapshot, type UnavailableReason, type WriteResult,
 } from './port';
 import { HQ_REFERENCES_FEATURE, type Item, type ItemPatch, type NewItemFields, type PatchField, type Settings, type Status } from './types';
-import { normalizeFields, stripDerived } from './validation';
+import { normalizeFields } from './validation';
+import { sameValue, writableValue, type Values } from './values';
 
 // The Work state store (RW-5, RW-8, RW-9). It lives at module level, outside
 // React, so it survives T0's remount of the module on every domain switch. All
@@ -186,21 +187,6 @@ const FIELD_LABEL: Record<PatchField, string> = {
 
 const clone = <T>(value: T): T => structuredClone(value);
 
-function sameValue(a: unknown, b: unknown): boolean {
-  return JSON.stringify(canonical(a)) === JSON.stringify(canonical(b));
-}
-function canonical(value: unknown): unknown {
-  if (Array.isArray(value)) return value.map(canonical);
-  if (value && typeof value === 'object') {
-    return Object.fromEntries(Object.keys(value).sort().map((k) => [k, canonical((value as Record<string, unknown>)[k])]));
-  }
-  return value;
-}
-/** A field's write form: dates lose their derived read-only members. */
-function writable(field: PatchField, value: unknown): unknown {
-  return field === 'dates' && Array.isArray(value) ? value.map(stripDerived) : clone(value);
-}
-
 function notChangedMessage(fields: string[]): string {
   const names = fields.length === 1 ? fields[0]! : `${fields.slice(0, -1).join(', ')} and ${fields[fields.length - 1]}`;
   return fields.length === 1
@@ -279,7 +265,6 @@ type Decision =
 /** Where one flush step left a queued write. */
 type FlushStep = 'sent' | 'dropped' | 'blocked' | 'unknown' | 'skipped' | 'stop';
 
-type Values = Partial<Record<PatchField, unknown>>;
 type QueueOutcome = WriteOutcome | WriteOutcome<SettingsResult>;
 
 export type WorkStore = ReturnType<typeof createWorkStore>;
@@ -320,7 +305,7 @@ export function createWorkStore(port: PlannerPort, options: WorkStoreOptions = {
   const pendingDurable = new Map<string, DurableUnconfirmed>();
   /** Text typed on cards, and what of it was last stored. */
   const typed = createTypedTexts(() => persist());
-  let persistedTyped = typed.list();
+  let persistedTyped = typed.stored();
   /** Above zero while several changes are made as one; nothing is shown or stored in between. */
   let batching = 0;
   let persistedPending = state.pending;
@@ -420,9 +405,9 @@ export function createWorkStore(port: PlannerPort, options: WorkStoreOptions = {
 
   /** Pending sends are stored as unknown outcomes: a restart never repeats them automatically. */
   function persist() {
-    if (!slot || batching || (state.pending === persistedPending && state.queued === persistedQueued && state.unconfirmed === persistedUnconfirmed && typed.list() === persistedTyped)) return;
+    if (!slot || batching || (state.pending === persistedPending && state.queued === persistedQueued && state.unconfirmed === persistedUnconfirmed && typed.stored() === persistedTyped)) return;
     persistedPending = state.pending;
-    persistedTyped = typed.list();
+    persistedTyped = typed.stored();
     for (const id of pendingDurable.keys()) if (!state.pending.some((p) => p.requestId === id)) pendingDurable.delete(id);
     persistedQueued = state.queued;
     persistedUnconfirmed = state.unconfirmed;
@@ -431,7 +416,7 @@ export function createWorkStore(port: PlannerPort, options: WorkStoreOptions = {
       ...pendingDurable.values(),
       ...state.unconfirmed.map((u) => ({ ...u, intent: intents.get(u.requestId) ?? null })),
     ];
-    const entries = { queued: state.queued, unconfirmed, typed: typed.list() };
+    const entries = { queued: state.queued, unconfirmed, typed: typed.stored() };
     const text = JSON.stringify(entries);
     if (text === persistedText) return;
     persistedText = text;
@@ -597,7 +582,8 @@ export function createWorkStore(port: PlannerPort, options: WorkStoreOptions = {
 
   /**
    * Sends one write through the ordinary first-send path. With `keep` (what the user saw), a send that fails
-   * `unavailable` (known not delivered) is queued instead of failing; typed text waits where it is kept.
+   * `unavailable` (known not delivered) is queued instead of failing; typed text waits where it is kept, and is not sent
+   * at all once the person has changed it.
    */
   async function dispatchWrite<R extends WriteResult | SettingsResult = WriteResult>(write: WriteOp, onSaved?: (result: WriteResult) => UndoAction | null, label?: string, keep?: Item | Settings | 'typed'): Promise<WriteOutcome<R>> {
     if (slot) await ensureRestored();
@@ -607,6 +593,10 @@ export function createWorkStore(port: PlannerPort, options: WorkStoreOptions = {
     if (slot) pendingDurable.set(requestId, { requestId, write: clone(write), attemptedAt, baseVersion, state: 'unconfirmed', possiblySavedIds: [], intent: null });
     set({ pending: [...state.pending, { requestId, write }] });
     if (slot) await slot.settle();
+    if (keep === 'typed' && !isCurrent(write)) {
+      set({ pending: state.pending.filter((p) => p.requestId !== requestId) });
+      return waits('typed text');
+    }
     const sentAt = heard;
     try {
       const result = await send(write, requestId) as R;
@@ -621,7 +611,7 @@ export function createWorkStore(port: PlannerPort, options: WorkStoreOptions = {
       return { status: 'saved', result, undoId: entry.id };
     } catch (reason) {
       const error = plannerErrorOf(reason, requestId);
-      if (keep && error.kind === 'unavailable') {
+      if (keep && queueEnabled && error.kind === 'unavailable') {
         goOffline(error.reason);
         if (keep !== 'typed') return enqueue<R>(write, keep, requestId);
         set({ pending: state.pending.filter((p) => p.requestId !== requestId) });
@@ -675,7 +665,12 @@ export function createWorkStore(port: PlannerPort, options: WorkStoreOptions = {
   function waits(queueId: string): { status: 'failed'; error: PlannerError; queued: { queueId: string } } {
     if (connection.status === 'offline' && keptNoticeSince !== connection.since) {
       keptNoticeSince = connection.since;
-      notify('info', 'The Planner is unavailable. Changes are kept on this device and sent when it is back.');
+      const say = () => (slot?.status() === 'failed'
+        ? notify('danger', 'The Planner is unavailable, and HQ could not keep your changes on this device. Keep HQ open until they are sent.')
+        : notify('info', 'The Planner is unavailable. Changes are kept on this device and sent when it is back.'));
+      // Said once the device has answered, so it is never said of a change that was not kept.
+      if (slot) void slot.settle().then(say);
+      else say();
     }
     return { status: 'failed', error: { kind: 'unavailable', reason: reasonNow() }, queued: { queueId } };
   }
@@ -685,15 +680,15 @@ export function createWorkStore(port: PlannerPort, options: WorkStoreOptions = {
 
   /**
    * One edit, in its item's turn. `base`: the values it started from, compared right before it is sent or queued; if the
-   * item no longer holds one of them, nothing is sent. Refused only because something else changed, it goes once more.
+   * item no longer holds one of them, nothing is sent. Refused by the Planner, it is compared with the newer item once.
    */
   async function fromBase(id: string, base: Values | undefined, edit: () => Promise<WriteOutcome>): Promise<WriteOutcome> {
-    const conflicts = (outcome: WriteOutcome) => outcome.status === 'failed' && outcome.error.kind === 'revision_conflict';
     let outcome = await edit();
+    const refused = () => outcome.status === 'failed' && outcome.error.kind === 'revision_conflict' && state.conflicts.some((c) => c.itemId === id);
     if (!base) return outcome;
-    if (conflicts(outcome)) outcome = await edit();
+    if (refused()) outcome = await edit();
     // The card shows the choice.
-    if (conflicts(outcome)) set({ conflicts: state.conflicts.filter((c) => c.itemId !== id) });
+    if (refused()) set({ conflicts: state.conflicts.filter((c) => c.itemId !== id) });
     return outcome;
   }
 
@@ -731,21 +726,21 @@ export function createWorkStore(port: PlannerPort, options: WorkStoreOptions = {
     }
     const body = normalized.value as ItemPatch;
     const fields = Object.keys(body) as PatchField[];
-    const before = Object.fromEntries(fields.map((f) => [f, writable(f, item[f])]));
+    const before = Object.fromEntries(fields.map((f) => [f, writableValue(f, item[f])]));
     const write: WriteOp = { op: 'patch', id, revision: item.revision, patch: body };
     const seen = () => (text ? item : projectedItem(id) ?? item);
     if (base) {
       const current = seen();
-      const holds = (field: PatchField, value: unknown) => sameValue(writable(field, current[field]), writable(field, value));
+      const holds = (field: PatchField, value: unknown) => sameValue(writableValue(field, current[field]), writableValue(field, value));
       if (fields.some((f) => !holds(f, base[f]) && !holds(f, body[f]))) return { status: 'failed', error: { kind: 'revision_conflict', current } };
       if (!queueEnabled && awaitsCheck(write)) return localInvalid([{ field: fields[0]!, message: 'Resolve the previous change before editing this item.' }]);
     }
     const label = `Edited ${fields.map((f) => FIELD_LABEL[f]).join(', ')}`;
     const inverse = (result: WriteResult): UndoAction | null => {
       if (!result.changed.length || result.item?.id !== id) return null;
-      return { type: 'patch', itemId: id, before, after: Object.fromEntries(fields.map((f) => [f, writable(f, result.item![f])])) };
+      return { type: 'patch', itemId: id, before, after: Object.fromEntries(fields.map((f) => [f, writableValue(f, result.item![f])])) };
     };
-    if (text) return dispatchWrite(write, inverse, label, queueEnabled ? 'typed' : undefined);
+    if (text) return dispatchWrite(write, inverse, label, 'typed');
     if (!schedule) return submit(id, write, seen, inverse, label);
     const outcome = await submit(id, write, seen);
     if (outcome.status !== 'saved') return outcome;
@@ -758,14 +753,23 @@ export function createWorkStore(port: PlannerPort, options: WorkStoreOptions = {
 
   // ---------------------------------------------------------- typed text
 
-  /** The text people last left a field with that is not sent yet. */
+  /** The text to save that no request carries yet: as the person last left the field, and still what the field holds. */
   function asked(): TypedText[] {
-    return typed.list().filter((entry) => entry.asked !== undefined);
+    return typed.list().filter((entry) => entry.asked === entry.text);
   }
+
+  /** The typed texts of the fields this write carries text for, each with the text it carries. */
+  const textIn = (write: WriteOp) => (write.op === 'patch' ? TEXT_FIELDS.filter((field) => field in write.patch)
+    .map((field) => [typed.get(write.id, field)?.text, shownText(write.patch[field])] as const) : []);
+  /** The text a write carries is still what its field holds. */
+  const isCurrent = (write: WriteOp) => textIn(write).every(([now, carried]) => now === carried);
+  /** The person has since typed something else over the text of this unconfirmed write. (An Undo has no typed text.) */
+  const superseded = (write: WriteOp) => textIn(write).some(([now, carried]) => now !== undefined && now !== carried);
 
   /** Keeps what is being typed into a field, over what the card showed when that began. Nothing is sent. */
   function typeText(id: string, field: TextField, text: string): void {
     typed.put({ itemId: id, field, base: shownText(projectedItem(id)?.[field]), ...typed.get(id, field), text });
+    for (const entry of state.unconfirmed) if (entry.recovery?.kind === 'not_applied' && superseded(entry.write)) retire(entry);
   }
 
   /** Asks for a field's text to be saved as it is now. It is sent at once, or when an earlier answer or the Planner is back. */
@@ -780,25 +784,25 @@ export function createWorkStore(port: PlannerPort, options: WorkStoreOptions = {
     return serial(id, () => sendText(id, field));
   }
 
-  /** Sends the text a field was last left with, in its item's turn. While an earlier text has no known result, it waits. */
+  /** Sends the text of a field, in its item's turn. While an earlier text has no known result, it waits. */
   async function sendText(id: string, field: TextField): Promise<WriteOutcome | null> {
-    const entry = typed.get(id, field);
-    if (entry?.asked === undefined) return null;
-    const text = entry.asked;
+    const entry = asked().find((other) => other.itemId === id && other.field === field);
+    if (!entry) return null;
+    const { asked: text, ...carried } = entry;
     const before = textOnItsWay(state, id, field);
-    let outcome: WriteOutcome | null;
-    if (before.at(-1) === text) outcome = null;
-    else if (queueEnabled && (before.length || isOffline())) outcome = waits('typed text');
-    else if (before.length) outcome = localInvalid([{ field, message: 'Resolve the previous change before editing this item.' }]);
-    else {
-      const base = { [field]: textValue(field, entry.base) };
-      outcome = await fromBase(id, base, () => patchOnce(id, { [field]: textValue(field, text) }, { base, text: true }));
+    if (queueEnabled && before.at(-1) !== text && (before.length || isOffline())) return waits('typed text');
+    // From here the request carries it. Whatever becomes of that request, nothing sends this text again by itself,
+    // unless it is known that it was never delivered.
+    typed.put(carried);
+    let outcome: WriteOutcome | null = null;
+    if (before.length) {
+      if (before.at(-1) !== text) outcome = localInvalid([{ field, message: 'Resolve the previous change before editing this item.' }]);
+    } else {
+      const base = { [field]: entry.base === null ? undefined : textValue(field, entry.base) };
+      outcome = await fromBase(id, base, () => patchOnce(id, { [field]: textValue(field, text!) }, { base, text: true }));
     }
     const now = typed.get(id, field);
-    if (now?.asked === text && !(outcome?.status === 'failed' && outcome.queued)) {
-      const { asked: _sent, ...rest } = now;
-      typed.put(rest);
-    }
+    if (now && now.asked === undefined && outcome?.status === 'failed' && outcome.queued) typed.put({ ...now, asked: text });
     set({});
     return outcome;
   }
@@ -894,7 +898,7 @@ export function createWorkStore(port: PlannerPort, options: WorkStoreOptions = {
         }
         let write: WriteOp;
         if (action.type === 'patch') {
-          const changed = (Object.keys(action.after) as PatchField[]).filter((f) => !sameValue(writable(f, current[f]), action.after[f]));
+          const changed = (Object.keys(action.after) as PatchField[]).filter((f) => !sameValue(writableValue(f, current[f]), action.after[f]));
           if (changed.length) return { status: 'refused', message: notChangedMessage(changed.map((f) => FIELD_LABEL[f])) };
           write = { op: 'patch', id: current.id, revision: current.revision, patch: clone(action.before) as ItemPatch };
         } else if (action.type === 'move') {
@@ -928,6 +932,42 @@ export function createWorkStore(port: PlannerPort, options: WorkStoreOptions = {
 
   function updateEntry(requestId: string, change: (entry: UnconfirmedWrite) => UnconfirmedWrite) {
     set({ unconfirmed: state.unconfirmed.map((u) => u.requestId === requestId ? change(u) : u) });
+  }
+
+  const tracked = (requestId: string) => state.unconfirmed.find((u) => u.requestId === requestId);
+  /** The one Check or Apply running for each request. */
+  const recovering = new Map<string, Promise<RecoveryOutcome>>();
+
+  /**
+   * Asks about one request, once at a time: a second Check shares the first one's answer. An answer settles only the
+   * request it is for, and does nothing when that was settled or dismissed meanwhile.
+   */
+  function recover(requestId: string, ask: (entry: UnconfirmedWrite) => Promise<() => RecoveryOutcome>): Promise<RecoveryOutcome> {
+    const running = recovering.get(requestId);
+    if (running) return running;
+    const entry = tracked(requestId);
+    if (!entry || entry.state === 'held') return Promise.resolve('missing');
+    const asking = ask(entry).then((settle) => (tracked(requestId) ? settle() : 'missing')).finally(() => recovering.delete(requestId));
+    recovering.set(requestId, asking);
+    return asking;
+  }
+
+  /**
+   * Ends a request that never landed and whose text the person has changed since. The text goes the ordinary way as it
+   * is now; anything else the request held (only in a file from an older HQ) waits for the person's choice.
+   */
+  function retire({ requestId, write }: UnconfirmedWrite): RecoveryOutcome {
+    recovery?.release(requestId);
+    const item = 'id' in write ? confirmedItem(write.id) : undefined;
+    const rest = write.op === 'patch' ? Object.entries(write.patch).filter(([field]) => !(TEXT_FIELDS as readonly string[]).includes(field)) : [];
+    const left: QueuedWrite[] = item && rest.length ? [{
+      queueId: newQueueId(), requestId: nextRequestId(), write: { ...write, patch: Object.fromEntries(rest) } as WriteOp, base: clone(item),
+      queuedAt: stamp(), state: 'conflict', conflict: { fields: rest.map(([field]) => field), current: clone(item) },
+    }] : [];
+    set({ unconfirmed: state.unconfirmed.filter((u) => u.requestId !== requestId), queued: [...state.queued, ...left] });
+    notify('info', 'An unconfirmed change never reached the Planner. What you typed since replaces it.');
+    void resume();
+    return 'resolved';
   }
 
   function confirm(entry: UnconfirmedWrite, result: WriteResult | SettingsResult, message: string): RecoveryOutcome {
@@ -976,30 +1016,37 @@ export function createWorkStore(port: PlannerPort, options: WorkStoreOptions = {
   }
 
   /** The explicit Check: a replay lookup. It never applies or re-sends the write. */
-  async function check(entry: UnconfirmedWrite): Promise<RecoveryOutcome> {
-    if (!recovery) return recoveryFailure(entry, { kind: 'replay_indeterminate', requestId: entry.requestId, reason: 'unsupported' });
+  const check = (requestId: string): Promise<RecoveryOutcome> => recover(requestId, async (entry) => {
+    if (!recovery) return () => recoveryFailure(entry, { kind: 'replay_indeterminate', requestId, reason: 'unsupported' });
     try {
-      const answer = await recovery.check(entry.requestId);
-      if (answer.outcome === 'replayed') return confirm(entry, answer.result, 'An unconfirmed change was already saved; confirmed.');
-      answered(stamp());
-      updateEntry(entry.requestId, (u) => ({ ...u, state: 'awaiting_decision', recovery: { kind: 'not_applied', checkedAt: stamp() } }));
-      return 'not_applied';
+      const answer = await recovery.check(requestId);
+      if (answer.outcome === 'replayed') return () => confirm(entry, answer.result, 'An unconfirmed change was already saved; confirmed.');
+      return () => {
+        answered(stamp());
+        if (superseded(entry.write)) return retire(entry);
+        updateEntry(requestId, (u) => ({ ...u, state: 'awaiting_decision', recovery: { kind: 'not_applied', checkedAt: stamp() } }));
+        return 'not_applied';
+      };
     } catch (reason) {
-      return recoveryFailure(entry, recoveryErrorOf(reason, entry.requestId, 'check'));
+      return () => recoveryFailure(entry, recoveryErrorOf(reason, requestId, 'check'));
     }
-  }
+  });
+
+  /** Apply may be offered and run: a Check proved the write never landed, and it still holds what the person wants. */
+  const applicable = (entry: UnconfirmedWrite | undefined) => recovery !== null && entry?.state === 'awaiting_decision'
+    && entry.recovery?.kind === 'not_applied' && !superseded(entry.write);
 
   /** The explicit Apply: a replay resend, offered only after a Check proved the write never landed. */
-  async function apply(entry: UnconfirmedWrite): Promise<RecoveryOutcome> {
-    if (!recovery || entry.recovery?.kind !== 'not_applied') return 'refused';
+  const apply = (requestId: string): Promise<RecoveryOutcome> => recover(requestId, async (entry) => {
+    if (!applicable(entry)) return () => 'refused';
     const sentAt = heard;
     try {
-      const answer = await recovery.apply(entry.requestId);
-      return confirm(entry, answer.result, answer.outcome === 'applied_now' ? 'An unconfirmed change is now saved.' : 'An unconfirmed change was already saved; confirmed.');
+      const answer = await recovery!.apply(requestId);
+      return () => confirm(entry, answer.result, answer.outcome === 'applied_now' ? 'An unconfirmed change is now saved.' : 'An unconfirmed change was already saved; confirmed.');
     } catch (reason) {
-      return recoveryFailure(entry, recoveryErrorOf(reason, entry.requestId, 'apply'), sentAt);
+      return () => recoveryFailure(entry, recoveryErrorOf(reason, requestId, 'apply'), sentAt);
     }
-  }
+  });
 
   /** A Check can still change the answer: unchecked, not applied, or the Planner lacked the replay route. */
   const checkable = (u: UnconfirmedWrite) => u.state === 'unconfirmed'
@@ -1011,9 +1058,9 @@ export function createWorkStore(port: PlannerPort, options: WorkStoreOptions = {
     flagPossiblySaved();
     for (const { requestId } of [...state.unconfirmed]) {
       if (state.held) return;
-      const entry = state.unconfirmed.find((u) => u.requestId === requestId);
+      const entry = tracked(requestId);
       if (!entry || !checkable(entry)) continue;
-      if (await check(entry) === 'stopped') return;
+      if (await check(requestId) === 'stopped') return;
     }
   }
 
@@ -1065,10 +1112,10 @@ export function createWorkStore(port: PlannerPort, options: WorkStoreOptions = {
     switch (write.op) {
       case 'patch': {
         const fields = Object.keys(write.patch) as PatchField[];
-        const mine = (f: PatchField) => writable(f, write.patch[f]);
-        const clash = fields.filter((f) => !sameValue(writable(f, base[f]), writable(f, current[f])) && !sameValue(writable(f, current[f]), mine(f)));
+        const mine = (f: PatchField) => writableValue(f, write.patch[f]);
+        const clash = fields.filter((f) => !sameValue(writableValue(f, base[f]), writableValue(f, current[f])) && !sameValue(writableValue(f, current[f]), mine(f)));
         if (clash.length) return conflict(clash);
-        if (fields.every((f) => sameValue(writable(f, current[f]), mine(f)))) return { kind: 'drop' };
+        if (fields.every((f) => sameValue(writableValue(f, current[f]), mine(f)))) return { kind: 'drop' };
         return { kind: 'send', write: { ...write, revision: current.revision } };
       }
       case 'move': {
@@ -1221,7 +1268,10 @@ export function createWorkStore(port: PlannerPort, options: WorkStoreOptions = {
       if (outcome?.status === 'saved') sent += 1;
       else if (outcome?.status !== 'failed' || outcome.queued) continue;
       else if (outcome.error.kind === 'revision_conflict') notify('warning', `${title} ${WAITING_CONFLICT}`);
-      else notify('warning', `The Planner did not take what you typed as the ${field} of ${title}. It is kept on the card.`);
+      else {
+        const reasons = outcome.error.kind === 'invalid' ? outcome.error.errors.map(({ message }) => `${message} `).join('') : '';
+        notify('warning', `The Planner did not take what you typed as the ${field} of ${title}. ${reasons}It is kept on the card.`);
+      }
     }
     if (sent) notify('info', `Sent ${plural(sent, 'queued change')}.`);
   }
@@ -1282,18 +1332,20 @@ export function createWorkStore(port: PlannerPort, options: WorkStoreOptions = {
           unconfirmed.push({ requestId: entry.requestId, write: entry.write, attemptedAt: entry.queuedAt, baseVersion: 0, state: 'unconfirmed', possiblySavedIds: [] });
         } else queued.push(entry);
       }
-      for (const entry of stored.typed) if (!typed.get(entry.itemId, entry.field)) typed.put(entry);
-      flushDue = queued.some((q) => q.state === 'queued') || asked().length > 0;
       // Rejected reused IDs already survive in the v1 document; they remain a
       // store-wide hold until explicitly discarded, including after restart.
       const rejected = queued.find((q) => q.state === 'rejected' && q.error?.kind === 'request_id_reused');
-      set({
-        queued: [...queued, ...state.queued], unconfirmed: [...unconfirmed, ...state.unconfirmed], durable: slot!.status(),
-        held: state.held ?? (rejected ? { requestId: rejected.requestId, reason: 'The Planner reports this request ID was already used for a different change.' } : null),
+      together(() => {
+        typed.restore(stored.typed);
+        set({
+          queued: [...queued, ...state.queued], unconfirmed: [...unconfirmed, ...state.unconfirmed], durable: slot!.status(),
+          held: state.held ?? (rejected ? { requestId: rejected.requestId, reason: 'The Planner reports this request ID was already used for a different change.' } : null),
+        });
       });
+      flushDue = hasWaiting();
       const restored = queued.length + unconfirmed.length + stored.typed.filter(({ itemId, field }) => !textOnItsWay(state, itemId, field).length).length;
       if (restored) notify('info', `Restored ${plural(restored, 'change')} kept on this device.`);
-      if (stored.dropped) notify('warning', `Ignored ${plural(stored.dropped, 'unreadable change')} kept on this device.`);
+      if (stored.damaged) notify('warning', `HQ could not read ${plural(stored.damaged, 'change')} kept on this device. ${stored.damaged === 1 ? 'It was' : 'They were'} set aside, not deleted.`);
     })();
     return restoring;
   }
@@ -1314,6 +1366,8 @@ export function createWorkStore(port: PlannerPort, options: WorkStoreOptions = {
     /** Cheap version check while visible; pulls the snapshot when it moved, then reconciles. */
     async poll(): Promise<void> {
       if (slot) await ensureRestored();
+      // What could not be kept on this device is tried again.
+      if (slot?.status() === 'failed') void slot.settle();
       let current: number;
       try {
         current = await port.version();
@@ -1378,7 +1432,7 @@ export function createWorkStore(port: PlannerPort, options: WorkStoreOptions = {
     },
     patch: patchItem,
     /** Text typed on cards that the Planner has not confirmed (`typed.ts` has the rule), and the only ways to change it. */
-    typed: { list: typed.list, get: typed.get, subscribe: typed.subscribe },
+    typed: { list: typed.list, stored: typed.stored, get: typed.get, subscribe: typed.subscribe },
     typeText,
     saveText,
     keepText,
@@ -1406,23 +1460,18 @@ export function createWorkStore(port: PlannerPort, options: WorkStoreOptions = {
 
     reconcile,
     /** The explicit Check of one unconfirmed write: a lookup only. */
-    async checkUnconfirmed(requestId: string): Promise<RecoveryOutcome> {
-      const entry = state.unconfirmed.find((u) => u.requestId === requestId);
-      if (!entry || entry.state === 'held') return 'missing';
-      return check(entry);
-    },
+    checkUnconfirmed: check,
     /**
      * The user's explicit Apply of one unconfirmed write that a Check proved never landed. It goes through the replay
      * route with the original intent and baseline, so the service applies it at most once. Otherwise nothing is sent.
      */
     async retryUnconfirmed(requestId: string): Promise<RecoveryOutcome> {
-      const entry = state.unconfirmed.find((u) => u.requestId === requestId);
-      if (!entry || entry.state === 'held') return 'missing';
-      return apply(entry);
+      // A Check that is still running decides first.
+      await recovering.get(requestId);
+      return apply(requestId);
     },
     /** True when Apply may be offered for this write: a Check proved it never landed. */
-    canApply: (requestId: string): boolean => recovery !== null
-      && state.unconfirmed.some((u) => u.requestId === requestId && u.state === 'awaiting_decision' && u.recovery?.kind === 'not_applied'),
+    canApply: (requestId: string): boolean => applicable(tracked(requestId)),
     /** Stops tracking one unconfirmed request; its effect stays unknown. Releases a hold it caused. */
     dismissUnconfirmed(requestId: string): void {
       recovery?.release(requestId);
