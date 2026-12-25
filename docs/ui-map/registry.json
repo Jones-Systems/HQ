@@ -13757,6 +13757,7 @@
     "Try again reads once, in the bar with a snapshot or on the initial unavailable page. Checking… prevents a second press",
     "Check in the top bar looks up a result without repeating the change. The standalone notice calls this Check now. A possible match is flagged. Apply appears only after Check proves the request was not applied and the store allows it",
     "Queue held stops further checks and sends. Stop tracking dismisses the record without confirming the write, and leaves text it carried in its field, unsent. Apply is withdrawn once that text has been changed; the text as it is now is saved instead",
+    "The Saved, last synced and Synced times show the clock today, and the day with it on any other day",
     "A queued change that the Planner changed meanwhile or refused is shown with its value: Keep mine sends it again, Discard drops it. Typed text on a card that is not open shows the same way when the field changed elsewhere (Keep mine / Use theirs) or the card is gone (Discard)",
     "Changes HQ finds on this device when it opens are not sent by themselves: each shows its value under Not confirmed before HQ closed, on every Work page or on its open card. Send compares it with the Planner first, Discard drops it, Send all sends every one listed there. One the Planner already holds goes away without a question",
     "Closing, quitting or reloading HQ while Work changes are still being stored on this device, or could not be, is held once and explained; closing again while that notice shows leaves",
@@ -13820,6 +13821,7 @@
    "states": [
     "Work uses the shell toast viewport when present and mounts a fallback when needed. Planning feedback says no run started",
     "Undo stays available only for a live undo entry. Using it from a toast or the keyboard consumes it once",
+    "An undo the Planner could not take keeps its entry",
     "For an unconfirmed write, the message clears on reconciliation and the status or recovery notice owns Check. Other unknown feedback can carry its own Check",
     "The desktop folds earlier confirmations during bursts. Undo and dismiss keep their own hit areas",
     "An early Undo waits for the matching save. Repeating the gesture cannot act on the preceding capture while the reversal is in progress.",
@@ -15030,6 +15032,7 @@
     "save indicator: Unsaved changes / Saving… / Saved / Save result unknown / Offline · kept on this device / Offline · not kept on this device",
     "typed text stays in its field, and on this device where storage is available, until the Planner confirms it or it is discarded; only the text as it is now is sent, and text left while an earlier save is outstanding is sent after it; text HQ finds on this device when it opens stays in its field and is sent only with Send or after it is changed (leaving the field unchanged sends nothing); text another window left in the same field follows once the first is settled; a queued pick or list that needs a choice appears here with its value (Keep mine / Discard)",
     "changed elsewhere and archived banners; item missing from the snapshot title; loading the Planner",
+    "a pick, step or date shows at once while its save is on its way, and quick edits to one list are sent in order; an open date form or a step being typed that was changed or removed elsewhere asks (Keep mine / Use theirs) before it is saved, and the date form closes then because the notice keeps its dates; an unfinished date, step or link form belongs to its card and goes when another card or none is open",
     "Design review links use a neutral snapshot. Work separates links for the active Design project from ordinary workspace links and read-only entries",
     "The card scroll area leaves room for overlapping confirmations. Scroll to Archive and the planning note while Inbox Undo remains available"
    ],

@@ -408,6 +408,54 @@ describe('a confirmed write whose read-back fails', () => {
   });
 });
 
+describe('a Planner put back to an older copy', () => {
+  it('shows what the Planner now holds instead of staying offline on the newer copy', async () => {
+    const now = clock();
+    const copy = async (writes: number) => {
+      const { port } = createFixturePlanner({ now, newId: counter('item') });
+      const requestId = counter('seed-', 8);
+      await port.create({ title: 'Kept in both' }, requestId());
+      for (let i = 1; i < writes; i += 1) await port.create({ title: `Only in the newer copy ${i}` }, requestId());
+      return port;
+    };
+    let planner = await copy(3);
+    const forward = Object.fromEntries(PLANNER_PORT_KEYS.map((key) => [key, (...args: unknown[]) => (planner[key] as (...a: unknown[]) => Promise<unknown>)(...args)])) as unknown as PlannerPort;
+    const { port, faults } = withFaults(forward);
+    const store = createWorkStore(port, { now, newRequestId: counter('req-', 8) });
+    await store.load();
+    expect(store.getState().items).toHaveLength(3);
+
+    faults.readsUnavailable(true);
+    await store.load();
+    expect(store.getState().connection.status).toBe('offline');
+    planner = await copy(1);
+    faults.readsUnavailable(false);
+    await store.poll();
+    await store.poll();
+    expect(store.getState().connection.status).toBe('online');
+    expect(store.getState().items.map((i) => i.title)).toEqual(['Kept in both']);
+  });
+
+  it.each(['an old copy', 'a failure'])('a read asked for earlier never replaces what a later one brought (%s)', async (late) => {
+    const { port } = createFixturePlanner({ now: clock(), newId: counter('item') });
+    for (const title of ['A', 'B', 'C']) await port.create({ title }, `seed-${title}-0000`);
+    const store = createWorkStore(port, { now: clock(), newRequestId: counter('req-', 8) });
+    await store.load();
+    const early = await port.snapshot();
+    const answers: { resolve(value: typeof early): void; reject(reason: Error): void }[] = [];
+    vi.spyOn(port, 'snapshot').mockImplementation(() => new Promise((resolve, reject) => { answers.push({ resolve, reject }); }));
+    const reads = [store.load(), store.load()];
+    answers[1]!.resolve({ ...early, stateVersion: 2, items: early.items.slice(0, 2) });
+    await reads[1];
+    expect(store.getState().items).toHaveLength(2);
+    if (late === 'a failure') answers[0]!.reject(new Error('timed out'));
+    else answers[0]!.resolve({ ...early, stateVersion: 1, items: early.items.slice(0, 1) });
+    await reads[0];
+    expect(store.getState().items).toHaveLength(2);
+    expect(store.getState().connection.status).toBe('online');
+  });
+});
+
 describe('undo (RW-7, RW-8)', () => {
   it('restores a move to its exact neighbour anchor', async () => {
     const { store, byTitle } = await setup();
@@ -417,6 +465,18 @@ describe('undo (RW-7, RW-8)', () => {
     expect(await store.undo()).toEqual({ status: 'undone' });
     await store.load();
     expect(order(store, 'next')).toEqual(['A', 'B', 'C']);
+  });
+
+  it('keeps the entry when the Planner could not take the undo, so it can be undone later', async () => {
+    const { store, byTitle, faults } = await setup();
+    await store.patch(byTitle('A').id, { notes: 'one' });
+    faults.next('unavailable');
+    expect(await store.undo()).toMatchObject({ status: 'failed', error: { kind: 'unavailable' } });
+    expect(byTitle('A').notes).toBe('one');
+    await store.poll();
+    expect(await store.undo()).toEqual({ status: 'undone' });
+    expect(byTitle('A').notes).toBe('');
+    expect(await store.undo()).toEqual({ status: 'empty' });
   });
 
   it('consumes each entry once across the toast action and Ctrl/⌘+Z', async () => {

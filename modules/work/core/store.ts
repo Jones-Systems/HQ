@@ -335,6 +335,9 @@ export function createWorkStore(port: PlannerPort, options: WorkStoreOptions = {
    */
   let heard = 0;
   const heardAt = new Map<string, number>();
+  /** Snapshots are numbered as they are asked for. An answer older than the one shown says nothing new, whatever its version: the Planner can go back. */
+  let lastRead = 0;
+  let shownRead = 0;
 
   const stamp = () => now().toISOString();
   const localId = (prefix: string) => `${prefix}-${(counter += 1)}`;
@@ -385,13 +388,25 @@ export function createWorkStore(port: PlannerPort, options: WorkStoreOptions = {
     return items;
   }
 
+  /**
+   * Edits not answered yet, oldest first. They show at once: a list is saved whole, so an edit made while an earlier one
+   * is still on its way must start from a card that already shows it.
+   */
+  let edits: readonly WriteOp[] = [];
+
+  /** The writes already sent or kept, whose result is not in the confirmed items. */
+  const onTheirWay = (next: WorkState) => [
+    ...next.unconfirmed.map((u) => ({ write: u.write })),
+    // Conflicting and rejected queue entries are not projected: the board shows the Planner's version there.
+    ...next.queued.filter((q) => q.state === 'queued' || q.state === 'sending').map((q) => ({ write: q.write, at: q.queuedAt })),
+    ...next.pending.map((p) => ({ write: p.write })),
+  ];
+
   function set(patch: Partial<WorkState>) {
     const next = { ...state, ...patch };
-    // Conflicting and rejected queue entries are not projected: the board shows the Planner's version there.
     const writes = [
-      ...next.unconfirmed.map((u) => ({ write: u.write })),
-      ...next.queued.filter((q) => q.state === 'queued' || q.state === 'sending').map((q) => ({ write: q.write, at: q.queuedAt })),
-      ...next.pending.map((p) => ({ write: p.write })),
+      ...onTheirWay(next),
+      ...edits.map((write) => ({ write })),
       ...asked().map(({ itemId, field, asked: text }) => ({ write: { op: 'patch', id: itemId, revision: 0, patch: { [field]: textValue(field, text!) } } as WriteOp })),
     ];
     const unconfirmedCount = next.unconfirmed.length;
@@ -526,20 +541,27 @@ export function createWorkStore(port: PlannerPort, options: WorkStoreOptions = {
   }
 
   async function refresh(): Promise<boolean> {
+    const read = lastRead += 1;
     const sentAt = heard;
+    const known = state.confirmed?.stateVersion ?? 0;
     try {
       const snapshot = await port.snapshot();
-      if (state.confirmed && snapshot.stateVersion < state.confirmed.stateVersion) return true;
+      if (read < shownRead) return true;
+      // Older than the view held: a late answer. But older than what was already known when it was asked for means the
+      // Planner itself went back, as after its data file is put back from a copy, so that is what it holds now.
+      if (state.confirmed && snapshot.stateVersion < state.confirmed.stateVersion && snapshot.stateVersion >= known) return true;
       if (goOnline(snapshot.observedAt, snapshot.features) && queueEnabled) flushDue = true;
       // A snapshot requested before a newer copy of an item was learned keeps that copy; the next poll reads again.
       const items = snapshot.items.map((item) => newest(item, sentAt));
       const kept = items.some((item, i) => item !== snapshot.items[i]);
       learned(snapshot.items.filter((item, i) => item === items[i]));
       set({ confirmed: kept ? { ...snapshot, items } : snapshot, load: 'ready', lastSyncedAt: snapshot.observedAt, refreshDue: kept });
+      shownRead = read;
       dropArrived();
       flagPossiblySaved();
       return true;
     } catch (reason) {
+      if (read < shownRead) return true;
       goOffline(readFailureReason(reason));
       set({ load: state.confirmed ? state.load : 'unavailable' });
       return false;
@@ -716,6 +738,8 @@ export function createWorkStore(port: PlannerPort, options: WorkStoreOptions = {
 
   /** The item as the user sees it, projected writes included. */
   const projectedItem = (id: string): Item | undefined => state.items.find((item) => item.id === id);
+  /** The item with the writes already sent or kept, without the edits that still wait for their turn. */
+  const itemOnItsWay = (id: string): Item | undefined => project(state.confirmed, onTheirWay(state)).find((item) => item.id === id);
 
   /** Keeps `write` on this device. `sentRequestId` is the failed first send, which is no longer pending. */
   function enqueue<R extends WriteResult | SettingsResult = WriteResult>(write: WriteOp, base: Item | Settings, sentRequestId: string | null): Exclude<WriteOutcome<R>, { status: 'saved' }> {
@@ -767,10 +791,30 @@ export function createWorkStore(port: PlannerPort, options: WorkStoreOptions = {
     const schedule: UndoEntry | undefined = patch?.dates !== undefined
       ? { id: localId('undo'), label: 'Edited Dates', at: stamp(), action: { type: 'scheduling', itemId: id } }
       : undefined;
-    const save = inTurn<WriteOutcome>(id, () => fromBase(id, base, () => patchOnce(id, patch, { expectedRevision, base, schedule })));
-    if (!schedule) return save;
+    const checked = normalizeFields(patch, { creating: false, features: features() });
+    // Checked once, so that a new step or date keeps one ID while it is shown, sent and answered.
+    const body = checked.ok ? checked.value as ItemPatch : patch;
+    const edit: WriteOp = { op: 'patch', id, revision: 0, patch: body };
+    const show = () => {
+      if (!checked.ok) return;
+      edits = [...edits, edit];
+      set({});
+    };
+    const save = inTurn<WriteOutcome>(id, async () => {
+      try {
+        return await fromBase(id, base, () => patchOnce(id, body, { expectedRevision, base, schedule }));
+      } finally {
+        edits = edits.filter((other) => other !== edit);
+        set({});
+      }
+    });
+    if (!schedule) {
+      show();
+      return save;
+    }
     pendingSchedules.set(schedule.id, save);
     setUndo([...undoHistory, schedule]);
+    show();
     return save.finally(() => {
       pendingSchedules.delete(schedule.id);
       if (!undoing.has(schedule.id) && undoHistory.includes(schedule)) forgetUndo(schedule.id);
@@ -797,7 +841,7 @@ export function createWorkStore(port: PlannerPort, options: WorkStoreOptions = {
     const fields = Object.keys(body) as PatchField[];
     const before = Object.fromEntries(fields.map((f) => [f, writableValue(f, item[f])]));
     const write: WriteOp = { op: 'patch', id, revision: item.revision, patch: body };
-    const seen = () => (text ? item : projectedItem(id) ?? item);
+    const seen = () => (text ? item : itemOnItsWay(id) ?? item);
     if (base) {
       const current = seen();
       const holds = (field: PatchField, value: unknown) => sameValue(writableValue(field, current[field]), writableValue(field, value));
@@ -934,7 +978,7 @@ export function createWorkStore(port: PlannerPort, options: WorkStoreOptions = {
       }
       const restore = restoreAnchor(state.confirmed.items, id)!;
       const fromStatus = item.status;
-      return submit(id, { op: 'move', id, revision: item.revision, status, anchor }, () => projectedItem(id) ?? item, (result) => (
+      return submit(id, { op: 'move', id, revision: item.revision, status, anchor }, () => itemOnItsWay(id) ?? item, (result) => (
         result.item && result.item.revision !== item.revision
           ? { type: 'move', itemId: id, fromStatus, placed: { status, position: result.item.position, revision: result.item.revision }, restore } : null
       ), 'Moved');
@@ -945,7 +989,7 @@ export function createWorkStore(port: PlannerPort, options: WorkStoreOptions = {
     return inTurn(id, async () => {
       const item = confirmedItem(id);
       if (!item) return { status: 'failed', error: { kind: 'not_found' } };
-      return submit(id, { op: 'setArchived', id, revision: item.revision, archived }, () => projectedItem(id) ?? item, (result) => (
+      return submit(id, { op: 'setArchived', id, revision: item.revision, archived }, () => itemOnItsWay(id) ?? item, (result) => (
         result.changed.length ? { type: 'archive', itemId: id, archived } : null
       ), archived ? 'Archived' : 'Restored');
     });
@@ -983,6 +1027,7 @@ export function createWorkStore(port: PlannerPort, options: WorkStoreOptions = {
     }
     // Keep the claimed entry in place through both writes. A second shortcut must not reach an older Create.
     undoing.add(entry.id);
+    let untouched = false;
     const schedule = pendingSchedules.get(entry.id);
     return inTurn<UndoOutcome>(itemId, async () => {
       const saved = schedule && await schedule;
@@ -1012,6 +1057,7 @@ export function createWorkStore(port: PlannerPort, options: WorkStoreOptions = {
         }
         const outcome = await dispatchWrite(write);
         if (outcome.status === 'saved') return { status: 'undone' };
+        untouched = outcome.status === 'failed' && outcome.error.kind === 'unavailable';
         // An early Undo is pinned to the save reply. Only an ordinary Undo may re-check a stale swap.
         if (!saved && outcome.status === 'failed' && outcome.error.kind === 'revision_conflict' && attempt === 0) {
           set({ conflicts: state.conflicts.filter((c) => c.itemId !== action.itemId) });
@@ -1025,7 +1071,8 @@ export function createWorkStore(port: PlannerPort, options: WorkStoreOptions = {
       return { status: 'refused', message: 'Not undone: the item keeps changing; nothing was changed.' };
     }).finally(() => {
       undoing.delete(entry.id);
-      forgetUndo(entry.id);
+      // An undo the Planner never received changed nothing, so it can still be used.
+      if (!untouched) forgetUndo(entry.id);
     });
   }
 
@@ -1584,7 +1631,7 @@ export function createWorkStore(port: PlannerPort, options: WorkStoreOptions = {
       return inTurn(id, async () => {
         const item = confirmedItem(id);
         if (!item) return { status: 'failed', error: { kind: 'not_found' } };
-        return submit(id, { op: 'markReviewed', id, revision: item.revision }, () => projectedItem(id) ?? item);
+        return submit(id, { op: 'markReviewed', id, revision: item.revision }, () => itemOnItsWay(id) ?? item);
       });
     },
     updateSettings(settings: Settings): Promise<WriteOutcome<SettingsResult>> {

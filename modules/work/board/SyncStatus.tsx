@@ -1,7 +1,7 @@
 import { createContext, useContext, useSyncExternalStore, type ReactNode } from 'react';
 import { Button, InlineNotice, StateView, StatusChip, StatusIndicator, type StatusTone } from '@hq/ui';
 import {
-  awaitsSend, changedElsewhere, DURABLE_SCOPE_NOTE, formatClock, STATUS_LABEL, UNCONFIRMED_SCOPE_NOTE,
+  awaitsSend, changedElsewhere, DURABLE_SCOPE_NOTE, formatMoment, STATUS_LABEL, UNCONFIRMED_SCOPE_NOTE,
   type Item, type PatchField, type QueuedWrite, type UnconfirmedWrite, type WorkState, type WorkStore, type WriteOp,
 } from '../core';
 import { fieldWords } from '../detail/edits';
@@ -86,7 +86,7 @@ export interface SyncIndicatorModel {
  * judged from the store's own save state, and with no snapshot yet the page's full-page state speaks instead.
  */
 export function syncIndicator(state: WorkState, zone: string | undefined = zoneOf(state)): SyncIndicatorModel | null {
-  const synced = state.lastSyncedAt ? formatClock(state.lastSyncedAt, zone) : null;
+  const synced = state.lastSyncedAt ? formatMoment(state.lastSyncedAt, zone) : null;
   const { save } = state;
   if (save.kind === 'offline' || (state.load === 'unavailable' && state.confirmed !== null)) {
     // With no snapshot the page's own state carries the one Try again, so the bar only says what is true.
@@ -106,7 +106,7 @@ export function syncIndicator(state: WorkState, zone: string | undefined = zoneO
     case 'queued': return { tone: 'warning', label: `${save.count} queued`,
       detail: state.durable === 'ok' ? 'kept on this device' : 'waiting for the Planner' };
     case 'saving': return { tone: 'neutral', label: 'Saving…', busy: true };
-    case 'saved': return { tone: 'success', label: 'Saved', detail: formatClock(save.at, zone) };
+    case 'saved': return { tone: 'success', label: 'Saved', detail: formatMoment(save.at, zone) };
     default: return null;
   }
 }
@@ -308,7 +308,7 @@ export function SyncBanners({ store, state }: { store: WorkStore; state: WorkSta
   const check = useRetry(() => store.reconcile());
   // Before any snapshot the page's own unavailable view says this; the notice is for a stale, shown board.
   const offline = state.confirmed !== null && (state.save.kind === 'offline' || state.load === 'unavailable');
-  const synced = state.lastSyncedAt ? formatClock(state.lastSyncedAt, zoneOf(state)) : null;
+  const synced = state.lastSyncedAt ? formatMoment(state.lastSyncedAt, zoneOf(state)) : null;
   const stuck = stuckWrites(state);
   // Said for as long as it is true: a restart would lose these.
   const typed = useSyncExternalStore(store.typed.subscribe, store.typed.list, store.typed.list);
@@ -363,5 +363,5 @@ export function Freshness({ state }: { state: WorkState }) {
   if (state.load === 'unavailable' && !state.confirmed) return <StatusChip tone="unavailable" label="Not connected" />;
   if (!state.lastSyncedAt) return <StatusChip tone="unknown" label="Not synced yet" />;
   const offline = state.save.kind === 'offline';
-  return <StatusChip tone={offline ? 'warning' : 'success'} label={offline ? 'Stale' : 'Synced'} detail={formatClock(state.lastSyncedAt, zoneOf(state))} />;
+  return <StatusChip tone={offline ? 'warning' : 'success'} label={offline ? 'Stale' : 'Synced'} detail={formatMoment(state.lastSyncedAt, zoneOf(state))} />;
 }
