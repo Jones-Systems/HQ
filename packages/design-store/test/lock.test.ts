@@ -1,12 +1,13 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { utimesSync, writeFileSync } from 'node:fs';
+import { readFileSync, utimesSync, writeFileSync } from 'node:fs';
 import { uptime } from 'node:os';
 import { join } from 'node:path';
 import { describe, it } from 'node:test';
 import { isStoreError } from '../src/errors.ts';
 import { documentKey } from '../src/ids.ts';
 import { canonicalize } from '../src/jcs.ts';
+import { defaultBootId } from '../src/lock.ts';
 import { open, scratch, WORKSPACE } from './helpers.ts';
 
 function deadPid(): number {
@@ -42,13 +43,33 @@ describe('single-writer lock', () => {
   it('reclaims a lock from before the computer last started, although another process now has its number', async (t) => {
     const root = join(scratch(t), 'store');
     await (await open(root)).store.close();
-    const lock = join(root, 'LOCK');
     // The parent of this test is certainly running, and never opened the store.
-    writeFileSync(lock, canonicalize({ format: 'hq.design.store.lock/v1', pid: process.ppid, nonce: 'before-power-cut' }));
-    await assert.rejects(open(root), (error) => isStoreError(error, 'locked'));
-    const beforeStart = Date.now() / 1000 - uptime() - 3600;
-    utimesSync(lock, beforeStart, beforeStart);
+    writeFileSync(join(root, 'LOCK'), canonicalize({ format: 'hq.design.store.lock/v1', pid: process.ppid, nonce: 'before-power-cut', boot: 'earlier-start' }));
+    await (await open(root, { bootId: async () => 'this-start' })).store.close();
+  });
+
+  it('keeps a running writer although the clock was corrected, and whenever the start of the computer is not known', async (t) => {
+    const root = join(scratch(t), 'store');
     await (await open(root)).store.close();
+    const lock = join(root, 'LOCK');
+    const long = Date.now() / 1000 - uptime() - 3600;
+    for (const [boot, now] of [['this-start', 'this-start'], [undefined, 'this-start'], ['earlier-start', null], [null, null]] as const) {
+      const text = canonicalize({ format: 'hq.design.store.lock/v1', pid: process.ppid, nonce: 'running', ...(boot === undefined ? {} : { boot }) });
+      writeFileSync(lock, text);
+      // A clock that was slow until just now leaves a lock that looks older than the start of the computer.
+      utimesSync(lock, long, long);
+      await assert.rejects(open(root, { bootId: async () => now }), (error) => isStoreError(error, 'locked'));
+      assert.equal(readFileSync(lock, 'utf8'), text);
+    }
+  });
+
+  it('writes down which start of the computer it belongs to', async (t) => {
+    const root = join(scratch(t), 'store');
+    const { store } = await open(root);
+    const { boot } = JSON.parse(readFileSync(join(root, 'LOCK'), 'utf8')) as { boot: string | null };
+    await store.close();
+    assert.equal(boot, await defaultBootId());
+    if (process.platform === 'linux' || process.platform === 'darwin') assert.match(boot ?? '', /^[0-9A-Fa-f-]{36}$/);
   });
 
   it('rejects operations after close', async (t) => {

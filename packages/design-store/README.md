@@ -48,7 +48,8 @@ installed app.
   read-only. It takes no lock, runs no recovery and no migration, and makes no filesystem writes.
   An unknown layout or pointer format is rejected without any write.
 - **Single-writer lock.** The lock file is written in full, then hard-linked into place. A lock
-  whose process is gone, or that was written before the computer last started, is reclaimed. Read-only opens skip the lock.
+  whose process is gone, or that names an earlier start of the computer, is reclaimed. When either is
+  not certain, the lock stays. Read-only opens skip the lock.
 
 ## Use
 
