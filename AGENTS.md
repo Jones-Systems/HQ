@@ -12,6 +12,8 @@ This is a public repository. Do not copy private source, personal data, internal
 
 Use meaningful focused tests and inspect final diffs. Source completion, checked behavior, source integration and installed app are distinct. No automated PR reviewer bots. Publication of an assigned candidate is authorized; merge is held for integration-owner agreement. Record exact commits and check results. Report unknown dispatch effects without retrying them blindly.
 
+Local test load: these servers are shared. While editing, run only the affected tests (`node_modules/.bin/vitest run <paths>`). Run the full suite at most once per pull request candidate, or leave it to CI. Local Vitest takes at most 6 workers (`vitest.workers.ts`); on a quiet machine set `VITEST_MAX_WORKERS`. This limits local runs only: it changes no required check or CI discovery.
+
 ## Required checks and test placement
 
 The following fast checks are required for ordinary source merges into main or an integration base wherever these workflows are present:

@@ -43,7 +43,7 @@ function readConfig(path, checkout, cwd) {
       .replaceAll('import.meta.dirname', 'configDir')
       .replace('export default ', 'globalThis.config = '));
   const context = {
-    URL, fileURLToPath, defineConfig: value => value,
+    URL, fileURLToPath, defineConfig: value => value, localMaxWorkers: 6,
     configUrl: new URL(path, checkout).href,
     configDir: dirname(fileURLToPath(new URL(path, checkout))),
     process: { cwd: () => cwd, env: {} },
