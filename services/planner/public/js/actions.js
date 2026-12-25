@@ -97,7 +97,7 @@ export async function createItem(fields, { quiet = false } = {}) {
  * pending projection (used for drag gestures) instead of waiting silently.
  */
 export async function patchItem(item, patch, { label = 'Change', message = null, undo = true,
-  project = false, report = true } = {}) {
+  project = false, report = true, onConfirmed = null, onRejected = null } = {}) {
   const base = fresh(item);
   const inverse = Object.fromEntries(Object.keys(patch).map((k) => [k, base[k]]));
   try {
@@ -107,6 +107,8 @@ export async function patchItem(item, patch, { label = 'Change', message = null,
       body: { revision: base.revision, patch },
       label,
       project: project ? () => projectPatch(base.id, patch) : null,
+      onConfirmed,
+      onRejected,
     });
     if (undo && result.changed && result.changed.length) {
       remember(label, async () => {

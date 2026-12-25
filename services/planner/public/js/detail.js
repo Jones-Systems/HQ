@@ -1,10 +1,11 @@
 // Item detail panel. Choice fields save immediately with undo; text fields
 // save on blur/Enter (notes also after a pause) and show their own saved
 // state. If another device changed the same field, the owner's typed text is
-// kept on screen and they choose which version wins.
+// kept on screen and they choose which version wins. Typed text belongs to its
+// item and is kept, also when the panel closes, until the server confirms it.
 
-import { ApiError } from './api.js';
-import { moveItem, patchItem, setArchived } from './actions.js';
+import { ApiError, NetworkError } from './api.js';
+import { moveItem, patchItem, reportError, setArchived } from './actions.js';
 import { openDateEditor } from './date-editor.js';
 import {
   KIND_HINT, KIND_LABEL, PRECISION_LABEL, dateState, formatValue, periodBounds, relativeDays, viewerLocalTime,
@@ -24,7 +25,8 @@ const NOTES_DEBOUNCE_MS = 1200;
 let panel = null;
 let currentId = null;
 let signature = '';
-const dirty = new Map(); // field key -> unsaved text value
+const typed = new Map(); // item id -> Map(field key -> { text, over: the stored text it was typed over })
+const writes = new Map(); // item id -> its last write
 let notesTimer = null;
 let ctxRef = null;
 let historyOpen = false;
@@ -41,10 +43,9 @@ export function detailOpenId() {
 }
 
 export function closeDetailPanel() {
-  flushNotes();
+  saveTyped(currentId);
   currentId = null;
   signature = '';
-  dirty.clear();
   historyOpen = false;
   panel.hidden = true;
   panel.replaceChildren();
@@ -71,8 +72,7 @@ export function renderDetail(id, ctx) {
   }
   const sig = `${item.id}|${item.revision}|${isPending(item.id)}|${state.connection}|${state.items.length}`;
   if (id !== currentId) {
-    flushNotes();
-    dirty.clear();
+    saveTyped(currentId);
     historyOpen = false;
   } else if (sig === signature) {
     return;
@@ -111,8 +111,8 @@ function restoreFocus({ key, start, end }) {
   }
 }
 
-function setSaveState(text, kind = '') {
-  const el = panel?.querySelector('.detail-save');
+function setSaveState(id, text, kind = '') {
+  const el = id === currentId && panel.querySelector('.detail-save');
   if (!el) return;
   el.className = `detail-save ${kind}`;
   el.textContent = text;
@@ -120,95 +120,198 @@ function setSaveState(text, kind = '') {
 
 // ----------------------------------------------------------------- saving
 
-async function saveField(item, key, value, { label, undo = false, message = null } = {}) {
-  const base = getItem(item.id);
-  if (!base) return false;
-  const before = base[key];
-  if (JSON.stringify(before) === JSON.stringify(value)) {
-    dirty.delete(key);
+const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+
+/** One item's writes go out one after another, each with the revision the one before it left. */
+function inOrder(id, write) {
+  const next = (writes.get(id) ?? Promise.resolve()).then(write);
+  writes.set(id, next.catch(() => {}));
+  return next;
+}
+
+/**
+ * Save one field. `change` is the new value, or a function that makes it from the stored one as it is when the request
+ * goes out; such an edit fits any version, so only a plain value asks when another device changed the same field.
+ */
+function saveField(item, key, change, options) {
+  return inOrder(item.id, () => send(item.id, key, change, options));
+}
+
+async function send(id, key, change, options, first = null) {
+  const { label, undo = false, message = null, onConfirmed = null, onFailed = null, asks = null } = options;
+  const item = getItem(id);
+  if (!item) return false;
+  const edit = typeof change === 'function';
+  if (first && (asks ? asks(item) : !edit && !same(item[key], first[key]))) {
+    if (!asks) askWhich(id, label, () => saveField(item, key, change, { label }));
+    return false;
+  }
+  const value = edit ? change(item[key]) : change;
+  if (same(item[key], value)) {
+    onConfirmed?.();
     return true;
   }
-  setSaveState('Saving…', 'is-saving');
+  setSaveState(id, 'Saving…', 'is-saving');
+  let unanswered = false;
   try {
-    await patchItem(base, { [key]: value }, { label, undo, message, report: false });
-    dirty.delete(key);
-    setSaveState('Saved', 'is-saved');
+    await patchItem(item, { [key]: value }, {
+      label, undo, message, report: false, onConfirmed, onRejected: () => { if (unanswered) onFailed?.(); },
+    });
+    if (hasUnsaved(id)) setSaveState(id, 'Unsaved', 'is-dirty');
+    else setSaveState(id, 'Saved', 'is-saved');
     return true;
   } catch (err) {
-    if (err instanceof ApiError && err.code === 'revision_conflict') {
-      const latest = getItem(item.id);
-      // Untouched elsewhere: the conflict was another field, so re-apply ours.
-      if (latest && JSON.stringify(latest[key]) === JSON.stringify(before)) {
-        try {
-          await patchItem(latest, { [key]: value }, { label, undo, message, report: false });
-          dirty.delete(key);
-          setSaveState('Saved', 'is-saved');
-          return true;
-        } catch (err2) {
-          return failed(err2, label);
-        }
-      }
-      showConflict(item, key, value, label);
-      return false;
+    // Perhaps only another field changed: look at the latest version once more.
+    if (err instanceof ApiError && err.code === 'revision_conflict' && !first) {
+      return send(id, key, change, options, item);
     }
-    return failed(err, label);
+    unanswered = err instanceof NetworkError;
+    if (!unanswered) onFailed?.();
+    setSaveState(id, unanswered ? 'Not confirmed yet' : 'Not saved', 'is-error');
+    reportError(err, label);
+    return false;
   }
 }
 
-function failed(err, label) {
-  const detail = err.payload?.errors?.map((e) => e.message).join(' ') || err.message;
-  setSaveState('Not saved', 'is-error');
-  toast(`${label}: not saved`, { kind: 'error', detail });
-  return false;
-}
-
-function showConflict(item, key, mine, label) {
-  dirty.set(key, typeof mine === 'string' ? mine : JSON.stringify(mine));
-  setSaveState('Changed elsewhere', 'is-error');
+/** Another device changed what the person was changing: they choose. */
+function askWhich(id, label, keepMine, useTheirs = () => {}) {
+  if (id !== currentId) {
+    toast(`${label}: changed elsewhere`, { kind: 'error', detail: 'This item was edited on another device or tab. Open it to see the latest version.' });
+    return;
+  }
+  setSaveState(id, 'Changed elsewhere', 'is-error');
   const host = panel.querySelector('.detail-conflict');
-  if (!host) return;
+  const choose = (choice) => async () => {
+    host.hidden = true;
+    await choice();
+    if (id !== currentId) return;
+    signature = '';
+    renderDetail(id, ctxRef);
+  };
   host.hidden = false;
+  host.dataset.about = '';
   host.replaceChildren(
     h('div', { class: 'conflict-text' }, icon('alert', { size: 16 }),
       h('span', { text: `${label} was changed on another device. Your version is still shown.` })),
     h('div', { class: 'conflict-actions' },
-      button('Keep mine', {
-        kind: 'primary', onClick: async () => {
-          host.hidden = true;
-          await saveField(item, key, mine, { label });
-          signature = '';
-          renderDetail(item.id, ctxRef);
-        },
-      }),
-      button('Use theirs', {
-        onClick: () => {
-          host.hidden = true;
-          dirty.delete(key);
-          signature = '';
-          renderDetail(item.id, ctxRef);
-        },
-      })));
+      button('Keep mine', { kind: 'primary', onClick: choose(keepMine) }),
+      button('Use theirs', { onClick: choose(useTheirs) })));
 }
 
-function flushNotes() {
-  if (notesTimer) {
-    clearTimeout(notesTimer);
-    notesTimer = null;
-    const item = currentId && getItem(currentId);
-    if (item && dirty.has('notes')) saveField(item, 'notes', dirty.get('notes'), { label: 'Notes' });
-  }
+// ------------------------------------------------------------- typed text
+
+const TEXT_LABEL = { title: 'Title', area: 'Area', notes: 'Notes' };
+const isStep = (key) => key.startsWith('step:');
+/** False for the boxes that add something new; they start empty. */
+const isStored = (key) => key in TEXT_LABEL || isStep(key);
+const cleaned = (key, text) => (key === 'notes' ? text : text.trim());
+
+function typedIn(id) {
+  if (!typed.has(id)) typed.set(id, new Map());
+  return typed.get(id);
+}
+
+function storedText(item, key) {
+  if (isStep(key)) return item.next_steps.find((s) => `step:${s.id}` === key)?.text ?? '';
+  return isStored(key) ? item[key] ?? '' : key === 'ref-kind' ? 'url' : '';
+}
+
+const shownText = (item, key) => typedIn(item.id).get(key)?.text ?? storedText(item, key);
+
+function keepTyped(item, key, text) {
+  const texts = typedIn(item.id);
+  texts.set(key, { text, over: texts.has(key) ? texts.get(key).over : storedText(getItem(item.id) ?? item, key) });
+  if (isStored(key)) setSaveState(item.id, 'Unsaved', 'is-dirty');
+}
+
+/** Stored fields of the item whose typed text the server does not have. */
+function unsavedKeys(item) {
+  return [...typedIn(item.id)].filter(([key, entry]) => isStored(key) && cleaned(key, entry.text) !== storedText(item, key)).map(([key]) => key);
+}
+
+function hasUnsaved(id) {
+  const item = getItem(id);
+  return Boolean(item) && unsavedKeys(item).length > 0;
+}
+
+const changedElsewhere = (item, key) => {
+  const entry = typedIn(item.id).get(key);
+  const stored = storedText(item, key);
+  return Boolean(entry) && stored !== entry.over && stored !== cleaned(key, entry.text);
+};
+
+function askAboutText(id, key) {
+  const texts = typedIn(id);
+  const host = id === currentId && panel.querySelector('.detail-conflict');
+  // Already asking: the buttons stay, because the person may be pressing one of them.
+  if (host && !host.hidden && host.dataset.about === key) return;
+  askWhich(id, isStep(key) ? 'Next step' : TEXT_LABEL[key], () => {
+    const item = getItem(id);
+    if (item && texts.has(key)) texts.set(key, { text: texts.get(key).text, over: storedText(item, key) });
+    return saveText(id, key);
+  }, () => texts.delete(key));
+  if (host) host.dataset.about = key;
+}
+
+/** Save what is typed in one field by the time its turn comes; the text is kept until the server confirms it. */
+function saveText(id, key) {
+  return inOrder(id, async () => {
+    const item = getItem(id);
+    const texts = typedIn(id);
+    const sent = texts.get(key);
+    if (!item || !sent) return true;
+    const value = cleaned(key, sent.text);
+    if (value === storedText(item, key)) {
+      texts.delete(key);
+      if (!hasUnsaved(id)) setSaveState(id, 'All changes saved');
+      return true;
+    }
+    if (changedElsewhere(item, key)) {
+      askAboutText(id, key);
+      return false;
+    }
+    const step = (s) => `step:${s.id}` === key;
+    const change = !isStep(key) ? value || (key === 'area' ? null : '') : (steps) => {
+      if (!value) return steps.filter((s) => !step(s));
+      // Removed on another device, and the person chose to keep it.
+      if (!steps.some(step)) return [...steps, { text: value, done: false }];
+      return steps.map((s) => (step(s) ? { ...s, text: value } : s));
+    };
+    return send(id, isStep(key) ? 'next_steps' : key, change, {
+      label: isStep(key) ? 'Next step' : TEXT_LABEL[key],
+      undo: key === 'area',
+      asks: (latest) => changedElsewhere(latest, key) && (askAboutText(id, key), true),
+      onConfirmed: (result) => {
+        if (texts.get(key) === sent) texts.delete(key);
+        // More was typed meanwhile, now over what the server has just stored (it may tidy the text).
+        else if (texts.has(key)) texts.set(key, { text: texts.get(key).text, over: storedText(result?.item ?? getItem(id), key) });
+      },
+    });
+  });
+}
+
+/** Leaving an item saves what is still typed in it. */
+function saveTyped(id) {
+  clearTimeout(notesTimer);
+  notesTimer = null;
+  const item = id && getItem(id);
+  if (!item) return;
+  // An empty title cannot be saved, so the stored one stays.
+  if (typedIn(id).has('title') && !shownText(item, 'title').trim()) typedIn(id).delete('title');
+  for (const key of unsavedKeys(item)) saveText(id, key);
 }
 
 // ------------------------------------------------------------------ build
 
 function build(item, ctx) {
   const offline = state.connection === 'offline';
+  const unsaved = hasUnsaved(item.id);
   const root = h('div', { class: 'detail-inner' });
 
   // Header
   const head = h('header', { class: 'detail-head' },
     button('Close details', { icon: 'x', iconOnly: true, kind: 'ghost', onClick: () => ctx.closeItem(), attrs: { 'data-detail-close': '', dataset: { field: 'close' } } }),
-    h('span', { class: ['detail-save', isPending(item.id) && 'is-saving'], role: 'status', text: isPending(item.id) ? 'Saving…' : offline ? 'Offline — read only' : 'All changes saved' }),
+    h('span', { class: ['detail-save', isPending(item.id) ? 'is-saving' : !offline && unsaved && 'is-dirty'], role: 'status', text: isPending(item.id) ? 'Saving…' : offline ? 'Offline — read only' : unsaved ? 'Unsaved' : 'All changes saved' }),
     h('div', { class: 'detail-head-actions' },
       button('More actions', { icon: 'more', iconOnly: true, kind: 'ghost', onClick: (e) => moreMenu(item, e.currentTarget), attrs: { dataset: { field: 'more' } } })));
   root.append(head);
@@ -220,7 +323,7 @@ function build(item, ctx) {
   if (item.archived_at) {
     scroll.append(h('div', { class: 'banner banner-muted' }, icon('archive', { size: 16 }),
       h('span', { text: 'Archived. Hidden from the board, calendar and glance.' }),
-      button('Restore', { kind: 'subtle', onClick: () => setArchived(item, false).catch(() => {}) })));
+      button('Restore', { kind: 'subtle', onClick: () => inOrder(item.id, () => setArchived(item, false)).catch(() => {}) })));
   }
   if (item.is_example) {
     scroll.append(h('div', { class: 'banner banner-example' }, icon('sparkle', { size: 16 }),
@@ -230,24 +333,23 @@ function build(item, ctx) {
   // Title
   const title = h('textarea', {
     class: 'detail-title', rows: 1, maxLength: 200, 'aria-label': 'Title', disabled: offline,
-    dataset: { field: 'title' }, value: dirty.get('title') ?? item.title, enterkeyhint: 'done',
+    dataset: { field: 'title' }, value: shownText(item, 'title'), enterkeyhint: 'done',
   });
   autosize(title);
-  title.addEventListener('input', () => { dirty.set('title', title.value); autosize(title); setSaveState('Unsaved', 'is-dirty'); });
+  title.addEventListener('input', () => { keepTyped(item, 'title', title.value); autosize(title); });
   title.addEventListener('keydown', (e) => {
     if (e.key === 'Enter') { e.preventDefault(); title.blur(); }
-    if (e.key === 'Escape' && dirty.has('title')) { e.stopPropagation(); dirty.delete('title'); title.value = item.title; setSaveState('All changes saved'); }
+    if (e.key === 'Escape' && typedIn(item.id).has('title')) { e.stopPropagation(); typedIn(item.id).delete('title'); title.value = item.title; if (!hasUnsaved(item.id)) setSaveState(item.id, 'All changes saved'); }
   });
   title.addEventListener('blur', () => {
-    if (!dirty.has('title')) return;
-    const value = title.value.trim();
-    if (!value) {
+    if (!typedIn(item.id).has('title')) return;
+    if (!title.value.trim()) {
       toast('A title is required.', { kind: 'error' });
       title.value = item.title;
-      dirty.delete('title');
+      typedIn(item.id).delete('title');
       return;
     }
-    saveField(item, 'title', value, { label: 'Title' });
+    saveText(item.id, 'title');
   });
   scroll.append(h('div', { class: 'detail-title-row' }, h('span', { class: 'detail-kind' }, icon(KINDS.find((k) => k.id === item.kind)?.icon || 'idea', { size: 20 })), title));
 
@@ -260,7 +362,7 @@ function build(item, ctx) {
     statusRow.append(h('button', {
       type: 'button', 'aria-pressed': String(on), disabled: offline, dataset: { field: `status:${s.id}` },
       class: ['status-option', `st-${s.id}`, on && 'is-selected'], title: s.hint,
-      on: { click: () => { if (!on) moveItem(getItem(item.id), s.id, { place: 'top' }).catch(() => {}); } },
+      on: { click: () => { if (!on) inOrder(item.id, () => moveItem(item, s.id, { place: 'top' })).catch(() => {}); } },
     }, h('span', { class: 'st-dot', 'aria-hidden': 'true' }), s.label));
   }
   scroll.append(group('Status', statusRow));
@@ -272,12 +374,14 @@ function build(item, ctx) {
   props.append(prop('Priority', choice('priority', PRIORITIES, item, offline)));
   const area = h('input', {
     type: 'text', class: 'input', maxLength: 40, list: 'area-options', disabled: offline, placeholder: 'e.g. Home, Health, Work',
-    dataset: { field: 'area' }, value: dirty.get('area') ?? (item.area || ''), 'aria-label': 'Area', autocomplete: 'off',
+    dataset: { field: 'area' }, value: shownText(item, 'area'), 'aria-label': 'Area', autocomplete: 'off',
   });
   ensureAreaList();
-  area.addEventListener('input', () => { dirty.set('area', area.value); });
+  area.addEventListener('input', () => keepTyped(item, 'area', area.value));
   area.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); area.blur(); } });
-  area.addEventListener('change', () => saveField(item, 'area', area.value.trim() || null, { label: 'Area', undo: true }));
+  area.addEventListener('change', () => saveText(item.id, 'area'));
+  // After a re-render the browser sees no change to this new box, so leaving it saves too.
+  area.addEventListener('blur', () => saveText(item.id, 'area'));
   props.append(prop('Area', area));
   scroll.append(props);
 
@@ -320,20 +424,16 @@ function build(item, ctx) {
   // Notes
   const notes = h('textarea', {
     class: 'input notes', rows: 5, maxLength: 20000, disabled: offline, placeholder: 'Background, ideas, links in prose…',
-    dataset: { field: 'notes' }, value: dirty.get('notes') ?? item.notes, 'aria-label': 'Notes',
+    dataset: { field: 'notes' }, value: shownText(item, 'notes'), 'aria-label': 'Notes',
   });
   autosize(notes, 120);
   notes.addEventListener('input', () => {
-    dirty.set('notes', notes.value);
+    keepTyped(item, 'notes', notes.value);
     autosize(notes, 120);
-    setSaveState('Unsaved', 'is-dirty');
     clearTimeout(notesTimer);
-    notesTimer = setTimeout(() => {
-      notesTimer = null;
-      if (dirty.has('notes')) saveField(getItem(item.id) || item, 'notes', dirty.get('notes'), { label: 'Notes' });
-    }, NOTES_DEBOUNCE_MS);
+    notesTimer = setTimeout(() => saveText(item.id, 'notes'), NOTES_DEBOUNCE_MS);
   });
-  notes.addEventListener('blur', () => flushNotes());
+  notes.addEventListener('blur', () => { clearTimeout(notesTimer); saveText(item.id, 'notes'); });
   scroll.append(h('section', { class: 'detail-section' }, sectionHead('Notes', 'note'), notes));
 
   // References
@@ -357,6 +457,8 @@ function build(item, ctx) {
 
   root.append(scroll);
   panel.replaceChildren(root);
+  const asking = unsavedKeys(item).find((key) => changedElsewhere(item, key));
+  if (asking && !offline) askAboutText(item.id, asking);
 }
 
 function ensureAreaList() {
@@ -419,27 +521,20 @@ function stepsSection(item, offline) {
       type: 'checkbox', checked: step.done, disabled: offline, 'aria-label': `Done: ${step.text}`, dataset: { field: `step-done:${step.id}` },
       on: {
         change: () => {
-          const steps = getItem(item.id).next_steps.map((s) => (s.id === step.id ? { ...s, done: check.checked } : s));
-          saveField(item, 'next_steps', steps, { label: 'Next step' });
+          const done = check.checked;
+          saveField(item, 'next_steps', (steps) => steps.map((s) => (s.id === step.id ? { ...s, done } : s)), { label: 'Next step' });
         },
       },
     });
     const text = h('input', {
-      type: 'text', class: ['step-text', step.done && 'is-done'], value: dirty.get(key) ?? step.text, maxLength: 300,
+      type: 'text', class: ['step-text', step.done && 'is-done'], value: shownText(item, key), maxLength: 300,
       disabled: offline, dataset: { field: key }, 'aria-label': `Step ${index + 1}`,
     });
-    text.addEventListener('input', () => dirty.set(key, text.value));
+    text.addEventListener('input', () => keepTyped(item, key, text.value));
     text.addEventListener('keydown', (e) => {
       if (e.key === 'Enter') { e.preventDefault(); text.blur(); }
     });
-    text.addEventListener('blur', () => {
-      if (!dirty.has(key)) return;
-      const value = text.value.trim();
-      dirty.delete(key);
-      const current = getItem(item.id).next_steps;
-      const steps = value ? current.map((s) => (s.id === step.id ? { ...s, text: value } : s)) : current.filter((s) => s.id !== step.id);
-      saveField(item, 'next_steps', steps, { label: 'Next step' });
-    });
+    text.addEventListener('blur', () => saveText(item.id, key));
     const handle = h('span', { class: 'step-grip', title: 'Drag to reorder, or Alt+↑/↓', 'aria-hidden': 'true' }, icon('grip', { size: 14 }));
     const li = h('li', {
       class: 'step', dataset: { stepId: step.id, ...(offline ? {} : { dragType: 'step', id: item.id }) },
@@ -447,8 +542,8 @@ function stepsSection(item, offline) {
     button('Remove step', {
       icon: 'x', iconOnly: true, kind: 'ghost', disabled: offline,
       onClick: () => {
-        const steps = getItem(item.id).next_steps.filter((s) => s.id !== step.id);
-        saveField(item, 'next_steps', steps, { label: 'Remove step', undo: true, message: 'Step removed.' });
+        typedIn(item.id).delete(key);
+        saveField(item, 'next_steps', (steps) => steps.filter((s) => s.id !== step.id), { label: 'Remove step', undo: true, message: 'Step removed.' });
       },
     }));
     text.addEventListener('keydown', (e) => {
@@ -461,32 +556,47 @@ function stepsSection(item, offline) {
   sec.append(list);
   const add = h('input', {
     type: 'text', class: 'input', maxLength: 300, placeholder: 'Add a next step and press Enter', disabled: offline,
-    dataset: { field: 'new-step' }, value: dirty.get('new-step') ?? '', 'aria-label': 'New next step',
+    dataset: { field: 'new-step' }, value: shownText(item, 'new-step'), 'aria-label': 'New next step',
   });
-  add.addEventListener('input', () => dirty.set('new-step', add.value));
-  add.addEventListener('keydown', async (e) => {
+  add.addEventListener('input', () => keepTyped(item, 'new-step', add.value));
+  add.addEventListener('keydown', (e) => {
     if (e.key !== 'Enter') return;
     e.preventDefault();
     const value = add.value.trim();
     if (!value) return;
-    const steps = [...getItem(item.id).next_steps, { text: value, done: false }];
-    dirty.delete('new-step');
-    add.value = '';
-    const ok = await saveField(item, 'next_steps', steps, { label: 'Next step' });
-    if (!ok) { add.value = value; dirty.set('new-step', value); }
+    saveField(item, 'next_steps', (steps) => [...steps, { text: value, done: false }], { label: 'Next step', onFailed: takeDrafts(item, ['new-step']) });
   });
   sec.append(add);
   return sec;
 }
 
+/** Empties boxes that add something new; the returned function puts the text back, unless something new is typed there. */
+function takeDrafts(item, keys) {
+  const texts = typedIn(item.id);
+  const taken = keys.map((key) => [key, texts.get(key)]);
+  const show = (key, text) => {
+    const el = item.id === currentId && panel.querySelector(`[data-field="${CSS.escape(key)}"]`);
+    if (el) el.value = text;
+  };
+  for (const key of keys) { texts.delete(key); show(key, storedText(item, key)); }
+  return () => {
+    if (keys.some((key) => texts.get(key)?.text)) return;
+    for (const [key, entry] of taken) if (entry) { texts.set(key, entry); show(key, entry.text); }
+  };
+}
+
 async function reorderStep(item, stepId, delta) {
-  const steps = [...getItem(item.id).next_steps];
-  const i = steps.findIndex((s) => s.id === stepId);
-  const j = i + delta;
-  if (i < 0 || j < 0 || j >= steps.length) return;
-  [steps[i], steps[j]] = [steps[j], steps[i]];
-  await saveField(item, 'next_steps', steps, { label: 'Reorder steps', undo: true, message: 'Steps reordered.' });
-  announce(`Step moved to position ${j + 1}.`);
+  let position = 0;
+  const ok = await saveField(item, 'next_steps', (steps) => {
+    const i = steps.findIndex((s) => s.id === stepId);
+    const to = i + delta;
+    if (i < 0 || to < 0 || to >= steps.length) return steps;
+    position = to + 1;
+    const next = [...steps];
+    [next[i], next[to]] = [next[to], next[i]];
+    return next;
+  }, { label: 'Reorder steps', undo: true, message: 'Steps reordered.' });
+  if (ok && position) announce(`Step moved to position ${position}.`);
 }
 
 let stepIndicator = null;
@@ -524,13 +634,15 @@ registerDragType('step', {
     const item = getItem(payload.id);
     if (!item) return;
     const moving = source.dataset.stepId;
-    const steps = item.next_steps.filter((s) => s.id !== moving);
-    const order = target.rows.map((r) => r.dataset.stepId);
-    const beforeId = order[target.index];
-    const insertAt = beforeId ? steps.findIndex((s) => s.id === beforeId) : steps.length;
-    steps.splice(insertAt, 0, item.next_steps.find((s) => s.id === moving));
-    if (steps.map((s) => s.id).join() === item.next_steps.map((s) => s.id).join()) return;
-    saveField(item, 'next_steps', steps, { label: 'Reorder steps', undo: true, message: 'Steps reordered.' });
+    const beforeId = target.rows[target.index]?.dataset.stepId;
+    saveField(item, 'next_steps', (steps) => {
+      const step = steps.find((s) => s.id === moving);
+      if (!step) return steps;
+      const next = steps.filter((s) => s.id !== moving);
+      const before = next.findIndex((s) => s.id === beforeId);
+      next.splice(before < 0 ? next.length : before, 0, step);
+      return next;
+    }, { label: 'Reorder steps', undo: true, message: 'Steps reordered.' });
   },
 });
 
@@ -552,24 +664,27 @@ function referencesSection(item, offline) {
       ref.url && ref.url !== ref.label ? refHost(ref.url) : '',
       button('Remove reference', {
         icon: 'x', iconOnly: true, kind: 'ghost', disabled: offline,
-        onClick: () => saveField(item, 'references', getItem(item.id).references.filter((r) => r.id !== ref.id), { label: 'Remove reference', undo: true, message: 'Reference removed.' }),
+        onClick: () => saveField(item, 'references', (refs) => refs.filter((r) => r.id !== ref.id), { label: 'Remove reference', undo: true, message: 'Reference removed.' }),
       })));
   }
   sec.append(list);
-  const kind = selectControl(REFERENCE_KINDS, 'url');
+  const kind = selectControl(REFERENCE_KINDS, shownText(item, 'ref-kind'));
   kind.setAttribute('aria-label', 'Reference kind');
-  const label = h('input', { type: 'text', class: 'input', placeholder: 'Label', maxLength: 200, 'aria-label': 'Reference label', disabled: offline });
-  const url = h('input', { type: 'url', class: 'input', placeholder: 'https://… (optional)', maxLength: 2000, 'aria-label': 'Reference link', disabled: offline, inputmode: 'url' });
+  const label = h('input', { type: 'text', class: 'input', placeholder: 'Label', maxLength: 200, 'aria-label': 'Reference label', disabled: offline, dataset: { field: 'ref-label' }, value: shownText(item, 'ref-label') });
+  const url = h('input', { type: 'url', class: 'input', placeholder: 'https://… (optional)', maxLength: 2000, 'aria-label': 'Reference link', disabled: offline, inputmode: 'url', dataset: { field: 'ref-url' }, value: shownText(item, 'ref-url') });
+  kind.dataset.field = 'ref-kind';
+  kind.addEventListener('change', () => keepTyped(item, 'ref-kind', kind.value));
+  label.addEventListener('input', () => keepTyped(item, 'ref-label', label.value));
+  url.addEventListener('input', () => keepTyped(item, 'ref-url', url.value));
   const add = button('Add', {
     icon: 'plus', kind: 'subtle', disabled: offline,
-    onClick: async () => {
+    onClick: () => {
       const l = label.value.trim();
       const u = url.value.trim();
       if (!l && !u) { label.focus(); return; }
       if (u && !/^https?:\/\//i.test(u)) { toast('Links must start with http:// or https://', { kind: 'error' }); url.focus(); return; }
-      const refs = [...getItem(item.id).references, { kind: kind.value, label: l || u, url: u }];
-      const ok = await saveField(item, 'references', refs, { label: 'Reference' });
-      if (ok) { label.value = ''; url.value = ''; }
+      const added = { kind: kind.value, label: l || u, url: u };
+      saveField(item, 'references', (refs) => [...refs, added], { label: 'Reference', onFailed: takeDrafts(item, ['ref-kind', 'ref-label', 'ref-url']) });
     },
   });
   sec.append(h('div', { class: 'ref-form' }, kind, label, url, add));
@@ -648,12 +763,12 @@ function moreMenu(item, anchor) {
       { label: 'Add date…', icon: 'calendar', disabled: state.connection === 'offline', onSelect: () => openDateEditor({ item: getItem(item.id) }) },
       { separator: true },
       latest.archived_at
-        ? { label: 'Restore from archive', icon: 'restore', onSelect: () => setArchived(getItem(item.id), false).catch(() => {}) }
+        ? { label: 'Restore from archive', icon: 'restore', onSelect: () => inOrder(item.id, () => setArchived(item, false)).catch(() => {}) }
         : {
           label: 'Archive', icon: 'archive', disabled: state.connection === 'offline',
           onSelect: async () => {
             try {
-              await setArchived(getItem(item.id), true);
+              await inOrder(item.id, () => setArchived(item, true));
               ctxRef.closeItem();
             } catch { /* reported */ }
           },
