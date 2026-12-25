@@ -1,5 +1,5 @@
 import {
-  checkDraft, draftFields, FEATURE_HQ_REFERENCES, isDirty, portErrorNotice, SLOT_MESSAGES, workspaceSnapshot,
+  isDirty, portErrorNotice, sameStoredFields, SLOT_MESSAGES, workspaceSnapshot,
   type Draft, type DraftEditor, type DraftFields, type PortError, type SaveAttempt, type SocialSession, type SocialWorkspacePort,
 } from '../core';
 import type { SaveState } from '@hq/ui';
@@ -46,14 +46,6 @@ export function saveStateOf(editor: DraftEditor): SaveState {
   if (editor.status === 'error') return editor.error?.kind === 'unknown' ? 'unknown' : 'failed';
   if (editor.status === 'conflict') return 'failed';
   return isDirty(editor) ? 'unsaved' : 'saved';
-}
-
-export function sameStoredFields(draft: Draft, fields: DraftFields, features: readonly string[]): boolean {
-  const checked = checkDraft(fields, { features });
-  if (!checked.ok) return false;
-  const actual = checkDraft(draftFields(draft), { features });
-  return actual.ok && JSON.stringify(actual.value.fields) === JSON.stringify(checked.value.fields)
-    && (!features.includes(FEATURE_HQ_REFERENCES) || JSON.stringify(draft.links ?? []) === JSON.stringify(checked.value.links ?? []));
 }
 
 export type Reconciliation =

@@ -431,6 +431,16 @@ describe('Social draft reference transport', () => {
     }
   });
 
+  it('passes a request ID with a new draft or brand only', () => {
+    const request_id = 'a'.repeat(32);
+    expect(JSON.parse(encodeSocial('addBrand', { name: 'Example', request_id })!.body!)).toEqual({ name: 'Example', request_id });
+    for (const wrong of ['', null, 'A'.repeat(32), 'a'.repeat(33)]) expect(encodeSocial('addBrand', { name: 'Example', request_id: wrong })).toBeNull();
+    expect(JSON.parse(encodeSocial('saveContent', { ...draft, request_id })!.body!)).toEqual({ ...draft, request_id });
+    for (const wrong of [{ request_id: '' }, { request_id: null }, { request_id: 'A'.repeat(32) }, { request_id: 'a'.repeat(33) }, { request_id, id: 'draft12', version: 1 }]) {
+      expect(encodeSocial('saveContent', { ...draft, ...wrong })).toBeNull();
+    }
+  });
+
   it('uses the existing envelope contract for every domain and optional provenance', () => {
     for (const domain of ['design', 'social', 'work', 'wiki']) {
       const { sourceRevision: _revision, workspaceId: _workspace, ...minimal } = reference();

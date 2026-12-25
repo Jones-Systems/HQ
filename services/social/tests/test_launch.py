@@ -94,7 +94,7 @@ class ReadyLine(Launched):
         port = int(READY.match(line)['port'])
         status, body = get(port)
         self.assertEqual(status, 200)
-        self.assertEqual(json.loads(body)['features'], ['hq-editorial-timebox-v1', 'hq-references-v1', 'hq-brand-project-v1', 'hq-sources-v1'])
+        self.assertEqual(json.loads(body)['features'], ['hq-editorial-timebox-v1', 'hq-references-v1', 'hq-brand-project-v1', 'hq-sources-v1', 'hq-request-id-v1'])
         self.assertNotEqual(READY.match(line_two)['port'], str(port))
 
     def test_the_default_host_is_loopback_and_localhost_is_accepted(self):

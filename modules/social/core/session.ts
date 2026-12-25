@@ -1,5 +1,6 @@
 import { useSyncExternalStore } from 'react';
-import { portErrorOf, type Draft, type DraftFields, type PortError, type SaveDraft, type SocialWorkspacePort, type WorkspaceSnapshot } from './port';
+import { FEATURE_HQ_REQUEST_ID, FEATURE_HQ_REFERENCES, hasFeature, PortFailure, portErrorOf, type Draft, type DraftFields, type PortError, type SaveDraft, type SocialWorkspacePort, type WorkspaceSnapshot } from './port';
+import { checkDraft } from './validate';
 
 /**
  * Social UI state that must survive the shell remounting the module on every domain switch
@@ -22,6 +23,8 @@ export interface SaveAttempt {
   readonly base: Draft | null;
   /** The drafts already in the library when it was sent. None of them can be what it made. */
   readonly known: readonly string[];
+  /** Sent with a new draft or copy when the service recognises a repeated save, so repeating it cannot make a second one. */
+  readonly requestId?: string;
 }
 
 export interface DraftEditor {
@@ -41,6 +44,9 @@ export interface SocialSessionState {
   readonly view: Readonly<Record<string, unknown>>;
 }
 
+/** 32 lowercase hex digits, the form a service with `FEATURE_HQ_REQUEST_ID` accepts. */
+export const newRequestId = (): string => crypto.randomUUID().replaceAll('-', '');
+
 const INITIAL: SocialSessionState = { workspace: { status: 'idle' }, editors: {}, view: {} };
 
 export function draftFields(draft: Draft): DraftFields {
@@ -53,6 +59,15 @@ export function isDirty(editor: DraftEditor): boolean {
   return JSON.stringify(editor.fields) !== JSON.stringify(draftFields(editor.base));
 }
 
+/** Whether a stored draft holds exactly these fields, compared as the service stores them. */
+export function sameStoredFields(draft: Draft, fields: DraftFields, features: readonly string[]): boolean {
+  const checked = checkDraft(fields, { features });
+  if (!checked.ok) return false;
+  const actual = checkDraft(draftFields(draft), { features });
+  return actual.ok && JSON.stringify(actual.value.fields) === JSON.stringify(checked.value.fields)
+    && (!features.includes(FEATURE_HQ_REFERENCES) || JSON.stringify(draft.links ?? []) === JSON.stringify(checked.value.links ?? []));
+}
+
 /** The newest snapshot held, fresh or stale; check `load.status` before calling it current. */
 export function workspaceSnapshot(load: WorkspaceLoad): WorkspaceSnapshot | undefined {
   return load.status === 'ready' ? load.snapshot : load.status === 'idle' ? undefined : load.last;
@@ -63,6 +78,11 @@ function withDraft(snapshot: WorkspaceSnapshot, saved: Draft): WorkspaceSnapshot
   const held = snapshot.content.find((draft) => draft.id === saved.id);
   if (held && held.version >= saved.version) return snapshot;
   return { ...snapshot, content: [saved, ...snapshot.content.filter((draft) => draft.id !== saved.id)] };
+}
+
+/** The lost save of a new draft or copy whose request ID the service recognises, so saving again cannot make a second one. */
+export function repeatable(editor: DraftEditor, snapshot: WorkspaceSnapshot | undefined): SaveAttempt | undefined {
+  return snapshot && hasFeature(snapshot, FEATURE_HQ_REQUEST_ID) ? editor.attempts?.find((attempt) => attempt.requestId) : undefined;
 }
 
 export class SocialSession {
@@ -162,14 +182,26 @@ export class SocialSession {
   adoptSaved(key: string, saved: Draft, sent: DraftFields, target = key): boolean {
     const editor = this.state.editors[key];
     if (!editor || editor.status === 'saving') return false;
-    const there = target === key ? undefined : this.state.editors[target];
-    if (there && (there.status !== 'editing' || isDirty(there))) return false;
+    if (target !== key && this.hasEdits(target)) return false;
     const fields: Record<string, unknown> = { ...draftFields(saved) };
     for (const field of new Set([...Object.keys(sent), ...Object.keys(editor.fields)]) as Set<keyof DraftFields>) {
       if (JSON.stringify(editor.fields[field]) !== JSON.stringify(sent[field])) fields[field] = editor.fields[field];
     }
     this.setEditor(target, { base: saved, fields: fields as unknown as DraftFields, status: 'editing' });
     return true;
+  }
+
+  /** Moves an editor, with its text and state, to the key of the draft it now rests on, unless other edits are open there. */
+  moveEditor(key: string, target: string): boolean {
+    const editor = this.state.editors[key];
+    if (!editor || editor.status === 'saving' || this.hasEdits(target)) return false;
+    this.setEditor(target, editor);
+    return true;
+  }
+
+  private hasEdits(key: string): boolean {
+    const editor = this.state.editors[key];
+    return !!editor && (editor.status !== 'editing' || isDirty(editor));
   }
 
   /**
@@ -189,19 +221,38 @@ export class SocialSession {
     return latest;
   }
 
+  /**
+   * Saves the text as it is now; text from an earlier save is never sent again. A new draft or copy whose reply was lost
+   * keeps its request ID, so the service answers with the one draft an earlier try made, if any. Text that draft does not
+   * hold yet is then saved onto its version 1, so a change made to it elsewhere is a conflict.
+   */
   private async save(port: SocialWorkspacePort, key: string, editor: DraftEditor, request: SaveDraft, kind: SaveAttempt['kind']): Promise<Draft | null> {
-    const known = workspaceSnapshot(this.state.workspace)?.content.map((draft) => draft.id) ?? [];
+    const snapshot = workspaceSnapshot(this.state.workspace);
+    const recognised = kind !== 'update' && !!snapshot && hasFeature(snapshot, FEATURE_HQ_REQUEST_ID);
+    const lost = recognised ? repeatable(editor, snapshot) : undefined;
+    const requestId = recognised ? lost?.requestId ?? newRequestId() : undefined;
+    const known = lost?.known ?? snapshot?.content.map((draft) => draft.id) ?? [];
     this.setEditor(key, { ...editor, status: 'saving' });
     try {
-      const saved = await port.saveDraft(request);
-      this.setEditor(key, { base: saved, fields: draftFields(saved), status: 'editing' });
+      const saved = await port.saveDraft(requestId ? { ...editor.fields, request_id: requestId } : request);
+      // A claimed successful save must echo the links; only a repeated one may answer with a draft saved from earlier text.
+      if (!lost && editor.fields.links && snapshot && hasFeature(snapshot, FEATURE_HQ_REFERENCES)
+        && JSON.stringify(saved.links ?? []) !== JSON.stringify(editor.fields.links)) {
+        throw new PortFailure({ kind: 'unknown', attemptedAt: new Date().toISOString() });
+      }
       this.replaceDraft(saved);
+      const changedSince = editor.attempts?.some((attempt) => attempt.requestId && JSON.stringify(attempt.fields) !== JSON.stringify(editor.fields));
+      if (lost && changedSince && !sameStoredFields(saved, editor.fields, snapshot!.features)) {
+        this.setEditor(key, { base: { ...saved, version: 1 }, fields: editor.fields, status: 'editing' });
+        return await this.saveEditor(port, key);
+      }
+      this.setEditor(key, { base: saved, fields: draftFields(saved), status: 'editing' });
       return saved;
     } catch (reason) {
       const error = portErrorOf(reason) ?? { kind: 'unknown', attemptedAt: new Date().toISOString() };
       this.setEditor(key, {
         ...editor, status: error.kind === 'conflict' ? 'conflict' : 'error', error,
-        ...(error.kind === 'unknown' ? { attempts: [...(editor.attempts ?? []), { kind, fields: editor.fields, base: editor.base, known }] } : {}),
+        ...(error.kind === 'unknown' ? { attempts: [...(editor.attempts ?? []), { kind, fields: editor.fields, base: editor.base, known, ...(requestId ? { requestId } : {}) }] } : {}),
       });
       return null;
     }

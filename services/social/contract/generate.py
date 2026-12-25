@@ -157,6 +157,12 @@ def capture():
         call('19-method-not-allowed', 'DELETE', '/api/content', status=405)
         call('20-route-not-found', 'GET', '/api/missing', status=404)
         call('21-workspace', 'GET', '/api/workspace')
+        repeated = {'title': 'Only once', 'request_id': 'a' * 32}
+        call('22-draft-create-with-request-id', 'POST', '/api/content', repeated, status=201)
+        call('23-draft-create-asked-again', 'POST', '/api/content', repeated, status=201)
+        repeated = {'name': 'Only once', 'request_id': 'a' * 32}
+        call('24-brand-create-with-request-id', 'POST', '/api/brands', repeated, status=201)
+        call('25-brand-create-asked-again', 'POST', '/api/brands', repeated, status=201)
     return exchanges
 
 

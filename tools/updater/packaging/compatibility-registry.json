@@ -89,7 +89,7 @@
         "apps/desktop/electron/service-config.ts",
         "packages/contracts/src/services.ts"
       ],
-      "sha256": "99616e53c12f40f2f53e26b00001c110d66a26e0602520908ec958852265fba7"
+      "sha256": "fa7e1574b37fe778720e3f46c51b5466ce4376fa2375f0adc61717622eb173c8"
     },
     {
       "id": "renderer-storage",

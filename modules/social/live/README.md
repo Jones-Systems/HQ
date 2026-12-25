@@ -24,7 +24,7 @@ An address change applies after HQ reloads. Fixture and live sessions never mix,
 | --- | --- | --- | --- |
 | `snapshot()` | content | `GET /api/workspace` | Brands, drafts, the latest 200 runs without output, tools and `features`. |
 | `saveDraft(draft)` | content | `POST /api/content` | Versioned. A stale version is `conflict`, never a silent overwrite. |
-| `addBrand(name)` | content | `POST /api/brands` | |
+| `addBrand(name, requestId?)` | content | `POST /api/brands` | |
 | `example(tool)` | read | `GET /api/sample/<tool>` | |
 | `run(id)` | read | `GET /api/runs/<id>` | Includes `output` once the run has finished. |
 | `submitRun(tool, input, isExample)` | **execution** | `POST /api/runs` | The only execution-class call. Call it only from an explicit **Run** action. |
@@ -42,6 +42,7 @@ Two vocabularies are in play. The port's **call classes** (`content`, `read`, `e
 | `hq-editorial-timebox-v1` | `Draft.planning_slot` (timed planning) | Client delivered; Fieldnotes serves it |
 | `hq-references-v1` | `Draft.links` (draft links). The adapter sends `links` only when the last snapshot advertised this. | Client delivered. The desktop transport accepts links through PR #166, which this branch carries. Fieldnotes support is in an open pull request. |
 | `hq-brand-project-v1` | `Brand.project_id` is shown, and the project-mismatch banner can compare it. There is **no write path yet**. | Display only |
+| `hq-request-id-v1` | `request_id` on a new draft or brand. The adapter sends it only when the last snapshot advertised this. After a lost reply, HQ asks again with the same ID and the service returns the one draft or brand it made; HQ sends the text as it is now and saves it onto that draft if the draft holds earlier text. Without it, HQ looks in the workspace first and warns that saving a draft again could make a second one. | Client delivered; `services/social` serves it |
 | `hq-sources-v1` | Supplied-data source registry | *Planned* (WS-X); `iface.extensions.001` |
 | `hq-publishing-simulator-v1` | Account connection and publishing as a local simulator, default off | *Planned* (WS-X); `iface.extensions.001` |
 
