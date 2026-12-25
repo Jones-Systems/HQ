@@ -2307,7 +2307,7 @@
    ],
    "states": [
     "Sample or missing setup, rejected saved address, unavailable bridge and a busy check have separate messages. Check connection reads once and keeps the saved address",
-    "Change address validates the origin before saving. Invalid input stays editable. A rejected save warns that the service is unavailable this session. Reload after saving"
+    "Change address validates the origin before saving. Invalid input stays editable. A refused or failed save changes nothing. A changed address waits for the next start of HQ: until then a bar on the row says that HQ uses and checks the previous one, and that unsent edits stay with it"
    ],
    "keyboard": [
     "disclosure: Escape closes and returns focus to its button"

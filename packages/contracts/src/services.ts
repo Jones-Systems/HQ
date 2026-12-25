@@ -33,7 +33,8 @@ export interface SocialServiceParams {
   readonly submitRun: { readonly tool: string; readonly input: Record<string, unknown>; readonly is_example: boolean; readonly source_ids?: readonly string[] };
 }
 export interface SocialServiceTransport {
-  call<R extends SocialServiceRoute>(route: R, params: SocialServiceParams[R]): Promise<ServiceResponse>;
+  /** `binding` comes from `ServiceConfigStatus`: main sends the request only while that address is in use. */
+  call<R extends SocialServiceRoute>(route: R, params: SocialServiceParams[R], binding?: string): Promise<ServiceResponse>;
 }
 
 export const WORK_SERVICE_ROUTES = ['state', 'version', 'item', 'history', 'create', 'patch', 'move', 'archive', 'restore', 'reviewed', 'settings', 'replay', 'export'] as const;
@@ -56,7 +57,8 @@ export interface WorkServiceParams {
 }
 export type WorkMutationCall = { [R in WorkMutationRoute]: { readonly route: R; readonly params: WorkServiceParams[R] } }[WorkMutationRoute];
 export interface WorkServiceTransport {
-  call<R extends WorkServiceRoute>(route: R, params: WorkServiceParams[R]): Promise<ServiceResponse>;
+  /** `binding`: see `SocialServiceTransport`. */
+  call<R extends WorkServiceRoute>(route: R, params: WorkServiceParams[R], binding?: string): Promise<ServiceResponse>;
 }
 
 export const WORK_LOCAL_ROUTES = ['load', 'save'] as const;
@@ -112,7 +114,8 @@ export interface DesignServiceTransport {
 }
 export type ServiceDomain = 'social' | 'work';
 export interface ServiceConfigInput { readonly domain: ServiceDomain; readonly baseUrl: string }
-export interface ServiceConfigStatus { readonly configured: boolean; readonly policy: 'ok' | 'rejected'; readonly transport: 'https' | 'loopback-http' | null }
+/** The address in use. `binding` names it without saying what it is; `restart` says a different one is saved for the next start of HQ. */
+export interface ServiceConfigStatus { readonly configured: boolean; readonly policy: 'ok' | 'rejected'; readonly transport: 'https' | 'loopback-http' | null; readonly binding?: string; readonly restart?: true }
 export interface ServiceConfigTransport {
   set(input: ServiceConfigInput): Promise<ServiceConfigStatus>;
   status(domain: ServiceDomain): Promise<ServiceConfigStatus>;

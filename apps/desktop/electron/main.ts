@@ -179,8 +179,8 @@ if (ownsInstance) app.whenReady().then(async () => {
     return result.canceled ? null : result.filePaths[0] ?? null;
   }));
   handleDomain(CHANNELS.wiki, wikiIpcHandler(authorized, wiki));
-  handleDomain(CHANNELS.social, (event, route: unknown, params: unknown) => authorized(event) ? services.social(route, params) : { ok: false, kind: 'unavailable' });
-  handleDomain(CHANNELS.work, (event, route: unknown, params: unknown) => authorized(event) ? (route === 'export' ? exportWork(params) : services.work(route, params)) : { ok: false, kind: 'unavailable' });
+  handleDomain(CHANNELS.social, (event, route: unknown, params: unknown, binding: unknown) => authorized(event) ? services.social(route, params, binding) : { ok: false, kind: 'unavailable' });
+  handleDomain(CHANNELS.work, (event, route: unknown, params: unknown, binding: unknown) => authorized(event) ? (route === 'export' ? exportWork(params, binding) : services.work(route, params, binding)) : { ok: false, kind: 'unavailable' });
   handleDomain(CHANNELS.workLocal, (event, route: unknown, params: unknown) => authorized(event) ? workLocal.call(route, params) : { ok: false, kind: 'unavailable' });
   handleDomain(CHANNELS.design, async (event, route: unknown, params: unknown) => {
     if (!authorized(event) || typeof route !== 'string') return { ok: false, kind: 'unavailable' };
