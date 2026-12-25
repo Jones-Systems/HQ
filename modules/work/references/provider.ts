@@ -34,12 +34,14 @@ export function createWorkReferenceProvider(
       // A provider cannot inspect another project's store to infer whether an item moved.
       if (envelope.projectId !== projectId) return { status: 'unknown', observedAt: observedAt(), targetProjectId: projectId };
       try {
+        // A live read, so it is stamped here: `snapshot.observedAt` is the Planner's clock, and the shell refuses an
+        // observation that looks stale or from the future by its own.
         const snapshot = await reader.snapshot();
         const item = snapshot.items.find((candidate) => candidate.id === envelope.entityId);
         if (!item) return { status: 'missing', observedAt: observedAt() };
         return {
           status: item.archived_at ? 'archived' : envelope.sourceRevision !== undefined && envelope.sourceRevision !== String(item.revision) ? 'changed' : 'available',
-          observedAt: snapshot.observedAt, latestTitle: item.title, latestRevision: String(item.revision),
+          observedAt: observedAt(), latestTitle: item.title, latestRevision: String(item.revision),
           targetProjectId: projectId, destination: `item/${item.id}`,
         };
       } catch { return { status: 'unavailable', observedAt: observedAt() }; }
