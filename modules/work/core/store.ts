@@ -655,12 +655,27 @@ export function createWorkStore(port: PlannerPort, options: WorkStoreOptions = {
     }
   }
 
+  /** The moves that wait for their turn, each with the place where the user saw the card when they made it. */
+  const waitingMoves = new Set<{ id: string; seen: Place | undefined }>();
+
+  /** The user made the later moves of this item over a write that has now landed: they saw it where that left it. */
+  function placeAfter(write: WriteOp, before: Item | undefined, result: WriteResult | SettingsResult, queueId?: string) {
+    if (!before || !('item' in result) || !result.item) return;
+    const { id, status, position, revision } = result.item;
+    const follows = (seen: Place) => write.op === 'move' || !movedSince(seen, before);
+    for (const move of waitingMoves) if (move.id === id && move.seen && follows(move.seen)) move.seen = { status, position, revision };
+    const at = state.queued.findIndex((q) => q.queueId === queueId);
+    if (at >= 0) set({ queued: state.queued.map((q, i) => (i > at && q.write.op === 'move' && q.write.id === id && follows(q.base as Item)
+      ? { ...q, base: { ...q.base as Item, status, position, revision } } : q)) });
+  }
+
   /**
    * Sends one write through the ordinary first-send path. With `keep` (what the user saw), a send that fails
    * `unavailable` (known not delivered) is queued instead of failing; typed text waits where it is kept, and is not sent
    * at all once the person has changed it.
    */
   async function dispatchWrite<R extends WriteResult | SettingsResult = WriteResult>(write: WriteOp, onSaved?: (result: WriteResult) => UndoAction | null, label?: string, keep?: Item | Settings | 'typed'): Promise<WriteOutcome<R>> {
+    const before = 'id' in write ? confirmedItem(write.id) : undefined;
     if (slot) await ensureRestored();
     const requestId = nextRequestId();
     const base = keep && keep !== 'typed' ? keep : 'id' in write ? confirmedItem(write.id) : undefined;
@@ -678,6 +693,7 @@ export function createWorkStore(port: PlannerPort, options: WorkStoreOptions = {
       savedAt = stamp();
       answered(savedAt);
       accept(write, result, { pending: state.pending.filter((p) => p.requestId !== requestId), conflicts: state.conflicts.filter((c) => c.itemId !== targetOf(write)) });
+      placeAfter(write, before, result);
       if (!('replayed' in result)) return { status: 'saved', result };
       const action = onSaved?.(result) ?? null;
       if (!action) return { status: 'saved', result };
@@ -935,19 +951,31 @@ export function createWorkStore(port: PlannerPort, options: WorkStoreOptions = {
     set({});
   }
 
-  /** Discards what was typed since the field was last left. Text already on its way is not taken back. */
+  /**
+   * Discards what was typed since the field was last left. Text already on its way is not taken back, and while the
+   * field is shown as changed elsewhere, the text is kept until the person chooses.
+   */
   function revertText(id: string, field: TextField): void {
     const entry = typed.get(id, field);
-    if (!entry) return;
+    if (!entry || changedElsewhere(state, entry)) return;
     const left = entry.asked ?? textOnItsWay(state, id, field).at(-1) ?? entry.kept;
     if (left === undefined) discardText(id, field);
     else typed.put({ ...entry, text: left });
   }
 
   function moveItem(id: string, status: Status, anchor: Anchor): Promise<WriteOutcome> {
+    const made: { id: string; seen: Place | undefined } = { id, seen: confirmedItem(id) };
+    waitingMoves.add(made);
     return inTurn(id, async () => {
+      waitingMoves.delete(made);
       const item = confirmedItem(id);
       if (!item || !state.confirmed) return { status: 'failed', error: { kind: 'not_found' } };
+      if (made.seen && movedSince(made.seen, item)) {
+        // As when the Planner refuses it: someone else has moved the card since.
+        const error: PlannerError = { kind: 'revision_conflict', current: item };
+        applyError({ op: 'move', id, revision: made.seen.revision, status, anchor }, nextRequestId(), error, heard);
+        return { status: 'failed', error };
+      }
       const restore = restoreAnchor(state.confirmed.items, id)!;
       const fromStatus = item.status;
       return submit(id, { op: 'move', id, revision: item.revision, status, anchor }, () => itemOnItsWay(id) ?? item, (result) => (
@@ -1293,14 +1321,6 @@ export function createWorkStore(port: PlannerPort, options: WorkStoreOptions = {
     finish(entry.queueId, { status: 'failed', error });
   }
 
-  /** The user made the later queued moves of this item over a write that has now landed: they saw it where that left it. */
-  function placeAfter(queueId: string, write: WriteOp, before: Item | undefined, { item }: WriteResult) {
-    const at = state.queued.findIndex((q) => q.queueId === queueId);
-    if (!item || !before) return;
-    const { status, position, revision } = item;
-    set({ queued: state.queued.map((q, i) => (i > at && q.write.op === 'move' && q.write.id === item.id && (write.op === 'move' || !movedSince(q.base as Item, before))
-      ? { ...q, base: { ...q.base as Item, status, position, revision } } : q)) });
-  }
 
   /** Sends the head entry of its target through the ordinary path, once its compare and swap passes. */
   async function sendHead(queueId: string): Promise<FlushStep> {
@@ -1375,7 +1395,7 @@ export function createWorkStore(port: PlannerPort, options: WorkStoreOptions = {
       answered(savedAt);
       try {
         accept(write, result, { conflicts: state.conflicts.filter((c) => c.itemId !== targetOf(write)) });
-        if ('item' in result) placeAfter(queueId, write, before, result);
+        placeAfter(write, before, result, queueId);
       } finally {
         // The write is confirmed whatever happens to the local view: it is never left `sending`.
         removeEntry(queueId);
