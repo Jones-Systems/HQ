@@ -9,6 +9,7 @@ import type { Feedback } from '../board/feedback';
 import { DRAFT_LABEL, draftScopeNote, useDrafts, type DraftStore } from './drafts';
 import { ChipPicker } from '../detail/ChipPicker';
 import { landCapture } from './landing';
+import { nextTitle } from './next-title';
 import { suggestDate } from './suggest';
 import { WorkReviewContext } from '../references/review';
 import { checkReview, confirmsReview, reviewAvailability, type ReviewCapture } from './review';
@@ -147,9 +148,8 @@ function CaptureEditor({ open, onClose, store, state, feedback, drafts, initialS
         return;
       }
       if (outcome.status === 'saved' && status === 'inbox') landCapture(from, title.trim());
-      // Only what was sent is cleared. A title typed instead of it or on behind it meanwhile stays, with the dialog open.
-      const typed = titleRef.current?.value ?? '';
-      const next = typed.startsWith(title) ? typed.slice(title.length).trimStart() : typed;
+      // Only what was sent is cleared. The next title stays, with the dialog open.
+      const next = nextTitle(titleRef.current?.value ?? '', title);
       if (next) {
         onConsumed?.();
         setTitle(next);

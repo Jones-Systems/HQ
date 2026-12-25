@@ -1,7 +1,7 @@
 import { forwardRef, useEffect, useId, useRef, type FormEvent } from 'react';
 import { Button, StatusChip } from '@hq/ui';
 import { reportWrite } from '../board';
-import { DRAFT_LABEL, draftScopeNote, useDrafts, landCapture, suggestDate } from '../capture';
+import { DRAFT_LABEL, draftScopeNote, useDrafts, landCapture, nextTitle, suggestDate } from '../capture';
 import { DATE_KIND_LABEL, DEFAULT_SETTINGS, formatValue, LIMITS, plannerToday, type NewItemFields, type WorkState } from '../core';
 import { PlusIcon } from './icons';
 import { useWorkUi, type WorkSession } from './session';
@@ -75,9 +75,9 @@ export const ToolbarCapture = forwardRef<HTMLInputElement, ToolbarCaptureProps>(
       reportWrite(feedback, outcome, `Captured “${sent.trim()}” to Inbox`);
       if (outcome.status === 'failed') return;
       if (outcome.status === 'saved') landCapture(from, sent.trim());
-      // Only what was sent is cleared. A title typed on behind it while the create was in flight stays, as the next one.
+      // Only what was sent is cleared. The next title stays.
       const current = ui.getState().capture;
-      const text = current.text.startsWith(sent) ? current.text.slice(sent.length).trimStart() : current.text;
+      const text = nextTitle(current.text, sent);
       const date = current.date === capture.date ? null : current.date;
       ui.setCapture({ ...(text || !date ? { text, date } : {}), unavailable: false, error: null });
     } finally {
