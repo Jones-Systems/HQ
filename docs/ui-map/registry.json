@@ -13594,7 +13594,7 @@
    ],
    "states": [
     "Filters opens a row for Search, Kind, Horizon and Area. The count stays visible while closed. Values persist in the Work session. Clear one or all. Planner settings and unsupported list IDs omit filters",
-    "Enter captures a title to Inbox. A date suggestion needs Add date. Calendar and Weekly plan can prefill the date chip",
+    "Enter captures a title to Inbox. A title typed on behind it while that one is saving stays in the field as the next title, without its date. A date suggestion needs Add date. Calendar and Weekly plan can prefill the date chip",
     "Status or date… expands the current title and exact date when idle. The toolbar keeps the draft across navigation and shows Planner errors",
     "When a press leaves the focused capture field, its help can keep its space through release so the card or filter target stays still"
    ],

@@ -75,10 +75,11 @@ export const ToolbarCapture = forwardRef<HTMLInputElement, ToolbarCaptureProps>(
       reportWrite(feedback, outcome, `Captured “${sent.trim()}” to Inbox`);
       if (outcome.status === 'failed') return;
       if (outcome.status === 'saved') landCapture(from, sent.trim());
-      // Text typed while the create was in flight stays; only what was sent is cleared.
+      // Only what was sent is cleared. A title typed on behind it while the create was in flight stays, as the next one.
       const current = ui.getState().capture;
-      ui.setCapture(current.text === sent && current.date === capture.date
-        ? { text: '', date: null, unavailable: false, error: null } : { unavailable: false, error: null });
+      const text = current.text.startsWith(sent) ? current.text.slice(sent.length).trimStart() : current.text;
+      const date = current.date === capture.date ? null : current.date;
+      ui.setCapture({ ...(text || !date ? { text, date } : {}), unavailable: false, error: null });
     } finally {
       ui.setCapture({ sending: false });
     }
