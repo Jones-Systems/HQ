@@ -216,9 +216,10 @@ async function open(field: Field, { windows = 1, old }: { windows?: 1 | 2; old?:
       /** The typing pause that saves notes by itself. */
       pause() { if (field === 'notes' && typed !== found) ask(); },
       async escape() {
-        const [was, kept] = [typed, store.typed.stored().length];
+        const [was, kept, asks] = [typed, store.typed.stored().length, button('Keep mine')];
         fireEvent.keyDown(input(), { key: 'Escape' });
         await settle();
+        if (asks && input().value !== was) faults.push(`Escape dropped “${was}”, which HQ said it keeps until the person chooses`);
         // What was typed since the field was last left is dropped; text already on its way stays.
         const shown = input().value;
         if (kept && store.typed.stored().length === kept) { typed = shown; if (left !== typed) left = null; } else settled(was);
@@ -328,6 +329,19 @@ async function open(field: Field, { windows = 1, old }: { windows?: 1 | 2; old?:
 }
 
 describe('typed text stays until the Planner confirms it or the person discards it', () => {
+  it('Escape does not drop the text that Changed elsewhere says is kept', async () => {
+    const h = await open('title');
+    await h.type('mine');
+    await h.phone({ title: 'theirs' });
+    await h.leave();
+    expect(h.button('Keep mine')).toBeTruthy();
+    await h.escape();
+    expect(h.shown()).toBe('mine');
+    h.verify();
+    await h.keepMine();
+    expect(h.stored().title).toBe('mine');
+  });
+
   it('the original text typed back while a Check is running is saved, not dropped', async () => {
     const h = await open('notes');
     h.fail('lose');
