@@ -271,8 +271,7 @@ a native dialog. Exact reply keys are `imports`, `pick`, `export`, `held`:
 - `pick`: `enabled` when a picker is injected, otherwise `disabled`.
 - `export`: `enabled` when the store advertises export on AND a save function is injected; otherwise `disabled`.
 - `held`: exactly these entries, in this order, each with `status: 'held'`:
-  `generation-sources / external-access-held`, `component-runner / native-qualification-pending`,
-  `jones-code-live-send / live-effects-held` (feature / reason).
+  `component-runner / native-qualification-pending`, `jones-code-live-send / live-effects-held` (feature / reason).
 
 The renderer validates this closed vocabulary, exact record keys and all states, and returns a frozen
 copy. Malformed/lost replies are `unavailable`; valid refusals retain typed classification. Context:

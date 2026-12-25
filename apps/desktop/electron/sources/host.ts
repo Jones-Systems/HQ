@@ -7,7 +7,6 @@ import { jsonStore, type JsonStore } from '../jones-code/storage.js';
 import { boundedResponse, type FetchPort } from '../jones-code/wire.js';
 import { hash } from '../jones-code/receiver.js';
 import { keys, record } from '../services.js';
-import type { GenerationConsumer } from './generations/index.js';
 import { boundedRegistry, galleryBase, MAX_ACTIVE, MAX_REGISTRY_BYTES, mergeSnapshot, restoreRegistry, withoutInventory, type Source, type State } from './registry.js';
 export interface RegistryMappers {
   gallery(input: { manifestBytes: Uint8Array; files: Record<string, Uint8Array>; baseUrl: string; complete: boolean }, context: unknown): Promise<CatalogSnapshot>;
@@ -35,9 +34,7 @@ export function createSourceHost(options: {
   catalog: { call(route: unknown, params: unknown, purpose?: 'inventory'): Promise<DesignStorageResult<unknown>> };
   jones: { projects(hostId?: string): Promise<unknown>; environment(hostId?: string): Promise<{ hostId: string; fingerprint: string }> };
   store?: JsonStore<State>; mappers?: () => Promise<RegistryMappers>; fetch?: FetchPort;
-  generations?: GenerationConsumer;
 }) {
-  const generations = options.generations;
   const store = options.store ?? jsonStore<State>(join(options.userData, 'sources'), 'registry.json');
   let state: State | undefined, serial = Promise.resolve();
   const exclusive = <T>(fn: () => Promise<T>): Promise<T> => { const next = serial.then(fn); serial = next.then(() => {}, () => {}); return next; };
@@ -131,12 +128,6 @@ export function createSourceHost(options: {
       lastSuccessAt: snapshot.observedAt, detail: snapshot.complete ? undefined : 'Partial inventory. Refresh to check for more projects.' });
   }
   return {
-    ...(generations ? { generations: {
-      refresh: () => generations.refresh(),
-      current: () => generations.current(),
-      manifest: () => generations.manifest(),
-      readBlob: (path: string) => generations.readFile(path),
-    } } : {}),
     async call(route: unknown, raw: unknown): Promise<SourceResult<unknown>> {
       if (!record(raw) || typeof route !== 'string') return { ok: false, kind: 'invalid' };
       const p = raw;

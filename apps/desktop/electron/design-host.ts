@@ -50,7 +50,6 @@ export const DESIGN_BLOB_CAP = 16 * 1024 * 1024;
 const disabled = () => ({ ok: false as const, kind: 'unavailable' as const, reason: 'disabled' as const });
 /** Features this build holds back. Fixed: they are owner-held or await qualification, so nothing switches them on at runtime. */
 export const DESIGN_HELD_FEATURES = Object.freeze([
-  Object.freeze({ feature: 'generation-sources', status: 'held', reason: 'external-access-held' }),
   Object.freeze({ feature: 'component-runner', status: 'held', reason: 'native-qualification-pending' }),
   Object.freeze({ feature: 'jones-code-live-send', status: 'held', reason: 'live-effects-held' }),
 ] as const);
