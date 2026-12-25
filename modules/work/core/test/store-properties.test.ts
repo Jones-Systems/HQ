@@ -142,6 +142,8 @@ async function runSequence(seed: number, coverage: Coverage) {
   for (const title of SEEDED) await device.create({ title, status: 'next' }, deviceRid());
 
   let store!: WorkStore;
+  /** The revision each card got when another device last moved it. */
+  const movedElsewhere = new Map<string, number>();
   const failures: string[] = [];
   const net = courier(device, control, {
     beforeApply(method, args) {
@@ -161,8 +163,8 @@ async function runSequence(seed: number, coverage: Coverage) {
             failures.push(`queued patch ${requestId} overwrote ${field}: Planner had ${JSON.stringify(before)}, the user saw ${JSON.stringify((base as unknown as Record<string, unknown>)[field])}`);
           }
         }
-      } else if (current.status !== base.status && current.status !== args[2]) {
-        failures.push(`queued move ${requestId} overwrote status ${current.status} (the user saw ${base.status})`);
+      } else if ((current.status !== base.status || current.position !== base.position) && (movedElsewhere.get(current.id) ?? 0) > base.revision) {
+        failures.push(`queued move ${requestId} took a card from ${current.status} ${current.position}, where another device had put it (the user saw ${base.status} ${base.position})`);
       }
     },
     delivered(method, value) {
@@ -393,7 +395,8 @@ async function runSequence(seed: number, coverage: Coverage) {
         if (roll < 0.5) await device.patch(item.id, item.revision, patchFor(item.id, DEVICE_TITLES) as ItemPatch, deviceRid());
         else if (roll < 0.8) {
           const status = r.pick(STATUS_IDS);
-          await device.move(item.id, item.revision, status, { place: r.chance(0.5) ? 'top' : 'bottom' }, deviceRid());
+          const { item: moved } = await device.move(item.id, item.revision, status, { place: r.chance(0.5) ? 'top' : 'bottom' }, deviceRid());
+          movedElsewhere.set(item.id, moved!.revision);
         } else await device.setArchived(item.id, item.revision, !item.archived_at, deviceRid());
         coverage.hit('device_write');
         break;

@@ -129,7 +129,7 @@ function feedbackInput(item: WorkToast, canUndo: boolean, handlers: Handlers): T
   }
   if (item.tone === 'danger') return { ...base, tone: 'danger', duration: Infinity };
   // A refused or failed write stays until it is dismissed, so what was kept is never missed.
-  if (item.tone === 'warning') return { ...base, tone: 'warning', duration: Infinity };
+  if (item.tone === 'warning') return { ...base, tone: 'warning', duration: Infinity, ...(item.action ? { action: item.action } : {}) };
   return {
     ...base,
     tone: item.undoId === undefined ? 'info' : 'success',

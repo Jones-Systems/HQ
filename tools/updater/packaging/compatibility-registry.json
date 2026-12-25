@@ -138,7 +138,7 @@
         "modules/work/live/wire.ts",
         "packages/contracts/src/index.ts"
       ],
-      "sha256": "38aeec0a4a56a0a869fe405a8ba9d681e8a887a849d29839aefd18e6e0852afc"
+      "sha256": "8eb5d05bb329c5bbdd5011d5299ef3ce7dba396f7aa36d0e9b857732011ba46f"
     }
   ],
   "nonProfileSources": [

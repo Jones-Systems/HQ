@@ -104,3 +104,10 @@ describe('HQ desktop IPC channel inventory', () => {
     }
   });
 });
+
+it('hands the address a Work or Social call was made for on to the code that refuses another one', () => {
+  // `binding` is optional there, for callers that have none, so dropping it here would go unnoticed otherwise.
+  const main = real('main.ts');
+  for (const call of ['services.social(route, params, binding)', 'services.work(route, params, binding)', 'exportWork(params, binding)']) expect(main).toContain(call);
+  expect(main.match(/\b(?:services\.social|services\.work|exportWork)\(/gu)).toHaveLength(3);
+});

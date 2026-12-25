@@ -42,6 +42,8 @@ export interface DurableSlot {
   /** Requests a save and resolves once one holding the latest entries has settled, whether it succeeded or not. */
   settle(): Promise<void>;
   status(): DurableStatus;
+  /** A change has not reached this device yet. */
+  saving(): boolean;
   onStatus(listener: () => void): () => void;
 }
 
@@ -274,6 +276,7 @@ function createHub(persistence: WorkPersistence, now: () => Date): Hub {
         },
         settle: save,
         status: () => status,
+        saving: () => saving,
         onStatus(listener) {
           listeners.add(listener);
           return () => void listeners.delete(listener);
@@ -364,7 +367,7 @@ function textOf(writes: readonly unknown[], typed: readonly TypedText[]): TypedT
       const at = found.findIndex((other) => other.itemId === itemId && other.field === field);
       const text = shownText(patch[field]);
       const base = at >= 0 ? found[at]!.base : validItem(entry.base) ? shownText((entry.base as Values)[field]) : null;
-      found.splice(at >= 0 ? at : found.length, at >= 0 ? 1 : 0, { itemId, field, text, base, ...(entry.state === 'queued' ? { asked: text } : {}) });
+      found.splice(at >= 0 ? at : found.length, at >= 0 ? 1 : 0, { itemId, field, text, base });
     }
   }
   return [...typed, ...found];
@@ -390,8 +393,8 @@ function withoutText(entry: QueuedWrite): QueuedWrite[] {
 /** Text whose base is missing or damaged is still the person's text. */
 function readTyped(value: unknown): TypedText | null {
   if (!isRecord(value) || !isText(value.itemId) || !oneOf(value.field, TEXT_FIELDS) || typeof value.text !== 'string') return null;
-  const { itemId, field, text, base, asked } = value;
-  return { itemId, field, text, base: typeof base === 'string' ? base : null, ...(typeof asked === 'string' ? { asked } : {}) };
+  const { itemId, field, text, base } = value;
+  return { itemId, field, text, base: typeof base === 'string' ? base : null };
 }
 
 function validAnchor(value: unknown): boolean {
@@ -425,6 +428,10 @@ function validSettings(value: unknown): value is Settings {
 
 const validItem = (value: unknown): boolean => isRecord(value) && isText(value.id) && isCount(value.revision) && typeof value.title === 'string' && typeof value.status === 'string';
 
+/** What a write was made over: its own item, or the settings. */
+const validBase = (write: QueuedWrite['write'], base: unknown): boolean => (write.op === 'updateSettings' ? validSettings(base)
+  : validItem(base) && 'id' in write && (base as { id: string }).id === write.id);
+
 const ERROR_KINDS = ['invalid', 'revision_conflict', 'order_conflict', 'request_id_reused', 'not_found', 'unavailable', 'unknown'] as const;
 
 function readQueued(value: unknown): QueuedWrite | null {
@@ -432,10 +439,9 @@ function readQueued(value: unknown): QueuedWrite | null {
   const write = readWrite(value.write, false);
   if (!write || write.op === 'create') return null;
   if (!isText(value.queueId) || !isText(value.requestId) || !isText(value.queuedAt)) return null;
-  if (!oneOf(value.state, ['queued', 'sending', 'conflict', 'rejected'] as const)) return null;
-  const base = value.base;
-  if (write.op === 'updateSettings' ? !validSettings(base) : !(validItem(base) && (base as { id: string }).id === write.id)) return null;
-  const entry: QueuedWrite = { queueId: value.queueId, requestId: value.requestId, write, base: base as QueuedWrite['base'], queuedAt: value.queuedAt, state: value.state };
+  if (!oneOf(value.state, ['queued', 'kept', 'sending', 'conflict', 'rejected'] as const)) return null;
+  if (!validBase(write, value.base)) return null;
+  const entry: QueuedWrite = { queueId: value.queueId, requestId: value.requestId, write, base: value.base as QueuedWrite['base'], queuedAt: value.queuedAt, state: value.state };
   if (value.state === 'conflict') {
     const { conflict } = value;
     if (!isRecord(conflict) || !isStrings(conflict.fields)) return null;
@@ -456,9 +462,11 @@ function readUnconfirmed(value: unknown): DurableUnconfirmed | null {
   const write = readWrite(value.write, true);
   if (!write || !isText(value.requestId) || !isText(value.attemptedAt) || !isCount(value.baseVersion)) return null;
   if (!oneOf(value.state, ['unconfirmed', 'awaiting_decision', 'held'] as const) || !isStrings(value.possiblySavedIds)) return null;
+  // One that cannot be read is as good as none: the person is asked.
+  const base = validBase(write, value.base) ? { base: value.base as QueuedWrite['base'] } : {};
   const entry: DurableUnconfirmed = {
     requestId: value.requestId, write, attemptedAt: value.attemptedAt, baseVersion: value.baseVersion, state: value.state,
-    possiblySavedIds: value.possiblySavedIds, intent: readIntent(value.intent, value.requestId),
+    possiblySavedIds: value.possiblySavedIds, intent: readIntent(value.intent, value.requestId), ...base,
   };
   const { recovery } = value;
   if (recovery !== undefined) {

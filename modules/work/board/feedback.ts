@@ -20,6 +20,8 @@ export interface WorkToast {
   tone: 'info' | 'warning' | 'danger' | 'unknown';
   /** The core undo entry this toast can consume. Its Undo shows only while the entry is still on the stack. */
   undoId?: string;
+  /** What else the user can do about it. */
+  action?: { label: string; onAction(): void };
 }
 
 export type Feedback = ReturnType<typeof createFeedback>;

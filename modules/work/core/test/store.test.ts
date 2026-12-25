@@ -381,6 +381,36 @@ describe('undo (RW-7, RW-8)', () => {
     expect(await store.undo()).toEqual({ status: 'refused', message: 'Not undone: Status was changed again since; the newer value was kept.' });
   });
 
+  it('refuses to undo a move after someone else gave the card another place in the same column, also when only the refusal tells', async () => {
+    for (const read of [true, false]) {
+      const { store, byTitle, device, otherRid, control } = await setup();
+      for (const title of ['A', 'B']) await store.move(byTitle(title).id, 'active', { place: 'bottom' });
+      const a = byTitle('A');
+      await store.move(a.id, 'active', { place: 'bottom' });
+      await device.move(a.id, a.revision + 1, 'active', { place: 'top' }, otherRid());
+      await device.create({ title: 'D', status: 'active' }, otherRid());
+      if (read) await store.load();
+      expect(await store.undo()).toEqual({ status: 'refused', message: 'Not undone: Place was changed again since; the newer value was kept.' });
+      const order = control.stored().filter(({ status }) => status === 'active').sort((x, y) => x.position - y.position).map(({ title }) => title);
+      expect(order).toEqual(['D', 'A', 'B']);
+    }
+  });
+
+  it('undoes a move whose card was edited, or whose neighbours moved', async () => {
+    const { store, byTitle, device, otherRid, control } = await setup();
+    const a = byTitle('A');
+    const now = () => control.stored().find(({ id }) => id === a.id)!;
+    const moved = await store.move(a.id, 'active', { place: 'top' });
+    await device.create({ title: 'D', status: 'active' }, otherRid());
+    await store.load();
+    expect(await store.undoEntry(moved.status === 'saved' ? moved.undoId! : '')).toEqual({ status: 'undone' });
+    expect(now().status).toBe('next');
+    await store.move(a.id, 'active', { place: 'top' });
+    await device.patch(a.id, now().revision, { notes: 'theirs' }, otherRid());
+    expect(await store.undo()).toEqual({ status: 'undone' });
+    expect(now()).toMatchObject({ status: 'next', notes: 'theirs' });
+  });
+
   it('undoes a create by archiving it', async () => {
     const { store, control } = await setup();
     await store.create({ title: 'Oops' });

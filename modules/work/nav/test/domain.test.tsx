@@ -373,14 +373,15 @@ describe('quick capture', () => {
     render(<WorkDomain {...port('home')} now={fixedNow} />);
     await findBoardHeading();
     const input = topbar().getByLabelText('Capture to Inbox') as HTMLInputElement;
-    expect(input.value).toBe('Oil the hinges');
+    // It left the field when it was sent, so the field never holds a title that is already on its way.
+    expect(input.value).toBe('');
     input.focus();
     await sharedUser.keyboard('{Enter}');
     await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
     expect(recorded.writes()).toHaveLength(1);
 
     await act(async () => { release(); await gate; });
-    await waitFor(() => expect(input.value).toBe(''));
+    expect(input.value).toBe('');
     expect(recorded.writes()).toHaveLength(1);
     expect(session().store.getState().items.filter((item) => item.title === 'Oil the hinges')).toHaveLength(1);
   });

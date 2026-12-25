@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, within } from '@testing-library/react';
-import { createWorkStore, REPLAY_FEATURE, type ItemPatch, type WorkStore } from '../../core';
+import { createWorkStore, REPLAY_FEATURE, shownText, type Item, type ItemPatch, type WorkStore } from '../../core';
 import { clonePlain } from '../../core/clone';
 import { Coverage, rng, seedsUnderTest, tick, withContext } from '../../core/test/property-support';
 import { createPlannerLive } from '../../live';
@@ -13,7 +13,9 @@ import { NOTES_DEBOUNCE_MS } from '../edits';
 
 // One rule for text typed on a card: it goes away only when the Planner has confirmed exactly that text, or the person
 // discards it. Not on a Check, an Apply, Stop tracking, a refresh or a restart, nor because it equals a stored value.
-// And what is sent, Keep mine included, is always the text as the person last left it, never an earlier copy.
+// And what is sent, Keep mine included, is always the text as the person last left it, never an earlier copy. What HQ
+// finds on this device when it opens is not sent at all until the person says so, and goes away once the Planner is
+// found to hold it.
 //
 // Everything here goes through the page: the real card, store, live adapter and device storage over the fixture Planner.
 
@@ -63,11 +65,15 @@ async function open(field: Field, { windows = 1, old }: { windows?: 1 | 2; old?:
     /** What the person typed and nobody has confirmed or discarded, and that text once they asked for it to be saved. */
     let typed: string | null = null;
     let left: string | null = null;
+    /** The text as HQ found it when it opened, until the person has it saved. While it is unchanged, leaving the field sends nothing. */
+    let found: string | null = null;
     /** Texts of this field that are not shown yet: what the windows held at the last restart. */
     let next: string[] = [];
-    /** Those of them the person had asked for to be saved. */
-    let asked: (string | null)[] = [];
-    const show = (text: string) => { typed = next.splice(next.indexOf(text), 1)[0]!; left = asked.includes(text) ? text : null; };
+    const show = (text: string) => { [typed, found, left] = [next.splice(next.indexOf(text), 1)[0]!, text, null]; };
+    /** What the Planner has told HQ this field holds since it opened. */
+    let read = new Set<string>();
+    /** The person has this text saved. */
+    const ask = () => { [left, found] = [typed, null]; };
     /** The last text of this field the Planner took from this window. */
     let taken: string | undefined;
     const faults: string[] = [];
@@ -81,7 +87,7 @@ async function open(field: Field, { windows = 1, old }: { windows?: 1 | 2; old?:
       const replay = params as { mode?: string; original?: { params: { patch?: unknown } } };
       const sent = route === 'patch' ? textOf((params as { patch: unknown }).patch)
         : route === 'replay' && replay.mode === 'resend' ? textOf(replay.original!.params.patch) : undefined;
-      if (typed === null && next.includes(sent ?? '') && (route === 'replay' || asked.includes(sent!))) show(sent!);
+      if (typed === null && next.includes(sent ?? '') && route === 'replay') show(sent!);
       // Only the text as it is now is ever sent; by itself, only after the person left it.
       if (sent !== undefined && (sent !== typed || (route === 'patch' && sent !== left))) {
         faults.push(`${route} sent “${sent}”; the field holds “${typed}”, left as “${left}”`);
@@ -94,7 +100,10 @@ async function open(field: Field, { windows = 1, old }: { windows?: 1 | 2; old?:
       if (meets === 'drop') return { ok: false, kind: 'unknown' };
       const answer = await wire.transport.call(route, params);
       const { status, body } = answer as { status?: number; body?: { outcome?: string } };
+      if (route === 'state' && status === 200) for (const each of (body as unknown as { items: Item[] }).items) if (each.id === CARD) read.add(shownText(each[field]));
       if (status === 200 && sent !== undefined) landed.add((params as { requestId: string }).requestId);
+      // An Apply the Planner refuses was still asked for: the text goes the ordinary way, compared with the newer card.
+      if (route === 'replay' && sent !== undefined && status !== 200 && sent === typed) ask();
       if (status === 200) taken = sent ?? (body?.outcome === 'replayed' ? textOf(replay.original!.params.patch) : undefined) ?? taken;
       return meets === 'lose' ? { ok: false, kind: 'unknown' } : answer;
     };
@@ -148,7 +157,7 @@ async function open(field: Field, { windows = 1, old }: { windows?: 1 | 2; old?:
     };
     /** The field's text was settled: the text another window left there is the field's text now. */
     const settled = (was: string | null) => {
-      typed = left = null;
+      typed = left = found = null;
       const shown = find()?.value;
       if (next.includes(shown ?? '')) show(shown!);
       // The same text left twice may be kept once.
@@ -167,8 +176,7 @@ async function open(field: Field, { windows = 1, old }: { windows?: 1 | 2; old?:
       shown: () => input().value,
       typed: () => typed,
       texts: () => (typed === null ? next : [typed, ...next]),
-      asked: () => [left, ...asked],
-      adopt(texts: string[], leftAs: (string | null)[]) { [typed, left, next, asked, taken] = [null, null, texts, leftAs, undefined]; },
+      adopt(texts: string[]) { [typed, left, found, next, taken, read] = [null, null, null, texts, undefined, new Set()]; },
       /** Throws when typed text is gone without the Planner's confirmation or a Discard, or was sent when it must not be. */
       verify() {
         const shown = find()?.value;
@@ -176,7 +184,7 @@ async function open(field: Field, { windows = 1, old }: { windows?: 1 | 2; old?:
         if (shown !== undefined && typed !== null && shown !== typed) {
           if (taken !== typed) faults.push(`typed “${typed}” is gone: the card shows “${shown}”`);
           settled(typed);
-        } else if (typed !== null && taken === typed && store.typed.stored().length <= next.length) settled(typed);
+        } else if (typed !== null && (taken === typed || (found === typed && read.has(typed))) && store.typed.stored().length <= next.length) settled(typed);
         if (button('Keep mine') && !foreign) faults.push('HQ asks about a change nobody made');
         const kept = file?.typed?.map(({ text }) => text) ?? [];
         if (typed !== null && store.typed.get(CARD, field) && !kept.includes(typed) && !page!.textContent!.includes('Not kept on this device')) {
@@ -198,24 +206,32 @@ async function open(field: Field, { windows = 1, old }: { windows?: 1 | 2; old?:
         await settle();
       },
       async leave() {
-        left = typed;
+        // An empty title cannot be saved, so the text asked for before it still is.
+        if (typed !== found && (field !== 'title' || typed !== '')) ask();
         fireEvent.blur(input());
         await settle();
       },
       /** The typing pause that saves notes by itself. */
-      pause() { if (field === 'notes') left = typed; },
+      pause() { if (field === 'notes' && typed !== found) ask(); },
       async escape() {
-        const was = typed;
+        const [was, kept] = [typed, store.typed.stored().length];
         fireEvent.keyDown(input(), { key: 'Escape' });
         await settle();
         // What was typed since the field was last left is dropped; text already on its way stays.
         const shown = input().value;
-        if (store.typed.get(CARD, field) && (!next.length || shown === left)) { typed = shown; if (left !== typed) left = null; } else settled(was);
+        if (kept && store.typed.stored().length === kept) { typed = shown; if (left !== typed) left = null; } else settled(was);
       },
       async keepMine() {
         if (!button('Keep mine')) return false;
-        left = typed;
+        ask();
         return press('Keep mine');
+      },
+      /** For text HQ found when it opened. */
+      async send() {
+        if (!button('Send')) return false;
+        if (found !== typed) faults.push(`HQ asks about “${typed}”, which was typed since it opened`);
+        if (field !== 'title' || typed !== '') ask();
+        return press('Send');
       },
       async discard() {
         const name = ['Use theirs', 'Discard'].find((candidate) => button(candidate));
@@ -266,8 +282,16 @@ async function open(field: Field, { windows = 1, old }: { windows?: 1 | 2; old?:
     }[old];
     [file, revision] = [{ schema: 'hq.work-durable/v1', savedAt: now().toISOString(), queued, unconfirmed, drafts: [] } as Stored, 1];
     const text = old === 'unconfirmed, then queued' ? 'old text, longer' : 'old text';
-    one.adopt([text], [['queued', 'edited twice', 'unconfirmed, then queued'].includes(old) ? text : null]);
+    one.adopt([text]);
     foreign = true;
+  }
+  async function reopen(texts: string[]) {
+    one.close();
+    if (two.isOpen()) two.close();
+    two.adopt([]);
+    one.adopt(texts);
+    one.disk(true);
+    await one.start();
   }
   await one.start();
   if (windows === 2) { foreign = true; await two.start(); }
@@ -290,15 +314,15 @@ async function open(field: Field, { windows = 1, old }: { windows?: 1 | 2; old?:
     /** Quits HQ and opens it again, in one window. */
     async restart() {
       for (const window of [one, two]) if (window.isOpen()) { window.disk(true); await window.poll(); }
-      const texts = [...one.texts(), ...(two.isOpen() ? two.texts() : [])];
-      const asked = [...one.asked(), ...(two.isOpen() ? two.asked() : [])];
-      one.close();
-      if (two.isOpen()) two.close();
-      two.adopt([], []);
-      one.adopt(texts, asked);
-      await one.start();
+      await reopen([...one.texts(), ...(two.isOpen() ? two.texts() : [])]);
+    },
+    /** The same, with this device as it is: what it could not store is gone, an answer included. */
+    async crash() {
+      foreign = true;
+      await reopen((file?.typed ?? []).map(({ text }) => text));
     },
   };
+
 }
 
 describe('typed text stays until the Planner confirms it or the person discards it', () => {
@@ -364,6 +388,8 @@ describe('typed text stays until the Planner confirms it or the person discards 
       await h.restart();
       h.verify();
       await h.leave();
+      expect(h.stored().notes).toBe(ORIGINAL.notes);
+      expect(await h.send()).toBe(true);
       expect(h.stored().notes).toBe('local text');
     });
 
@@ -500,7 +526,7 @@ describe('typed text stays until the Planner confirms it or the person discards 
     expect(h.store().getState()).toMatchObject({ queued: [], unconfirmed: [] });
   });
 
-  it('a save cut off by a crash is not sent again after Stop tracking until the person leaves the field', async () => {
+  it('a save cut off by a crash is not sent again after Stop tracking until the person says so', async () => {
     const h = await open('notes');
     h.hold('patch');
     await h.type('mine');
@@ -517,6 +543,8 @@ describe('typed text stays until the Planner confirms it or the person discards 
     expect(h.stored().notes).toBe(ORIGINAL.notes);
     expect(h.shown()).toBe('mine');
     await h.leave();
+    expect(h.stored().notes).toBe(ORIGINAL.notes);
+    expect(await h.send()).toBe(true);
     expect(h.stored().notes).toBe('mine');
   });
 
@@ -553,16 +581,59 @@ describe('typed text stays until the Planner confirms it or the person discards 
     await h.restart();
     await h.network(true);
     h.verify();
+    expect(await h.send()).toBe(true);
     expect(h.stored().notes).toBe('mine');
   });
 
-  it('text that was typed but not yet saved is still there after a restart', async () => {
-    const h = await open('title');
-    await h.type('Repaint the old shed');
-    await h.restart();
-    h.verify();
+  it.each([['notes', 'Primer first. Then two coats.'], ['title', 'Repaint the old shed']] as const)('%s typed just before HQ closed wait in their field for Send, Discard or more typing once it is open again', async (field, text) => {
+    for (const answer of ['send', 'discard', 'type'] as const) {
+      const h = await open(field);
+      await h.type(text);
+      await h.restart();
+      await h.poll();
+      await h.leave();
+      if (field === 'title') await h.escape();
+      h.verify();
+      expect(h.stored()[field]).toBe(ORIGINAL[field]);
+      expect(h.shown()).toBe(text);
+      expect(document.body.textContent).toContain('Not confirmed before HQ closed');
+      expect(h.store().getState().save).toEqual({ kind: 'queued', count: 1 });
+      if (answer === 'type') { await h.type(`${text} And sand it.`); await h.leave(); }
+      else await h[answer]();
+      h.verify();
+      const expected = { send: text, discard: ORIGINAL[field], type: `${text} And sand it.` }[answer];
+      expect(h.stored()[field]).toBe(expected);
+      expect(h.shown()).toBe(expected);
+      expect(document.body.textContent).not.toContain('Not confirmed before HQ closed');
+      cleanup();
+    }
+  });
+
+  it('text the Planner took although this device could not note it is let go of when HQ opens again', async () => {
+    const h = await open('notes');
+    await h.type('mine');
+    h.disk(false);
+    h.fail('lose');
     await h.leave();
-    expect(h.stored().title).toBe('Repaint the old shed');
+    await h.crash();
+    h.verify();
+    expect(h.stored().notes).toBe('mine');
+    expect(h.store().typed.stored()).toEqual([]);
+    expect(document.body.textContent).not.toContain('Not confirmed before HQ closed');
+  });
+
+  it('text typed just before HQ closed asks first when it changed elsewhere meanwhile', async () => {
+    const h = await open('notes');
+    await h.type('mine');
+    await h.network(false);
+    await h.phone({ notes: 'phone' });
+    await h.restart();
+    await h.network(true);
+    h.verify();
+    expect(h.stored().notes).toBe('phone');
+    expect(h.shown()).toBe('mine');
+    expect(await h.keepMine()).toBe(true);
+    expect(h.stored().notes).toBe('mine');
   });
 });
 
@@ -571,15 +642,18 @@ describe('typed text stays until the Planner confirms it or the person discards 
 const STEPS = 45;
 /** Well over the half second one order takes alone, for a computer that is busy with the rest of the tests. */
 const LIMIT = 20_000;
-/** Orders that once broke the rule: a Check and a late answer (3025, 3063), Stop tracking (3017), Keep mine (3028). */
-const BROKE = [3017, 3025, 3028, 3063];
+/**
+ * Orders that once broke the rule: a Check and a late answer (3025, 3063), Stop tracking (3017), Keep mine (3028). And
+ * one with a restart after Stop tracking (9026), where a text that may have been saved must not go again by itself.
+ */
+const BROKE = [3017, 3025, 3028, 3063, 9026];
 const TEXTS: Record<Field, readonly string[]> = {
   notes: [ORIGINAL.notes, 'mistake', 'mine', 'mine and more', ''],
   title: [ORIGINAL.title, 'mistake', 'mine', 'mine and more', ''],
 };
 const OPERATIONS = {
   type: 9, leave: 7, wait: 1, escape: 1, lose: 3, drop: 5, refuse: 1, hold: 3, release: 5, offline: 2, online: 4, poll: 3,
-  check: 6, checkOnCard: 2, apply: 9, stop: 3, keepMine: 5, discard: 2, phone: 3, phoneElsewhere: 1, diskFails: 1, diskWorks: 2, restart: 2,
+  check: 6, checkOnCard: 2, apply: 9, stop: 3, keepMine: 5, send: 2, discard: 2, phone: 3, phoneElsewhere: 1, diskFails: 2, diskWorks: 2, restart: 2, crash: 1,
 } as const;
 type Operation = keyof typeof OPERATIONS;
 type Start = Parameters<typeof open>[1];
@@ -609,12 +683,14 @@ async function run(seed: number, field: Field, coverage: Coverage, start: Start 
       case 'apply': return w.press('Apply: save it now');
       case 'stop': return w.stopTracking();
       case 'keepMine': return w.keepMine();
+      case 'send': return w.send();
       case 'discard': return w.discard();
       case 'phone': { const text = `phone ${phones += 1}`; await h.phone({ [field]: text }); return `“${text}”`; }
       case 'phoneElsewhere': return h.phone({ area: `Area ${phones += 1}` });
       case 'diskFails': w.disk(false); return;
       case 'diskWorks': w.disk(true); return;
       case 'restart': return h.restart();
+      case 'crash': return start.old ? false : h.crash();
     }
   };
   for (let i = 0; i < STEPS;) {
@@ -642,7 +718,7 @@ async function run(seed: number, field: Field, coverage: Coverage, start: Start 
       await h.network(true);
       const busy = () => w.store().getState().unconfirmed.length || w.button('Keep mine') || w.store().typed.get(CARD, field);
       for (let i = 0; i < 8 && busy(); i += 1) {
-        for (const act of [() => w.press('Check now'), async () => await w.press('Apply: save it now') || w.stopTracking(), w.keepMine]) {
+        for (const act of [() => w.press('Check now'), async () => await w.press('Apply: save it now') || w.stopTracking(), w.keepMine, w.send]) {
           h.verify();
           await act();
         }
@@ -651,7 +727,7 @@ async function run(seed: number, field: Field, coverage: Coverage, start: Start 
         if (field === 'title' && w.shown() === '') await w.type('mine');
         const last = w.shown();
         await w.leave();
-        if (!w.button('Keep mine')) expect(h.stored()[field]).toBe(last);
+        if (!w.button('Keep mine') && !w.button('Send') && !w.store().getState().unconfirmed.length) expect(h.stored()[field]).toBe(last);
         h.verify();
       }
       await w.poll();
