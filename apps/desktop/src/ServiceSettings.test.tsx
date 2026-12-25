@@ -35,12 +35,30 @@ it('shows sanitized status; saves explicit input and clears it without URL readb
   fireEvent.change(input, { target: { value: 'https://example.test' } }); fireEvent.submit(input.closest('form')!);
   await screen.findByText('Set up · not checked', undefined, FAST); expect(config.set).toHaveBeenCalledWith({ domain: 'social', baseUrl: 'https://example.test' }); expect(input.value).toBe('');
   const [saved] = store.getSnapshot();
-  expect(saved).toMatchObject({ tone: 'success', title: 'Social address saved', meta: 'Reload HQ to use it' });
+  expect(saved).toMatchObject({ tone: 'success', title: 'Social address saved', meta: 'Quit and reopen HQ to use it' });
   expect(document.activeElement).toBe(toggle);
   await waitFor(() => expect(screen.getByRole('region', { name: 'Social data source' }).classList.contains('hq-flash')).toBe(true), FAST);
   // Updated deliberately (was a Back button in the page): the page has none; Escape from outside a field leaves Settings, and the title bar's Back does the same.
   expect(screen.queryByRole('button', { name: /Back to/ })).toBeNull();
   fireEvent.keyDown(screen.getByRole('region', { name: 'Settings page' }), { key: 'Escape' }); expect(onClose).toHaveBeenCalledOnce();
+});
+
+it('says that HQ keeps using the previous address until it is opened again, also when Settings is opened later', async () => {
+  let waiting = false;
+  const status = () => ({ ...configured(), binding: 'opaque', ...(waiting ? { restart: true as const } : {}) });
+  const config: ServiceConfigTransport = { status: vi.fn(async domain => domain === 'work' ? status() : configured()), set: vi.fn(async () => { waiting = true; return status(); }) };
+  const first = renderSettings({ target: 'work' }, config);
+  const row = () => within(screen.getByRole('region', { name: 'Work data source' }));
+  await row().findByText('Set up · not checked', undefined, FAST);
+  expect(screen.queryByText(/uses and checks the previous address/)).toBeNull();
+  fireEvent.click(row().getByRole('button', { name: 'Change Work address' }));
+  const input = screen.getByLabelText('New work base URL') as HTMLInputElement;
+  fireEvent.change(input, { target: { value: 'https://other.example.test' } }); fireEvent.submit(input.closest('form')!);
+  await row().findByText(/uses and checks the previous address/, undefined, FAST);
+  expect(within(screen.getByRole('region', { name: 'Social data source' })).queryByText(/uses and checks the previous address/)).toBeNull();
+  first.view.unmount();
+  renderSettings({ target: 'work' }, config);
+  await row().findByText(/uses and checks the previous address/, undefined, FAST);
 });
 
 it('explains rejected policy without returning an endpoint', async () => {

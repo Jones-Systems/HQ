@@ -89,7 +89,7 @@
         "apps/desktop/electron/service-config.ts",
         "packages/contracts/src/services.ts"
       ],
-      "sha256": "628498c58ead41c5220de9f224ea7f7eaae161dd04ee7962ecf1739c79db6a9d"
+      "sha256": "06ca07ce51c9883ee5b091b81cae74b1404ac91a89a2fee50e1831038d8c8b4b"
     },
     {
       "id": "renderer-storage",
@@ -138,7 +138,7 @@
         "modules/work/live/wire.ts",
         "packages/contracts/src/index.ts"
       ],
-      "sha256": "be59e8b56d29ba20e307242b8fcfe240f5cfea3d3c8663dc8f728cd11c53d0a8"
+      "sha256": "38aeec0a4a56a0a869fe405a8ba9d681e8a887a849d29839aefd18e6e0852afc"
     }
   ],
   "nonProfileSources": [

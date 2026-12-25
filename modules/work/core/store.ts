@@ -769,7 +769,10 @@ export function createWorkStore(port: PlannerPort, options: WorkStoreOptions = {
   /** Keeps what is being typed into a field, over what the card showed when that began. Nothing is sent. */
   function typeText(id: string, field: TextField, text: string): void {
     typed.put({ itemId: id, field, base: shownText(projectedItem(id)?.[field]), ...typed.get(id, field), text });
-    for (const entry of state.unconfirmed) if (entry.recovery?.kind === 'not_applied' && superseded(entry.write)) retire(entry);
+    // A request that is being asked about or applied has its answer first: it may have landed.
+    for (const entry of state.unconfirmed) {
+      if (entry.recovery?.kind === 'not_applied' && superseded(entry.write) && !recovering.has(entry.requestId)) retire(entry);
+    }
   }
 
   /** Asks for a field's text to be saved as it is now. It is sent at once, or when an earlier answer or the Planner is back. */

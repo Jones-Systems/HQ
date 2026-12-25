@@ -38,7 +38,7 @@ function fixture(features: readonly string[] = [FEATURE_HQ_REFERENCES]) {
   const saved: Uint8Array[] = [];
   const exported: Uint8Array[] = [];
   let saveResult = true;
-  const mainExport = createWorkExport({ get: () => new URL('http://127.0.0.1:1') }, async bytes => {
+  const mainExport = createWorkExport({ get: () => new URL('http://127.0.0.1:1'), status: () => ({ configured: true, policy: 'ok', transport: 'loopback-http' }) }, async bytes => {
     saved.push(bytes.slice()); return { saved: saveResult };
   }, async url => {
     const state = await planner.port.snapshot();

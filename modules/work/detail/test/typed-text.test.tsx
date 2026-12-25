@@ -54,7 +54,7 @@ async function open(field: Field, { windows = 1, old }: { windows?: 1 | 2; old?:
     const requestId = counter(`typed-${name}-`);
     const holding: WorkRoute[] = [];
     const held: (() => void)[] = [];
-    /** What happens to the next save: its answer is lost, it never arrives, or the Planner refuses it for now. */
+    /** What happens to the next save or Apply: its answer is lost, it never arrives, or the Planner refuses it for now. */
     let fault: Fault = null;
     let disk = true;
     let store!: WorkStore;
@@ -71,28 +71,36 @@ async function open(field: Field, { windows = 1, old }: { windows?: 1 | 2; old?:
     /** The last text of this field the Planner took from this window. */
     let taken: string | undefined;
     const faults: string[] = [];
+    /** The requests the Planner has carried out, and those HQ has asked about since the last look. */
+    const landed = new Set<string>();
+    const tracked = new Set<string>();
+    let noticed = 0;
 
+    const planner = (alive: () => boolean): PlannerTransport['call'] => async (route, params) => {
+      if (offline || !alive()) return { ok: false, kind: 'unavailable' };
+      const replay = params as { mode?: string; original?: { params: { patch?: unknown } } };
+      const sent = route === 'patch' ? textOf((params as { patch: unknown }).patch)
+        : route === 'replay' && replay.mode === 'resend' ? textOf(replay.original!.params.patch) : undefined;
+      if (typed === null && next.includes(sent ?? '') && (route === 'replay' || asked.includes(sent!))) show(sent!);
+      // Only the text as it is now is ever sent; by itself, only after the person left it.
+      if (sent !== undefined && (sent !== typed || (route === 'patch' && sent !== left))) {
+        faults.push(`${route} sent “${sent}”; the field holds “${typed}”, left as “${left}”`);
+      }
+      const meets = sent === undefined ? null : fault;
+      if (sent !== undefined) fault = null;
+      if (meets === 'refuse') return { ok: false, kind: 'unavailable' };
+      // A request with no answer is the person's to check: the same text does not go again by itself.
+      if (meets) left = null;
+      if (meets === 'drop') return { ok: false, kind: 'unknown' };
+      const answer = await wire.transport.call(route, params);
+      const { status, body } = answer as { status?: number; body?: { outcome?: string } };
+      if (status === 200 && sent !== undefined) landed.add((params as { requestId: string }).requestId);
+      if (status === 200) taken = sent ?? (body?.outcome === 'replayed' ? textOf(replay.original!.params.patch) : undefined) ?? taken;
+      return meets === 'lose' ? { ok: false, kind: 'unknown' } : answer;
+    };
     const transport = (alive: () => boolean): PlannerTransport => ({
       async call(route, params) {
-        if (offline || !alive()) return { ok: false, kind: 'unavailable' };
-        const replay = params as { mode?: string; original?: { params: { patch?: unknown } } };
-        const sent = route === 'patch' ? textOf((params as { patch: unknown }).patch)
-          : route === 'replay' && replay.mode === 'resend' ? textOf(replay.original!.params.patch) : undefined;
-        if (typed === null && next.includes(sent ?? '') && (route === 'replay' || asked.includes(sent!))) show(sent!);
-        // Only the text as it is now is ever sent; by itself, only after the person left it.
-        if (sent !== undefined && (sent !== typed || (route === 'patch' && sent !== left))) {
-          faults.push(`${route} sent “${sent}”; the field holds “${typed}”, left as “${left}”`);
-        }
-        const meets = route === 'patch' ? fault : null;
-        if (route === 'patch') fault = null;
-        if (meets === 'refuse') return { ok: false, kind: 'unavailable' };
-        // A request with no answer is the person's to check: the same text does not go again by itself.
-        if (meets) left = null;
-        if (meets === 'drop') return { ok: false, kind: 'unknown' };
-        const answer = await wire.transport.call(route, params);
-        const { status, body } = answer as { status?: number; body?: { outcome?: string } };
-        if (status === 200) taken = sent ?? (body?.outcome === 'replayed' ? textOf(replay.original!.params.patch) : undefined) ?? taken;
-        if (meets === 'lose') return { ok: false, kind: 'unknown' };
+        const answer = await planner(alive)(route, params);
         const at = holding.indexOf(route);
         if (at >= 0) {
           holding.splice(at, 1);
@@ -116,6 +124,8 @@ async function open(field: Field, { windows = 1, old }: { windows?: 1 | 2; old?:
           },
         },
       });
+      noticed = 0;
+      store.subscribe(() => { for (const { requestId } of store.getState().unconfirmed) tracked.add(requestId); });
       await store.load();
       const shown = render(<Host store={store} feedback={env.feedback} detail={createDetailState()} initialOpen={CARD} />);
       page = shown.container;
@@ -172,6 +182,13 @@ async function open(field: Field, { windows = 1, old }: { windows?: 1 | 2; old?:
         if (typed !== null && store.typed.get(CARD, field) && !kept.includes(typed) && !page!.textContent!.includes('Not kept on this device')) {
           faults.push(`“${typed}” is not on this device, and HQ does not say so`);
         }
+        // HQ says that a change never arrived only of one that did not.
+        const { unconfirmed, notices } = store.getState();
+        const said = notices.filter(({ text }) => text.includes('never reached the Planner')).length;
+        const answered = [...tracked].filter((id) => !unconfirmed.some(({ requestId }) => requestId === id));
+        if (said - noticed > answered.filter((id) => !landed.has(id)).length) faults.push('HQ says a change never reached the Planner, which has it');
+        for (const id of answered) tracked.delete(id);
+        noticed = said;
         if (faults.length) throw new Error(`window ${name}: ${faults.join('\n')}`);
       },
       async type(text: string) {
@@ -436,6 +453,50 @@ describe('typed text stays until the Planner confirms it or the person discards 
     expect(h.stored().notes).toBe(ORIGINAL.notes);
     await h.poll();
     h.verify();
+    expect(h.store().getState()).toMatchObject({ queued: [], unconfirmed: [] });
+  });
+
+  it('typing while Apply is running waits for its answer: HQ does not say that the change never arrived', async () => {
+    const h = await open('notes');
+    h.fail('drop');
+    await h.type('mistake');
+    await h.leave();
+    await h.press('Check now');
+    h.verify();
+    h.hold('replay');
+    expect(await h.press('Apply: save it now')).toBe(true);
+    expect(h.stored().notes).toBe('mistake');
+    await h.type('better');
+    h.verify();
+    expect(h.store().getState().unconfirmed).toHaveLength(1);
+    await h.leave();
+    h.verify();
+    while (await h.release()) { /* every held answer */ }
+    await h.poll();
+    h.verify();
+    expect(h.stored().notes).toBe('better');
+    expect(h.store().getState()).toMatchObject({ queued: [], unconfirmed: [], conflicts: [] });
+    expect(h.button('Keep mine')).toBeUndefined();
+  });
+
+  it('typing while an Apply that never arrives is running is saved once that is known', async () => {
+    const h = await open('notes');
+    h.fail('drop');
+    await h.type('mistake');
+    await h.leave();
+    await h.press('Check now');
+    h.hold('replay');
+    h.fail('drop');
+    await h.press('Apply: save it now');
+    await h.type('better');
+    await h.leave();
+    h.verify();
+    while (await h.release()) { /* every held answer */ }
+    expect(h.stored().notes).toBe(ORIGINAL.notes);
+    await h.press('Check now');
+    await h.poll();
+    h.verify();
+    expect(h.stored().notes).toBe('better');
     expect(h.store().getState()).toMatchObject({ queued: [], unconfirmed: [] });
   });
 

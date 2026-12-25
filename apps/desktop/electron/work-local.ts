@@ -92,7 +92,7 @@ async function writeDocument(directory: string, name: string, text: string, repl
 export interface WorkLocalOptions {
   /** The directory the `work-local` folder lives in: Electron's userData. */
   readonly root: string;
-  /** The configured Work address, or null. Asked on every call, so a saved change applies at once. */
+  /** The Work address in use, or null; `service-config.ts` keeps it the same until HQ closes. */
   readonly endpoint: () => URL | null;
   /** The cap on a saved value's JSON text; `WORK_LOCAL_MAX_BYTES` when absent. */
   readonly maxBytes?: number;

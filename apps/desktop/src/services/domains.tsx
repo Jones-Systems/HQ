@@ -3,7 +3,7 @@ import { Skeleton, StateView, StatusIndicator } from '@hq/ui';
 import type { PlannerPort, PlannerRecovery } from '../../../../modules/work/core';
 import { PortFailure, type SocialWorkspacePort } from '../../../../modules/social/core';
 import type { ModulePort } from '@hq/contracts';
-import type { HqServices, ServiceConfigStatus, ServiceDomain } from '@hq/contracts/services';
+import type { HqServices, ServiceConfigStatus, ServiceDomain, SocialServiceTransport, WorkServiceTransport } from '@hq/contracts/services';
 import { createWorkExportClient } from './work-export';
 import { WorkModule, setWorkSessionPort, examplePlanner, type WorkModuleProps } from '@hq/work';
 import { useKnownWeekStart } from '../../../../modules/work/nav/session';
@@ -21,11 +21,13 @@ type Services = Pick<HqServices, 'social' | 'work'> & Partial<Pick<HqServices, '
 type Examples = { planner?: () => import('../../../../modules/work/core/port').PlannerPort; social?: (projectId: string) => import('../../../../modules/social/core/port').SocialWorkspacePort };
 
 type Selection = 'live' | 'example' | 'unavailable';
-export const RELOAD_NOTE = 'Endpoint changes apply after HQ reloads.';
+export const RELOAD_NOTE = 'A changed address is used after you quit and reopen HQ.';
 interface ServiceChoice {
   readonly selection: Selection;
   /** The configuration the choice was made from, as `serviceStatus` words it; never synthesized. */
   readonly config: SourceStatus;
+  /** Names the address this page was opened with. */
+  readonly binding?: string;
 }
 /** No endpoint is read here. Only an explicit, valid unconfigured answer selects examples. */
 async function readService(services: Services | undefined, domain: ServiceDomain): Promise<ServiceChoice> {
@@ -34,13 +36,19 @@ async function readService(services: Services | undefined, domain: ServiceDomain
     if (!services || typeof services[domain]?.call !== 'function' || typeof services.config?.status !== 'function') return unavailable();
     const status = await services.config.status(domain);
     if (!status || status.policy !== 'ok' || typeof status.configured !== 'boolean') return unavailable(status ?? undefined);
-    if (status.configured) return status.transport === 'https' || status.transport === 'loopback-http' ? { selection: 'live', config: serviceStatus(status) } : unavailable(status);
+    if (status.configured) return status.transport === 'https' || status.transport === 'loopback-http' ? { selection: 'live', config: serviceStatus(status), ...(status.binding ? { binding: status.binding } : {}) } : unavailable(status);
     return status.transport === null ? { selection: 'example', config: serviceStatus(status) } : unavailable(status);
   } catch { return unavailable(); }
 }
 export async function selectService(services: Services | undefined, domain: ServiceDomain): Promise<Selection> {
   return (await readService(services, domain)).selection;
 }
+
+/** Stamps every request, also a later retry, with the address the page was opened with, so main never sends it to another. */
+const socialAt = (social: SocialServiceTransport, binding?: string): SocialServiceTransport =>
+  binding === undefined ? social : { call: (route, params) => social.call(route, params, binding) };
+const workAt = (work: WorkServiceTransport, binding?: string): WorkServiceTransport =>
+  binding === undefined ? work : { call: (route, params) => work.call(route, params, binding) };
 
 type DomainName = 'Work' | 'Social';
 const openSettings = (domain: DomainName) => window.dispatchEvent(new CustomEvent('hq-open-settings', { detail: { source: domain.toLowerCase() } }));
@@ -114,7 +122,7 @@ export function createServiceDomains(getServices: () => Services | undefined, ex
     const services = getServices();
     const choice = await readService(services, 'social');
     const { selection } = choice;
-    const port = selection === 'live' ? createLiveSocialPort(observeSocial(services!.social))
+    const port = selection === 'live' ? createLiveSocialPort(observeSocial(socialAt(services!.social, choice.binding)))
       : selection === 'example' ? (examples?.social?.(projectId) ?? createExampleWorkspace(projectId)) : null;
     return { choice, port };
   }
@@ -133,7 +141,7 @@ export function createServiceDomains(getServices: () => Services | undefined, ex
     let port: PlannerPort | null = null;
     let recovery: PlannerRecovery | null = null;
     if (selection === 'live') {
-      const work = observeWork(services!.work);
+      const work = observeWork(workAt(services!.work, choice.binding));
       const planner = createPlannerLive(bridgeTransport(work));
       workExport = createWorkExportClient(work);
       port = planner.port;
