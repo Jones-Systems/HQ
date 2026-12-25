@@ -17,8 +17,10 @@ export function draftGridEvent(draft: Draft, zone: string, disabled = false): Ca
   if (instant === null) return null;
   const first = zonedSlotParts(instant, zone);
   const end = zonedSlotParts(instant + slot.duration_minutes * 60_000, zone);
+  // Clocks that go back during the slot can end it at or before its own start. Its real length keeps it on the grid.
+  const endMinute = first.date === end.date && end.minute <= first.minute ? first.minute + slot.duration_minutes : end.minute;
   return { id: draft.id, title: draft.title, subtitle: draft.channel, day: first.date, start: first.minute,
-    endDay: end.date, end: end.minute, revision: draft.version, disabled };
+    endDay: end.date, end: endMinute, revision: draft.version, disabled };
 }
 
 /** Grid coordinates are display-zone wall time; saves preserve an existing slot's owning zone. */
