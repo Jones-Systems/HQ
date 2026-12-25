@@ -236,7 +236,8 @@ function notarizeAndStaple(bundle, output, signing, run = command) {
   } finally { fs.rmSync(submission, { force: true }); }
 }
 
-function archiveMetrics(archive) {
+/** The bytes of a finished ZIP archive and where its directory lies. */
+function readArchive(archive) {
   const bytes = fs.readFileSync(archive);
   if (bytes.length > LIMITS.archive || bytes.length < 22) throw new Error('Archive size is outside limits');
   let end = -1;
@@ -244,12 +245,34 @@ function archiveMetrics(archive) {
   if (end < 0 || bytes.readUInt16LE(end + 4) !== 0 || bytes.readUInt16LE(end + 6) !== 0) throw new Error('Unsupported ZIP archive');
   const count = bytes.readUInt16LE(end + 10), offset = bytes.readUInt32LE(end + 16), length = bytes.readUInt32LE(end + 12);
   if (!count || count === 65535 || count > LIMITS.entries || offset + length !== end || bytes.readUInt16LE(end + 8) !== count) throw new Error('Unsupported ZIP directory');
+  return { bytes, count, offset, end };
+}
+
+const UTF8_NAME = 0x800;
+/**
+ * macOS zip stores names as UTF-8 without setting the flag that says so, and the updater refuses an accented name of
+ * unknown encoding. Without this, one such file makes the whole release impossible to install.
+ */
+function markArchiveNames(archive) {
+  const { bytes, count, offset } = readArchive(archive);
+  for (let index = 0, at = offset; index < count; index++) {
+    const nameLength = bytes.readUInt16LE(at + 28), local = bytes.readUInt32LE(at + 42);
+    if (bytes.subarray(at + 46, at + 46 + nameLength).some(byte => byte >= 128)) for (const flags of [at + 8, local + 6]) bytes.writeUInt16LE(bytes.readUInt16LE(flags) | UTF8_NAME, flags);
+    at += 46 + nameLength + bytes.readUInt16LE(at + 30) + bytes.readUInt16LE(at + 32);
+  }
+  fs.writeFileSync(archive, bytes);
+}
+
+function archiveMetrics(archive) {
+  const { bytes, count, offset, end } = readArchive(archive);
   let at = offset, expandedSize = 0;
   for (let index = 0; index < count; index++) {
     if (at + 46 > end || bytes.readUInt32LE(at) !== 0x02014b50) throw new Error('Invalid ZIP directory entry');
     const nameLength = bytes.readUInt16LE(at + 28), extraLength = bytes.readUInt16LE(at + 30), commentLength = bytes.readUInt16LE(at + 32);
-    const name = bytes.subarray(at + 46, at + 46 + nameLength).toString('utf8');
+    const rawName = bytes.subarray(at + 46, at + 46 + nameLength), name = rawName.toString('utf8');
     if (!(name === 'HQ.app/' || name.startsWith('HQ.app/')) || name.split('/').includes('..') || name.includes('\\')) throw new Error('Unexpected archive root');
+    // The same rule as the updater's archive reader: an archive it would refuse must not become a release.
+    if (rawName.some(byte => byte >= 128) && (!(bytes.readUInt16LE(at + 8) & UTF8_NAME) || !Buffer.from(name.normalize('NFC')).equals(rawName))) throw new Error('The updater could not read an archive file name');
     if (bytes.readUInt16LE(at + 8) & 1 || ![0, 8].includes(bytes.readUInt16LE(at + 10)) || bytes.readUInt32LE(at + 24) === 0xffffffff) throw new Error('Unsupported ZIP entry');
     expandedSize += bytes.readUInt32LE(at + 24);
     at += 46 + nameLength + extraLength + commentLength;
@@ -303,6 +326,7 @@ function packageApplication({ root, output, sourceSha, architecture, buildSequen
     if (signing.mode === 'developer-id') notarizeAndStaple(bundle, output, signing);
     const archive = path.join(output, `hq-darwin-${architecture}.zip`);
     command('/usr/bin/zip', ['-qry', archive, 'HQ.app'], { cwd: output });
+    markArchiveNames(archive);
     const metrics = archiveMetrics(archive);
     writeJson(path.join(output, 'package-evidence.json'), { receipt, archive: metrics, verification: 'codesign --verify --deep --strict', signing: signing.mode, distribution: signing.mode === 'developer-id' ? 'notarized-production' : 'ad-hoc-development' });
     if (releaseTag) writeJson(path.join(output, `hq-darwin-${architecture}.json`), manifestFor(receipt, metrics, { releaseTag, sourceRef, runId: String(buildSequence), runAttempt, event: 'push', publishedAt }));
@@ -325,4 +349,4 @@ if (require.main === module) {
   process.stdout.write(`${JSON.stringify({ receipt: result.receipt, archive: result.metrics })}\n`);
 }
 
-module.exports = { signingTargets, inventoryIdentifier, notarizeAndStaple, copySource, copyRuntimeDependencies, populateApplication, stampBundle, signAndVerify, archiveMetrics, manifestFor, packageApplication, command, contained };
+module.exports = { signingTargets, inventoryIdentifier, notarizeAndStaple, copySource, copyRuntimeDependencies, populateApplication, stampBundle, signAndVerify, markArchiveNames, archiveMetrics, manifestFor, packageApplication, command, contained };
