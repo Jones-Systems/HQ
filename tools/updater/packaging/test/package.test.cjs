@@ -7,7 +7,7 @@ const path = require('node:path');
 const { createHash } = require('node:crypto');
 const { EventEmitter } = require('node:events');
 const { PRODUCT, SYNTHETIC, REPOSITORY, WORKFLOW, buildReceipt } = require('../identity.cjs');
-const { populateApplication, copyRuntimeDependencies, archiveMetrics, manifestFor } = require('../package.cjs');
+const { populateApplication, copyRuntimeDependencies, markArchiveNames, archiveMetrics, manifestFor } = require('../package.cjs');
 const { assertReleaseContext } = require('../release-guard.cjs');
 const { withOwnedDirectory } = require('../owned-directory.cjs');
 
@@ -176,6 +176,27 @@ test('archive metrics include directory and symlink bytes and reject a sidecar r
     assert.throws(() => archiveMetrics(file), /archive root/);
     fs.writeFileSync(file, tinyZip([['HQ.app/../outside', 'abc']]));
     assert.throws(() => archiveMetrics(file), /archive root/);
+  });
+});
+
+test('a release marks its accented file names as UTF-8, and is refused while the updater could not read them', async () => {
+  await withOwnedDirectory(scratch, 'zip-names-', async root => {
+    const file = path.join(root, 'hq.zip');
+    const bytes = tinyZip([['HQ.app/plain', 'abc'], ['HQ.app/Ünï café.md', 'abc'], ['HQ.app/last', 'abc']]);
+    fs.writeFileSync(file, bytes);
+    assert.throws(() => archiveMetrics(file), /file name/);
+    markArchiveNames(file);
+    assert.equal(archiveMetrics(file).fileCount, 3);
+    const marked = fs.readFileSync(file);
+    const changed = [...marked.keys()].filter(index => marked[index] !== bytes[index]);
+    assert.equal(marked.length, bytes.length);
+    // The UTF-8 flag of the one accented name, in its local header and in the directory; nothing else.
+    assert.deepEqual(changed.map(index => marked[index]), [0x08, 0x08]);
+    markArchiveNames(file);
+    assert.deepEqual(fs.readFileSync(file), marked);
+    fs.writeFileSync(file, tinyZip([['HQ.app/cafe\u0301', 'abc']]));
+    markArchiveNames(file);
+    assert.throws(() => archiveMetrics(file), /file name/);
   });
 });
 
