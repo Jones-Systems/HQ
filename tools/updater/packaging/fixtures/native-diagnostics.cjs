@@ -33,7 +33,7 @@ const INVENTORY_PROCESS_CLASSES = {
   realUid: INVENTORY_UID_CLASSES,
   savedUid: INVENTORY_UID_CLASSES,
 };
-const GUARDS = ['gate-reconciliation-present', 'installation-gate-owner', 'gate-reconciliation-contended', 'gate-owner-changed', 'gate-owner-liveness', 'gate-acquisition-race', 'profile-singleton', 'session-claim', 'writer-inventory', 'writer-process', 'writer-session', 'writer-unresolved'];
+const GUARDS = ['installation-gate-owner', 'gate-acquisition-race', 'profile-singleton', 'session-claim', 'writer-inventory', 'writer-process', 'writer-session', 'writer-unresolved'];
 const EXECUTABLE_CLASSES = ['inventory', 'bundle-main', 'framework-child', 'other', 'unknown'];
 const ROOT_CLASSES = ['target-bundle', 'state-root', 'transaction-bundle', 'retained-bundle', 'other', 'unknown'];
 const WRITER_CLASSES = ['executableClass', 'rootClass', 'self', 'helper', 'initiating'];

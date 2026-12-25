@@ -382,6 +382,16 @@ it.each([
   expect(screen.getByRole('button', { name: phase === 'ready' ? 'Install on next launch' : 'Download update' })).toBeTruthy();
 });
 
+it('does not promise the installation again when the last start could not install the scheduled update', async () => {
+  const message = 'The scheduled update could not be installed because its files are damaged. Cancel it, then download it again.';
+  const fixture = bridge(status({ phase: 'scheduled', candidate, error: { code: 'integrity', message } }));
+  render(<Updates port={fixture.port} />);
+  expect(await screen.findByText(message)).toBeTruthy();
+  expect(screen.queryByText(/will install the next time HQ starts/)).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: 'Cancel scheduled installation' }));
+  await waitFor(() => expect(fixture.port.cancelScheduled).toHaveBeenCalledOnce());
+});
+
 it('marks a lost result as unconfirmed in the panel with a status refresh instead of a retry', async () => {
   const fixture = bridge();
   fixture.port.check.mockRejectedValue(new Error('bridge closed'));

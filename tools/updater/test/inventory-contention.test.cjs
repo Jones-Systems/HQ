@@ -181,18 +181,21 @@ test('inventory contention: real helper observation overlaps bootstrap exclusion
       importMain: async () => assert.fail('writer refusal must precede main import'),
       adapters: { ...f.adapters, native: bootstrapNative, environment: {},
         argv: [`--hq-update-operation=${before.operationId}`, `--hq-update-sequence=${before.sequence}`],
-        checkpoint: async (name, file) => {
+        checkpoint: async (_name, file) => {
           if ([journalFile, path.join(f.record.stateRoot, 'session.json'), path.join(f.record.stateRoot, 'health.json')].includes(file)) {
             assert.fail('writer refusal must precede session claim, launch registration and health writes');
           }
-          if (name !== 'atomic-directory-synced' || file !== gateFile) return;
+        },
+        fs: { ...f.adapters.fs, rename: async (from, to) => {
+          await f.adapters.fs.rename(from, to);
+          if (to !== path.dirname(gateFile)) return;
           assert.deepEqual((await readJson(gateFile)).process, self);
           events.push('bootstrap-gate-held');
           contending = true;
           letHelperContend.resolve();
           await Promise.race([observerStarted.promise, unexpectedHelperEnd()]);
           assert.equal(observerPending, true);
-        },
+        } },
       },
     }), error => {
       original = error;
