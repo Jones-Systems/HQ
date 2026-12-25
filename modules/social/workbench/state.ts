@@ -67,6 +67,12 @@ export function setAttempt(session: SocialSession, tool: ToolId, attempt: Attemp
   });
 }
 
+/** Keeps the newest record of the tool's accepted run. A record of any other run, or one that arrives after a new Run, changes nothing. */
+export function recordRun(session: SocialSession, tool: ToolId, run: RunRecord): void {
+  const attempt = workbenchView(session.getState()).attempts[tool];
+  if (attempt?.status === 'accepted' && attempt.run.id === run.id) setAttempt(session, tool, { status: 'accepted', run });
+}
+
 /**
  * The explicit Run action, and the only caller of `submitRun` in the workbench. It submits exactly once:
  * an unknown outcome is recorded and reconciled by reading run history, never by sending again.

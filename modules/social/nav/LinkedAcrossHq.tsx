@@ -83,8 +83,8 @@ export function LinkedAcrossHq({ snapshot, brand, projectId, references, navigat
       catch { return [key, { status: 'unavailable', observedAt: new Date().toISOString() }]; }
     })).then((pairs) => { if (current) setResolved(Object.fromEntries(pairs)); });
     return () => { current = false; };
-    // `shown` changes with the snapshot and brand; the keys identify what to read.
-  }, [supported, references, projectId, keys]);
+    // `shown` changes with the snapshot and brand; the keys identify what to read, and a newer read of the workspace asks again.
+  }, [supported, references, projectId, keys, snapshot.observedAt]);
 
   const runIds = useMemo(() => new Set(snapshot.runs.map((run) => run.id)), [snapshot]);
   const isSocialRun = (link: ReferenceEnvelope) => link.domain === 'social' && link.kind === 'run' && isRunId(link.entityId);
