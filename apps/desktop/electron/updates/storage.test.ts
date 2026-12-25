@@ -1,10 +1,10 @@
 import { afterAll, describe, expect, it } from 'vitest';
-import { mkdtemp, mkdir, readFile, readdir, realpath, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, mkdir, readFile, readdir, realpath, rm, symlink, writeFile } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { contract, UpdateFailure } from './contract.js';
-import { createUpdateStorage } from './storage.js';
+import { createUpdateStorage, isDamaged } from './storage.js';
 import { candidate, installation, manifest, response, transport, zip } from './fixtures.test-support.js';
 
 const tmpBase = realpath(tmpdir());
@@ -71,15 +71,15 @@ describe('a cached download that is damaged', () => {
   const verifyBundle = async (path: string) => { await contract.readBuildReceipt(path); };
   async function cached() {
     const f = await fixture();
-    const bytes = zip([{ name: 'HQ.app/Contents/MacOS/HQ', content: 'binary', mode: 0o100755 }, { name: 'HQ.app/Contents/Resources/app/build-receipt.json', content: receipt }]);
-    const selected = candidate(manifest({ archive: { name: 'hq-darwin-arm64.zip', size: bytes.length, sha256: createHash('sha256').update(bytes).digest('hex'), expandedSize: 6 + receipt.length, fileCount: 2 } }));
+    const bytes = zip([{ name: 'HQ.app/Contents/MacOS/HQ', content: 'binary', mode: 0o100755 }, { name: 'HQ.app/Contents/Resources/app/build-receipt.json', content: receipt }, { name: 'HQ.app/Contents/current', content: 'MacOS', mode: 0o120755 }]);
+    const selected = candidate(manifest({ archive: { name: 'hq-darwin-arm64.zip', size: bytes.length, sha256: createHash('sha256').update(bytes).digest('hex'), expandedSize: 6 + receipt.length + 5, fileCount: 3 } }));
     let downloads = 0;
     const get = transport(bytes);
     const storage = createUpdateStorage(f.record, (...request) => { downloads++; return get(...request); }, async () => {}, verifyBundle);
     await storage.initialize();
     const prepare = () => storage.prepare(selected, new AbortController().signal, () => {}, () => {});
     const prepared = await prepare();
-    return { ...f, selected, storage, prepare, prepared, downloads: () => downloads, receiptPath: join(prepared.bundlePath, 'Contents/Resources/app/build-receipt.json'), folder: join(f.record.stateRoot, 'download-cache', selected.candidateId) };
+    return { ...f, archive: bytes, selected, storage, prepare, prepared, downloads: () => downloads, receiptPath: join(prepared.bundlePath, 'Contents/Resources/app/build-receipt.json'), folder: join(f.record.stateRoot, 'download-cache', selected.candidateId) };
   }
 
   it('is reused while it is intact', async () => {
@@ -128,6 +128,32 @@ describe('a cached download that is damaged', () => {
     await expect(unchecked.prepare(f.selected, new AbortController().signal, () => {}, () => {})).rejects.toMatchObject({ message: 'not checked', downloadKept: true });
     expect(await f.prepare()).toEqual(f.prepared);
     expect(f.downloads()).toBe(1);
+  });
+  it.each([['prepare', 'the next download'], ['validatePrepared', 'Install']] as const)('is kept when a check rejects it although its files are what was downloaded (%s)', async route => {
+    // codesign exits with the same status when it cannot read a file as when the file is wrong.
+    const f = await cached();
+    let rejecting = true;
+    const storage = createUpdateStorage(f.record, async () => { throw Error('no download expected'); }, async () => {}, async () => { if (rejecting) throw new UpdateFailure('integrity'); });
+    const signal = new AbortController().signal;
+    const check = () => route === 'prepare' ? storage.prepare(f.selected, signal, () => {}, () => {}) : storage.validatePrepared(f.prepared, f.selected, signal);
+    const failure = await check().then(() => null, (error: unknown) => error);
+    expect(failure).toMatchObject({ code: 'unverified' }); expect(isDamaged(failure)).toBe(false);
+    rejecting = false;
+    await check();
+    expect(await readFile(f.receiptPath, 'utf8')).toBe(receipt);
+  });
+  it.each(['a changed file', 'a missing file', 'an extra file', 'an extra folder', 'a link to another place', 'a file in place of a link'])('is damaged when the check rejects it and it holds %s', async change => {
+    const f = await cached(), inside = (path: string) => join(f.prepared.bundlePath, 'Contents', path);
+    if (change === 'a changed file') await writeFile(inside('MacOS/HQ'), 'binarx');
+    if (change === 'a missing file') await rm(inside('MacOS/HQ'));
+    if (change === 'an extra file') await writeFile(inside('MacOS/other'), '');
+    if (change === 'an extra folder') await mkdir(inside('Other'));
+    if (change === 'a link to another place') { await rm(inside('current')); await symlink('Resources', inside('current')); }
+    if (change === 'a file in place of a link') { await rm(inside('current')); await writeFile(inside('current'), 'MacOS'); }
+    const storage = createUpdateStorage(f.record, transport(f.archive), async () => {}, async path => { if (path === f.prepared.bundlePath) throw new UpdateFailure('integrity'); });
+    await expect(storage.validatePrepared(f.prepared, f.selected, new AbortController().signal)).rejects.toMatchObject({ code: 'integrity' });
+    expect(await storage.prepare(f.selected, new AbortController().signal, () => {}, () => {})).toEqual(f.prepared);
+    expect(await readFile(inside('MacOS/HQ'), 'utf8')).toBe('binary');
   });
   it('is kept when only the release proof could not be checked', async () => {
     const f = await cached();

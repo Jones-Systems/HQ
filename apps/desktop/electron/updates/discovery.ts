@@ -17,6 +17,8 @@ export interface DiscoveryOptions {
   readonly record: InstallationRecord | null;
   readonly fresh?: true;
   readonly channel?: UpdateChannel;
+  /** An update found earlier, which stays unless this check finds a newer one or shows that it is gone. */
+  readonly known?: DiscoveredCandidate | null;
   readonly architecture: UpdateArchitecture;
   readonly transport: Transport;
   readonly verify: ProvenanceVerifier;
@@ -60,6 +62,8 @@ export function verifyWorkflowRun(value: unknown, manifest: UpdateManifest): voi
   if (!object(value) || !object(value.repository) || !object(value.repository.owner) || !object(value.head_repository) || value.repository.id !== REPOSITORY.id || value.repository.full_name !== REPOSITORY.name || value.repository.owner.id !== REPOSITORY.ownerId || value.head_repository.id !== REPOSITORY.id || String(value.id) !== manifest.runId || value.run_attempt !== manifest.runAttempt || value.head_sha !== manifest.sourceSha || value.path !== WORKFLOW || value.event !== 'push' || value.status !== 'completed' || value.conclusion !== 'success') throw new UpdateFailure('provenance');
 }
 
+/** How many of the newest releases one check reads. */
+const NEWEST = 20;
 export async function discover(options: DiscoveryOptions): Promise<DiscoveredCandidate | null> {
   const channel = options.record?.channel ?? options.channel;
   if (!channel || !['preview', 'stable'].includes(channel) || (!options.record || !options.installed) && !(options.fresh === true && options.record === null && options.installed === null)) throw new UpdateFailure('invalid');
@@ -69,14 +73,16 @@ export async function discover(options: DiscoveryOptions): Promise<DiscoveredCan
   };
   const repository = await json('', 128 * 1024);
   if (!object(repository) || repository.id !== REPOSITORY.id || repository.full_name !== REPOSITORY.name || !object(repository.owner) || repository.owner.id !== REPOSITORY.ownerId || repository.private !== false) throw new UpdateFailure('provenance');
-  const releases = await json('/releases?per_page=20');
-  if (!Array.isArray(releases) || releases.length > 20) throw new UpdateFailure('provenance');
+  const releases = await json(`/releases?per_page=${NEWEST}`);
+  if (!Array.isArray(releases) || releases.length > NEWEST) throw new UpdateFailure('provenance');
   const manifestName = `hq-darwin-${options.architecture}.json`;
   const choices: { release: Record<string, unknown>; manifest: UpdateManifest; hash: string; archive: Asset; attestation: Asset }[] = [];
+  let listed = false;
   for (const release of releases) {
     if (!object(release) || release.draft !== false || release.prerelease !== (channel === 'preview')) continue;
     if (typeof release.tag_name !== 'string' || !/^hq-desktop-[A-Za-z0-9._-]+$/.test(release.tag_name) || !Array.isArray(release.assets) || release.assets.length > 32) continue;
     if (!release.assets.some(value => object(value) && value.name === manifestName)) continue;
+    listed = true;
     const source = uniqueAsset(release.assets, manifestName, release.tag_name, 64 * 1024);
     const bytes = await assetBytes(options, source, 64 * 1024);
     let manifest: UpdateManifest;
@@ -92,7 +98,8 @@ export async function discover(options: DiscoveryOptions): Promise<DiscoveredCan
   }
   choices.sort((a, b) => b.manifest.buildSequence - a.manifest.buildSequence);
   const choice = choices[0];
-  if (!choice) return null;
+  // The newest releases can all belong to the other channel. That says nothing about an update found earlier.
+  if (!choice) return releases.length === NEWEST && !listed ? options.known ?? null : null;
   if (choice.manifest.signing === 'developer-id') {
     const tag = await json(`/git/ref/tags/${choice.manifest.releaseTag}`);
     if (!object(tag) || tag.ref !== `refs/tags/${choice.manifest.releaseTag}` || !object(tag.object) || tag.object.type !== 'commit' || tag.object.sha !== choice.manifest.sourceSha) throw new UpdateFailure('provenance');
