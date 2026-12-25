@@ -1,0 +1,6 @@
+before Check       : connection offline, bar "Offline", row ["Unconfirmed · Check asks the Planner whether it was saved; not"], queued 0, sent ["state","version"]
+after Check        : connection offline, bar "Offline", row ["Unconfirmed · Check asks the Planner whether it was saved; not"], queued 0, sent ["version"]
+kept on disk        [null]
+Planner back, Check: connection online, bar "Saved", row [], queued 0, sent ["version","replay","state"]
+OLD Planner, down   : connection offline, bar "Offline", row ["Unconfirmed · Check asks the Planner whether it was saved; not"], queued 0, sent ["state","version","version"]
+OLD Planner, back   : connection online, bar "1 unconfirmed", row ["Cannot be checked · this Planner offers no replay check. Read "], queued 0, sent ["version"]

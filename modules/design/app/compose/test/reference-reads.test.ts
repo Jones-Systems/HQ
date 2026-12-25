@@ -2,6 +2,8 @@ import assert from 'node:assert/strict';
 import { it, type TestContext } from 'node:test';
 import type { ReferenceEnvelope } from '@hq/contracts';
 import { createDesignReferenceReads } from '../reference-reads.ts';
+import { createClosureWorkspace } from '../closure-workspace.ts';
+import { createMemoryTransport } from '../sample/memory-transport.ts';
 import { createBridgeWorkspaceDocuments } from '../bridge-documents.ts';
 import { createTransportDouble } from './bridge-double.ts';
 import { toJson, PROJECTS_KEY_ROOT } from '../../storage/index.ts';
@@ -270,4 +272,16 @@ it('a storage TypeError swallowed by RequestStore remains unavailable and reject
   assert.ok(snapshot.readOnly, 'open returned a readOnly snapshot instead of throwing');
   assert.equal((await provider.resolve(envelope('request', request))).status, 'unavailable');
   await assert.rejects(reads.list(project));
+});
+
+it('lists and resolves a saved link used in the project, like an imported screenshot', async () => {
+  const bridge = createBridgeWorkspaceDocuments(createMemoryTransport().transport);
+  const { library } = await createClosureWorkspace(bridge).references();
+  const saved = await library.saveLink({ url: 'https://example.com/checkout', title: 'Checkout inspiration' });
+  assert.equal(saved.status, 'created');
+  if (saved.status !== 'created') return;
+  assert.equal((await library.useInProject(saved.id, project)).ok, true);
+  const reads = createDesignReferenceReads(bridge, { includeVersions: false });
+  assert.equal((await reads.read('reference', saved.id, project)).status, 'found');
+  assert.deepEqual((await reads.list(project)).map(({ title }) => title), ['Checkout inspiration']);
 });

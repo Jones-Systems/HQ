@@ -1,0 +1,65 @@
+--- a/modules/wiki/core/src/namespace-index.ts
++++ b/modules/wiki/core/src/namespace-index.ts
+@@ -155,7 +155,7 @@
+ 
+ export function createNamespaceIndex(snapshot: IndexSnapshot, topicMode: TopicMode, extensions: readonly string[]): NamespaceIndex {
+   const namespace = snapshot.namespace;
+-  const pages: IndexedPage[] = snapshot.pages.map((page, ordinal) => ({ ...page, ordinal, id: pageKeyId(pageKey(namespace, page.path)) }));
++  const pages: IndexedPage[] = snapshot.pages.map((page, ordinal) => ({ ...page, terms: [], ordinal, id: pageKeyId(pageKey(namespace, page.path)) }));
+   const byPath = new Map(pages.map((page) => [page.path, page]));
+   const directory: PageDirectory = {
+     namespace,
+@@ -171,7 +171,7 @@
+     const length = page.bodyLength + TITLE_WEIGHT * page.titleLength;
+     docLengths.push(length);
+     totalLength += length;
+-    for (const [term, titleTf, bodyTf] of page.terms) {
++    for (const [term, titleTf, bodyTf] of (snapshot.pages[page.ordinal] as SnapshotPage).terms) {
+       const list = postings.get(term);
+       const posting = { doc: page.ordinal, tf: bodyTf + TITLE_WEIGHT * titleTf };
+       if (list === undefined) postings.set(term, [posting]);
+@@ -192,7 +192,7 @@
+   const backlinks = new Map<string, readonly BacklinkSource[]>();
+   for (const [path, list] of backlinkSets) backlinks.set(path, list.sort((a, b) => compareTitleThenKey(a.page, b.page)));
+ 
+-  return { namespace, snapshot, pages, byPath, directory, postings, docLengths, totalLength, backlinks, topics: buildTopics(namespace, pages, topicMode) };
++  return { namespace, snapshot: { ...snapshot, pages: [] }, pages, byPath, directory, postings, docLengths, totalLength, backlinks, topics: buildTopics(namespace, pages, topicMode) };
+ }
+ 
+ // ---- search ----
+--- a/modules/wiki/core/src/build.ts
++++ b/modules/wiki/core/src/build.ts
+@@ -32,6 +32,7 @@
+ interface Analysed {
+   readonly candidate: Candidate;
+   readonly analysis: PageAnalysis;
++  readonly counted: ReturnType<typeof countTerms>;
+ }
+ 
+ const REGULAR_FILE_MODES = new Set(['100644', '100755']);
+@@ -127,7 +128,8 @@
+       return null;
+     }
+     // Drop the heavy draft tree: the index only needs names, links and text.
+-    return { candidate, analysis: { ...analyzePage(candidate.path, blob.value, profile), draft: null, rawText: null } };
++    const analysis = analyzePage(candidate.path, blob.value, profile);
++    return { candidate, analysis: { ...analysis, draft: null, rawText: null }, counted: countTerms(analysis) };
+   });
+   if (failed) return { ok: false, reason: 'unavailable' };
+ 
+@@ -144,14 +146,13 @@
+   let rawNotText = 0;
+   let nullOmissions = 0;
+   let outLinkCaps = 0;
+-  const snapshotPages: SnapshotPage[] = pages.map(({ candidate, analysis }) => {
++  const snapshotPages: SnapshotPage[] = pages.map(({ candidate, analysis, counted }) => {
+     const { targets: links, origins: linkOrigins } = resolveLinks(analysis, directory, candidate.path);
+     if (links.length > MAX_OUT_LINKS) outLinkCaps++;
+     nullOmissions += analysis.nullOmissions;
+     if (analysis.rawReason === 'frontmatter-unsupported') rawFrontmatter++;
+     else if (analysis.rawReason === 'markdown-unsupported') rawMarkdown++;
+     else if (analysis.rawReason === 'not-text') rawNotText++;
+-    const counted = countTerms(analysis);
+     return {
+       path: candidate.path,
+       oid: candidate.oid,

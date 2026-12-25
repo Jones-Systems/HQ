@@ -1,0 +1,21 @@
+spinners=2 run=1 exit=0
+   Duration  14.94s (tests 48%, transform 40%, import 5%, environment 5%, setup 1%)
+   ✓ compares the frozen mark with a deliberate saved version and reopens the same reviewed return after restart 4982ms
+   ✓ refuses a changed frozen capture at open and on reload, and isolates a project with the same version ID 2129ms
+ ✓ compose/test/return-comparison-journey.test.tsx (2 tests) 7112ms
+SECTION annotations loaded in 532ms
+SECTION requests loaded in 508ms
+spinners=2 run=2 exit=1
+   Duration  17.85s (tests 49%, transform 39%, environment 6%, import 5%, setup 1%)
+   × compares the frozen mark with a deliberate saved version and reopens the same reviewed return after restart 5066ms
+   ✓ refuses a changed frozen capture at open and on reload, and isolates a project with the same version ID 3371ms
+Error: Test timed out in 5000ms.
+SECTION annotations loaded in 694ms
+SECTION requests loaded in 816ms
+spinners=2 run=3 exit=0
+   Duration  15.66s (tests 47%, transform 39%, environment 7%, import 6%, setup 2%)
+   ✓ compares the frozen mark with a deliberate saved version and reopens the same reviewed return after restart 4993ms
+   ✓ refuses a changed frozen capture at open and on reload, and isolates a project with the same version ID 2084ms
+ ✓ compose/test/return-comparison-journey.test.tsx (2 tests) 7078ms
+SECTION annotations loaded in 483ms
+SECTION requests loaded in 570ms

@@ -1,0 +1,382 @@
+
+ RUN  v5.0.5 /home/user/hq-wt/planner
+
+Error: getaddrinfo ENOTFOUND example.com
+    at GetAddrInfoReqWrap.onlookupall [as oncomplete] (node:dns:122:26) {
+  errno: -3008,
+  code: 'ENOTFOUND',
+  syscall: 'getaddrinfo',
+  hostname: 'example.com'
+}
+DOMException [NetworkError]: Failed to execute "fetch()" on "Window" with URL "https://example.com/zine": getaddrinfo ENOTFOUND example.com
+    at Fetch.onError (file:///home/user/hq-wt/planner/node_modules/happy-dom/lib/fetch/Fetch.js:540:21)
+    at ClientRequest.emit (node:events:519:28)
+    at emitErrorEvent (node:_http_client:108:11)
+    at TLSSocket.socketErrorListener (node:_http_client:575:5)
+    at TLSSocket.emit (node:events:519:28)
+    at emitErrorNT (node:internal/streams/destroy:170:8)
+    at emitErrorCloseNT (node:internal/streams/destroy:129:3)
+    at process.processTicksAndRejections (node:internal/process/task_queues:89:21)
+ ❯ |dom| modules/work/views/test/zz-disproof-calendar.test.tsx (4 tests | 4 failed) 263ms
+   × a refused Alt+arrow leaves the shown month alone 132ms
+   × "next week" typed on a Sunday offers a week after the one Weekly plan calls this week 2ms
+   × a one-hour block can be moved onto the hour the clocks repeat 6ms
+   × settings: a quiet-after change keeps a week start changed on another device 121ms
+ ❯ |dom| modules/work/views/test/zz-disproof-review-repeat.test.tsx (2 tests | 2 failed) 633ms
+   × one held triage key moves one capture 366ms
+   × one held Why key sets the reason once 266ms
+ ❯ |dom| modules/work/nav/test/zz-disproof-triage-n.test.tsx (1 test | 1 failed) 264ms
+   × N on a Review triage row saves Need and does not open quick capture 263ms
+ ❯ |node| modules/work/live/test/zz-disproof-check-offline.test.ts (1 test | 1 failed) 12ms
+   × a Check before this session has read the Planner says the Planner is unreachable, not that it cannot check 11ms
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 8 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  |node| modules/work/live/test/zz-disproof-check-offline.test.ts > a Check before this session has read the Planner says the Planner is unreachable, not that it cannot check
+AssertionError: expected { kind: 'replay_indeterminate', …(2) } to deeply equal { kind: 'unavailable', …(1) }
+
+- Expected
++ Received
+
+  {
+-   "kind": "unavailable",
+-   "reason": "unreachable",
++   "kind": "replay_indeterminate",
++   "reason": "unsupported",
++   "requestId": "req-00000001",
+  }
+
+ ❯ modules/work/live/test/zz-disproof-check-offline.test.ts:23:63
+     21|   const after = createPlannerLive(transport);
+     22|   expect(after.recovery.adoptIntent(kept)).toBe(true);
+     23|   expect(await failure(after.recovery.check('req-00000001'))).toEqual(…
+       |                                                               ^
+     24| });
+     25|
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/8]⎯
+
+ FAIL  |dom| modules/work/nav/test/zz-disproof-triage-n.test.tsx > N on a Review triage row saves Need and does not open quick capture
+AssertionError: expected <div role="dialog" …(5)>…(3)</div> to be null
+
+- Expected:
+null
+
++ Received:
+<div
+  aria-describedby="_r_6_-description"
+  aria-labelledby="_r_6_-title"
+  aria-modal="true"
+  class="hq-dialog work-ui work-capture hq-enter-scale"
+  role="dialog"
+  tabindex="-1"
+>
+  <h2
+    class="hq-dialog-title"
+    id="_r_6_-title"
+  >
+    Capture
+  </h2>
+  <p
+    class="hq-dialog-description"
+    id="_r_6_-description"
+  >
+    Adds to the top of Inbox. Only a title is needed.
+  </p>
+  <div
+    class="hq-dialog-body"
+  >
+    <form
+      aria-describedby="_r_5_-footer"
+      class="work-capture-form"
+    >
+      <label
+        class="work-field"
+        for="_r_5_-title"
+      >
+        <span
+          class="work-field-label"
+        >
+          Title
+        </span>
+        <input
+          autocomplete="off"
+          class="work-input"
+          id="_r_5_-title"
+          maxlength="200"
+          value=""
+        />
+      </label>
+      <div
+        class="work-capture-row"
+      >
+        <div
+          class="work-field"
+        >
+          <span
+            class="work-field-label"
+          >
+            Status
+          </span>
+          <span
+            class="wk-pick"
+          >
+            <div
+              class="hq-menu wk-pick-menu"
+            >
+              <button
+                aria-expanded="false"
+                aria-haspopup="menu"
+                aria-label="Status: Inbox"
+                class="hq-btn hq-btn--ghost hq-btn--sm"
+                id="_r_9_-trigger"
+                type="button"
+              >
+                <span … />
+                <svg … />
+              </button>
+            </div>
+          </span>
+        </div>
+        <div
+          class="work-field"
+        >
+          <span
+            class="work-field-label"
+          >
+            Date
+          </span>
+          <button
+            class="hq-btn hq-btn--ghost hq-btn--sm"
+            type="button"
+          >
+            Add a date (optional)
+          </button>
+        </div>
+      </div>
+      <footer
+        class="work-capture-foot"
+      >
+        <span
+          class="hq-meta"
+          id="_r_5_-footer"
+        >
+          Saves a planning record only. Nothing starts.
+           
+          <kbd
+            class="wk-kbd"
+          >
+            ↵
+          </kbd>
+           Save · 
+          <kbd
+            class="wk-kbd"
+          >
+            ⇧↵
+          </kbd>
+           Save & add another.
+        </span>
+        <span
+          class="work-capture-actions"
+        >
+          <button
+            class="hq-btn hq-btn--ghost"
+            type="button"
+          >
+            Cancel
+          </button>
+          <button
+            class="hq-btn hq-btn--primary"
+            type="submit"
+          >
+            Save
+          </button>
+        </span>
+      </footer>
+    </form>
+  </div>
+</div>
+
+ ❯ modules/work/nav/test/zz-disproof-triage-n.test.tsx:19:67
+     17|   await waitFor(() => expect(recorded.writes()).toHaveLength(1));
+     18|   expect(recorded.writes()[0]!.args[2]).toEqual({ motivation: 'need' }…
+     19|   expect(document.querySelector('dialog[open], [role="dialog"]')).toBe…
+       |                                                                   ^
+     20| });
+     21|
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[2/8]⎯
+
+ FAIL  |dom| modules/work/views/test/zz-disproof-calendar.test.tsx > a refused Alt+arrow leaves the shown month alone
+AssertionError: expected 'November 2026' to be 'October 2026' // Object.is equality
+
+Expected: "October 2026"
+Received: "November 2026"
+
+ ❯ modules/work/views/test/zz-disproof-calendar.test.tsx:27:19
+     25|   await act(async () => { fireEvent.keyDown(chip(), { key: 'ArrowDown'…
+     26|   expect(rec.writes()).toHaveLength(1);
+     27|   expect(title()).toBe(before);
+       |                   ^
+     28|   held.release();
+     29| });
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[3/8]⎯
+
+ FAIL  |dom| modules/work/views/test/zz-disproof-calendar.test.tsx > "next week" typed on a Sunday offers a week after the one Weekly plan calls this week
+AssertionError: expected '2026-W44' not to be '2026-W44' // Object.is equality
+ ❯ modules/work/views/test/zz-disproof-calendar.test.tsx:34:69
+     32|   const sunday = '2026-10-25';
+     33|   const plan = planBoard([], { ...DEFAULT_SETTINGS, week_start: 'sun' …
+     34|   expect(suggestDate('Call Ann next week', sunday)!.date.value).not.to…
+       |                                                                     ^
+     35| });
+     36|
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[4/8]⎯
+
+ FAIL  |dom| modules/work/views/test/zz-disproof-calendar.test.tsx > a one-hour block can be moved onto the hour the clocks repeat
+AssertionError: expected null to match object { dates: [ { …(2) } ] }
+
+- Expected:
+{
+  "dates": [
+    {
+      "time": "01:30",
+      "value": "2026-11-01",
+    },
+  ],
+}
+
++ Received:
+null
+
+ ❯ modules/work/views/test/zz-disproof-calendar.test.tsx:39:85
+     37| it('a one-hour block can be moved onto the hour the clocks repeat', ()…
+     38|   const item = dated('2026-10-30', { time: '10:00', end_time: '11:00',…
+     39|   expect(gridDatePatch(item, item.dates[0]!, '2026-11-01', 90, 'Americ…
+       |                                                                                     ^
+     40| });
+     41|
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[5/8]⎯
+
+ FAIL  |dom| modules/work/views/test/zz-disproof-calendar.test.tsx > settings: a quiet-after change keeps a week start changed on another device
+AssertionError: expected { Object (default_tz, week_start, ...) } to deeply equal { Object (default_tz, week_start, ...) }
+
+- Expected
++ Received
+
+  {
+    "default_tz": "America/New_York",
+    "stale_days": 30,
+-   "week_start": "mon",
++   "week_start": "sun",
+  }
+
+ ❯ modules/work/views/test/zz-disproof-calendar.test.tsx:49:46
+     47|   await act(async () => { fireEvent.keyDown(input, { key: 'Enter' }); …
+     48|   await waitFor(() => expect(store.getState().confirmed!.settings.stal…
+     49|   expect((await device.snapshot()).settings).toEqual({ ...DEFAULT_SETT…
+       |                                              ^
+     50| });
+     51| void addDays; void VIEW_TODAY; void heading;
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[6/8]⎯
+
+ FAIL  |dom| modules/work/views/test/zz-disproof-review-repeat.test.tsx > one held triage key moves one capture
+AssertionError: expected [ [ 'in-a', 'done' ], …(4) ] to deeply equal [ [ 'in-a', 'done' ] ]
+
+- Expected
++ Received
+
+  [
+    [
+      "in-a",
+      "done",
+    ],
++   [
++     "in-b",
++     "done",
++   ],
++   [
++     "in-c",
++     "done",
++   ],
++   [
++     "in-d",
++     "done",
++   ],
++   [
++     "in-e",
++     "done",
++   ],
+  ]
+
+ ❯ modules/work/views/test/zz-disproof-review-repeat.test.tsx:27:59
+     25|   await hold('d', 4);
+     26|   await waitFor(() => expect(rec.writes().length).toBeGreaterThan(0));
+     27|   expect(rec.writes().map((w) => [w.args[0], w.args[2]])).toEqual([['i…
+       |                                                           ^
+     28| });
+     29|
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[7/8]⎯
+
+ FAIL  |dom| modules/work/views/test/zz-disproof-review-repeat.test.tsx > one held Why key sets the reason once
+AssertionError: expected [ …(5) ] to deeply equal [ [ 'in-a', { motivation: 'need' } ] ]
+
+- Expected
++ Received
+
+@@ -3,6 +3,30 @@
+      "in-a",
+      {
+        "motivation": "need",
+      },
+    ],
++   [
++     "in-a",
++     {
++       "motivation": null,
++     },
++   ],
++   [
++     "in-a",
++     {
++       "motivation": "need",
++     },
++   ],
++   [
++     "in-a",
++     {
++       "motivation": null,
++     },
++   ],
++   [
++     "in-a",
++     {
++       "motivation": "need",
++     },
++   ],
+  ]
+
+ ❯ modules/work/views/test/zz-disproof-review-repeat.test.tsx:35:59
+     33|   await hold('n', 4);
+     34|   await waitFor(() => expect(rec.writes().length).toBeGreaterThan(0));
+     35|   expect(rec.writes().map((w) => [w.args[0], w.args[2]])).toEqual([['i…
+       |                                                           ^
+     36| });
+     37|
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[8/8]⎯
+
+
+ Test Files  4 failed | 66 passed (70)
+      Tests  8 failed | 1295 passed (1303)
+   Start at  07:58:38
+   Duration  44.13s (tests 60%, import 14%, transform 14%, environment 12%)
+
+    Isolate  70 workers spawned · ~249ms startup each (spawn + environment, per file)
+             at least ~8.46s faster with isolate: false — reuses workers across files instead of one per file
+

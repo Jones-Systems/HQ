@@ -1,0 +1,21 @@
+spinners=4 run=1 exit=1
+   Duration  24.48s (transform 50%, tests 39%, import 5%, environment 5%, setup 1%)
+   × compares the frozen mark with a deliberate saved version and reopens the same reviewed return after restart 5377ms
+   ✓ refuses a changed frozen capture at open and on reload, and isolates a project with the same version ID 4037ms
+Error: Test timed out in 5000ms.
+SECTION annotations loaded in 19ms
+SECTION requests loaded in 1ms
+spinners=4 run=2 exit=1
+   Duration  26.90s (transform 52%, tests 37%, import 5%, environment 5%, setup 1%)
+   × compares the frozen mark with a deliberate saved version and reopens the same reviewed return after restart 5266ms
+   ✓ refuses a changed frozen capture at open and on reload, and isolates a project with the same version ID 4456ms
+Error: Test timed out in 5000ms.
+SECTION annotations loaded in 25ms
+SECTION requests loaded in 2ms
+spinners=4 run=3 exit=1
+   Duration  24.63s (transform 54%, tests 36%, environment 5%, import 4%, setup 2%)
+   × compares the frozen mark with a deliberate saved version and reopens the same reviewed return after restart 5084ms
+   ✓ refuses a changed frozen capture at open and on reload, and isolates a project with the same version ID 3550ms
+Error: Test timed out in 5000ms.
+SECTION annotations loaded in 2ms
+SECTION requests loaded in 14ms

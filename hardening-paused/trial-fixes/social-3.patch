@@ -1,0 +1,16 @@
+--- a/modules/social/content/actions.ts
++++ b/modules/social/content/actions.ts
+@@ -36,6 +36,13 @@
+     return { ok: false, error, reconciliation: reconciled.kind };
+   }
+   session.closeEditor(key);
++  // The Library reopens a closed editor at once from the record before this save; rest it on the saved one, with any text typed since.
++  const reopened = session.getState().editors[draft.id];
++  if (saved && reopened?.status === 'editing' && reopened.base?.version === draft.version) {
++    const stored = draftFields(saved);
++    session.closeEditor(draft.id);
++    session.openEditor(draft.id, saved, { ...reopened.fields, ...Object.fromEntries(Object.keys(patch).map((field) => [field, stored[field as keyof DraftFields]])) });
++  }
+   if (saved) return { ok: true, draft: saved };
+   return { ok: false, error: error ?? { kind: 'unknown', attemptedAt: new Date().toISOString() } };
+ }

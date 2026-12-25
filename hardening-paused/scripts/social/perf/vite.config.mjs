@@ -1,0 +1,1 @@
+export default { root: import.meta.dirname, base: './', cacheDir: '/dev/shm/hq-social-vite', build: { outDir: 'dist', emptyOutDir: true, modulePreload: false, rollupOptions: { output: { format: 'iife' } } } };

@@ -1,0 +1,17 @@
+const root='/home/user/hq-wt/design-library/modules/design/references/';
+const {ReferenceLibrary}=await import(root+'src/service.ts');
+const {ReferenceGraph}=await import(root+'src/graph-service.ts');
+const {fakePorts}=await import(root+'src/fakes.ts');
+const vm=await import(root+'ui/view-model.ts');
+const N=Number(process.argv[2]);
+const ports=fakePorts();
+const cand=i=>({kind:'screenshot',source:{kind:'url',url:`https://site${i%40}.example.com/page/${i}`},capturedAt:'2026-02-01T10:00:00.000Z',capturedBy:'owner-judged',title:'Shot '+i,tags:['pricing'],asset:{bytes:new TextEncoder().encode('img'+i),mediaType:'image/png',w:1440,h:900}});
+const library=await ReferenceLibrary.open(ports);const graph=await ReferenceGraph.open(ports);
+for(let i=0;i<N;i++)await library.importReference(cand(i));
+await graph.adoptFlatLibrary(library.state);
+const t=async(label,f)=>{const a=performance.now();const ops=ports.storage.operations.length;await f();console.log(label,(performance.now()-a).toFixed(1)+'ms','storage ops',ports.storage.operations.length-ops)};
+await t('library import 1',()=>library.importReference(cand(N)));
+await t('adopt after 1 import',()=>graph.adoptFlatLibrary(library.state));
+await t('adopt, nothing new',()=>graph.adoptFlatLibrary(library.state));
+await t('browse',async()=>graph.browse());
+const doc=await ports.storage.readDocument('workspace','design/references/graph');console.log('graph doc bytes',JSON.stringify(doc.value).length,'library bytes',JSON.stringify(library.state).length);

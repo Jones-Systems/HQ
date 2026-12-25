@@ -1,0 +1,18 @@
+const {spawn}=require('child_process');const {chromium}=require('playwright');
+(async()=>{const srv=spawn(process.execPath,[__dirname+'/serve.cjs',__dirname+'/dist-preview']);const port=await new Promise(r=>srv.stdout.once('data',d=>r(String(d).trim())));
+const b=await chromium.launch();try{const c=await b.newContext({viewport:{width:1400,height:900}});const p=await c.newPage();p.on('pageerror',e=>console.log('pageerror',e.message));
+ await p.goto(`http://127.0.0.1:${port}/preview/index.html`);await p.waitForSelector('nav[aria-label="Domains"]');await p.waitForTimeout(800);
+ const cdp=await c.newCDPSession(p);await cdp.send('Performance.enable');
+ const m=async()=>Object.fromEntries((await cdp.send('Performance.getMetrics')).metrics.map(x=>[x.name,x.value]));
+ const measure=async(name,n,fn)=>{const a=await m();await fn();const z=await m();console.log(name,'per step: script',((z.ScriptDuration-a.ScriptDuration)*1000/n).toFixed(2),'layout+style',((z.LayoutDuration+z.RecalcStyleDuration-a.LayoutDuration-a.RecalcStyleDuration)*1000/n).toFixed(2),'task',((z.TaskDuration-a.TaskDuration)*1000/n).toFixed(2),'ms');};
+ console.log('cards',await p.evaluate(()=>document.querySelectorAll('main article').length),'nodes',await p.evaluate(()=>document.querySelectorAll('*').length));
+ const sep=p.locator('[role=separator][aria-label="Primary navigation width"]');const box=await sep.boundingBox();
+ await p.mouse.move(box.x+2,300);await p.mouse.down();
+ await measure('rail drag',60,async()=>{for(let i=0;i<60;i++){await p.mouse.move(box.x-(i%40),300);await p.evaluate(()=>new Promise(requestAnimationFrame));}});await p.mouse.up();
+ await p.keyboard.press('Control+k');await p.waitForSelector('.hq-palette');
+ await measure('palette key',14,async()=>{for(const ch of 'settings board'){await p.keyboard.type(ch);await p.evaluate(()=>new Promise(requestAnimationFrame));}});
+ await p.waitForTimeout(400);
+ await measure('palette arrow',30,async()=>{for(let i=0;i<30;i++){await p.keyboard.press('ArrowDown');await p.evaluate(()=>new Promise(requestAnimationFrame));}});
+ await p.keyboard.press('Escape');await p.waitForTimeout(300);
+ await measure('idle 5s (total)',1,async()=>{await p.waitForTimeout(5000);});
+}finally{await b.close();srv.kill();}})();

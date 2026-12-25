@@ -1,0 +1,96 @@
+
+ RUN  v5.0.5 /home/user/hq-wt/planner
+
+Error: getaddrinfo ENOTFOUND example.com
+    at GetAddrInfoReqWrap.onlookupall [as oncomplete] (node:dns:122:26) {
+  errno: -3008,
+  code: 'ENOTFOUND',
+  syscall: 'getaddrinfo',
+  hostname: 'example.com'
+}
+DOMException [NetworkError]: Failed to execute "fetch()" on "Window" with URL "https://example.com/zine": getaddrinfo ENOTFOUND example.com
+    at Fetch.onError (file:///home/user/hq-wt/planner/node_modules/happy-dom/lib/fetch/Fetch.js:540:21)
+    at ClientRequest.emit (node:events:519:28)
+    at emitErrorEvent (node:_http_client:108:11)
+    at TLSSocket.socketErrorListener (node:_http_client:575:5)
+    at TLSSocket.emit (node:events:519:28)
+    at emitErrorNT (node:internal/streams/destroy:170:8)
+    at emitErrorCloseNT (node:internal/streams/destroy:129:3)
+    at process.processTicksAndRejections (node:internal/process/task_queues:89:21)
+ ❯ |dom| modules/work/views/test/zz-disproof-calendar.test.tsx (4 tests | 3 failed) 261ms
+   × "next week" typed on a Sunday offers a week after the one Weekly plan calls this week 5ms
+   × a one-hour block can be moved onto the hour the clocks repeat 6ms
+   × settings: a quiet-after change keeps a week start changed on another device 113ms
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 3 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  |dom| modules/work/views/test/zz-disproof-calendar.test.tsx > "next week" typed on a Sunday offers a week after the one Weekly plan calls this week
+AssertionError: expected '2026-W44' not to be '2026-W44' // Object.is equality
+ ❯ modules/work/views/test/zz-disproof-calendar.test.tsx:34:69
+     32|   const sunday = '2026-10-25';
+     33|   const plan = planBoard([], { ...DEFAULT_SETTINGS, week_start: 'sun' …
+     34|   expect(suggestDate('Call Ann next week', sunday)!.date.value).not.to…
+       |                                                                     ^
+     35| });
+     36|
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/3]⎯
+
+ FAIL  |dom| modules/work/views/test/zz-disproof-calendar.test.tsx > a one-hour block can be moved onto the hour the clocks repeat
+AssertionError: expected null to match object { dates: [ { …(2) } ] }
+
+- Expected:
+{
+  "dates": [
+    {
+      "time": "01:30",
+      "value": "2026-11-01",
+    },
+  ],
+}
+
++ Received:
+null
+
+ ❯ modules/work/views/test/zz-disproof-calendar.test.tsx:39:85
+     37| it('a one-hour block can be moved onto the hour the clocks repeat', ()…
+     38|   const item = dated('2026-10-30', { time: '10:00', end_time: '11:00',…
+     39|   expect(gridDatePatch(item, item.dates[0]!, '2026-11-01', 90, 'Americ…
+       |                                                                                     ^
+     40| });
+     41|
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[2/3]⎯
+
+ FAIL  |dom| modules/work/views/test/zz-disproof-calendar.test.tsx > settings: a quiet-after change keeps a week start changed on another device
+AssertionError: expected { Object (default_tz, week_start, ...) } to deeply equal { Object (default_tz, week_start, ...) }
+
+- Expected
++ Received
+
+  {
+    "default_tz": "America/New_York",
+    "stale_days": 30,
+-   "week_start": "mon",
++   "week_start": "sun",
+  }
+
+ ❯ modules/work/views/test/zz-disproof-calendar.test.tsx:49:46
+     47|   await act(async () => { fireEvent.keyDown(input, { key: 'Enter' }); …
+     48|   await waitFor(() => expect(store.getState().confirmed!.settings.stal…
+     49|   expect((await device.snapshot()).settings).toEqual({ ...DEFAULT_SETT…
+       |                                              ^
+     50| });
+     51| void addDays; void VIEW_TODAY; void heading;
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[3/3]⎯
+
+
+ Test Files  1 failed | 69 passed (70)
+      Tests  3 failed | 1300 passed (1303)
+   Start at  07:59:23
+   Duration  45.08s (tests 61%, import 14%, transform 14%, environment 11%)
+
+    Isolate  70 workers spawned · ~250ms startup each (spawn + environment, per file)
+             at least ~8.51s faster with isolate: false — reuses workers across files instead of one per file
+

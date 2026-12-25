@@ -1,0 +1,16 @@
+{
+ "move-ok": 39485,
+ "start-ok": 16570,
+ "resize-ok": 11106,
+ "move-null": 486,
+ "resize-wrong": 1,
+ "start-wrong": 16,
+ "unshown": 29,
+ "layout-lost": 30,
+ "move-wrong-place": 29
+}
+resize-wrong: {"entry":{"id":"date-1","kind":"event","precision":"day","value":"2026-11-01","time":"01:00","end_time":null,"tz":"America/St_Johns","note":""},"endDay":"2026-11-01","minute":960,"display":"Australia/Lord_Howe","v":{"day":"2026-11-01","start":870,"endDay":"2026-11-01","end":900,"elapsed":30},"shown":{"day":"2026-11-01","start":870,"endDay":"2026-11-01","end":900,"elapsed":30}}
+start-wrong: {"entry":{"id":"date-1","kind":"event","precision":"day","value":"2026-04-05","time":"02:00","end_time":null,"tz":"Australia/Lord_Howe","note":""},"day":"2026-04-04","minute":960,"display":"Europe/London","v":{"day":"2026-04-04","start":930,"endDay":"2026-04-04","end":1020,"elapsed":90},"shown":{"day":"2026-04-04","start":990,"endDay":"2026-04-04","end":1020,"elapsed":30}}
+unshown: {"id":"date-1","kind":"event","precision":"day","value":"2026-10-04","time":"02:00","end_time":null,"tz":"Australia/Lord_Howe","note":""}
+layout-lost: {"entry":{"id":"date-1","kind":"event","precision":"day","value":"2026-11-01","time":"00:00","end_time":null,"tz":"America/New_York","note":""},"display":"America/St_Johns","shown":{"day":"2026-11-01","start":90,"endDay":"2026-11-01","end":60,"elapsed":30},"placed":[]}
+move-wrong-place: {"entry":{"id":"date-1","kind":"event","precision":"day","value":"2026-04-05","time":"20:00","end_time":null,"tz":"Pacific/Auckland","note":""},"day":"2026-04-05","minute":0,"display":"Australia/Lord_Howe","n":{"id":"date-1","kind":"event","precision":"day","value":"2026-04-05","time":"02:00","end_time":null,"tz":"Pacific/Auckland","note":""},"v":{"day":"2026-04-05","start":60,"endDay":"2026-04-05","end":90,"elapsed":30}}

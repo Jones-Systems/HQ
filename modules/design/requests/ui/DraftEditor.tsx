@@ -2,6 +2,7 @@ import { FieldError, StatusIndicator, fieldErrorProps, useToast } from '@hq/ui';
 import { createContext, useContext, useEffect, useId, useRef, useState, type ReactElement } from 'react';
 import type { AttachmentId, ClarificationId, Destination, RequestDraft, SourceRef } from '../src/contract.ts';
 import type { RequestSession, SessionState } from '../src/session.ts';
+import { LIMITS, ValidationError } from '../src/validate.ts';
 import { GuardedButton } from './GuardedButton.tsx';
 import { formatBytes, holdReason, saveLabel, saveTone, type StepProgress } from './model.ts';
 import { RequestStepper } from './RequestStepper.tsx';
@@ -35,6 +36,35 @@ export interface DraftEditorProps {
   readonly freezeProgress?: StepProgress | null;
 }
 
+/** Makes one edit, or says why the draft refuses its text. A refused edit leaves the draft as it was. */
+function refusal(edit: () => void, text: string, limit: number): string | undefined {
+  try {
+    edit();
+    return undefined;
+  } catch (error) {
+    if (!(error instanceof ValidationError)) throw error;
+    return text.length > limit ? `Not saved. Use up to ${limit} characters.`
+      : 'Not saved. Remove the hidden character, such as a tab or a page break.';
+  }
+}
+
+/**
+ * A field that shows the text as typed while the draft holds its stored form: a title without outer spaces, or the last
+ * accepted text when this one is refused. When the draft changes underneath, its own text is shown again.
+ */
+function useTypedText(draftId: string, stored: string, limit: number, save: (text: string) => void) {
+  const [typed, setTyped] = useState<{ draftId: string; stored: string; text: string; refused: string | undefined } | null>(null);
+  const current = typed?.draftId === draftId && typed.stored === stored ? typed : null;
+  return {
+    text: current?.text ?? stored,
+    refused: current?.refused,
+    change: (text: string, value = text) => {
+      const refused = value === stored ? undefined : refusal(() => save(value), value, limit);
+      setTyped({ draftId, stored: refused ? stored : value, text, refused });
+    },
+  };
+}
+
 export function DraftEditor({ session, state, draft, newId, destinationOffer = null, sourceLabel, onOpenRuns, focusTitle = false, freezeProgress }: DraftEditorProps) {
   const toast = useToast();
   const disabled = !session.editable;
@@ -52,6 +82,10 @@ export function DraftEditor({ session, state, draft, newId, destinationOffer = n
   const sourceGroup = useId();
   const attachmentHint = useId();
   const [question, setQuestion] = useState('');
+  const [questionError, setQuestionError] = useState<string>();
+  const questionErrorId = useId();
+  const title = useTypedText(draft.draftId, draft.title, LIMITS.title, (text) => session.edit({ type: 'set-title', title: text }));
+  const intent = useTypedText(draft.draftId, draft.intent, LIMITS.intent, (text) => session.edit({ type: 'set-intent', intent: text }));
   const [touched, setTouched] = useState({ title: false, intent: false });
   useEffect(() => {
     if (!focusTitle) return;
@@ -59,9 +93,10 @@ export function DraftEditor({ session, state, draft, newId, destinationOffer = n
     titleRef.current?.select();
   }, [focusTitle]);
 
-  const titleError = touched.title && draft.title.trim() === '' ? 'Add a title.' : undefined;
-  const intentError = touched.intent && draft.intent.trim() === '' ? 'Describe what should change.' : undefined;
-  const freezeReason = hold ?? (state.blockers.length > 0 ? state.blockers.join(' ') : null);
+  const titleError = title.refused ?? (touched.title && draft.title.trim() === '' ? 'Add a title.' : undefined);
+  const intentError = intent.refused ?? (touched.intent && draft.intent.trim() === '' ? 'Describe what should change.' : undefined);
+  const holds = hold ? [hold] : title.refused || intent.refused ? ['Fix the text that is not saved.', ...state.blockers] : state.blockers;
+  const freezeReason = holds.length > 0 ? holds.join(' ') : null;
 
   const freeze = async () => {
     if (freezeReason) return;
@@ -101,19 +136,19 @@ export function DraftEditor({ session, state, draft, newId, destinationOffer = n
       <div className="hqr-draft-fields">
         <div className="hqr-field">
           <label htmlFor={titleId}>Title</label>
-          <input id={titleId} ref={titleRef} value={draft.title} disabled={disabled} maxLength={300}
+          <input id={titleId} ref={titleRef} value={title.text} disabled={disabled}
             {...fieldErrorProps(titleErrorId, titleError)}
             onBlur={() => setTouched((previous) => ({ ...previous, title: true }))}
-            onChange={(event) => session.edit({ type: 'set-title', title: event.target.value })} />
-          <FieldError id={titleErrorId}>{titleError}</FieldError>
+            onChange={(event) => title.change(event.target.value, event.target.value.trim())} />
+          <FieldError id={titleErrorId} announce={title.refused !== undefined}>{titleError}</FieldError>
         </div>
         <div className="hqr-field">
           <label htmlFor={intentId}>What should change</label>
-          <textarea id={intentId} value={draft.intent} disabled={disabled} rows={5}
+          <textarea id={intentId} value={intent.text} disabled={disabled} rows={5}
             {...fieldErrorProps(intentErrorId, intentError)}
             onBlur={() => setTouched((previous) => ({ ...previous, intent: true }))}
-            onChange={(event) => session.edit({ type: 'set-intent', intent: event.target.value })} />
-          <FieldError id={intentErrorId}>{intentError}</FieldError>
+            onChange={(event) => intent.change(event.target.value)} />
+          <FieldError id={intentErrorId} announce={intent.refused !== undefined}>{intentError}</FieldError>
         </div>
       </div>
     </div>
@@ -177,12 +212,17 @@ export function DraftEditor({ session, state, draft, newId, destinationOffer = n
         question={item.question} answer={item.answer} dismissed={item.dismissed === true} />)}</ul>
     <form className="hqr-inline" onSubmit={(event) => {
       event.preventDefault();
-      if (question.trim() && session.edit({ type: 'ask', clarificationId: newId('clarification') as ClarificationId, question: question.trim() })) setQuestion('');
+      const text = question.trim();
+      if (text) setQuestionError(refusal(() => {
+        if (session.edit({ type: 'ask', clarificationId: newId('clarification') as ClarificationId, question: text })) setQuestion('');
+      }, text, LIMITS.text));
     }}>
       <input aria-label="New clarifying question" placeholder="Ask a clarifying question" value={question} disabled={disabled}
-        onChange={(event) => setQuestion(event.target.value)} />
+        {...fieldErrorProps(questionErrorId, questionError)}
+        onChange={(event) => { setQuestion(event.target.value); setQuestionError(undefined); }} />
       <GuardedButton type="submit" unavailable={hold ?? (question.trim() === '' ? 'Write a question first.' : null)}>Ask</GuardedButton>
     </form>
+    <FieldError id={questionErrorId} announce>{questionError}</FieldError>
 
     <h3>Destination</h3>
     <div className="hqr-destination">
@@ -207,7 +247,7 @@ export function DraftEditor({ session, state, draft, newId, destinationOffer = n
         busy={state.busy === 'freezing'} busyLabel="Freezing" onClick={() => { void freeze(); }}>Freeze request</GuardedButton>
       <div id={blockersId} className="hqr-freeze-notes">
         {freezeReason
-          ? <ul className="hqr-blockers" aria-label="Why freezing is unavailable">{(hold ? [hold] : state.blockers).map((reason) => <li key={reason}>{reason}</li>)}</ul>
+          ? <ul className="hqr-blockers" aria-label="Why freezing is unavailable">{holds.map((reason) => <li key={reason}>{reason}</li>)}</ul>
           : <p className="hqr-hint">{freezeProgress ? 'Save a fixed copy on this device. Nothing is sent.'
             : 'Freezing records an immutable packet. It does not send anything.'}</p>}
       </div>
@@ -220,15 +260,20 @@ function Clarification({ session, disabled, hold, id, question, answer, dismisse
   readonly question: string; readonly answer: string | undefined; readonly dismissed: boolean;
 }) {
   const [text, setText] = useState(answer ?? '');
+  const [error, setError] = useState<string>();
+  const errorId = useId();
   const resolved = answer !== undefined || dismissed;
   const saveReason = hold ?? (text.trim() === '' ? 'Write an answer first.' : text === answer ? 'The answer has not changed.' : null);
   return <li className="hqr-clarification" data-resolved={resolved}>
     <p className="hqr-question">{question}</p>
     {dismissed && answer === undefined ? <p className="hqr-muted">Dismissed</p> : <>
-      <textarea aria-label={`Answer: ${question}`} rows={2} value={text} disabled={disabled} onChange={(event) => setText(event.target.value)} />
+      <textarea aria-label={`Answer: ${question}`} rows={2} value={text} disabled={disabled}
+        {...fieldErrorProps(errorId, error)}
+        onChange={(event) => { setText(event.target.value); setError(undefined); }} />
+      <FieldError id={errorId} announce>{error}</FieldError>
       <div className="hqr-inline">
         <GuardedButton unavailable={saveReason}
-          onClick={() => session.edit({ type: 'answer', clarificationId: id, answer: text })}>{answer === undefined ? 'Save answer' : 'Update answer'}</GuardedButton>
+          onClick={() => setError(refusal(() => session.edit({ type: 'answer', clarificationId: id, answer: text }), text, LIMITS.text))}>{answer === undefined ? 'Save answer' : 'Update answer'}</GuardedButton>
         {!resolved && <GuardedButton unavailable={hold} onClick={() => session.edit({ type: 'dismiss', clarificationId: id })}>Dismiss</GuardedButton>}
       </div>
     </>}

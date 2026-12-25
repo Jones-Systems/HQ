@@ -283,3 +283,14 @@ it('without a Wiki bridge nothing is found and a Wiki reference reads unavailabl
   expect(await port.find('quokkaharbor', { projectId, domains: ['wiki'], limit: 10 })).toEqual([]);
   expect(await port.resolve(id)).toMatchObject({ status: 'unavailable' });
 });
+
+it('lists Wiki pages in the palette when only their text matches', async () => {
+  workFixture(wikiBridge().wiki);
+  render(<App />);
+  fireEvent.keyDown(window, { key: 'k', ctrlKey: true });
+  fireEvent.change(await screen.findByRole('combobox', { name: 'Search HQ or run a command' }, fast), { target: { value: 'quokkaharbor' } });
+  await waitFor(() => expect(wikiBridge().calls.filter(call => call === 'getPage').length).toBeGreaterThanOrEqual(2), slow);
+  await new Promise(resolve => setTimeout(resolve, 1700));
+  const rows = [...document.querySelectorAll('[role="listbox"][aria-label="Commands and results"] [role="option"]')].map(row => row.textContent);
+  expect(rows.join('\n')).toMatch(/Retry Policy/u);
+});

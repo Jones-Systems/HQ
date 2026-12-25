@@ -1,0 +1,14 @@
+#!/bin/bash
+# memcap <MB> <command...>: runs one command and stops it and its own children if any one of them passes the cap (exit 137).
+cap=$(( $1 * 1024 )); shift
+"$@" & p=$!
+tree() { local c; echo "$1"; for c in $(cat /proc/$1/task/*/children 2>/dev/null); do tree "$c"; done; }
+trap 'kill $(tree $p) 2>/dev/null' INT TERM
+while kill -0 $p 2>/dev/null; do
+  for q in $(tree $p); do
+    r=$(awk '/VmRSS/{print $2}' /proc/$q/status 2>/dev/null)
+    if [ -n "$r" ] && [ "$r" -gt "$cap" ]; then echo "memcap: pid $q reached $((r/1024)) MB, stopping its command" >&2; kill -KILL $(tree $p) 2>/dev/null; break; fi
+  done
+  sleep 0.2
+done
+wait $p

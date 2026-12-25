@@ -1,0 +1,22 @@
+--- a/modules/design/canvas/src/view/CanvasView.tsx
++++ b/modules/design/canvas/src/view/CanvasView.tsx
+@@ -432,7 +432,8 @@
+     lastPress.current = null;
+     if (pointer.current !== null && pointer.current !== event.pointerId) { lastTap.current = null; return; }
+     // Native blur follows pointerdown, but the reducer rejects edits once the next gesture has begun.
+-    if (renaming) event.currentTarget.querySelector<HTMLInputElement>('.hq-canvas-rename input')?.blur();
++    const active = event.currentTarget.ownerDocument.activeElement;
++    if (active instanceof HTMLInputElement || active instanceof HTMLTextAreaElement) root.current?.focus({ preventScroll: true });
+     const hit = (event.target as HTMLElement).closest<HTMLElement>('[data-node-id], [data-label-for]');
+     const target = (hit?.dataset.nodeId ?? hit?.dataset.labelFor ?? null) as NodeId | null;
+     const pan = event.button === 1 || spaceHeld.current;
+--- a/modules/design/canvas/src/view/Inspector.tsx
++++ b/modules/design/canvas/src/view/Inspector.tsx
+@@ -101,6 +101,7 @@
+   const commit = () => {
+     const parsed = Number(text);
+     if (text.trim() === '' || !Number.isFinite(parsed) || (min !== undefined && parsed < min)) { setText(String(round(value))); return; }
++    setText(String(round(value)));
+     if (parsed !== round(value)) onCommit(parsed);
+   };
+   return <label className="hq-inspector-field">

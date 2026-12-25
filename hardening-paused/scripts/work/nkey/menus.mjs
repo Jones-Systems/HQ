@@ -1,0 +1,22 @@
+// Real key presses: N with a menu open, on a closed board menu button, outside Work, in a text field, in the capture dialog.
+import { open } from './lib.mjs';
+const variant = process.argv[2];
+const n = (c) => c.replace("if (event.key !== 'n' && event.key !== 'N') return;", "if (!(event.target instanceof Node) || !element.contains(event.target) || (event.key !== 'n' && event.key !== 'N')) return;").replace("element.addEventListener('keydown', onKeyDown);\n    return () => element.removeEventListener('keydown', onKeyDown);\n  }, [root, open]);", "document.addEventListener('keydown', onKeyDown);\n    return () => document.removeEventListener('keydown', onKeyDown);\n  }, [root, open]);");
+const b = await open(variant === 'fix' ? { '/capture/DraftsPanel.tsx': n } : {}, 'menus-' + variant);
+let k = 0; const page = (p, q = 'n=3') => b.go('page=' + encodeURIComponent(p) + '&' + q + '&k=' + ++k, '.wd-domain button');
+const tap = async (key) => { await b.down(key); await b.sleep(50); await b.up(key); await b.sleep(200); };
+const at = "(()=>{const a=document.activeElement;return a.tagName+' '+(a.getAttribute('role')??'')+' ['+(a.getAttribute('aria-label')||a.textContent||'').slice(0,30)+']'})()";
+const dlg = "(()=>{const i=document.querySelector('dialog[open] input, [role=dialog] input');return i ? 'OPEN title='+JSON.stringify(i.value) : 'closed'})()";
+const out = async (label) => console.log(variant.padEnd(5), label.padEnd(46), 'capture', (await b.ev(dlg)).padEnd(16), '| focus', await b.ev(at), '| menu', await b.ev("!!document.querySelector('[role=menu]')"), '| writes', JSON.stringify(await b.ev('window.writes')));
+const focus = (js) => b.ev(`(${js}).focus()`);
+await page('review'); await focus("[...document.querySelectorAll('[data-triage] button')].find(x=>x.textContent.startsWith('Need'))"); await tap('n'); await out('review: focus on the Need button in a row');
+await page('board', 'n=3&status=active'); await focus("document.querySelector('.work-card-menu button')"); await tap('n'); await out('board: closed card menu button');
+await page('board', 'n=3&status=active'); await focus("document.querySelector('.work-card')"); await tap('m'); await out('board: M opens the card menu'); await tap('n'); await out('board: then N in the open menu');
+await page('list', 'n=3&status=active'); await b.ev("[...document.querySelectorAll('.wd-page [aria-haspopup=menu]')][0]?.click()"); await b.sleep(200); await out('list: a row menu opened'); await tap('n'); await out('list: then N in it');
+await page('board/week', 'n=3&status=active&date=2026-12-25'); await b.ev("[...document.querySelectorAll('.wd-page [aria-haspopup=menu]')][0]?.click()"); await b.sleep(200); await out('week: a menu opened'); await tap('n'); await out('week: then N in it');
+await page('board', 'n=3&status=active'); await b.ev("{const x=document.createElement('button');x.id='outside';x.textContent='Outside';document.body.append(x);x.focus()}"); await tap('n'); await out('outside Work: a button beside it');
+await b.ev("document.activeElement.blur()"); await tap('n'); await out('outside Work: nothing focused');
+await page('board', 'n=3&status=active'); await focus("document.querySelector('.wd-capture input')"); await tap('n'); await out('toolbar capture field'); console.log('      toolbar field value', await b.ev("document.querySelector('.wd-capture input').value"));
+await page('board', 'n=3&status=active'); await focus("document.querySelector('.work-card')"); await tap('n'); await tap('n'); await tap('o'); await out('card: N, then typing "no"');
+await page('board', 'n=3&status=active'); await focus("document.querySelector('.work-card')"); await b.down('n', { mods: 2 }); await b.up('n', 2); await b.sleep(200); await out('card: Ctrl+N');
+await b.close(); process.exit(0);

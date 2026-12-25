@@ -1,0 +1,26 @@
+--- a/modules/design/discovery/src/adapters/jones-projects.ts
++++ b/modules/design/discovery/src/adapters/jones-projects.ts
+@@ -1,6 +1,6 @@
+-import { hostId, rootId, isoTime, isBoundedText, type CatalogSnapshot, type HostId, type RootId, type IsoTime, type MetadataValue } from '../contract.ts';
+-import { deriveSourceProjectId, normalizeRemote } from '../identity.ts';
+-import { LOCAL_HOST_ID } from './local-directory.ts';
++import { hostId, rootId, isoTime, isBoundedText, type CatalogSnapshot, type HostId, type RootId, type IsoTime, type MetadataValue } from '/home/user/hq-wt/design-app/modules/design/discovery/src/contract.ts';
++import { deriveSourceProjectId, normalizeRemote } from '/home/user/hq-wt/design-app/modules/design/discovery/src/identity.ts';
++import { LOCAL_HOST_ID } from '/home/user/hq-wt/design-app/modules/design/discovery/src/adapters/local-directory.ts';
+ 
+ export interface RegistryContext {
+   readonly hostId: HostId;
+@@ -119,11 +119,10 @@
+       const remote = registryText(locator.remoteUrl);
+       if (remote.includes('://')) {
+         const url = new URL(remote);
+-        if (url.username || url.password) throw new TypeError('Credential repository URL');
++        if (url.password) throw new TypeError('Credential repository URL');
+       }
+       const normalizedRemote = normalizeRemote(remote);
+-      if (!normalizedRemote) throw new TypeError('Invalid repository remote');
+-      repoIdentity = { localOnly: false, normalizedRemote };
++      if (normalizedRemote) repoIdentity = { localOnly: false, normalizedRemote };
+     }
+     const previews = new Set<string>();
+     let hostLocalPreview = false;

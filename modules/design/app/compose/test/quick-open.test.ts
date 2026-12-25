@@ -7,12 +7,14 @@ import { contentKey } from '../../../projects/src/repository.ts';
 import { memoryFor } from '../../../projects/src/session.ts';
 import { PROJECTS_KEY_ROOT, toJson } from '../../storage/index.ts';
 import { createBridgeWorkspaceDocuments } from '../bridge-documents.ts';
+import { createClosureWorkspace } from '../closure-workspace.ts';
 import { createSampleDiscovery } from '../bridged-discovery.ts';
 import type { DesignSessionMode } from '../design-session.tsx';
 import { findDesignLinks } from '../quick-open-links.ts';
 import { createDesignQuickOpen, type SavedScreen } from '../quick-open.ts';
 import { createDesignReferenceReads } from '../reference-reads.ts';
 import { createDesignWorkspace } from '../workspace.ts';
+import { createMemoryTransport } from '../sample/memory-transport.ts';
 import { createTransportDouble } from './bridge-double.ts';
 
 const shell = { id: 'hq-local', name: 'Local projects' };
@@ -156,4 +158,15 @@ it('restricts link searches to shell-scoped references and requests and stops a 
   }), shell.id, 'Review', 20, () => true), /Incomplete Design search/u);
   assert.equal(host.calls.length, 40);
   assert.ok(host.calls.every(call => call.route === 'doc.get'));
+});
+
+it('finds a request when the device holds more than a few requests', async () => {
+  const documents = createBridgeWorkspaceDocuments(createMemoryTransport().transport);
+  const closure = createClosureWorkspace(documents);
+  const search = async (query: string) => (await findDesignLinks(documents, createDesignReferenceReads, first, query, 20, () => true)).map(row => row.title);
+  for (let n = 1; n <= 10; n++) {
+    await closure.requests.create({ title: `Checkout request ${n}`,
+      sources: [{ projectId: first, viewId: home, versionId: 'Original', sourceRevision: 'r1' }] as never });
+    assert.deepEqual(await search(`request ${n}`), [`Checkout request ${n}`], `with ${n} requests`);
+  }
 });

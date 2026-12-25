@@ -1,0 +1,18 @@
+import { createRoot } from 'react-dom/client';
+import { createElement as h } from 'react';
+import { FieldError, fieldErrorProps, InlineNotice, Presence, Skeleton, useReducedMotion, useToast } from '@hq/ui';
+import '/home/user/hq-wt/design-boards/modules/design/projects/src/projects.css';
+import { createProjectsController } from '/home/user/hq-wt/design-boards/modules/design/projects/src/controller.ts';
+import { createProvisionalLocalRegistry } from '/home/user/hq-wt/design-boards/modules/design/projects/src/registry.ts';
+import { ProjectsSection } from '/home/user/hq-wt/design-boards/modules/design/projects/src/views/section.ts';
+import { createFakeCatalog, createFakeClock, createFakeThumbnailPort, createSpyStorage, seedSyntheticWorkspace, sequentialIds } from '/home/user/hq-wt/design-boards/modules/design/projects/fakes/index.ts';
+const storage = createSpyStorage(); const thumbnails = createFakeThumbnailPort(); const clock = createFakeClock();
+await seedSyntheticWorkspace(storage, thumbnails, 2, { clock, namePrefix: 'Atlas' });
+const controller = createProjectsController({ registry: createProvisionalLocalRegistry({ storage, clock, ids: sequentialIds() }), storage, thumbnails, catalog: createFakeCatalog(), clock });
+(window as any).controller = controller;
+const ui = { Presence, Skeleton, FieldError, fieldErrorProps, InlineNotice, useToast, useReducedMotion };
+createRoot(document.getElementById('root')!).render(h(ProjectsSection, { controller, ui } as any));
+await controller.start();
+(window as any).ready = true;
+const log: string[] = (window as any).focusLog = [];
+document.addEventListener('focusin', (e) => { const t = e.target as HTMLElement; log.push('in:' + (t.getAttribute('placeholder') ?? t.getAttribute('data-version') ?? t.textContent?.slice(0, 30))); });

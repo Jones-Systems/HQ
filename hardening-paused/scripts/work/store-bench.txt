@@ -1,0 +1,3 @@
+300 cards, store time outside the port: refresh 1 ms, move 3 ms, patch 1 ms
+1000 cards, store time outside the port: refresh 5 ms, move 3 ms, patch 0 ms
+3000 cards, store time outside the port: refresh 19 ms, move 34 ms, patch 1 ms

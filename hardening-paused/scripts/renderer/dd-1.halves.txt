@@ -1,0 +1,34 @@
+== half1 (Chromium 159.0.8154.112) pageErrors=0
+   1 A.Y=300, click B -> {"a":"80,300,320,200","b":"900,80,320,200","undos":1}
+   2 A label, click B -> "Renamed"
+   3 B.X=1000, click C (same X), then only focus X and leave -> {"b":"1000,80,320,200","c":"900,360,240,160","shownForC":"1000","cAfterFocusOnly":"1000,360,240,160"}
+   4 A.Y=300, click A itself -> {"a":"80,300,320,200","shown":"300"}
+   5 A.Y=300, drag A by +60 screen px -> {"during":"216,290,320,200","a":"216,290,320,200","shown":["216","290"],"active":"item-a","undos":2,"back":"80,80,320,200"}
+   6 A.X=abc, click B -> {"a":"80,80,320,200","b":"900,80,320,200","shownForB":"900","undos":0}
+   6b A.W=0 (below min), drag B -> {"a":"80,80,320,200","b":"1040,80,320,200","W":"320","undos":1}
+   6c B.X=abc, click C (same X) -> {"shownForC":"900"}
+   7 Grid=16, click A -> "16"
+   8 A.Y=300, press resize handle (east), drag +40 -> {"focusAtPress":"BODY","a":"80,300,392,200","shownY":"300","activeAfter":"BODY","afterArrow":"80,300,392,200"}
+   8b no typing: focus on A, press handle, drag, then arrow -> {"activeAfter":"item-a"}
+   9 middle-button pan while typing Y -> {"a":"80,300,320,200","shownY":"300","active":"BODY"}
+   10 outside textarea, click B -> {"kept":"draft","events":"change,blur","active":"item-b"}
+   10b outside textarea, click empty -> {"kept":"draft","events":"change,blur","active":""}
+   10c outside textarea, middle pan -> {"kept":"draft","events":"change,blur","active":""}
+   11 inline rename, click B -> "Inline"
+== half2 (Chromium 159.0.8154.112) pageErrors=0
+   1 A.Y=300, click B -> {"a":"80,80,320,200","b":"900,80,320,200","undos":0}
+   2 A label, click B -> "Home v1"
+   3 B.X=1000, click C (same X), then only focus X and leave -> {"b":"900,80,320,200","c":"900,360,240,160","shownForC":"900","cAfterFocusOnly":"900,360,240,160"}
+   4 A.Y=300, click A itself -> {"a":"80,80,320,200","shown":"300"}
+   5 A.Y=300, drag A by +60 screen px -> {"during":"216,80,320,200","a":"216,80,320,200","shown":["216","300"],"active":"item-a","undos":1,"back":"80,80,320,200"}
+   6 A.X=abc, click B -> {"a":"80,80,320,200","b":"900,80,320,200","shownForB":"900","undos":0}
+   6b A.W=0 (below min), drag B -> {"a":"80,80,320,200","b":"1040,80,320,200","W":"320","undos":1}
+   6c B.X=abc, click C (same X) -> {"shownForC":"900"}
+   7 Grid=16, click A -> "8"
+   8 A.Y=300, press resize handle (east), drag +40 -> {"focusAtPress":"Y","a":"80,80,392,200","shownY":"300","activeAfter":"Y","afterArrow":"80,80,392,200"}
+   8b no typing: focus on A, press handle, drag, then arrow -> {"activeAfter":"item-a"}
+   9 middle-button pan while typing Y -> {"a":"80,80,320,200","shownY":"30080","active":"Y"}
+   10 outside textarea, click B -> {"kept":"draft","events":"change,blur","active":"item-b"}
+   10b outside textarea, click empty -> {"kept":"draft","events":"change,blur","active":""}
+   10c outside textarea, middle pan -> {"kept":"draft80","events":"","active":"out"}
+   11 inline rename, click B -> "Inline"

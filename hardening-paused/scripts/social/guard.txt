@@ -1,0 +1,2 @@
+guard 1000 slots=false 2 ms ok=true
+guard 1000 slots=true 230 ms ok=true

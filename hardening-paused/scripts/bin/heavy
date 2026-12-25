@@ -1,0 +1,9 @@
+#!/bin/bash
+# Runs one command in one of two machine-wide slots, so the group never runs more than two heavy commands at once.
+while :; do
+  for i in 1 2; do
+    exec 9>"/tmp/claude-0/s/438329747010/scratchpad/locks/slot$i"
+    if flock -n 9; then "$@" 9>&-; exit $?; fi
+  done
+  sleep 0.5
+done

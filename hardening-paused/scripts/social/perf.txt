@@ -1,0 +1,4 @@
+run reads 1 | extra workspace reads 1
+drafts=20 median keystroke 24.0 ms
+drafts=500 median keystroke 96.2 ms
+drafts=1000 median keystroke 174.1 ms

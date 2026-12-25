@@ -1,7 +1,10 @@
 """Run lifecycle over HTTP with a test-only fake worker: statuses, limits, failures and restarts."""
 
+import contextlib
+import io
 import json
 import os
+import sqlite3
 import sys
 import threading
 import time
@@ -71,6 +74,15 @@ class Lifecycle(RunCase):
         self.assertEqual((record['tool'], record['status'], record['is_example'], record['finished_at'], record['error']),
                          ('x-studio', 'queued', 1, None, None))
         self.assertRegex(record['created_at'], r'^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d+\+00:00$')
+
+    def test_a_run_whose_status_cannot_be_stored_does_not_stop_the_queue(self):
+        store = self.harness.service.store
+        full = mock.Mock(side_effect=sqlite3.OperationalError('database or disk is full'))
+        with mock.patch.object(store, 'mark_running', full), mock.patch.object(store, 'finish_run', full), \
+                contextlib.redirect_stderr(io.StringIO()), mock.patch.object(threading, 'excepthook'):
+            self.submit()
+            wait_until(lambda: full.call_count >= 2, what='both status writes')
+        self.assertEqual(self.finished()['status'], 'succeeded')
 
     def test_is_example_defaults_to_false_and_is_stored_as_zero_or_one(self):
         self.assertEqual(self.submit()['is_example'], 0)

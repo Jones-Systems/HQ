@@ -1,0 +1,13 @@
+base board 39 controls, 38 open capture 
+base review 62 controls, 60 open capture 
+base calendar 99 controls, 98 open capture 
+base board/week 51 controls, 50 open capture 
+base board/by-date 24 controls, 23 open capture 
+base glance 31 controls, 30 open capture 
+base list 40 controls, 27 open capture 
+base timeline 28 controls, 27 open capture 
+base archive 15 controls, 14 open capture 
+base settings 14 controls, 13 open capture 
+base item/it-0 61 controls, 55 open capture 
+page errors 0 []
+exit 0

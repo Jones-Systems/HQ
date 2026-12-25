@@ -1,0 +1,24 @@
+diff --git a/modules/design/app/compose/imports-storage.ts b/modules/design/app/compose/imports-storage.ts
+index 004b5dd..a3fbb90 100644
+--- a/modules/design/app/compose/imports-storage.ts
++++ b/modules/design/app/compose/imports-storage.ts
+@@ -34,6 +34,8 @@ const IMPORT_TOTAL_BYTES = 64 * 1024 * 1024;
+ /** The host refuses an import batch with more operations than this. */
+ const IMPORT_MAX_OPS = 10_000;
+ const BLOB_BYTES = 16 * 1024 * 1024;
++/** The host refuses to read back a larger document (`DESIGN_VALUE_CAP`). */
++const DOCUMENT_BYTES = 2_000_000;
+ const FETCH_CHUNK = 16;
+ 
+ export type ImportsOperation = 'read' | 'apply' | 'undo' | 'resolve' | 'edit' | 'export';
+@@ -227,6 +229,10 @@ export function createImportsBridgeStorage(options: ImportsBridgeOptions): Stora
+       if (wire.length > IMPORT_MAX_OPS || canonicalBytes(wire) > IMPORT_TOTAL_BYTES) {
+         throw new DesignOperationError(designFailure('too-large', IMPORTS_CONTEXTS[commitOperation(ops)], { reason: 'import-total' }));
+       }
++      const encoder = new TextEncoder();
++      if (wire.some((op) => op.op === 'put-document' && encoder.encode(JSON.stringify(op.value)).byteLength > DOCUMENT_BYTES)) {
++        throw new DesignOperationError(designFailure('too-large', IMPORTS_CONTEXTS[commitOperation(ops)], { reason: 'document' }));
++      }
+       const changed = () => { for (const project of linked.projects) link?.changed(project); };
+       try {
+         const value = await call('import.commit', { ops: wire }, 'unknown');

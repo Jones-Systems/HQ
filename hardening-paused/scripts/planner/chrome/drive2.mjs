@@ -1,0 +1,25 @@
+import { createServer } from '/home/user/hq-wt/planner/node_modules/vite/dist/node/index.js';
+import { spawn } from 'node:child_process';
+import { mkdtempSync, rmSync } from 'node:fs';
+const vite = await createServer({ configFile: false, root: '/home/user/hq-wt/planner/modules/design/requests/harness', cacheDir: '/tmp/claude-0/s/438329747010/scratchpad/planner/chrome/vite-cache', logLevel: 'error', server: { host: '127.0.0.1', port: 0, fs: { allow: ['/home/user/hq-wt/planner'] } } });
+await vite.listen(); const url = 'http://127.0.0.1:' + vite.httpServer.address().port + '/';
+const profile = mkdtempSync('/tmp/claude-0/s/438329747010/scratchpad/planner/chrome/profile-');
+const chrome = spawn('google-chrome', ['--headless=new', '--no-sandbox', '--no-proxy-server', '--disable-gpu', '--no-first-run', '--user-data-dir=' + profile, '--remote-debugging-port=0', '--remote-debugging-address=127.0.0.1', 'about:blank'], { stdio: ['ignore', 'ignore', 'pipe'] });
+const ws0 = await new Promise(r => chrome.stderr.on('data', d => { const m = /listening on (ws:\S+)/.exec(d); if (m) r(m[1]); }));
+const page = (await (await fetch('http://' + new URL(ws0).host + '/json/list')).json()).find(t => t.type === 'page');
+const ws = new WebSocket(page.webSocketDebuggerUrl); await new Promise(r => ws.addEventListener('open', r));
+let id = 0; const wait = new Map(), errors = [];
+ws.addEventListener('message', ({ data }) => { const m = JSON.parse(data); if (m.id) { wait.get(m.id)(m.result ?? m.error); } else if (m.method === 'Runtime.exceptionThrown') errors.push(m.params.exceptionDetails.exception?.description?.split('\n')[0]); });
+const send = (method, params = {}) => new Promise(r => { wait.set(++id, r); ws.send(JSON.stringify({ id, method, params })); });
+const ev = async e => (await send('Runtime.evaluate', { expression: e, returnByValue: true, awaitPromise: true })).result?.value;
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+await send('Runtime.enable'); await send('Page.enable'); await send('Page.navigate', { url });
+const field = l => "[...document.querySelectorAll('label')].find(x=>x.textContent==='" + l + "').control";
+for (let i = 0; i < 100 && !(await ev("!!document.querySelector('label')")); i++) await sleep(200);
+const type = async text => { for (const c of text) { await send('Input.dispatchKeyEvent', { type: 'keyDown', key: c, text: c, unmodifiedText: c }); await send('Input.dispatchKeyEvent', { type: 'keyUp', key: c }); await sleep(15); } };
+
+const paste = (label, text) => ev(`(()=>{const f=${field(label)};f.focus();f.select();const d=new DataTransfer();d.setData('text/plain',${JSON.stringify(text)});return document.execCommand('insertText',false,${JSON.stringify(text)}),f.value})()`);
+console.log('title with inner tab ->', JSON.stringify(await paste('Title', 'Fix\tthe header')), errors.splice(0));
+console.log('intent with form feed ->', JSON.stringify(await paste('What should change', 'page one\fpage two')), errors.splice(0));
+console.log('intent ordinary ->', JSON.stringify(await paste('What should change', 'line one \nline two ')), errors.splice(0));
+ws.close(); chrome.kill(); await new Promise(r => chrome.once('exit', r)); await vite.close(); rmSync(profile, { recursive: true, force: true }); process.exit(0);

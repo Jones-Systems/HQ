@@ -1,0 +1,24 @@
+--- a/services/social/social_service/runner.py
++++ b/services/social/social_service/runner.py
+@@ -15,6 +15,7 @@
+ import subprocess
+ import sys
+ import threading
++import time
+ from collections.abc import Callable, Sequence
+ from pathlib import Path
+ from typing import Any
+@@ -149,7 +150,12 @@
+                 self._execute(run_id)
+             except Exception:  # noqa: BLE001 - one bad run must never stop the queue
+                 sys.stderr.write(f'Run {run_id} could not be completed\n')
+-                self._store.finish_run(run_id, 'failed', 'The run could not be completed.', self._clock())
++                while not self._stopping:  # a run left unfinished would hold its place in the queue
++                    try:
++                        self._store.finish_run(run_id, 'failed', 'The run could not be completed.', self._clock())
++                        break
++                    except Exception:  # noqa: BLE001 - wait until the status can be stored
++                        time.sleep(1)
+ 
+     def _execute(self, run_id: str) -> None:
+         directory = self.run_dir(run_id)

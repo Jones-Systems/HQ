@@ -1,0 +1,36 @@
+--- a/modules/social/content/DraftEditor.tsx
++++ b/modules/social/content/DraftEditor.tsx
+@@ -101,7 +101,7 @@
+       // The save bar says Saved in place, so a toast would only cover its buttons. One appears only when the editor
+       // closed before the save finished and nothing on screen would otherwise say how it ended. It never says posted.
+       if (!shown.current) toast.show({ id: `social-draft-saved:${saved.id}`, tone: 'success', title: `Saved “${saved.title}”`, meta: `Version ${saved.version} · nothing was posted` });
+-      onSaved?.(saved.id);
++      onSaved?.(saved.id, shown.current);
+     }
+     return saved;
+   }
+@@ -119,7 +119,7 @@
+     if (linksUnsupported) { setLinkError(MESSAGES.linksUnsupported); return; }
+     setReconciliation(null);
+     const saved = await session.saveAsCopy(referenceSavePort(port, features), editorKey);
+-    if (saved) onSaved?.(saved.id);
++    if (saved) onSaved?.(saved.id, shown.current);
+   }
+ 
+   async function copyText() {
+--- a/modules/social/content/Library.tsx
++++ b/modules/social/content/Library.tsx
+@@ -255,11 +255,11 @@
+             <DraftEditor
+               key={draftId} projectId={projectId} references={references} session={session} port={port} editorKey={draftId} editor={editor}
+               brands={snapshot.brands} features={snapshot.features} paused={paused}
+-              onSaved={(savedId) => {
++              onSaved={(savedId, shown) => {
+                 // A new draft or a saved copy now rests on a different record; its clean editor
+                 // under this key is closed and the record reopens under its own ID.
+                 if (savedId !== draftId) {
+-                  open(savedId);
++                  if (shown) open(savedId);
+                   session.closeEditor(draftId);
+                 }
+               }}

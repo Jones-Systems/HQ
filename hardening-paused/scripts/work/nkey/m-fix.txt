@@ -1,0 +1,13 @@
+fix board 39 controls, 35 open capture 
+fix review 62 controls, 15 open capture 
+fix calendar 99 controls, 98 open capture 
+fix board/week 51 controls, 50 open capture 
+fix board/by-date 24 controls, 23 open capture 
+fix glance 31 controls, 30 open capture 
+fix list 40 controls, 27 open capture 
+fix timeline 28 controls, 27 open capture 
+fix archive 15 controls, 14 open capture 
+fix settings 14 controls, 13 open capture 
+fix item/it-0 61 controls, 52 open capture 
+page errors 0 []
+exit 0

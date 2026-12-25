@@ -1,0 +1,12 @@
+dist-base {"n":300,"page":"board","cards":258,"mount":235,"keyScriptMs":32,"keyToPaintMs":43,"pollMs":26,"writeMs":71}
+dist-base {"n":1000,"page":"board","cards":858,"mount":536,"keyScriptMs":128,"keyToPaintMs":148,"pollMs":142,"writeMs":246}
+dist-base {"n":3000,"page":"board","cards":2572,"mount":2198,"keyScriptMs":826,"keyToPaintMs":881,"pollMs":767,"writeMs":1574}
+dist-fast {"n":300,"page":"board","cards":258,"mount":233,"keyScriptMs":17,"keyToPaintMs":29,"pollMs":15,"writeMs":38}
+dist-fast {"n":1000,"page":"board","cards":858,"mount":485,"keyScriptMs":41,"keyToPaintMs":60,"pollMs":48,"writeMs":100}
+dist-fast {"n":3000,"page":"board","cards":2572,"mount":1135,"keyScriptMs":129,"keyToPaintMs":159,"pollMs":153,"writeMs":335}
+dist-once {"n":300,"page":"board","cards":258,"mount":328,"keyScriptMs":22,"keyToPaintMs":36,"pollMs":23,"writeMs":57}
+dist-once {"n":1000,"page":"board","cards":858,"mount":504,"keyScriptMs":55,"keyToPaintMs":70,"pollMs":52,"writeMs":123}
+dist-once {"n":3000,"page":"board","cards":2572,"mount":1210,"keyScriptMs":180,"keyToPaintMs":208,"pollMs":166,"writeMs":401}
+dist-memo {"n":300,"page":"board","cards":258,"mount":241,"keyScriptMs":17,"keyToPaintMs":29,"pollMs":14,"writeMs":60}
+dist-memo {"n":1000,"page":"board","cards":858,"mount":509,"keyScriptMs":34,"keyToPaintMs":49,"pollMs":33,"writeMs":279}
+dist-memo {"n":3000,"page":"board","cards":2572,"mount":1986,"keyScriptMs":111,"keyToPaintMs":139,"pollMs":103,"writeMs":1521}

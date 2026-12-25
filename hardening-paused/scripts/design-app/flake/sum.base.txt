@@ -1,0 +1,24 @@
+spinners=4 run=1 exit=1
+   Duration  16.15s (transform 59%, tests 26%, environment 7%, import 6%, setup 1%)
+   × compares the frozen mark with a deliberate saved version and reopens the same reviewed return after restart 1412ms
+   × refuses a changed frozen capture at open and on reload, and isolates a project with the same version ID 2575ms
+SECTION annotations loaded in 899ms
+SECTION requests loaded in 981ms
+TestingLibraryElementError: Unable to find a label with the text of: What should change
+TestingLibraryElementError: Unable to find role="combobox" and name "Annotation version"
+spinners=4 run=2 exit=1
+   Duration  20.38s (transform 45%, tests 44%, environment 6%, import 5%, setup 1%)
+   × compares the frozen mark with a deliberate saved version and reopens the same reviewed return after restart 3621ms
+   × refuses a changed frozen capture at open and on reload, and isolates a project with the same version ID 5073ms
+Error: Test timed out in 5000ms.
+SECTION annotations loaded in 823ms
+SECTION requests loaded in 965ms
+TestingLibraryElementError: Unable to find a label with the text of: What should change
+spinners=4 run=3 exit=1
+   Duration  16.05s (transform 59%, tests 26%, environment 8%, import 5%, setup 2%)
+   × compares the frozen mark with a deliberate saved version and reopens the same reviewed return after restart 1507ms
+   × refuses a changed frozen capture at open and on reload, and isolates a project with the same version ID 2528ms
+SECTION annotations loaded in 810ms
+SECTION requests loaded in 1032ms
+TestingLibraryElementError: Unable to find a label with the text of: What should change
+TestingLibraryElementError: Unable to find role="combobox" and name "Annotation version"

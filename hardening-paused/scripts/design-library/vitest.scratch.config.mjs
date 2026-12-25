@@ -1,0 +1,1 @@
+export default { root: '/home/user/hq-wt/design-library/apps/desktop', cacheDir: '/dev/shm/dl/vite', server: { fs: { strict: false } }, test: { dir: '/tmp/claude-0/s/438329747010/scratchpad/design-library', include: ['/tmp/claude-0/s/438329747010/scratchpad/design-library/jones-host.test.ts'], environment: 'node' } };

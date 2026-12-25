@@ -1,0 +1,5 @@
+fast {"cards":9829,"boards":1500,"empty":1474,"filtered":600,"missing":3919,"dupSame":1086,"dupSameDiff":1086,"dupCross":1086,"dupCrossDiff":1086,"diff":0}
+once {"cards":9818,"boards":1500,"empty":1471,"filtered":595,"missing":3889,"dupSame":1083,"dupSameDiff":764,"dupCross":1083,"dupCrossDiff":0,"diff":0}
+300 cards, every menu: base 6.1 ms, fast 0.3 ms, once 0.8 ms
+1000 cards, every menu: base 82.2 ms, fast 0.9 ms, once 4.0 ms
+3000 cards, every menu: base 776.3 ms, fast 4.4 ms, once 24.1 ms

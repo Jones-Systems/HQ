@@ -1,0 +1,2 @@
+export default { root:'/home/user/hq-wt/renderer/apps/desktop', base:'./', cacheDir:'/tmp/claude-0/s/438329747010/scratchpad/renderer/vitecache', logLevel:'warn', define:{ __PREVIEW_REVISION__: JSON.stringify('0'.repeat(40)), __PREVIEW_OBSERVED__: '"x"' },
+ build:{ outDir:'/tmp/claude-0/s/438329747010/scratchpad/renderer/dist-preview', emptyOutDir:true, minify:true, rollupOptions:{ input:'/home/user/hq-wt/renderer/apps/desktop/preview/index.html' } } };
