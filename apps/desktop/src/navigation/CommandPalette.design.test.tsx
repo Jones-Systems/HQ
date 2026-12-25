@@ -43,8 +43,9 @@ it('debounces once, searches Design once, and opens the pinned screen through th
   await act(async () => { await vi.advanceTimersByTimeAsync(SEARCH_DEBOUNCE_MS); });
   expect(source.list).toHaveBeenCalledOnce();
   expect(source.links).toHaveBeenCalledOnce();
-  expect(find).toHaveBeenCalledExactlyOnceWith('storefront checkout v3',
-    { projectId: context.id, domains: DOMAIN_IDS.filter(domain => domain !== 'design'), limit: 20 });
+  // One read per other domain, so none of them waits for another.
+  expect(find.mock.calls).toEqual(DOMAIN_IDS.filter(domain => domain !== 'design')
+    .map(domain => ['storefront checkout v3', { projectId: context.id, domains: [domain], limit: 20 }]));
   const list = screen.getByRole('group', { name: 'In Design' });
   const result = within(list).getByRole('option', { name: 'Checkout — Winter release Storefront · v3' });
   expect(result.getAttribute('aria-selected')).toBe('true');
@@ -72,6 +73,22 @@ it('keeps local matches usable during slow searches and reports partial coverage
   await act(async () => { fireEvent.click(result); await vi.advanceTimersByTimeAsync(0); });
   expect(onNavigate).toHaveBeenCalledWith('design', 'projects/projects');
   expect(source.open).toHaveBeenCalledWith(context, project, expect.anything());
+});
+
+it('lists a Work card while Social is still not answering, and says a source was slow', async () => {
+  vi.useFakeTimers();
+  const card: ReferenceEnvelope = { version: 1, domain: 'work', projectId: context.id, kind: 'item', entityId: 'one',
+    title: 'Storefront copy', returnDestination: { domain: 'work', destination: 'item/one' } };
+  // Like the shell's port: one call asks its domains in turn, so it waits for the slowest.
+  const find = vi.fn((_query: string, scope: { domains?: readonly string[] }): Promise<readonly ReferenceEnvelope[]> =>
+    scope.domains?.includes('social') ? new Promise(() => {}) : Promise.resolve(scope.domains?.includes('work') ? [card] : []));
+  mount({ list: async () => ({ items: [], partial: false }) }, find as never);
+  type('storefront');
+  await act(async () => { await vi.advanceTimersByTimeAsync(SEARCH_DEBOUNCE_MS); });
+  expect(screen.getByRole('option', { name: 'Storefront copy Work card' })).toBeTruthy();
+  await act(async () => { await vi.advanceTimersByTimeAsync(2_000); });
+  expect(screen.getByRole('option', { name: 'Storefront copy Work card' })).toBeTruthy();
+  expect(screen.getByText('Some sources took too long to respond.')).toBeTruthy();
 });
 
 it('does not claim an empty search was complete after a deadline or publish a late result', async () => {
@@ -122,7 +139,9 @@ it('removes durable results on sample entry and excludes the ordinary Design sca
   expect(screen.getByText('Leave the sample workspace to search saved Design projects.')).toBeTruthy();
   expect(source.list).toHaveBeenCalledOnce();
   expect(source.links).toHaveBeenCalledOnce();
-  expect(find).toHaveBeenLastCalledWith('checkout', expect.objectContaining({ domains: DOMAIN_IDS.filter(d => d !== 'design') }));
+  const searched = DOMAIN_IDS.filter(d => d !== 'design');
+  expect(find.mock.calls.slice(-searched.length)).toEqual(searched.map(domain => ['checkout', expect.objectContaining({ domains: [domain] })]));
+  expect(find).not.toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ domains: expect.arrayContaining(['design']) }));
   expect(screen.queryByText(/Nothing in HQ matches/u)).toBeNull();
 });
 

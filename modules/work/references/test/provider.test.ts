@@ -29,6 +29,15 @@ describe('synthetic Work ReferenceProvider', () => {
     expect(await provider.resolve({ ...envelope, entityId: 'gone' })).toEqual({ status: 'missing', observedAt: NOW });
     expect(env.calls.map((c) => c.method)).toEqual(['snapshot']);
   });
+  it('stamps a live read with this computer\'s clock, not the Planner\'s, which can run ahead or behind', async () => {
+    const env = await setup();
+    for (const observedAt of ['2026-10-21T16:00:02.000Z', '2026-10-21T15:50:00.000Z']) {
+      const snapshot = async () => ({ ...await env.fixture.port.snapshot(), observedAt });
+      const provider = createWorkReferenceProvider(envelope.projectId, { snapshot }, fixedNow);
+      expect(await provider.resolve(envelope)).toMatchObject({ status: 'available', observedAt: NOW });
+      expect(await provider.resolve({ ...envelope, entityId: 'gone' })).toEqual({ status: 'missing', observedAt: NOW });
+    }
+  });
   it('does not infer availability across projects or unsupported kinds, and reports read outages', async () => {
     const snapshot = vi.fn().mockRejectedValue(new Error('offline'));
     const provider = createWorkReferenceProvider(envelope.projectId, { snapshot }, fixedNow);
