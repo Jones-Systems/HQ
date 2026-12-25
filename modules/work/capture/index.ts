@@ -3,6 +3,6 @@
 export { createDraftStore, draftScopeNote, DRAFT_LABEL, DRAFT_SCOPE_NOTE, sharedDraftStore, useDrafts, type DraftStore, type HqDraft, type SendSummary } from './drafts';
 export { DraftsPanel, useCaptureShortcut } from './DraftsPanel';
 export { CAPTURE_TARGET_ATTRIBUTE, captureTarget, landCapture } from './landing';
-export { nextTitle } from './next-title';
 export { CAPTURE_FOOTER, QuickCapture, type QuickCaptureProps } from './QuickCapture';
 export { suggestDate, type DateSuggestion } from './suggest';
+export { keepAsHqDraft, reportUnsaved, UNREACHABLE } from './unsaved';

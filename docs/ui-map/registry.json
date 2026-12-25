@@ -13594,7 +13594,7 @@
    ],
    "states": [
     "Filters opens a row for Search, Kind, Horizon and Area. The count stays visible while closed. Values persist in the Work session. Clear one or all. Planner settings and unsupported list IDs omit filters",
-    "Enter captures a title to Inbox. A title typed on behind it while that one is saving stays in the field as the next title, without its date. A date suggestion needs Add date. Calendar and Weekly plan can prefill the date chip",
+    "Enter captures a title to Inbox. The field empties as the title is sent, so what is typed then is the next title. A title that was not saved returns to the field, or is named in a message with Keep as HQ draft when the next one is already typed. A date suggestion needs Add date. Calendar and Weekly plan can prefill the date chip",
     "Status or date… expands the current title and exact date when idle. The toolbar keeps the draft across navigation and shows Planner errors",
     "When a press leaves the focused capture field, its help can keep its space through release so the card or filter target stays still"
    ],
@@ -13738,6 +13738,18 @@
     {
      "kind": "text",
      "value": "Discard"
+    },
+    {
+     "kind": "text",
+     "value": "Not confirmed before HQ closed"
+    },
+    {
+     "kind": "text",
+     "value": "Send"
+    },
+    {
+     "kind": "text",
+     "value": "Send all"
     }
    ],
    "states": [
@@ -13746,6 +13758,8 @@
     "Check in the top bar looks up a result without repeating the change. The standalone notice calls this Check now. A possible match is flagged. Apply appears only after Check proves the request was not applied and the store allows it",
     "Queue held stops further checks and sends. Stop tracking dismisses the record without confirming the write, and leaves text it carried in its field, unsent. Apply is withdrawn once that text has been changed; the text as it is now is saved instead",
     "A queued change that the Planner changed meanwhile or refused is shown with its value: Keep mine sends it again, Discard drops it. Typed text on a card that is not open shows the same way when the field changed elsewhere (Keep mine / Use theirs) or the card is gone (Discard)",
+    "Changes HQ finds on this device when it opens are not sent by themselves: each shows its value under Not confirmed before HQ closed, on every Work page or on its open card. Send compares it with the Planner first, Discard drops it, Send all sends every one listed there. One the Planner already holds goes away without a question",
+    "Closing, quitting or reloading HQ while Work changes are still being stored on this device, or could not be, is held once and explained; closing again while that notice shows leaves",
     "Example data discloses the sample Planner",
     "The example marker can reveal its note on hover or focus. Click pins the note"
    ],
@@ -15014,7 +15028,7 @@
     "side pane beside the page, or the shared Dialog sheet below 720 px",
     "fields Why, Priority, Kind, Horizon, dates, labels, checklist, notes, HQ links, references",
     "save indicator: Unsaved changes / Saving… / Saved / Save result unknown / Offline · kept on this device / Offline · not kept on this device",
-    "typed text stays in its field, and on this device where storage is available, until the Planner confirms it or it is discarded; only the text as it is now is sent, and text left while an earlier save is outstanding is sent after it; text typed just before HQ closed is sent once HQ is open again, unless a save may already have taken it; text another window left in the same field follows once the first is settled; a queued pick or list that needs a choice appears here with its value (Keep mine / Discard)",
+    "typed text stays in its field, and on this device where storage is available, until the Planner confirms it or it is discarded; only the text as it is now is sent, and text left while an earlier save is outstanding is sent after it; text HQ finds on this device when it opens stays in its field and is sent only with Send or after it is changed (leaving the field unchanged sends nothing); text another window left in the same field follows once the first is settled; a queued pick or list that needs a choice appears here with its value (Keep mine / Discard)",
     "changed elsewhere and archived banners; item missing from the snapshot title; loading the Planner",
     "Design review links use a neutral snapshot. Work separates links for the active Design project from ordinary workspace links and read-only entries",
     "The card scroll area leaves room for overlapping confirmations. Scroll to Archive and the planning note while Inbox Undo remains available"

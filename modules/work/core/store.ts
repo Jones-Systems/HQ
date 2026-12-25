@@ -2,7 +2,7 @@ import { formatClock, resolveZone } from './upstream/manual-planner/dates.js';
 import { projectMove } from './upstream/manual-planner/ordering.js';
 import { attachDurability, registeredPersistence, type DurableUnconfirmed, type WorkPersistence } from './durability';
 import { restoreAnchor } from './planning';
-import { createTypedTexts, shownText, TEXT_FIELDS, textValue, type TextField, type TypedText } from './typed';
+import { createTypedTexts, isKept, shownText, storedText, TEXT_FIELDS, textValue, type TextField, type TypedText } from './typed';
 import {
   newRequestId, plannerErrorOf, recoveryErrorOf, REPLAY_FEATURE,
   type Anchor, type IndeterminateReason, type PlannerError, type PlannerLimit, type PlannerPort, type PlannerRecovery,
@@ -21,7 +21,8 @@ import { sameValue, writableValue, type Values } from './values';
 // With the offline queue on, an edit that finds the Planner unavailable (known not delivered) is kept as a queued
 // write and projected on the board; when the Planner answers again each queued write is compared with what the Planner
 // now holds before it is sent, so an edit never silently overwrites a change made elsewhere. A persistence registered
-// for the port keeps queued and unconfirmed writes on this device across a restart (durability.ts).
+// for the port keeps queued and unconfirmed writes on this device across a restart (durability.ts). HQ sends a change by
+// itself only in the session it was made in: what it finds on the device when it opens waits for the person.
 //
 // Text typed on a card is the exception: it never enters the queue. Its one copy waits in `typed` (typed.ts) until the
 // Planner has confirmed it or the person discards it.
@@ -73,9 +74,12 @@ export interface UnconfirmedWrite {
   possiblySavedIds: string[];
 }
 
+type Place = Pick<Item, 'status' | 'position' | 'revision'>;
+
 export type UndoAction =
   | { type: 'patch'; itemId: string; before: Partial<Record<PatchField, unknown>>; after: Partial<Record<PatchField, unknown>> }
-  | { type: 'move'; itemId: string; fromStatus: Status; toStatus: Status; restore: Anchor }
+  /** `placed`: where the move left the item. */
+  | { type: 'move'; itemId: string; fromStatus: Status; placed: Place; restore: Anchor }
   | { type: 'archive'; itemId: string; archived: boolean }
   | { type: 'create'; itemId: string };
 
@@ -112,10 +116,11 @@ export interface QueuedWrite {
   /**
    * `queued`: waiting for the Planner. `sending`: sent, answer not yet known. `conflict`: the Planner changed what
    * this edit touches, so nothing was sent. `rejected`: the Planner refused it. A conflict or rejection blocks the
-   * writes queued behind it for the same target until the user resolves it.
+   * writes queued behind it for the same target until the user resolves it. `kept`: found on this device when HQ
+   * opened; it is sent only when the user says so, and blocks nothing.
    */
-  state: 'queued' | 'sending' | 'conflict' | 'rejected';
-  /** State `conflict`: the differing fields (patch field names, `status`, `archived`, or settings keys) and the Planner's current version. */
+  state: 'queued' | 'sending' | 'conflict' | 'rejected' | 'kept';
+  /** State `conflict`: the differing fields (patch field names, `status`, `position`, `archived`, or settings keys) and the Planner's current version. */
   conflict?: { fields: string[]; current: Item | null; settings?: Settings };
   /** State `rejected`. */
   error?: PlannerError;
@@ -232,7 +237,7 @@ const queueTarget = (write: WriteOp): string | null => (write.op === 'create' ? 
 
 /** What the writes to this text field that have no known result yet carry, oldest first. */
 function textOnItsWay(state: WorkState, itemId: string, field: TextField): string[] {
-  return [...state.unconfirmed, ...state.queued, ...state.pending].flatMap(({ write }) =>
+  return [...state.unconfirmed, ...state.queued.filter((q) => q.state !== 'kept'), ...state.pending].flatMap(({ write }) =>
     write.op === 'patch' && write.id === itemId && field in write.patch ? [shownText(write.patch[field])] : []);
 }
 
@@ -243,6 +248,15 @@ export function changedElsewhere(state: WorkState, { itemId, field, text, base }
   const now = shownText(item[field]);
   return now !== base && now !== text;
 }
+
+/** Text found on this device that only waits for the person to send or discard it. */
+export function awaitsSend(state: WorkState, entry: TypedText): boolean {
+  return isKept(entry) && !textOnItsWay(state, entry.itemId, entry.field).length && !changedElsewhere(state, entry)
+    && (!state.confirmed || state.confirmed.items.some(({ id }) => id === entry.itemId));
+}
+
+/** Someone else has moved this item since. Moving another item shifts this one's position too, but gives it no new revision. */
+const movedSince = (seen: Place, current: Place) => current.status !== seen.status || (current.position !== seen.position && current.revision !== seen.revision);
 
 /** What a queued write touches, named as a conflict names it. */
 function touchedBy(write: WriteOp, base: Item | Settings): string[] {
@@ -299,7 +313,7 @@ export function createWorkStore(port: PlannerPort, options: WorkStoreOptions = {
   /** The offline period whose "changes are kept on this device" notice was shown. */
   let keptNoticeSince: string | null = null;
   let flushing: Promise<void> | null = null;
-  /** A flush is owed: the Planner answered after an offline period, or queued writes were just restored. */
+  /** A flush is owed: the Planner answered after an offline period. */
   let flushDue = false;
   let restoring: Promise<void> | null = null;
   /** Entries whose outcome a caller of `resolveQueued` is waiting for. */
@@ -381,8 +395,9 @@ export function createWorkStore(port: PlannerPort, options: WorkStoreOptions = {
       ...asked().map(({ itemId, field, asked: text }) => ({ write: { op: 'patch', id: itemId, revision: 0, patch: { [field]: textValue(field, text!) } } as WriteOp })),
     ];
     const unconfirmedCount = next.unconfirmed.length;
-    // Text whose card is busy saving goes next; other text that was asked for waits as the queue does.
-    const queuedCount = next.queued.length + asked().filter(({ itemId }) => !next.pending.some((p) => targetOf(p.write) === itemId)).length;
+    // Text whose card is busy saving goes next; other text that was asked for, or found on this device, waits as the queue does.
+    const queuedCount = next.queued.length + typed.list().filter(isKept).length
+      + asked().filter(({ itemId }) => !next.pending.some((p) => targetOf(p.write) === itemId)).length;
     const save: SaveState = connection.status === 'offline' ? (queuedCount ? { kind: 'offline', queued: queuedCount } : { kind: 'offline' })
       : unconfirmedCount ? { kind: 'unconfirmed', count: unconfirmedCount }
         : queuedCount ? { kind: 'queued', count: queuedCount }
@@ -418,7 +433,7 @@ export function createWorkStore(port: PlannerPort, options: WorkStoreOptions = {
       ...pendingDurable.values(),
       ...state.unconfirmed.map((u) => ({ ...u, intent: intents.get(u.requestId) ?? null })),
     ];
-    const entries = { queued: state.queued, unconfirmed, typed: typed.stored() };
+    const entries = { queued: state.queued, unconfirmed, typed: typed.stored().map(storedText) };
     const text = JSON.stringify(entries);
     if (text === persistedText) return;
     persistedText = text;
@@ -511,6 +526,7 @@ export function createWorkStore(port: PlannerPort, options: WorkStoreOptions = {
       const kept = items.some((item, i) => item !== snapshot.items[i]);
       learned(snapshot.items.filter((item, i) => item === items[i]));
       set({ confirmed: kept ? { ...snapshot, items } : snapshot, load: 'ready', lastSyncedAt: snapshot.observedAt, refreshDue: kept });
+      dropArrived();
       flagPossiblySaved();
       return true;
     } catch (reason) {
@@ -518,6 +534,17 @@ export function createWorkStore(port: PlannerPort, options: WorkStoreOptions = {
       set({ load: state.confirmed ? state.load : 'unavailable' });
       return false;
     }
+  }
+
+  /** What was found on this device and is in the Planner after all needs no answer from the person. */
+  function dropArrived() {
+    const queued = state.queued.filter((entry) => entry.state !== 'kept' || decide(entry).kind !== 'drop');
+    const texts = typed.list().filter((entry) => awaitsSend(state, entry) && shownText(confirmedItem(entry.itemId)?.[entry.field]) === entry.text);
+    if (queued.length === state.queued.length && !texts.length) return;
+    together(() => {
+      for (const { itemId, field, text } of texts) typed.settle(itemId, field, { confirmed: text });
+      set({ queued });
+    });
   }
 
   function flagPossiblySaved() {
@@ -639,7 +666,7 @@ export function createWorkStore(port: PlannerPort, options: WorkStoreOptions = {
 
   // ----------------------------------------------------------- offline queue
 
-  const hasQueued = (target: string) => state.queued.some((q) => queueTarget(q.write) === target);
+  const hasQueued = (target: string) => state.queued.some((q) => q.state !== 'kept' && queueTarget(q.write) === target);
   const hasUnconfirmed = (id: string) => state.unconfirmed.some(({ write }) => targetOf(write) === id);
   /**
    * An earlier write to the same fields has an unknown result. Until a Check settles it nobody can tell what this one
@@ -791,12 +818,18 @@ export function createWorkStore(port: PlannerPort, options: WorkStoreOptions = {
     }
   }
 
-  /** Asks for a field's text to be saved as it is now. It is sent at once, or when an earlier answer or the Planner is back. */
+  /**
+   * The person left the field: its text is saved as it is now. It is sent at once, or when an earlier answer or the
+   * Planner is back. Text found on this device that they have not changed stays as it is; see `sendKeptText`.
+   */
   function saveText(id: string, field: TextField): Promise<WriteOutcome | null> {
     const entry = typed.get(id, field);
-    if (!entry) return Promise.resolve(null);
+    return entry && !isKept(entry) ? askAndSend(entry) : Promise.resolve(null);
+  }
+
+  function askAndSend(entry: TypedText): Promise<WriteOutcome | null> {
     const invalid = ask(entry);
-    return invalid ? Promise.resolve(invalid) : serial(id, () => sendText(id, field));
+    return invalid ? Promise.resolve(invalid) : serial(entry.itemId, () => sendText(entry.itemId, entry.field));
   }
 
   /** Marks text to be saved, kept as the Planner will hold it (a title loses outer spaces), so that its answer can be matched exactly. */
@@ -804,7 +837,8 @@ export function createWorkStore(port: PlannerPort, options: WorkStoreOptions = {
     const checked = normalizeFields({ [entry.field]: textValue(entry.field, entry.text) }, { creating: false });
     if (!checked.ok) return localInvalid(checked.errors);
     const text = shownText((checked.value as ItemPatch)[entry.field]);
-    typed.put({ ...entry, text, asked: text });
+    const { kept: _answered, ...rest } = entry;
+    typed.put({ ...rest, text, asked: text });
     return null;
   }
 
@@ -816,7 +850,7 @@ export function createWorkStore(port: PlannerPort, options: WorkStoreOptions = {
     const before = textOnItsWay(state, id, field);
     if (queueEnabled && before.at(-1) !== text && (before.length || isOffline())) return waits('typed text');
     // From here the request carries it, and unless it is known not to have been saved, nothing sends it again by itself.
-    typed.put({ ...carried, taken: text });
+    typed.put(carried);
     let outcome: WriteOutcome | null = null;
     if (before.length) {
       if (before.at(-1) !== text) outcome = localInvalid([{ field, message: 'Resolve the previous change before editing this item.' }]);
@@ -825,7 +859,7 @@ export function createWorkStore(port: PlannerPort, options: WorkStoreOptions = {
       outcome = await fromBase(id, base, () => patchOnce(id, { [field]: textValue(field, text!) }, { base, text: true }));
     }
     const now = typed.get(id, field);
-    if (now && outcome?.status === 'failed') typed.put({ ...now, taken: entry.taken, ...(now.asked === undefined && outcome.queued ? { asked: text } : {}) });
+    if (now && now.asked === undefined && outcome?.status === 'failed' && outcome.queued) typed.put({ ...now, asked: text });
     set({});
     return outcome;
   }
@@ -833,8 +867,13 @@ export function createWorkStore(port: PlannerPort, options: WorkStoreOptions = {
   /** Keep mine: saves the text as it is now over what the Planner holds now. */
   function keepText(id: string, field: TextField): Promise<WriteOutcome | null> {
     const [entry, item] = [typed.get(id, field), confirmedItem(id)];
-    if (entry && item) typed.put({ ...entry, base: shownText(item[field]) });
-    return saveText(id, field);
+    return entry ? askAndSend(item ? { ...entry, base: shownText(item[field]) } : entry) : Promise.resolve(null);
+  }
+
+  /** Send, for text found on this device: saves it, unless the field changed in the Planner meanwhile. Then the person chooses. */
+  function sendKeptText(id: string, field: TextField): Promise<WriteOutcome | null> {
+    const entry = typed.get(id, field);
+    return entry ? askAndSend(entry) : Promise.resolve(null);
   }
 
   function discardText(id: string, field: TextField): void {
@@ -846,7 +885,7 @@ export function createWorkStore(port: PlannerPort, options: WorkStoreOptions = {
   function revertText(id: string, field: TextField): void {
     const entry = typed.get(id, field);
     if (!entry) return;
-    const left = entry.asked ?? textOnItsWay(state, id, field).at(-1);
+    const left = entry.asked ?? textOnItsWay(state, id, field).at(-1) ?? entry.kept;
     if (left === undefined) discardText(id, field);
     else typed.put({ ...entry, text: left });
   }
@@ -858,7 +897,8 @@ export function createWorkStore(port: PlannerPort, options: WorkStoreOptions = {
       const restore = restoreAnchor(state.confirmed.items, id)!;
       const fromStatus = item.status;
       return submit(id, { op: 'move', id, revision: item.revision, status, anchor }, () => projectedItem(id) ?? item, (result) => (
-        result.item && result.item.revision !== item.revision ? { type: 'move', itemId: id, fromStatus, toStatus: status, restore } : null
+        result.item && result.item.revision !== item.revision
+          ? { type: 'move', itemId: id, fromStatus, placed: { status, position: result.item.position, revision: result.item.revision }, restore } : null
       ), 'Moved');
     });
   }
@@ -925,7 +965,7 @@ export function createWorkStore(port: PlannerPort, options: WorkStoreOptions = {
           if (changed.length) return { status: 'refused', message: notChangedMessage(changed.map((f) => FIELD_LABEL[f])) };
           write = { op: 'patch', id: current.id, revision: current.revision, patch: clone(action.before) as ItemPatch };
         } else if (action.type === 'move') {
-          if (current.status !== action.toStatus) return { status: 'refused', message: notChangedMessage(['Status']) };
+          if (movedSince(action.placed, current)) return { status: 'refused', message: notChangedMessage([current.status === action.placed.status ? 'Place' : 'Status']) };
           write = { op: 'move', id: current.id, revision: current.revision, status: action.fromStatus, anchor: action.restore };
         } else {
           const archived = action.type === 'archive' ? action.archived : false;
@@ -978,9 +1018,9 @@ export function createWorkStore(port: PlannerPort, options: WorkStoreOptions = {
   /**
    * Ends a request that is known not to have landed, and lets its change go the ordinary way: typed text as it is now,
    * anything else through the queue, which compares it with what the Planner holds now. A change that does not say what
-   * it was made over waits for the person's choice.
+   * it was made over waits for the person's choice; so does one they did not Apply (`as`: 'kept').
    */
-  function startOver({ requestId, write, base }: UnconfirmedWrite): RecoveryOutcome {
+  function startOver({ requestId, write, base }: UnconfirmedWrite, as: 'queued' | 'kept' = 'queued'): RecoveryOutcome {
     recovery?.release(requestId);
     const item = 'id' in write ? confirmedItem(write.id) : undefined;
     let rest: WriteOp | null = write;
@@ -990,7 +1030,7 @@ export function createWorkStore(port: PlannerPort, options: WorkStoreOptions = {
         for (const field of TEXT_FIELDS) {
           const entry = typed.get(write.id, field);
           if (!entry || !(field in patch)) continue;
-          typed.put({ ...entry, taken: undefined, ...(entry.text === shownText(patch[field]) ? { asked: entry.text } : {}) });
+          if (as === 'queued' && entry.text === shownText(patch[field])) ask(entry);
           delete patch[field];
         }
         rest = Object.keys(patch).length ? { ...write, patch } : null;
@@ -998,7 +1038,7 @@ export function createWorkStore(port: PlannerPort, options: WorkStoreOptions = {
       // It was made before anything that waits in the queue.
       const again: QueuedWrite[] = rest && item ? [{
         queueId: newQueueId(), requestId: nextRequestId(), write: rest, queuedAt: stamp(),
-        ...(base ? { base, state: 'queued' } : { base: clone(item), state: 'conflict', conflict: { fields: touchedBy(rest, item), current: clone(item) } }),
+        ...(base ? { base, state: as } : { base: clone(item), state: 'conflict', conflict: { fields: touchedBy(rest, item), current: clone(item) } }),
       }] : [];
       set({ unconfirmed: state.unconfirmed.filter((u) => u.requestId !== requestId), queued: [...again, ...state.queued] });
     });
@@ -1009,7 +1049,7 @@ export function createWorkStore(port: PlannerPort, options: WorkStoreOptions = {
   /** Ends a request that never landed and whose text the person has changed since. */
   function retire(entry: UnconfirmedWrite): RecoveryOutcome {
     notify('info', 'An unconfirmed change never reached the Planner. What you typed since replaces it.');
-    return startOver(entry);
+    return startOver(entry, 'kept');
   }
 
   function confirm(entry: UnconfirmedWrite, result: WriteResult | SettingsResult, message: string): RecoveryOutcome {
@@ -1168,7 +1208,8 @@ export function createWorkStore(port: PlannerPort, options: WorkStoreOptions = {
       }
       case 'move': {
         const clash: string[] = [];
-        if (current.status !== base.status && current.status !== write.status) clash.push('status');
+        // Even one that already has the status this move asks for: its place is the one someone else gave it.
+        if (movedSince(base, current)) clash.push(current.status === base.status ? 'position' : 'status');
         if (Boolean(current.archived_at) !== Boolean(base.archived_at)) clash.push('archived');
         return clash.length ? conflict(clash) : { kind: 'send', write: { ...write, revision: current.revision } };
       }
@@ -1195,6 +1236,15 @@ export function createWorkStore(port: PlannerPort, options: WorkStoreOptions = {
     finish(entry.queueId, { status: 'failed', error });
   }
 
+  /** The user made the later queued moves of this item over a write that has now landed: they saw it where that left it. */
+  function placeAfter(queueId: string, write: WriteOp, before: Item | undefined, { item }: WriteResult) {
+    const at = state.queued.findIndex((q) => q.queueId === queueId);
+    if (!item || !before) return;
+    const { status, position, revision } = item;
+    set({ queued: state.queued.map((q, i) => (i > at && q.write.op === 'move' && q.write.id === item.id && (write.op === 'move' || !movedSince(q.base as Item, before))
+      ? { ...q, base: { ...q.base as Item, status, position, revision } } : q)) });
+  }
+
   /** Sends the head entry of its target through the ordinary path, once its compare and swap passes. */
   async function sendHead(queueId: string): Promise<FlushStep> {
     for (let attempt = 0; attempt < 2; attempt += 1) {
@@ -1215,6 +1265,7 @@ export function createWorkStore(port: PlannerPort, options: WorkStoreOptions = {
         return 'blocked';
       }
       const { write } = decision;
+      const before = 'id' in write ? confirmedItem(write.id) : undefined;
       const requestId = nextRequestId();
       const sent = unknownResult(write, requestId, entry.base);
       changeEntry(queueId, (q) => ({ ...q, state: 'sending', requestId, write }));
@@ -1267,6 +1318,7 @@ export function createWorkStore(port: PlannerPort, options: WorkStoreOptions = {
       answered(savedAt);
       try {
         accept(write, result, { conflicts: state.conflicts.filter((c) => c.itemId !== targetOf(write)) });
+        if ('item' in result) placeAfter(queueId, write, before, result);
       } finally {
         // The write is confirmed whatever happens to the local view: it is never left `sending`.
         removeEntry(queueId);
@@ -1277,13 +1329,13 @@ export function createWorkStore(port: PlannerPort, options: WorkStoreOptions = {
     return 'skipped';
   }
 
-  /** The first queued write of each target that is waiting to be sent; a conflict or rejection holds its target. */
+  /** The first queued write of each target that is waiting to be sent; a conflict or rejection holds its target, a kept one does not. */
   function nextSendable(tried: ReadonlySet<string>): QueuedWrite | null {
     if (state.held) return null;
     const seen = new Set<string>();
     for (const entry of state.queued) {
       const target = queueTarget(entry.write)!;
-      if (seen.has(target)) continue;
+      if (entry.state === 'kept' || seen.has(target)) continue;
       seen.add(target);
       if (entry.state === 'queued' && !tried.has(entry.queueId)) return entry;
     }
@@ -1351,7 +1403,7 @@ export function createWorkStore(port: PlannerPort, options: WorkStoreOptions = {
 
   // ------------------------------------------------------------------ restore
 
-  /** Takes the stored entries, if this store is the first to claim them. `sending` entries become unconfirmed. */
+  /** Takes the stored entries, if this store is the first to claim them. None is sent by itself; `sending` ones become unconfirmed. */
   function ensureRestored(): Promise<void> {
     restoring ??= (async () => {
       const stored = await slot!.claim();
@@ -1375,21 +1427,18 @@ export function createWorkStore(port: PlannerPort, options: WorkStoreOptions = {
         if (entry.state === 'sending') {
           intents.set(entry.requestId, null);
           unconfirmed.push({ requestId: entry.requestId, write: entry.write, attemptedAt: entry.queuedAt, baseVersion: 0, base: entry.base, state: 'unconfirmed', possiblySavedIds: [] });
-        } else queued.push(entry);
+        } else queued.push(entry.state === 'queued' ? { ...entry, state: 'kept' } : entry);
       }
       // Rejected reused IDs already survive in the v1 document; they remain a
       // store-wide hold until explicitly discarded, including after restart.
       const rejected = queued.find((q) => q.state === 'rejected' && q.error?.kind === 'request_id_reused');
       together(() => {
         typed.restore(stored.typed);
-        // HQ closed before the pause that saves what was just typed. No save took it, so it goes the ordinary way now.
-        for (const entry of typed.list()) if (entry.base !== null && entry.text !== entry.taken && entry.text !== entry.asked) ask(entry);
         set({
           queued: [...queued, ...state.queued], unconfirmed: [...unconfirmed, ...state.unconfirmed], durable: slot!.status(),
           held: state.held ?? (rejected ? { requestId: rejected.requestId, reason: 'The Planner reports this request ID was already used for a different change.' } : null),
         });
       });
-      flushDue = hasWaiting();
       const restored = queued.length + unconfirmed.length + stored.typed.filter(({ itemId, field }) => !textOnItsWay(state, itemId, field).length).length;
       if (restored) notify('info', `Restored ${plural(restored, 'change')} kept on this device.`);
       if (stored.damaged) notify('warning', `HQ could not read ${plural(stored.damaged, 'change')} kept on this device. ${stored.damaged === 1 ? 'It was' : 'They were'} set aside, not deleted.`);
@@ -1437,8 +1486,9 @@ export function createWorkStore(port: PlannerPort, options: WorkStoreOptions = {
     /** Sends the queued writes now, in order, after refreshing. Nothing is sent while the Planner cannot be read. */
     flushQueued: (): Promise<void> => runFlush(true),
     /**
-     * Keep mine: a conflicting write is sent again against what the Planner holds now (it is compared once more). Discard:
-     * drops a queued, conflicting or rejected write. Returns the outcome of the entry's send, or null if it was not sent.
+     * Keep mine: a conflicting write is sent again against what the Planner holds now (it is compared once more). Send: a
+     * kept one is compared with what the user saw when making it. Discard: drops a write that is not being sent. Returns
+     * the outcome of the entry's send, or null if it was not sent.
      */
     async resolveQueued(queueId: string, choice: 'keep_mine' | 'discard'): Promise<QueueOutcome | null> {
       const entry = queuedEntry(queueId);
@@ -1448,11 +1498,11 @@ export function createWorkStore(port: PlannerPort, options: WorkStoreOptions = {
         return null;
       }
       const current = entry.conflict?.settings ?? entry.conflict?.current;
-      if (entry.state !== 'conflict' || !current) return null;
+      if (entry.state !== 'kept' && (entry.state !== 'conflict' || !current)) return null;
       const { conflict: _conflict, ...rest } = entry;
       outcomes.set(queueId, null);
       try {
-        changeEntry(queueId, () => ({ ...rest, base: clone(current), state: 'queued' }));
+        changeEntry(queueId, () => ({ ...rest, base: current ? clone(current) : entry.base, state: 'queued' }));
         if (!isOffline()) {
           await runFlush(true);
           // A flush already running may have passed this entry before it was queued again.
@@ -1463,7 +1513,17 @@ export function createWorkStore(port: PlannerPort, options: WorkStoreOptions = {
         outcomes.delete(queueId);
       }
     },
-    /** Drops a queued, conflicting or rejected write; a `sending` one cannot be dropped. */
+    /** Send all: everything found on this device for these items (null: the settings), each compared like any queued change. */
+    async sendKept(of: (itemId: string | null) => boolean = () => true): Promise<void> {
+      together(() => {
+        for (const entry of typed.list()) if (of(entry.itemId) && awaitsSend(state, entry)) ask(entry);
+        set({ queued: state.queued.map((q) => (q.state === 'kept' && of(targetOf(q.write)) ? { ...q, state: 'queued' } : q)) });
+      });
+      // A flush already running may have passed them.
+      await flushing;
+      await runFlush(true);
+    },
+    /** Drops a queued, kept, conflicting or rejected write; a `sending` one cannot be dropped. */
     discardQueued(queueId: string): void {
       const entry = queuedEntry(queueId);
       if (entry && entry.state !== 'sending') void discard(entry);
@@ -1483,6 +1543,7 @@ export function createWorkStore(port: PlannerPort, options: WorkStoreOptions = {
     typeText,
     saveText,
     keepText,
+    sendKeptText,
     discardText,
     revertText,
     /** Every status change, including status pills and selects (RW-7). */
@@ -1499,6 +1560,14 @@ export function createWorkStore(port: PlannerPort, options: WorkStoreOptions = {
       return serial('settings', () => submit<SettingsResult>('settings', { op: 'updateSettings', settings: clone(settings) }, () => state.confirmed?.settings));
     },
     history: (id: string) => port.history(id),
+
+    /** What closing HQ now would lose: the latest changes are still being stored on this device, or could not be. */
+    atRisk(): 'saving' | 'failed' | null {
+      if (!slot || !(state.queued.length + state.unconfirmed.length + state.pending.length + typed.stored().length)) return null;
+      return slot.saving() ? 'saving' : slot.status() === 'failed' ? 'failed' : null;
+    },
+    /** Resolves once the latest changes are stored on this device, or could not be. */
+    settled: (): Promise<void> => slot?.settle() ?? Promise.resolve(),
 
     /** Ctrl/⌘+Z: consumes the newest entry. */
     undo: (): Promise<UndoOutcome> => runUndo(),

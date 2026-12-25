@@ -1,7 +1,7 @@
 import { createContext, useContext, useSyncExternalStore, type ReactNode } from 'react';
 import { Button, InlineNotice, StateView, StatusChip, StatusIndicator, type StatusTone } from '@hq/ui';
 import {
-  changedElsewhere, DURABLE_SCOPE_NOTE, formatClock, STATUS_LABEL, UNCONFIRMED_SCOPE_NOTE,
+  awaitsSend, changedElsewhere, DURABLE_SCOPE_NOTE, formatClock, STATUS_LABEL, UNCONFIRMED_SCOPE_NOTE,
   type Item, type PatchField, type QueuedWrite, type UnconfirmedWrite, type WorkState, type WorkStore, type WriteOp,
 } from '../core';
 import { fieldWords } from '../detail/edits';
@@ -23,6 +23,7 @@ export const OFFLINE_BANNER = 'Planner service unreachable · changes paused';
 export const POSSIBLY_SAVED_NOTE = 'A similar item appeared since. It may be this change, but that is not proof either way.';
 export const APPLY_LABEL = 'Apply: save it now';
 export const QUEUE_CONFLICT = 'Changed in the Planner while offline';
+export const KEPT_TITLE = 'Not confirmed before HQ closed';
 
 const UNCONFIRMED_SCOPE: Record<WorkState['durable'], string> = {
   ok: DURABLE_SCOPE_NOTE,
@@ -239,18 +240,55 @@ export function TypedNotices({ store, state, feedback, openItemId }: { store: Wo
 }
 
 /**
- * One queued write that waits for the user, with what it holds. Keep mine compares it with the Planner again and sends
+ * What HQ found on this device when it opened: nobody can tell whether it was sent, or whether another window is still
+ * at it. Send compares it with the Planner and sends it; Discard drops it. `of`: the items this place speaks for.
+ */
+export function KeptNotices({ store, state, feedback, of }: { store: WorkStore; state: WorkState; feedback: Feedback; of(itemId: string | null): boolean }) {
+  const typed = useSyncExternalStore(store.typed.subscribe, store.typed.list, store.typed.list);
+  const texts = typed.filter((entry) => of(entry.itemId) && awaitsSend(state, entry));
+  const writes = state.queued.filter(({ state: at, write }) => at === 'kept' && of('id' in write ? write.id : null));
+  const count = texts.length + writes.length;
+  if (!count) return null;
+  return (
+    <div className="work-sync">
+      {count > 1 && (
+        <InlineNotice
+          tone="warning" variant="bar" live="polite" title={`${count} changes not confirmed before HQ closed`}
+          actions={[{ label: 'Send all', onAction: () => void store.sendKept(of) }]}
+        >
+          HQ sends them only when you say so.
+        </InlineNotice>
+      )}
+      {writes.map((entry) => <QueuedNotice key={entry.queueId} entry={entry} store={store} state={state} live="polite" />)}
+      {texts.map(({ itemId, field, text }) => (
+        <InlineNotice
+          key={`${itemId} ${field}`} tone="warning" live="polite" title={KEPT_TITLE}
+          actions={[
+            { label: 'Send', onAction: () => void store.sendKeptText(itemId, field).then((outcome) => { if (outcome) reportWrite(feedback, outcome, `Saved ${fieldWords([field])}`); }) },
+            { label: 'Discard', onAction: () => store.discardText(itemId, field) },
+          ]}
+        >
+          {describeWrite({ op: 'patch', id: itemId, revision: 0, patch: {} }, state)}
+          <YourValue field={field} value={text} />
+        </InlineNotice>
+      ))}
+    </div>
+  );
+}
+
+/**
+ * One queued write that waits for the user, with what it holds. Keep mine or Send compares it with the Planner and sends
  * it; Discard drops it. It stays on this device until one of them is chosen.
  */
 export function QueuedNotice({ entry, store, state, live }: { entry: QueuedWrite; store: WorkStore; state: WorkState; live: 'assertive' | 'polite' }) {
   const { write } = entry;
-  const conflict = entry.state === 'conflict';
+  const send = { conflict: 'Keep mine', kept: 'Send' }[entry.state as string];
   return (
     <InlineNotice
       tone="warning" live={live}
-      title={conflict ? QUEUE_CONFLICT : (entry.error && failureMessage(entry.error)) ?? 'The Planner rejected this change.'}
+      title={entry.state === 'conflict' ? QUEUE_CONFLICT : entry.state === 'kept' ? KEPT_TITLE : (entry.error && failureMessage(entry.error)) ?? 'The Planner rejected this change.'}
       actions={[
-        ...(conflict ? [{ label: 'Keep mine', onAction: () => void store.resolveQueued(entry.queueId, 'keep_mine') }] : []),
+        ...(send ? [{ label: send, onAction: () => void store.resolveQueued(entry.queueId, 'keep_mine') }] : []),
         { label: 'Discard', onAction: () => store.discardQueued(entry.queueId) },
       ]}
     >

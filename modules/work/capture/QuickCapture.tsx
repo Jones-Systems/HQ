@@ -2,15 +2,15 @@ import { useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useStat
 import { Button, Dialog, StatusChip } from '@hq/ui';
 import {
   DATE_KIND_LABEL, DATE_KINDS, DEFAULT_SETTINGS, formatTime, LIMITS, plannerToday, STATUS_LABEL, STATUSES,
-  type DateInput, type DateKind, type NewItemFields, type Status, type WorkState, type WorkStore,
+  type DateInput, type DateKind, type NewItemFields, type Status, type WorkState, type WorkStore, type WriteOutcome,
 } from '../core';
 import { reportWrite } from '../board/actions';
 import type { Feedback } from '../board/feedback';
-import { DRAFT_LABEL, draftScopeNote, useDrafts, type DraftStore } from './drafts';
+import { draftScopeNote, useDrafts, type DraftStore } from './drafts';
 import { ChipPicker } from '../detail/ChipPicker';
 import { landCapture } from './landing';
-import { nextTitle } from './next-title';
 import { suggestDate } from './suggest';
+import { keepAsHqDraft, reportUnsaved, UNREACHABLE } from './unsaved';
 import { WorkReviewContext } from '../references/review';
 import { checkReview, confirmsReview, reviewAvailability, type ReviewCapture } from './review';
 import '../theme';
@@ -72,6 +72,9 @@ function CaptureEditor({ open, onClose, store, state, feedback, drafts, initialS
   const saving = useRef(false);
   const mounted = useRef(false);
   useLayoutEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
+  /** The dialog as it is when the answer to a save comes. */
+  const latest = useRef({ open, title, date });
+  useLayoutEffect(() => { latest.current = { open, title, date }; });
   const availability = useMemo(() => review && !busy ? reviewAvailability(review, state) : null, [review, state, busy]);
   const close = () => { if (!review || !saving.current) onClose(); };
 
@@ -103,9 +106,8 @@ function CaptureEditor({ open, onClose, store, state, feedback, drafts, initialS
     if (!title.trim()) { setError('A title is required.'); return; }
     if (busy) return;
     if (draftBlocked) { setError(draftScopeNote(draftState)); return; }
-    try { drafts.add(fields()); }
+    try { keepAsHqDraft(feedback, drafts, fields()); }
     catch (cause) { setError(cause instanceof Error ? cause.message : 'Could not keep this draft. Keep your text open.'); return; }
-    feedback.push({ message: `Kept “${title.trim()}” as an HQ draft`, meta: `${DRAFT_LABEL} · ${draftScopeNote(drafts.getState())}`, tone: 'info' });
     reset(keepOpen);
   };
 
@@ -115,7 +117,15 @@ function CaptureEditor({ open, onClose, store, state, feedback, drafts, initialS
     if (!review && offline) { setUnavailable(true); return; }
     saving.current = true;
     setBusy(true);
+    const sent = fields();
+    const notSaved = (reason: string, show?: () => void) => {
+      const now = latest.current;
+      if (!review && (!now.open || now.title || now.date)) return reportUnsaved(feedback, drafts, sent, reason);
+      if (!review) { setTitle(title); setStatus(status); setDate(date); }
+      show?.();
+    };
     let submitted = false;
+    let outcome: WriteOutcome | undefined;
     try {
       if (review) {
         const reason = await checkReview(review, store, now);
@@ -124,7 +134,9 @@ function CaptureEditor({ open, onClose, store, state, feedback, drafts, initialS
       }
       const from = titleRef.current?.getBoundingClientRect();
       submitted = true;
-      const outcome = await store.create(fields());
+      // From here on the field takes the next title.
+      if (!review) { setTitle(''); setDate(null); setError(null); }
+      outcome = await store.create(sent);
       if (review && outcome.status === 'saved' && !confirmsReview(outcome.result.item, review.target)) {
         feedback.push({ tone: 'warning', message: 'Check Work before trying again. The saved link could not be verified.' });
         if (mounted.current) onClose();
@@ -132,15 +144,16 @@ function CaptureEditor({ open, onClose, store, state, feedback, drafts, initialS
       }
       if (outcome.status === 'failed' && outcome.error.kind === 'unavailable') {
         if (review) setError('Planner is unreachable. Reconnect before saving this link.');
-        else setUnavailable(true);
+        else notSaved(UNREACHABLE, () => setUnavailable(true));
         return;
       }
       if (outcome.status === 'failed' && outcome.error.kind === 'invalid') {
-        setError(outcome.error.errors.map((e) => e.message).join(' '));
+        const reasons = outcome.error.errors.map((e) => e.message).join(' ');
+        notSaved(reasons, () => setError(reasons));
         return;
       }
       reportWrite(feedback, outcome, `Captured “${title.trim()}” to ${STATUS_LABEL[status]}`);
-      if (outcome.status === 'failed') return;
+      if (outcome.status === 'failed') { notSaved('The Planner refused it.'); return; }
       if (review) {
         if (!mounted.current) return;
         onClose();
@@ -148,17 +161,14 @@ function CaptureEditor({ open, onClose, store, state, feedback, drafts, initialS
         return;
       }
       if (outcome.status === 'saved' && status === 'inbox') landCapture(from, title.trim());
-      // Only what was sent is cleared. The next title stays, with the dialog open.
-      const next = nextTitle(titleRef.current?.value ?? '', title);
-      if (next) {
-        onConsumed?.();
-        setTitle(next);
-        setDate((current) => current === date ? null : current);
-        return;
-      }
-      reset(keepOpen);
+      // What was typed meanwhile is the next capture. It stays, with the dialog open.
+      if (latest.current.open && (latest.current.title || latest.current.date)) onConsumed?.();
+      else reset(keepOpen);
     } catch (cause) {
-      if (!review) throw cause;
+      if (!review) {
+        if (!outcome) notSaved('HQ could not send it.');
+        throw cause;
+      }
       if (!submitted) setError('Couldn’t check the saved request and Planner. No card was created.');
       else {
         feedback.push({ tone: 'warning', message: 'Save result unknown. Check Work before planning again.' });
