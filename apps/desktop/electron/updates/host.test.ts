@@ -41,14 +41,14 @@ it('keeps an unconfigured or non-macOS host inert without touching storage or th
   }
   expect(storage.initialize).not.toHaveBeenCalled(); expect(transport).not.toHaveBeenCalled();
 });
-it('keeps a finished download when the newest releases all belong to the other channel', async () => {
+it('keeps a finished download when every release that a check reads belongs to the other channel', async () => {
   const f = fixture(), release = publication();
   const host = createUpdateHost({ installed: installed(), record: f.record, schedule: f.schedule, cancelScheduled: f.cancelScheduled, platform: 'darwin', architecture: 'arm64', adapters: { storage: f.storage, transport: release.get, verifyProvenance: async () => {}, clock: f.clock } });
   hosts.push(host);
   await host.call('check', {});
   const { candidateId } = host.status().candidate!;
   expect(await host.call('download', { candidateId })).toMatchObject({ ok: true, status: { phase: 'ready' } });
-  release.releases.splice(0, 1, ...Array.from({ length: 20 }, () => ({ ...release.releases[0]!, prerelease: false })));
+  release.releases.splice(0, 1, ...Array.from({ length: 200 }, () => ({ ...release.releases[0]!, prerelease: false })));
   expect(await host.call('check', {})).toMatchObject({ ok: true, status: { phase: 'ready', candidate: { candidateId } } });
   expect(f.storage.discard).not.toHaveBeenCalled();
   expect(await host.call('schedule', { candidateId })).toMatchObject({ ok: true, status: { phase: 'scheduled' } });
@@ -301,6 +301,22 @@ it('sets aside an incompatible update that was saved as scheduled, because its a
   f.discover.mockRejectedValueOnce(new UpdateFailure('incompatible'));
   expect(await upgraded.call('check', {})).toMatchObject({ ok: false, code: 'incompatible' });
   expect(f.schedule).toHaveBeenCalledOnce();
+});
+it.each([['check', false], ['schedule', false], ['check', true], ['schedule', true]] as const)('stores a setting as it was reported when a %s is saved right after it (setting saved: %s)', async (route, works) => {
+  const f = fixture();
+  await f.host.call('check', {}); await f.host.call('download', { candidateId: f.selected.candidateId });
+  let answer!: () => void;
+  f.storage.write.mockImplementationOnce(() => new Promise<void>((resolve, reject) => { answer = () => works ? resolve() : reject(Object.assign(Error('full'), { code: 'ENOSPC' })); }));
+  const setting = f.host.call('preferences', { automaticChecks: false, backgroundDownload: true });
+  await vi.waitFor(() => expect(answer).toBeDefined());
+  const saved = f.host.call(route, route === 'schedule' ? { candidateId: f.selected.candidateId } : {});
+  await new Promise(resolve => setTimeout(resolve));
+  answer();
+  expect(await setting).toMatchObject({ ok: works });
+  expect(await saved).toMatchObject({ ok: true });
+  const next = f.make();
+  await next.call('status', {});
+  expect(next.status().preferences).toEqual({ automaticChecks: !works, backgroundDownload: works });
 });
 it.each(['schedule', 'cancelScheduled'] as const)('stays held when a setting fails to save after %s ended uncertain', async route => {
   const f = fixture();
