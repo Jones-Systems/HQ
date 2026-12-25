@@ -5,7 +5,7 @@ import { dirname, isAbsolute, join, parse, relative, sep } from 'node:path';
 import type { InstallationRecord, PreparedCandidate, UpdatePreferences } from '@hq/contracts/updates';
 import { UpdateFailure, checkAbort, contract, isCandidateRetained, object } from './contract.js';
 import { contentLength, requestOK, type Transport } from './transport.js';
-import { extractArchive, type BundleVerifier } from './archive.js';
+import { extractArchive, matchesArchive, type BundleVerifier } from './archive.js';
 import type { DiscoveredCandidate } from './discovery.js';
 import type { ProvenanceVerifier } from './provenance.js';
 
@@ -84,7 +84,12 @@ function createStorage(root: string, excluded: readonly string[], transport: Tra
     const archiveHash = digest.digest('hex');
     if (received !== candidate.manifest.archive.size || archiveHash !== candidate.manifest.archive.sha256) throw new UpdateFailure('integrity');
     await verify({ ...candidate, archiveHash, cachePath: trustCache, signal });
-    await admitBundle(prepared.bundlePath, candidate.manifest, signal);
+    try { await admitBundle(prepared.bundlePath, candidate.manifest, signal); }
+    catch (error) {
+      // These files passed this check when they were downloaded. While they still are what the archive holds, it is the check that failed.
+      if (isDamaged(error) && await matchesArchive(archive, prepared.bundlePath, candidate.manifest, signal)) throw new UpdateFailure('unverified');
+      throw error;
+    }
   }
   return {
     trustCache,

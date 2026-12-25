@@ -1,5 +1,5 @@
 import { createReadStream } from 'node:fs';
-import { mkdir, open, realpath, symlink, type FileHandle } from 'node:fs/promises';
+import { lstat, mkdir, open, readdir, readlink, realpath, symlink, type FileHandle } from 'node:fs/promises';
 import { dirname, join, posix, relative, sep } from 'node:path';
 import { createInflateRaw } from 'node:zlib';
 import type { UpdateManifest } from '@hq/contracts/updates';
@@ -22,6 +22,11 @@ const crcTable = new Uint32Array(256).map((_, n) => {
   for (let bit = 0; bit < 8; bit++) value = value & 1 ? 0xedb88320 ^ value >>> 1 : value >>> 1;
   return value >>> 0;
 });
+/** One more chunk of a checksum that starts at 0xffffffff and is inverted at the end. */
+function checksum(crc: number, chunk: Uint8Array): number {
+  for (const byte of chunk) crc = crcTable[(crc ^ byte) & 0xff]! ^ crc >>> 8;
+  return crc;
+}
 
 async function read(file: FileHandle, offset: number, size: number): Promise<Buffer> {
   const buffer = Buffer.alloc(size);
@@ -114,7 +119,7 @@ async function consume(path: string, entry: Entry, signal: AbortSignal, write: (
       const chunk = Buffer.from(value as Uint8Array);
       size += chunk.length;
       if (size > entry.size) throw new UpdateFailure('integrity');
-      for (const byte of chunk) crc = crcTable[(crc ^ byte) & 0xff]! ^ crc >>> 8;
+      crc = checksum(crc, chunk);
       await write(chunk);
     }
     if (size !== entry.size || ((crc ^ 0xffffffff) >>> 0) !== entry.crc) throw new UpdateFailure('integrity');
@@ -157,6 +162,29 @@ export async function extractArchive(path: string, destination: string, manifest
   }
   checkAbort(signal);
   return bundlePath;
+}
+
+/** Whether the extracted bundle still is what its archive holds: every file, folder and link, and nothing else. */
+export async function matchesArchive(path: string, bundlePath: string, manifest: UpdateManifest, signal: AbortSignal): Promise<boolean> {
+  const entries = await inspectArchive(path, manifest), root = dirname(bundlePath);
+  const files = new Map(entries.filter(entry => entry.kind !== 'directory').map(entry => [entry.name, entry]));
+  const folders = new Set<string>();
+  for (const { name, kind } of entries) for (let folder = kind === 'directory' ? name : posix.dirname(name); folder !== '.'; folder = posix.dirname(folder)) folders.add(folder);
+  let found = 1;
+  // Not `recursive`: that follows a link to a folder.
+  const unread = [posix.basename(bundlePath)];
+  for (let folder = unread.pop(); folder !== undefined; folder = unread.pop()) {
+    for (const item of await readdir(join(root, folder), { withFileTypes: true })) {
+      const name = `${folder}/${item.name}`, entry = files.get(name), file = join(root, name), link = entry?.kind === 'symlink';
+      found++;
+      if (!entry) { if (!item.isDirectory() || !folders.has(name)) return false; unread.push(name); continue; }
+      if (link ? !item.isSymbolicLink() : !item.isFile() || (await lstat(file)).size !== entry.size) return false;
+      let crc = 0xffffffff;
+      for await (const chunk of link ? [Buffer.from(await readlink(file))] : createReadStream(file, { signal })) crc = checksum(crc, chunk as Buffer);
+      if (((crc ^ 0xffffffff) >>> 0) !== entry.crc) return false;
+    }
+  }
+  return found === files.size + folders.size;
 }
 
 export type BundleVerifier = (path: string, manifest: UpdateManifest, signal: AbortSignal) => Promise<void>;
