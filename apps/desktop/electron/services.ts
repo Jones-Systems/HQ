@@ -11,6 +11,7 @@ export function record(v: unknown): v is Record<string, unknown> { return v !== 
 export function keys(p: Record<string, unknown>, required: readonly string[], optional: readonly string[] = []): boolean { return required.every(k => Object.hasOwn(p, k)) && Object.keys(p).every(k => required.includes(k) || optional.includes(k)); }
 const id = (v: unknown): v is string => typeof v === 'string' && /^[A-Za-z0-9_-]{6,40}$/.test(v);
 const requestId = (v: unknown): v is string => typeof v === 'string' && /^[A-Za-z0-9-]{8,64}$/.test(v);
+const socialRequestId = (v: unknown): v is string => typeof v === 'string' && /^[0-9a-f]{32}$/.test(v);
 const integer = (v: unknown): v is number => Number.isSafeInteger(v) && (v as number) >= 0;
 /** JSON only: no silent undefined/NaN loss, cycles, custom serialization, or prototype objects. */
 export function jsonValue(v: unknown, seen = new Set<object>()): boolean {
@@ -80,7 +81,6 @@ export function encodeWork(route: unknown, params: unknown): Encoded | null {
 }
 // Type-level check: the replay original is the same closed mutation input, never raw JSON bytes.
 export function encodeOriginal(call: WorkMutationCall): Encoded | null { return encodeWork(call.route, call.params); }
-const socialRequestId = (v: unknown): v is string => typeof v === 'string' && /^[0-9a-f]{32}$/.test(v);
 /** The snapshot read, also used to learn or refresh the workspace token; it alone has the larger response cap. */
 const workspaceRead = (): Encoded => ({ method: 'GET', path: SOCIAL_PATHS.workspace, loss: 'unavailable', maxResponse: LIMITS.socialWorkspace });
 export function encodeSocial(route: unknown, p: unknown): Encoded | null {
