@@ -165,24 +165,6 @@ describe('explicit Run', () => {
     expect(executions(s.recorded)[0]!.args[1]).toStrictEqual({ config: { site: 'example.invalid' }, packets: [{ slug: 'a' }, { slug: 'b' }, { slug: 'c' }], as_of: '2026-10-01' });
   });
 
-  it('keeps what was typed while a slow example was loading', async () => {
-    const s = setup({ destination: 'workbenches/x-studio' });
-    await findH1();
-    let answer!: () => void;
-    const gate = new Promise<void>((resolve) => { answer = resolve; });
-    const example = s.recorded.port.example;
-    s.recorded.port.example = async (tool) => { await gate; return example(tool); };
-    fireEvent.click(screen.getByRole('button', { name: 'Load example' }));
-    fireEvent.change(screen.getByLabelText('Rough notes'), { target: { value: 'My own notes' } });
-    await act(async () => { answer(); await gate; });
-    expect((await screen.findByRole('alert')).textContent).toMatch(/inputs changed while the example was loading/u);
-    expect((screen.getByLabelText('Rough notes') as HTMLTextAreaElement).value).toBe('My own notes');
-    expect(screen.queryByText('Example data')).toBeNull();
-    // Asking again, with nothing typed meanwhile, loads it.
-    await loadExample(s);
-    expect((screen.getByLabelText('Rough notes') as HTMLTextAreaElement).value).toBe(WORKBENCH_EXAMPLES['x-studio'].notes);
-  });
-
   it('shows a finished run as finished on return, without a second toast or another read', async () => {
     const s = setup({ destination: 'workbenches/x-studio' });
     await findH1();

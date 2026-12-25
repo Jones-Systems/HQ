@@ -12,6 +12,7 @@ import { RunIdFact } from './RunId';
 import { RunStepper } from './RunStepper';
 import { WAITS_HERE, WAITS_HERE_DETAIL, openSocialSetup } from './setup';
 import { StartDraft } from './StartDraft';
+import { recordRun } from './state';
 
 export { ResultView } from './ResultView';
 
@@ -38,15 +39,13 @@ const ACTIVE_NOTE = { queued: 'Queued: waiting its turn in the local queue.', ru
  * visible; reads stop when the run finishes, the page hides or the receipt closes. A run that finishes while
  * the receipt is open raises one toast, with a way to jump to its results; a receipt opened on a finished run raises none.
  */
-export function RunReceipt({ runId, initial, readNow = false, headerEnd, onRun }: {
+export function RunReceipt({ runId, initial, readNow = false, headerEnd }: {
   readonly runId: string;
   readonly initial?: RunRecord | null;
   /** Read the run at once instead of after one interval, for a record taken from an older list. */
   readonly readNow?: boolean;
   /** A control for the header's far end, for example Close in a side panel. */
   readonly headerEnd?: ReactNode;
-  /** Every record read here, for an owner that keeps the run while this receipt is closed. */
-  readonly onRun?: (run: RunRecord) => void;
 }) {
   const { port, session, state, visibility, pollIntervalMs, example } = useWorkbench();
   const toast = useToast();
@@ -68,7 +67,8 @@ export function RunReceipt({ runId, initial, readNow = false, headerEnd, onRun }
       load: (id) => port.run(id),
       onRecord: (run) => {
         setObservation({ run, readError: null });
-        onRun?.(run);
+        // The tool's page opens from its kept attempt, so keep that as new as what was read here.
+        recordRun(session, run.tool, run);
         if (!isActiveRun(run) && wasActive.current) announceFinish(run);
         wasActive.current = isActiveRun(run);
         if (!isActiveRun(run) && !refreshed.current) {

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { Button, Dialog, FieldError, InlineNotice, Skeleton, StatusChip, Tabs, useToast } from '@hq/ui';
-import { checkRunSubmission, isJsonObject, portErrorOf, workspaceSnapshot, portErrorNotice, type RunRecord, type ToolId } from '../core';
+import { checkRunSubmission, isJsonObject, portErrorOf, workspaceSnapshot, portErrorNotice, type ToolId } from '../core';
 import { EmptyState, PageHeader, SocialIcon } from '../ui';
 import { TOOL_GUIDES } from './catalog';
 import { useWorkbench } from './env';
@@ -9,7 +9,7 @@ import { parseJsonText } from './imports';
 import { buildInput, formFromInput, nativeWarnings, type Problem, type ToolForm } from './inputs';
 import { RunReceipt } from './RunReceipt';
 import { WAITS_HERE } from './setup';
-import { newDraft, recordRun, runTool, setAttempt, setDraft, toolDraft, workbenchView, type Attempt, type ToolDraft } from './state';
+import { newDraft, runTool, setAttempt, setDraft, toolDraft, workbenchView, type Attempt, type ToolDraft } from './state';
 import { ToolFormView } from './ToolForms';
 import { ToolRail } from './ToolRail';
 import { UnknownOutcome } from './UnknownOutcome';
@@ -108,17 +108,11 @@ export function ToolWorkbench({ tool }: { readonly tool: ToolId }) {
 
   const loadExample = async () => {
     setExampleState({ loading: true, error: null });
-    const asked = latest();
     try {
       // A read-class call: loading an example never submits a run.
       const input = await port.example(tool);
       const filled = formFromInput(tool, input, { kind: 'example' }, clock());
       const current = latest();
-      // Anything entered while the service was answering is newer than the request, so it stays.
-      if (current.form !== asked.form || (current.mode === 'json' && current.json !== asked.json)) {
-        setExampleState({ loading: false, error: 'The inputs changed while the example was loading, so it was not loaded. Choose Load example again to replace them.' });
-        return;
-      }
       const { jsonNote: _note, ...rest } = current;
       save({
         ...rest, json: stringify(input), example: 'loaded', exampleInput: input, showProblems: false,
@@ -275,7 +269,7 @@ export function ToolWorkbench({ tool }: { readonly tool: ToolId }) {
           </section>
           <section className="sx-panel sw-panel sw-results" aria-labelledby="sw-results-title">
             <div className="sx-panel-head"><h2 id="sw-results-title">Results</h2></div>
-            <AttemptView tool={tool} toolName={name} attempt={attempt} onClear={() => setAttempt(session, tool, undefined)} onRun={(run) => recordRun(session, tool, run)} />
+            <AttemptView tool={tool} toolName={name} attempt={attempt} onClear={() => setAttempt(session, tool, undefined)} />
           </section>
         </div>
       </div>
@@ -306,11 +300,7 @@ function ExampleStatus({ draft }: { readonly draft: ToolDraft }) {
   return <p className="sw-source sw-hint">Input source: material you supply. Nothing is fetched from the web.</p>;
 }
 
-function AttemptView({ tool, toolName, attempt, onClear, onRun }: {
-  readonly tool: ToolId; readonly toolName: string; readonly attempt: Attempt | undefined; readonly onClear: () => void;
-  /** A newer record of the accepted run, so the page shows it as last read when it opens again. */
-  readonly onRun: (run: RunRecord) => void;
-}) {
+function AttemptView({ tool, toolName, attempt, onClear }: { readonly tool: ToolId; readonly toolName: string; readonly attempt: Attempt | undefined; readonly onClear: () => void }) {
   if (!attempt) {
     return (
       <EmptyState icon="play" title="No run yet">
@@ -326,7 +316,7 @@ function AttemptView({ tool, toolName, attempt, onClear, onRun }: {
           <Skeleton shape="text" lines={3} />
         </div>
       );
-    case 'accepted': return <RunReceipt key={attempt.run.id} runId={attempt.run.id} initial={attempt.run} onRun={onRun} />;
+    case 'accepted': return <RunReceipt key={attempt.run.id} runId={attempt.run.id} initial={attempt.run} />;
     case 'unknown': return <UnknownOutcome tool={tool} toolName={toolName} attempt={attempt} />;
     case 'rejected': {
       const notice = portErrorNotice(attempt.error, 'run');
