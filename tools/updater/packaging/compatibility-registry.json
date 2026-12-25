@@ -73,7 +73,7 @@
         "modules/design/app/compose/review-close.ts",
         "modules/design/requests/src/store.ts"
       ],
-      "sha256": "732134c75d8edfdd6d16726fec02835488d1804c8ee7eaefa778f7b78447ef7e"
+      "sha256": "77a54ebde2c9fdd1ff665378fb7459d0f4576d4c5aff7caf9596f6b4210168e8"
     },
     {
       "id": "jones-profiles-credentials",

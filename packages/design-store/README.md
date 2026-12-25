@@ -48,8 +48,9 @@ installed app.
   read-only. It takes no lock, runs no recovery and no migration, and makes no filesystem writes.
   An unknown layout or pointer format is rejected without any write.
 - **Single-writer lock.** The lock file is written in full, then hard-linked into place. A lock
-  whose process is gone, or that names an earlier start of the computer, is reclaimed. When either is
-  not certain, the lock stays. Read-only opens skip the lock.
+  whose process is gone, or that names an earlier start of the computer, is taken over by exactly one
+  process, which replaces the lock file without removing it first. When it is not certain that the
+  process is gone, the lock stays. Read-only opens skip the lock.
 
 ## Use
 
@@ -94,6 +95,7 @@ tsc -p tsconfig.json   # TypeScript 7.0.2; needs @types/node (installed at the H
   checked from the call trace instead. On macOS, `fsync` does not issue `F_FULLFSYNC`. Where a
   platform can't fsync a directory, `health().directoryFsync` reports `unsupported`.
 - **Not yet built:** main-process/IPC wiring, the Electron runtime, the Mac filesystem, and
-  multi-process lock contention beyond stale-PID reclaim. SQLite is deferred until after S2.
+  lock contention between real processes. The tests pause and stop openers at every step instead.
+  SQLite is deferred until after S2.
 - **Disk use.** A migration keeps the old generation, the snapshot and any failed working copy.
   Deleting any of them is a separate, owner-authorized retention decision.
