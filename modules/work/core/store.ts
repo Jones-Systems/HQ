@@ -319,6 +319,9 @@ export function createWorkStore(port: PlannerPort, options: WorkStoreOptions = {
    */
   let heard = 0;
   const heardAt = new Map<string, number>();
+  /** Snapshots are numbered as they are asked for. An answer older than the one shown says nothing new, whatever its version: the Planner can go back. */
+  let lastRead = 0;
+  let shownRead = 0;
 
   const stamp = () => now().toISOString();
   const localId = (prefix: string) => `${prefix}-${(counter += 1)}`;
@@ -511,10 +514,12 @@ export function createWorkStore(port: PlannerPort, options: WorkStoreOptions = {
   }
 
   async function refresh(): Promise<boolean> {
+    const read = lastRead += 1;
     const sentAt = heard;
     const known = state.confirmed?.stateVersion ?? 0;
     try {
       const snapshot = await port.snapshot();
+      if (read < shownRead) return true;
       // Older than the view held: a late answer. But older than what was already known when it was asked for means the
       // Planner itself went back, as after its data file is put back from a copy, so that is what it holds now.
       if (state.confirmed && snapshot.stateVersion < state.confirmed.stateVersion && snapshot.stateVersion >= known) return true;
@@ -524,9 +529,11 @@ export function createWorkStore(port: PlannerPort, options: WorkStoreOptions = {
       const kept = items.some((item, i) => item !== snapshot.items[i]);
       learned(snapshot.items.filter((item, i) => item === items[i]));
       set({ confirmed: kept ? { ...snapshot, items } : snapshot, load: 'ready', lastSyncedAt: snapshot.observedAt, refreshDue: kept });
+      shownRead = read;
       flagPossiblySaved();
       return true;
     } catch (reason) {
+      if (read < shownRead) return true;
       goOffline(readFailureReason(reason));
       set({ load: state.confirmed ? state.load : 'unavailable' });
       return false;

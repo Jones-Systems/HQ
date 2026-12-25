@@ -15018,7 +15018,7 @@
     "save indicator: Unsaved changes / Saving… / Saved / Save result unknown / Offline · kept on this device / Offline · not kept on this device",
     "typed text stays in its field, and on this device where storage is available, until the Planner confirms it or it is discarded; only the text as it is now is sent, and text left while an earlier save is outstanding is sent after it; text another window left in the same field follows once the first is settled; a queued pick or list that needs a choice appears here with its value (Keep mine / Discard)",
     "changed elsewhere and archived banners; item missing from the snapshot title; loading the Planner",
-    "a pick, step or date shows at once while its save is on its way, and quick edits to one list are sent in order; an open date form or a step being typed that was changed or removed elsewhere asks (Keep mine / Use theirs) before it is saved",
+    "a pick, step or date shows at once while its save is on its way, and quick edits to one list are sent in order; an open date form or a step being typed that was changed or removed elsewhere asks (Keep mine / Use theirs) before it is saved, and the date form closes then because the notice keeps its dates; an unfinished date, step or link form belongs to its card and goes when another card or none is open",
     "Design review links use a neutral snapshot. Work separates links for the active Design project from ordinary workspace links and read-only entries",
     "The card scroll area leaves room for overlapping confirmations. Scroll to Archive and the planning note while Inbox Undo remains available"
    ],

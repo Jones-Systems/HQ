@@ -355,6 +355,25 @@ describe('a Planner put back to an older copy', () => {
     expect(store.getState().connection.status).toBe('online');
     expect(store.getState().items.map((i) => i.title)).toEqual(['Kept in both']);
   });
+
+  it.each(['an old copy', 'a failure'])('a read asked for earlier never replaces what a later one brought (%s)', async (late) => {
+    const { port } = createFixturePlanner({ now: clock(), newId: counter('item') });
+    for (const title of ['A', 'B', 'C']) await port.create({ title }, `seed-${title}-0000`);
+    const store = createWorkStore(port, { now: clock(), newRequestId: counter('req-', 8) });
+    await store.load();
+    const early = await port.snapshot();
+    const answers: { resolve(value: typeof early): void; reject(reason: Error): void }[] = [];
+    vi.spyOn(port, 'snapshot').mockImplementation(() => new Promise((resolve, reject) => { answers.push({ resolve, reject }); }));
+    const reads = [store.load(), store.load()];
+    answers[1]!.resolve({ ...early, stateVersion: 2, items: early.items.slice(0, 2) });
+    await reads[1];
+    expect(store.getState().items).toHaveLength(2);
+    if (late === 'a failure') answers[0]!.reject(new Error('timed out'));
+    else answers[0]!.resolve({ ...early, stateVersion: 1, items: early.items.slice(0, 1) });
+    await reads[0];
+    expect(store.getState().items).toHaveLength(2);
+    expect(store.getState().connection.status).toBe('online');
+  });
 });
 
 describe('undo (RW-7, RW-8)', () => {

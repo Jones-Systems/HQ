@@ -54,7 +54,7 @@ export interface DateEditorProps {
   settings: Settings;
   /**
    * Saves the whole list; the Planner validates it. `base` is the list the change started from, when that is not the one
-   * shown now. Resolves to field errors, or null when saved.
+   * shown now. Resolves to field errors, or null when saved or when the card now asks which version to keep.
    */
   onSave(next: DateInput[], base?: DateInput[]): Promise<string | null>;
   disabled?: boolean;
@@ -62,7 +62,7 @@ export interface DateEditorProps {
 
 export function DateEditor({ dates, today, settings, onSave, disabled }: DateEditorProps) {
   const id = useId();
-  /** The open form. `from`: the dates as shown when it opened on one of them, or since its last save was refused. */
+  /** The open form. `from`: the dates as shown when it opened on one of them; they never change while it is open. */
   const [editing, setEditing] = useState<{ from?: DateInput[]; draft: Draft } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -75,7 +75,6 @@ export function DateEditor({ dates, today, settings, onSave, disabled }: DateEdi
       const problem = await onSave(next, base);
       setError(problem);
       if (!problem) setEditing(null);
-      else if (base) setEditing((current) => current && { ...current, from: existing() });
     } finally {
       setBusy(false);
     }
@@ -135,13 +134,13 @@ export function DateEditor({ dates, today, settings, onSave, disabled }: DateEdi
           <legend>{editing.from ? 'Edit date' : 'Add a date'}</legend>
           <label className="work-field">
             <span className="work-field-label">Kind</span>
-            <select className="work-input" value={draft.kind} onChange={(event) => setDraft({ kind: event.target.value as DateKind })}>
+            <select className="work-input" disabled={busy} value={draft.kind} onChange={(event) => setDraft({ kind: event.target.value as DateKind })}>
               {DATE_KINDS.map((kind) => <option key={kind} value={kind}>{DATE_KIND_LABEL[kind]}</option>)}
             </select>
           </label>
           <label className="work-field">
             <span className="work-field-label">Precision</span>
-            <select className="work-input" value={draft.precision} onChange={(event) => changePrecision(event.target.value as Precision)}>
+            <select className="work-input" disabled={busy} value={draft.precision} onChange={(event) => changePrecision(event.target.value as Precision)}>
               {PRECISIONS.map((precision) => <option key={precision} value={precision}>{PRECISION_LABEL[precision]}</option>)}
             </select>
           </label>
@@ -149,6 +148,7 @@ export function DateEditor({ dates, today, settings, onSave, disabled }: DateEdi
             <span className="work-field-label">{PRECISION_LABEL[draft.precision]}</span>
             <input
               className="work-input"
+              disabled={busy}
               type={draft.precision === 'day' ? 'date' : draft.precision === 'month' ? 'month' : 'text'}
               value={draft.value}
               placeholder={VALUE_HINT[draft.precision]}
@@ -160,17 +160,17 @@ export function DateEditor({ dates, today, settings, onSave, disabled }: DateEdi
             <>
               <label className="work-field">
                 <span className="work-field-label">Time (optional)</span>
-                <input className="work-input" type="time" value={draft.time} onChange={(event) => setDraft({ time: event.target.value })} />
+                <input className="work-input" disabled={busy} type="time" value={draft.time} onChange={(event) => setDraft({ time: event.target.value })} />
               </label>
               {draft.time && (
                 <>
                   <label className="work-field">
                     <span className="work-field-label">Ends (optional)</span>
-                    <input className="work-input" type="time" value={draft.end_time} onChange={(event) => setDraft({ end_time: event.target.value })} />
+                    <input className="work-input" disabled={busy} type="time" value={draft.end_time} onChange={(event) => setDraft({ end_time: event.target.value })} />
                   </label>
                   <label className="work-field">
                     <span className="work-field-label">Time zone</span>
-                    <input className="work-input" value={draft.tz} spellCheck={false} onChange={(event) => setDraft({ tz: event.target.value })} />
+                    <input className="work-input" disabled={busy} value={draft.tz} spellCheck={false} onChange={(event) => setDraft({ tz: event.target.value })} />
                   </label>
                 </>
               )}
@@ -178,7 +178,7 @@ export function DateEditor({ dates, today, settings, onSave, disabled }: DateEdi
           )}
           <label className="work-field work-field--wide">
             <span className="work-field-label">Note (optional)</span>
-            <input className="work-input" value={draft.note} maxLength={LIMITS.dateNote} onChange={(event) => setDraft({ note: event.target.value })} />
+            <input className="work-input" disabled={busy} value={draft.note} maxLength={LIMITS.dateNote} onChange={(event) => setDraft({ note: event.target.value })} />
           </label>
           <FieldError id={`${id}-error`} announce className="work-field--wide">{error}</FieldError>
           <span className="work-date-form-actions">

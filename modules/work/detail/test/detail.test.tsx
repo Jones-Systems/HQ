@@ -3,6 +3,7 @@ import { act, cleanup, fireEvent, render, screen, within } from '@testing-librar
 import { HQ_REFERENCES_FEATURE, valueContaining, type Item } from '../../core';
 import { boardItems, item, moveShape, setup, writes } from '../../board/test/fixtures';
 import { Host } from '../../board/test/host';
+import { CardDetail } from '../CardDetail';
 import { createEditor, NOTES_DEBOUNCE_MS } from '../edits';
 import { keepCardClear } from '../notification-clearance';
 
@@ -379,6 +380,64 @@ describe('card detail checklist, dates and links', () => {
     expect(values()).toEqual(['2026-10-29']);
     await act(async () => { fireEvent.click(within(panel).getByRole('button', { name: 'Keep mine' })); });
     expect(values()).toEqual(['2026-10-29', '2026-10-23']);
+  });
+
+  it.each(['changed', 'removed'])('a date %s on another device is only replaced through Keep mine, however often Save is pressed', async (elsewhere) => {
+    const day = (value: string) => ({ id: 'date-a', kind: 'target' as const, precision: 'day' as const, value, time: null, end_time: null, tz: null, note: '' });
+    const env = await setup({ items: [item('it-shed', 'Repaint the shed', 'active', 1024, { dates: [day('2026-10-22')] })] });
+    const panel = openCard(env, 'it-shed');
+    fireEvent.click(within(panel).getByRole('button', { name: 'Edit' }));
+    fireEvent.change(within(panel).getByLabelText(/^Day/u), { target: { value: '2026-10-23' } });
+    const theirs = elsewhere === 'changed' ? [day('2026-11-30')] : [];
+    await env.device.patch('it-shed', 1, { dates: theirs }, env.otherRid());
+    const values = () => env.fixture.control.stored()[0]!.dates.map((d) => d.value);
+    for (let press = 0; press < 3; press += 1) {
+      const again = within(panel).queryByRole('button', { name: 'Save date' });
+      if (again) await act(async () => { fireEvent.click(again); });
+      expect(values()).toEqual(theirs.map((d) => d.value));
+    }
+    await act(async () => { fireEvent.click(within(panel).getByRole('button', { name: 'Keep mine' })); });
+    expect(values()).toEqual(['2026-10-23']);
+    expect(within(panel).queryByRole('group', { name: 'Edit date' })).toBeNull();
+  });
+
+  it('unfinished date, step and link forms stay out of the next card', async () => {
+    const date = { id: 'date-a', kind: 'target' as const, precision: 'day' as const, value: '2026-10-22', time: null, end_time: null, tz: null, note: '' };
+    const env = await setup({ items: [item('it-shed', 'Repaint the shed', 'active', 1024, { dates: [date] }), item('it-zine', 'Print the zine', 'active', 2048)] });
+    const show = (id: string) => <CardDetail store={env.store} state={env.store.getState()} feedback={env.feedback} detail={env.detail} itemId={id} onClose={() => {}} />;
+    const view = render(show('it-shed'));
+    fireEvent.click(view.getByRole('button', { name: 'Edit' }));
+    fireEvent.change(view.getByRole('textbox', { name: 'New step' }), { target: { value: 'Prime the shed' } });
+    fireEvent.click(view.getByRole('button', { name: '+ Add link' }));
+    view.rerender(show('it-zine'));
+    expect(within(view.container).getByRole<HTMLTextAreaElement>('textbox', { name: 'Card title' }).value).toBe('Print the zine');
+    for (const name of ['Save date', 'Save link']) expect(view.queryByRole('button', { name })).toBeNull();
+    expect(within(view.container).getByRole<HTMLInputElement>('textbox', { name: 'New step' }).value).toBe('');
+  });
+
+  it('nothing typed while a date or a link is being saved is thrown away', async () => {
+    const env = await setup({ items: [item('it-shed', 'Repaint the shed', 'active', 1024)] });
+    const patch = env.device.patch;
+    let release!: () => void;
+    vi.spyOn(env.device, 'patch').mockImplementation(async (...args) => { await new Promise<void>((resolve) => { release = resolve; }); return patch(...args); });
+    const panel = within(openCard(env, 'it-shed'));
+    const press = (name: string) => act(async () => { fireEvent.click(panel.getByRole('button', { name })); });
+    const answer = () => act(async () => { release(); await new Promise((resolve) => setTimeout(resolve)); });
+    await press('+ Add a date');
+    const day = panel.getByLabelText<HTMLInputElement>(/^Day/u);
+    await press('Save date');
+    expect(day.disabled).toBe(true);
+    await answer();
+    expect(panel.queryByRole('group', { name: 'Add a date' })).toBeNull();
+
+    await press('+ Add link');
+    const label = panel.getByRole<HTMLInputElement>('textbox', { name: 'Label' });
+    fireEvent.change(label, { target: { value: 'Paint shop' } });
+    await press('Save link');
+    fireEvent.change(label, { target: { value: 'Paint shop, next one' } });
+    await answer();
+    expect(panel.getByRole<HTMLInputElement>('textbox', { name: 'Label' }).value).toBe('Paint shop, next one');
+    expect(env.fixture.control.stored()[0]!.references.map((ref) => ref.label)).toEqual(['Paint shop']);
   });
 
   it('step text typed while another device changed or removed that step waits for a choice', async () => {
