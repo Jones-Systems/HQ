@@ -476,6 +476,54 @@ class ExportImport(StoreTestCase):
         restored = self.store.get_item(item["id"])
         self.assertEqual((restored["notes"], restored["revision"]), ("edit 2", 5))
 
+    def test_safety_backup_restores_a_workspace_above_the_import_limit(self):
+        self.seed()
+        seed = self.store.export()
+        survivor = next(item for item in seed["items"] if item["title"] == "One")
+        stamp = survivor["created_at"]
+        bulk = [{"id": f"bulk-{i:04d}", "title": f"Card {i}", "revision": 1, "position": i,
+                 "created_at": stamp, "updated_at": stamp} for i in range(4_999)]
+        self.store.import_data({**seed, "items": bulk, "history": []}, "merge")
+        original = self.store.export()
+        self.assertEqual(len(original["items"]), 5_001)
+
+        with self.assertRaises(StoreError) as caught:
+            self.store.preview_import(original)
+        self.assertEqual((caught.exception.status, caught.exception.code), (422, "invalid_import"))
+        with self.assertRaises(StoreError) as caught:
+            self.store.import_data(original, "replace", "replace")
+        self.assertEqual((caught.exception.status, caught.exception.code), (422, "invalid_import"))
+        self.assertEqual(self.store.list_backups(), [])
+
+        replacement = {**seed, "items": [dict(survivor, title="Replacement")], "history": [],
+                       "settings": {"week_start": "sun"}}
+        _, replaced, _ = self.store.import_data(replacement, "replace", "replace")
+        name = replaced["backup"]
+        displaced = self.store.export()
+        self.assertEqual(len(displaced["items"]), 1)
+        self.assertEqual([entry["name"] for entry in self.store.list_backups()], [name])
+        with self.assertRaises(StoreError) as caught:
+            self.store.restore_backup(name, None)
+        self.assertEqual((caught.exception.status, caught.exception.code), (400, "confirmation_required"))
+
+        status, restored, replayed = self.store.restore_backup(name, "replace", "restore-large", "bytes")
+        self.assertEqual((status, restored["imported"], replayed), (200, 5_001, False))
+        after = self.store.export()
+        self.assertEqual(after["items"], [dict(item, revision=item["revision"] + 2)
+                                         if item["id"] == survivor["id"] else item for item in original["items"]])
+        self.assertEqual(after["settings"], original["settings"])
+        self.assertEqual(after["history"], original["history"])
+        self.assertEqual(after["state_version"], displaced["state_version"] + 1)
+
+        undo = json.loads((self.store.backup_dir / restored["backup"]).read_text(encoding="utf-8"))
+        self.assertEqual(undo, {**displaced, "exported_at": undo["exported_at"]})
+        self.assertEqual(self.store.restore_backup(name, "replace", "restore-large", "bytes"), (200, restored, True))
+        with self.assertRaises(StoreError) as caught:
+            self.store.restore_backup(name, "replace", "restore-large", "changed")
+        self.assertEqual((caught.exception.status, caught.exception.code), (422, "request_id_reused"))
+        self.assertEqual(self.store.version(), after["state_version"])
+        self.assertEqual(len(self.store.list_backups()), 2)
+
     def test_replace_requires_confirmation(self):
         self.seed()
         with self.assertRaises(StoreError) as caught:
@@ -642,6 +690,50 @@ class ExportImport(StoreTestCase):
                 self.store.restore_backup(unsafe, "replace")
             self.assertEqual((caught.exception.status, caught.exception.code), (400, "invalid"))
         self.assertTrue(restored["backup"].startswith("backup-"))
+
+    def test_restore_validates_local_backup_contents(self):
+        self.seed()
+        original = self.store.export()
+        _, replaced, _ = self.store.import_data(original, "replace", "replace")
+        path = self.store.backup_dir / replaced["backup"]
+        cases = (
+            ("items", [dict(original["items"][0], revision=0), *original["items"][1:]], "Item 1: revision/position"),
+            ("history", [dict(original["history"][0], action="invalid")], "History entry 1 is malformed."),
+            ("settings", {"week_start": "tue"}, "settings:"),
+        )
+        for key, value, problem in cases:
+            with self.subTest(key=key):
+                path.write_text(json.dumps({**original, key: value}), encoding="utf-8")
+                with self.assertRaises(StoreError) as caught:
+                    self.store.restore_backup(path.name, "replace")
+                self.assertEqual((caught.exception.status, caught.exception.code), (422, "invalid_import"))
+                self.assertTrue(caught.exception.extra["problems"][0].startswith(problem), caught.exception.extra)
+        self.assertEqual(self.store.version(), replaced["state_version"])
+        self.assertEqual([entry["name"] for entry in self.store.list_backups()], [path.name])
+
+    def test_replace_and_restore_abort_if_the_safety_backup_would_be_too_large(self):
+        empty = self.store.export()
+        self.create()
+        _, replaced, _ = self.store.import_data(empty, "replace", "replace")
+        name = replaced["backup"]
+        backups = self.store.list_backups()
+        size = backups[0]["bytes"]
+        item = self.create(notes="n" * 2_000)
+        version = self.store.version()
+
+        with patch("planning.store.MAX_BACKUP_BYTES", size - 1):
+            with self.assertRaises(StoreError) as caught:
+                self.store.restore_backup(name, "replace")
+            self.assertEqual((caught.exception.status, caught.exception.code), (404, "not_found"))
+        with patch("planning.store.MAX_BACKUP_BYTES", size):
+            with self.assertRaises(StoreError) as caught:
+                self.store.import_data(empty, "replace", "replace")
+            self.assertEqual((caught.exception.status, caught.exception.code), (500, "backup_failed"))
+            with self.assertRaises(StoreError) as caught:
+                self.store.restore_backup(name, "replace")
+            self.assertEqual((caught.exception.status, caught.exception.code), (500, "backup_failed"))
+        self.assertEqual(self.store.get_item(item["id"]), item)
+        self.assertEqual((self.store.version(), self.store.list_backups()), (version, backups))
 
     def test_backups_list_newest_first_within_one_second(self):
         self.store.backup_dir.mkdir()

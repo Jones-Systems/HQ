@@ -471,7 +471,7 @@ class Store:
         return "\n".join(lines).rstrip() + "\n"
 
     def preview_import(self, data: object) -> dict:
-        items, _history, settings = self._validate_import(data)
+        items, _history, settings = self._validate_import(data, max_items=MAX_IMPORT_ITEMS)
         with self._lock:
             existing = {r["id"] for r in self._conn.execute("SELECT id FROM items")}
             current_count = len(existing)
@@ -488,12 +488,16 @@ class Store:
 
     def import_data(self, data: object, mode: object, confirm: object = None,
                     request_id: str | None = None, fingerprint: str = "") -> tuple:
+        return self._import_data(data, mode, confirm, request_id, fingerprint, max_items=MAX_IMPORT_ITEMS)
+
+    def _import_data(self, data: object, mode: object, confirm: object,
+                     request_id: str | None, fingerprint: str, *, max_items: int | None) -> tuple:
         if mode not in ("merge", "replace"):
             raise StoreError(400, "invalid", "mode must be merge or replace.")
         if mode == "replace" and confirm != "replace":
             raise StoreError(400, "confirmation_required",
                              "Replacing all items requires explicit confirmation.")
-        items, history, settings = self._validate_import(data)
+        items, history, settings = self._validate_import(data, max_items=max_items)
         with self._lock:
             replay = self._replay(self._conn, request_id, fingerprint)
             if replay is not None:
@@ -556,7 +560,8 @@ class Store:
             data = json.loads(path.read_text(encoding="utf-8"))
         except (OSError, ValueError):
             raise StoreError(422, "invalid_backup", "That backup could not be read.") from None
-        return self.import_data(data, "replace", confirm, request_id, fingerprint)
+        # The byte limit bounds local backups, which can hold more items than a single upload.
+        return self._import_data(data, "replace", confirm, request_id, fingerprint, max_items=None)
 
     # --------------------------------------------------------------- helpers
 
@@ -716,7 +721,7 @@ class Store:
              item["archived_at"], item["reviewed_at"]),
         )
 
-    def _validate_import(self, data: object) -> tuple[list, list, dict | None]:
+    def _validate_import(self, data: object, *, max_items: int | None) -> tuple[list, list, dict | None]:
         """Validate a whole export before anything is written."""
         if not isinstance(data, dict):
             raise StoreError(422, "invalid_import", "The file is not a planning export.")
@@ -726,8 +731,8 @@ class Store:
         raw_items = data.get("items")
         if not isinstance(raw_items, list):
             raise StoreError(422, "invalid_import", "The export has no item list.")
-        if len(raw_items) > MAX_IMPORT_ITEMS:
-            raise StoreError(422, "invalid_import", f"Imports are limited to {MAX_IMPORT_ITEMS} items.")
+        if max_items is not None and len(raw_items) > max_items:
+            raise StoreError(422, "invalid_import", f"Imports are limited to {max_items} items.")
         problems, items, seen = [], [], set()
         meta_keys = {"id", "revision", "position", "is_example", "created_at", "updated_at",
                      "archived_at", "reviewed_at"}
@@ -799,6 +804,8 @@ class Store:
 
     def _write_backup(self) -> str:
         data = json.dumps(self.export(), indent=1).encode("utf-8")
+        if len(data) > MAX_BACKUP_BYTES:
+            raise StoreError(500, "backup_failed", "The safety backup would exceed the size limit. Nothing was replaced.")
         self.backup_dir.mkdir(mode=0o700, exist_ok=True)
         stamp = _dt.datetime.now(_dt.timezone.utc).strftime("%Y%m%dT%H%M%SZ")
         name = f"backup-{stamp}.json"
