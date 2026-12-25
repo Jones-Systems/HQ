@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { writeFileSync } from 'node:fs';
+import { utimesSync, writeFileSync } from 'node:fs';
+import { uptime } from 'node:os';
 import { join } from 'node:path';
 import { describe, it } from 'node:test';
 import { isStoreError } from '../src/errors.ts';
@@ -36,6 +37,18 @@ describe('single-writer lock', () => {
 
     writeFileSync(join(root, 'LOCK'), canonicalize({ format: 'hq.design.store.lock/v1', pid: 424242, nonce: 'other' }));
     await assert.rejects(open(root, { isProcessAlive: () => true }), (error) => isStoreError(error, 'locked'));
+  });
+
+  it('reclaims a lock from before the computer last started, although another process now has its number', async (t) => {
+    const root = join(scratch(t), 'store');
+    await (await open(root)).store.close();
+    const lock = join(root, 'LOCK');
+    // The parent of this test is certainly running, and never opened the store.
+    writeFileSync(lock, canonicalize({ format: 'hq.design.store.lock/v1', pid: process.ppid, nonce: 'before-power-cut' }));
+    await assert.rejects(open(root), (error) => isStoreError(error, 'locked'));
+    const beforeStart = Date.now() / 1000 - uptime() - 3600;
+    utimesSync(lock, beforeStart, beforeStart);
+    await (await open(root)).store.close();
   });
 
   it('rejects operations after close', async (t) => {

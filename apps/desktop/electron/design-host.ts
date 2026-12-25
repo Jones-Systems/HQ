@@ -131,7 +131,8 @@ export function createDesignHost(open: () => Promise<DesignStore>, save?: SaveBy
         if (!recovered.ok && recovered.reason !== 'disabled') throw new Error('Recovery unavailable');
         return current;
       } catch (error) { await current.close(); throw error; }
-    }); }
+      // A failed open is not remembered, so trying again can work once the cause (a full disk, for example) is gone.
+    }).catch(error => { store = undefined; throw error; }); }
   async function execute(route: unknown, params: unknown): Promise<DesignStorageResult<unknown>> {
     try {
       if (!record(params)) return { ok: false, kind: 'invalid' };

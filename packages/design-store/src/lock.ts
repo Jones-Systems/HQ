@@ -1,3 +1,4 @@
+import { uptime } from 'node:os';
 import { join } from 'node:path';
 import { randomId, readOrNull, unlinkIfPresent } from './durable.ts';
 import { StoreError } from './errors.ts';
@@ -7,6 +8,8 @@ import { LOCK_FORMAT, TEMP_PREFIX } from './layout.ts';
 
 /** Lock nonces held by open stores in this process; a same-pid lock without one is stale. */
 const heldInProcess = new Set<string>();
+/** Small corrections of the clock must not make a running holder look older than the start. */
+const CLOCK_SLACK_MS = 60_000;
 
 export interface LockOptions {
   readonly fs: StoreFs;
@@ -46,7 +49,8 @@ export async function acquireLock(options: LockOptions): Promise<() => Promise<v
       } catch (error) {
         if (errorCode(error) !== 'EEXIST' || attempt > 0) throw error;
         const holder = parseLock(await readOrNull(fs, lockPath));
-        const live = holder !== null && (holder.pid === options.pid ? heldInProcess.has(holder.nonce) : options.isProcessAlive(holder.pid));
+        const live = holder !== null && (holder.pid === options.pid ? heldInProcess.has(holder.nonce)
+          : options.isProcessAlive(holder.pid) && !(await writtenBeforeStart(fs, lockPath)));
         if (live) throw new StoreError('locked', 'Another writer holds the store lock', { pid: holder.pid });
         if (holder === null) throw new StoreError('locked', 'The store lock file is unreadable; refusing to reclaim it');
         await unlinkIfPresent(fs, lockPath);
@@ -67,6 +71,15 @@ export async function acquireLock(options: LockOptions): Promise<() => Promise<v
       heldInProcess.delete(nonce);
     }
   }
+}
+
+/**
+ * After a power cut or a forced restart the lock stays, and another process often gets the same number. No process that is
+ * running now can have written a lock from before the computer started.
+ */
+async function writtenBeforeStart(fs: StoreFs, lockPath: string): Promise<boolean> {
+  const info = await fs.stat(lockPath);
+  return info !== null && info.mtimeMs < Date.now() - uptime() * 1000 - CLOCK_SLACK_MS;
 }
 
 function parseLock(bytes: Uint8Array | null): { pid: number; nonce: string } | null {
