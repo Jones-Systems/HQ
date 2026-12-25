@@ -475,6 +475,16 @@ export function createWorkStore(port: PlannerPort, options: WorkStoreOptions = {
     return run;
   }
 
+  /** What the user did that waits for the answer to an earlier change of the same item. It is stored when its turn comes. */
+  let waitingTurn = 0;
+  function inTurn<T>(key: string, task: () => Promise<T>): Promise<T> {
+    waitingTurn += 1;
+    return serial(key, () => {
+      waitingTurn -= 1;
+      return task();
+    });
+  }
+
   function absorb(result: WriteResult | SettingsResult) {
     const confirmed = state.confirmed;
     if (!confirmed) return;
@@ -741,7 +751,7 @@ export function createWorkStore(port: PlannerPort, options: WorkStoreOptions = {
     const schedule: UndoEntry | undefined = patch?.dates !== undefined
       ? { id: localId('undo'), label: 'Edited Dates', at: stamp(), action: { type: 'scheduling', itemId: id } }
       : undefined;
-    const save = serial<WriteOutcome>(id, () => fromBase(id, base, () => patchOnce(id, patch, { expectedRevision, base, schedule })));
+    const save = inTurn<WriteOutcome>(id, () => fromBase(id, base, () => patchOnce(id, patch, { expectedRevision, base, schedule })));
     if (!schedule) return save;
     pendingSchedules.set(schedule.id, save);
     setUndo([...undoHistory, schedule]);
@@ -891,7 +901,7 @@ export function createWorkStore(port: PlannerPort, options: WorkStoreOptions = {
   }
 
   function moveItem(id: string, status: Status, anchor: Anchor): Promise<WriteOutcome> {
-    return serial(id, async () => {
+    return inTurn(id, async () => {
       const item = confirmedItem(id);
       if (!item || !state.confirmed) return { status: 'failed', error: { kind: 'not_found' } };
       const restore = restoreAnchor(state.confirmed.items, id)!;
@@ -904,7 +914,7 @@ export function createWorkStore(port: PlannerPort, options: WorkStoreOptions = {
   }
 
   function archiveItem(id: string, archived: boolean): Promise<WriteOutcome> {
-    return serial(id, async () => {
+    return inTurn(id, async () => {
       const item = confirmedItem(id);
       if (!item) return { status: 'failed', error: { kind: 'not_found' } };
       return submit(id, { op: 'setArchived', id, revision: item.revision, archived }, () => projectedItem(id) ?? item, (result) => (
@@ -946,7 +956,7 @@ export function createWorkStore(port: PlannerPort, options: WorkStoreOptions = {
     // Keep the claimed entry in place through both writes. A second shortcut must not reach an older Create.
     undoing.add(entry.id);
     const schedule = pendingSchedules.get(entry.id);
-    return serial<UndoOutcome>(itemId, async () => {
+    return inTurn<UndoOutcome>(itemId, async () => {
       const saved = schedule && await schedule;
       if (saved && saved.status !== 'saved') return saved;
       const action = undoHistory.find((e) => e.id === entry.id)?.action;
@@ -1550,19 +1560,20 @@ export function createWorkStore(port: PlannerPort, options: WorkStoreOptions = {
     move: moveItem,
     setArchived: archiveItem,
     markReviewed(id: string): Promise<WriteOutcome> {
-      return serial(id, async () => {
+      return inTurn(id, async () => {
         const item = confirmedItem(id);
         if (!item) return { status: 'failed', error: { kind: 'not_found' } };
         return submit(id, { op: 'markReviewed', id, revision: item.revision }, () => projectedItem(id) ?? item);
       });
     },
     updateSettings(settings: Settings): Promise<WriteOutcome<SettingsResult>> {
-      return serial('settings', () => submit<SettingsResult>('settings', { op: 'updateSettings', settings: clone(settings) }, () => state.confirmed?.settings));
+      return inTurn('settings', () => submit<SettingsResult>('settings', { op: 'updateSettings', settings: clone(settings) }, () => state.confirmed?.settings));
     },
     history: (id: string) => port.history(id),
 
-    /** What closing HQ now would lose: the latest changes are still being stored on this device, or could not be. */
+    /** What closing HQ now would lose: the latest changes are not stored on this device yet, or could not be. */
     atRisk(): 'saving' | 'failed' | null {
+      if (slot && waitingTurn) return 'saving';
       if (!slot || !(state.queued.length + state.unconfirmed.length + state.pending.length + typed.stored().length)) return null;
       return slot.saving() ? 'saving' : slot.status() === 'failed' ? 'failed' : null;
     },

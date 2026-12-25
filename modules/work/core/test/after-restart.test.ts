@@ -5,7 +5,7 @@ import { resetWorkDurability } from '../durability';
 import { createFixturePlanner } from '../fixtures/adapter';
 import { REPLAY_FEATURE } from '../port';
 import { createWorkStore } from '../store';
-import { clock, counter, gate, memoryPersistence, settled } from './queue-support';
+import { clock, counter, gate, memoryPersistence, settled, setup } from './queue-support';
 
 // HQ sends a change by itself only in the session it was made in. What it finds on this device when it opens may be an
 // earlier version of the change, may have been sent already, or may be on its way from another window: nobody can tell.
@@ -108,5 +108,26 @@ describe('a move whose request was lost', () => {
     expect(entry).toMatchObject({ state: 'conflict', write: { op: 'move' } });
     await store.resolveQueued(entry!.queueId, 'keep_mine');
     expect(h.order()).toEqual(['C', 'B', 'A']);
+  });
+});
+
+describe('before HQ is closed', () => {
+  it('counts a pick that waits for the answer to an earlier one as not stored yet', async () => {
+    const h = await setup({ store: { persistence: memoryPersistence().persistence } });
+    const { id } = h.byTitle('A');
+    const first = h.net.hold('patch');
+    void h.store.patch(id, { kind: 'chore' });
+    await first.reached;
+    await h.store.settled();
+    // The one on its way is on this device. The next is nowhere but in this window.
+    expect(h.store.atRisk()).toBeNull();
+    const second = h.store.patch(id, { priority: 'high' });
+    await h.store.settled();
+    expect(h.store.atRisk()).toBe('saving');
+    first.release();
+    await second;
+    await h.store.settled();
+    expect(h.stored('A')).toMatchObject({ kind: 'chore', priority: 'high' });
+    expect(h.store.atRisk()).toBeNull();
   });
 });
