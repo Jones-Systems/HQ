@@ -189,7 +189,7 @@
         "apps/desktop/electron/updates"
       ],
       "reason": "Downloads, extraction and updater records live outside userData/sessionData; no profile migration authority.",
-      "sha256": "d44207cfcb5552e82516d432a4e62dd2eeff1581bd37db90ad505d08e2864483"
+      "sha256": "60c8d13fa036733a7f4d7f5d1299c1e8ed5b61e4149b283dbb1674aae801e523"
     },
     {
       "id": "desktop-browser-preview",

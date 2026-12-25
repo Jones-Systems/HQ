@@ -5,6 +5,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs/promises');
 const path = require('node:path');
 const { run, getContext } = require('../bootstrap.cjs');
+const { runHelper } = require('../helper.cjs');
 const { fixture, identity, fakeApp, fastFs } = require('./fixtures.cjs');
 const { atomicWrite, readJson, recordPath } = require('../contract.cjs');
 
@@ -229,7 +230,7 @@ test('a sound update that may not be installed beside the ones already kept does
   }
   await accept();
   assert.equal((await run(options(f, fakeApp(f.record.appName), async () => {}))).state, 'running');
-  assert.equal(getContext().notInstalled.code, 'space');
+  assert.equal(getContext().notInstalled.code, 'retained');
   await getContext().cancelScheduled(f.candidate.candidateId);
   await getContext().dispose();
 });
@@ -279,6 +280,85 @@ test('an unusable scheduled update never lets an installed app start that fails 
   useAppProcess(f, 402);
   await assert.rejects(run(options(f, fakeApp(f.record.appName), async () => assert.fail('main imported'))), { code: 'ENOENT' });
   assert.equal(await f.engine.state.session(f.record), null);
+});
+
+/** An HQ with an accepted update. `open` starts it as the person would and, when it hands over, runs the helper to its end. */
+async function accepted(t, options_ = {}) {
+  const f = await fixture(t, options_);
+  await f.writeRecord();
+  let pid = 400;
+  const start = async (importMain = async () => {}) => { useAppProcess(f, pid += 1); return (await run(options(f, fakeApp(f.record.appName), importMain))).state; };
+  const helper = async () => {
+    f.processes.clear();
+    f.setSelf(f.helperIdentity);
+    return runHelper({ record: f.record, operationId: (await f.engine.read(f.record)).operationId, adapters: { ...f.adapters, sleep: async () => f.setNow(1000000) } }).then(journal => journal.state, error => error.code);
+  };
+  await start();
+  await getContext().schedule(f.candidate);
+  await getContext().dispose();
+  return { f, start, helper, async open() { const state = await start(); if (state === 'handoff') return `handoff, ${await helper()}`; await getContext().dispose(); return state; } };
+}
+const installedStarts = async ({ f, open }) => {
+  assert.equal(await open(), 'running');
+  assert.deepEqual(await f.native.verifyBundle(f.record.targetPath, f.prior), f.prior);
+};
+
+for (const [problem, code] of [['the disk is too full for it', 'space'], ['HQ may not write to its folder', 'permission']]) test(`an update that cannot be put in place because ${problem} is not begun, and HQ opens`, async t => {
+  const h = await accepted(t);
+  const { checkTarget } = h.f.native;
+  h.f.native.checkTarget = async () => { throw Object.assign(new Error('synthetic folder'), { code }); };
+  for (let i = 0; i < 2; i += 1) {
+    await installedStarts(h);
+    assert.equal(getContext().notInstalled.code, code);
+    assert.equal(await h.f.engine.read(h.f.record), null);
+  }
+  h.f.native.checkTarget = checkTarget;
+  assert.match(await h.open(), /^handoff/);
+});
+
+test('HQ opens again after its folder refused an update twice', async t => {
+  let target;
+  const refusing = { ...fastFs, rename: async (from, to) => { if (from === target) throw Object.assign(new Error('refused'), { code: 'EPERM' }); return fastFs.rename(from, to); } };
+  const h = await accepted(t, { fs: refusing });
+  target = h.f.record.targetPath;
+  assert.equal(await h.open(), 'handoff, EPERM');
+  assert.equal(await h.open(), 'handoff, EPERM');
+  await installedStarts(h);
+  assert.equal(getContext().recovery.state, 'restored');
+});
+
+test('HQ opens again when the new copy was damaged after it was complete', async t => {
+  let armed = true;
+  const h = await accepted(t, { checkpoint: async name => { if (armed && name === 'staged') { armed = false; throw new Error('power lost'); } } });
+  assert.equal(await h.start(), 'handoff');
+  h.f.processes.clear();
+  h.f.setSelf(h.f.helperIdentity);
+  await assert.rejects(h.f.activate(), /power lost/);
+  await fs.unlink(path.join((await h.f.engine.read(h.f.record)).stagePath, 'Contents/Resources/app/build-receipt.json'));
+  await installedStarts(h);
+  assert.equal(getContext().recovery.state, 'restored');
+});
+
+test('HQ opens again when the update cannot run at all', async t => {
+  const h = await accepted(t);
+  assert.equal(await h.start(), 'handoff');
+  assert.equal(await h.start(), 'handoff');
+  await installedStarts(h);
+});
+
+test('an update held up by another HQ process stays, and the next start installs it', async t => {
+  const h = await accepted(t);
+  const { processTable } = h.f.native;
+  h.f.native.processTable = async () => { const table = await processTable(); return { ...table, processes: [...table.processes, { ...identity(path.join(h.f.record.targetPath, 'Contents/MacOS', h.f.record.appName), 700), ppid: 1 }] }; };
+  h.f.native.observe = async () => 'dead';
+  const begun = h.start();
+  await assert.rejects(begun, { code: 'busy' });
+  h.f.native.processTable = processTable;
+  assert.equal(await h.start(), 'handoff');
+  h.f.native.processTable = async () => { const table = await processTable(); return { ...table, processes: [...table.processes, { ...identity(path.join(h.f.record.targetPath, 'Contents/MacOS', h.f.record.appName), 700), ppid: 1 }] }; };
+  assert.equal(await h.helper(), 'busy');
+  h.f.native.processTable = processTable;
+  assert.equal(await h.start(), 'handoff');
 });
 
 for (const mismatch of ['prior', 'candidate']) test(`HQ-REV-001 resumed transaction preserves ${mismatch}-mismatched consent and holds`, async t => {

@@ -152,7 +152,9 @@ const start = (f: ReturnType<typeof fixture>, failure: { code: string; syscall?:
 it.each([
   ['it did not pass its check', { code: 'ENOENT' }, 'integrity', 'The scheduled update did not pass HQ’s check, so it was not installed. HQ tries again at its next start, or you can cancel it and install it again.'],
   ['its check could not run', { code: 'ENOENT', syscall: 'spawn /usr/bin/codesign' }, 'unverified', 'The scheduled update could not be installed at this start. HQ tries again at its next start, or you can cancel it.'],
-  ['too many earlier versions are kept', { code: 'space' }, 'space', 'The scheduled update could not be installed because HQ already keeps as many earlier versions as it may. Cancel it to stay on this version.'],
+  ['the disk is too full', { code: 'space' }, 'space', 'There was not enough free space to install the scheduled update. HQ tries again at its next start, or you can cancel it.'],
+  ['HQ may not write to its folder', { code: 'permission' }, 'permission', 'HQ may not change the folder it is installed in, so the scheduled update could not be installed. HQ tries again at its next start, or you can cancel it.'],
+  ['too many earlier versions are kept', { code: 'retained' }, 'space', 'The scheduled update could not be installed because HQ already keeps as many earlier versions as it may. Cancel it to stay on this version.'],
 ])('says why a scheduled update was not installed, and lets it be cancelled, when %s', async (_name, failure, code, message) => {
   const f = fixture();
   await f.host.call('check', {}); await f.host.call('download', { candidateId: f.selected.candidateId });

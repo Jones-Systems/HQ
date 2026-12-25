@@ -56,8 +56,9 @@ function explain(code: UpdateErrorCode, action?: string, downloadKept = false): 
 /** Why this start could not install the scheduled update. Only Install compares the files with what was downloaded, so damage is not certain here. */
 function explainNotInstalled(failure: { readonly code?: unknown }): NonNullable<UpdateStatus['error']> {
   if (isDamaged(failure) || failure.code === 'invalid') return { code: 'integrity', message: 'The scheduled update did not pass HQ’s check, so it was not installed. HQ tries again at its next start, or you can cancel it and install it again.' };
-  // Installing begins by keeping the version before it; the disk is not checked until later.
-  if (failure.code === 'space') return { code: 'space', message: 'The scheduled update could not be installed because HQ already keeps as many earlier versions as it may. Cancel it to stay on this version.' };
+  if (failure.code === 'space') return { code: 'space', message: 'There was not enough free space to install the scheduled update. HQ tries again at its next start, or you can cancel it.' };
+  if (failure.code === 'permission') return { code: 'permission', message: 'HQ may not change the folder it is installed in, so the scheduled update could not be installed. HQ tries again at its next start, or you can cancel it.' };
+  if (failure.code === 'retained') return { code: 'space', message: 'The scheduled update could not be installed because HQ already keeps as many earlier versions as it may. Cancel it to stay on this version.' };
   return { code: 'unverified', message: 'The scheduled update could not be installed at this start. HQ tries again at its next start, or you can cancel it.' };
 }
 const defaultClock: UpdateClock = {

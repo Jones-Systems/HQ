@@ -260,7 +260,7 @@ async function runSequence(t, seed, { coverage = createCoverage([]), plant = nul
         // The installed bundle is verified before the journal is consulted, so an active swap refuses on whichever fails first.
         if (journal && !TERMINAL.includes(journal.state)) return { reject: [{ P: 'recovery-required', C: 'integrity', other: 'integrity', absent: 'ENOENT' }[s.where.target]], unchanged: true, tag: 'refused-active' };
         if (journal?.state === 'committed') return { reject: ['integrity'], unchanged: true, tag: 'refused-after-commit' };
-        if (journal && s.history.length >= 2 && !s.history.includes(`${journal.operationId}.json`)) return { reject: ['space'], unchanged: true, tag: 'history-full' };
+        if (journal && s.history.length >= 2 && !s.history.includes(`${journal.operationId}.json`)) return { reject: ['retained'], unchanged: true, tag: 'history-full' };
         return { state: 'prepared', tag: 'prepared' };
       default: throw new Error(`No expectation for ${op}`);
     }

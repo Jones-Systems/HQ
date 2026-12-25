@@ -45,12 +45,13 @@ A native identity mismatch or a headless prompt is a hold.
 Settings > Updates schedules an exact verified build for the next launch. It
 does not quit HQ, interrupt editors or stop remote work. The scheduled update
 can be cancelled before activation. If the next launch cannot begin it, for
-example because it does not pass verification, HQ verifies and starts the
-installed version, says why under Settings > Updates and keeps the update
-scheduled until it is installed or cancelled there. Settings shows and cancels
-the update the installation holds, whatever its own saved record says. If an
-update was already handed over but the installed app is still in place, it ends
-as restored instead. Health requires main initialization and the
+example because it does not pass verification, the disk is too full or HQ may
+not write to its folder, HQ verifies and starts the installed version, says why
+under Settings > Updates and keeps the update scheduled until it is installed or
+cancelled there. Settings shows and cancels the update the installation holds,
+whatever its own saved record says. An update that was already handed over ends
+as restored instead when its files are damaged, or when two launches replaced
+nothing, as long as the installed app is still in place. Health requires main initialization and the
 renderer shell acknowledgement. Domain operations start after durable health.
 
 Run recovery from an independently authenticated bundle outside the target, or

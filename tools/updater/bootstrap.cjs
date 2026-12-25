@@ -139,9 +139,17 @@ async function run({ app, importMain, bundlePath, adapters = {} }) {
           ensure(evidence === 'dead' || evidence === 'stale', 'An update is still running or has an unknown process.', 'recovery-required');
         }
         if (journal.state === 'held' && journal.reason === 'incompatible-recovery') throw new UpdateError('recovery-required', 'Legacy profile compatibility requires explicit recovery.');
-        try { await native.verifyBundle(journal.candidate.bundlePath, receiptOf(journal.candidate.manifest)); }
-        // This update cannot go on. While it has replaced nothing, it ends here and the installed app starts.
-        catch { journal = await engine.abandon(record); }
+        const phase = journal.resumeState ?? journal.state;
+        const verify = bundlePath => native.verifyBundle(bundlePath, receiptOf(journal.candidate.manifest));
+        try {
+          await verify(journal.candidate.bundlePath);
+          if (phase === 'staged') await verify(journal.stagePath);
+          // The sequence grows with every handover and with every helper that takes one over. Two tries that replaced nothing are enough.
+          if (['prepared', 'staged'].includes(phase)) ensure(journal.sequence <= (journal.helper === null ? 1 : 3), 'The update was tried twice.', 'unavailable');
+        } catch {
+          // This update cannot go on. While it has replaced nothing, it ends here and the installed app starts.
+          journal = await engine.abandon(record);
+        }
         if (journal.state !== 'restored') {
           journal = await engine.save(record, journal, { initiating: self });
           handoff = true;
@@ -150,6 +158,7 @@ async function run({ app, importMain, bundlePath, adapters = {} }) {
         validateConsent(consent, record, engine);
         const before = digest(journal);
         try {
+          await engine.checkRoom(record, consent.candidate);
           journal = await engine.prepare(record, consent.candidate, { initiating: self, consentId: consent.consentId ?? null });
           await consumeTransactionConsent(journal, consent);
           handoff = true;

@@ -102,7 +102,7 @@ function createTransaction({ native = createNativeAdapter(), clock = Date.now, c
     await io.mkdir(directory, { mode: 0o700 }).catch(error => { if (error.code !== 'EEXIST') throw error; });
     await assertNoSymlink(directory, { fs: io });
     const names = await io.readdir(directory);
-    ensure(names.every(name => /^[a-f0-9]{32}\.json$/.test(name)) && names.length <= MAX_RETAINED_OPERATIONS && (names.includes(`${previous.operationId}.json`) || names.length < MAX_RETAINED_OPERATIONS), 'Retained recovery artifacts reached their bounded limit.', 'space');
+    ensure(names.every(name => /^[a-f0-9]{32}\.json$/.test(name)) && names.length <= MAX_RETAINED_OPERATIONS && (names.includes(`${previous.operationId}.json`) || names.length < MAX_RETAINED_OPERATIONS), 'Retained recovery artifacts reached their bounded limit.', 'retained');
     const archive = path.join(directory, `${previous.operationId}.json`);
     const existing = await state.optional(archive);
     ensure(existing === null || digest(existing) === digest(previous), 'Retained operation identity differs.', 'recovery-required');
@@ -265,6 +265,8 @@ function createTransaction({ native = createNativeAdapter(), clock = Date.now, c
     await checkpoint('stage-retry-ready', clone(journal));
     return { journal, claim };
   }
+  /** The room an update needs beside the installed app, in a folder this user may write to. */
+  const checkRoom = (record, candidate) => native.checkTarget(record, candidate.manifest.archive.expandedSize * 2 + 64 * 1024 * 1024);
   /** Ends an update that has replaced nothing, proved by the installed app itself, so that app may start again. Its copies stay, as after any rollback. */
   async function abandon(record) {
     const journal = await read(record);
@@ -309,7 +311,7 @@ function createTransaction({ native = createNativeAdapter(), clock = Date.now, c
         await untouchedTarget(record, journal);
         await checkpoint('before-stage-copy', clone(journal));
         claim = await claimStageCopy(record, journal, claim);
-        await native.checkTarget(record, journal.candidate.manifest.archive.expandedSize * 2 + 64 * 1024 * 1024);
+        await checkRoom(record, journal.candidate);
         await native.copyBundle(journal.candidate.bundlePath, journal.stagePath, claim.stage);
         await provenStage(record, journal);
         await checkpoint('after-stage-copy', clone(journal));
@@ -466,7 +468,7 @@ function createTransaction({ native = createNativeAdapter(), clock = Date.now, c
     if (journal.state === 'held') return { state: 'held', message: journal.reason === 'incompatible-recovery' ? 'The new app opened the existing profile. Both bundles are retained; compatibility must be checked before recovery.' : 'The update is held. No live app is stopped and profile files are preserved. Use the installer to inspect recovery.' };
     return { state: journal.state, message: 'An HQ update is awaiting startup health. Profile files remain in place.' };
   }
-  return { native, state, read, save, prepare, admit, abandon, activate, requestLaunch, registerLaunch, acknowledge, reconcileHealth, recover, hold, verifyIdentity, publicRecovery, journalFile, healthFile };
+  return { native, state, read, save, prepare, admit, checkRoom, abandon, activate, requestLaunch, registerLaunch, acknowledge, reconcileHealth, recover, hold, verifyIdentity, publicRecovery, journalFile, healthFile };
 }
 async function isCandidateRetained(stateRoot, acceptedId, options = {}) {
   absolute(stateRoot, 'state root');
