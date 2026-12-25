@@ -181,10 +181,12 @@ async function open(field: Field, { windows = 1, old }: { windows?: 1 | 2; old?:
       verify() {
         const shown = find()?.value;
         if (typed === null && next.length && shown !== undefined) settled(null);
+        // The Planner has it: it took it, or HQ found it on the device and has read it there.
+        const arrived = taken === typed || (found === typed && read.has(typed!));
         if (shown !== undefined && typed !== null && shown !== typed) {
-          if (taken !== typed) faults.push(`typed “${typed}” is gone: the card shows “${shown}”`);
+          if (!arrived) faults.push(`typed “${typed}” is gone: the card shows “${shown}”`);
           settled(typed);
-        } else if (typed !== null && (taken === typed || (found === typed && read.has(typed))) && store.typed.stored().length <= next.length) settled(typed);
+        } else if (typed !== null && arrived && store.typed.stored().length <= next.length) settled(typed);
         if (button('Keep mine') && !foreign) faults.push('HQ asks about a change nobody made');
         const kept = file?.typed?.map(({ text }) => text) ?? [];
         if (typed !== null && store.typed.get(CARD, field) && !kept.includes(typed) && !page!.textContent!.includes('Not kept on this device')) {
