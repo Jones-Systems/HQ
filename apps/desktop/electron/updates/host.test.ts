@@ -123,6 +123,34 @@ it('rejects extra payloads and redacts transport errors and recovery paths', asy
   hosts.push(recovery);
   expect(JSON.stringify(recovery.status())).not.toContain('/private');
 });
+it('checks, saves settings and installs again after an update that did not start was rolled back', async () => {
+  const f = fixture();
+  await f.host.call('check', {}); await f.host.call('download', { candidateId: f.selected.candidateId }); await f.host.call('schedule', { candidateId: f.selected.candidateId });
+  // The next launch used up the acceptance, the new HQ never became healthy, and the prior one was restored.
+  const restart = () => {
+    const host = createUpdateHost({ installed: installed(), record: f.record, schedule: f.schedule, cancelScheduled: f.cancelScheduled, platform: 'darwin', architecture: 'arm64', recovery: { state: 'restored', message: '/private/profile' }, adapters: { storage: f.storage, discover: f.discover, clock: f.clock } });
+    hosts.push(host); return host;
+  };
+  const restored = restart();
+  const recovery = { state: 'restored', message: 'The last update was not completed. HQ went back to the version before it, and your data was kept.' };
+  expect(await restored.call('status', {})).toMatchObject({ ok: true, status: { phase: 'ready', error: null, recovery } });
+  expect(await restored.call('preferences', { automaticChecks: true, backgroundDownload: true })).toMatchObject({ ok: true });
+  expect(await restored.call('check', {})).toMatchObject({ ok: true, status: { phase: 'ready', recovery } });
+  expect(f.discover).toHaveBeenCalledTimes(2);
+  // Automatic checks run again too, on this start and the next.
+  const next = restart();
+  f.timers.clear(); next.start();
+  await vi.waitFor(() => expect(f.timers.size).toBe(1));
+  expect(await next.call('schedule', { candidateId: f.selected.candidateId })).toMatchObject({ ok: true, status: { phase: 'scheduled' } });
+  expect(f.schedule).toHaveBeenCalledTimes(2);
+});
+it.each(['held', 'awaiting-health', 'prepared'])('changes nothing while a recovery is unfinished (%s)', async state => {
+  const f = fixture();
+  const held = createUpdateHost({ installed: installed(), record: f.record, schedule: f.schedule, cancelScheduled: f.cancelScheduled, platform: 'darwin', architecture: 'arm64', recovery: { state, message: 'held' }, adapters: { storage: f.storage, discover: f.discover, clock: f.clock } });
+  hosts.push(held);
+  for (const [route, params] of [['check', {}], ['preferences', { automaticChecks: false, backgroundDownload: false }]] as const) expect(await held.call(route, params)).toMatchObject({ ok: false, code: 'recovery-required', status: { phase: 'held' } });
+  expect(f.discover).not.toHaveBeenCalled(); expect(f.storage.write).not.toHaveBeenCalled();
+});
 it('holds ambiguous scheduling failures instead of blindly scheduling again', async () => {
   const f = fixture();
   await f.host.call('check', {}); await f.host.call('download', { candidateId: f.selected.candidateId });
@@ -213,7 +241,7 @@ it('lets a signed build check and change settings over a newer saved unsigned up
   expect(await upgraded.call('check', {})).toMatchObject({ ok: false, code: 'incompatible' });
   expect(f.schedule).not.toHaveBeenCalled();
 });
-it('does not set aside an incompatible update whose installation is still scheduled', async () => {
+it('sets aside an incompatible update that was saved as scheduled, because its acceptance ended with that session', async () => {
   const f = fixture();
   const newer = candidate(manifest({ buildSequence: 3, runId: '3', sourceSha: '1'.repeat(40) }));
   f.discover.mockResolvedValueOnce(newer);
@@ -221,8 +249,10 @@ it('does not set aside an incompatible update whose installation is still schedu
   const signed = { ...installed(), buildSequence: 2, signingPolicy: { schemaVersion: 1, mode: 'developer-id', teamId: '2CUPSQS986', identifier: 'org.jones-systems.hq.local', hardenedRuntime: true, secureTimestamp: true, notarized: true, stapled: true } } as const;
   const upgraded = createUpdateHost({ installed: signed, record: { ...f.record, installed: signed }, schedule: f.schedule, cancelScheduled: f.cancelScheduled, platform: 'darwin', architecture: 'arm64', adapters: { storage: f.storage, discover: f.discover, clock: f.clock } });
   hosts.push(upgraded);
+  expect(await upgraded.call('status', {})).toMatchObject({ ok: true, status: { phase: 'idle', candidate: null, error: null } });
+  f.discover.mockRejectedValueOnce(new UpdateFailure('incompatible'));
   expect(await upgraded.call('check', {})).toMatchObject({ ok: false, code: 'incompatible' });
-  expect(f.storage.write.mock.lastCall![0]).toMatchObject({ scheduled: true });
+  expect(f.schedule).toHaveBeenCalledOnce();
 });
 it.each(['schedule', 'cancelScheduled'] as const)('stays held when a setting fails to save after %s ended uncertain', async route => {
   const f = fixture();

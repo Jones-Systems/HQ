@@ -72,9 +72,15 @@ export function createUpdateHost(options: UpdateHostOptions) {
   } catch { supported = false; }
   const verify = options.adapters?.verifyProvenance ?? verifyProvenance;
   const storage = supported && record ? options.adapters?.storage ?? createUpdateStorage(record, options.adapters?.transport ?? nodeTransport, verify, options.adapters?.verifyBundle ?? verifyNativeBundle) : null;
-  const recovery = options.recovery ? Object.freeze({ state: /^[a-z][a-z-]{0,63}$/.test(options.recovery.state) ? options.recovery.state : 'held', message: 'HQ has retained update recovery information. Existing profile files are preserved.' }) : null;
+  const restored = options.recovery?.state === 'restored';
+  const recovery = options.recovery ? Object.freeze({
+    state: /^[a-z][a-z-]{0,63}$/.test(options.recovery.state) ? options.recovery.state : 'held',
+    message: restored ? 'The last update was not completed. HQ went back to the version before it, and your data was kept.' : 'HQ has retained update recovery information. Existing profile files are preserved.',
+  }) : null;
+  /** A finished rollback is only news: HQ checked the restored app before it started. Any other recovery holds every update action. */
+  const unfinished = recovery !== null && !restored;
   let preferences: UpdatePreferences = { automaticChecks: true, backgroundDownload: false };
-  let phase: UpdateStatus['phase'] = !supported ? 'unavailable' : recovery ? 'held' : 'idle';
+  let phase: UpdateStatus['phase'] = !supported ? 'unavailable' : unfinished ? 'held' : 'idle';
   let candidate: DiscoveredCandidate | null = null, prepared: PreparedCandidate | null = null, scheduled = false;
   let lastCheckedAt: string | null = null, nextCheckAt: string | null = null;
   let progress: UpdateStatus['progress'] = null, error: UpdateStatus['error'] = null;
@@ -132,7 +138,7 @@ export function createUpdateHost(options: UpdateHostOptions) {
   }
   function scheduleCheck(initial = false): void {
     clearTimer();
-    if (!started || disposed || !supported || initializationFailed || recovery || uncertain || scheduled || !preferences.automaticChecks) return;
+    if (!started || disposed || !supported || initializationFailed || unfinished || uncertain || scheduled || !preferences.automaticChecks) return;
     const base = initial ? 30000 : failures ? Math.min(6 * 60 * 60 * 1000, 60000 * 2 ** Math.min(failures, 9)) : 6 * 60 * 60 * 1000;
     const milliseconds = base + Math.floor(Math.max(0, Math.min(1, clock.random())) * (initial ? 60000 : base / 6));
     nextCheckAt = new Date(clock.now() + milliseconds).toISOString();
@@ -161,8 +167,8 @@ export function createUpdateHost(options: UpdateHostOptions) {
         if (manifest.buildSequence <= installed!.buildSequence) return;
         try { checkCompatibility(manifest, installed!, record!, architecture as UpdateArchitecture); }
         catch (error) {
-          // This installation can never take it, so it is as good as spent. One that is scheduled still needs attention.
-          if (!value.scheduled && failureCode(error) === 'incompatible') return;
+          // This installation can never take it, so it is as good as spent.
+          if (failureCode(error) === 'incompatible') return;
           throw error;
         }
         if (typeof value.candidate.manifestHash !== 'string' || !/^[a-f0-9]{64}$/.test(value.candidate.manifestHash) || value.candidate.candidateId !== contract.candidateId(manifest) || value.candidate.archiveURL !== `${REPOSITORY_URL}/releases/download/${encodeURIComponent(manifest.releaseTag)}/${manifest.archive.name}`) throw new UpdateFailure('integrity');
@@ -173,8 +179,8 @@ export function createUpdateHost(options: UpdateHostOptions) {
         prepared = contract.validatePreparedCandidate(value.prepared);
       }
       if (value.scheduled && !prepared) throw new UpdateFailure('integrity');
-      scheduled = value.scheduled;
-      phase = recovery ? 'held' : scheduled ? 'scheduled' : prepared ? 'ready' : candidate ? 'available' : 'idle';
+      // Not scheduled any more, whatever was saved: this start came after the accepted installation was tried.
+      phase = unfinished ? 'held' : restingPhase();
     })().catch(value => { initializationFailed = true; fail(failureCode(value)); throw value; });
     return initialized;
   }
@@ -220,7 +226,7 @@ export function createUpdateHost(options: UpdateHostOptions) {
       await pending.done;
       return result();
     }
-    if (recovery || uncertain) return result('recovery-required');
+    if (unfinished || uncertain) return result('recovery-required');
     if (route === 'preferences') {
       const previous = preferences;
       preferences = { ...(params as UpdatePreferences) };

@@ -126,6 +126,33 @@ test('HQ-REV-001 resumed exact consent cannot block ordinary startup after healt
   await getContext().dispose();
 });
 
+test('an ordinary start after a rollback runs the restored app, reports it, and has nothing scheduled left', async t => {
+  const f = await fixture(t);
+  await f.writeRecord();
+  useAppProcess(f);
+  await run(options(f, fakeApp(f.record.appName), async () => {}));
+  await getContext().schedule(f.candidate);
+  await getContext().dispose();
+  useAppProcess(f, 402);
+  assert.equal((await run(options(f, fakeApp(f.record.appName), async () => assert.fail('main imported')))).state, 'handoff');
+  f.processes.clear();
+  f.setSelf(f.helperIdentity);
+  let journal = await f.activate();
+  journal = await f.locked(() => f.engine.requestLaunch(f.record, journal, f.self));
+  // The new HQ ends before it is healthy.
+  f.processes.delete(303);
+  journal = await f.engine.read(f.record);
+  assert.equal((await f.locked(() => f.engine.recover(f.record, f.self, { operationId: journal.operationId, expectedSequence: journal.sequence }))).state, 'restored');
+  for (const pid of [404, 405]) {
+    useAppProcess(f, pid);
+    assert.equal((await run(options(f, fakeApp(f.record.appName), async () => {}))).state, 'running');
+    assert.equal(getContext().recovery.state, 'restored');
+    assert.deepEqual(getContext().installed, f.prior);
+    await assert.rejects(readJson(path.join(f.record.stateRoot, 'scheduled.json')), { code: 'ENOENT' });
+    await getContext().dispose();
+  }
+});
+
 for (const mismatch of ['prior', 'candidate']) test(`HQ-REV-001 resumed transaction preserves ${mismatch}-mismatched consent and holds`, async t => {
   let armed = false;
   const f = await fixture(t, { checkpoint: async name => { if (armed && name === 'prepared') { armed = false; throw new Error('interrupted consent handoff'); } } });
