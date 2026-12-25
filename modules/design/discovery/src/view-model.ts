@@ -2,7 +2,7 @@
  * Framework-free projection of discovery state into what the catalog view renders. Source entries are
  * read-only rows with host and freshness badges; identical titles stay separate rows.
  */
-import type { FreshnessStatus, HostId, PreviewRef, ProjectId, SourceProjectId, WorkspaceSourceLink } from './contract.ts';
+import type { Freshness, FreshnessStatus, HostId, PreviewRef, ProjectId, SourceProjectId, WorkspaceSourceLink } from './contract.ts';
 import type { SourceStatus } from './catalog.ts';
 import type { DiscoveryState, RefreshReport } from './discovery.ts';
 

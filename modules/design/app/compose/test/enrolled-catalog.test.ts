@@ -81,9 +81,9 @@ it('shows how old a gallery is, not when HQ last checked it, and renews the chec
   const { state, transport } = desktop(await fixturePreview('folder image'));
   const minutesAgo = (count: number) => new Date(Date.now() - count * 60_000).toISOString();
   const gallery = { ...await item('gallery-index'), generation: 3, publishedAt: minutesAgo(63 * 24 * 60) };
-  const undated: Item = { ...await item('gallery-index', 'undated'), generation: 1 };
-  undated.entry = { ...undated.entry, hostId: hostId('gallery:undated') };
-  undated.entry = { ...undated.entry, sourceProjectId: (await fixtureEntry(undated.entry.hostId, { root: 'undated', name: 'Shared title', path: 'pages/app' })).sourceProjectId };
+  const listed = await item('gallery-index');
+  const undated: Item = { ...listed, generation: 1, entry: { ...await fixtureEntry(hostId('gallery:undated'),
+    { root: 'undated', name: 'Shared title', path: 'pages/app' }), metadata: listed.entry.metadata } };
   const jones = { ...await item('jones-project'), lastSuccessAt: minutesAgo(2) };
   let checkedAt = minutesAgo(14), fail = false;
   const confirmations = new Set<() => void>();
