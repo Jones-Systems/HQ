@@ -29,6 +29,7 @@ const ERROR_MESSAGES: Record<UpdateErrorCode, string> = {
   'rate-limited': 'The update service is limiting requests. Wait before checking again.',
   provenance: 'The update’s source could not be verified. It cannot be installed.',
   integrity: 'The download could not be verified. It cannot be installed.',
+  unverified: 'HQ could not check the update just now. Try again.',
   incompatible: 'This update is not compatible with the current installation.',
   space: 'There is not enough free space to prepare this update.',
   cancelled: 'The download was cancelled. No installation was scheduled by this action.',

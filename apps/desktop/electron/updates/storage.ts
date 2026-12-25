@@ -32,8 +32,11 @@ const within = (parent: string, child: string): boolean => {
   return value === '' || !isAbsolute(value) && value !== '..' && !value.startsWith(`..${sep}`);
 };
 
-/** Failures that mean the cached files themselves are wrong. Any other failure says nothing about them. */
 const DAMAGE: readonly unknown[] = ['integrity', 'ENOENT', 'ENOTDIR', 'ELOOP'];
+/** Whether a failed check means the downloaded files themselves are wrong. Any other failure, such as a check that could not start or finish, says nothing about them. */
+export function isDamaged(error: unknown): boolean {
+  return object(error) && DAMAGE.includes(error.code) && !String(error.syscall).startsWith('spawn');
+}
 
 export function createUpdateStorage(record: InstallationRecord, transport: Transport, verify: ProvenanceVerifier, verifyBundle: BundleVerifier): UpdateStorage {
   return createStorage(record.stateRoot, [record.userData, record.sessionData, record.targetPath], transport, verify, verifyBundle);
@@ -117,7 +120,7 @@ function createStorage(root: string, excluded: readonly string[], transport: Tra
         try { await validatePrepared(existing, candidate, signal); return existing; }
         catch (error) {
           // A damaged copy never becomes valid again, so it makes way for a fresh download.
-          if (signal.aborted || !object(error) || !DAMAGE.includes(error.code) || !(await discard(existing))) throw error;
+          if (signal.aborted || !isDamaged(error) || !(await discard(existing))) throw error;
         }
       }
       const manifest = candidate.manifest, fs = await statfs(cache, { bigint: true });

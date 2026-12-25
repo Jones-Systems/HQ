@@ -3,7 +3,7 @@ import { verifyNativeBundle, type BundleVerifier } from './archive.js';
 import { REPOSITORY_URL, UpdateFailure, closed, contract, object } from './contract.js';
 import { checkCompatibility, discover, type DiscoveredCandidate, type DiscoveryOptions } from './discovery.js';
 import { verifyProvenance, type ProvenanceVerifier } from './provenance.js';
-import { createUpdateStorage, type SavedState, type UpdateStorage } from './storage.js';
+import { createUpdateStorage, isDamaged, type SavedState, type UpdateStorage } from './storage.js';
 import { nodeTransport, type Transport } from './transport.js';
 
 export interface UpdateClock {
@@ -37,6 +37,7 @@ const messages: Readonly<Record<UpdateErrorCode, string>> = {
   'rate-limited': 'The update service is busy. The next automatic check has been delayed.',
   provenance: 'The release could not be authenticated. Nothing was scheduled.',
   integrity: 'The downloaded update did not pass validation. Download it again.',
+  unverified: 'HQ could not check the update just now. Try again.',
   incompatible: 'This update is not compatible with this installation.',
   space: 'There is not enough free space to prepare the update.',
   cancelled: 'The download was cancelled.', permission: 'The updater cannot access its own update storage.',
@@ -70,6 +71,8 @@ export function createUpdateHost(options: UpdateHostOptions) {
   let candidate: DiscoveredCandidate | null = null, prepared: PreparedCandidate | null = null, scheduled = false;
   let lastCheckedAt: string | null = null, nextCheckAt: string | null = null;
   let progress: UpdateStatus['progress'] = null, error: UpdateStatus['error'] = null;
+  /** An installation request ended without a known result. HQ settles it when it next starts; nothing else here may clear it. */
+  let uncertain = false;
   let disposed = false, started = false, initialized: Promise<void> | null = null, initializationFailed = false;
   let timer: unknown = null, failures = 0, persistence = Promise.resolve();
   let operation: { kind: 'check' | 'download' | 'schedule' | 'cancelScheduled'; controller: AbortController; done: Promise<UpdateResult> } | null = null;
@@ -95,14 +98,16 @@ export function createUpdateHost(options: UpdateHostOptions) {
     if (object(value) && typeof value.code === 'string' && Object.hasOwn(messages, value.code)) return value.code as UpdateErrorCode;
     if (object(value) && ['EACCES', 'EPERM'].includes(String(value.code))) return 'permission';
     if (object(value) && value.code === 'ENOSPC') return 'space';
-    return 'integrity';
+    return isDamaged(value) ? 'integrity' : 'unverified';
   }
   /** Where the known update stands when nothing is running. */
-  function restingPhase(): UpdateStatus['phase'] { return scheduled ? 'scheduled' : prepared ? 'ready' : candidate ? 'available' : 'idle'; }
+  function restingPhase(): UpdateStatus['phase'] { return uncertain ? 'held' : scheduled ? 'scheduled' : prepared ? 'ready' : candidate ? 'available' : 'idle'; }
   function fail(code: UpdateErrorCode): UpdateResult {
-    error = { code, message: messages[code] };
+    const held = uncertain;
+    uncertain ||= code === 'recovery-required';
+    if (!held) error = { code, message: messages[code] };
     // A failed action does not undo an update already found or prepared: it stays usable beside the error.
-    phase = code === 'recovery-required' ? 'held' : candidate && !initializationFailed ? restingPhase() : 'error';
+    phase = uncertain || candidate && !initializationFailed ? restingPhase() : 'error';
     progress = null;
     emit();
     return result(code);
@@ -120,7 +125,7 @@ export function createUpdateHost(options: UpdateHostOptions) {
   }
   function scheduleCheck(initial = false): void {
     clearTimer();
-    if (!started || disposed || !supported || initializationFailed || recovery || scheduled || !preferences.automaticChecks) return;
+    if (!started || disposed || !supported || initializationFailed || recovery || uncertain || scheduled || !preferences.automaticChecks) return;
     const base = initial ? 30000 : failures ? Math.min(6 * 60 * 60 * 1000, 60000 * 2 ** Math.min(failures, 9)) : 6 * 60 * 60 * 1000;
     const milliseconds = base + Math.floor(Math.max(0, Math.min(1, clock.random())) * (initial ? 60000 : base / 6));
     nextCheckAt = new Date(clock.now() + milliseconds).toISOString();
@@ -169,7 +174,7 @@ export function createUpdateHost(options: UpdateHostOptions) {
   function run(kind: NonNullable<typeof operation>['kind'], work: (signal: AbortSignal) => Promise<void>): Promise<UpdateResult> {
     if (operation) return Promise.resolve(result('busy'));
     const controller = new AbortController();
-    const deadline = clock.setTimeout(() => controller.abort(new UpdateFailure('network')), kind === 'download' ? 10 * 60 * 1000 : 60000);
+    const deadline = clock.setTimeout(() => controller.abort(new UpdateFailure(kind === 'schedule' ? 'unverified' : 'network')), kind === 'download' ? 10 * 60 * 1000 : 60000);
     const current = { kind, controller, done: Promise.resolve(result()) };
     operation = current;
     current.done = (async () => {
@@ -208,7 +213,7 @@ export function createUpdateHost(options: UpdateHostOptions) {
       await pending.done;
       return result();
     }
-    if (recovery || error?.code === 'recovery-required') return result('recovery-required');
+    if (recovery || uncertain) return result('recovery-required');
     if (route === 'preferences') {
       const previous = preferences;
       preferences = { ...(params as UpdatePreferences) };
@@ -269,7 +274,7 @@ export function createUpdateHost(options: UpdateHostOptions) {
         try { await storage!.validatePrepared(selected, discovered, signal); }
         catch (value) {
           // A damaged copy never becomes valid again; drop it so the update can be downloaded afresh.
-          if (!signal.aborted && failureCode(value) === 'integrity') { await storage!.discard(selected); prepared = null; await persist(); }
+          if (!signal.aborted && isDamaged(value)) { await storage!.discard(selected); prepared = null; await persist(); }
           throw value;
         }
         if (signal.aborted) throw signal.reason;
@@ -277,7 +282,7 @@ export function createUpdateHost(options: UpdateHostOptions) {
           await options.schedule(selected);
           scheduled = true;
           await persist();
-        } catch { throw new UpdateFailure('recovery-required'); }
+        } catch (value) { throw object(value) && value.nothingScheduled === true ? value : new UpdateFailure('recovery-required'); }
         phase = 'scheduled'; error = null; clearTimer(); emit();
       });
     }

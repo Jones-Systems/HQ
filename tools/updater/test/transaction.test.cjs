@@ -280,6 +280,18 @@ test('retention guard protects active and historical candidates and rejects malf
   await assert.rejects(isCandidateRetained(f.record.stateRoot, 'f'.repeat(64)), { code: 'recovery-required' });
 });
 
+test('retention guard protects the bundle an accepted installation names, until its consent is gone', async t => {
+  const f = await fixture(t);
+  const consent = path.join(f.record.stateRoot, 'scheduled.json');
+  await atomicWrite(consent, { schemaVersion: 1, installationId: f.record.installationId, installedId: 'a'.repeat(64), consentId: 'b'.repeat(32), candidate: f.candidate }, { fs: fastFs });
+  assert.equal(await isCandidateRetained(f.record.stateRoot, f.candidate.candidateId), true);
+  assert.equal(await isCandidateRetained(f.record.stateRoot, 'f'.repeat(64)), false);
+  await atomicWrite(consent, { schemaVersion: 1 }, { fs: fastFs });
+  await assert.rejects(isCandidateRetained(f.record.stateRoot, f.candidate.candidateId), { code: 'recovery-required' });
+  await fs.unlink(consent);
+  assert.equal(await isCandidateRetained(f.record.stateRoot, f.candidate.candidateId), false);
+});
+
 test('a live historical retained executable and its child prevent replacement', async t => {
   const f = await fixture(t);
   const historical = await f.prepare();

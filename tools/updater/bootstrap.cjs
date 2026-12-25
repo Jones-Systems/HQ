@@ -242,7 +242,9 @@ async function run({ app, importMain, bundlePath, adapters = {} }) {
         const active = await engine.read(record);
         ensure(!active || ['committed', 'restored'].includes(active.state), 'Another transaction needs recovery.', 'recovery-required');
         engine.admit(record, candidate);
-        await native.verifyBundle(candidate.bundlePath, receiptOf(candidate.manifest));
+        // Nothing is accepted yet, so a check that fails here leaves the caller free to try again.
+        try { await native.verifyBundle(candidate.bundlePath, receiptOf(candidate.manifest)); }
+        catch (error) { error.nothingScheduled = true; throw error; }
         await state.write(path.join(record.stateRoot, 'scheduled.json'), { schemaVersion: 1, installationId: record.installationId, installedId: digest(record.installed), consentId: crypto.randomBytes(16).toString('hex'), candidate });
       });
     },

@@ -54,6 +54,21 @@ test('schedule/cancel persist exact consent, leave the app running and preserve 
   await assert.rejects(context.schedule(f.candidate), { code: 'unavailable' });
 });
 
+test('a check that cannot run before an installation is accepted says nothing was scheduled, and another try works', async t => {
+  const f = await fixture(t);
+  await f.writeRecord();
+  useAppProcess(f);
+  await run(options(f, fakeApp(f.record.appName), async () => {}));
+  const { verifyBundle } = f.native;
+  f.native.verifyBundle = async () => { throw Object.assign(new Error('no free process'), { code: 'EAGAIN', syscall: 'spawn /usr/bin/codesign' }); };
+  await assert.rejects(getContext().schedule(f.candidate), { code: 'EAGAIN', nothingScheduled: true });
+  await assert.rejects(readJson(path.join(f.record.stateRoot, 'scheduled.json')), { code: 'ENOENT' });
+  f.native.verifyBundle = verifyBundle;
+  await getContext().schedule(f.candidate);
+  assert.equal((await readJson(path.join(f.record.stateRoot, 'scheduled.json'))).candidate.candidateId, f.candidate.candidateId);
+  await getContext().dispose();
+});
+
 test('only a later clean bootstrap hands off and exits before any replacement', async t => {
   const f = await fixture(t);
   await f.writeRecord();

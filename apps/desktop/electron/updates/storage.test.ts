@@ -109,6 +109,26 @@ describe('a cached download that is damaged', () => {
     expect(f.downloads()).toBe(1);
     expect(await readFile(f.receiptPath, 'utf8')).toBe('{');
   });
+  it('is left alone while an accepted installation still names it', async () => {
+    const f = await cached();
+    await writeFile(join(f.record.stateRoot, 'scheduled.json'), JSON.stringify({ schemaVersion: 1, candidate: f.prepared }));
+    await f.storage.discard(f.prepared);
+    expect(await readFile(f.receiptPath, 'utf8')).toBe(receipt);
+    await rm(join(f.record.stateRoot, 'scheduled.json'));
+    await f.storage.discard(f.prepared);
+    await expect(readFile(f.receiptPath, 'utf8')).rejects.toMatchObject({ code: 'ENOENT' });
+  });
+  it.each([
+    ['had no free process', { code: 'EAGAIN', syscall: 'spawn /usr/bin/codesign' }],
+    ['was missing', { code: 'ENOENT', syscall: 'spawn /usr/bin/codesign' }],
+    ['took too long', { code: null, killed: true, signal: 'SIGTERM' }],
+  ])('is kept when the check of its bundle %s', async (_name, failure) => {
+    const f = await cached();
+    const unchecked = createUpdateStorage(f.record, async () => { throw Error('no download expected'); }, async () => {}, async () => { throw Object.assign(Error('not checked'), failure); });
+    await expect(unchecked.prepare(f.selected, new AbortController().signal, () => {}, () => {})).rejects.toThrow('not checked');
+    expect(await f.prepare()).toEqual(f.prepared);
+    expect(f.downloads()).toBe(1);
+  });
   it('is kept when only the release proof could not be checked', async () => {
     const f = await cached();
     const offline = createUpdateStorage(f.record, async () => { throw Error('no download expected'); }, async () => { throw new UpdateFailure('provenance'); }, verifyBundle);
